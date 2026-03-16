@@ -16,6 +16,7 @@ use shared_kernel::listing_title::ListingTitle;
 use shared_kernel::money::MoneyKrw;
 use user_domain::entity::UserRole;
 
+use crate::http::if_match::{parse_if_match_header, require_seen_version};
 use crate::http::mutation_ctx::http_user_action;
 use crate::http::problem::{from_listing_error, from_listing_repo_error, problem, ProblemResponse};
 
@@ -126,17 +127,7 @@ pub async fn patch_listing(
             None,
         ));
     }
-    if listing.version != if_match {
-        return Err(problem(
-            "version-conflict",
-            "동시 수정 충돌 — 다시 불러오세요",
-            StatusCode::CONFLICT,
-            Some(format!(
-                "if-match={if_match}, current_version={}",
-                listing.version
-            )),
-        ));
-    }
+    require_seen_version(if_match, listing.version)?;
 
     let update = build_update_from_request(body)?;
     listing
@@ -153,35 +144,6 @@ pub async fn patch_listing(
         id: listing.id.as_str().to_owned(),
         version: listing.version,
     }))
-}
-
-fn parse_if_match_header(headers: &HeaderMap) -> Result<i64, ProblemResponse> {
-    let header_value = headers.get("if-match").ok_or_else(|| {
-        problem(
-            "validation",
-            "if-match header 가 필요해요 (OCC)",
-            StatusCode::BAD_REQUEST,
-            Some("미일치 시 stale 한 응답 위 덮어쓰기 위험".to_owned()),
-        )
-    })?;
-    let s = header_value.to_str().map_err(|_| {
-        problem(
-            "validation",
-            "if-match header 가 ASCII 가 아니에요",
-            StatusCode::BAD_REQUEST,
-            None,
-        )
-    })?;
-    // ETag-style 따옴표 strip.
-    let trimmed = s.trim().trim_matches('"');
-    trimmed.parse::<i64>().map_err(|e| {
-        problem(
-            "validation",
-            "if-match header 는 정수 version 이어야 해요",
-            StatusCode::BAD_REQUEST,
-            Some(e.to_string()),
-        )
-    })
 }
 
 #[allow(clippy::needless_pass_by_value, clippy::too_many_lines)]

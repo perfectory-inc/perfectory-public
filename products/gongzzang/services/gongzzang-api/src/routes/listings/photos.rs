@@ -209,29 +209,27 @@ pub async fn request_photo_upload(
 }
 
 /// A photo confirmed or deleted is a content edit (owner 2026-12-03, NV-12): a public listing goes
-/// back to review and a sold or expired one is frozen (`Listing::edit_content`). The listing is saved
-/// before the photo, so a photo that then fails to save leaves the listing in review, never public
-/// with a photo nobody reviewed.
+/// back to review, a sold or expired one is frozen, and the version goes up, so an admin who reviewed
+/// the listing before the photo changed cannot approve it (`if-match`; `Listing::edit_content`). The
+/// listing is saved before the photo, so a photo that then fails to save leaves the listing in review,
+/// never public with a photo nobody reviewed.
 async fn edit_listing_content(
     state: &ListingsState,
     auth: &AuthenticatedUser,
     listing: &mut Listing,
     action: &str,
 ) -> Result<(), ProblemResponse> {
-    if listing
+    listing
         .edit_content(Utc::now())
-        .map_err(|e| from_listing_error(&e))?
-    {
-        state
-            .listing_repo
-            .save(listing, http_user_action(auth, action))
-            .await
-            .map_err(|e| {
-                tracing::error!(error = %e, "listing save (photo edit) failed");
-                from_listing_repo_error(&e)
-            })?;
-    }
-    Ok(())
+        .map_err(|e| from_listing_error(&e))?;
+    state
+        .listing_repo
+        .save(listing, http_user_action(auth, action))
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "listing save (photo edit) failed");
+            from_listing_repo_error(&e)
+        })
 }
 
 fn photo_upload_problem(error: &PhotoUploadUrlError) -> ProblemResponse {

@@ -197,26 +197,24 @@ impl Listing {
 
     /// 내용(사진·칸)을 고쳐요. 상태는 [`ListingStatus::after_content_edit`] 가 정해요 (사장 결정
     /// 2026-12-03, NV-12): 공개 중(`Active`)이던 매물은 검토 대기(`PendingReview`)로 돌아가고, 다른
-    /// 상태는 그대로예요. 상태가 바뀌었으면 `true` 이고 버전이 하나 올라요 — 그 매물은 저장해야 해요.
+    /// 상태는 그대로예요. 버전은 늘 하나 올라요 — 관리자의 승인·반려는 검토한 버전을 보내므로
+    /// (`if-match`), 검토 대기 중 고친 매물이 본 적 없는 내용으로 승인되지 않아요. 고친 매물은 저장해야 해요.
     ///
     /// # Errors
     ///
     /// `Sold`/`Expired` 매물은 얼어 있어요 → [`ListingError::ImmutableState`].
-    pub fn edit_content(&mut self, at: DateTime<Utc>) -> Result<bool, ListingError> {
+    pub fn edit_content(&mut self, at: DateTime<Utc>) -> Result<(), ListingError> {
         let next = self
             .status
             .after_content_edit()
             .ok_or(ListingError::ImmutableState {
                 current: self.status,
             })?;
-        if next == self.status {
-            return Ok(false);
-        }
         // Not a named transition (`can_transition_to`): only an edit takes a listing this way.
         self.status = next;
         self.version += 1;
         self.updated_at = at;
-        Ok(true)
+        Ok(())
     }
 
     /// 편집 가능한 필드 일괄 갱신 — `Sold` / `Expired` 가 아니면 허용하고, 공개 중(`Active`)이던
@@ -289,12 +287,7 @@ impl Listing {
             self.contact_visibility = c;
         }
 
-        // A status change bumps the version itself; otherwise the edit does.
-        if !self.edit_content(at)? {
-            self.version += 1;
-            self.updated_at = at;
-        }
-        Ok(())
+        self.edit_content(at)
     }
 }
 

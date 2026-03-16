@@ -107,17 +107,21 @@ fn update_editable_fields_on_sold_or_expired_is_refused_and_changes_nothing() {
 }
 
 #[test]
-fn a_photo_edit_sends_only_a_public_listing_back_to_review() {
+fn a_photo_edit_sends_only_a_public_listing_back_to_review_and_always_bumps_the_version() {
     let mut public = active(t0());
     let version = public.version;
-    assert!(public.edit_content(later(1)).unwrap());
+    public.edit_content(later(1)).unwrap();
     assert_eq!(public.status, ListingStatus::PendingReview);
     assert_eq!(public.version, version + 1);
 
+    // The version goes up in every editable state: an admin's approve names the version it
+    // reviewed (`if-match`), so an edit made while in review is not approved unseen.
     for mut kept in [sample_draft(t0()), pending_review(t0()), rejected(t0())] {
         let before = kept.clone();
-        assert!(!kept.edit_content(later(1)).unwrap());
-        assert_eq!(kept, before);
+        kept.edit_content(later(1)).unwrap();
+        assert_eq!(kept.status, before.status);
+        assert_eq!(kept.version, before.version + 1);
+        assert_eq!(kept.updated_at, later(1));
     }
     for mut frozen in [sold(t0()), expired(t0())] {
         assert!(matches!(
