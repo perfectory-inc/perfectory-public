@@ -100,3 +100,9 @@ WET 텍스트 파생, Apache Tika·Unstructured 를 원본 저장 뒤 파생 단
 - 남은 일: (1) 첫 run 의 저널로 `measured_run_seconds` 를 적고 `first_run` 을 지우는 PR; (2) intelligence platform 의 문서 읽기(PDF 텍스트·OCR,
   HWP 5/HWPX 텍스트 — 성숙한 OSS: pdfplumber/docling, pyhwp/LibreOffice)와 ai-server 로컬 모델 추출, 그 결과의 단지 패널
   절과 단지-필지 소속(`silver.complex_parcel_memberships`) 공급 — 별도 ADR.
+
+2026-11-29 (W109f, 루트 ADR-0624 A1): 이 구성 요소의 Lakekeeper 전환. 표 둘은 Lakekeeper 에 있고, 수집기(`industrial_complex_notice_collect`)와
+Silver 적재(`industrial_complex_notice_silver`)는 AWS 레인이다(호스트 작업은 `enabled: false`, 인계). 수집기는 하루 한 번(`industryland-or-kr.contract.json`
+`beat`, 17:50 UTC; 호스트에서는 매시간) 돌고, 고시 상세 표가 그 상태다: 표가 비어 있는 동안(다시 짓기 전) ILIS 에 아무것도 묻지 않는다. 적재는
+`run-industrial-complex-notice-silver` 하나로 계획·적재를 빚이 없을 때까지 하고, 바뀐 첨부 행의 미디어 키를 커밋 전에 `control/media_index/` 에 쓴다.
+고시 첨부를 읽을 intelligence 의 문서 읽기(아직 돌지 않는다)는 옮길 때 이 카탈로그를 읽는다.

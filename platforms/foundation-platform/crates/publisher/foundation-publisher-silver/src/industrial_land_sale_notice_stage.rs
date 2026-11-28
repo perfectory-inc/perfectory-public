@@ -287,9 +287,10 @@ pub fn stage_object(
     })
 }
 
-/// The stage relation of the changed attachment rows of the object [`stage_object`] staged last: the media keys
-/// they name are what the media reconciler must count as named once they are committed
-/// (`DuckDbParquetStage::distinct_media_keys`).
+/// The stage relation of the changed attachment rows of the object [`stage_object`] staged last.
+///
+/// The media keys they name (`DuckDbParquetStage::distinct_media_keys`) are what the media reconciler
+/// must count as named once they are committed.
 pub const CHANGED_ATTACHMENTS: &str = "sale_attachments_changed";
 
 #[cfg(test)]

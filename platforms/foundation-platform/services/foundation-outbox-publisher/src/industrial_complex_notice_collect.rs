@@ -318,9 +318,11 @@ async fn settled_through_duckdb(detail: &NoticeDetail) -> anyhow::Result<Option<
             table_at(&detail.read_from, head.snapshot_id)
         ))?
         .iter()
-        .map(|row| -> anyhow::Result<serde_json::Map<String, JsonValue>> {
-            Ok(serde_json::from_str(row)?)
-        })
+        .map(
+            |row| -> anyhow::Result<serde_json::Map<String, JsonValue>> {
+                Ok(serde_json::from_str(row)?)
+            },
+        )
         .collect::<anyhow::Result<Vec<_>>>()?;
     Ok(Some(settled_notices(rows.iter())))
 }

@@ -115,7 +115,10 @@ pub(crate) async fn write_index_delta(
 ///
 /// # Errors
 /// The contract is not JSON or names neither.
-pub(crate) fn silver_load_settings(contract_json: &str, name: &str) -> anyhow::Result<(i64, usize)> {
+pub(crate) fn silver_load_settings(
+    contract_json: &str,
+    name: &str,
+) -> anyhow::Result<(i64, usize)> {
     let contract: serde_json::Value =
         serde_json::from_str(contract_json).with_context(|| format!("{name} is not valid"))?;
     let window = contract["silver_load"]["window_days"]

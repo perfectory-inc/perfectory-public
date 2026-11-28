@@ -591,14 +591,19 @@ impl DuckDbParquetStage {
     /// Returns a `DuckDB` failure, or a row without a key.
     pub fn distinct_media_keys(&self, relation: &str) -> anyhow::Result<Vec<(String, String)>> {
         anyhow::ensure!(
-            !relation.is_empty() && relation.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'),
+            !relation.is_empty()
+                && relation
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b == b'_'),
             "{relation:?} is not a stage relation"
         );
         let mut statement = self.connection().prepare(&format!(
             "SELECT DISTINCT sha256, media_format FROM {relation} ORDER BY sha256, media_format"
         ))?;
         let keys = statement
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
             .collect::<Result<Vec<_>, _>>()
             .with_context(|| format!("DuckDB failed to read the media keys of {relation}"))?;
         Ok(keys)

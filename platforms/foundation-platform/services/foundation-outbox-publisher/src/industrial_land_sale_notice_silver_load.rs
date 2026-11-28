@@ -33,7 +33,9 @@ use foundation_publisher_silver::{
 use serde_json::{json, Value};
 
 use crate::public_data_control_support::required_env_value;
-use crate::silver_load_lane::{append, contract, head, index_delta_store, locked, write_index_delta};
+use crate::silver_load_lane::{
+    append, contract, head, index_delta_store, locked, write_index_delta,
+};
 
 const PLAN_DIR_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_LAND_SALE_NOTICE_PLAN_DIR";
 /// The lane's work directory on AWS (collect_lane.py gives `<env_prefix>_OUTPUT_DIR`).
@@ -63,7 +65,8 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         max_objects,
         work: Path::new(&required_env_value(LANE_OUTPUT_ENV)?).join("details"),
     };
-    crate::silver_load_lane::run_passes(&lane, |plan_dir| async move { load(&plan_dir).await }).await
+    crate::silver_load_lane::run_passes(&lane, |plan_dir| async move { load(&plan_dir).await })
+        .await
 }
 
 /// Loads every object of the plan in `plan_dir` and prints the summary line.

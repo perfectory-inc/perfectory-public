@@ -73,6 +73,23 @@ class TheDeclaration(unittest.TestCase):
             with self.assertRaises(declared.DefinitionError, msg=str(enabled)):
                 declared.lakekeeper_declaration(documents(**enabled), AWS)
 
+    def test_a_job_on_but_not_run_by_the_host_couples_nothing(self):
+        # W109f: under host_scope collection an enabled Gold (derived) reading a switched table does not run on the
+        # host, so it does not hold the switch back; it moves later and reads the catalog then (coordinator
+        # 2026-11-29). The same job is refused when the host runs everything.
+        docs = documents()
+        docs[declared.GRAPH]["nodes"].append({"id": "gold-x", "type": "gold_table", "table_name": "gold.x"})
+        docs[declared.GRAPH]["edges"].append(
+            {"id": "silver-x-file-to-gold-x", "from": "silver-x-file", "to": "gold-x", "relation": "feeds"})
+        docs[declared.JOBS]["jobs"].append({"id": "x_gold", "dagster_group": "gold", "enabled": True,
+                                            "pipeline_graph_edges": ["silver-x-file-to-gold-x"]})
+        docs[declared.JOBS]["host_scope"] = "collection"
+        made = declared.lakekeeper_declaration(docs, AWS)
+        self.assertNotIn("x_gold", made["lanes"])
+        docs[declared.JOBS]["host_scope"] = "all"
+        with self.assertRaises(declared.DefinitionError):
+            declared.lakekeeper_declaration(docs, AWS)
+
     def test_a_switched_table_that_no_lane_loads_is_refused(self):
         aws = copy.deepcopy(AWS)
         del aws["collect"]["lanes"]["x_silver"]
