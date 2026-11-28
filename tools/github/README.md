@@ -2,7 +2,7 @@
 status: current
 owner: repository-tooling
 doc_type: README
-last_reviewed: 2026-11-12
+last_reviewed: 2026-11-29
 ---
 
 # 공개 GitHub 저장소 정책
@@ -296,6 +296,19 @@ python3 scripts/github/merge_queue_enqueue.py <PR 번호>            # --dry-run
 - 큐를 손으로 비우지 않는다(`dequeuePullRequest` 를 다른 PR 에 쓰지 않는다).
 
 큐가 버린 커밋의 실행은 `rerun-runner-failures.yml` 이 5분마다 취소한다(`scripts/ci/cancel_superseded_queue_runs.py`).
+
+## 배포 환경
+
+`environments.json` 이 저장소의 배포 환경이다(루트 ADR-0627). 환경마다 `settings` 는 API 의 요청 본문(대기 시간, 검토자, 관리자의 우회,
+배포 가지 규칙의 꼴)이고 `branch_policies` 는 그 환경에 들어올 수 있는 가지다. `aws-platform-prod` 는 AWS 적용 역할을 맡는 잡의 환경이다
+(`platforms/foundation-platform/config/aws-platform.contract.json` 의 `ci.environment`): `main` 의 run 만 들어오고, 검토자·대기가 없고(승인은 병합 대기열),
+관리자도 우회하지 못한다.
+
+```bash
+bash scripts/github/configure-public-repository.sh environments   # 적용하고 읽어 본다(저장소 관리자). verify 도 환경을 읽어 본다
+```
+
+설정을 넣고, 없는 가지 규칙을 더하고, 적히지 않은 가지 규칙을 지운다. 그다음 읽어 온 것이 파일과 같아야 한다.
 
 ## 조직 결제 게이트
 

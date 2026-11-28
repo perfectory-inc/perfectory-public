@@ -2,7 +2,7 @@
 status: current
 owner: foundation-platform
 doc_type: runbook
-last_reviewed: 2026-11-27
+last_reviewed: 2026-11-29
 ---
 
 # AWS 플랫폼 계정의 바탕 — 예산·상태 버킷·망을 노트북에서 적용한다
