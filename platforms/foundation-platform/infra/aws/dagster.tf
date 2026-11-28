@@ -157,8 +157,9 @@ data "aws_iam_policy_document" "ecs_tasks_assume" {
 # What ECS itself needs to start the task: write its logs and read the role's password it injects (only
 # the role's: orchestration/tests/test_aws_dagster_secrets.py holds every block but the one-off tasks' to that).
 resource "aws_iam_role" "dagster_execution" {
-  name               = "perfectory-platform-dagster-execution"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  name                 = "perfectory-platform-dagster-execution"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 resource "aws_iam_role_policy_attachment" "dagster_execution" {
@@ -183,8 +184,9 @@ resource "aws_iam_role_policy" "dagster_execution" {
 # definitions, pass them a role under the run path and nothing else, read a failed run's last log lines, and
 # let an operator in by ECS Exec. It reads no job's secret, and no run carries its role.
 resource "aws_iam_role" "dagster" {
-  name               = "perfectory-platform-dagster"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  name                 = "perfectory-platform-dagster"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "dagster" {
@@ -258,17 +260,19 @@ resource "aws_iam_role_policy" "dagster" {
 # role has no policy: a run whose lane names no role of its own reaches nothing. Fail closed, so no lane
 # has to remember to narrow its run. A lane's own role lives under the same path (collect.tf).
 resource "aws_iam_role" "run_default" {
-  name               = "perfectory-platform-run-default"
-  path               = local.contract.ecs.run_role_path
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  name                 = "perfectory-platform-run-default"
+  path                 = local.contract.ecs.run_role_path
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 # What ECS needs to start a run task: write its log stream and inject the database role's password, which
 # the run's worker writes its events with. Nothing else, no registry: the images are public on GHCR.
 resource "aws_iam_role" "run_execution" {
-  name               = "perfectory-platform-run-execution"
-  path               = local.contract.ecs.run_role_path
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  name                 = "perfectory-platform-run-execution"
+  path                 = local.contract.ecs.run_role_path
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "run_execution" {
@@ -564,8 +568,9 @@ data "aws_iam_policy_document" "events_assume" {
 }
 
 resource "aws_iam_role" "alarm_ok" {
-  name               = "${local.contract.alarms.topic}-ok"
-  assume_role_policy = data.aws_iam_policy_document.events_assume.json
+  name                 = "${local.contract.alarms.topic}-ok"
+  assume_role_policy   = data.aws_iam_policy_document.events_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "alarm_ok" {

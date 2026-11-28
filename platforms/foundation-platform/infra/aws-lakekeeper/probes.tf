@@ -82,9 +82,10 @@ resource "aws_vpc_security_group_egress_rule" "probe" {
 }
 
 resource "aws_iam_role" "probe_execution" {
-  for_each           = local.probes
-  name               = "${local.name}-probe-${each.key}-execution"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  for_each             = local.probes
+  name                 = "${local.name}-probe-${each.key}-execution"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "probe_execution" {

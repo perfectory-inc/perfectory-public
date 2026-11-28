@@ -16,9 +16,10 @@ locals {
 }
 
 resource "aws_iam_role" "logscan_execution" {
-  count              = local.env.probes ? 1 : 0
-  name               = "${local.name}-probe-logscan-execution"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  count                = local.env.probes ? 1 : 0
+  name                 = "${local.name}-probe-logscan-execution"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "logscan_execution" {
@@ -43,9 +44,10 @@ resource "aws_iam_role_policy" "logscan_execution" {
 }
 
 resource "aws_iam_role" "logscan" {
-  count              = local.env.probes ? 1 : 0
-  name               = "${local.name}-probe-logscan"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  count                = local.env.probes ? 1 : 0
+  name                 = "${local.name}-probe-logscan"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "logscan" {

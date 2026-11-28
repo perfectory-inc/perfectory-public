@@ -44,6 +44,8 @@ locals {
   operator = local.env.identity.operator
   region   = local.platform.region
   account  = local.platform.account.id
+  # Every role this stack makes carries the CI identity's boundary (infra/aws-ci, root ADR-0627 §4).
+  workload_boundary = "arn:aws:iam::${local.platform.account.id}:policy${local.platform.ci.path}${local.platform.ci.boundary}"
 }
 
 terraform {

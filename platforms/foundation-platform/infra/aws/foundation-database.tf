@@ -115,9 +115,10 @@ locals {
 }
 
 resource "aws_iam_role" "one_off_execution" {
-  for_each           = local.one_off_secrets
-  name               = "perfectory-platform-database-${each.key}-execution"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  for_each             = local.one_off_secrets
+  name                 = "perfectory-platform-database-${each.key}-execution"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "one_off_execution" {

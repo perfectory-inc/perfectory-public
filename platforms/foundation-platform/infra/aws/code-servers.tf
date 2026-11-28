@@ -58,8 +58,9 @@ resource "aws_vpc_security_group_egress_rule" "code_servers" {
 # What a code server does with AWS: its sensors publish metadata-only notifications to the alarm topic
 # (orchestration/dagster/aws/alerts.py). Nothing else; no run carries this role.
 resource "aws_iam_role" "code_server" {
-  name               = "perfectory-platform-code-server"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  name                 = "perfectory-platform-code-server"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "code_server" {

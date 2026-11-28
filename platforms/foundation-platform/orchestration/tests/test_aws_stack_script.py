@@ -1,0 +1,175 @@
+"""scripts/deploy/aws-stack.py, the one way CI and the laptop plan and apply an AWS stack (root ADR-0627).
+
+What it may show is the point: this repository is public and so are its workflow logs. A plan reaches the
+terminal as addresses, actions and attribute NAMES only, never a value; each value read back from AWS is
+masked in GitHub Actions before anything else prints; a variable already given in the environment is left to
+OpenTofu; a variable nothing produces stops the run; the stack only SSO applies is refused in CI; and the
+newest release is the newest first-parent commit whose AWS image record exists.
+"""
+
+import importlib.util
+import io
+import json
+import os
+import pathlib
+import unittest
+import urllib.error
+from contextlib import redirect_stdout
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parents[4]
+SCRIPT = ROOT / "scripts" / "deploy" / "aws-stack.py"
+SECRET_VALUES = ["198.51.100.0/24", "owner@example.invalid", "T0SECRET00", "C0SECRET00", "hunter2"]
+
+
+def load():
+    spec = importlib.util.spec_from_file_location("aws_stack_script", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def plan_with_values() -> dict:
+    """A plan whose before and after carry values that must never be printed."""
+    return {
+        "resource_changes": [
+            {"address": "aws_vpc.platform", "change": {"actions": ["update"],
+             "before": {"cidr_block": "203.0.113.0/24", "tags": {"Name": "x"}}, "after": {"cidr_block": "198.51.100.0/24", "tags": {"Name": "x"}},
+             "after_unknown": {}}},
+            {"address": "aws_budgets_budget.monthly", "change": {"actions": ["update"],
+             "before": {"notification": [{"subscriber_email_addresses": ["old@example.invalid"]}]},
+             "after": {"notification": [{"subscriber_email_addresses": ["owner@example.invalid"]}]}, "after_unknown": {}}},
+            {"address": "aws_ecs_task_definition.code_server[\"foundation-aws\"]", "change": {"actions": ["delete", "create"],
+             "before": {"container_definitions": "hunter2"}, "after": {"container_definitions": "hunter3"}, "after_unknown": {"arn": True},
+             "replace_paths": [["container_definitions"]]}},
+            {"address": "aws_sns_topic.alarms", "change": {"actions": ["no-op"], "before": {}, "after": {}}},
+            {"address": "data.aws_vpc.platform", "change": {"actions": ["read"], "before": None, "after": {}}},
+            {"address": "aws_iam_role.lane[\"x\"]", "change": {"actions": ["create"], "before": None, "after": {"name": "hunter2"},
+             "after_unknown": {"arn": True}}},
+        ],
+        "output_changes": {"vpc_id": {"actions": ["no-op"]}, "lane_roles": {"actions": ["update"]}},
+    }
+
+
+class APlanShowsNamesOnly(unittest.TestCase):
+    def test_the_summary_names_addresses_actions_and_attributes_and_no_value(self) -> None:
+        module = load()
+        plan = plan_with_values()
+        summary = module.render("platform", module.changes(plan), module.outputs_changing(plan))
+        for value in SECRET_VALUES + ["203.0.113.0/24", "old@example.invalid", "hunter3"]:
+            self.assertNotIn(value, summary)
+        self.assertIn("| `aws_vpc.platform` | update | `cidr_block` |", summary)
+        self.assertIn("| `aws_budgets_budget.monthly` | update | `notification` |", summary)
+        self.assertIn("| `aws_ecs_task_definition.code_server[\"foundation-aws\"]` | replace | `container_definitions` |", summary)
+        self.assertIn("1 to create, 2 to update, 1 to replace", summary)
+        self.assertIn("Outputs that change: `lane_roles`", summary)
+        self.assertNotIn("aws_sns_topic.alarms", summary)
+        self.assertNotIn("data.aws_vpc.platform", summary)
+
+    def test_an_empty_plan_says_so(self) -> None:
+        module = load()
+        self.assertEqual(module.render("ci", [], []), "#### `ci`: no changes\n")
+
+
+class TheVariablesAreProducedNotTyped(unittest.TestCase):
+    def setUp(self) -> None:
+        self.module = load()
+        self.contract = self.module.contract()
+
+    def answers(self, *args, **_):
+        name = " ".join(args[:2])
+        if name == "budgets describe-notifications-for-budget":
+            return json.dumps({"Notifications": [{"NotificationType": "ACTUAL"}, {"NotificationType": "FORECASTED"}]})
+        if name == "budgets describe-subscribers-for-notification":
+            return json.dumps({"Subscribers": [{"SubscriptionType": "EMAIL", "Address": "owner@example.invalid"},
+                                               {"SubscriptionType": "SNS", "Address": "arn:aws:sns:x"}]})
+        if name == "ec2 describe-vpcs":
+            return json.dumps({"Vpcs": [{"CidrBlock": "198.51.100.0/24"}]})
+        if name == "chatbot describe-slack-channel-configurations":
+            return json.dumps({"SlackChannelConfigurations": [
+                {"ConfigurationName": "other", "SlackTeamId": "TOTHER0000", "SlackChannelId": "COTHER0000"},
+                {"ConfigurationName": self.contract["alarms"]["chatbot"]["configuration_name"], "SlackTeamId": "T0SECRET00", "SlackChannelId": "C0SECRET00"}]})
+        raise AssertionError(name)
+
+    def test_the_platform_s_inputs_are_read_back_and_masked_before_use(self) -> None:
+        release = {"dagster_image": "i@sha256:" + "a" * 64, "dagster_service_image": "i@sha256:" + "b" * 64, "runtime_image": "i@sha256:" + "c" * 64}
+        out = io.StringIO()
+        with mock.patch.object(self.module, "aws", side_effect=self.answers), mock.patch.object(self.module, "images", return_value=release), \
+                mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=False), redirect_stdout(out):
+            for name in self.contract["ci"]["stacks"]["platform"]["variables"]:
+                os.environ.pop(f"TF_VAR_{name}", None)
+            values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["platform"], "1" * 40, None, pathlib.Path("."))
+        self.assertEqual(values["budget_alert_emails"], ["owner@example.invalid"])
+        self.assertEqual((values["vpc_cidr"], values["slack_team_id"], values["slack_channel_id"]), ("198.51.100.0/24", "T0SECRET00", "C0SECRET00"))
+        self.assertEqual({name: values[name] for name in release}, release)
+        printed = out.getvalue().splitlines()
+        self.assertEqual(sorted(printed), sorted(f"::add-mask::{value}" for value in ["owner@example.invalid", "198.51.100.0/24", "T0SECRET00", "C0SECRET00"]))
+
+    def test_a_lakekeeper_stack_gets_its_environment_and_the_release_s_code_location(self) -> None:
+        release = {"dagster_image": "i@sha256:" + "a" * 64, "dagster_service_image": "s", "runtime_image": "r"}
+        with mock.patch.object(self.module, "images", return_value=release):
+            values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["lakekeeper-prod"], "1" * 40, None, pathlib.Path("."))
+        self.assertEqual(values, {"environment": "prod", "code_location_image": release["dagster_image"]})
+
+    def test_a_variable_given_in_the_environment_is_left_to_opentofu(self) -> None:
+        with mock.patch.object(self.module, "aws", side_effect=AssertionError("read back")), \
+                mock.patch.dict(os.environ, {"TF_VAR_vpc_cidr": "x", "TF_VAR_budget_alert_emails": "[]", "TF_VAR_slack_team_id": "x",
+                                             "TF_VAR_slack_channel_id": "x"}), \
+                mock.patch.object(self.module, "images", return_value={"dagster_image": "a", "dagster_service_image": "b", "runtime_image": "c"}):
+            values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["platform"], "1" * 40, None, pathlib.Path("."))
+        self.assertEqual(sorted(values), ["dagster_image", "dagster_service_image", "runtime_image"])
+
+    def test_a_stack_that_runs_release_images_needs_a_commit(self) -> None:
+        with self.assertRaises(SystemExit) as raised:
+            self.module.variables(self.contract, self.contract["ci"]["stacks"]["lakekeeper-dev"], None, None, pathlib.Path("."))
+        self.assertIn("--commit", str(raised.exception))
+
+    def test_every_variable_the_contract_lists_has_a_producer(self) -> None:
+        for name, stack in self.contract["ci"]["stacks"].items():
+            for variable in stack["variables"]:
+                self.assertTrue(variable in self.module.PRODUCERS or variable in self.module.RELEASE_VARIABLES or variable == "code_location_image",
+                                f"{name}: nothing produces {variable}")
+
+    def test_a_variable_nothing_produces_stops_the_run(self) -> None:
+        stack = {"variables": ["something_new"]}
+        with self.assertRaises(SystemExit) as raised:
+            self.module.variables(self.contract, stack, None, None, pathlib.Path("."))
+        self.assertIn("something_new", str(raised.exception))
+
+
+class RefusalsAndTheNewestRelease(unittest.TestCase):
+    def test_ci_never_applies_the_stack_only_sso_applies(self) -> None:
+        module = load()
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), self.assertRaises(SystemExit) as raised:
+            module.main(["apply", "ci"])
+        self.assertIn("SSO", str(raised.exception))
+
+    def test_an_unknown_stack_is_refused(self) -> None:
+        with self.assertRaises(SystemExit) as raised:
+            load().main(["plan", "nowhere"])
+        self.assertIn("nowhere", str(raised.exception))
+
+    def test_the_wrong_account_stops_before_anything_else(self) -> None:
+        module = load()
+        with mock.patch.object(module, "aws", return_value=json.dumps({"Account": "286958704196"})), \
+                mock.patch.object(module, "variables", side_effect=AssertionError("went on")), self.assertRaises(SystemExit) as raised:
+            module.main(["plan", "platform", "--commit", "1" * 40])
+        self.assertIn("286958704196", str(raised.exception))
+
+    def test_newest_skips_commits_without_a_record(self) -> None:
+        module = load()
+        release = module.release_images()
+        commits = ["3" * 40, "2" * 40, "1" * 40]
+
+        def registry_get(_, path, __):
+            if "2" * 40 in path:
+                return b"{}"
+            raise urllib.error.HTTPError(path, 404, "not found", {}, None)
+
+        with mock.patch.object(module, "release_images", return_value=release), mock.patch.object(release, "registry_get", side_effect=registry_get), \
+                mock.patch.object(module.subprocess, "run", return_value=mock.Mock(stdout="\n".join(commits))):
+            self.assertEqual(module.newest("origin/main"), "2" * 40)
+
+
+if __name__ == "__main__":
+    unittest.main()
