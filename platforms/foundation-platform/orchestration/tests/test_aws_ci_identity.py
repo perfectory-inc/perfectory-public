@@ -188,7 +188,7 @@ class ThePlanRoleOnlyReads(unittest.TestCase):
     def test_no_plan_action_returns_a_workload_s_data(self) -> None:
         reads = allowed("data.aws_iam_policy_document.plan")
         state = statements("data.aws_iam_policy_document.plan", CI_STACK)["ReadTheStateObjects"]
-        self.assertEqual(state["resources"], ["${local.state_bucket}/*"])
+        self.assertEqual(state["resources"], '${[for key in concat(local.ci_state_keys, [local.ci.state_key]) : "${local.state_bucket}/${key}*"]}')
         for call in DATA_CALLS:
             matching = [action for action in reads if fnmatch.fnmatchcase(call, action) and not (call == "s3:GetObject" and action == "s3:GetObject")]
             self.assertEqual(matching, [], f"the plan role may call {call}")
@@ -237,6 +237,9 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         never = apply["NeverTheCiIdentity"]
         self.assertEqual((never["effect"], never["not_actions"], never["resources"]), ("Deny", ["iam:Get*", "iam:List*"], "${local.ci_identity}"))
         self.assertIn("iam:DeleteRolePermissionsBoundary", apply["NeverLiftABoundaryOrMakeAUserOrAKey"]["actions"])
+        trust = apply["NeverATrustOrAnAssume"]
+        self.assertEqual((trust["effect"], trust["actions"]), ("Deny", ["iam:UpdateAssumeRolePolicy", "sts:AssumeRole", "sts:AssumeRoleWithWebIdentity"]))
+        self.assertNotIn("iam:UpdateAssumeRolePolicy", allowed("data.aws_iam_policy_document.apply"))
         made = apply["MakeRolesOnlyUnderTheBoundary"]
         self.assertEqual(made["condition"], [{"test": "StringEquals", "values": ["${aws_iam_policy.workload_boundary.arn}"], "variable": "iam:PermissionsBoundary"}])
         self.assertIn("iam:CreateRole", made["actions"])

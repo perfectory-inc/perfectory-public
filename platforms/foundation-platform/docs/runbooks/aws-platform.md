@@ -97,7 +97,7 @@ python3 scripts/deploy/aws-stack.py apply ci    # CI 안에서는 거부한다
 - 처음 한 번(W116): 환경을 만들고(2026-11-29 만들었다), 병합된 main 에서 한 SSO 세션으로 `ci` → `platform` → `lakekeeper-dev` → `lakekeeper-prod` 를
   적용한다(`apply <스택> --commit <그 병합 커밋>`). 앞의 것이 경계를 만들고 뒤의 셋이 기존 역할 모두에 단다. 그다음 PR 이 CI 의 계획·적용을 켠다.
 - 상태 버킷의 설정(정책, 공개 차단, 버전, 암호화, 수명)은 플랫폼 스택이 만들지만 CI 의 적용 역할은 바꾸지 못한다. 그것을 바꾸는 PR 은 병합 뒤 SSO 로
-  `apply platform` 한다(그 전에는 CI 의 적용이 권한 거부로 실패하고 알린다).
+  `apply platform` 한다(그 전에는 CI 의 적용이 권한 거부로 실패하고 알린다). 역할의 신뢰(`assume_role_policy`)를 바꾸는 PR 도 같다: CI 는 신뢰를 바꾸지 못한다.
 
 ## 배포 전 단계 (적용마다, 저절로)
 

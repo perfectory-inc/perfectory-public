@@ -152,10 +152,11 @@ data "aws_iam_policy_document" "apply" {
       values   = [aws_iam_policy.workload_boundary.arn]
     }
   }
-  # The role changes IAM's condition key does not cover, held to the managed names.
+  # The role changes IAM's condition key does not cover, held to the managed names. Who may assume a role is
+  # not among them: a role's trust changes only with the SSO profile (NeverATrustOrAnAssume below).
   statement {
     sid       = "ChangeTheManagedRoles"
-    actions   = ["iam:DeleteRole", "iam:TagRole", "iam:UntagRole", "iam:UpdateAssumeRolePolicy", "iam:UpdateRole", "iam:UpdateRoleDescription"]
+    actions   = ["iam:DeleteRole", "iam:TagRole", "iam:UntagRole", "iam:UpdateRole", "iam:UpdateRoleDescription"]
     resources = local.managed_roles
   }
   statement {
@@ -189,6 +190,14 @@ data "aws_iam_policy_document" "apply" {
     effect      = "Deny"
     not_actions = ["iam:Get*", "iam:List*"]
     resources   = local.ci_identity
+  }
+  # A role's trust is set when it is made (each trusts one AWS service; orchestration/tests/test_aws_ci_identity.py
+  # holds that in the pull request) and changed only with the SSO profile; the apply role takes on no role.
+  statement {
+    sid       = "NeverATrustOrAnAssume"
+    effect    = "Deny"
+    actions   = ["iam:UpdateAssumeRolePolicy", "sts:AssumeRole", "sts:AssumeRoleWithWebIdentity"]
+    resources = ["*"]
   }
   statement {
     sid       = "NeverLiftABoundaryOrMakeAUserOrAKey"
