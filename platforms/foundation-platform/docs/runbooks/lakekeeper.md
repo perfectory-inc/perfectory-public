@@ -30,24 +30,25 @@ dev 는 관문 시험을 돌린 리그(W109)이고 탐침이 있다. prod 는 Si
 
 ## 적용 (노트북)
 
+플랫폼 스택과 같은 스크립트로 한다(루트 ADR-0627, [AWS 플랫폼 런북의 '적용'](./aws-platform.md)). 스택 이름이 환경을 고른다: `lakekeeper-dev`,
+`lakekeeper-prod`. 스크립트가 `environment` 와 릴리스 커밋의 확인된 코드 위치 이미지(`code_location_image`)를 주고, 화면에는 계획의 이름만 낸다.
+
 ```bash
-cd platforms/foundation-platform/infra/aws-lakekeeper
-env=dev                                   # 또는 prod
 export AWS_PROFILE=perfectory-platform-prod-admin
-export TF_DATA_DIR="$HOME/.cache/perfectory/tofu/lakekeeper-$env"   # Git Bash 에서는 드라이브 문자 꼴(cygpath -m)로: MSYS_NO_PATHCONV=1 이면 tofu.exe 가 /c/... 꼴을 못 읽는다
-tofu init -input=false -var environment=$env
-tofu plan -input=false -var environment=$env -out="$TF_DATA_DIR/plan"   # dev: 플랫폼 스택에는 데이터베이스 보안 그룹의 들어오는 규칙만 더한다
-tofu apply "$TF_DATA_DIR/plan"
-rm -f "$TF_DATA_DIR/plan"
+python3 scripts/deploy/aws-stack.py plan lakekeeper-dev --commit <돌릴 main 커밋>    # dev: 플랫폼 스택에는 데이터베이스 보안 그룹의 들어오는 규칙만 더한다
+python3 scripts/deploy/aws-stack.py apply lakekeeper-dev --commit <돌릴 main 커밋>
+python3 scripts/deploy/aws-stack.py apply lakekeeper-prod --commit <같은 커밋>        # dev 가 먼저(카나리아)
 ```
+
+아래의 `-replace` 같은 일회성 조작은 스택 디렉터리에서 `tofu` 를 바로 돌린다. 그때 `TF_DATA_DIR` 은 스크립트의 것(`~/.cache/perfectory/tofu/<스택>/data`)이고,
+Git Bash 에서는 드라이브 문자 꼴(`cygpath -m`)로 준다(`MSYS_NO_PATHCONV=1` 이면 tofu.exe 가 `/c/...` 꼴을 못 읽는다).
 
 계약이 다르게 하는 것: dev 는 플랫폼의 공유 RDS 에 데이터베이스 둘(`databases.instance` 없음)과 탐침(`probes`), 드리프트는 보고만(`reconciler.drift`
 `report`), 경보 없음. prod 는 제 RDS 인스턴스 `perfectory-lakekeeper-prod`(db.t4g.small, 지금 Single-AZ, 자동 백업 7 일과 시점 복원),
 OpenFGA 둘, 드리프트는 실패(`fail`), 경보 다섯(아래), 비밀의 복구 기간 7 일, 로그 보존 365 일, Cognito 풀의 삭제 보호.
 
-rust 탐침(T8)까지 두려면 그 릴리스 커밋의 검증된 이미지를 변수로 준다: `scripts/deploy/aws-release-images.py <커밋> --out <파일>` 이
-서명을 확인하고 적은 `dagster_image` 값을 `tofu plan -var code_location_image=<그 값>` 으로 넘긴다(스택은 계약의 릴리스 저장소 밖 이미지와
-태그를 거부한다). 그 이미지의 퍼블리셔가 이 카탈로그에 쓰는 길을 그대로 잰다.
+rust 탐침(T8)과 조정기는 릴리스의 코드 위치 이미지로 돈다. 스크립트가 `--commit` 의 서명을 확인한 `dagster_image` 를 늘
+`code_location_image` 로 준다(스택은 계약의 릴리스 저장소 밖 이미지와 태그를 거부한다). 그 이미지의 퍼블리셔가 이 카탈로그에 쓰는 길을 그대로 잰다.
 
 적용은 일회성 태스크 셋을 차례로 돌리고 기다린다(`infra/aws/pre-deploy.sh`): 데이터베이스 부트스트랩 → OpenFGA migrate → OpenFGA
 서비스 → Lakekeeper migrate → Lakekeeper 서비스. 하나라도 0 이 아니면 적용이 거기서 멈춘다. 로그는 `/perfectory-lakekeeper-dev` 다.
@@ -101,8 +102,7 @@ Lakekeeper 를 한 번 부트스트랩하고, 창고(R2 자격을 넘겨)·네�
 (실패하면 적용이 실패한다):
 
 ```bash
-scripts/deploy/aws-release-images.py <커밋> --out "$TF_DATA_DIR/release.json"   # 서명 확인, dagster_image 를 적는다
-tofu plan -input=false -var environment=$env -var code_location_image="<dagster_image 값>" -out="$TF_DATA_DIR/plan"
+python3 scripts/deploy/aws-stack.py apply lakekeeper-$env --commit <커밋>   # 서명 확인, 그 dagster_image 가 code_location_image
 ```
 
 prod 에는 사장이 토큰을 넣은 뒤에만 이미지를 준다(그 전에는 태스크가 시작하지 못하고 적용이 실패한다).

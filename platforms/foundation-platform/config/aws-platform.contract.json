@@ -29,6 +29,56 @@
     "noncurrent_days": 90,
     "reason": "The state of an AWS stack lives in its own account: the SSO role that applies it reads and writes it, so no second credential (the R2 keys the host's stacks use) reaches the laptop. Versioned so an apply that went wrong can be rolled back to the earlier state; old versions leave after 90 days. Locked by the S3 backend's own lock file (use_lockfile). The state holds no secret: the master password is RDS's own (manage_master_user_password) and the Dagster role's is written write-only (secret_string_wo); the state holds only the secrets' ARNs."
   },
+  "ci": {
+    "$comment": "Root ADR-0627. Who applies the stacks of this account: GitHub Actions, through GitHub's OIDC provider, with no stored key. A pull request's workflow assumes the plan role (read-only; it reads the state without taking its lock). Main's environment assumes the apply role once the release build of a commit has finished, and applies every stack applied_by ci whose plan is not empty, with that commit's verified images, platform first and then each stack after the one it names. infra/aws-ci makes the provider, the two roles and the permissions boundary every role of the ci stacks carries; it is applied only with the SSO profile and CI only plans it, so no workflow can widen its own role. A token's subject is GitHub's immutable form, built from tools/github/repository-identity.json (the repository's OIDC subject setting use_immutable_subject, read 2026-11-29).",
+    "state_key": "aws-ci/terraform.tfstate",
+    "oidc": {
+      "issuer": "token.actions.githubusercontent.com",
+      "audience": "sts.amazonaws.com"
+    },
+    "path": "/perfectory-ci/",
+    "boundary": "perfectory-ci-workload-boundary",
+    "environment": "aws-platform-prod",
+    "plan": {
+      "role": "perfectory-ci-plan",
+      "event": "pull_request",
+      "session_minutes": 60
+    },
+    "apply": {
+      "role": "perfectory-ci-apply",
+      "session_minutes": 240,
+      "session_reason": "An apply may wait for three one-off tasks in a row (the database bootstrap, the migrate task, the ledger import), each up to database.one_off_wait_minutes, and then for the services to settle. Four hours covers that with room; the apply job's timeout stays below it, so the credentials never run out inside an apply."
+    },
+    "managed_names": ["perfectory-platform", "perfectory-lakekeeper"],
+    "managed_names_reason": "Every IAM role and managed policy a ci stack makes is named <name>-... or sits under the path /<name>/ (the platform's run path). The apply role may create and change only those, and only with the boundary on them; a test holds every role of the ci stacks to the names. The CI identity sits under its own path, which no managed name covers.",
+    "stacks": {
+      "platform": {
+        "dir": "infra/aws",
+        "applied_by": "ci",
+        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "runtime_image"]
+      },
+      "lakekeeper-dev": {
+        "dir": "infra/aws-lakekeeper",
+        "environment": "dev",
+        "applied_by": "ci",
+        "after": "platform",
+        "variables": ["environment", "code_location_image"]
+      },
+      "lakekeeper-prod": {
+        "dir": "infra/aws-lakekeeper",
+        "environment": "prod",
+        "applied_by": "ci",
+        "after": "lakekeeper-dev",
+        "variables": ["environment", "code_location_image"]
+      },
+      "ci": {
+        "dir": "infra/aws-ci",
+        "applied_by": "sso",
+        "variables": []
+      }
+    },
+    "stacks_reason": "variables: what the apply gives the stack, each one produced by scripts/deploy/aws-stack.py (read back from AWS, or taken from the release's verified images): every variable the stack declares without a default, and code_location_image, which is null only for a Lakekeeper that runs no release code (a test holds the list to the stack). after: the stack reads by name what the named one makes (the platform's network and alarm topic), and lakekeeper prod moves only after dev took the same commit (dev is the canary, root ADR-0624)."
+  },
   "budget": {
     "name": "perfectory-platform-monthly",
     "limit_usd": "200",

@@ -46,11 +46,12 @@ def _parse(parser: str, paths: list[pathlib.Path]) -> list[dict]:
 
 
 @functools.cache
-def stack() -> dict:
-    """Every block of the stack's files by kind: resource, data and ephemeral as {type: {name: body}},
-    variable and output as {name: body}, locals as {name: value}."""
+def stack(directory: pathlib.Path = STACK) -> dict:
+    """Every block of a stack's files by kind (the platform stack's unless another directory is given):
+    resource, data and ephemeral as {type: {name: body}}, variable and output as {name: body}, locals as
+    {name: value}."""
     merged: dict = {"resource": {}, "data": {}, "ephemeral": {}, "variable": {}, "output": {}, "locals": {}}
-    for entry in _parse("hcl2", sorted(STACK.glob("*.tf"))):
+    for entry in _parse("hcl2", sorted(directory.glob("*.tf"))):
         contents = entry["contents"]
         for kind in ("resource", "data", "ephemeral"):
             for type_, named in contents.get(kind, {}).items():
@@ -82,19 +83,19 @@ def contract() -> dict:
     return json.loads(CONTRACT.read_text(encoding="utf-8"))
 
 
-def blocks() -> list[tuple[str, dict]]:
+def blocks(directory: pathlib.Path = STACK) -> list[tuple[str, dict]]:
     """(address, body) of every resource, data and ephemeral block and every local, e.g.
     ("aws_iam_role.dagster", {...}), ("data.aws_iam_policy_document.dagster", {...}), ("local.dagster_secrets", [...])."""
     found = []
     for kind, prefix in (("resource", ""), ("data", "data."), ("ephemeral", "ephemeral.")):
-        for type_, named in stack()[kind].items():
+        for type_, named in stack(directory)[kind].items():
             found.extend((f"{prefix}{type_}.{name}", body) for name, body in named.items())
-    found.extend((f"local.{name}", value) for name, value in stack()["locals"].items())
+    found.extend((f"local.{name}", value) for name, value in stack(directory)["locals"].items())
     return found
 
 
-def body(address: str):
-    return dict(blocks())[address]
+def body(address: str, directory: pathlib.Path = STACK):
+    return dict(blocks(directory))[address]
 
 
 def expressions(value) -> list[str]:
@@ -141,9 +142,9 @@ def _without_strings(text: str) -> str:
     return "".join(out)
 
 
-def statements(policy_document: str) -> dict[str, dict]:
+def statements(policy_document: str, directory: pathlib.Path = STACK) -> dict[str, dict]:
     """The statements of a policy document data block, by sid."""
-    return {statement.get("sid", ""): statement for statement in body(policy_document)["statement"]}
+    return {statement.get("sid", ""): statement for statement in body(policy_document, directory)["statement"]}
 
 
 def naming(prefix: str) -> list[str]:

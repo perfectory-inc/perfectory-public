@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+"""Plan or apply one AWS stack of the platform account, the one way CI and the laptop both do (root ADR-0627).
+
+    aws-stack.py plan  <stack> [--commit <sha>|newest] [--no-lock] [--summary <file.md>] [--require-no-changes]
+    aws-stack.py apply <stack> [--commit <sha>|newest] [--runtime-commit <sha>] [--summary <file.md>]
+    aws-stack.py newest [--ref <ref>]
+
+<stack> is a name of config/aws-platform.contract.json `ci.stacks`. The stack's variables (its `variables`) are
+produced here, never typed: the budget's addresses, the VPC's block and the alarm channel's ids are read back
+from AWS, the images are the release commit's, verified by scripts/deploy/aws-release-images.py, and a
+Lakekeeper stack's environment is the contract's. A variable already in the environment (TF_VAR_<name>) is
+left to OpenTofu: the first apply of an account, before there is anything to read back.
+
+What reaches the terminal (in CI, a public log): the plan as resource addresses, actions and the NAMES of the
+attributes that change, never a value; the apply's progress lines, without its outputs. OpenTofu's own plan
+text, the variables file and the plan file stay in the work directory, and the last two are removed at the
+end. In GitHub Actions each value read back is masked before anything else runs.
+
+`--no-lock` (a pull request's plan): the plan role reads the state and writes nothing, not even the lock.
+`--require-no-changes`: exit 3 when the plan is not empty (CI's check of the stack only SSO applies).
+`newest`: the newest first-parent commit of <ref> whose release published its AWS image record.
+Credentials are the caller's: in CI the role the workflow assumed, on the laptop AWS_PROFILE. `tofu` is the
+version contract's (on PATH, or TOFU). `gh` must be able to read attestations (GH_TOKEN, or its login).
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import urllib.error
+from typing import Callable
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+PLATFORM = ROOT / "platforms" / "foundation-platform"
+CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
+RELEASE_IMAGES = ROOT / "scripts" / "deploy" / "aws-release-images.py"
+SEARCH_DEPTH = 100
+# The release variables aws-release-images.py writes; code_location_image is a Lakekeeper stack's name for one.
+RELEASE_VARIABLES = {"dagster_image", "dagster_service_image", "runtime_image"}
+
+
+def contract() -> dict:
+    return json.loads(CONTRACT.read_text(encoding="utf-8"))
+
+
+def fail(message: str) -> SystemExit:
+    return SystemExit(f"FAIL aws-stack: {message}")
+
+
+def in_actions() -> bool:
+    return os.environ.get("GITHUB_ACTIONS") == "true"
+
+
+def mask(values: list[str]) -> None:
+    """GitHub Actions replaces each value with *** in every later line of the log."""
+    if in_actions():
+        for value in values:
+            if value:
+                print(f"::add-mask::{value}", flush=True)
+
+
+def aws(*args: str) -> str:
+    result = subprocess.run(["aws", *args, "--output", "json"], capture_output=True, text=True, encoding="utf-8", check=False)
+    if result.returncode != 0:
+        raise fail(f"aws {' '.join(args[:2])} failed: {result.stderr.strip()[-600:]}")
+    return result.stdout
+
+
+def release_images() -> object:
+    spec = importlib.util.spec_from_file_location("aws_release_images", RELEASE_IMAGES)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# --- the variables --------------------------------------------------------------------------------------
+
+
+def budget_alert_emails(c: dict, _: dict) -> list[str]:
+    """The addresses the budget mails now, every notification's."""
+    budget = c["budget"]["name"]
+    account = c["account"]["id"]
+    notifications = json.loads(aws("budgets", "describe-notifications-for-budget", "--account-id", account, "--budget-name", budget))["Notifications"]
+    addresses: set[str] = set()
+    for notification in notifications:
+        subscribers = json.loads(aws("budgets", "describe-subscribers-for-notification", "--account-id", account, "--budget-name", budget,
+                                     "--notification", json.dumps(notification)))["Subscribers"]
+        addresses |= {subscriber["Address"] for subscriber in subscribers if subscriber["SubscriptionType"] == "EMAIL"}
+    if not addresses:
+        raise fail(f"the budget {budget} mails nobody; on an account's first apply give TF_VAR_budget_alert_emails")
+    mask(sorted(addresses))
+    return sorted(addresses)
+
+
+def vpc_cidr(c: dict, _: dict) -> str:
+    vpcs = json.loads(aws("ec2", "describe-vpcs", "--region", c["region"], "--filters", "Name=tag:Name,Values=perfectory-platform"))["Vpcs"]
+    if len(vpcs) != 1:
+        raise fail(f"{len(vpcs)} VPCs are named perfectory-platform; on an account's first apply give TF_VAR_vpc_cidr")
+    mask([vpcs[0]["CidrBlock"]])
+    return vpcs[0]["CidrBlock"]
+
+
+def slack(field: str) -> Callable[[dict, dict], str]:
+    def read(c: dict, _: dict) -> str:
+        chatbot = c["alarms"]["chatbot"]
+        configurations = json.loads(aws("chatbot", "describe-slack-channel-configurations", "--region", chatbot["control_region"]))["SlackChannelConfigurations"]
+        named = [configuration for configuration in configurations if configuration["ConfigurationName"] == chatbot["configuration_name"]]
+        if len(named) != 1:
+            raise fail(f"no alarm channel {chatbot['configuration_name']}; connect Slack first (docs/runbooks/aws-platform.md)")
+        mask([named[0][field]])
+        return named[0][field]
+    return read
+
+
+def environment(_: dict, stack: dict) -> str:
+    return stack["environment"]
+
+
+PRODUCERS: dict[str, Callable[[dict, dict], object]] = {
+    "budget_alert_emails": budget_alert_emails,
+    "vpc_cidr": vpc_cidr,
+    "slack_team_id": slack("SlackTeamId"),
+    "slack_channel_id": slack("SlackChannelId"),
+    "environment": environment,
+}
+
+
+def images(commit: str, runtime_commit: str | None, work: pathlib.Path) -> dict[str, str]:
+    """The release's verified images by digest (aws-release-images.py writes them only after every check)."""
+    out = work / "release.tfvars.json"
+    command = [sys.executable, str(RELEASE_IMAGES), commit, "--out", str(out)]
+    if runtime_commit:
+        command += ["--runtime-commit", runtime_commit]
+    if subprocess.run(command, check=False).returncode != 0:
+        raise fail(f"the images of {commit} are not verified")
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+def variables(c: dict, stack: dict, commit: str | None, runtime_commit: str | None, work: pathlib.Path) -> dict[str, object]:
+    wanted = [name for name in stack["variables"] if f"TF_VAR_{name}" not in os.environ]
+    values: dict[str, object] = {}
+    if RELEASE_VARIABLES & set(wanted) or "code_location_image" in wanted:
+        if not commit:
+            raise fail("this stack runs the release's images: give --commit")
+        release = images(commit, runtime_commit, work)
+        values |= {name: release[name] for name in wanted if name in RELEASE_VARIABLES}
+        if "code_location_image" in wanted:
+            values["code_location_image"] = release["dagster_image"]
+    for name in wanted:
+        if name in values:
+            continue
+        if name not in PRODUCERS:
+            raise fail(f"nothing produces the variable {name}; add it to PRODUCERS")
+        values[name] = PRODUCERS[name](c, stack)
+    return values
+
+
+# --- the plan's names ----------------------------------------------------------------------------------
+
+
+def changes(plan: dict) -> list[dict]:
+    """Each resource the plan changes: its address, actions and the names (never the values) of what changes."""
+    found = []
+    for change in plan.get("resource_changes", []):
+        actions = change["change"]["actions"]
+        if actions in (["no-op"], ["read"]):
+            continue
+        before = change["change"].get("before") or {}
+        after = change["change"].get("after") or {}
+        unknown = change["change"].get("after_unknown") or {}
+        attributes: list[str] = []
+        if actions == ["update"]:
+            attributes = sorted(key for key in set(before) | set(after) | set(unknown)
+                                if before.get(key) != after.get(key) or unknown.get(key) is True)
+        forcing = sorted({str(path[0]) for path in change["change"].get("replace_paths", []) if path})
+        found.append({"address": change["address"], "actions": actions, "attributes": attributes, "forces_replacement": forcing})
+    return found
+
+
+def outputs_changing(plan: dict) -> list[str]:
+    return sorted(name for name, change in plan.get("output_changes", {}).items() if change["actions"] != ["no-op"])
+
+
+def action_word(actions: list[str]) -> str:
+    if actions in (["delete", "create"], ["create", "delete"]):
+        return "replace"
+    return "+".join(actions)
+
+
+def render(stack: str, found: list[dict], outputs: list[str]) -> str:
+    counts = {word: sum(1 for item in found if action_word(item["actions"]) == word) for word in ("create", "update", "replace", "delete")}
+    if not found and not outputs:
+        return f"#### `{stack}`: no changes\n"
+    head = ", ".join(f"{count} to {word}" for word, count in counts.items() if count) or "outputs only"
+    lines = [f"#### `{stack}`: {head}", "", "| Resource | Action | Attributes (names only) |", "| --- | --- | --- |"]
+    for item in found:
+        names = item["attributes"] or item["forces_replacement"]
+        lines.append(f"| `{item['address']}` | {action_word(item['actions'])} | {', '.join(f'`{name}`' for name in names)} |")
+    if outputs:
+        lines += ["", "Outputs that change: " + ", ".join(f"`{name}`" for name in outputs)]
+    return "\n".join(lines) + "\n"
+
+
+# --- OpenTofu ------------------------------------------------------------------------------------------
+
+
+def tofu_binary() -> str:
+    binary = os.environ.get("TOFU") or shutil.which("tofu")
+    if not binary:
+        raise fail("no tofu: install the version contract's OpenTofu (tools/technology-versions.contract.json)")
+    return binary
+
+
+def tofu(stack_dir: pathlib.Path, env: dict, *args: str, stdout=None) -> int:
+    return subprocess.run([tofu_binary(), *args], cwd=stack_dir, env=env, stdout=stdout, check=False).returncode
+
+
+def work_root() -> pathlib.Path:
+    if os.environ.get("RUNNER_TEMP"):
+        return pathlib.Path(os.environ["RUNNER_TEMP"]) / "aws-stack"
+    return pathlib.Path.home() / ".cache" / "perfectory" / "tofu"
+
+
+def account_is_the_contract_s(c: dict) -> None:
+    account = json.loads(aws("sts", "get-caller-identity"))["Account"]
+    if account != c["account"]["id"]:
+        raise fail(f"the credentials are for account {account}, not the contract's {c['account']['id']}")
+
+
+def run(arguments: argparse.Namespace) -> int:
+    c = contract()
+    stacks = c["ci"]["stacks"]
+    if arguments.stack not in stacks:
+        raise fail(f"no stack {arguments.stack} in ci.stacks ({', '.join(stacks)})")
+    stack = stacks[arguments.stack]
+    if arguments.command == "apply" and stack["applied_by"] != "ci" and in_actions():
+        raise fail(f"{arguments.stack} is applied only with the SSO profile (root ADR-0627); CI plans it")
+    account_is_the_contract_s(c)
+    commit = newest(arguments.ref) if arguments.commit == "newest" else arguments.commit
+
+    work = work_root() / arguments.stack
+    work.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, TF_DATA_DIR=str(work / "data"), TF_IN_AUTOMATION="1", TF_INPUT="0",
+               TF_PLUGIN_CACHE_DIR=str(work_root() / "plugins"))
+    pathlib.Path(env["TF_PLUGIN_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
+    stack_dir = PLATFORM / stack["dir"]
+    inputs, plan_file = work / "inputs.tfvars.json", work / "plan"
+    try:
+        inputs.write_text(json.dumps(variables(c, stack, commit, arguments.runtime_commit, work)), encoding="utf-8")
+        inputs.chmod(0o600)
+        with (work / "init.log").open("w", encoding="utf-8") as log:
+            if tofu(stack_dir, env, "init", "-no-color", "-input=false", "-lockfile=readonly", "-reconfigure",
+                    f"-var-file={inputs}", stdout=log) != 0:
+                raise fail(f"tofu init of {arguments.stack} failed (its errors are above)")
+        lock = [] if not arguments.no_lock else ["-lock=false"]
+        with (work / "plan.log").open("w", encoding="utf-8") as log:
+            planned = tofu(stack_dir, env, "plan", "-no-color", "-input=false", "-detailed-exitcode", *lock,
+                           f"-var-file={inputs}", f"-out={plan_file}", stdout=log)
+        if planned not in (0, 2):
+            raise fail(f"tofu plan of {arguments.stack} failed (its errors are above)")
+        shown = subprocess.run([tofu_binary(), "show", "-json", str(plan_file)], cwd=stack_dir, env=env,
+                               capture_output=True, text=True, encoding="utf-8", check=False)
+        if shown.returncode != 0:
+            raise fail(f"tofu show of {arguments.stack}'s plan failed")
+        plan = json.loads(shown.stdout)
+        found, outputs = changes(plan), outputs_changing(plan)
+        summary = render(arguments.stack, found, outputs)
+        print(summary, flush=True)
+        if arguments.summary:
+            with open(arguments.summary, "a", encoding="utf-8") as handle:
+                handle.write(summary + "\n")
+        if arguments.command == "plan":
+            if arguments.require_no_changes and planned == 2:
+                print(f"FAIL aws-stack: {arguments.stack} has changes that only an SSO apply makes (docs/runbooks/aws-platform.md)", file=sys.stderr)
+                return 3
+            return 0
+        if planned == 0:
+            print(f"aws-stack: {arguments.stack} has nothing to apply", flush=True)
+            return 0
+        return apply(stack_dir, env, plan_file, work, arguments.stack)
+    finally:
+        for path in (inputs, plan_file, work / "release.tfvars.json"):
+            path.unlink(missing_ok=True)
+
+
+def apply(stack_dir: pathlib.Path, env: dict, plan_file: pathlib.Path, work: pathlib.Path, name: str) -> int:
+    """Apply the saved plan; its progress reaches the terminal, its outputs only the log in the work directory."""
+    process = subprocess.Popen([tofu_binary(), "apply", "-no-color", "-input=false", str(plan_file)], cwd=stack_dir, env=env,
+                               stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    showing = True
+    with (work / "apply.log").open("w", encoding="utf-8") as log:
+        for line in process.stdout:
+            log.write(line)
+            if line.strip() == "Outputs:":
+                showing = False
+            if showing:
+                print(line, end="", flush=True)
+    if process.wait() != 0:
+        raise fail(f"tofu apply of {name} failed (its errors are above)")
+    print(f"aws-stack: {name} applied", flush=True)
+    return 0
+
+
+# --- the newest release ----------------------------------------------------------------------------------
+
+
+def newest(ref: str) -> str:
+    """The newest first-parent commit of `ref` whose release published its AWS image record."""
+    module = release_images()
+    images_contract = module.images_contract()
+    commits = subprocess.run(["git", "-C", str(ROOT), "rev-list", "--first-parent", f"--max-count={SEARCH_DEPTH}", ref],
+                             capture_output=True, text=True, check=True).stdout.split()
+    for commit in commits:
+        tag = images_contract["record_tag"].replace("<commit>", commit)
+        try:
+            module.registry_get(images_contract, f"manifests/{tag}", "application/vnd.oci.image.manifest.v1+json")
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                continue
+            raise
+        return commit
+    raise fail(f"none of the last {SEARCH_DEPTH} commits of {ref} has a release with AWS images")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    for command in ("plan", "apply"):
+        each = sub.add_parser(command)
+        each.add_argument("stack")
+        each.add_argument("--commit", help="the release commit whose images the stack runs (40 hex), or `newest`")
+        each.add_argument("--runtime-commit", help="the release commit of the runtime image, for a rollback (aws-release-images.py)")
+        each.add_argument("--ref", default="origin/main", help="for --commit newest: the branch to search")
+        each.add_argument("--summary", help="append the plan's names to this Markdown file")
+        each.add_argument("--no-lock", action="store_true", help="plan without taking the state's lock (read-only)")
+        each.add_argument("--require-no-changes", action="store_true", help="exit 3 when the plan is not empty")
+    latest = sub.add_parser("newest")
+    latest.add_argument("--ref", default="origin/main")
+    arguments = parser.parse_args(argv)
+    if arguments.command == "newest":
+        print(newest(arguments.ref))
+        return 0
+    if arguments.command == "apply" and arguments.no_lock:
+        raise fail("an apply takes the lock")
+    return run(arguments)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

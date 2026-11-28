@@ -24,45 +24,43 @@ last_reviewed: 2026-11-27
 | Dagster 의 저장소: RDS PostgreSQL 17 `perfectory-platform`(db.t4g.micro, 20 GB 에서 스스로 100 GB 까지, 사설 서브넷만) | RDS. Dagster 와 그 run 은 이 데이터베이스만 가진 역할 `dagster` 로 붙는다(비밀 `perfectory-platform/dagster-database`, 상태 파일에 없다). master 의 비밀은 부트스트랩·마무리 태스크만 읽는다 | 이 스택. 삭제 보호·마지막 스냅숏·`prevent_destroy` |
 | Bronze 원장의 자리(A1b): 같은 인스턴스의 데이터베이스 `foundation`. 데이터 호스트와 같은 스키마(같은 sqlx 마이그레이션), 빈 채로 | RDS. 마이그레이터 `foundation_migrator`(스키마의 주인)와 런타임 역할 `foundation_api`(줄만), 비밀은 각자 (`perfectory-platform/foundation-migrator`·`foundation-runtime`, 상태 파일에 없다) | 이 스택(`infra/aws/foundation-database.tf`). 스키마는 적용이 마이그레이션한다(아래 '배포 전 단계') |
 | 경보 `perfectory-platform-dagster-webserver-not-running`·`perfectory-platform-dagster-daemon-not-running`(계약 `alarms.not_running.window_minutes` 분 내내 그 서비스의 태스크가 없으면: 배포가 태스크 없이 두는 2 분 22 초보다 길다), 늘 켠 서비스마다 `perfectory-platform-<서비스>-{memory,cpu}-near-limit`(15 분 동안 태스크 크기의 계약 `alarms.near_limit` 몫을 넘으면: 잰 크기를 계약에서 올린다)·`perfectory-platform-database-storage-low`(디스크가 늘지 못하고 1 GiB 밑), Dagster 의 센서 둘(run 실패: job·run id, 신선도 FAIL: 자산 키; `orchestration/dagster/aws/alerts.py`) → SNS `perfectory-platform-alarms` → Slack 채널 하나. OK 는 경보 자신이 보내지 않고 EventBridge 규칙 `perfectory-platform-alarms-ok-after-alarm` 이 ALARM 에서 OK 로 갈 때만 보낸다(새 경보가 INSUFFICIENT_DATA 를 떠날 때는 보내지 않는다, 계약 `alarms.ok_reason`) | CloudWatch·SNS(ap-northeast-2). 채널 묶음 AWS Chatbot `perfectory-platform-alarms` 는 그 서비스의 제어 리전 us-east-2 | 이 스택(`infra/aws/chatbot.tf`). 저장하는 토큰은 없다. 사장이 Slack 작업 공간을 콘솔에서 한 번 허가한다(아래 'Slack 으로 잇기'). 작업 공간·채널 ID 는 적용 때 `TF_VAR_slack_team_id`·`TF_VAR_slack_channel_id` |
-| 예산 메일 주소 | 적용할 때의 환경 변수 `TF_VAR_budget_alert_emails` | 사람이 적용할 때 준다. 파일·저장소에 적지 않는다(공개 저장소) |
+| 예산 메일 주소 | 예산 자신(적용이 그 알림의 구독자에서 읽어 온다) | 계정의 첫 적용만 사람이 `TF_VAR_budget_alert_emails` 로 준다. 파일·저장소·로그에 적지 않는다(공개 저장소, 로그에서는 가린다) |
+| CI 의 신원(루트 ADR-0627): GitHub 의 OIDC 공급자, 역할 `perfectory-ci-plan`(PR 의 계획, 읽기만)·`perfectory-ci-apply`(main 의 환경 `aws-platform-prod`), 권한 경계 `perfectory-ci-workload-boundary`(CI 가 적용하는 스택의 모든 역할에 달린다) | IAM, 경로 `/perfectory-ci/`. GitHub 쪽 환경은 `tools/github/environments.json` | `infra/aws-ci`. **SSO 로만 적용한다**(아래 'CI 의 신원'). 상태 키 `aws-ci/terraform.tfstate` |
 | 프런트 도어의 CloudFront 전용 예산 `perfectory-cdn-free-tier` | AWS Budgets | `infra/cdn`(호스트의 엣지 적용, [엣지 설정](./edge-settings.md)) |
 
 ## 적용 (병합된 main 에서)
 
+[루트 ADR-0627](../../../../docs/adr/0627-the-aws-stacks-are-applied-from-main-by-github-oidc-roles-under-a-permissions-boundary-and-the-ci-identity-is-applied-only-by-sso.md).
+적용은 스크립트 하나로 한다: `scripts/deploy/aws-stack.py <plan|apply> <스택>`. 스택은 계약 `ci.stacks` 의 이름이다(`platform`, `lakekeeper-dev`,
+`lakekeeper-prod`, `ci`). 그 스크립트가 순서대로:
+
+1. 자격의 계정이 계약의 `account.id` 인지 본다(공급자의 `allowed_account_ids` 가 같은 것을 다시 막는다).
+2. 스택의 변수(계약의 `variables`)를 만든다. 사람이 치지 않는다: 예산 메일 주소는 예산의 알림 구독자에서, VPC 의 주소 블록은 VPC 에서, 경보 채널의
+   Slack ID 는 이은 설정에서 읽어 온다. 이미지는 `--commit` 의 기록과 그 모든 이미지의 서명을 확인한 뒤의 digest 다(아래 '이미지 고르기').
+   Lakekeeper 스택에는 그 환경과 코드 위치 이미지를 준다. 환경에 `TF_VAR_<이름>` 이 이미 있으면 그 값을 쓴다(계정의 첫 적용, 아래).
+3. `tofu init` → `tofu plan` 을 한다. 화면에는 계획이 자원 주소·동작·바뀌는 속성의 **이름**으로만 나온다. OpenTofu 의 계획 글은 작업 디렉터리의
+   `plan.log` 에 남는다(노트북에서 전체 차이를 볼 때 읽는다). `apply` 는 계획이 비지 않았을 때만 그 계획을 적용한다.
+4. 끝에 변수 파일과 계획 파일을 지운다(값이 든다). 작업 디렉터리는 저장소 밖 `~/.cache/perfectory/tofu/<스택>` 이다.
+
 OpenTofu 는 버전 계약의 판이다(`tools/technology-versions.contract.json` 의 `ghcr.io/opentofu/opentofu:<판>`; 모든 스택의 `required_version` 이
-그 판이고 `scripts/guard/container-images-match-the-contract.sh` 가 같은지 본다). 노트북의 `tofu` 도 그 판을 설치한다. 작업 디렉터리는 저장소 밖에 둔다.
+그 판이고 `scripts/guard/container-images-match-the-contract.sh` 가 같은지 본다). 노트북의 `tofu` 도 그 판을 설치한다(PATH, 또는 `TOFU`).
 `gh` 는 로그인해 있어야 한다(서명 확인).
 
 ```bash
-cd platforms/foundation-platform/infra/aws
 export AWS_PROFILE=perfectory-platform-prod-admin
-export TF_DATA_DIR="$HOME/.cache/perfectory/tofu/aws-platform"
-# 1) 계정 확인: 계약의 account.id 가 아니면 여기서 멈춘다(공급자의 allowed_account_ids 가 같은 것을 다시 막는다).
-test "$(aws sts get-caller-identity --query Account --output text)" = \
-     "$(python3 -c 'import json;print(json.load(open("../../config/aws-platform.contract.json", encoding="utf-8"))["account"]["id"])')"
-# 2) 예산 메일 주소: 계정의 등록 주소를 JSON 목록으로. 화면 기록·파일에 남기지 않는다.
-export TF_VAR_budget_alert_emails='["<계정의 등록 주소>"]'
-# 3) VPC 의 주소 블록: VPC 가 있으면 AWS 에서 읽어 온다(공개 저장소에는 사설 주소를 적지 않는다).
-#    처음 한 번만 사람이 고른다: 우리가 잇는 어떤 망과도 겹치지 않는 RFC 1918 의 /16.
-export TF_VAR_vpc_cidr="$(aws ec2 describe-vpcs --filters Name=tag:Name,Values=perfectory-platform   --query 'Vpcs[0].CidrBlock' --output text)"
-test "$TF_VAR_vpc_cidr" != None   # 처음 적용이면 위 줄 대신 고른 블록을 넣는다
-# 4) 이미지: 돌릴 릴리스 커밋 하나. 그 기록과 모든 이미지의 서명을 확인한 뒤에만 digest 를 적는다(아래 '이미지 고르기').
-python3 ../../../../scripts/deploy/aws-release-images.py <돌릴 main 커밋> --out "$TF_DATA_DIR/release.tfvars.json"
-# 5) 경보의 Slack 작업 공간과 채널: 이은 설정에서 읽어 온다(처음이면 아래 'Slack 으로 잇기').
-chatbot() { aws chatbot describe-slack-channel-configurations --region us-east-2 \
-  --query "SlackChannelConfigurations[?ConfigurationName=='perfectory-platform-alarms'] | [0].$1" --output text; }
-export TF_VAR_slack_team_id="$(chatbot SlackTeamId)" TF_VAR_slack_channel_id="$(chatbot SlackChannelId)"
-tofu init -input=false
-tofu plan -input=false -var-file="$TF_DATA_DIR/release.tfvars.json" -out="$TF_DATA_DIR/plan"
-tofu apply "$TF_DATA_DIR/plan"
-rm -f "$TF_DATA_DIR/plan"   # 계획 파일에는 변수 값이 든다
+python3 scripts/deploy/aws-stack.py plan platform --commit <돌릴 main 커밋>    # 계획만: 이름이 보인다
+python3 scripts/deploy/aws-stack.py apply platform --commit <돌릴 main 커밋>   # 계획하고, 비지 않았으면 적용한다
+# --commit newest: main 의 첫 부모 줄에서 AWS 이미지 기록이 있는 가장 새 커밋
 ```
 
 ## 처음 한 번 (상태 버킷이 아직 없을 때)
 
-백엔드가 가리키는 버킷을 이 스택이 만들므로 첫 적용만 로컬 상태로 하고 옮긴다. 첫 자원은 예산이다.
+백엔드가 가리키는 버킷을 이 스택이 만들므로 첫 적용만 로컬 상태로 하고 옮긴다. 첫 자원은 예산이다. 이때는 읽어 올 것이 없으므로 `tofu` 를 바로 돌리고, 변수는 `TF_VAR_…` 로 준다(`budget_alert_emails` 는 계정의 등록 주소의 JSON 목록, `vpc_cidr` 는 우리가 잇는 어떤 망과도 겹치지 않는 RFC 1918 의 /16, 이미지는 `aws-release-images.py <커밋> --out` 의 파일). 화면 기록·파일에 남기지 않는다.
 
 ```bash
+cd platforms/foundation-platform/infra/aws
+export AWS_PROFILE=perfectory-platform-prod-admin
+export TF_DATA_DIR="$HOME/.cache/perfectory/tofu/platform/data"
 cat > backend_override.tf <<EOF   # *_override.tf 는 .gitignore 에 있다
 terraform {
   backend "local" {
@@ -78,6 +76,26 @@ tofu init -input=false -migrate-state -force-copy
 tofu plan -input=false -detailed-exitcode   # 0 = 바뀔 것 없음. 옮긴 상태가 맞다는 증거
 rm -f "$TF_DATA_DIR/bootstrap.tfstate" "$TF_DATA_DIR/bootstrap.tfstate.backup"
 ```
+
+## CI 의 신원 (`infra/aws-ci`, SSO 로만)
+
+루트 ADR-0627 §1·§9. GitHub 의 OIDC 공급자, 계획 역할·적용 역할, 그리고 CI 가 적용하는 스택의 모든 역할에 달리는 권한 경계다. 이름·경로·세션·
+CI 가 적용하는 스택은 계약 `ci` 다. 이 스택은 사람이 SSO 로만 적용한다: 적용 역할은 이 스택이 만든 것을 바꾸지 못하므로, 어떤 워크플로도 제 역할을
+넓히거나 경계를 걷어 내지 못한다. 바꾸는 일은 드물다: 스택이 새 서비스의 자원을 쓰기 시작할 때다(`orchestration/tests/test_aws_ci_identity.py` 가
+그 PR 에서 알려 준다: 형의 서비스를 두 역할에 더하라고).
+
+```bash
+export AWS_PROFILE=perfectory-platform-prod-admin
+python3 scripts/deploy/aws-stack.py plan ci     # 이름만 보인다
+python3 scripts/deploy/aws-stack.py apply ci    # CI 안에서는 거부한다
+```
+
+- 계정에 이 발급자의 OIDC 공급자가 이미 있으면(계정당 발급자 하나) 만들기가 `EntityAlreadyExists` 로 실패한다. 그때는 그것을 들여온다:
+  `aws iam list-open-id-connect-providers` 로 ARN 을 보고, 스택 디렉터리에서 `tofu import aws_iam_openid_connect_provider.github <ARN>`.
+- GitHub 쪽 환경 `aws-platform-prod`(배포 가지는 main 하나, 검토자·대기 없음, 관리자도 우회 못 함)는 `tools/github/environments.json` 이고,
+  `bash scripts/github/configure-public-repository.sh environments` 가 적용하고 읽어 본다(저장소 관리자).
+- 처음 한 번(W116): 환경을 만들고(2026-11-29 만들었다), 이 스택을 병합된 main 에서 SSO 로 적용한다. 그다음 PR 이 CI 의 계획·적용을 켜고,
+  그 첫 CI 적용이 두 스택의 기존 역할에 경계를 단다.
 
 ## 배포 전 단계 (적용마다, 저절로)
 
@@ -241,7 +259,7 @@ aws cloudwatch describe-alarms --alarm-names perfectory-platform-dagster-webserv
   --query 'MetricAlarms[].[AlarmName,StateValue]' --output text   # 둘 다 OK (처음 10 분은 INSUFFICIENT_DATA 이거나 ALARM 일 수 있다)
 aws rds describe-db-instances --db-instance-identifier perfectory-platform \
   --query 'DBInstances[0].[DBInstanceStatus,PubliclyAccessible,StorageEncrypted]' --output text   # available False True
-tofu plan -input=false -detailed-exitcode   # 0 이면 코드와 계정이 같다
+python3 scripts/deploy/aws-stack.py plan platform --commit newest   # "no changes" 면 코드와 계정이 같다
 ```
 
 ## 되돌리기
@@ -250,7 +268,7 @@ tofu plan -input=false -detailed-exitcode   # 0 이면 코드와 계정이 같�
 - 상태: 버킷은 버전을 지닌다(지난 판은 90일). 잘못된 적용 뒤의 상태는 그 객체의 앞 판으로 되돌린다.
 - Slack: 채널 묶음을 끊으려면 `infra/aws/chatbot.tf` 를 지우는 PR 을 병합하고 적용한다. 경보는 CloudWatch 에 남는다.
 - Dagster: 코드 위치만 앞 릴리스로 되돌린다. 런타임은 지금 것 그대로 둔다:
-  `aws-release-images.py <앞 릴리스 커밋> --runtime-commit <지금 커밋> --out "$TF_DATA_DIR/release.tfvars.json"`, 그다음 위의 plan → apply.
+  `python3 scripts/deploy/aws-stack.py apply platform --commit <앞 릴리스 커밋> --runtime-commit <지금 커밋>`.
   런타임이 그대로라 마이그레이션 태스크는 돌지 않고, 앞 릴리스의 코드는 새 스키마에서 돈다(expand/contract). 마이그레이션은 앞으로만 간다:
   스키마를 되돌리는 것은 데이터 호스트처럼 고치는 새 마이그레이션이다.
   서비스를 멈추려면 `desired_count` 를 0 으로 하는 PR 을 병합하고 적용한다.

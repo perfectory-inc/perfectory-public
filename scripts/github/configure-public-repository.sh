@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Applies and reads back the public repository's GitHub-side security contract.
-# Usage: configure-public-repository.sh <bootstrap|prepublish|lock|activate|protect|verify>
+# Usage: configure-public-repository.sh <bootstrap|prepublish|lock|activate|protect|verify|environments>
 set -euo pipefail
 
 # GitHub policy helpers emit Unicode diagnostics; force a stable encoding on
 # Windows hosts whose Python locale otherwise defaults to cp949.
 export PYTHONIOENCODING=utf-8
 
-mode="${1:?usage: $0 <bootstrap|prepublish|lock|activate|protect|verify>}"
+mode="${1:?usage: $0 <bootstrap|prepublish|lock|activate|protect|verify|environments>}"
 target="${PERFECTORY_PUBLIC_REPOSITORY:-perfectory-inc/perfectory-public}"
 expected_target="perfectory-inc/perfectory-public"
 remote_url="https://github.com/${expected_target}.git"
@@ -28,6 +28,8 @@ bootstrap_main_policy="$policy_dir/bootstrap-main-ruleset.json"
 bootstrap_branch_firewall="$policy_dir/bootstrap-non-main-branch-firewall.json"
 branch_firewall="$policy_dir/non-main-branch-firewall.json"
 tag_firewall="$policy_dir/tag-firewall.json"
+# The deployment environments (root ADR-0627): each one's settings and deployment branch policies.
+environments_policy="$policy_dir/environments.json"
 api_version="2026-03-10"
 actions_app_id=15368
 
@@ -51,7 +53,8 @@ for required_file in \
   "$authority_checker" \
   "$repository_identity" "$cache_policy" "$budget_policy" \
   "$main_policy" "$bootstrap_main_policy" \
-  "$bootstrap_branch_firewall" "$branch_firewall" "$tag_firewall"; do
+  "$bootstrap_branch_firewall" "$branch_firewall" "$tag_firewall" \
+  "$environments_policy"; do
   [ -f "$required_file" ] || {
     echo "FAIL public-repository-config: missing $required_file" >&2
     exit 1
@@ -185,6 +188,93 @@ verify_base_settings() {
     return 1
   fi
   rm -f -- "$actual"
+}
+
+environment_names() {
+  python3 -c 'import json, sys; sys.stdout.reconfigure(newline="\n"); [print(name) for name in json.load(open(sys.argv[1], encoding="utf-8"))]' "$environments_policy"
+}
+
+environment_part() {
+  python3 -c 'import json, sys; json.dump(json.load(open(sys.argv[1], encoding="utf-8"))[sys.argv[2]][sys.argv[3]], sys.stdout)' \
+    "$environments_policy" "$1" "$2"
+}
+
+# Root ADR-0627: an environment is its settings (the API's request body) and its deployment branch policies,
+# converged here: the settings put as declared, a missing branch policy added, one not declared removed.
+apply_environments() {
+  local name names settings declared actual
+  settings="$(mktemp)"
+  declared="$(mktemp)"
+  actual="$(mktemp)"
+  names="$(environment_names)"
+  if [ -z "$names" ]; then
+    echo "FAIL public-repository-config: $environments_policy declares no environment" >&2
+    return 1
+  fi
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    environment_part "$name" settings >"$settings"
+    api --method PUT "repos/$target/environments/$name" --input "$settings" >/dev/null
+    environment_part "$name" branch_policies >"$declared"
+    api "repos/$target/environments/$name/deployment-branch-policies" \
+      --jq '[.branch_policies[] | {id, name, type}]' >"$actual"
+    python3 - "$declared" "$actual" <<'PY' | while IFS=$'\t' read -r verb value kind; do
+import json
+import sys
+
+sys.stdout.reconfigure(newline="\n")
+declared = [(policy["name"], policy.get("type", "branch")) for policy in json.load(open(sys.argv[1], encoding="utf-8"))]
+actual = json.load(open(sys.argv[2], encoding="utf-8"))
+for policy in actual:
+    if (policy["name"], policy["type"]) not in declared:
+        print(f"delete\t{policy['id']}\t-")
+present = {(policy["name"], policy["type"]) for policy in actual}
+for name, kind in declared:
+    if (name, kind) not in present:
+        print(f"add\t{name}\t{kind}")
+PY
+      if [ "$verb" = delete ]; then
+        api --method DELETE "repos/$target/environments/$name/deployment-branch-policies/$value" >/dev/null
+      else
+        api --method POST "repos/$target/environments/$name/deployment-branch-policies"           -f name="$value" -f type="$kind" >/dev/null
+      fi
+    done
+  done <<<"$names"
+  rm -f -- "$settings" "$declared" "$actual"
+}
+
+verify_environments() {
+  local name names expected actual
+  expected="$(mktemp)"
+  actual="$(mktemp)"
+  names="$(environment_names)"
+  if [ -z "$names" ]; then
+    echo "FAIL public-repository-config: $environments_policy declares no environment" >&2
+    return 1
+  fi
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8"))[sys.argv[2]]; json.dump({"settings": d["settings"], "branch_policies": [{"name": p["name"], "type": p.get("type", "branch")} for p in d["branch_policies"]]}, sys.stdout)' \
+      "$environments_policy" "$name" >"$expected"
+    {
+      printf '{"settings": '
+      api "repos/$target/environments/$name" --jq '{
+        wait_timer: ([.protection_rules[]? | select(.type == "wait_timer") | .wait_timer] | first // 0),
+        prevent_self_review: ([.protection_rules[]? | select(.type == "required_reviewers") | .prevent_self_review] | first // false),
+        reviewers: [.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[] | {type, id: .reviewer.id}],
+        can_admins_bypass,
+        deployment_branch_policy
+      }'
+      printf ', "branch_policies": '
+      api "repos/$target/environments/$name/deployment-branch-policies" --jq '[.branch_policies[] | {name, type}]'
+      printf '}'
+    } >"$actual"
+    compare_json "environment $name" "$expected" "$actual" || {
+      rm -f -- "$expected" "$actual"
+      return 1
+    }
+  done <<<"$names"
+  rm -f -- "$expected" "$actual"
 }
 
 verify_ruleset_one_of() {
@@ -531,11 +621,16 @@ case "$mode" in
     ;;
   verify)
     verify_base_settings disabled
+    verify_environments
     verify_ruleset "$main_policy"
     verify_ruleset "$branch_firewall"
     verify_ruleset "$tag_firewall"
     verify_effective_ruleset_set "$main_policy" "$branch_firewall" "$tag_firewall"
     verify_no_legacy_branch_protection
+    ;;
+  environments)
+    apply_environments
+    verify_environments
     ;;
   *)
     echo "FAIL public-repository-config: unknown mode '$mode'" >&2

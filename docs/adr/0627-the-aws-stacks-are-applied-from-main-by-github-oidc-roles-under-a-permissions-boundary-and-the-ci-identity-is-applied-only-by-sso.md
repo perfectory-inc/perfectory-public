@@ -1,0 +1,143 @@
+# ADR 0627: AWS 계정의 스택은 main 의 CI 가 GitHub OIDC 역할로 적용한다 — PR 은 읽기 역할로 계획하고, 적용 역할이 만드는 모든 역할에는 권한 경계가 달리며, CI 의 신원은 SSO 로만 적용한다
+
+- Status: Accepted (코디네이터 결정 2026-11-29, W116 의 물음 Q1~Q6 에 모두 "예")
+- Date: 2026-11-29
+- 고치는 곳: [ADR-0619](./0619-the-aws-platform-account-is-one-opentofu-stack-pinned-to-its-account-with-its-budget-first-and-images-from-ghcr.md) §3
+  (적용은 노트북의 SSO 역할로). 그 ADR 의 기각한 대안 "CI(GitHub OIDC)가 main 에서 적용" 이 남긴 범위(역할의 권한, 환경 보호, 누가 승인하나)를
+  이 ADR 이 정한다. [ADR-0616](./0616-data-jobs-run-as-dagster-assets-on-aws-ecs-and-the-host-job-layer-is-not-ported.md) A1b 의 "다음 걸음" 이 이것이다.
+- 그대로: 계정에 묶기(ADR-0619 §2), 상태 버킷(§4), 이미지는 커밋 하나의 서명된 기록에서(ADR-0616 §2-4, `scripts/deploy/aws-release-images.py`),
+  서명은 릴리스 워크플로의 이름 붙은 잡 둘만(ADR-0620).
+
+## Context
+
+**사장의 아픔(2026-11-27·28, 되풀이).** AWS 에 무엇을 적용하든 그 전에 노트북에서 SSO 로그인을 해야 하고, 그 세션은 몇 시간마다 끝난다.
+적용하는 사람은 런북의 셸 블록을 손으로 돌린다: 계정 확인, 예산 주소·VPC 블록·Slack ID 를 환경 변수로, 이미지 기록 확인, plan, apply.
+PR 의 계획도 그 사람이 노트북에서 내 PR 본문에 적는다(ADR-0619 의 결과). 적용이 사람의 로그인과 손에 묶여 있다.
+
+**잰 것(2026-11-29).**
+
+- 이 저장소의 OIDC 주체 설정은 GitHub 의 바뀌지 않는 꼴이다(`GET repos/…/actions/oidc/customization/sub`:
+  `use_immutable_subject: true`, 접두 `repo:perfectory-inc@306911903/perfectory-public@1309434805`). 소유자와 저장소의 ID 가 든다.
+  그래서 이름이 같은 다른 저장소는 이 주체를 받지 못한다. 그 ID 는 `tools/github/repository-identity.json` 에 이미 고정돼 있다.
+- 두 스택(`infra/aws`, `infra/aws-lakekeeper`)의 비밀 판은 모두 쓰기 전용(`secret_string_wo`)이다. AWS 공급자 6.72.0 의 소스
+  (`internal/service/secretsmanager/secret_version.go`)는 쓰기 전용 판을 `ListSecretVersionIds` 로만 읽는다. 그래서 계획은 비밀 값을 읽지 않는다.
+  예외 하나: Cognito 의 `DescribeUserPoolClient` 는 클라이언트 비밀을 돌려준다. 그 값은 Lakekeeper 스택의 상태에도 있다(ADR-0619 의 2026-11-27 주).
+- 두 스택이 쓰는 형은 서비스 열다섯에 든다(budgets, chatbot, cloudwatch, cognito-idp, ec2, ecs, events, iam, lambda, logs, rds, s3,
+  secretsmanager, servicediscovery, sns; 사설 이름공간이 Route 53 을 부른다). 두 스택에서 역할을 만드는 블록은 스물이고(for_each 로 역할은 더 많다) 모두 이름이
+  `perfectory-platform-…`·`perfectory-lakekeeper-…` 이거나 run 경로 `/perfectory-platform/run/` 아래다. 어느 일도 IAM 을 쓰지 않는다
+  (Dagster 의 역할은 run 역할을 `iam:PassRole` 로 넘길 뿐이다).
+- 이 저장소의 워크플로 규칙은 지금 이 일을 막는다. `id-token: write` 는 서명하는 잡에서 `attestations: write` 와 함께만 된다
+  (`tools/conftest/workflow`). `workflow_run` 은 공개 안전 검사가 거부한다(`scripts/guard/public-repository-safety.sh`). 둘 다 이유가 있다.
+  앞의 것은 릴리스의 서명 신원을 지키고, 뒤의 것은 PR 이 올린 산출물을 특권 실행이 받아 쓰는 것을 막는다.
+- CI 는 돈을 쓰지 않는다(표준 러너, 공개 저장소). IAM 과 OIDC 공급자도 값이 없다.
+
+## Decision
+
+### 1. CI 의 신원은 스택 하나이고, 그 스택은 SSO 로만 적용한다
+
+`platforms/foundation-platform/infra/aws-ci` 가 GitHub 의 OIDC 공급자(`token.actions.githubusercontent.com`, 청중 `sts.amazonaws.com`),
+역할 둘(`perfectory-ci-plan`, `perfectory-ci-apply`, 경로 `/perfectory-ci/`), 권한 경계 하나(`perfectory-ci-workload-boundary`)를 만든다.
+이름·경로·세션 길이·CI 가 적용하는 스택은 계약 `config/aws-platform.contract.json` 의 `ci` 다. 상태는 같은 버킷의 `aws-ci/terraform.tfstate` 다.
+이 스택은 노트북의 SSO 프로필로만 적용한다. CI 는 이 스택을 계획만 하고, 계획이 비지 않으면 그 잡이 실패하고 알린다(§5).
+적용 역할은 이 스택이 만든 것에 읽기 말고는 아무것도 못 한다. 그래서 어떤 워크플로도 제 역할을 넓히거나 경계를 걷어 내지 못한다.
+공급자는 지문을 두지 않는다. AWS 는 GitHub 의 인증서를 제 신뢰 루트 CA 로 확인한다(공급자 6.72.0 문서).
+
+### 2. 역할마다 주체 하나만 믿는다. 적용은 main 의 환경에서만, 사람 승인 없이
+
+- 계획 역할: `<주체>:pull_request` 만. 포크의 PR 에는 워크플로가 토큰을 청하지 않고, 포크의 run 은 관리자의 승인 전에는 시작하지도 않는다
+  (`tools/github/fork-pr-approval.json`).
+- 적용 역할: `<주체>:environment:aws-platform-prod` 만. 그 환경의 배포 가지 규칙은 `main` 하나이고, 검토자·대기 시간이 없고, 관리자도 우회하지 못한다
+  (`tools/github/environments.json`, `scripts/github/configure-public-repository.sh environments` 가 적용하고 읽어 본다).
+- 승인은 병합 대기열이다(코디네이터 2026-11-29). 환경에 사람 검토자를 두지 않는다. 사장이 돌리는 단계가 없다.
+- 오래 사는 AWS 키는 어디에도 없다. 두 역할의 정책은 사용자·접근 키를 만드는 것을 거부한다.
+
+### 3. 계획 역할은 읽기만 하고, 일의 데이터를 읽지 않는다
+
+상태는 읽고 잠그지 않는다(PR 의 계획은 `-lock=false`). 스택이 다루는 것은 각 서비스의 Describe·Get·List 로 읽는다.
+비밀 값, 로그 이벤트, 상태 말고의 객체, 함수 호출, 태스크 안의 셸은 없다. 시험이 이 목록을 지킨다(§8).
+
+### 4. 적용 역할은 스택이 다루는 것만 바꾸고, 그것이 만드는 모든 역할에는 경계가 달린다
+
+- 쓰기: CI 가 적용하는 스택의 상태와 잠금(`aws-ci` 의 것은 아니다), 상태 버킷의 설정(플랫폼 스택이 만든다), 서비스마다의 관리 동작.
+  망은 VPC·서브넷·경로·게이트웨이·주소·보안 그룹의 동작만, 로그는 그룹·필터만이다. 지역 서비스는 `ap-northeast-2`, 경보 채널은 그 제어 리전에서만이다.
+- IAM: 역할은 경계를 단 채로만 만들고, 그 정책은 경계가 달린 동안만 바꾼다(`iam:PermissionsBoundary` 조건). 바꿀 수 있는 역할과 관리 정책은
+  계약 `ci.managed_names` 의 이름 아래뿐이다. 역할은 제 서비스(ECS 태스크, Lambda, EventBridge, Chatbot)에만 넘긴다.
+- 거부: CI 의 신원, 경계 걷어 내기, 사용자·키, 조직·계정, 상태 버킷 지우기, 비밀 값과 태스크 안의 셸.
+- 경계: 모든 것을 허락하되 IAM 의 쓰기, 조직·계정, 상태, CI 역할을 거부한다. AWS 가 역할 만들기를 맡길 때 권하는 꼴이다.
+- 정직하게 적는 한계: 적용 역할은 제가 만든 역할로 태스크를 띄울 수 있으므로 닿는 끝은 경계다. 경계 안에서 위의 거부는 뜻의 표시이지 벽이 아니다.
+  그 끝을 정하는 것은 병합이다. 오늘의 SSO 관리자(`OrganizationAccountAccessRole`)보다 좁다: IAM·조직·상태·CI 의 신원에는 닿지 못한다.
+
+### 5. 흐름: PR 에서 계획, 릴리스 뒤에 적용
+
+- PR: `.github/workflows/aws-plan.yml`. 변경 범위(`tools/ci/change-scope.json`)가 AWS 스택의 입력에 닿으면, 잡 하나가 네 스택(`ci`, `platform`,
+  `lakekeeper-dev`, `lakekeeper-prod`)을 main 의 가장 새 릴리스 이미지로 차례로 계획하고, PR 에 댓글 하나를 단다(이름만, §6).
+  필수 문맥은 `required/aws` 다. 병합 대기열과 밤의 전체 실행에서는 자격 없이 `tofu validate` 만 한다(계획 역할은 PR 만 믿는다).
+- main: `.github/workflows/aws-apply.yml`. `foundation-release-build` 가 main 에서 끝날 때 돈다(`workflow_run`). 적용할 커밋은 main 의 첫 부모 줄에서
+  AWS 이미지 기록이 있는 가장 새 커밋이다. 릴리스는 커밋마다 따로 돌아 끝나는 순서가 뒤바뀔 수 있으므로, 이렇게 해야 늦게 끝난 옛 릴리스가 새것을
+  되돌리지 않는다. 잡은 그 커밋을 받아(코드와 이미지가 같은 커밋) `platform` → `lakekeeper-dev` → `lakekeeper-prod` 순서로 계획하고, 비지 않은 것만 적용한다
+  (Q1: 모든 Foundation 릴리스가 AWS 의 코드 위치를 옮긴다, 호스트의 자동 배포처럼). dev 가 카나리아다(Q4). `ci` 스택은 계획만 하고 비어 있어야 한다.
+  잡마다 스택의 동시성 묶음(`cancel-in-progress: false`)을 갖는다. S3 백엔드의 잠금은 노트북의 비상 적용과도 겹치지 않게 한다.
+- 실패는 플랫폼의 경보 주제(`perfectory-platform-alarms`)로 Chatbot 의 사용자 정의 알림을 보내 Slack 에 뜬다. 메타데이터만이다(스택·커밋·run 주소).
+  OIDC 자체가 실패하면 보낼 자격이 없다. 그때는 GitHub 의 실패 알림과 `main-health` 가 본다.
+- 규칙의 예외(검토한 것): 워크플로 규칙은 이 두 파일의 이름 붙은 잡에만 `id-token: write`(서명 없이)를, 계획 잡에만 `pull-requests: write` 를 허락한다.
+  `aws-actions/configure-aws-credentials` 를 허용 목록에 더한다(커밋 SHA 고정). `workflow_run` 은 `aws-apply.yml` 에서 `foundation-release-build`, main,
+  `completed` 로만 허락한다. 그 워크플로는 PR 에서 돌지 않고, 이 잡은 그 run 의 산출물을 받지 않는다.
+- 적용 잡을 릴리스 워크플로 안에 두지 않는 이유: 그 안에서 `id-token: write` 를 가진 잡은 릴리스의 신원으로 서명할 수 있다(ADR-0620).
+  적용은 서드파티 공급자를 돌리므로 그 신원 밖에 둔다.
+
+### 6. 공개 로그에는 이름만
+
+저장소도 워크플로 로그도 공개다. 계획은 자원 주소·동작·바뀌는 속성의 **이름**으로만 보인다(로그, 작업 요약, PR 댓글). 값은 없다.
+AWS 에서 읽어 온 값(예산 주소, VPC 블록, Slack ID)은 무엇보다 먼저 GitHub 이 가린다(`::add-mask::`). OpenTofu 의 계획 글, 변수 파일, 계획 파일은
+작업 디렉터리에만 있고 뒤의 둘은 끝에 지운다. 적용은 진행 줄만 보이고 출력은 보이지 않는다. 전체 차이는 노트북의 비상 계획에서만 본다.
+
+### 7. 길은 하나: `scripts/deploy/aws-stack.py`
+
+CI 와 노트북이 같은 스크립트로 계획하고 적용한다. 스택의 변수(계약의 `variables`)는 이것이 만든다: AWS 에서 읽어 오거나, 릴리스의 확인된 이미지에서.
+사람이 변수를 치지 않는다(계정의 첫 적용만 `TF_VAR_…` 로 준다). OpenTofu 는 버전 계약의 판이다. CI 는 그 고정 이미지에서 바이너리를 꺼내 쓴다
+(OpenTofu 문서가 1.10 부터 권하는 방법). 노트북은 비상용이다: CI 가 멈췄을 때, `aws-ci` 를 바꿀 때, 남은 잠금을 풀 때.
+
+### 8. 지키는 시험 (ADR-0001)
+
+- `orchestration/tests/test_aws_ci_identity.py`: 스택이 쓰는 모든 형의 서비스가 계획 역할의 읽기와 적용 역할의 쓰기에 있다. 모든 역할의 이름이
+  관리 이름 안이다. 계약이 기본값 없는 변수를 모두 적는다. 주체·환경·상태 쓰기·경계가 위와 같다. 막는 사고: 정의가 주지 않는 것을 코드가 바라는 꼴
+  (2026-11-24 의 둘째 부류). 그 바뀜이 병합된 뒤 main 의 적용에서야 권한 부족으로 실패한다.
+- `orchestration/tests/test_aws_stack_script.py`: 계획 요약에 값이 없고, 읽어 온 값이 가려지며, SSO 스택은 CI 에서 적용되지 않는다. 막는 사고: 공개 로그에
+  사설 주소나 주소록이 찍히는 것. 이 저장소는 사설 주소를 커밋하지 않는다(`public-repository-safety.sh`). 로그도 같다.
+
+### 9. 처음 한 번
+
+이 ADR 의 첫 PR(신원·스크립트·환경)이 병합되면 W116 이 SSO 로 `aws-ci` 를 한 번 적용한다. 그다음 PR(워크플로·경계 달기)이 그 역할로 계획되고,
+병합 뒤 첫 CI 적용이 두 스택의 기존 역할 모두에 경계를 단다.
+
+## 대기업·오픈소스는 어떻게 하나
+
+- GitHub 의 "Configuring OpenID Connect in Amazon Web Services": 공급자 `https://token.actions.githubusercontent.com`, 청중 `sts.amazonaws.com`,
+  신뢰 정책은 `aud` 와 `sub` 를 본다. 배포 잡은 환경을 쓰고 주체가 `environment:<이름>` 이 된다(GitHub OIDC 참조, "Example subject claims").
+- AWS IAM 사용자 안내서: 역할 만들기를 맡길 때 권한 경계를 조건으로 건다(`iam:PermissionsBoundary`). GitHub 같은 공급자는 지문 대신 신뢰 루트 CA 로 확인한다.
+- Atlantis·Terraform Cloud: PR 에서 추측 계획, 병합 뒤 적용, 계획은 읽기 역할. 대기열이 승인이면 사람 단계가 없다.
+- OpenTofu 문서(Docker): 1.10 부터 공식 이미지를 바로 쓰지 않고 `/usr/local/bin/tofu` 를 꺼내 쓴다.
+
+## Consequences
+
+- 평소의 적용에 SSO 로그인이 없다. 노트북은 `aws-ci` 를 바꿀 때와 비상 때만이다.
+- 모든 Foundation 릴리스가 AWS 의 코드 위치를 옮긴다. 인프라를 바꾸는 PR 은 계획 잡 하나(네 스택, 몇 분)를 더 돌고, 릴리스마다 적용 잡이 넷까지 돈다. 0 USD.
+- 필수 문맥 `required/aws` 가 하나 는다. 그 문맥이 규칙에 오르기 전의 PR 은 다시 기반을 맞춰야 한다.
+- 위험: 적용 역할이 닿는 끝은 경계다(§4). 계획 역할은 Cognito 클라이언트 비밀을 읽는다(상태에 이미 있는 값). 포크의 PR 은 계획되지 않는다(관리자가 가지에서 다시 연다).
+  워크플로 토큰이 릴리스의 증명을 읽는지는 둘째 PR 의 첫 실행이 확인한다.
+
+## 기각한 대안
+
+- **CI 가 제 신원 스택도 적용.** 병합된 PR 하나가 제 역할을 넓히고 경계를 걷어 낸다.
+- **경계 없이 적용 역할에 IAM 을.** 적용 역할이 관리자와 같아진다.
+- **환경에 사람 검토자.** 사장의 단계가 다시 생긴다. 승인은 대기열이다.
+- **AWS 관리 정책 `ReadOnlyAccess` 를 계획 역할에.** 상태 말고의 객체, 로그 이벤트를 읽는다.
+- **적용 잡을 릴리스 워크플로 안에.** 그 잡이 릴리스의 서명 신원을 갖는다(§5).
+- **main 푸시에서 릴리스를 기다리는 적용.** 러너 하나가 릴리스(수십 분) 동안 기다린다.
+- **전체 계획 글을 로그·산출물에.** 공개 저장소의 공개 로그다(§6).
+
+| 구분 | 내용 |
+|---|---|
+| 기본 기능 | GitHub Actions OIDC 와 환경의 배포 가지 규칙, AWS IAM OIDC 공급자·역할·권한 경계, `aws-actions/configure-aws-credentials`, OpenTofu S3 백엔드의 잠금, GitHub 의 값 가리기 |
+| 임시 | 없음. 첫 `aws-ci` 적용만 SSO 로 한 번(§9) |
+| 운영 | `infra/aws-ci`, 계약 `ci`, `scripts/deploy/aws-stack.py`, `tools/github/environments.json`, 워크플로 `aws-plan.yml`·`aws-apply.yml`, 런북 `aws-platform.md` |
