@@ -181,6 +181,9 @@ RULES = {
             "platforms/foundation-platform/orchestration/tests/test_dagster_decide.py",
             "platforms/foundation-platform/orchestration/tests/test_dagster_publish_checks.py",
             "platforms/foundation-platform/orchestration/tests/test_dagster_contract_checks.py",
+            # The AWS location's load lanes run the quality job's evaluation of the contracts (W109f).
+            "platforms/foundation-platform/scripts/ops/data-quality-check.py",
+            "platforms/foundation-platform/scripts/ops/internal_http.py",
             "platforms/foundation-platform/orchestration/tests/test_dagster_systemd_pipes.py",
             # What may change Dagster, and who may ask (root ADR-0565 §8): the gate's rules, the host's
             # writer, and their tests, which replay both callers' requests against Dagster itself.

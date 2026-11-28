@@ -427,5 +427,67 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertFalse([value for value in env.values() if value.startswith(("/var/lib", "/etc/foundation", "/data/"))])
 
 
+# The publisher's `lakehouse-query`: DESCRIBE answers the columns in FAKE_COLUMNS, at snapshot 7; every other query
+# a count of none. It records the catalog client it was given, never a value.
+QUERY = r"""
+import json, os, sys
+columns = os.environ["FAKE_COLUMNS"].split(",")
+held = sorted(name for name in os.environ if name.startswith("FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_"))
+open(os.environ["FAKE_SEEN"], "a").write(json.dumps({"argv": sys.argv[1:], "client": held,
+    "work": bool(os.environ.get("FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK"))}) + "\n")
+for line in sys.stdin:
+    query = json.loads(line)
+    rows = [{"column_name": name} for name in columns] if query["sql"].startswith("DESCRIBE") else [{"total": 0}]
+    print(json.dumps({"table": query["table"], "snapshot_id": 7, "rows": rows}))
+"""
+
+
+class AContractCheckedLoad(unittest.TestCase):
+    """W109f: a load lane's switched tables are judged by the quality job's own evaluation, through the lane's catalog
+    client and the publisher's `lakehouse-query`, enforced (ERROR) from the first run."""
+
+    TABLE = "silver.industrial_land_sale_notice_fetch_attempt"
+    LOAD = "industrial_land_sale_notice_silver"
+
+    def judge(self, columns):
+        import os
+        contract = collect_lane.quality().contract_of(collect_lane.CONTRACTS / f"{self.TABLE}.odcs.yaml")[1]
+        names = [prop["name"] for prop in contract["properties"]]
+        with tempfile.TemporaryDirectory() as scratch:
+            fake, seen = pathlib.Path(scratch) / "query.py", pathlib.Path(scratch) / "seen.jsonl"
+            fake.write_text(QUERY, encoding="utf-8")
+            os.environ.update({"FAKE_COLUMNS": ",".join(columns(names)), "FAKE_SEEN": str(seen)})
+            old = collect_lane.catalog_client
+            collect_lane.catalog_client = lambda client, job_id, *rest: {
+                "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_ID": job_id}
+            try:
+                found = collect_lane.contract_checks(self.LOAD, [self.TABLE], Secrets({}), lambda wanted: {},
+                                                     program=[sys.executable, str(fake)])
+            finally:
+                collect_lane.catalog_client = old
+                for name in ("FAKE_COLUMNS", "FAKE_SEEN"):
+                    os.environ.pop(name)
+            calls = [json.loads(line) for line in seen.read_text(encoding="utf-8").splitlines()]
+        return found, calls
+
+    def test_every_column_present_passes_through_the_lane_s_client(self):
+        found, calls = self.judge(lambda names: names)
+        self.assertEqual([(table, check, passed, severity) for table, check, passed, severity, _ in found],
+                         [(self.TABLE, "contract_columns_present", True, "ERROR")])
+        self.assertEqual(calls[0], {"argv": ["lakehouse-query"], "work": True,
+                                    "client": ["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_ID"]})
+
+    def test_a_missing_column_fails_at_error(self):
+        found, _ = self.judge(lambda names: names[1:])
+        ((table, check, passed, severity, metadata),) = found
+        self.assertEqual((check, passed, severity), ("contract_columns_present", False, "ERROR"))
+        self.assertEqual(metadata["missing_columns"], "notice_source")
+
+    def test_the_region_rule_waits_for_the_code_tables_on_the_catalog(self):
+        self.assertFalse(collect_lane.region_rule_here({"tables": ["silver.t"]}))
+        module = collect_lane.quality()
+        self.assertTrue(collect_lane.region_rule_here({"tables": [module.CODE_SNAPSHOT_TABLE, module.CODE_CHANGE_TABLE]}))
+
+
 if __name__ == "__main__":
     unittest.main()

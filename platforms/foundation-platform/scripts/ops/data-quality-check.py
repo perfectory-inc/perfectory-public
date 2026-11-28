@@ -60,6 +60,11 @@ import yaml
 
 import internal_http  # beside this file: the daily jobs' one retry for the services they call
 
+# The one reading of the contracts' rules, which the code locations declare their checks from too (root ADR-0609 §2).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration" / "dagster"))
+from contract_rules import (ALLOWED_VALUES, COLUMNS_PRESENT, PNU, REGION_CODES_PAIRED,  # noqa: E402,F401
+                            allowed_values_check, has_region_rule, is_allowed_values)
+
 RELEASE = pathlib.Path(os.environ.get("FOUNDATION_DATA_QUALITY_RELEASE", "/opt/foundation-platform/current"))
 CONTRACTS = RELEASE / "contracts" / "data"
 JOBS = RELEASE / "orchestration" / "jobs.v1.json"
@@ -80,13 +85,8 @@ FIRST_CHECKED = STATE / "first-checked.json"
 REPORT_ONLY_DAYS = 7
 
 
-# The contract checks' names (orchestration/dagster/contract_checks.py), and the Pipes protocol version.
-COLUMNS_PRESENT = "contract_columns_present"
-ALLOWED_VALUES = "contract_allowed_values"
-REGION_CODES_PAIRED = "contract_region_codes_paired"
-# The column the region rule reads, and the tables it reads the codes from: the full table of every
-# code, current and abolished (root ADR-0143), and the one record of code changes (root ADR-0145).
-PNU = "pnu"
+# The tables the region rule reads the codes from: the full table of every code, current and abolished
+# (root ADR-0143), and the one record of code changes (root ADR-0145).
 CODE_SNAPSHOT_TABLE = "reference.legal_dong_code_snapshot"
 CODE_CHANGE_TABLE = "reference.legal_dong_code_change"
 # Codes named in a result (the ones with the most rows), and tables counted per publisher run.
@@ -113,10 +113,6 @@ def graphql(url, query, variables=None, describe="the data catalog"):
 def asset_key(table):
     """The Dagster asset key of a contract's table, as a path."""
     return ["iceberg" if table.startswith(LAKEHOUSE_NAMESPACES) else "perfectory", *table.split(".")]
-
-
-def allowed_values_check(field):
-    return f"{ALLOWED_VALUES}_{field}"
 
 
 def report(table, check, passed, severity, metadata):
@@ -225,12 +221,6 @@ def contract_of(path):
     return contract, table, table["physicalName"]
 
 
-def is_allowed_values(rule):
-    """An `invalidValues` rule with its validValues: the one rule kind run here (contract_checks.py reads
-    it the same way)."""
-    return rule.get("metric") == "invalidValues" and "validValues" in (rule.get("arguments") or {})
-
-
 def allowed_values(table):
     return {
         prop["name"]: rule["arguments"]["validValues"]
@@ -238,13 +228,6 @@ def allowed_values(table):
         for rule in prop.get("quality") or []
         if is_allowed_values(rule)
     }
-
-
-def has_region_rule(table):
-    """Whether the region rule holds for a contract's table: a Silver table keyed by `pnu`
-    (contract_checks.py reads it the same way)."""
-    return table["physicalName"].startswith("silver.") and any(
-        prop["name"] == PNU for prop in table.get("properties") or [])
 
 
 def unpaired_abolished_codes(read):

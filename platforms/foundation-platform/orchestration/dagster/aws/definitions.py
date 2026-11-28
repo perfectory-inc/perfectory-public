@@ -8,7 +8,7 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
   until it is handled, and only when no run of it is in progress (ADR-0623 §1); a load (`started_by: inputs`, a
   Silver or Gold lane) is eager() on the lanes here that produce its inputs (§1-2), its assets are the tables it
   writes (`iceberg/<namespace>/<table>`, root ADR-0626 §1), and a collector that has never changed anything does
-  not hold it back;
+  not hold it back; a new or missing lane starts on its first evaluation, with no hand start (W109f);
 - its own automation sensor carries its run's tags: the lane's role and size class, and the kind and lane tags
   the run queue limits by (ADR-0616 §2-9);
 - a run that read its source to the end reports the check `collected` passed, and materializes the lane's asset
@@ -17,22 +17,27 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
   reports `ready` failed and names what it waits for (ADR-0623 §4);
 - a collector of a source that drops what ended is held to its reads (root ADR-0614): the same `source_read/<job>`
   asset and bound as on the host (source_read_checks), here with a FreshnessPolicy the daemon evaluates, so no
-  schedule starts a task to check it; alerts.py reports a FAIL.
+  schedule starts a task to check it; alerts.py reports a FAIL;
+- a load's tables are held to their data contracts (root ADR-0609 §2): one blocking check per rule of each table's
+  contract (contract_rules.py), run in the load's own run after it materializes (a run that wrote nothing skips
+  them), so a failure fails the run and alerts.py's run failure alarm reports it (W109f).
 """
 
 import datetime
 import pathlib
 import sys
 
-from dagster import (AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey, AssetSpec, AutomationCondition,
-                     AutomationConditionSensorDefinition, DefaultSensorStatus, Definitions, Failure, FreshnessPolicy,
-                     MaterializeResult, multi_asset)
+from dagster import (AssetCheckKey, AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey, AssetSpec,
+                     AutomationCondition, AutomationConditionSensorDefinition, DefaultSensorStatus, Definitions, Failure,
+                     FreshnessPolicy, MaterializeResult, multi_asset, multi_asset_check)
+from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 import alerts  # noqa: E402
 import collect_lane  # noqa: E402
+import contract_rules  # noqa: E402
 import source_read_checks  # noqa: E402
 
 GROUP = "collect"
@@ -41,17 +46,23 @@ COLLECTED = "collected"
 LOADED = "loaded"
 
 
+# What handles a start: a request or a materialization. Dagster 1.13.27's since_last_handled() also counts the asset's
+# first evaluation, so eager() never starts a new asset (W109e: the first load and collectors waited for a hand start);
+# Dagster's documented way to start what was missing before the condition saw it (docs: customizing on_missing).
+HANDLED = (AutomationCondition.newly_requested() | AutomationCondition.newly_updated()).with_label("handled")
+
+
 def start_condition(lane):
-    """A collector: at its source's beat, kept until it is handled, and only when no run of the lane is in progress.
-    A load: eager() (ADR-0623 §1-2) without its wait for missing inputs, since a collector that only ever found
-    nothing new never materializes, and that must not stop the load of the others' objects."""
+    """Every lane's one condition: eager() (ADR-0623 §1-2) without its wait for missing inputs, since a collector that
+    only ever found nothing new never materializes and that must not stop the load of the others' objects; a new or
+    missing asset starts on its own (HANDLED). A collector's trigger is its source's beat instead of its inputs'
+    update: at the beat, kept until it is handled, only when no run of the lane is in progress."""
+    condition = AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
     if collect_lane.started_by_inputs(lane):
-        # Dagster 1.13.27's own form (docs: customizing eager, "allow_missing_upstreams").
-        return (AutomationCondition.eager().without(~AutomationCondition.any_deps_missing())
-                .with_label("eager_allow_missing"))
+        return condition.with_label("eager_allow_missing")
     cron, timezone = collect_lane.beat(lane)
-    return (AutomationCondition.cron_tick_passed(cron, cron_timezone=timezone).since_last_handled()
-            & ~AutomationCondition.in_progress())
+    return condition.replace("any_deps_updated", AutomationCondition.cron_tick_passed(cron, cron_timezone=timezone)
+                             ).with_label("beat")
 
 
 def asset_key(job_id):
@@ -134,6 +145,55 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     return collector, sensor
 
 
+def latest_evaluations(instance):
+    """The quality job's `latest` (data-quality-check.py): {(table, check): (passed, {label: value})} of each check's
+    newest completed evaluation."""
+    def latest(wanted):
+        found = {}
+        for table, check in wanted:
+            for record in instance.event_log_storage.get_asset_check_execution_history(
+                    AssetCheckKey(table_key(table), check), limit=1, status=COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES):
+                event = record.event.dagster_event if record.event else None
+                if event is not None and event.event_specific_data is not None:
+                    evaluation = event.event_specific_data
+                    found[(table, check)] = (evaluation.passed, {name: value.value
+                                                                 for name, value in (evaluation.metadata or {}).items()})
+        return found
+    return latest
+
+
+def contract_definitions(job_id, lane, platform, declaration):
+    """The blocking contract checks of the Lakekeeper tables load lane `job_id` writes, or None for a lane that writes
+    none. The region rule is declared only once the 법정동 code tables it reads are on the catalog."""
+    if not collect_lane.started_by_inputs(lane):
+        return None
+    tables = declaration["lanes"].get(job_id, {}).get("write", [])
+    rules = contract_rules.contract_rules(collect_lane.CONTRACTS)
+    region = collect_lane.region_rule_here(declaration)
+    pairs = [(table, check) for table in tables for check in rules.get(table, [])
+             if region or check != contract_rules.REGION_CODES_PAIRED]
+    if not pairs:
+        return None
+
+    @multi_asset_check(name=f"{job_id}_contract", specs=[
+        AssetCheckSpec(check, asset=table_key(table), blocking=True,
+                       description=f"{check} of the data contract of {table} (contract_rules.py), after each load.")
+        for table, check in pairs])
+    def contract(context):
+        import boto3
+
+        secrets = boto3.client("secretsmanager", region_name=platform["region"])
+        found = {(table, check): rest for table, check, *rest in collect_lane.contract_checks(
+            job_id, tables, secrets, latest_evaluations(context.instance))}
+        for table, check in pairs:
+            passed, severity, metadata = found.get((table, check), (
+                False, "ERROR", {"reason": "the catalog has no such table, though the load just materialized it"}))
+            yield AssetCheckResult(asset_key=table_key(table), check_name=check, passed=passed,
+                                   severity=AssetCheckSeverity(severity), metadata=metadata)
+
+    return contract
+
+
 def read_assets(job_ids, job_list):
     """`source_read/<job>` of each lane whose source drops what ended, at the job's landed bound."""
     held = {"jobs": [entry for entry in job_list["jobs"] if entry["id"] in job_ids]}
@@ -147,12 +207,13 @@ def definitions():
     job_list = collect_lane.jobs()
     lanes = collect_lane.lanes_here(platform, job_list)
     declaration = collect_lane.lakekeeper_declaration()
-    assets, sensors = [], []
+    assets, sensors, checks = [], [], []
     for job_id, lane in sorted(lanes.items()):
         asset, sensor = lane_definitions(job_id, lane, platform, job_list, declaration)
         assets.append(asset)
         sensors.append(sensor)
-    collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], sensors=sensors)
+        checks.extend(filter(None, [contract_definitions(job_id, lane, platform, declaration)]))
+    collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors)
     return Definitions.merge(collectors, alerts.definitions())
 
 

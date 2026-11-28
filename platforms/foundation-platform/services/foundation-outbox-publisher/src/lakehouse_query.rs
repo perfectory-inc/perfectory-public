@@ -91,7 +91,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let line = line.context("failed to read the queries from stdin")?;
         queries.extend(query(&line)?);
     }
-    let reader = LakehouseReader::open(Path::new(&required_env_value(WORK_ENV)?))?;
+    let reader = LakehouseReader::open(Path::new(&required_env_value(WORK_ENV)?)).await?;
     for asked in queries {
         let mut answer = Answer {
             table: asked.table.clone(),

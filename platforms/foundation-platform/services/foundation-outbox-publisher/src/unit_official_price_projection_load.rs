@@ -241,7 +241,7 @@ async fn load_province(
 /// Refuses invalid configuration, incomplete snapshots, failed reads, COPY or promotion.
 pub async fn run() -> anyhow::Result<()> {
     let config = Config::from_env()?;
-    let reader = Arc::new(LakehouseReader::open(Path::new(&config.work))?);
+    let reader = Arc::new(LakehouseReader::open(Path::new(&config.work)).await?);
     let provinces = provinces(&reader, &config)?;
     let mut conn = PgConnection::connect(&config.database_url).await?;
     prepare_stage(&mut conn).await?;

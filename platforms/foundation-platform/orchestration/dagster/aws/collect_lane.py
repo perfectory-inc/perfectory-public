@@ -31,6 +31,11 @@ the slot `<catalog>/principal-<lane>` its role alone reads, with the catalog's a
 writes beside it (infra/aws-lakekeeper/identity.tf). A lane that states `state: table` keeps no state object: what
 it owes is that table.
 
+A load lane's tables are held to their data contracts (root ADR-0609 §2) after each materialization: the quality
+job's own evaluation (scripts/ops/data-quality-check.py, its rules read by contract_rules.py), through the lane's
+catalog client and the publisher's `lakehouse-query` (contract_checks). definitions.py declares one blocking check per
+rule, so a failure fails the run and reaches the alarm channel (alerts.py).
+
 `import-ledger` is the one-off of the rollout (infra/aws/ledger-import.tf, before the service moves): the host's
 exports of the ledger rows of the sources whose lanes moved (control/evidence/ledger_move/, root ADR-0616 A4) go
 into the AWS ledger, each through the publisher's `import-bronze-ledger-rows`, which keeps what is there.
@@ -38,6 +43,7 @@ into the AWS ledger, each through the publisher's `import-bronze-ledger-rows`, w
 
 import datetime
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -58,6 +64,10 @@ LAKEHOUSE_CONTRACTS = PLATFORM_ROOT / "infra" / "lakehouse" / "contracts"
 # production contract (its name names the principal slots).
 LAKEKEEPER = PLATFORM_ROOT / "config" / "lakekeeper-declaration.v1.json"
 LAKEKEEPER_CONTRACT = PLATFORM_ROOT / "config" / "lakekeeper-prod.contract.json"
+# The quality job's evaluation of the data contracts' rules, which a load lane runs after it materializes (W109f).
+QUALITY = PLATFORM_ROOT / "scripts" / "ops" / "data-quality-check.py"
+QUALITY_MODULE = "foundation_data_quality_check"
+CONTRACTS = PLATFORM_ROOT / "contracts" / "data"
 PUBLISHER = "foundation-outbox-publisher"
 OUTCOME = "foundation-job-outcome "
 MATERIALIZES = "changed"
@@ -484,6 +494,64 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, program=None, st
     if status != 0 or word not in (MATERIALIZES, *QUIET):
         raise RunFailed(f"{lane['command']} exited {status} ({word}) after {seconds} s: {lines[-1] if lines else ''}")
     return {"outcome": word, "state_read": read_key, "state_written": written, "seconds": seconds}
+
+
+def quality():
+    """The quality job's evaluation of the contracts' rules (scripts/ops/data-quality-check.py), loaded once."""
+    if QUALITY_MODULE not in sys.modules:
+        spec = importlib.util.spec_from_file_location(QUALITY_MODULE, QUALITY)
+        module = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, str(QUALITY.parent))
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.path.remove(str(QUALITY.parent))
+        sys.modules[QUALITY_MODULE] = module
+    return sys.modules[QUALITY_MODULE]
+
+
+def contract_checks(job_id, tables, secrets_client, latest, program=None):
+    """[(table, check, passed, severity, metadata)] of the data contracts of `tables` (the Lakekeeper tables lane
+    `job_id` writes): the quality job's own evaluation, read through the lane's catalog client by the publisher's
+    `lakehouse-query`. Enforced from the first run (ERROR on a failure), since the host judged these contracts
+    before their switch. `latest` gives each check's newest evaluation, so a table whose snapshot and rules are
+    those of its last count is not counted again."""
+    module = quality()
+    paths = [CONTRACTS / f"{table}.odcs.yaml" for table in tables]
+    ids = [module.contract_of(path)[0]["id"] for path in paths]
+    first_checked = {key: 0 for contract_id in ids for key in (contract_id, module.region_first_checked_key(contract_id))}
+    client = catalog_client(secrets_client, job_id)
+    program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
+    argv = [*program, "lakehouse-query"] if isinstance(program, (list, tuple)) else [program, "lakehouse-query"]
+    found = []
+    with tempfile.TemporaryDirectory(prefix=f"{job_id}-checks-") as work:
+        env = {**os.environ, **client, "FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK": work}
+
+        def run(lines):
+            return subprocess.run(argv, input="".join(f"{line}\n" for line in lines), capture_output=True, text=True,
+                                  check=True, timeout=1500, env=env).stdout
+
+        def read(queries):
+            return module.lakehouse(queries, run=run)
+
+        def publish(table, check, passed, severity, metadata):
+            found.append((table, check, passed, severity, metadata))
+
+        totals = module.new_totals()
+        module.check_contracts(paths, totals, read=read, first_checked=first_checked, latest=latest,
+                               judged_before=lambda _contract: True, publish=publish)
+        if region_rule_here():
+            module.check_region_codes(paths, totals, read=read, first_checked=first_checked, latest=latest,
+                                      publish=publish)
+    return found
+
+
+def region_rule_here(declaration=None):
+    """Whether the region rule runs here: the 법정동 code tables it reads are on the Lakekeeper catalog. Until their
+    switch the rule is not declared on AWS and runs nowhere (the host's quality job is off, root ADR-0625)."""
+    module = quality()
+    tables = set((declaration or lakekeeper_declaration())["tables"])
+    return {module.CODE_SNAPSHOT_TABLE, module.CODE_CHANGE_TABLE} <= tables
 
 
 def ledger_exports(store, bucket):

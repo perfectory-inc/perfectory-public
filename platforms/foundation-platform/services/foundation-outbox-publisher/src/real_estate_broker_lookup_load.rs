@@ -272,7 +272,7 @@ async fn copy_rows(conn: &mut PgConnection, sql: &str, lines: &[String]) -> anyh
 /// Refuses missing configuration, a Silver table without a snapshot, failed reads, and a failed
 /// write; a failed run writes nothing and the next one reads from the same watermark.
 pub async fn run() -> anyhow::Result<()> {
-    let reader = LakehouseReader::open(Path::new(&required_env_value(WORK_ENV)?))?;
+    let reader = LakehouseReader::open(Path::new(&required_env_value(WORK_ENV)?)).await?;
     let mut conn = PgConnection::connect(&required_env_value("DATABASE_URL")?).await?;
     let completed = sqlx::query(
         "SELECT id, office_watermark, member_watermark FROM catalog.real_estate_broker_lookup_load
