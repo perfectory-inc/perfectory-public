@@ -3,6 +3,7 @@
   "verified_allowed": false,
   "patterns_allowed": [
     "Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4",
+    "aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5",
     "pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093"
   ]
 }

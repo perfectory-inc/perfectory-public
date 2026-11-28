@@ -7,7 +7,9 @@
 # What each family prevents:
 # - permissions: a public workflow's token writing to the repository. Every map is exactly
 #   `contents: read`; four reviewed jobs add one named write (root ADR-0269, ADR-0271, ADR-0276,
-#   ADR-0421), each only in its own file and on its own triggers.
+#   ADR-0421), each only in its own file and on its own triggers. The AWS workflows (root ADR-0627)
+#   take an OIDC token without signing, in their named jobs only: aws-plan.yml's plan job (with the
+#   pull request's one comment) on a pull request, aws-apply.yml's stack jobs after the release build.
 # - secrets/vars/OIDC: a public workflow reading a secret a fork pull request could exfiltrate. The
 #   one exception is foundation-ci.yml's three R2 compiler-cache names (root ADR-0294).
 # - triggers and the terminal job: a required check that never starts in the merge queue (root
@@ -65,6 +67,9 @@ conditional_steps := {
 	["Save apt package cache", apt_cache_save_if],
 	["Restore Spark packages", foundation_gate_if],
 	["Save Spark packages", spark_packages_save_if],
+	# Root ADR-0627: the plan role only on a pull request from a branch of this repository; the alarm when an AWS job failed.
+	["Assume the plan role", "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}"],
+	["Tell the alarm channel the apply failed", "${{ failure() }}"],
 }
 
 # scripts/ci/apt-install.sh asks for a save only when it downloaded a set the restored cache lacked.
@@ -107,6 +112,23 @@ release_trigger(document) if {
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
+# Root ADR-0627 §5: aws-apply.yml runs once the release build on main has finished, or by hand. The
+# release build runs on no pull request, and the apply takes none of its artifacts.
+deploy_trigger(document) if {
+	trigger_names(document) == {"workflow_run", "workflow_dispatch"}
+	triggers(document).workflow_run == {"workflows": ["foundation-release-build"], "types": ["completed"], "branches": ["main"]}
+	object.get(triggers(document), "workflow_dispatch", null) == null
+}
+
+# The jobs of the AWS workflows that may take an OIDC token, by file (root ADR-0627 §5).
+aws_oidc_jobs(path) := {"plan"} if {
+	file_name(path) == "aws-plan.yml"
+} else := {"platform", "lakekeeper-dev", "lakekeeper-prod", "ci-identity"} if {
+	file_name(path) == "aws-apply.yml"
+} else := set()
+
+aws_oidc_file(path) if count(aws_oidc_jobs(path)) > 0
+
 extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 	file_name(path) == "foundation-release-build.yml"
 	release_trigger(document)
@@ -117,15 +139,29 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 	# Root ADR-0414 (revision 2026-11-25): the daily OSV scan of main files code scanning alerts.
 	file_name(path) == "dependency-advisories.yml"
 	schedule_only(document)
+} else := {"id-token", "pull-requests"} if {
+	file_name(path) == "aws-plan.yml"
+	"pull_request" in trigger_names(document)
+} else := {"id-token"} if {
+	file_name(path) == "aws-apply.yml"
+	deploy_trigger(document)
 } else := set()
 
-release_signer(path, document) if "id-token" in extra_writes(path, document)
+release_signer(path, document) if {
+	file_name(path) == "foundation-release-build.yml"
+	"id-token" in extra_writes(path, document)
+}
 
-# A report workflow (schedule and workflow_dispatch only, root ADR-0203) and the release build gate
-# no pull request, so they carry no PR trigger and no required/* context.
+# A report workflow (schedule and workflow_dispatch only, root ADR-0203), the release build and the
+# AWS apply after it gate no pull request, so they carry no PR trigger and no required/* context.
 scheduled(path, document) if schedule_only(document)
 
 scheduled(path, document) if release_signer(path, document)
+
+scheduled(path, document) if {
+	file_name(path) == "aws-apply.yml"
+	deploy_trigger(document)
+}
 
 # --- permissions ----------------------------------------------------------------------------------
 
@@ -154,11 +190,24 @@ job_permissions_allowed(permissions, extra) if {
 
 deny contains msg if {
 	some [path, document] in workflows
+	not aws_oidc_file(path)
 	some id, job in jobs(document)
 	permissions := object.get(job, "permissions", {})
 	is_object(permissions)
 	("id-token" in object.keys(permissions)) != ("attestations" in object.keys(permissions))
 	msg := sprintf("%s: job %s: a signing job takes id-token: write and attestations: write together", [path, id])
+}
+
+# An AWS workflow takes the OIDC token in its named jobs only, and none of them signs.
+deny contains msg if {
+	some [path, document] in workflows
+	aws_oidc_file(path)
+	some id, job in jobs(document)
+	permissions := object.get(job, "permissions", {})
+	is_object(permissions)
+	"id-token" in object.keys(permissions)
+	not id in aws_oidc_jobs(path)
+	msg := sprintf("%s: job %s: only the jobs %v take the AWS role's token", [path, id, aws_oidc_jobs(path)])
 }
 
 deny contains msg if {
@@ -178,6 +227,7 @@ release_signing_jobs := {"build", "aws-images"}
 
 deny contains msg if {
 	some [path, document] in workflows
+	not aws_oidc_file(path)
 	signers := {id |
 		some id, job in jobs(document)
 		permissions := object.get(job, "permissions", {})

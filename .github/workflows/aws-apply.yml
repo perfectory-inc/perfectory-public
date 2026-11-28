@@ -1,0 +1,209 @@
+name: aws-apply
+# Root ADR-0627 §5: main applies the AWS stacks of the platform account once the release build of a commit has
+# finished, with no person and no stored key. The commit is the newest first-parent commit of main whose release
+# published its AWS image record; a run whose own commit is not that one (an older release that finished late,
+# or a commit with no release) applies nothing. Each job checks out that commit, so code and images are one
+# commit, assumes the apply role (it trusts only this repository's environment aws-platform-prod, which only
+# main may enter), plans its stack and applies a plan that is not empty: platform, then Lakekeeper dev (the
+# canary), then Lakekeeper prod. The CI identity's own stack only SSO applies; its job fails while that stack
+# has changes. One job per stack and one concurrency group per stack. A failed job tells the platform's alarm
+# topic, which AWS Chatbot carries to Slack. workflow_dispatch applies main's newest release again.
+on:
+  workflow_run:
+    workflows: [foundation-release-build]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  target:
+    name: Choose the release to apply
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.newest.outputs.commit }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Choose the newest release
+        id: newest
+        env:
+          EVENT: ${{ github.event_name }}
+          RELEASED: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          newest="$(python3 scripts/deploy/aws-stack.py newest --ref HEAD)"
+          if [ "$EVENT" = workflow_dispatch ] || [ "$newest" = "$RELEASED" ]; then
+            echo "commit=$newest" >>"$GITHUB_OUTPUT"
+            echo "aws-apply: applying $newest"
+          else
+            echo "aws-apply: the newest release on main is $newest, not this run's ${RELEASED:-commit}; nothing to apply"
+          fi
+
+  platform:
+    needs: [target]
+    if: ${{ needs.target.outputs.commit != '' }}
+    name: Apply platform
+    runs-on: ubuntu-24.04
+    timeout-minutes: 230
+    environment: aws-platform-prod
+    concurrency:
+      group: aws-apply-platform
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.target.outputs.commit }}
+      - name: Generate the declared artifacts (root ADR-0418)
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Install OpenTofu
+        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Assume the apply role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-apply
+          aws-region: ap-northeast-2
+          role-session-name: aws-apply-platform-${{ github.run_id }}
+          role-duration-seconds: 14400
+      - name: Plan and apply
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.target.outputs.commit }}
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply platform --commit "$COMMIT" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Tell the alarm channel the apply failed
+        if: ${{ failure() }}
+        env:
+          COMMIT: ${{ needs.target.outputs.commit }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/deploy/aws-stack.py notify platform --commit "$COMMIT" --run "$RUN_URL"
+
+  lakekeeper-dev:
+    needs: [target, platform]
+    name: Apply lakekeeper-dev
+    runs-on: ubuntu-24.04
+    timeout-minutes: 230
+    environment: aws-platform-prod
+    concurrency:
+      group: aws-apply-lakekeeper-dev
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.target.outputs.commit }}
+      - name: Generate the declared artifacts (root ADR-0418)
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Install OpenTofu
+        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Assume the apply role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-apply
+          aws-region: ap-northeast-2
+          role-session-name: aws-apply-lakekeeper-dev-${{ github.run_id }}
+          role-duration-seconds: 14400
+      - name: Plan and apply
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.target.outputs.commit }}
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply lakekeeper-dev --commit "$COMMIT" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Tell the alarm channel the apply failed
+        if: ${{ failure() }}
+        env:
+          COMMIT: ${{ needs.target.outputs.commit }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/deploy/aws-stack.py notify lakekeeper-dev --commit "$COMMIT" --run "$RUN_URL"
+
+  lakekeeper-prod:
+    needs: [target, lakekeeper-dev]
+    name: Apply lakekeeper-prod
+    runs-on: ubuntu-24.04
+    timeout-minutes: 230
+    environment: aws-platform-prod
+    concurrency:
+      group: aws-apply-lakekeeper-prod
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.target.outputs.commit }}
+      - name: Generate the declared artifacts (root ADR-0418)
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Install OpenTofu
+        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Assume the apply role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-apply
+          aws-region: ap-northeast-2
+          role-session-name: aws-apply-lakekeeper-prod-${{ github.run_id }}
+          role-duration-seconds: 14400
+      - name: Plan and apply
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.target.outputs.commit }}
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply lakekeeper-prod --commit "$COMMIT" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Tell the alarm channel the apply failed
+        if: ${{ failure() }}
+        env:
+          COMMIT: ${{ needs.target.outputs.commit }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/deploy/aws-stack.py notify lakekeeper-prod --commit "$COMMIT" --run "$RUN_URL"
+
+  ci-identity:
+    needs: [target]
+    if: ${{ needs.target.outputs.commit != '' }}
+    name: Check the CI identity needs no SSO apply
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: aws-platform-prod
+    concurrency:
+      group: aws-apply-ci
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.target.outputs.commit }}
+      - name: Generate the declared artifacts (root ADR-0418)
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Install OpenTofu
+        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Assume the apply role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-apply
+          aws-region: ap-northeast-2
+          role-session-name: aws-apply-ci-${{ github.run_id }}
+          role-duration-seconds: 3600
+      - name: Plan the CI identity, which only SSO applies
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py plan ci --no-lock --require-no-changes --summary "$GITHUB_STEP_SUMMARY"
+      - name: Tell the alarm channel the apply failed
+        if: ${{ failure() }}
+        env:
+          COMMIT: ${{ needs.target.outputs.commit }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/deploy/aws-stack.py notify ci --commit "$COMMIT" --run "$RUN_URL"

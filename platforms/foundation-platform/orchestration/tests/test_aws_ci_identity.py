@@ -13,7 +13,10 @@ infra/aws-ci and the stacks the contract's `ci.stacks` names, as the parser read
   account or a person in shows in review as this test failing); the apply role writes only the ci stacks'
   states, never this stack's, never the state bucket's settings and never the CI identity; neither it nor a
   bounded role may open a resource to another principal; no stack makes a user or a key;
-- the contract lists every variable a ci stack declares without a default (the apply gives each one listed).
+- the contract lists every variable a ci stack declares without a default (the apply gives each one listed);
+- the workflows assume the contract's roles: the plan role in aws-plan.yml's plan job on a pull request, the apply
+  role in aws-apply.yml's jobs, one per stack CI applies (and one that plans the CI identity), each in the
+  contract's environment, its own concurrency group, and a timeout below the apply role's session.
 """
 
 from __future__ import annotations
@@ -312,6 +315,55 @@ class TheApplyGivesEveryVariable(unittest.TestCase):
         for name, stack in ci_stacks().items():
             if "after" in stack:
                 self.assertLess(order.index(stack["after"]), order.index(name), name)
+
+
+WORKFLOWS = ROOT / ".github" / "workflows"
+CONFIGURE = "aws-actions/configure-aws-credentials@"
+
+
+def workflow(name: str) -> dict:
+    return aws_stack.yaml_file(WORKFLOWS / name)
+
+
+def assumed(job: dict) -> list[dict]:
+    return [step["with"] for step in job["steps"] if str(step.get("uses", "")).startswith(CONFIGURE)]
+
+
+def role_arn(role: str) -> str:
+    return f"arn:aws:iam::{contract()['account']['id']}:role{ci()['path']}{ci()[role]['role']}"
+
+
+class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
+    def test_the_plan_job_assumes_the_plan_role_and_nothing_else_does(self) -> None:
+        jobs = workflow("aws-plan.yml")["jobs"]
+        [plan] = assumed(jobs["plan"])
+        self.assertEqual((plan["role-to-assume"], plan["aws-region"]), (role_arn("plan"), contract()["region"]))
+        self.assertLessEqual(int(plan["role-duration-seconds"]), ci()["plan"]["session_minutes"] * 60)
+        self.assertLess(jobs["plan"]["timeout-minutes"], ci()["plan"]["session_minutes"])
+        self.assertEqual([job for job_id, job in jobs.items() if job_id != "plan" and assumed(job)], [])
+
+    def test_each_stack_ci_applies_has_its_own_job_in_the_environment(self) -> None:
+        jobs = workflow("aws-apply.yml")["jobs"]
+        expected = {name: f"apply {name}" for name in ci_stacks()} | {"ci-identity": "plan ci"}
+        for job_id in expected:
+            job = jobs[job_id]
+            [apply] = assumed(job)
+            self.assertEqual(job["environment"], ci()["environment"], job_id)
+            self.assertEqual(apply["role-to-assume"], role_arn("apply"), job_id)
+            self.assertEqual(job["concurrency"], {"group": f"aws-apply-{job_id.removesuffix('-identity')}", "cancel-in-progress": False}, job_id)
+            self.assertLess(job["timeout-minutes"], ci()["apply"]["session_minutes"], job_id)
+            self.assertLessEqual(int(apply["role-duration-seconds"]), ci()["apply"]["session_minutes"] * 60, job_id)
+            runs = " ".join(str(step.get("run", "")) for step in job["steps"])
+            self.assertIn(f"aws-stack.py {expected[job_id]}", runs, job_id)
+        self.assertEqual({job_id for job_id, job in jobs.items() if assumed(job)}, set(expected))
+
+    def test_a_stack_runs_after_the_one_it_names(self) -> None:
+        jobs = workflow("aws-apply.yml")["jobs"]
+        for name, stack in ci_stacks().items():
+            needs = jobs[name]["needs"]
+            self.assertIn("target", needs, name)
+            if "after" in stack:
+                self.assertIn(stack["after"], needs, name)
 
 
 if __name__ == "__main__":

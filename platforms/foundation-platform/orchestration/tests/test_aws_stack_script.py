@@ -3,8 +3,10 @@
 What it may show is the point: this repository is public and so are its workflow logs. A plan reaches the
 terminal as addresses, actions and attribute NAMES only, never a value; each value read back from AWS is
 masked in GitHub Actions before anything else prints; a variable already given in the environment is left to
-OpenTofu; a variable nothing produces stops the run; the stack only SSO applies is refused in CI; and the
-newest release is the newest first-parent commit whose AWS image record exists.
+OpenTofu; a variable nothing produces stops the run; the stack only SSO applies is refused in CI; the
+newest release is the newest first-parent commit whose AWS image record exists; a pull request keeps one
+comment, edited in place; the merge queue validates without credentials; a fork's pull request is refused; and
+the alarm names the stack, the commit and the run, nothing else.
 """
 
 import importlib.util
@@ -169,6 +171,62 @@ class RefusalsAndTheNewestRelease(unittest.TestCase):
         with mock.patch.object(module, "release_images", return_value=release), mock.patch.object(release, "registry_get", side_effect=registry_get), \
                 mock.patch.object(module.subprocess, "run", return_value=mock.Mock(stdout="\n".join(commits))):
             self.assertEqual(module.newest("origin/main"), "2" * 40)
+
+
+class ThePullRequestAndTheAlarm(unittest.TestCase):
+    def test_outside_a_pull_request_every_stack_is_validated_without_credentials(self) -> None:
+        module = load()
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "merge_group"}), \
+                mock.patch.object(module, "validate_every_stack", return_value=True) as validate, \
+                mock.patch.object(module, "plan_every_stack", side_effect=AssertionError("planned")), redirect_stdout(io.StringIO()):
+            self.assertEqual(module.main(["pull-request"]), 0)
+        validate.assert_called_once()
+
+    def test_a_pull_request_without_the_plan_role_is_refused(self) -> None:
+        module = load()
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request"}), self.assertRaises(SystemExit) as raised:
+            os.environ.pop("AWS_ACCESS_KEY_ID", None)
+            module.main(["pull-request"])
+        self.assertIn("fork", str(raised.exception))
+
+    def test_the_comment_is_edited_in_place_when_there_is_one(self) -> None:
+        module = load()
+        calls = []
+
+        def gh(*args, payload=None):
+            calls.append((args, payload))
+            return "41\n" if args[0].endswith("/comments") and "--paginate" in args else ""
+
+        with mock.patch.object(module, "gh", side_effect=gh), \
+                mock.patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(self.event_file(7)), "GITHUB_REPOSITORY": "o/r"}):
+            module.keep_the_comment("#### `ci`: no changes")
+        self.assertEqual(calls[1][0][:3], ("repos/o/r/issues/comments/41", "--method", "PATCH"))
+        self.assertTrue(calls[1][1]["body"].startswith(module.MARKER))
+        calls.clear()
+        with mock.patch.object(module, "gh", side_effect=lambda *a, payload=None: calls.append((a, payload)) or ""), \
+                mock.patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(self.event_file(7)), "GITHUB_REPOSITORY": "o/r"}):
+            module.keep_the_comment("x")
+        self.assertEqual(calls[1][0][:3], ("repos/o/r/issues/7/comments", "--method", "POST"))
+
+    def event_file(self, number: int) -> pathlib.Path:
+        import tempfile
+        directory = pathlib.Path(tempfile.mkdtemp(prefix="aws-stack-event-"))
+        path = directory / "event.json"
+        path.write_text(json.dumps({"pull_request": {"number": number}}), encoding="utf-8")
+        return path
+
+    def test_the_alarm_names_the_stack_the_commit_and_the_run_only(self) -> None:
+        module = load()
+        with mock.patch.object(module, "aws", return_value="{}") as aws, redirect_stdout(io.StringIO()):
+            module.main(["notify", "platform", "--commit", "a" * 40, "--run", "https://github.com/o/r/actions/runs/1"])
+        args = aws.call_args.args
+        contract = module.contract()
+        self.assertEqual(args[:2], ("sns", "publish"))
+        self.assertIn(f"arn:aws:sns:{contract['region']}:{contract['account']['id']}:{contract['alarms']['topic']}", args)
+        message = json.loads(args[args.index("--message") + 1])
+        self.assertEqual((message["version"], message["source"]), ("1.0", "custom"))
+        self.assertEqual(set(message["content"]), {"textType", "title", "description"})
+        self.assertEqual(message["content"]["description"], "`platform` at `aaaaaaaaaaaa` did not finish in CI. https://github.com/o/r/actions/runs/1")
 
 
 if __name__ == "__main__":

@@ -76,10 +76,10 @@ PR 의 계획도 그 사람이 노트북에서 내 PR 본문에 적는다(ADR-06
 
 ### 5. 흐름: PR 에서 계획, 릴리스 뒤에 적용
 
-- PR: `.github/workflows/aws-plan.yml`. 변경 범위(`tools/ci/change-scope.json`)가 AWS 스택의 입력에 닿으면, 잡 하나가 네 스택(`ci`, `platform`, <!-- public-repository-safety: allow-future-workflow -->
+- PR: `.github/workflows/aws-plan.yml`. 변경 범위(`tools/ci/change-scope.json`)가 AWS 스택의 입력에 닿으면, 잡 하나가 네 스택(`ci`, `platform`,
   `lakekeeper-dev`, `lakekeeper-prod`)을 main 의 가장 새 릴리스 이미지로 차례로 계획하고, PR 에 댓글 하나를 단다(이름만, §6).
   필수 문맥은 `required/aws` 다. 병합 대기열과 밤의 전체 실행에서는 자격 없이 `tofu validate` 만 한다(계획 역할은 PR 만 믿는다).
-- main: `.github/workflows/aws-apply.yml`. `foundation-release-build` 가 main 에서 끝날 때 돈다(`workflow_run`). 적용할 커밋은 main 의 첫 부모 줄에서 <!-- public-repository-safety: allow-future-workflow -->
+- main: `.github/workflows/aws-apply.yml`. `foundation-release-build` 가 main 에서 끝날 때 돈다(`workflow_run`). 적용할 커밋은 main 의 첫 부모 줄에서
   AWS 이미지 기록이 있는 가장 새 커밋이다. 릴리스는 커밋마다 따로 돌아 끝나는 순서가 뒤바뀔 수 있으므로, 이렇게 해야 늦게 끝난 옛 릴리스가 새것을
   되돌리지 않는다. 잡은 그 커밋을 받아(코드와 이미지가 같은 커밋) `platform` → `lakekeeper-dev` → `lakekeeper-prod` 순서로 계획하고, 비지 않은 것만 적용한다
   (Q1: 모든 Foundation 릴리스가 AWS 의 코드 위치를 옮긴다, 호스트의 자동 배포처럼). dev 가 카나리아다(Q4). `ci` 스택은 계획만 하고 비어 있어야 한다.

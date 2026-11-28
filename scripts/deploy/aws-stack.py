@@ -4,6 +4,8 @@
     aws-stack.py plan  <stack> [--commit <sha>|newest] [--no-lock] [--summary <file.md>] [--require-no-changes]
     aws-stack.py apply <stack> [--commit <sha>|newest] [--runtime-commit <sha>] [--summary <file.md>]
     aws-stack.py newest [--ref <ref>]
+    aws-stack.py pull-request [--ref <ref>]
+    aws-stack.py notify <stack> --commit <sha> --run <url>
 
 <stack> is a name of config/aws-platform.contract.json `ci.stacks`. The stack's variables (its `variables`) are
 produced here, never typed: the budget's addresses, the VPC's block and the alarm channel's ids are read back
@@ -19,6 +21,12 @@ end. In GitHub Actions each value read back is masked before anything else runs.
 `--no-lock` (a pull request's plan): the plan role reads the state and writes nothing, not even the lock.
 `--require-no-changes`: exit 3 when the plan is not empty (CI's check of the stack only SSO applies).
 `newest`: the newest first-parent commit of <ref> whose release published its AWS image record.
+`pull-request` (the aws-plan workflow): on a pull request, plan every stack of `ci.stacks` without the lock, with
+the newest release's images, and keep one comment on the pull request with the plans' names; on any other event
+(the merge queue, the nightly run), where no plan role is given, validate every stack without credentials.
+`notify` (the aws-apply workflow, when a job fails): one custom notification to the platform's alarm topic, which
+AWS Chatbot carries to Slack. It names the stack, the commit and the run, nothing else (the topic's rule,
+docs/runbooks/aws-platform.md 'Slack 으로 잇기').
 Credentials are the caller's: in CI the role the workflow assumed, on the laptop AWS_PROFILE. `tofu` is the
 version contract's (on PATH, or TOFU). `gh` must be able to read attestations (GH_TOKEN, or its login).
 """
@@ -307,6 +315,98 @@ def apply(stack_dir: pathlib.Path, env: dict, plan_file: pathlib.Path, work: pat
     return 0
 
 
+# --- the pull request and the alarm -----------------------------------------------------------------------
+
+MARKER = "<!-- aws-plan -->"
+
+
+def plan_every_stack(ref: str) -> tuple[str, bool]:
+    """Every stack planned without the lock: (the Markdown of their names, whether every plan succeeded)."""
+    commit = newest(ref)
+    parts = [f"Images of `{commit[:12]}`, the newest release on main. Names only: the full plan is the laptop's "
+             "(`docs/runbooks/aws-platform.md`).", ""]
+    ok = True
+    for name in contract()["ci"]["stacks"]:
+        summary = work_root() / f"{name}.summary.md"
+        summary.parent.mkdir(parents=True, exist_ok=True)
+        summary.unlink(missing_ok=True)
+        try:
+            main(["plan", name, "--commit", commit, "--no-lock", "--summary", str(summary)])
+        except SystemExit as stopped:
+            print(stopped, file=sys.stderr, flush=True)
+            ok = False
+            parts.append(f"#### `{name}`: the plan failed (its errors are in the job's log)\n")
+            continue
+        parts.append(summary.read_text(encoding="utf-8"))
+    return "\n".join(parts), ok
+
+
+def validate_every_stack() -> bool:
+    """`tofu validate` of every stack directory, with no backend and no credentials."""
+    ok = True
+    for directory in dict.fromkeys(stack["dir"] for stack in contract()["ci"]["stacks"].values()):
+        env = dict(os.environ, TF_DATA_DIR=str(work_root() / "validate" / directory.replace("/", "-")), TF_INPUT="0",
+                   TF_PLUGIN_CACHE_DIR=str(work_root() / "plugins"))
+        pathlib.Path(env["TF_PLUGIN_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
+        with open(os.devnull, "w", encoding="utf-8") as quiet:
+            initialized = tofu(PLATFORM / directory, env, "init", "-no-color", "-input=false", "-backend=false",
+                               "-lockfile=readonly", stdout=quiet) == 0
+        valid = initialized and tofu(PLATFORM / directory, env, "validate", "-no-color") == 0
+        print(f"aws-stack: {directory} {'is valid' if valid else 'is NOT valid'}", flush=True)
+        ok = ok and valid
+    return ok
+
+
+def gh(*args: str, payload: dict | None = None) -> str:
+    result = subprocess.run(["gh", "api", *args, *(["--input", "-"] if payload is not None else [])],
+                            input=json.dumps(payload) if payload is not None else None,
+                            capture_output=True, text=True, encoding="utf-8", check=False)
+    if result.returncode != 0:
+        raise fail(f"gh api {args[0]} failed: {result.stderr.strip()[-400:]}")
+    return result.stdout
+
+
+def keep_the_comment(body: str) -> None:
+    """One comment on the pull request, the newest plan's: edited in place on every run."""
+    event = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    number, repository = event["pull_request"]["number"], os.environ["GITHUB_REPOSITORY"]
+    found = gh(f"repos/{repository}/issues/{number}/comments", "--paginate",
+               "--jq", f'.[] | select(.body | startswith("{MARKER}")) | .id').split()
+    text = {"body": f"{MARKER}\n### AWS plan (root ADR-0627)\n\n{body}"}
+    if found:
+        gh(f"repos/{repository}/issues/comments/{found[0]}", "--method", "PATCH", payload=text)
+    else:
+        gh(f"repos/{repository}/issues/{number}/comments", "--method", "POST", payload=text)
+
+
+def pull_request(ref: str) -> int:
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    if event != "pull_request":
+        print(f"aws-stack: {event or 'a run outside GitHub'} gets no plan role; validating every stack", flush=True)
+        return 0 if validate_every_stack() else 1
+    if not os.environ.get("AWS_ACCESS_KEY_ID"):
+        raise fail("no plan role: a fork's pull request is not planned; a maintainer reopens it from a branch of this repository")
+    body, ok = plan_every_stack(ref)
+    keep_the_comment(body)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+            handle.write(body + "\n")
+    return 0 if ok else 1
+
+
+def notify(stack: str, commit: str, run_url: str) -> int:
+    c = contract()
+    topic = f"arn:aws:sns:{c['region']}:{c['account']['id']}:{c['alarms']['topic']}"
+    message = {"version": "1.0", "source": "custom", "content": {
+        "textType": "client-markdown",
+        "title": f":rotating_light: AWS `{stack}`: the CI job failed",
+        "description": f"`{stack}` at `{commit[:12]}` did not finish in CI. {run_url}",
+    }}
+    aws("sns", "publish", "--region", c["region"], "--topic-arn", topic, "--message", json.dumps(message))
+    print(f"aws-stack: told the alarm topic that {stack} failed", flush=True)
+    return 0
+
+
 # --- the newest release ----------------------------------------------------------------------------------
 
 
@@ -342,10 +442,20 @@ def main(argv: list[str] | None = None) -> int:
         each.add_argument("--require-no-changes", action="store_true", help="exit 3 when the plan is not empty")
     latest = sub.add_parser("newest")
     latest.add_argument("--ref", default="origin/main")
+    pr = sub.add_parser("pull-request")
+    pr.add_argument("--ref", default="origin/main")
+    alarm = sub.add_parser("notify")
+    alarm.add_argument("stack")
+    alarm.add_argument("--commit", required=True)
+    alarm.add_argument("--run", required=True, help="the run's address")
     arguments = parser.parse_args(argv)
     if arguments.command == "newest":
         print(newest(arguments.ref))
         return 0
+    if arguments.command == "pull-request":
+        return pull_request(arguments.ref)
+    if arguments.command == "notify":
+        return notify(arguments.stack, arguments.commit, arguments.run)
     if arguments.command == "apply" and arguments.no_lock:
         raise fail("an apply takes the lock")
     return run(arguments)

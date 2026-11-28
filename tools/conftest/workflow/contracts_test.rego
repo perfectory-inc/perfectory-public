@@ -282,3 +282,48 @@ test_duplicate_ruleset_context_is_refused if {
 	twice := object.union(ctx, {"required_contexts": ["required/example", "required/example"]})
 	count(deny) > 0 with input as one(valid) with data.context as twice
 }
+
+# Root ADR-0627: the AWS plan takes the plan role's token and the pull request's comment, in its plan job, on a pull request.
+aws_plan := object.union(valid, {"jobs": object.union(valid.jobs, {"plan": {
+	"name": "Plan", "runs-on": "ubuntu-24.04",
+	"permissions": {"contents": "read", "id-token": "write", "pull-requests": "write"},
+	"steps": [{"run": "echo"}],
+}, "required": object.union(valid.jobs.required, {"needs": ["build", "test", "plan"], "steps": [checkout, object.union(terminal_result_step, {"env": object.union(terminal_result_step.env, {"REQUIRED_RESULT_PLAN": "${{ needs.plan.result }}"})})]})})})
+
+test_the_aws_plan_takes_a_token_only_in_its_plan_job if {
+	accepted(named("aws-plan.yml", aws_plan))
+	refused(named("other.yml", aws_plan))
+	refused(named("aws-plan.yml", json.patch(aws_plan, [{"op": "add", "path": "/jobs/build/permissions", "value": {"contents": "read", "id-token": "write"}}])))
+	refused(named("aws-plan.yml", json.patch(aws_plan, [{"op": "add", "path": "/jobs/plan/permissions/attestations", "value": "write"}])))
+}
+
+aws_apply := {
+	"true": {"workflow_run": {"workflows": ["foundation-release-build"], "types": ["completed"], "branches": ["main"]}, "workflow_dispatch": null},
+	"permissions": {"contents": "read"},
+	"jobs": {
+		"target": {"name": "Target", "runs-on": "ubuntu-24.04", "steps": [{"run": "echo"}]},
+		"platform": {"name": "Apply", "runs-on": "ubuntu-24.04", "environment": "aws-platform-prod",
+			"permissions": {"contents": "read", "id-token": "write"}, "steps": [{"run": "echo"}]},
+		"lakekeeper-dev": {"name": "Apply dev", "runs-on": "ubuntu-24.04", "environment": "aws-platform-prod",
+			"permissions": {"contents": "read", "id-token": "write"}, "steps": [{"run": "echo"}]},
+	},
+}
+
+test_the_aws_apply_runs_after_the_release_build_only_and_signs_nothing if {
+	accepted(array.concat(one(valid), named("aws-apply.yml", aws_apply)))
+	refused(array.concat(one(valid), named("other.yml", aws_apply)))
+	refused(array.concat(one(valid), named("aws-apply.yml", object.union(aws_apply, {"true": {"workflow_run": {"workflows": ["gongzzang-ci"], "types": ["completed"], "branches": ["main"]}, "workflow_dispatch": null}}))))
+	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "remove", "path": "/true/workflow_run/branches"}]))))
+	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "add", "path": "/true/pull_request", "value": {"branches": ["main"]}}]))))
+	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "add", "path": "/jobs/platform/permissions/attestations", "value": "write"}]))))
+	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "add", "path": "/jobs/target/permissions", "value": {"contents": "read", "id-token": "write"}}]))))
+}
+
+test_the_aws_conditional_steps_are_admitted_only_with_their_exact_conditions if {
+	assume := {"name": "Assume the plan role", "if": "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}", "run": "echo"}
+	accepted(one(with_job("test", "steps", [assume])))
+	refused(one(with_job("test", "steps", [object.union(assume, {"if": "${{ github.event_name == 'pull_request' }}"})])))
+	alarm := {"name": "Tell the alarm channel the apply failed", "if": "${{ failure() }}", "run": "echo"}
+	accepted(one(with_job("test", "steps", [alarm])))
+	refused(one(with_job("test", "steps", [object.union(alarm, {"if": "${{ always() }}"})])))
+}

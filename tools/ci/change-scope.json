@@ -194,6 +194,23 @@
         "platforms/identity-platform/docs/openapi/identity.v1.json"
       ]
     },
+    "aws-plan.yml": {
+      "$comment": "Root ADR-0627 §5: the AWS plan. Its inputs are the three AWS stacks and every file they read with file() (the contracts, the SQL the platform runs once, the Lakekeeper declaration), the version contract whose OpenTofu it installs, the repository identity the CI roles' subject is built from, and the release-image check its script runs. A code change that only changes the images is not one: a pull request plans with main's newest release.",
+      "paths": [
+        "platforms/foundation-platform/infra/aws/**",
+        "platforms/foundation-platform/infra/aws-ci/**",
+        "platforms/foundation-platform/infra/aws-lakekeeper/**",
+        "platforms/foundation-platform/infra/compose/grant-foundation-runtime.sql",
+        "platforms/foundation-platform/infra/compose/finalize-foundation.sql",
+        "platforms/foundation-platform/config/aws-platform.contract.json",
+        "platforms/foundation-platform/config/lakekeeper-*.contract.json",
+        "platforms/foundation-platform/config/lakekeeper-declaration.v1.json",
+        "platforms/foundation-platform/config/r2-connections.contract.json",
+        "tools/technology-versions.contract.json",
+        "tools/github/repository-identity.json",
+        "scripts/deploy/aws-release-images.py"
+      ]
+    },
     "foundation-release-build.yml": {
       "$comment": "Root ADR-0309: the release the host installs, and so whether there is one to install. Its inputs are the Foundation Platform tree and every repository-root file the host's control checkout runs or reads to admit, install and run a release (scripts/deploy, the transport and identity, the pinned verifier, the contracts under tools/), and every repository file a Foundation source names (checked). foundation-autodeploy.sh asks the same question of the commits after the release it runs, so a commit outside this scope is neither built nor deployed.",
       "paths": [

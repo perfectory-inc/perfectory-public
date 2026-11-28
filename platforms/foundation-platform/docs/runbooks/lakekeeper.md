@@ -28,10 +28,10 @@ dev 는 관문 시험을 돌린 리그(W109)이고 탐침이 있다. prod 는 Si
 | rust 탐침(T8): 릴리스의 AWS 코드 위치 이미지(digest), 그 안의 퍼블리셔가 `check-lakehouse-catalog-writes` 를 운영자로 | 같은 클러스터. 저장 키 없음, 비밀은 운영자의 클라이언트뿐 | 같은 스택(`probes.tf` 의 `rust_probe`). 적용 때 `code_location_image` 를 줄 때만 생긴다 |
 | 창고(warehouse) `foundation-platform-lakehouse-dev`, 네임스페이스 `silver`·`gold`, 표는 `tables/<네임스페이스>/<표>/`(표 전용 키 접두, 결정 2) | dev 버킷만. 저장 자격은 이 리그만 쓰는 새 Cloudflare 토큰(사장 결정 2026-11-27, A) | 창고 태스크(`./probe.sh warehouse warehouse-create`, 아래). 그 토큰을 읽는 것은 이 태스크뿐이다 |
 
-## 적용 (노트북)
+## 적용
 
-플랫폼 스택과 같은 스크립트로 한다(루트 ADR-0627, [AWS 플랫폼 런북의 '적용'](./aws-platform.md)). 스택 이름이 환경을 고른다: `lakekeeper-dev`,
-`lakekeeper-prod`. 스크립트가 `environment` 와 릴리스 커밋의 확인된 코드 위치 이미지(`code_location_image`)를 주고, 화면에는 계획의 이름만 낸다.
+평소에는 main 의 CI 가 릴리스 뒤에 dev 를, dev 가 되면 prod 를 적용한다(루트 ADR-0627, [AWS 플랫폼 런북의 'CI 의 계획과 적용'](./aws-platform.md)).
+노트북은 비상 때만이고 같은 스크립트로 한다. 스택 이름이 환경을 고른다: `lakekeeper-dev`, `lakekeeper-prod`. 스크립트가 `environment` 와 릴리스 커밋의 확인된 코드 위치 이미지(`code_location_image`)를 주고, 화면에는 계획의 이름만 낸다.
 
 ```bash
 export AWS_PROFILE=perfectory-platform-prod-admin

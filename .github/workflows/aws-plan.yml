@@ -1,0 +1,97 @@
+name: aws-plan
+# Root ADR-0627 §5: a pull request that reaches an AWS stack's inputs (tools/ci/change-scope.json) plans every
+# stack of the platform account with the plan role, reading the states without their lock, and keeps one
+# comment on the pull request with the plans' resource addresses, actions and attribute names, never a value
+# (§6). The plan role trusts a pull request's run only, and the workflow asks for it only on a pull request from
+# a branch of this repository; the merge queue and the nightly full run get no role and validate every stack.
+# main applies after the release build (aws-apply.yml).
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+  schedule:
+    - cron: "41 18 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  scope:
+    name: Change scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      affected: ${{ steps.select.outputs.affected }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Generate the declared artifacts (root ADR-0418)
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Select
+        id: select
+        env:
+          CHANGE_SCOPE_EVENT: ${{ github.event_name }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+        run: python3 scripts/ci/change_scope.py select --workflow aws-plan.yml
+
+  plan:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.affected == 'true' }}
+    name: Plan the AWS stacks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    # The plan role's token (id-token) and the pull request's one comment (pull-requests), root ADR-0627 §5.
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Generate the declared artifacts (root ADR-0418)
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Install OpenTofu
+        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Assume the plan role
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-plan
+          aws-region: ap-northeast-2
+          role-session-name: aws-plan-${{ github.run_id }}
+          role-duration-seconds: 3600
+      - name: Plan every stack, or validate where there is no pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py pull-request --ref origin/main
+
+  required:
+    name: required/aws
+    if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.affected == 'true') }}
+    needs: [scope, plan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Require the AWS plan
+        env:
+          CHANGE_SCOPE_RUN: ${{ needs.scope.outputs.affected }}
+          REQUIRED_RESULT_SCOPE: ${{ needs.scope.result }}
+          REQUIRED_RESULT_PLAN: ${{ needs.plan.result }}
+        working-directory: .
+        run: bash scripts/ci/require-successful-needs.sh
