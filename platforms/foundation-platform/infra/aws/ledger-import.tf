@@ -20,8 +20,9 @@ resource "aws_lambda_alias" "ledger_import" {
 }
 
 resource "aws_iam_role" "ledger_import" {
-  name               = "${local.project}-ledger-import"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  name                 = "${local.project}-ledger-import"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "ledger_import" {
@@ -45,8 +46,9 @@ resource "aws_iam_role_policy" "ledger_import" {
 
 # It injects nothing: it writes its log.
 resource "aws_iam_role" "ledger_import_execution" {
-  name               = "${local.project}-ledger-import-execution"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  name                 = "${local.project}-ledger-import-execution"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "ledger_import_execution" {

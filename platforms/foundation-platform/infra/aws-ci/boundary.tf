@@ -1,8 +1,9 @@
 # The ceiling of every role the stacks CI applies make (root ADR-0627 §4; AWS's pattern for delegating role
 # creation: the creator may make a role only with this boundary on it). A role's own policies say what it does;
 # the boundary only bounds them: nothing in IAM but reading and handing a role to a service, nothing of the
-# organization or the account, nothing of the states, never the CI roles. No workload of the stacks needs more:
-# none writes IAM (the Dagster role passes run roles, which iam:PassRole does), none reads a state.
+# organization or the account, nothing of the states, never the CI roles, and no resource policy that opens a
+# resource to another principal. No workload of the stacks needs more: none writes IAM (the Dagster role passes run
+# roles, which iam:PassRole does), none reads a state, none writes a resource policy.
 
 data "aws_iam_policy_document" "workload_boundary" {
   statement {
@@ -46,6 +47,12 @@ data "aws_iam_policy_document" "workload_boundary" {
     effect    = "Deny"
     actions   = ["s3:*"]
     resources = [local.state_bucket, "${local.state_bucket}/*"]
+  }
+  statement {
+    sid       = "NoSharing"
+    effect    = "Deny"
+    actions   = concat(local.sharing, ["secretsmanager:DeleteResourcePolicy", "secretsmanager:PutResourcePolicy", "s3:PutBucketAcl", "s3:PutBucketPolicy"])
+    resources = ["*"]
   }
   statement {
     sid       = "NoCiRole"

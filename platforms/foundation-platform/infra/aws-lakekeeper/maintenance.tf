@@ -52,9 +52,10 @@ locals {
 }
 
 resource "aws_iam_role" "maintenance_execution" {
-  count              = local.env.probes ? 1 : 0
-  name               = "${local.name}-probe-maintenance-execution"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  count                = local.env.probes ? 1 : 0
+  name                 = "${local.name}-probe-maintenance-execution"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "maintenance_execution" {

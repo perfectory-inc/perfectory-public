@@ -116,8 +116,9 @@ data "aws_iam_policy_document" "lambda_assume" {
 }
 
 resource "aws_iam_role" "r2_vend" {
-  name               = local.vendor_name
-  assume_role_policy = data.aws_iam_policy_document.lambda_assume.json
+  name                 = local.vendor_name
+  assume_role_policy   = data.aws_iam_policy_document.lambda_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 resource "aws_cloudwatch_log_group" "r2_vend" {
@@ -201,10 +202,11 @@ resource "aws_lambda_alias" "lane" {
 # A lane's run role, under the contract's run path, the only one Dagster may pass (dagster.tf): it may invoke its own alias, read the
 # foundation database's runtime secret and its own source keys, nothing else. Its R2 rights are the vendor's credentials'.
 resource "aws_iam_role" "lane" {
-  for_each           = local.collect.lanes
-  name               = "${local.project}-${each.value.role}"
-  path               = local.contract.ecs.run_role_path
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  for_each             = local.collect.lanes
+  name                 = "${local.project}-${each.value.role}"
+  path                 = local.contract.ecs.run_role_path
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "lane" {

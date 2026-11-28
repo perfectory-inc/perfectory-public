@@ -152,8 +152,9 @@ resource "aws_vpc_security_group_egress_rule" "catalog" {
 }
 
 resource "aws_iam_role" "catalog_execution" {
-  name               = "${local.name}-catalog-execution"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  name                 = "${local.name}-catalog-execution"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "catalog_execution" {

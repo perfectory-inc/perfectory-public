@@ -65,8 +65,9 @@ resource "aws_vpc_security_group_egress_rule" "authz" {
 }
 
 resource "aws_iam_role" "authz_execution" {
-  name               = "${local.name}-authz-execution"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  name                 = "${local.name}-authz-execution"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "authz_execution" {

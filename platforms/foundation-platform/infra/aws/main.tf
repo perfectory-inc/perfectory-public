@@ -10,6 +10,9 @@
 
 locals {
   contract = jsondecode(file("${path.module}/../../config/aws-platform.contract.json"))
+  # Every role this stack makes carries the CI identity's boundary (infra/aws-ci, root ADR-0627 §4): the apply role
+  # may make and change a role only with it on.
+  workload_boundary = "arn:aws:iam::${local.contract.account.id}:policy${local.contract.ci.path}${local.contract.ci.boundary}"
 }
 
 terraform {

@@ -50,8 +50,9 @@ resource "aws_vpc_security_group_egress_rule" "reconciler" {
 }
 
 resource "aws_iam_role" "reconciler_execution" {
-  name               = "${local.name}-reconciler-execution"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  name                 = "${local.name}-reconciler-execution"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "reconciler_execution" {

@@ -9,8 +9,10 @@ infra/aws-ci and the stacks the contract's `ci.stacks` names, as the parser read
   role's writes, so a new kind of resource cannot reach main before the role can apply it (root ADR-0627 §5:
   the class the 2026-11-24 drift cases named, code needing what its definition does not grant);
 - every role a ci stack makes is named within the contract's managed names, the only ones the apply role may
-  create or change; the apply role writes only the ci stacks' states, never this stack's, and never the CI
-  identity; no stack makes a user or a key;
+  create or change, carries the workload boundary, and is assumed only by an AWS service (a trust that lets an
+  account or a person in shows in review as this test failing); the apply role writes only the ci stacks'
+  states, never this stack's, never the state bucket's settings and never the CI identity; neither it nor a
+  bounded role may open a resource to another principal; no stack makes a user or a key;
 - the contract lists every variable a ci stack declares without a default (the apply gives each one listed).
 """
 
@@ -58,6 +60,8 @@ SERVICES = {
     "aws_subnet": "ec2",
     "aws_vpc": "ec2",
 }
+# The services a role of the stacks may be assumed by (each role's assume_role_policy).
+TRUSTED_SERVICES = {"chatbot.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com"}
 # Calls that return a workload's data or run inside it: no plan action may match one.
 DATA_CALLS = [
     "secretsmanager:GetSecretValue", "secretsmanager:BatchGetSecretValue", "logs:GetLogEvents", "logs:FilterLogEvents",
@@ -249,6 +253,42 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         self.assertFalse(any(fnmatch.fnmatchcase("iam:PassRole", pattern) for pattern in writes))
         self.assertEqual(boundary["NoState"]["resources"], ["${local.state_bucket}", "${local.state_bucket}/*"])
         self.assertEqual(boundary["NoOrganizationOrAccount"]["actions"], ["account:*", "organizations:*"])
+
+    def test_every_role_of_a_ci_stack_carries_the_boundary(self) -> None:
+        boundary = f"arn:aws:iam::{contract()['account']['id']}:policy{ci()['path']}{ci()['boundary']}"
+        self.assertEqual((body("aws_iam_policy.workload_boundary", CI_STACK)["name"], body("aws_iam_policy.workload_boundary", CI_STACK)["path"]),
+                         ("${local.ci.boundary}", "${local.ci.path}"))
+        for name, stack in ci_stacks().items():
+            stack_dir = directory(stack)
+            self.assertEqual(resolve(body("local.workload_boundary", stack_dir), stack_dir, stack.get("environment")), boundary, name)
+            for address, block in aws_stack.stack(stack_dir)["resource"]["aws_iam_role"].items():
+                self.assertEqual(block.get("permissions_boundary"), "${local.workload_boundary}", f"{name}: aws_iam_role.{address}")
+
+    def test_every_role_of_a_ci_stack_is_assumed_only_by_an_aws_service(self) -> None:
+        for name, stack in ci_stacks().items():
+            stack_dir = directory(stack)
+            for address, block in aws_stack.stack(stack_dir)["resource"]["aws_iam_role"].items():
+                [document] = re.fullmatch(r"\$\{(data\.aws_iam_policy_document\.[a-z0-9_]+)\.json\}", block["assume_role_policy"]).groups()
+                for statement in body(document, stack_dir)["statement"]:
+                    self.assertEqual(statement.get("effect", "Allow"), "Allow")
+                    for principal in statement["principals"]:
+                        self.assertEqual(principal["type"], "Service", f"{name}: aws_iam_role.{address} trusts {principal}")
+                        self.assertLessEqual(set(principal["identifiers"]), TRUSTED_SERVICES, f"{name}: aws_iam_role.{address}")
+
+    def test_neither_the_apply_role_nor_a_bounded_role_shares_a_resource_or_the_state_bucket_s_settings(self) -> None:
+        apply = statements("data.aws_iam_policy_document.apply", CI_STACK)
+        boundary = statements("data.aws_iam_policy_document.workload_boundary", CI_STACK)
+        self.assertEqual((apply["NoSharingWithAnotherAccount"]["effect"], apply["NoSharingWithAnotherAccount"]["actions"]), ("Deny", "${local.sharing}"))
+        self.assertTrue(boundary["NoSharing"]["actions"].startswith("${concat(local.sharing, "), boundary["NoSharing"]["actions"])
+        sharing = body("local.sharing", CI_STACK)
+        for call in ("lambda:AddPermission", "lambda:CreateFunctionUrlConfig", "rds:ModifyDBSnapshotAttribute", "events:PutPermission", "sns:AddPermission"):
+            self.assertIn(call, sharing)
+        settings = apply["NeverTheStateBucketSettings"]
+        self.assertEqual((settings["effect"], settings["resources"]), ("Deny", ["${local.state_bucket}"]))
+        for call in ("s3:PutBucketPolicy", "s3:PutBucketPublicAccessBlock", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration", "s3:DeleteBucket"):
+            self.assertIn(call, settings["actions"])
+        writes = [action for statement in apply.values() if statement.get("effect", "Allow") == "Allow" for action in statement.get("actions", [])]
+        self.assertFalse([action for action in writes if action.startswith("s3:PutBucket")], "the apply role keeps the state bucket's settings")
 
     def test_no_aws_stack_makes_a_user_or_a_key(self) -> None:
         for name, stack in ci()["stacks"].items():

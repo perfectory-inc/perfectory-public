@@ -2,14 +2,29 @@
 # CI applies (never this stack's), and create, change and delete what those stacks manage, by service.
 #
 # IAM is the one service where an apply could otherwise reach past the stacks: every role it creates or changes
-# must carry the workload boundary (boundary.tf), it may touch only the contract's managed names, and it may not
-# touch the CI identity itself (this stack), lift a boundary, or make a user or a key. So the most a merged change
-# can grant a workload, or the apply role itself through a role it makes, is the boundary: everything but IAM's
-# writes, the organization and the states. Within that ceiling the deny statements below are intent, not a wall:
-# an apply needs no secret value and no shell in a task, so it is refused them.
+# must carry the workload boundary (boundary.tf; every role of the stacks has carried it since the bootstrap's SSO
+# apply, and no one may lift it), it may touch only the contract's managed names, and it may not touch the CI
+# identity itself (this stack) or make a user or a key. So the most a merged change can grant a workload, or the
+# apply role itself through a role it makes, is the boundary: everything but IAM's writes, the organization, the
+# states and sharing a resource with another account. Two things stay with the SSO profile: this stack, and the
+# state bucket's settings (its policy, public access block, versioning, encryption, lifecycle), so no apply can
+# open the states or shorten their history. An apply needs no secret value and no shell in a task, and makes no
+# resource policy that lets another account in, so it is refused those too.
 
 locals {
   regional = ["ap-northeast-2"]
+  # The calls that open a resource to another principal by a policy on it. The apply role and every bounded role are refused them.
+  sharing = [
+    "ecr:SetRepositoryPolicy",
+    "events:PutPermission",
+    "lambda:AddLayerVersionPermission",
+    "lambda:AddPermission",
+    "lambda:CreateFunctionUrlConfig",
+    "lambda:UpdateFunctionUrlConfig",
+    "rds:ModifyDBClusterSnapshotAttribute",
+    "rds:ModifyDBSnapshotAttribute",
+    "sns:AddPermission",
+  ]
 }
 
 data "aws_iam_policy_document" "apply" {
@@ -20,20 +35,6 @@ data "aws_iam_policy_document" "apply" {
     sid       = "WriteTheStatesCiApplies"
     actions   = ["s3:PutObject", "s3:DeleteObject"]
     resources = [for key in local.ci_state_keys : "${local.state_bucket}/${dirname(key)}/*"]
-  }
-  # The platform stack makes the state bucket (infra/aws main.tf) and keeps its settings.
-  statement {
-    sid = "KeepTheStateBucketSettings"
-    actions = [
-      "s3:PutBucketOwnershipControls",
-      "s3:PutBucketPolicy",
-      "s3:PutBucketPublicAccessBlock",
-      "s3:PutBucketTagging",
-      "s3:PutBucketVersioning",
-      "s3:PutEncryptionConfiguration",
-      "s3:PutLifecycleConfiguration",
-    ]
-    resources = [local.state_bucket]
   }
 
   # The network: the VPC, its subnets, routes, gateways, addresses and security groups (infra/aws main.tf, egress.tf).
@@ -201,11 +202,52 @@ data "aws_iam_policy_document" "apply" {
     actions   = ["account:*", "organizations:*"]
     resources = ["*"]
   }
+  # The state bucket's settings are the SSO profile's (infra/aws main.tf makes them; a change to them is an SSO apply).
   statement {
-    sid       = "NeverDropTheStateBucket"
-    effect    = "Deny"
-    actions   = ["s3:DeleteBucket", "s3:DeleteBucketPolicy"]
+    sid    = "NeverTheStateBucketSettings"
+    effect = "Deny"
+    actions = [
+      "s3:DeleteBucket",
+      "s3:DeleteBucketPolicy",
+      "s3:PutBucketAcl",
+      "s3:PutBucketOwnershipControls",
+      "s3:PutBucketPolicy",
+      "s3:PutBucketPublicAccessBlock",
+      "s3:PutBucketVersioning",
+      "s3:PutEncryptionConfiguration",
+      "s3:PutLifecycleConfiguration",
+    ]
     resources = [local.state_bucket]
+  }
+  # A resource policy that lets another principal in: none of the stacks makes one but the secrets' own deny
+  # policies, which must block public access.
+  statement {
+    sid       = "NoSharingWithAnotherAccount"
+    effect    = "Deny"
+    actions   = local.sharing
+    resources = ["*"]
+  }
+  statement {
+    sid       = "SecretPoliciesBlockPublicAccess"
+    effect    = "Deny"
+    actions   = ["secretsmanager:PutResourcePolicy"]
+    resources = ["*"]
+    condition {
+      test     = "Bool"
+      variable = "secretsmanager:BlockPublicPolicy"
+      values   = ["false"]
+    }
+  }
+  statement {
+    sid       = "SecretPoliciesSayTheyBlockPublicAccess"
+    effect    = "Deny"
+    actions   = ["secretsmanager:PutResourcePolicy"]
+    resources = ["*"]
+    condition {
+      test     = "Null"
+      variable = "secretsmanager:BlockPublicPolicy"
+      values   = ["true"]
+    }
   }
   statement {
     sid       = "NoWorkloadData"

@@ -94,8 +94,10 @@ python3 scripts/deploy/aws-stack.py apply ci    # CI 안에서는 거부한다
   `aws iam list-open-id-connect-providers` 로 ARN 을 보고, 스택 디렉터리에서 `tofu import aws_iam_openid_connect_provider.github <ARN>`.
 - GitHub 쪽 환경 `aws-platform-prod`(배포 가지는 main 하나, 검토자·대기 없음, 관리자도 우회 못 함)는 `tools/github/environments.json` 이고,
   `bash scripts/github/configure-public-repository.sh environments` 가 적용하고 읽어 본다(저장소 관리자).
-- 처음 한 번(W116): 환경을 만들고(2026-11-29 만들었다), 이 스택을 병합된 main 에서 SSO 로 적용한다. 그다음 PR 이 CI 의 계획·적용을 켜고,
-  그 첫 CI 적용이 두 스택의 기존 역할에 경계를 단다.
+- 처음 한 번(W116): 환경을 만들고(2026-11-29 만들었다), 병합된 main 에서 한 SSO 세션으로 `ci` → `platform` → `lakekeeper-dev` → `lakekeeper-prod` 를
+  적용한다(`apply <스택> --commit <그 병합 커밋>`). 앞의 것이 경계를 만들고 뒤의 셋이 기존 역할 모두에 단다. 그다음 PR 이 CI 의 계획·적용을 켠다.
+- 상태 버킷의 설정(정책, 공개 차단, 버전, 암호화, 수명)은 플랫폼 스택이 만들지만 CI 의 적용 역할은 바꾸지 못한다. 그것을 바꾸는 PR 은 병합 뒤 SSO 로
+  `apply platform` 한다(그 전에는 CI 의 적용이 권한 거부로 실패하고 알린다).
 
 ## 배포 전 단계 (적용마다, 저절로)
 

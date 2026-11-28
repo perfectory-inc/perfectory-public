@@ -149,8 +149,9 @@ resource "aws_vpc_security_group_ingress_rule" "database" {
 }
 
 resource "aws_iam_role" "database_bootstrap_execution" {
-  name               = "${local.name}-database-bootstrap-execution"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  name                 = "${local.name}-database-bootstrap-execution"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "database_bootstrap_execution" {

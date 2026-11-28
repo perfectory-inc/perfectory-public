@@ -56,8 +56,9 @@ resource "aws_iam_policy" "chatbot_notifications" {
 }
 
 resource "aws_iam_role" "chatbot" {
-  name               = "${local.chatbot.configuration_name}-chatbot"
-  assume_role_policy = data.aws_iam_policy_document.chatbot_assume.json
+  name                 = "${local.chatbot.configuration_name}-chatbot"
+  assume_role_policy   = data.aws_iam_policy_document.chatbot_assume.json
+  permissions_boundary = local.workload_boundary
 }
 
 resource "aws_iam_role_policy_attachment" "chatbot" {
