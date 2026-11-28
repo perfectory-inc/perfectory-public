@@ -132,3 +132,11 @@ run 뒤에 새로 받은 열쇠로 한다. 시험: 유효 시간이 run 보다 �
 "지운다", 다음 PR: 요구 목록이 `describe-requirements` 를 바꾼다), 갱신을 넘는 multipart 를 실제 R2 에서 시험하기.
 
 2026-11-28 ([ADR-0626](./0626-every-kind-of-data-name-has-one-home-every-other-spelling-is-generated-and-a-name-outside-the-rules-is-refused.md) §1, §9): 레인마다의 쓰기 접두는 손으로 적지 않고 `naming.areas` 와 원천 등록부에서 생성한다.
+
+2026-11-29 (W109f): §1 의 두 조건은 한 조건이 되었다(`orchestration/dagster/aws/definitions.py` `start_condition`). Dagster 1.13.27 의
+`since_last_handled()` 는 자산의 첫 평가(`initial_evaluation`)도 처리된 것으로 세어, `eager()` 도 박자 조건도 새 자산을 스스로 띄우지
+않았다(W109e: 첫 적재와 첫 수집을 사람이 띄웠다). 모든 레인은 이제 `eager()` 에서 빠진 입력 기다림을 뺀 것이고, "처리됨"은 요청과 물질화뿐이다
+(Dagster 문서 customizing on_missing 의 `replace("handled", newly_requested() | newly_updated())`). 수집기는 그 조건의 입력 갱신 자리에
+제 박자의 틱(`cron_tick_passed`)을 둔다. 그래서 새 자산이나 빠진 자산은 첫 평가에서 한 번 서고, 그 뒤로는 수집기는 박자마다, 적재는 입력이
+바뀔 때마다 한 번 선다. 틱이 처리될 때까지 남는 것과 `~in_progress()` 는 그대로다. 이 조건을 처음 싣는 배포에서, 한 번도 물질화하지 않은
+수집기 자산(새 것을 쓴 적이 없는 레인)은 한 번 선다. 시험: `test_dagster_aws_collectors.py` `TheConditionStartsIt`.

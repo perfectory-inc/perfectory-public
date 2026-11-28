@@ -9,7 +9,7 @@ In process with Dagster 1.13 (skipped where Dagster is not installed), collect_l
   `ready` and materializes nothing, a failed run records `collected` failed and fails;
 - a source that drops what ended has `source_read/<job>` with a FreshnessPolicy at its landed bound, and the run
   materializes it when it read the source to the end;
-- the start condition requests a run when the beat's tick has passed, once, and not before;
+- every lane has one start condition: a new or missing asset starts on its first evaluation with no hand start (W109f), a collector then once per beat's tick and a load once per change of its inputs;
 - a lane the contract pauses has no asset, no sensor and no read check (root ADR-0626 §8 N2).
 
 The lane behaviour is tested with the contract's pauses cleared: a pause is a state of the contract, not
@@ -182,26 +182,122 @@ class WhatARunReports(unittest.TestCase):
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
-class TheBeatStartsIt(unittest.TestCase):
-    def test_one_request_after_the_tick_and_none_before(self):
+class TheConditionStartsIt(unittest.TestCase):
+    """W109f: Dagster 1.13.27's since_last_handled() counts an asset's first evaluation as handled, so eager() never
+    started a new asset and the first load and collectors of W109e waited for a hand start. Every lane's one condition
+    (definitions.start_condition) starts a new or missing asset on its first evaluation, once."""
+
+    def requests(self, module, key, times, between=None):
+        """What each evaluation at `times` requests of `key`, one instance and cursor; `between(i, instance)` runs
+        before evaluation i."""
+        instance, cursor, asked = dagster.DagsterInstance.ephemeral(), None, []
+        for index, at in enumerate(times):
+            if between:
+                between(index, instance)
+            result = dagster.evaluate_automation_conditions(defs=module.defs, instance=instance, cursor=cursor,
+                                                            asset_selection=dagster.AssetSelection.assets(key),
+                                                            evaluation_time=at)
+            cursor = result.cursor
+            asked.append(result.total_requested)
+        return asked
+
+    def test_a_new_collector_starts_at_once_then_at_each_beat_and_never_twice_for_one(self):
         module, collect_lane = load(hosted=set())
         key = dagster.AssetKey(["collect", "pension_workplace_collect"])
         cron, _ = collect_lane.beat(collect_lane.contract()["collect"]["lanes"]["pension_workplace_collect"])
         minute, hour = (int(part) for part in cron.split()[:2])
         day = datetime.datetime(2026, 11, 27, tzinfo=datetime.timezone.utc)
         before = day + datetime.timedelta(hours=hour, minutes=minute) - datetime.timedelta(minutes=5)
-        instance = dagster.DagsterInstance.ephemeral()
-        first = dagster.evaluate_automation_conditions(defs=module.defs, instance=instance, asset_selection=dagster.AssetSelection.assets(key),
-                                                       evaluation_time=before)
-        self.assertEqual(first.total_requested, 0)
-        second = dagster.evaluate_automation_conditions(defs=module.defs, instance=instance, asset_selection=dagster.AssetSelection.assets(key),
-                                                        evaluation_time=before + datetime.timedelta(minutes=10),
-                                                        cursor=first.cursor)
-        self.assertEqual(second.total_requested, 1)
-        third = dagster.evaluate_automation_conditions(defs=module.defs, instance=instance, asset_selection=dagster.AssetSelection.assets(key),
-                                                       evaluation_time=before + datetime.timedelta(minutes=15),
-                                                       cursor=second.cursor)
-        self.assertEqual(third.total_requested, 0, "a handled tick is not asked again")
+        after = [before + datetime.timedelta(minutes=minutes) for minutes in (1, 10, 15)]
+        # New: asked on its first evaluation with no hand start, not again; then once after the beat's tick.
+        self.assertEqual(self.requests(module, key, [before, *after]), [1, 0, 1, 0])
+
+    def test_a_new_load_starts_at_once_then_on_its_inputs(self):
+        module, _ = load(hosted=set())
+        key = dagster.AssetKey(["iceberg", "silver", "industrial_land_sale_notice_fetch_attempt"])
+        collector = dagster.AssetKey(["collect", "industrial_land_sale_notice_kicox_collect"])
+        start = datetime.datetime(2026, 11, 27, tzinfo=datetime.timezone.utc)
+        times = [start + datetime.timedelta(minutes=minutes) for minutes in range(5)]
+
+        def collected(index, instance):
+            if index == 3:
+                instance.report_runless_asset_event(dagster.AssetMaterialization(asset_key=collector))
+
+        # The rebuild from Bronze starts by itself (W109e launched it by hand); then a collector's change.
+        self.assertEqual(self.requests(module, key, times, collected), [1, 0, 0, 1, 0])
+
+    def test_every_lane_has_the_one_condition(self):
+        module, collect_lane = load(hosted=set())
+        graph = module.defs.get_repository_def().asset_graph
+        lanes = collect_lane.contract()["collect"]["lanes"]
+        declaration = collect_lane.lakekeeper_declaration()
+        for job_id, lane in lanes.items():
+            for key in module.lane_keys(job_id, lane, declaration):
+                condition = graph.get(key).automation_condition
+                self.assertIn("handled", repr(condition), job_id)
+                self.assertNotIn("InitialEvaluationCondition", repr(condition), job_id)
+
+
+@unittest.skipIf(dagster is None, "Dagster is not installed here")
+class TheContractHoldsTheLoad(unittest.TestCase):
+    """W109f: a switched table's data contract is held where its load runs. Every rule of each Lakekeeper table a load
+    lane writes is a blocking check of the AWS location, run in the load's run after it materializes, so a failure
+    fails the run and the run failure alarm (alerts.py) reports it; a run that wrote nothing skips them."""
+
+    LOAD = "industrial_land_sale_notice_silver"
+
+    def test_every_rule_of_every_switched_table_is_a_blocking_check(self):
+        module, collect_lane = load(hosted=set())
+        sys.path.insert(0, str(AWS.parent))
+        import contract_rules
+
+        rules = contract_rules.contract_rules(collect_lane.CONTRACTS)
+        declaration = collect_lane.lakekeeper_declaration()
+        graph = module.defs.get_repository_def().asset_graph
+        declared = {(key.asset_key.to_user_string(), key.name): graph.get_check_spec(key).blocking
+                    for key in graph.asset_check_keys if key.name.startswith(contract_rules.PREFIX)}
+        wanted = {(module.table_key(table).to_user_string(), check): True
+                  for grants in declaration["lanes"].values() for table in grants.get("write", [])
+                  for check in rules[table] if check != contract_rules.REGION_CODES_PAIRED}
+        self.assertTrue(wanted)
+        self.assertEqual(declared, wanted)
+
+    def run_load(self, word, judged):
+        module, collect_lane = load(hosted=set())
+        definitions = [definition for definition in module.defs.assets
+                       if getattr(definition, "node_def", None) and definition.node_def.name == self.LOAD]
+        checks = [definition for definition in module.defs.asset_checks if definition.node_def.name == f"{self.LOAD}_contract"]
+        result = {"outcome": word, "state_read": None, "state_written": None, "seconds": 1.0}
+        with mock.patch.object(collect_lane, "collect", lambda *a, **k: result),                 mock.patch.object(collect_lane, "contract_checks", lambda job_id, tables, *rest: judged(tables)),                 mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+            job = dagster.Definitions(assets=definitions, asset_checks=checks).resolve_implicit_global_asset_job_def()
+            return job.execute_in_process(instance=dagster.DagsterInstance.ephemeral(), raise_on_error=False)
+
+    def evaluations(self, result):
+        return {(event.asset_check_evaluation_data.asset_key.to_user_string(), event.asset_check_evaluation_data.check_name):
+                event.asset_check_evaluation_data.passed
+                for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"
+                and event.asset_check_evaluation_data.check_name.startswith("contract_")}
+
+    def test_a_load_that_wrote_runs_them_and_passes(self):
+        result = self.run_load("changed", lambda tables: [(table, "contract_columns_present", True, "ERROR", {})
+                                                          for table in tables])
+        self.assertTrue(result.success)
+        self.assertEqual(set(self.evaluations(result).values()), {True})
+        self.assertEqual(len(self.evaluations(result)), 2)
+
+    def test_a_failed_rule_fails_the_run_so_the_alarm_reports_it(self):
+        result = self.run_load("changed", lambda tables: [(table, "contract_columns_present", table.endswith("attempt"),
+                                                           "ERROR", {"missing_columns": "x"}) for table in tables])
+        self.assertFalse(result.success)
+        self.assertIn(False, self.evaluations(result).values())
+
+    def test_a_load_that_wrote_nothing_skips_them(self):
+        def never(tables):
+            raise AssertionError("no table changed, so nothing is judged")
+
+        result = self.run_load("unchanged", never)
+        self.assertTrue(result.success)
+        self.assertEqual(self.evaluations(result), {})
 
 
 if __name__ == "__main__":

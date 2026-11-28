@@ -1,16 +1,19 @@
 //! The publisher's one way to read lakehouse rows without Trino (root ADR-0559, ADR-0565): the
 //! catalog's REST history names `main`'s head, and the publisher's own `DuckDB`, attached with the
-//! read-only catalog token and the read-only key pair, reads the table at that snapshot. Nothing it
-//! opens can write.
+//! read-only catalog token and the read-only key pair, reads the table at that snapshot. On the
+//! Lakekeeper catalog (a run that holds the lane's client, root ADR-0624 P7) both go through that
+//! client and the read credential the catalog vends: an AWS lane's contract checks (W109f). Nothing
+//! it opens can write.
 
 use std::path::Path;
 use std::sync::Mutex;
 
 use anyhow::Context;
+use foundation_publisher_core::lakehouse_catalog::CatalogSettings;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG,
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+use lakehouse_infrastructure::IcebergRestCatalog;
 
 /// The catalog and the `DuckDB` a command reads with. The connection is not shared between threads,
 /// so it sits behind a lock taken for each query and never held across an await.
@@ -22,15 +25,19 @@ pub(crate) struct LakehouseReader {
 impl LakehouseReader {
     /// A reader whose `DuckDB` keeps its database and spill under `work`; its memory is the
     /// share every stage takes of what the process may still hold (`open_engine`).
-    pub(crate) fn open(work: &Path) -> anyhow::Result<Self> {
-        let catalog = LakehouseCatalogConfig::reader_from_env()
+    pub(crate) async fn open(work: &Path) -> anyhow::Result<Self> {
+        let settings = CatalogSettings::reader_from_env()
             .context("failed to configure the lakehouse catalog with its read-only token")?;
-        let stage = DuckDbParquetStage::open_reading_lakehouse(
-            work,
-            &LakehouseRead::with_catalog(&catalog)?,
-        )?;
+        let read = if settings.client.is_some() {
+            LakehouseRead::from_env()?
+        } else {
+            LakehouseRead::with_catalog(&settings.config)?
+        };
+        let stage = DuckDbParquetStage::open_reading_lakehouse(work, &read)?;
         Ok(Self {
-            catalog: IcebergRestCatalog::new(catalog)
+            catalog: settings
+                .rest_catalog()
+                .await
                 .context("failed to build the Iceberg catalog client")?,
             stage: Mutex::new(stage),
         })

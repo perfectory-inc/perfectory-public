@@ -172,3 +172,11 @@ ADR-0145)에 짝이 없는 코드 아래의 행을 센다. 하나라도 있으�
 - 규칙은 계약의 나이와 상관없이 자기 첫 실행부터 7 일 동안 WARN 이다(`first-checked.json` 의 `<계약>#contract_region_codes_paired`).
 - 비용: 표마다 `pnu` 한 칸의 집계 한 번. Trino 로 69 표 전부가 1 분 50 초였다(11-25). 발행기의 DuckDB(300 MiB)로는 재지 않았다.
   표 8 개씩 한 번의 발행기 실행으로 센다.
+
+2026-11-29 (W109f): Lakekeeper 카탈로그로 옮긴 표의 계약 검사는 그 표를 쓰는 AWS 적재 레인의 run 이 돌린다. 호스트의 품질 작업은 꺼져 있고
+(호스트 범위 `collection`, ADR-0625) 그 카탈로그에 닿지도 않아, 옮긴 표의 검사가 아무 데서도 돌지 않았다(W109e). AWS 코드 위치가 표마다
+계약의 규칙 하나에 막는(blocking) 검사 하나를 생성하고(규칙 읽기는 `orchestration/dagster/contract_rules.py` 한 곳: 호스트의 선언·품질 작업과
+함께 쓴다), 적재가 물질화한 run 에서 그 뒤에 돈다(새로 쓴 것이 없는 run 은 건너뛴다). 평가는 품질 작업의 것(`data-quality-check.py`
+`check_contracts`)을 레인의 카탈로그 클라이언트와 발행기의 `lakehouse-query`(Lakekeeper 모드)로 돌리고, 첫 실행부터 ERROR 다(이 계약들은
+전환 전에 호스트에서 판정되었다). 실패하면 run 이 실패하고 `alerts.py` 의 run 실패 경보가 알린다. 지역 규칙(`contract_region_codes_paired`)은
+그것이 읽는 법정동 코드 표가 카탈로그에 올 때까지 AWS 에서 선언되지 않는다(그 전환이 레인에 그 표의 `select` 를 더한다).
