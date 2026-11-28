@@ -789,6 +789,10 @@ fn the_ledger_move_and_the_sale_notice_lane_commands_are_explicit() -> anyhow::R
             "run-industrial-land-sale-notice-silver",
             Command::RunIndustrialLandSaleNoticeSilver,
         ),
+        (
+            "run-industrial-complex-notice-silver",
+            Command::RunIndustrialComplexNoticeSilver,
+        ),
     ] {
         assert_eq!(
             parse_command(["foundation-outbox-publisher", name])?,

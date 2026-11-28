@@ -49,11 +49,11 @@
         "source-ilis-to-silver-industrial-complex-notice-attachment",
         "silver-industrial-complex-notice-detail-to-source-ilis"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-28T08:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "started_once_after_deploy": null,
-      "disabled_reason": null
+      "disabled_reason": "On AWS since the Lakekeeper switch of its component (root ADR-0624 A1, ADR-0616 §7 handoff, W109f): its tables (silver.industrial_complex_notice_detail, silver.industrial_complex_notice_attachment) live in the Lakekeeper catalog, whose endpoint only the platform's VPC reaches, so the job runs only as its AWS lane (config/aws-platform.contract.json collect.lanes, same id) and the generator refuses it here while it touches them (scripts/catalog/declared_definitions.py lakekeeper_declaration). Back to the host is the same switch reversed: the tables' catalog marker goes, and this job is turned on."
     },
     {
       "id": "industrial_complex_notice_silver",
@@ -99,11 +99,11 @@
         "source-ilis-to-silver-industrial-complex-notice-detail",
         "source-ilis-to-silver-industrial-complex-notice-attachment"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-28T08:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "started_once_after_deploy": null,
-      "disabled_reason": null
+      "disabled_reason": "On AWS since the Lakekeeper switch of its component (root ADR-0624 A1, ADR-0616 §7 handoff, W109f): its tables (silver.industrial_complex_notice_detail, silver.industrial_complex_notice_attachment) live in the Lakekeeper catalog, whose endpoint only the platform's VPC reaches, so the job runs only as its AWS lane (config/aws-platform.contract.json collect.lanes, same id) and the generator refuses it here while it touches them (scripts/catalog/declared_definitions.py lakekeeper_declaration). Back to the host is the same switch reversed: the tables' catalog marker goes, and this job is turned on."
     }
   ],
   "assets": [
@@ -124,7 +124,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.industrial_complex_notice_detail"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-industrial-complex-notice-attachment",
@@ -143,7 +144,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.industrial_complex_notice_attachment"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [

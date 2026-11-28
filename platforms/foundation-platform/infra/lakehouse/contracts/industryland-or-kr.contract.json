@@ -2,6 +2,11 @@
   "$comment": "산업입지정보시스템(ILIS) 산업단지 고시와 그 첨부 수집의 계약(루트 ADR-0484). 수집기 collect-industrial-complex-notice-attachments(작업 industrial_complex_notice_collect)와 Silver 적재(발행기의 load-industrial-complex-notice-silver, 작업 industrial_complex_notice_silver)가 이 파일 하나를 읽는다. 읽기·추출은 여기 없다: 그것은 intelligence platform 이 ai-server 의 로컬 모델로 나중에 한다(ADR-0484 §1).",
   "base_url": "https://www.industryland.or.kr",
   "request_spacing_ms": 2000,
+  "beat": {
+    "cron": "50 17 * * *",
+    "timezone": "UTC",
+    "reason": "Once a day like every collector (owner decision 2026-11-26, root ADR-0623 §1) since its AWS lane took it over (W109f): the list is one request and the run asks the notices it does not hold as settled; on the host it ran every hour at :20. 17:50 UTC is after the sale notice lanes of the same provider (17:35, 17:45), one site asked at a time."
+  },
   "notice_list": {
     "$comment": "고시 목록 전체를 한 번에(실측 2026-11-09: 18,793 건, 13.5 MB, 요청 하나). 무엇을 상세로 읽을지 고르는 데만 쓴다: 목록 행의 값은 모두 상세 응답에 다시 있고, 목록 자체의 Bronze 는 주소 해석 수집기(collect-industrial-complex-address-source)의 것이다.",
     "operation": "danrefList",

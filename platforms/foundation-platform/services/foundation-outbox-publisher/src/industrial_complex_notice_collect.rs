@@ -248,8 +248,10 @@ pub(crate) fn listed_notices(list: &NoticeList, payload: &JsonValue) -> anyhow::
 }
 
 /// Reads the settled notices from the lakehouse (`read_from`'s current snapshot); none when the
-/// table holds no snapshot yet. A failure fails the run: it never asks blind.
-async fn settled_from_lakehouse(detail: &NoticeDetail) -> anyhow::Result<HashSet<i64>> {
+/// table holds no snapshot yet. A failure fails the run: it never asks blind. On the Lakekeeper
+/// catalog (root ADR-0624 A1, W109f) the table is the lane's state: `None` while it holds no
+/// snapshot (its load's rebuild from Bronze comes first, so the collector never starts from empty).
+async fn settled_from_lakehouse(detail: &NoticeDetail) -> anyhow::Result<Option<HashSet<i64>>> {
     use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
     use lakehouse_domain::SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL;
     use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
@@ -260,6 +262,12 @@ async fn settled_from_lakehouse(detail: &NoticeDetail) -> anyhow::Result<HashSet
         detail.read_from,
         SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL.table_name
     );
+    if foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()?
+        .client
+        .is_some()
+    {
+        return settled_through_duckdb(detail).await;
+    }
     let catalog = IcebergRestCatalog::new(
         // The unit holds only operations-map.env's read-only token (root ADR-0247); the writer
         // token is unset there and the catalog answered 401 (2026-11-12 00:20Z run).
@@ -272,7 +280,7 @@ async fn settled_from_lakehouse(detail: &NoticeDetail) -> anyhow::Result<HashSet
         .await
         .with_context(|| format!("failed to resolve {}", detail.read_from))?
     else {
-        return Ok(HashSet::new());
+        return Ok(Some(HashSet::new()));
     };
     let lakehouse = LakehouseObjectReader::from_env()?;
     let scanned = scan_snapshot_rows(
@@ -281,7 +289,40 @@ async fn settled_from_lakehouse(detail: &NoticeDetail) -> anyhow::Result<HashSet
         &snapshot,
     )
     .await?;
-    Ok(settled_notices(scanned.rows.iter()))
+    Ok(Some(settled_notices(scanned.rows.iter())))
+}
+
+/// [`settled_from_lakehouse`] on the Lakekeeper catalog: `read_from`'s rows at the table's head, read by `DuckDB`
+/// attached with the lane's client (`LakehouseRead::from_env`); `None` when the table holds no snapshot yet.
+async fn settled_through_duckdb(detail: &NoticeDetail) -> anyhow::Result<Option<HashSet<i64>>> {
+    use foundation_publisher_silver::duckdb_parquet_stage::{
+        table_at, DuckDbParquetStage, LakehouseRead,
+    };
+    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()?
+        .rest_catalog()
+        .await?;
+    let Some(head) = catalog
+        .load_current_snapshot_manifest_list(&detail.read_from)
+        .await
+        .with_context(|| format!("failed to resolve {}", detail.read_from))?
+    else {
+        return Ok(None);
+    };
+    let stage = DuckDbParquetStage::open_reading_lakehouse(
+        &std::env::temp_dir(),
+        &LakehouseRead::from_env()?,
+    )?;
+    let rows = stage
+        .json_rows(&format!(
+            "SELECT notice_sequence, source_snapshot_id, source_line_number, read_outcome FROM {}",
+            table_at(&detail.read_from, head.snapshot_id)
+        ))?
+        .iter()
+        .map(|row| -> anyhow::Result<serde_json::Map<String, JsonValue>> {
+            Ok(serde_json::from_str(row)?)
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    Ok(Some(settled_notices(rows.iter())))
 }
 
 /// Where one attachment is asked for, as a query and as the URL recorded beside it.
@@ -625,6 +666,14 @@ pub async fn run() -> anyhow::Result<()> {
     let deadline =
         Instant::now() + Duration::from_secs(contract.notice_detail.run_time_budget_seconds);
 
+    let Some(settled) = settled_from_lakehouse(&contract.notice_detail).await? else {
+        println!(
+            "foundation-job-not-ready {} holds no snapshot yet: its load's first commit comes first, before ILIS is asked anything",
+            contract.notice_detail.read_from
+        );
+        println!("foundation-job-outcome waiting");
+        return Ok(());
+    };
     let mut asker = Asker {
         client: &client,
         spacing,
@@ -640,7 +689,6 @@ pub async fn run() -> anyhow::Result<()> {
         .await
         .context("failed to fetch the ILIS notice list")?;
     let listed = listed_notices(&contract.notice_list, &list.payload)?;
-    let settled = settled_from_lakehouse(&contract.notice_detail).await?;
     let owed = frontier(&listed, &settled, contract.notice_detail.per_run_limit);
 
     let live: Live = if config.live_write {

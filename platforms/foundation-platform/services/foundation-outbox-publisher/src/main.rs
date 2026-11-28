@@ -85,6 +85,7 @@ mod lakehouse_object_listing;
 mod onbid_silver_load;
 mod pipes;
 mod silver_load_objects;
+mod silver_load_lane;
 use foundation_publisher_core::industrial_complex_gold_profile_store;
 mod industrial_complex_silver_export;
 mod lakehouse_catalog_reconcile;
@@ -409,6 +410,7 @@ enum Command {
     ExportBronzeLedgerRows,
     ImportBronzeLedgerRows,
     RunIndustrialLandSaleNoticeSilver,
+    RunIndustrialComplexNoticeSilver,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -969,6 +971,9 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunIndustrialLandSaleNoticeSilver => {
             Box::pin(industrial_land_sale_notice_silver_load::run_lane())
         }
+        Command::RunIndustrialComplexNoticeSilver => {
+            Box::pin(industrial_complex_notice_silver_load::run_lane())
+        }
         Command::ValidateTileDerivativeR2 => {
             Box::pin(async { tile_derivative_object_storage::validate_environment() })
         }
@@ -1334,6 +1339,9 @@ where
         Some("import-bronze-ledger-rows") => Ok(Command::ImportBronzeLedgerRows),
         Some("run-industrial-land-sale-notice-silver") => {
             Ok(Command::RunIndustrialLandSaleNoticeSilver)
+        }
+        Some("run-industrial-complex-notice-silver") => {
+            Ok(Command::RunIndustrialComplexNoticeSilver)
         }
         Some("validate-tile-derivative-r2") => Ok(Command::ValidateTileDerivativeR2),
         Some(other) => {

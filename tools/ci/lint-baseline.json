@@ -562,9 +562,6 @@
   "platforms/foundation-platform/scripts/ops/industrial-complex-notice-collect.sh": {
    "SC2312": 1
   },
-  "platforms/foundation-platform/scripts/ops/industrial-complex-notice-silver-load.sh": {
-   "SC2312": 1
-  },
   "platforms/foundation-platform/scripts/ops/intelligence-document-fact.sh": {
    "SC2154": 2,
    "SC2312": 3
