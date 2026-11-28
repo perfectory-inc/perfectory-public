@@ -151,6 +151,27 @@ def started_by_inputs(lane):
     return lane.get("started_by") == INPUTS
 
 
+# The run's list of tables (root ADR-0624 A1, W109f): the publisher refuses a table outside it at the catalog's one load
+# path (lakehouse-infrastructure AllowedTables), so a read the graph does not declare fails its first run.
+ALLOWED_TABLES_ENV = "FOUNDATION_PLATFORM_LAKEHOUSE_TABLES"
+TABLE_NODES = ("silver_table", "gold_table", "reference_table", "intelligence_table")
+
+
+def job_tables(job_id, job_list=None, graph=None):
+    """The tables lane `job_id`'s job names in the pipeline graph: both ends of its edges that are tables. A lane with
+    no host job (`none`) names none."""
+    job_list = job_list or jobs()
+    graph = graph or json.loads(GRAPH.read_text(encoding="utf-8"))
+    nodes = {node["id"]: node for node in graph["nodes"]}
+    edges = {edge["id"]: edge for edge in graph["edges"]}
+    entry = next((each for each in job_list["jobs"] if each["id"] == job_id), None)
+    if entry is None:
+        return []
+    ends = {end for e in entry["pipeline_graph_edges"] if e in edges for end in (edges[e]["from"], edges[e]["to"])}
+    return sorted(nodes[end]["table_name"] for end in ends
+                  if nodes.get(end, {}).get("type") in TABLE_NODES and nodes[end].get("table_name"))
+
+
 def producers(job_id, platform=None, job_list=None):
     """The lanes here whose jobs produce an input of lane `job_id`: the jobs whose edges end at a node one of its
     edges starts from (job_specs.producers, the host's own answer for `started_by: inputs`)."""
@@ -477,7 +498,8 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, program=None, st
         before = digest(work / "state")
         started = datetime.datetime.now(datetime.timezone.utc)
         try:
-            env = environment(lane, credentials, url, keys, work, credential_process(job_id, run_id))
+            env = {**environment(lane, credentials, url, keys, work, credential_process(job_id, run_id)),
+                   ALLOWED_TABLES_ENV: ",".join(job_tables(job_id))}
             status, lines = run(lane, env, log, program)
         finally:
             written = None
@@ -525,7 +547,8 @@ def contract_checks(job_id, tables, secrets_client, latest, program=None):
     argv = [*program, "lakehouse-query"] if isinstance(program, (list, tuple)) else [program, "lakehouse-query"]
     found = []
     with tempfile.TemporaryDirectory(prefix=f"{job_id}-checks-") as work:
-        env = {**os.environ, **client, "FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK": work}
+        env = {**os.environ, **client, "FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK": work,
+               ALLOWED_TABLES_ENV: ",".join(job_tables(job_id))}
 
         def run(lines):
             return subprocess.run(argv, input="".join(f"{line}\n" for line in lines), capture_output=True, text=True,

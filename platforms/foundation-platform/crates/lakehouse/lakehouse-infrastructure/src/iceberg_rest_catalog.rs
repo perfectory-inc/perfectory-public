@@ -4,9 +4,11 @@
 //! Catalog support enters through configuration only; application code still sees the provider
 //! neutral `LakehouseCatalog` port.
 
+mod allowed_tables;
 mod columns;
 mod table_source;
 
+pub use allowed_tables::{AllowedTables, ALLOWED_TABLES_ENV};
 pub use table_source::TableMetadataSource;
 
 pub use columns::IcebergColumn;
@@ -182,6 +184,7 @@ pub struct IcebergRestCatalog {
     circuit_breaker: RequestCircuitBreaker,
     audit: ResilienceAudit,
     source: Option<Arc<dyn TableMetadataSource>>,
+    allowed: AllowedTables,
 }
 
 impl IcebergRestCatalog {
@@ -200,7 +203,15 @@ impl IcebergRestCatalog {
             circuit_breaker: RequestCircuitBreaker::new(PROVIDER, ICEBERG.circuit_breaker),
             audit: ResilienceAudit::new(PROVIDER),
             source: None,
+            allowed: AllowedTables::from_env(),
         })
+    }
+
+    /// This client with `allowed` as the run's list of tables in place of its environment's (`AllowedTables`).
+    #[must_use]
+    pub fn with_allowed_tables(mut self, allowed: AllowedTables) -> Self {
+        self.allowed = allowed;
+        self
     }
 
     const fn resilience_ctx(&self) -> ResilienceCtx<'_> {
@@ -1086,6 +1097,7 @@ impl IcebergRestCatalog {
         &self,
         table_name: &str,
     ) -> Result<Option<LoadTableResponse>, LakehouseError> {
+        self.allowed.check(table_name)?;
         if let Some(source) = &self.source {
             return table_source::load_from(source.as_ref(), table_name).await;
         }
