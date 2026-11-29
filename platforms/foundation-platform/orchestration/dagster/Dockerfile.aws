@@ -9,7 +9,7 @@
 #   foundation-outbox-publisher:local  the publisher image of this commit for the target platform
 #   foundation-engine-extensions:local the extension files duckdb-extensions.contract.json pins for that
 #                                      platform, fetched by scripts/ci/fetch_pinned.py
-FROM python:3.14.10-slim-trixie@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b
+FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
