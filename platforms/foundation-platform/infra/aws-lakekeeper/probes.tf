@@ -11,7 +11,7 @@
 
 
 locals {
-  probe_image = replace("public.ecr.aws/docker/library/python:3.14.10-slim-trixie@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b", "/:[^:/@]+@/", "@")
+  probe_image = replace("public.ecr.aws/docker/library/python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604", "/:[^:/@]+@/", "@")
   # A probe acts as one principal. anonymous has no client at all (T6: a call with no token). warehouse is the
   # operator with the warehouse's R2 credential too: the one task that hands it to Lakekeeper (warehouse.tf).
   probes = !local.env.probes ? {} : merge(

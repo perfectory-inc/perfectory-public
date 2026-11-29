@@ -2,7 +2,7 @@
 # dagster-observe). The image holds the locked dependencies and the instance config only; the code
 # location and the contracts it is generated from are the release's, mounted read-only at
 # /opt/foundation-platform/current as Airflow's DAGs are, so both orchestrators read one tree.
-FROM python:3.14.10-slim-trixie@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b
+FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
