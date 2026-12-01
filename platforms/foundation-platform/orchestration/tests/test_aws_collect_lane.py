@@ -486,6 +486,18 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual(env[f"{lane['env_prefix']}_METRICS_DIR"], str(work / "metrics_dir"))
         self.assertFalse([value for value in env.values() if value.startswith(("/var/lib", "/etc/foundation", "/data/"))])
 
+    def test_a_release_file_a_command_reads_is_passed_by_its_path_under_the_platform_root(self):
+        # The parcel edition lane's endpoint catalog: the release's file, as the host's job passes it (root ADR-0556:
+        # the binary does not compile it in).
+        lane = LANES[VWORLD]
+        env = collect_lane.environment(lane, Vendor().answer, "postgres://x", {}, pathlib.Path(tempfile.gettempdir()),
+                                       "refresh")
+        catalog = pathlib.Path(env[f"{lane['env_prefix']}_ENDPOINT_CATALOG"])
+        self.assertEqual(catalog, collect_lane.PLATFORM_ROOT / "docs" / "catalog" / "public-source-endpoint-catalog.v1.json")
+        for job_id, declared in LANES.items():
+            for name, relative in declared.get("platform_files", {}).items():
+                self.assertTrue((collect_lane.PLATFORM_ROOT / relative).is_file(), f"{job_id} {name}")
+
 
 # The publisher's `lakehouse-query`: DESCRIBE answers the columns in FAKE_COLUMNS, at snapshot 7; every other query
 # a count of none. It records the catalog client it was given, never a value.

@@ -447,6 +447,10 @@ def environment(lane, credentials, url, keys, work, refresh):
         })
     for name in lane["work_dirs"]:
         env[f"{prefix}_{name}"] = str(work / name.lower())
+    # Files of the release the command reads, as the host's job passes their paths (the parcel edition lane's
+    # endpoint catalog): absolute paths under this code location's platform root.
+    for name, relative in lane.get("platform_files", {}).items():
+        env[f"{prefix}_{name}"] = str(PLATFORM_ROOT / relative)
     env.update({f"{prefix}_{name}": value for name, value in lane["environment"].items()})
     env.update(keys)
     return env

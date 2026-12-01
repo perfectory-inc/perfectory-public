@@ -43,9 +43,6 @@ use sha2::{Digest as _, Sha256};
 use crate::public_data_control_support::{optional_env_value, required_env_value};
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_VWORLD_PARCEL_EDITION";
-/// The endpoint catalog, embedded: the plan reads it cut to the parcel dataset.
-const ENDPOINT_CATALOG: &str =
-    include_str!("../../../docs/catalog/public-source-endpoint-catalog.v1.json");
 /// The exit status of an ingest whose provider refused the account (root ADR-0363).
 const ACCOUNT_REFUSED: i32 = 77;
 /// The line the run's summary starts with.
@@ -127,7 +124,14 @@ pub async fn run() -> anyhow::Result<()> {
         work,
     };
     let contract: Value = serde_json::from_str(CONTRACT_JSON)?;
-    let catalog: Value = serde_json::from_str(ENDPOINT_CATALOG)?;
+    // The endpoint catalog, which the plan reads cut to the parcel dataset: the release's file (the
+    // lane's platform_files), as the host's job passes it, so the binary does not compile it in.
+    let catalog_path = required_env_value(&format!("{PREFIX}_ENDPOINT_CATALOG"))?;
+    let catalog: Value = serde_json::from_str(
+        &std::fs::read_to_string(&catalog_path)
+            .with_context(|| format!("failed to read the endpoint catalog {catalog_path}"))?,
+    )
+    .with_context(|| format!("{catalog_path} is not JSON"))?;
     let lake = R2Lake { storage };
     let outcome = cycle(
         &contract,
