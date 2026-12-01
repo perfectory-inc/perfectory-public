@@ -1,0 +1,32 @@
+[Unit]
+Description=Foundation Platform HUB building register titles: land each new monthly file in Bronze (its own job beside the source sweep; its AWS lane runs beside it in overlap, W109g G1(a))
+Documentation=file:///opt/foundation-platform/current/docs/runbooks/aws-platform.md
+X-Foundation-Owner=collection
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+OnFailure=foundation-unit-failed@%n.service
+
+[Service]
+Type=oneshot
+User=foundation-platform
+Group=foundation-platform
+WorkingDirectory=/opt/foundation-platform/current
+EnvironmentFile=/etc/foundation-platform/recovery.env
+EnvironmentFile=/etc/foundation-platform/source-sweep.env
+EnvironmentFile=/etc/foundation-platform/lakehouse-reader.env
+ExecStart=/opt/foundation-platform/current/scripts/ops/building-hub-bulk-collect.sh building_register_titles_collect
+TimeoutStartSec=3h
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/foundation-platform/building-hub-bulk-collect
+# Memory: rendered from tools/host-memory-budget.contract.json systemd_units (root ADR-0455); do not edit.
+MemoryHigh=1843M
+MemoryMax=2G
+OOMScoreAdjust=500
+Environment=FOUNDATION_PLATFORM_DUCKDB_DISK_MAX_BYTES=1073741824
+
+[Install]
+WantedBy=multi-user.target

@@ -620,9 +620,12 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         for lane in ALL_LANES:
             self.assertEqual(specs[lane].started_by, "inputs")
             # The sweep lands their Bronze; the code tables' writers place their PNUs (W109g edges: the
-            # 시군구 crosswalk and the 시도 list, root ADR-0624 A1).
+            # 시군구 crosswalk and the 시도 list, root ADR-0624 A1). The HUB titles collector lands one HUB
+            # source beside the sweep (W109g G1(a)) on the same edge to the HUB source group, so it starts
+            # them too; a lane with no new input of its own skips.
             self.assertEqual(specs[lane].producers[0], "source_sweep")
-            self.assertLessEqual(set(specs[lane].producers[1:]), {"lineage_stewardship", "legal_dong_code_changes"})
+            self.assertLessEqual(set(specs[lane].producers[1:]),
+                                 {"lineage_stewardship", "legal_dong_code_changes", "building_register_titles_collect"})
         self.assertIn("building_register_floor", specs["gold_panel_rebuild"].producers)
         self.assertLessEqual({"silver_refresh_building_register_titles", "silver_refresh_building_register_units",
                               "silver_refresh_building_register_unit_areas"},

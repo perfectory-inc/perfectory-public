@@ -2,6 +2,11 @@
   "schema_version": 1,
   "decision": "docs/adr/0169-silver-lanes-pick-their-source-release-from-the-ledger-and-refresh-themselves.md",
   "purpose": "표제부 Silver 레인(silver.building_register_titles, root ADR-0073)의 규칙. 원천 판은 여기 적지 않는다: Bronze 장부가 갖고, 레인이 읽는다.",
+  "beat": {
+    "cron": "10 4 * * *",
+    "timezone": "UTC",
+    "reason": "Once a day on AWS (root ADR-0623 §1), an hour after its host job building_register_titles_collect (03:10 UTC), so the two copies of the overlap (root ADR-0616 §7) do not ask hub.go.kr at once. The provider releases the titles monthly (expected_cadence monthly in the endpoint catalog); a day with no new file asks the inventory and nothing more."
+  },
   "source": "bronze/source=hubgokr__building_register_main",
   "load_granularity": "national",
   "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다(snapshot_date 는 그 월의 1일). 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. 파일 이름 OPN<YYYYMMDD> 가 그 월 안이어야 한다(root ADR-0169 §2).",

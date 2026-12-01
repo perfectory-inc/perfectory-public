@@ -104,6 +104,23 @@ pub struct RunConfig {
 }
 
 impl RunConfig {
+    /// A run over exactly `sources`, with the default limit and concurrency, named by the admitted
+    /// release when the environment carries one: a collector's own measurement of what it landed
+    /// (`collect-building-hub-bulk`), with no `FOUNDATION_PLATFORM_BRONZE_MEMBER_*` settings.
+    ///
+    /// # Errors
+    /// A source is not a slug, or the release id is malformed.
+    pub fn for_sources<'a>(sources: impl IntoIterator<Item = &'a str>) -> anyhow::Result<Self> {
+        let joined = sources.into_iter().collect::<Vec<_>>().join(",");
+        Ok(Self {
+            sources: SourceSelector::parse(&joined)?,
+            limit: DEFAULT_LIMIT,
+            concurrency: DEFAULT_CONCURRENCY,
+            dry_run: false,
+            measured_by: measured_by(release()?.as_deref()),
+        })
+    }
+
     fn from_env() -> anyhow::Result<Self> {
         let sources = SourceSelector::parse(&required_env_value(SOURCES_ENV)?)?;
         let limit = match optional_env_value(LIMIT_ENV)? {
@@ -122,12 +139,7 @@ impl RunConfig {
                 .with_context(|| format!("{CONCURRENCY_ENV} must be 1..={MAX_CONCURRENCY}"))?,
             None => DEFAULT_CONCURRENCY,
         };
-        let release = optional_env_value(RELEASE_ENV)?;
-        if let Some(release) = &release {
-            if release.len() != 40 || !release.chars().all(|c| c.is_ascii_hexdigit()) {
-                bail!("{RELEASE_ENV} must be a 40-character commit id");
-            }
-        }
+        let release = release()?;
         Ok(Self {
             sources,
             limit,
@@ -141,6 +153,17 @@ impl RunConfig {
 fn measured_by(release: Option<&str>) -> String {
     let tool = format!("measure-bronze-object-members/v{READER_VERSION}");
     release.map_or_else(|| tool.clone(), |release| format!("{tool}@{release}"))
+}
+
+/// The admitted release the operator script names, checked.
+fn release() -> anyhow::Result<Option<String>> {
+    let release = optional_env_value(RELEASE_ENV)?;
+    if let Some(release) = &release {
+        if release.len() != 40 || !release.chars().all(|c| c.is_ascii_hexdigit()) {
+            bail!("{RELEASE_ENV} must be a 40-character commit id");
+        }
+    }
+    Ok(release)
 }
 
 /// Exact byte ranges of an object. The R2 implementation is one GET per call (plus retries).

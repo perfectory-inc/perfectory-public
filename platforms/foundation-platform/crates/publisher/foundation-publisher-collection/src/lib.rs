@@ -38,6 +38,8 @@ pub mod bronze_line_objects;
 pub mod bronze_object_members;
 pub mod bronze_object_storage;
 pub mod bronze_schema_profile;
+/// One hub.go.kr bulk collection job (an endpoint's own_job) in one command: plan, ingest, members.
+pub mod building_hub_bulk_collect;
 pub mod building_hub_bulk_collection_plan;
 pub mod building_hub_bulk_ingest;
 pub mod bulk_streaming_bronze;
