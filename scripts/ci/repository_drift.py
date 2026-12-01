@@ -32,6 +32,12 @@ checks the part of `verify` that token can see, and the symptom of the part it c
    or have opened one in the last PULSE_HOURS. Its dependency dashboard does not count: a Renovate that
    cannot create branches still edits its dashboard. An advisory no release fixes also shows here, and
    correctly: nothing is moving it (the way out is an ADR-0414 allow-list entry).
+4. runs GitHub could not start within START_HOURS (root ADR-0627 덧붙임 2026-12-02). The Actions allowlist
+   (`tools/github/selected-actions.json`) is one of the parts only an administrator reads; a pin the contract
+   adds is not live until `configure-public-repository.sh selected-actions` puts it, and until then every run
+   of a workflow that uses it ends in `startup_failure` and shows no check at all on its pull request (#1812's
+   aws-plan, 2026-12-02; the same waits for every Renovate bump of a pinned action). A workflow file GitHub
+   refuses ends the same way and is reported the same way.
 
 Each signal is read on its own: one that cannot be read is reported as unreadable and the others still
 count. Only when nothing could be read is there no verdict: the job fails without a count, and the
@@ -62,6 +68,8 @@ FINDING_ANNOTATIONS = 9
 # Renovate's hosted app runs several times a day, and a vulnerability fix ignores its schedule and hourly
 # limit (Renovate's vulnerabilityAlerts). Two days is two missed daily checks.
 PULSE_HOURS = 48
+# A run that could not start leaves no check to look at; two days is two missed daily checks.
+START_HOURS = 48
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -134,6 +142,19 @@ def renovate_silent(pulls: list[dict], now: datetime) -> str | None:
     )
 
 
+def could_not_start(runs: list[dict]) -> list[str]:
+    """One finding per workflow and branch whose run GitHub could not start (the API lists the newest first)."""
+    newest: dict[tuple[str, str], dict] = {}
+    for run in runs:
+        newest.setdefault((run.get("name") or run.get("path") or "?", run.get("head_branch") or "?"), run)
+    return [
+        f"workflow `{name}` could not start on `{branch}` ({run.get('event')}, {run.get('html_url')}): a pinned action "
+        f"outside the live Actions allowlist (an administrator puts tools/github/selected-actions.json with "
+        f"`configure-public-repository.sh selected-actions`), or a workflow file GitHub refused"
+        for (name, branch), run in newest.items()
+    ]
+
+
 def gh(*args: str) -> str:
     try:
         # check=False: the status is read below and raised as Unreadable with gh's own message.
@@ -183,8 +204,10 @@ def check(summary: Path, cargo_outcome: str, now: datetime) -> int:
     repo = os.environ["GH_REPO"]
     found: list[str] = []
     unreadable: list[str] = []
+    signals: list[str] = []
 
     def signal(name, read):
+        signals.append(name)
         try:
             found.extend(read())
         except (Unreadable, KeyError, TypeError) as error:
@@ -215,9 +238,16 @@ def check(summary: Path, cargo_outcome: str, now: datetime) -> int:
 
     signal("Renovate pulse", pulse)
 
+    def starts():
+        since = (now - timedelta(hours=START_HOURS)).strftime(STAMP)
+        listed = read_json("api", f"repos/{repo}/actions/runs?status=startup_failure&created=>={since}&per_page=100")
+        return could_not_start(listed["workflow_runs"])
+
+    signal("runs that could not start", starts)
+
     lines = [f"- {line}" for line in found] + [f"- could not read {line}" for line in unreadable]
     summary.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
-    result = "failure" if found else ("unreadable" if len(unreadable) == 3 else "success")
+    result = "failure" if found else ("unreadable" if len(unreadable) == len(signals) else "success")
     summary.with_suffix(".result").write_text(result + "\n", encoding="utf-8")
     for line in unreadable:
         print(f"::warning title=repository-drift::could not read {line}")

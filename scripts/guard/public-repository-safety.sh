@@ -443,7 +443,14 @@ while IFS= read -r workflow; do
     fi
   done < <(grep -E '^[[:space:]]+image:[[:space:]]*' "$workflow" || true)
 
-  if grep -Eq 'pull_request_target:|workflow_run:|issue_comment:' "$workflow"; then
+  privileged_triggers='pull_request_target:|workflow_run:|issue_comment:'
+  # Root ADR-0627 §5: aws-apply.yml runs after the release build on main by workflow_run. That workflow runs on
+  # no pull request and the apply takes none of its artifacts; tools/conftest/workflow holds the trigger to
+  # exactly foundation-release-build, completed, main.
+  if [ "$(basename "$workflow")" = aws-apply.yml ]; then
+    privileged_triggers='pull_request_target:|issue_comment:'
+  fi
+  if grep -Eq "$privileged_triggers" "$workflow"; then
     fail "$workflow uses a privileged/untrusted event trigger"
   fi
   if grep -Eq 'runs-on:.*(self-hosted|\$\{\{|vars\.)' "$workflow"; then

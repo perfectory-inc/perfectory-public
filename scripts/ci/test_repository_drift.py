@@ -17,7 +17,15 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import repository_drift as drift  # noqa: E402
-from repository_drift import POLICY, RULESETS, Unreadable, renovate_silent, ruleset_drift, settings_drift  # noqa: E402
+from repository_drift import (  # noqa: E402
+    POLICY,
+    RULESETS,
+    Unreadable,
+    could_not_start,
+    renovate_silent,
+    ruleset_drift,
+    settings_drift,
+)
 
 NOW = datetime(2026, 11, 18, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -109,6 +117,26 @@ class PulseTest(unittest.TestCase):
         self.assertIsNotNone(renovate_silent([{"state": "CLOSED", "createdAt": "2026-11-16T11:59:59Z"}], NOW))
 
 
+class CouldNotStartTest(unittest.TestCase):
+    """#1812's aws-plan, 2026-12-02: a pin outside the live Actions allowlist starts no run and shows no check."""
+
+    def run_of(self, name: str, branch: str, url: str) -> dict:
+        return {"name": name, "head_branch": branch, "event": "pull_request", "html_url": url, "conclusion": "startup_failure"}
+
+    def test_one_finding_per_workflow_and_branch_naming_the_newest_run(self) -> None:
+        found = could_not_start([
+            self.run_of("aws-plan", "w116", "https://x/2"),
+            self.run_of("aws-plan", "w116", "https://x/1"),
+            self.run_of("aws-plan", "renovate/actions", "https://x/3"),
+        ])
+        self.assertEqual(len(found), 2)
+        self.assertIn("https://x/2", found[0])
+        self.assertIn("configure-public-repository.sh selected-actions", found[0])
+
+    def test_no_run_is_no_finding(self) -> None:
+        self.assertEqual(could_not_start([]), [])
+
+
 class ReportTest(unittest.TestCase):
     """The job's verdict, which the host's service checks carry to Slack (issues are off, 2026-11-21)."""
 
@@ -168,6 +196,34 @@ class CheckTest(unittest.TestCase):
             text = summary.read_text(encoding="utf-8")
             self.assertIn("`enforcement`", text)
             self.assertIn("could not read Renovate pulse", text)
+
+    def test_a_run_that_could_not_start_is_a_finding_and_asks_for_the_window(self) -> None:
+        asked = []
+
+        def fake(*args: str) -> str:
+            if args[0] == "api" and "/actions/runs?" in args[1]:
+                asked.append(args[1])
+                return json.dumps({"workflow_runs": [{"name": "aws-plan", "head_branch": "b", "event": "pull_request",
+                                                      "html_url": "https://x/1"}]})
+            raise Unreadable("planted")
+
+        with tempfile.TemporaryDirectory() as scratch:
+            summary = Path(scratch) / "summary.md"
+            with mock.patch.object(drift, "gh", fake), mock.patch.dict(os.environ, {"GH_REPO": "o/r"}):
+                drift.check(summary, "", NOW)
+            self.assertEqual(summary.with_suffix(".result").read_text(encoding="utf-8").strip(), "failure")
+            self.assertIn("`aws-plan` could not start", summary.read_text(encoding="utf-8"))
+        self.assertEqual(asked, ["repos/o/r/actions/runs?status=startup_failure&created=>=2026-11-16T12:00:00Z&per_page=100"])
+
+    def test_nothing_readable_is_no_verdict(self) -> None:
+        def fake(*args: str) -> str:
+            raise Unreadable("planted")
+
+        with tempfile.TemporaryDirectory() as scratch:
+            summary = Path(scratch) / "summary.md"
+            with mock.patch.object(drift, "gh", fake), mock.patch.dict(os.environ, {"GH_REPO": "o/r"}):
+                drift.check(summary, "", NOW)
+            self.assertEqual(summary.with_suffix(".result").read_text(encoding="utf-8").strip(), "unreadable")
 
     def test_a_cargo_advisory_with_a_silent_renovate_is_a_finding(self) -> None:
         def fake(*args: str) -> str:

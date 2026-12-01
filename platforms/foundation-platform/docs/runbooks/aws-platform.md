@@ -28,10 +28,28 @@ last_reviewed: 2026-11-29
 | CI 의 신원(루트 ADR-0627): GitHub 의 OIDC 공급자, 역할 `perfectory-ci-plan`(PR 의 계획, 읽기만)·`perfectory-ci-apply`(main 의 환경 `aws-platform-prod`), 권한 경계 `perfectory-ci-workload-boundary`(CI 가 적용하는 스택의 모든 역할에 달린다) | IAM, 경로 `/perfectory-ci/`. GitHub 쪽 환경은 `tools/github/environments.json` | `infra/aws-ci`. **SSO 로만 적용한다**(아래 'CI 의 신원'). 상태 키 `aws-ci/terraform.tfstate` |
 | 프런트 도어의 CloudFront 전용 예산 `perfectory-cdn-free-tier` | AWS Budgets | `infra/cdn`(호스트의 엣지 적용, [엣지 설정](./edge-settings.md)) |
 
-## 적용 (병합된 main 에서)
+## CI 의 계획과 적용 (평소)
 
 [루트 ADR-0627](../../../../docs/adr/0627-the-aws-stacks-are-applied-from-main-by-github-oidc-roles-under-a-permissions-boundary-and-the-ci-identity-is-applied-only-by-sso.md).
-적용은 스크립트 하나로 한다: `scripts/deploy/aws-stack.py <plan|apply> <스택>`. 스택은 계약 `ci.stacks` 의 이름이다(`platform`, `lakekeeper-dev`,
+사람이 로그인하거나 적용하지 않는다. 오래 사는 키도 없다.
+
+| 언제 | 워크플로 | 무엇 |
+| --- | --- | --- |
+| PR 이 AWS 스택의 입력에 닿을 때(`tools/ci/change-scope.json` 의 `aws-plan.yml`) | `.github/workflows/aws-plan.yml`, 필수 문맥 `required/aws` | 계획 역할(`perfectory-ci-plan`)로 네 스택을 main 의 가장 새 릴리스 이미지로 계획한다(상태는 잠그지 않는다). PR 에 댓글 하나(`<!-- aws-plan -->`)를 고쳐 가며 단다: 자원 주소·동작·속성 이름만. 병합 대기열과 밤의 전체 실행은 자격 없이 `tofu validate` 만 한다 |
+| `foundation-release-build` 가 main 에서 끝날 때 | `.github/workflows/aws-apply.yml` | main 의 가장 새 릴리스 커밋이 그 run 의 커밋일 때만: 그 커밋을 받아 적용 역할(`perfectory-ci-apply`, 환경 `aws-platform-prod`)로 `platform` → `lakekeeper-dev` → `lakekeeper-prod` 를 계획하고 비지 않은 것만 적용한다. `ci` 는 계획만 하고 비어 있어야 한다 |
+| 손으로 | `aws-apply.yml` 의 `workflow_dispatch`(main 에서) | main 의 가장 새 릴리스를 다시 적용한다(일시 장애 뒤) |
+
+- 실패하면 그 잡이 플랫폼의 경보 주제로 알리고 Slack 에 뜬다(스택·커밋·run 주소만). OIDC 자체가 실패하면 알릴 자격이 없다: GitHub 의 실패 메일과
+  `main-health` 가 본다.
+- `ci` 잡의 실패는 "SSO 적용이 필요하다" 는 뜻이다(아래 'CI 의 신원').
+- 상태 버킷의 설정이나 역할의 신뢰를 바꾸는 PR 은 CI 의 적용이 권한 거부로 실패한다. 병합 뒤 아래 '비상 적용' 으로 그 스택을 SSO 로 적용한다.
+- 잠금: 스택마다 잡 하나와 동시성 묶음 하나다. 노트북의 비상 적용도 같은 S3 잠금을 잡는다. 잡이 시한(세션보다 짧다)에 죽어 잠금이 남으면
+  비상 적용에서 `tofu force-unlock <ID>` 로 푼다(그 ID 는 다음 계획의 오류에 나온다).
+
+## 비상 적용 (노트북)
+
+CI 가 멈췄을 때, CI 가 바꾸지 못하는 것(`aws-ci`, 상태 버킷의 설정, 역할의 신뢰)을 바꿀 때, 남은 잠금을 풀 때만 한다.
+적용은 CI 와 같은 스크립트 하나로 한다: `scripts/deploy/aws-stack.py <plan|apply> <스택>`. 스택은 계약 `ci.stacks` 의 이름이다(`platform`, `lakekeeper-dev`,
 `lakekeeper-prod`, `ci`). 그 스크립트가 순서대로:
 
 1. 자격의 계정이 계약의 `account.id` 인지 본다(공급자의 `allowed_account_ids` 가 같은 것을 다시 막는다).
@@ -95,7 +113,7 @@ python3 scripts/deploy/aws-stack.py apply ci    # CI 안에서는 거부한다
 - GitHub 쪽 환경 `aws-platform-prod`(배포 가지는 main 하나, 검토자·대기 없음, 관리자도 우회 못 함)는 `tools/github/environments.json` 이고,
   `bash scripts/github/configure-public-repository.sh environments` 가 적용하고 읽어 본다(저장소 관리자).
 - 처음 한 번(W116): 환경을 만들고(2026-11-29 만들었다), 병합된 main 에서 한 SSO 세션으로 `ci` → `platform` → `lakekeeper-dev` → `lakekeeper-prod` 를
-  적용한다(`apply <스택> --commit <그 병합 커밋>`). 앞의 것이 경계를 만들고 뒤의 셋이 기존 역할 모두에 단다. 그다음 PR 이 CI 의 계획·적용을 켠다.
+  적용한다(`apply <스택> --commit <그 병합 커밋>`). 앞의 것이 경계를 만들고 뒤의 셋이 기존 역할 모두에 단다. 그 뒤로는 위의 'CI 의 계획과 적용' 이다.
 - 상태 버킷의 설정(정책, 공개 차단, 버전, 암호화, 수명)은 플랫폼 스택이 만들지만 CI 의 적용 역할은 바꾸지 못한다. 그것을 바꾸는 PR 은 병합 뒤 SSO 로
   `apply platform` 한다(그 전에는 CI 의 적용이 권한 거부로 실패하고 알린다). 역할의 신뢰(`assume_role_policy`)를 바꾸는 PR 도 같다: CI 는 신뢰를 바꾸지 못한다.
 
@@ -103,8 +121,8 @@ python3 scripts/deploy/aws-stack.py apply ci    # CI 안에서는 거부한다
 
 서비스가 새 태스크 정의로 옮기기 전에 일회성 태스크 둘이 돈다(루트 ADR-0616 §2-4, `infra/aws/foundation-database.tf`). 각 태스크가 멈추고
 그 모든 컨테이너가 끝 코드 0 이어야 다음으로 간다(`infra/aws/pre-deploy.sh`). 하나라도 아니면 적용이 거기서 실패하고 서비스는 옛 태스크
-정의에 그대로 있다. 사람이 따로 돌리는 단계는 없다. 다음 걸음(A2 뒤, 코디네이터 2026-11-26): 적용 자체도 사람이 돌리지 않는다. main 의
-CI 가 GitHub OIDC 역할(오래 사는 키 없음)로 적용한다.
+정의에 그대로 있다. 사람이 따로 돌리는 단계는 없다. 적용 자체도 사람이 돌리지 않는다: main 의 CI 가 GitHub OIDC 역할로 적용한다
+(위 'CI 의 계획과 적용', 루트 ADR-0627).
 
 | 순서 | 태스크(컨테이너) | 무엇 | 누구로 | 언제 도나 |
 | --- | --- | --- | --- | --- |
@@ -121,7 +139,7 @@ CI 가 GitHub OIDC 역할(오래 사는 키 없음)로 적용한다.
   본다(시작하지 못한 컨테이너는 `None`). 로그는 `/perfectory-platform/dagster` 의 `database-bootstrap/…`·`database-migrate/<컨테이너>/…` 다.
   스크립트는 로그를 찍지 않는다(psql 의 오류가 비밀번호를 담을 수 있다). 고친 PR 을 병합하고 다시 적용한다. 실패한 단계는 tainted 로 남아
   다음 적용이 다시 돌린다.
-- 비밀번호를 바꿀 때: 그 비밀의 `secret_string_wo_version` 을 하나 올리는 PR 을 병합하고 적용한다. 부트스트랩이 새 비밀번호를 맞춘다.
+- 비밀번호를 바꿀 때: 그 비밀의 `secret_string_wo_version` 을 하나 올리는 PR 을 병합한다(CI 가 적용한다). 부트스트랩이 새 비밀번호를 맞춘다.
   Dagster 의 비밀번호라면 같은 적용이 그 뒤에 서비스를 다시 띄운다(서비스의 `triggers`). ECS 는 비밀을 태스크가 뜰 때 넣고, run 태스크는 뜰 때마다 읽는다.
 
 ## 이미지 고르기 (적용마다)
@@ -266,13 +284,14 @@ python3 scripts/deploy/aws-stack.py plan platform --commit newest   # "no change
 
 ## 되돌리기
 
-- 예산·망: 계약이나 `main.tf` 를 되돌리는 PR 을 병합하고 위의 적용을 한다. 망을 지우는 적용은 그 안에 태스크·DB 가 없을 때만 된다.
+- 예산·망: 계약이나 `main.tf` 를 되돌리는 PR 을 병합한다(그 릴리스 뒤에 CI 가 적용한다). 망을 지우는 적용은 그 안에 태스크·DB 가 없을 때만 된다.
 - 상태: 버킷은 버전을 지닌다(지난 판은 90일). 잘못된 적용 뒤의 상태는 그 객체의 앞 판으로 되돌린다.
-- Slack: 채널 묶음을 끊으려면 `infra/aws/chatbot.tf` 를 지우는 PR 을 병합하고 적용한다. 경보는 CloudWatch 에 남는다.
-- Dagster: 코드 위치만 앞 릴리스로 되돌린다. 런타임은 지금 것 그대로 둔다:
+- Slack: 채널 묶음을 끊으려면 `infra/aws/chatbot.tf` 를 지우는 PR 을 병합한다. 경보는 CloudWatch 에 남는다.
+- Dagster: 평소의 길은 되돌리는 PR(`Reverts <sha|#PR>`)이다. 병합되면 그 릴리스를 CI 가 적용한다. 급할 때는 비상 적용으로 코드 위치만
+  앞 릴리스로 되돌리고 런타임은 지금 것 그대로 둔다(다음 릴리스의 CI 적용이 다시 앞으로 옮긴다):
   `python3 scripts/deploy/aws-stack.py apply platform --commit <앞 릴리스 커밋> --runtime-commit <지금 커밋>`.
   런타임이 그대로라 마이그레이션 태스크는 돌지 않고, 앞 릴리스의 코드는 새 스키마에서 돈다(expand/contract). 마이그레이션은 앞으로만 간다:
   스키마를 되돌리는 것은 데이터 호스트처럼 고치는 새 마이그레이션이다.
-  서비스를 멈추려면 `desired_count` 를 0 으로 하는 PR 을 병합하고 적용한다.
+  서비스를 멈추려면 `desired_count` 를 0 으로 하는 PR 을 병합한다.
 - 데이터베이스는 삭제 보호와 `prevent_destroy` 다. 지우는 일은 이 런북이 하지 않는다. 마지막 스냅숏 `perfectory-platform-final` 이 남는다.
 - 상태 버킷은 `prevent_destroy` 다. 스택 전체를 내리는 일은 이 런북이 하지 않는다.
