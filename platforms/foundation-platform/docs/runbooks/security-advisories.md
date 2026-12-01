@@ -2,7 +2,7 @@
 status: current
 owner: foundation-platform
 doc_type: runbook
-last_reviewed: 2026-11-04
+last_reviewed: 2026-12-02
 ---
 
 # 보안 권고 알림 (#alerts) — 토큰·확인·전달 시험 런북
@@ -13,7 +13,7 @@ last_reviewed: 2026-11-04
 | 무엇 | 정본 |
 | --- | --- |
 | 읽기 (매시 41분) | `scripts/ops/service-checks.py` 의 `security` 부분, `infra/systemd/foundation-service-checks.service` |
-| 출처 | `dependabot`(열린 Dependabot 알림, 토큰 필요), `osv-ratchet`(`monorepo-guard`), `cargo-advisories`(`dependency-advisories`). 두 래칫은 거부한 권고를 `advisory` 주석으로 남기고, 그 주석을 익명으로 읽는다. main 의 판정은 가장 새 run(매일·push·dispatch)이고, `osv-ratchet` 은 그보다 새로 lockfile 을 안 건드린 PR·merge queue 의 거부도 main 의 것으로 센다([루트 ADR-0388](../../../../docs/adr/0388-a-security-gate-refusal-alerts-from-the-first-run-that-sees-it-not-only-the-daily-one.md)) |
+| 출처 | `dependabot`(열린 Dependabot 알림, 토큰 필요), `osv-ratchet`(`monorepo-guard`), `cargo-advisories`(`dependency-advisories`). 두 래칫은 거부한 권고를 `advisory` 주석으로 남기고, 그 주석을 익명으로 읽는다. main 의 판정은 트리 전체를 본 가장 새 run(매일·dispatch)이다. PR·merge queue·main push 는 그 변경이 들여온 권고만 보므로 main 의 노출을 말하지 않는다([루트 ADR-0628](../../../../docs/adr/0628-a-run-that-decides-a-deploy-fails-only-on-the-advisories-its-change-brings-main-s-advisories-are-the-nightly-s-alert-and-the-weekly-lockfile-maintenance-s-fix.md)) |
 | 지표 | foundation-api `/metrics`: `foundation_security_advisory`, `foundation_security_advisories_readable`, `foundation_security_token_expires_days` |
 | 규칙 | `infra/observability/prometheus/foundation-api.rules.yml` 의 `FoundationSecurity*` 셋 |
 | 경로 | `infra/observability/alertmanager/alertmanager.yml` 의 `service = "security"`: 열릴 때 한 번, 없어질 때 한 번 |

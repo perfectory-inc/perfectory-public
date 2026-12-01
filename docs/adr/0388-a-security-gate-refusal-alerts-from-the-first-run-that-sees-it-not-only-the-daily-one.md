@@ -1,6 +1,6 @@
 # ADR 0388: 보안 게이트의 거부는 매일 run 만이 아니라 그것을 처음 본 run 에서 알린다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0628](./0628-a-run-that-decides-a-deploy-fails-only-on-the-advisories-its-change-brings-main-s-advisories-are-the-nightly-s-alert-and-the-weekly-lockfile-maintenance-s-fix.md) (2026-12-02: 경보는 트리 전체를 본 run — 매일·수동 — 만 읽는다. push·PR·머지 그룹 run 은 그 변경이 들여온 권고만 본다)
 - Date: 2026-11-04
 - Amends: [ADR-0278](./0278-security-advisories-reach-slack-through-the-existing-alertmanager.md)(래칫 출처는 "main 의 매일 run" 하나만 읽었다)
 - Builds on: [ADR-0302](./0302-security-dependency-updates-automerge-and-a-failing-security-gate-must-alert.md) §3(실패한 보안 게이트는 반드시 알린다), [ADR-0300](./0300-every-hygiene-family-is-adopted-reconciliation-is-the-spine.md) C(무음 실패 금지)
