@@ -47,9 +47,10 @@
       "pipeline_graph_edges": [
         "juso-electronic-map-collection-to-source-juso-electronic-map-bulk"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-10T14:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
+      "disabled_reason": "On AWS since 2026-12-01 (root ADR-0616 §7 overlap, W101c): its AWS lane (config/aws-platform.contract.json collect.lanes, same id) ran beside this host copy and passed its ready and collected checks on every run from 2026-11-28 to 2026-12-01, the two writing the same Bronze objects (content-addressed: where both met the same bytes, one object and the lane's ledger row); so the host copy stops. The AWS lane runs either way; turning this on again runs both side by side again. The juso base files an operator places in the host's base inbox are not read while this is off: the AWS lane's BASE_INBOX is an empty work directory each run.",
       "expected_outcome": {
         "changes_within_hours": 54,
         "basis": "the juso electronic map's daily change linkage publishes every day (root ADR-0475); two daily turns. Until the approval key is placed the job waits, and the done bound reports that wait."
