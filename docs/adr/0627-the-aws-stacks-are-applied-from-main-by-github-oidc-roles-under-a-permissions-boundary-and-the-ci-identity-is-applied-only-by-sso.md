@@ -84,6 +84,11 @@ PR 의 계획도 그 사람이 노트북에서 내 PR 본문에 적는다(ADR-06
   되돌리지 않는다. 잡은 그 커밋을 받아(코드와 이미지가 같은 커밋) `platform` → `lakekeeper-dev` → `lakekeeper-prod` 순서로 계획하고, 비지 않은 것만 적용한다
   (Q1: 모든 Foundation 릴리스가 AWS 의 코드 위치를 옮긴다, 호스트의 자동 배포처럼). dev 가 카나리아다(Q4). `ci` 스택은 계획만 하고 비어 있어야 한다.
   잡마다 스택의 동시성 묶음(`cancel-in-progress: false`)을 갖는다. S3 백엔드의 잠금은 노트북의 비상 적용과도 겹치지 않게 한다.
+  **개정(2026-12-02, W109g)**: 순서는 `lakekeeper-dev` → `lakekeeper-prod` → `platform` 이다(계약 `ci.stacks.platform.after`,
+  그 `after_reason`). 2026-12-01 21:24Z 플랫폼이 먼저 적용되어 ILIS 의 새 적재 레인이 첫 평가에서 섰는데, 그 카탈로그 칸은 2 분 뒤에
+  쓰였고, 입력으로만 시작하는 적재는 사람이 띄울 때까지 다시 돌지 않았다. 카탈로그 스택은 플랫폼이 이미 가진 것(VPC·보안 그룹)만 읽고
+  칸의 정책은 레인 역할을 조건의 ARN 으로 이름하므로, 플랫폼이 뒤에 만드는 역할도 막지 않는다. 적재 레인은 Dagster 의 run 재시도
+  태그를 받아(계약 `collect.load_run_retries`) 준비 안 된 첫 시작이 다시 선다.
 - 실패는 플랫폼의 경보 주제(`perfectory-platform-alarms`)로 Chatbot 의 사용자 정의 알림을 보내 Slack 에 뜬다. 메타데이터만이다(스택·커밋·run 주소).
   OIDC 자체가 실패하면 보낼 자격이 없다. 그때는 GitHub 의 실패 알림과 `main-health` 가 본다.
 - 규칙의 예외(검토한 것): 워크플로 규칙은 이 두 파일의 이름 붙은 잡에만 `id-token: write`(서명 없이)를, 계획 잡에만 `pull-requests: write` 를 허락한다.

@@ -4,8 +4,8 @@ name: aws-apply
 # published its AWS image record; a run whose own commit is not that one (an older release that finished late,
 # or a commit with no release) applies nothing. Each job checks out that commit, so code and images are one
 # commit, assumes the apply role (it trusts only this repository's environment aws-platform-prod, which only
-# main may enter), plans its stack and applies a plan that is not empty: platform, then Lakekeeper dev (the
-# canary), then Lakekeeper prod. The CI identity's own stack only SSO applies; its job fails while that stack
+# main may enter), plans its stack and applies a plan that is not empty: Lakekeeper dev (the canary), then
+# Lakekeeper prod, then platform (the catalog before the lanes that use it, W109g). The CI identity's own stack only SSO applies; its job fails while that stack
 # has changes. One job per stack and one concurrency group per stack. A failed job tells the platform's alarm
 # topic, which AWS Chatbot carries to Slack. workflow_dispatch applies main's newest release again.
 on:
@@ -53,8 +53,9 @@ jobs:
           fi
 
   platform:
-    needs: [target]
-    if: ${{ needs.target.outputs.commit != '' }}
+    # After the catalog (config/aws-platform.contract.json ci.stacks.platform after_reason): a lane's catalog slot
+    # exists before the code location that starts it.
+    needs: [target, lakekeeper-prod]
     name: Apply platform
     runs-on: ubuntu-24.04
     timeout-minutes: 230
@@ -95,7 +96,8 @@ jobs:
         run: python3 scripts/deploy/aws-stack.py notify platform --commit "$COMMIT" --run "$RUN_URL"
 
   lakekeeper-dev:
-    needs: [target, platform]
+    needs: [target]
+    if: ${{ needs.target.outputs.commit != '' }}
     name: Apply lakekeeper-dev
     runs-on: ubuntu-24.04
     timeout-minutes: 230

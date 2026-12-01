@@ -448,6 +448,14 @@ class TheLaneAsDeclared(unittest.TestCase):
             expected = "silver" if collect_lane.started_by_inputs(lane) else "collect"
             self.assertEqual(tags[collect_lane.KIND_TAG], expected, job_id)
             self.assertFalse([tag for tag in tags if "runtime" in tag or "timeout" in tag], job_id)
+            # W109g: only a load, which no beat starts again, carries Dagster's own run retries.
+            retries = {tag: tags[tag] for tag in (collect_lane.MAX_RETRIES_TAG, collect_lane.RETRY_ON_STEP_FAILURE_TAG)
+                       if tag in tags}
+            if collect_lane.started_by_inputs(lane):
+                self.assertEqual(retries, {collect_lane.MAX_RETRIES_TAG: str(CONTRACT["collect"]["load_run_retries"]),
+                                           collect_lane.RETRY_ON_STEP_FAILURE_TAG: "true"}, job_id)
+            else:
+                self.assertEqual(retries, {}, job_id)
 
     def test_a_load_starts_on_the_lanes_that_produce_its_inputs_and_has_no_beat(self):
         # ADR-0623 section 1-2: Silver and Gold are eager(); the producers are read from the graph, never listed.
