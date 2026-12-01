@@ -153,3 +153,11 @@ CI 와 노트북이 같은 스크립트로 계획하고 적용한다. 스택의 
 | 기본 기능 | GitHub Actions OIDC 와 환경의 배포 가지 규칙, AWS IAM OIDC 공급자·역할·권한 경계, `aws-actions/configure-aws-credentials`, OpenTofu S3 백엔드의 잠금, GitHub 의 값 가리기 |
 | 임시 | 없음. 첫 `aws-ci` 적용만 SSO 로 한 번(§9) |
 | 운영 | `infra/aws-ci`, 계약 `ci`, `scripts/deploy/aws-stack.py`, `tools/github/environments.json`, 워크플로 `aws-plan.yml`·`aws-apply.yml`, 런북 `aws-platform.md` |
+
+## 덧붙임 (2026-12-02, W116b)
+
+둘째 PR(#1812)의 첫 `aws-plan` 이 `startup_failure` 로 끝났다. `aws-actions/configure-aws-credentials` 의 핀이 `tools/github/selected-actions.json` 에는
+있었지만 살아 있는 Actions 허용 목록에는 없었다. 그 설정은 관리자만 읽고 바꾸며 configurator 에는 부트스트랩 뒤에 그 파일을 다시 넣는 길이 없었다.
+그런 run 은 PR 에 검사를 하나도 남기지 않는다. 결정은 그대로이고, 같은 종류(핀이 계약에만 있고 살아 있지 않다)를 이렇게 닫는다:
+`configure-public-repository.sh selected-actions` 가 그 파일을 넣고 읽어 보며(관리자, 핀을 더하는 PR 의 병합 전), `scripts/ci/repository_drift.py` 가
+매일 48시간 안에 시작하지 못한 run 을 알린다(ADR-0570 의 넷째 신호). 관리자 토큰을 CI 에 두어 저절로 넣는 길은 ADR-0570 이 기각한 그대로다.

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Applies and reads back the public repository's GitHub-side security contract.
-# Usage: configure-public-repository.sh <bootstrap|prepublish|lock|activate|protect|verify|environments>
+# Usage: configure-public-repository.sh <bootstrap|prepublish|lock|activate|protect|verify|environments|selected-actions>
 set -euo pipefail
 
 # GitHub policy helpers emit Unicode diagnostics; force a stable encoding on
 # Windows hosts whose Python locale otherwise defaults to cp949.
 export PYTHONIOENCODING=utf-8
 
-mode="${1:?usage: $0 <bootstrap|prepublish|lock|activate|protect|verify|environments>}"
+mode="${1:?usage: $0 <bootstrap|prepublish|lock|activate|protect|verify|environments|selected-actions>}"
 target="${PERFECTORY_PUBLIC_REPOSITORY:-perfectory-inc/perfectory-public}"
 expected_target="perfectory-inc/perfectory-public"
 remote_url="https://github.com/${expected_target}.git"
@@ -129,6 +129,23 @@ verify_automated_security_fixes() {
   fi
 }
 
+# The Actions allowlist (tools/github/selected-actions.json): only an administrator reads or sets it, so a pin
+# the contract adds is not live until the `selected-actions` mode puts it. Until then every run of a workflow
+# that uses the pin fails to start and shows no check on its pull request (#1812's aws-plan, 2026-12-02);
+# scripts/ci/repository_drift.py reports such runs every day (root ADR-0570, ADR-0627 덧붙임).
+verify_selected_actions() {
+  local actual
+  actual="$(mktemp)"
+  api "repos/$target/actions/permissions/selected-actions" \
+    --jq '{github_owned_allowed, verified_allowed, patterns_allowed: (.patterns_allowed | sort)}' \
+    >"$actual"
+  if ! compare_json selected-actions "$policy_dir/selected-actions.json" "$actual"; then
+    rm -f -- "$actual"
+    return 1
+  fi
+  rm -f -- "$actual"
+}
+
 verify_base_settings() {
   local security_fixes="${1:?security-fix state required}"
   local actual private_reporting_enabled
@@ -159,10 +176,7 @@ verify_base_settings() {
     --jq '{enabled, allowed_actions, sha_pinning_required}' >"$actual"
   compare_json actions-policy "$policy_dir/actions-policy.json" "$actual"
 
-  api "repos/$target/actions/permissions/selected-actions" \
-    --jq '{github_owned_allowed, verified_allowed, patterns_allowed: (.patterns_allowed | sort)}' \
-    >"$actual"
-  compare_json selected-actions "$policy_dir/selected-actions.json" "$actual"
+  verify_selected_actions
 
   api "repos/$target/actions/permissions/workflow" \
     --jq '{default_workflow_permissions, can_approve_pull_request_reviews}' >"$actual"
@@ -631,6 +645,11 @@ case "$mode" in
   environments)
     apply_environments
     verify_environments
+    ;;
+  selected-actions)
+    api --method PUT "repos/$target/actions/permissions/selected-actions" \
+      --input "$policy_dir/selected-actions.json" >/dev/null
+    verify_selected_actions
     ;;
   *)
     echo "FAIL public-repository-config: unknown mode '$mode'" >&2

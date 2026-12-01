@@ -297,6 +297,17 @@ python3 scripts/github/merge_queue_enqueue.py <PR 번호>            # --dry-run
 
 큐가 버린 커밋의 실행은 `rerun-runner-failures.yml` 이 5분마다 취소한다(`scripts/ci/cancel_superseded_queue_runs.py`).
 
+## Actions 허용 목록
+
+`selected-actions.json` 이 이 저장소에서 돌 수 있는 제3자 action 이다(정확한 SHA 하나씩, `verified_allowed` 꺼짐). 살아 있는 설정은
+관리자만 읽고 바꾼다. 그래서 파일에 더한 핀(새 action, Renovate 의 핀 올리기)은 관리자가 아래를 돌리기 전에는 살아 있지 않고, 그동안 그 핀을
+쓰는 워크플로의 run 은 `startup_failure` 로 끝나 PR 에 검사 하나 보이지 않는다(#1812 의 `aws-plan`, 2026-12-02). 핀을 더하는 PR 은 병합 전에
+관리자가 그 PR 의 파일로 이것을 돌린다. `scripts/ci/repository_drift.py` 가 매일 48시간 안의 시작 못 한 run 을 알린다(루트 ADR-0570, ADR-0627 덧붙임).
+
+```bash
+bash scripts/github/configure-public-repository.sh selected-actions   # 넣고 읽어 본다(저장소 관리자). verify 도 읽어 본다
+```
+
 ## 배포 환경
 
 `environments.json` 이 저장소의 배포 환경이다(루트 ADR-0627). 환경마다 `settings` 는 API 의 요청 본문(대기 시간, 검토자, 관리자의 우회,

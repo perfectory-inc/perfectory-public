@@ -92,3 +92,8 @@
 | ai-server 의 호스트 검사(ADR-0278)에서 대조 | 기각. 호스트는 GitHub 를 익명으로 시간당 60번 읽고 그 한도를 자동 배포 판정이 쓴다(ADR-0554 기각 사유와 같다). 관리자 자격도 없다. |
 | Renovate 가 7일 조용하면 무조건 알림 | 기각. 할 일이 없을 때도 울린다. 권고가 있을 때만 본다. |
 | `main-health.yml`(10분마다)에 넣기 | 기각. 설정 어긋남은 하루에 한 번이면 족하고, 10분마다 API 호출을 늘릴 이유가 없다. |
+
+---
+
+덧붙임 (2026-12-02): 넷째 신호 "시작하지 못한 run" 이 더해졌다. 살아 있는 Actions 허용 목록은 관리자만 읽으므로 그 증상(48시간 안의
+`startup_failure`)을 읽는다. 사건과 까닭은 [ADR-0627](./0627-the-aws-stacks-are-applied-from-main-by-github-oidc-roles-under-a-permissions-boundary-and-the-ci-identity-is-applied-only-by-sso.md) 의 덧붙임이다.
