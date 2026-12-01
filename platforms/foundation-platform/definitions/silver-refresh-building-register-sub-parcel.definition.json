@@ -50,7 +50,8 @@
       "priority_weight": 4,
       "retries": 0,
       "pipeline_graph_edges": [
-        "source-building-hub-bulk-to-silver-building-register-sub-parcel"
+        "source-building-hub-bulk-to-silver-building-register-sub-parcel",
+        "reference-legal-dong-code-change-to-silver-building-register-sub-parcel"
       ],
       "enabled": true,
       "enabled_since": "2026-11-04T00:00:00Z",
@@ -97,6 +98,16 @@
       ],
       "description": "부속지번(mart_djy_05) 33칸을 관리건축물대장PK 마다 바뀐 대장의 행 묶음만 append-only Silver 로 쌓는다(루트 ADR-0395).",
       "pnu_resolution": "pnu and sub_pnu composed at Silver by the Rust hub export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; sub_pnu is null where the 시군구 crosswalk refuses a retired code and its raw codes stay for the place-identity resolver at the consumer (ADR-0288, ADR-0395 §3)"
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-building-register-sub-parcel",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }
   ]
 }

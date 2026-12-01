@@ -45,7 +45,11 @@
       "retries": 0,
       "pipeline_graph_edges": [
         "data-go-kr-file-collection-to-source-data-go-kr-file-data",
-        "source-data-go-kr-file-data-to-silver-registered-factory"
+        "source-data-go-kr-file-data-to-silver-registered-factory",
+        "reference-legal-dong-code-change-to-silver-registered-factory",
+        "reference-legal-dong-code-snapshot-to-silver-registered-factory",
+        "silver-parcel-boundaries-to-silver-registered-factory",
+        "silver-building-register-titles-to-silver-registered-factory"
       ],
       "enabled": true,
       "enabled_since": "2026-10-19T14:49:09Z",
@@ -93,6 +97,46 @@
         "datagokr__registered_factory"
       ],
       "description": "새 판(포털이 알리는 파일 id 가 바뀌었을 때)만 Bronze 에 받고, 주소로 PNU 를 찾아(지번 → 도로명) 판 전체를 쌓는다."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-registered-factory",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it places each factory by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-registered-factory",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it places each factory by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-parcel-boundaries",
+      "to": "silver-registered-factory",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.parcel_boundaries at its pinned snapshot: it places each factory by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-building-register-titles",
+      "to": "silver-registered-factory",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.building_register_titles at its pinned snapshot: it places each factory by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }
   ]
 }

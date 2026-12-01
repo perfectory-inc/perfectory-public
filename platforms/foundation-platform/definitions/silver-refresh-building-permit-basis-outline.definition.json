@@ -50,7 +50,8 @@
       "priority_weight": 4,
       "retries": 0,
       "pipeline_graph_edges": [
-        "source-building-hub-bulk-to-silver-building-permit-basis-outline"
+        "source-building-hub-bulk-to-silver-building-permit-basis-outline",
+        "reference-legal-dong-code-change-to-silver-building-permit-basis-outline"
       ],
       "enabled": true,
       "enabled_since": "2026-10-30T13:00:00Z",
@@ -97,6 +98,16 @@
       ],
       "description": "건축인허가 기본개요(mart_kcy_01) 41칸을 관리허가대장PK 마다 바뀐 허가만 append-only Silver 로 쌓는다(루트 ADR-0356).",
       "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; subdivision convergence tracked by ADR-0288"
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-building-permit-basis-outline",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }
   ]
 }

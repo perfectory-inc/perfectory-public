@@ -653,6 +653,7 @@ def family_definitions(contracts):
             snake = lane.replace("-", "_")
             table = f"silver.{snake}"
             edges.append(f"source-building-hub-bulk-to-silver-{lane}")
+            edges.append(f"reference-legal-dong-code-change-to-silver-{lane}")
             estimates.append(entry["first_run"]["estimate_seconds"])
             definitions[f"silver-{lane}"] = {
                 "definition": DEFINITION,
@@ -682,6 +683,16 @@ def family_definitions(contracts):
                                     f"{entry['column_count']}칸을 바뀐 행만 append-only Silver 로 쌓는다"
                                     f"(루트 ADR-0551 계열 레인, {path.name})."),
                     "pnu_resolution": shared["pnu_resolution"],
+                }, {
+                    # A read only its code named until W109f (root ADR-0624 A1): the export composes each PNU through
+                    # the 시군구 crosswalk of the code change table (sigungu_crosswalk.rs).
+                    "from": "reference-legal-dong-code-change",
+                    "to": f"silver-{lane}",
+                    "relation": "feeds",
+                    "status": "implemented",
+                    "via": ["platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"],
+                    "description": ("The export composes each PNU through the 시군구 crosswalk of "
+                                    "reference.legal_dong_code_change, proven against its current snapshot."),
                 }],
             }
     if not edges:
@@ -700,7 +711,7 @@ def family_definitions(contracts):
             "interruptible": True,
             "commits": "as_it_goes",
             "description": (
-                f"Silver refresh of the {len(edges)} HUB family lanes (root ADR-0169 ②, ADR-0551; "
+                f"Silver refresh of the {len(estimates)} HUB family lanes (root ADR-0169 ②, ADR-0551; "
                 f"{', '.join(files)}), one run for all: for each lane in name order pick the newest complete "
                 "hub.go.kr release in the Bronze ledger and, unless its table already records it or a newer one "
                 "(seconds, nothing written), export it, compare it, in the publisher's DuckDB, with the table's "
@@ -729,7 +740,7 @@ def family_definitions(contracts):
                 "measured_run_seconds": None,
                 "first_run": {
                     "estimate_seconds": one_run,
-                    "estimated_from": (f"{shared['first_run_basis']}; the {len(edges)} lanes sum to {total} s, and a run "
+                    "estimated_from": (f"{shared['first_run_basis']}; the {len(estimates)} lanes sum to {total} s, and a run "
                                        f"starts no step after its deadline, so the first load is {one_run} s per run "
                                        f"over about {-(-total // one_run)} runs"),
                 },

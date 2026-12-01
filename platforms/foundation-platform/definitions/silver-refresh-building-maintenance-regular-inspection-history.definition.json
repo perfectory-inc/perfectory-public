@@ -46,7 +46,8 @@
       "priority_weight": 4,
       "retries": 0,
       "pipeline_graph_edges": [
-        "source-building-hub-bulk-to-silver-building-maintenance-regular-inspection-history"
+        "source-building-hub-bulk-to-silver-building-maintenance-regular-inspection-history",
+        "reference-legal-dong-code-change-to-silver-building-maintenance-regular-inspection-history"
       ],
       "enabled": true,
       "enabled_since": "2026-11-09T03:00:00Z",
@@ -93,6 +94,16 @@
         "hubgokr__building_maintenance_regular_inspection_history"
       ],
       "description": "건축물 정기점검이력(mart_ll_02) 11칸을 행 글자 키로 새 행·사라진 행만 append-only Silver 로 쌓는다. pnu 칸은 없다: 필지는 관리건축물대장PK 를 표제부 현재 행에 읽을 때 이어 얻는다(표제부 키 = <네 자리 기관 코드>||'1'||<일련번호>, 같은 시군구 또는 같은 법정동·번·지; 표본 2,000 행 94.7%) — 적재 때 고정하지 않으므로 표제부 pnu 의 재조합·코드 변경을 따라간다(루트 ADR-0404, ADR-0329)."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-building-maintenance-regular-inspection-history",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }
   ]
 }

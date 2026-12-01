@@ -51,7 +51,47 @@
         "source-data-go-kr-file-data-to-silver-subway-station",
         "source-data-go-kr-file-data-to-silver-standard-land-price",
         "source-data-go-kr-file-data-to-silver-elevator-installation",
-        "source-data-go-kr-file-data-to-silver-knowledge-industry-center"
+        "source-data-go-kr-file-data-to-silver-knowledge-industry-center",
+        "reference-legal-dong-code-change-to-silver-airport",
+        "reference-legal-dong-code-change-to-silver-commercial-district",
+        "reference-legal-dong-code-change-to-silver-elevator-installation",
+        "reference-legal-dong-code-change-to-silver-knowledge-industry-center",
+        "reference-legal-dong-code-change-to-silver-port",
+        "reference-legal-dong-code-change-to-silver-railway-station",
+        "reference-legal-dong-code-change-to-silver-school-location",
+        "reference-legal-dong-code-change-to-silver-standard-land-price",
+        "reference-legal-dong-code-change-to-silver-subway-station",
+        "reference-legal-dong-code-change-to-silver-university",
+        "reference-legal-dong-code-snapshot-to-silver-airport",
+        "reference-legal-dong-code-snapshot-to-silver-commercial-district",
+        "reference-legal-dong-code-snapshot-to-silver-elevator-installation",
+        "reference-legal-dong-code-snapshot-to-silver-knowledge-industry-center",
+        "reference-legal-dong-code-snapshot-to-silver-port",
+        "reference-legal-dong-code-snapshot-to-silver-railway-station",
+        "reference-legal-dong-code-snapshot-to-silver-school-location",
+        "reference-legal-dong-code-snapshot-to-silver-standard-land-price",
+        "reference-legal-dong-code-snapshot-to-silver-subway-station",
+        "reference-legal-dong-code-snapshot-to-silver-university",
+        "silver-parcel-boundaries-to-silver-airport",
+        "silver-parcel-boundaries-to-silver-commercial-district",
+        "silver-parcel-boundaries-to-silver-elevator-installation",
+        "silver-parcel-boundaries-to-silver-knowledge-industry-center",
+        "silver-parcel-boundaries-to-silver-port",
+        "silver-parcel-boundaries-to-silver-railway-station",
+        "silver-parcel-boundaries-to-silver-school-location",
+        "silver-parcel-boundaries-to-silver-standard-land-price",
+        "silver-parcel-boundaries-to-silver-subway-station",
+        "silver-parcel-boundaries-to-silver-university",
+        "silver-building-register-titles-to-silver-airport",
+        "silver-building-register-titles-to-silver-commercial-district",
+        "silver-building-register-titles-to-silver-elevator-installation",
+        "silver-building-register-titles-to-silver-knowledge-industry-center",
+        "silver-building-register-titles-to-silver-port",
+        "silver-building-register-titles-to-silver-railway-station",
+        "silver-building-register-titles-to-silver-school-location",
+        "silver-building-register-titles-to-silver-standard-land-price",
+        "silver-building-register-titles-to-silver-subway-station",
+        "silver-building-register-titles-to-silver-university"
       ],
       "enabled": true,
       "priority_weight": 10,
@@ -574,6 +614,406 @@
         "datagokr__knowledge_industry_center"
       ],
       "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다(루트 ADR-0401 §3–4)."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-airport",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-commercial-district",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-elevator-installation",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-knowledge-industry-center",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-port",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-railway-station",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-school-location",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-standard-land-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-subway-station",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-university",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-airport",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-commercial-district",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-elevator-installation",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-knowledge-industry-center",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-port",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-railway-station",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-school-location",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-standard-land-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-subway-station",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-university",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-parcel-boundaries",
+      "to": "silver-airport",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.parcel_boundaries at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-parcel-boundaries",
+      "to": "silver-commercial-district",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.parcel_boundaries at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-parcel-boundaries",
+      "to": "silver-elevator-installation",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.parcel_boundaries at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-parcel-boundaries",
+      "to": "silver-knowledge-industry-center",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.parcel_boundaries at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-parcel-boundaries",
+      "to": "silver-port",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.parcel_boundaries at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-parcel-boundaries",
+      "to": "silver-railway-station",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.parcel_boundaries at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-parcel-boundaries",
+      "to": "silver-school-location",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.parcel_boundaries at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-parcel-boundaries",
+      "to": "silver-standard-land-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.parcel_boundaries at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-parcel-boundaries",
+      "to": "silver-subway-station",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.parcel_boundaries at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-parcel-boundaries",
+      "to": "silver-university",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.parcel_boundaries at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-building-register-titles",
+      "to": "silver-airport",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.building_register_titles at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-building-register-titles",
+      "to": "silver-commercial-district",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.building_register_titles at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-building-register-titles",
+      "to": "silver-elevator-installation",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.building_register_titles at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-building-register-titles",
+      "to": "silver-knowledge-industry-center",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.building_register_titles at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-building-register-titles",
+      "to": "silver-port",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.building_register_titles at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-building-register-titles",
+      "to": "silver-railway-station",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.building_register_titles at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-building-register-titles",
+      "to": "silver-school-location",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.building_register_titles at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-building-register-titles",
+      "to": "silver-standard-land-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.building_register_titles at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-building-register-titles",
+      "to": "silver-subway-station",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.building_register_titles at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-building-register-titles",
+      "to": "silver-university",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.building_register_titles at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }
   ]
 }

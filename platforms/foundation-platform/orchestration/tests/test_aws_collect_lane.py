@@ -496,5 +496,24 @@ class AContractCheckedLoad(unittest.TestCase):
         self.assertTrue(collect_lane.region_rule_here({"tables": [module.CODE_SNAPSHOT_TABLE, module.CODE_CHANGE_TABLE]}))
 
 
+class TheRunsListOfTables(unittest.TestCase):
+    """W109f: a lane's run carries the tables its job names in the pipeline graph (both ends of its edges), and the
+    publisher refuses any other at the catalog's one load path, so a read the graph does not declare fails its first
+    run. A lane whose job reads no table gets an empty list, which is still a list."""
+
+    def test_a_lane_s_tables_are_its_job_s_edges(self):
+        self.assertEqual(collect_lane.job_tables("industrial_land_sale_notice_silver"),
+                         ["silver.industrial_land_sale_notice_attachment", "silver.industrial_land_sale_notice_fetch_attempt"])
+        self.assertEqual(collect_lane.job_tables("pension_workplace_collect"), [])
+        self.assertEqual(collect_lane.job_tables("data_go_kr_rtms_collect"), [], "a lane with no host job names none")
+
+    def test_every_lane_s_grants_are_inside_its_list(self):
+        # The Lakekeeper grants are generated from the same edges, so the two can never disagree.
+        declared = collect_lane.lakekeeper_declaration()
+        for job_id, grants in declared["lanes"].items():
+            tables = set(collect_lane.job_tables(job_id))
+            self.assertLessEqual(set().union(*grants.values()), tables, job_id)
+
+
 if __name__ == "__main__":
     unittest.main()

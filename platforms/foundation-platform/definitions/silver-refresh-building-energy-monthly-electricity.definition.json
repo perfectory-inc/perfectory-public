@@ -50,7 +50,8 @@
       "priority_weight": 4,
       "retries": 0,
       "pipeline_graph_edges": [
-        "source-building-hub-bulk-to-silver-building-energy-monthly-electricity"
+        "source-building-hub-bulk-to-silver-building-energy-monthly-electricity",
+        "reference-legal-dong-code-change-to-silver-building-energy-monthly-electricity"
       ],
       "enabled": true,
       "enabled_since": "2026-11-04T00:00:00Z",
@@ -97,6 +98,16 @@
       ],
       "description": "월별 전기 사용량(eais_elcty_{YYYYMM}.txt) 17칸을 사용 월마다, 그 달의 바뀐 지번만 append-only Silver 로 쌓는다(루트 ADR-0396).",
       "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; the consumer carries a retired legal-dong code to the current pnu through the place-identity resolver and follows views.changed_codes (ADR-0288, ADR-0329, ADR-0396)"
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-building-energy-monthly-electricity",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }
   ]
 }

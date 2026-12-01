@@ -50,7 +50,9 @@
       "priority_weight": 4,
       "retries": 0,
       "pipeline_graph_edges": [
-        "source-vworld-dataset-to-silver-land-use-zone-area"
+        "source-vworld-dataset-to-silver-land-use-zone-area",
+        "reference-legal-dong-code-snapshot-to-silver-land-use-zone-area",
+        "reference-legal-dong-code-change-to-silver-land-use-zone-area"
       ],
       "enabled": true,
       "enabled_since": "2026-10-30T13:00:00Z",
@@ -96,6 +98,26 @@
         "vworldkr__land_use_zone"
       ],
       "description": "전체데이터 AL_D<층>_00 SHP 의 목록 층만 연결한다. 변동데이터 CH_D* 와 목록 밖 172개 층은 Bronze 에 남는다."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-land-use-zone-area",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-land-use-zone-area",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }
   ],
   "asset_checks": [
