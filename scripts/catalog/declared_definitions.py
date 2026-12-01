@@ -709,7 +709,8 @@ def family_definitions(contracts):
                     "from": "reference-legal-dong-code-change",
                     "to": f"silver-{lane}",
                     "relation": "feeds",
-                    "status": "implemented",
+                    # As the lane's source edge: its table is a contract until the family run lands it.
+                    "status": "partial",
                     "via": ["platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"],
                     "description": ("The export composes each PNU through the 시군구 crosswalk of "
                                     "reference.legal_dong_code_change, proven against its current snapshot."),

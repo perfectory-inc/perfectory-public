@@ -639,7 +639,7 @@
       "from": "reference-legal-dong-code-change",
       "to": "silver-elevator-installation",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -649,7 +649,7 @@
       "from": "reference-legal-dong-code-change",
       "to": "silver-knowledge-industry-center",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -659,7 +659,7 @@
       "from": "reference-legal-dong-code-change",
       "to": "silver-port",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -689,7 +689,7 @@
       "from": "reference-legal-dong-code-change",
       "to": "silver-standard-land-price",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -739,7 +739,7 @@
       "from": "reference-legal-dong-code-snapshot",
       "to": "silver-elevator-installation",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -749,7 +749,7 @@
       "from": "reference-legal-dong-code-snapshot",
       "to": "silver-knowledge-industry-center",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -759,7 +759,7 @@
       "from": "reference-legal-dong-code-snapshot",
       "to": "silver-port",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -789,7 +789,7 @@
       "from": "reference-legal-dong-code-snapshot",
       "to": "silver-standard-land-price",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -839,7 +839,7 @@
       "from": "silver-parcel-boundaries",
       "to": "silver-elevator-installation",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -849,7 +849,7 @@
       "from": "silver-parcel-boundaries",
       "to": "silver-knowledge-industry-center",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -859,7 +859,7 @@
       "from": "silver-parcel-boundaries",
       "to": "silver-port",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -889,7 +889,7 @@
       "from": "silver-parcel-boundaries",
       "to": "silver-standard-land-price",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -939,7 +939,7 @@
       "from": "silver-building-register-titles",
       "to": "silver-elevator-installation",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -949,7 +949,7 @@
       "from": "silver-building-register-titles",
       "to": "silver-knowledge-industry-center",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -959,7 +959,7 @@
       "from": "silver-building-register-titles",
       "to": "silver-port",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -989,7 +989,7 @@
       "from": "silver-building-register-titles",
       "to": "silver-standard-land-price",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],

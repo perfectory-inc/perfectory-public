@@ -99,7 +99,7 @@
       "from": "reference-legal-dong-code-snapshot",
       "to": "silver-real-estate-broker-member",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
       ],
@@ -109,7 +109,7 @@
       "from": "reference-legal-dong-code-change",
       "to": "silver-real-estate-broker-member",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
       ],
