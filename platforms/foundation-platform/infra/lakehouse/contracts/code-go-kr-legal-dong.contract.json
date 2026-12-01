@@ -5,6 +5,11 @@
   "request_spacing_seconds": 15,
   "request_timeout_seconds": 120,
   "user_agent": "foundation-platform-code-go-kr-collector/1 (+root ADR-0143; one run per day)",
+  "beat": {
+    "cron": "45 5 * * *",
+    "timezone": "UTC",
+    "reason": "Once a day on AWS (root ADR-0623 §1), 30 minutes after the host copy's 05:15 UTC (job legal_dong_code_changes, about 30 seconds a run), so the two copies of the overlap (root ADR-0616 §7) never ask the site at once. The site publishes on no fixed day; the changed-since probe (full_table.changed_since_probe) is what each run asks first."
+  },
   "full_table": {
     "$comment": "법정동 전체 표, 전국 한 번. The form below asks for every code, current and abolished (disuseAt=ALL), with every optional column. chkWantCnt and the chk* values are the ones the site's own form sends for 'every column' (measured, not inferred). Measured 2026-10-04: 53,403 rows, about 58 MB, about 5 seconds.",
     "warmup_path": "/stdcode/regCodeL.do",

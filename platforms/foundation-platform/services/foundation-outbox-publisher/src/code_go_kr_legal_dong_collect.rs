@@ -24,6 +24,14 @@
 //! ADR-0322 §2): the same form narrowed by the site's 변경기간 filter to the codes created or
 //! abolished from that day on, about 70 KB instead of 58 MB. A probe is always a dry run (its
 //! manifest role is `changed_since_probe`); the job decides from it whether the table is needed.
+//!
+//! With `..._STATE_DIR` the run is the whole daily collection instead ([`daily`]): the probe, the
+//! table only when the probe cannot confirm the accepted one, and Bronze only when the table's rows
+//! changed, deciding from `accepted.json` in that directory as the host's job decides from its own
+//! (`legal-dong-code-collect.sh` with `code_go_kr_legal_dong.py`). It is the AWS lane's command
+//! (config/aws-platform.contract.json collect.lanes, root ADR-0616 §7 overlap), which starts from
+//! the state the host copy publishes. It writes Bronze and its ledger row only: the pending-load
+//! handoff stays the host's.
 
 use std::{
     collections::BTreeMap,
@@ -94,12 +102,15 @@ struct FormEndpoint {
     changed_since_probe: Option<ChangedSinceProbe>,
 }
 
-/// `full_table.changed_since_probe`: the 변경기간 fields the probe adds to the table form.
+/// `full_table.changed_since_probe`: the 변경기간 fields the probe adds to the table form, and the
+/// window the daily run asks about ([`daily`]).
 #[derive(Deserialize)]
 struct ChangedSinceProbe {
     start_field: String,
     end_field: String,
     window_end: String,
+    lookback_days: i64,
+    full_reconcile_days: i64,
 }
 
 fn source_contract() -> anyhow::Result<SourceContract> {
@@ -113,6 +124,8 @@ struct CollectConfig {
     output_dir: PathBuf,
     /// The probe's first day (`..._CHANGED_SINCE`), or `None` for the full table.
     changed_since: Option<NaiveDate>,
+    /// The daily run's state (`..._STATE_DIR`, `accepted.json`): with it the run is [`daily`].
+    state_dir: Option<PathBuf>,
 }
 
 /// The table response, before it is committed.
@@ -135,26 +148,53 @@ pub async fn run() -> anyhow::Result<()> {
     let started_at = Utc::now();
     std::fs::create_dir_all(&config.output_dir)
         .with_context(|| format!("failed to create {}", config.output_dir.display()))?;
+    if let Some(state_dir) = &config.state_dir {
+        let config = &config;
+        let landing = |table: Fetched| async move { land(config, &table, started_at).await };
+        let outcome = daily::run(&contract, config, state_dir, started_at, landing).await?;
+        println!("{}", outcome.summary_line());
+        println!("foundation-job-outcome {}", outcome.word());
+        return Ok(());
+    }
 
-    let form = request_form(&contract.full_table, config.changed_since)?;
-    let fetched = fetch_table(&contract, &config, &form).await?;
-    let object = if config.live_write {
-        live_write_target_preflight()
-            .context("code.go.kr legal-dong collection live-write target preflight failed")?;
-        let pool = PgPool::connect(&required_env_value("DATABASE_URL")?)
-            .await
-            .context("failed to connect to the database for code.go.kr collection")?;
-        let uow = PgBronzeIngestUnitOfWork::new(pool);
-        let storage = live_write_bronze_object_storage_from_env()
-            .await
-            .context("failed to configure object storage for code.go.kr collection")?;
-        persist(&config, &fetched, started_at, &uow, storage.as_ref()).await?
-    } else {
-        let plan = plan(&fetched, IngestionRunId::new(Uuid::new_v4()), started_at)?;
+    let mut session = Session::open(&contract, &config).await?;
+    let fetched = session.post(config.changed_since).await?;
+    let object = land(&config, &fetched, started_at).await?;
+    write_manifest(&config, &contract, started_at, &object)
+}
+
+/// Commits the response to Bronze with its ledger row (`..._LIVE_WRITE=1`) or, in a dry run, plans
+/// its object; either way keeps a local copy under the output directory.
+async fn land(
+    config: &CollectConfig,
+    fetched: &Fetched,
+    at: DateTime<Utc>,
+) -> anyhow::Result<ManifestObject> {
+    if !config.live_write {
+        let plan = plan(fetched, IngestionRunId::new(Uuid::new_v4()), at)?;
         let local = write_local_copy(&config.output_dir, &plan)?;
-        manifest_object(&fetched, &plan, local, false)
-    };
-    let manifest = manifest_json(&config, &contract, started_at, &object);
+        return Ok(manifest_object(fetched, &plan, local, false));
+    }
+    live_write_target_preflight()
+        .context("code.go.kr legal-dong collection live-write target preflight failed")?;
+    let pool = PgPool::connect(&required_env_value("DATABASE_URL")?)
+        .await
+        .context("failed to connect to the database for code.go.kr collection")?;
+    let uow = PgBronzeIngestUnitOfWork::new(pool);
+    let storage = live_write_bronze_object_storage_from_env()
+        .await
+        .context("failed to configure object storage for code.go.kr collection")?;
+    persist(config, fetched, at, &uow, storage.as_ref()).await
+}
+
+/// `..._OUTPUT_DIR/manifest.json`, naming the object the run landed or planned.
+fn write_manifest(
+    config: &CollectConfig,
+    contract: &SourceContract,
+    started_at: DateTime<Utc>,
+    object: &ManifestObject,
+) -> anyhow::Result<()> {
+    let manifest = manifest_json(config, contract, started_at, object);
     let path = config.output_dir.join("manifest.json");
     write_json_file(&path, &manifest)?;
     tracing::info!(
@@ -189,11 +229,17 @@ impl CollectConfig {
                 .map(|value| NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d"))
                 .transpose()
                 .with_context(|| format!("{PREFIX}_CHANGED_SINCE must be a YYYY-MM-DD day"))?,
+            state_dir: optional_env_value(&format!("{PREFIX}_STATE_DIR"))?
+                .map(|value| PathBuf::from(value.trim())),
         })
         .and_then(|config| {
             ensure!(
                 !(config.live_write && config.changed_since.is_some()),
                 "a changed-since probe is never stored: unset {PREFIX}_LIVE_WRITE"
+            );
+            ensure!(
+                !(config.state_dir.is_some() && config.changed_since.is_some()),
+                "the daily run ({PREFIX}_STATE_DIR) picks its own window: unset {PREFIX}_CHANGED_SINCE"
             );
             Ok(config)
         })
@@ -240,88 +286,112 @@ pub(crate) const TABLE_FILE_ID: &str = "regcode";
 /// The provider file id of a changed-since probe: never a Bronze object, named apart from the table.
 pub(crate) const PROBE_FILE_ID: &str = "regcode-probe";
 
-/// GET the form page for its session cookie, then POST the table form with it.
-async fn fetch_table(
-    contract: &SourceContract,
-    config: &CollectConfig,
-    form: &[(String, String)],
-) -> anyhow::Result<Fetched> {
-    let table = &contract.full_table;
-    let warmup = table.warmup_path.as_deref().unwrap_or(&table.path);
-    let http = reqwest::Client::builder()
-        .user_agent(contract.user_agent.clone())
-        .timeout(Duration::from_secs(contract.request_timeout_seconds))
-        .build()
-        .context("failed to build the code.go.kr HTTP client")?;
-    let url = |path: &str| format!("{}{path}", config.base_uri);
+/// One visit to the site: the form page for its session cookie, then the table forms posted with it,
+/// each request the contract's spacing after the one before.
+struct Session<'a> {
+    contract: &'a SourceContract,
+    config: &'a CollectConfig,
+    http: reqwest::Client,
+    cookie: String,
+    requests: usize,
+}
 
-    config.request_spacing.wait_before_request(0).await;
-    let response = http
-        .get(url(warmup))
-        .send()
-        .await
-        .with_context(|| format!("failed to open {warmup}"))?;
-    ensure!(
-        response.status().is_success(),
-        "code.go.kr {warmup} returned HTTP {}",
-        response.status()
-    );
-    let cookie = response
-        .headers()
-        .get_all(SET_COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .filter_map(|value| value.split(';').next())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .collect::<Vec<_>>()
-        .join("; ");
-
-    config.request_spacing.wait_before_request(1).await;
-    let mut request = http
-        .post(url(&table.path))
-        .header(REFERER, url(warmup))
-        .form(form);
-    if !cookie.is_empty() {
-        request = request.header(COOKIE, cookie);
+impl<'a> Session<'a> {
+    /// GETs the form page for its session cookie.
+    async fn open(contract: &'a SourceContract, config: &'a CollectConfig) -> anyhow::Result<Self> {
+        let table = &contract.full_table;
+        let warmup = table.warmup_path.as_deref().unwrap_or(&table.path);
+        let http = reqwest::Client::builder()
+            .user_agent(contract.user_agent.clone())
+            .timeout(Duration::from_secs(contract.request_timeout_seconds))
+            .build()
+            .context("failed to build the code.go.kr HTTP client")?;
+        config.request_spacing.wait_before_request(0).await;
+        let response = http
+            .get(format!("{}{warmup}", config.base_uri))
+            .send()
+            .await
+            .with_context(|| format!("failed to open {warmup}"))?;
+        ensure!(
+            response.status().is_success(),
+            "code.go.kr {warmup} returned HTTP {}",
+            response.status()
+        );
+        let cookie = response
+            .headers()
+            .get_all(SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .filter_map(|value| value.split(';').next())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .collect::<Vec<_>>()
+            .join("; ");
+        Ok(Self {
+            contract,
+            config,
+            http,
+            cookie,
+            requests: 1,
+        })
     }
-    let response = request
-        .send()
-        .await
-        .with_context(|| format!("failed to POST {}", table.path))?;
-    ensure!(
-        response.status().is_success(),
-        "code.go.kr {} returned HTTP {}",
-        table.path,
-        response.status()
-    );
-    let content_type = response
-        .headers()
-        .get(CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("application/octet-stream")
-        .to_owned();
-    let bytes = response
-        .bytes()
-        .await
-        .with_context(|| format!("failed to read the body of {}", table.path))?
-        .to_vec();
-    ensure!(
-        !bytes.is_empty(),
-        "code.go.kr {} answered with an empty body",
-        table.path
-    );
-    let id = if config.changed_since.is_some() {
-        PROBE_FILE_ID
-    } else {
-        TABLE_FILE_ID
-    };
-    Ok(Fetched {
-        provider_file_name: format!("{id}.html"),
-        provider_file_id: id.to_owned(),
-        content_type,
-        bytes,
-    })
+
+    /// POSTs the table form: the full table, or (`changed_since`) the probe for that window.
+    async fn post(&mut self, changed_since: Option<NaiveDate>) -> anyhow::Result<Fetched> {
+        let table = &self.contract.full_table;
+        let warmup = table.warmup_path.as_deref().unwrap_or(&table.path);
+        let form = request_form(table, changed_since)?;
+        self.config
+            .request_spacing
+            .wait_before_request(self.requests)
+            .await;
+        self.requests += 1;
+        let mut request = self
+            .http
+            .post(format!("{}{}", self.config.base_uri, table.path))
+            .header(REFERER, format!("{}{warmup}", self.config.base_uri))
+            .form(&form);
+        if !self.cookie.is_empty() {
+            request = request.header(COOKIE, self.cookie.clone());
+        }
+        let response = request
+            .send()
+            .await
+            .with_context(|| format!("failed to POST {}", table.path))?;
+        ensure!(
+            response.status().is_success(),
+            "code.go.kr {} returned HTTP {}",
+            table.path,
+            response.status()
+        );
+        let content_type = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_owned();
+        let bytes = response
+            .bytes()
+            .await
+            .with_context(|| format!("failed to read the body of {}", table.path))?
+            .to_vec();
+        ensure!(
+            !bytes.is_empty(),
+            "code.go.kr {} answered with an empty body",
+            table.path
+        );
+        let id = if changed_since.is_some() {
+            PROBE_FILE_ID
+        } else {
+            TABLE_FILE_ID
+        };
+        Ok(Fetched {
+            provider_file_name: format!("{id}.html"),
+            provider_file_id: id.to_owned(),
+            content_type,
+            bytes,
+        })
+    }
 }
 
 /// The landed (or, in a dry run, planned) object, as the manifest names it.
@@ -573,6 +643,8 @@ fn manifest_json(
         })],
     })
 }
+
+mod daily;
 
 #[cfg(test)]
 mod tests;

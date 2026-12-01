@@ -36,7 +36,8 @@ class StewardCommand(unittest.TestCase):
         base = root / "opt/foundation-platform"
         release = base / "releases" / RELEASE_ID
         (release / "scripts/ops").mkdir(parents=True)
-        for name in ("legal-dong-code-collect.sh", "admitted-writer-runtime.sh", "job-journal.sh", "database-url.sh"):
+        for name in ("legal-dong-code-collect.sh", "admitted-writer-runtime.sh", "job-journal.sh", "database-url.sh",
+                     "collector-state-publish.sh"):
             (release / "scripts/ops" / name).write_bytes((PLATFORM / "scripts/ops" / name).read_bytes())
             (release / "scripts/ops" / name).chmod(0o755)
         shutil.copytree(PLATFORM / JOBS, release / JOBS, ignore=shutil.ignore_patterns("__pycache__"))
@@ -175,6 +176,9 @@ class DailyCollection(unittest.TestCase):
         self.assertGreaterEqual(accepted["checked_at_utc"], anchored["checked_at_utc"], "the hub's freshness check still sees it")
         self.assertEqual((accepted["confirmed_by"], accepted["probe"]), ("probe", anchored["probe"]))
         self.assertEqual(list((self.state / "runs").glob("*/probe")), [], "the probe's copy is not kept")
+        # What the AWS lane starts from (collect-code-go-kr-legal-dong's ..._STATE_DIR): accepted.json alone.
+        self.assertEqual([p.name for p in (self.state / "collector").iterdir()], ["accepted.json"])
+        self.assertEqual(json.loads((self.state / "collector" / "accepted.json").read_text()), accepted)
 
         # A code the site dates inside the window: the table is fetched, stored and the window re-anchored.
         self.assertEqual(self.collect(self.min_rows + 1), ("foundation-job-outcome changed", ["probe", "dry", "live"]))

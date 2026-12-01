@@ -225,6 +225,7 @@ async fn a_table_is_committed_once_and_a_local_copy_kept() -> anyhow::Result<()>
         live_write: true,
         output_dir: root.join("out"),
         changed_since: None,
+        state_dir: None,
     };
     let fetched = table(b"<table><tr><td>synthetic</td></tr></table>");
     let storage = FileObjectStorage::new(root.join("bronze"))?;
