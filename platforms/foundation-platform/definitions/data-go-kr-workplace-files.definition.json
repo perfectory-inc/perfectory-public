@@ -58,6 +58,7 @@
         ],
         "deadline": null,
         "measured_run_seconds": null,
+        "unmeasured_reason": "Off here since 2026-12-01 (root ADR-0616 §7 overlap, W101c): its AWS lane runs it, with no time number of its own (root ADR-0623 §3), and its runs are measured there (the run's foundation-run-usage line: 5.3 s, 28 MiB a run with no new edition, 544 s for the 2.0 GB one of 2026-11-27); the host's runs were never recorded here as measured.",
         "first_run": {
           "estimate_seconds": 1500,
           "estimated_from": "computed from the 2026-11-22 measurement and the file collector's own: 21 files of at most 121 MB (the current one and 20 earlier months, 2.5 GB at the most), each downloaded at about 6 MB/s (the 349 MB 상가 zip in 59 s, ADR-0401) and written to Bronze at about the same, plus two requests' 5 s spacing each: about 21 x 50 s = 1,050 s, rounded up to 1,500 s"
@@ -106,6 +107,7 @@
         ],
         "deadline": null,
         "measured_run_seconds": null,
+        "unmeasured_reason": "Off here since 2026-12-01 (root ADR-0616 §7 overlap, W101c): its AWS lane runs it, with no time number of its own (root ADR-0623 §3), and its runs are measured there (the run's foundation-run-usage line: 5.3 s, 28 MiB a run with no new edition, 544 s for the 2.0 GB one of 2026-11-27); the host's runs were never recorded here as measured.",
         "first_run": {
           "estimate_seconds": 900,
           "estimated_from": "computed from the 2026-11-22 measurement and the file collector's own: the current 134 MB zip and four earlier editions (at most the four largest, 1,614 MB together), each downloaded at about 6 MB/s (the 349 MB 상가 zip in 59 s, ADR-0401) and written to Bronze at about the same: at most about 1,750 MB x 2 / 6 MB/s = 583 s plus the spacing, rounded up to 900 s"
