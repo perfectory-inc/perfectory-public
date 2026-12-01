@@ -125,52 +125,89 @@ class DataGoKrFileDataCommand(unittest.TestCase):
             "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT": "https://r2.invalid",
         }
 
-    def run_job(self, env=None):
-        return subprocess.run(["bash", str(self.script)], env=env or self.env, capture_output=True, text=True, timeout=120)
+    def run_job(self, step, env=None):
+        return subprocess.run(["bash", str(self.script), step], env=env or self.env, capture_output=True, text=True,
+                              timeout=120, check=False)
+
+    def test_without_a_step_nothing_runs(self):
+        refused = subprocess.run(["bash", str(self.script)], env=self.env, capture_output=True, text=True, timeout=120,
+                                 check=False)
+        self.assertEqual(refused.returncode, 64, refused.stderr)
+        self.assertFalse((self.fake / "calls.log").exists())
 
     def test_every_file_is_asked_every_table_planned_and_the_load_follows_code_changes_even_when_nothing_is_owed(self):
+        # W109g split the cycle: `collect` is the job data_go_kr_file_data_collect, `load` the job data_go_kr_file_data.
         files = json.loads(CONTRACT.read_text(encoding="utf-8"))["files"]
-        same = self.run_job()
-        self.assertEqual(same.returncode, 0, same.stderr + same.stdout)
-        self.assertEqual(same.stdout.splitlines()[-1], "foundation-job-outcome unchanged")
+        collected = self.run_job("collect")
+        self.assertEqual(collected.returncode, 0, collected.stderr + collected.stdout)
+        self.assertEqual(collected.stdout.splitlines()[-1], "foundation-job-outcome unchanged")
         calls = (self.fake / "calls.log").read_text().splitlines()
+        self.assertEqual(len(calls), 1, "the collection plans and loads nothing")
         command, datasets = calls[0].split(" ")
         expected = [slug for slug, entry in files.items() if "own_job" not in entry]
         self.assertNotIn("registered_factory", expected)
         self.assertNotIn("pension_workplace", expected, "its own job collects it (root ADR-0604)")
         self.assertEqual((command, datasets.split(",")), ("collect-data-go-kr-file-data", expected))
-        self.assertEqual([c.split(" ")[1] for c in calls[1:-1]], ["silver." + slug for slug in expected])
+        loaded = self.run_job("load")
+        self.assertEqual(loaded.returncode, 0, loaded.stderr + loaded.stdout)
+        self.assertEqual(loaded.stdout.splitlines()[-1], "foundation-job-outcome unchanged")
+        calls = (self.fake / "calls.log").read_text().splitlines()[1:]
+        self.assertNotIn("collect-data-go-kr-file-data", [c.split(" ")[0] for c in calls], "the load asks no portal")
+        self.assertEqual([c.split(" ")[1] for c in calls[:-1]], ["silver." + slug for slug in expected])
         self.assertEqual(calls[-1].split(" ")[0], "load-data-go-kr-file-data-silver")
         plans = (self.fake / "load.log").read_text(encoding="utf-8").splitlines()[-1].split()
         self.assertEqual(plans, sorted(expected), "one load over every table's plan, for the code-change follow-up too")
         self.assertFalse((self.fake / "docker.log").exists(), "the load starts no container")
         self.assertEqual(sorted(self.state.rglob("*.csv")), [])
 
-    def test_a_landed_owed_or_followed_run_is_a_change(self):
-        for env in ({"FAKE_LANDED": "airport"}, {"FAKE_OWED": "silver.port"}, {"FAKE_APPENDED": "3"}):
-            with self.subTest(env):
-                result = self.run_job({**self.env, **env})
+    def test_a_landed_collection_and_an_owed_or_followed_load_are_changes(self):
+        for step, env in (("collect", {"FAKE_LANDED": "airport"}), ("load", {"FAKE_OWED": "silver.port"}),
+                          ("load", {"FAKE_APPENDED": "3"})):
+            with self.subTest(step=step, env=env):
+                result = self.run_job(step, {**self.env, **env})
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
                 self.assertEqual(result.stdout.splitlines()[-1], "foundation-job-outcome changed")
         self.assertIn("landed=[airport]", (self.state / "journal.log").read_text(encoding="utf-8"))
         self.assertEqual(sorted(self.state.rglob("*.csv")), [])
 
-    def test_a_failed_collection_or_load_fails_the_run_and_leaves_no_copy(self):
-        for env in ({"FAKE_LANDED": "airport", "FAKE_FAIL": "1"}, {"FAKE_OWED": "silver.port", "FAKE_LOAD_FAIL": "1"}):
-            with self.subTest(env):
-                failed = self.run_job({**self.env, **env})
+    def test_a_failed_collection_or_load_fails_its_run_and_leaves_no_copy(self):
+        for step, env in (("collect", {"FAKE_LANDED": "airport", "FAKE_FAIL": "1"}),
+                          ("load", {"FAKE_OWED": "silver.port", "FAKE_LOAD_FAIL": "1"})):
+            with self.subTest(step=step, env=env):
+                failed = self.run_job(step, {**self.env, **env})
                 self.assertNotEqual(failed.returncode, 0)
                 self.assertNotIn("foundation-job-outcome", failed.stdout)
                 self.assertIn("FAILED", (self.state / "journal.log").read_text(encoding="utf-8"))
                 self.assertEqual(sorted(self.state.rglob("*.csv")), [])
 
-    def test_one_files_failed_collection_still_loads_what_landed_then_fails(self):
-        failed = self.run_job({**self.env, "FAKE_LANDED": "airport", "FAKE_FAIL": "1"})
+    def test_one_files_failed_collection_names_it_and_the_load_still_loads_what_landed(self):
+        failed = self.run_job("collect", {**self.env, "FAKE_LANDED": "airport", "FAKE_FAIL": "1"})
         self.assertNotEqual(failed.returncode, 0)
-        self.assertTrue((self.fake / "load.log").exists(), "the files that landed are loaded")
         journal = (self.state / "journal.log").read_text(encoding="utf-8")
         self.assertIn("COLLECT FAILED", journal)
         self.assertIn("school_location: SERVICE_KEY_IS_NOT_REGISTERED_ERROR", journal)
+        self.assertFalse((self.fake / "load.log").exists(), "the collection loads nothing")
+        loaded = self.run_job("load", {**self.env, "FAKE_OWED": "silver.airport"})
+        self.assertEqual(loaded.returncode, 0, loaded.stderr + loaded.stdout)
+        self.assertTrue((self.fake / "load.log").exists(), "the files that landed are loaded by the load job")
+
+    def test_every_registered_job_of_this_script_ends_with_one_outcome_line(self):
+        # Root ADR-0260: a run without the line is failed. W109g split the cycle: one job runs `collect`, the other
+        # `load`, each read from its unit, and each run ends with the line exactly once.
+        programs = {}
+        for spec in job_specs.load_specs():
+            unit = job_specs.service_unit_text(spec.systemd_service)
+            for line in unit.splitlines():
+                if line.startswith("ExecStart=") and "/scripts/ops/data-go-kr-file-data-cycle.sh " in line:
+                    programs[spec.job_id] = line.split("data-go-kr-file-data-cycle.sh ", 1)[1].split()
+        self.assertEqual(sorted(programs.values()), [["collect"], ["load"]])
+        for job_id, args in programs.items():
+            with self.subTest(job_id):
+                result = self.run_job(*args)
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                lines = [line for line in result.stdout.splitlines() if line.startswith("foundation-job-outcome ")]
+                self.assertEqual(len(lines), 1, result.stdout)
+                self.assertEqual(result.stdout.splitlines()[-1], lines[0])
 
     def test_a_missing_variable_stops_the_run_before_anything_reaches_the_portal(self):
         self.assertLessEqual(set(REQUIRED), set(NEEDS))
@@ -178,7 +215,7 @@ class DataGoKrFileDataCommand(unittest.TestCase):
             with self.subTest(name):
                 env = dict(self.env)
                 del env[name]
-                result = self.run_job(env)
+                result = self.run_job("collect", env)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(name, result.stderr)
                 self.assertFalse((self.fake / "calls.log").exists())

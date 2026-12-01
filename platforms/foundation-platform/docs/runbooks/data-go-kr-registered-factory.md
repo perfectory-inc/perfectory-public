@@ -14,8 +14,10 @@ last_reviewed: 2026-11-22
 
 ## 흐름
 
-작업 `registered_factory`(하루 한 번) → `foundation-registered-factory.service` →
-`scripts/ops/registered-factory-cycle.sh`:
+작업 둘이 한 스크립트 `scripts/ops/registered-factory-cycle.sh` 를 단계 인자로 돌린다(W109g, 뿌리 전환 PR-A): 수집 작업
+`registered_factory_collect`(하루 한 번, `foundation-registered-factory-collect.service`, `collect`: 아래 1)과 그 AWS 레인
+(같은 id, 곁에서 겹쳐 Bronze 만, 호스트 수집이 실행마다 R2 에 게시한 상태에서 시작), 그리고 적재 작업 `registered_factory`
+(`foundation-registered-factory.service`, `load`: 아래 2-3, 수집의 Bronze 로 시작):
 
 1. `collect-data-go-kr-file-data`(`..._DATASETS=registered_factory`): 포털 메타데이터를 한 번 묻는다. 파일 id(`atchFileId`)가
    `collector/registered_factory/accepted.json` 의 것과 같으면 받지 않는다. 다르면 zip 을 받아 Bronze 에 남긴다.
@@ -68,8 +70,10 @@ last_reviewed: 2026-11-22
 
 ## 기타 공공 일괄 파일 (루트 ADR-0401)
 
-작업 `data_go_kr_file_data`(하루 한 번 11:40 UTC, 90분) → `foundation-data-go-kr-file-data.service` →
-`scripts/ops/data-go-kr-file-data-cycle.sh`:
+작업 둘이 한 스크립트 `scripts/ops/data-go-kr-file-data-cycle.sh` 를 단계 인자로 돌린다(W109g): 수집 작업
+`data_go_kr_file_data_collect`(하루 한 번 11:40 UTC, `foundation-data-go-kr-file-data-collect.service`, `collect`: 아래 1)과
+그 AWS 겹침 레인(같은 id), 적재 작업 `data_go_kr_file_data`(`foundation-data-go-kr-file-data.service`, `load`: 아래 2-3).
+적재 둘은 호스트 범위 collection 에서 derived 라 뿌리 전환(PR-B)이 AWS 로 옮길 때까지 호스트에서 돌지 않는다:
 
 1. `collect-data-go-kr-file-data`: 계약의 파일 가운데 등록공장을 뺀 전부. 파일마다 메타데이터를 한 번 묻고 새 파일 id 일
    때만 받아 그 원천의 Bronze(`bronze/source=datagokr__<dataset_slug>/`)에 남긴다.

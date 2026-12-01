@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# 한국산업단지공단 전국등록공장현황 (data.go.kr 15105482) — 수집과 Silver 적재 (root ADR-0280 §4). 등록된 작업
-# registered_factory 가 하루 한 번 돌린다. 공급자는 해마다 한 번쯤 새 판을 올린다.
+# 한국산업단지공단 전국등록공장현황 (data.go.kr 15105482) — 수집과 Silver 적재 (root ADR-0280 §4). 단계 인자 하나로
+# 두 작업이 돌린다(W109g, 뿌리 전환 PR-A): `collect` 는 작업 registered_factory_collect(1, 그 AWS 레인이 곁에서 겹쳐
+# 돈다), `load` 는 작업 registered_factory(2-3, 수집 뒤 그 입력으로). 공급자는 해마다 한 번쯤 새 판을 올린다.
 #
 #   1. 수집 — collect-data-go-kr-file-data 가 계약의 registered_factory 파일 하나만 맡아 포털의 메타데이터를 한 번
 #             묻고, 마지막으로 받은 것과 다른 파일일 때만 zip 을 받아 Bronze 에 남긴다(data-go-kr-file-data.contract.json,
@@ -17,9 +18,20 @@
 # 실패하든 지운다.
 set -Eeuo pipefail
 shopt -s inherit_errexit
+step="${1:-}"
+case "${step}" in
+  collect | load) ;;
+  *)
+    echo "registered-factory: usage: $0 collect|load" >&2
+    exit 64 # EX_USAGE
+    ;;
+esac
 source "$(dirname "${BASH_SOURCE[0]}")/admitted-writer-runtime.sh" --current
 source "$(dirname "${BASH_SOURCE[0]}")/database-url.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/job-journal.sh"
+# The collection's AWS lane runs in overlap (config/aws-platform.contract.json collect.lanes, W109g): it starts from
+# the state this copy writes after each collection.
+source "$(dirname "${BASH_SOURCE[0]}")/collector-state-publish.sh"
 
 required_env=(
   FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT
@@ -50,15 +62,28 @@ plan_dir="${LAKEHOUSE_STATE_ROOT}/runs/${run_id}/plan"
 mkdir -p "${work}/collect" "${STATE_ROOT}/collector"
 run_log="${work}/run.log"
 trap 'job_journal "${journal}" "registered-factory FAILED at line ${LINENO} run=${run_id}" >&2; tail -5 "${run_log}" >> "${journal}" 2>/dev/null || true; job_run_log_tail "${run_log}"' ERR
-trap 'rm -rf "${work}/collect" "${LAKEHOUSE_STATE_ROOT}/runs/${run_id}"' EXIT
+trap 'rm -rf "${work}/collect" "${LAKEHOUSE_STATE_ROOT}/runs/${run_id}"; [ "${step}" != collect ] || collector_state_publish registered_factory_collect "${STATE_ROOT}/collector" "${work}"' EXIT
 
-# 1. 수집. ADR-0401 이 수집기의 상태를 파일마다의 디렉터리로 옮겼다: 그 전의 상태를 한 번 옮겨, 받은 판을 다시 받지 않는다.
-if [ -f "${STATE_ROOT}/collector/accepted.json" ]; then
-  mkdir -p "${STATE_ROOT}/collector/registered_factory"
-  mv -n "${STATE_ROOT}/collector/accepted.json" "${STATE_ROOT}/collector/registered_factory/accepted.json"
+if [ "${step}" = collect ]; then
+  # 1. 수집. ADR-0401 이 수집기의 상태를 파일마다의 디렉터리로 옮겼다: 그 전의 상태를 한 번 옮겨, 받은 판을 다시 받지 않는다.
+  if [ -f "${STATE_ROOT}/collector/accepted.json" ]; then
+    mkdir -p "${STATE_ROOT}/collector/registered_factory"
+    mv -n "${STATE_ROOT}/collector/accepted.json" "${STATE_ROOT}/collector/registered_factory/accepted.json"
+  fi
+  env "${COLLECT}_OUTPUT_DIR=${work}/collect" "${COLLECT}_STATE_DIR=${STATE_ROOT}/collector" "${COLLECT}_LIVE_WRITE=1" \
+    "${COLLECT}_DATASETS=registered_factory" "${PUBLISHER_BIN}" collect-data-go-kr-file-data >> "${run_log}" 2>&1
+  landed=""
+  if [ -f "${work}/collect/manifest.json" ]; then
+    landed="$(python3 -I -c 'import json, sys; print(" ".join(f["dataset_slug"] for f in json.load(open(sys.argv[1], encoding="utf-8")).get("files", [])))' "${work}/collect/manifest.json")"
+  fi
+  job_journal "${journal}" "registered-factory collect ok run=${run_id} landed=[${landed}]"
+  if [ -n "${landed}" ]; then
+    printf 'foundation-job-outcome changed\n'
+  else
+    printf 'foundation-job-outcome unchanged\n'
+  fi
+  exit 0
 fi
-env "${COLLECT}_OUTPUT_DIR=${work}/collect" "${COLLECT}_STATE_DIR=${STATE_ROOT}/collector" "${COLLECT}_LIVE_WRITE=1" \
-  "${COLLECT}_DATASETS=registered_factory" "${PUBLISHER_BIN}" collect-data-go-kr-file-data >> "${run_log}" 2>&1
 
 # 2. 계획: R2 의 Bronze 와 표의 커밋 기록만 본다.
 read -r window_days max_objects slug < <(python3 -I -c '

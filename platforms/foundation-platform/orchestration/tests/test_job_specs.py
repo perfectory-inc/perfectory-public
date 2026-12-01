@@ -171,11 +171,14 @@ class TheHostScope(unittest.TestCase):
                 self.assertEqual(self.classes[job["id"]], "collection", job["id"])
         kept = {job_id for job_id, kind in self.classes.items() if kind in ("collection_support", "service")}
         # The coordinator's list of 2026-11-27: the Silver the collectors read their owed work from, the
-        # two jobs that land Bronze themselves, the reconciler that judges the collectors, the outbox and
-        # the audit chain.
+        # reconciler that judges the collectors, the outbox and the audit chain. The two cycles that landed Bronze
+        # themselves were split (W109g, root switch PR-A): their collections are collect jobs (collection, above), and
+        # their loads are derived like every other Silver load, until the root switch moves them to AWS.
         self.assertEqual(kept, {"court_auction_silver", "industrial_complex_notice_silver",
-                                "industrial_land_sale_notice_silver", "data_go_kr_file_data", "registered_factory",
+                                "industrial_land_sale_notice_silver",
                                 "asset_reconcile", "outbox_publish", "audit_digest", "audit_import"})
+        for collection in ("data_go_kr_file_data_collect", "registered_factory_collect"):
+            self.assertEqual(self.classes[collection], "collection", collection)
         self.assertEqual(self.classes["gold_panel_rebuild"], "derived")
         self.assertEqual(self.classes["silver_refresh_land_ownership"], "derived")
 
@@ -792,7 +795,9 @@ class EveryJobSaysItsOutcome(unittest.TestCase):
     # the one table gold_public_auction_rebuild runs). Each such program's own test runs every registered
     # job's arguments and reads the run's last line.
     RUN_FOR_EVERY_JOB = {"gold-panel-rebuild.sh": "test_gold_panel_rebuild.py",
-                         "by-pnu-serving-bake.sh": "test_by_pnu_serving_bake.py"}
+                         "by-pnu-serving-bake.sh": "test_by_pnu_serving_bake.py",
+                         "data-go-kr-file-data-cycle.sh": "test_data_go_kr_file_data_command.py",
+                         "registered-factory-cycle.sh": "test_registered_factory_command.py"}
 
     def test_a_program_jobs_run_in_several_modes_is_run_in_each(self):
         modes = {}

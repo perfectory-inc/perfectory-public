@@ -87,7 +87,8 @@ class RegisteredFactoryCommand(unittest.TestCase):
         base = root / "opt/foundation-platform"
         release = base / "releases" / RELEASE_ID
         (release / "scripts/ops").mkdir(parents=True)
-        for name in ("registered-factory-cycle.sh", "admitted-writer-runtime.sh", "job-journal.sh", "database-url.sh"):
+        for name in ("registered-factory-cycle.sh", "admitted-writer-runtime.sh", "job-journal.sh", "database-url.sh",
+                     "collector-state-publish.sh"):
             (release / "scripts/ops" / name).write_bytes((PLATFORM / "scripts/ops" / name).read_bytes())
             (release / "scripts/ops" / name).chmod(0o755)
         contracts = release / "infra/lakehouse/contracts"
@@ -119,19 +120,32 @@ class RegisteredFactoryCommand(unittest.TestCase):
             "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT": "https://r2.invalid",
         }
 
-    def run_job(self, env=None):
-        return subprocess.run(["bash", str(self.script)], env=env or self.env, capture_output=True, text=True, timeout=120)
+    def run_job(self, step, env=None):
+        # W109g split the cycle: `collect` is the job registered_factory_collect, `load` the job registered_factory.
+        return subprocess.run(["bash", str(self.script), step], env=env or self.env, capture_output=True, text=True,
+                              timeout=120, check=False)
+
+    def test_without_a_step_nothing_runs(self):
+        refused = subprocess.run(["bash", str(self.script)], env=self.env, capture_output=True, text=True, timeout=120,
+                                 check=False)
+        self.assertEqual(refused.returncode, 64, refused.stderr)
+        self.assertFalse((self.fake / "calls.log").exists())
 
     def copies(self):
         return sorted(self.state.rglob("*.zip"))
 
     def test_nothing_owed_ends_unchanged_without_a_load_and_an_owed_edition_loads_from_its_plan(self):
-        same = self.run_job()
+        collected = self.run_job("collect")
+        self.assertEqual(collected.returncode, 0, collected.stderr + collected.stdout)
+        self.assertEqual(collected.stdout.splitlines()[-1], "foundation-job-outcome unchanged")
+        self.assertEqual([line.split(" ")[0] for line in (self.fake / "calls.log").read_text().splitlines()],
+                         ["collect-data-go-kr-file-data"], "the collection plans and loads nothing")
+        same = self.run_job("load")
         self.assertEqual(same.returncode, 0, same.stderr + same.stdout)
         self.assertEqual(same.stdout.splitlines()[-1], "foundation-job-outcome unchanged")
         self.assertFalse((self.fake / "load.log").exists(), "no load when the table records every zip")
         self.env["FAKE_OWED"] = "1"
-        new = self.run_job()
+        new = self.run_job("load")
         self.assertEqual(new.returncode, 0, new.stderr + new.stdout)
         self.assertEqual(new.stdout.splitlines()[-1], "foundation-job-outcome changed")
         self.assertEqual((self.fake / "load.log").read_text(encoding="utf-8").splitlines(), ["plan"])
@@ -142,7 +156,7 @@ class RegisteredFactoryCommand(unittest.TestCase):
         old = self.state / "collector/accepted.json"
         old.parent.mkdir(parents=True)
         old.write_text('{"attach_file_id": "FILE_000000000000001"}')
-        result = self.run_job()
+        result = self.run_job("collect")
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         moved = self.state / "collector/registered_factory/accepted.json"
         self.assertEqual(json.loads(moved.read_text())["attach_file_id"], "FILE_000000000000001")
@@ -150,7 +164,7 @@ class RegisteredFactoryCommand(unittest.TestCase):
 
     def test_a_late_edition_is_loaded_and_fails_the_run(self):
         self.env.update(FAKE_OWED="1", FAKE_LATE="1")
-        result = self.run_job()
+        result = self.run_job("load")
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue((self.fake / "load.log").exists(), "the late edition is loaded")
         self.assertIn("LATE", (self.state / "journal.log").read_text(encoding="utf-8"))
@@ -159,10 +173,28 @@ class RegisteredFactoryCommand(unittest.TestCase):
     def test_a_failed_load_removes_its_copy_and_leaves_nothing_to_hand_on(self):
         # The zip has no commit record, so the next run's plan fetches it again from R2.
         self.env.update(FAKE_OWED="1", FAKE_LOAD_FAIL="1")
-        failed = self.run_job()
+        failed = self.run_job("load")
         self.assertNotEqual(failed.returncode, 0)
         self.assertEqual(self.copies(), [])
         self.assertFalse((self.state / "lakehouse/pending").exists())
+
+    def test_every_registered_job_of_this_script_ends_with_one_outcome_line(self):
+        # Root ADR-0260: a run without the line is failed. W109g split the cycle: one job runs `collect`, the other
+        # `load`, each read from its unit, and each run ends with the line exactly once.
+        programs = {}
+        for spec in job_specs.load_specs():
+            unit = job_specs.service_unit_text(spec.systemd_service)
+            for line in unit.splitlines():
+                if line.startswith("ExecStart=") and "/scripts/ops/registered-factory-cycle.sh " in line:
+                    programs[spec.job_id] = line.split("registered-factory-cycle.sh ", 1)[1].split()
+        self.assertEqual(sorted(programs.values()), [["collect"], ["load"]])
+        for job_id, args in programs.items():
+            with self.subTest(job_id):
+                result = self.run_job(*args)
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                lines = [line for line in result.stdout.splitlines() if line.startswith("foundation-job-outcome ")]
+                self.assertEqual(len(lines), 1, result.stdout)
+                self.assertEqual(result.stdout.splitlines()[-1], lines[0])
 
     def test_a_missing_variable_stops_the_run_before_anything_reaches_the_portal(self):
         self.assertLessEqual(set(REQUIRED), set(NEEDS))
@@ -170,7 +202,7 @@ class RegisteredFactoryCommand(unittest.TestCase):
             with self.subTest(name):
                 env = dict(self.env)
                 del env[name]
-                result = self.run_job(env)
+                result = self.run_job("collect", env)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(name, result.stderr)
                 self.assertFalse((self.fake / "calls.log").exists())

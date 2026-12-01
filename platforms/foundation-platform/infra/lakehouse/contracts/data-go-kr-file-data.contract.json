@@ -40,9 +40,19 @@
     "$comment": "Root ADR-0604. The dataset page's 주기성 과거 데이터 tab: a POST of the current edition's publicDataPk and publicDataDetailPk answers a table of the earlier editions, one row each with its own publicDataDetailPk (data-public-pk) and its registration day. The metadata ask above with that publicDataDetailPk names the edition's file (atchFileId), fetched like the current one. Measured 2026-11-22: 130 editions of 15083277 (data months 2015-12..2026-09, registered 2019-08-05..2026-09-23, 12,984,025,349 bytes) and 16 of 15002150 (registered 2019-06-07..2026-03-04, 2,756 MB), every metadata answer naming its file.",
     "path": "/tcs/dss/selectHistAndCsvData.do"
   },
+  "beat": {
+    "cron": "40 11 * * *",
+    "timezone": "UTC",
+    "reason": "The beat of the files that name no own_job, collected together (data_go_kr_file_data, its AWS lane in overlap beside the host job: root ADR-0616 §7, W109g root switch PR-A): once a day (root ADR-0623 §1) at 11:40 UTC, the hour the host job runs. Each run asks the portal's metadata once per file and lands a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json)."
+  },
   "files": {
     "registered_factory": {
       "own_job": "registered_factory",
+      "beat": {
+        "cron": "20 11 * * *",
+        "timezone": "UTC",
+        "reason": "Once a day (root ADR-0623 §1) at 11:20 UTC, the hour the host job runs: its AWS lane runs in overlap beside it (root ADR-0616 §7, W109g root switch PR-A) and asks the portal's metadata once, landing a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json)."
+      },
       "operation": "fileData15105482",
       "name_ko": "한국산업단지공단 전국등록공장현황",
       "institution_ko": "한국산업단지공단",

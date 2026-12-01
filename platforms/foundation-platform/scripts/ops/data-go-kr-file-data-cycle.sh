@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# data.go.kr 파일 데이터 — 기타 공공 일괄 파일 수집과 Silver 적재 (root ADR-0401). 등록된 작업
-# data_go_kr_file_data 가 하루 한 번 돌린다.
+# data.go.kr 파일 데이터 — 기타 공공 일괄 파일 수집과 Silver 적재 (root ADR-0401). 단계 인자 하나로 두 작업이 돌린다
+# (W109g, 뿌리 전환 PR-A): `collect` 는 작업 data_go_kr_file_data_collect(1, 그 AWS 레인이 곁에서 겹쳐 돈다),
+# `load` 는 작업 data_go_kr_file_data(2-3, 수집 뒤 그 입력으로).
 #
 #   1. 수집 — collect-data-go-kr-file-data 가 계약(data-go-kr-file-data.contract.json)의 파일 가운데 자기 작업(own_job)을
 #             적지 않은 전부를 맡는다(등록공장은 작업 registered_factory, 사업장 명부 둘은 root ADR-0604 의 작업). 파일마다 포털의 메타데이터를 한 번 묻고, 마지막으로
@@ -18,9 +19,20 @@
 # 알림이 간다(ADR-0122). 적재가 실패한 판은 표에 기록이 없어 다음 실행의 계획이 다시 받는다.
 set -Eeuo pipefail
 shopt -s inherit_errexit
+step="${1:-}"
+case "${step}" in
+  collect | load) ;;
+  *)
+    echo "data.go.kr file data: usage: $0 collect|load" >&2
+    exit 64 # EX_USAGE
+    ;;
+esac
 source "$(dirname "${BASH_SOURCE[0]}")/admitted-writer-runtime.sh" --current
 source "$(dirname "${BASH_SOURCE[0]}")/database-url.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/job-journal.sh"
+# The collection's AWS lane runs in overlap (config/aws-platform.contract.json collect.lanes, W109g): it starts from
+# the state this copy writes after each collection.
+source "$(dirname "${BASH_SOURCE[0]}")/collector-state-publish.sh"
 
 # 0. 부작용 전에 전부 확인한다(루트 ADR-0152).
 required_env=(
@@ -53,20 +65,35 @@ lake="${LAKEHOUSE_STATE_ROOT}/runs/${run_id}"
 mkdir -p "${work}/collect" "${STATE_ROOT}/collector" "${lake}"
 run_log="${work}/run.log"
 trap 'job_journal "${journal}" "data.go.kr file data FAILED at line ${LINENO} run=${run_id}" >&2; tail -5 "${run_log}" >> "${journal}" 2>/dev/null || true; job_run_log_tail "${run_log}"' ERR
-trap 'rm -rf "${work}/collect" "${lake}"' EXIT
+trap 'rm -rf "${work}/collect" "${lake}"; [ "${step}" != collect ] || collector_state_publish data_go_kr_file_data_collect "${STATE_ROOT}/collector" "${work}"' EXIT
 
-# 1. 수집 — 한 파일의 실패가 다른 파일의 적재를 막지 않는다: 수집기가 실패해도 받은 파일의 manifest 는 남으니
-#    계획·적재까지 하고, 끝에서 실패로 끝난다.
-datasets="$(python3 -I -c '
+if [ "${step}" = collect ]; then
+  # 1. 수집 — 파일마다 따로 커밋한다: 한 파일이 실패해도 받은 파일은 Bronze 에 남아 적재 작업이 싣고, run 은
+  #    끝에서 실패로 끝난다.
+  datasets="$(python3 -I -c '
 import json, sys
 files = json.load(open(sys.argv[1], encoding="utf-8"))["files"]
 print(",".join(slug for slug, f in files.items() if "own_job" not in f))
 ' "${CONTRACT}")"
-env "${COLLECT}_OUTPUT_DIR=${work}/collect" "${COLLECT}_STATE_DIR=${STATE_ROOT}/collector" "${COLLECT}_LIVE_WRITE=1" \
-  "${COLLECT}_DATASETS=${datasets}" "${PUBLISHER_BIN}" collect-data-go-kr-file-data >> "${run_log}" 2>&1 || collect_status=$?
-collect_status="${collect_status:-0}"
-[ -f "${work}/collect/manifest.json" ] || exit "${collect_status}" # 설정 거부: 아무것도 받지 않았다
-landed="$(python3 -I -c 'import json, sys; print(" ".join(f["dataset_slug"] for f in json.load(open(sys.argv[1], encoding="utf-8"))["files"]))' "${work}/collect/manifest.json")"
+  env "${COLLECT}_OUTPUT_DIR=${work}/collect" "${COLLECT}_STATE_DIR=${STATE_ROOT}/collector" "${COLLECT}_LIVE_WRITE=1" \
+    "${COLLECT}_DATASETS=${datasets}" "${PUBLISHER_BIN}" collect-data-go-kr-file-data >> "${run_log}" 2>&1 || collect_status=$?
+  collect_status="${collect_status:-0}"
+  [ -f "${work}/collect/manifest.json" ] || exit "${collect_status}" # 설정 거부: 아무것도 받지 않았다
+  landed="$(python3 -I -c 'import json, sys; print(" ".join(f["dataset_slug"] for f in json.load(open(sys.argv[1], encoding="utf-8"))["files"]))' "${work}/collect/manifest.json")"
+  if [ "${collect_status}" != 0 ]; then
+    failed="$(python3 -I -c 'import json, sys; print("; ".join(json.load(open(sys.argv[1], encoding="utf-8"))["failed"]))' "${work}/collect/manifest.json")"
+    job_journal "${journal}" "data.go.kr file data COLLECT FAILED run=${run_id}: ${failed}; the files that landed are in Bronze for the load" >&2
+    echo "data.go.kr file data: collection failed for ${failed}" >&2
+    exit 1
+  fi
+  job_journal "${journal}" "data.go.kr file data collect ok run=${run_id} landed=[${landed}]"
+  if [ -n "${landed}" ]; then
+    printf 'foundation-job-outcome changed\n'
+  else
+    printf 'foundation-job-outcome unchanged\n'
+  fi
+  exit 0
+fi
 
 # 2. 계획: 표마다, R2 의 Bronze 와 표의 커밋 기록만 본다.
 mapfile -t loads < <(python3 -I -c '
@@ -108,19 +135,13 @@ late="$(python3 -I -c '
 import json, sys
 print(sum(len(json.load(open(p, encoding="utf-8")).get("selection", {}).get("late", [])) for p in sys.argv[1:]))
 ' "${lake}"/plans/*/plan.json)"
-if [ "${collect_status}" != 0 ]; then
-  failed="$(python3 -I -c 'import json, sys; print("; ".join(json.load(open(sys.argv[1], encoding="utf-8"))["failed"]))' "${work}/collect/manifest.json")"
-  job_journal "${journal}" "data.go.kr file data COLLECT FAILED run=${run_id}: ${failed}; the files that landed were loaded ${summary}" >&2
-  echo "data.go.kr file data: collection failed for ${failed}" >&2
-  exit 1
-fi
 if [ "${late}" != 0 ]; then
   job_journal "${journal}" "data.go.kr file data LATE run=${run_id}: loaded ${late} file(s) older than the window that no load had recorded ${summary}" >&2
   echo "data.go.kr file data: ${late} edition(s) waited past the window unloaded; they are loaded now, and this run fails so the gap is seen" >&2
   exit 1
 fi
-job_journal "${journal}" "data.go.kr file data ok run=${run_id} landed=[${landed}] owed=${owed_total} appended=${appended} ${summary}"
-if [ -n "${landed}" ] || [ "${owed_total}" != 0 ] || [ "${appended}" != 0 ]; then
+job_journal "${journal}" "data.go.kr file data load ok run=${run_id} owed=${owed_total} appended=${appended} ${summary}"
+if [ "${owed_total}" != 0 ] || [ "${appended}" != 0 ]; then
   printf 'foundation-job-outcome changed\n'
 else
   printf 'foundation-job-outcome unchanged\n'
