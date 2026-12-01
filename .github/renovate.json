@@ -5,6 +5,7 @@
     "Version pins live in tools/technology-versions.contract.json (root ADR-0097): the custom managers below update the contract in the same branch as every file that copies a pin, so the version guards see one value.",
     "Patch and digest updates and lockfile maintenance open ready pull requests with GitHub's auto-merge on, which adds them to the merge queue once CI is green (root ADR-0585); minor and major (non-security) updates open as drafts for a person to review.",
     "Security (vulnerability) updates automerge once CI is green, even a major: the vulnerability risk outweighs the regression risk and CI is the gate (ADR-0302 amends ADR-0097 for security only).",
+    "Renovate fixes the advisories of direct dependencies only; a transitive one is fixed by the weekly lockfile maintenance (root ADR-0628). It has no PR limit of its own: the open draft minor PRs held the repository's limits every Monday, so it never opened (2026-12-01, seven transitive advisories). The dashboard's lock file maintenance checkbox runs it at once.",
     "The dependency dashboard is one issue listing pending, blocked and rate-limited updates, with the manual-run checkbox (root ADR-0568 8).",
     "Python pins are the uv-compiled requirements.txt files (their header names the uv pip compile command): the pip-compile manager moves the direct pins of the requirements.in beside each and regenerates the hashed file, so security fixes reach them too."
   ],
@@ -28,7 +29,10 @@
   "lockFileMaintenance": {
     "enabled": true,
     "automerge": true,
-    "schedule": ["before 9am on monday"]
+    "schedule": ["before 9am on monday"],
+    "prConcurrentLimit": 0,
+    "branchConcurrentLimit": 0,
+    "prHourlyLimit": 0
   },
   "enabledManagers": ["cargo", "npm", "github-actions", "custom.regex", "pip-compile"],
   "pip-compile": {

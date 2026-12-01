@@ -20,8 +20,8 @@
 - security: the repository's open security advisories (root ADR-0278), for foundation-api's
   /metrics and so Alertmanager and #alerts: the open Dependabot alerts (with the host's one
   read-only token), and the advisories the OSV and Cargo ratchets name in their `advisory`
-  annotations (anonymous; a run already read is not read again): main's newest run of any event,
-  and newer pull request or merge-queue runs whose change touches no lockfile (root ADR-0388). Each source records
+  annotations (anonymous; a run already read is not read again): main's newest run that scanned the
+  whole tree, the nightly or a manual one (root ADR-0628; the other runs judge only their change). Each source records
   whether it could be read, with a fixed reason when not. This part is not on the console's panel.
 - main: whether main is red (root ADR-0554), for foundation-api's /metrics and so Alertmanager and
   #alerts: main-health.yml decides every 10 minutes from the runs GitHub already made, and its newest
@@ -78,22 +78,19 @@ SECURITY_TOKEN_ENV = "FOUNDATION_PLATFORM_SECURITY_ALERTS_GITHUB_TOKEN"
 RATCHETS = {"osv-ratchet": "monorepo-guard.yml", "cargo-advisories": "dependency-advisories.yml"}
 ADVISORY_TITLE = "advisory"
 ADVISORY_MESSAGE = re.compile(r"(\S+) (\S+)")
-# Main's verdict is its newest completed run of any of these (root ADR-0388), not only the daily
-# one: 2026-10-30 an advisory published at 23:09Z was refused by a pull request at 23:16Z and by
-# main's push at 23:24Z, while the next scheduled run started at 00:48Z.
+# Main's verdict is its newest completed run that scanned the whole tree: the nightly or a manual run
+# (root ADR-0628, which replaces root ADR-0388's "any event"). A pull request, a merge group and a push to
+# main judge only the advisories their own change brings (root ADR-0414), so their runs say nothing about
+# what main is exposed to: a green push no longer means main has no advisory.
+WHOLE_TREE_EVENTS = ("schedule", "workflow_dispatch")
+# The runs on main itself whose report job (main health, repository drift) is read below.
 MAIN_EVENTS = ("schedule", "push", "workflow_dispatch")
-# A pull request's or merge group's run reads main's lockfiles too: its refusal is main's when the
-# change touches no lockfile. Only the gates that run on changes are asked.
-CHANGE_EVENTS = ("pull_request", "merge_group")
-GATES_CHANGES = {"monorepo-guard.yml"}
-LOCKFILES = {"Cargo.lock", "pnpm-lock.yaml"}
-QUEUE_BRANCH = re.compile(r"gh-readonly-queue/[^/]+/pr-(\d+)-")
-# Main runs looked at for a known verdict before the last one known stands.
+# Runs of each event looked at for a known verdict before the last one known stands.
 MAIN_RUNS_READ = 3
-# The most one new run costs: its jobs, a failed job's annotations, its pull request's files.
-RUN_REQUESTS = 3
-# What a ratchet needs to start: its two run lists and one new run.
-SECURITY_REQUESTS = 2 + RUN_REQUESTS
+# The most one new run costs: its jobs and a failed job's annotations.
+RUN_REQUESTS = 2
+# What a ratchet needs to start: one run list per event and one new run.
+SECURITY_REQUESTS = len(WHOLE_TREE_EVENTS) + RUN_REQUESTS
 # The reports a GitHub job hands the host as its verdict (root ADR-0554 5, ADR-0570): the job passes
 # when there is nothing to say, or fails with a count annotation and one annotation per item (the
 # writers: scripts/ci/main_health.py, scripts/ci/repository_drift.py). A failed job without the count
@@ -315,25 +312,12 @@ def run_advisories(repository: str, run_id: int, link: str, ask=github) -> list[
     return list(findings.values())
 
 
-def changes_a_lockfile(repository: str, run: dict, ask=github) -> bool:
-    """Whether the change a pull request or merge-queue run tested touches a lockfile. Unknown is
-    yes, so a refusal that may be the change's own never pages as main's."""
-    queued = QUEUE_BRANCH.match(run.get("head_branch") or "")
-    numbers = [int(queued[1])] if queued else [pull["number"] for pull in run.get("pull_requests") or []]
-    if not numbers:
-        return True  # a fork's pull request: the runs API does not name it
-    files, _ = ask(f"/repos/{repository}/pulls/{numbers[0]}/files?per_page=100", None)
-    # shortcut: one page; a change of 100+ files counts as touching a lockfile rather than paging.
-    return len(files) >= 100 or any(pathlib.PurePosixPath(f["filename"]).name in LOCKFILES for f in files)
-
-
 def ratchet(repository: str, workflow: str, token: str | None, previous: dict | None, ask=github,
             remaining=lambda: API_RESERVE + RUN_REQUESTS) -> dict:
-    """The advisories main is exposed to by one ratchet (root ADR-0278, ADR-0388): those the newest
-    completed run on main whose verdict is known names, and those a newer failed pull request or
-    merge-queue run names when its change touches no lockfile. Read anonymously (the token reads
-    Dependabot alerts only); a run already read is not read again, and a run past the hour's budget
-    is read next hour."""
+    """The advisories main is exposed to by one ratchet (root ADR-0278, root ADR-0628): those the newest
+    completed whole-tree run on main (the nightly or a manual run) whose verdict is known names. Read
+    anonymously (the token reads Dependabot alerts only); a run already read is not read again, and a
+    run past the hour's budget is read next hour."""
     del token
     # A link that is the same every day: a run's own changes and would re-announce.
     link = f"https://github.com/{repository}/actions/workflows/{workflow}?query=branch%3Amain"
@@ -341,28 +325,27 @@ def ratchet(repository: str, workflow: str, token: str | None, previous: dict | 
              if previous and previous.get("readable") else {})
     verdicts = {}
 
-    def verdict(run: dict, of_change: bool) -> list[dict] | None:
-        """None while unknown: a run on main that failed without naming an advisory says nothing."""
+    def verdict(run: dict) -> list[dict] | None:
+        """None while unknown: a run that failed without naming an advisory says nothing."""
         if run["id"] in known:
             verdicts[run["id"]] = known[run["id"]]
         elif run["conclusion"] == "success":
             verdicts[run["id"]] = []
         elif remaining() >= API_RESERVE + RUN_REQUESTS:
-            found = run_advisories(repository, run["id"], link, ask)
-            if found and of_change and changes_a_lockfile(repository, run, ask):
-                found = []  # the change's own dependency: its pull request is already red
-            verdicts[run["id"]] = found if found or of_change else None
+            verdicts[run["id"]] = run_advisories(repository, run["id"], link, ask) or None
         return verdicts.get(run["id"])
 
-    listed, _ = ask(f"/repos/{repository}/actions/workflows/{workflow}/runs"
-                    "?branch=main&status=completed&per_page=10", None)
-    main_runs = [run for run in listed["workflow_runs"]
-                 if run.get("event") in MAIN_EVENTS and run.get("conclusion") in ("success", "failure")]
+    main_runs = []
+    for event in WHOLE_TREE_EVENTS:
+        listed, _ = ask(f"/repos/{repository}/actions/workflows/{workflow}/runs"
+                        f"?branch=main&event={event}&status=completed&per_page={MAIN_RUNS_READ}", None)
+        main_runs += [run for run in listed["workflow_runs"] if run.get("conclusion") in ("success", "failure")]
+    main_runs.sort(key=lambda run: run["created_at"], reverse=True)
     if not main_runs:
-        return source_error("no-run", f"{workflow} has no completed run on main")
+        return source_error("no-run", f"{workflow} has no completed nightly or manual run on main")
     base, findings = None, {}
     for run in main_runs[:MAIN_RUNS_READ]:
-        found = verdict(run, of_change=False)
+        found = verdict(run)
         if found is not None:
             base, findings = run, {(f["advisory"], f["package"]): f for f in found}
             break
@@ -370,13 +353,6 @@ def ratchet(repository: str, workflow: str, token: str | None, previous: dict | 
         if previous and previous.get("readable"):
             return previous  # main's newest runs failed before the ratchet spoke: what was known stands
         return source_error("no-verdict", f"{workflow}'s newest runs on main failed without naming an advisory")
-    if workflow in GATES_CHANGES:
-        failed, _ = ask(f"/repos/{repository}/actions/workflows/{workflow}/runs?status=failure&per_page=20", None)
-        for run in failed["workflow_runs"]:
-            # Only evidence newer than main's verdict: a later green run on main supersedes it.
-            if run.get("event") in CHANGE_EVENTS and run["created_at"] > base["created_at"]:
-                for finding in verdict(run, of_change=True) or []:
-                    findings.setdefault((finding["advisory"], finding["package"]), finding)
     return {"readable": True, "reason": None, "error": None, "findings": list(findings.values()),
             "run_id": base["id"], "verdicts": [{"run_id": run_id, "findings": found} for run_id, found in verdicts.items()]}
 

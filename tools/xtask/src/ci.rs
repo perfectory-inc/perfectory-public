@@ -6,13 +6,15 @@
 //! - `osv-gate [--report-path <path>] [repository]` scans every tracked `Cargo.lock` and `pnpm-lock.yaml`
 //!   with the pinned OSV-Scanner under the one allow list `osv-scanner.toml` (root ADR-0414): an advisory
 //!   it does not list, or one whose `ignoreUntil` has passed, fails. Threat model: honest-mistake
-//!   detection, not unpublished flaws or a compromised OSV. It speaks for main (push, schedule); a pull
-//!   request or a merge group is judged by OSV-Scanner's own PR mode instead (`scripts/ci/osv-scan.sh`,
-//!   root ADR-0414 revision 2026-11-25).
-//! - `cargo-deny <workspace> [--locked] [check flags]` runs `cargo-deny check` in that workspace. In a
-//!   pull request or a merge group it checks bans, licenses and sources only: cargo-deny has no mode
-//!   that tells the advisories a change brings from those already on main, so those are OSV-Scanner's
-//!   PR mode above (RustSec is in OSV) and the daily check's on main (root ADR-0271, ADR-0414).
+//!   detection, not unpublished flaws or a compromised OSV. It speaks for main's whole tree, so only the
+//!   runs that report (schedule, manual) call it; a pull request, a merge group and a push to main are
+//!   judged by OSV-Scanner's own PR mode instead (`scripts/ci/osv-scan.sh`, root ADR-0414 revision
+//!   2026-11-25, root ADR-0628).
+//! - `cargo-deny <workspace> [--locked] [check flags]` runs `cargo-deny check bans licenses sources` in
+//!   that workspace, in every event. cargo-deny cannot tell the advisories a change brings from those
+//!   already on main, so advisories have two homes and this is neither: what a change brings is
+//!   OSV-Scanner's PR mode above (RustSec is in OSV), what main has is the daily check
+//!   (`scripts/ci/cargo-advisories.sh`, root ADR-0271), which pages #alerts and decides no deploy.
 //! - `postgres-production-shape <database url> <base commit>` (root ADR-0259 §8): when the change touches
 //!   Foundation's migrations or this gate, a self-test (a planted nullable column applies onto seeded
 //!   rows, a planted required one fails), then the change's new migrations onto main's schema holding
@@ -212,14 +214,6 @@ for ids, package in seen:
     print(f'::error title=advisory::{ids} {package}')
 ";
 
-/// The base commit of a pull request or a merge group (`""` when the workflow gave none), or None
-/// for a run that speaks for main itself (push, schedule, manual), which judges everything.
-fn change_base() -> Option<String> {
-    let event = std::env::var("CHANGE_SCOPE_EVENT").unwrap_or_default();
-    matches!(event.as_str(), "pull_request" | "merge_group")
-        .then(|| std::env::var("CHANGE_SCOPE_BASE").unwrap_or_default())
-}
-
 /// The paths among `pathspecs` that differ between `base` and HEAD; fetches the base when a shallow
 /// checkout lacks it. An empty or all-zero base cannot be told apart and is an error.
 fn changed_paths(root: &Path, base: &str, pathspecs: &[&str]) -> Result<String, String> {
@@ -253,29 +247,21 @@ fn changed_paths(root: &Path, base: &str, pathspecs: &[&str]) -> Result<String, 
     )
 }
 
-/// What `cargo-deny check` judges of a pull request or a merge group.
-const ONLY_WHAT_A_CHANGE_BRINGS: [&str; 3] = ["bans", "licenses", "sources"];
+/// What `cargo-deny check` judges in an area's CI, in every event: everything but advisories
+/// (root ADR-0628). An advisory published today changes no commit; judged here it turned main's push
+/// runs red and the host refused every deploy (2026-12-01, RUSTSEC-2026-0620 in consoles/dawneer).
+const SECTIONS: [&str; 3] = ["bans", "licenses", "sources"];
 
 fn cargo_deny(root: &Path, workspace: &str, rest: &[String]) -> Result<(), String> {
     let (global, flags): (Vec<&String>, Vec<&String>) =
         rest.iter().partition(|arg| arg.as_str() == "--locked");
-    let sections: &[&str] = match change_base() {
-        None => &[],
-        Some(_) => {
-            println!(
-                "cargo-deny: a change is judged by bans, licenses and sources; the advisories it brings are \
-OSV-Scanner's PR mode's, those already on main the daily check's (root ADR-0414)"
-            );
-            &ONLY_WHAT_A_CHANGE_BRINGS
-        }
-    };
     succeed(
         Command::new("cargo-deny")
             .current_dir(root.join(workspace))
             .args(global)
             .arg("check")
             .args(flags)
-            .args(sections),
+            .args(SECTIONS),
         "cargo-deny check",
     )
 }
@@ -612,8 +598,12 @@ mod tests {
     }
 
     #[test]
-    fn a_change_is_judged_by_bans_licenses_and_sources() {
-        assert_eq!(ONLY_WHAT_A_CHANGE_BRINGS, ["bans", "licenses", "sources"]);
+    fn an_area_judges_bans_licenses_and_sources_never_advisories() {
+        assert_eq!(SECTIONS, ["bans", "licenses", "sources"]);
+    }
+
+    #[test]
+    fn a_change_with_no_base_cannot_be_told_apart() {
         assert!(changed_paths(Path::new("."), "", &["Cargo.lock"]).is_err());
         assert!(changed_paths(Path::new("."), "0000000000", &["Cargo.lock"]).is_err());
     }

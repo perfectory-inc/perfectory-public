@@ -75,3 +75,5 @@ ADR-0028 의 OSV 게이트는 OSV-Scanner 보고서를 우리 TSV 기준선(`too
   못하고(공식 문서의 지원 생태계 표), 머지 그룹 지원이 문서에 없다.
 - **대가.** 이미 main 에 있는 권고는 PR 을 막지 않으므로, 막힘 대신 매일의 경보와 Renovate 의 고침 PR 이 그 일을 한다. #1519(rsa 0.10)처럼
   코드 수정이 필요한 고침 PR 은 사람이 끝내야 한다.
+
+개정 각주(2026-12-02): "main 의 판정(1·2·3항)은 그대로다" 는 [ADR-0628](./0628-a-run-that-decides-a-deploy-fails-only-on-the-advisories-its-change-brings-main-s-advisories-are-the-nightly-s-alert-and-the-weekly-lockfile-maintenance-s-fix.md) 이 고친다 — main 의 push 도 배포를 정하므로 PR·머지 그룹처럼 OSV-Scanner 의 PR 모드(base = 직전 main)로 판정하고, 트리 전체 판정과 `advisory` 주석은 배포를 정하지 않는 매일·수동 run 만 낸다. 영역의 cargo-deny 는 어느 이벤트에서도 권고를 보지 않는다. 11-29 RUSTSEC-2026-0620 과 12-01 npm 권고 여섯이 main 의 push run 을 빨갛게 해 ec6cf85e 뒤 모든 배포가 거부됐다.

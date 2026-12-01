@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# The repository's OSV gate (root ADR-0414, revision 2026-11-25).
+# The repository's OSV gate (root ADR-0414, revision 2026-11-25; root ADR-0628).
 #
-#   osv-scan.sh               a pull request or a merge group (CHANGE_SCOPE_EVENT, CHANGE_SCOPE_BASE)
-#                             is judged by OSV-Scanner's own PR mode: the pinned upstream image scans the
-#                             tracked lockfiles at the change's base and at its head, each under its own
-#                             osv-scanner.toml, and its osv-reporter fails only on what the head adds.
-#                             Main (push, schedule) runs the full scan, `cargo xtask ci osv-gate`, whose
-#                             `advisory` annotations page #alerts (root ADR-0278).
+#   osv-scan.sh               a pull request, a merge group or a push to main (CHANGE_SCOPE_EVENT,
+#                             CHANGE_SCOPE_BASE: the push's `before`) is judged by OSV-Scanner's own PR
+#                             mode: the pinned upstream image scans the tracked lockfiles at the change's
+#                             base and at its head, each under its own osv-scanner.toml, and its
+#                             osv-reporter fails only on what the head adds. A push decides a deploy
+#                             (scripts/deploy/release_checks.py), so an advisory published today on code
+#                             main already had must not fail it (2026-12-01: seven did, every deploy
+#                             after ec6cf85e was refused). The runs that report (schedule, manual) scan
+#                             everything, `cargo xtask ci osv-gate`, whose `advisory` annotations page
+#                             #alerts (root ADR-0278); they decide no deploy.
 #   osv-scan.sh sarif <path>  the full scan of the checkout as SARIF, for code scanning; findings are
 #                             not a failure, a scan that did not complete is.
 #
@@ -62,7 +66,7 @@ if [[ "${1:-}" == sarif ]]; then
 fi
 
 case "${CHANGE_SCOPE_EVENT:-}" in
-  pull_request | merge_group) ;;
+  pull_request | merge_group | push) ;;
   *) exec cargo xtask ci osv-gate --report-path "$REPORT" ;;
 esac
 

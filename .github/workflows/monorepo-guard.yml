@@ -156,13 +156,19 @@ jobs:
       # passes every npm tree (OSV-Scanner 2.5.0 did, measured 2026-11-18).
       - name: The OSV scanner reads every lockfile document
         run: python3 scripts/ci/test_osv_reads_every_lockfile_document.py
-      # Root ADR-0414 (revision 2026-11-25): a pull request or a merge group fails only on the advisories
-      # its own lockfile changes bring, by OSV-Scanner's own PR mode (base and head scanned, osv-reporter's
-      # diff); main's runs scan everything and page #alerts. The script first refuses a planted advisory.
+      # Root ADR-0628: only the events the deploy gate calls reports (release_checks.py REPORT_EVENTS) judge
+      # main's whole tree; 2026-12-01 a push run that did refused every deploy after ec6cf85e.
+      - name: Only the runs that decide no deploy judge main's whole tree
+        run: python3 scripts/ci/test_osv_scan_events.py
+      # Root ADR-0414 (revision 2026-11-25), root ADR-0628: a pull request, a merge group and a push to main
+      # fail only on the advisories their own lockfile changes bring, by OSV-Scanner's own PR mode (base and
+      # head scanned, osv-reporter's diff): a push decides a deploy, and an advisory published today is no
+      # change of main's. The nightly and a manual run scan everything and page #alerts; they decide no
+      # deploy. The script first refuses a planted advisory.
       - name: Repository OSV vulnerability ratchet
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: bash scripts/ci/osv-scan.sh
       # When the ratchet (or anything before it) fails, raise the npm floors the
       # report asks for, regenerate every lock with the pinned toolchain and keep
