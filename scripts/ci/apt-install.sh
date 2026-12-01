@@ -34,6 +34,11 @@
 #
 # Off a GitHub runner (the Docker verification image, a developer's machine) the cache is off and
 # the system's own sources are used, still with the retries.
+#
+# PERFECTORY_APT_SNAPSHOT=<YYYYMMDDTHHMMSSZ> reads the archive from that dated Ubuntu snapshot
+# (https://snapshot.ubuntu.com/ubuntu/<id>/, signed by the same archive key) instead of the mirrors, so
+# every package version is the one of that moment. Only scripts/guard/apt-install-self-test.sh sets it:
+# its reuse cases compare a kept set with an index, and two live mirrors disagreed (2026-12-02, #1812).
 set -euo pipefail
 
 say() { printf 'apt-install: %s\n' "$*" >&2; }
@@ -108,6 +113,11 @@ FALLBACK_MIRRORS=(
   "http://mirrors.ocf.berkeley.edu/ubuntu/"
 )
 PROBE_SECONDS="${PERFECTORY_APT_PROBE_SECONDS:-8}"
+SNAPSHOT="${PERFECTORY_APT_SNAPSHOT:-}"
+if [ -n "$SNAPSHOT" ] && ! [[ "$SNAPSHOT" =~ ^[0-9]{8}T[0-9]{6}Z$ ]]; then
+  say "PERFECTORY_APT_SNAPSHOT must be a snapshot id such as 20261201T000000Z, not '$SNAPSHOT'"
+  exit 2
+fi
 # Foundation's 29.8 MB took 3-28 s from a healthy mirror (2026-11-17..19, 18 downloads).
 DOWNLOAD_SECONDS="${PERFECTORY_APT_DOWNLOAD_SECONDS:-180}"
 attempt=1
@@ -134,16 +144,20 @@ fi
 
 configure_mirrors() {
   local candidates=() mirror reachable=()
-  if [ -r /etc/apt/apt-mirrors.txt ]; then
-    while read -r mirror _; do
-      [ -n "$mirror" ] && [ "${mirror#\#}" = "$mirror" ] && candidates+=("${mirror%/}/")
-    done </etc/apt/apt-mirrors.txt
-  fi
-  if [ "$attempt" -gt 1 ]; then
-    # The runner's own mirror failed or stalled a moment ago: it goes last.
-    candidates=("${FALLBACK_MIRRORS[@]}" "${candidates[@]}")
+  if [ -n "$SNAPSHOT" ]; then
+    candidates=("https://snapshot.ubuntu.com/ubuntu/$SNAPSHOT/")
   else
-    candidates+=("${FALLBACK_MIRRORS[@]}")
+    if [ -r /etc/apt/apt-mirrors.txt ]; then
+      while read -r mirror _; do
+        [ -n "$mirror" ] && [ "${mirror#\#}" = "$mirror" ] && candidates+=("${mirror%/}/")
+      done </etc/apt/apt-mirrors.txt
+    fi
+    if [ "$attempt" -gt 1 ]; then
+      # The runner's own mirror failed or stalled a moment ago: it goes last.
+      candidates=("${FALLBACK_MIRRORS[@]}" "${candidates[@]}")
+    else
+      candidates+=("${FALLBACK_MIRRORS[@]}")
+    fi
   fi
   # One probe per host: the runner lists https://archive.ubuntu.com, the fallbacks http://.
   mapfile -t candidates < <(printf '%s\n' "${candidates[@]}" | awk -F'://' '!seen[$2]++')

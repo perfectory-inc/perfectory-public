@@ -7,6 +7,13 @@
 # a real install to pass through a fallback mirror, then blocks every mirror and requires the same
 # install from the package cache with no network. Anywhere, it requires a package the machine already
 # has, by dpkg or by its command, never to reach apt.
+#
+# What it proves must not depend on the live archive's versions (2026-12-02, #1812, 3 of 3 runs): the
+# package is a leaf (hello: libc6 >= 2.38, nothing pinned to an exact version the runner image already
+# has, unlike libsasl2-dev, which pins libsasl2-2), and the cases that compare a kept set with an index read
+# both from one dated Ubuntu snapshot (PERFECTORY_APT_SNAPSHOT), never from two live mirrors: a libsasl2
+# update reached the runner's mirror before the fallback mirror the set had come from, and no kept file
+# matched by name.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -56,7 +63,9 @@ if [ "${GITHUB_ACTIONS:-}" != true ] || [ -z "${ImageVersion:-}" ] || ! sudo -n 
   exit 0
 fi
 
-package=libsasl2-dev
+package=hello
+# A dated Ubuntu snapshot: its index and its files never change (no pocket of it carries Valid-Until).
+snapshot=20261201T000000Z
 if [ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null)" = installed ]; then
   sudo dpkg --purge "$package" >/dev/null
 fi
@@ -111,13 +120,20 @@ echo "ok apt-install-self-test: every mirror blocked, installed from the package
 # --- another runner image: the kept files are used, not downloaded again ---------------------------
 # GitHub runs several image versions at once and main saves the cache from one (2026-11-17..19: 18
 # of 30 Postgres integration runs were on another and downloaded 29.8 MB again, 12 for 450-640 s).
-# The set kept above is renamed to an image that is not this one; the index is read from a mirror,
-# and the package file itself must come from the kept set.
+# A set is kept from the snapshot and renamed to an image that is not this one; the index is read from
+# the same snapshot, and the package file itself must come from the kept set.
 sudo dpkg --purge "$package" >/dev/null
 sudo cp "$hosts_backup" /etc/hosts
+cache="$test_root/snapshot-cache"
+if ! output="$(PERFECTORY_APT_SNAPSHOT="$snapshot" PERFECTORY_APT_CACHE_DIR="$cache" GITHUB_ENV="$test_root/env" bash "$script" "$package" 2>&1)"; then
+  printf '%s\n' "$output" >&2
+  fail "the install from snapshot $snapshot failed"
+fi
+grep -qF "mirrors, in order: https://snapshot.ubuntu.com/ubuntu/$snapshot/" <<<"$output" || fail "the install did not read snapshot $snapshot: $output"
+sudo dpkg --purge "$package" >/dev/null
 kept_marks=("$cache"/*/complete)
 mv "${kept_marks[0]%/complete}" "$cache/ubuntu24-00000000.0.0-amd64-0000000000000000"
-if ! output="$(PERFECTORY_APT_CACHE_DIR="$cache" GITHUB_ENV="$test_root/env" bash "$script" "$package" 2>&1)"; then
+if ! output="$(PERFECTORY_APT_SNAPSHOT="$snapshot" PERFECTORY_APT_CACHE_DIR="$cache" GITHUB_ENV="$test_root/env" bash "$script" "$package" 2>&1)"; then
   printf '%s\n' "$output" >&2
   fail "with a set kept for another image, the install failed"
 fi
@@ -135,7 +151,7 @@ for file in "$cache"/ubuntu24-00000000.0.0-amd64-0000000000000000/*.deb; do
   size="$(stat -c %s "$file")"
   head -c "$size" /dev/zero >"$file.zero" && mv "$file.zero" "$file"
 done
-if ! output="$(PERFECTORY_APT_CACHE_DIR="$cache" GITHUB_ENV="$test_root/env" bash "$script" "$package" 2>&1)"; then
+if ! output="$(PERFECTORY_APT_SNAPSHOT="$snapshot" PERFECTORY_APT_CACHE_DIR="$cache" GITHUB_ENV="$test_root/env" bash "$script" "$package" 2>&1)"; then
   printf '%s\n' "$output" >&2
   fail "with a damaged kept set, the install failed"
 fi
