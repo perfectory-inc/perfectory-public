@@ -126,6 +126,7 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/s
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/silver_changes.rs:3
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_official_price_stage.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/vworld_cadastral_shapefile_silver_export.rs:1
+platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/vworld_parcel_editions.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_patch.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_patch_tests.rs:1

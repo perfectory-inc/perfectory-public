@@ -86,6 +86,7 @@ mod onbid_silver_load;
 mod pipes;
 mod silver_load_lane;
 mod silver_load_objects;
+mod vworld_parcel_edition_collect;
 use foundation_publisher_core::industrial_complex_gold_profile_store;
 mod industrial_complex_silver_export;
 mod lakehouse_catalog_reconcile;
@@ -218,6 +219,7 @@ enum Command {
     CollectCodeGoKrLegalDong,
     CollectDataGoKrOnbid,
     CollectDataGoKrRtms,
+    CollectVWorldParcelEdition,
     LoadDataGoKrOnbidSilver,
     LoadDataGoKrFileDataSilver,
     LoadRegisteredFactorySilver,
@@ -550,6 +552,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CollectCodeGoKrLegalDong => Box::pin(code_go_kr_legal_dong_collect::run()),
         Command::CollectDataGoKrOnbid => Box::pin(data_go_kr_onbid_collect::run()),
         Command::CollectDataGoKrRtms => Box::pin(data_go_kr_rtms_collect::run()),
+        Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),
         Command::LoadDataGoKrOnbidSilver => Box::pin(onbid_silver_load::run()),
         Command::LoadDataGoKrFileDataSilver => {
             Box::pin(data_go_kr_file_data_silver_load::run())
@@ -1130,6 +1133,7 @@ where
         Some("collect-code-go-kr-legal-dong") => Ok(Command::CollectCodeGoKrLegalDong),
         Some("collect-data-go-kr-onbid") => Ok(Command::CollectDataGoKrOnbid),
         Some("collect-data-go-kr-rtms") => Ok(Command::CollectDataGoKrRtms),
+        Some("collect-vworld-parcel-edition") => Ok(Command::CollectVWorldParcelEdition),
         Some("load-data-go-kr-onbid-silver") => Ok(Command::LoadDataGoKrOnbidSilver),
         Some("load-data-go-kr-file-data-silver") => Ok(Command::LoadDataGoKrFileDataSilver),
         Some("load-registered-factory-silver") => Ok(Command::LoadRegisteredFactorySilver),

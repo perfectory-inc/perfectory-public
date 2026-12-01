@@ -13,6 +13,7 @@ With the vendor, Secrets Manager, R2 and the publisher replaced:
 - the outcome is the command's last outcome line, as on the host.
 """
 
+import base64
 import io
 import json
 import pathlib
@@ -305,6 +306,58 @@ class ATableStateLane(unittest.TestCase):
         self.assertIsNone(collect_lane.not_ready(["foundation-job-outcome changed"]))
 
 
+VWORLD = "vworld_parcel_edition"
+LOGIN_FIELDS = {"username": "synthetic-user", "password": 'p@ss "word" {}'}
+
+
+def login(value):
+    return base64.b64encode(json.dumps(value).encode("utf-8")).decode("ascii")
+
+
+def vworld_secrets(value):
+    secrets = secrets_for()
+    slot = CONTRACT["collect"]["source_secrets"]["VWORLD_LOGIN"]
+    secrets.values[f"{CONTRACT['tags']['project']}/source/{slot}"] = value
+    return secrets
+
+
+FAKE_LOGIN = """
+import os
+assert os.environ["FOUNDATION_PLATFORM_VWORLD_USERNAME"] == "synthetic-user", "username"
+assert os.environ["FOUNDATION_PLATFORM_VWORLD_PASSWORD"] == 'p@ss "word" {}', "password"
+assert "VWORLD_LOGIN" not in os.environ, "the slot's name is not an environment variable"
+print("foundation-job-outcome unchanged")
+"""
+
+
+class ALedgerStateLane(unittest.TestCase):
+    """W101c 2026-12-02: the V-World parcel edition lane keeps no state object, and its login slot holds two values."""
+
+    def test_the_login_reaches_the_canonical_names_and_no_state_object_is_read_or_written(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            fake = pathlib.Path(scratch) / "fake.py"
+            fake.write_text(FAKE_LOGIN, encoding="utf-8")
+            store = Store()
+            lines = []
+            result = collect_lane.collect(VWORLD, "run-1", vworld_secrets(login(LOGIN_FIELDS)), Vendor(), lines.append,
+                                          program=[sys.executable, str(fake)], store_factory=lambda credentials: store)
+        self.assertEqual(result["outcome"], "unchanged", lines)
+        self.assertEqual((result["state_read"], result["state_written"]), (None, None))
+        self.assertEqual(store.puts, [], "the lane starts from the ledger and its accepted editions, never a state object")
+        self.assertEqual(LANES[VWORLD]["state"], collect_lane.LEDGER_STATE)
+
+    def test_a_slot_not_in_its_form_asks_nothing_and_names_no_value(self):
+        for value in ("not base64 at all", login(["synthetic-user"]), login({"username": "synthetic-user"}),
+                      login({"username": "synthetic-user", "password": " "})):
+            with self.assertRaises(collect_lane.NotReady) as raised:
+                collect_lane.source_keys(vworld_secrets(value), CONTRACT, LANES[VWORLD])
+            self.assertIn("vworld-dataset-login", str(raised.exception))
+            self.assertNotIn("synthetic-user", str(raised.exception))
+        self.assertEqual(collect_lane.source_keys(vworld_secrets(login(LOGIN_FIELDS)), CONTRACT, LANES[VWORLD]),
+                         {"FOUNDATION_PLATFORM_VWORLD_USERNAME": "synthetic-user",
+                          "FOUNDATION_PLATFORM_VWORLD_PASSWORD": LOGIN_FIELDS["password"]})
+
+
 FAKE_IMPORT = """
 import os, sys
 with open(SEEN, "a", encoding="utf-8") as seen:
@@ -432,6 +485,18 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual(env["FOUNDATION_PLATFORM_RUN_USAGE"], "1", "measured as the host copy is measured")
         self.assertEqual(env[f"{lane['env_prefix']}_METRICS_DIR"], str(work / "metrics_dir"))
         self.assertFalse([value for value in env.values() if value.startswith(("/var/lib", "/etc/foundation", "/data/"))])
+
+    def test_a_release_file_a_command_reads_is_passed_by_its_path_under_the_platform_root(self):
+        # The parcel edition lane's endpoint catalog: the release's file, as the host's job passes it (root ADR-0556:
+        # the binary does not compile it in).
+        lane = LANES[VWORLD]
+        env = collect_lane.environment(lane, Vendor().answer, "postgres://x", {}, pathlib.Path(tempfile.gettempdir()),
+                                       "refresh")
+        catalog = pathlib.Path(env[f"{lane['env_prefix']}_ENDPOINT_CATALOG"])
+        self.assertEqual(catalog, collect_lane.PLATFORM_ROOT / "docs" / "catalog" / "public-source-endpoint-catalog.v1.json")
+        for job_id, declared in LANES.items():
+            for name, relative in declared.get("platform_files", {}).items():
+                self.assertTrue((collect_lane.PLATFORM_ROOT / relative).is_file(), f"{job_id} {name}")
 
 
 # The publisher's `lakehouse-query`: DESCRIBE answers the columns in FAKE_COLUMNS, at snapshot 7; every other query
