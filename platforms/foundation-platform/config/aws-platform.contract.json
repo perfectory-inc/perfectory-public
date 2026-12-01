@@ -299,8 +299,6 @@
         "beat": "data-go-kr-rtms.contract.json#/beat",
         "size": "medium",
         "handover": "none",
-        "paused": true,
-        "paused_reason": "data.go.kr is under maintenance until 2026-11-30 06:00 KST (its answers are HTTP_ERROR 04 until then): the first live call, which confirms the operation paths, result codes and JSON answer of the source contract, comes after it, by turning this off.",
         "description": "Real transactions, 12 kinds, from the data.go.kr RTMS OpenAPI, the one channel (owner 2026-11-28, root ADR-0348 as amended): one nationwide Bronze object per (kind, contract month), every district and page of it asked first.",
         "secrets": ["DATA_GO_KR_SERVICE_KEY"],
         "environment": {},
