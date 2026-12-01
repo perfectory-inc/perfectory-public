@@ -15,7 +15,7 @@
 
 | 처음 본 main push | 권고 | lockfile |
 |---|---|---|
-| 2a8d86d8 (11-29 18:22Z, ec6cf85e 다음 커밋) | RUSTSEC-2026-0620 curve25519-dalek 5.0.0 (← ed25519-dalek 3.0.0 ← openidconnect 4.1.0) | `consoles/dawneer/Cargo.lock` |
+| 2a8d86d8 (11-29 18:22Z, ec6cf85e 바로 뒤) | RUSTSEC-2026-0620 curve25519-dalek 5.0.0 (← ed25519-dalek 3.0.0 ← openidconnect 4.1.0) | `consoles/dawneer/Cargo.lock` |
 | c7f1b0f4 (12-01 17:46Z) | GHSA-ghv9-86vm-4v8m cross-spawn 7.0.6, GHSA-qxr8-q827-836c glob 14.0.3 | gongzzang·게이트웨이 넷의 `pnpm-lock.yaml` |
 | 6e73bd71·fd84baad (12-01) | 위에 더해 GHSA-37g9-w4hg-h9qr ws 8.21, GHSA-c859-jr93-m5j4·GHSA-cf2h-pxjq-68xw·GHSA-hqmv-qgp3-jx75 minimatch 11.0.3 | 같은 넷 |
 
