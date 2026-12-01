@@ -191,6 +191,24 @@ class DataGoKrFileDataCommand(unittest.TestCase):
         self.assertEqual(loaded.returncode, 0, loaded.stderr + loaded.stdout)
         self.assertTrue((self.fake / "load.log").exists(), "the files that landed are loaded by the load job")
 
+    def test_every_registered_job_of_this_script_ends_with_one_outcome_line(self):
+        # Root ADR-0260: a run without the line is failed. W109g split the cycle: one job runs `collect`, the other
+        # `load`, each read from its unit, and each run ends with the line exactly once.
+        programs = {}
+        for spec in job_specs.load_specs():
+            unit = job_specs.service_unit_text(spec.systemd_service)
+            for line in unit.splitlines():
+                if line.startswith("ExecStart=") and "/scripts/ops/data-go-kr-file-data-cycle.sh " in line:
+                    programs[spec.job_id] = line.split("data-go-kr-file-data-cycle.sh ", 1)[1].split()
+        self.assertEqual(sorted(programs.values()), [["collect"], ["load"]])
+        for job_id, args in programs.items():
+            with self.subTest(job_id):
+                result = self.run_job(*args)
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                lines = [line for line in result.stdout.splitlines() if line.startswith("foundation-job-outcome ")]
+                self.assertEqual(len(lines), 1, result.stdout)
+                self.assertEqual(result.stdout.splitlines()[-1], lines[0])
+
     def test_a_missing_variable_stops_the_run_before_anything_reaches_the_portal(self):
         self.assertLessEqual(set(REQUIRED), set(NEEDS))
         for name in REQUIRED:

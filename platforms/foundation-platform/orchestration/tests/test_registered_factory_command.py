@@ -87,7 +87,8 @@ class RegisteredFactoryCommand(unittest.TestCase):
         base = root / "opt/foundation-platform"
         release = base / "releases" / RELEASE_ID
         (release / "scripts/ops").mkdir(parents=True)
-        for name in ("registered-factory-cycle.sh", "admitted-writer-runtime.sh", "job-journal.sh", "database-url.sh"):
+        for name in ("registered-factory-cycle.sh", "admitted-writer-runtime.sh", "job-journal.sh", "database-url.sh",
+                     "collector-state-publish.sh"):
             (release / "scripts/ops" / name).write_bytes((PLATFORM / "scripts/ops" / name).read_bytes())
             (release / "scripts/ops" / name).chmod(0o755)
         contracts = release / "infra/lakehouse/contracts"
@@ -176,6 +177,24 @@ class RegisteredFactoryCommand(unittest.TestCase):
         self.assertNotEqual(failed.returncode, 0)
         self.assertEqual(self.copies(), [])
         self.assertFalse((self.state / "lakehouse/pending").exists())
+
+    def test_every_registered_job_of_this_script_ends_with_one_outcome_line(self):
+        # Root ADR-0260: a run without the line is failed. W109g split the cycle: one job runs `collect`, the other
+        # `load`, each read from its unit, and each run ends with the line exactly once.
+        programs = {}
+        for spec in job_specs.load_specs():
+            unit = job_specs.service_unit_text(spec.systemd_service)
+            for line in unit.splitlines():
+                if line.startswith("ExecStart=") and "/scripts/ops/registered-factory-cycle.sh " in line:
+                    programs[spec.job_id] = line.split("registered-factory-cycle.sh ", 1)[1].split()
+        self.assertEqual(sorted(programs.values()), [["collect"], ["load"]])
+        for job_id, args in programs.items():
+            with self.subTest(job_id):
+                result = self.run_job(*args)
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                lines = [line for line in result.stdout.splitlines() if line.startswith("foundation-job-outcome ")]
+                self.assertEqual(len(lines), 1, result.stdout)
+                self.assertEqual(result.stdout.splitlines()[-1], lines[0])
 
     def test_a_missing_variable_stops_the_run_before_anything_reaches_the_portal(self):
         self.assertLessEqual(set(REQUIRED), set(NEEDS))

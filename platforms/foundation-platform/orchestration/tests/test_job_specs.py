@@ -795,7 +795,9 @@ class EveryJobSaysItsOutcome(unittest.TestCase):
     # the one table gold_public_auction_rebuild runs). Each such program's own test runs every registered
     # job's arguments and reads the run's last line.
     RUN_FOR_EVERY_JOB = {"gold-panel-rebuild.sh": "test_gold_panel_rebuild.py",
-                         "by-pnu-serving-bake.sh": "test_by_pnu_serving_bake.py"}
+                         "by-pnu-serving-bake.sh": "test_by_pnu_serving_bake.py",
+                         "data-go-kr-file-data-cycle.sh": "test_data_go_kr_file_data_command.py",
+                         "registered-factory-cycle.sh": "test_registered_factory_command.py"}
 
     def test_a_program_jobs_run_in_several_modes_is_run_in_each(self):
         modes = {}
