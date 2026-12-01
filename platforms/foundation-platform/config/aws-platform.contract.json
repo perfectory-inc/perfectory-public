@@ -30,7 +30,7 @@
     "reason": "The state of an AWS stack lives in its own account: the SSO role that applies it reads and writes it, so no second credential (the R2 keys the host's stacks use) reaches the laptop. Versioned so an apply that went wrong can be rolled back to the earlier state; old versions leave after 90 days. Locked by the S3 backend's own lock file (use_lockfile). The state holds no secret: the master password is RDS's own (manage_master_user_password) and the Dagster role's is written write-only (secret_string_wo); the state holds only the secrets' ARNs."
   },
   "ci": {
-    "$comment": "Root ADR-0627. Who applies the stacks of this account: GitHub Actions, through GitHub's OIDC provider, with no stored key. A pull request's workflow assumes the plan role (read-only; it reads the state without taking its lock). Main's environment assumes the apply role once the release build of a commit has finished, and applies every stack applied_by ci whose plan is not empty, with that commit's verified images, platform first and then each stack after the one it names. infra/aws-ci makes the provider, the two roles and the permissions boundary every role of the ci stacks carries; it is applied only with the SSO profile and CI only plans it, so no workflow can widen its own role. A token's subject is GitHub's immutable form, built from tools/github/repository-identity.json (the repository's OIDC subject setting use_immutable_subject, read 2026-11-29).",
+    "$comment": "Root ADR-0627. Who applies the stacks of this account: GitHub Actions, through GitHub's OIDC provider, with no stored key. A pull request's workflow assumes the plan role (read-only; it reads the state without taking its lock). Main's environment assumes the apply role once the release build of a commit has finished, and applies every stack applied_by ci whose plan is not empty, with that commit's verified images, each stack after the one it names (the catalog stacks first, then platform: its after_reason). infra/aws-ci makes the provider, the two roles and the permissions boundary every role of the ci stacks carries; it is applied only with the SSO profile and CI only plans it, so no workflow can widen its own role. A token's subject is GitHub's immutable form, built from tools/github/repository-identity.json (the repository's OIDC subject setting use_immutable_subject, read 2026-11-29).",
     "state_key": "aws-ci/terraform.tfstate",
     "oidc": {
       "issuer": "token.actions.githubusercontent.com",
@@ -52,16 +52,10 @@
     "managed_names": ["perfectory-platform", "perfectory-lakekeeper"],
     "managed_names_reason": "Every IAM role and managed policy a ci stack makes is named <name>-... or sits under the path /<name>/ (the platform's run path). The apply role may create and change only those, and only with the boundary on them; a test holds every role of the ci stacks to the names. The CI identity sits under its own path, which no managed name covers.",
     "stacks": {
-      "platform": {
-        "dir": "infra/aws",
-        "applied_by": "ci",
-        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "runtime_image"]
-      },
       "lakekeeper-dev": {
         "dir": "infra/aws-lakekeeper",
         "environment": "dev",
         "applied_by": "ci",
-        "after": "platform",
         "variables": ["environment", "code_location_image"]
       },
       "lakekeeper-prod": {
@@ -70,6 +64,13 @@
         "applied_by": "ci",
         "after": "lakekeeper-dev",
         "variables": ["environment", "code_location_image"]
+      },
+      "platform": {
+        "dir": "infra/aws",
+        "applied_by": "ci",
+        "after": "lakekeeper-prod",
+        "after_reason": "The catalog first, as the switch runbook orders it (docs/runbooks/lakekeeper.md, 구성 요소 전환): a lane's catalog slot, client and grants exist before the code location that starts the lane. 2026-12-01 21:24Z platform went first, ILIS's new load lane started on its first evaluation, found its slot empty (written 21:26Z) and, being started only by its inputs, never ran again until a person started it (W109g). The catalog stacks read only what the platform already holds (its VPC and security groups), and a slot's policy names the lane's run role by ARN in a condition, so a role the platform adds later is no obstacle.",
+        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "runtime_image"]
       },
       "ci": {
         "dir": "infra/aws-ci",
@@ -183,6 +184,8 @@
     "credential_ttl_seconds": 3600,
     "state_prefix": "collector-state/",
     "state_reason": "A collector keeps state between runs in its state dir (onbid state.json with the KST day's call budget, rt.molit state.json with its 90-a-day count, data.go.kr accepted.json and past.json, juso cursor.json), and a task's disk ends with its run. So the state is one R2 object per lane per run (root ADR-0616 §8 C, its third kind: one R2 object; coordinator 2026-11-27): <state_prefix><lane>/aws/<UTC time>-<run id>.tar.gz, written after every run that started its command and never overwritten (append-only); a run reads the newest. A lane with none of its own starts from the newest <state_prefix><lane>/host/ object, which the host copy of the collector writes after each of its runs (scripts/ops/collector-state-publish.sh); with neither it asks its source nothing. A collector never starts from empty state: that would ask its whole history again and, for a quota source, spend the day's budget twice. The vendor grants each lane <state_prefix><lane>/ beside its write prefixes, generated from the lane's id, never declared per lane.",
+    "load_run_retries": 3,
+    "load_run_retries_reason": "A load lane is started only by its inputs, so a first start that meets a lane not yet ready (its catalog slot not yet written, 2026-12-01 21:24Z ILIS: written two minutes later) never ran again without a person (W109g). Its run fails then, and Dagster's own run retries start it again (dagster/max_retries and dagster/retry_on_asset_or_op_failure, the run's tags; dagster.yaml run_retries is enabled): each retry is a new task, about two minutes, so three cover the minutes an apply takes to write a slot. A collector is not retried: its next beat starts it again. A load's step is idempotent (its plan reads the ledger and the table's commits), so a retry of a real failure adds nothing twice.",
     "size_classes": {
       "small": { "cpu": 256, "memory": 1024 },
       "medium": { "cpu": 512, "memory": 4096 },

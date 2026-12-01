@@ -170,6 +170,20 @@ class WhatARunReports(unittest.TestCase):
         self.assertEqual(self.checks(result), {"ready": False, "collected": False})
         self.assertEqual(self.materialized(result), set())
 
+    def test_a_load_not_ready_fails_its_run_so_its_retry_tags_start_it_again(self):
+        # W109g: no beat starts a load again. 2026-12-01 21:24Z ILIS's new load found its catalog slot empty and,
+        # its run a success, waited for a person; now the run fails and its retry tags (collect_lane.run_tags) start it.
+        _, collect_lane = load(hosted=set())
+
+        def not_ready(*args, **kwargs):
+            raise collect_lane.NotReady("the catalog client slot has no value yet")
+
+        self.JOB = "industrial_land_sale_notice_silver"
+        result, _ = self.run_lane(not_ready)
+        self.assertFalse(result.success)
+        self.assertEqual(self.checks(result), {"ready": False, "loaded": False})
+        self.assertEqual(self.materialized(result), set())
+
     def test_a_failed_run_records_collected_failed_and_fails(self):
         _, collect_lane = load(hosted=set())
 

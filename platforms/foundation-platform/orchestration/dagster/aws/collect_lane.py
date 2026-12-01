@@ -207,17 +207,29 @@ def kind(job_id, lane, job_list=None):
     return "collect" if lane["handover"] == NONE else job(job_id, job_list)["dagster_group"]
 
 
+# Dagster OSS run retries (dagster.yaml run_retries): how many times a failed run starts again, and whether a step
+# failure counts (the instance default is no; a load says yes).
+MAX_RETRIES_TAG = "dagster/max_retries"
+RETRY_ON_STEP_FAILURE_TAG = "dagster/retry_on_asset_or_op_failure"
+
+
 def run_tags(platform, job_id, lane, job_list=None):
     """The run's ECS task: the lane's role and size class, and the kind and lane tags the run queue's limits read.
     No time number: the platform's one ceiling is the instance's run monitoring (ADR-0623 §3)."""
     size = platform["collect"]["size_classes"][lane["size"]]
-    return {
+    tags = {
         "ecs/task_overrides": json.dumps({"taskRoleArn": lane_role_arn(platform, lane)}),
         "ecs/cpu": str(size["cpu"]),
         "ecs/memory": str(size["memory"]),
         KIND_TAG: kind(job_id, lane, job_list),
         LANE_TAG: job_id,
     }
+    if started_by_inputs(lane):
+        # A load is started only by its inputs: Dagster's own run retries start a failed one again (contract
+        # collect.load_run_retries_reason), its not-ready first start included (definitions.py).
+        tags[MAX_RETRIES_TAG] = str(platform["collect"]["load_run_retries"])
+        tags[RETRY_ON_STEP_FAILURE_TAG] = "true"
+    return tags
 
 
 def state_prefix(platform, job_id):
