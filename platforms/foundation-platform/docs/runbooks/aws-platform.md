@@ -229,6 +229,18 @@ aws secretsmanager put-secret-value --profile perfectory-platform-prod-admin --r
 Remove-Variable value, key
 ```
 
+V-World 로그인(연속지적도 판 레인 `vworld_parcel_edition` 만 읽는다; 계약 `collect.source_secret_fields`)은 한 슬롯에
+아이디와 비밀번호를 함께 둔다. 값은 JSON 객체 하나의 base64 다: Windows PowerShell 5.1 은 네이티브 명령 인자의 큰따옴표를
+떨어뜨려 JSON 을 그대로 넘기면 깨진 값이 들어간다. base64 는 5.1 과 7 에서 그대로 간다.
+
+```powershell
+$user = Read-Host 'V-World username'
+$password = Read-Host 'V-World password' -AsSecureString
+$value = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((@{ username = $user; password = [System.Net.NetworkCredential]::new('', $password).Password } | ConvertTo-Json -Compress)))
+aws secretsmanager put-secret-value --profile perfectory-platform-prod-admin --region ap-northeast-2 --secret-id perfectory-platform/source/vworld-dataset-login --secret-string $value --query VersionId --output text
+Remove-Variable value, password, user
+```
+
 넣기 전에는 창구가 `inert` 라고 답하고, 원천 키가 빈 레인은 원천에 묻지 않는다. 둘 다 그 레인의 검사 `ready` 가 실패로 보인다(무엇을 기다리는지
 이름을 단다). 바꿀 때도 같은 명령이다. 다음 부름부터 새 값을 쓴다.
 

@@ -60,6 +60,15 @@ Silver 적재가 작업 안에 없는 이유: 판은 저장소의 정본(계약)
 
 ## 3. 새 판을 계약에 넣기
 
+**AWS 레인(2026-12-02, W101c)에서는 이 절의 손 걸음이 없다.** 레인 `vworld_parcel_edition`
+(`collect-vworld-parcel-edition`)은 아래 검사를 Rust(`vworld_parcel_editions::propose`)로 하고, 통과하면 그 항목을
+`control/parcel-editions/accepted/<판>/<객체 sha256>.json` 에 생성 전용 객체 하나로 쓴다(계약 `accepted_editions`).
+모든 계약 독자는 그 객체들을 계약의 `editions` 뒤에 얹는다(호스트 승격 장부를 `promotions` 뒤에 얹듯이, 루트
+ADR-0490 §5). 그래서 계약 파일에 없는 판을 더할 뿐, 계약 파일이 가진 판을 바꾸지 않는다. 서빙판을 옮기는 것은 여전히
+승격이다. 레인은 V-World 로그인(슬롯 `perfectory-platform/source/vworld-dataset-login`, 런북 aws-platform.md)이 놓일
+때까지 묻지 않는다. 호스트 사본은 겹치는 동안 아래처럼 돈다(3 으로 끝나고 PR 을 기다린다).
+
+
 `proposed/<판>.json` 은 `{"<판>": {…}}` 하나다. 계약의 `editions` 에 그 항목을 그대로 넣는 PR 을 낸다. 손으로
 고치지 않는다. 측정이 만든 항목은 계약과 합쳐 검사를 통과한 것이다(`vworld_parcel_editions.py propose`):
 

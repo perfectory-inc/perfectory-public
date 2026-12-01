@@ -13,6 +13,7 @@ With the vendor, Secrets Manager, R2 and the publisher replaced:
 - the outcome is the command's last outcome line, as on the host.
 """
 
+import base64
 import io
 import json
 import pathlib
@@ -303,6 +304,58 @@ class ATableStateLane(unittest.TestCase):
             self.assertIn("silver.t holds no snapshot yet", str(raised.exception))
             self.assertEqual(store.puts, [], "no state object is read or written for a table-state lane")
         self.assertIsNone(collect_lane.not_ready(["foundation-job-outcome changed"]))
+
+
+VWORLD = "vworld_parcel_edition"
+LOGIN_FIELDS = {"username": "synthetic-user", "password": 'p@ss "word" {}'}
+
+
+def login(value):
+    return base64.b64encode(json.dumps(value).encode("utf-8")).decode("ascii")
+
+
+def vworld_secrets(value):
+    secrets = secrets_for()
+    slot = CONTRACT["collect"]["source_secrets"]["VWORLD_LOGIN"]
+    secrets.values[f"{CONTRACT['tags']['project']}/source/{slot}"] = value
+    return secrets
+
+
+FAKE_LOGIN = """
+import os
+assert os.environ["FOUNDATION_PLATFORM_VWORLD_USERNAME"] == "synthetic-user", "username"
+assert os.environ["FOUNDATION_PLATFORM_VWORLD_PASSWORD"] == 'p@ss "word" {}', "password"
+assert "VWORLD_LOGIN" not in os.environ, "the slot's name is not an environment variable"
+print("foundation-job-outcome unchanged")
+"""
+
+
+class ALedgerStateLane(unittest.TestCase):
+    """W101c 2026-12-02: the V-World parcel edition lane keeps no state object, and its login slot holds two values."""
+
+    def test_the_login_reaches_the_canonical_names_and_no_state_object_is_read_or_written(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            fake = pathlib.Path(scratch) / "fake.py"
+            fake.write_text(FAKE_LOGIN, encoding="utf-8")
+            store = Store()
+            lines = []
+            result = collect_lane.collect(VWORLD, "run-1", vworld_secrets(login(LOGIN_FIELDS)), Vendor(), lines.append,
+                                          program=[sys.executable, str(fake)], store_factory=lambda credentials: store)
+        self.assertEqual(result["outcome"], "unchanged", lines)
+        self.assertEqual((result["state_read"], result["state_written"]), (None, None))
+        self.assertEqual(store.puts, [], "the lane starts from the ledger and its accepted editions, never a state object")
+        self.assertEqual(LANES[VWORLD]["state"], collect_lane.LEDGER_STATE)
+
+    def test_a_slot_not_in_its_form_asks_nothing_and_names_no_value(self):
+        for value in ("not base64 at all", login(["synthetic-user"]), login({"username": "synthetic-user"}),
+                      login({"username": "synthetic-user", "password": " "})):
+            with self.assertRaises(collect_lane.NotReady) as raised:
+                collect_lane.source_keys(vworld_secrets(value), CONTRACT, LANES[VWORLD])
+            self.assertIn("vworld-dataset-login", str(raised.exception))
+            self.assertNotIn("synthetic-user", str(raised.exception))
+        self.assertEqual(collect_lane.source_keys(vworld_secrets(login(LOGIN_FIELDS)), CONTRACT, LANES[VWORLD]),
+                         {"FOUNDATION_PLATFORM_VWORLD_USERNAME": "synthetic-user",
+                          "FOUNDATION_PLATFORM_VWORLD_PASSWORD": LOGIN_FIELDS["password"]})
 
 
 FAKE_IMPORT = """

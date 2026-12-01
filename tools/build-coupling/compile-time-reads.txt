@@ -125,6 +125,7 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/s
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/silver_changes.rs:3
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_official_price_stage.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/vworld_cadastral_shapefile_silver_export.rs:1
+platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/vworld_parcel_editions.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_patch.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_patch_tests.rs:1
@@ -166,6 +167,7 @@ platforms/foundation-platform/services/foundation-outbox-publisher/src/onbid_sil
 platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_matching_gate.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/r2_inventory_audit.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/silver_load_objects.rs:1
+platforms/foundation-platform/services/foundation-outbox-publisher/src/vworld_parcel_edition_collect.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/tests/administrative_boundary_publication.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/tests/industrial_complex_boundary_publication.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/tests/lakehouse_quality_cli.rs:1

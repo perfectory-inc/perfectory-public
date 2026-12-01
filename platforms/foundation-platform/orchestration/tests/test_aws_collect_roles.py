@@ -110,17 +110,24 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
     def test_a_lane_writes_bronze_media_and_its_index_delta_only_and_names_no_table(self) -> None:
         # A lane reaches a table only through the Lakekeeper catalog, with the grants generated from the graph
         # (config/lakekeeper-declaration.v1.json); its object scope never names one. A load of a media index on that
-        # catalog also writes the index's key deltas for the host's media reconciler (coordinator 2026-11-28).
+        # catalog also writes the index's key deltas for the host's media reconciler (coordinator 2026-11-28). The
+        # parcel source contract's accepted editions are written by the one lane that contract names (W101c,
+        # coordinator 2026-12-02: an edition accepted by the contract's rule, no pull request).
         declaration = json.loads((PLATFORM / "config" / "lakekeeper-declaration.v1.json").read_text(encoding="utf-8"))
+        parcel = json.loads((PLATFORM / "infra" / "lakehouse" / "contracts" / "vworld-parcel-source-objects.json")
+                            .read_text(encoding="utf-8"))["accepted_editions"]
         for name, lane in lanes().items():
             self.assertTrue(lane["write_prefixes"], f"{name} has no write prefix")
             deltas = {f"control/media_index/{table.replace('.', '/')}/"
                       for table in declaration["lanes"].get(name, {}).get("write", [])}
+            accepts = {parcel["prefix"]} if name == parcel["writer_lane"] else set()
             for prefix in lane["write_prefixes"]:
-                self.assertTrue(BRONZE.match(prefix) or prefix in MEDIA or prefix in deltas, f"{name}: {prefix}")
+                self.assertTrue(BRONZE.match(prefix) or prefix in MEDIA or prefix in deltas or prefix in accepts,
+                                f"{name}: {prefix}")
             self.assertNotIn("read_tables", lane, f"{name}: a lane's tables are its catalog grants")
             for prefix in lane.get("read_prefixes", []):
                 self.assertTrue(BRONZE.match(prefix), f"{name} reads {prefix}")
+        self.assertIn(parcel["prefix"], lanes()[parcel["writer_lane"]]["write_prefixes"])
 
     def test_no_two_lanes_write_the_same_bronze_prefix(self) -> None:
         seen = {}

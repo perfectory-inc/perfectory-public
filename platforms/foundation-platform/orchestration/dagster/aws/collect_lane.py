@@ -25,6 +25,13 @@ A lane that is not ready (vendor inert, a source key not placed, no state to sta
 placed, or a command that says `foundation-job-not-ready`) asks nothing and says which; definitions.py turns that
 into a failing readiness check (ADR-0623 §4). This module is plain Python.
 
+A lane that states `state: ledger` keeps no state object either: what it has done is in the Bronze ledger and the
+objects it wrote (the V-World parcel edition lane: the editions it accepted under the source contract's
+accepted_editions.prefix), so it starts from those, never from a host state object.
+
+A source key slot may hold several values (contract collect.source_secret_fields: the V-World login's username and
+password): base64 of one JSON object, whose fields go to the environment names the contract gives them.
+
 A lane whose job reads or writes a table of the Lakekeeper catalog (root ADR-0624; config/lakekeeper-declaration.v1.json,
 generated from the pipeline graph) also gets its own catalog client: the Cognito app client of its principal, from
 the slot `<catalog>/principal-<lane>` its role alone reads, with the catalog's address, which the catalog's stack
@@ -41,6 +48,8 @@ exports of the ledger rows of the sources whose lanes moved (control/evidence/le
 into the AWS ledger, each through the publisher's `import-bronze-ledger-rows`, which keeps what is there.
 """
 
+import base64
+import binascii
 import datetime
 import hashlib
 import importlib.util
@@ -87,6 +96,9 @@ CREDENTIAL_PROCESS_ENV = "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_CREDENTIAL_PROCES
 INPUTS = "inputs"
 # A lane whose state is its table in the catalog: no state object is restored or saved.
 TABLE_STATE = "table"
+# A lane whose state is the Bronze ledger and the objects it wrote: no state object either.
+LEDGER_STATE = "ledger"
+NO_STATE_OBJECT = (TABLE_STATE, LEDGER_STATE)
 # A command that asked nothing because what it needs is not there yet (`foundation-job-not-ready <what>`).
 NOT_READY = "foundation-job-not-ready "
 # The rollout's one-off that moves the host's ledger exports into the AWS ledger; its vendor alias reads them.
@@ -241,8 +253,10 @@ def credential_process_answer(credentials):
 
 
 def source_keys(client, platform, lane):
-    """{env name: value} of the lane's source keys; NotReady names a slot that has no value yet."""
+    """{env name: value} of the lane's source keys; NotReady names a slot that has no value yet, or a field of a
+    slot of several values (collect.source_secret_fields) that it lacks. No message holds a value."""
     project = platform["tags"]["project"]
+    fields = platform["collect"].get("source_secret_fields", {})
     found = {}
     for name in lane["secrets"]:
         slot = f"{project}/source/{platform['collect']['source_secrets'][name]}"
@@ -252,7 +266,20 @@ def source_keys(client, platform, lane):
             value = ""
         if not value:
             raise NotReady(f"the source key slot {slot} has no value yet (docs/runbooks/aws-platform.md)")
-        found[name] = value
+        if name not in fields:
+            found[name] = value
+            continue
+        try:
+            values = json.loads(base64.b64decode(value, validate=True).decode("utf-8"))
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            values = None
+        if not isinstance(values, dict):
+            raise NotReady(f"the source key slot {slot} does not hold base64 of a JSON object "
+                           "(docs/runbooks/aws-platform.md)")
+        for field, env_name in fields[name].items():
+            if not isinstance(values.get(field), str) or not values[field].strip():
+                raise NotReady(f"the source key slot {slot} has no {field} (docs/runbooks/aws-platform.md)")
+            found[env_name] = values[field]
     return found
 
 
@@ -463,7 +490,7 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, program=None, st
     keys = {**source_keys(secrets_client, platform, lane), **catalog_client(secrets_client, job_id)}
     url = database_url(secrets_client, platform)
     store, bucket, prefix = store_factory(credentials), credentials["bucket"], state_prefix(platform, job_id)
-    keeps_state = lane.get("state") != TABLE_STATE
+    keeps_state = lane.get("state") not in NO_STATE_OBJECT
     with tempfile.TemporaryDirectory(prefix=f"{job_id}-") as scratch:
         work = pathlib.Path(scratch)
         for name in ("output", "state", *(name.lower() for name in lane["work_dirs"])):
@@ -472,8 +499,9 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, program=None, st
             read_key, side = restore(store, bucket, prefix, work / "state", lane["handover"])
             log(f"{job_id}: state from {read_key} ({side})")
         else:
-            # Its state is its table in the catalog (granted select): nothing to restore or save.
-            read_key, side = None, TABLE_STATE
+            # Its state is its table in the catalog (granted select) or the ledger and its own objects: nothing to
+            # restore or save.
+            read_key, side = None, lane["state"]
         before = digest(work / "state")
         started = datetime.datetime.now(datetime.timezone.utc)
         try:

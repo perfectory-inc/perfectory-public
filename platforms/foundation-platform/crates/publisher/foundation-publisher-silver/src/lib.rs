@@ -13,6 +13,9 @@ pub mod code_go_kr_legal_dong_contract;
 /// The served edition of the parcel source contract (root ADR-0148).
 pub mod vworld_parcel_source_contract;
 
+/// The parcel source contract's editions, proposed and accepted by rule (root ADR-0148, W101c).
+pub mod vworld_parcel_editions;
+
 /// Headerless HUB apartment-price ZIP to partitioned Silver handoff.
 pub mod building_register_apartment_price_silver_export;
 
