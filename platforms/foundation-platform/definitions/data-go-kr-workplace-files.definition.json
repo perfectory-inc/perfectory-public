@@ -72,11 +72,11 @@
       "pipeline_graph_edges": [
         "data-go-kr-workplace-file-collection-to-source-data-go-kr-file-data"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-23T00:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "started_once_after_deploy": null,
-      "disabled_reason": null
+      "disabled_reason": "On AWS since 2026-12-01 (root ADR-0616 §7 overlap, W101c): its AWS lane (config/aws-platform.contract.json collect.lanes, same id) ran beside this host copy and passed its ready and collected checks on every run from 2026-11-28 to 2026-12-01, the two writing the same Bronze objects (content-addressed: where both met the same bytes, one object and the lane's ledger row); so the host copy stops. The AWS lane runs either way; turning this on again runs both side by side again."
     },
     {
       "id": "employment_insurance_workplace_collect",
@@ -120,11 +120,11 @@
       "pipeline_graph_edges": [
         "data-go-kr-workplace-file-collection-to-source-data-go-kr-file-data"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-23T00:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "started_once_after_deploy": null,
-      "disabled_reason": null
+      "disabled_reason": "On AWS since 2026-12-01 (root ADR-0616 §7 overlap, W101c): its AWS lane (config/aws-platform.contract.json collect.lanes, same id) ran beside this host copy and passed its ready and collected checks on every run from 2026-11-28 to 2026-12-01, the two writing the same Bronze objects (content-addressed: where both met the same bytes, one object and the lane's ledger row); so the host copy stops. The AWS lane runs either way; turning this on again runs both side by side again."
     }
   ]
 }

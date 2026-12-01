@@ -55,7 +55,10 @@ class OnAws(unittest.TestCase):
         moved = job_specs.on_aws(collect_lane.jobs())
         self.assertEqual(moved, {"onbid_public_auction_collect", "industrial_land_sale_notice_factoryon_collect",
                                  "industrial_land_sale_notice_ilis_collect", "industrial_land_sale_notice_kicox_collect",
-                                 "industrial_land_sale_notice_silver"})
+                                 "industrial_land_sale_notice_silver",
+                                 # The three overlap lanes, off on the host after their AWS checks passed (2026-12-01).
+                                 "employment_insurance_workplace_collect", "pension_workplace_collect",
+                                 "juso_electronic_map"})
 
 
 class OnbidOnADailyBeat(unittest.TestCase):
