@@ -42,6 +42,16 @@
     },
     {
       "kind": "security",
+      "package": "cross-spawn",
+      "version": "7.1.0",
+      "advisories": [
+        "GHSA-ghv9-86vm-4v8m"
+      ],
+      "reason": "Command injection on Windows when spawning batch files, 7.0.0 up to 7.1.0; 7.1.0 is the first fixed release on the 7 line.",
+      "date": "2026-12-01"
+    },
+    {
+      "kind": "security",
       "package": "esbuild",
       "version": "0.28.1",
       "from": "0.0.0",
@@ -55,13 +65,14 @@
     {
       "kind": "security",
       "package": "glob",
-      "version": "14.0.2",
+      "version": "14.0.6",
       "from": "13.0.0",
       "advisories": [
-        "GHSA-3g3m-2fjr-6pw4"
+        "GHSA-3g3m-2fjr-6pw4",
+        "GHSA-qxr8-q827-836c"
       ],
-      "reason": "AbortSignal cancellation bypass, 9.0.0 up to 14.0.2; the fix exists only on the 14 line. Only gongzzang resolves glob (13.0.6, through cacache, rimraf and @npmcli/map-workspaces, which call glob() and globSync() only), so the floor lifts the 13 line and moves together with minimatch 11.",
-      "date": "2026-10-31"
+      "reason": "AbortSignal cancellation bypass, 9.0.0 up to 14.0.2, and `ignore` patterns without the braceExpandMax limit, 13.0.5 up to 14.0.6; the fixes exist only on the 14 line. Only gongzzang resolves glob (13.0.6, through cacache, rimraf and @npmcli/map-workspaces, which call glob() and globSync() only), so the floor lifts the 13 line and moves together with minimatch 11.",
+      "date": "2026-12-01"
     },
     {
       "kind": "security",
@@ -132,13 +143,16 @@
     {
       "kind": "security",
       "package": "minimatch",
-      "version": "11.0.1",
+      "version": "11.0.8",
       "from": "10.0.0",
       "advisories": [
-        "GHSA-g3hv-75wg-m249"
+        "GHSA-c859-jr93-m5j4",
+        "GHSA-cf2h-pxjq-68xw",
+        "GHSA-g3hv-75wg-m249",
+        "GHSA-hqmv-qgp3-jx75"
       ],
-      "reason": "Globparts amplification denial of service in every release below 11.0.1; no older line has a fix. The 10 line (glob, @npmcli, @tufjs, ignore-walk; named minimatch/Minimatch use only) is lifted; the 5 line stays because @redocly/openapi-core 1.x calls require('minimatch') as a function, which 11 no longer exports, and is waived in osv-scanner.toml.",
-      "date": "2026-10-31"
+      "reason": "Globparts amplification denial of service below 11.0.1, then escape() mismatches (7.4.0 up to 11.0.8), quadratic compile time of long wildcards (11.0.0 up to 11.0.7) and a pattern cache that keeps large expansions (11.0.3 up to 11.0.8); no older line has a fix. The 10 line (glob, @npmcli, @tufjs, ignore-walk; named minimatch/Minimatch use only) is lifted; the 5 line stays because @redocly/openapi-core 1.x calls require('minimatch') as a function, which 11 no longer exports, and is waived in osv-scanner.toml.",
+      "date": "2026-12-01"
     },
     {
       "kind": "security",
@@ -210,6 +224,17 @@
     {
       "kind": "security",
       "package": "undici",
+      "version": "6.29.1",
+      "advisories": [
+        "GHSA-4qv8-2p9j-2685",
+        "GHSA-xjj6-f33q-929c"
+      ],
+      "reason": "The 6.x line pulled transitively by turbo; 6.29.1 is the first 6.x release fixing GHSA-4qv8-2p9j-2685 and GHSA-xjj6-f33q-929c.",
+      "date": "2026-10-24"
+    },
+    {
+      "kind": "security",
+      "package": "undici",
       "version": "7.30.1",
       "advisories": [
         "GHSA-2gqq-gqf2-x968",
@@ -227,17 +252,6 @@
       "date": "2026-10-24"
     },
     {
-      "kind": "security",
-      "package": "undici",
-      "version": "6.29.1",
-      "advisories": [
-        "GHSA-4qv8-2p9j-2685",
-        "GHSA-xjj6-f33q-929c"
-      ],
-      "reason": "The 6.x line pulled transitively by turbo; 6.29.1 is the first 6.x release fixing GHSA-4qv8-2p9j-2685 and GHSA-xjj6-f33q-929c.",
-      "date": "2026-10-24"
-    },
-    {
       "kind": "technology-pin",
       "package": "vite",
       "version_from": "vite",
@@ -247,13 +261,14 @@
     {
       "kind": "security",
       "package": "ws",
-      "version": "8.21.0",
+      "version": "8.23.0",
       "advisories": [
+        "GHSA-37g9-w4hg-h9qr",
         "GHSA-58qx-3vcg-4xpx",
         "GHSA-96hv-2xvq-fx4p"
       ],
-      "reason": "WebSocket advisories on the 8.x line (miniflare).",
-      "date": "2026-08-25"
+      "reason": "WebSocket advisories on the 8.x line (miniflare), the latest memory exhaustion through unbounded automatic pong responses.",
+      "date": "2026-12-01"
     }
   ]
 }
