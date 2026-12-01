@@ -101,4 +101,8 @@ customProperties:
       - "source_line_number"
   - property: "upstreamDatasets"
     value:
+      - "reference.legal_dong_code_change"
+      - "reference.legal_dong_code_snapshot"
+      - "silver.building_register_titles"
+      - "silver.parcel_boundaries"
       - "source-data-go-kr-file-data"

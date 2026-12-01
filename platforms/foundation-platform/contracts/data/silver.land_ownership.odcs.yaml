@@ -158,4 +158,6 @@ customProperties:
       - "co_owner_serial_no"
   - property: "upstreamDatasets"
     value:
+      - "reference.legal_dong_code_change"
+      - "reference.legal_dong_code_snapshot"
       - "source-vworld-dataset"

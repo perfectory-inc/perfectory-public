@@ -125,4 +125,5 @@ customProperties:
       - "ho_name"
   - property: "upstreamDatasets"
     value:
+      - "reference.legal_dong_code_change"
       - "source-building-hub-bulk"

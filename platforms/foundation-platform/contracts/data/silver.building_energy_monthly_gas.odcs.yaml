@@ -115,4 +115,5 @@ customProperties:
       - "use_ym"
   - property: "upstreamDatasets"
     value:
+      - "reference.legal_dong_code_change"
       - "source-building-hub-bulk"

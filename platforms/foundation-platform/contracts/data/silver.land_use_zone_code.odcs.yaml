@@ -124,4 +124,6 @@ customProperties:
       - "ucode"
   - property: "upstreamDatasets"
     value:
+      - "reference.legal_dong_code_change"
+      - "reference.legal_dong_code_snapshot"
       - "source-vworld-dataset"
