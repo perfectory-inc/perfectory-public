@@ -4,19 +4,64 @@
   "group": "registered-factory",
   "jobs": [
     {
-      "id": "registered_factory",
-      "dagster_group": "silver",
-      "scope": "skip-if-unchanged",
-      "interruptible": false,
-      "commits": "at_end",
-      "description": "한국산업단지공단 전국등록공장현황 from data.go.kr (root ADR-0280 §4; scripts/ops/registered-factory-cycle.sh): ask the portal once which file is current and, only when it is not the last one landed, land the zip in Bronze, check its member against the source contract (name, CP949, header, row bounds), give each row the PNU its address resolves to (jibun address through the 법정동 code table and silver.parcel_boundaries, else road address through silver.building_register_titles) and append the edition to silver.registered_factory with its match rate (load-registered-factory-silver: DuckDB inside the publisher and its own Iceberg append, root ADR-0559; no Spark). `unchanged` without a load on the days the file is the same (the provider publishes about once a year).",
-      "systemd_service": "foundation-registered-factory.service",
+      "id": "registered_factory_collect",
+      "dagster_group": "collect",
+      "scope": "new-objects",
+      "interruptible": true,
+      "commits": "as_it_goes",
+      "description": "The collection of the registered factory file (data.go.kr 15105482) (root ADR-0401; scripts/ops/registered-factory-cycle.sh collect, the publisher's collect-data-go-kr-file-data): the portal's metadata once per file, and a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json), each into its Bronze source as received. Split out of registered_factory's cycle (W109g, root switch PR-A) so that its AWS lane (config/aws-platform.contract.json collect.lanes, same id) runs beside it in overlap, Bronze only (root ADR-0616 §7); the load follows as registered_factory, started by this job's Bronze.",
+      "systemd_service": "foundation-registered-factory-collect.service",
       "systemd_timer": null,
       "state_paths": [
         "/var/lib/foundation-platform/registered-factory"
       ],
       "schedule": "20 11 * * *",
       "started_by": "schedule",
+      "stop_grace_minutes": 2,
+      "wait_limit_minutes": 30,
+      "time_limit_minutes": 60,
+      "memory_max": "2G",
+      "memory_measured": "no run of its own yet (split from registered_factory's cycle, W109g); sized as the other data.go.kr file collectors (pension_workplace_collect): the collector holds one file in memory and one more copy while it commits it, and the largest file of these is the 349 MB 상가(상권) zip (measured 2026-11-04).",
+      "disk_max": "1G",
+      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
+      "per_run_cap": {
+        "unit": "run",
+        "limits": [],
+        "deadline": null,
+        "measured_run_seconds": null,
+        "first_run": {
+          "estimate_seconds": 300,
+          "estimated_from": "one metadata request and, about once a year, one zip of a few tens of MB; 300 s bounds the year's one download"
+        }
+      },
+      "expected_outcome": {
+        "changes_within_hours": 10224,
+        "basis": "the factory register file is released yearly (expected_cadence yearly, 10,200 h) plus one daily turn."
+      },
+      "pool": "default_pool",
+      "retries": 0,
+      "pipeline_graph_edges": [
+        "data-go-kr-file-collection-to-source-data-go-kr-file-data"
+      ],
+      "enabled": true,
+      "priority_weight": 10,
+      "enabled_since": "2026-12-02T00:00:00Z",
+      "dagster_stage": "dagster"
+    },
+    {
+      "id": "registered_factory",
+      "dagster_group": "silver",
+      "scope": "skip-if-unchanged",
+      "interruptible": false,
+      "commits": "at_end",
+      "description": "The Silver load of the registered factory file (data.go.kr 15105482) (scripts/ops/registered-factory-cycle.sh load), started by registered_factory_collect's Bronze (W109g split the cycle; the collection and its AWS overlap lane are that job). 한국산업단지공단 전국등록공장현황 from data.go.kr (root ADR-0280 §4; scripts/ops/registered-factory-cycle.sh): ask the portal once which file is current and, only when it is not the last one landed, land the zip in Bronze, check its member against the source contract (name, CP949, header, row bounds), give each row the PNU its address resolves to (jibun address through the 법정동 code table and silver.parcel_boundaries, else road address through silver.building_register_titles) and append the edition to silver.registered_factory with its match rate (load-registered-factory-silver: DuckDB inside the publisher and its own Iceberg append, root ADR-0559; no Spark). `unchanged` without a load on the days the file is the same (the provider publishes about once a year).",
+      "systemd_service": "foundation-registered-factory.service",
+      "systemd_timer": null,
+      "state_paths": [
+        "/var/lib/foundation-platform/registered-factory"
+      ],
+      "schedule": "20 11 * * *",
+      "started_by": "inputs",
       "stop_grace_minutes": 5,
       "wait_limit_minutes": 0,
       "time_limit_minutes": 90,
@@ -44,7 +89,6 @@
       "priority_weight": 10,
       "retries": 0,
       "pipeline_graph_edges": [
-        "data-go-kr-file-collection-to-source-data-go-kr-file-data",
         "source-data-go-kr-file-data-to-silver-registered-factory",
         "reference-legal-dong-code-change-to-silver-registered-factory",
         "reference-legal-dong-code-snapshot-to-silver-registered-factory",

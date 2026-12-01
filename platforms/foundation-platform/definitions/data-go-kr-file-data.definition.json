@@ -4,19 +4,64 @@
   "group": "data-go-kr-file-data",
   "jobs": [
     {
-      "id": "data_go_kr_file_data",
-      "dagster_group": "silver",
+      "id": "data_go_kr_file_data_collect",
+      "dagster_group": "collect",
       "scope": "new-objects",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "The other public bulk files of the data.go.kr file data (root ADR-0401; scripts/ops/data-go-kr-file-data-cycle.sh). Collect: for every file of data-go-kr-file-data.contract.json but the registered factory (its own job collects it), ask the portal once which file is current and, only when it is new, land it in Bronze under its own source (datagokr__<dataset_slug>); each file commits on its own. Load: plan-silver-load-objects names, per table, the Bronze files no commit of its table records, and the publisher's load-data-go-kr-file-data-silver (DuckDB inside the publisher and its own Iceberg append, root ADR-0559; no Spark) loads each into silver.<dataset_slug>: the header and encoding checked against the contract, one row per line keyed by the provider key or the row's SHA-256 with every raw column kept, linked by the contract's place_link (address_pnu, the place-identity resolver, 법정동 names, or the 행정동 code), and only new or changed keys and removal markers appended. The load runs every day: when reference.legal_dong_code_change moved since a table's last linking, only the rows under the changed codes (and the unlinked ones) are linked again (ADR-0329 §3). Measured 2026-11-04: all eight files new is about 365 MB (the 349 MB 상가(상권) zip in 59 s); staging the 2,753,778 상가 rows took 62 s and building their keys and raw columns 77 s on a 4-core laptop, so a first run of all eight fits well inside the limit. The three 표준데이터 (school location, university, subway station) come through the dataset page's own keyless download (root ADR-0453): the current table and its column list, then every page of a pass, landed only when its rows changed; the OpenAPI is only a cross-check when a registered key is set. Their per-run cap is max_pages in the contract (3, 1 and 1 pages of 10,000): measured 2026-11-09, a pass of all three is 12,004, 1,995 and 898 rows in 4 pages plus 3 column lists, about 9.1 MB of JSON (1 MB gzipped) and under 2 s of answers, about 35 s with the 5 s spacing, so the limit holds. Three files a broker shows a buyer joined on 2026-11-11 (the W68 data landscape): 표준지공시지가 (139.5 MB CSV, 600,000 rows), 승강기 설치 현황 (33 MB zip, 893,715 rows) and 전국지식산업센터현황 (0.1 MB, 1,549 rows), so a run that finds every file new lands about 538 MB; the 표준지 file is yearly and the other two irregular, so a usual run lands none of them. A failed collection still lets the load run for the files that landed; the run fails at the end.",
-      "systemd_service": "foundation-data-go-kr-file-data.service",
+      "description": "The collection of every file of data-go-kr-file-data.contract.json that names no own_job (root ADR-0401; scripts/ops/data-go-kr-file-data-cycle.sh collect, the publisher's collect-data-go-kr-file-data): the portal's metadata once per file, and a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json), each into its Bronze source as received. Split out of data_go_kr_file_data's cycle (W109g, root switch PR-A) so that its AWS lane (config/aws-platform.contract.json collect.lanes, same id) runs beside it in overlap, Bronze only (root ADR-0616 §7); the load follows as data_go_kr_file_data, started by this job's Bronze.",
+      "systemd_service": "foundation-data-go-kr-file-data-collect.service",
       "systemd_timer": null,
       "state_paths": [
         "/var/lib/foundation-platform/data-go-kr-file-data"
       ],
       "schedule": "40 11 * * *",
       "started_by": "schedule",
+      "stop_grace_minutes": 2,
+      "wait_limit_minutes": 30,
+      "time_limit_minutes": 60,
+      "memory_max": "2G",
+      "memory_measured": "no run of its own yet (split from data_go_kr_file_data's cycle, W109g); sized as the other data.go.kr file collectors (pension_workplace_collect): the collector holds one file in memory and one more copy while it commits it, and the largest file of these is the 349 MB 상가(상권) zip (measured 2026-11-04).",
+      "disk_max": "1G",
+      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
+      "per_run_cap": {
+        "unit": "run",
+        "limits": [],
+        "deadline": null,
+        "measured_run_seconds": null,
+        "first_run": {
+          "estimate_seconds": 600,
+          "estimated_from": "the 2026-11-04 measurement in the load's description: all eight files new about 365 MB (the 349 MB 상가(상권) zip in 59 s), with the request spacing about 3 minutes; 600 s bounds a day when several files are new"
+        }
+      },
+      "expected_outcome": {
+        "changes_within_hours": 1104,
+        "basis": "its files are released monthly at the most often (school locations, household counts, population: expected_cadence monthly, 1080 h; the rest quarterly, yearly or irregular) plus one daily turn."
+      },
+      "pool": "default_pool",
+      "retries": 0,
+      "pipeline_graph_edges": [
+        "data-go-kr-file-collection-to-source-data-go-kr-file-data"
+      ],
+      "enabled": true,
+      "priority_weight": 10,
+      "enabled_since": "2026-12-02T00:00:00Z",
+      "dagster_stage": "dagster"
+    },
+    {
+      "id": "data_go_kr_file_data",
+      "dagster_group": "silver",
+      "scope": "new-objects",
+      "interruptible": true,
+      "commits": "as_it_goes",
+      "description": "The Silver load of every file of data-go-kr-file-data.contract.json that names no own_job (scripts/ops/data-go-kr-file-data-cycle.sh load), started by data_go_kr_file_data_collect's Bronze (W109g split the cycle; the collection and its AWS overlap lane are that job). The other public bulk files of the data.go.kr file data (root ADR-0401; scripts/ops/data-go-kr-file-data-cycle.sh). Collect: for every file of data-go-kr-file-data.contract.json but the registered factory (its own job collects it), ask the portal once which file is current and, only when it is new, land it in Bronze under its own source (datagokr__<dataset_slug>); each file commits on its own. Load: plan-silver-load-objects names, per table, the Bronze files no commit of its table records, and the publisher's load-data-go-kr-file-data-silver (DuckDB inside the publisher and its own Iceberg append, root ADR-0559; no Spark) loads each into silver.<dataset_slug>: the header and encoding checked against the contract, one row per line keyed by the provider key or the row's SHA-256 with every raw column kept, linked by the contract's place_link (address_pnu, the place-identity resolver, 법정동 names, or the 행정동 code), and only new or changed keys and removal markers appended. The load runs every day: when reference.legal_dong_code_change moved since a table's last linking, only the rows under the changed codes (and the unlinked ones) are linked again (ADR-0329 §3). Measured 2026-11-04: all eight files new is about 365 MB (the 349 MB 상가(상권) zip in 59 s); staging the 2,753,778 상가 rows took 62 s and building their keys and raw columns 77 s on a 4-core laptop, so a first run of all eight fits well inside the limit. The three 표준데이터 (school location, university, subway station) come through the dataset page's own keyless download (root ADR-0453): the current table and its column list, then every page of a pass, landed only when its rows changed; the OpenAPI is only a cross-check when a registered key is set. Their per-run cap is max_pages in the contract (3, 1 and 1 pages of 10,000): measured 2026-11-09, a pass of all three is 12,004, 1,995 and 898 rows in 4 pages plus 3 column lists, about 9.1 MB of JSON (1 MB gzipped) and under 2 s of answers, about 35 s with the 5 s spacing, so the limit holds. Three files a broker shows a buyer joined on 2026-11-11 (the W68 data landscape): 표준지공시지가 (139.5 MB CSV, 600,000 rows), 승강기 설치 현황 (33 MB zip, 893,715 rows) and 전국지식산업센터현황 (0.1 MB, 1,549 rows), so a run that finds every file new lands about 538 MB; the 표준지 file is yearly and the other two irregular, so a usual run lands none of them. A failed collection still lets the load run for the files that landed; the run fails at the end.",
+      "systemd_service": "foundation-data-go-kr-file-data.service",
+      "systemd_timer": null,
+      "state_paths": [
+        "/var/lib/foundation-platform/data-go-kr-file-data"
+      ],
+      "schedule": "40 11 * * *",
+      "started_by": "inputs",
       "stop_grace_minutes": 5,
       "wait_limit_minutes": 0,
       "time_limit_minutes": 90,
@@ -37,7 +82,6 @@
       "pool": "default_pool",
       "retries": 0,
       "pipeline_graph_edges": [
-        "data-go-kr-file-collection-to-source-data-go-kr-file-data",
         "source-data-go-kr-file-data-to-silver-highway-access-point",
         "source-data-go-kr-file-data-to-silver-household-count",
         "source-data-go-kr-file-data-to-silver-dong-population",

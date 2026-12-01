@@ -517,7 +517,7 @@ class TheRunsListOfTables(unittest.TestCase):
 
 class TheRootFileDataInOverlap(unittest.TestCase):
     """W109g (root switch PR-A): the data.go.kr files the root's two host jobs collect have AWS lanes in overlap,
-    Bronze only, under the job ids, so the host copy's state (collector-state-publish.sh) is where each starts."""
+    Bronze only, under the ids of the two collection jobs split out of their cycles, so the host copy's state (collector-state-publish.sh) is where each starts."""
 
     def test_the_shared_lane_asks_exactly_the_files_the_host_cycle_asks(self):
         # data-go-kr-file-data-cycle.sh collects every file that names no own_job; the lane names the same files.
@@ -525,17 +525,17 @@ class TheRootFileDataInOverlap(unittest.TestCase):
                            .read_text(encoding="utf-8"))["files"]
         host = sorted(slug for slug, entry in files.items() if "own_job" not in entry)
         lanes = collect_lane.contract()["collect"]["lanes"]
-        self.assertEqual(sorted(lanes["data_go_kr_file_data"]["environment"]["DATASETS"].split(",")), host)
-        self.assertEqual(sorted(lanes["data_go_kr_file_data"]["write_prefixes"]),
+        self.assertEqual(sorted(lanes["data_go_kr_file_data_collect"]["environment"]["DATASETS"].split(",")), host)
+        self.assertEqual(sorted(lanes["data_go_kr_file_data_collect"]["write_prefixes"]),
                          sorted(f"bronze/source=datagokr__{slug}/" for slug in host))
-        self.assertEqual(lanes["registered_factory"]["environment"]["DATASETS"], "registered_factory")
-        for lane in ("data_go_kr_file_data", "registered_factory"):
+        self.assertEqual(lanes["registered_factory_collect"]["environment"]["DATASETS"], "registered_factory")
+        for lane in ("data_go_kr_file_data_collect", "registered_factory_collect"):
             self.assertEqual(lanes[lane]["handover"], collect_lane.OVERLAP)
             self.assertIn(lane, collect_lane.lanes_here())
 
     def test_each_host_copy_publishes_the_state_its_lane_starts_from(self):
-        for script, lane in (("data-go-kr-file-data-cycle.sh", "data_go_kr_file_data"),
-                             ("registered-factory-cycle.sh", "registered_factory")):
+        for script, lane in (("data-go-kr-file-data-cycle.sh", "data_go_kr_file_data_collect"),
+                             ("registered-factory-cycle.sh", "registered_factory_collect")):
             text = (PLATFORM / "scripts/ops" / script).read_text(encoding="utf-8")
             self.assertIn(f"collector_state_publish {lane} ", text, script)
 

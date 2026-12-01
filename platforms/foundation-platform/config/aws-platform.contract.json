@@ -244,7 +244,7 @@
           "media/rendition/"
         ]
       },
-      "data_go_kr_file_data": {
+      "data_go_kr_file_data_collect": {
         "role": "collect-data-go-kr-file-data",
         "command": "collect-data-go-kr-file-data",
         "env_prefix": "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA",
@@ -285,7 +285,7 @@
           "bronze/source=datagokr__employment_insurance_workplace/"
         ]
       },
-      "registered_factory": {
+      "registered_factory_collect": {
         "role": "collect-registered-factory",
         "command": "collect-data-go-kr-file-data",
         "env_prefix": "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA",

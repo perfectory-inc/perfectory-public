@@ -1,5 +1,5 @@
 [Unit]
-Description=Foundation Platform data.go.kr file data, the other public bulk files: land each new edition in Bronze, append its changed rows to its Silver table and follow legal-dong code changes (root ADR-0401)
+Description=Foundation Platform data.go.kr file data, the other public bulk files: append each new edition's changed rows to its Silver table and follow legal-dong code changes (root ADR-0401; the collection is foundation-data-go-kr-file-data-collect, W109g)
 Documentation=file:///opt/foundation-platform/current/docs/runbooks/data-go-kr-registered-factory.md
 X-Foundation-Owner=collection
 Requires=docker.service
@@ -17,7 +17,7 @@ EnvironmentFile=/etc/foundation-platform/source-sweep.env
 EnvironmentFile=-/etc/foundation-platform/data-go-kr.env
 EnvironmentFile=/etc/foundation-platform/map-edit-fold.env
 EnvironmentFile=/etc/foundation-platform/lakehouse-reader.env
-ExecStart=/opt/foundation-platform/current/scripts/ops/data-go-kr-file-data-cycle.sh
+ExecStart=/opt/foundation-platform/current/scripts/ops/data-go-kr-file-data-cycle.sh load
 TimeoutStartSec=90m
 NoNewPrivileges=true
 PrivateTmp=true
