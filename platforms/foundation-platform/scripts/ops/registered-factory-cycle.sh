@@ -20,6 +20,9 @@ shopt -s inherit_errexit
 source "$(dirname "${BASH_SOURCE[0]}")/admitted-writer-runtime.sh" --current
 source "$(dirname "${BASH_SOURCE[0]}")/database-url.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/job-journal.sh"
+# Its AWS lane runs in overlap (config/aws-platform.contract.json collect.lanes, W109g): it starts from the state
+# this copy writes after each run.
+source "$(dirname "${BASH_SOURCE[0]}")/collector-state-publish.sh"
 
 required_env=(
   FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT
@@ -50,7 +53,7 @@ plan_dir="${LAKEHOUSE_STATE_ROOT}/runs/${run_id}/plan"
 mkdir -p "${work}/collect" "${STATE_ROOT}/collector"
 run_log="${work}/run.log"
 trap 'job_journal "${journal}" "registered-factory FAILED at line ${LINENO} run=${run_id}" >&2; tail -5 "${run_log}" >> "${journal}" 2>/dev/null || true; job_run_log_tail "${run_log}"' ERR
-trap 'rm -rf "${work}/collect" "${LAKEHOUSE_STATE_ROOT}/runs/${run_id}"' EXIT
+trap 'rm -rf "${work}/collect" "${LAKEHOUSE_STATE_ROOT}/runs/${run_id}"; collector_state_publish registered_factory "${STATE_ROOT}/collector" "${work}"' EXIT
 
 # 1. 수집. ADR-0401 이 수집기의 상태를 파일마다의 디렉터리로 옮겼다: 그 전의 상태를 한 번 옮겨, 받은 판을 다시 받지 않는다.
 if [ -f "${STATE_ROOT}/collector/accepted.json" ]; then

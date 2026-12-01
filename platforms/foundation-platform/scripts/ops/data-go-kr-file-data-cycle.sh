@@ -21,6 +21,9 @@ shopt -s inherit_errexit
 source "$(dirname "${BASH_SOURCE[0]}")/admitted-writer-runtime.sh" --current
 source "$(dirname "${BASH_SOURCE[0]}")/database-url.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/job-journal.sh"
+# Its AWS lane runs in overlap (config/aws-platform.contract.json collect.lanes, W109g): it starts from the state
+# this copy writes after each run.
+source "$(dirname "${BASH_SOURCE[0]}")/collector-state-publish.sh"
 
 # 0. 부작용 전에 전부 확인한다(루트 ADR-0152).
 required_env=(
@@ -53,7 +56,7 @@ lake="${LAKEHOUSE_STATE_ROOT}/runs/${run_id}"
 mkdir -p "${work}/collect" "${STATE_ROOT}/collector" "${lake}"
 run_log="${work}/run.log"
 trap 'job_journal "${journal}" "data.go.kr file data FAILED at line ${LINENO} run=${run_id}" >&2; tail -5 "${run_log}" >> "${journal}" 2>/dev/null || true; job_run_log_tail "${run_log}"' ERR
-trap 'rm -rf "${work}/collect" "${lake}"' EXIT
+trap 'rm -rf "${work}/collect" "${lake}"; collector_state_publish data_go_kr_file_data "${STATE_ROOT}/collector" "${work}"' EXIT
 
 # 1. 수집 — 한 파일의 실패가 다른 파일의 적재를 막지 않는다: 수집기가 실패해도 받은 파일의 manifest 는 남으니
 #    계획·적재까지 하고, 끝에서 실패로 끝난다.

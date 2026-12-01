@@ -244,6 +244,33 @@
           "media/rendition/"
         ]
       },
+      "data_go_kr_file_data": {
+        "role": "collect-data-go-kr-file-data",
+        "command": "collect-data-go-kr-file-data",
+        "env_prefix": "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA",
+        "beat": "data-go-kr-file-data.contract.json#/beat",
+        "size": "medium",
+        "handover": "overlap",
+        "secrets": [],
+        "environment": {"DATASETS": "highway_access_point,household_count,dong_population,railway_station,port,airport,commercial_district,adm_dong_code_linkage,school_location,university,subway_station,standard_land_price,elevator_installation,knowledge_industry_center"},
+        "work_dirs": [],
+        "write_prefixes": [
+          "bronze/source=datagokr__highway_access_point/",
+          "bronze/source=datagokr__household_count/",
+          "bronze/source=datagokr__dong_population/",
+          "bronze/source=datagokr__railway_station/",
+          "bronze/source=datagokr__port/",
+          "bronze/source=datagokr__airport/",
+          "bronze/source=datagokr__commercial_district/",
+          "bronze/source=datagokr__adm_dong_code_linkage/",
+          "bronze/source=datagokr__school_location/",
+          "bronze/source=datagokr__university/",
+          "bronze/source=datagokr__subway_station/",
+          "bronze/source=datagokr__standard_land_price/",
+          "bronze/source=datagokr__elevator_installation/",
+          "bronze/source=datagokr__knowledge_industry_center/"
+        ]
+      },
       "employment_insurance_workplace_collect": {
         "role": "collect-employment-insurance-workplace",
         "command": "collect-data-go-kr-file-data",
@@ -256,6 +283,20 @@
         "work_dirs": [],
         "write_prefixes": [
           "bronze/source=datagokr__employment_insurance_workplace/"
+        ]
+      },
+      "registered_factory": {
+        "role": "collect-registered-factory",
+        "command": "collect-data-go-kr-file-data",
+        "env_prefix": "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA",
+        "beat": "data-go-kr-file-data.contract.json#/files/registered_factory/beat",
+        "size": "medium",
+        "handover": "overlap",
+        "secrets": [],
+        "environment": {"DATASETS": "registered_factory"},
+        "work_dirs": [],
+        "write_prefixes": [
+          "bronze/source=datagokr__registered_factory/"
         ]
       },
       "pension_workplace_collect": {
