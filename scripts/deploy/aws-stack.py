@@ -318,6 +318,8 @@ def apply(stack_dir: pathlib.Path, env: dict, plan_file: pathlib.Path, work: pat
 # --- the pull request and the alarm -----------------------------------------------------------------------
 
 MARKER = "<!-- aws-plan -->"
+# The workflow token's author: only its own comment is edited, never one someone else wrote with the marker.
+BOT = "github-actions[bot]"
 
 
 def plan_every_stack(ref: str) -> tuple[str, bool]:
@@ -367,11 +369,11 @@ def gh(*args: str, payload: dict | None = None) -> str:
 
 
 def keep_the_comment(body: str) -> None:
-    """One comment on the pull request, the newest plan's: edited in place on every run."""
+    """One comment on the pull request, the newest plan's, the workflow's own: edited in place on every run."""
     event = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     number, repository = event["pull_request"]["number"], os.environ["GITHUB_REPOSITORY"]
     found = gh(f"repos/{repository}/issues/{number}/comments", "--paginate",
-               "--jq", f'.[] | select(.body | startswith("{MARKER}")) | .id').split()
+               "--jq", f'.[] | select(.user.login == "{BOT}" and (.body | startswith("{MARKER}"))) | .id').split()
     text = {"body": f"{MARKER}\n### AWS plan (root ADR-0627)\n\n{body}"}
     if found:
         gh(f"repos/{repository}/issues/comments/{found[0]}", "--method", "PATCH", payload=text)

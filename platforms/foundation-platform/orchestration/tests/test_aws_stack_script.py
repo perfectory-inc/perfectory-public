@@ -200,6 +200,7 @@ class ThePullRequestAndTheAlarm(unittest.TestCase):
         with mock.patch.object(module, "gh", side_effect=gh), \
                 mock.patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(self.event_file(7)), "GITHUB_REPOSITORY": "o/r"}):
             module.keep_the_comment("#### `ci`: no changes")
+        self.assertIn(f'.user.login == "{module.BOT}"', calls[0][0][-1])
         self.assertEqual(calls[1][0][:3], ("repos/o/r/issues/comments/41", "--method", "PATCH"))
         self.assertTrue(calls[1][1]["body"].startswith(module.MARKER))
         calls.clear()
