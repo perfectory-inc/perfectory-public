@@ -511,7 +511,7 @@ CATALOG_LAKEKEEPER = "lakekeeper"
 TABLE_WRITER_GROUPS = ("silver", "gold")
 
 
-def lakekeeper_declaration(documents, aws):
+def lakekeeper_declaration(documents, aws, job_specs=None):
     """What the Lakekeeper catalog holds, from the graph (root ADR-0624 §2, ADR-0626 §9): never a hand list.
 
     - tables: the table nodes whose definition says `catalog: lakekeeper` (their component has switched);
@@ -521,11 +521,17 @@ def lakekeeper_declaration(documents, aws):
     - ledger_sources: per lane with a grant, the Bronze sources it writes (its `bronze/source=<id>/` write
       prefixes), whose host ledger rows move to the AWS ledger with it (root ADR-0616 A1b, A4).
 
-    Refuses an enabled job that touches such a table: the catalog's endpoint is private to the platform's
-    VPC, so a host job would read nothing or, through the old catalog under the new name, make a stray table
-    and ask its source's whole history again (W109e, the first switch).
+    Refuses a job the host runs that touches such a table (`job_specs.runs_on_host`, the host's one answer: enabled
+    and of a class its host_scope keeps, root ADR-0625): the catalog's endpoint is private to the platform's VPC, so
+    a host job would read nothing or, through the old catalog under the new name, make a stray table and ask its
+    source's whole history again (W109e, the first switch). A job that is on but whose class the host does not run
+    (a derived Gold under `collection`) couples nothing: it moves later and reads the catalog then (coordinator
+    2026-11-29, W109f).
     """
     graph, jobs = documents[GRAPH], documents[JOBS]["jobs"]
+    job_specs = job_specs or load_module("job_specs", ROOT / "platforms/foundation-platform/orchestration/dags/job_specs.py",
+                                         ROOT / "platforms/foundation-platform/orchestration/dags")
+    hosted = job_specs.runs_on_host(documents[JOBS], graph)
     nodes = {node["id"]: node for node in graph["nodes"]}
     edges = {edge["id"]: edge for edge in graph["edges"]}
     marked = [node for node in nodes.values() if node.get("catalog") == CATALOG_LAKEKEEPER]
@@ -543,9 +549,9 @@ def lakekeeper_declaration(documents, aws):
                              and job.get("dagster_group") in TABLE_WRITER_GROUPS}),
         }
         touches = any(e["from"] in held or e["to"] in held for e in carried)
-        if touches and job["enabled"]:
-            raise DefinitionError(f"{job['id']}: touches a table of the Lakekeeper catalog, whose endpoint only the "
-                                  "AWS lanes reach; it runs there (a lane, its host job enabled false)")
+        if touches and job["id"] in hosted:
+            raise DefinitionError(f"{job['id']}: the host runs it and it touches a table of the Lakekeeper catalog, whose "
+                                  "endpoint only the AWS lanes reach; it runs there (a lane, its host job enabled false)")
         grants = {privilege: tables for privilege, tables in grants.items() if tables}
         if not grants or job["id"] not in lanes_of:
             continue
@@ -590,7 +596,8 @@ def derived(root, documents, renderers_root=None):
         DEPENDENCIES: job_specs.rendered_dependencies(documents[JOBS], documents[GRAPH]),
         MAP: pipeline_map.render(documents[GRAPH], read_json(root / ENDPOINTS)),
         LANE_INDEX: dump(lane_index(documents)),
-        LAKEKEEPER: dump(lakekeeper_declaration(documents, read_json(root / AWS) if (root / AWS).is_file() else {})),
+        LAKEKEEPER: dump(lakekeeper_declaration(documents, read_json(root / AWS) if (root / AWS).is_file() else {},
+                                                job_specs)),
     }
 
 

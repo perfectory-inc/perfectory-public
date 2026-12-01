@@ -268,15 +268,22 @@ class ATableStateLane(unittest.TestCase):
         with self.assertRaises(collect_lane.NotReady):
             collect_lane.catalog_client(Secrets({slot: json.dumps({"client_id": "c"})}), SALE, DECLARATION, CATALOG)
 
-    def test_the_generated_declaration_grants_the_sale_notice_lanes_as_decided(self):
-        # Coordinator 2026-11-28: collectors select on fetch_attempt, the load writes both tables.
+    def test_the_generated_declaration_grants_the_switched_lanes_as_decided(self):
+        # Coordinator 2026-11-28: collectors select on the table they read their state from, the load writes both
+        # tables (the sale notices, W109e; the ILIS notices, W109f).
         declared = collect_lane.lakekeeper_declaration()
         attempt = "silver.industrial_land_sale_notice_fetch_attempt"
-        both = sorted([attempt, "silver.industrial_land_sale_notice_attachment"])
-        self.assertEqual(declared["tables"], both)
+        sale = sorted([attempt, "silver.industrial_land_sale_notice_attachment"])
+        detail = "silver.industrial_complex_notice_detail"
+        ilis = sorted([detail, "silver.industrial_complex_notice_attachment"])
+        self.assertEqual(declared["tables"], sorted(sale + ilis))
         for source in ("factoryon", "ilis", "kicox"):
             self.assertEqual(declared["lanes"][f"industrial_land_sale_notice_{source}_collect"], {"select": [attempt]})
-        self.assertEqual(declared["lanes"]["industrial_land_sale_notice_silver"], {"write": both})
+        self.assertEqual(declared["lanes"]["industrial_land_sale_notice_silver"], {"write": sale})
+        self.assertEqual(declared["lanes"]["industrial_complex_notice_collect"], {"select": [detail]})
+        self.assertEqual(declared["lanes"]["industrial_complex_notice_silver"], {"write": ilis})
+        self.assertEqual(declared["ledger_sources"]["industrial_complex_notice_collect"],
+                         ["industrylandorkr__industrial_complex_notice_detail"])
         for job_id in declared["lanes"]:
             self.assertEqual(LANES[job_id].get("state"), collect_lane.TABLE_STATE, job_id)
 
@@ -385,7 +392,7 @@ class TheLaneAsDeclared(unittest.TestCase):
             role = json.loads(tags["ecs/task_overrides"])["taskRoleArn"]
             self.assertIn(f":role{CONTRACT['ecs']['run_role_path']}{CONTRACT['tags']['project']}-{lane['role']}", role)
             # The run queue limits collectors and loads apart (dagster.yaml): a lane's kind is its job's group.
-            expected = "silver" if job_id == "industrial_land_sale_notice_silver" else "collect"
+            expected = "silver" if collect_lane.started_by_inputs(lane) else "collect"
             self.assertEqual(tags[collect_lane.KIND_TAG], expected, job_id)
             self.assertFalse([tag for tag in tags if "runtime" in tag or "timeout" in tag], job_id)
 

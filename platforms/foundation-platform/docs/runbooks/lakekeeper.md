@@ -153,7 +153,13 @@ tofu apply "$TF_DATA_DIR/plan"
 `INSERT … SELECT` 로 옮긴 뒤, 두 쪽의 행 수, 키 유일(표 계약의 `current_row_latest.key` 와 `newest_first`, 그 품질 관문), 행마다와 열마다의 해시
 (`count`·`sum(hash(…))`)가 같은지 본다.
 
-## 구성 요소 전환 (A1, 첫째: 산업용지 분양공고, W109e)
+## 구성 요소 전환 (A1; 첫째 산업용지 분양공고 W109e, 둘째 ILIS 산업단지 고시 W109f)
+
+**고르는 법(W109f, 코디네이터 2026-11-29).** 구성 요소는 지금 호스트에서 도는 작업(`job_specs.runs_on_host`)으로만 묶인다: 꺼진 파생 작업은
+나중에 옮겨 카탈로그를 읽는다. 위상 순서로, Silver 먼저(그 Silver 를 읽는 도는 수집기와 함께), 그다음 바뀐 표만 읽는 Gold. 코드에만 있는 표
+읽기(장소 붙이기 `place_identity_stage`, 시군구 대조 `sigungu_crosswalk`, 땅 레인의 시도 목록: 법정동 코드 표·필지·건물 표제부)는 그래프의 변이
+될 때까지 손으로 확인한다. 판(release) 레인의 다시 짓기는 Bronze 가 가진 모든 판을 오래된 것부터 싣고, 비교는 두 쪽이 함께 가진 판에서 같아야
+한다(코디네이터 2026-11-29).
 
 전환 PR 하나가 구성 요소의 표를 마지막 이름으로 바꾸고(이름 바꾸기 목록의 제 항목을 지운다), 표 노드에 `catalog: lakekeeper` 를 달고, 그 작업들을
 AWS 레인으로 옮기고 호스트에서 끈다(`enabled: false`, 인계). 카탈로그가 쥐는 것은 손으로 적지 않는다: 생성기(`scripts/catalog/declared_definitions.py`
@@ -179,7 +185,7 @@ Cognito 클라이언트와 칸(`perfectory-lakekeeper-prod/principal-<레인>`: 
    할 일을 다 하고 끝난다: `max_objects` 60 씩 계획·적재를 빚이 없을 때까지 되풀이한다(2026-11-28: 상세 객체 80 = 두 걸음, 845 초, 최고
    RSS 332 MB). 늦음 검사는 표가 있던 동안 창이 끝난 객체만 센다. 적재가 물질화하면 같은 run 이 표마다 데이터 계약의 규칙을 막는(blocking)
    검사로 돌린다(W109f, 품질 작업의 평가를 레인의 카탈로그 클라이언트로): 실패하면 run 이 실패하고 경보 채널에 간다.
-5. 비교(T17, 다시 짓기): `./probe.sh operator lake-compare silver.industrial_land_sale_notice_read silver.industrial_land_sale_notice_fetch_attempt`,
+5. 비교(T17, 다시 짓기; ILIS 고시는 `lake-compare silver.industrial_complex_notice_detail silver.industrial_complex_notice_detail` 과 `_attachment` 둘): `./probe.sh operator lake-compare silver.industrial_land_sale_notice_read silver.industrial_land_sale_notice_fetch_attempt`,
    그리고 `lake-compare silver.industrial_land_sale_notice_attachment silver.industrial_land_sale_notice_attachment`. Basin 쪽(전환에서 얼었다)의
    객체마다 행 수와 적재가 쓰지 않는 열의 해시로 서명해 다시 지은 쪽에 모두 있어야 하고(Bronze 시기 뒤 키가 바뀌었으므로 `source_record_id` 로 짝짓지
    않는다), 다시 지은 쪽에만 있는 객체는 Basin 의 마지막 적재보다 새것이어야 한다. 키 유일, `ingested_at_utc` 는 있음만 본다.
