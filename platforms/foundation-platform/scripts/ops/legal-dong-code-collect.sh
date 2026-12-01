@@ -23,12 +23,18 @@
 #
 # 적재와 짝 맞추기는 lineage_stewardship 단위가 자기 단계 앞에서 한다(legal-dong-code-load.sh). 어느
 # 단계든 실패하면 0 이 아닌 값으로 끝나고, Airflow 실패 알림이 슬랙에 간다(ADR-0122).
+#
+# 실행이 끝날 때마다 accepted.json 사본(${STATE_ROOT}/collector/)을 R2 에 새 객체로 남긴다: 같은 작업의 AWS 레인
+# (config/aws-platform.contract.json collect.lanes, 루트 ADR-0616 §7 overlap)이 그것에서 시작해 같은 창과 같은 행
+# 요약으로 판정한다(collect-code-go-kr-legal-dong 의 ..._STATE_DIR). 실행 기록·넘김·스튜어드 파일은 여기 남는다.
 # -E: 함수·명령 치환 안에서 실패해도 ERR trap 이 journal 에 실패를 남긴다.
 set -Eeuo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/admitted-writer-runtime.sh" --current
 source "$(dirname "${BASH_SOURCE[0]}")/database-url.sh"
 # journal 의 줄과 실패한 실행 로그의 끝은 유닛 저널에도 간다(루트 ADR-0174).
 source "$(dirname "${BASH_SOURCE[0]}")/job-journal.sh"
+# After every run accepted.json goes to R2 for the AWS lane of this job (config/aws-platform.contract.json collect.lanes).
+source "$(dirname "${BASH_SOURCE[0]}")/collector-state-publish.sh"
 
 STATE_ROOT="${FOUNDATION_LEGAL_DONG_CODE_STATE_ROOT:-/var/lib/foundation-platform/legal-dong-code}"
 JOBS="${RELEASE_ROOT}/infra/lakehouse/spark/jobs"
@@ -59,6 +65,13 @@ work="${STATE_ROOT}/runs/${run_id}"
 mkdir -p "${work}/probe" "${work}/fetch" "${work}/collect"
 run_log="${work}/run.log"
 trap 'job_journal "${journal}" "legal-dong-code collect FAILED at line ${LINENO} run=${run_id}" >&2; tail -5 "${run_log}" >> "${journal}" 2>/dev/null || true; job_run_log_tail "${run_log}"' ERR
+# Only accepted.json is the lane's: the runs, the pending handoffs and the steward's files are this host's alone.
+publish_accepted() {
+  mkdir -p "${STATE_ROOT}/collector" && [ -f "${STATE_ROOT}/accepted.json" ] &&
+    cp "${STATE_ROOT}/accepted.json" "${STATE_ROOT}/collector/accepted.json" &&
+    collector_state_publish legal_dong_code_changes "${STATE_ROOT}/collector" "${work}" || true
+}
+trap publish_accepted EXIT
 
 # The status in a `legal-dong-code-stage-json` line (root ADR-0171, ADR-0260).
 stage_status() {

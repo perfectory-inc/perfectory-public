@@ -308,10 +308,14 @@ pub struct CodeRow {
     pub status: String,
     /// The parent's code; empty on most long-abolished codes.
     pub parent_cd: String,
+    /// 서열, as the site writes it. The snapshot table has no column for it; the rows' digest reads it.
+    pub rank: String,
     /// 생성일, `YYYYMMDD` or empty.
     pub created_date: String,
     /// 폐지일, `YYYYMMDD` or empty.
     pub abolished_date: String,
+    /// 최종작업일, `YYYYMMDD` or empty. The snapshot table has no column for it; the rows' digest reads it.
+    pub last_work_date: String,
     /// The lowest name.
     pub lowest_name: String,
     /// The 주민 code.
@@ -421,7 +425,7 @@ impl FullTableContract {
                 })?;
             // The contract's header order: code, name, status, parent, rank, created, abolished,
             // last work, lowest name, 주민 code, 지적 code.
-            let [region_cd, full_name, status, parent_cd, _rank, created_date, abolished_date, last_work_date, lowest_name, jumin_cd, jijuk_cd] =
+            let [region_cd, full_name, status, parent_cd, rank, created_date, abolished_date, last_work_date, lowest_name, jumin_cd, jijuk_cd] =
                 cells;
             ensure!(
                 region_cd.len() == 10 && digits(&region_cd),
@@ -459,8 +463,10 @@ impl FullTableContract {
                 full_name,
                 status: status.to_owned(),
                 parent_cd,
+                rank,
                 created_date,
                 abolished_date,
+                last_work_date,
                 lowest_name,
                 jumin_cd,
                 jijuk_cd,
@@ -493,6 +499,47 @@ impl FullTableContract {
         }
         Ok(())
     }
+}
+
+/// The digest a collection compares tables by: sha256 of the rows as the host's Python wrote them,
+/// `json.dumps(rows, ensure_ascii=False, sort_keys=True)` over one object per code with every column
+/// (`code_go_kr_legal_dong._rows_digest`, root ADR-0322 §2).
+///
+/// Two copies of the table never share their bytes (each response carries the time it was made), so
+/// a collection compares its rows. The host's `accepted.json` holds this digest of the table it last
+/// accepted and of its changed-since probe, and the AWS lane starts from that file: the same rows
+/// must give the same digest on either side, or the lane would land a table nothing changed in.
+#[must_use]
+pub fn rows_digest(rows: &[CodeRow]) -> String {
+    use sha2::{Digest as _, Sha256};
+    // `json.dumps`'s separators (", " and ": "), and its keys in sorted order.
+    let quoted = |text: &str| serde_json::Value::from(text).to_string();
+    let objects = rows
+        .iter()
+        .map(|row| {
+            let fields = [
+                ("abolished_date", &row.abolished_date),
+                ("created_date", &row.created_date),
+                ("full_name", &row.full_name),
+                ("jijuk_cd", &row.jijuk_cd),
+                ("jumin_cd", &row.jumin_cd),
+                ("last_work_date", &row.last_work_date),
+                ("lowest_name", &row.lowest_name),
+                ("parent_cd", &row.parent_cd),
+                ("rank", &row.rank),
+                ("region_cd", &row.region_cd),
+                ("status", &row.status),
+            ];
+            let body = fields
+                .iter()
+                .map(|(name, value)| format!("{}: {}", quoted(name), quoted(value)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{{{body}}}")
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("{:x}", Sha256::digest(format!("[{objects}]").as_bytes()))
 }
 
 // --- staging -------------------------------------------------------------------------------------

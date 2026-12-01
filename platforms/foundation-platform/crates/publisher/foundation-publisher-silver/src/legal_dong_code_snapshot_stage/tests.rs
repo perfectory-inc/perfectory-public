@@ -11,7 +11,8 @@ use chrono::NaiveDate;
 use serde_json::Value;
 
 use super::{
-    html_tables, previous_row_count_in, stage_snapshot, unescape, CodeRow, FullTableContract, TABLE,
+    html_tables, previous_row_count_in, rows_digest, stage_snapshot, unescape, CodeRow,
+    FullTableContract, TABLE,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -68,8 +69,10 @@ fn the_full_table_is_the_rows_python_read() -> anyhow::Result<()> {
                 full_name: cell(1),
                 status: cell(2),
                 parent_cd: cell(3),
+                rank: cell(4),
                 created_date: cell(5),
                 abolished_date: cell(6),
+                last_work_date: cell(7),
                 lowest_name: cell(8),
                 jumin_cd: cell(9),
                 jijuk_cd: cell(10),
@@ -77,6 +80,40 @@ fn the_full_table_is_the_rows_python_read() -> anyhow::Result<()> {
         })
         .collect::<Vec<_>>();
     assert_eq!(rows, expected);
+    Ok(())
+}
+
+#[test]
+fn the_rows_digest_is_the_one_the_host_s_python_wrote() -> anyhow::Result<()> {
+    // `code_go_kr_legal_dong._rows_digest` of the same rows, run on this fixture before the port
+    // (2026-12-02), of no rows, and of two rows whose name holds a quote, a backslash and Hangul:
+    // json.dumps(rows, ensure_ascii=False, sort_keys=True), sha256 of its UTF-8.
+    let rows = FullTableContract::compiled()?.parse(&fixture("full_table.html")?)?;
+    assert_eq!(
+        rows_digest(&rows),
+        "3336c7e344effc5cf3771f58a69dfc09563cbff671d15f3fa8d4bd68913b8c4b"
+    );
+    assert_eq!(
+        rows_digest(&[]),
+        "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    );
+    let quoted = CodeRow {
+        region_cd: "9900000000".to_owned(),
+        full_name: r#"a"b\c 가"#.to_owned(),
+        status: "존재".to_owned(),
+        parent_cd: String::new(),
+        rank: "1".to_owned(),
+        created_date: "20990101".to_owned(),
+        abolished_date: String::new(),
+        last_work_date: String::new(),
+        lowest_name: "가".to_owned(),
+        jumin_cd: String::new(),
+        jijuk_cd: String::new(),
+    };
+    assert_eq!(
+        rows_digest(&[quoted.clone(), quoted]),
+        "1d411163e7ea6d9103a6d0c915f9fd2c1d8edbcc1dcf859ad5ef0293733ce213"
+    );
     Ok(())
 }
 
