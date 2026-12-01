@@ -122,7 +122,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             if load:
                 # No beat starts a load again: its run fails, and its run's retry tags start it again
                 # (collect_lane.run_tags, contract collect.load_run_retries_reason). A collector waits for its beat.
-                raise Failure(f"{job_id}: not ready: {waiting}")
+                raise Failure(f"{job_id}: not ready: {waiting}") from None
             return
         except collect_lane.RunFailed as error:
             yield AssetCheckResult(check_name=READY, asset_key=key, passed=True)
