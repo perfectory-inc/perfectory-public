@@ -46,7 +46,9 @@
       "priority_weight": 4,
       "retries": 0,
       "pipeline_graph_edges": [
-        "source-vworld-dataset-to-silver-real-estate-broker-office"
+        "source-vworld-dataset-to-silver-real-estate-broker-office",
+        "reference-legal-dong-code-snapshot-to-silver-real-estate-broker-office",
+        "reference-legal-dong-code-change-to-silver-real-estate-broker-office"
       ],
       "enabled": true,
       "enabled_since": "2026-11-12T03:00:00Z",
@@ -92,6 +94,26 @@
         "vworldkr__real_estate_broker"
       ],
       "description": "AL_D171 CSV 15칸만 연결한다. 같은 원천의 소속 인원 AL_D172 는 자기 레인, 위치 AL_D170 SHP 는 Bronze 에 남는다. 따옴표 안 쉼표는 RFC 4180 으로 한 칸이다."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-real-estate-broker-office",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-real-estate-broker-office",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }
   ]
 }

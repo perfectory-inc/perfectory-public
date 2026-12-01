@@ -98,7 +98,7 @@ struct Pinned {
 }
 
 impl Pinned {
-    fn source(&self) -> String {
+    fn source(&self) -> anyhow::Result<String> {
         lakehouse_reader::source(self.contract.table_name, Some(self.snapshot_id))
     }
 }
@@ -169,7 +169,7 @@ fn changed_offices(
         "SELECT sigungu_code, registration_no, \
          strftime(make_timestamp(epoch_us(max(ingested_at_utc))), '%Y-%m-%d %H:%M:%S.%f') || ' UTC' AS newest \
          FROM {} WHERE {filter} GROUP BY sigungu_code, registration_no",
-        pinned.source()
+        pinned.source()?
     );
     let mut keys = BTreeSet::new();
     let mut newest: Option<String> = None;
@@ -227,7 +227,7 @@ fn current_rows<T: serde::de::DeserializeOwned>(
     let mut rows = Vec::new();
     for filter in filters {
         rows.extend(reader.rows::<T>(&latest.current_rows_sql(
-            &pinned.source(),
+            &pinned.source()?,
             columns,
             &filter,
         ))?);

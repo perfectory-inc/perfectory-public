@@ -50,7 +50,8 @@
       "priority_weight": 4,
       "retries": 0,
       "pipeline_graph_edges": [
-        "source-building-hub-bulk-to-silver-building-register-exclusive-unit"
+        "source-building-hub-bulk-to-silver-building-register-exclusive-unit",
+        "reference-legal-dong-code-change-to-silver-building-register-exclusive-unit"
       ],
       "enabled": true,
       "enabled_since": "2026-10-14T02:51:17Z",
@@ -98,6 +99,16 @@
       ],
       "description": "전유부 원문 27칸과 관리번호·동호를 완료 manifest 부분 목록을 통해 append-only Silver로 적재한다.",
       "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; subdivision convergence tracked by ADR-0288"
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-building-register-exclusive-unit",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }
   ]
 }

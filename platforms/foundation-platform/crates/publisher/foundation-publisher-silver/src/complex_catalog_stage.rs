@@ -80,7 +80,7 @@ fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
         .with_context(|| format!("no lakehouse contract for {table}"))
 }
 
-fn pinned(table: &str, snapshot: i64) -> String {
+fn pinned(table: &str, snapshot: i64) -> anyhow::Result<String> {
     table_at(table, snapshot)
 }
 
@@ -101,12 +101,12 @@ pub fn load(connection: &Connection, pins: &ComplexPins) -> anyhow::Result<()> {
         .replace(CURRENT_ROWS_COLUMNS, &SILVER_COLUMNS.join(", "))
         .replace(
             CURRENT_ROWS_SOURCE,
-            &with_contract_columns(connection, silver, &pinned(SILVER, pins.silver))?,
+            &with_contract_columns(connection, silver, &pinned(SILVER, pins.silver)?)?,
         )
         .replace(CURRENT_ROWS_FILTER, "TRUE");
     let (changes, names) = (
-        pinned(CODE_CHANGE_TABLE, pins.code_changes),
-        pinned(DONG_NAME_TABLE, pins.dong_names),
+        pinned(CODE_CHANGE_TABLE, pins.code_changes)?,
+        pinned(DONG_NAME_TABLE, pins.dong_names)?,
     );
     connection
         .execute_batch(&format!(

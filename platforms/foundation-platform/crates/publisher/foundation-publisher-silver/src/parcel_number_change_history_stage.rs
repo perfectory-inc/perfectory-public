@@ -565,7 +565,7 @@ pub fn unheld(
 ) -> anyhow::Result<u64> {
     let table = match head {
         Some(head) => {
-            let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name, head);
+            let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name, head)?;
             with_contract_columns(stage.connection(), contract, &pinned)?
         }
         None => "(SELECT * FROM pnch_rows WHERE false)".to_owned(),

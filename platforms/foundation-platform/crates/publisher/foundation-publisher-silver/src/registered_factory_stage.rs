@@ -342,7 +342,7 @@ pub fn current(
             format!("SELECT {typed} WHERE false")
         }
         Some(head) => {
-            let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name, head);
+            let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name, head)?;
             format!(
                 "WITH versions AS (SELECT {columns} FROM {source}), \
                  newest AS (SELECT source_snapshot_id AS edition, ingested_at_utc AS loaded FROM versions \

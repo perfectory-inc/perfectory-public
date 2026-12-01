@@ -46,7 +46,8 @@
       "priority_weight": 4,
       "retries": 0,
       "pipeline_graph_edges": [
-        "source-building-hub-bulk-to-silver-building-permit-floor-overview"
+        "source-building-hub-bulk-to-silver-building-permit-floor-overview",
+        "reference-legal-dong-code-change-to-silver-building-permit-floor-overview"
       ],
       "enabled": true,
       "enabled_since": "2026-11-09T03:00:00Z",
@@ -93,6 +94,16 @@
       ],
       "description": "건축인허가 층별개요(mart_kcy_03) 24칸을 관리층별개요PK 마다 바뀐 층만 append-only Silver 로 쌓는다(루트 ADR-0402).",
       "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; HUB 대지구분 2 (블록) composes none (FP-ADR-0023); merged, split or recoded parcels are carried to the current pnu by the consumer through the place-identity resolver and views.changed_codes (ADR-0288, ADR-0329, ADR-0402)"
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-building-permit-floor-overview",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }
   ]
 }

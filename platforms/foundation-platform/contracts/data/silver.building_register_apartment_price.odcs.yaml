@@ -116,4 +116,5 @@ customProperties:
       - "base_date"
   - property: "upstreamDatasets"
     value:
+      - "reference.legal_dong_code_change"
       - "source-building-hub-bulk"

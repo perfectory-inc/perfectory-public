@@ -39,7 +39,11 @@ class AProducerOutranksItsConsumers(unittest.TestCase):
                    {"court_auction_collect", "court_auction_silver"},
                    # Both land data.go.kr files in the one file data source node and each loads only its
                    # own files (the registered factory's is its own job's, root ADR-0280 §4, ADR-0625).
-                   {"data_go_kr_file_data", "registered_factory"}]
+                   {"data_go_kr_file_data", "registered_factory"},
+                   # Lineage writes the 법정동 code change table the placing Silvers read and reads those Silvers
+                   # (their edges since W109g, root ADR-0624 A1); the circle ends when the legal-dong pairing
+                   # leaves lineage for its own lane (coordinator 2026-11-28).
+                   {"lineage_stewardship", "rt_molit_real_transaction_silver"}]
         pairs = [(writer, reader) for reader, writers in feeders.items() for writer in writers
                  if by_id[writer]["pool"] == by_id[reader]["pool"]
                  and not any({writer, reader} <= circle for circle in circles)]

@@ -151,7 +151,7 @@ fn registry_source(
             .join(", ");
         return Ok(format!("(SELECT {typed} WHERE false)"));
     };
-    let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name, head);
+    let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name, head)?;
     with_contract_columns(stage.connection(), contract, &pinned)
 }
 
@@ -160,7 +160,7 @@ fn boundaries(pin: i64, snapshot: &str) -> anyhow::Result<String> {
     ensure!(is_snapshot_id(snapshot), "{snapshot:?} is no snapshot id");
     Ok(format!(
         "(SELECT pnu FROM {} WHERE source_snapshot_id = {})",
-        crate::duckdb_parquet_stage::table_at(BOUNDARY_TABLE, pin),
+        crate::duckdb_parquet_stage::table_at(BOUNDARY_TABLE, pin)?,
         literal(snapshot)
     ))
 }
@@ -350,7 +350,7 @@ pub fn advance_regions(
         .filter(|(_, _, holds)| *holds)
         .map(|(sido, _, _)| sido.clone())
         .collect::<BTreeSet<_>>();
-    let lineage = crate::duckdb_parquet_stage::table_at(LINEAGE_TABLE, lineage_pin);
+    let lineage = crate::duckdb_parquet_stage::table_at(LINEAGE_TABLE, lineage_pin)?;
     let mut pairs = connection.prepare(&format!(
         "SELECT DISTINCT from_snapshot_id FROM {lineage} WHERE to_snapshot_id = {to}"
     ))?;
@@ -887,7 +887,7 @@ fn carried_step(
              CREATE OR REPLACE TEMP TABLE lineage_pair AS SELECT {LINEAGE_COLUMNS} FROM lineage_read;",
             literal(from),
             literal(&request.to_snapshot),
-            pinned = crate::duckdb_parquet_stage::table_at(LINEAGE_TABLE, pin)
+            pinned = crate::duckdb_parquet_stage::table_at(LINEAGE_TABLE, pin)?
         ))
         .context("DuckDB failed to read the lineage pair")?;
     let lineage_runs = text_rows(

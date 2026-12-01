@@ -125,7 +125,7 @@ pub(crate) async fn export_sides() -> anyhow::Result<()> {
     stage::load(connection, &pins)?;
     let composed = stage::compose(connection, &pins, Some(scope.as_str()))?;
     // Spark's rows of the batch in the 시도: the table is partitioned by it.
-    let spark = with_contract_columns(connection, replaced, &table_at(REPLACED, head))?;
+    let spark = with_contract_columns(connection, replaced, &table_at(REPLACED, head)?)?;
     let listed = columns.join(", ");
     connection
         .execute_batch(&format!(

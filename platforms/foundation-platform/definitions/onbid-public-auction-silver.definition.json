@@ -56,7 +56,11 @@
         "source-data-go-kr-onbid-to-silver-onbid-announcement-bid-result",
         "source-data-go-kr-onbid-to-silver-onbid-announcement-detail",
         "source-data-go-kr-onbid-to-silver-onbid-real-estate-item-detail",
-        "source-data-go-kr-onbid-to-silver-onbid-item-bid-info"
+        "source-data-go-kr-onbid-to-silver-onbid-item-bid-info",
+        "reference-legal-dong-code-change-to-silver-onbid-real-estate-item",
+        "reference-legal-dong-code-snapshot-to-silver-onbid-real-estate-item",
+        "silver-parcel-boundaries-to-silver-onbid-real-estate-item",
+        "silver-building-register-titles-to-silver-onbid-real-estate-item"
       ],
       "enabled": true,
       "enabled_since": "2026-11-28T08:00:00Z",
@@ -65,6 +69,48 @@
         "changes_within_hours": 24,
         "basis": "its collector changes every hour; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 198 of 341 runs, longest gap 93.8 h, which this bound reports."
       }
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-onbid-real-estate-item",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-onbid-real-estate-item",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-parcel-boundaries",
+      "to": "silver-onbid-real-estate-item",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.parcel_boundaries at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-building-register-titles",
+      "to": "silver-onbid-real-estate-item",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.building_register_titles at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }
   ]
 }

@@ -77,11 +77,11 @@ fn query(line: &str) -> anyhow::Result<Option<Query>> {
 }
 
 /// The SQL `DuckDB` runs: `{source}` is the table at `snapshot`, `{table}` the table as it is.
-fn statement(query: &Query, snapshot: Option<i64>) -> String {
-    query
+fn statement(query: &Query, snapshot: Option<i64>) -> anyhow::Result<String> {
+    Ok(query
         .sql
-        .replace(SOURCE, &source(&query.table, snapshot))
-        .replace(TABLE, &source(&query.table, None))
+        .replace(SOURCE, &source(&query.table, snapshot)?)
+        .replace(TABLE, &source(&query.table, None)?))
 }
 
 pub(crate) async fn run() -> anyhow::Result<()> {
@@ -105,7 +105,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             },
         }
         if !answer.absent {
-            match reader.json_rows(&statement(&asked, answer.snapshot_id)) {
+            match statement(&asked, answer.snapshot_id).and_then(|sql| reader.json_rows(&sql)) {
                 Ok(rows) => answer.rows = rows,
                 Err(error) => answer.error = Some(format!("{error:#}")),
             }
@@ -145,18 +145,18 @@ mod tests {
     }
 
     #[test]
-    fn the_source_is_the_table_at_its_snapshot_or_as_it_is() {
+    fn the_source_is_the_table_at_its_snapshot_or_as_it_is() -> anyhow::Result<()> {
         let asked = Query {
             table: "silver.parcels".to_owned(),
             sql: "DESCRIBE SELECT * FROM {source}".to_owned(),
             snapshot_id: None,
         };
         assert_eq!(
-            statement(&asked, Some(42)),
+            statement(&asked, Some(42))?,
             "DESCRIBE SELECT * FROM (SELECT * FROM lakehouse.silver.parcels AT (VERSION => 42))"
         );
         assert_eq!(
-            statement(&asked, None),
+            statement(&asked, None)?,
             "DESCRIBE SELECT * FROM lakehouse.silver.parcels"
         );
         let schema = Query {
@@ -164,10 +164,11 @@ mod tests {
             ..asked
         };
         assert_eq!(
-            statement(&schema, Some(42)),
+            statement(&schema, Some(42))?,
             "DESCRIBE lakehouse.silver.parcels",
             "the table's current schema, whatever snapshot is answered"
         );
+        Ok(())
     }
 
     #[test]

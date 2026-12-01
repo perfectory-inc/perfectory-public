@@ -278,7 +278,7 @@ impl Source<'_> {
                     catalog,
                     table,
                     pins.of(table)?,
-                ))
+                )?)
             }
             Self::Local => Ok(table.replace('.', "_")),
         }

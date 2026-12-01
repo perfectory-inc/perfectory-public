@@ -54,7 +54,9 @@
       "priority_weight": 4,
       "retries": 0,
       "pipeline_graph_edges": [
-        "source-vworld-dataset-to-silver-land-transfer-history"
+        "source-vworld-dataset-to-silver-land-transfer-history",
+        "reference-legal-dong-code-snapshot-to-silver-land-transfer-history",
+        "reference-legal-dong-code-change-to-silver-land-transfer-history"
       ],
       "enabled": true,
       "enabled_since": "2026-10-14T02:51:17Z",
@@ -100,6 +102,26 @@
       ],
       "description": "AL_D157 전체 사건을 PNU·이력순번으로 보존한다. 폐쇄·말소 사건도 연혁에 남는다.",
       "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; subdivision convergence tracked by ADR-0288"
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-land-transfer-history",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-land-transfer-history",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }
   ]
 }

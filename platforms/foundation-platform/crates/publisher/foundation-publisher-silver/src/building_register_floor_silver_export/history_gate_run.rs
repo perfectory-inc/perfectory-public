@@ -126,7 +126,7 @@ fn lineage_at(
         "SELECT source_snapshot_id, bronze_object_key, epoch_us(valid_from_utc), epoch_us(ingested_at_utc), \
          count(*) FROM {pinned} {filter} \
          GROUP BY ALL ORDER BY ALL LIMIT 3",
-        pinned = crate::duckdb_parquet_stage::table_at(TABLE, snapshot)
+        pinned = crate::duckdb_parquet_stage::table_at(TABLE, snapshot)?
     ))?;
     let rows = statement
         .query_map([], |row| {

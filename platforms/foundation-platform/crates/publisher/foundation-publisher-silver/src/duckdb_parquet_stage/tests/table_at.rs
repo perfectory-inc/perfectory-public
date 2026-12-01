@@ -1,6 +1,9 @@
 //! A table read at a snapshot is a relation like any other (`table_at`).
 
-use crate::duckdb_parquet_stage::{table_at, table_at_in, DuckDbParquetStage, LAKEHOUSE_CATALOG};
+use crate::duckdb_parquet_stage::{
+    listed_table_in, table_at, table_at_in, DuckDbParquetStage, LAKEHOUSE_CATALOG,
+};
+use lakehouse_infrastructure::AllowedTables;
 
 // 2026-11-21 the first release compares failed on `... AT (VERSION => n) g` and 2026-11-23 21:35Z
 // the court auction load on `... AT (VERSION => n) r`: `DuckDB` takes no alias
@@ -16,13 +19,13 @@ fn a_table_read_at_a_snapshot_takes_an_alias_a_join_and_a_filter() -> anyhow::Re
          CREATE SCHEMA {LAKEHOUSE_CATALOG}.silver; \
          CREATE TABLE {LAKEHOUSE_CATALOG}.silver.editions AS SELECT 1 AS id, 'e1' AS edition"
     ))?;
-    let pinned = table_at("silver.editions", 42);
+    let pinned = table_at("silver.editions", 42)?;
     assert_eq!(
         pinned,
         "(SELECT * FROM lakehouse.silver.editions AT (VERSION => 42))"
     );
     assert_eq!(
-        table_at_in("other", "silver.editions", 7),
+        table_at_in("other", "silver.editions", 7)?,
         "(SELECT * FROM other.silver.editions AT (VERSION => 7))"
     );
     for sql in [
@@ -42,4 +45,14 @@ fn a_table_read_at_a_snapshot_takes_an_alias_a_join_and_a_filter() -> anyhow::Re
         }
     }
     Ok(())
+}
+
+// Root ADR-0624 A1 (W109f): `DuckDB` reads the attached catalog without the publisher's table load,
+// so the relation helpers refuse a table outside the run's list as the table load does.
+#[test]
+fn a_table_outside_the_run_s_list_is_refused_by_name() {
+    let listed = AllowedTables::parse(Some("silver.editions"));
+    assert!(listed_table_in(&listed, LAKEHOUSE_CATALOG, "silver.editions").is_ok());
+    let refused = listed_table_in(&listed, LAKEHOUSE_CATALOG, "silver.parcel_boundaries");
+    assert!(refused.is_err_and(|error| error.to_string().contains("silver.parcel_boundaries")));
 }

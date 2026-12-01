@@ -55,7 +55,7 @@ impl Config {
         })
     }
 
-    fn source_sql(&self) -> String {
+    fn source_sql(&self) -> anyhow::Result<String> {
         source("silver.unit_official_price", Some(self.iceberg_snapshot))
     }
 
@@ -132,7 +132,7 @@ fn expected_provinces(
         source(
             "silver.building_register_apartment_price",
             Some(config.price_snapshot()?)
-        )
+        )?
     );
     let mut expected = std::collections::BTreeSet::new();
     for row in reader.rows::<SidoOnly>(&sql)? {
@@ -150,7 +150,7 @@ fn expected_provinces(
 fn provinces(reader: &LakehouseReader, config: &Config) -> anyhow::Result<Vec<Province>> {
     let sql = format!(
         "SELECT sido, COUNT(*) AS row_count FROM {} WHERE {} GROUP BY sido ORDER BY sido",
-        config.source_sql(),
+        config.source_sql()?,
         config.selection_sql()
     );
     let mut provinces = Vec::new();
@@ -186,7 +186,7 @@ async fn load_province(
 ) -> anyhow::Result<u64> {
     let sql = format!(
         "SELECT pnu,dong_name,ho_name,base_date,price_won FROM {} WHERE {} AND sido = '{}'",
-        config.source_sql(),
+        config.source_sql()?,
         config.selection_sql(),
         province.sido
     );

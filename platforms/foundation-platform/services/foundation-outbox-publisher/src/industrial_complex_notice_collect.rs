@@ -315,7 +315,7 @@ async fn settled_through_duckdb(detail: &NoticeDetail) -> anyhow::Result<Option<
     let rows = stage
         .json_rows(&format!(
             "SELECT notice_sequence, source_snapshot_id, source_line_number, read_outcome FROM {}",
-            table_at(&detail.read_from, head.snapshot_id)
+            table_at(&detail.read_from, head.snapshot_id)?
         ))?
         .iter()
         .map(

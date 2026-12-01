@@ -61,7 +61,7 @@ pub fn relation(
         Some(head) => with_contract_columns(
             stage.connection(),
             contract,
-            &crate::duckdb_parquet_stage::table_at(contract.table_name, head),
+            &crate::duckdb_parquet_stage::table_at(contract.table_name, head)?,
         ),
         None => Ok(format!(
             "(SELECT {} WHERE false)",

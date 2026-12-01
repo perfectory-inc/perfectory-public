@@ -229,8 +229,9 @@ def instances(job: dict) -> list[str]:
 # The drop-ins an instance gets its own limits from (root ADR-0574 §8): foundation-jobs writes the time
 # limit, scripts/ci/unit_memory.py the memory. A change to either is a change to the job.
 INSTANCE_DROPINS = ("50-time-limit.conf", "50-memory.conf")
-# The drop-in any job service gets its open-files limit from (foundation-jobs, from the job's open_files).
-SERVICE_DROPINS = ("50-open-files.conf",)
+# The drop-ins any job service gets: its open-files limit (foundation-jobs, from the job's open_files) and its list of
+# lakehouse tables (scripts/ci/unit_tables.py, from its edges; root ADR-0624 A1).
+SERVICE_DROPINS = ("50-open-files.conf", "50-lakehouse-tables.conf")
 
 
 def unit_files(job: dict, platform: pathlib.Path = PLATFORM) -> list[str]:

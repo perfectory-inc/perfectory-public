@@ -620,7 +620,7 @@ pub fn previous_code_go_kr_row_count(
     let Some(head) = head else {
         return Ok(None);
     };
-    let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name, head);
+    let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name, head)?;
     let source = with_contract_columns(stage.connection(), contract, &pinned)?;
     previous_row_count_in(stage, &source, snapshot_date)
 }

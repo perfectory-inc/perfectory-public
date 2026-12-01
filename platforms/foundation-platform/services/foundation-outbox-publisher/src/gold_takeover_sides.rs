@@ -341,12 +341,12 @@ pub(crate) async fn export() -> anyhow::Result<()> {
     let reference_source = with_contract_columns(
         connection,
         replaced,
-        &foundation_publisher_silver::duckdb_parquet_stage::table_at(replaced_name, shadow.build),
+        &foundation_publisher_silver::duckdb_parquet_stage::table_at(replaced_name, shadow.build)?,
     )?;
     let candidate_source = with_contract_columns(
         connection,
         versions,
-        &foundation_publisher_silver::duckdb_parquet_stage::table_at(&table, candidate),
+        &foundation_publisher_silver::duckdb_parquet_stage::table_at(&table, candidate)?,
     )?;
     let listed = columns.join(", ");
     let reference_rows =

@@ -127,4 +127,5 @@ customProperties:
       - "mgmt_key"
   - property: "upstreamDatasets"
     value:
+      - "reference.legal_dong_code_change"
       - "source-building-hub-bulk"

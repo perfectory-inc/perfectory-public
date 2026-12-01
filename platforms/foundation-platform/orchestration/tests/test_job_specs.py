@@ -490,8 +490,10 @@ class WhatTheJobListMayNotSay(unittest.TestCase):
         self.assertGreater(weights["rt_molit_real_transaction_silver"],
                            max(weights["map_edit_fold_admin"], weights["map_edit_fold_complex"]))
         # Lineage names no tier: its place is just above the Gold rebuilds that read what it writes
-        # (root ADR-0558), below the folds.
-        self.assertGreater(weights["map_edit_fold_admin"], weights["lineage_stewardship"])
+        # (root ADR-0558). It writes the code change table the placing Silvers read and reads those Silvers
+        # (their edges since W109g, root ADR-0624 A1), so it shares rt_molit's group until the legal-dong
+        # pairing leaves it for its own lane (coordinator 2026-11-28).
+        self.assertEqual(weights["lineage_stewardship"], weights["rt_molit_real_transaction_silver"])
         self.assertGreater(weights["lineage_stewardship"], weights["gold_panel_rebuild"])
 
     def test_invalid_retries_weight_or_turn_taking(self):
@@ -614,7 +616,10 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         specs = {spec.job_id: spec for spec in job_specs.load_specs()}
         for lane in ALL_LANES:
             self.assertEqual(specs[lane].started_by, "inputs")
-            self.assertEqual(specs[lane].producers, ("source_sweep",))
+            # The sweep lands their Bronze; the code tables' writers place their PNUs (W109g edges: the
+            # 시군구 crosswalk and the 시도 list, root ADR-0624 A1).
+            self.assertEqual(specs[lane].producers[0], "source_sweep")
+            self.assertLessEqual(set(specs[lane].producers[1:]), {"lineage_stewardship", "legal_dong_code_changes"})
         self.assertIn("building_register_floor", specs["gold_panel_rebuild"].producers)
         self.assertLessEqual({"silver_refresh_building_register_titles", "silver_refresh_building_register_units",
                               "silver_refresh_building_register_unit_areas"},

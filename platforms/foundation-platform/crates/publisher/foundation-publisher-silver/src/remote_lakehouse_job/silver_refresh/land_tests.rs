@@ -1046,3 +1046,22 @@ fn no_compare_bucket_starts_too_late_for_the_unit_to_finish() {
     );
     const _: () = assert!(super::LAST_BUCKET_START_MINUTES + 30 <= super::UNIT_TIME_LIMIT_MINUTES);
 }
+
+// Root ADR-0624 A1 (W109g): the 시도 list's two heads, pinned through the run's list, are the code
+// list and the code change table, both edges of every land lane.
+#[tokio::test]
+async fn the_sido_list_s_tables_are_on_every_land_lane_s_list() -> anyhow::Result<()> {
+    let asked = crate::shared_read_parts::each_job_reads_inside_its_list(
+        "remote_lakehouse_job/silver_refresh/land.rs",
+        |catalog| async move { land::sido_heads(&catalog).await.map(drop) },
+    )
+    .await?;
+    assert_eq!(
+        asked,
+        [
+            "reference.legal_dong_code_snapshot",
+            "reference.legal_dong_code_change"
+        ]
+    );
+    Ok(())
+}

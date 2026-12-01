@@ -46,7 +46,8 @@
       "priority_weight": 4,
       "retries": 0,
       "pipeline_graph_edges": [
-        "source-building-hub-bulk-to-silver-building-permit-site-location"
+        "source-building-hub-bulk-to-silver-building-permit-site-location",
+        "reference-legal-dong-code-change-to-silver-building-permit-site-location"
       ],
       "enabled": true,
       "enabled_since": "2026-11-09T03:00:00Z",
@@ -93,6 +94,16 @@
       ],
       "description": "건축인허가 대지위치(mart_kcy_16) 20칸을 관리대지위치관리번호 마다 바뀐 대지 행만 append-only Silver 로 쌓는다(루트 ADR-0402).",
       "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145) from 시군구 column 5 and 법정동 column 9, not the 행정동 column 8; HUB 대지구분 empty or 2 (블록) composes none (FP-ADR-0023); a permit's site often names a parcel since merged or split, which the consumer carries to the current pnu through the place-identity resolver and views.changed_codes (ADR-0288, ADR-0329, ADR-0402)"
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-building-permit-site-location",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }
   ]
 }

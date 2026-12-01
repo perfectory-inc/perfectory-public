@@ -189,4 +189,5 @@ customProperties:
       - "mgm_bldrgst_pk"
   - property: "upstreamDatasets"
     value:
+      - "reference.legal_dong_code_change"
       - "source-building-hub-bulk"

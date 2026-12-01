@@ -110,7 +110,7 @@ pub fn units_as_of_sql(source: &str, vintage: &str) -> anyhow::Result<String> {
 /// Returns an error when an input cannot be read at its pin (an expired snapshot is one).
 pub fn load(connection: &Connection, pins: &BatchPins) -> anyhow::Result<()> {
     let pinned = |table: &str, snapshot: i64| -> anyhow::Result<String> {
-        with_contract_columns(connection, contract(table)?, &table_at(table, snapshot))
+        with_contract_columns(connection, contract(table)?, &table_at(table, snapshot)?)
     };
     let units = units_as_of_sql(&pinned(EXCLUSIVE_TABLE, pins.exclusive)?, &pins.vintage)?;
     let prices = pinned(PRICE_TABLE, pins.price)?;

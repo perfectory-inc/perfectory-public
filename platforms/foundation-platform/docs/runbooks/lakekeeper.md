@@ -156,9 +156,12 @@ tofu apply "$TF_DATA_DIR/plan"
 ## 구성 요소 전환 (A1; 첫째 산업용지 분양공고 W109e, 둘째 ILIS 산업단지 고시 W109f)
 
 **고르는 법(W109f, 코디네이터 2026-11-29).** 구성 요소는 지금 호스트에서 도는 작업(`job_specs.runs_on_host`)으로만 묶인다: 꺼진 파생 작업은
-나중에 옮겨 카탈로그를 읽는다. 위상 순서로, Silver 먼저(그 Silver 를 읽는 도는 수집기와 함께), 그다음 바뀐 표만 읽는 Gold. 코드에만 있는 표
-읽기(장소 붙이기 `place_identity_stage`, 시군구 대조 `sigungu_crosswalk`, 땅 레인의 시도 목록: 법정동 코드 표·필지·건물 표제부)는 그래프의 변이
-될 때까지 손으로 확인한다. 판(release) 레인의 다시 짓기는 Bronze 가 가진 모든 판을 오래된 것부터 싣고, 비교는 두 쪽이 함께 가진 판에서 같아야
+나중에 옮겨 카탈로그를 읽는다. 위상 순서로, Silver 먼저(그 Silver 를 읽는 도는 수집기와 함께), 그다음 바뀐 표만 읽는 Gold. 실행은 제 작업의
+변이 이름한 표만 읽는다(W109g): 생성기가 작업마다 변의 양 끝 표를 `orchestration/job-tables.v1.json` 에 쓰고, AWS 레인은 그 목록을 실행
+환경으로, 호스트 유닛은 생성 drop-in `50-lakehouse-tables.conf`(`scripts/ci/unit_tables.py --write`)로 받으며, publisher 는 목록 밖 표를
+카탈로그의 표 적재와 DuckDB 의 `table_at`·`table_in` 에서 이름으로 거부한다(`AllowedTables`, 빈 목록도 목록). 코드에만 있던 읽기(장소 고정
+`PlacePins::pin`, 시군구 대조 `change_table_head`, 땅 레인의 `sido_heads`)는 변이 되었고 CI 가 공유 부품마다 그 부품으로 읽는 모든 작업의
+목록으로 돌린다(`shared_read_parts.rs`). 그래서 생성기가 전환을 판단하는 그래프에 숨은 읽기가 없다. 판(release) 레인의 다시 짓기는 Bronze 가 가진 모든 판을 오래된 것부터 싣고, 비교는 두 쪽이 함께 가진 판에서 같아야
 한다(코디네이터 2026-11-29).
 
 전환 PR 하나가 구성 요소의 표를 마지막 이름으로 바꾸고(이름 바꾸기 목록의 제 항목을 지운다), 표 노드에 `catalog: lakekeeper` 를 달고, 그 작업들을

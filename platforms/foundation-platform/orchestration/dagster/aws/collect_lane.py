@@ -42,6 +42,7 @@ into the AWS ledger, each through the publisher's `import-bronze-ledger-rows`, w
 """
 
 import datetime
+import functools
 import hashlib
 import importlib.util
 import io
@@ -149,6 +150,23 @@ def resolve(document, pointer):
 def started_by_inputs(lane):
     """Whether the lane is a load that starts on its inputs (eager), not at a beat."""
     return lane.get("started_by") == INPUTS
+
+
+# The run's list of tables (root ADR-0624 A1, W109g): its job's entry of the generated job-tables.v1.json (both ends of
+# its edges that are tables). The publisher refuses a table outside it at the catalog's table load and at DuckDB's
+# relation helpers (lakehouse-infrastructure AllowedTables), so a read the graph does not declare fails its first run.
+ALLOWED_TABLES_ENV = "FOUNDATION_PLATFORM_LAKEHOUSE_TABLES"
+JOB_TABLES = PLATFORM_ROOT / "orchestration" / "job-tables.v1.json"
+
+
+@functools.cache
+def _job_tables():
+    return json.loads(JOB_TABLES.read_text(encoding="utf-8"))["jobs"]
+
+
+def job_tables(job_id):
+    """The tables lane `job_id`'s run may touch. A lane with no host job (`none`) names none: still a list."""
+    return list(_job_tables().get(job_id, []))
 
 
 def producers(job_id, platform=None, job_list=None):
@@ -477,7 +495,8 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, program=None, st
         before = digest(work / "state")
         started = datetime.datetime.now(datetime.timezone.utc)
         try:
-            env = environment(lane, credentials, url, keys, work, credential_process(job_id, run_id))
+            env = {**environment(lane, credentials, url, keys, work, credential_process(job_id, run_id)),
+                   ALLOWED_TABLES_ENV: ",".join(job_tables(job_id))}
             status, lines = run(lane, env, log, program)
         finally:
             written = None
@@ -525,7 +544,8 @@ def contract_checks(job_id, tables, secrets_client, latest, program=None):
     argv = [*program, "lakehouse-query"] if isinstance(program, (list, tuple)) else [program, "lakehouse-query"]
     found = []
     with tempfile.TemporaryDirectory(prefix=f"{job_id}-checks-") as work:
-        env = {**os.environ, **client, "FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK": work}
+        env = {**os.environ, **client, "FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK": work,
+               ALLOWED_TABLES_ENV: ",".join(job_tables(job_id))}
 
         def run(lines):
             return subprocess.run(argv, input="".join(f"{line}\n" for line in lines), capture_output=True, text=True,

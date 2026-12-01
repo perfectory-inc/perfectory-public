@@ -28,9 +28,9 @@ pub use gold_publication::{
     PgIndustrialComplexGoldPointerReader, PgLakehousePublicationUnitOfWork,
 };
 pub use iceberg_rest_catalog::{
-    IcebergColumn, IcebergRegisteredSnapshot, IcebergRestCatalog, IcebergSnapshotManifestList,
-    IcebergSnapshotRef, IcebergSnapshotRefs, IcebergSnapshotRegistry, IcebergSnapshotSummary,
-    IngestCommitLog, TableMetadataSource,
+    AllowedTables, IcebergColumn, IcebergRegisteredSnapshot, IcebergRestCatalog,
+    IcebergSnapshotManifestList, IcebergSnapshotRef, IcebergSnapshotRefs, IcebergSnapshotRegistry,
+    IcebergSnapshotSummary, IngestCommitLog, TableMetadataSource, ALLOWED_TABLES_ENV,
 };
 pub use lakehouse_batch_audit::{PgLakehouseBatchRunAudit, PgLakehouseBatchRunRepository};
 pub use lakehouse_config::{

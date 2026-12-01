@@ -54,6 +54,11 @@ NAMING = "platforms/foundation-platform/config/naming.contract.json"
 LAKEKEEPER = "platforms/foundation-platform/config/lakekeeper-declaration.v1.json"
 LAKEKEEPER_SCHEMA = "foundation-platform.lakekeeper_declaration.v1"
 AWS = "platforms/foundation-platform/config/aws-platform.contract.json"
+# The lakehouse tables each job's run may touch (root ADR-0624 A1, W109g): both ends of its edges that are tables.
+# The run carries its list (an AWS lane's environment, a host unit's 50-lakehouse-tables.conf drop-in), and the
+# publisher refuses any other table at its table loads and DuckDB relations (lakehouse-infrastructure AllowedTables).
+JOB_TABLES = "platforms/foundation-platform/orchestration/job-tables.v1.json"
+JOB_TABLES_SCHEMA = "foundation-platform.job_tables.v1"
 # HUB family files (root ADR-0551): each entry is a Silver refresh lane whose definition is derived
 # here, as its table and source contracts are in Rust (lakehouse-domain `hub_lane_family`).
 FAMILY_CONTRACTS = "platforms/foundation-platform/infra/lakehouse/contracts"
@@ -77,7 +82,7 @@ READ_IN_PLACE = ("asset_checks",)
 SOURCE_ARTIFACTS = tuple(dict.fromkeys(slot[0] for slot in SLOTS.values()))
 # Artifacts that were generated before this ADR: rendered from the generated sources by their own
 # renderers, never a second implementation, and held to the committed bytes.
-DERIVED_ARTIFACTS = (EXAMPLE, DEPENDENCIES, MAP, LANE_INDEX, LAKEKEEPER)
+DERIVED_ARTIFACTS = (EXAMPLE, DEPENDENCIES, MAP, LANE_INDEX, LAKEKEEPER, JOB_TABLES)
 # Artifacts no definition section fills: the platform definition holds them whole. The naming registry
 # is the one home of every kind of data name (root ADR-0626 §1).
 PLATFORM_ARTIFACTS = (NAMING,)
@@ -571,6 +576,20 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
             "ledger_sources": {lane: sources for lane, sources in ledger.items() if sources}}
 
 
+def job_tables(documents):
+    """Per job, the lakehouse tables its edges name (both ends that are tables): the one list its run may touch (root
+    ADR-0624 A1). A read only its code named (W109f found 124: the place-identity inputs, the 시군구 crosswalk's code
+    change table, the land lanes' 시도 list) becomes an edge, or the run that makes it fails."""
+    graph, jobs = documents[GRAPH], documents[JOBS]["jobs"]
+    tables = {node["id"]: node["table_name"] for node in graph["nodes"] if node.get("table_name")}
+    edges = {edge["id"]: edge for edge in graph["edges"]}
+    return {"schema_version": JOB_TABLES_SCHEMA,
+            "generated_by": "scripts/catalog/declared_definitions.py (root ADR-0418); never edited, never committed",
+            "jobs": {job["id"]: sorted({tables[end] for edge in job["pipeline_graph_edges"] if edge in edges
+                                          for end in (edges[edge]["from"], edges[edge]["to"]) if end in tables})
+                     for job in jobs}}
+
+
 def load_module(name, path, search):
     sys.path.insert(0, str(search))
     try:
@@ -598,6 +617,7 @@ def derived(root, documents, renderers_root=None):
         LANE_INDEX: dump(lane_index(documents)),
         LAKEKEEPER: dump(lakekeeper_declaration(documents, read_json(root / AWS) if (root / AWS).is_file() else {},
                                                 job_specs)),
+        JOB_TABLES: dump(job_tables(documents)),
     }
 
 
@@ -653,6 +673,7 @@ def family_definitions(contracts):
             snake = lane.replace("-", "_")
             table = f"silver.{snake}"
             edges.append(f"source-building-hub-bulk-to-silver-{lane}")
+            edges.append(f"reference-legal-dong-code-change-to-silver-{lane}")
             estimates.append(entry["first_run"]["estimate_seconds"])
             definitions[f"silver-{lane}"] = {
                 "definition": DEFINITION,
@@ -682,6 +703,17 @@ def family_definitions(contracts):
                                     f"{entry['column_count']}칸을 바뀐 행만 append-only Silver 로 쌓는다"
                                     f"(루트 ADR-0551 계열 레인, {path.name})."),
                     "pnu_resolution": shared["pnu_resolution"],
+                }, {
+                    # A read only its code named until W109f (root ADR-0624 A1): the export composes each PNU through
+                    # the 시군구 crosswalk of the code change table (sigungu_crosswalk.rs).
+                    "from": "reference-legal-dong-code-change",
+                    "to": f"silver-{lane}",
+                    "relation": "feeds",
+                    # As the lane's source edge: its table is a contract until the family run lands it.
+                    "status": "partial",
+                    "via": ["platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"],
+                    "description": ("The export composes each PNU through the 시군구 crosswalk of "
+                                    "reference.legal_dong_code_change, proven against its current snapshot."),
                 }],
             }
     if not edges:
@@ -700,7 +732,7 @@ def family_definitions(contracts):
             "interruptible": True,
             "commits": "as_it_goes",
             "description": (
-                f"Silver refresh of the {len(edges)} HUB family lanes (root ADR-0169 ②, ADR-0551; "
+                f"Silver refresh of the {len(estimates)} HUB family lanes (root ADR-0169 ②, ADR-0551; "
                 f"{', '.join(files)}), one run for all: for each lane in name order pick the newest complete "
                 "hub.go.kr release in the Bronze ledger and, unless its table already records it or a newer one "
                 "(seconds, nothing written), export it, compare it, in the publisher's DuckDB, with the table's "
@@ -729,7 +761,7 @@ def family_definitions(contracts):
                 "measured_run_seconds": None,
                 "first_run": {
                     "estimate_seconds": one_run,
-                    "estimated_from": (f"{shared['first_run_basis']}; the {len(edges)} lanes sum to {total} s, and a run "
+                    "estimated_from": (f"{shared['first_run_basis']}; the {len(estimates)} lanes sum to {total} s, and a run "
                                        f"starts no step after its deadline, so the first load is {one_run} s per run "
                                        f"over about {-(-total // one_run)} runs"),
                 },

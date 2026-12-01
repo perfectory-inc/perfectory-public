@@ -91,9 +91,7 @@ async fn pinned(catalog: &IcebergRestCatalog, table: &str) -> anyhow::Result<Str
     let head = head_of(catalog, table)
         .await?
         .with_context(|| format!("{table} does not exist or holds no snapshot"))?;
-    Ok(foundation_publisher_silver::duckdb_parquet_stage::table_at(
-        table, head,
-    ))
+    foundation_publisher_silver::duckdb_parquet_stage::table_at(table, head)
 }
 
 fn write(path: Option<&str>, verdict: &Value) -> anyhow::Result<()> {

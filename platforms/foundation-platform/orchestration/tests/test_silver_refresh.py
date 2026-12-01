@@ -98,13 +98,17 @@ class TheLanes(unittest.TestCase):
         edges = {edge["id"]: edge for edge in graph["edges"]}
         jobs = [job for job in json.loads(job_specs.JOBS.read_text(encoding="utf-8"))["jobs"]
                 if job["systemd_service"].startswith("foundation-silver-refresh@")]
-        written = sorted(tables[edges[edge]["to"]] for job in jobs for edge in job["pipeline_graph_edges"])
+        # The edge from its source; its reads of the code tables (W109g) end at the same table.
+        written = sorted(tables[edges[edge]["to"]] for job in jobs for edge in job["pipeline_graph_edges"]
+                         if not tables.get(edges[edge]["from"]))
         self.assertEqual(written, sorted(document["silver_refresh"]["table"] for _, document in lane_contracts()))
         specs = {spec.job_id: spec for spec in job_specs.load_specs()}
         for job in jobs:
             with self.subTest(job["id"]):
                 self.assertEqual(specs[job["id"]].started_by, "inputs")
-                self.assertEqual(specs[job["id"]].producers, ("source_sweep",))
+                # The sweep lands their Bronze; the code tables' writers place their PNUs (W109g edges).
+                self.assertEqual(specs[job["id"]].producers[0], "source_sweep")
+                self.assertLessEqual(set(specs[job["id"]].producers[1:]), {"lineage_stewardship", "legal_dong_code_changes"})
 
     def test_every_lane_contract_is_a_graph_edge_the_refresh_carries_out(self):
         graph = json.loads(GRAPH.read_text(encoding="utf-8"))

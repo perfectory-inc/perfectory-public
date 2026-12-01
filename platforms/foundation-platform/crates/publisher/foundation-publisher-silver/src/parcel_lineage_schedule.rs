@@ -168,7 +168,7 @@ pub fn sido_of_edition(
         .prepare(&format!(
             "SELECT DISTINCT substr(pnu, 1, 2) FROM {} \
              WHERE source_snapshot_id = '{snapshot_id}' AND pnu IS NOT NULL",
-            crate::duckdb_parquet_stage::table_at(BOUNDARIES_TABLE, pins.boundaries)
+            crate::duckdb_parquet_stage::table_at(BOUNDARIES_TABLE, pins.boundaries)?
         ))?
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<BTreeSet<_>, _>>()
@@ -190,7 +190,7 @@ pub fn superseded_since(
     let sql = format!(
         "SELECT max(recorded_at_utc) FROM {} \
          WHERE kind = 'supersession' AND {}",
-        crate::duckdb_parquet_stage::table_at(CODE_CHANGE_TABLE, pins.code_changes),
+        crate::duckdb_parquet_stage::table_at(CODE_CHANGE_TABLE, pins.code_changes)?,
         in_sido("old_code", from_sido)?
     );
     newest(stage, &sql, "recorded_at_utc")
@@ -218,7 +218,7 @@ pub fn number_changes_since(
         "SELECT max(ingested_at_utc) FROM {} \
          WHERE NOT is_dong_level AND coalesce(quarantine_reason, '') = '' \
          AND changed_on >= DATE '{}' AND changed_on < DATE '{}' AND {}",
-        crate::duckdb_parquet_stage::table_at(NUMBER_CHANGE_TABLE, pins.number_changes),
+        crate::duckdb_parquet_stage::table_at(NUMBER_CHANGE_TABLE, pins.number_changes)?,
         group.from_date,
         group.to_date,
         in_sido("old_pnu", &group.from_sido)?

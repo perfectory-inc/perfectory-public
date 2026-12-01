@@ -26,9 +26,7 @@ use foundation_publisher_silver::{
         compared_changes, item_changes, plan_dirs, planned_objects, read_object, write,
         OnbidSource, PlannedObject, Role, ROLES,
     },
-    place_identity_stage::{
-        self, PlacePins, CODE_CHANGE_TABLE, DONG_NAME_TABLE, PARCEL_TABLE, TITLE_TABLE,
-    },
+    place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
     vworld_parcel_source_contract::served_edition_view,
 };
@@ -49,21 +47,7 @@ pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableCon
         .with_context(|| format!("no contract for {table}"))
 }
 
-/// The snapshot `main` of `table` is at now; `None` for a table with none.
-pub(crate) async fn head(catalog: &IcebergRestCatalog, table: &str) -> anyhow::Result<Option<i64>> {
-    Ok(catalog
-        .load_main_snapshot_history(table)
-        .await?
-        .with_context(|| format!("{table} does not exist"))?
-        .first()
-        .map(|snapshot| snapshot.snapshot_id))
-}
-
-pub(crate) async fn pinned(catalog: &IcebergRestCatalog, table: &str) -> anyhow::Result<i64> {
-    head(catalog, table)
-        .await?
-        .with_context(|| format!("{table} has no snapshot to place rows by"))
-}
+pub(crate) use foundation_publisher_silver::place_identity_stage::{head, pinned};
 
 /// The `silver.parcel_boundaries.source_snapshot_id` of the edition the map serves.
 pub(crate) fn served_snapshot_id() -> anyhow::Result<String> {
@@ -266,13 +250,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     if objects.iter().any(|object| object.role == Role::ItemList) {
         // Root ADR-0288 §1: the code becomes the current pnu here; the inputs are read once a run,
         // the parcels cut to the PNUs these objects can ask about (root ADR-0390).
-        let pins = PlacePins {
-            code_changes: pinned(&run.catalog, CODE_CHANGE_TABLE).await?,
-            dong_names: pinned(&run.catalog, DONG_NAME_TABLE).await?,
-            parcels: pinned(&run.catalog, PARCEL_TABLE).await?,
-            titles: pinned(&run.catalog, TITLE_TABLE).await?,
-            served_snapshot_id: served_snapshot_id()?,
-        };
+        let pins = PlacePins::pin(&run.catalog, served_snapshot_id()?).await?;
         let stage = &*locked(&stage)?;
         // Each input is read once a run; how long each took is in the summary.
         let step = Instant::now();

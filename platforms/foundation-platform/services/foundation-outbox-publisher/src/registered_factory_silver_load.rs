@@ -23,9 +23,7 @@ use foundation_publisher_silver::{
     data_go_kr_file_data_stage::{changed_prefixes, follow_record, last_followed, PlaceInputs},
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, PYTHON_VALUES_SQL},
     onbid_silver_stage::{plan_dirs, write, PLAN_SCHEMA},
-    place_identity_stage::{
-        self, PlacePins, CODE_CHANGE_TABLE, DONG_NAME_TABLE, PARCEL_TABLE, TITLE_TABLE,
-    },
+    place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
     registered_factory_stage::{
         current, follow, link, link_summary, read_edition, staged_edition, FactorySource,
@@ -36,7 +34,7 @@ use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::{json, Value};
 
 use crate::{
-    onbid_silver_load::{append, contract, head, locked, pinned, seconds, served_snapshot_id},
+    onbid_silver_load::{append, contract, head, locked, seconds, served_snapshot_id},
     public_data_control_support::required_env_value,
 };
 
@@ -246,13 +244,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         &LakehouseRead::from_env()?,
     )?);
     // Each place-identity input is read at its head now, once a run.
-    let pins = PlacePins {
-        code_changes: pinned(&catalog, CODE_CHANGE_TABLE).await?,
-        dong_names: pinned(&catalog, DONG_NAME_TABLE).await?,
-        parcels: pinned(&catalog, PARCEL_TABLE).await?,
-        titles: pinned(&catalog, TITLE_TABLE).await?,
-        served_snapshot_id: served_snapshot_id()?,
-    };
+    let pins = PlacePins::pin(&catalog, served_snapshot_id()?).await?;
     {
         let stage = &*locked(&stage)?;
         stage
