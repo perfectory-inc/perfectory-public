@@ -53,8 +53,9 @@ def path_taken(event: str, work: Path) -> str:
     runner_temp.mkdir()
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": str(runner_temp),
            "CHANGE_SCOPE_EVENT": event, "CHANGE_SCOPE_BASE": "HEAD"}
+    # Its exit code is not the verdict (the stand-ins make every path fail somewhere); the first call is.
     subprocess.run(["bash", str(SCRIPT)], cwd=ROOT, env=env, capture_output=True, text=True,
-                   encoding="utf-8", errors="replace", timeout=60)
+                   encoding="utf-8", errors="replace", timeout=60, check=False)
     first = (log.read_text(encoding="utf-8").splitlines() or ["nothing"])[0]
     if first.startswith("cargo xtask ci osv-gate"):
         return "whole-tree"
