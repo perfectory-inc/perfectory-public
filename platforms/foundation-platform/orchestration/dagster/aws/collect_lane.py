@@ -252,6 +252,15 @@ def credential_process_answer(credentials):
             "SessionToken": writer["session_token"], "Expiration": writer["expiration"]}
 
 
+def declared_name(value):
+    """An environment name as the contract gives it: the name, or `@<file>#<JSON pointer>` to it in another file
+    under the platform root (the V-World credential names live only in the naming contract)."""
+    if not value.startswith("@"):
+        return value
+    name, _, pointer = value[1:].partition("#")
+    return resolve(json.loads((PLATFORM_ROOT / name).read_text(encoding="utf-8")), pointer)
+
+
 def source_keys(client, platform, lane):
     """{env name: value} of the lane's source keys; NotReady names a slot that has no value yet, or a field of a
     slot of several values (collect.source_secret_fields) that it lacks. No message holds a value."""
@@ -279,7 +288,7 @@ def source_keys(client, platform, lane):
         for field, env_name in fields[name].items():
             if not isinstance(values.get(field), str) or not values[field].strip():
                 raise NotReady(f"the source key slot {slot} has no {field} (docs/runbooks/aws-platform.md)")
-            found[env_name] = values[field]
+            found[declared_name(env_name)] = values[field]
     return found
 
 

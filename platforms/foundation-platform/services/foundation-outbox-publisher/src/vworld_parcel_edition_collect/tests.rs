@@ -42,7 +42,7 @@ fn entry(edition: &str) -> Value {
     json!({
         "provider_base_month": format!("{}-{}", &edition[..4], &edition[4..]),
         "extracted_on": {"earliest": "2099-01-05", "latest": "2099-01-07"},
-        "handoff_prefix": format!("work/vworldkr__parcel/edition={edition}"),
+        "handoff_prefix": format!("work/synthetic/edition={edition}"),
         "granularity_counts": {"sido": 1, "sigungu": 20},
         "objects": objects,
     })

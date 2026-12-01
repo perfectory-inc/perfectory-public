@@ -14,7 +14,7 @@ use super::{
 fn object(edition: &str, region: &str) -> Value {
     json!({
         "object_key": format!("bronze/source=vworldkr__parcel/synthetic-{edition}-{region}.zip"),
-        "bytes": 1_073_741_824_u64 / 4,
+        "bytes": 1000,
         "dataset_name": format!("LSMD_CONT_LDREG_{region}_{edition}"),
         "region_code": region,
         "granularity": if region.len() == 2 { "sido" } else { "sigungu" },
@@ -31,7 +31,7 @@ fn entry(edition: &str, sido: &[&str], districts: &[String]) -> Value {
     json!({
         "provider_base_month": format!("{}-{}", &edition[..4], &edition[4..]),
         "extracted_on": {"earliest": "2099-01-05", "latest": "2099-01-07"},
-        "handoff_prefix": format!("work/vworldkr__parcel/edition={edition}"),
+        "handoff_prefix": format!("work/synthetic/edition={edition}"),
         "granularity_counts": {"sido": sido.len(), "sigungu": districts.len()},
         "objects": objects,
     })
@@ -273,10 +273,7 @@ fn a_proposal_is_the_measured_shapefiles_checked_by_the_rule() -> anyhow::Result
         "provinces first"
     );
     assert_eq!(entry["objects"][1]["region_code"], "99001");
-    assert_eq!(
-        entry["handoff_prefix"],
-        "work/vworldkr__parcel/edition=209903"
-    );
+    assert_eq!(entry["handoff_prefix"], "work/synthetic/edition=209903");
     assert_eq!(entry["measured_at_utc"], "2099-03-06");
     assert_eq!(
         entry["extracted_on"],
@@ -309,10 +306,10 @@ fn the_plan_reads_one_dataset_with_the_newest_edition_s_counts() -> anyhow::Resu
             .map(Vec::len),
         Some(1)
     );
-    // 21 objects of a quarter GiB: vworld_parcel_editions.inventory_summary_csv writes the same line.
+    // 21 objects of 1000 bytes: vworld_parcel_editions.inventory_summary_csv writes the same line.
     assert_eq!(
         inventory_summary_csv(&contract(), &catalog)?,
-        "module,svc_cde,ds_id,file_pages,file_count,large_file_count,listed_gib\nvworld_dataset,MK,30563,3,21,0,5.25\n"
+        "module,svc_cde,ds_id,file_pages,file_count,large_file_count,listed_gib\nvworld_dataset,MK,30563,3,21,0,0.00\n"
     );
     assert!(endpoint_catalog(&json!({"endpoints": []})).is_err());
     Ok(())

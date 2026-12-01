@@ -197,11 +197,11 @@
     },
     "source_secret_fields": {
       "VWORLD_LOGIN": {
-        "username": "FOUNDATION_PLATFORM_VWORLD_USERNAME",
-        "password": "FOUNDATION_PLATFORM_VWORLD_PASSWORD"
+        "username": "@config/environment-variable-naming.contract.json#/compatibility_migrations/foundation-vworld-credentials/credentials/username/canonical",
+        "password": "@config/environment-variable-naming.contract.json#/compatibility_migrations/foundation-vworld-credentials/credentials/password/canonical"
       }
     },
-    "source_secret_fields_reason": "A slot that holds several values a lane's command reads (the V-World login of the parcel edition lane, which the owner puts once; coordinator 2026-12-02: both in one slot, read only by that lane): its value is base64 of one JSON object, and collect_lane.source_keys gives each named field to the environment name beside it (the canonical names of config/environment-variable-naming.contract.json). Base64 because Windows PowerShell 5.1 drops the double quotes of a native command's argument, so the owner's aws secretsmanager put-secret-value would store raw JSON broken; base64 arrives intact from PowerShell 5.1 and 7 (docs/runbooks/aws-platform.md). A field missing or empty leaves the lane not ready, and no message names a value.",
+    "source_secret_fields_reason": "A slot that holds several values a lane's command reads (the V-World login of the parcel edition lane, which the owner puts once; coordinator 2026-12-02: both in one slot, read only by that lane): its value is base64 of one JSON object, and collect_lane.source_keys gives each named field to the environment name beside it: a name, or @<file>#<JSON pointer> to the canonical name in config/environment-variable-naming.contract.json (the V-World names live only there and in their adapters, scripts/guard/environment-variable-naming.sh). Base64 because Windows PowerShell 5.1 drops the double quotes of a native command's argument, so the owner's aws secretsmanager put-secret-value would store raw JSON broken; base64 arrives intact from PowerShell 5.1 and 7 (docs/runbooks/aws-platform.md). A field missing or empty leaves the lane not ready, and no message names a value.",
     "source_secrets_reason": "A source key a lane's command reads from its environment (config/runtime-secrets.contract.json groups data-go-kr and juso on the host). On AWS each is one Secrets Manager slot <project>/source/<slot>, put once by the owner; the slot's own policy lets only the roles of the lanes that name it read it. Until it holds a value the lane asks its source nothing and its readiness check fails (root ADR-0623 §4).",
     "lanes": {
       "rt_molit_real_transaction_collect": {
