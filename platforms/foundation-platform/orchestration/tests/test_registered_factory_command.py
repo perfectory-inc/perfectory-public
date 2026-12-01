@@ -122,10 +122,11 @@ class RegisteredFactoryCommand(unittest.TestCase):
     def run_job(self, step, env=None):
         # W109g split the cycle: `collect` is the job registered_factory_collect, `load` the job registered_factory.
         return subprocess.run(["bash", str(self.script), step], env=env or self.env, capture_output=True, text=True,
-                              timeout=120)
+                              timeout=120, check=False)
 
     def test_without_a_step_nothing_runs(self):
-        refused = subprocess.run(["bash", str(self.script)], env=self.env, capture_output=True, text=True, timeout=120)
+        refused = subprocess.run(["bash", str(self.script)], env=self.env, capture_output=True, text=True, timeout=120,
+                                 check=False)
         self.assertEqual(refused.returncode, 64, refused.stderr)
         self.assertFalse((self.fake / "calls.log").exists())
 

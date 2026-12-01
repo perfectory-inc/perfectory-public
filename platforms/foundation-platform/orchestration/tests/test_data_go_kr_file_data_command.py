@@ -127,10 +127,11 @@ class DataGoKrFileDataCommand(unittest.TestCase):
 
     def run_job(self, step, env=None):
         return subprocess.run(["bash", str(self.script), step], env=env or self.env, capture_output=True, text=True,
-                              timeout=120)
+                              timeout=120, check=False)
 
     def test_without_a_step_nothing_runs(self):
-        refused = subprocess.run(["bash", str(self.script)], env=self.env, capture_output=True, text=True, timeout=120)
+        refused = subprocess.run(["bash", str(self.script)], env=self.env, capture_output=True, text=True, timeout=120,
+                                 check=False)
         self.assertEqual(refused.returncode, 64, refused.stderr)
         self.assertFalse((self.fake / "calls.log").exists())
 
