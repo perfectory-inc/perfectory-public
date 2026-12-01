@@ -501,9 +501,10 @@ impl FullTableContract {
     }
 }
 
-/// The digest a collection compares tables by: sha256 of the rows as the host's Python wrote them,
-/// `json.dumps(rows, ensure_ascii=False, sort_keys=True)` over one object per code with every column
-/// (`code_go_kr_legal_dong._rows_digest`, root ADR-0322 §2).
+/// The digest a collection compares tables by (`code_go_kr_legal_dong._rows_digest`).
+///
+/// sha256 of the rows as the host's Python wrote them: `json.dumps(rows, ensure_ascii=False,
+/// sort_keys=True)` over one object per code with every column (root ADR-0322 §2).
 ///
 /// Two copies of the table never share their bytes (each response carries the time it was made), so
 /// a collection compares its rows. The host's `accepted.json` holds this digest of the table it last
