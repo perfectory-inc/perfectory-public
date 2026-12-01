@@ -430,11 +430,12 @@ impl Lake for R2Lake {
             .inventory_audit(R2InventoryRequest::new(Some(prefix), None)?)
             .await?;
         let mut accepted = Vec::new();
-        for object in listed
-            .objects()
-            .iter()
-            .filter(|object| object.key.ends_with(".json"))
-        {
+        let ours = |key: &str| {
+            Path::new(key)
+                .extension()
+                .is_some_and(|extension| extension == "json")
+        };
+        for object in listed.objects().iter().filter(|object| ours(&object.key)) {
             let bytes = self.storage.read_object_bytes(&object.key).await?;
             accepted.push(
                 serde_json::from_slice(&bytes)

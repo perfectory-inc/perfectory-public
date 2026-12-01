@@ -137,7 +137,10 @@ fn the_accepted_key_names_the_upload_not_the_day() -> anyhow::Result<()> {
     let body = entry("209903", &["99"], &districts(0));
     let prefix = "control/parcel-editions/accepted/";
     let (key, object) = accepted_object(prefix, "209903", &body, "2099-03-02T00:00:00Z")?;
-    assert!(key.starts_with("control/parcel-editions/accepted/209903/") && key.ends_with(".json"));
+    let leaf = key
+        .strip_prefix("control/parcel-editions/accepted/209903/")
+        .context("the edition's prefix")?;
+    assert_eq!(leaf.strip_suffix(".json").map(str::len), Some(64), "{key}");
     assert_eq!(object["schema_version"], ACCEPTED_SCHEMA);
     let (later, _) = accepted_object(prefix, "209903", &body, "2099-03-05T00:00:00Z")?;
     assert_eq!(key, later, "the same upload is the same object");

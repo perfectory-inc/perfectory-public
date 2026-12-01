@@ -1,5 +1,7 @@
+//! Root ADR-0148, ADR-0490 §5; W101c 2026-12-02.
+//!
 //! The cadastral editions of the parcel source contract, as the collector on AWS proposes and
-//! accepts them (root ADR-0148, ADR-0490 §5; W101c 2026-12-02).
+//! accepts them.
 //!
 //! `vworld-parcel-source-objects.json` lists each provider edition (`YYYYMM`) with its Bronze
 //! objects. A person used to add a new edition's entry by pull request; the collector proposed it
@@ -102,6 +104,10 @@ pub fn accepted_prefix(contract: &Value) -> anyhow::Result<String> {
 /// `YYYYMM` or with another base month, extraction dates out of order, a shared or missing handoff
 /// prefix, an object named twice, an object whose dataset is not of its edition, counts that
 /// disagree with the objects, or a province whose districts are missing.
+#[allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "the provider's names, compared as vworld_parcel_editions.py compares them"
+)]
 pub fn validate(contract: &Value) -> anyhow::Result<()> {
     ensure!(
         contract.get("schema_version").and_then(Value::as_u64) == Some(SCHEMA_VERSION),
@@ -377,9 +383,10 @@ pub fn held_reuploads(
     Ok(found)
 }
 
-/// The inventory cut to the directly downloadable files of edition `name`, and their count. The
-/// files the provider serves only through its download agent (`selection_archive`) are left out;
-/// every other file of the edition must then be collected, or nothing is proposed.
+/// The inventory cut to the directly downloadable files of edition `name`, and their count.
+///
+/// The files the provider serves only through its download agent (`selection_archive`) are left
+/// out; every other file of the edition must then be collected, or nothing is proposed.
 ///
 /// # Errors
 /// The inventory lists no file of the edition.
@@ -420,9 +427,10 @@ pub fn select_inventory(inventory: &Value, name: &str) -> anyhow::Result<(Value,
     Ok((cut, count))
 }
 
-/// Refuses a proposal that covers less of the country than the edition before it
-/// (`new_edition_bounds`): the 시도 its 시군구 objects cover may change only by a merger (a 시도
-/// leaves only while another appears, at most `max_sido_set_difference` codes in all), and its
+/// Refuses a proposal that covers less of the country than the edition before it.
+///
+/// Against `new_edition_bounds`: the 시도 its 시군구 objects cover may change only by a merger (a
+/// 시도 leaves only while another appears, at most `max_sido_set_difference` codes in all), and its
 /// 시군구 count by at most `max_sigungu_count_change_share`.
 ///
 /// # Errors
@@ -508,13 +516,18 @@ pub fn handoff_prefix(contract: &Value, name: &str) -> anyhow::Result<String> {
     Ok(format!("{base}/edition={name}"))
 }
 
-/// The contract entry for edition `name`, from its objects as they were measured, checked against
-/// the contract as it would stand with it ([`validate`]) and against the edition before it
-/// ([`check_not_partial`]): the rule an edition passes to be accepted.
+/// The contract entry for edition `name`, from its objects as they were measured.
+///
+/// It is checked against the contract as it would stand with it ([`validate`]) and against the
+/// edition before it ([`check_not_partial`]): the rule an edition passes to be accepted.
 ///
 /// # Errors
 /// An object holds other than one shapefile of this edition, nothing was measured, or the entry
 /// fails the rule.
+#[allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "the provider's member names, compared as vworld_parcel_editions.py compares them"
+)]
 pub fn propose(
     contract: &Value,
     name: &str,
