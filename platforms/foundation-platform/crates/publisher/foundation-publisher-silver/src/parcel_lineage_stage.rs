@@ -268,7 +268,7 @@ pub fn load_inputs(
             catalog,
             SILVER_LAND_TRANSFER_HISTORY.table_name,
             pins.history,
-        ),
+        )?,
         &in_sido("pnu", &all_sido)?,
     )?;
     let sql = INPUTS_SQL
@@ -278,7 +278,7 @@ pub fn load_inputs(
                 catalog,
                 "silver.parcel_boundaries",
                 pins.boundaries,
-            ),
+            )?,
         )
         .replace(
             "{boundaries_to}",
@@ -286,7 +286,7 @@ pub fn load_inputs(
                 catalog,
                 "silver.parcel_boundaries",
                 pins.boundaries,
-            ),
+            )?,
         )
         .replace(
             "{code_changes}",
@@ -294,7 +294,7 @@ pub fn load_inputs(
                 catalog,
                 "reference.legal_dong_code_change",
                 pins.code_changes,
-            ),
+            )?,
         )
         .replace("{history}", &current_history)
         .replace(
@@ -303,7 +303,7 @@ pub fn load_inputs(
                 catalog,
                 "silver.parcel_number_change_history",
                 pins.number_changes,
-            ),
+            )?,
         )
         .replace("{from_snapshot_id}", &group.from_snapshot_id)
         .replace("{to_snapshot_id}", &group.to_snapshot_id)

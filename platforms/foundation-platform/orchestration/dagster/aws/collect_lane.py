@@ -42,6 +42,7 @@ into the AWS ledger, each through the publisher's `import-bronze-ledger-rows`, w
 """
 
 import datetime
+import functools
 import hashlib
 import importlib.util
 import io
@@ -151,25 +152,21 @@ def started_by_inputs(lane):
     return lane.get("started_by") == INPUTS
 
 
-# The run's list of tables (root ADR-0624 A1, W109f): the publisher refuses a table outside it at the catalog's one load
-# path (lakehouse-infrastructure AllowedTables), so a read the graph does not declare fails its first run.
+# The run's list of tables (root ADR-0624 A1, W109g): its job's entry of the generated job-tables.v1.json (both ends of
+# its edges that are tables). The publisher refuses a table outside it at the catalog's table load and at DuckDB's
+# relation helpers (lakehouse-infrastructure AllowedTables), so a read the graph does not declare fails its first run.
 ALLOWED_TABLES_ENV = "FOUNDATION_PLATFORM_LAKEHOUSE_TABLES"
-TABLE_NODES = ("silver_table", "gold_table", "reference_table", "intelligence_table")
+JOB_TABLES = PLATFORM_ROOT / "orchestration" / "job-tables.v1.json"
 
 
-def job_tables(job_id, job_list=None, graph=None):
-    """The tables lane `job_id`'s job names in the pipeline graph: both ends of its edges that are tables. A lane with
-    no host job (`none`) names none."""
-    job_list = job_list or jobs()
-    graph = graph or json.loads(GRAPH.read_text(encoding="utf-8"))
-    nodes = {node["id"]: node for node in graph["nodes"]}
-    edges = {edge["id"]: edge for edge in graph["edges"]}
-    entry = next((each for each in job_list["jobs"] if each["id"] == job_id), None)
-    if entry is None:
-        return []
-    ends = {end for e in entry["pipeline_graph_edges"] if e in edges for end in (edges[e]["from"], edges[e]["to"])}
-    return sorted(nodes[end]["table_name"] for end in ends
-                  if nodes.get(end, {}).get("type") in TABLE_NODES and nodes[end].get("table_name"))
+@functools.cache
+def _job_tables():
+    return json.loads(JOB_TABLES.read_text(encoding="utf-8"))["jobs"]
+
+
+def job_tables(job_id):
+    """The tables lane `job_id`'s run may touch. A lane with no host job (`none`) names none: still a list."""
+    return list(_job_tables().get(job_id, []))
 
 
 def producers(job_id, platform=None, job_list=None):

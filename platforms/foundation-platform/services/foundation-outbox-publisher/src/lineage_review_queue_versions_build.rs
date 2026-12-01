@@ -509,7 +509,7 @@ fn current_rows(
             &with_contract_columns(
                 connection,
                 versions_contract,
-                &foundation_publisher_silver::duckdb_parquet_stage::table_at(TABLE, head),
+                &foundation_publisher_silver::duckdb_parquet_stage::table_at(TABLE, head)?,
             )?,
             queue_columns,
             "TRUE",

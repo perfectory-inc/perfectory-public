@@ -329,7 +329,7 @@ fn current_rows(
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{TABLE} keeps no versions per key"))?;
-    let pinned = crate::duckdb_parquet_stage::table_at(TABLE, head);
+    let pinned = crate::duckdb_parquet_stage::table_at(TABLE, head)?;
     Ok(latest.current_rows_sql(
         &with_contract_columns(connection, contract, &pinned)?,
         columns,

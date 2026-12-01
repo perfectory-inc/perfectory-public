@@ -30,16 +30,14 @@ use foundation_publisher_silver::{
     data_go_kr_file_data_stage::{follow_record, last_followed, PlaceInputs},
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     onbid_silver_stage::{plan_dirs, write},
-    place_identity_stage::{
-        self, PlacePins, CODE_CHANGE_TABLE, DONG_NAME_TABLE, PARCEL_TABLE, TITLE_TABLE,
-    },
+    place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
     silver_changes::{result_checks, ResultChecks},
 };
 use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::{json, Value};
 
-use crate::onbid_silver_load::{contract, head, locked, pinned, served_snapshot_id};
+use crate::onbid_silver_load::{contract, head, locked, served_snapshot_id};
 use crate::public_data_control_support::required_env_value;
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_COURT_AUCTION_PLAN_ROOT";
@@ -331,13 +329,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let ingested_at = chrono::Utc::now();
     // Root ADR-0288 §1: a 물건 is placed by the one resolver, on a search load and on a follow;
     // its inputs are pinned once a run.
-    let pins = PlacePins {
-        code_changes: pinned(&catalog, CODE_CHANGE_TABLE).await?,
-        dong_names: pinned(&catalog, DONG_NAME_TABLE).await?,
-        parcels: pinned(&catalog, PARCEL_TABLE).await?,
-        titles: pinned(&catalog, TITLE_TABLE).await?,
-        served_snapshot_id: served_snapshot_id()?,
-    };
+    let pins = PlacePins::pin(&catalog, served_snapshot_id()?).await?;
     place_identity_stage::load_reference(&*locked(&stage)?, &pins)?;
     let run = Run {
         source,

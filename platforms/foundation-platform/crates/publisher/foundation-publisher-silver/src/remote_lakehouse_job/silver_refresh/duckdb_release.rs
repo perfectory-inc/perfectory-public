@@ -458,7 +458,7 @@ pub(in crate::remote_lakehouse_job) async fn append_release(
         Some(head) => with_contract_columns(
             stage.connection(),
             table_contract,
-            &crate::duckdb_parquet_stage::table_at(table, head),
+            &crate::duckdb_parquet_stage::table_at(table, head)?,
         )?,
         // A table with no snapshot holds no row: every key of the release is new.
         None => format!("(SELECT * FROM {copied} WHERE false)"),

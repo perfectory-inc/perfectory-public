@@ -54,6 +54,11 @@ NAMING = "platforms/foundation-platform/config/naming.contract.json"
 LAKEKEEPER = "platforms/foundation-platform/config/lakekeeper-declaration.v1.json"
 LAKEKEEPER_SCHEMA = "foundation-platform.lakekeeper_declaration.v1"
 AWS = "platforms/foundation-platform/config/aws-platform.contract.json"
+# The lakehouse tables each job's run may touch (root ADR-0624 A1, W109g): both ends of its edges that are tables.
+# The run carries its list (an AWS lane's environment, a host unit's 50-lakehouse-tables.conf drop-in), and the
+# publisher refuses any other table at its table loads and DuckDB relations (lakehouse-infrastructure AllowedTables).
+JOB_TABLES = "platforms/foundation-platform/orchestration/job-tables.v1.json"
+JOB_TABLES_SCHEMA = "foundation-platform.job_tables.v1"
 # HUB family files (root ADR-0551): each entry is a Silver refresh lane whose definition is derived
 # here, as its table and source contracts are in Rust (lakehouse-domain `hub_lane_family`).
 FAMILY_CONTRACTS = "platforms/foundation-platform/infra/lakehouse/contracts"
@@ -77,7 +82,7 @@ READ_IN_PLACE = ("asset_checks",)
 SOURCE_ARTIFACTS = tuple(dict.fromkeys(slot[0] for slot in SLOTS.values()))
 # Artifacts that were generated before this ADR: rendered from the generated sources by their own
 # renderers, never a second implementation, and held to the committed bytes.
-DERIVED_ARTIFACTS = (EXAMPLE, DEPENDENCIES, MAP, LANE_INDEX, LAKEKEEPER)
+DERIVED_ARTIFACTS = (EXAMPLE, DEPENDENCIES, MAP, LANE_INDEX, LAKEKEEPER, JOB_TABLES)
 # Artifacts no definition section fills: the platform definition holds them whole. The naming registry
 # is the one home of every kind of data name (root ADR-0626 §1).
 PLATFORM_ARTIFACTS = (NAMING,)
@@ -571,6 +576,20 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
             "ledger_sources": {lane: sources for lane, sources in ledger.items() if sources}}
 
 
+def job_tables(documents):
+    """Per job, the lakehouse tables its edges name (both ends that are tables): the one list its run may touch (root
+    ADR-0624 A1). A read only its code named (W109f found 124: the place-identity inputs, the 시군구 crosswalk's code
+    change table, the land lanes' 시도 list) becomes an edge, or the run that makes it fails."""
+    graph, jobs = documents[GRAPH], documents[JOBS]["jobs"]
+    tables = {node["id"]: node["table_name"] for node in graph["nodes"] if node.get("table_name")}
+    edges = {edge["id"]: edge for edge in graph["edges"]}
+    return {"schema_version": JOB_TABLES_SCHEMA,
+            "generated_by": "scripts/catalog/declared_definitions.py (root ADR-0418); never edited, never committed",
+            "jobs": {job["id"]: sorted({tables[end] for edge in job["pipeline_graph_edges"] if edge in edges
+                                          for end in (edges[edge]["from"], edges[edge]["to"]) if end in tables})
+                     for job in jobs}}
+
+
 def load_module(name, path, search):
     sys.path.insert(0, str(search))
     try:
@@ -598,6 +617,7 @@ def derived(root, documents, renderers_root=None):
         LANE_INDEX: dump(lane_index(documents)),
         LAKEKEEPER: dump(lakekeeper_declaration(documents, read_json(root / AWS) if (root / AWS).is_file() else {},
                                                 job_specs)),
+        JOB_TABLES: dump(job_tables(documents)),
     }
 
 

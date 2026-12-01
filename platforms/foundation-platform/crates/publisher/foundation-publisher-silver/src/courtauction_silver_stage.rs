@@ -1366,7 +1366,7 @@ pub fn follow_search(
     follow_search_of(
         stage,
         contract,
-        &silver_changes::at_head(contract, head),
+        &silver_changes::at_head(contract, head)?,
         prefixes,
         (record, ingested_at),
         || place_search(stage, role, contract, place).map(drop),

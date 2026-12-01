@@ -118,7 +118,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs"
       ],
       "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it places each deal (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     },
@@ -128,7 +128,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs"
       ],
       "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it places each deal (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     },
@@ -138,7 +138,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs"
       ],
       "description": "The load reads silver.parcel_boundaries at its pinned snapshot: it places each deal (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }

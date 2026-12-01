@@ -252,15 +252,46 @@ pub use line_parts::text_bytes;
 /// auction load's first compare against a table that already held editions failed on `... r`, each
 /// in a query whose every earlier run had read a table with no snapshot. Inside a subquery the
 /// clause is closed, whatever follows.
-#[must_use]
-pub fn table_at(table: &str, snapshot: i64) -> String {
+///
+/// # Errors
+/// Refuses a `table` outside the run's list of tables (`lakehouse_infrastructure::AllowedTables`,
+/// root ADR-0624 A1): `DuckDB` reads the attached catalog without the publisher's table load, so the
+/// list is checked here too.
+pub fn table_at(table: &str, snapshot: i64) -> anyhow::Result<String> {
     table_at_in(LAKEHOUSE_CATALOG, table, snapshot)
 }
 
 /// [`table_at`] in the catalog a stage attached under another name.
-#[must_use]
-pub fn table_at_in(catalog: &str, table: &str, snapshot: i64) -> String {
-    format!("(SELECT * FROM {catalog}.{table} AT (VERSION => {snapshot}))")
+///
+/// # Errors
+/// As [`table_at`].
+pub fn table_at_in(catalog: &str, table: &str, snapshot: i64) -> anyhow::Result<String> {
+    Ok(format!(
+        "(SELECT * FROM {} AT (VERSION => {snapshot}))",
+        table_in(catalog, table)?
+    ))
+}
+
+/// `table` of the catalog a stage attached as `catalog`, at its head: the one place a `DuckDB` read
+/// names a lakehouse table without a snapshot.
+///
+/// # Errors
+/// As [`table_at`].
+pub fn table_in(catalog: &str, table: &str) -> anyhow::Result<String> {
+    listed_table_in(
+        &lakehouse_infrastructure::AllowedTables::from_env(),
+        catalog,
+        table,
+    )
+}
+
+fn listed_table_in(
+    allowed: &lakehouse_infrastructure::AllowedTables,
+    catalog: &str,
+    table: &str,
+) -> anyhow::Result<String> {
+    allowed.check(table)?;
+    Ok(format!("{catalog}.{table}"))
 }
 /// The Python Silver loads' readers of a JSON value (`py_text`, `py_truthy`, `py_json_dumps`, …).
 ///

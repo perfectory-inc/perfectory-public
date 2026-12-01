@@ -802,7 +802,7 @@ pub fn current(
             format!("SELECT {typed} WHERE false")
         }
         Some(head) => {
-            let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name, head);
+            let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name, head)?;
             contract
                 .current_rows_sql_template()
                 .with_context(|| format!("{} keeps no versions per key", contract.table_name))?
@@ -1157,14 +1157,15 @@ pub fn changed_prefixes(
     before: i64,
     after: i64,
 ) -> anyhow::Result<Option<u64>> {
-    let read = |name: &str, snapshot: i64| {
+    let read = |name: &str, snapshot: i64| -> anyhow::Result<()> {
+        let pinned = crate::duckdb_parquet_stage::table_at(CODE_CHANGE_TABLE, snapshot)?;
         stage.connection().execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE {name} AS \
              SELECT DISTINCT coalesce(CAST(kind AS VARCHAR), '') AS kind, coalesce(old_code, '') AS old_code, \
                     coalesce(new_code, '') AS new_code, coalesce(CAST(level AS VARCHAR), '') AS level \
-             FROM {pinned}",
-            pinned = crate::duckdb_parquet_stage::table_at(CODE_CHANGE_TABLE, snapshot)
-        ))
+             FROM {pinned}"
+        ))?;
+        Ok(())
     };
     read("file_changes_after", after).context("DuckDB failed to read the code change table")?;
     if let Err(error) = read("file_changes_before", before) {

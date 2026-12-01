@@ -249,13 +249,22 @@ pub async fn hub_sigungu_crosswalk() -> anyhow::Result<SigunguCrosswalk> {
     })?;
     let catalog =
         IcebergRestCatalog::new(config).context("failed to build the Iceberg catalog client")?;
-    let current = catalog
+    let current = change_table_head(&catalog).await?;
+    confirm_catalog_snapshot(&crosswalk, current.as_deref())?;
+    Ok(crosswalk)
+}
+
+/// The current snapshot of [`CHANGE_TABLE`], the crosswalk's one catalog read: an edge of every job
+/// whose export composes PNUs through it (root ADR-0624 A1: the run's list refuses any other table).
+///
+/// # Errors
+/// A catalog that cannot be asked, or a table outside the run's list.
+pub async fn change_table_head(catalog: &IcebergRestCatalog) -> anyhow::Result<Option<String>> {
+    Ok(catalog
         .load_current_snapshot_manifest_list(CHANGE_TABLE)
         .await
         .with_context(|| format!("failed to resolve the {CHANGE_TABLE} snapshot"))?
-        .map(|snapshot| snapshot.snapshot_id.to_string());
-    confirm_catalog_snapshot(&crosswalk, current.as_deref())?;
-    Ok(crosswalk)
+        .map(|snapshot| snapshot.snapshot_id.to_string()))
 }
 
 fn crosswalk_at(

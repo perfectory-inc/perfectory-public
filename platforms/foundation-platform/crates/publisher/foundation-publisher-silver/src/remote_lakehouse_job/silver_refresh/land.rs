@@ -580,16 +580,37 @@ impl SidoCalendar {
     }
 }
 
-/// Reads the code list's 시도 from the current snapshot of `reference.legal_dong_code_snapshot`.
-pub(in crate::remote_lakehouse_job) async fn read_sido_calendar(
+/// The heads the 시도 list is read at, both pinned before either is read: the code list's current
+/// snapshot (required) and the code change table's (its 시도 pairs, when it has one). Both tables are
+/// edges of every land lane (root ADR-0624 A1: the run's list refuses any other table).
+///
+/// # Errors
+/// A catalog that cannot be asked, a code list with no snapshot, or a table outside the run's list.
+pub(in crate::remote_lakehouse_job) async fn sido_heads(
     catalog: &IcebergRestCatalog,
-) -> anyhow::Result<SidoCalendar> {
+) -> anyhow::Result<(
+    lakehouse_infrastructure::IcebergSnapshotManifestList,
+    Option<lakehouse_infrastructure::IcebergSnapshotManifestList>,
+)> {
     let table = REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
-    let snapshot = catalog
+    let codes = catalog
         .load_current_snapshot_manifest_list(table)
         .await
         .with_context(|| format!("cannot resolve the {table} snapshot"))?
         .with_context(|| format!("{table} has no snapshot, so no 시도 lane knows its regions"))?;
+    let table = REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
+    let pairs = catalog
+        .load_current_snapshot_manifest_list(table)
+        .await
+        .with_context(|| format!("cannot resolve the {table} snapshot"))?;
+    Ok((codes, pairs))
+}
+
+/// Reads the code list's 시도 from the current snapshot of `reference.legal_dong_code_snapshot`.
+pub(in crate::remote_lakehouse_job) async fn read_sido_calendar(
+    catalog: &IcebergRestCatalog,
+) -> anyhow::Result<SidoCalendar> {
+    let (snapshot, pairs) = sido_heads(catalog).await?;
     let reader = LakehouseObjectReader::from_env()?;
     // 시도 rows and 시군구-level rows: a single-tier city's 시도 is its one 시군구-level row.
     let is_sido = |row: &JsonMap<String, JsonValue>| {
@@ -609,12 +630,7 @@ pub(in crate::remote_lakehouse_job) async fn read_sido_calendar(
     scanned.ensure_complete()?;
     let calendar = SidoCalendar::from_snapshot_rows(&scanned.rows)?;
     // Root ADR-0372: the 시도 pairs, so a harvest under codes a merger ended is read through them.
-    let table = REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
-    let Some(snapshot) = catalog
-        .load_current_snapshot_manifest_list(table)
-        .await
-        .with_context(|| format!("cannot resolve the {table} snapshot"))?
-    else {
+    let Some(snapshot) = pairs else {
         return Ok(calendar);
     };
     let is_sido_pair = |row: &JsonMap<String, JsonValue>| {

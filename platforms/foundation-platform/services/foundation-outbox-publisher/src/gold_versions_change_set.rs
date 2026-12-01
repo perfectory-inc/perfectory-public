@@ -245,14 +245,14 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             "CREATE OR REPLACE TABLE moved AS SELECT pnu, {removal} = 'removed' AS removed FROM ( \
                SELECT pnu, {removal}, row_number() OVER (PARTITION BY pnu ORDER BY {order} DESC) AS newest \
                FROM {} WHERE version_seq > {before} AND version_seq <= {after}) WHERE newest = 1;",
-            source(current)
+            source(current)?
         ))?;
         // A key that came and went between the two is no delete: the reflected snapshot never
         // served it.
         connection.execute_batch(&format!(
             "CREATE OR REPLACE TABLE served_before AS {};",
             latest.current_rows_sql(
-                &with_contract_columns(connection, contract, &source(baseline))?,
+                &with_contract_columns(connection, contract, &source(baseline)?)?,
                 &["pnu"],
                 "pnu IN (SELECT pnu FROM moved)"
             )

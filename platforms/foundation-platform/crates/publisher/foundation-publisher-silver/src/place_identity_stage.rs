@@ -50,7 +50,57 @@ pub struct PlacePins {
     pub served_snapshot_id: String,
 }
 
-fn source(table: &str, snapshot: i64) -> String {
+impl PlacePins {
+    /// Pins the inputs at their heads now, the one read of them a run makes before it places rows
+    /// (root ADR-0288 §1); `served_snapshot_id` is the parcel edition the map serves. Each table is
+    /// an edge of every job whose load places rows (root ADR-0624 A1: the run's list refuses any other).
+    ///
+    /// # Errors
+    /// A table that is missing, holds no snapshot, or is outside the run's list.
+    pub async fn pin(
+        catalog: &lakehouse_infrastructure::IcebergRestCatalog,
+        served_snapshot_id: String,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            code_changes: pinned(catalog, CODE_CHANGE_TABLE).await?,
+            dong_names: pinned(catalog, DONG_NAME_TABLE).await?,
+            parcels: pinned(catalog, PARCEL_TABLE).await?,
+            titles: pinned(catalog, TITLE_TABLE).await?,
+            served_snapshot_id,
+        })
+    }
+}
+
+/// The snapshot `main` of `table` is at now; `None` for a table with none.
+///
+/// # Errors
+/// A table that is missing or outside the run's list, or a catalog that cannot be asked.
+pub async fn head(
+    catalog: &lakehouse_infrastructure::IcebergRestCatalog,
+    table: &str,
+) -> anyhow::Result<Option<i64>> {
+    Ok(catalog
+        .load_main_snapshot_history(table)
+        .await?
+        .with_context(|| format!("{table} does not exist"))?
+        .first()
+        .map(|snapshot| snapshot.snapshot_id))
+}
+
+/// [`head`], refusing a table with no snapshot to place rows by.
+///
+/// # Errors
+/// As [`head`], and a table with no snapshot.
+pub async fn pinned(
+    catalog: &lakehouse_infrastructure::IcebergRestCatalog,
+    table: &str,
+) -> anyhow::Result<i64> {
+    head(catalog, table)
+        .await?
+        .with_context(|| format!("{table} has no snapshot to place rows by"))
+}
+
+fn source(table: &str, snapshot: i64) -> anyhow::Result<String> {
     crate::duckdb_parquet_stage::table_at(table, snapshot)
 }
 
@@ -60,8 +110,8 @@ fn source(table: &str, snapshot: i64) -> String {
 /// # Errors
 /// Returns a `DuckDB` failure.
 pub fn load_reference(stage: &DuckDbParquetStage, pins: &PlacePins) -> anyhow::Result<()> {
-    let changes = source(CODE_CHANGE_TABLE, pins.code_changes);
-    let names = source(DONG_NAME_TABLE, pins.dong_names);
+    let changes = source(CODE_CHANGE_TABLE, pins.code_changes)?;
+    let names = source(DONG_NAME_TABLE, pins.dong_names)?;
     stage
         .connection()
         .execute_batch(&format!(
@@ -125,8 +175,8 @@ pub fn read_served(
 ) -> anyhow::Result<ParcelsRead> {
     read_served_from(
         stage,
-        &source(PARCEL_TABLE, pins.parcels),
-        &source(TITLE_TABLE, pins.titles),
+        &source(PARCEL_TABLE, pins.parcels)?,
+        &source(TITLE_TABLE, pins.titles)?,
         &pins.served_snapshot_id,
         title_contract,
     )

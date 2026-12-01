@@ -396,7 +396,7 @@ pub(crate) fn diff(
                     &foundation_publisher_silver::duckdb_parquet_stage::table_at(
                         commit.table,
                         head,
-                    ),
+                    )?,
                 )?,
                 &commit.content_columns,
                 range,

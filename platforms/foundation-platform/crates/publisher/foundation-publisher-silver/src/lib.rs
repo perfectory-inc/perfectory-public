@@ -194,6 +194,9 @@ pub mod parcel_boundary_served_stage;
 
 /// The one place-identity resolver every parcel source calls at ingestion (root ADR-0288 §1).
 pub mod place_identity_stage;
+/// Each shared read part against a recording catalog with its jobs' lists (root ADR-0624 A1).
+#[cfg(test)]
+mod shared_read_parts;
 
 /// Where an auction's rows are served (공매, 경매; root ADR-0287 §7, ADR-0292).
 pub mod auction_placement_stage;
