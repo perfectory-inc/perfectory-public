@@ -120,7 +120,12 @@
   일꾼 둘(2 vCPU·8 GB)에 us-east-1 x86 값($0.052624/vCPU-시, $0.0057785/GB-시; 서울 값은 그 쪽에 없다)으로 월 약 1.5 USD 다(계산, 일꾼마다
   최소 1 분). 그래도 ECS 를 고른 까닭: EMR 의 사용자 이미지는 ECR 에 있어야 하고(ADR-0619 §7 은 ECR 을 두지 않는다), 그 밖에는 프로그램과
   Iceberg 1.12 jar 를 S3 버킷에 두어야 한다(새 자원); EMR 릴리스가 묶은 Iceberg 판을 1.12 로 갈아야 한다(T11b 가 잰 판); 비용이 ECS
-  태스크(월 약 0.5 USD)보다 크다. 사장 판단을 기다린다(코디네이터 2026-12-02).
+  태스크(월 약 0.5 USD)보다 크다. 사장 2026-12-02: ECS 로 간다.
+- **AWS Glue(`PipesGlueClient`).** Lakekeeper 의 끝점은 VPC 안에만 있으므로 Glue 작업은 VPC 연결이 있어야 하고, 그때 "No public IP
+  addresses are assigned" 이며 "If your job needs to access both VPC resources and the public internet, the VPC needs to have a Network
+  Address Translation (NAT) gateway" 다(https://docs.aws.amazon.com/glue/latest/dg/start-connecting.html). R2 에 닿으려면 NAT 게이트웨이가
+  든다(이 플랫폼은 두지 않는다, ADR-0616 §1). 계산 비용도 Spark 작업 최소 2 DPU, DPU-시 $0.44, 1 분 최소로 하루 10 분이면 월 약 4.4 USD 다
+  (https://aws.amazon.com/glue/pricing/, 지역 표시 없음).
 - **데이터 코드 위치의 이미지에 Spark 를 넣는다.** 수집기 run 마다 Java 와 Spark(약 1 GB)를 더 받는다.
 - **R2 Data Catalog 의 관리형 정비.** 이 카탈로그는 Lakekeeper 다. 관리형 합치기는 자격을 저장하는 순간 모든 표에 켜진다(2026-11-12 측정).
 - **Lakekeeper Plus**(사지 않는다, ADR-0624 §5-4), **iceberg-rust 의 만료**(0.11 은 파일을 지우지 않는다).
