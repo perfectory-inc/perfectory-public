@@ -941,6 +941,20 @@ async fn a_registered_factory_edition_is_the_first_append_into_the_empty_table(
     Ok(())
 }
 
+/// The lineage stewardship lane's first crosswalk build into its empty table (root ADR-0389,
+/// ADR-0635), as `run-lineage-stewardship` appends it: the build id is the load unit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crosswalk_build_is_the_first_append_into_the_empty_table() -> anyhow::Result<()> {
+    let table = contract("silver.sigungu_crosswalk")?;
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
+    let (catalog, shape) = empty_table(root.path(), table).await?;
+    let file = stage.write(&shape, &synthetic_row(table)?, "sigungu-crosswalk-first")?;
+    let first = first_append(&catalog, table, file, "synthetic-build").await?;
+    assert_eq!(first, (None, 1));
+    Ok(())
+}
+
 /// 2026-11-20 11:43Z: the first file data load on `DuckDB` failed with `TableNotFound` on
 /// `silver.elevator_installation`, a table merged that day that no load had made yet. The Spark
 /// job created its table; a publisher load does too, on its first commit (root ADR-0564 §1), and
