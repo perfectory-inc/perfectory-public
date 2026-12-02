@@ -56,6 +56,39 @@ resource "aws_db_parameter_group" "catalog" {
   }
 }
 
+# Enhanced Monitoring's role for the own instance: RDS assumes it to write the operating-system metrics to CloudWatch
+# Logs (RDSOSMetrics), with AWS's managed policy for that and nothing else (RDS user guide, Setting up Enhanced
+# Monitoring).
+data "aws_iam_policy_document" "rds_monitoring_assume" {
+  count = local.own == null ? 0 : 1
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["monitoring.rds.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account]
+    }
+  }
+}
+
+resource "aws_iam_role" "rds_monitoring" {
+  count                = local.own == null ? 0 : 1
+  name                 = "${local.name}-rds-monitoring"
+  description          = "RDS Enhanced Monitoring of ${local.own.identifier} (platform contract database.observability_reason)."
+  assume_role_policy   = data.aws_iam_policy_document.rds_monitoring_assume[0].json
+  permissions_boundary = local.workload_boundary
+}
+
+resource "aws_iam_role_policy_attachment" "rds_monitoring" {
+  count      = local.own == null ? 0 : 1
+  role       = aws_iam_role.rds_monitoring[0].name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonRDSEnhancedMonitoringRole"
+}
+
 resource "aws_db_instance" "catalog" {
   count                       = local.own == null ? 0 : 1
   identifier                  = local.own.identifier
@@ -78,6 +111,12 @@ resource "aws_db_instance" "catalog" {
   copy_tags_to_snapshot      = true
   auto_minor_version_upgrade = true
   deletion_protection        = true
+  # What the database itself shows, as the platform's (config/aws-platform.contract.json database.observability_reason).
+  monitoring_interval                   = local.platform.database.monitoring_interval_seconds
+  monitoring_role_arn                   = aws_iam_role.rds_monitoring[0].arn
+  performance_insights_enabled          = true
+  performance_insights_retention_period = local.platform.database.performance_insights_retention_days
+  database_insights_mode                = "standard"
   skip_final_snapshot        = false
   final_snapshot_identifier  = "${local.own.identifier}-final"
   lifecycle {

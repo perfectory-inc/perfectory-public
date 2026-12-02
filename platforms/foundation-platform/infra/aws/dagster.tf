@@ -103,12 +103,48 @@ resource "aws_db_instance" "platform" {
   backup_retention_period     = local.database.backup_retention_days
   copy_tags_to_snapshot       = true
   auto_minor_version_upgrade  = true
+  # What the database itself shows (contract database.observability_reason): the operating system every
+  # monitoring_interval_seconds, and Performance Insights in Database Insights' Standard mode at its free retention.
+  monitoring_interval                   = local.database.monitoring_interval_seconds
+  monitoring_role_arn                   = aws_iam_role.rds_monitoring.arn
+  performance_insights_enabled          = true
+  performance_insights_retention_period = local.database.performance_insights_retention_days
+  database_insights_mode                = "standard"
   deletion_protection         = true
   skip_final_snapshot         = false
   final_snapshot_identifier   = "${local.database.identifier}-final"
   lifecycle {
     prevent_destroy = true
   }
+}
+
+# Enhanced Monitoring's role: RDS assumes it to write the instance's operating-system metrics to CloudWatch Logs
+# (RDSOSMetrics), with AWS's managed policy for that and nothing else (RDS user guide, Setting up Enhanced Monitoring).
+data "aws_iam_policy_document" "rds_monitoring_assume" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["monitoring.rds.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.contract.account.id]
+    }
+  }
+}
+
+resource "aws_iam_role" "rds_monitoring" {
+  name                 = "${local.contract.database.identifier}-rds-monitoring"
+  description          = "RDS Enhanced Monitoring of ${local.database.identifier} (contract database.observability_reason)."
+  assume_role_policy   = data.aws_iam_policy_document.rds_monitoring_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+resource "aws_iam_role_policy_attachment" "rds_monitoring" {
+  role       = aws_iam_role.rds_monitoring.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonRDSEnhancedMonitoringRole"
 }
 
 # The database's own role (database-bootstrap.sql): Dagster and its runs connect as it, never as the

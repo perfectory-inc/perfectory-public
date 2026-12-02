@@ -64,7 +64,8 @@ SERVICES = {
     "aws_vpc": "ec2",
 }
 # The services a role of the stacks may be assumed by (each role's assume_role_policy).
-TRUSTED_SERVICES = {"chatbot.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com"}
+TRUSTED_SERVICES = {"chatbot.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com",
+                    "monitoring.rds.amazonaws.com"}
 # Calls that return a workload's data or run inside it: no plan action may match one.
 DATA_CALLS = [
     "secretsmanager:GetSecretValue", "secretsmanager:BatchGetSecretValue", "logs:GetLogEvents", "logs:FilterLogEvents",
@@ -249,7 +250,13 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         for sid, statement in apply.items():
             iam = [action for action in statement.get("actions", []) if action.startswith("iam:") and not READ_VERB.match(action)]
             if statement.get("effect", "Allow") == "Allow" and iam:
-                self.assertIn(statement["resources"], ("${local.managed_roles}", "${local.managed_policies}", ["*"]), sid)
+                self.assertIn(statement["resources"], ("${local.managed_roles}", "${local.managed_policies}", "${local.rds_monitoring_roles}", ["*"]), sid)
+        # The one PassRole with no service condition names only the roles RDS is handed for Enhanced Monitoring.
+        self.assertEqual((apply["HandRdsItsMonitoringRoles"]["actions"], apply["HandRdsItsMonitoringRoles"]["resources"]),
+                         (["iam:PassRole"], "${local.rds_monitoring_roles}"))
+        monitoring = body("local.rds_monitoring_roles", CI_STACK)
+        self.assertIn("-rds-monitoring", monitoring)
+        self.assertIn("local.ci.managed_names", monitoring)
 
     def test_the_boundary_refuses_identity_writes_the_organization_and_the_states(self) -> None:
         boundary = statements("data.aws_iam_policy_document.workload_boundary", CI_STACK)
@@ -274,7 +281,7 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         for name, stack in ci_stacks().items():
             stack_dir = directory(stack)
             for address, block in aws_stack.stack(stack_dir)["resource"]["aws_iam_role"].items():
-                [document] = re.fullmatch(r"\$\{(data\.aws_iam_policy_document\.[a-z0-9_]+)\.json\}", block["assume_role_policy"]).groups()
+                [document] = re.fullmatch(r"\$\{(data\.aws_iam_policy_document\.[a-z0-9_]+)(?:\[0\])?\.json\}", block["assume_role_policy"]).groups()
                 for statement in body(document, stack_dir)["statement"]:
                     self.assertEqual(statement.get("effect", "Allow"), "Allow")
                     for principal in statement["principals"]:
