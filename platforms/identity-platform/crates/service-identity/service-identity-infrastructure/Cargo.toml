@@ -11,13 +11,13 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+identity-oidc-keys = { workspace = true }
 async-trait = { workspace = true }
 authorization-domain = { workspace = true }
 chrono = { workspace = true }
 identity-contracts = { workspace = true }
 identity-shared-kernel = { workspace = true }
 jsonwebtoken = { workspace = true }
-reqwest = { workspace = true }
 serde = { workspace = true }
 service-identity-application = { workspace = true }
 service-identity-domain = { workspace = true }
@@ -28,6 +28,7 @@ uuid = { workspace = true }
 identity-workspace-hack.workspace = true
 
 [dev-dependencies]
+identity-oidc-keys = { workspace = true, features = ["test-support"] }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 wiremock = { workspace = true }

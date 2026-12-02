@@ -2,15 +2,13 @@
 
 use crate::ServicePrincipalReader;
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, Utc};
-use jsonwebtoken::jwk::JwkSet;
-use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
+use identity_oidc_keys::{OidcSigningKeys, SigningKeyError};
+use jsonwebtoken::{decode, decode_header, Algorithm, Validation};
 use serde::Deserialize;
 use service_identity_application::ports::ServiceCredentialVerifier;
 use service_identity_domain::{ServiceIdentityError, ValidatedServicePrincipal};
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
-use tokio::sync::RwLock;
 
 const ALLOWED_TOKEN_ALGORITHMS: &[Algorithm] = &[
     Algorithm::RS256,
@@ -25,23 +23,13 @@ const ZITADEL_HTTP_TIMEOUT: StdDuration = StdDuration::from_secs(5);
 const ZITADEL_HTTP_TIMEOUT: StdDuration = StdDuration::from_millis(50);
 
 /// Verifies Zitadel machine-user and client-credentials access tokens.
+///
+/// The issuer's keys come from the identity platform's one JWKS cache (`identity-oidc-keys`).
 pub struct ZitadelMachineTokenVerifier {
     issuer_url: String,
     audience: String,
-    http: reqwest::Client,
-    jwks_cache: Arc<RwLock<Option<JwksCache>>>,
+    signing_keys: OidcSigningKeys,
     principal_reader: Arc<dyn ServicePrincipalReader>,
-}
-
-#[derive(Clone)]
-struct JwksCache {
-    jwks: JwkSet,
-    expires_at: DateTime<Utc>,
-}
-
-#[derive(Deserialize)]
-struct OpenIdConfiguration {
-    jwks_uri: String,
 }
 
 #[derive(Deserialize)]
@@ -58,11 +46,11 @@ impl ZitadelMachineTokenVerifier {
         audience: impl Into<String>,
         principal_reader: Arc<dyn ServicePrincipalReader>,
     ) -> Self {
+        let issuer_url = issuer_url.into().trim_end_matches('/').to_owned();
         Self {
-            issuer_url: issuer_url.into().trim_end_matches('/').to_owned(),
+            signing_keys: OidcSigningKeys::new(&issuer_url, ZITADEL_HTTP_TIMEOUT),
+            issuer_url,
             audience: audience.into(),
-            http: reqwest::Client::new(),
-            jwks_cache: Arc::new(RwLock::new(None)),
             principal_reader,
         }
     }
@@ -75,53 +63,6 @@ impl ZitadelMachineTokenVerifier {
             .read_by_zitadel_subject(subject)
             .await?
             .ok_or(ServiceIdentityError::InvalidCredential)
-    }
-
-    async fn cached_jwks_for_kid(&self, kid: &str) -> Result<JwksCache, ServiceIdentityError> {
-        let now = Utc::now();
-        if let Some(cache) = self.jwks_cache.read().await.as_ref() {
-            if cache.expires_at > now && cache.jwks.find(kid).is_some() {
-                return Ok(cache.clone());
-            }
-        }
-        self.refresh_jwks_cache().await
-    }
-
-    async fn refresh_jwks_cache(&self) -> Result<JwksCache, ServiceIdentityError> {
-        let now = Utc::now();
-        let configuration = self
-            .http
-            .get(format!(
-                "{}/.well-known/openid-configuration",
-                self.issuer_url
-            ))
-            .timeout(ZITADEL_HTTP_TIMEOUT)
-            .send()
-            .await
-            .map_err(infrastructure)?
-            .error_for_status()
-            .map_err(infrastructure)?
-            .json::<OpenIdConfiguration>()
-            .await
-            .map_err(infrastructure)?;
-        let jwks = self
-            .http
-            .get(configuration.jwks_uri)
-            .timeout(ZITADEL_HTTP_TIMEOUT)
-            .send()
-            .await
-            .map_err(infrastructure)?
-            .error_for_status()
-            .map_err(infrastructure)?
-            .json::<JwkSet>()
-            .await
-            .map_err(infrastructure)?;
-        let cache = JwksCache {
-            jwks,
-            expires_at: now + Duration::minutes(60),
-        };
-        *self.jwks_cache.write().await = Some(cache.clone());
-        Ok(cache)
     }
 }
 
@@ -136,12 +77,16 @@ impl ServiceCredentialVerifier for ZitadelMachineTokenVerifier {
             .kid
             .as_deref()
             .ok_or(ServiceIdentityError::InvalidCredential)?;
-        let cache = self.cached_jwks_for_kid(kid).await?;
-        let jwk = cache
-            .jwks
-            .find(kid)
-            .ok_or(ServiceIdentityError::InvalidCredential)?;
-        let decoding_key = DecodingKey::from_jwk(jwk).map_err(infrastructure)?;
+        let decoding_key =
+            self.signing_keys
+                .decoding_key(kid)
+                .await
+                .map_err(|error| match error {
+                    SigningKeyError::UnknownKey => ServiceIdentityError::InvalidCredential,
+                    SigningKeyError::Unavailable(reason) => {
+                        ServiceIdentityError::Infrastructure(reason)
+                    }
+                })?;
         let validation = build_validation(header.alg, &self.issuer_url, &self.audience)?;
         let claims = decode::<MachineTokenClaims>(bearer_token, &decoding_key, &validation)
             .map_err(invalid_credential)?
@@ -178,16 +123,12 @@ fn invalid_credential(_error: impl std::fmt::Display) -> ServiceIdentityError {
     ServiceIdentityError::InvalidCredential
 }
 
-fn infrastructure(error: impl std::error::Error + 'static) -> ServiceIdentityError {
-    ServiceIdentityError::Infrastructure(identity_shared_kernel::errors::with_causes(&error))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{build_validation, JwksCache, ZitadelMachineTokenVerifier};
+    use super::{build_validation, ZitadelMachineTokenVerifier};
     use crate::ServicePrincipalReader;
     use async_trait::async_trait;
-    use chrono::{Duration, Utc};
+    use chrono::Utc;
     use identity_contracts::PrincipalId;
     use jsonwebtoken::jwk::JwkSet;
     use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
@@ -207,33 +148,6 @@ mod tests {
     const TEST_AUDIENCE: &str = "identity-api";
     const TEST_SUBJECT: &str = "machine-subject";
     const TEST_KID: &str = "rsa-test-key";
-    const TEST_RSA_MODULUS: &str = "yRE6rHuNR0QbHO3H3Kt2pOKGVhQqGZXInOduQNxXzuKlvQTLUTv4l4sggh5_CYYi_cvI-SXVT9kPWSKXxJXBXd_4LkvcPuUakBoAkfh-eiFVMh2VrUyWyj3MFl0HTVF9KwRXLAcwkREiS3npThHRyIxuy0ZMeZfxVL5arMhw1SRELB8HoGfG_AtH89BIE9jDBHZ9dLelK9a184zAf8LwoPLxvJb3Il5nncqPcSfKDDodMFBIMc4lQzDKL5gvmiXLXB1AGLm8KBjfE8s3L5xqi-yUod-j8MtvIj812dkS4QMiRVN_by2h3ZY8LYVGrqZXZTcgn2ujn8uKjXLZVD5TdQ";
-    const TEST_RSA_PRIVATE_KEY_BODY: &str = r"MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDJETqse41HRBsc
-7cfcq3ak4oZWFCoZlcic525A3FfO4qW9BMtRO/iXiyCCHn8JhiL9y8j5JdVP2Q9Z
-IpfElcFd3/guS9w+5RqQGgCR+H56IVUyHZWtTJbKPcwWXQdNUX0rBFcsBzCRESJL
-eelOEdHIjG7LRkx5l/FUvlqsyHDVJEQsHwegZ8b8C0fz0EgT2MMEdn10t6Ur1rXz
-jMB/wvCg8vG8lvciXmedyo9xJ8oMOh0wUEgxziVDMMovmC+aJctcHUAYubwoGN8T
-yzcvnGqL7JSh36Pwy28iPzXZ2RLhAyJFU39vLaHdljwthUaupldlNyCfa6Ofy4qN
-ctlUPlN1AgMBAAECggEAdESTQjQ70O8QIp1ZSkCYXeZjuhj081CK7jhhp/4ChK7J
-GlFQZMwiBze7d6K84TwAtfQGZhQ7km25E1kOm+3hIDCoKdVSKch/oL54f/BK6sKl
-qlIzQEAenho4DuKCm3I4yAw9gEc0DV70DuMTR0LEpYyXcNJY3KNBOTjN5EYQAR9s
-2MeurpgK2MdJlIuZaIbzSGd+diiz2E6vkmcufJLtmYUT/k/ddWvEtz+1DnO6bRHh
-xuuDMeJA/lGB/EYloSLtdyCF6sII6C6slJJtgfb0bPy7l8VtL5iDyz46IKyzdyzW
-tKAn394dm7MYR1RlUBEfqFUyNK7C+pVMVoTwCC2V4QKBgQD64syfiQ2oeUlLYDm4
-CcKSP3RnES02bcTyEDFSuGyyS1jldI4A8GXHJ/lG5EYgiYa1RUivge4lJrlNfjyf
-dV230xgKms7+JiXqag1FI+3mqjAgg4mYiNjaao8N8O3/PD59wMPeWYImsWXNyeHS
-55rUKiHERtCcvdzKl4u35ZtTqQKBgQDNKnX2bVqOJ4WSqCgHRhOm386ugPHfy+8j
-m6cicmUR46ND6ggBB03bCnEG9OtGisxTo/TuYVRu3WP4KjoJs2LD5fwdwJqpgtHl
-yVsk45Y1Hfo+7M6lAuR8rzCi6kHHNb0HyBmZjysHWZsn79ZM+sQnLpgaYgQGRbKV
-DZWlbw7g7QKBgQCl1u+98UGXAP1jFutwbPsx40IVszP4y5ypCe0gqgon3UiY/G+1
-zTLp79GGe/SjI2VpQ7AlW7TI2A0bXXvDSDi3/5Dfya9ULnFXv9yfvH1QwWToySpW
-Kvd1gYSoiX84/WCtjZOr0e0HmLIb0vw0hqZA4szJSqoxQgvF22EfIWaIaQKBgQCf
-34+OmMYw8fEvSCPxDxVvOwW2i7pvV14hFEDYIeZKW2W1HWBhVMzBfFB5SE8yaCQy
-pRfOzj9aKOCm2FjjiErVNpkQoi6jGtLvScnhZAt/lr2TXTrl8OwVkPrIaN0bG/AS
-aUYxmBPCpXu3UjhfQiWqFq/mFyzlqlgvuCc9g95HPQKBgAscKP8mLxdKwOgX8yFW
-GcZ0izY/30012ajdHY+/QK5lsMoxTnn0skdS+spLxaS5ZEO4qvPVb8RAoCkWMMal
-2pOhmquJQVDPDLuZHdrIiKiDM20dy9sMfHygWcZjQ4WSxf/J7T9canLZIXFhHAZT
-3wc9h4G8BBCtWN2TN/LsGZdB";
 
     #[derive(Serialize)]
     struct TestTokenClaims {
@@ -541,7 +455,7 @@ GcZ0izY/30012ajdHY+/QK5lsMoxTnn0skdS+spLxaS5ZEO4qvPVb8RAoCkWMMal
         let token = encode(
             &header,
             &test_claims(),
-            &EncodingKey::from_secret(TEST_RSA_MODULUS.as_bytes()),
+            &EncodingKey::from_secret(identity_oidc_keys::test_support::rsa_key().n.as_bytes()),
         )?;
 
         let result = verifier.verify_credential(&token).await;
@@ -615,10 +529,7 @@ GcZ0izY/30012ajdHY+/QK5lsMoxTnn0skdS+spLxaS5ZEO4qvPVb8RAoCkWMMal
                 principal: Some(principal.clone()),
             }),
         );
-        *verifier.jwks_cache.write().await = Some(JwksCache {
-            jwks: test_jwks("stale-kid")?,
-            expires_at: Utc::now() + Duration::minutes(60),
-        });
+        verifier.signing_keys.seed(test_jwks("stale-kid")?).await;
         let mut claims = test_claims();
         claims.iss = server.uri();
         let token = signed_test_token(&claims)?;
@@ -636,10 +547,7 @@ GcZ0izY/30012ajdHY+/QK5lsMoxTnn0skdS+spLxaS5ZEO4qvPVb8RAoCkWMMal
     ) -> Result<ZitadelMachineTokenVerifier, serde_json::Error> {
         let verifier =
             ZitadelMachineTokenVerifier::new(issuer, audience, Arc::new(FakeReader { principal }));
-        *verifier.jwks_cache.write().await = Some(JwksCache {
-            jwks: test_jwks(TEST_KID)?,
-            expires_at: Utc::now() + Duration::minutes(60),
-        });
+        verifier.signing_keys.seed(test_jwks(TEST_KID)?).await;
         Ok(verifier)
     }
 
@@ -663,14 +571,10 @@ GcZ0izY/30012ajdHY+/QK5lsMoxTnn0skdS+spLxaS5ZEO4qvPVb8RAoCkWMMal
     fn signed_test_token(claims: &impl Serialize) -> Result<String, jsonwebtoken::errors::Error> {
         let mut header = Header::new(Algorithm::RS256);
         header.kid = Some(TEST_KID.to_owned());
-        let private_key = format!(
-            "-----BEGIN {label}-----\n{TEST_RSA_PRIVATE_KEY_BODY}\n-----END {label}-----",
-            label = "PRIVATE KEY"
-        );
         encode(
             &header,
             claims,
-            &EncodingKey::from_rsa_pem(private_key.as_bytes())?,
+            &identity_oidc_keys::test_support::rsa_key().encoding,
         )
     }
 
@@ -692,8 +596,8 @@ GcZ0izY/30012ajdHY+/QK5lsMoxTnn0skdS+spLxaS5ZEO4qvPVb8RAoCkWMMal
                 "use": "sig",
                 "kid": kid,
                 "alg": "RS256",
-                "n": TEST_RSA_MODULUS,
-                "e": "AQAB"
+                "n": identity_oidc_keys::test_support::rsa_key().n,
+                "e": identity_oidc_keys::test_support::rsa_key().e
             }]
         })
     }

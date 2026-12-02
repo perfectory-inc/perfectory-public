@@ -853,6 +853,24 @@
         "budget_seconds": 20
       },
       {
+        "name": "no-committed-private-key-self-test",
+        "paths": []
+      },
+      {
+        "name": "no-committed-private-key",
+        "always": "Any tracked file can gain a private key body, with its PEM header assembled at run time where gitleaks' header rule cannot see it (W123); the scan is one `git grep` over the index.",
+        "budget_seconds": 10
+      },
+      {
+        "name": "one-jwks-verifier-self-test",
+        "paths": []
+      },
+      {
+        "name": "one-jwks-verifier",
+        "always": "Any tracked Rust, TypeScript or JavaScript source can gain its own JWKS fetcher (W123, tools/token-verification.contract.json); the scan is one `git ls-files` and a read of each source file.",
+        "budget_seconds": 20
+      },
+      {
         "name": "collectors-wait-only-on-the-provider-self-test",
         "paths": [
           "platforms/foundation-platform/services/foundation-outbox-publisher/src/**",

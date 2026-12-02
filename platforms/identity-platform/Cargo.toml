@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/identity-contracts",
+    "crates/identity-oidc-keys",
     "crates/identity-shared-kernel",
     "crates/identity-workspace-hack",
     "crates/staff-identity/staff-identity-domain",
@@ -51,6 +52,7 @@ identity-workspace-hack = { path = "crates/identity-workspace-hack" }
 anyhow = "1"
 async-trait = "0.1"
 axum = "0.8"
+aws-lc-rs = "1"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
 # aws_lc_rs: the rust_crypto backend would bring the rsa crate (RUSTSEC-2023-0071, no fix) into the graph.
@@ -78,6 +80,7 @@ uuid = { version = "1", features = ["v4", "v7", "serde"] }
 wiremock = "0.6"
 
 identity-contracts = { path = "crates/identity-contracts" }
+identity-oidc-keys = { path = "crates/identity-oidc-keys" }
 identity-shared-kernel = { path = "crates/identity-shared-kernel" }
 staff-identity-domain = { path = "crates/staff-identity/staff-identity-domain" }
 staff-identity-application = { path = "crates/staff-identity/staff-identity-application" }

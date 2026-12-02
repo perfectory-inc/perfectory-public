@@ -23,7 +23,7 @@ last_reviewed: 2026-11-11
 
 - [`errors`](src/errors.rs): `AuthError` + `IntoResponse`
 - [`claims`](src/claims.rs): `Claims` 구조체
-- [`jwks_cache`](src/jwks_cache.rs): JWKS 캐시(수명 1시간)
+- [`jwks_cache`](src/jwks_cache.rs): 공짱의 JWKS 캐시 하나 — 발견 문서에서 키를 읽고, 수명·모르는 `kid` 재조회 간격은 루트 계약 `tools/token-verification.contract.json`
 - [`verifier`](src/verifier.rs): `JwtVerifier`
 - [`middleware`](src/middleware.rs): Axum·tower 계층(`auth_layer`)
 - [`extractor`](src/extractor.rs): `AuthenticatedUser`

@@ -319,14 +319,14 @@ pub fn build_verifier(dev_mode: bool, is_production: bool) -> Result<Arc<Verifie
     }
     let issuer = required_env("ZITADEL_ISSUER")?;
     let audience = required_env("ZITADEL_AUDIENCE")?;
-    let jwks_url = format!("{issuer}/oauth/v2/keys");
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()
         .map_err(|source| StartupError::JwksHttpClient {
             source: Box::new(source),
         })?;
-    let jwks = Arc::new(JwksCache::new(jwks_url, http));
+    // The keys come from the issuer's discovery document (jwks_cache.rs).
+    let jwks = Arc::new(JwksCache::new(&issuer, http));
     Ok(Arc::new(Verifier::Real(JwtVerifier::new(
         issuer, audience, jwks,
     ))))
