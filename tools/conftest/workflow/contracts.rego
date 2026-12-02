@@ -125,11 +125,17 @@ deploy_trigger(document) if {
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
-# The jobs of the AWS workflows that may take an OIDC token, by file (root ADR-0627 §5).
+# The jobs of the AWS workflows that may take an OIDC token, by file (root ADR-0627 §5), and the CI-health
+# workflows' alert jobs (W123): they assume perfectory-ci-alarm (environment ci-alarm, main only), which may
+# only publish to the platform's alarm topic.
 aws_oidc_jobs(path) := {"plan"} if {
 	file_name(path) == "aws-plan.yml"
 } else := {"platform", "lakekeeper-dev", "lakekeeper-canary", "lakekeeper-dev-files", "lakekeeper-prod", "ci-identity"} if {
 	file_name(path) == "aws-apply.yml"
+} else := {"alert"} if {
+	file_name(path) == "main-health.yml"
+} else := {"repository-alert"} if {
+	file_name(path) == "dependency-advisories.yml"
 } else := set()
 
 aws_oidc_file(path) if count(aws_oidc_jobs(path)) > 0
@@ -140,9 +146,14 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 } else := {"actions"} if {
 	file_name(path) in {"ci-cache-budget.yml", "rerun-runner-failures.yml"}
 	schedule_only(document)
-} else := {"security-events"} if {
-	# Root ADR-0414 (revision 2026-11-25): the daily OSV scan of main files code scanning alerts.
+} else := {"security-events", "id-token"} if {
+	# Root ADR-0414 (revision 2026-11-25): the daily OSV scan of main files code scanning alerts; the
+	# repository-drift alert takes the alarm role's token (aws_oidc_jobs).
 	file_name(path) == "dependency-advisories.yml"
+	schedule_only(document)
+} else := {"id-token"} if {
+	# W123: main's health alert takes the alarm role's token (aws_oidc_jobs).
+	file_name(path) == "main-health.yml"
 	schedule_only(document)
 } else := {"id-token", "pull-requests"} if {
 	file_name(path) == "aws-plan.yml"

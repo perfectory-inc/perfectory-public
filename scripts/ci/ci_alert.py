@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Tell Slack #alerts when a CI-health verdict changes, through the platform's alarm topic (W123).
+
+  ci_alert.py decide  --workflow FILE --job NAME --count-title T --item-title T [--repository O/N]
+  ci_alert.py publish --title TEXT --description TEXT
+
+main-health.yml (whether main is red, root ADR-0554) and dependency-advisories.yml (repository drift,
+root ADR-0570) decide by failing their run and naming each finding in annotations. Until 2026-12-02
+the data host polled those runs anonymously and carried them to Slack through foundation-api's
+/metrics, Prometheus and Alertmanager (scripts/ops/service-checks.py); that host is retiring
+(root ADR-0616, ADR-0625). Now the workflow itself says it, once per change:
+
+- `decide` reads the verdict of this run's job and of the newest earlier run of the same workflow on
+  main that had one: green when the job succeeded; red, with its findings, when it failed and left
+  `failure` annotations titled --count-title or --item-title; no verdict otherwise (GitHub
+  unreadable, a runner lost). It writes `changed`, `title` and `description` to $GITHUB_OUTPUT. The
+  same red findings two runs in a row are not news; a new finding, a cleared one or green-after-red is.
+- `publish` sends one AWS Chatbot custom notification to the topic config/aws-platform.contract.json
+  names (the route the AWS apply alarms take, coordinator decision 2026-12-02), with the credentials
+  of the role the job assumed (perfectory-ci-alarm, environment ci-alarm, main only).
+
+The GitHub Slack app was weighed and not used: its workflow subscription posts every run (a run
+every 10 minutes is 144 posts a day) and has no failures-only filter (github.com/integrations/slack).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+CONTRACT = ROOT / "platforms/foundation-platform/config/aws-platform.contract.json"
+LOOKBACK = 10
+
+
+def gh_json(path: str) -> object:
+    result = subprocess.run(["gh", "api", path], capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise RuntimeError(f"gh api {path}: {result.stderr.strip()[-300:]}")
+    return json.loads(result.stdout)
+
+
+def job_verdict(repo: str, run_id: int, job: str, count_title: str, item_title: str) -> frozenset[str] | None:
+    """The findings of `job` in run `run_id`: an empty set when green, None when it has no verdict."""
+
+    jobs = gh_json(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")["jobs"]
+    match = next((j for j in jobs if j["name"] == job), None)
+    if match is None or match["conclusion"] in (None, "cancelled", "skipped"):
+        return None
+    if match["conclusion"] == "success":
+        return frozenset()
+    annotations = gh_json(f"repos/{repo}/check-runs/{match['id']}/annotations?per_page=100")
+    return findings(annotations, count_title, item_title)
+
+
+def findings(annotations: list[dict], count_title: str, item_title: str) -> frozenset[str] | None:
+    """A failed job's findings, or None when it failed without saying why (no verdict)."""
+
+    failures = [a for a in annotations if a.get("annotation_level") == "failure"]
+    if not any(a.get("title") in (count_title, item_title) for a in failures):
+        return None
+    return frozenset(a.get("message", "") for a in failures if a.get("title") == item_title)
+
+
+def previous_verdict(repo: str, workflow: str, job: str, count_title: str, item_title: str,
+                     current_run: int) -> frozenset[str] | None:
+    runs = gh_json(f"repos/{repo}/actions/workflows/{workflow}/runs?branch=main&status=completed"
+                   f"&per_page={LOOKBACK + 1}")["workflow_runs"]
+    for run in runs:
+        if run["id"] == current_run:
+            continue
+        verdict = job_verdict(repo, run["id"], job, count_title, item_title)
+        if verdict is not None:
+            return verdict
+    return None
+
+
+def message(workflow: str, before: frozenset[str] | None, now: frozenset[str], run_url: str) -> tuple[str, str]:
+    if not now:
+        return (f":white_check_mark: CI `{workflow}`: green again",
+                f"Every finding of the last red verdict cleared. {run_url}")
+    added = sorted(now - (before or frozenset()))
+    cleared = sorted((before or frozenset()) - now)
+    lines = [f"{len(now)} finding(s) on main. {run_url}"]
+    lines += [f"- new: {item}" for item in added[:10]]
+    lines += [f"- cleared: {item}" for item in cleared[:10]]
+    return (f":rotating_light: CI `{workflow}`: red", "\n".join(lines))
+
+
+def decide(args: argparse.Namespace) -> int:
+    repo = args.repository or os.environ["GITHUB_REPOSITORY"]
+    current_run = int(os.environ["GITHUB_RUN_ID"])
+    now = job_verdict(repo, current_run, args.job, args.count_title, args.item_title)
+    before = previous_verdict(repo, args.workflow, args.job, args.count_title, args.item_title, current_run)
+    changed = now is not None and now != before and not (before is None and not now)
+    run_url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/actions/runs/{current_run}"
+    title, description = message(args.workflow, before, now, run_url) if changed and now is not None else ("", "")
+    print(f"ci-alert: {args.workflow} now={sorted(now) if now is not None else 'no verdict'} "
+          f"before={sorted(before) if before is not None else 'no verdict'} changed={changed}")
+    output = os.environ.get("GITHUB_OUTPUT")
+    if output:
+        with open(output, "a", encoding="utf-8", newline="\n") as handle:
+            handle.write(f"changed={'true' if changed else 'false'}\n")
+            for name, value in (("title", title), ("description", description)):
+                handle.write(f"{name}<<CI_ALERT_EOF\n{value}\nCI_ALERT_EOF\n")
+    return 0
+
+
+def publish(args: argparse.Namespace) -> int:
+    contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
+    topic = f"arn:aws:sns:{contract['region']}:{contract['account']['id']}:{contract['alarms']['topic']}"
+    body = {"version": "1.0", "source": "custom", "content": {
+        "textType": "client-markdown", "title": args.title, "description": args.description}}
+    subprocess.run(["aws", "sns", "publish", "--region", contract["region"], "--topic-arn", topic,
+                    "--message", json.dumps(body)], check=True, stdout=subprocess.DEVNULL)
+    print(f"ci-alert: told the alarm topic: {args.title}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    d = commands.add_parser("decide")
+    d.add_argument("--workflow", required=True)
+    d.add_argument("--job", required=True)
+    d.add_argument("--count-title", required=True)
+    d.add_argument("--item-title", required=True)
+    d.add_argument("--repository", default=None)
+    p = commands.add_parser("publish")
+    p.add_argument("--title", required=True)
+    p.add_argument("--description", required=True)
+    args = parser.parse_args(argv)
+    return decide(args) if args.command == "decide" else publish(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

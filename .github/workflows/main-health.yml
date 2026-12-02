@@ -3,8 +3,8 @@ name: main-health
 # push to main repeats nothing the queue passed, so a break past the selection shows nowhere on main
 # itself (root ADR-0554). Every 10 minutes this reads the runs GitHub already made, and the run fails,
 # naming each job in an annotation, while a job fails on main or for two pull requests in a row in
-# the queue. The host's service checks read the newest verdict into Slack #alerts (Alertmanager). It
-# gates no pull request.
+# the queue. When the verdict changes, the `alert` job tells Slack #alerts through the platform's alarm
+# topic (scripts/ci/ci_alert.py; AWS Chatbot, the route the AWS apply alarms take). It gates no pull request.
 on:
   schedule:
     - cron: "*/10 * * * *"
@@ -34,3 +34,59 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/main_health.py
+
+  # Once per change, not once per run: the same red findings ten minutes later are not news (W123).
+  decide:
+    name: Has main's verdict changed
+    needs: [watch]
+    if: ${{ always() && github.ref == 'refs/heads/main' && needs.watch.result != 'skipped' && needs.watch.result != 'cancelled' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.decide.outputs.changed }}
+      title: ${{ steps.decide.outputs.title }}
+      description: ${{ steps.decide.outputs.description }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci/ci_alert.py
+          sparse-checkout-cone-mode: false
+      - name: Compare with the run before
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/ci_alert.py decide --workflow main-health.yml --job "Main health" --count-title main-red-count --item-title main-red
+
+  alert:
+    name: Tell the alarm topic
+    needs: [decide]
+    if: ${{ needs.decide.outputs.changed == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: ci-alarm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci/ci_alert.py
+            platforms/foundation-platform/config/aws-platform.contract.json
+          sparse-checkout-cone-mode: false
+      - name: Assume the alarm role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-alarm
+          aws-region: ap-northeast-2
+          role-session-name: main-health-${{ github.run_id }}
+      - name: Publish
+        env:
+          TITLE: ${{ needs.decide.outputs.title }}
+          DESCRIPTION: ${{ needs.decide.outputs.description }}
+        run: python3 scripts/ci/ci_alert.py publish --title "$TITLE" --description "$DESCRIPTION"

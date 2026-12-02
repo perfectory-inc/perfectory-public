@@ -253,6 +253,16 @@ test_actions_write_only_in_the_two_schedule_only_files if {
 	refused(array.concat(one(valid), named("ci-cache-budget.yml", object.union(pruner, {"true": {"push": {"branches": ["main"]}}}))))
 }
 
+# W123: the CI-health alert jobs take the alarm role's token, by name, in their two schedule-only files only.
+test_the_ci_health_alert_jobs_alone_take_the_alarm_role_s_token if {
+	alert := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "id-token": "write"}}])
+	accepted(array.concat(one(valid), named("main-health.yml", json.patch(alert, [{"op": "move", "from": "/jobs/issue", "path": "/jobs/alert"}]))))
+	accepted(array.concat(one(valid), named("dependency-advisories.yml", json.patch(alert, [{"op": "move", "from": "/jobs/issue", "path": "/jobs/repository-alert"}]))))
+	refused(array.concat(one(valid), named("main-health.yml", alert)))
+	refused(array.concat(one(valid), named("other.yml", json.patch(alert, [{"op": "move", "from": "/jobs/issue", "path": "/jobs/alert"}]))))
+	refused(array.concat(one(valid), named("main-health.yml", object.union(json.patch(alert, [{"op": "move", "from": "/jobs/issue", "path": "/jobs/alert"}]), {"true": {"push": {"branches": ["main"]}}}))))
+}
+
 test_security_events_write_only_in_the_daily_advisory_scan if {
 	scanner := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "security-events": "write"}}])
 	accepted(array.concat(one(valid), named("dependency-advisories.yml", scanner)))
