@@ -548,7 +548,7 @@ def newest(ref: str) -> str:
 
 def carries(commit: str, ref: str, path: str) -> bool:
     """Whether `commit` holds the same `path` as `ref`."""
-    diff = subprocess.run(["git", "-C", str(ROOT), "diff", "--quiet", commit, ref, "--", path])
+    diff = subprocess.run(["git", "-C", str(ROOT), "diff", "--quiet", commit, ref, "--", path], check=False)
     if diff.returncode not in (0, 1):
         raise fail(f"git could not compare {path} between {commit} and {ref}")
     return diff.returncode == 0
