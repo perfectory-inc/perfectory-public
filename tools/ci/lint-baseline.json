@@ -241,9 +241,6 @@
   "platforms/foundation-platform/orchestration/tests/test_lakehouse_maintenance_script.py": {
    "PLW1510": 2
   },
-  "platforms/foundation-platform/orchestration/tests/test_legal_dong_code_collect_command.py": {
-   "PLW1510": 2
-  },
   "platforms/foundation-platform/orchestration/tests/test_legal_dong_code_load.py": {
    "PLW1510": 1
   },

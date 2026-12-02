@@ -15,7 +15,6 @@ import copy
 import functools
 import json
 import os
-import re
 import struct
 import sys
 import tempfile
