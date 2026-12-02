@@ -134,6 +134,11 @@ pub enum ReadError {
     NotFound,
     /// 바뀌지 않을 거절이거나, 정책의 마지막 시도까지 실패했다.
     Failed(String),
+    /// 본문이 부른 쪽의 상한보다 크다. 상한까지만 읽고 멈춘다(W125 NV-15).
+    TooLarge {
+        /// 부른 쪽의 상한 바이트.
+        max_bytes: u64,
+    },
 }
 
 enum Attempt {
@@ -155,7 +160,7 @@ fn request_error_is_transient(error: &SdkError<GetObjectError, HttpResponse>) ->
     }
 }
 
-async fn attempt(client: &aws_sdk_s3::Client, bucket: &str, key: &str) -> Attempt {
+async fn attempt(client: &aws_sdk_s3::Client, bucket: &str, key: &str, max_bytes: u64) -> Attempt {
     let output = match client.get_object().bucket(bucket).key(key).send().await {
         Ok(output) => output,
         Err(error) => {
@@ -175,13 +180,34 @@ async fn attempt(client: &aws_sdk_s3::Client, bucket: &str, key: &str) -> Attemp
     };
     let content_type = output.content_type().map(ToOwned::to_owned);
     let content_length = output.content_length();
-    match output.body.collect().await {
-        Ok(body) => Attempt::Done(ReadObject {
-            bytes: body.into_bytes().to_vec(),
-            content_type,
-            content_length,
-        }),
-        Err(error) => Attempt::Again(format!("R2 object body {key}: {error}")),
+    let too_large = Attempt::Final(ReadError::TooLarge { max_bytes });
+    // The header says it already: nothing of the body is read.
+    if content_length
+        .is_some_and(|length| u64::try_from(length).is_ok_and(|length| length > max_bytes))
+    {
+        return too_large;
+    }
+    // A length the header did not give (or gave wrong) stops the read at the cap all the same.
+    let mut body = output.body;
+    let mut bytes = Vec::new();
+    loop {
+        match body.try_next().await {
+            Ok(Some(chunk)) => {
+                let read = bytes.len().saturating_add(chunk.len());
+                if u64::try_from(read).unwrap_or(u64::MAX) > max_bytes {
+                    return too_large;
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            Ok(None) => {
+                return Attempt::Done(ReadObject {
+                    bytes,
+                    content_type,
+                    content_length,
+                });
+            }
+            Err(error) => return Attempt::Again(format!("R2 object body {key}: {error}")),
+        }
     }
 }
 
@@ -196,19 +222,21 @@ fn jitter_unit() -> f64 {
     unit
 }
 
-/// 객체 하나를 정책대로 읽는다.
+/// 객체 하나를 정책대로, `max_bytes` 까지만 읽는다.
 ///
 /// # Errors
 ///
-/// 객체가 없으면 `ReadError::NotFound`, 바뀌지 않을 거절이거나 모든 시도가 실패하면 `ReadError::Failed`.
+/// 객체가 없으면 `ReadError::NotFound`, 본문이 `max_bytes` 보다 크면 `ReadError::TooLarge`, 바뀌지 않을
+/// 거절이거나 모든 시도가 실패하면 `ReadError::Failed`.
 pub async fn read_object(
     client: &aws_sdk_s3::Client,
     bucket: &str,
     key: &str,
     policy: &ReadPolicy,
+    max_bytes: u64,
 ) -> Result<ReadObject, ReadError> {
     for number in 1..=policy.max_attempts {
-        match attempt(client, bucket, key).await {
+        match attempt(client, bucket, key, max_bytes).await {
             Attempt::Done(object) => return Ok(object),
             Attempt::Final(error) => return Err(error),
             Attempt::Again(message) if number < policy.max_attempts => {
