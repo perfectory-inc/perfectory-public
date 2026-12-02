@@ -48,5 +48,8 @@ tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4", "v5", "v7"] }
 foundation-workspace-hack.workspace = true
 
+[dev-dependencies]
+wiremock = { workspace = true }
+
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true }
