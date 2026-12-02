@@ -12,9 +12,11 @@ use std::process::Command;
 
 /// rav1e's features as Cargo resolves this crate for `target`.
 fn rav1e_features(target: &str) -> Result<Vec<String>, Box<dyn Error>> {
+    // Both set by Cargo (and nextest) for the running test: no compile-time read of the crate.
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")?;
     let output = Command::new(cargo)
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .current_dir(manifest_dir)
         .args([
             "tree", "--locked", "--target", target, "-e", "normal", "--prefix", "none", "--format",
             "{p}|{f}", "-i", "rav1e", "--depth", "0",
