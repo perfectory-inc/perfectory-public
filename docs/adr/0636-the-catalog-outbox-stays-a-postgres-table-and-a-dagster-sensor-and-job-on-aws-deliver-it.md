@@ -1,0 +1,70 @@
+# ADR 0636: 카탈로그 outbox 는 Postgres 표로 남고, AWS 의 Dagster 센서와 작업이 전한다
+
+- Status: Accepted
+- Date: 2026-12-02
+- Amends: [ADR-0410](./0410-the-repository-is-held-to-five-testable-cleanup-rules-and-every-artifact-comes-from-one-declared-definition.md)
+  표의 "큐·아웃박스" 줄(A-F18·A-O02: 이미 쓰는 Kafka 위 Debezium Outbox Event Router; A-F21·A-O18: JobBus 를 `pgmq`
+  로). 그 줄의 전제(호스트의 Kafka)가 AWS 에는 없다.
+- Builds on: [ADR-0079](./0079-the-outbox-gets-a-postman-on-a-schedule.md)(outbox 를 정해진 때 전한다),
+  [ADR-0616](./0616-data-jobs-run-as-dagster-assets-on-aws-ecs-and-the-host-job-layer-is-not-ported.md)(데이터 작업은
+  AWS ECS 의 Dagster 자산, 호스트 작업 층은 옮기지 않는다)
+
+## Context
+
+2026-12-02 감사(플랫폼 코어 #3)가 짚었다: ADR-0616 은 호스트가 물러난 뒤 outbox 를 누가 전하는지 말하지 않는다.
+ADR-0410 의 Debezium 안은 호스트의 Kafka 를 전제했는데 AWS 스택(`infra/aws`)에는 Kafka·MSK 가 없다.
+
+오늘 outbox 가 하는 일(W123 조사, 운영 DB 읽기 전용 SQL, 2026-12-02):
+
+- 생산자가 자기 트랜잭션 안에서 `catalog.outbox_event` 에 쓴다:
+  - 카탈로그 작업 단위: `industrial_complex.created/updated`
+  - Bronze 저장소: `collection.raw_written`
+  - gold 발행: `vector_tile_runtime_manifest.published`
+  - 고아 후보 대체: `orphan_candidate.displaced`
+- 호스트 작업 `outbox_publish`(30분마다, `foundation-outbox` 의 SKIP LOCKED 임대·재시도·격리)가 전한다.
+- 효과가 있는 소비자는 하나다: 타일 런타임 매니페스트를 R2 에 쓰는 일.
+- 나머지 퍼뜨리기는 꺼진 Kafka 아니면 서명한 웹훅(`FOUNDATION_PLATFORM_OUTBOX_WEBHOOK_ENDPOINTS`, 공짱 수신기)이다. 공짱은 배포돼 있지 않다.
+- 지난 30일 실측:
+
+  | 이벤트 | 전한 건수 |
+  |---|---|
+  | `industrial_complex.updated` | 1,441 |
+  | `raw_written` | 57 |
+  | 매니페스트 | 3 |
+
+  대기 0, 격리 0 이다.
+- AWS 레인의 Bronze 저장소도 RDS 의 같은 표에 쓴다. 지금은 그것을 전하는 이가 없다.
+
+대기업 표준은 "트랜잭션 outbox + 폴링 발행자"(microservices.io Transactional outbox, Polling publisher)다. 로그 꼬리 읽기
+(Debezium)는 Kafka Connect 를 둘 때의 선택지다.
+
+견준 안:
+
+- **P1(고른 것).** 표는 RDS 에 두고, 전하는 일은 Dagster 센서와 작업이 한다.
+- **P2.** EventBridge 버스로 퍼뜨린다. 외부 소비자가 둘 이상일 때만 값을 한다.
+- **P3.** 소비자마다 SQS 를 둔다. 조각이 많고, 지금 필요한 곳이 없다.
+
+## Decision
+
+1. **outbox 는 생산자의 Postgres 표로 남는다.** AWS 에서는 RDS 의 `catalog.outbox_event` 다. 생산자는 지금처럼 같은
+   트랜잭션에서 쓴다. Kafka 퍼뜨리기(`kafka_broadcaster.rs`)와 Debezium 계획은 지운다.
+2. **전하는 이는 Dagster 다.**
+   - 센서가 대기 행을 본다. 커서는 마지막으로 본 행이다.
+   - 대기 행이 있으면 작업 한 번을 연다. `run_key` = 가장 새 대기 행.
+   - 작업은 플랫폼 ECS 실행기에서 발행기의 기존 전하기 명령을 Pipes 로 돌린다(임대·재시도·격리는 `foundation-outbox` 그대로).
+   - 호스트 작업 `outbox_publish` 는 그 작업이 AWS 에서 처음 성공한 PR 에서 `enabled:false` 가 된다.
+3. **런타임 매니페스트는 자산이다.** 타일 매니페스트 승격의 하류 자산으로 둔다. outbox 의 곁가지 효과로 두지 않는다.
+4. **웹훅 서명은 Standard Webhooks(standardwebhooks.com)를 따른다.**
+   - 머리 `webhook-id`·`webhook-timestamp`·`webhook-signature` 를 쓴다. 지금의 `x-foundation-platform-*` 머리를 갈음한다(감사 A-O13).
+   - 수신기(공짱)는 그 라이브러리로 확인한다.
+5. **JobBus 는 지운다.**
+   - 마지막 호출자는 건축HUB 대량 수집이다.
+   - W101c 가 그 레인을 AWS 로 옮기면, 파일 하나를 Dagster 파티션 하나로 하고 실행 재시도 정책을 쓴다.
+   - 그 PR 에서 `jobbus.rs`·`postgres_jobbus.rs` 와 그 시험을 지운다.
+6. **EventBridge 는 나중이다.** 외부 소비자가 둘 이상이 될 때 이 ADR 을 다시 연다.
+
+## Consequences
+
+- AWS 에서 RDS 의 대기 행이 다시 전해진다. 호스트가 물러나도 outbox 가 멈추지 않는다.
+- 운영할 메시지 버스가 없다. 비용은 센서 평가(Dagster 데몬 안)와 대기 행이 있을 때의 작업 한 번이다.
+- 퍼뜨리기 소비자를 더할 때마다 같은 작업 안의 전달처가 는다. 소비자가 독립 재시도를 원하면 P2 로 간다.
