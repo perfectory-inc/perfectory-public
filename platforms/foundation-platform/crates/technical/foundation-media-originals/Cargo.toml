@@ -1,5 +1,5 @@
 [package]
-name = "foundation-media-renditions"
+name = "foundation-media-originals"
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -11,9 +11,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-foundation-shared-kernel = { workspace = true }
 image = { workspace = true }
-serde = { workspace = true }
 thiserror = { workspace = true }
-webp = { workspace = true }
 foundation-workspace-hack.workspace = true
+
+[dev-dependencies]
+foundation-shared-kernel = { workspace = true }

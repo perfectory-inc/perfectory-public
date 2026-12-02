@@ -126,8 +126,8 @@ pub(crate) fn owed_bid_infos(
 /// ADR-0503) when BMP and TIFF photos, skipped before as an unknown format (which settled their
 /// lines), are kept and shown through a PNG display master. An item
 /// completed under a lower number is fetched once more;
-/// that refetch is not a refresh, so the media it already stored are not downloaded again (its
-/// ladder is made from the stored original).
+/// that refetch is not a refresh, so the media it already stored are not downloaded again. Since
+/// root ADR-0634 no ladder is made; the number stays, since no field changed.
 pub(crate) const MEDIA_FIELDS: u32 = 5;
 
 fn owed_items(
@@ -256,11 +256,10 @@ pub(crate) struct Coverage {
     /// Of the covered with photos, the ones with at least one photo's original stored: what the
     /// screen shows at full size (root ADR-0486; rule `FoundationOnbidPhotoOriginalsNotShown`).
     pub(crate) with_originals: usize,
-    /// This run's photo originals asked through the contract's rule, the ones it no longer reached
-    /// (root ADR-0427 §4), and the photo sources whose ladder waits for a later run.
+    /// This run's photo originals asked through the contract's rule, and the ones it no longer
+    /// reached (root ADR-0427 §4).
     pub(crate) originals_attempted: usize,
     pub(crate) originals_rule_mismatched: usize,
-    pub(crate) ladders_deferred: usize,
 }
 
 impl Coverage {
@@ -319,10 +318,7 @@ impl Coverage {
              foundation_onbid_photo_original_attempted {}\n\
              # HELP foundation_onbid_photo_original_rule_mismatched Of those, the answers that were no original: HTML, or no larger than the thumbnail (root ADR-0427 §4).\n\
              # TYPE foundation_onbid_photo_original_rule_mismatched gauge\n\
-             foundation_onbid_photo_original_rule_mismatched {}\n\
-             # HELP foundation_onbid_photo_ladders_deferred The last run's photo sources whose rendition ladder was left for a later run (root ADR-0427 §2).\n\
-             # TYPE foundation_onbid_photo_ladders_deferred gauge\n\
-             foundation_onbid_photo_ladders_deferred {}\n",
+             foundation_onbid_photo_original_rule_mismatched {}\n",
             self.open,
             self.covered,
             self.with_photos,
@@ -330,7 +326,6 @@ impl Coverage {
             now.timestamp(),
             self.originals_attempted,
             self.originals_rule_mismatched,
-            self.ladders_deferred,
         )
     }
 }

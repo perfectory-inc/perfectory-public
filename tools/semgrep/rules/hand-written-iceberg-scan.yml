@@ -55,5 +55,4 @@ rules:
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_inventory.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_partitions.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/media_index_delta.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/media_ladder_backlog.rs
     pattern-regex: \blakehouse_snapshot_scan\b

@@ -60,3 +60,8 @@ ADR-0296 §2 로 "사진을 내용 해시로 한 저장소에 한 번만 담는�
 정해 지었다(Amends): WebP 만이 아니라 AVIF 다음 WebP, 긴 변 400·960·1920, 키는 (원본 해시, 사다리 version). §8 의
 "사다리 규격 = 서빙 계약(공매 by-PNU v2)" 은 `parcel_media.renditions`(엣지 정책 옆) 로 옮겼다. §4 의 즉석 변환은
 그대로 열려 있다.
+
+## 덧붙임 (2026-12-02): §2·§4 는 ADR-0634
+
+표시 크기는 미리 만들지 않고 볼 때 엣지에서 원본으로부터 만든다([ADR-0634](./0634-a-photo-is-resized-at-the-edge-when-it-is-viewed-from-its-stored-original-and-no-rendition-ladder-is-made.md),
+사장 2026-12-02). §2 의 사다리는 없어지고, §4 의 즉석 변환이 기본 길이 된다. §1 원본 우선·§3 위생·§5 서빙·§6 한 저장소는 그대로다.

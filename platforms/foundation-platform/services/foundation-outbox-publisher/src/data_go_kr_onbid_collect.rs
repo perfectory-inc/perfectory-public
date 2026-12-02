@@ -1130,8 +1130,7 @@ pub(crate) async fn collect(
 }
 
 /// Where one run's wall time went, in seconds (root ADR-0629 run evidence): the API calls, the two
-/// media steps (their download and rendition-ladder split is in each step's `MediaReport`) and the
-/// Bronze commits.
+/// media steps (downloads only, root ADR-0634) and the Bronze commits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 pub(crate) struct Phases {
     pub(crate) api_calls_seconds: f64,
@@ -1237,7 +1236,6 @@ pub async fn run() -> anyhow::Result<()> {
             deadline: std::time::Instant::now()
                 + Duration::from_secs(contract.media.run_time_budget_seconds),
             fields: &contract.media.fields,
-            renditions: Some(&contract.media.renditions),
         };
         let item_media_started = std::time::Instant::now();
         if let Some(detail_lines) = fetcher.lines.get(&Api::ItemDetail).cloned() {
@@ -1365,7 +1363,6 @@ pub async fn run() -> anyhow::Result<()> {
             if let Some(media) = &media_report {
                 coverage.originals_attempted = media.originals_attempted;
                 coverage.originals_rule_mismatched = media.originals_rule_mismatched;
-                coverage.ladders_deferred = media.ladders_deferred;
             }
             if let Err(error) = write_metrics(dir, &coverage, &rates, now) {
                 tracing::warn!(error = %error, "Onbid coverage metrics were not written");
@@ -1405,7 +1402,7 @@ pub async fn run() -> anyhow::Result<()> {
 
 mod coverage;
 mod media_contract;
-pub(crate) use media_contract::{Media, MediaFields, OriginalRule, RenditionBudget};
+pub(crate) use media_contract::{Media, MediaFields, OriginalRule};
 mod bronze;
 pub(crate) use bronze::persist;
 mod closed;

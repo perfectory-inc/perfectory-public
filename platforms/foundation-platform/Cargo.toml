@@ -22,7 +22,7 @@ members = [
     "crates/technical/outbound-http-infrastructure",
     "crates/technical/foundation-provider-pace",
     "crates/technical/foundation-shapefile",
-    "crates/technical/foundation-media-renditions",
+    "crates/technical/foundation-media-originals",
     "crates/technical/foundation-disposable-database",
     "crates/ops/foundation-jobs",
     "crates/foundation-outbox",
@@ -124,11 +124,10 @@ shapefile = { version = "0.9.0", default-features = false, features = ["encoding
 # refuses that), so the publisher computes the cells. BSD-3-Clause, default features (std).
 # No `std`: its only addition is ahash for h3o's own maps, which the workspace does not need.
 h3o = { version = "0.11.1", default-features = false }
-# Photo rendition ladder (root ADR-0427): decode with EXIF orientation, Lanczos3 resize, JPEG and
-# AVIF (rav1e through ravif, no nasm) encode. WebP lossy is libwebp itself (the `image` WebP
-# encoder is lossless only). No hand-written codec.
-image = { version = "0.25.10", default-features = false, features = ["avif", "bmp", "gif", "jpeg", "png", "rayon", "tiff", "webp"] }
-webp = { version = "0.3.1", default-features = false }
+# A received image's header size and the lossless PNG master of a raster no screen reads (root
+# ADR-0503): decoding with EXIF orientation and PNG encoding. A photo's display sizes are made at the
+# edge when it is viewed (root ADR-0634), so no AVIF or WebP encoder is built. No hand-written codec.
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 # 표 형식 provider 파일(xlsx) 판독기. SpreadsheetML을 직접 파싱하지 않는다.
 calamine = { version = "0.38.0", default-features = false, features = ["dates"] }
 # Handoff JSONL is written through this. Measured 2026-08-31 on a 625 MB national parcel
@@ -224,7 +223,7 @@ outbound-http-infrastructure = { path = "crates/technical/outbound-http-infrastr
 foundation-provider-pace = { path = "crates/technical/foundation-provider-pace" }
 foundation-publisher-silver = { path = "crates/publisher/foundation-publisher-silver" }
 foundation-shapefile = { path = "crates/technical/foundation-shapefile" }
-foundation-media-renditions = { path = "crates/technical/foundation-media-renditions" }
+foundation-media-originals = { path = "crates/technical/foundation-media-originals" }
 foundation-disposable-database = { path = "crates/technical/foundation-disposable-database" }
 foundation-outbox       = { path = "crates/foundation-outbox" }
 foundation-publisher-core   = { path = "crates/publisher/foundation-publisher-core" }

@@ -1,11 +1,11 @@
 //! The one content-addressed media store every photo source writes to (root ADR-0298, ADR-0427 §7):
 //! 공매 downloads (`onbid_media.rs`) and 경매 photos (root ADR-0384) both end in [`store_bytes`], so
 //! the key, the format sniffing, the size cap, the dedup and the cache policy cannot differ between
-//! sources. Each stored image then gets its display ladder from `media_renditions::ensure_ladder`.
+//! sources. A photo's display sizes are made at the edge when it is viewed (root ADR-0634).
 //!
 //! A raster no screen reads (BMP, TIFF; root ADR-0503) is kept byte for byte under
 //! `<prefix>/received/sha256/`, and its lossless PNG display master is what lands in the served store:
-//! the photo index, the ladder, the edge and every screen see only the master.
+//! the photo index, the edge and every screen see only the master.
 
 use anyhow::Context as _;
 use foundation_outbox::errors::PublishError;
@@ -19,9 +19,31 @@ use foundation_shared_kernel::{
     Sha256Hex,
 };
 use sha2::{Digest as _, Sha256};
+use std::sync::OnceLock;
 use tokio::io::AsyncWriteExt as _;
 
-use crate::media_renditions;
+const CONNECTIONS: &str = include_str!("../../../config/r2-connections.contract.json");
+
+/// What the store reads of the connection contract's `parcel_media`: the `Cache-Control` the edge
+/// serves every media object with, and the decode cap of a received image (a compression bomb is
+/// refused before decoding).
+#[derive(Debug, serde::Deserialize)]
+struct ParcelMedia {
+    cache_control: String,
+    max_source_pixels: u64,
+}
+
+fn parcel_media() -> anyhow::Result<&'static ParcelMedia> {
+    static POLICY: OnceLock<Result<ParcelMedia, String>> = OnceLock::new();
+    POLICY
+        .get_or_init(|| {
+            serde_json::from_str::<serde_json::Value>(CONNECTIONS)
+                .and_then(|contract| serde_json::from_value(contract["parcel_media"].clone()))
+                .map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(|error| anyhow::anyhow!("parcel_media does not parse: {error}"))
+}
 
 /// The content-addressed facts a stored (or already-present) media file yields for a Silver photo
 /// index. Identical bytes always give the same three, so a re-seen or deduplicated file still maps.
@@ -90,11 +112,11 @@ pub(crate) async fn store_bytes(
         media_format: format.extension().to_owned(),
         size_bytes: bytes.len() as u64,
     };
-    let max_pixels = media_renditions::spec()?.max_source_pixels;
+    let max_pixels = parcel_media()?.max_source_pixels;
     let received = bytes.to_vec();
     // Decoding and PNG encoding are CPU work: off the async workers.
     let master = match tokio::task::spawn_blocking(move || {
-        foundation_media_renditions::display_master(&received, max_pixels)
+        foundation_media_originals::display_master(&received, max_pixels)
     })
     .await
     .context("the display master task panicked")?
@@ -253,7 +275,7 @@ impl Spool {
             .context("failed to flush the spool file")?;
         let format = MediaFormat::sniff_document_head(&self.head, self.has_hwp_signature);
         let longest_px = if format.is_image() {
-            foundation_media_renditions::dimensions(&self.head)
+            foundation_media_originals::dimensions(&self.head)
                 .map(|(width, height)| width.max(height))
         } else {
             None
@@ -371,7 +393,7 @@ async fn store_spooled_at(
             key: key.as_str().to_owned(),
             content_type: spooled.format.content_type().to_owned(),
             // Never changes once stored (the key is its content hash): the edge's one cache policy.
-            cache_control: media_renditions::cache_control()?.to_owned(),
+            cache_control: parcel_media()?.cache_control.as_str().to_owned(),
             size_bytes: spooled.size_bytes,
             body,
             write_mode: ObjectWriteMode::CreateOnly,
@@ -431,7 +453,7 @@ async fn store_served(
         sha256: hash.as_str().to_owned(),
         media_format: format.extension().to_owned(),
         size_bytes: bytes.len() as u64,
-        longest_px: foundation_media_renditions::dimensions(bytes)
+        longest_px: foundation_media_originals::dimensions(bytes)
             .map(|(width, height)| width.max(height)),
         source: None,
     };
@@ -467,7 +489,7 @@ async fn put_once(
             body,
             content_type: format.content_type().to_owned(),
             // Never changes once stored (the key is its content hash): the edge's one cache policy.
-            cache_control: media_renditions::cache_control()?.to_owned(),
+            cache_control: parcel_media()?.cache_control.as_str().to_owned(),
             write_mode: ObjectWriteMode::CreateOnly,
             sha256: Some(hash.as_str().to_owned()),
         })

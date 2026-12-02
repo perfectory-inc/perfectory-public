@@ -1,12 +1,9 @@
 //! The `media` block of `data-go-kr-onbid.contract.json`: which response fields are media, how a
-//! thumbnail's original is asked for, and the bounds of the media and ladder steps.
+//! thumbnail's original is asked for, and the bounds of the media step.
 
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-
-/// The bound of the photos' rendition ladder step: one budget type for every source.
-pub(crate) use crate::media_renditions::RenditionBudget;
 
 /// How 물건상세 photos and appraisal attachments are mirrored to the shared content-addressed store
 /// (ADR-0296 §2 / ADR-0297). Consumed by `onbid_media`.
@@ -34,8 +31,6 @@ pub(crate) struct Media {
     pub(crate) run_time_budget_seconds: u64,
     /// Which response fields are media, and the `media_kind` each lands as (root ADR-0340 §4).
     pub(crate) fields: MediaFields,
-    /// The bound of the photos' rendition ladder step (root ADR-0427 §2).
-    pub(crate) renditions: RenditionBudget,
 }
 
 /// The media fields of the 물건상세 and 공고상세 responses, by shape (root ADR-0340 §4).
