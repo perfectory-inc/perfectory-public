@@ -146,6 +146,7 @@
         "platforms/intelligence-platform/config/document-extraction.contract.json",
         "scripts/deploy/**",
         ".github/workflows/aws-apply.yml",
+        ".github/workflows/cloudflare-apply.yml",
         ".github/workflows/foundation-release-build.yml",
         "scripts/tiles/**",
         "scripts/verify/integration.sh",
@@ -199,11 +200,14 @@
       ]
     },
     "aws-plan.yml": {
-      "$comment": "Root ADR-0627 §5: the AWS plan. Its inputs are the three AWS stacks and every file they read with file() (the contracts, the SQL the platform runs once, the Lakekeeper declaration), the version contract whose OpenTofu it installs, the repository identity the CI roles' subject is built from, and the release-image check its script runs. A code change that only changes the images is not one: a pull request plans with main's newest release.",
+      "$comment": "Root ADR-0627 §5: the AWS plan. Its inputs are the three AWS stacks, the edge stacks it validates (root ADR-0637: infra/cdn, infra/shape-ledger and the front door contract they read), and every file they read with file() (the contracts, the SQL the platform runs once, the Lakekeeper declaration), the version contract whose OpenTofu it installs, the repository identity the CI roles' subject is built from, and the release-image check its script runs. A code change that only changes the images is not one: a pull request plans with main's newest release.",
       "paths": [
         "platforms/foundation-platform/infra/aws/**",
         "platforms/foundation-platform/infra/aws-ci/**",
         "platforms/foundation-platform/infra/aws-lakekeeper/**",
+        "platforms/foundation-platform/infra/cdn/**",
+        "platforms/foundation-platform/infra/shape-ledger/**",
+        "platforms/foundation-platform/config/cdn-front-door.contract.json",
         "platforms/foundation-platform/infra/compose/grant-foundation-runtime.sql",
         "platforms/foundation-platform/infra/compose/finalize-foundation.sql",
         "platforms/foundation-platform/config/aws-platform.contract.json",
@@ -224,6 +228,7 @@
         "platforms/intelligence-platform/config/document-extraction.contract.json",
         "scripts/deploy/**",
         ".github/workflows/aws-apply.yml",
+        ".github/workflows/cloudflare-apply.yml",
         "scripts/github/**",
         "scripts/ci/fetch_pinned.py",
         "scripts/ci/actionlint.sh",

@@ -111,3 +111,7 @@ Trust 켜기, Access 앱과 본인 메일, 터널 만들기)와 터널 토큰을
   [OpenTofu S3 backend `use_lockfile`](https://opentofu.org/docs/language/settings/backends/s3/),
   [OpenTofu state encryption](https://opentofu.org/docs/language/state/encryption/),
   [Zero Trust plans](https://www.cloudflare.com/plans/zero-trust-services/).
+
+---
+
+2026-12-03 (W123): 원장 버킷과 서울 앞문은 GitHub Actions 가 적용한다. 호스트는 콘솔 엣지만 적용한다([ADR-0637](./0637-cloudflare-deploys-and-edge-applies-run-in-github-actions-under-narrow-account-tokens-and-the-edge-state-is-kms-encrypted.md)).

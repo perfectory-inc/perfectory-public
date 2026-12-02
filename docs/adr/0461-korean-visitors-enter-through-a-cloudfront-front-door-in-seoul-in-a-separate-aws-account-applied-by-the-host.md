@@ -153,3 +153,7 @@ Organizations 의 "작업마다 계정을 나눈다"(blast radius) 권고 그대
   [zero-spend 예산](https://docs.aws.amazon.com/cost-management/latest/userguide/budget-templates.html),
   [AWS 다계정 권고](https://docs.aws.amazon.com/whitepapers/latest/organizing-your-aws-environment/benefits-of-using-multiple-aws-accounts.html),
   [Wrangler custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/), W43 보고(2026-11-09).
+
+---
+
+2026-12-03 (W123): 앞문은 GitHub Actions 가 OIDC 역할 `perfectory-ci-cloudflare` 로 적용하고, IAM 사용자 키는 없앤다. 예산 알림은 플랫폼 경보 주제로 간다([ADR-0637](./0637-cloudflare-deploys-and-edge-applies-run-in-github-actions-under-narrow-account-tokens-and-the-edge-state-is-kms-encrypted.md)).

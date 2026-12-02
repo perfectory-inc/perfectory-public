@@ -33,6 +33,12 @@ scoped_terminal_if := "${{ always() && (needs.scope.result != 'success' || needs
 
 sccache_secrets := {"SCCACHE_R2_ENDPOINT", "SCCACHE_R2_ACCESS_KEY_ID", "SCCACHE_R2_SECRET_ACCESS_KEY"}
 
+# Root ADR-0637: the secrets of GitHub environment cloudflare-prod (main only, no admin bypass), which only the
+# edge workflow's jobs that enter that environment read.
+edge_secrets := {"PERFECTORY_CI_EDGE_APPLY_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN"}
+
+edge_environment := "cloudflare-prod"
+
 foundation_gate_if := "${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}"
 
 main_only_if := "${{ github.ref == 'refs/heads/main' }}"
@@ -127,13 +133,24 @@ deploy_trigger(document) if {
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
-# The jobs of the AWS workflows that may take an OIDC token, by file (root ADR-0627 §5), and the CI-health
+# Root ADR-0637: cloudflare-apply.yml applies the edge stacks after the same release build, or by hand, and plans
+# them daily to tell drift (the schedule).
+edge_deploy_trigger(document) if {
+	trigger_names(document) == {"workflow_run", "schedule", "workflow_dispatch"}
+	triggers(document).workflow_run == {"workflows": ["foundation-release-build"], "types": ["completed"], "branches": ["main"]}
+	object.get(triggers(document), "workflow_dispatch", null) == null
+}
+
+# The jobs of the AWS workflows that may take an OIDC token, by file (root ADR-0627 §5), the edge stacks' jobs
+# (root ADR-0637: perfectory-ci-cloudflare, environment cloudflare-prod, main only), and the CI-health
 # workflows' alert jobs (W123): they assume perfectory-ci-alarm (environment ci-alarm, main only), which may
 # only publish to the platform's alarm topic.
 aws_oidc_jobs(path) := {"plan"} if {
 	file_name(path) == "aws-plan.yml"
 } else := {"platform", "lakekeeper-dev", "lakekeeper-canary", "lakekeeper-dev-files", "lakekeeper-prod", "ci-identity"} if {
 	file_name(path) == "aws-apply.yml"
+} else := {"shape-ledger", "cdn"} if {
+	file_name(path) == "cloudflare-apply.yml"
 } else := {"alert"} if {
 	file_name(path) == "main-health.yml"
 } else := {"repository-alert"} if {
@@ -163,6 +180,9 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 } else := {"id-token"} if {
 	file_name(path) == "aws-apply.yml"
 	deploy_trigger(document)
+} else := {"id-token"} if {
+	file_name(path) == "cloudflare-apply.yml"
+	edge_deploy_trigger(document)
 } else := set()
 
 release_signer(path, document) if {
@@ -179,6 +199,11 @@ scheduled(path, document) if release_signer(path, document)
 scheduled(path, document) if {
 	file_name(path) == "aws-apply.yml"
 	deploy_trigger(document)
+}
+
+scheduled(path, document) if {
+	file_name(path) == "cloudflare-apply.yml"
+	edge_deploy_trigger(document)
 }
 
 # --- permissions ----------------------------------------------------------------------------------
@@ -373,15 +398,36 @@ deny contains msg if {
 	msg := sprintf("%s: public workflows must not reference secrets (%s)", [path, expression])
 }
 
-# Every mention of `secrets` in the expression is one of the three cache names, in this one file.
+# Every mention of `secrets` in the expression is one of the file's admitted names: the three cache names in
+# foundation-ci.yml, the edge environment's in cloudflare-apply.yml.
 admitted_secret_expression(path, expression) if {
-	file_name(path) == "foundation-ci.yml"
+	admitted := admitted_secrets(path)
 	mentions := regex.find_all_string_submatch_n(`(^|[^A-Za-z0-9_])secrets([^A-Za-z0-9_]|$)`, expression, -1)
 	names := regex.find_all_string_submatch_n(`secrets\.([A-Za-z0-9_]+)`, expression, -1)
 	count(mentions) == count(names)
 	every name in names {
-		name[1] in sccache_secrets
+		name[1] in admitted
 	}
+}
+
+admitted_secrets(path) := sccache_secrets if {
+	file_name(path) == "foundation-ci.yml"
+} else := edge_secrets if {
+	file_name(path) == "cloudflare-apply.yml"
+}
+
+# An environment secret is read only by a job that enters its environment: elsewhere it is empty, and the run would
+# fail later and less clearly (root ADR-0637).
+deny contains msg if {
+	some [path, document] in workflows
+	file_name(path) == "cloudflare-apply.yml"
+	some id, job in jobs(document)
+	walk(job, [_, value])
+	is_string(value)
+	some expression in expressions(value)
+	regex.match(`(^|[^A-Za-z0-9_])secrets([^A-Za-z0-9_]|$)`, expression)
+	object.get(job, "environment", null) != edge_environment
+	msg := sprintf("%s: job %s reads the %s secrets without entering that environment", [path, id, edge_environment])
 }
 
 # --- triggers -------------------------------------------------------------------------------------
