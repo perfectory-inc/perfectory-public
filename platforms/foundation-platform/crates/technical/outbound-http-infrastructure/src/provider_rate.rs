@@ -27,6 +27,9 @@ use client_rate_limiter::{ClientRateLimiter, RequestReason};
 /// Slow-downs kept with their time in the evidence; every one is counted by reason regardless.
 const SLOW_DOWNS_KEPT: usize = 100;
 
+/// About 30 years: the hold a `Retry-After` too large for the clock becomes (tokio's far future).
+const FAR_FUTURE: Duration = Duration::from_secs(86_400 * 365 * 30);
+
 /// Why an answer lowered the rate.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(tag = "reason", content = "code", rename_all = "snake_case")]
@@ -279,7 +282,9 @@ impl ProviderRate {
         tally.last_answer = Some(now);
         *tally.by_reason.entry(slow_down.label()).or_insert(0) += 1;
         if let Some(delay) = retry_after {
-            let until = now + delay;
+            // The provider's delay is honoured; one past what the clock can add holds the API as
+            // far ahead as tokio's own far future instead of overflowing.
+            let until = now.checked_add(delay).unwrap_or_else(|| now + FAR_FUTURE);
             tally.not_before = Some(tally.not_before.map_or(until, |held| held.max(until)));
         }
         if tally.slow_downs.len() < SLOW_DOWNS_KEPT {

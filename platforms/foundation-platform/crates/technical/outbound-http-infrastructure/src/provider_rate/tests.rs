@@ -217,3 +217,10 @@ async fn a_throttle_on_every_attempt_ends_the_call_after_the_policys_attempts() 
     assert_eq!(attempts.load(Ordering::SeqCst), QUICK.max_attempts);
     assert_eq!(rate.evidence().throttles, u64::from(QUICK.max_attempts));
 }
+
+#[test]
+fn a_retry_after_too_large_for_the_clock_holds_without_overflowing() {
+    let rate = ProviderRate::new("huge");
+    rate.throttled(SlowDown::TooManyRequests, Some(Duration::MAX));
+    assert_eq!(rate.evidence().throttles, 1);
+}
