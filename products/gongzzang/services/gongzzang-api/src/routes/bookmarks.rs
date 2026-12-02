@@ -9,7 +9,9 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use bookmark_domain::listing::BookmarkListing;
-use bookmark_domain::repository::{BookmarkRepository, RepoError as BookmarkRepoError};
+use bookmark_domain::repository::{
+    BookmarkRepository, ListingBookmarkSaved, RepoError as BookmarkRepoError,
+};
 use chrono::{DateTime, Utc};
 use listing_domain::repository::ListingRepository;
 use notification_domain::entity::Notification;
@@ -87,7 +89,7 @@ pub async fn toggle_bookmark(
         })?;
 
     let ctx = http_user_action(&auth, "bookmark_listing");
-    state
+    let saved = state
         .bookmark_repo
         .save_listing_bookmark(&bm, ctx)
         .await
@@ -96,9 +98,30 @@ pub async fn toggle_bookmark(
             from_bookmark_repo_error(&e)
         })?;
 
-    // SP6-v: listing.owner != bookmarker 면 broker 에게 알림 (best-effort).
-    // owner 본인이 본인 매물 북마크 시 skip (자기 알림 노이즈 차단).
-    match state.listing_repo.find(&listing_id).await {
+    // W125: 새 북마크일 때만 알린다 — 같은 요청을 되풀이해 남의 알림함을 채우지 못하게.
+    // 지웠다 다시 만드는 경우는 DB 의 `notification_listing_bookmarked_once_idx` 가 한 번으로 막는다.
+    if saved == ListingBookmarkSaved::Created {
+        notify_listing_owner(&state, &auth, &listing_id, now).await;
+    }
+
+    Ok((
+        StatusCode::CREATED,
+        Json(ToggleBookmarkResponse {
+            listing_id: listing_id.as_str().to_owned(),
+            created_at: now,
+        }),
+    ))
+}
+
+/// SP6-v: listing.owner != bookmarker 면 broker 에게 알림 (best-effort).
+/// owner 본인이 본인 매물 북마크 시 skip (자기 알림 노이즈 차단).
+async fn notify_listing_owner(
+    state: &BookmarksState,
+    auth: &AuthenticatedUser,
+    listing_id: &Id<ListingIdMarker>,
+    now: DateTime<Utc>,
+) {
+    match state.listing_repo.find(listing_id).await {
         Ok(Some(listing)) if listing.owner_id != auth.user.id => {
             let notif = Notification::new(
                 Id::<NotificationMarker>::new(),
@@ -112,7 +135,7 @@ pub async fn toggle_bookmark(
                 }),
                 now,
             );
-            let notif_ctx = http_user_action(&auth, "notify_listing_bookmarked");
+            let notif_ctx = http_user_action(auth, "notify_listing_bookmarked");
             if let Err(e) = state.notification_repo.insert(&notif, notif_ctx).await {
                 tracing::warn!(error = %e, "bookmark notification insert failed — proceeding");
             }
@@ -120,14 +143,6 @@ pub async fn toggle_bookmark(
         Ok(_) => {} // 본인 매물 또는 미존재 -- skip
         Err(e) => tracing::warn!(error = %e, "listing find for notification failed — proceeding"),
     }
-
-    Ok((
-        StatusCode::CREATED,
-        Json(ToggleBookmarkResponse {
-            listing_id: listing_id.as_str().to_owned(),
-            created_at: now,
-        }),
-    ))
 }
 
 /// `DELETE /listings/:id/bookmark` — 해제 (멱등). 이미 없으면 200 반환.

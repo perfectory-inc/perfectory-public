@@ -10,6 +10,15 @@ use thiserror::Error;
 use crate::external::BookmarkExternal;
 use crate::listing::BookmarkListing;
 
+/// [`BookmarkRepository::save_listing_bookmark`] 가 한 일.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListingBookmarkSaved {
+    /// `(user_id, listing_id)` 행을 새로 만들었어요.
+    Created,
+    /// 이미 있던 행의 메모만 바꿨어요.
+    NoteUpdated,
+}
+
 /// `Bookmark` 저장/조회 포트.
 #[async_trait]
 pub trait BookmarkRepository: Send + Sync {
@@ -38,6 +47,9 @@ pub trait BookmarkRepository: Send + Sync {
     /// `ctx` 의 actor/action/events 가 같은 트랜잭션 안에서 `audit_log` 와
     /// `outbox_event` 로 자동 기록돼요 (SP5-ii transactional 패턴).
     ///
+    /// 행을 새로 만들었는지 돌려줘요 — 새 북마크에만 따르는 일(소유자 알림)은 이것으로
+    /// 정하고, 메모 갱신이 되풀이돼도 다시 일어나지 않아요 (W125).
+    ///
     /// # Errors
     ///
     /// DB 통신 실패 시 [`RepoError::Database`].
@@ -45,7 +57,7 @@ pub trait BookmarkRepository: Send + Sync {
         &self,
         bm: &BookmarkListing,
         ctx: MutationContext,
-    ) -> Result<(), RepoError>;
+    ) -> Result<ListingBookmarkSaved, RepoError>;
 
     /// 외부 북마크 저장 (`INSERT` 또는 `UPDATE`).
     ///

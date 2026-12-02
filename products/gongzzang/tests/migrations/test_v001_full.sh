@@ -225,4 +225,12 @@ if [ "$FPEI_ANCHOR_SNAPSHOT_IDX" != "1" ]; then
   exit 1
 fi
 
+# W125 (security audit run-1 §5.3): a listing_bookmarked notification is stored once per
+# recipient, listing and bookmarker, so repeated bookmark saves cannot fill another user's inbox.
+NTF_BOOKMARKED_ONCE_IDX=$(psql "$DATABASE_URL" -t -A -c "select count(*) from pg_indexes where schemaname='public' and tablename='notification' and indexname='notification_listing_bookmarked_once_idx' and indexdef like 'CREATE UNIQUE INDEX%' and indexdef like '%WHERE%listing_bookmarked%';")
+if [ "$NTF_BOOKMARKED_ONCE_IDX" != "1" ]; then
+  echo "FAIL: notification_listing_bookmarked_once_idx (unique, partial on kind) missing" >&2
+  exit 1
+fi
+
 echo "PASS: full migration chain $EXPECTED_COUNT RDS tables + PostGIS + marker coordinate ownership"

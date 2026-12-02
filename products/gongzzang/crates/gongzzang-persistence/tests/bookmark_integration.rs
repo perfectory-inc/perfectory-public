@@ -16,7 +16,9 @@ use std::sync::Arc;
 use bookmark_domain::external::BookmarkExternal;
 use bookmark_domain::external_kind::BookmarkExternalKind;
 use bookmark_domain::listing::BookmarkListing;
-use bookmark_domain::repository::{BookmarkRepository, RepoError as BmRepoError};
+use bookmark_domain::repository::{
+    BookmarkRepository, ListingBookmarkSaved, RepoError as BmRepoError,
+};
 use chrono::{DateTime, Utc};
 use gongzzang_persistence::bookmark::PgBookmarkRepository;
 use gongzzang_persistence::listing::PgListingRepository;
@@ -302,9 +304,12 @@ async fn upsert_listing_bookmark_updates_note() {
         Utc::now(),
     )
     .expect("bm1");
-    repo.save_listing_bookmark(&bm1, test_ctx())
+    // W125: 새 행만 Created — 소유자 알림은 이것으로 정해져, 같은 저장을 되풀이해도 다시 울리지 않는다.
+    let first = repo
+        .save_listing_bookmark(&bm1, test_ctx())
         .await
         .expect("first");
+    assert_eq!(first, ListingBookmarkSaved::Created);
 
     let bm2 = BookmarkListing::try_new(
         user_id.clone(),
@@ -313,9 +318,11 @@ async fn upsert_listing_bookmark_updates_note() {
         Utc::now(),
     )
     .expect("bm2");
-    repo.save_listing_bookmark(&bm2, test_ctx())
+    let second = repo
+        .save_listing_bookmark(&bm2, test_ctx())
         .await
         .expect("upsert");
+    assert_eq!(second, ListingBookmarkSaved::NoteUpdated);
 
     let bookmarks = repo.find_listing_bookmarks(&user_id).await.expect("find");
     assert_eq!(bookmarks.len(), 1);

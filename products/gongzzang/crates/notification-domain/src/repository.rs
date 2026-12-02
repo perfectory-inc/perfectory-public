@@ -14,9 +14,10 @@ use crate::kind::NotificationKind;
 /// `Notification` 저장/조회 포트.
 #[async_trait]
 pub trait NotificationRepository: Send + Sync {
-    /// 사용자의 미읽음 알림 (최신 순).
+    /// 사용자의 미읽음 알림 (최신 순), 최대 `limit` 개.
     ///
     /// `notification_user_unread_idx` (`read_at IS NULL`) 부분 인덱스를 활용해요.
+    /// 미읽음 집합은 남이 늘릴 수 있으므로 읽기는 언제나 상한을 가져요 (W125).
     ///
     /// # Errors
     ///
@@ -24,7 +25,21 @@ pub trait NotificationRepository: Send + Sync {
     async fn find_unread_by_user(
         &self,
         user_id: &Id<UserMarker>,
+        limit: u32,
     ) -> Result<Vec<Notification>, RepoError>;
+
+    /// 사용자의 미읽음 알림 수, `cap` 에서 멈춰요 (`cap` = "`cap` 개 이상").
+    ///
+    /// 행을 싣지 않고 부분 인덱스에서 최대 `cap` 개만 세요 (W125).
+    ///
+    /// # Errors
+    ///
+    /// DB 통신 실패 시 [`RepoError::Database`].
+    async fn count_unread_by_user(
+        &self,
+        user_id: &Id<UserMarker>,
+        cap: u32,
+    ) -> Result<i64, RepoError>;
 
     /// 사용자의 모든 알림 (최신 순, 365일 이내).
     ///
@@ -41,6 +56,9 @@ pub trait NotificationRepository: Send + Sync {
     ///
     /// `ctx` 의 actor/action/events 가 같은 트랜잭션 안에서 `audit_log` 와
     /// `outbox_event` 로 자동 기록돼요 (SP5-ii transactional 패턴).
+    ///
+    /// 한 번만 보내는 종류(`listing_bookmarked`: 받는 사람·매물·북마크한 사람마다 한 번)는
+    /// DB 유일 인덱스가 정하고, 이미 있으면 아무것도 쓰지 않고 `Ok(())` 예요 (W125).
     ///
     /// # Errors
     ///

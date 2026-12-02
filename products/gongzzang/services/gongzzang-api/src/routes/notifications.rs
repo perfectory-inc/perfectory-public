@@ -73,7 +73,7 @@ pub async fn list_notifications(
     let notifications = if q.unread_only {
         state
             .notification_repo
-            .find_unread_by_user(&auth.user.id)
+            .find_unread_by_user(&auth.user.id, limit)
             .await
     } else {
         state
@@ -102,34 +102,35 @@ pub async fn list_notifications(
     }))
 }
 
+/// 미읽음 수를 세다 멈추는 곳. 배지는 99 를 넘으면 "99+" 라서 이보다 많이 셀 일이 없어요.
+pub const UNREAD_COUNT_CAP: u32 = 1000;
+
 /// `GET /me/notifications/unread-count` 응답.
 #[derive(Debug, Serialize)]
 pub struct UnreadCountResponse {
-    /// 미읽음 알림 수.
+    /// 미읽음 알림 수. [`UNREAD_COUNT_CAP`] 에서 멈춰요 (그 값 = 그 이상).
     pub count: i64,
 }
 
 /// `GET /me/notifications/unread-count` — badge 용 작은 응답.
 ///
-/// 1차 = `find_unread_by_user(...).len()` 으로 충분 (수십 건 수준). 백만 단위
-/// 도달 시 별도 SELECT count(*) endpoint 추가 (FU).
+/// 행을 싣지 않고 [`UNREAD_COUNT_CAP`] 까지만 세요. 미읽음 집합은 다른 사용자의 행동으로
+/// 늘 수 있어서, 예전처럼 전부 읽어 `len()` 하면 요청 하나의 일이 끝없이 커졌어요 (W125).
 #[tracing::instrument(skip(state, auth), fields(actor = %auth.user.id))]
 pub async fn unread_count(
     State(state): State<NotificationsState>,
     Extension(auth): Extension<AuthenticatedUser>,
 ) -> Result<Json<UnreadCountResponse>, ProblemResponse> {
-    let unread = state
+    let count = state
         .notification_repo
-        .find_unread_by_user(&auth.user.id)
+        .count_unread_by_user(&auth.user.id, UNREAD_COUNT_CAP)
         .await
         .map_err(|e| {
             tracing::error!(error = %e, "unread count failed");
             from_notification_repo_error(&e)
         })?;
 
-    Ok(Json(UnreadCountResponse {
-        count: i64::try_from(unread.len()).unwrap_or(i64::MAX),
-    }))
+    Ok(Json(UnreadCountResponse { count }))
 }
 
 /// `PATCH /me/notifications/:id/read` — 단건 멱등 읽음 처리.
