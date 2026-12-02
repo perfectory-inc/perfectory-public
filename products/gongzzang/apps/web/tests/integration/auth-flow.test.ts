@@ -15,6 +15,11 @@ vi.mock("@/lib/oidc", async () => {
   const actual = await vi.importActual<typeof import("@/lib/oidc")>("@/lib/oidc");
   return {
     ...actual,
+    // Login builds the authorization URL from the issuer's discovery document.
+    discoverAs: vi.fn(async (issuer: string) => ({
+      issuer,
+      authorization_endpoint: `${issuer}/oauth/v2/authorize`,
+    })),
     exchangeCode: vi.fn(async () => ({
       access_token: "at-1",
       refresh_token: "rt-1",

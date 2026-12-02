@@ -2,7 +2,7 @@
 status: current
 owner: repository-maintainers
 doc_type: reference
-last_reviewed: 2026-11-11
+last_reviewed: 2026-12-02
 ---
 
 # perfectory 역할별 기술 스택·환경 기준표
@@ -81,6 +81,7 @@ Valkey, Kafka, Identity, Spark/Trino compute처럼 실제 production endpoint가
 | 원천(공공 API·웹사이트)에 묻는 속도: 스로틀·시간 초과·끊긴 연결이면 늦추고 `Retry-After` 를 지킨다 | AWS SDK 적응형 재시도 모드의 CUBIC 토큰 버킷 — aws-smithy-runtime `1.16.2` 의 `client_rate_limiter.rs` 를 그대로 들여온 `foundation-provider-pace::ProviderRate`(Apache-2.0, 그 크레이트는 그 두 메서드를 공개하지 않는다). HTTP 답은 `outbound-http-infrastructure` 의 `execute_paced`·`record_response` 가 읽는다. root [ADR-0629](./adr/0629-a-collector-asks-each-provider-api-at-an-adaptive-rate-set-by-the-provider-s-answers-never-a-fixed-spacing-and-uses-the-provider-s-whole-quota.md) | 원천마다 손으로 고른 고정 간격(500 ms·5 초·15 초)이 생기고, 그 숫자가 run 을 몇 시간 늘린다(2026-12-01 공매 6,212 초). 지킴이 `collectors-wait-only-on-the-provider` 가 수집기의 `sleep` 을 거부한다 |
 | 원천 하나에 동시에 보내는 요청 수(AIMD) | [tower-resilience-core](https://github.com/joshrotenberg/tower-resilience) `0.14.0` 의 `AimdController`(MIT/Apache-2.0, 기본 기능 없이) 위의 `foundation-provider-pace::InFlight` — root ADR-0629 | 넓히고 줄이는 규칙을 레인마다 다시 짠다(법원경매의 옛 `Pace`) |
 | 초성 검색, 조사(은/는·이/가) 자동 선택, 한글 분해·조합 | [es-hangul](https://github.com/toss/es-hangul) | 자모 배열과 유니코드 산술을 손으로 적게 된다. 한국어가 1차 언어인 제품에서 가장 조용히 틀리는 자리다 |
+| 웹 로그인(OIDC 인가 코드·PKCE·갱신·로그아웃)과 받은 JWT 의 서명 확인 | [oauth4webapi](https://github.com/panva/oauth4webapi) `3.8.9` — 인가·로그아웃·폐기(RFC 7009) 주소는 발견 문서에서 읽는다; [jose](https://github.com/panva/jose) `6.2.19` `jwtVerify`·`createRemoteJWKSet`(모르는 `kid` 는 마지막으로 받은 뒤 쿨다운이 지나야 다시 받는다). 서명 확인 없이 claim 을 읽는 `decodeJwt` 는 Biome 이 거부한다 | IdP 경로를 손으로 쓰면 옮길 때 조용히 깨지고, payload 를 손으로 풀어 읽은 `jti` 가 거부 목록·감사 기록에 들어간다(2026-12-02 W123) |
 
 운영 규칙:
 
