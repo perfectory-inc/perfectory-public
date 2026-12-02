@@ -43,13 +43,13 @@ use collection_domain::{
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::object_storage::ObjectStorageStreamingService;
 use foundation_outbox::ObjectStorageService;
+use foundation_publisher_core::ledger_pool;
 use foundation_shared_kernel::ids::{IngestionRunId, SourceCatalogId};
 use foundation_shared_kernel::ObjectKeyPrefix;
 use outbound_http_infrastructure::{slow_down_in_chain, ProviderRate, SlowDown};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest, Sha256};
-use sqlx::PgPool;
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -961,7 +961,7 @@ contract.read_from,
     let live: Live = if config.live_write {
         live_write_target_preflight()
             .context("sale notice collection live-write target preflight failed")?;
-        let pool = PgPool::connect(&required_env_value("DATABASE_URL")?)
+        let pool = ledger_pool::connect(&required_env_value("DATABASE_URL")?)
             .await
             .context("failed to connect to the database for the sale notice collection")?;
         let storage = live_write_bronze_object_storage_from_env()

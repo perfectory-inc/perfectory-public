@@ -29,11 +29,11 @@ use collection_infrastructure::{
 };
 use foundation_outbox::object_storage::ObjectStorageStreamingService;
 use foundation_outbox::ObjectStorageService;
+use foundation_publisher_core::ledger_pool;
 use foundation_shared_kernel::ids::SourceCatalogId;
 use foundation_shared_kernel::ObjectKeyPrefix;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
-use sqlx::PgPool;
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -673,7 +673,7 @@ contract.notice_detail.read_from
     let live: Live = if config.live_write {
         live_write_target_preflight()
             .context("ILIS notice collection live-write target preflight failed")?;
-        let pool = PgPool::connect(&required_env_value("DATABASE_URL")?)
+        let pool = ledger_pool::connect(&required_env_value("DATABASE_URL")?)
             .await
             .context("failed to connect to the database for the ILIS notice collection")?;
         let storage = live_write_bronze_object_storage_from_env()

@@ -1,0 +1,68 @@
+"""Every AWS collection lane's command makes its Postgres pool from config/ledger-database.contract.json.
+
+Root ADR-0630 §5 (coordinator 2026-12-02): a run holds the connections its database work uses, not sqlx's default of
+ten, so the run queue can count every lane's connections and the database is sized for them. The pool is
+foundation-publisher-core's ledger_pool: connect (one step at a time) or connect_concurrent (width + 1, at most the
+contract's concurrent_max). A lane whose command is not in LANE_COMMANDS fails here: read its code for side-by-side
+database work and add its modules.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import unittest
+
+PLATFORM = pathlib.Path(__file__).resolve().parents[2]
+SERVICE = "services/foundation-outbox-publisher/src"
+COLLECTION = "crates/publisher/foundation-publisher-collection/src"
+CONTRACT = PLATFORM / "config" / "ledger-database.contract.json"
+
+# command -> (the modules that make its pool, the pool each makes: "connect" or "connect_concurrent")
+LANE_COMMANDS = {
+    "collect-rt-molit-real-transaction": {f"{COLLECTION}/rt_molit_real_transaction_export_ingest.rs": {"connect"}},
+    "collect-data-go-kr-onbid": {f"{SERVICE}/data_go_kr_onbid_collect.rs": {"connect"}},
+    "collect-data-go-kr-file-data": {f"{SERVICE}/data_go_kr_file_data_collect.rs": {"connect"}},
+    "collect-juso-electronic-map": {f"{SERVICE}/juso_electronic_map_collect.rs": {"connect"}},
+    "collect-code-go-kr-legal-dong": {f"{SERVICE}/code_go_kr_legal_dong_collect.rs": {"connect"}},
+    "collect-data-go-kr-rtms": {f"{SERVICE}/data_go_kr_rtms_collect.rs": {"connect"}},
+    "collect-industrial-land-sale-notices": {f"{SERVICE}/industrial_land_sale_notice_collect.rs": {"connect"}},
+    "run-industrial-land-sale-notice-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    "collect-industrial-complex-notice-attachments": {f"{SERVICE}/industrial_complex_notice_collect.rs": {"connect"}},
+    "run-industrial-complex-notice-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    # The edition's file ingest (a child process) writes config.max_in_flight files at a time.
+    "collect-vworld-parcel-edition": {f"{COLLECTION}/vworld_dataset_file_ingest.rs": {"connect", "connect_concurrent"}},
+    # Its ingest (config.max_in_flight jobs at a time), then its member measurement (config.concurrency objects).
+    "collect-building-hub-bulk": {f"{COLLECTION}/building_hub_bulk_ingest.rs": {"connect", "connect_concurrent"},
+                                  f"{COLLECTION}/building_hub_bulk_collect.rs": {"connect_concurrent"}},
+}
+
+
+class EveryLanesPoolIsTheContracts(unittest.TestCase):
+    def test_every_lane_command_is_known(self) -> None:
+        lanes = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["collect"]["lanes"]
+        self.assertEqual({lane["command"] for lane in lanes.values()}, set(LANE_COMMANDS))
+
+    def test_no_lane_module_makes_a_pool_of_its_own(self) -> None:
+        for command, modules in LANE_COMMANDS.items():
+            for module, pools in modules.items():
+                with self.subTest(command=command, module=module):
+                    text = (PLATFORM / module).read_text(encoding="utf-8")
+                    self.assertNotIn("PgPool::connect(", text)
+                    self.assertNotIn("PgPoolOptions", text)
+                    self.assertNotIn("PgConnection::connect", text)
+                    for pool in pools:
+                        self.assertIn(f"ledger_pool::{pool}(", text)
+
+    def test_the_contract_sizes_a_run_s_pool(self) -> None:
+        pool = json.loads(CONTRACT.read_text(encoding="utf-8"))["publisher_pool"]
+        self.assertGreaterEqual(pool["sequential"], 1)
+        self.assertGreaterEqual(pool["concurrent_max"], pool["sequential"])
+        core = (PLATFORM / "crates/publisher/foundation-publisher-core/src/ledger_pool.rs").read_text(encoding="utf-8")
+        self.assertIn('include_str!("../../../../config/ledger-database.contract.json")', core)
+        self.assertIn(".max_connections(publisher_pool().sequential)", core)
+        self.assertIn(".max_connections(concurrent_connections(width))", core)
+
+
+if __name__ == "__main__":
+    unittest.main()

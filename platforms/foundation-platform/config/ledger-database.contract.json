@@ -1,0 +1,9 @@
+{
+  "$comment": "The publisher's Postgres pool (root ADR-0630 §5, coordinator 2026-12-02): a run holds the connections its database work uses, not sqlx's default of ten. crates/publisher/foundation-publisher-core/src/ledger_pool.rs reads this file at build time; every collection lane's command makes its pool there (orchestration/tests/test_publisher_pool.py), and config/aws-platform.contract.json's run queue counts a lane's runs with it.",
+  "schema_version": 1,
+  "publisher_pool": {
+    "sequential": 2,
+    "concurrent_max": 9,
+    "reason": "Measured 2026-12-02. Code survey of the 17 AWS lanes' 12 commands: ten run their database work one step at a time and never take a second connection while holding one (no nested acquisition, so a small cap cannot deadlock). Enhanced Monitoring's backend list (one sample a minute) saw the RTMS collector hold at most 2 connections over its last 2 h 20 m and another lane's run at most 2: sqlx may open a second connection while it is still returning the first. So sequential is 2. Two commands run database tasks side by side: collect-vworld-parcel-edition's file ingest (buffer_unordered, FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_MAX_IN_FLIGHT, default 4) and collect-building-hub-bulk (its ingest, default 4, then its member measurement, fixed at 8, one after the other). Such a pool is its width plus one, never more than concurrent_max, the member measurement's 8 + 1. A wider setting waits for a connection; it does not fail unless a wait passes sqlx's 30 s acquire timeout."
+  }
+}

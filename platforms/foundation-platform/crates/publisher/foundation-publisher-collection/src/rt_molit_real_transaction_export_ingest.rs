@@ -13,11 +13,11 @@ use collection_domain::{
     SourceCatalogEntry, SourcePayloadFormat,
 };
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
+use foundation_publisher_core::ledger_pool;
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
 use outbound_http_infrastructure::{record_response, ProviderRate};
 use reqwest::header::{ACCEPT, CONTENT_TYPE, COOKIE, REFERER, SET_COOKIE, USER_AGENT};
 use serde_json::{json, Value as JsonValue};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::bronze_object_storage::{
@@ -408,7 +408,7 @@ pub(crate) async fn persist_plan(
     plan: RtMolitRealTransactionExportPlan,
 ) -> anyhow::Result<()> {
     let database_url = required_env_value("DATABASE_URL")?;
-    let pool = PgPool::connect(&database_url)
+    let pool = ledger_pool::connect(&database_url)
         .await
         .context("failed to connect to database for rt.molit.go.kr export ingest")?;
     let uow = PgBronzeIngestUnitOfWork::new(pool);

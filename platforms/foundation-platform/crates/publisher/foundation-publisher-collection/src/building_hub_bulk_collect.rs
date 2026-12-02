@@ -21,8 +21,8 @@ use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
 
 use anyhow::{bail, Context};
 use foundation_outbox::R2ObjectStorage;
+use foundation_publisher_core::ledger_pool;
 use serde_json::json;
-use sqlx::postgres::PgPoolOptions;
 
 use crate::bronze_object_members::{self, RunConfig};
 use crate::building_hub_bulk_collection_plan::{
@@ -74,11 +74,13 @@ pub async fn run() -> anyhow::Result<()> {
 
     let members = if landed.live_write {
         let config = RunConfig::for_sources(sources.iter().copied())?;
-        let pool = PgPoolOptions::new()
-            .max_connections(u32::try_from(config.concurrency)? + 1)
-            .connect(&required_env_value("DATABASE_URL")?)
-            .await
-            .context("cannot connect to the Foundation database")?;
+        // The member measurement records config.concurrency objects at a time.
+        let pool = ledger_pool::connect_concurrent(
+            &required_env_value("DATABASE_URL")?,
+            config.concurrency,
+        )
+        .await
+        .context("cannot connect to the Foundation database")?;
         let storage = R2ObjectStorage::from_env()
             .context("cannot configure the lakehouse for the member measurement")?;
         let summary = bronze_object_members::run_with(&pool, Arc::new(storage), &config).await?;

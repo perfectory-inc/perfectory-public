@@ -26,12 +26,12 @@ use foundation_outbox::{
     CollectionJob, CollectionSuccess, FailureDisposition, JobBus, JobFailure,
     ObjectStorageStreamingService, PostgresJobBus,
 };
+use foundation_publisher_core::ledger_pool;
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
 use futures_util::{stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest, Sha256};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::bronze_object_storage::live_write_bronze_streaming_object_storage_from_env;
@@ -126,10 +126,13 @@ pub(crate) async fn run_collection_with(
         // instead of discovering a misconfigured R2 target mid-run on the first put.
         crate::bronze_object_storage::live_write_target_preflight()
             .context("hub.go.kr bulk collection live-write target preflight failed")?;
-        let pool =
-            PgPool::connect(&std::env::var("DATABASE_URL").context("DATABASE_URL is required")?)
-                .await
-                .context("failed to connect to database for hub.go.kr bulk collection ingest")?;
+        // Its jobs' database work runs config.max_in_flight at a time (buffer_unordered below).
+        let pool = ledger_pool::connect_concurrent(
+            &std::env::var("DATABASE_URL").context("DATABASE_URL is required")?,
+            config.max_in_flight,
+        )
+        .await
+        .context("failed to connect to database for hub.go.kr bulk collection ingest")?;
         let repo = PgBronzeIngestRepository::new(pool.clone());
         let uow = PgBronzeIngestUnitOfWork::new(pool.clone());
         let storage = live_write_bronze_streaming_object_storage_from_env()
@@ -991,7 +994,7 @@ async fn persist_bulk_file_stream(
     file: BuildingHubBulkFileStream,
 ) -> anyhow::Result<BuildingHubBulkPersistReport> {
     let database_url = required_env_value("DATABASE_URL")?;
-    let pool = PgPool::connect(&database_url)
+    let pool = ledger_pool::connect(&database_url)
         .await
         .context("failed to connect to database for hub.go.kr bulk ingest")?;
     let uow = PgBronzeIngestUnitOfWork::new(pool);
