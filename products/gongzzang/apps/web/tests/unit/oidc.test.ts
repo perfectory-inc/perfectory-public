@@ -1,5 +1,38 @@
+// @vitest-environment node
+
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
+import type { AuthorizationServer } from "oauth4webapi";
 import { describe, expect, it } from "vitest";
-import { buildAuthorizationUrl, buildEndSessionUrl, generatePkceParams } from "@/lib/oidc";
+import {
+  accessTokenJti,
+  buildAuthorizationUrl,
+  buildEndSessionUrl,
+  generatePkceParams,
+} from "@/lib/oidc";
+
+const ISSUER = "https://auth.example.test";
+
+/** The two endpoints sit at paths no code spells, so a hand-written path cannot pass. */
+const discovered: AuthorizationServer = {
+  issuer: ISSUER,
+  authorization_endpoint: `${ISSUER}/discovered/authorize`,
+  end_session_endpoint: `${ISSUER}/discovered/end-session`,
+};
+
+async function signingKey(kid: string) {
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const jwk = { ...(await exportJWK(publicKey)), kid, alg: "RS256", use: "sig" };
+  return { privateKey, jwk };
+}
+
+function accessToken(privateKey: CryptoKey, kid: string, claims: Record<string, unknown>) {
+  return new SignJWT(claims)
+    .setProtectedHeader({ alg: "RS256", kid })
+    .setIssuer(ISSUER)
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(privateKey);
+}
 
 describe("oidc helpers", () => {
   it("generatePkceParams returns code_verifier (43+ chars), code_challenge, state, nonce", async () => {
@@ -10,10 +43,8 @@ describe("oidc helpers", () => {
     expect(p.nonce.length).toBeGreaterThanOrEqual(32);
   });
 
-  it("buildAuthorizationUrl includes all required OIDC params", async () => {
-    const issuer = "http://localhost:8443";
-    const url = buildAuthorizationUrl({
-      issuer,
+  it("buildAuthorizationUrl starts from the discovered authorization_endpoint", () => {
+    const url = buildAuthorizationUrl(discovered, {
       clientId: "demo",
       redirectUri: "http://localhost:3000/cb",
       scope: "openid profile email offline_access",
@@ -22,7 +53,7 @@ describe("oidc helpers", () => {
       nonce: "n",
     });
     const u = new URL(url);
-    expect(u.origin + u.pathname).toBe(`${issuer}/oauth/v2/authorize`);
+    expect(u.origin + u.pathname).toBe(`${ISSUER}/discovered/authorize`);
     expect(u.searchParams.get("response_type")).toBe("code");
     expect(u.searchParams.get("client_id")).toBe("demo");
     expect(u.searchParams.get("redirect_uri")).toBe("http://localhost:3000/cb");
@@ -33,16 +64,49 @@ describe("oidc helpers", () => {
     expect(u.searchParams.get("nonce")).toBe("n");
   });
 
-  it("buildEndSessionUrl includes id_token_hint + post_logout_redirect_uri", () => {
-    const u = new URL(
-      buildEndSessionUrl({
-        issuer: "http://localhost:8443",
-        idTokenHint: "abc.def.ghi",
-        postLogoutRedirectUri: "http://localhost:3000/",
-      }),
-    );
-    expect(u.pathname).toBe("/oidc/v1/end_session");
+  it("buildEndSessionUrl starts from the discovered end_session_endpoint", () => {
+    const url = buildEndSessionUrl(discovered, {
+      clientId: "demo",
+      idTokenHint: "abc.def.ghi",
+      postLogoutRedirectUri: "http://localhost:3000/",
+    });
+    const u = new URL(String(url));
+    expect(u.origin + u.pathname).toBe(`${ISSUER}/discovered/end-session`);
+    expect(u.searchParams.get("client_id")).toBe("demo");
     expect(u.searchParams.get("id_token_hint")).toBe("abc.def.ghi");
     expect(u.searchParams.get("post_logout_redirect_uri")).toBe("http://localhost:3000/");
+  });
+
+  it("buildEndSessionUrl is null when the issuer offers no end_session_endpoint", () => {
+    const url = buildEndSessionUrl(
+      { issuer: ISSUER },
+      { clientId: "demo", idTokenHint: "", postLogoutRedirectUri: "http://localhost:3000/" },
+    );
+    expect(url).toBeNull();
+  });
+
+  it("accessTokenJti reads jti only from a token the issuer's key signed", async () => {
+    const { privateKey, jwk } = await signingKey("k1");
+    const keys = createLocalJWKSet({ keys: [jwk] });
+    const token = await accessToken(privateKey, "k1", { jti: "jti-1" });
+
+    await expect(accessTokenJti(token, keys, ISSUER)).resolves.toBe("jti-1");
+  });
+
+  it("accessTokenJti rejects a token signed by another key, whatever its payload says", async () => {
+    const { jwk } = await signingKey("k1");
+    const forger = await signingKey("k1");
+    const keys = createLocalJWKSet({ keys: [jwk] });
+    const forged = await accessToken(forger.privateKey, "k1", { jti: "jti-chosen-by-caller" });
+
+    await expect(accessTokenJti(forged, keys, ISSUER)).rejects.toThrow();
+  });
+
+  it("accessTokenJti rejects a verified token without jti", async () => {
+    const { privateKey, jwk } = await signingKey("k1");
+    const keys = createLocalJWKSet({ keys: [jwk] });
+    const token = await accessToken(privateKey, "k1", {});
+
+    await expect(accessTokenJti(token, keys, ISSUER)).rejects.toThrow(/jti/);
   });
 });

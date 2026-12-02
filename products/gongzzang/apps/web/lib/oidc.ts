@@ -1,3 +1,4 @@
+import { createRemoteJWKSet, type JWTVerifyGetKey, jwtVerify } from "jose";
 import * as oauth from "oauth4webapi";
 
 export interface PkceParams {
@@ -19,7 +20,6 @@ export async function generatePkceParams(): Promise<PkceParams> {
 }
 
 export interface AuthUrlInput {
-  issuer: string;
   clientId: string;
   redirectUri: string;
   scope: string;
@@ -28,8 +28,12 @@ export interface AuthUrlInput {
   nonce: string;
 }
 
-export function buildAuthorizationUrl(i: AuthUrlInput): string {
-  const u = new URL(`${i.issuer}/oauth/v2/authorize`);
+/** 로그인 주소 — 발견 문서(discovery)의 `authorization_endpoint` 에서 만든다(경로를 손으로 쓰지 않는다). */
+export function buildAuthorizationUrl(as: oauth.AuthorizationServer, i: AuthUrlInput): string {
+  if (!as.authorization_endpoint) {
+    throw new Error("oidc: discovery document has no authorization_endpoint");
+  }
+  const u = new URL(as.authorization_endpoint);
   u.searchParams.set("response_type", "code");
   u.searchParams.set("client_id", i.clientId);
   u.searchParams.set("redirect_uri", i.redirectUri);
@@ -42,14 +46,23 @@ export function buildAuthorizationUrl(i: AuthUrlInput): string {
 }
 
 export interface EndSessionInput {
-  issuer: string;
+  clientId: string;
   idTokenHint: string;
   postLogoutRedirectUri: string;
 }
 
-export function buildEndSessionUrl(i: EndSessionInput): string {
-  const u = new URL(`${i.issuer}/oidc/v1/end_session`);
-  u.searchParams.set("id_token_hint", i.idTokenHint);
+/**
+ * IdP 로그아웃 주소 — 발견 문서의 `end_session_endpoint`(OpenID RP-Initiated Logout 1.0). 문서에 없으면
+ * `null`: 로컬 세션만 끝낸다. 더니어(consoles/dawneer/server/src/app.rs `logout`)와 같은 모양이다.
+ */
+export function buildEndSessionUrl(
+  as: oauth.AuthorizationServer,
+  i: EndSessionInput,
+): string | null {
+  if (!as.end_session_endpoint) return null;
+  const u = new URL(as.end_session_endpoint);
+  u.searchParams.set("client_id", i.clientId);
+  if (i.idTokenHint) u.searchParams.set("id_token_hint", i.idTokenHint);
   u.searchParams.set("post_logout_redirect_uri", i.postLogoutRedirectUri);
   return u.toString();
 }
@@ -122,15 +135,8 @@ export async function exchangeCode(input: {
   if (!idClaims) {
     throw new Error("oidc error: id_token claims missing");
   }
-  // jti 는 access_token (JWT) 의 claim — Zitadel access_token 이 JWT 일 때 항상 발급.
-  // id_token 의 jti 는 OIDC 표준상 optional 이라 Zitadel 가 안 발급할 수 있음.
-  const accessClaims = decodeJwtPayload(result.access_token);
-  const jti = accessClaims.jti as string | undefined;
-  if (!jti || typeof jti !== "string" || jti.length === 0) {
-    throw new Error(
-      "oidc: access_token missing 'jti' claim — Zitadel app 의 Token Type 을 'JWT' 로 설정해야 함",
-    );
-  }
+  // jti 는 access_token (JWT) 의 claim — 서명을 확인한 뒤에만 읽는다(accessTokenJti).
+  const jti = await accessTokenJti(result.access_token, issuerKeys(as), as.issuer);
   return {
     access_token: result.access_token,
     refresh_token: result.refresh_token ?? "",
@@ -142,18 +148,36 @@ export async function exchangeCode(input: {
   };
 }
 
-function decodeJwtPayload(jwt: string): Record<string, unknown> {
-  const parts = jwt.split(".");
-  const payloadPart = parts[1];
-  if (!payloadPart) return {};
-  try {
-    return JSON.parse(Buffer.from(payloadPart, "base64url").toString("utf-8")) as Record<
-      string,
-      unknown
-    >;
-  } catch {
-    return {};
+let _keys: { uri: string; keys: JWTVerifyGetKey } | null = null;
+
+/**
+ * IdP 서명 키 — 발견 문서의 `jwks_uri` 를 jose `createRemoteJWKSet` 로 읽는다. 모르는 `kid` 는
+ * 마지막으로 받은 뒤 쿨다운(기본 30 s)이 지나야 다시 받고, 동시에 한 번만 받는다(jose `RemoteJWKSetOptions`).
+ */
+function issuerKeys(as: oauth.AuthorizationServer): JWTVerifyGetKey {
+  if (!as.jwks_uri) throw new Error("oidc: discovery document has no jwks_uri");
+  if (_keys?.uri !== as.jwks_uri) {
+    _keys = { uri: as.jwks_uri, keys: createRemoteJWKSet(new URL(as.jwks_uri)) };
   }
+  return _keys.keys;
+}
+
+/**
+ * access token 의 `jti` — 서명·발급자·만료를 확인한 뒤에만 읽는다. 거부 목록(`jti:deny:*`)과 감사 기록이 이
+ * 값을 쓰므로, 서명을 보지 않고 payload 를 풀어 읽는 일은 없다.
+ */
+export async function accessTokenJti(
+  accessToken: string,
+  keys: JWTVerifyGetKey,
+  issuer: string,
+): Promise<string> {
+  const { payload } = await jwtVerify(accessToken, keys, { issuer, algorithms: ["RS256"] });
+  if (typeof payload.jti !== "string" || payload.jti.length === 0) {
+    throw new Error(
+      "oidc: access_token missing 'jti' claim — Zitadel app 의 Token Type 을 'JWT' 로 설정해야 함",
+    );
+  }
+  return payload.jti;
 }
 
 /**
@@ -186,13 +210,7 @@ export async function refreshTokens(input: {
   if (!idClaims) {
     throw new Error("refresh error: id_token claims missing");
   }
-  const accessClaims = decodeJwtPayload(result.access_token);
-  const jti = accessClaims.jti as string | undefined;
-  if (!jti || typeof jti !== "string" || jti.length === 0) {
-    throw new Error(
-      "oidc: id_token missing 'jti' claim — check Zitadel project settings (idTokenRoleAssertion / accessTokenType=JWT)",
-    );
-  }
+  const jti = await accessTokenJti(result.access_token, issuerKeys(as), as.issuer);
   return {
     access_token: result.access_token,
     refresh_token: result.refresh_token ?? "",
@@ -202,4 +220,22 @@ export async function refreshTokens(input: {
     sub: idClaims.sub,
     roles: grantedRoles(idClaims),
   };
+}
+
+/**
+ * refresh token 을 IdP 에서 폐기한다(RFC 7009, oauth4webapi `revocationRequest`). 로그아웃 뒤에도 30일짜리
+ * refresh token 이 IdP 에 살아 있지 않게 한다. 공개 클라이언트(PKCE)라 `client_id` 만 보낸다.
+ */
+export async function revokeRefreshToken(input: {
+  issuer: string;
+  clientId: string;
+  refresh_token: string;
+}): Promise<void> {
+  const as = await discoverAs(input.issuer);
+  const client: oauth.Client = { client_id: input.clientId };
+  const resp = await oauth.revocationRequest(as, client, oauth.None(), input.refresh_token, {
+    additionalParameters: { token_type_hint: "refresh_token" },
+    ...(insecureOpts as Parameters<typeof oauth.revocationRequest>[4]),
+  });
+  await oauth.processRevocationResponse(resp);
 }

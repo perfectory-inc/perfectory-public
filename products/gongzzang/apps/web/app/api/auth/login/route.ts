@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { env } from "@/lib/env";
-import { buildAuthorizationUrl, generatePkceParams } from "@/lib/oidc";
+import { buildAuthorizationUrl, discoverAs, generatePkceParams } from "@/lib/oidc";
 import { AUTH_STATE_TTL_SEC, sealAuthState, setAuthStateCookie } from "@/lib/session/cookie";
 import { sanitizeReturnTo } from "@/lib/url";
 
@@ -10,8 +10,8 @@ export async function POST(req: NextRequest) {
   const returnTo = sanitizeReturnTo(formData?.get("returnTo") as string | null);
 
   const pkce = await generatePkceParams();
-  const authUrl = buildAuthorizationUrl({
-    issuer: env.ZITADEL_ISSUER,
+  const as = await discoverAs(env.ZITADEL_ISSUER);
+  const authUrl = buildAuthorizationUrl(as, {
     clientId: env.ZITADEL_CLIENT_ID,
     redirectUri: env.ZITADEL_REDIRECT_URI,
     scope: "openid profile email offline_access",

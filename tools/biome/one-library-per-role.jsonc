@@ -10,6 +10,10 @@
 // replaced by the library one — that half stays a review rule in docs/technology-stack.md §1.1.
 // Only roles §1.1 has assigned are listed. To change a canonical choice, change §1.1 and this
 // file in the same commit.
+//
+// One more ban rides on the same rule because Biome allows one options object per rule: jose's
+// `decodeJwt` reads a token's claims without checking its signature. The web read `jti` that way
+// (W123, 2026-12-02); claims come only from `jwtVerify` (docs/technology-stack.md §1.1).
 {
   "$schema": "https://biomejs.dev/schemas/2.5.12/schema.json",
   "linter": {
@@ -18,6 +22,12 @@
         "noRestrictedImports": {
           "level": "error",
           "options": {
+            "paths": {
+              "jose": {
+                "importNames": ["decodeJwt"],
+                "message": "Read JWT claims only after jwtVerify checks the signature (docs/technology-stack.md §1.1)."
+              }
+            },
             "patterns": [
               {
                 "group": ["lodash", "lodash/**", "lodash-*", "lodash-*/**", "lodash.*", "lodash.*/**", "underscore", "underscore/**", "ramda", "ramda/**"],
