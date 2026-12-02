@@ -37,9 +37,11 @@
 1. **정비는 코드 위치 `maintenance` 하나다.** 이미지는 버전 계약이 핀한 상류 Spark 이미지(`apache/spark:3.5.10-scala2.12-java17-python3-ubuntu`,
    호스트의 Spark 와 같은 digest)에서 시작해 Iceberg 1.12.0 의 런타임 두 개(`iceberg-spark-runtime-3.5_2.12`, `iceberg-aws-bundle`, Maven Central,
    sha256 핀)와 AWS 코드 위치와 같은 Dagster 패키지(그 이미지의 Python 3.10 에 맞춘 해시 잠금)와 이 위치의 정의만 더한다
-   (`orchestration/dagster/Dockerfile.maintenance`). 릴리스 워크플로의 aws-images 작업이 linux/arm64 로 짓고 GHCR 에 digest 로 올리며, 입력이
-   바뀔 때만 짓는다(Dagster 이미지와 같은 입력 해시 태그). 코드 서버는 다른 위치와 같은 꼴이다(`infra/aws/code-servers.tf`, 계약의
-   `dagster.code_locations`, 위치마다 제 이미지 변수).
+   (`orchestration/dagster/Dockerfile.maintenance`). 릴리스 워크플로의 aws-images 작업이 커밋마다 linux/arm64 로 짓고(`<commit>-aws-maintenance`)
+   GHCR 에 digest 로 올린다. 입력 해시로 건너뛰지 않는 것은 정의가 생성된 선언(추적되지 않는 파일)을 읽어서다: 새 표가 그 해시를 바꾸지
+   않는다. Iceberg jar 의 층은 그 위치의 BuildKit 캐시가 checksum 으로 들고 있어, 한 번 지은 뒤에는 Maven Central 에 가지 않는다
+   (2026-11-19 Maven Central 이 러너를 거절했다). 올리기 전에 이미지 안에서 망 없이 정의·인스턴스·`spark-submit` 이 뜨는지 본다. 코드 서버는
+   다른 위치와 같은 꼴이다(`infra/aws/code-servers.tf`, 계약의 `dagster.code_locations`, 위치마다 제 이미지 변수 `image`).
 2. **표마다 자산 하나, 바뀐 날 한 번.** 생성된 선언(`config/lakekeeper-declaration.v1.json`)의 표마다 `maintenance/<네임스페이스>/<표>` 자산이
    그 표의 자산(`iceberg/<네임스페이스>/<표>`)에 기대고, `AutomationCondition.on_cron(<계약의 박자>)` 로 선다: 박자 뒤 그 표가 바뀌면 그날
    한 번이다. 바뀌지 않은 표는 정비할 것이 없다. 박자는 계약의 값이고(ADR-0623: 수집기의 박자와 같은 꼴), 자동화 감지기는 하나이며 계약의
@@ -84,7 +86,7 @@
 
 - Lakekeeper 표는 바뀐 날 밤에 합쳐지고, 30 일 지난 스냅샷이 만료되고, 3 일 지난 고아가 지워진다. ILIS 의 다시 짓기 뒤 남는 작은 파일도
   첫 정비가 접는다(W121 3번).
-- 코드 위치가 둘이 되고, 릴리스 워크플로가 이미지 하나를 더 짓는다(입력이 바뀔 때만).
+- 코드 위치가 둘이 되고, 릴리스 워크플로가 이미지 하나를 더 짓는다(커밋마다, 캐시된 층 위에서). 데이터 위치처럼 릴리스마다 코드 서버가 새로 뜬다.
 - 정비 run 이 실패하면 Dagster 의 run 실패 경보가 알린다(`alerts.py` 와 같은 꼴). 다음 박자가 다시 한다.
 
 ## 하지 않은 것, 확인하지 못한 것
