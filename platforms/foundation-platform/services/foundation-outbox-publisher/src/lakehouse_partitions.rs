@@ -1,6 +1,11 @@
 //! Rows and files per partition of each table's `main` snapshot, read from its manifests with the
 //! lakehouse read-only key (root ADR-0565): what Trino's `$partitions` answered, with no data file
-//! opened and no engine. The parcel edition readiness reads Silver's rows per edition from it.
+//! opened. The parcel edition readiness reads Silver's rows per edition from it.
+//!
+//! The manifests are read by the publisher's `DuckDB` (its Iceberg extension's `iceberg_files` at the
+//! snapshot, root ADR-0559 §1), on either catalog, not by the hand-written snapshot scan (audit row 3,
+//! W121 2026-12-02). Each partition value is written as that scan wrote it: a date as its day number,
+//! an instant as its microseconds, a number or flag as its text; a value of another type is left out.
 //!
 //! stdin: one table per line, `<namespace>.<name>`.
 //! stdout: one JSON object per table, in the order asked:
@@ -11,11 +16,10 @@ use std::collections::BTreeMap;
 use std::io::BufRead as _;
 
 use anyhow::{bail, Context};
-use foundation_outbox::object_storage::R2ObjectStorageConfig;
-use foundation_publisher_core::lakehouse_snapshot_scan::{
-    iceberg_scan::ScannedDataFile, scan_snapshot_data_files, LakehouseObjectReader,
+use foundation_publisher_core::lakehouse_catalog::CatalogSettings;
+use foundation_publisher_silver::duckdb_parquet_stage::{
+    table_in, DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG,
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde::Serialize;
 
 type Partition = BTreeMap<String, Option<String>>;
@@ -49,34 +53,95 @@ fn table(line: &str) -> anyhow::Result<Option<String>> {
     Ok(Some(table.to_owned()))
 }
 
-/// The live files of one snapshot summed by their partition values.
-fn partitions(files: &[ScannedDataFile]) -> Vec<PartitionRows> {
-    let mut sums: BTreeMap<&Partition, (u64, usize)> = BTreeMap::new();
-    for file in files {
-        let sum = sums.entry(&file.partition).or_default();
-        sum.0 += file.record_count;
-        sum.1 += 1;
+/// The text of a partition field of `DuckDB` type `field_type` as the snapshot scan wrote it, as an
+/// SQL expression over `partition`; `None` for a type it left out.
+fn partition_text(field: &str, field_type: &str) -> Option<String> {
+    let value = format!("partition.\"{}\"", field.replace('"', "\"\""));
+    Some(match field_type {
+        "VARCHAR" | "INTEGER" | "BIGINT" | "BOOLEAN" => format!("CAST({value} AS VARCHAR)"),
+        "DATE" => format!("CAST(date_diff('day', DATE '1970-01-01', {value}) AS VARCHAR)"),
+        timestamp if timestamp.starts_with("TIMESTAMP") => {
+            format!("CAST(epoch_us({value}) AS VARCHAR)")
+        }
+        _ => return None,
+    })
+}
+
+/// The live data files of `table` at `snapshot` summed by their partition values.
+fn partitions(
+    stage: &DuckDbParquetStage,
+    table: &str,
+    snapshot: i64,
+) -> anyhow::Result<Vec<PartitionRows>> {
+    let files = format!(
+        "iceberg_files({}, snapshot_from_id => {snapshot})",
+        table_in(LAKEHOUSE_CATALOG, table)?
+    );
+    let connection = stage.connection();
+    // A table with no partition spec has no `partition` column at all (DuckDB 2.0), and one with no
+    // file returns no row: the column's type comes from the relation's shape.
+    let mut described = connection.prepare(&format!("DESCRIBE SELECT * FROM {files}"))?;
+    let partition_type = described
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .find_map(|(name, column_type)| (name == "partition").then_some(column_type))
+        .unwrap_or_default();
+    let mut fields = Vec::new();
+    if partition_type.starts_with("STRUCT") {
+        let mut described =
+            connection.prepare(&format!("DESCRIBE SELECT partition.* FROM {files}"))?;
+        let rows = described.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (name, field_type) = row?;
+            if let Some(text) = partition_text(&name, &field_type) {
+                fields.push((name, text));
+            }
+        }
     }
-    sums.into_iter()
-        .map(|(partition, (record_count, files))| PartitionRows {
-            partition: partition.clone(),
-            record_count,
-            files,
+    let selected = fields
+        .iter()
+        .map(|(_, text)| format!("{text}, "))
+        .collect::<String>();
+    let mut statement = connection.prepare(&format!(
+        "SELECT {selected}CAST(sum(record_count) AS BIGINT), count(*) FROM {files} \
+         WHERE content = 0 GROUP BY ALL"
+    ))?;
+    let width = fields.len();
+    let mut summed = statement
+        .query_map([], |row| {
+            let mut partition = Partition::new();
+            for (index, (name, _)) in fields.iter().enumerate() {
+                partition.insert(name.clone(), row.get::<_, Option<String>>(index)?);
+            }
+            let records: i64 = row.get(width)?;
+            let files: i64 = row.get(width + 1)?;
+            Ok((partition, records, files))
+        })?
+        .map(|row| {
+            let (partition, records, files) = row?;
+            Ok(PartitionRows {
+                partition,
+                record_count: u64::try_from(records)?,
+                files: usize::try_from(files)?,
+            })
         })
-        .collect()
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    summed.sort_by(|a, b| a.partition.cmp(&b.partition));
+    Ok(summed)
 }
 
 pub(crate) async fn run() -> anyhow::Result<()> {
-    // The read-only catalog token and the read-only key pair: this command can change nothing.
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::reader_from_env()
-            .context("failed to configure the Iceberg catalog with its read-only token")?,
-    )
-    .context("failed to build the Iceberg catalog client")?;
-    let reader = LakehouseObjectReader::from_config(
-        R2ObjectStorageConfig::lakehouse_reader_from_env()
-            .context("failed to configure lakehouse reads with the read-only key pair")?,
-    );
+    // The read-only catalog token and the read-only key pair (or the lane's catalog client): this
+    // command can change nothing.
+    let catalog = CatalogSettings::reader_from_env()?.rest_catalog().await?;
+    let work = tempfile::tempdir().context("no directory for the DuckDB stage")?;
+    let stage =
+        DuckDbParquetStage::open_reading_lakehouse(work.path(), &LakehouseRead::from_env()?)?;
     // Every line first: the lock on stdin is not held across a catalog call.
     let mut tables = Vec::new();
     for line in std::io::stdin().lock().lines() {
@@ -95,13 +160,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 partitions: Vec::new(),
             },
             Some(snapshot) => {
-                let files = scan_snapshot_data_files(&reader, &snapshot)
-                    .await
+                let partitions = partitions(&stage, &table, snapshot.snapshot_id)
                     .with_context(|| format!("failed to read the manifests of {table}"))?;
                 TablePartitions {
                     table,
                     snapshot_id: Some(snapshot.snapshot_id),
-                    partitions: partitions(&files),
+                    partitions,
                 }
             }
         };
@@ -112,25 +176,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use foundation_publisher_silver::duckdb_parquet_stage::DuckDbParquetStage;
 
-    use foundation_publisher_core::lakehouse_snapshot_scan::iceberg_scan::ScannedDataFile;
-
-    use super::{partitions, table, PartitionRows};
-
-    fn file(edition: Option<&str>, records: u64) -> ScannedDataFile {
-        ScannedDataFile {
-            file_path: "s3://lakehouse/x.parquet".to_owned(),
-            record_count: records,
-            file_size_in_bytes: 1,
-            column_statistics: BTreeMap::new(),
-            column_size_field_ids: Vec::new(),
-            partition: BTreeMap::from([(
-                "source_snapshot_id".to_owned(),
-                edition.map(str::to_owned),
-            )]),
-        }
-    }
+    use super::{partition_text, table};
 
     #[test]
     fn a_line_names_one_table() -> anyhow::Result<()> {
@@ -145,36 +193,34 @@ mod tests {
         Ok(())
     }
 
+    /// A partition value is written as the manifests' reader wrote it, whatever `DuckDB` types it as.
     #[test]
-    fn files_are_summed_by_their_partition_values() {
-        let summed = partitions(&[
-            file(Some("202609"), 10),
-            file(Some("202606"), 4),
-            file(Some("202609"), 5),
-            file(None, 1),
-        ]);
-        let edition = |value: Option<&str>| {
-            BTreeMap::from([("source_snapshot_id".to_owned(), value.map(str::to_owned))])
+    fn partition_values_keep_the_snapshot_scans_text() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let stage = DuckDbParquetStage::open(root.path())?;
+        let connection = stage.connection();
+        let read = |field_type: &str, literal: &str| -> anyhow::Result<Option<String>> {
+            let text = partition_text("v", field_type)
+                .ok_or_else(|| anyhow::anyhow!("{field_type} has no text"))?;
+            Ok(connection.query_row(
+                &format!("SELECT {text} FROM (SELECT {{'v': {literal}}} AS partition)"),
+                [],
+                |row| row.get(0),
+            )?)
         };
+        assert_eq!(read("VARCHAR", "'202609'")?, Some("202609".to_owned()));
+        assert_eq!(read("INTEGER", "7::INTEGER")?, Some("7".to_owned()));
+        assert_eq!(read("BOOLEAN", "true")?, Some("true".to_owned()));
+        assert_eq!(read("DATE", "DATE '1970-01-11'")?, Some("10".to_owned()));
         assert_eq!(
-            summed,
-            vec![
-                PartitionRows {
-                    partition: edition(None),
-                    record_count: 1,
-                    files: 1
-                },
-                PartitionRows {
-                    partition: edition(Some("202606")),
-                    record_count: 4,
-                    files: 1
-                },
-                PartitionRows {
-                    partition: edition(Some("202609")),
-                    record_count: 15,
-                    files: 2
-                },
-            ]
+            read(
+                "TIMESTAMP WITH TIME ZONE",
+                "TIMESTAMPTZ '1970-01-01 00:00:01+00'"
+            )?,
+            Some("1000000".to_owned())
         );
+        assert_eq!(read("VARCHAR", "NULL::VARCHAR")?, None);
+        assert!(partition_text("v", "DECIMAL(10,2)").is_none());
+        Ok(())
     }
 }
