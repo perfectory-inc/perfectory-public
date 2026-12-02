@@ -4,8 +4,9 @@ import {
   createSession,
   deleteSession,
   getSession,
-  refreshSession,
+  replaceSessionIfCurrent,
   type SessionData,
+  takeSession,
 } from "@/lib/session/store";
 
 const sample: SessionData = {
@@ -47,16 +48,42 @@ describe("SessionStore (Redis)", () => {
     expect(await getSession(sid)).toBeNull();
   });
 
-  it("refreshSession overwrites + extends TTL", async () => {
+  const next: SessionData = {
+    ...sample,
+    jti: "jti-2",
+    access_token: "at-2",
+    exp: sample.exp + 300,
+  };
+
+  it("replaceSessionIfCurrent overwrites the session it read + extends TTL", async () => {
     const sid = await createSession(sample, 300);
-    const next: SessionData = {
-      ...sample,
-      jti: "jti-2",
-      access_token: "at-2",
-      exp: sample.exp + 300,
-    };
-    await refreshSession(sid, next, 300);
+    expect(await replaceSessionIfCurrent(sid, "jti-1", next, 900)).toBe(true);
     expect((await getSession(sid))?.jti).toBe("jti-2");
+    expect(await getRedis().ttl(`session:${sid}`)).toBeGreaterThan(300);
+  });
+
+  // 보안 감사 run-1 NV-19 (W125): refresh 가 발급자를 기다리는 동안 로그아웃이 세션을 가져갔다.
+  it("a refresh that finishes after logout does not bring the session back", async () => {
+    const sid = await createSession(sample, 300);
+    const current = await getSession(sid); // refresh 가 시작할 때 읽은 세션
+    expect((await takeSession(sid))?.jti).toBe("jti-1"); // 로그아웃
+    expect(await replaceSessionIfCurrent(sid, current?.jti ?? "", next, 900)).toBe(false);
+    expect(await getSession(sid)).toBeNull();
+    expect(await getRedis().exists(`session:${sid}`)).toBe(0);
+  });
+
+  it("replaceSessionIfCurrent refuses a session another refresh already replaced", async () => {
+    const sid = await createSession(sample, 300);
+    expect(await replaceSessionIfCurrent(sid, "jti-1", next, 300)).toBe(true);
+    const stale: SessionData = { ...sample, jti: "jti-3", access_token: "at-3" };
+    expect(await replaceSessionIfCurrent(sid, "jti-1", stale, 300)).toBe(false);
+    expect((await getSession(sid))?.jti).toBe("jti-2");
+  });
+
+  it("takeSession reads and deletes in one step", async () => {
+    const sid = await createSession(sample, 300);
+    expect(await takeSession(sid)).toEqual(sample);
+    expect(await takeSession(sid)).toBeNull();
   });
 
   it("getSession returns null on corrupted JSON", async () => {

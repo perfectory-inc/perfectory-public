@@ -3,19 +3,15 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getSessionMock, deleteSessionMock, redisSetMock, revokeMock, discoverMock } = vi.hoisted(
-  () => ({
-    getSessionMock: vi.fn(),
-    deleteSessionMock: vi.fn(),
-    redisSetMock: vi.fn(),
-    revokeMock: vi.fn(),
-    discoverMock: vi.fn(),
-  }),
-);
+const { takeSessionMock, redisSetMock, revokeMock, discoverMock } = vi.hoisted(() => ({
+  takeSessionMock: vi.fn(),
+  redisSetMock: vi.fn(),
+  revokeMock: vi.fn(),
+  discoverMock: vi.fn(),
+}));
 
 vi.mock("@/lib/session/store", () => ({
-  getSession: getSessionMock,
-  deleteSession: deleteSessionMock,
+  takeSession: takeSessionMock,
 }));
 
 vi.mock("@/lib/session/redis", () => ({
@@ -46,7 +42,7 @@ function signedInRequest() {
 describe("logout route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getSessionMock.mockResolvedValue({
+    takeSessionMock.mockResolvedValue({
       sub: "user_1",
       jti: "jti_1",
       roles: [],
@@ -68,7 +64,7 @@ describe("logout route", () => {
     expect(revokeMock).toHaveBeenCalledWith(
       expect.objectContaining({ refresh_token: "refresh-token-1" }),
     );
-    expect(deleteSessionMock).toHaveBeenCalledWith("sid_1");
+    expect(takeSessionMock).toHaveBeenCalledWith("sid_1");
     expect(response.status).toBe(302);
     const location = new URL(String(response.headers.get("location")));
     expect(location.origin + location.pathname).toBe(`${ISSUER}/discovered/end-session`);
@@ -81,7 +77,7 @@ describe("logout route", () => {
 
     const response = await POST(signedInRequest());
 
-    expect(deleteSessionMock).toHaveBeenCalledWith("sid_1");
+    expect(takeSessionMock).toHaveBeenCalledWith("sid_1");
     expect(redisSetMock).toHaveBeenCalledWith("jti:deny:jti_1", "1", "EX", expect.any(Number));
     expect(response.status).toBe(302);
     expect(response.headers.get("set-cookie")).toContain(SID_COOKIE_NAME);
@@ -93,7 +89,7 @@ describe("logout route", () => {
 
     const response = await POST(signedInRequest());
 
-    expect(deleteSessionMock).toHaveBeenCalledWith("sid_1");
+    expect(takeSessionMock).toHaveBeenCalledWith("sid_1");
     expect(response.headers.get("location")).toBe("/");
   });
 });
