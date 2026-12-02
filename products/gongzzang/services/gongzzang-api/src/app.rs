@@ -22,9 +22,10 @@ use crate::backend_rate_limit::{
 use crate::listing_marker_serving::ListingMarkerServingGateway;
 use crate::route_policy::RoutePolicies;
 use crate::startup::{
-    build_client_ip_source, build_complex_reader, build_internal_auth_secret, build_parcel_lookup,
-    build_photo_download_issuer, build_photo_upload_issuer, build_redis_pool_shared,
-    build_verifier, connect_postgres, is_production_env, required_env, StartupError,
+    build_client_ip_source, build_complex_reader, build_foundation_webhook_secret,
+    build_internal_auth_secret, build_parcel_lookup, build_photo_download_issuer,
+    build_photo_upload_issuer, build_redis_pool_shared, build_verifier, connect_postgres,
+    is_production_env, required_env, StartupError,
 };
 use crate::{http, routes, startup, traffic_auth_policy};
 
@@ -103,6 +104,8 @@ async fn async_main() -> Result<(), StartupError> {
     };
 
     let internal_auth_secret = build_internal_auth_secret(is_production)?;
+    let foundation_webhook_secret =
+        build_foundation_webhook_secret(is_production, &internal_auth_secret)?;
     let auth_event_state = routes::auth_event::AuthEventState {
         pool,
         internal_auth_secret,
@@ -376,7 +379,7 @@ async fn async_main() -> Result<(), StartupError> {
 
     let foundation_events_state = routes::foundation_events::FoundationPlatformEventsState {
         pool: auth_event_state.pool.clone(),
-        internal_auth_secret: auth_event_state.internal_auth_secret.clone(),
+        webhook_secret: foundation_webhook_secret,
     };
     let foundation_events_router: Router<()> = Router::new()
         .route(

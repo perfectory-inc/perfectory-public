@@ -378,6 +378,41 @@ fn client_ip_source_from(
     }
 }
 
+/// The secret the Foundation outbox publisher signs its webhook with, never the web BFF's
+/// `INTERNAL_AUTH_SECRET` (W125 NV-10).
+///
+/// # Errors
+///
+/// Production without `FOUNDATION_PLATFORM_WEBHOOK_SECRET`, or with the same value as the internal
+/// auth secret.
+pub fn build_foundation_webhook_secret(
+    is_production: bool,
+    internal_auth_secret: &str,
+) -> Result<Arc<str>, StartupError> {
+    foundation_webhook_secret_from(
+        is_production,
+        optional_env("FOUNDATION_PLATFORM_WEBHOOK_SECRET"),
+        internal_auth_secret,
+    )
+}
+
+fn foundation_webhook_secret_from(
+    is_production: bool,
+    configured: Option<String>,
+    internal_auth_secret: &str,
+) -> Result<Arc<str>, StartupError> {
+    match configured {
+        Some(secret) if secret == internal_auth_secret => Err(production_config_error(
+            "FOUNDATION_PLATFORM_WEBHOOK_SECRET 이 INTERNAL_AUTH_SECRET 과 같다 — 웹 BFF 의 비밀로 Foundation 이벤트를 넣을 수 있게 된다",
+        )),
+        Some(secret) => Ok(Arc::<str>::from(secret)),
+        None if is_production => Err(production_config_error(
+            "FOUNDATION_PLATFORM_WEBHOOK_SECRET 미설정 — Foundation 이벤트 서명을 확인할 수 없다",
+        )),
+        None => Ok(Arc::<str>::from(format!("dev-random-{}", ulid::Ulid::new()))),
+    }
+}
+
 pub fn build_internal_auth_secret(is_production: bool) -> Result<Arc<str>, StartupError> {
     if let Some(secret) = optional_env("INTERNAL_AUTH_SECRET") {
         return Ok(Arc::<str>::from(secret));
