@@ -1,0 +1,94 @@
+"""The catalog outbox is delivered on AWS by an asset downstream of the collectors (root ADR-0636;
+orchestration/dagster/aws/outbox.py, infra/aws/outbox.tf).
+
+What failing this prevents (root ADR-0001): the AWS lanes' Bronze writes add orphan_candidate.displaced rows to RDS's
+catalog.outbox_event, and on 2026-12-02 nothing there delivered them; and a relay with no object storage that marks a
+manifest event published without writing the manifest.
+
+The Dagster wiring is loaded with Dagster where it is installed (CI), and skipped elsewhere.
+"""
+
+import json
+import os
+import pathlib
+import stat
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+try:
+    import dagster
+except ImportError:  # pragma: no cover - CI installs it
+    dagster = None
+
+PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
+AWS = PLATFORM / "orchestration" / "dagster" / "aws"
+sys.path.insert(0, str(AWS))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import aws_stack  # noqa: E402
+import collect_lane  # noqa: E402
+import outbox  # noqa: E402
+
+CONTRACT = collect_lane.contract()
+COLLECTORS = [["collect", "synthetic_collector_a"], ["collect", "synthetic_collector_b"]]
+# The publisher's stand-in: it writes its argv and the environment the relay gave it.
+STAND_IN = """#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ["RELAY_RECORD"], "w") as out:
+    json.dump({"argv": sys.argv[1:], "env": {k: v for k, v in os.environ.items()
+               if k.startswith("FOUNDATION_PLATFORM_") or k == "DATABASE_URL"}}, out)
+"""
+
+
+class TheRunReadsTheDatabaseAndNoObjectStorage(unittest.TestCase):
+    def test_its_role_is_the_contracts_under_the_run_path_and_reads_the_database_role_only(self):
+        tags = outbox.run_tags(CONTRACT)
+        role = json.loads(tags["ecs/task_overrides"])["taskRoleArn"]
+        self.assertEqual(role, f"arn:aws:iam::{CONTRACT['account']['id']}:role{CONTRACT['ecs']['run_role_path']}"
+                               f"{CONTRACT['tags']['project']}-{CONTRACT['outbox']['role']}")
+        size = CONTRACT["collect"]["size_classes"][CONTRACT["outbox"]["size"]]
+        self.assertEqual((tags["ecs/cpu"], tags["ecs/memory"]), (str(size["cpu"]), str(size["memory"])))
+        self.assertEqual(tags[collect_lane.KIND_TAG], outbox.KIND)
+        policy = aws_stack.statements("data.aws_iam_policy_document.outbox_relay")
+        self.assertEqual({sid: (each["actions"], each["resources"]) for sid, each in policy.items()}, {
+            "ReadTheDatabaseRole": (["secretsmanager:GetSecretValue"], ["${aws_secretsmanager_secret.foundation_runtime.arn}"])})
+        self.assertIn("local.contract.outbox.role", aws_stack.references(aws_stack.body("aws_iam_role.outbox_relay")))
+        self.assertIn("local.contract.ecs.run_role_path", aws_stack.references(aws_stack.body("aws_iam_role.outbox_relay")))
+
+    def test_the_publisher_gets_no_object_storage_so_the_object_writing_events_stay_pending(self):
+        env = outbox.environment("postgres://synthetic")
+        self.assertEqual(env["FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER"], "none")
+        self.assertFalse([name for name in env if "R2" in name or "LAKEHOUSE" in name or "TILE" in name])
+
+
+@unittest.skipIf(dagster is None, "dagster is not installed")
+class TheRelayIsAnAssetAfterTheCollectors(unittest.TestCase):
+    def test_it_follows_every_collector_by_the_given_condition_and_runs_the_publisher_through_pipes(self):
+        condition = dagster.AutomationCondition.eager()
+        keys = [dagster.AssetKey(path) for path in COLLECTORS]
+        defs = outbox.definitions(keys, condition, CONTRACT)
+        [spec] = [spec for spec in defs.resolve_all_asset_specs() if spec.key.path[0] == "outbox"]
+        self.assertEqual(sorted(dep.asset_key for dep in spec.deps), sorted(keys))
+        self.assertEqual(spec.automation_condition, condition)
+        [sensor] = defs.sensors
+        self.assertEqual(sensor.run_tags, outbox.run_tags(CONTRACT))
+        with tempfile.TemporaryDirectory() as directory:
+            program = pathlib.Path(directory) / "publisher"
+            program.write_text(STAND_IN, encoding="utf-8")
+            program.chmod(program.stat().st_mode | stat.S_IEXEC)
+            record = pathlib.Path(directory) / "record.json"
+            with mock.patch.dict(os.environ, {"FOUNDATION_PLATFORM_PUBLISHER_BIN": str(program),
+                                              "RELAY_RECORD": str(record)}), \
+                    mock.patch.object(outbox, "database_url", lambda platform: "postgres://synthetic"):
+                result = dagster.materialize(defs.assets, selection=[spec.key])
+            self.assertTrue(result.success)
+            seen = json.loads(record.read_text(encoding="utf-8"))
+        self.assertEqual(seen["argv"], [outbox.COMMAND])
+        self.assertEqual(seen["env"]["FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER"], "none")
+        self.assertEqual(seen["env"]["DATABASE_URL"], "postgres://synthetic")
+        self.assertEqual([event.asset_key for event in result.get_asset_materialization_events()], [spec.key])
+
+
+if __name__ == "__main__":
+    unittest.main()

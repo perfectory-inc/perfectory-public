@@ -224,14 +224,15 @@ pub fn validate_catalog_driver(
     driver: &str,
 ) -> anyhow::Result<()> {
     match driver {
-        "r2" => Ok(()),
+        // Root ADR-0636 §2: no object storage; the events that write objects stay pending (the AWS relay).
+        "r2" | "none" => Ok(()),
         "log" if environment.allows_catalog_non_r2() => Ok(()),
         "log" => bail!(
             "{RUNTIME_ENVIRONMENT_ENV}={} requires FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER=r2; log is local/CI only",
             environment.wire_name()
         ),
         other => bail!(
-            "FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER must be 'r2' or 'log', got '{other}'"
+            "FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER must be 'r2', 'none' or 'log', got '{other}'"
         ),
     }
 }
@@ -400,6 +401,8 @@ mod tests {
         assert!(validate_catalog_driver(RuntimeEnvironment::Production, "log").is_err());
         assert!(validate_bronze_driver(RuntimeEnvironment::Local, "local").is_ok());
         assert!(validate_catalog_driver(RuntimeEnvironment::Ci, "log").is_ok());
+        // Root ADR-0636 §2: no object storage holds the object-writing events pending, so it loses no effect.
+        assert!(validate_catalog_driver(RuntimeEnvironment::Production, "none").is_ok());
     }
 
     #[test]
