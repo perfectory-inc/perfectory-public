@@ -15,7 +15,7 @@ last_reviewed: 2026-11-22
 ## 흐름
 
 작업 둘이 한 스크립트 `scripts/ops/registered-factory-cycle.sh` 를 단계 인자로 돌린다(W109g, 뿌리 전환 PR-A): 수집 작업
-`registered_factory_collect`(하루 한 번, `foundation-registered-factory-collect.service`, `collect`: 아래 1)과 그 AWS 레인
+`registered_factory_collect`(하루 한 번, AWS 전용 작업(`aws_jobs`, 호스트 유닛 없음, W101c 2026-12-02), `collect`: 아래 1)과 그 AWS 레인
 (같은 id, 곁에서 겹쳐 Bronze 만, 호스트 수집이 실행마다 R2 에 게시한 상태에서 시작), 그리고 적재 작업 `registered_factory`
 (`foundation-registered-factory.service`, `load`: 아래 2-3, 수집의 Bronze 로 시작):
 
@@ -71,7 +71,7 @@ last_reviewed: 2026-11-22
 ## 기타 공공 일괄 파일 (루트 ADR-0401)
 
 작업 둘이 한 스크립트 `scripts/ops/data-go-kr-file-data-cycle.sh` 를 단계 인자로 돌린다(W109g): 수집 작업
-`data_go_kr_file_data_collect`(하루 한 번 11:40 UTC, `foundation-data-go-kr-file-data-collect.service`, `collect`: 아래 1)과
+`data_go_kr_file_data_collect`(하루 한 번 11:40 UTC, AWS 전용 작업(`aws_jobs`, 호스트 유닛 없음, W101c 2026-12-02), `collect`: 아래 1)과
 그 AWS 겹침 레인(같은 id), 적재 작업 `data_go_kr_file_data`(`foundation-data-go-kr-file-data.service`, `load`: 아래 2-3).
 적재 둘은 호스트 범위 collection 에서 derived 라 뿌리 전환(PR-B)이 AWS 로 옮길 때까지 호스트에서 돌지 않는다:
 
