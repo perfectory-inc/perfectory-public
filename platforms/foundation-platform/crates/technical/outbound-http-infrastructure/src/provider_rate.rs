@@ -28,7 +28,7 @@ use client_rate_limiter::{ClientRateLimiter, RequestReason};
 const SLOW_DOWNS_KEPT: usize = 100;
 
 /// About 30 years: the hold a `Retry-After` too large for the clock becomes (tokio's far future).
-const FAR_FUTURE: Duration = Duration::from_secs(86_400 * 365 * 30);
+const FAR_FUTURE: Duration = Duration::from_hours(24 * 365 * 30);
 
 /// Why an answer lowered the rate.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
