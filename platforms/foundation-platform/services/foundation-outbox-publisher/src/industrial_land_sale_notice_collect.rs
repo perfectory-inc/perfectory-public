@@ -45,6 +45,7 @@ use foundation_outbox::object_storage::ObjectStorageStreamingService;
 use foundation_outbox::ObjectStorageService;
 use foundation_shared_kernel::ids::{IngestionRunId, SourceCatalogId};
 use foundation_shared_kernel::ObjectKeyPrefix;
+use outbound_http_infrastructure::{slow_down_in_chain, ProviderRate, SlowDown};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest, Sha256};
@@ -61,7 +62,6 @@ use crate::industrial_complex_notice_collect::{
     media_prefix, store_attachment, AttachmentReport, StoreOutcome,
 };
 use crate::media_store::{MediaStore, Spooled};
-use crate::provider_request_spacing::ProviderRequestSpacing;
 use crate::public_data_control_support::{optional_env_value, required_env_value};
 
 /// `infra/lakehouse/contracts/industrial-land-sale-notice.contract.json`, as compiled in.
@@ -76,7 +76,6 @@ pub(crate) const REFUSED_MARKER: &str = "industrial-land-sale-notice-refused";
 
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct LaneContract {
-    pub(crate) request_spacing_ms: u64,
     pub(crate) stall_minutes: u64,
     pub(crate) stop_after_consecutive_failures: u32,
     pub(crate) retry_after_hours: i64,
@@ -152,23 +151,6 @@ impl LaneContract {
                 source.name()
             )
         })
-    }
-
-    /// A source's own value of a lane setting, or the lane's (Factory-on asks one request after
-    /// another and is never walked whole again, root ADR-0603 §8 and its 2026-11-23 revision).
-    fn own_u64(&self, source: Source, field: &str, lane: u64) -> anyhow::Result<u64> {
-        Ok(self.source_json(source)?[field].as_u64().unwrap_or(lane))
-    }
-
-    pub(crate) fn spacing_ms(&self, source: Source) -> anyhow::Result<u64> {
-        self.own_u64(source, "request_spacing_ms", self.request_spacing_ms)
-    }
-
-    /// The wait before each request, or none: a `request_spacing_ms` of 0 sends the next request
-    /// when the last is answered, one in flight (Factory-on, the owner's 2026-11-23 decision).
-    pub(crate) fn spacing(&self, source: Source) -> anyhow::Result<Option<ProviderRequestSpacing>> {
-        let millis = self.spacing_ms(source)?;
-        ProviderRequestSpacing::optional_from_millis((millis > 0).then_some(millis))
     }
 
     /// How long a run may settle nothing (no list page answered, no notice read to an end) before
@@ -633,20 +615,21 @@ pub(crate) fn last_read_rows(
     Ok(rows)
 }
 
-/// What a run needs to ask: the source's client, the pace and the count of requests sent.
+/// What a run needs to ask: the source's client and its adaptive rate (root ADR-0629).
+///
+/// One request at a time, the next when the last is answered (the owner's 2026-11-23 revision of
+/// root ADR-0603); a timeout or a lost connection slows the source down, a block never speeds it up.
 pub(crate) struct Asker {
     pub(crate) client: SourceClient,
-    pub(crate) spacing: Option<ProviderRequestSpacing>,
-    pub(crate) requests: usize,
+    pub(crate) rate: ProviderRate,
 }
 
-impl Asker {
-    async fn pace(&mut self) {
-        if let Some(spacing) = &self.spacing {
-            spacing.wait_before_request(self.requests).await;
-        }
-        self.requests += 1;
+/// The slow-down a failed request names: none for a block (it stops the run, root ADR-0603 §8).
+fn slow_down_of(error: &anyhow::Error) -> Option<SlowDown> {
+    if is_blocked(error) {
+        return None;
     }
+    slow_down_in_chain(error.chain())
 }
 
 /// Reads one notice: its detail, then each attachment, annotated in the line's `attachments`
@@ -661,8 +644,11 @@ async fn read_notice(
     report: &mut AttachmentReport,
 ) -> anyhow::Result<(ReadOutcome, JsonValue)> {
     let requested_at = Utc::now();
-    asker.pace().await;
-    let detail = match asker.client.detail(listed).await {
+    let detail = match asker
+        .rate
+        .ask(asker.client.detail(listed), slow_down_of)
+        .await
+    {
         Ok(DetailRead::Found(detail)) => detail,
         Ok(DetailRead::Gone(status)) => {
             return Ok((
@@ -750,10 +736,13 @@ async fn read_attachment(
     let Some(request) = &file_ref.request else {
         return Ok(StoreOutcome::NoReference);
     };
-    asker.pace().await;
     let fetched_at = Utc::now();
     let max_bytes = run.contract.attachments.max_file_bytes;
-    let spooled = match asker.client.download(request, max_bytes).await {
+    let spooled = match asker
+        .rate
+        .ask(asker.client.download(request, max_bytes), slow_down_of)
+        .await
+    {
         Ok(Downloaded::Spooled(spooled)) => spooled,
         Err(error) if is_blocked(&error) => return Err(error),
         Ok(Downloaded::Gone(status)) => {
@@ -949,7 +938,6 @@ pub async fn run() -> anyhow::Result<()> {
     let common = contract.common(source)?;
     let fields = contract.fingerprint_fields(source)?;
     let prefix = media_prefix(&contract.attachments.object_prefix_from)?;
-    let spacing = contract.spacing(source)?;
     let started_at = Utc::now();
     let stall = contract.stall()?;
     let mut settled_at = Instant::now();
@@ -988,8 +976,7 @@ pub async fn run() -> anyhow::Result<()> {
     };
     let mut asker = Asker {
         client: client_for(&contract, source)?,
-        spacing,
-        requests: 0,
+        rate: ProviderRate::new(source.name()),
     };
     let job = format!("industrial_land_sale_notice_{}_collect", source.name());
     let base_url = base_url_of(contract.source_json(source)?)?;
@@ -1036,8 +1023,11 @@ pub async fn run() -> anyhow::Result<()> {
                 stop = Some(Stop::Stalled);
                 break;
             }
-            asker.pace().await;
-            let (page, raw_list) = match asker.client.page(page_no).await {
+            let (page, raw_list) = match asker
+                .rate
+                .ask(asker.client.page(page_no), slow_down_of)
+                .await
+            {
                 Ok(page) => page,
                 Err(error) if is_blocked(&error) => {
                     blocked = Some(format!("{error:#}"));
@@ -1170,7 +1160,8 @@ pub async fn run() -> anyhow::Result<()> {
         "asked": asked,
         "notices": counts,
         "attachments": report,
-        "requests_sent": asker.requests,
+        "requests_sent": asker.rate.requests(),
+        "rate": asker.rate.evidence(),
         "stopped": stop,
         "blocked": blocked,
         "objects": objects,

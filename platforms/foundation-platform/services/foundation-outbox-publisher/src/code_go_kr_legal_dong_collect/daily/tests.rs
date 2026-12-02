@@ -4,7 +4,6 @@
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::Duration as StdDuration,
 };
 
 use anyhow::Context as _;
@@ -21,7 +20,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::super::{
     manifest_object, plan, source_contract, write_local_copy, CollectConfig, Fetched,
-    ManifestObject, ProviderRequestSpacing, SourceContract,
+    ManifestObject, SourceContract,
 };
 use super::{
     full_reconcile_due, probe_reason, probe_window, read_accepted, run, Accepted, Outcome,
@@ -146,7 +145,7 @@ impl Rig {
         Ok(Self {
             config: CollectConfig {
                 base_uri: server.uri(),
-                request_spacing: ProviderRequestSpacing::try_new(StdDuration::from_millis(1))?,
+                rate: outbound_http_infrastructure::ProviderRate::new("code.go.kr"),
                 live_write: true,
                 output_dir: root.join("output"),
                 changed_since: None,

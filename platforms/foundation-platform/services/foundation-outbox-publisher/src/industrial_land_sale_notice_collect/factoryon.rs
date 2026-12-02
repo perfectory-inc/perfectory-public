@@ -1,7 +1,8 @@
 //! 공장설립온라인지원시스템(팩토리온) 분양 및 처분신청 공고 (`bbs/lttotNdDspsPblancList.do`): ten notices
 //! a page, newest first, and one page per notice with its fields and attachments (root ADR-0603 §8).
-//! The owner decided to collect it knowing its robots.txt disallows `/bbs/`, at the least load: the
-//! contract's spacing (seven seconds), the whole history once, then the first page daily. Any 4xx,
+//! The owner decided to collect it knowing its robots.txt disallows `/bbs/`, at the least load: one
+//! request at a time at the source's adaptive rate (root ADR-0629), the whole history once, then the
+//! first page daily. Any 4xx,
 //! 429 or a page that is not the one asked for is [`Blocked`]: the run stops at once and fails, so
 //! it is seen, and asks nothing more.
 

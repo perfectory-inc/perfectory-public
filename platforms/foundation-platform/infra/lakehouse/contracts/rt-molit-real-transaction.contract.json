@@ -9,8 +9,7 @@
   "base_url": "https://rt.molit.go.kr",
   "user_agent": "perfectory-foundation-rt-molit/1 (+root ADR-0348)",
   "manners": {
-    "$comment": "Root ADR-0348 §2 (사장 결정 2026-10-31: any hour, normal speed, practical safeguards). One session; up to `concurrency` exports in flight, each request after request_spacing_seconds; a busy answer (HTTP 429 or a 5xx) is asked again after a doubling backoff, `retry.attempts` times at most. The provider's own answer caps downloads at 100 a day (its count-check message, quoted in rt_molit_real_transaction_export_ingest.rs); 90 leaves room for people, and it is that daily cap, not the speed, that sets how fast the history fills.",
-    "request_spacing_seconds": 1,
+    "$comment": "Root ADR-0348 §2 (사장 결정 2026-10-31: any hour, normal speed, practical safeguards). One session; up to `concurrency` exports in flight, each request at the site's adaptive rate (root ADR-0629, no fixed spacing); a busy answer (HTTP 429 or a 5xx) is asked again after the shared retry backoff (exponential with full jitter between `retry.initial_backoff_seconds` and `retry.max_backoff_seconds`), `retry.attempts` times at most. The provider's own answer caps downloads at 100 a day (its count-check message, quoted in rt_molit_real_transaction_export_ingest.rs); 90 leaves room for people, and it is that daily cap, not the speed, that sets how fast the history fills.",
     "concurrency": 3,
     "max_downloads_per_run": 30,
     "daily_download_limit": 90,

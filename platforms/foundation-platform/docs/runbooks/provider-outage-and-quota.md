@@ -51,15 +51,11 @@ circuit breaker는 프로세스 로컬이다. 영속 DLQ/quarantine 테이블·p
 
 재개하기 전에 다음을 확인한다.
 
-- 공급자 레인·초기/최대 속도·쿼터 신호·재시도 정책·defer-without-drop 동작의 SSOT는
-  `docs/catalog/provider-rate-policy.v1.json`으로 취급한다.
+- 공급자 속도는 고정 값이 아니다. 수집기마다 원천 API 하나에 `outbound_http_infrastructure::ProviderRate`
+  하나가 원천의 답(스로틀·시간 초과·끊긴 연결·`Retry-After`)으로 속도를 정하고, 하루 할당량은 원천의
+  할당량 답이 경계다(루트 ADR-0629). run 증거의 `rates`·`rate` 가 API 마다 요청·스로틀·까닭을 낸다.
 - 국가 Bronze 수집은 파일 일괄 레인만 쓴다. 공공 API 전국 수집 ledger(`resume-national-data-collection-ledger` 등)는
   bulk 전용 정책으로 2026-11 삭제됐다.
-- 공급자 속도·신호 규칙을 바꾼 뒤에는 `foundation-outbox-publisher provider-rate-controller`로
-  변경 정책을 실행한다(변경된 레인마다 initialize 모드). 이 명령은
-  `docs/catalog/provider-rate-policy.v1.json` 파싱 실패나 알 수 없는 레인 ID에서 빠르게
-  실패한다. (기존 독립 `check-provider-rate-policy`/`check-provider-rate-controller` 게이트는
-  2026-06-22 자체 검증 evidence-gate 정리 때 삭제됐다.)
 - page 범위 또는 bounding box 범위를 줄인다.
 - 재시도 제한을 bounded 상태로 유지한다.
 - 실시간 공급자 호출보다 읽기 전용 smoke 확인을 우선한다.

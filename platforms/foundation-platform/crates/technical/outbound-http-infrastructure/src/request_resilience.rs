@@ -9,8 +9,8 @@ use reqwest::StatusCode;
 use std::future::Future;
 use std::time::Duration;
 
-use crate::provider_rate::{ProviderRate, SlowDown};
 use crate::request_circuit_breaker::{RequestCircuitBreaker, RequestCircuitBreakerPolicy};
+use foundation_provider_pace::{Backoff, ProviderRate, SlowDown};
 
 /// Single source of truth for one provider's external-call resilience policy.
 ///
@@ -382,6 +382,52 @@ pub enum AttemptError {
 impl From<OutboundHttpError> for AttemptError {
     fn from(error: OutboundHttpError) -> Self {
         Self::Fatal(error)
+    }
+}
+
+impl AttemptError {
+    /// A transport failure as one attempt's outcome: a timeout or a lost connection asks the API
+    /// to slow down (root ADR-0629); any other transport failure is retried as before.
+    #[must_use]
+    pub fn transport(message: String, error: &reqwest::Error) -> Self {
+        match crate::slow_down_of_transport(error) {
+            Some(slow_down) => Self::Throttled {
+                message,
+                slow_down,
+                retry_after: None,
+            },
+            None => Self::Retryable {
+                message,
+                retry_after: None,
+            },
+        }
+    }
+
+    /// A non-success status as one attempt's outcome (root ADR-0629).
+    ///
+    /// 429, 503 and 504 slow the API down with the provider's `Retry-After`, the other statuses
+    /// [`classify_status`] retries are retried, and the rest are fatal.
+    #[must_use]
+    pub fn status(
+        message: String,
+        status: StatusCode,
+        headers: &reqwest::header::HeaderMap,
+    ) -> Self {
+        match (
+            crate::slow_down_of_status(status),
+            classify_response(status, headers),
+        ) {
+            (Some(slow_down), RetryDecision::Retryable { retry_after }) => Self::Throttled {
+                message,
+                slow_down,
+                retry_after,
+            },
+            (_, RetryDecision::Retryable { retry_after }) => Self::Retryable {
+                message,
+                retry_after,
+            },
+            (_, RetryDecision::NotRetryable) => Self::Fatal(OutboundHttpError::new(message)),
+        }
     }
 }
 
@@ -771,58 +817,40 @@ fn retry_after_hint(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
         .map(Duration::from_secs)
 }
 
-/// Applies full jitter: a uniform delay in `[0, base]`.
-///
-/// Uses process-seeded std entropy (`RandomState`) — sufficient to de-correlate retry timing
-/// across clients (thundering-herd avoidance); cryptographic randomness is not required and no
-/// extra dependency is taken (dep-0 per the design debate).
+/// Full jitter: a uniform delay in `[0, base]` (the shared [`Backoff`], root ADR-0629).
+#[cfg(test)]
 fn apply_full_jitter(base: Duration) -> Duration {
-    use std::hash::{BuildHasher, RandomState};
-
-    let base_nanos = u64::try_from(base.as_nanos()).unwrap_or(u64::MAX);
-    if base_nanos == 0 {
-        return Duration::ZERO;
-    }
-    // A freshly-seeded RandomState yields a different value per call.
-    let entropy = RandomState::new().hash_one(());
-    // Saturated bases keep the full entropy range (off by one nanosecond at ~584 years —
-    // irrelevant) instead of overflowing the `+ 1` divisor.
-    if base_nanos == u64::MAX {
-        return Duration::from_nanos(entropy);
-    }
-    Duration::from_nanos(entropy % (base_nanos + 1))
+    Backoff::full_jitter(base)
 }
 
 /// Computes the delay before the next retry attempt (the `retry_with_backoff` primitive,
-/// spec §3.4).
-///
-/// Exponential [`base_backoff`] with full jitter when `policy.jitter` is set; a server-directed
-/// `Retry-After` delay is honored as a lower bound (the result is never earlier than either
-/// constraint). Server-directed delays are trusted as-is, even beyond `max_backoff` — the cap
-/// applies to our own backoff curve, not to explicit provider throttle directives.
+/// spec §3.4): the shared [`Backoff`] of the policy's bounds, never earlier than a provider's
+/// `Retry-After`.
 fn retry_with_backoff(
     policy: &ResiliencePolicy,
     attempt: u32,
     retry_after: Option<Duration>,
 ) -> Duration {
-    let base = base_backoff(attempt, policy.initial_backoff, policy.max_backoff);
-    let computed = if policy.jitter {
-        apply_full_jitter(base)
-    } else {
-        base
-    };
-    retry_after.map_or(computed, |server_directed| server_directed.max(computed))
+    policy_backoff(policy).delay(attempt, retry_after)
+}
+
+const fn policy_backoff(policy: &ResiliencePolicy) -> Backoff {
+    Backoff {
+        initial: policy.initial_backoff,
+        max: policy.max_backoff,
+        jitter: policy.jitter,
+    }
 }
 
 /// Exponential backoff delay for a 1-based attempt: `initial * 2^(attempt-1)`, capped at `max`.
-///
-/// Preserves the backoff of the deleted `data.go.kr` service API client so migrated clients keep identical timing. Saturating math
-/// avoids overflow/panic for large attempt counts.
+#[cfg(test)]
 fn base_backoff(attempt: u32, initial: Duration, max: Duration) -> Duration {
-    let multiplier = 1_u32
-        .checked_shl(attempt.saturating_sub(1))
-        .unwrap_or(u32::MAX);
-    initial.saturating_mul(multiplier).min(max)
+    Backoff {
+        initial,
+        max,
+        jitter: false,
+    }
+    .base(attempt)
 }
 
 #[cfg(test)]

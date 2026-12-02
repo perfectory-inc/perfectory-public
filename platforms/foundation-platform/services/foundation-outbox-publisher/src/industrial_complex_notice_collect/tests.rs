@@ -1,4 +1,4 @@
-use std::{collections::HashSet, time::Duration};
+use std::collections::HashSet;
 
 use collection_infrastructure::{IlisIndustrialComplexApiClient, IlisIndustrialComplexApiConfig};
 use foundation_outbox::object_storage::FileObjectStorage;
@@ -12,7 +12,6 @@ use super::{
     source_url, Asker, AttachmentReport, ReadOutcome,
 };
 use crate::media_store::MediaStore;
-use crate::provider_request_spacing::ProviderRequestSpacing;
 
 // Synthetic only: made-up notice sequences, complex codes and file ids (public repository).
 
@@ -115,18 +114,14 @@ async fn a_notice_stores_every_attachment_once_and_annotates_its_line() -> anyho
         base_uri: server.uri(),
         user_agent: "test".to_owned(),
     })?;
-    let mut asker = Asker {
-        client: &client,
-        spacing: ProviderRequestSpacing::try_new(Duration::from_millis(1))?,
-        requests: 0,
-    };
+    let asker = Asker { client: &client };
     let root = tempfile::tempdir()?;
     let storage = FileObjectStorage::new(root.path())?;
     let prefix = attachment_prefix(&contract.attachments)?;
     let mut report = AttachmentReport::default();
     let (outcome, line) = read_notice(
         &contract,
-        &mut asker,
+        &asker,
         99_001,
         &prefix,
         Some(MediaStore {
@@ -184,7 +179,8 @@ async fn a_notice_stores_every_attachment_once_and_annotates_its_line() -> anyho
         (2, 1, 1, 1)
     );
     assert_eq!(
-        asker.requests, 5,
+        client.rate_evidence().requests,
+        5,
         "one detail and four downloads; the withdrawn file is not asked"
     );
     Ok(())
@@ -218,22 +214,18 @@ async fn a_failed_download_leaves_the_notice_owed() -> anyhow::Result<()> {
         base_uri: server.uri(),
         user_agent: "test".to_owned(),
     })?;
-    let mut asker = Asker {
-        client: &client,
-        spacing: ProviderRequestSpacing::try_new(Duration::from_millis(1))?,
-        requests: 0,
-    };
+    let asker = Asker { client: &client };
     let prefix = attachment_prefix(&contract.attachments)?;
     let mut report = AttachmentReport::default();
     let (outcome, line) =
-        read_notice(&contract, &mut asker, 99_002, &prefix, None, &mut report).await?;
+        read_notice(&contract, &asker, 99_002, &prefix, None, &mut report).await?;
     assert_eq!(outcome, ReadOutcome::Incomplete);
     assert_eq!(
         line["body"]["result"]["saveFiles"][0]["store_outcome"],
         "failed"
     );
     let (outcome, line) =
-        read_notice(&contract, &mut asker, 99_003, &prefix, None, &mut report).await?;
+        read_notice(&contract, &asker, 99_003, &prefix, None, &mut report).await?;
     assert_eq!(outcome, ReadOutcome::Failed);
     assert!(line["body"].is_null());
     Ok(())

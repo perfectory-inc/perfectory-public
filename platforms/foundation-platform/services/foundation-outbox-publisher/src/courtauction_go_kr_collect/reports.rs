@@ -19,6 +19,7 @@ use anyhow::Context as _;
 use chrono::{DateTime, NaiveDate, Utc};
 use foundation_shared_kernel::ObjectKeyPrefix;
 use futures_util::stream::{self, StreamExt as _};
+use outbound_http_infrastructure::{record_response, ProviderRate};
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 use tokio::time::Instant;
@@ -308,6 +309,11 @@ pub(crate) struct ReportAsking<'a> {
     pub(crate) prefix: ObjectKeyPrefix,
     pub(crate) storage: Option<MediaStore<'a>>,
     pub(crate) captchas_in_a_row: AtomicU32,
+    /// ca.kapanet.or.kr's adaptive rate (root ADR-0629); its CAPTCHA waits are this rate's block
+    /// waits.
+    pub(crate) rate: ProviderRate,
+    /// The run's deadline: no wait for the rate runs past it.
+    pub(crate) deadline: Instant,
 }
 
 enum Fetched {
@@ -324,10 +330,14 @@ async fn get(asking: &ReportAsking<'_>, url: &str) -> Result<reqwest::Response, 
     for (name, value) in &asking.reports.headers {
         request = request.header(name, value);
     }
-    request
-        .send()
-        .await
-        .map_err(|error| format!("GET failed: {error}"))
+    if !asking.rate.acquire_by(asking.deadline).await {
+        return Err(
+            "the run's time budget ends before the site's pace allows the request".to_owned(),
+        );
+    }
+    let sent = request.send().await;
+    record_response(&asking.rate, &sent);
+    sent.map_err(|error| format!("GET failed: {error}"))
 }
 
 /// One report: the viewer page, then the file. Never asks the CAPTCHA endpoint.
@@ -464,8 +474,10 @@ async fn read_one(
             court = %report.court_office_code, case = %report.case_no, in_a_row,
             "courtauction.go.kr appraisal report: the viewer asked for a CAPTCHA; skipped, waiting {step} s"
         );
-        let wake = Instant::now() + Duration::from_secs(step);
-        tokio::time::sleep_until(wake.min(deadline)).await;
+        asking
+            .rate
+            .wait_after_block(Duration::from_secs(step), deadline)
+            .await;
     } else {
         asking.captchas_in_a_row.store(0, Ordering::SeqCst);
     }

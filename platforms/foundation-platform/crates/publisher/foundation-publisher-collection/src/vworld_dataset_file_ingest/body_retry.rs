@@ -5,17 +5,18 @@
 //! again. 2026-11-22 and 11-23 the daily sweep's backfill read about 15,000 files a run and 9,
 //! then 5, different ones each day ended on "error decoding response body". Each was a `failed`
 //! file, and one `failed` file fails the day's whole sweep, though the next run fetched them.
+//!
+//! A broken body is a lost connection: it slows the next ask down through the shared adaptive rate
+//! (root ADR-0629), never a fixed pause.
 
 use std::future::Future;
-use std::time::Duration;
 
 use collection_domain::CollectionError;
 use collection_infrastructure::VWORLD_FILE_BODY_STREAM_FAILED;
+use outbound_http_infrastructure::{ProviderRate, SlowDown};
 
 /// How many times one file is asked for when its body breaks mid-download.
 const ATTEMPTS: u32 = 3;
-/// The pause before the second ask; the third waits twice as long.
-const PAUSE: Duration = Duration::from_secs(5);
 
 /// Whether the file's body broke after its response started.
 ///
@@ -43,12 +44,17 @@ where
     Fetch: Fn() -> Fetching,
     Fetching: Future<Output = anyhow::Result<T>>,
 {
-    asking_again(provider_file_id, PAUSE, fetch).await
+    asking_again(
+        provider_file_id,
+        &ProviderRate::new("api.vworld.kr file body"),
+        fetch,
+    )
+    .await
 }
 
 async fn asking_again<T, Fetch, Fetching>(
     provider_file_id: &str,
-    pause: Duration,
+    rate: &ProviderRate,
     fetch: Fetch,
 ) -> anyhow::Result<T>
 where
@@ -57,6 +63,7 @@ where
 {
     let mut attempt = 1;
     loop {
+        rate.acquire().await;
         match fetch().await {
             Err(error) if attempt < ATTEMPTS && body_broke_mid_download(&error) => {
                 tracing::warn!(
@@ -64,10 +71,15 @@ where
                     attempt,
                     "VWorld dataset file body broke mid-download; asking for the file again"
                 );
-                tokio::time::sleep(pause * attempt).await;
+                rate.throttled(SlowDown::ConnectionLost, None);
                 attempt += 1;
             }
-            outcome => return outcome,
+            outcome => {
+                if outcome.is_ok() {
+                    rate.answered();
+                }
+                return outcome;
+            }
         }
     }
 }
@@ -108,7 +120,7 @@ mod tests {
     #[tokio::test]
     async fn a_broken_body_is_asked_for_again_and_the_second_answer_stands() -> anyhow::Result<()> {
         let asked = &AtomicU32::new(0);
-        let size = asking_again("synthetic-1", Duration::ZERO, || async move {
+        let size = asking_again("synthetic-1", &ProviderRate::new("test"), || async move {
             if asked.fetch_add(1, Ordering::SeqCst) == 0 {
                 Err(broke())
             } else {
@@ -124,7 +136,7 @@ mod tests {
     async fn a_body_that_breaks_every_time_fails_after_three_asks() {
         let asked = &AtomicU32::new(0);
         let outcome: anyhow::Result<u64> =
-            asking_again("synthetic-1", Duration::ZERO, || async move {
+            asking_again("synthetic-1", &ProviderRate::new("test"), || async move {
                 asked.fetch_add(1, Ordering::SeqCst);
                 Err(broke())
             })
@@ -137,7 +149,7 @@ mod tests {
     async fn any_other_failure_is_not_asked_for_again() {
         let asked = &AtomicU32::new(0);
         let outcome: anyhow::Result<u64> =
-            asking_again("synthetic-1", Duration::ZERO, || async move {
+            asking_again("synthetic-1", &ProviderRate::new("test"), || async move {
                 asked.fetch_add(1, Ordering::SeqCst);
                 Err(anyhow::anyhow!("failed to write Bronze object to storage"))
             })

@@ -14,6 +14,7 @@ use collection_domain::{
 };
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
+use outbound_http_infrastructure::{record_response, ProviderRate};
 use reqwest::header::{ACCEPT, CONTENT_TYPE, COOKIE, REFERER, SET_COOKIE, USER_AGENT};
 use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;
@@ -299,21 +300,23 @@ impl RtMolitExportClient {
         request: &RtMolitRealTransactionExportRequest,
     ) -> anyhow::Result<RtMolitFetchedExport> {
         let session = self.open_session().await?;
-        self.fetch_in_session(&session, request, std::time::Duration::ZERO)
+        self.fetch_in_session(&session, request, &ProviderRate::new("rt.molit.go.kr"))
             .await
     }
 
-    /// The count check, then the CSV: two requests, each after `spacing`.
+    /// The count check, then the CSV: two requests, each at the site's adaptive rate.
+    ///
+    /// A busy answer, a timeout or a lost connection slows it down, a refusal never speeds it up
+    /// (root ADR-0629).
     pub(crate) async fn fetch_in_session(
         &self,
         session: &RtMolitSession,
         request: &RtMolitRealTransactionExportRequest,
-        spacing: std::time::Duration,
+        rate: &ProviderRate,
     ) -> anyhow::Result<RtMolitFetchedExport> {
         let landing_url = self.landing_url();
         let form = request_form(request);
 
-        tokio::time::sleep(spacing).await;
         let count_url = format!("{}/pt/xls/ptXlsDownDataCheck.do", self.base_uri);
         let mut count_request = self
             .client
@@ -325,10 +328,10 @@ impl RtMolitExportClient {
         if let Some(cookie) = session.cookie.as_deref() {
             count_request = count_request.header(COOKIE, cookie);
         }
-        let count_response = count_request
-            .send()
-            .await
-            .context("failed to check rt.molit.go.kr export row count")?;
+        rate.acquire().await;
+        let sent = count_request.send().await;
+        record_response(rate, &sent);
+        let count_response = sent.context("failed to check rt.molit.go.kr export row count")?;
         refuse_status(count_response.status().as_u16(), "count check")?;
         if !count_response.status().is_success() {
             bail!(
@@ -342,7 +345,6 @@ impl RtMolitExportClient {
             .context("failed to read rt.molit.go.kr count response")?;
         let provider_count = parse_count_response(&count_body)?;
 
-        tokio::time::sleep(spacing).await;
         let csv_url = format!("{}/pt/xls/ptXlsCSVDown.do", self.base_uri);
         let mut csv_request = self
             .client
@@ -354,10 +356,10 @@ impl RtMolitExportClient {
         if let Some(cookie) = session.cookie.as_deref() {
             csv_request = csv_request.header(COOKIE, cookie);
         }
-        let csv_response = csv_request
-            .send()
-            .await
-            .context("failed to download rt.molit.go.kr CSV export")?;
+        rate.acquire().await;
+        let sent = csv_request.send().await;
+        record_response(rate, &sent);
+        let csv_response = sent.context("failed to download rt.molit.go.kr CSV export")?;
         refuse_status(csv_response.status().as_u16(), "CSV download")?;
         if !csv_response.status().is_success() {
             bail!(

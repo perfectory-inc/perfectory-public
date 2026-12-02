@@ -51,8 +51,9 @@ use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
 use outbound_http_infrastructure::{
-    classify_response, execute_retryable, redact_transport_error, AttemptError, OutboundHttpError,
-    ResilienceAudit, ResilienceCtx, RetryDecision, DATA_GO_KR_FILE,
+    execute_paced, redact_transport_error, slow_down_in_chain, slow_down_of_transport,
+    AttemptError, ProviderRate, RateEvidence, ResilienceAudit, ResilienceCtx, SlowDown,
+    DATA_GO_KR_FILE,
 };
 use scraper::{Html, Selector};
 use serde::Deserialize;
@@ -65,8 +66,7 @@ use crate::bronze_object_storage::{
     live_write_bronze_object_storage_from_env, live_write_target_preflight,
     BronzeObjectStorageWriter,
 };
-use crate::data_go_kr_onbid_collect::{read_answer, Answer, ResultCodes};
-use crate::provider_request_spacing::ProviderRequestSpacing;
+use crate::data_go_kr_onbid_collect::{call_gateway, read_answer, Answer, ResultCodes};
 use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
 
 /// `infra/lakehouse/contracts/data-go-kr-file-data.contract.json`, as compiled in.
@@ -167,7 +167,6 @@ pub(crate) struct ContractFile {
 pub(crate) struct SourceContract {
     pub(crate) base_url: String,
     pub(crate) user_agent: String,
-    pub(crate) request_spacing_seconds: u64,
     pub(crate) request_timeout_seconds: u64,
     pub(crate) metadata: Metadata,
     pub(crate) download: Download,
@@ -305,11 +304,37 @@ fn last_accepted(state_dir: &Path, file: &ContractFile) -> anyhow::Result<Option
     Ok(value["attach_file_id"].as_str().map(str::to_owned))
 }
 
+/// The portal's and the `OpenAPI`'s adaptive rates for one run (root ADR-0629): no fixed spacing.
+pub(crate) struct Rates {
+    pub(crate) portal: ProviderRate,
+    pub(crate) openapi: ProviderRate,
+}
+
+impl Default for Rates {
+    fn default() -> Self {
+        Self {
+            portal: ProviderRate::new("data.go.kr file portal"),
+            openapi: ProviderRate::new("data.go.kr OpenAPI"),
+        }
+    }
+}
+
+impl Rates {
+    fn evidence(&self) -> [RateEvidence; 2] {
+        [self.portal.evidence(), self.openapi.evidence()]
+    }
+}
+
+/// A portal failure's slow-down: a timeout or a lost connection somewhere in its chain.
+fn slow_down_of(error: &anyhow::Error) -> Option<SlowDown> {
+    slow_down_in_chain(error.chain())
+}
+
 struct Config {
     base_uri: String,
     openapi_base_uri: String,
     service_key: Option<String>,
-    request_spacing: ProviderRequestSpacing,
+    rates: Rates,
     live_write: bool,
     output_dir: PathBuf,
     state_dir: PathBuf,
@@ -328,9 +353,7 @@ impl Config {
                 .trim_end_matches('/')
                 .to_owned(),
             service_key: optional_env_value(SERVICE_KEY_ENV)?.filter(|key| !key.trim().is_empty()),
-            request_spacing: ProviderRequestSpacing::try_new(Duration::from_secs(
-                contract.request_spacing_seconds,
-            ))?,
+            rates: Rates::default(),
             live_write: matches!(
                 optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?
                     .map(|value| value.trim().to_ascii_lowercase())
@@ -460,7 +483,7 @@ pub(crate) async fn fetch_standard(
     contract: &SourceContract,
     file: &ContractFile,
     base_uri: &str,
-    spacing: ProviderRequestSpacing,
+    rates: &Rates,
     requests: &mut usize,
     last: Option<&str>,
 ) -> anyhow::Result<Option<(Announced, usize, Vec<String>)>> {
@@ -474,17 +497,21 @@ pub(crate) async fn fetch_standard(
     let mut lines = Vec::new();
     let mut query = vec![("pk".to_owned(), standard.public_data_pk.clone())];
     query.extend(download.columns_query.clone());
-    spacing.wait_before_request(*requests).await;
     *requests += 1;
-    let body = ask_standard(
-        &http,
-        file,
-        format!("{base_uri}{}", download.columns_path),
-        "columns",
-        query,
-        &mut lines,
-    )
-    .await?;
+    let body = rates
+        .portal
+        .ask(
+            ask_standard(
+                &http,
+                file,
+                format!("{base_uri}{}", download.columns_path),
+                "columns",
+                query,
+                &mut lines,
+            ),
+            slow_down_of,
+        )
+        .await?;
     let (table, columns, total) = read_columns(&body).with_context(|| slug.clone())?;
     let pages = total.div_ceil(download.page_size);
     ensure!(
@@ -506,17 +533,21 @@ pub(crate) async fn fetch_standard(
                 .iter()
                 .map(|column| ("colNmList".to_owned(), column.clone())),
         );
-        spacing.wait_before_request(*requests).await;
         *requests += 1;
-        let body = ask_standard(
-            &http,
-            file,
-            format!("{base_uri}{}", download.rows_path),
-            "rows",
-            query,
-            &mut lines,
-        )
-        .await?;
+        let body = rates
+            .portal
+            .ask(
+                ask_standard(
+                    &http,
+                    file,
+                    format!("{base_uri}{}", download.rows_path),
+                    "rows",
+                    query,
+                    &mut lines,
+                ),
+                slow_down_of,
+            )
+            .await?;
         let rows: Vec<JsonValue> = serde_json::from_str(&body)
             .with_context(|| format!("{slug} page {page} is not a JSON array"))?;
         ensure!(
@@ -553,7 +584,7 @@ pub(crate) async fn openapi_check(
     file: &ContractFile,
     base_uri: &str,
     service_key: Option<&str>,
-    spacing: ProviderRequestSpacing,
+    rates: &Rates,
     requests: &mut usize,
     rows: usize,
 ) -> JsonValue {
@@ -565,21 +596,22 @@ pub(crate) async fn openapi_check(
         let mut params = contract.openapi.query.clone();
         params.insert("pageNo".to_owned(), "1".to_owned());
         params.insert("numOfRows".to_owned(), "1".to_owned());
-        spacing.wait_before_request(*requests).await;
-        *requests += 1;
-        let response = http
-            .get(format!("{base_uri}{}", api.path))
-            .query(&[("serviceKey", key)])
-            .query(&params)
-            .send()
-            .await
-            // The URL holds the key; an error must never print it.
-            .map_err(|error| anyhow::anyhow!("the OpenAPI failed: {}", error.without_url()))?;
-        let status = response.status().as_u16();
-        let body = response
-            .text()
-            .await
-            .map_err(|error| anyhow::anyhow!("the OpenAPI body failed: {}", error.without_url()))?;
+        let mut query = vec![("serviceKey", key.to_owned())];
+        query.extend(
+            params
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.clone())),
+        );
+        let call = call_gateway(
+            &http,
+            &rates.openapi,
+            "the OpenAPI",
+            &format!("{base_uri}{}", api.path),
+            &query,
+        )
+        .await;
+        *requests += usize::try_from(call.attempts).unwrap_or(usize::MAX);
+        let (status, body) = call.answer?;
         read_answer(&contract.openapi.result_codes, status, &body)
     };
     match asked.await {
@@ -612,15 +644,18 @@ async fn announce(
     http: &reqwest::Client,
     base_uri: &str,
     query: &BTreeMap<String, String>,
-    spacing: ProviderRequestSpacing,
+    rates: &Rates,
     requests: &mut usize,
 ) -> anyhow::Result<Announced> {
-    spacing.wait_before_request(*requests).await;
     *requests += 1;
-    let response = http
-        .get(format!("{base_uri}{}", contract.metadata.path))
-        .query(query)
-        .send()
+    let response = rates
+        .portal
+        .ask(
+            http.get(format!("{base_uri}{}", contract.metadata.path))
+                .query(query)
+                .send(),
+            slow_down_of_transport,
+        )
         .await
         .context("the file metadata request failed")?;
     ensure!(
@@ -646,18 +681,18 @@ const FILE_POLICY: outbound_http_infrastructure::ResiliencePolicy =
     };
 
 /// Downloads the file a metadata answer named. One attempt is the request, its status and its whole
-/// body (`execute_retryable`, policy `DATA_GO_KR_FILE`): a body the portal cuts mid-transfer, a 5xx
-/// or a 429 is asked again after a backoff; any other status is not. 2026-11-26 13:07Z one cut body
+/// body (`execute_paced` at the portal's adaptive rate, policy `DATA_GO_KR_FILE`): a body the portal
+/// cuts mid-transfer, a 5xx or a 429 is asked again after a backoff (a 429, 503, 504, timeout or cut
+/// connection also slows the portal down, root ADR-0629); any other status is not. 2026-11-26 13:07Z one cut body
 /// of the pension workplace's sixteenth earlier edition failed the whole run.
 async fn download(
     contract: &SourceContract,
     http: &reqwest::Client,
     base_uri: &str,
     announced: &Announced,
-    spacing: ProviderRequestSpacing,
+    rates: &Rates,
     requests: &mut usize,
 ) -> anyhow::Result<Vec<u8>> {
-    spacing.wait_before_request(*requests).await;
     let mut query = contract.download.query.clone();
     query.insert("atchFileId".to_owned(), announced.attach_file_id.clone());
     let url = format!("{base_uri}{}", contract.download.path);
@@ -668,7 +703,7 @@ async fn download(
         policy: &FILE_POLICY,
         audit: &audit,
     };
-    let bytes = execute_retryable(&ctx, || async {
+    let bytes = execute_paced(&ctx, &rates.portal, || async {
         attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         download_once(http, &url, &query).await
     })
@@ -683,46 +718,38 @@ async fn download_once(
     url: &str,
     query: &BTreeMap<String, String>,
 ) -> Result<Vec<u8>, AttemptError> {
-    let response =
-        http.get(url)
-            .query(query)
-            .send()
-            .await
-            .map_err(|error| AttemptError::Retryable {
-                message: format!(
-                    "the file download failed: {}",
-                    redact_transport_error(&error)
-                ),
-                retry_after: None,
-            })?;
+    let response = http.get(url).query(query).send().await.map_err(|error| {
+        AttemptError::transport(
+            format!(
+                "the file download failed: {}",
+                redact_transport_error(&error)
+            ),
+            &error,
+        )
+    })?;
     let status = response.status();
     if !status.is_success() {
-        let message = format!("the file download answered HTTP {status}");
-        return Err(match classify_response(status, response.headers()) {
-            RetryDecision::Retryable { retry_after } => AttemptError::Retryable {
-                message,
-                retry_after,
-            },
-            RetryDecision::NotRetryable => AttemptError::Fatal(OutboundHttpError::new(message)),
-        });
+        return Err(AttemptError::status(
+            format!("the file download answered HTTP {status}"),
+            status,
+            response.headers(),
+        ));
     }
-    response
-        .bytes()
-        .await
-        .map(Vec::from)
-        .map_err(|error| AttemptError::Retryable {
-            message: format!("the file body was cut: {}", redact_transport_error(&error)),
-            retry_after: None,
-        })
+    response.bytes().await.map(Vec::from).map_err(|error| {
+        AttemptError::transport(
+            format!("the file body was cut: {}", redact_transport_error(&error)),
+            &error,
+        )
+    })
 }
 
 /// Asks one file's metadata, and the file when it is new. `None` when the last landed file is
-/// current. `requests` counts this run's requests, so the spacing holds across files.
+/// current. `requests` counts this run's requests.
 pub(crate) async fn fetch(
     contract: &SourceContract,
     file: &ContractFile,
     base_uri: &str,
-    spacing: ProviderRequestSpacing,
+    rates: &Rates,
     requests: &mut usize,
     last: Option<&str>,
 ) -> anyhow::Result<Option<(Announced, Vec<u8>)>> {
@@ -732,14 +759,14 @@ pub(crate) async fn fetch(
         &http,
         base_uri,
         &file.metadata_query,
-        spacing,
+        rates,
         requests,
     )
     .await?;
     if last == Some(announced.attach_file_id.as_str()) {
         return Ok(None);
     }
-    let bytes = download(contract, &http, base_uri, &announced, spacing, requests).await?;
+    let bytes = download(contract, &http, base_uri, &announced, rates, requests).await?;
     check_download(file, file.format, &bytes)?;
     Ok(Some((announced, bytes)))
 }
@@ -815,7 +842,7 @@ async fn list_past(
     http: &reqwest::Client,
     base_uri: &str,
     file: &ContractFile,
-    spacing: ProviderRequestSpacing,
+    rates: &Rates,
     requests: &mut usize,
 ) -> anyhow::Result<Vec<PastEdition>> {
     let form = ["publicDataPk", "publicDataDetailPk"]
@@ -829,12 +856,15 @@ async fn list_past(
                 })
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
-    spacing.wait_before_request(*requests).await;
     *requests += 1;
-    let response = http
-        .post(format!("{base_uri}{}", contract.past_editions.path))
-        .form(&form)
-        .send()
+    let response = rates
+        .portal
+        .ask(
+            http.post(format!("{base_uri}{}", contract.past_editions.path))
+                .form(&form)
+                .send(),
+            slow_down_of_transport,
+        )
         .await
         .context("the past-edition list request failed")?;
     ensure!(
@@ -865,18 +895,18 @@ pub(crate) async fn fetch_past(
     file: &ContractFile,
     edition: &PastEdition,
     base_uri: &str,
-    spacing: ProviderRequestSpacing,
+    rates: &Rates,
     requests: &mut usize,
     landed: &BTreeSet<String>,
 ) -> anyhow::Result<(Announced, Option<Vec<u8>>)> {
     let http = file_client(contract, file)?;
     let mut query = file.metadata_query.clone();
     query.insert("publicDataDetailPk".to_owned(), edition.detail_pk.clone());
-    let announced = announce(contract, &http, base_uri, &query, spacing, requests).await?;
+    let announced = announce(contract, &http, base_uri, &query, rates, requests).await?;
     if landed.contains(&announced.attach_file_id) {
         return Ok((announced, None));
     }
-    let bytes = download(contract, &http, base_uri, &announced, spacing, requests).await?;
+    let bytes = download(contract, &http, base_uri, &announced, rates, requests).await?;
     check_download(file, arrived(file, &bytes), &bytes)
         .with_context(|| format!("the past edition {}", edition.detail_pk))?;
     Ok((announced, Some(bytes)))
@@ -1117,7 +1147,7 @@ async fn collect_one(
             contract,
             file,
             &config.base_uri,
-            config.request_spacing,
+            &config.rates,
             requests,
             last.as_deref(),
         )
@@ -1130,7 +1160,7 @@ async fn collect_one(
             file,
             &config.openapi_base_uri,
             config.service_key.as_deref(),
-            config.request_spacing,
+            &config.rates,
             requests,
             rows,
         )
@@ -1142,7 +1172,7 @@ async fn collect_one(
             contract,
             file,
             &config.base_uri,
-            config.request_spacing,
+            &config.rates,
             requests,
             last.as_deref(),
         )
@@ -1186,7 +1216,7 @@ async fn collect_past(
         &http,
         &config.base_uri,
         file,
-        config.request_spacing,
+        &config.rates,
         requests,
     )
     .await?;
@@ -1206,7 +1236,7 @@ async fn collect_past(
             file,
             edition,
             &config.base_uri,
-            config.request_spacing,
+            &config.rates,
             requests,
             &known,
         )
@@ -1440,7 +1470,7 @@ pub async fn run() -> anyhow::Result<()> {
     }
     write_json_file(
         &config.output_dir.join("manifest.json"),
-        &json!({"schema_version": MANIFEST_SCHEMA, "collected_at_utc": now.to_rfc3339(), "files": landed, "failed": failed}),
+        &json!({"schema_version": MANIFEST_SCHEMA, "collected_at_utc": now.to_rfc3339(), "files": landed, "failed": failed, "rates": config.rates.evidence()}),
     )?;
     if !failed.is_empty() {
         bail!(

@@ -9,19 +9,19 @@
 //! stays undone and the next run asks it again.
 
 use std::{
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Mutex, PoisonError,
-    },
+    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use collection_domain::court_auction::{classify, Answer, BlockSignals, Pace};
+use collection_domain::court_auction::{classify, Answer, BlockSignals, PaceRule};
+use foundation_provider_pace::{
+    Backoff, InFlight, InFlightPermit, InFlightRule, ProviderRate, RateEvidence,
+};
 use serde::Serialize;
 use serde_json::Value;
-use tokio::{sync::Notify, time::Instant};
+use tokio::time::Instant;
 
 /// The HTTP method of one site request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -118,73 +118,69 @@ pub struct AskRules {
     pub failure_wait: Duration,
 }
 
-/// The live width of one endpoint group (AIMD, `collection_domain::court_auction::Pace`) and the
-/// requests in flight under it.
+/// The live pace of one endpoint group (root ADR-0629).
+///
+/// Its requests in flight (AIMD, `foundation_provider_pace::InFlight`, from the contract's widths,
+/// today's measured ones, root ADR-0289 §4) and its adaptive send rate (`ProviderRate`). The block
+/// and failure waits of [`ask`] are this pace's typed waits; no wait is spelled in the asking.
 #[derive(Debug)]
 pub struct PaceGate {
-    state: Mutex<(Pace, u32)>,
-    freed: Notify,
+    in_flight: InFlight,
+    rate: ProviderRate,
 }
 
 /// One request's place under a [`PaceGate`]; dropping it frees the place.
-#[derive(Debug)]
-pub struct PacePermit<'a> {
-    gate: &'a PaceGate,
-}
-
-impl Drop for PacePermit<'_> {
-    fn drop(&mut self) {
-        self.gate.lock().1 -= 1;
-        self.gate.freed.notify_waiters();
-    }
-}
+pub type PacePermit<'a> = InFlightPermit<'a>;
 
 impl PaceGate {
-    /// A gate at the pace's start width.
-    #[must_use]
-    pub fn new(pace: Pace) -> Self {
-        Self {
-            state: Mutex::new((pace, 0)),
-            freed: Notify::new(),
-        }
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, (Pace, u32)> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    /// A gate at the rule's start width, named for its endpoint group.
+    ///
+    /// # Errors
+    /// When the rule's bounds are invalid (a floor above the ceiling).
+    pub fn new(group: &str, rule: &PaceRule) -> Result<Self, String> {
+        let width = |value: u32| usize::try_from(value).unwrap_or(usize::MAX);
+        let in_flight = InFlight::new(InFlightRule {
+            start: width(rule.start),
+            min: width(rule.min),
+            max: width(rule.max),
+            increase_after: rule.increase_after,
+            decrease_factor: 1.0 / f64::from(rule.decrease_divisor.max(2)),
+            slow_answer: Duration::from_millis(rule.slow_response_millis),
+        })
+        .map_err(|error| format!("the {group} pace: {error}"))?;
+        Ok(Self {
+            in_flight,
+            rate: ProviderRate::new(format!("courtauction.go.kr {group}")),
+        })
     }
 
     /// The width allowed now.
     #[must_use]
-    pub fn width(&self) -> u32 {
-        self.lock().0.width()
+    pub fn width(&self) -> usize {
+        self.in_flight.width()
     }
 
-    /// Waits until fewer requests than the width are in flight, then takes a place.
+    /// Waits for a place under the width.
     pub async fn acquire(&self) -> PacePermit<'_> {
-        loop {
-            let freed = self.freed.notified();
-            tokio::pin!(freed);
-            freed.as_mut().enable();
-            let taken = {
-                let mut state = self.lock();
-                let free = state.1 < state.0.width();
-                state.1 += u32::from(free);
-                free
-            };
-            if taken {
-                return PacePermit { gate: self };
-            }
-            freed.await;
-        }
+        self.in_flight.acquire().await
     }
 
-    fn clear(&self, elapsed: Duration) {
-        self.lock().0.clear(elapsed);
-        self.freed.notify_waiters();
+    /// The group's rate evidence for the run (root ADR-0629).
+    #[must_use]
+    pub fn rate_evidence(&self) -> RateEvidence {
+        self.rate.evidence()
     }
+}
 
-    fn setback(&self) {
-        self.lock().0.setback();
+/// The failure retries' wait: the contract's first wait, doubling, as before (the shared
+/// [`Backoff`], no jitter, capped where the retries end).
+const fn failure_backoff(rules: &AskRules) -> Backoff {
+    Backoff {
+        initial: rules.failure_wait,
+        max: rules
+            .failure_wait
+            .saturating_mul(2_u32.saturating_pow(rules.failure_retries)),
+        jitter: false,
     }
 }
 
@@ -283,6 +279,10 @@ pub async fn ask(
         }
         let sent = {
             let _permit = gate.acquire().await;
+            if !gate.rate.acquire_by(deadline).await {
+                bump(&tally.unfinished);
+                return Asked::Unfinished;
+            }
             bump(&tally.requests);
             let started = Instant::now();
             sessions
@@ -294,12 +294,13 @@ pub async fn ask(
             Ok((ticket, reply, elapsed)) => {
                 match classify(&rules.signals, reply.status, &reply.body) {
                     Answer::Data(data) => {
-                        gate.clear(elapsed);
+                        gate.in_flight.answered(elapsed);
+                        gate.rate.answered();
                         bump(&tally.answered);
                         return Asked::Data { data, reply };
                     }
                     Answer::Blocked(why) => {
-                        gate.setback();
+                        gate.in_flight.setback();
                         bump(&tally.blocks);
                         let wait = rules
                             .block_waits
@@ -309,10 +310,7 @@ pub async fn ask(
                             .unwrap_or_default();
                         blocks += 1;
                         tracing::warn!(path = %request.path, ?why, blocks, wait_seconds = wait.as_secs(), "courtauction.go.kr blocked the session; renewing it after the wait");
-                        tokio::time::sleep(
-                            wait.min(deadline.saturating_duration_since(Instant::now())),
-                        )
-                        .await;
+                        gate.rate.wait_after_block(wait, deadline).await;
                         sessions.renew(ticket).await;
                         bump(&tally.renewals);
                         continue;
@@ -327,12 +325,11 @@ pub async fn ask(
             return Asked::Failed { reason, reply };
         }
         bump(&tally.failure_retries);
-        let wait = rules
-            .failure_wait
-            .saturating_mul(2_u32.saturating_pow(failures));
         failures += 1;
         tracing::warn!(path = %request.path, %reason, failures, "courtauction.go.kr request failed; asking again");
-        tokio::time::sleep(wait.min(deadline.saturating_duration_since(Instant::now()))).await;
+        gate.rate
+            .wait_after_failure(&failure_backoff(rules), failures, deadline)
+            .await;
     }
 }
 
@@ -340,8 +337,7 @@ pub async fn ask(
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use std::collections::VecDeque;
-
-    use collection_domain::court_auction::PaceRule;
+    use std::sync::Mutex;
 
     use super::*;
 
@@ -427,14 +423,18 @@ mod tests {
     }
 
     fn gate() -> PaceGate {
-        PaceGate::new(Pace::new(PaceRule {
-            start: 4,
-            min: 1,
-            max: 8,
-            increase_after: 100,
-            decrease_divisor: 2,
-            slow_response_millis: 60_000,
-        }))
+        PaceGate::new(
+            "test",
+            &PaceRule {
+                start: 4,
+                min: 1,
+                max: 8,
+                increase_after: 100,
+                decrease_divisor: 2,
+                slow_response_millis: 60_000,
+            },
+        )
+        .unwrap()
     }
 
     fn request() -> SiteRequest {
@@ -534,14 +534,18 @@ mod tests {
 
     #[tokio::test]
     async fn the_gate_holds_requests_beyond_its_width() {
-        let gate = PaceGate::new(Pace::new(PaceRule {
-            start: 1,
-            min: 1,
-            max: 1,
-            increase_after: 1,
-            decrease_divisor: 2,
-            slow_response_millis: 60_000,
-        }));
+        let gate = PaceGate::new(
+            "test",
+            &PaceRule {
+                start: 1,
+                min: 1,
+                max: 1,
+                increase_after: 1,
+                decrease_divisor: 2,
+                slow_response_millis: 60_000,
+            },
+        )
+        .unwrap();
         let first = gate.acquire().await;
         let second = gate.acquire();
         tokio::pin!(second);

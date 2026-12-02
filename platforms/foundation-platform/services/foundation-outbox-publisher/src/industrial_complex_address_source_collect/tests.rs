@@ -1,9 +1,9 @@
 use super::{
     assert_records_present, compile_plan, detail_complex_codes, fetched_dataset,
-    live_write_enabled, persist_dataset, planned_request_count, request_spacing,
-    unlisted_profile_codes, AddressSourceCollectConfig, AddressSourceDatasetReport, FetchedDataset,
-    IlisDataset, ILIS_DATASETS, ILIS_DETAIL_DATASET, MIN_REQUEST_SPACING,
-    NATIONAL_SCOPE_PARTITION_NAME, NATIONAL_SCOPE_PARTITION_VALUE, PROVIDER,
+    live_write_enabled, persist_dataset, planned_request_count, unlisted_profile_codes,
+    AddressSourceCollectConfig, AddressSourceDatasetReport, FetchedDataset, IlisDataset,
+    ILIS_DATASETS, ILIS_DETAIL_DATASET, NATIONAL_SCOPE_PARTITION_NAME,
+    NATIONAL_SCOPE_PARTITION_VALUE, PROVIDER,
 };
 
 use std::{path::Path, sync::Mutex};
@@ -148,17 +148,6 @@ fn a_missing_records_array_names_the_arrays_the_response_does_carry() {
 fn a_present_records_array_is_accepted() -> anyhow::Result<()> {
     let dataset = ILIS_DATASETS[0];
     assert_records_present(&dataset, &json!({ "result": { "dataList": [] } }))?;
-    Ok(())
-}
-
-/// The politeness floor belongs to the provider. A configured value may only slow the run down.
-#[test]
-fn configured_spacing_can_only_widen_the_provider_floor() -> anyhow::Result<()> {
-    let floor = MIN_REQUEST_SPACING.as_millis();
-    assert_eq!(request_spacing(None)?.interval_millis(), floor);
-    assert_eq!(request_spacing(Some(1))?.interval_millis(), floor);
-    assert_eq!(request_spacing(Some(0))?.interval_millis(), floor);
-    assert_eq!(request_spacing(Some(5_000))?.interval_millis(), 5_000);
     Ok(())
 }
 
@@ -311,7 +300,6 @@ fn live_config() -> anyhow::Result<AddressSourceCollectConfig> {
     Ok(AddressSourceCollectConfig {
         base_uri: "http://127.0.0.1:9".to_owned(),
         user_agent: "test".to_owned(),
-        request_spacing: request_spacing(None)?,
         max_requests: 8,
         live_write: true,
         summary_path: None,

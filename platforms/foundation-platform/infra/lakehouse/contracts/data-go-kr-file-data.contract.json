@@ -3,7 +3,6 @@
   "version": 5,
   "base_url": "https://www.data.go.kr",
   "user_agent": "foundation-platform-data-go-kr-file-collector/3 (+root ADR-0280, ADR-0401, ADR-0453; one check per file per day)",
-  "request_spacing_seconds": 5,
   "request_timeout_seconds": 120,
   "metadata": {
     "$comment": "The portal's own two steps: the metadata answer names the current file (atchFileId), then the file is fetched by that id. A new atchFileId is a new edition; the same one is never fetched twice.",

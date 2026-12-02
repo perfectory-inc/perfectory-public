@@ -4,25 +4,27 @@
 //! fast as its answers come back until the provider says to slow down: a throttling answer, a
 //! timeout or a lost connection. Then the AWS client rate limiter (a token bucket whose rate follows
 //! CUBIC, cut to 0.7 of the measured send rate on each throttle and grown back by the cube of the
-//! time since; [`client_rate_limiter`]) paces every later request of that API, and a `Retry-After`
+//! time since; [`crate::client_rate_limiter`]) paces every later request of that API, and a `Retry-After`
 //! holds the API until it has passed. As in AWS Retry Behavior 2.1, every attempt takes one send
 //! token and every answer updates the rate.
 //!
 //! The only per-provider numbers are the provider's own: its quota answers and the rate-limit fields
 //! it sends (`X-RateLimit-Limit` / `-Remaining`, and the `RateLimit` fields of
 //! draft-ietf-httpapi-ratelimit-headers), recorded here so a run's evidence states them.
-
-pub mod client_rate_limiter;
+//!
+//! Every other wait a collector has is a typed signal here too: a block waits its stop rule's step
+//! ([`ProviderRate::wait_after_block`]) and a failure the shared [`Backoff`]
+//! ([`ProviderRate::wait_after_failure`]); neither ever speeds the rate up.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use reqwest::header::HeaderMap;
 use serde::Serialize;
 use tokio::time::Instant;
 
-use client_rate_limiter::{ClientRateLimiter, RequestReason};
+use crate::client_rate_limiter::{ClientRateLimiter, RequestReason};
+use crate::Backoff;
 
 /// Slow-downs kept with their time in the evidence; every one is counted by reason regardless.
 const SLOW_DOWNS_KEPT: usize = 100;
@@ -49,28 +51,15 @@ pub enum SlowDown {
 }
 
 impl SlowDown {
-    /// The slow-down an HTTP status names, if any.
+    /// The slow-down an HTTP status code names, if any: 429, 503, 504.
     #[must_use]
-    pub const fn of_status(status: reqwest::StatusCode) -> Option<Self> {
-        match status.as_u16() {
+    pub const fn of_status_code(status: u16) -> Option<Self> {
+        match status {
             429 => Some(Self::TooManyRequests),
             503 => Some(Self::ServiceUnavailable),
             504 => Some(Self::GatewayTimeout),
             _ => None,
         }
-    }
-
-    /// The slow-down a transport failure names, if any: a timeout, or a connection that failed,
-    /// was reset or closed before the answer ended.
-    #[must_use]
-    pub fn of_transport(error: &reqwest::Error) -> Option<Self> {
-        if error.is_timeout() {
-            return Some(Self::Timeout);
-        }
-        if error.is_connect() || error.is_body() || error.is_request() {
-            return Some(Self::ConnectionLost);
-        }
-        None
     }
 
     fn label(&self) -> String {
@@ -95,21 +84,19 @@ pub struct QuotaFields {
 }
 
 impl QuotaFields {
-    /// Reads the rate-limit fields of an answer; `None` when it carries none.
+    /// Reads the rate-limit fields of an answer through `field` (a header by its lower-case name);
+    /// `None` when it carries none.
     #[must_use]
-    pub fn of(headers: &HeaderMap) -> Option<Self> {
+    pub fn from_fields<'a>(field: impl Fn(&str) -> Option<&'a str>) -> Option<Self> {
         let number = |names: &[&str]| {
             names
                 .iter()
-                .find_map(|name| headers.get(*name)?.to_str().ok().and_then(leading_number))
+                .find_map(|name| field(name).and_then(leading_number))
         };
         let fields = Self {
             limit: number(&["x-ratelimit-limit", "ratelimit-limit"]),
             remaining: number(&["x-ratelimit-remaining", "ratelimit-remaining"]).or_else(|| {
-                headers
-                    .get("ratelimit")?
-                    .to_str()
-                    .ok()?
+                field("ratelimit")?
                     .split(';')
                     .find_map(|param| param.trim().strip_prefix("r="))
                     .and_then(leading_number)
@@ -153,6 +140,10 @@ pub struct RateEvidence {
     pub requests: u64,
     /// Answers that lowered the rate.
     pub throttles: u64,
+    /// Blocks: answers a stop rule waited on (they never change the rate).
+    pub blocks: u64,
+    /// Failures waited on with the shared backoff (they never change the rate).
+    pub failures: u64,
     /// Seconds from the first request to the last answer.
     pub active_seconds: f64,
     /// `requests / active_seconds`.
@@ -173,6 +164,8 @@ pub struct RateEvidence {
 struct Tally {
     requests: u64,
     throttles: u64,
+    blocks: u64,
+    failures: u64,
     first_request: Option<Instant>,
     last_answer: Option<Instant>,
     waited: Duration,
@@ -219,36 +212,82 @@ impl ProviderRate {
 
     /// Waits until the API may send its next request: past any `Retry-After`, and a send token.
     pub async fn acquire(&self) {
+        self.acquire_before(None).await;
+    }
+
+    /// [`Self::acquire`], unless the wait would end after `deadline`: then it waits nothing and
+    /// returns `false`, and the caller leaves the request for a later run.
+    #[must_use]
+    pub async fn acquire_by(&self, deadline: Instant) -> bool {
+        self.acquire_before(Some(deadline)).await
+    }
+
+    async fn acquire_before(&self, deadline: Option<Instant>) -> bool {
         let started = Instant::now();
         loop {
             let hold = self
                 .tally()
                 .not_before
                 .filter(|until| *until > Instant::now());
-            if let Some(until) = hold {
-                tokio::time::sleep_until(until).await;
-                continue;
+            let wait = match hold {
+                Some(until) => until,
+                None => match self.limiter.acquire_permission_to_send_a_request(
+                    self.seconds(Instant::now()),
+                    RequestReason::InitialRequest,
+                ) {
+                    Ok(()) => break,
+                    Err(delay) => Instant::now() + delay,
+                },
+            };
+            if deadline.is_some_and(|deadline| wait > deadline) {
+                return false;
             }
-            match self.limiter.acquire_permission_to_send_a_request(
-                self.seconds(Instant::now()),
-                RequestReason::InitialRequest,
-            ) {
-                Ok(()) => break,
-                Err(delay) => tokio::time::sleep(delay).await,
-            }
+            tokio::time::sleep_until(wait).await;
         }
         let now = Instant::now();
-        let mut tally = self.tally();
-        tally.requests += 1;
-        tally.waited += now.duration_since(started);
-        tally.first_request.get_or_insert(now);
+        {
+            let mut tally = self.tally();
+            tally.requests += 1;
+            tally.waited += now.duration_since(started);
+            tally.first_request.get_or_insert(now);
+        }
+        true
     }
 
     /// Records the provider's rate-limit fields of an answer, when it carries any.
-    pub fn observe(&self, headers: &HeaderMap) {
-        if let Some(quota) = QuotaFields::of(headers) {
+    pub fn observe(&self, quota: Option<QuotaFields>) {
+        if let Some(quota) = quota {
             self.tally().quota = Some(quota);
         }
+    }
+
+    /// A block (a stop rule's signal, root ADR-0629 §4): waits the rule's `step`.
+    ///
+    /// Never past `deadline`, and it changes no rate. The caller decides what a block means (renew
+    /// a session, stop the run); this only waits and counts it.
+    pub async fn wait_after_block(&self, step: Duration, deadline: Instant) {
+        self.tally().blocks += 1;
+        tokio::time::sleep_until(
+            Instant::now()
+                .checked_add(step)
+                .unwrap_or(deadline)
+                .min(deadline),
+        )
+        .await;
+    }
+
+    /// A failure that is neither a throttle nor a block (a broken answer, say): waits the shared
+    /// [`Backoff`] for the `attempt`-th failure, never past `deadline`, and changes no rate.
+    pub async fn wait_after_failure(&self, backoff: &Backoff, attempt: u32, deadline: Instant) {
+        self.tally().failures += 1;
+        let delay = backoff.delay(attempt, None);
+        tokio::time::sleep_until(
+            Instant::now()
+                .checked_add(delay)
+                .unwrap_or(deadline)
+                .min(deadline),
+        )
+        .await;
     }
 
     /// The provider answered without asking us to slow down; the rate may grow.
@@ -298,6 +337,32 @@ impl ProviderRate {
         }
     }
 
+    /// One request under this rate, for a collector that keeps its own answer rules.
+    ///
+    /// Waits for the send token, then an `Ok` lets the rate grow, a failure that `slow_down` names
+    /// cuts it, and any other failure (a website's block, say) leaves it as it was (root ADR-0629
+    /// §4).
+    ///
+    /// # Errors
+    /// The request's own error, unchanged.
+    pub async fn ask<T, E>(
+        &self,
+        request: impl std::future::Future<Output = Result<T, E>>,
+        slow_down: impl FnOnce(&E) -> Option<SlowDown>,
+    ) -> Result<T, E> {
+        self.acquire().await;
+        let result = request.await;
+        match &result {
+            Ok(_) => self.answered(),
+            Err(error) => {
+                if let Some(slow_down) = slow_down(error) {
+                    self.throttled(slow_down, None);
+                }
+            }
+        }
+        result
+    }
+
     /// Requests sent so far, every retry counted.
     #[must_use]
     pub fn requests(&self) -> u64 {
@@ -328,6 +393,8 @@ impl ProviderRate {
             api: self.api.clone(),
             requests: tally.requests,
             throttles: tally.throttles,
+            blocks: tally.blocks,
+            failures: tally.failures,
             active_seconds,
             achieved_per_second,
             waited_seconds: tally.waited.as_secs_f64(),

@@ -45,12 +45,18 @@ fn every_source_of_the_lane_contract_parses_into_its_client() -> anyhow::Result<
         super::client_for(&contract, source)?;
     }
     assert!(contract.full_walk_hour_utc < 24 && contract.retry_after_hours > 0);
-    // Every source asks one request after another (the owner's 2026-11-23 revision of root ADR-0603);
-    // Factory-on is never walked whole again and sends a generic user agent (§8).
-    for source in [Source::Factoryon, Source::Ilis, Source::Kicox] {
+    // Every source asks one request after another at its adaptive rate (root ADR-0629, the owner's
+    // 2026-11-23 revision of root ADR-0603): no source names a spacing. Factory-on is never walked
+    // whole again and sends a generic user agent (§8).
+    let raw: JsonValue = serde_json::from_str(super::CONTRACT_JSON)?;
+    assert!(raw.get("request_spacing_ms").is_none());
+    for source in [Source::Factoryon, Source::Ilis, Source::Kicox, Source::Lh] {
         assert!(
-            contract.spacing(source)?.is_none(),
-            "{source:?} waits between requests"
+            contract
+                .source_json(source)?
+                .get("request_spacing_ms")
+                .is_none(),
+            "{source:?} names a spacing"
         );
     }
     assert!(!contract.walks_whole(Source::Factoryon)?);

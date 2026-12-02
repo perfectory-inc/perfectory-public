@@ -43,7 +43,6 @@ use crate::bronze_object_storage::{
     live_write_target_preflight,
 };
 use crate::media_store::{spool_response, store_spooled, MediaStore, Spooled, Stored};
-use crate::provider_request_spacing::ProviderRequestSpacing;
 use crate::public_data_control_support::{optional_env_value, required_env_value};
 
 /// `infra/lakehouse/contracts/industryland-or-kr.contract.json`, as compiled in.
@@ -53,13 +52,10 @@ const PROVIDER: &str = "industryland.or.kr";
 const PREFIX: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_NOTICE";
 const USER_AGENT: &str =
     "foundation-platform-industrial-complex-notice/1.0 (+https://github.com/perfectory)";
-/// The provider's politeness floor (the address-source collector's): the contract may only slow it.
-const MIN_REQUEST_SPACING: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct SourceContract {
     pub(crate) base_url: String,
-    pub(crate) request_spacing_ms: u64,
     pub(crate) notice_list: NoticeList,
     pub(crate) notice_detail: NoticeDetail,
     pub(crate) attachments: Attachments,
@@ -369,18 +365,9 @@ pub(crate) fn source_url(
     Ok(url.into())
 }
 
-/// What a run needs to ask: the client, the pace and the count of requests sent.
+/// What a run needs to ask: the client, which asks at the provider's adaptive rate (root ADR-0629).
 pub(crate) struct Asker<'a> {
     pub(crate) client: &'a IlisIndustrialComplexApiClient,
-    pub(crate) spacing: ProviderRequestSpacing,
-    pub(crate) requests: usize,
-}
-
-impl Asker<'_> {
-    async fn pace(&mut self) {
-        self.spacing.wait_before_request(self.requests).await;
-        self.requests += 1;
-    }
 }
 
 /// Reads one notice: its detail, then each attachment, annotated in place in the detail's
@@ -388,14 +375,13 @@ impl Asker<'_> {
 /// `media_format`, `size_bytes`, `source_url`, `fetched_at_utc`). Returns its Bronze line.
 pub(crate) async fn read_notice(
     contract: &SourceContract,
-    asker: &mut Asker<'_>,
+    asker: &Asker<'_>,
     notice: i64,
     prefix: &ObjectKeyPrefix,
     store: Option<MediaStore<'_>>,
     report: &mut AttachmentReport,
 ) -> anyhow::Result<(ReadOutcome, JsonValue)> {
     let requested_at = Utc::now();
-    asker.pace().await;
     let detail = match asker
         .client
         .fetch_detail(&contract.notice_detail.path, &notice.to_string())
@@ -457,7 +443,7 @@ pub(crate) async fn read_notice(
 
 async fn read_attachment(
     contract: &SourceContract,
-    asker: &mut Asker<'_>,
+    asker: &Asker<'_>,
     file: &mut JsonValue,
     prefix: &ObjectKeyPrefix,
     store: Option<MediaStore<'_>>,
@@ -477,7 +463,6 @@ async fn read_attachment(
         return Ok(StoreOutcome::NoReference);
     };
     file["source_url"] = json!(source_url(&contract.base_url, attachments, &query)?);
-    asker.pace().await;
     let pairs: Vec<(&str, &str)> = query
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
@@ -660,9 +645,6 @@ pub async fn run() -> anyhow::Result<()> {
         base_uri: config.base_uri.clone(),
         user_agent: USER_AGENT.to_owned(),
     })?;
-    let spacing = ProviderRequestSpacing::try_new(
-        Duration::from_millis(contract.request_spacing_ms).max(MIN_REQUEST_SPACING),
-    )?;
     let prefix = attachment_prefix(&contract.attachments)?;
     let started_at = Utc::now();
     let deadline =
@@ -676,12 +658,7 @@ pub async fn run() -> anyhow::Result<()> {
         println!("foundation-job-outcome waiting");
         return Ok(());
     };
-    let mut asker = Asker {
-        client: &client,
-        spacing,
-        requests: 0,
-    };
-    asker.pace().await;
+    let asker = Asker { client: &client };
     let list = client
         .fetch_page(
             &contract.notice_list.path,
@@ -745,7 +722,7 @@ pub async fn run() -> anyhow::Result<()> {
                 stream: stream.as_ref(),
             });
             let (outcome, line) =
-                read_notice(&contract, &mut asker, *notice, &prefix, store, &mut report).await?;
+                read_notice(&contract, &asker, *notice, &prefix, store, &mut report).await?;
             consecutive_failures = if outcome == ReadOutcome::Failed {
                 consecutive_failures + 1
             } else {
@@ -782,7 +759,8 @@ pub async fn run() -> anyhow::Result<()> {
         "owed_this_run": owed.len(),
         "notices": counts,
         "attachments": report,
-        "requests_sent": asker.requests,
+        "requests_sent": client.rate_evidence().requests,
+        "rate": client.rate_evidence(),
         "stopped": stop,
         "objects": objects,
     });

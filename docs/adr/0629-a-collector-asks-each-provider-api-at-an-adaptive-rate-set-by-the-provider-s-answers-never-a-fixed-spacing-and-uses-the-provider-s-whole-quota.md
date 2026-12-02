@@ -111,3 +111,17 @@ data.go.kr 게이트웨이의 오류표(같은 쪽): 22 하루 호출량 초과,
   ILIS 둘·분양공고·법원경매·HUB/V-World 재시도)를 옮기고 `ProviderRequestSpacing` 과 죽은 `provider-rate-policy.v1.json`·
   `provider-rate-controller` 를 지우며 기준 목록을 비운다.
 - **비용.** 0(같은 호출, 기다림만 준다).
+
+---
+
+2026-12-02 개정(W119 PR 2, 코디네이터 결정 B): 속도 부품은 HTTP·I/O 가 없는 크레이트
+`foundation-provider-pace` 하나다 — 들여온 `client_rate_limiter.rs`, `ProviderRate`, 동시 요청의 `InFlight`(tower-resilience-core
+`AimdController`), 모든 재시도가 쓰는 `Backoff`. `outbound-http-infrastructure` 에는 HTTP 답을 그 신호로 읽는 도우미
+(`execute_paced`, `record_response`, `slow_down_of_*`, `quota_fields`)만 남는다. 이로써 응용 계층(법원경매의 묻기)도 기반 계층과 같은
+부품을 쓴다. 법원경매의 차단 대기와 실패 대기는 그 부품의 형식 있는 신호다(`wait_after_block`: 계약의 단계, 속도는 바꾸지 않는다;
+`wait_after_failure`: 공유 `Backoff`). 감정평가서 보기의 CAPTCHA 대기도 차단 대기다. 그래서 지킴이의 기준 목록은 비었다. 나머지 수집기
+(파일·법정동·주소 전자지도·rt.molit·ILIS 둘·분양공고 넷·V-World 본문·RAON 재요청)도 옮겼고, 계약의 `request_spacing_*` 는 모두 없어졌으며,
+`ProviderRequestSpacing` 과 죽은 `provider-rate-policy.v1.json`·`provider-rate-controller` 는 지웠다. 바로잡음: 위 표의 "제3자 정책 해시가
+파일을 고정" 은 틀렸다 — 정책은 `LICENSES/Apache-2.0.txt` 와 `THIRD_PARTY_NOTICES.md` 의 해시를 고정하고, 들여온 파일은 `REUSE.toml`
+주석과 고지가 이름하며, 판을 올릴 때의 차이는 git 이 보인다.
+

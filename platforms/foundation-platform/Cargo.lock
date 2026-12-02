@@ -1658,6 +1658,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "collection-domain",
+ "foundation-provider-pace",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "serde",
@@ -2857,6 +2858,17 @@ dependencies = [
  "uuid",
  "wiremock",
  "zip",
+]
+
+[[package]]
+name = "foundation-provider-pace"
+version = "0.1.0"
+dependencies = [
+ "foundation-workspace-hack",
+ "serde",
+ "tokio",
+ "tower-resilience-core",
+ "tracing",
 ]
 
 [[package]]
@@ -5330,9 +5342,9 @@ dependencies = [
 name = "outbound-http-infrastructure"
 version = "0.1.0"
 dependencies = [
+ "foundation-provider-pace",
  "foundation-workspace-hack",
  "reqwest 0.12.28",
- "serde",
  "thiserror 1.0.69",
  "tokio",
  "tracing",
@@ -7741,6 +7753,16 @@ name = "tower-layer"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "121c2a6cda46980bb0fcd1647ffaf6cd3fc79a013de288782836f6df9c48780e"
+
+[[package]]
+name = "tower-resilience-core"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "306d58a4f3839070b6e3133d5a9479c475d6e8e5264eb10e79307f395383441a"
+dependencies = [
+ "thiserror 2.0.20",
+ "tokio",
+]
 
 [[package]]
 name = "tower-service"

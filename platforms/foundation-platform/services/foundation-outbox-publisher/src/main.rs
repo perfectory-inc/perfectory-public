@@ -158,9 +158,7 @@ mod postgis_parcel_boundary_mirror_national_rebuild;
 mod postgis_parcel_boundary_mirror_rebuild;
 use foundation_publisher_collection::provider_acquisition_import;
 use foundation_publisher_collection::provider_acquisition_plan;
-use foundation_publisher_collection::provider_request_spacing;
 use foundation_publisher_collection::public_data_bronze_lane_orchestrator;
-use foundation_publisher_collection::public_provider_rate_controller;
 use foundation_publisher_core::public_data_control_support;
 mod publish_lakehouse_lineage_event;
 mod publisher_runtime;
@@ -371,7 +369,6 @@ enum Command {
     PromoteAdministrativeBoundaryRuntime,
     PromoteIndustrialComplexBoundaryRuntime,
     PromoteParcelBoundaryRuntime,
-    ProviderRateController,
     CollectR2BillingExport,
     RunPublicDataBronzeCollectionLanes,
     WriteAdministrativeSpatialScopeRegistry,
@@ -906,9 +903,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CheckR2RuntimeTarget => {
             Box::pin(async { bronze_object_storage::live_write_target_preflight() })
         }
-        Command::ProviderRateController => {
-            Box::pin(async { public_provider_rate_controller::run() })
-        }
         Command::CollectR2BillingExport => Box::pin(r2_billing_export_collect::run()),
         Command::RunPublicDataBronzeCollectionLanes => {
             Box::pin(public_data_bronze_lane_orchestrator::run())
@@ -1118,7 +1112,6 @@ where
         }
         Some("promote-parcel-boundary-runtime") => Ok(Command::PromoteParcelBoundaryRuntime),
         Some("check-r2-runtime-target") => Ok(Command::CheckR2RuntimeTarget),
-        Some("provider-rate-controller") => Ok(Command::ProviderRateController),
         Some("collect-r2-billing-export") => Ok(Command::CollectR2BillingExport),
         Some("run-public-data-bronze-collection-lanes") => {
             Ok(Command::RunPublicDataBronzeCollectionLanes)
