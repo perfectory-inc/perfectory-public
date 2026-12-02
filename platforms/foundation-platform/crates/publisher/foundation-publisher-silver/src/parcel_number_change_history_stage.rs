@@ -30,9 +30,23 @@ use crate::{
 
 /// The table this load appends to.
 pub const TABLE: &str = "silver.parcel_number_change_history";
-const CONTRACT: &str = include_str!(
+/// The source contract, embedded: its `silver_load` is the AWS lane's plan.
+pub const CONTRACT: &str = include_str!(
     "../../../../infra/lakehouse/contracts/vworld-parcel-number-change-history.contract.json"
 );
+
+/// The Bronze source the contract names (`bronze_source`, without `bronze/source=`).
+///
+/// # Errors
+/// The contract names none.
+pub fn bronze_slug() -> anyhow::Result<String> {
+    let contract: Value = serde_json::from_str(CONTRACT)?;
+    contract["bronze_source"]
+        .as_str()
+        .and_then(|source| source.strip_prefix("bronze/source="))
+        .map(str::to_owned)
+        .context("the contract names no bronze_source under bronze/source=")
+}
 /// What a row says, as opposed to where in which upload it was read: a row the table holds with
 /// these values is not appended again (root ADR-0318).
 const EVENT_COLUMNS: [&str; 9] = [
@@ -144,6 +158,20 @@ impl HistorySource {
                 "bronze_objects.key_pattern",
             )?)?,
         })
+    }
+
+    /// The file a content-addressed Bronze key names (`<ds_id>-<file_no>`, root ADR-0152).
+    ///
+    /// # Errors
+    /// The key is not a content-addressed key of this source.
+    pub fn content_key_file<'a>(&self, object_key: &'a str) -> anyhow::Result<&'a str> {
+        self.key
+            .captures(object_key)
+            .and_then(|found| found.name("file_key"))
+            .map(|key| key.as_str())
+            .with_context(|| {
+                format!("{object_key:?} is not a content-addressed key of this source")
+            })
     }
 
     /// The SHA-256 a Bronze key of file `file_key` names (root ADR-0152).
@@ -463,35 +491,142 @@ pub fn read_handoff(
         let checksum = text(&item["checksum_sha256"], "checksum_sha256")?;
         let raw = std::fs::read(handoff_dir.join(&local))
             .with_context(|| format!("cannot read {local}"))?;
-        let digest = Sha256::digest(&raw)
-            .iter()
-            .fold(String::new(), |mut hex, byte| {
-                use std::fmt::Write as _;
-                // Writing to a String cannot fail.
-                let _ = write!(hex, "{byte:02x}");
-                hex
-            });
-        ensure!(
-            digest == checksum,
-            "{local} is not the file the handoff checked"
-        );
-        if source.content_key_checksum(&object_key, &file_key)? != checksum {
-            bail!("{object_key} does not name the bytes the handoff holds");
-        }
-        let (member, text_body) = source.read_member(&raw)?;
-        let rows = source.parse_rows(&text_body, collected_on)?;
-        source.check_rows(&rows, &member)?;
         let updated_at = text(&item["updated_at"], "updated_at")?;
-        objects.push(HandoffObject {
-            provider_updated_on: NaiveDate::parse_from_str(&updated_at, "%Y-%m-%d")
-                .with_context(|| format!("updated_at {updated_at:?} is no day"))?,
-            source_snapshot_id: format!("{file_key}@{updated_at}"),
-            object_key,
-            member,
-            rows,
-        });
+        objects.push(checked_object(
+            source,
+            &raw,
+            Checked {
+                local: &local,
+                record: "the handoff",
+                object_key,
+                file_key: &file_key,
+                checksum: &checksum,
+                updated_at: &updated_at,
+                collected_on,
+            },
+        )?);
     }
     Ok(objects)
+}
+
+/// Every object of one plan of `plan-silver-load-objects` (`plan.json` and its fetched files), each
+/// checked against the checksum its content-addressed key names: the lane's input, where the host
+/// read a handoff.
+///
+/// The file key is the key's own (`<ds_id>-<file_no>`), the provider's update day is the ledger
+/// row's (`provider_updated_at`, the inventory date the handoff carried), and the collection day is
+/// the row's `collected_at` as written.
+///
+/// # Errors
+/// The plan is not the planner's JSON, an object's ledger row names no update day, a key is not a
+/// content-addressed key of this source, a file is not the bytes its key names, or a file is
+/// refused by its shape or its bounds.
+pub fn read_plan(source: &HistorySource, plan_dir: &Path) -> anyhow::Result<Vec<HandoffObject>> {
+    let plan: Value = serde_json::from_slice(
+        &std::fs::read(plan_dir.join("plan.json"))
+            .with_context(|| format!("cannot read the plan in {}", plan_dir.display()))?,
+    )?;
+    let text = |value: &Value, what: &str| -> anyhow::Result<String> {
+        value
+            .as_str()
+            .map(str::to_owned)
+            .with_context(|| format!("a planned object names no {what}"))
+    };
+    let mut objects = Vec::new();
+    for item in plan["objects"]
+        .as_array()
+        .context("the plan lists no objects")?
+    {
+        let local = text(&item["local_path"], "local_path")?;
+        ensure!(
+            !local.starts_with('/') && !local.split('/').any(|part| part == ".."),
+            "the local path {local:?} leaves the plan directory"
+        );
+        let object_key = text(&item["object_key"], "object_key")?;
+        let file_key = source.content_key_file(&object_key)?.to_owned();
+        let checksum = source
+            .content_key_checksum(&object_key, &file_key)?
+            .to_owned();
+        let updated_at = text(&item["provider_updated_at"], "provider_updated_at")
+            .with_context(|| format!("the ledger row of {object_key} names no update day"))?;
+        let collected_at = text(&item["collected_at"], "collected_at")?;
+        // The day as written, whatever its offset, as the handoff's `staged_at_utc`.
+        let collected_on =
+            NaiveDate::parse_from_str(collected_at.get(..10).unwrap_or(""), "%Y-%m-%d")
+                .with_context(|| format!("collected_at {collected_at:?} names no day"))?;
+        let raw =
+            std::fs::read(plan_dir.join(&local)).with_context(|| format!("cannot read {local}"))?;
+        objects.push(checked_object(
+            source,
+            &raw,
+            Checked {
+                local: &local,
+                record: "the plan",
+                object_key,
+                file_key: &file_key,
+                checksum: &checksum,
+                updated_at: &updated_at,
+                collected_on,
+            },
+        )?);
+    }
+    Ok(objects)
+}
+
+/// What one file is checked against, and how its errors name it: the file (`local`) and what
+/// recorded it (`record`, the handoff or the plan; the runbook quotes the handoff's wording).
+struct Checked<'a> {
+    local: &'a str,
+    record: &'a str,
+    object_key: String,
+    file_key: &'a str,
+    checksum: &'a str,
+    updated_at: &'a str,
+    collected_on: NaiveDate,
+}
+
+/// `raw` read and checked as the object `checked` names: its bytes are the checksum, the key names
+/// them, and its member and rows are the contract's.
+fn checked_object(
+    source: &HistorySource,
+    raw: &[u8],
+    checked: Checked<'_>,
+) -> anyhow::Result<HandoffObject> {
+    let Checked {
+        local,
+        record,
+        object_key,
+        file_key,
+        checksum,
+        updated_at,
+        collected_on,
+    } = checked;
+    let digest = Sha256::digest(raw)
+        .iter()
+        .fold(String::new(), |mut hex, byte| {
+            use std::fmt::Write as _;
+            // Writing to a String cannot fail.
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        });
+    ensure!(
+        digest == checksum,
+        "{local} is not the file {record} checked"
+    );
+    if source.content_key_checksum(&object_key, file_key)? != checksum {
+        bail!("{object_key} does not name the bytes {record} holds");
+    }
+    let (member, text_body) = source.read_member(raw)?;
+    let rows = source.parse_rows(&text_body, collected_on)?;
+    source.check_rows(&rows, &member)?;
+    Ok(HandoffObject {
+        provider_updated_on: NaiveDate::parse_from_str(updated_at, "%Y-%m-%d")
+            .with_context(|| format!("updated_at {updated_at:?} is no day"))?,
+        source_snapshot_id: format!("{file_key}@{updated_at}"),
+        object_key,
+        member,
+        rows,
+    })
 }
 
 /// `pnch_rows`: the object's rows as the table's columns.

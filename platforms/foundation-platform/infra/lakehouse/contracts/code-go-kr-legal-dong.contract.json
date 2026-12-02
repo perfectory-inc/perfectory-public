@@ -91,5 +91,10 @@
         "projection_sha256": "f5b1b34ed4c451343ec595f648eafb13b73634d8b366f480f75c6ab4721c0361"
       }
     }
+  },
+  "silver_load": {
+    "$comment": "The AWS lane run-legal-dong-code-snapshot-silver (root ADR-0631, ADR-0626 §4; W121 2026-12-02): plan-silver-load-objects lists codegokr__legal_dong_code in the ledger, leaves out the objects reference.legal_dong_code_snapshot records, and fetches the oldest. One object a pass: a pass is one full table, so the size check (check_table_size) still compares it with the snapshot before it at the head the pass commits on. Its day is its ledger row's collected_at in UTC, the day the collector names it by. A table waiting past window_days unloaded fails the run after it is loaded, so the gap is seen: the collector takes one a day.",
+    "window_days": 3,
+    "max_objects": 1
   }
 }
