@@ -1248,3 +1248,78 @@ def test_probe_result_dict_redacts_captured_urls() -> None:
         ],
         "error_message": None,
     }
+
+
+def test_the_vworld_session_goes_to_vworld_only(monkeypatch) -> None:
+    # W125 NV-7: the session cookie rode in extra_headers, which scrapling 0.4.11 sets on the whole
+    # browser context, so every host the RAON page asked got it.
+    seen: dict[str, object] = {}
+
+    class RecordingSession:
+        def __init__(self, **kwargs: object) -> None:
+            seen.update(kwargs)
+
+        def __enter__(self):
+            raise RuntimeError("no browser in this test")
+
+        def __exit__(self, exc_type, exc, tb) -> None:
+            return None
+
+    monkeypatch.setitem(sys.modules, "scrapling.fetchers", SimpleNamespace(DynamicSession=RecordingSession))
+    raon_module.probe_raon_page(
+        download_ds_id="20991231DS99991",
+        file_no="9001",
+        cookie_header="JSESSIONID=synthetic; WMONID=synthetic-2",
+        user_agent="test-agent",
+    )
+    assert seen["extra_headers"] == {"User-Agent": "test-agent"}
+    cookies = seen["cookies"]
+    assert [cookie["name"] for cookie in cookies] == ["JSESSIONID", "WMONID"]
+    assert {(cookie["domain"], cookie["secure"]) for cookie in cookies} == {(".vworld.kr", True)}
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://collector.example.test/raonkhandler.jsp?k00=x",
+        "https://vworld.kr.example.test/raonkhandler.jsp?k00=x",
+        "http://dw.vworld.kr/raonkhandler.jsp?k00=x",
+        "https://127.0.0.1:8090/raonk",
+    ],
+)
+def test_the_session_is_never_replayed_off_vworld(url: str) -> None:
+    candidate = RaonReplayPostCandidate(
+        url=url,
+        post_data="",
+        content_type="application/zip",
+        request_content_type=None,
+        content_disposition=None,
+        content_length=None,
+        status=200,
+        resource_type="document",
+        method="GET",
+    )
+    uploaded_file = RaonUploadedFile(
+        order="1",
+        original_name="download.zip",
+        storage_path="/filestore/synthetic.zip",
+        size_bytes=42,
+        provider_identity="20991231DS99991|9001",
+    )
+    with pytest.raises(ValueError, match="refusing to replay the VWorld session"):
+        build_private_replay_request(
+            candidate,
+            uploaded_file,
+            landing_object_key="landing/provider=vworldkr/job_id=job-001/download.zip",
+            cookie_header="JSESSIONID=synthetic",
+            user_agent=None,
+            referer_url="https://www.vworld.kr/download-page",
+        )
+    with pytest.raises(ValueError, match="refusing to replay the VWorld session"):
+        raon_module._replay_zip_prefix(
+            candidate,
+            cookie_header="JSESSIONID=synthetic",
+            user_agent=None,
+            referer_url="https://www.vworld.kr/download-page",
+            timeout_seconds=1,
+        )
