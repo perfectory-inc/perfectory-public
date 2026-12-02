@@ -118,7 +118,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         parcel = json.loads((PLATFORM / "infra" / "lakehouse" / "contracts" / "vworld-parcel-source-objects.json")
                             .read_text(encoding="utf-8"))["accepted_editions"]
         for name, lane in lanes().items():
-            self.assertTrue(lane["write_prefixes"], f"{name} has no write prefix")
+            # A load lane may write tables only (W121: the lineage stewardship lane); a collector writes objects.
+            if lane.get("started_by") != "inputs":
+                self.assertTrue(lane["write_prefixes"], f"{name} has no write prefix")
             deltas = {f"control/media_index/{table.replace('.', '/')}/"
                       for table in declaration["lanes"].get(name, {}).get("write", [])}
             accepts = {parcel["prefix"]} if name == parcel["writer_lane"] else set()

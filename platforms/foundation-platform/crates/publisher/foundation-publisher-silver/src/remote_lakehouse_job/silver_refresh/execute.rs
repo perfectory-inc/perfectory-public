@@ -24,9 +24,7 @@ use crate::silver_handoff_io::{open_source, InputSource};
 /// What the unit and its script hand this command about the release it runs from.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::remote_lakehouse_job) struct Runtime {
-    /// The admitted release.
-    pub release_root: PathBuf,
-    /// This lane's state directory on the data disk.
+    /// This lane's state directory: the host's data disk, or an AWS run's output directory.
     pub lane_root: PathBuf,
     /// The publisher binary that runs the export.
     pub publisher: PathBuf,

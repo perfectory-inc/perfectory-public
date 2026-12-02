@@ -41,7 +41,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/admitted-writer-runtime.sh" --current
 
 # The lanes' work (staged ZIPs of gigabytes, the handoff) is on the data disk, which
 # the release creates (foundation-release.sh timers); the unit names it in ReadWritePaths.
-export FOUNDATION_PLATFORM_SILVER_REFRESH_STATE_ROOT="${FOUNDATION_PLATFORM_SILVER_REFRESH_STATE_ROOT:-/data/foundation-platform/silver-refresh}"
+export FOUNDATION_PLATFORM_SILVER_REFRESH_OUTPUT_DIR="${FOUNDATION_PLATFORM_SILVER_REFRESH_OUTPUT_DIR:-/data/foundation-platform/silver-refresh}"
 # DuckDB 로 싣는 레인(루트 ADR-0599)의 판 사본·임시 파일·준비 파일은 SSD 에 둔다. /data 는 느린 디스크다.
 export FOUNDATION_PLATFORM_SILVER_REFRESH_DUCKDB_ROOT="${FOUNDATION_PLATFORM_SILVER_REFRESH_DUCKDB_ROOT:-/var/lib/foundation-platform/silver-refresh-duckdb}"
 # The hub exports compose PNUs through the legal-dong pairing's 시군구 projection, which
@@ -58,7 +58,7 @@ fi
 # One lane at a time, whoever started it. Taken without waiting, like the Gold rebuild's lock. A
 # plan only reads, so it does not wait for a running lane.
 if [[ "${PLAN}" == 0 ]]; then
-  lock="${FOUNDATION_PLATFORM_SILVER_REFRESH_STATE_ROOT}/refresh.lock"
+  lock="${FOUNDATION_PLATFORM_SILVER_REFRESH_OUTPUT_DIR}/refresh.lock"
   [[ -e "${lock}" ]] || : >>"${lock}"
   exec 8<"${lock}"
   if ! flock -n 8; then
@@ -99,14 +99,7 @@ if [[ "${PLAN}" == 1 ]]; then
     END { if (check != "") print "foundation-job-check " check }'
   exit
 fi
-# Every line passes through as it comes. The publisher's outcome becomes the job's last line, the
-# one every scheduled job ends with (root ADR-0171): `changed` starts the Gold rebuild. A run that
-# fails prints none, and pipefail keeps its exit status.
-"${PUBLISHER_BIN}" run-silver-refresh | awk '
-  { print; fflush() }
-  /^silver-refresh-outcome / {
-    outcome = ""
-    if ($0 ~ / outcome=changed( |$)/) outcome = "changed"
-    if ($0 ~ / outcome=unchanged( |$)/) outcome = "unchanged"
-  }
-  END { if (outcome != "") print "foundation-job-outcome " outcome }'
+# The publisher ends a run with the line every scheduled job ends with (root ADR-0171), after its
+# `silver-refresh-outcome` line: the same report an AWS lane makes through Dagster Pipes (pipes::outcome).
+# `changed` starts the Gold rebuild. A run that fails prints none, and its exit status is the job's.
+exec "${PUBLISHER_BIN}" run-silver-refresh
