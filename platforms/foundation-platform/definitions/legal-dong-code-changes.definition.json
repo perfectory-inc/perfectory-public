@@ -43,14 +43,15 @@
       "pipeline_graph_edges": [
         "source-code-go-kr-to-reference-legal-dong-code-snapshot"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-28T08:00:00Z",
-      "dagster_stage": "dagster",
-      "started_once_after_deploy": true,
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
+      "started_once_after_deploy": null,
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Its provider publishes on no fixed day (expected_cadence `irregular` in docs/catalog/public-source-endpoint-catalog.v1.json), so a run that finds nothing new is healthy. That it keeps finishing is the done bound."
-      }
+      },
+      "disabled_reason": "Off on the host since its AWS lane (config/aws-platform.contract.json collect.lanes, same id) passed its own checks, ready and collected, on 2026-12-02 (run c55b83f6, 05:46Z); root ADR-0616 §7 as amended that day: the host copy runs until then, with no time window (owner and coordinator 2026-12-02). The AWS lane runs either way. The job moves to aws_jobs, its unit deleted, once a release that lists it off is live (the activation refuses a release that drops an enabled job). Until root PR-B moves them, the host loads that planned from this copy's Bronze ledger rows freeze by design: the legal-dong code tables and the sigungu crosswalk (lineage_stewardship, which also read the host copy's pending-load handoff)."
     }
   ]
 }
