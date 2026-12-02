@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { env } from "@/lib/env";
 import { MAP_EDIT_OVERLAY_UNITS } from "@/lib/map/map-edit-overlay";
-import { PHOTO_RENDITIONS } from "@/lib/media/photo-ladder";
+import { displayWidths, PHOTO_DISPLAY, photoSrcSet } from "@/lib/media/photo-src";
 import { EdgeBuildingProfileSchema } from "./building-edge";
 import { COMPLEX_INDEX_PATH } from "./complexes";
 import { CourtAuctionDocumentSchema } from "./court-auction";
@@ -85,23 +85,40 @@ describe("the web reads what the foundation publishes", () => {
     }
   });
 
-  // Root ADR-0427: the web builds the photo ladder's URLs the collector writes and the edge serves.
-  it("builds the photo rendition ladder the contract names", () => {
-    const ladder = connections.parcel_media.renditions as {
-      ladder: number;
+  // Root ADR-0634: the web builds the photo sizes the contract names, and only the option prefixes the
+  // zone's WAF rule lets through (infra/cdn/photos.tf derives them from the same block).
+  it("builds the photo display sizes the contract names and the edge lets through", () => {
+    const display = connections.parcel_media.display as {
       widths: number[];
-      formats: { format: string }[];
+      fit: string;
+      formats: { format: string; max_width?: number }[];
+      source_formats: string[];
     };
-    expect(PHOTO_RENDITIONS.ladder).toBe(ladder.ladder);
-    expect([...PHOTO_RENDITIONS.widths]).toEqual(ladder.widths);
-    expect([...PHOTO_RENDITIONS.formats]).toEqual(ladder.formats.map((entry) => entry.format));
-    const served = new RegExp(`^(?:${connections.parcel_media.path_pattern})$`);
-    for (const width of PHOTO_RENDITIONS.widths) {
-      for (const format of PHOTO_RENDITIONS.formats) {
-        expect(
-          `media/rendition/ladder=${ladder.ladder}/${"a".repeat(64)}/${width}.${format}`,
-        ).toMatch(served);
+    expect([...PHOTO_DISPLAY.widths]).toEqual(display.widths);
+    expect(PHOTO_DISPLAY.fit).toBe(display.fit);
+    expect(PHOTO_DISPLAY.formats.map((entry) => ({ ...entry }))).toEqual(display.formats);
+    expect([...PHOTO_DISPLAY.source_formats]).toEqual(display.source_formats);
+    const allowed = display.formats.flatMap((entry) =>
+      display.widths
+        .filter((width) => width <= (entry.max_width ?? width))
+        .map(
+          (width) =>
+            `/cdn-cgi/image/width=${width},fit=${display.fit},format=${entry.format}/media/display/sha256/`,
+        ),
+    );
+    const store = { base: "https://catalog.example", prefix: "media" };
+    const sha = "a".repeat(64);
+    for (const media_format of display.source_formats) {
+      for (const entry of PHOTO_DISPLAY.formats) {
+        const set = photoSrcSet(store, { sha256: sha, media_format }, entry.format) ?? "";
+        const urls = set.split(", ").map((item) => new URL(item.split(" ")[0] ?? "").pathname);
+        expect(urls).toHaveLength(displayWidths(entry.format).length);
+        for (const path of urls) {
+          expect(allowed.some((prefix) => path === `${prefix}${sha}.${media_format}`)).toBe(true);
+        }
       }
     }
+    const served = new RegExp(`^(?:${connections.parcel_media.path_pattern})$`);
+    expect(`media/display/sha256/${sha}.jpg`).toMatch(served);
   });
 });

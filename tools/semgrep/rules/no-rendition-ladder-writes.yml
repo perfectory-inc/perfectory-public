@@ -6,8 +6,7 @@
 # larger half of the Onbid lane's daily run (3h13m to 3h28m, ~54 % media), made for every stored
 # photo whether a screen ever showed it, and every size change meant re-rendering all of them.
 #
-# The key builders stay in the shared kernel until the screens stop reading the ladders already in
-# R2 (ADR-0634 §7-8); no other code may call them.
+# The shared kernel's key builders are gone with the screens' ladder reads (ADR-0634 §7-8).
 rules:
   - id: no-rendition-ladder-writes
     languages: [regex]
@@ -18,9 +17,6 @@ rules:
     paths:
       include:
         - /platforms/foundation-platform/**/*.rs
+        - /products/gongzzang/**/*.rs
         - /tools/semgrep/rules/no-rendition-ladder-writes.rs
-      exclude:
-        # The kernel's own definition and its tests, until ADR-0634 §8 deletes them.
-        - /platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs
-        - /platforms/foundation-platform/crates/foundation-shared-kernel/src/lib.rs
     pattern-regex: \brendition_(?:manifest_)?key\s*\(

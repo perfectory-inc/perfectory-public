@@ -70,8 +70,8 @@ function RoundMedia({ t, photos }: { t: Translate; photos: PublicAuctionRound["p
     <>
       <PhotoGrid
         store={parcelMediaStore()}
-        // The ladder is made from the original when it has landed (root ADR-0424), else from the
-        // provider's thumbnail; the caption is the photo's own.
+        // The display sizes are made from the original when it has landed (root ADR-0424), else from
+        // the provider's thumbnail (root ADR-0634); the caption is the photo's own.
         photos={images.map((photo) => {
           const source = photo.original ?? photo;
           return { sha256: source.sha256, media_format: source.media_format, title: photo.title };

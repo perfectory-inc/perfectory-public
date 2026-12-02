@@ -51,28 +51,16 @@ describe("the parcel edge serves content-addressed media", () => {
 		expect(new Uint8Array(await response.arrayBuffer())).toEqual(BYTES);
 	});
 
-	// Root ADR-0427: a photo's rendition ladder lands under its source's hash and is served the same way.
-	it("serves a rendition under its source hash with its stored type", async () => {
+	// Root ADR-0634: no rendition ladder is served any more; a photo's display sizes are made at the edge
+	// from its stored file. A ladder object still in the bucket (until its prefix is deleted) is not served.
+	it("serves no rendition path, even one whose object is still stored", async () => {
 		if (runtime === undefined) throw new Error("Miniflare did not start");
-		const ladder = MEDIA.renditions;
-		const key = `media/rendition/ladder=${ladder.ladder}/${HASH}/${ladder.widths[0]}.avif`;
+		const key = `media/rendition/ladder=1/${HASH}/400.avif`;
 		const bucket = await runtime.getR2Bucket(BINDING);
 		await bucket.put(key, BYTES, {
 			httpMetadata: { contentType: "image/avif" },
 		});
-		const response = await get(key);
-		expect(response.status).toBe(200);
-		expect(response.headers.get("content-type")).toBe("image/avif");
-		expect(response.headers.get("cache-control")).toBe(
-			"public, max-age=31536000, immutable",
-		);
-		expect(
-			(
-				await get(
-					`media/rendition/ladder=${ladder.ladder}/${HASH}/${ladder.widths[0]}.svg`,
-				)
-			).status,
-		).toBe(404);
+		expect((await get(key)).status).toBe(404);
 	});
 
 	// Root ADR-0503: a BMP or TIFF photo is kept as received under received/ and never served; its PNG
@@ -105,9 +93,9 @@ describe("the parcel edge serves content-addressed media", () => {
 	});
 
 	it("404s a hash with no stored object", async () => {
-		expect((await get(`media/display/sha256/${"b".repeat(64)}.jpg`)).status).toBe(
-			404,
-		);
+		expect(
+			(await get(`media/display/sha256/${"b".repeat(64)}.jpg`)).status,
+		).toBe(404);
 	});
 
 	it("405s a write method on a media path", async () => {
@@ -119,9 +107,9 @@ describe("the parcel edge serves content-addressed media", () => {
 	it("does not treat a malformed media path as media — it falls through to a 404", async () => {
 		// A short hash, an unknown extension, and a query string each fail the one hash rule, so they are
 		// not served as a blob; the by-PNU lanes do not match the path either, so the answer is 404.
-		expect((await get(`media/display/sha256/${"a".repeat(63)}.jpg`)).status).toBe(
-			404,
-		);
+		expect(
+			(await get(`media/display/sha256/${"a".repeat(63)}.jpg`)).status,
+		).toBe(404);
 		expect((await get(`media/display/sha256/${HASH}.svg`)).status).toBe(404);
 		expect((await get(`${KEY}?x=1`)).status).toBe(404);
 	});

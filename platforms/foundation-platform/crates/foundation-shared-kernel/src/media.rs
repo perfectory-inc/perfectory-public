@@ -341,46 +341,6 @@ pub fn source_key(
     ))
 }
 
-/// The key of one display rendition of a stored source (root ADR-0427).
-///
-/// `<prefix>/rendition/ladder=<ladder>/<source sha256>/<width>.<ext>`: a rendition is named by its
-/// source and the ladder, not by its own bytes, so a page can name it from the source's hash alone.
-///
-/// # Errors
-/// Returns [`ObjectKeyError`] when the composed key is not a valid object key.
-pub fn rendition_key(
-    prefix: &ObjectKeyPrefix,
-    ladder: u32,
-    source: &Sha256Hex,
-    width: u32,
-    format: MediaFormat,
-) -> Result<ObjectKey, ObjectKeyError> {
-    let prefix = prefix.as_str().trim_end_matches('/');
-    ObjectKey::parse(&format!(
-        "{prefix}/rendition/ladder={ladder}/{}/{width}.{}",
-        source.as_str(),
-        format.extension()
-    ))
-}
-
-/// The key of a source's ladder manifest, written after every rendition (root ADR-0427).
-///
-/// `<prefix>/rendition/ladder=<ladder>/<source sha256>.json`: its presence means the ladder is whole.
-///
-/// # Errors
-/// Returns [`ObjectKeyError`] when the composed key is not a valid object key.
-pub fn rendition_manifest_key(
-    prefix: &ObjectKeyPrefix,
-    ladder: u32,
-    source: &Sha256Hex,
-) -> Result<ObjectKey, ObjectKeyError> {
-    let prefix = prefix.as_str().trim_end_matches('/');
-    ObjectKey::parse(&format!(
-        "{prefix}/rendition/ladder={ladder}/{}.json",
-        source.as_str()
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::{contains, content_addressed_key, MediaFormat, Sha256Hex};
@@ -460,18 +420,10 @@ mod tests {
     }
 
     #[test]
-    fn names_a_rendition_by_its_source_and_version() -> Result<(), Box<dyn std::error::Error>> {
+    fn names_a_document_by_its_hash() -> Result<(), Box<dyn std::error::Error>> {
         let prefix = ObjectKeyPrefix::parse("media")?;
         let source = Sha256Hex::of(b"source");
         assert_eq!(source, Sha256Hex::parse(source.as_str())?);
-        assert_eq!(
-            super::rendition_key(&prefix, 1, &source, 400, MediaFormat::Avif)?.as_str(),
-            format!("media/rendition/ladder=1/{}/400.avif", source.as_str())
-        );
-        assert_eq!(
-            super::rendition_manifest_key(&prefix, 1, &source)?.as_str(),
-            format!("media/rendition/ladder=1/{}.json", source.as_str())
-        );
         assert_eq!(
             super::document_key(&prefix, &source)?.as_str(),
             format!("media/document/sha256/{}.pdf", source.as_str())

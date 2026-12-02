@@ -1,4 +1,4 @@
-import type { MediaStore } from "@/lib/media/photo-ladder";
+import type { MediaStore } from "@/lib/media/photo-src";
 import { API } from "@/lib/routes";
 
 type ListingPhotoRef = {
@@ -11,14 +11,11 @@ export function listingPhotoImageSrc(listingId: string, photo: ListingPhotoRef):
 }
 
 /**
- * A listing photo is private (a draft listing's photos are its owner's), so its stored file and its
- * display ladder (root ADR-0427) are reached through the photo's own authorized route: the file
- * itself, or `?rendition=<width>.<format>` for one rung. Each redirects to a short-lived signed URL.
+ * A listing photo is private (a draft listing's photos are its owner's), so its stored file is reached
+ * through the photo's own authorized route, which redirects to a short-lived signed URL. The edge makes
+ * display sizes of public stores only (root ADR-0634 §6), so a listing photo is shown as stored.
  */
 export function listingPhotoStore(listingId: string, photo: ListingPhotoRef): MediaStore {
   const route = listingPhotoImageSrc(listingId, photo);
-  return {
-    file: () => route,
-    rung: (_source, width, format) => `${route}?rendition=${width}.${format}`,
-  };
+  return { file: () => route };
 }

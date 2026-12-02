@@ -78,7 +78,7 @@ function ItemList({ t, items }: { t: Translate; items: Item[] }) {
           </div>
           <Rows rows={rows} />
           {detail && <RoundDetail t={t} detail={detail} />}
-          {/* 경매 photos are in the 공매 store, each with its ladder (root ADR-0384, ADR-0427 §7). */}
+          {/* 경매 photos are in the 공매 store, resized at the edge the same way (root ADR-0384, ADR-0634). */}
           {photos && (
             <PhotoGrid
               store={parcelMediaStore()}

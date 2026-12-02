@@ -1,12 +1,11 @@
-//! 사진 형식과 내용주소 키 (root ADR-0427, ADR-0298).
+//! 사진 형식과 내용주소 키 (root ADR-0298, ADR-0634).
 //!
-//! 공짱의 모든 사진은 바이트의 sha256 으로 한 번 저장되고(`<prefix>/sha256/<hex>.<ext>`), 그 옆에
-//! 원본에서 만든 표시 사다리(`<prefix>/renditions/<version>/<hex>/<width>.<ext>`, 다 쓰면 마지막에
-//! `<prefix>/renditions/<version>/<hex>.json`)가 있다. 공매·경매와 같은 키 규칙·형식 판정이다.
+//! 공짱의 모든 사진은 바이트의 sha256 으로 한 번 저장된다(`<prefix>/sha256/<hex>.<ext>`). 표시 크기는
+//! 만들어 두지 않는다: 공개 저장소의 사진은 볼 때 엣지에서 원본으로부터 만들고(root ADR-0634),
+//! 비공개인 매물 사진은 저장된 파일 그대로 보인다. 공매·경매와 같은 키 규칙·형식 판정이다.
 //!
-//! 영역 간 Cargo path 의존은 금지(AGENTS.md)라 foundation `foundation-shared-kernel` `media.rs` 와
-//! `config/r2-connections.contract.json` `parcel_media.renditions` 의 사본이고, 시험
-//! (`tests/media_mirrors_foundation.rs`)이 그 둘과 같은지 본다.
+//! 영역 간 Cargo path 의존은 금지(AGENTS.md)라 foundation `foundation-shared-kernel` `media.rs` 의
+//! 사본이고, 시험(`tests/media_mirrors_foundation.rs`)이 그것과 같은지 본다.
 
 use std::fmt;
 
@@ -15,13 +14,6 @@ use thiserror::Error;
 
 /// 매물 사진이 쓰는 내용주소 저장소의 키 접두사 (공짱 R2 버킷 안).
 pub const LISTING_PHOTO_MEDIA_PREFIX: &str = "media/listing-photo";
-
-/// 표시 사다리: version·긴 변·형식 (foundation `parcel_media.renditions` 의 사본).
-pub const RENDITION_VERSION: &str = "r1";
-/// 사다리 단계의 긴 변(px).
-pub const RENDITION_WIDTHS: [u32; 3] = [400, 960, 1920];
-/// 사다리 형식, 순서대로.
-pub const RENDITION_FORMATS: [MediaFormat; 2] = [MediaFormat::Avif, MediaFormat::Webp];
 
 /// 앞 바이트로 판정한 미디어 형식.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
@@ -194,39 +186,9 @@ pub fn content_addressed_key(prefix: &str, hash: &Sha256Hex, format: MediaFormat
     )
 }
 
-/// 사다리 한 단계의 키 `<prefix>/renditions/<version>/<source hex>/<width>.<ext>`.
-#[must_use]
-pub fn rendition_key(
-    prefix: &str,
-    version: &str,
-    source: &Sha256Hex,
-    width: u32,
-    format: MediaFormat,
-) -> String {
-    format!(
-        "{}/renditions/{version}/{}/{width}.{}",
-        prefix.trim_end_matches('/'),
-        source.as_str(),
-        format.extension()
-    )
-}
-
-/// 사다리 manifest 키 `<prefix>/renditions/<version>/<source hex>.json` — 있으면 사다리가 다 있다.
-#[must_use]
-pub fn rendition_manifest_key(prefix: &str, version: &str, source: &Sha256Hex) -> String {
-    format!(
-        "{}/renditions/{version}/{}.json",
-        prefix.trim_end_matches('/'),
-        source.as_str()
-    )
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        content_addressed_key, rendition_key, rendition_manifest_key, MediaFormat, Sha256Hex,
-        LISTING_PHOTO_MEDIA_PREFIX,
-    };
+    use super::{content_addressed_key, MediaFormat, Sha256Hex, LISTING_PHOTO_MEDIA_PREFIX};
 
     #[test]
     fn sniffs_and_round_trips_every_format() {
@@ -253,20 +215,12 @@ mod tests {
     }
 
     #[test]
-    fn names_the_original_and_its_ladder_by_the_hash() -> Result<(), super::Sha256HexError> {
+    fn names_the_original_by_the_hash() -> Result<(), super::Sha256HexError> {
         let hash = Sha256Hex::parse(&"0123456789abcdef".repeat(4))?;
         let h = hash.as_str().to_owned();
         assert_eq!(
             content_addressed_key(LISTING_PHOTO_MEDIA_PREFIX, &hash, MediaFormat::Jpeg),
             format!("media/listing-photo/sha256/{h}.jpg")
-        );
-        assert_eq!(
-            rendition_key("media/listing-photo/", "r1", &hash, 400, MediaFormat::Avif),
-            format!("media/listing-photo/renditions/r1/{h}/400.avif")
-        );
-        assert_eq!(
-            rendition_manifest_key(LISTING_PHOTO_MEDIA_PREFIX, "r1", &hash),
-            format!("media/listing-photo/renditions/r1/{h}.json")
         );
         assert!(Sha256Hex::parse(&"A".repeat(64)).is_err());
         assert!(Sha256Hex::parse(&"a".repeat(63)).is_err());

@@ -72,9 +72,9 @@ describe("public auction gallery", () => {
     // and the untitled one falls back to the generic label.
     const images = screen.getAllByRole("img");
     expect(images.map((img) => img.getAttribute("alt"))).toEqual(["정면 사진", "공매 물건 사진"]);
-    // Root ADR-0427: the tile shows our ladder's smallest JPEG, not the stored file.
+    // Root ADR-0634: the tile shows the edge's smallest WebP of the stored file, not the file itself.
     expect(screen.getByRole("img", { name: "정면 사진" }).getAttribute("src")).toBe(
-      `https://catalog.perfectory.io/media/rendition/ladder=1/${sha("a")}/400.webp`,
+      `https://catalog.perfectory.io/cdn-cgi/image/width=400,fit=scale-down,format=webp/media/display/sha256/${sha("a")}.jpg`,
     );
 
     // Appraisals are links: titled one keeps its title, the untitled one uses the fallback label.
@@ -88,8 +88,9 @@ describe("public auction gallery", () => {
     );
   });
 
-  // Root ADR-0427: the ladder is made from the original (root ADR-0424) and only a click asks for it.
-  it("shows a photo from the original's ladder in AVIF and WebP and links to the original", () => {
+  // Root ADR-0634: the display sizes are made from the original (root ADR-0424) at the edge, and only a
+  // click asks for the original itself.
+  it("shows a photo at the edge's sizes of the original in AVIF and WebP and links to the original", () => {
     renderCard([
       {
         cltr_mng_no: "X-0001",
@@ -108,23 +109,24 @@ describe("public auction gallery", () => {
         ],
       },
     ]);
-    const ladder = `https://catalog.perfectory.io/media/rendition/ladder=1/${sha("e")}`;
-    const set = (format: string) =>
-      [400, 960, 1920].map((width) => `${ladder}/${width}.${format} ${width}w`).join(", ");
+    const sized = (width: number, format: string) =>
+      `https://catalog.perfectory.io/cdn-cgi/image/width=${width},fit=scale-down,format=${format}/media/display/sha256/${sha("e")}.jpg`;
+    const set = (format: string, widths: number[]) =>
+      widths.map((width) => `${sized(width, format)} ${width}w`).join(", ");
     const image = screen.getByRole("img", { name: "정면 사진" });
-    expect(image.getAttribute("src")).toBe(`${ladder}/400.webp`);
-    expect(image.getAttribute("srcset")).toBe(set("webp"));
+    expect(image.getAttribute("src")).toBe(sized(400, "webp"));
+    expect(image.getAttribute("srcset")).toBe(set("webp", [400, 960, 1920]));
     expect(image.getAttribute("loading")).toBe("lazy");
     const sources = Array.from(image.parentElement?.querySelectorAll("source") ?? []);
     expect(
       sources.map((source) => [source.getAttribute("type"), source.getAttribute("srcset")]),
-    ).toEqual([["image/avif", set("avif")]]);
+    ).toEqual([["image/avif", set("avif", [400, 960])]]);
     expect(screen.getByRole("link", { name: "정면 사진" }).getAttribute("href")).toBe(
       `https://catalog.perfectory.io/media/display/sha256/${sha("e")}.jpg`,
     );
   });
 
-  it("shows the stored file itself while the photo has no ladder yet", () => {
+  it("shows the stored file itself when the edge cannot make a size of it", () => {
     renderCard([
       {
         cltr_mng_no: "X-0001",
