@@ -136,6 +136,58 @@ async fn tick_publishes_pending_catalog_rows_and_marks_published_at() -> TestRes
     Ok(())
 }
 
+// Root ADR-0636 §2: a worker that holds an event type never claims it; the others are delivered.
+#[tokio::test]
+#[ignore = "requires local docker stack"]
+async fn tick_leaves_held_event_types_pending_and_delivers_the_rest() -> TestResult {
+    let _guard = TEST_LOCK.lock().await;
+    let pool = pool().await?;
+    cleanup_test_rows(&pool).await?;
+    let (held, delivered) = (Uuid::new_v4(), Uuid::new_v4());
+    for (event_id, event_type) in [
+        (held, "catalog.test.held.v1"),
+        (delivered, "catalog.test.delivered.v1"),
+    ] {
+        sqlx::query(
+            "INSERT INTO catalog.outbox_event (event_id, type, payload, occurred_at, retry_count)
+             VALUES ($1, $2, $3, '1970-01-01 00:00:00+00', 0)",
+        )
+        .bind(event_id)
+        .bind(event_type)
+        .bind(json!({ "type": event_type }))
+        .execute(&pool)
+        .await?;
+    }
+    let config = PublisherConfig {
+        held_event_types: vec!["catalog.test.held.v1".to_owned()],
+        ..PublisherConfig::default()
+    };
+    OutboxWorker::new(
+        pool.clone(),
+        Arc::new(foundation_outbox::LoggingBroadcaster),
+        config,
+        OutboxScope::Catalog,
+    )
+    .tick()
+    .await?;
+
+    for (event_id, published) in [(held, false), (delivered, true)] {
+        let (published_at, lease_owner): (Option<chrono::DateTime<chrono::Utc>>, Option<Uuid>) =
+            sqlx::query_as(
+                "SELECT published_at, lease_owner FROM catalog.outbox_event WHERE event_id = $1",
+            )
+            .bind(event_id)
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(published_at.is_some(), published);
+        if !published {
+            assert!(lease_owner.is_none(), "a held event is never claimed");
+        }
+    }
+    cleanup_test_rows(&pool).await?;
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires local docker stack and local_vector_tile_manifest seed"]
 async fn tick_publishes_active_vector_tile_manifest_pointer_from_catalog_outbox() -> TestResult {

@@ -242,6 +242,11 @@
     "size": {"cpu": 256, "memory": 512},
     "reason": "Root ADR-0632: Iceberg's own maintenance of the Lakekeeper catalog's tables. Its assets are the AWS code location's (orchestration/dagster/aws/maintenance.py); a run is the location's own small task (`size`), with the role <tags.project>-<role> under ecs.run_role_path, and it starts one ECS task of the task definition `spark_family` through Dagster Pipes (dagster_aws.pipes.PipesECSClient, root ADR-0632 §1): the stock Spark image with Iceberg's runtime (orchestration/dagster/Dockerfile.maintenance, the release's `maintenance_image`). That task's execution role, <tags.project>-<spark_execution_role>, is the one reader of the catalog client slot of the principal `principal` (infra/aws-lakekeeper identity.tf), which holds `write` on every declared table (the reconciler grants it as it grants a lane), and it injects the client into the container. No code server of its own: a second always-on location cost about 12 USD a month for a job of minutes a day (owner, 2026-12-02). What it does and when is infra/lakehouse/contracts/lakehouse-maintenance.contract.json `aws`."
   },
+  "outbox": {
+    "role": "outbox-relay",
+    "size": "small",
+    "reason": "Root ADR-0636: the relay of the foundation database's catalog outbox (catalog.outbox_event) on AWS, an asset of the AWS code location downstream of every collector here, started when one's data version changes (a collector's Bronze write adds its collection.raw_written rows in the same transaction). Its run runs the publisher's publish-outbox-once with no object storage, so the events whose delivery writes objects stay pending and visible until the manifest is an asset (§3). Its role, under the run path, reads the database role's secret and nothing else; size is a collect size class."
+  },
   "collect": {
     "credential_ttl_seconds": 3600,
     "state_prefix": "collector-state/",

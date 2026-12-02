@@ -58,6 +58,7 @@ import alerts  # noqa: E402
 import collect_lane  # noqa: E402
 import contract_rules  # noqa: E402
 import maintenance  # noqa: E402
+import outbox  # noqa: E402
 import source_read_checks  # noqa: E402
 
 GROUP = "collect"
@@ -85,12 +86,18 @@ def start_condition(lane):
     has not run yet must not stop the load of the others' objects; a new or missing asset starts on its own (HANDLED).
     A load's trigger is its inputs' data version change (INPUTS_CHANGED). A collector's trigger is its source's beat
     instead: at the beat, kept until it is handled, only when no run of the lane is in progress."""
-    condition = AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
     if collect_lane.started_by_inputs(lane):
-        return condition.replace("any_deps_updated", INPUTS_CHANGED).with_label("inputs_changed")
+        return inputs_changed()
+    condition = AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
     cron, timezone = collect_lane.beat(lane)
     return condition.replace("any_deps_updated", AutomationCondition.cron_tick_passed(cron, cron_timezone=timezone)
                              ).with_label("beat")
+
+
+def inputs_changed():
+    """A load's condition (start_condition), and the outbox relay's (outbox.py)."""
+    return (AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
+            .replace("any_deps_updated", INPUTS_CHANGED).with_label("inputs_changed"))
 
 
 def asset_key(job_id):
@@ -360,7 +367,10 @@ def definitions():
     # Root ADR-0632: each Lakekeeper table a lane here materializes is maintained the day it changed.
     tables = sorted({".".join(key.path[1:]) for job_id, lane in lanes.items()
                      for key in lane_keys(job_id, lane, declaration) if key.path[0] == "iceberg"})
-    return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables))
+    # Root ADR-0636: the catalog outbox is delivered after a collector here wrote (its raw_written rows).
+    relay = outbox.definitions([asset_key(job_id) for job_id, lane in sorted(lanes.items())
+                                if not collect_lane.started_by_inputs(lane)], inputs_changed(), platform)
+    return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables), relay)
 
 
 defs = definitions()
