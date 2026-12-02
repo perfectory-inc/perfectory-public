@@ -852,26 +852,21 @@ async fn run_specs(
     Ok((result, stop, report))
 }
 
-/// Collects one run into Bronze.
-///
-/// # Errors
-/// Returns an error when the configuration is invalid, a Bronze commit fails, the manifest cannot
-/// be written, or the run got no answer at all (no progress: the unit's failure is the alert).
-/// The rows of `named` (one of the collector's frontier tables, `contract`'s) at its head, as the snapshot scan
-/// renders them (root ADR-0289: the frontier is the lakehouse's last reads). On the Lakekeeper catalog (the AWS
-/// lane, root ADR-0624) `DuckDB` reads them with the lane's client, rendered as the scan would
-/// (`scan_shaped_select`); elsewhere the scan. A table with no snapshot yet holds no row there; on the
-/// Lakekeeper catalog the run has already waited for it ([`waiting_on_lakekeeper`]), so it is refused.
+/// The rows of `named` (one of the collector's frontier tables, `contract`'s) at its head (root ADR-0289:
+/// the frontier is the lakehouse's last reads), read by the publisher's `DuckDB` (root ADR-0559 §1) and
+/// rendered as the collector's readers take them (`scan_shaped_select`). The head is resolved from the
+/// catalog in the same run, so the head keeps the snapshot it reads. On the current catalog `DuckDB` reads
+/// with the read-only token and key pair, and a table with no snapshot yet holds no row (a first run); on
+/// the Lakekeeper catalog (the AWS lane, root ADR-0624) it reads with the lane's client, and the run has
+/// already waited for every table to hold one ([`waiting_on_lakekeeper`]), so an empty one is refused.
 pub(crate) async fn head_rows(
     named: &str,
     contract: &lakehouse_domain::LakehouseTableContract,
     section: &str,
 ) -> anyhow::Result<Vec<serde_json::Map<String, serde_json::Value>>> {
-    use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
     use foundation_publisher_silver::duckdb_parquet_stage::{
         scan_shaped_select, table_at, DuckDbParquetStage, LakehouseRead,
     };
-    use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 
     anyhow::ensure!(
         named == contract.table_name,
@@ -880,42 +875,31 @@ pub(crate) async fn head_rows(
     );
     let settings =
         foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()?;
-    if settings.client.is_some() {
-        let catalog = settings.rest_catalog().await?;
-        let head = catalog
-            .load_current_snapshot_manifest_list(named)
-            .await
-            .with_context(|| format!("failed to resolve {named}"))?
-            .with_context(|| format!("{named} holds no snapshot, though the run waited for it"))?;
-        let stage = DuckDbParquetStage::open_reading_lakehouse(
-            &std::env::temp_dir(),
-            &LakehouseRead::from_env()?,
-        )?;
-        return stage
-            .json_rows(&scan_shaped_select(
-                contract,
-                &table_at(named, head.snapshot_id)?,
-            )?)?
-            .iter()
-            .map(|row| Ok(serde_json::from_str(row)?))
-            .collect();
-    }
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::reader_from_env()
-            .context("failed to configure the Iceberg catalog")?,
-    )
-    .context("failed to build the Iceberg catalog client")?;
-    let Some(snapshot) = catalog
+    let Some(head) = settings
+        .rest_catalog()
+        .await?
         .load_current_snapshot_manifest_list(named)
         .await
         .with_context(|| format!("failed to resolve {named}"))?
     else {
+        anyhow::ensure!(
+            settings.client.is_none(),
+            "{named} holds no snapshot, though the run waited for it"
+        );
         return Ok(Vec::new());
     };
-    let lakehouse = LakehouseObjectReader::from_env()?;
-    Ok(scan_snapshot_rows(contract, &lakehouse, &snapshot)
-        .await?
-        .rows)
+    let stage = DuckDbParquetStage::open_reading_lakehouse(
+        &std::env::temp_dir(),
+        &LakehouseRead::from_env()?,
+    )?;
+    stage
+        .json_rows(&scan_shaped_select(
+            contract,
+            &table_at(named, head.snapshot_id)?,
+        )?)?
+        .iter()
+        .map(|row| Ok(serde_json::from_str(row)?))
+        .collect()
 }
 
 /// On the Lakekeeper catalog (the AWS lane, root ADR-0624 A1), the first frontier table that holds no snapshot
@@ -949,6 +933,11 @@ async fn waiting_on_lakekeeper(contract: &SourceContract) -> anyhow::Result<Opti
     Ok(None)
 }
 
+/// Collects one run into Bronze.
+///
+/// # Errors
+/// Returns an error when the configuration is invalid, a Bronze commit fails, the manifest cannot
+/// be written, or the run got no answer at all (no progress: the unit's failure is the alert).
 pub async fn run() -> anyhow::Result<()> {
     let contract = source_contract()?;
     let config = Config::from_env(&contract)?;

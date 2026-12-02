@@ -267,11 +267,11 @@ pub fn table_at(table: &str, snapshot: i64) -> anyhow::Result<String> {
 
 /// `SELECT` of every column of `contract` from `relation`, each as the snapshot scan renders it.
 ///
-/// The scan (`lakehouse_snapshot_scan`) hands on a date as `YYYY-MM-DD`, an instant as
+/// The publisher's hand-written snapshot scan handed on a date as `YYYY-MM-DD`, an instant as
 /// `YYYY-MM-DDTHH:MM:SSZ` and a decimal as its exact text; other values as `DuckDB` gives them. A
-/// reader that took the scan's rows takes these unchanged: a collector reading its frontier through
-/// `DuckDB` on the Lakekeeper catalog (root ADR-0624), where the scan has no catalog token to load
-/// with. An instant is read as its microseconds: no time zone database is loaded in the stage.
+/// reader written against the scan's rows takes these unchanged, so moving it to `DuckDB` (root
+/// ADR-0559 §1) changes no parsing: the court auction collector's frontier reads, on either catalog.
+/// An instant is read as its microseconds: no time zone database is loaded in the stage.
 ///
 /// # Errors
 /// A column name that is not a plain lower-case name.
