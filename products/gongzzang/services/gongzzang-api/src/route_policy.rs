@@ -49,12 +49,12 @@ impl RoutePolicies {
         }
     }
 
-    /// The declared policy for the route axum matched, or the refusal to send instead.
+    /// The declared policy for the route axum matched.
     ///
     /// # Errors
     ///
-    /// Returns the response to send when the route or the method is not declared.
-    pub fn for_request<B>(&self, req: &Request<B>) -> Result<&BackendRoutePolicy, Response> {
+    /// [`RouteRefusal`] when the route or the method is not declared; send its response.
+    pub fn for_request<B>(&self, req: &Request<B>) -> Result<&BackendRoutePolicy, RouteRefusal> {
         let Some(template) = req
             .extensions()
             .get::<MatchedPath>()
@@ -69,7 +69,37 @@ impl RoutePolicies {
         declared
             .iter()
             .find(|policy| policy.method == method)
-            .ok_or_else(method_not_declared)
+            .ok_or(RouteRefusal::MethodNotDeclared)
+    }
+}
+
+/// Why a request has no declared policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RouteRefusal {
+    /// The route axum matched is not in the registry: refused with 500.
+    RouteNotDeclared,
+    /// The route is declared, this method is not: 405.
+    MethodNotDeclared,
+}
+
+impl IntoResponse for RouteRefusal {
+    fn into_response(self) -> Response {
+        match self {
+            Self::RouteNotDeclared => problem(
+                "backend/route-not-declared",
+                "이 경로는 아직 열려 있지 않아요",
+                StatusCode::INTERNAL_SERVER_ERROR,
+                None,
+            )
+            .into_response(),
+            Self::MethodNotDeclared => problem(
+                "backend/method-not-allowed",
+                "허용되지 않는 요청 방식이에요",
+                StatusCode::METHOD_NOT_ALLOWED,
+                None,
+            )
+            .into_response(),
+        }
     }
 }
 
@@ -81,28 +111,12 @@ fn declared_method(method: &Method) -> &str {
     }
 }
 
-fn undeclared_route(route: &str) -> Response {
+fn undeclared_route(route: &str) -> RouteRefusal {
     tracing::error!(
         route,
         "mounted route is missing from the traffic/auth policy registry; refusing"
     );
-    problem(
-        "backend/route-not-declared",
-        "이 경로는 아직 열려 있지 않아요",
-        StatusCode::INTERNAL_SERVER_ERROR,
-        None,
-    )
-    .into_response()
-}
-
-fn method_not_declared() -> Response {
-    problem(
-        "backend/method-not-allowed",
-        "허용되지 않는 요청 방식이에요",
-        StatusCode::METHOD_NOT_ALLOWED,
-        None,
-    )
-    .into_response()
+    RouteRefusal::RouteNotDeclared
 }
 
 #[cfg(test)]
@@ -166,7 +180,7 @@ mod tests {
                     .insert("x-policy-route", path.parse().unwrap());
                 response
             }
-            Err(refusal) => refusal,
+            Err(refusal) => refusal.into_response(),
         }
     }
 

@@ -159,7 +159,7 @@ pub async fn enforce_backend_rate_limit(
 ) -> Response {
     let rule = match state.routes.for_request(&req) {
         Ok(policy) => policy.rate,
-        Err(refusal) => return refusal,
+        Err(refusal) => return refusal.into_response(),
     };
     let Some(rule) = rule else {
         return next.run(req).await;

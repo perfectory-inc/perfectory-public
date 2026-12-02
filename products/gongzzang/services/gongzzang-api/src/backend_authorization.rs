@@ -27,7 +27,7 @@ pub async fn enforce_backend_roles(
 ) -> Response {
     let required_roles = match state.routes.for_request(&req) {
         Ok(policy) => policy.required_roles,
-        Err(refusal) => return refusal,
+        Err(refusal) => return refusal.into_response(),
     };
     if required_roles.is_empty() {
         return next.run(req).await;

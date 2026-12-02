@@ -3,7 +3,7 @@
 //! The rate limiter (`backend_rate_limit`) and the audit context (`http::mutation_ctx`) both read
 //! the address here. The source is whatever the front door in front of this API writes, chosen
 //! by `CLIENT_IP_SOURCE` and read by `axum-client-ip` 1.3: `CfConnectingIp` behind Cloudflare,
-//! `CloudFrontViewerAddress` behind CloudFront, `RightmostXForwardedFor` behind one known proxy,
+//! `CloudFrontViewerAddress` behind the AWS CDN, `RightmostXForwardedFor` behind one known proxy,
 //! `ConnectInfo` with nothing in front (<https://docs.rs/axum-client-ip/1.3.1>). Every source it
 //! offers is written by the proxy, or is the rightmost `X-Forwarded-For` entry the nearest proxy
 //! appended; none is the caller's own text. The crate's v1 "removed `InsecureClientIp` and
