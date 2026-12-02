@@ -66,38 +66,42 @@ fn the_contract_states_no_spacing_and_no_bound_of_our_own() -> anyhow::Result<()
 fn the_gateway_s_volume_answers_slow_down_or_stop_for_the_day() -> anyhow::Result<()> {
     let per_second = json!({"header": {"resultCode": "23", "resultMsg": "LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR"}}).to_string();
     assert_eq!(
-        super::gateway_throttle(200, None, &per_second),
+        super::gateway_throttle(200, &per_second),
         Some(SlowDown::ProviderCode("23".to_owned()))
     );
     let timeout = json!({"response": {"header": {"resultCode": "05"}}}).to_string();
     assert_eq!(
-        super::gateway_throttle(200, None, &timeout),
+        super::gateway_throttle(200, &timeout),
         Some(SlowDown::ProviderCode("05".to_owned()))
     );
     assert_eq!(
-        super::gateway_throttle(503, None, ""),
+        super::gateway_throttle(503, ""),
         Some(SlowDown::ServiceUnavailable)
     );
-    // HTTP 429 is the day's quota unless the rate-limit fields say calls are left.
+    // HTTP 429 is the day's quota only when it says so; any other 429 slows down, whatever the
+    // rate-limit fields say (2026-12-02: `limit 35, remaining 0` was a window, not the day).
     assert_eq!(
-        super::gateway_throttle(429, None, "API token quota exceeded"),
+        super::gateway_throttle(429, "API token quota exceeded"),
         None
     );
-    assert_eq!(super::gateway_throttle(429, Some(0), ""), None);
     assert_eq!(
-        super::gateway_throttle(429, Some(120), ""),
+        super::gateway_throttle(429, ""),
+        Some(SlowDown::TooManyRequests)
+    );
+    assert_eq!(
+        super::gateway_throttle(429, "API rate limit exceeded"),
         Some(SlowDown::TooManyRequests)
     );
     let quota_xml = "<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR</returnAuthMsg><returnReasonCode>22</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>";
-    assert_eq!(super::gateway_throttle(200, None, quota_xml), None);
+    assert_eq!(super::gateway_throttle(200, quota_xml), None);
     let quota_named_only = "<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR</returnAuthMsg></cmmMsgHeader></OpenAPI_ServiceResponse>";
     assert_eq!(
-        super::gateway_throttle(200, None, quota_named_only),
+        super::gateway_throttle(200, quota_named_only),
         Some(SlowDown::ProviderCode("23".to_owned()))
     );
     // Data is never read as the gateway's code: a 00 answer whose rows hold an error name is rows.
     let rows_naming_codes = json!({"header": {"resultCode": "00"}, "body": {"items": {"item": [{"cltrNm": "LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR"}]}, "totalCount": 1}}).to_string();
-    assert_eq!(super::gateway_throttle(200, None, &rows_naming_codes), None);
+    assert_eq!(super::gateway_throttle(200, &rows_naming_codes), None);
     assert!(matches!(
         read_answer(&source_contract()?.result_codes, 200, &rows_naming_codes),
         Ok(Answer::Rows { .. })
@@ -105,7 +109,7 @@ fn the_gateway_s_volume_answers_slow_down_or_stop_for_the_day() -> anyhow::Resul
     // A blocked address (29) is neither: it fails the run, it never slows down to try again later.
     let blocked = json!({"header": {"resultCode": "29", "resultMsg": "BLACKLIST_IP_ACCESS_ERROR"}})
         .to_string();
-    assert_eq!(super::gateway_throttle(200, None, &blocked), None);
+    assert_eq!(super::gateway_throttle(200, &blocked), None);
     Ok(())
 }
 
