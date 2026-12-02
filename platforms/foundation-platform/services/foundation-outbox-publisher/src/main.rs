@@ -59,6 +59,7 @@ mod building_register_unit_area_silver_export;
 mod building_register_unit_silver_export;
 mod canonical_release_proof;
 mod code_go_kr_legal_dong_collect;
+mod compare_real_transaction_sources;
 mod complex_catalog_current;
 #[cfg(unix)]
 mod courtauction_go_kr_collect;
@@ -220,6 +221,7 @@ enum Command {
     CollectCodeGoKrLegalDong,
     CollectDataGoKrOnbid,
     CollectDataGoKrRtms,
+    CompareRealTransactionSources,
     CollectVWorldParcelEdition,
     CollectBuildingHubBulk,
     LoadDataGoKrOnbidSilver,
@@ -554,6 +556,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CollectCodeGoKrLegalDong => Box::pin(code_go_kr_legal_dong_collect::run()),
         Command::CollectDataGoKrOnbid => Box::pin(data_go_kr_onbid_collect::run()),
         Command::CollectDataGoKrRtms => Box::pin(data_go_kr_rtms_collect::run()),
+        Command::CompareRealTransactionSources => Box::pin(compare_real_transaction_sources::run()),
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),
         Command::CollectBuildingHubBulk => Box::pin(building_hub_bulk_collect::run()),
         Command::LoadDataGoKrOnbidSilver => Box::pin(onbid_silver_load::run()),
@@ -1136,6 +1139,7 @@ where
         Some("collect-code-go-kr-legal-dong") => Ok(Command::CollectCodeGoKrLegalDong),
         Some("collect-data-go-kr-onbid") => Ok(Command::CollectDataGoKrOnbid),
         Some("collect-data-go-kr-rtms") => Ok(Command::CollectDataGoKrRtms),
+        Some("compare-real-transaction-sources") => Ok(Command::CompareRealTransactionSources),
         Some("collect-vworld-parcel-edition") => Ok(Command::CollectVWorldParcelEdition),
         Some("collect-building-hub-bulk") => Ok(Command::CollectBuildingHubBulk),
         Some("load-data-go-kr-onbid-silver") => Ok(Command::LoadDataGoKrOnbidSilver),
