@@ -45,7 +45,9 @@ resource "aws_iam_role_policy" "maintenance_spark_execution" {
   policy = data.aws_iam_policy_document.maintenance_spark_execution.json
 }
 
+# Only once the applied release's record names the maintenance image (a release before it gives null).
 resource "aws_ecs_task_definition" "maintenance_spark" {
+  count                    = var.maintenance_image == null ? 0 : 1
   family                   = local.maintenance.spark_family
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"

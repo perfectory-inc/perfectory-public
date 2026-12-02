@@ -137,6 +137,21 @@ class AnApplyTakesOnlyVerifiedImages(unittest.TestCase):
         self.assertEqual(sources[f"oci://{self.images['repository']}@{digest(f'{COMMIT}-dagster')}"], OLDER)
         self.assertEqual(sources[f"oci://{self.images['repository']}@{digest(f'{COMMIT}-runtime')}"], COMMIT)
 
+    def test_a_record_before_the_maintenance_image_leaves_it_null(self):
+        older = record(COMMIT)
+        del older["images"]["maintenance"]
+        self.run_script(Registry({COMMIT: older}), Gh(), COMMIT)
+        written = json.loads(self.out.read_text(encoding="utf-8"))
+        self.assertIsNone(written["maintenance_image"])
+        self.assertTrue(written["dagster_image"].endswith(digest(f"{COMMIT}-code-location")))
+
+    def test_a_record_without_an_image_every_release_has_is_refused(self):
+        broken = record(COMMIT)
+        del broken["images"]["runtime"]
+        with self.assertRaises(SystemExit):
+            self.run_script(Registry({COMMIT: broken}), Gh(), COMMIT)
+        self.assertFalse(self.out.exists())
+
     def test_a_rollback_keeps_the_newer_runtime(self):
         self.run_script(Registry({OLDER: record(OLDER), COMMIT: record(COMMIT)}), Gh(), OLDER, "--runtime-commit", COMMIT)
         written = json.loads(self.out.read_text(encoding="utf-8"))
