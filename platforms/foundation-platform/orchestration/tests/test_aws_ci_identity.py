@@ -16,7 +16,10 @@ infra/aws-ci and the stacks the contract's `ci.stacks` names, as the parser read
 - the contract lists every variable a ci stack declares without a default (the apply gives each one listed);
 - the workflows assume the contract's roles: the plan role in aws-plan.yml's plan job on a pull request, the apply
   role in aws-apply.yml's jobs, one per stack CI applies (and one that plans the CI identity), each in the
-  contract's environment, its own concurrency group, and a timeout below the apply role's session.
+  contract's environment, its own concurrency group, and a timeout below the apply role's session;
+- the Lakekeeper canary (root ADR-0633): its job plans prod with the apply role, and only when prod changes reads its
+  one secret with the canary role, which main's environment alone may assume and which reads that slot and nothing
+  else, while the slot lets no one else read it; prod applies after the canary.
 """
 
 from __future__ import annotations
@@ -355,7 +358,7 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
             self.assertLessEqual(int(apply["role-duration-seconds"]), ci()["apply"]["session_minutes"] * 60, job_id)
             runs = " ".join(str(step.get("run", "")) for step in job["steps"])
             self.assertIn(f"aws-stack.py {expected[job_id]}", runs, job_id)
-        self.assertEqual({job_id for job_id, job in jobs.items() if assumed(job)}, set(expected))
+        self.assertEqual({job_id for job_id, job in jobs.items() if assumed(job)}, set(expected) | {"lakekeeper-canary", "lakekeeper-dev-files"})
 
     def test_a_stack_runs_after_the_one_it_names(self) -> None:
         jobs = workflow("aws-apply.yml")["jobs"]
@@ -364,6 +367,66 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
             self.assertIn("target", needs, name)
             if "after" in stack:
                 self.assertIn(stack["after"], needs, name)
+
+
+
+class TheLakekeeperCanary(unittest.TestCase):
+    """Root ADR-0633: the dev rig's canary as a job of main's environment, with one role for its one secret."""
+
+    def test_the_canary_job_plans_prod_then_reads_its_secret_only_when_prod_changes(self) -> None:
+        job = workflow("aws-apply.yml")["jobs"]["lakekeeper-canary"]
+        self.assertEqual(job["environment"], ci()["environment"])
+        self.assertEqual(job["concurrency"], {"group": "aws-apply-lakekeeper-canary", "cancel-in-progress": False})
+        roles = [step["with"]["role-to-assume"] for step in job["steps"] if str(step.get("uses", "")).startswith(CONFIGURE)]
+        self.assertEqual(roles, [role_arn("apply"), role_arn("canary"), role_arn("apply")])
+        canary_role = next(step for step in job["steps"] if step.get("with", {}).get("role-to-assume") == role_arn("canary"))
+        self.assertEqual(canary_role["if"], "${{ steps.prod.outputs.changes == 'true' }}")
+        self.assertLessEqual(int(canary_role["with"]["role-duration-seconds"]), ci()["canary"]["session_minutes"] * 60)
+        plan = next(step for step in job["steps"] if step.get("id") == "prod")
+        self.assertIn("aws-stack.py plan lakekeeper-prod", plan["run"])
+        self.assertIn("--github-output", plan["run"])
+        run = next(step for step in job["steps"] if "lakekeeper-canary.py up" in str(step.get("run", "")))
+        self.assertEqual(run["if"], "${{ steps.prod.outputs.changes == 'true' }}")
+        # The credential is masked before anything uses it, and the run is always taken down.
+        script = run["run"]
+        self.assertLess(script.index("::add-mask::$credential"), script.index("lakekeeper-canary.py up"))
+        self.assertLess(script.index("trap 'python3 scripts/ci/lakekeeper-canary.py down' EXIT"), script.index("lakekeeper-canary.py up"))
+        self.assertIn("canary.sh", script)
+
+    def test_the_retired_rig_s_files_go_after_its_destroy_with_the_canary_role_alone(self) -> None:
+        job = workflow("aws-apply.yml")["jobs"]["lakekeeper-dev-files"]
+        self.assertIn("lakekeeper-dev", job["needs"])
+        self.assertEqual([step["role-to-assume"] for step in assumed(job)], [role_arn("canary")])
+        script = " ".join(str(step.get("run", "")) for step in job["steps"])
+        self.assertLess(script.index("::add-mask::$credential"), script.index("lakekeeper-canary.py purge-retired"))
+
+    def test_prod_applies_after_the_canary(self) -> None:
+        jobs = workflow("aws-apply.yml")["jobs"]
+        self.assertIn("lakekeeper-canary", jobs["lakekeeper-prod"]["needs"])
+        self.assertNotIn("lakekeeper-dev", jobs["lakekeeper-prod"]["needs"])
+
+    def test_the_canary_role_trusts_main_s_environment_and_reads_only_its_slot(self) -> None:
+        role = body("aws_iam_role.canary", CI_STACK)
+        self.assertEqual((role["name"], role["path"]), ("${local.canary.role}", "${local.ci.path}"))
+        self.assertEqual(role["assume_role_policy"], "${data.aws_iam_policy_document.apply_trust.json}")
+        [statement] = body("data.aws_iam_policy_document.canary", CI_STACK)["statement"]
+        self.assertEqual((statement["actions"], statement["resources"]),
+                         (["secretsmanager:GetSecretValue"], ["${aws_secretsmanager_secret.canary_r2.arn}"]))
+        self.assertEqual(body("aws_secretsmanager_secret.canary_r2", CI_STACK)["name"], "${local.canary.secret}")
+
+    def test_the_slot_lets_no_one_but_the_canary_read_it(self) -> None:
+        [deny] = body("data.aws_iam_policy_document.canary_r2", CI_STACK)["statement"]
+        self.assertEqual((deny["effect"], deny["actions"]), ("Deny", ["secretsmanager:GetSecretValue"]))
+        self.assertEqual(deny["condition"], [{"test": "ArnNotEquals", "variable": "aws:PrincipalArn", "values": ["${aws_iam_role.canary.arn}"]}])
+
+    def test_the_slot_is_the_retired_rig_s_and_the_rig_keeps_it_out_of_its_destroy(self) -> None:
+        canary = ci()["canary"]
+        self.assertTrue(canary["secret_arn"].startswith(
+            f"arn:aws:secretsmanager:{contract()['region']}:{contract()['account']['id']}:secret:{canary['secret']}-"))
+        self.assertEqual(canary["secret"], f"{lakekeeper('dev')['name']}/r2-warehouse-credential")
+        keep = ci()["stacks"]["lakekeeper-dev"]["retired"]["keep"]
+        self.assertIn("aws_secretsmanager_secret.r2_warehouse_credential", keep)
+        self.assertIn("aws_secretsmanager_secret_policy.r2_warehouse_credential", keep)
 
 
 if __name__ == "__main__":

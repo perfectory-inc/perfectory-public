@@ -2,7 +2,7 @@
 status: current
 owner: foundation-platform
 doc_type: runbook
-last_reviewed: 2026-11-29
+last_reviewed: 2026-12-02
 ---
 
 # Lakekeeper — 레이크하우스 카탈로그의 dev 리그와 운영(prod)을 한 스택에서 적용한다
@@ -11,8 +11,10 @@ last_reviewed: 2026-11-29
 (`dev`·`prod`) 하나이고, 그것이 계약 `config/lakekeeper-<환경>.contract.json` 을 고르며 이름·크기·차이(상태 키까지)는 모두 그 계약에 있다.
 dev 는 관문 시험을 돌린 리그(W109)이고 탐침이 있다. prod 는 Silver·Gold 가 커밋할 카탈로그(A1, W109c)이고 제 DB 인스턴스·경보·조정기가 있다.
 
-**dev 리그.** W109(코디네이터 2026-11-27). 리그는 T8·T17 이 끝날 때까지 남고(T17 은 A1 의 운영 리그에서 돈다), 그동안
-업그레이드 카나리아다(코디네이터 결정 6, 아래 "업그레이드 카나리아"): Lakekeeper·OpenFGA 의 새 버전은 여기서 먼저 카나리아를 통과한다.
+**dev 리그는 내린다(사장 2026-12-02, 루트 ADR-0633).** 늘 켜 둔 리그는 플랫폼의 공유 RDS 의 연결과 메모리 대부분을 쥐었다(루트 ADR-0630).
+그 일이던 업그레이드 카나리아는 이제 GitHub Actions 의 작업이다(아래 "업그레이드 카나리아"): Lakekeeper prod 의 계획이 비지 않은 적용마다
+그 앞에서, 핀한 카탈로그·OpenFGA·PostgreSQL 과 모의 발급자를 러너의 컨테이너로 띄워 계약의 걸음을 돌리고 모두 지운다. dev 스택은 CI 의
+적용이 지운다(계약 `ci.stacks.lakekeeper-dev.retired`); 아래 표와 탐침의 dev 줄은 그 전의 기록이다.
 
 ## 결론
 
@@ -30,14 +32,16 @@ dev 는 관문 시험을 돌린 리그(W109)이고 탐침이 있다. prod 는 Si
 
 ## 적용
 
-평소에는 main 의 CI 가 릴리스 뒤에 dev 를, dev 가 되면 prod 를 적용한다(루트 ADR-0627, [AWS 플랫폼 런북의 'CI 의 계획과 적용'](./aws-platform.md)).
+평소에는 main 의 CI 가 릴리스 뒤에 카나리아를 돌리고(prod 의 계획이 비지 않을 때만), 통과하면 prod 를 적용한다(루트 ADR-0627·0633,
+[AWS 플랫폼 런북의 'CI 의 계획과 적용'](./aws-platform.md)). prod 의 적용은 계획이 비지 않을 때 먼저 제 DB 인스턴스의 수동 스냅숏
+(`<인스턴스>-pre-apply-<커밋>-<시각>`)이 쓸 수 있게 되기를 기다리고, 이 단계가 만든 스냅숏 중 보존(계약 `snapshot_before_apply.retention_days`)
+을 넘긴 것을 지운다. 마이그레이션이 잘못되면 그 스냅숏을 인스턴스 이름으로 복원한다.
 노트북은 비상 때만이고 같은 스크립트로 한다. 스택 이름이 환경을 고른다: `lakekeeper-dev`, `lakekeeper-prod`. 스크립트가 `environment` 와 릴리스 커밋의 확인된 코드 위치 이미지(`code_location_image`)를 주고, 화면에는 계획의 이름만 낸다.
 
 ```bash
 export AWS_PROFILE=perfectory-platform-prod-admin
-python3 scripts/deploy/aws-stack.py plan lakekeeper-dev --commit <돌릴 main 커밋>    # dev: 플랫폼 스택에는 데이터베이스 보안 그룹의 들어오는 규칙만 더한다
-python3 scripts/deploy/aws-stack.py apply lakekeeper-dev --commit <돌릴 main 커밋>
-python3 scripts/deploy/aws-stack.py apply lakekeeper-prod --commit <같은 커밋>        # dev 가 먼저(카나리아)
+python3 scripts/deploy/aws-stack.py plan lakekeeper-prod --commit <돌릴 main 커밋>
+python3 scripts/deploy/aws-stack.py apply lakekeeper-prod --commit <같은 커밋>        # 계획이 비지 않으면 스냅숏이 먼저
 ```
 
 아래의 `-replace` 같은 일회성 조작은 스택 디렉터리에서 `tofu` 를 바로 돌린다. 그때 `TF_DATA_DIR` 은 스크립트의 것(`~/.cache/perfectory/tofu/<스택>/data`)이고,
@@ -230,12 +234,18 @@ LAKEKEEPER_ENVIRONMENT=prod ./probe.sh operator <걸음> [인자...]   # prod �
 
 ## 업그레이드 카나리아
 
-```bash
-./canary.sh     # 계약의 upgrade_canary 걸음을 차례로, 걸음마다 한 줄, 모두 기대대로면 0
-```
+aws-apply 의 `lakekeeper-canary` 작업(루트 ADR-0633)이 prod 의 계획이 비지 않을 때 돈다. 무료 arm 러너(릴리스의 코드 위치 이미지가 arm64)에서:
 
-Lakekeeper·OpenFGA 의 새 버전은 버전 계약(`tools/technology-versions.contract.json`)에서 바꾸고, 이 리그에 먼저 적용하고(rust 탐침은 그
-버전을 쓸 릴리스의 `code_location_image` 로), `canary.sh` 가 통과해야 다른 곳에 핀한다. 걸음과 기대는 계약의 `upgrade_canary` 다.
+1. 적용 역할로 `aws-stack.py plan lakekeeper-prod --github-output` — 비었으면 여기서 끝(통과).
+2. 카나리아 역할(`perfectory-ci-lakekeeper-canary`, infra/aws-ci `canary.tf`)로 그 하나의 비밀, dev 리그의 R2 토큰(`perfectory-lakekeeper-dev/r2-warehouse-credential`)을 읽고 가린다.
+3. `scripts/ci/lakekeeper-canary.py up`: 핀한 PostgreSQL(스택의 `database-bootstrap.sql` 로 로그인·데이터베이스), OpenFGA, navikt/mock-oauth2-server(Cognito 꼴 토큰), Lakekeeper 를 run 의 네트워크에 띄우고, 릴리스의 조정기가 dev 버킷의 `canary/<run>/tables` 아래에 창고와 운영자를 만든다.
+4. `canary.sh`: 계약 `config/lakekeeper-canary.contract.json` 의 `upgrade_canary` 걸음을 `lakekeeper-canary.py step` 으로 하나씩(T22 는 run 의 컨테이너 로그를 `probes/log-scan.sh` 로).
+5. 언제나 `lakekeeper-canary.py down`: 컨테이너와 run 의 접두를 지운다.
+
+로컬에서 띄우기(R2 없이: 신원 걸음까지만): `LAKEKEEPER_CANARY_WORK=<빈 디렉터리>` 로 같은 스크립트의 함수를 부른다. Lakekeeper·OpenFGA 의
+새 버전은 버전 계약(`tools/technology-versions.contract.json`)과 스택·카나리아 계약의 참조를 함께 바꾼다(`sync-container-images.py --write`):
+그 PR 이 main 에 들어오면 prod 를 적용하기 전에 카나리아가 그 버전으로 돈다. 걸음과 기대는 카나리아 계약의 `upgrade_canary` 다.
+아래 첫 실행의 기록은 dev 리그의 것이다.
 첫 실행(2026-11-27, #1777 병합 커밋의 이미지, 두 번): T13 을 빼고 모든 걸음이 기대대로였다(T31·T36 은 기대한 실패). 첫 번에 탐침이 다시 돌 때의
 버그 넷을 찾아 고쳤다(T3 이미 있는 권한 409, T5 키 접두를 모르는 키, T7 객체인 `allowed-actions` 의 정렬, T33 앞 실행의 행). T13(동시 50)은 공유
 micro 위에서 간헐 실패라(시험 기록의 T13) 카나리아는 T13 을 동시 10 으로 돈다(W109c, 루트 ADR-0624 결정 4-4). 동시 50 의 T13 은 운영의 제 DB
@@ -276,11 +286,13 @@ micro 위에서 간헐 실패라(시험 기록의 T13) 카나리아는 T13 을 �
 잰 값: Lakekeeper 태스크의 메모리 최대 약 18 MB(0.5 GB 의 3.6 %), CPU 최대 21 %(0.25 vCPU 의). OpenFGA 는 CPU 최대 45 %(동시 100 로드), 메모리 최대 약 98 MB.
 공유 RDS 의 여유 메모리는 시험 전 약 160 MB 에서 시험 중 최저 84 MB 로, 연결은 최대 16 개로 늘었다. 로그는 시험이 가장 바쁠 때 4 시간에 56 MB 였다(감사 로그가 권한 확인마다 한 줄).
 
-## 내리기
+## 내리기 (dev, 루트 ADR-0633)
 
-```bash
-tofu destroy -input=false
-```
+손으로 하지 않는다. 계약의 `ci.stacks.lakekeeper-dev.retired` 가 있으면 aws-apply 의 `lakekeeper-dev` 작업(`aws-stack.py apply lakekeeper-dev`)이:
 
-시험의 `_smoke` 표와 심은 파일은 `lake-cleanup`·`warehouse-delete` 로 지운다. 데이터베이스 둘과 로그인은 RDS 에 남는다(부트스트랩이 만든 것이고 OpenTofu 의 자원이 아니다). 내린 뒤 master 로 `DROP DATABASE lakekeeper_dev; DROP DATABASE openfga_dev; DROP ROLE lakekeeper_dev; DROP ROLE openfga_dev;`
-를 일회성 태스크로 돌린다. 비밀은 복구 기간 없이 바로 지워진다(dev).
+1. 버리는 작업(`retired.drop_task`): 리그의 부트스트랩 태스크 정의로 `database-drop.sql`(`DROP DATABASE … WITH (FORCE)` 둘, `DROP ROLE` 둘)을 돌린다.
+   SQL 은 덮어쓰기의 환경 값이고 명령 줄에는 없다.
+2. `retired.keep`(R2 토큰의 칸과 그 정책)을 상태에서 빼낸다: infra/aws-ci 가 그 칸을 카나리아의 것으로 넘겨받는다(SSO 로 적용).
+3. 나머지의 파괴 계획을 세우고 적용한다. 상태가 비면 다음부터는 할 일이 없다.
+
+dev 버킷의 `tables/` 아래 리그의 파일은 남는다(dev 버킷, 서빙하지 않는다). 뒤 PR 이 그 항목·작업·`config/lakekeeper-dev.contract.json` 을 지운다.

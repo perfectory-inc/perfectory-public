@@ -6,6 +6,7 @@ mock OIDC issuer as containers of one run, our reconciler from the release's cod
     lakekeeper-canary.py up --commit <sha> --run <id>      start everything, reconcile, write the run's state
     lakekeeper-canary.py step <principal> <step> [args...]  one canary step (canary.sh calls this, PROBE_RUNNER)
     lakekeeper-canary.py down                               remove the containers and the run's R2 prefix
+    lakekeeper-canary.py purge-retired                      remove the retired dev rig's warehouse files, if any
 
 The run's work directory is LAKEKEEPER_CANARY_WORK (its state, the per-run secrets, the logs T22 scans). The R2
 credential is LAKEKEEPER_CANARY_R2_CREDENTIAL (`<account id>:<access key id>:<secret access key>:<token>`, the canary
@@ -31,6 +32,8 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
 CONTRACT = PLATFORM / "config" / "lakekeeper-canary.contract.json"
+PLATFORM_CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
+DEV_CONTRACT = PLATFORM / "config" / "lakekeeper-dev.contract.json"
 STACK = PLATFORM / "infra" / "aws-lakekeeper"
 RELEASE_IMAGES = ROOT / "scripts" / "deploy" / "aws-release-images.py"
 PUBLISHER = "/opt/foundation-platform/release/foundation-outbox-publisher"
@@ -420,6 +423,35 @@ def down() -> int:
     return removed.returncode
 
 
+def retired_prefix() -> tuple[str, str] | None:
+    """(bucket, prefix) of the retired dev rig's warehouse files while the contract retires it with purge_warehouse,
+    or None (root ADR-0633: its files go with it; the bucket is the dev one, the prefix its warehouse's own)."""
+    stacks = json.loads(PLATFORM_CONTRACT.read_text(encoding="utf-8"))["ci"]["stacks"]
+    retired = stacks.get("lakekeeper-dev", {}).get("retired") or {}
+    if not retired.get("purge_warehouse") or not DEV_CONTRACT.exists():
+        return None
+    warehouse = json.loads(DEV_CONTRACT.read_text(encoding="utf-8"))["warehouse"]
+    if "prod" in warehouse["bucket"] or not warehouse["key_prefix"]:
+        raise fail(f"refusing to purge {warehouse['bucket']}/{warehouse['key_prefix']}: not a dev warehouse prefix")
+    return warehouse["bucket"], warehouse["key_prefix"].strip("/")
+
+
+def purge_retired() -> int:
+    found = retired_prefix()
+    if found is None:
+        print("lakekeeper-canary: no retired warehouse to purge", flush=True)
+        return 0
+    bucket, prefix = found
+    account, key, secret = r2_parts()
+    result = subprocess.run(
+        ["aws", "s3", "rm", f"s3://{bucket}/{prefix}/", "--recursive", "--only-show-errors",
+         "--endpoint-url", f"https://{account}.r2.cloudflarestorage.com", "--region", "auto"],
+        env={**os.environ, "AWS_ACCESS_KEY_ID": key, "AWS_SECRET_ACCESS_KEY": secret, "AWS_SESSION_TOKEN": "",
+             "AWS_PROFILE": ""}, check=False)
+    print(f"lakekeeper-canary: purged s3://{bucket}/{prefix}/ (exit {result.returncode})", flush=True)
+    return result.returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -430,7 +462,10 @@ def main(argv: list[str] | None = None) -> int:
     one.add_argument("principal")
     one.add_argument("arguments", nargs=argparse.REMAINDER)
     sub.add_parser("down")
+    sub.add_parser("purge-retired")
     arguments = parser.parse_args(argv)
+    if arguments.command == "purge-retired":
+        return purge_retired()
     if arguments.command == "up":
         return up(arguments.commit, arguments.run)
     if arguments.command == "step":
