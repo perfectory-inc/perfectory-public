@@ -81,7 +81,9 @@ impl OidcSigningKeys {
         }
     }
 
-    /// Holds `jwks` as if it had just been fetched (a warm start, or a test's fixed key).
+    /// Holds `jwks` as if it had just been fetched: a test's own key. Production builds have no
+    /// way to trust a key the issuer did not publish (the `test-support` feature is off there).
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn seed(&self, jwks: JwkSet) {
         *self.cache.write().await = Some(CachedKeys {
             jwks: Arc::new(jwks),

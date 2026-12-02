@@ -19,6 +19,11 @@
       "area": "gongzzang",
       "path": "products/gongzzang/crates/product-identity-infrastructure/src/jwks_cache.rs",
       "language": "rust"
+    },
+    {
+      "area": "gongzzang-web",
+      "path": "products/gongzzang/apps/web/lib/oidc.ts",
+      "language": "typescript"
     }
   ],
   "library_clients": [
