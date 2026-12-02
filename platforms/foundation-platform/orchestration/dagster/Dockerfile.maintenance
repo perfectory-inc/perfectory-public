@@ -1,15 +1,16 @@
-# The maintenance code location (root ADR-0632): its code server and its runs. The stock Spark image of the version
-# contract (tools/technology-versions.contract.json, the data host's Spark), Iceberg's own Spark runtime and AWS bundle
-# from Maven Central at the version lakehouse-maintenance.contract.json aws.iceberg_version names (BuildKit checks each
-# jar against its digest before the layer exists), and the Dagster of the AWS location. Built for linux/arm64 by the
-# release workflow's aws-images job (scripts/deploy/aws-images-build.py), only when its inputs change.
+# The maintenance Spark task (root ADR-0632): the AWS code location's maintenance assets start it as one ECS task per run
+# through Dagster Pipes (orchestration/dagster/aws/maintenance.py). The stock Spark image of the version contract
+# (tools/technology-versions.contract.json, the data host's Spark), Iceberg's own Spark runtime and AWS bundle from Maven
+# Central at the version lakehouse-maintenance.contract.json aws.iceberg_version names (BuildKit checks each jar against
+# its digest before the layer exists), Dagster Pipes' external half, and the procedure script. No Dagster and no code
+# location: the task reports to the run that started it. Built for linux/arm64 by the release workflow's aws-images job
+# (scripts/deploy/aws-images-build.py).
 FROM apache/spark:3.5.10-scala2.12-java17-python3-ubuntu@sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c
 
 USER root
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    DAGSTER_HOME=/opt/dagster/home
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
 ADD --checksum=sha256:8dd8c90e54ed1a20f2461309d047a255ee56382eb7c0a46162b27a4936fd86dc \
     https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-spark-runtime-3.5_2.12/1.12.0/iceberg-spark-runtime-3.5_2.12-1.12.0.jar \
@@ -21,16 +22,10 @@ ADD --checksum=sha256:dd7e49ffa4ac9b215bed846581991259e3aec9bb2fa08d6cec029c46cd
 COPY orchestration/dagster/requirements-maintenance.txt /tmp/requirements.txt
 RUN chmod 0644 /opt/spark/jars/iceberg-*.jar \
     && pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
-    && rm /tmp/requirements.txt \
-    && mkdir -p /opt/dagster/home \
-    && chown spark:spark /opt/dagster/home
+    && rm /tmp/requirements.txt
 
-COPY orchestration/dagster/aws/dagster.yaml /opt/dagster/home/dagster.yaml
-COPY orchestration/dagster/maintenance /opt/foundation-platform/current/orchestration/dagster/maintenance
-COPY config/aws-platform.contract.json config/lakekeeper-prod.contract.json config/lakekeeper-declaration.v1.json \
-    /opt/foundation-platform/current/config/
-COPY infra/lakehouse/contracts/lakehouse-maintenance.contract.json \
-    /opt/foundation-platform/current/infra/lakehouse/contracts/
+COPY orchestration/dagster/maintenance/spark_maintenance.py /opt/maintenance/spark_maintenance.py
 
 USER spark
-WORKDIR /opt/foundation-platform/current
+WORKDIR /opt/spark/work-dir
+CMD ["/opt/spark/bin/spark-submit", "/opt/maintenance/spark_maintenance.py"]

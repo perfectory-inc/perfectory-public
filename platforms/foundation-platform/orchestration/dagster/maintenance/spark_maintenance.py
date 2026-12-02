@@ -1,23 +1,29 @@
-"""Iceberg's own maintenance procedures on tables of the Lakekeeper catalog (root ADR-0632), run by spark-submit from
-the maintenance code location (definitions.py) against the catalog `lk` its settings name.
+"""Iceberg's own maintenance procedures on tables of the Lakekeeper catalog (root ADR-0632): the maintenance Spark
+task's program, started by the AWS code location's maintenance assets through Dagster Pipes
+(orchestration/dagster/aws/maintenance.py), against the catalog `lk`.
 
-    spark-submit spark_maintenance.py <plan.json>
+The run's plan comes as the Pipes session's extras: the tables, the steps in the contract's order and each step's
+values. The catalog's client comes from the task's environment, which the task's execution role fills from the
+maintenance principal's slot; Spark reaches storage only with the credentials the catalog vends per table. Every step
+is an upstream procedure or DDL of Iceberg 1.12 for Spark 3.5: rewrite_data_files, rewrite_manifests,
+CREATE TAG ... RETAIN, expire_snapshots (with no age argument: the table's history.expire.* properties, which the
+catalog's reconciler writes) and remove_orphan_files with prefix listing.
 
-The plan (definitions.plan) names the tables, the steps in the contract's order and each step's values. Every step is
-an upstream procedure or DDL of Iceberg 1.12 for Spark 3.5: rewrite_data_files, rewrite_manifests, CREATE TAG ... RETAIN,
-expire_snapshots (with no age argument: the table's history.expire.* properties, which the catalog's reconciler writes)
-and remove_orphan_files with prefix listing. Prints one JSON line per table and step, never a credential, and exits 1
-when any step failed; a table's failed step skips that table's later steps, never another table's.
+A table whose steps all passed is reported as its asset's materialization, its steps as metadata; a failed step skips
+that table's later steps, never another table's, and the tables that failed go back as one custom message, so the run
+can fail after recording the others. Each step is also one `maintenance-step` line of the task's log. No credential is
+printed.
 """
 
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 
-from pyspark.sql import SparkSession
-
 CATALOG = "lk"
 LINE = "maintenance-step"
+# The task's environment: the fields of the maintenance principal's slot (infra/aws maintenance.tf injects them).
+CLIENT_ENVIRONMENT = ("CLIENT_ID", "CLIENT_SECRET", "TOKEN_URI", "SCOPE", "CATALOG_URI", "WAREHOUSE")
 
 
 def emit(**fields):
@@ -32,17 +38,40 @@ def quoted(table):
     return f"{CATALOG}.{namespace}.{name}"
 
 
+def catalog_settings(environment):
+    """Spark's settings for the catalog `lk`: T11b's REST settings with vended credentials only, no key of Spark's
+    own; s3.delete-enabled=true overrides the false a soft-deletion warehouse sends (root ADR-0624 §5-2)."""
+    missing = [name for name in CLIENT_ENVIRONMENT if not environment.get(name)]
+    if missing:
+        raise RuntimeError(f"the task's environment lacks {missing} (the maintenance principal's slot)")
+    return {
+        "spark.sql.session.timeZone": "UTC",
+        "spark.redaction.regex": "(?i)secret|password|token|access[.]?key|credential",
+        "spark.sql.extensions": "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions",
+        "spark.sql.catalog.lk": "org.apache.iceberg.spark.SparkCatalog",
+        "spark.sql.catalog.lk.type": "rest",
+        "spark.sql.catalog.lk.uri": environment["CATALOG_URI"],
+        "spark.sql.catalog.lk.warehouse": environment["WAREHOUSE"],
+        "spark.sql.catalog.lk.credential": f"{environment['CLIENT_ID']}:{environment['CLIENT_SECRET']}",
+        "spark.sql.catalog.lk.oauth2-server-uri": environment["TOKEN_URI"],
+        "spark.sql.catalog.lk.scope": environment["SCOPE"],
+        "spark.sql.catalog.lk.header.X-Iceberg-Access-Delegation": "vended-credentials",
+        "spark.sql.catalog.lk.io-impl": "org.apache.iceberg.aws.s3.S3FileIO",
+        "spark.sql.catalog.lk.rest-catalog-purge": "true",
+        "spark.sql.catalog.lk.s3.delete-enabled": "true",
+    }
+
+
 def rows(spark, sql):
     return [row.asDict() for row in spark.sql(sql).collect()]
 
 
-def compaction(spark, table, plan):
-    values = plan["compaction"]
-    options = ", ".join(f"'{key}', '{value}'" for key, value in sorted(values.items()))
+def compaction(spark, table, plan, now):
+    options = ", ".join(f"'{key}', '{value}'" for key, value in sorted(plan["compaction"].items()))
     return rows(spark, f"CALL {CATALOG}.system.rewrite_data_files(table => '{table}', options => map({options}))")
 
 
-def manifests(spark, table, plan):
+def manifests(spark, table, plan, now):
     return rows(spark, f"CALL {CATALOG}.system.rewrite_manifests(table => '{table}')")
 
 
@@ -68,7 +97,7 @@ def month_end_tag(spark, table, plan, now):
     return made
 
 
-def snapshot_expiry(spark, table, plan):
+def snapshot_expiry(spark, table, plan, now):
     """Iceberg's expiry with the table's own retention: refused when the table does not hold the declared one, since
     the procedure would otherwise fall back to Iceberg's five-day default."""
     held = {row["key"]: row["value"] for row in rows(spark, f"SHOW TBLPROPERTIES {quoted(table)}")}
@@ -91,36 +120,60 @@ STEPS = {
     "snapshot_expiry": snapshot_expiry,
     "orphan_cleanup": orphan_cleanup,
 }
-NEEDS_NOW = {"month_end_tag", "orphan_cleanup"}
 
 
-def main(plan_path):
-    with open(plan_path, encoding="utf-8") as handle:
-        plan = json.load(handle)
+def maintain(spark, plan, report):
+    """Every table of the plan, its steps in order. `report(table, steps)` gets each table whose steps all passed;
+    returns the tables that did not."""
     unknown = [step for step in plan["steps"] if step not in STEPS]
     if unknown:
-        raise SystemExit(f"steps this job does not know: {unknown}")
-    spark = SparkSession.builder.appName("lakehouse-maintenance").getOrCreate()
-    spark.sparkContext.setLogLevel("WARN")
-    failed = False
+        raise RuntimeError(f"steps this program does not know: {unknown}")
+    failed = []
     for table in plan["tables"]:
         quoted(table)
+        done = {}
         for step in plan["steps"]:
             if step in plan["skip"].get(table, []):
+                done[step] = {"skipped": True}
                 emit(table=table, step=step, ok=True, skipped=True)
                 continue
-            now = datetime.now(timezone.utc)
             try:
-                arguments = (spark, table, plan, now) if step in NEEDS_NOW else (spark, table, plan)
-                result = STEPS[step](*arguments)
+                result = STEPS[step](spark, table, plan, datetime.now(timezone.utc))
             except Exception as error:  # the type and the first line are the evidence; the next table still runs
                 emit(table=table, step=step, ok=False, error=f"{type(error).__name__}: {str(error).splitlines()[0][:300]}")
-                failed = True
+                failed.append(table)
                 break
-            emit(table=table, step=step, ok=True, rows=result[:20], count=len(result))
-    spark.stop()
-    return 1 if failed else 0
+            done[step] = {"rows": result[:20], "count": len(result)}
+            emit(table=table, step=step, ok=True, count=len(result))
+        else:
+            report(table, done)
+    return failed
+
+
+def asset_key(table):
+    return "maintenance/" + "/".join(table.split(".", 1))
+
+
+def main():
+    from dagster_pipes import open_dagster_pipes
+    from pyspark.sql import SparkSession
+
+    with open_dagster_pipes() as pipes:
+        plan = pipes.extras["plan"]
+        builder = SparkSession.builder.appName("lakehouse-maintenance")
+        for key, value in catalog_settings(os.environ).items():
+            builder = builder.config(key, value)
+        spark = builder.getOrCreate()
+        spark.sparkContext.setLogLevel("WARN")
+        try:
+            failed = maintain(spark, plan, lambda table, steps: pipes.report_asset_materialization(
+                asset_key=asset_key(table), metadata={step: {"raw_value": value, "type": "json"}
+                                                      for step, value in steps.items()}))
+        finally:
+            spark.stop()
+        pipes.report_custom_message({"failed": failed})
+    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    sys.exit(main())

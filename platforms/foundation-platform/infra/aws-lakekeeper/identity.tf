@@ -18,8 +18,8 @@ locals {
     scopes               = [local.env.identity.scope]
     access_token_minutes = local.env.identity.lane_access_token_minutes
   } }
-  # The maintenance code location's principal (root ADR-0632), where the catalog declares tables (prod): `write` on
-  # every one of them (reconciler.tf), its slot read only by the maintenance runs' role (infra/aws maintenance.tf).
+  # The maintenance principal (root ADR-0632), where the catalog declares tables (prod): `write` on every one of them
+  # (reconciler.tf), its slot read only by the maintenance Spark task's execution role (infra/aws maintenance.tf).
   maintenance_principals = length(local.declared.tables) == 0 ? {} : { (local.platform.maintenance.principal) = {
     declared             = true
     scopes               = [local.env.identity.scope]
@@ -133,11 +133,11 @@ resource "aws_secretsmanager_secret_policy" "lane_principal" {
   block_public_policy = true
 }
 
-# The maintenance principal's slot, the same: only the maintenance runs' role reads it.
+# The maintenance principal's slot, the same: only the maintenance Spark task's execution role reads it (to inject it).
 data "aws_iam_policy_document" "maintenance_principal" {
   for_each = local.maintenance_principals
   statement {
-    sid       = "OnlyTheMaintenanceRunsRead"
+    sid       = "OnlyTheMaintenanceSparkTaskReads"
     effect    = "Deny"
     actions   = ["secretsmanager:GetSecretValue"]
     resources = ["*"]
@@ -148,7 +148,7 @@ data "aws_iam_policy_document" "maintenance_principal" {
     condition {
       test     = "ArnNotEquals"
       variable = "aws:PrincipalArn"
-      values   = ["arn:aws:iam::${local.account}:role${local.platform.ecs.run_role_path}${local.platform.tags.project}-${local.platform.maintenance.role}"]
+      values   = ["arn:aws:iam::${local.account}:role${local.platform.ecs.run_role_path}${local.platform.tags.project}-${local.platform.maintenance.spark_execution_role}"]
     }
   }
 }

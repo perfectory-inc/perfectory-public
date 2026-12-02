@@ -11,10 +11,10 @@ of the same commit has pushed its release. AWS runs on Graviton, so:
 - the code location (orchestration/dagster/Dockerfile.aws) is built for linux/arm64 only, because only
   AWS runs it: <commit>-aws-code-location. It carries the arm64 publisher and the arm64 DuckDB extension
   files the contract pins, and before anything is pushed its publisher loads them with no network.
-- the maintenance code location (orchestration/dagster/Dockerfile.maintenance, root ADR-0632: the stock Spark
-  image with Iceberg's runtime and the location's code) is built for linux/arm64 only, every commit, because its
-  definitions read the generated Lakekeeper declaration, which is no tracked file: <commit>-aws-maintenance.
-  Before anything is pushed its definitions load and spark-submit answers, with no network;
+- the maintenance Spark task (orchestration/dagster/Dockerfile.maintenance, root ADR-0632: the stock Spark image
+  with Iceberg's runtime, Dagster Pipes' external half and the procedure program, which the AWS location's
+  maintenance runs start through Pipes) is built for linux/arm64 only: <commit>-aws-maintenance. Before anything
+  is pushed its jars, program and Pipes are there and spark-submit answers, with no network;
 - the Dagster image (orchestration/dagster/Dockerfile.aws-dagster: the webserver and the daemon, no
   location's code) is tagged aws-dagster-<hash of its inputs> and built only when that tag is not in the
   package yet, so its digest, and the Dagster service, stay put across code releases (root ADR-0616 §2-2).
@@ -201,37 +201,36 @@ print("aws-images: the instance loads and its run launcher builds:", type(built)
 """
 
 
-def instance_loads(config: str, python: str = "python") -> None:
+def instance_loads(config: str) -> None:
     """The image's dagster.yaml is one Dagster accepts, and its EcsRunLauncher builds with the contract's run
     prefix (dagster-aws refuses a prefix over 16 characters only when it builds the launcher: 2026-11-26 the
     live 23-character prefix would have stopped the first run on AWS)."""
     prefix = json.loads((PLATFORM_TREE / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["dagster"]["run_task_definition_prefix"]
     environment = {**INSTANCE_ENVIRONMENT, "DAGSTER_RUN_TASK_DEFINITION_PREFIX": prefix}
     run("docker", "run", "--rm", "--network", "none", *[f"--env={name}={value}" for name, value in environment.items()],
-        "--entrypoint", python, config, "-c", INSTANCE_CHECK)
+        "--entrypoint", "python", config, "-c", INSTANCE_CHECK)
 
 
-# The maintenance location in its image, with no network: its definitions build from the image's own contracts and
-# declaration, its Iceberg runtime is on Spark's class path, and spark-submit answers.
+# The maintenance Spark task in its image, with no network: Iceberg's runtime is on Spark's class path, the program and
+# Dagster Pipes' external half are there, and spark-submit answers.
 MAINTENANCE_CHECK = """
-import pathlib, subprocess, sys
-sys.path.insert(0, "/opt/foundation-platform/current/orchestration/dagster/maintenance")
-import definitions
-print("aws-images: the maintenance location loads for", len(definitions.runner.read(definitions.runner.DECLARATION)["tables"]), "tables")
+import pathlib, subprocess
+import dagster_pipes
 jars = sorted(path.name for path in pathlib.Path("/opt/spark/jars").glob("iceberg-*.jar"))
 assert jars == ["iceberg-aws-bundle-1.12.0.jar", "iceberg-spark-runtime-3.5_2.12-1.12.0.jar"], jars
+assert pathlib.Path("/opt/maintenance/spark_maintenance.py").is_file(), "the program"
 subprocess.run(["/opt/spark/bin/spark-submit", "--version"], check=True)
+print("aws-images: the maintenance task holds Iceberg, Pipes", dagster_pipes.__version__ if hasattr(dagster_pipes, "__version__") else "", "and Spark")
 """
 
 
 def maintenance_loads(archive: Path, config: str) -> None:
-    """The maintenance location loads its definitions, its instance and its run launcher, and Spark answers."""
+    """The maintenance task's image holds what the Spark program needs, and Spark answers."""
     loaded = run("docker", "load", "--input", str(archive), capture=True)
     match = re.search(r"Loaded image ID: (sha256:[0-9a-f]{64})", loaded)
     if (match.group(1) if match else None) != config:
-        raise SystemExit(f"FAIL aws-images: the loaded maintenance location is not {config}: {loaded.strip()}")
+        raise SystemExit(f"FAIL aws-images: the loaded maintenance image is not {config}: {loaded.strip()}")
     run("docker", "run", "--rm", "--network", "none", "--entrypoint", "python3", config, "-c", MAINTENANCE_CHECK)
-    instance_loads(config, python="python3")
 
 
 def dagster_tag(repository: str, read=lambda path: (PLATFORM_TREE / path).read_bytes()) -> str:

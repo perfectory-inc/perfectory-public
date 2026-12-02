@@ -234,14 +234,16 @@ LAKEKEEPER_ENVIRONMENT=prod ./probe.sh operator <걸음> [인자...]   # prod �
 
 ## 표 정비 (root ADR-0632)
 
-- 무엇이 하나: 코드 위치 `maintenance`(`orchestration/dagster/maintenance`, 이미지 `Dockerfile.maintenance`)가 선언의 표마다 자산
-  `maintenance/<네임스페이스>/<표>` 를 가진다. 계약 `infra/lakehouse/contracts/lakehouse-maintenance.contract.json` 의 `aws.beat` 뒤 그 표가
-  바뀐 날 한 번, 합치기 → 매니페스트 → 월말 태그 → 만료 → 고아 정리를 상류 절차로 한다. 결과는 자산의 metadata 다(걸음마다 한 묶음).
+- 무엇이 하나: AWS 코드 위치의 자산 `maintenance/<네임스페이스>/<표>`(`orchestration/dagster/aws/maintenance.py`)가 이 위치의 레인이
+  물질화하는 Lakekeeper 표마다 있다. 계약 `infra/lakehouse/contracts/lakehouse-maintenance.contract.json` 의 `aws.beat` 뒤 그 표가 바뀐 날
+  한 번, run 이 Spark 태스크(`perfectory-platform-maintenance-spark`, 이미지 `Dockerfile.maintenance`)를 Dagster Pipes 로 띄우고, 태스크가
+  합치기 → 매니페스트 → 월말 태그 → 만료 → 고아 정리를 상류 절차로 한다. 끝난 표는 자산의 물질화(걸음마다 metadata)이고, 끝나지 않은 표가
+  있으면 run 이 실패한다(다른 표는 기록된다).
 - 보존과 파일 크기: 조정기가 선언된 표마다 `aws.table_properties` 를 쓴다. 표가 그 값을 갖지 않으면 만료 걸음이 거부한다(Iceberg 의
   5 일 기본값으로 떨어지지 않게). 조정기의 드리프트에 `property … declared …` 가 보이면 누가 표 속성을 바꾼 것이다.
-- 주체: `maintenance`(모든 선언 표에 `write`). 슬롯은 정비 run 의 역할(`<project>-maintenance-run`)만 읽는다.
-- 실패: 한 표의 걸음이 실패하면 그 표만 materialize 되지 않고 run 이 실패한다(run 실패 경보). 다음 박자가 다시 한다. 로그는 CloudWatch
-  `/perfectory-platform/dagster` 에서 run id 로 거른다(`maintenance-step` 줄).
+- 주체: `maintenance`(모든 선언 표에 `write`). 슬롯은 Spark 태스크의 실행 역할(`<project>-maintenance-spark-execution`)만 읽고 컨테이너에
+  넣는다. run 의 역할(`<project>-maintenance-run`)은 태스크를 띄우고 지켜보고 로그를 읽을 뿐이다.
+- 로그: CloudWatch `/perfectory-platform/dagster`, 줄기 `maintenance-spark/spark/<태스크 id>`(`maintenance-step` 줄). run 쪽은 run id 로 거른다.
 
 ## 업그레이드 카나리아
 
