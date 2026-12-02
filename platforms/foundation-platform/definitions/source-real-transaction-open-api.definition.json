@@ -14,5 +14,13 @@
       "endpoint_catalog_group": "real_transaction_open_api",
       "unmapped_status": "collected_only"
     }
+  ],
+  "aws_jobs": [
+    {
+      "id": "data_go_kr_rtms_collect",
+      "dagster_group": "collect",
+      "description": "Real transactions, 12 kinds, from the data.go.kr RTMS OpenAPI, the one channel (owner 2026-11-28, root ADR-0348 as amended): one nationwide Bronze object per (kind, contract month), every district and page of it asked first.",
+      "pipeline_graph_edges": []
+    }
   ]
 }

@@ -1,6 +1,6 @@
 //! `load-industrial-complex-notice-silver`: the Silver half of the ILIS notice lane (root ADR-0484).
 //!
-//! `industrial-complex-notice-silver-load.sh` runs it after `plan-silver-load-objects` fetched the
+//! `run-industrial-complex-notice-silver` runs it after the plan fetched the
 //! notice detail objects the read table does not record. For each object, oldest first, `DuckDB`
 //! inside the publisher builds its rows (`foundation_publisher_silver::industrial_complex_notice_stage`),
 //! the attachments compared with the pass's rows (the head and what the objects before added). Then

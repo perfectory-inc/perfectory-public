@@ -69,6 +69,9 @@ LANE_INDEX_SCHEMA = "foundation-platform.by_pnu_lane_index.v1"
 # keyed by `key`, or an object keyed by name) and the definition section that holds its items.
 SLOTS = {
     "jobs": (JOBS, ("jobs",), "list", "id", "jobs"),
+    # AWS-only jobs (root ADR-0623 note 2026-12-02): an AWS lane's job, with no host unit. Beside `jobs` in the same
+    # list, which every host reader reads (job_specs, the deploy's jq, foundation-jobs), so none of them sees one.
+    "aws_jobs": (JOBS, ("aws_jobs",), "list", "id", "aws_jobs"),
     "nodes": (GRAPH, ("nodes",), "list", "id", "assets"),
     "edges": (GRAPH, ("edges",), "list", "id", "dependencies"),
     "by_pnu_lanes": (R2, ("by_pnu_lanes",), "map", None, "by_pnu_lanes"),
@@ -124,7 +127,8 @@ def put(document, path, value):
 
 def items_of(documents, name):
     path, shape, key = SLOTS[name][1], SLOTS[name][2], SLOTS[name][3]
-    found = at(documents[SLOTS[name][0]], path)
+    # A list written before its slot existed has none of it (the AWS-only jobs).
+    found = at(documents[SLOTS[name][0]], path) if path[0] in documents[SLOTS[name][0]] else []
     if shape == "list":
         if not isinstance(found, list) or not all(isinstance(item, dict) and key in item for item in found):
             raise DefinitionError(f"{SLOTS[name][0]} {'.'.join(path)}: a list of objects each with `{key}`")
@@ -511,6 +515,63 @@ def lane_index(documents):
             "tile_units": tile_units}
 
 
+# What an AWS-only job states (root ADR-0623 note 2026-12-02): no field of a host unit, its schedule or its caps; a
+# job that commits nothing (a read-only check) reads the start of each edge it carries and writes no end of one.
+AWS_JOB_FIELDS = ("id", "dagster_group", "description", "pipeline_graph_edges", "commits", "expected_outcome")
+AWS_JOB_REQUIRED = ("id", "dagster_group", "description", "pipeline_graph_edges")
+COMMITS_NOTHING = "nothing"
+DAGSTER_GROUPS = ("gold", "silver", "collect", "operations")
+SYSTEMD = "platforms/foundation-platform/infra/systemd"
+
+
+def all_jobs(documents):
+    """The host's jobs and the AWS-only ones: every job a graph-derived artifact reads."""
+    listed = documents[JOBS]
+    return [*listed["jobs"], *listed.get("aws_jobs", [])]
+
+
+def reads_only(job):
+    """Whether the job commits nothing: it reads the start of each edge it carries and writes none of their ends."""
+    return job.get("commits") == COMMITS_NOTHING
+
+
+def aws_jobs_checked(root, documents, aws):
+    """Refuses an AWS-only job that is not one (root ADR-0623 note 2026-12-02): a field of the host's, a host unit
+    left for it, an edge the graph lacks, an id the host list also holds, or no lane of its own; and a lane with no
+    host copy (`handover: none`) whose job is not AWS-only. By the end of the move every job is one."""
+    edges = {edge["id"] for edge in documents[GRAPH]["edges"]}
+    hosted = {job["id"] for job in documents[JOBS]["jobs"]}
+    lanes = (aws.get("collect") or {}).get("lanes") or {}
+    listed = documents[JOBS].get("aws_jobs", [])
+    for job in listed:
+        job_id = job.get("id", "?")
+        extra = sorted(set(job) - set(AWS_JOB_FIELDS))
+        if extra:
+            raise DefinitionError(f"{job_id}: an AWS-only job states no host field ({extra}); its lane is its run")
+        missing = [name for name in AWS_JOB_REQUIRED if name not in job]
+        if missing:
+            raise DefinitionError(f"{job_id}: an AWS-only job states {missing}")
+        if job["dagster_group"] not in DAGSTER_GROUPS:
+            raise DefinitionError(f"{job_id}: dagster_group must be one of {list(DAGSTER_GROUPS)}")
+        if job.get("commits", COMMITS_NOTHING) != COMMITS_NOTHING:
+            raise DefinitionError(f"{job_id}: an AWS-only job's commits is {COMMITS_NOTHING!r} or absent")
+        unknown = [edge for edge in job["pipeline_graph_edges"] if edge not in edges]
+        if unknown:
+            raise DefinitionError(f"{job_id}: pipeline-graph has no edge {unknown}")
+        if job_id in hosted:
+            raise DefinitionError(f"{job_id}: both a host job and an AWS-only job; one list holds it")
+        unit = root / SYSTEMD / f"foundation-{kebab(job_id)}.service"
+        if unit.exists():
+            raise DefinitionError(f"{job_id}: an AWS-only job has no host unit; remove {unit.relative_to(root).as_posix()}")
+        if lanes and lanes.get(job_id, {}).get("handover") != "none":
+            raise DefinitionError(f"{job_id}: an AWS-only job is the job of a lane with no host copy "
+                                  "(config/aws-platform.contract.json collect.lanes, same id, handover none)")
+    aws_only = {job.get("id") for job in listed}
+    for lane_id, lane in lanes.items():
+        if lane.get("handover") == "none" and lane_id not in aws_only:
+            raise DefinitionError(f"{lane_id}: a lane with no host copy has an AWS-only job (a definition's aws_jobs)")
+
+
 CATALOG_LAKEKEEPER = "lakekeeper"
 # The groups whose jobs write tables: a collector feeds a table through Bronze, and the table's own load writes it.
 TABLE_WRITER_GROUPS = ("silver", "gold")
@@ -535,7 +596,7 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
     (a derived Gold under `collection`) couples nothing: it moves later and reads the catalog then (coordinator
     2026-11-29, W109f).
     """
-    graph, jobs = documents[GRAPH], documents[JOBS]["jobs"]
+    graph, jobs = documents[GRAPH], all_jobs(documents)
     job_specs = job_specs or load_module("job_specs", ROOT / "platforms/foundation-platform/orchestration/dags/job_specs.py",
                                          ROOT / "platforms/foundation-platform/orchestration/dags")
     hosted = job_specs.runs_on_host(documents[JOBS], graph)
@@ -553,9 +614,9 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
         grants = {
             "select": sorted({held[e["from"]] for e in carried if e["from"] in held}),
             "write": sorted({held[e["to"]] for e in carried if e["to"] in held and e["relation"] == "feeds"
-                             and job.get("dagster_group") in TABLE_WRITER_GROUPS}),
+                             and job.get("dagster_group") in TABLE_WRITER_GROUPS and not reads_only(job)}),
         }
-        touches = any(e["from"] in held or e["to"] in held for e in carried)
+        touches = any(e["from"] in held or (e["to"] in held and not reads_only(job)) for e in carried)
         if touches and job["id"] in hosted:
             raise DefinitionError(f"{job['id']}: the host runs it and it touches a table of the Lakekeeper catalog, whose "
                                   "endpoint only the AWS lanes reach; it runs there (a lane, its host job enabled false)")
@@ -585,13 +646,17 @@ def job_tables(documents):
     """Per job, the lakehouse tables its edges name (both ends that are tables): the one list its run may touch (root
     ADR-0624 A1). A read only its code named (W109f found 124: the place-identity inputs, the 시군구 crosswalk's code
     change table, the land lanes' 시도 list) becomes an edge, or the run that makes it fails."""
-    graph, jobs = documents[GRAPH], documents[JOBS]["jobs"]
+    graph, jobs = documents[GRAPH], all_jobs(documents)
     tables = {node["id"]: node["table_name"] for node in graph["nodes"] if node.get("table_name")}
     edges = {edge["id"]: edge for edge in graph["edges"]}
+
+    def ends(job, edge):
+        return (edge["from"],) if reads_only(job) else (edge["from"], edge["to"])
+
     return {"schema_version": JOB_TABLES_SCHEMA,
             "generated_by": "scripts/catalog/declared_definitions.py (root ADR-0418); never edited, never committed",
             "jobs": {job["id"]: sorted({tables[end] for edge in job["pipeline_graph_edges"] if edge in edges
-                                          for end in (edges[edge]["from"], edges[edge]["to"]) if end in tables})
+                                          for end in ends(job, edges[edge]) if end in tables})
                      for job in jobs}}
 
 
@@ -614,6 +679,7 @@ def derived(root, documents, renderers_root=None):
     catalog = renderers_root / "scripts/catalog"
     job_specs = load_module("job_specs", dags / "job_specs.py", dags)
     pipeline_map = load_module("render_pipeline_map", catalog / "render-pipeline-map.py", catalog)
+    aws_jobs_checked(root, documents, read_json(root / AWS) if (root / AWS).is_file() else {})
     return {
         # The API example is the graph itself (render-pipeline-map.py `EXAMPLE`).
         EXAMPLE: dump(documents[GRAPH]),

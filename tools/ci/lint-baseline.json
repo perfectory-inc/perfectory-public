@@ -238,9 +238,6 @@
   "platforms/foundation-platform/orchestration/tests/test_job_units.py": {
    "PLW1510": 6
   },
-  "platforms/foundation-platform/orchestration/tests/test_juso_electronic_map_command.py": {
-   "PLW1510": 1
-  },
   "platforms/foundation-platform/orchestration/tests/test_lakehouse_maintenance_script.py": {
    "PLW1510": 2
   },
@@ -553,9 +550,6 @@
   "platforms/foundation-platform/scripts/ops/industrial-complex-edge-export.sh": {
    "SC2312": 1
   },
-  "platforms/foundation-platform/scripts/ops/industrial-complex-notice-collect.sh": {
-   "SC2312": 1
-  },
   "platforms/foundation-platform/scripts/ops/intelligence-document-fact.sh": {
    "SC2154": 2,
    "SC2312": 3
@@ -567,9 +561,6 @@
   },
   "platforms/foundation-platform/scripts/ops/intelligence-document-text.sh": {
    "SC2154": 2
-  },
-  "platforms/foundation-platform/scripts/ops/juso-electronic-map-cycle.sh": {
-   "SC2312": 1
   },
   "platforms/foundation-platform/scripts/ops/lakehouse-maintenance.sh": {
    "SC2312": 1

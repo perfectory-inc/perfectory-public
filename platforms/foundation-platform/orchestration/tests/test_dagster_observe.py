@@ -266,25 +266,22 @@ class AirliftParityTest(unittest.TestCase):
             if job.get("dagster_stage") == "dagster":
                 job["dagster_stage"] = "shadow"
         by_id = {job["id"]: job for job in jobs["jobs"]}
-        # The collector here as it was on the host before it moved to AWS (root ADR-0616 §7, W101c): on.
-        onbid = by_id["onbid_public_auction_collect"]
-        onbid.update(enabled=True, enabled_since="2026-10-20T01:26:10Z")
-        onbid.pop("disabled_reason", None)
-        onbid["dagster_stage"] = "proxied"
+        # A host collector and its Silver load (the onbid pair is AWS-only since root ADR-0623 note 2026-12-02).
+        by_id["rt_molit_real_transaction_collect"]["dagster_stage"] = "proxied"
         prefix = jobs["dag_id_prefix"]
         defs = definitions.build(self.instance, jobs, graph)
         repository = defs.get_repository_def()
-        self.assertTrue(repository.has_job("foundation_job__onbid_public_auction_collect"))
+        self.assertTrue(repository.has_job("foundation_job__rt_molit_real_transaction_collect"))
         mapped = {}
         for spec in observe_assets.observed_assets(jobs, graph):
             for handle in spec.metadata.get(TASK_MAPPING_METADATA_KEY, []):
                 mapped.setdefault(handle["dag_id"], set()).add(spec.key)
-        self.assertNotIn(prefix + "onbid_public_auction_collect", mapped)
+        self.assertNotIn(prefix + "rt_molit_real_transaction_collect", mapped)
         (collector,) = [spec for spec in observe_assets.job_specs.load_specs(jobs, graph)
-                        if spec.job_id == "onbid_public_auction_collect"]
+                        if spec.job_id == "rt_molit_real_transaction_collect"]
         collected = {observe_assets.asset_key(dataset) for dataset in collector.outputs}
-        self.assertFalse(repository.has_job("foundation_job__onbid_public_auction_silver"))
-        self.assertTrue(collected & mapped[prefix + "onbid_public_auction_silver"])
+        self.assertFalse(repository.has_job("foundation_job__rt_molit_real_transaction_silver"))
+        self.assertTrue(collected & mapped[prefix + "rt_molit_real_transaction_silver"])
         # Its decisions are still compared: Airflow decides a proxied job (root ADR-0458 §4).
         checked = {key.asset_key for key in defs.resolve_asset_graph().asset_check_keys}
         self.assertIn(definitions.dual_run.dag_key(collector), checked)

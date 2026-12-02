@@ -63,11 +63,12 @@ def inventory(documents: dict) -> list[dict]:
     # (config/aws-platform.contract.json collect.lanes, job_specs.on_aws; W109e moved a component's load there).
     aws = dd.read_json(ROOT / dd.AWS) if (ROOT / dd.AWS).is_file() else {}
     aws_lanes = set(((aws.get("collect") or {}).get("lanes") or {}))
-    on = {e.split("-to-", 1)[1] for j in jobs if j.get("enabled") or j["id"] in aws_lanes
-          for e in j.get("pipeline_graph_edges", [])}
+    # An AWS-only job (`aws_jobs`, root ADR-0623 note 2026-12-02) runs only there, so it is on.
+    on = {e.split("-to-", 1)[1] for j in [*jobs, *documents[dd.JOBS].get("aws_jobs", [])]
+          if j.get("enabled") or j["id"] in aws_lanes for e in j.get("pipeline_graph_edges", [])}
     # A Silver with no path whose every loading job is off holds no rows yet: the step it waits for is
     # its loader's first run, not a Gold (2026-11-09: 19 such tables read as 없음 beside contract-only ones).
-    loaded = {e.split("-to-", 1)[1] for j in jobs for e in j.get("pipeline_graph_edges", [])}
+    loaded = {e.split("-to-", 1)[1] for j in dd.all_jobs(documents) for e in j.get("pipeline_graph_edges", [])}
 
     def walk(start: str, stop_at_gold: bool) -> set[str]:
         # A Silver reaches what its own Gold serves; going on through a second Gold would credit

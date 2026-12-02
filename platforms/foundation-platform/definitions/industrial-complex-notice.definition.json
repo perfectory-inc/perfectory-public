@@ -2,110 +2,35 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "industrial-complex-notice",
-  "jobs": [
+  "aws_jobs": [
     {
       "id": "industrial_complex_notice_collect",
       "dagster_group": "collect",
-      "scope": "new-objects",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "산업입지정보시스템(ILIS) 산업단지 고시와 그 첨부 (root ADR-0484; scripts/ops/industrial-complex-notice-collect.sh): the notice list in one request, then the notices the lakehouse does not record as settled (silver.industrial_complex_notice_detail), newest first, at most notice_detail.per_run_limit and until its run_time_budget_seconds, two seconds between requests. Each attachment still in use is downloaded and stored once, whatever its format (pdf, hwp, hwpx, zip, a picture, else bin), in the shared content-addressed media store; the details land in Bronze one notice at a time through the one Bronze line writer, which closes an object every close_after_seconds (bronze-line-objects.contract.json), each attachment annotated with its hash, format, size, source URL and outcome. A settled notice is never asked again (a change is a new notice). Reads nothing inside the files: extraction is the intelligence platform's, on ai-server, later. No Spark.",
-      "systemd_service": "foundation-industrial-complex-notice-collect.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/industrial-complex-notice"
-      ],
-      "schedule": "20 * * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 2,
-      "wait_limit_minutes": 30,
-      "time_limit_minutes": 40,
-      "memory_max": "1G",
-      "memory_measured": "no run yet (new 2026-11-09, root ADR-0484); sized as the court auction collector (547M measured), which keeps one detail and its attachments in memory as this one does, under a 256 MiB per-file cap (industryland-or-kr.contract.json attachments.max_file_bytes); systemd logs the peak of every run under this cap",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "request",
-        "limits": [
-          "infra/lakehouse/contracts/industryland-or-kr.contract.json#/notice_detail/per_run_limit"
-        ],
-        "deadline": "infra/lakehouse/contracts/industryland-or-kr.contract.json#/notice_detail/run_time_budget_seconds",
-        "measured_run_seconds": null,
-        "first_run": {
-          "estimate_seconds": 1900,
-          "estimated_from": "computed from its own bounds: the list in one request (13.5 MB, measured 2026-11-09 in a few seconds) and then notices until notice_detail.run_time_budget_seconds (1,800 s) stops the loop, the last notice (one detail and about one attachment, two seconds between requests) finishing after it: about 1,900 s, inside the 2,160 s share of the 40-minute limit. Each 50 notices commit on their own (as_it_goes)."
-        },
-        "unmeasured_reason": "Off here since the Lakekeeper switch (W109f): its AWS lane runs it, with no time number of its own (root ADR-0623 §3), and its runs are measured there (the run's usage line, collect_lane); the host never measured a whole run of it under this cap."
-      },
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "The provider publishes notices on no fixed day (endpoint catalog expected_cadence irregular, ilis-industrial_complex_notice_detail); that the job runs and finishes is its done expectation (root ADR-0480 §1).",
-        "landed_within_hours": 24,
-        "landed_basis": "the board keeps a notice only while its provider lists it (endpoint catalog provider_retention, group ilis). The job runs hourly; how soon a post leaves the board is not measured, so the bound is one day unread, 24 hourly turns (root ADR-0614)."
-      },
-      "pool": "default_pool",
-      "retries": 0,
+      "description": "산업입지정보시스템(ILIS) 산업단지 고시와 그 첨부 (root ADR-0484): the notice list in one request, then the notices the lakehouse does not record as settled (silver.industrial_complex_notice_detail), newest first, at most notice_detail.per_run_limit and until its run_time_budget_seconds, two seconds between requests. Each attachment still in use is downloaded and stored once, whatever its format (pdf, hwp, hwpx, zip, a picture, else bin), in the shared content-addressed media store; the details land in Bronze one notice at a time through the one Bronze line writer, which closes an object every close_after_seconds (bronze-line-objects.contract.json), each attachment annotated with its hash, format, size, source URL and outcome. A settled notice is never asked again (a change is a new notice). Reads nothing inside the files: extraction is the intelligence platform's, on ai-server, later. No Spark.",
       "pipeline_graph_edges": [
         "source-ilis-to-silver-industrial-complex-notice-detail",
         "source-ilis-to-silver-industrial-complex-notice-attachment",
         "silver-industrial-complex-notice-detail-to-source-ilis"
       ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "started_once_after_deploy": null,
-      "disabled_reason": "On AWS since the Lakekeeper switch of its component (root ADR-0624 A1, ADR-0616 §7 handoff, W109f): its tables (silver.industrial_complex_notice_detail, silver.industrial_complex_notice_attachment) live in the Lakekeeper catalog, whose endpoint only the platform's VPC reaches, so the job runs only as its AWS lane (config/aws-platform.contract.json collect.lanes, same id) and the generator refuses it here while it touches them (scripts/catalog/declared_definitions.py lakekeeper_declaration). Back to the host is the same switch reversed: the tables' catalog marker goes, and this job is turned on."
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "The provider publishes notices on no fixed day (endpoint catalog expected_cadence irregular, ilis-industrial_complex_notice_detail); that the job runs and finishes is its done expectation (root ADR-0480 §1).",
+        "landed_within_hours": 24,
+        "landed_basis": "the board keeps a notice only while its provider lists it (endpoint catalog provider_retention, group ilis). The job runs hourly; how soon a post leaves the board is not measured, so the bound is one day unread, 24 hourly turns (root ADR-0614)."
+      }
     },
     {
       "id": "industrial_complex_notice_silver",
       "dagster_group": "silver",
-      "scope": "new-objects",
-      "interruptible": true,
-      "commits": "as_it_goes",
       "description": "Silver load of the ILIS notice reads and attachments (root ADR-0484; the publisher's load-industrial-complex-notice-silver, DuckDB inside the publisher and its own Iceberg append, root ADR-0559): the notice detail objects no commit of silver.industrial_complex_notice_detail records (plan-silver-load-objects, R2 alone), oldest first, each committed on its own: first its attachments in the store to silver.industrial_complex_notice_attachment (new or changed (notice, hash) only), then one read row per notice to silver.industrial_complex_notice_detail. `unchanged` without starting the load when nothing is owed; no Spark.",
-      "systemd_service": "foundation-industrial-complex-notice-silver-load.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/industrial-complex-notice"
-      ],
-      "schedule": "5 * * * *",
-      "started_by": "inputs",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 40,
-      "memory_max": "512M",
-      "memory_measured": "no run yet (new 2026-11-09, root ADR-0484); sized as the court auction Silver load (306M measured), the same plan-then-container script; the Spark container is capped by its compose service; systemd logs the peak of every run under this cap",
-      "disk_max": "4G",
-      "disk_measured": "not measured: computed bound for a job whose command opens a DuckDB stage over tables of thousands to millions of rows (its stage database and staged files). The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "object",
-        "limits": [
-          "infra/lakehouse/contracts/industryland-or-kr.contract.json#/silver_load/max_objects"
-        ],
-        "deadline": null,
-        "measured_run_seconds": null,
-        "first_run": {
-          "estimate_seconds": 600,
-          "estimated_from": "measured 2026-11-18 on ai-server: the same DuckDB SQL took 2.0 s an object over the 884 production objects (R2 fetch included); one collector run leaves at most eight objects (400 notices, 50 to an object), about 16 s, and 600 s stays the bound until a production run is measured, inside the 2,160 s share of the 40-minute limit"
-        },
-        "unmeasured_reason": "Off here since the Lakekeeper switch (W109f): its AWS lane runs it, with no time number of its own (root ADR-0623 §3), and its runs are measured there (the run's usage line, collect_lane); the host never measured a whole run of it under this cap."
-      },
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its collector wrote a notice object; that it is not behind its inputs is the asset reconciler's lag (root ADR-0333)."
-      },
-      "pool": "default_pool",
-      "priority_weight": 100,
-      "retries": 0,
       "pipeline_graph_edges": [
         "source-ilis-to-silver-industrial-complex-notice-detail",
         "source-ilis-to-silver-industrial-complex-notice-attachment"
       ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "started_once_after_deploy": null,
-      "disabled_reason": "On AWS since the Lakekeeper switch of its component (root ADR-0624 A1, ADR-0616 §7 handoff, W109f): its tables (silver.industrial_complex_notice_detail, silver.industrial_complex_notice_attachment) live in the Lakekeeper catalog, whose endpoint only the platform's VPC reaches, so the job runs only as its AWS lane (config/aws-platform.contract.json collect.lanes, same id) and the generator refuses it here while it touches them (scripts/catalog/declared_definitions.py lakekeeper_declaration). Back to the host is the same switch reversed: the tables' catalog marker goes, and this job is turned on."
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its collector wrote a notice object; that it is not behind its inputs is the asset reconciler's lag (root ADR-0333)."
+      }
     }
   ],
   "assets": [
@@ -158,8 +83,6 @@
       "status": "partial",
       "via": [
         "collect-industrial-complex-notice-attachments",
-        "platforms/foundation-platform/scripts/ops/industrial-complex-notice-collect.sh",
-        "platforms/foundation-platform/scripts/ops/industrial-complex-notice-silver-load.sh",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_complex_notice_stage.rs"
       ],
       "source_slugs": [
@@ -174,8 +97,6 @@
       "status": "partial",
       "via": [
         "collect-industrial-complex-notice-attachments",
-        "platforms/foundation-platform/scripts/ops/industrial-complex-notice-collect.sh",
-        "platforms/foundation-platform/scripts/ops/industrial-complex-notice-silver-load.sh",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_complex_notice_stage.rs"
       ],
       "source_slugs": [
