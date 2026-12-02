@@ -482,6 +482,8 @@ class TheLaneAsDeclared(unittest.TestCase):
             tags = collect_lane.run_tags(CONTRACT, job_id, lane)
             size = CONTRACT["collect"]["size_classes"][lane["size"]]
             self.assertEqual((tags["ecs/cpu"], tags["ecs/memory"]), (str(size["cpu"]), str(size["memory"])))
+            self.assertEqual(tags.get("ecs/ephemeral_storage"),
+                             str(size["ephemeral_storage_gib"]) if "ephemeral_storage_gib" in size else None)
             role = json.loads(tags["ecs/task_overrides"])["taskRoleArn"]
             self.assertIn(f":role{CONTRACT['ecs']['run_role_path']}{CONTRACT['tags']['project']}-{lane['role']}", role)
             # The run queue limits collectors and loads apart (dagster.yaml): a lane's kind is its job's group.
@@ -496,6 +498,17 @@ class TheLaneAsDeclared(unittest.TestCase):
                                            collect_lane.RETRY_ON_STEP_FAILURE_TAG: "true"}, job_id)
             else:
                 self.assertEqual(retries, {}, job_id)
+
+    def test_a_size_with_its_own_disk_asks_the_launcher_for_it(self):
+        # Root ADR-0635 P5: the parcel boundary load stages one sido (about 2.4 GB) and four ZIPs at a time.
+        platform = json.loads(json.dumps(CONTRACT))
+        lane = dict(next(iter(LANES.values())), size="xlarge")
+        tags = collect_lane.run_tags(platform, next(iter(LANES)), lane)
+        xlarge = platform["collect"]["size_classes"]["xlarge"]
+        self.assertEqual((tags["ecs/cpu"], tags["ecs/memory"], tags["ecs/ephemeral_storage"]),
+                         (str(xlarge["cpu"]), str(xlarge["memory"]), str(xlarge["ephemeral_storage_gib"])))
+        # Fargate ARM: 4 vCPU takes 8 to 30 GB, and a task's disk is 21 to 200 GiB.
+        self.assertTrue(8192 <= xlarge["memory"] <= 30720 and 21 <= xlarge["ephemeral_storage_gib"] <= 200)
 
     def test_a_load_starts_on_the_lanes_that_produce_its_inputs_and_has_no_beat(self):
         # ADR-0623 section 1-2: Silver and Gold are eager(); the producers are read from the graph, never listed.
