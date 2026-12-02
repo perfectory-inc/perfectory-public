@@ -94,8 +94,33 @@ class TheIssuerAndTheSteps(unittest.TestCase):
         self.assertEqual(callback["issuerId"], self.contract["identity"]["issuer_id"])
         self.assertTrue(settings["LAKEKEEPER__OPENID_PROVIDER_URI"].endswith(f"/{callback['issuerId']}"))
         declared = [name for name, principal in self.contract["identity"]["principals"].items() if principal["declared"]]
-        self.assertEqual(settings["LAKEKEEPER__OPENID_REQUIRED_CLAIMS__CLIENT__ANY_OF"], f"[{', '.join(sorted(declared))}]")
+        ids = sorted(self.module.client_id(name) for name in declared)
+        self.assertEqual(settings["LAKEKEEPER__OPENID_REQUIRED_CLAIMS__CLIENT__ANY_OF"], f"[{', '.join(ids)}]")
         self.assertNotIn("outsider", settings["LAKEKEEPER__OPENID_REQUIRED_CLAIMS__CLIENT__ANY_OF"])
+
+    def test_a_client_id_and_secret_are_letters_and_digits_like_cognito_s(self) -> None:
+        # T9 puts both into DuckDB's CREATE SECRET text and refuses anything else (2026-12-02 run 46815912407: lane-a).
+        secrets = self.module.run_secrets(self.contract)
+        names = list(self.contract["identity"]["principals"])
+        ids = [self.module.client_id(name) for name in names]
+        self.assertEqual(len(set(ids)), len(ids))
+        for name in names:
+            values = self.module.probe_environment(self.contract, secrets, "123-1", name)
+            self.assertTrue(values["CLIENT_ID"].isalnum() and values["CLIENT_SECRET"].isalnum(), name)
+            self.assertEqual(json.loads(values["PRINCIPALS"])[name], values["CLIENT_ID"])
+        lanes = self.module.declaration(self.contract, "123-1")["lanes"]
+        self.assertEqual(set(lanes), {f"oidc~{self.module.client_id(lane)}" for lane in self.contract["reconciler"]["lanes"]})
+
+    def test_the_r2_commands_run_with_no_aws_profile_and_remove_every_canary_prefix(self) -> None:
+        # 2026-12-02 run 46815912407: AWS_PROFILE="" is a profile named "" to the CLI, and the run's prefix stayed.
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"AWS_PROFILE": "x", "AWS_SESSION_TOKEN": "t", "AWS_DEFAULT_PROFILE": "y"}):
+            env = self.module.r2_environment("key", "secret")
+        self.assertFalse({"AWS_PROFILE", "AWS_SESSION_TOKEN", "AWS_DEFAULT_PROFILE"} & set(env))
+        self.assertEqual((env["AWS_ACCESS_KEY_ID"], env["AWS_SECRET_ACCESS_KEY"]), ("key", "secret"))
+        self.assertEqual(self.module.canary_root(self.contract), "canary")
+        self.assertTrue(self.module.warehouse(self.contract, "9-1")["key_prefix"].startswith("canary/"))
 
     def test_every_step_names_a_principal_of_the_run(self) -> None:
         principals = set(self.contract["identity"]["principals"]) | {"rust", "logscan"}
@@ -108,7 +133,7 @@ class TheIssuerAndTheSteps(unittest.TestCase):
         self.assertEqual(warehouse["bucket"], "foundation-platform-lakehouse-dev")
         declaration = self.module.declaration(self.contract, "123-1")
         self.assertEqual(declaration["warehouse"], warehouse)
-        self.assertEqual(declaration["operator"], f"oidc~{self.contract['identity']['operator']}")
+        self.assertEqual(declaration["operator"], f"oidc~{self.module.client_id(self.contract['identity']['operator'])}")
         self.assertNotIn("prod", warehouse["bucket"])
 
     def test_the_log_scan_looks_for_every_secret_of_the_run(self) -> None:

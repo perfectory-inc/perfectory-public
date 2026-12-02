@@ -84,16 +84,24 @@ def warehouse(c: dict, run: str) -> dict:
     return block
 
 
+def client_id(name: str) -> str:
+    """A principal's client id at the mock issuer: its name in letters and digits only, the shape of a Cognito app
+    client's id. T9 puts the id and the secret into DuckDB's CREATE SECRET text and refuses any other character
+    (probes/probe.py step_lake_duckdb); 2026-12-02 run 46815912407 failed T9 on `lane-a`."""
+    return "".join(character for character in name if character.isalnum())
+
+
 def run_secrets(c: dict) -> dict:
     """Made per run and kept in the run's work directory only: the databases' passwords, the catalog's encryption key,
-    OpenFGA's pre-shared key and each principal's client secret (the mock does not check them; T22 looks for them)."""
+    OpenFGA's pre-shared key and each principal's client secret (the mock does not check them; T22 looks for them).
+    A client secret is hex, letters and digits like a Cognito app client's (T9, client_id)."""
     return {
         "master": secrets.token_urlsafe(24),
         "catalog_db": secrets.token_urlsafe(24),
         "authz_db": secrets.token_urlsafe(24),
         "encryption_key": secrets.token_urlsafe(48),
         "authz_key": secrets.token_urlsafe(32),
-        "clients": {name: secrets.token_urlsafe(24) for name in c["identity"]["principals"]},
+        "clients": {name: secrets.token_hex(24) for name in c["identity"]["principals"]},
     }
 
 
@@ -120,7 +128,7 @@ def issuer_config(c: dict) -> dict:
 
 
 def declared(c: dict) -> list[str]:
-    return sorted(name for name, principal in c["identity"]["principals"].items() if principal["declared"])
+    return sorted(client_id(name) for name, principal in c["identity"]["principals"].items() if principal["declared"])
 
 
 def catalog_settings(c: dict, s: dict) -> dict:
@@ -187,8 +195,8 @@ def declaration(c: dict, run: str) -> dict:
     return {
         "warehouse": warehouse(c, run),
         "tables": c["reconciler"]["tables"],
-        "lanes": {f"oidc~{lane}": grants for lane, grants in c["reconciler"]["lanes"].items()},
-        "operator": f"oidc~{c['identity']['operator']}",
+        "lanes": {f"oidc~{client_id(lane)}": grants for lane, grants in c["reconciler"]["lanes"].items()},
+        "operator": f"oidc~{client_id(c['identity']['operator'])}",
         "drift": c["reconciler"]["drift"],
     }
 
@@ -201,11 +209,11 @@ def probe_environment(c: dict, s: dict, run: str, principal: str) -> dict:
         "TOKEN_URL": f"{issuer_url(c)}/token",
         "SCOPE": identity["scope"],
         "OTHER_SCOPE": identity["other_scope"],
-        "PRINCIPALS": json.dumps({name: name for name in identity["principals"]}),
+        "PRINCIPALS": json.dumps({name: client_id(name) for name in identity["principals"]}),
         "WAREHOUSE": json.dumps(warehouse(c, run)),
         "PRINCIPAL": principal,
         "DECLARED": "true" if identity["principals"][principal]["declared"] else "false",
-        "CLIENT_ID": principal,
+        "CLIENT_ID": client_id(principal),
         "CLIENT_SECRET": s["clients"][principal],
     }
 
@@ -346,7 +354,7 @@ def up(commit: str, run: str) -> int:
         "LAKEHOUSE_RECONCILE_TOKEN_URI": f"{issuer_url(c)}/token",
         "LAKEHOUSE_RECONCILE_SCOPE": c["identity"]["scope"],
         "LAKEHOUSE_RECONCILE_DECLARATION": json.dumps(declaration(c, run)),
-        "LAKEHOUSE_RECONCILE_CLIENT_ID": operator,
+        "LAKEHOUSE_RECONCILE_CLIENT_ID": client_id(operator),
         "LAKEHOUSE_RECONCILE_CLIENT_SECRET": s["clients"][operator],
         "LAKEHOUSE_RECONCILE_R2_CREDENTIAL": os.environ[R2_ENV],
     }
@@ -374,7 +382,7 @@ def step(principal: str, arguments: list[str]) -> int:
             "LAKEHOUSE_CHECK_TOKEN_URI": f"{issuer_url(c)}/token",
             "LAKEHOUSE_CHECK_SCOPE": c["identity"]["scope"],
             "LAKEHOUSE_CHECK_TABLE": "silver.w109_rust_smoke",  # names-are-declared-once: the rust probe's own smoke table in the canary's run-scoped warehouse, not a lakehouse table
-            "LAKEHOUSE_CHECK_CLIENT_ID": operator,
+            "LAKEHOUSE_CHECK_CLIENT_ID": client_id(operator),
             "LAKEHOUSE_CHECK_CLIENT_SECRET": s["clients"][operator],
         }
         command = ["docker", "run", "--rm", *network, "--entrypoint", PUBLISHER, *env_args(values), state["image"], *arguments]
@@ -411,16 +419,33 @@ def down() -> int:
         subprocess.run(["docker", "rm", "-f", n[role]], capture_output=True, check=False)
     subprocess.run(["docker", "network", "rm", n["network"]], capture_output=True, check=False)
     account, key, secret = r2_parts()
-    prefix = warehouse(c, state["run"])["key_prefix"].rsplit("/tables", 1)[0]
-    # The run's own prefix only, with the R2 keys in this command's environment and nowhere else.
+    prefix = canary_root(c)
+    # Every canary run's prefix: one canary runs at a time (aws-apply's job concurrency), so this is the run's own and
+    # any an earlier run could not remove. With the R2 keys in this command's environment and nowhere else.
     removed = subprocess.run(
         ["aws", "s3", "rm", f"s3://{c['warehouse']['bucket']}/{prefix}/", "--recursive", "--only-show-errors",
          "--endpoint-url", f"https://{account}.r2.cloudflarestorage.com", "--region", "auto"],
-        env={**os.environ, "AWS_ACCESS_KEY_ID": key, "AWS_SECRET_ACCESS_KEY": secret, "AWS_SESSION_TOKEN": "",
-             "AWS_PROFILE": ""}, check=False)
+        env=r2_environment(key, secret), check=False)
     (work() / "state.json").unlink(missing_ok=True)
-    print(f"lakekeeper-canary: removed the run's containers and s3://{c['warehouse']['bucket']}/{prefix}/", flush=True)
+    print(f"lakekeeper-canary: removed the run's containers; s3://{c['warehouse']['bucket']}/{prefix}/ "
+          f"{'removed' if removed.returncode == 0 else f'NOT removed (exit {removed.returncode})'}", flush=True)
     return removed.returncode
+
+
+def canary_root(c: dict) -> str:
+    """The prefix every run's warehouse is under (the contract's key_prefix before its <run>)."""
+    root = c["warehouse"]["key_prefix"].split("/<run>", 1)[0].strip("/")
+    if not root or "<run>" in root:
+        raise fail(f"the canary's key_prefix {c['warehouse']['key_prefix']} has no prefix of its own before <run>")
+    return root
+
+
+def r2_environment(key: str, secret: str) -> dict:
+    """The AWS CLI's environment for R2: the R2 keys and no AWS profile or session. An empty AWS_PROFILE is a profile
+    named "" to the CLI (2026-12-02 run 46815912407: "The config profile () could not be found", the prefix stayed)."""
+    env = {name: value for name, value in os.environ.items()
+           if name not in ("AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_SESSION_TOKEN")}
+    return {**env, "AWS_ACCESS_KEY_ID": key, "AWS_SECRET_ACCESS_KEY": secret}
 
 
 def retired_prefix() -> tuple[str, str] | None:
@@ -446,8 +471,7 @@ def purge_retired() -> int:
     result = subprocess.run(
         ["aws", "s3", "rm", f"s3://{bucket}/{prefix}/", "--recursive", "--only-show-errors",
          "--endpoint-url", f"https://{account}.r2.cloudflarestorage.com", "--region", "auto"],
-        env={**os.environ, "AWS_ACCESS_KEY_ID": key, "AWS_SECRET_ACCESS_KEY": secret, "AWS_SESSION_TOKEN": "",
-             "AWS_PROFILE": ""}, check=False)
+        env=r2_environment(key, secret), check=False)
     print(f"lakekeeper-canary: purged s3://{bucket}/{prefix}/ (exit {result.returncode})", flush=True)
     return result.returncode
 
