@@ -17,3 +17,11 @@ serde = { workspace = true }
 thiserror = { workspace = true }
 webp = { workspace = true }
 foundation-workspace-hack.workspace = true
+
+# The AVIF encoder (rav1e, through ravif) with its own assembly, as ravif builds it by default: `image`
+# turns ravif's defaults off, and its `nasm` feature (= ravif/asm = rav1e/asm) turns the assembly back
+# on. The AWS lanes run on ARM64 (Fargate), where rav1e builds NEON assembly with the C toolchain
+# (no nasm); x86_64 builds keep the plain Rust encoder, since rav1e's x86 assembly needs nasm
+# (coordinator 2026-12-02, W119e). `tests/rav1e_assembly.rs` holds it.
+[target.'cfg(target_arch = "aarch64")'.dependencies]
+image = { workspace = true, features = ["nasm"] }
