@@ -1,7 +1,7 @@
 //! `collect-vworld-parcel-edition`: the cadastral parcel edition collector of the AWS lane
 //! `vworld_parcel_edition` (root ADR-0148; ADR-0616 §7 overlap; W101c 2026-12-02).
 //!
-//! One run is what the host's `vworld-parcel-edition-collect.sh` does, and one step more:
+//! One run is what the host's collection script did (an AWS-only job since 2026-12-02), and one step more:
 //!
 //! 1. List the provider's parcel dataset (`plan-vworld-dataset-collection` and
 //!    `inventory-vworld-dataset-files` over the endpoint catalog cut to that one dataset) and take

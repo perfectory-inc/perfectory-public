@@ -27,11 +27,11 @@
 //!
 //! With `..._STATE_DIR` the run is the whole daily collection instead ([`daily`]): the probe, the
 //! table only when the probe cannot confirm the accepted one, and Bronze only when the table's rows
-//! changed, deciding from `accepted.json` in that directory as the host's job decides from its own
-//! (`legal-dong-code-collect.sh` with `code_go_kr_legal_dong.py`). It is the AWS lane's command
-//! (config/aws-platform.contract.json collect.lanes, root ADR-0616 §7 overlap), which starts from
-//! the state the host copy publishes. It writes Bronze and its ledger row only: the pending-load
-//! handoff stays the host's.
+//! changed, deciding from `accepted.json` in that directory as the host's job decided from its own
+//! (its script with `code_go_kr_legal_dong.py`). It is the command of the AWS lane, an AWS-only job
+//! since 2026-12-02 (root ADR-0623 note), which first started from the state the host copy published.
+//! It writes Bronze and its ledger row only: the host copy's pending-load handoff ended with it, and
+//! the load reads Bronze once root PR-B moves it.
 
 use std::{
     collections::BTreeMap,

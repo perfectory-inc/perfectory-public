@@ -1355,10 +1355,10 @@ class EveryJobWritesInsideItsSandbox(unittest.TestCase):
         self.assertTrue(any("parcel_registry" in p and "EnvironmentFile" in p for p in problems), problems)
 
     def test_a_literal_default_outside_what_the_unit_may_write_is_refused(self):
-        script = (job_specs.PLATFORM_ROOT / "scripts/ops/legal-dong-code-collect.sh").read_text(encoding="utf-8")
+        script = (job_specs.PLATFORM_ROOT / "scripts/ops/parcel-number-change-collect.sh").read_text(encoding="utf-8")
         planted = 'OTHER_STATE_ROOT="${FOUNDATION_SYNTHETIC_STATE_ROOT:-/var/lib/foundation-platform/elsewhere}"\n' + script
-        problems = self.problems(files={"legal-dong-code-collect.sh": planted})
-        self.assertTrue(any("legal_dong_code_changes" in p and "/var/lib/foundation-platform/elsewhere" in p
+        problems = self.problems(files={"parcel-number-change-collect.sh": planted})
+        self.assertTrue(any("parcel_number_change_history" in p and "/var/lib/foundation-platform/elsewhere" in p
                             for p in problems), problems)
 
 

@@ -198,10 +198,6 @@
           "written_by": "the run-now dispatcher, the operator script and the cut-over runner, one progress line at a time per approved cut-over (root ADR-0433 §6; scripts/ops/release-progress.py); foundation-api reads it, mounted read-only"
         },
         {
-          "path": "/var/lib/foundation-platform/vworld-parcel-edition",
-          "mode": "0755"
-        },
-        {
           "path": "/var/lib/foundation-platform/parcel-editions",
           "mode": "0755"
         },
@@ -247,10 +243,6 @@
         },
         {
           "path": "/var/lib/foundation-platform/media-ladder-backlog",
-          "mode": "0755"
-        },
-        {
-          "path": "/var/lib/foundation-platform/building-hub-bulk-collect",
           "mode": "0755"
         }
       ],
@@ -1776,7 +1768,6 @@
       "map_edit_fold_admin",
       "map_edit_fold_complex",
       "lineage_stewardship",
-      "legal_dong_code_changes",
       "court_auction_collect",
       "court_auction_silver",
       "industrial_complex_address_source_collect",
@@ -1785,7 +1776,6 @@
       "onbid_public_auction_silver",
       "rt_molit_real_transaction_collect",
       "rt_molit_real_transaction_silver",
-      "vworld_parcel_edition",
       "parcel_edition_readiness",
       "parcel_number_change_history",
       "data_quality",

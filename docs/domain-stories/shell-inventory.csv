@@ -36,7 +36,6 @@ platforms/foundation-platform/scripts/ops/host-docker-data-root.sh,456,true,syst
 platforms/foundation-platform/scripts/ops/job-journal.sh,68,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/lakehouse-maintenance.sh,100,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/lakehouse-migrate.sh,37,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
-platforms/foundation-platform/scripts/ops/legal-dong-code-collect.sh,75,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/legal-dong-code-load.sh,268,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/legal-dong-code-validate.sh,69,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/lineage-stewardship-cycle.sh,172,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
@@ -53,7 +52,6 @@ platforms/foundation-platform/scripts/ops/silver-refresh.sh,103,true,systemd-job
 platforms/foundation-platform/scripts/ops/staging-smoke.sh,258,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/start-scheduled-job.sh,171,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/vworld-login.sh,30,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
-platforms/foundation-platform/scripts/ops/vworld-parcel-edition-collect.sh,161,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/vworld-sweep-lane.sh,24,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/recovery/check-identity-backup-freshness.sh,28,true,systemd-job,runner,Backup/restore drill started by a systemd unit
 platforms/foundation-platform/scripts/recovery/check-postgres-backup-freshness.sh,28,true,systemd-job,runner,Backup/restore drill started by a systemd unit

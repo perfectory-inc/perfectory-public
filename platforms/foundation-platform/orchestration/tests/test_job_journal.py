@@ -155,8 +155,7 @@ class EveryJobUsesIt(unittest.TestCase):
     def test_the_check_sees_the_scripts_that_keep_a_journal(self):
         names = {path.name for path in job_scripts()}
         self.assertLessEqual({"daily-source-sweep.sh", "map-edit-fold.sh", "lineage-stewardship-cycle.sh",
-                              "legal-dong-code-collect.sh", "legal-dong-code-load.sh",
-                              "parcel-number-change-collect.sh", "vworld-parcel-edition-collect.sh",
+                              "legal-dong-code-load.sh", "parcel-number-change-collect.sh",
                               "raon-large-files.sh"}, names)
 
     def test_journal_lines_go_through_the_helper(self):

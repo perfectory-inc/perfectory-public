@@ -1,5 +1,5 @@
-//! The daily collection in one run (`..._STATE_DIR`): what the host's `legal-dong-code-collect.sh`
-//! does with three runs of this command and `code_go_kr_legal_dong.py` between them, minus the
+//! The daily collection in one run (`..._STATE_DIR`): what the host's collection script did
+//! with three runs of this command and `code_go_kr_legal_dong.py` between them, minus the
 //! pending-load handoff (root ADR-0143, ADR-0322 §2; the AWS lane, root ADR-0616 §7 overlap).
 //!
 //! 1. Ask the site's 변경기간 filter for the codes created or abolished from the window's first day
