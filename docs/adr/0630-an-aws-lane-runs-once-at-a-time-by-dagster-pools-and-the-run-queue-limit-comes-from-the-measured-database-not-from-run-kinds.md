@@ -168,3 +168,12 @@ openapi.onbid.co.kr 에 AAAA 가 없어 IPv4 를 없애지 못한다. 줄이는 
 - **RDS Proxy·PgBouncer 지금**: 연결은 한계가 아니었다. sqlx 의 준비된 문장과 Dagster 의 LISTEN 이 세션을 묶어 풀러의 이득도
   작다. 레인이 식을 넘길 때(4) 다시 본다.
 - **레인별 `dagster/max_runtime`**: 백필은 한 번이다(코디네이터).
+
+**2026-12-02 덧붙임(W119c): 끊긴 run 도 상태를 올린다.** 위 Context 의 "끊긴 run 이 잃는 것"을 고친다. AWS 레인은 발행기를 Dagster 의
+`PipesSubprocessClient(forward_termination=True)` 로 띄운다(`aws/definitions.py` `pipes_launcher`). 스텝이
+`DagsterExecutionInterruptedError` 를 받으면 그 클라이언트가 발행기에 SIGINT 를 보내고, 계약의
+`dagster.pipes.termination_timeout_seconds`(10)만큼 기다린 뒤 다시 던진다. 레인의 명령에는 SIGINT 처리기가 없으므로 곧바로 끝난다. 그러면
+`collect()` 의 `finally` 가 새 열쇠로 상태를 R2 에 올린다. 상태 파일은 어느 순간에 끊겨도 온전하다: 옆에 쓰고 바꿔 단다(`write_json_file`, 온비드·RTMS·
+실거래·법정동의 저장). `stopTimeout` 은 dagster-aws 0.29.27 의 실행기가 정하지 못하므로(W120 확인) 그 10 초와 올리기가 Fargate 기본 30 초
+안에 든다. 그래서 끊긴 run 의 다음 run 은 끊긴 때까지 낸 것을 다시 묻지 않는다. 실제 끊기로는 아직 보지 않았다: 운영에서 run 을 처음 끊을 때
+상태 객체가 생기는지 본다.
