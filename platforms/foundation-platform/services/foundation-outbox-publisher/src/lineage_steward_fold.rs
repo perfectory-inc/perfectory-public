@@ -37,9 +37,10 @@ const LEGAL_DONG_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_STEWARD_DECI
 const SUMMARY_ENV: &str = "FOUNDATION_PLATFORM_LINEAGE_STEWARD_FOLD_SUMMARY";
 
 async fn store() -> anyhow::Result<PgLineageStewardshipStore> {
-    let pool = sqlx::PgPool::connect(&required_env_value("DATABASE_URL")?)
-        .await
-        .context("cannot connect to the Foundation database")?;
+    let pool =
+        foundation_publisher_core::ledger_pool::connect(&required_env_value("DATABASE_URL")?)
+            .await
+            .context("cannot connect to the Foundation database")?;
     Ok(PgLineageStewardshipStore::new(pool))
 }
 

@@ -589,6 +589,8 @@
       },
       "lineage_stewardship": {
         "$comment": "Root ADR-0635 (W121): the 법정동 pairing, the lineage derive, the steward fold and the review queue as one command, each step the publisher's own command or the pairing rules as plain Python. xlarge: the host unit's memory peak was 7.1 GB (2026-11-26, journal, read-only), and 1.5 x 7.1 GB is above large's 6 GB. It reads the editions the collector accepted.",
+        "paused": true,
+        "paused_reason": "Runs nowhere until the root switch S (root ADR-0635, #1854): the host's scope no longer runs this job, and the lane must not start before S moves the steward tables to RDS and the lineage tables to Lakekeeper. S removes this pause.",
         "role": "lineage-stewardship",
         "command": "run-lineage-stewardship",
         "env_prefix": "FOUNDATION_PLATFORM_LINEAGE_STEWARDSHIP",

@@ -31,6 +31,9 @@ LANE_COMMANDS = {
     "run-industrial-land-sale-notice-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "collect-industrial-complex-notice-attachments": {f"{SERVICE}/industrial_complex_notice_collect.rs": {"connect"}},
     "run-industrial-complex-notice-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    # Its children open the steward database one step at a time (root ADR-0635).
+    "run-lineage-stewardship": {f"{SERVICE}/lineage_review_items_load.rs": {"connect"},
+                                f"{SERVICE}/lineage_steward_fold.rs": {"connect"}},
     # The edition's file ingest (a child process) writes config.max_in_flight files at a time.
     "collect-vworld-parcel-edition": {f"{COLLECTION}/vworld_dataset_file_ingest.rs": {"connect", "connect_concurrent"}},
     # The same file ingest, for the 30527 files (W101e): config.max_in_flight files at a time.
