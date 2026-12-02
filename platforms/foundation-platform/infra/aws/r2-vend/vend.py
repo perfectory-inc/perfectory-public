@@ -6,7 +6,8 @@ refuses every other reader). A lane's run invokes it through that lane's alias, 
 invoke: the lane is the alias, never the request body (§2-2). One call, `credentials`, with the run's id: R2
 temporary credentials, object read-write on the lane's write prefixes (its Bronze and media prefixes and its own
 state prefix, infra/aws/collect.tf) and, for a lane that reads another source's objects, object read-only on its
-read prefixes, for the platform's one lifetime (CREDENTIAL_TTL_SECONDS).
+read prefixes, for the platform's one lifetime (CREDENTIAL_TTL_SECONDS). An alias that only reads (the Worker
+deploys' smoke in CI, root ADR-0637) gets no writer.
 
 Only the object half is here (coordinator 2026-11-27): no lane reads a table, so there is no `pin` and no catalog
 token. Which tables a lane may read, and at which snapshot, waits for the catalog decision (root ADR-0624).
@@ -72,8 +73,9 @@ def vend(lane_name, call_name, lanes, bucket, ttl_seconds, mint_value, now=None,
     if call_name not in CALLS:
         raise Refused(f"no call {call_name!r}: this vendor serves objects only (root ADR-0624 decides tables)")
     lane = lanes[lane_name]
-    if not lane.get("write_prefixes"):
-        raise Refused(f"{lane_name} has no write prefix")
+    write_prefixes, read_prefixes = lane.get("write_prefixes") or [], lane.get("read_prefixes") or []
+    if not write_prefixes and not read_prefixes:
+        raise Refused(f"{lane_name} has no prefix")
     if lane.get("read_tables"):
         raise Refused(f"{lane_name} names tables: the table half waits for the catalog decision (root ADR-0624)")
     held, missing = minting(mint_value)
@@ -84,13 +86,12 @@ def vend(lane_name, call_name, lanes, bucket, ttl_seconds, mint_value, now=None,
     parent = r2_credentials.token_id(token, account, call)
     issued = now or datetime.datetime.now(datetime.timezone.utc)
     expiration = (issued + datetime.timedelta(seconds=ttl_seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    writer = r2_credentials.mint(token, account, bucket, "object-read-write", lane["write_prefixes"], ttl_seconds,
-                                 call, parent)
-    read_prefixes = lane.get("read_prefixes") or []
+    writer = (r2_credentials.mint(token, account, bucket, "object-read-write", write_prefixes, ttl_seconds, call, parent)
+              if write_prefixes else None)
     reader = (r2_credentials.mint(token, account, bucket, "object-read-only", read_prefixes, ttl_seconds, call, parent)
               if read_prefixes else None)
     return {"account_id": account, "bucket": bucket, "expiration": expiration,
-            "writer": {**writer, "expiration": expiration},
+            "writer": None if writer is None else {**writer, "expiration": expiration},
             "reader": None if reader is None else {**reader, "expiration": expiration}}
 
 
