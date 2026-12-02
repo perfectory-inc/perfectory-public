@@ -446,19 +446,20 @@ fn result_code(body: &str) -> Option<String> {
 
 /// Whether an answer is the gateway's daily quota answer: code 22, or HTTP 429 that the
 /// rate-limit fields do not call a short-time limit.
-fn is_quota_answer(status: u16, quota_remaining: Option<u64>, body: &str) -> bool {
+/// The day's quota answer, in the provider's own words: code 22, or HTTP 429 saying its quota is
+/// exceeded. The rate-limit fields never decide it: data.go.kr sends `X-RateLimit-*` without a window,
+/// and some of its APIs count a window of seconds there (`limit 35`; 2026-12-02 RTMS run 7dc66e5d
+/// stopped seven APIs for the day on `remaining 0` after answering 59 to 4,143 calls each).
+fn is_quota_answer(status: u16, body: &str) -> bool {
     result_code(body).as_deref() == Some(GATEWAY_QUOTA_CODE)
-        || (status == 429 && quota_remaining.is_none_or(|remaining| remaining == 0))
+        || (status == 429 && body.to_ascii_lowercase().contains("quota exceeded"))
 }
 
 /// Whether an answer asks us to slow down rather than being read (root ADR-0629): code 23 or 05,
-/// HTTP 503 or 504, or HTTP 429 while the day's quota still has calls left. The daily quota answer
-/// is not one: it stops the API until the next KST day ([`Answer::QuotaRefused`]).
-pub(crate) fn gateway_throttle(
-    status: u16,
-    quota_remaining: Option<u64>,
-    body: &str,
-) -> Option<SlowDown> {
+/// HTTP 503 or 504, or any HTTP 429 that is not the day's quota answer (a window of the rate-limit
+/// fields spent says slow down, never stop for the day). The daily quota answer is not one: it stops
+/// the API until the next KST day ([`Answer::QuotaRefused`]).
+pub(crate) fn gateway_throttle(status: u16, body: &str) -> Option<SlowDown> {
     let code = result_code(body);
     if code.as_deref() == Some(GATEWAY_PER_SECOND_CODE) {
         return Some(SlowDown::ProviderCode(GATEWAY_PER_SECOND_CODE.to_owned()));
@@ -466,7 +467,7 @@ pub(crate) fn gateway_throttle(
     if code.as_deref() == Some(GATEWAY_TIMEOUT_CODE) {
         return Some(SlowDown::ProviderCode(GATEWAY_TIMEOUT_CODE.to_owned()));
     }
-    if is_quota_answer(status, quota_remaining, body) {
+    if is_quota_answer(status, body) {
         return None;
     }
     SlowDown::of_status_code(status)
@@ -477,7 +478,7 @@ pub(crate) fn gateway_throttle(
 /// The data.go.kr 표준데이터 `OpenAPI` (the file-data collector, ADR-0401) answers the same header and
 /// body under a `response` wrapper, with `body.items` the array itself.
 pub(crate) fn read_answer(codes: &ResultCodes, status: u16, body: &str) -> anyhow::Result<Answer> {
-    if is_quota_answer(status, None, body) {
+    if is_quota_answer(status, body) {
         return Ok(Answer::QuotaRefused);
     }
     if !(200..300).contains(&status) {
@@ -683,8 +684,6 @@ pub(crate) struct GatewayCall {
     pub(crate) attempts: u32,
     /// The final answer's HTTP status and body, or why there was none.
     pub(crate) answer: anyhow::Result<(u16, String)>,
-    /// The answer's X-RateLimit-Remaining was 0: the API's quota is spent for the day.
-    pub(crate) quota_spent: bool,
     /// The API's answers were lost too many times in a row: the run stops asking it
     /// ([`ProviderRate::unreachable`]); a later run asks it again.
     pub(crate) unreachable: bool,
@@ -722,8 +721,7 @@ pub(crate) async fn call_gateway(
             .text()
             .await
             .map_err(|error| transport_failure(label, error))?;
-        let remaining = quota_fields(&headers).and_then(|quota| quota.remaining);
-        if let Some(slow_down) = gateway_throttle(status.as_u16(), remaining, &body) {
+        if let Some(slow_down) = gateway_throttle(status.as_u16(), &body) {
             let retry_after = match classify_response(status, &headers) {
                 RetryDecision::Retryable { retry_after } => retry_after,
                 RetryDecision::NotRetryable => None,
@@ -741,7 +739,6 @@ pub(crate) async fn call_gateway(
     GatewayCall {
         attempts: u32::try_from(rate.requests() - sent_before).unwrap_or(u32::MAX),
         answer,
-        quota_spent: rate.quota().is_some_and(|quota| quota.remaining == Some(0)),
         unreachable: rate.unreachable(),
     }
 }
@@ -799,7 +796,6 @@ impl<'a> Fetcher<'a> {
         if call.unreachable {
             return Ok(Sent::OverBudget);
         }
-        let quota_spent = call.quota_spent;
         let (status, body) = call.answer?;
         let line = json!({
             "operation": endpoint.operation,
@@ -814,7 +810,7 @@ impl<'a> Fetcher<'a> {
             .push(serde_json::to_string(&line)?);
         let answer = read_answer(&self.contract.result_codes, status, &body)
             .with_context(|| format!("{} {:?}", api.name(), params))?;
-        if answer == Answer::QuotaRefused || quota_spent {
+        if answer == Answer::QuotaRefused {
             state.budget.quota_refused.insert(api.name().to_owned());
         }
         Ok(Sent::Answer(answer))

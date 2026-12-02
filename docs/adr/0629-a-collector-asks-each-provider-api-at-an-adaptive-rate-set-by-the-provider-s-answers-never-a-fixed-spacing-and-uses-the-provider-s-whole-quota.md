@@ -149,3 +149,20 @@ data.go.kr 게이트웨이의 오류표(같은 쪽): 22 하루 호출량 초과,
 열 번 뒤 `ProviderUnavailable`·`unreachable`), RTMS `an_unreachable_api_stops_its_month_asks_nothing_and_is_asked_again_next_run`,
 `pipes` `a_run_that_read_to_the_end_with_a_warning_fails_its_done_check_as_a_warning`. 파일 데이터·ILIS 는 1·2 의 긴 재시도를 받고, 실패
 처리는 각자의 것 그대로다(파일 데이터는 실패한 파일을 다음 run 에 다시 묻는다).
+
+## 덧붙임 (2026-12-02, W119p): 창을 말하지 않는 rate-limit 필드는 하루를 정하지 않는다
+
+결정은 그대로이고, 원천의 rate-limit 필드를 이렇게 읽는다. 2026-12-02 RTMS run 7dc66e5d 가 일곱 API(분양권·오피스텔 매매/전월세·연립다세대
+매매/전월세·단독다가구 매매/전월세)를 그날 할당량 소진으로 멈췄다. 증거는 저마다 `X-RateLimit-Limit 35, Remaining 0` 이었지만 각 API 는
+그 전에 59~4,143번 답했고, 429 도 code 22 도 없었다(throttle 0). 하루 할당량이 35 일 수 없으니 그 필드는 몇 초짜리 창이었다. 같은 run 의
+다른 두 API 는 `limit 1,000,000` 을 냈다(사장 승인 트래픽). data.go.kr 의 `X-RateLimit-*` 는 창을 말하지 않는다.
+
+1. **하루 멈춤은 원천의 할당량 답뿐이다**: 본문 code 22(`LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR`), 또는 할당량이 넘었다고
+   말하는 HTTP 429(`API token quota exceeded`). `Remaining 0` 은 하루를 멈추지 않는다(`call_gateway` 의 `quota_spent` 를 없앴다).
+2. **그 밖의 429 와 code 23 은 감속이다**(`gateway_throttle`): 창이 비었다는 뜻이고, 속도를 깎고 `Retry-After` 를 지킨다.
+3. **RTMS 는 Remaining 으로 달을 미루지 않는다**: 달은 그 API 가 그날 할당량 답을 하지 않았으면 시작한다(`State::fits`). 진짜 하루
+   할당량이 달 중간에 끝나면 그 달은 통째로 버리고 다음 날 다시 묻는다(드물다, 하루 1,000,000).
+4. 필드는 증거로 남긴다(`RateEvidence.quota`). 원천이 창을 말하면(`RateLimit-Policy` 의 `w=`) 그때 창 단위로 읽는다.
+
+같은 잘못으로 Onbid 의 상세류 API(`limit 10, remaining 0`, 2026-12-02 측정)도 몇 번 만에 그날을 멈췄을 수 있다. 시험:
+`gateway_throttle` 의 429 세 경우, RTMS `a_month_starts_unless_the_provider_gave_the_day_s_quota_answer`.

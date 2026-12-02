@@ -10,9 +10,10 @@
 //!
 //! Each kind's API asks at its own adaptive rate and uses the provider's whole quota (root ADR-0629, the
 //! data.go.kr call every collector shares: `data_go_kr_onbid_collect::call_gateway`). A month is started
-//! unless the API's quota is spent for the KST day or the gateway's X-RateLimit-Remaining says less is left
-//! than what the month took last time (one call per 시군구 at first); a month the provider's quota stops is
-//! dropped whole and asked again on a later day. The 시군구 are
+//! unless the API gave the day's quota answer (code 22, or HTTP 429 saying its quota is exceeded); the
+//! gateway's X-RateLimit fields are recorded, never read as what is left of the day (they carry no window,
+//! and some APIs count seconds there). A month the provider's quota stops is dropped whole and asked again
+//! on a later day. The 시군구 are
 //! the active 5-digit codes of the newest code.go.kr 법정동 table in Bronze, read by the parser the
 //! reference table's load uses (`legal_dong_code_snapshot_stage::FullTableContract`).
 //!
@@ -253,25 +254,12 @@ impl State {
         }
     }
 
-    /// Whether a month of `kind` fits today: its API's quota is not spent, and the calls the gateway
-    /// last said were left (`remaining`, none before the API's first answer) cover what the month took
-    /// last time, or one call per 시군구.
-    pub(crate) fn fits(
-        &self,
-        kind: &str,
-        month: Month,
-        districts: usize,
-        remaining: Option<u64>,
-    ) -> bool {
-        if self.budget.quota_refused.contains(kind) {
-            return false;
-        }
-        let needed = self
-            .calls_per_month
-            .get(&month_key(kind, month))
-            .copied()
-            .unwrap_or_else(|| u32::try_from(districts).unwrap_or(u32::MAX));
-        remaining.is_none_or(|left| left >= u64::from(needed))
+    /// Whether a month of `kind` may start today: its API has not given the day's quota answer.
+    ///
+    /// The gateway's `X-RateLimit-Remaining` is not read as what is left of the day: data.go.kr sends it
+    /// without a window and some APIs count seconds there (root ADR-0629, addendum 2026-12-02 W119p).
+    pub(crate) fn fits(&self, kind: &str) -> bool {
+        !self.budget.quota_refused.contains(kind)
     }
 }
 
@@ -303,14 +291,6 @@ pub(crate) enum MonthAnswer {
 }
 
 impl Fetcher {
-    /// The calls the gateway last said were left for `name`'s API this run.
-    fn remaining(&self, name: &str) -> Option<u64> {
-        self.rates
-            .get(name)
-            .and_then(ProviderRate::quota)
-            .and_then(|quota| quota.remaining)
-    }
-
     fn rate_evidence(&self) -> Vec<RateEvidence> {
         self.rates.values().map(ProviderRate::evidence).collect()
     }
@@ -342,9 +322,6 @@ impl Fetcher {
             .or_insert_with(|| ProviderRate::new(name));
         let call = call_gateway(&self.http, rate, &kind.operation, &url, &query).await;
         *state.budget.calls.entry(name.to_owned()).or_insert(0) += call.attempts;
-        if call.quota_spent {
-            state.budget.quota_refused.insert(name.to_owned());
-        }
         let (status, body) = call.answer?;
         let line = serde_json::to_string(&json!({
             "operation": kind.operation,
@@ -610,14 +587,7 @@ pub async fn run() -> anyhow::Result<()> {
     let mut deferred = BTreeMap::<String, u32>::new();
     let mut stopped = BTreeSet::<String>::new();
     for item in &work {
-        if stopped.contains(&item.dataset)
-            || !state.fits(
-                &item.dataset,
-                item.month,
-                districts.len(),
-                fetcher.remaining(&item.dataset),
-            )
-        {
+        if stopped.contains(&item.dataset) || !state.fits(&item.dataset) {
             *deferred.entry(item.dataset.clone()).or_insert(0) += 1;
             continue;
         }
