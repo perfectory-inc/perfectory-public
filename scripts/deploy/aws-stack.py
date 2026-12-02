@@ -284,13 +284,13 @@ def run(arguments: argparse.Namespace) -> int:
         lock = [] if not arguments.no_lock else ["-lock=false"]
         retired = stack.get("retired")
         if retired and arguments.command == "apply":
-            if not in_state(stack_dir, env):
+            if not in_state(stack_dir, env, inputs):
                 print(f"aws-stack: {arguments.stack} is retired and its state is empty: nothing to apply", flush=True)
                 return 0
             if retired.get("drop_task"):
-                drop(c, stack, stack_dir, env, retired["drop_task"])
-            kept = [address for address in retired.get("keep", []) if address in in_state(stack_dir, env)]
-            if kept and tofu(stack_dir, env, "state", "rm", "-no-color", *kept) != 0:
+                drop(c, stack, stack_dir, env, retired["drop_task"], inputs)
+            kept = [address for address in retired.get("keep", []) if address in in_state(stack_dir, env, inputs)]
+            if kept and tofu(stack_dir, env, "state", "rm", "-no-color", f"-var-file={inputs}", *kept) != 0:
                 raise fail(f"could not take {', '.join(kept)} out of {arguments.stack}'s state")
         destroy = ["-destroy"] if retired else []
         with (work / "plan.log").open("w", encoding="utf-8") as log:
@@ -349,12 +349,15 @@ def apply(stack_dir: pathlib.Path, env: dict, plan_file: pathlib.Path, work: pat
 # --- a retired stack and the snapshot before an apply (root ADR-0633) -------------------------------------
 
 
-def in_state(stack_dir: pathlib.Path, env: dict) -> list[str]:
-    """The resource addresses of the stack's state (empty once it is destroyed)."""
-    listed = subprocess.run([tofu_binary(), "state", "list"], cwd=stack_dir, env=env, capture_output=True, text=True,
-                            encoding="utf-8", check=False)
+def in_state(stack_dir: pathlib.Path, env: dict, inputs: pathlib.Path) -> list[str]:
+    """The resource addresses of the stack's state (empty once it is destroyed). Every command that reads the state
+    takes the variables: a Lakekeeper stack's backend key is its environment's (`local.env.state_key`, evaluated early
+    from `var.environment`), so without them OpenTofu cannot find the state (2026-12-02 05:00Z: the dev rig's first
+    retirement failed at `tofu state list`)."""
+    listed = subprocess.run([tofu_binary(), "state", "list", f"-var-file={inputs}"], cwd=stack_dir, env=env,
+                            capture_output=True, text=True, encoding="utf-8", check=False)
     if listed.returncode != 0:
-        raise fail("tofu state list failed")
+        raise fail(f"tofu state list failed: {listed.stderr.strip()}")
     return listed.stdout.split()
 
 
@@ -372,12 +375,12 @@ def drop_overrides(container: str, sql: str) -> str:
     }]})
 
 
-def drop(c: dict, stack: dict, stack_dir: pathlib.Path, env: dict, task: dict) -> None:
+def drop(c: dict, stack: dict, stack_dir: pathlib.Path, env: dict, task: dict, inputs: pathlib.Path) -> None:
     """Run the retired stack's drop task: its bootstrap task definition with the drop SQL (the databases and logins it
     made on an instance it shared, which no destroy of its own resources removes). Idempotent."""
     name = lakekeeper_environment(stack)["name"]
-    subnets = subprocess.run([tofu_binary(), "output", "-raw", "subnets"], cwd=stack_dir, env=env, capture_output=True,
-                             text=True, encoding="utf-8", check=False).stdout.strip()
+    subnets = subprocess.run([tofu_binary(), "output", "-raw", f"-var-file={inputs}", "subnets"], cwd=stack_dir, env=env,
+                             capture_output=True, text=True, encoding="utf-8", check=False).stdout.strip()
     group = aws("ec2", "describe-security-groups", "--region", c["region"], "--filters",
                 f"Name=group-name,Values={name}-{task['security_group']}", "--query", "SecurityGroups[0].GroupId",
                 "--output", "text").strip()
