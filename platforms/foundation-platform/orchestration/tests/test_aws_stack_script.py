@@ -6,7 +6,10 @@ masked in GitHub Actions before anything else prints; a variable already given i
 OpenTofu; a variable nothing produces stops the run; the stack only SSO applies is refused in CI; the
 newest release is the newest first-parent commit whose AWS image record exists; a pull request keeps one
 comment, edited in place; the merge queue validates without credentials; a fork's pull request is refused; and
-the alarm names the stack, the commit and the run, nothing else.
+the alarm names the stack, the commit and the run, nothing else. A retired stack (root ADR-0633) runs its drop task,
+takes what it keeps out of its state, then plans and applies its destroy, and once its state is empty does nothing;
+a stack with snapshot_before_apply snapshots its own database instance before a plan that is not empty is applied,
+and deletes only the snapshots this step made that are past the retention.
 """
 
 import importlib.util
@@ -228,6 +231,93 @@ class ThePullRequestAndTheAlarm(unittest.TestCase):
         self.assertEqual((message["version"], message["source"]), ("1.0", "custom"))
         self.assertEqual(set(message["content"]), {"textType", "title", "description"})
         self.assertEqual(message["content"]["description"], "`platform` at `aaaaaaaaaaaa` did not finish in CI. https://github.com/o/r/actions/runs/1")
+
+
+class ARetiredStackAndTheSnapshot(unittest.TestCase):
+    """Root ADR-0633: the dev rig's retirement through the apply path, and the snapshot before a prod apply."""
+
+    def run_apply(self, module, stack, state):
+        calls = []
+
+        def tofu(_, __, *args, stdout=None):
+            calls.append(("tofu", *args))
+            return 2 if args[0] == "plan" else 0
+
+        shown = mock.Mock(returncode=0, stdout=json.dumps({"resource_changes": [], "output_changes": {}}))
+        with mock.patch.object(module, "account_is_the_contract_s"), mock.patch.object(module, "variables", return_value={}), \
+                mock.patch.object(module, "tofu", side_effect=tofu), mock.patch.object(module, "in_state", return_value=state), \
+                mock.patch.object(module, "drop", side_effect=lambda *a: calls.append(("drop",))), \
+                mock.patch.object(module, "snapshot", side_effect=lambda *a: calls.append(("snapshot",))), \
+                mock.patch.object(module, "apply", side_effect=lambda *a: calls.append(("apply",)) or 0), \
+                mock.patch.object(module.subprocess, "run", return_value=shown), mock.patch.object(module, "tofu_binary", return_value="tofu"),                 redirect_stdout(io.StringIO()):
+            self.assertEqual(module.main(["apply", stack, "--commit", "1" * 40]), 0)
+        return calls
+
+    def test_a_retired_stack_drops_keeps_then_destroys_the_rest(self) -> None:
+        module = load()
+        retired = module.contract()["ci"]["stacks"]["lakekeeper-dev"]["retired"]
+        calls = self.run_apply(module, "lakekeeper-dev", [*retired["keep"], "aws_ecs_cluster.lakekeeper"])
+        steps = [call[0] if call[0] != "tofu" else call[1] for call in calls]
+        self.assertEqual(steps, ["init", "drop", "state", "plan", "apply"])
+        self.assertEqual(calls[2][2:], ("rm", "-no-color", *retired["keep"]))
+        self.assertIn("-destroy", calls[3])
+
+    def test_a_retired_stack_whose_state_is_empty_does_nothing(self) -> None:
+        module = load()
+        calls = self.run_apply(module, "lakekeeper-dev", [])
+        self.assertEqual([call[1] for call in calls if call[0] == "tofu"], ["init"])
+        self.assertNotIn(("drop",), calls)
+
+    def test_prod_is_snapshotted_before_a_plan_that_is_not_empty_is_applied(self) -> None:
+        module = load()
+        calls = self.run_apply(module, "lakekeeper-prod", ["aws_db_instance.catalog[0]"])
+        self.assertEqual([call[0] for call in calls if call[0] in ("snapshot", "apply")], ["snapshot", "apply"])
+        self.assertNotIn("-destroy", next(call for call in calls if call[:2] == ("tofu", "plan")))
+
+    def test_only_the_snapshots_this_step_made_past_the_retention_go(self) -> None:
+        module = load()
+        now = module.datetime.datetime(2099, 1, 10, tzinfo=module.datetime.timezone.utc)
+        made = module.snapshot_name("cat", "a" * 40, now)
+        self.assertEqual(made, "cat-pre-apply-aaaaaaaaaaaa-209901100000")
+        snapshots = [
+            {"DBSnapshotIdentifier": "cat-pre-apply-old-209901010000", "SnapshotCreateTime": "2099-01-01T00:00:00+00:00"},
+            {"DBSnapshotIdentifier": "cat-pre-apply-new-209901090000", "SnapshotCreateTime": "2099-01-09T00:00:00+00:00"},
+            {"DBSnapshotIdentifier": "cat-by-hand", "SnapshotCreateTime": "2099-01-01T00:00:00+00:00"},
+            {"DBSnapshotIdentifier": made, "SnapshotCreateTime": "2098-01-01T00:00:00+00:00"},
+        ]
+        self.assertEqual(module.expired(snapshots, "cat", now, 7, made), ["cat-pre-apply-old-209901010000"])
+
+    def test_the_drop_sql_rides_in_the_environment_never_on_a_command_line(self) -> None:
+        overrides = json.loads(load().drop_overrides("bootstrap", "DROP DATABASE x;"))["containerOverrides"][0]
+        self.assertEqual(overrides["name"], "bootstrap")
+        self.assertNotIn("DATABASE", " ".join(overrides["command"]))
+        self.assertEqual(overrides["environment"], [{"name": "DROP_SQL", "value": "DROP DATABASE x;"}])
+
+    def test_the_drop_task_and_the_kept_resources_are_the_stack_s_own(self) -> None:
+        module = load()
+        stack = module.contract()["ci"]["stacks"]["lakekeeper-dev"]
+        lakekeeper = (module.PLATFORM / stack["dir"])
+        text = "\n".join(path.read_text(encoding="utf-8") for path in lakekeeper.glob("*.tf"))
+        for address in stack["retired"]["keep"]:
+            kind, name = address.split(".")
+            self.assertIn(f'resource "{kind}" "{name}"', text, address)
+        task = stack["retired"]["drop_task"]
+        self.assertIn(f'family                   = "${{local.name}}-{task["definition"]}"', text)
+        self.assertIn(f'name       = "{task["container"]}"', text)
+        self.assertIn(f'name        = "${{local.name}}-{task["security_group"]}"', text)
+        self.assertTrue((module.PLATFORM / task["sql"]).is_file())
+        # The databases it drops are the ones the bootstrap made, by the same environment names.
+        drop = (module.PLATFORM / task["sql"]).read_text(encoding="utf-8")
+        for name in ("CATALOG_USER", "CATALOG_DB", "AUTHZ_USER", "AUTHZ_DB"):
+            self.assertIn("\\getenv", drop)
+            self.assertIn(name, drop)
+
+    def test_only_a_stack_with_its_own_database_instance_is_snapshotted(self) -> None:
+        module = load()
+        for name, stack in module.contract()["ci"]["stacks"].items():
+            if stack.get("snapshot_before_apply"):
+                self.assertIsNotNone(module.lakekeeper_environment(stack)["databases"]["instance"], name)
+                self.assertGreater(stack["snapshot_before_apply"]["retention_days"], 0)
 
 
 if __name__ == "__main__":

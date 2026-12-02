@@ -4,9 +4,11 @@ name: aws-apply
 # published its AWS image record; a run whose own commit is not that one (an older release that finished late,
 # or a commit with no release) applies nothing. Each job checks out that commit, so code and images are one
 # commit, assumes the apply role (it trusts only this repository's environment aws-platform-prod, which only
-# main may enter), plans its stack and applies a plan that is not empty: Lakekeeper dev (the canary), then
-# Lakekeeper prod, then platform (the catalog before the lanes that use it, W109g). The CI identity's own stack only SSO applies; its job fails while that stack
-# has changes. One job per stack and one concurrency group per stack. A failed job tells the platform's alarm
+# main may enter), plans its stack and applies a plan that is not empty: the Lakekeeper canary (root ADR-0633: a job, not
+# a stack; it runs only when prod's plan is not empty), then Lakekeeper prod (a manual snapshot of its database first),
+# then platform (the catalog before the lanes that use it, W109g). Lakekeeper dev is retired: its job destroys it (the
+# contract's ci.stacks.lakekeeper-dev.retired) and then has nothing to do. The CI identity's own stack only SSO applies;
+# its job fails while that stack has changes. One job per stack and one concurrency group per stack. A failed job tells the platform's alarm
 # topic, which AWS Chatbot carries to Slack. workflow_dispatch applies main's newest release again.
 on:
   workflow_run:
@@ -137,8 +139,130 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 scripts/deploy/aws-stack.py notify lakekeeper-dev --commit "$COMMIT" --run "$RUN_URL"
 
-  lakekeeper-prod:
+  lakekeeper-canary:
+    # Root ADR-0633: the upgrade canary, before every Lakekeeper prod apply whose plan is not empty. The pinned catalog,
+    # OpenFGA and PostgreSQL with a mock OIDC issuer run as containers of this job, the release's reconciler makes the
+    # warehouse under this run's own prefix of the dev bucket, and canary.sh runs the contract's steps
+    # (config/lakekeeper-canary.contract.json); the job removes all of it, the prefix included. The R2 credential is
+    # the canary role's one secret (infra/aws-ci canary.tf), read after the plan says prod changes and masked first.
+    # The arm runner, because the release's code-location image is arm64.
+    needs: [target]
+    if: ${{ needs.target.outputs.commit != '' }}
+    name: Lakekeeper canary
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    environment: aws-platform-prod
+    concurrency:
+      group: aws-apply-lakekeeper-canary
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.target.outputs.commit }}
+      - name: Generate the declared artifacts (root ADR-0418)
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Install OpenTofu
+        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Assume the apply role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-apply
+          aws-region: ap-northeast-2
+          role-session-name: aws-apply-lakekeeper-canary-${{ github.run_id }}
+          role-duration-seconds: 3600
+      - name: Does Lakekeeper prod change?
+        id: prod
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.target.outputs.commit }}
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py plan lakekeeper-prod --commit "$COMMIT" --no-lock --github-output
+      - name: Assume the canary role
+        if: ${{ steps.prod.outputs.changes == 'true' }}
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-lakekeeper-canary
+          aws-region: ap-northeast-2
+          role-session-name: aws-apply-lakekeeper-canary-${{ github.run_id }}
+          role-duration-seconds: 3600
+      - name: Run the canary
+        if: ${{ steps.prod.outputs.changes == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.target.outputs.commit }}
+          RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+          LAKEKEEPER_CANARY_WORK: ${{ runner.temp }}/lakekeeper-canary
+        run: |
+          secret="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["ci"]["canary"]["secret"])' \
+            platforms/foundation-platform/config/aws-platform.contract.json)"
+          credential="$(aws secretsmanager get-secret-value --region ap-northeast-2 --secret-id "$secret" --query SecretString --output text)"
+          echo "::add-mask::$credential"
+          IFS=: read -r -a parts <<<"$credential"
+          for part in "${parts[@]}"; do if [ -n "$part" ]; then echo "::add-mask::$part"; fi; done
+          export LAKEKEEPER_CANARY_R2_CREDENTIAL="$credential"
+          trap 'python3 scripts/ci/lakekeeper-canary.py down' EXIT
+          python3 scripts/ci/lakekeeper-canary.py up --commit "$COMMIT" --run "$RUN"
+          bash platforms/foundation-platform/infra/aws-lakekeeper/canary.sh
+      - name: Assume the apply role again (the canary role only reads its secret)
+        if: ${{ failure() }}
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-apply
+          aws-region: ap-northeast-2
+          role-session-name: aws-apply-lakekeeper-canary-${{ github.run_id }}
+          role-duration-seconds: 3600
+      - name: Tell the alarm channel the apply failed
+        if: ${{ failure() }}
+        env:
+          COMMIT: ${{ needs.target.outputs.commit }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/deploy/aws-stack.py notify lakekeeper-canary --commit "$COMMIT" --run "$RUN_URL"
+
+  lakekeeper-dev-files:
+    # Root ADR-0633: the retired dev rig's warehouse files (its prefix of the dev bucket) go with it, after its destroy.
+    # The canary role's one R2 credential is the only key that reaches them; nothing to remove once the prefix is empty
+    # (lakekeeper-canary.py purge-retired), and nothing at all once the contract no longer retires the rig.
     needs: [target, lakekeeper-dev]
+    if: ${{ needs.target.outputs.commit != '' }}
+    name: Remove the retired dev rig's files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: aws-platform-prod
+    concurrency:
+      group: aws-apply-lakekeeper-dev-files
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.target.outputs.commit }}
+      - name: Assume the canary role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-lakekeeper-canary
+          aws-region: ap-northeast-2
+          role-session-name: aws-apply-lakekeeper-dev-files-${{ github.run_id }}
+          role-duration-seconds: 3600
+      - name: Remove the files
+        run: |
+          secret="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["ci"]["canary"]["secret"])' \
+            platforms/foundation-platform/config/aws-platform.contract.json)"
+          credential="$(aws secretsmanager get-secret-value --region ap-northeast-2 --secret-id "$secret" --query SecretString --output text)"
+          echo "::add-mask::$credential"
+          IFS=: read -r -a parts <<<"$credential"
+          for part in "${parts[@]}"; do if [ -n "$part" ]; then echo "::add-mask::$part"; fi; done
+          LAKEKEEPER_CANARY_R2_CREDENTIAL="$credential" python3 scripts/ci/lakekeeper-canary.py purge-retired
+
+  lakekeeper-prod:
+    # After the canary (root ADR-0633), which passes at once when prod's plan is empty.
+    needs: [target, lakekeeper-canary]
     name: Apply lakekeeper-prod
     runs-on: ubuntu-24.04
     timeout-minutes: 230

@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# The upgrade canary (root ADR-0624, decision 6): every step of the contract's upgrade_canary, in order, each one
-# probe run (probe.sh). A step with a known_failure is expected to fail, strictly: when it passes, the canary fails
-# too, so the version pin, the decision and the list move together. Prints one line per step and exits 0 only when
-# every step did what the list says. Run after applying a new Lakekeeper or OpenFGA version here, before it is pinned
-# for anything else.
+# The upgrade canary (root ADR-0624, decision 6; root ADR-0633): every step of the canary contract's upgrade_canary, in
+# order, each one probe run by PROBE_RUNNER (by default the CI canary's step, scripts/ci/lakekeeper-canary.py step, in
+# the run that `lakekeeper-canary.py up` started). A step with a known_failure is expected to fail, strictly: when it
+# passes, the canary fails too, so the version pin, the decision and the list move together. Prints one line per step
+# and exits 0 only when every step did what the list says. aws-apply.yml runs it before every Lakekeeper prod apply
+# whose plan is not empty.
 set -euo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 
 here="$(cd "$(dirname "$0")" && pwd -P)"
 if command -v cygpath >/dev/null; then here="$(cygpath -m "$here")"; fi
-contract="$here/../../config/lakekeeper-dev.contract.json"
+contract="$here/../../config/lakekeeper-canary.contract.json"
+read -r -a runner <<<"${PROBE_RUNNER:-python3 $here/../../../../scripts/ci/lakekeeper-canary.py step}"
 logs="$(mktemp -d)"
 
 # One line per step: the test, what is expected (pass or fail), then the probe.sh arguments, tab-separated.
@@ -25,7 +27,7 @@ for line in "${steps[@]}"; do
   IFS=$'\t' read -r -a fields <<<"$line"
   test="${fields[0]}" expected="${fields[1]}" run=("${fields[@]:2}")
   log="$logs/$test-${run[0]}-${run[1]}.log"
-  if bash "$here/probe.sh" "${run[@]}" >"$log" 2>&1; then got=pass; else got=fail; fi
+  if "${runner[@]}" "${run[@]}" >"$log" 2>&1; then got=pass; else got=fail; fi
   verdict=ok
   [ "$got" = "$expected" ] || { verdict=WRONG; wrong=$((wrong + 1)); }
   printf '{"test": "%s", "run": "%s", "expected": "%s", "got": "%s", "verdict": "%s", "log": "%s"}\n' \

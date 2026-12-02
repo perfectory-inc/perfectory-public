@@ -1,0 +1,96 @@
+# ADR 0633: 늘 켠 Lakekeeper dev 리그를 내린다 — 업그레이드 카나리아는 prod 가 바뀌기 전마다 CI 의 컨테이너로 돌고, prod 의 적용은 스냅숏이 먼저다
+
+- Status: Accepted (사장 2026-12-02 "늘 켠 dev Lakekeeper 를 없애고 카나리아는 상시 비용 없이"; 코디네이터 2026-12-02 W120: G1 모의 발급자
+  navikt/mock-oauth2-server, G2 (b) infra/aws-ci 의 카나리아 역할이 dev 창고 칸 하나만 읽음, G3 prod 계획이 비지 않을 때 aws-apply 의 작업으로,
+  G4 은퇴 표시·일회성 버리기·destroy 계획, 항목은 뒤 PR 이 지움)
+- Date: 2026-12-02
+- 고치는 곳: [ADR-0624](./0624-the-lakehouse-catalog-is-self-hosted-open-source-lakekeeper-and-it-holds-only-table-pointers-commits-credentials-grants-and-protection.md)
+  결정 6(업그레이드 카나리아는 dev 리그에서 → CI 의 작업에서) 과 dev 환경(공유 RDS 위의 리그 → 없음),
+  [ADR-0627](./0627-the-aws-stacks-are-applied-from-main-by-github-oidc-roles-under-a-permissions-boundary-and-the-ci-identity-is-applied-only-by-sso.md)
+  §5(적용 순서: dev → prod → platform 이 카나리아 작업 → prod → platform 으로, 그리고 CI 신원에 카나리아 역할 하나).
+- 함께 읽는 것: [ADR-0630](./0630-an-aws-lane-runs-once-at-a-time-by-dagster-pools-and-the-run-queue-limit-comes-from-the-measured-database-not-from-run-kinds.md)
+  (리그가 공유 RDS 의 연결 약 23 과 메모리를 쥐었다는 측정).
+
+## Context
+
+**리그가 쥔 것.** dev 리그(카탈로그 둘, OpenFGA 하나, Cognito 풀, 탐침들)는 플랫폼의 공유 db.t4g.micro 위에 데이터베이스 둘을 두었다
+(`config/lakekeeper-dev.contract.json` `databases.instance: null`). 2026-11-27 리그가 선 뒤 run 없는 때의 연결 26 중 약 23 이 리그였고,
+남은 메모리는 약 160 MiB 에서 85 MiB 로 떨어졌으며 스왑이 229 MiB 까지 쌓였다(ADR-0630). 리그는 하루 내내 공인 IPv4 셋과 Fargate 셋을 쓴다.
+그 일은 하나다: Lakekeeper·OpenFGA 의 새 버전을 prod 보다 먼저 카나리아 걸음(T1~T36)에 통과시키는 것.
+
+**그 걸음이 필요로 하는 것.** 카탈로그·OpenFGA·PostgreSQL(핀한 이미지), 토큰 끝점(Cognito 앱 클라이언트), 창고의 R2 계정 토큰(Lakekeeper 는
+R2 의 짧은 자격을 계정 토큰으로만 내준다, upstream storage-s3 "Cloudflare R2"), 릴리스의 퍼블리셔(조정기와 rust 탐침). 탐침은 끝점과 자격을
+환경에서 읽는다(`probes/common.py` `CATALOG_URL`·`TOKEN_URL`·`CLIENT_ID`…): ECS 가 아니어도 같은 코드가 돈다.
+
+**없던 것.** CI 의 적용에는 스택을 지우는 길이 없었다. 리그의 데이터베이스와 로그인은 부트스트랩 SQL 이 만든 것이라 OpenTofu 의 destroy 가
+지우지 않는다. 적용 역할은 비밀 값을 읽지 못한다(infra/aws-ci `NoWorkloadData`).
+
+## Decision
+
+### 1. 카나리아는 aws-apply 의 작업이다
+
+- `lakekeeper-canary` 작업이 Lakekeeper prod 의 적용 앞에 선다(`lakekeeper-prod` 가 그것을 기다린다). 적용 역할로 prod 를 계획하고
+  (`aws-stack.py plan lakekeeper-prod --github-output`), **비면 거기서 통과**다. 비지 않으면:
+  1. 카나리아 역할(아래 3)로 R2 토큰을 읽고 먼저 가린다.
+  2. `scripts/ci/lakekeeper-canary.py up`: 핀한 PostgreSQL 에 스택의 `database-bootstrap.sql` 로 로그인·데이터베이스, OpenFGA, 모의 발급자,
+     Lakekeeper 를 run 하나의 Docker 네트워크에 띄우고(설정은 스택의 `catalog.tf`·`authz.tf` 와 같은 이름, 시험이 그 짝을 지킨다), 릴리스의
+     조정기가 dev 버킷의 `canary/<run>/tables` 아래에 창고와 운영자를 만든다.
+  3. `canary.sh` 가 카나리아 계약(`config/lakekeeper-canary.contract.json`)의 `upgrade_canary` 걸음을 `lakekeeper-canary.py step` 으로
+     하나씩 돈다(`known_failure` 는 그대로 엄격하다). T22 는 run 의 컨테이너 로그를 `probes/log-scan.sh` 로 훑는다(`LINES_FILE`).
+  4. 언제나 `lakekeeper-canary.py down`: 컨테이너와 run 의 접두를 지운다.
+- 무료 arm 러너(`ubuntu-24.04-arm`: 릴리스의 코드 위치 이미지가 arm64). 일이 끝나면 아무것도 남지 않고, 돌지 않는 동안 드는 돈이 없다.
+- 발급자는 navikt/mock-oauth2-server(오픈소스, 핀): client credentials 토큰을 Cognito 의 꼴(`sub`·`client_id` 는 클라이언트, `token_use`
+  access, `scope` 는 청한 것)로 낸다. 카탈로그는 prod 와 같은 규칙(범위, `token_use`, 선언된 `client_id`)으로 받는다. Cognito 가 클라이언트에 없는
+  범위를 거절하는 것은 Cognito 의 일이고 카나리아의 걸음은 그것을 읽지 않는다.
+
+### 2. prod 의 적용은 스냅숏이 먼저다
+
+`ci.stacks.lakekeeper-prod.snapshot_before_apply`: 계획이 비지 않으면 `aws-stack.py` 가 카탈로그의 제 인스턴스
+(`databases.instance.identifier`)의 수동 스냅숏 `<인스턴스>-pre-apply-<커밋 12>-<UTC 시각>` 을 만들고 쓸 수 있게 될 때까지 기다린 뒤 적용한다.
+같은 단계가 만든 스냅숏 중 `retention_days`(7, 인스턴스의 자동 백업과 같은 길이)를 넘긴 것을 지운다. 손으로 만든 스냅숏은 건드리지 않는다.
+마이그레이션(적용이 서비스보다 먼저 돌린다)이 잘못되면 그 스냅숏을 인스턴스 이름으로 복원한다.
+
+### 3. R2 토큰은 리그의 칸 그대로, 읽는 것은 카나리아 역할 하나
+
+- infra/aws-ci 에 역할 `perfectory-ci-lakekeeper-canary`: main 의 환경만 믿고(적용 역할과 같은 주체), 칸 하나의 `GetSecretValue` 만.
+- 칸은 리그의 것(`perfectory-lakekeeper-dev/r2-warehouse-credential`, 사장이 넣은 값)을 그대로 넘겨받는다(`import`). 칸의 정책은 카나리아
+  역할 말고는 아무도 읽지 못하게 한다. 새 토큰은 없다(사장).
+- infra/aws-ci 는 SSO 로만 적용된다(ADR-0627): 이 PR 이 머지되면 W120 이 적용한다. 그 전까지 prod 가 바뀌는 릴리스의 카나리아는 실패하고
+  prod 를 막는다(의도한 닫힘).
+
+### 4. 리그는 CI 의 적용이 지운다
+
+- `ci.stacks.lakekeeper-dev.retired` 가 있으면 `aws-stack.py apply lakekeeper-dev` 는 상태가 빌 때까지:
+  1. 버리는 작업(`drop_task`): 리그의 부트스트랩 태스크 정의(마스터 비밀을 넣는 유일한 것)로 `database-drop.sql`
+     (`DROP DATABASE … WITH (FORCE)` 둘, `DROP ROLE` 둘)을 돌린다. SQL 은 덮어쓰기의 환경 값이고 명령 줄에는 없다(`pre-deploy.sh` `OVERRIDES`).
+  2. `keep`(R2 칸과 그 정책)을 상태에서 뺀다: 3 이 넘겨받는다.
+  3. 나머지의 파괴를 계획하고 적용한다(ECS 클러스터·서비스·태스크 정의, Cognito 풀, 비밀, 역할, 로그 그룹, 플랫폼 데이터베이스 보안 그룹의 들어오는 규칙).
+  상태가 비면 할 일이 없다. 계획만 할 때(PR)는 파괴의 계획을 보인다.
+- `purge_warehouse`: 리그의 창고 파일(dev 버킷의 `tables/`, dev 계약의 창고)도 간다. 그 접두에 닿는 키는 카나리아 역할의 토큰뿐이라
+  aws-apply 의 `lakekeeper-dev-files` 작업이 `lakekeeper-canary.py purge-retired` 로 지운다(dev 버킷이 아니거나 접두가 비면 거부).
+- 뒤 PR 이 그 항목, 두 작업(`lakekeeper-dev`·`lakekeeper-dev-files`)과 `config/lakekeeper-dev.contract.json` 을 지운다.
+- 남기는 것: `infra/aws-lakekeeper/probes/maintenance.py` 와 `maintenance.tf` 는 제자리에 둔다. 리그가 없으면 잠든다(`count = env.probes`,
+  prod 는 false). ADR-0632(W121)가 켜거나 옮긴다. `probe.sh` 는 prod 의 인수 태스크만 돈다(기본 환경 prod).
+
+### 5. 지킴이
+
+시험(`test_lakekeeper_canary.py`, `test_aws_stack_script.py`, `test_aws_ci_identity.py`)이 지킨다: 카나리아의 카탈로그·OpenFGA·탐침
+환경이 스택의 것과 같은 이름이다(복사본이 어긋나면 카나리아가 prod 와 다른 것을 시험한다); 이미지는 버전 계약의 핀이다; 발급자의 클레임이 카탈로그의
+규칙에 맞는다; 걸음의 주체가 run 에 있다; run 의 창고는 제 접두다; 비밀은 명령 줄에 없다; 카나리아 역할은 prod 가 바뀔 때만, 가린 뒤에 쓴다;
+prod 는 카나리아 뒤에; 은퇴한 스택은 버리고·빼고·파괴하고, 상태가 비면 아무것도 하지 않는다; 스냅숏은 제 인스턴스가 있는 스택만, 지우는 것은
+그 단계가 만든 것 중 보존을 넘긴 것만. 막는 사고: 공유 RDS 를 리그가 쥔 일(ADR-0630)과, 리그를 손으로 내릴 때 남던 데이터베이스(런북의 옛 "내리기").
+
+## Consequences
+
+- 월 비용(서울, 2026-12-02): 줄어드는 것 — dev 카탈로그 둘·OpenFGA 하나의 Fargate ARM 0.25 vCPU·0.5 GB 셋(각 6.8 + 1.5 USD), 공인 IPv4 셋
+  (각 3.65), Cloud Map 이름공간과 인스턴스, 로그; 약 36 USD/월. 공유 RDS 의 연결 약 23 과 메모리가 돌아온다. 늘어나는 것 — prod 적용마다 수동
+  스냅숏(데이터베이스 크기까지 무료), 카나리아의 러너(공개 저장소의 무료 러너). Cost Explorer 로 하루 뒤 잰다.
+- Lakekeeper·OpenFGA 의 새 버전은 그 핀을 바꾸는 PR 이 main 에 들어온 뒤, prod 에 적용되기 전에 카나리아를 지난다(전에는 dev 에 먼저 적용).
+- 카나리아가 실패하면 prod 와 platform 의 적용이 그 릴리스에서 멈추고 경보가 간다(전의 dev 적용 실패와 같다).
+
+## 기각한 대안
+
+- **리그를 제 인스턴스로 옮기기**(앞의 Q2): 상시 비용이 그대로이고 카나리아가 아닌 시간에도 돈다.
+- **카나리아를 PR 마다**: 공개 저장소의 PR 은 비밀을 받지 않고, rust 탐침에는 릴리스의 이미지가 있어야 한다.
+- **GitHub 의 비밀로 토큰 복사**: 비밀은 AWS 의 비밀 저장소에 남고 CI 는 OIDC 역할로 읽는다(코디네이터 G2).
+- **Cognito 를 남겨 CI 가 쓰기**: 상시 자원이 남고 칸마다 읽기 권한이 는다. 걸음이 시험하는 것은 Lakekeeper 의 규칙이다.

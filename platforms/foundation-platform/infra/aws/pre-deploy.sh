@@ -11,15 +11,19 @@
 # again, within the same declared wait.
 #
 # Environment (from foundation-database.tf): REGION, CLUSTER, SUBNETS (comma-separated), SECURITY_GROUP,
-# TASK_DEFINITION (family:revision) and WAIT_MINUTES (the contract's database.one_off_wait_minutes).
+# TASK_DEFINITION (family:revision) and WAIT_MINUTES (the contract's database.one_off_wait_minutes). OVERRIDES, when
+# set, is RunTask's overrides JSON: a retired Lakekeeper stack's drop runs its bootstrap definition with the drop SQL
+# (scripts/deploy/aws-stack.py, root ADR-0633).
 # AWS_PROFILE is the applier's; the provider's allowed_account_ids has already refused any other account.
 set -euo pipefail
 
 answer="$(mktemp)"
 trap 'rm -f "$answer"' EXIT
+overrides=()
+if [ -n "${OVERRIDES:-}" ]; then overrides=(--overrides "$OVERRIDES"); fi
 start_deadline=$((SECONDS + WAIT_MINUTES * 60))
 until task="$(aws ecs run-task --region "$REGION" --cluster "$CLUSTER" --task-definition "$TASK_DEFINITION" \
-  --launch-type FARGATE --started-by perfectory-platform-rollout \
+  --launch-type FARGATE --started-by perfectory-platform-rollout "${overrides[@]}" \
   --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SECURITY_GROUP],assignPublicIp=ENABLED}" \
   --query 'tasks[0].taskArn' --output text 2>"$answer")"; do
   if ! grep -q 'unable to assume the role' "$answer" || ((SECONDS >= start_deadline)); then

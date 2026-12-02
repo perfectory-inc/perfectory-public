@@ -51,19 +51,41 @@
     },
     "managed_names": ["perfectory-platform", "perfectory-lakekeeper"],
     "managed_names_reason": "Every IAM role and managed policy a ci stack makes is named <name>-... or sits under the path /<name>/ (the platform's run path). The apply role may create and change only those, and only with the boundary on them; a test holds every role of the ci stacks to the names. The CI identity sits under its own path, which no managed name covers.",
+    "canary": {
+      "role": "perfectory-ci-lakekeeper-canary",
+      "session_minutes": 60,
+      "secret": "perfectory-lakekeeper-dev/r2-warehouse-credential",
+      "secret_arn": "arn:aws:secretsmanager:ap-northeast-2:091109217099:secret:perfectory-lakekeeper-dev/r2-warehouse-credential-i052zg",
+      "secret_recovery_days": 7,
+      "reason": "Root ADR-0633 (owner 2026-12-02; coordinator: G2 option b). The Lakekeeper canary (aws-apply.yml lakekeeper-canary, scripts/ci/lakekeeper-canary.py) needs an R2 account token, because Lakekeeper vends R2 credentials only from one (upstream storage-s3 'Cloudflare R2'); it uses the one the owner put for the dev rig, in the dev rig's slot, which infra/aws-ci adopts when the rig's state lets it go (ci.stacks.lakekeeper-dev.retired.keep). This role, trusted by main's environment only, reads that slot and nothing else, and the slot's policy lets no one else read it: the apply role may not read a secret value (infra/aws-ci apply.tf NoWorkloadData). session_minutes covers reading it at the job's start. secret_arn is the slot's (Secrets Manager adds the suffix), for the import; recovery_days 7 because it is no longer a rig to be made again under the same name."
+    },
     "stacks": {
       "lakekeeper-dev": {
         "dir": "infra/aws-lakekeeper",
         "environment": "dev",
         "applied_by": "ci",
-        "variables": ["environment", "code_location_image"]
+        "variables": ["environment", "code_location_image"],
+        "retired": {
+          "keep": ["aws_secretsmanager_secret.r2_warehouse_credential", "aws_secretsmanager_secret_policy.r2_warehouse_credential"],
+          "drop_task": {
+            "definition": "database-bootstrap",
+            "container": "bootstrap",
+            "security_group": "database-bootstrap",
+            "sql": "infra/aws-lakekeeper/database-drop.sql"
+          },
+          "purge_warehouse": true,
+          "reason": "Owner 2026-12-02 (root ADR-0633): the always-on dev rig goes; its upgrade canary runs as a GitHub Actions job before Lakekeeper prod changes (ci.canary). Its apply (scripts/deploy/aws-stack.py) runs the drop task (its bootstrap definition with drop_task.sql: the two databases and logins it made on the platform's shared RDS instance, which no destroy of its own resources removes), takes keep out of its state (the R2 credential slot, which infra/aws-ci adopts for the canary, value and all), then plans and applies the destroy of the rest; once its state is empty there is nothing to do. purge_warehouse: the rig's warehouse files (its dev bucket's key prefix, config/lakekeeper-dev.contract.json warehouse) go too, removed by aws-apply's lakekeeper-dev-files job with the one R2 credential, the canary role's (scripts/ci/lakekeeper-canary.py purge-retired), idempotent: once the prefix is empty there is nothing to remove. A later PR removes this entry, its job and config/lakekeeper-dev.contract.json. On 2026-11-27..12-02 the rig held about 23 of the shared instance's 26 idle connections and its memory (root ADR-0630 Context)."
+        }
       },
       "lakekeeper-prod": {
         "dir": "infra/aws-lakekeeper",
         "environment": "prod",
         "applied_by": "ci",
-        "after": "lakekeeper-dev",
-        "variables": ["environment", "code_location_image"]
+        "variables": ["environment", "code_location_image"],
+        "snapshot_before_apply": {
+          "retention_days": 7,
+          "reason": "Root ADR-0633: a plan that is not empty is applied only after a manual RDS snapshot of the catalog's own instance (config/lakekeeper-prod.contract.json databases.instance) is available, so a bad Lakekeeper or OpenFGA migration, which the apply runs before the services move, rolls back from it (restore the snapshot to the instance's name). The snapshots this step made (named <instance>-pre-apply-<commit>-<time>) that are older than retention_days are deleted by the same step; seven days is as long as the instance's automated backups (backup_retention_days), whose point-in-time restore covers the rest. Its storage is free up to the database's size, like the automated backups'."
+        }
       },
       "platform": {
         "dir": "infra/aws",
