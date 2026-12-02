@@ -29,13 +29,6 @@ class AProducerOutranksItsConsumers(unittest.TestCase):
         by_id = {entry["id"]: entry for entry in jobs["jobs"]}
         weights = job_specs.queue_weights(jobs, feeders)
         circles = [{"map_edit_fold_admin", "map_edit_fold_complex"},  # they share one ledger
-                   # The collector asks the read records which notices are settled; the Silver load reads what it wrote.
-                   {"industrial_complex_notice_collect", "industrial_complex_notice_silver"},
-                   # The same, with one read record for the sale notices of four sources (root ADR-0603):
-                   # each collector reads only its own source's reads, but the graph names one table.
-                   {"industrial_land_sale_notice_factoryon_collect", "industrial_land_sale_notice_ilis_collect",
-                    "industrial_land_sale_notice_kicox_collect", "industrial_land_sale_notice_lh_collect",
-                    "industrial_land_sale_notice_silver"},
                    # The court auction collector asks the read records which cases and documents are due; the
                    # Silver load reads what it landed. Both are default_pool since the load left Spark (root ADR-0559).
                    {"court_auction_collect", "court_auction_silver"},
