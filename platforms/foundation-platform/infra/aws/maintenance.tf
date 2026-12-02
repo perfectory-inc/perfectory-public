@@ -78,6 +78,9 @@ resource "aws_ecs_task_definition" "maintenance_spark" {
       name      = upper(field)
       valueFrom = "${local.maintenance_slot_arn}:${field}::"
     }]
+    # Spark in local mode names its driver by the host's name, which a task's container need not resolve (the release
+    # build's network-less check failed on it, 2026-12-02): the driver is this container, so it is localhost.
+    environment            = [{ name = "SPARK_LOCAL_HOSTNAME", value = "localhost" }]
     readonlyRootFilesystem = false
     linuxParameters        = { initProcessEnabled = true }
     logConfiguration = {
