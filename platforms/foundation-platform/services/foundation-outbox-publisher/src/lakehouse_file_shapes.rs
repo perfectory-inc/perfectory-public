@@ -66,16 +66,6 @@ fn asked(line: &str) -> anyhow::Result<Option<Asked>> {
     }))
 }
 
-#[derive(Debug, Eq, PartialEq, Serialize)]
-struct TableFiles {
-    table: String,
-    snapshot_id: Option<i64>,
-    files: usize,
-    shapes: Vec<Vec<i64>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    bounds: Option<Vec<[String; 2]>>,
-}
-
 /// A file's field ids as the query lists them (`1,2,3`; empty for none).
 fn shape(listed: Option<&str>) -> anyhow::Result<Vec<i64>> {
     listed
