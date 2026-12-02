@@ -744,10 +744,8 @@ impl IcebergRestCatalog {
             let Some(snapshot) = key.strip_prefix(INGEST_OBJECTS_PROPERTY_PREFIX) else {
                 continue;
             };
-            // A copy its own commit wrote is named by its batch token (root ADR-0631): its snapshot,
-            // while it lives, is read from the summaries above; an expired one has no place in the
-            // order this log gives.
-            if is_batch_token(snapshot) {
+            // A copy named by its batch token (root ADR-0631): a live one is read from the summaries.
+            if snapshot.len() == 64 && snapshot.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 continue;
             }
             let snapshot: i64 = snapshot.parse().map_err(|_| {
@@ -1289,14 +1287,6 @@ const INGEST_OBJECT_SEPARATOR: char = ',';
 /// The table-property prefix of the record's durable copy, one property per ingest commit
 /// (`lakehouse_ingest.py`: `INGEST_OBJECTS_PROPERTY_PREFIX`, root ADR-0332).
 const INGEST_OBJECTS_PROPERTY_PREFIX: &str = "foundation.ingest-batch-objects.";
-
-/// Whether a durable copy's suffix is a batch token (64 lowercase hex digits), not a snapshot id.
-fn is_batch_token(suffix: &str) -> bool {
-    suffix.len() == 64
-        && suffix
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
 
 fn ingested_batch_objects<'a>(
     summaries: impl Iterator<Item = &'a BTreeMap<String, serde_json::Value>>,
