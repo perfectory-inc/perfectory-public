@@ -553,9 +553,11 @@ pub fn stage_object(
     Ok(())
 }
 
-/// `pnch_fresh`: the rows of `pnch_rows` whose event `compared_with` (the table's rows the pass
-/// shows this file, `silver_load_pass::PassRows::current`) does not hold, compared null-safe (a
-/// quarantined row has no date and an ordinary one no reason). Returns how many.
+/// `pnch_fresh`: the rows of `pnch_rows` whose event `compared_with` does not hold; how many.
+///
+/// `compared_with` is the table's rows the pass shows this file
+/// (`silver_load_pass::PassRows::current`). The events are compared null-safe: a quarantined row has
+/// no date and an ordinary one no reason.
 ///
 /// # Errors
 /// `DuckDB` fails the read.

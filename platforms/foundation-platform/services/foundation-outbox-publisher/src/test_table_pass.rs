@@ -36,7 +36,7 @@ impl TableMetadataSource for Answers {
         &self,
         table_name: &str,
     ) -> Result<Option<serde_json::Value>, LakehouseError> {
-        let upstream = |error: String| LakehouseError::Upstream(error);
+        let upstream = LakehouseError::Upstream;
         let ident = table_ident(table_name).map_err(|error| upstream(error.to_string()))?;
         let table = match self.catalog.load_table(&ident).await {
             Ok(table) => table,
@@ -45,13 +45,12 @@ impl TableMetadataSource for Answers {
         };
         let mut answer = load_table_answer(table.metadata_location(), table.metadata())
             .map_err(|error| upstream(error.to_string()))?;
-        if self.expired {
-            if let Some(snapshots) = answer["metadata"]["snapshots"].as_array_mut() {
-                for snapshot in snapshots {
-                    if let Some(summary) = snapshot["summary"].as_object_mut() {
-                        summary.remove("foundation.ingest-batch-objects");
-                    }
-                }
+        let expired = answer["metadata"]["snapshots"]
+            .as_array_mut()
+            .filter(|_| self.expired);
+        for snapshot in expired.into_iter().flatten() {
+            if let Some(summary) = snapshot["summary"].as_object_mut() {
+                summary.remove("foundation.ingest-batch-objects");
             }
         }
         Ok(Some(answer))

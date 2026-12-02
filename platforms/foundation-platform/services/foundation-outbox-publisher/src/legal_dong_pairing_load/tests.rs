@@ -81,7 +81,8 @@ async fn the_units_of_a_run_are_one_commit_that_records_each() -> anyhow::Result
     assert_eq!(commits.len(), 1, "one commit for the pass");
     assert_eq!(
         recorded(&commits[0]),
-        (Some("pair-steward-99999,pair-run-99999"), Some("3"))
+        (Some("pair-run-99999,pair-steward-99999"), Some("3")),
+        "the commit records the pass's units, sorted"
     );
     Ok(())
 }
