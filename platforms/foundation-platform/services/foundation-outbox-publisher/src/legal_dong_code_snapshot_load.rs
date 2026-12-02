@@ -177,7 +177,7 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
             table_contract,
             &rows,
             snapshot_date,
-            &source_record_id,
+            source_record_id,
             ingested_at,
         )?;
         (previous, by_status)
