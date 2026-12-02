@@ -14,7 +14,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use outbox_event_domain::entity::OutboxEvent;
-use outbox_event_domain::repository::{OutboxRepository, RepoError};
+use outbox_event_domain::repository::{OutboxRepository, RepoError, MAX_DELIVERY_ATTEMPTS};
 use shared_kernel::id::{Id, OutboxEventMarker};
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
@@ -56,7 +56,9 @@ impl PgOutboxRepository {
         let has_lease_owner: bool = row.try_get("has_lease_owner").map_err(map_sqlx_err)?;
         let has_lease_until: bool = row.try_get("has_lease_until").map_err(map_sqlx_err)?;
         let has_claimable_index: bool = row.try_get("has_claimable_index").map_err(map_sqlx_err)?;
+        let has_attempt_cap: bool = row.try_get("has_attempt_cap").map_err(map_sqlx_err)?;
         validate_delivery_lease_schema_flags(has_lease_owner, has_lease_until, has_claimable_index)
+            .and_then(|()| validate_attempt_cap_schema_flag(has_attempt_cap))
             .map_err(RepoError::Database)
     }
 }
@@ -83,8 +85,30 @@ select
         where schemaname = current_schema()
           and tablename = 'outbox_event'
           and indexname = 'outbox_claimable_idx'
-    ) as has_claimable_index
+    ) as has_claimable_index,
+    (
+        select count(*) = 3
+        from information_schema.columns
+        where table_schema = current_schema()
+          and table_name = 'outbox_event'
+          and column_name in ('attempts', 'last_error', 'quarantined_at')
+    ) as has_attempt_cap
 ";
+
+fn validate_attempt_cap_schema_flag(has_attempt_cap: bool) -> Result<(), String> {
+    if has_attempt_cap {
+        Ok(())
+    } else {
+        Err(
+            "outbox attempt-cap migration (root ADR-0639) is not applied; missing \
+             outbox_event.attempts, last_error or quarantined_at"
+                .to_owned(),
+        )
+    }
+}
+
+/// The longest `last_error` kept; a sink's message can carry a whole response body.
+const LAST_ERROR_MAX_CHARS: usize = 2_000;
 
 fn validate_delivery_lease_schema_flags(
     has_lease_owner: bool,
@@ -210,22 +234,36 @@ impl OutboxRepository for PgOutboxRepository {
     ) -> Result<Vec<OutboxEvent>, RepoError> {
         let lease_seconds = i64::try_from(lease_for.as_secs())
             .map_err(|_| RepoError::Database("outbox lease duration is too large".to_owned()))?;
+        // Root ADR-0639: a claim counts an attempt. A candidate already claimed
+        // MAX_DELIVERY_ATTEMPTS times (its worker died before recording a failure, say) is set
+        // aside here instead of being claimed again; a quarantined row is never a candidate, so it
+        // does not hold the head of the oldest-first order.
         let sql = format!(
             r"
             with candidates as (
-                select id
+                select id, attempts
                 from outbox_event
                 where published_at is null
+                  and quarantined_at is null
                   and (lease_until is null or lease_until <= now())
                 order by created_at asc
                 limit $1
                 for update skip locked
+            ), exhausted as (
+                update outbox_event as event
+                set quarantined_at = now(),
+                    lease_owner = null,
+                    lease_until = null,
+                    last_error = coalesce(event.last_error, 'delivery attempts exhausted with no recorded failure')
+                from candidates
+                where event.id = candidates.id and candidates.attempts >= $4
             ), claimed as (
                 update outbox_event as event
                 set lease_owner = $2,
-                    lease_until = now() + ($3::bigint * interval '1 second')
+                    lease_until = now() + ($3::bigint * interval '1 second'),
+                    attempts = event.attempts + 1
                 from candidates
-                where event.id = candidates.id
+                where event.id = candidates.id and candidates.attempts < $4
                 returning {OUTBOX_COLUMNS}
             )
             select * from claimed order by occurred_at asc
@@ -235,6 +273,7 @@ impl OutboxRepository for PgOutboxRepository {
             .bind(i64::from(limit))
             .bind(worker_id)
             .bind(lease_seconds)
+            .bind(MAX_DELIVERY_ATTEMPTS)
             .fetch_all(&self.pool)
             .await
             .map_err(map_sqlx_err)?;
@@ -264,11 +303,49 @@ impl OutboxRepository for PgOutboxRepository {
         }
         Ok(())
     }
+
+    #[instrument(skip(self, error), fields(event_id = %id.as_str()))]
+    async fn record_failure(
+        &self,
+        id: &Id<OutboxEventMarker>,
+        worker_id: &str,
+        error: &str,
+    ) -> Result<bool, RepoError> {
+        // The lease stays on a failure that is not the last: its expiry is the wait before the
+        // next attempt, as it was before (root ADR-0639).
+        let last_error: String = error.chars().take(LAST_ERROR_MAX_CHARS).collect();
+        let quarantined: Option<bool> = sqlx::query_scalar(
+            "update outbox_event \
+             set last_error = $3, \
+                 quarantined_at = case when attempts >= $4 then now() end, \
+                 lease_owner = case when attempts >= $4 then null else lease_owner end, \
+                 lease_until = case when attempts >= $4 then null else lease_until end \
+             where id = $1 and lease_owner = $2 and published_at is null \
+             returning quarantined_at is not null",
+        )
+        .bind(id.as_str())
+        .bind(worker_id)
+        .bind(&last_error)
+        .bind(MAX_DELIVERY_ATTEMPTS)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(map_sqlx_err)?;
+        Ok(quarantined.unwrap_or(false))
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::validate_delivery_lease_schema_flags;
+    use super::{validate_attempt_cap_schema_flag, validate_delivery_lease_schema_flags};
+
+    #[test]
+    fn the_publisher_does_not_start_without_the_attempt_cap_columns() {
+        assert!(validate_attempt_cap_schema_flag(true).is_ok());
+        assert!(matches!(
+            validate_attempt_cap_schema_flag(false),
+            Err(error) if error.contains("ADR-0639")
+        ));
+    }
 
     #[test]
     fn delivery_lease_schema_requires_all_migration_objects() {

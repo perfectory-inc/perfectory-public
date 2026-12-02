@@ -223,3 +223,88 @@ async fn expired_lease_is_reclaimable_by_another_worker() {
     assert_eq!(reclaimed.len(), 1);
     assert_eq!(reclaimed[0].id.as_str(), first_claim[0].id.as_str());
 }
+
+/// Root ADR-0639 (W125 NV-13): an event the sink always refuses is quarantined on its fifth failure
+/// and never claimed again, and an event behind it is published.
+#[tokio::test]
+async fn an_event_that_always_fails_is_quarantined_after_five_attempts_and_no_longer_blocks() {
+    let pool = setup_test_pool().await;
+    truncate_all(&pool).await;
+    let repo = PgOutboxRepository::new(pool.clone());
+    let poison = insert_event(&pool, "agg-poison", "user").await;
+
+    // A zero lease makes the failed event claimable again at once.
+    let mut quarantined = 0;
+    for _ in 0..outbox_event_domain::repository::MAX_DELIVERY_ATTEMPTS {
+        let report = tick(&repo, &FailingSink, 1, "test-worker", Duration::ZERO)
+            .await
+            .expect("tick");
+        assert_eq!((report.fetched, report.failed), (1, 1));
+        quarantined += report.quarantined;
+    }
+    assert_eq!(quarantined, 1, "quarantined on the last attempt only");
+
+    let (attempts, last_error, is_quarantined): (i32, Option<String>, bool) = sqlx::query_as(
+        "select attempts, last_error, quarantined_at is not null from outbox_event where id = $1",
+    )
+    .bind(poison.as_str())
+    .fetch_one(&pool)
+    .await
+    .expect("poison row");
+    assert_eq!(
+        attempts,
+        outbox_event_domain::repository::MAX_DELIVERY_ATTEMPTS
+    );
+    assert!(last_error.is_some_and(|error| error.contains("intentional test failure")));
+    assert!(is_quarantined);
+
+    // The quarantined head no longer holds the oldest-first claim.
+    let next = insert_event(&pool, "agg-next", "user").await;
+    let sink = CountingSink::new();
+    let report = tick(&repo, &sink, 1, "test-worker", Duration::ZERO)
+        .await
+        .expect("tick");
+    assert_eq!((report.fetched, report.published), (1, 1));
+    let published: bool =
+        sqlx::query_scalar("select published_at is not null from outbox_event where id = $1")
+            .bind(next.as_str())
+            .fetch_one(&pool)
+            .await
+            .expect("next row");
+    assert!(published);
+}
+
+/// A worker that dies mid-delivery records no failure; its claims count all the same, and the claim
+/// after the fifth sets the event aside instead of claiming it.
+#[tokio::test]
+async fn claims_without_a_recorded_failure_still_stop_at_five() {
+    let pool = setup_test_pool().await;
+    truncate_all(&pool).await;
+    let repo = PgOutboxRepository::new(pool.clone());
+    let id = insert_event(&pool, "agg-crash", "user").await;
+
+    for _ in 0..outbox_event_domain::repository::MAX_DELIVERY_ATTEMPTS {
+        let claimed = repo
+            .claim_unpublished(1, "dying-worker", Duration::ZERO)
+            .await
+            .expect("claim");
+        assert_eq!(claimed.len(), 1);
+    }
+    let after = repo
+        .claim_unpublished(1, "dying-worker", Duration::ZERO)
+        .await
+        .expect("claim after the cap");
+    assert!(after.is_empty());
+    let (is_quarantined, last_error): (bool, Option<String>) = sqlx::query_as(
+        "select quarantined_at is not null, last_error from outbox_event where id = $1",
+    )
+    .bind(id.as_str())
+    .fetch_one(&pool)
+    .await
+    .expect("row");
+    assert!(is_quarantined);
+    assert_eq!(
+        last_error.as_deref(),
+        Some("delivery attempts exhausted with no recorded failure")
+    );
+}
