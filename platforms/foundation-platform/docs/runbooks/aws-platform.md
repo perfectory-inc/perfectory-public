@@ -252,6 +252,13 @@ Remove-Variable value, password, user
   `collector-state/<레인>/host/` 의 가장 새것에서 시작하고, 둘 다 없으면 묻지 않는다.
 - `handoff` 레인(온비드, 실거래)은 그 작업이 호스트에서 꺼진 릴리스에서만 AWS 에 정의된다. 작업 정의의 `enabled: false` 하나가 양쪽을 바꾼다.
 - 첫 run 은 박자의 다음 틱이다(조건은 이미 지난 틱을 처리하지 않는다).
+- **사람이 시작하는 검사**(`started_by: attended`, 예: `real_transaction_source_compare`): 조건도 센서도 없다. Dagster UI 에서
+  Jobs → `<레인>_attended` → Launchpad → Launch run 으로만 선다. 그 job 이 레인의 run 태그(역할·크기·kind)를 지니므로 큐와 도는 중 지킴이
+  그대로 적용된다. ECS 를 손으로 띄우지 않는다(코디네이터 2026-12-02). 검사는 읽기만 한다. 결과는 그 run 의 기록이다: 단계의 로그, 그리고
+  검사 `checked` 의 metadata `evidence`(명령의 마지막 `<이름>-json` 줄). 그 작업은 AWS 전용이고 `commits: nothing` 이라 제 변의 시작인 표만
+  select 로 읽는다.
+  - 실거래 두 원천 대조는 계약의 `environment.MONTHS`(지금 `202609,202610`)의 달을 본다. 참조 표 셋(법정동 코드 변경·스냅숏, 필지 경계)이
+    Lakekeeper 에 있기 전에는 카탈로그 자격이 없어서 서지 않는다(뿌리 전환 PR-B 뒤).
 
 ### 확인과 비상
 

@@ -103,8 +103,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
                 # A source with no host copy (the RTMS lane): no job on the host list.
                 self.assertNotIn(name, jobs)
                 continue
-            # A load (`started_by: inputs`, W109e) is a Silver or Gold job; every other lane collects.
-            group = ("silver", "gold") if lane.get("started_by") == "inputs" else ("collect",)
+            # A load (`started_by: inputs`, W109e) is a Silver or Gold job; an attended check (a person starts it,
+            # read-only) is an operations job; every other lane collects.
+            group = {"inputs": ("silver", "gold"), "attended": ("operations",)}.get(lane.get("started_by"), ("collect",))
             self.assertIn(jobs[name]["dagster_group"], group, name)
 
     def test_a_lane_writes_bronze_media_and_its_index_delta_only_and_names_no_table(self) -> None:
@@ -117,7 +118,8 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         parcel = json.loads((PLATFORM / "infra" / "lakehouse" / "contracts" / "vworld-parcel-source-objects.json")
                             .read_text(encoding="utf-8"))["accepted_editions"]
         for name, lane in lanes().items():
-            self.assertTrue(lane["write_prefixes"], f"{name} has no write prefix")
+            # An attended check writes nothing of its own (its role writes only its generated state prefix).
+            self.assertEqual(not lane["write_prefixes"], lane.get("started_by") == "attended", name)
             deltas = {f"control/media_index/{table.replace('.', '/')}/"
                       for table in declaration["lanes"].get(name, {}).get("write", [])}
             accepts = {parcel["prefix"]} if name == parcel["writer_lane"] else set()

@@ -166,3 +166,11 @@ run 뒤에 새로 받은 열쇠로 한다. 시험: 유효 시간이 run 보다 �
   드롭인·호스트 상한·상태 디렉터리·런타임 비밀 항목, 그 유닛만 돌리던 호스트 스크립트와 그 시험을 지웠다. 되돌리기는 꺼진 유닛이
   아니라 되돌리는 커밋이다. RTMS 레인(호스트 사본이 처음부터 없음)도 `aws_jobs` 의 작업이다. 국토부 실거래 수집(제공자가 AWS
   주소를 끊는다)과 LH 공고 수집(레인 없음)은 호스트에 남는다.
+
+2026-12-02 (W101c, 코디네이터 결정): **사람이 시작하는 검사 레인.** 레인의 `started_by` 에 `attended` 를 더한다. 그런 레인은 조건도
+센서도 없고, Dagster job `<레인>_attended` 가 레인의 run 태그를 지닌다. 그래서 사람이 그 job 을 띄울 때만 run 이 서고, 큐의 한계와
+도는 중 지킴이는 다른 레인과 같다. 손으로 띄우는 ECS 는 여전히 없다. 검사는 읽고 판정할 뿐 남기는 것이 없다. 제 쓰기 접두사도 상태
+객체도 없다(역할은 생성된 제 상태 접두사만 쓸 수 있지만 쓰지 않는다). 결과는 그 run 의 것이다: 단계의 로그, 그리고 검사 `checked` 의
+metadata `evidence`(명령의 마지막 `<이름>-json` 줄). 그 작업은 AWS 전용(`aws_jobs`)이고 `commits: nothing` 이다. 첫 검사
+`real_transaction_source_compare`(root ADR-0348 덧붙임 2026-12-02)는 실거래 적재의 참조 변 셋을 지니므로, 생성된 권한은 그 셋의
+select 뿐이다. 시험: `test_aws_collect_lane.py` `AnAttendedCheck`, `test_dagster_aws_collectors.py` 의 attended 시험들.

@@ -34,8 +34,9 @@ import collect_lane  # noqa: E402
 
 CONTRACT = collect_lane.contract()
 LANES = CONTRACT["collect"]["lanes"]
-# The lanes that start at a beat (collectors); a load starts on its inputs (eager).
-BEATS = {job_id: lane for job_id, lane in LANES.items() if not collect_lane.started_by_inputs(lane)}
+# The lanes that start at a beat (collectors); a load starts on its inputs (eager), an attended check by a person.
+BEATS = {job_id: lane for job_id, lane in LANES.items()
+         if not collect_lane.started_by_inputs(lane) and not collect_lane.attended(lane)}
 
 
 class Store:
@@ -346,6 +347,46 @@ class ATableStateLane(unittest.TestCase):
             self.assertEqual(store.puts, [], "no state object is read or written for a table-state lane")
 
 
+COMPARE = "real_transaction_source_compare"
+FAKE_CHECK = """
+print("real-transaction-source-difference {\\"kind\\": \\"k\\"}")
+print("real-transaction-source-compare-json {\\"equal\\": false, \\"months\\": [\\"202610\\"]}")
+print('fake-report {"outcome": "unchanged"}')
+"""
+
+
+class AnAttendedCheck(unittest.TestCase):
+    """W101c 2026-12-02 (coordinator): a check a person starts in Dagster reads, judges and keeps nothing; its findings
+    are its run's (the log, and the summary its outcome carries through Dagster Pipes as the check's metadata)."""
+
+    def test_it_keeps_no_state_object_and_its_findings_are_in_its_log(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            fake = pathlib.Path(scratch) / "fake.py"
+            fake.write_text(FAKE_CHECK, encoding="utf-8")
+            store = Store()
+            lines = []
+            result = collect_lane.collect(COMPARE, "run-1", secrets_for(), Vendor(), lines.append, launch_into(lines.append),
+                                          program=[sys.executable, str(fake)], store_factory=lambda credentials: store)
+        self.assertEqual(result["outcome"], "unchanged", lines)
+        self.assertEqual((result["state_read"], result["state_written"]), (None, None))
+        self.assertEqual(store.puts, [], "an attended check reads and writes no state object")
+        self.assertIn('real-transaction-source-difference {"kind": "k"}', lines)
+
+    def test_the_comparison_reads_both_sources_of_every_kind_and_writes_nothing(self):
+        lane = LANES[COMPARE]
+        self.assertTrue(collect_lane.attended(lane))
+        self.assertNotIn("beat", lane)
+        self.assertEqual(lane["write_prefixes"], [])
+        sources = {*LANES["rt_molit_real_transaction_collect"]["write_prefixes"],
+                   *LANES["data_go_kr_rtms_collect"]["write_prefixes"]}
+        self.assertEqual(sorted(lane["read_prefixes"]), sorted(sources))
+        # Its tables are its job's edges (the reference tables the load reads), never a write.
+        self.assertEqual(collect_lane.job_tables(COMPARE), ["reference.legal_dong_code_change",
+                                                            "reference.legal_dong_code_snapshot",
+                                                            "silver.parcel_boundaries"])
+        self.assertNotIn("write", collect_lane.lakekeeper_declaration()["lanes"].get(COMPARE, {}))
+
+
 VWORLD = "vworld_parcel_edition"
 LOGIN_FIELDS = {"username": "synthetic-user", "password": 'p@ss "word" {}'}
 
@@ -488,7 +529,8 @@ class TheLaneAsDeclared(unittest.TestCase):
             role = json.loads(tags["ecs/task_overrides"])["taskRoleArn"]
             self.assertIn(f":role{CONTRACT['ecs']['run_role_path']}{CONTRACT['tags']['project']}-{lane['role']}", role)
             # The run queue limits collectors and loads apart (dagster.yaml): a lane's kind is its job's group.
-            expected = "silver" if collect_lane.started_by_inputs(lane) else "collect"
+            expected = ("silver" if collect_lane.started_by_inputs(lane) else
+                        "operations" if collect_lane.attended(lane) else "collect")
             self.assertEqual(tags[collect_lane.KIND_TAG], expected, job_id)
             self.assertFalse([tag for tag in tags if "runtime" in tag or "timeout" in tag], job_id)
             # W109g: only a load, which no beat starts again, carries Dagster's own run retries.
