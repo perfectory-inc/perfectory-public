@@ -66,7 +66,9 @@ fn stage_pages(
         path,
         format: ObjectFormat::ApiPages,
     };
-    let source = RtMolitSource::compiled()?;
+    // The quarantine bound (an object mostly rejected stages no row) has its own tests in the export's.
+    let mut source = RtMolitSource::compiled()?;
+    source.max_rejected_share = 1.0;
     let contract = industrial_complex_lakehouse_contract_by_table_name(TABLE)
         .context("the table's contract")?;
     let work = stage.directory().to_owned();
