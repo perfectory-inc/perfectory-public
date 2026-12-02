@@ -29,33 +29,6 @@ use crate::traffic::TrafficConfig;
 const TEST_KID: &str = "foundation-rsa-test-key";
 const ROTATED_TEST_KID: &str = "foundation-rsa-rotated-key";
 const TEST_AUDIENCE: &str = "foundation-api";
-const TEST_RSA_MODULUS: &str = "yRE6rHuNR0QbHO3H3Kt2pOKGVhQqGZXInOduQNxXzuKlvQTLUTv4l4sggh5_CYYi_cvI-SXVT9kPWSKXxJXBXd_4LkvcPuUakBoAkfh-eiFVMh2VrUyWyj3MFl0HTVF9KwRXLAcwkREiS3npThHRyIxuy0ZMeZfxVL5arMhw1SRELB8HoGfG_AtH89BIE9jDBHZ9dLelK9a184zAf8LwoPLxvJb3Il5nncqPcSfKDDodMFBIMc4lQzDKL5gvmiXLXB1AGLm8KBjfE8s3L5xqi-yUod-j8MtvIj812dkS4QMiRVN_by2h3ZY8LYVGrqZXZTcgn2ujn8uKjXLZVD5TdQ";
-const TEST_RSA_PRIVATE_KEY_BODY: &str = r"MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDJETqse41HRBsc
-7cfcq3ak4oZWFCoZlcic525A3FfO4qW9BMtRO/iXiyCCHn8JhiL9y8j5JdVP2Q9Z
-IpfElcFd3/guS9w+5RqQGgCR+H56IVUyHZWtTJbKPcwWXQdNUX0rBFcsBzCRESJL
-eelOEdHIjG7LRkx5l/FUvlqsyHDVJEQsHwegZ8b8C0fz0EgT2MMEdn10t6Ur1rXz
-jMB/wvCg8vG8lvciXmedyo9xJ8oMOh0wUEgxziVDMMovmC+aJctcHUAYubwoGN8T
-yzcvnGqL7JSh36Pwy28iPzXZ2RLhAyJFU39vLaHdljwthUaupldlNyCfa6Ofy4qN
-ctlUPlN1AgMBAAECggEAdESTQjQ70O8QIp1ZSkCYXeZjuhj081CK7jhhp/4ChK7J
-GlFQZMwiBze7d6K84TwAtfQGZhQ7km25E1kOm+3hIDCoKdVSKch/oL54f/BK6sKl
-qlIzQEAenho4DuKCm3I4yAw9gEc0DV70DuMTR0LEpYyXcNJY3KNBOTjN5EYQAR9s
-2MeurpgK2MdJlIuZaIbzSGd+diiz2E6vkmcufJLtmYUT/k/ddWvEtz+1DnO6bRHh
-xuuDMeJA/lGB/EYloSLtdyCF6sII6C6slJJtgfb0bPy7l8VtL5iDyz46IKyzdyzW
-tKAn394dm7MYR1RlUBEfqFUyNK7C+pVMVoTwCC2V4QKBgQD64syfiQ2oeUlLYDm4
-CcKSP3RnES02bcTyEDFSuGyyS1jldI4A8GXHJ/lG5EYgiYa1RUivge4lJrlNfjyf
-dV230xgKms7+JiXqag1FI+3mqjAgg4mYiNjaao8N8O3/PD59wMPeWYImsWXNyeHS
-55rUKiHERtCcvdzKl4u35ZtTqQKBgQDNKnX2bVqOJ4WSqCgHRhOm386ugPHfy+8j
-m6cicmUR46ND6ggBB03bCnEG9OtGisxTo/TuYVRu3WP4KjoJs2LD5fwdwJqpgtHl
-yVsk45Y1Hfo+7M6lAuR8rzCi6kHHNb0HyBmZjysHWZsn79ZM+sQnLpgaYgQGRbKV
-DZWlbw7g7QKBgQCl1u+98UGXAP1jFutwbPsx40IVszP4y5ypCe0gqgon3UiY/G+1
-zTLp79GGe/SjI2VpQ7AlW7TI2A0bXXvDSDi3/5Dfya9ULnFXv9yfvH1QwWToySpW
-Kvd1gYSoiX84/WCtjZOr0e0HmLIb0vw0hqZA4szJSqoxQgvF22EfIWaIaQKBgQCf
-34+OmMYw8fEvSCPxDxVvOwW2i7pvV14hFEDYIeZKW2W1HWBhVMzBfFB5SE8yaCQy
-pRfOzj9aKOCm2FjjiErVNpkQoi6jGtLvScnhZAt/lr2TXTrl8OwVkPrIaN0bG/AS
-aUYxmBPCpXu3UjhfQiWqFq/mFyzlqlgvuCc9g95HPQKBgAscKP8mLxdKwOgX8yFW
-GcZ0izY/30012ajdHY+/QK5lsMoxTnn0skdS+spLxaS5ZEO4qvPVb8RAoCkWMMal
-2pOhmquJQVDPDLuZHdrIiKiDM20dy9sMfHygWcZjQ4WSxf/J7T9canLZIXFhHAZT
-3wc9h4G8BBCtWN2TN/LsGZdB";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct AuthorizationCall {
@@ -335,13 +308,7 @@ async fn a_time_claim_of_the_wrong_type_or_an_hmac_token_is_unauthorized(
                         "aud": TEST_AUDIENCE, "principal_kind": "service"});
     let mut header = Header::new(Algorithm::RS256);
     header.kid = Some(TEST_KID.to_owned());
-    let private_key = format!(
-        "-----BEGIN {label}-----
-{TEST_RSA_PRIVATE_KEY_BODY}
------END {label}-----",
-        label = "PRIVATE KEY"
-    );
-    let rsa = EncodingKey::from_rsa_pem(private_key.as_bytes())?;
+    let rsa = test_rsa_key().encoding.clone();
     let mut started = claims.clone();
     started["nbf"] = json!(now - 60);
     assert!(verifier
@@ -369,7 +336,7 @@ async fn a_time_claim_of_the_wrong_type_or_an_hmac_token_is_unauthorized(
     let token = encode(
         &hmac,
         &claims,
-        &EncodingKey::from_secret(TEST_RSA_MODULUS.as_bytes()),
+        &EncodingKey::from_secret(test_rsa_key().n.as_bytes()),
     )?;
     assert!(matches!(
         verifier.verify(&token).await,
@@ -1040,8 +1007,8 @@ async fn mount_zitadel_metadata(server: &MockServer) {
                 "use": "sig",
                 "kid": TEST_KID,
                 "alg": "RS256",
-                "n": TEST_RSA_MODULUS,
-                "e": "AQAB"
+                "n": test_rsa_key().n,
+                "e": test_rsa_key().e
             }]
         })))
         .mount(server)
@@ -1061,8 +1028,8 @@ impl Respond for RotatingJwksResponse {
             "use": "sig",
             "kid": TEST_KID,
             "alg": "RS256",
-            "n": TEST_RSA_MODULUS,
-            "e": "AQAB"
+            "n": test_rsa_key().n,
+            "e": test_rsa_key().e
         })];
         if fetch >= 2 {
             keys.push(json!({
@@ -1070,8 +1037,8 @@ impl Respond for RotatingJwksResponse {
                 "use": "sig",
                 "kid": ROTATED_TEST_KID,
                 "alg": "RS256",
-                "n": TEST_RSA_MODULUS,
-                "e": "AQAB"
+                "n": test_rsa_key().n,
+                "e": test_rsa_key().e
             }));
         }
         ResponseTemplate::new(200).set_body_json(json!({ "keys": keys }))
@@ -1114,10 +1081,6 @@ fn signed_token_with_kid(
 ) -> Result<String, Box<dyn Error>> {
     let mut header = Header::new(Algorithm::RS256);
     header.kid = Some(kid.to_owned());
-    let private_key = format!(
-        "-----BEGIN {label}-----\n{TEST_RSA_PRIVATE_KEY_BODY}\n-----END {label}-----",
-        label = "PRIVATE KEY"
-    );
     let now = Utc::now().timestamp();
     Ok(encode(
         &header,
@@ -1129,7 +1092,7 @@ fn signed_token_with_kid(
             aud: TEST_AUDIENCE,
             principal_kind,
         },
-        &EncodingKey::from_rsa_pem(private_key.as_bytes())?,
+        &test_rsa_key().encoding,
     )?)
 }
 
@@ -1138,4 +1101,44 @@ fn corrupt_signature(token: &str) -> String {
         return token.to_owned();
     };
     format!("{signing_input}.{}", "A".repeat(signature.len()))
+}
+
+/// A test signing key made when the tests run, so no private key sits in the repository (W123,
+/// 2026-12-02: this file carried a committed RSA private key whose PEM header `format!` split, so
+/// the secret scanner saw no `BEGIN PRIVATE KEY` line). aws-lc-rs generates it once per process.
+struct TestRsaKey {
+    encoding: EncodingKey,
+    n: String,
+    e: String,
+}
+
+#[allow(clippy::expect_used, clippy::panic)]
+fn test_rsa_key() -> &'static TestRsaKey {
+    use base64::Engine as _;
+    static KEY: std::sync::OnceLock<TestRsaKey> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        let pair = aws_lc_rs::rsa::KeyPair::generate(aws_lc_rs::rsa::KeySize::Rsa2048)
+            .expect("generate an RSA test key");
+        let der: aws_lc_rs::encoding::Pkcs8V1Der<'static> =
+            aws_lc_rs::encoding::AsDer::as_der(&pair).expect("encode the test key as PKCS#8");
+        let bytes: &[u8] = der.as_ref();
+        let pem = format!(
+            "-----BEGIN PRIVATE KEY-----
+{}
+-----END PRIVATE KEY-----
+",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        );
+        let encoding = EncodingKey::from_rsa_pem(pem.as_bytes()).expect("read the test key");
+        let jwk = jsonwebtoken::jwk::Jwk::from_encoding_key(&encoding, Algorithm::RS256)
+            .expect("test key JWK");
+        let jsonwebtoken::jwk::AlgorithmParameters::RSA(rsa) = jwk.algorithm else {
+            panic!("an RSA key gives RSA parameters");
+        };
+        TestRsaKey {
+            encoding,
+            n: rsa.n,
+            e: rsa.e,
+        }
+    })
 }

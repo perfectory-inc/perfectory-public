@@ -40,5 +40,6 @@ uuid = { workspace = true }
 identity-workspace-hack.workspace = true
 
 [dev-dependencies]
+identity-oidc-keys = { workspace = true, features = ["test-support"] }
 jsonwebtoken = { workspace = true }
 wiremock = { workspace = true }

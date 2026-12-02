@@ -983,6 +983,7 @@ dependencies = [
  "base64",
  "chrono",
  "identity-contracts",
+ "identity-oidc-keys",
  "identity-shared-kernel",
  "identity-workspace-hack",
  "jsonwebtoken",
@@ -1030,6 +1031,8 @@ dependencies = [
 name = "identity-oidc-keys"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
+ "base64",
  "identity-shared-kernel",
  "identity-workspace-hack",
  "jsonwebtoken",

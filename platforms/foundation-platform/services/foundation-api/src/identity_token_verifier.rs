@@ -18,8 +18,10 @@ const ALLOWED_TOKEN_ALGORITHMS: &[Algorithm] = &[
     Algorithm::ES256,
     Algorithm::ES384,
 ];
-const JWKS_CACHE_TTL: chrono::Duration = chrono::Duration::minutes(5);
-const UNKNOWN_KID_REFRESH_COOLDOWN: Duration = Duration::from_secs(30);
+// Root contract tools/token-verification.contract.json; scripts/guard/one-jwks-verifier.py holds
+// these to it and refuses a JWKS fetch anywhere else.
+const JWKS_CACHE_MAX_AGE: Duration = Duration::from_secs(300);
+const UNKNOWN_KID_REFRESH_MIN_INTERVAL: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IdentityTokenVerificationError {
@@ -91,7 +93,7 @@ impl IdentityTokenVerifier {
             audience,
             connect_timeout,
             request_timeout,
-            UNKNOWN_KID_REFRESH_COOLDOWN,
+            UNKNOWN_KID_REFRESH_MIN_INTERVAL,
         )
     }
 
@@ -249,7 +251,7 @@ impl IdentityTokenVerifier {
             .map_err(|_| IdentityTokenVerificationError::Infrastructure)?;
         let cache = JwksCache {
             jwks,
-            expires_at: Utc::now() + JWKS_CACHE_TTL,
+            expires_at: Utc::now() + JWKS_CACHE_MAX_AGE,
         };
         Ok(cache)
     }

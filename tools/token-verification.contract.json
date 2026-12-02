@@ -1,0 +1,31 @@
+{
+  "$comment": "How every area verifies the identity platform's JWTs (W123, 2026-12-02; coordinator decision A). Each area has exactly one verifier, listed below: on jsonwebtoken's JwkSet and DecodingKey::from_jwk (Rust) or jose's createRemoteJWKSet (TypeScript), it reads the issuer's keys through OIDC discovery, uses a fetched key set for jwks_cache_max_age_seconds, fetches again for a kid the set lacks at most once per unknown_kid_refresh_min_interval_seconds, and makes concurrent requests wait for one fetch. AGENTS.md forbids Cargo path dependencies between areas, so the three Rust areas each hold one copy; scripts/guard/one-jwks-verifier.py holds each copy's constants to this file and refuses a JWKS fetch or hand-written JWK type anywhere else.",
+  "schema_version": "perfectory.token_verification.v1",
+  "unknown_kid_refresh_min_interval_seconds": 30,
+  "jwks_cache_max_age_seconds": 300,
+  "reason": "The 2026-12-02 audit found four Zitadel JWKS caches: gongzzang's refetched the issuer's keys for every unknown kid with no minimum interval, so any caller could make the API call the identity provider on every request, and the identity platform's two copies did the same. 30 s is jose's default cooldownDuration and the interval foundation-api already used; 300 s is foundation-api's cache age, short enough that a rotated Zitadel key is picked up within minutes.",
+  "verifiers": [
+    {
+      "area": "foundation-platform",
+      "path": "platforms/foundation-platform/services/foundation-api/src/identity_token_verifier.rs",
+      "language": "rust"
+    },
+    {
+      "area": "identity-platform",
+      "path": "platforms/identity-platform/crates/identity-oidc-keys/src/lib.rs",
+      "language": "rust"
+    },
+    {
+      "area": "gongzzang",
+      "path": "products/gongzzang/crates/product-identity-infrastructure/src/jwks_cache.rs",
+      "language": "rust"
+    }
+  ],
+  "library_clients": [
+    {
+      "area": "dawneer",
+      "path": "consoles/dawneer/server/src/oidc.rs",
+      "reason": "The staff console's sign-in verifies the ID token with openidconnect 4.1 (root ADR-0116): it fetches the key set once per sign-in through the crate's CoreJsonWebKeySet::fetch_async, never per request, so it holds no cache."
+    }
+  ]
+}

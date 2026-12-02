@@ -17,6 +17,9 @@ use serde::Deserialize;
 use tokio::sync::{Mutex, RwLock};
 use tokio::time::Instant;
 
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+
 /// How long a fetched key set is used before it is fetched again.
 pub const JWKS_CACHE_MAX_AGE: Duration = Duration::from_secs(300);
 /// The least time between two fetches caused by a `kid` the set did not hold.
@@ -191,10 +194,8 @@ mod tests {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    const MODULUS: &str = "yRE6rHuNR0QbHO3H3Kt2pOKGVhQqGZXInOduQNxXzuKlvQTLUTv4l4sggh5_CYYi_cvI-SXVT9kPWSKXxJXBXd_4LkvcPuUakBoAkfh-eiFVMh2VrUyWyj3MFl0HTVF9KwRXLAcwkREiS3npThHRyIxuy0ZMeZfxVL5arMhw1SRELB8HoGfG_AtH89BIE9jDBHZ9dLelK9a184zAf8LwoPLxvJb3Il5nncqPcSfKDDodMFBIMc4lQzDKL5gvmiXLXB1AGLm8KBjfE8s3L5xqi-yUod-j8MtvIj812dkS4QMiRVN_by2h3ZY8LYVGrqZXZTcgn2ujn8uKjXLZVD5TdQ";
-
     fn jwks_json(kid: &str) -> serde_json::Value {
-        json!({"keys": [{"kty": "RSA", "use": "sig", "kid": kid, "alg": "RS256", "n": MODULUS, "e": "AQAB"}]})
+        crate::test_support::rsa_key().jwks_json(kid)
     }
 
     async fn issuer_serving(kid: &str, expected_key_fetches: u64) -> MockServer {

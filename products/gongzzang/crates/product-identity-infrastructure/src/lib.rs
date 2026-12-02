@@ -20,4 +20,6 @@ pub mod jti_denylist;
 pub mod jwks_cache;
 pub mod middleware;
 pub mod role_guard;
+#[cfg(test)]
+mod test_key;
 pub mod verifier;

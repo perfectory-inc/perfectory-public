@@ -26,6 +26,8 @@ tracing = { workspace = true }
 gongzzang-workspace-hack.workspace = true
 
 [dev-dependencies]
+aws-lc-rs = "1"
+base64 = "0.22"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]
