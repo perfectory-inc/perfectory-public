@@ -310,7 +310,7 @@ class RaonLargeFiles(unittest.TestCase):
         self.env["FOUNDATION_RAON_LARGE_FILES_NEW_BYTES_BUDGET"] = str(2**40)
         others = ("FOUNDATION_PLATFORM_POSTGRES_RECOVERY_READER_SECRET_ACCESS_KEY",
                   "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SECRET_ACCESS_KEY",
-                  "FOUNDATION_PLATFORM_SOME_FUTURE_LANE_TOKEN")
+                  "FOUNDATION_PLATFORM_ANOTHER_LANE_SETTING")
         self.env.update({name: "planted-other-lane" for name in others})
         self.env["FOUNDATION_PLATFORM_VWORLD_USER_AGENT"] = "planted-agent"
         result = self.run_script("run", str(self.evidence))
