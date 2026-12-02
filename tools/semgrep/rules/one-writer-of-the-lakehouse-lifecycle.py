@@ -1,5 +1,19 @@
 # Fixture for tools/semgrep/rules/one-writer-of-the-lakehouse-lifecycle.yml (`opengrep scan --test`). Not run.
 
+LIFECYCLE = "config/lakehouse-bucket.contract.json"
+
+
+def cloudflare(*args):
+    return args
+
+
+def run(*args):
+    return args
+
+
+def cmd_expire(*args):
+    return args
+
 
 def expire_through_the_api(bucket, rules):
     # ruleid: one-writer-of-the-lakehouse-lifecycle
