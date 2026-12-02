@@ -227,36 +227,10 @@ pub(crate) fn last_reads_of<'a>(
 pub(crate) async fn last_reads_from_lakehouse(
     documents: &CaseDocuments,
 ) -> anyhow::Result<HashMap<CaseKey, LastRead>> {
-    use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
-    use lakehouse_domain::SILVER_COURT_AUCTION_CASE_DOCUMENT_READ;
-    use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+    use lakehouse_domain::SILVER_COURT_AUCTION_CASE_DOCUMENT_READ as READ;
 
-    anyhow::ensure!(
-        documents.read_from == SILVER_COURT_AUCTION_CASE_DOCUMENT_READ.table_name,
-        "case_documents.read_from names {}, the collector reads {}",
-        documents.read_from,
-        SILVER_COURT_AUCTION_CASE_DOCUMENT_READ.table_name
-    );
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::reader_from_env()
-            .context("failed to configure the Iceberg catalog")?,
-    )
-    .context("failed to build the Iceberg catalog client")?;
-    let Some(snapshot) = catalog
-        .load_current_snapshot_manifest_list(&documents.read_from)
-        .await
-        .with_context(|| format!("failed to resolve {}", documents.read_from))?
-    else {
-        return Ok(HashMap::new());
-    };
-    let lakehouse = LakehouseObjectReader::from_env()?;
-    let scanned = scan_snapshot_rows(
-        &SILVER_COURT_AUCTION_CASE_DOCUMENT_READ,
-        &lakehouse,
-        &snapshot,
-    )
-    .await?;
-    Ok(last_reads_of(scanned.rows.iter()))
+    let rows = super::head_rows(&documents.read_from, &READ, "case_documents.read_from").await?;
+    Ok(last_reads_of(rows.iter()))
 }
 
 /// The request body of one case's document, for `round` (empty: the newest).

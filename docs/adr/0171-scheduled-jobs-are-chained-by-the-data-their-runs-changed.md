@@ -99,3 +99,7 @@
 ## 개정 각주 — 2026-11-23, ADR-0605
 
 §5 의 입력 시작 작업 주기는 굶김 상한에만 쓰였고, 그 상한은 [ADR-0605](./0605-scheduled-job-pools-are-cut-by-the-resource-they-guard-and-counted-by-dagsters-own-pools-and-a-jobs-wait-is-measured-not-computed.md) 가 지웠다. 서로를 시작하는 원의 거부는 `job_specs.start_circles` 로 남는다.
+
+## 덧붙임 — 2026-12-02, 원천 묶음에서는 Bronze 이름이 만나는 곳만(W121·W101c)
+
+§1 의 생산자는 작업의 변이 끝나는 노드에서 다른 작업의 변이 시작하는 곳이다. 원천 묶음(`source_group`) 하나를 수집기 여럿이 채우면(브이월드: 매일 훑기의 23개 파일과 제 작업의 연속지적도), 그 묶음을 읽는 적재마다 모든 수집기가 생산자가 되어 한 수집기의 새 판이 묶음의 모든 적재를 시작시킨다. 그래서 원천 묶음에서는 두 변이 이름 대는 Bronze 원천(`source_slugs`)이 만나는 곳에서만 생산자다(`job_specs.feeds_through`; 호스트의 `producers` 와 AWS 의 `collect_lane.producers` 가 같은 함수를 쓴다). 적재의 변은 이미 원천을 이름 댄다(그래프 검사가 요구한다). 수집기의 `schedules` 변은 묶음의 일부만 받을 때 그 이름을 댈 수 있고, 그래프 검사는 그것이 그 묶음의 끝점에서 왔는지 본다. 이름을 대지 않는 변은 무엇과도 만나므로 다른 작업의 의존은 그대로다. 처음 이름을 댄 것은 연속지적도 판 수집기(`vworld-parcel-edition-collection` → `source-vworld-dataset`, `vworldkr__parcel`)이고, 그 판을 읽어 `silver.parcel_boundaries` 를 쓰는 적재는 뿌리 전환 PR-B 가 더한다.

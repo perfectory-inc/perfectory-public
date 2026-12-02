@@ -120,32 +120,10 @@ pub(crate) struct DividendsResult {
 pub(crate) async fn known_from_lakehouse(
     notices: &DividendNotices,
 ) -> anyhow::Result<HashSet<(String, String)>> {
-    use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
     use lakehouse_domain::SILVER_COURT_AUCTION_DIVIDEND_OBJECT as OBJECTS;
-    use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 
-    anyhow::ensure!(
-        notices.objects_from == OBJECTS.table_name,
-        "dividend_notices names {}, the collector reads {}",
-        notices.objects_from,
-        OBJECTS.table_name
-    );
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::reader_from_env()
-            .context("failed to configure the Iceberg catalog")?,
-    )
-    .context("failed to build the Iceberg catalog client")?;
-    let Some(snapshot) = catalog
-        .load_current_snapshot_manifest_list(&notices.objects_from)
-        .await
-        .with_context(|| format!("failed to resolve {}", notices.objects_from))?
-    else {
-        return Ok(HashSet::new());
-    };
-    let lakehouse = LakehouseObjectReader::from_env()?;
-    Ok(scan_snapshot_rows(&OBJECTS, &lakehouse, &snapshot)
-        .await?
-        .rows
+    let rows = super::head_rows(&notices.objects_from, &OBJECTS, "dividend_notices").await?;
+    Ok(rows
         .iter()
         .filter_map(|row| {
             Some((

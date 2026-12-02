@@ -17,6 +17,7 @@ with Dagster): its output is the log, and its report is its last `fake-report` l
 """
 
 import base64
+import copy
 import io
 import json
 import os
@@ -27,6 +28,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
@@ -174,11 +176,24 @@ class Run(unittest.TestCase):
                 else:
                     os.environ[key] = value
 
-    def test_with_no_state_at_all_it_asks_nothing(self):
+    def test_with_no_state_at_all_an_overlap_lane_asks_nothing(self):
+        overlap = copy.deepcopy(CONTRACT)
+        overlap["collect"]["lanes"][self.LANE]["handover"] = collect_lane.OVERLAP
         store = Store()
-        with self.assertRaises(collect_lane.NotReady):
-            self.collect(store)
+        with mock.patch.object(collect_lane, "contract", lambda: overlap):
+            with self.assertRaises(collect_lane.NotReady):
+                self.collect(store)
         self.assertEqual(store.puts, [])
+
+    def test_with_no_state_at_all_a_lane_with_no_host_copy_starts_empty(self):
+        # Owner 2026-12-02: the file-data collectors may start empty (keyless downloads, content-addressed Bronze).
+        self.assertEqual(LANES[self.LANE]["handover"], collect_lane.NONE)
+        store = Store()
+        result, lines = self.collect(store)
+        self.assertIsNone(result["state_read"])
+        self.assertIn("asked the source", lines)
+        (written,) = store.puts
+        self.assertTrue(written.startswith(f"{self.prefix}aws/"))
 
     def test_the_first_run_starts_from_the_newest_host_state_and_writes_its_own(self):
         store = Store({f"{self.prefix}host/20261126T000000Z.tar.gz": tarball({"state.json": b"old"}),
@@ -652,8 +667,10 @@ class TheRunsListOfTables(unittest.TestCase):
 
 
 class TheRootFileDataInOverlap(unittest.TestCase):
-    """W109g (root switch PR-A): the data.go.kr files the root's two host jobs collect have AWS lanes in overlap,
-    Bronze only, under the ids of the two collection jobs split out of their cycles, so the host copy's state (collector-state-publish.sh) is where each starts."""
+    """W109g (root switch PR-A): the data.go.kr files the root's two host jobs collect have AWS lanes, Bronze only,
+    under the ids of the two collection jobs split out of their cycles. They were in overlap, starting from the host
+    copy's state (collector-state-publish.sh); since 2026-12-02 (owner: go now) they have no host copy and may start
+    empty, and the host jobs are off."""
 
     def test_the_shared_lane_asks_exactly_the_files_the_host_cycle_asks(self):
         # data-go-kr-file-data-cycle.sh collects every file that names no own_job; the lane names the same files.
@@ -666,14 +683,45 @@ class TheRootFileDataInOverlap(unittest.TestCase):
                          sorted(f"bronze/source=datagokr__{slug}/" for slug in host))
         self.assertEqual(lanes["registered_factory_collect"]["environment"]["DATASETS"], "registered_factory")
         for lane in ("data_go_kr_file_data_collect", "registered_factory_collect"):
-            self.assertEqual(lanes[lane]["handover"], collect_lane.OVERLAP)
+            self.assertEqual(lanes[lane]["handover"], collect_lane.NONE)
             self.assertIn(lane, collect_lane.lanes_here())
+            self.assertFalse(collect_lane.job(lane)["enabled"], f"{lane}: its host copy is off")
 
     def test_each_host_copy_publishes_the_state_its_lane_starts_from(self):
         for script, lane in (("data-go-kr-file-data-cycle.sh", "data_go_kr_file_data_collect"),
                              ("registered-factory-cycle.sh", "registered_factory_collect")):
             text = (PLATFORM / "scripts/ops" / script).read_text(encoding="utf-8")
             self.assertIn(f"collector_state_publish {lane} ", text, script)
+
+
+class ProducersByBronze(unittest.TestCase):
+    """W121 and W101c 2026-12-02: a load lane starts after the collector lanes that land the Bronze it reads, at a
+    source group only where the slugs their edges name meet (job_specs.feeds_through, the host's own rule)."""
+
+    def test_a_load_starts_only_from_the_lanes_that_land_its_bronze(self):
+        edges = [{"id": "parcel-collection-to-source-v", "from": "parcel-collection", "to": "source-v",
+                  "relation": "schedules", "source_slugs": ["vworldkr__parcel"]},
+                 {"id": "daily-sweep-to-source-v", "from": "daily-sweep", "to": "source-v", "relation": "schedules"},
+                 {"id": "source-v-to-silver-parcels", "from": "source-v", "to": "silver-parcels", "relation": "feeds",
+                  "source_slugs": ["vworldkr__parcel"]},
+                 {"id": "source-v-to-silver-zoning", "from": "source-v", "to": "silver-zoning", "relation": "feeds",
+                  "source_slugs": ["vworldkr__zoning"]}]
+        graph = {"nodes": [{"id": "source-v", "type": "source_group"}], "edges": edges}
+        job_list = {"jobs": [], "aws_jobs": [{"id": job_id, "dagster_group": "collect", "pipeline_graph_edges": [edge]}
+                                             for job_id, edge in (("parcel_collect", edges[0]["id"]),
+                                                                  ("sweep", edges[1]["id"]),
+                                                                  ("parcels_load", edges[2]["id"]),
+                                                                  ("zoning_load", edges[3]["id"]))]}
+        platform = {"collect": {"lanes": {
+            "parcel_collect": {"handover": "none"}, "sweep": {"handover": "none"},
+            "parcels_load": {"handover": "none", "started_by": "inputs"},
+            "zoning_load": {"handover": "none", "started_by": "inputs"}}}}
+        with tempfile.TemporaryDirectory() as scratch:
+            path = pathlib.Path(scratch) / "graph.json"
+            path.write_text(json.dumps(graph), encoding="utf-8")
+            with mock.patch.object(collect_lane, "GRAPH", path):
+                self.assertEqual(collect_lane.producers("parcels_load", platform, job_list), ["parcel_collect", "sweep"])
+                self.assertEqual(collect_lane.producers("zoning_load", platform, job_list), ["sweep"])
 
 
 if __name__ == "__main__":
