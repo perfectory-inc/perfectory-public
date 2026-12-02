@@ -51,7 +51,9 @@
       "retries": 0,
       "pipeline_graph_edges": [
         "source-building-hub-bulk-to-silver-building-register-sub-parcel",
-        "reference-legal-dong-code-change-to-silver-building-register-sub-parcel"
+        "reference-legal-dong-code-change-to-silver-building-register-sub-parcel",
+        "silver-sigungu-crosswalk-to-silver-building-register-sub-parcel",
+        "reference-legal-dong-code-snapshot-to-silver-building-register-sub-parcel"
       ],
       "enabled": true,
       "enabled_since": "2026-11-04T00:00:00Z",
@@ -108,6 +110,26 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
       ],
       "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    },
+    {
+      "from": "silver-sigungu-crosswalk",
+      "to": "silver-building-register-sub-parcel",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at its head (root ADR-0635)."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-building-register-sub-parcel",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "description": "The export reads the newest code.go.kr full table to show the crosswalk build was made from it (root ADR-0635)."
     }
   ]
 }

@@ -200,14 +200,13 @@ async fn the_place_identity_inputs_are_on_every_placing_job_s_list() -> anyhow::
 }
 
 #[tokio::test]
-async fn the_crosswalk_s_change_table_is_on_every_hub_export_s_list() -> anyhow::Result<()> {
+async fn the_crosswalk_s_tables_are_on_every_hub_export_s_list() -> anyhow::Result<()> {
+    use crate::sigungu_crosswalk::{CrosswalkPins, CHANGE_TABLE, CROSSWALK_TABLE, SNAPSHOT_TABLE};
     let asked = each_job_reads_inside_its_list("sigungu_crosswalk.rs", |catalog| async move {
-        crate::sigungu_crosswalk::change_table_head(&catalog)
-            .await
-            .map(drop)
+        CrosswalkPins::pin(&catalog).await.map(drop)
     })
     .await?;
-    assert_eq!(asked, [crate::sigungu_crosswalk::CHANGE_TABLE]);
+    assert_eq!(asked, [CROSSWALK_TABLE, SNAPSHOT_TABLE, CHANGE_TABLE]);
     Ok(())
 }
 

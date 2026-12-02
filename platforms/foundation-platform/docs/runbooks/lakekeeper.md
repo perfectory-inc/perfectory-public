@@ -164,7 +164,7 @@ tofu apply "$TF_DATA_DIR/plan"
 변이 이름한 표만 읽는다(W109g): 생성기가 작업마다 변의 양 끝 표를 `orchestration/job-tables.v1.json` 에 쓰고, AWS 레인은 그 목록을 실행
 환경으로, 호스트 유닛은 생성 drop-in `50-lakehouse-tables.conf`(`scripts/ci/unit_tables.py --write`)로 받으며, publisher 는 목록 밖 표를
 카탈로그의 표 적재와 DuckDB 의 `table_at`·`table_in` 에서 이름으로 거부한다(`AllowedTables`, 빈 목록도 목록). 코드에만 있던 읽기(장소 고정
-`PlacePins::pin`, 시군구 대조 `change_table_head`, 땅 레인의 `sido_heads`)는 변이 되었고 CI 가 공유 부품마다 그 부품으로 읽는 모든 작업의
+`PlacePins::pin`, 시군구 대조 `CrosswalkPins::pin`, 땅 레인의 `sido_heads`)는 변이 되었고 CI 가 공유 부품마다 그 부품으로 읽는 모든 작업의
 목록으로 돌린다(`shared_read_parts.rs`). 그래서 생성기가 전환을 판단하는 그래프에 숨은 읽기가 없다. 판(release) 레인의 다시 짓기는 Bronze 가 가진 모든 판을 오래된 것부터 싣고, 비교는 두 쪽이 함께 가진 판에서 같아야
 한다(코디네이터 2026-11-29).
 

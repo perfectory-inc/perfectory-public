@@ -1,30 +1,35 @@
 //! The 시군구 crosswalk the hub exports compose PNUs through (root ADR-0103, ADR-0142, ADR-0143,
-//! ADR-0145).
+//! ADR-0145, ADR-0635).
 //!
 //! The HUB building-register feed carries the authority-current merged 시군구 code (12xxx,
 //! 전남광주통합특별시) while the cadastral map still keys parcels by the superseded codes (29xxx 광주
 //! / 46xxx 전남).
 //!
-//! **The crosswalk is a view of the code change table, not a table of its own (root ADR-0145).**
+//! **The crosswalk is a view of the code change table, not a record of its own (root ADR-0145).**
 //! `reference.legal_dong_code_change` is the one record of region code changes; the legal-dong
-//! pairing job (`infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py`) appends to it and
-//! writes the 시군구 view of it as a projection file, old → new: the pairs, the merged 시도 they
-//! govern, the full-table snapshot it was built from and the change table snapshot it was read at.
-//! [`hub_sigungu_crosswalk`] reads that file from [`PROJECTION_ENV`] and refuses
+//! pairing lane (`run-lineage-stewardship`) appends to it and writes the 시군구 view of it to
+//! [`CROSSWALK_TABLE`], one build per pairing, old → new: the pairs, the merged 시도 they govern, the
+//! full-table snapshot the build was made from and the change table snapshot it was read at (root
+//! ADR-0635: the view's rows, where the host wrote it as a projection file). [`hub_sigungu_crosswalk`]
+//! pins the tables it reads once ([`CrosswalkPins`]), reads the crosswalk at its head, takes the
+//! newest build by the table contract's edition order, and refuses
 //!
-//! - no path, an unreadable file, or another schema;
-//! - a stale projection: the latest-snapshot marker the snapshot loader writes beside it
-//!   ([`LATEST_MARKER_FILE`]) names a newer full table than the one the projection was built from,
-//!   or the collector's state beside it ([`COLLECTION_STATE_FILE`]) handed off a table the
-//!   projection was not built from;
-//! - a projection no collection has confirmed lately: the collector's last successful check is
-//!   older than `projection.max_age_days` of `code-go-kr-legal-dong.contract.json`;
-//! - a projection the change table has moved past: the [`CHANGE_TABLE`] snapshot it names is not
-//!   the table's current snapshot in the Iceberg catalog;
-//! - while `projection.baseline_comparison.required` holds, a projection that disagrees with the 27
+//! - a table with no build, or a build whose rows disagree on what it was made from;
+//! - a stale build: the newest code.go.kr full table [`SNAPSHOT_TABLE`] holds is not the one the
+//!   build was made from, so the pairing has not run on it yet;
+//! - a build the change table has moved past: a snapshot of [`CHANGE_TABLE`] after the one the build
+//!   names that is not a compaction. Only the pairing lane writes rows to that table, as appends; the
+//!   maintenance lane compacts it into `replace` snapshots that change no row, so a newer snapshot
+//!   alone is not enough ([`confirm_change_table`]);
+//! - while `projection.baseline_comparison.required` holds, a build that disagrees with the 27
 //!   hand pairs of `sigungu-crosswalk-baseline.json` in a 시도 they govern. Those pairs are
 //!   a test fixture; the comparison stays until a live pairing run reproduces them, and that run's
 //!   evidence in the contract turns it off ([`BaselineComparison`]).
+//!
+//! Whether the collector still confirms the code.go.kr table is not this reader's question: it is
+//! the freshness of the collector's own asset (the AWS location's `FreshnessPolicy` on
+//! `collect/legal_dong_code_changes`, failing after `projection.max_age_days`; coordinator
+//! 2026-12-02, root ADR-0635).
 //!
 //! The hub's placeholder codes and the absent-시도 row bound are facts about the HUB feed, not about
 //! code changes; they live in `hub-register-feed.contract.json`.
@@ -44,11 +49,17 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::{bail, ensure, Context};
-use chrono::{DateTime, Utc};
+use chrono::NaiveDate;
+use foundation_publisher_core::lakehouse_catalog::CatalogSettings;
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+use lakehouse_domain::SILVER_SIGUNGU_CROSSWALK;
+use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotRegistry};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
+
+use crate::duckdb_parquet_stage::{
+    scan_shaped_select, table_at, DuckDbParquetStage, LakehouseRead,
+};
 
 const BASELINE_JSON: &str =
     include_str!("../../../../infra/lakehouse/contracts/sigungu-crosswalk-baseline.json");
@@ -61,7 +72,7 @@ const HUB_FEED_FILE: &str = "hub-register-feed.contract.json";
 
 use crate::code_go_kr_legal_dong_contract::CONTRACT_JSON;
 
-/// The 27 hand pairs, the comparison baseline while it is required. Old → new in the projection's
+/// The 27 hand pairs, the comparison baseline while it is required. Old → new in the view's
 /// shape, so the repository holds code pairs in one direction (root ADR-0145).
 #[derive(Deserialize)]
 struct Baseline {
@@ -108,52 +119,42 @@ struct ParcelSourceObject {
     granularity: String,
 }
 
-/// The environment variable naming the crosswalk projection the pairing job wrote.
-pub const PROJECTION_ENV: &str = "FOUNDATION_SIGUNGU_CROSSWALK_PROJECTION";
-/// The marker the snapshot loader writes beside the projection after each code.go.kr snapshot.
-pub const LATEST_MARKER_FILE: &str = "latest-legal-dong-snapshot.json";
-/// The collector's state beside the projection: the table it last handed off, and when a
-/// collection last confirmed it (`code_go_kr_legal_dong.py stage-handoff`).
-pub const COLLECTION_STATE_FILE: &str = "accepted.json";
-/// The Iceberg table the projection is a view of, and whose snapshot it names (root ADR-0145).
-pub const CHANGE_TABLE: &str = "reference.legal_dong_code_change";
-const PROJECTION_SCHEMA: &str = "foundation-platform.sigungu_crosswalk_projection.v2";
+/// The declared table the pairing lane writes each build of the crosswalk to (root ADR-0635).
+pub const CROSSWALK_TABLE: &str = SILVER_SIGUNGU_CROSSWALK.table_name;
+/// The code.go.kr full tables, the newest of which a current build was made from.
+pub const SNAPSHOT_TABLE: &str = crate::legal_dong_pairing_stage::SNAPSHOT_TABLE;
+/// The Iceberg table the crosswalk is a view of, and whose snapshot a build names (root ADR-0145).
+pub const CHANGE_TABLE: &str = crate::legal_dong_pairing_stage::CHANGE_TABLE;
 const RUNBOOK: &str = "docs/runbooks/legal-dong-code-changes.md";
+/// The operation of an Iceberg compaction: it rewrites files and changes no row.
+const COMPACTION: &str = "replace";
 
-/// The projection file: the 시군구 view of the change table, old → new like the table.
-#[derive(Deserialize)]
-struct Projection {
-    schema_version: String,
-    legal_dong_snapshot_date: String,
-    legal_dong_snapshot_record: String,
-    change_table: String,
-    change_table_snapshot_id: String,
-    sido: Vec<ProjectionSido>,
-    sigungu: Vec<ProjectionPair>,
-}
+/// The change table's 시도 level and 시군구 level, as a build's `level` column names them.
+const SIDO_LEVEL: &str = "sido";
+const SIGUNGU_LEVEL: &str = "sigungu";
 
+/// The view's 시도: a merged code and the codes it supersedes, old → new like the table.
 #[derive(Deserialize)]
 struct ProjectionSido {
     new_code: String,
     old_codes: Vec<String>,
 }
 
+/// The view's 시군구 pair, old → new like the table.
 #[derive(Deserialize)]
 struct ProjectionPair {
     old_code: String,
     new_code: String,
 }
 
-#[derive(Deserialize)]
-struct LatestMarker {
-    snapshot_date: String,
-    source_record_id: String,
-}
-
-#[derive(Deserialize)]
-struct CollectionState {
-    table_object_key: String,
-    checked_at_utc: String,
+/// The newest build of [`CROSSWALK_TABLE`]: what it was made from and its view.
+struct Build {
+    build_id: String,
+    legal_dong_snapshot_date: String,
+    legal_dong_snapshot_record: String,
+    change_table_snapshot_id: String,
+    sido: Vec<ProjectionSido>,
+    sigungu: Vec<ProjectionPair>,
 }
 
 #[derive(Deserialize)]
@@ -163,7 +164,6 @@ struct SourceContract {
 
 #[derive(Deserialize)]
 struct ProjectionPolicy {
-    max_age_days: i64,
     baseline_comparison: BaselineComparison,
 }
 
@@ -226,156 +226,283 @@ fn five_digits(code: &str) -> bool {
     code.len() == 5 && code.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Loads the 시군구 crosswalk the hub exports compose through (root ADR-0143 §5, ADR-0145).
+/// Loads the 시군구 crosswalk the hub exports compose through.
 ///
-/// It is the change table's 시군구 view named by [`PROJECTION_ENV`], checked against the baseline
-/// while the contract requires it, and shown current against the collector's state and the Iceberg
-/// catalog.
+/// Root ADR-0143 §5, ADR-0145, ADR-0635. The newest build of [`CROSSWALK_TABLE`] at its head, checked against the baseline while the
+/// contract requires it, and shown current against the newest code.go.kr full table and the change
+/// table's history. The catalog is the run's (`CatalogSettings`: the lane's client on Lakekeeper).
 ///
 /// # Errors
-/// Refuses when the variable is unset, the projection, its latest-snapshot marker or the
-/// collector's state is missing or unreadable, the projection is stale or no collection confirmed
-/// it within the contract's age, the catalog cannot be asked or holds another change table
-/// snapshot, it is not a consistent crosswalk, or it disagrees with a required baseline. Every
-/// refusal names the runbook step that fixes it.
+/// Refuses when the catalog is not configured or cannot be read, the table holds no build, the
+/// build is stale or the change table moved past it, it is not a consistent crosswalk, or it
+/// disagrees with a required baseline. Every refusal names the runbook step that fixes it.
 pub async fn hub_sigungu_crosswalk() -> anyhow::Result<SigunguCrosswalk> {
-    let crosswalk = crosswalk_at(std::env::var_os(PROJECTION_ENV), Utc::now())?;
-    let config = LakehouseCatalogConfig::from_env().with_context(|| {
+    let settings = CatalogSettings::reader_from_env().with_context(|| {
         format!(
-            "Refusing the export: the Iceberg catalog is not configured, so the crosswalk \
-             projection cannot be shown to name the current {CHANGE_TABLE} snapshot \
-             ({RUNBOOK}, 'Before a hub export')"
+            "Refusing the export: the lakehouse catalog is not configured, so {CROSSWALK_TABLE} \
+             cannot be read ({RUNBOOK}, 'Before a hub export')"
         )
     })?;
-    let catalog =
-        IcebergRestCatalog::new(config).context("failed to build the Iceberg catalog client")?;
-    let current = change_table_head(&catalog).await?;
-    confirm_catalog_snapshot(&crosswalk, current.as_deref())?;
-    Ok(crosswalk)
+    let pins = CrosswalkPins::pin(&settings.rest_catalog().await?).await?;
+    // The stage holds a few hundred rows; its directory goes with the read.
+    let parent = tempfile::tempdir().context("cannot make the crosswalk read's directory")?;
+    let stage =
+        DuckDbParquetStage::open_reading_lakehouse(parent.path(), &LakehouseRead::from_env()?)?;
+    let (rows, newest_snapshot) = pins.read(&stage)?;
+    crosswalk_from_build(
+        &rows,
+        newest_snapshot.as_ref(),
+        pins.change.as_ref(),
+        CONTRACT_JSON,
+        BASELINE_JSON,
+    )
 }
 
-/// The current snapshot of [`CHANGE_TABLE`], the crosswalk's one catalog read: an edge of every job
-/// whose export composes PNUs through it (root ADR-0624 A1: the run's list refuses any other table).
+/// The tables the crosswalk is read from, pinned once per run.
 ///
-/// # Errors
-/// A catalog that cannot be asked, or a table outside the run's list.
-pub async fn change_table_head(catalog: &IcebergRestCatalog) -> anyhow::Result<Option<String>> {
-    Ok(catalog
-        .load_current_snapshot_manifest_list(CHANGE_TABLE)
-        .await
-        .with_context(|| format!("failed to resolve the {CHANGE_TABLE} snapshot"))?
-        .map(|snapshot| snapshot.snapshot_id.to_string()))
+/// The crosswalk's head, the code snapshot table's head, and the change table's history. Every catalog read of the crosswalk,
+/// and so an edge of every job whose export composes PNUs through it (root ADR-0624 A1: the run's
+/// list refuses any other table).
+pub struct CrosswalkPins {
+    crosswalk: Option<i64>,
+    snapshot: Option<i64>,
+    change: Option<IcebergSnapshotRegistry>,
 }
 
-fn crosswalk_at(
-    path: Option<std::ffi::OsString>,
-    now: DateTime<Utc>,
-) -> anyhow::Result<SigunguCrosswalk> {
-    let path = path
-        .filter(|value| !value.is_empty())
-        .map(std::path::PathBuf::from)
-        .with_context(|| {
+impl CrosswalkPins {
+    /// Asks the catalog for the three tables, each once.
+    ///
+    /// # Errors
+    /// A catalog that cannot be asked, or a table outside the run's list.
+    pub async fn pin(catalog: &IcebergRestCatalog) -> anyhow::Result<Self> {
+        let registry = |table: &'static str| async move {
+            catalog
+                .load_snapshot_registry(table)
+                .await
+                .with_context(|| format!("failed to read the {table} snapshots"))
+        };
+        Ok(Self {
+            crosswalk: registry(CROSSWALK_TABLE)
+                .await?
+                .and_then(|table| table.head),
+            snapshot: registry(SNAPSHOT_TABLE).await?.and_then(|table| table.head),
+            change: registry(CHANGE_TABLE).await?,
+        })
+    }
+
+    /// The crosswalk's rows at its pinned head, and the snapshot table's newest full table.
+    ///
+    /// `None` for the full table when the snapshot table holds none.
+    ///
+    /// # Errors
+    /// The crosswalk has no snapshot, or `DuckDB` fails a read.
+    fn read(
+        &self,
+        stage: &DuckDbParquetStage,
+    ) -> anyhow::Result<(Vec<Map<String, Value>>, Option<(NaiveDate, String)>)> {
+        let head = self.crosswalk.with_context(|| {
             format!(
-                "Refusing the export: {PROJECTION_ENV} is not set. The hub exports compose PNUs \
-                 through the 시군구 view of {CHANGE_TABLE} the legal-dong pairing job writes (root \
-                 ADR-0143 §5, ADR-0145). Run the collector and the pairing job, then point \
-                 {PROJECTION_ENV} at its projection ({RUNBOOK}, 'Before a hub export')."
+                "Refusing the export: {CROSSWALK_TABLE} holds no build. The legal-dong pairing lane \
+                 writes one each time it pairs; let it run ({RUNBOOK}, 'Before a hub export')."
             )
         })?;
-    let projection = std::fs::read(&path).with_context(|| {
-        format!(
-            "Refusing the export: cannot read the crosswalk projection {} ({RUNBOOK}, 'Before a \
-             hub export')",
-            path.display()
-        )
-    })?;
-    let marker_path = path.with_file_name(LATEST_MARKER_FILE);
-    let marker = std::fs::read(&marker_path).with_context(|| {
-        format!(
-            "Refusing the export: the latest-snapshot marker {} is missing, so the projection \
-             cannot be shown to be current ({RUNBOOK}, 'Before a hub export')",
-            marker_path.display()
-        )
-    })?;
-    let state_path = path.with_file_name(COLLECTION_STATE_FILE);
-    let state = std::fs::read(&state_path).with_context(|| {
-        format!(
-            "Refusing the export: the collector's state {} is missing, so no collection can be \
-             shown to have confirmed the projection's table ({RUNBOOK}, 'Before a hub export')",
-            state_path.display()
-        )
-    })?;
-    let origin = path.display().to_string();
-    let crosswalk =
-        crosswalk_from_projection(&projection, &marker, CONTRACT_JSON, BASELINE_JSON, &origin)?;
-    confirm_collection(&crosswalk, &state, now, CONTRACT_JSON, &origin)?;
-    Ok(crosswalk)
+        let mut rows: Vec<Map<String, Value>> = Vec::new();
+        stage.each_json_row(
+            &scan_shaped_select(&SILVER_SIGUNGU_CROSSWALK, &table_at(CROSSWALK_TABLE, head)?)?,
+            |row| {
+                rows.push(serde_json::from_str(&row)?);
+                Ok(())
+            },
+        )?;
+        let newest = match self.snapshot {
+            Some(head) => crate::legal_dong_pairing_stage::newest_snapshot(
+                stage,
+                &table_at(SNAPSHOT_TABLE, head)?,
+            )?,
+            None => None,
+        };
+        Ok((rows, newest))
+    }
 }
 
-fn provenance<'a>(crosswalk: &'a SigunguCrosswalk, key: &str) -> &'a str {
-    crosswalk.provenance().get(key).map_or("", String::as_str)
-}
-
-/// Refuses a projection whose table is not the collector's last handoff, or whose table no
-/// collection has confirmed within the contract's `projection.max_age_days`.
-fn confirm_collection(
-    crosswalk: &SigunguCrosswalk,
-    state_bytes: &[u8],
-    now: DateTime<Utc>,
+/// The crosswalk of the newest build among `rows`, shown current.
+///
+/// Current against `newest_snapshot` and the change table's history `change`.
+fn crosswalk_from_build(
+    rows: &[Map<String, Value>],
+    newest_snapshot: Option<&(NaiveDate, String)>,
+    change: Option<&IcebergSnapshotRegistry>,
     contract_json: &str,
-    origin: &str,
-) -> anyhow::Result<()> {
-    let state: CollectionState = serde_json::from_slice(state_bytes).with_context(|| {
-        format!("Refusing the export: the collector's state beside {origin} is unreadable")
+    baseline_json: &str,
+) -> anyhow::Result<SigunguCrosswalk> {
+    let build = newest_build(rows)?;
+    confirm_snapshot(&build, newest_snapshot)?;
+    confirm_change_table(&build, change)?;
+    crosswalk_of(build, contract_json, baseline_json)
+}
+
+/// The newest build of `rows` by the table contract's edition order, with its rows' view.
+fn newest_build(rows: &[Map<String, Value>]) -> anyhow::Result<Build> {
+    let newest = SILVER_SIGUNGU_CROSSWALK
+        .newest_edition_rows(rows)
+        .with_context(|| format!("Refusing the export: {CROSSWALK_TABLE} names no newest build"))?;
+    let text = |row: &Map<String, Value>, column: &str| {
+        row.get(column)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .with_context(|| {
+                format!("Refusing the export: a row of {CROSSWALK_TABLE} has no {column}")
+            })
+    };
+    let first = newest.first().copied().with_context(|| {
+        format!(
+            "Refusing the export: {CROSSWALK_TABLE} holds no build. The legal-dong pairing lane \
+             writes one each time it pairs; let it run ({RUNBOOK}, 'Before a hub export')."
+        )
     })?;
-    let max_age_days = serde_json::from_str::<SourceContract>(contract_json)
-        .context("code-go-kr-legal-dong.contract.json has no projection.max_age_days")?
-        .projection
-        .max_age_days;
-    let record = provenance(crosswalk, "legal_dong_snapshot_record");
-    ensure!(
-        state.table_object_key == record,
-        "Refusing the export: {origin} is stale. It was built from {record}, but the collector \
-         has since handed off {} and the pairing has not run on it. Let lineage_stewardship load \
-         it ({RUNBOOK}, 'Before a hub export').",
-        state.table_object_key
-    );
-    let checked = DateTime::parse_from_rfc3339(&state.checked_at_utc)
+    let mut build = Build {
+        build_id: text(first, "build_id")?,
+        legal_dong_snapshot_date: text(first, "legal_dong_snapshot_date")?,
+        legal_dong_snapshot_record: text(first, "legal_dong_snapshot_record")?,
+        change_table_snapshot_id: text(first, "change_table_snapshot_id")?,
+        sido: Vec::new(),
+        sigungu: Vec::new(),
+    };
+    let mut sido: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for row in newest {
+        let made_from = [
+            text(row, "legal_dong_snapshot_date")?,
+            text(row, "legal_dong_snapshot_record")?,
+            text(row, "change_table_snapshot_id")?,
+        ];
+        ensure!(
+            made_from
+                == [
+                    build.legal_dong_snapshot_date.as_str(),
+                    build.legal_dong_snapshot_record.as_str(),
+                    build.change_table_snapshot_id.as_str(),
+                ],
+            "Refusing the export: the rows of build {} of {CROSSWALK_TABLE} disagree on what it \
+             was made from (one build names one full table and one change table snapshot)",
+            build.build_id
+        );
+        let (old_code, new_code) = (text(row, "old_code")?, text(row, "new_code")?);
+        match text(row, "level")?.as_str() {
+            SIDO_LEVEL => sido.entry(new_code).or_default().push(old_code),
+            SIGUNGU_LEVEL => build.sigungu.push(ProjectionPair { old_code, new_code }),
+            other => bail!(
+                "Refusing the export: build {} of {CROSSWALK_TABLE} has a row of level {other:?}, \
+                 not {SIDO_LEVEL} or {SIGUNGU_LEVEL}",
+                build.build_id
+            ),
+        }
+    }
+    build.sido = sido
+        .into_iter()
+        .map(|(new_code, old_codes)| ProjectionSido {
+            new_code,
+            old_codes,
+        })
+        .collect();
+    Ok(build)
+}
+
+/// Refuses a build made from another full table than the newest the snapshot table holds.
+fn confirm_snapshot(
+    build: &Build,
+    newest_snapshot: Option<&(NaiveDate, String)>,
+) -> anyhow::Result<()> {
+    let built_from = NaiveDate::parse_from_str(&build.legal_dong_snapshot_date, "%Y-%m-%d")
         .with_context(|| {
             format!(
-                "Refusing the export: the collector's state beside {origin} has no readable \
-                 checked_at_utc: {:?}",
-                state.checked_at_utc
+                "Refusing the export: build {} of {CROSSWALK_TABLE} has no readable \
+                 legal_dong_snapshot_date: {:?}",
+                build.build_id, build.legal_dong_snapshot_date
             )
-        })?
-        .with_timezone(&Utc);
-    let age = now.signed_duration_since(checked);
+        })?;
+    let (date, record) = newest_snapshot.with_context(|| {
+        format!(
+            "Refusing the export: {SNAPSHOT_TABLE} holds no full table, so build {} of \
+             {CROSSWALK_TABLE} cannot be shown current ({RUNBOOK}, 'Before a hub export')",
+            build.build_id
+        )
+    })?;
     ensure!(
-        age <= chrono::Duration::days(max_age_days),
-        "Refusing the export: no collection has confirmed the code.go.kr table of {origin} for {} \
-         days (last at {}), more than the {max_age_days} days code-go-kr-legal-dong.contract.json \
-         allows (projection.max_age_days). Find out why legal_dong_code_changes stopped \
-         succeeding ({RUNBOOK}, 'Before a hub export').",
-        age.num_days(),
-        state.checked_at_utc
+        *date == built_from && *record == build.legal_dong_snapshot_record,
+        "Refusing the export: build {} of {CROSSWALK_TABLE} is stale. It was made from the \
+         code.go.kr snapshot {} ({}), but the newest loaded snapshot is {date} ({record}). Let the \
+         legal-dong pairing lane run on it ({RUNBOOK}, 'Before a hub export').",
+        build.build_id,
+        build.legal_dong_snapshot_date,
+        build.legal_dong_snapshot_record
     );
     Ok(())
 }
 
-/// Refuses a projection that names another [`CHANGE_TABLE`] snapshot than the catalog's current
-/// one (`None`: the table has none, which the projection writes as "").
-fn confirm_catalog_snapshot(
-    crosswalk: &SigunguCrosswalk,
-    catalog_current: Option<&str>,
+/// Refuses a build the change table has moved past.
+///
+/// Walking `main` from its head back to the snapshot the build names, every snapshot on the way
+/// must be a compaction (root ADR-0635, W121). The build may name a snapshot that expiry has since removed (30 days of compactions and no
+/// append): the walk accepts a retained compaction whose parent is the named one. A walk that
+/// ends anywhere else cannot show the build current, and is refused. A build that names no
+/// snapshot (`""`) was made while the table held none, and is current while it still holds none.
+fn confirm_change_table(
+    build: &Build,
+    change: Option<&IcebergSnapshotRegistry>,
 ) -> anyhow::Result<()> {
-    let named = provenance(crosswalk, "change_table_snapshot_id");
-    let current = catalog_current.unwrap_or_default();
-    ensure!(
-        named == current,
-        "Refusing the export: the crosswalk projection names {CHANGE_TABLE} snapshot {named:?}, \
-         but the catalog's current snapshot is {current:?}. The table moved after the projection \
-         was written; run the pairing again ({RUNBOOK}, 'Before a hub export')."
-    );
+    let id = &build.build_id;
+    let head = change.and_then(|registry| registry.head);
+    let named = build.change_table_snapshot_id.trim();
+    if named.is_empty() {
+        ensure!(
+            head.is_none(),
+            "Refusing the export: build {id} of {CROSSWALK_TABLE} was made while {CHANGE_TABLE} \
+             held no snapshot, and it now holds {head:?}. Let the legal-dong pairing lane run \
+             ({RUNBOOK}, 'Before a hub export')."
+        );
+        return Ok(());
+    }
+    let named: i64 = named.parse().with_context(|| {
+        format!(
+            "Refusing the export: build {id} names {CHANGE_TABLE} snapshot {named:?}, not an id"
+        )
+    })?;
+    let (Some(registry), Some(head)) = (change, head) else {
+        bail!(
+            "Refusing the export: build {id} of {CROSSWALK_TABLE} names {CHANGE_TABLE} snapshot \
+             {named}, but the table holds no snapshot"
+        );
+    };
+    let by_id: HashMap<i64, _> = registry
+        .snapshots
+        .iter()
+        .map(|snapshot| (snapshot.snapshot_id, snapshot))
+        .collect();
+    let mut walked = BTreeSet::new();
+    let mut at = head;
+    while at != named {
+        let Some(snapshot) = by_id.get(&at).filter(|_| walked.insert(at)) else {
+            bail!(
+                "Refusing the export: {CHANGE_TABLE}'s history from its head no longer reaches \
+                 snapshot {named}, which build {id} of {CROSSWALK_TABLE} names, so the build cannot \
+                 be shown current. Let the legal-dong pairing lane run ({RUNBOOK}, 'Before a hub \
+                 export')."
+            );
+        };
+        ensure!(
+            snapshot.operation() == Some(COMPACTION),
+            "Refusing the export: {CHANGE_TABLE} has moved past build {id} of {CROSSWALK_TABLE}: \
+             its snapshot {at}, after {named} which the build names, is {:?}, not a compaction. Let \
+             the legal-dong pairing lane run ({RUNBOOK}, 'Before a hub export').",
+            snapshot.operation().unwrap_or("unknown")
+        );
+        at = snapshot.parent_snapshot_id.with_context(|| {
+            format!(
+                "Refusing the export: {CHANGE_TABLE} does not descend from snapshot {named}, which \
+                 build {id} of {CROSSWALK_TABLE} names"
+            )
+        })?;
+    }
     Ok(())
 }
 
@@ -385,89 +512,54 @@ pub const fn baseline_fixture_json() -> &'static str {
     BASELINE_JSON
 }
 
-/// [`hub_sigungu_crosswalk`] over projection and marker bytes already read, under its checks of
-/// the projection itself; whether it is current (the collector's state, the catalog) is not asked.
+/// [`hub_sigungu_crosswalk`] over rows of [`CROSSWALK_TABLE`] already read.
+///
+/// Under its checks of the newest build itself; whether it is current (the snapshot table, the
+/// change table) is not asked.
 ///
 /// # Errors
-/// As [`hub_sigungu_crosswalk`], minus the file reads and the currency checks.
-pub fn hub_sigungu_crosswalk_from(
-    projection_bytes: &[u8],
-    marker_bytes: &[u8],
-    origin: &str,
+/// As [`hub_sigungu_crosswalk`], minus the reads and the currency checks.
+pub fn hub_sigungu_crosswalk_from_rows(
+    rows: &[Map<String, Value>],
 ) -> anyhow::Result<SigunguCrosswalk> {
-    crosswalk_from_projection(
-        projection_bytes,
-        marker_bytes,
-        CONTRACT_JSON,
-        BASELINE_JSON,
-        origin,
-    )
+    crosswalk_of(newest_build(rows)?, CONTRACT_JSON, BASELINE_JSON)
 }
 
-fn crosswalk_from_projection(
-    projection_bytes: &[u8],
-    marker_bytes: &[u8],
+/// The crosswalk of `build`, its pairs consistent.
+///
+/// While the contract requires it, they are the baseline's in every 시도 the baseline governs.
+fn crosswalk_of(
+    build: Build,
     contract_json: &str,
     baseline_json: &str,
-    origin: &str,
 ) -> anyhow::Result<SigunguCrosswalk> {
-    use sha2::{Digest, Sha256};
-
-    let projection: Projection = serde_json::from_slice(projection_bytes).with_context(|| {
-        format!("Refusing the export: {origin} is not a sigungu crosswalk projection")
-    })?;
-    ensure!(
-        projection.schema_version == PROJECTION_SCHEMA,
-        "Refusing the export: {origin} has schema {:?}, expected {PROJECTION_SCHEMA:?}",
-        projection.schema_version
-    );
-    ensure!(
-        projection.change_table == CHANGE_TABLE,
-        "Refusing the export: {origin} is a view of {:?}, not of {CHANGE_TABLE} (root ADR-0145)",
-        projection.change_table
-    );
-    let marker: LatestMarker = serde_json::from_slice(marker_bytes).with_context(|| {
-        format!("Refusing the export: the latest-snapshot marker beside {origin} is unreadable")
-    })?;
-    ensure!(
-        marker.snapshot_date == projection.legal_dong_snapshot_date
-            && marker.source_record_id == projection.legal_dong_snapshot_record,
-        "Refusing the export: {origin} is stale. It was built from the code.go.kr snapshot {} ({}), \
-         but the latest loaded snapshot is {} ({}). Run the pairing job on the latest snapshot \
-         ({RUNBOOK}, 'Before a hub export').",
-        projection.legal_dong_snapshot_date,
-        projection.legal_dong_snapshot_record,
-        marker.snapshot_date,
-        marker.source_record_id
-    );
-    ensure!(
-        projection.sigungu.is_empty() || !projection.change_table_snapshot_id.trim().is_empty(),
-        "Refusing the export: {origin} names no {CHANGE_TABLE} snapshot for its pairs"
-    );
-    let (governed, pairs) = composing_direction(&projection.sido, &projection.sigungu);
-    let derived = crosswalk_pairs(&governed, &pairs, origin)?;
+    let origin = format!("build {} of {CROSSWALK_TABLE}", build.build_id);
+    let (governed, pairs) = composing_direction(&build.sido, &build.sigungu);
+    let derived = crosswalk_pairs(&governed, &pairs, &origin)?;
     let comparison = BaselineComparison::from_contract(contract_json)?;
     if comparison.required {
-        compare_with_baseline(&governed, &derived, &parse_baseline(baseline_json)?, origin)?;
+        compare_with_baseline(
+            &governed,
+            &derived,
+            &parse_baseline(baseline_json)?,
+            &origin,
+        )?;
     }
     let hub_feed = parse_hub_feed(HUB_FEED_JSON)?;
     let provenance = BTreeMap::from([
-        ("projection".to_owned(), origin.to_owned()),
-        (
-            "projection_sha256".to_owned(),
-            format!("{:x}", Sha256::digest(projection_bytes)),
-        ),
+        ("crosswalk_table".to_owned(), CROSSWALK_TABLE.to_owned()),
+        ("build_id".to_owned(), build.build_id),
         (
             "legal_dong_snapshot_date".to_owned(),
-            projection.legal_dong_snapshot_date.clone(),
+            build.legal_dong_snapshot_date,
         ),
         (
             "legal_dong_snapshot_record".to_owned(),
-            projection.legal_dong_snapshot_record.clone(),
+            build.legal_dong_snapshot_record,
         ),
         (
             "change_table_snapshot_id".to_owned(),
-            projection.change_table_snapshot_id,
+            build.change_table_snapshot_id,
         ),
         (
             "baseline_comparison".to_owned(),
@@ -484,7 +576,7 @@ fn crosswalk_from_projection(
         .with_context(|| format!("Refusing the export: {origin} is not a consistent crosswalk"))
 }
 
-/// The table, the projection and the baseline run old → new; the kernel composes current →
+/// The table, its builds and the baseline run old → new; the kernel composes current →
 /// superseded. This is the one place the direction turns.
 fn composing_direction(
     sido: &[ProjectionSido],
@@ -571,11 +663,11 @@ fn compare_with_baseline(
         {
             Some(found) if found.supersedes.iter().collect::<BTreeSet<_>>() == expected => {}
             Some(found) => differences.push(format!(
-                "sido {} supersedes {:?} in the projection but {:?} in the baseline",
+                "sido {} supersedes {:?} in the build but {:?} in the baseline",
                 sido.current_code, found.supersedes, sido.supersedes
             )),
             None => differences.push(format!(
-                "the projection does not govern sido {}",
+                "the build does not govern sido {}",
                 sido.current_code
             )),
         }
@@ -588,10 +680,10 @@ fn compare_with_baseline(
         match derived.get(*current) {
             Some(found) if found == superseded => {}
             Some(found) => differences.push(format!(
-                "{found} -> {current} in the projection but {superseded} -> {current} in the baseline"
+                "{found} -> {current} in the build but {superseded} -> {current} in the baseline"
             )),
             None => differences.push(format!(
-                "{superseded} -> {current} is in the baseline but not in the projection"
+                "{superseded} -> {current} is in the baseline but not in the build"
             )),
         }
     }
@@ -774,15 +866,19 @@ impl SidoTally {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::{
-        confirm_catalog_snapshot, confirm_collection, crosswalk_at, crosswalk_from_projection,
-        parse_crosswalk, BaselineComparison, SidoTally, BASELINE_JSON, COLLECTION_STATE_FILE,
-        CONTRACT_JSON, HUB_FEED_JSON, LATEST_MARKER_FILE, PARCEL_SOURCE_JSON, PROJECTION_ENV,
+        confirm_change_table, crosswalk_from_build, crosswalk_of, newest_build, parse_crosswalk,
+        BaselineComparison, SidoTally, BASELINE_JSON, CONTRACT_JSON, HUB_FEED_JSON,
+        PARCEL_SOURCE_JSON,
     };
+    use chrono::NaiveDate;
     use foundation_shared_kernel::pnu::{
         standard_pnu_from_hub_register_codes_via, SigunguCrosswalkError,
     };
-    use serde_json::{json, Value};
+    use lakehouse_infrastructure::{IcebergRegisteredSnapshot, IcebergSnapshotRegistry};
+    use serde_json::{json, Map, Value};
 
     /// A synthetic cadastral parcel set over 시도 97 and 98.
     const PARCEL_SOURCE: &str = r#"{"schema_version":2,"load_granularity":"sigungu",
@@ -806,51 +902,97 @@ mod tests {
     const SNAPSHOT_DATE: &str = "2099-01-01";
     const SNAPSHOT_RECORD: &str =
         "bronze/source=codegokr__legal_dong_code/regcode_20990101t000000z.html";
+    const BUILT_AT: &str = "2099-01-02T00:00:00Z";
 
-    /// The projection a pairing run that reproduced the real baseline would write: the change
-    /// table's view, old → new like the fixture, whose 시도 and pairs it carries as they are.
-    fn projection_from_baseline() -> anyhow::Result<Value> {
+    /// The view a pairing run that reproduced the real baseline would write: the change table's
+    /// 시군구 view, old → new like the fixture, whose 시도 and pairs it carries as they are.
+    fn view_from_baseline() -> anyhow::Result<Value> {
         let baseline: Value = serde_json::from_str(BASELINE_JSON)?;
-        let (sido, sigungu) = (baseline["sido"].clone(), baseline["sigungu"].clone());
         Ok(json!({
-            "schema_version": "foundation-platform.sigungu_crosswalk_projection.v2",
             "legal_dong_snapshot_date": SNAPSHOT_DATE,
             "legal_dong_snapshot_record": SNAPSHOT_RECORD,
-            "change_table": "reference.legal_dong_code_change",
             "change_table_snapshot_id": "1",
-            "sido": sido,
-            "sigungu": sigungu,
+            "sido": baseline["sido"],
+            "sigungu": baseline["sigungu"],
         }))
     }
 
-    fn now() -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::parse_from_rfc3339("2099-01-05T00:00:00Z")
-            .map(|value| value.with_timezone(&chrono::Utc))
+    /// The rows of `silver.sigungu_crosswalk` the pairing lane writes for one build of `view`.
+    fn rows_at(view: &Value, built_at: &str) -> Vec<Map<String, Value>> {
+        let row = |level: &str, old_code: &Value, new_code: &Value| {
+            json!({
+                "build_id": format!("build-{built_at}"),
+                "level": level,
+                "old_code": old_code,
+                "new_code": new_code,
+                "effective_date": null,
+                "source": null,
+                "legal_dong_snapshot_date": view["legal_dong_snapshot_date"],
+                "legal_dong_snapshot_record": view["legal_dong_snapshot_record"],
+                "change_table_snapshot_id": view["change_table_snapshot_id"],
+                "built_at_utc": built_at,
+            })
+            .as_object()
+            .cloned()
             .unwrap_or_default()
+        };
+        let mut rows = Vec::new();
+        for sido in view["sido"].as_array().into_iter().flatten() {
+            for old in sido["old_codes"].as_array().into_iter().flatten() {
+                rows.push(row("sido", old, &sido["new_code"]));
+            }
+        }
+        for pair in view["sigungu"].as_array().into_iter().flatten() {
+            rows.push(row("sigungu", &pair["old_code"], &pair["new_code"]));
+        }
+        rows
     }
 
-    /// The collector's state after a check at `checked_at` that handed off `record`.
-    fn state(record: &str, checked_at: &str) -> Vec<u8> {
-        json!({"table_object_key": record, "row_count": 1, "table_digest": "d",
-               "handoff": "h", "checked_at_utc": checked_at})
-        .to_string()
-        .into_bytes()
+    fn rows_of(view: &Value) -> Vec<Map<String, Value>> {
+        rows_at(view, BUILT_AT)
     }
 
-    fn marker(date: &str) -> Vec<u8> {
-        json!({"snapshot_date": date, "source_record_id": SNAPSHOT_RECORD})
-            .to_string()
-            .into_bytes()
+    fn newest_snapshot(date: &str) -> (NaiveDate, String) {
+        (
+            NaiveDate::parse_from_str(date, "%Y-%m-%d").unwrap_or_default(),
+            SNAPSHOT_RECORD.to_owned(),
+        )
     }
 
-    fn load(projection: &Value, marker: &[u8]) -> anyhow::Result<super::SigunguCrosswalk> {
-        crosswalk_from_projection(
-            projection.to_string().as_bytes(),
-            marker,
+    /// The change table's history: `(id, parent, operation)`, `main` at `head`.
+    fn history(
+        head: Option<i64>,
+        snapshots: &[(i64, Option<i64>, &str)],
+    ) -> IcebergSnapshotRegistry {
+        IcebergSnapshotRegistry {
+            table_uuid: uuid::Uuid::nil(),
+            head,
+            snapshots: snapshots
+                .iter()
+                .map(|(id, parent, operation)| IcebergRegisteredSnapshot {
+                    snapshot_id: *id,
+                    parent_snapshot_id: *parent,
+                    summary: BTreeMap::from([("operation".to_owned(), (*operation).to_owned())]),
+                })
+                .collect(),
+        }
+    }
+
+    /// The crosswalk of `view`'s build, current: the newest full table is the one it was made
+    /// from and the change table's head is the snapshot it names.
+    fn load(view: &Value) -> anyhow::Result<super::SigunguCrosswalk> {
+        crosswalk_from_build(
+            &rows_of(view),
+            Some(&newest_snapshot(SNAPSHOT_DATE)),
+            Some(&history(Some(1), &[(1, None, "append")])),
             CONTRACT_JSON,
             BASELINE_JSON,
-            "projection.json",
         )
+    }
+
+    /// `view`'s build under `contract` and the baseline, its currency not asked.
+    fn checked(view: &Value, contract: &str) -> anyhow::Result<super::SigunguCrosswalk> {
+        crosswalk_of(newest_build(&rows_of(view))?, contract, BASELINE_JSON)
     }
 
     /// The source contract with `projection.baseline_comparison` replaced.
@@ -860,10 +1002,16 @@ mod tests {
         Ok(contract.to_string())
     }
 
+    fn refused_with<T: std::fmt::Debug>(result: &anyhow::Result<T>, words: &[&str]) -> bool {
+        result.as_ref().is_err_and(|error| {
+            let message = format!("{error:#}");
+            words.iter().all(|word| message.contains(word))
+        })
+    }
+
     #[test]
-    fn a_projection_that_reproduces_the_baseline_pairs_is_the_crosswalk() -> anyhow::Result<()> {
-        let projection = projection_from_baseline()?;
-        let crosswalk = load(&projection, &marker(SNAPSHOT_DATE))?;
+    fn a_build_that_reproduces_the_baseline_pairs_is_the_crosswalk() -> anyhow::Result<()> {
+        let crosswalk = load(&view_from_baseline()?)?;
         let baseline: Value = serde_json::from_str(BASELINE_JSON)?;
         let pairs = baseline["sigungu"]
             .as_array()
@@ -879,19 +1027,20 @@ mod tests {
             );
         }
         assert!(crosswalk.governs_sido("12"));
+        let provenance = crosswalk.provenance();
         assert_eq!(
-            crosswalk
-                .provenance()
+            provenance
                 .get("legal_dong_snapshot_date")
                 .map(String::as_str),
             Some(SNAPSHOT_DATE)
         );
         assert_eq!(
-            crosswalk
-                .provenance()
-                .get("projection_sha256")
-                .map(String::len),
-            Some(64)
+            provenance.get("build_id").map(String::as_str),
+            Some(format!("build-{BUILT_AT}").as_str())
+        );
+        assert_eq!(
+            provenance.get("crosswalk_table").map(String::as_str),
+            Some("silver.sigungu_crosswalk")
         );
         // ADR-0142 의 거부는 그대로다: 다스리는 시도의 짝 없는 코드, 자리표시자.
         assert_eq!(
@@ -919,167 +1068,144 @@ mod tests {
     }
 
     #[test]
-    fn a_view_of_another_table_or_an_old_schema_is_refused() -> anyhow::Result<()> {
-        // 심은 위반: 폐기된 저장 대응표를 가리키는 투영, 옛 스키마(새 → 옛 방향)의 투영.
-        let mut other = projection_from_baseline()?;
-        other["change_table"] = json!("reference.some_crosswalk");
-        let refused = load(&other, &marker(SNAPSHOT_DATE));
-        assert!(
-            refused
-                .as_ref()
-                .is_err_and(|error| format!("{error:#}").contains("ADR-0145")),
-            "got {refused:?}"
-        );
-        let mut old = projection_from_baseline()?;
-        old["schema_version"] = json!("foundation-platform.sigungu_crosswalk_projection.v1");
-        assert!(load(&old, &marker(SNAPSHOT_DATE)).is_err());
+    fn the_newest_build_is_read_and_a_table_without_one_is_refused() -> anyhow::Result<()> {
+        let view = view_from_baseline()?;
+        // An older build of another view: only the newest is the crosswalk.
+        let mut older = view.clone();
+        older["sigungu"] = json!([]);
+        older["sido"] = json!([{"new_code": "98", "old_codes": ["97"]}]);
+        let mut rows = rows_at(&older, "2099-01-01T00:00:00Z");
+        rows.extend(rows_of(&view));
+        let build = newest_build(&rows)?;
+        assert_eq!(build.build_id, format!("build-{BUILT_AT}"));
+        assert_eq!(build.sigungu.len(), 27);
+        // 심은 위반: 빌드가 없는 표.
+        assert!(refused_with(
+            &newest_build(&[]).map(drop),
+            &["holds no build"]
+        ));
         Ok(())
     }
 
     #[test]
-    fn no_projection_path_is_refused() {
-        let refused = crosswalk_at(None, now());
-        assert!(
-            refused.as_ref().is_err_and(|error| {
-                let message = format!("{error:#}");
-                message.contains(PROJECTION_ENV) && message.contains("Before a hub export")
-            }),
-            "got {refused:?}"
-        );
-        assert!(crosswalk_at(Some(std::ffi::OsString::new()), now()).is_err());
-    }
-
-    #[test]
-    fn a_projection_without_its_latest_marker_is_refused() -> anyhow::Result<()> {
-        let dir = std::env::temp_dir().join(format!("crosswalk-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir)?;
-        let path = dir.join("sigungu-crosswalk.projection.json");
-        std::fs::write(&path, projection_from_baseline()?.to_string())?;
-        let refused = crosswalk_at(Some(path.clone().into_os_string()), now());
-        assert!(
-            refused
-                .as_ref()
-                .is_err_and(|error| format!("{error:#}").contains(LATEST_MARKER_FILE)),
-            "got {refused:?}"
-        );
-        std::fs::write(dir.join(LATEST_MARKER_FILE), marker(SNAPSHOT_DATE))?;
-        let refused = crosswalk_at(Some(path.clone().into_os_string()), now());
-        assert!(
-            refused
-                .as_ref()
-                .is_err_and(|error| format!("{error:#}").contains(COLLECTION_STATE_FILE)),
-            "got {refused:?}"
-        );
-        std::fs::write(
-            dir.join(COLLECTION_STATE_FILE),
-            state(SNAPSHOT_RECORD, "2099-01-04T05:15:00+09:00"),
-        )?;
-        assert!(crosswalk_at(Some(path.into_os_string()), now()).is_ok());
-        std::fs::remove_dir_all(&dir)?;
+    fn a_build_whose_rows_disagree_or_name_another_level_is_refused() -> anyhow::Result<()> {
+        // 심은 위반: 한 빌드의 줄이 다른 변경 표 스냅숏을 말한다.
+        let mut rows = rows_of(&view_from_baseline()?);
+        rows[1].insert("change_table_snapshot_id".to_owned(), json!("2"));
+        assert!(refused_with(&newest_build(&rows).map(drop), &["disagree"]));
+        // 심은 위반: 시도도 시군구도 아닌 수준.
+        let mut rows = rows_of(&view_from_baseline()?);
+        rows[0].insert("level".to_owned(), json!("dong"));
+        assert!(refused_with(&newest_build(&rows).map(drop), &["dong"]));
         Ok(())
     }
 
     #[test]
-    fn a_stale_projection_is_refused() -> anyhow::Result<()> {
-        // 심은 위반: 더 새 전체 표가 적재됐는데 짝 맞추기는 옛 표로 만든 투영이다.
-        let refused = load(&projection_from_baseline()?, &marker("2099-01-02"));
-        assert!(
-            refused.as_ref().is_err_and(|error| {
-                let message = format!("{error:#}");
-                message.contains("stale") && message.contains("2099-01-02")
-            }),
-            "got {refused:?}"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn a_projection_no_collection_confirmed_lately_is_refused() -> anyhow::Result<()> {
-        let crosswalk = load(&projection_from_baseline()?, &marker(SNAPSHOT_DATE))?;
-        let max: i64 = serde_json::from_str::<Value>(CONTRACT_JSON)?["projection"]["max_age_days"]
-            .as_i64()
-            .unwrap_or_default();
-        assert!(max > 0, "the contract must bound the age");
-        let at = |days: i64| (now() - chrono::Duration::days(days)).to_rfc3339();
-        confirm_collection(
-            &crosswalk,
-            &state(SNAPSHOT_RECORD, &at(max)),
-            now(),
+    fn a_build_made_from_an_older_full_table_is_refused() -> anyhow::Result<()> {
+        let rows = rows_of(&view_from_baseline()?);
+        let changes = history(Some(1), &[(1, None, "append")]);
+        // 심은 위반: 더 새 전체 표가 적재됐는데 짝짓기는 옛 표로 만든 빌드다.
+        let stale = crosswalk_from_build(
+            &rows,
+            Some(&newest_snapshot("2099-01-02")),
+            Some(&changes),
             CONTRACT_JSON,
-            "p",
-        )?;
-        // 심은 위반: 마지막으로 확인된 수집이 계약의 한계보다 하루 오래됐다.
-        let refused = confirm_collection(
-            &crosswalk,
-            &state(SNAPSHOT_RECORD, &at(max + 1)),
-            now(),
-            CONTRACT_JSON,
-            "p",
+            BASELINE_JSON,
         );
         assert!(
-            refused.as_ref().is_err_and(|error| {
-                let message = format!("{error:#}");
-                message.contains("max_age_days") && message.contains(&format!("{} days", max + 1))
-            }),
-            "got {refused:?}"
+            refused_with(&stale, &["stale", "2099-01-02"]),
+            "got {stale:?}"
         );
-        // 심은 위반: 수집이 새 표를 넘겼는데 짝 맞추기가 아직 그 표로 돌지 않았다.
-        let refused = confirm_collection(
-            &crosswalk,
-            &state(
-                "bronze/source=codegokr__legal_dong_code/regcode-newer.html",
-                &at(0),
+        let other_record = (
+            newest_snapshot(SNAPSHOT_DATE).0,
+            "bronze/source=codegokr__legal_dong_code/regcode-newer.html".to_owned(),
+        );
+        let stale = crosswalk_from_build(
+            &rows,
+            Some(&other_record),
+            Some(&changes),
+            CONTRACT_JSON,
+            BASELINE_JSON,
+        );
+        assert!(
+            refused_with(&stale, &["stale", "regcode-newer"]),
+            "got {stale:?}"
+        );
+        let none = crosswalk_from_build(&rows, None, Some(&changes), CONTRACT_JSON, BASELINE_JSON);
+        assert!(
+            refused_with(&none, &["holds no full table"]),
+            "got {none:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn only_compactions_may_follow_the_change_table_snapshot_a_build_names() -> anyhow::Result<()> {
+        // The build names snapshot 1 (view_from_baseline).
+        let build = newest_build(&rows_of(&view_from_baseline()?))?;
+        let current = [
+            // The head is the named snapshot.
+            history(Some(1), &[(1, None, "append")]),
+            // Compactions (W121: the AWS maintenance lane) after it.
+            history(
+                Some(3),
+                &[
+                    (1, None, "append"),
+                    (2, Some(1), "replace"),
+                    (3, Some(2), "replace"),
+                ],
             ),
-            now(),
-            CONTRACT_JSON,
-            "p",
+            // The named snapshot expired after 30 days of compactions only: its child names it.
+            history(Some(3), &[(2, Some(1), "replace"), (3, Some(2), "replace")]),
+        ];
+        for changes in &current {
+            confirm_change_table(&build, Some(changes))?;
+        }
+        // 심은 위반: 이름한 스냅숏 뒤에 append(짝짓기가 다시 붙였다), 그 뒤의 압축이 가려도.
+        let appended = history(
+            Some(3),
+            &[
+                (1, None, "append"),
+                (2, Some(1), "append"),
+                (3, Some(2), "replace"),
+            ],
         );
+        let refused = confirm_change_table(&build, Some(&appended));
         assert!(
-            refused
-                .as_ref()
-                .is_err_and(|error| format!("{error:#}").contains("stale")),
+            refused_with(&refused, &["moved past", "\"append\""]),
             "got {refused:?}"
         );
-        assert!(confirm_collection(&crosswalk, b"{}", now(), CONTRACT_JSON, "p").is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn a_projection_the_change_table_moved_past_is_refused() -> anyhow::Result<()> {
-        // The projection names snapshot "1" (projection_from_baseline).
-        let crosswalk = load(&projection_from_baseline()?, &marker(SNAPSHOT_DATE))?;
-        confirm_catalog_snapshot(&crosswalk, Some("1"))?;
-        for current in [Some("2"), None] {
-            let refused = confirm_catalog_snapshot(&crosswalk, current);
+        // 심은 위반: 계보가 이름한 스냅숏에 닿지 않는다(그 사이가 만료됐다).
+        let gap = history(Some(3), &[(3, Some(2), "replace")]);
+        let refused = confirm_change_table(&build, Some(&gap));
+        assert!(
+            refused_with(&refused, &["no longer reaches"]),
+            "got {refused:?}"
+        );
+        // 심은 위반: 표가 없거나 비었다.
+        for changes in [None, Some(history(None, &[]))] {
+            let refused = confirm_change_table(&build, changes.as_ref());
             assert!(
-                refused.as_ref().is_err_and(|error| {
-                    let message = format!("{error:#}");
-                    message.contains("reference.legal_dong_code_change")
-                        && message.contains("current snapshot")
-                }),
-                "{current:?}: got {refused:?}"
+                refused_with(&refused, &["holds no snapshot"]),
+                "got {refused:?}"
             );
         }
-        // A table nothing was written to: the projection says "" and the catalog has none.
-        let mut empty = projection_from_baseline()?;
-        empty["change_table_snapshot_id"] = json!("");
-        empty["sigungu"] = json!([]);
-        empty["sido"] = json!([]);
-        let crosswalk = crosswalk_from_projection(
-            empty.to_string().as_bytes(),
-            &marker(SNAPSHOT_DATE),
-            CONTRACT_JSON,
-            r#"{"sido":[],"sigungu":[]}"#,
-            "p",
-        )?;
-        confirm_catalog_snapshot(&crosswalk, None)?;
-        assert!(confirm_catalog_snapshot(&crosswalk, Some("3")).is_err());
+        // A table nothing was written to: the build says "" and the table holds none.
+        let mut empty = build;
+        empty.change_table_snapshot_id = String::new();
+        confirm_change_table(&empty, Some(&history(None, &[])))?;
+        confirm_change_table(&empty, None)?;
+        let refused = confirm_change_table(&empty, Some(&history(Some(3), &[(3, None, "append")])));
+        assert!(
+            refused_with(&refused, &["held no snapshot"]),
+            "got {refused:?}"
+        );
         Ok(())
     }
 
-    /// The four ways a projection can disagree with the baseline, each planted on a copy of the
-    /// projection that reproduces it.
-    fn disagreeing_projections() -> anyhow::Result<Vec<(&'static str, Value)>> {
+    /// The four ways a build can disagree with the baseline, each planted on a copy of the view
+    /// that reproduces it.
+    fn disagreeing_views() -> anyhow::Result<Vec<(&'static str, Value)>> {
         let baseline: Value = serde_json::from_str(BASELINE_JSON)?;
         let new_code = baseline["sigungu"][0]["new_code"]
             .as_str()
@@ -1090,20 +1216,21 @@ mod tests {
             .as_str()
             .unwrap_or_default()
             .to_owned();
-        let mut changed = projection_from_baseline()?;
+        let mut changed = view_from_baseline()?;
         changed["sigungu"][0]["old_code"] = other_old;
-        let mut missing = projection_from_baseline()?;
+        let mut missing = view_from_baseline()?;
         if let Some(pairs) = missing["sigungu"].as_array_mut() {
             pairs.remove(0);
         }
-        let mut extra = projection_from_baseline()?;
+        let mut extra = view_from_baseline()?;
         if let Some(pairs) = extra["sigungu"].as_array_mut() {
             pairs.push(json!({"old_code": format!("{old_sido}999"),
                               "new_code": format!("{}999", &new_code[..2])}));
         }
-        let mut ungoverned = projection_from_baseline()?;
-        ungoverned["sido"] = json!([]);
-        ungoverned["sigungu"] = json!([]);
+        // The baseline's 시도 not governed at all: the build holds only an unrelated merger.
+        let mut ungoverned = view_from_baseline()?;
+        ungoverned["sido"] = json!([{"new_code": "98", "old_codes": ["97"]}]);
+        ungoverned["sigungu"] = json!([{"old_code": "97110", "new_code": "98110"}]);
         Ok(vec![
             ("changed", changed),
             ("missing", missing),
@@ -1113,16 +1240,10 @@ mod tests {
     }
 
     #[test]
-    fn a_projection_that_disagrees_with_a_required_baseline_is_refused() -> anyhow::Result<()> {
+    fn a_build_that_disagrees_with_a_required_baseline_is_refused() -> anyhow::Result<()> {
         let required = contract_with(&json!({"required": true, "retired_by": null}))?;
-        for (label, projection) in disagreeing_projections()? {
-            let refused = crosswalk_from_projection(
-                projection.to_string().as_bytes(),
-                &marker(SNAPSHOT_DATE),
-                &required,
-                BASELINE_JSON,
-                "projection.json",
-            );
+        for (label, view) in disagreeing_views()? {
+            let refused = checked(&view, &required);
             assert!(
                 refused.as_ref().is_err_and(|error| {
                     let message = format!("{error:#}");
@@ -1158,17 +1279,11 @@ mod tests {
         BaselineComparison::from_contract(CONTRACT_JSON)?;
         // 증거를 갖춰 끄면 비교는 돌지 않는다: 기준과 다른 짝도 변경표의 몫이다.
         let retired = contract_with(&json!({"required": false, "retired_by": evidence}))?;
-        for (label, projection) in disagreeing_projections()? {
+        for (label, view) in disagreeing_views()? {
             if label == "ungoverned" {
                 continue;
             }
-            let crosswalk = crosswalk_from_projection(
-                projection.to_string().as_bytes(),
-                &marker(SNAPSHOT_DATE),
-                &retired,
-                BASELINE_JSON,
-                "p",
-            );
+            let crosswalk = checked(&view, &retired);
             assert!(
                 crosswalk.as_ref().is_ok_and(|crosswalk| crosswalk
                     .provenance()
@@ -1182,14 +1297,14 @@ mod tests {
 
     #[test]
     fn a_merger_the_baseline_does_not_know_is_the_derivations_to_govern() -> anyhow::Result<()> {
-        let mut projection = projection_from_baseline()?;
-        if let Some(sido) = projection["sido"].as_array_mut() {
+        let mut view = view_from_baseline()?;
+        if let Some(sido) = view["sido"].as_array_mut() {
             sido.push(json!({"new_code": "98", "old_codes": ["97"]}));
         }
-        if let Some(pairs) = projection["sigungu"].as_array_mut() {
+        if let Some(pairs) = view["sigungu"].as_array_mut() {
             pairs.push(json!({"old_code": "97110", "new_code": "98110"}));
         }
-        let crosswalk = load(&projection, &marker(SNAPSHOT_DATE))?;
+        let crosswalk = load(&view)?;
         assert!(crosswalk.governs_sido("98"));
         assert_eq!(crosswalk.superseded_code("98110"), Some("97110"));
         Ok(())

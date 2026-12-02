@@ -109,6 +109,14 @@ def inputs_changed(trigger=INPUTS_CHANGED):
             .replace("any_deps_updated", trigger).with_label("inputs_changed"))
 
 
+def freshness_policy(lane):
+    """A collector's freshness (contract `freshness`): its asset fails when no run read its source to the end within
+    the days its source contract states. Every such run materializes, changed or not (collector() below), and the
+    time window counts from the last materialization (dagster 1.13 freshness_evaluator.py); alerts.py posts a FAIL."""
+    days = collect_lane.freshness_days(lane)
+    return None if days is None else FreshnessPolicy.time_window(fail_window=datetime.timedelta(days=days))
+
+
 def asset_key(job_id):
     return AssetKey(["collect", job_id])
 
@@ -220,6 +228,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                   description=collect_lane.description(job_id, lane, job_list),
                                   kinds={"iceberg"} if load else {"bronze"}, automation_condition=start_condition(lane),
                                   code_version=collect_lane.code_version(lane),
+                                  freshness_policy=freshness_policy(lane),
                                   metadata={"handover": lane["handover"], "command": lane["command"]})
                         for each in keys],
                  check_specs=[AssetCheckSpec(READY, asset=key, description=(
