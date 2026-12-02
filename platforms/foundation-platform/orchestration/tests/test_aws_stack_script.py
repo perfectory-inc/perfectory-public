@@ -13,6 +13,7 @@ and deletes only the snapshots this step made that are past the retention.
 """
 
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -24,6 +25,8 @@ import unittest
 import urllib.error
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
+
+import aws_stack
 
 ROOT = pathlib.Path(__file__).resolve().parents[4]
 SCRIPT = ROOT / "scripts" / "deploy" / "aws-stack.py"
@@ -182,10 +185,11 @@ class RefusalsAndTheNewestRelease(unittest.TestCase):
 
 
 class TheReleaseAnApplyRunApplies(unittest.TestCase):
-    """Root ADR-0627 §5 (2026-12-02 W120 note): a run applies the newest release, only its own, and only when that release
-    carries the workflow that runs it. 2026-12-02 03:13Z: release 9ceef878 finished late under e5ddb8ab's workflow,
-    whose jobs asked 9ceef878's scripts for a flag and a contract key they did not have; every stack after the canary
-    was skipped."""
+    """Root ADR-0627 §5 (2026-12-02 W120 note): every run applies the newest release, whichever release build started it
+    and however it ended, and only when that release carries the workflow that runs it. 2026-12-02 02:42Z: a failed
+    build's run replaced the waiting run of 342ebf86 and applied nothing. 03:13Z: release 9ceef878 finished late under
+    e5ddb8ab's workflow, whose jobs asked 9ceef878's scripts for a flag and a contract key they did not have; every
+    stack after the canary was skipped."""
 
     def setUp(self) -> None:
         self.module = load()
@@ -201,37 +205,49 @@ class TheReleaseAnApplyRunApplies(unittest.TestCase):
             subprocess.run([*git, "commit", "-q", "-m", f"{workflow} {script}"], check=True)
             self.commits.append(subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip())
 
-    def choose(self, newest: str, released: str | None) -> str | None:
+    def choose(self, newest: str, ref: str = "HEAD") -> str | None:
         with mock.patch.object(self.module, "ROOT", self.work), mock.patch.object(self.module, "newest", return_value=newest), \
                 redirect_stderr(io.StringIO()) as said:
-            chosen = self.module.target("HEAD", released, "workflow.yml")
+            chosen = self.module.target(ref, "workflow.yml")
         self.said = said.getvalue()
         return chosen
 
-    def test_its_own_release_that_carries_the_workflow_applies(self) -> None:
-        self.assertEqual(self.choose(self.commits[2], self.commits[2]), self.commits[2])
-
-    def test_a_release_that_finished_after_a_newer_one_applies_nothing(self) -> None:
-        self.assertIsNone(self.choose(self.commits[2], self.commits[1]))
-        self.assertIn("not this run's", self.said)
+    def test_the_newest_release_that_carries_the_workflow_applies(self) -> None:
+        self.assertEqual(self.choose(self.commits[2]), self.commits[2])
 
     def test_a_release_older_than_the_workflow_applies_nothing(self) -> None:
-        self.assertIsNone(self.choose(self.commits[1], self.commits[1]))
+        self.assertIsNone(self.choose(self.commits[1]))
         self.assertIn("predates", self.said)
 
     def test_only_the_workflow_matters_not_the_other_files(self) -> None:
         # The scripts changed between the first and second commit, the workflow did not: a release is its own code.
-        with mock.patch.object(self.module, "ROOT", self.work), mock.patch.object(self.module, "newest", return_value=self.commits[0]), \
-                redirect_stderr(io.StringIO()):
-            self.assertEqual(self.module.target(self.commits[1], self.commits[0], "workflow.yml"), self.commits[0])
+        self.assertEqual(self.choose(self.commits[0], ref=self.commits[1]), self.commits[0])
 
-    def test_a_manual_run_applies_the_newest_release_that_carries_the_workflow(self) -> None:
-        self.assertEqual(self.choose(self.commits[2], None), self.commits[2])
-        self.assertIsNone(self.choose(self.commits[1], None))
+    def test_no_run_can_strand_a_release(self) -> None:
+        # Whichever release build started the run and however it ended, the run applies the newest release: a run that
+        # replaced the waiting run of the newest release applies that release in its place.
+        self.assertNotIn("released", inspect.signature(self.module.target).parameters)
+        job = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "aws-apply.yml")["jobs"]["target"]
+        self.assertEqual(job["if"], "${{ github.ref == 'refs/heads/main' }}")
+        self.assertNotIn("workflow_run", json.dumps(job))
+
+    def test_release_builds_of_main_coalesce_and_the_running_one_finishes(self) -> None:
+        # Root ADR-0276 §9 (2026-12-02 W120 note): one group for main's pushes, so a waiting older build is replaced by
+        # the newer one; the running build is never cancelled (root ADR-0202).
+        workflow = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "foundation-release-build.yml")
+        concurrency = workflow["concurrency"]
+        self.assertEqual(concurrency["group"], "${{ github.workflow }}-${{ github.event_name == 'push' && github.ref || github.sha }}")
+        self.assertEqual(concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}")
+        # A replaced build's commit is skipped, so the scope counts changes since the newest whole release, never
+        # since the push before (which would drop a skipped commit's change behind a commit outside the scope).
+        steps = {step.get("id"): step for step in workflow["jobs"]["scope"]["steps"] if step.get("id")}
+        self.assertEqual(steps["select"]["env"]["CHANGE_SCOPE_BASE"], "${{ steps.released.outputs.base }}")
+        self.assertIn('aws-stack.py newest --ref "$HEAD_COMMIT^"', steps["released"]["run"])
+        self.assertIn('|| base=""', steps["released"]["run"])
 
     def test_the_workflow_asks_the_script_and_the_workflow_is_in_the_release_scope(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "aws-apply.yml").read_text(encoding="utf-8")
-        self.assertIn("aws-stack.py target --ref HEAD --released \"$RELEASED\" --workflow .github/workflows/aws-apply.yml", workflow)
+        self.assertIn("aws-stack.py target --ref HEAD --workflow .github/workflows/aws-apply.yml", workflow)
         scope = json.loads((ROOT / "tools" / "ci" / "change-scope.json").read_text(encoding="utf-8"))
         self.assertIn(".github/workflows/aws-apply.yml", scope["workflows"]["foundation-release-build.yml"]["paths"])
 

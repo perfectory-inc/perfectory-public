@@ -145,6 +145,7 @@
         "platforms/intelligence-platform/config/document-extraction.contract.json",
         "scripts/deploy/**",
         ".github/workflows/aws-apply.yml",
+        ".github/workflows/foundation-release-build.yml",
         "scripts/tiles/**",
         "scripts/verify/integration.sh",
         "scripts/verify/foundation-spark-runtime.sh",
