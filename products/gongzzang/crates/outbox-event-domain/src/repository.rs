@@ -21,8 +21,10 @@ use thiserror::Error;
 
 use crate::entity::OutboxEvent;
 
-/// 한 이벤트를 배달하려고 청구하는 최대 횟수 (root ADR-0639). 이만큼 청구되고도 발행되지 않은
-/// 이벤트는 격리돼 다시 청구되지 않는다. foundation-outbox 의 `max_retries` 와 같은 값이다.
+/// 한 이벤트를 배달하려고 청구하는 최대 횟수 (root ADR-0639).
+///
+/// 이만큼 청구되고도 발행되지 않은 이벤트는 격리돼 다시 청구되지 않는다. foundation-outbox 의
+/// `max_retries` 와 같은 값이다.
 pub const MAX_DELIVERY_ATTEMPTS: i32 = 5;
 
 /// `OutboxEvent` 저장/조회 포트.
@@ -66,8 +68,10 @@ pub trait OutboxRepository: Send + Sync {
         at: DateTime<Utc>,
     ) -> Result<(), RepoError>;
 
-    /// 발행 실패 기록 — 마지막 오류를 남기고, 청구 횟수가 [`MAX_DELIVERY_ATTEMPTS`] 에 닿았으면
-    /// 격리한다 (root ADR-0639). 격리하지 않은 이벤트는 lease 가 끝난 뒤 다시 청구된다.
+    /// 발행 실패 기록 (root ADR-0639).
+    ///
+    /// 마지막 오류를 남기고, 청구 횟수가 [`MAX_DELIVERY_ATTEMPTS`] 에 닿았으면 격리한다. 격리하지 않은
+    /// 이벤트는 lease 가 끝난 뒤 다시 청구된다.
     ///
     /// 격리했으면 `true`. `worker_id` 의 lease 가 아니면 아무것도 바꾸지 않고 `false`.
     ///
