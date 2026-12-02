@@ -2,55 +2,14 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "source-juso-electronic-map-bulk",
-  "jobs": [
+  "aws_jobs": [
     {
       "id": "juso_electronic_map",
       "dagster_group": "collect",
-      "scope": "new-objects",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "The 주소정보 전자지도 daily changes from the official 데이터 연계 of 주소기반산업지원서비스 (root ADR-0475; scripts/ops/juso-electronic-map-cycle.sh). For each request code (cntc_cd) of juso-electronic-map.contract.json, from its own cursor (the next day to ask, in the state directory) to yesterday in KST, it asks update.juso.go.kr/updateInfo.do with the approval key for windows of at most ten days, oldest first, always naming the window so an ask can be repeated. Every file of an answer (a 100-byte header and a zip) lands byte for byte in the Bronze of every kind its code serves (jusogokr__<kind>, the catalog's 11), named by the file, its retry flag and its making date, so landing it twice is the committer's idempotent success; the cursor moves only after a window's files are all committed. The history starts at 2020-01-01 (the contract's backfill.first_day): about 251 windows per code. Only windows that held a file count against the cap of 30 per code; a window without one is a 1 KB answer bounded by the contract's time budget (3,600 s, each code its share in turn), so the empty years are crossed in one run (W61: the first run that read its answers spent all 30 on 2020, every day E1001). Without the key (runtime-secrets group juso) the run asks nothing and ends waiting; a refusal (the key or a code not ours) stops every ask and fails the run so the unit's OnFailure raises the alert, and the next scheduled run asks again by itself. The same run lands the one base, the 월전체 full set a person downloads once and places under /data/foundation-platform/juso-electronic-map-base/<YYYYMM>/ (one zip per 시도, 16 for the nation): each zip whose directory holds every layer of the contract's base.layers is streamed byte for byte, once, into the base's one Bronze source jusogokr__electronic_map_base under a checksum-named key (not once per kind: a kind is addressed by the zip and its members, written beside the run), and recorded in the state directory so a later run opens only zips it has not landed; with nothing placed that is one directory listing, and a placed file needs no key (root ADR-0494). No Spark: the Silver per kind (the base month, then every change from a month before it) follows in its own change (root ADR-0475 §7, ADR-0494).",
-      "systemd_service": "foundation-juso-electronic-map.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/juso-electronic-map",
-        "/data/foundation-platform/juso-electronic-map-base"
-      ],
-      "schedule": "30 23 * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 120,
-      "memory_max": "3G",
-      "memory_measured": "never run (root ADR-0475: new, waiting for the approval key); sized as the collector holds one ten-day answer's files in memory and one more copy while it commits each, against the provider's 2,000,000,000-byte file limit for the largest; systemd logs the peak of every run under this cap",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "request",
-        "limits": [
-          "infra/lakehouse/contracts/juso-electronic-map.contract.json#/backfill/max_windows_per_run",
-          "infra/lakehouse/contracts/juso-electronic-map.contract.json#/backfill/max_bytes_per_run"
-        ],
-        "deadline": "infra/lakehouse/contracts/juso-electronic-map.contract.json#/backfill/run_time_budget_seconds",
-        "measured_run_seconds": {
-          "runs": 2,
-          "p50": 11,
-          "p90": 366,
-          "max": 366,
-          "timeouts": 0,
-          "from": "2026-11-10T21:14:35Z",
-          "to": "2026-11-11T00:54:54Z"
-        }
-      },
-      "pool": "default_pool",
-      "retries": 0,
+      "description": "The 주소정보 전자지도 daily changes from the official 데이터 연계 of 주소기반산업지원서비스 (root ADR-0475). For each request code (cntc_cd) of juso-electronic-map.contract.json, from its own cursor (the next day to ask, in the state directory) to yesterday in KST, it asks update.juso.go.kr/updateInfo.do with the approval key for windows of at most ten days, oldest first, always naming the window so an ask can be repeated. Every file of an answer (a 100-byte header and a zip) lands byte for byte in the Bronze of every kind its code serves (jusogokr__<kind>, the catalog's 11), named by the file, its retry flag and its making date, so landing it twice is the committer's idempotent success; the cursor moves only after a window's files are all committed. The history starts at 2020-01-01 (the contract's backfill.first_day): about 251 windows per code. Only windows that held a file count against the cap of 30 per code; a window without one is a 1 KB answer bounded by the contract's time budget (3,600 s, each code its share in turn), so the empty years are crossed in one run (W61: the first run that read its answers spent all 30 on 2020, every day E1001). Without the key (runtime-secrets group juso) the run asks nothing and ends waiting; a refusal (the key or a code not ours) stops every ask and fails the run so the unit's OnFailure raises the alert, and the next scheduled run asks again by itself. The same run lands the one base, the 월전체 full set a person downloads once and places under /data/foundation-platform/juso-electronic-map-base/<YYYYMM>/ (one zip per 시도, 16 for the nation): each zip whose directory holds every layer of the contract's base.layers is streamed byte for byte, once, into the base's one Bronze source jusogokr__electronic_map_base under a checksum-named key (not once per kind: a kind is addressed by the zip and its members, written beside the run), and recorded in the state directory so a later run opens only zips it has not landed; with nothing placed that is one directory listing, and a placed file needs no key (root ADR-0494). No Spark: the Silver per kind (the base month, then every change from a month before it) follows in its own change (root ADR-0475 §7, ADR-0494).",
       "pipeline_graph_edges": [
         "juso-electronic-map-collection-to-source-juso-electronic-map-bulk"
       ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "disabled_reason": "On AWS since 2026-12-01 (root ADR-0616 §7 overlap, W101c): its AWS lane (config/aws-platform.contract.json collect.lanes, same id) ran beside this host copy and passed its ready and collected checks on every run from 2026-11-28 to 2026-12-01, the two writing the same Bronze objects (content-addressed: where both met the same bytes, one object and the lane's ledger row); so the host copy stops. The AWS lane runs either way; turning this on again runs both side by side again. The juso base files an operator places in the host's base inbox are not read while this is off: the AWS lane's BASE_INBOX is an empty work directory each run.",
       "expected_outcome": {
         "changes_within_hours": 54,
         "basis": "the juso electronic map's daily change linkage publishes every day (root ADR-0475); two daily turns. Until the approval key is placed the job waits, and the done bound reports that wait."
@@ -94,7 +53,6 @@
       "relation": "schedules",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/scripts/ops/juso-electronic-map-cycle.sh",
         "collect-juso-electronic-map"
       ]
     }

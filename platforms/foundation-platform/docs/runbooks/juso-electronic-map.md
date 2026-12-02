@@ -9,7 +9,7 @@ last_reviewed: 2026-11-11
 
 루트 ADR-0475 의 운영 절차다. 질문·응답 형식·결과 코드·요청 코드·종류는
 `infra/lakehouse/contracts/juso-electronic-map.contract.json` 하나에 있다. 작업은 `juso_electronic_map`
-(`foundation-juso-electronic-map.service`, 매일 23:30 UTC), 스크립트는 `scripts/ops/juso-electronic-map-cycle.sh`.
+(AWS 레인만, `aws_jobs`, 호스트 유닛 없음).
 
 ## 승인키 놓기 (한 번)
 
@@ -61,9 +61,9 @@ Silver 는 종류마다 기초 달의 표 + `replay_from`(기초 달 한 달 전
 
 | 무엇 | 어디 |
 |---|---|
-| run 결과 한 줄 | `journalctl -u foundation-juso-electronic-map.service` — `waiting`(키 없음), `ok … {"requests", "bytes", "files", "stops"}`, `COLLECT FAILED …` |
+| run 결과 한 줄 | Dagster 의 레인 run 로그(`collect/juso_electronic_map`) — `waiting`(키 없음), `ok … {"requests", "bytes", "files", "stops"}`, `COLLECT FAILED …` |
 | 코드마다 멈춘 이유(manifest `stops`) | `Done`(어제까지 다 물음 또는 파일 있던 창 30 개), `ByteCap`(run 6 GB), `Deadline`(코드 몫의 시간 예산 — 파일 없는 창은 시간만 센다), 다음 run 이 이어 묻는다 |
-| 요청 코드마다 다음에 물을 날 | `/var/lib/foundation-platform/juso-electronic-map/collector/<cntc_cd>/cursor.json` |
+| 요청 코드마다 다음에 물을 날 | 레인의 상태 객체(`collector-state/juso_electronic_map/aws/`) 안의 `collector/<cntc_cd>/cursor.json` |
 | run 의 manifest(물은 창·받은 파일·멈춘 이유) | `/var/lib/foundation-platform/juso-electronic-map/runs/<run>/collect/manifest.json` |
 | Bronze | 변동분: `jusogokr__<kind>` 11 원천, 객체 이름 = 파일명·재반영·생성일. 기초: `jusogokr__electronic_map_base` 한 원천, 시도 zip 하나 = 객체 하나 |
 | 읽지 못한 응답(죽은 편지) | `/var/lib/foundation-platform/juso-electronic-map/runs/<run>/collect/quarantine/<cntc_cd>-<from>-<to>.bin`(받은 그대로, 계약 `quarantine_bytes` 까지)·`.json`(이유·`total_count`·읽은 기록 수). 한 번만 쓰고 지우지 않는다 |

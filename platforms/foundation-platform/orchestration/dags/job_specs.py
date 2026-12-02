@@ -366,9 +366,11 @@ def datasets_without_a_job(jobs=None, graph=None):
     jobs = jobs if jobs is not None else json.loads(JOBS.read_text(encoding="utf-8"))
     graph = graph if graph is not None else json.loads(GRAPH.read_text(encoding="utf-8"))
     edges = {edge["id"]: edge for edge in graph["edges"]}
+    # The AWS-only jobs write too (root ADR-0623 note 2026-12-02); one that commits nothing writes no end of its edges.
     written = {
         edges[edge]["to"]: job["id"]
-        for job in jobs["jobs"]
+        for job in [*jobs["jobs"], *jobs.get("aws_jobs", [])]
+        if job.get("commits") != "nothing"
         for edge in job["pipeline_graph_edges"]
         if edge in edges
     }
@@ -895,6 +897,16 @@ def datasets(jobs, graph):
     }
 
 
+def written_on_aws(jobs, graph):
+    """The datasets the AWS-only jobs write (`aws_jobs`, root ADR-0623 note 2026-12-02): a host job started by one
+    of them has a writer, though not one of the host's, so only its fallback schedule starts it here."""
+    nodes = {node["id"]: node for node in graph["nodes"]}
+    edges = {edge["id"]: edge for edge in graph["edges"]}
+    return {(platform_of(nodes[edges[edge]["to"]]), name_of(nodes[edges[edge]["to"]]))
+            for job in jobs.get("aws_jobs", []) if job.get("commits") != "nothing"
+            for edge in job["pipeline_graph_edges"] if edge in edges}
+
+
 def producers(jobs, graph):
     """Job id -> the other jobs that write one of its inputs, in job-list order.
 
@@ -963,13 +975,14 @@ def runs_on_host(jobs, graph=None):
 
 def on_aws(jobs, contract=None):
     """The ids of the jobs that moved to AWS: a lane of the AWS contract (collect.lanes) whose job is off in this
-    list (root ADR-0616 §7, W101c). The AWS location holds them now, their reads and outcomes too: a host that
+    list (root ADR-0616 §7, W101c), and every AWS-only job (`aws_jobs`, root ADR-0623 note 2026-12-02). The AWS location holds them now, their reads and outcomes too: a host that
     still held them would page for a collector that is running, only elsewhere. A job that is off and is no lane
     stays held here (root ADR-0614: a switched-off collector of a source that drops what ended is still judged)."""
     if contract is None:
         contract = json.loads(AWS_CONTRACT.read_text(encoding="utf-8")) if AWS_CONTRACT.is_file() else {}
     lanes = (contract.get("collect") or {}).get("lanes") or {}
-    return {job["id"] for job in jobs["jobs"] if job["id"] in lanes and not job["enabled"]}
+    return ({job["id"] for job in jobs["jobs"] if job["id"] in lanes and not job["enabled"]}
+            | {job["id"] for job in jobs.get("aws_jobs", [])})
 
 
 def held_on_host(jobs, contract=None):
@@ -1164,6 +1177,7 @@ def load_specs(jobs=None, graph=None):
     memory_claims(jobs)
     found = datasets(jobs, graph)
     feeders = producers(jobs, graph)
+    on_aws_writes = written_on_aws(jobs, graph)
     by_id = {job["id"]: job for job in jobs["jobs"]}
     for job in jobs["jobs"]:
         priority_weight(job)
@@ -1226,7 +1240,7 @@ def load_specs(jobs=None, graph=None):
             # Started by its inputs, it must have a job that can change one (otherwise only its
             # fallback schedule would ever start it). An input it writes itself does not start it
             # (JobSpec.starting_inputs, root ADR-0182), so a run never starts the next one.
-            if not feeders[job_id]:
+            if not feeders[job_id] and not set(inputs) & on_aws_writes:
                 raise JobListError(f"{job_id}: started by its inputs, but no job in the list writes any of them")
             if job["enabled"] and not any(by_id[feeder]["enabled"] for feeder in feeders[job_id]):
                 raise JobListError(

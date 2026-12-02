@@ -553,9 +553,6 @@
   "platforms/foundation-platform/scripts/ops/industrial-complex-edge-export.sh": {
    "SC2312": 1
   },
-  "platforms/foundation-platform/scripts/ops/industrial-complex-notice-collect.sh": {
-   "SC2312": 1
-  },
   "platforms/foundation-platform/scripts/ops/intelligence-document-fact.sh": {
    "SC2154": 2,
    "SC2312": 3
@@ -567,9 +564,6 @@
   },
   "platforms/foundation-platform/scripts/ops/intelligence-document-text.sh": {
    "SC2154": 2
-  },
-  "platforms/foundation-platform/scripts/ops/juso-electronic-map-cycle.sh": {
-   "SC2312": 1
   },
   "platforms/foundation-platform/scripts/ops/lakehouse-maintenance.sh": {
    "SC2312": 1

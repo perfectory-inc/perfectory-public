@@ -14,6 +14,7 @@ import copy
 import importlib.util
 import pathlib
 import sys
+import tempfile
 import unittest
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[4]
@@ -105,6 +106,70 @@ class TheDeclaration(unittest.TestCase):
         docs[declared.GRAPH]["nodes"][0]["catalog"] = "lakekeeper"
         with self.assertRaises(declared.DefinitionError):
             declared.lakekeeper_declaration(docs, AWS)
+
+
+
+AWS_ONLY = {"collect": {"lanes": {**AWS["collect"]["lanes"], "x_check": {"handover": "none", "write_prefixes": []}}}}
+
+
+def with_check(**fields):
+    """documents() with one AWS-only job, a read-only check of the switched attempt table (commits nothing)."""
+    docs = documents()
+    job = {"id": "x_check", "dagster_group": "operations", "description": "a check", "commits": "nothing",
+           "pipeline_graph_edges": ["source-x-to-silver-x-attempt", "silver-x-attempt-to-source-x"]}
+    job.update(fields)
+    docs[declared.JOBS]["aws_jobs"] = [job]
+    return docs
+
+
+class AnAwsOnlyJob(unittest.TestCase):
+    """Root ADR-0623 note 2026-12-02 (coordinator): by the end of the move every job is AWS-only, so the registry takes
+    a job with no host unit: a definition's `aws_jobs`, generated beside the host's jobs, which no host reader reads;
+    a host field or a unit left for one is refused, and it pairs with a lane that has no host copy."""
+
+    def test_a_job_that_commits_nothing_reads_the_start_of_its_edges_and_writes_no_end(self):
+        docs = with_check(dagster_group="silver")
+        self.assertEqual(declared.job_tables(docs)["jobs"]["x_check"], ["silver.x_attempt"])
+        made = declared.lakekeeper_declaration(docs, AWS_ONLY)
+        self.assertEqual(made["lanes"]["x_check"], {"select": ["silver.x_attempt"]})
+        self.assertEqual(made["lanes"]["x_silver"], {"write": ["silver.x_attempt", "silver.x_file"]})
+
+    def test_a_job_that_commits_reads_and_writes_both_ends(self):
+        docs = with_check(commits=None)
+        del docs[declared.JOBS]["aws_jobs"][0]["commits"]
+        self.assertEqual(declared.job_tables(docs)["jobs"]["x_check"], ["silver.x_attempt"])
+        docs[declared.JOBS]["aws_jobs"][0]["pipeline_graph_edges"] = ["source-x-to-silver-x-file"]
+        self.assertEqual(declared.job_tables(docs)["jobs"]["x_check"], ["silver.x_file"])
+
+    def test_a_host_field_a_unit_left_or_a_lane_with_a_host_copy_is_refused(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = pathlib.Path(scratch)
+            declared.aws_jobs_checked(root, with_check(), AWS_ONLY)
+            for fields in ({"schedule": "0 0 * * *"}, {"systemd_service": "foundation-x-check.service"},
+                           {"commits": "at_end"}, {"pipeline_graph_edges": ["no-such-edge"]},
+                           {"dagster_group": "nightly"}):
+                with self.assertRaises(declared.DefinitionError, msg=str(fields)):
+                    declared.aws_jobs_checked(root, with_check(**fields), AWS_ONLY)
+            handoff = copy.deepcopy(AWS_ONLY)
+            handoff["collect"]["lanes"]["x_check"]["handover"] = "handoff"
+            with self.assertRaises(declared.DefinitionError):
+                declared.aws_jobs_checked(root, with_check(), handoff)
+            unit = root / declared.SYSTEMD / "foundation-x-check.service"
+            unit.parent.mkdir(parents=True)
+            unit.write_text("[Unit]" + chr(10), encoding="utf-8")
+            with self.assertRaises(declared.DefinitionError) as raised:
+                declared.aws_jobs_checked(root, with_check(), AWS_ONLY)
+            self.assertIn("has no host unit", str(raised.exception))
+
+    def test_a_lane_with_no_host_copy_has_an_aws_only_job(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            with self.assertRaises(declared.DefinitionError):
+                declared.aws_jobs_checked(pathlib.Path(scratch), documents(), AWS_ONLY)
+
+    def test_the_host_list_holds_none_of_them(self):
+        docs = with_check()
+        self.assertNotIn("x_check", [job["id"] for job in docs[declared.JOBS]["jobs"]])
+        self.assertIn("x_check", [job["id"] for job in declared.all_jobs(docs)])
 
 
 if __name__ == "__main__":

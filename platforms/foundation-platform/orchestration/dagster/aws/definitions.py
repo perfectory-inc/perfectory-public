@@ -339,7 +339,7 @@ def contract_definitions(job_id, lane, platform, declaration):
 
 def read_assets(job_ids, job_list):
     """`source_read/<job>` of each lane whose source drops what ended, at the job's landed bound."""
-    held = {"jobs": [entry for entry in job_list["jobs"] if entry["id"] in job_ids]}
+    held = {"jobs": [entry for entry in collect_lane.all_jobs(job_list) if entry["id"] in job_ids]}
     return [spec.replace_attributes(freshness_policy=FreshnessPolicy.time_window(
                 fail_window=datetime.timedelta(hours=spec.metadata["landed_within_hours"])))
             for spec in source_read_checks.assets(held)]

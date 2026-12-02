@@ -173,10 +173,10 @@ class TheHostScope(unittest.TestCase):
         # The coordinator's list of 2026-11-27: the Silver the collectors read their owed work from, the
         # reconciler that judges the collectors, the outbox and the audit chain. The two cycles that landed Bronze
         # themselves were split (W109g, root switch PR-A): their collections are collect jobs (collection, above), and
-        # their loads are derived like every other Silver load, until the root switch moves them to AWS.
-        self.assertEqual(kept, {"court_auction_silver", "industrial_complex_notice_silver",
-                                "industrial_land_sale_notice_silver",
-                                "asset_reconcile", "outbox_publish", "audit_digest", "audit_import"})
+        # their loads are derived like every other Silver load, until the root switch moves them to AWS. The notice
+        # loads are AWS-only jobs (root ADR-0623 note 2026-12-02), on no host list.
+        self.assertEqual(kept, {"court_auction_silver", "asset_reconcile", "outbox_publish", "audit_digest",
+                                "audit_import"})
         for collection in ("data_go_kr_file_data_collect", "registered_factory_collect"):
             self.assertEqual(self.classes[collection], "collection", collection)
         self.assertEqual(self.classes["gold_panel_rebuild"], "derived")
