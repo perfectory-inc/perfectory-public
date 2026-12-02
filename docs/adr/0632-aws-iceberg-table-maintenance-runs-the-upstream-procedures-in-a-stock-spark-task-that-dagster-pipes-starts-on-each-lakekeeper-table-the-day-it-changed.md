@@ -73,7 +73,9 @@
 6. **자격은 벤딩뿐.** 주체 `maintenance`(Cognito 클라이언트 하나)가 선언된 모든 표에 `write` 를 받는다(조정기가 선언의 레인처럼 준다).
    그 슬롯은 Spark 태스크의 실행 역할만 읽고, 그 역할이 클라이언트를 컨테이너 환경에 넣는다. run 의 역할은 슬롯을 읽지 않는다: Spark
    태스크를 띄우고 지켜보고, 실행 역할을 넘기고, 그 로그를 읽고, 제 태스크의 망을 찾는 것뿐이다. 카탈로그 설정은 T11b 의 것이다(REST,
-   `X-Iceberg-Access-Delegation: vended-credentials`, `S3FileIO`, `s3.delete-enabled=true`, `rest-catalog-purge=true`).
+   `X-Iceberg-Access-Delegation: vended-credentials`, `S3FileIO`, `s3.delete-enabled=true`, `rest-catalog-purge=true`). R2 읽기는 모든 레이크하우스 작업과 같다([ADR-0102](./0102-lakehouse-jobs-survive-r2-connection-resets.md)):
+   엔진 계약 `r2_read` 의 연결 수명과 재시도를 계획이 싣고(시험이 `lakehouse_engine` 의 설정과 같게 잡는다), 마스터는 태스크를
+   다시 돌리는 `local[2,8]` 이다.
 7. **순서.** ADR-0631 의 같은 커밋 사본(#1830)이 적용된 뒤에 만료가 돈다: 그 전의 커밋은 기록을 요약에만 가졌고, 다음 판의 커밋이 옮긴다.
 8. **탐침을 지운다.** Lakekeeper 스택의 T11b 탐침(maintenance.tf, probes 의 maintenance.py, 탐침의 `lake-maint`)은 이 태스크가 대신한다.
 9. **지킴이(ADR-0001).** `orchestration/tests/test_aws_maintenance.py`: 계약이 하나의 원천이다(표 속성 = 보존·크기, 걸음 순서, Iceberg 판,

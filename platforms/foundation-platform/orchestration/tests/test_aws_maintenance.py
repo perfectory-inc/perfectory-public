@@ -106,6 +106,20 @@ class ARunStartsTheSparkTaskThroughPipes(unittest.TestCase):
         floors = maintenance.plan(["silver.building_register_floors"], CONTRACT)
         self.assertEqual(floors["skip"]["silver.building_register_floors"], ["compaction"])
 
+    def test_the_catalogs_r2_reads_are_every_lakehouse_jobs(self):
+        sys.path.insert(0, str(PLATFORM / "infra" / "lakehouse" / "spark" / "jobs"))
+        import lakehouse_engine
+
+        engine = lakehouse_engine.catalog_settings("lk", {
+            lakehouse_engine.CATALOG_URI_ENV: "https://catalog.invalid/catalog",
+            lakehouse_engine.CATALOG_WAREHOUSE_ENV: "synthetic",
+            lakehouse_engine.CATALOG_TOKEN_ENV: "not-a-real-token",
+        }.get)
+        for key, value in maintenance.plan(TABLES, CONTRACT)["catalog"].items():
+            self.assertEqual(engine[f"spark.sql.catalog.lk.{key}"], value, key)
+        failures = lakehouse_engine.r2_read_policy()["task_max_failures"]
+        self.assertTrue(CONTRACT["aws"]["spark"]["master"].endswith(f",{failures}]"), "plain local[N] retries no task")
+
     def test_the_task_is_the_contracts_family_in_the_runs_network_at_the_contracts_size(self):
         network = {"cluster": "c", "launchType": "FARGATE", "networkConfiguration": {"awsvpcConfiguration": {}}}
         task = maintenance.spark_task(PLATFORM_CONTRACT, CONTRACT, network)

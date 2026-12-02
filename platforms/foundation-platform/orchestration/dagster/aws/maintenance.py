@@ -19,6 +19,7 @@ import json
 import collect_lane
 
 MAINTENANCE_CONTRACT = collect_lane.LAKEHOUSE_CONTRACTS / "lakehouse-maintenance.contract.json"
+ENGINE_CONTRACT = collect_lane.LAKEHOUSE_CONTRACTS / "lakehouse-engine.contract.json"
 SPARK_PROGRAM = "/opt/maintenance/spark_maintenance.py"
 KIND = "maintenance"
 
@@ -64,8 +65,26 @@ def retention(maintenance):
             if key.startswith("history.expire.")}
 
 
-def plan(tables, maintenance):
-    """What spark_maintenance.py does, every value the contract's: the steps in its order and each step's options."""
+def r2_reads(engine):
+    """The catalog's R2 read settings every lakehouse job's Spark has (root ADR-0102; lakehouse_engine's catalog settings,
+    which a test holds equal): drop a pooled connection before R2 does, and read a broken request again with backoff."""
+    read = engine["r2_read"]
+    return {
+        "http-client.type": "apache",
+        "http-client.apache.connection-time-to-live-ms": str(read["connection_ttl_ms"]),
+        "http-client.apache.connection-max-idle-time-ms": str(read["connection_max_idle_ms"]),
+        "http-client.apache.use-idle-connection-reaper-enabled": "true",
+        "http-client.apache.tcp-keep-alive-enabled": "true",
+        "s3.retry.num-retries": str(read["num_retries"]),
+        "s3.retry.min-wait-ms": str(read["min_wait_ms"]),
+        "s3.retry.max-wait-ms": str(read["max_wait_ms"]),
+    }
+
+
+def plan(tables, maintenance, engine=None):
+    """What spark_maintenance.py does, every value the contracts': the steps in their order, each step's options, and
+    the catalog's R2 read settings."""
+    engine = engine or json.loads(ENGINE_CONTRACT.read_text(encoding="utf-8"))
     compaction = maintenance["compaction"]
     expiry = maintenance["snapshot_expiry"]
     target = int(compaction["target_file_bytes"])
@@ -87,6 +106,7 @@ def plan(tables, maintenance):
         },
         "retention": retention(maintenance),
         "orphan_cleanup": {"safety_days": int(maintenance["orphan_cleanup"]["safety_days"])},
+        "catalog": r2_reads(engine),
     }
 
 

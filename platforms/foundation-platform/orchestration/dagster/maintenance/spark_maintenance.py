@@ -161,7 +161,9 @@ def main():
     with open_dagster_pipes() as pipes:
         plan = pipes.extras["plan"]
         builder = SparkSession.builder.appName("lakehouse-maintenance")
-        for key, value in catalog_settings(os.environ).items():
+        # The plan's R2 read settings first, so the client and its vended credentials stay the environment's.
+        reads = {f"spark.sql.catalog.{CATALOG}.{key}": value for key, value in plan["catalog"].items()}
+        for key, value in {**reads, **catalog_settings(os.environ)}.items():
             builder = builder.config(key, value)
         spark = builder.getOrCreate()
         spark.sparkContext.setLogLevel("WARN")
