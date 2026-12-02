@@ -26,8 +26,6 @@ rules:
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/*_load/
         - /tools/semgrep/rules/one-commit-per-table-per-pass.rs
       exclude:
-        # Root PR-B (W122 P2): the court auction load.
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs
         # The real-transaction switch after root PR-B (W101c).
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/rt_molit_silver_load.rs
         # Their own Lakekeeper switches, not scheduled: the onbid public sales and the intelligence documents.

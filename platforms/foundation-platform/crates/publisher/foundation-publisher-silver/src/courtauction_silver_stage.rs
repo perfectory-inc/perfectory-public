@@ -8,8 +8,11 @@
 //! as the job read it: `python_values.sql`, then `courtauction_silver_stage/values.sql`), and each
 //! table keeps its changed keys (`silver_changes`) or every row (a read record).
 //!
-//! The caller appends each table's staged file, in the role's table order, each in its own commit
-//! that records the object even when it holds no row (`lakehouse_data_commit::append_at_head`).
+//! Each table's rows are compared with the table's rows the pass shows the object: the head the pass
+//! opened on and the rows the objects before it added (`silver_load_pass::PassRows::current`), so a
+//! removal marker followed by a re-add in one pass reads as it did with a commit per object. The
+//! caller adds them to the table's pass and commits each table once per pass, in [`commit_order`],
+//! recording every object even when it holds no row (root ADR-0631).
 
 use std::path::PathBuf;
 
@@ -99,6 +102,41 @@ pub const ROLES: [Role; 13] = [
 
 /// The read record every case document writes, last.
 const CASE_READ: (&str, Keep) = ("silver.court_auction_case_document_read", Keep::Every);
+
+/// Every table the roles write, in the order a pass commits them (root ADR-0631): each after every
+/// table a role writes before it ([`Role::tables`]), the roles' order breaking ties. A role's read
+/// record, whose records the next plan is decided from, then lands after the tables it records the
+/// object for, as it did with a commit per object: a run that dies between two commits leaves the
+/// object owed, and the next pass adds it to the tables that do not record it yet.
+#[must_use]
+pub fn commit_order() -> Vec<&'static str> {
+    let tables = ROLES
+        .iter()
+        .flat_map(|role| role.tables())
+        .map(|(table, _)| *table)
+        .collect::<Vec<_>>();
+    let mut order: Vec<&'static str> = Vec::new();
+    loop {
+        let next = tables.iter().copied().find(|table| {
+            !order.contains(table)
+                && ROLES.iter().all(|role| {
+                    let written = role.tables();
+                    written
+                        .iter()
+                        .position(|(name, _)| name == table)
+                        .is_none_or(|at| {
+                            written[..at]
+                                .iter()
+                                .all(|(earlier, _)| order.contains(earlier))
+                        })
+                })
+        });
+        let Some(next) = next else {
+            return order;
+        };
+        order.push(next);
+    }
+}
 
 impl Role {
     /// Its section of the source contract.
@@ -955,14 +993,16 @@ pub fn read_object(
 }
 
 /// The staging table of what `staged` appends to its table: its changed keys against the current
-/// rows at `head` (`<staging>_changed`), or every row. Returns its name and how many rows.
+/// rows of `compared_with` (`<staging>_changed`), or every row. Returns its name and how many rows.
+///
+/// `compared_with` is the table's rows the pass shows this object (`PassRows::current`).
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
 pub fn appended(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
-    head: Option<i64>,
+    compared_with: &str,
     staged: &StagedTable,
 ) -> anyhow::Result<(String, u64)> {
     match staged.keep {
@@ -971,14 +1011,24 @@ pub fn appended(
             let out = format!("{}_changed", staged.staged);
             let mut compared = table_key(contract)?;
             compared.extend(content_columns(contract, &[])?);
-            let rows =
-                silver_changes::changed(stage, contract, head, &staged.staged, &out, &compared)?;
+            let rows = silver_changes::changed_of(
+                stage,
+                contract,
+                Some(compared_with),
+                (&staged.staged, &out),
+                &compared,
+            )?;
             Ok((out, rows))
         }
         Keep::Editions => {
             let out = format!("{}_changed", staged.staged);
-            let rows =
-                silver_changes::changed_editions(stage, contract, head, &staged.staged, &out)?;
+            let rows = silver_changes::changed_editions_of(
+                stage,
+                contract,
+                Some(compared_with),
+                &staged.staged,
+                &out,
+            )?;
             Ok((out, rows))
         }
         Keep::Removals => {
@@ -1232,14 +1282,15 @@ pub fn search_complete(
 /// The staging table of what a search object appends (`<staging>_changed`).
 ///
 /// Its changed keys and, when `complete` (an item search read whole), a removal marker per current
-/// key it no longer holds. Returns its name, how many rows and how many of them are markers.
+/// key of `compared_with` (the table's rows the pass shows this object) it no longer holds. Returns
+/// its name, how many rows and how many of them are markers.
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
 pub fn appended_search(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
-    head: Option<i64>,
+    compared_with: &str,
     staged: &StagedTable,
     object: &PlannedObject,
     complete: bool,
@@ -1249,12 +1300,11 @@ pub fn appended_search(
     // Only a complete item search says what left it; the result search never does. A night that
     // read no row commits empty: the Spark load compared nothing then, so it marked nothing removed.
     let complete = complete && object.role == Role::ItemSearch && staged.rows > 0;
-    let (rows, removed) = silver_changes::removal_changes(
+    let (rows, removed) = silver_changes::removal_changes_of(
         stage,
         contract,
-        head,
-        &staged.staged,
-        &out,
+        Some(compared_with),
+        (&staged.staged, &out),
         complete,
         (
             &object.object_key,
@@ -1339,7 +1389,8 @@ pub struct Followed {
 
 /// Follows the 법정동 code changes since `before` on a search table (root ADR-0329 §3, ADR-0416).
 ///
-/// As `follow_code_changes` of `courtauction_go_kr` did: its current rows at `head` that a change can
+/// As `follow_code_changes` of `courtauction_go_kr` did: the current rows of `compared_with` (the
+/// table's rows the pass shows the follow: the head and every object of the pass) that a change can
 /// move ([`follow_rows`]; every row when `before` is `None` or unreadable) are placed again through
 /// [`place_search`] with the follow's `record` and instant, and `<staging>_changed` holds those whose
 /// placement moved, never a removal marker.
@@ -1351,7 +1402,7 @@ pub fn follow_search(
     stage: &DuckDbParquetStage,
     role: Role,
     contract: &LakehouseTableContract,
-    head: i64,
+    compared_with: &str,
     place: PlaceInputs<'_>,
     before: Option<i64>,
     record: &str,
@@ -1366,7 +1417,7 @@ pub fn follow_search(
     follow_search_of(
         stage,
         contract,
-        &silver_changes::at_head(contract, head)?,
+        compared_with,
         prefixes,
         (record, ingested_at),
         || place_search(stage, role, contract, place).map(drop),

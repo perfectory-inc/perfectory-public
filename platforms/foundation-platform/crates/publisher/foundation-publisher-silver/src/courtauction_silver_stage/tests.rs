@@ -18,10 +18,12 @@ use lakehouse_domain::{
 };
 
 use super::{
-    planned_objects, read_object, CourtAuctionSource, Keep, PlannedObject, Role, PLAN_SCHEMA, ROLES,
+    appended_search, commit_order, planned_objects, read_object, CourtAuctionSource, Keep,
+    PlannedObject, Role, StagedTable, PLAN_SCHEMA, ROLES,
 };
-use crate::duckdb_parquet_stage::{sql_path, DuckDbParquetStage};
+use crate::duckdb_parquet_stage::{contract_table, sql_path, DuckDbParquetStage};
 use crate::onbid_silver_stage::write;
+use crate::silver_load_pass::PassRows;
 
 fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contract_by_table_name(table)
@@ -1194,5 +1196,150 @@ fn only_a_line_that_is_not_json_is_called_one() -> anyhow::Result<()> {
         "{other}"
     );
     assert!(!other.contains("not JSON"), "{other}");
+    Ok(())
+}
+
+/// Root ADR-0631: a pass commits each table once, in an order that keeps every role's own: a role's
+/// read record, whose records decide the next plan, lands after the tables it records the object for.
+#[test]
+fn the_commit_order_names_each_table_once_and_keeps_every_roles_order() -> anyhow::Result<()> {
+    let order = commit_order();
+    let mut distinct = order.clone();
+    distinct.sort_unstable();
+    distinct.dedup();
+    assert_eq!(distinct.len(), order.len(), "each table once");
+    for role in ROLES {
+        let places = role
+            .tables()
+            .iter()
+            .map(|(table, _)| order.iter().position(|named| named == table))
+            .collect::<Option<Vec<_>>>()
+            .with_context(|| format!("{} writes a table the order lacks", role.name()))?;
+        assert!(
+            places.windows(2).all(|pair| pair[0] < pair[1]),
+            "{}: {places:?}",
+            role.name()
+        );
+    }
+    Ok(())
+}
+
+/// Item search rows of one case, (property, snapshot) each, every other column NULL but the bid.
+fn items(rows: &[(i32, &str)]) -> String {
+    rows.iter()
+        .map(|(property, snapshot)| {
+            format!(
+                "SELECT 'B999999' AS court_office_code, '2099타경99999' AS case_no, \
+                 {property}::INTEGER AS property_seq, 1::INTEGER AS item_seq, \
+                 99000::BIGINT AS minimum_bid_price_krw, '{snapshot}' AS source_snapshot_id, \
+                 'object-{snapshot}' AS source_record_id, {property}::INTEGER AS source_line_number"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" UNION ALL ")
+}
+
+/// The properties `relation` holds, with whether each row is a removal marker.
+fn properties(stage: &DuckDbParquetStage, relation: &str) -> anyhow::Result<Vec<(i32, bool)>> {
+    let mut statement = stage.connection().prepare(&format!(
+        "SELECT property_seq, row_state IS NOT NULL FROM {relation} ORDER BY 1, 2"
+    ))?;
+    let found = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(found)
+}
+
+/// Root ADR-0631, the reason the pass relation exists: one complete item search no longer holds
+/// property 1, the next one of the same pass holds it again. Against the head and the rows the
+/// first search added, the second appends property 1 again; against the head alone it would read
+/// as unchanged and be dropped, leaving the 물건 marked removed.
+#[test]
+fn a_re_add_after_a_removal_in_one_pass_is_appended() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(root.path())?;
+    let table = "silver.court_auction_item";
+    let item = contract(table)?;
+    contract_table(
+        stage.connection(),
+        item,
+        "head_fixture",
+        &items(&[(1, "20990101T000000Z")]),
+    )?;
+    let pass = PassRows::open(&stage, item, Some("head_fixture"))?;
+    let staged = |rows| StagedTable {
+        table,
+        keep: Keep::Removals,
+        staged: "ca_court_auction_item".to_owned(),
+        rows,
+    };
+    let object = |snapshot: &str| PlannedObject {
+        object_key: format!("object-{snapshot}"),
+        role: Role::ItemSearch,
+        source_snapshot_id: snapshot.to_owned(),
+        path: std::path::PathBuf::new(),
+    };
+    let at = chrono::Utc
+        .timestamp_opt(4_071_006_245, 0)
+        .single()
+        .context("an instant")?;
+
+    let first = "20990102T000000Z";
+    contract_table(
+        stage.connection(),
+        item,
+        "ca_court_auction_item",
+        &items(&[(2, first)]),
+    )?;
+    let (out, _, removed) = appended_search(
+        &stage,
+        item,
+        pass.current(),
+        &staged(1),
+        &object(first),
+        true,
+        at,
+    )?;
+    assert_eq!(removed, 1);
+    assert_eq!(properties(&stage, &out)?, [(1, true), (2, false)]);
+    pass.add(&stage, &out)?;
+
+    let second = "20990103T000000Z";
+    contract_table(
+        stage.connection(),
+        item,
+        "ca_court_auction_item",
+        &items(&[(1, second), (2, second)]),
+    )?;
+    let (out, _, removed) = appended_search(
+        &stage,
+        item,
+        pass.current(),
+        &staged(2),
+        &object(second),
+        true,
+        at,
+    )?;
+    assert_eq!(removed, 0);
+    assert_eq!(
+        properties(&stage, &out)?,
+        [(1, false)],
+        "property 1 comes back; property 2 is as the first search left it"
+    );
+
+    let (out, _, _) = appended_search(
+        &stage,
+        item,
+        "head_fixture",
+        &staged(2),
+        &object(second),
+        true,
+        at,
+    )?;
+    assert_eq!(
+        properties(&stage, &out)?,
+        [(2, false)],
+        "against the head alone the re-add is lost"
+    );
     Ok(())
 }

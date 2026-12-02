@@ -177,14 +177,30 @@ pub(crate) fn current_rows_of(
 ///
 /// # Errors
 /// Refuses a table that keeps no versions per key; returns a `DuckDB` failure.
-// `{name}` is a placeholder of the SQL text, not a format argument.
-#[allow(clippy::literal_string_with_formatting_args)]
 pub fn changed(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
     head: Option<i64>,
     staged: &str,
     out: &str,
+    compared: &[&str],
+) -> anyhow::Result<u64> {
+    let pinned = head.map(|head| at_head(contract, head)).transpose()?;
+    changed_of(stage, contract, pinned.as_deref(), (staged, out), compared)
+}
+
+/// [`changed`] over `table`: the table's rows the load compares with (the table at its pinned head,
+/// or a pass's relation, `silver_load_pass::PassRows::current`; `None`: it has no snapshot yet).
+///
+/// # Errors
+/// Refuses a table that keeps no versions per key; returns a `DuckDB` failure.
+// `{name}` is a placeholder of the SQL text, not a format argument.
+#[allow(clippy::literal_string_with_formatting_args)]
+pub(crate) fn changed_of(
+    stage: &DuckDbParquetStage,
+    contract: &LakehouseTableContract,
+    table: Option<&str>,
+    (staged, out): (&str, &str),
     compared: &[&str],
 ) -> anyhow::Result<u64> {
     let columns = contract
@@ -198,7 +214,7 @@ pub fn changed(
             &CHANGED_SQL
                 .replace(
                     "{current}",
-                    &current_rows(stage, contract, head, &columns, staged)?,
+                    &current_rows_of(stage, contract, table, &columns, staged, "TRUE")?,
                 )
                 .replace("{staged}", staged)
                 .replace("{out}", out)
@@ -218,27 +234,16 @@ pub fn changed(
 }
 
 /// Builds `out` from `staged` of an editions table: every staged row of each group (`per`) whose
-/// list is new or differs from the rows of the group's newest edition at `head`. Returns how many.
+/// list is new or differs from the rows of the group's newest edition in `table` (the table's rows
+/// the load compares with: a pass's relation, `silver_load_pass::PassRows::current`; `None`: it has
+/// no snapshot yet). Returns how many.
 ///
 /// # Errors
 /// Refuses a table that does not append editions and a group whose newest editions tie; returns a
 /// `DuckDB` failure.
-pub fn changed_editions(
-    stage: &DuckDbParquetStage,
-    contract: &LakehouseTableContract,
-    head: Option<i64>,
-    staged: &str,
-    out: &str,
-) -> anyhow::Result<u64> {
-    let pinned = head.map(|head| at_head(contract, head)).transpose()?;
-    changed_editions_of(stage, contract, pinned.as_deref(), staged, out)
-}
-
-/// [`changed_editions`] over `table`: the table as the load names it at its pinned head (`None`: it
-/// has no snapshot yet).
 // `{name}` is a placeholder of the SQL text, not a format argument.
 #[allow(clippy::literal_string_with_formatting_args)]
-fn changed_editions_of(
+pub(crate) fn changed_editions_of(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
     table: Option<&str>,
@@ -391,37 +396,10 @@ pub const REMOVED: &str = REMOVED_MARKER;
 
 /// Builds `out` from `staged` of a newest-per-key table that keeps removal markers.
 ///
-/// `out` holds the keys new or changed against the current rows at `head`, and, when `complete`, a
+/// `out` holds the keys new or changed against the current rows of `table` (the table's rows the load compares with: a pass's
+/// relation, `silver_load_pass::PassRows::current`; `None`: it has no snapshot yet), and, when `complete`, a
 /// removal marker per current key the staged rows no longer hold, stamped with this load's object,
 /// run and instant. Returns (rows, of them markers).
-///
-/// # Errors
-/// Refuses a table that keeps no versions per key; returns a `DuckDB` failure.
-// `{name}` is a placeholder of the SQL text, not a format argument.
-#[allow(clippy::literal_string_with_formatting_args)]
-#[allow(clippy::too_many_arguments)]
-pub fn removal_changes(
-    stage: &DuckDbParquetStage,
-    contract: &LakehouseTableContract,
-    head: Option<i64>,
-    staged: &str,
-    out: &str,
-    complete: bool,
-    load: (&str, &str, i64),
-) -> anyhow::Result<(u64, u64)> {
-    let pinned = head.map(|head| at_head(contract, head)).transpose()?;
-    removal_changes_of(
-        stage,
-        contract,
-        pinned.as_deref(),
-        (staged, out),
-        complete,
-        load,
-    )
-}
-
-/// [`removal_changes`] over `table`: the table as the load names it at its pinned head (`None`: it
-/// has no snapshot yet).
 ///
 /// # Errors
 /// Refuses a table that keeps no versions per key; returns a `DuckDB` failure.
@@ -436,7 +414,7 @@ pub(crate) fn removal_changes_of(
     removal_changes_in(stage, contract, table, tables, complete, "TRUE", load)
 }
 
-/// [`removal_changes`] of a load whose object is the whole of one part of the table.
+/// [`removal_changes_of`] of a load whose object is the whole of one part of the table, at `head`.
 ///
 /// `within` is a predicate over the table's columns: the staged rows are compared with that part's
 /// current rows alone, and a marker goes to each of its keys the object no longer holds. The 실거래
