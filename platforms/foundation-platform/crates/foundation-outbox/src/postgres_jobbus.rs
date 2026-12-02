@@ -7,6 +7,7 @@
 //! detail; no in-memory or JSONL state is involved.
 
 use chrono::{Duration, Utc};
+use foundation_shared_kernel::events::catalog_v1::{CatalogEvent, CollectionRawWrittenV1};
 use serde_json::{json, Value};
 use sqlx::{postgres::PgRow, PgPool, Row};
 use uuid::Uuid;
@@ -15,7 +16,32 @@ use crate::jobbus::{
     CollectionJob, CollectionSuccess, FailureDisposition, JobBus, JobBusError, JobFailure,
     JobLease, LeasedJob, NackOutcome,
 };
-use crate::outbox_raw_written_sink::encode_outbox_row;
+
+// The JobBus's own `collection.raw_written` row, the event retired with it (W101e, root ADR-0636).
+/// Encode a `raw_written` event into the `(type, payload)` shape of a `catalog.outbox_event` row.
+///
+/// Mirrors the Catalog unit-of-work outbox writer: the payload is the full externally-tagged
+/// `CatalogEvent` JSON and the `type` column is its `type` tag, so the existing `OutboxWorker`
+/// hydrates an `EventEnvelope` from the row unchanged.
+///
+/// # Errors
+/// Returns [`JobBusError::Backend`] if the event cannot be serialized or carries no `type` tag.
+fn encode_outbox_row(event: &CollectionRawWrittenV1) -> Result<(String, Value), JobBusError> {
+    let catalog_event = CatalogEvent::CollectionRawWritten(event.clone());
+    let payload = serde_json::to_value(&catalog_event)
+        .map_err(|error| JobBusError::Backend(format!("raw_written encode: {error}")))?;
+    let type_tag = payload
+        .get("type")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            JobBusError::Backend(
+                "raw_written serialization missing 'type' tag — serde derive misconfigured"
+                    .to_owned(),
+            )
+        })?
+        .to_owned();
+    Ok((type_tag, payload))
+}
 
 /// Durable Postgres [`JobBus`] with lease fencing and retry/dead-letter state.
 #[derive(Clone)]

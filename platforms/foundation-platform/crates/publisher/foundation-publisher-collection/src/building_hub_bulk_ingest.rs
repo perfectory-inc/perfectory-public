@@ -1,9 +1,9 @@
 //! `hub.go.kr` bulk-file Bronze ingestion commands.
 
-use std::{fs, path::PathBuf, sync::Arc};
+use std::{collections::BTreeSet, fs, path::PathBuf};
 
 use anyhow::{bail, Context};
-use chrono::{Duration as ChronoDuration, Utc};
+use chrono::Utc;
 use collection_application::ports::{
     BronzeIngestRepository, BronzeIngestUnitOfWork, CompleteIngestionRunCommand,
 };
@@ -22,16 +22,12 @@ use collection_infrastructure::{
     BuildingHubBulkClient, BuildingHubBulkConfig, BuildingHubBulkDownloadRequest,
     BuildingHubBulkFileStream, PgBronzeIngestRepository, PgBronzeIngestUnitOfWork,
 };
-use foundation_outbox::{
-    CollectionJob, CollectionSuccess, FailureDisposition, JobBus, JobFailure,
-    ObjectStorageStreamingService, PostgresJobBus,
-};
+use foundation_outbox::ObjectStorageStreamingService;
 use foundation_publisher_core::ledger_pool;
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
 use futures_util::{stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::bronze_object_storage::live_write_bronze_streaming_object_storage_from_env;
@@ -92,20 +88,34 @@ pub async fn run() -> anyhow::Result<()> {
 }
 
 /// Runs a collection plan produced by `plan-building-hub-bulk-collection`.
+///
+/// # Errors
+/// The plan cannot be read or run, or a job failed (its evidence names it).
 pub async fn run_collection() -> anyhow::Result<()> {
-    run_collection_with(&BuildingHubBulkCollectionIngestConfig::from_env()?)
-        .await
-        .map(|_| ())
+    let config = BuildingHubBulkCollectionIngestConfig::from_env()?;
+    let landed = run_collection_with(&config).await?;
+    if landed.failed > 0 {
+        bail!(
+            "hub.go.kr bulk collection blocked selected_jobs={} failed={} report={}",
+            landed.selected,
+            landed.failed,
+            config.evidence_path.display()
+        );
+    }
+    Ok(())
 }
 
-/// What one collection run landed: the jobs it ran, those that wrote a new object and those whose
-/// object Bronze already held, and whether it wrote at all.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// What one collection run landed: the jobs it ran, those that wrote a new object, those whose
+/// object Bronze already held and those that failed, whether it wrote at all, and each job's own
+/// report (the AWS lane's step records each file as its Dagster partition, root ADR-0623 W101e note).
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CollectionLanded {
     pub(crate) selected: u64,
     pub(crate) succeeded: u64,
     pub(crate) skipped: u64,
+    pub(crate) failed: u64,
     pub(crate) live_write: bool,
+    pub(crate) jobs: Vec<BuildingHubBulkCollectionJobEvidence>,
 }
 
 /// [`run_collection`] for `config`; writes its evidence and returns what landed.
@@ -114,6 +124,7 @@ pub(crate) async fn run_collection_with(
 ) -> anyhow::Result<CollectionLanded> {
     let plan = read_collection_plan(&config.plan_path)?;
     let selected_jobs = select_collection_jobs(&plan.jobs, config.max_jobs)?;
+    let selected_jobs = only_files(selected_jobs, config.file_ids.as_ref());
     if selected_jobs.len() == plan.jobs.len() && !config.full_download_confirmed {
         bail!(
             "full hub.go.kr bulk collection requires FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_CONFIRM_FULL_DOWNLOAD=1"
@@ -138,25 +149,16 @@ pub(crate) async fn run_collection_with(
         let storage = live_write_bronze_streaming_object_storage_from_env()
             .await
             .context("failed to configure object storage for hub.go.kr bulk collection ingest")?;
-        let job_bus = Arc::new(PostgresJobBus::new(
-            pool.clone(),
-            config.job_bus_max_attempts,
-            ChronoDuration::seconds(
-                i64::try_from(config.job_bus_lease_seconds)
-                    .context("bulk JobBus lease seconds exceed i64")?,
-            ),
-        ));
         stream::iter(selected_jobs.iter().cloned().enumerate())
             .map(|(index, job)| {
                 let config = config.clone();
                 let repo = &repo;
                 let uow = &uow;
                 let storage = storage.as_ref();
-                let job_bus = Arc::clone(&job_bus);
                 async move {
                     let started_at = Utc::now();
-                    let report = match ingest_collection_job_with_jobbus(
-                        &job, &config, repo, uow, storage, &job_bus,
+                    let report = match ingest_collection_job_with_adapters(
+                        &job, &config, repo, uow, storage,
                     )
                     .await
                     {
@@ -187,11 +189,10 @@ pub(crate) async fn run_collection_with(
             .await
     };
     indexed_job_reports.sort_by_key(|(index, _)| *index);
-    let mut job_reports = indexed_job_reports
+    let job_reports = indexed_job_reports
         .into_iter()
         .map(|(_, report)| report)
         .collect::<Vec<_>>();
-    mark_unacknowledged_live_reports_as_failed(&mut job_reports, live_write);
 
     let failed_job_count = job_reports
         .iter()
@@ -224,20 +225,13 @@ pub(crate) async fn run_collection_with(
         jobs: job_reports,
     };
     write_collection_evidence(&config.evidence_path, &evidence)?;
-
-    if evidence.failed_job_count > 0 {
-        bail!(
-            "hub.go.kr bulk collection blocked selected_jobs={} failed={} report={}",
-            evidence.selected_job_count,
-            evidence.failed_job_count,
-            config.evidence_path.display()
-        );
-    }
     Ok(CollectionLanded {
         selected: evidence.selected_job_count,
         succeeded: evidence.succeeded_job_count,
         skipped: evidence.skipped_job_count,
+        failed: evidence.failed_job_count,
         live_write,
+        jobs: evidence.jobs,
     })
 }
 
@@ -265,8 +259,8 @@ pub(crate) struct BuildingHubBulkCollectionIngestConfig {
     user_agent: String,
     live_write: Option<String>,
     full_download_confirmed: bool,
-    job_bus_max_attempts: u32,
-    job_bus_lease_seconds: u64,
+    /// Only these provider files of the plan, when set: the run's Dagster partitions.
+    pub(crate) file_ids: Option<BTreeSet<String>>,
 }
 
 impl BuildingHubBulkCollectionIngestConfig {
@@ -304,14 +298,7 @@ impl BuildingHubBulkCollectionIngestConfig {
                 )?
                 .as_deref(),
             ),
-            job_bus_max_attempts: parse_positive_u32_env(
-                "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_JOB_BUS_MAX_ATTEMPTS",
-                3,
-            )?,
-            job_bus_lease_seconds: parse_positive_u64_env(
-                "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_JOB_BUS_LEASE_SECONDS",
-                900,
-            )?,
+            file_ids: None,
         })
     }
 }
@@ -401,18 +388,16 @@ struct BuildingHubBulkCollectionIngestEvidence {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-struct BuildingHubBulkCollectionJobEvidence {
-    source_slug: String,
-    provider_file_id: String,
-    status: String,
-    object_key: Option<String>,
-    size_bytes: Option<u64>,
-    checksum_sha256: Option<String>,
+pub(crate) struct BuildingHubBulkCollectionJobEvidence {
+    pub(crate) source_slug: String,
+    pub(crate) provider_file_id: String,
+    /// `succeeded`, `skipped_existing` (Bronze held the file) or `failed`.
+    pub(crate) status: String,
+    pub(crate) object_key: Option<String>,
+    pub(crate) size_bytes: Option<u64>,
+    pub(crate) checksum_sha256: Option<String>,
     reused_bronze_object: bool,
-    /// True only after the PostgresJobBus ack transaction committed the collection job and outbox
-    /// claim-check event. Live collection evidence cannot report success without this flag.
-    job_bus_acknowledged: bool,
-    error_message: Option<String>,
+    pub(crate) error_message: Option<String>,
     duration_ms: u64,
 }
 
@@ -470,127 +455,9 @@ async fn ingest_collection_job(
         size_bytes,
         checksum_sha256: None,
         reused_bronze_object: false,
-        job_bus_acknowledged: false,
         error_message: None,
         duration_ms: elapsed_millis(started_at),
     })
-}
-
-async fn ingest_collection_job_with_jobbus<Repo, Uow, Storage>(
-    job: &BuildingHubBulkCollectionPlanJob,
-    collection_config: &BuildingHubBulkCollectionIngestConfig,
-    repo: &Repo,
-    uow: &Uow,
-    storage: &Storage,
-    job_bus: &PostgresJobBus,
-) -> anyhow::Result<BuildingHubBulkCollectionJobEvidence>
-where
-    Repo: BronzeIngestRepository + ?Sized,
-    Uow: BronzeIngestUnitOfWork + ?Sized,
-    Storage: ObjectStorageStreamingService + ?Sized,
-{
-    let bus_job = collection_job_from_plan(job)?;
-    job_bus
-        .ensure_published(bus_job.clone())
-        .await
-        .map_err(|error| {
-            anyhow::anyhow!(
-                "failed to publish bulk JobBus job {}: {error}",
-                bus_job.job_id
-            )
-        })?;
-
-    if let Some(state) = job_bus.job_state(&bus_job.job_id).await.map_err(|error| {
-        anyhow::anyhow!("failed to read bulk JobBus job {}: {error}", bus_job.job_id)
-    })? {
-        if state == "completed" {
-            let mut report = existing_collection_job_report(
-                job,
-                &collection_job_to_ingest_config(
-                    job,
-                    &collection_config.user_agent,
-                    collection_config.live_write.clone(),
-                ),
-                Utc::now(),
-                repo,
-                uow,
-            )
-            .await?
-            .ok_or_else(|| {
-                anyhow::anyhow!(
-                    "bulk JobBus job {} is completed but its Bronze object is missing",
-                    bus_job.job_id
-                )
-            })?;
-            report.job_bus_acknowledged = true;
-            return Ok(report);
-        }
-        if state == "dead_lettered" {
-            // An earlier run spent the attempts: this run asks again with a fresh budget, so the
-            // sweep's own cadence is the wait and no person requeues it (root ADR-0446 §4).
-            job_bus
-                .requeue_dead_lettered(&bus_job.job_id)
-                .await
-                .map_err(|error| {
-                    anyhow::anyhow!(
-                        "failed to requeue dead-lettered bulk JobBus job {}: {error}",
-                        bus_job.job_id
-                    )
-                })?;
-            tracing::warn!(job_id = %bus_job.job_id, "dead-lettered bulk JobBus job asked again");
-        }
-    }
-
-    let leased = job_bus
-        .claim_job(&bus_job.job_id)
-        .await
-        .map_err(|error| {
-            anyhow::anyhow!(
-                "failed to claim bulk JobBus job {}: {error}",
-                bus_job.job_id
-            )
-        })?
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "bulk JobBus job {} is already leased or unavailable",
-                bus_job.job_id
-            )
-        })?;
-    let started_at = Utc::now();
-    match ingest_collection_job_with_adapters(job, collection_config, repo, uow, storage).await {
-        Ok(report) => {
-            let success = collection_success_from_report(&report, started_at)?;
-            job_bus
-                .ack(&leased.lease, &success)
-                .await
-                .map_err(|error| {
-                    anyhow::anyhow!("failed to ack bulk JobBus job {}: {error}", bus_job.job_id)
-                })?;
-            let mut report = report;
-            report.job_bus_acknowledged = true;
-            Ok(report)
-        }
-        Err(error) => {
-            let failure_message = truncate_failure_message(&format!("{error:#}"));
-            let nack_result = job_bus
-                .nack(
-                    &leased.lease,
-                    &JobFailure {
-                        disposition: FailureDisposition::Retryable,
-                        code: "collection.bulk_ingest".to_owned(),
-                        message: failure_message,
-                    },
-                )
-                .await;
-            if let Err(nack_error) = nack_result {
-                return Err(error.context(format!(
-                    "failed to nack bulk JobBus job {}: {nack_error}",
-                    bus_job.job_id
-                )));
-            }
-            Err(error)
-        }
-    }
 }
 
 async fn ingest_collection_job_with_adapters<Repo, Uow, Storage>(
@@ -657,76 +524,8 @@ where
         size_bytes: Some(persist_report.size_bytes),
         checksum_sha256: Some(persist_report.checksum_sha256),
         reused_bronze_object: false,
-        job_bus_acknowledged: false,
         error_message: None,
         duration_ms: elapsed_millis(started_at),
-    })
-}
-
-fn collection_job_from_plan(
-    job: &BuildingHubBulkCollectionPlanJob,
-) -> anyhow::Result<CollectionJob> {
-    let spec = json!({
-        "catalog_binding_status": job.catalog_binding_status,
-        "endpoint_slug": job.endpoint_slug,
-        "source_slug": job.source_slug,
-        "source_name": job.source_name,
-        "dataset_name": job.dataset_name,
-        "base_uri": job.base_uri,
-        "terms_url": job.terms_url,
-        "operation": job.operation,
-        "provider_file_period": job.provider_file_period,
-        "provider_file_id": job.provider_file_id,
-        "category_name": job.category_name,
-        "service_name": job.service_name,
-        "service_period_label": job.service_period_label,
-        "task_group_code": job.task_group_code,
-        "task_code": job.task_code,
-    });
-    let fingerprint = Sha256::digest(serde_json::to_vec(&spec)?);
-    let request_fingerprint_sha256 = format!("{fingerprint:x}");
-    Ok(CollectionJob {
-        job_id: format!(
-            "hub-go-kr-bulk:{}:{}:{}",
-            job.operation, job.provider_file_period, job.provider_file_id
-        ),
-        scope_unit_id: format!("source:{}", job.source_slug),
-        shard_id: format!("period:{}", job.provider_file_period),
-        provider: "hub.go.kr".to_owned(),
-        endpoint: job.operation.clone(),
-        endpoint_slug: job.endpoint_slug.clone(),
-        idempotency_key: format!("hub.go.kr:{}:{}", job.operation, job.provider_file_id),
-        request_fingerprint_sha256,
-        request_fingerprint_schema_version: "foundation-platform.bulk_request_fingerprint.v1"
-            .to_owned(),
-        collection_snapshot_id: format!("hub.go.kr:{}", job.provider_file_period),
-        spec,
-    })
-}
-
-fn collection_success_from_report(
-    report: &BuildingHubBulkCollectionJobEvidence,
-    fetched_at_utc: chrono::DateTime<Utc>,
-) -> anyhow::Result<CollectionSuccess> {
-    Ok(CollectionSuccess {
-        bronze_object_key: report
-            .object_key
-            .clone()
-            .context("bulk JobBus ack requires a Bronze object key")?,
-        bronze_object_count: 1,
-        bronze_checksum_sha256: report
-            .checksum_sha256
-            .clone()
-            .context("bulk JobBus ack requires a Bronze checksum")?,
-        bronze_size_bytes: report
-            .size_bytes
-            .context("bulk JobBus ack requires a Bronze size")?,
-        source_record_count: 0,
-        request_count: 1,
-        reused_bronze_object: report.reused_bronze_object,
-        license: None,
-        srid: None,
-        fetched_at_utc,
     })
 }
 
@@ -793,7 +592,6 @@ where
         size_bytes: Some(object.size_bytes),
         checksum_sha256: Some(object.checksum_sha256.clone()),
         reused_bronze_object: true,
-        job_bus_acknowledged: false,
         error_message: None,
         duration_ms: elapsed_millis(started_at),
     }))
@@ -812,31 +610,9 @@ fn failed_collection_job_report(
         size_bytes: None,
         checksum_sha256: None,
         reused_bronze_object: false,
-        job_bus_acknowledged: false,
         error_message: Some(truncate_failure_message(&format!("{error:#}"))),
         duration_ms: elapsed_millis(started_at),
     }
-}
-
-fn mark_unacknowledged_live_reports_as_failed(
-    reports: &mut [BuildingHubBulkCollectionJobEvidence],
-    live_write: bool,
-) -> usize {
-    if !live_write {
-        return 0;
-    }
-    let mut marked = 0;
-    for report in reports {
-        if matches!(report.status.as_str(), "succeeded" | "skipped_existing")
-            && !report.job_bus_acknowledged
-        {
-            report.status = "failed".to_owned();
-            report.error_message =
-                Some("live collection succeeded without a committed PostgresJobBus ack".to_owned());
-            marked += 1;
-        }
-    }
-    marked
 }
 
 fn collection_job_to_ingest_config(
@@ -899,6 +675,18 @@ fn select_collection_jobs(
     Ok(&jobs[..end])
 }
 
+/// The jobs of `ids`' files, in the plan's order; every job without `ids` (the run's Dagster
+/// partitions name the files of `collect-building-hub-files`).
+fn only_files(
+    jobs: &[BuildingHubBulkCollectionPlanJob],
+    ids: Option<&BTreeSet<String>>,
+) -> Vec<BuildingHubBulkCollectionPlanJob> {
+    jobs.iter()
+        .filter(|job| ids.is_none_or(|ids| ids.contains(&job.provider_file_id)))
+        .cloned()
+        .collect()
+}
+
 fn parse_collection_max_in_flight(raw: Option<String>) -> anyhow::Result<usize> {
     raw.map(|value| {
         parse_positive_usize(
@@ -908,34 +696,6 @@ fn parse_collection_max_in_flight(raw: Option<String>) -> anyhow::Result<usize> 
     })
     .transpose()
     .map(|value| value.unwrap_or(4))
-}
-
-fn parse_positive_u32_env(name: &str, default: u32) -> anyhow::Result<u32> {
-    let value = crate::public_data_control_support::optional_env_value(name)?
-        .map(|raw| {
-            raw.parse::<u32>()
-                .with_context(|| format!("{name} must be a positive integer"))
-        })
-        .transpose()?
-        .unwrap_or(default);
-    if value == 0 {
-        bail!("{name} must be greater than zero");
-    }
-    Ok(value)
-}
-
-fn parse_positive_u64_env(name: &str, default: u64) -> anyhow::Result<u64> {
-    let value = crate::public_data_control_support::optional_env_value(name)?
-        .map(|raw| {
-            raw.parse::<u64>()
-                .with_context(|| format!("{name} must be a positive integer"))
-        })
-        .transpose()?
-        .unwrap_or(default);
-    if value == 0 {
-        bail!("{name} must be greater than zero");
-    }
-    Ok(value)
 }
 
 fn write_collection_evidence(

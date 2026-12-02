@@ -616,6 +616,11 @@
         "secrets": [],
         "environment": {"JOB": "building_register_titles_collect", "COLLECTION_CONFIRM_FULL_DOWNLOAD": "1"},
         "platform_files": {"ENDPOINT_CATALOG_PATH": "docs/catalog/public-source-endpoint-catalog.v1.json"},
+        "files": {
+          "command": "collect-building-hub-files",
+          "run_retries": 1,
+          "reason": "Root ADR-0623, 2026-12-03 W101e note (coordinator, replacing the JobBus): each provider file of the lane's plan is a partition of the dynamic partitions `<job>_files` of the asset `collect/<job>/files`. The lane's run at its beat runs `command` of the lane (the plan only) and adds the plan's files that are not partitions yet; AutomationCondition.on_missing() then starts one run of the new partitions (BackfillPolicy.single_run, one run per run of contiguous keys), which runs this `command` with the partitions' files in FILE_IDS and records each file as its partition with its Bronze object (key, size, checksum), at the digest of the run's files' checksums as data version (Dagster gives a run's partitions one version), so the same files start nothing downstream. A run with a failed file fails after it recorded the others, and Dagster's run retries (dagster/max_retries `run_retries`, retry_on_asset_or_op_failure) run it again once; the retry skips the files Bronze holds. A file that failed twice stays failed in the UI and alerts.py reports the run; a person materializes that partition by the lane's files job."
+        },
         "work_dirs": [],
         "write_prefixes": [
           "bronze/source=hubgokr__building_register_main/"

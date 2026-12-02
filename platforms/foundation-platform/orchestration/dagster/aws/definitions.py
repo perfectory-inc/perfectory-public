@@ -33,16 +33,23 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
   tables at their previous data version, skips them), so a failure fails the run and alerts.py's run failure alarm
   reports it (W109f);
 - each table of the Lakekeeper catalog is maintained by Iceberg's own procedures the day it changed (maintenance.py,
-  root ADR-0632).
+  root ADR-0632);
+- a lane whose contract has `files` (the HUB titles collector) runs its plan at its beat and adds the plan's provider
+  files as the dynamic partitions of `collect/<job>/files`; on_missing() starts one run of the new ones, which records
+  each file as its partition with its Bronze object, and Dagster's run retries run a failed one again (root ADR-0623,
+  2026-12-03 W101e note: the JobBus's lease and attempts are Dagster's partitions and retries).
 """
 
 import datetime
+import hashlib
+import json
 import pathlib
 import sys
 
-from dagster import (AssetCheckKey, AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey, AssetSpec,
-                     AutomationCondition, AutomationConditionSensorDefinition, DataVersion, DefaultSensorStatus,
-                     Definitions, Failure, FreshnessPolicy, MaterializeResult, PipesSubprocessClient, multi_asset,
+from dagster import (AssetCheckKey, AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey,
+                     AssetMaterialization, AssetSpec, AutomationCondition, AutomationConditionSensorDefinition,
+                     BackfillPolicy, DataVersion, DefaultSensorStatus, Definitions, DynamicPartitionsDefinition,
+                     Failure, FreshnessPolicy, MaterializeResult, PipesSubprocessClient, define_asset_job, multi_asset,
                      multi_asset_check)
 # The tag a materialization carries its data version in; every materialization has one (dagster 1.13.27 exports the
 # name from no public module).
@@ -113,6 +120,29 @@ def asset_key(job_id):
     return AssetKey(["collect", job_id])
 
 
+def files_key(job_id):
+    """The asset of the provider files of lane `job_id`, one dynamic partition per file."""
+    return AssetKey(["collect", job_id, "files"])
+
+
+def files_partitions(job_id):
+    return DynamicPartitionsDefinition(name=f"{job_id}_files")
+
+
+def output_key(job_id, lane):
+    """What a lane's readers depend on: its files' asset when it has files (they land there), else its own asset."""
+    return files_key(job_id) if "files" in lane else asset_key(job_id)
+
+
+def reported_summary(invocation):
+    """The summary a command reported with its outcome (foundation_publisher_core::pipes::outcome); None without one."""
+    for result in invocation.get_results(implicit_materializations=False):
+        entry = (result.metadata or {}).get("summary")
+        if entry is not None:
+            return entry.value
+    return None
+
+
 def table_key(table):
     namespace, name = table.split(".", 1)
     return AssetKey(["iceberg", namespace, name])
@@ -151,7 +181,7 @@ def reported_text(result, name):
     return None if value is None else str(value.value)
 
 
-def pipes_launcher(context, platform, key, done):
+def pipes_launcher(context, platform, key, done, checks=True):
     """The launcher collect_lane.collect runs a lane's command with: Dagster's PipesSubprocessClient (W119c).
 
     The command's output goes to the run's log stream as it is (the client forwards it; ECS keeps it); what it reports
@@ -161,21 +191,24 @@ def pipes_launcher(context, platform, key, done):
     client = PipesSubprocessClient(
         forward_termination=True,
         termination_timeout_seconds=platform["dagster"]["pipes"]["termination_timeout_seconds"])
-    extras = {"check_asset_key": key.to_escaped_user_string(), "ready_check": READY, "done_check": done}
+    # A step without checks (a lane's files) names none, so the command reports none.
+    extras = {"check_asset_key": key.to_escaped_user_string(), "ready_check": READY, "done_check": done} if checks else {}
 
     def launch(argv, env):
         try:
             invocation = client.run(context=context, command=argv, env=env, extras=extras)
         except DagsterPipesExecutionError as error:
             return collect_lane.Report(failed=str(error))
-        checks = {result.check_name: result for result in invocation.get_results(implicit_materializations=False)
-                  if isinstance(result, AssetCheckResult)}
+        results = invocation.get_results(implicit_materializations=False)
+        checks = {result.check_name: result for result in results if isinstance(result, AssetCheckResult)}
         ready = checks.get(READY)
         waiting = None
         if ready is not None and not ready.passed:
             waiting = reported_text(ready, "waits for") or "an input the command does not name"
-        return collect_lane.Report(outcome=reported_text(checks.get(done), "outcome"), waiting=waiting,
-                                   record=invocation)
+        # A step without checks (a lane's files) reads the outcome from the materialization the command reported.
+        said = checks.get(done) or next((result for result in results if isinstance(result, MaterializeResult)), None)
+        return collect_lane.Report(outcome=reported_text(said, "outcome"), waiting=waiting, record=invocation,
+                                   summary=reported_summary(invocation))
 
     return launch
 
@@ -212,7 +245,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     keys = lane_keys(job_id, lane, declaration or {"lanes": {}})
     key = keys[0]
     group = collect_lane.kind(job_id, lane, job_list)
-    deps = [asset_key(other) for other in collect_lane.producers(job_id, platform, job_list)] if load else []
+    lanes = platform["collect"]["lanes"]
+    deps = [output_key(other, lanes[other]) for other in collect_lane.producers(job_id, platform, job_list)] if load \
+        else []
     done = LOADED if load else COLLECTED
 
     @multi_asset(name=job_id,
@@ -276,6 +311,11 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         facts = {name: result[name] for name in ("state_read", "state_written", "seconds") if result[name] is not None}
         metadata = {"outcome": word, **facts}
         wrote = word == collect_lane.MATERIALIZES
+        if "files" in lane:
+            # The plan's files that are no partition yet become partitions; the plan changed when one did.
+            added = add_files(context.instance, job_id, (result["report"].summary or {}).get("files", []))
+            metadata["files added"] = len(added)
+            wrote = bool(added)
 
         def version(each):
             return data_version(context.instance, each, wrote, run_id)
@@ -294,6 +334,92 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Starts {job_id} by its condition (ADR-0623 §1) with its run's tags.")
     return collector, sensor
+
+
+def add_files(instance, job_id, files):
+    """Adds the files of the plan that are not partitions of lane `job_id`'s files yet, in the plan's order; returns
+    them."""
+    name = files_partitions(job_id).name
+    known = set(instance.get_dynamic_partitions(name))
+    added = [file for file in dict.fromkeys(files) if file not in known]
+    if added:
+        instance.add_dynamic_partitions(name, added)
+    return added
+
+
+def file_metadata(entry):
+    """What a file's partition records of it: its outcome and its Bronze object."""
+    return {name: entry[name] for name in ("status", "object_key", "size_bytes", "checksum_sha256")
+            if entry.get(name) is not None}
+
+
+def files_version(landed):
+    """The data version of a run's files: a digest of each file's Bronze checksum. Dagster gives every partition of a
+    run's output one version (dagster 1.13.27 execute_step._get_output_asset_events), so the same files are the same
+    version and a retry or a re-run starts nothing downstream; a run with a new file is a new one."""
+    pairs = sorted((file, entry["checksum_sha256"]) for file, entry in landed.items())
+    return DataVersion(hashlib.sha256(json.dumps(pairs).encode("utf-8")).hexdigest())
+
+
+def files_definitions(job_id, lane, platform, job_list):
+    """The files asset of lane `job_id` (one dynamic partition per provider file), its automation sensor and its job
+    (root ADR-0623, 2026-12-03 W101e note)."""
+    key = files_key(job_id)
+
+    @multi_asset(name=f"{job_id}_files", partitions_def=files_partitions(job_id),
+                 backfill_policy=BackfillPolicy.single_run(),
+                 specs=[AssetSpec(key, group_name=collect_lane.kind(job_id, lane, job_list), skippable=True,
+                                  deps=[asset_key(job_id)], kinds={"bronze"},
+                                  description=f"The provider files of {job_id}, one partition per file.",
+                                  automation_condition=AutomationCondition.on_missing().replace("handled", HANDLED),
+                                  metadata={"command": lane["files"]["command"]})])
+    def files(context):
+        import boto3
+
+        secrets = boto3.client("secretsmanager", region_name=platform["region"])
+        vendor = boto3.client("lambda", region_name=platform["region"])
+        wanted = list(context.partition_keys)
+        launch = pipes_launcher(context, platform, key, COLLECTED, checks=False)
+        try:
+            result = collect_lane.collect(job_id, context.run.run_id, secrets, vendor, context.log.info, launch,
+                                          files=wanted)
+        except (collect_lane.NotReady, collect_lane.RunFailed) as error:
+            raise Failure(f"{job_id} files: {error}") from None
+        summary = result["report"].summary or {}
+        reported = summary.get("files", {})
+        landed, failed = {}, {}
+        for file in wanted:
+            entry = reported.get(file) or {"status": "failed", "error": "the command reported nothing of the file"}
+            if entry.get("status") == "failed" or not entry.get("checksum_sha256"):
+                failed[file] = entry.get("error") or "no checksum"
+            else:
+                landed[file] = entry
+        version = files_version(landed)
+        unmeasured = (summary.get("measured") or {}).get("failed", 0)
+        if failed or unmeasured:
+            # The files that landed are recorded before the run fails, so only a failed file shows failed (its
+            # partition was planned and not materialized) and Dagster's retry runs the range again.
+            for file, entry in landed.items():
+                context.log_event(AssetMaterialization(asset_key=key, partition=file, metadata=file_metadata(entry),
+                                                       tags={DATA_VERSION_TAG: version.value}))
+            raise Failure(f"{job_id}: {len(failed)} of {len(wanted)} files failed, {unmeasured} objects unmeasured",
+                          metadata={"failed": failed, "unmeasured": unmeasured})
+        for file, entry in landed.items():
+            context.add_asset_metadata(file_metadata(entry), asset_key=key, partition_key=file)
+        # A step that ran a Pipes session yields its output (dagster 1.13.27 requires_typed_event_stream).
+        yield MaterializeResult(asset_key=key, data_version=version,
+                                metadata={"outcome": result["outcome"], "files": len(landed)})
+
+    tags = collect_lane.files_run_tags(platform, job_id, lane, job_list)
+    sensor = AutomationConditionSensorDefinition(
+        f"{job_id}_files_automation", target=[key], run_tags=tags, default_status=DefaultSensorStatus.RUNNING,
+        emit_backfills=False, minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
+        description=f"Starts the new files of {job_id} once its plan added them, with its run's tags.")
+    job = define_asset_job(f"{job_id}_files_job", selection=[key], partitions_def=files_partitions(job_id),
+                           run_tags=tags, description=(
+                               f"Materializes a file partition of {job_id} by hand with its run's tags: the one way "
+                               "to start a file that failed twice again."))
+    return files, sensor, job
 
 
 def latest_evaluations(instance):
@@ -367,13 +493,19 @@ def definitions():
     job_list = collect_lane.jobs()
     lanes = collect_lane.lanes_here(platform, job_list)
     declaration = collect_lane.lakekeeper_declaration()
-    assets, sensors, checks = [], [], []
+    assets, sensors, jobs, checks = [], [], [], []
     for job_id, lane in sorted(lanes.items()):
         asset, sensor = lane_definitions(job_id, lane, platform, job_list, declaration)
         assets.append(asset)
         sensors.append(sensor)
+        if "files" in lane:
+            files, files_sensor, files_job = files_definitions(job_id, lane, platform, job_list)
+            assets.append(files)
+            sensors.append(files_sensor)
+            jobs.append(files_job)
         checks.extend(filter(None, [contract_definitions(job_id, lane, platform, declaration)]))
-    collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors)
+    collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
+                             jobs=jobs)
     # Root ADR-0632: each Lakekeeper table a lane here materializes is maintained the day it changed.
     tables = sorted({".".join(key.path[1:]) for job_id, lane in lanes.items()
                      for key in lane_keys(job_id, lane, declaration) if key.path[0] == "iceberg"})

@@ -177,3 +177,19 @@ S 가 `silver.parcel_number_change_history` 를 Lakekeeper 로 옮기므로, 같
 파일을 내용 주소 키로 Bronze 에 담는다. 원장이 가진 판(파일 번호와 제공자 갱신일, ADR-0168)은 건너뛰므로 제 상태 파일이 없다
 (`state: ledger`). 행은 읽지 않고 handoff 도 쓰지 않는다: AWS 적재(`parcel_number_change_history_silver`)가 Bronze 객체를 읽고 모양을
 검사한다. V-World 로그인은 판 레인의 칸(`perfectory-platform/source/vworld-dataset-login`)을 함께 쓴다.
+
+**2026-12-03 덧붙임(W101e, 코디네이터 결정): 제공자 파일이 여럿인 레인은 파일을 Dagster 파티션으로 두고, JobBus 를 대신한다.**
+건축HUB 표제부 레인(`building_register_titles_collect`)은 계약의 `files` 를 가진다. 박자의 run 은 계획만 세운다(`collect-building-hub-bulk`,
+제공자 목록만 읽고 원장은 쓰지 않음). 스텝은 계획의 파일 가운데 아직 파티션이 아닌 것을 동적 파티션 `<job>_files` 에 더하고, 더한 것이
+있을 때만 레인 자산의 데이터 버전을 바꾼다. 같은 run 에서 더한 파티션은 그 run 이 구체화할 수 없다(파티션은 run 을 요청할 때 범위로
+정해진다, dagster 1.13.27 `automation_tick_evaluation_context._build_run_requests_with_backfill_policy`). 그래서 자산
+`collect/<job>/files`(`BackfillPolicy.single_run`, `AutomationCondition.on_missing()`)가 새 파티션을 연속 범위마다 run 하나로 받는다.
+그 run 은 `files.command`(`collect-building-hub-files`)에 파일 목록(`FILE_IDS`)을 주고, 명령은 계획을 다시 세워 그 파일만 Bronze 에
+담고(이미 있는 파일은 건너뜀) ZIP 구성원을 잰 뒤 파일마다 결과를 Pipes 요약으로 돌려준다. 스텝은 파일마다 Bronze 객체(키·크기·
+체크섬)를 그 파티션의 메타데이터로 적는다. 한 run 의 파티션은 데이터 버전이 하나뿐이므로(dagster 1.13.27
+`execute_step._get_output_asset_events`), 버전은 그 run 파일들의 체크섬 요약값이다. 같은 파일이면 아래가 서지 않는다. 실패한 파일이
+있으면 성공한 파일을 먼저 적고 run 을 실패시킨다. 그러면 실패한 파일만 실패로 남고, Dagster 의 run 재시도(`files.run_retries` 1,
+`retry_on_asset_or_op_failure`)가 범위를 다시 돌린다. 두 번 실패한 파일은 실패로 남고 alerts.py 가 알린다. 사람은 레인의 files job 으로
+그 파티션을 다시 돌린다. 레인 자산을 읽는 적재는 레인의 파일 자산에 기댄다(파일이 거기서 땅에 닿는다). JobBus 의 임대·시도 횟수·
+dead-letter 는 이것으로 대신하고, JobBus 의 확인 트랜잭션만 쓰던 `collection.raw_written` 사건은 소비자가 없으므로 함께 은퇴한다
+(Kafka 꺼짐, 공짱 webhook 미배포; root ADR-0636 이 사건 형식을 은퇴로 기록한다). JobBus 코드 삭제는 W123f 의 몫이다.
