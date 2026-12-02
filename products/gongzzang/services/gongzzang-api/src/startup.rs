@@ -1,6 +1,7 @@
 use std::env;
 use std::sync::Arc;
 
+use axum_client_ip::ClientIpSource;
 use deadpool_redis::{Config as RedisCfg, Runtime as RedisRt};
 use parcel_lookup::{NoOpParcelInfoLookup, ParcelInfoLookup};
 use product_identity_infrastructure::jwks_cache::JwksCache;
@@ -9,6 +10,7 @@ use sqlx::postgres::PgPoolOptions;
 
 use crate::complex_reader;
 use crate::foundation_parcel_lookup;
+use crate::http::client_address::{parse_client_ip_source, CLIENT_IP_SOURCE_ENV};
 use crate::photo_upload;
 use crate::routes;
 use foundation_platform_client::FoundationServiceAuth;
@@ -347,6 +349,33 @@ pub fn build_redis_pool_shared(
         );
     }
     Ok(pool)
+}
+
+/// The front door's client-address source (`http::client_address`).
+///
+/// Production names it explicitly: the API cannot know which proxy is in front of it, and a wrong
+/// guess either trusts a header the caller writes or keys every client on the proxy's address.
+/// Elsewhere it defaults to `ConnectInfo`, the socket peer.
+///
+/// # Errors
+///
+/// Returns a startup error when production leaves `CLIENT_IP_SOURCE` unset or it names no source.
+pub fn build_client_ip_source(is_production: bool) -> Result<ClientIpSource, StartupError> {
+    client_ip_source_from(is_production, optional_env(CLIENT_IP_SOURCE_ENV).as_deref())
+}
+
+fn client_ip_source_from(
+    is_production: bool,
+    value: Option<&str>,
+) -> Result<ClientIpSource, StartupError> {
+    match value {
+        Some(value) => parse_client_ip_source(value).map_err(production_config_error),
+        None if is_production => Err(production_config_error(format!(
+            "{CLIENT_IP_SOURCE_ENV} 미설정 — 앞문이 쓰는 주소 출처(CfConnectingIp, \
+             CloudFrontViewerAddress, RightmostXForwardedFor …)를 명시해야 한다"
+        ))),
+        None => Ok(ClientIpSource::ConnectInfo),
+    }
 }
 
 pub fn build_internal_auth_secret(is_production: bool) -> Result<Arc<str>, StartupError> {

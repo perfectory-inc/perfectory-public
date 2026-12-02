@@ -75,7 +75,7 @@
       "proxy_path_kind": "prefix",
       "proxy_path_source": "API.proxy.listingMarkerTilesPrefix",
       "proxy_path": "/api/proxy/map/v1/marker-tiles/listing",
-      "backend_route": "/map/v1/marker-tiles/listing/{z}/{x}/{y}.pbf",
+      "backend_route": "/map/v1/marker-tiles/listing/{z}/{x}/{y_pbf}",
       "methods": ["GET"],
       "auth_policy": {
         "method": "anonymous_public",
@@ -309,7 +309,7 @@
       "proxy_path_kind": "prefix",
       "proxy_path_source": "API.proxy.listingMarkerDeltasPrefix",
       "proxy_path": "/api/proxy/map/v1/marker-deltas/listing",
-      "backend_route": "/map/v1/marker-deltas/listing/{z}/{x}/{y}.pbf",
+      "backend_route": "/map/v1/marker-deltas/listing/{z}/{x}/{y_pbf}",
       "methods": ["GET"],
       "auth_policy": {
         "method": "anonymous_public",

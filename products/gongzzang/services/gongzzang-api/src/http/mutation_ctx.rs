@@ -11,6 +11,7 @@ use product_identity_infrastructure::middleware::AuthenticatedUser;
 use shared_kernel::mutation::MutationContext;
 use ulid::Ulid;
 
+use crate::http::client_address::client_address;
 use crate::http::problem::{problem, ProblemResponse};
 use crate::http::request_id::RequestId;
 
@@ -53,7 +54,7 @@ pub fn http_user_action(auth: &AuthenticatedUser, action: &str) -> MutationConte
 /// - `actor_id` = `Extension<AuthenticatedUser>` (`auth_layer` 통과 시 항상 존재)
 /// - `correlation_id` = `Extension<RequestId>` (`request_id_layer` 가 항상 set),
 ///   fallback `cor_<ULID>` (테스트 / extractor 단독 시나리오)
-/// - `client_ip` = `X-Forwarded-For` 첫 IP (production proxy `ALB`/Cloudflare 환경)
+/// - `client_ip` = 설정된 앞문 출처의 클라이언트 주소 (`http::client_address`, 속도 제한과 같은 출처)
 /// - `user_agent` = `User-Agent` header, ≤500자 trim
 #[derive(Debug, Clone)]
 #[allow(dead_code)] // 기존 핸들러 미마이그 — adoption 은 점진적 (FU 이후 핸들러부터).
@@ -62,7 +63,7 @@ pub struct MutationContextBuilder {
     pub auth: AuthenticatedUser,
     /// X-Request-Id 또는 fallback ULID — DB `correlation_id` 컬럼 source.
     pub correlation_id: String,
-    /// X-Forwarded-For 첫 IP (있으면) — DB `audit_log.ip_address` source.
+    /// 앞문 출처의 클라이언트 주소 (있으면) — DB `audit_log.ip_address` source.
     pub client_ip: Option<String>,
     /// User-Agent header ≤500자 — DB `audit_log.user_agent` source.
     pub user_agent: Option<String>,
@@ -84,18 +85,15 @@ where
 {
     type Rejection = ProblemResponse;
 
-    fn from_request_parts(
-        parts: &mut Parts,
-        _state: &S,
-    ) -> impl std::future::Future<Output = Result<Self, Self::Rejection>> + Send {
-        // Nothing to await: everything comes from the request's headers and extensions.
-        std::future::ready(Self::from_parts(parts))
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let client_ip = client_address(parts).await.map(ToString::to_string);
+        Self::from_parts(parts, client_ip)
     }
 }
 
 impl MutationContextBuilder {
     #[allow(dead_code)] // the extractor is its only caller; no handler adopts it yet.
-    fn from_parts(parts: &Parts) -> Result<Self, ProblemResponse> {
+    fn from_parts(parts: &Parts, client_ip: Option<String>) -> Result<Self, ProblemResponse> {
         let auth = parts
             .extensions
             .get::<AuthenticatedUser>()
@@ -114,7 +112,6 @@ impl MutationContextBuilder {
             .get::<RequestId>()
             .map_or_else(|| format!("cor_{}", Ulid::new()), |r| r.as_str().to_owned());
 
-        let client_ip = extract_client_ip(parts);
         let user_agent = extract_user_agent(parts);
 
         Ok(Self {
@@ -124,23 +121,6 @@ impl MutationContextBuilder {
             user_agent,
         })
     }
-}
-
-/// `X-Forwarded-For` 첫 IP 추출. `1.2.3.4, 5.6.7.8` 형태에서 `1.2.3.4` 선택.
-///
-/// **production trust boundary 주의**: ALB / Cloudflare 가 *마지막 hop* 만
-/// trusted 이라면 first IP 가 client (정상). 직접 노출 환경에서는 스푸핑 가능 —
-/// SP8 `IaC` 단계에서 trusted proxy hop count 명시 (1차 = first IP 채택).
-#[allow(dead_code)] // MutationContextBuilder 만 쓴다 — 핸들러 미마이그.
-fn extract_client_ip(parts: &Parts) -> Option<String> {
-    parts
-        .headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned)
 }
 
 /// `User-Agent` header → ≤500자 trim. 한글 / multibyte 안전 (chars iter).
@@ -240,29 +220,43 @@ mod tests {
         req.into_parts().0
     }
 
-    #[test]
-    fn extract_client_ip_picks_first_xff() {
+    /// The audit address comes from the configured front-door source, so the text a caller puts
+    /// at the left of `X-Forwarded-For` never reaches `audit_log.ip_address`.
+    #[tokio::test]
+    async fn audit_ip_ignores_a_forged_x_forwarded_for() {
         let mut headers = HeaderMap::new();
         headers.insert(
             "x-forwarded-for",
-            HeaderValue::from_static("1.2.3.4, 5.6.7.8"),
+            HeaderValue::from_static("198.51.100.66, 203.0.113.10"),
         );
-        let parts = parts_with_headers(headers);
-        assert_eq!(extract_client_ip(&parts), Some("1.2.3.4".to_owned()));
+        let mut parts = parts_with_headers(headers);
+        parts.extensions.insert(fixture_auth());
+        parts
+            .extensions
+            .insert(axum_client_ip::ClientIpSource::RightmostXForwardedFor);
+
+        let builder = MutationContextBuilder::from_request_parts(&mut parts, &())
+            .await
+            .expect("builder");
+
+        assert_eq!(builder.client_ip.as_deref(), Some("203.0.113.10"));
     }
 
-    #[test]
-    fn extract_client_ip_returns_none_when_missing() {
-        let parts = parts_with_headers(HeaderMap::new());
-        assert_eq!(extract_client_ip(&parts), None);
-    }
-
-    #[test]
-    fn extract_client_ip_returns_none_when_empty() {
+    #[tokio::test]
+    async fn audit_ip_is_none_without_the_source_header() {
         let mut headers = HeaderMap::new();
-        headers.insert("x-forwarded-for", HeaderValue::from_static(""));
-        let parts = parts_with_headers(headers);
-        assert_eq!(extract_client_ip(&parts), None);
+        headers.insert("x-forwarded-for", HeaderValue::from_static("198.51.100.66"));
+        let mut parts = parts_with_headers(headers);
+        parts.extensions.insert(fixture_auth());
+        parts
+            .extensions
+            .insert(axum_client_ip::ClientIpSource::CfConnectingIp);
+
+        let builder = MutationContextBuilder::from_request_parts(&mut parts, &())
+            .await
+            .expect("builder");
+
+        assert_eq!(builder.client_ip, None);
     }
 
     #[test]

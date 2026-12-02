@@ -1,5 +1,6 @@
 #![allow(clippy::expect_used)]
 
+use axum_client_ip::ClientIpSource;
 use product_identity_infrastructure::verifier::Verifier;
 
 use crate::photo_upload::ListingPhotoUploadConfigError;
@@ -7,7 +8,7 @@ use crate::photo_upload::ListingPhotoUploadConfigError;
 use super::{
     build_parcel_lookup_from_edge_base_url, build_photo_download_issuer_from_config_result,
     build_photo_object_verifier_from_config_result, build_photo_upload_issuer_from_config_result,
-    build_verifier, required_env, StartupError,
+    build_verifier, client_ip_source_from, required_env, StartupError,
 };
 
 #[test]
@@ -124,4 +125,28 @@ fn production_rejects_missing_listing_photo_download_r2_config() {
             if reason.contains("listing photo download")
                 && reason.contains("LISTING_PHOTO_R2_BUCKET"))
     );
+}
+
+#[test]
+fn production_requires_an_explicit_client_ip_source() {
+    let result = client_ip_source_from(true, None);
+
+    assert!(
+        matches!(result, Err(StartupError::ProductionConfig { reason }) if reason.contains("CLIENT_IP_SOURCE"))
+    );
+}
+
+#[test]
+fn non_production_defaults_the_client_ip_source_to_the_socket_peer() {
+    let source = client_ip_source_from(false, None).expect("source");
+
+    assert_eq!(source, ClientIpSource::ConnectInfo);
+}
+
+#[test]
+fn client_ip_source_names_the_front_door() {
+    let source = client_ip_source_from(true, Some("CfConnectingIp")).expect("source");
+
+    assert_eq!(source, ClientIpSource::CfConnectingIp);
+    assert!(client_ip_source_from(false, Some("LeftmostXForwardedFor")).is_err());
 }

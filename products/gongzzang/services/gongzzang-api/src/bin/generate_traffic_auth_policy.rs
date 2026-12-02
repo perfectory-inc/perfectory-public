@@ -132,86 +132,136 @@ fn load_registry(root: &Path) -> Result<Registry, String> {
 // Phase 4: Rust serving policies
 // ----------------------------------------------------------------------------
 
+/// One rate rule the generated table carries for a backend route.
+struct BackendRateLiteral<'a> {
+    key_prefix: &'a str,
+    key_strategy: &'static str,
+    limit: i64,
+    window_seconds: i64,
+    problem_type: &'a str,
+}
+
+/// Emits `BACKEND_ROUTE_POLICIES`: one row per declared backend route and method, keyed by the
+/// axum route template the API mounts, carrying that route's rate rule and required roles.
+///
+/// The API looks a request's row up by the template axum matched (`MatchedPath`), so there is one
+/// path matcher (axum's router) and one table. A public route's rate rule joins the backend route
+/// its `backend_route` names; a public route that names no backend route, a backend route with two
+/// rate rules, or a repeated method and route is an error, so the registry cannot drift silently.
 fn render_traffic_auth_policy_rs(registry: &Registry) -> Result<String, String> {
+    let mut public_routes = Vec::new();
+    for route in &registry.public_route_policies {
+        public_routes.push((
+            transform::to_axum_route_template(&route.backend_route)?,
+            route,
+        ));
+    }
+    let mut joined_public_routes = std::collections::BTreeSet::new();
+    let mut declared = std::collections::BTreeSet::new();
+
     let mut lines: Vec<String> = Vec::new();
     lines.push(RS_TRAFFIC_HEADER.trim_end_matches('\n').to_string());
     lines.push(String::new());
-    lines.push("use crate::backend_authorization::BackendRolePolicy;".to_string());
     lines.push(
-        "use crate::backend_rate_limit::{BackendRateKeyStrategy, BackendRatePolicy};".to_string(),
+        "use crate::backend_rate_limit::{BackendRateKeyStrategy, BackendRateRule};".to_string(),
     );
+    lines.push("use crate::route_policy::BackendRoutePolicy;".to_string());
     lines.push("use user_domain::entity::UserRole;".to_string());
     lines.push(String::new());
-    lines.push("pub const BACKEND_RATE_POLICIES: &[BackendRatePolicy] = &[".to_string());
-    for route in &registry.public_route_policies {
-        let path_pattern = transform::escape_double_quoted(
-            &transform::backend_policy_path_to_rust_pattern(&route.backend_route),
-        );
-        let key_prefix = transform::escape_double_quoted(&route.rate_policy.key_prefix);
-        let limit = route.rate_policy.limit;
-        let window_sec = route.rate_policy.window_seconds;
-        let problem_type = transform::escape_double_quoted(&route.rate_policy.problem_type);
-        for method_value in &route.methods {
-            let method = transform::escape_double_quoted(method_value);
-            lines.push("    BackendRatePolicy {".to_string());
-            lines.push(format!("        method: \"{method}\","));
-            lines.push(format!("        path_pattern: \"{path_pattern}\","));
-            lines.push(format!("        key_prefix: \"{key_prefix}\","));
-            lines.push("        key_strategy: BackendRateKeyStrategy::ClientIp,".to_string());
-            lines.push(format!("        limit: {limit},"));
-            lines.push(format!("        window_seconds: {window_sec},"));
-            lines.push(format!("        problem_type: \"{problem_type}\","));
-            lines.push("    },".to_string());
-        }
-    }
+    lines.push("pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[".to_string());
     for route in &registry.backend_route_policies {
-        let Some(rate_profile_id) = route.rate_profile.as_ref() else {
-            continue;
-        };
-        let rate_profile = find_rate_profile(&registry.route_rate_profiles, rate_profile_id)?;
-        let path_pattern = transform::escape_double_quoted(&route.path);
-        let key_prefix = transform::escape_double_quoted(&rate_profile.key_prefix);
-        let key_strategy = transform::key_strategy_to_rust(&rate_profile.key_strategy)?;
-        let limit = rate_profile.limit;
-        let window_sec = rate_profile.window_seconds;
-        let problem_type = transform::escape_double_quoted(&rate_profile.problem_type);
-        for method_value in &route.methods {
-            let method = transform::escape_double_quoted(method_value);
-            lines.push("    BackendRatePolicy {".to_string());
-            lines.push(format!("        method: \"{method}\","));
-            lines.push(format!("        path_pattern: \"{path_pattern}\","));
-            lines.push(format!("        key_prefix: \"{key_prefix}\","));
-            lines.push(format!("        key_strategy: {key_strategy},"));
-            lines.push(format!("        limit: {limit},"));
-            lines.push(format!("        window_seconds: {window_sec},"));
-            lines.push(format!("        problem_type: \"{problem_type}\","));
-            lines.push("    },".to_string());
-        }
-    }
-    lines.push("];".to_string());
-    lines.push(String::new());
-    lines.push("pub const BACKEND_ROLE_POLICIES: &[BackendRolePolicy] = &[".to_string());
-    for route in &registry.backend_route_policies {
-        let required_roles = route.required_roles.clone().unwrap_or_default();
-        if required_roles.is_empty() {
-            continue;
-        }
-        let path_pattern = transform::escape_double_quoted(&route.path);
-        let role_values: Result<Vec<&'static str>, String> = required_roles
+        let path = transform::to_axum_route_template(&route.path)?;
+        let public_route = public_routes
             .iter()
+            .find(|(public_path, _)| *public_path == path)
+            .map(|(_, public_route)| *public_route);
+        let rate = match (route.rate_profile.as_ref(), public_route) {
+            (Some(_), Some(public_route)) => {
+                return Err(format!(
+                    "backend route '{path}' has a rate_profile and is also public route '{}'",
+                    public_route.id
+                ))
+            }
+            (Some(profile_id), None) => {
+                let profile = find_rate_profile(&registry.route_rate_profiles, profile_id)?;
+                Some(BackendRateLiteral {
+                    key_prefix: &profile.key_prefix,
+                    key_strategy: transform::key_strategy_to_rust(&profile.key_strategy)?,
+                    limit: profile.limit,
+                    window_seconds: profile.window_seconds,
+                    problem_type: &profile.problem_type,
+                })
+            }
+            (None, Some(public_route)) => {
+                if public_route.methods != route.methods {
+                    return Err(format!(
+                        "public route '{}' methods {:?} differ from backend route '{path}' methods {:?}",
+                        public_route.id, public_route.methods, route.methods
+                    ));
+                }
+                joined_public_routes.insert(public_route.id.as_str());
+                Some(BackendRateLiteral {
+                    key_prefix: &public_route.rate_policy.key_prefix,
+                    key_strategy: "BackendRateKeyStrategy::ClientIp",
+                    limit: public_route.rate_policy.limit,
+                    window_seconds: public_route.rate_policy.window_seconds,
+                    problem_type: &public_route.rate_policy.problem_type,
+                })
+            }
+            (None, None) => None,
+        };
+        let required_roles: Result<Vec<&'static str>, String> = route
+            .required_roles
+            .iter()
+            .flatten()
             .map(|role| transform::role_to_rust(role))
             .collect();
-        let role_literal = format!("&[{}]", role_values?.join(", "));
+        let role_literal = format!("&[{}]", required_roles?.join(", "));
+        let escaped_path = transform::escape_double_quoted(&path);
         for method_value in &route.methods {
+            if !declared.insert((method_value.clone(), path.clone())) {
+                return Err(format!(
+                    "backend route {method_value} '{path}' is declared twice"
+                ));
+            }
             let method = transform::escape_double_quoted(method_value);
-            lines.push("    BackendRolePolicy {".to_string());
+            lines.push("    BackendRoutePolicy {".to_string());
             lines.push(format!("        method: \"{method}\","));
-            lines.push(format!("        path_pattern: \"{path_pattern}\","));
+            lines.push(format!("        path: \"{escaped_path}\","));
+            match &rate {
+                None => lines.push("        rate: None,".to_string()),
+                Some(rate) => {
+                    lines.push("        rate: Some(BackendRateRule {".to_string());
+                    lines.push(format!(
+                        "            key_prefix: \"{}\",",
+                        transform::escape_double_quoted(rate.key_prefix)
+                    ));
+                    lines.push(format!("            key_strategy: {},", rate.key_strategy));
+                    lines.push(format!("            limit: {},", rate.limit));
+                    lines.push(format!(
+                        "            window_seconds: {},",
+                        rate.window_seconds
+                    ));
+                    lines.push(format!(
+                        "            problem_type: \"{}\",",
+                        transform::escape_double_quoted(rate.problem_type)
+                    ));
+                    lines.push("        }),".to_string());
+                }
+            }
             lines.push(format!("        required_roles: {role_literal},"));
             lines.push("    },".to_string());
         }
     }
     lines.push("];".to_string());
+    for (_, public_route) in &public_routes {
+        if !joined_public_routes.contains(public_route.id.as_str()) {
+            return Err(format!(
+                "public route '{}' backend_route '{}' names no backend_route_policies path",
+                public_route.id, public_route.backend_route
+            ));
+        }
+    }
     Ok(join_lines(&lines))
 }
 

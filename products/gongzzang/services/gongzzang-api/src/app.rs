@@ -1,4 +1,5 @@
 use std::env;
+use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -19,8 +20,9 @@ use crate::backend_rate_limit::{
     RedisBackendRateLimiter,
 };
 use crate::listing_marker_serving::ListingMarkerServingGateway;
+use crate::route_policy::RoutePolicies;
 use crate::startup::{
-    build_complex_reader, build_internal_auth_secret, build_parcel_lookup,
+    build_client_ip_source, build_complex_reader, build_internal_auth_secret, build_parcel_lookup,
     build_photo_download_issuer, build_photo_upload_issuer, build_redis_pool_shared,
     build_verifier, connect_postgres, is_production_env, required_env, StartupError,
 };
@@ -75,12 +77,13 @@ async fn async_main() -> Result<(), StartupError> {
         } else {
             Arc::new(AllowAllBackendRateLimiter)
         };
-    let backend_rate_limit_state = BackendRateLimitState::new(
-        backend_rate_limiter,
-        traffic_auth_policy::BACKEND_RATE_POLICIES,
-    );
-    let backend_authorization_state =
-        BackendAuthorizationState::new(traffic_auth_policy::BACKEND_ROLE_POLICIES);
+    // One table from the registry, looked up by the route axum matched (route_policy.rs).
+    let route_policies = RoutePolicies::new(traffic_auth_policy::BACKEND_ROUTE_POLICIES);
+    let backend_rate_limit_state =
+        BackendRateLimitState::new(backend_rate_limiter, route_policies.clone());
+    let backend_authorization_state = BackendAuthorizationState::new(route_policies);
+    // The front door's client-address source, read by the rate limiter and the audit context.
+    let client_ip_source = build_client_ip_source(is_production)?;
 
     let jti_denylist: Option<Arc<dyn product_identity_infrastructure::jti_denylist::JtiDenylist>> =
         redis_pool_shared.as_ref().map(|pool| {
@@ -412,6 +415,7 @@ async fn async_main() -> Result<(), StartupError> {
         .merge(foundation_events_router)
         .merge(metrics_router)
         .merge(internal)
+        .layer(client_ip_source.into_extension())
         .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn(http::request_id::request_id_layer));
 
@@ -423,7 +427,11 @@ async fn async_main() -> Result<(), StartupError> {
             addr: addr.clone(),
             source,
         })?;
-    axum::serve(listener, app)
-        .await
-        .map_err(|source| StartupError::Serve { source })
+    // The socket peer is the `ConnectInfo` client-address source (http::client_address).
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .map_err(|source| StartupError::Serve { source })
 }

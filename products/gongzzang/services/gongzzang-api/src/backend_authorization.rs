@@ -1,39 +1,22 @@
-use std::sync::Arc;
-
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use product_identity_infrastructure::errors::AuthError;
 use product_identity_infrastructure::middleware::AuthenticatedUser;
-use user_domain::entity::UserRole;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BackendRolePolicy {
-    pub method: &'static str,
-    pub path_pattern: &'static str,
-    pub required_roles: &'static [UserRole],
-}
+use crate::route_policy::RoutePolicies;
 
+/// The registry's role rules, looked up by the route axum matched (`route_policy`).
 #[derive(Clone)]
 pub struct BackendAuthorizationState {
-    policies: Arc<[BackendRolePolicy]>,
+    routes: RoutePolicies,
 }
 
 impl BackendAuthorizationState {
     #[must_use]
-    pub fn new(policies: &'static [BackendRolePolicy]) -> Self {
-        Self {
-            policies: Arc::from(policies),
-        }
-    }
-
-    #[cfg(test)]
-    fn new_for_tests(policies: Vec<BackendRolePolicy>) -> Self {
-        Self {
-            policies: Arc::from(policies.into_boxed_slice()),
-        }
+    pub const fn new(routes: RoutePolicies) -> Self {
+        Self { routes }
     }
 }
 
@@ -42,17 +25,17 @@ pub async fn enforce_backend_roles(
     req: Request<Body>,
     next: Next,
 ) -> Response {
-    let Some(policy) = matching_policy(&state.policies, req.method(), req.uri().path()) else {
-        return next.run(req).await;
+    let required_roles = match state.routes.for_request(&req) {
+        Ok(policy) => policy.required_roles,
+        Err(refusal) => return refusal,
     };
-    if policy.required_roles.is_empty() {
+    if required_roles.is_empty() {
         return next.run(req).await;
     }
     let Some(auth) = req.extensions().get::<AuthenticatedUser>() else {
         return AuthError::MissingToken.into_response();
     };
-    if policy
-        .required_roles
+    if required_roles
         .iter()
         .any(|role| auth.user.roles.contains(role))
     {
@@ -60,33 +43,6 @@ pub async fn enforce_backend_roles(
     } else {
         AuthError::InsufficientRole.into_response()
     }
-}
-
-fn matching_policy<'a>(
-    policies: &'a [BackendRolePolicy],
-    method: &Method,
-    path: &str,
-) -> Option<&'a BackendRolePolicy> {
-    policies.iter().find(|policy| {
-        policy.method == method.as_str() && matches_template_path(policy.path_pattern, path)
-    })
-}
-
-fn matches_template_path(template: &str, path: &str) -> bool {
-    let template_segments: Vec<_> = template.trim_matches('/').split('/').collect();
-    let path_segments: Vec<_> = path.trim_matches('/').split('/').collect();
-    if template_segments.len() != path_segments.len() {
-        return false;
-    }
-
-    template_segments
-        .iter()
-        .zip(path_segments.iter())
-        .all(|(template_segment, path_segment)| {
-            template_segment.starts_with(':')
-                || (template_segment.starts_with('{') && template_segment.ends_with('}'))
-                || template_segment == path_segment
-        })
 }
 
 #[cfg(test)]
@@ -107,6 +63,7 @@ mod tests {
     use user_domain::entity::{User, UserKind, UserRole};
 
     use super::*;
+    use crate::route_policy::BackendRoutePolicy;
 
     async fn insert_auth(
         mut req: Request<Body>,
@@ -149,11 +106,12 @@ mod tests {
 
     #[tokio::test]
     async fn middleware_rejects_matching_route_when_required_role_missing() {
-        let state = BackendAuthorizationState::new_for_tests(vec![BackendRolePolicy {
+        let state = BackendAuthorizationState::new(RoutePolicies::new(&[BackendRoutePolicy {
             method: "POST",
-            path_pattern: "/listings",
+            path: "/listings",
+            rate: None,
             required_roles: &[UserRole::Broker],
-        }]);
+        }]));
         let app = Router::new()
             .route("/listings", post(|| async { "ok" }))
             .layer(middleware::from_fn_with_state(state, enforce_backend_roles))
