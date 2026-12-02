@@ -500,6 +500,45 @@ resource "aws_sns_topic" "alarms" {
   name = local.contract.alarms.topic
 }
 
+# Who may publish: the account's own principals (SNS's default owner statement, as the topic had it) and the AWS
+# services of contract alarms.service_publishers, only on this account's behalf (aws:SourceAccount).
+data "aws_iam_policy_document" "alarms_topic" {
+  statement {
+    sid = "TheAccountsOwnPrincipals"
+    actions = ["SNS:GetTopicAttributes", "SNS:SetTopicAttributes", "SNS:AddPermission", "SNS:RemovePermission",
+    "SNS:DeleteTopic", "SNS:Subscribe", "SNS:ListSubscriptionsByTopic", "SNS:Publish"]
+    resources = [aws_sns_topic.alarms.arn]
+    principals {
+      type        = "AWS"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceOwner"
+      values   = [local.contract.account.id]
+    }
+  }
+  statement {
+    sid       = "TheAccountsServicesTellIt"
+    actions   = ["sns:Publish"]
+    resources = [aws_sns_topic.alarms.arn]
+    principals {
+      type        = "Service"
+      identifiers = local.contract.alarms.service_publishers
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.contract.account.id]
+    }
+  }
+}
+
+resource "aws_sns_topic_policy" "alarms" {
+  arn    = aws_sns_topic.alarms.arn
+  policy = data.aws_iam_policy_document.alarms_topic.json
+}
+
 # ECS publishes a running service's CPU every minute; with no task there is no datapoint, which counts
 # as breaching. So an alarm fires when its process has had no task for the contract's window, whatever stopped it:
 # every one of that many one-minute periods (alarms.not_running), longer than a deploy's stop.

@@ -111,7 +111,18 @@ class AnOkIsSentOnlyAfterAnAlarm(unittest.TestCase):
         self.assertEqual(set(transformer["input_paths"]), {"alarm", "time"}, "metadata only on this topic")
         publish = aws_stack.statements("data.aws_iam_policy_document.alarm_ok")
         self.assertEqual([statement["actions"] for statement in publish.values()], [["sns:Publish"]])
-        self.assertNotIn("aws_sns_topic_policy", aws_stack.stack()["resource"], "the topic keeps AWS's default policy")
+        # The topic's policy is AWS's default owner statement, kept, and the contract's AWS services on this account's
+        # behalf only (alarms.service_publishers: the front door's budget, W123).
+        self.assertEqual(body("aws_sns_topic_policy.alarms")["policy"], "${data.aws_iam_policy_document.alarms_topic.json}")
+        owner, services = body("data.aws_iam_policy_document.alarms_topic")["statement"]
+        self.assertEqual(owner["condition"], [{"test": "StringEquals", "variable": "AWS:SourceOwner",
+                                               "values": ["${local.contract.account.id}"]}])
+        self.assertEqual((services["actions"], services["principals"]),
+                         (["sns:Publish"], [{"type": "Service", "identifiers": "${local.contract.alarms.service_publishers}"}]))
+        self.assertEqual(services["condition"], [{"test": "StringEquals", "variable": "aws:SourceAccount",
+                                                  "values": ["${local.contract.account.id}"]}])
+        self.assertEqual(json.loads((aws_stack.PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+                         ["alarms"]["service_publishers"], ["budgets.amazonaws.com"])
 
 
 class EveryAlwaysOnServiceIsNamedNearItsLimit(unittest.TestCase):
