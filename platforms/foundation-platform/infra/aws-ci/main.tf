@@ -26,11 +26,11 @@ locals {
 
   state_bucket = "arn:aws:s3:::${local.contract.state.bucket}"
   # What the apply role may create and change: roles and managed policies named <name>-... or under /<name>/.
-  managed_roles    = flatten([for name in local.ci.managed_names : ["arn:aws:iam::${local.account}:role/${name}-*", "arn:aws:iam::${local.account}:role/${name}/*"]])
+  managed_roles = flatten([for name in local.ci.managed_names : ["arn:aws:iam::${local.account}:role/${name}-*", "arn:aws:iam::${local.account}:role/${name}/*"]])
   # The managed roles RDS is handed for Enhanced Monitoring (<name>...-rds-monitoring), the one PassRole without a
   # service condition (apply.tf HandRdsItsMonitoringRoles).
   rds_monitoring_roles = [for name in local.ci.managed_names : "arn:aws:iam::${local.account}:role/${name}*-rds-monitoring"]
-  managed_policies = flatten([for name in local.ci.managed_names : ["arn:aws:iam::${local.account}:policy/${name}-*", "arn:aws:iam::${local.account}:policy/${name}/*"]])
+  managed_policies     = flatten([for name in local.ci.managed_names : ["arn:aws:iam::${local.account}:policy/${name}-*", "arn:aws:iam::${local.account}:policy/${name}/*"]])
   ci_identity = [
     "arn:aws:iam::${local.account}:role${local.ci.path}*",
     "arn:aws:iam::${local.account}:policy${local.ci.path}*",

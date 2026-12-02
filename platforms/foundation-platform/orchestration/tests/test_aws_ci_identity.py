@@ -55,6 +55,7 @@ SERVICES = {
     "aws_iam_policy_document": None,
     "aws_iam_": "iam",
     "aws_internet_gateway": "ec2",
+    "aws_kms_": "kms",
     "aws_lambda_": "lambda",
     "aws_nat_gateway": "ec2",
     "aws_route_table": "ec2",
@@ -435,6 +436,62 @@ class TheLakekeeperCanary(unittest.TestCase):
         self.assertIn("aws_secretsmanager_secret.r2_warehouse_credential", keep)
         self.assertIn("aws_secretsmanager_secret_policy.r2_warehouse_credential", keep)
 
+
+
+class TheEdgeRoles(unittest.TestCase):
+    """W123's move off the data host (coordinator 2026-12-02): the Cloudflare deploys' role and the CI-health alarm's
+    role, each assumed only by its own environment on main."""
+
+    def test_each_role_trusts_its_own_environment_on_main_only(self) -> None:
+        trust = body("data.aws_iam_policy_document.environment_trust", CI_STACK)
+        self.assertEqual(trust["for_each"], "${toset([local.cloudflare.environment, local.alarm.environment])}")
+        [statement] = trust["statement"]
+        subjects = [condition for condition in statement["condition"] if condition["variable"].endswith(":sub")]
+        self.assertEqual(subjects, [{"test": "StringEquals", "variable": "${local.ci.oidc.issuer}:sub",
+                                     "values": ["${local.subject}:environment:${each.key}"]}])
+        for address, key in (("aws_iam_role.cloudflare", "cloudflare"), ("aws_iam_role.alarm", "alarm")):
+            role = body(address, CI_STACK)
+            self.assertEqual((role["name"], role["path"]), (f"${{local.{key}.role}}", "${local.ci.path}"))
+            self.assertEqual(role["assume_role_policy"],
+                             f"${{data.aws_iam_policy_document.environment_trust[local.{key}.environment].json}}")
+            environment = ENVIRONMENTS[ci()[key]["environment"]]
+            self.assertEqual(environment["branch_policies"], [{"name": "main", "type": "branch"}])
+            self.assertFalse(environment["settings"]["can_admins_bypass"])
+
+    def test_the_cloudflare_role_does_what_the_front_door_s_user_did_and_no_more(self) -> None:
+        front_door = body("aws_iam_role_policy.cloudflare_front_door", CI_STACK)
+        self.assertEqual(front_door["policy"], "${file(\"${path.module}/../../${local.cloudflare.apply_policy}\")}")
+        self.assertTrue((PLATFORM / ci()["cloudflare"]["apply_policy"]).is_file())
+        statements = {each["sid"]: each for each in body("data.aws_iam_policy_document.cloudflare", CI_STACK)["statement"]}
+        self.assertEqual(statements["EncryptTheEdgeStacksState"]["actions"], ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"])
+        self.assertEqual(statements["EncryptTheEdgeStacksState"]["resources"], ["${aws_kms_key.edge_state.arn}"])
+        self.assertEqual((statements["AskTheVendorForTheSmokesReadGrant"]["actions"],
+                          statements["AskTheVendorForTheSmokesReadGrant"]["resources"]),
+                         (["lambda:InvokeFunction"], ["${local.vend_alias}"]))
+        self.assertEqual(statements["TellTheAlarmTopic"]["actions"], ["sns:Publish"])
+        self.assertEqual(set(statements), {"EncryptTheEdgeStacksState", "AskTheVendorForTheSmokesReadGrant", "TellTheAlarmTopic"})
+
+    def test_the_alarm_role_only_tells_the_alarm_topic(self) -> None:
+        [statement] = body("data.aws_iam_policy_document.alarm", CI_STACK)["statement"]
+        self.assertEqual((statement["actions"], statement["resources"]), (["sns:Publish"], ["${local.alarm_topic}"]))
+
+    def test_the_state_key_rotates_and_both_ci_roles_can_read_it_to_plan(self) -> None:
+        key = body("aws_kms_key.edge_state", CI_STACK)
+        self.assertTrue(key["enable_key_rotation"])
+        # AWS's default statement (the account's IAM decides), and the front door's user only while the contract
+        # names it (W123's re-key), only to encrypt and decrypt.
+        self.assertEqual(key["policy"], "${data.aws_iam_policy_document.edge_state_key.json}")
+        policy = body("data.aws_iam_policy_document.edge_state_key", CI_STACK)
+        [root] = policy["statement"]
+        self.assertEqual((root["actions"], root["principals"]),
+                         (["kms:*"], [{"type": "AWS", "identifiers": ["arn:aws:iam::${local.account}:root"]}]))
+        [temporary] = policy["dynamic"]["statement"][0]["content"]
+        self.assertEqual(temporary["actions"], ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"])
+        self.assertEqual(ci()["cloudflare"]["temporary_key_users"], ["perfectory-cdn-apply"])
+        [read] = [each for each in body("data.aws_iam_policy_document.plan", CI_STACK)["statement"]
+                  if each.get("sid") == "ReadWhatTheStacksManage"]
+        self.assertLessEqual({"kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListAliases",
+                              "kms:ListResourceTags"}, set(read["actions"]))
 
 if __name__ == "__main__":
     unittest.main()

@@ -59,6 +59,24 @@
       "secret_recovery_days": 7,
       "reason": "Root ADR-0633 (owner 2026-12-02; coordinator: G2 option b). The Lakekeeper canary (aws-apply.yml lakekeeper-canary, scripts/ci/lakekeeper-canary.py) needs an R2 account token, because Lakekeeper vends R2 credentials only from one (upstream storage-s3 'Cloudflare R2'); it uses the one the owner put for the dev rig, in the dev rig's slot, which infra/aws-ci adopts when the rig's state lets it go (ci.stacks.lakekeeper-dev.retired.keep). This role, trusted by main's environment only, reads that slot and nothing else, and the slot's policy lets no one else read it: the apply role may not read a secret value (infra/aws-ci apply.tf NoWorkloadData). session_minutes covers reading it at the job's start. secret_arn is the slot's (Secrets Manager adds the suffix), for the import; recovery_days 7 because it is no longer a rig to be made again under the same name."
     },
+    "cloudflare": {
+      "role": "perfectory-ci-cloudflare",
+      "environment": "cloudflare-prod",
+      "session_minutes": 60,
+      "apply_policy": "infra/cdn/apply-policy.json",
+      "state_key_alias": "alias/perfectory-edge-state",
+      "state_key_deletion_days": 30,
+      "vend_alias": "by-pnu-smoke",
+      "temporary_key_users": ["perfectory-cdn-apply"],
+      "temporary_key_users_reason": "W123's P4a, coordinator-approved 2026-12-02: the host's edge apply, still with the IAM user's key, rewrites the cdn and shape-ledger states from the pbkdf2 passphrase to this key (the passphrase as a fallback), so that user may Encrypt, Decrypt and GenerateDataKey with it until P4b moves the apply to the role. Remove this entry, and the user, then.",
+      "reason": "W123's move of the Cloudflare deploys off the data host (coordinator 2026-12-02). The workflows of GitHub environment cloudflare-prod (main only) assume this role with no stored key: it may do what the front door's IAM user perfectory-cdn-apply did (infra/cdn/apply-policy.json, the front door's CloudFront, ACM in us-east-1 and its budget, all in this account), whose key goes once the first CI apply is green; use the KMS key state_key_alias, which OpenTofu's aws_kms key provider encrypts the edge stacks' state with (shape-ledger, cdn, lakehouse-bucket; the console edge stays on the host); invoke the credential vendor through its vend_alias for the by-PNU smoke's read-only grant (the vendor's grant is its alias's, root ADR-0623 §2-2; the alias and its prefixes are the platform stack's); and tell the alarm topic when an apply fails. The key's administrators are the account's (its key policy hands the account's IAM the key), so the SSO admin decrypts a state by hand."
+    },
+    "alarm": {
+      "role": "perfectory-ci-alarm",
+      "environment": "ci-alarm",
+      "session_minutes": 60,
+      "reason": "The scheduled CI-health workflows (main-health.yml, dependency-advisories.yml; W123) of GitHub environment ci-alarm (main only) tell the platform's alarm topic, which AWS Chatbot carries to Slack, and nothing else."
+    },
     "stacks": {
       "lakekeeper-dev": {
         "dir": "infra/aws-lakekeeper",
