@@ -337,6 +337,7 @@ last_reviewed: 2026-11-07
 | 행정·내부 | 중개사무소 소속 인원 (`silver.real_estate_broker_member`) | — | — | 없음 |
 | 행정·내부 | 중개사무소 등록 (`silver.real_estate_broker_office`) | — | — | 없음 |
 | 행정·내부 | 실거래가 적재 거부 줄 (`silver.real_transaction_rejected`) | — | — | 없음 |
+| 행정·내부 | 시군구 크로스워크 (`silver.sigungu_crosswalk`) | — | — | 없음 |
 | 행정·내부 | 표준지공시지가 (`silver.standard_land_price`) | — | — | 없음 |
 | 행정·내부 | 세대별 기준일 공시가격 판 버전 (`silver.unit_official_price_versions`) | — | — | 없음 |
 

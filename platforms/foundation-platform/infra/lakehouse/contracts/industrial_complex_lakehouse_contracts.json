@@ -9444,6 +9444,90 @@
         "object_suffix_separator": null
       }
     },
+    "silver.sigungu_crosswalk": {
+      "table_name": "silver.sigungu_crosswalk",
+      "physical_format": "Parquet",
+      "serving_role": "Canonical",
+      "current_row_predicate": null,
+      "current_row_latest": null,
+      "current_rows_sql": null,
+      "row_versions": {
+        "kind": "unwritten",
+        "reason": "planned: the legal-dong pairing lane (root ADR-0635), which writes each build of the change table's 시군구 view here; until then the view is the pairing's projection file (sigungu_crosswalk.rs PROJECTION_ENV)"
+      },
+      "columns": [
+        {
+          "name": "build_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "level",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "old_code",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "new_code",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "effective_date",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "source",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "legal_dong_snapshot_date",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "legal_dong_snapshot_record",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "change_table_snapshot_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "built_at_utc",
+          "logical_type": "timestamp",
+          "required": true
+        }
+      ],
+      "partition_spec": [],
+      "sort_order": [
+        "build_id",
+        "level",
+        "old_code"
+      ],
+      "write_distribution": "hash",
+      "quality_gates": [
+        "append_only",
+        "(build_id, level, old_code, new_code) unique",
+        "level is sido or sigungu",
+        "a sido row names 2-digit codes and a sigungu row 5-digit codes",
+        "one build names one change table snapshot"
+      ],
+      "load": {
+        "unit": "object",
+        "column": "build_id",
+        "object_prefix": null,
+        "object_suffix_separator": null
+      }
+    },
     "silver.parcel_number_change_history": {
       "table_name": "silver.parcel_number_change_history",
       "physical_format": "Parquet",

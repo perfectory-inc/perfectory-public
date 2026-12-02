@@ -153,6 +153,25 @@
       ]
     },
     {
+      "id": "silver-sigungu-crosswalk",
+      "type": "silver_table",
+      "title": "시군구 크로스워크",
+      "description": "코드 변경 표의 시군구 view(루트 ADR-0145: 변경의 기록은 그 표 하나, 이것은 그 view): 지적 필지 집합이 아직 싣지 않은 통합 시도(level sido)와 그 시도에서 옛 시도로 가는 시군구 짝(level sigungu), 짝짓기 실행 한 번이 한 빌드. HUB 내보내기가 PNU 를 이 표로 짠다. 짝짓기 레인이 AWS 에서 쓴다(루트 ADR-0635); 그 전에는 짝짓기가 쓰는 투영 파일이다.",
+      "status": "contract_only",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/lakehouse/legal_dong_and_place_id.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "table_name": "silver.sigungu_crosswalk",
+      "runtime_bindings": [
+        {
+          "kind": "lakehouse_contract",
+          "value": "silver.sigungu_crosswalk"
+        }
+      ]
+    },
+    {
       "id": "silver-parcel-lineage",
       "type": "silver_table",
       "title": "필지 계보",
