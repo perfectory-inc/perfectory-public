@@ -76,6 +76,7 @@
       "asset_kind": "media_set",
       "namespace_id": "gongzzang_r2_production",
       "allowed_object_prefixes": ["media/listing-photo/"],
+      "max_object_bytes": 50000000,
       "registry_required": true
     }
   ],
