@@ -794,6 +794,14 @@ fn the_ledger_move_and_the_sale_notice_lane_commands_are_explicit() -> anyhow::R
             Command::RunIndustrialComplexNoticeSilver,
         ),
         (
+            "run-data-go-kr-file-data-silver",
+            Command::RunDataGoKrFileDataSilver,
+        ),
+        (
+            "run-registered-factory-silver",
+            Command::RunRegisteredFactorySilver,
+        ),
+        (
             "run-parcel-boundaries-silver",
             Command::RunParcelBoundariesSilver,
         ),

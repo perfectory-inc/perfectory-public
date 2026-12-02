@@ -14,13 +14,13 @@ last_reviewed: 2026-11-23
 
 | 작업 | 단위 | 하는 일 |
 |---|---|---|
-| `industrial_land_sale_notice_factoryon_collect` (하루 한 번 18:10 UTC, default_pool, 120 분) | `foundation-industrial-land-sale-notice-collect@factoryon.service` → `scripts/ops/industrial-land-sale-notice-collect.sh factoryon` | 공장설립온라인 분양 및 처분신청 공고: 목록 쪽을 새 것부터, 읽지 않은 공고의 쪽·첨부, 요청을 하나씩 쉬지 않고(사장 결정, 루트 ADR-0603 §8·2026-11-23 개정) |
-| `industrial_land_sale_notice_ilis_collect` (매시, default_pool) | `foundation-industrial-land-sale-notice-collect@ilis.service` → `scripts/ops/industrial-land-sale-notice-collect.sh ilis` | ILIS 분양공고 목록 POST 하나(바뀌었으면 그 답을 Bronze 에), 같은 목록 지문으로 읽지 않은 공고의 상세·첨부 |
-| `industrial_land_sale_notice_kicox_collect` (매시) | `…-collect@kicox.service` → `… kicox` | 한국산업단지공단 임대/분양 게시판의 목록 쪽을 새 것부터, 읽지 않은 글의 쪽·첨부 |
-| `industrial_land_sale_notice_lh_collect` (꺼짐) | `…-collect@lh.service` → `… lh` | LH 토지 공고 목록(답을 Bronze 에), 공고마다 상세·공급정보·첨부. 사장의 data.go.kr 활용신청 전에는 78 로 끝난다 |
+| `industrial_land_sale_notice_factoryon_collect` (하루 한 번 18:10 UTC, default_pool, 120 분) | AWS 레인만(`aws_jobs`, 호스트 유닛 없음) | 공장설립온라인 분양 및 처분신청 공고: 목록 쪽을 새 것부터, 읽지 않은 공고의 쪽·첨부, 요청을 하나씩 쉬지 않고(사장 결정, 루트 ADR-0603 §8·2026-11-23 개정) |
+| `industrial_land_sale_notice_ilis_collect` (매시, default_pool) | AWS 레인만(`aws_jobs`, 호스트 유닛 없음) | ILIS 분양공고 목록 POST 하나(바뀌었으면 그 답을 Bronze 에), 같은 목록 지문으로 읽지 않은 공고의 상세·첨부 |
+| `industrial_land_sale_notice_kicox_collect` (매시) | AWS 레인만(`aws_jobs`, 호스트 유닛 없음) | 한국산업단지공단 임대/분양 게시판의 목록 쪽을 새 것부터, 읽지 않은 글의 쪽·첨부 |
+| `industrial_land_sale_notice_lh_collect` (없음) | — | LH 토지 공고: 사장이 2026-11-23 보류했다(활용신청 요청 금지). 작업도 유닛도 없다. 원천 계약의 `sources.lh` 와 발행기의 `SOURCE=lh` 는 남는다. 다시 켜는 것은 `aws_jobs` 항목과 레인을 더하는 PR 이다 (root ADR-0623 덧붙임 2026-12-02) |
 | `industrial_land_sale_notice_silver` (수집이 Bronze 를 바꾸면) | AWS 레인만(`aws_jobs`, 호스트 유닛 없음) | `plan-silver-load-objects` 가 세 원천의 상세 객체 중 읽은 기록 표가 기록하지 않은 것을 받고 `load-industrial-land-sale-notice-silver`(발행기 안의 DuckDB): 새것·바뀐 첨부 색인 → 읽은 기록, 객체마다 커밋 |
 
-상태: `/var/lib/foundation-platform/industrial-land-sale-notice/`(`journal.log`, 실행마다 `runs/<원천>-<실행>/run.log`).
+상태: 레인마다 Dagster run 로그. 호스트 상태 디렉터리는 없다(수집기는 `state: table`).
 다음에 물을 공고는 매 실행 레이크하우스(`silver.industrial_land_sale_notice_fetch_attempt`)에서 계산한다. 다음 실행을 막는 상태 파일은 없다.
 
 - 매시 실행은 최근 쪽(`list.recent_pages`)과 밀린 것만 걷는다. `full_walk_hour_utc` 시(UTC)에 시작한 실행은 목록 전체를 걷는다

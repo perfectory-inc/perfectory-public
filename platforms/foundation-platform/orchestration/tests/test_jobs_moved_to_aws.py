@@ -26,6 +26,10 @@ def jobs(**enabled):
     return {"jobs": [{"id": job_id, "enabled": on} for job_id, on in enabled.items()]}
 
 
+# Off on the host in this release, their AWS lanes having passed (W101c 2026-12-02); AWS-only in the next.
+OFF_THIS_RELEASE = {"building_register_titles_collect", "legal_dong_code_changes", "vworld_parcel_edition"}
+
+
 class OnAws(unittest.TestCase):
     def test_a_lane_whose_job_is_off_here_moved_and_nothing_else_did(self):
         listed = jobs(moved=False, overlapping=True, court_auction_collect=False, other=True)
@@ -62,11 +66,16 @@ class OnAws(unittest.TestCase):
                                  "employment_insurance_workplace_collect", "pension_workplace_collect",
                                  "juso_electronic_map",
                                  # The RTMS lane, which never had a host copy.
-                                 "data_go_kr_rtms_collect"})
-        # Each is AWS-only now (`aws_jobs`, root ADR-0623 note 2026-12-02): no host unit, so a rollback is a revert.
+                                 "data_go_kr_rtms_collect",
+                                 # The overlap lanes whose AWS run passed its checks (coordinator 2026-12-02: no wait).
+                                 *OFF_THIS_RELEASE})
+        # Each is AWS-only now (`aws_jobs`, root ADR-0623 note 2026-12-02): no host unit, so a rollback is a revert. A job
+        # switched off in this release stays listed off until a release that lists it off is live (the activation
+        # refuses a release that drops an enabled job), then moves.
         listed = collect_lane.jobs()
-        self.assertEqual(moved, {job["id"] for job in listed["aws_jobs"]})
-        self.assertFalse(moved & {job["id"] for job in listed["jobs"]})
+        self.assertEqual(moved - OFF_THIS_RELEASE, {job["id"] for job in listed["aws_jobs"]})
+        self.assertFalse((moved - OFF_THIS_RELEASE) & {job["id"] for job in listed["jobs"]})
+        self.assertFalse(any(job["enabled"] for job in listed["jobs"] if job["id"] in OFF_THIS_RELEASE))
 
 
 class OnbidOnADailyBeat(unittest.TestCase):

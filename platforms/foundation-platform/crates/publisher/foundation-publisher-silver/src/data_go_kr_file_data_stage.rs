@@ -142,6 +142,18 @@ impl FileDataSource {
     }
 }
 
+/// A file entry's `silver_load`: (window days, the most objects one plan owes).
+pub(crate) fn silver_load_of(entry: &Value, slug: &str) -> anyhow::Result<(i64, usize)> {
+    let load = &entry["silver_load"];
+    let window = load["window_days"]
+        .as_i64()
+        .with_context(|| format!("{slug}'s silver_load names no window_days"))?;
+    let bound = load["max_objects"]
+        .as_u64()
+        .with_context(|| format!("{slug}'s silver_load names no max_objects"))?;
+    Ok((window, usize::try_from(bound)?))
+}
+
 fn text<'a>(value: &'a Value, what: &str) -> anyhow::Result<&'a str> {
     value
         .as_str()
@@ -173,6 +185,14 @@ impl FileEntry {
     #[must_use]
     pub fn source_slug(&self) -> String {
         format!("datagokr__{}", self.slug)
+    }
+
+    /// The file's `silver_load`: (window days, the most objects one plan owes).
+    ///
+    /// # Errors
+    /// The contract names neither for the file.
+    pub fn silver_load(&self) -> anyhow::Result<(i64, usize)> {
+        silver_load_of(&self.entry, &self.slug)
     }
 
     fn format(&self) -> anyhow::Result<&str> {

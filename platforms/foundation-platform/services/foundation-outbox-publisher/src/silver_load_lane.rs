@@ -290,66 +290,88 @@ pub(crate) fn silver_load_settings(
     Ok((window, usize::try_from(bound)?))
 }
 
-/// One lane's plan: the table whose records decide what is owed, its sources, the window and the bound.
-pub(crate) struct LanePlan<'a> {
-    pub(crate) name: &'a str,
-    pub(crate) table: &'a str,
-    pub(crate) slugs: &'a [String],
+/// One table a lane plans: the table whose records decide what is owed, its sources, the window and the bound.
+pub(crate) struct PlanSource {
+    pub(crate) table: String,
+    pub(crate) slugs: Vec<String>,
     pub(crate) window_days: i64,
     pub(crate) max_objects: usize,
-    pub(crate) work: PathBuf,
 }
 
-/// The lane's command: `load(plan dir)` after each plan, in passes until nothing is owed, then the late check and
-/// the outcome line (`<name>-passes`, `foundation-job-outcome`).
+/// One lane's plan: its tables (`PlanSource`), its work directory, and whether its load runs when nothing is owed.
+pub(crate) struct LanePlan<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) sources: Vec<PlanSource>,
+    /// One source plans into it; each of several plans into a directory of it named after its table, as the host
+    /// scripts' plan roots hold one plan per table.
+    pub(crate) work: PathBuf,
+    /// Whether the load runs once when nothing is owed: a load that also follows the code changes, which start its
+    /// lane as its new Bronze does.
+    pub(crate) always_load: bool,
+}
+
+/// The lane's command: `load(work)` after each plan, in passes until nothing is owed, then the late check and the
+/// outcome line (`<name>-passes`, `foundation-job-outcome`). The load answers whether it changed a table.
 ///
 /// # Errors
 /// As the plan and the load; a pass whose plan owes the very objects the pass before loaded (their commits did not
-/// record them); and after loading them, the objects that waited longer than the window fail the run, so a gap is
-/// seen (the host scripts' rule).
+/// record them); and after loading them, the objects that waited longer than their window fail the run, so a gap
+/// is seen (the host scripts' rule).
 pub(crate) async fn run_passes<F, Fut>(lane: &LanePlan<'_>, mut load: F) -> anyhow::Result<()>
 where
     F: FnMut(PathBuf) -> Fut,
-    Fut: Future<Output = anyhow::Result<()>>,
+    Fut: Future<Output = anyhow::Result<bool>>,
 {
-    let (mut passes, mut loaded, mut late) = (0_usize, 0_usize, 0_usize);
+    let (mut passes, mut loaded, mut late, mut changed) = (0_usize, 0_usize, 0_usize, false);
     let mut previous: Option<Vec<String>> = None;
     loop {
         clear(&lane.work)?;
-        let planned = crate::silver_load_objects::plan(&crate::silver_load_objects::PlanRequest {
-            table: lane.table,
-            slugs: lane.slugs,
-            window_days: lane.window_days,
-            max_objects: lane.max_objects,
-            output_dir: &lane.work,
-        })
-        .await?;
-        if planned.owed == 0 {
+        let (mut owed, mut keys) = (0_usize, Vec::new());
+        for source in &lane.sources {
+            let output_dir = if lane.sources.len() == 1 {
+                lane.work.clone()
+            } else {
+                lane.work.join(&source.table)
+            };
+            let planned =
+                crate::silver_load_objects::plan(&crate::silver_load_objects::PlanRequest {
+                    table: &source.table,
+                    slugs: &source.slugs,
+                    window_days: source.window_days,
+                    max_objects: source.max_objects,
+                    output_dir: &output_dir,
+                })
+                .await?;
+            owed += planned.owed;
+            late += planned.late;
+            keys.extend(planned.keys);
+        }
+        if owed == 0 {
+            if passes == 0 && lane.always_load {
+                changed |= load(lane.work.clone()).await?;
+            }
             break;
         }
         anyhow::ensure!(
-            previous.as_ref() != Some(&planned.keys),
-            "the plan owes the {} object(s) the pass before loaded: their commits did not record them, so this run stops instead of loading them again",
-            planned.owed
+            previous.as_ref() != Some(&keys),
+            "the plan owes the {owed} object(s) the pass before loaded: their commits did not record them, so this run stops instead of loading them again"
         );
-        load(lane.work.clone()).await?;
+        changed |= load(lane.work.clone()).await?;
         passes += 1;
-        loaded += planned.owed;
-        late += planned.late;
-        previous = Some(planned.keys);
+        loaded += owed;
+        previous = Some(keys);
     }
     println!(
         "{}-passes passes={passes} objects={loaded} late={late}",
         lane.name
     );
-    if passes == 0 {
+    if !changed {
         foundation_publisher_core::pipes::outcome("unchanged", None);
         return Ok(());
     }
     anyhow::ensure!(
         late == 0,
-        "{late} Bronze object(s) waited more than {} days unloaded while the table was there; they are loaded now, and this run fails so the gap is seen",
-        lane.window_days
+        "{late} Bronze object(s) waited more than their window unloaded while the table was there; they are loaded now, and this run fails so the gap is seen"
     );
     foundation_publisher_core::pipes::outcome("changed", None);
     Ok(())

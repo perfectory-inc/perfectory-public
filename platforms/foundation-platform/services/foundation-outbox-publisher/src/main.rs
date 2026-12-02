@@ -413,6 +413,8 @@ enum Command {
     ImportBronzeLedgerRows,
     RunIndustrialLandSaleNoticeSilver,
     RunIndustrialComplexNoticeSilver,
+    RunDataGoKrFileDataSilver,
+    RunRegisteredFactorySilver,
     RunParcelBoundariesSilver,
 }
 
@@ -976,6 +978,8 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunIndustrialComplexNoticeSilver => {
             Box::pin(industrial_complex_notice_silver_load::run_lane())
         }
+        Command::RunDataGoKrFileDataSilver => Box::pin(data_go_kr_file_data_silver_load::run_lane()),
+        Command::RunRegisteredFactorySilver => Box::pin(registered_factory_silver_load::run_lane()),
         Command::RunParcelBoundariesSilver => Box::pin(parcel_boundaries_silver_load::run()),
         Command::ValidateTileDerivativeR2 => {
             Box::pin(async { tile_derivative_object_storage::validate_environment() })
@@ -1344,6 +1348,8 @@ where
         Some("run-industrial-land-sale-notice-silver") => {
             Ok(Command::RunIndustrialLandSaleNoticeSilver)
         }
+        Some("run-data-go-kr-file-data-silver") => Ok(Command::RunDataGoKrFileDataSilver),
+        Some("run-registered-factory-silver") => Ok(Command::RunRegisteredFactorySilver),
         Some("run-parcel-boundaries-silver") => Ok(Command::RunParcelBoundariesSilver),
         Some("run-industrial-complex-notice-silver") => {
             Ok(Command::RunIndustrialComplexNoticeSilver)
