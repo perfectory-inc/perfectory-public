@@ -12,10 +12,16 @@
 //! was loaded into, whose last such record is an earlier snapshot, has the rows under the changed
 //! codes linked again (root ADR-0329 §3). It was the Spark job `data_go_kr_file_data.py`. The last
 //! stdout line is `data-go-kr-file-data-summary-json {json}`, the one the Spark job printed.
+//!
+//! `run-data-go-kr-file-data-silver` is the lane's one command on AWS (config/aws-platform.contract.json
+//! collect.lanes, root ADR-0635): a plan per file of the contract (`silver_load_lane::run_passes`, each file's own
+//! window and bound), this load, the late check and the outcome line, as `data-go-kr-file-data-cycle.sh` does on
+//! the host. The load runs even when no file is owed: it also follows the 법정동 code changes, which start the
+//! lane as a new edition does.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Mutex,
     time::Instant,
 };
@@ -42,10 +48,12 @@ use serde_json::{json, Value};
 use crate::{
     onbid_silver_load::{seconds, served_snapshot_id},
     public_data_control_support::required_env_value,
-    silver_load_lane::{contract, locked, TablePass},
+    silver_load_lane::{contract, locked, LanePlan, PlanSource, TablePass},
 };
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_PLAN_ROOT";
+/// The lane's work directory on AWS (collect_lane.py gives `<env_prefix>_OUTPUT_DIR`).
+const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_SILVER_OUTPUT_DIR";
 /// The relation `changes` leaves an edition's or a follow's rows to append in.
 const CHANGES: &str = "file_changes";
 
@@ -209,18 +217,53 @@ impl Run {
     }
 }
 
-/// Loads every planned file, follows the code changes, commits each table once, and prints the
-/// summary line.
+/// Loads the plans under `PLAN_ROOT` (the host's cycle) and prints the summary line.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    let started = Instant::now();
-    let plan_root = PathBuf::from(required_env_value(PLAN_ROOT_ENV)?);
+    load(Path::new(&required_env_value(PLAN_ROOT_ENV)?))
+        .await
+        .map(|_| ())
+}
+
+/// The lane's command (`silver_load_lane::run_passes`): a plan per file, load, late check, outcome line.
+///
+/// # Errors
+/// As `run_passes`.
+pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let source = FileDataSource::compiled()?;
-    let files = planned_files(&plan_dirs(&plan_root)?, &source)?;
+    let sources = source
+        .files
+        .iter()
+        .map(|file| {
+            let (window_days, max_objects) = file.silver_load()?;
+            Ok(PlanSource {
+                table: file.table(),
+                slugs: vec![file.source_slug()],
+                window_days,
+                max_objects,
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    let lane = LanePlan {
+        name: "data-go-kr-file-data-silver",
+        sources,
+        work: Path::new(&required_env_value(LANE_OUTPUT_ENV)?).join("plans"),
+        always_load: true,
+    };
+    crate::silver_load_lane::run_passes(&lane, |plan_root| async move { load(&plan_root).await })
+        .await
+}
+
+/// Loads every file the plans under `plan_root` fetched, follows the code changes, commits each table once, and
+/// prints the summary line; whether a commit was made.
+async fn load(plan_root: &Path) -> anyhow::Result<bool> {
+    let started = Instant::now();
+    let source = FileDataSource::compiled()?;
+    let files = planned_files(&plan_dirs(plan_root)?, &source)?;
     let committer = LakehouseDataCommitter::from_env().await?;
     // The catalog the environment names: the current one, or Lakekeeper with the lane's client.
     let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(
-        &plan_root,
+        plan_root,
         &LakehouseRead::from_env()?,
     )?);
     // Each place-identity input is read at its head now, once a run.
@@ -280,8 +323,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         }
     }
     let mut commits = Vec::with_capacity(passes.len());
+    let mut changed = false;
     for (table, pass) in passes {
         let commit = pass.commit(&run.committer, &stage, None).await?;
+        changed |= commit.appended;
         commits
             .push(json!({"table": table, "appended": commit.appended, "objects": commit.objects}));
     }
@@ -302,5 +347,5 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
     });
     println!("data-go-kr-file-data-summary-json {summary}");
-    Ok(())
+    Ok(changed)
 }
