@@ -106,9 +106,12 @@ class TheLanes(unittest.TestCase):
         for job in jobs:
             with self.subTest(job["id"]):
                 self.assertEqual(specs[job["id"]].started_by, "inputs")
-                # The sweep lands their Bronze; the code tables' writers place their PNUs (W109g edges).
+                # The sweep lands their Bronze; the code tables' writers place their PNUs (W109g edges). The HUB
+                # titles collector lands one HUB source beside the sweep on the same edge to the HUB source group
+                # (W109g G1(a)), so it starts them too; a lane with no new input of its own skips.
                 self.assertEqual(specs[job["id"]].producers[0], "source_sweep")
-                self.assertLessEqual(set(specs[job["id"]].producers[1:]), {"lineage_stewardship", "legal_dong_code_changes"})
+                self.assertLessEqual(set(specs[job["id"]].producers[1:]),
+                                     {"lineage_stewardship", "legal_dong_code_changes", "building_register_titles_collect"})
 
     def test_every_lane_contract_is_a_graph_edge_the_refresh_carries_out(self):
         graph = json.loads(GRAPH.read_text(encoding="utf-8"))

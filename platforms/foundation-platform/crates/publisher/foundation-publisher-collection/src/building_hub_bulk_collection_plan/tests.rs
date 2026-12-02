@@ -320,7 +320,12 @@ fn the_own_job_filter_comes_after_the_coverage_check() {
     // other endpoints' items from looking uncovered, never hides an uncovered one.
     let mut unknown = permit_item("2026-05", "OPN209912310000000006");
     unknown.task_code = "0199".to_owned();
-    let inventory = vec![inventory_item("2026-05", "OPN209912310000000004"), unknown];
+    // Every endpoint must match some provider item before coverage is judged, so the permit file is listed too.
+    let inventory = vec![
+        inventory_item("2026-05", "OPN209912310000000004"),
+        permit_item("2026-05", "OPN209912310000000005"),
+        unknown,
+    ];
     let error = compile_building_hub_bulk_collection_plan(
         OWN_JOB_CATALOG,
         &inventory,
