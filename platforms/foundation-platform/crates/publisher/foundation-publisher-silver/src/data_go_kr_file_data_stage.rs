@@ -767,10 +767,11 @@ fn field(name: &str) -> anyhow::Result<String> {
     ))
 }
 
-/// The table's current rows as `file_current` (every column of the contract), from `compared_with`:
-/// the pass's relation, the head and the rows the editions before this one in the pass added
-/// (`silver_load_pass::PassRows::current`, root ADR-0631). For a file that is one period, only the
-/// rows of the periods `file_keyed` holds.
+/// The table's current rows as `file_current` (every column of the contract).
+///
+/// They come from `compared_with`, the pass's relation: the head and the rows the editions before
+/// this one in the pass added (`silver_load_pass::PassRows::current`, root ADR-0631). For a file that
+/// is one period, only the rows of the periods `file_keyed` holds.
 ///
 /// # Errors
 /// The table keeps no versions per key, or `DuckDB` fails the read.
