@@ -27,6 +27,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
@@ -674,6 +675,36 @@ class TheRootFileDataInOverlap(unittest.TestCase):
                              ("registered-factory-cycle.sh", "registered_factory_collect")):
             text = (PLATFORM / "scripts/ops" / script).read_text(encoding="utf-8")
             self.assertIn(f"collector_state_publish {lane} ", text, script)
+
+
+class ProducersByBronze(unittest.TestCase):
+    """W121 and W101c 2026-12-02: a load lane starts after the collector lanes that land the Bronze it reads, at a
+    source group only where the slugs their edges name meet (job_specs.feeds_through, the host's own rule)."""
+
+    def test_a_load_starts_only_from_the_lanes_that_land_its_bronze(self):
+        edges = [{"id": "parcel-collection-to-source-v", "from": "parcel-collection", "to": "source-v",
+                  "relation": "schedules", "source_slugs": ["vworldkr__parcel"]},
+                 {"id": "daily-sweep-to-source-v", "from": "daily-sweep", "to": "source-v", "relation": "schedules"},
+                 {"id": "source-v-to-silver-parcels", "from": "source-v", "to": "silver-parcels", "relation": "feeds",
+                  "source_slugs": ["vworldkr__parcel"]},
+                 {"id": "source-v-to-silver-zoning", "from": "source-v", "to": "silver-zoning", "relation": "feeds",
+                  "source_slugs": ["vworldkr__zoning"]}]
+        graph = {"nodes": [{"id": "source-v", "type": "source_group"}], "edges": edges}
+        job_list = {"jobs": [], "aws_jobs": [{"id": job_id, "dagster_group": "collect", "pipeline_graph_edges": [edge]}
+                                             for job_id, edge in (("parcel_collect", edges[0]["id"]),
+                                                                  ("sweep", edges[1]["id"]),
+                                                                  ("parcels_load", edges[2]["id"]),
+                                                                  ("zoning_load", edges[3]["id"]))]}
+        platform = {"collect": {"lanes": {
+            "parcel_collect": {"handover": "none"}, "sweep": {"handover": "none"},
+            "parcels_load": {"handover": "none", "started_by": "inputs"},
+            "zoning_load": {"handover": "none", "started_by": "inputs"}}}}
+        with tempfile.TemporaryDirectory() as scratch:
+            path = pathlib.Path(scratch) / "graph.json"
+            path.write_text(json.dumps(graph), encoding="utf-8")
+            with mock.patch.object(collect_lane, "GRAPH", path):
+                self.assertEqual(collect_lane.producers("parcels_load", platform, job_list), ["parcel_collect", "sweep"])
+                self.assertEqual(collect_lane.producers("zoning_load", platform, job_list), ["sweep"])
 
 
 if __name__ == "__main__":

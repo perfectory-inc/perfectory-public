@@ -197,16 +197,23 @@ def job_tables(job_id):
 
 def producers(job_id, platform=None, job_list=None):
     """The lanes here whose jobs produce an input of lane `job_id`: the jobs whose edges end at a node one of its
-    edges starts from (job_specs.producers, the host's own answer for `started_by: inputs`)."""
+    edges starts from (job_specs.producers, the host's own answer for `started_by: inputs`), at a source group only
+    where the Bronze slugs their edges name meet (job_specs.feeds_through)."""
     platform = platform or contract()
     job_list = job_list or jobs()
     graph = json.loads(GRAPH.read_text(encoding="utf-8"))
     edges = {edge["id"]: edge for edge in graph["edges"]}
+    kinds = {node["id"]: node["type"] for node in graph["nodes"]}
     by_id = {entry["id"]: entry for entry in all_jobs(job_list)}
     inputs = {edges[e]["from"] for e in by_id[job_id]["pipeline_graph_edges"] if e in edges}
     here = lanes_here(platform, job_list)
+
+    def feeds(other):
+        shared = {edges[e]["to"] for e in by_id[other]["pipeline_graph_edges"] if e in edges} & inputs
+        return bool(shared) and _job_specs().feeds_through(by_id[other], by_id[job_id], edges, kinds, shared)
+
     return sorted(other for other in here if other != job_id and other in by_id and not started_by_inputs(here[other])
-                  and any(edges[e]["to"] in inputs for e in by_id[other]["pipeline_graph_edges"] if e in edges))
+                  and feeds(other))
 
 
 def beat(lane):

@@ -1289,6 +1289,43 @@ class FloorCycleAdapter(unittest.TestCase):
             self.assertEqual(redirected.stdout, "")
 
 
+class ProducersAtASourceGroup(unittest.TestCase):
+    """W121 and W101c 2026-12-02: a source group with more than one collector starts each load only from the
+    collectors that land the Bronze it reads; an edge that names no slugs meets any (today's behaviour)."""
+
+    @staticmethod
+    def inputs(parcel_slugs=("vworldkr__parcel",), sweep_slugs=None):
+        nodes = [{"id": "parcel-collection", "type": "serving_surface"}, {"id": "daily-sweep", "type": "serving_surface"},
+                 {"id": "source-v", "type": "source_group"},
+                 {"id": "silver-parcels", "type": "silver_table", "table_name": "silver.parcels"},
+                 {"id": "silver-zoning", "type": "silver_table", "table_name": "silver.zoning"}]
+        edges = [{"id": "parcel-collection-to-source-v", "from": "parcel-collection", "to": "source-v",
+                  "relation": "schedules"},
+                 {"id": "daily-sweep-to-source-v", "from": "daily-sweep", "to": "source-v", "relation": "schedules"},
+                 {"id": "source-v-to-silver-parcels", "from": "source-v", "to": "silver-parcels", "relation": "feeds",
+                  "source_slugs": ["vworldkr__parcel"]},
+                 {"id": "source-v-to-silver-zoning", "from": "source-v", "to": "silver-zoning", "relation": "feeds",
+                  "source_slugs": ["vworldkr__zoning"]}]
+        if parcel_slugs is not None:
+            edges[0]["source_slugs"] = list(parcel_slugs)
+        if sweep_slugs is not None:
+            edges[1]["source_slugs"] = list(sweep_slugs)
+        jobs = {"jobs": [{"id": job_id, "enabled": True, "pipeline_graph_edges": [edge]} for job_id, edge in (
+            ("parcel_collect", "parcel-collection-to-source-v"), ("sweep", "daily-sweep-to-source-v"),
+            ("parcels_load", "source-v-to-silver-parcels"), ("zoning_load", "source-v-to-silver-zoning"))]}
+        return jobs, {"nodes": nodes, "edges": edges}
+
+    def test_a_collector_that_names_its_bronze_feeds_only_the_loads_that_read_it(self):
+        feeders = job_specs.producers(*self.inputs())
+        self.assertEqual(feeders["parcels_load"], ["parcel_collect", "sweep"])
+        self.assertEqual(feeders["zoning_load"], ["sweep"], "the parcel collector lands none of the zoning files")
+
+    def test_an_edge_that_names_no_slugs_meets_any(self):
+        self.assertEqual(job_specs.producers(*self.inputs(parcel_slugs=None))["zoning_load"], ["parcel_collect", "sweep"])
+        feeders = job_specs.producers(*self.inputs(sweep_slugs=["vworldkr__zoning"]))
+        self.assertEqual((feeders["parcels_load"], feeders["zoning_load"]), (["parcel_collect"], ["sweep"]))
+
+
 if __name__ == "__main__":
     unittest.main()
 
