@@ -963,8 +963,10 @@ pub fn item_changes(
     })
 }
 
-/// `onbid_changed`: the rows of a compared table whose key is new or whose content differs from a
-/// current row of that key in `compared_with` (the table's rows the pass shows this object).
+/// `onbid_changed`: the rows of a compared table whose key is new or whose content changed.
+///
+/// A row is compared with the current rows of its key in `compared_with` (the table's rows the pass
+/// shows this object).
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.

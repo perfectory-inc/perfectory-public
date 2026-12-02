@@ -104,10 +104,11 @@ pub fn same(columns: &[&str]) -> String {
         .join(" AND ")
 }
 
-/// The query of `columns` of the current rows of `table` (the table's rows the load compares with: a
-/// pass's relation or the table at a pinned head; `None`: it has no snapshot yet, a query of no row
-/// over `staged`, which has the table's columns) among the versions `filter` holds (a predicate over
-/// the table's columns, such as one part of it).
+/// The query of `columns` of the current rows of `table` among the versions `filter` holds.
+///
+/// `table` is the table's rows the load compares with: a pass's relation or the table at a pinned
+/// head; `None` when it has no snapshot yet, a query of no row over `staged`, which has the table's
+/// columns. `filter` is a predicate over the table's columns, such as one part of it.
 ///
 /// # Errors
 /// Refuses a table that keeps no versions per key; returns a `DuckDB` failure.
@@ -138,9 +139,11 @@ pub(crate) fn current_rows_of(
         .replace("{filter}", filter))
 }
 
-/// Builds `out` from `staged`: the rows whose key is new or whose `compared` columns differ from every
-/// current row of that key in `table` (the table's rows the load compares with: a pass's relation,
-/// `silver_load_pass::PassRows::current`; `None`: it has no snapshot yet). Returns how many.
+/// Builds `out` from `staged`: the rows whose key is new or whose `compared` columns changed.
+///
+/// A row is compared with every current row of its key in `table` (the table's rows the load
+/// compares with: a pass's relation, `silver_load_pass::PassRows::current`; `None`: it has no
+/// snapshot yet). Returns how many.
 ///
 /// # Errors
 /// Refuses a table that keeps no versions per key; returns a `DuckDB` failure.
@@ -183,10 +186,11 @@ pub(crate) fn changed_of(
     Ok(u64::try_from(count)?)
 }
 
-/// Builds `out` from `staged` of an editions table: every staged row of each group (`per`) whose
-/// list is new or differs from the rows of the group's newest edition in `table` (the table's rows
-/// the load compares with: a pass's relation, `silver_load_pass::PassRows::current`; `None`: it has
-/// no snapshot yet). Returns how many.
+/// Builds `out` from `staged` of an editions table: each group whose list is new or changed.
+///
+/// Every staged row of each group (`per`) whose list differs from the rows of the group's newest
+/// edition in `table` (the table's rows the load compares with: a pass's relation,
+/// `silver_load_pass::PassRows::current`; `None`: it has no snapshot yet). Returns how many.
 ///
 /// # Errors
 /// Refuses a table that does not append editions and a group whose newest editions tie; returns a

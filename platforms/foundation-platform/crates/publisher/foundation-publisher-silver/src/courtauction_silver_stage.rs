@@ -103,11 +103,13 @@ pub const ROLES: [Role; 13] = [
 /// The read record every case document writes, last.
 const CASE_READ: (&str, Keep) = ("silver.court_auction_case_document_read", Keep::Every);
 
-/// Every table the roles write, in the order a pass commits them (root ADR-0631): each after every
-/// table a role writes before it ([`Role::tables`]), the roles' order breaking ties. A role's read
-/// record, whose records the next plan is decided from, then lands after the tables it records the
-/// object for, as it did with a commit per object: a run that dies between two commits leaves the
-/// object owed, and the next pass adds it to the tables that do not record it yet.
+/// Every table the roles write, in the order a pass commits them (root ADR-0631).
+///
+/// Each table comes after every table a role writes before it ([`Role::tables`]), the roles' order
+/// breaking ties. A role's read record, whose records the next plan is decided from, then lands
+/// after the tables it records the object for, as it did with a commit per object: a run that dies
+/// between two commits leaves the object owed, and the next pass adds it to the tables that do not
+/// record it yet.
 #[must_use]
 pub fn commit_order() -> Vec<&'static str> {
     let tables = ROLES
@@ -992,10 +994,10 @@ pub fn read_object(
         .collect()
 }
 
-/// The staging table of what `staged` appends to its table: its changed keys against the current
-/// rows of `compared_with` (`<staging>_changed`), or every row. Returns its name and how many rows.
+/// The staging table of what `staged` appends to its table; its name and how many rows.
 ///
-/// `compared_with` is the table's rows the pass shows this object (`PassRows::current`).
+/// Its changed keys against the current rows of `compared_with` (`<staging>_changed`), or every
+/// row. `compared_with` is the table's rows the pass shows this object (`PassRows::current`).
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
