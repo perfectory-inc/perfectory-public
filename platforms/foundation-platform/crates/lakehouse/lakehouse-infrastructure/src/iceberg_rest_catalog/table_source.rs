@@ -32,9 +32,11 @@ pub trait TableMetadataSource: std::fmt::Debug + Send + Sync {
         table_name: &str,
     ) -> Result<Option<serde_json::Value>, LakehouseError>;
 
-    /// The `Authorization` header the catalog's own session attaches (iceberg-catalog-rest's `OAuth2`
-    /// session: one token, cached and shared with the catalog's calls). This client's own calls (the
-    /// catalog's prefix, the ref commits iceberg-rust has no public call for) carry it.
+    /// The `Authorization` header the catalog's own session attaches.
+    ///
+    /// It is iceberg-catalog-rest's `OAuth2` session: one token, cached and shared with the catalog's
+    /// calls. This client's own calls (the catalog's prefix, the ref commits iceberg-rust has no
+    /// public call for) carry it.
     ///
     /// # Errors
     /// Returns `LakehouseError` when the session cannot authenticate or attaches nothing.

@@ -27,9 +27,11 @@ pub async fn open(properties: HashMap<String, String>) -> anyhow::Result<Arc<dyn
     Ok(open_with_session(properties).await?.0)
 }
 
-/// [`open`], and the catalog's own authentication session. The catalog authenticates with
-/// iceberg-catalog-rest's `OAuth2` manager, which takes the `token`, or the `credential` with its
-/// `oauth2-server-uri` and `scope`, from `properties` as the property-built one does.
+/// [`open`], and the catalog's own authentication session.
+///
+/// The catalog authenticates with iceberg-catalog-rest's `OAuth2` manager, which takes the `token`,
+/// or the `credential` with its `oauth2-server-uri` and `scope`, from `properties` as the
+/// property-built one does.
 ///
 /// # Errors
 /// As [`open`], and refuses a `credential` without its `oauth2-server-uri`.
@@ -60,8 +62,10 @@ pub async fn open_with_session(
     Ok((Arc::new(catalog), CatalogSession { session, uri }))
 }
 
-/// The catalog's own authentication session: its token, obtained and cached once for the catalog's
-/// calls and for the ones this repository makes itself (refs, the catalog's prefix).
+/// The catalog's own authentication session.
+///
+/// Its token is obtained and cached once, for the catalog's calls and for the ones this repository
+/// makes itself (refs, the catalog's prefix).
 #[derive(Clone, Debug)]
 pub struct CatalogSession {
     session: Arc<dyn AuthSession>,
@@ -69,8 +73,9 @@ pub struct CatalogSession {
 }
 
 impl CatalogSession {
-    /// The `Authorization` header the session attaches; `None` when it attaches none (a catalog
-    /// opened with neither a token nor a credential).
+    /// The `Authorization` header the session attaches.
+    ///
+    /// `None` when it attaches none: a catalog opened with neither a token nor a credential.
     ///
     /// # Errors
     /// Returns the session's failure to authenticate (its token endpoint's refusal).

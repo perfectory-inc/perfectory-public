@@ -50,6 +50,12 @@ impl TableMetadataSource for Recording {
             }
         })))
     }
+
+    async fn authorization(&self) -> Result<reqwest::header::HeaderValue, LakehouseError> {
+        Ok(reqwest::header::HeaderValue::from_static(
+            "Bearer fixture-session",
+        ))
+    }
 }
 
 fn platform() -> PathBuf {
