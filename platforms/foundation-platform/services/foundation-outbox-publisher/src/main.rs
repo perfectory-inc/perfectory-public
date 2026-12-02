@@ -180,6 +180,7 @@ use foundation_publisher_silver::remote_lakehouse_job;
 mod serving_source_lineage_register;
 mod shapefile_polygon_reader;
 mod staging_namespace;
+mod steward_ledger_move;
 use foundation_publisher_tiles::static_release_readdress;
 use foundation_publisher_tiles::static_release_toolchain;
 use foundation_publisher_tiles::tile_derivative_object_storage;

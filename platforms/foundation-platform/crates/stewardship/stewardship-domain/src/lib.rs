@@ -481,6 +481,9 @@ pub enum StewardshipError {
     /// The decision does not exist or needs no approval.
     #[error("{0}")]
     InvalidState(String),
+    /// The store refused the write: here the steward tables are read-only (root ADR-0635).
+    #[error("read-only: stewardship moved to AWS")]
+    ReadOnly,
     /// The store failed.
     #[error("persistence failure: {0}")]
     Persistence(String),

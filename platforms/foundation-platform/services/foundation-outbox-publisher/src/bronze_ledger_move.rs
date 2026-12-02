@@ -20,6 +20,9 @@
 //! Neither moves bytes: the objects are in R2 already, under the keys the rows name. Rows that hang off an
 //! object elsewhere (members, measurements, publications, normalization proposals) are refused on export:
 //! a source that has them needs its own move.
+//!
+//! The lineage steward tables ride the same move once, as one more export of their own
+//! (`steward_ledger_move`, root ADR-0635).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read as _, Write as _};
@@ -38,7 +41,7 @@ use crate::public_data_control_support::required_env_value;
 
 /// Where the exports live (root ADR-0626 §6-2's evidence area).
 pub(crate) const EXPORT_PREFIX: &str = "control/evidence/ledger_move/";
-const EXPORT_SUFFIX: &str = ".jsonl.gz";
+pub(crate) const EXPORT_SUFFIX: &str = ".jsonl.gz";
 const SCHEMA: &str = "foundation-platform.bronze_ledger_rows.v1";
 const SOURCES_ENV: &str = "FOUNDATION_PLATFORM_LEDGER_EXPORT_SOURCES";
 const OBJECT_ENV: &str = "FOUNDATION_PLATFORM_LEDGER_IMPORT_OBJECT";
@@ -74,7 +77,7 @@ pub(crate) fn exported_source(key: &str) -> Option<&str> {
     (is_date && !source.is_empty()).then_some(source)
 }
 
-fn gzip(lines: &[JsonValue]) -> anyhow::Result<Vec<u8>> {
+pub(crate) fn gzip(lines: &[JsonValue]) -> anyhow::Result<Vec<u8>> {
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     for line in lines {
         serde_json::to_writer(&mut encoder, line)?;
@@ -85,6 +88,15 @@ fn gzip(lines: &[JsonValue]) -> anyhow::Result<Vec<u8>> {
 
 /// The header and the rows of an export, its counts checked.
 pub(crate) fn parse_export(bytes: &[u8]) -> anyhow::Result<(JsonValue, Vec<(String, JsonValue)>)> {
+    parse_rows(bytes, SCHEMA, &TABLES)
+}
+
+/// The header and the rows of an export of `schema` over `tables`, its counts checked.
+pub(crate) fn parse_rows(
+    bytes: &[u8],
+    schema: &str,
+    tables: &[&str],
+) -> anyhow::Result<(JsonValue, Vec<(String, JsonValue)>)> {
     let mut text = String::new();
     flate2::read::GzDecoder::new(bytes)
         .read_to_string(&mut text)
@@ -92,8 +104,8 @@ pub(crate) fn parse_export(bytes: &[u8]) -> anyhow::Result<(JsonValue, Vec<(Stri
     let mut lines = text.lines();
     let header: JsonValue = serde_json::from_str(lines.next().context("an empty export")?)?;
     ensure!(
-        header["schema_version"] == SCHEMA,
-        "the export is not a {SCHEMA}"
+        header["schema_version"] == schema,
+        "the export is not a {schema}"
     );
     let mut rows = Vec::new();
     let mut counts = BTreeMap::<String, u64>::new();
@@ -102,12 +114,12 @@ pub(crate) fn parse_export(bytes: &[u8]) -> anyhow::Result<(JsonValue, Vec<(Stri
         let table = entry["table"]
             .as_str()
             .context("an export line names no table")?;
-        ensure!(TABLES.contains(&table), "an export line of {table}");
+        ensure!(tables.contains(&table), "an export line of {table}");
         ensure!(entry["row"].is_object(), "a {table} line holds no row");
         *counts.entry(table.to_owned()).or_default() += 1;
         rows.push((table.to_owned(), entry["row"].clone()));
     }
-    for table in TABLES {
+    for &table in tables {
         ensure!(
             header["rows"][table].as_u64().unwrap_or(0) == counts.get(table).copied().unwrap_or(0),
             "the header counts {} {table} rows and the export holds {}",
@@ -197,11 +209,11 @@ async fn export_lines(pool: &PgPool, slug: &str) -> anyhow::Result<Vec<(String, 
     Ok(lines)
 }
 
-/// Exports every named source that has no export yet.
+/// Exports every named source that has no export yet, then the steward tables once (`steward_ledger_move`).
 ///
 /// # Errors
 /// The configuration, the ledger or R2 cannot be read, a writer of a source is running, a source carries
-/// rows this move does not, or an export cannot be written.
+/// rows this move does not, foundation-api can still write a steward table, or an export cannot be written.
 pub async fn export() -> anyhow::Result<()> {
     let slugs: BTreeSet<String> = required_env_value(SOURCES_ENV)?
         .split(',')
@@ -265,6 +277,9 @@ pub async fn export() -> anyhow::Result<()> {
             );
             written.push(key);
         }
+    }
+    if !exported.contains(crate::steward_ledger_move::EXPORT_NAME) {
+        written.extend(crate::steward_ledger_move::export(&pool, &storage, now).await?);
     }
     pool.close().await;
     foundation_publisher_core::pipes::outcome(
@@ -388,8 +403,14 @@ pub async fn import() -> anyhow::Result<()> {
         R2ObjectStorageConfig::lakehouse_reader_from_env()
             .context("the ledger import reads the export with the lakehouse reader key")?,
     );
-    let (header, rows) = parse_export(&storage.get_object_bytes(&key).await?)?;
+    let bytes = storage.get_object_bytes(&key).await?;
     let pool = ledger_from_env().await?;
+    if exported_source(&key) == Some(crate::steward_ledger_move::EXPORT_NAME) {
+        let imported = crate::steward_ledger_move::import(&pool, &key, &bytes).await;
+        pool.close().await;
+        return imported;
+    }
+    let (header, rows) = parse_export(&bytes)?;
     let mut tx = pool.begin().await?;
     let mut imported = Imported::default();
     let mut sources = BTreeMap::<String, Uuid>::new();

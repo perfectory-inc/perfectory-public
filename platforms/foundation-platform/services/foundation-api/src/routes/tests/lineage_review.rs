@@ -384,6 +384,7 @@ async fn store_refusals_answer_with_their_own_status() -> Result<(), Box<dyn Err
             StatusCode::CONFLICT,
         ),
         (StewardshipError::ItemNotFound, StatusCode::NOT_FOUND),
+        (StewardshipError::ReadOnly, StatusCode::CONFLICT),
         (
             StewardshipError::Persistence("db down".to_owned()),
             StatusCode::INTERNAL_SERVER_ERROR,

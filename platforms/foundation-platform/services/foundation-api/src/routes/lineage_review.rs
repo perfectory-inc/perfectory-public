@@ -634,7 +634,8 @@ fn stewardship_api_error(error: StewardshipError) -> ApiError {
         | StewardshipError::ClaimedByAnother { .. }
         | StewardshipError::IdempotencyConflict
         | StewardshipError::PredecessorTaken { .. }
-        | StewardshipError::DataDecides { .. } => ApiError::Conflict(error.to_string()),
+        | StewardshipError::DataDecides { .. }
+        | StewardshipError::ReadOnly => ApiError::Conflict(error.to_string()),
         StewardshipError::SelfApproval => ApiError::Forbidden(error.to_string()),
         StewardshipError::InvalidItem(detail) | StewardshipError::Persistence(detail) => {
             ApiError::Internal(detail)
