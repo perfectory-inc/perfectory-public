@@ -415,3 +415,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     println!("courtauction-go-kr-duckdb-summary-json {summary}");
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
