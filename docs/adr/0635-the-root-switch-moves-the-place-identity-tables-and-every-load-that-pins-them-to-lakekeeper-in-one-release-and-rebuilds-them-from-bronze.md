@@ -30,6 +30,10 @@
    `handover: none`; 작업은 `aws_jobs` 로 옮기고 호스트의 유닛·드롭인·런타임 비밀 항목·상태 디렉터리를 지운다, #1834 의 꼴): 파일 데이터, 등록공장, 법원경매, 온비드, HUB 표제부, 법정동 짝짓기, 필지 경계. 레인 명령은
    `silver_load_lane::run_passes` 꼴(원장으로 계획, 판으로 적재, 늦음 검사, 결과 줄)이다. 모든 적재는 판마다 표 하나에 커밋한다(ADR-0631);
    그 지킴이의 제외 목록은 이 전환 뒤 실거래(W101c)와 지식 문서만 남는다.
+   법정동 짝짓기 레인은 `lineage_stewardship`(#1888)이다: 호스트의 약 14 단계(`lineage-stewardship-cycle.sh`, `legal_dong_pair`)를 발행기
+   명령 `run-lineage-stewardship` 하나로 옮긴다. 짝짓기 규칙(`legal_dong_code_change_pairs.py`)은 역사대로 Python 이고, 코드 위치 이미지
+   안에서 Spark 없이 하위 프로세스로 돈다(나중의 DuckDB SQL 이식 후보). 시군구 대조는 짝짓기마다 `silver.sigungu_crosswalk` 의 빌드 하나로
+   행을 쓴다(#1883; AWS 에는 호스트 파일이 없다). 레인은 이 PR 까지 멈춰 있고(`paused`) 이 PR 이 멈춤을 푼다.
 3. **필지 경계는 수집과 적재로 나뉜다**(코디네이터 2026-12-02). V-World 판 수집은 Bronze 와 판의 받아들임만 하고, 새 적재(P5, 손 단계의
    Spark 를 옮긴 엔진 포트: 받아들인 판의 SHP 를 기존 Rust 변환기로, DuckDB 로 시도 하나씩, 판마다 표 하나의 커밋)가 `silver.parcel_boundaries`
    를 쓴다. 그래프의 변은 수집에서 새 작업으로 옮긴다. 생성기의 규칙(쓰기 권한은 Silver·Gold 작업만)은 넓히지 않는다. Bronze 에서 Silver 로의
@@ -51,11 +55,15 @@
 7. **감정평가서는 그 구성 요소가 옮겨갈 때 멈춘다(사장 결정 2026-12-02, (d)).** kapanet 은 AWS 주소를 막는다(#1801/#1802). 레인의 계약에서
    `appraisal_reports` 를 끈다. 감정평가 표 셋은 이 전환과 함께 옮기고, 앞으로의 AWS 경로가 Lakekeeper 를 직접 읽는다. 호스트 레인도, 경계 객체도
    두지 않는다.
-8. **짝짓기의 운영 표.** 법정동 짝짓기의 관리 표(RDS)는 같은 내보내기/들이기로 한 번 옮긴다(코디네이터 (a)). 더니어의 관리 화면은 서비스가 옮길
-   때까지 읽기 전용이다. 시군구 대조는 선언된 표가 되어 `lineage_stewardship` 의 작업 고리가 끝난다.
+8. **짝짓기의 운영 표.** 계보 스튜어드 표 다섯(`catalog.lineage_review_item`·`lineage_review_claim`·`lineage_steward_decision`·
+   `lineage_steward_approval`·`lineage_steward_fold`)은 장부 이동의 내보내기/들이기로 RDS 에 한 번 옮긴다(코디네이터 (a), #1898). 더니어는
+   호스트에 남고, 거기서 그 표는 foundation-api 에 읽기 전용이다(코디네이터 2026-12-03 결정 A: 호스트에서만 쓰기 권한을 거두고 DB 가 막는다).
+   스튜어드 쓰기는 더니어가 AWS 로 옮겨 RDS 에 직접 쓸 때 돌아온다. 시군구 대조는 선언된 표가 되어 `lineage_stewardship` 의 작업 고리가 끝난다.
 9. **순서(병합 뒤).** CI 의 적용이 Lakekeeper 스택(표·권한·클라이언트)을 먼저, 플랫폼(레인·`ledger-import`)을 다음에 적용한다(#1822). 레인은
    입력이 바뀌면 선다: 장소 표(짝짓기, 필지 경계, 표제부)가 먼저 첫 스냅샷을 내고, 소비자(파일 데이터, 등록공장, 법원경매, 온비드)는 그 뒤에 선다.
    비교(T17)는 표마다 Basin 의 언 쪽과 다시 지은 쪽, 그다음 조정기의 드리프트 0.
+10. 결정 B(코디네이터 2026-12-02): HUB 내보내기는 수집 확인 기한(projection.max_age_days)을 묻지 않는다; 수집 자산 collect/legal_dong_code_changes 의 Dagster FreshnessPolicy.time_window(fail_window=max_age_days)가 그 몫이고 alerts.py 가 슬랙으로 알린다(#1889).
+11. 표제부 밖의 HUB 레인(전유부·전유공용면적·HUB 묶음 등)은 S 안이 아니라 S 바로 뒤 그들만의 전환으로 옮긴다; 그때까지 어디서도 돌지 않는다(호스트 host_scope collection, 12-02 실측 0/33).
 
 ## 조각(먼저 병합하는 것)
 
@@ -70,6 +78,10 @@
 | — | 원장 원천 규칙 | W121 | #1851 |
 | — | 크기 등급 xlarge, T17 의 옛 쪽 빈 곳 | W121 | #1857, #1858 |
 | — | 수집 쪽: 법원경매 인계 레인, V-World 의 Silver 쓰기 제거, 호스트 끄기 | W101c | |
+| — | 시군구 대조 계약 | W121 | #1883 |
+| — | 계보 관리 레인(짝짓기 규칙, 대조 빌드, 받아들인 판, Lakekeeper 클라이언트) | W121 | #1888 |
+| — | 스튜어드 표 이동, 호스트 읽기 전용 | W121 | #1898 |
+| — | HUB 쪽: 대조 읽기, 표제부 레인 | W101d | #1889 |
 
 ## Consequences
 
