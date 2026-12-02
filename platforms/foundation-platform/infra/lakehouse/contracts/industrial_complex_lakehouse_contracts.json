@@ -9452,8 +9452,13 @@
       "current_row_latest": null,
       "current_rows_sql": null,
       "row_versions": {
-        "kind": "unwritten",
-        "reason": "planned: the legal-dong pairing lane (root ADR-0635), which writes each build of the change table's 시군구 view here; until then the view is the pairing's projection file (sigungu_crosswalk.rs PROJECTION_ENV)"
+        "kind": "editions",
+        "edition_column": "build_id",
+        "newest_first": [
+          "built_at_utc"
+        ],
+        "per": [],
+        "read": "newest"
       },
       "columns": [
         {

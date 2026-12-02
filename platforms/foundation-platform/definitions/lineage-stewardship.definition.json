@@ -52,6 +52,7 @@
         "silver-land-transfer-history-to-silver-parcel-lineage",
         "silver-parcel-number-change-history-to-silver-parcel-lineage",
         "serving-lineage-stewardship-to-silver-parcel-lineage",
+        "reference-legal-dong-code-change-to-silver-sigungu-crosswalk",
         "silver-parcel-lineage-to-gold-lineage-review-queue-versions",
         "gold-lineage-review-queue-versions-to-serving-lineage-stewardship",
         "silver-airport-to-gold-lineage-review-queue-versions",
@@ -157,11 +158,12 @@
       "type": "silver_table",
       "title": "시군구 크로스워크",
       "description": "코드 변경 표의 시군구 view(루트 ADR-0145: 변경의 기록은 그 표 하나, 이것은 그 view): 지적 필지 집합이 아직 싣지 않은 통합 시도(level sido)와 그 시도에서 옛 시도로 가는 시군구 짝(level sigungu), 짝짓기 실행 한 번이 한 빌드. HUB 내보내기가 PNU 를 이 표로 짠다. 짝짓기 레인이 AWS 에서 쓴다(루트 ADR-0635); 그 전에는 짝짓기가 쓰는 투영 파일이다.",
-      "status": "contract_only",
+      "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/lakehouse/legal_dong_and_place_id.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_stewardship_lane.rs"
       ],
       "table_name": "silver.sigungu_crosswalk",
       "runtime_bindings": [
@@ -230,6 +232,27 @@
     }
   ],
   "dependencies": [
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-sigungu-crosswalk",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_stewardship_lane.rs",
+        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
+      ],
+      "description": "짝짓기 레인이 짝짓기마다 변경 표의 시군구 view(투영)를 빌드 하나로 쓴다(루트 ADR-0635). 같은 투영은 같은 빌드라 다시 쓰지 않는다."
+    },
+    {
+      "from": "silver-sigungu-crosswalk",
+      "to": "silver-building-register-titles",
+      "relation": "feeds",
+      "status": "planned",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "description": "HUB 내보내기는 시군구 대조를 이 표의 가장 새 빌드에서 읽는다(루트 ADR-0635, W101c 의 HUB 쪽). 그 변경이 오기 전까지는 투영 파일을 읽는다."
+    },
     {
       "from": "source-mois-standard-code",
       "to": "reference-legal-dong-code-snapshot",

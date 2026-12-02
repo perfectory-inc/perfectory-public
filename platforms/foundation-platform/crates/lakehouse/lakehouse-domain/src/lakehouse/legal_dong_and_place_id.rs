@@ -272,8 +272,12 @@ pub const SILVER_SIGUNGU_CROSSWALK: LakehouseTableContract = LakehouseTableContr
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
-    row_versions: LakehouseRowVersions::Unwritten {
-        reason: "planned: the legal-dong pairing lane (root ADR-0635), which writes each build of the change table's 시군구 view here; until then the view is the pairing's projection file (sigungu_crosswalk.rs PROJECTION_ENV)",
+    // A build is an edition: the newest is the crosswalk (root ADR-0635, `run-lineage-stewardship`).
+    row_versions: LakehouseRowVersions::Editions {
+        edition_column: "build_id",
+        newest_first: &["built_at_utc"],
+        per: &[],
+        read: LakehouseEditionRead::Newest,
     },
     columns: SILVER_SIGUNGU_CROSSWALK_COLUMNS,
     partition_spec: &[],
