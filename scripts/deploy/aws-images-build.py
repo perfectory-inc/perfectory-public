@@ -417,6 +417,8 @@ def main() -> int:
                         help="publish <out>/aws-images.json as the commit's record, once the job has attested it")
     parser.add_argument("--check-only", action="store_true",
                         help="build and check the arm64 images from the cache read-only; push, join and sign nothing")
+    parser.add_argument("--cache-read-only", action="store_true",
+                        help="read main's attested build cache and write none (any ref but main, NV-8)")
     parser.add_argument("--base", help="with --check-only: the pull request's base commit; images whose inputs the "
                         "change does not touch are main's newest release's")
     arguments = parser.parse_args()
@@ -427,6 +429,7 @@ def main() -> int:
     if platform.machine().lower() not in ("aarch64", "arm64"):
         raise SystemExit("FAIL aws-images: build on the arm64 runner; the publisher is never emulated")
     check_only = arguments.check_only
+    cache_read_only = check_only or arguments.cache_read_only
     if not check_only and not DIGEST.fullmatch(arguments.release_publisher or ""):
         raise SystemExit("FAIL aws-images: --release-publisher is not a sha256 digest")
     if not re.fullmatch(r"ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+", arguments.repository):
@@ -456,8 +459,8 @@ def main() -> int:
         else:
             _, dockerfile, context, args = publisher
             images["publisher-arm64"], measured["publisher-arm64"] = build.build_image(
-                release, "publisher-arm64", dockerfile, context, args, work, blobs, repository, check_only,
-                platform=TARGET)
+                release, "publisher-arm64", dockerfile, context, args, work, blobs, repository, cache_read_only,
+                platform=TARGET, cache_subjects=out / "buildcache.sha256")
             publisher_context = f"oci-layout://{work / 'publisher-arm64.oci'}@{images['publisher-arm64']['oci_manifest']}"
         images["code-location-arm64"], measured["code-location-arm64"] = build.build_image(
             release, "code-location-arm64", CODE_LOCATION_DOCKERFILE, ".", {}, work, blobs, platform=TARGET,
@@ -467,13 +470,13 @@ def main() -> int:
         # release that built them once takes them from there, not from Maven Central (which refused the runners on
         # 2026-11-19, scripts/ci/spark-packages.sh).
         images["maintenance-arm64"], measured["maintenance-arm64"] = build.build_image(
-            release, "maintenance-arm64", MAINTENANCE_DOCKERFILE, ".", {}, work, blobs, repository, check_only,
-            platform=TARGET)
+            release, "maintenance-arm64", MAINTENANCE_DOCKERFILE, ".", {}, work, blobs, repository, cache_read_only,
+            platform=TARGET, cache_subjects=out / "buildcache.sha256")
         if "runtime" not in reused:
             _, dockerfile, context, args = runtime
             images["runtime-arm64"], measured["runtime-arm64"] = build.build_image(
-                release, "runtime-arm64", dockerfile, context, args, work, blobs, repository, check_only,
-                platform=TARGET)
+                release, "runtime-arm64", dockerfile, context, args, work, blobs, repository, cache_read_only,
+                platform=TARGET, cache_subjects=out / "buildcache.sha256")
         dagster_reference = dagster_tag(repository)
         dagster_found = registry_digest(dagster_reference)
         dagster_built = dagster_found is None

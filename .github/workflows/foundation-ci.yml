@@ -1198,6 +1198,9 @@ jobs:
           key: spark-packages-v1-${{ runner.os }}-${{ hashFiles('platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-engine.contract.json') }}
       - name: Build the release, attest and publish nothing
         working-directory: ${{ github.workspace }}
+        env:
+          # gh: the build cache is imported only at a digest main signed (NV-8).
+          GH_TOKEN: ${{ github.token }}
         run: python3 scripts/deploy/foundation-release-build.py --out "$RUNNER_TEMP/release" --cache-ref "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release" --cache-read-only --ivy-cache "$HOME/.cache/perfectory/spark-packages"
 
   # The AWS images as a check run (scripts/ci/foundation_ci_scope.py AWS_IMAGES_JOB): on a pull request that reaches
@@ -1240,6 +1243,8 @@ jobs:
         working-directory: ${{ github.workspace }}
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          # gh: the build cache is imported only at a digest main signed (NV-8).
+          GH_TOKEN: ${{ github.token }}
         run: python3 scripts/deploy/aws-images-build.py --check-only --base "$BASE" --out "$RUNNER_TEMP/aws" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release"
 
   dagster-observe:
