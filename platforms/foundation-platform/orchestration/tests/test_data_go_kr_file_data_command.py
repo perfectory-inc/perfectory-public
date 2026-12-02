@@ -192,15 +192,16 @@ class DataGoKrFileDataCommand(unittest.TestCase):
         self.assertTrue((self.fake / "load.log").exists(), "the files that landed are loaded by the load job")
 
     def test_every_registered_job_of_this_script_ends_with_one_outcome_line(self):
-        # Root ADR-0260: a run without the line is failed. W109g split the cycle: one job runs `collect`, the other
-        # `load`, each read from its unit, and each run ends with the line exactly once.
+        # Root ADR-0260: a run without the line is failed. W109g split the cycle into `collect` and `load`; W101c moved
+        # the collection to its AWS-only job, so the host registers only `load`, read from its unit, and its run ends
+        # with the line exactly once. The `collect` branch stays for the root switch PR-B and is run by the tests above.
         programs = {}
         for spec in job_specs.load_specs():
             unit = job_specs.service_unit_text(spec.systemd_service)
             for line in unit.splitlines():
                 if line.startswith("ExecStart=") and "/scripts/ops/data-go-kr-file-data-cycle.sh " in line:
                     programs[spec.job_id] = line.split("data-go-kr-file-data-cycle.sh ", 1)[1].split()
-        self.assertEqual(sorted(programs.values()), [["collect"], ["load"]])
+        self.assertEqual(sorted(programs.values()), [["load"]])
         for job_id, args in programs.items():
             with self.subTest(job_id):
                 result = self.run_job(*args)
