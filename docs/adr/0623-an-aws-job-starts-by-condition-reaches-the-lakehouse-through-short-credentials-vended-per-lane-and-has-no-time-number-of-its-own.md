@@ -169,3 +169,11 @@ run 뒤에 새로 받은 열쇠로 한다. 시험: 유효 시간이 run 보다 �
 
 2026-12-02 (W101c, 사장·코디네이터 "바로 하라"): **호스트 사본이 없는 레인은 그 호스트 작업이 꺼진 채 한 릴리스 동안 목록에 남을 수 있다.** 릴리스 활성화는 돌던 릴리스가 켜 둔 작업을 빼는 후보를 거부하므로, 호스트 작업은 두 릴리스로 떠난다: 먼저 끄고(`enabled: false`), 그것이 산 뒤 `aws_jobs` 로 옮긴다. `handover: none` 레인과 AWS 전용 작업의 짝 검사(`scripts/catalog/declared_definitions.py` aws_jobs_checked)는 그 사이의 릴리스에서 꺼진 호스트 작업도 받는다. 켜진 호스트 작업은 여전히 거부한다(돌던 사본이 있는 레인은 호스트 사본이 없는 레인이 아니다). 처음 그렇게 간 것은 data.go.kr 파일 수집 둘(`data_go_kr_file_data_collect`, `registered_factory_collect`)이다. 키 없는 파일 받기라 할당량이 없고 지난 판 훑기도 없으며 같은 바이트는 같은 내용 주소의 객체가 되므로 빈 상태에서 시작해도 안전하다. 그래서 호스트 사본의 첫 상태를 기다리지 않고 레인을 `none` 으로 두고 호스트 작업을 끈다. 그 호스트 Silver 적재(파일 데이터 14표, 등록공장)는 계획을 호스트 원장에서 읽으므로 뿌리 전환 PR-B 가 옮길 때까지 멈춘다(일부러).
 그것이 산 뒤(같은 날) 두 작업은 `aws_jobs` 로 옮겨 가고 그 수집 유닛 둘과 드롭인·런타임 비밀 항목을 지웠다. 두 작업이 함께 쓰는 순환 스크립트(`data-go-kr-file-data-cycle.sh`, `registered-factory-cycle.sh`)의 `collect` 갈래는 뿌리 전환 PR-B 가 적재와 함께 스크립트를 지울 때까지 남는다(W121 결정).
+
+**2026-12-03 덧붙임(W101e, 코디네이터 결정, S 의 선행): 필지고유번호 변동연혁 수집기(`parcel_number_change_history`)를 AWS 레인으로.**
+S 가 `silver.parcel_number_change_history` 를 Lakekeeper 로 옮기므로, 같은 변을 먹이는 호스트 수집기도 S 안이나 그 앞에 AWS 레인이 된다.
+레인은 같은 id 의 `handover: handoff` 이다. 호스트 작업이 꺼진 동안만 돈다(S 의 전환이 끈다). `collect-vworld-parcel-number-change` 는
+30527 만 남긴 카탈로그로 목록을 받고, 계약의 두 이름 꼴(시도 zip, 표 정의서)에 맞지 않는 파일이 있으면 거부한다. 그다음 나열된 모든
+파일을 내용 주소 키로 Bronze 에 담는다. 원장이 가진 판(파일 번호와 제공자 갱신일, ADR-0168)은 건너뛰므로 제 상태 파일이 없다
+(`state: ledger`). 행은 읽지 않고 handoff 도 쓰지 않는다: AWS 적재(`parcel_number_change_history_silver`)가 Bronze 객체를 읽고 모양을
+검사한다. V-World 로그인은 판 레인의 칸(`perfectory-platform/source/vworld-dataset-login`)을 함께 쓴다.

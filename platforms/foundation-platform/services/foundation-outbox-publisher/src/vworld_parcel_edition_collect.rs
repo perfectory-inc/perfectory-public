@@ -119,10 +119,7 @@ pub async fn run() -> anyhow::Result<()> {
     );
     let storage = R2ObjectStorage::from_env()
         .context("failed to configure the lakehouse for the V-World parcel edition collection")?;
-    let provider = Subcommands {
-        exe: publisher_exe()?,
-        work,
-    };
+    let provider = Subcommands::new(work)?;
     let contract: Value = serde_json::from_str(CONTRACT_JSON)?;
     // The endpoint catalog, which the plan reads cut to the parcel dataset: the release's file (the
     // lane's platform_files), as the host's job passes it, so the binary does not compile it in.
@@ -304,13 +301,22 @@ fn publisher_exe() -> anyhow::Result<PathBuf> {
     std::env::current_exe().context("failed to resolve the outbox publisher executable")
 }
 
-/// The provider steps as this binary's commands, their files under the run's directory.
-struct Subcommands {
+/// The provider steps as this binary's commands, their files under the run's directory (the
+/// parcel number change lane runs them too, `vworld_parcel_number_change_collect`).
+pub(crate) struct Subcommands {
     exe: PathBuf,
     work: PathBuf,
 }
 
 impl Subcommands {
+    /// The steps of this binary (or `FOUNDATION_PLATFORM_OUTBOX_PUBLISHER_EXE`), under `work`.
+    pub(crate) fn new(work: PathBuf) -> anyhow::Result<Self> {
+        Ok(Self {
+            exe: publisher_exe()?,
+            work,
+        })
+    }
+
     fn path(&self, name: &str) -> PathBuf {
         self.work.join(name)
     }

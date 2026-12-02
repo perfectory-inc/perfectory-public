@@ -32,6 +32,8 @@ LANE_COMMANDS = {
     "run-industrial-complex-notice-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     # The edition's file ingest (a child process) writes config.max_in_flight files at a time.
     "collect-vworld-parcel-edition": {f"{COLLECTION}/vworld_dataset_file_ingest.rs": {"connect", "connect_concurrent"}},
+    # The same file ingest, for the 30527 files (W101e): config.max_in_flight files at a time.
+    "collect-vworld-parcel-number-change": {f"{COLLECTION}/vworld_dataset_file_ingest.rs": {"connect", "connect_concurrent"}},
     # Its ingest (config.max_in_flight jobs at a time), then its member measurement (config.concurrency objects).
     # Its pages (HTTP) and photo stores (R2) run side by side; its ledger writes go one step at a time.
     "collect-courtauction-go-kr": {f"{SERVICE}/courtauction_go_kr_collect.rs": {"connect"}},
