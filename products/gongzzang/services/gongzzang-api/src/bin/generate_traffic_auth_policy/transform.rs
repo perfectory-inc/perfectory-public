@@ -156,28 +156,40 @@ pub fn request_method_name(method: &str) -> Result<&'static str, String> {
     }
 }
 
-/// Converts a `{param}` backend path into a `:param` Rust router pattern.
+/// Spells a registry backend path as the axum route template the API mounts.
 ///
-/// Matches `Convert-BackendPolicyPathToRustPattern`.
-pub fn backend_policy_path_to_rust_pattern(path: &str) -> String {
-    let mut result = String::with_capacity(path.len());
-    let mut chars = path.chars();
-    while let Some(character) = chars.next() {
-        if character == '{' {
-            let mut name = String::new();
-            for inner in chars.by_ref() {
-                if inner == '}' {
-                    break;
-                }
-                name.push(inner);
-            }
-            result.push(':');
-            result.push_str(&name);
-        } else {
-            result.push(character);
-        }
+/// The API finds a request's policy by the template axum's router matched (`MatchedPath`), so
+/// the generated table must spell each route exactly as `app.rs` mounts it: axum 0.8 writes a
+/// parameter as `{name}`. The registry may write `:name` or `{name}`. A parameter must be a whole
+/// segment (`{y}.pbf` is not a route axum mounts here; the API mounts `{y_pbf}`).
+pub fn to_axum_route_template(path: &str) -> Result<String, String> {
+    if !path.starts_with('/') {
+        return Err(format!("backend route '{path}' must start with '/'"));
     }
-    result
+    let mut segments = Vec::new();
+    for segment in path.split('/').skip(1) {
+        let parameter = segment.strip_prefix(':').or_else(|| {
+            segment
+                .strip_prefix('{')
+                .and_then(|rest| rest.strip_suffix('}'))
+        });
+        let spelled = match parameter {
+            Some(name) if is_identifier(name) => format!("{{{name}}}"),
+            Some(_) => {
+                return Err(format!(
+                    "backend route '{path}' has a parameter segment '{segment}' that is not a whole-segment identifier"
+                ))
+            }
+            None if segment.contains(['{', '}', ':']) => {
+                return Err(format!(
+                    "backend route '{path}' mixes a parameter with literal text in segment '{segment}'"
+                ))
+            }
+            None => segment.to_string(),
+        };
+        segments.push(spelled);
+    }
+    Ok(format!("/{}", segments.join("/")))
 }
 
 /// Maps a rate key strategy to a Rust `BackendRateKeyStrategy` variant.
@@ -452,44 +464,43 @@ mod tests {
     }
 
     // ------------------------------------------------------------------
-    // backend_policy_path_to_rust_pattern — {param} -> :param routers.
+    // to_axum_route_template — registry path -> the template app.rs mounts.
     // ------------------------------------------------------------------
 
     #[test]
-    fn backend_policy_path_static_unchanged() {
+    fn axum_template_static_unchanged() {
         assert_eq!(
-            backend_policy_path_to_rust_pattern("/listings/search"),
+            to_axum_route_template("/listings/search").unwrap(),
             "/listings/search"
         );
     }
 
     #[test]
-    fn backend_policy_path_single_param() {
+    fn axum_template_colon_parameters_become_braces() {
         assert_eq!(
-            backend_policy_path_to_rust_pattern("/listings/{id}"),
-            "/listings/:id"
+            to_axum_route_template("/listings/:listing_id/photos/:photo_id").unwrap(),
+            "/listings/{listing_id}/photos/{photo_id}"
         );
     }
 
     #[test]
-    fn backend_policy_path_multiple_params() {
+    fn axum_template_brace_parameters_unchanged() {
         assert_eq!(
-            backend_policy_path_to_rust_pattern("/users/{userId}/listings/{listingId}"),
-            "/users/:userId/listings/:listingId"
+            to_axum_route_template("/map/v1/marker-tiles/listing/{z}/{x}/{y_pbf}").unwrap(),
+            "/map/v1/marker-tiles/listing/{z}/{x}/{y_pbf}"
         );
     }
 
     #[test]
-    fn backend_policy_path_param_with_underscore() {
-        assert_eq!(
-            backend_policy_path_to_rust_pattern("/a/{snake_case_name}/b"),
-            "/a/:snake_case_name/b"
-        );
+    fn axum_template_rejects_parameter_with_suffix() {
+        let error = to_axum_route_template("/tiles/{z}/{x}/{y}.pbf").unwrap_err();
+        assert!(error.contains("{y}.pbf"));
+        let error = to_axum_route_template("/tiles/:z/:x/:y.pbf").unwrap_err();
+        assert!(error.contains(":y.pbf"));
     }
 
     #[test]
-    fn backend_policy_path_unterminated_brace_consumes_rest() {
-        // No closing brace: the loop drains the iterator into the param name.
-        assert_eq!(backend_policy_path_to_rust_pattern("/a/{id"), "/a/:id");
+    fn axum_template_rejects_relative_path() {
+        assert!(to_axum_route_template("listings").is_err());
     }
 }

@@ -194,4 +194,5 @@ products/gongzzang/crates/foundation-platform-client/tests/catalog_contract_pin.
 products/gongzzang/crates/gongzzang-persistence/tests/business_verification_integration/one_place.rs:1
 products/gongzzang/crates/gongzzang-persistence/tests/listing_integration.rs:1
 products/gongzzang/crates/shared-kernel/src/pnu.rs:1
+products/gongzzang/services/gongzzang-api/src/route_policy.rs:1
 tools/xtask/src/process.rs:1

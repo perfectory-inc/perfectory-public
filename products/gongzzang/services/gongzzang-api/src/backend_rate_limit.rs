@@ -10,13 +10,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use async_trait::async_trait;
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, Method, StatusCode};
+use axum::http::request::Parts;
+use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use deadpool_redis::redis;
 use product_identity_infrastructure::middleware::AuthenticatedUser;
 
+use crate::http::client_address::client_address;
 use crate::http::problem::problem;
+use crate::route_policy::RoutePolicies;
 
 const RATE_LUA: &str = r#"
 local key = KEYS[1]
@@ -41,10 +44,9 @@ pub enum BackendRateKeyStrategy {
     SessionSub,
 }
 
+/// The rate rule the registry gives one route (`route_policy::BackendRoutePolicy::rate`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BackendRatePolicy {
-    pub method: &'static str,
-    pub path_pattern: &'static str,
+pub struct BackendRateRule {
     pub key_prefix: &'static str,
     pub key_strategy: BackendRateKeyStrategy,
     pub limit: u32,
@@ -75,30 +77,13 @@ pub trait BackendRateLimiter: Send + Sync {
 #[derive(Clone)]
 pub struct BackendRateLimitState {
     limiter: Arc<dyn BackendRateLimiter>,
-    policies: Arc<[BackendRatePolicy]>,
+    routes: RoutePolicies,
 }
 
 impl BackendRateLimitState {
     #[must_use]
-    pub fn new(
-        limiter: Arc<dyn BackendRateLimiter>,
-        policies: &'static [BackendRatePolicy],
-    ) -> Self {
-        Self {
-            limiter,
-            policies: Arc::from(policies),
-        }
-    }
-
-    #[cfg(test)]
-    fn new_for_tests(
-        limiter: Arc<dyn BackendRateLimiter>,
-        policies: Vec<BackendRatePolicy>,
-    ) -> Self {
-        Self {
-            limiter,
-            policies: Arc::from(policies.into_boxed_slice()),
-        }
+    pub fn new(limiter: Arc<dyn BackendRateLimiter>, routes: RoutePolicies) -> Self {
+        Self { limiter, routes }
     }
 }
 
@@ -172,18 +157,24 @@ pub async fn enforce_backend_rate_limit(
     req: Request<Body>,
     next: Next,
 ) -> Response {
-    let Some(policy) = matching_policy(&state.policies, req.method(), req.uri().path()) else {
+    let rule = match state.routes.for_request(&req) {
+        Ok(policy) => policy.rate,
+        Err(refusal) => return refusal.into_response(),
+    };
+    let Some(rule) = rule else {
         return next.run(req).await;
     };
-    let key = resolve_rate_key(policy, &req);
+    let (mut parts, body) = req.into_parts();
+    let key = resolve_rate_key(&rule, &mut parts).await;
+    let req = Request::from_parts(parts, body);
     match state
         .limiter
-        .check(&key, policy.limit, policy.window_seconds)
+        .check(&key, rule.limit, rule.window_seconds)
         .await
     {
         Ok(decision) if decision.allowed => next.run(req).await,
         Ok(_) => problem(
-            policy.problem_type,
+            rule.problem_type,
             "요청이 너무 많아요",
             StatusCode::TOO_MANY_REQUESTS,
             Some("잠시 후 다시 시도해 주세요.".to_owned()),
@@ -202,53 +193,19 @@ pub async fn enforce_backend_rate_limit(
     }
 }
 
-fn matching_policy<'a>(
-    policies: &'a [BackendRatePolicy],
-    method: &Method,
-    path: &str,
-) -> Option<&'a BackendRatePolicy> {
-    policies.iter().find(|policy| {
-        policy.method == method.as_str() && matches_template_path(policy.path_pattern, path)
-    })
-}
-
-fn matches_template_path(template: &str, path: &str) -> bool {
-    let template_segments: Vec<_> = template.trim_matches('/').split('/').collect();
-    let path_segments: Vec<_> = path.trim_matches('/').split('/').collect();
-    if template_segments.len() != path_segments.len() {
-        return false;
+/// The limit key: the session subject, or the client address from the configured source
+/// (`http::client_address`). A request without that address shares the `unknown` key, so a
+/// missing header limits sooner instead of opening a new budget.
+async fn resolve_rate_key(rule: &BackendRateRule, parts: &mut Parts) -> String {
+    if rule.key_strategy == BackendRateKeyStrategy::SessionSub {
+        if let Some(auth) = parts.extensions.get::<AuthenticatedUser>() {
+            return format!("{}:{}", rule.key_prefix, auth.claims.sub);
+        }
     }
-
-    template_segments
-        .iter()
-        .zip(path_segments.iter())
-        .all(|(template_segment, path_segment)| {
-            template_segment.starts_with(':')
-                || (template_segment.starts_with('{') && template_segment.ends_with('}'))
-                || template_segment == path_segment
-        })
-}
-
-fn resolve_rate_key(policy: &BackendRatePolicy, req: &Request<Body>) -> String {
-    let subject = match policy.key_strategy {
-        BackendRateKeyStrategy::ClientIp => client_ip(req.headers()),
-        BackendRateKeyStrategy::SessionSub => req
-            .extensions()
-            .get::<AuthenticatedUser>()
-            .map_or_else(|| client_ip(req.headers()), |auth| auth.claims.sub.clone()),
-    };
-    format!("{}:{subject}", policy.key_prefix)
-}
-
-fn client_ip(headers: &HeaderMap) -> String {
-    headers
-        .get("x-forwarded-for")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split(',').next())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or("unknown")
-        .to_owned()
+    let subject = client_address(parts)
+        .await
+        .map_or_else(|| "unknown".to_owned(), |ip| ip.to_string());
+    format!("{}:{subject}", rule.key_prefix)
 }
 
 #[cfg(test)]
@@ -317,6 +274,7 @@ mod tests {
     use axum::response::Response;
     use axum::routing::get;
     use axum::Router;
+    use axum_client_ip::ClientIpSource;
     use chrono::Utc;
     use shared_kernel::email::Email;
     use shared_kernel::id::Id;
@@ -324,6 +282,7 @@ mod tests {
     use user_domain::entity::{User, UserKind};
 
     use super::*;
+    use crate::route_policy::{BackendRoutePolicy, RoutePolicies};
     use product_identity_infrastructure::claims::{Audience, Claims};
     use product_identity_infrastructure::middleware::AuthenticatedUser;
 
@@ -356,79 +315,148 @@ mod tests {
         AuthenticatedUser { user, claims }
     }
 
+    const fn rate_policy(
+        path: &'static str,
+        key_prefix: &'static str,
+        key_strategy: BackendRateKeyStrategy,
+        limit: u32,
+    ) -> BackendRoutePolicy {
+        BackendRoutePolicy {
+            method: "GET",
+            path,
+            rate: Some(BackendRateRule {
+                key_prefix,
+                key_strategy,
+                limit,
+                window_seconds: 60,
+                problem_type: "backend/too-many-requests",
+            }),
+            required_roles: &[],
+        }
+    }
+
+    /// A listing route limited to one request per client address, behind `source`.
+    fn limited_listing_app(
+        limiter: Arc<InMemoryBackendRateLimiter>,
+        source: ClientIpSource,
+    ) -> Router {
+        let routes = RoutePolicies::new(&[rate_policy(
+            "/listings/{id}",
+            "test:read",
+            BackendRateKeyStrategy::ClientIp,
+            1,
+        )]);
+        Router::new()
+            .route("/listings/{id}", get(|| async { "ok" }))
+            .layer(middleware::from_fn_with_state(
+                BackendRateLimitState::new(limiter, routes),
+                enforce_backend_rate_limit,
+            ))
+            .layer(source.into_extension())
+    }
+
+    async fn get_listing(app: &Router, headers: &[(&str, &str)]) -> Response {
+        let mut request = Request::builder().uri("/listings/listing_1");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        app.clone()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
     #[tokio::test]
     async fn middleware_rejects_registered_route_after_policy_limit() {
         let limiter = Arc::new(InMemoryBackendRateLimiter::default());
-        let state = BackendRateLimitState::new_for_tests(
-            limiter,
-            vec![BackendRatePolicy {
-                method: "GET",
-                path_pattern: "/listings/{id}",
-                key_prefix: "test:read",
-                key_strategy: BackendRateKeyStrategy::ClientIp,
-                limit: 1,
-                window_seconds: 60,
-                problem_type: "backend/too-many-requests",
-            }],
-        );
-        let app = Router::new()
-            .route("/listings/{id}", get(|| async { "ok" }))
-            .layer(middleware::from_fn_with_state(
-                state,
-                enforce_backend_rate_limit,
-            ));
+        let app = limited_listing_app(limiter, ClientIpSource::RightmostXForwardedFor);
+        let client = [("x-forwarded-for", "203.0.113.10")];
 
-        let first = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .uri("/listings/listing_1")
-                    .header("x-forwarded-for", "203.0.113.10")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(first.status(), StatusCode::OK);
-
-        let second = app
-            .oneshot(
-                Request::builder()
-                    .uri("/listings/listing_1")
-                    .header("x-forwarded-for", "203.0.113.10")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        assert_eq!(get_listing(&app, &client).await.status(), StatusCode::OK);
+        let second = get_listing(&app, &client).await;
         assert_eq!(second.status(), StatusCode::TOO_MANY_REQUESTS);
         let body =
             String::from_utf8(to_bytes(second.into_body(), 1024).await.unwrap().to_vec()).unwrap();
         assert!(body.contains("https://gongzzang.com/errors/backend/too-many-requests"));
     }
 
+    /// Regression for the leftmost `X-Forwarded-For` key: the caller writes the left of the list
+    /// and the proxy in front appends the right, so rotating the left must not open a new budget.
+    #[tokio::test]
+    async fn forged_x_forwarded_for_cannot_change_the_limit_key_behind_a_proxy() {
+        let limiter = Arc::new(InMemoryBackendRateLimiter::default());
+        let app = limited_listing_app(limiter.clone(), ClientIpSource::RightmostXForwardedFor);
+
+        let first = get_listing(&app, &[("x-forwarded-for", "198.51.100.1, 203.0.113.10")]).await;
+        assert_eq!(first.status(), StatusCode::OK);
+        let forged = get_listing(&app, &[("x-forwarded-for", "198.51.100.2, 203.0.113.10")]).await;
+
+        assert_eq!(forged.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            limiter.last_key().as_deref(),
+            Some("test:read:203.0.113.10")
+        );
+    }
+
+    #[tokio::test]
+    async fn forged_x_forwarded_for_cannot_change_the_limit_key_behind_cloudflare() {
+        let limiter = Arc::new(InMemoryBackendRateLimiter::default());
+        let app = limited_listing_app(limiter.clone(), ClientIpSource::CfConnectingIp);
+
+        let first = get_listing(
+            &app,
+            &[
+                ("cf-connecting-ip", "203.0.113.10"),
+                ("x-forwarded-for", "198.51.100.1"),
+            ],
+        )
+        .await;
+        assert_eq!(first.status(), StatusCode::OK);
+        let forged = get_listing(
+            &app,
+            &[
+                ("cf-connecting-ip", "203.0.113.10"),
+                ("x-forwarded-for", "198.51.100.2"),
+            ],
+        )
+        .await;
+
+        assert_eq!(forged.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            limiter.last_key().as_deref(),
+            Some("test:read:203.0.113.10")
+        );
+    }
+
+    #[tokio::test]
+    async fn missing_client_address_shares_one_key() {
+        let limiter = Arc::new(InMemoryBackendRateLimiter::default());
+        let app = limited_listing_app(limiter.clone(), ClientIpSource::CfConnectingIp);
+
+        assert_eq!(get_listing(&app, &[]).await.status(), StatusCode::OK);
+        let second = get_listing(&app, &[("x-forwarded-for", "198.51.100.2")]).await;
+
+        assert_eq!(second.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(limiter.last_key().as_deref(), Some("test:read:unknown"));
+    }
+
     #[tokio::test]
     async fn session_sub_key_strategy_uses_authenticated_user_extension() {
         let limiter = Arc::new(InMemoryBackendRateLimiter::default());
-        let state = BackendRateLimitState::new_for_tests(
-            limiter.clone(),
-            vec![BackendRatePolicy {
-                method: "GET",
-                path_pattern: "/users/me",
-                key_prefix: "test:session",
-                key_strategy: BackendRateKeyStrategy::SessionSub,
-                limit: 10,
-                window_seconds: 60,
-                problem_type: "backend/too-many-requests",
-            }],
-        );
+        let routes = RoutePolicies::new(&[rate_policy(
+            "/users/me",
+            "test:session",
+            BackendRateKeyStrategy::SessionSub,
+            10,
+        )]);
         let app = Router::new()
             .route("/users/me", get(|| async { "ok" }))
             .layer(middleware::from_fn_with_state(
-                state,
+                BackendRateLimitState::new(limiter.clone(), routes),
                 enforce_backend_rate_limit,
             ))
-            .layer(middleware::from_fn(insert_auth));
+            .layer(middleware::from_fn(insert_auth))
+            .layer(ClientIpSource::RightmostXForwardedFor.into_extension());
 
         let response = app
             .oneshot(

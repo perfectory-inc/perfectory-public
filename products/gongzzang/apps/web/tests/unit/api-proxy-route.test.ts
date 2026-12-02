@@ -71,6 +71,24 @@ describe("api proxy route", () => {
     expect(apiMock).not.toHaveBeenCalled();
   });
 
+  it("matches the policy on the path it forwards, so dot segments cannot reach another route", async () => {
+    // A public mask template takes three free segments; ".." in them used to match it and then
+    // resolve to a different backend path when the HTTP client normalized the URL.
+    const response = await GET(
+      new NextRequest(
+        "http://localhost:3000/api/proxy/map/v1/marker-masks/listing/%2e%2e/%2e%2e/%2e%2e",
+      ),
+      {
+        params: Promise.resolve({
+          path: ["map", "v1", "marker-masks", "listing", "..", "..", ".."],
+        }),
+      },
+    );
+
+    expect(response.status).toBe(404);
+    expect(apiMock).not.toHaveBeenCalled();
+  });
+
   it("preserves Mapbox vector tile responses as binary", async () => {
     const bytes = new Uint8Array([0x1a, 0x02, 0x78, 0x79]);
     apiMock.mockResolvedValueOnce(

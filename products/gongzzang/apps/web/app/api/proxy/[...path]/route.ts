@@ -78,41 +78,38 @@ async function readProxyBody(
   return isBinaryProxyResponse(contentType) ? response.arrayBuffer() : response.text();
 }
 
-function isTemplateSegment(segment: string): boolean {
-  return segment.startsWith(":") && segment.length > 1;
+type ApiProxyRoutePolicy = (typeof GENERATED_API_PROXY_ROUTE_POLICIES)[number];
+
+/**
+ * 정책 경로를 URLPattern(WHATWG URL Pattern 표준, Node 24·Cloudflare Workers 내장)으로 한 번 컴파일한다.
+ * 경로 조각을 손으로 비교하던 matcher 를 대신한다. `template` 의 `:name` 은 URLPattern 문법 그대로이고,
+ * `exact`·`prefix` 는 글자 그대로 맞춘다(prefix 는 그 경로와 그 아래).
+ */
+function compileApiProxyRoutePattern(policy: ApiProxyRoutePolicy): URLPattern {
+  if (policy.kind === "template") return new URLPattern({ pathname: `/${policy.targetPath}` });
+  const literal = `/${policy.targetPath.replace(/[:*(){}?+\\]/g, "\\$&")}`;
+  return new URLPattern({ pathname: policy.kind === "prefix" ? `${literal}{/*}?` : literal });
 }
 
-function matchesTemplatePath(template: string, path: string): boolean {
-  const templateSegments = template.split("/");
-  const pathSegments = path.split("/");
-  if (templateSegments.length !== pathSegments.length) return false;
+const API_PROXY_ROUTES = GENERATED_API_PROXY_ROUTE_POLICIES.map((policy) => ({
+  policy,
+  pattern: compileApiProxyRoutePattern(policy),
+}));
 
-  return templateSegments.every((segment, index) => {
-    const pathSegment = pathSegments[index];
-    if (pathSegment === undefined) return false;
-    if (isTemplateSegment(segment)) return pathSegment.length > 0;
-    return segment === pathSegment;
-  });
+/**
+ * 요청 경로를 WHATWG URL 규칙으로 한 번 정규화한다(`.`·`..`·`%2e%2e` 조각 해석, 퍼센트 인코딩).
+ * 정책을 찾는 경로와 백엔드로 보내는 경로가 같은 글자여야 한다: 정규화 전 경로로 정책을 고르고 그대로 넘기면
+ * HTTP 클라이언트가 보낼 때 `..` 를 풀어 다른 백엔드 경로에 닿는다(공개 prefix 아래에 `../` 를 붙이는 식).
+ */
+function canonicalApiProxyPath(segments: string[]): string {
+  return new URL(`/${segments.join("/")}`, "http://api-proxy.invalid").pathname;
 }
 
-function matchesApiProxyRoutePolicy(
-  policy: (typeof GENERATED_API_PROXY_ROUTE_POLICIES)[number],
-  method: string,
-  path: string,
-): boolean {
-  if (!(policy.methods as readonly string[]).includes(method)) return false;
-
-  if (policy.kind === "exact") return path === policy.targetPath;
-  if (policy.kind === "prefix") {
-    return path === policy.targetPath || path.startsWith(`${policy.targetPath}/`);
-  }
-  return matchesTemplatePath(policy.targetPath, path);
-}
-
-function getApiProxyRoutePolicy(method: string, path: string) {
-  return GENERATED_API_PROXY_ROUTE_POLICIES.find((policy) =>
-    matchesApiProxyRoutePolicy(policy, method, path),
-  );
+function getApiProxyRoutePolicy(method: string, pathname: string): ApiProxyRoutePolicy | undefined {
+  return API_PROXY_ROUTES.find(
+    ({ policy, pattern }) =>
+      (policy.methods as readonly string[]).includes(method) && pattern.test({ pathname }),
+  )?.policy;
 }
 
 function sessionRequiredProblem(req: NextRequest, t: (key: string) => string): NextResponse {
@@ -151,7 +148,7 @@ function rateLimitedProblem(
 
 async function enforceApiProxyExposure(
   req: NextRequest,
-  policy: (typeof GENERATED_API_PROXY_ROUTE_POLICIES)[number],
+  policy: ApiProxyRoutePolicy,
   t: (key: string) => string,
 ): Promise<{ session: SessionData | null; response: NextResponse | null }> {
   if (policy.exposureClass === "public_derived") {
@@ -172,7 +169,7 @@ async function enforceApiProxyExposure(
 
 function resolveApiProxyRateKey(
   req: NextRequest,
-  policy: (typeof GENERATED_API_PROXY_ROUTE_POLICIES)[number],
+  policy: ApiProxyRoutePolicy,
   session: SessionData | null,
 ): string {
   if (!policy.rate) {
@@ -185,7 +182,7 @@ function resolveApiProxyRateKey(
 
 async function checkApiProxyRateLimit(
   req: NextRequest,
-  policy: (typeof GENERATED_API_PROXY_ROUTE_POLICIES)[number],
+  policy: ApiProxyRoutePolicy,
   session: SessionData | null,
   t: (key: string) => string,
 ): Promise<NextResponse | null> {
@@ -203,8 +200,9 @@ async function checkApiProxyRateLimit(
 
 async function forward(req: NextRequest, params: { path: string[] }): Promise<NextResponse> {
   const t = await getTranslations("server.proxy");
-  const path = params.path.join("/");
-  const routePolicy = getApiProxyRoutePolicy(req.method, path);
+  const pathname = canonicalApiProxyPath(params.path);
+  const path = pathname.slice(1);
+  const routePolicy = getApiProxyRoutePolicy(req.method, pathname);
   if (!routePolicy) {
     return problem({
       type: "proxy/route-not-allowed",

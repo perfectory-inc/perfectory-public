@@ -21,6 +21,7 @@ gongzzang-persistence = { path = "../../crates/gongzzang-persistence", version =
 circuit-breaker = { path = "../../crates/circuit-breaker", version = "0.1.0" }
 gongzzang-r2-object-storage = { path = "../../crates/gongzzang-r2-object-storage", version = "0.1.0" }
 axum = { workspace = true }
+axum-client-ip = { workspace = true }
 deadpool-redis = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
 sqlx = { workspace = true }

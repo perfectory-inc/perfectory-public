@@ -6,6 +6,7 @@ use std::process::ExitCode;
 
 mod app;
 mod http {
+    pub mod client_address;
     pub mod mutation_ctx;
     pub mod problem;
     pub mod request_id;
@@ -21,6 +22,7 @@ mod backend_rate_limit;
 mod complex_reader;
 mod listing_marker_policy;
 mod listing_marker_serving;
+mod route_policy;
 mod startup;
 mod traffic_auth_policy;
 
