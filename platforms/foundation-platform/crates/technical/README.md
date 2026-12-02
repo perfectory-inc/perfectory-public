@@ -14,6 +14,6 @@ Foundation의 범용 기술 어댑터를 모아 둔 내부 인프라 경계다. 
 - `foundation-provider-pace` — 원천에 묻는 속도(AWS 적응형 CUBIC 토큰 버킷)·동시 요청(AIMD)·재시도 backoff, HTTP·I/O 없음(루트 ADR-0629)
 - `foundation-shapefile` — zip 묶음 shapefile 스트리밍 읽기
 - `foundation-disposable-database` — 시험 하나용 일회용 PostgreSQL 데이터베이스
-- `foundation-media-renditions` — 사진 원본에서 표시 사다리(AVIF·WebP) 만들기(루트 ADR-0427; 사다리 값은 `config/r2-connections.contract.json`)
+- `foundation-media-originals` — 받은 이미지의 머리 크기와, 화면이 읽지 않는 래스터(BMP·TIFF)의 무손실 PNG 표시 원본(루트 ADR-0503). 표시 크기는 볼 때 엣지에서 만든다(루트 ADR-0634)
 - 영역 문서: [`docs/README.md`](../../docs/README.md)
 - 검증: `cargo test -p outbound-http-infrastructure`

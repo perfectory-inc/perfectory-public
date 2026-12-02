@@ -19,16 +19,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::Instant;
 
 use anyhow::Context as _;
-use foundation_outbox::ObjectStorageService;
 use foundation_shared_kernel::ObjectKeyPrefix;
 use futures_util::StreamExt as _;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 
-use crate::data_go_kr_onbid_collect::{
-    LineOutcome, MediaFields, MediaRef, OriginalRule, RenditionBudget,
-};
-use crate::media_renditions::{self, Laddered};
+use crate::data_go_kr_onbid_collect::{LineOutcome, MediaFields, MediaRef, OriginalRule};
 use crate::media_store::{self, MediaStore, Stored, StoredMedia};
 
 const PHOTO_FIELD: &str = "potoUrlList";
@@ -219,34 +215,9 @@ pub(crate) struct MediaReport {
     /// no file for that photo (an HTML page at both URLs, measured 2026-11-11), which no rule
     /// reaches, so they are not counted as the rule's miss (root ADR-0503).
     pub(crate) originals_provider_missing: usize,
-    /// Photo sources (the original, else the thumbnail) whose rendition ladder was already there,
-    /// written now (and its bytes), not renderable (bytes that do not decode), failed in the store,
-    /// or left for a later run by the ladder budget (root ADR-0427 §2).
-    pub(crate) ladders_present: usize,
-    pub(crate) ladders_written: usize,
-    pub(crate) ladder_bytes_stored: u64,
-    pub(crate) ladders_unrenderable: usize,
-    pub(crate) ladders_errored: usize,
-    pub(crate) ladders_deferred: usize,
-    /// Wall time of the downloads, and of the rendition ladders with the process CPU time they
-    /// took (root ADR-0629 run evidence: CPU near wall times the cores used means CPU-bound; `None`
-    /// off Linux).
+    /// Wall time of the downloads (root ADR-0629 run evidence). A photo's display sizes are made at
+    /// the edge when it is viewed (root ADR-0634), so the media step is the downloads alone.
     pub(crate) download_millis: u64,
-    pub(crate) ladder_millis: u64,
-    pub(crate) ladder_cpu_millis: Option<u64>,
-}
-
-/// The process's CPU time so far (user + system, every thread), from `/proc/self/stat` in the
-/// kernel's fixed `USER_HZ` of 100 ticks a second; `None` where there is no procfs.
-fn process_cpu_millis() -> Option<u64> {
-    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
-    let fields = stat
-        .get(stat.rfind(')')? + 1..)?
-        .split_whitespace()
-        .collect::<Vec<_>>();
-    // After the command name: field 3 (state) is index 0, so utime (14) and stime (15) are 11, 12.
-    let ticks = fields.get(11)?.parse::<u64>().ok()? + fields.get(12)?.parse::<u64>().ok()?;
-    Some(ticks * 10)
 }
 
 fn millis(elapsed: std::time::Duration) -> u64 {
@@ -303,8 +274,6 @@ pub(crate) struct MirrorSettings<'a> {
     pub(crate) deadline: Instant,
     /// Which response fields are media (root ADR-0340 §4).
     pub(crate) fields: &'a MediaFields,
-    /// The photos' rendition ladder step (root ADR-0427); `None` leaves it out.
-    pub(crate) renditions: Option<&'a RenditionBudget>,
 }
 
 /// What one run's media step came to.
@@ -508,24 +477,6 @@ pub(crate) async fn mirror_detail_lines(
         }
     }
     report.download_millis = millis(started.elapsed());
-    if let Some(budget) = settings.renditions {
-        let ladder_started = Instant::now();
-        let cpu_before = process_cpu_millis();
-        render_ladders(
-            &responses,
-            &resolved,
-            settings,
-            budget,
-            store.head,
-            &mut report,
-            &mut landed,
-        )
-        .await;
-        report.ladder_millis = millis(ladder_started.elapsed());
-        report.ladder_cpu_millis = cpu_before
-            .zip(process_cpu_millis())
-            .map(|(before, after)| after.saturating_sub(before));
-    }
     let rule = settings.fields.originals.get(PHOTO_FIELD);
     for (index, response) in responses.iter().enumerate() {
         let Some(response) = response else {
@@ -568,125 +519,6 @@ fn reaches_original(stored: &anyhow::Result<Stored>, rule: &OriginalRule) -> boo
             .is_none_or(|longest| longest > rule.thumbnail_longest_px),
         Ok(Stored::UnknownFormat) => false,
         _ => true,
-    }
-}
-
-/// What the screen shows of one line's photos, in order and each once: the original where it
-/// landed, else the thumbnail (root ADR-0424 §6). These are the files a rendition ladder is made
-/// from.
-fn photo_sources(
-    response: &JsonValue,
-    resolved: &HashMap<String, StoredMedia>,
-    settings: &MirrorSettings<'_>,
-) -> Vec<(String, String)> {
-    let rule = settings.fields.originals.get(PHOTO_FIELD);
-    let mut sources: Vec<(String, String)> = Vec::new();
-    for url in field_urls(response, PHOTO_FIELD, settings.url_host) {
-        let shown = rule
-            .and_then(|rule| original_url(&url, rule))
-            .and_then(|original| resolved.get(&original))
-            .or_else(|| resolved.get(&url));
-        if let Some(media) = shown.filter(|media| media_renditions::is_source(&media.media_format))
-        {
-            if !sources.iter().any(|(sha, _)| *sha == media.sha256) {
-                sources.push((media.sha256.clone(), media.media_format.clone()));
-            }
-        }
-    }
-    sources
-}
-
-/// The rendition ladder of every line's photo sources (root ADR-0427 §2), line by line in the
-/// order the lines were asked, `budget.concurrency` sources at a time. A source whose ladder is
-/// already there costs one HEAD. No line starts once `budget.per_run_limit` sources were taken or
-/// `budget.run_time_budget_seconds` passed; such a line, and a line whose ladder the store refused,
-/// stays incomplete, so the item is fetched again by a later run (root ADR-0330 §1). A source that
-/// does not decode settles the line: the screen shows the file itself.
-async fn render_ladders(
-    responses: &[Option<JsonValue>],
-    resolved: &HashMap<String, StoredMedia>,
-    settings: &MirrorSettings<'_>,
-    budget: &RenditionBudget,
-    storage: &dyn ObjectStorageService,
-    report: &mut MediaReport,
-    landed: &mut [bool],
-) {
-    let spec = match media_renditions::spec() {
-        Ok(spec) => spec,
-        Err(error) => {
-            tracing::warn!(error = %error, "no rendition ladder this run");
-            return;
-        }
-    };
-    let deadline = Instant::now() + std::time::Duration::from_secs(budget.run_time_budget_seconds);
-    let mut settled: HashMap<String, bool> = HashMap::new();
-    let mut taken: u32 = 0;
-    let mut stopped = false;
-    for (index, response) in responses.iter().enumerate() {
-        let Some(response) = response else {
-            continue;
-        };
-        let mut wanted = Vec::new();
-        for (sha, format) in photo_sources(response, resolved, settings) {
-            match settled.get(&sha) {
-                Some(true) => {}
-                Some(false) => landed[index] = false,
-                None => wanted.push((sha, format)),
-            }
-        }
-        if wanted.is_empty() {
-            continue;
-        }
-        let count = u32::try_from(wanted.len()).unwrap_or(u32::MAX);
-        if stopped
-            || taken.saturating_add(count) > budget.per_run_limit
-            || Instant::now() >= deadline
-        {
-            stopped = true;
-            landed[index] = false;
-            report.ladders_deferred += wanted.len();
-            continue;
-        }
-        taken += count;
-        let results = futures_util::stream::iter(wanted)
-            .map(|(sha, format)| async move {
-                let outcome = media_renditions::ensure_ladder(
-                    settings.object_prefix,
-                    &sha,
-                    &format,
-                    spec,
-                    storage,
-                )
-                .await;
-                (sha, outcome)
-            })
-            .buffer_unordered(budget.concurrency.max(1))
-            .collect::<Vec<_>>()
-            .await;
-        for (sha, outcome) in results {
-            let ok = match outcome {
-                Ok(Laddered::Present) => {
-                    report.ladders_present += 1;
-                    true
-                }
-                Ok(Laddered::Written(bytes)) => {
-                    report.ladders_written += 1;
-                    report.ladder_bytes_stored += bytes;
-                    true
-                }
-                Ok(Laddered::Unrenderable) => {
-                    report.ladders_unrenderable += 1;
-                    true
-                }
-                Err(error) => {
-                    report.ladders_errored += 1;
-                    tracing::warn!(error = %error, "a rendition ladder failed; isolated from the run");
-                    false
-                }
-            };
-            landed[index] &= ok;
-            settled.insert(sha, ok);
-        }
     }
 }
 

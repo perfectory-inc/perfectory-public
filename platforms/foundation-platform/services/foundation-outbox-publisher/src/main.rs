@@ -106,8 +106,6 @@ use foundation_publisher_silver::land_use_silver_export;
 #[cfg(test)]
 mod main_tests;
 mod media_index_delta;
-mod media_ladder_backlog;
-mod media_renditions;
 mod media_store;
 mod onbid_media;
 use foundation_publisher_by_pnu::building_by_pnu_serving_export;
@@ -243,7 +241,6 @@ enum Command {
     ListLakehouseObjects,
     ListRecoveryObjects,
     MediaIndexDelta,
-    MediaLadderBacklog,
     MergePmtilesArchives,
     CollectIndustrialComplexAddressSource,
     CollectIndustrialComplexNoticeAttachments,
@@ -594,7 +591,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ListLakehouseObjects => Box::pin(lakehouse_object_listing::run()),
         Command::ListRecoveryObjects => Box::pin(lakehouse_object_listing::run_recovery()),
         Command::MediaIndexDelta => Box::pin(media_index_delta::run()),
-        Command::MediaLadderBacklog => Box::pin(media_ladder_backlog::run()),
         Command::MergePmtilesArchives => Box::pin(async { merge_pmtiles_archives() }),
         Command::CollectIndustrialComplexAddressSource => {
             Box::pin(industrial_complex_address_source_collect::run())
@@ -1160,7 +1156,6 @@ where
         Some("list-lakehouse-objects") => Ok(Command::ListLakehouseObjects),
         Some("list-recovery-objects") => Ok(Command::ListRecoveryObjects),
         Some("media-index-delta") => Ok(Command::MediaIndexDelta),
-        Some("media-ladder-backlog") => Ok(Command::MediaLadderBacklog),
         Some("merge-pmtiles-archives") => Ok(Command::MergePmtilesArchives),
         Some("collect-industrial-complex-address-source") => {
             Ok(Command::CollectIndustrialComplexAddressSource)

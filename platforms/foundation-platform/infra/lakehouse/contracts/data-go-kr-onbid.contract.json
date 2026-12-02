@@ -118,23 +118,14 @@
       "index_tables": ["silver.onbid_real_estate_item_photo", "silver.court_auction_item_photo", "silver.industrial_complex_notice_attachment", "silver.court_auction_appraisal_report", "silver.industrial_land_sale_notice_attachment"],
       "orphan_min_age_hours": 48
     },
-    "ladder_backlog": {
-      "$comment": "루트 ADR-0429. 사진을 저장한 수집 run 이 그 run 의 상한 안에서 못 만든 표시 사다리를, 이 저장소에 사진을 담는 다른 원천의 Silver 사진 색인에서 가져와 같은 media_renditions::ensure_ladders 로 만든다(작업 media_ladder_backlog, 매시). 공매는 자기 길이 있다(미완료 회차를 다시 받는다, ADR-0427 §4)라 여기 없다; 경매 물건상세는 다시 읽는 주기가 길어(ADR-0352) 이 길이 필요하다. 부분: 표의 Iceberg snapshot 이 그대로면 읽지 않고, 바뀌면 마지막으로 가져간 source_snapshot_id 의 run 부터만 더한다. 상한(계산): 원천 하나 ~4.5 초(ADR-0427 rav1e 추정) × 1,500 ÷ 동시 4 ≈ 28 분 ≤ 1,500 초 + 색인 읽기 < 작업 한도 40 분의 90 %. 첫 바퀴(경매 사건 2만 × 사진 ~11 ≈ 22만, #1100 계산) ÷ 시간당 ~1,300 ≈ 170 run(~7 일), CPU ~275 시간(계산).",
-      "index_tables": ["silver.court_auction_item_photo"],
-      "per_run_limit": 1500,
-      "concurrency": 4,
-      "run_time_budget_seconds": 1500
-    },
     "url_host": "www.onbid.co.kr",
     "daily_download_limit": 45000,
     "per_run_limit": 45000,
     "download_timeout_seconds": 20,
-    "$max_file_bytes": "루트 ADR-0503. 50 MiB(52,428,800)였다: 실측(2026-11-11, 최신 Bronze 사진 2,204 장 중) 원본 8 장이 5472×3648·5712×4284 PNG 57~63 MB 라 Oversize 로 빠져 화면에 끝내 안 나왔다. 128 MiB 로 올린다 — 제공자가 Content-Length 를 주므로 본문을 읽기 전에 거른다; 59 MB 받기 5.7 초(실측) < download_timeout_seconds 20. 메모리 최악(계산) = 동시 6 × 128 MiB + 사다리 동시 4 × 큰 원본 하나(24.5 MP RGB 73 MB + 축소 버퍼 ~300 MB) ≈ 2.2 GB < 유닛 MemoryMax 3G.",
+    "$max_file_bytes": "루트 ADR-0503. 50 MiB(52,428,800)였다: 실측(2026-11-11, 최신 Bronze 사진 2,204 장 중) 원본 8 장이 5472×3648·5712×4284 PNG 57~63 MB 라 Oversize 로 빠져 화면에 끝내 안 나왔다. 128 MiB 로 올린다 — 제공자가 Content-Length 를 주므로 본문을 읽기 전에 거른다; 59 MB 받기 5.7 초(실측) < download_timeout_seconds 20. 메모리 최악(계산) = 동시 6 × 128 MiB ≈ 0.8 GB < 유닛 MemoryMax 3G(사다리는 루트 ADR-0634 로 만들지 않는다).",
     "max_file_bytes": 134217728,
     "concurrency": 6,
     "run_time_budget_seconds": 14400,
-    "$renditions": "루트 ADR-0427 §2. 사진의 표시 사다리(r2-connections.contract.json parcel_media.renditions)를 받기 단계 뒤 같은 run 에서 만든다: 회차(상세 한 줄) 단위로 그 사진의 원천(원본, 없으면 썸네일)마다 저장소에서 원본을 읽어 만들고, 이미 사다리 표시(manifest)가 있으면 HEAD 한 번으로 넘어간다. per_run_limit 개의 원천을 잡았거나 run_time_budget_seconds 가 지나면 새 회차를 시작하지 않고, 그 회차는 미완료로 남아 다음 run 이 다시 받는다(ADR-0330 §1). 실측(2026-11-06, 저장된 원본 크기 사진 40 장, 랩톱 Pillow·libavif 대리 측정): 원천 하나의 사다리(AVIF·WebP × 3 단계) CPU 평균 1.81초·최대 13.8초; rav1e(asm 없음)는 2~3배로 잡아 ~4.5초 → concurrency 4 로 300초에 ~270 원천(계산). 벽시계 최악 = 300초 + 한 회차(사진 ≤ 20 장 ÷ 4 × 14초 ≈ 70초); 미디어 단계 600초 + 한 회차와 더해도 작업 한도 40분 안이다. 백필 = 사진 원천 29,180(Silver 11-06) ÷ ~270 ≈ 108 run(시간마다, ~4.5일), CPU ~36 시간(계산).",
-    "renditions": {"per_run_limit": 14400, "concurrency": 4, "run_time_budget_seconds": 7200},
     "$throughput": "루트 ADR-0330. 한 run 의 미디어 단계는 회차(상세 한 줄) 단위로 받는다: 회차의 URL 을 concurrency 개씩 동시에 받고, run_time_budget_seconds 가 지나거나 per_run_limit 이 그 회차를 다 담지 못하면 새 회차를 시작하지 않는다(벽시계 최악 = 600s + 한 회차 ≤ ceil(URL/6)×20s). 이미 저장된 URL 은 state.media(URL → sha256, 열린 물건의 것만)로 다시 받지 않는다; 제공자가 수정을 알린 회차(refresh)만 다시 받아 확인한다(내용주소라 같은 바이트는 새로 쓰지 않는다). 상향 근거(Silver 2026-10-29 실측): 물건당 사진 3.3장(평균 213KB)·감정평가서 1.4개(평균 6.5MB), 물건당 회차 ~5.7 → run 당 회차 600 ≈ 새 물건 ~105 × URL 4.7 ≈ 500 다운로드·~1GB. 하루 ~12,000 < daily 20,000. **루트 ADR-0339**: 상세가 물건 단위라 run 당 최대 600 물건 × URL 4.7 ≈ 2,820 다운로드(≤ per_run_limit 3,000). 열린 물건 8,722 의 백필은 ~41,000 다운로드(~88GB, ADR-0330 에서 승인한 총량과 같다 — 더 빨리 받을 뿐)라 daily 를 45,000 으로 올려 하루 상한이 백필을 이틀로 쪼개지 않게 한다. R2 Class A 45,000 ≈ $0.2/일. 백필 뒤 하루는 새 물건 ~200 × 4.7 ≈ 940. **사진 먼저(루트 ADR-0339 개정 각주 2026-10-29)**: 위 상한·예산 안에서 모든 줄의 사진을 먼저, 그다음 감정평가서를 받고, 감정평가서만 남은 물건(state.photos_landed)은 상세 순서에서 사진이 없는 물건 뒤로 간다 — 0.8MB/s 에서 사진 전부 ~7.6일 → ~15시간, 전체는 같다."
   },
   "status_codes": {

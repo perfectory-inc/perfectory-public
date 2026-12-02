@@ -334,7 +334,6 @@ async fn a_line_settles_whole_reuses_stored_urls_and_stops_at_a_line_boundary() 
         concurrency: 2,
         deadline: Instant::now() + Duration::from_secs(60),
         fields: &media_fields,
-        renditions: None,
     };
     let mut memo = BTreeMap::new();
     // A URL stored by an earlier run, for an item still open.
@@ -460,7 +459,6 @@ async fn a_run_that_runs_out_mid_way_stores_every_items_photos_before_any_apprai
         concurrency: 2,
         deadline: Instant::now() + Duration::from_secs(60),
         fields: &media_fields,
-        renditions: None,
     };
     let mirrored = mirror_detail_lines(
         &lines,
@@ -559,7 +557,6 @@ async fn every_lines_thumbnails_land_before_any_original_and_an_original_complet
         concurrency: 2,
         deadline: Instant::now() + Duration::from_secs(60),
         fields: &media_fields,
-        renditions: None,
     };
     let mut memo = BTreeMap::new();
     // Room for 2: both items' thumbnails, no original; the lines wait for a later run.
@@ -606,7 +603,7 @@ async fn every_lines_thumbnails_land_before_any_original_and_an_original_complet
     Ok(())
 }
 
-/// A real JPEG of `width` x `height` (the monitor reads its header; the ladder decodes it).
+/// A real JPEG of `width` x `height` (the monitor reads its header).
 fn jpeg(width: u32, height: u32) -> Vec<u8> {
     let mut out = Vec::new();
     let pixels = vec![120_u8; usize::try_from(width * height * 3).unwrap_or_default()];
@@ -617,12 +614,10 @@ fn jpeg(width: u32, height: u32) -> Vec<u8> {
 }
 
 // Root ADR-0427 §4: the provider changed the original rule and answers with the thumbnail's size.
+// Root ADR-0634: the run stores what it received and makes no display sizes.
 #[tokio::test]
-async fn a_thumbnail_sized_original_is_counted_and_the_ladder_is_made_from_the_thumbnail(
-) -> anyhow::Result<()> {
+async fn a_thumbnail_sized_original_is_counted_and_no_rendition_is_written() -> anyhow::Result<()> {
     use super::{mirror_detail_lines, MirrorSettings};
-    use crate::data_go_kr_onbid_collect::RenditionBudget;
-    use crate::media_renditions::spec;
     use std::collections::BTreeMap;
     use std::time::{Duration, Instant};
     use wiremock::matchers::{method, query_param};
@@ -651,11 +646,6 @@ async fn a_thumbnail_sized_original_is_counted_and_the_ladder_is_made_from_the_t
     let root = std::env::temp_dir().join(format!("onbid-media-{}", uuid::Uuid::new_v4()));
     let storage = foundation_outbox::FileObjectStorage::new(&root)?;
     let media_fields = fields();
-    let budget = RenditionBudget {
-        per_run_limit: 10,
-        concurrency: 2,
-        run_time_budget_seconds: 60,
-    };
     let settings = MirrorSettings {
         object_prefix: "media",
         url_host: &host,
@@ -665,7 +655,6 @@ async fn a_thumbnail_sized_original_is_counted_and_the_ladder_is_made_from_the_t
         concurrency: 2,
         deadline: Instant::now() + Duration::from_secs(60),
         fields: &media_fields,
-        renditions: Some(&budget),
     };
     let mut memo = BTreeMap::new();
     let mirrored = mirror_detail_lines(
@@ -683,7 +672,6 @@ async fn a_thumbnail_sized_original_is_counted_and_the_ladder_is_made_from_the_t
         (report.originals_attempted, report.originals_rule_mismatched),
         (1, 1)
     );
-    assert_eq!((report.ladders_written, report.ladders_deferred), (1, 0));
     assert!(mirrored.outcomes[0].complete);
     assert_eq!(mirrored.outcomes[0].originals, 0);
     // Not recorded as the original, and not memoized: the screen keeps the thumbnail.
@@ -694,15 +682,17 @@ async fn a_thumbnail_sized_original_is_counted_and_the_ladder_is_made_from_the_t
     assert!(response["body"]["items"]["item"]
         .get("potoUrlListOriginal")
         .is_none());
-    let manifest = storage.get_object_bytes(
-        foundation_shared_kernel::rendition_manifest_key(
+    // The thumbnail is stored as received, and nothing is written beside it.
+    let stored = storage.get_object_bytes(
+        foundation_shared_kernel::content_addressed_key(
             &foundation_shared_kernel::ObjectKeyPrefix::parse("media")?,
-            spec()?.ladder,
             &foundation_shared_kernel::Sha256Hex::of(&thumbnail_bytes),
+            foundation_shared_kernel::MediaFormat::Jpeg,
         )?
         .as_str(),
     )?;
-    assert!(!manifest.is_empty());
+    assert_eq!(stored, thumbnail_bytes);
+    assert!(!root.join("media").join("rendition").exists());
     Ok(())
 }
 
@@ -728,7 +718,6 @@ async fn one_run(
     original: ResponseTemplateBytes,
 ) -> anyhow::Result<(super::Mirrored, foundation_outbox::FileObjectStorage)> {
     use super::{mirror_detail_lines, MirrorSettings};
-    use crate::data_go_kr_onbid_collect::RenditionBudget;
     use std::collections::BTreeMap;
     use std::time::{Duration, Instant};
     use wiremock::matchers::{method, query_param};
@@ -753,11 +742,6 @@ async fn one_run(
     let root = std::env::temp_dir().join(format!("onbid-media-{}", uuid::Uuid::new_v4()));
     let storage = foundation_outbox::FileObjectStorage::new(&root)?;
     let media_fields = fields();
-    let budget = RenditionBudget {
-        per_run_limit: 10,
-        concurrency: 2,
-        run_time_budget_seconds: 60,
-    };
     let settings = MirrorSettings {
         object_prefix: "media",
         url_host: &host,
@@ -767,7 +751,6 @@ async fn one_run(
         concurrency: 2,
         deadline: Instant::now() + Duration::from_secs(60),
         fields: &media_fields,
-        renditions: Some(&budget),
     };
     let mirrored = mirror_detail_lines(
         &lines,
@@ -791,8 +774,7 @@ type ResponseTemplateBytes = (&'static str, Vec<u8>);
 async fn a_bitmap_photo_is_kept_as_received_and_shown_through_its_png_master() -> anyhow::Result<()>
 {
     use foundation_shared_kernel::{
-        content_addressed_key, rendition_manifest_key, source_key, MediaFormat, ObjectKeyPrefix,
-        Sha256Hex,
+        content_addressed_key, source_key, MediaFormat, ObjectKeyPrefix, Sha256Hex,
     };
 
     // Larger than the provider thumbnail (178), as every measured BMP was (587 to 1400 px).
@@ -811,7 +793,6 @@ async fn a_bitmap_photo_is_kept_as_received_and_shown_through_its_png_master() -
         ),
         (1, 0, 0)
     );
-    assert_eq!(report.ladders_written, 1);
     assert!(mirrored.outcomes[0].complete);
     let record: serde_json::Value = serde_json::from_str(&mirrored.lines[0])?;
     let response: serde_json::Value =
@@ -837,17 +818,6 @@ async fn a_bitmap_photo_is_kept_as_received_and_shown_through_its_png_master() -
         image::load_from_memory(&master)?.to_rgb8(),
         image::load_from_memory(&received)?.to_rgb8()
     );
-    // Its ladder is made from the master.
-    assert!(!storage
-        .get_object_bytes(
-            rendition_manifest_key(
-                &prefix,
-                crate::media_renditions::spec()?.ladder,
-                &master_hash
-            )?
-            .as_str()
-        )?
-        .is_empty());
     Ok(())
 }
 
