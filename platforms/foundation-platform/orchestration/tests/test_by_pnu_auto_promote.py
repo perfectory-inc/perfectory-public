@@ -57,6 +57,9 @@ class AutoPromotion(unittest.TestCase):
         (self.release / "scripts/deploy").mkdir()
         (self.release / "orchestration").mkdir()
         shutil.copy(PLATFORM / "scripts/deploy/job_units.py", self.release / "scripts/deploy/job_units.py")
+        # job_units reads the outcome words from their contract, as a release carries it.
+        (self.release / "config").mkdir()
+        shutil.copy(PLATFORM / "config/job-outcomes.contract.json", self.release / "config/job-outcomes.contract.json")
         shutil.copy(PLATFORM / "orchestration/jobs.v1.json", self.release / "orchestration/jobs.v1.json")
         for name, body in (("by-pnu-lane-cutover.sh", FAKE_RUNNER), ("by-pnu-pack-operator.sh", FAKE_OPERATOR)):
             (ops / name).write_text(body)

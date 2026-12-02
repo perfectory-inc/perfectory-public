@@ -1,5 +1,9 @@
 # Fixture for tools/semgrep/rules/outcome-words-come-from-the-contract.yml (`opengrep scan --test`). Not run.
 
+def outcome_words(*kinds):
+    return kinds
+
+
 # ruleid: outcome-words-come-from-the-contract
 WITHHOLDS_EVENTS = ("unchanged", "waiting", "failed", "skipped")
 
