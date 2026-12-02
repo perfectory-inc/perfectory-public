@@ -900,10 +900,15 @@ def gate_samples(platform: pathlib.Path, directory: pathlib.Path) -> dict[str, s
 
     contract = json.loads((platform / "config/aws-platform.contract.json").read_text(encoding="utf-8"))
     alias = contract["ci"]["cloudflare"]["vend_alias"]
+    # Read with .get: the host unit runs this file too, and the runtime-secrets contract counts every `os.environ[...]`
+    # as the unit's need. Only Actions sets the run id the vendor's audit names.
+    run_id = os.environ.get("GITHUB_RUN_ID")
+    if not run_id:
+        raise Failed("GITHUB_RUN_ID is unset: the vendor's audit names the Actions run, so the ci mode runs in Actions only")
     answer_path = directory / "vend.json"
     command(["aws", "lambda", "invoke", "--function-name", f"{contract['tags']['project']}-r2-vend:{alias}",
              "--cli-binary-format", "raw-in-base64-out", "--payload",
-             json.dumps({"call": "credentials", "lane": alias, "run_id": os.environ["GITHUB_RUN_ID"]}), str(answer_path)])
+             json.dumps({"call": "credentials", "lane": alias, "run_id": run_id}), str(answer_path)])
     answer = json.loads(answer_path.read_text(encoding="utf-8"))
     answer_path.unlink()
     reader = answer.get("reader")

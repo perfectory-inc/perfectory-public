@@ -920,6 +920,12 @@ class TheWorkersDeployFromCi(unittest.TestCase):
         self.assertEqual({call["key"] for call in calls[1:]}, {"reader-key"}, "R2 is read with the vended reader only")
         self.assertIn("the unit-price lane has no gate sample", self.output.getvalue())
 
+    def test_outside_actions_the_by_pnu_workers_fail_before_the_vendor_is_called(self):
+        self.assertEqual(self.ci(GITHUB_RUN_ID=""), 1)
+        self.assertFalse((self.root / "aws.log").exists(), "no run id, no vendor call")
+        self.assertFalse(set(self.acted_on("versions deploy")) & set(self.names["parcel-gateway"]))
+        self.assertIn("GITHUB_RUN_ID is unset", self.output.getvalue())
+
     def test_a_cut_over_lane_without_a_gate_sample_fails_its_worker_and_the_others_deploy(self):
         self.assertEqual(self.ci(FIXTURE_GATE_SAMPLES=json.dumps(SAMPLES[2:])), 1)
         deployed = set(self.acted_on("versions deploy"))
