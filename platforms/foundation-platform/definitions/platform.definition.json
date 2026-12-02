@@ -447,6 +447,25 @@
         "$max_source_pixels": "받은 이미지를 디코딩하기 전에 거부하는 픽셀 상한(압축 폭탄; 실측 최대 원본 4000×3000 = 12 MP). 저장소가 BMP·TIFF 의 PNG 표시 원본을 만들 때 쓴다(루트 ADR-0503). 루트 ADR-0634 전에는 renditions 안에 있었다.",
         "max_source_pixels": 50000000,
         "decision": "docs/adr/0297-parcel-media-captures-originals-first-and-pre-generates-display-sizes.md",
+        "$display": "루트 ADR-0634. 화면의 사진 크기는 볼 때 엣지에서 원본으로부터 만든다: Cloudflare 이미지 변환의 URL 꼴 `/cdn-cgi/image/width=<폭>,fit=scale-down,format=<형식>/media/display/sha256/<해시>.<확장자>`, 존 perfectory.io 의 사진 호스트(앞문의 원천 catalog-origin.perfectory.io 와 미리보기 호스트)에서. 이 목록이 셋을 정한다: 웹의 URL 만들기 하나(photo-src.ts, edge-contract.test.ts 가 대조), infra/cdn 의 존 설정(변환 켜기·허용 원천)과 WAF 규칙(이 폭 × 형식의 옵션 접두사만 /cdn-cgi/image/ 를 지난다: 한 달의 고유 변환 ≤ 본 원본 × 폭). 형식은 URL 이 이름한다: 앞문 CloudFront 의 캐시 키에 Accept 가 없어 format=auto 는 형식 하나로 굳는다; 화면의 <picture> 가 AVIF 다음 WebP 를 낸다. max_width 는 형식의 한계다(Cloudflare 의 AVIF 1,200 px: https://developers.cloudflare.com/images/get-started/limits/). monthly_budget_usd 는 계정의 예산 알림 문턱에서 지금의 사용량 지출 위에 얹는 이미지 몫이다(대시보드 설정 하나, ADR-0634 §측정·값). 폭을 바꾸면 그달부터 새 고유 변환이다.",
+        "display": {
+          "widths": [
+            400,
+            960,
+            1920
+          ],
+          "fit": "scale-down",
+          "formats": [
+            {
+              "format": "avif",
+              "max_width": 1200
+            },
+            {
+              "format": "webp"
+            }
+          ],
+          "monthly_budget_usd": 10
+        },
         "$renditions": "루트 ADR-0634 가 루트 ADR-0427 을 대신한다: 사다리는 더 만들지 않고, 화면의 표시 크기는 볼 때 엣지에서 원본으로부터 만든다. 아래 renditions 는 이미 R2 에 있는 사다리(rendition/ladder=1)를 화면이 엣지 변환으로 옮길 때까지 읽는 자리다(웹 photo-ladder.ts, edge-contract.test.ts, 게이트웨이 path_pattern). 화면이 옮긴 뒤 이 블록과 path_pattern 의 rendition/ 갈래, 그리고 R2 의 사다리 접두사를 지운다. 사다리는 원본의 EXIF 방향으로 세운 뒤 줄였고(긴 변 400·960·1920, 원본보다 키우지 않음), AVIF 다음 WebP 였다.",
         "renditions": {
           "ladder": 1,
