@@ -33,6 +33,7 @@ use lakehouse_infrastructure::IcebergSnapshotManifestList;
 use super::DuckDbParquetStage;
 
 mod engine_config;
+mod kept_records;
 mod pinned_head;
 mod r2_read;
 mod read_only;

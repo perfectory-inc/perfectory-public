@@ -447,7 +447,7 @@ impl LakehouseDataCommitter {
             "an append to {} names no staged file",
             request.table_name
         );
-        self.append_on(request, None, BTreeMap::new()).await
+        self.append_on(request, None, BTreeMap::new(), false).await
     }
 
     /// [`Self::append`], only while `main` is still at `expected_head` (the snapshot the staged
@@ -470,7 +470,7 @@ impl LakehouseDataCommitter {
         request: DataAppend<'_>,
         expected_head: Option<i64>,
     ) -> anyhow::Result<AppendOutcome> {
-        self.append_on(request, Some(expected_head), BTreeMap::new())
+        self.append_on(request, Some(expected_head), BTreeMap::new(), false)
             .await
     }
 
@@ -487,15 +487,14 @@ impl LakehouseDataCommitter {
         expected_head: Option<i64>,
         table_properties: BTreeMap<String, String>,
     ) -> anyhow::Result<AppendOutcome> {
-        self.append_on(request, Some(expected_head), table_properties)
+        self.append_on(request, Some(expected_head), table_properties, false)
             .await
     }
 
-    /// [`Self::append_at_head`] that also writes the batch record as a table property in the same
-    /// commit (`foundation.ingest-batch-objects.<batch token>`), the durable copy the re-run guard
-    /// reads once Iceberg's own `expire_snapshots` has removed the snapshot and its summary (root
-    /// ADR-0624 P3, ADR-0631). The copy is named by the batch, not by its snapshot: iceberg-rust
-    /// draws the snapshot id inside the commit (0.11 `generate_unique_snapshot_id`).
+    /// [`Self::append_at_head`] that also writes, in the same commit, the durable copies of the
+    /// batch record the re-run guard reads once Iceberg's own `expire_snapshots` has removed a
+    /// snapshot and its summary (root ADR-0624 P3, ADR-0631): its own, and every earlier `main`
+    /// commit's that has none yet ([`durable_records`]).
     ///
     /// # Errors
     /// What [`Self::append_at_head`] returns.
@@ -504,12 +503,8 @@ impl LakehouseDataCommitter {
         request: DataAppend<'_>,
         expected_head: Option<i64>,
     ) -> anyhow::Result<AppendOutcome> {
-        let batch = batch_identities(request.batch)?;
-        let record = BTreeMap::from([(
-            format!("{INGEST_BATCH_OBJECTS_KEY}.{}", batch_token(&batch)),
-            batch.join(&OBJECT_NAME_SEPARATOR.to_string()),
-        )]);
-        self.append_on(request, Some(expected_head), record).await
+        self.append_on(request, Some(expected_head), BTreeMap::new(), true)
+            .await
     }
 
     /// Deletes the objects of `uploaded` that `main` names in no snapshot: what an append refused
@@ -533,12 +528,14 @@ impl LakehouseDataCommitter {
     }
 
     /// `pinned`: the head the append is valid on, when it is valid on one head only.
-    /// `table_properties`: set on the table in the same commit.
+    /// `table_properties`: set on the table in the same commit, with the durable copies of the batch
+    /// records when `keep_record`.
     async fn append_on(
         &self,
         request: DataAppend<'_>,
         pinned: Option<Option<i64>>,
-        table_properties: BTreeMap<String, String>,
+        mut table_properties: BTreeMap<String, String>,
+        keep_record: bool,
     ) -> anyhow::Result<AppendOutcome> {
         let table_name = request.table_name;
         let batch = batch_identities(request.batch)?;
@@ -572,6 +569,9 @@ impl LakehouseDataCommitter {
                 }
                 .into());
             }
+        }
+        if keep_record {
+            table_properties.extend(durable_records(&table, &batch));
         }
         let location = table.metadata().location().trim_end_matches('/').to_owned();
         let mut data_files = Vec::with_capacity(request.files.len());
@@ -839,6 +839,39 @@ async fn referenced_by_main(
         );
     }
     Ok(referenced)
+}
+
+/// The durable copies of the batch records a commit of `batch` on `table`'s `main` writes (root
+/// ADR-0624 P3, ADR-0631): its own, named by its batch token, since iceberg-rust draws the snapshot
+/// id inside the commit (0.11 `generate_unique_snapshot_id`); and the record of every earlier
+/// commit of `main` that has no copy yet, named by its snapshot as root ADR-0332's copies are. A
+/// commit made before the copies existed is thereby copied by the next one, before expiry can
+/// reach it.
+fn durable_records(table: &Table, batch: &[String]) -> BTreeMap<String, String> {
+    let metadata = table.metadata();
+    let properties = metadata.properties();
+    let copy = |suffix: &str| format!("{INGEST_BATCH_OBJECTS_KEY}.{suffix}");
+    let mut records = BTreeMap::from([(
+        copy(&batch_token(batch)),
+        batch.join(&OBJECT_NAME_SEPARATOR.to_string()),
+    )]);
+    let mut snapshot = metadata.current_snapshot();
+    while let Some(current) = snapshot {
+        let summary = &current.summary().additional_properties;
+        if let Some(recorded) = summary.get(INGEST_BATCH_OBJECTS_KEY) {
+            let by_snapshot = copy(&current.snapshot_id().to_string());
+            let by_token = summary
+                .get(INGEST_BATCH_TOKEN_KEY)
+                .is_some_and(|token| properties.contains_key(&copy(token)));
+            if !by_token && !properties.contains_key(&by_snapshot) {
+                records.insert(by_snapshot, recorded.clone());
+            }
+        }
+        snapshot = current
+            .parent_snapshot_id()
+            .and_then(|parent| metadata.snapshot_by_id(parent));
+    }
+    records
 }
 
 /// The batch's identities, sorted and distinct, each fit for the summary value.
