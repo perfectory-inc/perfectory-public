@@ -155,8 +155,9 @@ impl TablePass {
     }
 
     /// The table's one commit of the pass, on the head the pass opened on: the pass's rows as files named after
-    /// its objects, and a snapshot recording every one of them. With `delta`, the media keys the rows name are
-    /// written first, for the host's media reconciler. Nothing when the pass recorded no object for the table.
+    /// its objects, and a snapshot recording every one of them, in its summary and, for after expiry, in a table
+    /// property of the same commit (root ADR-0624 P3). With `delta`, the media keys the rows name are written
+    /// first, for the host's media reconciler. Nothing when the pass recorded no object for the table.
     ///
     /// # Errors
     /// What `LakehouseDataCommitter::append_at_head` refuses (`HeadMoved` when another commit landed since the
@@ -187,7 +188,7 @@ impl TablePass {
             }
         }
         let outcome = committer
-            .append_at_head(
+            .append_at_head_keeping_record(
                 DataAppend {
                     table_name: table,
                     contract: self.contract,

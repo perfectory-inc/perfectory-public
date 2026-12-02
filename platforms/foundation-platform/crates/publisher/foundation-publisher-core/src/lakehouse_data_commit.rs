@@ -491,6 +491,27 @@ impl LakehouseDataCommitter {
             .await
     }
 
+    /// [`Self::append_at_head`] that also writes the batch record as a table property in the same
+    /// commit (`foundation.ingest-batch-objects.<batch token>`), the durable copy the re-run guard
+    /// reads once Iceberg's own `expire_snapshots` has removed the snapshot and its summary (root
+    /// ADR-0624 P3, ADR-0631). The copy is named by the batch, not by its snapshot: iceberg-rust
+    /// draws the snapshot id inside the commit (0.11 `generate_unique_snapshot_id`).
+    ///
+    /// # Errors
+    /// What [`Self::append_at_head`] returns.
+    pub async fn append_at_head_keeping_record(
+        &self,
+        request: DataAppend<'_>,
+        expected_head: Option<i64>,
+    ) -> anyhow::Result<AppendOutcome> {
+        let batch = batch_identities(request.batch)?;
+        let record = BTreeMap::from([(
+            format!("{INGEST_BATCH_OBJECTS_KEY}.{}", batch_token(&batch)),
+            batch.join(&OBJECT_NAME_SEPARATOR.to_string()),
+        )]);
+        self.append_on(request, Some(expected_head), record).await
+    }
+
     /// Deletes the objects of `uploaded` that `main` names in no snapshot: what an append refused
     /// at the commit left in the table's location. `main` may name them when an earlier attempt's
     /// commit landed and its response was lost; those stay. Nothing here fails the caller: an

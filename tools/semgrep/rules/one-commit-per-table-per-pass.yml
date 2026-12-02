@@ -43,6 +43,7 @@ rules:
     pattern-either:
       - pattern: $COMMITTER.append_at_head(...)
       - pattern: $COMMITTER.append_at_head_recording(...)
+      - pattern: $COMMITTER.append_at_head_keeping_record(...)
       # A commit request built here: only the pass builds one.
       - pattern-regex: \bDataAppend\s*\{
       # The one-object helper the loads above share (`onbid_silver_load::append`).

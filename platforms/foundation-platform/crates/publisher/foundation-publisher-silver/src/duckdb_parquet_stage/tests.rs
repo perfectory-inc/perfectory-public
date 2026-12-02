@@ -1315,7 +1315,7 @@ async fn an_industrial_complex_export_is_the_first_append_into_the_empty_table(
     let inputs = vec!["bronze/source=synthetic/profile-20991231DS99999-1.zip".to_owned()];
     let (snapshot, parent, added) = appended(
         committer
-            .append_at_head(
+            .append_at_head_keeping_record(
                 DataAppend {
                     table_name: table.table_name,
                     contract: table,
@@ -1329,6 +1329,18 @@ async fn an_industrial_complex_export_is_the_first_append_into_the_empty_table(
             .await?,
     )?;
     assert_eq!((parent, added), (None, 2), "both complexes are added");
+    // Root ADR-0624 P3: the record outlives the summary that expiry removes, written by the same commit.
+    let loaded = catalog
+        .load_table(&TableIdent::from_strs(["silver", short_name(table)?])?)
+        .await?;
+    let durable = loaded
+        .metadata()
+        .properties()
+        .iter()
+        .filter(|(key, _)| key.starts_with("foundation.ingest-batch-objects."))
+        .map(|(_, value)| value.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(durable, [inputs[0].as_str()]);
     let scanned = scan_snapshot_rows(table, &LocalFiles, &snapshot).await?;
     scanned.ensure_complete()?;
     assert_eq!(scanned.rows.len(), 2);

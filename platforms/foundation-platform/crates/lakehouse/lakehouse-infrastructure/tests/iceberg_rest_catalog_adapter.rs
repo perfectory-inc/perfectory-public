@@ -454,7 +454,9 @@ async fn an_expired_ingest_record_is_read_from_the_durable_property() -> Result<
 async fn the_ingest_commit_log_names_each_load_s_snapshot_and_every_held_instant(
 ) -> Result<(), Box<dyn Error>> {
     // `unit_official_price.batch_commit_order`'s reads: main's records (a staged branch's not), the
-    // durable copy of an expired one, and every held snapshot with its parent and instant.
+    // durable copy of an expired one, and every held snapshot with its parent and instant. A copy its
+    // own commit wrote is named by its batch token (root ADR-0631): a live one is the summary's, an
+    // expired one has no place in the order.
     let server = MockServer::start().await;
     mount_catalog_config(&server, "cloudflare-catalog-prefix").await;
     Mock::given(method("GET"))
@@ -467,7 +469,11 @@ async fn the_ingest_commit_log_names_each_load_s_snapshot_and_every_held_instant
                     "main": {"snapshot-id": OTHER, "type": "branch"},
                     "refresh_fixture": {"snapshot-id": STAGED, "type": "branch"}
                 },
-                "properties": {"foundation.ingest-batch-objects.71": "fixture-load-a"},
+                "properties": {
+                    "foundation.ingest-batch-objects.71": "fixture-load-a",
+                    "foundation.ingest-batch-objects.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "fixture-load-c",
+                    "foundation.ingest-batch-objects.eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": "fixture-load-e"
+                },
                 "snapshots": [
                     {"snapshot-id": TAGGED, "timestamp-ms": 1_000, "summary": {
                         "foundation.ingest-batch-objects": "fixture-load-b"}},

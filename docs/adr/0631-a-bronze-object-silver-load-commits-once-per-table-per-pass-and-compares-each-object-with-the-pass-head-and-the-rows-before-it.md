@@ -61,15 +61,21 @@ ILIS 산업단지 고시의 Lakekeeper 전환(#1807)은 표를 Bronze 에서 다
    (Dagster run 재시도, #1822). 한 단위의 객체를 표가 모두 이미 적었으면(앞 run 에서 첨부 표만 커밋되고 읽은 기록 표에서 실패한 경우)
    그 단위는 그 표의 판에 들어가지 않는다 — 그 행은 머리에 있다. 일부만 적었으면 행은 들어가고 적지 않은 객체만 적힌다("묶음은 통째로
    붙거나 안 붙는다"는 커밋 규칙을 지키는 길).
-5. **색인 표의 미디어 키.** Lakekeeper 카탈로그의 색인 표는 판의 커밋 전에 판의 행이 가리키는 미디어 키를 한 객체로 적는다
+5. **적재 기록은 같은 커밋의 표 속성에도.** 판의 커밋은 요약의 `foundation.ingest-batch-objects` 와 함께, 같은 커밋에서 표 속성
+   `foundation.ingest-batch-objects.<묶음 토큰>` 에 같은 값을 적는다(`LakehouseDataCommitter::append_at_head_keeping_record`). 상류의
+   `expire_snapshots`(ADR-0632)가 스냅샷과 요약을 지운 뒤에도 재실행 가드(`load_ingested_batch_objects`)가 읽는 사본이다 — ADR-0624 P3
+   "적재 기록을 같은 커밋에"이고, ADR-0332 의 "만료 전에 정비가 옮겨 적기"를 이 표들에서 대신한다. 이름이 스냅샷 id 가 아니라 묶음 토큰인
+   것은 iceberg-rust 0.11 이 스냅샷 id 를 커밋 안에서 뽑기 때문이다(`generate_unique_snapshot_id`). 순서를 주는 `load_ingest_commit_log`
+   는 토큰 이름의 사본을 건너뛴다: 살아 있는 것은 요약에서 읽고, 만료된 것은 순서에 자리가 없다.
+6. **색인 표의 미디어 키.** Lakekeeper 카탈로그의 색인 표는 판의 커밋 전에 판의 행이 가리키는 미디어 키를 한 객체로 적는다
    (`control/media_index/<ns>/<table>/`, 이름은 판의 객체에서, 생성 전용). 호스트의 미디어 대조는 지금처럼 읽는다.
-6. **한 부품, 두 층.** DuckDB 쪽은 `foundation_publisher_silver::silver_load_pass::PassRows`(머리 행·판의 행·비교 관계·파일), 카탈로그
+7. **한 부품, 두 층.** DuckDB 쪽은 `foundation_publisher_silver::silver_load_pass::PassRows`(머리 행·판의 행·비교 관계·파일), 카탈로그
    쪽은 발행기의 `silver_load_lane::TablePass`(머리·이미 적은 객체·한 커밋·델타)다. 레인은 단위의 SQL 과, 비교에 쓸 관계 이름을 받는
    단계 함수만 준다. 단계 함수는 더 이상 파일을 쓰지 않는다. 지금 옮기는 적재는 셋이다: ILIS 고시
    (`industrial_complex_notice_silver_load.rs`), 산업용지 분양공고(`industrial_land_sale_notice_silver_load.rs`), 산업단지
    (`industrial_complex_silver_load.rs`, 판 하나·단위 하나). 산업단지의 "적지 않은 입력만 적는다"는 `TablePass` 의 규칙이 되었다.
-7. **지킴이(ADR-0001).** `tools/semgrep/rules/one-commit-per-table-per-pass.yml`: 적재 파일(`*_load.rs`)은 데이터 커밋을 스스로 부르지
-   않는다(`append_at_head`·`append_at_head_recording`·`DataAppend` 를 만들기·한 객체 도우미 `append`). 막는 사고는 위의 run 882eceed 다.
+8. **지킴이(ADR-0001).** `tools/semgrep/rules/one-commit-per-table-per-pass.yml`: 적재 파일(`*_load.rs`)은 데이터 커밋을 스스로 부르지
+   않는다(`append_at_head`·`append_at_head_recording`·`append_at_head_keeping_record`·`DataAppend` 를 만들기·한 객체 도우미 `append`). 막는 사고는 위의 run 882eceed 다.
    아직 옮기지 않은 적재는 규칙의 제외 목록에 그것을 옮길 전환과 함께 적혀 있다. 목록은 줄기만 한다(옮긴 PR 이 지우고, 더하는 것은
    검토에서 거부한다).
 
@@ -81,7 +87,7 @@ ILIS 산업단지 고시의 Lakekeeper 전환(#1807)은 표를 Bronze 에서 다
    | 공매(`onbid_silver_load`)·인텔리전스 문서 | 각자의 Lakekeeper 전환(일정 없음) |
 
    PR-B 와 실거래 전환 뒤에는 마지막 줄 둘만 남는다. 그 둘이 옮겨지면 `onbid_silver_load::append` 를 지운다.
-8. **한 판이 쥐는 것.** 스테이지는 비교하는 표의 머리 행 전부와 판의 행을 쥔다. 스테이지는 파일 데이터베이스라 넘치면 디스크로
+9. **한 판이 쥐는 것.** 스테이지는 비교하는 표의 머리 행 전부와 판의 행을 쥔다. 스테이지는 파일 데이터베이스라 넘치면 디스크로
    간다(ADR-0559 §7). 판의 크기는 지금처럼 계약의 `max_objects` 가 정한다.
 
 ## Consequences
@@ -99,7 +105,7 @@ ILIS 산업단지 고시의 Lakekeeper 전환(#1807)은 표를 Bronze 에서 다
 
 - 변환 파티션 표의 판(3 번). 지금 옮기는 표와 PR-B 의 경매·파일 데이터 표는 파티션이 없거나 identity 다.
 - 객체 사이에 행이 없는 객체를 건너뛰는 최적화. 객체는 모두 판에 적혀야 다음 계획이 다시 빚지지 않는다.
-- 만료가 요약의 적재 기록을 지우는 문제(2026-11-12 측정)는 ADR-0632 가 다룬다.
+- 이 PR 전에 객체마다 커밋된 ILIS 의 첫 240 객체에는 표 속성 사본이 없다. 그 표는 다시 짓는다(W121 3번).
 
 ## 기각한 대안
 

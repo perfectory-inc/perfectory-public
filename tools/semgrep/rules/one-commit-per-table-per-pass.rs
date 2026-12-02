@@ -10,6 +10,8 @@ async fn per_object(committer: &LakehouseDataCommitter, objects: &[PlannedObject
     // ruleid: a-silver-load-commits-once-per-table-per-pass
     committer.append_at_head_recording(request, head, properties).await?;
     // ruleid: a-silver-load-commits-once-per-table-per-pass
+    committer.append_at_head_keeping_record(request, head).await?;
+    // ruleid: a-silver-load-commits-once-per-table-per-pass
     committer.append(DataAppend { table_name: TABLE, contract, files: &files, batch: &batch, already_ingested: &held, summary }).await?;
     Ok(())
 }
