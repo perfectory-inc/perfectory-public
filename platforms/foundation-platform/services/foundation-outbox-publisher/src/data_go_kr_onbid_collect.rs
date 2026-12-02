@@ -419,8 +419,9 @@ const GATEWAY_PER_SECOND_CODE: &str = "23";
 const GATEWAY_PER_SECOND_NAME: &str = "LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR";
 const GATEWAY_TIMEOUT_CODE: &str = "05";
 
-/// The `resultCode` of a JSON answer (`header`, `result` or a `response` wrapper), or the
-/// `returnReasonCode` of the gateway's XML error envelope.
+/// The gateway's code for an answer, read from its envelope only, never from the data: the
+/// `resultCode` of a JSON answer (`header`, `result` or a `response` wrapper), or for the gateway's
+/// XML error envelope its `returnReasonCode`, else the code its `returnAuthMsg` names.
 fn result_code(body: &str) -> Option<String> {
     if let Ok(value) = serde_json::from_str::<JsonValue>(body) {
         let value = value.get("response").unwrap_or(&value);
@@ -429,16 +430,23 @@ fn result_code(body: &str) -> Option<String> {
             .find_map(|part| value[*part]["resultCode"].as_str())
             .map(str::to_owned);
     }
-    let start = body.find("<returnReasonCode>")? + "<returnReasonCode>".len();
-    let end = start + body[start..].find('<')?;
-    Some(body[start..end].trim().to_owned())
+    let xml_field = |name: &str| {
+        let open = format!("<{name}>");
+        let start = body.find(&open)? + open.len();
+        let end = start + body[start..].find('<')?;
+        Some(body[start..end].trim().to_owned())
+    };
+    xml_field("returnReasonCode").or_else(|| match xml_field("returnAuthMsg")?.as_str() {
+        GATEWAY_QUOTA_NAME => Some(GATEWAY_QUOTA_CODE.to_owned()),
+        GATEWAY_PER_SECOND_NAME => Some(GATEWAY_PER_SECOND_CODE.to_owned()),
+        _ => None,
+    })
 }
 
 /// Whether an answer is the gateway's daily quota answer: code 22, or HTTP 429 that the
 /// rate-limit fields do not call a short-time limit.
 fn is_quota_answer(status: u16, quota_remaining: Option<u64>, body: &str) -> bool {
     result_code(body).as_deref() == Some(GATEWAY_QUOTA_CODE)
-        || body.contains(GATEWAY_QUOTA_NAME)
         || (status == 429 && quota_remaining.is_none_or(|remaining| remaining == 0))
 }
 
@@ -451,7 +459,7 @@ pub(crate) fn gateway_throttle(
     body: &str,
 ) -> Option<SlowDown> {
     let code = result_code(body);
-    if code.as_deref() == Some(GATEWAY_PER_SECOND_CODE) || body.contains(GATEWAY_PER_SECOND_NAME) {
+    if code.as_deref() == Some(GATEWAY_PER_SECOND_CODE) {
         return Some(SlowDown::ProviderCode(GATEWAY_PER_SECOND_CODE.to_owned()));
     }
     if code.as_deref() == Some(GATEWAY_TIMEOUT_CODE) {

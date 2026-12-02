@@ -63,7 +63,7 @@ fn the_contract_states_no_spacing_and_no_bound_of_our_own() -> anyhow::Result<()
 }
 
 #[test]
-fn the_gateway_s_volume_answers_slow_down_or_stop_for_the_day() {
+fn the_gateway_s_volume_answers_slow_down_or_stop_for_the_day() -> anyhow::Result<()> {
     let per_second = json!({"header": {"resultCode": "23", "resultMsg": "LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR"}}).to_string();
     assert_eq!(
         super::gateway_throttle(200, None, &per_second),
@@ -90,10 +90,23 @@ fn the_gateway_s_volume_answers_slow_down_or_stop_for_the_day() {
     );
     let quota_xml = "<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR</returnAuthMsg><returnReasonCode>22</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>";
     assert_eq!(super::gateway_throttle(200, None, quota_xml), None);
+    let quota_named_only = "<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR</returnAuthMsg></cmmMsgHeader></OpenAPI_ServiceResponse>";
+    assert_eq!(
+        super::gateway_throttle(200, None, quota_named_only),
+        Some(SlowDown::ProviderCode("23".to_owned()))
+    );
+    // Data is never read as the gateway's code: a 00 answer whose rows hold an error name is rows.
+    let rows_naming_codes = json!({"header": {"resultCode": "00"}, "body": {"items": {"item": [{"cltrNm": "LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR"}]}, "totalCount": 1}}).to_string();
+    assert_eq!(super::gateway_throttle(200, None, &rows_naming_codes), None);
+    assert!(matches!(
+        read_answer(&source_contract()?.result_codes, 200, &rows_naming_codes),
+        Ok(Answer::Rows { .. })
+    ));
     // A blocked address (29) is neither: it fails the run, it never slows down to try again later.
     let blocked = json!({"header": {"resultCode": "29", "resultMsg": "BLACKLIST_IP_ACCESS_ERROR"}})
         .to_string();
     assert_eq!(super::gateway_throttle(200, None, &blocked), None);
+    Ok(())
 }
 
 #[test]
