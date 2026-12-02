@@ -36,8 +36,7 @@
       "pipeline_graph_edges": [],
       "reads_data_contracts": true,
       "enabled": false,
-      "enabled_since": "2026-11-14T00:00:00Z",
-      "dagster_stage": "proxied",
+      "dagster_stage": "airflow",
       "started_once_after_deploy": false,
       "expected_outcome": {
         "changes_within_hours": null,
