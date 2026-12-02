@@ -1,4 +1,7 @@
-//! VWorld cadastral zipped-shapefile to Silver JSONL handoff command.
+//! `VWorld` cadastral zipped shapefiles to Silver rows.
+//!
+//! The JSONL handoff command, and the rows of one collected ZIP for the publisher's own load
+//! (`parcel_boundaries_stage`, root ADR-0631).
 
 use std::{
     collections::BTreeMap,
@@ -16,7 +19,7 @@ use foundation_shapefile::{ShapefileMetadata, ZipShapefileReader};
 use foundation_shared_kernel::Pnu;
 use lakehouse_application::{
     build_vworld_cadastral_silver_parcel_boundary_handoff,
-    normalize_vworld_cadastral_silver_parcel_boundary_rows,
+    normalize_vworld_cadastral_silver_parcel_boundary_rows, VWorldCadastralSilverParcelBoundaryRow,
     VWorldCadastralSilverParcelBoundaryRowsInput,
 };
 use serde_json::json;
@@ -137,13 +140,37 @@ struct ExportReport {
 }
 
 struct StreamReport {
-    input_feature_count: u64,
-    valid_pnu_count: u64,
-    invalid_pnu_count: u64,
-    invalid_pnu_reasons: BTreeMap<String, u64>,
-    output_row_count: u64,
+    counts: ConvertedCounts,
     contract_table_name: &'static str,
     quality_metrics: BTreeMap<String, u64>,
+}
+
+/// What converting one ZIP saw: its features, the PNUs refused and why, the rows built.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ConvertedCounts {
+    /// Features the shapefile holds.
+    pub input_feature_count: u64,
+    /// Features whose PNU parsed.
+    pub valid_pnu_count: u64,
+    /// Features refused for their PNU.
+    pub invalid_pnu_count: u64,
+    /// The refusals by reason (`absent`, `length_<n>`, `non_digit`, `daejang_digit_<d>`).
+    pub invalid_pnu_reasons: BTreeMap<String, u64>,
+    /// Silver rows built.
+    pub output_row_count: u64,
+}
+
+/// The lineage every row of one converted ZIP carries.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RowLineage {
+    /// The collected object's key.
+    pub source_record_id: String,
+    /// The edition's id (`vworld_parcel_editions::snapshot_id`).
+    pub source_snapshot_id: String,
+    /// The first instant of the edition's base month.
+    pub valid_from_utc: DateTime<Utc>,
+    /// When the run read it.
+    pub ingested_at_utc: DateTime<Utc>,
 }
 
 impl ExportConfig {
@@ -252,20 +279,20 @@ fn convert(
         }
     };
     let output_bytes = sink.finish()?;
+    let counts = &stream_report.counts;
     stream_report
         .quality_metrics
-        .insert("row_count".to_owned(), stream_report.output_row_count);
-    stream_report.quality_metrics.insert(
-        "invalid_pnu_count".to_owned(),
-        stream_report.invalid_pnu_count,
-    );
+        .insert("row_count".to_owned(), counts.output_row_count);
+    stream_report
+        .quality_metrics
+        .insert("invalid_pnu_count".to_owned(), counts.invalid_pnu_count);
 
     let report = ExportReport {
-        input_feature_count: stream_report.input_feature_count,
-        valid_pnu_count: stream_report.valid_pnu_count,
-        invalid_pnu_count: stream_report.invalid_pnu_count,
-        invalid_pnu_reasons: stream_report.invalid_pnu_reasons.clone(),
-        output_row_count: stream_report.output_row_count,
+        input_feature_count: counts.input_feature_count,
+        valid_pnu_count: counts.valid_pnu_count,
+        invalid_pnu_count: counts.invalid_pnu_count,
+        invalid_pnu_reasons: counts.invalid_pnu_reasons.clone(),
+        output_row_count: counts.output_row_count,
         output_bytes,
         elapsed_milliseconds: started.elapsed().as_millis(),
         metadata,
@@ -287,26 +314,61 @@ fn stream_silver_rows(
     writer: &mut impl Write,
     config: &ExportConfig,
 ) -> anyhow::Result<StreamReport> {
-    let ingested_at_utc = Utc::now();
     let empty_handoff = build_vworld_cadastral_silver_parcel_boundary_handoff(&[])
         .context("failed to initialize Silver handoff quality metrics")?;
     let mut quality_metrics = empty_handoff.quality_metrics;
-    let mut valid_pnu_count = 0_u64;
-    let mut invalid_pnu_count = 0_u64;
+    let lineage = RowLineage {
+        source_record_id: config.source_record_id(),
+        source_snapshot_id: config.source_snapshot_id.clone(),
+        valid_from_utc: config.valid_from_utc,
+        ingested_at_utc: Utc::now(),
+    };
+    let counts = for_each_silver_row(reader, &lineage, |row| {
+        let handoff =
+            build_vworld_cadastral_silver_parcel_boundary_handoff(std::slice::from_ref(&row))
+                .context("failed to serialize shapefile Silver parcel-boundary row")?;
+        writer
+            .write_all(handoff.jsonl.as_bytes())
+            .context("failed to stream shapefile Silver JSONL row")?;
+        add_quality_metrics(&mut quality_metrics, &handoff.quality_metrics);
+        Ok(())
+    })?;
+    Ok(StreamReport {
+        counts,
+        contract_table_name: empty_handoff.contract_table_name,
+        quality_metrics,
+    })
+}
+
+/// Hands `row` the Silver row of each feature of `reader` whose PNU parses.
+///
+/// Every row carries `lineage`; the counts say what the conversion saw. A feature without a valid PNU is counted under its reason and left out; a blank `JIBUN` is a row
+/// without a lot label.
+///
+/// # Errors
+/// The shapefile cannot be read, a feature cannot be normalized, or `row` fails.
+pub fn for_each_silver_row(
+    reader: &mut ZipShapefileReader,
+    lineage: &RowLineage,
+    mut row: impl FnMut(VWorldCadastralSilverParcelBoundaryRow) -> anyhow::Result<()>,
+) -> anyhow::Result<ConvertedCounts> {
+    let mut counts = ConvertedCounts::default();
     // A single rejection total cannot be acted on: it does not say whether the source is
     // damaged or whether it carries a register class this repository does not admit. The
     // breakdown is the observation; what each class means is not decided here.
-    let mut invalid_pnu_reasons: BTreeMap<String, u64> = BTreeMap::new();
-    let mut output_row_count = 0_u64;
     let input_feature_count = reader.for_each_feature(|source_feature| {
         let Some(raw_pnu) = source_feature.optional_text("PNU")? else {
-            invalid_pnu_count += 1;
-            *invalid_pnu_reasons.entry("absent".to_owned()).or_insert(0) += 1;
+            counts.invalid_pnu_count += 1;
+            *counts
+                .invalid_pnu_reasons
+                .entry("absent".to_owned())
+                .or_insert(0) += 1;
             return Ok(());
         };
         let Ok(pnu) = Pnu::parse(raw_pnu.to_owned()) else {
-            invalid_pnu_count += 1;
-            *invalid_pnu_reasons
+            counts.invalid_pnu_count += 1;
+            *counts
+                .invalid_pnu_reasons
                 .entry(classify_rejected_pnu(raw_pnu))
                 .or_insert(0) += 1;
             return Ok(());
@@ -337,32 +399,47 @@ fn stream_silver_rows(
         let rows = normalize_vworld_cadastral_silver_parcel_boundary_rows(
             &VWorldCadastralSilverParcelBoundaryRowsInput {
                 records: std::slice::from_ref(&record),
-                source_record_id: &config.source_record_id(),
-                source_snapshot_id: &config.source_snapshot_id,
-                valid_from_utc: config.valid_from_utc,
-                ingested_at_utc,
+                source_record_id: &lineage.source_record_id,
+                source_snapshot_id: &lineage.source_snapshot_id,
+                valid_from_utc: lineage.valid_from_utc,
+                ingested_at_utc: lineage.ingested_at_utc,
             },
         )
         .context("failed to normalize shapefile feature into Silver parcel boundary")?;
-        let handoff = build_vworld_cadastral_silver_parcel_boundary_handoff(&rows)
-            .context("failed to serialize shapefile Silver parcel-boundary row")?;
-        writer
-            .write_all(handoff.jsonl.as_bytes())
-            .context("failed to stream shapefile Silver JSONL row")?;
-        add_quality_metrics(&mut quality_metrics, &handoff.quality_metrics);
-        valid_pnu_count += 1;
-        output_row_count += u64::try_from(rows.len()).context("output row count overflow")?;
+        counts.valid_pnu_count += 1;
+        counts.output_row_count +=
+            u64::try_from(rows.len()).context("output row count overflow")?;
+        for normalized in rows {
+            row(normalized)?;
+        }
         Ok(())
     })?;
-    Ok(StreamReport {
-        input_feature_count,
-        valid_pnu_count,
-        invalid_pnu_count,
-        invalid_pnu_reasons,
-        output_row_count,
-        contract_table_name: empty_handoff.contract_table_name,
-        quality_metrics,
+    counts.input_feature_count = input_feature_count;
+    Ok(counts)
+}
+
+/// The Silver rows of the collected ZIP `object_key`, and what the conversion saw.
+///
+/// The archive is read by ranged request and never lands on a disk; every row carries `lineage`.
+///
+/// # Errors
+/// The object cannot be opened or read, or a feature cannot be normalized.
+pub async fn object_rows(
+    storage: &R2ObjectStorage,
+    object_key: &str,
+    lineage: RowLineage,
+) -> anyhow::Result<(Vec<VWorldCadastralSilverParcelBoundaryRow>, ConvertedCounts)> {
+    let source = open_source(&InputSource::R2Object(object_key.to_owned()), Some(storage)).await?;
+    run_where_blocking_is_allowed(move || {
+        let mut reader = ZipShapefileReader::new(source)?;
+        let mut rows = Vec::new();
+        let counts = for_each_silver_row(&mut reader, &lineage, |row| {
+            rows.push(row);
+            Ok(())
+        })?;
+        Ok((rows, counts))
     })
+    .await
 }
 
 /// States what this run did not prove, for the run it actually was.

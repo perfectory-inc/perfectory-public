@@ -156,6 +156,7 @@ pub mod kind_versions_stage;
 /// The parcel ownership kind's Gold in `DuckDB` (root ADR-0361).
 pub mod land_ownership_stage;
 pub mod legal_dong_pairing_stage;
+pub mod parcel_boundaries_stage;
 /// The parcel nearby kind's Gold in `DuckDB` (root ADR-0465, ADR-0564 §9).
 pub mod parcel_nearby_stage;
 pub mod parcel_number_change_history_stage;

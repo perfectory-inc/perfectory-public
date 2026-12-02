@@ -71,6 +71,66 @@ pub fn names(contract: &Value) -> anyhow::Result<Vec<String>> {
     Ok(names)
 }
 
+/// The contract entry of edition `name`.
+fn edition<'a>(contract: &'a Value, name: &str) -> anyhow::Result<&'a Value> {
+    editions(contract)?
+        .get(name)
+        .with_context(|| format!("the source contract holds no edition {name:?}"))
+}
+
+/// The `source_snapshot_id` of edition `name`.
+///
+/// The contract's `snapshot_id_prefix` and the name, as `vworld_parcel_editions.snapshot_id` spells it.
+///
+/// # Errors
+/// The contract holds no such edition or names no prefix.
+pub fn snapshot_id(contract: &Value, name: &str) -> anyhow::Result<String> {
+    edition(contract, name)?;
+    let prefix = contract
+        .get("snapshot_id_prefix")
+        .and_then(Value::as_str)
+        .filter(|prefix| !prefix.is_empty())
+        .context("the source contract names no snapshot_id_prefix")?;
+    Ok(format!("{prefix}{name}"))
+}
+
+/// The instant edition `name` is valid from.
+///
+/// The first of its month, UTC (`vworld_parcel_editions.valid_from_utc`).
+///
+/// # Errors
+/// The name is not `YYYYMM`.
+pub fn valid_from_utc(name: &str) -> anyhow::Result<chrono::DateTime<chrono::Utc>> {
+    ensure!(
+        edition_pattern()?.is_match(name),
+        "edition {name:?} is not YYYYMM"
+    );
+    let day = NaiveDate::parse_from_str(&format!("{}-01", base_month(name)), "%Y-%m-%d")
+        .with_context(|| format!("edition {name:?} names no month"))?;
+    Ok(day.and_hms_opt(0, 0, 0).context("midnight")?.and_utc())
+}
+
+/// The objects of edition `name` at the contract's `load_granularity`.
+///
+/// The other covering would double every parcel (`vworld_parcel_editions.load_objects`).
+///
+/// # Errors
+/// The contract holds no such edition or names no load granularity.
+pub fn load_objects<'a>(contract: &'a Value, name: &str) -> anyhow::Result<Vec<&'a Value>> {
+    let want = text(contract, "load_granularity");
+    ensure!(
+        GRANULARITIES.contains(&want),
+        "load_granularity must be one of {GRANULARITIES:?}, not {want:?}"
+    );
+    Ok(edition(contract, name)?
+        .get("objects")
+        .and_then(Value::as_array)
+        .with_context(|| format!("edition {name} lists no objects"))?
+        .iter()
+        .filter(|object| text(object, "granularity") == want)
+        .collect())
+}
+
 /// `YYYY-MM` of edition `name`.
 fn base_month(name: &str) -> String {
     format!(

@@ -422,27 +422,38 @@ struct R2Lake {
     storage: R2ObjectStorage,
 }
 
+/// The accepted-edition entries under `prefix` (`accepted_editions.prefix`), each the JSON object the
+/// collector wrote: what every reader lays after the contract's editions (`with_accepted`).
+///
+/// # Errors
+/// The prefix cannot be listed, or an entry cannot be read or is not JSON.
+pub(crate) async fn accepted_editions(
+    storage: &R2ObjectStorage,
+    prefix: &str,
+) -> anyhow::Result<Vec<Value>> {
+    let listed = storage
+        .inventory_audit(R2InventoryRequest::new(Some(prefix), None)?)
+        .await?;
+    let mut accepted = Vec::new();
+    let ours = |key: &str| {
+        Path::new(key)
+            .extension()
+            .is_some_and(|extension| extension == "json")
+    };
+    for object in listed.objects().iter().filter(|object| ours(&object.key)) {
+        let bytes = storage.read_object_bytes(&object.key).await?;
+        accepted.push(
+            serde_json::from_slice(&bytes)
+                .with_context(|| format!("{} is not JSON", object.key))?,
+        );
+    }
+    Ok(accepted)
+}
+
 #[async_trait]
 impl Lake for R2Lake {
     async fn accepted(&self, prefix: &str) -> anyhow::Result<Vec<Value>> {
-        let listed = self
-            .storage
-            .inventory_audit(R2InventoryRequest::new(Some(prefix), None)?)
-            .await?;
-        let mut accepted = Vec::new();
-        let ours = |key: &str| {
-            Path::new(key)
-                .extension()
-                .is_some_and(|extension| extension == "json")
-        };
-        for object in listed.objects().iter().filter(|object| ours(&object.key)) {
-            let bytes = self.storage.read_object_bytes(&object.key).await?;
-            accepted.push(
-                serde_json::from_slice(&bytes)
-                    .with_context(|| format!("{} is not JSON", object.key))?,
-            );
-        }
-        Ok(accepted)
+        accepted_editions(&self.storage, prefix).await
     }
 
     async fn size(&self, key: &str) -> anyhow::Result<u64> {
