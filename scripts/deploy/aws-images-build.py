@@ -67,6 +67,11 @@ TARGET = "linux/arm64"
 # The contract's platform key for TARGET, as the publisher names its own (`<os>-<arch>` of the Rust target).
 TARGET_KEY = "linux-aarch64"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+# Every image check runs with no network and a host name that resolves: with --network none a container's own name
+# (its id) has no address, and the JVM asks for it at start (InetAddress.getLocalHost), so spark-submit failed the
+# maintenance check of release 092c53bf (2026-12-02: UnknownHostException, exit 1). localhost is in every container's
+# /etc/hosts. Reproduced on the maintenance image's Spark base: exit 1 without the name, 0 with it.
+OFFLINE = ("--network", "none", "--hostname", "localhost")
 SCHEMA = "foundation-platform.aws_images.v1"
 RECORD = "aws-images.json"
 AWS_CONTRACT = PLATFORM_TREE / "config" / "aws-platform.contract.json"
@@ -168,9 +173,9 @@ def loads_offline(archive: Path, config: str) -> None:
     match = re.search(r"Loaded image ID: (sha256:[0-9a-f]{64})", loaded)
     if (match.group(1) if match else None) != config:
         raise SystemExit(f"FAIL aws-images: the loaded code location is not {config}: {loaded.strip()}")
-    run("docker", "run", "--rm", "--network", "none", "--entrypoint", "foundation-outbox-publisher", config,
+    run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "foundation-outbox-publisher", config,
         "verify-lakehouse-engine-extensions")
-    run("docker", "run", "--rm", "--network", "none", "--entrypoint", "python", config, "-c",
+    run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "python", config, "-c",
         "import dagster, dagster_aws, dagster_postgres; print('aws-images: dagster', dagster.__version__)")
     instance_loads(config)
 
@@ -207,7 +212,7 @@ def instance_loads(config: str) -> None:
     live 23-character prefix would have stopped the first run on AWS)."""
     prefix = json.loads((PLATFORM_TREE / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["dagster"]["run_task_definition_prefix"]
     environment = {**INSTANCE_ENVIRONMENT, "DAGSTER_RUN_TASK_DEFINITION_PREFIX": prefix}
-    run("docker", "run", "--rm", "--network", "none", *[f"--env={name}={value}" for name, value in environment.items()],
+    run("docker", "run", "--rm", *OFFLINE, *[f"--env={name}={value}" for name, value in environment.items()],
         "--entrypoint", "python", config, "-c", INSTANCE_CHECK)
 
 
@@ -230,7 +235,7 @@ def maintenance_loads(archive: Path, config: str) -> None:
     match = re.search(r"Loaded image ID: (sha256:[0-9a-f]{64})", loaded)
     if (match.group(1) if match else None) != config:
         raise SystemExit(f"FAIL aws-images: the loaded maintenance image is not {config}: {loaded.strip()}")
-    run("docker", "run", "--rm", "--network", "none", "--entrypoint", "python3", config, "-c", MAINTENANCE_CHECK)
+    run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "python3", config, "-c", MAINTENANCE_CHECK)
 
 
 def dagster_tag(repository: str, read=lambda path: (PLATFORM_TREE / path).read_bytes()) -> str:
@@ -292,7 +297,7 @@ def migrator_starts(archive: Path, config: str) -> None:
     match = re.search(r"Loaded image ID: (sha256:[0-9a-f]{64})", loaded)
     if (match.group(1) if match else None) != config:
         raise SystemExit(f"FAIL aws-images: the loaded runtime is not {config}: {loaded.strip()}")
-    result = subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint",
+    result = subprocess.run(["docker", "run", "--rm", *OFFLINE, "--entrypoint",
                              "/usr/local/bin/foundation-migrate", config], cwd=PLATFORM_TREE, text=True,
                             capture_output=True, check=False)
     if result.returncode == 0 or "FOUNDATION_MIGRATOR_DATABASE_URL is required" not in result.stderr + result.stdout:
