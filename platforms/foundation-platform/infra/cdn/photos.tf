@@ -29,25 +29,34 @@ locals {
       if width <= try(format.max_width, width)
     ]
   ]))
-  # The longest path a stored photo's transformation has: a prefix, the 64-hex hash, and an extension of
-  # at most four letters with its dot.
-  photo_path_max = max([for prefix in local.photo_option_prefixes : length(prefix)]...) + 64 + 5
-  # Block a transformation request unless it is on a photo host, its raw path starts with one of the
-  # prefixes above and is no longer than a photo's, and it has no query, no `..` and no percent-encoding:
-  # the source part is then a stored photo's own key or nothing the gateway serves, so no URL makes a
-  # second unique transformation of a photo. A request elsewhere in the zone, an absolute source URL, or
-  # another option string is refused. Regex (`matches`) needs a Business plan; these operators are on
-  # every plan (https://developers.cloudflare.com/ruleset-engine/rules-language/operators/).
+  # A stored photo's transformation path, exactly: an option prefix, the 64-hex hash, a dot and one of the
+  # stored formats the edge transforms. One clause per prefix and extension length, each with its exact
+  # length, so no character can be added to or taken from the source part of an allowed path.
+  photo_extensions = [for format in local.display.source_formats : ".${format}"]
+  photo_path_clauses = flatten([
+    for prefix in local.photo_option_prefixes : [
+      for size in sort(distinct([for extension in local.photo_extensions : tostring(length(extension))])) :
+      "(starts_with(raw.http.request.uri.path, \"${prefix}\") and len(raw.http.request.uri.path) eq ${length(prefix) + 64 + tonumber(size)})"
+    ]
+  ])
+  # Block a transformation request unless it is on a photo host, its raw path is one of the clauses above
+  # and ends with a stored format, and it has no query and none of `..`, `//`, `\`, `:` or a percent-encoding:
+  # its source part is then a stored photo's own key, or a key the gateway does not have, so no URL makes
+  # a second unique transformation of a photo. A request elsewhere in the zone, an absolute source URL, or
+  # another option string is refused. Regex (`matches`) needs a Business plan; these operators and
+  # functions are on every plan (https://developers.cloudflare.com/ruleset-engine/rules-language/operators/,
+  # .../functions/).
   photo_width_rule = format(
     join(" ", [
       "(starts_with(http.request.uri.path, \"/cdn-cgi/image/\") or starts_with(raw.http.request.uri.path, \"/cdn-cgi/image/\"))",
-      "and not (http.host in {%s} and (%s) and raw.http.request.uri.query eq \"\"",
-      "and not (raw.http.request.uri.path contains \"..\") and not (raw.http.request.uri.path contains \"%%\")",
-      "and len(raw.http.request.uri.path) le %d)",
+      "and not (http.host in {%s} and (%s) and (%s) and raw.http.request.uri.query eq \"\"",
+      "and not (raw.http.request.uri.path contains \"..\") and not (raw.http.request.uri.path contains \"//\")",
+      "and not (raw.http.request.uri.path contains \"\\\\\") and not (raw.http.request.uri.path contains \":\")",
+      "and not (raw.http.request.uri.path contains \"%%\"))",
     ]),
     join(" ", [for host in local.photo_hosts : "\"${host}\""]),
-    join(" or ", [for prefix in local.photo_option_prefixes : "starts_with(raw.http.request.uri.path, \"${prefix}\")"]),
-    local.photo_path_max,
+    join(" or ", local.photo_path_clauses),
+    join(" or ", [for extension in local.photo_extensions : "ends_with(raw.http.request.uri.path, \"${extension}\")"]),
   )
 }
 

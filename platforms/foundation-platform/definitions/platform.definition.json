@@ -464,6 +464,13 @@
               "format": "webp"
             }
           ],
+          "$source_formats": "The stored formats the edge transforms: Cloudflare reads JPEG, PNG, GIF and WebP sources on every plan, AVIF only on Enterprise (https://developers.cloudflare.com/images/get-started/limits/); a BMP or TIFF is stored as its PNG display master (root ADR-0503). A photo of another stored format is shown as stored.",
+          "source_formats": [
+            "jpg",
+            "png",
+            "gif",
+            "webp"
+          ],
           "monthly_budget_usd": 10
         },
         "$renditions": "루트 ADR-0634 가 루트 ADR-0427 을 대신한다: 사다리는 더 만들지 않고, 화면의 표시 크기는 볼 때 엣지에서 원본으로부터 만든다. 아래 renditions 는 이미 R2 에 있는 사다리(rendition/ladder=1)를 화면이 엣지 변환으로 옮길 때까지 읽는 자리다(웹 photo-ladder.ts, edge-contract.test.ts, 게이트웨이 path_pattern). 화면이 옮긴 뒤 이 블록과 path_pattern 의 rendition/ 갈래, 그리고 R2 의 사다리 접두사를 지운다. 사다리는 원본의 EXIF 방향으로 세운 뒤 줄였고(긴 변 400·960·1920, 원본보다 키우지 않음), AVIF 다음 WebP 였다.",
