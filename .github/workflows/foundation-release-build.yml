@@ -12,10 +12,14 @@ on:
 permissions:
   contents: read
 
-# One group per commit: every commit on main gets its own release (root ADR-0276 §9). Grouped by
-# ref, GitHub keeps one pending run and cancels the others, and the commits between have none.
+# One group for main's pushes (root ADR-0276 §9, its 2026-12-02 W120 note): the build that runs is never
+# cancelled, and a newer commit's run that waits replaces an older one that waits, so the commits between get
+# no release. Only the newest release is applied (aws-apply) and installed (the host's newest released commit),
+# and builds that ran at once each took about three times as long (2026-12-02: the release job 50-60 min and
+# the AWS images 40+ min with three or four at once, against 7-27 and 2-19 min alone). A manual run rebuilds
+# its commit in a group of its own.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.sha }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

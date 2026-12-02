@@ -231,6 +231,13 @@ class TheReleaseAnApplyRunApplies(unittest.TestCase):
         self.assertEqual(job["if"], "${{ github.ref == 'refs/heads/main' }}")
         self.assertNotIn("workflow_run", json.dumps(job))
 
+    def test_release_builds_of_main_coalesce_and_the_running_one_finishes(self) -> None:
+        # Root ADR-0276 §9 (2026-12-02 W120 note): one group for main's pushes, so a waiting older build is replaced by
+        # the newer one; the running build is never cancelled (root ADR-0202).
+        concurrency = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "foundation-release-build.yml")["concurrency"]
+        self.assertEqual(concurrency["group"], "${{ github.workflow }}-${{ github.event_name == 'push' && github.ref || github.sha }}")
+        self.assertEqual(concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}")
+
     def test_the_workflow_asks_the_script_and_the_workflow_is_in_the_release_scope(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "aws-apply.yml").read_text(encoding="utf-8")
         self.assertIn("aws-stack.py target --ref HEAD --workflow .github/workflows/aws-apply.yml", workflow)
