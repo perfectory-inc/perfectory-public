@@ -1,0 +1,12 @@
+# The maintenance code location's direct dependencies (root ADR-0632): the AWS location's Dagster, its ECS run
+# launcher and Postgres storage (the same versions as requirements-aws.in), installed into the stock Spark
+# image's own Python (apache/spark 3.5.10 is Ubuntu 22.04: Python 3.10). requirements-maintenance.txt is the
+# lock with hashes, compiled from this file only:
+#   uv pip compile requirements-maintenance.in --universal --generate-hashes --python-version 3.10 -o requirements-maintenance.txt
+dagster==1.13.27
+dagster-postgres==0.29.27
+dagster-aws==0.29.27
+pyyaml==6.0.3
+# Held as requirements-aws.in holds it: dagster-postgres builds a bare postgresql:// URL while installing
+# psycopg2, which SQLAlchemy 2.1 hands to psycopg (3).
+sqlalchemy<2.1
