@@ -1,7 +1,8 @@
 """A collector on AWS, with no host under it (root ADR-0616 A3, ADR-0623): the one engine every lane runs.
 
 The lanes are the contract's (config/aws-platform.contract.json, collect.lanes): a job of the job list
-(orchestration/jobs.v1.json, same id), the publisher command it runs, its env prefix, its beat (a pointer into its
+(orchestration/jobs.v1.json, same id; the job of a lane with no host copy is AWS-only, under `aws_jobs`, with no host
+unit), the publisher command it runs, its env prefix, its beat (a pointer into its
 source contract), its size class, its hand-over kind and its scope. definitions.py makes one asset per lane from
 this module; nothing here names a lane. For a run:
 
@@ -122,14 +123,20 @@ def jobs():
     return json.loads(JOBS.read_text(encoding="utf-8"))
 
 
+def all_jobs(job_list=None):
+    """The host's jobs and the AWS-only ones (`aws_jobs`, root ADR-0623 note 2026-12-02)."""
+    job_list = job_list or jobs()
+    return [*job_list["jobs"], *job_list.get("aws_jobs", [])]
+
+
 def job(job_id, job_list=None):
-    """The job list's entry for `job_id`."""
-    return next(entry for entry in (job_list or jobs())["jobs"] if entry["id"] == job_id)
+    """The job list's entry for `job_id`, host or AWS-only."""
+    return next(entry for entry in all_jobs(job_list) if entry["id"] == job_id)
 
 
 def description(job_id, lane, job_list=None):
-    """What the lane collects: its job's description, or the lane's own when it has no host job (`none`)."""
-    return lane["description"] if lane["handover"] == NONE else job(job_id, job_list)["description"]
+    """What the lane does: its job's description."""
+    return job(job_id, job_list)["description"]
 
 
 def _job_specs():
@@ -184,7 +191,7 @@ def _job_tables():
 
 
 def job_tables(job_id):
-    """The tables lane `job_id`'s run may touch. A lane with no host job (`none`) names none: still a list."""
+    """The tables lane `job_id`'s run may touch (its job's entry, host or AWS-only): always a list."""
     return list(_job_tables().get(job_id, []))
 
 
@@ -195,10 +202,9 @@ def producers(job_id, platform=None, job_list=None):
     job_list = job_list or jobs()
     graph = json.loads(GRAPH.read_text(encoding="utf-8"))
     edges = {edge["id"]: edge for edge in graph["edges"]}
-    by_id = {entry["id"]: entry for entry in job_list["jobs"]}
+    by_id = {entry["id"]: entry for entry in all_jobs(job_list)}
     inputs = {edges[e]["from"] for e in by_id[job_id]["pipeline_graph_edges"] if e in edges}
     here = lanes_here(platform, job_list)
-    # A lane with no host job (`none`) has no edges in the list, so it produces no job's input here.
     return sorted(other for other in here if other != job_id and other in by_id and not started_by_inputs(here[other])
                   and any(edges[e]["to"] in inputs for e in by_id[other]["pipeline_graph_edges"] if e in edges))
 
@@ -221,9 +227,8 @@ def lane_role_arn(platform, lane):
 
 
 def kind(job_id, lane, job_list=None):
-    """The run's kind, which the run queue limits (dagster.yaml): its job's dagster_group (collect, silver); a
-    `none` lane has no job and is a collector."""
-    return "collect" if lane["handover"] == NONE else job(job_id, job_list)["dagster_group"]
+    """The run's kind, which the run queue limits (dagster.yaml): its job's dagster_group (collect, silver)."""
+    return job(job_id, job_list)["dagster_group"]
 
 
 # Dagster OSS run retries (dagster.yaml run_retries): how many times a failed run starts again, and whether a step

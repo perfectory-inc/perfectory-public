@@ -6,7 +6,6 @@
     "gold_kind_rebuild",
     "gold_panel_rebuild",
     "gold_public_auction_rebuild",
-    "onbid_public_auction_collect",
     "parcel_served_gold",
     "shape_ledger_check",
     "silver_refresh_building_register_apartment_price"

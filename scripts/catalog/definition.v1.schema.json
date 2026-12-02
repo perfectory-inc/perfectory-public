@@ -14,6 +14,11 @@
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]*$"
     },
+    "aws_jobs": {
+      "description": "AWS-only jobs (orchestration/jobs.v1.json `aws_jobs`, root ADR-0623 note 2026-12-02): the job of a lane with no host copy, with no host unit, schedule or caps; declared_definitions.py aws_jobs_checked judges them.",
+      "type": "array",
+      "items": { "type": "object", "required": ["id", "dagster_group", "description", "pipeline_graph_edges"] }
+    },
     "assets": {
       "description": "Pipeline-graph nodes (docs/catalog/pipeline-graph.v1.json `nodes`): each id is a Dagster asset key.",
       "type": "array",

@@ -7,7 +7,9 @@ notice lane (root ADR-0603) added its jobs to the circles below.
 import json
 import pathlib
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 ORCHESTRATION = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ORCHESTRATION / "dags"))
@@ -72,13 +74,23 @@ class AProducerOutranksItsConsumers(unittest.TestCase):
 
 class AnInstanceReadsItsDropIns(unittest.TestCase):
     def test_an_instance_drop_in_sets_its_time_limit_over_its_template(self):
-        # Root ADR-0574 §8: the template states its longest instance's limit, a shorter one its drop-in.
-        template = job_specs.service_unit_text("foundation-industrial-land-sale-notice-collect@factoryon.service")
-        shorter = job_specs.service_unit_text("foundation-industrial-land-sale-notice-collect@ilis.service")
+        # Root ADR-0574 §8: the template states its longest instance's limit, a shorter one its drop-in. A synthetic
+        # template: since the sale-notice collectors moved to AWS (root ADR-0623 note 2026-12-02) no real instance
+        # holds a limit of its own.
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(job_specs, "SYSTEMD", pathlib.Path(directory)):
+            systemd = pathlib.Path(directory)
+            (systemd / "foundation-x-collect@.service").write_text(
+                "[Service]\nExecStart=/opt/foundation-platform/current/scripts/ops/x-collect.sh %i\nTimeoutStartSec=2h\n",
+                encoding="utf-8")
+            (systemd / "foundation-x-collect@short.service.d").mkdir()
+            (systemd / "foundation-x-collect@short.service.d" / "50-time-limit.conf").write_text(
+                "[Service]\nTimeoutStartSec=40m\n", encoding="utf-8")
+            template = job_specs.service_unit_text("foundation-x-collect@long.service")
+            shorter = job_specs.service_unit_text("foundation-x-collect@short.service")
         self.assertIn("\nTimeoutStartSec=2h\n", template)
         self.assertIn("\nTimeoutStartSec=40m\n", shorter)
         self.assertNotIn("TimeoutStartSec=2h", shorter)
-        self.assertIn("industrial-land-sale-notice-collect.sh ilis\n", shorter)
+        self.assertIn("x-collect.sh short\n", shorter)
 
 
 if __name__ == "__main__":

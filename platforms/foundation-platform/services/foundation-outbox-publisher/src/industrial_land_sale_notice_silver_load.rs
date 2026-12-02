@@ -1,7 +1,7 @@
 //! `load-industrial-land-sale-notice-silver`: the Silver half of the industrial land sale notice
 //! lane (root ADR-0603).
 //!
-//! `industrial-land-sale-notice-silver-load.sh` runs it after `plan-silver-load-objects` fetched the
+//! `run-industrial-land-sale-notice-silver` runs it after the plan fetched the
 //! detail objects of the lane's three sources that the read table does not record. For each object,
 //! oldest run first, `DuckDB` inside the publisher builds its rows
 //! (`foundation_publisher_silver::industrial_land_sale_notice_stage`), the attachments compared with
@@ -16,7 +16,7 @@
 //! `run-industrial-land-sale-notice-silver` is the lane's one command on AWS (config/aws-platform.contract.json
 //! collect.lanes, root ADR-0624 A1, W109e): the plan (`plan-silver-load-objects`' own code, in this process,
 //! with the lane contract's window and bound), then this load, then the late check, ending with the
-//! `foundation-job-outcome` line, as `industrial-land-sale-notice-silver-load.sh` does on the host. On the
+//! `foundation-job-outcome` line. On the
 //! Lakekeeper catalog the tables are the reconciler's (root ADR-0624 P8) and, before the commit of new or
 //! changed attachment rows, the media keys they name are written under `control/media_index/` for the
 //! host's media reconciler, which cannot reach the catalog (coordinator 2026-11-28).

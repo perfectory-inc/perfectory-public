@@ -14,7 +14,7 @@ last_reviewed: 2026-10-19
 
 | 작업 | 단위 | 하는 일 |
 |---|---|---|
-| `onbid_public_auction_collect` (매시 7분, default_pool) | `foundation-onbid-collect.service` → `scripts/ops/onbid-collect.sh` | `collect-data-go-kr-onbid`: 공고·공고 입찰결과(매시간), 물건 전수(계약의 간격마다), 목록에서 빠진 회차의 입찰결과. API 하나에 gzip JSON Lines Bronze 객체 하나. 적재로 넘기는 것은 없다 |
+| `onbid_public_auction_collect` (매시 7분, default_pool) | AWS 레인만(`aws_jobs`, 호스트 유닛 없음) | `collect-data-go-kr-onbid`: 공고·공고 입찰결과(매시간), 물건 전수(계약의 간격마다), 목록에서 빠진 회차의 입찰결과. API 하나에 gzip JSON Lines Bronze 객체 하나. 적재로 넘기는 것은 없다 |
 | `onbid_public_auction_silver` (매시 50분, default_pool) | `foundation-onbid-silver-load.service` → `scripts/ops/onbid-silver-load.sh` | `plan-silver-load-objects` 가 R2 만 보고 표마다 커밋 요약이 아직 기록하지 않은 Bronze 객체를 받고(계약 `silver_load`: 최근 7일, 표마다 24개), 발행기의 `load-data-go-kr-onbid-silver` 가 객체마다(발행기 안의 DuckDB 가 행을 만들고 발행기가 Iceberg 추가 커밋으로 붙인다, root ADR-0559) 커밋 하나로 여덟 표(`silver_load.tables`)에 쌓는다. 물건 목록의 필지는 `place_identity_stage`(원천 코드 먼저, 다음 물건명 주소)가 놓는다. 쌓을 것이 없으면 아무것도 띄우지 않는다. 저널 줄의 `data-go-kr-onbid-summary-json` 에 `"engine": "duckdb"` 가 찍힌다. 받은 사본은 끝나면 지운다 |
 
 상태는 `/var/lib/foundation-platform/onbid/` 에 있다: `collector/state.json`(KST 날짜별 API 호출 수, 마지막 완전 전수 시각, 그 전수의 열린 회차, 결과를 기다리는 회차), `journal.log`. 대기열은 없다: 적재가 실패한 객체는 표에 기록이 없으니 다음 계획이 다시 받는다.
@@ -32,8 +32,8 @@ last_reviewed: 2026-10-19
    sudo shred -u /root/data-go-kr.lines
    ```
 
-2. 감독 아래 한 번 돌린다. 꺼진 작업은 `start-scheduled-job.sh` 가 거부하므로 단위를 직접 시작한다:
-   `sudo systemctl start foundation-onbid-collect.service` 뒤 `journalctl -u foundation-onbid-collect.service`.
+2. 감독 아래 한 번 돌린다. 수집은 AWS 레인뿐이다(`aws_jobs`, 호스트 유닛 없음): Dagster 에서 자산
+   `collect/onbid_public_auction_collect` 를 띄우고 그 run 의 로그를 본다(손으로 띄우는 ECS 없음).
    첫 전수는 약 95호출, 수 분이다. 물건 전수가 3시간마다인 것은 호출 한도가 아니라 Bronze 저장 비용 때문이다(계약 `item_list` 설명).
 3. `foundation-onbid-silver-load.service` 를 한 번 시작하고 요약 줄(`data-go-kr-onbid-summary-json`)의 `item_rows`·`items_with_pnu` 를 본다.
 4. 첫 적재의 Bronze 바이트를 재서 perfectory-ops 의 비용 추정(`runs/2026-10-19-parcel-sources-cost.md`)에 덧붙인다. 추정의 2배를 넘으면 켜지 않는다.

@@ -144,7 +144,8 @@ sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 
 
 class Run(unittest.TestCase):
-    LANE = "pension_workplace_collect"
+    # A lane whose host copy runs beside it (overlap): with no state at all it waits for the host's.
+    LANE = "registered_factory_collect"
 
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory()

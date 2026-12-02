@@ -17,7 +17,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 JOBS = json.loads((PLATFORM / "orchestration/jobs.v1.json").read_text(encoding="utf-8"))
@@ -181,17 +181,26 @@ class TheLedger(unittest.TestCase):
 
 
 class TheVerdicts(unittest.TestCase):
+    # An hourly host collector (rt.molit.go.kr, whose provider drops AWS addresses; root ADR-0616 section 7).
+    HOURLY = "rt_molit_real_transaction_collect"
+
+    def hourly(self, first, hours, outcome):
+        start = datetime.fromisoformat(first.replace("Z", "+00:00"))
+        return [record(self.HOURLY, (start + timedelta(hours=n)).strftime("%Y-%m-%dT%H:%M:%SZ"), outcome)
+                for n in range(hours)]
+
     def test_a_healthy_hourly_collector_misses_nothing(self):
-        job = enabled("onbid_public_auction_collect", "2026-10-01T00:00:00Z")
-        records = [record(job["id"], f"2026-11-10T{hour:02d}:07:30Z", "changed") for hour in range(24)]
+        job = enabled(self.HOURLY, "2026-10-01T00:00:00Z")
+        records = self.hourly("2026-11-10T00:25:30Z", 24, "changed")
         self.assertEqual(missed([job], records, "2026-11-11T00:30:00Z", "2026-11-01T00:00:00Z"), set())
 
     def test_an_hourly_collector_that_writes_nothing_misses_its_change(self):
-        job = enabled("onbid_public_auction_collect", "2026-10-01T00:00:00Z")
-        records = [record(job["id"], "2026-11-10T00:07:30Z", "changed")] + [
-            record(job["id"], f"2026-11-10T{hour:02d}:07:30Z", "unchanged") for hour in range(1, 8)]
-        self.assertEqual(missed([job], records, "2026-11-10T07:30:00Z", "2026-11-01T00:00:00Z"),
-                         {("onbid_public_auction_collect", "change")})
+        job = enabled(self.HOURLY, "2026-10-01T00:00:00Z")
+        hours = job["expected_outcome"]["changes_within_hours"]
+        records = self.hourly("2026-11-10T00:25:30Z", 1, "changed") + self.hourly("2026-11-10T01:25:30Z", hours + 1, "unchanged")
+        now = (datetime.fromisoformat("2026-11-10T00:25:30+00:00") + timedelta(hours=hours + 1, minutes=5))
+        self.assertEqual(missed([job], records, now.strftime("%Y-%m-%dT%H:%M:%SZ"), "2026-11-01T00:00:00Z"),
+                         {(self.HOURLY, "change")})
 
     def test_a_check_that_found_nothing_to_do_is_done(self):
         job = enabled("silver_refresh_land_use_plan", "2026-10-01T00:00:00Z")
@@ -331,7 +340,7 @@ def collectors_of(groups):
     nodes = {node: group for node, group in source_groups().items() if group in groups}
     return {job["id"]: {group for node, group in nodes.items()
                         if any(edge.startswith(node + "-to-") for edge in job.get("pipeline_graph_edges", []))}
-            for job in JOBS["jobs"] if job.get("dagster_group") == "collect"}
+            for job in [*JOBS["jobs"], *JOBS.get("aws_jobs", [])] if job.get("dagster_group") == "collect"}
 
 
 class ASourceWhoseProviderDropsWhatEndedIsHeldToItsReads(unittest.TestCase):
@@ -358,8 +367,10 @@ class ASourceWhoseProviderDropsWhatEndedIsHeldToItsReads(unittest.TestCase):
         reads = collectors_of(dropping_groups())
         self.assertLessEqual(dropping_groups(), set().union(*reads.values()),
                              "a group whose provider drops history is read by no collect job the graph knows")
-        for job in JOBS["jobs"]:
-            declared = job["expected_outcome"]
+        for job in [*JOBS["jobs"], *JOBS.get("aws_jobs", [])]:
+            # An AWS-only job (root ADR-0623 note 2026-12-02) has no schedule here: its lane's read check holds it.
+            aws_only = "schedule" not in job
+            declared = job.get("expected_outcome", {})
             with self.subTest(job=job["id"]):
                 if not reads.get(job["id"]):
                     self.assertFalse({"landed_within_hours", "landed_basis", "no_landed_bound_reason"} & set(declared))
@@ -367,7 +378,7 @@ class ASourceWhoseProviderDropsWhatEndedIsHeldToItsReads(unittest.TestCase):
                 self.assertIn("landed_within_hours", declared, "its provider drops what has ended (root ADR-0614)")
                 hours = declared["landed_within_hours"]
                 if hours is None:
-                    self.assertFalse(job["enabled"], "only a job that never ran owes no read")
+                    self.assertFalse(aws_only or job["enabled"], "only a job that never ran owes no read")
                     self.assertTrue(declared.get("no_landed_bound_reason", "").strip())
                     self.assertNotIn("landed_basis", declared)
                 else:
@@ -375,7 +386,9 @@ class ASourceWhoseProviderDropsWhatEndedIsHeldToItsReads(unittest.TestCase):
                     self.assertTrue(declared.get("landed_basis", "").strip())
                     self.assertNotIn("no_landed_bound_reason", declared)
                     # Shorter than one turn and the run's limit would report every healthy run.
-                    self.assertGreaterEqual(hours * 3600, outcomes.cron_period_seconds(job["schedule"]) + 60 * job["time_limit_minutes"])
+                    if not aws_only:
+                        self.assertGreaterEqual(hours * 3600,
+                                                outcomes.cron_period_seconds(job["schedule"]) + 60 * job["time_limit_minutes"])
 
     def test_the_sixteen_nights_switched_off_would_have_been_reported(self):
         # 2026-10-20 16:05Z the last night before the collector was switched off; it ran again 11-06.
@@ -410,8 +423,11 @@ class ASourceWhoseProviderDropsWhatEndedIsHeldToItsReads(unittest.TestCase):
         self.assertEqual({found["expectation"] for found in outcomes.overdue([job], summary, at("2026-11-13T00:05:00Z"))}, {"landed"})
 
     def test_a_board_with_nothing_new_has_still_been_read(self):
-        job = enabled("industrial_complex_notice_collect", "2026-11-10T21:00:00Z")
-        records = [record(job["id"], f"2026-11-20T{hour:02d}:21:00Z", "unchanged") for hour in range(24)]
+        # The LH notice board's hourly collector, with the one-day landing bound the AWS notice lanes hold.
+        job = {**enabled("industrial_land_sale_notice_lh_collect", "2026-11-10T21:00:00Z"),
+               "expected_outcome": {"changes_within_hours": None, "no_change_bound_reason": "irregular board",
+                                    "landed_within_hours": 24, "landed_basis": "one day unread"}}
+        records = [record(job["id"], f"2026-11-20T{hour:02d}:55:30Z", "unchanged") for hour in range(24)]
         self.assertEqual(missed([job], records, "2026-11-21T00:30:00Z", "2026-11-01T00:00:00Z"), set())
 
     def test_the_landing_alert_pages_at_the_bound(self):

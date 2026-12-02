@@ -18,7 +18,7 @@ last_reviewed: 2026-11-23
 | `industrial_land_sale_notice_ilis_collect` (매시, default_pool) | `foundation-industrial-land-sale-notice-collect@ilis.service` → `scripts/ops/industrial-land-sale-notice-collect.sh ilis` | ILIS 분양공고 목록 POST 하나(바뀌었으면 그 답을 Bronze 에), 같은 목록 지문으로 읽지 않은 공고의 상세·첨부 |
 | `industrial_land_sale_notice_kicox_collect` (매시) | `…-collect@kicox.service` → `… kicox` | 한국산업단지공단 임대/분양 게시판의 목록 쪽을 새 것부터, 읽지 않은 글의 쪽·첨부 |
 | `industrial_land_sale_notice_lh_collect` (꺼짐) | `…-collect@lh.service` → `… lh` | LH 토지 공고 목록(답을 Bronze 에), 공고마다 상세·공급정보·첨부. 사장의 data.go.kr 활용신청 전에는 78 로 끝난다 |
-| `industrial_land_sale_notice_silver` (수집이 Bronze 를 바꾸면) | `foundation-industrial-land-sale-notice-silver-load.service` → `scripts/ops/industrial-land-sale-notice-silver-load.sh` | `plan-silver-load-objects` 가 세 원천의 상세 객체 중 읽은 기록 표가 기록하지 않은 것을 받고 `load-industrial-land-sale-notice-silver`(발행기 안의 DuckDB): 새것·바뀐 첨부 색인 → 읽은 기록, 객체마다 커밋 |
+| `industrial_land_sale_notice_silver` (수집이 Bronze 를 바꾸면) | AWS 레인만(`aws_jobs`, 호스트 유닛 없음) | `plan-silver-load-objects` 가 세 원천의 상세 객체 중 읽은 기록 표가 기록하지 않은 것을 받고 `load-industrial-land-sale-notice-silver`(발행기 안의 DuckDB): 새것·바뀐 첨부 색인 → 읽은 기록, 객체마다 커밋 |
 
 상태: `/var/lib/foundation-platform/industrial-land-sale-notice/`(`journal.log`, 실행마다 `runs/<원천>-<실행>/run.log`).
 다음에 물을 공고는 매 실행 레이크하우스(`silver.industrial_land_sale_notice_fetch_attempt`)에서 계산한다. 다음 실행을 막는 상태 파일은 없다.

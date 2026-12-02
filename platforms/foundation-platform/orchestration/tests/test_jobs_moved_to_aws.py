@@ -60,7 +60,13 @@ class OnAws(unittest.TestCase):
                                  "industrial_complex_notice_silver",
                                  # The three overlap lanes, off on the host after their AWS checks passed (2026-12-01).
                                  "employment_insurance_workplace_collect", "pension_workplace_collect",
-                                 "juso_electronic_map"})
+                                 "juso_electronic_map",
+                                 # The RTMS lane, which never had a host copy.
+                                 "data_go_kr_rtms_collect"})
+        # Each is AWS-only now (`aws_jobs`, root ADR-0623 note 2026-12-02): no host unit, so a rollback is a revert.
+        listed = collect_lane.jobs()
+        self.assertEqual(moved, {job["id"] for job in listed["aws_jobs"]})
+        self.assertFalse(moved & {job["id"] for job in listed["jobs"]})
 
 
 class OnbidOnADailyBeat(unittest.TestCase):

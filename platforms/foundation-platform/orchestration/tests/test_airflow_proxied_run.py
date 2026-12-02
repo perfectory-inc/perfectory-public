@@ -28,7 +28,8 @@ import job_specs  # noqa: E402
 
 HAS_AIRFLOW = all(importlib.util.find_spec(name) is not None for name in ("airflow", "dagster_airlift"))
 NEEDS_AIRFLOW = "requires the release's Airflow image (the CI dagster-observe lane runs it)"
-JOB = "onbid_public_auction_collect"
+# A host collector (the onbid one is AWS-only since root ADR-0623 note 2026-12-02).
+JOB = "rt_molit_real_transaction_collect"
 RUN = "6f1c2a3b-4d5e-4f60-8a71-b82c93d4e5f6"
 
 
