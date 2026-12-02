@@ -13,7 +13,9 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
+use foundation_publisher_core::lakehouse_data_commit::{
+    AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile,
+};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     intelligence_documents_stage::{
@@ -27,7 +29,7 @@ use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::{json, Map, Value};
 
 use crate::{
-    onbid_silver_load::{append, contract, head, locked, seconds},
+    onbid_silver_load::{contract, head, locked, seconds},
     public_data_control_support::required_env_value,
 };
 
@@ -342,4 +344,36 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     summary["memory_peak_bytes"] = json!(process_memory::cgroup_peak_bytes());
     println!("intelligence-documents-summary-json {summary}");
     Ok(())
+}
+
+/// Appends one object's file (or none) to `table` on `expected_head`, recording the object.
+///
+/// The one-object commit the Silver loads shared before the pass (root ADR-0631); this load is its last
+/// user, and it goes with the load's own Lakekeeper switch.
+async fn append(
+    committer: &LakehouseDataCommitter,
+    catalog: &IcebergRestCatalog,
+    table: &str,
+    file: Option<&StagedFile>,
+    object_key: &str,
+    expected_head: Option<i64>,
+) -> anyhow::Result<bool> {
+    let already_ingested = catalog
+        .load_ingested_batch_objects(table)
+        .await?
+        .with_context(|| format!("{table} does not exist"))?;
+    let outcome = committer
+        .append_at_head(
+            DataAppend {
+                table_name: table,
+                contract: contract(table)?,
+                files: file.map_or(&[][..], std::slice::from_ref),
+                batch: &[object_key.to_owned()],
+                already_ingested: &already_ingested,
+                summary: std::collections::BTreeMap::new(),
+            },
+            expected_head,
+        )
+        .await?;
+    Ok(matches!(outcome, AppendOutcome::Appended { .. }))
 }

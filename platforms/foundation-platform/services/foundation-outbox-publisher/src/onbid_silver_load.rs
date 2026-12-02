@@ -19,9 +19,7 @@ use std::{
 };
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile,
-};
+use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     onbid_silver_stage::{
@@ -76,35 +74,6 @@ pub(crate) fn locked(
     stage
         .lock()
         .map_err(|_| anyhow::anyhow!("an earlier step of the load panicked"))
-}
-
-/// Appends one object's file (or none) to `table` on `expected_head`, recording the object.
-pub(crate) async fn append(
-    committer: &LakehouseDataCommitter,
-    catalog: &IcebergRestCatalog,
-    table: &str,
-    file: Option<&StagedFile>,
-    object_key: &str,
-    expected_head: Option<i64>,
-) -> anyhow::Result<bool> {
-    let already_ingested = catalog
-        .load_ingested_batch_objects(table)
-        .await?
-        .with_context(|| format!("{table} does not exist"))?;
-    let outcome = committer
-        .append_at_head(
-            DataAppend {
-                table_name: table,
-                contract: contract(table)?,
-                files: file.map_or(&[][..], std::slice::from_ref),
-                batch: &[object_key.to_owned()],
-                already_ingested: &already_ingested,
-                summary: std::collections::BTreeMap::new(),
-            },
-            expected_head,
-        )
-        .await?;
-    Ok(matches!(outcome, AppendOutcome::Appended { .. }))
 }
 
 /// `place_rows` of the rows `onbid_rows` holds now: their source PNU and the item name (the address

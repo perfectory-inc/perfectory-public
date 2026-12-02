@@ -12,7 +12,7 @@
 # The loads not yet moved to the pass are the `paths.exclude` entries below, each with the switch
 # that moves it. The list only shrinks: a load moved to `TablePass` leaves it in the same pull
 # request, and adding one is refused in review. Once root PR-B and the real-transaction switch have
-# landed, only the two loads outside both remain, until their own switches.
+# landed, only the intelligence documents load remains, until its own switch.
 rules:
   - id: a-silver-load-commits-once-per-table-per-pass
     languages: [rust]
@@ -28,8 +28,8 @@ rules:
       exclude:
         # The real-transaction switch after root PR-B (W101c).
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/rt_molit_silver_load.rs
-        # Their own Lakekeeper switches, not scheduled: the onbid public sales and the intelligence documents.
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/onbid_silver_load.rs
+        # Its own Lakekeeper switch, not scheduled: the intelligence documents, whose file keeps the one-object
+        # helper `append` until it moves.
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/intelligence_documents_load.rs
     pattern-either:
       - pattern: $COMMITTER.append_at_head(...)
@@ -37,5 +37,5 @@ rules:
       - pattern: $COMMITTER.append_at_head_keeping_record(...)
       # A commit request built here: only the pass builds one.
       - pattern-regex: \bDataAppend\s*\{
-      # The one-object helper the loads above share (`onbid_silver_load::append`).
+      # The one-object helper of the loads not yet on the pass (`intelligence_documents_load::append`).
       - pattern: append(...)
