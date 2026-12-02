@@ -140,3 +140,11 @@ run 뒤에 새로 받은 열쇠로 한다. 시험: 유효 시간이 run 보다 �
 제 박자의 틱(`cron_tick_passed`)을 둔다. 그래서 새 자산이나 빠진 자산은 첫 평가에서 한 번 서고, 그 뒤로는 수집기는 박자마다, 적재는 입력이
 바뀔 때마다 한 번 선다. 틱이 처리될 때까지 남는 것과 `~in_progress()` 는 그대로다. 이 조건을 처음 싣는 배포에서, 한 번도 물질화하지 않은
 수집기 자산(새 것을 쓴 적이 없는 레인)은 한 번 선다. 시험: `test_dagster_aws_collectors.py` `TheConditionStartsIt`.
+
+**2026-12-02 덧붙임(W119d, §1-2): 적재는 입력의 데이터 버전이 바뀔 때 선다.** 명령이 돈 레인 run 은 이제 모두 구체화한다(ADR-0616 §6 의
+같은 날 덧붙임: Dagster Pipes 가 스텝의 출력을 모두 요구한다, 업스트림 이슈 dagster-io/dagster#22117·#26244). 그러면 `eager()` 의 입력
+갱신(`any_deps_updated`, 곧 `newly_updated()`)은 새것이 없는 수집 run 에도 적재를 세운다. 적재의 조건은 그 자리에
+`any_deps_match(data_version_changed())` 를 둔다(`aws/definitions.py` 의 `INPUTS_CHANGED`, 라벨 `inputs_changed`). 나머지(빠진 입력을
+기다리지 않음, "처리됨"은 요청과 물질화, `~in_progress()`)는 2026-11-27 개정 그대로다. `data_version_changed()` 는 첫 평가에서 비어 있으므로,
+이 조건을 싣는 배포 뒤에 입력이 처음 바뀔 때가 첫 시작이다. 시험: `test_dagster_aws_collectors.py` 의 `TheConditionStartsIt`·`WhatARunReports`·
+`TheContractHoldsTheLoad`.

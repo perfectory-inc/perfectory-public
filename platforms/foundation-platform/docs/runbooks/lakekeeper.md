@@ -183,14 +183,14 @@ Cognito 클라이언트와 칸(`perfectory-lakekeeper-prod/principal-<레인>`: 
    주며 드리프트 0 이어야 적용이 끝난다.
 3. 플랫폼 스택 적용(같은 이미지): 레인 역할·창구 alias, 배포 전 사슬의 셋째 걸음 `ledger-import`(원장 내보내기를 AWS 원장에 들인다; 한 번 들인
    줄은 다시 들이지 않는다), 그다음 서비스가 새 코드 위치로 옮긴다.
-4. 다시 짓기: 적재 레인(`industrial_land_sale_notice_silver`)은 수집 레인이 바꾼 것 뒤에 eager 로 돈다. 표가 비어 있는 동안 수집 레인은 아무것도
+4. 다시 짓기: 적재 레인(`industrial_land_sale_notice_silver`)은 수집 레인의 데이터 버전이 바뀐 뒤에 돈다(루트 ADR-0623 §1-2, 2026-12-02 덧붙임). 표가 비어 있는 동안 수집 레인은 아무것도
    묻지 않고 `ready` 가 표를 이름한다(표가 그 레인의 상태다). 새 자산은 첫 평가에서 스스로 선다(W109f): 모든 레인의 한 조건
    (`aws/definitions.py` `start_condition`)이 "처리됨"을 요청·물질화로만 센다. Dagster 1.13.27 의 `since_last_handled` 는 자산의 첫
    평가(`initial_evaluation`)도 처리된 것으로 세어 eager 가 새 자산을 띄우지 않았고(2026-11-28: 적재 센서 30 분 run 0), W109e 의 첫 적재와
    첫 수집은 사람이 띄웠다. 고친 것은 Dagster 문서의 방법이다(customizing on_missing: `replace("handled", newly_requested() | newly_updated())`).
    그래서 전환한 날 적재와 수집 레인이 함께 선다. 수집 레인은 표가 아직 비면 `ready` 실패로 끝나고(경보 없음) 다음 박자에 돈다. 한 run 이
    할 일을 다 하고 끝난다: `max_objects` 60 씩 계획·적재를 빚이 없을 때까지 되풀이한다(2026-11-28: 상세 객체 80 = 두 걸음, 845 초, 최고
-   RSS 332 MB). 늦음 검사는 표가 있던 동안 창이 끝난 객체만 센다. 적재가 물질화하면 같은 run 이 표마다 데이터 계약의 규칙을 막는(blocking)
+   RSS 332 MB). 늦음 검사는 표가 있던 동안 창이 끝난 객체만 센다. 적재가 표의 데이터 버전을 바꾸면 같은 run 이 표마다 데이터 계약의 규칙을 막는(blocking)
    검사로 돌린다(W109f, 품질 작업의 평가를 레인의 카탈로그 클라이언트로): 실패하면 run 이 실패하고 경보 채널에 간다.
 5. 비교(T17, 다시 짓기; ILIS 고시는 `lake-compare silver.industrial_complex_notice_detail silver.industrial_complex_notice_detail` 과 `_attachment` 둘): `./probe.sh operator lake-compare silver.industrial_land_sale_notice_read silver.industrial_land_sale_notice_fetch_attempt`,
    그리고 `lake-compare silver.industrial_land_sale_notice_attachment silver.industrial_land_sale_notice_attachment`. Basin 쪽(전환에서 얼었다)의
