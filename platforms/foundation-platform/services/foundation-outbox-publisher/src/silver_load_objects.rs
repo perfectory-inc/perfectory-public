@@ -196,9 +196,11 @@ pub async fn run() -> anyhow::Result<()> {
     .map(|_| ())
 }
 
-/// One object's entry in `plan.json`: its key and source, when it was collected and landed, the
-/// provider's id and update day of the file (null when the collector recorded none; the
-/// 필지고유번호변동연혁 load names its edition by them), where the plan put it and its size.
+/// One object's entry in `plan.json`.
+///
+/// Its key and source, when it was collected and landed, the provider's id and update day of the
+/// file (null when the collector recorded none; the 필지고유번호변동연혁 load names its edition by
+/// them), where the plan put it and its size.
 fn plan_entry(object: &LedgerObject, local_path: &str, size_bytes: usize) -> JsonValue {
     json!({
         "object_key": object.key,

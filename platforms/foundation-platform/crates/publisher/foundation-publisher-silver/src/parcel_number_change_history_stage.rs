@@ -509,9 +509,10 @@ pub fn read_handoff(
     Ok(objects)
 }
 
-/// Every object of one plan of `plan-silver-load-objects` (`plan.json` and its fetched files), each
-/// checked against the checksum its content-addressed key names: the lane's input, where the host
-/// read a handoff.
+/// Every object of one plan of `plan-silver-load-objects`: the lane's input, as a handoff is the host's.
+///
+/// The plan is `plan.json` and its fetched files; each is checked against the checksum its
+/// content-addressed key names.
 ///
 /// The file key is the key's own (`<ds_id>-<file_no>`), the provider's update day is the ledger
 /// row's (`provider_updated_at`, the inventory date the handoff carried), and the collection day is
@@ -573,8 +574,10 @@ pub fn read_plan(source: &HistorySource, plan_dir: &Path) -> anyhow::Result<Vec<
     Ok(objects)
 }
 
-/// What one file is checked against, and how its errors name it: the file (`local`) and what
-/// recorded it (`record`, the handoff or the plan; the runbook quotes the handoff's wording).
+/// What one file is checked against, and how its errors name it.
+///
+/// `local` is the file and `record` what recorded it (the handoff or the plan); the runbook quotes
+/// the handoff's wording.
 struct Checked<'a> {
     local: &'a str,
     record: &'a str,
@@ -585,8 +588,9 @@ struct Checked<'a> {
     collected_on: NaiveDate,
 }
 
-/// `raw` read and checked as the object `checked` names: its bytes are the checksum, the key names
-/// them, and its member and rows are the contract's.
+/// `raw` read and checked as the object `checked` names.
+///
+/// Its bytes are the checksum, the key names them, and its member and rows are the contract's.
 fn checked_object(
     source: &HistorySource,
     raw: &[u8],

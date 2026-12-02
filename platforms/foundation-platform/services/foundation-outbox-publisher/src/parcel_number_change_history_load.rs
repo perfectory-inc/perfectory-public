@@ -58,7 +58,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The lane's command (`silver_load_lane::run_passes`): plan, load, late check, outcome line, one release a pass.
+/// The lane's command: plan, load, late check, outcome line, one release a pass.
+///
+/// It is `silver_load_lane::run_passes`.
 ///
 /// # Errors
 /// As `run_passes`.
@@ -87,7 +89,9 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     .await
 }
 
-/// Loads `objects` (staged under `stage_dir`) and prints the summary line; whether a file was appended.
+/// Loads `objects` and prints the summary line; whether a file was appended.
+///
+/// The stage lives under `stage_dir`.
 async fn load(
     source: &HistorySource,
     objects: &[HandoffObject],

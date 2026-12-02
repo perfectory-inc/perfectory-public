@@ -64,7 +64,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The lane's command (`silver_load_lane::run_passes`): plan, load, late check, outcome line, one table a pass.
+/// The lane's command: plan, load, late check, outcome line, one table a pass.
+///
+/// It is `silver_load_lane::run_passes`.
 ///
 /// # Errors
 /// As `run_passes`.
@@ -119,8 +121,9 @@ async fn load_plan(plan_dir: &Path) -> anyhow::Result<bool> {
     Ok(appended)
 }
 
-/// Loads the table file `input` of `day` (`YYYY-MM-DD`) recorded as `source_record_id` and prints the
-/// summary line; whether it was appended.
+/// Loads the table file `input` and prints the summary line; whether it was appended.
+///
+/// `day` is the table's `YYYY-MM-DD` and `source_record_id` its Bronze key.
 async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::Result<bool> {
     let started = std::time::Instant::now();
     let snapshot_date = NaiveDate::parse_from_str(day, "%Y-%m-%d")
@@ -182,7 +185,7 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
     // Recorded by its file: a file the table already holds appends nothing.
     pass.add(
         &stage,
-        std::slice::from_ref(&source_record_id),
+        &[source_record_id.to_owned()],
         Some("legal_dong_snapshot"),
     )?;
     let appended = pass.commit(&committer, &stage, None).await?.appended;
