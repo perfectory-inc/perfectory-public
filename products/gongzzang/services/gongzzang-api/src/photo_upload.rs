@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use aws_sdk_s3::presigning::PresigningConfig;
 use aws_sdk_s3::Client as S3Client;
 use serde::Serialize;
-use shared_kernel::media::{MediaFormat, Sha256Hex};
+use shared_kernel::media::{MediaFormat, Sha256Hex, LISTING_PHOTO_MAX_BYTES};
 use thiserror::Error;
 
 const LISTING_PHOTO_UPLOAD_EXPIRES: Duration = Duration::from_mins(15);
@@ -163,6 +163,8 @@ pub enum PhotoObjectVerifyError {
     MissingContentLength,
     #[error("listing photo object content-length must be > 0 (got {actual})")]
     InvalidContentLength { actual: i64 },
+    #[error("listing photo object is {actual} bytes, over the {max} byte cap")]
+    TooLarge { actual: i64, max: u64 },
     #[error("listing photo object content-type missing")]
     MissingContentType,
     #[error("listing photo object content-type mismatch: expected {expected}, got {actual}")]
@@ -357,6 +359,12 @@ fn verified_object_metadata_from_head(
     if file_size_bytes <= 0 {
         return Err(PhotoObjectVerifyError::InvalidContentLength {
             actual: file_size_bytes,
+        });
+    }
+    if u64::try_from(file_size_bytes).is_ok_and(|size| size > LISTING_PHOTO_MAX_BYTES) {
+        return Err(PhotoObjectVerifyError::TooLarge {
+            actual: file_size_bytes,
+            max: LISTING_PHOTO_MAX_BYTES,
         });
     }
     let actual_content_type = content_type.ok_or(PhotoObjectVerifyError::MissingContentType)?;

@@ -92,6 +92,8 @@ pub(crate) enum ObjectReadError {
     ContentTypeMismatch { expected: String, actual: String },
     #[error("listing photo object size mismatch: expected {expected}, got {actual}")]
     SizeMismatch { expected: u64, actual: u64 },
+    #[error("listing photo object is over the {max_bytes} byte photo cap")]
+    TooLarge { max_bytes: u64 },
 }
 
 #[derive(Debug, Clone, Error, PartialEq, Eq)]
@@ -175,10 +177,14 @@ impl ListingPhotoObjectReader for R2ListingPhotoObjectReader {
             &self.bucket,
             object_key,
             &gongzzang_r2_object_storage::ReadPolicy::ADR_0102,
+            shared_kernel::media::LISTING_PHOTO_MAX_BYTES,
         )
         .await
         .map_err(|error| match error {
             gongzzang_r2_object_storage::ReadError::NotFound => ObjectReadError::NotFound,
+            gongzzang_r2_object_storage::ReadError::TooLarge { max_bytes } => {
+                ObjectReadError::TooLarge { max_bytes }
+            }
             gongzzang_r2_object_storage::ReadError::Failed(message) => {
                 ObjectReadError::Read(message)
             }
