@@ -1102,6 +1102,8 @@ install_release_units() {
   # shellcheck source=instance-limits.sh
   source "${release_root}/current/scripts/deploy/instance-limits.sh"
   install_instance_limits
+  # shellcheck source=release-units.sh
+  source "${release_root}/current/scripts/deploy/release-units.sh"
   # systemd owns every scheduled entry point, including a direct `systemctl start`; a check in
   # the SSH dispatcher alone would leave that path open. The migration unit is not scheduled,
   # so it is named here too.
@@ -1110,13 +1112,7 @@ install_release_units() {
     [[ -n "${service}" ]] || continue
     install_release_admission "${service}"
   done < <(python3 -I -B "${release_root}/current/scripts/deploy/job_units.py" services "${jobs_file}")
-}
-
-install_lakehouse_migration_unit() {
-  install -o root -g root -m 0644 -t /etc/systemd/system \
-    "${release_root}/current/infra/systemd/foundation-lakehouse-migrate.service"
-  install_release_admission foundation-lakehouse-migrate.service
-  install -d -o foundation-platform -g foundation-platform /var/lib/foundation-platform/lakehouse-migrate
+  prune_release_installed
 }
 
 # The records of the deploy steps (config/deploy-steps.contract.json state_directory, root ADR-0308):
@@ -1142,6 +1138,8 @@ migrate_lakehouse() {
     fi
     python3 -I -B "${steps}" forget "${release_root}/current" lakehouse-migrate
   fi
+  # shellcheck source=release-units.sh
+  source "${release_root}/current/scripts/deploy/release-units.sh"
   install_lakehouse_migration_unit
   # The migration's lakehouse-target-init checks /tmp is writable; it is made before, not in `timers`.
   prepare_spark_tmp

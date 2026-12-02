@@ -65,3 +65,18 @@ FLOOR 설정 → 활성화·마이그레이션·타이머 → Airflow → 작업
 ---
 
 개정 2026-11-07: "운영자의 유닛이 돌면 배포 틱은 기다린다"는 [ADR-0441](./0441-a-deploy-never-waits-for-a-running-job-or-an-operators-run-each-keeps-the-release-it-started-with.md) 이 대체한다 — 운영자의 실행은 시작한 릴리스를 지키고, 배포는 릴리스가 작업을 잡을 때만 그것을 기다린다.
+
+2026-12-02 (W101c, 코디네이터 결정): **릴리스는 더는 싣지 않는 것을 지운다.** 릴리스는 제가 싣는 유닛 파일(`.service`·`.timer`·
+`.path`), 작업 서비스마다의 승인 드롭인, tmpfiles 파일을 설치만 했고 지우지는 않았다. 그래서 AWS 로 옮긴 작업들의 유닛이 호스트에
+남았다(root ADR-0623 덧붙임 2026-12-02). 이제 `install_release_units` 끝에 `scripts/deploy/release_installed.py` 가 돈다
+(`release-units.sh` 의 `prune_release_installed`):
+
+- 릴리스가 설치한 것의 목록(매니페스트, root 의 것, 배포 단계 기록 옆 `release-installed.v1.json`)과 지금 릴리스가 싣는 것을 비교한다.
+- 목록에 있는데 더는 싣지 않는 것을 지운다(유닛은 먼저 `disable --now`, 템플릿은 인스턴스가 없어 파일만). 그리고 지금 싣는 것을
+  목록으로 쓴다.
+- 목록이 아직 없는 첫 실행은 호스트에 있는 우리 파일 전부를 설치한 것으로 본다: `foundation-*` 유닛 파일, 그 `10-release-admission.conf`,
+  `foundation-*.conf` tmpfiles.
+- FLOOR 설정이 설치를 막은 FLOOR 유닛은 지우지 않는다. 50-* 인스턴스 드롭인은 원래대로 instance-limits.sh 가 지운다.
+- 우리가 쓰지 않은 드롭인이 든 디렉터리는 남는다.
+
+자동 배포 길 그대로 돌므로 호스트에서 사람이 할 일은 없다. 시험: `test_release_installed.py`.
