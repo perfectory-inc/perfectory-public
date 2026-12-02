@@ -302,6 +302,36 @@ class RaonLargeFiles(unittest.TestCase):
         self.assertEqual(len(self.docker("build")), 1)
         self.assertEqual(len(self.docker("run")), 2)
 
+    def test_the_vendor_container_gets_only_the_names_the_lane_reads(self):
+        # The sweep's environment holds other lanes' keys too: recovery.env's R2 pairs and the
+        # lakehouse reader pair. A prefix match forwarded every one of them into the host-network
+        # vendor-agent container (W125 NV-21).
+        self.scenario([job("70")])
+        self.env["FOUNDATION_RAON_LARGE_FILES_NEW_BYTES_BUDGET"] = str(2**40)
+        others = ("FOUNDATION_PLATFORM_POSTGRES_RECOVERY_READER_SECRET_ACCESS_KEY",
+                  "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SECRET_ACCESS_KEY",
+                  "FOUNDATION_PLATFORM_ANOTHER_LANE_SETTING")
+        self.env.update({name: "planted-other-lane" for name in others})
+        self.env["FOUNDATION_PLATFORM_VWORLD_USER_AGENT"] = "planted-agent"
+        result = self.run_script("run", str(self.evidence))
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        [run] = self.docker("run")
+        lines = set(run["env_file_lines"])
+        for name in others:
+            self.assertNotIn(name, lines)
+        self.assertIn("FOUNDATION_PLATFORM_VWORLD_USER_AGENT", lines, "an optional setting the worker reads")
+        login = {name for role in VWORLD_LOGIN.values() for name in (role["canonical"], *role["deprecated_aliases"])}
+        needs = {name for name in NEEDS if name.startswith("FOUNDATION_PLATFORM_")}
+        self.assertEqual(lines - login, needs | {"DATABASE_URL", "RUST_LOG", "FOUNDATION_PLATFORM_VWORLD_USER_AGENT"})
+
+    def test_no_script_forwards_the_environment_by_prefix(self):
+        # The class behind NV-21: a prefix enumeration of the environment may clear names, never
+        # pick names to hand to another process.
+        for path in sorted((PLATFORM / "scripts").rglob("*.sh")):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if "compgen -e" in line and not line.lstrip().startswith("#"):
+                    self.assertIn("unset", line, f"{path.relative_to(PLATFORM)}:{number} enumerates the environment")
+
     def test_the_build_copies_a_read_only_release_and_clears_a_read_only_leftover(self):
         # 2026-10-11, the first build on the host: the release is read-only, `cp -R` copied its
         # directory modes, and the second file could not enter the copied directory. A failed
