@@ -29,7 +29,7 @@ use anyhow::{bail, ensure, Context};
 use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
 use foundation_outbox::object_storage::{
-    ObjectWriteMode, PutObjectRequest, R2InventoryRequest, R2ObjectStorage,
+    ObjectWriteMode, PutObjectRequest, R2InventoryRequest, R2ObjectStorage, R2ObjectStorageConfig,
 };
 use foundation_outbox::{ObjectStorageService, PublishError};
 use foundation_publisher_collection::bronze_object_members::{self, ObjectRanges};
@@ -454,6 +454,25 @@ pub(crate) async fn accepted_editions(
         );
     }
     Ok(accepted)
+}
+
+/// The parcel source contract as every reader reads it: the embedded contract with the editions the
+/// collector accepted laid over it (`with_accepted`), read through the lakehouse reader pair. The
+/// lineage derive and the pairing rules read their editions here (root ADR-0635), as the boundary
+/// load does.
+///
+/// # Errors
+/// The reader pair is not configured, the accepted editions cannot be read, or one is refused.
+pub(crate) async fn source_contract_read() -> anyhow::Result<Value> {
+    let storage = R2ObjectStorage::from_config(
+        R2ObjectStorageConfig::lakehouse_reader_from_env()
+            .context("failed to configure the lakehouse reader for the accepted parcel editions")?,
+    );
+    let base: Value = serde_json::from_str(CONTRACT_JSON)?;
+    with_accepted(
+        &base,
+        &accepted_editions(&storage, &accepted_prefix(&base)?).await?,
+    )
 }
 
 #[async_trait]

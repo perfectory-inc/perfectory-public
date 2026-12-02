@@ -38,6 +38,11 @@ pub const PROTOCOL_VERSION: &str = "0.1";
 const MESSAGES_ENV: &str = "DAGSTER_PIPES_MESSAGES";
 /// The bootstrap variable naming the run's context.
 const CONTEXT_ENV: &str = "DAGSTER_PIPES_CONTEXT";
+/// The bootstrap variables, which a run's child command must not see.
+///
+/// Only the run reports: a child's outcome would close the run's session
+/// (`lineage_stewardship_lane`).
+pub const BOOTSTRAP_ENV: [&str; 2] = [MESSAGES_ENV, CONTEXT_ENV];
 
 /// The outcome words that read the source or load to the end (the host's `job_specs.job_outcome`):
 /// the done check passes and the run materializes its assets.

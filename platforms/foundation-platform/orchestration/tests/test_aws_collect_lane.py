@@ -600,9 +600,17 @@ class TheLaneAsDeclared(unittest.TestCase):
                                        "refresh")
         catalog = pathlib.Path(env[f"{lane['env_prefix']}_ENDPOINT_CATALOG"])
         self.assertEqual(catalog, collect_lane.PLATFORM_ROOT / "docs" / "catalog" / "public-source-endpoint-catalog.v1.json")
+        # ...and the code location's image carries it (W121: the pairing rules were in the release, not the image).
+        dockerfile = (collect_lane.PLATFORM_ROOT / "orchestration" / "dagster" / "Dockerfile.aws").read_text("utf-8")
+        copied = [source for line in dockerfile.replace("\\\n", " ").splitlines()
+                  if line.startswith("COPY ") and "--from=" not in line for source in line.split()[1:-1]]
+        for source in copied:  # W121: a literal "\n" in a COPY list failed only in the image build
+            self.assertTrue((collect_lane.PLATFORM_ROOT / source).exists(), f"Dockerfile.aws copies no {source}")
         for job_id, declared in LANES.items():
             for name, relative in declared.get("platform_files", {}).items():
                 self.assertTrue((collect_lane.PLATFORM_ROOT / relative).is_file(), f"{job_id} {name}")
+                self.assertTrue(any(relative == source or relative.startswith(source.rstrip("/") + "/")
+                                    for source in copied), f"{job_id} {name}: Dockerfile.aws does not copy {relative}")
 
 
 # The publisher's `lakehouse-query`: DESCRIBE answers the columns in FAKE_COLUMNS, at snapshot 7; every other query

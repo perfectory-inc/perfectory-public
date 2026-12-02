@@ -190,4 +190,5 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "reference.legal_dong_code_change"
+      - "silver.sigungu_crosswalk"
       - "source-building-hub-bulk"

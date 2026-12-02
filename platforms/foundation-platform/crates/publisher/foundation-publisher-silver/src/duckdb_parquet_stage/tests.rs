@@ -32,6 +32,7 @@ use lakehouse_infrastructure::IcebergSnapshotManifestList;
 
 use super::DuckDbParquetStage;
 
+mod checkpoint;
 mod engine_config;
 mod kept_records;
 mod pinned_head;
@@ -941,6 +942,20 @@ async fn a_registered_factory_edition_is_the_first_append_into_the_empty_table(
     Ok(())
 }
 
+/// The lineage stewardship lane's first crosswalk build into its empty table (root ADR-0389,
+/// ADR-0635), as `run-lineage-stewardship` appends it: the build id is the load unit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crosswalk_build_is_the_first_append_into_the_empty_table() -> anyhow::Result<()> {
+    let table = contract("silver.sigungu_crosswalk")?;
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
+    let (catalog, shape) = empty_table(root.path(), table).await?;
+    let file = stage.write(&shape, &synthetic_row(table)?, "sigungu-crosswalk-first")?;
+    let first = first_append(&catalog, table, file, "synthetic-build").await?;
+    assert_eq!(first, (None, 1));
+    Ok(())
+}
+
 /// 2026-11-20 11:43Z: the first file data load on `DuckDB` failed with `TableNotFound` on
 /// `silver.elevator_installation`, a table merged that day that no load had made yet. The Spark
 /// job created its table; a publisher load does too, on its first commit (root ADR-0564 §1), and
@@ -1457,44 +1472,6 @@ async fn a_floor_edition_is_the_first_append_into_the_empty_table() -> anyhow::R
             Some(40),
         )
         .is_err()
-    );
-    Ok(())
-}
-
-/// What `DuckDbParquetStage::release_replaced_tables` relies on: in a database file, a table that
-/// `CREATE OR REPLACE TABLE … AS` replaced gives its blocks to later tables once a checkpoint ran,
-/// so a build that replaces its table once per part keeps the file near one part's tables, not the
-/// sum of them (2026-11-22: the served parcel boundaries' stage held every 시도's at once).
-#[test]
-fn a_checkpoint_lets_the_next_part_reuse_a_replaced_tables_blocks() -> anyhow::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let connection = duckdb::Connection::open(directory.path().join("stage.duckdb"))?;
-    let part = |n: u32| {
-        format!(
-            "CREATE OR REPLACE TABLE built AS SELECT range AS pnu, \
-             (md5(range::VARCHAR || '-{n}') || md5(range::VARCHAR || '+{n}'))::BLOB AS geometry_wkb \
-             FROM range(300000)"
-        )
-    };
-    let blocks = |connection: &duckdb::Connection| -> anyhow::Result<(i64, i64)> {
-        Ok(connection.query_row(
-            "SELECT total_blocks, used_blocks FROM pragma_database_size()",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?)
-    };
-    connection.execute_batch(&part(0))?;
-    connection.execute_batch("CHECKPOINT")?;
-    let (_, one_part) = blocks(&connection)?;
-    assert!(one_part > 4, "a part fills blocks: {one_part}");
-    for n in 1..8 {
-        connection.execute_batch(&part(n))?;
-        connection.execute_batch("CHECKPOINT")?;
-    }
-    let (total, used) = blocks(&connection)?;
-    assert!(
-        total <= 3 * one_part,
-        "eight parts replaced with a checkpoint after each hold {total} blocks, one part {one_part} (used {used})"
     );
     Ok(())
 }

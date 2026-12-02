@@ -22,9 +22,6 @@ use crate::{
     parcel_lineage_stage::{in_sido, LineageGroup, LineagePins, LINEAGE_TABLE, RULES_VERSION},
 };
 
-const PARCEL_SOURCE_CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/vworld-parcel-source-objects.json");
-
 /// The tables a pair's inputs are pinned on, as the pins name them.
 pub const BOUNDARIES_TABLE: &str = "silver.parcel_boundaries";
 /// The code change table.
@@ -45,17 +42,15 @@ pub struct Edition {
     pub date: String,
 }
 
-/// Each edition the embedded source contract holds with the one after it, oldest first.
+/// Each edition `contract` holds with the one after it, oldest first.
+///
+/// `contract` is the source contract as its readers read it, with the editions the collector
+/// accepted laid over it (`vworld_parcel_editions::with_accepted`, root ADR-0635).
 ///
 /// # Errors
-/// Returns an error when the contract is not valid JSON or an edition is not named `YYYYMM`.
-pub fn edition_pairs() -> anyhow::Result<Vec<(Edition, Edition)>> {
-    edition_pairs_of(PARCEL_SOURCE_CONTRACT)
-}
-
-fn edition_pairs_of(contract_json: &str) -> anyhow::Result<Vec<(Edition, Edition)>> {
-    let contract: serde_json::Value =
-        serde_json::from_str(contract_json).context("parcel source contract is not valid JSON")?;
+/// Returns an error when the contract names no prefix or editions, or an edition is not named
+/// `YYYYMM`.
+pub fn edition_pairs(contract: &serde_json::Value) -> anyhow::Result<Vec<(Edition, Edition)>> {
     let prefix = contract["snapshot_id_prefix"]
         .as_str()
         .context("parcel source contract must name its snapshot_id_prefix")?;
@@ -296,9 +291,9 @@ mod tests {
 
     #[test]
     fn each_edition_pairs_with_the_next_one_oldest_first() -> anyhow::Result<()> {
-        let pairs = edition_pairs_of(
-            r#"{"snapshot_id_prefix": "synthetic__parcel-", "editions": {"209909": {}, "209906": {}, "209912": {}}}"#,
-        )?;
+        let pairs = edition_pairs(&serde_json::json!(
+            {"snapshot_id_prefix": "synthetic__parcel-", "editions": {"209909": {}, "209906": {}, "209912": {}}}
+        ))?;
         let names = pairs
             .iter()
             .map(|(from, to)| (from.name.as_str(), to.name.as_str()))
@@ -309,12 +304,15 @@ mod tests {
             (pairs[0].0.date.as_str(), pairs[0].1.date.as_str()),
             ("2099-06-01", "2099-09-01")
         );
-        assert!(
-            edition_pairs_of(r#"{"snapshot_id_prefix": "p-", "editions": {"209913": {}}}"#)
-                .is_err()
-        );
+        assert!(edition_pairs(
+            &serde_json::json!({"snapshot_id_prefix": "p-", "editions": {"209913": {}}})
+        )
+        .is_err());
         // The repository's own contract holds at least the pair production derived.
-        assert!(!edition_pairs()?.is_empty());
+        assert!(!edition_pairs(&serde_json::from_str(
+            crate::vworld_parcel_editions::CONTRACT_JSON
+        )?)?
+        .is_empty());
         Ok(())
     }
 

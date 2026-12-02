@@ -37,7 +37,7 @@ use foundation_publisher_silver::{
     },
 };
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::public_data_control_support::required_env_value;
@@ -232,7 +232,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .with_context(|| format!("no contract for {LINEAGE_TABLE}"))?;
     let committer = LakehouseDataCommitter::from_env().await?;
     let shape = committer.table_shape(LINEAGE_TABLE).await?;
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+        .rest_catalog()
+        .await?;
     let work = Path::new(&summary_path)
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -248,8 +250,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         contract,
         shape: &shape,
     };
+    // The editions the collector accepted count as the contract's own (root ADR-0635).
+    let source = crate::vworld_parcel_edition_collect::source_contract_read().await?;
     let mut pairs = Vec::new();
-    for (from, to) in edition_pairs()? {
+    for (from, to) in edition_pairs(&source)? {
         // One set of pins per pair: every group of it reads the same inputs.
         let pins = LineagePins {
             boundaries: current_snapshot(&catalog, BOUNDARIES_TABLE).await?,

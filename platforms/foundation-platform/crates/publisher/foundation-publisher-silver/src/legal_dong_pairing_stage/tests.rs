@@ -7,9 +7,10 @@ use lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name;
 use serde_json::{json, Value};
 
 use super::{
-    export_changes, export_official_links, export_parcels, export_snapshot, pairing_floor,
-    stage_append, stage_unit, AppendUnit, APPEND_FILE, CHANGE_TABLE, LINKS_FILE, PARCELS_FILE,
-    RECORDED_FILE, REQUESTS_FILE, SNAPSHOT_FILE,
+    export_changes, export_official_links, export_parcels, export_snapshot, newest_snapshot,
+    pairing_floor, stage_append, stage_crosswalk, stage_unit, AppendUnit, APPEND_FILE,
+    CHANGE_TABLE, CROSSWALK_TABLE, LINKS_FILE, PARCELS_FILE, RECORDED_FILE, REQUESTS_FILE,
+    SNAPSHOT_FILE,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -222,5 +223,77 @@ fn the_rows_to_append_are_staged_by_their_load_unit_in_order() -> anyhow::Result
         .join("\n"),
     )?;
     assert!(stage_append(&stage, changes, directory.path()).is_err());
+    Ok(())
+}
+
+#[test]
+fn the_snapshot_to_pair_is_the_newest_and_two_on_that_day_are_refused() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    stage.connection().execute_batch(
+        "CREATE TABLE nothing AS SELECT DATE '2099-01-01' AS snapshot_date, 'bronze/a' AS source_record_id LIMIT 0;
+         CREATE TABLE one AS SELECT * FROM (VALUES
+           (DATE '2099-01-01', 'bronze/a'), (DATE '2099-01-02', 'bronze/b'), (DATE '2099-01-02', 'bronze/b')
+         ) t(snapshot_date, source_record_id);
+         CREATE TABLE two AS SELECT * FROM one UNION ALL SELECT DATE '2099-01-02', 'bronze/c';",
+    )?;
+    assert_eq!(newest_snapshot(&stage, "nothing")?, None);
+    assert_eq!(
+        newest_snapshot(&stage, "one")?,
+        Some((
+            NaiveDate::from_ymd_opt(2099, 1, 2).context("day")?,
+            "bronze/b".to_owned()
+        ))
+    );
+    assert!(newest_snapshot(&stage, "two").is_err());
+    Ok(())
+}
+
+#[test]
+fn a_projection_is_one_build_whose_id_is_its_content() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let projection = |built_at: &str| {
+        json!({
+            "schema_version": "foundation-platform.sigungu_crosswalk_projection.v2",
+            "built_at_utc": built_at,
+            "legal_dong_snapshot_date": "2099-01-02",
+            "legal_dong_snapshot_record": "bronze/a",
+            "change_table": "reference.legal_dong_code_change",
+            "change_table_snapshot_id": "7",
+            "sido": [{"new_code": "98", "old_codes": ["99", "97"], "effective_date": "2099-01-01"}],
+            "sigungu": [{"old_code": "99999", "new_code": "98999", "effective_date": "", "source": "rule"}],
+        })
+    };
+    let contract = contract(CROSSWALK_TABLE)?;
+    let build = stage_crosswalk(&stage, contract, &projection("2099-01-02T00:00:00+00:00"))?;
+    assert_eq!(build.rows, 3);
+    // When it was built is not what it holds: the same view is the same build.
+    assert_eq!(
+        stage_crosswalk(&stage, contract, &projection("2099-02-01T00:00:00+00:00"))?.build_id,
+        build.build_id
+    );
+    let sigungu: (String, Option<String>, Option<String>) = stage.connection().query_row(
+        "SELECT build_id, effective_date, source FROM crosswalk_build \
+         WHERE level = 'sigungu' AND old_code = '99999' AND change_table_snapshot_id = '7'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    assert_eq!(
+        sigungu,
+        (build.build_id.clone(), None, Some("rule".to_owned()))
+    );
+    let sido: Vec<String> = stage
+        .connection()
+        .prepare("SELECT old_code FROM crosswalk_build WHERE level = 'sido' ORDER BY old_code")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    assert_eq!(sido, ["97", "99"]);
+    let mut other = projection("2099-01-02T00:00:00+00:00");
+    other["change_table_snapshot_id"] = json!("8");
+    assert_ne!(
+        stage_crosswalk(&stage, contract, &other)?.build_id,
+        build.build_id
+    );
     Ok(())
 }

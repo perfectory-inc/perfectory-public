@@ -61,6 +61,8 @@ HISTORY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duc
                       "a_parcel_number_change_file_is_the_first_append_into_the_empty_table")
 COURT_AUCTION_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                             "a_court_auction_object_is_the_first_append_into_each_empty_table")
+CROSSWALK_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
+                        "a_crosswalk_build_is_the_first_append_into_the_empty_table")
 # A table whose job writes it its own way: the test that loads its empty table, as module.Class.method.
 OWN_WRITERS = {
     "silver.administrative_boundaries": "test_silver_first_load_iceberg.AdministrativeBoundariesFirstLoadTest."
@@ -118,6 +120,8 @@ OWN_WRITERS = {
     "silver.parcel_registry": REGISTRY_FIRST_LOAD,
     # The official parcel number changes, appended by the publisher the same way (root ADR-0559).
     "silver.parcel_number_change_history": HISTORY_FIRST_LOAD,
+    # The lineage stewardship lane's crosswalk builds (root ADR-0635).
+    "silver.sigungu_crosswalk": CROSSWALK_FIRST_LOAD,
     # The 법원경매정보 tables the publisher's DuckDB load appends (root ADR-0559).
     "silver.court_auction_code": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_appraisal_report": COURT_AUCTION_FIRST_LOAD,

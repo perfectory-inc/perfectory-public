@@ -43,6 +43,17 @@ COPY infra/datahub/dataset_names.py /opt/foundation-platform/current/infra/datah
 # A load lane holds its tables to their data contracts with the quality job's own evaluation and its retry
 # (aws/collect_lane.py contract_checks, W109f).
 COPY scripts/ops/data-quality-check.py scripts/ops/internal_http.py /opt/foundation-platform/current/scripts/ops/
+# The lineage stewardship lane runs the legal-dong pairing rules as plain Python (no Spark; root ADR-0635):
+# the module and its whole import closure, at their place beside infra/lakehouse/contracts, which they read.
+COPY infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py \
+     infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py \
+     infra/lakehouse/spark/jobs/legal_dong_code_change_views.py \
+     infra/lakehouse/spark/jobs/lineage_review_queue.py \
+     infra/lakehouse/spark/jobs/parcel_land.py \
+     infra/lakehouse/spark/jobs/parcel_lineage.py \
+     infra/lakehouse/spark/jobs/platform_contracts.py \
+     infra/lakehouse/spark/jobs/vworld_parcel_editions.py \
+     /opt/foundation-platform/current/infra/lakehouse/spark/jobs/
 # The instance on AWS (root ADR-0616 A1): Postgres storage, EcsRunLauncher; the workspace is aws/workspace.yaml.
 COPY orchestration/dagster/aws/dagster.yaml /opt/dagster/home/dagster.yaml
 

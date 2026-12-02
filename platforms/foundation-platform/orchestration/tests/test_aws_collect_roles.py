@@ -128,8 +128,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
                 self.assertTrue(BRONZE.match(prefix) or prefix in MEDIA or prefix in deltas or prefix in accepts,
                                 f"{name}: {prefix}")
             self.assertNotIn("read_tables", lane, f"{name}: a lane's tables are its catalog grants")
+            # Every reader of the parcel source contract lays the accepted editions over it (W121).
             for prefix in lane.get("read_prefixes", []):
-                self.assertTrue(BRONZE.match(prefix), f"{name} reads {prefix}")
+                self.assertTrue(BRONZE.match(prefix) or prefix == parcel["prefix"], f"{name} reads {prefix}")
         self.assertIn(parcel["prefix"], lanes()[parcel["writer_lane"]]["write_prefixes"])
 
     def test_no_two_lanes_write_the_same_bronze_prefix(self) -> None:

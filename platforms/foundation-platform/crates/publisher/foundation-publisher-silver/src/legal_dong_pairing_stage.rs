@@ -17,11 +17,12 @@ use std::{
     path::Path,
 };
 
-use anyhow::{ensure, Context};
+use anyhow::{bail, ensure, Context};
 use chrono::NaiveDate;
 use lakehouse_domain::LakehouseTableContract;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest as _, Sha256};
 
 use crate::{
     data_go_kr_file_data_stage::{column_names, count, literal},
@@ -36,6 +37,10 @@ pub const CHANGE_TABLE: &str = "reference.legal_dong_code_change";
 pub const HISTORY_TABLE: &str = "silver.parcel_number_change_history";
 /// The parcel editions whose 지번 sets bracket a change.
 pub const PARCEL_TABLE: &str = "silver.parcel_boundaries";
+/// The 시군구 crosswalk (root ADR-0635).
+///
+/// One build of the change table's 시군구 view per distinct projection.
+pub const CROSSWALK_TABLE: &str = "silver.sigungu_crosswalk";
 
 /// `snapshot.json`: the rows of one full-table snapshot.
 pub const SNAPSHOT_FILE: &str = "snapshot.json";
@@ -523,6 +528,184 @@ pub fn stage_unit(
         unit.unit
     );
     Ok(())
+}
+
+/// The newest full table `source` holds: its day and Bronze key.
+///
+/// `source` is the snapshot table, pinned. `None` when it holds none.
+///
+/// # Errors
+/// Two tables on the newest day: which one to pair is a person's call, not this command's. Or
+/// `DuckDB` fails.
+pub fn newest_snapshot(
+    stage: &DuckDbParquetStage,
+    source: &str,
+) -> anyhow::Result<Option<(NaiveDate, String)>> {
+    let mut statement = stage.connection().prepare(&format!(
+        "SELECT DISTINCT strftime(snapshot_date, '%Y-%m-%d'), source_record_id FROM {source} \
+         WHERE snapshot_date = (SELECT max(snapshot_date) FROM {source}) ORDER BY 2"
+    ))?;
+    let newest = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    match newest.as_slice() {
+        [] => Ok(None),
+        [(day, record)] => Ok(Some((
+            NaiveDate::parse_from_str(day, "%Y-%m-%d")?,
+            record.clone(),
+        ))),
+        [(day, _), ..] => bail!(
+            "{SNAPSHOT_TABLE} holds {} tables on {day}: {:?}; which one to pair is a person's call",
+            newest.len(),
+            newest.iter().map(|(_, record)| record).collect::<Vec<_>>()
+        ),
+    }
+}
+
+/// One build of the crosswalk, staged as the temp table `crosswalk_build`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CrosswalkBuild {
+    /// The SHA-256 of what the build holds: the same projection is the same build.
+    pub build_id: String,
+    /// Its rows.
+    pub rows: u64,
+}
+
+/// The crosswalk rows of the projection: level, old code, new code, effective date, source.
+fn crosswalk_rows(projection: &Value) -> anyhow::Result<Vec<[Option<String>; 5]>> {
+    let text = |value: &Value, name: &str| {
+        value[name]
+            .as_str()
+            .map(str::to_owned)
+            .with_context(|| format!("the projection names no {name}"))
+    };
+    // A field the rules leave empty is no value.
+    let optional = |value: &Value, name: &str| {
+        value[name]
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    let list = |value: &Value, name: &str| {
+        value[name]
+            .as_array()
+            .cloned()
+            .with_context(|| format!("the projection names no {name} list"))
+    };
+    let mut rows: Vec<[Option<String>; 5]> = Vec::new();
+    for sido in list(projection, "sido")? {
+        let new_code = text(&sido, "new_code")?;
+        for old in list(&sido, "old_codes")? {
+            let old = old.as_str().context("a sido old code is not text")?;
+            rows.push([
+                Some("sido".to_owned()),
+                Some(old.to_owned()),
+                Some(new_code.clone()),
+                optional(&sido, "effective_date"),
+                None,
+            ]);
+        }
+    }
+    for pair in list(projection, "sigungu")? {
+        rows.push([
+            Some("sigungu".to_owned()),
+            Some(text(&pair, "old_code")?),
+            Some(text(&pair, "new_code")?),
+            optional(&pair, "effective_date"),
+            optional(&pair, "source"),
+        ]);
+    }
+    Ok(rows)
+}
+
+/// Stages the projection the rules wrote as one build of the crosswalk.
+///
+/// The rows are `contract`'s columns, in the temp table `crosswalk_build`: a `sido` row per
+/// superseded 시도 code, a `sigungu` row per pair (`--projection-output`).
+///
+/// The build id hashes the rows and the snapshots they were built from, not when: a pairing that
+/// finds the same view again makes the same build, which the table records once.
+///
+/// # Errors
+/// The projection lacks a field, or `DuckDB` fails.
+pub fn stage_crosswalk(
+    stage: &DuckDbParquetStage,
+    contract: &LakehouseTableContract,
+    projection: &Value,
+) -> anyhow::Result<CrosswalkBuild> {
+    let text = |name: &str| {
+        projection[name]
+            .as_str()
+            .map(str::to_owned)
+            .with_context(|| format!("the projection names no {name}"))
+    };
+    let snapshot_date = text("legal_dong_snapshot_date")?;
+    let snapshot_record = text("legal_dong_snapshot_record")?;
+    let change_snapshot = text("change_table_snapshot_id")?;
+    let built_at = chrono::DateTime::parse_from_rfc3339(&text("built_at_utc")?)
+        .context("the projection's built_at_utc is not RFC 3339")?
+        .timestamp();
+    let mut rows = crosswalk_rows(projection)?;
+    rows.sort();
+    let build_id = format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&serde_json::json!([
+            snapshot_date,
+            snapshot_record,
+            change_snapshot,
+            rows
+        ]))?)
+    );
+    let connection = stage.connection();
+    connection
+        .execute_batch(
+            "CREATE OR REPLACE TEMP TABLE crosswalk_read (level VARCHAR, old_code VARCHAR, \
+             new_code VARCHAR, effective_date VARCHAR, source VARCHAR)",
+        )
+        .context("DuckDB failed to make the crosswalk rows")?;
+    {
+        let mut appender = connection.appender("crosswalk_read")?;
+        for row in &rows {
+            appender.append_row(duckdb::appender_params_from_iter(row.iter().map(|value| {
+                value
+                    .clone()
+                    .map_or(duckdb::types::Value::Null, duckdb::types::Value::Text)
+            })))?;
+        }
+        appender.flush()?;
+    }
+    let values = [
+        ("build_id", literal(&build_id)),
+        ("legal_dong_snapshot_date", literal(&snapshot_date)),
+        ("legal_dong_snapshot_record", literal(&snapshot_record)),
+        ("change_table_snapshot_id", literal(&change_snapshot)),
+        ("built_at_utc", format!("to_timestamp({built_at})")),
+    ];
+    let columns = column_names(contract)
+        .into_iter()
+        .map(|name| {
+            values
+                .iter()
+                .find(|(column, _)| *column == name)
+                .map_or_else(
+                    || name.to_owned(),
+                    |(_, value)| format!("{value} AS {name}"),
+                )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    connection
+        .execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE crosswalk_build AS SELECT {columns} FROM crosswalk_read \
+             ORDER BY level, old_code, new_code"
+        ))
+        .context("DuckDB failed to stage the crosswalk build")?;
+    Ok(CrosswalkBuild {
+        build_id,
+        rows: count(stage, "crosswalk_build")?,
+    })
 }
 
 #[cfg(test)]
