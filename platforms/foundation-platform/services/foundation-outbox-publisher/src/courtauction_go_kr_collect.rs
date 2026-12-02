@@ -656,6 +656,18 @@ struct Config {
     base_uri: String,
     live_write: bool,
     output_dir: PathBuf,
+    /// Whether the run asks ca.kapanet.or.kr for the 감정평가서: off on the AWS lane, whose
+    /// addresses kapanet blocks (root ADR-0635 §7, owner decision (d); #1801/#1802).
+    appraisal_reports: bool,
+}
+
+/// The lane's `APPRAISAL_REPORTS`: `on` (or unset) asks, `off` does not.
+fn appraisal_reports_on(raw: Option<&str>) -> anyhow::Result<bool> {
+    match raw.map(str::trim) {
+        None | Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        Some(other) => bail!("{PREFIX}_APPRAISAL_REPORTS must be on or off, not {other:?}"),
+    }
 }
 
 impl Config {
@@ -670,6 +682,9 @@ impl Config {
                 Some("1" | "true" | "yes")
             ),
             output_dir: PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?),
+            appraisal_reports: appraisal_reports_on(
+                optional_env_value(&format!("{PREFIX}_APPRAISAL_REPORTS"))?.as_deref(),
+            )?,
         })
     }
 }
@@ -1257,7 +1272,10 @@ pub async fn run() -> anyhow::Result<()> {
         case_documents = Some((result, report));
     }
     let mut appraisal_reports = None;
-    if matches!(stop, None | Some(Stop::TimeBudget)) && details.is_some() {
+    if config.appraisal_reports
+        && matches!(stop, None | Some(Stop::TimeBudget))
+        && details.is_some()
+    {
         let (result, reports_stop, report) =
             run_reports(&contract, &asking, reports_deadline, files).await?;
         stop = reports_stop.or(stop);
@@ -1302,8 +1320,11 @@ pub async fn run() -> anyhow::Result<()> {
         }
         specs_report = report;
     }
-    let mut reports_report =
-        json!({"asked": 0, "skipped": "the 물건상세 phase did not end cleanly"});
+    let mut reports_report = if config.appraisal_reports {
+        json!({"asked": 0, "skipped": "the 물건상세 phase did not end cleanly"})
+    } else {
+        json!({"asked": 0, "skipped": "off on this lane: ca.kapanet.or.kr blocks its addresses (root ADR-0635 §7)"})
+    };
     if let Some((result, report)) = appraisal_reports {
         if !result.lines.is_empty() {
             let search = contract.appraisal_reports.as_search();

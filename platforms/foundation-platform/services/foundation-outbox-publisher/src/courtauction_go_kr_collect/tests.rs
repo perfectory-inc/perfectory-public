@@ -19,9 +19,9 @@ use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 
 use super::{
-    asked_condition, collect, in_window, may_ask, night_summary, objects_of, operator_window,
-    reach::reach, session_pool, source_contract, Asking, FailedPage, Search, SourceContract, Stop,
-    Window,
+    appraisal_reports_on, asked_condition, collect, in_window, may_ask, night_summary, objects_of,
+    operator_window, reach::reach, session_pool, source_contract, Asking, FailedPage, Search,
+    SourceContract, Stop, Window,
 };
 use crate::bronze_line_objects::{JsonLinesWriter, LineObject};
 
@@ -606,5 +606,15 @@ async fn a_blocked_address_is_reported_and_never_asked_again() -> anyhow::Result
     let asked = server.received_requests().await.unwrap_or_default();
     assert_eq!(asked.iter().filter(|r| r.method == "POST").count(), 1);
     assert_eq!(asked.iter().filter(|r| r.method == "GET").count(), 1);
+    Ok(())
+}
+
+#[test]
+fn the_appraisal_reports_are_on_unless_the_lane_says_off() -> anyhow::Result<()> {
+    // The AWS lane says off: ca.kapanet.or.kr blocks AWS addresses (root ADR-0635 §7).
+    assert!(appraisal_reports_on(None)?);
+    assert!(appraisal_reports_on(Some("on"))?);
+    assert!(!appraisal_reports_on(Some("off"))?);
+    assert!(appraisal_reports_on(Some("no")).is_err());
     Ok(())
 }
