@@ -24,21 +24,40 @@ terraform {
     skip_metadata_api_check     = true
     skip_s3_checksum            = true
   }
-  # Nothing here is secret; the state is encrypted like its neighbours' so one passphrase rule holds.
+  # Encrypted with the edge state key in the platform account's KMS (alias/perfectory-edge-state, W123): any
+  # applier that may use the key reads it, the host's edge apply and CI's cloudflare-apply alike, and no
+  # passphrase travels. The console edge's passphrase (runtime-secrets group edge-settings) stays as the
+  # fallback until every state has been written once with the key; OpenTofu reads with the fallback and
+  # always writes with the primary method (opentofu.org/docs/language/state/encryption, rollover).
+  # The names "state" are kept: a renamed key provider or method cannot read what it wrote.
   encryption {
     key_provider "pbkdf2" "state" {
       passphrase = var.state_passphrase
     }
+    key_provider "aws_kms" "edge" {
+      kms_key_id = var.state_kms_key_id
+      region     = var.state_kms_region
+      key_spec   = "AES_256"
+    }
     method "aes_gcm" "state" {
       keys = key_provider.pbkdf2.state
     }
+    method "aes_gcm" "edge" {
+      keys = key_provider.aws_kms.edge
+    }
     state {
-      method   = method.aes_gcm.state
+      method   = method.aes_gcm.edge
       enforced = true
+      fallback {
+        method = method.aes_gcm.state
+      }
     }
     plan {
-      method   = method.aes_gcm.state
+      method   = method.aes_gcm.edge
       enforced = true
+      fallback {
+        method = method.aes_gcm.state
+      }
     }
   }
 }
@@ -50,6 +69,16 @@ variable "account_id" {
 variable "state_passphrase" {
   type      = string
   sensitive = true
+}
+
+variable "state_kms_key_id" {
+  description = "The edge state key: alias/perfectory-edge-state in the platform account (W123)."
+  type        = string
+}
+
+variable "state_kms_region" {
+  description = "The region of the edge state key (the platform account's region)."
+  type        = string
 }
 
 variable "bucket" {
