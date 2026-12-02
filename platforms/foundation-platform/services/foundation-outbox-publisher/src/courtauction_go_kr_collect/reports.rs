@@ -312,6 +312,8 @@ pub(crate) struct ReportAsking<'a> {
     /// ca.kapanet.or.kr's adaptive rate (root ADR-0629); its CAPTCHA waits are this rate's block
     /// waits.
     pub(crate) rate: ProviderRate,
+    /// The run's deadline: no wait for the rate runs past it.
+    pub(crate) deadline: Instant,
 }
 
 enum Fetched {
@@ -328,7 +330,9 @@ async fn get(asking: &ReportAsking<'_>, url: &str) -> Result<reqwest::Response, 
     for (name, value) in &asking.reports.headers {
         request = request.header(name, value);
     }
-    asking.rate.acquire().await;
+    if !asking.rate.acquire_by(asking.deadline).await {
+        return Err("the run's time budget ends before the site's pace allows the request".to_owned());
+    }
     let sent = request.send().await;
     record_response(&asking.rate, &sent);
     sent.map_err(|error| format!("GET failed: {error}"))

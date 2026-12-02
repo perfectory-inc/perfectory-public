@@ -795,6 +795,7 @@ async fn run_reports(
         storage,
         captchas_in_a_row: std::sync::atomic::AtomicU32::new(0),
         rate: outbound_http_infrastructure::ProviderRate::new("ca.kapanet.or.kr"),
+        deadline,
     };
     let (result, stop) = reports::collect_reports(&on, asking, deadline, &wanted, Utc::now).await?;
     let mut report = json!(result);

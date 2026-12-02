@@ -16,7 +16,8 @@ A file is refused when it holds either shape:
   itself: `sleep(`, `sleep_until(`, `thread::sleep`, `ProviderRequestSpacing`, `wait_before_request`;
 - a source contract (`infra/lakehouse/contracts/*.json`) with a key naming a spacing.
 
-The shared limiter and the retry backoff live in `crates/technical/outbound-http-infrastructure`,
+The shared pace (`crates/technical/foundation-provider-pace`) and the HTTP retry executor
+(`crates/technical/outbound-http-infrastructure`) live
 outside these paths. `tools/ci/fixed-provider-spacing.baseline.json` lists the files that still hold
 one, each with why and what removes it. It only shrinks: a listed file that no longer holds one fails
 as stale.
