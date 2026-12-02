@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     data_go_kr_file_data_stage::{column_names, count, epoch, literal, py_space},
-    duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage},
+    duckdb_parquet_stage::DuckDbParquetStage,
 };
 
 /// The table this load appends to.
@@ -553,28 +553,13 @@ pub fn stage_object(
     Ok(())
 }
 
-/// `pnch_fresh`: the rows of `pnch_rows` whose event the table at `head` does not hold, compared
-/// null-safe (a quarantined row has no date and an ordinary one no reason). Returns how many.
+/// `pnch_fresh`: the rows of `pnch_rows` whose event `compared_with` (the table's rows the pass
+/// shows this file, `silver_load_pass::PassRows::current`) does not hold, compared null-safe (a
+/// quarantined row has no date and an ordinary one no reason). Returns how many.
 ///
 /// # Errors
 /// `DuckDB` fails the read.
-pub fn unheld(
-    stage: &DuckDbParquetStage,
-    contract: &LakehouseTableContract,
-    head: Option<i64>,
-) -> anyhow::Result<u64> {
-    let table = match head {
-        Some(head) => {
-            let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name, head)?;
-            with_contract_columns(stage.connection(), contract, &pinned)?
-        }
-        None => "(SELECT * FROM pnch_rows WHERE false)".to_owned(),
-    };
-    unheld_in(stage, &table)
-}
-
-/// [`unheld`] against `held`, a relation of the table's columns.
-fn unheld_in(stage: &DuckDbParquetStage, held: &str) -> anyhow::Result<u64> {
+pub fn unheld(stage: &DuckDbParquetStage, compared_with: &str) -> anyhow::Result<u64> {
     let events = EVENT_COLUMNS.join(", ");
     let same = EVENT_COLUMNS
         .iter()
@@ -584,7 +569,7 @@ fn unheld_in(stage: &DuckDbParquetStage, held: &str) -> anyhow::Result<u64> {
     stage
         .connection()
         .execute_batch(&format!(
-            "CREATE OR REPLACE TEMP TABLE pnch_held AS SELECT DISTINCT {events} FROM {held};
+            "CREATE OR REPLACE TEMP TABLE pnch_held AS SELECT DISTINCT {events} FROM {compared_with};
              CREATE OR REPLACE TEMP TABLE pnch_fresh AS SELECT r.* FROM pnch_rows r \
              WHERE NOT EXISTS (SELECT 1 FROM pnch_held h WHERE {same});"
         ))
