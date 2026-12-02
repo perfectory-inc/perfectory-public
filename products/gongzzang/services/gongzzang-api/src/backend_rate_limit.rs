@@ -204,7 +204,7 @@ async fn resolve_rate_key(rule: &BackendRateRule, parts: &mut Parts) -> String {
     }
     let subject = client_address(parts)
         .await
-        .map_or_else(|| "unknown".to_owned(), ToString::to_string);
+        .map_or_else(|| "unknown".to_owned(), |ip| ip.to_string());
     format!("{}:{subject}", rule.key_prefix)
 }
 

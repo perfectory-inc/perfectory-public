@@ -86,7 +86,7 @@ where
     type Rejection = ProblemResponse;
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        let client_ip = client_address(parts).await.map(ToString::to_string);
+        let client_ip = client_address(parts).await.map(|ip| ip.to_string());
         Self::from_parts(parts, client_ip)
     }
 }
