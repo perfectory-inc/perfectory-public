@@ -15,7 +15,8 @@
 //! earlier object (append-only). The state is saved after every export, so a stopped run loses at
 //! most the export in flight.
 //!
-//! A busy answer (HTTP 429 or a 5xx) is asked again after a growing backoff, `retry.attempts` times
+//! Every request waits for the site's adaptive rate (root ADR-0629, no fixed spacing). A busy
+//! answer (HTTP 429 or a 5xx) is asked again after the shared retry backoff, `retry.attempts` times
 //! at most. An outright refusal (HTTP 403, or a page where JSON or CSV belongs), or a busy answer that
 //! outlasts the retries, ends the run, fails it (the unit's failure alert) and waits: the n-th refusal
 //! in a row waits `manners.refusal_waits_seconds[n]` (the last repeats), runs inside the wait send
@@ -31,6 +32,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use outbound_http_infrastructure::{
+    execute_retryable, AttemptError, OutboundHttpError, ProviderRate, ResilienceAudit, ResilienceCtx,
+    ResiliencePolicy,
+};
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use collection_application::{
@@ -77,7 +82,6 @@ pub struct Retry {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Manners {
-    pub request_spacing_seconds: u64,
     pub concurrency: usize,
     pub max_downloads_per_run: u32,
     pub daily_download_limit: u32,
@@ -218,15 +222,6 @@ fn kst(at: DateTime<Utc>) -> chrono::NaiveDateTime {
 fn kst_month(at: DateTime<Utc>) -> Month {
     let date = kst(at).date();
     date.year() * 12 + i32::try_from(date.month0()).unwrap_or(0)
-}
-
-/// The wait before the `attempt`-th retry (1-based): doubling from the contract's first backoff, capped.
-#[must_use]
-pub fn backoff(retry: &Retry, attempt: u32) -> Duration {
-    let doubled = retry
-        .initial_backoff_seconds
-        .saturating_mul(1_u64 << attempt.saturating_sub(1).min(16));
-    Duration::from_secs(doubled.min(retry.max_backoff_seconds))
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -519,44 +514,79 @@ pub fn export_problem(
 }
 
 /// One export with the contract's retries, each attempt in a session of its own: a busy answer
-/// waits and asks again, as does an inconsistent export; a busy answer that outlasts the retries
-/// becomes a refusal (the site keeps saying no), an export still inconsistent stays an
-/// [`InconsistentExport`].
+/// is asked again, as is an inconsistent export, after the shared retry backoff
+/// (`outbound_http_infrastructure::execute_retryable`, exponential with full jitter between the
+/// contract's two bounds); every request waits for the site's adaptive rate (root ADR-0629). A busy
+/// answer that outlasts the retries becomes a refusal (the site keeps saying no), an export still
+/// inconsistent stays an [`InconsistentExport`].
 async fn fetch_with_retry(
     contract: &SourceContract,
     client: &RtMolitExportClient,
     request: &RtMolitRealTransactionExportRequest,
+    rate: &ProviderRate,
 ) -> anyhow::Result<crate::rt_molit_real_transaction_export_ingest::RtMolitFetchedExport> {
-    let spacing = Duration::from_secs(contract.manners.request_spacing_seconds);
     let retry = &contract.manners.retry;
-    let mut attempt = 0;
-    loop {
+    let policy = ResiliencePolicy {
+        max_attempts: retry.attempts.saturating_add(1),
+        initial_backoff: Duration::from_secs(retry.initial_backoff_seconds),
+        max_backoff: Duration::from_secs(retry.max_backoff_seconds),
+        jitter: true,
+        // The executor reads only the attempts and the backoff; the session's client has the timeouts.
+        ..outbound_http_infrastructure::HUB
+    };
+    let audit = ResilienceAudit::new("rt.molit.go.kr");
+    let ctx = ResilienceCtx {
+        breaker: None,
+        policy: &policy,
+        audit: &audit,
+    };
+    let last = std::sync::Mutex::new(None::<anyhow::Error>);
+    let keep = |error: anyhow::Error| {
+        let message = format!("{error:#}");
+        *last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
+        message
+    };
+    let fetched = execute_retryable(&ctx, || async {
         let fetched = match client.open_session().await {
-            Ok(session) => client.fetch_in_session(&session, request, spacing).await,
+            Ok(session) => client.fetch_in_session(&session, request, rate).await,
             Err(error) => Err(error),
         };
-        let error = match fetched {
+        match fetched {
             Ok(export) => match export_problem(&export.raw_payload, export.provider_count, request)
             {
-                None => return Ok(export),
-                Some(problem) => anyhow::Error::new(InconsistentExport(problem)),
+                None => Ok(export),
+                Some(problem) => Err(AttemptError::Retryable {
+                    message: keep(anyhow::Error::new(InconsistentExport(problem))),
+                    retry_after: None,
+                }),
             },
-            Err(error) if error.downcast_ref::<RtMolitBusy>().is_some() => error,
-            Err(error) => return Err(error),
-        };
-        attempt += 1;
-        if attempt > retry.attempts {
-            if error.downcast_ref::<InconsistentExport>().is_some() {
-                return Err(error);
+            Err(error) if error.downcast_ref::<RtMolitBusy>().is_some() => {
+                Err(AttemptError::Retryable {
+                    message: keep(error),
+                    retry_after: None,
+                })
             }
-            return Err(RtMolitRefusal(format!(
-                "still busy after {} retries: {error:#}",
-                retry.attempts
-            ))
-            .into());
+            Err(error) => Err(AttemptError::Fatal(OutboundHttpError::new(keep(error)))),
         }
-        tracing::warn!(attempt, error = %error, "rt.molit.go.kr export asked again");
-        tokio::time::sleep(backoff(retry, attempt)).await;
+    })
+    .await;
+    match fetched {
+        Ok(export) => Ok(export),
+        Err(exhausted) => {
+            let error = last
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+                .unwrap_or_else(|| anyhow::anyhow!("{exhausted}"));
+            if error.downcast_ref::<RtMolitBusy>().is_some() {
+                return Err(RtMolitRefusal(format!(
+                    "still busy after {} retries: {error:#}",
+                    retry.attempts
+                ))
+                .into());
+            }
+            Err(error)
+        }
     }
 }
 
@@ -668,6 +698,7 @@ pub async fn run() -> anyhow::Result<()> {
         }
         let client =
             RtMolitExportClient::new(config.base_uri.clone(), contract.user_agent.clone())?;
+        let rate = ProviderRate::new("rt.molit.go.kr");
         let per_run = usize::try_from(manners.max_downloads_per_run).unwrap_or(0);
         let mut queue = work.iter();
         'run: loop {
@@ -700,7 +731,7 @@ pub async fn run() -> anyhow::Result<()> {
             let fetched = futures_util::future::join_all(
                 batch
                     .iter()
-                    .map(|(_, request)| fetch_with_retry(&contract, &client, request)),
+                    .map(|(_, request)| fetch_with_retry(&contract, &client, request, &rate)),
             )
             .await;
             for ((item, request), outcome) in batch.into_iter().zip(fetched) {
@@ -791,6 +822,10 @@ pub async fn run() -> anyhow::Result<()> {
                 break 'run;
             }
         }
+        tracing::info!(
+            rate = %serde_json::to_string(&rate.evidence()).unwrap_or_default(),
+            "rt.molit.go.kr rate evidence (root ADR-0629)"
+        );
     }
     if config.live_write {
         state.save(&state_path)?;

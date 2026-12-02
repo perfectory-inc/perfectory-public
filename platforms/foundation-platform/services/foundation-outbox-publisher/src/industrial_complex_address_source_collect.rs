@@ -22,10 +22,10 @@
 //! | `industrial_complex_notice` | `il/danref/list.do` | the notices whose addresses resolve a complex whose own `addr_cd` is stale |
 //!
 //! The request budget is the operator's, not this command's to spend: `..._MAX_REQUESTS` is a hard
-//! ceiling checked before the first request, and the spacing between requests is required rather
-//! than optional.
+//! ceiling checked before the first request. There is no fixed spacing: the ILIS client asks at the
+//! provider's adaptive rate (root ADR-0629).
 
-use std::{path::PathBuf, time::Duration};
+use std::path::PathBuf;
 
 use anyhow::{bail, Context};
 use chrono::Utc;
@@ -48,7 +48,6 @@ use uuid::Uuid;
 use crate::bronze_object_storage::live_write_bronze_object_storage_from_env;
 use crate::bronze_schema_profile::CandidateKeyOverride;
 use crate::page_collector::{collect_planned_pages, CollectablePage, PageCollectorLane};
-use crate::provider_request_spacing::ProviderRequestSpacing;
 use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
 
 /// Catalog-native provider label. `provider_id` derives `industrylandorkr` from it (root ADR-0032).
@@ -57,13 +56,6 @@ const DEFAULT_BASE_URI: &str = "https://www.industryland.or.kr";
 const DEFAULT_USER_AGENT: &str =
     "foundation-platform-industrial-complex-address-source/1.0 (+https://github.com/perfectory)";
 const PREFIX: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_ADDRESS_SOURCE";
-
-/// Minimum spacing between two requests at this provider.
-///
-/// Not a default that a smaller value can override: [`ProviderRequestSpacing`] below is clamped up
-/// to this floor, because the politeness budget belongs to the provider and not to whoever is
-/// impatient today.
-const MIN_REQUEST_SPACING: Duration = Duration::from_secs(2);
 
 /// Hard ceiling on requests per run when the operator sets none.
 const DEFAULT_MAX_REQUESTS: usize = 8;
@@ -137,7 +129,6 @@ const COMPLEX_PARTITION_NAME: &str = "complex";
 struct AddressSourceCollectConfig {
     base_uri: String,
     user_agent: String,
-    request_spacing: ProviderRequestSpacing,
     max_requests: usize,
     live_write: bool,
     summary_path: Option<PathBuf>,
@@ -203,7 +194,7 @@ pub async fn run() -> anyhow::Result<()> {
     let mut derived_codes = None;
     if config.collect_bulk_datasets {
         for dataset in ILIS_DATASETS {
-            let item = fetch_bulk_dataset(&config, &client, dataset, report.requests_sent).await?;
+            let item = fetch_bulk_dataset(&client, dataset).await?;
             if let (Some(target), true, true) = (
                 target.as_ref(),
                 config.detail_complex_codes.is_empty(),
@@ -225,7 +216,7 @@ pub async fn run() -> anyhow::Result<()> {
         // the same, since each is a path segment of a provider request.
         let codes = detail_complex_codes(Some(&config.detail_complex_codes.join(",")))?;
         for code in &codes {
-            let item = fetch_detail_dataset(&config, &client, code, report.requests_sent).await?;
+            let item = fetch_detail_dataset(&client, code).await?;
             land(&config, live, run_id, started_at, item, &mut report).await?;
         }
     }
@@ -246,6 +237,7 @@ pub async fn run() -> anyhow::Result<()> {
     tracing::info!(
         requests_sent = report.requests_sent,
         objects = report.datasets.len(),
+        rate = %serde_json::to_string(&client.rate_evidence()).unwrap_or_default(),
         "ILIS industrial-complex address-source Bronze collection succeeded"
     );
     // A new object is what starts the industrial-complex Silver load (root ADR-0565 §5); an
@@ -392,17 +384,11 @@ fn within_budget(config: &AddressSourceCollectConfig) -> anyhow::Result<usize> {
     Ok(planned)
 }
 
-/// Asks one bulk dataset, after the provider's spacing.
+/// Asks one bulk dataset (at the provider's adaptive rate, in the client).
 async fn fetch_bulk_dataset(
-    config: &AddressSourceCollectConfig,
     client: &IlisIndustrialComplexApiClient,
     dataset: &IlisDataset,
-    request_index: usize,
 ) -> anyhow::Result<FetchedDataset> {
-    config
-        .request_spacing
-        .wait_before_request(request_index)
-        .await;
     let page = client
         .fetch_page(dataset.endpoint_path, 1, dataset.page_size)
         .await
@@ -422,17 +408,11 @@ async fn fetch_bulk_dataset(
     )
 }
 
-/// Asks one complex's detail, after the provider's spacing.
+/// Asks one complex's detail (at the provider's adaptive rate, in the client).
 async fn fetch_detail_dataset(
-    config: &AddressSourceCollectConfig,
     client: &IlisIndustrialComplexApiClient,
     code: &str,
-    request_index: usize,
 ) -> anyhow::Result<FetchedDataset> {
-    config
-        .request_spacing
-        .wait_before_request(request_index)
-        .await;
     let page = client
         .fetch_detail(ILIS_DETAIL_DATASET.endpoint_path, code)
         .await
@@ -668,10 +648,6 @@ impl PageCollectorLane for IlisLane {
 
 impl AddressSourceCollectConfig {
     fn from_env() -> anyhow::Result<Self> {
-        let spacing_millis = optional_env_value(&format!("{PREFIX}_REQUEST_SPACING_MS"))?
-            .map(|value| value.trim().parse::<u64>())
-            .transpose()
-            .with_context(|| format!("{PREFIX}_REQUEST_SPACING_MS must be a whole number"))?;
         let max_requests = optional_env_value(&format!("{PREFIX}_MAX_REQUESTS"))?
             .map(|value| value.trim().parse::<usize>())
             .transpose()
@@ -682,7 +658,6 @@ impl AddressSourceCollectConfig {
                 .unwrap_or_else(|| DEFAULT_BASE_URI.to_owned()),
             user_agent: optional_env_value(&format!("{PREFIX}_USER_AGENT"))?
                 .unwrap_or_else(|| DEFAULT_USER_AGENT.to_owned()),
-            request_spacing: request_spacing(spacing_millis)?,
             max_requests,
             live_write: live_write_enabled(
                 optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?.as_deref(),
@@ -724,15 +699,6 @@ fn detail_complex_codes(value: Option<&str>) -> anyhow::Result<Vec<String>> {
         codes.push(code.to_owned());
     }
     Ok(codes)
-}
-
-/// Builds the request spacing, clamped up to [`MIN_REQUEST_SPACING`].
-///
-/// A configured value may only make the run slower. The floor is the provider's, and an env var is
-/// not authority to go below it.
-fn request_spacing(configured_millis: Option<u64>) -> anyhow::Result<ProviderRequestSpacing> {
-    let configured = configured_millis.map_or(MIN_REQUEST_SPACING, Duration::from_millis);
-    ProviderRequestSpacing::try_new(configured.max(MIN_REQUEST_SPACING))
 }
 
 fn live_write_enabled(value: Option<&str>) -> bool {
@@ -817,7 +783,6 @@ fn summary_json(
         "provider": PROVIDER,
         "base_uri": config.base_uri,
         "user_agent": config.user_agent,
-        "request_spacing_ms": config.request_spacing.interval_millis(),
         "max_requests": config.max_requests,
         "collect_bulk_datasets": config.collect_bulk_datasets,
         "detail_complex_codes": config.detail_complex_codes,

@@ -86,9 +86,8 @@ Bronze 저장소는 동일 콘텐츠의 중복 R2 쓰기를 피해야 한다.
 
 다운로드 실행은 공급자가 허용한 한도를 넘지 않으면서 충분히 활용해야 한다.
 
-- 중앙 provider lane scheduler를 사용한다(한도 정본: [`provider-rate-policy.v1.json`](./provider-rate-policy.v1.json)).
-- job 병렬 실행은 그 scheduler를 통해서만 한다.
-- provider lane마다 AIMD token-bucket 제어를 사용한다.
+- 원천 API 마다 `outbound_http_infrastructure::ProviderRate`(AWS SDK 적응형 모드의 CUBIC 토큰 버킷) 하나가
+  원천의 답으로 속도를 정한다. 고정 간격은 없다(루트 ADR-0629).
 - 성공률과 latency가 정상일 때만 동시성을 높인다.
 - HTTP throttling·provider quota code·timeout·p95 latency threshold에서 backoff한다.
 - throttling 시 job을 버리지 말고 defer한다.

@@ -9,15 +9,17 @@
 //!
 //! Unlike the data.go.kr lanes this client is configured with `max_attempts = 1` by default (see
 //! [`IlisRequestPolicy`]): a retry is another request at the provider, and a lane whose whole
-//! collection is two requests must not silently turn into six.
+//! collection is two requests must not silently turn into six. Every request waits for the
+//! provider's adaptive rate (root ADR-0629: one `ProviderRate` per client, shared by its clones),
+//! never a fixed spacing.
 
-use std::{future::Future, time::Duration};
+use std::{future::Future, sync::Arc, time::Duration};
 
 use collection_domain::CollectionError;
 use outbound_http_infrastructure::{
-    classify_response, execute_retryable, redact_transport_error, shared_http_client, AttemptError,
-    OutboundHttpError, RequestCircuitBreaker, RequestCircuitBreakerPolicy, ResilienceAudit,
-    ResilienceCtx, ResiliencePolicy, RetryDecision,
+    execute_paced, redact_transport_error, shared_http_client, AttemptError, OutboundHttpError,
+    ProviderRate, RateEvidence, RequestCircuitBreaker, RequestCircuitBreakerPolicy,
+    ResilienceAudit, ResilienceCtx, ResiliencePolicy,
 };
 use serde_json::{json, Value as JsonValue};
 
@@ -102,9 +104,16 @@ pub struct IlisIndustrialComplexApiClient {
     resilience: ResiliencePolicy,
     circuit_breaker: RequestCircuitBreaker,
     audit: ResilienceAudit,
+    rate: Arc<ProviderRate>,
 }
 
 impl IlisIndustrialComplexApiClient {
+    /// The provider's rate evidence for this run (root ADR-0629).
+    #[must_use]
+    pub fn rate_evidence(&self) -> RateEvidence {
+        self.rate.evidence()
+    }
+
     /// Creates an ILIS API client from explicit configuration.
     ///
     /// # Errors
@@ -149,6 +158,7 @@ impl IlisIndustrialComplexApiClient {
                 RequestCircuitBreakerPolicy::DEFAULT,
             ),
             audit: ResilienceAudit::new(PROVIDER),
+            rate: Arc::new(ProviderRate::new(PROVIDER)),
         })
     }
 
@@ -185,7 +195,7 @@ impl IlisIndustrialComplexApiClient {
             policy: &self.resilience,
             audit: &self.audit,
         };
-        execute_retryable(&ctx, || self.fetch_page_once(&url, &body))
+        execute_paced(&ctx, &self.rate, || self.fetch_page_once(&url, &body))
             .await
             .map_err(crate::outbound_http_error::into_collection_error)
     }
@@ -225,7 +235,7 @@ impl IlisIndustrialComplexApiClient {
             policy: &self.resilience,
             audit: &self.audit,
         };
-        execute_retryable(&ctx, || self.fetch_once(&url, None))
+        execute_paced(&ctx, &self.rate, || self.fetch_once(&url, None))
             .await
             .map_err(crate::outbound_http_error::into_collection_error)
     }
@@ -262,7 +272,7 @@ impl IlisIndustrialComplexApiClient {
             policy: &self.resilience,
             audit: &self.audit,
         };
-        execute_retryable(&ctx, || self.download_once(&url, &read_body))
+        execute_paced(&ctx, &self.rate, || self.download_once(&url, &read_body))
             .await
             .map_err(crate::outbound_http_error::into_collection_error)
     }
@@ -283,26 +293,25 @@ impl IlisIndustrialComplexApiClient {
             .header("user-agent", &self.user_agent)
             .send()
             .await
-            .map_err(|error| AttemptError::Retryable {
-                message: format!(
-                    "{PROVIDER} download failed: {}",
-                    redact_transport_error(&error)
-                ),
-                retry_after: None,
+            .map_err(|error| {
+                AttemptError::transport(
+                    format!(
+                        "{PROVIDER} download failed: {}",
+                        redact_transport_error(&error)
+                    ),
+                    &error,
+                )
             })?;
         let status = response.status();
         if status.is_client_error() {
             return Ok(IlisFileDownload::Gone(status.as_u16()));
         }
         if !status.is_success() {
-            let message = format!("{PROVIDER} download returned HTTP {status}");
-            return Err(match classify_response(status, response.headers()) {
-                RetryDecision::Retryable { retry_after } => AttemptError::Retryable {
-                    message,
-                    retry_after,
-                },
-                RetryDecision::NotRetryable => AttemptError::Fatal(OutboundHttpError::new(message)),
-            });
+            return Err(AttemptError::status(
+                format!("{PROVIDER} download returned HTTP {status}"),
+                status,
+                response.headers(),
+            ));
         }
         let body = read_body(response)
             .await
@@ -337,33 +346,34 @@ impl IlisIndustrialComplexApiClient {
             .header("accept", "application/json")
             .send()
             .await
-            .map_err(|error| AttemptError::Retryable {
-                message: format!(
-                    "{PROVIDER} request failed: {}",
-                    redact_transport_error(&error)
-                ),
-                retry_after: None,
+            .map_err(|error| {
+                AttemptError::transport(
+                    format!(
+                        "{PROVIDER} request failed: {}",
+                        redact_transport_error(&error)
+                    ),
+                    &error,
+                )
             })?;
         let status = response.status();
         if !status.is_success() {
-            let message = format!("{PROVIDER} request returned HTTP {status}");
-            return Err(match classify_response(status, response.headers()) {
-                RetryDecision::Retryable { retry_after } => AttemptError::Retryable {
-                    message,
-                    retry_after,
-                },
-                RetryDecision::NotRetryable => AttemptError::Fatal(OutboundHttpError::new(message)),
-            });
+            return Err(AttemptError::status(
+                format!("{PROVIDER} request returned HTTP {status}"),
+                status,
+                response.headers(),
+            ));
         }
         let raw_payload = response
             .bytes()
             .await
-            .map_err(|error| AttemptError::Retryable {
-                message: format!(
-                    "{PROVIDER} response body read failed: {}",
-                    redact_transport_error(&error)
-                ),
-                retry_after: None,
+            .map_err(|error| {
+                AttemptError::transport(
+                    format!(
+                        "{PROVIDER} response body read failed: {}",
+                        redact_transport_error(&error)
+                    ),
+                    &error,
+                )
             })?
             .to_vec();
         let payload = serde_json::from_slice::<JsonValue>(&raw_payload).map_err(|error| {

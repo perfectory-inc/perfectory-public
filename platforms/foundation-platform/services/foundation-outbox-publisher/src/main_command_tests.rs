@@ -930,15 +930,6 @@ fn publish_lakehouse_lineage_event_command_is_explicit() -> anyhow::Result<()> {
 }
 
 #[test]
-fn provider_rate_controller_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "provider-rate-controller"])?,
-        Command::ProviderRateController
-    );
-    Ok(())
-}
-
-#[test]
 fn unknown_command_is_rejected() -> anyhow::Result<()> {
     let error = match parse_command(["foundation-outbox-publisher", "publish-now"]) {
         Ok(command) => anyhow::bail!("expected parse failure, got {command:?}"),
@@ -969,7 +960,6 @@ fn remaining_commands_are_explicit() -> anyhow::Result<()> {
             "plan-vworld-dataset-collection",
             Command::PlanVWorldDatasetCollection,
         ),
-        ("provider-rate-controller", Command::ProviderRateController),
         (
             "run-public-data-bronze-collection-lanes",
             Command::RunPublicDataBronzeCollectionLanes,

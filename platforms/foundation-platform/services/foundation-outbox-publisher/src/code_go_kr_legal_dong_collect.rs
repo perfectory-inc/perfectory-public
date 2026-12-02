@@ -11,9 +11,9 @@
 //! One run sends two requests: the table's form page (for the session cookie) and the table itself
 //! (`legal_dong_code`): every code, current and abolished, with its parent, 생성일 and 폐지일.
 //! Only downloaded data is a source. The site's 코드변경안내 notice board is not read at all: change
-//! pairs come from the table's dates and the parcel snapshots (ADR-0144). The endpoint,
-//! the form fields and the request spacing come from `code-go-kr-legal-dong.contract.json`, the same
-//! file the parser reads. The spacing is a floor: a configured value may only make a run slower.
+//! pairs come from the table's dates and the parcel snapshots (ADR-0144). The endpoint and the form
+//! fields come from `code-go-kr-legal-dong.contract.json`, the same file the parser reads. There is
+//! no fixed spacing: the site's answers set the pace (root ADR-0629, `ProviderRate`).
 //!
 //! A run writes `..._OUTPUT_DIR/manifest.json` naming the object (role, Bronze key, sha256, size)
 //! and a local copy of its bytes under `objects/` (the manifest names it relative to itself), which
@@ -64,7 +64,7 @@ use crate::bronze_object_storage::{
     live_write_bronze_object_storage_from_env, live_write_target_preflight,
     BronzeObjectStorageWriter,
 };
-use crate::provider_request_spacing::ProviderRequestSpacing;
+use outbound_http_infrastructure::{ProviderRate, SlowDown};
 use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
 
 /// Catalog-native provider label. `provider_id` derives `codegokr` from it (root ADR-0032).
@@ -86,7 +86,6 @@ const PROBE_MANIFEST_ROLE: &str = "changed_since_probe";
 #[derive(Deserialize)]
 struct SourceContract {
     base_url: String,
-    request_spacing_seconds: u64,
     request_timeout_seconds: u64,
     user_agent: String,
     full_table: FormEndpoint,
@@ -119,7 +118,8 @@ fn source_contract() -> anyhow::Result<SourceContract> {
 
 struct CollectConfig {
     base_uri: String,
-    request_spacing: ProviderRequestSpacing,
+    /// code.go.kr's adaptive rate (root ADR-0629).
+    rate: ProviderRate,
     live_write: bool,
     output_dir: PathBuf,
     /// The probe's first day (`..._CHANGED_SINCE`), or `None` for the full table.
@@ -208,16 +208,12 @@ fn write_manifest(
 
 impl CollectConfig {
     fn from_env(contract: &SourceContract) -> anyhow::Result<Self> {
-        let spacing_millis = optional_env_value(&format!("{PREFIX}_REQUEST_SPACING_MS"))?
-            .map(|value| value.trim().parse::<u64>())
-            .transpose()
-            .with_context(|| format!("{PREFIX}_REQUEST_SPACING_MS must be a whole number"))?;
         Ok(Self {
             base_uri: optional_env_value(&format!("{PREFIX}_BASE_URI"))?
                 .unwrap_or_else(|| contract.base_url.clone())
                 .trim_end_matches('/')
                 .to_owned(),
-            request_spacing: request_spacing(contract, spacing_millis)?,
+            rate: ProviderRate::new("code.go.kr"),
             live_write: matches!(
                 optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?
                     .map(|value| value.trim().to_ascii_lowercase())
@@ -267,16 +263,6 @@ fn request_form(
     Ok(form.into_iter().collect())
 }
 
-/// The contract's spacing, or a slower configured one; never faster.
-fn request_spacing(
-    contract: &SourceContract,
-    configured_millis: Option<u64>,
-) -> anyhow::Result<ProviderRequestSpacing> {
-    let floor = Duration::from_secs(contract.request_spacing_seconds);
-    let configured = configured_millis.map_or(floor, Duration::from_millis);
-    ProviderRequestSpacing::try_new(configured.max(floor))
-}
-
 /// The provider file id of the table. The key adds the table's checksum (root ADR-0152), so a
 /// changed table is a new object and the same table again (a same-day retry) is the one it already
 /// is; when a run took it is its ledger row's `collected_at`, never a part of the key (root ADR-0626
@@ -287,7 +273,7 @@ pub(crate) const TABLE_FILE_ID: &str = "regcode";
 pub(crate) const PROBE_FILE_ID: &str = "regcode-probe";
 
 /// One visit to the site: the form page for its session cookie, then the table forms posted with it,
-/// each request the contract's spacing after the one before.
+/// each at the site's adaptive rate.
 struct Session<'a> {
     contract: &'a SourceContract,
     config: &'a CollectConfig,
@@ -306,10 +292,12 @@ impl<'a> Session<'a> {
             .timeout(Duration::from_secs(contract.request_timeout_seconds))
             .build()
             .context("failed to build the code.go.kr HTTP client")?;
-        config.request_spacing.wait_before_request(0).await;
-        let response = http
-            .get(format!("{}{warmup}", config.base_uri))
-            .send()
+        let response = config
+            .rate
+            .ask(
+                http.get(format!("{}{warmup}", config.base_uri)).send(),
+                SlowDown::of_transport,
+            )
             .await
             .with_context(|| format!("failed to open {warmup}"))?;
         ensure!(
@@ -341,10 +329,6 @@ impl<'a> Session<'a> {
         let table = &self.contract.full_table;
         let warmup = table.warmup_path.as_deref().unwrap_or(&table.path);
         let form = request_form(table, changed_since)?;
-        self.config
-            .request_spacing
-            .wait_before_request(self.requests)
-            .await;
         self.requests += 1;
         let mut request = self
             .http
@@ -354,8 +338,10 @@ impl<'a> Session<'a> {
         if !self.cookie.is_empty() {
             request = request.header(COOKIE, self.cookie.clone());
         }
-        let response = request
-            .send()
+        let response = self
+            .config
+            .rate
+            .ask(request.send(), SlowDown::of_transport)
             .await
             .with_context(|| format!("failed to POST {}", table.path))?;
         ensure!(
@@ -596,7 +582,7 @@ fn ingestion_run(
         request_params: json!({
             "operation": OPERATION,
             "objects": 1,
-            "request_spacing_ms": config.request_spacing.interval_millis(),
+            "rate": config.rate.evidence(),
         }),
         started_at: now,
         finished_at: None,
@@ -622,7 +608,7 @@ fn manifest_json(
         "live_write": config.live_write,
         "base_uri": config.base_uri,
         "user_agent": contract.user_agent,
-        "request_spacing_ms": config.request_spacing.interval_millis(),
+        "rate": config.rate.evidence(),
         "changed_since": config.changed_since.map(|day| day.to_string()),
         "objects": [json!({
             "role": if config.changed_since.is_some() { PROBE_MANIFEST_ROLE } else { MANIFEST_ROLE },

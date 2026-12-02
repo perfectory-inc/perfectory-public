@@ -222,19 +222,6 @@ fn the_last_tier_reaches_the_latest_measured_cancellation() {
 }
 
 #[test]
-fn a_busy_answer_backs_off_doubling_up_to_the_cap() {
-    let retry = Retry {
-        attempts: 3,
-        initial_backoff_seconds: 30,
-        max_backoff_seconds: 100,
-    };
-    assert_eq!(backoff(&retry, 1), Duration::from_secs(30));
-    assert_eq!(backoff(&retry, 2), Duration::from_secs(60));
-    assert_eq!(backoff(&retry, 3), Duration::from_secs(100));
-    assert_eq!(backoff(&retry, 40), Duration::from_secs(100));
-}
-
-#[test]
 fn the_contract_keeps_modest_concurrency_and_retries() {
     // 사장 결정 2026-10-31: 2-4 downloads in parallel, retries with backoff on 429/5xx.
     let manners = source_contract().unwrap().manners;

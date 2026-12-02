@@ -1,4 +1,3 @@
-use std::time::Duration;
 
 use serde_json::json;
 use uuid::Uuid;
@@ -13,7 +12,6 @@ use super::{
     pass_objects, plan, provider_file_id, read_columns, read_metadata, read_past_editions,
     selected, source_contract, Announced, Config, ContractFile, SourceContract, PREFIX,
 };
-use crate::provider_request_spacing::ProviderRequestSpacing;
 
 // Synthetic only: made-up file ids and payloads with no real rows (public repository).
 const FILE_ID: &str = "FILE_000000000000001";
@@ -29,9 +27,6 @@ fn zip_bytes() -> Vec<u8> {
     bytes
 }
 
-fn spacing() -> anyhow::Result<ProviderRequestSpacing> {
-    ProviderRequestSpacing::try_new(Duration::from_millis(1))
-}
 
 fn file<'c>(contract: &'c SourceContract, slug: &str) -> anyhow::Result<&'c ContractFile> {
     Ok(selected(contract, slug)?[0])
@@ -161,7 +156,7 @@ async fn a_new_file_is_fetched_once_and_the_landed_one_is_not_fetched_again() ->
         &contract,
         factory,
         &server.uri(),
-        spacing()?,
+        &super::Rates::default(),
         &mut requests,
         None,
     )
@@ -175,7 +170,7 @@ async fn a_new_file_is_fetched_once_and_the_landed_one_is_not_fetched_again() ->
         &contract,
         factory,
         &server.uri(),
-        spacing()?,
+        &super::Rates::default(),
         &mut requests,
         Some(FILE_ID)
     )
@@ -185,7 +180,7 @@ async fn a_new_file_is_fetched_once_and_the_landed_one_is_not_fetched_again() ->
         &contract,
         airport,
         &server.uri(),
-        spacing()?,
+        &super::Rates::default(),
         &mut requests,
         None,
     )
@@ -226,7 +221,7 @@ async fn a_download_that_is_not_the_file_is_refused() -> anyhow::Result<()> {
                 &contract,
                 target,
                 &server.uri(),
-                spacing()?,
+                &super::Rates::default(),
                 &mut requests,
                 None
             )
@@ -307,7 +302,7 @@ async fn a_standard_data_pass_asks_the_current_table_and_lands_only_when_its_row
         &contract,
         school,
         &server.uri(),
-        spacing()?,
+        &super::Rates::default(),
         &mut requests,
         None,
     )
@@ -330,7 +325,7 @@ async fn a_standard_data_pass_asks_the_current_table_and_lands_only_when_its_row
         &contract,
         school,
         &server.uri(),
-        spacing()?,
+        &super::Rates::default(),
         &mut requests,
         Some(&announced.attach_file_id),
     )
@@ -379,7 +374,7 @@ async fn a_standard_data_pass_refuses_a_short_pass_and_a_table_past_its_cap() ->
         &contract,
         school,
         &short.uri(),
-        spacing()?,
+        &super::Rates::default(),
         &mut requests,
         None
     )
@@ -400,7 +395,7 @@ async fn a_standard_data_pass_refuses_a_short_pass_and_a_table_past_its_cap() ->
         &contract,
         school,
         &long.uri(),
-        spacing()?,
+        &super::Rates::default(),
         &mut requests,
         None,
     )
@@ -423,7 +418,7 @@ async fn the_openapi_only_cross_checks_and_never_fails_a_file() -> anyhow::Resul
             school,
             "http://127.0.0.1:9",
             None,
-            spacing()?,
+            &super::Rates::default(),
             &mut requests,
             3
         )
@@ -444,7 +439,7 @@ async fn the_openapi_only_cross_checks_and_never_fails_a_file() -> anyhow::Resul
         school,
         &refused.uri(),
         Some("synthetic-key"),
-        spacing()?,
+        &super::Rates::default(),
         &mut requests,
         3,
     )
@@ -477,7 +472,7 @@ async fn the_openapi_only_cross_checks_and_never_fails_a_file() -> anyhow::Resul
             school,
             &api.uri(),
             Some("synthetic-key"),
-            spacing()?,
+            &super::Rates::default(),
             &mut requests,
             rows,
         )
@@ -598,7 +593,7 @@ async fn a_past_edition_is_asked_by_its_own_key_lands_as_what_arrived_and_a_land
         insurance,
         &editions[0],
         &server.uri(),
-        spacing()?,
+        &super::Rates::default(),
         &mut requests,
         &landed,
     )
@@ -625,7 +620,7 @@ async fn a_past_edition_is_asked_by_its_own_key_lands_as_what_arrived_and_a_land
         insurance,
         &editions[1],
         &server.uri(),
-        spacing()?,
+        &super::Rates::default(),
         &mut requests,
         &landed,
     )
@@ -680,7 +675,7 @@ async fn a_busy_download_is_asked_again_and_a_client_error_is_not() -> anyhow::R
         insurance,
         &editions[0],
         &server.uri(),
-        spacing()?,
+        &super::Rates::default(),
         &mut requests,
         &none,
     )
@@ -692,7 +687,7 @@ async fn a_busy_download_is_asked_again_and_a_client_error_is_not() -> anyhow::R
         insurance,
         &editions[1],
         &server.uri(),
-        spacing()?,
+        &super::Rates::default(),
         &mut requests,
         &none,
     )
@@ -750,7 +745,7 @@ async fn a_failed_earlier_edition_does_not_stop_the_editions_after_it() -> anyho
         base_uri: server.uri(),
         openapi_base_uri: server.uri(),
         service_key: None,
-        request_spacing: spacing()?,
+        rates: super::Rates::default(),
         live_write: false,
         output_dir: scratch.path().join("output"),
         state_dir: scratch.path().join("state"),

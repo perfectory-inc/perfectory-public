@@ -11,7 +11,7 @@ use foundation_shared_kernel::ids::SourceCatalogId;
 use uuid::Uuid;
 
 use super::{
-    persist, plan, request_form, request_spacing, source_contract, CollectConfig, Fetched,
+    persist, plan, request_form, source_contract, CollectConfig, Fetched,
     DATASET_SLUG, OPERATION, PREFIX, PROBE_FILE_ID, TABLE_FILE_ID,
 };
 
@@ -31,19 +31,11 @@ fn table(bytes: &[u8]) -> Fetched {
 }
 
 #[test]
-fn the_contract_spacing_is_a_floor_a_setting_cannot_lower() -> anyhow::Result<()> {
-    let contract = source_contract()?;
-    assert!(contract.request_spacing_seconds >= 15, "root ADR-0143 §6");
-    let floor = u128::from(contract.request_spacing_seconds) * 1000;
-    assert_eq!(request_spacing(&contract, None)?.interval_millis(), floor);
-    assert_eq!(
-        request_spacing(&contract, Some(1))?.interval_millis(),
-        floor
-    );
-    assert_eq!(
-        request_spacing(&contract, Some(60_000))?.interval_millis(),
-        60_000
-    );
+fn the_contract_names_no_spacing() -> anyhow::Result<()> {
+    // Root ADR-0629: the site's answers set the pace; the contract states no spacing.
+    let raw: serde_json::Value = serde_json::from_str(super::CONTRACT_JSON)?;
+    assert!(raw.get("request_spacing_seconds").is_none());
+    source_contract()?;
     Ok(())
 }
 
@@ -221,7 +213,7 @@ async fn a_table_is_committed_once_and_a_local_copy_kept() -> anyhow::Result<()>
     let root = std::env::temp_dir().join(format!("code-go-kr-{}", Uuid::new_v4()));
     let config = CollectConfig {
         base_uri: "http://127.0.0.1:9".to_owned(),
-        request_spacing: request_spacing(&source_contract()?, None)?,
+        rate: outbound_http_infrastructure::ProviderRate::new("code.go.kr"),
         live_write: true,
         output_dir: root.join("out"),
         changed_since: None,

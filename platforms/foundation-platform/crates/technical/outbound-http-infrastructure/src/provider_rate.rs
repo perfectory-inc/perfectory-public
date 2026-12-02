@@ -73,6 +73,17 @@ impl SlowDown {
         None
     }
 
+    /// The slow-down a failure's chain names: the first transport failure in it that is a
+    /// timeout or a lost connection. Anything else (a block, a refusal, a parse error) names none.
+    pub fn of_error_chain<'a>(
+        chain: impl IntoIterator<Item = &'a (dyn std::error::Error + 'static)>,
+    ) -> Option<Self> {
+        chain
+            .into_iter()
+            .filter_map(|error| error.downcast_ref::<reqwest::Error>())
+            .find_map(Self::of_transport)
+    }
+
     fn label(&self) -> String {
         match self {
             Self::TooManyRequests => "too_many_requests".to_owned(),
@@ -295,6 +306,59 @@ impl ProviderRate {
                 rate_after,
                 retry_after_seconds,
             });
+        }
+    }
+
+    /// One request under this rate, for a collector that keeps its own answer rules (a website's
+    /// block, say): waits for the send token, then an `Ok` lets the rate grow, a failure that
+    /// `slow_down` names cuts it, and any other failure leaves it as it was (root ADR-0629 §4).
+    ///
+    /// # Errors
+    /// The request's own error, unchanged.
+    pub async fn ask<T, E>(
+        &self,
+        request: impl std::future::Future<Output = Result<T, E>>,
+        slow_down: impl FnOnce(&E) -> Option<SlowDown>,
+    ) -> Result<T, E> {
+        self.acquire().await;
+        let result = request.await;
+        match &result {
+            Ok(_) => self.answered(),
+            Err(error) => {
+                if let Some(slow_down) = slow_down(error) {
+                    self.throttled(slow_down, None);
+                }
+            }
+        }
+        result
+    }
+
+    /// Records one raw HTTP answer: a 2xx lets the rate grow; 429, 503, 504, a timeout or a lost
+    /// connection cut it (with the answer's `Retry-After`); anything else (a block, a refusal, a
+    /// missing page) leaves it as it was (root ADR-0629 §4).
+    pub fn record(&self, sent: &Result<reqwest::Response, reqwest::Error>) {
+        match sent {
+            Ok(response) if response.status().is_success() => {
+                self.observe(response.headers());
+                self.answered();
+            }
+            Ok(response) => {
+                if let Some(slow_down) = SlowDown::of_status(response.status()) {
+                    let retry_after = match crate::classify_response(
+                        response.status(),
+                        response.headers(),
+                    ) {
+                        crate::RetryDecision::Retryable { retry_after } => retry_after,
+                        crate::RetryDecision::NotRetryable => None,
+                    };
+                    self.throttled(slow_down, retry_after);
+                }
+            }
+            Err(error) => {
+                if let Some(slow_down) = SlowDown::of_transport(error) {
+                    self.throttled(slow_down, None);
+                }
+            }
         }
     }
 

@@ -3,6 +3,7 @@ mod tests;
 
 use std::{fs, io::Read as _, path::PathBuf};
 
+use outbound_http_infrastructure::{ProviderRate, SlowDown};
 use anyhow::{anyhow, Context, Result};
 use bytes::Bytes;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -514,13 +515,15 @@ where
 const REPLAY_ATTEMPTS: u32 = 4;
 /// Every request one replay may make, resumed ones included.
 const REPLAY_MAX_REQUESTS: u32 = 32;
-const REPLAY_RETRY_BASE_SECONDS: u64 = 2;
 
 async fn fetch_and_stage_replay_response(
     request: &ProviderAcquisitionReplayRequest,
     client: &reqwest::Client,
 ) -> Result<StagedLandingReplayReport> {
     validate_replay_request(request)?;
+    // A body that ended early without progress is a lost connection: it slows the next request down
+    // through the shared adaptive rate (root ADR-0629), never a fixed pause.
+    let rate = ProviderRate::new("provider acquisition replay");
     let mut stage: Option<ReplayStage> = None;
     // Attempts that ended early without adding to a resumed body, and every request made.
     let mut attempt = 1_u32;
@@ -535,8 +538,12 @@ async fn fetch_and_stage_replay_response(
         let resumed = resume_from
             .and(stage.as_ref())
             .map(|stage| (stage.path.clone(), stage.size_bytes));
+        rate.acquire().await;
         match fetch_replay_into_stage(request, client, &mut stage, resume_from).await {
-            Ok(done) => break done,
+            Ok(done) => {
+                rate.answered();
+                break done;
+            }
             Err(ReplayFetchError::Interrupted(error))
                 if attempt < REPLAY_ATTEMPTS && requests < REPLAY_MAX_REQUESTS =>
             {
@@ -557,10 +564,7 @@ async fn fetch_and_stage_replay_response(
                     "provider acquisition replay body ended early; asking again"
                 );
                 if !progressed {
-                    tokio::time::sleep(std::time::Duration::from_secs(
-                        REPLAY_RETRY_BASE_SECONDS << (attempt - 1),
-                    ))
-                    .await;
+                    rate.throttled(SlowDown::ConnectionLost, None);
                     attempt += 1;
                 }
                 requests += 1;

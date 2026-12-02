@@ -385,6 +385,51 @@ impl From<OutboundHttpError> for AttemptError {
     }
 }
 
+impl AttemptError {
+    /// A transport failure as one attempt's outcome: a timeout or a lost connection asks the API
+    /// to slow down (root ADR-0629); any other transport failure is retried as before.
+    #[must_use]
+    pub fn transport(message: String, error: &reqwest::Error) -> Self {
+        match SlowDown::of_transport(error) {
+            Some(slow_down) => Self::Throttled {
+                message,
+                slow_down,
+                retry_after: None,
+            },
+            None => Self::Retryable {
+                message,
+                retry_after: None,
+            },
+        }
+    }
+
+    /// A non-success status as one attempt's outcome: 429, 503 and 504 slow the API down with the
+    /// provider's `Retry-After` (root ADR-0629), the other statuses [`classify_status`] retries are
+    /// retried, and the rest are fatal.
+    #[must_use]
+    pub fn status(
+        message: String,
+        status: StatusCode,
+        headers: &reqwest::header::HeaderMap,
+    ) -> Self {
+        match (
+            SlowDown::of_status(status),
+            classify_response(status, headers),
+        ) {
+            (Some(slow_down), RetryDecision::Retryable { retry_after }) => Self::Throttled {
+                message,
+                slow_down,
+                retry_after,
+            },
+            (_, RetryDecision::Retryable { retry_after }) => Self::Retryable {
+                message,
+                retry_after,
+            },
+            (_, RetryDecision::NotRetryable) => Self::Fatal(OutboundHttpError::new(message)),
+        }
+    }
+}
+
 /// Per-call binding of a provider's resilience pieces (spec §3.5).
 ///
 /// Combines the value-typed [`ResiliencePolicy`] (`const` per provider) with the stateful,

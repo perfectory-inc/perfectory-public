@@ -51,7 +51,7 @@ use crate::bronze_object_storage::{
     live_write_target_preflight, BronzeObjectStorageWriter,
 };
 use crate::juso_electronic_map_base::{self as base_load, BaseContract};
-use crate::provider_request_spacing::ProviderRequestSpacing;
+use outbound_http_infrastructure::{ProviderRate, SlowDown};
 use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
 
 /// `infra/lakehouse/contracts/juso-electronic-map.contract.json`, as compiled in.
@@ -119,7 +119,6 @@ pub(crate) struct SourceContract {
     pub(crate) path: String,
     pub(crate) user_agent: String,
     pub(crate) app_key_env: String,
-    pub(crate) request_spacing_seconds: u64,
     pub(crate) request_timeout_seconds: u64,
     pub(crate) query: Query,
     pub(crate) answer: AnswerFormat,
@@ -803,7 +802,8 @@ fn ingestion_run(
 struct Config {
     base_uri: String,
     app_key: Option<String>,
-    request_spacing: ProviderRequestSpacing,
+    /// The provider's adaptive rate (root ADR-0629): no fixed spacing.
+    rate: ProviderRate,
     live_write: bool,
     output_dir: PathBuf,
     state_dir: PathBuf,
@@ -820,9 +820,7 @@ impl Config {
             app_key: optional_env_value(&contract.app_key_env)?
                 .map(|key| key.trim().to_owned())
                 .filter(|key| !key.is_empty()),
-            request_spacing: ProviderRequestSpacing::try_new(Duration::from_secs(
-                contract.request_spacing_seconds,
-            ))?,
+            rate: ProviderRate::new("business.juso.go.kr"),
             live_write: matches!(
                 optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?
                     .map(|value| value.trim().to_ascii_lowercase())
@@ -927,17 +925,21 @@ async fn collect_code(
         ) {
             return Ok(stop);
         }
-        config.request_spacing.wait_before_request(*requests).await;
         *requests += 1;
-        let answer = ask(
-            contract,
-            &http,
-            &config.base_uri,
-            app_key,
-            request_code,
-            window,
-        )
-        .await?;
+        let answer = config
+            .rate
+            .ask(
+                ask(
+                    contract,
+                    &http,
+                    &config.base_uri,
+                    app_key,
+                    request_code,
+                    window,
+                ),
+                |error: &anyhow::Error| SlowDown::of_error_chain(error.chain()),
+            )
+            .await?;
         *bytes += answer.bytes;
         if let Some(broken) = &answer.broken {
             let kept = quarantine(&config.output_dir, request_code, window, &answer)?;
@@ -1151,7 +1153,7 @@ pub async fn run() -> anyhow::Result<()> {
     write_json_file(
         &manifest_path,
         &json!({"schema_version": MANIFEST_SCHEMA, "collected_at_utc": now.to_rfc3339(), "inert": false,
-                "requests": requests, "bytes": bytes, "files": landed, "asked": asked, "stops": stops,
+                "requests": requests, "rate": config.rate.evidence(), "bytes": bytes, "files": landed, "asked": asked, "stops": stops,
                 "refused": refused, "failed": failed, "base": base_manifest}),
     )?;
     if let Some(refused) = refused {
