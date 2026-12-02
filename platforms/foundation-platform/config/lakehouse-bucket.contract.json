@@ -1,0 +1,45 @@
+{
+  "schema_version": "foundation-platform.lakehouse_bucket.v1",
+  "decision": "docs/adr/0634-a-photo-is-resized-at-the-edge-when-it-is-viewed-from-its-stored-original-and-no-rendition-ladder-is-made.md",
+  "$comment": "The lakehouse bucket's lifecycle list as code (root ADR-0634 §8, coordinator 2026-12-02): infra/lakehouse-bucket applies this whole list, and nothing else writes the bucket's lifecycle (semgrep one-writer-of-the-lakehouse-lifecycle). Cloudflare's lifecycle API takes the list whole, so a rule missing here is a rule deleted at the next apply. The bucket's name is the R2 connection contract's (connections.lakehouse FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET). Seeded on 2026-12-02 from the bucket's own list, read once (5 rules; the coordinator's read-only GET), then the photo ladders' rule added. scripts/ops/r2_move.py expire and expired add and remove their area moves' rules here (root ADR-0626 §6-2, its 2026-12-02 addendum).",
+  "lifecycle": {
+    "rules": [
+      {
+        "id": "Default Multipart Abort Rule",
+        "prefix": "",
+        "abort_multipart_uploads_after_seconds": 604800,
+        "reason": "Cloudflare's default rule of every bucket: a multipart upload not completed in 7 days is aborted. Kept as it was."
+      },
+      {
+        "id": "adr-0626 area work expiry_days=7",
+        "prefix": "work/",
+        "delete_after_seconds": 604800,
+        "reason": "Root ADR-0626 §2: the work/ area holds scratch objects for at most 7 days."
+      },
+      {
+        "id": "adr-0626 by_pnu_documents serving/parcels/by-pnu/v2/",
+        "prefix": "serving/parcels/by-pnu/v2/",
+        "delete_after_seconds": 86400,
+        "reason": "Root ADR-0626 §6-2: r2_move plan by_pnu_documents, the old prefix after its move."
+      },
+      {
+        "id": "adr-0626 media onbid/media/",
+        "prefix": "onbid/media/",
+        "delete_after_seconds": 86400,
+        "reason": "Root ADR-0626 §6-1: r2_move plan media, the old onbid/media/ spelling (its renditions/r1/ ladders included) after its move to media/."
+      },
+      {
+        "id": "adr-0626 silver_handoff silver-handoff/",
+        "prefix": "silver-handoff/",
+        "delete_after_seconds": 86400,
+        "reason": "Root ADR-0626 §6-2: r2_move plan silver_handoff, the old prefix after its move."
+      },
+      {
+        "id": "adr-0634 photo ladders media/rendition/ladder=1/",
+        "prefix": "media/rendition/ladder=1/",
+        "delete_after_seconds": 86400,
+        "reason": "Root ADR-0634 §8 (owner approval 2026-12-02): the pre-made photo ladders, derived data no code writes or serves any more; a photo's display sizes are made at the edge from its original under media/display/sha256/, which no rule touches."
+      }
+    ]
+  }
+}
