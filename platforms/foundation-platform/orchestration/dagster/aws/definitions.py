@@ -6,23 +6,27 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
 
 - it starts by its condition, never by a plain schedule: the tick of the beat its source contract declares, kept
   until it is handled, and only when no run of it is in progress (ADR-0623 §1); a load (`started_by: inputs`, a
-  Silver or Gold lane) is eager() on the lanes here that produce its inputs (§1-2), its assets are the tables it
-  writes (`iceberg/<namespace>/<table>`, root ADR-0626 §1), and a collector that has never changed anything does
-  not hold it back; a new or missing lane starts on its first evaluation, with no hand start (W109f);
+  Silver or Gold lane) starts when a lane here that produces its inputs changes its data version (eager() with
+  data_version_changed() for its inputs' update, §1-2 and its 2026-12-02 addendum), its assets are the tables it
+  writes (`iceberg/<namespace>/<table>`, root ADR-0626 §1), and a collector that has not run yet does not hold it
+  back; a new or missing lane starts on its first evaluation, with no hand start (W109f);
 - its own automation sensor carries its run's tags: the lane's role and size class, and the kind and lane tags
   the run queue limits by (ADR-0616 §2-9); it is evaluated every `dagster.automation.minimum_interval_seconds` of
   the contract, not Dagster's 30 s: a tick costs the same for every lane, so its count is what grows with lanes
   (root ADR-0630 §2);
-- a run that read its source to the end reports the check `collected` passed, and materializes the lane's asset
-  only when it wrote something new (ADR-0616 §6: "nothing new" is a passed check, not a materialization); a lane
-  that asked nothing because it is not ready (vendor inert, a source key not placed, no state to start from)
-  reports `ready` failed and names what it waits for (ADR-0623 §4);
+- a run whose command ran materializes the lane's assets, at a data version that changes only when it wrote
+  something new: the run's id then, else the asset's previous version (ADR-0616 §6 and its 2026-12-02 addendum:
+  under Dagster Pipes every run materializes, so "nothing new" is an unchanged data version); a run that read its
+  source to the end also reports the check `collected` passed; a lane that asked nothing because it is not ready
+  (vendor inert, a source key not placed, no state to start from, or its command said so) reports `ready` failed
+  and names what it waits for (ADR-0623 §4);
 - a collector of a source that drops what ended is held to its reads (root ADR-0614): the same `source_read/<job>`
   asset and bound as on the host (source_read_checks), here with a FreshnessPolicy the daemon evaluates, so no
   schedule starts a task to check it; alerts.py reports a FAIL;
 - a load's tables are held to their data contracts (root ADR-0609 §2): one blocking check per rule of each table's
-  contract (contract_rules.py), run in the load's own run after it materializes (a run that wrote nothing skips
-  them), so a failure fails the run and alerts.py's run failure alarm reports it (W109f).
+  contract (contract_rules.py), run in the load's own run after it materializes (a run that wrote nothing, its
+  tables at their previous data version, skips them), so a failure fails the run and alerts.py's run failure alarm
+  reports it (W109f).
 """
 
 import datetime
@@ -30,8 +34,11 @@ import pathlib
 import sys
 
 from dagster import (AssetCheckKey, AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey, AssetSpec,
-                     AutomationCondition, AutomationConditionSensorDefinition, DefaultSensorStatus, Definitions, Failure,
-                     FreshnessPolicy, MaterializeResult, multi_asset, multi_asset_check)
+                     AutomationCondition, AutomationConditionSensorDefinition, DataVersion, DefaultSensorStatus,
+                     Definitions, Failure, FreshnessPolicy, MaterializeResult, multi_asset, multi_asset_check)
+# The tag a materialization carries its data version in; every materialization has one (dagster 1.13.27 exports the
+# name from no public module).
+from dagster._core.definitions.data_version import DATA_VERSION_TAG
 from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -54,14 +61,22 @@ LOADED = "loaded"
 HANDLED = (AutomationCondition.newly_requested() | AutomationCondition.newly_updated()).with_label("handled")
 
 
+# What starts a load: an input whose data version changed, not any materialization of it (ADR-0623 §1-2, 2026-12-02
+# addendum). Every lane run materializes (ADR-0616 §6 addendum), and eager()'s newly_updated() counts a materialization
+# at the same data version as an update (ADR-0616 open question 11); data_version_changed() does not (dagster 1.13.27,
+# probed: the same version twice starts nothing, a new one starts the load once).
+INPUTS_CHANGED = AutomationCondition.any_deps_match(AutomationCondition.data_version_changed()).with_label(
+    "any_deps_changed")
+
+
 def start_condition(lane):
     """Every lane's one condition: eager() (ADR-0623 §1-2) without its wait for missing inputs, since a collector that
-    only ever found nothing new never materializes and that must not stop the load of the others' objects; a new or
-    missing asset starts on its own (HANDLED). A collector's trigger is its source's beat instead of its inputs'
-    update: at the beat, kept until it is handled, only when no run of the lane is in progress."""
+    has not run yet must not stop the load of the others' objects; a new or missing asset starts on its own (HANDLED).
+    A load's trigger is its inputs' data version change (INPUTS_CHANGED). A collector's trigger is its source's beat
+    instead: at the beat, kept until it is handled, only when no run of the lane is in progress."""
     condition = AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
     if collect_lane.started_by_inputs(lane):
-        return condition.with_label("eager_allow_missing")
+        return condition.replace("any_deps_updated", INPUTS_CHANGED).with_label("inputs_changed")
     cron, timezone = collect_lane.beat(lane)
     return condition.replace("any_deps_updated", AutomationCondition.cron_tick_passed(cron, cron_timezone=timezone)
                              ).with_label("beat")
@@ -84,6 +99,23 @@ def lane_keys(job_id, lane, declaration):
     if not tables:
         raise ValueError(f"{job_id}: a load lane writes no table of the Lakekeeper catalog (lakekeeper-declaration)")
     return [table_key(table) for table in tables]
+
+
+def data_version(instance, key, wrote, run_id):
+    """The data version a run whose command ran gives asset `key` (ADR-0616 §6, 2026-12-02 addendum): the run's id when
+    it wrote something new or the asset has none yet; otherwise the asset's previous one, so nothing downstream starts.
+    """
+    if not wrote:
+        previous = version_of(instance.get_latest_materialization_event(key))
+        if previous:
+            return DataVersion(previous)
+    return DataVersion(run_id)
+
+
+def version_of(entry):
+    """The data version of a materialization event; None without one."""
+    materialization = entry.asset_materialization if entry else None
+    return (materialization.tags or {}).get(DATA_VERSION_TAG) if materialization else None
 
 
 def lane_definitions(job_id, lane, platform, job_list, declaration=None):
@@ -125,6 +157,12 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 # No beat starts a load again: its run fails, and its run's retry tags start it again
                 # (collect_lane.run_tags, contract collect.load_run_retries_reason). A collector waits for its beat.
                 raise Failure(f"{job_id}: not ready: {waiting}") from None
+            if waiting.ran:
+                # Its command ran and wrote nothing: materialized at the unchanged version, as every run that ran.
+                for each in keys:
+                    yield MaterializeResult(
+                        asset_key=each, metadata={"outcome": "waiting", "waits for": str(waiting)},
+                        data_version=data_version(context.instance, each, False, context.run.run_id))
             return
         except collect_lane.RunFailed as error:
             yield AssetCheckResult(check_name=READY, asset_key=key, passed=True)
@@ -140,9 +178,10 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         yield AssetCheckResult(check_name=done, asset_key=key, passed=word in source_read_checks.READ
                                or word in ("waiting", "skipped"), metadata=metadata)
         context.log.info(f"{job_id}: {word}")
-        if word == collect_lane.MATERIALIZES:
-            for each in keys:
-                yield MaterializeResult(asset_key=each, metadata=metadata)
+        wrote = word == collect_lane.MATERIALIZES
+        for each in keys:
+            yield MaterializeResult(asset_key=each, metadata=metadata,
+                                    data_version=data_version(context.instance, each, wrote, context.run.run_id))
 
     sensor = AutomationConditionSensorDefinition(
         f"{job_id}_automation", target=keys, run_tags=collect_lane.run_tags(platform, job_id, lane, job_list),
@@ -182,13 +221,22 @@ def contract_definitions(job_id, lane, platform, declaration):
     if not pairs:
         return None
 
-    @multi_asset_check(name=f"{job_id}_contract", specs=[
+    # can_subset: a run that changed no table reports none of them (each check output is optional).
+    @multi_asset_check(name=f"{job_id}_contract", can_subset=True, specs=[
         AssetCheckSpec(check, asset=table_key(table), blocking=True,
                        description=f"{check} of the data contract of {table} (contract_rules.py), after each load.")
         for table, check in pairs])
     def contract(context):
         import boto3
 
+        # A run that left its tables at their previous data version wrote nothing to judge: the checks are skipped, as
+        # they were when such a run did not materialize (ADR-0616 §6, 2026-12-02 addendum). A load that wrote gives all
+        # its tables the run's id.
+        run_id = context.run.run_id
+        if not any(version_of(context.instance.get_latest_materialization_event(table_key(table))) == run_id
+                   for table in tables):
+            context.log.info(f"{job_id}: no table changed in this run; its contract checks are skipped")
+            return
         secrets = boto3.client("secretsmanager", region_name=platform["region"])
         found = {(table, check): rest for table, check, *rest in collect_lane.contract_checks(
             job_id, tables, secrets, latest_evaluations(context.instance))}

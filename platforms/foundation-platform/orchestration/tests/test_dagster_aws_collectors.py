@@ -5,11 +5,13 @@ aws/definitions.py).
 In process with Dagster 1.13 (skipped where Dagster is not installed), collect_lane.collect replaced:
 - a lane is an asset `collect/<job>` with the checks `ready` and `collected`, and its sensor carries the lane's
   run tags; a handoff lane is defined only while its job is off on the host;
-- a run that wrote something materializes the asset, a quiet run only passes `collected`, a lane not ready fails
-  `ready` and materializes nothing, a failed run records `collected` failed and fails;
+- a run whose command ran materializes the asset, at a new data version (the run's id) when it wrote something
+  and at the asset's previous one when not; a lane not ready before its command fails `ready` and materializes
+  nothing, one whose command said so materializes at the previous version; a failed run records `collected` failed
+  and fails (root ADR-0616 §6, 2026-12-02 addendum);
 - a source that drops what ended has `source_read/<job>` with a FreshnessPolicy at its landed bound, and the run
   materializes it when it read the source to the end;
-- every lane has one start condition: a new or missing asset starts on its first evaluation with no hand start (W109f), a collector then once per beat's tick and a load once per change of its inputs;
+- every lane has one start condition: a new or missing asset starts on its first evaluation with no hand start (W109f), a collector then once per beat's tick and a load once per change of its inputs' data version, never on a materialization at the same version (ADR-0623 §1-2, 2026-12-02 addendum);
 - a lane the contract pauses has no asset, no sensor and no read check (root ADR-0626 §8 N2).
 
 The lane behaviour is tested with the contract's pauses cleared: a pause is a state of the contract, not
@@ -93,7 +95,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
             node = graph.get(dagster.AssetKey(["iceberg", "silver", table]))
             self.assertEqual({key.to_user_string() for key in node.parent_keys},
                              {f"collect/industrial_land_sale_notice_{source}_collect" for source in ("factoryon", "ilis", "kicox")})
-            self.assertEqual(node.automation_condition.get_label(), "eager_allow_missing")
+            self.assertEqual(node.automation_condition.get_label(), "inputs_changed")
         sensors = {sensor.name: sensor for sensor in module.defs.get_repository_def().sensor_defs}
         self.assertEqual(sensors["industrial_land_sale_notice_silver_automation"].run_tags[collect_lane.KIND_TAG], "silver")
 
@@ -143,12 +145,16 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
 class WhatARunReports(unittest.TestCase):
     JOB = "onbid_public_auction_collect"
 
-    def run_lane(self, collect):
+    def run_lane(self, collect, instance=None):
         module, collect_lane = load(hosted=set())
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                      and definition.node_def.name == self.JOB)
         with mock.patch.object(collect_lane, "collect", collect), mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
-            return dagster.materialize([asset], raise_on_error=False), collect_lane
+            return dagster.materialize([asset], instance=instance, raise_on_error=False), collect_lane
+
+    def versions(self, result):
+        return {event.asset_key.to_user_string(): (event.materialization.tags or {}).get("dagster/data_version")
+                for event in result.get_asset_materialization_events()}
 
     def checks(self, result):
         return {event.asset_check_evaluation_data.check_name: event.asset_check_evaluation_data.passed
@@ -163,13 +169,24 @@ class WhatARunReports(unittest.TestCase):
         self.assertTrue(result.success)
         self.assertEqual(self.checks(result), {"ready": True, "collected": True})
         self.assertEqual(self.materialized(result), {f"collect/{self.JOB}", f"source_read/{self.JOB}"})
+        self.assertEqual(self.versions(result)[f"collect/{self.JOB}"], result.run_id, "a run that wrote: a new version")
 
-    def test_a_quiet_run_passes_its_check_and_materializes_only_the_read(self):
+    def test_a_quiet_run_passes_its_check_and_materializes_at_the_previous_version(self):
+        instance = dagster.DagsterInstance.ephemeral()
+        wrote, _ = self.run_lane(lambda *a, **k: {"outcome": "changed", "state_read": "s", "state_written": "w",
+                                                 "seconds": 1.0}, instance)
         result, _ = self.run_lane(lambda *a, **k: {"outcome": "unchanged", "state_read": "s", "state_written": None,
-                                                  "seconds": 1.0})
+                                                  "seconds": 1.0}, instance)
         self.assertTrue(result.success)
         self.assertEqual(self.checks(result), {"ready": True, "collected": True})
-        self.assertEqual(self.materialized(result), {f"source_read/{self.JOB}"})
+        self.assertEqual(self.materialized(result), {f"collect/{self.JOB}", f"source_read/{self.JOB}"})
+        self.assertEqual(self.versions(result)[f"collect/{self.JOB}"], wrote.run_id,
+                         "nothing new: the version of the run that last wrote, so no load starts")
+
+    def test_a_first_quiet_run_gives_the_asset_its_first_version(self):
+        result, _ = self.run_lane(lambda *a, **k: {"outcome": "unchanged", "state_read": "s", "state_written": None,
+                                                  "seconds": 1.0})
+        self.assertEqual(self.versions(result)[f"collect/{self.JOB}"], result.run_id)
 
     def test_a_lane_not_ready_fails_ready_and_materializes_nothing(self):
         def not_ready(*args, **kwargs):
@@ -180,6 +197,20 @@ class WhatARunReports(unittest.TestCase):
         self.assertTrue(result.success)
         self.assertEqual(self.checks(result), {"ready": False, "collected": False})
         self.assertEqual(self.materialized(result), set())
+
+    def test_a_command_that_says_it_is_not_ready_materializes_at_the_previous_version(self):
+        _, collect_lane = load(hosted=set())
+
+        def not_ready(*args, **kwargs):
+            raise collect_lane.NotReady("silver.t holds no snapshot yet", ran=True)
+
+        instance = dagster.DagsterInstance.ephemeral()
+        wrote, _ = self.run_lane(lambda *a, **k: {"outcome": "changed", "state_read": "s", "state_written": "w",
+                                                 "seconds": 1.0}, instance)
+        result, _ = self.run_lane(not_ready, instance)
+        self.assertTrue(result.success)
+        self.assertEqual(self.checks(result), {"ready": False, "collected": False})
+        self.assertEqual(self.versions(result), {f"collect/{self.JOB}": wrote.run_id})
 
     def test_a_load_not_ready_fails_its_run_so_its_retry_tags_start_it_again(self):
         # W109g: no beat starts a load again. 2026-12-01 21:24Z ILIS's new load found its catalog slot empty and,
@@ -242,14 +273,17 @@ class TheConditionStartsIt(unittest.TestCase):
         key = dagster.AssetKey(["iceberg", "silver", "industrial_land_sale_notice_fetch_attempt"])
         collector = dagster.AssetKey(["collect", "industrial_land_sale_notice_kicox_collect"])
         start = datetime.datetime(2026, 11, 27, tzinfo=datetime.timezone.utc)
-        times = [start + datetime.timedelta(minutes=minutes) for minutes in range(5)]
+        times = [start + datetime.timedelta(minutes=minutes) for minutes in range(7)]
+        versions = {2: "a", 4: "a", 5: "b"}
 
         def collected(index, instance):
-            if index == 3:
-                instance.report_runless_asset_event(dagster.AssetMaterialization(asset_key=collector))
+            if index in versions:
+                instance.report_runless_asset_event(dagster.AssetMaterialization(
+                    asset_key=collector, tags={"dagster/data_version": versions[index]}))
 
-        # The rebuild from Bronze starts by itself (W109e launched it by hand); then a collector's change.
-        self.assertEqual(self.requests(module, key, times, collected), [1, 0, 0, 1, 0])
+        # The rebuild from Bronze starts by itself (W109e launched it by hand); then each change of a collector's data
+        # version starts it once, and a quiet run of it (materialized at the same version) starts nothing.
+        self.assertEqual(self.requests(module, key, times, collected), [1, 0, 1, 0, 0, 1, 0])
 
     def test_every_lane_has_the_one_condition(self):
         module, collect_lane = load(hosted=set())
@@ -267,7 +301,8 @@ class TheConditionStartsIt(unittest.TestCase):
 class TheContractHoldsTheLoad(unittest.TestCase):
     """W109f: a switched table's data contract is held where its load runs. Every rule of each Lakekeeper table a load
     lane writes is a blocking check of the AWS location, run in the load's run after it materializes, so a failure
-    fails the run and the run failure alarm (alerts.py) reports it; a run that wrote nothing skips them."""
+    fails the run and the run failure alarm (alerts.py) reports it; a run that wrote nothing, its tables at their
+    previous data version, skips them (root ADR-0616 §6, 2026-12-02 addendum)."""
 
     LOAD = "industrial_land_sale_notice_silver"
 
@@ -287,7 +322,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         self.assertTrue(wanted)
         self.assertEqual(declared, wanted)
 
-    def run_load(self, word, judged):
+    def run_load(self, word, judged, instance=None):
         module, collect_lane = load(hosted=set())
         definitions = [definition for definition in module.defs.assets
                        if getattr(definition, "node_def", None) and definition.node_def.name == self.LOAD]
@@ -295,7 +330,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         result = {"outcome": word, "state_read": None, "state_written": None, "seconds": 1.0}
         with mock.patch.object(collect_lane, "collect", lambda *a, **k: result),                 mock.patch.object(collect_lane, "contract_checks", lambda job_id, tables, *rest: judged(tables)),                 mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
             job = dagster.Definitions(assets=definitions, asset_checks=checks).resolve_implicit_global_asset_job_def()
-            return job.execute_in_process(instance=dagster.DagsterInstance.ephemeral(), raise_on_error=False)
+            return job.execute_in_process(instance=instance or dagster.DagsterInstance.ephemeral(), raise_on_error=False)
 
     def evaluations(self, result):
         return {(event.asset_check_evaluation_data.asset_key.to_user_string(), event.asset_check_evaluation_data.check_name):
@@ -320,7 +355,10 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         def never(tables):
             raise AssertionError("no table changed, so nothing is judged")
 
-        result = self.run_load("unchanged", never)
+        instance = dagster.DagsterInstance.ephemeral()
+        self.run_load("changed", lambda tables: [(table, "contract_columns_present", True, "ERROR", {})
+                                                 for table in tables], instance)
+        result = self.run_load("unchanged", never, instance)
         self.assertTrue(result.success)
         self.assertEqual(self.evaluations(result), {})
 

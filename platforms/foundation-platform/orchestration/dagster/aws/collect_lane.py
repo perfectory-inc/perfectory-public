@@ -258,7 +258,13 @@ class RunFailed(Exception):
 
 
 class NotReady(Exception):
-    """The lane asked its source nothing: what it waits for (a slot's name or the state), never a value."""
+    """The lane asked its source nothing: what it waits for (a slot's name or the state), never a value. `ran` says the
+    command ran and reported it (definitions.py then materializes at the unchanged data version, root ADR-0616 §6
+    2026-12-02 addendum); before its command a lane asked nothing at all."""
+
+    def __init__(self, what, ran=False):
+        super().__init__(what)
+        self.ran = ran
 
 
 def vended(client, function, job_id, run_id):
@@ -566,7 +572,7 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, program=None, st
         seconds = round((datetime.datetime.now(datetime.timezone.utc) - started).total_seconds(), 1)
     waiting = not_ready(lines)
     if status == 0 and waiting:
-        raise NotReady(waiting)
+        raise NotReady(waiting, ran=True)
     word = outcome(lines)
     if status != 0 or word not in (MATERIALIZES, *QUIET):
         raise RunFailed(f"{lane['command']} exited {status} ({word}) after {seconds} s: {lines[-1] if lines else ''}")
