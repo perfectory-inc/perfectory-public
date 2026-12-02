@@ -87,6 +87,8 @@ mod lakehouse_object_listing;
 mod onbid_silver_load;
 mod silver_load_lane;
 mod silver_load_objects;
+#[cfg(test)]
+mod test_table_pass;
 mod vworld_parcel_edition_collect;
 use foundation_publisher_core::industrial_complex_gold_profile_store;
 mod industrial_complex_silver_export;

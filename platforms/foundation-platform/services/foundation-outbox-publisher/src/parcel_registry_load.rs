@@ -5,9 +5,10 @@
 //! registry holds nothing for, or the regions no row registers the candidate edition for yet) and
 //! runs one step per region (`load-parcel-registry`: bootstrap, advance or upgrade, chosen from
 //! what the registry as of the edition holds). `DuckDB` inside the publisher builds the step
-//! (`foundation_publisher_silver::parcel_registry_stage`) and the publisher appends it in one
-//! Iceberg commit that records the run's id, so the same step is never appended twice (root
-//! ADR-0559, ADR-0560). It was the Spark job `parcel_registry_to_silver.py`. The lines the script
+//! (`foundation_publisher_silver::parcel_registry_stage`) on the registry at the head its pass opened
+//! on, and the publisher appends it in the table's one commit of that pass, which records the run's
+//! id, so the same step is never appended twice (`silver_load_lane::TablePass`; root ADR-0559,
+//! ADR-0560, ADR-0631). It was the Spark job `parcel_registry_to_silver.py`. The lines the script
 //! reads are the ones the Spark job printed: `parcel-registry-probe {json}`,
 //! `parcel-registry-advance-probe {json}` and `parcel-registry-summary-json {json}`.
 
@@ -18,7 +19,6 @@ use chrono::{DateTime, Utc};
 use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
-    onbid_silver_stage::write,
     parcel_registry_stage::{
         advance_regions, build_step, missing_regions, snapshot_ids_through, Pins, StepRequest,
         BOUNDARY_TABLE, LINEAGE_TABLE, TABLE,
@@ -30,9 +30,10 @@ use serde_json::json;
 
 use crate::{
     onbid_silver_load::{
-        append, contract, head, locked, pinned, seconds, served_snapshot_id, PARCEL_SOURCE,
+        contract, head, locked, pinned, seconds, served_snapshot_id, PARCEL_SOURCE,
     },
     public_data_control_support::required_env_value,
+    silver_load_lane::TablePass,
 };
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_PARCEL_REGISTRY_";
@@ -167,44 +168,36 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .committer
         .create_table_if_absent(table_contract)
         .await?;
-    let shape = opened.committer.table_shape(TABLE).await?;
+    // The step is built on the registry at the head its commit is made on.
+    let mut pass = TablePass::open(&opened.catalog, &opened.stage, table_contract, false).await?;
+    let pins = Pins {
+        registry: pass.head(),
+        ..opened.pins
+    };
     // One instant for the step, to the second, as the Spark job took one.
     let recorded_at = DateTime::from_timestamp(Utc::now().timestamp(), 0)
         .context("the clock names no instant")?;
-    let (step, staged) = {
-        let stage = &*locked(&opened.stage)?;
-        let step = build_step(
-            stage,
-            table_contract,
-            opened.pins,
-            &request,
-            &through,
-            recorded_at,
-        )?;
-        let staged = write(
-            stage,
-            &shape,
-            TABLE,
-            "registry_staged",
-            &step.derivation_run_id,
-        )?;
-        (step, staged)
-    };
+    let step = build_step(
+        &*locked(&opened.stage)?,
+        table_contract,
+        pins,
+        &request,
+        &through,
+        recorded_at,
+    )?;
     // Recorded by the run's id: the same inputs give the same id, and a step the table already
     // holds appends nothing. A step with no row writes nothing at all.
-    let appended = match &staged {
-        Some(file) => {
-            append(
-                &opened.committer,
-                &opened.catalog,
-                TABLE,
-                Some(file),
-                &step.derivation_run_id,
-                opened.pins.registry,
-            )
+    let appended = if step.rows > 0 {
+        pass.add(
+            &opened.stage,
+            std::slice::from_ref(&step.derivation_run_id),
+            Some("registry_staged"),
+        )?;
+        pass.commit(&opened.committer, &opened.stage, None)
             .await?
-        }
-        None => false,
+            .appended
+    } else {
+        false
     };
     drop(opened.stage);
     let mut summary = json!({

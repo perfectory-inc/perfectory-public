@@ -4,8 +4,9 @@
 //! `legal-dong-code-load.sh` runs the pairing's rules (`legal_dong_code_change_pairs.py`, plain
 //! Python) between these two: `DuckDB` inside the publisher writes the tables the rules read into
 //! the run's work folder, then appends the rows they decided to `reference.legal_dong_code_change`
-//! in one Iceberg commit per load unit, and writes the table back for the projection (root
-//! ADR-0559, ADR-0560). They were the Spark session of that job. Every read is pinned on the
+//! in the table's one commit of the pass, which records every load unit
+//! (`silver_load_lane::TablePass`, root ADR-0631), and writes the table back for the projection
+//! (root ADR-0559, ADR-0560). They were the Spark session of that job. Every read is pinned on the
 //! snapshot the table's `main` is at when the command starts.
 
 use std::{
@@ -20,18 +21,18 @@ use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     legal_dong_pairing_stage::{
         at_head, export_changes, export_official_links, export_parcels, export_snapshot,
-        pairing_floor, stage_append, stage_unit, APPENDED_FILE, CHANGE_TABLE, HELD_FILE,
-        HISTORY_TABLE, PARCEL_TABLE, RECORDED_FILE, SNAPSHOT_TABLE,
+        pairing_floor, stage_append, stage_unit, AppendUnit, APPENDED_FILE, CHANGE_TABLE,
+        HELD_FILE, HISTORY_TABLE, PARCEL_TABLE, RECORDED_FILE, SNAPSHOT_TABLE,
     },
-    onbid_silver_stage::write,
     process_memory,
 };
 use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::json;
 
 use crate::{
-    onbid_silver_load::{append, contract, head, locked, pinned, seconds},
+    onbid_silver_load::{contract, head, locked, pinned, seconds},
     public_data_control_support::required_env_value,
+    silver_load_lane::TablePass,
 };
 
 const DIR_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_PAIRING_DIR";
@@ -122,43 +123,27 @@ pub(crate) async fn export() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Appends the rows of `append.jsonl`, writes the table back and prints the summary line.
+/// The load units as one pass of the change table: each unit's rows (`stage_unit`) added under its
+/// `derivation_run_id`, then the table's one commit recording every unit. Returns whether steward
+/// rows and whether the run's changes were appended.
 ///
-/// Each load unit (a steward decision file, then the run's changes) is its own commit, recorded
-/// by its `derivation_run_id`. The rules already left out every change the table holds, so a
-/// registry that answers "already loaded" means the unit collided with an earlier run's: the
-/// rows would be dropped without a word, and the command fails instead.
-pub(crate) async fn append_changes() -> anyhow::Result<()> {
-    let started = std::time::Instant::now();
-    let directory = PathBuf::from(required_env_value(DIR_ENV)?);
+/// # Errors
+/// A unit the table records already (it collided with an earlier run's), and what the commit
+/// refuses.
+async fn append_units(
+    catalog: &IcebergRestCatalog,
+    committer: &LakehouseDataCommitter,
+    stage: &Mutex<DuckDbParquetStage>,
+    units: &[AppendUnit],
+) -> anyhow::Result<(bool, bool)> {
     let changes = contract(CHANGE_TABLE)?;
-    let committer = LakehouseDataCommitter::from_env().await?;
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
-    // A table is born on its first commit (root ADR-0564 §1), as the Spark job made it.
-    committer.create_table_if_absent(changes).await?;
-    let shape = committer.table_shape(CHANGE_TABLE).await?;
-    // The staged files live as long as the stage: it is kept until the last append is done.
-    let stage = Mutex::new(stage_in(&directory)?);
-    let units = stage_append(&*locked(&stage)?, changes, &directory)?;
+    let mut pass = TablePass::open(catalog, stage, changes, false).await?;
     let (mut steward_rows_appended, mut changes_appended) = (false, false);
-    for unit in &units {
-        let expected_head = head(&catalog, CHANGE_TABLE).await?;
-        let staged = {
-            let stage = &*locked(&stage)?;
-            stage_unit(stage, changes, unit)?;
-            write(stage, &shape, CHANGE_TABLE, "pair_unit", &unit.unit)?
-        };
-        let appended = append(
-            &committer,
-            &catalog,
-            CHANGE_TABLE,
-            staged.as_ref(),
-            &unit.unit,
-            expected_head,
-        )
-        .await?;
+    for unit in units {
+        stage_unit(&*locked(stage)?, changes, unit)?;
+        let added = pass.add(stage, std::slice::from_ref(&unit.unit), Some("pair_unit"))?;
         ensure!(
-            appended,
+            added,
             "the ingest registry already holds the load unit {} of {} rows the table does not hold; they would be \
              dropped without a word. Each run must load under its own unit.",
             unit.unit,
@@ -167,6 +152,29 @@ pub(crate) async fn append_changes() -> anyhow::Result<()> {
         steward_rows_appended |= unit.steward;
         changes_appended |= !unit.steward;
     }
+    pass.commit(committer, stage, None).await?;
+    Ok((steward_rows_appended, changes_appended))
+}
+
+/// Appends the rows of `append.jsonl`, writes the table back and prints the summary line.
+///
+/// Each load unit (a steward decision file, then the run's changes) is recorded by its
+/// `derivation_run_id` in the pass's one commit. The rules already left out every change the table
+/// holds, so a registry that answers "already loaded" means the unit collided with an earlier
+/// run's: the rows would be dropped without a word, and the command fails instead.
+pub(crate) async fn append_changes() -> anyhow::Result<()> {
+    let started = std::time::Instant::now();
+    let directory = PathBuf::from(required_env_value(DIR_ENV)?);
+    let changes = contract(CHANGE_TABLE)?;
+    let committer = LakehouseDataCommitter::from_env().await?;
+    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    // A table is born on its first commit (root ADR-0564 §1), as the Spark job made it.
+    committer.create_table_if_absent(changes).await?;
+    // The staged rows live as long as the stage: it is kept until the commit is done.
+    let stage = Mutex::new(stage_in(&directory)?);
+    let units = stage_append(&*locked(&stage)?, changes, &directory)?;
+    let (steward_rows_appended, changes_appended) =
+        append_units(&catalog, &committer, &stage, &units).await?;
     // The projection is written from the table as it now stands, read back.
     let now_head = head(&catalog, CHANGE_TABLE).await?;
     let held = {
@@ -195,3 +203,6 @@ pub(crate) async fn append_changes() -> anyhow::Result<()> {
     println!("legal-dong-code-changes-append-summary-json {summary}");
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

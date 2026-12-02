@@ -4,9 +4,11 @@
 //! `legal-dong-code-load.sh` runs it for each handoff the collection left. The publisher reads
 //! each file again against its checksum and the source contract
 //! (`foundation_publisher_silver::parcel_number_change_history_stage`), `DuckDB` inside the
-//! publisher keeps the rows whose event the table does not hold yet, and the publisher appends
-//! them in one Iceberg commit per file that records the file, even when no row is new (root
-//! ADR-0318, ADR-0559, ADR-0560). It was the `load` command of the Spark job
+//! publisher keeps the rows whose event the table does not hold yet: each file, in the handoff's
+//! order, against the table at the head the pass opened on and the rows the files before it added.
+//! The publisher appends them in the table's one commit of the pass, which records every file,
+//! even one with no new row (`silver_load_lane::TablePass`; root ADR-0318, ADR-0559, ADR-0560,
+//! ADR-0631). It was the `load` command of the Spark job
 //! `vworld_parcel_number_change_history.py`. A file out of its shape or its bounds loads nothing
 //! and the command fails. The last stdout line is `parcel-number-change-history-summary-json
 //! {json}`, the one the Spark job printed.
@@ -21,9 +23,8 @@ use chrono::{DateTime, Utc};
 use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
-    onbid_silver_stage::write,
     parcel_number_change_history_stage::{
-        read_handoff, stage_object, unheld, HistorySource, TABLE,
+        read_handoff, stage_object, unheld, HandoffObject, HistorySource, TABLE,
     },
     process_memory,
 };
@@ -31,8 +32,9 @@ use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::json;
 
 use crate::{
-    onbid_silver_load::{append, contract, head, locked, seconds},
+    onbid_silver_load::{contract, locked, seconds},
     public_data_control_support::required_env_value,
+    silver_load_lane::TablePass,
 };
 
 const HANDOFF_DIR_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_NUMBER_CHANGE_HANDOFF_DIR";
@@ -56,44 +58,16 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
     // A table is born on its first commit (root ADR-0564 §1), as the Spark job made it.
     committer.create_table_if_absent(table_contract).await?;
-    let shape = committer.table_shape(TABLE).await?;
     // One instant for the load, to the second, as the Spark job took one.
     let ingested_at = DateTime::from_timestamp(Utc::now().timestamp(), 0)
         .context("the clock names no instant")?;
-    // The staged files live as long as the stage: it is kept until the last append is done.
+    // The staged rows live as long as the stage: it is kept until the commit is done.
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(
         &handoff_dir,
         &LakehouseRead::from_env()?,
     )?);
-    let mut appended_files = 0_u64;
-    let mut appended_rows = 0_u64;
-    // One Bronze object is one load unit. Each is compared with the table as the object before
-    // it left it, so a link two files of one handoff carry is appended once.
-    for object in &objects {
-        let expected_head = head(&catalog, TABLE).await?;
-        let (fresh, staged) = {
-            let stage = &*locked(&stage)?;
-            stage_object(stage, &source, table_contract, object, ingested_at)?;
-            let fresh = unheld(stage, table_contract, expected_head)?;
-            let staged = write(stage, &shape, TABLE, "pnch_fresh", &object.object_key)?;
-            (fresh, staged)
-        };
-        // Recorded by its file even when no row is new; a file the table already records
-        // appends nothing.
-        if append(
-            &committer,
-            &catalog,
-            TABLE,
-            staged.as_ref(),
-            &object.object_key,
-            expected_head,
-        )
-        .await?
-        {
-            appended_files += 1;
-            appended_rows += fresh;
-        }
-    }
+    let (appended_files, appended_rows) =
+        load_objects(&catalog, &committer, &stage, &source, &objects, ingested_at).await?;
     drop(stage);
     let summary = json!({
         "job": "vworld_parcel_number_change_history",
@@ -118,8 +92,49 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The handoff's files as one pass: each file's rows whose event the table does not hold, compared
+/// with the head the pass opened on and the rows the files before it added, then the table's one
+/// commit recording every file. Returns how many files and rows it appended.
+async fn load_objects(
+    catalog: &IcebergRestCatalog,
+    committer: &LakehouseDataCommitter,
+    stage: &Mutex<DuckDbParquetStage>,
+    source: &HistorySource,
+    objects: &[HandoffObject],
+    ingested_at: DateTime<Utc>,
+) -> anyhow::Result<(u64, u64)> {
+    let table_contract = contract(TABLE)?;
+    let mut pass = TablePass::open(catalog, stage, table_contract, true).await?;
+    let mut appended_files = 0_u64;
+    let mut appended_rows = 0_u64;
+    // One Bronze object is one load unit. Each is compared with the table as the object before
+    // it left it, so a link two files of one handoff carry is appended once.
+    for object in objects {
+        let fresh = {
+            let stage = &*locked(stage)?;
+            stage_object(stage, source, table_contract, object, ingested_at)?;
+            unheld(stage, pass.current())?
+        };
+        // Recorded by its file even when no row is new; a file the table already records
+        // appends nothing.
+        if pass.add(
+            stage,
+            std::slice::from_ref(&object.object_key),
+            Some("pnch_fresh"),
+        )? {
+            appended_files += 1;
+            appended_rows += fresh;
+        }
+    }
+    pass.commit(committer, stage, None).await?;
+    Ok((appended_files, appended_rows))
+}
+
 /// `text` and a newline into `path`.
 fn write_json(path: &Path, text: &str) -> anyhow::Result<()> {
     std::fs::write(path, format!("{text}\n"))
         .with_context(|| format!("cannot write {}", path.display()))
 }
+
+#[cfg(test)]
+mod tests;
