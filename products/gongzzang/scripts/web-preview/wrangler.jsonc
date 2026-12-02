@@ -12,6 +12,10 @@
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   // The real-user beacon goes to the map-edit gateway's RumRelay entrypoint (edge-relay.mjs RUM).
   "services": [
-    { "binding": "MAP_EDITS_RUM", "service": "foundation-map-edit-gateway", "entrypoint": "RumRelay" }
+    {
+      "binding": "MAP_EDITS_RUM",
+      "service": "foundation-map-edit-gateway",
+      "entrypoint": "RumRelay"
+    }
   ]
 }
