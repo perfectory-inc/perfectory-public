@@ -479,7 +479,7 @@ class TheEdgeRoles(unittest.TestCase):
                    for action in ([statement["Action"]] if isinstance(statement["Action"], str) else statement["Action"])}
         camel = lambda words: "".join(word.capitalize() for word in words.split("-"))  # noqa: E731
         needed = set()
-        for type_, named in aws_stack.stack(PLATFORM / "infra" / "cdn")["resource"].items():
+        for named in aws_stack.stack(PLATFORM / "infra" / "cdn")["resource"].values():
             for block in named.values():
                 for run in block.get("provisioner", {}).get("local-exec", []):
                     for service, waiter, operation in re.findall(r"\baws ([a-z0-9-]+) (?:wait ([a-z-]+)|([a-z-]+))", run["command"]):
