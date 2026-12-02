@@ -121,3 +121,5 @@ Tide, Rust 의 bors 처럼 큰 프로젝트는 "넣는 일" 을 서버 쪽 서�
 | `ready_for_review` 이벤트에서 워크플로가 자동 병합을 켠다 | 같은 이유로 쓰기 토큰이 필요하다. 작성자의 한 줄이면 된다. |
 | Mergify·Kodiak 같은 병합 봇 | 앱 하나와 설정 문법 하나가 더 생긴다. 병합 큐와 자동 병합으로 충분하다. |
 | 설정은 끈 채 `gh pr merge` 만 쓴다 | 사람 PR 은 되지만(문서상 큐 가지에서는 설정과 무관) Renovate 는 설정이 켜져 있어야 한다. |
+
+2026-12-03 개정 주석: 자동 병합되는 patch·digest 묶음(cargo·npm·container image·python·github-actions)은 릴리스가 3일 지난 뒤에만 열린다(`.github/renovate.json` `minimumReleaseAge`, Renovate 기본 `internalChecksFilter` strict 라 그 전에는 가지도 PR 도 없다). 보안 업데이트는 기다리지 않는다(Renovate 동작, https://docs.renovatebot.com/key-concepts/minimum-release-age/). pin 은 나이를 잴 수 없어 기다리지 않고, 릴리스 시각을 주지 않는 레지스트리(GHCR·Quay)의 digest 는 대시보드에 멈춰 사람이 연다. 잠금 파일 유지보수는 이 규칙 밖이다(패키지 관리자가 고른다). 감사 run-1 NV-22, 코디네이터 결정.
