@@ -29,10 +29,7 @@
         "limits": [],
         "deadline": null,
         "measured_run_seconds": null,
-        "first_run": {
-          "estimate_seconds": 600,
-          "estimated_from": "the 2026-11-04 measurement in the load's description: all eight files new about 365 MB (the 349 MB 상가(상권) zip in 59 s), with the request spacing about 3 minutes; 600 s bounds a day when several files are new"
-        }
+        "unmeasured_reason": "Off here since 2026-12-02 (root ADR-0616 §7, W101c; disabled_reason) before a host run of it was measured: its AWS lane runs it, with no time number of its own (root ADR-0623 §3), and its runs are measured there (the run's foundation-run-usage line); the job moves to aws_jobs next."
       },
       "expected_outcome": {
         "changes_within_hours": 1104,
@@ -43,10 +40,11 @@
       "pipeline_graph_edges": [
         "data-go-kr-file-collection-to-source-data-go-kr-file-data"
       ],
-      "enabled": true,
+      "enabled": false,
       "priority_weight": 10,
-      "enabled_since": "2026-12-02T00:00:00Z",
-      "dagster_stage": "dagster"
+      "enabled_since": null,
+      "dagster_stage": "airflow",
+      "disabled_reason": "Off on the host since 2026-12-02 (owner and coordinator: go now, no wait for the host copy's first state): its AWS lane (config/aws-platform.contract.json collect.lanes, same id) has no host copy (`handover: none`) and starts from its own state, else the host's last one, else empty, which for this source is safe: keyless file downloads, no quota, no past-edition walk, and the same bytes land as the same content-addressed objects (root ADR-0616 §7 as amended that day). The job moves to aws_jobs, its unit deleted, once a release that lists it off is live (the activation refuses a release that drops an enabled job). Until root PR-B moves it, the host load that planned from this copy's Bronze ledger rows freezes by design: the file-data Silver load data_go_kr_file_data (its 14 tables), which plans from this copy's Bronze ledger rows."
     },
     {
       "id": "data_go_kr_file_data",
