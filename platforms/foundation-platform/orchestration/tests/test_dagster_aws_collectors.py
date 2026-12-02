@@ -49,7 +49,12 @@ def load(hosted=None, contract=None):
 
     def unpaused():
         platform = real()
-        for lane in platform["collect"]["lanes"].values():
+        written = collect_lane.lakekeeper_declaration()["lanes"]
+        for job_id, lane in platform["collect"]["lanes"].items():
+            # A load lane paused until its switch gives it a write grant would fail the code location unpaused
+            # (definitions.lane_keys); it stays paused, as on AWS (the lineage lane failed the merge queue, #1888).
+            if collect_lane.started_by_inputs(lane) and not written.get(job_id, {}).get("write"):
+                continue
             lane.pop("paused", None)
             lane.pop("paused_reason", None)
         return platform
