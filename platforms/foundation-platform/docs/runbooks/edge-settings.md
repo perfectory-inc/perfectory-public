@@ -82,8 +82,7 @@ Worker 배포와 같은 계정 토큰(`cloudflare-deploy` 그룹)이다. 교체�
 - **사진 변환**(`infra/cdn/photos.tf`, 루트 ADR-0634): 같은 적용이 존의 이미지 변환을 켜고, 변환이 읽을 원천을 사진 호스트 둘로 좁히고,
   WAF 사용자 규칙 하나로 `/cdn-cgi/image/` 를 계약 `parcel_media.display` 의 옵션 접두사만 지나게 한다. 폭·형식은 계약에서 읽고, 바뀌면
   다음 틱에 다시 적용한다(`photo_edge`). 확인(읽기만): 저장된 사진 하나의 해시로
-  `curl -s -o /dev/null -w '%{http_code} %{content_type}
-' https://catalog.perfectory.io/cdn-cgi/image/width=400,fit=scale-down,format=webp/media/display/sha256/<해시>.jpg`
+  `curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://catalog.perfectory.io/cdn-cgi/image/width=400,fit=scale-down,format=webp/media/display/sha256/<해시>.jpg`
   는 `200 image/webp`, 폭을 `401` 로 바꾸면 `403`(규칙)이다. 값은 계정의 Images 사용량에 보이고, 예산 알림은 대시보드 설정 하나다(ADR-0634).
 - **압축 확인은 `Accept-Encoding` 을 붙여서**: `curl -s -o /dev/null -D - -H 'Accept-Encoding: br, gzip' https://tiles.perfectory.io/<타일>`
   을 두 번(Miss → Hit), 둘 다 `Content-Encoding: br|gzip` 이어야 한다. 헤더 없이 보낸 `curl` 은 압축을 원하지 않는다는 뜻이라 identity
