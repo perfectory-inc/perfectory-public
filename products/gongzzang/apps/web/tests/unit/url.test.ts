@@ -16,6 +16,17 @@ describe("sanitizeReturnTo", () => {
   it("blocks backslash trick", () => {
     expect(sanitizeReturnTo("/\\evil.com")).toBe("/profile");
   });
+  // 보안 감사 run-1 NV-20 (W125): URL 파서는 탭·개행을 지워 "/<TAB>/host" 를 "//host" 로 푼다.
+  it("blocks a tab or newline that a URL parser removes into protocol-relative", () => {
+    for (const control of ["\t", "\n", "\r", "\r\n", "\t\t"]) {
+      expect(sanitizeReturnTo(`/${control}/evil.com`)).toBe("/profile");
+      expect(sanitizeReturnTo(`/${control}/evil.com/path?x=1`)).toBe("/profile");
+    }
+  });
+  it("returns the parsed same-origin path, without the characters a parser drops", () => {
+    expect(sanitizeReturnTo("/listings\t/1?page=2#top")).toBe("/listings/1?page=2#top");
+    expect(sanitizeReturnTo("/a/../profile")).toBe("/profile");
+  });
   it("falls back on null/empty", () => {
     expect(sanitizeReturnTo(null)).toBe("/profile");
     expect(sanitizeReturnTo("")).toBe("/profile");
