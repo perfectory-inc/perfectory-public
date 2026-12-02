@@ -234,9 +234,16 @@ class TheReleaseAnApplyRunApplies(unittest.TestCase):
     def test_release_builds_of_main_coalesce_and_the_running_one_finishes(self) -> None:
         # Root ADR-0276 §9 (2026-12-02 W120 note): one group for main's pushes, so a waiting older build is replaced by
         # the newer one; the running build is never cancelled (root ADR-0202).
-        concurrency = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "foundation-release-build.yml")["concurrency"]
+        workflow = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "foundation-release-build.yml")
+        concurrency = workflow["concurrency"]
         self.assertEqual(concurrency["group"], "${{ github.workflow }}-${{ github.event_name == 'push' && github.ref || github.sha }}")
         self.assertEqual(concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}")
+        # A replaced build's commit is skipped, so the scope counts changes since the newest whole release, never
+        # since the push before (which would drop a skipped commit's change behind a commit outside the scope).
+        steps = {step.get("id"): step for step in workflow["jobs"]["scope"]["steps"] if step.get("id")}
+        self.assertEqual(steps["select"]["env"]["CHANGE_SCOPE_BASE"], "${{ steps.released.outputs.base }}")
+        self.assertIn('aws-stack.py newest --ref "$HEAD_COMMIT^"', steps["released"]["run"])
+        self.assertIn('|| base=""', steps["released"]["run"])
 
     def test_the_workflow_asks_the_script_and_the_workflow_is_in_the_release_scope(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "aws-apply.yml").read_text(encoding="utf-8")
