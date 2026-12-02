@@ -227,6 +227,28 @@ SUPPLY_CHAIN_JOB = "supply-chain"
 RELEASE_JOB = "release-image"
 RELEASE_WORKFLOW = "foundation-release-build.yml"
 RELEASE_EVENTS = frozenset({"workflow_dispatch"})
+# The AWS images as a check run (scripts/deploy/aws-images-build.py --check-only): the arm64 builds from main's cache
+# read-only and the same image checks, nothing pushed. On a pull request whose change reaches what those images are
+# built from (AWS_IMAGES_RULE), and by hand; never in the merge queue (coordinator 2026-12-02, owner's queue time,
+# root ADR-0580). 2026-12-02: release 092c53bf's maintenance check failed on main, where these checks ran alone, and
+# no release reached AWS until the fix. A change to the publisher's crates outside its service directory is still
+# checked by main's release build only.
+AWS_IMAGES_JOB = "aws-images"
+AWS_IMAGES_EVENTS = frozenset({"pull_request", "workflow_dispatch"})
+AWS_IMAGES_RULE = {
+    "exact": [
+        "scripts/deploy/aws-images-build.py",
+        "scripts/deploy/foundation-release-build.py",
+        "scripts/deploy/foundation-release-admission.py",
+        "platforms/foundation-platform/config/aws-platform.contract.json",
+        "platforms/foundation-platform/infra/lakehouse/contracts/duckdb-extensions.contract.json",
+        "platforms/foundation-platform/services/foundation-api/Dockerfile",
+    ],
+    "prefixes": [
+        "platforms/foundation-platform/orchestration/dagster/",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/",
+    ],
+}
 WORKSPACE = "platforms/foundation-platform"
 # What cargo-deny and the SBOM read, besides every Cargo.toml of the workspace and any lock (run
 # all). Advisories change without a commit: the nightly full run and dependency-advisories.yml.
@@ -420,6 +442,15 @@ def supply_chain_selected(paths: Iterable[str] | None, crates_all: bool) -> bool
     return False
 
 
+def aws_images_selected(event_name: str, paths: Iterable[str] | None) -> bool:
+    """Whether the change reaches the AWS images (AWS_IMAGES_JOB) on an event that checks them; unknown paths: yes."""
+    if event_name not in AWS_IMAGES_EVENTS:
+        return False
+    if paths is None:
+        return True
+    return any(_runs_all(normalize_path(raw)) or _matches_rule(normalize_path(raw), AWS_IMAGES_RULE) for raw in paths)
+
+
 def release_image_selected(event_name: str, paths: Iterable[str] | None) -> bool:
     """Whether the change would get a release build on main (RELEASE_JOB); unknown paths: yes."""
     if event_name not in RELEASE_EVENTS:
@@ -442,6 +473,8 @@ def skipped_jobs(
     skipped = {gate for gate in GATES if gate not in selected}
     if not release_image_selected(event_name, paths):
         skipped.add(RELEASE_JOB)
+    if not aws_images_selected(event_name, paths):
+        skipped.add(AWS_IMAGES_JOB)
     crate_lines = crates_answer.splitlines()
     crates_kind = crate_lines[0].split("\t", 1)[0] if crate_lines else ""
     if crates_kind == "some" and not any(line.startswith("affected\t") for line in crate_lines):

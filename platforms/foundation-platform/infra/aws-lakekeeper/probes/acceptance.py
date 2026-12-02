@@ -282,7 +282,10 @@ def step_lake_compare(old, new):
 
     - objects: each side's rows grouped by their Bronze object (source_record_id), each object signed by its row count
       and the hash of its rows without the load's own columns; the old side's objects must all be in the new one, and
-      an object only the new side has must be newer than the old side's newest (collected after its last load);
+      an object only the new side has must be newer than the old side's newest (collected after its last load), or be
+      an old-side gap: a Bronze object of the ledger (every rebuilt object is one) that the old side never loaded, none
+      of its rows being there (coordinator 2026-12-02: the ILIS notices' first two runs of 2026-11-12, which Basin
+      never loaded). Such objects are listed and counted, not failed; one the old side loaded in part still fails;
     - keys: the contract's key and newest_first unique on each side;
     - columns: count and hash of every column but the load's own, equal when the new side holds no newer object;
     - ingested_at_utc by presence: every row of the new side has one."""
@@ -315,11 +318,11 @@ def step_lake_compare(old, new):
         rows, distinct, ingested, newest = rows[0]
         profiles[side] = {"rows": rows, "distinct_keys": distinct, "ingested": ingested, "newest": newest,
                           "columns": dict(zip(compared, per_column[0], strict=True)),
-                          "objects": [(count, digest, snapshot) for _, count, digest, snapshot in objects]}
+                          "objects": [(count, digest, snapshot, record) for record, count, digest, snapshot in objects]}
     old_side, new_side = profiles["old"], profiles["new"]
     unmatched = list(new_side["objects"])
     missing = []
-    for count, digest, snapshot in old_side["objects"]:
+    for count, digest, snapshot, _ in old_side["objects"]:
         found = next((item for item in unmatched if item[0] == count and item[1] == digest), None)
         if found is None:
             missing.append({"rows": count, "snapshot": snapshot})
@@ -329,8 +332,26 @@ def step_lake_compare(old, new):
          old_objects=len(old_side["objects"]), new_objects=len(new_side["objects"]), key=key)
     check("T17 every object of the old side is in the rebuild, row for row", 0, len(missing), missing=missing[:10])
     later = [item for item in unmatched if old_side["newest"] is None or item[2] > old_side["newest"]]
-    check("T17 an object only the rebuild holds was collected after the old side's last load", len(unmatched), len(later),
-          rebuilt_only=len(unmatched), newest_old=old_side["newest"])
+    earlier = sorted((item for item in unmatched if item not in later), key=lambda item: item[2] or "")
+    # An earlier object none of whose rows the old side holds was never loaded there: the old side's gap.
+    seen_on_old = {}
+    if earlier:
+        records = ", ".join("'" + item[3].replace("'", "''") + "'" for item in earlier)
+        status, seen = run(f"WITH old_rows AS (SELECT DISTINCT {signature} AS row_hash FROM {sides['old']}) "
+                           f"SELECT n.source_record_id, count(o.row_hash) FROM (SELECT source_record_id, {signature} AS row_hash "
+                           f"FROM {sides['new']} WHERE source_record_id IN ({records})) n "
+                           "LEFT JOIN old_rows o USING (row_hash) GROUP BY 1")
+        if not check("rows of the rebuild-only objects on the old side", 200, status):
+            return
+        seen_on_old = dict(seen)
+    gap = [item for item in earlier if seen_on_old.get(item[3], 0) == 0]
+    other = [item for item in earlier if item not in gap]
+    emit(note="T17 old-side gap: ledger objects the old side never loaded", objects=len(gap),
+         rows=sum(item[0] for item in gap), gap=[{"rows": count, "snapshot": snapshot} for count, _, snapshot, _ in gap[:20]])
+    check("T17 an object only the rebuild holds was collected after the old side's last load, or the old side never "
+          "loaded it", 0, len(other), rebuilt_only=len(unmatched), newest_old=old_side["newest"],
+          earlier=[{"rows": count, "snapshot": snapshot, "rows_on_old": seen_on_old.get(record, 0)}
+                   for count, _, snapshot, record in other[:20]])
     check("T17 keys unique on the old side", old_side["rows"], old_side["distinct_keys"])
     check("T17 keys unique in the rebuild", new_side["rows"], new_side["distinct_keys"])
     check("T17 every rebuilt row has ingested_at_utc", new_side["rows"], new_side["ingested"])

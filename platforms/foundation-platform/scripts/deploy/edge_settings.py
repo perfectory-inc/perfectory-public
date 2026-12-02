@@ -256,7 +256,8 @@ def run_locked(host: Host, tree: pathlib.Path, commit: str) -> int:
         log(f"front door off: {group_path(tree, FRONT_DOOR_GROUP)} holds no AWS apply key (root ADR-0461)")
         return max(console, ledger)
     digest = hashlib.sha256("\0".join([
-        fingerprint(tree, FRONT_DOOR_INPUTS), json.dumps(front_door_hostnames(tree), sort_keys=True), account,
+        fingerprint(tree, FRONT_DOOR_INPUTS), json.dumps(front_door_hostnames(tree), sort_keys=True),
+        json.dumps(photo_edge(tree), sort_keys=True), account,
         hashlib.sha256(keys[FRONT_DOOR_KEY_NAMES[0]].encode()).hexdigest(), *emails]).encode()).hexdigest()
     front = converge(host.state / "cdn", digest, tool, commit, True,
                      lambda: apply_front_door(host, tree, token, account, emails, keys), "front door")
@@ -399,6 +400,15 @@ def front_door_hostnames(tree: pathlib.Path) -> dict[str, str]:
 
     return {name: door.get("public_hostname") or block(door["gateway"])["public_hostname"]
             for name, door in doors.items()}
+
+
+def photo_edge(tree: pathlib.Path) -> dict:
+    """What infra/cdn/photos.tf reads from the R2 connection contract (root ADR-0634): the photo widths and
+    formats, and the preview gateway's host; a change to either applies the front door again."""
+
+    r2 = json.loads((tree / PLATFORM / "config/r2-connections.contract.json").read_text(encoding="utf-8"))
+    return {"display": r2["parcel_media"]["display"],
+            "preview": r2["parcel_by_pnu_gateway"]["section_packs"]["preview_worker"]["public_hostname"]}
 
 
 def apply_front_door(host: Host, tree: pathlib.Path, token: str, account: str, emails: list[str],

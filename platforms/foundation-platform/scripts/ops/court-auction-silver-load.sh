@@ -8,7 +8,7 @@
 #
 # 쌓을 것은 R2 만 보고 정한다. plan-silver-load-objects 가 검색마다 원천의 Bronze 접두어를 나열하고, 그 표의 커밋
 # 요약이 이미 기록한 객체를 빼고, 남은 것을 오래된 것부터 계약의 범위(courtauction-go-kr.contract.json silver_load)
-# 안에서 이 실행의 폴더로 받는다. 적재가 객체마다 커밋 하나로, 하나뿐인 해석기로 PNU 를 찾아
+# 안에서 이 실행의 폴더로 받는다. 적재가 표마다 판의 커밋 하나로(root ADR-0631), 하나뿐인 해석기로 PNU 를 찾아
 # (place_identity_stage) silver.court_auction_item 에 내용이 바뀐 물건과(물건 검색을 끝까지 읽은 밤에만) 빠진 물건의
 # 삭제 표지를, silver.court_auction_sale_result 에 바뀐 행을 쌓는다. 물건상세 객체는 silver.court_auction_item_photo 에
 # 새 사진(내용 해시)을, 문서 여섯 표(사건·명세서 요약·기일·목록·제시외건물·감정요항, root ADR-0540)에 바뀐 것을,
