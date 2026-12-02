@@ -373,7 +373,7 @@ def step(principal: str, arguments: list[str]) -> int:
             "LAKEHOUSE_CHECK_WAREHOUSE": c["warehouse"]["bucket"],
             "LAKEHOUSE_CHECK_TOKEN_URI": f"{issuer_url(c)}/token",
             "LAKEHOUSE_CHECK_SCOPE": c["identity"]["scope"],
-            "LAKEHOUSE_CHECK_TABLE": "silver.w109_rust_smoke",
+            "LAKEHOUSE_CHECK_TABLE": "silver.w109_rust_smoke",  # names-are-declared-once: the rust probe's own smoke table in the canary's run-scoped warehouse, not a lakehouse table
             "LAKEHOUSE_CHECK_CLIENT_ID": operator,
             "LAKEHOUSE_CHECK_CLIENT_SECRET": s["clients"][operator],
         }

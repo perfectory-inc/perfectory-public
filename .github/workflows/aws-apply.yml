@@ -202,7 +202,7 @@ jobs:
           credential="$(aws secretsmanager get-secret-value --region ap-northeast-2 --secret-id "$secret" --query SecretString --output text)"
           echo "::add-mask::$credential"
           IFS=: read -r -a parts <<<"$credential"
-          for part in "${parts[@]}"; do [ -z "$part" ] || echo "::add-mask::$part"; done
+          for part in "${parts[@]}"; do if [ -n "$part" ]; then echo "::add-mask::$part"; fi; done
           export LAKEKEEPER_CANARY_R2_CREDENTIAL="$credential"
           trap 'python3 scripts/ci/lakekeeper-canary.py down' EXIT
           python3 scripts/ci/lakekeeper-canary.py up --commit "$COMMIT" --run "$RUN"
@@ -215,7 +215,7 @@ jobs:
           aws-region: ap-northeast-2
           role-session-name: aws-apply-lakekeeper-canary-${{ github.run_id }}
           role-duration-seconds: 3600
-      - name: Tell the alarm channel the canary failed
+      - name: Tell the alarm channel the apply failed
         if: ${{ failure() }}
         env:
           COMMIT: ${{ needs.target.outputs.commit }}
@@ -257,7 +257,7 @@ jobs:
           credential="$(aws secretsmanager get-secret-value --region ap-northeast-2 --secret-id "$secret" --query SecretString --output text)"
           echo "::add-mask::$credential"
           IFS=: read -r -a parts <<<"$credential"
-          for part in "${parts[@]}"; do [ -z "$part" ] || echo "::add-mask::$part"; done
+          for part in "${parts[@]}"; do if [ -n "$part" ]; then echo "::add-mask::$part"; fi; done
           LAKEKEEPER_CANARY_R2_CREDENTIAL="$credential" python3 scripts/ci/lakekeeper-canary.py purge-retired
 
   lakekeeper-prod:

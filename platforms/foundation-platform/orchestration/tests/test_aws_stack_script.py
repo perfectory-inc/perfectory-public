@@ -309,7 +309,7 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
         # The databases it drops are the ones the bootstrap made, by the same environment names.
         drop = (module.PLATFORM / task["sql"]).read_text(encoding="utf-8")
         for name in ("CATALOG_USER", "CATALOG_DB", "AUTHZ_USER", "AUTHZ_DB"):
-            self.assertIn(f"\\getenv", drop)
+            self.assertIn("\\getenv", drop)
             self.assertIn(name, drop)
 
     def test_only_a_stack_with_its_own_database_instance_is_snapshotted(self) -> None:

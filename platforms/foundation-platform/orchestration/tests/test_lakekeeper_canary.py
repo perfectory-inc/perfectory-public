@@ -73,7 +73,7 @@ class ItRunsWhatProdRuns(unittest.TestCase):
         self.assertIn('STACK / "database-bootstrap.sql"', source)
         sql = (STACK / "database-bootstrap.sql").read_text(encoding="utf-8")
         for name in ("CATALOG_USER", "CATALOG_DB", "CATALOG_LIMIT", "CATALOG_PASSWORD", "AUTHZ_USER", "AUTHZ_DB", "AUTHZ_LIMIT", "AUTHZ_PASSWORD"):
-            self.assertIn(f"\\getenv", sql)
+            self.assertIn("\\getenv", sql)
             self.assertIn(name, sql)
             self.assertIn(f'"{name}"', source)
 

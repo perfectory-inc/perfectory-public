@@ -70,6 +70,11 @@ conditional_steps := {
 	# Root ADR-0627: the plan role only on a pull request from a branch of this repository; the alarm when an AWS job failed.
 	["Assume the plan role", "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}"],
 	["Tell the alarm channel the apply failed", "${{ failure() }}"],
+	# Root ADR-0633: the Lakekeeper canary reads its secret and runs only when prod's plan is not empty; the apply role
+	# again, for the alarm, when it failed (the canary role only reads its secret).
+	["Assume the canary role", "${{ steps.prod.outputs.changes == 'true' }}"],
+	["Run the canary", "${{ steps.prod.outputs.changes == 'true' }}"],
+	["Assume the apply role again (the canary role only reads its secret)", "${{ failure() }}"],
 }
 
 # scripts/ci/apt-install.sh asks for a save only when it downloaded a set the restored cache lacked.
@@ -123,7 +128,7 @@ deploy_trigger(document) if {
 # The jobs of the AWS workflows that may take an OIDC token, by file (root ADR-0627 §5).
 aws_oidc_jobs(path) := {"plan"} if {
 	file_name(path) == "aws-plan.yml"
-} else := {"platform", "lakekeeper-dev", "lakekeeper-prod", "ci-identity"} if {
+} else := {"platform", "lakekeeper-dev", "lakekeeper-canary", "lakekeeper-dev-files", "lakekeeper-prod", "ci-identity"} if {
 	file_name(path) == "aws-apply.yml"
 } else := set()
 
