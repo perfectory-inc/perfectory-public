@@ -634,34 +634,6 @@ def step_lake_reconcile(phase):
     emit(note="reconciled", removed=removed)
 
 
-def step_lake_maint(phase):
-    """T11b around the Spark runner (maintenance.tf), as the operator. setup: silver.w109_smoke_maint with snapshots
-    s1-s5, a tag on s2 and a branch on s3, and silver.w109_smoke_maint_drop to be dropped by Spark. verify: every ref
-    still reads, which snapshots are left, and whether Spark's drop went through soft deletion."""
-    cat = catalog()
-    ident = "silver.w109_smoke_maint"
-    if phase == "setup":
-        table = cat.create_table_if_not_exists(ident, schema=schema())
-        snapshots = []
-        for index in range(1, 6):
-            cat.load_table(ident).append(rows(f"maint-s{index}", start=index))
-            snapshots.append(cat.load_table(ident).current_snapshot().snapshot_id)
-        table = cat.load_table(ident)
-        table.manage_snapshots().create_tag(snapshots[1], "w109_tag_s2").create_branch(snapshots[2], "w109_branch_s3").commit()
-        cat.create_table_if_not_exists(f"{ident}_drop", schema=schema()).append(rows("maint-drop"))
-        emit(note="snapshots", s=snapshots, location=table.location())
-        return
-    table = cat.load_table(ident)
-    refs = {name: ref.snapshot_id for name, ref in table.metadata.refs.items()}
-    emit(note="refs", refs=refs, snapshots=[snapshot.snapshot_id for snapshot in table.metadata.snapshots])
-    for name, snapshot_id in refs.items():
-        check(f"ref {name} still reads", True, table.scan(snapshot_id=snapshot_id).to_arrow().num_rows > 0)
-    jwt = my_token()
-    status, kind, body = call("GET", f"/management/v1/warehouse/{warehouse_id(jwt)}/deleted-tabulars", jwt)
-    names = [item.get("name") for item in (body or {}).get("tabulars", [])]
-    check("Spark's DROP ... PURGE went through soft deletion", True, "w109_smoke_maint_drop" in names, deleted=names)
-
-
 def step_lake_vended_keys():
     """T8's premise: where load-table puts the vended credential. iceberg-rust 0.11 builds a table's file access
     from the answer's config only (it parses storage-credentials and does not use it), so the credential must be
@@ -854,7 +826,6 @@ STEPS = {
     "lake-refresh": lambda: step_lake_refresh(),
     "lake-vended-keys": lambda: step_lake_vended_keys(),
     "lake-register-from": lambda name, location: step_lake_register_from(name, location),
-    "lake-maint": lambda phase: step_lake_maint(phase),
     "lake-escape-create": lambda: step_lake_escape_create(),
     "lake-reconcile": lambda phase: step_lake_reconcile(phase),
     "lake-mints": lambda count, workers="50", table="silver.w109_smoke": step_lake_mints(count, workers, table),

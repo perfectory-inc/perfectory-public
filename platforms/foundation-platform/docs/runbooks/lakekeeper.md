@@ -211,7 +211,7 @@ Cognito 클라이언트와 칸(`perfectory-lakekeeper-prod/principal-<레인>`: 
 ## 탐침
 
 ```bash
-./probe.sh <주체> <걸음> [인자...]   # dev. 주체: bootstrap, lane-a, lane-b, outsider, anonymous, warehouse, logscan, maintenance
+./probe.sh <주체> <걸음> [인자...]   # dev. 주체: bootstrap, lane-a, lane-b, outsider, anonymous, warehouse, logscan
 LAKEKEEPER_ENVIRONMENT=prod ./probe.sh operator <걸음> [인자...]   # prod 의 인수 태스크(위)
 ```
 
@@ -222,15 +222,26 @@ LAKEKEEPER_ENVIRONMENT=prod ./probe.sh operator <걸음> [인자...]   # prod �
 - `probes/probe.py` 의 걸음. 신원·권한: `health`, `info`, `claims`, `bootstrap`, `whoami`, `identity`, `expiry`, `config`, `provision <주체>`,
   `authz-denied`, `authz-role-creator`, `grant|revoke <권한> <주체>`, `refused`, `loop <초>`. 창고: `lake-setup`, `lake-scope [카나리아]`,
   `lake-privileges`, `lake-duckdb`, `lake-history <커밋 수>`, `lake-escape`, `lake-escape-create`, `lake-drop drop|purge [표]`, `lake-mints <수> [동시] [표]`,
-  `lake-commits <초>`, `lake-reconcile inject|reconcile`, `lake-refresh`, `lake-register-from <표> <metadata.json>`, `lake-maint setup|verify`,
+  `lake-commits <초>`, `lake-reconcile inject|reconcile`, `lake-refresh`, `lake-register-from <표> <metadata.json>`,
   `lake-tasks`, `lake-cleanup`, `lake-vended-keys`(load-table 의 자격이 iceberg-rust 0.11 이 읽는 `config` 에 있는가, 키 이름만), `warehouse-drop`
   (창고를 지운다: 저장 프로필의 키 접두는 바꿀 수 없어 접두를 바꾸면 창고를 새로 만든다). 창고 태스크(R2 토큰을 쥔 유일한 태스크):
   `warehouse-create`, `warehouse-list|put|hash|delete <키>…`, `warehouse-vend-check`. prod 의 인수 태스크만: `lake-migrate <표>`(T17),
   `lake-probe-drop`.
 - `logscan <분>`: 로그 그룹에서 리그의 비밀 값(R2 토큰 빼고 전부)과 JWT·키 모양을 센다(`probes/log-scan.sh`). 값과 줄은 찍지 않는다.
-- `maintenance <표> <지울 표>`: 상류 그대로의 Spark 와 Iceberg 1.12.0 의 `expire_snapshots`·`remove_orphan_files`(`prefix_listing`)·
-  `DROP TABLE … PURGE`(`rest-catalog-purge`), 벤딩 자격만으로(`probes/maintenance.py`, `maintenance.tf`).
+- T11b 의 정비 실행기(상류 Spark 와 Iceberg 1.12.0, 벤딩 자격만)는 운영의 정비 코드 위치가 되었다(root ADR-0632,
+  `orchestration/dagster/maintenance`). 아래 "표 정비" 를 본다.
 - 줄마다 JSON 하나이고 토큰·비밀·응답 본문은 찍지 않는다(쥔 비밀의 값은 줄에서 가린다). 끝 코드 0 은 모든 검사가 맞았다는 뜻이다.
+
+## 표 정비 (root ADR-0632)
+
+- 무엇이 하나: 코드 위치 `maintenance`(`orchestration/dagster/maintenance`, 이미지 `Dockerfile.maintenance`)가 선언의 표마다 자산
+  `maintenance/<네임스페이스>/<표>` 를 가진다. 계약 `infra/lakehouse/contracts/lakehouse-maintenance.contract.json` 의 `aws.beat` 뒤 그 표가
+  바뀐 날 한 번, 합치기 → 매니페스트 → 월말 태그 → 만료 → 고아 정리를 상류 절차로 한다. 결과는 자산의 metadata 다(걸음마다 한 묶음).
+- 보존과 파일 크기: 조정기가 선언된 표마다 `aws.table_properties` 를 쓴다. 표가 그 값을 갖지 않으면 만료 걸음이 거부한다(Iceberg 의
+  5 일 기본값으로 떨어지지 않게). 조정기의 드리프트에 `property … declared …` 가 보이면 누가 표 속성을 바꾼 것이다.
+- 주체: `maintenance`(모든 선언 표에 `write`). 슬롯은 정비 run 의 역할(`<project>-maintenance-run`)만 읽는다.
+- 실패: 한 표의 걸음이 실패하면 그 표만 materialize 되지 않고 run 이 실패한다(run 실패 경보). 다음 박자가 다시 한다. 로그는 CloudWatch
+  `/perfectory-platform/dagster` 에서 run id 로 거른다(`maintenance-step` 줄).
 
 ## 업그레이드 카나리아
 

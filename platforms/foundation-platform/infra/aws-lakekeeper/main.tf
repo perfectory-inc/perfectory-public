@@ -10,8 +10,8 @@
 # instance of its own (database.tf, root ADR-0624 decision 4); a Cognito user pool whose app clients are the
 # machine identities (identity.tf); a private DNS name as the internal endpoint; the reconciler task that makes the
 # warehouse, namespaces, declared tables and grants and checks drift (reconciler.tf); the warehouse's R2
-# credential slot (warehouse.tf); prod's alarms (alarms.tf); and dev's probes (probes.tf, logscan.tf,
-# maintenance.tf). It reads the platform stack by name and changes nothing of it but, in dev, ingress rules on the
+# credential slot (warehouse.tf); prod's alarms (alarms.tf); and dev's probes (probes.tf, logscan.tf; the T11b
+# maintenance runner became the maintenance code location, root ADR-0632). It reads the platform stack by name and changes nothing of it but, in dev, ingress rules on the
 # platform database's security group.
 #
 # Applied from the laptop with the SSO profile (docs/runbooks/lakekeeper.md).
