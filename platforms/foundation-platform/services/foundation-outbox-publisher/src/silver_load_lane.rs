@@ -87,6 +87,8 @@ pub(crate) struct PassCommit {
     pub(crate) appended: bool,
     /// The objects it recorded.
     pub(crate) objects: usize,
+    /// The rows its files hold (`AppendOutcome::Appended`'s `added_records`); 0 when nothing was appended.
+    pub(crate) rows: u64,
 }
 
 impl TablePass {
@@ -101,17 +103,46 @@ impl TablePass {
         contract: &'static LakehouseTableContract,
         compared: bool,
     ) -> anyhow::Result<Self> {
+        Self::opened(catalog, stage, contract, compared.then_some(true)).await
+    }
+
+    /// [`Self::open`], compared, with the head read through rather than copied (`PassRows::open_read`): for a
+    /// large table each unit reads only a part of.
+    ///
+    /// # Errors
+    /// As [`Self::open`].
+    pub(crate) async fn open_read(
+        catalog: &IcebergRestCatalog,
+        stage: &Mutex<DuckDbParquetStage>,
+        contract: &'static LakehouseTableContract,
+    ) -> anyhow::Result<Self> {
+        Self::opened(catalog, stage, contract, Some(false)).await
+    }
+
+    /// `copied`: `None` for a table the units are not compared with, else whether its head is copied.
+    async fn opened(
+        catalog: &IcebergRestCatalog,
+        stage: &Mutex<DuckDbParquetStage>,
+        contract: &'static LakehouseTableContract,
+        copied: Option<bool>,
+    ) -> anyhow::Result<Self> {
         let table = contract.table_name;
         let head = head(catalog, table).await?;
         let recorded = catalog
             .load_ingested_batch_objects(table)
             .await?
             .with_context(|| format!("{table} does not exist"))?;
-        let pinned = match head {
-            Some(snapshot) if compared => Some(table_at(table, snapshot)?),
+        let pinned = match (head, copied) {
+            (Some(snapshot), Some(copied)) => Some((table_at(table, snapshot)?, copied)),
             _ => None,
         };
-        let rows = PassRows::open(&*locked(stage)?, contract, pinned.as_deref())?;
+        let guard = locked(stage)?;
+        let rows = match &pinned {
+            Some((head, false)) => PassRows::open_read(&guard, contract, head)?,
+            Some((head, true)) => PassRows::open(&guard, contract, Some(head))?,
+            None => PassRows::open(&guard, contract, None)?,
+        };
+        drop(guard);
         Ok(Self {
             contract,
             head,
@@ -172,6 +203,7 @@ impl TablePass {
             return Ok(PassCommit {
                 appended: false,
                 objects: 0,
+                rows: 0,
             });
         }
         let table = self.contract.table_name;
@@ -200,9 +232,14 @@ impl TablePass {
                 self.head,
             )
             .await?;
+        let rows = match outcome {
+            AppendOutcome::Appended { added_records, .. } => Some(added_records),
+            AppendOutcome::AlreadyIngested => None,
+        };
         Ok(PassCommit {
-            appended: matches!(outcome, AppendOutcome::Appended { .. }),
+            appended: rows.is_some(),
             objects: self.objects.len(),
+            rows: rows.unwrap_or(0),
         })
     }
 }

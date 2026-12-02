@@ -24,7 +24,7 @@ use crate::{
         column_names, count, decode, epoch, literal, member_name, py_strip, PlaceInputs,
         PyCsvRecords, CONTRACT,
     },
-    duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage},
+    duckdb_parquet_stage::DuckDbParquetStage,
     place_identity_stage,
 };
 
@@ -309,51 +309,30 @@ pub fn link_summary(stage: &DuckDbParquetStage) -> anyhow::Result<LinkSummary> {
     })
 }
 
-/// The newest edition the table holds at `head` as `factory_current`; returns how many rows.
+/// The newest edition of `compared_with` as `factory_current`; returns how many rows.
 ///
-/// Every column of the contract, of the rows of the newest (기준일, load instant), so a reload of
-/// a 기준일 outranks its earlier load (root ADR-0286 §3). No rows for a table with no snapshot.
+/// `compared_with` is the pass's relation: the table's head and the editions the pass added before
+/// (`silver_load_pass::PassRows::current`, root ADR-0631). Every column of the contract, of the rows
+/// of the newest (기준일, load instant), so a reload of a 기준일 outranks its earlier load (root
+/// ADR-0286 §3). No rows for a table with none.
 ///
 /// # Errors
 /// `DuckDB` fails the read.
 pub fn current(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
-    head: Option<i64>,
+    compared_with: &str,
 ) -> anyhow::Result<u64> {
     let columns = column_names(contract).join(", ");
     let connection = stage.connection();
-    let query = match head {
-        None => {
-            let typed = contract
-                .columns
-                .iter()
-                .map(|column| {
-                    let sql_type = match column.logical_type {
-                        "int" => "INTEGER",
-                        "long" => "BIGINT",
-                        "timestamp" => "TIMESTAMPTZ",
-                        _ => "VARCHAR",
-                    };
-                    format!("CAST(NULL AS {sql_type}) AS {}", column.name)
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("SELECT {typed} WHERE false")
-        }
-        Some(head) => {
-            let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name, head)?;
-            format!(
-                "WITH versions AS (SELECT {columns} FROM {source}), \
-                 newest AS (SELECT source_snapshot_id AS edition, ingested_at_utc AS loaded FROM versions \
-                            ORDER BY 1 DESC NULLS LAST, 2 DESC NULLS LAST LIMIT 1) \
-                 SELECT v.* FROM versions v, newest n \
-                 WHERE v.source_snapshot_id IS NOT DISTINCT FROM n.edition \
-                   AND v.ingested_at_utc IS NOT DISTINCT FROM n.loaded",
-                source = with_contract_columns(connection, contract, &pinned)?,
-            )
-        }
-    };
+    let query = format!(
+        "WITH versions AS (SELECT {columns} FROM {compared_with}), \
+         newest AS (SELECT source_snapshot_id AS edition, ingested_at_utc AS loaded FROM versions \
+                    ORDER BY 1 DESC NULLS LAST, 2 DESC NULLS LAST LIMIT 1) \
+         SELECT v.* FROM versions v, newest n \
+         WHERE v.source_snapshot_id IS NOT DISTINCT FROM n.edition \
+           AND v.ingested_at_utc IS NOT DISTINCT FROM n.loaded"
+    );
     connection
         .execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE factory_current AS {query}"

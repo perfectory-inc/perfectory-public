@@ -26,10 +26,8 @@ rules:
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/*_load/
         - /tools/semgrep/rules/one-commit-per-table-per-pass.rs
       exclude:
-        # Root PR-B (W121): the court auction, data.go.kr file data and registered factory loads.
+        # Root PR-B (W122 P2): the court auction load.
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/data_go_kr_file_data_silver_load.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/registered_factory_silver_load.rs
         # Root PR-B (W121): the legal-dong code tables, the pairing lane and the parcel registry.
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/legal_dong_code_snapshot_load.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/legal_dong_pairing_load.rs

@@ -85,6 +85,18 @@ fn an_object_is_compared_with_the_head_and_the_rows_the_objects_before_it_added(
     )?;
     let pass = PassRows::open(&stage, contract, Some("head_fixture"))?;
     assert_eq!(count(&stage, pass.current())?, 1);
+    // Read through (a stage of its own: a stage opens a table's pass once), the same head answers
+    // the same compare.
+    let other = tempfile::tempdir()?;
+    let reading = DuckDbParquetStage::open(other.path())?;
+    contract_table(
+        reading.connection(),
+        contract,
+        "head_fixture",
+        &attachments(&[(99_001, 1)]),
+    )?;
+    let read = PassRows::open_read(&reading, contract, "head_fixture")?;
+    assert_eq!(count(&reading, read.current())?, 1);
 
     object_rows(
         &stage,
