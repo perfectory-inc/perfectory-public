@@ -8,6 +8,11 @@
 //! and a later port of them to `DuckDB` SQL is a candidate, not part of this lane). A child sees no
 //! Pipes bootstrap: only this command reports to Dagster.
 //!
+//! Two lanes run it, each its steps (`STEPS` in the lane's contract environment): `pairing` (the
+//! pairing, the crosswalk and the pairing's steward lists) and `lineage` (the derive, the steward
+//! fold and the review queue, which read tables of later switches: the real transactions and the
+//! land transfer history). Each table has one writer lane (a lane's tables are its assets).
+//!
 //! Where AWS has no host file, the lane differs from the host:
 //! - the table to pair is the newest of `reference.legal_dong_code_snapshot`, paired every time the
 //!   lane starts (Dagster starts it when an input changed, instead of the host's owed-pairing file);
@@ -63,17 +68,25 @@ fn lane_env(name: &str) -> anyhow::Result<String> {
     required_env_value(&format!("{PREFIX}_{name}"))
 }
 
-/// One run: pair, derive, fold, queue.
+/// One run of the lane's steps: the pairing, or the lineage.
 ///
 /// # Errors
 /// A step fails, or a lineage group was refused (after every step, as on the host).
 pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let work = PathBuf::from(lane_env("OUTPUT_DIR")?);
+    match lane_env("STEPS")?.as_str() {
+        "pairing" => pairing(&work).await,
+        "lineage" => lineage(&work),
+        other => bail!("{PREFIX}_STEPS is {other:?}: neither pairing nor lineage"),
+    }
+}
+
+/// The pairing (`legal_dong_pair`), the crosswalk, and the steward lists the pairing writes.
+async fn pairing(work: &Path) -> anyhow::Result<()> {
     let rules = Rules {
         script: PathBuf::from(lane_env("PAIRING_RULES")?),
         contract: work.join("vworld-parcel-source-objects.json"),
     };
-    let deadline = lane_env("DERIVE_DEADLINE_MINUTES")?;
     let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let Some(snapshot_head) = main_head(&catalog, SNAPSHOT_TABLE).await? else {
         pipes::not_ready(SNAPSHOT_TABLE);
@@ -195,7 +208,44 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
             (REVIEW_CONFIRM, "true".into()),
         ],
     )?;
+    let contradicted = pairs["steward_contradicted_by_official"]
+        .as_object()
+        .map(|pairs| pairs.keys().cloned().collect::<Vec<_>>())
+        .unwrap_or_default();
+    let summary = json!({
+        "legal_dong_snapshot": {"date": date, "record": record},
+        "official_history": official,
+        "pairing": {
+            "appended": appended,
+            "superseded_pairs": pairs["superseded_pairs"].as_array().map_or(0, Vec::len),
+            "steward_contradicted_by_official": contradicted,
+            "steward_decisions": pairs["steward_decisions"],
+        },
+        "crosswalk": crosswalk,
+    });
+    println!("lineage-stewardship-summary-json {summary}");
+    let wrote = appended["steward_rows_appended"] == true
+        || appended["changes_appended"] == true
+        || crosswalk["appended"] == true;
+    let word = if wrote { "changed" } else { "unchanged" };
+    if contradicted.is_empty() {
+        pipes::outcome(word, Some(&summary));
+    } else {
+        pipes::outcome_warned(
+            word,
+            Some(&summary),
+            Some(&format!(
+                "the official record contradicts the steward pairs of {}",
+                contradicted.join(", ")
+            )),
+        );
+    }
+    Ok(())
+}
 
+/// The lineage: the derive, the steward fold, the review queue.
+fn lineage(work: &Path) -> anyhow::Result<()> {
+    let deadline = lane_env("DERIVE_DEADLINE_MINUTES")?;
     // The lineage derive (root ADR-0113 §1): each group the lineage does not hold yet, within the
     // deadline; the groups left are the next run's.
     let derive_summary = work.join("derive-summary.json");
@@ -279,20 +329,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         }
     }
 
-    let contradicted = pairs["steward_contradicted_by_official"]
-        .as_object()
-        .map(|pairs| pairs.keys().cloned().collect::<Vec<_>>())
-        .unwrap_or_default();
     let summary = json!({
-        "legal_dong_snapshot": {"date": date, "record": record},
-        "official_history": official,
-        "pairing": {
-            "appended": appended,
-            "superseded_pairs": pairs["superseded_pairs"].as_array().map_or(0, Vec::len),
-            "steward_contradicted_by_official": contradicted,
-            "steward_decisions": pairs["steward_decisions"],
-        },
-        "crosswalk": crosswalk,
         "derive": {"derived": derived, "deferred": derive["deferred"], "refused": refused,
                    "waiting": derive.get("waiting")},
         "folded": folded,
@@ -309,25 +346,8 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         // the derive's `parcel-lineage-refused` lines above.
         bail!("{refused} lineage group(s) refused: the code change table does not pair their 동 codes");
     }
-    let wrote = appended["steward_rows_appended"] == true
-        || appended["changes_appended"] == true
-        || crosswalk["appended"] == true
-        || derived != 0
-        || folded != 0
-        || queue_loaded;
-    let word = if wrote { "changed" } else { "unchanged" };
-    if contradicted.is_empty() {
-        pipes::outcome(word, Some(&summary));
-    } else {
-        pipes::outcome_warned(
-            word,
-            Some(&summary),
-            Some(&format!(
-                "the official record contradicts the steward pairs of {}",
-                contradicted.join(", ")
-            )),
-        );
-    }
+    let wrote = derived != 0 || folded != 0 || queue_loaded;
+    pipes::outcome(if wrote { "changed" } else { "unchanged" }, Some(&summary));
     Ok(())
 }
 
