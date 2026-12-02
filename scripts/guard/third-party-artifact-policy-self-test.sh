@@ -29,6 +29,7 @@ git init -q --initial-branch=main "$attribute_root"
 for text_artifact in \
   .gitattributes \
   THIRD_PARTY_NOTICES.md \
+  LICENSES/Apache-2.0.txt \
   LICENSES/OFL-1.1.txt \
   products/gongzzang/apps/web/public/fonts/LICENSE-PRETENDARD.txt \
   products/gongzzang/apps/web/public/fonts/pretendardvariable-dynamic-subset.css \
@@ -70,7 +71,7 @@ mkdir -p \
 cp -- "$validator" "$fixture_root/scripts/github/validate-legal-publication.sh"
 cp -- "$helper" "$fixture_root/scripts/github/github-policy-json.py"
 cp -- .gitattributes LICENSE REUSE.toml THIRD_PARTY_NOTICES.md "$fixture_root/"
-cp -- LICENSES/LicenseRef-Proprietary.txt LICENSES/OFL-1.1.txt \
+cp -- LICENSES/LicenseRef-Proprietary.txt LICENSES/Apache-2.0.txt LICENSES/OFL-1.1.txt \
   "$fixture_root/LICENSES/"
 for artifact in \
   LICENSE-PRETENDARD.txt \
@@ -90,8 +91,9 @@ cat >"$fixture_root/tools/github/third-party-artifact-policy.json" <<'JSON'
   "version": 1,
   "artifacts": {
     ".gitattributes": "12f83490d9118abfea02bc0f591ba8049bf52b3567989e076e28e0f601a891ad",
+    "LICENSES/Apache-2.0.txt": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
     "LICENSES/OFL-1.1.txt": "85fce85e25260b03777bf10373d3bd9363b9da96d9e0ca86a280dd37ed7667a0",
-    "THIRD_PARTY_NOTICES.md": "40fc0d6d731a98ba7e0ff8d81d8480c18d9105a36869fdf96ac8285a09d0b298",
+    "THIRD_PARTY_NOTICES.md": "bc864956a3b8458e558a086be251257fecbaf07b1de7443e3f8328d3b4f3abcc",
     "products/gongzzang/apps/web/public/fonts/LICENSE-PRETENDARD.txt": "85fce85e25260b03777bf10373d3bd9363b9da96d9e0ca86a280dd37ed7667a0",
     "products/gongzzang/apps/web/public/fonts/pretendard-v1.3.9.sha256": "7f5bcd2f7cc28bbaaae586db37f07691094048a09fc25167dfd02a88bec863de",
     "products/gongzzang/apps/web/public/fonts/pretendardvariable-dynamic-subset.css": "bdb7c52485b4bb6a737c931be9aa26604e3513abca57c6d9c12eae739e02a4e6"

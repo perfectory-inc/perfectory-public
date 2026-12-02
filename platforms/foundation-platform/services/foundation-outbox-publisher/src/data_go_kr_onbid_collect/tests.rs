@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, io::Read as _, time::Duration};
+use std::{collections::BTreeSet, io::Read as _};
 
 use chrono::{DateTime, Utc};
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
@@ -13,7 +13,7 @@ use super::{
     Api, Coverage, Fetcher, ItemKey, ItemMark, LineOutcome, Listed, MediaRef, State, MEDIA_FIELDS,
     PREFIX,
 };
-use crate::provider_request_spacing::ProviderRequestSpacing;
+use outbound_http_infrastructure::SlowDown;
 
 // Synthetic only: no real item numbers, PNUs or addresses (public repository).
 const KEY: &str = "synthetic-service-key-never-stored";
@@ -47,29 +47,65 @@ fn key(cltr: &str, condition: i64) -> ItemKey {
 }
 
 #[test]
-fn every_api_stays_within_its_share_of_the_gateway_limit_and_requests_are_spaced(
-) -> anyhow::Result<()> {
+fn the_contract_states_no_spacing_and_no_bound_of_our_own() -> anyhow::Result<()> {
     let contract = source_contract()?;
-    for api in Api::ALL {
-        let limit = contract.daily_limit(api)?;
-        // The gateway's measured limit is 100,000 per API per day and the key has another user.
-        assert!(limit > 0 && limit <= 100_000 / 5, "{}: {limit}", api.name());
+    // Root ADR-0629: each API's rate follows the provider's answers and its whole quota is ours.
+    let raw: Value = serde_json::from_str(super::CONTRACT_JSON)?;
+    for key in ["request_spacing_ms", "daily_call_limit_per_api"] {
+        assert!(raw.get(key).is_none(), "{key} is back in the contract");
     }
-    assert!(contract.request_spacing_ms >= 100);
     assert!(
         contract.base_url.starts_with("https://"),
         "plain HTTP times out"
     );
-    // The full item pass must fit its own daily limit at the contract's interval.
-    let passes_per_day = 24 / contract.item_list.every_hours;
-    let calls_per_pass =
-        contract.property_codes().len() * contract.item_list.private_contract_flags.len();
-    assert!(
-        u64::try_from(passes_per_day)? * u64::try_from(calls_per_pass)?
-            <= u64::from(contract.daily_limit(Api::ItemList)?),
-        "the empty-answer floor of item passes alone exceeds the limit"
-    );
     assert!(!super::CONTRACT_JSON.contains("serviceKey="));
+    Ok(())
+}
+
+#[test]
+fn the_gateway_s_volume_answers_slow_down_or_stop_for_the_day() -> anyhow::Result<()> {
+    let per_second = json!({"header": {"resultCode": "23", "resultMsg": "LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR"}}).to_string();
+    assert_eq!(
+        super::gateway_throttle(200, None, &per_second),
+        Some(SlowDown::ProviderCode("23".to_owned()))
+    );
+    let timeout = json!({"response": {"header": {"resultCode": "05"}}}).to_string();
+    assert_eq!(
+        super::gateway_throttle(200, None, &timeout),
+        Some(SlowDown::ProviderCode("05".to_owned()))
+    );
+    assert_eq!(
+        super::gateway_throttle(503, None, ""),
+        Some(SlowDown::ServiceUnavailable)
+    );
+    // HTTP 429 is the day's quota unless the rate-limit fields say calls are left.
+    assert_eq!(
+        super::gateway_throttle(429, None, "API token quota exceeded"),
+        None
+    );
+    assert_eq!(super::gateway_throttle(429, Some(0), ""), None);
+    assert_eq!(
+        super::gateway_throttle(429, Some(120), ""),
+        Some(SlowDown::TooManyRequests)
+    );
+    let quota_xml = "<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR</returnAuthMsg><returnReasonCode>22</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>";
+    assert_eq!(super::gateway_throttle(200, None, quota_xml), None);
+    let quota_named_only = "<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR</returnAuthMsg></cmmMsgHeader></OpenAPI_ServiceResponse>";
+    assert_eq!(
+        super::gateway_throttle(200, None, quota_named_only),
+        Some(SlowDown::ProviderCode("23".to_owned()))
+    );
+    // Data is never read as the gateway's code: a 00 answer whose rows hold an error name is rows.
+    let rows_naming_codes = json!({"header": {"resultCode": "00"}, "body": {"items": {"item": [{"cltrNm": "LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR"}]}, "totalCount": 1}}).to_string();
+    assert_eq!(super::gateway_throttle(200, None, &rows_naming_codes), None);
+    assert!(matches!(
+        read_answer(&source_contract()?.result_codes, 200, &rows_naming_codes),
+        Ok(Answer::Rows { .. })
+    ));
+    // A blocked address (29) is neither: it fails the run, it never slows down to try again later.
+    let blocked = json!({"header": {"resultCode": "29", "resultMsg": "BLACKLIST_IP_ACCESS_ERROR"}})
+        .to_string();
+    assert_eq!(super::gateway_throttle(200, None, &blocked), None);
     Ok(())
 }
 
@@ -101,6 +137,13 @@ fn an_answer_is_rows_empty_quota_or_refused() -> anyhow::Result<()> {
         read_answer(&contract.result_codes, 429, "API token quota exceeded")?,
         Answer::QuotaRefused
     );
+    let quota = json!({"header": {"resultCode": "22", "resultMsg": "LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR"}});
+    assert_eq!(
+        read_answer(&contract.result_codes, 200, &quota.to_string())?,
+        Answer::QuotaRefused
+    );
+    let blocked = json!({"header": {"resultCode": "29", "resultMsg": "BLACKLIST_IP_ACCESS_ERROR"}});
+    assert!(read_answer(&contract.result_codes, 200, &blocked.to_string()).is_err());
     // A missing parameter, an unregistered key (XML) and a server error must never read as "no items".
     let missing = json!({"result": {"resultCode": "11", "resultMsg": "NO_MANDATORY_REQUEST_PARAMETERS_ERROR"}});
     assert!(read_answer(&contract.result_codes, 200, &missing.to_string()).is_err());
@@ -186,10 +229,6 @@ async fn provider(items_first: &[Value]) -> anyhow::Result<MockServer> {
     Ok(server)
 }
 
-fn spacing() -> anyhow::Result<ProviderRequestSpacing> {
-    ProviderRequestSpacing::try_new(Duration::from_millis(1))
-}
-
 #[tokio::test]
 async fn a_round_that_leaves_the_list_gets_its_result_asked_once() -> anyhow::Result<()> {
     let contract = source_contract()?;
@@ -197,7 +236,7 @@ async fn a_round_that_leaves_the_list_gets_its_result_asked_once() -> anyhow::Re
 
     let first_run = at("2099-01-01T00:00:00Z");
     let server = provider(&[item("A-1", 1), item("A-2", 2)]).await?;
-    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY, spacing()?)?;
+    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
     let report = collect(&contract, &mut fetcher, &mut state, first_run).await?;
     assert!(report.item_pass_complete);
     assert_eq!(report.open_items, Some(2));
@@ -232,7 +271,7 @@ async fn a_round_that_leaves_the_list_gets_its_result_asked_once() -> anyhow::Re
     let later = at("2099-01-01T03:00:00Z");
     assert!(item_pass_due(&contract, &state, later));
     let server = provider(&[item("A-2", 2)]).await?;
-    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY, spacing()?)?;
+    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
     let report = collect(&contract, &mut fetcher, &mut state, later).await?;
     assert_eq!(report.closed_items, 1);
     assert_eq!(report.results_received, 1);
@@ -300,7 +339,7 @@ async fn an_open_item_is_detailed_until_its_media_landed_and_again_when_the_prov
 
     let mut state = State::default();
     let first = at("2099-01-01T00:00:00Z");
-    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY, spacing()?)?;
+    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
     let report = collect(&contract, &mut fetcher, &mut state, first).await?;
     assert_eq!(report.details_received, 1);
     assert_eq!(report.details_owed, 0);
@@ -325,7 +364,7 @@ async fn an_open_item_is_detailed_until_its_media_landed_and_again_when_the_prov
         settle_details(&mut state, &report.fetched, &[LineOutcome::default()]),
         0
     );
-    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY, spacing()?)?;
+    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
     let report = collect(
         &contract,
         &mut fetcher,
@@ -342,7 +381,7 @@ async fn an_open_item_is_detailed_until_its_media_landed_and_again_when_the_prov
 
     // Three hours later the item list is due again with the same row: detail is not re-asked.
     let later = at("2099-01-01T03:00:00Z");
-    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY, spacing()?)?;
+    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
     let report = collect(&contract, &mut fetcher, &mut state, later).await?;
     assert!(report.item_pass_complete);
     assert_eq!(report.details_received, 0);
@@ -352,7 +391,7 @@ async fn an_open_item_is_detailed_until_its_media_landed_and_again_when_the_prov
     let mut status_only = listed_item("A-1", 1, "20990101090000", "209901101000");
     status_only["pbctStatCd"] = json!("0002");
     let server = detail_provider(&[status_only]).await?;
-    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY, spacing()?)?;
+    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
     let report = collect(
         &contract,
         &mut fetcher,
@@ -363,7 +402,7 @@ async fn an_open_item_is_detailed_until_its_media_landed_and_again_when_the_prov
     assert_eq!(report.details_received, 0);
     let server =
         detail_provider(&[listed_item("A-1", 1, "20990101150000", "209901101000")]).await?;
-    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY, spacing()?)?;
+    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
     let report = collect(
         &contract,
         &mut fetcher,
@@ -447,7 +486,7 @@ async fn bid_info_is_asked_once_per_item_and_announcement_details_once_per_annou
         .await;
 
     let mut state = State::default();
-    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY, spacing()?)?;
+    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
     let report = collect(
         &contract,
         &mut fetcher,
@@ -474,7 +513,7 @@ async fn bid_info_is_asked_once_per_item_and_announcement_details_once_per_annou
     );
 
     // An hour later nothing changed: neither is asked again.
-    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY, spacing()?)?;
+    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
     let report = collect(
         &contract,
         &mut fetcher,
@@ -832,17 +871,96 @@ async fn a_spent_budget_stops_the_api_and_leaves_the_pass_incomplete() -> anyhow
     let now = at("2099-01-01T00:00:00Z");
     let mut state = State::default();
     state.roll_budget(now);
-    state
-        .budget
-        .calls
-        .insert("item_list".to_owned(), contract.daily_limit(Api::ItemList)?);
+    state.budget.quota_refused.insert("item_list".to_owned());
     let server = provider(&[item("A-1", 1)]).await?;
-    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY, spacing()?)?;
+    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
     let report = collect(&contract, &mut fetcher, &mut state, now).await?;
     assert!(report.item_pass_attempted && !report.item_pass_complete);
     assert!(report.stopped_by_budget.contains(&"item_list".to_owned()));
     assert!(state.open_items.is_none() && state.last_complete_item_pass_utc.is_none());
     assert!(!fetcher.lines.contains_key(&Api::ItemList));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_per_second_answer_slows_the_api_and_the_request_is_asked_again() -> anyhow::Result<()> {
+    let contract = source_contract()?;
+    let now = at("2099-01-01T00:00:00Z");
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"header": {"resultCode": "23", "resultMsg": "LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR"}})))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("X-RateLimit-Limit", "100000")
+                .insert_header("X-RateLimit-Remaining", "99998")
+                .set_body_json(rows(&[item("A-1", 1)])),
+        )
+        .with_priority(2)
+        .mount(&server)
+        .await;
+    let mut state = State::default();
+    state.roll_budget(now);
+    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
+    let params = [
+        ("cltrMngNo", "A-1".to_owned()),
+        ("pbctCdtnNo", "1".to_owned()),
+    ];
+    let sent = fetcher
+        .send(&mut state, Api::ItemDetail, &params, now)
+        .await?;
+    assert!(matches!(sent, super::Sent::Answer(Answer::Rows { .. })));
+    assert_eq!(state.budget.calls.get("item_detail").copied(), Some(2));
+    assert!(!state.budget.quota_refused.contains("item_detail"));
+    // Only the answer that was data is a Bronze line; the slow-down is in the run's evidence.
+    assert_eq!(fetcher.lines.get(&Api::ItemDetail).map(Vec::len), Some(1));
+    let evidence = fetcher.rate_evidence();
+    assert_eq!(evidence.len(), 1);
+    assert_eq!(evidence[0].throttles, 1);
+    assert_eq!(
+        evidence[0].slow_downs_by_reason.get("provider_code_23"),
+        Some(&1)
+    );
+    assert_eq!(
+        evidence[0].quota.and_then(|quota| quota.limit),
+        Some(100_000)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_answer_with_no_calls_left_stops_the_api_for_the_day() -> anyhow::Result<()> {
+    let contract = source_contract()?;
+    let now = at("2099-01-01T00:00:00Z");
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("X-RateLimit-Remaining", "0")
+                .set_body_json(rows(&[item("A-1", 1)])),
+        )
+        .mount(&server)
+        .await;
+    let mut state = State::default();
+    state.roll_budget(now);
+    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
+    let params = [
+        ("cltrMngNo", "A-1".to_owned()),
+        ("pbctCdtnNo", "1".to_owned()),
+    ];
+    let first = fetcher
+        .send(&mut state, Api::ItemDetail, &params, now)
+        .await?;
+    assert!(matches!(first, super::Sent::Answer(Answer::Rows { .. })));
+    let second = fetcher
+        .send(&mut state, Api::ItemDetail, &params, now)
+        .await?;
+    assert!(matches!(second, super::Sent::OverBudget));
+    assert_eq!(state.budget.calls.get("item_detail").copied(), Some(1));
     Ok(())
 }
 
@@ -863,7 +981,7 @@ async fn the_gateway_quota_answer_waits_for_tomorrow_and_a_refusal_fails_the_run
         .mount(&server)
         .await;
     let mut state = State::default();
-    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY, spacing()?)?;
+    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
     collect(&contract, &mut fetcher, &mut state, now).await?;
     assert!(state.budget.quota_refused.contains("announcement_list"));
     assert_eq!(
@@ -876,7 +994,7 @@ async fn the_gateway_quota_answer_waits_for_tomorrow_and_a_refusal_fails_the_run
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"result": {"resultCode": "30", "resultMsg": "SERVICE_KEY_IS_NOT_REGISTERED_ERROR"}})))
         .mount(&refusing)
         .await;
-    let mut fetcher = Fetcher::new(&contract, &refusing.uri(), KEY, spacing()?)?;
+    let mut fetcher = Fetcher::new(&contract, &refusing.uri(), KEY)?;
     let error = collect(&contract, &mut fetcher, &mut State::default(), now)
         .await
         .err()

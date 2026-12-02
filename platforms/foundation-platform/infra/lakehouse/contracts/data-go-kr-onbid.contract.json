@@ -4,27 +4,16 @@
   "beat": {
     "cron": "10 15 * * *",
     "timezone": "UTC",
-    "reason": "Once a day like every collector (owner decision 2026-11-27, after the check the owner asked for on 2026-11-26), at 00:10 KST, just after the KST day the call budget counts (daily_call_limit_per_api). The owner accepts the rounds a daily read never sees: a round leaves the item list when its bidding ends and a round the list never showed is never asked at item_bid_result, so a round listed under a day is lost for good. Measured in Silver 2026-11-27 (rounds first listed 11-10..11-26 that had ended): 12 of 2,227 rounds (0.54 %) were listed under 24 h, 9 under 12 h; median 167.7 h. The bid results of the rounds it does see are not lost: a closed round is asked after it closes (pending_results). On the host the job ran hourly with a full list pass every 3 hours (item_list.every_hours). One daily run does what 24 hourly runs did: every per-run limit is 24 times its hourly size, never above the API's or the media's daily limit, and the media time budgets are 24 times theirs; request spacing and the daily limits are unchanged."
+    "reason": "Once a day like every collector (owner decision 2026-11-27, after the check the owner asked for on 2026-11-26), at 00:10 KST, just after the KST day the provider's quota counts. The owner accepts the rounds a daily read never sees: a round leaves the item list when its bidding ends and a round the list never showed is never asked at item_bid_result, so a round listed under a day is lost for good. Measured in Silver 2026-11-27 (rounds first listed 11-10..11-26 that had ended): 12 of 2,227 rounds (0.54 %) were listed under 24 h, 9 under 12 h; median 167.7 h. The bid results of the rounds it does see are not lost: a closed round is asked after it closes (pending_results). On the host the job ran hourly with a full list pass every 3 hours (item_list.every_hours). One daily run does what 24 hourly runs did: every per-run limit is 24 times its hourly size, never above the media's daily limit, and the media time budgets are 24 times theirs. Since root ADR-0629 (owner 2026-12-02) no API has a bound of our own: the provider's quota answer stops it for the KST day."
   },
   "base_url": "https://apis.data.go.kr/B010003",
   "user_agent": "foundation-platform-onbid-collector/1 (+root ADR-0280)",
-  "request_spacing_ms": 500,
   "request_timeout_seconds": 60,
   "result_type": "json",
   "result_codes": {
     "$comment": "header.resultCode (or result.resultCode on an error body). 00 is rows; 03 (NODATA_ERROR) is a valid empty answer for a combination with no open items. Any other code refuses the run: a key, quota or parameter problem must not read as 'no items'.",
     "ok": "00",
     "no_data": "03"
-  },
-  "daily_call_limit_per_api": {
-    "$comment": "Our own daily bound per API (KST day). Measured 2026-10-19: the gateway answers every one of the four list/result APIs with X-RateLimit-Limit 100000 (the key is an operating account) and the remaining count showed another user of the same key, so we take at most a fifth of it. The collector stops an API before it would pass this bound and records the stop; it never spreads one API's calls over another's quota. item_detail (getRlstDtlInf2, ADR-0296 §1) is the same gateway and key, bounded the same way until its own volume is measured. Who the other user is (root ADR-0339 §3, checked 2026-10-29): on this server only foundation-onbid-collect.service is given the key (config/runtime-secrets.contract.json), and the other data.go.kr collectors in the tree call other APIs, whose quotas are their own per API, so the other user of the Onbid APIs is outside this platform (another application on the same data.go.kr account); it cannot be measured here because the gateway's X-RateLimit-Remaining is not recorded. The bound stays a fifth: since root ADR-0339 the heaviest API (item_detail) needs about 8,700 calls once and about 350 a day after (measured 10-20..28: ~200 new items and ~150 items with a new modify stamp a day; at most ~750), so no API is near it. The item list's interval (item_list.every_hours) is set by storage cost, not by this bound.",
-    "item_list": 20000,
-    "announcement_list": 20000,
-    "announcement_bid_result_list": 20000,
-    "item_bid_result": 20000,
-    "item_detail": 20000,
-    "item_bid_info": 20000,
-    "announcement_detail": 20000
   },
   "property_division_codes": {
     "$comment": "prptDivCd, a mandatory parameter of every list API (the provider's own meanings, swagger 2026-03-20). Every code is asked: a code with no open items costs one call and answers 03.",
@@ -71,11 +60,11 @@
     "every_hours": 1
   },
   "item_bid_result": {
-    "$comment": "물건 입찰결과상세 (data.go.kr 15157254), one call per closed item condition, oldest first; the rest wait for the next run. A 03 answer is recorded as asked (the provider has no result yet) and asked again after retry_after_hours, at most max_asks times. per_run_limit: 한 run 당 입찰결과 ask 상한 — daily_call_limit 만으론 한 run 이 하루치(2만)를 다 돌 수 있어, 밀린 백로그가 크면(2026-10-26 사고: ~7,600건) 한 run 이 request_spacing×수천 = 작업 시간제한을 초과해 죽고 커밋을 못 한다. 백로그는 여러 run 에 나눠 뺀다. 실측 후 상향.",
+    "$comment": "물건 입찰결과상세 (data.go.kr 15157254), one call per closed item condition, oldest first; the rest wait for the next run. A 03 answer is recorded as asked (the provider has no result yet) and asked again after retry_after_hours, at most max_asks times. per_run_limit: 한 run 당 입찰결과 ask 상한 — 밀린 백로그가 크면(2026-10-26 사고: ~7,600건 × 0.5 초 고정 간격) 한 run 이 작업 시간제한을 넘겨 죽고 커밋을 못 한다. 백로그는 여러 run 에 나눠 뺀다. 24 × 1,000(시간마다 돌던 크기); 우리 몫 2만(게이트웨이 한도의 1/5)이 이 값을 막던 것은 루트 ADR-0629 에서 없어졌다(사장 2026-12-02, 할당량 전부).",
     "dataset_slug": "onbid_item_bid_result",
     "operation": "getCltrBidRsltDtl2",
     "path": "/OnbidCltrBidRsltDtlSrvc2/getCltrBidRsltDtl2",
-    "per_run_limit": 20000,
+    "per_run_limit": 24000,
     "retry_after_hours": 24,
     "max_asks": 3,
     "every_hours": 1

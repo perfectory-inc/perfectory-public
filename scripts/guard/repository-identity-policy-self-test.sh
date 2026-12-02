@@ -190,6 +190,7 @@ cp -- \
   "$exploit_root/"
 cp -- \
   "$control_root/LICENSES/LicenseRef-Proprietary.txt" \
+  "$control_root/LICENSES/Apache-2.0.txt" \
   "$control_root/LICENSES/OFL-1.1.txt" \
   "$exploit_root/LICENSES/"
 cp -- \

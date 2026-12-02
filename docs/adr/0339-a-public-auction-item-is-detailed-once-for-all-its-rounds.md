@@ -135,3 +135,7 @@ Silver·Gold 는 바꿀 것이 없다(코드로 확인): 수집기는 완료 여
 `onbid_media.rs`(상한이 중간에 끝난 run 이 모든 물건의 사진을 어느 감정평가서보다 먼저 저장하고, 감정평가서를 못 받은 물건의
 줄도 사진은 `sha256` 을 가진다), `data_go_kr_onbid_collect/tests.rs`(감정평가서만 남은 물건은 사진이 없는 물건 뒤·다이제스트가
 바뀌면 앞으로·완료되면 지운다), `test_data_go_kr_onbid.py`(그런 줄의 사진이 Silver 행이 된다).
+
+---
+
+2026-12-02 개정: §6(API 하루 상한 1/5)은 [ADR-0629](./0629-a-collector-asks-each-provider-api-at-an-adaptive-rate-set-by-the-provider-s-answers-never-a-fixed-spacing-and-uses-the-provider-s-whole-quota.md) 가 고쳤다 — 공매 API 의 하루 경계는 원천의 할당량 답이다(사장 2026-12-02 "같은열쇠를 쓰는 다른이용자는 고려할 필요 없어"). 위 '사장 단계'의 전용 계정은 더 필요하지 않다.

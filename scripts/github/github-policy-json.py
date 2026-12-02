@@ -16,6 +16,7 @@ from typing import Any
 
 THIRD_PARTY_ARTIFACT_PATHS = {
     ".gitattributes",
+    "LICENSES/Apache-2.0.txt",
     "LICENSES/OFL-1.1.txt",
     "THIRD_PARTY_NOTICES.md",
     "products/gongzzang/apps/web/public/fonts/LICENSE-PRETENDARD.txt",
@@ -374,6 +375,15 @@ LIABILITY ARISING FROM OR RELATED TO THE SOFTWARE OR ITS USE.
         "SPDX-FileCopyrightText": "2021 Kil Hyung-jin",
         "SPDX-License-Identifier": "OFL-1.1",
     }
+    # Root ADR-0629: one source file vendored from aws-smithy-runtime 1.16.2.
+    expected_vendored_rate_limiter_annotation = {
+        "path": [
+            "platforms/foundation-platform/crates/technical/outbound-http-infrastructure/src/provider_rate/client_rate_limiter.rs",
+        ],
+        "precedence": "override",
+        "SPDX-FileCopyrightText": "Amazon.com, Inc. or its affiliates",
+        "SPDX-License-Identifier": "Apache-2.0",
+    }
     if set(reuse) != {"version", "annotations"} \
             or type(reuse.get("version")) is not int \
             or reuse["version"] != 1:
@@ -381,6 +391,7 @@ LIABILITY ARISING FROM OR RELATED TO THE SOFTWARE OR ITS USE.
     if reuse["annotations"] != [
         expected_root_annotation,
         expected_pretendard_annotation,
+        expected_vendored_rate_limiter_annotation,
     ]:
         raise ValueError("REUSE.toml legal annotation allowlist drift")
 

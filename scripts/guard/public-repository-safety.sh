@@ -259,6 +259,7 @@ for required in \
   .gitattributes \
   LICENSE \
   LICENSES/LicenseRef-Proprietary.txt \
+  LICENSES/Apache-2.0.txt \
   LICENSES/OFL-1.1.txt \
   REUSE.toml \
   THIRD_PARTY_NOTICES.md \
@@ -278,6 +279,7 @@ env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE \
 for exact_hashed_text in \
   .gitattributes \
   THIRD_PARTY_NOTICES.md \
+  LICENSES/Apache-2.0.txt \
   LICENSES/OFL-1.1.txt \
   products/gongzzang/apps/web/public/fonts/LICENSE-PRETENDARD.txt \
   products/gongzzang/apps/web/public/fonts/pretendardvariable-dynamic-subset.css \

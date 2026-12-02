@@ -1,0 +1,343 @@
+//! One provider API's adaptive send rate: the AWS SDK's adaptive retry mode (root ADR-0629).
+//!
+//! No collector waits a fixed spacing. Each provider API (one quota, one `ProviderRate`) sends as
+//! fast as its answers come back until the provider says to slow down: a throttling answer, a
+//! timeout or a lost connection. Then the AWS client rate limiter (a token bucket whose rate follows
+//! CUBIC, cut to 0.7 of the measured send rate on each throttle and grown back by the cube of the
+//! time since; [`client_rate_limiter`]) paces every later request of that API, and a `Retry-After`
+//! holds the API until it has passed. As in AWS Retry Behavior 2.1, every attempt takes one send
+//! token and every answer updates the rate.
+//!
+//! The only per-provider numbers are the provider's own: its quota answers and the rate-limit fields
+//! it sends (`X-RateLimit-Limit` / `-Remaining`, and the `RateLimit` fields of
+//! draft-ietf-httpapi-ratelimit-headers), recorded here so a run's evidence states them.
+
+pub mod client_rate_limiter;
+
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use reqwest::header::HeaderMap;
+use serde::Serialize;
+use tokio::time::Instant;
+
+use client_rate_limiter::{ClientRateLimiter, RequestReason};
+
+/// Slow-downs kept with their time in the evidence; every one is counted by reason regardless.
+const SLOW_DOWNS_KEPT: usize = 100;
+
+/// About 30 years: the hold a `Retry-After` too large for the clock becomes (tokio's far future).
+const FAR_FUTURE: Duration = Duration::from_hours(24 * 365 * 30);
+
+/// Why an answer lowered the rate.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(tag = "reason", content = "code", rename_all = "snake_case")]
+pub enum SlowDown {
+    /// HTTP 429 that is not the day's quota.
+    TooManyRequests,
+    /// HTTP 503.
+    ServiceUnavailable,
+    /// HTTP 504, or a gateway's own timeout answer.
+    GatewayTimeout,
+    /// A provider's own throttling code in a body (data.go.kr `23`, say).
+    ProviderCode(String),
+    /// The request timed out on our side.
+    Timeout,
+    /// The connection failed, was reset or closed mid-answer.
+    ConnectionLost,
+}
+
+impl SlowDown {
+    /// The slow-down an HTTP status names, if any.
+    #[must_use]
+    pub const fn of_status(status: reqwest::StatusCode) -> Option<Self> {
+        match status.as_u16() {
+            429 => Some(Self::TooManyRequests),
+            503 => Some(Self::ServiceUnavailable),
+            504 => Some(Self::GatewayTimeout),
+            _ => None,
+        }
+    }
+
+    /// The slow-down a transport failure names, if any: a timeout, or a connection that failed,
+    /// was reset or closed before the answer ended.
+    #[must_use]
+    pub fn of_transport(error: &reqwest::Error) -> Option<Self> {
+        if error.is_timeout() {
+            return Some(Self::Timeout);
+        }
+        if error.is_connect() || error.is_body() || error.is_request() {
+            return Some(Self::ConnectionLost);
+        }
+        None
+    }
+
+    fn label(&self) -> String {
+        match self {
+            Self::TooManyRequests => "too_many_requests".to_owned(),
+            Self::ServiceUnavailable => "service_unavailable".to_owned(),
+            Self::GatewayTimeout => "gateway_timeout".to_owned(),
+            Self::ProviderCode(code) => format!("provider_code_{code}"),
+            Self::Timeout => "timeout".to_owned(),
+            Self::ConnectionLost => "connection_lost".to_owned(),
+        }
+    }
+}
+
+/// The provider's own rate-limit fields on its latest answer.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+pub struct QuotaFields {
+    /// `X-RateLimit-Limit` or `RateLimit-Limit`: the quota of the window.
+    pub limit: Option<u64>,
+    /// `X-RateLimit-Remaining`, `RateLimit-Remaining` or the `r` of a `RateLimit` field.
+    pub remaining: Option<u64>,
+}
+
+impl QuotaFields {
+    /// Reads the rate-limit fields of an answer; `None` when it carries none.
+    #[must_use]
+    pub fn of(headers: &HeaderMap) -> Option<Self> {
+        let number = |names: &[&str]| {
+            names
+                .iter()
+                .find_map(|name| headers.get(*name)?.to_str().ok().and_then(leading_number))
+        };
+        let fields = Self {
+            limit: number(&["x-ratelimit-limit", "ratelimit-limit"]),
+            remaining: number(&["x-ratelimit-remaining", "ratelimit-remaining"]).or_else(|| {
+                headers
+                    .get("ratelimit")?
+                    .to_str()
+                    .ok()?
+                    .split(';')
+                    .find_map(|param| param.trim().strip_prefix("r="))
+                    .and_then(leading_number)
+            }),
+        };
+        (fields.limit.is_some() || fields.remaining.is_some()).then_some(fields)
+    }
+}
+
+fn leading_number(value: &str) -> Option<u64> {
+    let digits: String = value
+        .trim()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().ok()
+}
+
+/// One slow-down, as the evidence keeps it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SlowDownRecord {
+    /// Seconds since the API's first request.
+    pub at_seconds: f64,
+    /// What the provider answered.
+    #[serde(flatten)]
+    pub slow_down: SlowDown,
+    /// The bucket's rate before (`None`: not limited yet, the answers alone set the pace).
+    pub rate_before: Option<f64>,
+    /// The bucket's rate after, requests a second.
+    pub rate_after: Option<f64>,
+    /// The provider's `Retry-After`, seconds.
+    pub retry_after_seconds: Option<f64>,
+}
+
+/// What one API's asking came to in one run.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct RateEvidence {
+    /// The API.
+    pub api: String,
+    /// Requests sent, every retry counted.
+    pub requests: u64,
+    /// Answers that lowered the rate.
+    pub throttles: u64,
+    /// Seconds from the first request to the last answer.
+    pub active_seconds: f64,
+    /// `requests / active_seconds`.
+    pub achieved_per_second: f64,
+    /// Seconds spent waiting on the limiter or a `Retry-After`.
+    pub waited_seconds: f64,
+    /// The bucket's rate at the end; `None` when no throttle ever limited the API.
+    pub limited_to_per_second: Option<f64>,
+    /// Every slow-down counted by reason.
+    pub slow_downs_by_reason: BTreeMap<String, u64>,
+    /// The first slow-downs, with their time and rates.
+    pub slow_downs: Vec<SlowDownRecord>,
+    /// The provider's rate-limit fields on its latest answer that had them.
+    pub quota: Option<QuotaFields>,
+}
+
+#[derive(Debug, Default)]
+struct Tally {
+    requests: u64,
+    throttles: u64,
+    first_request: Option<Instant>,
+    last_answer: Option<Instant>,
+    waited: Duration,
+    not_before: Option<Instant>,
+    by_reason: BTreeMap<String, u64>,
+    slow_downs: Vec<SlowDownRecord>,
+    quota: Option<QuotaFields>,
+}
+
+/// One provider API's adaptive rate. Shared by every task that asks that API.
+#[derive(Debug)]
+pub struct ProviderRate {
+    api: String,
+    origin: Instant,
+    limiter: ClientRateLimiter,
+    tally: Mutex<Tally>,
+}
+
+impl ProviderRate {
+    /// A rate for `api`, unlimited until the provider first says to slow down.
+    #[must_use]
+    pub fn new(api: impl Into<String>) -> Self {
+        Self {
+            api: api.into(),
+            origin: Instant::now(),
+            limiter: ClientRateLimiter::new(0.0),
+            tally: Mutex::new(Tally::default()),
+        }
+    }
+
+    /// The API this rate paces.
+    #[must_use]
+    pub fn api(&self) -> &str {
+        &self.api
+    }
+
+    fn seconds(&self, at: Instant) -> f64 {
+        at.duration_since(self.origin).as_secs_f64()
+    }
+
+    fn tally(&self) -> std::sync::MutexGuard<'_, Tally> {
+        self.tally.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits until the API may send its next request: past any `Retry-After`, and a send token.
+    pub async fn acquire(&self) {
+        let started = Instant::now();
+        loop {
+            let hold = self
+                .tally()
+                .not_before
+                .filter(|until| *until > Instant::now());
+            if let Some(until) = hold {
+                tokio::time::sleep_until(until).await;
+                continue;
+            }
+            match self.limiter.acquire_permission_to_send_a_request(
+                self.seconds(Instant::now()),
+                RequestReason::InitialRequest,
+            ) {
+                Ok(()) => break,
+                Err(delay) => tokio::time::sleep(delay).await,
+            }
+        }
+        let now = Instant::now();
+        let mut tally = self.tally();
+        tally.requests += 1;
+        tally.waited += now.duration_since(started);
+        tally.first_request.get_or_insert(now);
+    }
+
+    /// Records the provider's rate-limit fields of an answer, when it carries any.
+    pub fn observe(&self, headers: &HeaderMap) {
+        if let Some(quota) = QuotaFields::of(headers) {
+            self.tally().quota = Some(quota);
+        }
+    }
+
+    /// The provider answered without asking us to slow down; the rate may grow.
+    pub fn answered(&self) {
+        let now = Instant::now();
+        self.limiter.update_rate_limiter(self.seconds(now), false);
+        self.tally().last_answer = Some(now);
+    }
+
+    /// The provider asked us to slow down: cut the rate and hold the API for its `Retry-After`.
+    pub fn throttled(&self, slow_down: SlowDown, retry_after: Option<Duration>) {
+        let now = Instant::now();
+        let rate_before = self.limiter.fill_rate();
+        self.limiter.update_rate_limiter(self.seconds(now), true);
+        let rate_after = self.limiter.fill_rate();
+        let retry_after_seconds = retry_after.map(|delay| delay.as_secs_f64());
+        tracing::warn!(
+            target: "provider_rate",
+            api = %self.api,
+            reason = %slow_down.label(),
+            rate_before,
+            rate_after,
+            retry_after_seconds,
+            "provider asked to slow down; the API's rate was cut"
+        );
+        let mut tally = self.tally();
+        let at_seconds = tally
+            .first_request
+            .map_or(0.0, |first| now.duration_since(first).as_secs_f64());
+        tally.throttles += 1;
+        tally.last_answer = Some(now);
+        *tally.by_reason.entry(slow_down.label()).or_insert(0) += 1;
+        if let Some(delay) = retry_after {
+            // The provider's delay is honoured; one past what the clock can add holds the API as
+            // far ahead as tokio's own far future instead of overflowing.
+            let until = now.checked_add(delay).unwrap_or_else(|| now + FAR_FUTURE);
+            tally.not_before = Some(tally.not_before.map_or(until, |held| held.max(until)));
+        }
+        if tally.slow_downs.len() < SLOW_DOWNS_KEPT {
+            tally.slow_downs.push(SlowDownRecord {
+                at_seconds,
+                slow_down,
+                rate_before,
+                rate_after,
+                retry_after_seconds,
+            });
+        }
+    }
+
+    /// Requests sent so far, every retry counted.
+    #[must_use]
+    pub fn requests(&self) -> u64 {
+        self.tally().requests
+    }
+
+    /// The provider's rate-limit fields on its latest answer that had them.
+    #[must_use]
+    pub fn quota(&self) -> Option<QuotaFields> {
+        self.tally().quota
+    }
+
+    /// The run's evidence for this API so far.
+    #[must_use]
+    pub fn evidence(&self) -> RateEvidence {
+        let tally = self.tally();
+        let active_seconds = match (tally.first_request, tally.last_answer) {
+            (Some(first), Some(last)) => last.saturating_duration_since(first).as_secs_f64(),
+            _ => 0.0,
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let achieved_per_second = if active_seconds > 0.0 {
+            tally.requests as f64 / active_seconds
+        } else {
+            0.0
+        };
+        RateEvidence {
+            api: self.api.clone(),
+            requests: tally.requests,
+            throttles: tally.throttles,
+            active_seconds,
+            achieved_per_second,
+            waited_seconds: tally.waited.as_secs_f64(),
+            limited_to_per_second: self.limiter.fill_rate(),
+            slow_downs_by_reason: tally.by_reason.clone(),
+            slow_downs: tally.slow_downs.clone(),
+            quota: tally.quota,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

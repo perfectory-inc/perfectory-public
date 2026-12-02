@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 reqwest = { workspace = true }
+serde = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["time"] }
 tracing = { workspace = true }

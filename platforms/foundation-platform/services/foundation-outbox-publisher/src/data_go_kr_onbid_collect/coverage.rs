@@ -6,6 +6,7 @@ use std::path::Path;
 
 use anyhow::Context as _;
 use chrono::{DateTime, Utc};
+use outbound_http_infrastructure::RateEvidence;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 
@@ -352,11 +353,40 @@ pub(crate) fn prune_media_memo(state: &mut State) {
 pub(crate) fn write_metrics(
     dir: &Path,
     coverage: &Coverage,
+    rates: &[RateEvidence],
     now: DateTime<Utc>,
 ) -> anyhow::Result<()> {
     let path = dir.join(METRICS_FILE);
     let tmp = dir.join(format!("{METRICS_FILE}.tmp"));
-    std::fs::write(&tmp, coverage.prometheus(now))
+    std::fs::write(&tmp, coverage.prometheus(now) + &rate_series(rates))
         .with_context(|| format!("failed to write {}", tmp.display()))?;
     std::fs::rename(&tmp, &path).with_context(|| format!("failed to install {}", path.display()))
+}
+
+/// The last run's rate evidence per API as series (root ADR-0629): requests sent (every retry
+/// counted), answers that slowed the API down, and the rate it achieved.
+pub(crate) fn rate_series(rates: &[RateEvidence]) -> String {
+    let mut text = String::new();
+    let mut series = |name: &str, help: &str, value: &dyn Fn(&RateEvidence) -> String| {
+        text.push_str(&format!("# HELP {name} {help}\n# TYPE {name} gauge\n"));
+        for rate in rates {
+            text.push_str(&format!("{name}{{api=\"{}\"}} {}\n", rate.api, value(rate)));
+        }
+    };
+    series(
+        "foundation_onbid_api_requests",
+        "The last run's requests per API, every retry counted.",
+        &|rate| rate.requests.to_string(),
+    );
+    series(
+        "foundation_onbid_api_throttles",
+        "The last run's answers per API that asked to slow down (root ADR-0629).",
+        &|rate| rate.throttles.to_string(),
+    );
+    series(
+        "foundation_onbid_api_achieved_requests_per_second",
+        "The last run's requests per second per API, first request to last answer.",
+        &|rate| rate.achieved_per_second.to_string(),
+    );
+    text
 }

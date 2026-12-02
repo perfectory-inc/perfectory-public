@@ -34,12 +34,12 @@ public fork를 회수할 수 없다. [ADR 0007](../../docs/adr/0007-public-code-
 
    strict 검증은 공개 법률·라이선스 registry 전체를 하나의 계약으로 본다. 법적 identity, 루트
    `LICENSE`와 `LICENSES/LicenseRef-Proprietary.txt`의 정본 본문, 전체 `REUSE.toml` annotation
-   allowlist를 검사한다. `REUSE.toml`에는 정본 버전과 정해진 root-proprietary·Pretendard-OFL
-   annotation만 둘 수 있다. proprietary license 본문에 추가 허여를 넣을 수 없고 권리자/연도는
+   allowlist를 검사한다. `REUSE.toml`에는 정본 버전과 정해진 root-proprietary·Pretendard-OFL·
+   들여온 aws-smithy-runtime 속도 제한기 파일의 Apache-2.0(루트 ADR-0629) annotation만 둘 수 있다. proprietary license 본문에 추가 허여를 넣을 수 없고 권리자/연도는
    루트 REUSE annotation과 같아야 한다.
 
    보호된 `tools/github/third-party-artifact-policy.json` 레지스트리는
-   `.gitattributes`, `THIRD_PARTY_NOTICES.md`, `LICENSES/OFL-1.1.txt`,
+   `.gitattributes`, `THIRD_PARTY_NOTICES.md`, `LICENSES/Apache-2.0.txt`, `LICENSES/OFL-1.1.txt`,
    `products/gongzzang/apps/web/public/fonts/LICENSE-PRETENDARD.txt`,
    Pretendard CSS 및 `pretendard-v1.3.9.sha256`의 정확한 경로 허용 목록과
    SHA-256 다이제스트를 고정한다. 두 OFL 사본(`LICENSES/OFL-1.1.txt`와
@@ -65,6 +65,7 @@ public fork를 회수할 수 없다. [ADR 0007](../../docs/adr/0007-public-code-
      tools/github/third-party-artifact-policy.json
      .gitattributes
      THIRD_PARTY_NOTICES.md
+     LICENSES/Apache-2.0.txt
      LICENSES/OFL-1.1.txt
      products/gongzzang/apps/web/public/fonts/LICENSE-PRETENDARD.txt
      products/gongzzang/apps/web/public/fonts/pretendardvariable-dynamic-subset.css
