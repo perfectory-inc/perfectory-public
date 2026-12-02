@@ -9,7 +9,7 @@
 #              the publisher's `lakehouse-partitions` with the read-only key: no data file is read and no
 #              engine runs (root ADR-0565; it asked Trino's `$partitions` before);
 #   source     the newest provider inventory the daily edition collection kept
-#              (vworld-parcel-edition-collect.sh), checked for re-uploads per edition;
+#              (the AWS lane vworld_parcel_edition), checked for re-uploads per edition;
 #   rehearsal  the parcel tile bake's journal (parcel-tile-bake.sh), its rehearsal lines.
 # What it cannot read is left out, and that stage is reported not ready: unmeasured is not ready.
 # The report is replaced whole (it is a view of now, not a record); the record of what was served

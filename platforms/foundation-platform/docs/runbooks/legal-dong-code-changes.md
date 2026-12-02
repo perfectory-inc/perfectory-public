@@ -22,7 +22,7 @@ last_reviewed: 2026-10-05
 | --- | --- |
 | 요청 주소·양식·간격(15초 이상)·표 크기 한계·짝 맞추기 시작일·지번 겹침 하한·투영 나이 한계 | `infra/lakehouse/contracts/code-go-kr-legal-dong.contract.json` |
 | 수집 작업 일정·풀·켜짐 | `orchestration/jobs.v1.json` 의 `legal_dong_code_changes`, `parcel_number_change_history` (둘 다 default_pool, Spark 없음) |
-| 수집 실행 계정·환경·시간 상한 | `infra/systemd/foundation-legal-dong-code.service` → `scripts/ops/legal-dong-code-collect.sh` |
+| 수집 실행 | AWS 레인만(`aws_jobs`, 호스트 유닛 없음; root ADR-0623 덧붙임 2026-12-02): 레인 `legal_dong_code_changes`, 명령 `collect-code-go-kr-legal-dong`, 상태는 `collector-state/legal_dong_code_changes/aws/` |
 | 적재·짝 맞추기 | `lineage_stewardship` 단위의 첫 단계, `scripts/ops/legal-dong-code-load.sh` |
 | 응답 원본 | Bronze `codegokr__legal_dong_code` |
 | 파서·짝 규칙 | `infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py` (지번 집합은 `parcel_lineage.py` 의 것을 쓴다) |
@@ -133,9 +133,8 @@ export FOUNDATION_SIGUNGU_CROSSWALK_PROJECTION=/var/lib/foundation-platform/lega
 2. 수집을 손으로 한 번 돌린다.
 
    ```bash
-   sudo systemctl start foundation-legal-dong-code.service
-   journalctl -u foundation-legal-dong-code.service --since today -o cat | tail -20  # journal.log 와 같은 줄(ADR-0174)
-   ls /var/lib/foundation-platform/legal-dong-code/pending/
+   # 수집은 AWS 레인뿐이다: Dagster 의 자산 collect/legal_dong_code_changes 의 run 로그를 본다(손으로 띄우는 ECS 없음).
+   ls /var/lib/foundation-platform/legal-dong-code/pending/  # 호스트 적재(lineage_stewardship)의 것
    ```
 
    첫 실행은 넘김 하나를 쓴다.
@@ -297,7 +296,7 @@ sudo systemd-run --wait --pipe --collect -p User=foundation-platform -p Group=fo
 (`steward-list-published.json` 없음) 대기 넘김이 없는 날에도 최신 스냅숏으로 짝 맞추기만 돈다. 그 실행은 자기 실행 id 로
 적재하므로, 승인으로 새로 정해진 아래 단위의 짝도 같은 날 기록된다.
 
-옛 길(`legal-dong-code-collect.sh steward` → `steward/pending/` 파일)은 화면이 운영에서 쓰인 뒤 지운다(ADR-0263 §6).
+옛 길(호스트 수집 스크립트의 `steward` → `steward/pending/` 파일)은 그 스크립트와 함께 지워졌다(2026-12-02, AWS 전용 작업).
 
 ## 6. When the crosswalk disagrees with the baseline
 

@@ -345,11 +345,11 @@ class PackOperator(OperatorHarness):
         path.write_text(json.dumps(jobs), encoding="utf-8")
 
     def test_job_status_names_the_off_jobs_unit(self):
-        self.switch_off("legal_dong_code_changes")
-        result, calls = self.run_operator("job", "status", "legal_dong_code_changes")
+        self.switch_off("parcel_number_change_history")
+        result, calls = self.run_operator("job", "status", "parcel_number_change_history")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(any(c["tool"] == "journalctl" and
-                            "foundation-legal-dong-code.service" in c["args"] for c in calls))
+                            "foundation-parcel-number-change.service" in c["args"] for c in calls))
 
     def test_the_court_auction_collector_has_no_person_step_to_clear_or_waive(self):
         # Root ADR-0289: a block renews the session and the job asks at any hour, so the actions of

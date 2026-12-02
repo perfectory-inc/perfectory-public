@@ -2,57 +2,19 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "vworld-parcel-edition",
-  "jobs": [
+  "aws_jobs": [
     {
       "id": "vworld_parcel_edition",
       "dagster_group": "collect",
-      "scope": "skip-if-unchanged",
-      "interruptible": false,
-      "commits": "at_end",
       "description": "VWorld cadastral parcel editions (연속지적도, MK/30563; root ADR-0148): check the provider's newest edition against the source contract (vworld-parcel-source-objects.json); when it is new, collect its directly downloadable files into Bronze, measure each ZIP's members by ranged read, and propose the contract entry. No Spark: the Silver load runs from a release whose contract holds the edition (runbook vworld-parcel-editions.md). Exit 3 means an edition awaits the contract, not a fault: the job posts 'new edition waiting for contract entry' itself, and is not retried (a retry would only download and propose the same edition again).",
-      "systemd_service": "foundation-vworld-parcel-edition.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/vworld-parcel-edition"
-      ],
-      "schedule": "40 4 * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 10,
-      "wait_limit_minutes": 60,
-      "time_limit_minutes": 180,
-      "memory_max": "512M",
-      "memory_measured_peak": "308M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 20 runs, highest 2026-11-08 (foundation-vworld-parcel-edition)",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 20,
-          "p50": 4,
-          "p90": 5,
-          "max": 5,
-          "timeouts": 0,
-          "from": "2026-10-16T02:56:14Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "default_pool",
-      "retries": 0,
       "pipeline_graph_edges": [
         "vworld-parcel-edition-collection-to-source-vworld-dataset",
         "source-vworld-dataset-to-silver-parcel-boundaries"
       ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": 1104,
         "basis": "the VWorld parcel edition is released monthly (expected_cadence monthly, 1080 h) plus one daily turn."
-      },
-      "disabled_reason": "Off on the host since its AWS lane (config/aws-platform.contract.json collect.lanes, same id) passed its own checks, ready and collected, on 2026-12-02 (run 5bf9aeae, 01:23Z); root ADR-0616 §7 as amended that day: the host copy runs until then, with no time window (owner and coordinator 2026-12-02). The AWS lane runs either way. The job moves to aws_jobs, its unit deleted, once a release that lists it off is live (the activation refuses a release that drops an enabled job). Until root PR-B moves them, the host loads that planned from this copy's Bronze ledger rows freeze by design: the parcel edition loads and parcel-edition-readiness, which read its host state."
+      }
     }
   ],
   "assets": [

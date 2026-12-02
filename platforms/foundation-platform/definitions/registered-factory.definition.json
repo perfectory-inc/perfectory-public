@@ -4,49 +4,6 @@
   "group": "registered-factory",
   "jobs": [
     {
-      "id": "registered_factory_collect",
-      "dagster_group": "collect",
-      "scope": "new-objects",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "The collection of the registered factory file (data.go.kr 15105482) (root ADR-0401; scripts/ops/registered-factory-cycle.sh collect, the publisher's collect-data-go-kr-file-data): the portal's metadata once per file, and a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json), each into its Bronze source as received. Split out of registered_factory's cycle (W109g, root switch PR-A) so that its AWS lane (config/aws-platform.contract.json collect.lanes, same id) runs beside it in overlap, Bronze only (root ADR-0616 §7); the load follows as registered_factory, started by this job's Bronze.",
-      "systemd_service": "foundation-registered-factory-collect.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/registered-factory"
-      ],
-      "schedule": "20 11 * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 2,
-      "wait_limit_minutes": 30,
-      "time_limit_minutes": 60,
-      "memory_max": "2G",
-      "memory_measured": "no run of its own yet (split from registered_factory's cycle, W109g); sized as the other data.go.kr file collectors (pension_workplace_collect): the collector holds one file in memory and one more copy while it commits it, and the largest file of these is the 349 MB 상가(상권) zip (measured 2026-11-04).",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": null,
-        "unmeasured_reason": "Off here since 2026-12-02 (root ADR-0616 §7, W101c; disabled_reason) before a host run of it was measured: its AWS lane runs it, with no time number of its own (root ADR-0623 §3), and its runs are measured there (the run's foundation-run-usage line); the job moves to aws_jobs next."
-      },
-      "expected_outcome": {
-        "changes_within_hours": 10224,
-        "basis": "the factory register file is released yearly (expected_cadence yearly, 10,200 h) plus one daily turn."
-      },
-      "pool": "default_pool",
-      "retries": 0,
-      "pipeline_graph_edges": [
-        "data-go-kr-file-collection-to-source-data-go-kr-file-data"
-      ],
-      "enabled": false,
-      "priority_weight": 10,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "disabled_reason": "Off on the host since 2026-12-02 (owner and coordinator: go now, no wait for the host copy's first state): its AWS lane (config/aws-platform.contract.json collect.lanes, same id) has no host copy (`handover: none`) and starts from its own state, else the host's last one, else empty, which for this source is safe: keyless file downloads, no quota, no past-edition walk, and the same bytes land as the same content-addressed objects (root ADR-0616 §7 as amended that day). The job moves to aws_jobs, its unit deleted, once a release that lists it off is live (the activation refuses a release that drops an enabled job). Until root PR-B moves it, the host load that planned from this copy's Bronze ledger rows freezes by design: the registered-factory Silver load registered_factory, which plans from this copy's Bronze ledger rows."
-    },
-    {
       "id": "registered_factory",
       "dagster_group": "silver",
       "scope": "skip-if-unchanged",
@@ -96,6 +53,20 @@
       "enabled": true,
       "enabled_since": "2026-10-19T14:49:09Z",
       "dagster_stage": "dagster",
+      "expected_outcome": {
+        "changes_within_hours": 10224,
+        "basis": "the factory register file is released yearly (expected_cadence yearly, 10,200 h) plus one daily turn."
+      }
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "registered_factory_collect",
+      "dagster_group": "collect",
+      "description": "The collection of the registered factory file (data.go.kr 15105482) (root ADR-0401; scripts/ops/registered-factory-cycle.sh collect, the publisher's collect-data-go-kr-file-data): the portal's metadata once per file, and a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json), each into its Bronze source as received. Split out of registered_factory's cycle (W109g, root switch PR-A) so that its AWS lane (config/aws-platform.contract.json collect.lanes, same id) runs beside it in overlap, Bronze only (root ADR-0616 §7); the load follows as registered_factory, started by this job's Bronze.",
+      "pipeline_graph_edges": [
+        "data-go-kr-file-collection-to-source-data-go-kr-file-data"
+      ],
       "expected_outcome": {
         "changes_within_hours": 10224,
         "basis": "the factory register file is released yearly (expected_cadence yearly, 10,200 h) plus one daily turn."

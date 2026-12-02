@@ -120,8 +120,10 @@ class EveryLoginIsAContractProvider(unittest.TestCase):
                 self.assertTrue((PLATFORM / provider["login_client"].split(" ", 1)[0]).is_file())
                 self.assertIn("*", provider["owner_actions"])
         self.assertIn("accept the new terms", CONTRACT["providers"]["vworld.kr"]["owner_actions"]["useChk"])
-        jobs = {job["id"] for job in json.loads(
-            (PLATFORM / "orchestration/jobs.v1.json").read_text(encoding="utf-8"))["jobs"]}
+        # A provider's jobs may be AWS-only (`aws_jobs`, root ADR-0623 note 2026-12-02): the V-World parcel edition
+        # collector logs in from its AWS lane.
+        listed = json.loads((PLATFORM / "orchestration/jobs.v1.json").read_text(encoding="utf-8"))
+        jobs = {job["id"] for job in [*listed["jobs"], *listed.get("aws_jobs", [])]}
         for provider in CONTRACT["providers"].values():
             self.assertLessEqual(set(provider["jobs"]), jobs)
 

@@ -17,7 +17,7 @@ VWorld 연속지적도(MK/30563)는 판(provider edition, `YYYYMM`)마다 전국
 | --- | --- |
 | 판과 그 객체·추출일·핸드오프 자리, 지도가 쓰는 판 | `infra/lakehouse/contracts/vworld-parcel-source-objects.json` (`editions`, `served_edition`) |
 | 판에서 파생되는 것(`source_snapshot_id`, `valid_from_utc`, 핸드오프 키, 짝 맞추기의 판 쌍) | `infra/lakehouse/spark/jobs/vworld_parcel_editions.py` (셸은 이 명령으로만 계약을 읽는다) |
-| 매일 확인·수집 작업 | `orchestration/jobs.v1.json` 의 `vworld_parcel_edition` (default_pool, Spark 없음) → `infra/systemd/foundation-vworld-parcel-edition.service` → `scripts/ops/vworld-parcel-edition-collect.sh` |
+| 매일 확인·수집 작업 | AWS 레인만(`aws_jobs`, 호스트 유닛 없음; root ADR-0623 덧붙임 2026-12-02): 레인 `vworld_parcel_edition`, 명령 `collect-vworld-parcel-edition`(계획·목록·받기와 계약 규칙의 판 받아들이기) |
 | ZIP 측정 | `infra/lakehouse/spark/jobs/vworld_parcel_edition_members.py` (`tools/technology-versions.contract.json` 이 고정한 GDAL 이미지) |
 | 작업 기록 | `/var/lib/foundation-platform/vworld-parcel-edition/journal.log`, 실행마다 `runs/<시각>/`, 제안 `proposed/<판>.json` |
 | 변환·적재 | `scripts/load/vworld-parcel-handoff-export.sh`, `scripts/load/lakehouse-batch-load.sh` (둘 다 `VWORLD_PARCEL_EDITION` 하나만 받는다) |
@@ -52,7 +52,7 @@ Silver 적재가 작업 안에 없는 이유: 판은 저장소의 정본(계약)
 
    ```bash
    # 꺼진 작업의 한 번 시작은 더니어 데이터 흐름 → 예약 작업 → 이 작업 줄의 운영 → "지금 한 번 돌리기", 이유를 적고 누른다(루트 ADR-0282; 꺼진 작업도 된다. 10분 안에 시작하고, 대기열·빌드는 예약 실행처럼 기다린다).
-   journalctl -u foundation-vworld-parcel-edition.service --since today -o cat | tail -20  # journal.log 와 같은 줄(ADR-0174)
+   # 수집은 AWS 레인뿐이다: Dagster 의 자산 collect/vworld_parcel_edition 의 run 로그를 본다.
    ```
 
    계약이 제공자의 최신 판을 이미 가지면 `provider=<판> held` 한 줄이고 종료 코드는 0 이다. 2026-10-05 에 같은

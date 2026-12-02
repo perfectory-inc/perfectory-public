@@ -172,13 +172,13 @@ class TheHostScope(unittest.TestCase):
         kept = {job_id for job_id, kind in self.classes.items() if kind in ("collection_support", "service")}
         # The coordinator's list of 2026-11-27: the Silver the collectors read their owed work from, the
         # reconciler that judges the collectors, the outbox and the audit chain. The two cycles that landed Bronze
-        # themselves were split (W109g, root switch PR-A): their collections are collect jobs (collection, above), and
-        # their loads are derived like every other Silver load, until the root switch moves them to AWS. The notice
-        # loads are AWS-only jobs (root ADR-0623 note 2026-12-02), on no host list.
+        # themselves were split (W109g, root switch PR-A): their collections are AWS-only jobs now (W101c 2026-12-02),
+        # on no host list, and their loads are derived like every other Silver load, until the root switch moves them to
+        # AWS. The notice loads are AWS-only jobs (root ADR-0623 note 2026-12-02), on no host list.
         self.assertEqual(kept, {"court_auction_silver", "asset_reconcile", "outbox_publish", "audit_digest",
                                 "audit_import"})
         for collection in ("data_go_kr_file_data_collect", "registered_factory_collect"):
-            self.assertEqual(self.classes[collection], "collection", collection)
+            self.assertNotIn(collection, self.classes, collection)
         self.assertEqual(self.classes["gold_panel_rebuild"], "derived")
         self.assertEqual(self.classes["silver_refresh_land_ownership"], "derived")
 
@@ -1355,10 +1355,10 @@ class EveryJobWritesInsideItsSandbox(unittest.TestCase):
         self.assertTrue(any("parcel_registry" in p and "EnvironmentFile" in p for p in problems), problems)
 
     def test_a_literal_default_outside_what_the_unit_may_write_is_refused(self):
-        script = (job_specs.PLATFORM_ROOT / "scripts/ops/legal-dong-code-collect.sh").read_text(encoding="utf-8")
+        script = (job_specs.PLATFORM_ROOT / "scripts/ops/parcel-number-change-collect.sh").read_text(encoding="utf-8")
         planted = 'OTHER_STATE_ROOT="${FOUNDATION_SYNTHETIC_STATE_ROOT:-/var/lib/foundation-platform/elsewhere}"\n' + script
-        problems = self.problems(files={"legal-dong-code-collect.sh": planted})
-        self.assertTrue(any("legal_dong_code_changes" in p and "/var/lib/foundation-platform/elsewhere" in p
+        problems = self.problems(files={"parcel-number-change-collect.sh": planted})
+        self.assertTrue(any("parcel_number_change_history" in p and "/var/lib/foundation-platform/elsewhere" in p
                             for p in problems), problems)
 
 

@@ -422,7 +422,7 @@ def bracketing(contract: Mapping[str, Any], effective: str) -> tuple[str | None,
     return before, after
 
 
-# --- a new provider edition (the monthly collection, scripts/ops/vworld-parcel-edition-collect.sh) -
+# --- a new provider edition (the monthly collection, the AWS lane vworld_parcel_edition, vworld_parcel_edition_collect.rs) -
 
 
 PROVIDER_ENDPOINT = "vworld-dataset-parcel"

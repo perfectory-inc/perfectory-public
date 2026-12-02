@@ -241,9 +241,6 @@
   "platforms/foundation-platform/orchestration/tests/test_lakehouse_maintenance_script.py": {
    "PLW1510": 2
   },
-  "platforms/foundation-platform/orchestration/tests/test_legal_dong_code_collect_command.py": {
-   "PLW1510": 2
-  },
   "platforms/foundation-platform/orchestration/tests/test_legal_dong_code_load.py": {
    "PLW1510": 1
   },
@@ -562,9 +559,6 @@
   "platforms/foundation-platform/scripts/ops/lakehouse-maintenance.sh": {
    "SC2312": 1
   },
-  "platforms/foundation-platform/scripts/ops/legal-dong-code-collect.sh": {
-   "SC2312": 3
-  },
   "platforms/foundation-platform/scripts/ops/legal-dong-code-load.sh": {
    "SC2034": 1,
    "SC2154": 5,
@@ -634,10 +628,6 @@
    "SC2329": 1
   },
   "platforms/foundation-platform/scripts/ops/unit-price-versions-migrate.sh": {
-   "SC2312": 5
-  },
-  "platforms/foundation-platform/scripts/ops/vworld-parcel-edition-collect.sh": {
-   "SC2094": 2,
    "SC2312": 5
   },
   "platforms/foundation-platform/scripts/ops/zoning-tile-bake.sh": {
