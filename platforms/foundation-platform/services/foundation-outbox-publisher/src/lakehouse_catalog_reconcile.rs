@@ -5,11 +5,15 @@
 //! 1. bootstraps Lakekeeper once (the operator becomes its admin);
 //! 2. makes the warehouse, handing Lakekeeper the R2 credential, or checks the one there;
 //! 3. makes the declared namespaces;
-//! 4. makes the declared tables from their Rust table contracts;
+//! 4. makes the declared tables from their Rust table contracts, and sets on each the table
+//!    properties every declared table holds: its retention and target file size, which Iceberg's
+//!    own maintenance reads (`lakehouse-maintenance.contract.json` `aws.table_properties`, root
+//!    ADR-0632);
 //! 5. registers each lane's principal and grants it what the declaration says on each table.
 //!
 //! It removes nothing. What it would have to remove or change is drift: a namespace, table or
-//! grant the declaration does not hold, a declared table whose schema is not its contract's, a
+//! grant the declaration does not hold, a declared table whose schema is not its contract's or
+//! that holds a declared property at another value, a
 //! warehouse whose profile is not the declaration's (its key prefix cannot change). Drift fails
 //! the run in `fail` mode (prod) and is only printed in `report` mode (dev, whose probes make
 //! tables of their own).
@@ -27,7 +31,11 @@ use foundation_publisher_core::{
     lakehouse_data_commit::{contract_layout, LakehouseDataCommitter},
     lakehouse_rest_catalog,
 };
-use iceberg::{spec::Schema, Catalog, NamespaceIdent};
+use iceberg::{
+    spec::Schema,
+    transaction::{ApplyTransactionAction, Transaction},
+    Catalog, NamespaceIdent,
+};
 use lakehouse_domain::naming::naming_registry;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use reqwest::{Method, StatusCode};
@@ -43,6 +51,8 @@ const CLIENT_ID_ENV: &str = "LAKEHOUSE_RECONCILE_CLIENT_ID";
 const CLIENT_SECRET_ENV: &str = "LAKEHOUSE_RECONCILE_CLIENT_SECRET";
 const DECLARATION_ENV: &str = "LAKEHOUSE_RECONCILE_DECLARATION";
 const R2_CREDENTIAL_ENV: &str = "LAKEHOUSE_RECONCILE_R2_CREDENTIAL";
+const MAINTENANCE_CONTRACT: &str =
+    include_str!("../../../infra/lakehouse/contracts/lakehouse-maintenance.contract.json");
 
 /// What the catalog holds: the environment contract's warehouse and reconciler blocks, with the
 /// lanes named by their Lakekeeper user ids (`oidc~<client id>`).
@@ -74,6 +84,39 @@ enum DriftMode {
 
 /// A lane's grant on one table: (privilege, Lakekeeper user id).
 type Grant = (String, String);
+
+/// The table properties every declared table holds (root ADR-0632).
+///
+/// `lakehouse-maintenance.contract.json` `aws.table_properties`: the retention Iceberg's
+/// `expire_snapshots` reads and the target size its `rewrite_data_files` reads.
+fn declared_properties() -> anyhow::Result<BTreeMap<String, String>> {
+    let contract: Value = serde_json::from_str(MAINTENANCE_CONTRACT)
+        .context("lakehouse-maintenance.contract.json is not valid")?;
+    serde_json::from_value(contract["aws"]["table_properties"].clone())
+        .context("lakehouse-maintenance.contract.json names no aws.table_properties")
+}
+
+/// The declared properties a live table lacks (to set) and the ones it holds at another value
+/// (drift).
+fn property_changes(
+    live: &HashMap<String, String>,
+    declared: &BTreeMap<String, String>,
+) -> (BTreeMap<String, String>, Vec<String>) {
+    let mut missing = BTreeMap::new();
+    let mut drift = Vec::new();
+    for (key, value) in declared {
+        match live.get(key) {
+            None => {
+                missing.insert(key.clone(), value.clone());
+            }
+            Some(held) if held != value => {
+                drift.push(format!("property {key} is {held}, declared {value}"));
+            }
+            Some(_) => {}
+        }
+    }
+    (missing, drift)
+}
 
 /// The declared tables' contracts, refusing a declaration that names a table with no contract, a
 /// table outside the declared namespaces, or a grant on a table it does not declare.
@@ -446,6 +489,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         }
     }
 
+    let properties = declared_properties()?;
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
     for contract in &contracts {
         if committer.create_table_if_absent(contract).await? {
@@ -467,6 +511,29 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             let (schema, _, _) = contract_layout(contract)?;
             if let Some(found) = schema_drift(loaded.metadata().current_schema(), &schema) {
                 drift.push(format!("table {table}: {found}"));
+            }
+            let (missing, wrong) = property_changes(loaded.metadata().properties(), &properties);
+            drift.extend(
+                wrong
+                    .into_iter()
+                    .map(|found| format!("table {table}: {found}")),
+            );
+            if !missing.is_empty() {
+                let transaction = Transaction::new(&loaded);
+                missing
+                    .iter()
+                    .fold(
+                        transaction.update_table_properties(),
+                        |action, (key, value)| action.set(key.clone(), value.clone()),
+                    )
+                    .apply(transaction)?
+                    .commit(catalog.as_ref())
+                    .await
+                    .with_context(|| format!("failed to set the properties of {table}"))?;
+                println!(
+                    "{}",
+                    json!({"made": "properties", "table": table, "properties": missing})
+                );
             }
             table_ids.insert(table, loaded.metadata().uuid().to_string());
         }

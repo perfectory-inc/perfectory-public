@@ -92,7 +92,7 @@
         "applied_by": "ci",
         "after": "lakekeeper-prod",
         "after_reason": "The catalog first, as the switch runbook orders it (docs/runbooks/lakekeeper.md, 구성 요소 전환): a lane's catalog slot, client and grants exist before the code location that starts the lane. 2026-12-01 21:24Z platform went first, ILIS's new load lane started on its first evaluation, found its slot empty (written 21:26Z) and, being started only by its inputs, never ran again until a person started it (W109g). The catalog stacks read only what the platform already holds (its VPC and security groups), and a slot's policy names the lane's run role by ARN in a condition, so a role the platform adds later is no obstacle.",
-        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "runtime_image"]
+        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "maintenance_image", "runtime_image"]
       },
       "ci": {
         "dir": "infra/aws-ci",
@@ -153,10 +153,18 @@
         "port": 4000,
         "cpu": 256,
         "memory": 512,
-        "python_file": "/opt/foundation-platform/current/orchestration/dagster/aws/definitions.py"
+        "python_file": "/opt/foundation-platform/current/orchestration/dagster/aws/definitions.py",
+        "image": "dagster_image"
+      },
+      "maintenance": {
+        "port": 4001,
+        "cpu": 256,
+        "memory": 512,
+        "python_file": "/opt/foundation-platform/current/orchestration/dagster/maintenance/definitions.py",
+        "image": "maintenance_image"
       }
     },
-    "code_locations_reason": "One ECS service per code location (coordinator 2026-11-26, the layout of Dagster's ECS deployment guide): a gRPC code server from the location's image, reached by the webserver and the daemon as <location>.<namespace> (Cloud Map private DNS) on its port, listed in orchestration/dagster/aws/workspace.yaml. 0.25 vCPU and 0.5 GB on Fargate ARM, Fargate's smallest, by root ADR-0574's rule: the one location's server peaked at 242 MiB (CloudWatch, 2026-11-26..27; 204 MiB steady) and 0.05 vCPU on average, so 1.5 x its peak is 363 MiB. A reload holds a second code process until the first stops (dagster code-server). The location grows as lanes move in (on ai-server the code process of 71 jobs is 209 MiB, the proxy about 100): measure it again then and raise its size here. About 6.8 + 1.5 USD a month, 3.65 for its public IPv4, 0.10 for its Cloud Map instance and 0.5 for the namespace's hosted zone (Seoul prices, root ADR-0616 §10). The webserver and the daemon run the Dagster image (Dockerfile.aws-dagster), which holds no location's code.",
+    "code_locations_reason": "One ECS service per code location (coordinator 2026-11-26, the layout of Dagster's ECS deployment guide): a gRPC code server from the location's image, reached by the webserver and the daemon as <location>.<namespace> (Cloud Map private DNS) on its port, listed in orchestration/dagster/aws/workspace.yaml. 0.25 vCPU and 0.5 GB on Fargate ARM, Fargate's smallest, by root ADR-0574's rule: the one location's server peaked at 242 MiB (CloudWatch, 2026-11-26..27; 204 MiB steady) and 0.05 vCPU on average, so 1.5 x its peak is 363 MiB. A reload holds a second code process until the first stops (dagster code-server). The location grows as lanes move in (on ai-server the code process of 71 jobs is 209 MiB, the proxy about 100): measure it again then and raise its size here. About 6.8 + 1.5 USD a month, 3.65 for its public IPv4, 0.10 for its Cloud Map instance and 0.5 for the namespace's hosted zone (Seoul prices, root ADR-0616 §10). The webserver and the daemon run the Dagster image (Dockerfile.aws-dagster), which holds no location's code. `image` names the apply variable of the location's image (scripts/deploy/aws-release-images.py): a location whose work needs another tool is another location with its own image (root ADR-0616 §2-2), the maintenance location the stock Spark image (root ADR-0632, Dockerfile.maintenance), at the same size by the same rule until its own server is measured.",
     "run_task_definition_prefix": "platform-run",
     "automation": {
       "minimum_interval_seconds": 300,
@@ -208,6 +216,12 @@
       "reason": "AWS Chatbot (Amazon Q Developer in chat applications) has its control plane in four Regions (us-east-2, us-west-2, ap-southeast-1, eu-west-1), none of them ap-northeast-2, and its console in us-east-2 only. The channel configuration is managed through us-east-2; the topic and the alarms stay in the account's Region (one configuration takes topics of any Region). The service stores its configurations in those four Regions and may process a notification in any of them."
     },
     "reason": "Every alarm of this account publishes to one SNS topic. Urgent alarms go to Slack (owner, 2026-11-20) through AWS Chatbot (owner, 2026-11-26): the topic is bound to one Slack channel and no token or webhook is stored. Which alarms reach Slack is which alarms publish to the topic, in code (first: Dagster not running). The owner authorizes the Slack workspace once in the console; the workspace and channel ids are apply-time variables, not in this public repository."
+  },
+  "maintenance": {
+    "code_location": "maintenance",
+    "principal": "maintenance",
+    "role": "maintenance-run",
+    "reason": "Root ADR-0632: Iceberg's own maintenance of the Lakekeeper catalog's tables runs in the maintenance code location. Its runs carry the role <tags.project>-<role> under ecs.run_role_path, the one reader of the catalog client slot of the principal `principal` (infra/aws-lakekeeper identity.tf), which holds `write` on every declared table (the reconciler grants it as it grants a lane). What it does and when is infra/lakehouse/contracts/lakehouse-maintenance.contract.json `aws`."
   },
   "collect": {
     "credential_ttl_seconds": 3600,

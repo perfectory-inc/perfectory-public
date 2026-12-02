@@ -43,8 +43,8 @@
 2. **표마다 자산 하나, 바뀐 날 한 번.** 생성된 선언(`config/lakekeeper-declaration.v1.json`)의 표마다 `maintenance/<네임스페이스>/<표>` 자산이
    그 표의 자산(`iceberg/<네임스페이스>/<표>`)에 기대고, `AutomationCondition.on_cron(<계약의 박자>)` 로 선다: 박자 뒤 그 표가 바뀌면 그날
    한 번이다. 바뀌지 않은 표는 정비할 것이 없다. 박자는 계약의 값이고(ADR-0623: 수집기의 박자와 같은 꼴), 자동화 감지기는 하나이며 계약의
-   `dagster.automation.minimum_interval_seconds` 로 돈다(ADR-0630 §2). 정비 run 은 한 번에 하나다(Dagster pool `lakehouse-maintenance`). 크기는
-   계약의 값이다.
+   `dagster.automation.minimum_interval_seconds` 로 돈다(ADR-0630 §2). 정비 run 은 한 번에 하나다(실행 대기열이 종류 `maintenance` 를
+   1 로 묶는다, `aws/dagster.yaml`). 크기는 계약의 값이다(2 vCPU, 8 GB).
 3. **절차는 상류 그대로, 계약의 순서로.** 합치기(`rewrite_data_files`: 목표 크기는 표 속성, 대상은 목표의 `trigger_small_file_fraction`
    보다 작은 파일, 묶음은 `trigger_small_file_count` 개 이상, `partial-progress` 는 계약의 커밋 수) → 매니페스트 다시 쓰기
    (`rewrite_manifests`: 커밋마다 하나씩 쌓이는 매니페스트를 접는다) → 월말 태그(`monthly-YYYY-MM`, 지난달 말의 `main` 스냅샷에

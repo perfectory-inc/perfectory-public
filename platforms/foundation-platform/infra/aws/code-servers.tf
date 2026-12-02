@@ -8,6 +8,12 @@
 
 locals {
   code_locations = local.dagster.code_locations
+  # The image variable each location names (dagster.code_locations.<location>.image): a location of another tool has
+  # its own image (root ADR-0616 §2-2), the maintenance location the stock Spark image (root ADR-0632).
+  location_images = {
+    dagster_image     = var.dagster_image
+    maintenance_image = var.maintenance_image
+  }
 }
 
 resource "aws_service_discovery_private_dns_namespace" "platform" {
@@ -93,12 +99,12 @@ resource "aws_ecs_task_definition" "code_server" {
   }
   container_definitions = jsonencode([{
     name      = "code-server"
-    image     = var.dagster_image
+    image     = local.location_images[each.value.image]
     essential = true
     command = ["dagster", "code-server", "start", "--host", "0.0.0.0", "--port", tostring(each.value.port),
     "--python-file", each.value.python_file, "--location-name", each.key]
     environment = concat(local.dagster_database_environment, [
-      { name = "DAGSTER_CURRENT_IMAGE", value = var.dagster_image },
+      { name = "DAGSTER_CURRENT_IMAGE", value = local.location_images[each.value.image] },
       { name = "DAGSTER_ALARM_TOPIC_ARN", value = aws_sns_topic.alarms.arn },
     ])
     secrets                = local.dagster_secrets

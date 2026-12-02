@@ -27,6 +27,8 @@ run_coordinator:
 # (dagster-postgres 0.29.27 opens them with NullPool); a run that reads or writes the ledger adds the
 # publisher's pool, sqlx's default ten. So at most 10 runs, of which 3 collectors and 1 Silver load
 # (W101's lanes tag `perfectory-platform/kind`): 4 × 12 + 6 × 2 = 60. A run past a limit waits in the queue.
+# The maintenance location's runs (root ADR-0632, kind `maintenance`) hold one Dagster connection at a time and no
+# ledger pool; one at a time, so a day's maintenance never takes the queue from the collectors.
 concurrency:
   runs:
     max_concurrent_runs: 10
@@ -36,6 +38,9 @@ concurrency:
         limit: 3
       - key: perfectory-platform/kind
         value: silver
+        limit: 1
+      - key: perfectory-platform/kind
+        value: maintenance
         limit: 1
 
 # Every run is an ECS task of its own (root ADR-0616 §2-1). Its task definition is this one, not a copy of

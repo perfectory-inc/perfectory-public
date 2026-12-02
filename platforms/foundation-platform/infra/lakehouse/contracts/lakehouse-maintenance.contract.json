@@ -142,6 +142,20 @@
       "reason": "The FLOOR job authenticates its history by walking from the head back to a witness snapshot through `append` commits only (the publisher's FLOOR history gate, `history_gate::verify_append_descendant`); a compaction commits a `replace` and the next FLOOR run would refuse. Expiry keeps that chain by the `foundation-floor-history-witness` tag (snapshot_expiry.reader_pins, root ADR-0338)."
     }
   },
+  "aws": {
+    "code_location": "maintenance",
+    "beat": {"cron": "30 4 * * *", "timezone": "Asia/Seoul"},
+    "steps": ["compaction", "manifests", "month_end_tag", "snapshot_expiry", "orphan_cleanup"],
+    "iceberg_version": "1.12.0",
+    "run": {"cpu": 2048, "memory": 8192},
+    "spark": {"master": "local[2,4]", "driver_memory": "5g"},
+    "table_properties": {
+      "history.expire.max-snapshot-age-ms": "2592000000",
+      "history.expire.min-snapshots-to-keep": "1",
+      "write.target-file-size-bytes": "536870912"
+    },
+    "reason": "Root ADR-0632: the Lakekeeper catalog's tables are maintained by Iceberg's own procedures (1.12 for Spark 3.5, iceberg_version: the release T11b measured on Lakekeeper, 2026-11-27; the host's Spark keeps lakehouse-engine.contract.json's) in the maintenance code location's stock Spark image (orchestration/dagster/Dockerfile.maintenance), one asset per table, started by Dagster's on_cron at `beat`: once the table changed since it, the day's quiet hour the host's maintenance kept. `steps` is the order above with the manifests rewritten after compaction (a commit per load pass leaves a manifest each, root ADR-0631) and the month-end tag made before expiry. The values of each step are this contract's (compaction, snapshot_expiry, orphan_cleanup, tables.<t>.skip). Retention and the target file size are the table properties `table_properties`, which the catalog's reconciler writes on every declared table (root ADR-0624 §2): snapshot_expiry.retain_days in milliseconds, snapshot_expiry.retain_last and compaction.target_file_bytes, held equal to them by orchestration/tests/test_aws_maintenance.py, so expire_snapshots runs with no age of its own and refuses a table that does not hold them. A run is 2 vCPU and 8 GB on Fargate ARM: T11b's runner was 1 vCPU and 4 GB on a smoke table; the driver gets 5 GB of the 8, the rest the JVM's own and the OS. Measure the first runs and size it here."
+  },
   "orphan_cleanup": {
     "safety_days": 3,
     "safety_reason": "A file that no snapshot references is either debris from a job that died mid-write or output from a job still running. Three days is the industry safety window and Iceberg itself refuses any interval under 24 hours, because deleting a live writer's output corrupts the commit it is about to make.",

@@ -11,6 +11,10 @@ of the same commit has pushed its release. AWS runs on Graviton, so:
 - the code location (orchestration/dagster/Dockerfile.aws) is built for linux/arm64 only, because only
   AWS runs it: <commit>-aws-code-location. It carries the arm64 publisher and the arm64 DuckDB extension
   files the contract pins, and before anything is pushed its publisher loads them with no network.
+- the maintenance code location (orchestration/dagster/Dockerfile.maintenance, root ADR-0632: the stock Spark
+  image with Iceberg's runtime and the location's code) is built for linux/arm64 only, every commit, because its
+  definitions read the generated Lakekeeper declaration, which is no tracked file: <commit>-aws-maintenance.
+  Before anything is pushed its definitions load and spark-submit answers, with no network;
 - the Dagster image (orchestration/dagster/Dockerfile.aws-dagster: the webserver and the daemon, no
   location's code) is tagged aws-dagster-<hash of its inputs> and built only when that tag is not in the
   package yet, so its digest, and the Dagster service, stay put across code releases (root ADR-0616 §2-2).
@@ -52,6 +56,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PLATFORM_TREE = ROOT / "platforms" / "foundation-platform"
 EXTENSIONS_CONTRACT = PLATFORM_TREE / "infra" / "lakehouse" / "contracts" / "duckdb-extensions.contract.json"
 CODE_LOCATION_DOCKERFILE = "orchestration/dagster/Dockerfile.aws"
+MAINTENANCE_DOCKERFILE = "orchestration/dagster/Dockerfile.maintenance"
 DAGSTER_DOCKERFILE = "orchestration/dagster/Dockerfile.aws-dagster"
 # Everything the Dagster image is made of (paths in the platform tree): its tag is a hash of these bytes.
 DAGSTER_INPUTS = (DAGSTER_DOCKERFILE, "orchestration/dagster/requirements-aws.txt",
@@ -196,14 +201,37 @@ print("aws-images: the instance loads and its run launcher builds:", type(built)
 """
 
 
-def instance_loads(config: str) -> None:
+def instance_loads(config: str, python: str = "python") -> None:
     """The image's dagster.yaml is one Dagster accepts, and its EcsRunLauncher builds with the contract's run
     prefix (dagster-aws refuses a prefix over 16 characters only when it builds the launcher: 2026-11-26 the
     live 23-character prefix would have stopped the first run on AWS)."""
     prefix = json.loads((PLATFORM_TREE / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["dagster"]["run_task_definition_prefix"]
     environment = {**INSTANCE_ENVIRONMENT, "DAGSTER_RUN_TASK_DEFINITION_PREFIX": prefix}
     run("docker", "run", "--rm", "--network", "none", *[f"--env={name}={value}" for name, value in environment.items()],
-        "--entrypoint", "python", config, "-c", INSTANCE_CHECK)
+        "--entrypoint", python, config, "-c", INSTANCE_CHECK)
+
+
+# The maintenance location in its image, with no network: its definitions build from the image's own contracts and
+# declaration, its Iceberg runtime is on Spark's class path, and spark-submit answers.
+MAINTENANCE_CHECK = """
+import pathlib, subprocess, sys
+sys.path.insert(0, "/opt/foundation-platform/current/orchestration/dagster/maintenance")
+import definitions
+print("aws-images: the maintenance location loads for", len(definitions.runner.read(definitions.runner.DECLARATION)["tables"]), "tables")
+jars = sorted(path.name for path in pathlib.Path("/opt/spark/jars").glob("iceberg-*.jar"))
+assert jars == ["iceberg-aws-bundle-1.12.0.jar", "iceberg-spark-runtime-3.5_2.12-1.12.0.jar"], jars
+subprocess.run(["/opt/spark/bin/spark-submit", "--version"], check=True)
+"""
+
+
+def maintenance_loads(archive: Path, config: str) -> None:
+    """The maintenance location loads its definitions, its instance and its run launcher, and Spark answers."""
+    loaded = run("docker", "load", "--input", str(archive), capture=True)
+    match = re.search(r"Loaded image ID: (sha256:[0-9a-f]{64})", loaded)
+    if (match.group(1) if match else None) != config:
+        raise SystemExit(f"FAIL aws-images: the loaded maintenance location is not {config}: {loaded.strip()}")
+    run("docker", "run", "--rm", "--network", "none", "--entrypoint", "python3", config, "-c", MAINTENANCE_CHECK)
+    instance_loads(config, python="python3")
 
 
 def dagster_tag(repository: str, read=lambda path: (PLATFORM_TREE / path).read_bytes()) -> str:
@@ -333,6 +361,11 @@ def main() -> int:
             contexts={"foundation-outbox-publisher:local":
                       f"oci-layout://{work / 'publisher-arm64.oci'}@{images['publisher-arm64']['oci_manifest']}",
                       "foundation-engine-extensions:local": str(extensions)})
+        # Its own BuildKit cache in the release package: the Iceberg jars' layers are keyed by their checksums, so a
+        # release that built them once takes them from there, not from Maven Central (which refused the runners on
+        # 2026-11-19, scripts/ci/spark-packages.sh).
+        images["maintenance-arm64"], measured["maintenance-arm64"] = build.build_image(
+            release, "maintenance-arm64", MAINTENANCE_DOCKERFILE, ".", {}, work, blobs, repository, platform=TARGET)
         _, dockerfile, context, args = runtime
         images["runtime-arm64"], measured["runtime-arm64"] = build.build_image(
             release, "runtime-arm64", dockerfile, context, args, work, blobs, repository, platform=TARGET)
@@ -353,6 +386,7 @@ def main() -> int:
             print(f"aws-images {name}: {entry['seconds']}s peak_memory={entry['peak_memory_bytes']} "
                   f"blob_bytes={entry['blob_bytes']}", flush=True)
         loads_offline(work / "code-location-arm64.oci.tar", images["code-location-arm64"]["config"])
+        maintenance_loads(work / "maintenance-arm64.oci.tar", images["maintenance-arm64"]["config"])
         migrator_starts(work / "runtime-arm64.oci.tar", images["runtime-arm64"]["config"])
         if dagster_built:
             dagster_loads(work / "dagster-arm64.oci.tar", images["dagster-arm64"]["config"])
@@ -373,6 +407,9 @@ def main() -> int:
     code_location = f"{repository}:{commit}-aws-code-location"
     run("docker", "buildx", "imagetools", "create", "--tag", code_location,
         f"{repository}@{images['code-location-arm64']['oci_manifest']}")
+    maintenance = f"{repository}:{commit}-aws-maintenance"
+    run("docker", "buildx", "imagetools", "create", "--tag", maintenance,
+        f"{repository}@{images['maintenance-arm64']['oci_manifest']}")
     mirror_images(repository)
     if dagster_built:
         run("docker", "buildx", "imagetools", "create", "--tag", dagster_reference,
@@ -386,6 +423,8 @@ def main() -> int:
                       "linux/amd64": arguments.release_publisher, TARGET: images["publisher-arm64"]["oci_manifest"]},
         "code-location": {"tag": code_location, "digest": index_digest(code_location), "platforms": [TARGET],
                           TARGET: images["code-location-arm64"]["oci_manifest"]},
+        "maintenance": {"tag": maintenance, "digest": index_digest(maintenance), "platforms": [TARGET],
+                        TARGET: images["maintenance-arm64"]["oci_manifest"]},
         "runtime": {"tag": runtime_tag, "digest": index_digest(runtime_tag), "platforms": [TARGET],
                     TARGET: images["runtime-arm64"]["oci_manifest"]},
         # The digest read once; its signature is its source commit's (this one when this run built it).

@@ -13,7 +13,8 @@ published by the release workflow's aws-images job), names every image of that c
    Dagster image, built only when its inputs change) is verified against that commit. Any check that does
    not pass stops it;
 3. writes `dagster_service_image` (the webserver and the daemon), `dagster_image` (the code location's code
-   server and its runs) and `runtime_image` (the migrator) by digest.
+   server and its runs), `maintenance_image` (the maintenance location's, root ADR-0632) and `runtime_image`
+   (the migrator) by digest.
 
 `--runtime-commit`: the runtime image from another release, verified the same way. A rollback moves the
 code location back and keeps the newer runtime: migrations only go forward (docs/runbooks/aws-platform.md).
@@ -43,7 +44,8 @@ RECORD = "aws-images.json"
 COMMIT = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 # The record's image whose digest each variable takes.
-VARIABLES = {"dagster_service_image": "dagster", "dagster_image": "code-location", "runtime_image": "runtime"}
+VARIABLES = {"dagster_service_image": "dagster", "dagster_image": "code-location", "maintenance_image": "maintenance",
+             "runtime_image": "runtime"}
 
 
 def images_contract() -> dict:

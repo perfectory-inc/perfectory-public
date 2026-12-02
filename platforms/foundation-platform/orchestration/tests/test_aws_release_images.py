@@ -39,7 +39,7 @@ def digest(text):
 def record(commit):
     return {"schema_version": "foundation-platform.aws_images.v1", "source_commit": commit, "images": {
         name: {"digest": digest(f"{commit}-{name}"), "tag": f"x:{commit}-aws-{name}"}
-        for name in ("publisher", "code-location", "runtime", "dagster")}}
+        for name in ("publisher", "code-location", "runtime", "dagster", "maintenance")}}
 
 
 def layer(payload):
@@ -102,10 +102,11 @@ class AnApplyTakesOnlyVerifiedImages(unittest.TestCase):
         written = json.loads(self.out.read_text(encoding="utf-8"))
         self.assertEqual(written, {"dagster_service_image": f"{self.images['repository']}@{digest(f'{COMMIT}-dagster')}",
                                    "dagster_image": f"{self.images['repository']}@{digest(f'{COMMIT}-code-location')}",
+                                   "maintenance_image": f"{self.images['repository']}@{digest(f'{COMMIT}-maintenance')}",
                                    "runtime_image": f"{self.images['repository']}@{digest(f'{COMMIT}-runtime')}"})
         targets = [call[3] for call in gh.calls]
         self.assertTrue(targets[0].endswith("aws-images.json"), "the record is verified first")
-        self.assertEqual(len(targets), 5, "the record and its four images")
+        self.assertEqual(len(targets), 6, "the record and its five images")
         for call in gh.calls:
             self.assertEqual(call[call.index("--source-digest") + 1], COMMIT)
             self.assertEqual(call[call.index("--source-ref") + 1], self.images["source_ref"])

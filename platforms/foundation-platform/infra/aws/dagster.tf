@@ -13,6 +13,15 @@ variable "dagster_image" {
   }
 }
 
+variable "maintenance_image" {
+  description = "The release's maintenance code-location image by digest (root ADR-0632: the stock Spark image with Iceberg's runtime and the location's code), from the commit's verified record (scripts/deploy/aws-release-images.py writes it). Its code server and every maintenance run run it; it changes only when its inputs do."
+  type        = string
+  validation {
+    condition     = startswith(var.maintenance_image, "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(var.maintenance_image, "${local.contract.images.repository}@")))
+    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+  }
+}
+
 variable "dagster_service_image" {
   description = "The release's AWS Dagster image by digest (the webserver and the daemon: Dagster, its instance and workspace files, no location's code), from the commit's verified record (scripts/deploy/aws-release-images.py writes it). It changes only when its inputs do, so a code release leaves the service running."
   type        = string

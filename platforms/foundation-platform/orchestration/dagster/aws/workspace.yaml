@@ -7,3 +7,7 @@ load_from:
       host: foundation-aws.perfectory-platform.internal
       port: 4000
       location_name: foundation-aws
+  - grpc_server:
+      host: maintenance.perfectory-platform.internal
+      port: 4001
+      location_name: maintenance

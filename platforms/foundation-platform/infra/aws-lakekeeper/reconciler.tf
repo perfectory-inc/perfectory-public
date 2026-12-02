@@ -23,7 +23,12 @@ locals {
   reconciler_declaration = {
     warehouse = local.env.warehouse
     tables    = local.declared.tables
-    lanes     = { for lane, grants in local.declared.lanes : local.user_id[lane] => grants }
+    lanes = merge(
+      { for lane, grants in local.declared.lanes : local.user_id[lane] => grants },
+      # The maintenance principal writes every declared table: compaction, expiry and orphan removal are commits and
+      # deletes in the table's own location (root ADR-0632).
+      { for name in keys(local.maintenance_principals) : local.user_id[name] => { write = local.declared.tables } },
+    )
     operator  = local.user_id[local.operator]
     drift     = local.reconciler.drift
   }
