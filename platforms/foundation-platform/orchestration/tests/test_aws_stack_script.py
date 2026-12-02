@@ -395,6 +395,20 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
             self.assertIn("\\getenv", drop)
             self.assertIn(name, drop)
 
+    def test_each_database_is_dropped_as_its_owner_not_as_the_master(self) -> None:
+        # RDS's master is no superuser: only an owner drops a database (2026-12-02: "must be owner of database
+        # lakekeeper_dev", exit 3). The bootstrap lets the master SET each role; the drop does, one statement a column
+        # (DROP DATABASE refuses a transaction). Proven on PostgreSQL 17 with a CREATEROLE master, sessions open.
+        module = load()
+        task = module.contract()["ci"]["stacks"]["lakekeeper-dev"]["retired"]["drop_task"]
+        drop = (module.PLATFORM / task["sql"]).read_text(encoding="utf-8")
+        bootstrap = (module.PLATFORM / "infra" / "aws-lakekeeper" / "database-bootstrap.sql").read_text(encoding="utf-8")
+        self.assertIn("SET TRUE", bootstrap)
+        self.assertIn("format('SET ROLE %I', owner.rolname), format('DROP DATABASE %I WITH (FORCE)', database.datname), "
+                      "'RESET ROLE'", drop)
+        self.assertIn("\\gexec", drop)
+        self.assertNotIn('DROP DATABASE IF EXISTS :"', drop)
+
     def test_only_a_stack_with_its_own_database_instance_is_snapshotted(self) -> None:
         module = load()
         for name, stack in module.contract()["ci"]["stacks"].items():
