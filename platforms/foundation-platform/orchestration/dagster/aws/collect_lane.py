@@ -93,6 +93,11 @@ NONE = "none"
 # owner 2026-11-26; W101c 2026-11-27: onbid's first AWS run took 2 h 12 min and outlived its 1 h key).
 CREDENTIAL_PROCESS = "credential-process"
 CREDENTIAL_PROCESS_ENV = "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_CREDENTIAL_PROCESS"
+# The reader pair's command (W109g): a read-only pair is renewed as the writer is, or a run longer than its lifetime fails
+# its next read (2026-12-02 00:23Z, the ILIS rebuild's fifth pass). The publisher refuses one without it
+# (lakehouse_catalog::refuse_static_keys).
+READER_CREDENTIAL_PROCESS_ENV = "FOUNDATION_PLATFORM_LAKEHOUSE_READER_CREDENTIAL_PROCESS"
+CREDENTIAL_ROLES = ("writer", "reader")
 # A lane started by its inputs (a Silver or Gold load): eager() on the lanes that produce them (ADR-0623 §1-2).
 INPUTS = "inputs"
 # A lane whose state is its table in the catalog: no state object is restored or saved.
@@ -270,16 +275,19 @@ def vended(client, function, job_id, run_id):
     return answer
 
 
-def credential_process(job_id, run_id):
-    """The command that prints lane `job_id`'s fresh writer keys, as the SDK's credential_process reads them."""
-    return shlex.join([sys.executable, str(pathlib.Path(__file__).resolve()), CREDENTIAL_PROCESS, job_id, run_id])
+def credential_process(job_id, run_id, role="writer"):
+    """The command that prints lane `job_id`'s fresh `role` keys (writer or reader), as the SDK's credential_process
+    reads them."""
+    if role not in CREDENTIAL_ROLES:
+        raise ValueError(f"a credential role is one of {CREDENTIAL_ROLES}, not {role!r}")
+    return shlex.join([sys.executable, str(pathlib.Path(__file__).resolve()), CREDENTIAL_PROCESS, job_id, run_id, role])
 
 
-def credential_process_answer(credentials):
-    """The vendor's writer keys in credential_process's JSON (Version 1, with the time they expire)."""
-    writer = credentials["writer"]
-    return {"Version": 1, "AccessKeyId": writer["access_key_id"], "SecretAccessKey": writer["secret_access_key"],
-            "SessionToken": writer["session_token"], "Expiration": writer["expiration"]}
+def credential_process_answer(credentials, role="writer"):
+    """The vendor's `role` keys in credential_process's JSON (Version 1, with the time they expire)."""
+    pair = credentials[role]
+    return {"Version": 1, "AccessKeyId": pair["access_key_id"], "SecretAccessKey": pair["secret_access_key"],
+            "SessionToken": pair["session_token"], "Expiration": pair["expiration"]}
 
 
 def declared_name(value):
@@ -444,18 +452,21 @@ def save(store, bucket, prefix, run_id, directory, now=None):
     return key
 
 
-def reader_environment(reader):
-    """The read-only keys of a lane with read prefixes (the RTMS lane's 법정동 table). Read once at the start of a
-    run, so the first vend's keys serve; a lane without read prefixes gets none."""
+def reader_environment(reader, refresh):
+    """The read-only keys of a lane with read prefixes (the RTMS lane's 법정동 table, a load's Bronze), with `refresh`,
+    the command that renews them before they expire (credential_process(..., "reader")); a lane without read
+    prefixes gets none."""
     if not reader:
         return {}
     return {"FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID": reader["access_key_id"],
             "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SECRET_ACCESS_KEY": reader["secret_access_key"],
-            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SESSION_TOKEN": reader["session_token"]}
+            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SESSION_TOKEN": reader["session_token"],
+            READER_CREDENTIAL_PROCESS_ENV: refresh}
 
 
-def environment(lane, credentials, url, keys, work, refresh):
-    """The publisher's environment for one run; `refresh` is its credential_process command."""
+def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None):
+    """The publisher's environment for one run; `refresh` and `reader_refresh` are the credential_process commands of
+    its writer and reader pairs."""
     writer = credentials["writer"]
     prefix = lane["env_prefix"]
     env = {
@@ -470,20 +481,13 @@ def environment(lane, credentials, url, keys, work, refresh):
         "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID": writer["access_key_id"],
         "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY": writer["secret_access_key"],
         "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SESSION_TOKEN": writer["session_token"],
-        **reader_environment(credentials.get("reader")),
+        **reader_environment(credentials.get("reader"), reader_refresh),
         CREDENTIAL_PROCESS_ENV: refresh,
         "DATABASE_URL": url,
         f"{prefix}_OUTPUT_DIR": str(work / "output"),
         f"{prefix}_STATE_DIR": str(work / "state"),
         f"{prefix}_LIVE_WRITE": "1",
     }
-    reader = credentials.get("reader")
-    if reader:
-        env.update({
-            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID": reader["access_key_id"],
-            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SECRET_ACCESS_KEY": reader["secret_access_key"],
-            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SESSION_TOKEN": reader["session_token"],
-        })
     for name in lane["work_dirs"]:
         env[f"{prefix}_{name}"] = str(work / name.lower())
     # Files of the release the command reads, as the host's job passes their paths (the parcel edition lane's
@@ -548,7 +552,8 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, program=None, st
         before = digest(work / "state")
         started = datetime.datetime.now(datetime.timezone.utc)
         try:
-            env = {**environment(lane, credentials, url, keys, work, credential_process(job_id, run_id)),
+            env = {**environment(lane, credentials, url, keys, work, credential_process(job_id, run_id),
+                                 credential_process(job_id, run_id, "reader")),
                    ALLOWED_TABLES_ENV: ",".join(job_tables(job_id))}
             status, lines = run(lane, env, log, program)
         finally:
@@ -655,7 +660,7 @@ def import_ledger(run_id, secrets_client, lambda_client, log, program=None, stor
         "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT": endpoint(credentials),
         "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET": credentials["bucket"],
         "FOUNDATION_PLATFORM_R2_LAKEHOUSE_REGION": "auto",
-        **reader_environment(reader),
+        **reader_environment(reader, credential_process(LEDGER_IMPORT, run_id, "reader")),
         "DATABASE_URL": database_url(secrets_client, platform),
     }
     for key in exports:
@@ -681,9 +686,9 @@ if __name__ == "__main__":
                                   boto3.client("lambda", region_name=_platform["region"]), print)
         print(f"{LEDGER_IMPORT}: {len(_imported)} export(s) imported or already there")
         sys.exit(0)
-    # credential-process <job id> <run id>: the lane's role asks the vendor through its own alias.
-    if len(sys.argv) != 4 or sys.argv[1] != CREDENTIAL_PROCESS:
-        sys.exit(f"usage: {sys.argv[0]} {CREDENTIAL_PROCESS} <job id> <run id> | import-ledger")
+    # credential-process <job id> <run id> [writer|reader]: the lane's role asks the vendor through its own alias.
+    if len(sys.argv) not in (4, 5) or sys.argv[1] != CREDENTIAL_PROCESS or sys.argv[4:5] not in ([], ["writer"], ["reader"]):
+        sys.exit(f"usage: {sys.argv[0]} {CREDENTIAL_PROCESS} <job id> <run id> [writer|reader] | import-ledger")
     _answer = vended(boto3.client("lambda", region_name=_platform["region"]), vendor_function(_platform), sys.argv[2],
                      sys.argv[3])
-    print(json.dumps(credential_process_answer(_answer)))
+    print(json.dumps(credential_process_answer(_answer, sys.argv[4] if len(sys.argv) == 5 else "writer")))
