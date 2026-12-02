@@ -6,6 +6,7 @@ use reqwest::header::{HeaderMap, HeaderValue};
 use crate::{
     execute_paced, quota_fields, AttemptError, ProviderRate, QuotaFields,
     RequestCircuitBreakerPolicy, ResilienceAudit, ResilienceCtx, ResiliencePolicy, SlowDown,
+    LOSSES_BEFORE_UNREACHABLE,
 };
 
 const QUICK: ResiliencePolicy = ResiliencePolicy {
@@ -118,4 +119,130 @@ fn statuses_that_mean_slow_down() {
         crate::slow_down_of_status(reqwest::StatusCode::FORBIDDEN),
         None
     );
+}
+
+/// A server on a free local port that drops the first `drops` connections unanswered (the client
+/// sees `error sending request`) and answers every later one `200 ok`; returns its URL.
+async fn dropping_server(drops: u32) -> Result<String, std::io::Error> {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}/", listener.local_addr()?);
+    tokio::spawn(async move {
+        let mut accepted = 0_u32;
+        while let Ok((mut socket, _)) = listener.accept().await {
+            accepted += 1;
+            if accepted <= drops {
+                drop(socket);
+                continue;
+            }
+            let mut request = [0_u8; 1024];
+            let _ = socket.read(&mut request).await;
+            let _ = socket
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok")
+                .await;
+        }
+    });
+    Ok(url)
+}
+
+async fn ask(
+    ctx: &ResilienceCtx<'_>,
+    rate: &ProviderRate,
+    http: &reqwest::Client,
+    url: &str,
+) -> Result<String, crate::OutboundHttpError> {
+    execute_paced(ctx, rate, || async {
+        let response = http
+            .get(url)
+            .send()
+            .await
+            .map_err(|error| AttemptError::transport(format!("lost: {error}"), &error))?;
+        response
+            .text()
+            .await
+            .map_err(|error| AttemptError::transport(format!("cut: {error}"), &error))
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_dropped_connection_is_asked_again_past_the_policys_attempts(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let audit = ResilienceAudit::new("test");
+    let ctx = ResilienceCtx {
+        breaker: None,
+        policy: &QUICK,
+        audit: &audit,
+    };
+    let drops = QUICK.max_attempts + 2;
+    let url = dropping_server(drops).await?;
+    let http = reqwest::Client::builder()
+        .pool_max_idle_per_host(0)
+        .build()?;
+    let rate = ProviderRate::new("dropping");
+
+    let body = ask(&ctx, &rate, &http, &url).await?;
+
+    assert_eq!(body, "ok");
+    let evidence = rate.evidence();
+    assert_eq!(evidence.requests, u64::from(drops) + 1);
+    assert_eq!(
+        evidence.slow_downs_by_reason.get("connection_lost"),
+        Some(&u64::from(drops))
+    );
+    assert!(!evidence.unreachable);
+    assert_eq!(rate.lost_in_a_row(), 0, "the answer reset the count");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_api_whose_connections_all_drop_is_unreachable_and_the_call_ends_unavailable(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let audit = ResilienceAudit::new("test");
+    let ctx = ResilienceCtx {
+        breaker: None,
+        policy: &QUICK,
+        audit: &audit,
+    };
+    let url = dropping_server(u32::MAX).await?;
+    let http = reqwest::Client::builder()
+        .pool_max_idle_per_host(0)
+        .build()?;
+    let rate = ProviderRate::new("gone");
+
+    let Err(error) = ask(&ctx, &rate, &http, &url).await else {
+        return Err("a server that drops every connection answered".into());
+    };
+
+    assert_eq!(
+        error.class(),
+        &crate::OutboundFailureClass::ProviderUnavailable
+    );
+    assert!(error.to_string().contains("unreachable"), "{error}");
+    assert!(rate.unreachable());
+    let evidence = rate.evidence();
+    assert!(evidence.unreachable);
+    assert_eq!(evidence.requests, u64::from(LOSSES_BEFORE_UNREACHABLE));
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_answer_between_lost_ones_resets_the_count() {
+    let rate = ProviderRate::new("flaky");
+    for _ in 1..LOSSES_BEFORE_UNREACHABLE {
+        rate.throttled(SlowDown::ConnectionLost, None);
+    }
+    rate.throttled(SlowDown::ServiceUnavailable, None);
+    assert_eq!(rate.lost_in_a_row(), 0, "a 503 is an answer");
+    for _ in 1..LOSSES_BEFORE_UNREACHABLE {
+        rate.throttled(SlowDown::Timeout, None);
+    }
+    assert!(!rate.unreachable());
+    rate.answered();
+    assert_eq!(rate.lost_in_a_row(), 0);
+    for _ in 0..LOSSES_BEFORE_UNREACHABLE {
+        rate.throttled(SlowDown::Timeout, None);
+    }
+    assert!(rate.unreachable());
 }

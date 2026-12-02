@@ -73,17 +73,21 @@ impl ResiliencePolicy {
 /// Resilience policy for data.go.kr JSON service APIs (spec §3.1 provider `const` SSOT).
 ///
 /// Values preserve the defaults of the deleted `data.go.kr` service API client (3 attempts, 30s per-attempt
-/// timeout, 250ms..5s exponential backoff, default breaker). The legacy client bounded the
+/// timeout, 250ms exponential backoff, default breaker). The legacy client bounded the
 /// whole attempt with one 30s `.timeout()`, so connect/read carry the same bound here —
 /// identical effective behavior. Full jitter is newly applied per spec §5 (thundering-herd
 /// avoidance); it only de-correlates delays already capped by `max_backoff`.
+///
+/// The cap is 60 s (root ADR-0629, addendum 2026-12-02): three attempts never reach it, but a run of
+/// lost answers under [`execute_paced`] does, so a network fault of a minute or two is waited out
+/// before the API is unreachable for the run.
 pub const DATA_GO_KR: ResiliencePolicy = ResiliencePolicy {
     connect_timeout: Duration::from_secs(30),
     read_timeout: Duration::from_secs(30),
     total_timeout: Some(Duration::from_secs(30)),
     max_attempts: 3,
     initial_backoff: Duration::from_millis(250),
-    max_backoff: Duration::from_secs(5),
+    max_backoff: Duration::from_mins(1),
     jitter: true,
     circuit_breaker: RequestCircuitBreakerPolicy::DEFAULT,
 };
@@ -471,7 +475,11 @@ where
 /// [`execute_retryable`] under one provider API's adaptive rate (root ADR-0629).
 ///
 /// Every attempt waits for the API's send token first; an answer lets the rate grow, and an
-/// [`AttemptError::Throttled`] cuts it and holds the API for the provider's `Retry-After`.
+/// [`AttemptError::Throttled`] cuts it and holds the API for the provider's `Retry-After`. A lost
+/// answer (a timeout, a lost connection) spends none of the policy's attempts: it is asked again on
+/// the policy's backoff until [`ProviderRate::unreachable`], and then the call fails
+/// `ProviderUnavailable` and its collector stops asking that API for the run (root ADR-0629,
+/// addendum 2026-12-02).
 ///
 /// # Errors
 /// Same contract as [`execute_retryable`].
@@ -515,6 +523,12 @@ where
                 Ok(_) | Err(AttemptError::Retryable { .. }) => rate.answered(),
             }
         }
+        // A lost answer (a timeout, a lost connection) under a rate spends none of the policy's
+        // attempts: it is asked again on the policy's backoff until the API is unreachable for the
+        // run (root ADR-0629, addendum 2026-12-02), so one network fault never ends a call.
+        let lost = rate.filter(|_| {
+            matches!(&outcome, Err(AttemptError::Throttled { slow_down, .. }) if slow_down.is_lost_answer())
+        });
         match outcome {
             Ok(value) => {
                 record_success(ctx, attempt)?;
@@ -535,6 +549,23 @@ where
                     ..
                 },
             ) => {
+                if let Some(rate) = lost {
+                    if rate.unreachable() {
+                        return Err(record_exhaustion(
+                            ctx,
+                            attempt,
+                            &format!(
+                                "unreachable, {} answers lost in a row: {message}",
+                                rate.lost_in_a_row()
+                            ),
+                        )?);
+                    }
+                    let delay = retry_with_backoff(ctx.policy, rate.lost_in_a_row(), retry_after);
+                    ctx.audit
+                        .record(ResilienceEvent::RetryScheduled { attempt, delay });
+                    tokio::time::sleep(delay).await;
+                    continue;
+                }
                 if attempt >= ctx.policy.max_attempts {
                     return Err(record_exhaustion(ctx, attempt, &message)?);
                 }

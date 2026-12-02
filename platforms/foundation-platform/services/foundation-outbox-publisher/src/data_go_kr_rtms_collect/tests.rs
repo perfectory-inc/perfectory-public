@@ -155,3 +155,43 @@ fn a_month_s_object_is_named_by_its_kind_and_month() {
         "real-transaction-land-trade-202610"
     );
 }
+
+#[tokio::test]
+async fn an_unreachable_api_stops_its_month_asks_nothing_and_is_asked_again_next_run() {
+    let contract = source_contract().unwrap();
+    let kind = "real_transaction_land_trade";
+    let rate = ProviderRate::new(kind);
+    for _ in 0..outbound_http_infrastructure::LOSSES_BEFORE_UNREACHABLE {
+        rate.throttled(outbound_http_infrastructure::SlowDown::ConnectionLost, None);
+    }
+    let mut fetcher = Fetcher {
+        http: reqwest::Client::new(),
+        base_uri: "http://127.0.0.1:9".to_owned(),
+        service_key: "test".to_owned(),
+        rates: BTreeMap::from([(kind.to_owned(), rate)]),
+    };
+    let mut state = State::default();
+
+    let answer = ask_month(
+        &mut fetcher,
+        &contract,
+        &mut state,
+        kind,
+        month_index("2026-10").unwrap(),
+        &["00000".to_owned()],
+        at("2026-12-02T00:00:00Z"),
+    )
+    .await
+    .unwrap();
+
+    assert!(matches!(answer, MonthAnswer::Stopped));
+    assert_eq!(fetcher.rates[kind].requests(), 0, "nothing was sent");
+    assert!(
+        state.budget.quota_refused.is_empty(),
+        "not the day's quota: the next run asks it again"
+    );
+    assert_eq!(
+        unreachable_warning(&fetcher.rate_evidence()).as_deref(),
+        Some("unreachable this run, asked again next run: real_transaction_land_trade")
+    );
+}

@@ -15,6 +15,11 @@
 //! Every other wait a collector has is a typed signal here too: a block waits its stop rule's step
 //! ([`ProviderRate::wait_after_block`]) and a failure the shared [`Backoff`]
 //! ([`ProviderRate::wait_after_failure`]); neither ever speeds the rate up.
+//!
+//! A lost answer (a timeout, a connection that failed or broke) is a slow-down like any other, and
+//! the caller asks again. After [`LOSSES_BEFORE_UNREACHABLE`] of them in a row, with no answer of any
+//! kind between, the API is unreachable for the run ([`ProviderRate::unreachable`]): its collector
+//! stops asking it and ends the run with what it has, so one network fault never fails a run.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
@@ -31,6 +36,12 @@ const SLOW_DOWNS_KEPT: usize = 100;
 
 /// About 30 years: the hold a `Retry-After` too large for the clock becomes (tokio's far future).
 const FAR_FUTURE: Duration = Duration::from_hours(24 * 365 * 30);
+
+/// Lost answers in a row after which an API is unreachable for the run.
+///
+/// Root ADR-0629, addendum 2026-12-02. With data.go.kr's backoff that is about a minute or two of
+/// waits, plus the requests' own timeouts, before its collector stops asking it.
+pub const LOSSES_BEFORE_UNREACHABLE: u32 = 10;
 
 /// Why an answer lowered the rate.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -60,6 +71,12 @@ impl SlowDown {
             504 => Some(Self::GatewayTimeout),
             _ => None,
         }
+    }
+
+    /// A timeout or a lost connection: no answer came at all.
+    #[must_use]
+    pub const fn is_lost_answer(&self) -> bool {
+        matches!(self, Self::Timeout | Self::ConnectionLost)
     }
 
     fn label(&self) -> String {
@@ -158,6 +175,26 @@ pub struct RateEvidence {
     pub slow_downs: Vec<SlowDownRecord>,
     /// The provider's rate-limit fields on its latest answer that had them.
     pub quota: Option<QuotaFields>,
+    /// The run stopped asking the API: its answers were lost [`LOSSES_BEFORE_UNREACHABLE`] times in
+    /// a row.
+    pub unreachable: bool,
+}
+
+/// What a run tells its operator of the APIs it stopped asking because they were unreachable
+/// (root ADR-0629, addendum 2026-12-02); none when every API answered.
+#[must_use]
+pub fn unreachable_warning(evidence: &[RateEvidence]) -> Option<String> {
+    let apis: Vec<&str> = evidence
+        .iter()
+        .filter(|api| api.unreachable)
+        .map(|api| api.api.as_str())
+        .collect();
+    (!apis.is_empty()).then(|| {
+        format!(
+            "unreachable this run, asked again next run: {}",
+            apis.join(", ")
+        )
+    })
 }
 
 #[derive(Debug, Default)]
@@ -173,6 +210,8 @@ struct Tally {
     by_reason: BTreeMap<String, u64>,
     slow_downs: Vec<SlowDownRecord>,
     quota: Option<QuotaFields>,
+    /// Lost answers since the last answer of any kind.
+    lost_in_a_row: u32,
 }
 
 /// One provider API's adaptive rate. Shared by every task that asks that API.
@@ -294,7 +333,9 @@ impl ProviderRate {
     pub fn answered(&self) {
         let now = Instant::now();
         self.limiter.update_rate_limiter(self.seconds(now), false);
-        self.tally().last_answer = Some(now);
+        let mut tally = self.tally();
+        tally.last_answer = Some(now);
+        tally.lost_in_a_row = 0;
     }
 
     /// The provider asked us to slow down: cut the rate and hold the API for its `Retry-After`.
@@ -319,6 +360,12 @@ impl ProviderRate {
             .map_or(0.0, |first| now.duration_since(first).as_secs_f64());
         tally.throttles += 1;
         tally.last_answer = Some(now);
+        tally.lost_in_a_row = if slow_down.is_lost_answer() {
+            tally.lost_in_a_row.saturating_add(1)
+        } else {
+            // The provider answered, if only to say slow down.
+            0
+        };
         *tally.by_reason.entry(slow_down.label()).or_insert(0) += 1;
         if let Some(delay) = retry_after {
             // The provider's delay is honoured; one past what the clock can add holds the API as
@@ -375,6 +422,19 @@ impl ProviderRate {
         self.tally().quota
     }
 
+    /// Lost answers since the last answer of any kind.
+    #[must_use]
+    pub fn lost_in_a_row(&self) -> u32 {
+        self.tally().lost_in_a_row
+    }
+
+    /// The API's answers were lost [`LOSSES_BEFORE_UNREACHABLE`] times in a row: the run stops
+    /// asking it (one answer of any kind would have reset the count).
+    #[must_use]
+    pub fn unreachable(&self) -> bool {
+        self.lost_in_a_row() >= LOSSES_BEFORE_UNREACHABLE
+    }
+
     /// The run's evidence for this API so far.
     #[must_use]
     pub fn evidence(&self) -> RateEvidence {
@@ -402,6 +462,7 @@ impl ProviderRate {
             slow_downs_by_reason: tally.by_reason.clone(),
             slow_downs: tally.slow_downs.clone(),
             quota: tally.quota,
+            unreachable: tally.lost_in_a_row >= LOSSES_BEFORE_UNREACHABLE,
         }
     }
 }
