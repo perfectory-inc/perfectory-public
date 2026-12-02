@@ -1,10 +1,12 @@
 name: aws-apply
 # Root ADR-0627 §5: main applies the AWS stacks of the platform account once the release build of a commit has
 # finished, with no person and no stored key. The commit is the newest first-parent commit of main whose release
-# published its AWS image record; a run whose own commit is not that one (an older release that finished late,
-# or a commit with no release) applies nothing, and so does a run whose release predates this file (its jobs would
-# run that release's older scripts under this workflow; the commit that changed this file has its own release,
-# tools/ci/change-scope.json). Each job checks out that commit, so code and images are one commit, assumes the apply role (it trusts only this repository's environment aws-platform-prod, which only
+# published its AWS image record, whichever release build started the run and however it ended: one run waits and
+# a newer one replaces it, so every run applies the newest (an older release that finished late, a failed build or
+# a commit with no release included) and none can strand the release that should apply; a release already applied
+# plans empty. A release that predates this file applies nothing (its jobs would run that release's older scripts
+# under this workflow; the commit that changed this file has its own release, tools/ci/change-scope.json). Each job
+# checks out that commit, so code and images are one commit, assumes the apply role (it trusts only this repository's environment aws-platform-prod, which only
 # main may enter), plans its stack and applies a plan that is not empty: the Lakekeeper canary (root ADR-0633: a job, not
 # a stack; it runs only when prod's plan is not empty), then Lakekeeper prod (a manual snapshot of its database first),
 # then platform (the catalog before the lanes that use it, W109g). Lakekeeper dev is retired: its job destroys it (the
@@ -20,8 +22,8 @@ on:
 permissions:
   contents: read
 
-# One run of this workflow at a time on main; a newer release that waits replaces an older one that waits (it
-# would apply nothing: only the newest release applies). Never cancelled while it runs (root ADR-0202). Each
+# One run of this workflow at a time on main; a newer run that waits replaces an older one that waits (both apply
+# the newest release). Never cancelled while it runs (root ADR-0202). Each
 # stack's job also keeps its own group below.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -30,7 +32,7 @@ concurrency:
 jobs:
   target:
     name: Choose the release to apply
-    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -43,10 +45,8 @@ jobs:
           filter: blob:none
       - name: Choose the newest release
         id: newest
-        env:
-          RELEASED: ${{ github.event.workflow_run.head_sha }}
         run: |
-          commit="$(python3 scripts/deploy/aws-stack.py target --ref HEAD --released "$RELEASED" --workflow .github/workflows/aws-apply.yml)"
+          commit="$(python3 scripts/deploy/aws-stack.py target --ref HEAD --workflow .github/workflows/aws-apply.yml)"
           if [ -n "$commit" ]; then echo "commit=$commit" >>"$GITHUB_OUTPUT"; fi
 
   platform:

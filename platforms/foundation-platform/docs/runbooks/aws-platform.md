@@ -36,7 +36,7 @@ last_reviewed: 2026-11-29
 | 언제 | 워크플로 | 무엇 |
 | --- | --- | --- |
 | PR 이 AWS 스택의 입력에 닿을 때(`tools/ci/change-scope.json` 의 `aws-plan.yml`) | `.github/workflows/aws-plan.yml`, 필수 문맥 `required/aws` | 계획 역할(`perfectory-ci-plan`)로 네 스택을 main 의 가장 새 릴리스 이미지로 계획한다(상태는 잠그지 않는다). PR 에 댓글 하나(`<!-- aws-plan -->`)를 고쳐 가며 단다: 자원 주소·동작·속성 이름만. 병합 대기열과 밤의 전체 실행은 자격 없이 `tofu validate` 만 한다 |
-| `foundation-release-build` 가 main 에서 끝날 때 | `.github/workflows/aws-apply.yml` | main 의 가장 새 릴리스 커밋이 그 run 의 커밋이고 그 커밋의 `aws-apply.yml` 이 main 의 것과 같을 때만(아니면 `aws-stack.py target` 이 까닭을 쓰고 아무것도 적용하지 않는다, 루트 ADR-0627 덧붙임 W120): 그 커밋을 받아 적용 역할(`perfectory-ci-apply`, 환경 `aws-platform-prod`)로 `platform` → `lakekeeper-dev` → `lakekeeper-prod` 를 계획하고 비지 않은 것만 적용한다. `ci` 는 계획만 하고 비어 있어야 한다 |
+| `foundation-release-build` 가 main 에서 끝날 때 | `.github/workflows/aws-apply.yml` | run 마다(그 빌드가 어느 커밋이든, 실패했든) main 의 가장 새 릴리스 커밋을, 그 커밋의 `aws-apply.yml` 이 main 의 것과 같을 때만(아니면 `aws-stack.py target` 이 까닭을 쓰고 아무것도 적용하지 않는다, 루트 ADR-0627 덧붙임 W120): 그 커밋을 받아 적용 역할(`perfectory-ci-apply`, 환경 `aws-platform-prod`)로 `platform` → `lakekeeper-dev` → `lakekeeper-prod` 를 계획하고 비지 않은 것만 적용한다. `ci` 는 계획만 하고 비어 있어야 한다 |
 | 손으로 | `aws-apply.yml` 의 `workflow_dispatch`(main 에서) | main 의 가장 새 릴리스를 다시 적용한다(일시 장애 뒤). 그 릴리스가 지금 워크플로보다 옛것이면 아무것도 적용하지 않는다 |
 
 - 실패하면 그 잡이 플랫폼의 경보 주제로 알리고 Slack 에 뜬다(스택·커밋·run 주소만). OIDC 자체가 실패하면 알릴 자격이 없다: GitHub 의 실패 메일과

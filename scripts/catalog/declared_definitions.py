@@ -524,7 +524,9 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
       such table one of its job's edges starts from, `write` on every such table its edges feed when the job
       is a table writer (dagster_group silver or gold); a lane with neither holds no client;
     - ledger_sources: per lane with a grant, the Bronze sources it writes (its `bronze/source=<id>/` write
-      prefixes), whose host ledger rows move to the AWS ledger with it (root ADR-0616 A1b, A4).
+      prefixes) and, for a lane that writes a table, the ones it reads (its read prefixes: its load plans from
+      their ledger rows, ADR-0626 §4, whether or not their collector holds a grant), whose host ledger rows move
+      to the AWS ledger with it (root ADR-0616 A1b, A4).
 
     Refuses a job the host runs that touches such a table (`job_specs.runs_on_host`, the host's one answer: enabled
     and of a class its host_scope keeps, root ADR-0625): the catalog's endpoint is private to the platform's VPC, so
@@ -561,9 +563,12 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
         if not grants or job["id"] not in lanes_of:
             continue
         lanes[job["id"]] = grants
-        ledger[job["id"]] = sorted(prefix.removeprefix("bronze/source=").rstrip("/")
-                                   for prefix in lanes_of[job["id"]].get("write_prefixes", [])
-                                   if prefix.startswith("bronze/source="))
+        lane = lanes_of[job["id"]]
+        prefixes = list(lane.get("write_prefixes", []))
+        if "write" in grants:
+            prefixes += lane.get("read_prefixes") or []
+        ledger[job["id"]] = sorted({prefix.removeprefix("bronze/source=").rstrip("/")
+                                    for prefix in prefixes if prefix.startswith("bronze/source=")})
     written = {table for grants in lanes.values() for table in grants.get("write", [])}
     unwritten = sorted(set(held.values()) - written)
     if unwritten:
