@@ -135,25 +135,27 @@ fn quote(text: &str) -> anyhow::Result<String> {
     Ok(text.to_owned())
 }
 
-/// The current rows of `current` (the attachment table's rows the object is compared with) over
+/// The current rows of `compared_with` (the attachment table's rows the object is compared with) over
 /// the notices `sale_attachments` names, projecting `columns`.
 fn current_attachments(
     contract: &LakehouseTableContract,
-    current: &str,
+    compared_with: &str,
     columns: &[&str],
 ) -> anyhow::Result<String> {
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{ATTACHMENT_TABLE} keeps no versions per key"))?;
     Ok(latest.current_rows_sql(
-        current,
+        compared_with,
         columns,
         "(notice_source, notice_id) IN (SELECT notice_source, notice_id FROM sale_attachments)",
     ))
 }
 
-/// Builds the rows of `object`; the attachments are compared with the current rows of `current`,
-/// the attachment table's rows the pass shows this object (`silver_load_pass::PassRows::current`).
+/// Builds the rows of `object` and compares its attachments with `compared_with`.
+///
+/// `compared_with` is the attachment table's rows the pass shows this object
+/// (`silver_load_pass::PassRows::current`).
 ///
 /// # Errors
 /// Refuses a line the collector does not write (no source, id, fingerprint or time; attachments
@@ -162,7 +164,7 @@ pub fn stage_object(
     stage: &DuckDbParquetStage,
     attachment_contract: &LakehouseTableContract,
     object: &PlannedObject,
-    current: &str,
+    compared_with: &str,
     ingested_at: DateTime<Utc>,
 ) -> anyhow::Result<StagedSaleNotices> {
     stage.load_lines(&object.path, "sale_lines")?;
@@ -205,7 +207,7 @@ pub fn stage_object(
             &CHANGED_SQL
                 .replace(
                     "{current}",
-                    &current_attachments(attachment_contract, current, &compared)?,
+                    &current_attachments(attachment_contract, compared_with, &compared)?,
                 )
                 .replace("{matches}", &same_row),
         )

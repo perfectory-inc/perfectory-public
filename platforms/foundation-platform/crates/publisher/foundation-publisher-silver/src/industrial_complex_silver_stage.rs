@@ -314,25 +314,25 @@ fn derive_ids(connection: &Connection) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The current rows of `current` (the table's rows the export is compared with) for the codes the
+/// The current rows of `compared_with` (the table's rows the export is compared with) for the codes the
 /// export names, projecting `columns`.
 fn current_rows(
     contract: &LakehouseTableContract,
-    current: &str,
+    compared_with: &str,
     columns: &[&str],
 ) -> anyhow::Result<String> {
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{TABLE} keeps no versions per key"))?;
     Ok(latest.current_rows_sql(
-        current,
+        compared_with,
         columns,
         "official_complex_code IN (SELECT official_complex_code FROM complex_rows)",
     ))
 }
 
 /// Stages the complexes of the export at `jsonl` that changed against the current rows of
-/// `current`, the table's rows the pass shows it (`silver_load_pass::PassRows::current`).
+/// `compared_with`, the table's rows the pass shows it (`silver_load_pass::PassRows::current`).
 ///
 /// The rows are built and refused when a gate holds.
 ///
@@ -342,7 +342,7 @@ pub fn stage_export(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
     jsonl: &Path,
-    current: &str,
+    compared_with: &str,
 ) -> anyhow::Result<StagedComplexes> {
     ensure!(
         contract.table_name == TABLE,
@@ -377,7 +377,10 @@ pub fn stage_export(
     connection
         .execute_batch(
             &CHANGED_SQL
-                .replace("{current}", &current_rows(contract, current, &compared)?)
+                .replace(
+                    "{current}",
+                    &current_rows(contract, compared_with, &compared)?,
+                )
                 .replace("{matches}", &same_row),
         )
         .context("DuckDB could not compare the export with the table's current rows")?;

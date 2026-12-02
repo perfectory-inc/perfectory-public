@@ -927,9 +927,10 @@ fn duckdb_type(logical_type: &str) -> Option<&str> {
     })
 }
 
-/// An empty table `name` in the stage with exactly the columns of `contract`, each of its type: the
-/// shape a load holds a lakehouse table's rows in (`silver_load_pass`), and a test's stand-in for
-/// the table, whose shape a lane's SQL must not assume beyond its contract.
+/// An empty table `name` in the stage with exactly the columns of `contract`, each of its type.
+///
+/// The shape a load holds a lakehouse table's rows in (`silver_load_pass`), and a test's stand-in
+/// for the table, whose shape a lane's SQL must not assume beyond its contract.
 ///
 /// # Errors
 /// A column of a type `DuckDB` has no reader for here, or a `DuckDB` failure.

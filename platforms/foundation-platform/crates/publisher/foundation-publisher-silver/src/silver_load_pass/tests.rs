@@ -43,18 +43,32 @@ fn count(stage: &DuckDbParquetStage, relation: &str) -> anyhow::Result<i64> {
         })?)
 }
 
-/// Rows of the attachment table for (notice, file) pairs, with a column the table does not have.
+/// Rows of the attachment table for (notice, file) pairs, every other column of the table NULL.
 fn attachments(pairs: &[(i64, i32)]) -> String {
     pairs
         .iter()
         .map(|(notice, file)| {
             format!(
                 "SELECT {notice}::BIGINT AS notice_sequence, 'h{notice}-{file}' AS sha256, \
-                 {file} AS file_sequence, 'not a column' AS extra"
+                 {file} AS file_sequence"
             )
         })
         .collect::<Vec<_>>()
         .join(" UNION ALL ")
+}
+
+/// An object's staged relation `name`: the table's columns and one more, as a lane's stage holds it.
+fn object_rows(
+    stage: &DuckDbParquetStage,
+    contract: &LakehouseTableContract,
+    name: &str,
+    pairs: &[(i64, i32)],
+) -> anyhow::Result<()> {
+    contract_table(stage.connection(), contract, name, &attachments(pairs))?;
+    stage.connection().execute_batch(&format!(
+        "ALTER TABLE {name} ADD COLUMN extra VARCHAR DEFAULT 'not a column'"
+    ))?;
+    Ok(())
 }
 
 #[test]
@@ -67,18 +81,17 @@ fn an_object_is_compared_with_the_head_and_the_rows_the_objects_before_it_added(
         stage.connection(),
         contract,
         "head_fixture",
-        &format!(
-            "SELECT * EXCLUDE (extra) FROM ({})",
-            attachments(&[(99_001, 1)])
-        ),
+        &attachments(&[(99_001, 1)]),
     )?;
     let pass = PassRows::open(&stage, contract, Some("head_fixture"))?;
     assert_eq!(count(&stage, pass.current())?, 1);
 
-    stage.connection().execute_batch(&format!(
-        "CREATE TABLE first_object AS {}",
-        attachments(&[(99_002, 1), (99_002, 2)])
-    ))?;
+    object_rows(
+        &stage,
+        contract,
+        "first_object",
+        &[(99_002, 1), (99_002, 2)],
+    )?;
     assert_eq!(pass.add(&stage, "first_object")?, 2);
     assert_eq!(count(&stage, pass.current())?, 3);
     assert_eq!(count(&stage, pass.rows())?, 2);
@@ -93,11 +106,8 @@ fn the_pass_rows_are_one_file_in_sort_order_and_no_rows_are_no_file() -> anyhow:
     let pass = PassRows::open(&stage, contract, None)?;
     assert!(pass.write(&stage, &shape(contract)?, "empty")?.is_empty());
 
-    stage.connection().execute_batch(&format!(
-        "CREATE TABLE late AS {}; CREATE TABLE early AS {}",
-        attachments(&[(99_003, 2), (99_003, 1)]),
-        attachments(&[(99_001, 1)])
-    ))?;
+    object_rows(&stage, contract, "late", &[(99_003, 2), (99_003, 1)])?;
+    object_rows(&stage, contract, "early", &[(99_001, 1)])?;
     pass.add(&stage, "late")?;
     pass.add(&stage, "early")?;
     let files = pass.write(&stage, &shape(contract)?, "pass")?;
