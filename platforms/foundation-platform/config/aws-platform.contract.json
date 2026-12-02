@@ -196,6 +196,8 @@
   },
   "alarms": {
     "topic": "perfectory-platform-alarms",
+    "service_publishers": ["budgets.amazonaws.com"],
+    "service_publishers_reason": "AWS services that tell the topic from this account (aws:SourceAccount), beside the account's own principals (SNS's default owner statement, kept): the front door's budget (infra/cdn, W123's P4b) mails no staff address from CI, which cannot read the host's identity database, and tells this topic instead (coordinator-approved 2026-12-02).",
     "not_running": {
       "window_minutes": 10,
       "reason": "A Dagster service's not-running alarm fires only after window_minutes one-minute periods in a row in which ECS published no CPU sample of the service (one a minute while a task runs, none while no task runs, which counts as breaching): M of N is window_minutes of window_minutes. The window is longer than the longest stop a deploy makes: on 2026-11-27 (the apply of #1770) the old daemon service took 86 s to stop and its new task ran 56 s later, 2 min 22 s without a task, and a daemon deploy always stops its old task before it starts the new one (dagster.services_reason). So a gap of up to nine minutes is no alarm and ten minutes is. A brand-new service has no sample before its first task and goes to ALARM once, until that task runs."
