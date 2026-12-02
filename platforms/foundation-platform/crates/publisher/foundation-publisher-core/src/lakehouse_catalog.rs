@@ -175,10 +175,11 @@ impl CatalogSettings {
         if self.client.is_none() {
             return Ok(IcebergRestCatalog::new(self.config.clone())?);
         }
-        let catalog = crate::lakehouse_rest_catalog::open(self.properties(&[])).await?;
+        let (catalog, session) =
+            crate::lakehouse_rest_catalog::open_with_session(self.properties(&[])).await?;
         Ok(IcebergRestCatalog::with_table_source(
             self.config.clone(),
-            Arc::new(IcebergRustTables { catalog }),
+            Arc::new(IcebergRustTables { catalog, session }),
         )?)
     }
 }
@@ -187,6 +188,8 @@ impl CatalogSettings {
 pub struct IcebergRustTables {
     /// The catalog, opened with the lane's client.
     pub catalog: Arc<dyn Catalog>,
+    /// The catalog's own session, whose authorization the client's own calls carry.
+    pub session: crate::lakehouse_rest_catalog::CatalogSession,
 }
 
 impl std::fmt::Debug for IcebergRustTables {
@@ -234,6 +237,20 @@ impl TableMetadataSource for IcebergRustTables {
         load_table_answer(table.metadata_location(), table.metadata())
             .map(Some)
             .map_err(|error| LakehouseError::Upstream(format!("{table_name}: {error}")))
+    }
+
+    async fn authorization(&self) -> Result<reqwest::header::HeaderValue, LakehouseError> {
+        self.session
+            .authorization()
+            .await
+            .map_err(|error| {
+                LakehouseError::Upstream(format!(
+                    "the catalog session did not authenticate: {error:#}"
+                ))
+            })?
+            .ok_or_else(|| {
+                LakehouseError::Upstream("the catalog session attaches no authorization".to_owned())
+            })
     }
 }
 

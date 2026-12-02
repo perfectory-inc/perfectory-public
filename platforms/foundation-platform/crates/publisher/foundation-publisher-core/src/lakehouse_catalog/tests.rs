@@ -212,6 +212,12 @@ impl TableMetadataSource for Loaded {
     ) -> Result<Option<serde_json::Value>, LakehouseError> {
         Ok((table_name == "silver.fixture_reads").then(|| self.0.clone()))
     }
+
+    async fn authorization(&self) -> Result<reqwest::header::HeaderValue, LakehouseError> {
+        Ok(reqwest::header::HeaderValue::from_static(
+            "Bearer fixture-session",
+        ))
+    }
 }
 
 #[tokio::test]

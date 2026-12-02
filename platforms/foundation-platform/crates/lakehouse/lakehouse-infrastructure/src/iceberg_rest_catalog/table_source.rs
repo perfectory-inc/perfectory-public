@@ -6,8 +6,13 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use lakehouse_domain::LakehouseError;
 
-use super::{IcebergRestCatalog, LoadTableResponse};
-use crate::lakehouse_config::LakehouseCatalogConfig;
+use outbound_http_infrastructure::{AttemptError, OutboundHttpError};
+
+use super::{
+    IcebergRestCatalog, LoadTableResponse, ICEBERG_ACCESS_DELEGATION_HEADER,
+    VENDED_CREDENTIALS_DELEGATION,
+};
+use crate::lakehouse_config::{LakehouseCatalogConfig, LakehouseCatalogProvider};
 
 /// Where a table's load-table answer comes from when not from this client's own HTTP call.
 ///
@@ -26,6 +31,14 @@ pub trait TableMetadataSource: std::fmt::Debug + Send + Sync {
         &self,
         table_name: &str,
     ) -> Result<Option<serde_json::Value>, LakehouseError>;
+
+    /// The `Authorization` header the catalog's own session attaches (iceberg-catalog-rest's `OAuth2`
+    /// session: one token, cached and shared with the catalog's calls). This client's own calls (the
+    /// catalog's prefix, the ref commits iceberg-rust has no public call for) carry it.
+    ///
+    /// # Errors
+    /// Returns `LakehouseError` when the session cannot authenticate or attaches nothing.
+    async fn authorization(&self) -> Result<reqwest::header::HeaderValue, LakehouseError>;
 }
 
 impl IcebergRestCatalog {
@@ -43,6 +56,40 @@ impl IcebergRestCatalog {
         let mut catalog = Self::new(config)?;
         catalog.source = Some(source);
         Ok(catalog)
+    }
+
+    /// `request` with the catalog's headers. Every call this client makes itself goes through here:
+    /// its authorization is the table source's session (the Lakekeeper catalog's own) or else the
+    /// configured token.
+    pub(super) async fn with_catalog_headers(
+        &self,
+        mut request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::RequestBuilder, LakehouseError> {
+        if let Some(source) = &self.source {
+            request = request.header(
+                reqwest::header::AUTHORIZATION,
+                source.authorization().await?,
+            );
+        } else if let Some(token) = &self.config.catalog_token {
+            request = request.bearer_auth(token);
+        }
+        if self.config.provider == LakehouseCatalogProvider::R2DataCatalog {
+            request = request.header(
+                ICEBERG_ACCESS_DELEGATION_HEADER,
+                VENDED_CREDENTIALS_DELEGATION,
+            );
+        }
+        Ok(request)
+    }
+
+    /// [`Self::with_catalog_headers`] for one attempt of a retried call: a refused authorization ends it.
+    pub(super) async fn attempt_headers(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::RequestBuilder, AttemptError> {
+        self.with_catalog_headers(request)
+            .await
+            .map_err(|error| AttemptError::Fatal(OutboundHttpError::new(error.to_string())))
     }
 }
 

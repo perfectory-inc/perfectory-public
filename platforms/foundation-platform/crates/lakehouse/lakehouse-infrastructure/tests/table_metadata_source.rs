@@ -42,6 +42,12 @@ impl TableMetadataSource for Answers {
             })
         }))
     }
+
+    async fn authorization(&self) -> Result<reqwest::header::HeaderValue, LakehouseError> {
+        Ok(reqwest::header::HeaderValue::from_static(
+            "Bearer fixture-session",
+        ))
+    }
 }
 
 fn unreachable_catalog() -> LakehouseCatalogConfig {
