@@ -248,6 +248,9 @@ def run_tags(platform, job_id, lane, job_list=None):
         KIND_TAG: kind(job_id, lane, job_list),
         LANE_TAG: job_id,
     }
+    if "ephemeral_storage_gib" in size:
+        # The task's own disk beyond Fargate's 20 GiB default (dagster-aws EcsRunLauncher reads this tag).
+        tags["ecs/ephemeral_storage"] = str(size["ephemeral_storage_gib"])
     if started_by_inputs(lane):
         # A load is started only by its inputs: Dagster's own run retries start a failed one again (contract
         # collect.load_run_retries_reason), its not-ready first start included (definitions.py).
