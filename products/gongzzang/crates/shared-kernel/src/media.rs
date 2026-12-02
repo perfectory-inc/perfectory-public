@@ -15,8 +15,10 @@ use thiserror::Error;
 /// 매물 사진이 쓰는 내용주소 저장소의 키 접두사 (공짱 R2 버킷 안).
 pub const LISTING_PHOTO_MEDIA_PREFIX: &str = "media/listing-photo";
 
-/// 매물 사진 파일 한 개의 상한 바이트. 미리 서명한 PUT 은 크기를 묶지 않아 R2 의 한 번 PUT 상한까지 올라올
-/// 수 있다: 확인(HEAD)이 이보다 큰 객체를 거절하고, 수집이 이보다 많이 읽지 않는다(W125 NV-15).
+/// 매물 사진 파일 한 개의 상한 바이트: 계약 `lakehouse-registry-policy.v1.json` 의
+/// `gongzzang.gold.listing_photo_media.max_object_bytes` (시험이 같은지 본다). 미리 서명한 PUT 은 크기를
+/// 묶지 않아 R2 의 한 번 PUT 상한까지 올라올 수 있다: 확인(HEAD)이 이보다 큰 객체를 거절하고, 수집이
+/// 이보다 많이 읽지 않는다(W125 NV-15).
 pub const LISTING_PHOTO_MAX_BYTES: u64 = 50_000_000;
 
 /// 앞 바이트로 판정한 미디어 형식.
@@ -192,7 +194,35 @@ pub fn content_addressed_key(prefix: &str, hash: &Sha256Hex, format: MediaFormat
 
 #[cfg(test)]
 mod tests {
-    use super::{content_addressed_key, MediaFormat, Sha256Hex, LISTING_PHOTO_MEDIA_PREFIX};
+    use super::{
+        content_addressed_key, MediaFormat, Sha256Hex, LISTING_PHOTO_MAX_BYTES,
+        LISTING_PHOTO_MEDIA_PREFIX,
+    };
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn the_listing_photo_cap_is_the_registry_contracts() {
+        let policy: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../docs/architecture/platform-integration/lakehouse-registry-policy.v1.json"
+        ))
+        .expect("valid lakehouse registry policy");
+        let asset = policy["governed_assets"]
+            .as_array()
+            .and_then(|assets| {
+                assets
+                    .iter()
+                    .find(|asset| asset["qualified_name"] == "gongzzang.gold.listing_photo_media")
+            })
+            .expect("the listing photo media asset");
+        assert_eq!(
+            asset["max_object_bytes"].as_u64(),
+            Some(LISTING_PHOTO_MAX_BYTES)
+        );
+        assert_eq!(
+            asset["allowed_object_prefixes"][0].as_str(),
+            Some(format!("{LISTING_PHOTO_MEDIA_PREFIX}/").as_str())
+        );
+    }
 
     #[test]
     fn sniffs_and_round_trips_every_format() {
