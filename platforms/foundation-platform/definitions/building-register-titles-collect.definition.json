@@ -29,10 +29,7 @@
         "limits": [],
         "deadline": null,
         "measured_run_seconds": null,
-        "first_run": {
-          "estimate_seconds": 3600,
-          "estimated_from": "one inventory request and, about once a month, the month's titles files; 3600 s bounds a month's download as the sweep landed it"
-        }
+        "unmeasured_reason": "Off here since 2026-12-02 (root ADR-0616 §7 overlap, W101c; disabled_reason): its AWS lane runs it, with no time number of its own (root ADR-0623 §3), and its runs are measured there (the run's foundation-run-usage line); the host's runs were never recorded here as measured, and the job moves to aws_jobs next."
       },
       "expected_outcome": {
         "changes_within_hours": 1104,
