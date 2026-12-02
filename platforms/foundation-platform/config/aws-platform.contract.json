@@ -630,7 +630,8 @@
         "handover": "handoff",
         "state": "table",
         "secrets": [],
-        "environment": {},
+        "environment": {"APPRAISAL_REPORTS": "off"},
+        "environment_reason": "The 감정평가서 phase does not run on AWS: ca.kapanet.or.kr blocks AWS addresses (#1801/#1802), and the owner stopped that fetch when the court collector moves (root ADR-0635 §7, decision (d)). The host copy, while it runs, still asks (unset is on).",
         "work_dirs": [],
         "write_prefixes": [
           "bronze/source=courtauctiongokr__appraisal_report/",
