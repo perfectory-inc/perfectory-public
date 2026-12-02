@@ -16,24 +16,30 @@
   },
   "log_retention_days": 365,
   "log_retention_reason": "The catalog's log is its audit record (root ADR-0624 decision 10-3: Lakekeeper's log and snapshot summaries go to CloudWatch), kept one year.",
+  "at_launch": {
+    "catalog.desired_count": 2,
+    "authz.desired_count": 2,
+    "databases.instance.multi_az": true,
+    "reason": "This catalog's launch checklist, one place: the values that change at launch, in one PR through the CI apply path. Until then one Lakekeeper task and one OpenFGA task (owner 2026-12-02) and a Single-AZ instance with automated backups and point-in-time restore (owner 2026-11-27). Back to two tasks each with Multi-AZ, so a task can die or roll and the database fail over without a gap (T14, T16; root ADR-0624 §8 and its 2026-12-02 W120 note). A test keeps every value here different from the current one, so the list stays the list of what launch still changes."
+  },
   "catalog": {
-    "desired_count": 2,
+    "desired_count": 1,
     "cpu": 256,
     "memory": 512,
     "port": 8181,
     "read_pool_connections": 2,
     "write_pool_connections": 2,
-    "reason": "Lakekeeper v0.15.1 (the version contract's quay.io/lakekeeper/catalog), two tasks across the platform's two public subnets, so a task can die or roll without a gap (T14, T16). Sized from dev's measurements: memory at most about 18 MB and CPU at most 21 % of 0.25 vCPU (root ADR-0624 §8). Pools as dev's (2 and 2, never a write pool of 1, which deadlocks warehouse creation): each task has a catalog and a secrets pool, so at most 2 x 2 x (2 + 2) = 16 connections, 32 while a rolling deploy runs four tasks."
+    "reason": "Lakekeeper v0.15.1 (the version contract's quay.io/lakekeeper/catalog). One task until launch (owner 2026-12-02, like the Single-AZ instance; at_launch: two, across the platform's two public subnets, so a task can die or roll without a gap, T14, T16). A deploy starts the new task before it stops the old one (minimum healthy 100 %, maximum 200 %, catalog.tf), so a deploy has no gap; a task that dies leaves one until ECS has started its replacement, about a minute. Sized from dev's measurements: memory at most about 18 MB and CPU at most 21 % of 0.25 vCPU (root ADR-0624 §8). Pools as dev's (2 and 2, never a write pool of 1, which deadlocks warehouse creation): each task has a catalog and a secrets pool, so at most 2 x (2 + 2) = 8 connections per task, 16 at launch's two tasks, 32 while a rolling deploy runs four."
   },
   "authz": {
-    "desired_count": 2,
+    "desired_count": 1,
     "cpu": 256,
     "memory": 512,
     "grpc_port": 8081,
     "max_open_connections": 16,
     "max_idle_connections": 16,
     "min_open_connections": 16,
-    "reason": "OpenFGA v1.14 (the version Lakekeeper v0.15.1 tests against), as many tasks as the catalog's (Lakekeeper's Helm chart), each with dev's measured pool: 16 connections opened at start and kept (root ADR-0624 decision 4-4: with fewer, or opened on demand, 50 concurrent loads got 503s), so 32 connections, 64 while a rolling deploy runs four tasks. CPU at most 45 % of 0.25 vCPU at 100 concurrent in dev."
+    "reason": "OpenFGA v1.14 (the version Lakekeeper v0.15.1 tests against), as many tasks as the catalog's (Lakekeeper's Helm chart): one until launch, two at launch (at_launch), a deploy starting the new before stopping the old (authz.tf). Each with dev's measured pool: 16 connections opened at start and kept (root ADR-0624 decision 4-4: with fewer, or opened on demand, 50 concurrent loads got 503s), so 16 connections per task, 32 at launch's two, 64 while a rolling deploy runs four. CPU at most 45 % of 0.25 vCPU at 100 concurrent in dev."
   },
   "databases": {
     "catalog": { "name": "lakekeeper", "username": "lakekeeper", "connection_limit": 40 },
@@ -49,7 +55,7 @@
       "multi_az": false,
       "backup_retention_days": 7
     },
-    "reason": "Its own instance (root ADR-0624 decision 4 and §8), never the platform's shared micro: db.t4g.small (2 GiB; the shared micro fell to 84 MB freeable in dev's tests). multi_az false now, with automated backups kept 7 days and point-in-time restore to any second of them (owner 2026-11-27); true at launch, which RDS does in place with no data move. max_connections 150 is set (not the memory formula's default), so the alarm's share is a number and the two logins' limits fit under it with the master's: the catalog's 40 is its 32 during a rolling deploy plus a migrate task's 8; authz's 70 is its 64 during a rolling deploy plus its migrate. Cost (AWS Price List, ap-northeast-2, 2026-11-27): 0.051 USD/h and gp3 0.131 USD/GB-month Single-AZ, 37.23 + 2.62 = 39.85 USD/month; Multi-AZ 0.102 and 0.262, 79.70 USD/month. Backups up to the database's size cost nothing."
+    "reason": "Its own instance (root ADR-0624 decision 4 and §8), never the platform's shared micro: db.t4g.small (2 GiB; the shared micro fell to 84 MB freeable in dev's tests). multi_az false now, with automated backups kept 7 days and point-in-time restore to any second of them (owner 2026-11-27); true at launch (at_launch), which RDS does in place with no data move. max_connections 150 is set (not the memory formula's default), so the alarm's share is a number and the two logins' limits fit under it with the master's: the catalog's 40 is launch's 32 during a rolling deploy plus a migrate task's 8; authz's 70 is launch's 64 during a rolling deploy plus its migrate (kept at launch's size while one task each runs). Cost (AWS Price List, ap-northeast-2, 2026-11-27): 0.051 USD/h and gp3 0.131 USD/GB-month Single-AZ, 37.23 + 2.62 = 39.85 USD/month; Multi-AZ 0.102 and 0.262, 79.70 USD/month. Backups up to the database's size cost nothing."
   },
   "identity": {
     "domain_prefix": "perfectory-lakekeeper-prod",

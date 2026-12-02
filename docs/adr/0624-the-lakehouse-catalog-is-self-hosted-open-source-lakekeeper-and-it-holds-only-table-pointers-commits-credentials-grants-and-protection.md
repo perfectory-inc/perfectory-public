@@ -185,6 +185,9 @@ T29, T29b(검사와 `published` 태그로 게시), T30, T34, T37, T38(만료 없
 
 이 순서와 따로, 운영 DB 는 지금 Single-AZ 이고 출시 때 Multi-AZ 를 켠다(사장 2026-11-27). 그것은 계약값 하나(`database.multi_az`)이고
 RDS 가 대기 복제본을 제자리에서 만든다: 데이터 이동이 없다. 그때까지 자동 백업과 시점 복원(PITR)이 지킨다.
+**덧붙임(2026-12-02, W120)**: Lakekeeper 와 OpenFGA 도 출시까지 작업 하나씩이다(사장 2026-12-02, Single-AZ 와 같은 까닭). 출시 때 바꿀 값은
+계약의 한 자리 `at_launch` 에 모았다(작업 둘씩, Multi-AZ). 배포는 새 작업을 먼저 띄우고 옛것을 내리므로(최소 정상 100 %, 최대 200 %) 배포의 틈은
+없고, 작업이 죽으면 ECS 가 대신할 작업을 띄우는 동안(약 1 분) 틈이 있다. Fargate 0.25 vCPU·0.5 GB 작업 둘과 그 공인 IPv4 둘이 준다.
 
 운영을 세울 때 경보를 함께 둔다(ADR-0616 의 경보 길, Slack): RDS 의 `DatabaseConnections` 가 `max_connections` 의 정한 몫을 넘을 때,
 `FreeableMemory` 가 바닥에 닿을 때, OpenFGA 확인 지연(로그의 `grpc_req_complete` `query_duration_ms` 에서 CloudWatch 지표 필터로 p95)이

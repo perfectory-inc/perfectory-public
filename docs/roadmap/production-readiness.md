@@ -391,6 +391,8 @@ last_reviewed: 2026-11-07
 - [ ] 계정 수준 카탈로그 격리가 필요하면 출시 전에 운영 Cloudflare 계정 분리 여부를 결정하고,
   분리 시 객체·Iceberg 메타데이터 이전과 무중단 전환 계획을 승인
 - [ ] Bronze 불변성, Postgres 백업/복구 리허설, RPO/RTO 증거 확보
+- [ ] 운영 Lakekeeper 를 출시 크기로: `platforms/foundation-platform/config/lakekeeper-prod.contract.json` 의 `at_launch`
+  (Lakekeeper·OpenFGA 작업 둘씩, 제 RDS Multi-AZ; 지금은 하나씩·Single-AZ, 사장 2026-11-27·12-02)
 - [ ] 수집 원본·ledger·outbox·quarantine의 보존 기간과 삭제 승인 절차 확정
 
 ## 우선순위 1 — 실제 파이프라인 완성
