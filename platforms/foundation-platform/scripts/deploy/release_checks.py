@@ -78,13 +78,31 @@ def release_published(registry, repository, commit):
         raise
 
 
+def settled(check_runs, workflow_runs):
+    """The check runs with each one left unfinished under a completed workflow run judged by that run's
+    conclusion, and the names of those. GitHub ends a workflow run only after its jobs, so such a check is
+    stale: 2026-12-02 GitHub's Actions outage left ff2931840's merge_group secret-scan job in_progress after
+    its run had succeeded, and the deploy waited on it for hours."""
+    finished = {run.get("check_suite_id"): run for run in workflow_runs if run.get("status") == "completed"}
+    judged, stale = [], []
+    for run in check_runs:
+        suite = (run.get("check_suite") or {}).get("id")
+        if run.get("status") != "completed" and suite in finished:
+            stale.append(run["name"])
+            run = {**run, "status": "completed", "conclusion": finished[suite].get("conclusion")}
+        judged.append(run)
+    return judged, sorted(stale)
+
+
 def verdict(check_runs, workflow_runs=(), release_check=None):
     """('deploy' | 'wait' | 'refuse', reason) for a commit's check runs.
 
-    `workflow_runs` are the commit's workflow runs. The check runs of a `schedule` or
+    `workflow_runs` are the commit's workflow runs. A check run left unfinished under a completed
+    workflow run is judged by that run's conclusion (`settled`). The check runs of a `schedule` or
     `workflow_dispatch` run are reports and do not count. Among the rest a failure anywhere
     refuses; the `merge_group` runs all passing deploys without waiting for the rest (ADR-0167).
     """
+    check_runs, stale = settled(check_runs, workflow_runs)
     reports = {run.get("check_suite_id") for run in workflow_runs if run.get("event") in REPORT_EVENTS}
     failed_reports = sorted(
         f"{run['name']}={run.get('conclusion')}"
@@ -100,6 +118,8 @@ def verdict(check_runs, workflow_runs=(), release_check=None):
             decision, reason = "wait", f"the release `{release_check}` has not published this commit yet"
     if failed_reports:
         reason += "; reports that do not decide a deploy failed: " + ", ".join(failed_reports)
+    if stale:
+        reason += "; judged by their completed workflow runs (stale check runs): " + ", ".join(stale)
     return decision, reason
 
 

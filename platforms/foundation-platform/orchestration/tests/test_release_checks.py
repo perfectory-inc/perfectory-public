@@ -77,6 +77,35 @@ class TheMergeQueueRunDecides(unittest.TestCase):
         self.assertEqual(decision, "wait")
 
 
+class AStaleCheckRunIsJudgedByItsWorkflowRun(unittest.TestCase):
+    """2026-12-02: GitHub's outage left ff2931840's merge_group secret-scan job in_progress after its workflow run had
+    succeeded, and the deploy waited on it from 19:20Z until W121c re-ran it."""
+
+    def push_run(self, suite, status="completed", conclusion="success"):
+        return {"check_suite_id": suite, "event": "push", "status": status, "conclusion": conclusion}
+
+    def test_the_incident_deploys_on_the_queue_s_completed_runs(self):
+        stale = run("secret-scan", status="in_progress", conclusion=None, suite=7)
+        checks = [stale, run("ci", suite=9), run("ci", status="in_progress", conclusion=None, suite=8)]
+        runs = [queue_run(7), queue_run(9), self.push_run(8, "in_progress", None)]
+        self.assertEqual(release_checks._verdict(checks, runs[:2])[0], "wait", "unsettled, the stale check is waited for")
+        decision, reason = release_checks.verdict(checks, runs)
+        self.assertEqual(decision, "deploy")
+        self.assertIn("stale check runs): secret-scan", reason)
+
+    def test_a_stale_check_takes_its_run_s_conclusion(self):
+        stale = run("secret-scan", status="in_progress", conclusion=None, suite=7)
+        self.assertEqual(release_checks.verdict([run("ci", suite=8), stale], [self.push_run(7)])[0], "deploy")
+        decision, reason = release_checks.verdict([run("ci", suite=8), stale], [self.push_run(7, conclusion="failure")])
+        self.assertEqual(decision, "refuse")
+        self.assertIn("secret-scan=failure", reason)
+
+    def test_a_check_whose_run_still_runs_is_waited_for(self):
+        running = run("secret-scan", status="in_progress", conclusion=None, suite=7)
+        self.assertEqual(release_checks.verdict([run("ci", suite=8), running], [self.push_run(7, "in_progress", None)])[0],
+                         "wait")
+
+
 class ReportsDoNotDecide(unittest.TestCase):
     """A schedule's or a dispatch's run reports on the repository, not on this commit (2026-10-19:
     a cache budget over its line refused fc61aa36)."""

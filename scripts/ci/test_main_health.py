@@ -7,6 +7,7 @@ import contextlib
 import importlib.util
 import io
 import pathlib
+import tempfile
 import unittest
 
 spec = importlib.util.spec_from_file_location("main_health", pathlib.Path(__file__).with_name("main_health.py"))
@@ -80,24 +81,72 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(lines[1], '::error title=main-red::{"workflow": "CI", "job": "job 00%25"}')
 
 
+class StuckTest(unittest.TestCase):
+    """2026-12-02: GitHub's Actions outage left a check of main running for hours, and the host's deploy, which waits on
+    a running check, waited silently. A job running past its workflow file's longest timeout-minutes is reported."""
+
+    NOW = mh.datetime(2026, 12, 2, 20, 0, tzinfo=mh.timezone.utc)
+
+    def stuck(self, jobs: list[dict], event: str = "merge_group", path: str = ".github/workflows/secret-scan.yml"):
+        root = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / ".github/workflows").mkdir(parents=True)
+        (root / ".github/workflows/secret-scan.yml").write_text(
+            "jobs:\n  a:\n    timeout-minutes: 5\n  b:\n    timeout-minutes: 10\n", encoding="utf-8")
+        branch = "gh-readonly-queue/main/pr-7-abc" if event == "merge_group" else "main"
+        run = {"id": 1, "name": "secret-scan", "event": event, "head_branch": branch, "path": path, "html_url": "https://x/1"}
+
+        def api(path_: str) -> dict:
+            if "/jobs?" in path_:
+                return {"jobs": jobs}
+            return {"workflow_runs": [run] if f"event={event}" in path_ else []}
+
+        saved, mh.api = mh.api, api
+        try:
+            return mh.stuck("o/r", self.NOW, frozenset({"secret-scan.yml"}), root)
+        finally:
+            mh.api = saved
+
+    def job(self, minutes_ago: int, status: str = "in_progress") -> dict:
+        started = (self.NOW - mh.timedelta(minutes=minutes_ago)).strftime(mh.STAMP)
+        return {"name": "gitleaks", "status": status, "started_at": started, "html_url": "https://x/1/job"}
+
+    def test_a_job_past_its_file_s_longest_timeout_is_stuck(self) -> None:
+        found = self.stuck([self.job(11)])
+        self.assertEqual(list(found), [("secret-scan", "gitleaks (멈춤: 10분 넘게 진행 중)")])
+        self.assertEqual(found[("secret-scan", "gitleaks (멈춤: 10분 넘게 진행 중)")][0]["source"], "pr-7")
+        self.assertEqual(list(self.stuck([self.job(11)], event="push")), [("secret-scan", "gitleaks (멈춤: 10분 넘게 진행 중)")])
+
+    def test_a_job_within_it_or_queued_or_outside_the_gating_files_is_not(self) -> None:
+        self.assertEqual(self.stuck([self.job(9)]), {})
+        self.assertEqual(self.stuck([{"name": "gitleaks", "status": "queued", "started_at": None}]), {})
+        self.assertEqual(self.stuck([self.job(11)], path=".github/workflows/report.yml"), {})
+
+
 class MainTest(unittest.TestCase):
     """The run's conclusion is the verdict: red fails it, green passes, unreadable fails without one."""
 
-    def run_main(self, observed=None, unreadable: bool = False) -> tuple[int, str]:
+    def run_main(self, observed=None, unreadable: bool = False, stalled=None) -> tuple[int, str]:
         def observe(*_args):
             if unreadable:
                 raise mh.GitHubUnreadable("gh api repos: HTTP 502")
             return observed or {}
 
-        saved = (mh.observe, mh.gating_workflows)
-        mh.observe, mh.gating_workflows = observe, lambda: frozenset()
+        saved = (mh.observe, mh.gating_workflows, mh.stuck)
+        mh.observe, mh.gating_workflows, mh.stuck = observe, lambda: frozenset(), lambda *_args: stalled or {}
         out = io.StringIO()
         try:
             with contextlib.redirect_stdout(out):
                 code = mh.main(["--repository", "o/r"])
             return code, out.getvalue()
         finally:
-            mh.observe, mh.gating_workflows = saved
+            mh.observe, mh.gating_workflows, mh.stuck = saved
+
+    def test_a_stuck_job_fails_the_run_like_a_red_one(self) -> None:
+        stalled = {("secret-scan", "gitleaks (멈춤: 10분 넘게 진행 중)"): [seen(1, "stuck", "pr-7")]}
+        code, out = self.run_main(stalled=stalled)
+        self.assertEqual(code, 1)
+        self.assertIn("::error title=main-red-count::1", out)
+        self.assertIn('"job": "gitleaks (멈춤: 10분 넘게 진행 중)"', out)
 
     def test_red_fails_the_run_and_names_the_jobs(self) -> None:
         # 2026-11-14..18: issues disabled, the nightly red five nights, every run green.
