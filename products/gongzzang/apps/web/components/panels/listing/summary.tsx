@@ -28,7 +28,7 @@ export function ListingSummaryCard({
       {cover && !imageBroken && (
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-md bg-[var(--color-surface-cream-strong)]">
           {cover.content_sha256 && cover.media_format ? (
-            // The display ladder made once from the stored original (root ADR-0427).
+            // A private store: the stored file through the photo's own route (root ADR-0634 §6).
             <PhotoTile
               store={listingPhotoStore(entry.id, cover)}
               photo={{ sha256: cover.content_sha256, media_format: cover.media_format }}

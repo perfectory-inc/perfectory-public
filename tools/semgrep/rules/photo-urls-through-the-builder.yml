@@ -1,0 +1,31 @@
+# A screen names a stored photo or its display sizes only through the web's one URL builder,
+# products/gongzzang/apps/web/lib/media/photo-src.ts (root ADR-0634). It builds the stored file's URL
+# and the edge's resized URLs from the contract's parcel_media.display, the same list the zone's WAF rule
+# lets through (infra/cdn/photos.tf); moving to another resizer (imgproxy) changes that file only.
+#
+# Prevents: a screen whose photo URLs the edge refuses or pays for twice. A width or format written by
+# hand is blocked by the WAF rule (the photo falls back to the original), and a second spelling of the
+# media path leaves one screen behind when the store or the resizer moves; root ADR-0427 kept the ladder
+# spec in four places and its keys in three, two of them spelled differently.
+rules:
+  - id: photo-urls-through-the-builder
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This spells a stored photo's path by hand. Name it with photo-src.ts (mediaFileSrc, photoSrc,
+      photoSrcSet), which builds it from the contract's parcel_media.display (root ADR-0634).
+    paths:
+      include:
+        - /products/gongzzang/apps/web/**/*.ts
+        - /products/gongzzang/apps/web/**/*.tsx
+        - /consoles/dawneer/**/*.ts
+        - /consoles/dawneer/**/*.tsx
+        - /tools/semgrep/rules/photo-urls-through-the-builder.ts
+      exclude:
+        # The builder itself.
+        - /products/gongzzang/apps/web/lib/media/photo-src.ts
+        # Tests assert the URLs the builder makes.
+        - "*.test.ts"
+        - "*.test.tsx"
+        - /products/gongzzang/apps/web/tests/
+    pattern-regex: display/sha256|/cdn-cgi/image

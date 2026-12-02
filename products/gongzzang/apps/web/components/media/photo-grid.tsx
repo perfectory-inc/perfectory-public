@@ -4,12 +4,12 @@ import { useState } from "react";
 import {
   type MediaStore,
   mediaFileSrc,
-  renditionSrc,
-  renditionSrcSet,
+  photoSrc,
+  photoSrcSet,
   type StoredFile,
-} from "@/lib/media/photo-ladder";
+} from "@/lib/media/photo-src";
 
-/** One photo of a grid: the stored file its ladder is made from, and its caption if any. */
+/** One photo of a grid: the stored file its display sizes are made from, and its caption if any. */
 export type GridPhoto = StoredFile & { readonly title?: string | null };
 
 /** A tile is a third of the panel: 160px wide on a desktop panel, a third of a phone. */
@@ -17,7 +17,7 @@ const TILE_SIZES = "(max-width: 640px) 33vw, 160px";
 
 /**
  * Stored photos as a three-column grid in the given order (the source's own, root ADR-0070), each
- * from its rendition ladder (root ADR-0427). Every screen that shows photos — 공매, 경매, 매물 — shows
+ * at a display size the edge makes from it (root ADR-0634). Every screen that shows photos — 공매, 경매, 매물 — shows
  * them here; they differ only in the store they read.
  */
 export function PhotoGrid({
@@ -53,10 +53,10 @@ export function PhotoGrid({
 }
 
 /**
- * One photo from its rendition ladder: AVIF, else WebP, the browser taking the smallest width that
- * fills the tile at its pixel density, loaded lazily. The tile links to the stored file itself, so
- * the original is fetched only when asked for. Until a ladder exists (a photo newer than its
- * collector run's ladder budget) the stored file itself is shown.
+ * One photo at a display size the edge makes from it (root ADR-0634): AVIF, else WebP, the browser taking
+ * the smallest width that fills the tile at its pixel density, loaded lazily. The tile links to the
+ * stored file itself, so the original is fetched only when asked for. The stored file itself is shown
+ * when the edge makes no size of it (a private store, a format it does not read) or a size fails.
  */
 export function PhotoTile({
   store,
@@ -72,8 +72,10 @@ export function PhotoTile({
   /** The `sizes` of the slot the photo fills; a grid tile by default. */
   sizes?: string;
 }) {
-  const [laddered, setLaddered] = useState(true);
+  const [resized, setResized] = useState(true);
   const file = mediaFileSrc(store, photo);
+  const webp = photoSrcSet(store, photo, "webp");
+  const avif = photoSrcSet(store, photo, "avif");
   return (
     <a
       href={file}
@@ -82,17 +84,17 @@ export function PhotoTile({
       title={viewOriginal}
       className="block h-full w-full"
     >
-      {laddered ? (
+      {resized && webp ? (
         <picture>
-          <source type="image/avif" srcSet={renditionSrcSet(store, photo, "avif")} sizes={sizes} />
+          {avif ? <source type="image/avif" srcSet={avif} sizes={sizes} /> : null}
           <img
-            src={renditionSrc(store, photo)}
-            srcSet={renditionSrcSet(store, photo, "webp")}
+            src={photoSrc(store, photo)}
+            srcSet={webp}
             sizes={sizes}
             alt={alt}
             loading="lazy"
             decoding="async"
-            onError={() => setLaddered(false)}
+            onError={() => setResized(false)}
             className="h-full w-full object-cover"
           />
         </picture>

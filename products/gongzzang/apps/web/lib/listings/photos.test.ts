@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mediaFileSrc, renditionSrc, renditionSrcSet } from "@/lib/media/photo-ladder";
+import { mediaFileSrc, photoSrc, photoSrcSet } from "@/lib/media/photo-src";
 import { listingPhotoImageSrc, listingPhotoStore } from "./photos";
 
 describe("listing photo urls", () => {
@@ -13,16 +13,14 @@ describe("listing photo urls", () => {
     expect(src).not.toContain("listings/lst_123/lph_456.jpg");
   });
 
-  // Root ADR-0427: the listing photo's ladder goes through the same authorized route.
-  it("names the stored file and each rung of its ladder through the photo's route", () => {
+  // Root ADR-0634 §6: a private store is shown as stored, through the photo's own route.
+  it("names the stored file through the photo's route and makes no display size of it", () => {
     const store = listingPhotoStore("lst_123", { photo_id: "lph_456", r2_key: "ignored" });
     const photo = { sha256: "a".repeat(64), media_format: "jpg" };
     const route = "/api/proxy/listings/lst_123/photos/lph_456";
 
     expect(mediaFileSrc(store, photo)).toBe(route);
-    expect(renditionSrc(store, photo)).toBe(`${route}?rendition=400.webp`);
-    expect(renditionSrcSet(store, photo, "avif")).toBe(
-      `${route}?rendition=400.avif 400w, ${route}?rendition=960.avif 960w, ${route}?rendition=1920.avif 1920w`,
-    );
+    expect(photoSrc(store, photo)).toBe(route);
+    expect(photoSrcSet(store, photo, "webp")).toBeNull();
   });
 });
