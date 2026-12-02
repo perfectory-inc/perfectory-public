@@ -15,10 +15,11 @@ use thiserror::Error;
 /// 매물 사진이 쓰는 내용주소 저장소의 키 접두사 (공짱 R2 버킷 안).
 pub const LISTING_PHOTO_MEDIA_PREFIX: &str = "media/listing-photo";
 
-/// 매물 사진 파일 한 개의 상한 바이트: 계약 `lakehouse-registry-policy.v1.json` 의
-/// `gongzzang.gold.listing_photo_media.max_object_bytes` (시험이 같은지 본다). 미리 서명한 PUT 은 크기를
-/// 묶지 않아 R2 의 한 번 PUT 상한까지 올라올 수 있다: 확인(HEAD)이 이보다 큰 객체를 거절하고, 수집이
-/// 이보다 많이 읽지 않는다(W125 NV-15).
+/// 매물 사진 파일 한 개의 상한 바이트 (W125 NV-15).
+///
+/// 계약 `lakehouse-registry-policy.v1.json` 의 `gongzzang.gold.listing_photo_media.max_object_bytes`
+/// 값이다(시험이 같은지 본다). 미리 서명한 PUT 은 크기를 묶지 않아 R2 의 한 번 PUT 상한까지 올라올 수
+/// 있다: 확인(HEAD)이 이보다 큰 객체를 거절하고, 수집이 이보다 많이 읽지 않는다.
 pub const LISTING_PHOTO_MAX_BYTES: u64 = 50_000_000;
 
 /// 앞 바이트로 판정한 미디어 형식.
