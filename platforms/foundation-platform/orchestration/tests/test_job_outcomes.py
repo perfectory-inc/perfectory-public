@@ -423,8 +423,10 @@ class ASourceWhoseProviderDropsWhatEndedIsHeldToItsReads(unittest.TestCase):
         self.assertEqual({found["expectation"] for found in outcomes.overdue([job], summary, at("2026-11-13T00:05:00Z"))}, {"landed"})
 
     def test_a_board_with_nothing_new_has_still_been_read(self):
-        # The LH notice board's hourly collector, with the one-day landing bound the AWS notice lanes hold.
-        job = {**enabled("industrial_land_sale_notice_lh_collect", "2026-11-10T21:00:00Z"),
+        # An hourly board collector with the one-day landing bound the AWS notice lanes hold (synthetic: every
+        # notice board's collector is AWS-only since root ADR-0623 note 2026-12-02).
+        job = {**enabled("rt_molit_real_transaction_collect", "2026-11-10T21:00:00Z"), "id": "x_board_collect",
+               "schedule": "55 * * * *",
                "expected_outcome": {"changes_within_hours": None, "no_change_bound_reason": "irregular board",
                                     "landed_within_hours": 24, "landed_basis": "one day unread"}}
         records = [record(job["id"], f"2026-11-20T{hour:02d}:55:30Z", "unchanged") for hour in range(24)]

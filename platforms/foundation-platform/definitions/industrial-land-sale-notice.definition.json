@@ -2,60 +2,11 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "industrial-land-sale-notice",
-  "jobs": [
-    {
-      "id": "industrial_land_sale_notice_lh_collect",
-      "dagster_group": "collect",
-      "scope": "new-objects",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "LH 토지 공고 through data.go.kr (root ADR-0603; scripts/ops/industrial-land-sale-notice-collect.sh lh): the land notice list (lhLeaseNoticeInfo1, kind 01, the whole history window; each answer lands in Bronze when it changed), and per owed notice its detail (lhLeaseNoticeDtlInfo1, whose dsAhflInfo lists the attachments on apply.lh.or.kr) and supply list (lhLeaseNoticeSplInfo1: per 필지 its use, address, lot number, area and planned price) kept as one read. Without the platform's data.go.kr service key, or while the gateway refuses the three services, the run ends with 78 before writing anything. Partial: the notices the lakehouse does not record as read with the same list fingerprint (silver.industrial_land_sale_notice_fetch_attempt), newest first, every one of them in one run (no count or time cap per run; a run that settles nothing for the contract's stall_minutes commits what it read and fails, so it is seen; root ADR-0603, 2026-11-23 revision), one request after another (no pause, one in flight); the list walk stops at the first page that owes nothing once the reads cover the count the provider states. Each attachment still in use is downloaded and stored once, whatever its format, in the shared content-addressed media store; the details land in Bronze as served, one read at a time through the one Bronze line writer, which closes a content-qualified object (root ADR-0152) every close_after_seconds (bronze-line-objects.contract.json), each attachment annotated with its hash, format, size, source URL and outcome. Reads nothing inside the files. No Spark.",
-      "systemd_service": "foundation-industrial-land-sale-notice-collect@lh.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/industrial-land-sale-notice"
-      ],
-      "schedule": "55 * * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 2,
-      "wait_limit_minutes": 30,
-      "time_limit_minutes": 40,
-      "memory_max": "1G",
-      "memory_measured": "no run yet (new 2026-11-22, root ADR-0603); sized as the ILIS notice collector (1G), which keeps one detail and its attachments in memory as this one does, under the same 256 MiB per-file cap (industrial-land-sale-notice.contract.json attachments.max_file_bytes), plus at most one batch of 50 reads (a KICOX post page is about 170 KB, a Factory-on notice page about 60 KB); systemd logs the peak of every run under this cap",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": null,
-        "unmeasured_reason": "Never run: off by the owner's decision (2026-11-23: not now; disabled_reason). No per-run cap bounds it (root ADR-0603, 2026-11-23 revision), so the pull request that switches it on sets time_limit_minutes from its first measured full history."
-      },
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "The provider publishes land notices on no fixed day (endpoint catalog expected_cadence irregular, group industrial_land_sale_notice); that the job runs and finishes is its done expectation (root ADR-0480 §1).",
-        "landed_within_hours": null,
-        "no_landed_bound_reason": "Never switched on: the provider's gateway refuses until the usage application is approved (disabled_reason, root ADR-0603 §6), so there is no read to keep up. The PR that enables the job declares landed_within_hours with its first answered list (root ADR-0614)."
-      },
-      "pool": "default_pool",
-      "retries": 0,
-      "pipeline_graph_edges": [
-        "source-industrial-land-sale-notice-to-silver-industrial-land-sale-notice-fetch-attempt",
-        "source-industrial-land-sale-notice-to-silver-industrial-land-sale-notice-attachment",
-        "silver-industrial-land-sale-notice-fetch-attempt-to-source-industrial-land-sale-notice"
-      ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "started_once_after_deploy": null,
-      "disabled_reason": "Waiting for the owner's data.go.kr usage application (활용신청) for the three 한국토지주택공사 services 분양임대공고문 조회 (15058530), 분양임대공고별 상세정보 조회 (15057999) and 분양임대공고별 공급정보 조회 (15056765), auto-approved; the service key itself exists (runtime-secrets group data-go-kr). Until then the gateway refuses and the collector ends with 78; the PR that enables this job cites its first answered list (root ADR-0603 §6)."
-    }
-  ],
   "aws_jobs": [
     {
       "id": "industrial_land_sale_notice_factoryon_collect",
       "dagster_group": "collect",
-      "description": "공장설립온라인지원시스템(팩토리온) 분양 및 처분신청 공고 (root ADR-0603 §8; scripts/ops/industrial-land-sale-notice-collect.sh factoryon): the widest list (1,567 notices measured 2026-11-22: 한국산업단지공단 and its branches' 처분신청, 시도, 시군, 공사, K-water, 한국농어촌공사, private developers), collected by the owner's decision of 2026-11-22 knowing its robots.txt disallows /bbs/, at the least load: once a day, one request after another (no pause between them, one in flight: the owner's decision of 2026-11-23), the whole history once, then list page 1 and only the new notices' pages (lttotNdDspsPblancDetail.do) and attachments (atchFileDownload.do). Any 4xx, 429 or a page that is not the one asked for stops the run at once: it commits what it read and fails, so it is seen, and asks nothing more until the next day. Partial: the notices the lakehouse does not record as read with the same list fingerprint (silver.industrial_land_sale_notice_fetch_attempt), newest first, every one of them in one run (no count or time cap per run; a run that settles nothing for the contract's stall_minutes commits what it read and fails, so it is seen; root ADR-0603, 2026-11-23 revision), one request after another; the list walk stops at the first page that owes nothing once the reads cover the count the provider states. Each attachment still in use is downloaded and stored once, whatever its format, in the shared content-addressed media store; the details land in Bronze as served, one read at a time through the one Bronze line writer, which closes a content-qualified object (root ADR-0152) every close_after_seconds (bronze-line-objects.contract.json), each attachment annotated with its hash, format, size, source URL and outcome. Reads nothing inside the files. No Spark.",
+      "description": "공장설립온라인지원시스템(팩토리온) 분양 및 처분신청 공고 (root ADR-0603 §8): the widest list (1,567 notices measured 2026-11-22: 한국산업단지공단 and its branches' 처분신청, 시도, 시군, 공사, K-water, 한국농어촌공사, private developers), collected by the owner's decision of 2026-11-22 knowing its robots.txt disallows /bbs/, at the least load: once a day, one request after another (no pause between them, one in flight: the owner's decision of 2026-11-23), the whole history once, then list page 1 and only the new notices' pages (lttotNdDspsPblancDetail.do) and attachments (atchFileDownload.do). Any 4xx, 429 or a page that is not the one asked for stops the run at once: it commits what it read and fails, so it is seen, and asks nothing more until the next day. Partial: the notices the lakehouse does not record as read with the same list fingerprint (silver.industrial_land_sale_notice_fetch_attempt), newest first, every one of them in one run (no count or time cap per run; a run that settles nothing for the contract's stall_minutes commits what it read and fails, so it is seen; root ADR-0603, 2026-11-23 revision), one request after another; the list walk stops at the first page that owes nothing once the reads cover the count the provider states. Each attachment still in use is downloaded and stored once, whatever its format, in the shared content-addressed media store; the details land in Bronze as served, one read at a time through the one Bronze line writer, which closes a content-qualified object (root ADR-0152) every close_after_seconds (bronze-line-objects.contract.json), each attachment annotated with its hash, format, size, source URL and outcome. Reads nothing inside the files. No Spark.",
       "pipeline_graph_edges": [
         "source-industrial-land-sale-notice-to-silver-industrial-land-sale-notice-fetch-attempt",
         "source-industrial-land-sale-notice-to-silver-industrial-land-sale-notice-attachment",
@@ -71,7 +22,7 @@
     {
       "id": "industrial_land_sale_notice_ilis_collect",
       "dagster_group": "collect",
-      "description": "ILIS 산업단지 분양공고 (root ADR-0603; scripts/ops/industrial-land-sale-notice-collect.sh ilis, the publisher's collect-industrial-land-sale-notices): the national sale-notice registry's whole list in one POST (il/parcel/list.do, 741 notices measured 2026-11-22; the answer lands in Bronze whenever it changed, as the provider takes notices down: 105 of 846 sequences gone, their detail answering code 400), then one detail (il/parcel/det.do) and its attachments per owed notice. Partial: the notices the lakehouse does not record as read with the same list fingerprint (silver.industrial_land_sale_notice_fetch_attempt), newest first, every one of them in one run (no count or time cap per run; a run that settles nothing for the contract's stall_minutes commits what it read and fails, so it is seen; root ADR-0603, 2026-11-23 revision), one request after another (no pause, one in flight); the list walk stops at the first page that owes nothing once the reads cover the count the provider states. Each attachment still in use is downloaded and stored once, whatever its format, in the shared content-addressed media store; the details land in Bronze as served, one read at a time through the one Bronze line writer, which closes a content-qualified object (root ADR-0152) every close_after_seconds (bronze-line-objects.contract.json), each attachment annotated with its hash, format, size, source URL and outcome. Reads nothing inside the files. No Spark.",
+      "description": "ILIS 산업단지 분양공고 (root ADR-0603, the publisher's collect-industrial-land-sale-notices): the national sale-notice registry's whole list in one POST (il/parcel/list.do, 741 notices measured 2026-11-22; the answer lands in Bronze whenever it changed, as the provider takes notices down: 105 of 846 sequences gone, their detail answering code 400), then one detail (il/parcel/det.do) and its attachments per owed notice. Partial: the notices the lakehouse does not record as read with the same list fingerprint (silver.industrial_land_sale_notice_fetch_attempt), newest first, every one of them in one run (no count or time cap per run; a run that settles nothing for the contract's stall_minutes commits what it read and fails, so it is seen; root ADR-0603, 2026-11-23 revision), one request after another (no pause, one in flight); the list walk stops at the first page that owes nothing once the reads cover the count the provider states. Each attachment still in use is downloaded and stored once, whatever its format, in the shared content-addressed media store; the details land in Bronze as served, one read at a time through the one Bronze line writer, which closes a content-qualified object (root ADR-0152) every close_after_seconds (bronze-line-objects.contract.json), each attachment annotated with its hash, format, size, source URL and outcome. Reads nothing inside the files. No Spark.",
       "pipeline_graph_edges": [
         "source-industrial-land-sale-notice-to-silver-industrial-land-sale-notice-fetch-attempt",
         "source-industrial-land-sale-notice-to-silver-industrial-land-sale-notice-attachment",
@@ -87,7 +38,7 @@
     {
       "id": "industrial_land_sale_notice_kicox_collect",
       "dagster_group": "collect",
-      "description": "한국산업단지공단 임대/분양 게시판 (root ADR-0603; scripts/ops/industrial-land-sale-notice-collect.sh kicox): the board's list pages (boardList/1003, ten posts a page, 962 posts since 2008 measured 2026-11-22), newest first, and one post page (boardDetail/1003) and its attachments (api/fnFile/commonFileDownload) per owed post: the complexes KICOX develops itself, which the ILIS registry does not carry. Partial: the notices the lakehouse does not record as read with the same list fingerprint (silver.industrial_land_sale_notice_fetch_attempt), newest first, every one of them in one run (no count or time cap per run; a run that settles nothing for the contract's stall_minutes commits what it read and fails, so it is seen; root ADR-0603, 2026-11-23 revision), one request after another (no pause, one in flight); the list walk stops at the first page that owes nothing once the reads cover the count the provider states. Each attachment still in use is downloaded and stored once, whatever its format, in the shared content-addressed media store; the details land in Bronze as served, one read at a time through the one Bronze line writer, which closes a content-qualified object (root ADR-0152) every close_after_seconds (bronze-line-objects.contract.json), each attachment annotated with its hash, format, size, source URL and outcome. Reads nothing inside the files. No Spark.",
+      "description": "한국산업단지공단 임대/분양 게시판 (root ADR-0603): the board's list pages (boardList/1003, ten posts a page, 962 posts since 2008 measured 2026-11-22), newest first, and one post page (boardDetail/1003) and its attachments (api/fnFile/commonFileDownload) per owed post: the complexes KICOX develops itself, which the ILIS registry does not carry. Partial: the notices the lakehouse does not record as read with the same list fingerprint (silver.industrial_land_sale_notice_fetch_attempt), newest first, every one of them in one run (no count or time cap per run; a run that settles nothing for the contract's stall_minutes commits what it read and fails, so it is seen; root ADR-0603, 2026-11-23 revision), one request after another (no pause, one in flight); the list walk stops at the first page that owes nothing once the reads cover the count the provider states. Each attachment still in use is downloaded and stored once, whatever its format, in the shared content-addressed media store; the details land in Bronze as served, one read at a time through the one Bronze line writer, which closes a content-qualified object (root ADR-0152) every close_after_seconds (bronze-line-objects.contract.json), each attachment annotated with its hash, format, size, source URL and outcome. Reads nothing inside the files. No Spark.",
       "pipeline_graph_edges": [
         "source-industrial-land-sale-notice-to-silver-industrial-land-sale-notice-fetch-attempt",
         "source-industrial-land-sale-notice-to-silver-industrial-land-sale-notice-attachment",
@@ -175,7 +126,6 @@
       "status": "partial",
       "via": [
         "collect-industrial-land-sale-notices",
-        "platforms/foundation-platform/scripts/ops/industrial-land-sale-notice-collect.sh",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_land_sale_notice_stage.rs"
       ],
       "source_slugs": [
@@ -193,7 +143,6 @@
       "status": "partial",
       "via": [
         "collect-industrial-land-sale-notices",
-        "platforms/foundation-platform/scripts/ops/industrial-land-sale-notice-collect.sh",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_land_sale_notice_stage.rs"
       ],
       "source_slugs": [
