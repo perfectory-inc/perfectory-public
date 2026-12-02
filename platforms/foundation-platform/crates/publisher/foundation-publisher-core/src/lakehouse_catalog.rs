@@ -26,10 +26,12 @@ pub const SDK_KEYS: &[&str] = &[
     "AWS_SESSION_TOKEN",
 ];
 
-/// The lakehouse bucket's key pairs (`R2ObjectStorageConfig`), each with what makes it temporary:
-/// on AWS a lane's pair is the issuing function's short credential for its Bronze prefixes (root
-/// ADR-0623), with a session token or a command that renews it. A pair without either is a static
-/// key, and a Lakekeeper-mode run refuses it.
+/// The lakehouse bucket's key pairs (`R2ObjectStorageConfig`), each with its session token and the
+/// command that renews it: on AWS a lane's pair is the issuing function's short credential for its
+/// Bronze prefixes (root ADR-0623), asked again before it expires (`credential_process`). A pair
+/// without that command is refused in a Lakekeeper-mode run: a static key, and a session token
+/// alone too, which expires within a long run (2026-12-02 00:23Z the ILIS rebuild's reader expired
+/// after an hour and the run failed on its fifth pass, W109g).
 pub const OBJECT_KEY_PAIRS: &[(&str, &str, &str)] = &[
     (
         "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
@@ -46,9 +48,9 @@ pub const OBJECT_KEY_PAIRS: &[(&str, &str, &str)] = &[
 /// The header that asks a REST catalog for the table's own storage credential on load.
 const ACCESS_DELEGATION_HEADER: &str = "header.X-Iceberg-Access-Delegation";
 
-/// Refuses a run that holds a static key (root ADR-0624 §3-3: a job with a static R2 key does not
-/// start): any of [`SDK_KEYS`], or a pair of [`OBJECT_KEY_PAIRS`] with neither its session token nor
-/// its renewing command. A Lakekeeper-mode run gives no key to the catalog or to `DuckDB`: table
+/// Refuses a run that holds a static or a one-shot key (root ADR-0624 §3-3: a job with a static R2
+/// key does not start): any of [`SDK_KEYS`], or a pair of [`OBJECT_KEY_PAIRS`] without its renewing
+/// command, with or without a session token. A Lakekeeper-mode run gives no key to the catalog or to `DuckDB`: table
 /// files are reached with the credential the catalog vends; its own R2 client reaches Bronze with
 /// the issuing function's short credential.
 ///
@@ -63,12 +65,12 @@ pub fn refuse_static_keys(is_set: impl Fn(&str) -> bool) -> anyhow::Result<()> {
     held.extend(
         OBJECT_KEY_PAIRS
             .iter()
-            .filter(|(key, session, process)| is_set(key) && !is_set(session) && !is_set(process))
+            .filter(|(key, _, process)| is_set(key) && !is_set(process))
             .map(|(key, _, _)| *key),
     );
     ensure!(
         held.is_empty(),
-        "{held:?} set as static keys: a run on the Lakekeeper catalog holds only vended and short credentials"
+        "{held:?} set without the command that renews them: a run on the Lakekeeper catalog holds only vended credentials and short ones it renews"
     );
     Ok(())
 }

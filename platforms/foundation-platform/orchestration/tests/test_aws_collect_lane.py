@@ -195,9 +195,13 @@ class Run(unittest.TestCase):
 
     def test_a_lane_with_read_prefixes_gets_the_read_keys_and_others_none(self):
         reader = {"access_key_id": "rk", "secret_access_key": "rs", "session_token": "rt"}
-        self.assertEqual(collect_lane.reader_environment(reader)["FOUNDATION_PLATFORM_LAKEHOUSE_READER_SESSION_TOKEN"],
-                         "rt")
-        self.assertEqual(collect_lane.reader_environment(None), {})
+        command = collect_lane.credential_process("x", "run-1", "reader")
+        env = collect_lane.reader_environment(reader, command)
+        self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_READER_SESSION_TOKEN"], "rt")
+        # W109g: the read pair is renewed as the writer is (2026-12-02 00:23Z, an hour into the ILIS rebuild).
+        self.assertEqual(env[collect_lane.READER_CREDENTIAL_PROCESS_ENV], command)
+        self.assertEqual(shlex.split(command)[-4:], [collect_lane.CREDENTIAL_PROCESS, "x", "run-1", "reader"])
+        self.assertEqual(collect_lane.reader_environment(None, command), {})
 
     def test_a_run_longer_than_its_keys_saves_its_state_with_fresh_ones(self):
         # 2026-11-27 onbid ran 2 h 12 min on a 1 h key (W101c): the state goes back with keys asked after the run.
@@ -473,15 +477,24 @@ class TheLaneAsDeclared(unittest.TestCase):
         keys = {name: "k" for name in CONTRACT["collect"]["source_secrets"]}
         for job_id, lane in LANES.items():
             command = collect_lane.credential_process(job_id, "run-1")
-            env = collect_lane.environment(lane, Vendor().answer, "postgres://x", keys, work, command)
+            reading = collect_lane.credential_process(job_id, "run-1", "reader")
+            answer = {**Vendor().answer, "reader": Vendor().answer["writer"]}
+            env = collect_lane.environment(lane, answer, "postgres://x", keys, work, command, reading)
             self.assertEqual(env[collect_lane.CREDENTIAL_PROCESS_ENV], command, job_id)
-            self.assertEqual(shlex.split(command)[-3:], [collect_lane.CREDENTIAL_PROCESS, job_id, "run-1"])
+            self.assertEqual(shlex.split(command)[-4:], [collect_lane.CREDENTIAL_PROCESS, job_id, "run-1", "writer"])
+            # A pair the publisher holds is always one it can renew (lakehouse_catalog::refuse_static_keys).
+            self.assertEqual(env[collect_lane.READER_CREDENTIAL_PROCESS_ENV], reading, job_id)
         self.assertTrue(collect_lane.CREDENTIAL_PROCESS_ENV.startswith("FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_"))
 
     def test_the_command_prints_the_writer_keys_as_credential_process_json(self):
         self.assertEqual(collect_lane.credential_process_answer(Vendor().answer),
                          {"Version": 1, "AccessKeyId": "k", "SecretAccessKey": "s", "SessionToken": "t",
                           "Expiration": "2026-11-27T09:00:00Z"})
+        answer = {**Vendor().answer, "reader": {"access_key_id": "rk", "secret_access_key": "rs", "session_token": "rt",
+                                                "expiration": "2026-11-27T09:00:00Z"}}
+        self.assertEqual(collect_lane.credential_process_answer(answer, "reader")["AccessKeyId"], "rk")
+        with self.assertRaises(ValueError):
+            collect_lane.credential_process("x", "run-1", "admin")
 
     def test_the_environment_carries_the_session_token_and_no_host_path(self):
         lane = LANES["onbid_public_auction_collect"]

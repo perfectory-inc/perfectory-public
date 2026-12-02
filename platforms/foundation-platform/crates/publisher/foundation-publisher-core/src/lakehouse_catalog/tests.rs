@@ -110,17 +110,22 @@ fn lakekeeper_mode_refuses_a_static_key_a_token_or_another_provider() {
     }
     for (key, session, process) in OBJECT_KEY_PAIRS {
         let static_pair = CatalogSettings::checked(lakekeeper(), Some(client()), |set| set == *key);
+        assert!(static_pair.is_err(), "{key} alone is a static key");
+        // W109g: a session token alone expires within a long run (the ILIS rebuild, 2026-12-02).
+        let one_shot = CatalogSettings::checked(lakekeeper(), Some(client()), |set| {
+            set == *key || set == *session
+        });
         assert!(
-            static_pair.is_err(),
-            "{key} without a session token is a static key"
+            one_shot.is_err(),
+            "{key} with {session} but no {process} is a one-shot key"
         );
-        for temporary in [session, process] {
+        for renewed in [&[*key, *process][..], &[*key, *session, *process][..]] {
             let short = CatalogSettings::checked(lakekeeper(), Some(client()), |set| {
-                set == *key || set == *temporary
+                renewed.contains(&set)
             });
             assert!(
                 short.is_ok(),
-                "{key} with {temporary} is the issuing function's short credential"
+                "{key} with {process} is the issuing function's short credential, renewed"
             );
         }
     }
