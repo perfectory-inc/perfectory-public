@@ -34,7 +34,7 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use foundation_outbox::R2ObjectStorage;
+use foundation_outbox::{object_storage::R2ObjectStorageConfig, R2ObjectStorage};
 use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
@@ -116,8 +116,11 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let work = PathBuf::from(required_env_value(WORK_ENV)?);
     std::fs::create_dir_all(&work)
         .with_context(|| format!("failed to create {}", work.display()))?;
-    let storage = R2ObjectStorage::from_env()
-        .context("failed to configure the lakehouse for the parcel boundary load")?;
+    // The collected ZIPs and the accepted editions are only read: the read-only pair (root ADR-0152).
+    let storage = R2ObjectStorage::from_config(
+        R2ObjectStorageConfig::lakehouse_reader_from_env()
+            .context("failed to configure the lakehouse reader for the parcel boundary load")?,
+    );
     let base: Value = serde_json::from_str(CONTRACT_JSON)?;
     let source = with_accepted(
         &base,
