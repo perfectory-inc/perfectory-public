@@ -610,7 +610,7 @@ pub(crate) async fn openapi_check(
             &query,
         )
         .await;
-        *requests += call.attempts as usize;
+        *requests += usize::try_from(call.attempts).unwrap_or(usize::MAX);
         let (status, body) = call.answer?;
         read_answer(&contract.openapi.result_codes, status, &body)
     };

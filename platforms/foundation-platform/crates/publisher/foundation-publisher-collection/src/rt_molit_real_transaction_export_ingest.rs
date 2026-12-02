@@ -304,9 +304,10 @@ impl RtMolitExportClient {
             .await
     }
 
-    /// The count check, then the CSV: two requests, each at the site's adaptive rate (root
-    /// ADR-0629): a busy answer, a timeout or a lost connection slows it down, a refusal never
-    /// speeds it up.
+    /// The count check, then the CSV: two requests, each at the site's adaptive rate.
+    ///
+    /// A busy answer, a timeout or a lost connection slows it down, a refusal never speeds it up
+    /// (root ADR-0629).
     pub(crate) async fn fetch_in_session(
         &self,
         session: &RtMolitSession,

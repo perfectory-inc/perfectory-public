@@ -118,10 +118,11 @@ pub struct AskRules {
     pub failure_wait: Duration,
 }
 
-/// The live pace of one endpoint group (root ADR-0629): its requests in flight (AIMD,
-/// `foundation_provider_pace::InFlight`, from the contract's widths, today's measured ones, root
-/// ADR-0289 §4) and its adaptive send rate (`ProviderRate`). The block and failure waits of
-/// [`ask`] are this pace's typed waits; no wait is spelled in the asking itself.
+/// The live pace of one endpoint group (root ADR-0629).
+///
+/// Its requests in flight (AIMD, `foundation_provider_pace::InFlight`, from the contract's widths,
+/// today's measured ones, root ADR-0289 §4) and its adaptive send rate (`ProviderRate`). The block
+/// and failure waits of [`ask`] are this pace's typed waits; no wait is spelled in the asking.
 #[derive(Debug)]
 pub struct PaceGate {
     in_flight: InFlight,
@@ -173,7 +174,7 @@ impl PaceGate {
 
 /// The failure retries' wait: the contract's first wait, doubling, as before (the shared
 /// [`Backoff`], no jitter, capped where the retries end).
-fn failure_backoff(rules: &AskRules) -> Backoff {
+const fn failure_backoff(rules: &AskRules) -> Backoff {
     Backoff {
         initial: rules.failure_wait,
         max: rules
@@ -336,6 +337,7 @@ pub async fn ask(
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use std::collections::VecDeque;
+    use std::sync::Mutex;
 
     use super::*;
 

@@ -179,7 +179,8 @@ async fn a_notice_stores_every_attachment_once_and_annotates_its_line() -> anyho
         (2, 1, 1, 1)
     );
     assert_eq!(
-        asker.requests, 5,
+        client.rate_evidence().requests,
+        5,
         "one detail and four downloads; the withdrawn file is not asked"
     );
     Ok(())

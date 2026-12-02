@@ -153,12 +153,6 @@ impl LaneContract {
         })
     }
 
-    /// A source's own value of a lane setting, or the lane's (Factory-on asks one request after
-    /// another and is never walked whole again, root ADR-0603 §8 and its 2026-11-23 revision).
-    fn own_u64(&self, source: Source, field: &str, lane: u64) -> anyhow::Result<u64> {
-        Ok(self.source_json(source)?[field].as_u64().unwrap_or(lane))
-    }
-
     /// How long a run may settle nothing (no list page answered, no notice read to an end) before
     /// it stops and fails: the one bound on a run besides its unit's time limit (root ADR-0603,
     /// 2026-11-23 revision).
@@ -621,9 +615,10 @@ pub(crate) fn last_read_rows(
     Ok(rows)
 }
 
-/// What a run needs to ask: the source's client and its adaptive rate (root ADR-0629). One request
-/// at a time, the next when the last is answered (the owner's 2026-11-23 revision of root
-/// ADR-0603); a timeout or a lost connection slows the source down, a block never speeds it up.
+/// What a run needs to ask: the source's client and its adaptive rate (root ADR-0629).
+///
+/// One request at a time, the next when the last is answered (the owner's 2026-11-23 revision of
+/// root ADR-0603); a timeout or a lost connection slows the source down, a block never speeds it up.
 pub(crate) struct Asker {
     pub(crate) client: SourceClient,
     pub(crate) rate: ProviderRate,

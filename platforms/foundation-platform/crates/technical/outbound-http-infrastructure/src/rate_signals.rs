@@ -32,6 +32,7 @@ pub fn slow_down_of_transport(error: &reqwest::Error) -> Option<SlowDown> {
 
 /// The slow-down a failure's chain names: the first transport failure in it that is a timeout or
 /// a lost connection. Anything else (a block, a refusal, a parse error) names none.
+#[must_use]
 pub fn slow_down_in_chain<'a>(
     chain: impl IntoIterator<Item = &'a (dyn std::error::Error + 'static)>,
 ) -> Option<SlowDown> {
@@ -47,9 +48,10 @@ pub fn quota_fields(headers: &HeaderMap) -> Option<QuotaFields> {
     QuotaFields::from_fields(|name| headers.get(name)?.to_str().ok())
 }
 
-/// Records one raw HTTP answer on `rate`: a 2xx lets it grow; 429, 503, 504, a timeout or a lost
-/// connection cut it (with the answer's `Retry-After`); anything else (a block, a refusal, a
-/// missing page) leaves it as it was (root ADR-0629 §4).
+/// Records one raw HTTP answer on `rate` (root ADR-0629 §4).
+///
+/// A 2xx lets it grow; 429, 503, 504, a timeout or a lost connection cut it (with the answer's
+/// `Retry-After`); anything else (a block, a refusal, a missing page) leaves it as it was.
 pub fn record_response(rate: &ProviderRate, sent: &Result<reqwest::Response, reqwest::Error>) {
     match sent {
         Ok(response) if response.status().is_success() => {

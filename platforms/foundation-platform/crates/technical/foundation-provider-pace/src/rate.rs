@@ -217,6 +217,7 @@ impl ProviderRate {
 
     /// [`Self::acquire`], unless the wait would end after `deadline`: then it waits nothing and
     /// returns `false`, and the caller leaves the request for a later run.
+    #[must_use]
     pub async fn acquire_by(&self, deadline: Instant) -> bool {
         self.acquire_before(Some(deadline)).await
     }
@@ -244,10 +245,12 @@ impl ProviderRate {
             tokio::time::sleep_until(wait).await;
         }
         let now = Instant::now();
-        let mut tally = self.tally();
-        tally.requests += 1;
-        tally.waited += now.duration_since(started);
-        tally.first_request.get_or_insert(now);
+        {
+            let mut tally = self.tally();
+            tally.requests += 1;
+            tally.waited += now.duration_since(started);
+            tally.first_request.get_or_insert(now);
+        }
         true
     }
 
@@ -258,9 +261,10 @@ impl ProviderRate {
         }
     }
 
-    /// A block (a stop rule's signal, root ADR-0629 §4): waits the rule's `step`, never past
-    /// `deadline`, and changes no rate. The caller decides what a block means (renew a session,
-    /// stop the run); this only waits and counts it.
+    /// A block (a stop rule's signal, root ADR-0629 §4): waits the rule's `step`.
+    ///
+    /// Never past `deadline`, and it changes no rate. The caller decides what a block means (renew
+    /// a session, stop the run); this only waits and counts it.
     pub async fn wait_after_block(&self, step: Duration, deadline: Instant) {
         self.tally().blocks += 1;
         tokio::time::sleep_until(
@@ -333,9 +337,11 @@ impl ProviderRate {
         }
     }
 
-    /// One request under this rate, for a collector that keeps its own answer rules (a website's
-    /// block, say): waits for the send token, then an `Ok` lets the rate grow, a failure that
-    /// `slow_down` names cuts it, and any other failure leaves it as it was (root ADR-0629 §4).
+    /// One request under this rate, for a collector that keeps its own answer rules.
+    ///
+    /// Waits for the send token, then an `Ok` lets the rate grow, a failure that `slow_down` names
+    /// cuts it, and any other failure (a website's block, say) leaves it as it was (root ADR-0629
+    /// §4).
     ///
     /// # Errors
     /// The request's own error, unchanged.

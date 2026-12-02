@@ -403,9 +403,10 @@ impl AttemptError {
         }
     }
 
-    /// A non-success status as one attempt's outcome: 429, 503 and 504 slow the API down with the
-    /// provider's `Retry-After` (root ADR-0629), the other statuses [`classify_status`] retries are
-    /// retried, and the rest are fatal.
+    /// A non-success status as one attempt's outcome (root ADR-0629).
+    ///
+    /// 429, 503 and 504 slow the API down with the provider's `Retry-After`, the other statuses
+    /// [`classify_status`] retries are retried, and the rest are fatal.
     #[must_use]
     pub fn status(
         message: String,

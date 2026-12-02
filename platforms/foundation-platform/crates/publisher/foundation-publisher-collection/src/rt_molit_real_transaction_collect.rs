@@ -513,8 +513,9 @@ pub fn export_problem(
     (rows != count).then(|| format!("{rows} rows against the count check's {count}"))
 }
 
-/// One export with the contract's retries, each attempt in a session of its own: a busy answer
-/// is asked again, as is an inconsistent export, after the shared retry backoff
+/// One export with the contract's retries, each attempt in a session of its own.
+///
+/// A busy answer is asked again, as is an inconsistent export, after the shared retry backoff
 /// (`outbound_http_infrastructure::execute_retryable`, exponential with full jitter between the
 /// contract's two bounds); every request waits for the site's adaptive rate (root ADR-0629). A busy
 /// answer that outlasts the retries becomes a refusal (the site keeps saying no), an export still

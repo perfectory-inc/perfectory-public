@@ -1,9 +1,10 @@
 use std::time::Duration;
 
-/// The wait before the next attempt after a failure: exponential from `initial`, capped at `max`,
-/// with full jitter when `jitter` is set (the AWS SDK's standard retry backoff), and never earlier
-/// than a provider's `Retry-After`. The one backoff every retry in the platform uses: the HTTP
-/// executor (`outbound-http-infrastructure`) and the collectors' own failure retries alike.
+/// The wait before the next attempt after a failure (the AWS SDK's standard retry backoff).
+///
+/// Exponential from `initial`, capped at `max`, with full jitter when `jitter` is set, and never
+/// earlier than a provider's `Retry-After`. The one backoff every retry in the platform uses: the
+/// HTTP executor (`outbound-http-infrastructure`) and the collectors' own failure retries alike.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Backoff {
     /// The wait before the second attempt.

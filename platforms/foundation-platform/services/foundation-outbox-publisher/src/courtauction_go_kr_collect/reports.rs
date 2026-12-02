@@ -331,7 +331,9 @@ async fn get(asking: &ReportAsking<'_>, url: &str) -> Result<reqwest::Response, 
         request = request.header(name, value);
     }
     if !asking.rate.acquire_by(asking.deadline).await {
-        return Err("the run's time budget ends before the site's pace allows the request".to_owned());
+        return Err(
+            "the run's time budget ends before the site's pace allows the request".to_owned(),
+        );
     }
     let sent = request.send().await;
     record_response(&asking.rate, &sent);
