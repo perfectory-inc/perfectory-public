@@ -2,6 +2,7 @@
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
+use shared_kernel::id::{AuditLogMarker, Id};
 use sqlx::PgPool;
 
 /// 인증 흐름에서 발생하는 6 종 이벤트.
@@ -112,7 +113,7 @@ pub async fn write(
     event: &AuthEvent,
     correlation_id: &str,
 ) -> Result<(), sqlx::Error> {
-    let id = format!("aud_{}", generate_id());
+    let id = Id::<AuditLogMarker>::new();
     // AuthEvent 는 항상 직렬화 가능 — 실패 시 Null 폴백.
     let payload = serde_json::to_value(event).unwrap_or(serde_json::Value::Null);
 
@@ -124,7 +125,7 @@ pub async fn write(
         VALUES ($1, NULL, $2, 'user', $3, NULL, $4, $5, $6)
         ",
     )
-    .bind(&id)
+    .bind(id.as_str())
     .bind(event.action())
     .bind(event.user_sub())
     .bind(&payload)
@@ -134,22 +135,6 @@ pub async fn write(
     .await?;
 
     Ok(())
-}
-
-/// 26-char alphanumeric ID (nanos hex 좌측 0 패딩, 정확히 26 char).
-/// `aud_` / `cor_` prefix 와 함께 사용.
-#[must_use]
-pub fn generate_id() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let pid = u128::from(std::process::id());
-    // pid(10 hex) + nanos(32 hex) = 42 char → 첫 26 char 추출.
-    // 짧아지는 경우 방지: 0 패딩으로 항상 42 char 이상 보장.
-    let raw = format!("{pid:010x}{nanos:032x}");
-    raw.chars().take(26).collect()
 }
 
 #[cfg(test)]
@@ -192,10 +177,19 @@ mod tests {
         assert_eq!(e, back);
     }
 
+    /// W125: `aud_` id 는 PID 와 0 패딩만 남는 손수 만든 문자열이라 프로세스마다 상수였고,
+    /// `audit_log` 기본 키가 첫 인증 이벤트 뒤 모든 INSERT 를 거부했다. `write` 가 쓰는
+    /// shared-kernel ULID 는 같은 프로세스 안에서 연달아 만들어도 서로 달라야 한다.
     #[test]
-    fn generate_id_returns_26_chars() {
-        let id = generate_id();
-        assert_eq!(id.len(), 26);
+    fn audit_row_ids_are_distinct_within_one_process() {
+        use std::collections::HashSet;
+        let ids: HashSet<String> = (0..10_000)
+            .map(|_| Id::<AuditLogMarker>::new().as_str().to_owned())
+            .collect();
+        assert_eq!(ids.len(), 10_000);
+        assert!(ids
+            .iter()
+            .all(|id| id.starts_with("aud_") && id.len() == 30));
     }
 
     #[test]
