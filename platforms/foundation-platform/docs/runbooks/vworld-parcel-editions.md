@@ -21,7 +21,7 @@ VWorld 연속지적도(MK/30563)는 판(provider edition, `YYYYMM`)마다 전국
 | ZIP 측정 | `infra/lakehouse/spark/jobs/vworld_parcel_edition_members.py` (`tools/technology-versions.contract.json` 이 고정한 GDAL 이미지) |
 | 작업 기록 | `/var/lib/foundation-platform/vworld-parcel-edition/journal.log`, 실행마다 `runs/<시각>/`, 제안 `proposed/<판>.json` |
 | 변환·적재 | `scripts/load/vworld-parcel-handoff-export.sh`, `scripts/load/lakehouse-batch-load.sh` (둘 다 `VWORLD_PARCEL_EDITION` 하나만 받는다) |
-| 발행기 적재(AWS 레인) | `orchestration/jobs.v1.json` 의 `parcel_boundaries_silver` → 발행기 `run-parcel-boundaries-silver` (`scripts/ops/parcel-boundaries-silver-load.sh`). 뿌리 전환 PR-B 가 레인을 이을 때까지 꺼져 있고, 그때까지는 아래 4 절의 손 단계가 운영자의 길이다 |
+| 발행기 적재 | 발행기 `run-parcel-boundaries-silver`. 뿌리 전환 PR-B 가 AWS 레인으로 잇는다(root ADR-0635). 그때까지는 아래 4 절의 손 단계가 운영자의 길이다 |
 
 ## 1. 끝에서 끝까지
 
@@ -136,12 +136,12 @@ ADR-0490 §5). 그래서 계약 파일에 없는 판을 더할 뿐, 계약 파�
 
 ## 4. Silver 적재 (판 하나)
 
-발행기의 `run-parcel-boundaries-silver`(작업 `parcel_boundaries_silver`, root ADR-0631)가 이 절의 두 단계를 한 명령으로 한다:
+발행기의 `run-parcel-boundaries-silver`(root ADR-0631)가 이 절의 두 단계를 한 명령으로 한다:
 계약의 판과 판 수집이 받아들인 판에서, 표에 행이 없는 (판, 시도)마다 그 시도의 ZIP(계약의 `load_granularity`)을 범위
 요청으로 읽어 변환하고, 아래 Spark 단계가 하던 검사(PNU, PNU 에서 나온 코드, SRID 4326, 다각형 WKB, 경계 상자, 체크섬,
 PNU 마다 현재 행 하나)를 거쳐 시도마다 커밋 하나로 붙인다. 무엇을 빚졌는지는 표의 행이 말한다: 202606 의 행은 객체를
-짧은 이름으로 기록해서(root ADR-0068) 커밋 기록으로 고르면 판 전체를 다시 싣는다. 이 작업은 AWS 레인으로 돈다(root
-ADR-0635). 레인이 이어지기 전까지는 아래 손 단계를 쓴다.
+짧은 이름으로 기록해서(root ADR-0068) 커밋 기록으로 고르면 판 전체를 다시 싣는다. 뿌리 전환 PR-B 가 이 명령을 AWS
+레인으로 잇는다(root ADR-0635). 그 전까지는 아래 손 단계를 쓴다.
 
 계약에 판이 들어간 릴리스가 `current` 인 ai-server 에서 돌린다. 두 단계 모두 같은 판 하나만 받는다. 계보 값
 (`source_snapshot_id`, `valid_from_utc`)과 핸드오프 자리는 계약이 정하고, 손으로 넘기면 거부된다.
