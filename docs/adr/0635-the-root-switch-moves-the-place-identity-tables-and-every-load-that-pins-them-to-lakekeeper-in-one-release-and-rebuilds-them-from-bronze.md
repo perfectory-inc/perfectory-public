@@ -1,0 +1,77 @@
+# ADR 0635: 뿌리 전환 — 장소 식별 표와 그것을 고정해 읽는 모든 적재를 한 릴리스에 Lakekeeper 로 옮기고 Bronze 에서 다시 짓는다
+
+- Status: Accepted
+- Date: 2026-12-02
+- Builds on: [ADR-0624](./0624-the-lakehouse-catalog-is-self-hosted-open-source-lakekeeper-and-it-holds-only-table-pointers-commits-credentials-grants-and-protection.md)
+  A1(구성 요소 전환), [ADR-0626](./0626-every-kind-of-data-name-has-one-home-every-other-spelling-is-generated-and-a-name-outside-the-rules-is-refused.md) §4·§5(원장으로 계획, 이름 바꾸기 목록),
+  [ADR-0616](./0616-data-jobs-run-as-dagster-assets-on-aws-ecs-and-the-host-job-layer-is-not-ported.md) §7(인계),
+  [ADR-0631](./0631-a-bronze-object-silver-load-commits-once-per-table-per-pass-and-compares-each-object-with-the-pass-head-and-the-rows-before-it.md)(판마다 표 하나의 커밋)
+- 결정한 사람: 코디네이터 2026-12-02(W121 6번, 번호 예약, 조각 나눔), 사장 2026-12-02(다시 짓기 비용 승인, 감정평가서 (d), 기다리지 않는다)
+
+## Context
+
+- 장소 식별 표 넷(`reference.legal_dong_code_change`, `reference.legal_dong_code_snapshot`, `silver.parcel_boundaries`,
+  `silver.building_register_titles`)은 장소를 잇는 모든 적재가 한 run 에 한 번 고정해 읽는다(`PlacePins::pin`): 파일 데이터, 등록공장,
+  법원경매, 온비드. 그래서 소비자는 입력보다 먼저 옮길 수 없다. 생성기(`lakekeeper_declaration`)는 옮긴 표를 건드리는 호스트 작업을 거부한다.
+- 닫힘을 계산했다(`job_specs.runs_on_host`, `orchestration/job-tables.v1.json`, 2026-12-02): 표 55 개(W109g 의 48 + 온비드), 같은 릴리스에서
+  호스트가 꺼야 하는 작업 넷 — `court_auction_collect`, `court_auction_silver`, `legal_dong_code_changes`, `vworld_parcel_edition`.
+- 온비드 Silver 는 11-27 부터 멈췄다: 수집이 AWS 에만 있고 호스트의 적재가 호스트 원장을 읽는다. 그 뒤 AWS 레인이 쌓은 Bronze 객체 약 3,000 개를
+  아무 적재도 읽지 않았다(W101c 측정).
+- `silver.parcel_boundaries` 만 수집 작업(V-World 판 수집)이 직접 쓴다. 다른 원천은 모두 수집 → Bronze, 적재 레인 → Silver 다.
+- 이 표들 가운데 15 개는 이름 바꾸기 목록(`config/naming.contract.json` renames)에 있다: 전환 PR 이 새 이름을 만들고 모든 읽는 곳을 옮기고 그 항목을 지운다(ADR-0626 §5).
+
+## Decision
+
+1. **한 PR, 한 릴리스.** 55 개 표에 `catalog: lakekeeper` 를 달고, 이름 바꾸기 목록의 15 개를 마지막 이름으로 바꿔 모든 읽는 곳을 옮긴다. 위의
+   호스트 작업 넷은 같은 릴리스에서 꺼진다(수집 쪽 셋은 W101c 의 변경, `court_auction_silver` 는 이 PR).
+2. **적재는 레인이다.** 표를 쓰는 작업마다 AWS 레인 하나(`config/aws-platform.contract.json` collect.lanes, `started_by: inputs`,
+   `handover: handoff`): 파일 데이터, 등록공장, 법원경매, 온비드, HUB 표제부, 법정동 짝짓기, 필지 경계. 레인 명령은
+   `silver_load_lane::run_passes` 꼴(원장으로 계획, 판으로 적재, 늦음 검사, 결과 줄)이다. 모든 적재는 판마다 표 하나에 커밋한다(ADR-0631);
+   그 지킴이의 제외 목록은 이 전환 뒤 실거래(W101c)와 지식 문서만 남는다.
+3. **필지 경계는 수집과 적재로 나뉜다**(코디네이터 2026-12-02). V-World 판 수집은 Bronze 와 판의 받아들임만, 새 적재가 받아들인 판을 읽어
+   `silver.parcel_boundaries` 를 쓴다. 생성기의 규칙(쓰기 권한은 Silver·Gold 작업만)은 넓히지 않는다.
+4. **원장이 함께 옮긴다.** 표를 쓰는 레인은 제가 읽는 Bronze 원천의 원장도 옮긴다(#1851; 그 수집기가 권한을 쥐지 않아도 — HUB 표제부).
+   호스트의 원장 내보내기가 한 번 쓰고 AWS 의 `ledger-import` 가 들인다(ADR-0624 A4).
+5. **다시 짓기.** 모든 표는 빈 표에서 Bronze 로 다시 짓는다. 판(release) 레인은 Bronze 가 가진 모든 판을 오래된 것부터 싣는다. 장소를 잇는 적재는
+   고정할 장소 표에 스냅샷이 아직 없으면 준비되지 않음(`foundation-job-not-ready`)으로 끝나 경보를 내지 않고, 그 표가 처음 바뀌면 다시 선다.
+   비용(Bronze 약 65 GB, 1 회 10 USD 미만)은 사장 승인 2026-12-02.
+6. **법원경매 수집은 한 박자 인계다.** 브라우저처럼 묻는 수집기(세션 풀, 73 분에 약 16 만 요청)는 두 벌이 돌면 원천의 부하가 둘이 되므로
+   겹치지 않는다: 레인 `court_auction_collect`(W101c) `handover: handoff`, `state: table`(남은 일은 그 Silver 표에서 읽는다; 적재의 다시
+   짓기가 첫 스냅샷을 낼 때까지 준비되지 않음), 호스트 작업은 같은 릴리스에서 꺼진다. 운영자 시간창 스위치는 AWS 에 없다(창 없음 = 어느
+   시각이든, 사장 2026-10-20). 첫 AWS run 이 측정이다: 원천은 쿠키를 막지 주소를 막지 않는다. 막히면 호스트 작업을 다시 켜고 사장에게
+   알린다(우회하지 않는다: 프록시·지문 흉내 없음).
+7. **감정평가서는 그 구성 요소가 옮겨갈 때 멈춘다(사장 결정 2026-12-02, (d)).** kapanet 은 AWS 주소를 막는다(#1801/#1802). 레인의 계약에서
+   `appraisal_reports` 를 끈다. 감정평가 표 셋은 이 전환과 함께 옮기고, 앞으로의 AWS 경로가 Lakekeeper 를 직접 읽는다. 호스트 레인도, 경계 객체도
+   두지 않는다.
+8. **짝짓기의 운영 표.** 법정동 짝짓기의 관리 표(RDS)는 같은 내보내기/들이기로 한 번 옮긴다(코디네이터 (a)). 더니어의 관리 화면은 서비스가 옮길
+   때까지 읽기 전용이다. 시군구 대조는 선언된 표가 되어 `lineage_stewardship` 의 작업 고리가 끝난다.
+9. **순서(병합 뒤).** CI 의 적용이 Lakekeeper 스택(표·권한·클라이언트)을 먼저, 플랫폼(레인·`ledger-import`)을 다음에 적용한다(#1822). 레인은
+   입력이 바뀌면 선다: 장소 표(짝짓기, 필지 경계, 표제부)가 먼저 첫 스냅샷을 내고, 소비자(파일 데이터, 등록공장, 법원경매, 온비드)는 그 뒤에 선다.
+   비교(T17)는 표마다 Basin 의 언 쪽과 다시 지은 쪽, 그다음 조정기의 드리프트 0.
+
+## 조각(먼저 병합하는 것)
+
+| 조각 | 무엇 | 누가 | PR |
+|---|---|---|---|
+| P1 | 파일 데이터·등록공장 적재를 판으로 | W121 | #1848 |
+| P1b | 레인 계획의 여러 표·`always_load`, 두 레인 명령 | W121 | #1853 |
+| P2 | 법원경매 적재를 판으로, 레인 명령 | W122 | |
+| P3 | 법정동 묶음(스냅샷·짝짓기·지번 변경 이력·필지 등록) | W122 | #1849 |
+| P4 | 온비드 적재를 판으로, 레인 명령 | W122 | |
+| P5 | 필지 경계 적재(V-World 의 Silver 쓰기를 떼어냄) | W122 | |
+| — | 원장 원천 규칙 | W121 | #1851 |
+| — | 수집 쪽: 법원경매 인계 레인, V-World 의 Silver 쓰기 제거, 호스트 끄기 | W101c | |
+
+## Consequences
+
+- 이 전환 뒤 호스트는 이 표들을 읽지도 쓰지도 않는다. 파생 Gold 는 나중에 옮겨 카탈로그를 읽는다.
+- 온비드 Silver 가 다시 움직인다(멈춘 동안의 Bronze 를 다시 짓기가 싣는다).
+- 감정평가서의 새 수집은 멈춘다(사장 결정).
+
+## 하지 않은 것
+
+- 실거래 표(W101c 의 전환, 이 뒤).
+- 파생 Gold 의 이동(나중, 카탈로그를 읽는다).
+- 필지 등록(`parcel_registry`)의 레인: 호스트가 돌리지 않는 파생 작업이고 그 표는 55 개에 없다. 이 전환에서는 적재가 판으로 옮길 뿐이고(P3),
+  레인(`run-parcel-registry`: 탐침과 진행을 Rust 의 한 run 에서, 지역 단계마다 커밋 하나, 입력으로 선다, Silver 만)은 장소 ID Gold 의 이동과 함께
+  나중에 온다(W122 제안, W121 동의 2026-12-02).
