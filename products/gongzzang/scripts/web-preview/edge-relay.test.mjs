@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { EDGES, FRONT_DOOR, frontDoorRedirect, RUM, relayRequest } from "./edge-relay.mjs";
+import { EDGES, FRONT_DOOR, frontDoorRedirect, RUM, relayRequest, sendRelayed } from "./edge-relay.mjs";
 
 const ORIGIN = "https://preview.example.test";
 
@@ -75,6 +75,47 @@ test("the real-user beacon is the one write relayed, with the browser's country 
       path,
     );
   }
+});
+
+test("the beacon goes through the gateway's binding and reads over the internet (W125 NV-4)", async () => {
+  const sent = [];
+  const env = { [RUM.binding]: { fetch: async (request) => sent.push(["binding", request.method]) } };
+  const original = globalThis.fetch;
+  globalThis.fetch = async (request) => sent.push(["internet", request.method]);
+  try {
+    const beacon = new Request(`${ORIGIN}/edge/map-edits/rum`, { method: "POST", body: "{}" });
+    await sendRelayed(relayRequest(beacon), env);
+    await sendRelayed(relayRequest(new Request(`${ORIGIN}/edge/map-edits/parcels`)), env);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(sent, [["binding", "POST"], ["internet", "GET"]]);
+});
+
+test("the beacon's binding names the contract's gateway Worker and its relay entrypoint", () => {
+  const config = JSON.parse(
+    readFileSync(new URL("./wrangler.jsonc", import.meta.url), "utf8").replace(/^\s*\/\/.*$/gm, ""),
+  );
+  const contract = JSON.parse(
+    readFileSync(
+      new URL(
+        "../../../../platforms/foundation-platform/config/r2-connections.contract.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(config.services, [
+    { binding: RUM.binding, service: contract.map_edit_gateway.worker_name, entrypoint: RUM.entrypoint },
+  ]);
+  const gateway = readFileSync(
+    new URL(
+      "../../../../platforms/foundation-platform/services/foundation-map-edit-gateway/src/index.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(gateway, new RegExp(`^export class ${RUM.entrypoint} extends WorkerEntrypoint<`, "m"));
 });
 
 test("the relayed hosts are the contract's hostnames", () => {

@@ -4,7 +4,7 @@ import { Miniflare } from "miniflare";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import connectionContract from "../../../config/r2-connections.contract.json";
-import worker from "../src/index";
+import worker, { RumRelay } from "../src/index";
 
 const policy = connectionContract.map_edit_gateway;
 const token = "synthetic-writer-token-0123456789abcdef";
@@ -298,10 +298,20 @@ describe("real-user metrics (root ADR-0255)", () => {
     });
   }
 
+  /// What the web preview's relay sends through its service binding (edge-relay.mjs).
+  function relayed(body: unknown, country: string, path: string = rum.path): Promise<Response> {
+    const relay = new RumRelay({} as never, env as never);
+    return relay.fetch(new Request(`${base}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=UTF-8", "X-Rum-Viewer-Country": country },
+      body: JSON.stringify(body),
+    }));
+  }
+
   it("writes one data point per metric: name, lane, country and the value, nothing else", async () => {
-    const response = await beacon(
+    const response = await relayed(
       { v: 1, m: [{ n: "LCP", v: 1234.5 }, { n: "panel_data_ready", l: "parcel.unit-prices", v: 812 }] },
-      { "X-Rum-Viewer-Country": "KR" },
+      "KR",
     );
     expect(response.status).toBe(204);
     expect(written).toEqual([
@@ -313,6 +323,33 @@ describe("real-user metrics (root ADR-0255)", () => {
   it("records an unknown country when neither a relay nor Cloudflare names one", async () => {
     expect((await beacon({ v: 1, m: [{ n: "CLS", v: 0.02 }] }, { "X-Rum-Viewer-Country": "Korea" })).status).toBe(204);
     expect(written[0]?.blobs?.[2]).toBe("XX");
+  });
+
+  it("believes a viewer-country header only from the relay's binding (W125 NV-4)", async () => {
+    // On the public hostname anyone can send the header; there Cloudflare's own country counts.
+    const direct = new Request(`${base}${rum.path}`, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=UTF-8", "X-Rum-Viewer-Country": "US" },
+      body: JSON.stringify({ v: 1, m: [{ n: "LCP", v: 900 }] }),
+    });
+    Object.defineProperty(direct, "cf", { value: { country: "KR" } });
+    expect((await worker.fetch(direct, env as never)).status).toBe(204);
+    expect((await beacon({ v: 1, m: [{ n: "LCP", v: 900 }] }, { "X-Rum-Viewer-Country": "US" })).status).toBe(204);
+    expect((await relayed({ v: 1, m: [{ n: "LCP", v: 900 }] }, "JP")).status).toBe(204);
+    expect(written.map((point) => point.blobs?.[2])).toEqual(["KR", "XX", "JP"]);
+    // The binding's door takes the beacon and nothing else.
+    expect((await relayed({ v: 1, m: [{ n: "LCP", v: 900 }] }, "JP", "/parcels/edits")).status).toBe(404);
+    expect(written).toHaveLength(3);
+  });
+
+  it("is the entrypoint the web preview's relay binds to by name", async () => {
+    const preview = new URL("../../../../../products/gongzzang/scripts/web-preview/wrangler.jsonc", import.meta.url);
+    const config = JSON.parse((await readFile(preview, "utf8")).replace(/^\s*\/\/.*$/gm, "")) as {
+      services?: { service: string; entrypoint?: string }[];
+    };
+    expect(config.services).toContainEqual(
+      expect.objectContaining({ service: policy.worker_name, entrypoint: RumRelay.name }),
+    );
   });
 
   it("drops the whole beacon when any entry carries more than a metric, a lane and a value", async () => {

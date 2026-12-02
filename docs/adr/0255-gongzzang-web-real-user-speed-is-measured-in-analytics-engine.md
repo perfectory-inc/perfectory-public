@@ -89,3 +89,5 @@ The owner approved this ADR (2026-10-16) within four limits:
   Worker. Server autodeploy ships the binding with the Worker.
 - Before launch, the visitors are the team. The numbers describe the edge and the code, not
   customers, until there is traffic.
+
+2026-12-03 revision note: the gateway believes `X-Rum-Viewer-Country` only through its `RumRelay` entrypoint, which the preview reaches by the service binding `MAP_EDITS_RUM` (edge-relay.mjs, wrangler.jsonc); on the public hostname anyone could send the header and choose the recorded country, so there `request.cf.country` alone counts (W125 NV-4). The volume half (a WAF or rate-limiting rule on POST /rum) is still an owner question.

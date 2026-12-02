@@ -17,8 +17,16 @@ export const EDGES = {
 
 // The one write relayed: the real-user beacon (root ADR-0255, the contract's
 // `map_edit_gateway.real_user_metrics.path`). The gateway would read this Worker's colo as the
-// country, so the browser's own goes along by name.
-export const RUM = { edge: "map-edits", path: "/rum", countryHeader: "x-rum-viewer-country" };
+// country, so the browser's own goes along by name, through the service binding `binding` to the
+// gateway's RumRelay entrypoint: the gateway believes that header nowhere else, since on its
+// public hostname anyone could send it (W125 NV-4).
+export const RUM = {
+  edge: "map-edits",
+  path: "/rum",
+  countryHeader: "x-rum-viewer-country",
+  binding: "MAP_EDITS_RUM",
+  entrypoint: "RumRelay",
+};
 
 // The preview's one public name: the Seoul front door's web_preview door (cdn-front-door.contract.json).
 // CloudFront adds X-Amz-Cf-Id to every request it sends its origin, so a request without it came to
@@ -39,6 +47,11 @@ export function frontDoorRedirect(request) {
       "cache-control": "no-store",
     },
   });
+}
+
+/** Sends a relayed request: the beacon (the one POST) through the gateway's binding, reads over the internet. */
+export function sendRelayed(relayed, env) {
+  return relayed.method === "POST" ? env[RUM.binding].fetch(relayed) : fetch(relayed);
 }
 
 const RELAY = /^\/edge\/([a-z-]+)(\/.*)$/;
