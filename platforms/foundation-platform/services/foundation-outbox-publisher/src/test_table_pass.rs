@@ -45,12 +45,18 @@ impl TableMetadataSource for Answers {
         };
         let mut answer = load_table_answer(table.metadata_location(), table.metadata())
             .map_err(|error| upstream(error.to_string()))?;
-        let expired = answer["metadata"]["snapshots"]
-            .as_array_mut()
-            .filter(|_| self.expired);
-        for snapshot in expired.into_iter().flatten() {
-            if let Some(summary) = snapshot["summary"].as_object_mut() {
-                summary.remove("foundation.ingest-batch-objects");
+        // `pointer_mut`, not indexing: an index inserts a null where a table with no snapshot has none.
+        if self.expired {
+            let snapshots = answer
+                .pointer_mut("/metadata/snapshots")
+                .and_then(serde_json::Value::as_array_mut);
+            for snapshot in snapshots.into_iter().flatten() {
+                if let Some(summary) = snapshot
+                    .get_mut("summary")
+                    .and_then(serde_json::Value::as_object_mut)
+                {
+                    summary.remove("foundation.ingest-batch-objects");
+                }
             }
         }
         Ok(Some(answer))
