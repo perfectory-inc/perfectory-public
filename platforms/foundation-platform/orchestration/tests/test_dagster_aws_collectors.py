@@ -38,6 +38,14 @@ except ImportError:  # pragma: no cover - CI installs it
 AWS = pathlib.Path(__file__).resolve().parents[1] / "dagster" / "aws"
 
 
+def switched(collect_lane, lanes):
+    """The lanes load() defines: every one but a load lane with no Lakekeeper write grant yet, which stays paused until
+    its switch, as on AWS (definitions.lane_keys refuses it; the lineage lane failed the merge queue, #1888)."""
+    written = collect_lane.lakekeeper_declaration()["lanes"]
+    return {job_id: lane for job_id, lane in lanes.items()
+            if not collect_lane.started_by_inputs(lane) or written.get(job_id, {}).get("write")}
+
+
 def load(hosted=None, contract=None):
     """aws/definitions.py loaded afresh; `hosted` replaces the host's job set when given, and `contract` the AWS
     contract (by default the real one with every lane's pause cleared)."""
@@ -49,12 +57,7 @@ def load(hosted=None, contract=None):
 
     def unpaused():
         platform = real()
-        written = collect_lane.lakekeeper_declaration()["lanes"]
-        for job_id, lane in platform["collect"]["lanes"].items():
-            # A load lane paused until its switch gives it a write grant would fail the code location unpaused
-            # (definitions.lane_keys); it stays paused, as on AWS (the lineage lane failed the merge queue, #1888).
-            if collect_lane.started_by_inputs(lane) and not written.get(job_id, {}).get("write"):
-                continue
+        for lane in switched(collect_lane, platform["collect"]["lanes"]).values():
             lane.pop("paused", None)
             lane.pop("paused_reason", None)
         return platform
@@ -79,7 +82,7 @@ def load(hosted=None, contract=None):
 class OneAssetAndOneSensorPerLane(unittest.TestCase):
     def test_overlap_lanes_always_and_handoff_lanes_only_when_off_on_the_host(self):
         _, collect_lane = load(hosted=set())
-        lanes = collect_lane.contract()["collect"]["lanes"]
+        lanes = switched(collect_lane, collect_lane.contract()["collect"]["lanes"])
         handoff = {job_id for job_id, lane in lanes.items() if lane["handover"] == "handoff"}
         module, collect_lane = load(hosted=handoff)
         declaration = collect_lane.lakekeeper_declaration()
@@ -113,7 +116,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         module, collect_lane = load(hosted=set())
         platform = collect_lane.contract()
         sensors = {sensor.name: sensor for sensor in module.defs.get_repository_def().sensor_defs}
-        for job_id, lane in platform["collect"]["lanes"].items():
+        for job_id, lane in switched(collect_lane, platform["collect"]["lanes"]).items():
             self.assertEqual(sensors[f"{job_id}_automation"].run_tags, collect_lane.run_tags(platform, job_id, lane))
 
     def test_each_sensor_is_evaluated_at_the_contract_s_interval_not_dagster_s_thirty_seconds(self):
@@ -303,7 +306,7 @@ class TheConditionStartsIt(unittest.TestCase):
     def test_every_lane_has_the_one_condition(self):
         module, collect_lane = load(hosted=set())
         graph = module.defs.get_repository_def().asset_graph
-        lanes = collect_lane.contract()["collect"]["lanes"]
+        lanes = switched(collect_lane, collect_lane.contract()["collect"]["lanes"])
         declaration = collect_lane.lakekeeper_declaration()
         for job_id, lane in lanes.items():
             for key in module.lane_keys(job_id, lane, declaration):
