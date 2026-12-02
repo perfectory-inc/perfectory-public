@@ -11,6 +11,11 @@
 //! through: the table holds every edition and a compare reads only the newest). It was the Spark job
 //! `data_go_kr_registered_factory.py`.
 //! The last stdout line is `registered-factory-summary-json {json}`, the one the Spark job printed.
+//!
+//! `run-registered-factory-silver` is the lane's one command on AWS (config/aws-platform.contract.json
+//! collect.lanes, root ADR-0635): the plan (`silver_load_lane::run_passes`, the file data contract's window and
+//! bound for the registered factory file), this load, the late check and the outcome line, as
+//! `registered-factory-cycle.sh` does on the host (no load when no zip is owed).
 
 use std::{
     path::{Path, PathBuf},
@@ -30,8 +35,8 @@ use foundation_publisher_silver::{
     place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
     registered_factory_stage::{
-        current, follow, link, link_summary, read_edition, staged_edition, FactorySource,
-        SOURCE_SLUG, TABLE,
+        current, follow, link, link_summary, read_edition, silver_load, staged_edition,
+        FactorySource, SOURCE_SLUG, TABLE,
     },
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
@@ -40,13 +45,15 @@ use serde_json::{json, Value};
 use crate::{
     onbid_silver_load::{seconds, served_snapshot_id},
     public_data_control_support::required_env_value,
-    silver_load_lane::{contract, locked, TablePass},
+    silver_load_lane::{contract, locked, LanePlan, PlanSource, TablePass},
 };
 
 /// The relation an edition's or a follow's rows are added from.
 const STAGED: &str = "factory_staged";
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_REGISTERED_FACTORY_PLAN_ROOT";
+/// The lane's work directory on AWS (collect_lane.py gives `<env_prefix>_OUTPUT_DIR`).
+const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_REGISTERED_FACTORY_SILVER_OUTPUT_DIR";
 
 /// One zip a plan fetched: its key in the lakehouse bucket and where the plan put it.
 struct PlannedZip {
@@ -219,17 +226,46 @@ impl Run {
     }
 }
 
-/// Loads every planned zip, follows the code changes, and prints the summary line.
+/// Loads the plans under `PLAN_ROOT` (the host's cycle) and prints the summary line.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    let started = Instant::now();
     let plan_root = PathBuf::from(required_env_value(PLAN_ROOT_ENV)?);
+    load(&plan_dirs(&plan_root)?, &plan_root).await.map(|_| ())
+}
+
+/// The lane's command (`silver_load_lane::run_passes`): plan, load, late check, outcome line.
+///
+/// # Errors
+/// As `run_passes`.
+pub(crate) async fn run_lane() -> anyhow::Result<()> {
+    let (window_days, max_objects) = silver_load()?;
+    let lane = LanePlan {
+        name: "registered-factory-silver",
+        sources: vec![PlanSource {
+            table: TABLE.to_owned(),
+            slugs: vec![SOURCE_SLUG.to_owned()],
+            window_days,
+            max_objects,
+        }],
+        work: Path::new(&required_env_value(LANE_OUTPUT_ENV)?).join("plan"),
+        always_load: false,
+    };
+    crate::silver_load_lane::run_passes(&lane, |plan_dir| async move {
+        load(std::slice::from_ref(&plan_dir), &plan_dir).await
+    })
+    .await
+}
+
+/// Loads every zip the plans in `plan_dirs` fetched (the stage under `work`), follows the code changes, commits
+/// once, and prints the summary line; whether the commit was made.
+async fn load(plan_dirs: &[PathBuf], work: &Path) -> anyhow::Result<bool> {
+    let started = Instant::now();
     let source = FactorySource::compiled()?;
-    let zips = planned_zips(&plan_dirs(&plan_root)?)?;
+    let zips = planned_zips(plan_dirs)?;
     let committer = LakehouseDataCommitter::from_env().await?;
     // The catalog the environment names: the current one, or Lakekeeper with the lane's client.
     let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(
-        &plan_root,
+        work,
         &LakehouseRead::from_env()?,
     )?);
     // Each place-identity input is read at its head now, once a run.
@@ -280,5 +316,5 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
     });
     println!("registered-factory-summary-json {summary}");
-    Ok(())
+    Ok(commit.appended)
 }

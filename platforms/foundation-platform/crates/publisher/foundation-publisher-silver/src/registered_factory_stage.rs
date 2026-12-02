@@ -53,6 +53,19 @@ pub struct FactorySource {
     max_shrink_share: f64,
 }
 
+/// The registered factory file's `silver_load` in the file data contract: (window days, the most objects one plan
+/// owes).
+///
+/// # Errors
+/// The contract is not JSON or names neither.
+pub fn silver_load() -> anyhow::Result<(i64, usize)> {
+    let contract: Value = serde_json::from_str(CONTRACT)?;
+    crate::data_go_kr_file_data_stage::silver_load_of(
+        &contract["files"][DATASET_SLUG],
+        DATASET_SLUG,
+    )
+}
+
 impl FactorySource {
     /// The contract compiled into the publisher.
     ///

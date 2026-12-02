@@ -58,14 +58,20 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let slugs = detail_source_slugs()?;
     let lane = crate::silver_load_lane::LanePlan {
         name: "industrial-land-sale-notice-silver",
-        table: FETCH_ATTEMPT_TABLE,
-        slugs: &slugs,
-        window_days,
-        max_objects,
+        sources: vec![crate::silver_load_lane::PlanSource {
+            table: FETCH_ATTEMPT_TABLE.to_owned(),
+            slugs: slugs.to_vec(),
+            window_days,
+            max_objects,
+        }],
         work: Path::new(&required_env_value(LANE_OUTPUT_ENV)?).join("details"),
+        always_load: false,
     };
-    crate::silver_load_lane::run_passes(&lane, |plan_dir| async move { load(&plan_dir).await })
-        .await
+    // A pass that loaded objects changed the tables (their commits record them).
+    crate::silver_load_lane::run_passes(&lane, |plan_dir| async move {
+        load(&plan_dir).await.map(|()| true)
+    })
+    .await
 }
 
 /// Loads every object of the plan in `plan_dir` and prints the summary line.
