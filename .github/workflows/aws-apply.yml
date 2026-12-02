@@ -2,8 +2,9 @@ name: aws-apply
 # Root ADR-0627 §5: main applies the AWS stacks of the platform account once the release build of a commit has
 # finished, with no person and no stored key. The commit is the newest first-parent commit of main whose release
 # published its AWS image record; a run whose own commit is not that one (an older release that finished late,
-# or a commit with no release) applies nothing. Each job checks out that commit, so code and images are one
-# commit, assumes the apply role (it trusts only this repository's environment aws-platform-prod, which only
+# or a commit with no release) applies nothing, and so does a run whose release predates this file (its jobs would
+# run that release's older scripts under this workflow; the commit that changed this file has its own release,
+# tools/ci/change-scope.json). Each job checks out that commit, so code and images are one commit, assumes the apply role (it trusts only this repository's environment aws-platform-prod, which only
 # main may enter), plans its stack and applies a plan that is not empty: the Lakekeeper canary (root ADR-0633: a job, not
 # a stack; it runs only when prod's plan is not empty), then Lakekeeper prod (a manual snapshot of its database first),
 # then platform (the catalog before the lanes that use it, W109g). Lakekeeper dev is retired: its job destroys it (the
@@ -43,16 +44,10 @@ jobs:
       - name: Choose the newest release
         id: newest
         env:
-          EVENT: ${{ github.event_name }}
           RELEASED: ${{ github.event.workflow_run.head_sha }}
         run: |
-          newest="$(python3 scripts/deploy/aws-stack.py newest --ref HEAD)"
-          if [ "$EVENT" = workflow_dispatch ] || [ "$newest" = "$RELEASED" ]; then
-            echo "commit=$newest" >>"$GITHUB_OUTPUT"
-            echo "aws-apply: applying $newest"
-          else
-            echo "aws-apply: the newest release on main is $newest, not this run's ${RELEASED:-commit}; nothing to apply"
-          fi
+          commit="$(python3 scripts/deploy/aws-stack.py target --ref HEAD --released "$RELEASED" --workflow .github/workflows/aws-apply.yml)"
+          if [ -n "$commit" ]; then echo "commit=$commit" >>"$GITHUB_OUTPUT"; fi
 
   platform:
     # After the catalog (config/aws-platform.contract.json ci.stacks.platform after_reason): a lane's catalog slot
