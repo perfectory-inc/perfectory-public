@@ -49,7 +49,7 @@ use foundation_publisher_silver::{
     process_memory,
 };
 use lakehouse_domain::{GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN};
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 use stewardship_domain::handoff::{
     parse_handoff, HandoffItem, ReviewHandoff, HANDOFF_SCHEMA_VERSION,
@@ -258,7 +258,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .iter()
         .map(|column| column.name)
         .collect();
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+        .rest_catalog()
+        .await?;
     let committer = LakehouseDataCommitter::from_env().await?;
     let created = committer.create_table_if_absent(versions_contract).await?;
 

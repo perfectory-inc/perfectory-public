@@ -25,7 +25,6 @@ use foundation_publisher_silver::{
     lineage_steward_fold_stage::{stage_fold, LINEAGE_TABLE},
 };
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde::Deserialize;
 use stewardship_domain::fold::{lineage_row, FoldHandoff, FOLD_HANDOFF_SCHEMA_VERSION};
 use stewardship_infrastructure::PgLineageStewardshipStore;
@@ -99,10 +98,13 @@ pub(crate) async fn append() -> anyhow::Result<()> {
     let committer = LakehouseDataCommitter::from_env().await?;
     let shape = committer.table_shape(LINEAGE_TABLE).await?;
     // The re-run guard, read the way every load reads it (root ADR-0069).
-    let already_ingested = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?
-        .load_ingested_batch_objects(LINEAGE_TABLE)
-        .await?
-        .with_context(|| format!("{LINEAGE_TABLE} does not exist"))?;
+    let already_ingested =
+        foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+            .rest_catalog()
+            .await?
+            .load_ingested_batch_objects(LINEAGE_TABLE)
+            .await?
+            .with_context(|| format!("{LINEAGE_TABLE} does not exist"))?;
     let work = Path::new(&summary_path)
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())

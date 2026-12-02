@@ -190,6 +190,7 @@ mod audit_import;
 mod intelligence_documents_load;
 mod legal_dong_code_snapshot_load;
 mod legal_dong_pairing_load;
+mod lineage_stewardship_lane;
 mod parcel_boundaries_silver_load;
 mod parcel_number_change_history_load;
 mod parcel_registry_load;
@@ -421,6 +422,7 @@ enum Command {
     RunLegalDongCodeSnapshotSilver,
     RunParcelNumberChangeHistorySilver,
     RunParcelBoundariesSilver,
+    RunLineageStewardship,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -995,6 +997,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(parcel_number_change_history_load::run_lane())
         }
         Command::RunParcelBoundariesSilver => Box::pin(parcel_boundaries_silver_load::run()),
+        Command::RunLineageStewardship => Box::pin(lineage_stewardship_lane::run_lane()),
         Command::ValidateTileDerivativeR2 => {
             Box::pin(async { tile_derivative_object_storage::validate_environment() })
         }
@@ -1370,6 +1373,7 @@ where
             Ok(Command::RunParcelNumberChangeHistorySilver)
         }
         Some("run-parcel-boundaries-silver") => Ok(Command::RunParcelBoundariesSilver),
+        Some("run-lineage-stewardship") => Ok(Command::RunLineageStewardship),
         Some("run-industrial-complex-notice-silver") => {
             Ok(Command::RunIndustrialComplexNoticeSilver)
         }

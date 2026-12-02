@@ -26,7 +26,7 @@ use foundation_publisher_silver::{
     },
     process_memory,
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::json;
 
 use crate::{
@@ -53,7 +53,9 @@ pub(crate) async fn export() -> anyhow::Result<()> {
     let started = std::time::Instant::now();
     let directory = PathBuf::from(required_env_value(DIR_ENV)?);
     let phase = required_env_value(PHASE_ENV)?;
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+        .rest_catalog()
+        .await?;
     let written = match phase.as_str() {
         "tables" => {
             let day = required_env_value(SNAPSHOT_DATE_ENV)?;
@@ -167,7 +169,9 @@ pub(crate) async fn append_changes() -> anyhow::Result<()> {
     let directory = PathBuf::from(required_env_value(DIR_ENV)?);
     let changes = contract(CHANGE_TABLE)?;
     let committer = LakehouseDataCommitter::from_env().await?;
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+        .rest_catalog()
+        .await?;
     // A table is born on its first commit (root ADR-0564 §1), as the Spark job made it.
     committer.create_table_if_absent(changes).await?;
     // The staged rows live as long as the stage: it is kept until the commit is done.
