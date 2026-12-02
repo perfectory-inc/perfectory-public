@@ -445,6 +445,29 @@ Silver 28표는 `@multi_asset` 하나; Gold 는 자산 하나. 수집은 [ADR-06
 | 발행기가 Pipes 메시지를 내는 코드 | 프로토콜은 JSON 줄이다. 유지되는 Rust 클라이언트가 있으면 그것을 쓴다(**확인 필요**) |
 | `code_version` 을 digest 에서 내는 한 줄 | `code_version` 은 값을 받을 뿐이다 |
 
+**2026-12-02 덧붙임(W119): 위 표의 "유지되는 Rust 클라이언트"를 확인했다 — 아직 우리 것을 쓴다.** 공식 구현
+`dagster_pipes_rust` 0.1.8(dagster-io/community-integrations `libraries/pipes/implementations/rust`, 마지막 릴리스 2025-02-07)을
+소스로 읽고 우리 워크스페이스에 넣어 봤다. 우리 툴체인으로 빌드되고(`cargo check -p foundation-publisher-core`, Cargo.lock 에는 그
+크레이트 하나만 늘고 의존성 base64·flate2·serde·serde_json·thiserror 2 는 이미 있다), hakari 차이가 없고, 라이선스 Apache-2.0 은
+`deny.toml` 허용 목록에 있으며, RustSec 권고는 없다(로컬 advisory-db). 세션 쪽은 다 덮는다: 환경 변수(`DAGSTER_PIPES_CONTEXT`·
+`DAGSTER_PIPES_MESSAGES`, base64+zlib), 컨텍스트의 `path`/`data`(`asset_keys`·`extras`), 파일·표준 출력 쓰기, `opened`·`closed`,
+`report_asset_materialization`(`data_version`), `report_asset_check`(심각도 ERROR/WARN), 타입이 붙은 메타데이터. Dagster 의 파일
+리더가 메시지 파일을 먼저 만드므로(1.13.27 `PipesFileMessageReader`) 그 크레이트의 덧붙이기만 하는 파일 쓰기도 맞는다.
+
+바꾸지 않는 까닭은 우리가 쓰는 것 중 둘을 덮지 못해서다.
+
+1. **세션 없이 프로토콜 줄을 만들 수 없다.** 메시지 타입(`PipesMessage`)과 그 생성이 비공개라 메시지는 열린 세션으로만 나간다. 호스트
+   유닛은 세션 없이 `report_asset_check` 줄을 표준 출력에 내고 호스트의 리더가 저널에서 읽는다(`courtauction_silver_load`,
+   `kind_versions_build/checks` → `systemd_pipes.py`·`contract_checks.py`·`load_checks.py`). 세션만 바꾸면 한 프로토콜의 인코더가
+   둘이 된다.
+2. **보고하지 못한다고 명령이 죽으면 안 된다.** `DefaultWriter::open` 은 `path`·`stdio`·`buffered_stdio` 가 없는 메시지 인자에서
+   panic 한다. 우리 보고기는 쓰기를 최선으로 하고(실패하면 Dagster 가 메시지를 못 받았다고 말하고 호스트 줄은 남는다) 명령을 끝내지 않는다.
+
+**다시 볼 때:** 호스트 리더가 은퇴해 세션 없는 줄이 없어지면 그때 쓰는 것은 세션뿐이고 그 크레이트가
+덮는다. 그때 `foundation_publisher_core::pipes` 의 세션(`Session`·`decode_param`·파일 쓰기)을 `open_dagster_pipes()` 로 바꾸고,
+메시지 인자를 먼저 검사해 panic 길을 막고, 같은 시험(`pipes/tests.rs`)을 그 크레이트의 출력에 건다. 우리에게 남는 것은 lane 의 뜻(결과
+단어가 done check 가 되는 규칙, `outcome_warned`)뿐이다.
+
 ### 10. 비용(가장 작은 시작)
 
 단가는 AWS 가격 목록의 서울 리전 파일에서 읽었다(`pricing.us-east-1.amazonaws.com/offers/v1.0/aws/<Offer>/current/ap-northeast-2/index.json`,
