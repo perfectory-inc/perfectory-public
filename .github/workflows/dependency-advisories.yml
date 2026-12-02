@@ -93,8 +93,9 @@ jobs:
           category: osv-scanner
   # Root ADR-0570: the repository against tools/github (the part the workflow token can read) and
   # Renovate's pulse while main has advisories. The job fails on drift or silence and names each
-  # finding in a `repository-drift` annotation; the host's service checks carry it to Slack #alerts
-  # (the `repository` part). A run that cannot read GitHub is no verdict. Reads GitHub only, no crates.
+  # finding in a `repository-drift` annotation; when that verdict changes, `repository-alert` tells
+  # Slack #alerts through the platform's alarm topic (scripts/ci/ci_alert.py, W123). A run that cannot
+  # read GitHub is no verdict. Reads GitHub only, no crates.
   repository:
     name: Repository drift and Renovate pulse
     needs: [check]
@@ -122,3 +123,61 @@ jobs:
       # step does not run); this step turns the record into the job's verdict.
       - name: Say whether the repository drifted
         run: python3 scripts/ci/repository_drift.py report target/repository-drift/summary.md
+
+  # Once per change of the repository verdict (W123).
+  repository-decide:
+    name: Has the repository verdict changed
+    needs: [repository]
+    if: ${{ always() && github.ref == 'refs/heads/main' && needs.repository.result != 'skipped' && needs.repository.result != 'cancelled' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      changed: ${{ steps.decide.outputs.changed }}
+      title: ${{ steps.decide.outputs.title }}
+      description: ${{ steps.decide.outputs.description }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci/ci_alert.py
+          sparse-checkout-cone-mode: false
+      - name: Compare with the run before
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/ci_alert.py decide --workflow dependency-advisories.yml --job "Repository drift and Renovate pulse" --count-title repository-drift-count --item-title repository-drift
+
+  repository-alert:
+    name: Tell the alarm topic
+    needs: [repository-decide]
+    if: ${{ needs.repository-decide.outputs.changed == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: ci-alarm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci/ci_alert.py
+            platforms/foundation-platform/config/aws-platform.contract.json
+          sparse-checkout-cone-mode: false
+      - name: Assume the alarm role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-alarm
+          aws-region: ap-northeast-2
+          role-session-name: repository-drift-${{ github.run_id }}
+      - name: Publish
+        env:
+          TITLE: ${{ needs.repository-decide.outputs.title }}
+          DESCRIPTION: ${{ needs.repository-decide.outputs.description }}
+        run: python3 scripts/ci/ci_alert.py publish --title "$TITLE" --description "$DESCRIPTION"
