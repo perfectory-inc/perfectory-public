@@ -74,7 +74,7 @@ OUTAGE_SECONDS = 10 * SENSOR_SECONDS
 # read twice from starting the job twice.
 OWED_OVERLAP_SECONDS = 2 * SENSOR_SECONDS
 # The reconciler's outcomes after which Airflow's `select` did not run (its `run` task was skipped or failed).
-OWED_WITHHELD = ("waiting", "skipped", "failed")
+OWED_WITHHELD = job_specs.outcome_words("stood_aside", "failed")
 # The run states in which a job's run holds it (a tick or an event waits behind it).
 OPEN_STATUSES = ("NOT_STARTED", "QUEUED", "STARTING", "STARTED", "CANCELING")
 # The metadata entry airlift puts on the materializations it makes from an Airflow run: the DAG run as the

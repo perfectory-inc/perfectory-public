@@ -265,8 +265,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
 
         yield from step_results(result["report"], [
             AssetCheckResult(check_name=READY, asset_key=key, passed=True),
-            AssetCheckResult(check_name=done, asset_key=key, passed=word in source_read_checks.READ
-                             or word in ("waiting", "skipped"), metadata=metadata),
+            AssetCheckResult(check_name=done, asset_key=key, passed=word in (collect_lane.MATERIALIZES, *collect_lane.QUIET),
+                             metadata=metadata),
             *(MaterializeResult(asset_key=each, metadata=metadata, data_version=version(each)) for each in keys)],
             facts, version)
         context.log.info(f"{job_id}: {word}")

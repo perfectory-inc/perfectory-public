@@ -28,6 +28,9 @@ class ParserReadiness(unittest.TestCase):
             (root / "infra/datahub").mkdir(parents=True)
             shutil.copyfile(PLATFORM / "infra/datahub/dataset_names.py", root / "infra/datahub/dataset_names.py")
             shutil.copytree(PLATFORM / "contracts/data", root / "contracts/data")
+            # job_specs makes its outcome lists from the outcome words' contract, as a release carries it.
+            (root / "config").mkdir(exist_ok=True)
+            shutil.copyfile(PLATFORM / "config/job-outcomes.contract.json", root / "config/job-outcomes.contract.json")
             # The DAG ids job_specs.py builds; the wrapper must wait for exactly these.
             # A job Dagster decides has none (root ADR-0565), and the list holds such jobs (the Gold group, ADR-0583).
             expected = [jobs["dag_id_prefix"] + job["id"] for job in jobs["jobs"]

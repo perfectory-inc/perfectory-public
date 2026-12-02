@@ -110,3 +110,17 @@ Alertmanager 는 그 Airflow 결과를 읽는다. ADR-0171 의 결과 줄은 하
   배포나 다음 정시에 돈다.
 
 2026-10-28: 구현 확인 — `platforms/foundation-platform/scripts/ops/start-scheduled-job.sh`, `platforms/foundation-platform/orchestration/dags/job_specs.py`
+
+## 덧붙임 (2026-12-02, W119k): 결과 단어는 한 곳에서 철자된다
+
+결정은 그대로이고, 단어를 두는 곳을 하나로 모은다(코디네이터 2026-12-02). 결과 단어(`changed`·`unchanged`·`waiting`·`skipped`·`failed`)와
+그 끝남의 종류가 아홉 곳에 손으로 적혀 있었다: Pipes 보고(`pipes.rs`), 호스트 실행기(`job_units.py`), 작업 목록(`job_specs.py`), AWS lane
+(`collect_lane.py`·`definitions.py`), Dagster 결정(`decide.py`), 원천 읽기 검사(`source_read_checks.py`), 결과 판정(`job_outcomes.py`),
+Airflow DAG(`foundation_jobs.py`). 한 곳에만 단어를 더하거나 뜻을 바꾸면 나머지가 옛 뜻으로 읽는다.
+
+- 정본은 `platforms/foundation-platform/config/job-outcomes.contract.json` 이다. 단어마다 종류 하나: `wrote`(끝까지 읽고 새로 씀, 하류가
+  시작), `read`(끝까지 읽고 새것 없음), `stood_aside`(읽지 않았지만 실패가 아님: 남의 입력을 기다림·건너뜀), `failed`.
+- 모든 목록은 종류에서 만든다. Python 은 `job_specs.outcome_words(<종류>)`(또는 같은 파일을 읽는 한 줄), Rust 의 Pipes 보고는 같은 파일을
+  `include_str!` 로 읽는다. 호스트 줄의 정규식도 같은 파일에서 만든다(뜻은 그대로, 순서만 계약의 것).
+- semgrep `outcome-words-come-from-the-contract` 가 시험 밖에서 단어 목록을 다시 적는 것을 막는다.
+- 새 단어는 계약에 한 줄과 그 종류다. 새 종류는 그것을 읽는 곳을 고치는 결정이다.

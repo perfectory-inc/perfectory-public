@@ -1,0 +1,30 @@
+# The words a job's run ends with (changed, unchanged, waiting, skipped, failed) and the kind of ending
+# each is are spelled in one place, platforms/foundation-platform/config/job-outcomes.contract.json;
+# every list of them is made from it (job_specs.outcome_words, the Pipes reporter's read_to_the_end).
+#
+# Prevents: the vocabulary lived in nine hand-spelled lists (the Pipes reporter, the host runner, the
+# job list, the AWS lanes, the Dagster decider, the source-read checks, the outcome verdicts, the
+# Airflow DAGs), so a new word, or a word's meaning changed in one, left the others reading it the old
+# way (coordinator 2026-12-02, after the transport-error class asked for an outcome word only some
+# of them would have known).
+#
+# Allowed: tests and fixtures, which state expected words on purpose.
+rules:
+  - id: outcome-words-come-from-the-contract
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This spells a list of job outcome words. Make it from
+      config/job-outcomes.contract.json instead (job_specs.outcome_words(<kinds>), or the contract's
+      `words` and their kinds), so a word and its meaning change in one place.
+    paths:
+      include:
+        - /platforms/foundation-platform/**/*.py
+        - /platforms/foundation-platform/**/*.rs
+        - /tools/semgrep/rules/outcome-words-come-from-the-contract.py
+      exclude:
+        - /platforms/foundation-platform/orchestration/tests/
+        - /platforms/foundation-platform/**/tests/
+        - /platforms/foundation-platform/**/tests.rs
+        - /platforms/foundation-platform/**/*_tests.rs
+    pattern-regex: (?:\(|\[)\s*["'](?:changed|unchanged|waiting|skipped|failed)["']\s*,\s*["'](?:changed|unchanged|waiting|skipped|failed)["']

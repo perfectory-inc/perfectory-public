@@ -23,13 +23,16 @@ by the time it ran again. Nothing here names a host, a unit or a file: the check
 """
 
 import datetime
+import json
+import pathlib
 
 GROUP = "source_reads"
 KEY_PREFIX = "source_read"
 CHECK_JOB = "foundation_source_read_freshness"
 EVERY = "5,35 * * * *"
-# The outcomes of a run that read its source to the end (job_outcomes.DONE).
-READ = ("changed", "unchanged")
+PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
+# The outcomes of a run that read its source to the end (config/job-outcomes.contract.json: wrote or read).
+READ = tuple(word for word, kind in json.loads((PLATFORM_ROOT / "config" / "job-outcomes.contract.json").read_text(encoding="utf-8"))["words"].items() if kind in ("wrote", "read"))
 
 
 def bounds(jobs):

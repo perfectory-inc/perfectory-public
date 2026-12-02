@@ -39,9 +39,32 @@ const MESSAGES_ENV: &str = "DAGSTER_PIPES_MESSAGES";
 /// The bootstrap variable naming the run's context.
 const CONTEXT_ENV: &str = "DAGSTER_PIPES_CONTEXT";
 
-/// The outcome words that read the source or load to the end (the host's `job_specs.job_outcome`):
-/// the done check passes and the run materializes its assets.
-const PASSING_OUTCOMES: [&str; 4] = ["changed", "unchanged", "waiting", "skipped"];
+/// The outcome words and their kinds, the one place they are spelled (the host reads the same file).
+const OUTCOMES: &str = include_str!("../../../../config/job-outcomes.contract.json");
+
+/// Whether `word` read the source or loaded to the end (its kind is `wrote`, `read` or
+/// `stood_aside`): the done check passes and the run materializes its assets.
+fn read_to_the_end(word: &str) -> bool {
+    static PASSING: OnceLock<Vec<String>> = OnceLock::new();
+    PASSING
+        .get_or_init(|| {
+            let contract: Value = serde_json::from_str(OUTCOMES).unwrap_or(Value::Null);
+            contract["words"]
+                .as_object()
+                .map(|words| {
+                    words
+                        .iter()
+                        .filter(|(_, kind)| {
+                            matches!(kind.as_str(), Some("wrote" | "read" | "stood_aside"))
+                        })
+                        .map(|(word, _)| word.clone())
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+        .iter()
+        .any(|passing| passing == word)
+}
 
 /// A check's severity, as Dagster's `AssetCheckSeverity` spells it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -246,7 +269,7 @@ pub fn outcome_warned(word: &str, summary: Option<&Value>, warning: Option<&str>
             .chain(summary.map(|summary| ("summary".to_owned(), summary.clone())))
             .chain(warning.map(|warning| ("warning".to_owned(), json!(warning))))
     };
-    let read_to_the_end = PASSING_OUTCOMES.contains(&word);
+    let read_to_the_end = read_to_the_end(word);
     if let (Some(asset), Some(done), false) = (
         session.extra("check_asset_key"),
         session.extra("done_check"),
