@@ -256,9 +256,10 @@ pub(super) const SILVER_SIGUNGU_CROSSWALK_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-/// The 시군구 crosswalk the HUB exports compose PNUs through: the 시군구 view of the code change
-/// table (root ADR-0145: one record of code changes, this is its view, not a second record), one
-/// build per pairing run, old → new like the table.
+/// The 시군구 crosswalk the HUB exports compose PNUs through.
+///
+/// It is the 시군구 view of the code change table (root ADR-0145: one record of code changes, this
+/// is its view, not a second record), one build per pairing run, old → new like the table.
 ///
 /// A build holds the merged 시도 the cadastral parcel set does not carry yet (`level` `sido`, one row
 /// per superseded 시도 code) and the 시군구 pairs from one onto the other (`level` `sigungu`), with the
