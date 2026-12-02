@@ -23,7 +23,6 @@ of what a running lane does.
 
 import datetime
 import importlib
-import json
 import os
 import pathlib
 import sys
