@@ -68,6 +68,14 @@ class TheDeclaration(unittest.TestCase):
         # Only a collector's Bronze sources move their ledger rows; a load writes no Bronze.
         self.assertEqual(made["ledger_sources"], {"x_collect": ["xorkr__x_detail"]})
 
+    def test_a_load_moves_the_ledger_of_the_bronze_it_reads_even_when_its_collector_holds_no_grant(self):
+        # W121: the HUB titles collector only schedules (no grant), yet the titles load plans from the ledger rows
+        # of the Bronze it reads (ADR-0626 §4), so those rows move with the load.
+        aws = copy.deepcopy(AWS)
+        aws["collect"]["lanes"]["x_silver"]["read_prefixes"] = ["bronze/source=xorkr__x_main/", "control/other/"]
+        made = declared.lakekeeper_declaration(documents(), aws)
+        self.assertEqual(made["ledger_sources"], {"x_collect": ["xorkr__x_detail"], "x_silver": ["xorkr__x_main"]})
+
     def test_a_host_job_that_touches_a_switched_table_is_refused(self):
         for enabled in ({"collector_enabled": True}, {"load_enabled": True}):
             with self.assertRaises(declared.DefinitionError, msg=str(enabled)):
