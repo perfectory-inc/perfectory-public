@@ -16,6 +16,7 @@ import json
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -25,6 +26,11 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 ROOT = PLATFORM.parents[1]
 SCRIPT = PLATFORM / "scripts/deploy/edge_settings.py"
 COMMIT = "a" * 40
+# What OpenTofu printed on 2026-11-23..12-02 when the front door's lock was still held (a value-free copy).
+LOCK = ("Error: Error acquiring the state lock\n\nError message: operation error S3: PutObject, StatusCode: 412\n"
+        "Lock Info:\n  ID:        1021d4b4-e9d3-8ad0-e1c2-e2eb3576801a\n"
+        "  Path:      foundation-platform-edge-settings-state-prod/cdn/terraform.tfstate\n"
+        "  Operation: OperationTypeApply\n  Who:       {who}\n  Version:   1.13.9\n")
 
 spec = importlib.util.spec_from_file_location("edge_settings", SCRIPT)
 edge = importlib.util.module_from_spec(spec)
@@ -66,6 +72,9 @@ class EdgeSettingsTest(unittest.TestCase):
         self.console_starts = 0
         self.front_calls = []
         self.front_fails = False
+        self.front_lock = None
+        self.unlocked = []
+        self.live_containers = set()
         self.ledger_calls = []
         self.ledger_fails = False
 
@@ -95,6 +104,13 @@ class EdgeSettingsTest(unittest.TestCase):
         if module == edge.FRONT_DOOR_MODULE:
             self.assertEqual(work, "work-cdn")
             self.front_calls.append((args[0], env))
+            if args[0] == "force-unlock":
+                self.assertEqual(args[1], "-force")
+                self.unlocked.append(args[2])
+                self.front_lock = None
+                return ""
+            if self.front_lock and args[0] == "apply":
+                raise RuntimeError(f"tofu apply exited 1: {self.front_lock}")
             if self.front_fails and args[0] == "apply":
                 raise RuntimeError("front door apply failed")
             return '{"tiles": "d111.cloudfront.net"}' if args[0] == "output" else ""
@@ -121,6 +137,7 @@ class EdgeSettingsTest(unittest.TestCase):
                 mock.patch.object(edge, "staff_emails", lambda: list(self.staff)), \
                 mock.patch.object(edge, "cloudflare", self.cloudflare), \
                 mock.patch.object(edge, "tofu", self.tofu), \
+                mock.patch.object(edge, "container_exists", lambda name: name in self.live_containers), \
                 mock.patch.object(edge, "set_group", self.set_group), \
                 mock.patch.object(edge.subprocess, "run", self.console), \
                 contextlib.redirect_stdout(out):
@@ -182,8 +199,9 @@ class EdgeSettingsTest(unittest.TestCase):
             self.assertEqual(self.run_edge()[0], 1)
         self.tofu_calls.clear()
         status, out = self.run_edge()
-        self.assertEqual(status, 0)
+        self.assertEqual(status, 1, "an edge that does not converge is never quiet")
         self.assertIn("gave up", out)
+        self.assertIn("not tried again", out)
         self.assertEqual(self.tofu_calls, [])
         self.staff.append("new@example.com")
         self.assertEqual(self.run_edge()[0], 1, "a change gets fresh attempts")
@@ -254,6 +272,47 @@ class EdgeSettingsTest(unittest.TestCase):
         self.assertEqual(self.applies(), ["apply"])
         self.assertEqual(self.console_starts, 1)
         self.assertIn("shape ledger apply failed", out)
+
+    def test_a_lock_a_killed_container_of_this_unit_left_is_released_and_the_apply_goes_on(self):
+        self.place_aws_key()
+        self.front_lock = LOCK.format(who="root@d0cec4949e25")
+        status, out = self.run_edge()
+        self.assertEqual(status, 0, out)
+        self.assertEqual([call for call, _ in self.front_calls], ["init", "apply", "force-unlock", "apply", "output"])
+        self.assertEqual(self.unlocked, ["1021d4b4-e9d3-8ad0-e1c2-e2eb3576801a"])
+        self.assertIn("released the state lock 1021d4b4-e9d3-8ad0-e1c2-e2eb3576801a", out)
+
+    def test_a_lock_held_by_a_live_container_stays_an_error(self):
+        self.place_aws_key()
+        self.live_containers.add("d0cec4949e25")
+        self.front_lock = LOCK.format(who="root@d0cec4949e25")
+        self.assertEqual(self.run_edge()[0], 1)
+        self.assertEqual(self.unlocked, [])
+        self.assertTrue((self.host.state / "cdn/failed.json").exists())
+
+    def test_a_lock_held_by_anything_but_a_container_stays_an_error(self):
+        self.place_aws_key()
+        self.front_lock = LOCK.format(who="runner@fv-az123-456")
+        self.assertEqual(self.run_edge()[0], 1)
+        self.assertEqual(self.unlocked, [])
+
+    def test_each_module_takes_its_own_memory_logs_its_peak_and_an_oom_kill_is_named(self):
+        self.assertEqual(edge.memory_limit(self.tree, edge.FRONT_DOOR_MODULE), "2g")
+        self.assertEqual(edge.memory_limit(self.tree, edge.MODULE), "512m")
+        commands = []
+
+        def killed(command, **kwargs):
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 137, "", "memory-peak-bytes 536870912\n")
+
+        out = io.StringIO()
+        with mock.patch.object(edge.subprocess, "run", killed), contextlib.redirect_stdout(out), \
+                self.assertRaisesRegex(RuntimeError, r"killed \(exit 137\), most likely out of its 2g memory limit"):
+            edge.tofu(self.host, self.tree, {}, "apply", module=edge.FRONT_DOOR_MODULE, work="work-cdn")
+        memory = commands[0][commands[0].index("--memory") + 1]
+        self.assertEqual(memory, "2g")
+        self.assertEqual(commands[0][-2:], ["tofu", "apply"], "the command's own arguments come last, unchanged")
+        self.assertIn("infra/cdn apply: memory peak 512 MiB of its 2g limit", out.getvalue())
 
 
 if __name__ == "__main__":

@@ -310,9 +310,6 @@
   "platforms/foundation-platform/orchestration/tests/test_worker_autodeploy.py": {
    "F401": 1
   },
-  "platforms/foundation-platform/scripts/deploy/edge_settings.py": {
-   "PLW1510": 1
-  },
   "platforms/foundation-platform/scripts/deploy/foundation-release-prune.py": {
    "E401": 1,
    "PLW1510": 1

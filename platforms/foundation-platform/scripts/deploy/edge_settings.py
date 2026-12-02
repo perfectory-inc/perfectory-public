@@ -26,9 +26,13 @@ Worker deploy, on every tick that finds the host on main's head. Each run:
   certificates and the budget with that key, the zone's records with the account token, the state in
   the same bucket under its own key with the same passphrase. Without that key it does nothing.
 
-A failure exits 1 so the unit's OnFailure reports it, at most ATTEMPTS times for the same inputs and
-the same deployer files; then it waits for a change to either. Names and counts only; never a value
-or an address.
+A failure exits 1 so the unit's OnFailure reports it. The same inputs with the same deployer files are
+applied at most ATTEMPTS times; after that the apply is not tried again until either changes, but every
+run still exits 1 and says so: an edge that does not converge is never quiet (2026-11-23..12-02 the
+front door failed on a stale lock and then skipped silently for nine days). Each OpenTofu container
+takes its module's memory from config/worker-deploys.contract.json and logs its peak; one killed (exit
+137) says it was most likely out of memory, and a state lock that a killed container of this unit left
+is released (stale_lock). Names and counts only; never a value or an address.
 """
 
 from __future__ import annotations
@@ -39,6 +43,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import secrets
 import subprocess
 import sys
@@ -56,7 +61,16 @@ MODULE = "infra/edge"
 # again; a change to the second gives a failed apply fresh attempts.
 INPUTS = (f"{PLATFORM}/{MODULE}", f"{PLATFORM}/compose.console.yml",
           "platforms/identity-platform/config/staff-console-applications.v1.json")
-TOOL_FILES = (f"{PLATFORM}/scripts/deploy/edge_settings.py", "tools/container-images.env")
+TOOL_FILES = (f"{PLATFORM}/scripts/deploy/edge_settings.py", "tools/container-images.env",
+              f"{PLATFORM}/config/worker-deploys.contract.json")
+# The OpenTofu container's command: OpenTofu, then its cgroup's peak memory on stderr (cgroup v2, the
+# container's own cgroup namespace), so what an apply takes is measured rather than guessed.
+MEASURED = 'tofu "$@"; status=$?; echo "memory-peak-bytes $(cat /sys/fs/cgroup/memory.peak 2>/dev/null)" >&2; exit $status'
+PEAK_LINE = re.compile(r"^memory-peak-bytes (\d+)$", re.MULTILINE)
+# What OpenTofu prints of a state lock it could not take: the lock's ID and who holds it (user@hostname).
+LOCK_INFO = re.compile(r"Lock Info:\s*\n\s*ID:\s+(\S+).*?\n\s*Who:\s+[^@\s]+@(\S+)", re.DOTALL)
+# A container's hostname: Docker's short container ID.
+CONTAINER_HOSTNAME = re.compile(r"[0-9a-f]{12}")
 STATE_BUCKET = "foundation-platform-edge-settings-state-prod"
 STATE_KEY = "edge/terraform.tfstate"
 FRONT_DOOR_MODULE = "infra/cdn"
@@ -175,16 +189,65 @@ def tofu(host: Host, tree: pathlib.Path, env: dict[str, str], *args: str, module
     only place it writes. Values pass by name from the environment, never on a command line."""
 
     names = sorted(env)
-    memory = json.loads((tree / PLATFORM / "config/worker-deploys.contract.json").read_text(encoding="utf-8"))[
-        "containers"]["edge_settings"]["memory_limit"]
+    memory = memory_limit(tree, module)
     command = ["docker", "run", "--rm", "--init", "--memory", memory, "--memory-swap", memory, "--pids-limit", "512",
                "--read-only", "--tmpfs", "/tmp", "-v", f"{tree}:/src:ro", "-v", f"{host.state / work}:/work",
                "-w", f"/src/{PLATFORM}/{module}", "-e", "HOME=/tmp", "-e", "TF_DATA_DIR=/work/data", "-e", "TF_IN_AUTOMATION=1",
-               "-e", "TF_INPUT=0", *[item for name in names for item in ("-e", name)], image(tree), *args]
-    result = subprocess.run(command, env={**os.environ, **env}, capture_output=True, text=True)
+               "-e", "TF_INPUT=0", *[item for name in names for item in ("-e", name)], "--entrypoint", "sh",
+               image(tree), "-c", MEASURED, "tofu", *args]
+    result = subprocess.run(command, env={**os.environ, **env}, capture_output=True, text=True, check=False)
+    peak = PEAK_LINE.findall(result.stderr)
+    if peak and args[0] == "apply":
+        log(f"{module} apply: memory peak {int(peak[-1]) // 2**20} MiB of its {memory} limit")
+    if result.returncode == 137:
+        raise RuntimeError(f"tofu {args[0]} was killed (exit 137), most likely out of its {memory} memory limit "
+                           f"(config/worker-deploys.contract.json containers.edge_settings): {result.stderr[-1500:]}")
     if result.returncode != 0:
         raise RuntimeError(f"tofu {args[0]} exited {result.returncode}: {result.stderr[-2000:]}")
     return result.stdout
+
+
+def memory_limit(tree: pathlib.Path, module: str) -> str:
+    """The OpenTofu container's memory for `module`: its own line in the contract, else the default."""
+
+    limits = json.loads((tree / PLATFORM / "config/worker-deploys.contract.json").read_text(encoding="utf-8"))[
+        "containers"]["edge_settings"]
+    return limits.get("module_memory_limits", {}).get(module, limits["memory_limit"])
+
+
+def container_exists(name: str) -> bool:
+    return subprocess.run(["docker", "container", "inspect", name], capture_output=True, check=False).returncode == 0
+
+
+def stale_lock(failure: str) -> str | None:
+    """The ID of the state lock a killed container of this unit left, from a failed apply's message; None
+    for any other failure or holder.
+
+    OpenTofu names a lock's holder `<user>@<hostname>`, and a container's hostname is Docker's short ID. A
+    lock held by a container Docker no longer has is released by nothing: this unit runs one apply at a time
+    under its host lock, and nothing else writes these states (2026-11-23 an OOM-killed front-door apply
+    left its lock, and every apply after it failed for nine days). A lock held by a live container, or by
+    anything that is not a container of this host, stays the error it is."""
+
+    found = LOCK_INFO.search(failure)
+    if found is None or not CONTAINER_HOSTNAME.fullmatch(found.group(2)) or container_exists(found.group(2)):
+        return None
+    return found.group(1)
+
+
+def apply_module(host: Host, tree: pathlib.Path, env: dict[str, str], module: str, work: str) -> None:
+    """`tofu apply` of `module`, past a state lock a killed container of this unit left (stale_lock)."""
+
+    try:
+        tofu(host, tree, env, "apply", "-no-color", "-auto-approve", module=module, work=work)
+        return
+    except RuntimeError as failure:
+        lock = stale_lock(str(failure))
+        if lock is None:
+            raise
+    tofu(host, tree, env, "force-unlock", "-force", lock, module=module, work=work)
+    log(f"{module}: released the state lock {lock}, held by a container of this unit that is gone (killed)")
+    tofu(host, tree, env, "apply", "-no-color", "-auto-approve", module=module, work=work)
 
 
 def read_json(path: pathlib.Path) -> dict | None:
@@ -275,9 +338,11 @@ def converge(records: pathlib.Path, digest: str, tool: str, commit: str, fresh: 
         return 0
     failed = read_json(records / "failed.json") or {}
     if failed.get("digest") == digest and failed.get("tool") == tool and failed.get("attempts", 0) >= ATTEMPTS:
-        log(f"gave up on these inputs after {failed['attempts']} attempts with this deployer; waiting for a "
-            f"change to either (or remove {records / 'failed.json'})")
-        return 0
+        # Not tried again, but not quiet: the edge has not converged, so every run fails until it does.
+        log(f"gave up on these inputs after {failed['attempts']} attempts with this deployer ({applied} is not "
+            f"applied: {failed.get('error', '')[:300]}); not tried again until either changes (or "
+            f"{records / 'failed.json'} is removed)")
+        return 1
     try:
         apply_inputs()
     except Exception as failure:  # noqa: BLE001 (any failure counts as an attempt and is reported)
@@ -351,7 +416,7 @@ def apply(host: Host, tree: pathlib.Path, token: str, account: str, emails: list
            "TF_VAR_account_id": account, "TF_VAR_staff_emails": json.dumps(emails),
            "TF_VAR_state_passphrase": passphrase}
     init(host, tree, env, account, STATE_KEY, MODULE, "work")
-    tofu(host, tree, env, "apply", "-no-color", "-auto-approve")
+    apply_module(host, tree, env, MODULE, "work")
     tunnel = tofu(host, tree, env, "output", "-raw", "tunnel_token").strip()
     if not tunnel:
         raise RuntimeError("the module gave no tunnel token")
@@ -382,7 +447,7 @@ def apply_shape_ledger(host: Host, tree: pathlib.Path, token: str, account: str,
            "TF_VAR_account_id": account, "TF_VAR_bucket": values["bucket"],
            "TF_VAR_public_base_url": values["public_base_url"], "TF_VAR_state_passphrase": passphrase}
     init(host, tree, env, account, SHAPE_LEDGER_STATE_KEY, SHAPE_LEDGER_MODULE, "work-shape-ledger")
-    tofu(host, tree, env, "apply", "-no-color", "-auto-approve", module=SHAPE_LEDGER_MODULE, work="work-shape-ledger")
+    apply_module(host, tree, env, SHAPE_LEDGER_MODULE, "work-shape-ledger")
 
 
 def front_door_hostnames(tree: pathlib.Path) -> dict[str, str]:
@@ -425,7 +490,7 @@ def apply_front_door(host: Host, tree: pathlib.Path, token: str, account: str, e
            "TF_VAR_workers_subdomain": subdomain["result"]["subdomain"], "TF_VAR_alert_emails": json.dumps(emails),
            "TF_VAR_state_passphrase": passphrase}
     init(host, tree, env, account, FRONT_DOOR_STATE_KEY, FRONT_DOOR_MODULE, "work-cdn")
-    tofu(host, tree, env, "apply", "-no-color", "-auto-approve", module=FRONT_DOOR_MODULE, work="work-cdn")
+    apply_module(host, tree, env, FRONT_DOOR_MODULE, "work-cdn")
     distributions = json.loads(tofu(host, tree, env, "output", "-json", "distributions",
                                     module=FRONT_DOOR_MODULE, work="work-cdn") or "{}")
     for name, domain in sorted(distributions.items()):

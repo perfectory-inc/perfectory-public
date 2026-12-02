@@ -43,6 +43,13 @@ systemctl show -p Result foundation-edge-settings.service
 - **passphrase 를 잃었을 때**: 상태를 읽을 수 없다. 상태 객체를 지우고(`edge/terraform.tfstate`) passphrase 줄을 지우면 다음 적용이
   새 passphrase 로 다시 만든다. 조직은 `import` 블록이 다시 받는다. 터널·앱·정책·DNS 는 이미 있으므로 새로 만들다가 이름 충돌로 실패한다 —
   그때는 운영자가 한 번 `tofu import` 로 받는다(리소스 id 는 대시보드나 API 목록에서): 사고 대응이고 평상시 단계가 아니다.
+- **남은 잠금**: 적용하던 컨테이너가 죽으면(메모리 초과 exit 137 등) 그 잠금이 남는다. 실행기가 잠금의 `Who`(`root@<컨테이너 짧은 id>`)를
+  보고, docker 에 그 컨테이너가 더는 없으면 `force-unlock` 하고 다시 적용한다(로그 `released the state lock <id>`). 살아 있는 컨테이너나
+  컨테이너가 아닌 것이 쥔 잠금은 그대로 실패다(2026-11-23 OOM 으로 죽은 앞문 적용의 잠금이 9일 동안 앞문 적용을 막았다).
+- **메모리**: 모듈마다 `config/worker-deploys.contract.json` `containers.edge_settings`(`module_memory_limits`, 없으면 `memory_limit`).
+  적용마다 최고치를 로그에 남긴다(`<module> apply: memory peak <MiB> MiB of its <limit> limit`).
+- **수렴하지 않으면 조용하지 않다**: 같은 입력이 `ATTEMPTS` 번 실패하면 더 적용하지 않지만, 매 실행이 exit 1 로 끝나 OnFailure 가 알린다.
+  입력·실행기가 바뀌거나 `<기록>/failed.json` 을 지우면 다시 적용한다.
 
 ## 토큰
 
