@@ -10,7 +10,9 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
   writes (`iceberg/<namespace>/<table>`, root ADR-0626 §1), and a collector that has never changed anything does
   not hold it back; a new or missing lane starts on its first evaluation, with no hand start (W109f);
 - its own automation sensor carries its run's tags: the lane's role and size class, and the kind and lane tags
-  the run queue limits by (ADR-0616 §2-9);
+  the run queue limits by (ADR-0616 §2-9); it is evaluated every `dagster.automation.minimum_interval_seconds` of
+  the contract, not Dagster's 30 s: a tick costs the same for every lane, so its count is what grows with lanes
+  (root ADR-0630 §2);
 - a run that read its source to the end reports the check `collected` passed, and materializes the lane's asset
   only when it wrote something new (ADR-0616 §6: "nothing new" is a passed check, not a materialization); a lane
   that asked nothing because it is not ready (vendor inert, a source key not placed, no state to start from)
@@ -145,6 +147,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     sensor = AutomationConditionSensorDefinition(
         f"{job_id}_automation", target=keys, run_tags=collect_lane.run_tags(platform, job_id, lane, job_list),
         default_status=DefaultSensorStatus.RUNNING,
+        minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Starts {job_id} by its condition (ADR-0623 §1) with its run's tags.")
     return collector, sensor
 

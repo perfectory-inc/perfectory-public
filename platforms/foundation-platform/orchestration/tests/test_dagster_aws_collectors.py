@@ -104,6 +104,17 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         for job_id, lane in platform["collect"]["lanes"].items():
             self.assertEqual(sensors[f"{job_id}_automation"].run_tags, collect_lane.run_tags(platform, job_id, lane))
 
+    def test_each_sensor_is_evaluated_at_the_contract_s_interval_not_dagster_s_thirty_seconds(self):
+        # Root ADR-0630 §2: at 30 s the 15 lanes' sensors ticked 25 times a minute, 52 SQL statements each, the
+        # daemon at 79 % of its 0.25 vCPU and the database's CPU past its baseline (2026-12-02).
+        module, collect_lane = load(hosted=set())
+        interval = collect_lane.contract()["dagster"]["automation"]["minimum_interval_seconds"]
+        sensors = [sensor for sensor in module.defs.get_repository_def().sensor_defs
+                   if sensor.name.endswith("_automation")]
+        self.assertTrue(sensors)
+        self.assertEqual({sensor.minimum_interval_seconds for sensor in sensors}, {interval})
+        self.assertGreater(interval, 30)
+
     def test_a_paused_lane_has_no_asset_no_sensor_and_no_read_check(self):
         _, collect_lane = load(hosted=set())
         real = collect_lane.contract
