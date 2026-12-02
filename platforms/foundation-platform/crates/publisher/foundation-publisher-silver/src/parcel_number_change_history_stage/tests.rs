@@ -12,7 +12,7 @@ use anyhow::Context as _;
 use chrono::NaiveDate;
 use serde_json::Value;
 
-use super::{py_splitlines, unheld, HistoryRow, HistorySource};
+use super::{py_splitlines, read_plan, unheld, HistoryRow, HistorySource};
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
 fn fixture(name: &str) -> anyhow::Result<String> {
@@ -199,5 +199,82 @@ fn only_the_rows_the_table_does_not_hold_are_appended() -> anyhow::Result<()> {
         .collect::<Result<_, _>>()?;
     // The new link, and the held link under another file's region.
     assert_eq!(fresh, [9, 10]);
+    Ok(())
+}
+
+/// The lane reads a plan where the host read a handoff (root ADR-0626 §4): the file key is the
+/// content-addressed key's, the update day the ledger row's, the collection day its `collected_at`.
+/// A row that names no update day, or bytes that are not the ones the key names, refuse the plan.
+#[test]
+fn a_plan_stands_for_the_handoff() -> anyhow::Result<()> {
+    use sha2::Digest as _;
+
+    let source = HistorySource::compiled()?;
+    let answers: Value = serde_json::from_str(&fixture("history.rows.json")?)?;
+    let collected = answers["collected"].as_str().context("collected")?;
+    let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    archive.start_file(
+        "ABPD_UNQ_NO_CHG_HIST_99_209907.txt",
+        zip::write::SimpleFileOptions::default(),
+    )?;
+    archive.write_all(fixture("history.txt")?.as_bytes())?;
+    let zipped = archive.finish()?.into_inner();
+    let checksum = sha2::Sha256::digest(&zipped)
+        .iter()
+        .fold(String::new(), |mut hex, byte| {
+            use std::fmt::Write as _;
+            // Writing to a String cannot fail.
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        });
+    let key = format!(
+        "bronze/source=vworldkr__parcel_number_change_history/30527-5--sha256-{checksum}.zip"
+    );
+    let plan_dir = tempfile::tempdir()?;
+    std::fs::create_dir_all(plan_dir.path().join("objects"))?;
+    std::fs::write(plan_dir.path().join("objects/30527-5.zip"), &zipped)?;
+    let plan = |updated: Value| {
+        serde_json::json!({"objects": [{
+            "object_key": key,
+            "local_path": "objects/30527-5.zip",
+            "collected_at": format!("{collected}T01:02:03+00:00"),
+            "provider_updated_at": updated,
+        }]})
+    };
+    std::fs::write(
+        plan_dir.path().join("plan.json"),
+        plan(Value::from("2099-07-01")).to_string(),
+    )?;
+
+    let objects = read_plan(&source, plan_dir.path())?;
+    let [object] = objects.as_slice() else {
+        anyhow::bail!("{} objects", objects.len());
+    };
+    assert_eq!(object.object_key, key);
+    assert_eq!(object.source_snapshot_id, "30527-5@2099-07-01");
+    assert_eq!(object.provider_updated_on, day("2099-07-01")?);
+    assert_eq!(object.member, "ABPD_UNQ_NO_CHG_HIST_99_209907.txt");
+    assert_eq!(
+        object.rows,
+        source.parse_rows(&fixture("history.txt")?, day(collected)?)?
+    );
+
+    std::fs::write(
+        plan_dir.path().join("plan.json"),
+        plan(Value::Null).to_string(),
+    )?;
+    assert!(
+        read_plan(&source, plan_dir.path()).is_err(),
+        "no update day"
+    );
+    std::fs::write(
+        plan_dir.path().join("plan.json"),
+        plan(Value::from("2099-07-01")).to_string(),
+    )?;
+    std::fs::write(plan_dir.path().join("objects/30527-5.zip"), b"other bytes")?;
+    assert!(
+        read_plan(&source, plan_dir.path()).is_err(),
+        "not the key's bytes"
+    );
     Ok(())
 }
