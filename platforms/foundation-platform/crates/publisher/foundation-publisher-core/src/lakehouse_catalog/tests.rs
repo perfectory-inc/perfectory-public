@@ -212,6 +212,12 @@ impl TableMetadataSource for Loaded {
     ) -> Result<Option<serde_json::Value>, LakehouseError> {
         Ok((table_name == "silver.fixture_reads").then(|| self.0.clone()))
     }
+
+    async fn authorization(&self) -> Result<reqwest::header::HeaderValue, LakehouseError> {
+        Ok(reqwest::header::HeaderValue::from_static(
+            "Bearer fixture-session",
+        ))
+    }
 }
 
 #[tokio::test]
@@ -232,5 +238,73 @@ async fn iceberg_rust_metadata_reads_as_the_rest_answer() -> anyhow::Result<()> 
         .ok_or_else(|| anyhow::anyhow!("the snapshot should exist"))?;
     assert_eq!(current.snapshot_id, 7);
     assert!(current.manifest_list_location.ends_with("snap-7.avro"));
+    Ok(())
+}
+
+const TABLE_PATH: &str = "/catalog/v1/fixture-prefix/namespaces/silver/tables/fixture_reads";
+const BEARER: &str = "Bearer fixture-access-token";
+
+/// Lakekeeper refuses every call without the client's bearer. A Lakekeeper-mode client must carry it
+/// on iceberg-rust's calls (config, load) and on the ones this repository makes itself: the
+/// catalog's prefix and the ref commit (`commit_table`) that every tag and branch move goes through.
+#[tokio::test]
+async fn a_lakekeeper_client_carries_its_token_on_a_tag_commit() -> anyhow::Result<()> {
+    use wiremock::{
+        matchers::{header, method, path},
+        Mock, MockServer, ResponseTemplate,
+    };
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/oauth2/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "access_token": "fixture-access-token", "token_type": "bearer", "expires_in": 3600
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/catalog/v1/config"))
+        .and(header("authorization", BEARER))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "defaults": {}, "overrides": {"prefix": "fixture-prefix"}
+        })))
+        .mount(&server)
+        .await;
+    let mut answer = load_table_answer(
+        Some("s3://fixture-bucket/tables/silver/fixture_reads/metadata/00001.json"),
+        &one_load()?,
+    )?;
+    answer["config"] = serde_json::json!({"s3.region": "auto", "s3.endpoint": server.uri()});
+    Mock::given(method("GET"))
+        .and(path(TABLE_PATH))
+        .and(header("authorization", BEARER))
+        .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(TABLE_PATH))
+        .and(header("authorization", BEARER))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .expect(1)
+        .named("the tag commit with the client's bearer")
+        .mount(&server)
+        .await;
+
+    let settings = CatalogSettings::checked(
+        LakehouseCatalogConfig {
+            catalog_uri: format!("{}/catalog", server.uri()),
+            ..lakekeeper()
+        },
+        Some(LakehouseCatalogClient {
+            token_uri: format!("{}/oauth2/token", server.uri()),
+            ..client()
+        }),
+        nothing_set,
+    )?;
+    settings
+        .rest_catalog()
+        .await?
+        .create_tag("silver.fixture_reads", "fixture-pin", 7)
+        .await?;
     Ok(())
 }

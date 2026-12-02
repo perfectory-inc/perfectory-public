@@ -5,7 +5,8 @@
 //! iceberg-rust's own OAuth2 client takes a token with the principal's client credentials, the
 //! catalog's `load-table` answer carries a credential for that one table, and `OpenDAL` writes with
 //! it. The committer and the REST client the lanes run ([`LakehouseDataCommitter`],
-//! [`IcebergRestCatalog`]) then do to one `_smoke` table what a lane does: create it, append, make
+//! [`IcebergRestCatalog`], built as a lane builds it, its own calls carrying the catalog session's
+//! authorization) then do to one `_smoke` table what a lane does: create it, append, make
 //! and remove a tag, remove a branch `main` has left behind, publish a load branch. Last, the same
 //! append with a wrong static key, which must fail: a key set beside a vending catalog wins over the
 //! vended one (iceberg-catalog-rest 0.11 `load_table`), the trap a lane's static key would set.
@@ -26,6 +27,7 @@ use anyhow::{bail, ensure, Context};
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, Schema};
 use foundation_publisher_core::{
+    lakehouse_catalog::CatalogSettings,
     lakehouse_data_commit::{AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile},
     lakehouse_rest_catalog,
 };
@@ -34,7 +36,7 @@ use lakehouse_domain::{
     LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract, LakehouseWriteDistribution,
 };
 use lakehouse_infrastructure::{
-    IcebergRestCatalog, LakehouseCatalogConfig, LakehouseCatalogProvider,
+    IcebergRestCatalog, LakehouseCatalogClient, LakehouseCatalogConfig, LakehouseCatalogProvider,
 };
 use parquet::arrow::{ArrowWriter, PARQUET_FIELD_ID_META_KEY};
 use serde_json::{json, Value};
@@ -200,17 +202,18 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let staging = tempfile::tempdir()?;
     let table = settings.table.as_str();
 
-    let committer = match lakehouse_rest_catalog::open(settings.vended()).await {
-        Ok(catalog) => LakehouseDataCommitter::new(catalog),
-        Err(error) => {
-            checks.record(
-                "open the catalog with client credentials and no storage key",
-                false,
-                json!(told(&error)),
-            );
-            bail!("the catalog did not open");
-        }
-    };
+    let (committer, session) =
+        match lakehouse_rest_catalog::open_with_session(settings.vended()).await {
+            Ok((catalog, session)) => (LakehouseDataCommitter::new(catalog), session),
+            Err(error) => {
+                checks.record(
+                    "open the catalog with client credentials and no storage key",
+                    false,
+                    json!(told(&error)),
+                );
+                bail!("the catalog did not open");
+            }
+        };
     let created = committer.create_table_if_absent_named(&SMOKE, table).await;
     checks.record(
         "create the table (or find it)",
@@ -231,13 +234,29 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         bail!("failed checks: {:?}", checks.failed);
     };
 
-    let jwt = token(&http, &settings).await?;
-    let rest = IcebergRestCatalog::new(LakehouseCatalogConfig {
-        provider: LakehouseCatalogProvider::IcebergRest,
-        catalog_uri: settings.catalog_uri.clone(),
-        warehouse: settings.warehouse.clone(),
-        catalog_token: Some(jwt.clone()),
-    })?;
+    // The lanes' own client (root ADR-0624 P6): its refs and prefix carry the catalog session's
+    // authorization, never a token of this check's.
+    let rest = CatalogSettings::checked(
+        LakehouseCatalogConfig {
+            provider: LakehouseCatalogProvider::IcebergRest,
+            catalog_uri: settings.catalog_uri.clone(),
+            warehouse: settings.warehouse.clone(),
+            catalog_token: None,
+        },
+        Some(LakehouseCatalogClient {
+            client_id: settings.client_id.clone(),
+            client_secret: settings.client_secret.clone(),
+            token_uri: settings.token_uri.clone(),
+            scope: settings.scope.clone(),
+        }),
+        |name| env::var_os(name).is_some(),
+    )?
+    .rest_catalog()
+    .await?;
+    let authorization = session
+        .authorization()
+        .await?
+        .context("the catalog session attaches no authorization")?;
 
     let tagged = rest.create_tag(table, TAG, first).await;
     checks.record(
@@ -252,7 +271,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         json!(refs),
     );
 
-    let status = set_branch(&http, &settings, &jwt, STALE_BRANCH, first).await?;
+    let status = set_branch(&http, &settings, &authorization, STALE_BRANCH, first).await?;
     checks.record("make a branch (raw REST)", status == 200, json!(status));
     let second = append(
         &committer,
@@ -273,7 +292,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         json!(removed.as_ref().map_err(ToString::to_string)),
     );
 
-    let status = set_branch(&http, &settings, &jwt, LOAD_BRANCH, second).await?;
+    let status = set_branch(&http, &settings, &authorization, LOAD_BRANCH, second).await?;
     checks.record(
         "make a load branch (raw REST)",
         status == 200,
@@ -428,35 +447,13 @@ async fn refs_of(
         .collect())
 }
 
-/// An access token of the principal's client (client credentials). Never printed.
-async fn token(http: &reqwest::Client, settings: &Settings) -> anyhow::Result<String> {
-    let response = http
-        .post(&settings.token_uri)
-        .form(&[
-            ("grant_type", "client_credentials"),
-            ("client_id", settings.client_id.as_str()),
-            ("client_secret", settings.client_secret.as_str()),
-            ("scope", settings.scope.as_str()),
-        ])
-        .send()
-        .await
-        .context("the token endpoint did not answer")?;
-    let status = response.status();
-    ensure!(status.is_success(), "the token endpoint answered {status}");
-    let answer: Value = response.json().await?;
-    answer["access_token"]
-        .as_str()
-        .map(str::to_owned)
-        .context("the token endpoint's answer holds no access token")
-}
-
 /// Makes `branch` at `snapshot` with one REST commit: iceberg-rust 0.11 has no public call for refs
 /// (its `TableCommit` builder is crate-private), and the lanes' branches come from the engine that
 /// loads them. Returns the catalog's status.
 async fn set_branch(
     http: &reqwest::Client,
     settings: &Settings,
-    jwt: &str,
+    authorization: &reqwest::header::HeaderValue,
     branch: &str,
     snapshot: i64,
 ) -> anyhow::Result<u16> {
@@ -464,7 +461,7 @@ async fn set_branch(
     let config: Value = http
         .get(format!("{base}/v1/config"))
         .query(&[("warehouse", settings.warehouse.as_str())])
-        .bearer_auth(jwt)
+        .header(reqwest::header::AUTHORIZATION, authorization.clone())
         .send()
         .await?
         .error_for_status()?
@@ -480,7 +477,7 @@ async fn set_branch(
         .context("the table is namespace.name")?;
     let response = http
         .post(format!("{base}/v1/{prefix}/namespaces/{namespace}/tables/{name}"))
-        .bearer_auth(jwt)
+        .header(reqwest::header::AUTHORIZATION, authorization.clone())
         .json(&json!({
             "requirements": [{"type": "assert-ref-snapshot-id", "ref": branch, "snapshot-id": null}],
             "updates": [{"action": "set-snapshot-ref", "ref-name": branch, "type": "branch", "snapshot-id": snapshot}]

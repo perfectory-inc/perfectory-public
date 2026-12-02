@@ -1,0 +1,26 @@
+# Every call the hand-written Iceberg REST client makes itself (the catalog's prefix, the ref commits
+# iceberg-rust 0.11 has no public call for) goes through `with_catalog_headers`, or `attempt_headers`
+# inside a retried call. That helper attaches the Lakekeeper catalog session's authorization
+# (iceberg-catalog-rest's OAuth2 session, `lakehouse_rest_catalog::CatalogSession`) or else the
+# configured token.
+#
+# Prevents: audit row 2 of 2026-12-02 (W121). In Lakekeeper mode the client holds no token, so a
+# request built on `self.client` outside the helper goes out with none. Gold tags, by-PNU reader pins,
+# the witness tag and stale-branch removal would all have been refused with 401 once on Lakekeeper.
+# The canary missed it because it built its client with its own token.
+rules:
+  - id: lakehouse-catalog-calls-carry-the-session
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      This request goes out without the catalog's authorization. Build it through
+      self.with_catalog_headers(...) (or self.attempt_headers(...) in a retried call).
+    paths:
+      include:
+        - /platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/src/iceberg_rest_catalog.rs
+        - /platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/src/iceberg_rest_catalog/
+        - /tools/semgrep/rules/lakehouse-catalog-calls-carry-the-session.rs
+    patterns:
+      - pattern: self.client.$METHOD(...)
+      - pattern-not-inside: self.with_catalog_headers(self.client.$METHOD(...))
+      - pattern-not-inside: self.attempt_headers(self.client.$METHOD(...))

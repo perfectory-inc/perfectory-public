@@ -24,7 +24,7 @@ use lakehouse_domain::{LakehouseError, LakehouseTableContract};
 use reqwest::StatusCode;
 use serde::Deserialize;
 
-use crate::lakehouse_config::{LakehouseCatalogConfig, LakehouseCatalogProvider};
+use crate::lakehouse_config::LakehouseCatalogConfig;
 use outbound_http_infrastructure::RequestCircuitBreaker;
 use outbound_http_infrastructure::{
     classify_response, execute_retryable, redact_transport_error, shared_http_client, AttemptError,
@@ -34,8 +34,8 @@ use outbound_http_infrastructure::{
 /// Provider label shared by the circuit breaker, audit events, and error messages.
 const PROVIDER: &str = "Iceberg REST catalog";
 
-const ICEBERG_ACCESS_DELEGATION_HEADER: &str = "X-Iceberg-Access-Delegation";
-const VENDED_CREDENTIALS_DELEGATION: &str = "vended-credentials";
+pub(super) const ICEBERG_ACCESS_DELEGATION_HEADER: &str = "X-Iceberg-Access-Delegation";
+pub(super) const VENDED_CREDENTIALS_DELEGATION: &str = "vended-credentials";
 
 /// Where one Iceberg snapshot's manifest list lives, as the catalog reports it.
 ///
@@ -301,7 +301,7 @@ impl IcebergRestCatalog {
     }
 
     async fn fetch_catalog_prefix_once(&self, url: &reqwest::Url) -> Result<String, AttemptError> {
-        let request = self.with_catalog_headers(self.client.get(url.clone()));
+        let request = self.attempt_headers(self.client.get(url.clone())).await?;
         let response = request
             .send()
             .await
@@ -346,22 +346,6 @@ impl IcebergRestCatalog {
             .prefix()
             .unwrap_or(&self.config.warehouse)
             .to_owned())
-    }
-
-    fn with_catalog_headers(
-        &self,
-        mut request: reqwest::RequestBuilder,
-    ) -> reqwest::RequestBuilder {
-        if let Some(token) = &self.config.catalog_token {
-            request = request.bearer_auth(token);
-        }
-        if self.config.provider == LakehouseCatalogProvider::R2DataCatalog {
-            request = request.header(
-                ICEBERG_ACCESS_DELEGATION_HEADER,
-                VENDED_CREDENTIALS_DELEGATION,
-            );
-        }
-        request
     }
 
     async fn load_table(
@@ -1071,6 +1055,7 @@ impl IcebergRestCatalog {
         let url = self.load_table_url(&catalog_prefix, table_name)?;
         let response = self
             .with_catalog_headers(self.client.post(url))
+            .await?
             .json(&body)
             .send()
             .await
@@ -1116,7 +1101,7 @@ impl IcebergRestCatalog {
         &self,
         url: &reqwest::Url,
     ) -> Result<Option<LoadTableResponse>, AttemptError> {
-        let request = self.with_catalog_headers(self.client.get(url.clone()));
+        let request = self.attempt_headers(self.client.get(url.clone())).await?;
         let response = request
             .send()
             .await
