@@ -43,10 +43,11 @@
       "pipeline_graph_edges": [
         "daily-source-sweep-to-source-building-hub-bulk"
       ],
-      "enabled": true,
+      "enabled": false,
       "priority_weight": 10,
-      "enabled_since": "2026-12-03T00:00:00Z",
-      "dagster_stage": "dagster"
+      "enabled_since": null,
+      "dagster_stage": "airflow",
+      "disabled_reason": "Off on the host since its AWS lane (config/aws-platform.contract.json collect.lanes, same id) passed its own checks, ready and collected, on 2026-12-02 (run 387933c4, 01:54Z); root ADR-0616 §7 as amended that day: the host copy runs until then, with no time window (owner and coordinator 2026-12-02). The AWS lane runs either way. The job moves to aws_jobs, its unit deleted, once a release that lists it off is live (the activation refuses a release that drops an enabled job). Until root PR-B moves them, the host loads that planned from this copy's Bronze ledger rows freeze by design: silver.building_register_titles (its Silver refresh lane)."
     }
   ]
 }
