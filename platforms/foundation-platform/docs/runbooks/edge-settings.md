@@ -60,18 +60,31 @@ Worker 배포와 같은 계정 토큰(`cloudflare-deploy` 그룹)이다. 교체�
 
 ## CI 의 엣지 스택 (루트 ADR-0637)
 
-- `.github/workflows/cloudflare-apply.yml` 이 main 의 release 빌드 뒤에 `shape-ledger`·`cdn` 을 적용한다(스택마다 작업 하나,
+- `.github/workflows/cloudflare-apply.yml` 이 main 의 release 빌드 뒤에 `shape-ledger`·`lakehouse-bucket`·`cdn` 을 적용한다(스택마다 작업 하나,
   `scripts/deploy/aws-stack.py`, 계약 `config/aws-platform.contract.json` `ci.cloudflare.stacks`). 다시 적용은 그 워크플로의
   "Run workflow"(main).
 - 날마다 21:17 UTC 같은 작업이 계획만 하고, 계획이 비어 있지 않으면 실패해 #alerts 에 알린다(표류 또는 수렴 못 한 적용).
   대시보드에서 고친 것은 되돌릴 PR 이나 다시 적용으로 맞춘다.
 - 자격: 역할 `perfectory-ci-cloudflare`(OIDC, 환경 `cloudflare-prod`), 환경 비밀 `PERFECTORY_CI_EDGE_APPLY_TOKEN`·
   `PERFECTORY_CI_TOFU_STATE_TOKEN_ID`·`PERFECTORY_CI_TOFU_STATE_TOKEN`·`CLOUDFLARE_ACCOUNT_ID`. 하나라도 없으면 이름을 대고 실패한다.
-- 상태: 같은 버킷의 `shape-ledger/`·`cdn/`, KMS 키 `alias/perfectory-edge-state`(ap-northeast-2)로 암호화. 손으로 풀 때는 SSO 관리자가
+- 상태: 같은 버킷의 `shape-ledger/`·`lakehouse-bucket/`·`cdn/`, KMS 키 `alias/perfectory-edge-state`(ap-northeast-2)로 암호화. 손으로 풀 때는 SSO 관리자가
   같은 스크립트로 계획한다(`AWS_PROFILE=perfectory-platform-prod-admin` 과 위 비밀을 환경에 두고 `aws-stack.py plan cdn --no-lock`).
 - **남은 잠금**: 주인이 `runner@…` 이고 이 워크플로의 다른 실행이 진행 중이 아니면 스크립트가 풀고 로그에 남긴다
   (`released the state lock <id>`). 노트북 적용이 쥔 잠금은 그대로 실패다: 그 적용이 끝났는지 보고 SSO 로 `tofu force-unlock`.
 - **메모리**: 적용마다 `memory peak <MiB> MiB (the largest process)`. 종료 137 은 `killed (exit 137, SIGKILL), most likely out of memory`.
+
+## 레이크하우스 버킷의 생명주기 (루트 ADR-0634 덧붙임)
+
+위 CI 의 `lakehouse-bucket` 작업이 `infra/lakehouse-bucket/main.tf` 를 적용한다. 버킷 `foundation-platform-lakehouse-prod` 를 한 번
+들여오고(만들거나 지우지 않는다), 생명주기 목록 전체를 `config/lakehouse-bucket.contract.json` 에서 쓴다. 목록에 없는 규칙은 다음 적용에서
+없어진다.
+
+- **규칙을 더하거나 빼기:** 계약을 고치는 PR 하나. 영역 이동의 옛 접두는 `scripts/ops/r2_move.py expire`·`expired --remove-empty-rules`
+  가 계약을 고친다. 대시보드·API·wrangler 로 목록을 쓰지 않는다(semgrep `one-writer-of-the-lakehouse-lifecycle`).
+- **지켜지는 것:** 삭제 규칙은 지키는 저장소(Bronze·표·증거·사진과 문서의 원본)에 닿지 않고, 이름 계약의 `expiry_days` 를 가진 영역은 그
+  규칙을 갖는다(`test_lakehouse_bucket_contract.py`).
+- **확인(읽기만):** 계정 토큰으로 `GET /accounts/<id>/r2/buckets/foundation-platform-lakehouse-prod/lifecycle` 의 규칙 id 가 계약의
+  순서 그대로다.
 
 ## 서울 앞문 (CloudFront, 루트 ADR-0461)
 
