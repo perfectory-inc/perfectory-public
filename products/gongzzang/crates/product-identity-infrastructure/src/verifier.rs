@@ -44,7 +44,7 @@ impl JwtVerifier {
             return Err(AuthError::InvalidSignature);
         }
         let kid = header.kid.ok_or(AuthError::UnknownKey)?;
-        let key = self.jwks.get_or_fetch(&kid).await?;
+        let key = self.jwks.decoding_key(&kid).await?;
 
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_issuer(&[self.issuer.as_str()]);
@@ -83,10 +83,7 @@ mod tests {
     use super::*;
 
     fn fixture() -> JwtVerifier {
-        let cache = Arc::new(JwksCache::new(
-            "http://127.0.0.1:1/jwks".into(),
-            reqwest::Client::new(),
-        ));
+        let cache = Arc::new(JwksCache::new("http://127.0.0.1:1", reqwest::Client::new()));
         JwtVerifier::new("http://issuer".into(), "aud".into(), cache)
     }
 
@@ -121,12 +118,13 @@ GcZ0izY/30012ajdHY+/QK5lsMoxTnn0skdS+spLxaS5ZEO4qvPVb8RAoCkWMMal
 
     /// A verifier whose `JWKS` already holds the test key, and an RS256 signer for it.
     async fn keyed_fixture() -> (JwtVerifier, jsonwebtoken::EncodingKey) {
-        let cache = Arc::new(JwksCache::new(
-            "http://127.0.0.1:1/jwks".into(),
-            reqwest::Client::new(),
-        ));
-        let key = jsonwebtoken::DecodingKey::from_rsa_components(TEST_RSA_MODULUS, "AQAB").unwrap();
-        cache.insert_for_test(TEST_KID, key).await;
+        let cache = Arc::new(JwksCache::new("http://127.0.0.1:1", reqwest::Client::new()));
+        let jwks = serde_json::from_value(serde_json::json!({
+            "keys": [{"kty": "RSA", "use": "sig", "alg": "RS256", "kid": TEST_KID,
+                      "n": TEST_RSA_MODULUS, "e": "AQAB"}]
+        }))
+        .unwrap();
+        cache.seed(jwks).await;
         let pem = format!(
             "-----BEGIN {l}-----
 {TEST_RSA_PRIVATE_KEY_BODY}
@@ -314,10 +312,7 @@ mod verifier_enum_tests {
     #[tokio::test]
     async fn real_dispatches_to_inner_verifier() {
         // Verifier::Real arm 디스패치 자체를 커버 — 토큰 형식 불량으로 즉시 MalformedToken
-        let cache = Arc::new(JwksCache::new(
-            "http://127.0.0.1:1/jwks".into(),
-            reqwest::Client::new(),
-        ));
+        let cache = Arc::new(JwksCache::new("http://127.0.0.1:1", reqwest::Client::new()));
         let inner = JwtVerifier::new("http://issuer".into(), "aud".into(), cache);
         let v = Verifier::Real(inner);
         let Err(err) = v.verify("not-a-jwt").await else {

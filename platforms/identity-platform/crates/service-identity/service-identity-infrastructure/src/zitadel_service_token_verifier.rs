@@ -2,15 +2,13 @@
 
 use crate::ServicePrincipalReader;
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, Utc};
-use jsonwebtoken::jwk::JwkSet;
-use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
+use identity_oidc_keys::{OidcSigningKeys, SigningKeyError};
+use jsonwebtoken::{decode, decode_header, Algorithm, Validation};
 use serde::Deserialize;
 use service_identity_application::ports::ServiceCredentialVerifier;
 use service_identity_domain::{ServiceIdentityError, ValidatedServicePrincipal};
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
-use tokio::sync::RwLock;
 
 const ALLOWED_TOKEN_ALGORITHMS: &[Algorithm] = &[
     Algorithm::RS256,
@@ -25,23 +23,13 @@ const ZITADEL_HTTP_TIMEOUT: StdDuration = StdDuration::from_secs(5);
 const ZITADEL_HTTP_TIMEOUT: StdDuration = StdDuration::from_millis(50);
 
 /// Verifies Zitadel machine-user and client-credentials access tokens.
+///
+/// The issuer's keys come from the identity platform's one JWKS cache (`identity-oidc-keys`).
 pub struct ZitadelMachineTokenVerifier {
     issuer_url: String,
     audience: String,
-    http: reqwest::Client,
-    jwks_cache: Arc<RwLock<Option<JwksCache>>>,
+    signing_keys: OidcSigningKeys,
     principal_reader: Arc<dyn ServicePrincipalReader>,
-}
-
-#[derive(Clone)]
-struct JwksCache {
-    jwks: JwkSet,
-    expires_at: DateTime<Utc>,
-}
-
-#[derive(Deserialize)]
-struct OpenIdConfiguration {
-    jwks_uri: String,
 }
 
 #[derive(Deserialize)]
@@ -58,11 +46,11 @@ impl ZitadelMachineTokenVerifier {
         audience: impl Into<String>,
         principal_reader: Arc<dyn ServicePrincipalReader>,
     ) -> Self {
+        let issuer_url = issuer_url.into().trim_end_matches('/').to_owned();
         Self {
-            issuer_url: issuer_url.into().trim_end_matches('/').to_owned(),
+            signing_keys: OidcSigningKeys::new(&issuer_url, ZITADEL_HTTP_TIMEOUT),
+            issuer_url,
             audience: audience.into(),
-            http: reqwest::Client::new(),
-            jwks_cache: Arc::new(RwLock::new(None)),
             principal_reader,
         }
     }
@@ -75,53 +63,6 @@ impl ZitadelMachineTokenVerifier {
             .read_by_zitadel_subject(subject)
             .await?
             .ok_or(ServiceIdentityError::InvalidCredential)
-    }
-
-    async fn cached_jwks_for_kid(&self, kid: &str) -> Result<JwksCache, ServiceIdentityError> {
-        let now = Utc::now();
-        if let Some(cache) = self.jwks_cache.read().await.as_ref() {
-            if cache.expires_at > now && cache.jwks.find(kid).is_some() {
-                return Ok(cache.clone());
-            }
-        }
-        self.refresh_jwks_cache().await
-    }
-
-    async fn refresh_jwks_cache(&self) -> Result<JwksCache, ServiceIdentityError> {
-        let now = Utc::now();
-        let configuration = self
-            .http
-            .get(format!(
-                "{}/.well-known/openid-configuration",
-                self.issuer_url
-            ))
-            .timeout(ZITADEL_HTTP_TIMEOUT)
-            .send()
-            .await
-            .map_err(infrastructure)?
-            .error_for_status()
-            .map_err(infrastructure)?
-            .json::<OpenIdConfiguration>()
-            .await
-            .map_err(infrastructure)?;
-        let jwks = self
-            .http
-            .get(configuration.jwks_uri)
-            .timeout(ZITADEL_HTTP_TIMEOUT)
-            .send()
-            .await
-            .map_err(infrastructure)?
-            .error_for_status()
-            .map_err(infrastructure)?
-            .json::<JwkSet>()
-            .await
-            .map_err(infrastructure)?;
-        let cache = JwksCache {
-            jwks,
-            expires_at: now + Duration::minutes(60),
-        };
-        *self.jwks_cache.write().await = Some(cache.clone());
-        Ok(cache)
     }
 }
 
@@ -136,12 +77,16 @@ impl ServiceCredentialVerifier for ZitadelMachineTokenVerifier {
             .kid
             .as_deref()
             .ok_or(ServiceIdentityError::InvalidCredential)?;
-        let cache = self.cached_jwks_for_kid(kid).await?;
-        let jwk = cache
-            .jwks
-            .find(kid)
-            .ok_or(ServiceIdentityError::InvalidCredential)?;
-        let decoding_key = DecodingKey::from_jwk(jwk).map_err(infrastructure)?;
+        let decoding_key =
+            self.signing_keys
+                .decoding_key(kid)
+                .await
+                .map_err(|error| match error {
+                    SigningKeyError::UnknownKey => ServiceIdentityError::InvalidCredential,
+                    SigningKeyError::Unavailable(reason) => {
+                        ServiceIdentityError::Infrastructure(reason)
+                    }
+                })?;
         let validation = build_validation(header.alg, &self.issuer_url, &self.audience)?;
         let claims = decode::<MachineTokenClaims>(bearer_token, &decoding_key, &validation)
             .map_err(invalid_credential)?
@@ -178,16 +123,12 @@ fn invalid_credential(_error: impl std::fmt::Display) -> ServiceIdentityError {
     ServiceIdentityError::InvalidCredential
 }
 
-fn infrastructure(error: impl std::error::Error + 'static) -> ServiceIdentityError {
-    ServiceIdentityError::Infrastructure(identity_shared_kernel::errors::with_causes(&error))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{build_validation, JwksCache, ZitadelMachineTokenVerifier};
+    use super::{build_validation, ZitadelMachineTokenVerifier};
     use crate::ServicePrincipalReader;
     use async_trait::async_trait;
-    use chrono::{Duration, Utc};
+    use chrono::Utc;
     use identity_contracts::PrincipalId;
     use jsonwebtoken::jwk::JwkSet;
     use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
@@ -615,10 +556,7 @@ GcZ0izY/30012ajdHY+/QK5lsMoxTnn0skdS+spLxaS5ZEO4qvPVb8RAoCkWMMal
                 principal: Some(principal.clone()),
             }),
         );
-        *verifier.jwks_cache.write().await = Some(JwksCache {
-            jwks: test_jwks("stale-kid")?,
-            expires_at: Utc::now() + Duration::minutes(60),
-        });
+        verifier.signing_keys.seed(test_jwks("stale-kid")?).await;
         let mut claims = test_claims();
         claims.iss = server.uri();
         let token = signed_test_token(&claims)?;
@@ -636,10 +574,7 @@ GcZ0izY/30012ajdHY+/QK5lsMoxTnn0skdS+spLxaS5ZEO4qvPVb8RAoCkWMMal
     ) -> Result<ZitadelMachineTokenVerifier, serde_json::Error> {
         let verifier =
             ZitadelMachineTokenVerifier::new(issuer, audience, Arc::new(FakeReader { principal }));
-        *verifier.jwks_cache.write().await = Some(JwksCache {
-            jwks: test_jwks(TEST_KID)?,
-            expires_at: Utc::now() + Duration::minutes(60),
-        });
+        verifier.signing_keys.seed(test_jwks(TEST_KID)?).await;
         Ok(verifier)
     }
 
