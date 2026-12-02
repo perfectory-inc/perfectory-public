@@ -100,8 +100,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         jobs = {job["id"]: job for job in json.loads((PLATFORM / "orchestration" / "jobs.v1.json").read_text(encoding="utf-8"))["jobs"]}
         for name, lane in lanes().items():
             if lane["handover"] == "none":
-                # A source with no host copy (the RTMS lane): no job on the host list.
-                self.assertNotIn(name, jobs)
+                # A source with no host copy (the RTMS lane): no job on the host list, or one switched off for the
+                # release before it moves to aws_jobs (W101c 2026-12-02).
+                self.assertFalse(jobs.get(name, {}).get("enabled"), name)
                 continue
             # A load (`started_by: inputs`, W109e) is a Silver or Gold job; every other lane collects.
             group = ("silver", "gold") if lane.get("started_by") == "inputs" else ("collect",)

@@ -538,7 +538,9 @@ def reads_only(job):
 def aws_jobs_checked(root, documents, aws):
     """Refuses an AWS-only job that is not one (root ADR-0623 note 2026-12-02): a field of the host's, a host unit
     left for it, an edge the graph lacks, an id the host list also holds, or no lane of its own; and a lane with no
-    host copy (`handover: none`) whose job is not AWS-only. By the end of the move every job is one."""
+    host copy (`handover: none`) whose job is not AWS-only, unless the host list holds it switched off: the release in
+    between, since the activation refuses a release that drops a job the running one has enabled (W101c 2026-12-02).
+    A lane with no host copy never has one that runs. By the end of the move every job is one."""
     edges = {edge["id"] for edge in documents[GRAPH]["edges"]}
     hosted = {job["id"] for job in documents[JOBS]["jobs"]}
     lanes = (aws.get("collect") or {}).get("lanes") or {}
@@ -567,9 +569,11 @@ def aws_jobs_checked(root, documents, aws):
             raise DefinitionError(f"{job_id}: an AWS-only job is the job of a lane with no host copy "
                                   "(config/aws-platform.contract.json collect.lanes, same id, handover none)")
     aws_only = {job.get("id") for job in listed}
+    switched_off = {job["id"] for job in documents[JOBS]["jobs"] if job.get("enabled") is False}
     for lane_id, lane in lanes.items():
-        if lane.get("handover") == "none" and lane_id not in aws_only:
-            raise DefinitionError(f"{lane_id}: a lane with no host copy has an AWS-only job (a definition's aws_jobs)")
+        if lane.get("handover") == "none" and lane_id not in aws_only | switched_off:
+            raise DefinitionError(f"{lane_id}: a lane with no host copy has an AWS-only job (a definition's aws_jobs), "
+                                  "or a host job switched off for the release before it moves")
 
 
 CATALOG_LAKEKEEPER = "lakekeeper"

@@ -174,6 +174,15 @@ class AnAwsOnlyJob(unittest.TestCase):
             with self.assertRaises(declared.DefinitionError):
                 declared.aws_jobs_checked(pathlib.Path(scratch), documents(), AWS_ONLY)
 
+    def test_a_lane_with_no_host_copy_may_keep_its_host_job_switched_off_for_one_release(self):
+        # W101c 2026-12-02: the activation refuses a release that drops an enabled job, so a host job leaves in two
+        # releases: off first, then moved. Its lane may have no host copy already; a host job that runs is refused.
+        lanes = {"collect": {"lanes": {**AWS["collect"]["lanes"], "x_collect": {"handover": "none", "write_prefixes": []}}}}
+        with tempfile.TemporaryDirectory() as scratch:
+            declared.aws_jobs_checked(pathlib.Path(scratch), documents(collector_enabled=False), lanes)
+            with self.assertRaises(declared.DefinitionError):
+                declared.aws_jobs_checked(pathlib.Path(scratch), documents(collector_enabled=True), lanes)
+
     def test_the_host_list_holds_none_of_them(self):
         docs = with_check()
         self.assertNotIn("x_check", [job["id"] for job in docs[declared.JOBS]["jobs"]])

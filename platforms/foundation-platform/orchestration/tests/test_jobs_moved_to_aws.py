@@ -26,8 +26,10 @@ def jobs(**enabled):
     return {"jobs": [{"id": job_id, "enabled": on} for job_id, on in enabled.items()]}
 
 
-# Off on the host in this release, their AWS lanes having passed (W101c 2026-12-02); AWS-only in the next.
-OFF_THIS_RELEASE = {"building_register_titles_collect", "legal_dong_code_changes", "vworld_parcel_edition"}
+# Off on the host until a release that lists them off is live, then AWS-only (W101c 2026-12-02): the overlap lanes
+# whose AWS run passed, and the data.go.kr file collectors, off with no wait (owner).
+OFF_THIS_RELEASE = {"building_register_titles_collect", "legal_dong_code_changes", "vworld_parcel_edition",
+                    "data_go_kr_file_data_collect", "registered_factory_collect"}
 
 
 class OnAws(unittest.TestCase):
@@ -67,7 +69,7 @@ class OnAws(unittest.TestCase):
                                  "juso_electronic_map",
                                  # The RTMS lane, which never had a host copy.
                                  "data_go_kr_rtms_collect",
-                                 # The overlap lanes whose AWS run passed its checks (coordinator 2026-12-02: no wait).
+                                 # The overlap lanes whose AWS run passed, and the data.go.kr file collectors (2026-12-02).
                                  *OFF_THIS_RELEASE})
         # Each is AWS-only now (`aws_jobs`, root ADR-0623 note 2026-12-02): no host unit, so a rollback is a revert. A job
         # switched off in this release stays listed off until a release that lists it off is live (the activation
