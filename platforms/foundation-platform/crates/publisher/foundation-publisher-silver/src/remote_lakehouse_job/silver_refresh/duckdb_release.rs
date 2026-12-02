@@ -32,15 +32,15 @@ use sha2::{Digest, Sha256};
 use super::lane::LaneContract;
 use crate::{
     data_go_kr_file_data_stage::{epoch, literal},
-    duckdb_parquet_stage::{sql_path, with_contract_columns, DuckDbParquetStage, LakehouseRead},
+    duckdb_parquet_stage::{
+        sql_path, with_contract_columns, DuckDbParquetStage, LakehouseRead, STAGED_FILE_BYTES,
+    },
     release_compare_stage::{
         buckets, check_pnu_null_share, check_release, compare_bucket, copy_release, edition_text,
         release_relation, tolerate, BucketChanges, CompareRule, GeometryTolerance, Stamp,
     },
 };
 
-/// The commit reads a staged file whole into memory: a bucket's rows are split at about this.
-const STAGED_FILE_BYTES: u64 = 256 * 1024 * 1024;
 /// The summary keys a release compare's commit carries (`changelog.py`, `lakehouse_ingest.py`).
 const CHANGE_RECORD_KEY: &str = "foundation.change-record";
 const CHANGE_RECORD_RELEASE_COMPARE: &str = "silver-release-compare";

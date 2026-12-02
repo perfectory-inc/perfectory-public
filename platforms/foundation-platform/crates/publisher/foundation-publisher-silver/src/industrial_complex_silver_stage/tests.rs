@@ -9,37 +9,18 @@
 use std::path::Path;
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_data_commit::{TableField, TableShape};
 use foundation_shared_kernel::ids::ComplexId;
 use lakehouse_domain::{LakehouseTableContract, SILVER_INDUSTRIAL_COMPLEXES};
 use serde_json::Value;
 
 use super::{checksum_sql, stage_export, StagedComplexes};
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
+use crate::silver_load_pass::PassRows;
 
 const EXPORT: &str = include_str!("fixtures/export.jsonl");
 
 fn contract() -> &'static LakehouseTableContract {
     &SILVER_INDUSTRIAL_COMPLEXES
-}
-
-fn shape() -> anyhow::Result<TableShape> {
-    Ok(TableShape {
-        location: String::new(),
-        fields: contract()
-            .columns
-            .iter()
-            .enumerate()
-            .map(|(index, column)| {
-                Ok(TableField {
-                    id: i32::try_from(index + 1)?,
-                    name: column.name.to_owned(),
-                    required: column.required,
-                    element_id: None,
-                })
-            })
-            .collect::<anyhow::Result<_>>()?,
-    })
 }
 
 fn stage_text(
@@ -50,7 +31,8 @@ fn stage_text(
     let path = directory.join("export.jsonl");
     std::fs::write(&path, text)?;
     let stage = DuckDbParquetStage::open(directory)?;
-    let staged = stage_export(&stage, &shape()?, contract(), &path, None, "complexes-test")?;
+    let pass = PassRows::open(&stage, contract(), None)?;
+    let staged = stage_export(&stage, contract(), &path, pass.current())?;
     Ok((stage, staged))
 }
 
@@ -81,7 +63,6 @@ fn the_rows_are_read_as_the_spark_frame_read_them() -> anyhow::Result<()> {
         (2, 2),
         "an empty table: every complex is new"
     );
-    assert!(staged.file.is_some());
     let rows = rows(&stage)?;
 
     let plain = &rows[0];
@@ -238,11 +219,11 @@ fn the_spark_refusals_hold_before_anything_is_staged() -> anyhow::Result<()> {
     // took the test past nextest's 60 s limit on a CI runner (2026-11-22).
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
-    let shape = shape()?;
+    let pass = PassRows::open(&stage, contract(), None)?;
     let refuse = |text: &str| -> anyhow::Result<String> {
         let path = directory.path().join("export.jsonl");
         std::fs::write(&path, text)?;
-        let staged = stage_export(&stage, &shape, contract(), &path, None, "complexes-test");
+        let staged = stage_export(&stage, contract(), &path, pass.current());
         Ok(format!("{:#}", staged.err().context("not refused")?))
     };
     for (index, (text, expected)) in cases.iter().enumerate() {

@@ -17,7 +17,7 @@
 //! `config/lakekeeper-declaration.v1.json`) is not reachable from here: the catalog's endpoint is
 //! private to the platform's VPC. Its load on AWS writes, before each commit of new or changed index
 //! rows, the keys those rows name as one object under `control/media_index/<namespace>/<table>/`
-//! ([`write_delta`], create-only, one per Bronze object); this command reads the objects it has not
+//! ([`write_delta`], create-only, one per commit: a pass's objects, root ADR-0631); this command reads the objects it has not
 //! read yet, as it reads the data files of the other tables (coordinator 2026-11-28, until the last
 //! index switches and the reconciler moves to AWS whole). A delta written for a commit that then
 //! failed names keys the store holds (the collector stores a file before its Bronze line), so it
@@ -67,10 +67,22 @@ pub(crate) fn delta_prefix(table: &str) -> anyhow::Result<String> {
     Ok(format!("{DELTA_ROOT}{namespace}/{name}/"))
 }
 
-/// The one delta object of `table` for `bronze_object`: the same object always names the same key.
-pub(crate) fn delta_key(table: &str, bronze_object: &str) -> anyhow::Result<String> {
-    let digest = format!("{:x}", Sha256::digest(bronze_object.as_bytes()));
+/// The one delta object of `table` for the commit that records `batch` (its Bronze objects): the same
+/// objects always name the same key.
+pub(crate) fn delta_key(table: &str, batch: &[String]) -> anyhow::Result<String> {
+    let digest = format!("{:x}", Sha256::digest(batch_text(batch).as_bytes()));
     Ok(format!("{}{}.json", delta_prefix(table)?, &digest[..32]))
+}
+
+/// `batch` sorted and distinct, one per line: the delta's record of its commit.
+fn batch_text(batch: &[String]) -> String {
+    batch
+        .iter()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Whether `table` is an index the reconciler reads (`media.reconcile.index_tables`).
@@ -78,26 +90,26 @@ pub(crate) fn is_index_table(table: &str) -> anyhow::Result<bool> {
     Ok(index_tables()?.iter().any(|indexed| indexed == table))
 }
 
-/// Writes the keys `keys` that `table`'s rows from `bronze_object` name, before they are committed;
-/// an object already there (a retried commit) is kept.
+/// Writes the keys `keys` that the rows of `table`'s commit recording `batch` name, before it is
+/// committed; an object already there (a retried commit) is kept.
 ///
 /// # Errors
 /// The key or the body cannot be made, or R2 refuses the write.
 pub(crate) async fn write_delta(
     storage: &R2ObjectStorage,
     table: &str,
-    bronze_object: &str,
+    batch: &[String],
     keys: &[(String, String)],
 ) -> anyhow::Result<()> {
     let body = serde_json::to_vec(&json!({
         "schema_version": DELTA_SCHEMA,
         "table": table,
-        "bronze_object": bronze_object,
+        "batch": batch_text(batch),
         "keys": keys.iter().map(|(sha256, format)| [sha256, format]).collect::<Vec<_>>(),
     }))?;
     crate::bronze_epoch::put_create_only(
         storage,
-        &delta_key(table, bronze_object)?,
+        &delta_key(table, batch)?,
         body,
         "application/json",
     )
@@ -376,16 +388,19 @@ mod tests {
         let table = "silver.industrial_land_sale_notice_attachment";
         assert!(lakekeeper_tables().unwrap().contains(table));
         assert!(is_index_table(table).unwrap());
-        let key = delta_key(table, "bronze/source=x__y/a--sha256-00.gz").unwrap();
+        let batch = [
+            "bronze/source=x__y/b--sha256-01.gz",
+            "bronze/source=x__y/a--sha256-00.gz",
+        ]
+        .map(str::to_owned);
+        let key = delta_key(table, &batch).unwrap();
         assert!(
             key.starts_with("control/media_index/silver/industrial_land_sale_notice_attachment/")
         );
-        assert_eq!(
-            key,
-            delta_key(table, "bronze/source=x__y/a--sha256-00.gz").unwrap()
-        );
+        let reordered = [batch[1].clone(), batch[0].clone()];
+        assert_eq!(key, delta_key(table, &reordered).unwrap());
         let body = serde_json::to_vec(&json!({"schema_version": DELTA_SCHEMA, "table": table,
-            "bronze_object": "b", "keys": [["00", "pdf"]]}))
+            "batch": "b", "keys": [["00", "pdf"]]}))
         .unwrap();
         assert_eq!(
             delta_keys(table, &body).unwrap(),

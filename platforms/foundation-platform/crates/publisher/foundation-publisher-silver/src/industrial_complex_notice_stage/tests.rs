@@ -19,10 +19,11 @@ use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableCon
 use serde_json::Value;
 
 use super::{
-    notice_source, planned_objects, stage_object, PlannedObject, ATTACHMENT_TABLE, DETAIL_TABLE,
-    PLAN_SCHEMA,
+    notice_source, planned_objects, stage_object, PlannedObject, ATTACHMENT_TABLE,
+    CHANGED_ATTACHMENTS, DETAIL_TABLE, PLAN_SCHEMA, READS,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
+use crate::silver_load_pass::PassRows;
 
 const OBJECT: &str = include_str!("fixtures/object.jsonl");
 const META: &str = include_str!("fixtures/object.json");
@@ -120,18 +121,28 @@ fn ingested_at() -> anyhow::Result<chrono::DateTime<chrono::Utc>> {
     .context("an instant")
 }
 
+/// The one file a pass wrote.
+fn only(
+    files: Vec<foundation_publisher_core::lakehouse_data_commit::StagedFile>,
+) -> anyhow::Result<std::path::PathBuf> {
+    let [file] = <[_; 1]>::try_from(files)
+        .map_err(|files: Vec<_>| anyhow::anyhow!("{} files", files.len()))?;
+    Ok(file.local_path)
+}
+
 #[test]
 fn the_staged_rows_are_the_rows_the_spark_job_built() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(root.path())?;
     let object = object(root.path())?;
+    let attachments_pass = PassRows::open(&stage, contract(ATTACHMENT_TABLE)?, None)?;
+    let reads_pass = PassRows::open(&stage, contract(DETAIL_TABLE)?, None)?;
     let staged = stage_object(
         &stage,
         &notice_source()?,
-        (&shape(DETAIL_TABLE)?, &shape(ATTACHMENT_TABLE)?),
         contract(ATTACHMENT_TABLE)?,
         &object,
-        None,
+        attachments_pass.current(),
         ingested_at()?,
     )?;
     let reads = SPARK_READS.lines().collect::<Vec<_>>();
@@ -140,13 +151,44 @@ fn the_staged_rows_are_the_rows_the_spark_job_built() -> anyhow::Result<()> {
     assert_eq!(staged.attachments, u64::try_from(attachments.len())?);
     // With no snapshot every attachment is new.
     assert_eq!(staged.changed_attachments, staged.attachments);
-    let file = staged.reads_file.context("a reads file")?;
-    assert_eq!(lines(&stage, DETAIL_TABLE, &file.local_path)?, reads);
-    let file = staged.attachments_file.context("an attachments file")?;
+    reads_pass.add(&stage, READS)?;
+    attachments_pass.add(&stage, CHANGED_ATTACHMENTS)?;
+    let file = only(reads_pass.write(&stage, &shape(DETAIL_TABLE)?, "reads")?)?;
+    assert_eq!(lines(&stage, DETAIL_TABLE, &file)?, reads);
+    let file = only(attachments_pass.write(&stage, &shape(ATTACHMENT_TABLE)?, "attachments")?)?;
+    assert_eq!(lines(&stage, ATTACHMENT_TABLE, &file)?, attachments);
+    Ok(())
+}
+
+/// Root ADR-0631: a later object of a pass is compared with the rows an earlier one added, as a
+/// commit per object would have shown them.
+#[test]
+fn an_object_after_another_in_one_pass_is_compared_with_its_rows() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(root.path())?;
+    let first = object(root.path())?;
+    let later = PlannedObject {
+        object_key: format!("{}-later", first.object_key),
+        ..first.clone()
+    };
+    let pass = PassRows::open(&stage, contract(ATTACHMENT_TABLE)?, None)?;
+    let stage_one = |object: &PlannedObject| {
+        stage_object(
+            &stage,
+            &notice_source()?,
+            contract(ATTACHMENT_TABLE)?,
+            object,
+            pass.current(),
+            ingested_at()?,
+        )
+    };
+    let staged = stage_one(&first)?;
+    assert!(staged.changed_attachments > 0);
     assert_eq!(
-        lines(&stage, ATTACHMENT_TABLE, &file.local_path)?,
-        attachments
+        pass.add(&stage, CHANGED_ATTACHMENTS)?,
+        staged.changed_attachments
     );
+    assert_eq!(stage_one(&later)?.changed_attachments, 0);
     Ok(())
 }
 

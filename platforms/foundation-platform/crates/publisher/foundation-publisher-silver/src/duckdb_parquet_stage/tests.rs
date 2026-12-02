@@ -33,6 +33,7 @@ use lakehouse_infrastructure::IcebergSnapshotManifestList;
 use super::DuckDbParquetStage;
 
 mod engine_config;
+mod kept_records;
 mod pinned_head;
 mod r2_read;
 mod read_only;
@@ -1302,23 +1303,24 @@ async fn an_industrial_complex_export_is_the_first_append_into_the_empty_table(
         include_str!("../industrial_complex_silver_stage/fixtures/export.jsonl"),
     )?;
     let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
+    let pass = crate::silver_load_pass::PassRows::open(&stage, table, None)?;
     let staged = crate::industrial_complex_silver_stage::stage_export(
         &stage,
-        &shape,
         table,
         &export,
-        None,
-        "industrial-complexes-first",
+        pass.current(),
     )?;
     assert_eq!((staged.rows, staged.changed), (2, 2));
+    pass.add(&stage, crate::industrial_complex_silver_stage::CHANGED_ROWS)?;
+    let files = pass.write(&stage, &shape, "industrial-complexes-first")?;
     let inputs = vec!["bronze/source=synthetic/profile-20991231DS99999-1.zip".to_owned()];
     let (snapshot, parent, added) = appended(
         committer
-            .append_at_head(
+            .append_at_head_keeping_record(
                 DataAppend {
                     table_name: table.table_name,
                     contract: table,
-                    files: staged.file.as_slice(),
+                    files: &files,
                     batch: &inputs,
                     already_ingested: &BTreeSet::new(),
                     summary: BTreeMap::new(),
@@ -1328,6 +1330,18 @@ async fn an_industrial_complex_export_is_the_first_append_into_the_empty_table(
             .await?,
     )?;
     assert_eq!((parent, added), (None, 2), "both complexes are added");
+    // Root ADR-0624 P3: the record outlives the summary that expiry removes, written by the same commit.
+    let loaded = catalog
+        .load_table(&TableIdent::from_strs(["silver", short_name(table)?])?)
+        .await?;
+    let durable = loaded
+        .metadata()
+        .properties()
+        .iter()
+        .filter(|(key, _)| key.starts_with("foundation.ingest-batch-objects."))
+        .map(|(_, value)| value.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(durable, [inputs[0].as_str()]);
     let scanned = scan_snapshot_rows(table, &LocalFiles, &snapshot).await?;
     scanned.ensure_complete()?;
     assert_eq!(scanned.rows.len(), 2);

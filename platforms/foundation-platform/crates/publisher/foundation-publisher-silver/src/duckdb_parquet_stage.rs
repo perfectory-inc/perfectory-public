@@ -51,6 +51,10 @@ pub const DISK_SHARE: (u64, u64) = (1, 3);
 /// 매각공고 object (2026-11-26 21:35Z) that one thread reads at that limit (root ADR-0616 §3-1).
 pub const MEMORY_PER_THREAD: u64 = 1_000_000_000;
 
+/// About how many bytes one staged file holds: a load's rows past it go to more files (the commit
+/// reads a file whole into memory to upload it, root ADR-0599 §4).
+pub const STAGED_FILE_BYTES: u64 = 256 * 1024 * 1024;
+
 /// Opens a `DuckDB` — the file `database`, or in memory — spilling into `spill` when given.
 ///
 /// `memory_limit` is [`MEMORY_SHARE`] of `process_memory::available_bytes`, taken when the
@@ -923,18 +927,17 @@ fn duckdb_type(logical_type: &str) -> Option<&str> {
     })
 }
 
-/// A test's table `name` with exactly the columns of `contract`, each of its type, filled by
-/// `rows` (a query naming any of them; every other column is NULL): a stand-in for the lakehouse
-/// table, whose shape a lane's SQL must not assume beyond its contract.
+/// An empty table `name` in the stage with exactly the columns of `contract`, each of its type.
+///
+/// The shape a load holds a lakehouse table's rows in (`silver_load_pass`), and a test's stand-in
+/// for the table, whose shape a lane's SQL must not assume beyond its contract.
 ///
 /// # Errors
 /// A column of a type `DuckDB` has no reader for here, or a `DuckDB` failure.
-#[cfg(test)]
-pub(crate) fn contract_table(
+pub fn create_contract_table(
     connection: &Connection,
     contract: &LakehouseTableContract,
     name: &str,
-    rows: &str,
 ) -> anyhow::Result<()> {
     let columns = contract
         .columns
@@ -946,9 +949,26 @@ pub(crate) fn contract_table(
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE {name} ({}); INSERT INTO {name} BY NAME {rows};",
+        "CREATE OR REPLACE TABLE {name} ({})",
         columns.join(", ")
     ))?;
+    Ok(())
+}
+
+/// [`create_contract_table`] filled by `rows` (a query naming any of its columns; every other
+/// column is NULL).
+///
+/// # Errors
+/// As [`create_contract_table`].
+#[cfg(test)]
+pub(crate) fn contract_table(
+    connection: &Connection,
+    contract: &LakehouseTableContract,
+    name: &str,
+    rows: &str,
+) -> anyhow::Result<()> {
+    create_contract_table(connection, contract, name)?;
+    connection.execute_batch(&format!("INSERT INTO {name} BY NAME {rows};"))?;
     Ok(())
 }
 

@@ -30,7 +30,9 @@ use serde_json::{json, Value};
 
 use super::history_gate::identity_under_derivation;
 use crate::{
-    duckdb_parquet_stage::{read_catalog_config, sql_path, DuckDbParquetStage, LakehouseRead},
+    duckdb_parquet_stage::{
+        read_catalog_config, sql_path, DuckDbParquetStage, LakehouseRead, STAGED_FILE_BYTES,
+    },
     release_compare_stage::check_release,
 };
 
@@ -38,8 +40,6 @@ use crate::{
 pub const TABLE: &str = "silver.building_register_floors";
 /// The run summary's schema (unchanged from the Spark load).
 const RUN_SUMMARY_SCHEMA: &str = "foundation-platform.spark_run_summary.v1";
-/// The commit reads a staged file whole into memory: a bucket's rows are split at about this.
-const STAGED_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// What one load did.
 #[derive(Clone, Debug, Eq, PartialEq)]

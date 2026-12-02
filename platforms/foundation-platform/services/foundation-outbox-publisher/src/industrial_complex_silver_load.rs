@@ -18,10 +18,10 @@
 //! 3. `load-industrial-complex-silver` stages the export in `DuckDB`
 //!    (`foundation_publisher_silver::industrial_complex_silver_stage`) and appends the complexes that
 //!    are new or changed, in one commit that records every input object the table did not record
-//!    yet, even when no complex changed. An input an earlier load recorded (the profile workbook
-//!    stays the same for months) stays recorded there: a batch is appended whole or not at all, and
-//!    one that named it again was refused (2026-11-22, the first run of this load). The next plan
-//!    reads the record of every commit.
+//!    yet, even when no complex changed: the export is one unit of a one-pass load
+//!    (`silver_load_lane::TablePass`, root ADR-0631). An input an earlier load recorded (the profile
+//!    workbook stays the same for months) stays recorded there. The next plan reads the record of
+//!    every commit.
 //!
 //! The whole input is one workbook of 1,442 complexes and four answers of a few megabytes and one
 //! 98 MB boundary archive: one pass, no regional split (the declared exception: kilobytes of rows).
@@ -35,12 +35,10 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use foundation_outbox::object_storage::R2ObjectStorageConfig;
 use foundation_outbox::R2ObjectStorage;
-use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, TableField, TableShape,
-};
+use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{read_catalog_config, DuckDbParquetStage, LakehouseRead},
-    industrial_complex_silver_stage::{stage_export, TABLE},
+    industrial_complex_silver_stage::{stage_export, CHANGED_ROWS, TABLE},
 };
 use lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES;
 use lakehouse_infrastructure::IcebergRestCatalog;
@@ -48,6 +46,7 @@ use serde_json::{json, Value};
 
 use crate::bronze_ledger_objects::{ledger_from_env, objects_of, LedgerObject};
 use crate::public_data_control_support::{required_env_value, write_json_file};
+use crate::silver_load_lane::{locked, TablePass};
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_SILVER";
 const PLAN_SCHEMA: &str = "foundation-platform.industrial_complex_silver_inputs.v1";
@@ -257,41 +256,6 @@ pub(crate) fn planned_keys(plan: &Value) -> anyhow::Result<Vec<String>> {
     Ok(keys.into_iter().collect())
 }
 
-/// The planned inputs `recorded` does not hold, in plan order: what this load's commit records.
-///
-/// The export is built from every planned input, but an input an earlier commit recorded is not
-/// recorded again. The commit's batch is appended whole or not at all, so naming the profile
-/// workbook a second time refused the whole load; and the union of every commit's record, which the
-/// next plan reads, names it already.
-pub(crate) fn unrecorded_inputs(planned: &[String], recorded: &BTreeSet<String>) -> Vec<String> {
-    planned
-        .iter()
-        .filter(|key| !recorded.contains(*key))
-        .cloned()
-        .collect()
-}
-
-/// The table's shape as its contract numbers it: what a dry run stages with, having no writer to
-/// ask the live schema of.
-fn contract_shape() -> anyhow::Result<TableShape> {
-    Ok(TableShape {
-        location: String::new(),
-        fields: SILVER_INDUSTRIAL_COMPLEXES
-            .columns
-            .iter()
-            .enumerate()
-            .map(|(index, column)| {
-                Ok(TableField {
-                    id: i32::try_from(index + 1)?,
-                    name: column.name.to_owned(),
-                    required: column.required,
-                    element_id: None,
-                })
-            })
-            .collect::<anyhow::Result<_>>()?,
-    })
-}
-
 /// `load-industrial-complex-silver`: stages `..._EXPORT_PATH` and, with `..._LIVE_WRITE=1`, appends
 /// what changed, recording every input of `..._WORK_DIR/plan.json`. Without it nothing is committed:
 /// every row of the export is written to `verdict-rows.parquet` in the work directory, for the
@@ -314,30 +278,18 @@ pub(crate) async fn load() -> anyhow::Result<()> {
     } else {
         None
     };
-    let shape = match &committer {
-        Some(committer) => committer.table_shape(TABLE).await?,
-        None => contract_shape()?,
-    };
     let catalog = IcebergRestCatalog::new(read_catalog_config()?)?;
-    let head = catalog
-        .load_main_snapshot_history(TABLE)
-        .await?
-        .with_context(|| format!("{TABLE} does not exist"))?
-        .first()
-        .map(|snapshot| snapshot.snapshot_id);
     let read = LakehouseRead::from_env()?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(&work, &read)?);
+    let mut pass = TablePass::open(&catalog, &stage, &SILVER_INDUSTRIAL_COMPLEXES, true).await?;
+    let head = pass.head();
     let staged = {
-        let stage = stage
-            .lock()
-            .map_err(|_| anyhow::anyhow!("an earlier step of the load panicked"))?;
+        let stage = locked(&stage)?;
         let staged = stage_export(
             &stage,
-            &shape,
             &SILVER_INDUSTRIAL_COMPLEXES,
             &export,
-            head,
-            "industrial-complexes",
+            pass.current(),
         )?;
         if committer.is_none() {
             let target = work.join("verdict-rows.parquet");
@@ -358,33 +310,10 @@ pub(crate) async fn load() -> anyhow::Result<()> {
         }
         staged
     };
+    pass.add(&stage, &batch, Some(CHANGED_ROWS))?;
     let appended = match &committer {
         None => false,
-        Some(committer) => {
-            let already_ingested = catalog
-                .load_ingested_batch_objects(TABLE)
-                .await?
-                .with_context(|| format!("{TABLE} does not exist"))?;
-            let unrecorded = unrecorded_inputs(&batch, &already_ingested);
-            if unrecorded.is_empty() {
-                false
-            } else {
-                let outcome = committer
-                    .append_at_head(
-                        DataAppend {
-                            table_name: TABLE,
-                            contract: &SILVER_INDUSTRIAL_COMPLEXES,
-                            files: staged.file.as_slice(),
-                            batch: &unrecorded,
-                            already_ingested: &already_ingested,
-                            summary: BTreeMap::new(),
-                        },
-                        head,
-                    )
-                    .await?;
-                matches!(outcome, AppendOutcome::Appended { .. })
-            }
-        }
+        Some(committer) => pass.commit(committer, &stage, None).await?.appended,
     };
     drop(stage);
     let status = match (live, appended) {

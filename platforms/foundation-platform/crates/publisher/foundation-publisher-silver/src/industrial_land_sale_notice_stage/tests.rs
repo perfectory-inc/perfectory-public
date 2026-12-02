@@ -6,15 +6,15 @@
 use std::io::Write as _;
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_data_commit::{TableField, TableShape};
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use serde_json::Value;
 
 use super::{
     detail_source_slugs, planned_objects, stage_object, PlannedObject, ATTACHMENT_TABLE,
-    FETCH_ATTEMPT_TABLE, PLAN_SCHEMA,
+    PLAN_SCHEMA,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
+use crate::silver_load_pass::PassRows;
 
 const OBJECT: &str = include_str!("fixtures/object.jsonl");
 const KEY: &str = "bronze/source=industrylandorkr__industrial_land_sale_notice_detail/industrial-land-sale-notice-detail-000--sha256-0000000000000000000000000000000000000000000000000000000000000000.gz";
@@ -24,25 +24,6 @@ fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
         .iter()
         .find(|contract| contract.table_name == table)
         .with_context(|| format!("the {table} contract"))
-}
-
-fn shape(table: &str) -> anyhow::Result<TableShape> {
-    Ok(TableShape {
-        location: String::new(),
-        fields: contract(table)?
-            .columns
-            .iter()
-            .enumerate()
-            .map(|(index, column)| {
-                Ok(TableField {
-                    id: i32::try_from(index + 1)?,
-                    name: column.name.to_owned(),
-                    required: column.required,
-                    element_id: None,
-                })
-            })
-            .collect::<anyhow::Result<_>>()?,
-    })
 }
 
 fn object(directory: &std::path::Path, lines: &str) -> anyhow::Result<PlannedObject> {
@@ -72,19 +53,18 @@ fn rows(stage: &DuckDbParquetStage, query: &str) -> anyhow::Result<Vec<String>> 
 fn every_source_s_line_stages_its_read_and_its_stored_files() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(root.path())?;
+    let pass = PassRows::open(&stage, contract(ATTACHMENT_TABLE)?, None)?;
     let staged = stage_object(
         &stage,
-        (&shape(FETCH_ATTEMPT_TABLE)?, &shape(ATTACHMENT_TABLE)?),
         contract(ATTACHMENT_TABLE)?,
         &object(root.path(), OBJECT)?,
-        None,
+        pass.current(),
         chrono::DateTime::from_timestamp(4_070_908_800, 0).context("an instant")?,
     )?;
     assert_eq!(
         (staged.reads, staged.attachments, staged.changed_attachments),
         (4, 3, 3)
     );
-    assert!(staged.reads_file.is_some() && staged.attachments_file.is_some());
     assert_eq!(
         rows(
             &stage,
@@ -127,6 +107,7 @@ fn every_source_s_line_stages_its_read_and_its_stored_files() -> anyhow::Result<
 fn a_line_the_collector_does_not_write_is_refused() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(root.path())?;
+    let pass = PassRows::open(&stage, contract(ATTACHMENT_TABLE)?, None)?;
     for refused in [
         r#"{"notice_source":"ilis","list_fingerprint":"f","requested_at_utc":"2099-01-02T00:00:00Z"}"#,
         r#"{"notice_source":"ilis","notice_id":"1","list_fingerprint":"f","requested_at_utc":"2099-01-02T00:00:00Z","attachments":{"a":1}}"#,
@@ -134,10 +115,9 @@ fn a_line_the_collector_does_not_write_is_refused() -> anyhow::Result<()> {
     ] {
         let staged = stage_object(
             &stage,
-            (&shape(FETCH_ATTEMPT_TABLE)?, &shape(ATTACHMENT_TABLE)?),
             contract(ATTACHMENT_TABLE)?,
             &object(root.path(), refused)?,
-            None,
+            pass.current(),
             chrono::Utc::now(),
         );
         assert!(staged.is_err(), "{refused}");

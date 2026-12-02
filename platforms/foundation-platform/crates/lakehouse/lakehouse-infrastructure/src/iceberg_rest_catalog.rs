@@ -744,6 +744,10 @@ impl IcebergRestCatalog {
             let Some(snapshot) = key.strip_prefix(INGEST_OBJECTS_PROPERTY_PREFIX) else {
                 continue;
             };
+            // A copy named by its batch token (root ADR-0631): a live one is read from the summaries.
+            if snapshot.len() == 64 && snapshot.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                continue;
+            }
             let snapshot: i64 = snapshot.parse().map_err(|_| {
                 LakehouseError::Upstream(format!(
                     "{table_name} property {key} does not name a snapshot"
