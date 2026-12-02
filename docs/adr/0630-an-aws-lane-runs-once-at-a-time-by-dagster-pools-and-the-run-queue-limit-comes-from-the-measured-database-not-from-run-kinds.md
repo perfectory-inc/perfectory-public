@@ -1,6 +1,6 @@
 # ADR 0630: AWS 의 레인은 한 번에 run 하나만 돈다(Dagster 풀) — 줄의 한도는 잰 데이터베이스에서 나오고, run 종류별 한도는 없다
 
-- Status: Accepted (코디네이터 2026-12-02 W120: 계획 수락, Q1 "(a), 단 끊긴 run 이 하루 일을 다시 하면 (b)" → (b), Q2 "dev 레일을 제 인스턴스로")
+- Status: Accepted (코디네이터 2026-12-02 W120: 계획 수락, Q1 "(a), 단 끊긴 run 이 하루 일을 다시 하면 (b)" → (b); Q2 dev 레일의 이전은 보류: 사장이 늘 켠 dev 레일을 없애고 그 카나리를 CI 의 임시 환경에서 돌릴지 정하는 중이다, prod 데이터베이스는 어느 쪽이든 dev 레일의 짐 없이 잰다)
 - Date: 2026-12-02
 - 고치는 곳: [ADR-0616](./0616-data-jobs-run-as-dagster-assets-on-aws-ecs-and-the-host-job-layer-is-not-ported.md) §5
   (풀은 쿼터가 있거나 겹치면 안 되는 수집기에만 → 모든 레인에 칸 1; Gold 의 커밋 충돌에 풀을 두지 않는다 → 레인의 두 run 은 겹치지 않는다;
@@ -83,6 +83,10 @@ SIGKILL 까지 간다. 그래서 상태를 R2 에 올리는 `collect()` 의 `fin
   태스크는 길이 아니다: Dagster 가 모르는 run 은 어떤 풀도 막지 못한다.
 - 지킴이: 시험이 AWS 정의를 Dagster 자신의 줄(`QueuedRunCoordinatorDaemon` 의 dequeue)에 넣어, 같은 레인의 두 run(센서의 run 과 레인
   job 의 run, 자산 그래프의 run)이 겹치지 않고 다른 레인의 run 은 그 옆으로 나감을 보인다. 막는 사고: 위의 두 중복 run.
+- 상류의 틈 하나: Dagster 1.13.27(과 upstream master)은 처음 보는 풀을 그 dequeue 패스에서 만들고(`default_limit`) 다음 패스부터 센다
+  (`GlobalOpConcurrencyLimitsCounter`: 풀 목록을 만들기 전에 읽는다). 레인의 첫 run 이 줄에 든 그 패스에 같은 레인의 run 이 하나 더
+  있으면 둘 다 나간다. 센서는 줄에 있는 run 도 진행 중으로 보아 둘째를 내지 않으므로, 그 창은 배포 뒤 레인마다 처음 한 번, 사람이 같은
+  몇 초 안에 둘째를 낼 때뿐이다. 시험이 그 상류 동작을 고정한다: 바뀌면 이 줄을 다시 읽는다.
 
 ### 3. run 종류별 한도는 없다 — 총 한도는 데이터베이스에서
 
@@ -90,7 +94,8 @@ SIGKILL 까지 간다. 그래서 상태를 R2 에 올리는 `collect()` 의 `fin
   레인의 둘째 run 이 같은 종류의 다른 레인 자리를 쓴다.
 - `max_concurrent_runs` = ⌊(`max_connections` − 예약 연결 − 서비스의 잰 최고) ÷ run 하나의 연결 상한⌋. 넷 다 계약 값이다
   (`config/aws-platform.contract.json`): `max_connections` 는 파라미터 그룹으로 정한 값, 예약은 RDS 의 superuser 몫, 서비스의 최고는
-  run 없는 때의 1분 최대, run 하나의 상한은 선언된 12(일꾼 2 + sqlx 10; 잰 최고 8 × 1.5 와 같다).
+  run 없는 때의 1분 최대(29)에서 dev 레일이 늘 쥔 몫(11-27 의 두 계단, 약 22)을 뺀 7, run 하나의 상한은 선언된 12(일꾼 2 + sqlx 10;
+  잰 최고 8 × 1.5 와 같다).
 - 시험이 `dagster.yaml` 의 수를 그 계산과 같게, 그리고 **레인 수 ≤ `max_concurrent_runs`** 를 지킨다: 모든 레인이 한꺼번에 돌 수 있고,
   줄은 레인의 둘째 run 만 쥔다. 레인을 더하는 PR 이 그 식을 넘기면 시험이 거부한다: 그때 그 PR 이 잰 것으로 다음 단계를 고른다
   (큰 등급, 연결 풀러(RDS Proxy 또는 PgBouncer), 또는 적재가 원장 연결을 덜 쓰게).
@@ -101,8 +106,8 @@ SIGKILL 까지 간다. 그래서 상태를 R2 에 올리는 `collect()` 의 `fin
   (약 1.2 GiB, 스왑 포함) × 1.5 와 CPU 16 % 를 담는 가장 작은 등급. small(2 GiB)은 연결 식에서 레인 16 개를 담지 못한다.
 - `max_connections` 은 플랫폼 인스턴스의 파라미터 그룹에 정한다(카탈로그 prod 인스턴스와 같은 방식, `infra/aws-lakekeeper/database.tf`):
   연결 경보의 몫이 수가 된다.
-- dev Lakekeeper 레일은 제 인스턴스로 옮긴다(W109 스택, `lakekeeper-dev.contract.json` `databases.instance`): prod 의 저장소와 dev 를
-  나눈다. 연결을 세는 식에서 그 몫(약 24)이 빠진다.
+- 크기는 dev Lakekeeper 레일의 짐 없이 정한다(코디네이터 2026-12-02): 레일의 자리는 사장이 정하는 중이다(Status). 레일이 공유
+  인스턴스에 남는 동안 그 약 23 연결은 연결 경보(80 %)가 본다.
 - 원장과 Dagster 저장소를 나누지 않는다: 원장의 몫은 run 당 3-8 연결로, 한계가 아니었다. 풀러도 아직 두지 않는다: 연결은 한계가 아니었다.
 
 ### 5. 데몬은 0.5 vCPU
@@ -125,8 +130,8 @@ SIGKILL 까지 간다. 그래서 상태를 R2 에 올리는 `collect()` 의 `fin
 ## Consequences
 
 - 월 비용(서울, 2026-12-02 AWS Price List): RDS db.t4g.micro 0.025 → db.t4g.medium 0.102 USD/h 로 +56.21, 지금 내는 초과 CPU 크레딧
-  (시간당 약 7.5 크레딧 × 0.075 USD/vCPU-h) −6.84, 데몬 0.25 → 0.5 vCPU·0.5 → 1 GB 로 +8.29(Fargate ARM 0.03725·0.00409),
-  dev 레일의 제 인스턴스(db.t4g.micro + gp3 20 GB) +20.87. 합 약 +78.5 USD/월. 보고만 한다(출시 전).
+  (시간당 약 7.5 크레딧 × 0.075 USD/vCPU-h) −6.84, 데몬 0.25 → 0.5 vCPU·0.5 → 1 GB 로 +8.29(Fargate ARM 0.03725·0.00409).
+  합 약 +57.7 USD/월. 보고만 한다(출시 전).
 - 레인이 늘어 시험이 한도를 넘기면 그 PR 이 다음 단계를 정한다(3).
 - 손으로 레인을 시작하려면 Dagster 에서 레인의 job 을 시작한다. 자산 그래프의 "Materialize" 로 낸 run 은 레인의 역할이 없어
   첫 비밀 읽기에서 실패한다(풀은 그래도 걸린다).
