@@ -604,6 +604,8 @@ class TheLaneAsDeclared(unittest.TestCase):
         dockerfile = (collect_lane.PLATFORM_ROOT / "orchestration" / "dagster" / "Dockerfile.aws").read_text("utf-8")
         copied = [source for line in dockerfile.replace("\\\n", " ").splitlines()
                   if line.startswith("COPY ") and "--from=" not in line for source in line.split()[1:-1]]
+        for source in copied:  # W121: a literal "\n" in a COPY list failed only in the image build
+            self.assertTrue((collect_lane.PLATFORM_ROOT / source).exists(), f"Dockerfile.aws copies no {source}")
         for job_id, declared in LANES.items():
             for name, relative in declared.get("platform_files", {}).items():
                 self.assertTrue((collect_lane.PLATFORM_ROOT / relative).is_file(), f"{job_id} {name}")
