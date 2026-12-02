@@ -1,14 +1,16 @@
 //! `load-data-go-kr-onbid-silver`: the Silver half of 차세대 온비드 public sale (root ADR-0280, ADR-0340).
 //!
 //! `onbid-silver-load.sh` runs it after `plan-silver-load-objects` fetched, per table, the Bronze
-//! objects its commits do not record. For each object, oldest first, `DuckDB` inside the publisher
-//! builds its rows (`foundation_publisher_silver::onbid_silver_stage`) and the publisher appends them,
-//! in one Iceberg commit that records the object even when it holds no row (root ADR-0559,
-//! ADR-0560): an item list's changed conditions, placed on the served parcels
+//! objects its commits do not record; the run's objects are one pass (root ADR-0631). For each
+//! object, oldest first, `DuckDB` inside the publisher builds its rows
+//! (`foundation_publisher_silver::onbid_silver_stage`), compared with the table's rows the pass shows
+//! it (the head its table's pass opened on and the rows the objects before it added), and adds them
+//! to its table's pass: an item list's changed conditions, placed on the served parcels
 //! (`place_identity_stage`, the code first, then the address), and the removal markers of a complete
-//! pass; a compared table's changed keys; every bid result and media row. It was the Spark job
-//! `data_go_kr_onbid.py`. The last stdout line is `data-go-kr-onbid-summary-json {json}`, the one the
-//! Spark job printed.
+//! list; a compared table's changed keys; every bid result and media row. Then each table commits
+//! once (`silver_load_lane::TablePass`), recording every object of the pass even when it holds no
+//! row (root ADR-0559, ADR-0560). It was the Spark job `data_go_kr_onbid.py`. The last stdout line
+//! is `data-go-kr-onbid-summary-json {json}`, the one the Spark job printed.
 
 use std::{
     path::PathBuf,
@@ -17,14 +19,12 @@ use std::{
 };
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile, TableShape,
-};
+use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     onbid_silver_stage::{
-        compared_changes, item_changes, plan_dirs, planned_objects, read_object, write,
-        OnbidSource, PlannedObject, Role, ROLES,
+        compared_changes, item_changes, plan_dirs, planned_objects, read_object, OnbidSource,
+        PlannedObject, Role,
     },
     place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
@@ -37,6 +37,7 @@ use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::{json, Value};
 
 use crate::public_data_control_support::required_env_value;
+use crate::silver_load_lane::TablePass;
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_ONBID_PLAN_ROOT";
 pub(crate) const PARCEL_SOURCE: &str =
@@ -75,35 +76,6 @@ pub(crate) fn locked(
         .map_err(|_| anyhow::anyhow!("an earlier step of the load panicked"))
 }
 
-/// Appends one object's file (or none) to `table` on `expected_head`, recording the object.
-pub(crate) async fn append(
-    committer: &LakehouseDataCommitter,
-    catalog: &IcebergRestCatalog,
-    table: &str,
-    file: Option<&StagedFile>,
-    object_key: &str,
-    expected_head: Option<i64>,
-) -> anyhow::Result<bool> {
-    let already_ingested = catalog
-        .load_ingested_batch_objects(table)
-        .await?
-        .with_context(|| format!("{table} does not exist"))?;
-    let outcome = committer
-        .append_at_head(
-            DataAppend {
-                table_name: table,
-                contract: contract(table)?,
-                files: file.map_or(&[][..], std::slice::from_ref),
-                batch: &[object_key.to_owned()],
-                already_ingested: &already_ingested,
-                summary: std::collections::BTreeMap::new(),
-            },
-            expected_head,
-        )
-        .await?;
-    Ok(matches!(outcome, AppendOutcome::Appended { .. }))
-}
-
 /// `place_rows` of the rows `onbid_rows` holds now: their source PNU and the item name (the address
 /// the provider writes first), numbered.
 fn into_place_rows(stage: &DuckDbParquetStage, keep: bool) -> anyhow::Result<()> {
@@ -116,26 +88,37 @@ fn into_place_rows(stage: &DuckDbParquetStage, keep: bool) -> anyhow::Result<()>
     Ok(())
 }
 
+/// The run's pass of each role's table (root ADR-0631), opened by the first object of the role.
+type Passes = std::collections::BTreeMap<Role, TablePass>;
+
 struct Run {
     source: OnbidSource,
     committer: LakehouseDataCommitter,
     catalog: IcebergRestCatalog,
-    shapes: std::collections::BTreeMap<Role, TableShape>,
     ingested_at: chrono::DateTime<chrono::Utc>,
 }
 
 impl Run {
-    /// Loads one object and appends it; the summary line of it.
+    /// Adds one object's rows to its table's pass, opened by the role's first object (a bid result
+    /// or media table keeps every row, so its pass compares nothing and reads no head); the summary
+    /// line of it.
     async fn load(
         &self,
         stage: &Mutex<DuckDbParquetStage>,
         object: &PlannedObject,
+        passes: &mut Passes,
     ) -> anyhow::Result<Value> {
         let started = Instant::now();
-        let table = object.role.table();
-        let table_contract = contract(table)?;
-        let expected_head = head(&self.catalog, table).await?;
-        let (mut line, file) = {
+        let table_contract = contract(object.role.table())?;
+        let pass = match passes.entry(object.role) {
+            std::collections::btree_map::Entry::Occupied(open) => open.into_mut(),
+            std::collections::btree_map::Entry::Vacant(absent) => {
+                let compared = object.role == Role::ItemList || object.role.compared();
+                absent
+                    .insert(TablePass::open(&self.catalog, stage, table_contract, compared).await?)
+            }
+        };
+        let (mut line, staged) = {
             let stage = &*locked(stage)?;
             let read = read_object(
                 stage,
@@ -163,7 +146,7 @@ impl Run {
                     let changes = item_changes(
                         stage,
                         table_contract,
-                        expected_head,
+                        pass.current(),
                         object,
                         read.complete,
                         self.ingested_at,
@@ -181,31 +164,20 @@ impl Run {
                 }
                 role if role.compared() => {
                     line["changes"] =
-                        json!(compared_changes(stage, table_contract, expected_head)?);
+                        json!(compared_changes(stage, table_contract, pass.current())?);
                     "onbid_changed"
                 }
                 _ => "onbid_rows",
             };
-            let shape = self
-                .shapes
-                .get(&object.role)
-                .with_context(|| format!("no shape of {table}"))?;
-            (
-                line,
-                write(stage, shape, table, staged, &object.object_key)?,
-            )
+            (line, staged)
         };
-        line["appended"] = json!(
-            append(
-                &self.committer,
-                &self.catalog,
-                table,
-                file.as_ref(),
-                &object.object_key,
-                expected_head,
-            )
-            .await?
-        );
+        // Recorded with the pass even when it holds no row; an object the table records already
+        // is not taken, its rows are at the head.
+        line["appended"] = json!(pass.add(
+            stage,
+            std::slice::from_ref(&object.object_key),
+            Some(staged)
+        )?);
         line["seconds"] = json!(seconds(started));
         Ok(line)
     }
@@ -219,10 +191,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let objects = planned_objects(&plan_dirs(&plan_root)?, &source)?;
     let budget = Duration::from_secs(source.run_time_budget_seconds()?);
     let committer = LakehouseDataCommitter::from_env().await?;
-    let mut shapes = std::collections::BTreeMap::new();
-    for role in ROLES {
-        shapes.insert(role, committer.table_shape(role.table()).await?);
-    }
     let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(
         &plan_root,
@@ -244,7 +212,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         source,
         committer,
         catalog,
-        shapes,
         ingested_at,
     };
     if objects.iter().any(|object| object.role == Role::ItemList) {
@@ -284,15 +251,21 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             "parcels": pins.parcels, "titles": pins.titles, "served": pins.served_snapshot_id,
         });
     }
+    let mut passes = Passes::new();
     let mut loaded = Vec::with_capacity(objects.len());
     let mut deferred = 0_u64;
     for object in &objects {
         if started.elapsed() >= budget {
-            // Not started before the run's time budget: unrecorded, so the next run's plan owes it.
+            // Not started before the run's time budget: not in the pass, so unrecorded, and the
+            // next run's plan owes it.
             deferred += 1;
             continue;
         }
-        loaded.push(run.load(&stage, object).await?);
+        loaded.push(run.load(&stage, object, &mut passes).await?);
+    }
+    // Each table's one commit of the pass; each role's plan is decided from its own table.
+    for pass in passes.into_values() {
+        pass.commit(&run.committer, &stage, None).await?;
     }
     drop(stage);
     summary["objects"] = Value::Array(loaded);

@@ -2,34 +2,40 @@
 //!
 //! The documents are root ADR-0280, ADR-0540 and ADR-0575's.
 //!
-//! `court-auction-silver-load.sh` runs it over the plan directories of its tables. For each object,
-//! oldest first, `DuckDB` inside the publisher builds the rows of every table its document writes
-//! (`foundation_publisher_silver::courtauction_silver_stage`) and the publisher appends them, table by
-//! table in the document's order, each in one Iceberg commit that records the object even when it
-//! holds no row (root ADR-0560): a newest-per-key table's changed keys, a read record's every row.
-//! Then, on the two search tables, it follows the 법정동 code changes since each one's last follow
-//! (root ADR-0329 §3, ADR-0416), committed under a follow record. These were `courtauction_go_kr.py`'s.
-//! The last stdout line is `courtauction-go-kr-duckdb-summary-json {json}`.
+//! `court-auction-silver-load.sh` runs it over the plan directories of its tables; the run's objects
+//! are one pass (root ADR-0631). For each object, oldest first, `DuckDB` inside the publisher builds
+//! the rows of every table its document writes (`foundation_publisher_silver::courtauction_silver_stage`),
+//! each compared with the table's rows the pass shows it (the head the table's pass opened on and the
+//! rows the objects before it added), and adds them to the table's pass: a newest-per-key table's
+//! changed keys, a read record's every row. Then, on the two search tables, the pass follows the
+//! 법정동 code changes since each one's last follow (root ADR-0329 §3, ADR-0416) under a follow
+//! record. Last, each table commits once (`silver_load_lane::TablePass`), in the stage's
+//! `commit_order`, recording every object of the pass even when it holds no row (root ADR-0560).
+//! These were `courtauction_go_kr.py`'s. The last stdout line is
+//! `courtauction-go-kr-duckdb-summary-json {json}`.
 //!
 //! Before it, one Dagster Pipes `report_asset_check` line per table it appended to and result check
 //! (orchestration/dagster/load_checks.py; the op that ran the unit logs them): every object's rows
 //! were committed whole (`silver_load_rows`), repeat no key of the table's unique gate
 //! (`silver_load_key_unique`), and miss no required column (`silver_load_required_present`).
 
-use std::{collections::BTreeMap, path::PathBuf, sync::Mutex, time::Instant};
+use std::{
+    collections::{btree_map::Entry, BTreeMap},
+    path::PathBuf,
+    sync::Mutex,
+    time::Instant,
+};
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile,
-};
+use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     courtauction_silver_stage::{
-        appended, appended_search, follow_search, place_search, planned_objects, read_object,
-        search_complete, CourtAuctionSource, Keep, PlannedObject, Role,
+        appended, appended_search, commit_order, follow_search, place_search, planned_objects,
+        read_object, search_complete, CourtAuctionSource, Keep, PlannedObject, Role,
     },
     data_go_kr_file_data_stage::{follow_record, last_followed, PlaceInputs},
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
-    onbid_silver_stage::{plan_dirs, write},
+    onbid_silver_stage::plan_dirs,
     place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
     silver_changes::{result_checks, ResultChecks},
@@ -37,8 +43,9 @@ use foundation_publisher_silver::{
 use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::{json, Value};
 
-use crate::onbid_silver_load::{contract, head, locked, served_snapshot_id};
+use crate::onbid_silver_load::{contract, locked, served_snapshot_id};
 use crate::public_data_control_support::required_env_value;
+use crate::silver_load_lane::TablePass;
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_COURT_AUCTION_PLAN_ROOT";
 
@@ -47,19 +54,51 @@ const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_COURT_AUCTION_PLAN_ROOT";
 pub(crate) struct TableChecks {
     objects: u64,
     rows: u64,
-    /// Objects whose commit added another count of records than the rows staged for it.
+    /// Objects whose commit added another count of records than the rows staged for them: an
+    /// object committed alone, or every unit of a pass whose one commit did.
     uncommitted: Vec<String>,
     duplicate_keys: u64,
     missing_required: u64,
+    /// The units the table's pass took, and the rows they staged: what its one commit must add.
+    passed: Vec<String>,
+    passed_rows: u64,
 }
 
 impl TableChecks {
+    /// One object committed alone: its checks and the records its commit added.
     pub(crate) fn add(&mut self, object: &str, checks: ResultChecks, added: u64) {
-        self.objects += 1;
-        self.rows += checks.rows;
+        self.count(checks);
         if added != checks.rows {
             self.uncommitted.push(object.to_owned());
         }
+    }
+
+    /// One unit of a pass: its checks, and whether the pass took it (a unit the table records
+    /// already is not taken: its rows are at the head).
+    fn staged(&mut self, unit: &str, checks: ResultChecks, taken: bool) {
+        self.count(checks);
+        if taken {
+            self.passed.push(unit.to_owned());
+            self.passed_rows += checks.rows;
+        }
+    }
+
+    /// The pass's one commit added `rows`: unless they are the rows its units staged, every unit
+    /// of the pass is named.
+    fn committed(&mut self, rows: u64) {
+        if rows != self.passed_rows {
+            self.uncommitted.append(&mut self.passed);
+        }
+    }
+
+    /// Whether the table's pass took a unit of this run.
+    const fn took_any(&self) -> bool {
+        !self.passed.is_empty()
+    }
+
+    const fn count(&mut self, checks: ResultChecks) {
+        self.objects += 1;
+        self.rows += checks.rows;
         self.duplicate_keys += checks.duplicate_keys;
         self.missing_required += checks.missing_required;
     }
@@ -105,6 +144,9 @@ fn seconds(started: Instant) -> f64 {
     (started.elapsed().as_secs_f64() * 10.0).round() / 10.0
 }
 
+/// The run's pass of each table it writes (root ADR-0631), opened by the first unit that writes it.
+type Passes = BTreeMap<&'static str, TablePass>;
+
 struct Run {
     source: CourtAuctionSource,
     /// The place-identity inputs' pins, read once a run.
@@ -115,11 +157,38 @@ struct Run {
 }
 
 impl Run {
-    /// Loads one object into each table its document writes; the summary line of it.
+    /// `table`'s pass, opened by the first unit that writes it. A table is born on its first
+    /// commit (root ADR-0564 §1): the deploy's lakehouse migration leaves an absent table to the
+    /// load that makes it, as the Spark job made it. A read record keeps every row, so its pass
+    /// compares nothing and reads no head.
+    async fn pass<'p>(
+        &self,
+        passes: &'p mut Passes,
+        stage: &Mutex<DuckDbParquetStage>,
+        table: &'static str,
+        keep: Keep,
+    ) -> anyhow::Result<&'p mut TablePass> {
+        Ok(match passes.entry(table) {
+            Entry::Occupied(open) => open.into_mut(),
+            Entry::Vacant(absent) => {
+                let table_contract = contract(table)?;
+                self.committer
+                    .create_table_if_absent(table_contract)
+                    .await?;
+                absent.insert(
+                    TablePass::open(&self.catalog, stage, table_contract, keep != Keep::Every)
+                        .await?,
+                )
+            }
+        })
+    }
+
+    /// Adds one object's rows to the pass of each table its document writes; the summary line of it.
     async fn load(
         &self,
         stage: &Mutex<DuckDbParquetStage>,
         object: &PlannedObject,
+        passes: &mut Passes,
         checks: &mut BTreeMap<&'static str, TableChecks>,
     ) -> anyhow::Result<Value> {
         let started = Instant::now();
@@ -148,21 +217,14 @@ impl Run {
         let mut tables = serde_json::Map::new();
         for table in &staged {
             let table_contract = contract(table.table)?;
-            // A table is born on its first commit (root ADR-0564 §1): the deploy's lakehouse
-            // migration leaves an absent table to the load that makes it, as the Spark job made it.
-            self.committer
-                .create_table_if_absent(table_contract)
-                .await?;
-            let shape = self.committer.table_shape(table.table).await?;
-            // Pinned before the compare, so the commit refuses a head that moved since.
-            let expected_head = head(&self.catalog, table.table).await?;
-            let (file, rows, result) = {
+            let pass = self.pass(passes, stage, table.table, table.keep).await?;
+            let (rows_table, rows, result) = {
                 let stage = &*locked(stage)?;
                 let (rows_table, rows) = if table.keep == Keep::Removals {
                     let (out, rows, _) = appended_search(
                         stage,
                         table_contract,
-                        expected_head,
+                        pass.current(),
                         table,
                         object,
                         complete,
@@ -170,29 +232,24 @@ impl Run {
                     )?;
                     (out, rows)
                 } else {
-                    appended(stage, table_contract, expected_head, table)?
+                    appended(stage, table_contract, pass.current(), table)?
                 };
                 let result = result_checks(stage, table_contract, &rows_table)?;
-                (
-                    write(stage, &shape, table.table, &rows_table, &object.object_key)?,
-                    rows,
-                    result,
-                )
+                (rows_table, rows, result)
             };
-            let appended_commit = self
-                .commit(
-                    table.table,
-                    file.as_slice(),
-                    &object.object_key,
-                    expected_head,
-                    result,
-                    checks,
-                )
-                .await?;
+            let taken = pass.add(
+                stage,
+                std::slice::from_ref(&object.object_key),
+                Some(&rows_table),
+            )?;
+            checks
+                .entry(table.table)
+                .or_default()
+                .staged(&object.object_key, result, taken);
             let short = table.table.rsplit('.').next().unwrap_or(table.table);
             tables.insert(
                 short.to_owned(),
-                json!({"staged": table.rows, "appended_rows": rows, "appended": appended_commit}),
+                json!({"staged": table.rows, "appended_rows": rows, "appended": taken}),
             );
         }
         line.insert("object".to_owned(), json!(object.object_key));
@@ -202,57 +259,21 @@ impl Run {
         Ok(Value::Object(line))
     }
 
-    /// Commits `files` to `table` at `expected_head`, recording `record`, and adds its result
-    /// checks; whether the commit appended (not a record an earlier run committed).
-    async fn commit(
-        &self,
-        table: &'static str,
-        files: &[StagedFile],
-        record: &str,
-        expected_head: Option<i64>,
-        result: ResultChecks,
-        checks: &mut BTreeMap<&'static str, TableChecks>,
-    ) -> anyhow::Result<bool> {
-        let already_ingested = self
-            .catalog
-            .load_ingested_batch_objects(table)
-            .await?
-            .with_context(|| format!("{table} does not exist"))?;
-        let outcome = self
-            .committer
-            .append_at_head(
-                DataAppend {
-                    table_name: table,
-                    contract: contract(table)?,
-                    files,
-                    batch: &[record.to_owned()],
-                    already_ingested: &already_ingested,
-                    summary: BTreeMap::new(),
-                },
-                expected_head,
-            )
-            .await?;
-        let (appended, added) = match outcome {
-            AppendOutcome::Appended { added_records, .. } => (true, added_records),
-            // Recorded by an earlier run: nothing of this run to check.
-            AppendOutcome::AlreadyIngested => (false, result.rows),
-        };
-        checks.entry(table).or_default().add(record, result, added);
-        Ok(appended)
-    }
-
     /// Places again the rows of a search table that the 법정동 code changes since its last follow
-    /// can move, and appends those whose placement moved (root ADR-0329 §3, ADR-0416); the summary
-    /// line, or `None` when the table was never loaded or its links are as of the pin. The commit
-    /// records the follow even with no row moved, so the next follow starts from this snapshot.
+    /// can move, and adds those whose placement moved to the table's pass (root ADR-0329 §3,
+    /// ADR-0416); the summary line, or `None` when the table was never loaded or its links are as of
+    /// the pin. The follow reads the head and every object of the pass, the rows it read after
+    /// their commits when each object committed alone. The pass records the follow even with no
+    /// row moved, so the next follow starts from this snapshot.
     async fn follow(
         &self,
         stage: &Mutex<DuckDbParquetStage>,
         role: Role,
+        passes: &mut Passes,
         checks: &mut BTreeMap<&'static str, TableChecks>,
     ) -> anyhow::Result<Option<Value>> {
         let started = Instant::now();
-        let table = role.tables()[0].0;
+        let (table, keep) = role.tables()[0];
         let Some(recorded) = self.catalog.load_ingested_batch_objects(table).await? else {
             return Ok(None);
         };
@@ -261,19 +282,20 @@ impl Run {
         if before == Some(after) {
             return Ok(None);
         }
-        let Some(expected_head) = head(&self.catalog, table).await? else {
+        let loaded = checks.get(table).is_some_and(TableChecks::took_any);
+        let pass = self.pass(passes, stage, table, keep).await?;
+        if pass.head().is_none() && !loaded {
             return Ok(None);
-        };
+        }
         let table_contract = contract(table)?;
-        let shape = self.committer.table_shape(table).await?;
         let record = follow_record(after, self.ingested_at);
-        let (followed, file, result) = {
+        let (followed, result) = {
             let stage = &*locked(stage)?;
             let followed = follow_search(
                 stage,
                 role,
                 table_contract,
-                expected_head,
+                pass.current(),
                 PlaceInputs {
                     pins: &self.pins,
                     title_contract: contract(TITLE_TABLE)?,
@@ -283,18 +305,13 @@ impl Run {
                 self.ingested_at,
             )?;
             let result = result_checks(stage, table_contract, &followed.out)?;
-            let file = write(stage, &shape, table, &followed.out, &record)?;
-            (followed, file, result)
+            (followed, result)
         };
-        self.commit(
-            table,
-            file.as_slice(),
-            &record,
-            Some(expected_head),
-            result,
-            checks,
-        )
-        .await?;
+        let taken = pass.add(stage, std::slice::from_ref(&record), Some(&followed.out))?;
+        checks
+            .entry(table)
+            .or_default()
+            .staged(&record, result, taken);
         Ok(Some(json!({
             "table": table,
             "from_snapshot": before,
@@ -304,6 +321,33 @@ impl Run {
             "appended": followed.appended,
             "seconds": seconds(started),
         })))
+    }
+
+    /// Each table's one commit of the pass, in the stage's `commit_order`: a role's read record,
+    /// whose records decide the next plan, after the tables it records the object for.
+    async fn commit(
+        &self,
+        stage: &Mutex<DuckDbParquetStage>,
+        passes: Passes,
+        checks: &mut BTreeMap<&'static str, TableChecks>,
+    ) -> anyhow::Result<()> {
+        let order = commit_order();
+        let mut ordered = passes
+            .into_iter()
+            .map(|(table, pass)| {
+                let at = order
+                    .iter()
+                    .position(|named| *named == table)
+                    .with_context(|| format!("the commit order names no place for {table}"))?;
+                Ok((at, table, pass))
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        ordered.sort_unstable_by_key(|(at, _, _)| *at);
+        for (_, table, pass) in ordered {
+            let committed = pass.commit(&self.committer, stage, None).await?;
+            checks.entry(table).or_default().committed(committed.rows);
+        }
+        Ok(())
     }
 }
 
@@ -339,15 +383,17 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         catalog,
         ingested_at,
     };
+    let mut passes = Passes::new();
     let mut loaded = Vec::with_capacity(objects.len());
     let mut checks = BTreeMap::new();
     for object in &objects {
-        loaded.push(run.load(&stage, object, &mut checks).await?);
+        loaded.push(run.load(&stage, object, &mut passes, &mut checks).await?);
     }
     let mut follows = Vec::new();
     for role in [Role::ItemSearch, Role::SaleResultSearch] {
-        follows.extend(run.follow(&stage, role, &mut checks).await?);
+        follows.extend(run.follow(&stage, role, &mut passes, &mut checks).await?);
     }
+    run.commit(&stage, passes, &mut checks).await?;
     drop(stage);
     for (table, table_checks) in &checks {
         for line in table_checks.pipes_lines(table) {
@@ -369,3 +415,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     println!("courtauction-go-kr-duckdb-summary-json {summary}");
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

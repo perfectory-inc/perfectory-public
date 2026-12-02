@@ -19,9 +19,11 @@ use lakehouse_domain::{
 };
 
 use super::{
-    planned_objects, read_object, write, OnbidSource, PlannedObject, Role, PLAN_SCHEMA, ROLES,
+    item_changes, planned_objects, read_object, write, OnbidSource, PlannedObject, Role,
+    PLAN_SCHEMA, ROLES,
 };
-use crate::duckdb_parquet_stage::DuckDbParquetStage;
+use crate::duckdb_parquet_stage::{contract_table, DuckDbParquetStage};
+use crate::silver_load_pass::PassRows;
 
 fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contract_by_table_name(table)
@@ -314,5 +316,92 @@ fn the_roles_are_the_tables_the_source_contract_lists() -> anyhow::Result<()> {
         .map(|role| (role.table().to_owned(), role.endpoint().to_owned()))
         .collect::<std::collections::BTreeMap<_, _>>();
     assert_eq!(listed, roles);
+    Ok(())
+}
+
+/// Item list rows, (item, snapshot) each, round 1 of each item, every other column NULL but the price.
+fn items(rows: &[(&str, &str)]) -> String {
+    rows.iter()
+        .map(|(item, snapshot)| {
+            format!(
+                "SELECT '{item}' AS cltr_mng_no, 1::BIGINT AS pbct_cdtn_no, \
+                 'synthetic' AS item_name, '{snapshot}' AS source_snapshot_id, \
+                 'object-{snapshot}' AS source_record_id, 1::INTEGER AS source_line_number"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" UNION ALL ")
+}
+
+/// The items of `onbid_changes`, with whether each row is a removal marker.
+fn changed_items(stage: &DuckDbParquetStage) -> anyhow::Result<Vec<(String, bool)>> {
+    let mut statement = stage
+        .connection()
+        .prepare("SELECT cltr_mng_no, row_state IS NOT NULL FROM onbid_changes ORDER BY 1, 2")?;
+    let found = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(found)
+}
+
+/// Root ADR-0631: one complete item list no longer holds item 99001, the next list of the same pass
+/// holds it again. Against the head and the rows the first list added, the second appends 99001
+/// again; against the head alone it would read as unchanged and stay marked removed.
+#[test]
+fn a_re_listed_item_after_a_removal_in_one_pass_is_appended() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(root.path())?;
+    let item = contract(Role::ItemList.table())?;
+    contract_table(
+        stage.connection(),
+        item,
+        "head_fixture",
+        &items(&[("99001", "20990101T000000Z")]),
+    )?;
+    let pass = PassRows::open(&stage, item, Some("head_fixture"))?;
+    let object = |snapshot: &str| PlannedObject {
+        object_key: format!("object-{snapshot}"),
+        role: Role::ItemList,
+        source_snapshot_id: snapshot.to_owned(),
+        path: std::path::PathBuf::new(),
+    };
+    let at = chrono::DateTime::from_timestamp(4_070_000_000, 0).context("an instant")?;
+
+    let first = "20990102T000000Z";
+    contract_table(
+        stage.connection(),
+        item,
+        "onbid_staged",
+        &items(&[("99002", first)]),
+    )?;
+    let changes = item_changes(&stage, item, pass.current(), &object(first), true, at)?;
+    assert_eq!(changes.removed, 1);
+    assert_eq!(
+        changed_items(&stage)?,
+        [("99001".to_owned(), true), ("99002".to_owned(), false)]
+    );
+    pass.add(&stage, "onbid_changes")?;
+
+    let second = "20990103T000000Z";
+    contract_table(
+        stage.connection(),
+        item,
+        "onbid_staged",
+        &items(&[("99001", second), ("99002", second)]),
+    )?;
+    let changes = item_changes(&stage, item, pass.current(), &object(second), true, at)?;
+    assert_eq!(changes.removed, 0);
+    assert_eq!(
+        changed_items(&stage)?,
+        [("99001".to_owned(), false)],
+        "99001 comes back; 99002 is as the first list left it"
+    );
+
+    item_changes(&stage, item, "head_fixture", &object(second), true, at)?;
+    assert_eq!(
+        changed_items(&stage)?,
+        [("99002".to_owned(), false)],
+        "against the head alone the re-listing is lost"
+    );
     Ok(())
 }
