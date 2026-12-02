@@ -200,16 +200,29 @@ if [ "${plan_rc}" -eq 0 ] && [ "${mode}" = run ] && [ "${job_count}" -gt 0 ]; th
   ensure_image >> "${run_dir}/run.log" 2>&1 || batch_rc=$?
   if [ "${batch_rc}" -eq 0 ]; then
     # Names only: a line without `=` in an env file makes docker take the value from this
-    # environment, so no value is written anywhere. The publisher reads the same settings it reads
-    # natively in the sweep (every FOUNDATION_PLATFORM_* name), the database and the VWorld login.
+    # environment, so no value is written anywhere. Only the names the container reads go in: the
+    # run's FOUNDATION_PLATFORM_* needs above, the optional settings below, the database and the
+    # VWorld login. The sweep's environment also holds other lanes' keys (recovery.env's R2 pairs);
+    # a prefix match forwarded them all into this host-network vendor container (W125 NV-21).
     forwarded="${run_dir}/forwarded-env.names"
+    # Read when set: the lakehouse writer's region and session token (lakehouse_settings.rs), the
+    # staging multipart threshold (namespace.rs) and the VWorld cookie and user agent (raon_batch.py).
+    container_optional_env=(
+      FOUNDATION_PLATFORM_R2_LAKEHOUSE_REGION
+      FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SESSION_TOKEN
+      FOUNDATION_PLATFORM_R2_STAGING_MULTIPART_THRESHOLD_BYTES
+      FOUNDATION_PLATFORM_VWORLD_DATASET_COOKIE_HEADER
+      FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_USER_AGENT
+      FOUNDATION_PLATFORM_VWORLD_USER_AGENT
+    )
     # RUST_LOG too: without it the publisher logs errors only, and the replay's retries (bytes
     # received, resumed or not) were nowhere when the 국토계획/관리지역 file failed on 2026-11-18.
     export RUST_LOG="${RUST_LOG:-warn}"
     {
       echo DATABASE_URL
       echo RUST_LOG
-      compgen -e | grep '^FOUNDATION_PLATFORM_' || true
+      printf '%s\n' "${required_env[@]}" | grep '^FOUNDATION_PLATFORM_' || true
+      printf '%s\n' "${container_optional_env[@]}"
       vworld_login_names "${NAMING}"
     } | sort -u | while read -r name; do [ -n "${!name:-}" ] && echo "${name}"; done > "${forwarded}" || true
     mkdir -p "${run_dir}/home"
