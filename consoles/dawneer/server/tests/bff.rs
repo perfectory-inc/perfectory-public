@@ -8,7 +8,7 @@ use axum::extract::{Form, Path, State};
 use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
-use dawneer_server::app::{router, AppState, CSRF_HEADER, SESSION_COOKIE};
+use dawneer_server::app::{router, AppState, CSRF_HEADER, LOGIN_COOKIE_PLAIN, SESSION_COOKIE};
 use dawneer_server::config::Config;
 use dawneer_server::oidc::Provider;
 use dawneer_server::session::SessionStore;
@@ -221,7 +221,7 @@ async fn token(
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({ "error": error })),
-            )
+            );
         }
     }
     (StatusCode::OK, Json(body))
@@ -359,16 +359,51 @@ async fn body_json(
     )?)
 }
 
-/// Leaves for the issuer and comes back with its code; returns the callback's response.
-async fn sign_in_callback(
+/// Every `Set-Cookie` of a response.
+fn set_cookies(response: &axum::response::Response) -> Vec<String> {
+    response
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok().map(str::to_owned))
+        .collect()
+}
+
+/// The `Set-Cookie` that names `name`, if any.
+fn set_cookie_named(response: &axum::response::Response, name: &str) -> Option<String> {
+    set_cookies(response)
+        .into_iter()
+        .find(|c| c.starts_with(&format!("{name}=")))
+}
+
+/// Leaves for the issuer: returns the sign-in's `state` and the `name=value` of the login cookie
+/// the browser was given.
+async fn begin_sign_in(
     h: &Harness,
-) -> Result<axum::response::Response, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<(String, String), Box<dyn std::error::Error + Send + Sync>> {
     let login = h
         .app
         .clone()
         .oneshot(Request::get("/auth/login").body(Body::empty())?)
         .await?;
     assert_eq!(login.status(), StatusCode::SEE_OTHER);
+    let login_cookie = set_cookie_named(&login, LOGIN_COOKIE_PLAIN).ok_or("no login cookie")?;
+    for attribute in [
+        "HttpOnly",
+        "SameSite=Lax",
+        "Path=/auth/callback",
+        "Max-Age=600",
+    ] {
+        assert!(
+            login_cookie.contains(attribute),
+            "{attribute}: {login_cookie}"
+        );
+    }
+    let login_pair = login_cookie
+        .split(';')
+        .next()
+        .ok_or("empty login cookie")?
+        .to_owned();
     let location = Url::parse(
         login
             .headers()
@@ -400,14 +435,30 @@ async fn sign_in_callback(
         "the nonce is a fresh random value: {nonce}"
     );
     *h.issuer.nonce.lock().await = nonce.clone();
-    let state = query.get("state").ok_or("no state")?;
-    Ok(h.app
-        .clone()
-        .oneshot(
-            Request::get(format!("/auth/callback?code=code-ok&state={state}"))
-                .body(Body::empty())?,
-        )
-        .await?)
+    let state = query.get("state").ok_or("no state")?.clone();
+    Ok((state, login_pair))
+}
+
+/// Comes back from the issuer with its code, carrying `cookie` (if any).
+async fn callback_with(
+    h: &Harness,
+    state: &str,
+    cookie: Option<&str>,
+) -> Result<axum::response::Response, Box<dyn std::error::Error + Send + Sync>> {
+    let mut request = Request::get(format!("/auth/callback?code=code-ok&state={state}"));
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    Ok(h.app.clone().oneshot(request.body(Body::empty())?).await?)
+}
+
+/// Leaves for the issuer and comes back with its code in the same browser; returns the callback's
+/// response.
+async fn sign_in_callback(
+    h: &Harness,
+) -> Result<axum::response::Response, Box<dyn std::error::Error + Send + Sync>> {
+    let (state, login_cookie) = begin_sign_in(h).await?;
+    callback_with(h, &state, Some(&login_cookie)).await
 }
 
 /// Signs in and returns the session cookie and CSRF value.
@@ -416,12 +467,13 @@ async fn sign_in(
 ) -> Result<(String, String), Box<dyn std::error::Error + Send + Sync>> {
     let callback = sign_in_callback(h).await?;
     assert_eq!(callback.status(), StatusCode::SEE_OTHER);
-    let cookie = callback
-        .headers()
-        .get(header::SET_COOKIE)
-        .ok_or("no cookie")?
-        .to_str()?
-        .to_owned();
+    assert!(
+        set_cookie_named(&callback, LOGIN_COOKIE_PLAIN)
+            .is_some_and(|c| c.contains("Max-Age=0") && c.contains("Path=/auth/callback")),
+        "the login cookie is spent: {:?}",
+        set_cookies(&callback)
+    );
+    let cookie = set_cookie_named(&callback, SESSION_COOKIE).ok_or("no cookie")?;
     assert!(
         cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"),
         "{cookie}"
@@ -458,6 +510,38 @@ async fn nothing_is_open_before_signing_in() -> TestResult {
             .await?;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{uri}");
     }
+    Ok(())
+}
+
+/// Security audit run-1 §5.1 (login CSRF): a code and state carried to another browser — one
+/// without the login cookie the sign-in set, or with another sign-in's — sign nobody in, and the
+/// sign-in cannot be finished afterwards by its own browser either.
+#[tokio::test]
+async fn a_callback_from_another_browser_signs_nobody_in() -> TestResult {
+    let h = harness().await?;
+    let (_, other_browser) = begin_sign_in(&h).await?;
+    let (state, own_browser) = begin_sign_in(&h).await?;
+    for carried in [
+        None,
+        Some(other_browser.as_str()),
+        Some("dawneer_login=forged"),
+    ] {
+        let (state, _) = begin_sign_in(&h).await?;
+        let callback = callback_with(&h, &state, carried).await?;
+        assert_eq!(callback.status(), StatusCode::BAD_REQUEST, "{carried:?}");
+        assert!(
+            set_cookie_named(&callback, SESSION_COOKIE).is_none(),
+            "{carried:?}: no session cookie"
+        );
+    }
+    let foreign = callback_with(&h, &state, Some(&other_browser)).await?;
+    assert_eq!(foreign.status(), StatusCode::BAD_REQUEST);
+    let own = callback_with(&h, &state, Some(&own_browser)).await?;
+    assert_eq!(
+        own.status(),
+        StatusCode::BAD_REQUEST,
+        "a refused callback spends the sign-in"
+    );
     Ok(())
 }
 
@@ -671,7 +755,7 @@ async fn an_id_token_that_does_not_verify_signs_nobody_in() -> TestResult {
         let callback = sign_in_callback(&h).await?;
         assert_eq!(callback.status(), StatusCode::BAD_GATEWAY, "{kind:?}");
         assert!(
-            callback.headers().get(header::SET_COOKIE).is_none(),
+            set_cookie_named(&callback, SESSION_COOKIE).is_none(),
             "{kind:?}: no session cookie"
         );
     }

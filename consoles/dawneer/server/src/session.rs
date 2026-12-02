@@ -13,6 +13,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 use time::OffsetDateTime;
 use tower_sessions_core::session::{Id, Record};
 use tower_sessions_core::session_store::{self, SessionStore as Store};
@@ -20,7 +21,9 @@ use tower_sessions_core::session_store::{self, SessionStore as Store};
 use crate::oidc::{Identity, Tokens};
 
 /// A sign-in that has left for the issuer and not come back yet.
-const PENDING_TTL: Duration = Duration::from_mins(10);
+///
+/// Also the life of the browser's login cookie that binds the callback to it.
+pub const PENDING_TTL: Duration = Duration::from_mins(10);
 /// The longest a session lives, however active (a working day with margin).
 pub const SESSION_TTL: Duration = Duration::from_hours(12);
 /// The one key a record's data holds.
@@ -33,6 +36,19 @@ pub struct PendingLogin {
     pub verifier: String,
     /// The nonce the ID token must carry.
     pub nonce: String,
+    /// SHA-256 of the login cookie set on the browser that began the sign-in. The callback must
+    /// bring the same cookie, so a code and state carried to another browser sign nobody in
+    /// (login CSRF; security audit run-1 §5.1).
+    browser: [u8; 32],
+}
+
+impl PendingLogin {
+    /// Whether `login_cookie` is the value the sign-in's own browser was given (constant time).
+    #[must_use]
+    pub fn started_in(&self, login_cookie: &str) -> bool {
+        let presented: [u8; 32] = Sha256::digest(login_cookie.as_bytes()).into();
+        presented[..].ct_eq(&self.browser[..]).into()
+    }
 }
 
 /// One signed-in staff member.
@@ -117,7 +133,8 @@ impl SessionStore {
         }
     }
 
-    /// Remembers a sign-in that is leaving for the issuer.
+    /// Remembers a sign-in that is leaving for the issuer, bound to the browser holding
+    /// `login_cookie` (only its hash is kept).
     ///
     /// # Errors
     ///
@@ -127,10 +144,16 @@ impl SessionStore {
         state: &str,
         verifier: String,
         nonce: String,
+        login_cookie: &str,
     ) -> Result<(), StoreError> {
+        let browser = Sha256::digest(login_cookie.as_bytes()).into();
         self.put(
             state,
-            &PendingLogin { verifier, nonce },
+            &PendingLogin {
+                verifier,
+                nonce,
+                browser,
+            },
             SystemTime::now() + PENDING_TTL,
         )
         .await
@@ -254,13 +277,30 @@ mod tests {
     async fn a_sign_in_is_taken_once() -> Result<(), StoreError> {
         let store = SessionStore::default();
         store
-            .begin("state-1", "v".to_owned(), "n".to_owned())
+            .begin("state-1", "v".to_owned(), "n".to_owned(), "browser-1")
             .await?;
         assert!(store.finish("state-1").await.is_some());
         assert!(
             store.finish("state-1").await.is_none(),
             "a replay finds nothing"
         );
+        Ok(())
+    }
+
+    /// Security audit run-1 §5.1: a sign-in is bound to the browser that began it.
+    #[tokio::test]
+    async fn a_sign_in_belongs_to_the_browser_that_began_it() -> Result<(), StoreError> {
+        let store = SessionStore::default();
+        store
+            .begin("state-1", "v".to_owned(), "n".to_owned(), "browser-1")
+            .await?;
+        let pending = store
+            .finish("state-1")
+            .await
+            .ok_or_else(|| StoreError("no pending sign-in".to_owned()))?;
+        assert!(pending.started_in("browser-1"));
+        assert!(!pending.started_in("browser-2"));
+        assert!(!pending.started_in(""));
         Ok(())
     }
 
