@@ -426,6 +426,28 @@ fn a_zip64_pointer_outside_the_bytes_read_asks_for_the_record() {
     ));
 }
 
+/// Security audit run-1 §5.2: a locator whose ZIP64 end-record offset is within 56 of 2^64
+/// wrapped `offset + 56` and panicked on the slice, aborting every measurement run that picked
+/// the object. Every offset, near the locator or near the top of a u64, is now unreadable.
+#[test]
+fn a_zip64_locator_offset_that_would_overflow_is_unreadable_not_a_panic() {
+    let near_top = (0..=64).map(|below| u64::MAX - below);
+    for zip64_end in (0..=200).chain(near_top).chain([u64::MAX / 2]) {
+        for disks in [0_u32, 1] {
+            let mut tail = vec![0_u8; 100];
+            tail[58..62].copy_from_slice(b"PK\x06\x07");
+            tail[66..74].copy_from_slice(&zip64_end.to_le_bytes());
+            tail[74..78].copy_from_slice(&disks.to_le_bytes());
+            tail[78..82].copy_from_slice(b"PK\x05\x06");
+            let verdict = zip_directory::read_tail(&tail, 0, 100);
+            assert!(
+                matches!(verdict, Tail::Unreadable(_)),
+                "offset {zip64_end}, {disks} disks: {verdict:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn sources_are_slugs_or_prefixes() {
     let selector =
