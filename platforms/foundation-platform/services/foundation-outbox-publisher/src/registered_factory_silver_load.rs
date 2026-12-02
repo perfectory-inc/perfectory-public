@@ -152,7 +152,11 @@ impl Run {
                 "match_rate": links.match_rate,
             })
         };
-        let appended = pass.add(stage, &[planned.object_key.clone()], Some(STAGED))?;
+        let appended = pass.add(
+            stage,
+            std::slice::from_ref(&planned.object_key),
+            Some(STAGED),
+        )?;
         // A zip the table already records appends nothing.
         line["appended"] = if appended {
             line["rows"].clone()

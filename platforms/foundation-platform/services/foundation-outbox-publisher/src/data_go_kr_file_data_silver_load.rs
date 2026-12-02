@@ -139,7 +139,11 @@ impl Run {
             }
             line
         };
-        pass.add(stage, &[planned.object_key.clone()], Some(CHANGES))?;
+        pass.add(
+            stage,
+            std::slice::from_ref(&planned.object_key),
+            Some(CHANGES),
+        )?;
         line["seconds"] = json!(seconds(started));
         Ok(line)
     }
