@@ -30,6 +30,10 @@ pub(crate) struct LedgerObject {
     pub(crate) landed_at: DateTime<Utc>,
     /// The keys it had before, with the same bytes, oldest first.
     pub(crate) former_keys: Vec<String>,
+    /// The provider's id of the file, when the collector recorded one.
+    pub(crate) provider_file_id: Option<String>,
+    /// The day the provider says it updated the file, when the collector recorded one.
+    pub(crate) provider_updated_at: Option<chrono::NaiveDate>,
 }
 
 impl LedgerObject {
@@ -49,7 +53,7 @@ pub(crate) async fn objects_of(
     slugs: &[String],
 ) -> anyhow::Result<Vec<LedgerObject>> {
     let rows = sqlx::query(
-        "SELECT sc.slug, bo.object_key, bo.size_bytes, bo.collected_at, bo.created_at, \
+        "SELECT sc.slug, bo.object_key, bo.size_bytes, bo.collected_at, bo.created_at,                 bo.provider_file_id, bo.provider_updated_at, \
                 coalesce(array_agg(v.prior_row ->> 'object_key' ORDER BY v.id) \
                          FILTER (WHERE v.prior_row ->> 'object_key' <> bo.object_key \
                                    AND v.prior_row ->> 'checksum_sha256' = bo.checksum_sha256), \
@@ -74,6 +78,8 @@ pub(crate) async fn objects_of(
                 collected_at: row.try_get("collected_at")?,
                 landed_at: row.try_get("created_at")?,
                 former_keys: row.try_get("former_keys")?,
+                provider_file_id: row.try_get("provider_file_id")?,
+                provider_updated_at: row.try_get("provider_updated_at")?,
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()
@@ -107,6 +113,8 @@ mod tests {
             collected_at: at,
             landed_at: at,
             former_keys: vec!["bronze/source=courtauctiongokr__auction_item/a.gz".to_owned()],
+            provider_file_id: None,
+            provider_updated_at: None,
         };
         assert!(object.is_recorded_in(&BTreeSet::from([object.key.clone()])));
         assert!(object.is_recorded_in(&BTreeSet::from([object.former_keys[0].clone()])));

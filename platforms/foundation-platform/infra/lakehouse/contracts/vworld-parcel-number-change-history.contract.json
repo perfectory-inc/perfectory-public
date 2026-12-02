@@ -78,5 +78,10 @@
     "$comment": "A province file below min_rows_per_file is refused (제주 is the smallest real file: about 3 KiB). The history only grows; a file with fewer rows than the one it replaces by more than max_shrink_share is refused.",
     "min_rows_per_file": 1,
     "max_shrink_share": 0.01
+  },
+  "silver_load": {
+    "$comment": "The AWS lane run-parcel-number-change-history-silver (root ADR-0631, ADR-0626 §4; W121 2026-12-02): plan-silver-load-objects lists vworldkr__parcel_number_change_history in the ledger, leaves out the objects silver.parcel_number_change_history records, and fetches up to max_objects, oldest first: one release of the 시도 zips with the old-name files beside them fits one pass, compared one after another (root ADR-0318). The file key is the content-addressed key's and the provider's update day the ledger row's provider_updated_at. A file waiting past window_days unloaded fails the run after it is loaded: releases come about monthly.",
+    "window_days": 45,
+    "max_objects": 40
   }
 }

@@ -12,6 +12,11 @@
 //! `vworld_parcel_number_change_history.py`. A file out of its shape or its bounds loads nothing
 //! and the command fails. The last stdout line is `parcel-number-change-history-summary-json
 //! {json}`, the one the Spark job printed.
+//!
+//! `run-parcel-number-change-history-silver` is the same load as an AWS lane's one command (root ADR-0626 §4,
+//! ADR-0631): `silver_load_lane::run_passes` plans from the ledger over the contract's Bronze source, one release
+//! of 시도 zips a pass (the contract's `silver_load`), and the plan stands for the handoff
+//! (`parcel_number_change_history_stage::read_plan`).
 
 use std::{
     path::{Path, PathBuf},
@@ -24,29 +29,75 @@ use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     parcel_number_change_history_stage::{
-        read_handoff, stage_object, unheld, HandoffObject, HistorySource, TABLE,
+        bronze_slug, read_handoff, read_plan, stage_object, unheld, HandoffObject, HistorySource,
+        CONTRACT, TABLE,
     },
     process_memory,
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::json;
 
 use crate::{
     onbid_silver_load::{contract, locked, seconds},
     public_data_control_support::required_env_value,
-    silver_load_lane::TablePass,
+    silver_load_lane::{run_passes, silver_load_settings, LanePlan, PlanSource, TablePass},
 };
 
 const HANDOFF_DIR_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_NUMBER_CHANGE_HANDOFF_DIR";
 const SUMMARY_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_NUMBER_CHANGE_SUMMARY_OUTPUT";
+/// The lane's work directory on AWS (collect_lane.py gives `<env_prefix>_OUTPUT_DIR`).
+const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_NUMBER_CHANGE_HISTORY_SILVER_OUTPUT_DIR";
 
 /// Loads every file of the handoff and prints the summary line.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    let started = std::time::Instant::now();
     let handoff_dir = PathBuf::from(required_env_value(HANDOFF_DIR_ENV)?);
     let source = HistorySource::compiled()?;
     // Every file is read and checked before anything is opened: a changed shape reaches no catalog.
     let objects = read_handoff(&source, &handoff_dir)?;
+    load(&source, &objects, &handoff_dir).await?;
+    Ok(())
+}
+
+/// The lane's command: plan, load, late check, outcome line, one release a pass.
+///
+/// It is `silver_load_lane::run_passes`.
+///
+/// # Errors
+/// As `run_passes`.
+pub(crate) async fn run_lane() -> anyhow::Result<()> {
+    let (window_days, max_objects) = silver_load_settings(
+        CONTRACT,
+        "vworld-parcel-number-change-history.contract.json",
+    )?;
+    let lane = LanePlan {
+        name: "parcel-number-change-history-silver",
+        sources: vec![PlanSource {
+            table: TABLE.to_owned(),
+            slugs: vec![bronze_slug()?],
+            window_days,
+            max_objects,
+        }],
+        work: Path::new(&required_env_value(LANE_OUTPUT_ENV)?).join("plan"),
+        always_load: false,
+    };
+    run_passes(&lane, |plan_dir| async move {
+        let source = HistorySource::compiled()?;
+        // Every file is read and checked before anything is opened, as from a handoff.
+        let objects = read_plan(&source, &plan_dir)?;
+        load(&source, &objects, &plan_dir).await
+    })
+    .await
+}
+
+/// Loads `objects` and prints the summary line; whether a file was appended.
+///
+/// The stage lives under `stage_dir`.
+async fn load(
+    source: &HistorySource,
+    objects: &[HandoffObject],
+    stage_dir: &Path,
+) -> anyhow::Result<bool> {
+    let started = std::time::Instant::now();
     let all = || objects.iter().flat_map(|object| object.rows.iter());
     let rows = all().count();
     let dong_level_rows = all().filter(|row| row.is_dong_level).count();
@@ -55,7 +106,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 
     let table_contract = contract(TABLE)?;
     let committer = LakehouseDataCommitter::from_env().await?;
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    // The catalog the environment names: the current one, or Lakekeeper with the lane's client.
+    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+        .rest_catalog()
+        .await?;
     // A table is born on its first commit (root ADR-0564 §1), as the Spark job made it.
     committer.create_table_if_absent(table_contract).await?;
     // One instant for the load, to the second, as the Spark job took one.
@@ -63,11 +117,11 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .context("the clock names no instant")?;
     // The staged rows live as long as the stage: it is kept until the commit is done.
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(
-        &handoff_dir,
+        stage_dir,
         &LakehouseRead::from_env()?,
     )?);
     let (appended_files, appended_rows) =
-        load_objects(&catalog, &committer, &stage, &source, &objects, ingested_at).await?;
+        load_objects(&catalog, &committer, &stage, source, objects, ingested_at).await?;
     drop(stage);
     let summary = json!({
         "job": "vworld_parcel_number_change_history",
@@ -89,7 +143,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         write_json(Path::new(&path), &serde_json::to_string_pretty(&summary)?)?;
     }
     println!("parcel-number-change-history-summary-json {summary}");
-    Ok(())
+    Ok(appended_files > 0)
 }
 
 /// The handoff's files as one pass: each file's rows whose event the table does not hold, compared

@@ -802,6 +802,14 @@ fn the_ledger_move_and_the_sale_notice_lane_commands_are_explicit() -> anyhow::R
             Command::RunRegisteredFactorySilver,
         ),
         (
+            "run-legal-dong-code-snapshot-silver",
+            Command::RunLegalDongCodeSnapshotSilver,
+        ),
+        (
+            "run-parcel-number-change-history-silver",
+            Command::RunParcelNumberChangeHistorySilver,
+        ),
+        (
             "run-parcel-boundaries-silver",
             Command::RunParcelBoundariesSilver,
         ),
