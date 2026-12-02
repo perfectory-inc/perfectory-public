@@ -1,0 +1,18 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "real-transaction-source-compare",
+  "aws_jobs": [
+    {
+      "id": "real_transaction_source_compare",
+      "dagster_group": "operations",
+      "description": "Attended read-only check before silver.real_transaction reads the data.go.kr RTMS API Bronze only (root ADR-0348 note 2026-12-02, W101c; the publisher's compare-real-transaction-sources): for each kind and month asked, the newest rt.molit export and the newest RTMS API object staged as the load stages them, in one DuckDB stage that commits nothing, at the heads of the reference tables the load reads (the edges it carries): per source the rows, cancellations, amount sums, the rows resolved to a 법정동 and to a PNU, the rejected lines by reason, and the rows one source holds that the other does not. A person starts it in Dagster (real_transaction_source_compare_attended); its findings are its run's log and its check's metadata.",
+      "commits": "nothing",
+      "pipeline_graph_edges": [
+        "reference-legal-dong-code-change-to-silver-real-transaction",
+        "reference-legal-dong-code-snapshot-to-silver-real-transaction",
+        "silver-parcel-boundaries-to-silver-real-transaction"
+      ]
+    }
+  ]
+}

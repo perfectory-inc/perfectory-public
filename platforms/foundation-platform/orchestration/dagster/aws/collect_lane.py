@@ -29,6 +29,12 @@ A lane that is not ready (vendor inert, a source key not placed, no state to sta
 placed, or a command that reports itself not ready) asks nothing and says which; definitions.py turns that into a
 failing readiness check (ADR-0623 §4). This module is plain Python: the launcher, Dagster's, is handed in.
 
+An attended check (`started_by: attended`) starts only when a person launches its Dagster job: no beat, no sensor.
+It reads and judges and writes nothing it keeps: its role writes only its own state prefix, which it never uses, and
+it keeps no state object. Its findings are its run's: the step's log, and the summary its command's outcome carries
+through Dagster Pipes, as the check's metadata. The first is the 2-month comparison of the real-transaction sources
+before Silver reads the RTMS API (coordinator 2026-12-02).
+
 A lane that states `state: ledger` keeps no state object either: what it has done is in the Bronze ledger and the
 objects it wrote (the V-World parcel edition lane: the editions it accepted under the source contract's
 accepted_editions.prefix), so it starts from those, never from a host state object.
@@ -109,6 +115,8 @@ TABLE_STATE = "table"
 # A lane whose state is the Bronze ledger and the objects it wrote: no state object either.
 LEDGER_STATE = "ledger"
 NO_STATE_OBJECT = (TABLE_STATE, LEDGER_STATE)
+# A lane a person starts (its Dagster job, never a sensor): a read-only check that keeps no state object.
+ATTENDED = "attended"
 # A command that asked nothing because what it needs is not there yet (`foundation-job-not-ready <what>`).
 # The rollout's one-off that moves the host's ledger exports into the AWS ledger; its vendor alias reads them.
 LEDGER_IMPORT = "bronze_ledger_import"
@@ -176,6 +184,11 @@ def resolve(document, pointer):
 def started_by_inputs(lane):
     """Whether the lane is a load that starts on its inputs (eager), not at a beat."""
     return lane.get("started_by") == INPUTS
+
+
+def attended(lane):
+    """Whether the lane is a check a person starts through its Dagster job: no beat, no sensor, no state object."""
+    return lane.get("started_by") == ATTENDED
 
 
 # The run's list of tables (root ADR-0624 A1, W109g): its job's entry of the generated job-tables.v1.json (both ends of
@@ -553,7 +566,7 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, launch, program=
     keys = {**source_keys(secrets_client, platform, lane), **catalog_client(secrets_client, job_id)}
     url = database_url(secrets_client, platform)
     store, bucket, prefix = store_factory(credentials), credentials["bucket"], state_prefix(platform, job_id)
-    keeps_state = lane.get("state") not in NO_STATE_OBJECT
+    keeps_state = lane.get("state") not in NO_STATE_OBJECT and not attended(lane)
     with tempfile.TemporaryDirectory(prefix=f"{job_id}-") as scratch:
         work = pathlib.Path(scratch)
         for name in ("output", "state", *(name.lower() for name in lane["work_dirs"])):
@@ -564,7 +577,7 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, launch, program=
         else:
             # Its state is its table in the catalog (granted select) or the ledger and its own objects: nothing to
             # restore or save.
-            read_key, side = None, lane["state"]
+            read_key, side = None, lane.get("state", ATTENDED)
         before = digest(work / "state")
         started = datetime.datetime.now(datetime.timezone.utc)
         try:

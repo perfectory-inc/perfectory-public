@@ -10,6 +10,9 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
   data_version_changed() for its inputs' update, §1-2 and its 2026-12-02 addendum), its assets are the tables it
   writes (`iceberg/<namespace>/<table>`, root ADR-0626 §1), and a collector that has not run yet does not hold it
   back; a new or missing lane starts on its first evaluation, with no hand start (W109f);
+- an attended check (`started_by: attended`, a read-only comparison before a switch) has no condition and no sensor:
+  its Dagster job `<lane>_attended` carries the run's tags, and only a person's launch of it starts a run; its check
+  `checked` passes when the command read to the end, with the command's findings (its outcome's summary, through Dagster Pipes) as its metadata;
 - its own automation sensor carries its run's tags: the lane's role and size class, and the kind and lane tags
   the run queue limits by (ADR-0616 §2-9); it is evaluated every `dagster.automation.minimum_interval_seconds` of
   the contract, not Dagster's 30 s: a tick costs the same for every lane, so its count is what grows with lanes
@@ -42,7 +45,8 @@ import sys
 
 from dagster import (AssetCheckKey, AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey, AssetSpec,
                      AutomationCondition, AutomationConditionSensorDefinition, DataVersion, DefaultSensorStatus,
-                     Definitions, Failure, FreshnessPolicy, MaterializeResult, PipesSubprocessClient, multi_asset,
+                     Definitions, Failure, FreshnessPolicy, MaterializeResult, PipesSubprocessClient, define_asset_job,
+                     multi_asset,
                      multi_asset_check)
 # The tag a materialization carries its data version in; every materialization has one (dagster 1.13.27 exports the
 # name from no public module).
@@ -64,6 +68,7 @@ GROUP = "collect"
 READY = "ready"
 COLLECTED = "collected"
 LOADED = "loaded"
+CHECKED = "checked"
 
 
 # What handles a start: a request or a materialization. Dagster 1.13.27's since_last_handled() also counts the asset's
@@ -84,7 +89,10 @@ def start_condition(lane):
     """Every lane's one condition: eager() (ADR-0623 §1-2) without its wait for missing inputs, since a collector that
     has not run yet must not stop the load of the others' objects; a new or missing asset starts on its own (HANDLED).
     A load's trigger is its inputs' data version change (INPUTS_CHANGED). A collector's trigger is its source's beat
-    instead: at the beat, kept until it is handled, only when no run of the lane is in progress."""
+    instead: at the beat, kept until it is handled, only when no run of the lane is in progress. An attended check
+    has none: a person starts it."""
+    if collect_lane.attended(lane):
+        return None
     condition = AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
     if collect_lane.started_by_inputs(lane):
         return condition.replace("any_deps_updated", INPUTS_CHANGED).with_label("inputs_changed")
@@ -191,18 +199,20 @@ def step_results(report, defaults, facts, version=None):
 
 
 def lane_definitions(job_id, lane, platform, job_list, declaration=None):
-    """The assets and the automation sensor of lane `job_id`."""
+    """The assets of lane `job_id` and what starts it: its automation sensor, or an attended check's job."""
     load = collect_lane.started_by_inputs(lane)
+    check = collect_lane.attended(lane)
     keys = lane_keys(job_id, lane, declaration or {"lanes": {}})
     key = keys[0]
     group = collect_lane.kind(job_id, lane, job_list)
     deps = [asset_key(other) for other in collect_lane.producers(job_id, platform, job_list)] if load else []
-    done = LOADED if load else COLLECTED
+    done = LOADED if load else CHECKED if check else COLLECTED
 
     @multi_asset(name=job_id,
                  specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps,
                                   description=collect_lane.description(job_id, lane, job_list),
-                                  kinds={"iceberg"} if load else {"bronze"}, automation_condition=start_condition(lane),
+                                  kinds={"iceberg"} if load else {"check"} if check else {"bronze"},
+                                  automation_condition=start_condition(lane),
                                   metadata={"handover": lane["handover"], "command": lane["command"]})
                         for each in keys],
                  check_specs=[AssetCheckSpec(READY, asset=key, description=(
@@ -210,7 +220,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                   "client, a state to start from (ADR-0623 §4).")),
                               AssetCheckSpec(done, asset=key, description=(
                                   "The run loaded what its inputs owed (changed or unchanged)." if load else
-                                  "The run read its source to the end (changed or unchanged) and saved its state."))])
+                                  "The check read what it compares to the end; its findings are the metadata." if check
+                                  else "The run read its source to the end (changed or unchanged) and saved its state."))])
     def collector(context):
         import boto3
 
@@ -253,7 +264,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         word = result["outcome"]
         if result["report"].outcome is None:
             context.log.warning(f"{job_id}: the command reported no outcome; it counts as {word}, as on the host")
-        read = None if load else source_read_checks.read(job_id, word)
+        read = None if load or check else source_read_checks.read(job_id, word)
         if read is not None:
             context.log_event(read)
         facts = {name: result[name] for name in ("state_read", "state_written", "seconds") if result[name] is not None}
@@ -271,9 +282,12 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             facts, version)
         context.log.info(f"{job_id}: {word}")
 
+    tags = collect_lane.run_tags(platform, job_id, lane, job_list)
+    if check:
+        return collector, define_asset_job(f"{job_id}_attended", selection=keys, tags=tags, description=(
+            f"Starts the check {job_id} with its run's tags; only a person's launch starts it (no sensor)."))
     sensor = AutomationConditionSensorDefinition(
-        f"{job_id}_automation", target=keys, run_tags=collect_lane.run_tags(platform, job_id, lane, job_list),
-        default_status=DefaultSensorStatus.RUNNING,
+        f"{job_id}_automation", target=keys, run_tags=tags, default_status=DefaultSensorStatus.RUNNING,
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Starts {job_id} by its condition (ADR-0623 §1) with its run's tags.")
     return collector, sensor
@@ -350,13 +364,14 @@ def definitions():
     job_list = collect_lane.jobs()
     lanes = collect_lane.lanes_here(platform, job_list)
     declaration = collect_lane.lakekeeper_declaration()
-    assets, sensors, checks = [], [], []
+    assets, sensors, jobs, checks = [], [], [], []
     for job_id, lane in sorted(lanes.items()):
-        asset, sensor = lane_definitions(job_id, lane, platform, job_list, declaration)
+        asset, starter = lane_definitions(job_id, lane, platform, job_list, declaration)
         assets.append(asset)
-        sensors.append(sensor)
+        (jobs if collect_lane.attended(lane) else sensors).append(starter)
         checks.extend(filter(None, [contract_definitions(job_id, lane, platform, declaration)]))
-    collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors)
+    collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
+                             jobs=jobs)
     # Root ADR-0632: each Lakekeeper table a lane here materializes is maintained the day it changed.
     tables = sorted({".".join(key.path[1:]) for job_id, lane in lanes.items()
                      for key in lane_keys(job_id, lane, declaration) if key.path[0] == "iceberg"})

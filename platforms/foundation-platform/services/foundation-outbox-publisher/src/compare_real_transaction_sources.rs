@@ -11,10 +11,14 @@
 //! source: rows, cancelled deals, the amount sums, the rows resolved to a 법정동 and to a PNU (with
 //! the shares), and the rejected lines by reason; and the rows one source holds that the other does
 //! not, matched as a multiset on the deal's own fields (day, 법정동, lot, areas, amounts, floor,
-//! cancellation), the differing ones written to `..._OUTPUT_DIR/differences.jsonl`.
+//! cancellation), the first differing ones of each kind and month printed as
+//! `real-transaction-source-difference {json}` lines.
 //!
-//! Read-only: R2 with the lakehouse reader keys, the catalog at its heads. The last stdout lines are
-//! `real-transaction-source-compare-json {json}` and `foundation-job-outcome unchanged`.
+//! Read-only: R2 with the lakehouse reader keys, the catalog (the lane's Lakekeeper client on AWS)
+//! at its heads. It runs as the attended check `real_transaction_source_compare` (a person starts it
+//! in Dagster); its lines are the run's log. The last stdout lines are
+//! `real-transaction-source-compare-json {json}` and `foundation-job-outcome unchanged`; under
+//! Dagster Pipes the outcome carries that summary, so it is the check's metadata (`checked`).
 
 use std::{collections::BTreeSet, path::PathBuf, time::Instant};
 
@@ -29,7 +33,6 @@ use foundation_publisher_silver::{
         PlannedObject, RtMolitSource, API_SOURCE_PREFIX, TABLE,
     },
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::{json, Value};
 
 use crate::onbid_silver_load::{contract, pinned, seconds, served_snapshot_id};
@@ -37,8 +40,8 @@ use crate::public_data_control_support::{optional_env_value, required_env_value}
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_RT_COMPARE";
 const BULK_SOURCE_PREFIX: &str = "rtmolitgokr__";
-/// The differing rows written per kind and month, at most.
-const DIFFERENCES_PER_MONTH: usize = 200;
+/// The differing rows printed per kind and month, at most.
+const DIFFERENCES_PER_MONTH: usize = 50;
 
 /// One object the check stages.
 struct Side {
@@ -155,7 +158,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             }
         }
     }
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    // The catalog the environment names: the current one, or Lakekeeper with the lane's client.
+    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+        .rest_catalog()
+        .await?;
     let pins = Pins {
         code_changes: pinned(&catalog, CODE_CHANGE_TABLE).await?,
         dong_names: pinned(&catalog, DONG_NAME_TABLE).await?,
@@ -240,14 +246,17 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                       "only_api": row.get::<_, i64>(4)?}))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    let details = output.join("differences.jsonl");
-    connection.execute_batch(&format!(
-        "COPY (SELECT * EXCLUDE (rank) FROM (
+    let shown = connection
+        .prepare(&format!(
+            "SELECT to_json(differing)::VARCHAR FROM (SELECT * EXCLUDE (rank) FROM (
                  SELECT *, row_number() OVER (PARTITION BY dataset_slug, deal_ym ORDER BY deal_date, legal_dong_code, jibun_raw) AS rank
-                 FROM cmp_keys WHERE bulk <> api) WHERE rank <= {DIFFERENCES_PER_MONTH})
-           TO '{}' (FORMAT JSON);",
-        details.to_string_lossy().replace('\\', "/").replace('\'', "''")
-    ))?;
+                 FROM cmp_keys WHERE bulk <> api) WHERE rank <= {DIFFERENCES_PER_MONTH} ORDER BY ALL) AS differing"
+        ))?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for line in &shown {
+        println!("real-transaction-source-difference {line}");
+    }
     let refused: Vec<Value> = sides
         .iter()
         .zip(&staged)
@@ -272,11 +281,11 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         "rejected": rejected,
         "refused_or_quarantined": refused,
         "unmapped_fields": unrepresented,
-        "differences_file": details.to_string_lossy(),
+        "differences_shown": shown.len(),
         "seconds": seconds(started),
     });
     println!("real-transaction-source-compare-json {summary}");
-    foundation_publisher_core::pipes::outcome("unchanged", None);
+    foundation_publisher_core::pipes::outcome("unchanged", Some(&summary));
     Ok(())
 }
 

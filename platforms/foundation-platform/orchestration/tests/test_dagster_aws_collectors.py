@@ -15,7 +15,9 @@ In process with Dagster 1.13 (skipped where Dagster is not installed), collect_l
 - a source that drops what ended has `source_read/<job>` with a FreshnessPolicy at its landed bound, and the run
   materializes it when it read the source to the end;
 - every lane has one start condition: a new or missing asset starts on its first evaluation with no hand start (W109f), a collector then once per beat's tick and a load once per change of its inputs' data version, never on a materialization at the same version (ADR-0623 §1-2, 2026-12-02 addendum);
-- a lane the contract pauses has no asset, no sensor and no read check (root ADR-0626 §8 N2).
+- a lane the contract pauses has no asset, no sensor and no read check (root ADR-0626 §8 N2);
+- an attended check has no condition and no sensor: its job `<lane>_attended` carries its run's tags, and its run
+  passes `checked` with the command's findings as metadata, materializing nothing.
 
 The lane behaviour is tested with the contract's pauses cleared: a pause is a state of the contract, not
 of what a running lane does.
@@ -108,7 +110,13 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         module, collect_lane = load(hosted=set())
         platform = collect_lane.contract()
         sensors = {sensor.name: sensor for sensor in module.defs.get_repository_def().sensor_defs}
+        jobs = {job.name: job for job in module.defs.get_repository_def().get_all_jobs()}
         for job_id, lane in platform["collect"]["lanes"].items():
+            if collect_lane.attended(lane):
+                # A person starts it: its job carries the tags, and no sensor exists for it.
+                self.assertNotIn(f"{job_id}_automation", sensors)
+                self.assertEqual(jobs[f"{job_id}_attended"].tags, collect_lane.run_tags(platform, job_id, lane))
+                continue
             self.assertEqual(sensors[f"{job_id}_automation"].run_tags, collect_lane.run_tags(platform, job_id, lane))
 
     def test_each_sensor_is_evaluated_at_the_contract_s_interval_not_dagster_s_thirty_seconds(self):
@@ -303,6 +311,9 @@ class TheConditionStartsIt(unittest.TestCase):
         for job_id, lane in lanes.items():
             for key in module.lane_keys(job_id, lane, declaration):
                 condition = graph.get(key).automation_condition
+                if collect_lane.attended(lane):
+                    self.assertIsNone(condition, job_id)
+                    continue
                 self.assertIn("handled", repr(condition), job_id)
                 self.assertNotIn("InitialEvaluationCondition", repr(condition), job_id)
 
