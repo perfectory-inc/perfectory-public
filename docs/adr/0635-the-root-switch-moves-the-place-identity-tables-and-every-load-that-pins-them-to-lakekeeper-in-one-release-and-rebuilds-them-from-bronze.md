@@ -24,16 +24,29 @@
 
 ## Decision
 
-1. **한 PR, 한 릴리스.** 55 개 표에 `catalog: lakekeeper` 를 달고, 이름 바꾸기 목록의 15 개를 마지막 이름으로 바꿔 모든 읽는 곳을 옮긴다. 위의
-   호스트 작업 넷은 같은 릴리스에서 꺼진다(수집 쪽 셋은 W101c 의 변경, `court_auction_silver` 는 이 PR).
-2. **적재는 레인이다.** 표를 쓰는 작업마다 AWS 레인 하나(`config/aws-platform.contract.json` collect.lanes, `started_by: inputs`,
-   `handover: none`; 작업은 `aws_jobs` 로 옮기고 호스트의 유닛·드롭인·런타임 비밀 항목·상태 디렉터리를 지운다, #1834 의 꼴): 파일 데이터, 등록공장, 법원경매, 온비드, HUB 표제부, 법정동 짝짓기, 필지 경계. 레인 명령은
+1. **한 PR, 한 릴리스.** 55 개 표와 계보 작업의 제 표 넷(`silver.parcel_lineage`, `gold.lineage_review_queue_versions`,
+   `silver.sigungu_crosswalk`, `silver.parcel_number_change_history`, 코디네이터 2026-12-03: 한 레인은 한 카탈로그를 읽는다), 모두 59 개에
+   `catalog: lakekeeper` 를 달고, 이름 바꾸기 목록의 15 개를 마지막 이름으로 바꿔 모든 읽는 곳을 옮긴다(`gold.lineage_review_queue_versions`
+   는 이름을 두고 목록에 남긴다: 새 이름을 은퇴한 Spark 큐 표가 아직 쥐고 있어, 그 표를 지운 뒤의 후속). 호스트에서 이 표를 건드리는 작업은
+   같은 릴리스에서 `enabled: false` 가 된다: 법원경매 수집·적재, 파일 데이터, 등록공장, 온비드 적재, 계보 관리, 지번 변경 이력 수집.
+2. **적재는 레인이다.** 표를 쓰는 작업마다 AWS 레인 하나(`config/aws-platform.contract.json` collect.lanes, `started_by: inputs`): 호스트가
+   쥐던 작업은 이 릴리스에서 `enabled: false` 와 `handover: handoff`(릴리스 활성화 지킴이 ADR-0132 는 켜진 작업 id 가 사라지는 후보를
+   거부한다), 이 릴리스가 운영된 뒤의 후속이 `aws_jobs` 로 옮기고 호스트의 유닛·드롭인·런타임 비밀 항목·상태 디렉터리를 지운다(#1834 의 꼴,
+   `handover: none`). 호스트에 없던 적재(법정동 스냅숏, 지번 변경 이력, 필지 경계, 계보 도출)는 처음부터 `aws_jobs` 다. 레인: 파일 데이터, 등록공장, 법원경매·온비드(#1902), HUB 표제부, 법정동 스냅숏·짝짓기, 지번 변경 이력, 필지 경계. 레인 명령은
    `silver_load_lane::run_passes` 꼴(원장으로 계획, 판으로 적재, 늦음 검사, 결과 줄)이다. 모든 적재는 판마다 표 하나에 커밋한다(ADR-0631);
    그 지킴이의 제외 목록은 이 전환 뒤 실거래(W101c)와 지식 문서만 남는다.
    법정동 짝짓기 레인은 `lineage_stewardship`(#1888)이다: 호스트의 약 14 단계(`lineage-stewardship-cycle.sh`, `legal_dong_pair`)를 발행기
    명령 `run-lineage-stewardship` 하나로 옮긴다. 짝짓기 규칙(`legal_dong_code_change_pairs.py`)은 역사대로 Python 이고, 코드 위치 이미지
    안에서 Spark 없이 하위 프로세스로 돈다(나중의 DuckDB SQL 이식 후보). 시군구 대조는 짝짓기마다 `silver.sigungu_crosswalk` 의 빌드 하나로
    행을 쓴다(#1883; AWS 에는 호스트 파일이 없다). 레인은 이 PR 까지 멈춰 있고(`paused`) 이 PR 이 멈춤을 푼다.
+   계보 작업은 두 레인으로 나뉜다(코디네이터 2026-12-03). 계보 도출은 `silver.land_transfer_history`(HUB, §11), 검토 큐는
+   `silver.real_transaction`(W101c 의 실거래 전환)을 읽는데, 레인 하나는 카탈로그 하나를 읽고(Lakekeeper 표를 건드리는 레인은 그 클라이언트만
+   쥔다) 두 표는 아직 옮기지 않는다. 그래서 같은 명령이 레인 계약의 `STEPS` 로 단계를 고른다: `lineage_stewardship` 은 `pairing`(짝짓기, 대조
+   빌드, 짝짓기의 스튜어드 목록)으로 이 PR 에서 돌고, `lineage_derive`(새 `aws_jobs`)는 `lineage`(도출, 스튜어드 접기, 검토 큐)로 두 전환까지
+   멈춘다; 그 멈춤을 푸는 일은 두 전환의 몫이다. 접기는 `silver.parcel_lineage` 를 쓰므로 도출과 같은 레인이다: 적재 레인의 Dagster 자산은
+   그 레인이 쓰는 표라 한 표에 쓰는 레인은 하나다. 지번 변경 이력의 수집기는 W101e 가 AWS 레인으로 옮겨 이 PR 과 함께 또는 먼저 들어온다:
+   호스트 원장 내보내기는 원천마다 한 번만 옮기므로 호스트 수집기는 AWS 적재를 계속 먹일 수 없고, 짝짓기의 공식 근거를 빼고 다시 지으면
+   Basin 과 달라진다.
 3. **필지 경계는 수집과 적재로 나뉜다**(코디네이터 2026-12-02). V-World 판 수집은 Bronze 와 판의 받아들임만 하고, 새 적재(P5, 손 단계의
    Spark 를 옮긴 엔진 포트: 받아들인 판의 SHP 를 기존 Rust 변환기로, DuckDB 로 시도 하나씩, 판마다 표 하나의 커밋)가 `silver.parcel_boundaries`
    를 쓴다. 그래프의 변은 수집에서 새 작업으로 옮긴다. 생성기의 규칙(쓰기 권한은 Silver·Gold 작업만)은 넓히지 않는다. Bronze 에서 Silver 로의
@@ -81,7 +94,9 @@
 | — | 시군구 대조 계약 | W121 | #1883 |
 | — | 계보 관리 레인(짝짓기 규칙, 대조 빌드, 받아들인 판, Lakekeeper 클라이언트) | W121 | #1888 |
 | — | 스튜어드 표 이동, 호스트 읽기 전용 | W121 | #1898 |
-| — | HUB 쪽: 대조 읽기, 표제부 레인 | W101d | #1889 |
+| — | HUB 쪽: 대조 읽기, 표제부 레인 | W101d | #1889, #1893 |
+| — | 법원경매·온비드 적재의 레인 명령 | W121 | #1902 |
+| — | 지번 변경 이력 수집의 AWS 레인 | W101e | |
 
 ## Consequences
 
