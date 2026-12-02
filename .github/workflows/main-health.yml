@@ -3,8 +3,10 @@ name: main-health
 # push to main repeats nothing the queue passed, so a break past the selection shows nowhere on main
 # itself (root ADR-0554). Every 10 minutes this reads the runs GitHub already made, and the run fails,
 # naming each job in an annotation, while a job fails on main or for two pull requests in a row in
-# the queue. When the verdict changes, the `alert` job tells Slack #alerts through the platform's alarm
-# topic (scripts/ci/ci_alert.py; AWS Chatbot, the route the AWS apply alarms take). It gates no pull request.
+# the queue. A job of main's or the queue's runs still running past its workflow file's longest
+# timeout-minutes is reported the same way: the host's deploy waits on a running check (W123, 2026-12-02).
+# When the verdict changes, the `alert` job tells Slack #alerts through the platform's alarm topic
+# (scripts/ci/ci_alert.py; AWS Chatbot, the route the AWS apply alarms take). It gates no pull request.
 on:
   schedule:
     - cron: "*/10 * * * *"
@@ -29,6 +31,7 @@ jobs:
           sparse-checkout: |
             scripts/ci/main_health.py
             tools/ci/change-scope.json
+            .github/workflows
           sparse-checkout-cone-mode: false
       - name: Say whether main is red
         env:

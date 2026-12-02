@@ -120,6 +120,7 @@ def verdict_lines(found: dict[tuple[str, str], list[dict]]) -> list[str]:
 def render(found: dict[tuple[str, str], list[dict]]) -> str:
     lines = [
         "main 에서 다음 작업이 실패하고 있어요(루트 ADR-0554). 같은 작업이 다시 통과하면 이 실행이 초록으로 돌아와요.",
+        "`(멈춤: …)` 은 제 워크플로의 가장 긴 timeout-minutes 를 넘겨 진행 중인 작업이에요. 다시 돌리거나 취소해요.",
         "",
         "| 워크플로 | 작업 | 근거 |",
         "|---|---|---|",
@@ -206,6 +207,39 @@ def observe(repo: str, now: datetime, bounded: bool, gating: frozenset[str]) -> 
     return failures
 
 
+def job_limit_minutes(path: str, root: Path = ROOT) -> int:
+    """The longest a job of this workflow file may run: its largest `timeout-minutes` (every job declares one,
+    scripts/guard/public-repository-safety.sh). GitHub ends a job past its own, so one running longer is stuck."""
+    text = (root / path).read_text(encoding="utf-8")
+    return max(int(minutes) for minutes in re.findall(r"^\s*timeout-minutes:\s*(\d+)\s*$", text, re.MULTILINE))
+
+
+def stuck(repo: str, now: datetime, gating: frozenset[str], root: Path = ROOT) -> dict[tuple[str, str], list[dict]]:
+    """Per (workflow, job): a job of main's or the queue's run still in progress past its file's longest timeout.
+
+    The host's deploy waits on a running check (scripts/deploy/release_checks.py); 2026-12-02 GitHub's Actions
+    outage left a check running for hours and the deploy waited silently. A job GitHub should have ended says so here,
+    and the alert job carries it to Slack like a red one."""
+    until = now.strftime(STAMP)
+    since = (now - timedelta(hours=MAIN_HOURS)).strftime(STAMP)
+    found: dict[tuple[str, str], list[dict]] = {}
+    for event, branch in [(QUEUE_EVENT, "")] + [(event, "&branch=main") for event in sorted(MAIN_EVENTS)]:
+        runs = api(f"repos/{repo}/actions/runs?event={event}{branch}&status=in_progress&per_page=100&created={since}..{until}")
+        for run in runs["workflow_runs"]:
+            if source(run) is None or PurePosixPath(run["path"]).name not in gating:
+                continue
+            limit = job_limit_minutes(run["path"], root)
+            for job in api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]:
+                started = job.get("started_at")
+                if job.get("status") != "in_progress" or not started:
+                    continue
+                if now - datetime.fromisoformat(started.replace("Z", "+00:00")) > timedelta(minutes=limit):
+                    found[(run["name"], f"{job['name']} (멈춤: {limit}분 넘게 진행 중)")] = [
+                        {"at": started, "outcome": "stuck", "source": source(run), "url": job.get("html_url") or run["html_url"]}
+                    ]
+    return found
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dry-run", action="store_true")
@@ -215,13 +249,15 @@ def main(argv: list[str] | None = None) -> int:
     repo = args.repository or os.environ["GITHUB_REPOSITORY"]
     now = datetime.fromisoformat(args.as_of.replace("Z", "+00:00")) if args.as_of else datetime.now(timezone.utc)
     try:
-        observed = observe(repo, now, bool(args.as_of), gating_workflows())
+        gating = gating_workflows()
+        observed = observe(repo, now, bool(args.as_of), gating)
+        stalled = {} if args.as_of else stuck(repo, now, gating)
     except GitHubUnreadable as error:
         # A 502 or a spent rate limit is not a verdict on main. The run fails with no main-red-count,
         # so the service checks keep the verdict before it; the next run asks again.
         print(f"::warning title=main-health-unreadable::{annotate(str(error))}")
         return 0 if args.dry_run or args.as_of else 1
-    found = {key: streak for key, observations in observed.items() if (streak := red(observations))}
+    found = {key: streak for key, observations in observed.items() if (streak := red(observations))} | stalled
     for (workflow, job), streak in sorted(found.items()):
         print(f"main-health: RED {workflow} / {job}: {', '.join(o['source'] for o in streak)}")
     print(f"main-health: {len(found)} red job(s) as of {now.strftime(STAMP)}")
