@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
+import json
 import pathlib
+import shutil
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -88,6 +91,46 @@ class KeyMaps(unittest.TestCase):
             owners.append(sum(1 for lo, hi in zip(edges, edges[1:], strict=False)
                               if (lo is None or key > lo) and (hi is None or key <= hi)))
         self.assertEqual(owners, [1] * len(keys))
+
+
+class LifecycleList(unittest.TestCase):
+    """expire and expired edit the bucket's lifecycle list in its contract (root ADR-0634 §8); the host applies it."""
+
+    def setUp(self):
+        directory = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory)
+        self.path = directory / "lakehouse-bucket.contract.json"
+        shutil.copy(r2_move.LIFECYCLE, self.path)
+        self.before = json.loads(self.path.read_text(encoding="utf-8"))["lifecycle"]["rules"]
+
+    def rules(self) -> list[dict]:
+        return json.loads(self.path.read_text(encoding="utf-8"))["lifecycle"]["rules"]
+
+    def test_expire_adds_a_rule_per_prefix_once_and_keeps_every_other_rule(self):
+        plan = r2_move.PLANS["by_pnu_documents"]
+        prefixes = ["serving/parcels/zoning/by-pnu/v2/"]
+        result = r2_move.cmd_expire(plan, prefixes, self.path)
+        self.assertEqual(result["rules_added"], prefixes)
+        self.assertEqual(self.rules()[:len(self.before)], self.before)
+        self.assertEqual(self.rules()[-1], {"id": "adr-0626 by_pnu_documents serving/parcels/zoning/by-pnu/v2/",
+                                            "prefix": "serving/parcels/zoning/by-pnu/v2/", "delete_after_seconds": 86400,
+                                            "reason": "Root ADR-0626 §6-2: r2_move plan by_pnu_documents, the old prefix after its move."})
+        self.assertEqual(r2_move.cmd_expire(plan, prefixes, self.path)["rules_added"], [], "a second run adds nothing")
+        self.assertEqual(len(self.rules()), len(self.before) + 1)
+
+    def test_expire_refuses_a_prefix_outside_its_plan_or_under_a_kept_root(self):
+        for prefix in ("media/display/", "bronze/", "control/evidence/"):
+            with self.assertRaises(r2_move.MoveError):
+                r2_move.cmd_expire(r2_move.PLANS["by_pnu_documents"], [prefix], self.path)
+        self.assertEqual(self.rules(), self.before)
+
+    def test_removing_empty_rules_takes_out_only_the_plans_empty_prefixes(self):
+        plan = r2_move.PLANS["by_pnu_documents"]
+        removed = r2_move.drop_empty_rules(plan, {"serving/parcels/by-pnu/v2/": 0}, self.path)
+        self.assertEqual(removed, ["adr-0626 by_pnu_documents serving/parcels/by-pnu/v2/"])
+        self.assertEqual(len(self.rules()), len(self.before) - 1)
+        self.assertEqual(r2_move.drop_empty_rules(r2_move.PLANS["silver_handoff"], {"silver-handoff/": 3}, self.path), [],
+                         "a prefix that still holds objects keeps its rule")
 
 
 if __name__ == "__main__":

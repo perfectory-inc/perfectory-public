@@ -15,12 +15,14 @@ deleted). One move is these commands, each safe to run again:
   verify    HEAD every new key: its size and ETag equal the old object's (a single CopyObject keeps the MD5
             ETag, W108 3c); hash a sample of content-addressed keys against the hash in their name; write the
             verdict beside the manifest;
-  expire    add a lifecycle rule per old prefix (Cloudflare deletes asynchronously); `expired` counts what is
-            left and removes the rules of prefixes that hold nothing.
+  expire    add a delete rule per old prefix to the bucket's lifecycle list, config/lakehouse-bucket.contract.json
+            (root ADR-0634 §8): merged, the host's edge apply writes it and Cloudflare deletes asynchronously;
+            `expired` counts what is left and, with --remove-empty-rules, takes the rules of prefixes that hold
+            nothing out of that list again.
 
 Never Iceberg files, never `bronze/`, `__r2_data_catalog/` or `control/`: every plan prefix and every listed
-key is checked against that. Credentials are the lakehouse connection's reader and writer pairs and the
-Cloudflare account token from the environment, never printed.
+key is checked against that. Credentials are the lakehouse connection's reader and writer pairs from the
+environment, never printed; no command here writes the bucket's lifecycle itself.
 """
 
 from __future__ import annotations
@@ -39,12 +41,12 @@ import re
 import sys
 import threading
 import time
-import urllib.error
-import urllib.request
 from typing import Callable, Iterable, Iterator
 
 EVIDENCE = "control/evidence/r2_move"
 FORBIDDEN_ROOTS = ("bronze/", "__r2_data_catalog/", "control/")
+LIFECYCLE = pathlib.Path(__file__).resolve().parents[2] / "config" / "lakehouse-bucket.contract.json"
+EXPIRE_AFTER_SECONDS = 86400
 MAX_SINGLE_COPY = 5 * 1024**3
 HEX64 = re.compile(r"[0-9a-f]{64}")
 
@@ -456,53 +458,54 @@ def cmd_verify(plan: Plan, lines: Iterable[dict], threads: int, sample: int) -> 
             "sha256_sampled": len(hashed), "sha256_mismatch": hashed.count(False), "ok": not bad and all(hashed)}
 
 
-def cloudflare(method: str, path: str, body: dict | None = None) -> dict:
-    env = os.environ
-    request = urllib.request.Request(
-        f"https://api.cloudflare.com/client/v4/accounts/{env['CLOUDFLARE_ACCOUNT_ID']}{path}", method=method,
-        data=None if body is None else json.dumps(body).encode("utf-8"),
-        headers={"Authorization": f"Bearer {env['CLOUDFLARE_API_TOKEN']}", "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(request) as response:
-            return json.loads(response.read())
-    except urllib.error.HTTPError as error:
-        raise MoveError(f"Cloudflare {method} {path}: HTTP {error.code} {error.read()[:300]!r}") from error
-
-
 def rule_id(plan: Plan, prefix: str) -> str:
     return f"adr-0626 {plan.name} {prefix}"
 
 
-def cmd_expire(plan: Plan, prefixes: list[str]) -> dict:
-    """Adds one delete rule per old prefix beside the bucket's own rules (the PUT replaces the list, so the
-    rules already there are sent back unchanged)."""
+def read_lifecycle(path: pathlib.Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_lifecycle(path: pathlib.Path, contract: dict) -> None:
+    path.write_text(json.dumps(contract, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def cmd_expire(plan: Plan, prefixes: list[str], path: pathlib.Path = LIFECYCLE) -> dict:
+    """Adds one delete rule per old prefix to the bucket's lifecycle list, beside the rules already there."""
     for prefix in prefixes:
         if prefix.startswith(FORBIDDEN_ROOTS) or not prefix.endswith("/") or not any(
                 prefix.startswith(own) for own in plan.prefixes):
             raise MoveError(f"{prefix}: never expired by plan {plan.name}")
-    path = f"/r2/buckets/{bucket()}/lifecycle"
-    rules = cloudflare("GET", path)["result"]["rules"]
+    contract = read_lifecycle(path)
+    rules = contract["lifecycle"]["rules"]
     ours = {rule["id"] for rule in rules}
     added = [prefix for prefix in prefixes if rule_id(plan, prefix) not in ours]
-    rules += [{"id": rule_id(plan, prefix), "enabled": True, "conditions": {"prefix": prefix},
-               "deleteObjectsTransition": {"condition": {"type": "Age", "maxAge": 86400}}} for prefix in added]
-    cloudflare("PUT", path, {"rules": rules})
-    return {"rules_added": added, "rules_now": len(rules)}
+    rules += [{"id": rule_id(plan, prefix), "prefix": prefix, "delete_after_seconds": EXPIRE_AFTER_SECONDS,
+               "reason": f"Root ADR-0626 §6-2: r2_move plan {plan.name}, the old prefix after its move."}
+              for prefix in added]
+    write_lifecycle(path, contract)
+    return {"rules_added": added, "rules_now": len(rules),
+            "applied_by": "the host's edge apply of infra/lakehouse-bucket once this change is merged"}
 
 
-def cmd_expired(plan: Plan, prefixes: list[str], remove: bool) -> dict:
+def cmd_expired(plan: Plan, prefixes: list[str], remove: bool, path: pathlib.Path = LIFECYCLE) -> dict:
     name = bucket()
     left = {prefix: s3().list_objects_v2(Bucket=name, Prefix=prefix, MaxKeys=1).get("KeyCount", 0)
             for prefix in prefixes}
-    removed = []
-    if remove:
-        path = f"/r2/buckets/{name}/lifecycle"
-        rules = cloudflare("GET", path)["result"]["rules"]
-        empty = {rule_id(plan, prefix) for prefix, count in left.items() if count == 0}
-        removed = sorted(rule["id"] for rule in rules if rule["id"] in empty)
-        if removed:
-            cloudflare("PUT", path, {"rules": [rule for rule in rules if rule["id"] not in empty]})
-    return {"prefixes_with_objects_left": sorted(p for p, c in left.items() if c), "rules_removed": removed}
+    return {"prefixes_with_objects_left": sorted(p for p, c in left.items() if c),
+            "rules_removed": drop_empty_rules(plan, left, path) if remove else []}
+
+
+def drop_empty_rules(plan: Plan, left: dict[str, int], path: pathlib.Path = LIFECYCLE) -> list[str]:
+    """Takes the rules of prefixes that hold nothing out of the lifecycle list."""
+    contract = read_lifecycle(path)
+    empty = {rule_id(plan, prefix) for prefix, count in left.items() if count == 0}
+    rules = contract["lifecycle"]["rules"]
+    removed = sorted(rule["id"] for rule in rules if rule["id"] in empty)
+    if removed:
+        contract["lifecycle"]["rules"] = [rule for rule in rules if rule["id"] not in empty]
+        write_lifecycle(path, contract)
+    return removed
 
 
 def part(text: str) -> tuple[int, int]:

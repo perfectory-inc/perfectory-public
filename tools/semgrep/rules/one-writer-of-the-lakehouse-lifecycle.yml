@@ -1,0 +1,29 @@
+# The lakehouse bucket's lifecycle list has one writer: infra/lakehouse-bucket, applied by the host's
+# edge settings from config/lakehouse-bucket.contract.json (root ADR-0634 §8). Cloudflare's lifecycle
+# API takes a bucket's list whole, so a second writer's PUT deletes the rules it did not send, and the
+# next apply deletes the second writer's rules in turn.
+#
+# Prevents: scripts/ops/r2_move.py wrote the list through the API beside a dashboard rule (root
+# ADR-0626 §6-2) until 2026-12-02; an OpenTofu stack owning the list next to it would have undone every
+# expiry r2_move added, or r2_move would have dropped the stack's rules. A change of the list is a change
+# of the contract now (r2_move expire edits it).
+rules:
+  - id: one-writer-of-the-lakehouse-lifecycle
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This writes an R2 bucket's lifecycle list. The lakehouse bucket's list has one writer,
+      infra/lakehouse-bucket (root ADR-0634 §8): add or remove the rule in
+      config/lakehouse-bucket.contract.json instead.
+    paths:
+      include:
+        - /platforms/**/*.py
+        - /platforms/**/*.rs
+        - /platforms/**/*.sh
+        - /platforms/**/*.ts
+        - /platforms/**/*.tf
+        - /scripts/**
+        - /tools/semgrep/rules/one-writer-of-the-lakehouse-lifecycle.py
+      exclude:
+        - /platforms/foundation-platform/infra/lakehouse-bucket/
+    pattern-regex: cloudflare_r2_bucket_lifecycle|put_bucket_lifecycle|PutBucketLifecycle|r2/buckets/[^\s"'`]*/lifecycle|r2 bucket lifecycle (?:add|set|remove)
