@@ -55,11 +55,13 @@ pub async fn open_with_session(
         .load("lakehouse", properties)
         .await
         .context("failed to open the lakehouse REST catalog")?;
-    let session = kept
-        .get()
-        .cloned()
-        .context("the catalog opened without its session")?;
-    Ok((Arc::new(catalog), CatalogSession { session, uri }))
+    let catalog: Arc<dyn Catalog> = Arc::new(catalog);
+    let session = CatalogSession {
+        kept,
+        catalog: Arc::clone(&catalog),
+        uri,
+    };
+    Ok((catalog, session))
 }
 
 /// The catalog's own authentication session.
@@ -68,7 +70,8 @@ pub async fn open_with_session(
 /// makes itself (refs, the catalog's prefix).
 #[derive(Clone, Debug)]
 pub struct CatalogSession {
-    session: Arc<dyn AuthSession>,
+    kept: Arc<OnceLock<Arc<dyn AuthSession>>>,
+    catalog: Arc<dyn Catalog>,
     uri: String,
 }
 
@@ -80,13 +83,22 @@ impl CatalogSession {
     /// # Errors
     /// Returns the session's failure to authenticate (its token endpoint's refusal).
     pub async fn authorization(&self) -> anyhow::Result<Option<reqwest::header::HeaderValue>> {
+        if self.kept.get().is_none() {
+            // iceberg-catalog-rest builds its session on the catalog's first call (RestClient::init),
+            // before that call's request: any call makes it, whatever the call's own answer.
+            let _ = self.catalog.list_namespaces(None).await;
+        }
+        let session = self
+            .kept
+            .get()
+            .context("the catalog did not build its session")?;
         // shortcut: the session sees a GET of the catalog, not the call it authorizes; right for the
         // bearer session opened here, not for a signing one, which would need the call itself.
         let mut probe = HttpRequest::new(reqwest::Request::new(
             reqwest::Method::GET,
             self.uri.parse().context("the catalog's uri")?,
         ));
-        self.session.authenticate(&mut probe).await?;
+        session.authenticate(&mut probe).await?;
         Ok(probe.headers().get(reqwest::header::AUTHORIZATION).cloned())
     }
 }
