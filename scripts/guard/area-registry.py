@@ -33,6 +33,9 @@ NOT_AN_AREA_LIST = {
     # Finding counts per shell and Python file (root ADR-0586): its keys are file paths, and files
     # that still carry findings sit in every area. scripts/ci/lint_changed.py writes it.
     "tools/ci/lint-baseline.json",
+    # The one JWT verifier file of each area (W123): its paths name areas because the files live in
+    # them; scripts/guard/one-jwks-verifier.py checks every path exists.
+    "tools/token-verification.contract.json",
 }
 
 

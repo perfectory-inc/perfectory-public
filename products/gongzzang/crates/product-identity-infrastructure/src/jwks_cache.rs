@@ -3,7 +3,7 @@
 //! 발급자의 발견 문서(`/.well-known/openid-configuration`)가 이름한 `jwks_uri` 에서 키 묶음을 읽어
 //! [`JWKS_CACHE_MAX_AGE`] 동안 쓴다. 묶음에 없는 `kid` 는 마지막으로 받은 뒤
 //! [`UNKNOWN_KID_REFRESH_MIN_INTERVAL`] 이 지나야 다시 받고, 동시에 온 요청은 받기 하나를 기다린다 —
-//! 아무 `kid` 나 붙인 토큰이 요청마다 IdP 를 부르던 결함(2026-12-02 감사)을 막는다. 두 값은 루트 계약
+//! 아무 `kid` 나 붙인 토큰이 요청마다 발급자를 부르던 결함(2026-12-02 감사)을 막는다. 두 값은 루트 계약
 //! `tools/token-verification.contract.json` 의 값이고 `scripts/guard/one-jwks-verifier.py` 가 맞춰 본다.
 
 use std::sync::Arc;

@@ -11,8 +11,10 @@ fixture_root
 test_root="$FIXTURE_ROOT"
 trap 'rm -rf -- "$test_root"' EXIT
 
+# fail MESSAGE [OUTPUT_FILE]: the guard's own output follows the message.
 fail() {
-  echo "FAIL one-jwks-verifier-self-test: $*" >&2
+  echo "FAIL one-jwks-verifier-self-test: $1" >&2
+  if [ -n "${2:-}" ]; then cat -- "$2" >&2; fi
   exit 1
 }
 
@@ -22,8 +24,8 @@ build() {
   fixture_git "$repo" init -q --initial-branch=main
   cat >"$repo/tools/token-verification.contract.json" <<JSON
 {"unknown_kid_refresh_min_interval_seconds": 30, "jwks_cache_max_age_seconds": 300,
- "verifiers": [{"area": "a", "path": "area/src/keys.rs", "language": "rust"},
-               {"area": "w", "path": "web/lib/oidc.ts", "language": "typescript"}],
+ "verifiers": [{"path": "area/src/keys.rs", "language": "rust"},
+               {"path": "web/lib/oidc.ts", "language": "typescript"}],
  "library_clients": []}
 JSON
   cat >"$repo/area/src/keys.rs" <<RS
@@ -46,12 +48,12 @@ expect_refused() {
   if check "$repo" "$label"; then
     fail "$label: accepted"
   fi
-  grep -qF "$needle" "$test_root/$label.out" || fail "$label: refused for the wrong reason: $(cat "$test_root/$label.out")"
+  grep -qF "$needle" "$test_root/$label.out" || fail "$label: refused for the wrong reason" "$test_root/$label.out"
 }
 
 clean="$test_root/clean"
 build "$clean"
-check "$clean" clean || fail "clean fixture refused: $(cat "$test_root/clean.out")"
+check "$clean" clean || fail "clean fixture refused" "$test_root/clean.out"
 
 second="$test_root/second"
 build "$second"
@@ -70,13 +72,13 @@ expect_refused "$interval" "UNKNOWN_KID_REFRESH_MIN_INTERVAL must be 30" interva
 missing="$test_root/missing"
 build "$missing"
 rm "$missing/web/lib/oidc.ts"
-expect_refused "$missing" "web/lib/oidc.ts: listed as the w verifier but missing" missing
+expect_refused "$missing" "web/lib/oidc.ts: listed as a verifier but missing" missing
 
 tests="$test_root/tests"
 build "$tests"
 printf 'fn real() {}\n#[cfg(test)]\nmod tests {\n    const J: &str = "jwks_uri";\n}\n' >"$tests/area/src/other.rs"
 mkdir -p "$tests/area/tests"
 printf 'struct Jwks {}\n' >"$tests/area/tests/contract.rs"
-check "$tests" tests || fail "test code was refused: $(cat "$test_root/tests.out")"
+check "$tests" tests || fail "test code was refused" "$test_root/tests.out"
 
 echo "OK one-jwks-verifier-self-test"

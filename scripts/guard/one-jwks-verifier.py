@@ -67,7 +67,7 @@ def check_verifier(root: Path, entry: dict, contract: dict) -> list[str]:
     path = entry["path"]
     file = root / path
     if not file.is_file():
-        return [f"{path}: listed as the {entry['area']} verifier but missing"]
+        return [f"{path}: listed as a verifier but missing"]
     text = file.read_text(encoding="utf-8")
     interval = contract["unknown_kid_refresh_min_interval_seconds"]
     max_age = contract["jwks_cache_max_age_seconds"]
