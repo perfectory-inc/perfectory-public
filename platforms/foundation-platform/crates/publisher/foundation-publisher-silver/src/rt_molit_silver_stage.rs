@@ -19,6 +19,12 @@
 //! - the month is compared with its own current rows (`silver_changes::removal_changes_within`): a
 //!   new or changed name is appended, a current name the export no longer holds gets a removal
 //!   marker. A cancellation is a changed row, never a removal (root ADR-0349 §3-§4).
+//!
+//! The data.go.kr RTMS API Bronze (`datagokr__<kind>`, one object of raw pages per kind and month)
+//! reads into the same tables ([`ObjectFormat::ApiPages`], `api_pages`): its items take the export's
+//! headers through the RTMS contract's `silver.fields`, so names, lots and placement are one reader
+//! for both sources (W101c, coordinator 2026-12-02). `compare-real-transaction-sources` stages both
+//! for the months asked before Silver reads the API Bronze only.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -28,9 +34,12 @@ use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
 
 use crate::duckdb_parquet_stage::{table_at, DuckDbParquetStage};
+
+mod api_pages;
 use crate::place_identity_stage::{CODE_CHANGE_TABLE, DONG_NAME_TABLE, PARCEL_TABLE};
 use crate::real_transaction_placement_stage as placement;
 use crate::silver_changes;
+pub use api_pages::{ApiFieldMap, API_SOURCE_PREFIX};
 
 /// The table the load appends to.
 pub const TABLE: &str = "silver.real_transaction";
@@ -71,6 +80,8 @@ pub struct RtMolitSource {
     pub max_unmasked_unresolved_share_by_dataset: BTreeMap<String, f64>,
     /// After this many seconds a run starts no further object.
     pub run_time_budget_seconds: f64,
+    /// How the RTMS API's items take the export's headers (`data-go-kr-rtms.contract.json` `silver`).
+    pub api_fields: ApiFieldMap,
 }
 
 impl RtMolitSource {
@@ -121,6 +132,7 @@ impl RtMolitSource {
             max_unmasked_unresolved_share: number("max_unmasked_unresolved_share")?,
             max_unmasked_unresolved_share_by_dataset: by_dataset,
             run_time_budget_seconds: number("run_time_budget_seconds")?,
+            api_fields: ApiFieldMap::compiled()?,
         })
     }
 
@@ -144,6 +156,15 @@ impl RtMolitSource {
     }
 }
 
+/// What a planned object holds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ObjectFormat {
+    /// The rt.molit.go.kr bulk export: CP949 CSV with its preamble (`rtmolitgokr__<dataset>`).
+    ExportCsv,
+    /// The data.go.kr RTMS API pages of one (kind, month): gzip JSON lines (`datagokr__<dataset>`).
+    ApiPages,
+}
+
 /// One Bronze object a plan owes: a dataset's export of one 계약 달.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PlannedObject {
@@ -157,6 +178,22 @@ pub struct PlannedObject {
     pub source_snapshot_id: String,
     /// Where the plan downloaded it.
     pub path: PathBuf,
+    /// What it holds.
+    pub format: ObjectFormat,
+}
+
+/// The 계약 달 (`YYYYMM`) an API object's key names (`…-YYYYMM--sha256-…`, the RTMS lane's keys).
+fn api_month_of(object_key: &str) -> anyhow::Result<String> {
+    let leaf = object_key.rsplit('/').next().unwrap_or(object_key);
+    let (head, _) = leaf
+        .split_once("--sha256-")
+        .with_context(|| format!("{object_key} is not a content-addressed RTMS object"))?;
+    let month = head.rsplit('-').next().unwrap_or_default();
+    ensure!(
+        month.len() == 6 && month.bytes().all(|byte| byte.is_ascii_digit()),
+        "{object_key} names no month (…-YYYYMM--sha256-…)"
+    );
+    Ok(month.to_owned())
 }
 
 /// The 계약 달 (`YYYYMM`) an object key names (`…/period=YYYY-MM/…`).
@@ -211,9 +248,15 @@ pub fn planned_objects(
                 .as_str()
                 .context("a planned object has no key")?;
             let slug = entry["source_slug"].as_str().unwrap_or_default();
-            let dataset = slug
+            let (dataset, format) = slug
                 .strip_prefix(SOURCE_PREFIX)
                 .filter(|dataset| source.datasets.contains(*dataset))
+                .map(|dataset| (dataset, ObjectFormat::ExportCsv))
+                .or_else(|| {
+                    slug.strip_prefix(API_SOURCE_PREFIX)
+                        .filter(|dataset| source.api_fields.kinds().contains(dataset))
+                        .map(|dataset| (dataset, ObjectFormat::ApiPages))
+                })
                 .with_context(|| format!("{key}: {slug} is not a 실거래 source this load reads"))?;
             // When the export landed: its ledger row's creation (root ADR-0348 §5; a key that names
             // its bytes names no run).
@@ -228,9 +271,13 @@ pub fn planned_objects(
             objects.push(PlannedObject {
                 object_key: key.to_owned(),
                 dataset: dataset.to_owned(),
-                month: month_of(key)?,
+                month: match format {
+                    ObjectFormat::ExportCsv => month_of(key)?,
+                    ObjectFormat::ApiPages => api_month_of(key)?,
+                },
                 source_snapshot_id: landed.format("%Y%m%dT%H%M%SZ").to_string(),
                 path: plan_dir.join(local),
+                format,
             });
         }
     }
@@ -680,15 +727,22 @@ pub fn stage_export(
     plain(&object.month, "the month")?;
     plain(&object.source_snapshot_id, "the snapshot id")?;
     let connection = stage.connection();
-    let bytes = std::fs::read(&object.path)
-        .with_context(|| format!("cannot read {}", object.path.display()))?;
-    let utf8 = work.join(format!("rt-export-{index}.utf8.csv"));
-    let read = match transcode(&bytes, object, source, &utf8)? {
-        Ok(transcoded) => read_export(connection, &transcoded, object, source, index)?,
-        Err(reason) => Err(reason),
+    let read = match object.format {
+        ObjectFormat::ExportCsv => {
+            let bytes = std::fs::read(&object.path)
+                .with_context(|| format!("cannot read {}", object.path.display()))?;
+            let utf8 = work.join(format!("rt-export-{index}.utf8.csv"));
+            let read = match transcode(&bytes, object, source, &utf8)? {
+                Ok(transcoded) => read_export(connection, &transcoded, object, source, index)?,
+                Err(reason) => Err(reason),
+            };
+            let _ = std::fs::remove_file(&utf8);
+            read
+        }
+        ObjectFormat::ApiPages => {
+            api_pages::read_api_pages(connection, object, source, &source.api_fields, index)?
+        }
     };
-    drop(bytes);
-    let _ = std::fs::remove_file(&utf8);
     let columns = parsed_columns(contract)?;
     let rows_table = table_name("rt_rows", index);
     let lines = table_name("rt_rejected_lines", index);

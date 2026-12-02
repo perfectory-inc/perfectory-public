@@ -74,6 +74,7 @@ fn stage_with(
         month: MONTH.to_owned(),
         source_snapshot_id: "20990501T000000Z".to_owned(),
         path,
+        format: ObjectFormat::ExportCsv,
     };
     Ok((directory, stage, object))
 }
@@ -301,6 +302,7 @@ fn a_record_is_read_as_the_provider_writes_it() -> anyhow::Result<()> {
         month: MONTH.to_owned(),
         source_snapshot_id: "20990501T000000Z".to_owned(),
         path: path.clone(),
+        format: ObjectFormat::ExportCsv,
     };
     let read = read_export(
         stage.connection(),
@@ -435,6 +437,7 @@ fn a_lot_is_placed_on_a_served_parcel_and_the_month_is_compared_with_itself() ->
         month: MONTH.to_owned(),
         source_snapshot_id: "20990501T000000Z".to_owned(),
         path: PathBuf::new(),
+        format: ObjectFormat::ExportCsv,
     };
     // The served edition holds two of the lots the export names.
     stage.connection().execute_batch(&format!(
