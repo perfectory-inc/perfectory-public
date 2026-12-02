@@ -5,8 +5,9 @@
 //! workbook, its address resolved from the ILIS sources; `lines.sql` and `rows.sql` read each line the way
 //! the Spark frame did, the gates refuse what the Spark job refused (before anything is staged), and
 //! `changed.sql` keeps the complexes whose content is new or differs from the table's current row
-//! (root ADR-0311: only the changed keys are appended). The caller appends that file, or none, in
-//! one commit that records every Bronze object the export was built from.
+//! (root ADR-0311: only the changed keys are appended). The caller adds them, or none, to its pass
+//! and commits it once, recording every Bronze object the export was built from that the table does
+//! not record yet (`silver_load_pass`, root ADR-0631).
 //!
 //! `row_checksum_sha256` is the rule every Silver producer that writes the column follows: SHA-256 of
 //! the row's other columns as one compact JSON object, keys in name order, a null as `null`, every
@@ -18,7 +19,6 @@ use std::path::Path;
 
 use anyhow::{bail, ensure, Context};
 use duckdb::Connection;
-use foundation_publisher_core::lakehouse_data_commit::{StagedFile, TableShape};
 use foundation_shared_kernel::ids::ComplexId;
 use lakehouse_domain::{
     industrial_complex_jsonl_transport::{
@@ -29,7 +29,7 @@ use lakehouse_domain::{
     LakehouseTableContract,
 };
 
-use crate::duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage, PYTHON_VALUES_SQL};
+use crate::duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL};
 
 /// The table this stage writes.
 pub const TABLE: &str = "silver.industrial_complexes";
@@ -48,16 +48,18 @@ const LOAD_COLUMNS: [&str; 6] = [
     "row_checksum_sha256",
 ];
 
-/// One export, staged.
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// One export, staged: its rows are the stage relation `complex_rows`, the changed ones
+/// [`CHANGED_ROWS`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StagedComplexes {
     /// Rows the export holds, one per complex.
     pub rows: u64,
     /// Of those, the complexes that are new or whose content changed: what is appended.
     pub changed: u64,
-    /// The changed rows as one Parquet file; `None` when there are none.
-    pub file: Option<StagedFile>,
 }
+
+/// The stage relation of the complexes [`stage_export`] found new or changed: what the pass adds.
+pub const CHANGED_ROWS: &str = "complex_rows_changed";
 
 fn sql_list(values: &[&str]) -> String {
     values
@@ -312,45 +314,35 @@ fn derive_ids(connection: &Connection) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The current rows of the table at `head` (none when it has no snapshot) for the codes the export
-/// names, projecting `columns`.
+/// The current rows of `current` (the table's rows the export is compared with) for the codes the
+/// export names, projecting `columns`.
 fn current_rows(
-    connection: &Connection,
     contract: &LakehouseTableContract,
-    head: Option<i64>,
+    current: &str,
     columns: &[&str],
 ) -> anyhow::Result<String> {
-    let Some(head) = head else {
-        return Ok(format!(
-            "SELECT {} FROM complex_rows WHERE false",
-            columns.join(", ")
-        ));
-    };
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{TABLE} keeps no versions per key"))?;
-    let pinned = crate::duckdb_parquet_stage::table_at(TABLE, head)?;
     Ok(latest.current_rows_sql(
-        &with_contract_columns(connection, contract, &pinned)?,
+        current,
         columns,
         "official_complex_code IN (SELECT official_complex_code FROM complex_rows)",
     ))
 }
 
-/// Stages the complexes of the export at `jsonl` that changed against the table at `head`.
+/// Stages the complexes of the export at `jsonl` that changed against the current rows of
+/// `current`, the table's rows the pass shows it (`silver_load_pass::PassRows::current`).
 ///
-/// The rows are built and refused when a gate holds; the comparison is with the current rows at
-/// `head`, the snapshot the append will be pinned on. `name` names the staged file.
+/// The rows are built and refused when a gate holds.
 ///
 /// # Errors
 /// A line that is not a JSON object, a missing column, a gate, and a `DuckDB` failure.
 pub fn stage_export(
     stage: &DuckDbParquetStage,
-    shape: &TableShape,
     contract: &LakehouseTableContract,
     jsonl: &Path,
-    head: Option<i64>,
-    name: &str,
+    current: &str,
 ) -> anyhow::Result<StagedComplexes> {
     ensure!(
         contract.table_name == TABLE,
@@ -385,10 +377,7 @@ pub fn stage_export(
     connection
         .execute_batch(
             &CHANGED_SQL
-                .replace(
-                    "{current}",
-                    &current_rows(connection, contract, head, &compared)?,
-                )
+                .replace("{current}", &current_rows(contract, current, &compared)?)
                 .replace("{matches}", &same_row),
         )
         .context("DuckDB could not compare the export with the table's current rows")?;
@@ -400,18 +389,9 @@ pub fn stage_export(
             })?;
         Ok(u64::try_from(value)?)
     };
-    let (rows, changed) = (count("complex_rows")?, count("complex_rows_changed")?);
+    let (rows, changed) = (count("complex_rows")?, count(CHANGED_ROWS)?);
     ensure!(rows > 0, "the export holds no complex");
-    let file = if changed == 0 {
-        None
-    } else {
-        Some(stage.write(shape, "SELECT * FROM complex_rows_changed", name)?)
-    };
-    Ok(StagedComplexes {
-        rows,
-        changed,
-        file,
-    })
+    Ok(StagedComplexes { rows, changed })
 }
 
 #[cfg(test)]

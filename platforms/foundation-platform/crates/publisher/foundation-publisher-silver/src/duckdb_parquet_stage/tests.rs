@@ -1302,15 +1302,16 @@ async fn an_industrial_complex_export_is_the_first_append_into_the_empty_table(
         include_str!("../industrial_complex_silver_stage/fixtures/export.jsonl"),
     )?;
     let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
+    let pass = crate::silver_load_pass::PassRows::open(&stage, table, None)?;
     let staged = crate::industrial_complex_silver_stage::stage_export(
         &stage,
-        &shape,
         table,
         &export,
-        None,
-        "industrial-complexes-first",
+        pass.current(),
     )?;
     assert_eq!((staged.rows, staged.changed), (2, 2));
+    pass.add(&stage, crate::industrial_complex_silver_stage::CHANGED_ROWS)?;
+    let files = pass.write(&stage, &shape, "industrial-complexes-first")?;
     let inputs = vec!["bronze/source=synthetic/profile-20991231DS99999-1.zip".to_owned()];
     let (snapshot, parent, added) = appended(
         committer
@@ -1318,7 +1319,7 @@ async fn an_industrial_complex_export_is_the_first_append_into_the_empty_table(
                 DataAppend {
                     table_name: table.table_name,
                     contract: table,
-                    files: staged.file.as_slice(),
+                    files: &files,
                     batch: &inputs,
                     already_ingested: &BTreeSet::new(),
                     summary: BTreeMap::new(),

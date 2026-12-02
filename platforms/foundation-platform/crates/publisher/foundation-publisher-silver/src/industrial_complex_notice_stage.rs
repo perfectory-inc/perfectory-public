@@ -5,21 +5,18 @@
 //! `plan-silver-load-objects` fetches the ones the read table does not record yet. For each object,
 //! oldest first, `rows.sql` builds a read row per line and an attachment row per file the media
 //! store holds, and `changed.sql` keeps the attachments whose (notice, hash) is new or changed
-//! against the table's current rows (the contract's rendered rule, root ADR-0564 §4). The caller
-//! appends the attachments first, then the reads, each in a commit that records the object, even
-//! when it holds no row (`lakehouse_data_commit::append_at_head`).
+//! against the table's current rows (the contract's rendered rule, root ADR-0564 §4) in the pass's
+//! relation: the head the pass started on and the rows the objects before it added. The caller
+//! adds both to its pass and commits the attachments, then the reads, once per pass, recording
+//! every object even when it holds no row (`silver_load_pass`, root ADR-0631).
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::lakehouse_data_commit::{StagedFile, TableShape};
 use lakehouse_domain::LakehouseTableContract;
-use sha2::{Digest, Sha256};
 
-use duckdb::Connection;
-
-use crate::duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage, PYTHON_VALUES_SQL};
+use crate::duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL};
 
 /// The read record a load's plan is decided from (`notice_detail.read_from`).
 pub const DETAIL_TABLE: &str = "silver.industrial_complex_notice_detail";
@@ -153,8 +150,8 @@ pub fn planned_objects(
     Ok(objects)
 }
 
-/// One object, staged.
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// One object, staged: its rows are the stage relations [`READS`] and [`CHANGED_ATTACHMENTS`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StagedNotice {
     /// Read rows the object holds.
     pub reads: u64,
@@ -162,10 +159,6 @@ pub struct StagedNotice {
     pub attachments: u64,
     /// Of those, the ones that are new or changed: what is appended.
     pub changed_attachments: u64,
-    /// The read rows as one Parquet file; `None` when there are none.
-    pub reads_file: Option<StagedFile>,
-    /// The changed attachment rows as one Parquet file; `None` when there are none.
-    pub attachments_file: Option<StagedFile>,
 }
 
 fn quote(text: &str) -> anyhow::Result<String> {
@@ -176,44 +169,25 @@ fn quote(text: &str) -> anyhow::Result<String> {
     Ok(text.to_owned())
 }
 
-/// The name a staged file of `table` for `object_key` gets: the same object always names the same
-/// file, so a run that died leaves at most one object's files behind (root ADR-0560 §2).
-fn file_name(table: &str, object_key: &str) -> String {
-    let digest = format!("{:x}", Sha256::digest(object_key.as_bytes()));
-    format!(
-        "{}-{}",
-        table.rsplit('.').next().unwrap_or(table).replace('_', "-"),
-        &digest[..24]
-    )
-}
-
-/// The current-rows query of the attachment table at `head` (or of no rows when the table has no
-/// snapshot), over the keys `notice_attachments` names, projecting `columns`.
+/// The current rows of `current` (the attachment table's rows the object is compared with) over
+/// the notices `notice_attachments` names, projecting `columns`.
 fn current_attachments(
-    connection: &Connection,
     contract: &LakehouseTableContract,
-    head: Option<i64>,
+    current: &str,
     columns: &[&str],
 ) -> anyhow::Result<String> {
-    let Some(head) = head else {
-        return Ok(format!(
-            "SELECT {} FROM notice_attachments WHERE false",
-            columns.join(", ")
-        ));
-    };
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{ATTACHMENT_TABLE} keeps no versions per key"))?;
-    let pinned = crate::duckdb_parquet_stage::table_at(ATTACHMENT_TABLE, head)?;
     Ok(latest.current_rows_sql(
-        &with_contract_columns(connection, contract, &pinned)?,
+        current,
         columns,
         "notice_sequence IN (SELECT notice_sequence FROM notice_attachments)",
     ))
 }
 
-/// Builds the rows of `object` and stages them; the attachments are compared with the table's
-/// current rows at `attachment_head` (the snapshot the append will be pinned on).
+/// Builds the rows of `object`; the attachments are compared with the current rows of `current`,
+/// the attachment table's rows the pass shows this object (`silver_load_pass::PassRows::current`).
 ///
 /// # Errors
 /// Refuses a line the Spark load would have stopped on (a body or an attachment that is not an
@@ -221,13 +195,11 @@ fn current_attachments(
 pub fn stage_object(
     stage: &DuckDbParquetStage,
     source: &NoticeSource,
-    shapes: (&TableShape, &TableShape),
     attachment_contract: &LakehouseTableContract,
     object: &PlannedObject,
-    attachment_head: Option<i64>,
+    current: &str,
     ingested_at: DateTime<Utc>,
 ) -> anyhow::Result<StagedNotice> {
-    let (reads_shape, attachments_shape) = shapes;
     stage.load_lines(&object.path, "notice_lines")?;
     let sql = ROWS_SQL
         .replace("{result_field}", &source.result_field)
@@ -272,12 +244,7 @@ pub fn stage_object(
             &CHANGED_SQL
                 .replace(
                     "{current}",
-                    &current_attachments(
-                        connection,
-                        attachment_contract,
-                        attachment_head,
-                        &compared,
-                    )?,
+                    &current_attachments(attachment_contract, current, &compared)?,
                 )
                 .replace("{matches}", &same_row),
         )
@@ -295,42 +262,18 @@ pub fn stage_object(
             })?;
         Ok(u64::try_from(value)?)
     };
-    let (reads, attachments, changed_attachments) = (
-        count("notice_reads")?,
-        count("notice_attachments")?,
-        count("notice_attachments_changed")?,
-    );
-    let write = |rows: u64, shape: &TableShape, table: &str, query: &str| {
-        if rows == 0 {
-            return Ok(None);
-        }
-        stage
-            .write(shape, query, &file_name(table, &object.object_key))
-            .map(Some)
-    };
     Ok(StagedNotice {
-        reads,
-        attachments,
-        changed_attachments,
-        reads_file: write(
-            reads,
-            reads_shape,
-            DETAIL_TABLE,
-            "SELECT * FROM notice_reads",
-        )?,
-        attachments_file: write(
-            changed_attachments,
-            attachments_shape,
-            ATTACHMENT_TABLE,
-            "SELECT * FROM notice_attachments_changed",
-        )?,
+        reads: count(READS)?,
+        attachments: count("notice_attachments")?,
+        changed_attachments: count(CHANGED_ATTACHMENTS)?,
     })
 }
 
-/// The stage relation of the changed attachment rows of the object [`stage_object`] staged last.
-///
-/// The media keys they name (`DuckDbParquetStage::distinct_media_keys`) are what the media reconciler
-/// must count as named once they are committed.
+/// The stage relation of the read rows of the object [`stage_object`] staged last.
+pub const READS: &str = "notice_reads";
+
+/// The stage relation of the changed attachment rows of the object [`stage_object`] staged last:
+/// what the pass adds to the attachment table.
 pub const CHANGED_ATTACHMENTS: &str = "notice_attachments_changed";
 
 /// Rejects a plan that names one object twice: the batch records would be ambiguous.

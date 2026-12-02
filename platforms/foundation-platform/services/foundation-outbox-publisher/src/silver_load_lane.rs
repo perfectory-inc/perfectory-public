@@ -1,7 +1,8 @@
-//! What every Bronze-object Silver load lane shares (root ADR-0559, ADR-0560; ADR-0624 A1): the head a commit
-//! is made on, the one-object append that records its object, the media keys a changed index row names, and the
-//! lane's one command on AWS: the plan (`plan-silver-load-objects`' own code) and the load in passes of the
-//! contract's `max_objects` until nothing is owed, then the late check and the outcome line.
+//! What every Bronze-object Silver load lane shares (root ADR-0559, ADR-0560; ADR-0624 A1): a table's part of
+//! a pass (`TablePass`: the head the pass commits on, read once, the rows its objects add, and one commit per
+//! table per pass that records every object of the pass and, for an index table, the media keys its rows name,
+//! root ADR-0631), and the lane's one command on AWS: the plan (`plan-silver-load-objects`' own code) and the
+//! load in passes of the contract's `max_objects` until nothing is owed, then the late check and the outcome line.
 //!
 //! A run does all its work and then ends (owner 2026-11-26, root ADR-0623): on AWS no schedule comes back for what
 //! one pass left, only a collector's next change, so a first fill (a switch's rebuild from Bronze) would otherwise
@@ -9,6 +10,7 @@
 //! The industrial land sale notices (W109e) and the ILIS industrial-complex notices (W109f) run through it.
 
 use std::{
+    collections::{BTreeMap, BTreeSet},
     future::Future,
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard},
@@ -17,11 +19,15 @@ use std::{
 use anyhow::Context;
 use foundation_outbox::{object_storage::R2ObjectStorageConfig, R2ObjectStorage};
 use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile,
+    AppendOutcome, DataAppend, LakehouseDataCommitter,
 };
-use foundation_publisher_silver::duckdb_parquet_stage::DuckDbParquetStage;
+use foundation_publisher_silver::{
+    duckdb_parquet_stage::{table_at, DuckDbParquetStage},
+    silver_load_pass::PassRows,
+};
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use lakehouse_infrastructure::IcebergRestCatalog;
+use sha2::{Digest, Sha256};
 
 pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contracts()
@@ -48,35 +54,6 @@ pub(crate) fn locked(
         .map_err(|_| anyhow::anyhow!("an earlier step of the load panicked"))
 }
 
-/// Appends one object's file (or none) to `table` on `expected_head`, recording the object.
-pub(crate) async fn append(
-    committer: &LakehouseDataCommitter,
-    catalog: &IcebergRestCatalog,
-    table: &str,
-    file: Option<&StagedFile>,
-    object_key: &str,
-    expected_head: Option<i64>,
-) -> anyhow::Result<bool> {
-    let already_ingested = catalog
-        .load_ingested_batch_objects(table)
-        .await?
-        .with_context(|| format!("{table} does not exist"))?;
-    let outcome = committer
-        .append_at_head(
-            DataAppend {
-                table_name: table,
-                contract: contract(table)?,
-                files: file.map_or(&[][..], std::slice::from_ref),
-                batch: &[object_key.to_owned()],
-                already_ingested: &already_ingested,
-                summary: std::collections::BTreeMap::new(),
-            },
-            expected_head,
-        )
-        .await?;
-    Ok(matches!(outcome, AppendOutcome::Appended { .. }))
-}
-
 /// On the Lakekeeper catalog, where an index table's keys go for the host's media reconciler (which cannot reach
 /// the catalog, coordinator 2026-11-28); `None` on the current catalog or for a table that is not an index.
 pub(crate) fn index_delta_store(table: &str) -> anyhow::Result<Option<R2ObjectStorage>> {
@@ -92,23 +69,168 @@ pub(crate) fn index_delta_store(table: &str) -> anyhow::Result<Option<R2ObjectSt
     )))
 }
 
-/// Writes, before `object_key`'s commit, the media keys the changed index rows of `relation` (a stage relation of
-/// `sha256` and `media_format`) name; nothing without a store or a changed row.
-pub(crate) async fn write_index_delta(
-    store: Option<&R2ObjectStorage>,
-    stage: &Mutex<DuckDbParquetStage>,
-    relation: &str,
-    table: &str,
-    object_key: &str,
-) -> anyhow::Result<()> {
-    let Some(store) = store else {
-        return Ok(());
-    };
-    let keys = locked(stage)?.distinct_media_keys(relation)?;
-    if keys.is_empty() {
-        return Ok(());
+/// One table's part of a pass (root ADR-0631): the head the pass commits on, the objects the table records
+/// already, the rows the pass's units added (`PassRows`) and the objects they came from. A unit is one object,
+/// or one export built from several; [`Self::commit`] makes the table's one commit of the pass.
+pub(crate) struct TablePass {
+    contract: &'static LakehouseTableContract,
+    head: Option<i64>,
+    recorded: BTreeSet<String>,
+    rows: PassRows,
+    objects: Vec<String>,
+}
+
+/// What one table's commit of a pass did.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct PassCommit {
+    /// Whether a snapshot was committed: false when the pass recorded no object for the table.
+    pub(crate) appended: bool,
+    /// The objects it recorded.
+    pub(crate) objects: usize,
+}
+
+impl TablePass {
+    /// Opens `contract`'s table for a pass. With `compared`, its rows at the head are read once, here: the units'
+    /// rows are compared with them and the rows the units before added (`Self::current`).
+    ///
+    /// # Errors
+    /// The table does not exist or cannot be read, or the stage refuses its rows (`PassRows::open`).
+    pub(crate) async fn open(
+        catalog: &IcebergRestCatalog,
+        stage: &Mutex<DuckDbParquetStage>,
+        contract: &'static LakehouseTableContract,
+        compared: bool,
+    ) -> anyhow::Result<Self> {
+        let table = contract.table_name;
+        let head = head(catalog, table).await?;
+        let recorded = catalog
+            .load_ingested_batch_objects(table)
+            .await?
+            .with_context(|| format!("{table} does not exist"))?;
+        let pinned = match head {
+            Some(snapshot) if compared => Some(table_at(table, snapshot)?),
+            _ => None,
+        };
+        let rows = PassRows::open(&*locked(stage)?, contract, pinned.as_deref())?;
+        Ok(Self {
+            contract,
+            head,
+            recorded,
+            rows,
+            objects: Vec::new(),
+        })
     }
-    crate::media_index_delta::write_delta(store, table, object_key, &keys).await
+
+    /// The relation a unit's rows are compared with (`PassRows::current`).
+    pub(crate) fn current(&self) -> &str {
+        self.rows.current()
+    }
+
+    /// The snapshot the pass commits on; `None` for a table with none.
+    pub(crate) const fn head(&self) -> Option<i64> {
+        self.head
+    }
+
+    /// Adds a unit built from `objects`: its rows `relation` (none when it holds no row for the table) and the
+    /// objects the table does not record. Nothing, and false, when the table records them all (an earlier run's
+    /// commit landed): those rows are at the head already.
+    ///
+    /// # Errors
+    /// What `PassRows::add` refuses.
+    pub(crate) fn add(
+        &mut self,
+        stage: &Mutex<DuckDbParquetStage>,
+        objects: &[String],
+        relation: Option<&str>,
+    ) -> anyhow::Result<bool> {
+        let unrecorded = unrecorded(objects, &self.recorded);
+        if unrecorded.is_empty() {
+            return Ok(false);
+        }
+        if let Some(relation) = relation {
+            self.rows.add(&*locked(stage)?, relation)?;
+        }
+        self.objects.extend(unrecorded);
+        Ok(true)
+    }
+
+    /// The table's one commit of the pass, on the head the pass opened on: the pass's rows as files named after
+    /// its objects, and a snapshot recording every one of them. With `delta`, the media keys the rows name are
+    /// written first, for the host's media reconciler. Nothing when the pass recorded no object for the table.
+    ///
+    /// # Errors
+    /// What `LakehouseDataCommitter::append_at_head` refuses (`HeadMoved` when another commit landed since the
+    /// pass opened), or the delta cannot be written.
+    pub(crate) async fn commit(
+        self,
+        committer: &LakehouseDataCommitter,
+        stage: &Mutex<DuckDbParquetStage>,
+        delta: Option<&R2ObjectStorage>,
+    ) -> anyhow::Result<PassCommit> {
+        if self.objects.is_empty() {
+            return Ok(PassCommit {
+                appended: false,
+                objects: 0,
+            });
+        }
+        let table = self.contract.table_name;
+        let shape = committer.table_shape(table).await?;
+        let files = self.rows.write(
+            &*locked(stage)?,
+            &shape,
+            &pass_file_name(table, &self.objects),
+        )?;
+        if let Some(store) = delta {
+            let keys = locked(stage)?.distinct_media_keys(self.rows.rows())?;
+            if !keys.is_empty() {
+                crate::media_index_delta::write_delta(store, table, &self.objects, &keys).await?;
+            }
+        }
+        let outcome = committer
+            .append_at_head(
+                DataAppend {
+                    table_name: table,
+                    contract: self.contract,
+                    files: &files,
+                    batch: &self.objects,
+                    already_ingested: &self.recorded,
+                    summary: BTreeMap::new(),
+                },
+                self.head,
+            )
+            .await?;
+        Ok(PassCommit {
+            appended: matches!(outcome, AppendOutcome::Appended { .. }),
+            objects: self.objects.len(),
+        })
+    }
+}
+
+/// The objects of `objects` that `recorded` does not hold, in their order: what a commit records. A batch is
+/// appended whole or not at all, so naming an object an earlier commit recorded refuses the commit.
+pub(crate) fn unrecorded(objects: &[String], recorded: &BTreeSet<String>) -> Vec<String> {
+    objects
+        .iter()
+        .filter(|object| !recorded.contains(*object))
+        .cloned()
+        .collect()
+}
+
+/// The name a pass's files of `table` get: the same objects always name the same files, so a run that died
+/// leaves at most one pass's files behind (root ADR-0560 §2).
+fn pass_file_name(table: &str, objects: &[String]) -> String {
+    let sorted = objects.iter().collect::<BTreeSet<_>>();
+    let mut digest = Sha256::new();
+    for object in sorted {
+        digest.update(object.as_bytes());
+        digest.update(b"\n");
+    }
+    let digest = format!("{:x}", digest.finalize());
+    format!(
+        "{}-{}",
+        table.rsplit('.').next().unwrap_or(table).replace('_', "-"),
+        &digest[..24]
+    )
 }
 
 /// A lane contract's `silver_load`: (window days, the most objects one pass loads).
@@ -203,3 +325,6 @@ fn clear(work: &Path) -> anyhow::Result<()> {
         Err(error) => Err(error).with_context(|| format!("failed to clear {}", work.display())),
     }
 }
+
+#[cfg(test)]
+mod tests;

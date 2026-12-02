@@ -1,0 +1,49 @@
+# A Bronze-object Silver load commits once per table per pass (root ADR-0631): its units (one object,
+# or one export built from several) are compared one after another with the pass's rows
+# (`foundation_publisher_silver::silver_load_pass::PassRows`) and committed together by
+# `silver_load_lane::TablePass::commit`. A load file (`*_load.rs`, the publisher's naming of a
+# `load-…` command) calls no data commit of its own.
+#
+# Prevents: the ILIS notice rebuild of 2026-12-01 (Dagster run 882eceed) made two Iceberg commits per
+# Bronze object and, before each, read the table at its head through every earlier one-object file.
+# Passes of 60 objects took 8.5, 19, 29 and 40 minutes (10.5 minutes more each pass), so the 887
+# objects would have taken about 20 hours.
+#
+# The loads not yet moved to the pass are the `paths.exclude` entries below, each with the switch
+# that moves it. The list only shrinks: a load moved to `TablePass` leaves it in the same pull
+# request, and adding one is refused in review. Once root PR-B and the real-transaction switch have
+# landed, only the two loads outside both remain, until their own switches.
+rules:
+  - id: a-silver-load-commits-once-per-table-per-pass
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      A load commits on its own. Add each unit's rows to the table's silver_load_lane::TablePass and
+      commit the pass once per table (root ADR-0631).
+    paths:
+      include:
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/*_load.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/*_load/
+        - /tools/semgrep/rules/one-commit-per-table-per-pass.rs
+      exclude:
+        # Root PR-B (W121): the court auction, data.go.kr file data and registered factory loads.
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/data_go_kr_file_data_silver_load.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/registered_factory_silver_load.rs
+        # Root PR-B (W121): the legal-dong code tables, the pairing lane and the parcel registry.
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/legal_dong_code_snapshot_load.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/legal_dong_pairing_load.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_number_change_history_load.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_registry_load.rs
+        # The real-transaction switch after root PR-B (W101c).
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/rt_molit_silver_load.rs
+        # Their own Lakekeeper switches, not scheduled: the onbid public sales and the intelligence documents.
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/onbid_silver_load.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/intelligence_documents_load.rs
+    pattern-either:
+      - pattern: $COMMITTER.append_at_head(...)
+      - pattern: $COMMITTER.append_at_head_recording(...)
+      # A commit request built here: only the pass builds one.
+      - pattern-regex: \bDataAppend\s*\{
+      # The one-object helper the loads above share (`onbid_silver_load::append`).
+      - pattern: append(...)

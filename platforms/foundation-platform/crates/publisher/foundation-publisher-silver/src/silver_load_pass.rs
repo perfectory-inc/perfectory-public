@@ -1,0 +1,165 @@
+//! One table's rows in a pass of a Bronze-object Silver load (root ADR-0631).
+//!
+//! A pass loads the objects one plan fetched and commits once per table. Its objects are still
+//! compared one after another, oldest first, each with what a commit per object would have shown
+//! it: the table's rows at the head the pass started on, read once, and the rows the objects before
+//! it in the pass added. A removal followed by a re-add in one pass is then seen as it was by the
+//! commit per object. The pass's rows become the commit's files, named after its objects: one set
+//! per value of an identity-partitioned table's partition columns, as the commit takes them.
+
+use foundation_publisher_core::lakehouse_data_commit::{StagedFile, TableShape};
+use lakehouse_domain::LakehouseTableContract;
+
+use crate::duckdb_parquet_stage::{
+    create_contract_table, with_contract_columns, DuckDbParquetStage, STAGED_FILE_BYTES,
+};
+
+/// The stage tables of one table's pass: its head's rows, the rows the pass adds, and the relation
+/// of both an object is compared with.
+pub struct PassRows {
+    contract: &'static LakehouseTableContract,
+    rows: String,
+    current: String,
+}
+
+impl PassRows {
+    /// Opens the pass of `contract`'s table in `stage`. `head` is the table at the snapshot the pass
+    /// commits on (a pinned relation, `duckdb_parquet_stage::table_at`), read once here; `None` for a
+    /// table with no snapshot, or one whose rows the load does not compare.
+    ///
+    /// # Errors
+    /// A table partitioned by a transform (`bucket`, `truncate`: the pass computes no transform), a
+    /// column type `DuckDB` has no reader for, or a `DuckDB` failure.
+    pub fn open(
+        stage: &DuckDbParquetStage,
+        contract: &'static LakehouseTableContract,
+        head: Option<&str>,
+    ) -> anyhow::Result<Self> {
+        for field in contract.partition_spec {
+            anyhow::ensure!(
+                contract.columns.iter().any(|column| column.name == *field),
+                "{} is partitioned by {field}: a pass writes identity partitions only",
+                contract.table_name
+            );
+        }
+        let name = contract.table_name.replace('.', "_");
+        let (head_rows, rows, current) = (
+            format!("pass_head_{name}"),
+            format!("pass_rows_{name}"),
+            format!("pass_current_{name}"),
+        );
+        let connection = stage.connection();
+        create_contract_table(connection, contract, &head_rows)?;
+        create_contract_table(connection, contract, &rows)?;
+        let pass = Self {
+            contract,
+            rows,
+            current,
+        };
+        if let Some(head) = head {
+            let source = with_contract_columns(connection, contract, head)?;
+            connection.execute_batch(&format!(
+                "INSERT INTO {head_rows} BY NAME SELECT {} FROM {source}",
+                pass.columns()
+            ))?;
+        }
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE VIEW {} AS SELECT * FROM {head_rows} UNION ALL SELECT * FROM {}",
+            pass.current, pass.rows
+        ))?;
+        Ok(pass)
+    }
+
+    /// The relation an object's rows are compared with: the head's rows and the rows the objects
+    /// before it in the pass added, in the table's columns.
+    #[must_use]
+    pub fn current(&self) -> &str {
+        &self.current
+    }
+
+    /// The rows the pass added so far: a relation of this stage.
+    #[must_use]
+    pub fn rows(&self) -> &str {
+        &self.rows
+    }
+
+    /// Adds the rows of `relation`, which holds the table's columns by name (and may hold more), and
+    /// returns how many.
+    ///
+    /// # Errors
+    /// `relation` lacks a column of the table, or a `DuckDB` failure.
+    pub fn add(&self, stage: &DuckDbParquetStage, relation: &str) -> anyhow::Result<u64> {
+        let added = stage.connection().execute(
+            &format!(
+                "INSERT INTO {} BY NAME SELECT {} FROM {relation}",
+                self.rows,
+                self.columns()
+            ),
+            [],
+        )?;
+        Ok(u64::try_from(added)?)
+    }
+
+    /// The pass's rows in the table's sort order as files for its one commit, each about
+    /// [`STAGED_FILE_BYTES`] and named `name-0000`, …, or `name-p0001-0000`, … per partition value
+    /// of a partitioned table; none when the pass added no row.
+    ///
+    /// # Errors
+    /// What `DuckDbParquetStage::write_split` refuses, or a `DuckDB` failure.
+    pub fn write(
+        &self,
+        stage: &DuckDbParquetStage,
+        shape: &TableShape,
+        name: &str,
+    ) -> anyhow::Result<Vec<StagedFile>> {
+        let order = if self.contract.sort_order.is_empty() {
+            String::new()
+        } else {
+            format!(" ORDER BY {}", self.contract.sort_order.join(", "))
+        };
+        let partition = self.contract.partition_spec;
+        if partition.is_empty() {
+            return stage.write_split(
+                shape,
+                &format!("SELECT * FROM {}{order}", self.rows),
+                name,
+                STAGED_FILE_BYTES,
+            );
+        }
+        let parts = format!("{}_parts", self.rows);
+        let connection = stage.connection();
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE TABLE {parts} AS SELECT *, \
+             dense_rank() OVER (ORDER BY {}) AS pass_part FROM {}",
+            partition.join(", "),
+            self.rows
+        ))?;
+        let count: i64 = connection.query_row(
+            &format!("SELECT coalesce(max(pass_part), 0) FROM {parts}"),
+            [],
+            |row| row.get(0),
+        )?;
+        let mut files = Vec::new();
+        for part in 1..=count {
+            files.extend(stage.write_split(
+                shape,
+                &format!("SELECT * FROM {parts} WHERE pass_part = {part}{order}"),
+                &format!("{name}-p{part:04}"),
+                STAGED_FILE_BYTES,
+            )?);
+        }
+        Ok(files)
+    }
+
+    fn columns(&self) -> String {
+        self.contract
+            .columns
+            .iter()
+            .map(|column| column.name)
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+#[cfg(test)]
+mod tests;

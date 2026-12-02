@@ -4,9 +4,10 @@
 //! `industrial-land-sale-notice-silver-load.sh` runs it after `plan-silver-load-objects` fetched the
 //! detail objects of the lane's three sources that the read table does not record. For each object,
 //! oldest run first, `DuckDB` inside the publisher builds its rows
-//! (`foundation_publisher_silver::industrial_land_sale_notice_stage`) and the publisher appends,
-//! each in one Iceberg commit that records the object even when it holds no row (root ADR-0559,
-//! ADR-0560): first the attachments the media store holds that are new or changed, to
+//! (`foundation_publisher_silver::industrial_land_sale_notice_stage`), the attachments compared with
+//! the pass's rows (the head and what the objects before added). Then one Iceberg commit per table
+//! records every object of the pass, even one with no row (root ADR-0559, ADR-0560, ADR-0631):
+//! first the attachments the media store holds that are new or changed, to
 //! `silver.industrial_land_sale_notice_attachment` (the index the media reconciler reads the store
 //! through, root ADR-0387); then every read, to `silver.industrial_land_sale_notice_fetch_attempt`, whose
 //! record the collector's next frontier and the next plan are decided from. A table is created by
@@ -16,7 +17,7 @@
 //! collect.lanes, root ADR-0624 A1, W109e): the plan (`plan-silver-load-objects`' own code, in this process,
 //! with the lane contract's window and bound), then this load, then the late check, ending with the
 //! `foundation-job-outcome` line, as `industrial-land-sale-notice-silver-load.sh` does on the host. On the
-//! Lakekeeper catalog the tables are the reconciler's (root ADR-0624 P8) and, before each commit of new or
+//! Lakekeeper catalog the tables are the reconciler's (root ADR-0624 P8) and, before the commit of new or
 //! changed attachment rows, the media keys they name are written under `control/media_index/` for the
 //! host's media reconciler, which cannot reach the catalog (coordinator 2026-11-28).
 
@@ -27,15 +28,13 @@ use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     industrial_land_sale_notice_stage::{
         detail_source_slugs, planned_objects, refuse_repeated, stage_object, ATTACHMENT_TABLE,
-        CHANGED_ATTACHMENTS, FETCH_ATTEMPT_TABLE,
+        CHANGED_ATTACHMENTS, FETCH_ATTEMPT_TABLE, READS,
     },
 };
 use serde_json::{json, Value};
 
 use crate::public_data_control_support::required_env_value;
-use crate::silver_load_lane::{
-    append, contract, head, index_delta_store, locked, write_index_delta,
-};
+use crate::silver_load_lane::{contract, index_delta_store, locked, TablePass};
 
 const PLAN_DIR_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_LAND_SALE_NOTICE_PLAN_DIR";
 /// The lane's work directory on AWS (collect_lane.py gives `<env_prefix>_OUTPUT_DIR`).
@@ -79,8 +78,6 @@ async fn load(plan_dir: &Path) -> anyhow::Result<()> {
     for table in [ATTACHMENT_TABLE, FETCH_ATTEMPT_TABLE] {
         committer.create_table_if_absent(contract(table)?).await?;
     }
-    let reads_shape = committer.table_shape(FETCH_ATTEMPT_TABLE).await?;
-    let attachments_shape = committer.table_shape(ATTACHMENT_TABLE).await?;
     // The catalog the environment names: the current one, or Lakekeeper with the lane's client.
     let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
         .rest_catalog()
@@ -89,63 +86,47 @@ async fn load(plan_dir: &Path) -> anyhow::Result<()> {
         plan_dir,
         &LakehouseRead::from_env()?,
     )?);
-    let delta_store = index_delta_store(ATTACHMENT_TABLE)?;
-    let ingested_at = chrono::Utc::now();
     let attachment_contract = contract(ATTACHMENT_TABLE)?;
+    let mut attachments = TablePass::open(&catalog, &stage, attachment_contract, true).await?;
+    let mut reads =
+        TablePass::open(&catalog, &stage, contract(FETCH_ATTEMPT_TABLE)?, false).await?;
+    let ingested_at = chrono::Utc::now();
     let mut loaded = Vec::with_capacity(objects.len());
     for object in &objects {
-        let attachment_head = head(&catalog, ATTACHMENT_TABLE).await?;
         let staged = stage_object(
             &*locked(&stage)?,
-            (&reads_shape, &attachments_shape),
             attachment_contract,
             object,
-            attachment_head,
+            attachments.current(),
             ingested_at,
         )?;
-        write_index_delta(
-            delta_store.as_ref(),
-            &stage,
-            CHANGED_ATTACHMENTS,
-            ATTACHMENT_TABLE,
-            &object.object_key,
-        )
-        .await?;
-        let attachments_appended = append(
-            &committer,
-            &catalog,
-            ATTACHMENT_TABLE,
-            staged.attachments_file.as_ref(),
-            &object.object_key,
-            attachment_head,
-        )
-        .await?;
-        let read_head = head(&catalog, FETCH_ATTEMPT_TABLE).await?;
-        let reads_appended = append(
-            &committer,
-            &catalog,
-            FETCH_ATTEMPT_TABLE,
-            staged.reads_file.as_ref(),
-            &object.object_key,
-            read_head,
-        )
-        .await?;
+        let unit = [object.object_key.clone()];
+        attachments.add(&stage, &unit, Some(CHANGED_ATTACHMENTS))?;
+        reads.add(&stage, &unit, Some(READS))?;
         loaded.push(json!({
             "object": object.object_key,
             "reads": staged.reads,
             "attachments": staged.attachments,
             "attachment_appended_rows": staged.changed_attachments,
-            "attachment_appended": attachments_appended,
-            "read_appended_rows": staged.reads,
-            "read_appended": reads_appended,
         }));
     }
+    let attachments = attachments
+        .commit(
+            &committer,
+            &stage,
+            index_delta_store(ATTACHMENT_TABLE)?.as_ref(),
+        )
+        .await?;
+    let reads = reads.commit(&committer, &stage, None).await?;
     drop(stage);
     let summary: Value = json!({
         "job": "load-industrial-land-sale-notice-silver",
         "engine": "duckdb",
         "status": "loaded",
         "objects": loaded,
+        "attachment_appended": attachments.appended,
+        "read_appended": reads.appended,
+        "read_recorded_objects": reads.objects,
     });
     println!("industrial-land-sale-notice-summary-json {summary}");
     Ok(())

@@ -180,6 +180,8 @@ pub mod data_go_kr_file_data_stage;
 
 /// Stages 차세대 온비드 public sale Bronze objects as Silver rows (root ADR-0280, ADR-0340).
 pub mod onbid_silver_stage;
+/// One table's rows in a pass of a Bronze-object Silver load: compared, then committed once (root ADR-0631).
+pub mod silver_load_pass;
 pub mod silver_load_plan;
 
 /// The parcel matching gate (root ADR-0113 §7) before a cadastral edition is baked.
