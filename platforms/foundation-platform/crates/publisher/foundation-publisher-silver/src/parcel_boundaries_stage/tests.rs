@@ -72,18 +72,15 @@ fn an_objects_rows_carry_its_lineage_and_pass_the_gates() -> anyhow::Result<()> 
     let refused = refusals(&stage, &SILVER_PARCEL_BOUNDARIES, OBJECT_ROWS)?;
     assert!(refused.none(), "{refused:?}");
     assert_eq!(refused.rows, 2);
-    let lineage: (String, String, i64, bool) = stage.connection().query_row(
+    // Compared as instants: `epoch` of a TIMESTAMPTZ would load the ICU extension.
+    let lineage: (String, String, bool) = stage.connection().query_row(
         &format!(
-            "SELECT any_value(source_record_id), any_value(source_snapshot_id), \
-             max(epoch(valid_from_utc))::BIGINT, bool_and(valid_to_utc IS NULL) FROM {OBJECT_ROWS}"
+            "SELECT any_value(source_record_id), any_value(source_snapshot_id),              bool_and(valid_from_utc = to_timestamp(4070908800) AND valid_to_utc IS NULL)              FROM {OBJECT_ROWS}"
         ),
         [],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
-    assert_eq!(
-        lineage,
-        (RECORD.to_owned(), SNAPSHOT.to_owned(), 4_070_908_800, true)
-    );
+    assert_eq!(lineage, (RECORD.to_owned(), SNAPSHOT.to_owned(), true));
     Ok(())
 }
 

@@ -1,5 +1,6 @@
-//! `silver.parcel_boundaries` from an accepted cadastral edition, on `DuckDB` (root ADR-0148,
-//! ADR-0559, ADR-0631).
+//! `silver.parcel_boundaries` from an accepted cadastral edition, on `DuckDB`.
+//!
+//! Root ADR-0148, ADR-0559, ADR-0631.
 //!
 //! It was the hand-run Spark step `vworld_parcel_boundaries_handoff_to_silver.py` over the JSONL
 //! the converter wrote (runbook `vworld-parcel-editions.md` §4). The converter's rows
@@ -35,7 +36,9 @@ fn literal(text: &str) -> anyhow::Result<&str> {
     Ok(text)
 }
 
-/// Puts the rows of one object in [`OBJECT_ROWS`] (emptied first) with its lineage; how many.
+/// Puts the rows of one object in [`OBJECT_ROWS`] with its lineage; how many.
+///
+/// [`OBJECT_ROWS`] is emptied first.
 ///
 /// # Errors
 /// A lineage value holds a quote, or a `DuckDB` failure.
@@ -220,8 +223,10 @@ pub fn refusals(
     })
 }
 
-/// The 시도 (`sido_code`) edition `snapshot` has rows of in `table` (the table at the head a load
-/// pinned, `duckdb_parquet_stage::table_at`; `None`: it has no snapshot yet).
+/// The 시도 (`sido_code`) edition `snapshot` has rows of in `table`.
+///
+/// `table` is the table at the head a load pinned (`duckdb_parquet_stage::table_at`); `None` when it
+/// has no snapshot yet.
 ///
 /// # Errors
 /// A snapshot id holding a quote, or a `DuckDB` failure.

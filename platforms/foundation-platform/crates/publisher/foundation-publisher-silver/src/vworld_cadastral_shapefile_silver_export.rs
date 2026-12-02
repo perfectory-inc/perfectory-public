@@ -1,5 +1,7 @@
-//! VWorld cadastral zipped-shapefile to Silver rows: the JSONL handoff command, and the rows of one
-//! collected ZIP for the publisher's own load (`parcel_boundaries_stage`, root ADR-0631).
+//! `VWorld` cadastral zipped shapefiles to Silver rows.
+//!
+//! The JSONL handoff command, and the rows of one collected ZIP for the publisher's own load
+//! (`parcel_boundaries_stage`, root ADR-0631).
 
 use std::{
     collections::BTreeMap,
@@ -338,10 +340,9 @@ fn stream_silver_rows(
     })
 }
 
-/// Hands `row` the Silver row of each feature of `reader` whose PNU parses, under `lineage`; what
-/// the conversion saw.
+/// Hands `row` the Silver row of each feature of `reader` whose PNU parses.
 ///
-/// A feature without a valid PNU is counted under its reason and left out; a blank `JIBUN` is a row
+/// Every row carries `lineage`; the counts say what the conversion saw. A feature without a valid PNU is counted under its reason and left out; a blank `JIBUN` is a row
 /// without a lot label.
 ///
 /// # Errors
@@ -417,8 +418,9 @@ pub fn for_each_silver_row(
     Ok(counts)
 }
 
-/// The Silver rows of the collected ZIP `object_key` under `lineage`, read by ranged request (the
-/// archive never lands on a disk), and what the conversion saw.
+/// The Silver rows of the collected ZIP `object_key`, and what the conversion saw.
+///
+/// The archive is read by ranged request and never lands on a disk; every row carries `lineage`.
 ///
 /// # Errors
 /// The object cannot be opened or read, or a feature cannot be normalized.

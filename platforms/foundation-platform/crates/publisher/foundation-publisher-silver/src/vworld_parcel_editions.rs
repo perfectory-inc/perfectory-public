@@ -78,8 +78,9 @@ fn edition<'a>(contract: &'a Value, name: &str) -> anyhow::Result<&'a Value> {
         .with_context(|| format!("the source contract holds no edition {name:?}"))
 }
 
-/// The `source_snapshot_id` of edition `name`: the contract's `snapshot_id_prefix` and the name, as
-/// `vworld_parcel_editions.snapshot_id` spells it.
+/// The `source_snapshot_id` of edition `name`.
+///
+/// The contract's `snapshot_id_prefix` and the name, as `vworld_parcel_editions.snapshot_id` spells it.
 ///
 /// # Errors
 /// The contract holds no such edition or names no prefix.
@@ -93,8 +94,9 @@ pub fn snapshot_id(contract: &Value, name: &str) -> anyhow::Result<String> {
     Ok(format!("{prefix}{name}"))
 }
 
-/// The instant edition `name` is valid from: the first of its month, UTC
-/// (`vworld_parcel_editions.valid_from_utc`).
+/// The instant edition `name` is valid from.
+///
+/// The first of its month, UTC (`vworld_parcel_editions.valid_from_utc`).
 ///
 /// # Errors
 /// The name is not `YYYYMM`.
@@ -108,8 +110,9 @@ pub fn valid_from_utc(name: &str) -> anyhow::Result<chrono::DateTime<chrono::Utc
     Ok(day.and_hms_opt(0, 0, 0).context("midnight")?.and_utc())
 }
 
-/// The objects of edition `name` at the contract's `load_granularity`; the other covering would
-/// double every parcel (`vworld_parcel_editions.load_objects`).
+/// The objects of edition `name` at the contract's `load_granularity`.
+///
+/// The other covering would double every parcel (`vworld_parcel_editions.load_objects`).
 ///
 /// # Errors
 /// The contract holds no such edition or names no load granularity.

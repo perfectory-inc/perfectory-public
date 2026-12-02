@@ -158,31 +158,39 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let pass_started = Instant::now();
         let valid_from = valid_from_utc(&region.edition)?;
         let mut pass = TablePass::open(&catalog, &stage, table_contract, false).await?;
-        let mut converted = stream::iter(region.objects.iter().map(|key| {
-            let lineage = RowLineage {
-                source_record_id: (*key).to_owned(),
-                source_snapshot_id: region.snapshot.clone(),
-                valid_from_utc: valid_from,
-                ingested_at_utc: ingested_at,
-            };
-            let storage = &storage;
-            async move {
-                let (rows, counts) = object_rows(storage, key, lineage).await?;
-                anyhow::Ok((*key, rows, counts))
-            }
-        }))
-        .buffered(CONVERSIONS);
+        // Owned keys and lineages: a stream of closures over borrowed keys is not `Send` for every
+        // lifetime the boxed command future needs.
+        let objects = region
+            .objects
+            .iter()
+            .map(|key| {
+                let lineage = RowLineage {
+                    source_record_id: (*key).to_owned(),
+                    source_snapshot_id: region.snapshot.clone(),
+                    valid_from_utc: valid_from,
+                    ingested_at_utc: ingested_at,
+                };
+                ((*key).to_owned(), lineage)
+            })
+            .collect::<Vec<_>>();
+        let reader = &storage;
+        let mut converted = stream::iter(objects)
+            .map(|(key, lineage)| async move {
+                let (rows, counts) = object_rows(reader, &key, lineage).await?;
+                anyhow::Ok((key, rows, counts))
+            })
+            .buffered(CONVERSIONS);
         let mut refused_pnu = BTreeMap::<String, u64>::new();
         while let Some((key, rows, counts)) = converted.try_next().await? {
             stage_object(
                 &*locked(&stage)?,
                 table_contract,
                 &rows,
-                (key, &region.snapshot),
+                (&key, &region.snapshot),
                 (valid_from, ingested_at),
             )?;
             drop(rows);
-            pass.add(&stage, &[key.to_owned()], Some(OBJECT_ROWS))?;
+            pass.add(&stage, std::slice::from_ref(&key), Some(OBJECT_ROWS))?;
             for (reason, count) in counts.invalid_pnu_reasons {
                 *refused_pnu.entry(reason).or_default() += count;
             }
