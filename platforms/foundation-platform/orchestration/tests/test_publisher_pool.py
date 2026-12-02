@@ -60,8 +60,8 @@ class EveryLanesPoolIsTheContracts(unittest.TestCase):
         self.assertGreaterEqual(pool["concurrent_max"], pool["sequential"])
         core = (PLATFORM / "crates/publisher/foundation-publisher-core/src/ledger_pool.rs").read_text(encoding="utf-8")
         self.assertIn('include_str!("../../../../config/ledger-database.contract.json")', core)
-        self.assertIn(".max_connections(publisher_pool().sequential)", core)
-        self.assertIn(".max_connections(concurrent_connections(width))", core)
+        self.assertIn(".max_connections(publisher_pool()?.sequential)", core)
+        self.assertIn(".max_connections(concurrent_connections(width)?)", core)
 
 
 if __name__ == "__main__":

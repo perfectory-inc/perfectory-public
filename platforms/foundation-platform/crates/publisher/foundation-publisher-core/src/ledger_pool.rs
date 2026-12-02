@@ -25,49 +25,61 @@ pub struct PublisherPool {
     pub concurrent_max: u32,
 }
 
+fn contract() -> anyhow::Result<&'static LedgerDatabaseContract> {
+    static CONTRACT: OnceLock<Result<LedgerDatabaseContract, String>> = OnceLock::new();
+    CONTRACT
+        .get_or_init(|| {
+            let contract: LedgerDatabaseContract =
+                serde_json::from_str(LEDGER_DATABASE_CONTRACT)
+                    .map_err(|error| format!("invalid ledger database contract: {error}"))?;
+            let pool = &contract.publisher_pool;
+            if contract.schema_version != 1 {
+                return Err(format!(
+                    "ledger database contract schema must be 1, got {}",
+                    contract.schema_version
+                ));
+            }
+            if pool.sequential < 1 || pool.concurrent_max < pool.sequential {
+                return Err(format!(
+                    "ledger database contract needs 1 <= sequential <= concurrent_max, got {} and {}",
+                    pool.sequential, pool.concurrent_max
+                ));
+            }
+            Ok(contract)
+        })
+        .as_ref()
+        .map_err(|message| anyhow::anyhow!(message.clone()))
+}
+
 /// The contract's pool sizes, read once.
-pub fn publisher_pool() -> &'static PublisherPool {
-    static POOL: OnceLock<PublisherPool> = OnceLock::new();
-    POOL.get_or_init(|| {
-        let contract: LedgerDatabaseContract = serde_json::from_str(LEDGER_DATABASE_CONTRACT)
-            .expect("config/ledger-database.contract.json parses");
-        assert_eq!(
-            contract.schema_version, 1,
-            "config/ledger-database.contract.json schema_version"
-        );
-        assert!(
-            contract.publisher_pool.sequential >= 1
-                && contract.publisher_pool.concurrent_max >= contract.publisher_pool.sequential,
-            "config/ledger-database.contract.json: 1 <= sequential <= concurrent_max"
-        );
-        contract.publisher_pool
-    })
+pub fn publisher_pool() -> anyhow::Result<&'static PublisherPool> {
+    Ok(&contract()?.publisher_pool)
 }
 
 /// The connections a command with `width` database tasks side by side may hold: one a task and one more, at least
 /// the sequential size and at most `concurrent_max`.
-pub fn concurrent_connections(width: usize) -> u32 {
-    let pool = publisher_pool();
-    u32::try_from(width)
+pub fn concurrent_connections(width: usize) -> anyhow::Result<u32> {
+    let pool = publisher_pool()?;
+    Ok(u32::try_from(width)
         .unwrap_or(u32::MAX)
         .saturating_add(1)
-        .clamp(pool.sequential, pool.concurrent_max)
+        .clamp(pool.sequential, pool.concurrent_max))
 }
 
 /// The pool of a command whose database work runs one step at a time.
-pub async fn connect(url: &str) -> sqlx::Result<PgPool> {
-    PgPoolOptions::new()
-        .max_connections(publisher_pool().sequential)
+pub async fn connect(url: &str) -> anyhow::Result<PgPool> {
+    Ok(PgPoolOptions::new()
+        .max_connections(publisher_pool()?.sequential)
         .connect(url)
-        .await
+        .await?)
 }
 
 /// The pool of a command that runs `width` database tasks side by side (`buffer_unordered(width)`).
-pub async fn connect_concurrent(url: &str, width: usize) -> sqlx::Result<PgPool> {
-    PgPoolOptions::new()
-        .max_connections(concurrent_connections(width))
+pub async fn connect_concurrent(url: &str, width: usize) -> anyhow::Result<PgPool> {
+    Ok(PgPoolOptions::new()
+        .max_connections(concurrent_connections(width)?)
         .connect(url)
-        .await
+        .await?)
 }
 
 #[cfg(test)]
@@ -75,17 +87,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_contract_sizes_the_pools() {
-        let pool = publisher_pool();
+    fn the_contract_sizes_the_pools() -> anyhow::Result<()> {
+        let pool = publisher_pool()?;
         assert_eq!((pool.sequential, pool.concurrent_max), (2, 9));
+        Ok(())
     }
 
     #[test]
-    fn a_concurrent_pool_is_its_width_plus_one_within_the_contract() {
-        let pool = publisher_pool();
-        assert_eq!(concurrent_connections(0), pool.sequential);
-        assert_eq!(concurrent_connections(4), 5);
-        assert_eq!(concurrent_connections(8), pool.concurrent_max);
-        assert_eq!(concurrent_connections(64), pool.concurrent_max);
+    fn a_concurrent_pool_is_its_width_plus_one_within_the_contract() -> anyhow::Result<()> {
+        let pool = publisher_pool()?;
+        assert_eq!(concurrent_connections(0)?, pool.sequential);
+        assert_eq!(concurrent_connections(4)?, 5);
+        assert_eq!(concurrent_connections(8)?, pool.concurrent_max);
+        assert_eq!(concurrent_connections(64)?, pool.concurrent_max);
+        Ok(())
     }
 }
