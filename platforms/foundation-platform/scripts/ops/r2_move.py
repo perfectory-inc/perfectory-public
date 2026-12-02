@@ -16,7 +16,7 @@ deleted). One move is these commands, each safe to run again:
             ETag, W108 3c); hash a sample of content-addressed keys against the hash in their name; write the
             verdict beside the manifest;
   expire    add a delete rule per old prefix to the bucket's lifecycle list, config/lakehouse-bucket.contract.json
-            (root ADR-0634 §8): merged, the host's edge apply writes it and Cloudflare deletes asynchronously;
+            (root ADR-0634 §8): merged, cloudflare-apply.yml writes it and Cloudflare deletes asynchronously;
             `expired` counts what is left and, with --remove-empty-rules, takes the rules of prefixes that hold
             nothing out of that list again.
 
@@ -485,7 +485,7 @@ def cmd_expire(plan: Plan, prefixes: list[str], path: pathlib.Path = LIFECYCLE) 
               for prefix in added]
     write_lifecycle(path, contract)
     return {"rules_added": added, "rules_now": len(rules),
-            "applied_by": "the host's edge apply of infra/lakehouse-bucket once this change is merged"}
+            "applied_by": "cloudflare-apply.yml's lakehouse-bucket job once this change is merged"}
 
 
 def cmd_expired(plan: Plan, prefixes: list[str], remove: bool, path: pathlib.Path = LIFECYCLE) -> dict:

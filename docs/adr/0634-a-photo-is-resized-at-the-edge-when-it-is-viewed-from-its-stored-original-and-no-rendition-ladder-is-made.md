@@ -193,8 +193,8 @@ Cloudflare Images 로 시작한다. 한 달의 고유 변환이 ~30,000 을 넘�
   규칙을 두었다(남은 사다리는 그 이동이 `media/rendition/ladder=1/` 로 옮겼다). `media/listing-photo/renditions/r1/` 은 공짱 자기 버킷의
   자리이고 쓴 적이 없다(`?rendition=` 길은 늘 404 였다). 남의 버킷은 이 결정이 바꾸지 않는다.
 - **레이크하우스 버킷과 그 생명주기 목록 전체는 코드다.** `infra/lakehouse-bucket` 이 버킷을 한 번 들여오고(만들지 않는다, `prevent_destroy`),
-  목록을 `config/lakehouse-bucket.contract.json` 에서 읽어 통째로 쓴다. 호스트의 `edge_settings.py` 가 shape ledger 뒤에 같은 계정 토큰으로
-  적용한다(ADR-0476 과 같은 길, 다른 Cloudflare 스택과 함께 나중에 CI 로 옮긴다). Cloudflare 의 목록 API 는 목록을 통째로 바꾸므로 쓰는 곳은
+  목록을 `config/lakehouse-bucket.contract.json` 에서 읽어 통째로 쓴다. `cloudflare-apply.yml` 의 `lakehouse-bucket` 작업이 엣지 적용 토큰으로
+  적용한다(ADR-0637, shape ledger·앞문과 같은 길). Cloudflare 의 목록 API 는 목록을 통째로 바꾸므로 쓰는 곳은
   하나다: semgrep `one-writer-of-the-lakehouse-lifecycle`. 계약은 버킷의 목록을 한 번 읽은 그대로(규칙 다섯, 코디네이터의 읽기 전용 GET)에서
   시작하고 사다리 규칙 하나를 더했다. 공급자는 목록을 들여올 수 없어서 첫 적용이 같은 다섯과 새 하나를 다시 쓴다.
 - 병합은 #1859(화면이 4 의 URL 만 쓴다)가 살아 있는 뒤다. 확인은 그 뒤 접두사가 비었는지와 `media/display/sha256/` 의 개수가 그대로인지

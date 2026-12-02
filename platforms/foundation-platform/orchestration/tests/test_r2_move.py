@@ -94,7 +94,7 @@ class KeyMaps(unittest.TestCase):
 
 
 class LifecycleList(unittest.TestCase):
-    """expire and expired edit the bucket's lifecycle list in its contract (root ADR-0634 §8); the host applies it."""
+    """expire and expired edit the bucket's lifecycle list in its contract (root ADR-0634 §8); CI applies it."""
 
     def setUp(self):
         directory = pathlib.Path(tempfile.mkdtemp())

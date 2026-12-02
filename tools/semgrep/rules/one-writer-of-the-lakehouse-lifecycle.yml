@@ -1,5 +1,5 @@
-# The lakehouse bucket's lifecycle list has one writer: infra/lakehouse-bucket, applied by the host's
-# edge settings from config/lakehouse-bucket.contract.json (root ADR-0634 §8). Cloudflare's lifecycle
+# The lakehouse bucket's lifecycle list has one writer: infra/lakehouse-bucket, applied by
+# cloudflare-apply.yml from config/lakehouse-bucket.contract.json (root ADR-0634 §8). Cloudflare's lifecycle
 # API takes a bucket's list whole, so a second writer's PUT deletes the rules it did not send, and the
 # next apply deletes the second writer's rules in turn.
 #

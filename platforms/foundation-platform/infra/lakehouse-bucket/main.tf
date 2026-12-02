@@ -1,8 +1,8 @@
 # The lakehouse bucket as code (root ADR-0634 §8, coordinator 2026-12-02): the canonical R2 bucket the
-# lakehouse lives in, imported once, and its whole lifecycle list. scripts/deploy/edge_settings.py applies
-# it on the data host after the shape ledger, with the same account token; nobody clicks through the
-# dashboard. The bucket's name is passed in from the R2 connection contract (connections.lakehouse);
-# the lifecycle rules are read from config/lakehouse-bucket.contract.json, never copied here.
+# lakehouse lives in, imported once, and its whole lifecycle list. GitHub Actions applies it
+# (.github/workflows/cloudflare-apply.yml, scripts/deploy/aws-stack.py, root ADR-0637) with the edge apply
+# token; nobody clicks through the dashboard. The bucket's name is read from the R2 connection contract
+# (connections.lakehouse); the lifecycle rules from config/lakehouse-bucket.contract.json, never copied here.
 #
 # Cloudflare's lifecycle API takes a bucket's list whole (PUT replaces it), so this module is the one
 # writer of it: a rule not in the contract is a rule deleted at the next apply, and nothing else writes
@@ -10,6 +10,7 @@
 # contract was seeded from the bucket's own list, read once, and its first apply writes the same rules
 # back with the photo ladders' rule added. Removing the resource leaves the list as it was (the
 # provider's delete is a no-op).
+
 terraform {
   required_version = "1.13.10"
   required_providers {
@@ -18,7 +19,8 @@ terraform {
       version = "5.28.1"
     }
   }
-  # The console edge's state bucket under its own key; edge_settings.py passes bucket, key, endpoint.
+  # The edge stacks' state bucket under this stack's key; aws-stack.py passes bucket, key and endpoint
+  # (config/aws-platform.contract.json ci.cloudflare.stacks).
   backend "s3" {
     region                      = "auto"
     use_lockfile                = true
@@ -29,18 +31,12 @@ terraform {
     skip_metadata_api_check     = true
     skip_s3_checksum            = true
   }
-  # The names "state" are kept: a renamed key provider or method cannot read what it wrote.
+  # A new state: written with the edge state key from its first apply, no passphrase to fall back to.
   encryption {
-    key_provider "pbkdf2" "state" {
-      passphrase = var.state_passphrase
-    }
     key_provider "aws_kms" "edge" {
       kms_key_id = var.state_kms_key_id
       region     = var.state_kms_region
       key_spec   = "AES_256"
-    }
-    method "aes_gcm" "state" {
-      keys = key_provider.pbkdf2.state
     }
     method "aes_gcm" "edge" {
       keys = key_provider.aws_kms.edge
@@ -48,27 +44,16 @@ terraform {
     state {
       method   = method.aes_gcm.edge
       enforced = true
-      fallback {
-        method = method.aes_gcm.state
-      }
     }
     plan {
       method   = method.aes_gcm.edge
       enforced = true
-      fallback {
-        method = method.aes_gcm.state
-      }
     }
   }
 }
 
 variable "account_id" {
   type = string
-}
-
-variable "state_passphrase" {
-  type      = string
-  sensitive = true
 }
 
 variable "state_kms_key_id" {
@@ -81,12 +66,8 @@ variable "state_kms_region" {
   type        = string
 }
 
-variable "bucket" {
-  description = "The lakehouse bucket: connections.lakehouse FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET."
-  type        = string
-}
-
 locals {
+  bucket   = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.lakehouse.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET
   contract = jsondecode(file("${path.module}/../../config/lakehouse-bucket.contract.json"))
   rules    = local.contract.lifecycle.rules
 }
@@ -98,12 +79,12 @@ provider "cloudflare" {}
 # would remove it.
 import {
   to = cloudflare_r2_bucket.lakehouse
-  id = "${var.account_id}/${var.bucket}/default"
+  id = "${var.account_id}/${local.bucket}/default"
 }
 
 resource "cloudflare_r2_bucket" "lakehouse" {
   account_id = var.account_id
-  name       = var.bucket
+  name       = local.bucket
 
   lifecycle {
     prevent_destroy = true

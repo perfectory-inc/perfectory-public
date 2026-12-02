@@ -411,6 +411,6 @@ ADR-0624 가 Silver·Gold 를 Lakekeeper 로 옮긴다. 표의 R2 경로는 만�
 §6-2 의 5(지우기는 관리 규칙으로)는 그대로이고, 규칙을 두는 길이 바뀐다. 레이크하우스 버킷의 생명주기 목록 전체가
 `config/lakehouse-bucket.contract.json` 이고 `infra/lakehouse-bucket` 이 그것을 통째로 적용한다(ADR-0634 덧붙임 2026-12-02).
 `scripts/ops/r2_move.py` 의 `expire` 는 Cloudflare API 를 부르지 않고 그 계약에 접두마다 삭제 규칙을 더하며, `expired --remove-empty-rules`
-는 빈 접두의 규칙을 계약에서 뺀다. 그 변경이 PR 로 병합되면 호스트의 엣지 적용이 쓴다. 목록 API 는 목록을 통째로 바꾸므로 쓰는 곳이 둘이면
+는 빈 접두의 규칙을 계약에서 뺀다. 그 변경이 PR 로 병합되면 `cloudflare-apply.yml` 의 `lakehouse-bucket` 작업이 쓴다(ADR-0637). 목록 API 는 목록을 통째로 바꾸므로 쓰는 곳이 둘이면
 서로의 규칙을 지운다. 그래서 쓰는 곳은 하나다(semgrep `one-writer-of-the-lakehouse-lifecycle`). 코드 밖에서 둔 `work/` 의 7 일 규칙도
 계약에 들었고, 시험이 이름 계약의 `expiry_days` 와 같은지 본다.
