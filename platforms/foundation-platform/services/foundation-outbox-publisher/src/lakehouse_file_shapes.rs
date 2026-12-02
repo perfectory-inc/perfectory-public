@@ -1,22 +1,25 @@
 //! What the production shape ledger asks of each table's live data files, read from the table's
 //! manifests with the lakehouse read-only key (root ADR-0259, ADR-0314, ADR-0565): the sets of field
 //! ids the files were written with, and, for a table read by a cluster key, each file's bounds of it.
-//! No data file is opened and no engine runs; it answers what `$files` answered through Trino.
+//! No data file is opened; it answers what `$files` answered through Trino.
+//!
+//! The manifests are read by the publisher's `DuckDB` (its Iceberg extension's `iceberg_files` and
+//! `iceberg_column_stats` at the snapshot, root ADR-0559 §1), on either catalog, not by the
+//! hand-written snapshot scan (audit row 3, W121 2026-12-02).
 //!
 //! stdin: one table per line, `<namespace>.<name>` and optionally its cluster key column.
 //! stdout: one JSON object per table, in the order asked:
 //! `{"table", "snapshot_id", "files", "shapes": [[field id, ...], ...], "bounds": [[lower, upper], ...]}`.
 //! A table with no snapshot has `snapshot_id` null and no file; `bounds` is present only when a key
-//! was asked, and leaves out a file the manifest recorded no UTF-8 bound of the key for.
+//! was asked, sorted, and leaves out a file the manifest recorded no text bound of the key for.
 
-use std::{collections::BTreeSet, io::BufRead as _};
+use std::io::BufRead as _;
 
 use anyhow::{bail, Context};
-use foundation_outbox::object_storage::R2ObjectStorageConfig;
-use foundation_publisher_core::lakehouse_snapshot_scan::{
-    iceberg_scan::ScannedDataFile, scan_snapshot_data_files, LakehouseObjectReader,
+use foundation_publisher_core::lakehouse_catalog::CatalogSettings;
+use foundation_publisher_silver::duckdb_parquet_stage::{
+    table_in, DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG,
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde::Serialize;
 
 /// One line of stdin: the table and the cluster key whose bounds are wanted.
@@ -63,43 +66,80 @@ fn asked(line: &str) -> anyhow::Result<Option<Asked>> {
     }))
 }
 
-/// The answer for one table from its live data files.
-fn table_files(asked: &Asked, snapshot_id: Option<i64>, files: &[ScannedDataFile]) -> TableFiles {
-    let shapes: BTreeSet<Vec<i64>> = files
-        .iter()
-        .map(|file| file.column_size_field_ids.clone())
-        .collect();
-    let bounds = asked.key.as_ref().map(|key| {
-        files
-            .iter()
-            .filter_map(|file| {
-                let statistics = file.column_statistics.get(key)?;
-                let lower = String::from_utf8(statistics.lower_bound.clone()?).ok()?;
-                let upper = String::from_utf8(statistics.upper_bound.clone()?).ok()?;
-                Some([lower, upper])
-            })
-            .collect()
-    });
-    TableFiles {
+/// A file's field ids as the query lists them (`1,2,3`; empty for none).
+fn shape(listed: Option<&str>) -> anyhow::Result<Vec<i64>> {
+    listed
+        .filter(|text| !text.is_empty())
+        .map(|text| {
+            text.split(',')
+                .map(|id| {
+                    id.trim()
+                        .parse::<i64>()
+                        .context("a field id that is not a number")
+                })
+                .collect()
+        })
+        .unwrap_or_else(|| Ok(Vec::new()))
+}
+
+/// The answer for `asked`'s table at `snapshot` from its live data files.
+fn table_files(
+    stage: &DuckDbParquetStage,
+    asked: &Asked,
+    snapshot: i64,
+) -> anyhow::Result<TableFiles> {
+    let relation = table_in(LAKEHOUSE_CATALOG, &asked.table)?;
+    let files = format!("iceberg_files({relation}, snapshot_from_id => {snapshot})");
+    let connection = stage.connection();
+    let count: i64 = connection.query_row(
+        &format!("SELECT count(*) FROM {files} WHERE content = 0"),
+        [],
+        |row| row.get(0),
+    )?;
+    let mut listed = connection.prepare(&format!(
+        "SELECT DISTINCT array_to_string(list_sort(list_distinct(map_keys(column_sizes))), ',') \
+         FROM {files} WHERE content = 0"
+    ))?;
+    let mut shapes = listed
+        .query_map([], |row| row.get::<_, Option<String>>(0))?
+        .map(|row| shape(row?.as_deref()))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    shapes.sort();
+    shapes.dedup();
+    let bounds = match &asked.key {
+        None => None,
+        Some(key) => {
+            // A live data file's text bounds of the key: the replaced entries a snapshot's manifests
+            // still list are left out (`status`), as are delete files and a key that is not text.
+            let mut statement = connection.prepare(&format!(
+                "SELECT lower_bound, upper_bound \
+                 FROM iceberg_column_stats({relation}, snapshot_from_id => {snapshot}) \
+                 WHERE column_name = ? AND status <> 'DELETED' AND content = 'DATA' \
+                   AND column_type = 'VARCHAR' AND lower_bound IS NOT NULL AND upper_bound IS NOT NULL \
+                 ORDER BY 1, 2"
+            ))?;
+            let rows = statement
+                .query_map([key.as_str()], |row| Ok([row.get(0)?, row.get(1)?]))?
+                .collect::<Result<Vec<[String; 2]>, _>>()?;
+            Some(rows)
+        }
+    };
+    Ok(TableFiles {
         table: asked.table.clone(),
-        snapshot_id,
-        files: files.len(),
-        shapes: shapes.into_iter().collect(),
+        snapshot_id: Some(snapshot),
+        files: usize::try_from(count)?,
+        shapes,
         bounds,
-    }
+    })
 }
 
 pub(crate) async fn run() -> anyhow::Result<()> {
-    // The read-only catalog token and the read-only key pair: this command can change nothing.
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::reader_from_env()
-            .context("failed to configure the Iceberg catalog with its read-only token")?,
-    )
-    .context("failed to build the Iceberg catalog client")?;
-    let reader = LakehouseObjectReader::from_config(
-        R2ObjectStorageConfig::lakehouse_reader_from_env()
-            .context("failed to configure lakehouse reads with the read-only key pair")?,
-    );
+    // The read-only catalog token and the read-only key pair (or the lane's catalog client): this
+    // command can change nothing.
+    let catalog = CatalogSettings::reader_from_env()?.rest_catalog().await?;
+    let work = tempfile::tempdir().context("no directory for the DuckDB stage")?;
+    let stage =
+        DuckDbParquetStage::open_reading_lakehouse(work.path(), &LakehouseRead::from_env()?)?;
     // Every line first: the lock on stdin is not held across a catalog call.
     let mut tables = Vec::new();
     for line in std::io::stdin().lock().lines() {
@@ -112,13 +152,15 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             .await
             .with_context(|| format!("failed to read the current snapshot of {}", asked.table))?;
         let answer = match snapshot {
-            None => table_files(&asked, None, &[]),
-            Some(snapshot) => {
-                let files = scan_snapshot_data_files(&reader, &snapshot)
-                    .await
-                    .with_context(|| format!("failed to read the manifests of {}", asked.table))?;
-                table_files(&asked, Some(snapshot.snapshot_id), &files)
-            }
+            None => TableFiles {
+                table: asked.table.clone(),
+                snapshot_id: None,
+                files: 0,
+                shapes: Vec::new(),
+                bounds: asked.key.as_ref().map(|_| Vec::new()),
+            },
+            Some(snapshot) => table_files(&stage, &asked, snapshot.snapshot_id)
+                .with_context(|| format!("failed to read the manifests of {}", asked.table))?,
         };
         println!("{}", serde_json::to_string(&answer)?);
     }
@@ -127,35 +169,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
-    use foundation_publisher_core::lakehouse_snapshot_scan::iceberg_scan::{
-        ColumnStatistics, ScannedDataFile,
-    };
-
-    use super::{asked, table_files, Asked};
-
-    fn file(ids: &[i64], key: Option<(&str, &str)>) -> ScannedDataFile {
-        ScannedDataFile {
-            file_path: "s3://lakehouse/x.parquet".to_owned(),
-            record_count: 1,
-            file_size_in_bytes: 1,
-            column_statistics: key
-                .map(|(lower, upper)| {
-                    BTreeMap::from([(
-                        "pnu".to_owned(),
-                        ColumnStatistics {
-                            lower_bound: Some(lower.as_bytes().to_vec()),
-                            upper_bound: Some(upper.as_bytes().to_vec()),
-                            null_value_count: Some(0),
-                        },
-                    )])
-                })
-                .unwrap_or_default(),
-            column_size_field_ids: ids.to_vec(),
-            partition: std::collections::BTreeMap::new(),
-        }
-    }
+    use super::{asked, shape, Asked};
 
     #[test]
     fn a_line_names_one_table_and_at_most_its_key() -> anyhow::Result<()> {
@@ -181,35 +195,11 @@ mod tests {
     }
 
     #[test]
-    fn shapes_are_the_distinct_column_sets_and_bounds_are_per_file_with_one() {
-        let files = [
-            file(&[1, 2, 3], Some(("99999100", "99999200"))),
-            file(&[1, 2, 3], Some(("99999300", "99999400"))),
-            file(&[1, 2], None),
-        ];
-        let with_key = Asked {
-            table: "silver.parcels".to_owned(),
-            key: Some("pnu".to_owned()),
-        };
-        let answer = table_files(&with_key, Some(7), &files);
-        assert_eq!(answer.files, 3);
-        assert_eq!(answer.shapes, vec![vec![1, 2], vec![1, 2, 3]]);
-        assert_eq!(
-            answer.bounds,
-            Some(vec![
-                ["99999100".to_owned(), "99999200".to_owned()],
-                ["99999300".to_owned(), "99999400".to_owned()],
-            ])
-        );
-        let without = Asked {
-            key: None,
-            ..with_key
-        };
-        assert_eq!(table_files(&without, Some(7), &files).bounds, None);
-        let empty = table_files(&without, None, &[]);
-        assert_eq!(
-            (empty.snapshot_id, empty.files, empty.shapes.len()),
-            (None, 0, 0)
-        );
+    fn a_shape_is_the_listed_field_ids() -> anyhow::Result<()> {
+        assert_eq!(shape(Some("1,2,3"))?, vec![1, 2, 3]);
+        assert_eq!(shape(Some(""))?, Vec::<i64>::new());
+        assert_eq!(shape(None)?, Vec::<i64>::new());
+        assert!(shape(Some("1,x")).is_err());
+        Ok(())
     }
 }

@@ -46,7 +46,6 @@ rules:
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_gold_profile_export/document_facts.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_notice_collect.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_land_sale_notice_collect.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_file_shapes.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_inventory.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/media_index_delta.rs
     pattern-regex: \blakehouse_snapshot_scan\b
