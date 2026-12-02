@@ -113,6 +113,14 @@
 - **정비만의 코드 위치(둘째 코드 서버).** ADR-0616 §2-2 의 꼴이지만 늘 켜진 서버가 월 약 12 USD 다. 하루 몇 분의 일에 맞지 않다(사장 2026-12-02).
 - **`ecs/run_task_kwargs` 로 run 의 태스크 정의를 바꾼다.** 문서에 없는 쓰임이고, Spark 이미지가 AWS 위치의 코드 전부를 가져야 한다.
 - **실행기를 상속해 `get_image_for_run` 을 바꾼다.** 공개 API 이지만 같은 까닭(이미지가 위치의 코드를 가져야 한다)에 우리 코드가 더 든다.
+- **EMR Serverless(`dagster_aws.pipes.PipesEMRServerlessClient`).** 망은 막지 않는다: VPC 설정 없이는 "EMR Serverless blocks both
+  inbound access to your applications and outbound internet access" 이지만, VPC 의 공용 서브넷("These have a route to an Internet
+  Gateway")은 지원되고 일꾼의 공인 IPv4 요금이 붙으므로 NAT 없이 R2 에 닿는다
+  (https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/vpc-access.html, https://aws.amazon.com/emr/pricing/). 비용은 하루 10 분,
+  일꾼 둘(2 vCPU·8 GB)에 us-east-1 x86 값($0.052624/vCPU-시, $0.0057785/GB-시; 서울 값은 그 쪽에 없다)으로 월 약 1.5 USD 다(계산, 일꾼마다
+  최소 1 분). 그래도 ECS 를 고른 까닭: EMR 의 사용자 이미지는 ECR 에 있어야 하고(ADR-0619 §7 은 ECR 을 두지 않는다), 그 밖에는 프로그램과
+  Iceberg 1.12 jar 를 S3 버킷에 두어야 한다(새 자원); EMR 릴리스가 묶은 Iceberg 판을 1.12 로 갈아야 한다(T11b 가 잰 판); 비용이 ECS
+  태스크(월 약 0.5 USD)보다 크다. 사장 판단을 기다린다(코디네이터 2026-12-02).
 - **데이터 코드 위치의 이미지에 Spark 를 넣는다.** 수집기 run 마다 Java 와 Spark(약 1 GB)를 더 받는다.
 - **R2 Data Catalog 의 관리형 정비.** 이 카탈로그는 Lakekeeper 다. 관리형 합치기는 자격을 저장하는 순간 모든 표에 켜진다(2026-11-12 측정).
 - **Lakekeeper Plus**(사지 않는다, ADR-0624 §5-4), **iceberg-rust 의 만료**(0.11 은 파일을 지우지 않는다).
