@@ -9,8 +9,8 @@ ADR-0313; the runner fails a CI sweep in which it takes longer). A guard's own s
 repository files its scripts name (followed through the scripts they name), and,
 for `<guard>-self-test`, the scripts of `<guard>`, are inputs without being
 listed. A pull request and the merge queue run the guards whose inputs they touch; every other event,
-an unknown comparison, or a change to the runner, the shared fixture library, the
-contract or a selector runs every guard.
+an unknown comparison, or a change to the runner, the shared fixture library or a selector runs
+every guard; a change to the contract runs, besides, the guards whose entry it added or edited.
 
 `check` refuses a guard listed twice or with no script, an entry that is neither
 scoped nor justified, a glob that names nothing, a guard script nothing runs or two
@@ -20,6 +20,7 @@ things run, and a repository path a scoped guard names in quotes that is not one
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -33,8 +34,11 @@ ROOT = cs.ROOT
 GUARD_DIR = "scripts/guard"
 RUNNER = f"{GUARD_DIR}/monorepo-guard.sh"
 SELF = "scripts/ci/guard_scope.py"
-# A change to how guards are chosen, or to what every guard shares, can change every verdict.
-RUN_ALL = cs.RUN_ALL | {SELF, RUNNER}
+# A change to how guards are chosen, or to what every guard shares, can change every verdict. The
+# contract is not among them: an edit of it runs the guards whose own entry it changed, and those that
+# read it (their scripts name it). 2026-12-02/03: every edit of its workflow lists ran all 132 guards,
+# and required/repository hit its time limit on #1860, #1896 (twice) and #1906.
+RUN_ALL = (cs.RUN_ALL - {cs.CONTRACT}) | {SELF, RUNNER}
 RUN_ALL_GLOBS = (f"{GUARD_DIR}/lib/**",)
 # A pull request and the merge queue are narrowed (root ADR-0313). main, the daily run and a manual
 # run keep the whole sweep: it catches drift no diff shows.
@@ -110,15 +114,34 @@ def runs_everything(event: str, changed: set[str] | None) -> str | None:
     return None
 
 
-def select(contract: dict, event: str, changed: set[str] | None, root: Path = ROOT) -> tuple[list[str], str]:
+def base_contract(root: Path, base: str, head: str) -> dict | None:
+    """The contract where the head left the base (the three-dot comparison's merge base), or None."""
+    try:
+        fork = subprocess.run(["git", "-C", str(root), "merge-base", base, head],
+                              check=True, capture_output=True, text=True).stdout.strip()
+        text = subprocess.run(["git", "-C", str(root), "show", f"{fork}:{cs.CONTRACT}"],
+                              check=True, capture_output=True, text=True, encoding="utf-8").stdout
+        return json.loads(text)
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError):
+        return None
+
+
+def select(contract: dict, event: str, changed: set[str] | None, root: Path = ROOT,
+           base: dict | None = None) -> tuple[list[str], str]:
     names = [e["name"] for e in guards(contract)]
     reason = runs_everything(event, changed)
     if reason:
         return names, reason
     assert changed is not None
+    if cs.CONTRACT in changed and base is None:
+        return names, f"{cs.CONTRACT} changed and its base revision cannot be read"
+    # An entry the change added or edited: the guard runs once under its new paths or budget.
+    before = {entry.get("name"): entry for entry in guards(base or {})}
+    edited = {entry["name"] for entry in guards(contract) if before.get(entry["name"]) != entry} \
+        if cs.CONTRACT in changed else set()
     chosen = []
     for entry in guards(contract):
-        if "always" in entry:
+        if "always" in entry or entry["name"] in edited:
             chosen.append(entry["name"])
             continue
         inputs = guard_inputs(root, contract, entry["name"])
@@ -213,7 +236,27 @@ def check(root: Path = ROOT, tracked: Iterable[str] | None = None) -> list[str]:
         if f"{GUARD_DIR}/{path.name}" in elsewhere:
             continue
         errors.append(f"{GUARD_DIR}/{path.name}: nothing runs it; list it under `guards.run` or delete it")
+    errors += job_minutes_errors(root, contract)
     return errors
+
+
+GUARD_WORKFLOW = f"{cs.WORKFLOWS}/monorepo-guard.yml"
+
+
+def job_minutes_errors(root: Path, contract: dict) -> list[str]:
+    """The sweep's time limit is the contract's measured `guards.job_minutes`, not a number in the workflow."""
+    minutes = contract.get("guards", {}).get("job_minutes")
+    if minutes is None:
+        return []
+    if type(minutes) is not int or minutes <= 0 or not contract["guards"].get("job_minutes_measured"):
+        return ["guards.job_minutes: a positive whole number of minutes, with what it was measured from in job_minutes_measured"]
+    workflow = root / GUARD_WORKFLOW
+    found = re.findall(r"^    timeout-minutes:\s*(\d+)\s*$", workflow.read_text(encoding="utf-8"), re.MULTILINE) \
+        if workflow.is_file() else []
+    if found != [str(minutes)]:
+        return [f"{GUARD_WORKFLOW}: the guard job's timeout-minutes {found or 'is missing'}, "
+                f"not guards.job_minutes {minutes} in {cs.CONTRACT}"]
+    return []
 
 
 def unlisted_reads(root: Path, contract: dict, name: str, tracked: list[str]) -> list[str]:
@@ -266,15 +309,18 @@ def main(argv: list[str] | None = None) -> int:
     if verified:
         print(f"guard-scope: the merge queue passed this tree, no guard runs again: {verified}", file=sys.stderr)
         return 0
-    changed = None
+    changed = base = None
     if event in SCOPED_EVENTS:
-        changed = cs.git_changed_paths(ROOT, os.environ.get("CHANGE_SCOPE_BASE", ""), os.environ.get("CHANGE_SCOPE_HEAD", ""))
+        compared = os.environ.get("CHANGE_SCOPE_BASE", ""), os.environ.get("CHANGE_SCOPE_HEAD", "")
+        changed = cs.git_changed_paths(ROOT, *compared)
+        if changed and cs.CONTRACT in changed:
+            base = base_contract(ROOT, *compared)
     contract = cs.load_contract()
     for entry in guards(contract):
         if not (ROOT / GUARD_DIR / f"{entry.get('name', '')}.sh").is_file():
             print(f"FAIL guard-scope: {entry.get('name')} has no script", file=sys.stderr)
             return 1
-    chosen, reason = select(contract, event, changed)
+    chosen, reason = select(contract, event, changed, base=base)
     print(f"guard-scope: {reason}", file=sys.stderr)
     print("\n".join(chosen))
     return 0

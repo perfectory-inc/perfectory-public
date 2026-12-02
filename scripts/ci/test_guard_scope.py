@@ -95,16 +95,30 @@ class SelectTest(unittest.TestCase):
         self.assertEqual(f.select({"areas/a/one.txt"}, "merge_group"), f.select({"areas/a/one.txt"}))
         self.assertEqual(f.select(None), ALL)
 
-    def test_runner_library_contract_and_selectors_run_everything(self) -> None:
+    def test_runner_library_and_selectors_run_everything(self) -> None:
         f = Fixture(self)
         for path in (
             "scripts/guard/monorepo-guard.sh",
             "scripts/guard/lib/fixture-repo.sh",
-            "tools/ci/change-scope.json",
             "scripts/ci/change_scope.py",
             "scripts/ci/guard_scope.py",
         ):
             self.assertEqual(f.select({path}), ALL, path)
+
+    def test_a_contract_edit_runs_the_guards_whose_entry_it_changed(self) -> None:
+        # 2026-12-02/03: every edit of the contract's workflow lists ran all 132 guards and
+        # required/repository hit its time limit (#1860, #1896 twice, #1906).
+        f = Fixture(self)
+        base = f.contract()
+        changed = {"tools/ci/change-scope.json"}
+        self.assertEqual(gs.select(f.contract(), "pull_request", changed, f.root, base)[0], ["beta"])
+        f.run[0]["paths"] = f.run[0]["paths"] + ["areas/z/**"]
+        f.save()
+        self.assertEqual(gs.select(f.contract(), "pull_request", changed, f.root, base)[0], ["alpha", "beta"])
+
+    def test_a_contract_edit_with_no_readable_base_runs_everything(self) -> None:
+        f = Fixture(self)
+        self.assertEqual(gs.select(f.contract(), "pull_request", {"tools/ci/change-scope.json"}, f.root, None)[0], ALL)
 
     def test_order_is_the_contract_order(self) -> None:
         f = Fixture(self)
@@ -168,6 +182,20 @@ class CheckTest(unittest.TestCase):
         f.run[3] = {"name": "gamma", "paths": ["areas/g/**"], "budget_seconds": 5}
         f.save()
         self.assertRefused(f, "belongs to an `always` guard")
+
+    def test_the_sweep_time_limit_is_the_contracts_measured_minutes(self) -> None:
+        f = Fixture(self)
+        guard_job = "jobs:\n  guard:\n    name: required/repository\n    timeout-minutes: {}\n"
+        f.write(".github/workflows/monorepo-guard.yml", guard_job.format(35))
+        contract = f.contract()
+        contract["guards"]["job_minutes"] = 35
+        f.write("tools/ci/change-scope.json", json.dumps(contract))
+        self.assertRefused(f, "job_minutes_measured")
+        contract["guards"]["job_minutes_measured"] = "five full sweeps, 16-19 min"
+        f.write("tools/ci/change-scope.json", json.dumps(contract))
+        self.assertEqual(gs.job_minutes_errors(f.root, f.contract()), [])
+        f.write(".github/workflows/monorepo-guard.yml", guard_job.format(20))
+        self.assertRefused(f, "not guards.job_minutes 35")
 
     def test_stale_glob_is_refused(self) -> None:
         f = Fixture(self)

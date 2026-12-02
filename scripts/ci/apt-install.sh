@@ -39,6 +39,7 @@
 # (https://snapshot.ubuntu.com/ubuntu/<id>/, signed by the same archive key) instead of the mirrors, so
 # every package version is the one of that moment. Only scripts/guard/apt-install-self-test.sh sets it:
 # its reuse cases compare a kept set with an index, and two live mirrors disagreed (2026-12-02, #1812).
+# It reads only the release pocket's main, where the test's package is.
 set -euo pipefail
 
 say() { printf 'apt-install: %s\n' "$*" >&2; }
@@ -180,11 +181,20 @@ configure_mirrors() {
     priority=$((priority + 1))
   done
   mkdir -p "$work/sources.d" "$work/lists/partial"
+  local suites="$codename $codename-updates $codename-backports $codename-security"
+  local components="main universe restricted multiverse"
+  if [ -n "$SNAPSHOT" ]; then
+    # The self-test's package (hello) is in the release pocket's main: one index, not sixteen.
+    # 2026-12-02: snapshot.ubuntu.com served all sixteen for 13+ minutes and required/repository
+    # was cancelled at its time limit (#1906).
+    suites="$codename"
+    components="main"
+  fi
   cat >"$work/sources.d/ubuntu.sources" <<EOF
 Types: deb
 URIs: mirror+file:$work/mirrors.txt
-Suites: $codename $codename-updates $codename-backports $codename-security
-Components: main universe restricted multiverse
+Suites: $suites
+Components: $components
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 EOF
 }

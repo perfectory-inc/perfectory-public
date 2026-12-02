@@ -24,10 +24,7 @@ jobs:
   guard:
     name: required/repository
     runs-on: ubuntu-24.04
-    # A run that runs every guard (main's nightly, a pull request that changes a guard), 2026-11-25 to 12-01:
-    # 16.0-18.6 min finished (5 runs); two were stopped at the old 20 with 19.6 min of guards done and 2.4
-    # left, about 23.5 min in all. The slowest guard, prometheus-rules-pass-their-tests-self-test, took
-    # 454-622 s. A narrowed pull request run takes 2.5-3 min.
+    # tools/ci/change-scope.json guards.job_minutes, with what it was measured from (scripts/ci/guard_scope.py check).
     timeout-minutes: 35
     steps:
       # Full history without blobs: the guard selector compares the pull request with
