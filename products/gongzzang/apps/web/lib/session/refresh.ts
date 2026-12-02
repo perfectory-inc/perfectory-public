@@ -1,13 +1,13 @@
 import { emitAuthEvent } from "@/lib/auth/internal-event";
 import { env } from "@/lib/env";
-import { refreshTokens, type TokenResult } from "@/lib/oidc";
+import { refreshTokens, revokeRefreshToken, type TokenResult } from "@/lib/oidc";
 import { getRedis } from "./redis";
 import { withLock } from "./single-flight";
 import {
   deleteSession,
   getSession,
   REFRESH_TTL_SEC,
-  refreshSession,
+  replaceSessionIfCurrent,
   type SessionData,
 } from "./store";
 
@@ -31,6 +31,10 @@ export async function freshSession(sid: string, session: SessionData): Promise<S
 /**
  * 세션 하나를 한 번만 refresh 한다(같은 sid 의 동시 요청은 잠금 하나를 기다려 갱신된 세션을 읽는다).
  * 옛 jti 는 남은 수명 동안 거부 목록에 둔다.
+ *
+ * 발급자를 기다리는 동안 로그아웃이 세션을 가져가면(`takeSession`) 새 토큰은 세션에 쓰이지 않고
+ * (`replaceSessionIfCurrent`), 새 jti 는 거부 목록에, 새 refresh token 은 발급자에서 폐기된다 —
+ * 로그아웃 뒤에 살아남는 토큰이 없다(보안 감사 run-1 NV-19, W125).
  */
 export async function refreshSessionTokens(sid: string): Promise<SessionData | null> {
   return withLock(
@@ -68,7 +72,11 @@ export async function refreshSessionTokens(sid: string): Promise<SessionData | n
         id_token: next.id_token,
         exp: nowSec() + next.expires_in,
       };
-      await refreshSession(sid, refreshed, REFRESH_TTL_SEC);
+      if (!(await replaceSessionIfCurrent(sid, current.jti, refreshed, REFRESH_TTL_SEC))) {
+        await discardMinted(next);
+        // 로그아웃이 가져갔으면 null, 다른 요청이 먼저 바꿨으면 그 세션.
+        return getSession(sid);
+      }
       await emitAuthEvent("RefreshSucceeded", {
         user_sub: next.sub,
         prev_jti: current.jti,
@@ -87,4 +95,16 @@ export async function refreshSessionTokens(sid: string): Promise<SessionData | n
       retryDelayMs: 100,
     },
   );
+}
+
+/** 세션에 쓰이지 못한 refresh 결과를 끝낸다: 새 jti 는 그 수명 동안 거부, 새 refresh token 은 폐기. */
+async function discardMinted(minted: TokenResult): Promise<void> {
+  await getRedis().set(`jti:deny:${minted.jti}`, "1", "EX", Math.max(1, minted.expires_in));
+  await revokeRefreshToken({
+    issuer: env.ZITADEL_ISSUER,
+    clientId: env.ZITADEL_CLIENT_ID,
+    refresh_token: minted.refresh_token,
+  }).catch((err: unknown) => {
+    console.error("[session/refresh] revoking a refresh token minted after logout failed:", err);
+  });
 }

@@ -5,15 +5,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const store = vi.hoisted(() => ({
   getSession: vi.fn(),
   deleteSession: vi.fn(),
-  refreshSession: vi.fn(),
+  replaceSessionIfCurrent: vi.fn(),
   REFRESH_TTL_SEC: 2_592_000,
 }));
 const refreshTokens = vi.hoisted(() => vi.fn());
+const revokeRefreshToken = vi.hoisted(() => vi.fn());
 const redisSet = vi.hoisted(() => vi.fn());
 const emitAuthEvent = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/session/store", () => store);
-vi.mock("@/lib/oidc", () => ({ refreshTokens }));
+vi.mock("@/lib/oidc", () => ({ refreshTokens, revokeRefreshToken }));
 vi.mock("@/lib/session/redis", () => ({ getRedis: () => ({ set: redisSet }) }));
 vi.mock("@/lib/auth/internal-event", () => ({ emitAuthEvent }));
 vi.mock("@/lib/session/single-flight", () => ({
@@ -38,8 +39,13 @@ const session = (exp: number) => ({
 
 describe("fresh session", () => {
   beforeEach(() => {
-    for (const fn of [store.getSession, store.deleteSession, store.refreshSession]) fn.mockReset();
+    for (const fn of [store.getSession, store.deleteSession, store.replaceSessionIfCurrent]) {
+      fn.mockReset();
+    }
+    store.replaceSessionIfCurrent.mockResolvedValue(true);
     refreshTokens.mockReset();
+    revokeRefreshToken.mockReset();
+    revokeRefreshToken.mockResolvedValue(undefined);
     redisSet.mockReset();
     emitAuthEvent.mockReset();
   });
@@ -68,12 +74,36 @@ describe("fresh session", () => {
       expect.objectContaining({ refresh_token: "rt_old" }),
     );
     expect(fresh?.access_token).toBe("at_new");
-    expect(store.refreshSession).toHaveBeenCalledWith(
+    expect(store.replaceSessionIfCurrent).toHaveBeenCalledWith(
       "sid_1",
+      "jti_old",
       expect.objectContaining({ access_token: "at_new", jti: "jti_new" }),
       store.REFRESH_TTL_SEC,
     );
     expect(redisSet).toHaveBeenCalledWith("jti:deny:jti_old", "1", "EX", 1);
+    expect(revokeRefreshToken).not.toHaveBeenCalled();
+  });
+
+  // 보안 감사 run-1 NV-19 (W125): 발급자를 기다리는 동안 로그아웃이 세션을 가져갔다.
+  it("ends what it minted when logout took the session meanwhile", async () => {
+    store.getSession.mockResolvedValueOnce(session(now() - 5)).mockResolvedValueOnce(null);
+    store.replaceSessionIfCurrent.mockResolvedValue(false);
+    refreshTokens.mockResolvedValue({
+      sub: "user_1",
+      jti: "jti_new",
+      roles: ["Broker"],
+      access_token: "at_new",
+      refresh_token: "rt_new",
+      id_token: "it_new",
+      expires_in: 300,
+    });
+
+    expect(await freshSession("sid_1", session(now() - 5))).toBeNull();
+    expect(redisSet).toHaveBeenCalledWith("jti:deny:jti_new", "1", "EX", 300);
+    expect(revokeRefreshToken).toHaveBeenCalledWith(
+      expect.objectContaining({ refresh_token: "rt_new" }),
+    );
+    expect(emitAuthEvent).not.toHaveBeenCalledWith("RefreshSucceeded", expect.anything());
   });
 
   it("refreshes a token that ends within the skew", async () => {

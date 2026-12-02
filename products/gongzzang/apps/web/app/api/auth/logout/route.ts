@@ -4,7 +4,7 @@ import { env } from "@/lib/env";
 import { buildEndSessionUrl, discoverAs, revokeRefreshToken } from "@/lib/oidc";
 import { deleteSidCookie, SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { getRedis } from "@/lib/session/redis";
-import { deleteSession, getSession } from "@/lib/session/store";
+import { takeSession } from "@/lib/session/store";
 
 export async function POST(req: NextRequest) {
   const sid = req.cookies.get(SID_COOKIE_NAME)?.value;
@@ -15,7 +15,10 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const session = await getSession(sid);
+  // 읽기와 지우기를 한 번에(GETDEL): 진행 중인 refresh 는 이 뒤로 세션을 다시 쓰지 못하고
+  // (`replaceSessionIfCurrent`), 이 앞에 썼다면 여기서 받은 것이 그 새 토큰이다 — 어느 쪽이든
+  // 아래의 거부·폐기가 이 sid 의 마지막 토큰에 닿는다(보안 감사 run-1 NV-19, W125).
+  const session = await takeSession(sid);
   if (!session) {
     return new NextResponse(null, {
       status: 302,
@@ -23,15 +26,9 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // JTI denylist 추가 (남은 access_token TTL 만큼)
-  // NOTE: getSession → set jti:deny → deleteSession 사이의 사소한 race window 존재.
-  // 동시 요청이 jti denylist set 직전 도착 시 backend verify 통과 가능 (sub-ms window).
-  // access_token TTL 5분 + 동일 jti 재사용 불가 + audit log 기록 으로 mitigation.
-  // 완전한 atomicity 가 필요하면 Redis MULTI/EXEC pipeline 또는 Lua script 로 변경.
+  // JTI denylist 추가 (남은 access_token TTL 만큼). 세션은 이미 없어 새 refresh 가 시작될 수 없다.
   const remainingSec = Math.max(1, session.exp - Math.floor(Date.now() / 1000));
   await getRedis().set(`jti:deny:${session.jti}`, "1", "EX", remainingSec);
-
-  await deleteSession(sid);
 
   // audit_log emit — emitAuthEvent helper 가 X-Internal-Auth header + best-effort 처리.
   await emitAuthEvent("Logout", { user_sub: session.sub, jti: session.jti });
