@@ -75,22 +75,47 @@ fn row_to_notification(row: &PgRow) -> Result<Notification, RepoError> {
 
 #[async_trait]
 impl NotificationRepository for PgNotificationRepository {
-    #[instrument(skip(self), fields(user_id = %user_id.as_str()))]
+    #[instrument(skip(self), fields(user_id = %user_id.as_str(), limit))]
     async fn find_unread_by_user(
         &self,
         user_id: &Id<UserMarker>,
+        limit: u32,
     ) -> Result<Vec<Notification>, RepoError> {
         let sql = format!(
             "select {COLUMNS} from notification \
              where user_id = $1 and read_at is null \
-             order by created_at desc"
+             order by created_at desc \
+             limit $2"
         );
         let rows = sqlx::query(&sql)
             .bind(user_id.as_str())
+            .bind(i64::from(limit))
             .fetch_all(&self.pool)
             .await
             .map_err(map_sqlx_err)?;
         rows.iter().map(row_to_notification).collect()
+    }
+
+    #[instrument(skip(self), fields(user_id = %user_id.as_str(), cap))]
+    async fn count_unread_by_user(
+        &self,
+        user_id: &Id<UserMarker>,
+        cap: u32,
+    ) -> Result<i64, RepoError> {
+        sqlx::query_scalar(
+            r"
+            select count(*) from (
+              select 1 from notification
+              where user_id = $1 and read_at is null
+              limit $2
+            ) as unread
+            ",
+        )
+        .bind(user_id.as_str())
+        .bind(i64::from(cap))
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_sqlx_err)
     }
 
     #[instrument(skip(self), fields(user_id = %user_id.as_str(), limit))]
@@ -130,10 +155,13 @@ impl NotificationRepository for PgNotificationRepository {
     ) -> Result<(), RepoError> {
         let mut tx = self.pool.begin().await.map_err(map_sqlx_err)?;
 
-        sqlx::query(
+        // `on conflict do nothing`: 한 번만 보내는 종류의 부분 유일 인덱스
+        // (`notification_listing_bookmarked_once_idx`) 에 걸리면 행도 감사도 남기지 않아요.
+        let inserted = sqlx::query(
             r"
             insert into notification (id, user_id, kind, payload, read_at, created_at)
             values ($1, $2, $3, $4, $5, $6)
+            on conflict do nothing
             ",
         )
         .bind(notification.id.as_str())
@@ -144,7 +172,12 @@ impl NotificationRepository for PgNotificationRepository {
         .bind(notification.created_at)
         .execute(&mut *tx)
         .await
-        .map_err(map_sqlx_err)?;
+        .map_err(map_sqlx_err)?
+        .rows_affected();
+        if inserted == 0 {
+            tx.rollback().await.map_err(map_sqlx_err)?;
+            return Ok(());
+        }
 
         write_audit_log(&mut tx, notification.id.as_str(), &ctx, None).await?;
         write_outbox_events(&mut tx, notification.id.as_str(), &ctx).await?;

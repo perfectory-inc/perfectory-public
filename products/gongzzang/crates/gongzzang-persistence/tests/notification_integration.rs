@@ -64,7 +64,7 @@ async fn insert_round_trip_with_audit() {
     repo.insert(&n, ctx).await.expect("insert");
 
     let unread = repo
-        .find_unread_by_user(&user_id)
+        .find_unread_by_user(&user_id, 200)
         .await
         .expect("find unread");
     assert_eq!(unread.len(), 1);
@@ -98,7 +98,7 @@ async fn mark_read_moves_from_unread_to_read() {
         .await
         .expect("mark_read");
 
-    let unread = repo.find_unread_by_user(&user_id).await.unwrap();
+    let unread = repo.find_unread_by_user(&user_id, 200).await.unwrap();
     assert_eq!(unread.len(), 0);
 
     let recent = repo.find_recent_by_user(&user_id, 10).await.unwrap();
@@ -140,7 +140,10 @@ async fn mark_read_does_not_change_another_users_notification() {
         .await
         .expect("cross-user mark_read remains idempotent");
 
-    assert_eq!(repo.find_unread_by_user(&owner).await.unwrap().len(), 1);
+    assert_eq!(
+        repo.find_unread_by_user(&owner, 200).await.unwrap().len(),
+        1
+    );
 }
 
 #[tokio::test]
@@ -178,7 +181,7 @@ async fn mark_all_read_by_kind_bulk() {
         .expect("bulk");
     assert_eq!(rows, 3);
 
-    let unread = repo.find_unread_by_user(&user_id).await.unwrap();
+    let unread = repo.find_unread_by_user(&user_id, 200).await.unwrap();
     assert_eq!(unread.len(), 1); // ListingApproved 만 남음
     assert_eq!(unread[0].kind, NotificationKind::ListingApproved);
 
@@ -209,7 +212,7 @@ async fn enum_round_trip_listing_approved() {
     let n = make_notification(user_id.clone(), NotificationKind::ListingApproved);
     repo.insert(&n, test_ctx()).await.expect("insert");
 
-    let unread = repo.find_unread_by_user(&user_id).await.unwrap();
+    let unread = repo.find_unread_by_user(&user_id, 200).await.unwrap();
     assert_eq!(unread.len(), 1);
     assert_eq!(unread[0].kind, NotificationKind::ListingApproved);
 
@@ -232,7 +235,7 @@ async fn enum_round_trip_listing_rejected() {
     let n = make_notification(user_id.clone(), NotificationKind::ListingRejected);
     repo.insert(&n, test_ctx()).await.expect("insert");
 
-    let unread = repo.find_unread_by_user(&user_id).await.unwrap();
+    let unread = repo.find_unread_by_user(&user_id, 200).await.unwrap();
     assert_eq!(unread[0].kind, NotificationKind::ListingRejected);
 }
 
@@ -258,7 +261,7 @@ async fn unknown_kind_in_db_falls_back_to_other() {
     .await
     .unwrap();
 
-    let unread = repo.find_unread_by_user(&user_id).await.unwrap();
+    let unread = repo.find_unread_by_user(&user_id, 200).await.unwrap();
     assert_eq!(unread.len(), 1);
     assert_eq!(unread[0].kind, NotificationKind::Other);
 }
@@ -291,8 +294,8 @@ async fn notifications_user_isolation() {
     .await
     .unwrap();
 
-    let alice_unread = repo.find_unread_by_user(&alice).await.unwrap();
-    let bob_unread = repo.find_unread_by_user(&bob).await.unwrap();
+    let alice_unread = repo.find_unread_by_user(&alice, 200).await.unwrap();
+    let bob_unread = repo.find_unread_by_user(&bob, 200).await.unwrap();
     assert_eq!(alice_unread.len(), 1);
     assert_eq!(bob_unread.len(), 2);
     assert_eq!(alice_unread[0].kind, NotificationKind::ListingBookmarked);
@@ -333,9 +336,80 @@ async fn mark_all_by_kind_only_affects_target_kind() {
     assert_eq!(rows, 2);
 
     // ListingBookmarked 2개만 unread 남음.
-    let unread = repo.find_unread_by_user(&user_id).await.unwrap();
+    let unread = repo.find_unread_by_user(&user_id, 200).await.unwrap();
     assert_eq!(unread.len(), 2);
     for n in &unread {
         assert_eq!(n.kind, NotificationKind::ListingBookmarked);
     }
+}
+
+/// W125 (보안 감사 run-1 §5.3): 같은 매물·같은 북마크한 사람의 `listing_bookmarked` 는
+/// 받는 사람마다 한 번만 남는다 — 다시 넣어도 행도 감사 행도 늘지 않는다. 다른 사람이
+/// 북마크하면 따로 남는다.
+#[tokio::test]
+async fn listing_bookmarked_is_stored_once_per_listing_and_bookmarker() {
+    let pool = setup_test_pool().await;
+    truncate_all(&pool).await;
+    let owner = seed_user(&pool, "zsub-nt-once", "ntonce@example.com").await;
+    let repo = PgNotificationRepository::new(pool.clone());
+    let bookmarked_by = |bookmarker: &str| {
+        Notification::new(
+            Id::<NotificationMarker>::new(),
+            owner.clone(),
+            NotificationKind::ListingBookmarked,
+            serde_json::json!({"listing_id": "lst_x", "bookmarker_id": bookmarker}),
+            Utc::now(),
+        )
+    };
+
+    for _ in 0..3 {
+        repo.insert(&bookmarked_by("usr_a"), test_ctx())
+            .await
+            .expect("insert is not an error when the row already exists");
+    }
+    repo.insert(&bookmarked_by("usr_b"), test_ctx())
+        .await
+        .unwrap();
+
+    let rows: i64 = sqlx::query_scalar(
+        "select count(*) from notification where user_id = $1 and kind = 'listing_bookmarked'",
+    )
+    .bind(owner.as_str())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rows, 2);
+    let audits: i64 = sqlx::query_scalar(
+        "select count(*) from audit_log where resource_kind = 'notification' \
+         and resource_id in (select id from notification where user_id = $1)",
+    )
+    .bind(owner.as_str())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audits, 2);
+}
+
+/// W125: 미읽음 읽기는 상한을 가진다 — 목록은 `limit`, 배지 수는 `cap` 에서 멈춘다.
+#[tokio::test]
+async fn unread_reads_stop_at_their_bound() {
+    let pool = setup_test_pool().await;
+    truncate_all(&pool).await;
+    let user_id = seed_user(&pool, "zsub-nt-bound", "ntbound@example.com").await;
+    let repo = PgNotificationRepository::new(pool.clone());
+    for _ in 0..5 {
+        repo.insert(
+            &make_notification(user_id.clone(), NotificationKind::ListingApproved),
+            test_ctx(),
+        )
+        .await
+        .unwrap();
+    }
+
+    assert_eq!(
+        repo.find_unread_by_user(&user_id, 3).await.unwrap().len(),
+        3
+    );
+    assert_eq!(repo.count_unread_by_user(&user_id, 3).await.unwrap(), 3);
+    assert_eq!(repo.count_unread_by_user(&user_id, 100).await.unwrap(), 5);
 }

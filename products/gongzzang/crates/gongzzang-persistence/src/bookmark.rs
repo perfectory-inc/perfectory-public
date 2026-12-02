@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use bookmark_domain::external::BookmarkExternal;
 use bookmark_domain::external_kind::BookmarkExternalKind;
 use bookmark_domain::listing::BookmarkListing;
-use bookmark_domain::repository::{BookmarkRepository, RepoError};
+use bookmark_domain::repository::{BookmarkRepository, ListingBookmarkSaved, RepoError};
 use chrono::{DateTime, Utc};
 use shared_kernel::id::{
     AuditLogMarker, BookmarkExternalMarker, Id, ListingMarker, OutboxEventMarker, UserMarker,
@@ -164,7 +164,7 @@ impl BookmarkRepository for PgBookmarkRepository {
         &self,
         bm: &BookmarkListing,
         ctx: MutationContext,
-    ) -> Result<(), RepoError> {
+    ) -> Result<ListingBookmarkSaved, RepoError> {
         let mut tx = self.pool.begin().await.map_err(map_sqlx_err)?;
 
         // 0. SP-Obs T4: before_state (composite PK).
@@ -172,18 +172,21 @@ impl BookmarkRepository for PgBookmarkRepository {
             crate::audit_state::read_bookmark_listing_json(&mut tx, &bm.user_id, &bm.listing_id)
                 .await?;
 
-        sqlx::query(
+        // `xmax = 0` 은 이 문장이 행을 넣었다는 뜻이에요 (ON CONFLICT DO UPDATE 로 바뀐 행은
+        // xmax 가 이 트랜잭션). 앞의 before_state 읽기와 달리 동시 저장 둘 중 하나만 참이에요.
+        let inserted: bool = sqlx::query_scalar(
             r"
             insert into bookmark_listing (user_id, listing_id, note, created_at)
             values ($1, $2, $3, $4)
             on conflict (user_id, listing_id) do update set note = excluded.note
+            returning (xmax = 0)
             ",
         )
         .bind(bm.user_id.as_str())
         .bind(bm.listing_id.as_str())
         .bind(bm.note.as_deref())
         .bind(bm.created_at)
-        .execute(&mut *tx)
+        .fetch_one(&mut *tx)
         .await
         .map_err(map_sqlx_err)?;
 
@@ -205,7 +208,11 @@ impl BookmarkRepository for PgBookmarkRepository {
         write_outbox_events(&mut tx, "bookmark_listing", bm.listing_id.as_str(), &ctx).await?;
 
         tx.commit().await.map_err(map_sqlx_err)?;
-        Ok(())
+        Ok(if inserted {
+            ListingBookmarkSaved::Created
+        } else {
+            ListingBookmarkSaved::NoteUpdated
+        })
     }
 
     #[allow(clippy::needless_pass_by_value)]
