@@ -4,6 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source tools/container-images.env
+bash scripts/ci/docker-pull.sh "$REUSE_IMAGE"
 
 for command_name in docker git mktemp; do
   command -v "$command_name" >/dev/null 2>&1 || {
@@ -53,7 +54,7 @@ trap cleanup EXIT
 bash scripts/ci/materialize-public-candidate-tree.sh . "$snapshot" >/dev/null
 
 snapshot_mount="$(cd "$snapshot" && pwd -W 2>/dev/null || pwd -P)"
-MSYS_NO_PATHCONV=1 docker run --rm \
+MSYS_NO_PATHCONV=1 docker run --pull=never --rm \
   --network none \
   --read-only \
   --cap-drop ALL \

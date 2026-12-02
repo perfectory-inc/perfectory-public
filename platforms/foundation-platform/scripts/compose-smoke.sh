@@ -248,7 +248,17 @@ run_chain() {
   run_one_shot foundation-finalize
 }
 
+# Registry images arrive through the one retried fetch, scripts/ci/docker-pull.sh; `up` and `run` then
+# find them in the engine and never reach a registry themselves (2026-12-02: one unretried GHCR
+# manifest request failed a merge-queue run).
+pull_images() {
+  local services=(postgres foundation-bootstrap foundation-migrate foundation-runtime-grants foundation-finalize "${runtime_service}")
+  [[ ${use_oidc_fixture} -eq 0 ]] || services+=(foundation-oidc-smoke)
+  bash "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/ci/docker-pull.sh" --compose "${compose_args[@]}" -- "${services[@]}"
+}
+
 start_api() {
+  pull_images
   bounded_compose "${COMPOSE_COMMAND_TIMEOUT_SECONDS}" build foundation-api
   bounded_compose 60 up -d postgres
   wait_database

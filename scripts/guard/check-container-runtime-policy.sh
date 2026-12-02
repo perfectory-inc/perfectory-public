@@ -4,6 +4,12 @@
 # engine resolves anchors, `extends`, `include` and `!reset`, so no rule needs a YAML subset. A
 # Dockerfile is read by Conftest's Dockerfile parser (BuildKit's) and judged by the same directory's
 # `dockerfile` policy. The shell's docker build/run/pull lines are read here.
+#
+# What CI reaches (the workflows and every tracked shell script they name, transitively) fetches an
+# image only through scripts/ci/docker-pull.sh, which retries, and then runs it with
+# `docker run --pull=never`; a script there that drives `docker compose` calls the helper's
+# --compose mode. Prevents: 2026-12-02 merge-queue run 46927421499 failed on one unretried GHCR
+# manifest request (`Get .../manifests/sha256:…: EOF`) that `docker run` made by itself.
 set -euo pipefail
 
 root="${1:-.}"
@@ -239,6 +245,9 @@ def shell_logical_lines(text: str) -> list[tuple[int, str]]:
     start = 1
     for line_number, raw in enumerate(text.splitlines(), start=1):
         if not buffer:
+            # A comment line is prose, even one that names a docker command.
+            if raw.lstrip().startswith("#"):
+                continue
             start = line_number
         continued = raw.rstrip().endswith("\\")
         buffer.append(raw.rstrip()[:-1] if continued else raw)
@@ -312,7 +321,7 @@ def resolve_image_variable(path: str, text: str, token: str, use_line: int) -> s
 RUN_OPTIONS_WITH_VALUE = {
     "--add-host", "--cap-add", "--cap-drop", "--cpus", "--device", "--dns",
     "--entrypoint", "--env", "--env-file", "--hostname", "--label", "--memory",
-    "--mount", "--name", "--network", "--pids-limit", "--platform", "--publish", "--security-opt",
+    "--mount", "--name", "--network", "--pids-limit", "--platform", "--publish", "--pull", "--security-opt",
     "--tmpfs", "--user", "--volume", "--workdir", "-e", "-h", "-l", "-m", "-p",
     "-u", "-v", "-w",
 }
@@ -390,12 +399,81 @@ def check_docker_build(path: str, line: int, fragment: str) -> None:
         fail(path, line, "docker build requires one literal repository-relative context")
 
 
-def check_shell(path: str, text: str) -> None:
-    if path in {
-        "scripts/guard/check-container-runtime-policy.sh",
-        "scripts/guard/container-runtime-policy-self-test.sh",
-    }:
+PULL_HELPER = "scripts/ci/docker-pull.sh"
+GUARD_SCRIPTS = {
+    "scripts/guard/check-container-runtime-policy.sh",
+    "scripts/guard/container-runtime-policy-self-test.sh",
+}
+
+
+def ci_reached(files: list[str]) -> set[str]:
+    """The workflows and every tracked shell script they name, by file name, transitively."""
+    by_name: dict[str, list[str]] = {}
+    for relative in files:
+        if relative.endswith((".sh", ".bash")):
+            by_name.setdefault(pathlib.PurePosixPath(relative).name, []).append(relative)
+    workflows = [
+        relative
+        for relative in files
+        if relative.startswith(".github/workflows/") and relative.endswith((".yml", ".yaml"))
+    ]
+    reached = set(workflows)
+    if not by_name:
+        return reached
+    named = re.compile(
+        r"(?<![\w.-])("
+        + "|".join(re.escape(name) for name in sorted(by_name, key=len, reverse=True))
+        + r")(?![\w.-])"
+    )
+    frontier = list(workflows)
+    while frontier:
+        for match in named.finditer(read_text(frontier.pop()) or ""):
+            for relative in by_name[match.group(1)]:
+                if relative not in reached:
+                    reached.add(relative)
+                    frontier.append(relative)
+    return reached
+
+
+def pulls_never(tokens: list[str], start: int) -> bool:
+    for index in range(start, len(tokens)):
+        token = tokens[index]
+        if token == "--pull=never" or (token == "--pull" and tokens[index + 1 : index + 2] == ["never"]):
+            return True
+    return False
+
+
+def check_ci_fetch(path: str, line: int, tokens: list[str], command: str, image_index: int) -> None:
+    if command == "pull" and path != PULL_HELPER:
+        fail(path, line, f"CI fetches an image only through {PULL_HELPER}, which retries")
+    if command == "run" and not pulls_never(tokens, image_index):
+        fail(path, line, f"CI runs `docker run --pull=never` after {PULL_HELPER} fetched the image")
+
+
+def check_workflow(path: str, text: str) -> None:
+    """A workflow's own docker run/pull lines: the CI rules only (its images are not resolved here)."""
+    for line, logical in shell_logical_lines(text):
+        for match in re.finditer(r"\bdocker\s+(?:(?:image\s+pull)|(?:container\s+run)|pull|run)\b", logical):
+            try:
+                tokens = shlex.split(logical[match.start():], comments=True, posix=True)
+            except ValueError:
+                fail(path, line, "cannot parse docker run/pull command")
+                continue
+            if len(tokens) > 2 and tokens[1] in {"image", "container"}:
+                check_ci_fetch(path, line, tokens, tokens[2], 3)
+            elif len(tokens) > 1:
+                check_ci_fetch(path, line, tokens, tokens[1], 2)
+
+
+def check_shell(path: str, text: str, reached: bool = False) -> None:
+    if path in GUARD_SCRIPTS:
         return
+    if (
+        reached
+        and any(re.search(r"\bdocker\s+compose\b", logical) for _, logical in shell_logical_lines(text))
+        and not re.search(r"docker-pull\.sh\"?\s+--compose\b", text)
+    ):
+        fail(path, 0, f"a CI script that drives docker compose fetches its images with {PULL_HELPER} --compose")
     for line, logical in shell_logical_lines(text):
         build_matches = list(re.finditer(r"\bdocker\s+(?:(?:buildx\s+)?build)\b", logical))
         for position, match in enumerate(build_matches):
@@ -428,6 +506,10 @@ def check_shell(path: str, text: str) -> None:
             else:
                 command = tokens[1]
                 image_index = 2
+            if reached:
+                check_ci_fetch(path, line, tokens, command, image_index)
+            if path == PULL_HELPER and command == "pull":
+                continue  # the helper refuses an IMAGE without a digest itself
             reference = command_image(tokens, command, image_index)
             if reference is None:
                 fail(path, line, f"cannot identify docker {command} image")
@@ -460,6 +542,7 @@ except (
     print(f"FAIL container-runtime-policy: cannot load contract images: {error}", file=sys.stderr)
     raise SystemExit(1)
 
+reached_by_ci = ci_reached(files)
 compose_files: list[tuple[str, str]] = []
 for relative in files:
     text = read_text(relative)
@@ -470,7 +553,9 @@ for relative in files:
     if is_dockerfile_path(relative):
         check_dockerfile(relative, text)
     if relative.endswith((".sh", ".bash")):
-        check_shell(relative, text)
+        check_shell(relative, text, relative in reached_by_ci)
+    elif relative in reached_by_ci:
+        check_workflow(relative, text)
 
 # Each Compose file is normalized and judged on its own; `docker compose config` dominates the run.
 if compose_files:

@@ -191,6 +191,38 @@ make_repo "$mutable_pull"
 printf '%s\n' '#!/usr/bin/env bash' 'docker pull example/tool:latest' >"$mutable_pull/pull.sh"
 expect_rejected mutable-docker-pull-image "$mutable_pull"
 
+# What a workflow reaches fetches through scripts/ci/docker-pull.sh and runs with --pull=never
+# (2026-12-02: `docker run` made one unretried GHCR manifest request and failed a merge-queue run).
+pinned="example/tool:1.2.3@sha256:$(printf '4%.0s' {1..64})"
+ci_fetch="$test_root/ci-fetch"
+make_repo "$ci_fetch"
+mkdir -p "$ci_fetch/.github/workflows" "$ci_fetch/scripts/ci"
+workflow() {
+  printf '%s\n' 'on: push' 'jobs:' '  proof:' '    runs-on: ubuntu-24.04' '    steps:' "      - run: $1" \
+    >"$ci_fetch/.github/workflows/ci.yml"
+}
+proof() {
+  printf '%s\n' '#!/usr/bin/env bash' "$@" >"$ci_fetch/scripts/ci/proof.sh"
+}
+workflow 'bash scripts/ci/proof.sh'
+proof "# prose that names docker run $pinned is not a command" "docker run --pull=never --rm $pinned true"
+expect_accepted ci-run-pull-never "$ci_fetch"
+proof "docker run --pull never --rm $pinned true"
+expect_accepted ci-run-pull-never-spaced "$ci_fetch"
+proof "docker run --rm $pinned true"
+expect_rejected ci-run-implicit-pull "$ci_fetch"
+proof "docker pull $pinned"
+expect_rejected ci-pull-outside-helper "$ci_fetch"
+proof 'docker compose up -d db'
+expect_rejected ci-compose-without-helper "$ci_fetch"
+proof 'bash scripts/ci/docker-pull.sh --compose -- db' 'docker compose up -d db'
+expect_accepted ci-compose-with-helper "$ci_fetch"
+workflow "docker run --rm $pinned true"
+expect_rejected ci-workflow-run-implicit-pull "$ci_fetch"
+workflow 'echo the script is no longer reached'
+proof "docker run --rm $pinned true"
+expect_accepted unreached-run-keeps-implicit-pull "$ci_fetch"
+
 wildcard_port="$test_root/wildcard-port"
 make_repo "$wildcard_port"
 cat >"$wildcard_port/docker-compose.yml" <<'YAML'

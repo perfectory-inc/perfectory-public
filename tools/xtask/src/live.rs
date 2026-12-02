@@ -81,6 +81,16 @@ fn kafka(root: &Path) -> Result<(), String> {
     }
     let _down = Down(&compose);
 
+    // The one retried fetch (scripts/ci/docker-pull.sh): `up` then finds both images in the engine
+    // and makes no registry request of its own, which a dropped connection would fail.
+    println!("xtask live kafka: fetching the pinned Redpanda/Karapace images");
+    succeed(
+        Command::new("bash")
+            .arg(root.join("scripts/ci/docker-pull.sh"))
+            .args(["--compose", "-p", &project, "-f"])
+            .arg(&compose_file),
+        "scripts/ci/docker-pull.sh",
+    )?;
     println!("xtask live kafka: starting pinned Redpanda/Karapace project {project}");
     succeed(&mut compose(&["up", "-d"]), "docker compose up")?;
     println!("xtask live kafka: waiting for Karapace HTTP endpoint");

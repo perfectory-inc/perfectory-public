@@ -8,6 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source tools/container-images.env
+bash scripts/ci/docker-pull.sh "$LYCHEE_IMAGE"
 
 if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
   if [ "${CI:-}" = "true" ]; then
@@ -48,7 +49,7 @@ trap remove_container EXIT
 repo="$(pwd -W 2>/dev/null || pwd)"
 status=0
 MSYS_NO_PATHCONV=1 timeout --signal=TERM --kill-after=30s "$timeout_seconds" \
-  docker run --rm \
+  docker run --pull=never --rm \
   --name "$container" \
   --network none \
   --read-only \

@@ -64,8 +64,9 @@ cleanup() {
 trap cleanup EXIT
 
 echo "integration($AREA): network + disposable Postgres…"
+bash scripts/ci/docker-pull.sh "$DB_IMAGE" "$RUST_TOOLCHAIN_IMAGE"
 docker network create "$NET" >/dev/null
-docker run -d --name "$DB" --network "$NET" \
+docker run --pull=never -d --name "$DB" --network "$NET" \
   -e POSTGRES_USER="$PG_USER" -e POSTGRES_PASSWORD="$PG_PASS" -e POSTGRES_DB="$PG_DB" \
   "$DB_IMAGE" >/dev/null
 
@@ -83,7 +84,7 @@ done
 [ "$ready" = 1 ] || { echo "integration: Postgres never became ready" >&2; exit 1; }
 
 echo "integration($AREA): applying migrations through foundation-migrate, then the disposable seed…"
-MSYS_NO_PATHCONV=1 docker run --rm --network "$NET" \
+MSYS_NO_PATHCONV=1 docker run --pull=never --rm --network "$NET" \
   -v "$REPO":/work:ro \
   -v perfectory-cargo-registry:/usr/local/cargo/registry \
   -v perfectory-rustup:/usr/local/rustup \
@@ -102,7 +103,7 @@ echo "integration($AREA): running DB tests via cargo xtask integration $AREA…"
 # Same image + cache volumes as cargo-verify.sh (target/ is a named volume; Windows
 # bind mounts are too slow for it). The rust container joins the DB's network and
 # reaches it by container name — no host port mapping needed.
-MSYS_NO_PATHCONV=1 docker run --rm --network "$NET" \
+MSYS_NO_PATHCONV=1 docker run --pull=never --rm --network "$NET" \
   -v "$REPO":/work \
   -v perfectory-cargo-registry:/usr/local/cargo/registry \
   -v perfectory-rustup:/usr/local/rustup \
