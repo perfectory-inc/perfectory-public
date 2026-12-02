@@ -32,6 +32,7 @@ use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, NaiveDate, Utc};
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
+use foundation_publisher_core::ledger_pool;
 use outbound_http_infrastructure::{
     classify_response, execute_paced, quota_fields, slow_down_of_transport, unreachable_warning,
     AttemptError, OutboundHttpError, ProviderRate, RateEvidence, ResilienceAudit, ResilienceCtx,
@@ -39,7 +40,6 @@ use outbound_http_infrastructure::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
-use sqlx::PgPool;
 
 use crate::bronze_object_storage::{
     live_write_bronze_object_storage_from_env, live_write_bronze_streaming_object_storage_from_env,
@@ -1211,7 +1211,7 @@ pub async fn run() -> anyhow::Result<()> {
     let mut announcement_media_report: Option<crate::onbid_media::MediaReport> = None;
     if config.live_write {
         live_write_target_preflight().context("Onbid collection live-write preflight failed")?;
-        let pool = PgPool::connect(&required_env_value("DATABASE_URL")?)
+        let pool = ledger_pool::connect(&required_env_value("DATABASE_URL")?)
             .await
             .context("failed to connect to the database for Onbid collection")?;
         let uow = PgBronzeIngestUnitOfWork::new(pool);

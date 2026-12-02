@@ -23,11 +23,11 @@ use collection_infrastructure::{
     VWorldDatasetLoginConfig,
 };
 use foundation_outbox::ObjectStorageStreamingService;
+use foundation_publisher_core::ledger_pool;
 use foundation_shared_kernel::ids::IngestionRunId;
 use foundation_shared_kernel::ids::SourceCatalogId;
 use futures_util::{stream, StreamExt};
 use serde_json::{json, Value as JsonValue};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::bronze_object_storage::live_write_bronze_streaming_object_storage_from_env;
@@ -78,9 +78,13 @@ pub async fn run() -> anyhow::Result<()> {
         // first put, instead of discovering a misconfigured R2 target mid-download.
         crate::bronze_object_storage::live_write_target_preflight()
             .context("VWorld dataset file ingest live-write target preflight failed")?;
-        let pool = PgPool::connect(&env::var("DATABASE_URL").context("DATABASE_URL is required")?)
-            .await
-            .context("failed to connect to database for VWorld dataset file ingest")?;
+        // Its files' database work runs config.max_in_flight at a time (buffer_unordered below).
+        let pool = ledger_pool::connect_concurrent(
+            &env::var("DATABASE_URL").context("DATABASE_URL is required")?,
+            config.max_in_flight,
+        )
+        .await
+        .context("failed to connect to database for VWorld dataset file ingest")?;
         let repo = PgBronzeIngestRepository::new(pool.clone());
         let uow = PgBronzeIngestUnitOfWork::new(pool);
         archive_reports =
@@ -967,7 +971,7 @@ async fn persist_file_stream(
     crate::bronze_object_storage::live_write_target_preflight()
         .context("VWorld dataset file ingest live-write target preflight failed")?;
     let database_url = required_env_value("DATABASE_URL")?;
-    let pool = PgPool::connect(&database_url)
+    let pool = ledger_pool::connect(&database_url)
         .await
         .context("failed to connect to database for VWorld dataset file ingest")?;
     let uow = PgBronzeIngestUnitOfWork::new(pool);

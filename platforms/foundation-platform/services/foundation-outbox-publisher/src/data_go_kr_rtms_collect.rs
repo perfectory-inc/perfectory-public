@@ -37,6 +37,7 @@ use foundation_outbox::ObjectStorageService;
 use foundation_publisher_collection::rt_molit_real_transaction_collect::{
     month_index, month_key, plan_months, yyyymm, Month, MonthMark, MonthPlan,
 };
+use foundation_publisher_core::ledger_pool;
 use foundation_publisher_silver::legal_dong_code_snapshot_stage::{
     CodeRow, FullTableContract, EXISTS,
 };
@@ -44,7 +45,6 @@ use foundation_shared_kernel::env_source::ProcessEnv;
 use foundation_shared_kernel::ids::SourceCatalogId;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::bronze_line_objects::{JsonLinesWriter, LineObjects, Target};
@@ -593,7 +593,7 @@ pub async fn run() -> anyhow::Result<()> {
     };
     let live = if config.live_write {
         live_write_target_preflight().context("RTMS collection live-write preflight failed")?;
-        let pool = PgPool::connect(&required_env_value("DATABASE_URL")?)
+        let pool = ledger_pool::connect(&required_env_value("DATABASE_URL")?)
             .await
             .context("failed to connect to the database for RTMS collection")?;
         Some((

@@ -52,12 +52,12 @@ use collection_domain::{
 };
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
+use foundation_publisher_core::ledger_pool;
 use foundation_publisher_silver::code_go_kr_legal_dong_contract::CONTRACT_JSON;
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
 use reqwest::header::{CONTENT_TYPE, COOKIE, REFERER, SET_COOKIE};
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::bronze_object_storage::{
@@ -177,7 +177,7 @@ async fn land(
     }
     live_write_target_preflight()
         .context("code.go.kr legal-dong collection live-write target preflight failed")?;
-    let pool = PgPool::connect(&required_env_value("DATABASE_URL")?)
+    let pool = ledger_pool::connect(&required_env_value("DATABASE_URL")?)
         .await
         .context("failed to connect to the database for code.go.kr collection")?;
     let uow = PgBronzeIngestUnitOfWork::new(pool);

@@ -45,11 +45,11 @@ use collection_infrastructure::{
     BrowserSessionConfig, BrowserSessionPool, PgBronzeIngestUnitOfWork,
 };
 use foundation_outbox::ObjectStorageService;
+use foundation_publisher_core::ledger_pool;
 use foundation_shared_kernel::ids::SourceCatalogId;
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
-use sqlx::PgPool;
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -973,7 +973,7 @@ pub async fn run() -> anyhow::Result<()> {
     let streaming;
     let (live, files) = if config.live_write {
         live_write_target_preflight().context("court auction live-write preflight failed")?;
-        let pool = PgPool::connect(&required_env_value("DATABASE_URL")?).await?;
+        let pool = ledger_pool::connect(&required_env_value("DATABASE_URL")?).await?;
         uow = PgBronzeIngestUnitOfWork::new(pool);
         storage = live_write_bronze_object_storage_from_env().await?;
         streaming = live_write_bronze_streaming_object_storage_from_env().await?;

@@ -49,6 +49,7 @@ use collection_domain::{
 };
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
+use foundation_publisher_core::ledger_pool;
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
 use outbound_http_infrastructure::{
     execute_paced, redact_transport_error, slow_down_in_chain, slow_down_of_transport,
@@ -58,7 +59,6 @@ use outbound_http_infrastructure::{
 use scraper::{Html, Selector};
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::bronze_line_objects::{JsonLinesWriter, LineObjects, Target};
@@ -1424,7 +1424,7 @@ pub async fn run() -> anyhow::Result<()> {
     let live = if config.live_write {
         live_write_target_preflight()
             .context("data.go.kr file collection live-write preflight failed")?;
-        let pool = PgPool::connect(&required_env_value("DATABASE_URL")?)
+        let pool = ledger_pool::connect(&required_env_value("DATABASE_URL")?)
             .await
             .context("failed to connect to the database for data.go.kr file collection")?;
         Some(Live {

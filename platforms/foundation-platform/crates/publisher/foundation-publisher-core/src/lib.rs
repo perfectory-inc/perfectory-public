@@ -41,6 +41,7 @@ pub mod lakehouse_data_commit;
 pub mod lakehouse_requirements;
 pub mod lakehouse_rest_catalog;
 pub mod lakehouse_snapshot_scan;
+pub mod ledger_pool;
 pub mod pipes;
 pub mod profile_gateway_contract;
 pub mod provider_outcome;

@@ -92,7 +92,7 @@ pub(crate) async fn objects_of(
 /// # Errors
 /// `DATABASE_URL` is unset or the database refuses the connection.
 pub(crate) async fn ledger_from_env() -> anyhow::Result<PgPool> {
-    PgPool::connect(&required_env_value("DATABASE_URL")?)
+    foundation_publisher_core::ledger_pool::connect(&required_env_value("DATABASE_URL")?)
         .await
         .context("failed to connect to the Bronze ledger (DATABASE_URL)")
 }
