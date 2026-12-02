@@ -679,6 +679,12 @@ class JobsStartedByTheirInputs(unittest.TestCase):
             self.assertEqual(entry["systemd_service"], f"foundation-silver-refresh@{instance}.service")
             if entry["enabled"]:
                 continue
+            aws_lanes = json.loads((ORCHESTRATION.parent / "config" / "aws-platform.contract.json").read_text(
+                encoding="utf-8"))["collect"]["lanes"]
+            if lane in aws_lanes:
+                # Off on the host because its AWS lane runs it (root ADR-0635 §2: the HUB titles load).
+                self.assertIn("AWS lane", entry["disabled_reason"], lane)
+                continue
             self.assertIn("supervised", entry["disabled_reason"], lane)
             if lane in LAND_LANES:
                 # A land lane refuses a run while an object it could load is unmeasured (ADR-0169 §1).

@@ -16,6 +16,7 @@ import unittest
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 SERVICE = "services/foundation-outbox-publisher/src"
 COLLECTION = "crates/publisher/foundation-publisher-collection/src"
+SILVER = "crates/publisher/foundation-publisher-silver/src"
 CONTRACT = PLATFORM / "config" / "ledger-database.contract.json"
 
 # command -> (the modules that make its pool, the pool each makes: "connect" or "connect_concurrent")
@@ -37,6 +38,8 @@ LANE_COMMANDS = {
     "collect-courtauction-go-kr": {f"{SERVICE}/courtauction_go_kr_collect.rs": {"connect"}},
     "collect-building-hub-bulk": {f"{COLLECTION}/building_hub_bulk_ingest.rs": {"connect", "connect_concurrent"},
                                   f"{COLLECTION}/building_hub_bulk_collect.rs": {"connect_concurrent"}},
+    # A Silver refresh reads the Bronze ledger once, then loads with DuckDB (the HUB titles lane, root ADR-0635 §2).
+    "run-silver-refresh": {f"{SILVER}/remote_lakehouse_job/silver_refresh.rs": {"connect"}},
 }
 
 

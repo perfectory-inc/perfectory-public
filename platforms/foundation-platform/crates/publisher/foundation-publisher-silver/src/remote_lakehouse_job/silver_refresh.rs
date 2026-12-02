@@ -24,7 +24,6 @@ use std::collections::BTreeSet;
 use anyhow::{ensure, Context};
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde::Deserialize;
-use sqlx::PgPool;
 
 mod duckdb_release;
 mod execute;
@@ -187,9 +186,13 @@ async fn run_lane(
 ) -> anyhow::Result<(String, Decision)> {
     let contract = lane.contract()?;
     let runtime = runtime(lane, lookup)?;
-    let pool = PgPool::connect(&super::required_lookup(lookup, "DATABASE_URL")?)
-        .await
-        .context("cannot connect to the Bronze ledger")?;
+    // One step at a time: the ledger read, then nothing else (root ADR-0630 §5).
+    let pool = foundation_publisher_core::ledger_pool::connect(&super::required_lookup(
+        lookup,
+        "DATABASE_URL",
+    )?)
+    .await
+    .context("cannot connect to the Bronze ledger")?;
     if let Some(rule) = &contract.land {
         let measured = land::read_measured(&pool, &rule.source).await;
         pool.close().await;

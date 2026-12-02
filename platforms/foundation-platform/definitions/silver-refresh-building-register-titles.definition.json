@@ -55,7 +55,7 @@
       ],
       "enabled": false,
       "enabled_since": null,
-      "dagster_stage": "dagster",
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": 1104,
         "basis": "building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed once, on the 10-20 release."
