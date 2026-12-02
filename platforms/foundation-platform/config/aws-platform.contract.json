@@ -572,6 +572,21 @@
           "control/parcel-editions/accepted/"
         ]
       },
+      "parcel_number_change_history": {
+        "role": "collect-parcel-number-change",
+        "command": "collect-vworld-parcel-number-change",
+        "env_prefix": "FOUNDATION_PLATFORM_VWORLD_PARCEL_NUMBER_CHANGE",
+        "beat": "vworld-parcel-number-change-history.contract.json#/beat",
+        "size": "small",
+        "handover": "handoff",
+        "state": "ledger",
+        "secrets": ["VWORLD_LOGIN"],
+        "environment": {},
+        "platform_files": {"ENDPOINT_CATALOG": "docs/catalog/public-source-endpoint-catalog.v1.json"},
+        "work_dirs": [],
+        "write_prefixes": ["bronze/source=vworldkr__parcel_number_change_history/"],
+        "reason": "V-World 토지고유번호 변경이력 (MK/30527), the collection half of the host job (W101e 2026-12-03, coordinator: S moves silver.parcel_number_change_history to Lakekeeper, so its collector moves to AWS in or before S). A handoff lane: it runs only while the host job is off (S's switch turns it off). Bronze only: every listed file content-addressed, a release the ledger holds (file number and provider update date, root ADR-0168) skipped, so it keeps no state of its own (state: ledger); the AWS load parcel_number_change_history_silver reads the objects and checks their shape. The V-World login is the edition lane's slot (perfectory-platform/source/vworld-dataset-login, coordinator 2026-12-03)."
+      },
       "building_register_titles_collect": {
         "role": "collect-building-register-titles",
         "command": "collect-building-hub-bulk",
