@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""The data host deploys the Cloudflare Workers by itself (root ADR-0175).
+"""The Cloudflare Workers' deploy (root ADR-0175), from GitHub Actions since root ADR-0637.
+
+`worker_autodeploy.py ci` is cloudflare-apply.yml's workers job (run_ci): the same deploy per Worker (Deploy.run) from
+the release's checkout, deciding what to deploy by the commit production's version was uploaded from. On the host,
+main() is off; what follows describes the host's run(), which goes once that release is live.
 
 foundation-autodeploy.sh starts foundation-worker-autodeploy.service (this program, as root) after it
 deployed a commit and on every tick that finds the host already on main's head. Each run:
@@ -151,10 +155,15 @@ class Worker:
 def schema_registry_module():
     """scripts/schema_registry.py of the tree this deployer runs from."""
 
+    return script_module("schema_registry", "schema_registry.py")
+
+
+def script_module(name: str, relative: str):
+    """A script under scripts/ of the tree this deployer runs from, as a module."""
+
     import importlib.util  # noqa: PLC0415
 
-    path = pathlib.Path(__file__).resolve().parents[1] / "schema_registry.py"
-    spec = importlib.util.spec_from_file_location("schema_registry", path)
+    spec = importlib.util.spec_from_file_location(name, pathlib.Path(__file__).resolve().parents[1] / relative)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -349,8 +358,9 @@ def breach(report: dict[str, Any]) -> str:
 # --- commands ----------------------------------------------------------------------------------
 
 
-def command(args: list[str], check: bool = True) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(args, capture_output=True, text=True, check=False)
+def command(args: list[str], check: bool = True, cwd: pathlib.Path | None = None,
+            env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(args, capture_output=True, text=True, check=False, cwd=cwd, env=env)
     if check and result.returncode != 0:
         tail = (result.stdout + result.stderr).strip().splitlines()[-20:]
         raise Failed(f"{' '.join(args[:6])}... exited {result.returncode}:\n  " + "\n  ".join(tail))
@@ -605,15 +615,16 @@ class Deploy:
         Worker serves read with GET twice, a document each and, on the parcel edge, a blob. HEAD and
         a single read miss the edge copy's path: 2026-10-29 every cached photo answered 500."""
 
-        result = command(["systemd-run", "--wait", "--collect", "--pipe", "--quiet", "-p", "User=foundation-platform",
-                          "-p", f"WorkingDirectory={self.release}",
-                          *unit_environment(PROBE_UNIT), "python3", "-I",
-                          str(self.release / "scripts/ops/by-pnu-edge-probe.py"),
-                          "--base-url", f"https://{target.hostname}", lane], check=False)
+        result = command(self.probe_command(lane, target), check=False)
         if result.returncode != 0:
             tail = (result.stdout + result.stderr).strip().splitlines()[-20:]
             raise Failed(f"the edge probe of {target.hostname} failed (exit {result.returncode}):\n  " + "\n  ".join(tail))
         log(f"{self.worker.id}: {target.label} {target.name} passed the edge probe")
+
+    def probe_command(self, lane: str, target: Target) -> list[str]:
+        return ["systemd-run", "--wait", "--collect", "--pipe", "--quiet", "-p", "User=foundation-platform",
+                "-p", f"WorkingDirectory={self.release}", *unit_environment(PROBE_UNIT), "python3", "-I",
+                str(self.release / "scripts/ops/by-pnu-edge-probe.py"), "--base-url", f"https://{target.hostname}", lane]
 
     def monitor(self, lane: str, hostname: str) -> dict[str, Any]:
         """The lane's hourly serving monitor, pointed at this hostname, with its unit's files; its report."""
@@ -637,9 +648,12 @@ class Deploy:
 
     # -- the whole deploy --
 
+    def install(self) -> None:
+        command(["bash", str(WRANGLER), str(self.workspace), str(tool_cache(self.host)), self.service, "install"])
+
     def run(self) -> dict[str, Any]:
         self.can_i_deploy()
-        command(["bash", str(WRANGLER), str(self.workspace), str(tool_cache(self.host)), self.service, "install"])
+        self.install()
         self.resolve_d1_ids()
         before = {target.label: self.serving(target) for target in self.worker.targets}
         if self.worker.d1_database:
@@ -808,8 +822,164 @@ def run_locked(host: Host, tree: pathlib.Path, credential: pathlib.Path) -> int:
     return 1 if failures else 0
 
 
-def main() -> int:
-    return run(Host())
+# --- in GitHub Actions (root ADR-0637) ----------------------------------------------------------
+
+
+# A version this deployer uploaded names the commit it was made from (Deploy.upload's message): what serves is the record.
+DEPLOYED_COMMIT = re.compile(r"^autodeploy ([0-9a-f]{40})\b")
+# Where the host's serving monitors copy each lane's gate sample (scripts/ops/by-pnu-serving-monitor.sh), newest by name.
+GATE_SAMPLE_PREFIX = "control/by-pnu-gate-sample/"
+
+
+class CiDeploy(Deploy):
+    """The same deploy in cloudflare-apply.yml's workers job: the release's checkout is the workspace, the
+    lockfile's Wrangler runs under pnpm with the job's CLOUDFLARE_API_TOKEN, and the edge probe reads the gate
+    samples downloaded from R2 (gate_samples). The serving monitor stays on the host, hourly: a version is held to
+    the capabilities read and the edge probe."""
+
+    def __init__(self, worker: Worker, commit: str, tree: pathlib.Path):
+        super().__init__(Host(), worker, commit, tree, release=tree / PLATFORM)
+        self.installed = False
+
+    def pnpm(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        return command(["corepack", "pnpm", *args], check=check, cwd=self.workspace / self.service)
+
+    def install(self) -> None:
+        if not self.installed:
+            self.pnpm("install", "--frozen-lockfile")
+            self.pnpm("run", "config:check")
+            self.installed = True
+
+    def wrangler(self, *args: str, target: Target | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
+        env = ["--env", target.env] if target is not None and target.env else []
+        return self.pnpm("exec", "wrangler", *args, "--config", self.config, *env, check=check)
+
+    def probe_command(self, lane: str, target: Target) -> list[str]:
+        return [sys.executable, "-I", str(self.release / "scripts/ops/by-pnu-edge-probe.py"),
+                "--base-url", f"https://{target.hostname}", lane]
+
+    def held_to_monitor(self, lane: str, target: Target) -> None:
+        """The serving monitor reads the host's served documents; it stays there (root ADR-0637)."""
+
+    def deployed_commit(self) -> str | None:
+        """The commit production's serving version was uploaded from; None when the account lacks the Worker or a
+        hand made that version."""
+
+        production = self.worker.targets[-1]
+        version = self.serving(production)
+        if version is None:
+            return None
+        out = self.wrangler("versions", "view", version, "--name", production.name, "--json", target=production).stdout
+        try:
+            message = (json.loads(out[out.index("{"):]).get("annotations") or {}).get("workers/message") or ""
+        except ValueError as error:
+            raise Failed(f"{production.name}: cannot read the message of {version}: {error}") from error
+        match = DEPLOYED_COMMIT.match(message)
+        return match.group(1) if match else None
+
+
+def changed(tree: pathlib.Path, deployed: str | None, inputs: list[str]) -> bool:
+    """Whether HEAD changed the Worker's inputs since `deployed` (Markdown is prose, as in fingerprint). An unknown
+    commit is a change; a commit HEAD precedes is not (a newer release serves)."""
+
+    if deployed is None:
+        return True
+    git = ["git", "-C", str(tree)]
+    if subprocess.run([*git, "cat-file", "-e", f"{deployed}^{{commit}}"], capture_output=True, check=False).returncode:
+        return True
+    if subprocess.run([*git, "merge-base", "--is-ancestor", "HEAD", deployed], capture_output=True, check=False).returncode == 0:
+        return False
+    paths = [f"{PLATFORM}/{item}" for item in inputs]
+    return subprocess.run([*git, "diff", "--quiet", deployed, "HEAD", "--", *paths, ":(exclude)*.md"],
+                          capture_output=True, check=False).returncode != 0
+
+
+def gate_samples(platform: pathlib.Path, directory: pathlib.Path) -> dict[str, str]:
+    """Each lane's newest gate sample, {lane: file}, downloaded with the read-only credentials of the vendor's alias
+    for this smoke (config/aws-platform.contract.json ci.cloudflare.vend_alias)."""
+
+    contract = json.loads((platform / "config/aws-platform.contract.json").read_text(encoding="utf-8"))
+    alias = contract["ci"]["cloudflare"]["vend_alias"]
+    answer_path = directory / "vend.json"
+    command(["aws", "lambda", "invoke", "--function-name", f"{contract['tags']['project']}-r2-vend:{alias}",
+             "--cli-binary-format", "raw-in-base64-out", "--payload",
+             json.dumps({"call": "credentials", "lane": alias, "run_id": os.environ["GITHUB_RUN_ID"]}), str(answer_path)])
+    answer = json.loads(answer_path.read_text(encoding="utf-8"))
+    answer_path.unlink()
+    reader = answer.get("reader")
+    if not reader:
+        # A refusal names codes, an inert answer the slot's name: never a value.
+        raise Failed(f"the vendor's {alias} alias gave no reader: {answer.get('refused') or answer.get('inert') or sorted(answer)}")
+    env = {**os.environ, "AWS_ACCESS_KEY_ID": reader["access_key_id"], "AWS_SECRET_ACCESS_KEY": reader["secret_access_key"],
+           "AWS_SESSION_TOKEN": reader["session_token"], "AWS_REGION": "auto", "AWS_DEFAULT_REGION": "auto"}
+    s3 = ["aws", "s3api", "--endpoint-url", f"https://{answer['account_id']}.r2.cloudflarestorage.com"]
+    keys = json.loads(command([*s3, "list-objects-v2", "--bucket", answer["bucket"], "--prefix", GATE_SAMPLE_PREFIX,
+                               "--query", "Contents[].Key", "--output", "json"], env=env).stdout or "null") or []
+    newest: dict[str, str] = {}
+    for key in keys:
+        lane = key.removeprefix(GATE_SAMPLE_PREFIX).partition("/")[0]
+        newest[lane] = max(newest.get(lane, ""), key)
+    samples = {}
+    for lane, key in sorted(newest.items()):
+        samples[lane] = str(directory / f"{lane}.json")
+        command([*s3, "get-object", "--bucket", answer["bucket"], "--key", key, samples[lane]], env=env)
+        log(f"gate sample of {lane}: {key}")
+    return samples
+
+
+def run_ci(tree: pathlib.Path) -> int:
+    """cloudflare-apply.yml's workers job: every listed Worker whose inputs changed since the commit its production
+    version was uploaded from, from this checkout. A failed Worker fails the job and is tried again by the next
+    release (the run is the record: no state, no attempt count)."""
+
+    commit = command(["git", "-C", str(tree), "rev-parse", "HEAD"]).stdout.strip()
+    try:
+        workers, _ = load_workers(tree)
+    except Refused as refusal:
+        log(f"refused: {refusal}")
+        return refusal.status
+    failures, samples = 0, None
+    with tempfile.TemporaryDirectory(prefix="worker-gate-samples-") as directory:
+        for worker in workers:
+            deploy = CiDeploy(worker, commit, tree)
+            try:
+                deploy.install()
+                deploy.resolve_d1_ids()  # Wrangler reads the config's D1 ids on every call
+                deployed = deploy.deployed_commit()
+                if not changed(tree, deployed, worker.inputs):
+                    log(f"{worker.id}: serves {deployed}; its inputs are the same at {commit}")
+                    continue
+                if worker.smoke["kind"] == "by-pnu":
+                    if samples is None:
+                        samples = gate_samples(tree / PLATFORM, pathlib.Path(directory))
+                        probe = script_module("by_pnu_edge_probe", "ops/by-pnu-edge-probe.py")
+                        os.environ.update({probe.sample_variable(name): path for name, path in samples.items()})
+                    lane = worker.smoke["lane"]
+                    if lane not in samples:
+                        # A pack-only lane is cut over by its first publish (root ADR-0190): until then its smoke is
+                        # the capabilities read; any other lane without a sample has lost its monitor's copy.
+                        if not worker.born_pack_only:
+                            raise Failed(f"no gate sample of the {lane} lane under {GATE_SAMPLE_PREFIX}{lane}/ "
+                                         f"(the host's serving monitor copies it hourly)")
+                        worker.monitor = False
+                        log(f"{worker.id}: the {lane} lane has no gate sample, so it is not cut over; "
+                            f"its smoke reads capabilities only")
+                record = deploy.run()
+            except Failed as failure:
+                failures += 1
+                log(f"{worker.id}: the deploy of {commit} failed: {failure}")
+                continue
+            log(f"{worker.id}: deployed {commit}: " + ", ".join(f"{label} {r['from']} -> {r['to']}" for label, r in record.items()))
+    return 1 if failures else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    if (sys.argv[1:] if argv is None else argv) == ["ci"]:
+        return run_ci(pathlib.Path(__file__).resolve().parents[4])
+    # Root ADR-0637: the Workers deploy from GitHub Actions; the host's unit, its token and its half of this file go
+    # once the release that turned it off is live.
+    log("off: the Workers deploy from GitHub Actions (cloudflare-apply.yml workers, root ADR-0637)")
+    return 0
 
 
 if __name__ == "__main__":

@@ -35,7 +35,7 @@ sccache_secrets := {"SCCACHE_R2_ENDPOINT", "SCCACHE_R2_ACCESS_KEY_ID", "SCCACHE_
 
 # Root ADR-0637: the secrets of GitHub environment cloudflare-prod (main only, no admin bypass), which only the
 # edge workflow's jobs that enter that environment read.
-edge_secrets := {"PERFECTORY_CI_EDGE_APPLY_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN"}
+edge_secrets := {"PERFECTORY_CI_EDGE_APPLY_TOKEN", "PERFECTORY_CI_WORKERS_DEPLOY_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN"}
 
 edge_environment := "cloudflare-prod"
 
@@ -141,15 +141,15 @@ edge_deploy_trigger(document) if {
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
-# The jobs of the AWS workflows that may take an OIDC token, by file (root ADR-0627 §5), the edge stacks' jobs
-# (root ADR-0637: perfectory-ci-cloudflare, environment cloudflare-prod, main only), and the CI-health
-# workflows' alert jobs (W123): they assume perfectory-ci-alarm (environment ci-alarm, main only), which may
+# The jobs of the AWS workflows that may take an OIDC token, by file (root ADR-0627 §5), the edge stacks' jobs and
+# the Workers' deploy (root ADR-0637: perfectory-ci-cloudflare, environment cloudflare-prod, main only), and the
+# CI-health workflows' alert jobs (W123): they assume perfectory-ci-alarm (environment ci-alarm, main only), which may
 # only publish to the platform's alarm topic.
 aws_oidc_jobs(path) := {"plan"} if {
 	file_name(path) == "aws-plan.yml"
 } else := {"platform", "lakekeeper-dev", "lakekeeper-canary", "lakekeeper-dev-files", "lakekeeper-prod", "ci-identity"} if {
 	file_name(path) == "aws-apply.yml"
-} else := {"shape-ledger", "cdn"} if {
+} else := {"shape-ledger", "cdn", "workers"} if {
 	file_name(path) == "cloudflare-apply.yml"
 } else := {"alert"} if {
 	file_name(path) == "main-health.yml"

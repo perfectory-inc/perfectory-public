@@ -72,9 +72,22 @@ AWS 스택은 이미 GitHub Actions 에서 OIDC 로 적용한다(ADR-0627). 호�
 5. **앞문 예산 알림은 경보 주제 `perfectory-platform-alarms` 로 간다**(Slack, AWS Chatbot). 주제 ARN 은 모듈이 계약에서 만든다.
    직원 이메일을 GitHub 에 두지 않는다.
 6. **콘솔 엣지(`infra/edge`)는 더니어가 호스트를 떠날 때 함께 옮긴다.** 그때까지 호스트의 암호구로 호스트가 적용한다.
-7. **by-PNU Worker 의 배포 뒤 확인**
-   - CI 에서는 capabilities 와 엣지 탐침을 읽는다.
-   - 서빙 모니터 부분은 vend Lambda 별칭 `by-pnu-smoke` 의 짧은 읽기 자격으로 R2 를 읽는다. 게이트 표본을 R2 로 옮긴 뒤에 켠다.
+7. **Worker 배포(P4c)는 `cloudflare-apply.yml` 의 `workers` 작업이다.**
+   - wrangler-action 은 쓰지 않는다. 호스트가 쓰던 드라이버(`worker_autodeploy.py ci`)가 그대로 배포한다. Wrangler 는 각
+     게이트웨이 잠금파일의 것이고 `corepack pnpm exec wrangler` 로 돈다. 액션 허용 목록에 더하는 것은 없다.
+   - 배포할 Worker 는 운영 Worker 의 서빙 버전이 정한다. 그 메시지 `autodeploy <commit>` 이 기록이다.
+     - 그 커밋과 HEAD 사이에 입력(Markdown 제외)이 바뀌었거나, 그 커밋을 모르면 배포한다.
+     - HEAD 가 그 커밋의 조상이면(더 새 릴리스가 서빙 중) 배포하지 않는다.
+     - 다시 시도는 다음 릴리스다. GitHub 실행이 기록이고 시도 횟수·상태 디렉터리는 없다.
+   - 릴리스와 수동 실행만 배포한다. 날마다 도는 일정 실행은 Worker 를 배포하지 않는다.
+   - by-PNU Worker 의 배포 뒤 확인은 capabilities 와 엣지 탐침(GET 두 번, ADR-0327)이다. 서빙 모니터는 호스트에 남는다(매시).
+   - 탐침의 게이트 표본은 호스트의 서빙 모니터가 매시 R2 `control/by-pnu-gate-sample/<lane>/<UTC>-<sha12>.json` 에 쌓는다
+     (이름순 최신, 덮어쓰지 않음, ADR-0626 의 control 구역). CI 는 vend Lambda 별칭 `by-pnu-smoke` 의 짧은 자격으로
+     읽는다. 그 별칭은 이 접두어 읽기 전용이고 쓰기 자격은 받지 않는다.
+   - 표본이 없는 레인은 pack-only 로 태어나 아직 전환되지 않은 레인만 capabilities 확인으로 넘어간다. 다른 레인은 그
+     Worker 가 실패한다.
+   - 같은 PR 에서 호스트의 `worker_autodeploy.py` 는 꺼진다(`main()`). 호스트 유닛, 호스트 토큰, 호스트 경로 코드는 그
+     릴리스가 운영에 오른 뒤 지운다. 첫 CI 배포가 초록이 되면 사장이 호스트 토큰을 폐기한다.
 8. **잠금, 메모리, 실패(W119 의 규칙을 CI 에서)**
    - 남은 상태 잠금은 세 가지가 다 맞을 때만 풀고, 기록한다: 주인이 GitHub 러너(`runner@…`)다, 이 실행이 이 워크플로의
      동시 실행 묶음을 쥐고 있다, 이 워크플로의 다른 실행이 진행 중이 아니다. 그러면 주인의 실행은 끝났다. 노트북의 SSO
@@ -84,7 +97,7 @@ AWS 스택은 이미 GitHub Actions 에서 OIDC 로 적용한다(ADR-0627). 호�
 9. **단계**
    - P4a: 상태 재암호화(호스트 경로, #1885).
    - P4b: 엣지 스택을 CI 로 옮긴다. 같은 PR 에서 호스트가 그 스택 적용을 멈추고, fallback 과 임시 키 사용자를 뺀다.
-   - P4c: Worker 배포를 CI 로 옮긴다(wrangler-action). 같은 PR 에서 호스트 배포를 멈춘다.
+   - P4c: Worker 배포를 CI 로 옮긴다(7). 같은 PR 에서 호스트 배포를 멈춘다.
 
 ## Consequences
 
