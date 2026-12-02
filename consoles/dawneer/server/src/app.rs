@@ -26,9 +26,10 @@ use crate::session::{Session, SessionStore, PENDING_TTL};
 
 /// The session cookie. Its value is a random id; the tokens stay in [`SessionStore`], keyed by its hash.
 pub const SESSION_COOKIE: &str = "dawneer_session";
-/// The login cookie on https: binds a callback to the browser that began the sign-in. The
-/// `__Secure-` prefix makes the browser refuse it from anything but a secure response; `__Host-`
-/// would demand `Path=/`, and the cookie is meant for the callback alone.
+/// The login cookie on https, binding a callback to the browser that began the sign-in.
+///
+/// The `__Secure-` prefix makes the browser refuse it from anything but a secure response;
+/// `__Host-` would demand `Path=/`, and the cookie is meant for the callback alone.
 pub const LOGIN_COOKIE_SECURE: &str = "__Secure-dawneer_login";
 /// The login cookie on a local http run (a prefixed name needs `Secure`).
 pub const LOGIN_COOKIE_PLAIN: &str = "dawneer_login";
@@ -260,9 +261,10 @@ fn session_cookie(state: &AppState, value: String) -> Cookie<'static> {
         .build()
 }
 
-/// The login cookie: a random value, `HttpOnly`, `SameSite=Lax` (the issuer's redirect back is a
-/// top-level GET), `Secure` and `__Secure-` on https, `Path=/auth/callback`, gone when the pending
-/// sign-in is.
+/// The login cookie, holding a random value for one sign-in.
+///
+/// `HttpOnly`, `SameSite=Lax` (the issuer's redirect back is a top-level GET), `Secure` and
+/// `__Secure-` on https, `Path=/auth/callback`, gone when the pending sign-in is.
 fn login_cookie(state: &AppState, value: String) -> Cookie<'static> {
     let name = if state.config.secure_cookies() {
         LOGIN_COOKIE_SECURE

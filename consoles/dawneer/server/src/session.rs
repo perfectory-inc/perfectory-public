@@ -20,8 +20,9 @@ use tower_sessions_core::session_store::{self, SessionStore as Store};
 
 use crate::oidc::{Identity, Tokens};
 
-/// A sign-in that has left for the issuer and not come back yet; also the life of the browser's
-/// login cookie that binds the callback to it.
+/// A sign-in that has left for the issuer and not come back yet.
+///
+/// Also the life of the browser's login cookie that binds the callback to it.
 pub const PENDING_TTL: Duration = Duration::from_mins(10);
 /// The longest a session lives, however active (a working day with margin).
 pub const SESSION_TTL: Duration = Duration::from_hours(12);
