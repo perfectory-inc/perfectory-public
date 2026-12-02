@@ -871,10 +871,17 @@ pub fn read_object(
 fn current(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
-    head: Option<i64>,
+    compared_with: &str,
     columns: &[&str],
 ) -> anyhow::Result<String> {
-    silver_changes::current_rows(stage, contract, head, columns, "onbid_rows")
+    silver_changes::current_rows_of(
+        stage,
+        contract,
+        Some(compared_with),
+        columns,
+        "onbid_rows",
+        "TRUE",
+    )
 }
 
 /// What an item list object appends.
@@ -888,8 +895,9 @@ pub struct ItemChanges {
 
 /// Builds `onbid_changes` from the placed item rows (`onbid_staged`).
 ///
-/// It holds the rows that are new or changed against the table's current rows at `head`, and, when
-/// `complete`, a removal marker per current condition the pass no longer holds.
+/// It holds the rows that are new or changed against the current rows of `compared_with` (the table's
+/// rows the pass shows this object, `silver_load_pass::PassRows::current`), and, when `complete`, a
+/// removal marker per current condition the object no longer holds.
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
@@ -898,7 +906,7 @@ pub struct ItemChanges {
 pub fn item_changes(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
-    head: Option<i64>,
+    compared_with: &str,
     object: &PlannedObject,
     complete: bool,
     ingested_at: DateTime<Utc>,
@@ -926,7 +934,10 @@ pub fn item_changes(
         .collect::<Vec<_>>()
         .join(", ");
     let sql = ITEM_CHANGES_SQL
-        .replace("{current}", &current(stage, contract, head, &columns)?)
+        .replace(
+            "{current}",
+            &current(stage, contract, compared_with, &columns)?,
+        )
         .replace("{key_matches}", &same(&KEY))
         .replace("{content_matches}", &same(&content_columns(contract)))
         .replace("{complete}", if complete { "true" } else { "false" })
@@ -953,23 +964,22 @@ pub fn item_changes(
 }
 
 /// `onbid_changed`: the rows of a compared table whose key is new or whose content differs from a
-/// current row of that key at `head`.
+/// current row of that key in `compared_with` (the table's rows the pass shows this object).
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
 pub fn compared_changes(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
-    head: Option<i64>,
+    compared_with: &str,
 ) -> anyhow::Result<u64> {
     let mut compared = table_key(contract)?;
     compared.extend(content_columns(contract));
-    silver_changes::changed(
+    silver_changes::changed_of(
         stage,
         contract,
-        head,
-        "onbid_rows",
-        "onbid_changed",
+        Some(compared_with),
+        ("onbid_rows", "onbid_changed"),
         &compared,
     )
 }

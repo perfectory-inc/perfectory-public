@@ -5,8 +5,8 @@
 # 쌓을 것은 R2 만 보고 정한다. plan-silver-load-objects 가 표마다 원천의 Bronze 접두어를 나열하고, 그 표의
 # 커밋 요약(foundation.ingest-batch-objects)이 이미 기록한 객체를 빼고, 남은 것을 오래된 것부터 계약의
 # 범위(data-go-kr-onbid.contract.json silver_load: 최근 window_days 안, 표마다 max_objects 개) 안에서 이
-# 실행의 폴더로 받는다. 발행기의 load-data-go-kr-onbid-silver 가 객체마다(발행기 안의 DuckDB 가 행을 만들고
-# 발행기가 Iceberg 추가 커밋으로 붙인다, root ADR-0559·ADR-0560) 커밋 하나로 silver.onbid_real_estate_item 에
+# 실행의 폴더로 받는다. 발행기의 load-data-go-kr-onbid-silver 가 객체마다 행을 만들고(발행기 안의 DuckDB) 표마다
+# 판의 커밋 하나로 붙인다(Iceberg 추가 커밋, root ADR-0559·ADR-0560·ADR-0631). silver.onbid_real_estate_item 에
 # 내용이 바뀐 회차와(전수가 완전할 때만) 빠진 회차의 삭제 표지를(필지는 원천 코드로 먼저, 못 이으면 물건명의
 # 주소로, root ADR-0288 §1·ADR-0482), silver.onbid_item_bid_result 에 입찰결과 답을,
 # silver.onbid_real_estate_item_photo 에 물건별 사진·감정평가서 해시 색인(root ADR-0290 §7)을, 나머지 표에 바뀐

@@ -104,44 +104,10 @@ pub fn same(columns: &[&str]) -> String {
         .join(" AND ")
 }
 
-/// The query of `columns` of the table's current rows at `head`; a query of no row (over `staged`,
-/// which has the table's columns) when the table has no snapshot yet.
-///
-/// # Errors
-/// Refuses a table that keeps no versions per key; returns a `DuckDB` failure.
-// `{name}` is a placeholder of the SQL text, not a format argument.
-#[allow(clippy::literal_string_with_formatting_args)]
-pub fn current_rows(
-    stage: &DuckDbParquetStage,
-    contract: &LakehouseTableContract,
-    head: Option<i64>,
-    columns: &[&str],
-    staged: &str,
-) -> anyhow::Result<String> {
-    current_rows_within(stage, contract, head, columns, staged, "TRUE")
-}
-
-/// [`current_rows`] of the versions `filter` holds (a predicate over the table's columns, such as
-/// one partition): a load that replaces a part of the table compares with that part alone.
-///
-/// # Errors
-/// Refuses a table that keeps no versions per key; returns a `DuckDB` failure.
-// `{name}` is a placeholder of the SQL text, not a format argument.
-#[allow(clippy::literal_string_with_formatting_args)]
-pub fn current_rows_within(
-    stage: &DuckDbParquetStage,
-    contract: &LakehouseTableContract,
-    head: Option<i64>,
-    columns: &[&str],
-    staged: &str,
-    filter: &str,
-) -> anyhow::Result<String> {
-    let pinned = head.map(|head| at_head(contract, head)).transpose()?;
-    current_rows_of(stage, contract, pinned.as_deref(), columns, staged, filter)
-}
-
-/// [`current_rows_within`] over `table`: the table as the load names it at its pinned head (`None`:
-/// it has no snapshot yet).
+/// The query of `columns` of the current rows of `table` (the table's rows the load compares with: a
+/// pass's relation or the table at a pinned head; `None`: it has no snapshot yet, a query of no row
+/// over `staged`, which has the table's columns) among the versions `filter` holds (a predicate over
+/// the table's columns, such as one part of it).
 ///
 /// # Errors
 /// Refuses a table that keeps no versions per key; returns a `DuckDB` failure.
@@ -173,24 +139,8 @@ pub(crate) fn current_rows_of(
 }
 
 /// Builds `out` from `staged`: the rows whose key is new or whose `compared` columns differ from every
-/// current row of that key at `head`. Returns how many.
-///
-/// # Errors
-/// Refuses a table that keeps no versions per key; returns a `DuckDB` failure.
-pub fn changed(
-    stage: &DuckDbParquetStage,
-    contract: &LakehouseTableContract,
-    head: Option<i64>,
-    staged: &str,
-    out: &str,
-    compared: &[&str],
-) -> anyhow::Result<u64> {
-    let pinned = head.map(|head| at_head(contract, head)).transpose()?;
-    changed_of(stage, contract, pinned.as_deref(), (staged, out), compared)
-}
-
-/// [`changed`] over `table`: the table's rows the load compares with (the table at its pinned head,
-/// or a pass's relation, `silver_load_pass::PassRows::current`; `None`: it has no snapshot yet).
+/// current row of that key in `table` (the table's rows the load compares with: a pass's relation,
+/// `silver_load_pass::PassRows::current`; `None`: it has no snapshot yet). Returns how many.
 ///
 /// # Errors
 /// Refuses a table that keeps no versions per key; returns a `DuckDB` failure.
