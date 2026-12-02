@@ -19,6 +19,7 @@ use serde::Deserialize;
 use sqlx::PgPool;
 use std::sync::Arc;
 use subtle::ConstantTimeEq;
+use ulid::Ulid;
 
 /// 핸들러용 상태 (DB pool + shared secret).
 #[derive(Clone)]
@@ -73,7 +74,7 @@ pub async fn post_auth_event(
     let event: AuthEvent = serde_json::from_value(combined)
         .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid event: {e}")))?;
 
-    let correlation_id = format!("cor_{}", audit::generate_id());
+    let correlation_id = format!("cor_{}", Ulid::new());
 
     audit::write(&state.pool, &event, &correlation_id)
         .await
