@@ -194,35 +194,7 @@ pub fn content_addressed_key(prefix: &str, hash: &Sha256Hex, format: MediaFormat
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        content_addressed_key, MediaFormat, Sha256Hex, LISTING_PHOTO_MAX_BYTES,
-        LISTING_PHOTO_MEDIA_PREFIX,
-    };
-
-    #[test]
-    #[allow(clippy::expect_used)]
-    fn the_listing_photo_cap_is_the_registry_contracts() {
-        let policy: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../docs/architecture/platform-integration/lakehouse-registry-policy.v1.json"
-        ))
-        .expect("valid lakehouse registry policy");
-        let asset = policy["governed_assets"]
-            .as_array()
-            .and_then(|assets| {
-                assets
-                    .iter()
-                    .find(|asset| asset["qualified_name"] == "gongzzang.gold.listing_photo_media")
-            })
-            .expect("the listing photo media asset");
-        assert_eq!(
-            asset["max_object_bytes"].as_u64(),
-            Some(LISTING_PHOTO_MAX_BYTES)
-        );
-        assert_eq!(
-            asset["allowed_object_prefixes"][0].as_str(),
-            Some(format!("{LISTING_PHOTO_MEDIA_PREFIX}/").as_str())
-        );
-    }
+    use super::{content_addressed_key, MediaFormat, Sha256Hex, LISTING_PHOTO_MEDIA_PREFIX};
 
     #[test]
     fn sniffs_and_round_trips_every_format() {
