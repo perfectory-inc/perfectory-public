@@ -1,0 +1,75 @@
+{
+  "$comment": "The Lakekeeper upgrade canary (root ADR-0633, owner 2026-12-02), which replaces the always-on dev rig (config/lakekeeper-dev.contract.json, retired): a GitHub Actions job of main's environment (aws-apply.yml lakekeeper-canary) runs, before every Lakekeeper prod apply whose plan is not empty, the pinned catalog, OpenFGA and PostgreSQL with a mock OIDC issuer as containers on the runner, our reconciler from the release's code-location image and the dev probes (infra/aws-lakekeeper/probes), against a warehouse under a prefix of the dev bucket of its own run; everything is made and removed by the job (scripts/ci/lakekeeper-canary.py). Nothing of it stands between runs and nothing of it costs between runs.",
+  "schema_version": "foundation-platform.lakekeeper_canary.v1",
+  "images": {
+    "postgres": "postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
+    "authz": "ghcr.io/openfga/openfga:v1.14.2@sha256:38857bdc425316ebe6dabd1cde52e05c48e6e8bff781713b7c36da8d5ed68205",
+    "catalog": "quay.io/lakekeeper/catalog:v0.15.1@sha256:22dcb6044c106a962c242b70051bd226bd50c9134c763121d8713c37fe9a70ec",
+    "issuer": "ghcr.io/navikt/mock-oauth2-server:7.0.2@sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202",
+    "probe": "public.ecr.aws/docker/library/python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604",
+    "reason": "The stack's own pins (infra/aws-lakekeeper: catalog.tf, authz.tf, probes.tf; the platform's postgres:17-alpine), so the canary runs what prod would run; the issuer is navikt/mock-oauth2-server, the open-source mock OIDC server (coordinator 2026-12-02, G1). Every reference is the version contract's (scripts/guard/container-images-match-the-contract.sh)."
+  },
+  "identity": {
+    "issuer_id": "canary",
+    "scope": "lakekeeper-canary/catalog",
+    "other_scope": "lakekeeper-canary/other",
+    "operator": "bootstrap",
+    "principals": {
+      "bootstrap": { "declared": true },
+      "lane-a": { "declared": true },
+      "lane-b": { "declared": true },
+      "outsider": { "declared": false }
+    },
+    "token_minutes": 60,
+    "reason": "The dev rig's principals (Cognito app clients there), as clients of the mock issuer: a client-credentials token whose claims are Cognito's shape, sub and client_id the client, token_use access and scope the scope asked for, which is what Lakekeeper admits (catalog.tf: the catalog scope, token_use=access, the client_id of a declared principal). outsider is a valid token of the same issuer that is not declared. The mock issues any scope to any client; Cognito's refusal of a scope a client lacks is Cognito's, not Lakekeeper's, and no canary step reads it (T5 and T6 read Lakekeeper's answers). Client secrets are made per run and only the log scan (T22) reads them."
+  },
+  "catalog": {
+    "port": 8181,
+    "read_pool_connections": 2,
+    "write_pool_connections": 2,
+    "reason": "Prod's pools (config/lakekeeper-prod.contract.json catalog), never a write pool of 1, which deadlocks warehouse creation."
+  },
+  "authz": {
+    "grpc_port": 8081,
+    "max_open_connections": 16,
+    "max_idle_connections": 16,
+    "min_open_connections": 16,
+    "reason": "Prod's OpenFGA pool (config/lakekeeper-prod.contract.json authz): 16 opened at start and kept."
+  },
+  "warehouse": {
+    "bucket": "foundation-platform-lakehouse-dev",
+    "region": "apac",
+    "key_prefix": "canary/<run>/tables",
+    "layout": { "type": "full-hierarchy", "namespace": "{name}", "tabular": "{name}" },
+    "delete_profile": { "type": "soft", "expiration-seconds": 600 },
+    "namespaces": ["silver", "gold"],
+    "reason": "The dev rig's warehouse (the dev bucket, never a prod bucket; prod's layout and delete profile), under a prefix of its own run (<run> is the GitHub run id and attempt): two runs never share a file, and the job removes the run's prefix at its end with the run's R2 credential (ci.canary, infra/aws-ci canary.tf). Lakekeeper refuses a table location outside the warehouse's prefix (T4)."
+  },
+  "reconciler": {
+    "drift": "report",
+    "tables": [],
+    "lanes": {},
+    "reason": "The reconciler makes the warehouse, the namespaces and the operator, as on prod; it reports drift and does not fail on it, because the probes make smoke tables and grants of their own."
+  },
+  "upgrade_canary": {
+    "steps": [
+      {"test": "T1", "run": ["bootstrap", "health"]},
+      {"test": "T3", "run": ["bootstrap", "lake-setup"]},
+      {"test": "T4", "run": ["bootstrap", "lake-escape-create"]},
+      {"test": "T4", "run": ["lane-a", "lake-escape-create"]},
+      {"test": "T5", "run": ["lane-a", "lake-scope"]},
+      {"test": "T6", "run": ["lane-a", "identity"]},
+      {"test": "T6", "run": ["outsider", "identity"]},
+      {"test": "T7", "run": ["lane-a", "authz-denied"]},
+      {"test": "T8", "run": ["bootstrap", "lake-vended-keys"]},
+      {"test": "T8", "run": ["rust", "check-lakehouse-catalog-writes"]},
+      {"test": "T9", "run": ["lane-a", "lake-duckdb"]},
+      {"test": "T13", "run": ["lane-a", "lake-mints", "100", "10"]},
+      {"test": "T31", "run": ["lane-a", "lake-privileges"], "known_failure": "write also allows schema and property changes (upstream: write = data, schema, partition, sort, properties, branches, tags, history). Table shape is held by the reconciler's drift check in fail mode instead (decision 1, root ADR-0624); a pass here means upstream narrowed write, and the decision is looked at again."},
+      {"test": "T33", "run": ["lane-a", "lake-history", "101"]},
+      {"test": "T36", "run": ["lane-a", "lake-escape"], "known_failure": "a commit pointing at another table's files is accepted until the first release that holds lakekeeper#2217 (closed 2026-11-26, after v0.15.1). A pass here means that release is in: pin it in tools/technology-versions.contract.json and drop this entry (decision 3, root ADR-0624)."},
+      {"test": "T22", "run": ["logscan", "60"]}
+    ],
+    "reason": "The dev rig's canary, unchanged (canary.sh): each step is one probe run as one principal; rust is the release's publisher (check-lakehouse-catalog-writes), logscan scans the run's container logs for any credential the run made (probes/log-scan.sh). A known_failure is expected to fail and is strict: when it passes, the canary fails too, so the pin, the decision and this list move together."
+  }
+}

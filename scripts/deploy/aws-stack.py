@@ -2,6 +2,7 @@
 """Plan or apply one AWS stack of the platform account, the one way CI and the laptop both do (root ADR-0627).
 
     aws-stack.py plan  <stack> [--commit <sha>|newest] [--no-lock] [--summary <file.md>] [--require-no-changes]
+                       [--github-output]
     aws-stack.py apply <stack> [--commit <sha>|newest] [--runtime-commit <sha>] [--summary <file.md>]
     aws-stack.py newest [--ref <ref>]
     aws-stack.py pull-request [--ref <ref>]
@@ -20,6 +21,14 @@ end. In GitHub Actions each value read back is masked before anything else runs.
 
 `--no-lock` (a pull request's plan): the plan role reads the state and writes nothing, not even the lock.
 `--require-no-changes`: exit 3 when the plan is not empty (CI's check of the stack only SSO applies).
+`--github-output`: write `changes=true|false` to GITHUB_OUTPUT (the Lakekeeper canary runs only before a prod change,
+root ADR-0633).
+A stack the contract names `retired` (root ADR-0633): its apply runs the stack's drop task when it has one, takes the
+resources it `keep`s out of its state (another stack adopts them), plans the destroy of the rest and applies it; once
+its state is empty there is nothing to do. Its plan is the destroy's plan.
+A stack with `snapshot_before_apply` (Lakekeeper prod): a plan that is not empty is applied only after a manual RDS
+snapshot of the environment's own database instance has become available, and the snapshots this step made that are
+older than `retention_days` are deleted (root ADR-0633), so a bad migration rolls back from the snapshot.
 `newest`: the newest first-parent commit of <ref> whose release published its AWS image record.
 `pull-request` (the aws-plan workflow): on a pull request, plan every stack of `ci.stacks` without the lock, with
 the newest release's images, and keep one comment on the pull request with the plans' names; on any other event
@@ -34,6 +43,7 @@ version contract's (on PATH, or TOFU). `gh` must be able to read attestations (G
 from __future__ import annotations
 
 import argparse
+import datetime
 import importlib.util
 import json
 import os
@@ -51,6 +61,11 @@ RELEASE_IMAGES = ROOT / "scripts" / "deploy" / "aws-release-images.py"
 SEARCH_DEPTH = 100
 # The release variables aws-release-images.py writes; code_location_image is a Lakekeeper stack's name for one.
 RELEASE_VARIABLES = {"dagster_image", "dagster_service_image", "runtime_image"}
+# The one-off task runner the stacks share (infra/aws/pre-deploy.sh), and the SQL a retired Lakekeeper stack's drop
+# task runs on the database instance it shared (root ADR-0633).
+ONE_OFF = PLATFORM / "infra" / "aws" / "pre-deploy.sh"
+# A manual snapshot this script made before an apply: <instance>-pre-apply-<commit 12>-<UTC yyyymmddhhmm>.
+SNAPSHOT_MARK = "-pre-apply-"
 
 
 def contract() -> dict:
@@ -267,8 +282,19 @@ def run(arguments: argparse.Namespace) -> int:
                     f"-var-file={inputs}", stdout=log) != 0:
                 raise fail(f"tofu init of {arguments.stack} failed (its errors are above)")
         lock = [] if not arguments.no_lock else ["-lock=false"]
+        retired = stack.get("retired")
+        if retired and arguments.command == "apply":
+            if not in_state(stack_dir, env):
+                print(f"aws-stack: {arguments.stack} is retired and its state is empty: nothing to apply", flush=True)
+                return 0
+            if retired.get("drop_task"):
+                drop(c, stack, stack_dir, env, retired["drop_task"])
+            kept = [address for address in retired.get("keep", []) if address in in_state(stack_dir, env)]
+            if kept and tofu(stack_dir, env, "state", "rm", "-no-color", *kept) != 0:
+                raise fail(f"could not take {', '.join(kept)} out of {arguments.stack}'s state")
+        destroy = ["-destroy"] if retired else []
         with (work / "plan.log").open("w", encoding="utf-8") as log:
-            planned = tofu(stack_dir, env, "plan", "-no-color", "-input=false", "-detailed-exitcode", *lock,
+            planned = tofu(stack_dir, env, "plan", "-no-color", "-input=false", "-detailed-exitcode", *destroy, *lock,
                            f"-var-file={inputs}", f"-out={plan_file}", stdout=log)
         if planned not in (0, 2):
             raise fail(f"tofu plan of {arguments.stack} failed (its errors are above)")
@@ -283,6 +309,9 @@ def run(arguments: argparse.Namespace) -> int:
         if arguments.summary:
             with open(arguments.summary, "a", encoding="utf-8") as handle:
                 handle.write(summary + "\n")
+        if arguments.github_output:
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+                handle.write(f"changes={'true' if planned == 2 else 'false'}\n")
         if arguments.command == "plan":
             if arguments.require_no_changes and planned == 2:
                 print(f"FAIL aws-stack: {arguments.stack} has changes that only an SSO apply makes (docs/runbooks/aws-platform.md)", file=sys.stderr)
@@ -291,6 +320,8 @@ def run(arguments: argparse.Namespace) -> int:
         if planned == 0:
             print(f"aws-stack: {arguments.stack} has nothing to apply", flush=True)
             return 0
+        if stack.get("snapshot_before_apply"):
+            snapshot(c, stack, commit)
         return apply(stack_dir, env, plan_file, work, arguments.stack)
     finally:
         for path in (inputs, plan_file, work / "release.tfvars.json"):
@@ -313,6 +344,84 @@ def apply(stack_dir: pathlib.Path, env: dict, plan_file: pathlib.Path, work: pat
         raise fail(f"tofu apply of {name} failed (its errors are above)")
     print(f"aws-stack: {name} applied", flush=True)
     return 0
+
+
+# --- a retired stack and the snapshot before an apply (root ADR-0633) -------------------------------------
+
+
+def in_state(stack_dir: pathlib.Path, env: dict) -> list[str]:
+    """The resource addresses of the stack's state (empty once it is destroyed)."""
+    listed = subprocess.run([tofu_binary(), "state", "list"], cwd=stack_dir, env=env, capture_output=True, text=True,
+                            encoding="utf-8", check=False)
+    if listed.returncode != 0:
+        raise fail("tofu state list failed")
+    return listed.stdout.split()
+
+
+def lakekeeper_environment(stack: dict) -> dict:
+    return json.loads((PLATFORM / "config" / f"lakekeeper-{stack['environment']}.contract.json").read_text(encoding="utf-8"))
+
+
+def drop_overrides(container: str, sql: str) -> str:
+    """ECS RunTask overrides: the bootstrap container runs `sql` (from its environment, never a command line) instead
+    of its bootstrap; the logins, database names and the master password are the definition's own."""
+    return json.dumps({"containerOverrides": [{
+        "name": container,
+        "command": ["printf '%s' \"$DROP_SQL\" | psql --no-psqlrc --file -"],
+        "environment": [{"name": "DROP_SQL", "value": sql}],
+    }]})
+
+
+def drop(c: dict, stack: dict, stack_dir: pathlib.Path, env: dict, task: dict) -> None:
+    """Run the retired stack's drop task: its bootstrap task definition with the drop SQL (the databases and logins it
+    made on an instance it shared, which no destroy of its own resources removes). Idempotent."""
+    name = lakekeeper_environment(stack)["name"]
+    subnets = subprocess.run([tofu_binary(), "output", "-raw", "subnets"], cwd=stack_dir, env=env, capture_output=True,
+                             text=True, encoding="utf-8", check=False).stdout.strip()
+    group = aws("ec2", "describe-security-groups", "--region", c["region"], "--filters",
+                f"Name=group-name,Values={name}-{task['security_group']}", "--query", "SecurityGroups[0].GroupId",
+                "--output", "text").strip()
+    if not subnets or group in ("", "None"):
+        raise fail(f"the drop task of {name} has no subnets or no security group {name}-{task['security_group']}")
+    sql = (PLATFORM / task["sql"]).read_text(encoding="utf-8")
+    result = subprocess.run(["bash", str(ONE_OFF)], env=dict(env, REGION=c["region"], CLUSTER=name, SUBNETS=subnets,
+                            SECURITY_GROUP=group, TASK_DEFINITION=f"{name}-{task['definition']}",
+                            WAIT_MINUTES=str(c["database"]["one_off_wait_minutes"]),
+                            OVERRIDES=drop_overrides(task["container"], sql)), check=False)
+    if result.returncode != 0:
+        raise fail(f"the drop task of {name} failed")
+
+
+def snapshot_name(instance: str, commit: str, now: datetime.datetime) -> str:
+    return f"{instance}{SNAPSHOT_MARK}{commit[:12]}-{now.strftime('%Y%m%d%H%M')}"
+
+
+def expired(snapshots: list[dict], instance: str, now: datetime.datetime, retention_days: int, made: str) -> list[str]:
+    """The snapshots this step made for `instance` (by name) that are older than the retention, never `made`."""
+    limit = now - datetime.timedelta(days=retention_days)
+    return sorted(each["DBSnapshotIdentifier"] for each in snapshots
+                  if each["DBSnapshotIdentifier"].startswith(f"{instance}{SNAPSHOT_MARK}")
+                  and each["DBSnapshotIdentifier"] != made
+                  and datetime.datetime.fromisoformat(each["SnapshotCreateTime"]) < limit)
+
+
+def snapshot(c: dict, stack: dict, commit: str | None) -> None:
+    """A manual snapshot of the environment's own database instance, available before the apply goes on; then the
+    old ones this step made go."""
+    instance = lakekeeper_environment(stack)["databases"]["instance"]["identifier"]
+    now = datetime.datetime.now(datetime.timezone.utc)
+    made = snapshot_name(instance, commit or "laptop", now)
+    region = ["--region", c["region"]]
+    aws("rds", "create-db-snapshot", *region, "--db-instance-identifier", instance, "--db-snapshot-identifier", made,
+        "--tags", f"Key=perfectory-platform/pre-apply,Value={commit or 'laptop'}")
+    aws("rds", "wait", "db-snapshot-available", *region, "--db-snapshot-identifier", made)
+    print(f"aws-stack: snapshot {made} of {instance} is available", flush=True)
+    listed = json.loads(aws("rds", "describe-db-snapshots", *region, "--db-instance-identifier", instance,
+                            "--snapshot-type", "manual", "--query", "DBSnapshots[].{DBSnapshotIdentifier: DBSnapshotIdentifier, SnapshotCreateTime: SnapshotCreateTime}",
+                            "--output", "json"))
+    for old in expired(listed, instance, now, stack["snapshot_before_apply"]["retention_days"], made):
+        aws("rds", "delete-db-snapshot", *region, "--db-snapshot-identifier", old)
+        print(f"aws-stack: deleted snapshot {old}, older than the retention", flush=True)
 
 
 # --- the pull request and the alarm -----------------------------------------------------------------------
@@ -442,6 +551,7 @@ def main(argv: list[str] | None = None) -> int:
         each.add_argument("--summary", help="append the plan's names to this Markdown file")
         each.add_argument("--no-lock", action="store_true", help="plan without taking the state's lock (read-only)")
         each.add_argument("--require-no-changes", action="store_true", help="exit 3 when the plan is not empty")
+        each.add_argument("--github-output", action="store_true", help="write changes=true|false to GITHUB_OUTPUT")
     latest = sub.add_parser("newest")
     latest.add_argument("--ref", default="origin/main")
     pr = sub.add_parser("pull-request")
