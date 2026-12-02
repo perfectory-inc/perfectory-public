@@ -51,6 +51,59 @@
         "changes_within_hours": 1104,
         "basis": "the VWorld parcel edition is released monthly (expected_cadence monthly, 1080 h) plus one daily turn."
       }
+    },
+    {
+      "id": "parcel_boundaries_silver",
+      "dagster_group": "silver",
+      "scope": "new-objects",
+      "interruptible": true,
+      "commits": "as_it_goes",
+      "description": "Silver load of the cadastral parcel boundaries (root ADR-0148, ADR-0631; the publisher's run-parcel-boundaries-silver, DuckDB inside the publisher and its own Iceberg append, root ADR-0559): the editions of vworld-parcel-source-objects.json with the accepted ones the edition collector wrote, each 시도 of an edition the table has no row of read from its collected ZIPs at the contract's load_granularity (ranged reads through the cadastral converter, four at a time), checked by the gates of the hand-run Spark step vworld_parcel_boundaries_handoff_to_silver.py (PNU, codes from the PNU, SRID 4326, polygonal WKB, bounding box, checksum, one current row a PNU) and committed once a 시도 (root ADR-0631). The table's rows, not its commit records, say what is owed: the 202606 rows record their objects under short names (root ADR-0068). It replaces the hand-run step of runbook vworld-parcel-editions.md §4 and runs as its AWS lane (root ADR-0635).",
+      "systemd_service": "foundation-parcel-boundaries-silver-load.service",
+      "systemd_timer": null,
+      "state_paths": [
+        "/var/lib/foundation-platform/parcel-boundaries-silver"
+      ],
+      "schedule": "50 5 * * *",
+      "started_by": "inputs",
+      "stop_grace_minutes": 5,
+      "wait_limit_minutes": 0,
+      "time_limit_minutes": 240,
+      "memory_max": "16G",
+      "memory_measured": "no run yet (new 2026-12-02, W122 P5); sized as the DuckDB Silver refresh lanes (16G): the stage holds one 시도 of one edition (about six million parcels at most, about 2.4 GB staged, computed from the 202606 edition's 39,861,511 rows in 7.5 GB) and up to four converted ZIPs in memory; systemd logs the peak of every run under this cap",
+      "disk_max": "20G",
+      "disk_measured": "not measured: computed bound for one 시도 of one edition in the stage database (about 2.4 GB of rows at most, computed from the 202606 edition's 39,861,511 rows in 7.5 GB), sorted once for the commit with the spill beside it, and the pass's staged files. The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
+      "per_run_cap": {
+        "unit": "run",
+        "limits": [],
+        "deadline": null,
+        "measured_run_seconds": null,
+        "first_run": {
+          "estimate_seconds": 5400,
+          "estimated_from": "computed, not measured: the host export converted 255 ZIPs in 38 minutes eight at a time (2026-08-31, runbook vworld-parcel-editions.md §4), about 1.2 minutes a ZIP a worker; four at a time that is about 77 minutes an edition, plus the 17 commits"
+        },
+        "unmeasured_reason": "Runs only as its AWS lane (root ADR-0635), with no time number of its own (root ADR-0623 §3); its runs are measured there (the run's usage line, collect_lane)."
+      },
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when the edition collector accepts an edition, about once a month; that it is not behind its inputs is the asset reconciler's lag (root ADR-0333)."
+      },
+      "pool": "duckdb",
+      "memory_claim": {
+        "units": [
+          "foundation-parcel-boundaries-silver-load.service"
+        ]
+      },
+      "priority_weight": 10,
+      "retries": 0,
+      "pipeline_graph_edges": [
+        "source-vworld-dataset-to-silver-parcel-boundaries"
+      ],
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
+      "started_once_after_deploy": null,
+      "disabled_reason": "Runs as its AWS lane once root PR-B wires it (root ADR-0635): silver.parcel_boundaries moves to the Lakekeeper catalog there, and host_scope collection runs no Silver job here. Until then the hand-run Spark step of runbook vworld-parcel-editions.md §4 stays the operator's path."
     }
   ],
   "assets": [
@@ -80,6 +133,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
+        "run-parcel-boundaries-silver",
         "export-vworld-cadastral-shapefile-silver-handoff",
         "export-vworld-cadastral-silver-handoff-shard",
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/vworld_parcel_boundaries_handoff_to_silver.py"

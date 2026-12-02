@@ -136,6 +136,10 @@ HELD_OFF = {
     # 2026-11-24: its national join never finished (tile-join's time bound, six runs from 11-19) and its
     # failing runs held the one spark slot 33.8 of 44 h; back on once root ADR-0613's release is live.
     "parcel_tile_bake": "off until the publisher's own partition merge (root ADR-0613) is live",
+    # 2026-12-02 (W122 P5): the publisher's load of the accepted parcel editions; root PR-B wires its AWS lane
+    # (root ADR-0635), which makes it on_aws and ends this line. Until then the hand-run Spark step of runbook
+    # vworld-parcel-editions.md §4 loads the table.
+    "parcel_boundaries_silver": "its AWS lane comes with root PR-B (root ADR-0635); the hand-run step loads until then",
 }
 
 
