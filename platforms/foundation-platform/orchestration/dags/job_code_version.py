@@ -303,12 +303,41 @@ def files(job: dict, platform: pathlib.Path = PLATFORM) -> list[str]:
     return sorted(seen)
 
 
-def version(job: dict, platform: pathlib.Path = PLATFORM) -> str:
-    """`job`'s code version: SHA-256 over each reached file's path and the SHA-256 of its bytes."""
+def _version_of(relatives: list[str], platform: pathlib.Path) -> str:
     digest = hashlib.sha256()
-    for relative in files(job, platform):
+    for relative in relatives:
         digest.update(f"{relative}\0{_digest(platform, relative)}\n".encode())
     return digest.hexdigest()
+
+
+def version(job: dict, platform: pathlib.Path = PLATFORM) -> str:
+    """`job`'s code version: SHA-256 over each reached file's path and the SHA-256 of its bytes."""
+    return _version_of(files(job, platform), platform)
+
+
+def lane_version(platform_files: list[str], platform: pathlib.Path = PLATFORM) -> str | None:
+    """An AWS lane's code version (root ADR-0635, coordinator 2026-12-03): the digest, as a job's, of its
+    `platform_files` (config/aws-platform.contract.json) and the modules beside them they import, so a release that
+    changes only those (the pairing rules, or a module of theirs) is a new version, and Dagster's
+    code_version_changed() starts the lane's load. Imports only, not the names a job's version follows: the pairing
+    rules name the platform contract, the job list and the compose file, which change on nearly every release and
+    would start the load on each; the lane's image carries the binary, which changes likewise. None for a lane that
+    runs no release file."""
+    if not platform_files:
+        return None
+    seen, todo = set(), sorted(platform_files)
+    while todo:
+        source = todo.pop()
+        if source in seen:
+            continue
+        seen.add(source)
+        if source.endswith(".py"):
+            try:
+                text = (platform / source).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            todo.extend(sorted(_imported(platform, source, text) - seen))
+    return _version_of(sorted(seen), platform)
 
 
 def job_of(job_id: str, jobs_path: pathlib.Path = JOBS) -> dict:

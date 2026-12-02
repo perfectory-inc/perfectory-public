@@ -81,23 +81,32 @@ INPUTS_CHANGED = AutomationCondition.any_deps_match(AutomationCondition.data_ver
     "any_deps_changed")
 
 
+# What else starts a load: its own logic changed (coordinator 2026-12-03, root ADR-0635). A lane's code version is the
+# digest of the release files it runs (collect_lane.code_version: platform_files and their imports), so a release that
+# changes only the pairing rules re-pairs, as the host did when the rules' digest changed, and no other release does.
+# Dagster's standard "logic changed, recompute" (docs: declarative automation, code_version_changed()).
+LOGIC_CHANGED = (INPUTS_CHANGED | AutomationCondition.code_version_changed()).with_label("inputs_or_code_changed")
+
+
 def start_condition(lane):
     """Every lane's one condition: eager() (ADR-0623 §1-2) without its wait for missing inputs, since a collector that
     has not run yet must not stop the load of the others' objects; a new or missing asset starts on its own (HANDLED).
-    A load's trigger is its inputs' data version change (INPUTS_CHANGED). A collector's trigger is its source's beat
-    instead: at the beat, kept until it is handled, only when no run of the lane is in progress."""
+    A load's trigger is its inputs' data version change or its own code version change (LOGIC_CHANGED). A collector's
+    trigger is its source's beat instead: at the beat, kept until it is handled, only when no run of the lane is in
+    progress; its code version starts nothing, since each source is collected once a day (owner 2026-11-26)."""
     if collect_lane.started_by_inputs(lane):
-        return inputs_changed()
+        return inputs_changed(LOGIC_CHANGED)
     condition = AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
     cron, timezone = collect_lane.beat(lane)
     return condition.replace("any_deps_updated", AutomationCondition.cron_tick_passed(cron, cron_timezone=timezone)
                              ).with_label("beat")
 
 
-def inputs_changed():
-    """A load's condition (start_condition), and the outbox relay's (outbox.py)."""
+def inputs_changed(trigger=INPUTS_CHANGED):
+    """A load's condition (start_condition: its inputs' or its own code's change, LOGIC_CHANGED), and the outbox
+    relay's (outbox.py: its inputs' change)."""
     return (AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
-            .replace("any_deps_updated", INPUTS_CHANGED).with_label("inputs_changed"))
+            .replace("any_deps_updated", trigger).with_label("inputs_changed"))
 
 
 def asset_key(job_id):
@@ -210,6 +219,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                  specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps,
                                   description=collect_lane.description(job_id, lane, job_list),
                                   kinds={"iceberg"} if load else {"bronze"}, automation_condition=start_condition(lane),
+                                  code_version=collect_lane.code_version(lane),
                                   metadata={"handover": lane["handover"], "command": lane["command"]})
                         for each in keys],
                  check_specs=[AssetCheckSpec(READY, asset=key, description=(
