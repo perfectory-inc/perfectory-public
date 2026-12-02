@@ -42,6 +42,7 @@
       "pool": "default_pool",
       "retries": 0,
       "pipeline_graph_edges": [
+        "vworld-parcel-edition-collection-to-source-vworld-dataset",
         "source-vworld-dataset-to-silver-parcel-boundaries"
       ],
       "enabled": false,
@@ -55,6 +56,18 @@
     }
   ],
   "assets": [
+    {
+      "id": "vworld-parcel-edition-collection",
+      "type": "serving_surface",
+      "title": "브이월드 연속지적도 판 확인",
+      "description": "연속지적도(필지)의 새 판을 날마다 확인한다(root ADR-0148). 판의 기준 달이 계약과 받아들인 판에 없으면 그 판의 파일을 Bronze(vworldkr__parcel)에 받고 ZIP 목록을 재어 계약의 규칙으로 판을 받아들인다(control/parcel-editions/accepted/, 끌어오기 요청 없음). 매일 훑기가 받지 않는 데이터셋이라 제 작업 vworld_parcel_edition 이 받는다. Silver 는 쓰지 않는다: 그 판을 읽는 적재가 쓴다(W101c 2026-12-02).",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/infra/lakehouse/contracts/vworld-parcel-source-objects.json"
+      ],
+      "surface_kind": "scheduler"
+    },
     {
       "id": "silver-parcel-boundaries",
       "type": "silver_table",
@@ -75,6 +88,18 @@
     }
   ],
   "dependencies": [
+    {
+      "from": "vworld-parcel-edition-collection",
+      "to": "source-vworld-dataset",
+      "relation": "schedules",
+      "status": "implemented",
+      "via": [
+        "collect-vworld-parcel-edition"
+      ],
+      "source_slugs": [
+        "vworldkr__parcel"
+      ]
+    },
     {
       "from": "source-vworld-dataset",
       "to": "silver-parcel-boundaries",

@@ -907,16 +907,55 @@ def written_on_aws(jobs, graph):
             for edge in job["pipeline_graph_edges"] if edge in edges}
 
 
+def bronze_slugs(job, edges, node_id, end):
+    """The Bronze source slugs `job`'s edges name where they meet node `node_id` at `end` ("to": what it lands into a
+    source group, "from": what it reads from one), as their `source_slugs`; None when one of them names none or none
+    of its edges is there: then it may be any of the group's (W101c 2026-12-02)."""
+    found, there = set(), False
+    for edge_id in job.get("pipeline_graph_edges", []):
+        edge = edges.get(edge_id)
+        if edge is None or edge[end] != node_id:
+            continue
+        there = True
+        if not edge.get("source_slugs"):
+            return None
+        found.update(edge["source_slugs"])
+    return found if there else None
+
+
+def feeds_through(producer, reader, edges, kinds, shared):
+    """Whether `producer` writes what `reader` reads at one of the `shared` nodes: any node but a source group, or a
+    source group where the Bronze slugs the two name meet (a collector that lands only the parcel edition does not
+    feed a load of the group's other files; W121 and W101c 2026-12-02). An edge that names no slugs meets any."""
+    for node_id in shared:
+        if kinds.get(node_id) != "source_group":
+            return True
+        landed, read = bronze_slugs(producer, edges, node_id, "to"), bronze_slugs(reader, edges, node_id, "from")
+        if landed is None or read is None or landed & read:
+            return True
+    return False
+
+
 def producers(jobs, graph):
     """Job id -> the other jobs that write one of its inputs, in job-list order.
 
     This is the whole dependency graph between jobs: it is read from the edges each job carries
-    out, so it cannot disagree with the lineage the runs report (root ADR-0171 §1).
+    out, so it cannot disagree with the lineage the runs report (root ADR-0171 §1). At a source
+    group, a collector feeds a load only where the Bronze slugs their edges name meet (feeds_through).
     """
     found = datasets(jobs, graph)
+    nodes = job_nodes(jobs, graph)
+    edges = {edge["id"]: edge for edge in graph["edges"]}
+    kinds = {node["id"]: node["type"] for node in graph["nodes"]}
+
+    def writes_for(other, job):
+        if not set(found[other["id"]][1]) & set(found[job["id"]][0]):
+            return False
+        shared = set(nodes[other["id"]][1]) & set(nodes[job["id"]][0])
+        return not shared or feeds_through(other, job, edges, kinds, shared)
+
     return {
-        job["id"]: [other["id"] for other in jobs["jobs"]
-                    if other["id"] != job["id"] and set(found[other["id"]][1]) & set(found[job["id"]][0])]
+        job["id"]: [other["id"] for other in jobs["jobs"] if other["id"] != job["id"] and writes_for(other, job)]
         for job in jobs["jobs"]
     }
 

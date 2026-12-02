@@ -290,6 +290,12 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
             allowed = {e["bronze"]["source_slug"] for e in endpoints if e["group"] == source["endpoint_catalog_group"]}
             if not isinstance(selected, list) or not selected or not set(selected) <= allowed:
                 problems.append(f"edge source selector: {edge['id']}")
+        elif target["type"] == "source_group" and edge.get("relation") == "schedules" and selected is not None:
+            # The Bronze a collector lands into its group, when it lands only some of it (W101c 2026-12-02): a load of
+            # the group is fed by it only where the slugs meet (job_specs.producers, collect_lane.producers).
+            allowed = {e["bronze"]["source_slug"] for e in endpoints if e["group"] == target["endpoint_catalog_group"]}
+            if not isinstance(selected, list) or not selected or not set(selected) <= allowed:
+                problems.append(f"edge source selector: {edge['id']}")
         elif selected is not None:
             problems.append(f"endpoint selector outside source data edge: {edge['id']}")
         if edge.get("status") == "implemented" and any(by_id[edge[key]]["status"] in {"contract_only", "collected_only"}

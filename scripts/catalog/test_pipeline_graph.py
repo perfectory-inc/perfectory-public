@@ -81,6 +81,9 @@ def main() -> None:
             ("parcel source Gold without the bridge", "does not read gold.place_id_bridge: gold.parcel_court_auction",
              drop_place_id_bridge_edge),
             ("wrong source selector", "edge source selector", lambda g: next(e for e in g["edges"] if "source_slugs" in e).update(source_slugs=["nonexistent-source"])),
+            # W101c 2026-12-02: a collector that lands only some of its group's Bronze names it, from that group.
+            ("wrong scheduler selector", "edge source selector", lambda g: next(e for e in g["edges"] if e["relation"] == "schedules" and "source_slugs" in e).update(source_slugs=["nonexistent-source"])),
+            ("selector on a non-source edge", "endpoint selector outside", lambda g: next(e for e in g["edges"] if e["relation"] == "serves").update(source_slugs=["vworldkr__parcel"])),
             ("(a) extra source group", "source groups", lambda g: next(n for n in g["nodes"] if n["type"] == "source_group").update(endpoint_catalog_group="nonexistent-group")),
             ("(a) duplicate source group", "source groups", lambda g: g["nodes"].append({**next(n for n in g["nodes"] if n["type"] == "source_group"), "id": "extra-group"})),
             ("(b) extra lakehouse table", "lakehouse tables", lambda g: next(n for n in g["nodes"] if n["type"] == "silver_table").update(table_name="silver.nonexistent_table")),
