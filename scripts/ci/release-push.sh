@@ -13,6 +13,13 @@
 # provenance attestation signed, as <commit>-<image>. Last, the manifest and its bundle go up as
 # one small image tagged release-<commit>: a release is visible only once everything it names is
 # there. A release-<commit> already there with another manifest is never replaced; the run fails.
+#
+# Each push's own answer is the first check: skopeo writes the digest of the manifest it put
+# (--digestfile), which must be the signed one. Then the registry is read back by that digest, not by
+# the tag: GHCR answers a read of something just pushed with "manifest unknown" for a while (eventual
+# consistency; 2026-12-02 run 46795321286 failed the 9ceef878 release on a tag it had pushed a second
+# before, and the tag was there minutes later). The read is retried after each of
+# RELEASE_PUSH_READ_DELAYS (seconds, about a minute in all); still unreadable after the last, the run fails.
 set -euo pipefail
 
 release="${1:?usage: release-push.sh <release-dir> <owner>}"
@@ -30,16 +37,34 @@ commit="$(json 'print(m["source_commit"])')"
 
 printf '%s' "$GITHUB_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io >/dev/null
 
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+read -r -a delays <<<"${RELEASE_PUSH_READ_DELAYS:-1 2 4 8 16 32}"
+
+# The raw manifest the registry serves at <ref> hashes to <digest>; retried after each delay while GHCR
+# catches up with a push.
+readable() {
+  local ref="$1" digest="$2" delay stored
+  for delay in 0 "${delays[@]}"; do
+    sleep "$delay"
+    stored="$(skopeo inspect --raw "docker://$ref" 2>/dev/null | sha256sum | cut -d' ' -f1)" || continue
+    [ "sha256:$stored" = "$digest" ] && return 0
+  done
+  return 1
+}
+
 while read -r name digest; do
-  skopeo copy --quiet --retry-times 3 --preserve-digests "oci:$release:$name" "docker://$repository:$commit-$name"
-  stored="sha256:$(skopeo inspect --raw "docker://$repository:$commit-$name" | sha256sum | cut -d' ' -f1)"
-  [ "$stored" = "$digest" ] || { echo "FAIL release-push: $name is $stored in the registry, not $digest" >&2; exit 1; }
+  skopeo copy --quiet --retry-times 3 --preserve-digests --digestfile "$work/pushed" "oci:$release:$name" "docker://$repository:$commit-$name"
+  pushed="$(tr -d '\r\n' <"$work/pushed")"
+  [ "$pushed" = "$digest" ] || { echo "FAIL release-push: $name went up as $pushed, not $digest" >&2; exit 1; }
+  readable "$repository@$digest" "$digest" || {
+    echo "FAIL release-push: $name ($digest) is not readable from the registry after ${#delays[@]} retries" >&2
+    exit 1
+  }
   echo "release-push: $repository@$digest ($name)"
 done < <(json 'print("\n".join(n + " " + i["oci_manifest"] for n, i in m["images"].items()))')
 
 tag="$repository:release-$commit"
-work="$(mktemp -d)"
-trap 'rm -rf -- "$work"' EXIT
 if skopeo inspect --raw "docker://$tag" >/dev/null 2>&1; then
   mkdir "$work/existing"
   skopeo copy --quiet "docker://$tag" "dir:$work/existing"
