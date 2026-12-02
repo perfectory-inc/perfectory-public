@@ -76,7 +76,10 @@ fn provider(names: &[&str], ingested: Option<Value>) -> FakeProvider {
     }
 }
 
-const FILES: [&str; 2] = ["ABPD_UNQ_NO_CHG_HIST_99.zip", "ABPD_UNQ_NO_CHG_HIST.xlsx"];
+const FILES: [&str; 2] = [
+    "ABPD_UNQ_NO_CHG_HIST_SYNTHETIC.zip",
+    "ABPD_UNQ_NO_CHG_HIST.xlsx",
+];
 
 #[test]
 fn the_catalog_is_cut_to_the_dataset_and_a_missing_one_is_refused() -> anyhow::Result<()> {
@@ -109,7 +112,7 @@ fn the_summary_is_the_contract_s_expected_listing() -> anyhow::Result<()> {
 fn a_listed_file_the_contract_has_not_read_refuses_the_run() -> anyhow::Result<()> {
     let contract = contract()?;
     assert_eq!(listed_files(&listing(&FILES), &contract)?, 2);
-    assert!(listed_files(&listing(&["ABPD_SOMETHING_NEW.zip"]), &contract).is_err());
+    assert!(listed_files(&listing(&["ABPD_SYNTHETIC_NEW.zip"]), &contract).is_err());
     Ok(())
 }
 
