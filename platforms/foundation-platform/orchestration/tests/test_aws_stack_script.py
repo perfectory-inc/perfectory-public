@@ -317,8 +317,31 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
         calls = self.run_apply(module, "lakekeeper-dev", [*retired["keep"], "aws_ecs_cluster.lakekeeper"])
         steps = [call[0] if call[0] != "tofu" else call[1] for call in calls]
         self.assertEqual(steps, ["init", "drop", "state", "plan", "apply"])
-        self.assertEqual(calls[2][2:], ("rm", "-no-color", *retired["keep"]))
+        self.assertEqual(calls[2][2:4], ("rm", "-no-color"))
+        self.assertTrue(calls[2][4].startswith("-var-file="), calls[2])
+        self.assertEqual(calls[2][5:], tuple(retired["keep"]))
         self.assertIn("-destroy", calls[3])
+
+    def test_every_command_that_reads_a_lakekeeper_state_takes_the_variables(self) -> None:
+        # 2026-12-02 05:00Z: `tofu state list` without them could not find the dev rig's state (its backend key is
+        # evaluated early from var.environment), and the retirement stopped there.
+        module = load()
+        inputs = pathlib.Path("inputs.tfvars.json")
+        listed = mock.Mock(returncode=0, stdout="aws_ecs_cluster.lakekeeper\n", stderr="")
+        with mock.patch.object(module.subprocess, "run", return_value=listed) as run, mock.patch.object(module, "tofu_binary", return_value="tofu"):
+            self.assertEqual(module.in_state(pathlib.Path("."), {}, inputs), ["aws_ecs_cluster.lakekeeper"])
+        self.assertEqual(run.call_args.args[0], ["tofu", "state", "list", f"-var-file={inputs}"])
+        failed = mock.Mock(returncode=1, stdout="", stderr="Error: No value for required variable")
+        with mock.patch.object(module.subprocess, "run", return_value=failed), mock.patch.object(module, "tofu_binary", return_value="tofu"), \
+                self.assertRaises(SystemExit) as raised:
+            module.in_state(pathlib.Path("."), {}, inputs)
+        self.assertIn("required variable", str(raised.exception))
+        stack = module.contract()["ci"]["stacks"]["lakekeeper-dev"]
+        outputs = mock.Mock(returncode=0, stdout="subnet-a,subnet-b", stderr="")
+        with mock.patch.object(module.subprocess, "run", side_effect=[outputs, mock.Mock(returncode=0)]) as run, \
+                mock.patch.object(module, "tofu_binary", return_value="tofu"), mock.patch.object(module, "aws", return_value="sg-1"):
+            module.drop(module.contract(), stack, pathlib.Path("."), {}, stack["retired"]["drop_task"], inputs)
+        self.assertEqual(run.call_args_list[0].args[0], ["tofu", "output", "-raw", f"-var-file={inputs}", "subnets"])
 
     def test_a_retired_stack_whose_state_is_empty_does_nothing(self) -> None:
         module = load()
