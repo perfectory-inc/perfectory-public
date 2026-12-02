@@ -182,6 +182,7 @@ impl OidcSigningKeys {
     }
 }
 
+#[allow(clippy::needless_pass_by_value)] // `map_err` hands the error over by value.
 fn unavailable(error: reqwest::Error) -> SigningKeyError {
     SigningKeyError::Unavailable(identity_shared_kernel::errors::with_causes(&error))
 }
