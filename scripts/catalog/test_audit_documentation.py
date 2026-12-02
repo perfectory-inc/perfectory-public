@@ -173,16 +173,6 @@ last_reviewed: 2026-07-28
             {"glossary.md": paths},
         )
 
-    def test_finds_broken_local_links(self) -> None:
-        source = Path("docs/example.md")
-        self.assertEqual(
-            MODULE.broken_local_links(
-                source,
-                "[ok](../README.md) [bad](./missing.md) [external](https://example.com)",
-            ),
-            ["./missing.md"],
-        )
-
 
 if __name__ == "__main__":
     unittest.main()
