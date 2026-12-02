@@ -42,9 +42,10 @@ pub struct Edition {
     pub date: String,
 }
 
-/// Each edition the source contract `contract` holds with the one after it, oldest first: the
-/// contract as its readers read it, with the editions the collector accepted laid over it
-/// (`vworld_parcel_editions::with_accepted`, root ADR-0635).
+/// Each edition `contract` holds with the one after it, oldest first.
+///
+/// `contract` is the source contract as its readers read it, with the editions the collector
+/// accepted laid over it (`vworld_parcel_editions::with_accepted`, root ADR-0635).
 ///
 /// # Errors
 /// Returns an error when the contract names no prefix or editions, or an edition is not named

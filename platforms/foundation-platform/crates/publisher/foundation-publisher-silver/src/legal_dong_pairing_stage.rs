@@ -37,8 +37,9 @@ pub const CHANGE_TABLE: &str = "reference.legal_dong_code_change";
 pub const HISTORY_TABLE: &str = "silver.parcel_number_change_history";
 /// The parcel editions whose 지번 sets bracket a change.
 pub const PARCEL_TABLE: &str = "silver.parcel_boundaries";
-/// The 시군구 crosswalk: one build of the change table's 시군구 view per distinct projection (root
-/// ADR-0635).
+/// The 시군구 crosswalk (root ADR-0635).
+///
+/// One build of the change table's 시군구 view per distinct projection.
 pub const CROSSWALK_TABLE: &str = "silver.sigungu_crosswalk";
 
 /// `snapshot.json`: the rows of one full-table snapshot.
@@ -529,8 +530,9 @@ pub fn stage_unit(
     Ok(())
 }
 
-/// The newest full table `source` (the snapshot table, pinned) holds: its day and Bronze key.
-/// `None` when it holds none.
+/// The newest full table `source` holds: its day and Bronze key.
+///
+/// `source` is the snapshot table, pinned. `None` when it holds none.
 ///
 /// # Errors
 /// Two tables on the newest day: which one to pair is a person's call, not this command's. Or
@@ -540,7 +542,8 @@ pub fn newest_snapshot(
     source: &str,
 ) -> anyhow::Result<Option<(NaiveDate, String)>> {
     let mut statement = stage.connection().prepare(&format!(
-        "SELECT DISTINCT strftime(snapshot_date, '%Y-%m-%d'), source_record_id FROM {source}          WHERE snapshot_date = (SELECT max(snapshot_date) FROM {source}) ORDER BY 2"
+        "SELECT DISTINCT strftime(snapshot_date, '%Y-%m-%d'), source_record_id FROM {source} \
+         WHERE snapshot_date = (SELECT max(snapshot_date) FROM {source}) ORDER BY 2"
     ))?;
     let newest = statement
         .query_map([], |row| {
@@ -570,19 +573,8 @@ pub struct CrosswalkBuild {
     pub rows: u64,
 }
 
-/// Stages the projection the rules wrote (`--projection-output`) as one build of `contract`'s table
-/// (the crosswalk), in its columns: a `sido` row per superseded 시도 code, a `sigungu` row per pair.
-///
-/// The build id hashes the rows and the snapshots they were built from, not when: a pairing that
-/// finds the same view again makes the same build, which the table records once.
-///
-/// # Errors
-/// The projection lacks a field, or `DuckDB` fails.
-pub fn stage_crosswalk(
-    stage: &DuckDbParquetStage,
-    contract: &LakehouseTableContract,
-    projection: &Value,
-) -> anyhow::Result<CrosswalkBuild> {
+/// The crosswalk rows of the projection: level, old code, new code, effective date, source.
+fn crosswalk_rows(projection: &Value) -> anyhow::Result<Vec<[Option<String>; 5]>> {
     let text = |value: &Value, name: &str| {
         value[name]
             .as_str()
@@ -602,12 +594,6 @@ pub fn stage_crosswalk(
             .cloned()
             .with_context(|| format!("the projection names no {name} list"))
     };
-    let snapshot_date = text(projection, "legal_dong_snapshot_date")?;
-    let snapshot_record = text(projection, "legal_dong_snapshot_record")?;
-    let change_snapshot = text(projection, "change_table_snapshot_id")?;
-    let built_at = chrono::DateTime::parse_from_rfc3339(&text(projection, "built_at_utc")?)
-        .context("the projection's built_at_utc is not RFC 3339")?
-        .timestamp();
     let mut rows: Vec<[Option<String>; 5]> = Vec::new();
     for sido in list(projection, "sido")? {
         let new_code = text(&sido, "new_code")?;
@@ -631,6 +617,37 @@ pub fn stage_crosswalk(
             optional(&pair, "source"),
         ]);
     }
+    Ok(rows)
+}
+
+/// Stages the projection the rules wrote as one build of the crosswalk.
+///
+/// The rows are `contract`'s columns, in the temp table `crosswalk_build`: a `sido` row per
+/// superseded 시도 code, a `sigungu` row per pair (`--projection-output`).
+///
+/// The build id hashes the rows and the snapshots they were built from, not when: a pairing that
+/// finds the same view again makes the same build, which the table records once.
+///
+/// # Errors
+/// The projection lacks a field, or `DuckDB` fails.
+pub fn stage_crosswalk(
+    stage: &DuckDbParquetStage,
+    contract: &LakehouseTableContract,
+    projection: &Value,
+) -> anyhow::Result<CrosswalkBuild> {
+    let text = |name: &str| {
+        projection[name]
+            .as_str()
+            .map(str::to_owned)
+            .with_context(|| format!("the projection names no {name}"))
+    };
+    let snapshot_date = text("legal_dong_snapshot_date")?;
+    let snapshot_record = text("legal_dong_snapshot_record")?;
+    let change_snapshot = text("change_table_snapshot_id")?;
+    let built_at = chrono::DateTime::parse_from_rfc3339(&text("built_at_utc")?)
+        .context("the projection's built_at_utc is not RFC 3339")?
+        .timestamp();
+    let mut rows = crosswalk_rows(projection)?;
     rows.sort();
     let build_id = format!(
         "{:x}",
@@ -644,7 +661,8 @@ pub fn stage_crosswalk(
     let connection = stage.connection();
     connection
         .execute_batch(
-            "CREATE OR REPLACE TEMP TABLE crosswalk_read (level VARCHAR, old_code VARCHAR,              new_code VARCHAR, effective_date VARCHAR, source VARCHAR)",
+            "CREATE OR REPLACE TEMP TABLE crosswalk_read (level VARCHAR, old_code VARCHAR, \
+             new_code VARCHAR, effective_date VARCHAR, source VARCHAR)",
         )
         .context("DuckDB failed to make the crosswalk rows")?;
     {
@@ -680,7 +698,8 @@ pub fn stage_crosswalk(
         .join(", ");
     connection
         .execute_batch(&format!(
-            "CREATE OR REPLACE TEMP TABLE crosswalk_build AS SELECT {columns} FROM crosswalk_read              ORDER BY level, old_code, new_code"
+            "CREATE OR REPLACE TEMP TABLE crosswalk_build AS SELECT {columns} FROM crosswalk_read \
+             ORDER BY level, old_code, new_code"
         ))
         .context("DuckDB failed to stage the crosswalk build")?;
     Ok(CrosswalkBuild {

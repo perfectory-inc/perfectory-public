@@ -274,7 +274,8 @@ fn a_projection_is_one_build_whose_id_is_its_content() -> anyhow::Result<()> {
         build.build_id
     );
     let sigungu: (String, Option<String>, Option<String>) = stage.connection().query_row(
-        "SELECT build_id, effective_date, source FROM crosswalk_build          WHERE level = 'sigungu' AND old_code = '99999' AND change_table_snapshot_id = '7'",
+        "SELECT build_id, effective_date, source FROM crosswalk_build \
+         WHERE level = 'sigungu' AND old_code = '99999' AND change_table_snapshot_id = '7'",
         [],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
