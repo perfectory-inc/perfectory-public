@@ -49,6 +49,7 @@ make_legal_root() {
   cp -- .gitattributes "$fixture_root/.gitattributes"
   cp -- THIRD_PARTY_NOTICES.md "$fixture_root/THIRD_PARTY_NOTICES.md"
   cp -- LICENSES/OFL-1.1.txt "$fixture_root/LICENSES/OFL-1.1.txt"
+  cp -- LICENSES/Apache-2.0.txt "$fixture_root/LICENSES/Apache-2.0.txt"
   for artifact in \
     LICENSE-PRETENDARD.txt \
     pretendardvariable-dynamic-subset.css \
@@ -115,6 +116,12 @@ path = [
 precedence = "override"
 SPDX-FileCopyrightText = "2021 Kil Hyung-jin"
 SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = ["platforms/foundation-platform/crates/technical/outbound-http-infrastructure/src/provider_rate/client_rate_limiter.rs"]
+precedence = "override"
+SPDX-FileCopyrightText = "Amazon.com, Inc. or its affiliates"
+SPDX-License-Identifier = "Apache-2.0"
 TOML
 }
 

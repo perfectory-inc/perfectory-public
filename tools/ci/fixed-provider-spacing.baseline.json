@@ -1,0 +1,100 @@
+{
+  "$comment": "Shrink-only (scripts/guard/collectors-wait-only-on-the-provider.py, root ADR-0629). A file that stops waiting a fixed time between provider requests leaves this list; never add one.",
+  "files": [
+    {
+      "path": "platforms/foundation-platform/crates/collection/collection-application/src/court_auction_asking.rs",
+      "reason": "court auction's block waits (ADR-0289 §3) and its own AIMD in-flight gate (ADR-0289 §4); the waits stay stop rules, the gate is not yet the shared one",
+      "removed_by": "W119 PR2: the in-flight half moves into the shared module (coordinator 2026-12-02), the block waits stay stop rules there"
+    },
+    {
+      "path": "platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/provider_acquisition_import.rs",
+      "reason": "the RAON replay retry waits a doubling pause after a body that ended early",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/provider_request_spacing.rs",
+      "reason": "the fixed spacing type the collectors below still use",
+      "removed_by": "W119 PR2: deleted once its last user moved to ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/rt_molit_real_transaction_collect.rs",
+      "reason": "rt.molit's own doubling backoff and refusal waits",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/rt_molit_real_transaction_export_ingest.rs",
+      "reason": "rt.molit export requests spaced request_spacing_seconds apart",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/vworld_dataset_file_ingest/body_retry.rs",
+      "reason": "the V-World file body retry pauses five seconds times the attempt",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/infra/lakehouse/contracts/code-go-kr-legal-dong.contract.json",
+      "reason": "request_spacing_seconds 15",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json",
+      "reason": "request_spacing_seconds 5",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/infra/lakehouse/contracts/industrial-land-sale-notice.contract.json",
+      "reason": "request_spacing_ms 0 (owner 2026-11-23), still a spacing key",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/infra/lakehouse/contracts/industryland-or-kr.contract.json",
+      "reason": "request_spacing_ms 2000",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/infra/lakehouse/contracts/juso-electronic-map.contract.json",
+      "reason": "request_spacing_seconds 3",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/infra/lakehouse/contracts/rt-molit-real-transaction.contract.json",
+      "reason": "request_spacing_seconds 1",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/services/foundation-outbox-publisher/src/code_go_kr_legal_dong_collect.rs",
+      "reason": "spaces requests by the contract's request_spacing_seconds",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/reports.rs",
+      "reason": "waits between polls of a report the site is still preparing",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/services/foundation-outbox-publisher/src/data_go_kr_file_data_collect.rs",
+      "reason": "spaces requests by the contract's request_spacing_seconds",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_address_source_collect.rs",
+      "reason": "spaces requests by a two-second floor in code",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_notice_collect.rs",
+      "reason": "spaces requests by the contract's request_spacing_ms with a two-second floor in code",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_land_sale_notice_collect.rs",
+      "reason": "reads the contract's request_spacing_ms (0) through ProviderRequestSpacing",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    },
+    {
+      "path": "platforms/foundation-platform/services/foundation-outbox-publisher/src/juso_electronic_map_collect.rs",
+      "reason": "spaces requests by the contract's request_spacing_seconds",
+      "removed_by": "W119 PR2 (root ADR-0629): the collector asks through outbound_http_infrastructure::execute_paced and ProviderRate"
+    }
+  ]
+}

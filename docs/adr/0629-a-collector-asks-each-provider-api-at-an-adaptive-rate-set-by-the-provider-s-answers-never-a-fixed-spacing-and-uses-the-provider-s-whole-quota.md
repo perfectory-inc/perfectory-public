@@ -1,0 +1,113 @@
+# ADR 0629: 수집기는 원천 API 마다 원천의 답이 정하는 적응형 속도로 묻는다 — 고정 간격은 없고, 할당량은 원천의 것 전부다
+
+- Status: Accepted (사장 2026-12-02 "0.5초는 너무 길어", "간격을 고정으로 하는게 아니라 알아서 하게", "같은열쇠를 쓰는
+  다른이용자는 고려할 필요 없어"; 코디네이터 2026-12-02 W119: AWS 적응형 제한기를 그대로 들여오는 것과 법원경매 기본안 수락,
+  "우리 몫(공매 1/5, RTMS 90 %)을 버리고 원천의 할당량 답이 경계")
+- Date: 2026-12-02
+- 고치는 곳: [ADR-0339](./0339-a-public-auction-item-is-detailed-once-for-all-its-rounds.md) §6 "API 하루 상한(1/5)은 그대로
+  둔다" — 공매 API 의 하루 경계는 우리 몫이 아니라 원천의 할당량이다. 원천 계약의 고정 간격 항목 전부(`request_spacing_*`:
+  공매 500 ms, RTMS 100 ms, code.go.kr 15 s, data.go.kr 파일 5 s, 주소 전자지도 3 s, rt.molit 1 s, ILIS 2 s, 산단
+  분양공고 0)와 코드의 간격 하한(ILIS 둘의 2 초 상수), RTMS 의 90 %(`daily_call_limit_per_api` 900,000,
+  [ADR-0348](./0348-real-transactions-come-from-the-rt-molit-bulk-export-and-recent-months-are-pulled-again.md) 의 2026-11-28 개정).
+- 그대로: 차단 신호의 멈춤 규칙 — 법원경매의 차단 대기·세션 갱신([ADR-0289](./0289-court-auction-is-collected-as-a-browser-at-an-adaptive-pace-and-never-gives-up.md) §3),
+  팩토리온은 차단이면 멈춘다([ADR-0603](./0603-industrial-land-sale-notices-are-collected-from-factory-on-ilis-kicox-and-lh-with-their-attachments-before-they-are-taken-down.md) §8),
+  AWS 주소를 버리는 원천은 보고만 한다([ADR-0616](./0616-data-jobs-run-as-dagster-assets-on-aws-ecs-and-the-host-job-layer-is-not-ported.md) §7). 하루 할당량 답이면 그 API 는 다음 KST 날까지 멈추고 run 은 실패하지
+  않는다([ADR-0280](./0280-public-sale-court-auction-and-factory-registration-are-foundation-parcel-sources.md)). 각 계약의 run 당 상한(`per_run_limit`)과 시간 예산.
+
+## Context
+
+**사고 (2026-12-01, W101c 실측).** 온비드 공매의 AWS 따라잡기 run d9786c61 은 105 MB 에 6,212 초(1 시간 43 분)를 썼다.
+호출 5,733 번이 모두 고정 500 ms(`data-go-kr-onbid.contract.json` `request_spacing_ms`)를 기다렸으니 그것만 2,867 초
+이상, 46 % 다(나머지는 미디어 렌디션 사다리와 응답 시간; run 이 단계 시간을 남기지 않아 나눈 값이다). 정해진 매일 run 은
+3 시간 13 분 ~ 3 시간 28 분이었다(7256ddc6: 11,526 초, 863.5 MB 대부분 미디어 사다리). 500 ms 는 2026-10-19 의 추측으로
+잰 적이 없다. 같은 간격 때문에 2026-10-26 에 밀린 입찰결과 ~7,600 번 × 0.5 초가 작업 시간제한을 넘겼다.
+
+**우리 몫.** 2026-10-19 게이트웨이는 목록·결과 API 넷에 `X-RateLimit-Limit 100000` 을 답했고, 같은 열쇠의 다른 사용자가
+있다 하여 계약은 1/5 인 20,000 만 썼다(ADR-0339 §6). RTMS 는 승인된 하루 1,000,000 의 90 % 만 썼다. 그런데 2026-12-01 의
+`item_detail` 은 우리 몫이 아니라 **원천의 할당량 답**(quota_refused)으로 ~5,826 번(두 run, 같은 열쇠)에 멈췄다 — 그 API 의
+실제 한도는 기록한 적 없는 응답 머리글에만 있다.
+
+**고정 값들 (origin/main 4fd5b2707 조사).**
+
+| 원천 | 오늘의 고정 값 | 원천이 공시한 한도 | 종류 |
+|---|---|---|---|
+| data.go.kr 공매 | 500 ms, API 마다 하루 20,000(1/5) | 개발 1,000/일, 운영은 신청으로 증가([15157207](https://www.data.go.kr/data/15157207/openapi.do)); 잰 `X-RateLimit-Limit` 100,000; 초당: 공시 없음, 오류 23 이 있다 | API |
+| data.go.kr RTMS | 100 ms, 하루 900,000(90 %) | 승인 1,000,000/일(사장 11-28); 초당 없음 | API |
+| data.go.kr 파일 | 5 s | 없음 | 포털 파일 |
+| code.go.kr 법정동 | 15 s | 없음 | 웹사이트 |
+| 주소 전자지도 | 3 s | 없음 | API(승인키) |
+| rt.molit 실거래 | 1 s + 동시성, 두 배 backoff, 하루 100 중 90 | 내보내기 100/KST 날(원천의 개수 확인 답) | 웹사이트 |
+| ILIS 고시·주소 | 2 s(계약 2,000 ms, 코드 하한 2 s) | 없음 | 웹사이트 |
+| 산단 분양공고(팩토리온·ILIS·KICOX·LH) | 0(한 번에 하나, 사장 11-23) | 없음; 팩토리온 robots Disallow /bbs/ | 웹사이트 |
+| 법원경매(+ca.kapanet) | 제 AIMD 동시 폭(시작 2/4/2, 최대 3/10/6), 차단 대기 5/15/60/300 s | 없음 | 웹사이트 |
+| 건축HUB·V-World 파일 | 동시 4(메모리 봉투), 본문 재시도 5 s × 회 | 없음 | 파일 |
+| (죽은 것) `provider-rate-policy.v1.json`·`provider-rate-controller` | 손으로 고른 AIMD(start_rps 20 …), 살아 있는 호출자 없음 | — | — |
+
+data.go.kr 게이트웨이의 오류표(같은 쪽): 22 하루 호출량 초과, 23 짧은 시간 많은 요청(초당 허용량 초과, "잠시 후 다시"),
+05 게이트웨이 시간 초과("잠시 후 다시"), 29 차단된 IP.
+
+**대기업의 방식.** 서버의 답으로 클라이언트가 속도나 동시성을 정한다.
+
+- AWS SDK 적응형 재시도 모드: 토큰 버킷의 속도가 CUBIC 을 따라 스로틀 답에 0.7 배로 깎이고 시간의 세제곱으로 돌아온다.
+  AWS 는 "한 자원, 스로틀이 잦은, 지연을 견디는 배치"에 권한다([재시도 동작](https://docs.aws.amazon.com/sdkref/latest/guide/feature-retry-behavior.html)).
+  Rust 구현은 aws-smithy-runtime 의 `client_rate_limiter.rs`([smithy-rs](https://github.com/smithy-lang/smithy-rs/blob/main/rust-runtime/aws-smithy-runtime/src/client/retries/client_rate_limiter.rs)).
+- Netflix [concurrency-limits](https://github.com/Netflix/concurrency-limits): AIMD·Vegas·Gradient 로 동시 요청 수를 정한다.
+- Envoy [적응형 동시성](https://www.envoyproxy.io/docs/envoy/latest/configuration/http/http_filters/adaptive_concurrency_filter): 서버 쪽 프록시 필터.
+- 서버가 알려 주는 값: `Retry-After`, `X-RateLimit-Limit`/`-Remaining`, IETF [draft-ietf-httpapi-ratelimit-headers-12](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/) 의 `RateLimit` 필드.
+
+## Decision
+
+1. **고정 간격은 없다.** 모든 수집기는 원천 API 하나(할당량 하나)마다 `outbound_http_infrastructure::ProviderRate` 하나로
+   묻고, 시도는 `execute_paced` 가 돈다(이미 재시도·`Retry-After` 의 정본인 `outbound-http-infrastructure` 에, 부품 하나).
+   처음에는 제한이 없다: 한 번에 하나씩 묻는 수집기는 원천의 응답 시간이 속도를 정한다. 원천이 늦추라 하면 AWS 의
+   클라이언트 속도 제한기가 잰 송신 속도의 0.7 배로 깎고 CUBIC 으로 되돌린다. AWS Retry Behavior 2.1 대로 시도마다 송신
+   토큰 하나, 답마다 속도를 고친다. 계약과 코드에 원천별 간격·속도 숫자는 없다.
+2. **늦추는 답.** HTTP 429(하루 할당량 답이 아닌 것), 503, 504, 원천의 스로틀 코드(data.go.kr 23·05), 우리 쪽 시간 초과, 끊긴
+   연결. `Retry-After` 는 그 API 를 그때까지 붙든다. 같은 요청은 원천의 기존 정책(`DATA_GO_KR`: 세 번, 250 ms–5 s 전체
+   지터)으로 다시 묻고, 다 쓰면 그 요청은 실패다(오늘처럼).
+3. **할당량은 원천의 것 전부다.** 원천별 값은 원천이 공시하거나 답하는 한도뿐이다. 우리 몫(공매 1/5, RTMS 90 %)은 없다.
+   게이트웨이의 `X-RateLimit-Limit`/`-Remaining`(과 `RateLimit` 필드)은 읽고 계약에 다시 적지 않는다. 할당량 답(429 또는
+   22)이나 `X-RateLimit-Remaining` 0 이면 그 API 는 다음 KST 날까지 멈추고 run 은 실패하지 않는다. RTMS 는 남은 수가
+   그 달이 지난번 쓴 호출보다 적으면 그 달을 시작하지 않는다.
+4. **차단은 스로틀이 아니다.** data.go.kr 29(차단 IP)는 run 을 실패로 알린다. 웹사이트의 차단 규칙은 그대로다(ADR-0289 §3,
+   ADR-0603 §8, ADR-0616 §7). 적응은 차단을 "나중에 더 빨리"로 읽지 않는다. 빨라진 뒤 원천이 거절하기 시작하면 그 레인은
+   멈추고 보고한다. 피하지 않는다(프록시·IP 바꾸기·User-Agent 놀음 없음).
+5. **API 가 없는 웹사이트는 오늘 잰 속도에서 시작한다.** 산단 분양공고(팩토리온·ILIS·KICOX·LH)는 이미 한 번에 하나, 쉬지
+   않고 묻는다(사장 11-23) — 제한기의 제한 없는 시작이 바로 그 속도다. 법원경매는 제 AIMD 동시 폭(ADR-0289 §4)을 공유
+   부품으로 옮기고(우리 `Pace` 대신 tower-resilience-core 의 공개 `AimdController`) 공유 속도도 받는다, 오늘의 폭에서
+   시작하고 차단 대기·멈춤 규칙은 그대로(코디네이터 2026-12-02).
+6. **run 의 증거.** API 마다: 보낸 요청(재시도 포함), 늦추라는 답, 첫 요청부터 마지막 답까지의 초, 이룬 속도, 기다린 초,
+   제한된 속도, 늦춘 까닭별 수와 처음 100 개(시각·전후 속도·`Retry-After`), 원천의 한도 머리글. 공매는 단계별 벽시계(API
+   호출·물건 미디어·공고 미디어·Bronze 커밋)와 미디어의 내려받기/사다리 나눔, 사다리의 프로세스 CPU 시간까지. 한 줄
+   `onbid-run-evidence-json` 과 manifest 의 `rates`·`phases`, RTMS 요약의 `rates`. 지표를 이미 내는 수집기(공매의 textfile)는
+   `foundation_onbid_api_requests`·`_throttles`·`_achieved_requests_per_second` 를 더 낸다.
+7. **지킴이.** `scripts/guard/collectors-wait-only-on-the-provider.sh` 가 수집기 코드의 `sleep`·`ProviderRequestSpacing` 과 원천
+   계약의 간격 열쇠를 거부한다. 남은 것은 `tools/ci/fixed-provider-spacing.baseline.json` 에만 있고 그 목록은 줄기만 한다.
+   막는 사고: 위의 2026-12-01 공매.
+
+### 고른 것과 진 것
+
+| 후보 | 판정 |
+|---|---|
+| **AWS SDK 적응형 모드(CUBIC 토큰 버킷)** | 채택. 속도 기반이라 한 번에 하나씩 묻는 수집기도 늦출 수 있고, 스로틀 전에는 아무것도 하지 않는다(간격 숫자가 없다). aws-smithy-runtime 1.16.2 는 `acquire_permission_to_send_a_request`·`update_rate_limiter` 를 `pub(crate)` 로 두어 오케스트레이터 밖에서 부를 수 없으므로, 그 파일을 Apache-2.0 고지와 함께 그대로 들여온다(`provider_rate/client_rate_limiter.rs`, 바꾼 곳은 머리말에 적은 넷). 제3자 정책 해시가 파일을 고정하니 판을 올리면 차이로 보인다. |
+| tower-resilience-adaptive 0.14(Netflix AIMD·Vegas·Gradient2) | 동시성만 정한다: 하한 1 에서는 한 번에 하나 묻는 수집기를 더 늦출 수 없다. AIMD 는 원천마다 지연 문턱 숫자가 든다. 법원경매의 동시 폭에는 그 core 의 `AimdController` 만 쓴다(5항). |
+| congestion-limiter 0.1(Netflix 이식) | 2024-10 한 판 뒤로 유지가 없다. 동시성만 정하는 것도 같다. |
+| governor(GCRA) | 정한 할당량을 지키는 고정 제한기다. 실행 중 속도를 바꾸지 못한다. |
+| Envoy 적응형 동시성 | 서버 쪽 프록시 필터다. 수집기 클라이언트가 아니다. |
+| smithy `Operation` + `RetryConfig::adaptive()` | AWS 코드를 그대로 쓰지만 모든 수집기의 HTTP 클라이언트(reqwest, 브라우저 프로필 클라이언트)를 smithy 의 것으로 바꿔야 한다. |
+| 직접 짠다 | 재발명 금지(AGENTS.md 해결 접근 순서 4·5). |
+
+## Consequences
+
+- **전과 후(계산).** 공매 따라잡기의 호출 5,733 번이 기다리던 2,867 초 이상이 스로틀이 없으면 0 이 된다. 응답 시간과 미디어
+  사다리는 그대로다. 실측은 머지·배포 뒤 다음 매일 run 의 `onbid-run-evidence-json` 이 API 마다의 호출·속도·스로틀과 단계
+  시간으로 낸다.
+- **공매 `item_bid_result.per_run_limit`** 20,000 → 24,000(24 × 시간마다 1,000): 20,000 은 우리 몫이 막던 값이다.
+- **원천의 초당 한도는 모른다.** 공시가 없으니 첫 run 들이 23·429 를 받을 수 있다. 제한기가 그 답으로 속도를 정하고 증거에
+  남는다. 하루 할당량을 처음으로 다 쓰는 날이 올 수 있다: 그때 그 API 는 다음 날까지 멈춘다(공매 item_detail 이 이미 그렇다).
+- **들여온 제3자 코드.** `LICENSES/Apache-2.0.txt`, `REUSE.toml` 주석, `THIRD_PARTY_NOTICES.md`, 제3자 정책의 해시와 법적
+  공개 검사들의 목록이 그 파일 하나를 이름한다.
+- **두 번에 나눈다.** 이 결정의 첫 PR 은 공유 부품·공매·RTMS·지킴이다. 다음 PR 이 나머지 수집기(파일·법정동·주소·rt.molit·
+  ILIS 둘·분양공고·법원경매·HUB/V-World 재시도)를 옮기고 `ProviderRequestSpacing` 과 죽은 `provider-rate-policy.v1.json`·
+  `provider-rate-controller` 를 지우며 기준 목록을 비운다.
+- **비용.** 0(같은 호출, 기다림만 준다).

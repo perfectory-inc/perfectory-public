@@ -109,6 +109,7 @@ printf '#!/usr/bin/env python3\nraise SystemExit(0)\n' \
 for required in \
   LICENSE \
   LICENSES/LicenseRef-Proprietary.txt \
+  LICENSES/Apache-2.0.txt \
   LICENSES/OFL-1.1.txt \
   REUSE.toml \
   THIRD_PARTY_NOTICES.md \

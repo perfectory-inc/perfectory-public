@@ -228,6 +228,29 @@ pub(crate) struct MediaReport {
     pub(crate) ladders_unrenderable: usize,
     pub(crate) ladders_errored: usize,
     pub(crate) ladders_deferred: usize,
+    /// Wall time of the downloads, and of the rendition ladders with the process CPU time they
+    /// took (root ADR-0629 run evidence: CPU near wall times the cores used means CPU-bound; `None`
+    /// off Linux).
+    pub(crate) download_millis: u64,
+    pub(crate) ladder_millis: u64,
+    pub(crate) ladder_cpu_millis: Option<u64>,
+}
+
+/// The process's CPU time so far (user + system, every thread), from `/proc/self/stat` in the
+/// kernel's fixed `USER_HZ` of 100 ticks a second; `None` where there is no procfs.
+fn process_cpu_millis() -> Option<u64> {
+    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+    let fields = stat
+        .get(stat.rfind(')')? + 1..)?
+        .split_whitespace()
+        .collect::<Vec<_>>();
+    // After the command name: field 3 (state) is index 0, so utime (14) and stime (15) are 11, 12.
+    let ticks = fields.get(11)?.parse::<u64>().ok()? + fields.get(12)?.parse::<u64>().ok()?;
+    Some(ticks * 10)
+}
+
+fn millis(elapsed: std::time::Duration) -> u64 {
+    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
 }
 
 impl StoredMedia {
@@ -334,6 +357,7 @@ pub(crate) async fn mirror_detail_lines(
     store: MediaStore<'_>,
     http: &reqwest::Client,
 ) -> Mirrored {
+    let started = Instant::now();
     let mut report = MediaReport::default();
     let mut outcomes = vec![LineOutcome::default(); detail_lines.len()];
     let prefix = match ObjectKeyPrefix::parse(settings.object_prefix) {
@@ -483,7 +507,10 @@ pub(crate) async fn mirror_detail_lines(
             }
         }
     }
+    report.download_millis = millis(started.elapsed());
     if let Some(budget) = settings.renditions {
+        let ladder_started = Instant::now();
+        let cpu_before = process_cpu_millis();
         render_ladders(
             &responses,
             &resolved,
@@ -494,6 +521,10 @@ pub(crate) async fn mirror_detail_lines(
             &mut landed,
         )
         .await;
+        report.ladder_millis = millis(ladder_started.elapsed());
+        report.ladder_cpu_millis = cpu_before
+            .zip(process_cpu_millis())
+            .map(|(before, after)| after.saturating_sub(before));
     }
     let rule = settings.fields.originals.get(PHOTO_FIELD);
     for (index, response) in responses.iter().enumerate() {

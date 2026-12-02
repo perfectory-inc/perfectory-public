@@ -82,38 +82,39 @@ fn districts_are_the_active_sigungu_and_a_si_with_gu_is_asked_by_its_gu() {
 }
 
 #[test]
-fn a_month_starts_only_when_the_day_s_budget_covers_what_it_took_last_time() {
+fn a_month_starts_unless_the_provider_s_quota_is_spent_or_too_little_is_left() {
     let contract = source_contract().unwrap();
+    // Root ADR-0629: no bound of our own; the contract states neither spacing nor a daily limit.
+    let raw: serde_json::Value = serde_json::from_str(CONTRACT_JSON).unwrap();
+    for key in ["request_spacing_ms", "daily_call_limit_per_api"] {
+        assert!(raw.get(key).is_none(), "{key} is back in the contract");
+    }
+    assert!(!contract.kinds.is_empty());
     let mut state = State::default();
     state.roll_budget(at("2026-11-30T15:40:00Z"));
     let month = month_index("2026-10").unwrap();
     let kind = "real_transaction_land_trade";
-    assert!(state.fits(&contract, kind, month, 250));
-    state
-        .budget
-        .calls
-        .insert(kind.to_owned(), contract.daily_call_limit_per_api - 249);
     assert!(
-        !state.fits(&contract, kind, month, 250),
+        state.fits(kind, month, 250, None),
+        "before the API's first answer"
+    );
+    assert!(
+        !state.fits(kind, month, 250, Some(249)),
         "one call per 시군구 at first"
     );
     state.calls_per_month.insert(month_key(kind, month), 240);
     assert!(
-        state.fits(&contract, kind, month, 250),
+        state.fits(kind, month, 250, Some(249)),
         "what it took last time"
     );
     state.budget.quota_refused.insert(kind.to_owned());
-    assert_eq!(
-        state.left(&contract, kind),
-        0,
+    assert!(
+        !state.fits(kind, month, 250, None),
         "the provider's quota answer stops the day"
     );
     // A new KST day starts the counts again.
     state.roll_budget(at("2026-12-01T15:40:00Z"));
-    assert_eq!(
-        state.left(&contract, kind),
-        contract.daily_call_limit_per_api
-    );
+    assert!(state.fits(kind, month, 250, None));
 }
 
 #[test]

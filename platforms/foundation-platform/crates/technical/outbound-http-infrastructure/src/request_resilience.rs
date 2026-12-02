@@ -9,6 +9,7 @@ use reqwest::StatusCode;
 use std::future::Future;
 use std::time::Duration;
 
+use crate::provider_rate::{ProviderRate, SlowDown};
 use crate::request_circuit_breaker::{RequestCircuitBreaker, RequestCircuitBreakerPolicy};
 
 /// Single source of truth for one provider's external-call resilience policy.
@@ -364,6 +365,16 @@ pub enum AttemptError {
         /// Server-directed minimum delay (`Retry-After`), honored by [`retry_with_backoff`].
         retry_after: Option<Duration>,
     },
+    /// The provider asked us to slow down (root ADR-0629): retried like [`Self::Retryable`], and
+    /// under [`execute_paced`] it also cuts the API's [`ProviderRate`].
+    Throttled {
+        /// Human-readable failure description, included in the final error after exhaustion.
+        message: String,
+        /// What the provider answered.
+        slow_down: SlowDown,
+        /// Server-directed minimum delay (`Retry-After`).
+        retry_after: Option<Duration>,
+    },
     /// Non-retryable failure; surfaced to the caller as-is without further attempts.
     Fatal(OutboundHttpError),
 }
@@ -394,8 +405,8 @@ pub struct ResilienceCtx<'a> {
 /// Executes an idempotent operation with retry, backoff, and circuit breaking (spec §3.5).
 ///
 /// The whole `op` (request + body consumption + validation) is one attempt; any
-/// [`AttemptError::Retryable`] outcome re-runs it after [`retry_with_backoff`] until the
-/// policy's `max_attempts` is spent.
+/// [`AttemptError::Retryable`] or [`AttemptError::Throttled`] outcome re-runs it after
+/// [`retry_with_backoff`] until the policy's `max_attempts` is spent.
 ///
 /// # Errors
 /// Returns the fatal error as-is, an `Infrastructure` error after retry exhaustion, or the
@@ -408,10 +419,57 @@ where
     F: Fn() -> Fut,
     Fut: Future<Output = Result<T, AttemptError>>,
 {
+    run_attempts(ctx, None, op).await
+}
+
+/// [`execute_retryable`] under one provider API's adaptive rate (root ADR-0629).
+///
+/// Every attempt waits for the API's send token first; an answer lets the rate grow, and an
+/// [`AttemptError::Throttled`] cuts it and holds the API for the provider's `Retry-After`.
+///
+/// # Errors
+/// Same contract as [`execute_retryable`].
+pub async fn execute_paced<T, F, Fut>(
+    ctx: &ResilienceCtx<'_>,
+    rate: &ProviderRate,
+    op: F,
+) -> Result<T, OutboundHttpError>
+where
+    F: Fn() -> Fut,
+    Fut: Future<Output = Result<T, AttemptError>>,
+{
+    run_attempts(ctx, Some(rate), op).await
+}
+
+async fn run_attempts<T, F, Fut>(
+    ctx: &ResilienceCtx<'_>,
+    rate: Option<&ProviderRate>,
+    op: F,
+) -> Result<T, OutboundHttpError>
+where
+    F: Fn() -> Fut,
+    Fut: Future<Output = Result<T, AttemptError>>,
+{
     before_request(ctx)?;
     let mut attempt: u32 = 1;
     loop {
-        match op().await {
+        if let Some(rate) = rate {
+            rate.acquire().await;
+        }
+        let outcome = op().await;
+        if let Some(rate) = rate {
+            // A fatal answer (a refusal, a block) never lets the rate grow (root ADR-0629 §4).
+            match &outcome {
+                Err(AttemptError::Throttled {
+                    slow_down,
+                    retry_after,
+                    ..
+                }) => rate.throttled(slow_down.clone(), *retry_after),
+                Err(AttemptError::Fatal(_)) => {}
+                Ok(_) | Err(AttemptError::Retryable { .. }) => rate.answered(),
+            }
+        }
+        match outcome {
             Ok(value) => {
                 record_success(ctx, attempt)?;
                 return Ok(value);
@@ -420,10 +478,17 @@ where
                 ctx.audit.record(ResilienceEvent::FatalFailure { attempt });
                 return Err(error);
             }
-            Err(AttemptError::Retryable {
-                message,
-                retry_after,
-            }) => {
+            Err(
+                AttemptError::Retryable {
+                    message,
+                    retry_after,
+                }
+                | AttemptError::Throttled {
+                    message,
+                    retry_after,
+                    ..
+                },
+            ) => {
                 if attempt >= ctx.policy.max_attempts {
                     return Err(record_exhaustion(ctx, attempt, &message)?);
                 }
@@ -488,7 +553,7 @@ where
                 .record(ResilienceEvent::FatalFailure { attempt: 1 });
             Err(error)
         }
-        Err(AttemptError::Retryable { message, .. }) => {
+        Err(AttemptError::Retryable { message, .. } | AttemptError::Throttled { message, .. }) => {
             // Retryable-class failure, but the budget for a non-idempotent op is one attempt.
             if let Some(breaker) = ctx.breaker {
                 breaker.record_retryable_failure()?;

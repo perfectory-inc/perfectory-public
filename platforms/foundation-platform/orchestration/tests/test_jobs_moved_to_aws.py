@@ -66,10 +66,11 @@ class OnAws(unittest.TestCase):
 class OnbidOnADailyBeat(unittest.TestCase):
     def test_one_daily_run_has_the_host_s_day_and_never_more_than_the_daily_limits(self):
         onbid = json.loads((PLATFORM / "infra/lakehouse/contracts/data-go-kr-onbid.contract.json").read_text(encoding="utf-8"))
-        day = onbid["daily_call_limit_per_api"]
+        # No API has a bound of our own (root ADR-0629): the provider's quota answer stops it for the day.
+        self.assertNotIn("daily_call_limit_per_api", onbid)
         for api, hourly in (("item_bid_result", 1000), ("item_detail", 600), ("item_bid_info", 300),
                             ("announcement_detail", 200)):
-            self.assertEqual(onbid[api]["per_run_limit"], min(24 * hourly, day[api]), api)
+            self.assertEqual(onbid[api]["per_run_limit"], 24 * hourly, api)
         self.assertEqual(onbid["media"]["per_run_limit"], min(24 * 3000, onbid["media"]["daily_download_limit"]))
         job = collect_lane.job("onbid_public_auction_collect")
         self.assertGreaterEqual(job["expected_outcome"]["landed_within_hours"], 24, "a daily read meets its bound")

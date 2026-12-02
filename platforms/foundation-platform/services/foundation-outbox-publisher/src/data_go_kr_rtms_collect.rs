@@ -8,9 +8,11 @@
 //! channels): the recent months daily, the older refresh tiers weekly and monthly, then the history from
 //! `history_from_month` (the owner's history decision is that one value).
 //!
-//! Each API has a daily call budget per KST day (`daily_call_limit_per_api`). A month is started only when
-//! its API's budget left covers what the month took last time (one call per 시군구 at first); a month
-//! the budget or the provider's quota stops is dropped whole and asked again on a later day. The 시군구 are
+//! Each kind's API asks at its own adaptive rate and uses the provider's whole quota (root ADR-0629, the
+//! data.go.kr call every collector shares: `data_go_kr_onbid_collect::call_gateway`). A month is started
+//! unless the API's quota is spent for the KST day or the gateway's X-RateLimit-Remaining says less is left
+//! than what the month took last time (one call per 시군구 at first); a month the provider's quota stops is
+//! dropped whole and asked again on a later day. The 시군구 are
 //! the active 5-digit codes of the newest code.go.kr 법정동 table in Bronze, read by the parser the
 //! reference table's load uses (`legal_dong_code_snapshot_stage::FullTableContract`).
 //!
@@ -49,9 +51,9 @@ use crate::bronze_line_objects::{JsonLinesWriter, LineObjects, Target};
 use crate::bronze_object_storage::{
     live_write_bronze_object_storage_from_env, live_write_target_preflight,
 };
-use crate::data_go_kr_onbid_collect::{kst_date, read_answer, Answer, ResultCodes};
-use crate::provider_request_spacing::ProviderRequestSpacing;
+use crate::data_go_kr_onbid_collect::{call_gateway, kst_date, read_answer, Answer, ResultCodes};
 use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
+use outbound_http_infrastructure::{ProviderRate, RateEvidence};
 
 /// `infra/lakehouse/contracts/data-go-kr-rtms.contract.json`, as compiled in.
 const CONTRACT_JSON: &str =
@@ -82,9 +84,7 @@ pub(crate) struct SourceContract {
     pub(crate) result_type: String,
     pub(crate) result_codes: ResultCodes,
     pub(crate) page_size: u64,
-    pub(crate) request_spacing_ms: u64,
     pub(crate) request_timeout_seconds: u64,
-    pub(crate) daily_call_limit_per_api: u32,
     pub(crate) history_from_month: String,
     pub(crate) districts: Districts,
     #[serde(flatten)]
@@ -136,10 +136,6 @@ pub(crate) fn source_contract() -> anyhow::Result<SourceContract> {
     ensure!(
         (1..=1000).contains(&contract.page_size),
         "page_size must be 1 to 1000"
-    );
-    ensure!(
-        contract.daily_call_limit_per_api > 0,
-        "daily_call_limit_per_api must be above 0"
     );
     Ok(contract)
 }
@@ -201,9 +197,9 @@ async fn district_table(contract: &SourceContract) -> anyhow::Result<(String, St
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Budget {
     pub(crate) kst_date: Option<NaiveDate>,
-    /// Calls sent this KST day, per kind (one API each).
+    /// Calls sent this KST day, per kind (one API each), every retry counted.
     pub(crate) calls: BTreeMap<String, u32>,
-    /// Kinds whose API answered its quota today.
+    /// Kinds whose API's provider quota is spent today: its quota answer, or X-RateLimit-Remaining 0.
     pub(crate) quota_refused: BTreeSet<String>,
 }
 
@@ -257,30 +253,25 @@ impl State {
         }
     }
 
-    /// Calls the API of `kind` may still send today.
-    pub(crate) fn left(&self, contract: &SourceContract, kind: &str) -> u32 {
-        if self.budget.quota_refused.contains(kind) {
-            return 0;
-        }
-        contract
-            .daily_call_limit_per_api
-            .saturating_sub(self.budget.calls.get(kind).copied().unwrap_or(0))
-    }
-
-    /// Whether a month of `kind` fits today: what it took last time, or one call per 시군구.
+    /// Whether a month of `kind` fits today: its API's quota is not spent, and the calls the gateway
+    /// last said were left (`remaining`, none before the API's first answer) cover what the month took
+    /// last time, or one call per 시군구.
     pub(crate) fn fits(
         &self,
-        contract: &SourceContract,
         kind: &str,
         month: Month,
         districts: usize,
+        remaining: Option<u64>,
     ) -> bool {
+        if self.budget.quota_refused.contains(kind) {
+            return false;
+        }
         let needed = self
             .calls_per_month
             .get(&month_key(kind, month))
             .copied()
             .unwrap_or_else(|| u32::try_from(districts).unwrap_or(u32::MAX));
-        self.left(contract, kind) >= needed
+        remaining.is_none_or(|left| left >= u64::from(needed))
     }
 }
 
@@ -290,8 +281,8 @@ struct Fetcher {
     http: reqwest::Client,
     base_uri: String,
     service_key: String,
-    spacing: ProviderRequestSpacing,
-    sent: usize,
+    /// One adaptive rate per kind's API (root ADR-0629).
+    rates: BTreeMap<String, ProviderRate>,
 }
 
 /// One whole month of one kind: its response lines, the rows the 시군구 counted, and the calls it took.
@@ -311,37 +302,44 @@ pub(crate) enum MonthAnswer {
 }
 
 impl Fetcher {
+    /// The calls the gateway last said were left for `name`'s API this run.
+    fn remaining(&self, name: &str) -> Option<u64> {
+        self.rates
+            .get(name)
+            .and_then(ProviderRate::quota)
+            .and_then(|quota| quota.remaining)
+    }
+
+    fn rate_evidence(&self) -> Vec<RateEvidence> {
+        self.rates.values().map(ProviderRate::evidence).collect()
+    }
+
+    /// One call of `name`'s API; counts its attempts and a spent quota in `state`.
     async fn send(
         &mut self,
         contract: &SourceContract,
-        kind: &Kind,
+        state: &mut State,
+        name: &str,
         params: &[(&str, String)],
         now: DateTime<Utc>,
-    ) -> anyhow::Result<(String, Answer)> {
-        self.spacing.wait_before_request(self.sent).await;
-        self.sent += 1;
+    ) -> anyhow::Result<(String, Answer, u32)> {
+        let kind = &contract.kinds[name];
         let mut query = vec![
             ("serviceKey", self.service_key.clone()),
             ("_type", contract.result_type.clone()),
         ];
         query.extend(params.iter().map(|(name, value)| (*name, value.clone())));
-        let response = self
-            .http
-            .get(format!(
-                "{}/{}/{}",
-                self.base_uri, kind.service, kind.operation
-            ))
-            .query(&query)
-            .send()
-            .await
-            // The URL holds the key; an error must never print it.
-            .map_err(|error| {
-                anyhow::anyhow!("{} request failed: {}", kind.operation, error.without_url())
-            })?;
-        let status = response.status().as_u16();
-        let body = response.text().await.map_err(|error| {
-            anyhow::anyhow!("{} body failed: {}", kind.operation, error.without_url())
-        })?;
+        let url = format!("{}/{}/{}", self.base_uri, kind.service, kind.operation);
+        let rate = self
+            .rates
+            .entry(name.to_owned())
+            .or_insert_with(|| ProviderRate::new(name));
+        let call = call_gateway(&self.http, rate, &kind.operation, &url, &query).await;
+        *state.budget.calls.entry(name.to_owned()).or_insert(0) += call.attempts;
+        if call.quota_spent {
+            state.budget.quota_refused.insert(name.to_owned());
+        }
+        let (status, body) = call.answer?;
         let line = serde_json::to_string(&json!({
             "operation": kind.operation,
             "request": params.iter().map(|(name, value)| ((*name).to_owned(), JsonValue::from(value.clone()))).collect::<serde_json::Map<_, _>>(),
@@ -351,7 +349,7 @@ impl Fetcher {
         }))?;
         let answer = read_answer(&contract.result_codes, status, &body)
             .with_context(|| format!("{} {params:?}", kind.operation))?;
-        Ok((line, answer))
+        Ok((line, answer, call.attempts))
     }
 }
 
@@ -365,24 +363,23 @@ async fn ask_month(
     districts: &[String],
     now: DateTime<Utc>,
 ) -> anyhow::Result<MonthAnswer> {
-    let kind = &contract.kinds[name];
     let deal_ymd = yyyymm(month);
     let mut asked = AskedMonth::default();
     for lawd in districts {
         let mut seen = 0_u64;
         for page in 1_u64.. {
-            if state.left(contract, name) == 0 {
+            if state.budget.quota_refused.contains(name) {
                 return Ok(MonthAnswer::Stopped);
             }
-            *state.budget.calls.entry(name.to_owned()).or_insert(0) += 1;
-            asked.calls += 1;
             let params = [
                 ("LAWD_CD", lawd.clone()),
                 ("DEAL_YMD", deal_ymd.clone()),
                 ("pageNo", page.to_string()),
                 ("numOfRows", contract.page_size.to_string()),
             ];
-            let (line, answer) = fetcher.send(contract, kind, &params, now).await?;
+            let (line, answer, attempts) =
+                fetcher.send(contract, state, name, &params, now).await?;
+            asked.calls += attempts;
             asked.lines.push(line);
             match answer {
                 Answer::NoData => break,
@@ -499,7 +496,6 @@ where
 struct Config {
     base_uri: String,
     service_key: String,
-    request_spacing: ProviderRequestSpacing,
     live_write: bool,
     output_dir: PathBuf,
     state_dir: PathBuf,
@@ -520,9 +516,6 @@ impl Config {
                 .trim_end_matches('/')
                 .to_owned(),
             service_key: service_key.trim().to_owned(),
-            request_spacing: ProviderRequestSpacing::try_new(Duration::from_millis(
-                contract.request_spacing_ms,
-            ))?,
             live_write: matches!(
                 optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?
                     .map(|value| value.trim().to_ascii_lowercase())
@@ -587,8 +580,7 @@ pub async fn run() -> anyhow::Result<()> {
             .context("failed to build the data.go.kr HTTP client")?,
         base_uri: config.base_uri.clone(),
         service_key: config.service_key.clone(),
-        spacing: config.request_spacing,
-        sent: 0,
+        rates: BTreeMap::new(),
     };
     let live = if config.live_write {
         live_write_target_preflight().context("RTMS collection live-write preflight failed")?;
@@ -610,7 +602,12 @@ pub async fn run() -> anyhow::Result<()> {
     let mut stopped = BTreeSet::<String>::new();
     for item in &work {
         if stopped.contains(&item.dataset)
-            || !state.fits(&contract, &item.dataset, item.month, districts.len())
+            || !state.fits(
+                &item.dataset,
+                item.month,
+                districts.len(),
+                fetcher.remaining(&item.dataset),
+            )
         {
             *deferred.entry(item.dataset.clone()).or_insert(0) += 1;
             continue;
@@ -688,6 +685,7 @@ pub async fn run() -> anyhow::Result<()> {
         "calls": state.budget.calls,
         "deferred": deferred,
         "quota_refused": state.budget.quota_refused,
+        "rates": fetcher.rate_evidence(),
     });
     write_json_file(
         &config.output_dir.join("manifest.json"),

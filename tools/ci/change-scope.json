@@ -850,6 +850,23 @@
         "budget_seconds": 20
       },
       {
+        "name": "collectors-wait-only-on-the-provider-self-test",
+        "paths": [
+          "platforms/foundation-platform/services/foundation-outbox-publisher/src/**",
+          "platforms/foundation-platform/infra/lakehouse/contracts/**"
+        ]
+      },
+      {
+        "name": "collectors-wait-only-on-the-provider",
+        "paths": [
+          "platforms/foundation-platform/services/foundation-outbox-publisher/src/**",
+          "platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/**",
+          "platforms/foundation-platform/crates/collection/**",
+          "platforms/foundation-platform/infra/lakehouse/contracts/**",
+          "tools/ci/fixed-provider-spacing.baseline.json"
+        ]
+      },
+      {
         "name": "declared-definitions-reproduce-artifacts-self-test",
         "paths": [
           "platforms/foundation-platform/definitions/**",

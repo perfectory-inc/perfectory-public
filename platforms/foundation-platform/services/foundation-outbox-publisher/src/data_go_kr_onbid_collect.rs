@@ -9,12 +9,14 @@
 //! that decide which results to ask): the Silver load parses the lines
 //! (`load-data-go-kr-onbid-silver`, root ADR-0559).
 //!
-//! data.go.kr counts each API's calls separately per day (the gateway's X-RateLimit-Limit). A run
-//! stops an API before it would pass the contract's own bound for the KST day, and treats HTTP 429
-//! (the gateway's quota answer) the same way: the API waits for the next day; the run does not
-//! fail. Any other answer that is neither rows (`00`) nor an empty answer (`03`) fails the run: a
-//! key or parameter problem must never read as "no items". Calls are counted in the state file even when a run
-//! fails, so a failing hour cannot spend tomorrow's quota today.
+//! data.go.kr counts each API's calls separately per KST day (the gateway's X-RateLimit-Limit). Each
+//! API asks at its own adaptive rate (root ADR-0629: no fixed spacing; a throttling answer, a timeout
+//! or a lost connection cuts the rate, a `Retry-After` holds the API) and uses the provider's whole
+//! quota: the gateway's quota answer (HTTP 429 or code 22), or an answer whose X-RateLimit-Remaining
+//! is 0, stops that API until the next KST day; the run does not fail. Any other answer that is
+//! neither rows (`00`) nor an empty answer (`03`) fails the run: a key or parameter problem, or the
+//! gateway's blocked-address answer (code 29), must never read as "no items". Calls are counted in
+//! the state file even when a run fails.
 //!
 //! The endpoints, parameters, limits and intervals come from `data-go-kr-onbid.contract.json`, the
 //! same file the Silver load reads.
@@ -30,6 +32,10 @@ use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, NaiveDate, Utc};
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
+use outbound_http_infrastructure::{
+    classify_response, execute_paced, AttemptError, OutboundHttpError, ProviderRate, QuotaFields,
+    RateEvidence, ResilienceAudit, ResilienceCtx, RetryDecision, SlowDown, DATA_GO_KR,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;
@@ -38,7 +44,6 @@ use crate::bronze_object_storage::{
     live_write_bronze_object_storage_from_env, live_write_bronze_streaming_object_storage_from_env,
     live_write_target_preflight,
 };
-use crate::provider_request_spacing::ProviderRequestSpacing;
 use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
 
 /// `infra/lakehouse/contracts/data-go-kr-onbid.contract.json`, as compiled in.
@@ -67,17 +72,6 @@ pub(crate) enum Api {
 }
 
 impl Api {
-    #[cfg(test)]
-    pub(crate) const ALL: [Self; 7] = [
-        Self::AnnouncementList,
-        Self::AnnouncementBidResultList,
-        Self::ItemList,
-        Self::ItemBidResult,
-        Self::ItemDetail,
-        Self::ItemBidInfo,
-        Self::AnnouncementDetail,
-    ];
-
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::AnnouncementList => "announcement_list",
@@ -135,11 +129,9 @@ pub(crate) struct ResultCodes {
 pub(crate) struct SourceContract {
     pub(crate) base_url: String,
     pub(crate) user_agent: String,
-    pub(crate) request_spacing_ms: u64,
     pub(crate) request_timeout_seconds: u64,
     pub(crate) result_type: String,
     pub(crate) result_codes: ResultCodes,
-    pub(crate) daily_call_limit_per_api: BTreeMap<String, JsonValue>,
     pub(crate) property_division_codes: BTreeMap<String, JsonValue>,
     pub(crate) item_list: Endpoint,
     pub(crate) announcement_list: Endpoint,
@@ -162,14 +154,6 @@ impl SourceContract {
             Api::ItemBidInfo => &self.item_bid_info,
             Api::AnnouncementDetail => &self.announcement_detail,
         }
-    }
-
-    fn daily_limit(&self, api: Api) -> anyhow::Result<u32> {
-        self.daily_call_limit_per_api
-            .get(api.name())
-            .and_then(JsonValue::as_u64)
-            .and_then(|limit| u32::try_from(limit).ok())
-            .with_context(|| format!("the contract names no daily limit for {}", api.name()))
     }
 
     fn property_codes(&self) -> Vec<String> {
@@ -206,7 +190,8 @@ pub(crate) struct PendingResult {
 pub(crate) struct Budget {
     pub(crate) kst_date: Option<NaiveDate>,
     pub(crate) calls: BTreeMap<String, u32>,
-    /// APIs the gateway answered 429 for on this day.
+    /// APIs whose provider quota is spent for this day: the gateway's quota answer, or an answer
+    /// whose X-RateLimit-Remaining was 0 (root ADR-0629).
     pub(crate) quota_refused: BTreeSet<String>,
     /// 물건상세 media downloads attempted on this KST day (ADR-0296 §2), bounded by the contract's
     /// `media.daily_download_limit`.
@@ -421,8 +406,63 @@ pub(crate) enum Answer {
     Rows { items: Vec<JsonValue>, total: u64 },
     /// `03`: nothing for this request.
     NoData,
-    /// HTTP 429: the gateway's daily quota for this API is spent.
+    /// The gateway's daily quota for this API is spent (HTTP 429 or code 22).
     QuotaRefused,
+}
+
+/// The data.go.kr gateway's own answers about the call volume, from its published error table
+/// (`OpenAPI` 에러코드 안내, <https://www.data.go.kr/data/15157207/openapi.do>): 22 the API's daily
+/// quota is spent, 23 too many calls in a short time (per second), 05 the gateway timed out.
+const GATEWAY_QUOTA_CODE: &str = "22";
+const GATEWAY_QUOTA_NAME: &str = "LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR";
+const GATEWAY_PER_SECOND_CODE: &str = "23";
+const GATEWAY_PER_SECOND_NAME: &str = "LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR";
+const GATEWAY_TIMEOUT_CODE: &str = "05";
+
+/// The `resultCode` of a JSON answer (`header`, `result` or a `response` wrapper), or the
+/// `returnReasonCode` of the gateway's XML error envelope.
+fn result_code(body: &str) -> Option<String> {
+    if let Ok(value) = serde_json::from_str::<JsonValue>(body) {
+        let value = value.get("response").unwrap_or(&value);
+        return ["header", "result"]
+            .iter()
+            .find_map(|part| value[*part]["resultCode"].as_str())
+            .map(str::to_owned);
+    }
+    let start = body.find("<returnReasonCode>")? + "<returnReasonCode>".len();
+    let end = start + body[start..].find('<')?;
+    Some(body[start..end].trim().to_owned())
+}
+
+/// Whether an answer is the gateway's daily quota answer: code 22, or HTTP 429 that the
+/// rate-limit fields do not call a short-time limit.
+fn is_quota_answer(status: u16, quota_remaining: Option<u64>, body: &str) -> bool {
+    result_code(body).as_deref() == Some(GATEWAY_QUOTA_CODE)
+        || body.contains(GATEWAY_QUOTA_NAME)
+        || (status == 429 && quota_remaining.is_none_or(|remaining| remaining == 0))
+}
+
+/// Whether an answer asks us to slow down rather than being read (root ADR-0629): code 23 or 05,
+/// HTTP 503 or 504, or HTTP 429 while the day's quota still has calls left. The daily quota answer
+/// is not one: it stops the API until the next KST day ([`Answer::QuotaRefused`]).
+pub(crate) fn gateway_throttle(
+    status: u16,
+    quota_remaining: Option<u64>,
+    body: &str,
+) -> Option<SlowDown> {
+    let code = result_code(body);
+    if code.as_deref() == Some(GATEWAY_PER_SECOND_CODE) || body.contains(GATEWAY_PER_SECOND_NAME) {
+        return Some(SlowDown::ProviderCode(GATEWAY_PER_SECOND_CODE.to_owned()));
+    }
+    if code.as_deref() == Some(GATEWAY_TIMEOUT_CODE) {
+        return Some(SlowDown::ProviderCode(GATEWAY_TIMEOUT_CODE.to_owned()));
+    }
+    if is_quota_answer(status, quota_remaining, body) {
+        return None;
+    }
+    reqwest::StatusCode::from_u16(status)
+        .ok()
+        .and_then(SlowDown::of_status)
 }
 
 /// Reads a response, refusing anything that is neither rows, an empty answer nor the quota answer.
@@ -430,7 +470,7 @@ pub(crate) enum Answer {
 /// The data.go.kr 표준데이터 `OpenAPI` (the file-data collector, ADR-0401) answers the same header and
 /// body under a `response` wrapper, with `body.items` the array itself.
 pub(crate) fn read_answer(codes: &ResultCodes, status: u16, body: &str) -> anyhow::Result<Answer> {
-    if status == 429 {
+    if is_quota_answer(status, None, body) {
         return Ok(Answer::QuotaRefused);
     }
     if !(200..300).contains(&status) {
@@ -556,7 +596,6 @@ pub(crate) fn item_pass_due(contract: &SourceContract, state: &State, now: DateT
 struct Config {
     base_uri: String,
     service_key: String,
-    request_spacing: ProviderRequestSpacing,
     live_write: bool,
     output_dir: PathBuf,
     state_dir: PathBuf,
@@ -579,9 +618,6 @@ impl Config {
                 .trim_end_matches('/')
                 .to_owned(),
             service_key: service_key.trim().to_owned(),
-            request_spacing: ProviderRequestSpacing::try_new(Duration::from_millis(
-                contract.request_spacing_ms,
-            ))?,
             live_write: matches!(
                 optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?
                     .map(|value| value.trim().to_ascii_lowercase())
@@ -600,22 +636,102 @@ impl Config {
     }
 }
 
-/// Sends requests within each API's daily budget and keeps every response as a Bronze line.
+/// Sends requests at each API's adaptive rate within its provider quota (root ADR-0629) and keeps
+/// every response as a Bronze line.
 pub(crate) struct Fetcher<'a> {
     contract: &'a SourceContract,
     http: reqwest::Client,
     base_uri: String,
     service_key: String,
-    spacing: ProviderRequestSpacing,
-    sent: usize,
+    rates: BTreeMap<Api, ProviderRate>,
     pub(crate) lines: BTreeMap<Api, Vec<String>>,
 }
 
 /// What one request came to.
 pub(crate) enum Sent {
     Answer(Answer),
-    /// The API's daily budget is spent; nothing was sent.
+    /// The API's provider quota is spent for the day; nothing was sent.
     OverBudget,
+}
+
+/// A transport failure as one attempt's outcome: a timeout or a lost connection slows the API down
+/// (root ADR-0629); anything else ends the request. The URL holds the key, so it is never printed.
+fn transport_failure(label: &str, error: reqwest::Error) -> AttemptError {
+    let slow_down = SlowDown::of_transport(&error);
+    let message = format!("{label} request failed: {}", error.without_url());
+    match slow_down {
+        Some(slow_down) => AttemptError::Throttled {
+            message,
+            slow_down,
+            retry_after: None,
+        },
+        None => AttemptError::Fatal(OutboundHttpError::new(message)),
+    }
+}
+
+/// What one data.go.kr call came to (root ADR-0629).
+pub(crate) struct GatewayCall {
+    /// Requests sent, every retry counted: what the provider's quota counts.
+    pub(crate) attempts: u32,
+    /// The final answer's HTTP status and body, or why there was none.
+    pub(crate) answer: anyhow::Result<(u16, String)>,
+    /// The answer's X-RateLimit-Remaining was 0: the API's quota is spent for the day.
+    pub(crate) quota_spent: bool,
+}
+
+/// One data.go.kr call at its API's adaptive rate, the one way every data.go.kr collector asks
+/// (root ADR-0629): the attempts wait for the API's send token, the gateway's volume answers
+/// ([`gateway_throttle`]), a timeout or a lost connection cut the rate and are asked again, and the
+/// provider's rate-limit fields are recorded. `query` carries the service key; no error prints it.
+pub(crate) async fn call_gateway(
+    http: &reqwest::Client,
+    rate: &ProviderRate,
+    label: &str,
+    url: &str,
+    query: &[(&str, String)],
+) -> GatewayCall {
+    let sent_before = rate.requests();
+    let audit = ResilienceAudit::new("data.go.kr");
+    let ctx = ResilienceCtx {
+        breaker: None,
+        policy: &DATA_GO_KR,
+        audit: &audit,
+    };
+    let answer = execute_paced(&ctx, rate, || async move {
+        let response = http
+            .get(url)
+            .query(query)
+            .send()
+            .await
+            .map_err(|error| transport_failure(label, error))?;
+        let status = response.status();
+        let headers = response.headers().clone();
+        rate.observe(&headers);
+        let body = response
+            .text()
+            .await
+            .map_err(|error| transport_failure(label, error))?;
+        let remaining = QuotaFields::of(&headers).and_then(|quota| quota.remaining);
+        if let Some(slow_down) = gateway_throttle(status.as_u16(), remaining, &body) {
+            let retry_after = match classify_response(status, &headers) {
+                RetryDecision::Retryable { retry_after } => retry_after,
+                RetryDecision::NotRetryable => None,
+            };
+            return Err(AttemptError::Throttled {
+                message: format!("{label} answered HTTP {status} {slow_down:?}"),
+                slow_down,
+                retry_after,
+            });
+        }
+        Ok((status.as_u16(), body))
+    })
+    .await
+    .map_err(|error| anyhow::anyhow!("{label} failed: {error}"));
+    GatewayCall {
+        attempts: u32::try_from(rate.requests() - sent_before).unwrap_or(u32::MAX),
+        answer,
+        quota_spent: rate.quota().is_some_and(|quota| quota.remaining == Some(0)),
+    }
 }
 
 impl<'a> Fetcher<'a> {
@@ -623,7 +739,6 @@ impl<'a> Fetcher<'a> {
         contract: &'a SourceContract,
         base_uri: &str,
         service_key: &str,
-        spacing: ProviderRequestSpacing,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             contract,
@@ -634,10 +749,14 @@ impl<'a> Fetcher<'a> {
                 .context("failed to build the data.go.kr HTTP client")?,
             base_uri: base_uri.trim_end_matches('/').to_owned(),
             service_key: service_key.to_owned(),
-            spacing,
-            sent: 0,
+            rates: BTreeMap::new(),
             lines: BTreeMap::new(),
         })
+    }
+
+    /// Each asked API's rate evidence for the run (root ADR-0629).
+    pub(crate) fn rate_evidence(&self) -> Vec<RateEvidence> {
+        self.rates.values().map(ProviderRate::evidence).collect()
     }
 
     pub(crate) async fn send(
@@ -647,34 +766,24 @@ impl<'a> Fetcher<'a> {
         params: &[(&str, String)],
         now: DateTime<Utc>,
     ) -> anyhow::Result<Sent> {
-        let limit = self.contract.daily_limit(api)?;
-        let spent = state.budget.calls.get(api.name()).copied().unwrap_or(0);
-        if spent >= limit || state.budget.quota_refused.contains(api.name()) {
+        if state.budget.quota_refused.contains(api.name()) {
             return Ok(Sent::OverBudget);
         }
         let endpoint = self.contract.endpoint(api);
-        self.spacing.wait_before_request(self.sent).await;
-        self.sent += 1;
-        *state.budget.calls.entry(api.name().to_owned()).or_insert(0) += 1;
         let mut query = vec![
             ("serviceKey", self.service_key.clone()),
             ("resultType", self.contract.result_type.clone()),
         ];
         query.extend(params.iter().map(|(name, value)| (*name, value.clone())));
-        let response = self
-            .http
-            .get(format!("{}{}", self.base_uri, endpoint.path))
-            .query(&query)
-            .send()
-            .await
-            // The URL holds the key; an error must never print it.
-            .map_err(|error| {
-                anyhow::anyhow!("{} request failed: {}", api.name(), error.without_url())
-            })?;
-        let status = response.status().as_u16();
-        let body = response.text().await.map_err(|error| {
-            anyhow::anyhow!("{} body failed: {}", api.name(), error.without_url())
-        })?;
+        let url = format!("{}{}", self.base_uri, endpoint.path);
+        let rate = self
+            .rates
+            .entry(api)
+            .or_insert_with(|| ProviderRate::new(api.name()));
+        let call = call_gateway(&self.http, rate, api.name(), &url, &query).await;
+        *state.budget.calls.entry(api.name().to_owned()).or_insert(0) += call.attempts;
+        let quota_spent = call.quota_spent;
+        let (status, body) = call.answer?;
         let line = json!({
             "operation": endpoint.operation,
             "request": params.iter().map(|(name, value)| ((*name).to_owned(), JsonValue::from(value.clone()))).collect::<serde_json::Map<_, _>>(),
@@ -688,7 +797,7 @@ impl<'a> Fetcher<'a> {
             .push(serde_json::to_string(&line)?);
         let answer = read_answer(&self.contract.result_codes, status, &body)
             .with_context(|| format!("{} {:?}", api.name(), params))?;
-        if answer == Answer::QuotaRefused {
+        if answer == Answer::QuotaRefused || quota_spent {
             state.budget.quota_refused.insert(api.name().to_owned());
         }
         Ok(Sent::Answer(answer))
@@ -875,8 +984,8 @@ pub(crate) async fn collect(
         .pending_results
         .sort_by_key(|pending| pending.closed_at_utc);
     // At most this many bid-result asks per run, so a large owed backlog drains over many runs
-    // instead of one run walking thousands at the request spacing and exceeding the job's time
-    // limit (incident 2026-10-26: ~7,600 owed × 0.5s blew past the limit after the daily budget reset).
+    // instead of one run walking thousands and exceeding the job's time limit (incident
+    // 2026-10-26: ~7,600 owed × 0.5s blew past the limit after the daily budget reset).
     let per_run = contract
         .item_bid_result
         .per_run_limit
@@ -1013,6 +1122,26 @@ pub(crate) async fn collect(
     Ok(report)
 }
 
+/// Where one run's wall time went, in seconds (root ADR-0629 run evidence): the API calls, the two
+/// media steps (their download and rendition-ladder split is in each step's `MediaReport`) and the
+/// Bronze commits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub(crate) struct Phases {
+    pub(crate) api_calls_seconds: f64,
+    pub(crate) item_media_seconds: f64,
+    pub(crate) announcement_media_seconds: f64,
+    pub(crate) persist_seconds: f64,
+    pub(crate) total_seconds: f64,
+}
+
+/// Prints the run's evidence as one grep-able line (the manifest is deleted after a successful run).
+fn print_evidence(phases: &Phases, rates: &[RateEvidence]) {
+    println!(
+        "onbid-run-evidence-json {}",
+        json!({"phases": phases, "rates": rates})
+    );
+}
+
 /// The run's id and every object's `source_snapshot_id`: when the run started.
 pub(crate) fn run_id(at: DateTime<Utc>) -> String {
     at.format("%Y%m%dT%H%M%SZ").to_string()
@@ -1035,15 +1164,18 @@ pub async fn run() -> anyhow::Result<()> {
     let mut state = State::load(&state_path)?;
     // Root ADR-0542 §3: the closed items from before the collector kept them, once.
     let seeded = closed::load_seed(&mut state, config.closed_owed_seed.as_deref())?;
-    let mut fetcher = Fetcher::new(
-        &contract,
-        &config.base_uri,
-        &config.service_key,
-        config.request_spacing,
-    )?;
-    let mut report = match collect(&contract, &mut fetcher, &mut state, now).await {
+    let mut fetcher = Fetcher::new(&contract, &config.base_uri, &config.service_key)?;
+    let run_started = std::time::Instant::now();
+    let collected = collect(&contract, &mut fetcher, &mut state, now).await;
+    let mut phases = Phases {
+        api_calls_seconds: run_started.elapsed().as_secs_f64(),
+        ..Phases::default()
+    };
+    let mut report = match collected {
         Ok(report) => report,
         Err(error) => {
+            phases.total_seconds = phases.api_calls_seconds;
+            print_evidence(&phases, &fetcher.rate_evidence());
             // The calls were spent; only the counts are kept, so the next run asks again. The
             // state as it stood is read again here, on the failure only, instead of a second copy
             // of it being held through every run.
@@ -1100,6 +1232,7 @@ pub async fn run() -> anyhow::Result<()> {
             fields: &contract.media.fields,
             renditions: Some(&contract.media.renditions),
         };
+        let item_media_started = std::time::Instant::now();
         if let Some(detail_lines) = fetcher.lines.get(&Api::ItemDetail).cloned() {
             match &http {
                 Ok(http) => {
@@ -1137,6 +1270,8 @@ pub async fn run() -> anyhow::Result<()> {
                 }
             }
         }
+        phases.item_media_seconds = item_media_started.elapsed().as_secs_f64();
+        let announcement_media_started = std::time::Instant::now();
         // 공고상세 attachments (root ADR-0340 §4): the same store and rules, within what is left of
         // this run's caps and time budget; an announcement is complete once its attachments landed.
         if let (Some(lines), Ok(http)) =
@@ -1165,6 +1300,8 @@ pub async fn run() -> anyhow::Result<()> {
                 .lines
                 .insert(Api::AnnouncementDetail, mirrored.lines);
         }
+        phases.announcement_media_seconds = announcement_media_started.elapsed().as_secs_f64();
+        let persist_started = std::time::Instant::now();
         for (api, lines) in &fetcher.lines {
             objects.push(
                 persist(
@@ -1178,6 +1315,7 @@ pub async fn run() -> anyhow::Result<()> {
                 .await?,
             );
         }
+        phases.persist_seconds = persist_started.elapsed().as_secs_f64();
     } else {
         for (api, lines) in &fetcher.lines {
             objects.push(
@@ -1193,6 +1331,8 @@ pub async fn run() -> anyhow::Result<()> {
             );
         }
     }
+    phases.total_seconds = run_started.elapsed().as_secs_f64();
+    let rates = fetcher.rate_evidence();
     let manifest = json!({
         "schema_version": MANIFEST_SCHEMA,
         "source_snapshot_id": run_id(now),
@@ -1200,6 +1340,8 @@ pub async fn run() -> anyhow::Result<()> {
         "live_write": config.live_write,
         "report": report,
         "calls": state.budget.calls,
+        "phases": phases,
+        "rates": rates,
         "media": media_report,
         "announcement_media": announcement_media_report,
         "objects": objects,
@@ -1218,7 +1360,7 @@ pub async fn run() -> anyhow::Result<()> {
                 coverage.originals_rule_mismatched = media.originals_rule_mismatched;
                 coverage.ladders_deferred = media.ladders_deferred;
             }
-            if let Err(error) = write_metrics(dir, &coverage, now) {
+            if let Err(error) = write_metrics(dir, &coverage, &rates, now) {
                 tracing::warn!(error = %error, "Onbid coverage metrics were not written");
             }
         }
@@ -1242,6 +1384,7 @@ pub async fn run() -> anyhow::Result<()> {
             serde_json::to_string(media).unwrap_or_default()
         );
     }
+    print_evidence(&phases, &rates);
     println!(
         "foundation-job-outcome {}",
         if objects.iter().any(|object| object.written) {

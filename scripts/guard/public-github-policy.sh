@@ -141,6 +141,7 @@ require(candidate_gitattributes == [".gitattributes"],
 third_party_policy = load("third-party-artifact-policy.json")
 expected_third_party_paths = {
     ".gitattributes",
+    "LICENSES/Apache-2.0.txt",
     "LICENSES/OFL-1.1.txt",
     "THIRD_PARTY_NOTICES.md",
     "products/gongzzang/apps/web/public/fonts/LICENSE-PRETENDARD.txt",
