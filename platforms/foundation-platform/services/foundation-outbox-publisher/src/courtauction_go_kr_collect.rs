@@ -857,9 +857,108 @@ async fn run_specs(
 /// # Errors
 /// Returns an error when the configuration is invalid, a Bronze commit fails, the manifest cannot
 /// be written, or the run got no answer at all (no progress: the unit's failure is the alert).
+/// The rows of `named` (one of the collector's frontier tables, `contract`'s) at its head, as the snapshot scan
+/// renders them (root ADR-0289: the frontier is the lakehouse's last reads). On the Lakekeeper catalog (the AWS
+/// lane, root ADR-0624) `DuckDB` reads them with the lane's client, rendered as the scan would
+/// (`scan_shaped_select`); elsewhere the scan. A table with no snapshot yet holds no row there; on the
+/// Lakekeeper catalog the run has already waited for it ([`waiting_on_lakekeeper`]), so it is refused.
+pub(crate) async fn head_rows(
+    named: &str,
+    contract: &lakehouse_domain::LakehouseTableContract,
+    section: &str,
+) -> anyhow::Result<Vec<serde_json::Map<String, serde_json::Value>>> {
+    use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
+    use foundation_publisher_silver::duckdb_parquet_stage::{
+        scan_shaped_select, table_at, DuckDbParquetStage, LakehouseRead,
+    };
+    use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+
+    anyhow::ensure!(
+        named == contract.table_name,
+        "{section} names {named}, the collector reads {}",
+        contract.table_name
+    );
+    let settings =
+        foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()?;
+    if settings.client.is_some() {
+        let catalog = settings.rest_catalog().await?;
+        let head = catalog
+            .load_current_snapshot_manifest_list(named)
+            .await
+            .with_context(|| format!("failed to resolve {named}"))?
+            .with_context(|| format!("{named} holds no snapshot, though the run waited for it"))?;
+        let stage = DuckDbParquetStage::open_reading_lakehouse(
+            &std::env::temp_dir(),
+            &LakehouseRead::from_env()?,
+        )?;
+        return stage
+            .json_rows(&scan_shaped_select(
+                contract,
+                &table_at(named, head.snapshot_id)?,
+            )?)?
+            .iter()
+            .map(|row| Ok(serde_json::from_str(row)?))
+            .collect();
+    }
+    let catalog = IcebergRestCatalog::new(
+        LakehouseCatalogConfig::reader_from_env()
+            .context("failed to configure the Iceberg catalog")?,
+    )
+    .context("failed to build the Iceberg catalog client")?;
+    let Some(snapshot) = catalog
+        .load_current_snapshot_manifest_list(named)
+        .await
+        .with_context(|| format!("failed to resolve {named}"))?
+    else {
+        return Ok(Vec::new());
+    };
+    let lakehouse = LakehouseObjectReader::from_env()?;
+    Ok(scan_snapshot_rows(contract, &lakehouse, &snapshot)
+        .await?
+        .rows)
+}
+
+/// On the Lakekeeper catalog (the AWS lane, root ADR-0624 A1), the first frontier table that holds no snapshot
+/// yet: its load's rebuild from Bronze comes first, so the collector never starts from empty state (root
+/// ADR-0616 §7) and asks the site nothing. `None` elsewhere, where a table with no snapshot is a first run.
+async fn waiting_on_lakekeeper(contract: &SourceContract) -> anyhow::Result<Option<String>> {
+    let settings =
+        foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()?;
+    if settings.client.is_none() {
+        return Ok(None);
+    }
+    let catalog = settings.rest_catalog().await?;
+    let reports = &contract.appraisal_reports;
+    for table in [
+        &contract.item_detail.read_from,
+        &contract.case_documents.read_from,
+        &contract.dividend_notices.objects_from,
+        &contract.sale_specifications.reads_from,
+        &reports.read_from,
+        &reports.reports_from,
+        &reports.reads_from,
+    ] {
+        let head = catalog
+            .load_current_snapshot_manifest_list(table)
+            .await
+            .with_context(|| format!("failed to resolve {table}"))?;
+        if head.is_none() {
+            return Ok(Some(table.clone()));
+        }
+    }
+    Ok(None)
+}
+
 pub async fn run() -> anyhow::Result<()> {
     let contract = source_contract()?;
     let config = Config::from_env(&contract)?;
+    if let Some(table) = waiting_on_lakekeeper(&contract).await? {
+        foundation_publisher_core::pipes::not_ready(&format!(
+            "{table} holds no snapshot yet: its load's rebuild from Bronze comes first, before courtauction.go.kr is asked anything"
+        ));
+        foundation_publisher_core::pipes::outcome("waiting", None);
+        return Ok(());
+    }
     std::fs::create_dir_all(&config.output_dir)?;
     let started = Utc::now();
     let switches = switches_dir();

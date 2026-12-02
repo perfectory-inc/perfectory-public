@@ -37,6 +37,7 @@ mod kept_records;
 mod pinned_head;
 mod r2_read;
 mod read_only;
+mod scan_shaped;
 mod table_at;
 
 /// Reads the objects of a table whose location is a local directory.

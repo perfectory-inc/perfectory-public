@@ -264,32 +264,10 @@ pub(crate) fn last_reads_of<'a>(
 pub(crate) async fn last_reads_from_lakehouse(
     detail: &ItemDetail,
 ) -> anyhow::Result<HashMap<Key, LastRead>> {
-    use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
-    use lakehouse_domain::SILVER_COURT_AUCTION_ITEM_DETAIL;
-    use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+    use lakehouse_domain::SILVER_COURT_AUCTION_ITEM_DETAIL as DETAIL;
 
-    anyhow::ensure!(
-        detail.read_from == SILVER_COURT_AUCTION_ITEM_DETAIL.table_name,
-        "item_detail.read_from names {}, the collector reads {}",
-        detail.read_from,
-        SILVER_COURT_AUCTION_ITEM_DETAIL.table_name
-    );
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::reader_from_env()
-            .context("failed to configure the Iceberg catalog")?,
-    )
-    .context("failed to build the Iceberg catalog client")?;
-    let Some(snapshot) = catalog
-        .load_current_snapshot_manifest_list(&detail.read_from)
-        .await
-        .with_context(|| format!("failed to resolve {}", detail.read_from))?
-    else {
-        return Ok(HashMap::new());
-    };
-    let lakehouse = LakehouseObjectReader::from_env()?;
-    let scanned =
-        scan_snapshot_rows(&SILVER_COURT_AUCTION_ITEM_DETAIL, &lakehouse, &snapshot).await?;
-    Ok(last_reads_of(scanned.rows.iter()))
+    let rows = super::head_rows(&detail.read_from, &DETAIL, "item_detail.read_from").await?;
+    Ok(last_reads_of(rows.iter()))
 }
 
 /// The prefix the photos are stored under: the value the contract points at (one store, its

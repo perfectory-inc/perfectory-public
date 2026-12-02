@@ -265,6 +265,45 @@ pub fn table_at(table: &str, snapshot: i64) -> anyhow::Result<String> {
     table_at_in(LAKEHOUSE_CATALOG, table, snapshot)
 }
 
+/// `SELECT` of every column of `contract` from `relation`, each as the snapshot scan renders it.
+///
+/// The scan (`lakehouse_snapshot_scan`) hands on a date as `YYYY-MM-DD`, an instant as
+/// `YYYY-MM-DDTHH:MM:SSZ` and a decimal as its exact text; other values as `DuckDB` gives them. A
+/// reader that took the scan's rows takes these unchanged: a collector reading its frontier through
+/// `DuckDB` on the Lakekeeper catalog (root ADR-0624), where the scan has no catalog token to load
+/// with. An instant is read as its microseconds: no time zone database is loaded in the stage.
+///
+/// # Errors
+/// A column name that is not a plain lower-case name.
+pub fn scan_shaped_select(
+    contract: &LakehouseTableContract,
+    relation: &str,
+) -> anyhow::Result<String> {
+    let columns = contract
+        .columns
+        .iter()
+        .map(|column| {
+            let name = column.name;
+            ensure!(
+                name.bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'),
+                "{name} is not a plain column name"
+            );
+            Ok(match column.logical_type {
+                "date" => format!("strftime({name}, '%Y-%m-%d') AS {name}"),
+                "timestamp" => format!(
+                    "strftime(make_timestamp(epoch_us({name})), '%Y-%m-%dT%H:%M:%SZ') AS {name}"
+                ),
+                decimal if decimal.starts_with("decimal(") => {
+                    format!("CAST({name} AS VARCHAR) AS {name}")
+                }
+                _ => name.to_owned(),
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    Ok(format!("SELECT {} FROM {relation}", columns.join(", ")))
+}
+
 /// [`table_at`] in the catalog a stage attached under another name.
 ///
 /// # Errors
