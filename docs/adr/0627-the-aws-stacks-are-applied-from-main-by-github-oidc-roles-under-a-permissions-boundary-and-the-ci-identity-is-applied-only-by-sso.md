@@ -166,3 +166,14 @@ CI 와 노트북이 같은 스크립트로 계획하고 적용한다. 스택의 
 그런 run 은 PR 에 검사를 하나도 남기지 않는다. 결정은 그대로이고, 같은 종류(핀이 계약에만 있고 살아 있지 않다)를 이렇게 닫는다:
 `configure-public-repository.sh selected-actions` 가 그 파일을 넣고 읽어 보며(관리자, 핀을 더하는 PR 의 병합 전), `scripts/ci/repository_drift.py` 가
 매일 48시간 안에 시작하지 못한 run 을 알린다(ADR-0570 의 넷째 신호). 관리자 토큰을 CI 에 두어 저절로 넣는 길은 ADR-0570 이 기각한 그대로다.
+
+## 덧붙임 (2026-12-02, W120)
+
+`aws-apply` 의 잡은 적용할 릴리스의 커밋을 받아 그 스크립트와 계약을 돌리지만, 워크플로 파일은 GitHub 이 늘 main 의 것을 쓴다(`workflow_run`).
+2026-12-02 03:13Z, #1829 가 워크플로에 새 플래그(`--github-output`)와 새 계약 키(`ci.canary`)를 쓰게 한 뒤, 그보다 먼저 병합된 9ceef878 의 릴리스가
+늦게 끝나 그 run 이 9ceef878 을 적용했다. main 의 워크플로가 9ceef878 의 옛 스크립트에 그것을 물어 카나리아·dev 파일 잡이 실패했고, 그 뒤의
+`lakekeeper-prod`·`platform` 이 건너뛰어 어떤 릴리스도 AWS 에 닿지 않았다. PR 의 CI 는 이것을 볼 수 없다(PR 안에서는 워크플로와 스크립트가 같다).
+결정은 그대로이고, 같은 종류를 이렇게 닫는다: 첫 잡(`aws-stack.py target`)은 가장 새 릴리스가 돌고 있는 `aws-apply.yml` 과 다른 것을 가지면 아무것도
+적용하지 않고 그 까닭을 쓴다. 이 워크플로를 릴리스의 변경 범위(`tools/ci/change-scope.json`)에 넣어, 그것을 바꾼 커밋이 자기 릴리스를 갖고 그 릴리스가
+적용한다. 잡이 부르는 것은 늘 받은 릴리스의 것이므로 같은 일이 스크립트 사이에서는 생기지 않는다. 시험: `test_aws_stack_script.py`
+`TheReleaseAnApplyRunApplies`.

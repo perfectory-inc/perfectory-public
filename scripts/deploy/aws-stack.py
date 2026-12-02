@@ -5,6 +5,7 @@
                        [--github-output]
     aws-stack.py apply <stack> [--commit <sha>|newest] [--runtime-commit <sha>] [--summary <file.md>]
     aws-stack.py newest [--ref <ref>]
+    aws-stack.py target [--ref <ref>] [--released <sha>] --workflow <path>
     aws-stack.py pull-request [--ref <ref>]
     aws-stack.py notify <stack> --commit <sha> --run <url>
 
@@ -30,6 +31,12 @@ A stack with `snapshot_before_apply` (Lakekeeper prod): a plan that is not empty
 snapshot of the environment's own database instance has become available, and the snapshots this step made that are
 older than `retention_days` are deleted (root ADR-0633), so a bad migration rolls back from the snapshot.
 `newest`: the newest first-parent commit of <ref> whose release published its AWS image record.
+`target` (the aws-apply workflow's first job): print the release this run applies, or nothing. Nothing when the newest
+release is not the run's own (`--released`, the release build that started it; a manual run gives none), and nothing
+when that release's <path> (the workflow running) is not <ref>'s: every job checks out the release, so main's workflow
+would run that release's older scripts and contracts (2026-12-02 03:13Z: release 9ceef878 under the workflow of
+e5ddb8ab, which asked its scripts for a flag and a contract key they did not have yet). The workflow is in the
+release's change scope, so the commit that changed it has a release of its own, and that one applies.
 `pull-request` (the aws-plan workflow): on a pull request, plan every stack of `ci.stacks` without the lock, with
 the newest release's images, and keep one comment on the pull request with the plans' names; on any other event
 (the merge queue, the nightly run), where no plan role is given, validate every stack without credentials.
@@ -539,6 +546,29 @@ def newest(ref: str) -> str:
     raise fail(f"none of the last {SEARCH_DEPTH} commits of {ref} has a release with AWS images")
 
 
+def carries(commit: str, ref: str, path: str) -> bool:
+    """Whether `commit` holds the same `path` as `ref`."""
+    diff = subprocess.run(["git", "-C", str(ROOT), "diff", "--quiet", commit, ref, "--", path])
+    if diff.returncode not in (0, 1):
+        raise fail(f"git could not compare {path} between {commit} and {ref}")
+    return diff.returncode == 0
+
+
+def target(ref: str, released: str | None, workflow: str) -> str | None:
+    """The release this run of the apply workflow applies, or None (root ADR-0627 §5 and its 2026-12-02 W120 note)."""
+    commit = newest(ref)
+    if released and commit != released:
+        print(f"aws-apply: the newest release on main is {commit}, not this run's {released}; nothing to apply", file=sys.stderr)
+        return None
+    if not carries(commit, ref, workflow):
+        print(f"aws-apply: release {commit} predates this run's {workflow}, which changed after it: its jobs would run that "
+              f"release's scripts under this workflow. The commit that changed the workflow has its own release, which "
+              f"applies; nothing to apply", file=sys.stderr)
+        return None
+    print(f"aws-apply: applying {commit}", file=sys.stderr)
+    return commit
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -554,6 +584,10 @@ def main(argv: list[str] | None = None) -> int:
         each.add_argument("--github-output", action="store_true", help="write changes=true|false to GITHUB_OUTPUT")
     latest = sub.add_parser("newest")
     latest.add_argument("--ref", default="origin/main")
+    chosen = sub.add_parser("target")
+    chosen.add_argument("--ref", default="HEAD", help="the commit whose workflow is running")
+    chosen.add_argument("--released", default="", help="the release build's commit that started the run; empty for a manual run")
+    chosen.add_argument("--workflow", required=True, help="the running workflow's path")
     pr = sub.add_parser("pull-request")
     pr.add_argument("--ref", default="origin/main")
     alarm = sub.add_parser("notify")
@@ -563,6 +597,11 @@ def main(argv: list[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     if arguments.command == "newest":
         print(newest(arguments.ref))
+        return 0
+    if arguments.command == "target":
+        commit = target(arguments.ref, arguments.released or None, arguments.workflow)
+        if commit:
+            print(commit)
         return 0
     if arguments.command == "pull-request":
         return pull_request(arguments.ref)

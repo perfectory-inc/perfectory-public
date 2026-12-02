@@ -17,9 +17,12 @@ import io
 import json
 import os
 import pathlib
+import shutil
+import subprocess
+import tempfile
 import unittest
 import urllib.error
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[4]
@@ -174,6 +177,61 @@ class RefusalsAndTheNewestRelease(unittest.TestCase):
         with mock.patch.object(module, "release_images", return_value=release), mock.patch.object(release, "registry_get", side_effect=registry_get), \
                 mock.patch.object(module.subprocess, "run", return_value=mock.Mock(stdout="\n".join(commits))):
             self.assertEqual(module.newest("origin/main"), "2" * 40)
+
+
+class TheReleaseAnApplyRunApplies(unittest.TestCase):
+    """Root ADR-0627 §5 (2026-12-02 W120 note): a run applies the newest release, only its own, and only when that release
+    carries the workflow that runs it. 2026-12-02 03:13Z: release 9ceef878 finished late under e5ddb8ab's workflow,
+    whose jobs asked 9ceef878's scripts for a flag and a contract key they did not have; every stack after the canary
+    was skipped."""
+
+    def setUp(self) -> None:
+        self.module = load()
+        self.work = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.work, True)
+        git = ["git", "-C", str(self.work), "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid"]
+        subprocess.run([*git[:3], "init", "-q"], check=True)
+        self.commits = []
+        for workflow, script in (("one", "one"), ("one", "two"), ("two", "two")):
+            (self.work / "workflow.yml").write_text(workflow, encoding="utf-8")
+            (self.work / "script.py").write_text(script, encoding="utf-8")
+            subprocess.run([*git, "add", "-A"], check=True)
+            subprocess.run([*git, "commit", "-q", "-m", f"{workflow} {script}"], check=True)
+            self.commits.append(subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip())
+
+    def choose(self, newest: str, released: str | None) -> str | None:
+        with mock.patch.object(self.module, "ROOT", self.work), mock.patch.object(self.module, "newest", return_value=newest), \
+                redirect_stderr(io.StringIO()) as said:
+            chosen = self.module.target("HEAD", released, "workflow.yml")
+        self.said = said.getvalue()
+        return chosen
+
+    def test_its_own_release_that_carries_the_workflow_applies(self) -> None:
+        self.assertEqual(self.choose(self.commits[2], self.commits[2]), self.commits[2])
+
+    def test_a_release_that_finished_after_a_newer_one_applies_nothing(self) -> None:
+        self.assertIsNone(self.choose(self.commits[2], self.commits[1]))
+        self.assertIn("not this run's", self.said)
+
+    def test_a_release_older_than_the_workflow_applies_nothing(self) -> None:
+        self.assertIsNone(self.choose(self.commits[1], self.commits[1]))
+        self.assertIn("predates", self.said)
+
+    def test_only_the_workflow_matters_not_the_other_files(self) -> None:
+        # The scripts changed between the first and second commit, the workflow did not: a release is its own code.
+        with mock.patch.object(self.module, "ROOT", self.work), mock.patch.object(self.module, "newest", return_value=self.commits[0]), \
+                redirect_stderr(io.StringIO()):
+            self.assertEqual(self.module.target(self.commits[1], self.commits[0], "workflow.yml"), self.commits[0])
+
+    def test_a_manual_run_applies_the_newest_release_that_carries_the_workflow(self) -> None:
+        self.assertEqual(self.choose(self.commits[2], None), self.commits[2])
+        self.assertIsNone(self.choose(self.commits[1], None))
+
+    def test_the_workflow_asks_the_script_and_the_workflow_is_in_the_release_scope(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "aws-apply.yml").read_text(encoding="utf-8")
+        self.assertIn("aws-stack.py target --ref HEAD --released \"$RELEASED\" --workflow .github/workflows/aws-apply.yml", workflow)
+        scope = json.loads((ROOT / "tools" / "ci" / "change-scope.json").read_text(encoding="utf-8"))
+        self.assertIn(".github/workflows/aws-apply.yml", scope["workflows"]["foundation-release-build.yml"]["paths"])
 
 
 class ThePullRequestAndTheAlarm(unittest.TestCase):
