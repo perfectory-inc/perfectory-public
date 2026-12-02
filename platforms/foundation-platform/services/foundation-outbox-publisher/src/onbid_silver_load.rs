@@ -11,20 +11,24 @@
 //! once (`silver_load_lane::TablePass`), recording every object of the pass even when it holds no
 //! row (root ADR-0559, ADR-0560). It was the Spark job `data_go_kr_onbid.py`. The last stdout line
 //! is `data-go-kr-onbid-summary-json {json}`, the one the Spark job printed.
+//! `run-onbid-public-auction-silver` is the AWS lane's one command (`silver_load_lane::run_passes`
+//! over the same plans, root ADR-0635 §2).
 
 use std::{
-    path::PathBuf,
+    path::Path,
     sync::{Mutex, MutexGuard},
     time::{Duration, Instant},
 };
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
+use foundation_publisher_core::{
+    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
+};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     onbid_silver_stage::{
         compared_changes, item_changes, plan_dirs, planned_objects, read_object, OnbidSource,
-        PlannedObject, Role,
+        PlannedObject, Role, ROLES,
     },
     place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
@@ -33,13 +37,14 @@ use foundation_publisher_silver::{
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::public_data_control_support::required_env_value;
-use crate::silver_load_lane::TablePass;
+use crate::silver_load_lane::{LanePlan, PlanSource, TablePass};
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_ONBID_PLAN_ROOT";
+const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_ONBID_PUBLIC_AUCTION_SILVER_OUTPUT_DIR";
 pub(crate) const PARCEL_SOURCE: &str =
     include_str!("../../../infra/lakehouse/contracts/vworld-parcel-source-objects.json");
 
@@ -183,17 +188,57 @@ impl Run {
     }
 }
 
-/// Loads every planned object and prints the summary line.
+/// Loads the plans under `PLAN_ROOT` (the host's run) and prints the summary line.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    let started = Instant::now();
-    let plan_root = PathBuf::from(required_env_value(PLAN_ROOT_ENV)?);
+    load(Path::new(&required_env_value(PLAN_ROOT_ENV)?))
+        .await
+        .map(|_| ())
+}
+
+/// The lane's command (`silver_load_lane::run_passes`): the host script's plans, load, late check, outcome line.
+///
+/// # Errors
+/// As `run_passes`.
+pub(crate) async fn run_lane() -> anyhow::Result<()> {
+    let (window_days, max_objects) = crate::silver_load_lane::silver_load_settings(
+        crate::data_go_kr_onbid_collect::CONTRACT_JSON,
+        "data-go-kr-onbid.contract.json",
+    )?;
     let source = OnbidSource::compiled()?;
-    let objects = planned_objects(&plan_dirs(&plan_root)?, &source)?;
+    let sources = ROLES
+        .into_iter()
+        .map(|role| {
+            Ok(PlanSource {
+                table: role.table().to_owned(),
+                slugs: vec![source.source_slug(role)?],
+                window_days,
+                max_objects,
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    let lane = LanePlan {
+        name: "onbid-public-auction-silver",
+        sources,
+        work: Path::new(&required_env_value(LANE_OUTPUT_ENV)?).join("plans"),
+        always_load: false,
+    };
+    // A pass that loaded objects changed the tables (their commits record them).
+    crate::silver_load_lane::run_passes(&lane, |plan_root| async move { load(&plan_root).await })
+        .await
+}
+
+/// Loads every object the plans under `plan_root` fetched, commits each table once, and prints the summary line;
+/// whether it loaded an object (an object the time budget left is the next pass's).
+async fn load(plan_root: &Path) -> anyhow::Result<bool> {
+    let started = Instant::now();
+    let source = OnbidSource::compiled()?;
+    let objects = planned_objects(&plan_dirs(plan_root)?, &source)?;
     let budget = Duration::from_secs(source.run_time_budget_seconds()?);
     let committer = LakehouseDataCommitter::from_env().await?;
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    // The catalog the environment names: the current one, or Lakekeeper with the lane's client.
+    let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(
-        &plan_root,
+        plan_root,
         &LakehouseRead::from_env()?,
     )?);
     locked(&stage)?
@@ -268,11 +313,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         pass.commit(&run.committer, &stage, None).await?;
     }
     drop(stage);
+    let changed = !loaded.is_empty();
     summary["objects"] = Value::Array(loaded);
     summary["deferred"] = json!(deferred);
     summary["seconds"] = json!(seconds(started));
     // The unit's limit is set from this (root ADR-0455): the most its cgroup held this run.
     summary["memory_peak_bytes"] = json!(process_memory::cgroup_peak_bytes());
     println!("data-go-kr-onbid-summary-json {summary}");
-    Ok(())
+    Ok(changed)
 }
