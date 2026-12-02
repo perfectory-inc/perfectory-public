@@ -1312,14 +1312,10 @@ fn the_retired_catalog_loaders_are_not_commands() {
     }
 }
 
-/// The ladders a collector run deferred, made from the Silver photo indexes (root ADR-0429).
+/// No ladder is made any more (root ADR-0634): the backlog command is gone.
 #[test]
-fn media_ladder_backlog_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "media-ladder-backlog"])?,
-        Command::MediaLadderBacklog
-    );
-    Ok(())
+fn the_ladder_backlog_is_not_a_command() {
+    assert!(parse_command(["publisher", "media-ladder-backlog"]).is_err());
 }
 
 #[test]

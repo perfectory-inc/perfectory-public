@@ -25,7 +25,7 @@ reason = "minimatch: Dawneer 웹과 Gongzzang 의 openapi-typescript 7.13.0(최�
 [[IgnoredVulns]]
 id = "RUSTSEC-2024-0436"
 ignoreUntil = 2027-02-02
-reason = "paste: 취약점이 아니라 '관리 중단' 권고다. 사진 사다리(root ADR-0427)의 AVIF 인코더 rav1e 0.8.1(최신)이 컴파일 때만 쓰는 proc-macro 로 끌어온다 — 실행 바이너리에 코드가 없다. deny.toml 이 같은 권고를 parquet 때문에 이미 열어 두었다. rav1e 가 paste 를 떼면(업스트림 이슈) 닫는다."
+reason = "paste: 취약점이 아니라 '관리 중단' 권고다. parquet 59.1.0 이 직접 끌어오고, 그것을 떼어 낸 59.x 릴리스가 아직 없다(deny.toml 의 같은 권고). 사진 사다리의 AVIF 인코더 rav1e 는 루트 ADR-0634 로 빠졌다. parquet 이 paste 를 떼면 닫는다."
 
 
 [[IgnoredVulns]]

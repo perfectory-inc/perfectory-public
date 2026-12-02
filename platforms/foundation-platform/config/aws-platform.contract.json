@@ -284,8 +284,7 @@
           "bronze/source=datagokr__onbid_real_estate_item/",
           "bronze/source=datagokr__onbid_real_estate_item_detail/",
           "media/display/",
-          "media/received/",
-          "media/rendition/"
+          "media/received/"
         ]
       },
       "data_go_kr_file_data_collect": {

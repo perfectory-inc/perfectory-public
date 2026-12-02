@@ -1,6 +1,6 @@
 # ADR 0427: 사진은 저장된 원본에서 한 번 만든 표시 사다리로 보이고, 원본 규칙이 어긋나면 세어 알린다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0634](./0634-a-photo-is-resized-at-the-edge-when-it-is-viewed-from-its-stored-original-and-no-rendition-ladder-is-made.md)
 - Date: 2026-11-06
 - Builds on: [ADR-0297](./0297-parcel-media-captures-originals-first-and-pre-generates-display-sizes.md) §2·§3·§8(이 ADR 이 그 이행이다),
   [ADR-0424](./0424-a-public-auction-photo-is-stored-at-its-original-size-beside-the-providers-thumbnail.md),

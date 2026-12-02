@@ -23,7 +23,7 @@ unused-ignored-advisory = "deny"
 # so retain this compile-time-only maintenance exception until a compatible
 # release is published, then upgrade Parquet and delete it.
 ignore = [
-    { id = "RUSTSEC-2024-0436", expiry = "2027-02-02", reason = "parquet 59.1.0 still directly depends on paste; no compatible released Parquet 59.x removes it as of 2026-07-23; rav1e 0.8.1 (the AVIF encoder of the photo ladder, root ADR-0427) uses it as a compile-time proc-macro too" },
+    { id = "RUSTSEC-2024-0436", expiry = "2027-02-02", reason = "parquet 59.1.0 still directly depends on paste; no compatible released Parquet 59.x removes it as of 2026-07-23" },
     { id = "RUSTSEC-2026-0543", expiry = "2027-02-16", reason = "chrono is unmaintained (informational, all versions; no fixed release exists as of 2026-11-18, latest 0.4.45); it is a direct dependency here and is also pulled by sqlx-core, arrow, parquet, iceberg, calamine, croner and serde_with, so it cannot leave the lockfile by our change alone; mirrors osv-scanner.toml (root ADR-0414); review by 2027-02-16" },
     { id = "RUSTSEC-2026-0574", expiry = "2026-12-19", reason = "heapless 0.8.0 via rstar 0.12.2 via geo 0.33.1 (catalog-domain); unsound (informational), fixed only in heapless >=0.9.4, which needs rstar 0.14, which geo supports only on main (georust/geo#1641, merged 2026-11-12, unreleased; crates.io geo 0.33.1 requires rstar ^0.12); rstar uses only heapless::binary_heap (none of the flagged APIs; -0577's IntoIter::drop needs a panicking element Drop, rstar's elements are a reference and a distance); mirrors osv-scanner.toml (root ADR-0414); review by 2026-12-19" },
     { id = "RUSTSEC-2026-0575", expiry = "2026-12-19", reason = "same as RUSTSEC-2026-0574 (heapless <0.9.4 unsound via rstar 0.12.2 via geo 0.33.1; georust/geo#1641 unreleased); review by 2026-12-19" },
@@ -55,14 +55,10 @@ allow = [
     "Unicode-DFS-2016",
     "Zlib",
 ]
-# libfuzzer-sys (NCSA, OSI approved) is a `cfg(fuzzing)` dependency of rav1e, the AVIF encoder of
-# the photo ladder (root ADR-0427): it is never compiled into any of our builds, but cargo-deny
-# reads every target. The exception names that one crate; NCSA is not allowed anywhere else.
 # borrow-or-share (MIT-0, OSI approved: MIT without the attribution clause) is a dependency of
 # fluent-uri under jsonschema's `referencing`, the validator the takeover verdict holds each document
 # to the schema registry with (root ADR-0564 Revision 2026-11-22, second). MIT-0 asks less than MIT.
 exceptions = [
-    { crate = "libfuzzer-sys", allow = ["NCSA"] },
     { crate = "borrow-or-share", allow = ["MIT-0"] },
 ]
 
