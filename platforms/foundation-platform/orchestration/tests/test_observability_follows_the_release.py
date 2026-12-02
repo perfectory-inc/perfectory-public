@@ -68,6 +68,28 @@ class TheHealthCheckWaitsOutAStart(unittest.TestCase):
         self.assertGreaterEqual(seconds(re.search(r"stop_grace_period: (\S+)", service("prometheus")).group(1)), 60)
 
 
+class NoUnauthenticatedControlOverHttp(unittest.TestCase):
+    """W125 NV-5: --web.enable-lifecycle opened POST /-/quit and /-/reload to anything that reached
+    the port (loopback, the runtime network, a host-network browser); the admin API would add TSDB
+    deletion. Prometheus has no authentication of its own here, so neither is enabled anywhere."""
+
+    FLAGS = re.compile(r"--web\.enable-(?:lifecycle|admin-api)\b")
+
+    def test_no_compose_file_enables_prometheus_lifecycle_or_admin_endpoints(self):
+        repository = PLATFORM.parents[1]
+        files = [path for pattern in ("**/compose*.yml", "**/compose*.yaml", "**/docker-compose*.yml")
+                 for path in repository.glob(pattern) if "node_modules" not in path.parts]
+        self.assertIn(COMPOSE, files)
+        for path in files:
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if not line.lstrip().startswith("#"):
+                    self.assertIsNone(self.FLAGS.search(line), f"{path.relative_to(repository)}:{number}")
+
+    def test_the_runbook_does_not_reload_prometheus_over_http(self):
+        runbook = (PLATFORM / "docs/runbooks/operations-map.md").read_text(encoding="utf-8")
+        self.assertNotIn("19090/-/", runbook)
+
+
 class TheyAreRecreatedOnlyWhenTheirFilesChange(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="observability-")
