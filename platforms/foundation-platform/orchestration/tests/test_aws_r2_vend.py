@@ -28,6 +28,7 @@ ACCOUNT = "synthetic-account"
 LANES = {"writes": {"write_prefixes": ["bronze/source=a__list/", "onbid/media/", "collector-state/writes/"],
                     "read_prefixes": []},
          "reads_too": {"write_prefixes": ["bronze/source=b__x/"], "read_prefixes": ["bronze/source=c__profile/"]},
+         "reads_only": {"write_prefixes": [], "read_prefixes": ["control/by-pnu-gate-sample/"]},
          "no_scope": {"write_prefixes": [], "read_prefixes": []},
          "tables": {"write_prefixes": ["bronze/source=d__x/"], "read_tables": ["silver.t"]}}
 MINT = f"{ACCOUNT}:mint-token"
@@ -89,6 +90,14 @@ class CredentialsOnTheLanesObjects(unittest.TestCase):
         writer, reader = cloudflare.minted()
         self.assertEqual((writer["permission"], writer["prefixes"]), ("object-read-write", ["bronze/source=b__x/"]))
         self.assertEqual((reader["permission"], reader["prefixes"]), ("object-read-only", ["bronze/source=c__profile/"]))
+        self.assertEqual(answer["reader"]["expiration"], answer["expiration"])
+
+    def test_an_alias_that_only_reads_gets_no_writer(self):
+        cloudflare = Cloudflare()
+        answer = ask("reads_only", cloudflare=cloudflare)
+        (reader,) = cloudflare.minted()
+        self.assertEqual((reader["permission"], reader["prefixes"]), ("object-read-only", ["control/by-pnu-gate-sample/"]))
+        self.assertIsNone(answer["writer"])
         self.assertEqual(answer["reader"]["expiration"], answer["expiration"])
 
 
@@ -173,6 +182,15 @@ class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
         lanes = aws_stack.body("local.vendor_lanes")
         self.assertIn("local.collect.state_prefix", aws_stack.references(lanes))
         self.assertNotIn("read_tables", json.dumps(lanes))
+
+    def test_the_worker_smoke_alias_reads_the_gate_samples_only(self):
+        import aws_stack
+
+        # Root ADR-0637: infra/aws-ci's role invokes the contract's vend_alias; the alias is the platform stack's.
+        self.assertIn("local.contract.ci.cloudflare.vend_alias", aws_stack.references(aws_stack.body("local.by_pnu_smoke")))
+        self.assertIn("local.by_pnu_smoke", aws_stack.references(aws_stack.body("aws_lambda_alias.by_pnu_smoke")))
+        lanes = " ".join(aws_stack.body("local.vendor_lanes").split())
+        self.assertIn('(local.by_pnu_smoke) = { write_prefixes = [] read_prefixes = ["control/by-pnu-gate-sample/"] }', lanes)
 
 
 if __name__ == "__main__":

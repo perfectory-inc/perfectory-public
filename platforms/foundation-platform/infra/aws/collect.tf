@@ -10,7 +10,8 @@ locals {
   vendor_name      = "${local.project}-r2-vend"
   lakehouse_bucket = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.lakehouse.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET
   # A lane's own state prefix is generated from its id, beside the prefixes it declares (contract collect.state_reason).
-  # The rollout's ledger import (ledger-import.tf) is one more alias: read-only on the host's ledger exports.
+  # The rollout's ledger import (ledger-import.tf) is one more alias: read-only on the host's ledger exports. The Worker
+  # deploys' smoke in CI is another, read-only on the serving monitors' gate samples and nothing else (root ADR-0637).
   vendor_lanes = merge({ for id, lane in local.collect.lanes : id => {
     write_prefixes = concat(lane.write_prefixes, ["${local.collect.state_prefix}${id}/"])
     read_prefixes  = try(lane.read_prefixes, [])
@@ -19,7 +20,13 @@ locals {
       write_prefixes = ["${local.collect.state_prefix}${local.ledger_import}/"]
       read_prefixes  = ["control/evidence/ledger_move/"]
     }
+    (local.by_pnu_smoke) = {
+      write_prefixes = []
+      read_prefixes  = ["control/by-pnu-gate-sample/"]
+    }
   })
+  # Its caller is infra/aws-ci's role perfectory-ci-cloudflare, which may invoke this alias alone.
+  by_pnu_smoke = local.contract.ci.cloudflare.vend_alias
   # The lanes the Lakekeeper catalog grants a table (generated from the pipeline graph), and the catalog's name,
   # which names each one's client slot (<name>/principal-<lane>, infra/aws-lakekeeper/identity.tf).
   lakekeeper_lanes = jsondecode(file("${path.module}/../../config/lakekeeper-declaration.v1.json")).lanes
@@ -195,6 +202,12 @@ resource "aws_lambda_function" "r2_vend" {
 resource "aws_lambda_alias" "lane" {
   for_each         = local.collect.lanes
   name             = each.key
+  function_name    = aws_lambda_function.r2_vend.function_name
+  function_version = aws_lambda_function.r2_vend.version
+}
+
+resource "aws_lambda_alias" "by_pnu_smoke" {
+  name             = local.by_pnu_smoke
   function_name    = aws_lambda_function.r2_vend.function_name
   function_version = aws_lambda_function.r2_vend.version
 }
