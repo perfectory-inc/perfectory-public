@@ -33,8 +33,10 @@ const RUNTIME_PUBLISHED_EVENT_TYPE: &str = "catalog.vector_tile_runtime_manifest
 /// The immutable copy of one runtime manifest: its id names it, so it never changes.
 const RUNTIME_COPY_CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
 const PROMOTED_EVENT_TYPE: &str = "catalog.vector_tile_manifest.promoted.v1";
-/// The events whose delivery writes objects (the manifest pointer, the runtime manifest): a publisher with no object
-/// storage leaves them pending, visible, rather than deliver them without their effect (root ADR-0636 §2).
+/// The events whose delivery writes objects (the manifest pointer, the runtime manifest).
+///
+/// A publisher with no object storage leaves them pending, visible, rather than deliver them without their
+/// effect (root ADR-0636 §2).
 pub const OBJECT_WRITING_EVENT_TYPES: [&str; 3] = [
     PROMOTED_EVENT_TYPE,
     ROLLED_BACK_EVENT_TYPE,

@@ -13,8 +13,10 @@ pub struct PublisherConfig {
     pub backoff_base: Duration,
     /// How long a worker owns a row while its external delivery is in flight.
     pub lease_duration: Duration,
-    /// Event types this worker leaves pending, never claiming them: on AWS, those whose delivery writes objects
-    /// (`vector_tile_manifest::OBJECT_WRITING_EVENT_TYPES`) until the manifest is an asset (root ADR-0636 §2-3).
+    /// Event types this worker leaves pending, never claiming them.
+    ///
+    /// On AWS, those whose delivery writes objects (`vector_tile_manifest::OBJECT_WRITING_EVENT_TYPES`) until the
+    /// manifest is an asset (root ADR-0636 §2-3).
     pub held_event_types: Vec<String>,
 }
 

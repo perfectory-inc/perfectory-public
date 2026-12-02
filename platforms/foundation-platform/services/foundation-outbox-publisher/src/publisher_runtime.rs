@@ -209,8 +209,10 @@ async fn fanout(fallback: Arc<dyn EventBroadcaster>) -> anyhow::Result<Arc<dyn E
     )
 }
 
-/// Root ADR-0636 §2: a publisher with no object storage (the AWS relay) leaves the events that write objects pending
-/// and visible until the manifest is an asset (§3), instead of delivering them without their effect.
+/// Root ADR-0636 §2: what a publisher with no object storage (the AWS relay) leaves pending.
+///
+/// It leaves the events that write objects pending and visible until the manifest is an asset (§3), instead of
+/// delivering them without their effect.
 pub(super) fn publisher_config() -> anyhow::Result<PublisherConfig> {
     let held_event_types = if object_storage_driver()? == "none" {
         foundation_outbox::vector_tile_manifest::OBJECT_WRITING_EVENT_TYPES
