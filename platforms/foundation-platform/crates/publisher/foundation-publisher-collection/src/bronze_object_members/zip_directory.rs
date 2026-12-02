@@ -153,7 +153,8 @@ fn u64_at(bytes: &[u8], at: usize) -> u64 {
 
 /// Finds the end record in the last bytes of an object and says where the directory is.
 ///
-/// `tail` must be the bytes `[tail_start, object_size)`.
+/// `tail` must be the bytes `[tail_start, object_size)`. Any bytes give a verdict, never a
+/// panic: what the provider wrote is checked before it is added or sliced.
 pub fn read_tail(tail: &[u8], tail_start: u64, object_size: u64) -> Tail {
     let tail_len = tail.len() as u64;
     if tail_start + tail_len != object_size {
@@ -210,17 +211,26 @@ fn read_end_record(tail: &[u8], at: usize, tail_start: u64) -> Tail {
                 return Tail::Unreadable(format!("a ZIP spread over {disks} disks"));
             }
             let locator_start = tail_start + locator as u64;
-            if zip64_end + ZIP64_END_RECORD_BYTES > locator_start {
+            // The offset is the provider's bytes: near 2^64 the plain add wrapped and the slice
+            // below panicked (security audit run-1 §5.2), so the sum is checked.
+            let overlaps = zip64_end
+                .checked_add(ZIP64_END_RECORD_BYTES)
+                .is_none_or(|record_end| record_end > locator_start);
+            if overlaps {
                 return Tail::Unreadable(format!(
                     "the ZIP64 end record at {zip64_end} overlaps its locator at {locator_start}"
                 ));
             }
             if zip64_end >= tail_start {
-                let from = (zip64_end - tail_start) as usize;
-                return read_zip64_end(
-                    &tail[from..from + ZIP64_END_RECORD_BYTES as usize],
-                    zip64_end,
-                );
+                let record = usize::try_from(zip64_end - tail_start)
+                    .ok()
+                    .and_then(|from| tail.get(from..from + ZIP64_END_RECORD_BYTES as usize));
+                return match record {
+                    Some(record) => read_zip64_end(record, zip64_end),
+                    None => Tail::Unreadable(format!(
+                        "the ZIP64 end record at {zip64_end} is outside the bytes read"
+                    )),
+                };
             }
             return Tail::Zip64EndAt { offset: zip64_end };
         }
