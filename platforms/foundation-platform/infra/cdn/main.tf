@@ -1,7 +1,8 @@
 # The Seoul front door as code (root ADR-0461): a CloudFront distribution in front of each Cloudflare
 # Worker Korean visitors read, its ACM certificate (us-east-1, validated through the Cloudflare zone),
 # the DNS-only CNAME of each door config/cdn-front-door.contract.json has switched to CloudFront, and
-# the zero-spend budget of the front door's own CloudFront spend. scripts/deploy/edge_settings.py
+# the zero-spend budget of the front door's own CloudFront spend, and the zone's photo transformations
+# (photos.tf, root ADR-0634). scripts/deploy/edge_settings.py
 # applies it on the data host after the console's edge, once the runtime-secrets group aws-cdn exists;
 # until then nothing here exists.
 # The values are read from the files that decide them, never copied here: the doors, their origins,
