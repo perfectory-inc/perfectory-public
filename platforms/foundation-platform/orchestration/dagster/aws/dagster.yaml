@@ -82,11 +82,16 @@ run_launcher:
 # A run task that died (Spot, memory) is found by the launcher's health check and failed; a dead run is
 # retried once, a run whose asset or op failed is not (root ADR-0616 §2-7, ADR-0565 §3). A run whose task
 # has not started in ten minutes (a cold pull of the code location image from GHCR) is failed, and so is
-# one past the platform's one ceiling, the one-day freshness promise (root ADR-0623 §3).
+# one past the platform's one ceiling (root ADR-0623 §3).
+# The ceiling is three days, not the one-day freshness promise, only while the one-time RTMS history backfill
+# (run 3e6d12f9, started 2026-12-01 18:24Z, W101c's estimate about 41 h, x 1.5 = 62 h) runs: a run the
+# ceiling cuts loses every month it landed (root ADR-0630 §1: the publisher's state reaches R2 only after
+# the command ends, and dagster 1.13.27 waits for the command, which never hears the stop, until ECS kills
+# the task 30 s later). It returns to 86400 once that run has ended (root ADR-0630 §1).
 run_monitoring:
   enabled: true
   start_timeout_seconds: 600
-  max_runtime_seconds: 86400
+  max_runtime_seconds: 259200
 run_retries:
   enabled: true
   max_retries: 1
