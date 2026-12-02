@@ -59,6 +59,9 @@ ADR-0410 의 Debezium 안은 호스트의 Kafka 를 전제했는데 AWS 스택(`
      (매니페스트 포인터·런타임 매니페스트, `OBJECT_WRITING_EVENT_TYPES`)는 집지 않고 대기로 남겨 보이게 둔다. 효과 없이
      전한 것으로 표시하지 않는다. §3 이 매니페스트를 자산으로 만들면 이 예외는 없어진다.
    - 호스트 작업 `outbox_publish` 는 이 자산이 AWS 에서 처음 성공한 PR 에서 `enabled:false` 가 된다.
+   - 수집기 밖의 생산자는 아직 호스트에 있다(코디네이터 2026-12-03). `industrial_complex.*` 의 정준 적재(호스트 유닛
+     `industrial_complex_canonical_load`)는 AWS 로 옮기는 전환에서 그 자산을 `outbox/catalog` 의 상류로 더한다. API 의
+     검토 적용이 쓰는 이벤트를 무엇이 시작하는지는 API 가 옮길 때 정한다.
 3. **런타임 매니페스트는 자산이다.** 타일 매니페스트 승격의 하류 자산으로 둔다. outbox 의 곁가지 효과로 두지 않는다.
 4. **웹훅 서명은 Standard Webhooks(standardwebhooks.com)를 따른다.**
    - 머리 `webhook-id`·`webhook-timestamp`·`webhook-signature` 를 쓴다. 지금의 `x-foundation-platform-*` 머리를 갈음한다(감사 A-O13).
