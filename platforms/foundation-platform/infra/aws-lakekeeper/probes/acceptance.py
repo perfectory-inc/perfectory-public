@@ -329,8 +329,11 @@ def step_lake_compare(old, new):
          old_objects=len(old_side["objects"]), new_objects=len(new_side["objects"]), key=key)
     check("T17 every object of the old side is in the rebuild, row for row", 0, len(missing), missing=missing[:10])
     later = [item for item in unmatched if old_side["newest"] is None or item[2] > old_side["newest"]]
+    # The evidence of a failure: the rebuild-only objects that are not newer, oldest first (rows, snapshot).
+    earlier = sorted((item for item in unmatched if item not in later), key=lambda item: item[2] or "")
     check("T17 an object only the rebuild holds was collected after the old side's last load", len(unmatched), len(later),
-          rebuilt_only=len(unmatched), newest_old=old_side["newest"])
+          rebuilt_only=len(unmatched), newest_old=old_side["newest"],
+          earlier=[{"rows": count, "snapshot": snapshot} for count, _, snapshot in earlier[:20]])
     check("T17 keys unique on the old side", old_side["rows"], old_side["distinct_keys"])
     check("T17 keys unique in the rebuild", new_side["rows"], new_side["distinct_keys"])
     check("T17 every rebuilt row has ingested_at_utc", new_side["rows"], new_side["ingested"])
