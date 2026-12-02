@@ -56,7 +56,9 @@ def path_taken(event: str, work: Path) -> str:
     # Its exit code is not the verdict (the stand-ins make every path fail somewhere); the first call is.
     subprocess.run(["bash", str(SCRIPT)], cwd=ROOT, env=env, capture_output=True, text=True,
                    encoding="utf-8", errors="replace", timeout=60, check=False)
-    first = (log.read_text(encoding="utf-8").splitlines() or ["nothing"])[0]
+    # scripts/ci/docker-pull.sh's own engine calls fetch the image; the first other call is the verdict.
+    calls = [c for c in log.read_text(encoding="utf-8").splitlines() if not c.startswith(("docker image inspect", "docker pull"))]
+    first = (calls or ["nothing"])[0]
     if first.startswith("cargo xtask ci osv-gate"):
         return "whole-tree"
     if first.startswith("docker run") and "osv-scanner-action" in first:

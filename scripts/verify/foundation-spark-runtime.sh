@@ -58,12 +58,13 @@ work="$(mktemp -d)"
 log="$work/tests.log"
 ivy="${SPARK_RUNTIME_IVY_CACHE:-$work/ivy}"
 project="foundation-spark-runtime-$$"
+# The service's state and /tmp mounts point into this run's temporary directory, not the tree;
+# the resolved jars are mounted read-only.
+export FOUNDATION_PLATFORM_LAKEHOUSE_STATE_ROOT="$work/state" FOUNDATION_PLATFORM_LAKEHOUSE_IVY_CACHE="$ivy" \
+  FOUNDATION_PLATFORM_LAKEHOUSE_IVY_MODE=ro FOUNDATION_PLATFORM_SPARK_TMP="$work/tmp"
+compose_args=(-p "$project" --project-directory "$AREA" -f "$AREA/compose.lakehouse.yml" --profile lakehouse-batch)
 compose() {
-  # The service's state and /tmp mounts point into this run's temporary directory, not the tree;
-  # the resolved jars are mounted read-only.
-  FOUNDATION_PLATFORM_LAKEHOUSE_STATE_ROOT="$work/state" FOUNDATION_PLATFORM_LAKEHOUSE_IVY_CACHE="$ivy" \
-    FOUNDATION_PLATFORM_LAKEHOUSE_IVY_MODE=ro FOUNDATION_PLATFORM_SPARK_TMP="$work/tmp" docker compose -p "$project" --project-directory "$AREA" -f "$AREA/compose.lakehouse.yml" \
-    --profile lakehouse-batch "$@"
+  docker compose "${compose_args[@]}" "$@"
 }
 cleanup() {
   compose down --remove-orphans >/dev/null 2>&1 || true
@@ -75,7 +76,7 @@ chmod 0777 "$work/state"
 chmod 1777 "$work/tmp"
 # Read-only source and jars; Spark's scratch and the tests' temporary tables live in the container's /tmp.
 SECONDS=0
-compose pull --quiet spark
+bash "$ROOT/scripts/ci/docker-pull.sh" --compose "${compose_args[@]}" -- spark
 echo "foundation-spark-runtime: image ready in ${SECONDS}s"
 bash "$ROOT/scripts/ci/spark-packages.sh" "$ivy" "$packages"
 # SPARK_RUNTIME_TARGETS: this CI shard's part (foundation_spark_shards.py, root ADR-0365); unset, all.

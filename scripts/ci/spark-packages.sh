@@ -42,6 +42,7 @@ mkdir -p "$1"
 ivy="$(cd "$1" && pwd -P)"
 cd "$(dirname "$0")/../.."
 source tools/container-images.env
+bash scripts/ci/docker-pull.sh "$SPARK_IMAGE"
 
 application="$(mktemp -d)"
 trap 'rm -rf "$application"' EXIT
@@ -52,7 +53,7 @@ chmod 0644 "$application/resolve.py"
 # Spark runs as uid 185 and writes owner-only; a restored cache belongs to the runner's account.
 # Either way both must read and write the directory, so root in the same image opens it.
 open() {
-  docker run --rm --network none --user 0 --mount "type=bind,src=$ivy,dst=/resolve" \
+  docker run --pull=never --rm --network none --user 0 --mount "type=bind,src=$ivy,dst=/resolve" \
     --entrypoint chmod "$SPARK_IMAGE" -R a+rwX /resolve
 }
 
@@ -64,7 +65,7 @@ resolve() {
   local network="$1" repository="$2"
   open
   rm -rf "$ivy/jars"
-  docker run --rm --network "$network" --hostname localhost -e SPARK_LOCAL_IP=127.0.0.1     -e "DEFAULT_ARTIFACT_REPOSITORY=$repository" \
+  docker run --pull=never --rm --network "$network" --hostname localhost -e SPARK_LOCAL_IP=127.0.0.1     -e "DEFAULT_ARTIFACT_REPOSITORY=$repository" \
     --mount "type=bind,src=$ivy,dst=/resolve" \
     --mount "type=bind,src=$application,dst=/application,readonly" \
     --entrypoint /opt/spark/bin/spark-submit "$SPARK_IMAGE" \

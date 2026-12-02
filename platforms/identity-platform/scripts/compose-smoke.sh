@@ -288,8 +288,17 @@ run_chain() {
   run_one_shot identity-finalize
 }
 
+# Registry images arrive through the one retried fetch, scripts/ci/docker-pull.sh; `up` and `run` then
+# find them in the engine and never reach a registry themselves (2026-12-02: one unretried GHCR
+# manifest request failed a merge-queue run).
+pull_images() {
+  bash "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/ci/docker-pull.sh" --compose "${compose_args[@]}" -- \
+    identity-db identity-bootstrap identity-database-migrator identity-runtime-grants identity-workload-provisioner identity-finalize
+}
+
 start() {
   local runtime_mode=$1
+  pull_images
   if [[ "${runtime_mode}" == "all" ]]; then
     bounded_compose "${COMPOSE_COMMAND_TIMEOUT_SECONDS}" build identity-api identity-policy-worker
   else

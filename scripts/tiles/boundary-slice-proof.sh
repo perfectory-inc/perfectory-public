@@ -120,8 +120,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
+bash "$REPO_ROOT/scripts/ci/docker-pull.sh" "$POSTGIS_IMAGE" "$RUST_IMAGE" "$PERFECTORY_MARTIN_IMAGE" "$PERFECTORY_PMTILES_IMAGE"
 docker network create "$NET" >/dev/null
-docker run -d --name "$DB" --network "$NET" \
+docker run --pull=never -d --name "$DB" --network "$NET" \
   -e POSTGRES_USER=postgres \
   -e POSTGRES_PASSWORD="$DB_PASSWORD" \
   -e POSTGRES_DB=tiles_slice_proof \
@@ -166,7 +167,7 @@ run_publisher() {
     shift 2
   done
   [[ "${1:-}" == "$RUST_IMAGE" ]] && shift
-  docker run --rm --network "$NET" \
+  docker run --pull=never --rm --network "$NET" \
     -e FOUNDATION_PLATFORM_RUNTIME_ENV=ci \
     --env-file "$RUST_ENV_HOST_FILE" \
     -v "$REPO_HOST_PATH:/work" \
@@ -181,7 +182,7 @@ run_publisher() {
 assert_tile() {
   local tile_relative="$1"
   shift
-  docker run --rm -v "$REPO_HOST_PATH:/work" -w /work "$RUST_IMAGE" \
+  docker run --pull=never --rm -v "$REPO_HOST_PATH:/work" -w /work "$RUST_IMAGE" \
     "/work/$DECODER_RELATIVE" assert "/work/$tile_relative" \
     --content-encoding identity "$@"
 }
@@ -214,7 +215,7 @@ dump_complex_identities() {
 dump_batch() {
   local output="$1"
   shift
-  docker run --rm -v "$REPO_HOST_PATH:/work" -w /work "$RUST_IMAGE" \
+  docker run --pull=never --rm -v "$REPO_HOST_PATH:/work" -w /work "$RUST_IMAGE" \
     "/work/$DECODER_RELATIVE" dump "$@" \
     --content-encoding identity "${COMPLEX_IDENTITY[@]}" >> "$output"
   printf '\n' >> "$output"
@@ -243,7 +244,7 @@ fetch_tile() {
 # has built before, this step is a no-op and the missing cmake stays invisible. It is not invisible
 # on a fresh volume, which is what CI always has.
 build_started="$(date +%s)"
-docker run --rm \
+docker run --pull=never --rm \
   --env-file "$RUST_ENV_HOST_FILE" \
   -v "$REPO_HOST_PATH:/work" \
   -v perfectory-cargo-registry:/usr/local/cargo/registry \
@@ -267,7 +268,7 @@ docker run --rm \
 build_finished="$(date +%s)"
 printf 'boundary-slice-proof: publisher and migrator built in %ss\n' "$((build_finished - build_started))"
 
-docker run --rm --network "$NET" \
+docker run --pull=never --rm --network "$NET" \
   --env-file "$RUST_ENV_HOST_FILE" \
   -v "$REPO_HOST_PATH:/work" \
   -v perfectory-cargo-registry:/usr/local/cargo/registry \
@@ -366,7 +367,7 @@ run_publisher \
   cargo run --locked --quiet -p foundation-outbox-publisher -- \
   promote-administrative-boundary-runtime
 
-docker run -d --name "$MARTIN" --network "$NET" \
+docker run --pull=never -d --name "$MARTIN" --network "$NET" \
   -p "127.0.0.1:$MARTIN_PORT:3000" \
   -v "$(host_path "$SCRIPT_DIR/martin-dynamic.yaml"):/etc/martin/config.yaml:ro" \
   -e DATABASE_URL="postgresql://postgres:$DB_PASSWORD@$DB:5432/tiles_slice_proof" \
@@ -391,7 +392,7 @@ grep -q '"admin"' <<<"$martin_catalog"
 grep -q '"complex"' <<<"$martin_catalog"
 
 DECODER_RELATIVE="$RUN_RELATIVE/mvt-assert"
-docker run --rm --env-file "$RUST_ENV_HOST_FILE" -v "$REPO_HOST_PATH:/work" -w /work "$RUST_IMAGE" \
+docker run --pull=never --rm --env-file "$RUST_ENV_HOST_FILE" -v "$REPO_HOST_PATH:/work" -w /work "$RUST_IMAGE" \
   rustc --edition=2021 -D warnings scripts/tiles/mvt_assert.rs \
   -o "/work/$DECODER_RELATIVE"
 
@@ -623,7 +624,7 @@ complex_field_count="$(printf '%s' "$complex_fields" | grep -o '":"' | wc -l | t
 martin_tool() {
   local entrypoint="$1"
   shift
-  docker run --rm --network "$NET" --entrypoint "$entrypoint" \
+  docker run --pull=never --rm --network "$NET" --entrypoint "$entrypoint" \
     -v "$(host_path "$SCRIPT_DIR/martin-dynamic.yaml"):/etc/martin/config.yaml:ro" \
     -v "$(host_path "$RUN_DIR"):/artifacts" \
     -e DATABASE_URL="postgresql://postgres:$DB_PASSWORD@$DB:5432/tiles_slice_proof" \
@@ -631,7 +632,7 @@ martin_tool() {
 }
 
 pmtiles_tool() {
-  docker run --rm -v "$(host_path "$RUN_DIR"):/artifacts" "$PERFECTORY_PMTILES_IMAGE" "$@"
+  docker run --pull=never --rm -v "$(host_path "$RUN_DIR"):/artifacts" "$PERFECTORY_PMTILES_IMAGE" "$@"
 }
 
 bake_started_at="$(date -u +%s)"
@@ -694,7 +695,7 @@ archive_sha256="$(sha256sum "$STATIC_ARCHIVE_PATH" | sed 's/[[:space:]].*$//')"
 
 # `pmtiles.paths` is production's discovery mode and it derives the source id from the filename, so
 # serving the archive here proves the release-addressed route rather than a name this script chose.
-docker run -d --name "$STATIC_MARTIN" --network "$NET" \
+docker run --pull=never -d --name "$STATIC_MARTIN" --network "$NET" \
   -p "127.0.0.1:$STATIC_MARTIN_PORT:3000" \
   -v "$(host_path "$SCRIPT_DIR/martin-static-local-paths.yaml"):/etc/martin/config.yaml:ro" \
   -v "$(host_path "$RUN_DIR"):/artifacts:ro" \

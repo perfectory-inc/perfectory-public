@@ -32,6 +32,7 @@
         "platforms/foundation-platform/config/identity-route-policies.contract.json",
         "tools/xtask/**",
         "scripts/ci/apt-install.sh",
+        "scripts/ci/docker-pull.sh",
         ".cargo/config.toml",
         "rust-toolchain.toml"
       ]

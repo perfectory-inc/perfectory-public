@@ -41,7 +41,8 @@ scanner() {
   for lockfile in "${lockfiles[@]}"; do
     args+=("--lockfile=/src/$lockfile")
   done
-  docker run --rm -v "$tree:/src:ro" -v "$work/out:/out" --entrypoint /root/osv-scanner "$OSV_IMAGE" \
+  bash scripts/ci/docker-pull.sh "$OSV_IMAGE"
+  docker run --pull=never --rm -v "$tree:/src:ro" -v "$work/out:/out" --entrypoint /root/osv-scanner "$OSV_IMAGE" \
     scan --config=/src/osv-scanner.toml --format="$format" --output-file="/out/$result" \
     "${args[@]}" || status=$?
   if [[ $status -gt 1 || ! -s "$work/out/$result" ]]; then
@@ -54,7 +55,7 @@ scanner() {
 reporter() {
   local old=()
   [[ -z "$1" ]] || old=("--old=/out/$1")
-  docker run --rm -v "$work/out:/out" --entrypoint /root/osv-reporter "$OSV_IMAGE" \
+  docker run --pull=never --rm -v "$work/out:/out" --entrypoint /root/osv-reporter "$OSV_IMAGE" \
     "${old[@]}" --new="/out/$2" --output="/out/$2.sarif" --gh-annotations=true --fail-on-vuln=true
 }
 

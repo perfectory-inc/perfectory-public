@@ -26,7 +26,7 @@ SECONDS=0
 docker build --quiet --tag foundation-platform-dagster:local --file platforms/foundation-platform/orchestration/dagster/Dockerfile ./platforms/foundation-platform
 echo "foundation-dagster-observe: image ready in ${SECONDS}s"
 status=0
-docker run --rm --network none -v "$ROOT:/repo:ro" -w /repo/platforms/foundation-platform \
+docker run --pull=never --rm --network none -v "$ROOT:/repo:ro" -w /repo/platforms/foundation-platform \
   -e PYTHONDONTWRITEBYTECODE=1 -e HOME=/tmp foundation-platform-dagster:local \
   python -m unittest discover -v -s orchestration/tests -p 'test_dagster_*.py' >"$log" 2>&1 || status=$?
 grep -v -E ' - dagster - (INFO|DEBUG) - ' "$log" | grep -v -E '^\s*$' || true
@@ -47,7 +47,7 @@ docker build --quiet --tag foundation-platform-airflow:local --file platforms/fo
 echo "foundation-dagster-observe: Airflow image ready in ${SECONDS}s"
 airflow_log="$work/airflow-tests.log"
 status=0
-docker run --rm --network none -v "$ROOT:/repo:ro" -w /repo/platforms/foundation-platform/orchestration/tests \
+docker run --pull=never --rm --network none -v "$ROOT:/repo:ro" -w /repo/platforms/foundation-platform/orchestration/tests \
   -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python foundation-platform-airflow:local \
   -m unittest -v test_airflow_proxied_run test_job_dags >"$airflow_log" 2>&1 || status=$?
 grep -v -E '^\s*$' "$airflow_log" || true
