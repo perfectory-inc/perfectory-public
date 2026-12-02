@@ -203,6 +203,96 @@ pub const REFERENCE_LEGAL_DONG_CODE_CHANGE: LakehouseTableContract = LakehouseTa
     },
 };
 
+pub(super) const SILVER_SIGUNGU_CROSSWALK_COLUMNS: &[LakehouseColumn] = &[
+    LakehouseColumn {
+        name: "build_id",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "level",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "old_code",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "new_code",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "effective_date",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "source",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "legal_dong_snapshot_date",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "legal_dong_snapshot_record",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "change_table_snapshot_id",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "built_at_utc",
+        logical_type: "timestamp",
+        required: true,
+    },
+];
+
+/// The 시군구 crosswalk the HUB exports compose PNUs through: the 시군구 view of the code change
+/// table (root ADR-0145: one record of code changes, this is its view, not a second record), one
+/// build per pairing run, old → new like the table.
+///
+/// A build holds the merged 시도 the cadastral parcel set does not carry yet (`level` `sido`, one row
+/// per superseded 시도 code) and the 시군구 pairs from one onto the other (`level` `sigungu`), with the
+/// full-table snapshot and the change table snapshot it was built from (root ADR-0635: the pairing
+/// lane writes it on AWS, where the host's projection file cannot be read). A reader takes the newest
+/// build and refuses one whose change table snapshot is not the table's current one.
+pub const SILVER_SIGUNGU_CROSSWALK: LakehouseTableContract = LakehouseTableContract {
+    table_name: "silver.sigungu_crosswalk",
+    layer: LakehouseLayer::Silver,
+    physical_format: LakehousePhysicalFormat::Parquet,
+    serving_role: LakehouseServingRole::Canonical,
+    current_row_predicate: None,
+    row_versions: LakehouseRowVersions::Unwritten {
+        reason: "planned: the legal-dong pairing lane (root ADR-0635), which writes each build of the change table's 시군구 view here; until then the view is the pairing's projection file (sigungu_crosswalk.rs PROJECTION_ENV)",
+    },
+    columns: SILVER_SIGUNGU_CROSSWALK_COLUMNS,
+    partition_spec: &[],
+    sort_order: &["build_id", "level", "old_code"],
+    write_distribution: LakehouseWriteDistribution::Hash,
+    quality_gates: &[
+        "append_only",
+        "(build_id, level, old_code, new_code) unique",
+        "level is sido or sigungu",
+        "a sido row names 2-digit codes and a sigungu row 5-digit codes",
+        "one build names one change table snapshot",
+    ],
+    // 짝짓기 실행 한 번(빌드)이 한 번의 적재다.
+    load: LakehouseLoadUnit::Object {
+        column: "build_id",
+        object_prefix: None,
+        object_suffix_separator: None,
+    },
+};
+
 pub(super) const SILVER_PARCEL_LINEAGE_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "predecessor_pnu",
