@@ -13,9 +13,20 @@ locals {
   maintenance_spark = "arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.maintenance.spark_family}"
 }
 
-# The slot the Lakekeeper stack writes (it is applied before this one, root ADR-0627): its ARN for the injection.
-data "aws_secretsmanager_secret" "maintenance_slot" {
-  name = local.maintenance_slot
+# The slot the Lakekeeper stack writes (it is applied before this one, root ADR-0627), listed rather than read: until
+# that stack has made it (a pull request's plan before the apply), there is no Spark task definition yet, not a failed
+# plan. ECS injects a secret by its full ARN only, so the ARN is the listed one.
+data "aws_secretsmanager_secrets" "maintenance_slot" {
+  filter {
+    name   = "name"
+    values = [local.maintenance_slot]
+  }
+}
+
+locals {
+  # The name filter matches a prefix: the slot is the ARN of exactly its name and Secrets Manager's six characters.
+  maintenance_slot_arn = one([for arn in data.aws_secretsmanager_secrets.maintenance_slot.arns : arn
+  if can(regex(":secret:${local.maintenance_slot}-[A-Za-z0-9]{6}$", arn))])
 }
 
 # The Spark task's execution role: write its logs, and read the one slot it injects.
@@ -35,7 +46,7 @@ data "aws_iam_policy_document" "maintenance_spark_execution" {
   statement {
     sid       = "InjectTheMaintenanceClient"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [data.aws_secretsmanager_secret.maintenance_slot.arn]
+    resources = ["arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${local.maintenance_slot}-??????"]
   }
 }
 
@@ -45,9 +56,10 @@ resource "aws_iam_role_policy" "maintenance_spark_execution" {
   policy = data.aws_iam_policy_document.maintenance_spark_execution.json
 }
 
-# Only once the applied release's record names the maintenance image (a release before it gives null).
+# Only once the applied release's record names the maintenance image (a release before it gives null) and the slot is
+# there to inject.
 resource "aws_ecs_task_definition" "maintenance_spark" {
-  count                    = var.maintenance_image == null ? 0 : 1
+  count                    = var.maintenance_image == null || local.maintenance_slot_arn == null ? 0 : 1
   family                   = local.maintenance.spark_family
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
@@ -64,7 +76,7 @@ resource "aws_ecs_task_definition" "maintenance_spark" {
     essential = true
     secrets = [for field in ["client_id", "client_secret", "token_uri", "scope", "catalog_uri", "warehouse"] : {
       name      = upper(field)
-      valueFrom = "${data.aws_secretsmanager_secret.maintenance_slot.arn}:${field}::"
+      valueFrom = "${local.maintenance_slot_arn}:${field}::"
     }]
     readonlyRootFilesystem = false
     linuxParameters        = { initProcessEnabled = true }
