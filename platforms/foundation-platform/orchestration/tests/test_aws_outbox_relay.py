@@ -1,7 +1,7 @@
 """The catalog outbox is delivered on AWS by an asset downstream of the collectors (root ADR-0636;
 orchestration/dagster/aws/outbox.py, infra/aws/outbox.tf).
 
-What failing this prevents (root ADR-0001): the AWS lanes' Bronze writes add collection.raw_written rows to RDS's
+What failing this prevents (root ADR-0001): the AWS lanes' Bronze writes add orphan_candidate.displaced rows to RDS's
 catalog.outbox_event, and on 2026-12-02 nothing there delivered them; and a relay with no object storage that marks a
 manifest event published without writing the manifest.
 

@@ -1,9 +1,9 @@
 """The catalog outbox's relay on AWS (root ADR-0636), in this code location.
 
 - one asset, `outbox/catalog`, downstream of every collector here: a collector's Bronze write adds its
-  collection.raw_written rows to catalog.outbox_event in the same transaction, so the relay starts when a collector's
-  data version changes (definitions.inputs_changed(), ADR-0623 §1-2), never by a schedule, and the code server, whose
-  role reads no job's secret (infra/aws dagster.tf), never polls the database;
+  orphan_candidate.displaced rows to catalog.outbox_event in the same transaction (bronze_repository), so the relay
+  starts when a collector's data version changes (definitions.inputs_changed(), ADR-0623 §1-2), never by a schedule,
+  and the code server, whose role reads no job's secret (infra/aws dagster.tf), never polls the database;
 - its run, under the contract's outbox role and a collect size class, runs the publisher's publish-outbox-once through
   Dagster Pipes (PipesSubprocessClient, as a lane's command) with the database role and no object storage: the events
   whose delivery writes objects stay pending and visible until the manifest is an asset (§3); the lease, the retries

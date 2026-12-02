@@ -18,9 +18,9 @@ ADR-0410 의 Debezium 안은 호스트의 Kafka 를 전제했는데 AWS 스택(`
 
 - 생산자가 자기 트랜잭션 안에서 `catalog.outbox_event` 에 쓴다:
   - 카탈로그 작업 단위: `industrial_complex.created/updated`
-  - Bronze 저장소: `collection.raw_written`
+  - 건축HUB 대량 수집의 JobBus 확인(ack): `collection.raw_written`. Bronze 저장(`bronze_committer.rs`)은 이 이벤트를 쓰지 않는다
   - gold 발행: `vector_tile_runtime_manifest.published`
-  - 고아 후보 대체: `orphan_candidate.displaced`
+  - Bronze 저장소의 고아 후보 대체: `orphan_candidate.displaced`(`bronze_repository.rs`)
 - 호스트 작업 `outbox_publish`(30분마다, `foundation-outbox` 의 SKIP LOCKED 임대·재시도·격리)가 전한다.
 - 효과가 있는 소비자는 하나다: 타일 런타임 매니페스트를 R2 에 쓰는 일.
 - 나머지 퍼뜨리기는 꺼진 Kafka 아니면 서명한 웹훅(`FOUNDATION_PLATFORM_OUTBOX_WEBHOOK_ENDPOINTS`, 공짱 수신기)이다. 공짱은 배포돼 있지 않다.
@@ -49,7 +49,7 @@ ADR-0410 의 Debezium 안은 호스트의 Kafka 를 전제했는데 AWS 스택(`
 1. **outbox 는 생산자의 Postgres 표로 남는다.** AWS 에서는 RDS 의 `catalog.outbox_event` 다. 생산자는 지금처럼 같은
    트랜잭션에서 쓴다. Kafka 퍼뜨리기(`kafka_broadcaster.rs`)와 Debezium 계획은 지운다.
 2. **전하는 이는 Dagster 자산 `outbox/catalog` 이다**(`orchestration/dagster/aws/outbox.py`, 코디네이터 2026-12-02).
-   - 이 코드 위치의 수집기 자산 모두의 하류다. 수집기의 Bronze 저장이 같은 트랜잭션에서 `collection.raw_written` 을
+   - 이 코드 위치의 수집기 자산 모두의 하류다. 수집기의 Bronze 저장이 같은 트랜잭션에서 `orphan_candidate.displaced` 를
      쓰므로, 수집기의 데이터 버전이 바뀌면 시작한다(적재 레인과 같은 조건, ADR-0623 §1-2). 일정으로 돌지 않는다.
    - DB 를 보는 센서는 두지 않는다. 코드 서버의 역할은 작업 비밀을 읽지 않는다(`infra/aws/dagster.tf`). DB 는 실행
      작업이 자기 실행 역할 `<project>-outbox-relay` 로 읽는다. 그 역할은 DB 역할 비밀만 읽는다(`infra/aws/outbox.tf`).
@@ -67,6 +67,9 @@ ADR-0410 의 Debezium 안은 호스트의 Kafka 를 전제했는데 AWS 스택(`
    - 마지막 호출자는 건축HUB 대량 수집이다.
    - W101c 가 그 레인을 AWS 로 옮기면, 파일 하나를 Dagster 파티션 하나로 하고 실행 재시도 정책을 쓴다.
    - 그 PR 에서 `jobbus.rs`·`postgres_jobbus.rs` 와 그 시험을 지운다.
+   - `collection.raw_written`(`catalog.collection.raw_written.v1`)은 JobBus 와 함께 은퇴한다(코디네이터 2026-12-02). 유일한
+     생산자가 JobBus 확인이었고, 소비자가 없다(Kafka 꺼짐, 공짱 웹훅 미배포). Bronze 자산의 Dagster 구체화가 그 기록이다. 실제
+     소비자가 생기면 이 ADR 을 다시 연다.
 6. **EventBridge 는 나중이다.** 외부 소비자가 둘 이상이 될 때 이 ADR 을 다시 연다.
 
 ## Consequences
