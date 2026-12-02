@@ -17,7 +17,9 @@
   호스트가 꺼야 하는 작업 넷 — `court_auction_collect`, `court_auction_silver`, `legal_dong_code_changes`, `vworld_parcel_edition`.
 - 온비드 Silver 는 11-27 부터 멈췄다: 수집이 AWS 에만 있고 호스트의 적재가 호스트 원장을 읽는다. 그 뒤 AWS 레인이 쌓은 Bronze 객체 약 3,000 개를
   아무 적재도 읽지 않았다(W101c 측정).
-- `silver.parcel_boundaries` 만 수집 작업(V-World 판 수집)이 직접 쓴다. 다른 원천은 모두 수집 → Bronze, 적재 레인 → Silver 다.
+- `silver.parcel_boundaries` 는 적재 작업이 없다: 그래프는 V-World 판 수집이 쓴다고 하지만 그 작업은 Bronze 와 판의 받아들임만 하고, 표는
+  런북의 손 단계(`vworld-parcel-handoff-export.sh` 뒤 `lakehouse-batch-load.sh load parcel_boundaries`, Spark, 약 3,990 만 행)가 쓴다. 다른 원천은
+  모두 수집 → Bronze, 적재 레인 → Silver 다.
 - 이 표들 가운데 15 개는 이름 바꾸기 목록(`config/naming.contract.json` renames)에 있다: 전환 PR 이 새 이름을 만들고 모든 읽는 곳을 옮기고 그 항목을 지운다(ADR-0626 §5).
 
 ## Decision
@@ -28,8 +30,11 @@
    `handover: handoff`): 파일 데이터, 등록공장, 법원경매, 온비드, HUB 표제부, 법정동 짝짓기, 필지 경계. 레인 명령은
    `silver_load_lane::run_passes` 꼴(원장으로 계획, 판으로 적재, 늦음 검사, 결과 줄)이다. 모든 적재는 판마다 표 하나에 커밋한다(ADR-0631);
    그 지킴이의 제외 목록은 이 전환 뒤 실거래(W101c)와 지식 문서만 남는다.
-3. **필지 경계는 수집과 적재로 나뉜다**(코디네이터 2026-12-02). V-World 판 수집은 Bronze 와 판의 받아들임만, 새 적재가 받아들인 판을 읽어
-   `silver.parcel_boundaries` 를 쓴다. 생성기의 규칙(쓰기 권한은 Silver·Gold 작업만)은 넓히지 않는다.
+3. **필지 경계는 수집과 적재로 나뉜다**(코디네이터 2026-12-02). V-World 판 수집은 Bronze 와 판의 받아들임만 하고, 새 적재(P5, 손 단계의
+   Spark 를 옮긴 엔진 포트: 받아들인 판의 SHP 를 기존 Rust 변환기로, DuckDB 로 시도 하나씩, 판마다 표 하나의 커밋)가 `silver.parcel_boundaries`
+   를 쓴다. 그래프의 변은 수집에서 새 작업으로 옮긴다. 생성기의 규칙(쓰기 권한은 Silver·Gold 작업만)은 넓히지 않는다. Bronze 에서 Silver 로의
+   포트라 그림자 없이 바로 바꾸고 결과 검사(객체마다 행 수, 키 유일, 필수 값)로 지킨다; 다시 지은 표와 Basin 의 언 표의 비교(T17)가 같음의
+   받아들임이다.
 4. **원장이 함께 옮긴다.** 표를 쓰는 레인은 제가 읽는 Bronze 원천의 원장도 옮긴다(#1851; 그 수집기가 권한을 쥐지 않아도 — HUB 표제부).
    호스트의 원장 내보내기가 한 번 쓰고 AWS 의 `ledger-import` 가 들인다(ADR-0624 A4).
 5. **다시 짓기.** 모든 표는 빈 표에서 Bronze 로 다시 짓는다. 판(release) 레인은 Bronze 가 가진 모든 판을 오래된 것부터 싣는다. 장소를 잇는 적재는
@@ -58,7 +63,7 @@
 | P2 | 법원경매 적재를 판으로, 레인 명령 | W122 | |
 | P3 | 법정동 묶음(스냅샷·짝짓기·지번 변경 이력·필지 등록) | W122 | #1849 |
 | P4 | 온비드 적재를 판으로, 레인 명령 | W122 | |
-| P5 | 필지 경계 적재(V-World 의 Silver 쓰기를 떼어냄) | W122 | |
+| P5 | 필지 경계 적재(손 단계의 Spark 를 옮긴 엔진 포트) | W122 | |
 | — | 원장 원천 규칙 | W121 | #1851 |
 | — | 수집 쪽: 법원경매 인계 레인, V-World 의 Silver 쓰기 제거, 호스트 끄기 | W101c | |
 
