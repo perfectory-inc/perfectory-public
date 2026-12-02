@@ -948,12 +948,12 @@ pub async fn run() -> anyhow::Result<()> {
     let full_walk =
         contract.walks_whole(source)? && started_at.hour() == contract.full_walk_hour_utc;
     let Some(last) = last_reads_from_lakehouse(&contract, source).await? else {
-        println!(
-            "foundation-job-not-ready {} holds no snapshot yet: its load's first commit comes first, before {} is asked anything",
-            contract.read_from,
+        foundation_publisher_core::pipes::not_ready(&format!(
+"{} holds no snapshot yet: its load's first commit comes first, before {} is asked anything",
+contract.read_from,
             source.name()
-        );
-        println!("foundation-job-outcome waiting");
+));
+        foundation_publisher_core::pipes::outcome("waiting", None);
         return Ok(());
     };
     let settled_before = last.values().filter(|read| read.settled).count();
@@ -1189,13 +1189,13 @@ pub async fn run() -> anyhow::Result<()> {
     if asked > 0 && failed == asked as u64 {
         bail!("every one of the {asked} notice details asked failed: the site is not answering");
     }
-    println!(
-        "foundation-job-outcome {}",
+    foundation_publisher_core::pipes::outcome(
         if config.live_write && (new_objects > 0 || list_changed) {
             "changed"
         } else {
             "unchanged"
-        }
+        },
+        None,
     );
     Ok(())
 }

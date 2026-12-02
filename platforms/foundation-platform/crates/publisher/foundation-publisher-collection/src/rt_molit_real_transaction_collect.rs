@@ -846,13 +846,13 @@ pub async fn run() -> anyhow::Result<()> {
         "rt-molit-collect-summary-json {}",
         serde_json::to_string(&manifest["report"]).unwrap_or_default()
     );
-    println!(
-        "foundation-job-outcome {}",
+    foundation_publisher_core::pipes::outcome(
         if report.written > 0 {
             "changed"
         } else {
             "unchanged"
-        }
+        },
+        None,
     );
     // What landed stays landed; an export the provider kept answering wrongly fails the run so the
     // alert names it (root ADR-0364).

@@ -153,7 +153,7 @@ pub async fn run() -> anyhow::Result<()> {
         let landing = |table: Fetched| async move { land(config, &table, started_at).await };
         let outcome = daily::run(&contract, config, state_dir, started_at, landing).await?;
         println!("{}", outcome.summary_line());
-        println!("foundation-job-outcome {}", outcome.word());
+        foundation_publisher_core::pipes::outcome(outcome.word(), None);
         return Ok(());
     }
 

@@ -61,7 +61,7 @@ pub async fn run() -> anyhow::Result<()> {
             "{SUMMARY} {}",
             json!({"job": job, "files": 0, "status": "the provider lists no file of the job"})
         );
-        println!("foundation-job-outcome unchanged");
+        foundation_publisher_core::pipes::outcome("unchanged", None);
         return Ok(());
     }
 
@@ -104,13 +104,13 @@ pub async fn run() -> anyhow::Result<()> {
             "measured": members,
         })
     );
-    println!(
-        "foundation-job-outcome {}",
+    foundation_publisher_core::pipes::outcome(
         if landed.succeeded > 0 {
             "changed"
         } else {
             "unchanged"
-        }
+        },
+        None,
     );
     Ok(())
 }

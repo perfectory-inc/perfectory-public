@@ -306,7 +306,7 @@ where
         lane.name
     );
     if passes == 0 {
-        println!("foundation-job-outcome unchanged nothing owed");
+        foundation_publisher_core::pipes::outcome("unchanged", None);
         return Ok(());
     }
     anyhow::ensure!(
@@ -314,7 +314,7 @@ where
         "{late} Bronze object(s) waited more than {} days unloaded while the table was there; they are loaded now, and this run fails so the gap is seen",
         lane.window_days
     );
-    println!("foundation-job-outcome changed");
+    foundation_publisher_core::pipes::outcome("changed", None);
     Ok(())
 }
 

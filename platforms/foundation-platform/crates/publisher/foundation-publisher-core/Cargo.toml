@@ -22,10 +22,12 @@ apache-avro = { workspace = true }
 arrow-array = { workspace = true }
 arrow-schema = { workspace = true }
 async-trait = { workspace = true }
+base64 = { workspace = true }
 bytes = { workspace = true }
 catalog-domain = { workspace = true }
 chrono = { workspace = true }
 collection-domain = { workspace = true }
+flate2 = { workspace = true }
 foundation-normalization-application = { workspace = true }
 foundation-normalization-domain = { workspace = true }
 foundation-normalization-infrastructure = { workspace = true }

@@ -9,6 +9,9 @@ In process with Dagster 1.13 (skipped where Dagster is not installed), collect_l
   and at the asset's previous one when not; a lane not ready before its command fails `ready` and materializes
   nothing, one whose command said so materializes at the previous version; a failed run records `collected` failed
   and fails (root ADR-0616 §6, 2026-12-02 addendum);
+- under Dagster's PipesSubprocessClient (the real collect_lane.collect, with a fake publisher that writes the Pipes
+  messages foundation_publisher_core::pipes writes): what the command reports is the step's result, with the run's
+  state facts and data version added, and the step reports what the command did not;
 - a source that drops what ended has `source_read/<job>` with a FreshnessPolicy at its landed bound, and the run
   materializes it when it read the source to the end;
 - every lane has one start condition: a new or missing asset starts on its first evaluation with no hand start (W109f), a collector then once per beat's tick and a load once per change of its inputs' data version, never on a materialization at the same version (ADR-0623 §1-2, 2026-12-02 addendum);
@@ -20,8 +23,11 @@ of what a running lane does.
 
 import datetime
 import importlib
+import json
+import os
 import pathlib
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -141,6 +147,15 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         self.assertEqual(node.freshness_policy.fail_window.to_timedelta(), datetime.timedelta(hours=bound))
 
 
+def ran(word, state_read=None, state_written=None):
+    """What collect_lane.collect returns for a run whose command reported `word` and no Pipes message the step yields."""
+    sys.path.insert(0, str(AWS))
+    import collect_lane
+
+    return {"outcome": word, "state_read": state_read, "state_written": state_written, "seconds": 1.0,
+            "report": collect_lane.Report(outcome=word)}
+
+
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class WhatARunReports(unittest.TestCase):
     JOB = "onbid_public_auction_collect"
@@ -164,8 +179,7 @@ class WhatARunReports(unittest.TestCase):
         return {event.asset_key.to_user_string() for event in result.get_asset_materialization_events()}
 
     def test_a_run_that_wrote_materializes_and_passes_both_checks(self):
-        result, _ = self.run_lane(lambda *a, **k: {"outcome": "changed", "state_read": "s", "state_written": "w",
-                                                  "seconds": 1.0})
+        result, _ = self.run_lane(lambda *a, **k: ran("changed", state_read="s", state_written="w"))
         self.assertTrue(result.success)
         self.assertEqual(self.checks(result), {"ready": True, "collected": True})
         self.assertEqual(self.materialized(result), {f"collect/{self.JOB}", f"source_read/{self.JOB}"})
@@ -173,10 +187,8 @@ class WhatARunReports(unittest.TestCase):
 
     def test_a_quiet_run_passes_its_check_and_materializes_at_the_previous_version(self):
         instance = dagster.DagsterInstance.ephemeral()
-        wrote, _ = self.run_lane(lambda *a, **k: {"outcome": "changed", "state_read": "s", "state_written": "w",
-                                                 "seconds": 1.0}, instance)
-        result, _ = self.run_lane(lambda *a, **k: {"outcome": "unchanged", "state_read": "s", "state_written": None,
-                                                  "seconds": 1.0}, instance)
+        wrote, _ = self.run_lane(lambda *a, **k: ran("changed", state_read="s", state_written="w"), instance)
+        result, _ = self.run_lane(lambda *a, **k: ran("unchanged", state_read="s"), instance)
         self.assertTrue(result.success)
         self.assertEqual(self.checks(result), {"ready": True, "collected": True})
         self.assertEqual(self.materialized(result), {f"collect/{self.JOB}", f"source_read/{self.JOB}"})
@@ -184,8 +196,7 @@ class WhatARunReports(unittest.TestCase):
                          "nothing new: the version of the run that last wrote, so no load starts")
 
     def test_a_first_quiet_run_gives_the_asset_its_first_version(self):
-        result, _ = self.run_lane(lambda *a, **k: {"outcome": "unchanged", "state_read": "s", "state_written": None,
-                                                  "seconds": 1.0})
+        result, _ = self.run_lane(lambda *a, **k: ran("unchanged", state_read="s"))
         self.assertEqual(self.versions(result)[f"collect/{self.JOB}"], result.run_id)
 
     def test_a_lane_not_ready_fails_ready_and_materializes_nothing(self):
@@ -202,11 +213,11 @@ class WhatARunReports(unittest.TestCase):
         _, collect_lane = load(hosted=set())
 
         def not_ready(*args, **kwargs):
-            raise collect_lane.NotReady("silver.t holds no snapshot yet", ran=True)
+            raise collect_lane.NotReady("silver.t holds no snapshot yet",
+                                        collect_lane.Report(waiting="silver.t holds no snapshot yet"))
 
         instance = dagster.DagsterInstance.ephemeral()
-        wrote, _ = self.run_lane(lambda *a, **k: {"outcome": "changed", "state_read": "s", "state_written": "w",
-                                                 "seconds": 1.0}, instance)
+        wrote, _ = self.run_lane(lambda *a, **k: ran("changed", state_read="s", state_written="w"), instance)
         result, _ = self.run_lane(not_ready, instance)
         self.assertTrue(result.success)
         self.assertEqual(self.checks(result), {"ready": False, "collected": False})
@@ -327,7 +338,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         definitions = [definition for definition in module.defs.assets
                        if getattr(definition, "node_def", None) and definition.node_def.name == self.LOAD]
         checks = [definition for definition in module.defs.asset_checks if definition.node_def.name == f"{self.LOAD}_contract"]
-        result = {"outcome": word, "state_read": None, "state_written": None, "seconds": 1.0}
+        result = ran(word)
         with mock.patch.object(collect_lane, "collect", lambda *a, **k: result),                 mock.patch.object(collect_lane, "contract_checks", lambda job_id, tables, *rest: judged(tables)),                 mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
             job = dagster.Definitions(assets=definitions, asset_checks=checks).resolve_implicit_global_asset_job_def()
             return job.execute_in_process(instance=instance or dagster.DagsterInstance.ephemeral(), raise_on_error=False)
@@ -361,6 +372,151 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         result = self.run_load("unchanged", never, instance)
         self.assertTrue(result.success)
         self.assertEqual(self.evaluations(result), {})
+
+
+# A publisher command as foundation_publisher_core::pipes reports under a Pipes session: the bootstrap variables
+# (base64 of zlib-compressed JSON) name its messages file and its context; it writes `opened`, the lane's checks named
+# by the context's extras, a materialization of each of the run's assets when it changed something, then `closed`.
+PIPES_PUBLISHER = """
+import base64, json, os, pathlib, sys, zlib
+
+
+def param(name):
+    return json.loads(zlib.decompress(base64.b64decode(os.environ[name])))
+
+
+context = param("DAGSTER_PIPES_CONTEXT")
+context = json.loads(pathlib.Path(context["path"]).read_text()) if "path" in context else context["data"]
+extras, word = context["extras"], os.environ["FAKE_WORD"]
+state = pathlib.Path(os.environ[os.environ["FAKE_PREFIX"] + "_STATE_DIR"])
+(state / "state.json").write_text(json.dumps({"run": word}))
+
+
+def message(method, params):
+    return json.dumps({"__dagster_pipes_version": "0.1", "method": method, "params": params})
+
+
+def metadata(entries):
+    return {name: {"raw_value": value, "type": "__infer__"} for name, value in entries.items()}
+
+
+def check(name, passed, entries):
+    return message("report_asset_check", {"asset_key": extras["check_asset_key"], "check_name": name,
+                                          "passed": passed, "severity": "ERROR", "metadata": metadata(entries)})
+
+
+summary = {"outcome": word, "summary": {"requests": 3}}
+lines = [message("opened", {"extras": {}})]
+if word == "not-ready":
+    lines.append(check(extras["ready_check"], False, {"waits for": "the source's first release"}))
+    word = "waiting"
+else:
+    lines.append(check(extras["done_check"], word in ("changed", "unchanged", "waiting", "skipped"), summary))
+if word in ("changed", "unchanged", "waiting", "skipped"):
+    for key in context["asset_keys"]:
+        lines.append(message("report_asset_materialization", {"asset_key": key, "metadata": metadata(summary),
+                                                              "data_version": None}))
+lines.append(message("closed", {}))
+if word != "silent":
+    with open(param("DAGSTER_PIPES_MESSAGES")["path"], "a", encoding="utf-8") as messages:
+        messages.write("".join(line + "\\n" for line in lines))
+print("foundation-job-outcome " + word)
+sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
+"""
+
+
+@unittest.skipIf(dagster is None, "Dagster is not installed here")
+class UnderPipes(unittest.TestCase):
+    """W119c: the real collect_lane.collect, launched by definitions.pipes_launcher's PipesSubprocessClient."""
+
+    JOB = "onbid_public_auction_collect"
+
+    def run_lane(self, word, exit_code=0, instance=None):
+        import test_aws_collect_lane as plain
+
+        module, collect_lane = load(hosted=set())
+        asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
+                     and definition.node_def.name == self.JOB)
+        lane = collect_lane.contract()["collect"]["lanes"][self.JOB]
+        prefix = collect_lane.state_prefix(collect_lane.contract(), self.JOB)
+        store = plain.Store({f"{prefix}aws/20261127T000000Z-r0.tar.gz": plain.tarball({"state.json": b"{}"})})
+        real = collect_lane.collect
+        with tempfile.TemporaryDirectory() as scratch:
+            fake = pathlib.Path(scratch) / "publisher.py"
+            fake.write_text(PIPES_PUBLISHER, encoding="utf-8")
+
+            def collect(job_id, run_id, secrets, vendor, log, launch):
+                return real(job_id, run_id, plain.secrets_for(*lane["secrets"]), plain.Vendor(), log, launch,
+                            program=[sys.executable, str(fake)], store_factory=lambda credentials: store)
+
+            env = {"FAKE_PREFIX": lane["env_prefix"], "FAKE_WORD": word, "FAKE_EXIT": str(exit_code)}
+            with mock.patch.object(collect_lane, "collect", collect), \
+                    mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}), mock.patch.dict(os.environ, env):
+                return dagster.materialize([asset], instance=instance, raise_on_error=False), store
+
+    def checks(self, result):
+        return {event.asset_check_evaluation_data.check_name: event.asset_check_evaluation_data
+                for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"}
+
+    def versions(self, result):
+        return {event.asset_key.to_user_string(): (event.materialization.tags or {}).get("dagster/data_version")
+                for event in result.get_asset_materialization_events()}
+
+    def materializations(self, result):
+        return {event.asset_key.to_user_string(): event.materialization.metadata
+                for event in result.get_asset_materialization_events()}
+
+    def test_what_the_command_reports_is_the_result_with_the_run_s_state_facts(self):
+        result, store = self.run_lane("changed")
+        self.assertTrue(result.success)
+        checks = self.checks(result)
+        self.assertEqual({name: check.passed for name, check in checks.items()}, {"ready": True, "collected": True})
+        (written,) = store.puts
+        done = checks["collected"].metadata
+        self.assertEqual(done["summary"].value, {"requests": 3}, "the command's run summary")
+        self.assertEqual(done["state_written"].value, written, "the run's own facts are added")
+        materialized = self.materializations(result)
+        self.assertEqual(set(materialized), {f"collect/{self.JOB}", f"source_read/{self.JOB}"})
+        self.assertEqual(materialized[f"collect/{self.JOB}"]["summary"].value, {"requests": 3})
+        self.assertEqual(materialized[f"collect/{self.JOB}"]["state_written"].value, written)
+        self.assertEqual(self.versions(result)[f"collect/{self.JOB}"], result.run_id, "it wrote: a new version")
+
+    def test_a_quiet_run_materializes_at_the_version_of_the_run_that_last_wrote(self):
+        instance = dagster.DagsterInstance.ephemeral()
+        wrote, _ = self.run_lane("changed", instance=instance)
+        result, _ = self.run_lane("unchanged", instance=instance)
+        self.assertTrue(result.success)
+        self.assertEqual({name: check.passed for name, check in self.checks(result).items()},
+                         {"ready": True, "collected": True})
+        materialized = self.materializations(result)
+        self.assertEqual(materialized[f"collect/{self.JOB}"]["summary"].value, {"requests": 3})
+        self.assertEqual(self.versions(result), {f"collect/{self.JOB}": wrote.run_id, f"source_read/{self.JOB}": None})
+
+    def test_a_command_not_ready_fails_ready_and_the_step_fills_collected(self):
+        result, store = self.run_lane("not-ready")
+        self.assertTrue(result.success)
+        checks = self.checks(result)
+        self.assertEqual({name: check.passed for name, check in checks.items()}, {"ready": False, "collected": False})
+        self.assertEqual(checks["ready"].metadata["waits for"].value, "the source's first release")
+        self.assertEqual(checks["collected"].severity, dagster.AssetCheckSeverity.WARN)
+        self.assertEqual(self.versions(result), {f"collect/{self.JOB}": result.run_id},
+                         "its command ran: materialized, at a first version here (the asset had none)")
+        self.assertEqual(len(store.puts), 1, "its state goes back all the same")
+
+    def test_a_command_that_exits_non_zero_fails_after_saving_its_state(self):
+        result, store = self.run_lane("changed", exit_code=3)
+        self.assertFalse(result.success)
+        self.assertEqual({name: check.passed for name, check in self.checks(result).items()},
+                         {"ready": True, "collected": False})
+        self.assertEqual(self.materializations(result), {}, "a failed run materializes nothing")
+        self.assertEqual(len(store.puts), 1)
+
+    def test_a_command_that_reports_nothing_counts_as_changed_as_on_the_host(self):
+        result, _ = self.run_lane("silent")
+        self.assertTrue(result.success)
+        self.assertEqual({name: check.passed for name, check in self.checks(result).items()},
+                         {"ready": True, "collected": True})
+        self.assertIn(f"collect/{self.JOB}", self.materializations(result))
 
 
 if __name__ == "__main__":

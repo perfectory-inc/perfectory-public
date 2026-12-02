@@ -276,7 +276,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         "seconds": seconds(started),
     });
     println!("real-transaction-source-compare-json {summary}");
-    println!("foundation-job-outcome unchanged");
+    foundation_publisher_core::pipes::outcome("unchanged", None);
     Ok(())
 }
 

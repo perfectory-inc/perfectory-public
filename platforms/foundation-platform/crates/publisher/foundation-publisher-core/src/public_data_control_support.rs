@@ -17,13 +17,26 @@ pub fn read_json(path: &Path, label: &str) -> anyhow::Result<JsonValue> {
         .with_context(|| format!("failed to parse {label} {}", path.display()))
 }
 
+/// Writes `value` as pretty JSON at `path`, whole or not at all.
+///
+/// The bytes go to a hidden file beside it, renamed over `path`: a command stopped at any instant
+/// leaves the old file or the new one, never a cut one. A collector's state is such a file, and a
+/// stopped run on AWS saves it as it stands (`collect_lane.py`, W119c).
 pub fn write_json_file<T: Serialize>(path: &Path, value: &T) -> anyhow::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("failed to create report directory {}", parent.display()))?;
     }
     let bytes = serde_json::to_vec_pretty(value).context("failed to serialize JSON report")?;
-    fs::write(path, bytes).with_context(|| format!("failed to write {}", path.display()))
+    let mut staging = std::ffi::OsString::from(".");
+    staging.push(
+        path.file_name()
+            .context("a JSON file's path names a file")?,
+    );
+    staging.push(".tmp");
+    let staging = path.with_file_name(staging);
+    fs::write(&staging, bytes).with_context(|| format!("failed to write {}", staging.display()))?;
+    fs::rename(&staging, path).with_context(|| format!("failed to install {}", path.display()))
 }
 
 pub fn env_path(name: &str, default: &str) -> anyhow::Result<PathBuf> {

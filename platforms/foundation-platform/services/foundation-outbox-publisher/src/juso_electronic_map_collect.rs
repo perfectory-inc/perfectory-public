@@ -1053,9 +1053,10 @@ pub async fn run() -> anyhow::Result<()> {
         )?;
         tracing::info!("juso electronic map collection is inert: no approval key");
         // `waiting`: the data flow map shows the job waiting, with this reason (root ADR-0260).
-        println!(
-            "foundation-job-outcome waiting for the juso approval key (runtime-secrets group juso)"
+        foundation_publisher_core::pipes::not_ready(
+            "the juso approval key (runtime-secrets group juso)",
         );
+        foundation_publisher_core::pipes::outcome("waiting", None);
         return Ok(());
     }
     std::fs::create_dir_all(&config.state_dir)
@@ -1172,13 +1173,13 @@ pub async fn run() -> anyhow::Result<()> {
             base_refused.join("; ")
         );
     }
-    println!(
-        "foundation-job-outcome {}",
+    foundation_publisher_core::pipes::outcome(
         if landed.is_empty() && !base_landed {
             "unchanged"
         } else {
             "changed"
-        }
+        },
+        None,
     );
     Ok(())
 }

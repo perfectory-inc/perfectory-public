@@ -84,10 +84,16 @@ pub(crate) fn report(
         .flatten()
         .filter(|(field, _)| !matches!(field.as_str(), "table" | "check" | "passed"))
         .map(|(field, value)| (field.clone(), value.clone()));
-    let message = crate::pipes::asset_check(
-        &crate::pipes::asset_key(table),
+    let severity = if result["blocking"].as_bool() == Some(true) {
+        foundation_publisher_core::pipes::Severity::Error
+    } else {
+        foundation_publisher_core::pipes::Severity::Warn
+    };
+    let message = foundation_publisher_core::pipes::asset_check(
+        &foundation_publisher_core::pipes::asset_key(table),
         name,
         result["passed"].as_bool() == Some(true),
+        severity,
         metadata,
     );
     println!("{CHECK_LINE_PREFIX}{message}");

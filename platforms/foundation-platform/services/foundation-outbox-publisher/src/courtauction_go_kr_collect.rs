@@ -872,7 +872,7 @@ pub async fn run() -> anyhow::Result<()> {
     }
     if !may_ask(&switches, started)? {
         println!("courtauction.go.kr: outside the operator's window; nothing asked");
-        println!("foundation-job-outcome unchanged");
+        foundation_publisher_core::pipes::outcome("unchanged", None);
         return Ok(());
     }
     let pool = session_pool(&contract, &config.base_uri)?;
@@ -1270,8 +1270,7 @@ pub async fn run() -> anyhow::Result<()> {
             counts.renewals
         );
     }
-    println!(
-        "foundation-job-outcome {}",
+    foundation_publisher_core::pipes::outcome(
         if objects
             .iter()
             .any(|o| o["written"] == JsonValue::Bool(true))
@@ -1279,7 +1278,8 @@ pub async fn run() -> anyhow::Result<()> {
             "changed"
         } else {
             "unchanged"
-        }
+        },
+        None,
     );
     Ok(())
 }

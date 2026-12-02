@@ -651,11 +651,11 @@ pub async fn run() -> anyhow::Result<()> {
         Instant::now() + Duration::from_secs(contract.notice_detail.run_time_budget_seconds);
 
     let Some(settled) = settled_from_lakehouse(&contract.notice_detail).await? else {
-        println!(
-            "foundation-job-not-ready {} holds no snapshot yet: its load's first commit comes first, before ILIS is asked anything",
-            contract.notice_detail.read_from
-        );
-        println!("foundation-job-outcome waiting");
+        foundation_publisher_core::pipes::not_ready(&format!(
+"{} holds no snapshot yet: its load's first commit comes first, before ILIS is asked anything",
+contract.notice_detail.read_from
+));
+        foundation_publisher_core::pipes::outcome("waiting", None);
         return Ok(());
     };
     let asker = Asker { client: &client };
@@ -768,13 +768,13 @@ pub async fn run() -> anyhow::Result<()> {
     if asked > 0 && counts.get("failed").copied().unwrap_or(0) == asked {
         bail!("every one of the {asked} notice details asked failed: the site is not answering");
     }
-    println!(
-        "foundation-job-outcome {}",
+    foundation_publisher_core::pipes::outcome(
         if objects.is_empty() || !config.live_write {
             "unchanged"
         } else {
             "changed"
-        }
+        },
+        None,
     );
     Ok(())
 }

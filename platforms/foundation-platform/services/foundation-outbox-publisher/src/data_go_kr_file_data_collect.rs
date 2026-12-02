@@ -1478,13 +1478,13 @@ pub async fn run() -> anyhow::Result<()> {
             failed.join("; ")
         );
     }
-    println!(
-        "foundation-job-outcome {}",
+    foundation_publisher_core::pipes::outcome(
         if landed.is_empty() {
             "unchanged"
         } else {
             "changed"
-        }
+        },
+        None,
     );
     Ok(())
 }

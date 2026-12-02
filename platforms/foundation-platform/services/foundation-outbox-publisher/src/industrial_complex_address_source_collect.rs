@@ -243,10 +243,7 @@ pub async fn run() -> anyhow::Result<()> {
     // A new object is what starts the industrial-complex Silver load (root ADR-0565 §5); an
     // answer identical to the last one commits nothing and starts nothing.
     let changed = report.datasets.iter().any(|dataset| dataset.written);
-    println!(
-        "foundation-job-outcome {}",
-        if changed { "changed" } else { "unchanged" }
-    );
+    foundation_publisher_core::pipes::outcome(if changed { "changed" } else { "unchanged" }, None);
     Ok(())
 }
 

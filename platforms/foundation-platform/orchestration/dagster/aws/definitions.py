@@ -20,6 +20,11 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
   source to the end also reports the check `collected` passed; a lane that asked nothing because it is not ready
   (vendor inert, a source key not placed, no state to start from, or its command said so) reports `ready` failed
   and names what it waits for (ADR-0623 §4);
+- the command runs under Dagster Pipes (PipesSubprocessClient, W119c): it reports those checks and its
+  materializations itself, with its run summary as their metadata (foundation_publisher_core::pipes); the step adds
+  the run's own facts (the state read and written, the seconds) and the data version, and reports what the command
+  did not; a stopped run forwards the stop to the command, so the step still saves the lane's state (contract
+  dagster.pipes);
 - a collector of a source that drops what ended is held to its reads (root ADR-0614): the same `source_read/<job>`
   asset and bound as on the host (source_read_checks), here with a FreshnessPolicy the daemon evaluates, so no
   schedule starts a task to check it; alerts.py reports a FAIL;
@@ -35,10 +40,13 @@ import sys
 
 from dagster import (AssetCheckKey, AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey, AssetSpec,
                      AutomationCondition, AutomationConditionSensorDefinition, DataVersion, DefaultSensorStatus,
-                     Definitions, Failure, FreshnessPolicy, MaterializeResult, multi_asset, multi_asset_check)
+                     Definitions, Failure, FreshnessPolicy, MaterializeResult, PipesSubprocessClient, multi_asset,
+                     multi_asset_check)
 # The tag a materialization carries its data version in; every materialization has one (dagster 1.13.27 exports the
 # name from no public module).
 from dagster._core.definitions.data_version import DATA_VERSION_TAG
+# PipesSubprocessClient.run raises it for a command that exits non-zero; dagster 1.13.27 exports it nowhere public.
+from dagster._core.errors import DagsterPipesExecutionError
 from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -118,6 +126,67 @@ def version_of(entry):
     return (materialization.tags or {}).get(DATA_VERSION_TAG) if materialization else None
 
 
+def reported_text(result, name):
+    """The text of metadata entry `name` of a reported result; None without the result or the entry."""
+    value = None if result is None else result.metadata.get(name)
+    return None if value is None else str(value.value)
+
+
+def pipes_launcher(context, platform, key, done):
+    """The launcher collect_lane.collect runs a lane's command with: Dagster's PipesSubprocessClient (W119c).
+
+    The command's output goes to the run's log stream as it is (the client forwards it; ECS keeps it); what it reports
+    comes back as Pipes messages, read here into collect_lane's Report. The extras name the checks the command reports
+    (foundation_publisher_core::pipes). A stopped run sends the command SIGINT and waits for it at most the contract's
+    dagster.pipes.termination_timeout_seconds, then collect_lane saves the state before the step ends."""
+    client = PipesSubprocessClient(
+        forward_termination=True,
+        termination_timeout_seconds=platform["dagster"]["pipes"]["termination_timeout_seconds"])
+    extras = {"check_asset_key": key.to_escaped_user_string(), "ready_check": READY, "done_check": done}
+
+    def launch(argv, env):
+        try:
+            invocation = client.run(context=context, command=argv, env=env, extras=extras)
+        except DagsterPipesExecutionError as error:
+            return collect_lane.Report(failed=str(error))
+        checks = {result.check_name: result for result in invocation.get_results(implicit_materializations=False)
+                  if isinstance(result, AssetCheckResult)}
+        ready = checks.get(READY)
+        waiting = None
+        if ready is not None and not ready.passed:
+            waiting = reported_text(ready, "waits for") or "an input the command does not name"
+        return collect_lane.Report(outcome=reported_text(checks.get(done), "outcome"), waiting=waiting,
+                                   record=invocation)
+
+    return launch
+
+
+def step_results(report, defaults, facts, version=None):
+    """The step's results: what the command reported through Pipes, each with the run's own `facts` added, then each
+    of `defaults` (a declared check, a materialization) that the command did not report.
+
+    A materialization is at `version(key)` (data_version); without `version` the run materializes nothing (it failed,
+    or a load that is not ready fails), and what the command reported of it is dropped."""
+    invocation = None if report is None else report.record
+
+    def with_facts(result):
+        metadata = {**(result.metadata or {}), **facts}
+        if isinstance(result, AssetCheckResult):
+            return AssetCheckResult(asset_key=result.asset_key, check_name=result.check_name, passed=result.passed,
+                                    severity=result.severity, metadata=metadata, description=result.description)
+        return MaterializeResult(asset_key=result.asset_key, metadata=metadata, data_version=version(result.asset_key))
+
+    reported = () if invocation is None else tuple(
+        with_facts(result) for result in invocation.get_results(implicit_materializations=False)
+        if version is not None or isinstance(result, AssetCheckResult))
+
+    def identity(result):
+        return type(result).__name__, result.asset_key, getattr(result, "check_name", None)
+
+    said = {identity(result) for result in reported}
+    return [*reported, *(result for result in defaults if identity(result) not in said)]
+
+
 def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     """The assets and the automation sensor of lane `job_id`."""
     load = collect_lane.started_by_inputs(lane)
@@ -144,44 +213,60 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
 
         secrets = boto3.client("secretsmanager", region_name=platform["region"])
         vendor = boto3.client("lambda", region_name=platform["region"])
+        run_id = context.run.run_id
+        launch = pipes_launcher(context, platform, key, done)
         try:
-            result = collect_lane.collect(job_id, context.run_id, secrets, vendor, context.log.info)
+            result = collect_lane.collect(job_id, run_id, secrets, vendor, context.log.info, launch)
         except collect_lane.NotReady as waiting:
             context.log.warning(f"{job_id}: not ready: {waiting}")
-            yield AssetCheckResult(check_name=READY, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
-                                   metadata={"waits for": str(waiting)})
+            # A collector whose command ran and wrote nothing is materialized at its unchanged version, as every run
+            # whose command ran; a load that is not ready fails (below), and a lane that asked nothing before its
+            # command materializes nothing.
+            materializes = waiting.ran and not load
+
+            def unchanged(each):
+                return data_version(context.instance, each, False, run_id)
+
             # Dagster wants every declared check of the step: this run read nothing, which the readiness says.
-            yield AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
-                                   metadata={"not run": str(waiting)})
+            yield from step_results(waiting.report, [
+                AssetCheckResult(check_name=READY, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
+                                 metadata={"waits for": str(waiting)}),
+                AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
+                                 metadata={"not run": str(waiting)}),
+                *(MaterializeResult(asset_key=each, metadata={"outcome": "waiting", "waits for": str(waiting)},
+                                    data_version=unchanged(each)) for each in keys if materializes)],
+                {}, unchanged if materializes else None)
             if load:
                 # No beat starts a load again: its run fails, and its run's retry tags start it again
                 # (collect_lane.run_tags, contract collect.load_run_retries_reason). A collector waits for its beat.
                 raise Failure(f"{job_id}: not ready: {waiting}") from None
-            if waiting.ran:
-                # Its command ran and wrote nothing: materialized at the unchanged version, as every run that ran.
-                for each in keys:
-                    yield MaterializeResult(
-                        asset_key=each, metadata={"outcome": "waiting", "waits for": str(waiting)},
-                        data_version=data_version(context.instance, each, False, context.run.run_id))
             return
         except collect_lane.RunFailed as error:
-            yield AssetCheckResult(check_name=READY, asset_key=key, passed=True)
-            yield AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
-                                   metadata={"failed": str(error)})
+            yield from step_results(error.report, [
+                AssetCheckResult(check_name=READY, asset_key=key, passed=True),
+                AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
+                                 metadata={"failed": str(error)})], {})
             raise Failure(str(error)) from None
-        yield AssetCheckResult(check_name=READY, asset_key=key, passed=True)
         word = result["outcome"]
+        if result["report"].outcome is None:
+            context.log.warning(f"{job_id}: the command reported no outcome; it counts as {word}, as on the host")
         read = None if load else source_read_checks.read(job_id, word)
         if read is not None:
             context.log_event(read)
-        metadata = {name: value for name, value in result.items() if value is not None}
-        yield AssetCheckResult(check_name=done, asset_key=key, passed=word in source_read_checks.READ
-                               or word in ("waiting", "skipped"), metadata=metadata)
-        context.log.info(f"{job_id}: {word}")
+        facts = {name: result[name] for name in ("state_read", "state_written", "seconds") if result[name] is not None}
+        metadata = {"outcome": word, **facts}
         wrote = word == collect_lane.MATERIALIZES
-        for each in keys:
-            yield MaterializeResult(asset_key=each, metadata=metadata,
-                                    data_version=data_version(context.instance, each, wrote, context.run.run_id))
+
+        def version(each):
+            return data_version(context.instance, each, wrote, run_id)
+
+        yield from step_results(result["report"], [
+            AssetCheckResult(check_name=READY, asset_key=key, passed=True),
+            AssetCheckResult(check_name=done, asset_key=key, passed=word in source_read_checks.READ
+                             or word in ("waiting", "skipped"), metadata=metadata),
+            *(MaterializeResult(asset_key=each, metadata=metadata, data_version=version(each)) for each in keys)],
+            facts, version)
+        context.log.info(f"{job_id}: {word}")
 
     sensor = AutomationConditionSensorDefinition(
         f"{job_id}_automation", target=keys, run_tags=collect_lane.run_tags(platform, job_id, lane, job_list),
