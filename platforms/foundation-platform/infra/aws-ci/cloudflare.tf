@@ -36,12 +36,39 @@ data "aws_iam_policy_document" "environment_trust" {
   }
 }
 
-# The edge stacks' state key: its policy hands the key to the account's IAM (AWS's default key policy), so the roles
-# below and the SSO admin use it by their own policies; yearly rotation, AWS's default for a customer key.
+# The edge stacks' state key: its policy hands the key to the account's IAM (AWS's default key policy statement), so
+# the roles below and the SSO admin use it by their own policies, and lets the users of contract
+# ci.cloudflare.temporary_key_users (the front door's IAM user, for W123's re-key, until the apply moves to the role)
+# encrypt and decrypt with it; yearly rotation, AWS's default for a customer key.
+data "aws_iam_policy_document" "edge_state_key" {
+  statement {
+    sid       = "TheAccountsIamUsesTheKey"
+    actions   = ["kms:*"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${local.account}:root"]
+    }
+  }
+  dynamic "statement" {
+    for_each = length(local.cloudflare.temporary_key_users) > 0 ? [1] : []
+    content {
+      sid       = "TheFrontDoorsUserReKeysTheStatesForNow"
+      actions   = ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"]
+      resources = ["*"]
+      principals {
+        type        = "AWS"
+        identifiers = [for user in local.cloudflare.temporary_key_users : "arn:aws:iam::${local.account}:user/${user}"]
+      }
+    }
+  }
+}
+
 resource "aws_kms_key" "edge_state" {
   description             = "OpenTofu state of the edge stacks (shape-ledger, cdn, lakehouse-bucket), aws_kms key provider; used by ${local.cloudflare.role}."
   enable_key_rotation     = true
   deletion_window_in_days = local.cloudflare.state_key_deletion_days
+  policy                  = data.aws_iam_policy_document.edge_state_key.json
 }
 
 resource "aws_kms_alias" "edge_state" {
