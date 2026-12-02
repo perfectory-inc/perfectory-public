@@ -7,8 +7,8 @@ use serde_json::{json, Value};
 
 use super::{
     accepted_object, accepted_prefix, check_not_partial, endpoint_catalog, held_reuploads,
-    inventory_summary_csv, names, propose, provider_edition, select_inventory, validate,
-    with_accepted, Measured, ACCEPTED_SCHEMA, CONTRACT_JSON,
+    inventory_summary_csv, load_objects, names, propose, provider_edition, select_inventory,
+    snapshot_id, valid_from_utc, validate, with_accepted, Measured, ACCEPTED_SCHEMA, CONTRACT_JSON,
 };
 
 fn object(edition: &str, region: &str) -> Value {
@@ -312,5 +312,29 @@ fn the_plan_reads_one_dataset_with_the_newest_edition_s_counts() -> anyhow::Resu
         "module,svc_cde,ds_id,file_pages,file_count,large_file_count,listed_gib\nvworld_dataset,MK,30563,3,21,0,0.00\n"
     );
     assert!(endpoint_catalog(&json!({"endpoints": []})).is_err());
+    Ok(())
+}
+
+/// The load's lineage and objects are the Python reader's (`snapshot_id`, `valid_from_utc`,
+/// `load_objects`): the contract's prefix and name, the first of the month, the load granularity.
+#[test]
+fn an_editions_lineage_and_objects_are_the_python_readers() -> anyhow::Result<()> {
+    let contract: Value = serde_json::from_str(CONTRACT_JSON)?;
+    let name = names(&contract)?.last().cloned().context("an edition")?;
+    assert_eq!(
+        snapshot_id(&contract, &name)?,
+        format!("vworldkr__parcel-{name}")
+    );
+    assert!(snapshot_id(&contract, "209912").is_err());
+    assert_eq!(
+        valid_from_utc("209902")?.to_rfc3339(),
+        "2099-02-01T00:00:00+00:00"
+    );
+    assert!(valid_from_utc("209913").is_err());
+    let objects = load_objects(&contract, &name)?;
+    assert!(!objects.is_empty());
+    assert!(objects
+        .iter()
+        .all(|object| object["granularity"] == contract["load_granularity"]));
     Ok(())
 }
