@@ -33,7 +33,12 @@ of the same commit has pushed its release. AWS runs on Graviton, so:
 `--check-only` (a pull request, foundation-ci's aws-images job): the same arm64 builds, from the release package's
 BuildKit cache read and never written, and the same checks with the same flags; nothing is pushed, joined, signed or
 recorded, and a Dagster image already in the package is not checked again. 2026-12-02: release 092c53bf's maintenance
-check failed on main, where these checks ran alone, and stopped every release from reaching AWS.
+check failed on main, where these checks ran alone, and stopped every release from reaching AWS. With `--base` (the pull
+request's base commit) the publisher and the runtime, whose Rust builds were 762 of the first check run's 893 seconds,
+are taken by digest from the newest release record on the base's first-parent line when the change touches none of
+their inputs (what their Dockerfile copies from its context, the Dockerfile, the context's .dockerignore and the
+release build's definitions): the code location is built on that publisher and checked; the runtime is main's, checked
+when main built it.
 
 Every manifest is pushed by digest into the release package (public, so ECS pulls it anonymously) and
 read back; subjects.sha256 names the three digests and the record the job then attests. After the
@@ -47,14 +52,17 @@ images.record_tag): the one input an apply reads (scripts/deploy/aws-release-ima
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import importlib.util
 import json
 import platform
+import posixpath
 import re
 import subprocess
 import sys
 import tempfile
+import urllib.error
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -140,6 +148,81 @@ def publish_record(out: Path, repository: str) -> int:
         push(layout, "aws-images", digest, f"{repository}:{record_tag(commit)}")
     print(f"aws-images: {repository}:{record_tag(commit)} {digest}", flush=True)
     return 0
+
+
+# What else makes the publisher and the runtime what they are, besides what their Dockerfile copies: the release build
+# (build_image) and its arguments (the admission's image builds), and the pinned versions they read.
+BUILD_DEFINITIONS = ("scripts/deploy/foundation-release-build.py", "scripts/deploy/foundation-release-admission.py",
+                     "tools/technology-versions.contract.json")
+
+
+def dockerfile_inputs(dockerfile: str, context: str) -> list[str]:
+    """Repository paths and globs an image is built from: what its Dockerfile copies from the build context (never a
+    stage's or another image's files, never a download, which the Dockerfile pins), the Dockerfile itself, the
+    context's .dockerignore and BUILD_DEFINITIONS."""
+    tree = PLATFORM_TREE.relative_to(ROOT).as_posix()
+    base = posixpath.normpath(f"{tree}/{context}")
+    inputs = [f"{tree}/{dockerfile}", f"{base}/.dockerignore", *BUILD_DEFINITIONS]
+    text = (PLATFORM_TREE / dockerfile).read_text(encoding="utf-8").replace("\\\n", " ")
+    for line in text.splitlines():
+        words = line.split()
+        if not words or words[0].upper() not in ("COPY", "ADD") or any(word.startswith("--from=") for word in words):
+            continue
+        for source in words[1:-1]:
+            if not source.startswith("--") and "://" not in source:
+                inputs.append(posixpath.normpath(f"{base}/{source}"))
+    return inputs
+
+
+def touches(changed: set[str], inputs: list[str]) -> bool:
+    return any(path == pattern or path.startswith(pattern.rstrip("/") + "/") or fnmatch.fnmatch(path, pattern)
+               for path in changed for pattern in inputs)
+
+
+def changed_since(base: str | None) -> set[str] | None:
+    """The paths the change touches since `base`, generated artifacts included (change_scope's own comparison); None
+    when there is no base or git cannot tell, and then every image is built."""
+    if not base:
+        return None
+    sys.path.insert(0, str(ROOT / "scripts" / "ci"))
+    import change_scope
+
+    return change_scope.git_changed_paths(ROOT, base, "HEAD")
+
+
+def newest_record(base: str, work: Path) -> dict | None:
+    """The newest release record on `base`'s first-parent line (as aws-stack.py newest finds it), or None."""
+    spec = importlib.util.spec_from_file_location("aws_release_images", ROOT / "scripts/deploy/aws-release-images.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    images = module.images_contract()
+    try:
+        commits = run("git", "rev-list", "--first-parent", "--max-count=100", base, capture=True).split()
+    except subprocess.CalledProcessError:
+        return None
+    for commit in commits:
+        try:
+            return json.loads(module.read_record(images, commit, work / "records").read_text(encoding="utf-8"))
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+    return None
+
+
+def reusable(base: str | None, publisher: tuple, runtime: tuple, work: Path) -> dict[str, str]:
+    """name -> the arm64 digest of main's newest release that a check run uses instead of building it: the publisher and
+    the runtime, when the change touches none of their inputs."""
+    changed = changed_since(base)
+    if changed is None:
+        return {}
+    untouched = [name for name, entry in (("publisher", publisher), ("runtime", runtime))
+                 if not touches(changed, dockerfile_inputs(entry[1], entry[2]))]
+    record = newest_record(base, work) if untouched else None
+    if record is None:
+        return {}
+    print(f"aws-images: the change touches no input of {', '.join(untouched)}; taking them from release "
+          f"{record['source_commit'][:12]}", flush=True)
+    return {name: record["images"][name][TARGET] for name in untouched}
 
 
 def release_build():
@@ -334,6 +417,8 @@ def main() -> int:
                         help="publish <out>/aws-images.json as the commit's record, once the job has attested it")
     parser.add_argument("--check-only", action="store_true",
                         help="build and check the arm64 images from the cache read-only; push, join and sign nothing")
+    parser.add_argument("--base", help="with --check-only: the pull request's base commit; images whose inputs the "
+                        "change does not touch are main's newest release's")
     arguments = parser.parse_args()
     if arguments.repository != images_contract()["repository"]:
         raise SystemExit(f"FAIL aws-images: {arguments.repository} is not the contract's images.repository")
@@ -365,13 +450,18 @@ def main() -> int:
         extensions.mkdir()
         fetch_extensions(extensions)
         images, measured = {}, {}
-        _, dockerfile, context, args = publisher
-        images["publisher-arm64"], measured["publisher-arm64"] = build.build_image(
-            release, "publisher-arm64", dockerfile, context, args, work, blobs, repository, check_only, platform=TARGET)
+        reused = reusable(arguments.base, publisher, runtime, work) if check_only else {}
+        if "publisher" in reused:
+            publisher_context = f"docker-image://{repository}@{reused['publisher']}"
+        else:
+            _, dockerfile, context, args = publisher
+            images["publisher-arm64"], measured["publisher-arm64"] = build.build_image(
+                release, "publisher-arm64", dockerfile, context, args, work, blobs, repository, check_only,
+                platform=TARGET)
+            publisher_context = f"oci-layout://{work / 'publisher-arm64.oci'}@{images['publisher-arm64']['oci_manifest']}"
         images["code-location-arm64"], measured["code-location-arm64"] = build.build_image(
             release, "code-location-arm64", CODE_LOCATION_DOCKERFILE, ".", {}, work, blobs, platform=TARGET,
-            contexts={"foundation-outbox-publisher:local":
-                      f"oci-layout://{work / 'publisher-arm64.oci'}@{images['publisher-arm64']['oci_manifest']}",
+            contexts={"foundation-outbox-publisher:local": publisher_context,
                       "foundation-engine-extensions:local": str(extensions)})
         # Its own BuildKit cache in the release package: the Iceberg jars' layers are keyed by their checksums, so a
         # release that built them once takes them from there, not from Maven Central (which refused the runners on
@@ -379,9 +469,11 @@ def main() -> int:
         images["maintenance-arm64"], measured["maintenance-arm64"] = build.build_image(
             release, "maintenance-arm64", MAINTENANCE_DOCKERFILE, ".", {}, work, blobs, repository, check_only,
             platform=TARGET)
-        _, dockerfile, context, args = runtime
-        images["runtime-arm64"], measured["runtime-arm64"] = build.build_image(
-            release, "runtime-arm64", dockerfile, context, args, work, blobs, repository, check_only, platform=TARGET)
+        if "runtime" not in reused:
+            _, dockerfile, context, args = runtime
+            images["runtime-arm64"], measured["runtime-arm64"] = build.build_image(
+                release, "runtime-arm64", dockerfile, context, args, work, blobs, repository, check_only,
+                platform=TARGET)
         dagster_reference = dagster_tag(repository)
         dagster_found = registry_digest(dagster_reference)
         dagster_built = dagster_found is None
@@ -403,11 +495,13 @@ def main() -> int:
                   f"blob_bytes={entry['blob_bytes']}", flush=True)
         loads_offline(work / "code-location-arm64.oci.tar", images["code-location-arm64"]["config"])
         maintenance_loads(work / "maintenance-arm64.oci.tar", images["maintenance-arm64"]["config"])
-        migrator_starts(work / "runtime-arm64.oci.tar", images["runtime-arm64"]["config"])
+        if "runtime" not in reused:
+            migrator_starts(work / "runtime-arm64.oci.tar", images["runtime-arm64"]["config"])
         if dagster_built:
             dagster_loads(work / "dagster-arm64.oci.tar", images["dagster-arm64"]["config"])
     if check_only:
-        print(f"aws-images: built and checked {', '.join(sorted(images))}; nothing pushed", flush=True)
+        print(f"aws-images: built and checked {', '.join(sorted(images))}; "
+              f"taken from main's release: {', '.join(sorted(reused)) or 'none'}; nothing pushed", flush=True)
         return 0
     # One OCI layout over the kept blobs, each manifest named, as the release's own (release-push.sh).
     (out / "oci-layout").write_text('{"imageLayoutVersion": "1.0.0"}\n', encoding="utf-8")

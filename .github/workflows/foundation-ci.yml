@@ -1209,10 +1209,13 @@ jobs:
     timeout-minutes: 60
 
     steps:
+      # The history, so the change is compared with its base and main's newest release is found on the base's line.
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin, ADR 0028)
         with:
           persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
       - name: Generate the declared artifacts (root ADR-0418)
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
@@ -1229,9 +1232,13 @@ jobs:
           path: ~/.cache/perfectory/pinned
           key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
           restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+      # Only what the change reaches is built: the publisher and the runtime whose inputs it does not touch are main's
+      # newest release's (aws-images-build.py --base).
       - name: Build and check the AWS images, push nothing
         working-directory: ${{ github.workspace }}
-        run: python3 scripts/deploy/aws-images-build.py --check-only --out "$RUNNER_TEMP/aws" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/deploy/aws-images-build.py --check-only --base "$BASE" --out "$RUNNER_TEMP/aws" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release"
 
   dagster-observe:
     needs: [scope]
