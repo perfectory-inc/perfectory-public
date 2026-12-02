@@ -174,6 +174,14 @@ data "aws_iam_policy_document" "apply" {
       values   = ["chatbot.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com"]
     }
   }
+  # RDS Enhanced Monitoring's roles, by name: an RDS instance is given its monitoring role (monitoring_role_arn), and
+  # AWS documents no iam:PassedToService value for that hand-over (IAM user guide, passing a role, example 2), so the
+  # grant names the roles instead; each trusts monitoring.rds.amazonaws.com only (the stacks' rds_monitoring).
+  statement {
+    sid       = "HandRdsItsMonitoringRoles"
+    actions   = ["iam:PassRole"]
+    resources = local.rds_monitoring_roles
+  }
   statement {
     sid       = "LetTheServicesMakeTheirOwnRoles"
     actions   = ["iam:CreateServiceLinkedRole"]
