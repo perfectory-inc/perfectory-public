@@ -49,6 +49,7 @@ from job_specs import (
     PUBLISH_TASK_ID,
     RETRY_DELAY_MINUTES,
     RUN_TASK_ID,
+    STOOD_ASIDE,
     WITHHOLDS_EVENTS,
     asset_uri,
     check_says_unchanged,
@@ -99,7 +100,7 @@ class RunJob(SSHOperator):
         context["ti"].xcom_push(key=OUTCOME_KEY, value=outcome)
         if self.reconciles:
             context["ti"].xcom_push(key=OWED_KEY, value=[list(owed) for owed in owed_runs(output, self.reconciles)])
-        if outcome in ("waiting", "skipped"):
+        if outcome in STOOD_ASIDE:
             # Not a failure and not a success: skipped, which the data flow map shows as waiting with
             # the reason from this log (root ADR-0260); a paused job or an unusable run-now is
             # skipped too (root ADR-0282). publish_outputs is skipped with it.
@@ -216,7 +217,7 @@ def proxy_operator():
             context["ti"].xcom_push(key=OUTCOME_KEY, value=outcome)
             if self.spec.reconciles or self.spec.requeues:
                 context["ti"].xcom_push(key=OWED_KEY, value=json.loads(result.tags.get(OWED_TAG) or "[]"))
-            if outcome in ("waiting", "skipped"):
+            if outcome in STOOD_ASIDE:
                 raise AirflowSkipException(f"the run ended {outcome}; its Dagster run {self.dagster_run_id} says why")
             return None
 

@@ -32,12 +32,18 @@ compare them, and the daily readiness report shows the same verdicts as its job 
 
 from __future__ import annotations
 
+import json
+import pathlib
 import re
 
+# The outcome words and their kinds (config/job-outcomes.contract.json).
+OUTCOMES = json.loads(
+    (pathlib.Path(__file__).resolve().parents[2] / "config" / "job-outcomes.contract.json").read_text(encoding="utf-8")
+)["words"]
 # Outcomes that end a run's work (root ADR-0260 §1): it did what it had to, writing or not.
-DONE = ("changed", "unchanged")
+DONE = tuple(word for word, kind in OUTCOMES.items() if kind in ("wrote", "read"))
 # The outcomes that end a run, kept with the code version a failed one carries (`ran`, root ADR-0499).
-ENDED = ("changed", "unchanged", "failed")
+ENDED = tuple(word for word, kind in OUTCOMES.items() if kind in ("wrote", "read", "failed"))
 # Not a run's outcome: the asset reconciler's verdict that a job it reconciles owes nothing (fold_current).
 CURRENT = "current"
 # A scheduler's lag on top of a job's own limits: Airflow's queue, a deploy's paused DAGs.

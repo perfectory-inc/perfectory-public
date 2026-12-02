@@ -84,8 +84,10 @@ QUALITY = PLATFORM_ROOT / "scripts" / "ops" / "data-quality-check.py"
 QUALITY_MODULE = "foundation_data_quality_check"
 CONTRACTS = PLATFORM_ROOT / "contracts" / "data"
 PUBLISHER = "foundation-outbox-publisher"
-MATERIALIZES = "changed"
-QUIET = ("unchanged", "waiting", "skipped")
+# The outcome words (config/job-outcomes.contract.json): the one that writes, and those that read to the end quietly.
+OUTCOMES = json.loads((PLATFORM_ROOT / "config" / "job-outcomes.contract.json").read_text(encoding="utf-8"))["words"]
+(MATERIALIZES,) = (word for word, kind in OUTCOMES.items() if kind == "wrote")
+QUIET = tuple(word for word, kind in OUTCOMES.items() if kind in ("read", "stood_aside"))
 KIND_TAG = "perfectory-platform/kind"
 LANE_TAG = "perfectory-platform/lane"
 HANDOFF = "handoff"

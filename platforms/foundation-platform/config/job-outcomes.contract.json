@@ -1,0 +1,18 @@
+{
+  "schema_version": "foundation-platform.job_outcomes.v1",
+  "decision": "docs/adr/0260-a-scheduled-job-ends-by-saying-its-outcome-and-silence-is-failure.md",
+  "$comment": "The words a job's run ends with (the host's `foundation-job-outcome <word>` line and the Pipes done check) and the kind of ending each is: the one place they are spelled (coordinator 2026-12-02, root ADR-0629 addendum). The publisher's Pipes reporter (crates/publisher/foundation-publisher-core/src/pipes.rs), the host runner (scripts/deploy/job_units.py), the job list (orchestration/dags/job_specs.py, which hands the lists to the DAGs, the Dagster lanes, collect_lane.py, decide.py and source_read_checks.py) and the outcome verdicts (scripts/ops/job_outcomes.py) read these; semgrep outcome-words-come-from-the-contract refuses a list of the words spelled anywhere else. A new word is one entry here with its kind.",
+  "words": {
+    "changed": "wrote",
+    "unchanged": "read",
+    "waiting": "stood_aside",
+    "skipped": "stood_aside",
+    "failed": "failed"
+  },
+  "$kinds": {
+    "wrote": "The run read its source to the end and wrote something new: its outputs start what depends on them (its assets get a new data version).",
+    "read": "The run read its source to the end and nothing was new: nothing downstream starts.",
+    "stood_aside": "The run did not read its source and that is not a failure: it waits on an input someone else owes (ADR-0260), or an operator paused the job or a run-now could not be used (ADR-0282). Its done check passes; nothing downstream starts. Words of this kind, and `failed`, carry a reason on the host's line.",
+    "failed": "The run did not do its work; it ends the run with the code version it carried (ADR-0499)."
+  }
+}

@@ -20,6 +20,16 @@ import sys
 from dataclasses import dataclass
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
+# The words a run ends with and the kind of ending each is (config/job-outcomes.contract.json): every list
+# of outcome words here and in the modules that take them from here is made from it.
+OUTCOMES = json.loads((PLATFORM_ROOT / "config" / "job-outcomes.contract.json").read_text(encoding="utf-8"))["words"]
+
+
+def outcome_words(*kinds):
+    """The outcome words of `kinds` (`wrote`, `read`, `stood_aside`, `failed`), in the contract's order."""
+    return tuple(word for word, kind in OUTCOMES.items() if kind in kinds)
+
+
 JOBS = PLATFORM_ROOT / "orchestration" / "jobs.v1.json"
 GRAPH = PLATFORM_ROOT / "docs" / "catalog" / "pipeline-graph.v1.json"
 # The AWS platform's lanes (root ADR-0616 §7): a collector of this list that also runs on AWS.
@@ -112,11 +122,20 @@ MAX_RUNTIME_TAG = "dagster/max_runtime_seconds"
 # `changed`, `unchanged`, `waiting <reason>` or `failed <reason>`. Only `changed` records the run's
 # output events; a run that does not say counts as changed, and the jobs it starts find nothing to
 # do on their own.
-OUTCOME_LINE = re.compile(rb"^foundation-job-outcome (changed|unchanged|(?:waiting|failed|skipped) \S[^\r\n]*)\r?$", re.MULTILINE)
+OUTCOME_LINE = re.compile(
+    rb"^foundation-job-outcome ("
+    + "|".join(outcome_words("wrote", "read")).encode()
+    + rb"|(?:"
+    + "|".join(outcome_words("stood_aside", "failed")).encode()
+    + rb") \S[^\r\n]*)\r?$",
+    re.MULTILINE,
+)
 # The outcomes after which nothing downstream starts: nothing changed, the run waits on someone
 # else, it failed, or it was skipped (an operator paused the job, or a run-now that could not be
 # used; root ADR-0282).
-WITHHOLDS_EVENTS = ("unchanged", "waiting", "failed", "skipped")
+WITHHOLDS_EVENTS = outcome_words("read", "stood_aside", "failed")
+# The outcomes of a run that did not read its source and did not fail: it waits on someone else, or it was skipped.
+STOOD_ASIDE = outcome_words("stood_aside")
 # The line a job's check service prints last (jobs.v1.json `check_service`, root ADR-0277). Only
 # `unchanged` skips the run; any other word, or none, lets the run decide for itself.
 CHECK_LINE = re.compile(r"^foundation-job-check (\S+)\r?$", re.MULTILINE)

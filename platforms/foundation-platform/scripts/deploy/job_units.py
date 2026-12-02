@@ -86,8 +86,11 @@ STARTS_DIR = "/var/lib/foundation-jobs/queue/starts"
 # data_go_kr file data's first start skipped, 2026-11-06..: the shape ledger check waiting for a chain
 # never provisioned).
 OUTCOMES = "outcomes.jsonl"
-# The outcome words of root ADR-0260 §1, and `skipped` (paused, or an operator's run-now not used).
-OUTCOME_WORDS = ("changed", "unchanged", "waiting", "failed", "skipped")
+# The outcome words of root ADR-0260 §1, and `skipped` (paused, or an operator's run-now not used), as
+# config/job-outcomes.contract.json spells them.
+OUTCOME_WORDS = tuple(json.loads(
+    (pathlib.Path(__file__).resolve().parents[2] / "config" / "job-outcomes.contract.json").read_text(encoding="utf-8")
+)["words"])
 # Where the kernel says how much memory a new workload can take without swapping (MemAvailable): what
 # a job's memory claim is admitted against (root ADR-0563).
 MEMINFO = "/proc/meminfo"
