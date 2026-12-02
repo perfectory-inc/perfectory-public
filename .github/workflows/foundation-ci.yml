@@ -1198,6 +1198,41 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: python3 scripts/deploy/foundation-release-build.py --out "$RUNNER_TEMP/release" --cache-ref "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release" --cache-read-only --ivy-cache "$HOME/.cache/perfectory/spark-packages"
 
+  # The AWS images as a check run (scripts/ci/foundation_ci_scope.py AWS_IMAGES_JOB): on a pull request that reaches
+  # what they are built from, the arm64 builds from main's BuildKit cache, read-only, and the same image checks with
+  # the same flags as main's release build; nothing is pushed, joined or signed. Never in the merge queue.
+  aws-images:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'aws-images') }}
+    name: AWS images check run (no push)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin, ADR 0028)
+        with:
+          persist-credentials: false
+      - name: Generate the declared artifacts (root ADR-0418)
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Room for the build
+        working-directory: ${{ github.workspace }}
+        run: bash scripts/ci/release-build-runner-room.sh
+      - name: Install skopeo
+        working-directory: ${{ github.workspace }}
+        run: bash scripts/ci/apt-install.sh skopeo
+      # The linux-aarch64 DuckDB extension files, from the cache main's release build fills on this architecture.
+      - name: Restore pinned release binaries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/perfectory/pinned
+          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
+          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: Build and check the AWS images, push nothing
+        working-directory: ${{ github.workspace }}
+        run: python3 scripts/deploy/aws-images-build.py --check-only --out "$RUNNER_TEMP/aws" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release"
+
   dagster-observe:
     needs: [scope]
     if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'dagster-observe') }}
@@ -1242,7 +1277,7 @@ jobs:
   required:
     name: required/foundation
     if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.affected == 'true') }}
-    needs: [scope, rust-quality, suites, static-release-toolchain-windows, supply-chain, postgres-integration, kafka-integration, compose-smoke, boundary-slice, spark-runtime, release-image, dagster-observe]
+    needs: [scope, rust-quality, suites, static-release-toolchain-windows, supply-chain, postgres-integration, kafka-integration, compose-smoke, boundary-slice, spark-runtime, release-image, aws-images, dagster-observe]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -1264,6 +1299,7 @@ jobs:
           REQUIRED_RESULT_BOUNDARY_SLICE: ${{ needs.boundary-slice.result }}
           REQUIRED_RESULT_SPARK_RUNTIME: ${{ needs.spark-runtime.result }}
           REQUIRED_RESULT_RELEASE_IMAGE: ${{ needs.release-image.result }}
+          REQUIRED_RESULT_AWS_IMAGES: ${{ needs.aws-images.result }}
           REQUIRED_RESULT_DAGSTER_OBSERVE: ${{ needs.dagster-observe.result }}
         working-directory: .
         run: bash scripts/ci/require-successful-needs.sh

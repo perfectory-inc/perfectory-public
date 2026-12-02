@@ -30,6 +30,11 @@ of the same commit has pushed its release. AWS runs on Graviton, so:
   every rollout (root ADR-0616 A1b): <commit>-aws-runtime. Before anything is pushed its migrator starts
   with no network and asks for its database URL.
 
+`--check-only` (a pull request, foundation-ci's aws-images job): the same arm64 builds, from the release package's
+BuildKit cache read and never written, and the same checks with the same flags; nothing is pushed, joined, signed or
+recorded, and a Dagster image already in the package is not checked again. 2026-12-02: release 092c53bf's maintenance
+check failed on main, where these checks ran alone, and stopped every release from reaching AWS.
+
 Every manifest is pushed by digest into the release package (public, so ECS pulls it anonymously) and
 read back; subjects.sha256 names the three digests and the record the job then attests. After the
 attestation, `--publish-record` puts the record up as <commit>-aws-images (config/aws-platform.contract.json
@@ -327,6 +332,8 @@ def main() -> int:
                         help="the release's linux/amd64 publisher manifest digest (the release job's output)")
     parser.add_argument("--publish-record", action="store_true",
                         help="publish <out>/aws-images.json as the commit's record, once the job has attested it")
+    parser.add_argument("--check-only", action="store_true",
+                        help="build and check the arm64 images from the cache read-only; push, join and sign nothing")
     arguments = parser.parse_args()
     if arguments.repository != images_contract()["repository"]:
         raise SystemExit(f"FAIL aws-images: {arguments.repository} is not the contract's images.repository")
@@ -334,7 +341,8 @@ def main() -> int:
         return publish_record(arguments.out, arguments.repository)
     if platform.machine().lower() not in ("aarch64", "arm64"):
         raise SystemExit("FAIL aws-images: build on the arm64 runner; the publisher is never emulated")
-    if not DIGEST.fullmatch(arguments.release_publisher or ""):
+    check_only = arguments.check_only
+    if not check_only and not DIGEST.fullmatch(arguments.release_publisher or ""):
         raise SystemExit("FAIL aws-images: --release-publisher is not a sha256 digest")
     if not re.fullmatch(r"ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+", arguments.repository):
         raise SystemExit(f"FAIL aws-images: {arguments.repository} is not ghcr.io/<owner>/<package>")
@@ -359,7 +367,7 @@ def main() -> int:
         images, measured = {}, {}
         _, dockerfile, context, args = publisher
         images["publisher-arm64"], measured["publisher-arm64"] = build.build_image(
-            release, "publisher-arm64", dockerfile, context, args, work, blobs, repository, platform=TARGET)
+            release, "publisher-arm64", dockerfile, context, args, work, blobs, repository, check_only, platform=TARGET)
         images["code-location-arm64"], measured["code-location-arm64"] = build.build_image(
             release, "code-location-arm64", CODE_LOCATION_DOCKERFILE, ".", {}, work, blobs, platform=TARGET,
             contexts={"foundation-outbox-publisher:local":
@@ -369,16 +377,20 @@ def main() -> int:
         # release that built them once takes them from there, not from Maven Central (which refused the runners on
         # 2026-11-19, scripts/ci/spark-packages.sh).
         images["maintenance-arm64"], measured["maintenance-arm64"] = build.build_image(
-            release, "maintenance-arm64", MAINTENANCE_DOCKERFILE, ".", {}, work, blobs, repository, platform=TARGET)
+            release, "maintenance-arm64", MAINTENANCE_DOCKERFILE, ".", {}, work, blobs, repository, check_only,
+            platform=TARGET)
         _, dockerfile, context, args = runtime
         images["runtime-arm64"], measured["runtime-arm64"] = build.build_image(
-            release, "runtime-arm64", dockerfile, context, args, work, blobs, repository, platform=TARGET)
+            release, "runtime-arm64", dockerfile, context, args, work, blobs, repository, check_only, platform=TARGET)
         dagster_reference = dagster_tag(repository)
         dagster_found = registry_digest(dagster_reference)
         dagster_built = dagster_found is None
         if dagster_built:
             images["dagster-arm64"], measured["dagster-arm64"] = build.build_image(
                 release, "dagster-arm64", DAGSTER_DOCKERFILE, ".", {}, work, blobs, platform=TARGET)
+        elif check_only:
+            print(f"aws-images: {dagster_reference} is already in the package; a check run does not check it again",
+                  flush=True)
         else:
             dagster_commit = attested_commit(dagster_found)
             if dagster_tag(repository, at_commit(dagster_commit)) != dagster_reference:
@@ -394,6 +406,9 @@ def main() -> int:
         migrator_starts(work / "runtime-arm64.oci.tar", images["runtime-arm64"]["config"])
         if dagster_built:
             dagster_loads(work / "dagster-arm64.oci.tar", images["dagster-arm64"]["config"])
+    if check_only:
+        print(f"aws-images: built and checked {', '.join(sorted(images))}; nothing pushed", flush=True)
+        return 0
     # One OCI layout over the kept blobs, each manifest named, as the release's own (release-push.sh).
     (out / "oci-layout").write_text('{"imageLayoutVersion": "1.0.0"}\n', encoding="utf-8")
     (out / "index.json").write_text(json.dumps({"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json",

@@ -175,8 +175,9 @@ class FoundationCiScopeTest(unittest.TestCase):
         # every gate, the Postgres integration job and the release dry run.
         self.assertEqual(
             skipped,
-            ["boundary-slice", "compose-smoke", "dagster-observe", "kafka-integration", "postgres-integration",
-             "release-image", "spark-runtime", "static-release-toolchain-windows", "suites", "supply-chain"],
+            ["aws-images", "boundary-slice", "compose-smoke", "dagster-observe", "kafka-integration",
+             "postgres-integration", "release-image", "spark-runtime", "static-release-toolchain-windows", "suites",
+             "supply-chain"],
         )
         self.assertNotIn("rust-quality", skipped)
         # The merge group runs what the same change reaches: the Kafka gate and Postgres integration.
@@ -242,14 +243,15 @@ class FoundationCiScopeTest(unittest.TestCase):
                     selected=set(scope.GATES), paths=["x/y.md"], crates_answer=crates, suites_answer=suites,
                     event_name="merge_group",
                 )
-                # The merge group runs no release dry run, whatever the crate answer (root ADR-0580
-                # revision 2026-11-25).
-                self.assertEqual(skipped, [scope.RELEASE_JOB])
-                # On a pull request the same answer still leaves Postgres integration to the queue.
+                # The merge group runs no release dry run and no AWS images check run, whatever the crate answer
+                # (root ADR-0580 revision 2026-11-25; the AWS images' check run is a pull request's).
+                self.assertEqual(skipped, [scope.AWS_IMAGES_JOB, scope.RELEASE_JOB])
+                # On a pull request the same answer still leaves Postgres integration to the queue; x/y.md reaches
+                # no AWS image.
                 self.assertEqual(
                     scope.skipped_jobs(selected=set(scope.GATES), paths=["x/y.md"], crates_answer=crates,
                                        suites_answer=suites, event_name="pull_request"),
-                    ["postgres-integration", scope.RELEASE_JOB],
+                    [scope.AWS_IMAGES_JOB, "postgres-integration", scope.RELEASE_JOB],
                 )
         # Unknown paths (no comparison): supply-chain runs.
         self.assertNotIn(
@@ -464,24 +466,47 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.workflow = FOUNDATION_WORKFLOW.read_text(encoding="utf-8")
 
-    def test_required_foundation_aggregates_the_scope_and_eleven_jobs(self) -> None:
+    def test_required_foundation_aggregates_the_scope_and_twelve_jobs(self) -> None:
         self.assertIn(
             "needs: [scope, rust-quality, suites, static-release-toolchain-windows, supply-chain, "
             "postgres-integration, kafka-integration, compose-smoke, boundary-slice, spark-runtime, release-image, "
-            "dagster-observe]",
+            "aws-images, dagster-observe]",
             self.workflow,
         )
-        # The eleven jobs and the area scope job (root ADR-0313, ADR-0345, ADR-0333 stage 0).
-        self.assertEqual(self.workflow.count("REQUIRED_RESULT_"), 12)
+        # The twelve jobs and the area scope job (root ADR-0313, ADR-0345, ADR-0333 stage 0, the AWS images' check run).
+        self.assertEqual(self.workflow.count("REQUIRED_RESULT_"), 13)
         # Root ADR-0324: the scope job names the jobs with no work; each gate and the result read it.
         self.assertIn("--skipped-jobs", self._job_section("scope"))
         self.assertIn("CHANGE_SCOPE_SKIPPED: ${{ needs.scope.outputs.skipped }}", self.workflow)
-        jobs = ("rust-quality", "suites", "supply-chain", "postgres-integration", scope.RELEASE_JOB, *scope.GATES)
+        jobs = ("rust-quality", "suites", "supply-chain", "postgres-integration", scope.RELEASE_JOB, scope.AWS_IMAGES_JOB,
+                *scope.GATES)
         for job in jobs:
             with self.subTest(job=job):
                 self.assertIn(f"!contains(fromJSON(needs.scope.outputs.skipped), '{job}')", self._job_section(job))
         self.assertEqual(set(jobs) - set(scope.GATES),
-                         {*scope.CRATE_JOBS, scope.SUITE_JOB, scope.SUPPLY_CHAIN_JOB, scope.RELEASE_JOB})
+                         {*scope.CRATE_JOBS, scope.SUITE_JOB, scope.SUPPLY_CHAIN_JOB, scope.RELEASE_JOB, scope.AWS_IMAGES_JOB})
+
+    def test_the_aws_images_check_run_holds_no_write_and_publishes_nothing(self) -> None:
+        # 2026-12-02: release 092c53bf's maintenance check failed on main, where the AWS image checks ran alone. A pull
+        # request that reaches those images runs the same build and checks from main's cache, writing nothing.
+        section = self._job_section(scope.AWS_IMAGES_JOB)
+        self.assertIn("scripts/deploy/aws-images-build.py --check-only", section)
+        self.assertIn("runs-on: ubuntu-24.04-arm", section)
+        work = "\n".join(line for line in section.splitlines() if "name:" not in line)
+        for forbidden in ("permissions:", "attest", "--publish-record", "docker login", "upload-artifact", "secrets."):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, work)
+
+    def test_the_aws_images_run_on_a_pull_request_that_reaches_them_and_never_in_the_queue(self) -> None:
+        maintenance = "platforms/foundation-platform/orchestration/dagster/Dockerfile.maintenance"
+        document = "platforms/foundation-platform/README.md"
+        self.assertTrue(scope.aws_images_selected("pull_request", [maintenance]))
+        self.assertTrue(scope.aws_images_selected("pull_request", ["scripts/deploy/aws-images-build.py"]))
+        self.assertTrue(scope.aws_images_selected("workflow_dispatch", None))
+        self.assertFalse(scope.aws_images_selected("pull_request", [document]))
+        for event in ("merge_group", "push", "schedule"):
+            with self.subTest(event=event):
+                self.assertFalse(scope.aws_images_selected(event, [maintenance]))
 
     def test_the_release_dry_run_holds_no_write_and_publishes_nothing(self) -> None:
         # Root ADR-0345: the pull request's build reads main's cache and writes nothing anywhere.
