@@ -22,9 +22,8 @@
 use std::collections::BTreeSet;
 
 use anyhow::{ensure, Context};
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+use lakehouse_infrastructure::IcebergRestCatalog;
 use serde::Deserialize;
-use sqlx::PgPool;
 
 mod duckdb_release;
 mod execute;
@@ -51,7 +50,11 @@ pub fn export_commands() -> anyhow::Result<Vec<String>> {
 }
 
 const LANE_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_LANE";
-const STATE_ROOT_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_STATE_ROOT";
+/// The lane's state and work: the host script's data-disk directory, an AWS run's output directory (collect_lane's
+/// `<prefix>_OUTPUT_DIR` of the lane's `FOUNDATION_PLATFORM_SILVER_REFRESH` prefix).
+const STATE_ROOT_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_OUTPUT_DIR";
+/// The admitted release the host script runs from; an AWS run has none beside its work.
+const RELEASE_ROOT_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_RELEASE_ROOT";
 /// `silver-refresh.sh <lane> --plan`: decide, report, and do nothing else.
 const PLAN_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_PLAN";
 /// `TimeoutStartSec` of `infra/systemd/foundation-silver-refresh@.service` (a test reads the unit).
@@ -99,8 +102,25 @@ pub(super) async fn run() -> anyhow::Result<()> {
     let line = run_lane(Lane::parse(&instance)?, &mut lookup, plan)
         .await?
         .0;
-    println!("{}", if plan { as_plan(&line) } else { line });
+    finish(&line, plan);
     Ok(())
+}
+
+/// Prints the run's line. A run's outcome (not a plan's) is also the job's, reported as every lane reports it
+/// (`pipes::outcome`): the host's `foundation-job-outcome` line, and under a Dagster Pipes session the lane's done check
+/// and its tables' materializations (root ADR-0635, W101d).
+fn finish(line: &str, plan: bool) {
+    if plan {
+        println!("{}", as_plan(line));
+        return;
+    }
+    println!("{line}");
+    let word = if line.contains(" outcome=changed ") {
+        "changed"
+    } else {
+        "unchanged"
+    };
+    foundation_publisher_core::pipes::outcome(word, Some(&serde_json::json!({ "line": line })));
 }
 
 /// Every family lane in name order, each read from its own ledger and table record: one whose
@@ -148,7 +168,7 @@ async fn run_family(
         if changed.is_empty() { "-".to_owned() } else { changed.join(",") },
         resumes.unwrap_or("-")
     );
-    println!("{}", if plan { as_plan(&line) } else { line });
+    finish(&line, plan);
     Ok(())
 }
 
@@ -166,9 +186,13 @@ async fn run_lane(
 ) -> anyhow::Result<(String, Decision)> {
     let contract = lane.contract()?;
     let runtime = runtime(lane, lookup)?;
-    let pool = PgPool::connect(&super::required_lookup(lookup, "DATABASE_URL")?)
-        .await
-        .context("cannot connect to the Bronze ledger")?;
+    // One step at a time: the ledger read, then nothing else (root ADR-0630 §5).
+    let pool = foundation_publisher_core::ledger_pool::connect(&super::required_lookup(
+        lookup,
+        "DATABASE_URL",
+    )?)
+    .await
+    .context("cannot connect to the Bronze ledger")?;
     if let Some(rule) = &contract.land {
         let measured = land::read_measured(&pool, &rule.source).await;
         pool.close().await;
@@ -188,7 +212,7 @@ async fn run_lane(
             crate::hub_provider_release::ProviderMonth::containing(*month).vintage()
         );
     }
-    let catalog = lakehouse_catalog()?;
+    let catalog = lakehouse_catalog().await?;
     let ingested = catalog
         .load_ingested_batch_objects(&contract.table)
         .await?
@@ -202,12 +226,13 @@ async fn run_lane(
     Ok((line, decision))
 }
 
-fn lakehouse_catalog() -> anyhow::Result<IcebergRestCatalog> {
-    IcebergRestCatalog::new(
-        LakehouseCatalogConfig::from_env()
-            .context("the Silver refresh reads the lakehouse catalog")?,
-    )
-    .context("cannot build the Iceberg catalog client")
+/// The run's catalog (`CatalogSettings`: on Lakekeeper, the lane's client).
+async fn lakehouse_catalog() -> anyhow::Result<IcebergRestCatalog> {
+    foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()
+        .context("the Silver refresh reads the lakehouse catalog")?
+        .rest_catalog()
+        .await
+        .context("cannot build the Iceberg catalog client")
 }
 
 /// A land lane's run after its ledger read: the release, the table's record, and the load.
@@ -225,7 +250,7 @@ async fn refresh_land(
     for refused in &candidates.refused {
         println!("silver-refresh lane={lane} refused_object={refused}");
     }
-    let catalog = lakehouse_catalog()?;
+    let catalog = lakehouse_catalog().await?;
     let sido = match rule.completeness {
         land::Completeness::Sido => Some(land::read_sido_calendar(&catalog).await?),
         land::Completeness::National | land::Completeness::Listed => None,
@@ -274,16 +299,13 @@ fn runtime(lane: Lane, lookup: &mut impl FnMut(&str) -> Option<String>) -> anyho
         super::required_lookup(lookup, STATE_ROOT_ENV)?,
         STATE_ROOT_ENV,
     )?;
-    let release_root = absolute(
-        super::required_lookup(lookup, "FOUNDATION_PLATFORM_SILVER_REFRESH_RELEASE_ROOT")?,
-        "the release root",
-    )?;
-    ensure!(
-        !state_root.starts_with(&release_root),
-        "the Silver refresh state must live outside the immutable release"
-    );
+    if let Some(release_root) = lookup(RELEASE_ROOT_ENV) {
+        ensure!(
+            !state_root.starts_with(absolute(release_root, "the release root")?),
+            "the Silver refresh state must live outside the immutable release"
+        );
+    }
     Ok(Runtime {
-        release_root,
         lane_root: state_root.join(lane.id()),
         publisher: std::env::current_exe().context("cannot locate the running publisher")?,
     })
@@ -477,7 +499,7 @@ async fn refresh_each_object(
     plan: bool,
 ) -> anyhow::Result<(String, Decision)> {
     let releases = release::select_each(&contract.roles, ledger)?;
-    let catalog = lakehouse_catalog()?;
+    let catalog = lakehouse_catalog().await?;
     let ingested = catalog
         .load_ingested_batch_objects(&contract.table)
         .await?

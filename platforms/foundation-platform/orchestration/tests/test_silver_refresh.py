@@ -64,7 +64,7 @@ class TheUnit(unittest.TestCase):
         # are one fact in three places; a drift is a unit systemd refuses to start, or a run that
         # writes where the unit cannot.
         text = SCRIPT.read_text(encoding="utf-8")
-        script = re.search(r"SILVER_REFRESH_STATE_ROOT:-([^}]+)\}", text).group(1)
+        script = re.search(r"SILVER_REFRESH_OUTPUT_DIR:-([^}]+)\}", text).group(1)
         self.assertTrue(script.startswith("/data/"), "the root disk is small")
         # A lane loaded by DuckDB keeps its release copy, its spill and its staged files on the SSD
         # (root ADR-0599): /data is the slow disk, and a compare spills gigabytes.
@@ -186,6 +186,8 @@ if os.environ["FOUNDATION_PLATFORM_SILVER_REFRESH_PLAN"] == "1":
     print(f"silver-refresh-plan lane={lane} outcome=would_change reason=x release=209907 identity=x rows=0")
 elif outcome:
     print(f"silver-refresh-outcome lane={lane} outcome={outcome} release=209907 identity=x rows=7")
+    # pipes::outcome: the job's line, which the publisher prints itself (W101d).
+    print(f"foundation-job-outcome {scenario}")
 """
 
 
@@ -221,7 +223,7 @@ class TheJobOutcome(unittest.TestCase):
                       "jars/fixture.jar": "0" * 64}}))
         self.script = base / "current/scripts/ops/silver-refresh.sh"
         self.env = {"PATH": os.environ["PATH"], "INVOCATION_ID": "a" * 32, "DATABASE_URL": "postgres://fixture/fixture",
-                    "FOUNDATION_PLATFORM_SILVER_REFRESH_STATE_ROOT": str(root / "state")}
+                    "FOUNDATION_PLATFORM_SILVER_REFRESH_OUTPUT_DIR": str(root / "state")}
         (root / "state").mkdir()
 
     def run_lane(self, scenario, *args):

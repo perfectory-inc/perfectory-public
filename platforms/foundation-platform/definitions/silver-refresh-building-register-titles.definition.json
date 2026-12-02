@@ -53,13 +53,14 @@
         "source-building-hub-bulk-to-silver-building-register-titles",
         "reference-legal-dong-code-change-to-silver-building-register-titles"
       ],
-      "enabled": true,
-      "enabled_since": "2026-10-10T22:13:25Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": 1104,
         "basis": "building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed once, on the 10-20 release."
-      }
+      },
+      "disabled_reason": "Off on the host for the release before it moves: its AWS lane (config/aws-platform.contract.json collect.lanes, same id, handover none, run-silver-refresh) runs it once the root switch S gives it its Lakekeeper table (root ADR-0635 §2). The host had not run it since host_scope became collection (root ADR-0625; read-only check 2026-12-02: 0 of 33 silver_refresh jobs run there). S moves the job to aws_jobs once a release that lists it off is live (the activation refuses a release that drops an enabled job)."
     }
   ],
   "assets": [

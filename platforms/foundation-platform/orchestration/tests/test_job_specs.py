@@ -57,8 +57,26 @@ def entry_script(spec):
 
 
 def reports_outcome(text):
-    """Whether a program prints the run's `foundation-job-outcome` line: on a line that is not a comment."""
-    return any("foundation-job-outcome" in line and not line.lstrip().startswith("#") for line in text.splitlines())
+    """Whether a program prints the run's `foundation-job-outcome` line: on a line that is not a comment, or as the
+    publisher command it ends in (execs_a_reporting_command)."""
+    return (any("foundation-job-outcome" in line and not line.lstrip().startswith("#") for line in text.splitlines())
+            or execs_a_reporting_command(text))
+
+
+# The publisher commands that print the line themselves, through foundation_publisher_core::pipes::outcome (the same
+# report an AWS lane makes through Dagster Pipes, root ADR-0616 §2-1), and their modules (W101d: silver-refresh.sh
+# execs run-silver-refresh, which prints it; the script printing it again would end the run with two).
+PUBLISHER_REPORTS = {
+    "run-silver-refresh": "crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh.rs",
+}
+
+
+def execs_a_reporting_command(text):
+    """Whether a program ends by exec'ing a publisher command whose module reports through pipes::outcome."""
+    for command, module in PUBLISHER_REPORTS.items():
+        if re.search(rf'^\s*exec "\$\{{PUBLISHER_BIN\}}" {re.escape(command)}\s*$', text, flags=re.MULTILINE):
+            return "pipes::outcome(" in (job_specs.PLATFORM_ROOT / module).read_text(encoding="utf-8")
+    return False
 
 
 def changed_without_unchanged(text):
@@ -679,6 +697,12 @@ class JobsStartedByTheirInputs(unittest.TestCase):
             self.assertEqual(entry["systemd_service"], f"foundation-silver-refresh@{instance}.service")
             if entry["enabled"]:
                 continue
+            aws_lanes = json.loads((ORCHESTRATION.parent / "config" / "aws-platform.contract.json").read_text(
+                encoding="utf-8"))["collect"]["lanes"]
+            if lane in aws_lanes:
+                # Off on the host because its AWS lane runs it (root ADR-0635 §2: the HUB titles load).
+                self.assertIn("AWS lane", entry["disabled_reason"], lane)
+                continue
             self.assertIn("supervised", entry["disabled_reason"], lane)
             if lane in LAND_LANES:
                 # A land lane refuses a run while an object it could load is unmeasured (ADR-0169 §1).
@@ -821,6 +845,8 @@ class EveryJobSaysItsOutcome(unittest.TestCase):
         self.assertTrue(reports_outcome('    print("foundation-job-outcome unchanged")\n'))
         self.assertFalse(reports_outcome("# ends with `foundation-job-outcome changed`\nexec run\n"))
         self.assertFalse(reports_outcome("exec run\n"))
+        self.assertTrue(reports_outcome('exec "${PUBLISHER_BIN}" run-silver-refresh\n'))
+        self.assertFalse(reports_outcome('exec "${PUBLISHER_BIN}" run-something-else\n'))
 
     def test_a_program_that_can_say_changed_can_also_say_unchanged(self):
         # `changed` starts the readers, so it has to rest on evidence of a write. A program with no

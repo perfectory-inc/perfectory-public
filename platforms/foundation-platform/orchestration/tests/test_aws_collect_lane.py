@@ -572,6 +572,26 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual(env[f"{lane['env_prefix']}_METRICS_DIR"], str(work / "metrics_dir"))
         self.assertFalse([value for value in env.values() if value.startswith(("/var/lib", "/etc/foundation", "/data/"))])
 
+    def test_the_titles_load_is_the_silver_refresh_in_its_lane_s_own_directories(self):
+        # Root ADR-0635 §2 (W101d): the HUB titles load is run-silver-refresh for one lane. The publisher keeps its state
+        # under <prefix>_OUTPUT_DIR (silver_refresh.rs STATE_ROOT_ENV) and its DuckDB stage in a work dir
+        # (duckdb_release.rs DUCKDB_ROOT_ENV), never a host path; it waits, paused, for S's Lakekeeper table.
+        lane = LANES["silver_refresh_building_register_titles"]
+        work = pathlib.Path(tempfile.gettempdir()) / "w"
+        env = collect_lane.environment(lane, Vendor().answer, "postgres://x", {}, work, "refresh")
+        self.assertEqual(env["FOUNDATION_PLATFORM_SILVER_REFRESH_LANE"], "building-register-titles")
+        self.assertEqual(env["FOUNDATION_PLATFORM_SILVER_REFRESH_OUTPUT_DIR"], str(work / "output"))
+        self.assertEqual(env["FOUNDATION_PLATFORM_SILVER_REFRESH_DUCKDB_ROOT"], str(work / "duckdb_root"))
+        self.assertNotIn("FOUNDATION_PLATFORM_SILVER_REFRESH_RELEASE_ROOT", env)
+        self.assertFalse([value for value in env.values() if value.startswith(("/var/lib", "/etc/foundation", "/data/"))])
+        refresh = (PLATFORM / "crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh.rs"
+                   ).read_text(encoding="utf-8")
+        self.assertIn('"FOUNDATION_PLATFORM_SILVER_REFRESH_OUTPUT_DIR"', refresh)
+        self.assertEqual((lane["command"], lane["handover"], lane["started_by"]), ("run-silver-refresh", "none", "inputs"))
+        self.assertTrue(lane["paused"])
+        self.assertNotIn("silver_refresh_building_register_titles", collect_lane.lanes_here())
+        self.assertFalse(collect_lane.job("silver_refresh_building_register_titles")["enabled"], "its host copy is off")
+
     def test_a_release_file_a_command_reads_is_passed_by_its_path_under_the_platform_root(self):
         # The parcel edition lane's endpoint catalog: the release's file, as the host's job passes it (root ADR-0556:
         # the binary does not compile it in).
