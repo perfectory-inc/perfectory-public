@@ -126,6 +126,9 @@ jobs:
         run: python3 scripts/ci/test_repository_drift.py -v
       - name: Runner-failure re-run tests
         run: python3 scripts/ci/test_rerun_runner_failures.py -v
+      # A release build imports only a build cache main attested, and only main writes one (NV-8).
+      - name: Release build cache tests
+        run: python3 scripts/ci/test_release_build_cache.py -v
       - name: Dropped queue run and queue front lane tests
         run: |
           python3 scripts/ci/test_cancel_superseded_queue_runs.py -v

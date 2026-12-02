@@ -75,6 +75,8 @@ conditional_steps := {
 	["Assume the canary role", "${{ steps.prod.outputs.changes == 'true' }}"],
 	["Run the canary", "${{ steps.prod.outputs.changes == 'true' }}"],
 	["Assume the apply role again (the canary role only reads its secret)", "${{ failure() }}"],
+	# NV-8: the build-cache manifests a main release build pushed are attested; a build that pushed none has nothing to sign.
+	["Attest the build cache it pushed (NV-8)", "${{ steps.buildcache.outputs.pushed == 'true' }}"],
 }
 
 # scripts/ci/apt-install.sh asks for a save only when it downloaded a set the restored cache lacked.

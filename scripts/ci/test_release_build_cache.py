@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""A release build imports only a build cache main attested, and only main writes one (NV-8, 2026-12-03).
+
+The release package takes a push from any ref's workflow, and BuildKit reuses an imported cache's layers
+as they are, so a buildcache-<image> tag another ref moved would have become a layer of a signed release.
+scripts/deploy/foundation-release-build.py now resolves the tag to a digest, imports it by that digest only
+when `gh attestation verify` shows the release workflow on refs/heads/main attested it, and builds cold
+otherwise; a build that writes the cache pushes the digest it exported and records it for the attestation.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("foundation_release_build", ROOT / "scripts/deploy/foundation-release-build.py")
+build = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(build)
+
+CACHE_REF = "ghcr.io/example/foundation-release"
+MANIFEST = b'{"schemaVersion":2,"config":{"mediaType":"application/vnd.buildkit.cacheconfig.v0"}}'
+DIGEST = f"sha256:{hashlib.sha256(MANIFEST).hexdigest()}"
+
+
+def answering(skopeo: int, gh: int):
+    calls: list[list[str]] = []
+
+    def run(command, **_):
+        calls.append(command)
+        code = skopeo if command[0] == "skopeo" else gh
+        return subprocess.CompletedProcess(command, code, stdout=MANIFEST if command[0] == "skopeo" else "", stderr="")
+
+    return calls, run
+
+
+class SignedCache(unittest.TestCase):
+    def signed(self, skopeo: int, gh: int) -> tuple[str | None, list[list[str]], str]:
+        calls, run = answering(skopeo, gh)
+        printed = io.StringIO()
+        with mock.patch.object(build.subprocess, "run", run), redirect_stdout(printed):
+            return build.signed_cache(CACHE_REF, "publisher"), calls, printed.getvalue()
+
+    def test_a_digest_main_attested_is_imported_by_that_digest(self) -> None:
+        imported, calls, _ = self.signed(0, 0)
+        self.assertEqual(imported, f"{CACHE_REF}@{DIGEST}")
+        verify = calls[1]
+        signer = build.cache_signer()
+        self.assertEqual(verify[:4], ["gh", "attestation", "verify", f"oci://{CACHE_REF}@{DIGEST}"])
+        self.assertEqual(verify[verify.index("--source-ref") + 1], "refs/heads/main")
+        self.assertEqual(signer["source_ref"], "refs/heads/main")
+        self.assertEqual(verify[verify.index("--signer-workflow") + 1],
+                         f"{signer['source_repository']}/.github/workflows/foundation-release-build.yml")
+
+    def test_a_digest_nobody_on_main_attested_builds_cold(self) -> None:
+        imported, _, printed = self.signed(0, 1)
+        self.assertIsNone(imported)
+        self.assertIn("did not attest; a cold build", printed)
+
+    def test_no_tag_builds_cold_and_asks_nothing_else(self) -> None:
+        imported, calls, _ = self.signed(1, 0)
+        self.assertIsNone(imported)
+        self.assertEqual([call[0] for call in calls], ["skopeo"])
+
+
+class BuildArguments(unittest.TestCase):
+    """What BuildKit is told: the attested digest or no cache at all, and a local export only when writing."""
+
+    def buildx(self, imported: str | None, read_only: bool) -> list[str]:
+        seen: list[list[str]] = []
+
+        class Built(Exception):
+            pass
+
+        def run(*args, **_):
+            seen.append(list(args))
+            if args[:3] == ("docker", "buildx", "build"):
+                raise Built
+            return ""
+
+        release = mock.Mock(BUILDKIT_IMAGE="moby/buildkit:v0@sha256:" + "0" * 64)
+        with tempfile.TemporaryDirectory() as scratch, mock.patch.object(build, "run", run), \
+                mock.patch.object(build, "signed_cache", return_value=imported):
+            with self.assertRaises(Built):
+                build.build_image(release, "publisher", "Dockerfile", ".", {}, Path(scratch), Path(scratch), CACHE_REF,
+                                  read_only, cache_subjects=Path(scratch) / "buildcache.sha256")
+        return next(command for command in seen if command[:3] == ["docker", "buildx", "build"])
+
+    def test_the_attested_digest_is_the_only_cache_read(self) -> None:
+        command = self.buildx(f"{CACHE_REF}@{DIGEST}", read_only=True)
+        self.assertIn(f"type=registry,ref={CACHE_REF}@{DIGEST}", command)
+        self.assertNotIn("--cache-to", command)
+        self.assertFalse(any(":buildcache-" in argument for argument in command))
+
+    def test_a_cold_build_reads_no_cache(self) -> None:
+        self.assertNotIn("--cache-from", self.buildx(None, read_only=True))
+
+    def test_a_writing_build_exports_locally_never_to_the_tag(self) -> None:
+        command = self.buildx(None, read_only=False)
+        export = command[command.index("--cache-to") + 1]
+        self.assertTrue(export.startswith("type=local,dest="), export)
+
+
+class PushCache(unittest.TestCase):
+    def push(self, pushed_digest: str, index: bool = True) -> tuple[str, Path]:
+        with tempfile.TemporaryDirectory() as scratch:
+            exported = Path(scratch) / "cache-publisher"
+            exported.mkdir()
+            if index:
+                (exported / "index.json").write_text(json.dumps({"manifests": [{"digest": DIGEST}]}), encoding="utf-8")
+            subjects = Path(scratch) / "buildcache.sha256"
+
+            def run(*args, **_):
+                Path(args[args.index("--digestfile") + 1]).write_text(pushed_digest + "\n", encoding="utf-8")
+                return ""
+
+            with mock.patch.object(build, "run", run), redirect_stdout(io.StringIO()):
+                build.push_cache(CACHE_REF, "publisher", exported, subjects)
+            return (subjects.read_text(encoding="utf-8") if subjects.exists() else ""), exported
+
+    def test_the_exported_digest_is_the_one_attested(self) -> None:
+        recorded, _ = self.push(DIGEST)
+        self.assertEqual(recorded, f"{DIGEST.split(':')[1]}  buildcache-publisher\n")
+
+    def test_a_push_that_lands_another_digest_stops_the_build(self) -> None:
+        with self.assertRaises(ValueError):
+            self.push("sha256:" + "f" * 64)
+
+    def test_a_failed_export_attests_nothing(self) -> None:
+        recorded, _ = self.push(DIGEST, index=False)
+        self.assertEqual(recorded, "")
+
+
+if __name__ == "__main__":
+    unittest.main()

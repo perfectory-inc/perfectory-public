@@ -14,6 +14,8 @@ the engine contract pins, which this release's publisher must load with no netwo
     <dir>/blobs/sha256/<digest>    every file, jar and OCI blob the manifest names, once
     <dir>/subjects.sha256          the manifest and every blob, for the provenance attestation
     <dir>/measurements.json        seconds, peak memory and bytes per build (not signed)
+    <dir>/buildcache.sha256        the build-cache manifests this run pushed (main only), which the
+                                   workflow attests so the next build imports only those (NV-8)
 
 The workflow (.github/workflows/foundation-release-build.yml) signs subjects.sha256 with a
 Sigstore keyless SLSA provenance attestation; the server will verify it before it installs anything
@@ -141,16 +143,78 @@ def keep_blob(source: Path, blobs: Path) -> tuple[str, int]:
     return f"sha256:{digest}", source.stat().st_size
 
 
+def cache_signer() -> dict:
+    """Who signs a buildcache manifest: the signer of the release images (aws-platform.contract.json `images`)."""
+    images = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["images"]
+    return {key: images[key] for key in ("source_repository", "signer_workflow", "source_ref")}
+
+
+def signed_cache(cache_ref: str, name: str) -> str | None:
+    """`<cache_ref>@<digest>` of buildcache-<name> when main's release workflow attested that digest; None builds cold.
+
+    NV-8 (security review, 2026-12-03): the package takes a push from any ref's workflow, and BuildKit reuses an
+    imported cache's layers as they are, so a cache another ref wrote would become a layer of a signed release.
+    Only a digest main attested is imported (by digest: BuildKit's registry importer resolves `name@digest`,
+    https://github.com/moby/buildkit/blob/master/cache/remotecache/registry/registry.go); no tag, another
+    digest or no attestation is a cold build, which costs time and nothing else (root ADR-0276 §14).
+    """
+    tag = f"{cache_ref}:buildcache-{name}"
+    found = subprocess.run(["skopeo", "inspect", "--raw", f"docker://{tag}"], capture_output=True, check=False)
+    if found.returncode != 0:
+        print(f"release-build {name}: no {tag}; a cold build", flush=True)
+        return None
+    digest = f"sha256:{hashlib.sha256(found.stdout).hexdigest()}"
+    signer = cache_signer()
+    verified = subprocess.run(
+        ["gh", "attestation", "verify", f"oci://{cache_ref}@{digest}", "--repo", signer["source_repository"],
+         "--signer-workflow", f"{signer['source_repository']}/{signer['signer_workflow']}",
+         "--source-ref", signer["source_ref"], "--deny-self-hosted-runners"],
+        capture_output=True, text=True, check=False)
+    if verified.returncode != 0:
+        print(f"::warning::release-build {name}: {tag} is {digest}, which main's release workflow did not attest; "
+              "a cold build", flush=True)
+        return None
+    return f"{cache_ref}@{digest}"
+
+
+def push_cache(cache_ref: str, name: str, exported: Path, subjects: Path) -> None:
+    """Pushes the cache BuildKit exported to `exported` as buildcache-<name>, and adds its manifest digest to
+    `subjects`, which the workflow attests. The digest is the one exported here, never read back from the tag,
+    which another ref's workflow could move in between."""
+    index = exported / "index.json"
+    if not index.is_file():  # ignore-error=true: a failed export costs the next build its cache, not this one
+        print(f"::warning::release-build {name}: BuildKit exported no cache", flush=True)
+        return
+    manifests = json.loads(index.read_text(encoding="utf-8"))["manifests"]
+    if len(manifests) != 1:
+        raise ValueError(f"{name}: expected one cache manifest, the export has {len(manifests)}")
+    pushed = exported.parent / f"{exported.name}.pushed"
+    run("skopeo", "copy", "--quiet", "--retry-times", "3", "--preserve-digests", "--digestfile", str(pushed),
+        f"oci:{exported}", f"docker://{cache_ref}:buildcache-{name}")
+    digest = pushed.read_text(encoding="utf-8").strip()
+    if digest != manifests[0]["digest"]:
+        raise ValueError(f"{name}: the cache went up as {digest}, not the exported {manifests[0]['digest']}")
+    with subjects.open("a", encoding="utf-8") as file:
+        file.write(f"{digest.split(':', 1)[1]}  buildcache-{name}\n")
+
+
 def build_image(release, name: str, dockerfile: str, context: str, args: dict, work: Path, blobs: Path,
                 cache_ref: str | None = None, cache_read_only: bool = False, *, platform: str | None = None,
-                contexts: dict[str, str] | None = None) -> tuple[dict, dict]:
+                contexts: dict[str, str] | None = None, cache_subjects: Path | None = None) -> tuple[dict, dict]:
     """One image as an archive: its OCI blobs kept, its manifest and config digests returned.
 
     `platform` builds for another platform than the runner's default (the AWS images, root ADR-0619
     §7, build linux/arm64 on GitHub's arm64 runner); `contexts` are BuildKit's named build contexts.
+    A build that writes the cache (`cache_ref`, not `cache_read_only`) pushes it and records its digest in
+    `cache_subjects` for the workflow's attestation.
     """
     builder = f"foundation-release-{name}"
     archive = work / f"{name}.oci.tar"
+    imported = signed_cache(cache_ref, name) if cache_ref else None
+    writes = bool(cache_ref) and not cache_read_only
+    if writes and cache_subjects is None:
+        raise ValueError(f"{name}: a build that writes the cache needs the file its digest is attested from")
+    exported = work / f"cache-{name}"
     run("docker", "buildx", "create", "--name", builder, "--driver", "docker-container",
         "--driver-opt", f"image={release.BUILDKIT_IMAGE}")
     started = time.monotonic()
@@ -161,11 +225,11 @@ def build_image(release, name: str, dockerfile: str, context: str, args: dict, w
             *(arg for key, value in (contexts or {}).items() for arg in ("--build-context", f"{key}={value}")),
             # Every layer of every stage (mode=max), so cargo-chef's dependency layer survives the run;
             # a cache that cannot be read or written only costs a full build (root ADR-0276 §14).
-            *(("--cache-from", f"type=registry,ref={cache_ref}:buildcache-{name}") if cache_ref else ()),
-            # A pull request's dry run reads main's cache and never writes it (root ADR-0345): what a
-            # pull request built must not become a layer a signed release on main is made of.
-            *(("--cache-to", f"type=registry,ref={cache_ref}:buildcache-{name},mode=max,image-manifest=true,"
-               "oci-mediatypes=true,ignore-error=true") if cache_ref and not cache_read_only else ()),
+            *(("--cache-from", f"type=registry,ref={imported}") if imported else ()),
+            # A pull request's dry run, and any ref but main, reads main's cache and never writes it (root
+            # ADR-0345): what another ref built must not become a layer a signed release on main is made of.
+            *(("--cache-to", f"type=local,dest={exported},mode=max,image-manifest=true,oci-mediatypes=true,"
+               "ignore-error=true") if writes else ()),
             # The docker exporter writes the OCI layout (index.json, blobs/sha256) and Docker's
             # manifest.json in one archive: `docker load` reads it, and the blobs are the OCI ones.
             "--output", f"type=docker,dest={archive}", "-f", dockerfile, context)
@@ -173,6 +237,9 @@ def build_image(release, name: str, dockerfile: str, context: str, args: dict, w
         memory = peak_memory(builder)
     finally:
         run("docker", "buildx", "rm", builder)
+    if writes:
+        push_cache(cache_ref, name, exported, cache_subjects)
+        shutil.rmtree(exported, ignore_errors=True)
     layout = work / f"{name}.oci"
     with tarfile.open(archive) as tar:
         tar.extractall(layout, filter="data")
@@ -286,7 +353,8 @@ def main() -> int:
         work = Path(temporary)
         for name, dockerfile, context, args in image_builds(release):
             images[name], measured[name] = build_image(release, name, dockerfile, context, args, work, blobs,
-                                                         arguments.cache_ref, arguments.cache_read_only)
+                                                         arguments.cache_ref, arguments.cache_read_only,
+                                                         cache_subjects=out / "buildcache.sha256")
             print(f"release-build {name}: {measured[name]['seconds']}s peak_memory={measured[name]['peak_memory_bytes']} "
                   f"blob_bytes={measured[name]['blob_bytes']}", flush=True)
         binary = work / "foundation-outbox-publisher"
