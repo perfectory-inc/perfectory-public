@@ -40,6 +40,10 @@ systemctl show -p Result foundation-edge-settings.service
 
 - 상태: R2 `foundation-platform-edge-settings-state-prod` / `edge/terraform.tfstate`, 잠금은 같은 키의 `.tflock`(조건부 PUT).
 - 암호화 passphrase: `/etc/foundation-platform/edge-settings.env`(root 0600), 실행기가 처음 한 번 만든다.
+- 원장(`shape-ledger/`)·앞문(`cdn/`) 상태는 플랫폼 계정의 KMS 키 `alias/perfectory-edge-state`(ap-northeast-2, 별칭·지역은
+  `config/aws-platform.contract.json` `ci.cloudflare.state_key_alias`·`region`)로 암호화한다(W123). 키는 `aws-cdn.env` 의 앞문 키로
+  쓴다(AWS_ 환경). passphrase 는 그 둘의 대체(fallback)로 남는다: OpenTofu 가 대체로 읽은 상태는 다음 적용에서 키로 다시 쓴다.
+  R2 상태 버킷의 키 쌍은 `backend.hcl`(실행기의 0700 디렉터리, 0600)에 있다.
 - **passphrase 를 잃었을 때**: 상태를 읽을 수 없다. 상태 객체를 지우고(`edge/terraform.tfstate`) passphrase 줄을 지우면 다음 적용이
   새 passphrase 로 다시 만든다. 조직은 `import` 블록이 다시 받는다. 터널·앱·정책·DNS 는 이미 있으므로 새로 만들다가 이름 충돌로 실패한다 —
   그때는 운영자가 한 번 `tofu import` 로 받는다(리소스 id 는 대시보드나 API 목록에서): 사고 대응이고 평상시 단계가 아니다.
@@ -63,7 +67,8 @@ Worker 배포와 같은 계정 토큰(`cloudflare-deploy` 그룹)이다. 교체�
 지금(2026-11-10) 문 셋 `tiles`·`catalog`·`web_preview` 가 모두 `answered_by: cloudfront` 다. 전달 경로·압축·캐시 수명의
 모양은 [전달 계층](../../../../docs/architecture/edge-delivery.md).
 
-- **꺼져 있음**: `/etc/foundation-platform/aws-cdn.env` 에 별도 AWS 계정의 적용 키가 없으면 로그에 `front door off` 한 줄뿐이다.
+- **키가 없을 때**: `/etc/foundation-platform/aws-cdn.env` 에 적용 키가 없으면 원장도 앞문도 적용하지 않고 실행이 실패한다
+  (`shape ledger and front door not applied`): 두 상태를 키 없이는 읽을 수 없다.
   키를 넣는 길은 ADR-0461 "소유자가 하는 일" 2.
 - **성공**: `applied <commit> (front door)` 와 문마다 `front door <문>: dXXXX.cloudfront.net`. 기록은
   `/data/foundation-platform/edge-settings/cdn/applied.json`·`failed.json`(콘솔과 따로).

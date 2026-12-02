@@ -5,7 +5,8 @@ A fixture host holds a control checkout (the real contracts and module inputs), 
 and the token's file. Stand-ins answer for the rest: the staff list, the Cloudflare API, OpenTofu,
 the runtime-secrets writer (a plain file here) and the console start. The shape ledger's bucket
 (infra/shape-ledger, root ADR-0476) applies after the console under its own records, and the front
-door (infra/cdn, root ADR-0461) after it once the aws-cdn group holds a key.
+door (infra/cdn, root ADR-0461) after it, both only while the aws-cdn group holds a key: their states are
+encrypted with the platform account's edge state key through it (W123).
 """
 
 import contextlib
@@ -45,6 +46,7 @@ class EdgeSettingsTest(unittest.TestCase):
         self.tree = self.root / "control"
         for relative in (*edge.INPUTS, *edge.TOOL_FILES, *edge.FRONT_DOOR_INPUTS, *edge.SHAPE_LEDGER_INPUTS,
                          f"{edge.PLATFORM}/config/r2-connections.contract.json",
+                         edge.AWS_PLATFORM_CONTRACT,
                          f"{edge.PLATFORM}/config/runtime-secrets.contract.json",
                          f"{edge.PLATFORM}/config/worker-deploys.contract.json",
                          f"{edge.PLATFORM}/scripts/deploy/runtime_secrets.py"):
@@ -77,6 +79,7 @@ class EdgeSettingsTest(unittest.TestCase):
         self.live_containers = set()
         self.ledger_calls = []
         self.ledger_fails = False
+        self.place_aws_key()
 
     # --- stand-ins ------------------------------------------------------------------------------
 
@@ -144,6 +147,15 @@ class EdgeSettingsTest(unittest.TestCase):
             status = edge.run(self.host)
         return status, out.getvalue()
 
+    def assert_state_key(self, env):
+        """The aws_kms key provider's: the aws-cdn key in the AWS_ names, the alias and region from the contract."""
+        contract = json.loads((self.tree / edge.AWS_PLATFORM_CONTRACT).read_text(encoding="utf-8"))
+        self.assertEqual((env["AWS_ACCESS_KEY_ID"], env["AWS_SECRET_ACCESS_KEY"]), ("AKIAEXAMPLE", "aws-secret"))
+        self.assertEqual((env["TF_VAR_state_kms_key_id"], env["TF_VAR_state_kms_region"]),
+                         (contract["ci"]["cloudflare"]["state_key_alias"], contract["region"]))
+        self.assertEqual(env["TF_VAR_state_kms_key_id"], "alias/perfectory-edge-state")
+        self.assertIn("TF_VAR_state_passphrase", env, "the fallback until each state is written with the key")
+
     def applies(self):
         return [call for call, _ in self.tofu_calls if call == "apply"]
 
@@ -161,8 +173,11 @@ class EdgeSettingsTest(unittest.TestCase):
         env = self.tofu_calls[1][1]
         self.assertEqual(json.loads(env["TF_VAR_staff_emails"]), self.staff)
         self.assertEqual(env["TF_VAR_state_passphrase"], passphrase[edge.PASSPHRASE_NAME])
-        self.assertEqual((env["AWS_ACCESS_KEY_ID"], env["AWS_SECRET_ACCESS_KEY"]),
-                         ("token-id", hashlib.sha256(b"token-value").hexdigest()))
+        self.assertNotIn("AWS_ACCESS_KEY_ID", env, "the console's state stays on the passphrase")
+        backend = self.host.state / "work/backend.hcl"
+        self.assertIn(f'access_key = "token-id"\nsecret_key = "{hashlib.sha256(b"token-value").hexdigest()}"',
+                      backend.read_text(), "the state bucket's key pair is the backend's, not the AWS_ environment's")
+        self.assertEqual(backend.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.console_starts, 1)
         self.assertNotIn("tok\n", out)
         self.assertNotIn("owner@example.com", out, "the log names counts, never an address")
@@ -217,11 +232,13 @@ class EdgeSettingsTest(unittest.TestCase):
         self.assertIn("waiting for the host deploy", self.run_edge()[1])
         self.assertEqual(self.tofu_calls, [])
 
-    def test_the_front_door_is_off_until_the_aws_key_is_placed(self):
+    def test_without_the_aws_key_neither_the_ledger_nor_the_front_door_applies_and_the_run_fails(self):
+        edge.on_host(self.host, edge.group_path(self.tree, edge.FRONT_DOOR_GROUP)).unlink()
         status, out = self.run_edge()
-        self.assertEqual(status, 0, out)
-        self.assertIn("front door off", out)
-        self.assertEqual(self.front_calls, [])
+        self.assertEqual(status, 1, "their states cannot be read without the key: not quiet")
+        self.assertIn("shape ledger and front door not applied", out)
+        self.assertEqual((self.ledger_calls, self.front_calls), ([], []))
+        self.assertEqual(self.applies(), ["apply"], "the console does not need the key")
 
     def test_with_the_aws_key_the_front_door_applies_with_it_and_the_account_token(self):
         self.place_aws_key()
@@ -232,7 +249,8 @@ class EdgeSettingsTest(unittest.TestCase):
         self.assertEqual((env["TF_VAR_aws_access_key_id"], env["TF_VAR_aws_secret_access_key"]),
                          ("AKIAEXAMPLE", "aws-secret"))
         self.assertEqual(env["CLOUDFLARE_API_TOKEN"], "token-value")
-        self.assertEqual(env["AWS_ACCESS_KEY_ID"], "token-id", "the AWS_ names stay the R2 state bucket's")
+        self.assert_state_key(env)
+        self.assertIn('access_key = "token-id"', (self.host.state / "work-cdn/backend.hcl").read_text())
         self.assertEqual(env["TF_VAR_workers_subdomain"], "example")
         self.assertEqual(json.loads(env["TF_VAR_alert_emails"]), self.staff)
         self.assertIn('key = "cdn/terraform.tfstate"', (self.host.state / "work-cdn/backend.hcl").read_text())
@@ -260,6 +278,8 @@ class EdgeSettingsTest(unittest.TestCase):
         self.assertEqual(env["TF_VAR_bucket"], expected["FOUNDATION_PLATFORM_R2_SHAPE_LEDGER_BUCKET"])
         self.assertEqual(env["TF_VAR_public_base_url"], expected["FOUNDATION_PLATFORM_R2_SHAPE_LEDGER_PUBLIC_BASE_URL"])
         self.assertEqual(env["CLOUDFLARE_API_TOKEN"], "token-value")
+        self.assert_state_key(env)
+        self.assertIn('access_key = "token-id"', (self.host.state / "work-shape-ledger/backend.hcl").read_text())
         self.assertIn("(shape ledger)", out)
         self.ledger_calls.clear()
         self.run_edge()
