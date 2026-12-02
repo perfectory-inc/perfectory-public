@@ -1,0 +1,6 @@
+# The maintenance Spark image's one Python dependency (root ADR-0632): Dagster Pipes' external half, at the AWS
+# location's Dagster version (dagster X.Y.Z ships dagster-pipes X.Y.Z), installed into the stock Spark image's own
+# Python (apache/spark 3.5.10 is Ubuntu 22.04: Python 3.10). It reports each table's materialization to the run that
+# started the task. requirements-maintenance.txt is the lock with hashes, compiled from this file only:
+#   uv pip compile requirements-maintenance.in --universal --generate-hashes --python-version 3.10 -o requirements-maintenance.txt
+dagster-pipes==1.13.27

@@ -13,7 +13,8 @@ published by the release workflow's aws-images job), names every image of that c
    Dagster image, built only when its inputs change) is verified against that commit. Any check that does
    not pass stops it;
 3. writes `dagster_service_image` (the webserver and the daemon), `dagster_image` (the code location's code
-   server and its runs) and `runtime_image` (the migrator) by digest.
+   server and its runs), `maintenance_image` (the maintenance location's, root ADR-0632) and `runtime_image`
+   (the migrator) by digest.
 
 `--runtime-commit`: the runtime image from another release, verified the same way. A rollback moves the
 code location back and keeps the newer runtime: migrations only go forward (docs/runbooks/aws-platform.md).
@@ -43,7 +44,11 @@ RECORD = "aws-images.json"
 COMMIT = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 # The record's image whose digest each variable takes.
-VARIABLES = {"dagster_service_image": "dagster", "dagster_image": "code-location", "runtime_image": "runtime"}
+VARIABLES = {"dagster_service_image": "dagster", "dagster_image": "code-location", "maintenance_image": "maintenance",
+             "runtime_image": "runtime"}
+# Images a record of an older release does not name: the variable is null there (the stack then defines nothing
+# that runs it), never an error. maintenance: root ADR-0632, first built by the release that added it.
+LATER_IMAGES = {"maintenance"}
 
 
 def images_contract() -> dict:
@@ -128,8 +133,11 @@ def main() -> int:
         directory = Path(temporary)
         code = verified_digests(images, arguments.commit, directory)
         runtime = code if runtime_commit == arguments.commit else verified_digests(images, runtime_commit, directory)
-    chosen = {name: (runtime if name == "runtime_image" else code)[image] for name, image in VARIABLES.items()}
-    variables = {name: f"{images['repository']}@{digest}" for name, digest in chosen.items()}
+    chosen = {name: (runtime if name == "runtime_image" else code).get(image) for name, image in VARIABLES.items()}
+    missing = [VARIABLES[name] for name, digest in chosen.items() if digest is None and VARIABLES[name] not in LATER_IMAGES]
+    if missing:
+        raise SystemExit(f"FAIL aws-release-images: the record of {arguments.commit} names no {missing}")
+    variables = {name: None if digest is None else f"{images['repository']}@{digest}" for name, digest in chosen.items()}
     arguments.out.write_text(json.dumps(variables, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"aws-release-images: wrote {arguments.out}: code location of {arguments.commit}, runtime of {runtime_commit}")
     return 0

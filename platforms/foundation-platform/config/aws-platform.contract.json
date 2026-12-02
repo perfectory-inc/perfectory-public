@@ -92,7 +92,7 @@
         "applied_by": "ci",
         "after": "lakekeeper-prod",
         "after_reason": "The catalog first, as the switch runbook orders it (docs/runbooks/lakekeeper.md, 구성 요소 전환): a lane's catalog slot, client and grants exist before the code location that starts the lane. 2026-12-01 21:24Z platform went first, ILIS's new load lane started on its first evaluation, found its slot empty (written 21:26Z) and, being started only by its inputs, never ran again until a person started it (W109g). The catalog stacks read only what the platform already holds (its VPC and security groups), and a slot's policy names the lane's run role by ARN in a condition, so a role the platform adds later is no obstacle.",
-        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "runtime_image"]
+        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "maintenance_image", "runtime_image"]
       },
       "ci": {
         "dir": "infra/aws-ci",
@@ -212,6 +212,15 @@
       "reason": "AWS Chatbot (Amazon Q Developer in chat applications) has its control plane in four Regions (us-east-2, us-west-2, ap-southeast-1, eu-west-1), none of them ap-northeast-2, and its console in us-east-2 only. The channel configuration is managed through us-east-2; the topic and the alarms stay in the account's Region (one configuration takes topics of any Region). The service stores its configurations in those four Regions and may process a notification in any of them."
     },
     "reason": "Every alarm of this account publishes to one SNS topic. Urgent alarms go to Slack (owner, 2026-11-20) through AWS Chatbot (owner, 2026-11-26): the topic is bound to one Slack channel and no token or webhook is stored. Which alarms reach Slack is which alarms publish to the topic, in code (first: Dagster not running). The owner authorizes the Slack workspace once in the console; the workspace and channel ids are apply-time variables, not in this public repository."
+  },
+  "maintenance": {
+    "principal": "maintenance",
+    "role": "maintenance-run",
+    "spark_execution_role": "maintenance-spark-execution",
+    "spark_family": "perfectory-platform-maintenance-spark",
+    "spark_container": "spark",
+    "size": {"cpu": 256, "memory": 512},
+    "reason": "Root ADR-0632: Iceberg's own maintenance of the Lakekeeper catalog's tables. Its assets are the AWS code location's (orchestration/dagster/aws/maintenance.py); a run is the location's own small task (`size`), with the role <tags.project>-<role> under ecs.run_role_path, and it starts one ECS task of the task definition `spark_family` through Dagster Pipes (dagster_aws.pipes.PipesECSClient, root ADR-0632 §1): the stock Spark image with Iceberg's runtime (orchestration/dagster/Dockerfile.maintenance, the release's `maintenance_image`). That task's execution role, <tags.project>-<spark_execution_role>, is the one reader of the catalog client slot of the principal `principal` (infra/aws-lakekeeper identity.tf), which holds `write` on every declared table (the reconciler grants it as it grants a lane), and it injects the client into the container. No code server of its own: a second always-on location cost about 12 USD a month for a job of minutes a day (owner, 2026-12-02). What it does and when is infra/lakehouse/contracts/lakehouse-maintenance.contract.json `aws`."
   },
   "collect": {
     "credential_ttl_seconds": 3600,

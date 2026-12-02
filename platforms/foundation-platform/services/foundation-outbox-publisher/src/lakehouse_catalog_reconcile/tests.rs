@@ -116,3 +116,38 @@ fn the_warehouse_request_needs_all_four_parts_of_the_credential() -> anyhow::Res
     assert_eq!(request["storage-profile"]["key-prefix"], "tables");
     Ok(())
 }
+
+/// Root ADR-0632: every declared table holds the contract's retention and target size. One it
+/// lacks is set, as a missing table is made; one held at another value is drift.
+#[test]
+fn a_declared_property_missing_is_set_and_one_held_otherwise_is_drift() -> anyhow::Result<()> {
+    let declared = declared_properties()?;
+    assert_eq!(
+        declared
+            .get("history.expire.min-snapshots-to-keep")
+            .map(String::as_str),
+        Some("1")
+    );
+    let live = HashMap::from([
+        (
+            "history.expire.min-snapshots-to-keep".to_owned(),
+            "5".to_owned(),
+        ),
+        ("write.format.default".to_owned(), "parquet".to_owned()),
+    ]);
+    let (missing, drift) = property_changes(&live, &declared);
+    assert_eq!(
+        missing.keys().map(String::as_str).collect::<Vec<_>>(),
+        [
+            "history.expire.max-snapshot-age-ms",
+            "write.target-file-size-bytes"
+        ]
+    );
+    assert_eq!(
+        drift,
+        ["property history.expire.min-snapshots-to-keep is 5, declared 1"]
+    );
+    let (missing, drift) = property_changes(&declared.clone().into_iter().collect(), &declared);
+    assert!(missing.is_empty() && drift.is_empty());
+    Ok(())
+}

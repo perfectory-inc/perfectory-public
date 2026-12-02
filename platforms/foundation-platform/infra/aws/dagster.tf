@@ -13,6 +13,16 @@ variable "dagster_image" {
   }
 }
 
+variable "maintenance_image" {
+  description = "The release's maintenance Spark image by digest (root ADR-0632: the stock Spark image with Iceberg's runtime, Dagster Pipes and the procedure program), from the commit's verified record (scripts/deploy/aws-release-images.py writes it); null: the record is of a release before that image, and there is no Spark task definition yet."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.maintenance_image == null || (startswith(coalesce(var.maintenance_image, "-"), "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(coalesce(var.maintenance_image, "-"), "${local.contract.images.repository}@"))))
+    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+  }
+}
+
 variable "dagster_service_image" {
   description = "The release's AWS Dagster image by digest (the webserver and the daemon: Dagster, its instance and workspace files, no location's code), from the commit's verified record (scripts/deploy/aws-release-images.py writes it). It changes only when its inputs do, so a code release leaves the service running."
   type        = string
@@ -110,9 +120,9 @@ resource "aws_db_instance" "platform" {
   performance_insights_enabled          = true
   performance_insights_retention_period = local.database.performance_insights_retention_days
   database_insights_mode                = "standard"
-  deletion_protection         = true
-  skip_final_snapshot         = false
-  final_snapshot_identifier   = "${local.database.identifier}-final"
+  deletion_protection                   = true
+  skip_final_snapshot                   = false
+  final_snapshot_identifier             = "${local.database.identifier}-final"
   lifecycle {
     prevent_destroy = true
   }

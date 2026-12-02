@@ -31,7 +31,9 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
 - a load's tables are held to their data contracts (root ADR-0609 §2): one blocking check per rule of each table's
   contract (contract_rules.py), run in the load's own run after it materializes (a run that wrote nothing, its
   tables at their previous data version, skips them), so a failure fails the run and alerts.py's run failure alarm
-  reports it (W109f).
+  reports it (W109f);
+- each table of the Lakekeeper catalog is maintained by Iceberg's own procedures the day it changed (maintenance.py,
+  root ADR-0632).
 """
 
 import datetime
@@ -55,6 +57,7 @@ sys.path.insert(0, str(HERE.parent))
 import alerts  # noqa: E402
 import collect_lane  # noqa: E402
 import contract_rules  # noqa: E402
+import maintenance  # noqa: E402
 import source_read_checks  # noqa: E402
 
 GROUP = "collect"
@@ -354,7 +357,10 @@ def definitions():
         sensors.append(sensor)
         checks.extend(filter(None, [contract_definitions(job_id, lane, platform, declaration)]))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors)
-    return Definitions.merge(collectors, alerts.definitions())
+    # Root ADR-0632: each Lakekeeper table a lane here materializes is maintained the day it changed.
+    tables = sorted({".".join(key.path[1:]) for job_id, lane in lanes.items()
+                     for key in lane_keys(job_id, lane, declaration) if key.path[0] == "iceberg"})
+    return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables))
 
 
 defs = definitions()

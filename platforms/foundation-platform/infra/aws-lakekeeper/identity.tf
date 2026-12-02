@@ -18,7 +18,14 @@ locals {
     scopes               = [local.env.identity.scope]
     access_token_minutes = local.env.identity.lane_access_token_minutes
   } }
-  principals = merge(local.env.identity.principals, local.lane_principals)
+  # The maintenance principal (root ADR-0632), where the catalog declares tables (prod): `write` on every one of them
+  # (reconciler.tf), its slot read only by the maintenance Spark task's execution role (infra/aws maintenance.tf).
+  maintenance_principals = length(local.declared.tables) == 0 ? {} : { (local.platform.maintenance.principal) = {
+    declared             = true
+    scopes               = [local.env.identity.scope]
+    access_token_minutes = local.env.identity.lane_access_token_minutes
+  } }
+  principals = merge(local.env.identity.principals, local.lane_principals, local.maintenance_principals)
 }
 
 resource "aws_cognito_user_pool" "machines" {
@@ -123,6 +130,33 @@ resource "aws_secretsmanager_secret_policy" "lane_principal" {
   for_each            = local.lane_principals
   secret_arn          = aws_secretsmanager_secret.principal[each.key].arn
   policy              = data.aws_iam_policy_document.lane_principal[each.key].json
+  block_public_policy = true
+}
+
+# The maintenance principal's slot, the same: only the maintenance Spark task's execution role reads it (to inject it).
+data "aws_iam_policy_document" "maintenance_principal" {
+  for_each = local.maintenance_principals
+  statement {
+    sid       = "OnlyTheMaintenanceSparkTaskReads"
+    effect    = "Deny"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["*"]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "ArnNotEquals"
+      variable = "aws:PrincipalArn"
+      values   = ["arn:aws:iam::${local.account}:role${local.platform.ecs.run_role_path}${local.platform.tags.project}-${local.platform.maintenance.spark_execution_role}"]
+    }
+  }
+}
+
+resource "aws_secretsmanager_secret_policy" "maintenance_principal" {
+  for_each            = local.maintenance_principals
+  secret_arn          = aws_secretsmanager_secret.principal[each.key].arn
+  policy              = data.aws_iam_policy_document.maintenance_principal[each.key].json
   block_public_policy = true
 }
 
