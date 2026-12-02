@@ -122,9 +122,9 @@
       "memory_limit": "512m",
       "memory_reason": "OpenTofu and the Cloudflare provider applying seven resources (root ADR-0436); not measured on the host yet. scripts/deploy/edge_settings.py runs one at a time, ordered after the Worker deploy (foundation-edge-settings.service After=), so never beside a Wrangler container",
       "module_memory_limits": {
-        "infra/cdn": "2g"
+        "infra/cdn": "1g"
       },
-      "module_memory_reason": "infra/cdn loads the AWS provider beside Cloudflare's: on 2026-11-23 14:38Z its apply was OOM-killed at 512m (kernel 'tofu invoked oom-killer', exit 137) and the lock it left stopped every front-door apply for nine days. 2g until measured: edge_settings.py logs each apply's peak (the container's cgroup memory.peak), and the first front-door apply's peak replaces this guess. A module without a line here takes memory_limit."
+      "module_memory_reason": "infra/cdn loads the AWS provider beside Cloudflare's: on 2026-11-23 14:38Z its apply was OOM-killed at 512m (kernel 'tofu invoked oom-killer', exit 137) and the lock it left stopped every front-door apply for nine days. Measured: the first apply after the fix peaked at 514 MiB (2026-12-02 14:56Z, the container's cgroup memory.peak that edge_settings.py logs), so 1g is about twice what it takes. A module without a line here takes memory_limit."
     }
   }
 }

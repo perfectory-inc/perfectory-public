@@ -317,7 +317,7 @@ class EdgeSettingsTest(unittest.TestCase):
         self.assertEqual(self.unlocked, [])
 
     def test_each_module_takes_its_own_memory_logs_its_peak_and_an_oom_kill_is_named(self):
-        self.assertEqual(edge.memory_limit(self.tree, edge.FRONT_DOOR_MODULE), "2g")
+        self.assertEqual(edge.memory_limit(self.tree, edge.FRONT_DOOR_MODULE), "1g")
         self.assertEqual(edge.memory_limit(self.tree, edge.MODULE), "512m")
         commands = []
 
@@ -327,12 +327,12 @@ class EdgeSettingsTest(unittest.TestCase):
 
         out = io.StringIO()
         with mock.patch.object(edge.subprocess, "run", killed), contextlib.redirect_stdout(out), \
-                self.assertRaisesRegex(RuntimeError, r"killed \(exit 137\), most likely out of its 2g memory limit"):
+                self.assertRaisesRegex(RuntimeError, r"killed \(exit 137\), most likely out of its 1g memory limit"):
             edge.tofu(self.host, self.tree, {}, "apply", module=edge.FRONT_DOOR_MODULE, work="work-cdn")
         memory = commands[0][commands[0].index("--memory") + 1]
-        self.assertEqual(memory, "2g")
+        self.assertEqual(memory, "1g")
         self.assertEqual(commands[0][-2:], ["tofu", "apply"], "the command's own arguments come last, unchanged")
-        self.assertIn("infra/cdn apply: memory peak 512 MiB of its 2g limit", out.getvalue())
+        self.assertIn("infra/cdn apply: memory peak 512 MiB of its 1g limit", out.getvalue())
 
 
 if __name__ == "__main__":
