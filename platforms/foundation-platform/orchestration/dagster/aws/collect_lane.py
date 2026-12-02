@@ -86,6 +86,7 @@ CONTRACTS = PLATFORM_ROOT / "contracts" / "data"
 PUBLISHER = "foundation-outbox-publisher"
 MATERIALIZES = "changed"
 QUIET = ("unchanged", "waiting", "skipped")
+# Labels of a run (the UI filters by them); the run queue limits by neither (root ADR-0630 §4).
 KIND_TAG = "perfectory-platform/kind"
 LANE_TAG = "perfectory-platform/lane"
 HANDOFF = "handoff"
@@ -295,7 +296,8 @@ def lane_role_arn(platform, lane):
 
 
 def kind(job_id, lane, job_list=None):
-    """The run's kind, which the run queue limits (dagster.yaml): its job's dagster_group (collect, silver)."""
+    """The run's kind, its assets' group: its job's dagster_group (collect, silver). The run queue does not limit by
+    kind (root ADR-0630 §4)."""
     return job(job_id, job_list)["dagster_group"]
 
 
@@ -305,9 +307,16 @@ MAX_RETRIES_TAG = "dagster/max_retries"
 RETRY_ON_STEP_FAILURE_TAG = "dagster/retry_on_asset_or_op_failure"
 
 
+def pool(job_id):
+    """The lane's Dagster pool: the lane's id. Each pool has one slot (dagster.yaml `concurrency.pools.default_limit`),
+    so one run of a lane at a time, however it was started (root ADR-0630 §3)."""
+    return job_id
+
+
 def run_tags(platform, job_id, lane, job_list=None):
-    """The run's ECS task: the lane's role and size class, and the kind and lane tags the run queue's limits read.
-    No time number: the platform's one ceiling is the instance's run monitoring (ADR-0623 §3)."""
+    """The run's ECS task: the lane's role and size class, and its kind and lane labels. The lane's sensor and its job
+    carry them (definitions.py). No time number: the platform's one ceiling is the instance's run monitoring
+    (ADR-0623 §3)."""
     size = platform["collect"]["size_classes"][lane["size"]]
     tags = {
         "ecs/task_overrides": json.dumps({"taskRoleArn": lane_role_arn(platform, lane)}),

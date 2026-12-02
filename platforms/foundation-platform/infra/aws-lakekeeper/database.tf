@@ -117,8 +117,8 @@ resource "aws_db_instance" "catalog" {
   performance_insights_enabled          = true
   performance_insights_retention_period = local.platform.database.performance_insights_retention_days
   database_insights_mode                = "standard"
-  skip_final_snapshot        = false
-  final_snapshot_identifier  = "${local.own.identifier}-final"
+  skip_final_snapshot                   = false
+  final_snapshot_identifier             = "${local.own.identifier}-final"
   lifecycle {
     prevent_destroy = true
   }

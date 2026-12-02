@@ -79,7 +79,7 @@ class EveryProcessIsItsOwnService(unittest.TestCase):
 
 class AnOkIsSentOnlyAfterAnAlarm(unittest.TestCase):
     ALARMS = ("aws_cloudwatch_metric_alarm.dagster_not_running", "aws_cloudwatch_metric_alarm.near_limit",
-              "aws_cloudwatch_metric_alarm.database_storage_low")
+              "aws_cloudwatch_metric_alarm.database_storage_low", "aws_cloudwatch_metric_alarm.database")
 
     def test_no_alarm_has_ok_actions(self):
         for address, value in aws_stack.blocks():

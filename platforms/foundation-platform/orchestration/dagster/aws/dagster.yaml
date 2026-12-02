@@ -21,27 +21,26 @@ run_coordinator:
   module: dagster._core.run_coordinator
   class: QueuedRunCoordinator
 
-# The run queue's limits (root ADR-0616 §5). They guard the one db.t4g.micro that holds Dagster's storage and
-# the Bronze ledger: about 80 connections (RDS's LEAST(DBInstanceClassMemory/9531392, 5000) on 1 GiB, computed,
-# not read), of which the service keeps about 15. A run's own worker holds one or two at a time
-# (dagster-postgres 0.29.27 opens them with NullPool); a run that reads or writes the ledger adds the
-# publisher's pool, sqlx's default ten. So at most 10 runs, of which 3 collectors and 1 Silver load
-# (W101's lanes tag `perfectory-platform/kind`): 4 × 12 + 6 × 2 = 60. A run past a limit waits in the queue.
-# The maintenance location's runs (root ADR-0632, kind `maintenance`) hold one Dagster connection at a time and no
-# ledger pool; one at a time, so a day's maintenance never takes the queue from the collectors.
+# One run of a lane at a time, whatever starts it (root ADR-0630 §3): each lane's asset op is in the Dagster pool
+# named for the lane (aws/definitions.py), and a pool holds one slot for a whole run (granularity run). A second
+# run of a lane waits in the queue, be it the sensor's, a backfill's or one started in the UI.
+# The queue's one limit is the database's connection budget, not the lane count (root ADR-0630 §4-§5, 2026-12-03 note):
+# the most runs whose worst case (the costliest lanes' runs, each holding its worker's and its command's pool as the
+# contract's dagster.run_queue declares, and the maintenance's) fits under the connections alarm on
+# database.max_connections. A further run waits in the queue.
+# Dagster 1.13.27 makes a pool it has never seen on one dequeue pass and holds it from the next (root ADR-0630 §3):
+# the sensor never asks for a lane's second run, so only a person's run in the same seconds as a lane's very first
+# queued run could slip through, once.
+# No tag limit (root ADR-0612): Dagster counts a run against its tag limits before it asks its pool, so a lane's
+# second run, which its pool holds back, would take a place of its kind from another lane. The lakehouse maintenance
+# (root ADR-0632) is one at a time by its own pool, `lakehouse_maintenance` (aws/maintenance.py).
+# test_dagster_aws_collectors.py holds these numbers to the contract and runs the queue through Dagster's dequeue.
 concurrency:
+  pools:
+    granularity: run
+    default_limit: 1
   runs:
-    max_concurrent_runs: 10
-    tag_concurrency_limits:
-      - key: perfectory-platform/kind
-        value: collect
-        limit: 3
-      - key: perfectory-platform/kind
-        value: silver
-        limit: 1
-      - key: perfectory-platform/kind
-        value: maintenance
-        limit: 1
+    max_concurrent_runs: 20
 
 # Every run is an ECS task of its own (root ADR-0616 §2-1). Its task definition is this one, not a copy of
 # the service's (dagster-aws 0.29.27: a `task_definition` mapping registers a definition from it): the

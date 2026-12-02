@@ -83,6 +83,23 @@ class EveryLanesPoolIsTheContracts(unittest.TestCase):
         commands |= {lane["files"]["task"]["command"] for lane in lanes.values() if "task" in lane.get("files", {})}
         self.assertEqual(commands, set(LANE_COMMANDS))
 
+    def test_each_lane_s_declared_pool_is_what_its_command_opens(self) -> None:
+        # Root ADR-0630 §4-§5 (2026-12-03 note): the run queue's limit is computed from what each lane declares it
+        # opens (config/aws-platform.contract.json dagster.run_queue), so the declaration must be the code's: a lane
+        # whose command (or files command) calls connect_concurrent is a concurrent lane with its width, one that
+        # opens no ledger pool is ledgerless, any other is sequential. Three concurrent lanes were counted as
+        # sequential before (building_hub_bulk_sweep, parcel_number_change_history, vworld_dataset_sweep).
+        platform = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+        queue = platform["dagster"]["run_queue"]
+        for job_id, lane in platform["collect"]["lanes"].items():
+            commands = [lane["command"]] + ([lane["files"]["command"]] if "files" in lane else [])
+            pools = set().union(*(pools for command in commands for pools in LANE_COMMANDS[command].values()))
+            opens = "concurrent" if "connect_concurrent" in pools else "sequential" if pools else "none"
+            declared = ("concurrent" if job_id in queue["concurrent_lanes"]
+                        else "none" if job_id in queue["ledgerless_lanes"] else "sequential")
+            with self.subTest(lane=job_id):
+                self.assertEqual(declared, opens)
+
     def test_no_lane_module_makes_a_pool_of_its_own(self) -> None:
         for command, modules in LANE_COMMANDS.items():
             for module, pools in modules.items():

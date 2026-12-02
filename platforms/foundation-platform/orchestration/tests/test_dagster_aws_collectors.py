@@ -15,7 +15,11 @@ In process with Dagster 1.13 (skipped where Dagster is not installed), collect_l
 - a source that drops what ended has `source_read/<job>` with a FreshnessPolicy at its landed bound, and the run
   materializes it when it read the source to the end;
 - every lane has one start condition: a new or missing asset starts on its first evaluation with no hand start (W109f), a collector then once per beat's tick and a load once per change of its inputs' data version, never on a materialization at the same version (ADR-0623 §1-2, 2026-12-02 addendum);
-- a lane the contract pauses has no asset, no sensor and no read check (root ADR-0626 §8 N2).
+- a lane the contract pauses has no asset, no sensor and no read check (root ADR-0626 §8 N2);
+- one run of a lane at a time, however it was started, and every lane at once (root ADR-0630 §3-§4): each lane's
+  op is in its own pool, the AWS instance config gives a pool one slot and the queue no tag limit, and Dagster's own
+  dequeue holds a lane's second run (its sensor's, its job's, the asset graph's) while another lane's run starts;
+  the queue's limit is the contract's formula and every lane fits under it.
 
 The lane behaviour is tested with the contract's pauses cleared: a pause is a state of the contract, not
 of what a running lane does.
@@ -23,6 +27,7 @@ of what a running lane does.
 
 import datetime
 import importlib
+import json
 import os
 import pathlib
 import sys
@@ -36,6 +41,7 @@ except ImportError:  # pragma: no cover - CI installs it
     dagster = None
 
 AWS = pathlib.Path(__file__).resolve().parents[1] / "dagster" / "aws"
+PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 
 
 def switched(collect_lane, lanes):
@@ -101,7 +107,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
 
     def test_a_load_lane_s_assets_are_its_tables_and_it_starts_on_its_collectors(self):
         # W109e: the sale notice load is eager() on the three collectors here, and materializes the two tables it
-        # writes (root ADR-0626 §1: iceberg/<namespace>/<table>); its run's kind is silver (dagster.yaml's limit).
+        # writes (root ADR-0626 §1: iceberg/<namespace>/<table>); its assets' group is silver.
         module, collect_lane = load(hosted=set())
         graph = module.defs.get_repository_def().asset_graph
         for table in ("industrial_land_sale_notice_fetch_attempt", "industrial_land_sale_notice_attachment"):
@@ -111,6 +117,8 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
             self.assertEqual(node.automation_condition.get_label(), "inputs_changed")
         sensors = {sensor.name: sensor for sensor in module.defs.get_repository_def().sensor_defs}
         self.assertEqual(sensors["industrial_land_sale_notice_silver_automation"].run_tags[collect_lane.KIND_TAG], "silver")
+        node = graph.get(dagster.AssetKey(["iceberg", "silver", "industrial_land_sale_notice_attachment"]))
+        self.assertEqual(node.group_name, "silver")
 
     def test_a_load_starts_when_its_own_logic_changes_and_a_lane_carries_its_files_version(self):
         # Root ADR-0635 (coordinator 2026-12-03): a release that changes only the pairing rules re-pairs, as the host
@@ -138,12 +146,22 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
                 for key in module.lane_keys(job_id, lane, declaration):
                     self.assertEqual(graph.get(key).code_version, version)
 
-    def test_each_sensor_carries_its_lane_s_run_tags(self):
+    def test_each_sensor_and_each_lane_job_carry_its_lane_s_run_tags_and_its_op_its_lane_s_pool(self):
+        # Root ADR-0630 §3: a person starts a lane by its job, which carries what the sensor's runs carry; the
+        # lane's op is in the lane's pool, so every run of the lane is.
         module, collect_lane = load(hosted=set())
         platform = collect_lane.contract()
-        sensors = {sensor.name: sensor for sensor in module.defs.get_repository_def().sensor_defs}
+        repository = module.defs.get_repository_def()
+        # As a code server loads it: Dagster refuses a job named as an op (W120, the lane job named for its lane).
+        repository.load_all_definitions()
+        sensors = {sensor.name: sensor for sensor in repository.sensor_defs}
         for job_id, lane in switched(collect_lane, platform["collect"]["lanes"]).items():
-            self.assertEqual(sensors[f"{job_id}_automation"].run_tags, collect_lane.run_tags(platform, job_id, lane))
+            tags = collect_lane.run_tags(platform, job_id, lane)
+            self.assertEqual(sensors[f"{job_id}_automation"].run_tags, tags)
+            job = repository.get_job(module.lane_job_name(job_id))
+            self.assertEqual(job.run_tags, tags, job_id)
+            self.assertEqual({node.definition.pool for node in job.graph.node_dict.values()
+                              if node.definition.name == job_id}, {job_id}, job_id)
 
     def test_each_sensor_is_evaluated_at_the_contract_s_interval_not_dagster_s_thirty_seconds(self):
         # Root ADR-0630 §2: at 30 s the 15 lanes' sensors ticked 25 times a minute, 52 SQL statements each, the
@@ -612,6 +630,8 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
         self.assertEqual(files.backfill_policy, dagster.BackfillPolicy.single_run())
         self.assertEqual(files.specs_by_key[key].automation_condition.get_label(), "on_missing")
         self.assertEqual({dep.asset_key for dep in files.specs_by_key[key].deps}, {dagster.AssetKey(["collect", self.JOB])})
+        # The lane's pool (root ADR-0630 §3): the plan run and a files run of the lane never run at once.
+        self.assertEqual(files.node_def.pool, collect_lane.pool(self.JOB))
         repository = module.defs.get_repository_def()
         sensor = next(sensor for sensor in repository.sensor_defs if sensor.name == f"{self.JOB}_files_automation")
         self.assertEqual(sensor.run_tags, collect_lane.files_run_tags(platform, self.JOB, lane))
@@ -818,6 +838,142 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
         self.assertTrue(result.success)
         self.assertEqual(checks["unfetched"].severity, dagster.AssetCheckSeverity.WARN)
 
+
+INSTANCE_ENVIRONMENT = {name: "synthetic" for name in (
+    "DAGSTER_PG_HOST", "DAGSTER_PG_DB", "DAGSTER_PG_USERNAME", "DAGSTER_PG_PASSWORD", "DAGSTER_RUN_TASK_ROLE_ARN",
+    "DAGSTER_RUN_EXECUTION_ROLE_ARN", "DAGSTER_LOG_GROUP", "DAGSTER_PG_PASSWORD_SECRET",
+    "DAGSTER_RUN_TASK_DEFINITION_PREFIX")} | {"DAGSTER_PG_PORT": "5432"}
+
+
+def aws_concurrency():
+    """The `concurrency` section of aws/dagster.yaml, as Dagster loads it (2026-11-23: a section the host's Dagster
+    refused restarted its daemon in a loop; a test that reads the file as text would not have seen it)."""
+    from dagster._core.instance.config import dagster_instance_config
+
+    with mock.patch.dict(os.environ, INSTANCE_ENVIRONMENT):
+        config, _ = dagster_instance_config(str(AWS), config_filename="dagster.yaml")
+    return config["concurrency"]
+
+
+def dequeued(in_progress, queued, seen=True):
+    """The labels of the queued runs Dagster's own dequeue (QueuedRunCoordinatorDaemon._get_runs_to_dequeue) starts,
+    under aws/dagster.yaml's concurrency, with the runs `in_progress` started. A run is (label, lane, how): how is
+    "sensor" (the implicit asset job on the lane's assets, as the automation sensor, a backfill or the asset graph
+    starts it) or "job" (the lane's job, the attended start). `seen`: Dagster has seen a run of every lane before, so
+    every lane's pool is there (what production is after each lane's first run)."""
+    import warnings
+
+    from dagster._core.remote_origin import RegisteredCodeLocationOrigin, RemoteJobOrigin, RemoteRepositoryOrigin
+    from dagster._core.test_utils import instance_for_test
+    from dagster._daemon.run_coordinator.queued_run_coordinator_daemon import QueuedRunCoordinatorDaemon
+
+    module, collect_lane = load(hosted=set())
+    platform = collect_lane.contract()
+    declaration = collect_lane.lakekeeper_declaration()
+    repository = module.defs.get_repository_def()
+    origin = RemoteRepositoryOrigin(RegisteredCodeLocationOrigin("foundation-aws"), "__repository__")
+    overrides = {"run_coordinator": {"module": "dagster._core.run_coordinator", "class": "QueuedRunCoordinator"},
+                 "concurrency": aws_concurrency()}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with instance_for_test(overrides=overrides) as instance:
+            def create(run, status):
+                label, job_id, how = run
+                lane = platform["collect"]["lanes"][job_id]
+                if how == "job":
+                    job, selection = repository.get_job(module.lane_job_name(job_id)), None
+                else:
+                    job = repository.get_implicit_global_asset_job_def()
+                    selection = set(module.lane_keys(job_id, lane, declaration))
+                instance.create_run_for_job(job, asset_selection=selection, status=status, tags={"test/label": label},
+                                            remote_job_origin=RemoteJobOrigin(origin, job.name))
+
+            if seen:
+                # Every lane's pool as Dagster makes it the first time it sees a run of the lane (its default limit).
+                for job_id in platform["collect"]["lanes"]:
+                    instance.event_log_storage.initialize_concurrency_limit_to_default(collect_lane.pool(job_id))
+            for run in in_progress:
+                create(run, dagster.DagsterRunStatus.STARTED)
+            for run in queued:
+                create(run, dagster.DagsterRunStatus.QUEUED)
+            daemon = QueuedRunCoordinatorDaemon(interval_seconds=1)
+            batch = daemon._get_runs_to_dequeue(instance, instance.get_concurrency_config(), fixed_iteration_time=None)
+            return sorted(run.tags["test/label"] for run in batch)
+
+
+@unittest.skipIf(dagster is None, "Dagster is not installed here")
+class OneRunOfALaneAtATime(unittest.TestCase):
+    """Root ADR-0630 §3-§4. 2026-12-01/02: a hand-started Onbid catch-up redid the scheduled run, and a hand-started
+    RTMS task ran beside the lane's first run, because the in-progress guard was the sensor's condition only."""
+
+    RTMS, ONBID = "data_go_kr_rtms_collect", "onbid_public_auction_collect"
+
+    def test_the_instance_gives_each_pool_one_slot_for_a_whole_run_and_the_queue_no_tag_limit(self):
+        concurrency = aws_concurrency()
+        self.assertEqual(concurrency["pools"], {"granularity": "run", "default_limit": 1})
+        self.assertEqual(set(concurrency["runs"]), {"max_concurrent_runs"})
+
+    def test_a_lane_s_second_run_waits_whatever_started_it_and_another_lane_s_run_starts(self):
+        started = [("rtms backfill", self.RTMS, "sensor")]
+        queued = [("rtms by its job", self.RTMS, "job"), ("rtms from the asset graph", self.RTMS, "sensor"),
+                  ("onbid daily", self.ONBID, "sensor")]
+        self.assertEqual(dequeued(started, queued), ["onbid daily"])
+        # And the other way round: the lane's job holds the lane against the sensor's run.
+        self.assertEqual(dequeued([("rtms by its job", self.RTMS, "job")], [("rtms beat", self.RTMS, "sensor")]), [])
+
+    def test_two_queued_runs_of_one_lane_start_one(self):
+        self.assertEqual(len(dequeued([], [("first", self.ONBID, "job"), ("second", self.ONBID, "sensor")])), 1)
+
+    def test_a_pool_dagster_has_never_seen_holds_only_from_the_queue_s_next_pass(self):
+        # Dagster's own behaviour, pinned (1.13.27 and upstream master, GlobalOpConcurrencyLimitsCounter reads the
+        # pools it knows before it makes the new one): on the pass that first sees a lane, both of two queued runs
+        # of it start. When this fails, Dagster holds a new pool at once and root ADR-0630 §3's note can go.
+        self.assertEqual(len(dequeued([], [("first", self.ONBID, "job"), ("second", self.ONBID, "sensor")],
+                                      seen=False)), 2)
+
+    def run_costs(self):
+        """What each run holds of the database at worst (root ADR-0630 §4-§5, 2026-12-03 note): a lane's run, its
+        worker's connections and its command's ledger pool as the contract declares it (sequential by default, a
+        concurrent lane its width plus one up to concurrent_max, none for a ledgerless lane); the maintenance's."""
+        _, collect_lane = load(hosted=set())
+        platform = collect_lane.contract()
+        queue = platform["dagster"]["run_queue"]
+        pool = json.loads((PLATFORM / "config" / "ledger-database.contract.json").read_text(encoding="utf-8"))["publisher_pool"]
+        lanes = platform["collect"]["lanes"]
+        self.assertLessEqual(set(queue["concurrent_lanes"]) | set(queue["ledgerless_lanes"]), set(lanes))
+        self.assertFalse(set(queue["concurrent_lanes"]) & set(queue["ledgerless_lanes"]))
+
+        def lane_pool(job_id):
+            if job_id in queue["ledgerless_lanes"]:
+                return 0
+            width = queue["concurrent_lanes"].get(job_id)
+            return pool["sequential"] if width is None else min(max(width + 1, pool["sequential"]), pool["concurrent_max"])
+
+        costs = {job_id: queue["worker_connections"] + lane_pool(job_id) for job_id in lanes}
+        costs["lakehouse maintenance"] = queue["maintenance_connections"]
+        database = platform["database"]
+        budget = (database["max_connections"] * platform["alarms"]["database"]["connections_percent"] // 100
+                  - database["reserved_connections"] - queue["service_connections"])
+        return costs, budget
+
+    def test_the_queue_limit_is_the_most_runs_whose_worst_case_fits_under_the_alarm(self):
+        # Root ADR-0630 §4-§5 (2026-12-03 note): 32 lanes after the root switch would hold 163 connections at once,
+        # past the alarm (120) and max_connections (150); the queue limit comes from the budget, not the lane count.
+        costs, budget = self.run_costs()
+        worst = sorted(costs.values(), reverse=True)
+        limit = aws_concurrency()["runs"]["max_concurrent_runs"]
+        self.assertLessEqual(sum(worst[:limit]), budget, "the limit's worst case fits under the alarm")
+        self.assertGreater(sum(worst[:limit + 1]), budget, "one run more would not: the limit is the most that fits")
+        self.assertEqual((limit, budget, sum(worst[:limit])), (20, 108, 107))
+
+    def test_runs_past_the_limit_wait_in_the_queue(self):
+        _, collect_lane = load(hosted=set())
+        lanes = sorted(switched(collect_lane, collect_lane.contract()["collect"]["lanes"]))
+        limit = aws_concurrency()["runs"]["max_concurrent_runs"]
+        self.assertGreater(len(lanes), limit)
+        started = dequeued([], [(job_id, job_id, "job") for job_id in lanes])
+        self.assertEqual(len(started), limit, "the next run waits")
+        self.assertLessEqual(set(started), set(lanes))
 
 if __name__ == "__main__":
     unittest.main()

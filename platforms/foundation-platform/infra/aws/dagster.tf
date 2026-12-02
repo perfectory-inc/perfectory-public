@@ -94,6 +94,19 @@ resource "aws_db_subnet_group" "platform" {
   subnet_ids = [for subnet in aws_subnet.private : subnet.id]
 }
 
+# max_connections is set (root ADR-0630 §5), so the run queue's limit (orchestration/dagster/aws/dagster.yaml) and the
+# connections alarm below are numbers of the contract's, not of RDS's memory formula. Static: it takes effect when
+# the instance restarts, which a change of its class does.
+resource "aws_db_parameter_group" "platform" {
+  name   = local.database.identifier
+  family = "postgres${local.database.engine_version}"
+  parameter {
+    name         = "max_connections"
+    value        = tostring(local.database.max_connections)
+    apply_method = "pending-reboot"
+  }
+}
+
 resource "aws_db_instance" "platform" {
   identifier                  = local.database.identifier
   engine                      = "postgres"
@@ -107,12 +120,16 @@ resource "aws_db_instance" "platform" {
   username                    = local.database.master_username
   manage_master_user_password = true
   db_subnet_group_name        = aws_db_subnet_group.platform.name
+  parameter_group_name        = aws_db_parameter_group.platform.name
   vpc_security_group_ids      = [aws_security_group.database.id]
   publicly_accessible         = false
-  multi_az                    = false
-  backup_retention_period     = local.database.backup_retention_days
-  copy_tags_to_snapshot       = true
-  auto_minor_version_upgrade  = true
+  # A change here is a reviewed PR whose merge is its moment (root ADR-0627), not the next maintenance window: a
+  # new class restarts the database for minutes, so its PR is merged when no run is in progress (root ADR-0630 §8).
+  apply_immediately          = true
+  multi_az                   = false
+  backup_retention_period    = local.database.backup_retention_days
+  copy_tags_to_snapshot      = true
+  auto_minor_version_upgrade = true
   # What the database itself shows (contract database.observability_reason): the operating system every
   # monitoring_interval_seconds, and Performance Insights in Database Insights' Standard mode at its free retention.
   monitoring_interval                   = local.database.monitoring_interval_seconds
@@ -611,6 +628,38 @@ resource "aws_cloudwatch_metric_alarm" "database_storage_low" {
   alarm_actions       = [aws_sns_topic.alarms.arn]
 }
 
+# The run queue's limit is computed from max_connections and the measured connections of the service and of a run
+# (root ADR-0630 §4), and the class from the measured memory (§5): these say when a measurement no longer holds,
+# before a run is refused a connection or the database swaps (2026-11-27..12-02 on db.t4g.micro: 61 MiB freeable,
+# 229 MiB swapped, and nothing alarmed).
+resource "aws_cloudwatch_metric_alarm" "database" {
+  for_each = {
+    connections = {
+      metric    = "DatabaseConnections", statistic = "Maximum", operator = "GreaterThanThreshold"
+      threshold = floor(local.database.max_connections * local.contract.alarms.database.connections_percent / 100)
+      why       = "connections are above ${local.contract.alarms.database.connections_percent}% of its max_connections (${local.database.max_connections})"
+    }
+    memory = {
+      metric    = "FreeableMemory", statistic = "Minimum", operator = "LessThanThreshold"
+      threshold = local.contract.alarms.database.freeable_memory_floor_mb * 1024 * 1024
+      why       = "freeable memory is below ${local.contract.alarms.database.freeable_memory_floor_mb} MB"
+    }
+  }
+  alarm_name          = "perfectory-platform-database-${each.key}"
+  alarm_description   = "The platform database's ${each.value.why} (root ADR-0630 §4-§5)."
+  namespace           = "AWS/RDS"
+  metric_name         = each.value.metric
+  dimensions          = { DBInstanceIdentifier = aws_db_instance.platform.identifier }
+  statistic           = each.value.statistic
+  period              = 60
+  evaluation_periods  = local.contract.alarms.database.window_minutes
+  datapoints_to_alarm = local.contract.alarms.database.window_minutes
+  threshold           = each.value.threshold
+  comparison_operator = each.value.operator
+  treat_missing_data  = "missing"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+}
+
 # OK only after ALARM (contract alarms.ok_reason): no alarm has OK actions, because they fire on every move into OK,
 # also out of INSUFFICIENT_DATA, where every new or changed alarm starts. CloudWatch sends every state change of
 # these alarms to EventBridge; this rule keeps ALARM -> OK and publishes a Chatbot custom notification (name and
@@ -620,6 +669,7 @@ locals {
     [for alarm in aws_cloudwatch_metric_alarm.dagster_not_running : alarm.arn],
     [for alarm in aws_cloudwatch_metric_alarm.near_limit : alarm.arn],
     [aws_cloudwatch_metric_alarm.database_storage_low.arn],
+    [for alarm in aws_cloudwatch_metric_alarm.database : alarm.arn],
   )
 }
 
