@@ -196,6 +196,24 @@ pub async fn run() -> anyhow::Result<()> {
     .map(|_| ())
 }
 
+/// One object's entry in `plan.json`.
+///
+/// Its key and source, when it was collected and landed, the provider's id and update day of the
+/// file (null when the collector recorded none; the 필지고유번호변동연혁 load names its edition by
+/// them), where the plan put it and its size.
+fn plan_entry(object: &LedgerObject, local_path: &str, size_bytes: usize) -> JsonValue {
+    json!({
+        "object_key": object.key,
+        "source_slug": object.source_slug,
+        "collected_at": object.collected_at.to_rfc3339(),
+        "landed_at": object.landed_at.to_rfc3339(),
+        "provider_file_id": object.provider_file_id,
+        "provider_updated_at": object.provider_updated_at.map(|day| day.to_string()),
+        "local_path": local_path,
+        "size_bytes": size_bytes,
+    })
+}
+
 /// One plan: [`run`]'s work for a caller that holds its settings (a lane's own command).
 ///
 /// # Errors
@@ -275,14 +293,15 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
             "{key} is a row of {} in the ledger",
             object.source_slug
         );
-        objects.push(json!({
-            "object_key": key,
-            "source_slug": object.source_slug,
-            "collected_at": object.collected_at.to_rfc3339(),
-            "landed_at": object.landed_at.to_rfc3339(),
-            "local_path": path.strip_prefix(output_dir).unwrap_or(&path).to_string_lossy().replace('\\', "/"),
-            "size_bytes": bytes.len(),
-        }));
+        objects.push(plan_entry(
+            object,
+            &path
+                .strip_prefix(output_dir)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/"),
+            bytes.len(),
+        ));
     }
     let plan = json!({
         "schema_version": PLAN_SCHEMA,
@@ -308,7 +327,7 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
 
 #[cfg(test)]
 mod tests {
-    use super::{select, snapshot_retain_days, source_of};
+    use super::{plan_entry, select, snapshot_retain_days, source_of};
     use crate::bronze_ledger_objects::LedgerObject;
     use chrono::{DateTime, Utc};
     use std::collections::BTreeSet;
@@ -319,6 +338,26 @@ mod tests {
             .unwrap_or_default()
     }
 
+    /// The provider's file id and update day reach the plan, null when the collector recorded none:
+    /// the 필지고유번호변동연혁 lane names its edition by them (W121 2026-12-02).
+    #[test]
+    fn a_plan_entry_carries_the_providers_file_and_update_day() {
+        let mut listed = object("a.json", "2099-01-02T00:00:00Z");
+        let entry = plan_entry(&listed, "objects/a.json", 1);
+        assert!(entry["provider_file_id"].is_null() && entry["provider_updated_at"].is_null());
+        listed.provider_file_id = Some("30527-5".to_owned());
+        listed.provider_updated_at = chrono::NaiveDate::from_ymd_opt(2099, 7, 1);
+        let entry = plan_entry(&listed, "objects/a.json", 1);
+        assert_eq!(
+            (
+                entry["provider_file_id"].as_str(),
+                entry["provider_updated_at"].as_str(),
+                entry["local_path"].as_str(),
+            ),
+            (Some("30527-5"), Some("2099-07-01"), Some("objects/a.json"))
+        );
+    }
+
     fn object(leaf: &str, when: &str) -> LedgerObject {
         LedgerObject {
             source_slug: "datagokr__onbid_real_estate_item".to_owned(),
@@ -327,6 +366,8 @@ mod tests {
             collected_at: at(when),
             landed_at: at(when),
             former_keys: Vec::new(),
+            provider_file_id: None,
+            provider_updated_at: None,
         }
     }
 

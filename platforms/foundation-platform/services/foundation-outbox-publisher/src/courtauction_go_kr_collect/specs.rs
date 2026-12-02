@@ -257,30 +257,9 @@ pub(crate) fn frontier<'a>(
 pub(crate) async fn reads_from_lakehouse(
     specs: &SaleSpecifications,
 ) -> anyhow::Result<Vec<serde_json::Map<String, JsonValue>>> {
-    use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
     use lakehouse_domain::SILVER_COURT_AUCTION_SALE_SPECIFICATION_READ as READ;
-    use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 
-    anyhow::ensure!(
-        specs.reads_from == READ.table_name,
-        "sale_specifications names {}, the collector reads {}",
-        specs.reads_from,
-        READ.table_name
-    );
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::reader_from_env()
-            .context("failed to configure the Iceberg catalog")?,
-    )
-    .context("failed to build the Iceberg catalog client")?;
-    let Some(snapshot) = catalog
-        .load_current_snapshot_manifest_list(&specs.reads_from)
-        .await
-        .with_context(|| format!("failed to resolve {}", specs.reads_from))?
-    else {
-        return Ok(Vec::new());
-    };
-    let lakehouse = LakehouseObjectReader::from_env()?;
-    Ok(scan_snapshot_rows(&READ, &lakehouse, &snapshot).await?.rows)
+    super::head_rows(&specs.reads_from, &READ, "sale_specifications").await
 }
 
 /// What one version came to.

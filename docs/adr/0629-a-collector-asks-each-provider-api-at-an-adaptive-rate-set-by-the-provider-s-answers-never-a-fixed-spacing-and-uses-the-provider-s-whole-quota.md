@@ -125,3 +125,27 @@ data.go.kr 게이트웨이의 오류표(같은 쪽): 22 하루 호출량 초과,
 파일을 고정" 은 틀렸다 — 정책은 `LICENSES/Apache-2.0.txt` 와 `THIRD_PARTY_NOTICES.md` 의 해시를 고정하고, 들여온 파일은 `REUSE.toml`
 주석과 고지가 이름하며, 판을 올릴 때의 차이는 git 이 보인다.
 
+
+## 덧붙임 (2026-12-02, W119j): 잃은 답은 연속 상한까지 다시 묻고, 닿지 않는 API 는 그 run 에서만 멈춘다
+
+결정은 그대로이고, 시간 초과·연결 끊김(잃은 답)을 이렇게 다룬다. 2026-12-02 RTMS run 3e6d12f9 가 15시간 3분 뒤
+`getRTMSDataSvcRHTrade2 ... error sending request` 하나로 exit 1 했다. 잃은 답은 이미 감속 신호였지만 정책의 세 번 시도(250 ms~5 s) 안에서만
+다시 물었고, 다 쓰면 오류가 run 을 끝냈다.
+
+1. **잃은 답은 정책의 시도를 쓰지 않는다.** `execute_paced` 는 잃은 답을 정책의 대기 곡선으로 다시 묻고, 그 API 의 속도를 깎는다(감속 신호
+   그대로). 답이 하나라도 오면(429·503 포함) 세기가 0 으로 돌아간다.
+2. **연속 `LOSSES_BEFORE_UNREACHABLE`(10)번이면 그 API 는 이번 run 에서 닿지 않는다**(`ProviderRate::unreachable`). 호출은
+   `ProviderUnavailable` 로 끝나고, 증거(`RateEvidence`)에 `unreachable: true` 가 남는다. 수가 하나인 까닭: 모든 수집기가 같은 공용 속도를
+   쓰고, 시간은 각 정책의 대기 곡선이 정한다. data.go.kr(`DATA_GO_KR`)은 상한을 5 s 에서 60 s 로 올렸다. 보통의 세 번 시도는 상한에 닿지
+   않으므로, 바뀌는 것은 잃은 답이 이어질 때뿐이다(대기 약 1~2분과 요청 자신의 시간 초과).
+3. **수집기는 그 API 만 멈추고 run 을 깨끗이 끝낸다.** RTMS 는 그 달을 `Stopped`(미룸), Onbid 는 `Sent::OverBudget` 으로 받는다. 하루
+   할당량 표시(`quota_refused`)는 남기지 않으므로 다음 run 이 다시 묻는다. 상태를 저장하고 exit 0, 결과 단어는 쓴 것에 따라
+   `changed`/`unchanged` 그대로다(코디네이터 결정).
+4. **조용히 넘어가지 않는다.** 그런 run 은 Pipes 로 lane 의 done check(`collected`)를 severity WARN 의 실패로 보고하고
+   (`pipes::outcome_warned`), 어떤 API 가 닿지 않았는지 `warning` 에 적는다. Dagster 화면과 경고 경로에 다른 WARN 처럼 닿는다.
+   막는(blocking) 검사가 아니므로 하류는 그대로 돈다.
+
+시험: `outbound-http-infrastructure` `rate_signals/tests.rs` 의 연결을 끊는 가짜 서버(끊다가 답함: 정책의 시도를 넘겨 성공; 늘 끊음:
+열 번 뒤 `ProviderUnavailable`·`unreachable`), RTMS `an_unreachable_api_stops_its_month_asks_nothing_and_is_asked_again_next_run`,
+`pipes` `a_run_that_read_to_the_end_with_a_warning_fails_its_done_check_as_a_warning`. 파일 데이터·ILIS 는 1·2 의 긴 재시도를 받고, 실패
+처리는 각자의 것 그대로다(파일 데이터는 실패한 파일을 다음 run 에 다시 묻는다).

@@ -34,9 +34,9 @@ use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::ledger_pool;
 use outbound_http_infrastructure::{
-    classify_response, execute_paced, quota_fields, slow_down_of_transport, AttemptError,
-    OutboundHttpError, ProviderRate, RateEvidence, ResilienceAudit, ResilienceCtx, RetryDecision,
-    SlowDown, DATA_GO_KR,
+    classify_response, execute_paced, quota_fields, slow_down_of_transport, unreachable_warning,
+    AttemptError, OutboundHttpError, ProviderRate, RateEvidence, ResilienceAudit, ResilienceCtx,
+    RetryDecision, SlowDown, DATA_GO_KR,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
@@ -657,7 +657,8 @@ pub(crate) struct Fetcher<'a> {
 /// What one request came to.
 pub(crate) enum Sent {
     Answer(Answer),
-    /// The API's provider quota is spent for the day; nothing was sent.
+    /// The API's provider quota is spent for the day, or the API is unreachable this run (root
+    /// ADR-0629, addendum 2026-12-02): nothing more is asked of it this run.
     OverBudget,
 }
 
@@ -684,12 +685,15 @@ pub(crate) struct GatewayCall {
     pub(crate) answer: anyhow::Result<(u16, String)>,
     /// The answer's X-RateLimit-Remaining was 0: the API's quota is spent for the day.
     pub(crate) quota_spent: bool,
+    /// The API's answers were lost too many times in a row: the run stops asking it
+    /// ([`ProviderRate::unreachable`]); a later run asks it again.
+    pub(crate) unreachable: bool,
 }
 
 /// One data.go.kr call at its API's adaptive rate, the one way every data.go.kr collector asks
 /// (root ADR-0629): the attempts wait for the API's send token, the gateway's volume answers
-/// ([`gateway_throttle`]), a timeout or a lost connection cut the rate and are asked again, and the
-/// provider's rate-limit fields are recorded. `query` carries the service key; no error prints it.
+/// ([`gateway_throttle`]), a timeout or a lost connection cut the rate and are asked again until the
+/// API is unreachable for the run, and the provider's rate-limit fields are recorded. `query` carries the service key; no error prints it.
 pub(crate) async fn call_gateway(
     http: &reqwest::Client,
     rate: &ProviderRate,
@@ -738,6 +742,7 @@ pub(crate) async fn call_gateway(
         attempts: u32::try_from(rate.requests() - sent_before).unwrap_or(u32::MAX),
         answer,
         quota_spent: rate.quota().is_some_and(|quota| quota.remaining == Some(0)),
+        unreachable: rate.unreachable(),
     }
 }
 
@@ -773,7 +778,9 @@ impl<'a> Fetcher<'a> {
         params: &[(&str, String)],
         now: DateTime<Utc>,
     ) -> anyhow::Result<Sent> {
-        if state.budget.quota_refused.contains(api.name()) {
+        if state.budget.quota_refused.contains(api.name())
+            || self.rates.get(&api).is_some_and(ProviderRate::unreachable)
+        {
             return Ok(Sent::OverBudget);
         }
         let endpoint = self.contract.endpoint(api);
@@ -789,6 +796,9 @@ impl<'a> Fetcher<'a> {
             .or_insert_with(|| ProviderRate::new(api.name()));
         let call = call_gateway(&self.http, rate, api.name(), &url, &query).await;
         *state.budget.calls.entry(api.name().to_owned()).or_insert(0) += call.attempts;
+        if call.unreachable {
+            return Ok(Sent::OverBudget);
+        }
         let quota_spent = call.quota_spent;
         let (status, body) = call.answer?;
         let line = json!({
@@ -1389,13 +1399,14 @@ pub async fn run() -> anyhow::Result<()> {
         );
     }
     print_evidence(&phases, &rates);
-    foundation_publisher_core::pipes::outcome(
+    foundation_publisher_core::pipes::outcome_warned(
         if objects.iter().any(|object| object.written) {
             "changed"
         } else {
             "unchanged"
         },
         Some(&json!({"phases": phases, "rates": rates})),
+        unreachable_warning(&rates).as_deref(),
     );
     Ok(())
 }

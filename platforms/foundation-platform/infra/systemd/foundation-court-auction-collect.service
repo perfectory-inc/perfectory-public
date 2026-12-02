@@ -16,6 +16,7 @@ EnvironmentFile=/etc/foundation-platform/recovery.env
 EnvironmentFile=/etc/foundation-platform/source-sweep.env
 EnvironmentFile=-/etc/foundation-platform/operations-map.env
 EnvironmentFile=-/etc/foundation-platform/court-auction.env
+EnvironmentFile=/etc/foundation-platform/lakehouse-reader.env
 ExecStart=/opt/foundation-platform/current/scripts/ops/court-auction-collect.sh
 TimeoutStartSec=5h
 NoNewPrivileges=true

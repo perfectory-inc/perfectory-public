@@ -17,6 +17,7 @@ with Dagster): its output is the log, and its report is its last `fake-report` l
 """
 
 import base64
+import copy
 import io
 import json
 import os
@@ -175,11 +176,24 @@ class Run(unittest.TestCase):
                 else:
                     os.environ[key] = value
 
-    def test_with_no_state_at_all_it_asks_nothing(self):
+    def test_with_no_state_at_all_an_overlap_lane_asks_nothing(self):
+        overlap = copy.deepcopy(CONTRACT)
+        overlap["collect"]["lanes"][self.LANE]["handover"] = collect_lane.OVERLAP
         store = Store()
-        with self.assertRaises(collect_lane.NotReady):
-            self.collect(store)
+        with mock.patch.object(collect_lane, "contract", lambda: overlap):
+            with self.assertRaises(collect_lane.NotReady):
+                self.collect(store)
         self.assertEqual(store.puts, [])
+
+    def test_with_no_state_at_all_a_lane_with_no_host_copy_starts_empty(self):
+        # Owner 2026-12-02: the file-data collectors may start empty (keyless downloads, content-addressed Bronze).
+        self.assertEqual(LANES[self.LANE]["handover"], collect_lane.NONE)
+        store = Store()
+        result, lines = self.collect(store)
+        self.assertIsNone(result["state_read"])
+        self.assertIn("asked the source", lines)
+        (written,) = store.puts
+        self.assertTrue(written.startswith(f"{self.prefix}aws/"))
 
     def test_the_first_run_starts_from_the_newest_host_state_and_writes_its_own(self):
         store = Store({f"{self.prefix}host/20261126T000000Z.tar.gz": tarball({"state.json": b"old"}),
@@ -653,8 +667,10 @@ class TheRunsListOfTables(unittest.TestCase):
 
 
 class TheRootFileDataInOverlap(unittest.TestCase):
-    """W109g (root switch PR-A): the data.go.kr files the root's two host jobs collect have AWS lanes in overlap,
-    Bronze only, under the ids of the two collection jobs split out of their cycles, so the host copy's state (collector-state-publish.sh) is where each starts."""
+    """W109g (root switch PR-A): the data.go.kr files the root's two host jobs collect have AWS lanes, Bronze only,
+    under the ids of the two collection jobs split out of their cycles. They were in overlap, starting from the host
+    copy's state (collector-state-publish.sh); since 2026-12-02 (owner: go now) they have no host copy and may start
+    empty, and the host jobs are off."""
 
     def test_the_shared_lane_asks_exactly_the_files_the_host_cycle_asks(self):
         # data-go-kr-file-data-cycle.sh collects every file that names no own_job; the lane names the same files.
@@ -667,8 +683,9 @@ class TheRootFileDataInOverlap(unittest.TestCase):
                          sorted(f"bronze/source=datagokr__{slug}/" for slug in host))
         self.assertEqual(lanes["registered_factory_collect"]["environment"]["DATASETS"], "registered_factory")
         for lane in ("data_go_kr_file_data_collect", "registered_factory_collect"):
-            self.assertEqual(lanes[lane]["handover"], collect_lane.OVERLAP)
+            self.assertEqual(lanes[lane]["handover"], collect_lane.NONE)
             self.assertIn(lane, collect_lane.lanes_here())
+            self.assertFalse(collect_lane.job(lane)["enabled"], f"{lane}: its host copy is off")
 
     def test_each_host_copy_publishes_the_state_its_lane_starts_from(self):
         for script, lane in (("data-go-kr-file-data-cycle.sh", "data_go_kr_file_data_collect"),

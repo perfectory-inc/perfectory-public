@@ -852,6 +852,87 @@ async fn run_specs(
     Ok((result, stop, report))
 }
 
+/// The rows of `named` (one of the collector's frontier tables, `contract`'s) at its head (root ADR-0289:
+/// the frontier is the lakehouse's last reads), read by the publisher's `DuckDB` (root ADR-0559 §1) and
+/// rendered as the collector's readers take them (`scan_shaped_select`). The head is resolved from the
+/// catalog in the same run, so the head keeps the snapshot it reads. On the current catalog `DuckDB` reads
+/// with the read-only token and key pair, and a table with no snapshot yet holds no row (a first run); on
+/// the Lakekeeper catalog (the AWS lane, root ADR-0624) it reads with the lane's client, and the run has
+/// already waited for every table to hold one ([`waiting_on_lakekeeper`]), so an empty one is refused.
+pub(crate) async fn head_rows(
+    named: &str,
+    contract: &lakehouse_domain::LakehouseTableContract,
+    section: &str,
+) -> anyhow::Result<Vec<serde_json::Map<String, serde_json::Value>>> {
+    use foundation_publisher_silver::duckdb_parquet_stage::{
+        scan_shaped_select, table_at, DuckDbParquetStage, LakehouseRead,
+    };
+
+    anyhow::ensure!(
+        named == contract.table_name,
+        "{section} names {named}, the collector reads {}",
+        contract.table_name
+    );
+    let settings =
+        foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()?;
+    let Some(head) = settings
+        .rest_catalog()
+        .await?
+        .load_current_snapshot_manifest_list(named)
+        .await
+        .with_context(|| format!("failed to resolve {named}"))?
+    else {
+        anyhow::ensure!(
+            settings.client.is_none(),
+            "{named} holds no snapshot, though the run waited for it"
+        );
+        return Ok(Vec::new());
+    };
+    let stage = DuckDbParquetStage::open_reading_lakehouse(
+        &std::env::temp_dir(),
+        &LakehouseRead::from_env()?,
+    )?;
+    stage
+        .json_rows(&scan_shaped_select(
+            contract,
+            &table_at(named, head.snapshot_id)?,
+        )?)?
+        .iter()
+        .map(|row| Ok(serde_json::from_str(row)?))
+        .collect()
+}
+
+/// On the Lakekeeper catalog (the AWS lane, root ADR-0624 A1), the first frontier table that holds no snapshot
+/// yet: its load's rebuild from Bronze comes first, so the collector never starts from empty state (root
+/// ADR-0616 §7) and asks the site nothing. `None` elsewhere, where a table with no snapshot is a first run.
+async fn waiting_on_lakekeeper(contract: &SourceContract) -> anyhow::Result<Option<String>> {
+    let settings =
+        foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()?;
+    if settings.client.is_none() {
+        return Ok(None);
+    }
+    let catalog = settings.rest_catalog().await?;
+    let reports = &contract.appraisal_reports;
+    for table in [
+        &contract.item_detail.read_from,
+        &contract.case_documents.read_from,
+        &contract.dividend_notices.objects_from,
+        &contract.sale_specifications.reads_from,
+        &reports.read_from,
+        &reports.reports_from,
+        &reports.reads_from,
+    ] {
+        let head = catalog
+            .load_current_snapshot_manifest_list(table)
+            .await
+            .with_context(|| format!("failed to resolve {table}"))?;
+        if head.is_none() {
+            return Ok(Some(table.clone()));
+        }
+    }
+    Ok(None)
+}
+
 /// Collects one run into Bronze.
 ///
 /// # Errors
@@ -860,6 +941,13 @@ async fn run_specs(
 pub async fn run() -> anyhow::Result<()> {
     let contract = source_contract()?;
     let config = Config::from_env(&contract)?;
+    if let Some(table) = waiting_on_lakekeeper(&contract).await? {
+        foundation_publisher_core::pipes::not_ready(&format!(
+            "{table} holds no snapshot yet: its load's rebuild from Bronze comes first, before courtauction.go.kr is asked anything"
+        ));
+        foundation_publisher_core::pipes::outcome("waiting", None);
+        return Ok(());
+    }
     std::fs::create_dir_all(&config.output_dir)?;
     let started = Utc::now();
     let switches = switches_dir();

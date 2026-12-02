@@ -98,6 +98,24 @@ pub fn asset_check(
     )
 }
 
+/// The done check of a command's outcome: passed for a word that read to the end, failed with
+/// severity WARN when that run also carries a warning, failed with severity ERROR for any other
+/// word.
+pub fn done_check(
+    asset_key: &str,
+    check: &str,
+    read_to_the_end: bool,
+    warned: bool,
+    entries: impl IntoIterator<Item = (String, Value)>,
+) -> Value {
+    let (passed, severity) = match (read_to_the_end, warned) {
+        (true, false) => (true, Severity::Error),
+        (true, true) => (false, Severity::Warn),
+        (false, _) => (false, Severity::Error),
+    };
+    asset_check(asset_key, check, passed, severity, entries)
+}
+
 /// The `report_asset_materialization` message of the asset `asset_key`, with `metadata`.
 pub fn materialization(
     asset_key: &str,
@@ -211,6 +229,14 @@ fn session() -> Option<&'static Session> {
 /// for a word that read to the end, both with `summary`, then `closed`: the outcome is a command's
 /// last report.
 pub fn outcome(word: &str, summary: Option<&Value>) {
+    outcome_warned(word, summary, None);
+}
+
+/// [`outcome`], with what an operator should see of a run that still read to the end: an API that
+/// was unreachable for the run, say (root ADR-0629, addendum 2026-12-02). The word stands; under a
+/// session the done check fails with severity WARN and names `warning` ([`done_check`]), which
+/// Dagster shows and alerts on as any warning. Without a session the warning is only in `summary`.
+pub fn outcome_warned(word: &str, summary: Option<&Value>, warning: Option<&str>) {
     println!("foundation-job-outcome {word}");
     let Some(session) = session() else {
         return;
@@ -218,6 +244,7 @@ pub fn outcome(word: &str, summary: Option<&Value>) {
     let entries = || {
         std::iter::once(("outcome".to_owned(), json!(word)))
             .chain(summary.map(|summary| ("summary".to_owned(), summary.clone())))
+            .chain(warning.map(|warning| ("warning".to_owned(), json!(warning))))
     };
     let read_to_the_end = PASSING_OUTCOMES.contains(&word);
     if let (Some(asset), Some(done), false) = (
@@ -225,11 +252,11 @@ pub fn outcome(word: &str, summary: Option<&Value>) {
         session.extra("done_check"),
         session.was_not_ready(),
     ) {
-        session.write(&asset_check(
+        session.write(&done_check(
             asset,
             done,
             read_to_the_end,
-            Severity::Error,
+            warning.is_some(),
             entries(),
         ));
     }

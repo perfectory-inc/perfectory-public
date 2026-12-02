@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{asset_check, asset_key, decode_param, materialization, Severity};
+use super::{asset_check, asset_key, decode_param, done_check, materialization, Severity};
 
 #[test]
 fn a_check_is_the_protocols_envelope_on_the_tables_asset_with_its_severity() {
@@ -59,4 +59,19 @@ fn a_bootstrap_variable_is_base64_of_zlib_compressed_json() {
         base64::engine::general_purpose::STANDARD.encode(encoder.finish().unwrap_or_default());
     assert_eq!(decode_param(&raw), Some(json!({"path": "/tmp/messages"})));
     assert_eq!(decode_param("not base64 at all!"), None);
+}
+
+#[test]
+fn a_run_that_read_to_the_end_with_a_warning_fails_its_done_check_as_a_warning() {
+    let check = |read_to_the_end, warned| {
+        let line = done_check("collect/x", "collected", read_to_the_end, warned, []);
+        (
+            line["params"]["passed"].clone(),
+            line["params"]["severity"].clone(),
+        )
+    };
+    assert_eq!(check(true, false), (json!(true), json!("ERROR")));
+    assert_eq!(check(true, true), (json!(false), json!("WARN")));
+    assert_eq!(check(false, true), (json!(false), json!("ERROR")));
+    assert_eq!(check(false, false), (json!(false), json!("ERROR")));
 }

@@ -217,12 +217,10 @@ pub(crate) async fn frontier_from_lakehouse(
     reports: &AppraisalReports,
     gone_since: NaiveDate,
 ) -> anyhow::Result<Vec<WantedReport>> {
-    use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
     use lakehouse_domain::{
         LakehouseTableContract, SILVER_COURT_AUCTION_APPRAISAL,
         SILVER_COURT_AUCTION_APPRAISAL_REPORT, SILVER_COURT_AUCTION_APPRAISAL_REPORT_READ,
     };
-    use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 
     let tables: [(&str, &LakehouseTableContract); 3] = [
         (&reports.read_from, &SILVER_COURT_AUCTION_APPRAISAL),
@@ -235,32 +233,9 @@ pub(crate) async fn frontier_from_lakehouse(
             &SILVER_COURT_AUCTION_APPRAISAL_REPORT_READ,
         ),
     ];
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::reader_from_env()
-            .context("failed to configure the Iceberg catalog")?,
-    )
-    .context("failed to build the Iceberg catalog client")?;
-    let lakehouse = LakehouseObjectReader::from_env()?;
     let mut rows = Vec::new();
     for (named, contract) in tables {
-        anyhow::ensure!(
-            named == contract.table_name,
-            "appraisal_reports names {named}, the collector reads {}",
-            contract.table_name
-        );
-        let Some(snapshot) = catalog
-            .load_current_snapshot_manifest_list(named)
-            .await
-            .with_context(|| format!("failed to resolve {named}"))?
-        else {
-            rows.push(Vec::new());
-            continue;
-        };
-        rows.push(
-            scan_snapshot_rows(contract, &lakehouse, &snapshot)
-                .await?
-                .rows,
-        );
+        rows.push(super::head_rows(named, contract, "appraisal_reports").await?);
     }
     Ok(frontier(
         rows[0].iter(),

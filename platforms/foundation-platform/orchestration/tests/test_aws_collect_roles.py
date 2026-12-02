@@ -100,8 +100,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         jobs = {job["id"]: job for job in json.loads((PLATFORM / "orchestration" / "jobs.v1.json").read_text(encoding="utf-8"))["jobs"]}
         for name, lane in lanes().items():
             if lane["handover"] == "none":
-                # A source with no host copy (the RTMS lane): no job on the host list.
-                self.assertNotIn(name, jobs)
+                # A source with no host copy (the RTMS lane): no job on the host list, or one switched off for the
+                # release before it moves to aws_jobs (W101c 2026-12-02).
+                self.assertFalse(jobs.get(name, {}).get("enabled"), name)
                 continue
             # A load (`started_by: inputs`, W109e) is a Silver or Gold job; every other lane collects.
             group = ("silver", "gold") if lane.get("started_by") == "inputs" else ("collect",)
@@ -138,9 +139,17 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
                 self.assertNotIn(prefix, seen, f"{name} and {seen.get(prefix)}")
                 seen[prefix] = name
 
-    def test_no_lane_reaches_court_auction(self) -> None:
+    def test_only_the_court_auction_lane_reaches_court_auction_and_only_as_a_handoff(self) -> None:
+        # The court auction collector moves with its component's switch (root PR-B, W121; W101c 2026-12-02): one copy
+        # at a time (handoff: the lane runs only while its job is off on the host) and its owed work read from its
+        # Silver tables (state table: it asks nothing until their rebuild holds a snapshot).
         for name, lane in lanes().items():
-            for scope in (*lane["write_prefixes"], *lane.get("read_prefixes", [])):
+            scopes = [*lane["write_prefixes"], *lane.get("read_prefixes", [])]
+            if name == "court_auction_collect":
+                self.assertEqual((lane["handover"], lane["state"]), ("handoff", "table"))
+                self.assertTrue(all(scope.startswith(("bronze/source=courtauctiongokr__", "media/")) for scope in scopes))
+                continue
+            for scope in scopes:
                 self.assertNotIn("courtauction", scope.replace("_", ""), name)
 
     def test_a_source_key_is_declared_once_and_named_by_a_lane(self) -> None:

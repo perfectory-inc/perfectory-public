@@ -848,11 +848,12 @@ fn data_go_kr_const_policy_is_valid_and_preserves_legacy_defaults(
     use super::DATA_GO_KR;
     DATA_GO_KR.validate()?;
 
-    // Golden: legacy DataGoKrRequestPolicy defaults (3 / 30s / 250ms..5s).
+    // Golden: legacy DataGoKrRequestPolicy defaults (3 / 30s / 250ms); the cap is a run of lost
+    // answers' (root ADR-0629, addendum 2026-12-02).
     assert_eq!(DATA_GO_KR.max_attempts, 3);
     assert_eq!(DATA_GO_KR.total_timeout, Some(Duration::from_secs(30)));
     assert_eq!(DATA_GO_KR.initial_backoff, Duration::from_millis(250));
-    assert_eq!(DATA_GO_KR.max_backoff, Duration::from_secs(5));
+    assert_eq!(DATA_GO_KR.max_backoff, Duration::from_mins(1));
     assert_eq!(
         DATA_GO_KR.circuit_breaker,
         RequestCircuitBreakerPolicy::default()

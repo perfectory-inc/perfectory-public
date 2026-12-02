@@ -53,7 +53,7 @@ use crate::bronze_object_storage::{
 };
 use crate::data_go_kr_onbid_collect::{call_gateway, kst_date, read_answer, Answer, ResultCodes};
 use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
-use outbound_http_infrastructure::{ProviderRate, RateEvidence};
+use outbound_http_infrastructure::{unreachable_warning, ProviderRate, RateEvidence};
 
 /// `infra/lakehouse/contracts/data-go-kr-rtms.contract.json`, as compiled in.
 const CONTRACT_JSON: &str =
@@ -297,7 +297,8 @@ pub(crate) struct AskedMonth {
 #[derive(Debug)]
 pub(crate) enum MonthAnswer {
     Whole(AskedMonth),
-    /// The budget or the provider's quota stopped it; nothing of it is kept.
+    /// The budget, the provider's quota or an unreachable API (root ADR-0629, addendum 2026-12-02)
+    /// stopped it; nothing of it is kept, and a later run asks it again.
     Stopped,
 }
 
@@ -312,6 +313,11 @@ impl Fetcher {
 
     fn rate_evidence(&self) -> Vec<RateEvidence> {
         self.rates.values().map(ProviderRate::evidence).collect()
+    }
+
+    /// `name`'s API lost its answers too many times in a row: the run stops asking it.
+    fn unreachable(&self, name: &str) -> bool {
+        self.rates.get(name).is_some_and(ProviderRate::unreachable)
     }
 
     /// One call of `name`'s API; counts its attempts and a spent quota in `state`.
@@ -368,7 +374,7 @@ async fn ask_month(
     for lawd in districts {
         let mut seen = 0_u64;
         for page in 1_u64.. {
-            if state.budget.quota_refused.contains(name) {
+            if state.budget.quota_refused.contains(name) || fetcher.unreachable(name) {
                 return Ok(MonthAnswer::Stopped);
             }
             let params = [
@@ -377,8 +383,11 @@ async fn ask_month(
                 ("pageNo", page.to_string()),
                 ("numOfRows", contract.page_size.to_string()),
             ];
-            let (line, answer, attempts) =
-                fetcher.send(contract, state, name, &params, now).await?;
+            let sent = fetcher.send(contract, state, name, &params, now).await;
+            if fetcher.unreachable(name) {
+                return Ok(MonthAnswer::Stopped);
+            }
+            let (line, answer, attempts) = sent?;
             asked.calls += attempts;
             asked.lines.push(line);
             match answer {
@@ -698,13 +707,14 @@ pub async fn run() -> anyhow::Result<()> {
         }),
     )?;
     println!("data-go-kr-rtms-summary-json {summary}");
-    foundation_publisher_core::pipes::outcome(
+    foundation_publisher_core::pipes::outcome_warned(
         if objects.iter().any(|object| object.written) {
             "changed"
         } else {
             "unchanged"
         },
         Some(&summary),
+        unreachable_warning(&fetcher.rate_evidence()).as_deref(),
     );
     Ok(())
 }
