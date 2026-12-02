@@ -70,6 +70,22 @@ fn verified_object_metadata_requires_positive_content_length() {
 }
 
 #[test]
+fn verified_object_metadata_refuses_an_object_over_the_photo_cap() {
+    // A presigned PUT binds no size, so the confirm's HEAD is where an oversized object stops
+    // (W125 NV-15).
+    let cap = i64::try_from(shared_kernel::media::LISTING_PHOTO_MAX_BYTES).unwrap_or(i64::MAX);
+    let at_cap =
+        verified_object_metadata_from_head(MediaFormat::Jpeg, Some(cap), Some("image/jpeg"));
+    assert!(at_cap.is_ok(), "{at_cap:?}");
+    let over =
+        verified_object_metadata_from_head(MediaFormat::Jpeg, Some(cap + 1), Some("image/jpeg"));
+    assert!(
+        matches!(over, Err(PhotoObjectVerifyError::TooLarge { actual, .. }) if actual == cap + 1),
+        "{over:?}"
+    );
+}
+
+#[test]
 fn verified_object_metadata_rejects_content_type_mismatch() {
     let result = verified_object_metadata_from_head(
         MediaFormat::Jpeg,

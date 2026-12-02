@@ -22,7 +22,8 @@ use std::time::Duration;
 
 use sha2::{Digest as _, Sha256};
 use shared_kernel::media::{
-    content_addressed_key, MediaFormat, Sha256Hex, LISTING_PHOTO_MEDIA_PREFIX,
+    content_addressed_key, MediaFormat, Sha256Hex, LISTING_PHOTO_MAX_BYTES,
+    LISTING_PHOTO_MEDIA_PREFIX,
 };
 use sqlx::postgres::PgPoolOptions;
 use sqlx::Row as _;
@@ -137,6 +138,7 @@ async fn run() -> Result<Report, String> {
             &bucket,
             &legacy_key,
             &gongzzang_r2_object_storage::ReadPolicy::ADR_0102,
+            LISTING_PHOTO_MAX_BYTES,
         )
         .await
         {
@@ -149,6 +151,11 @@ async fn run() -> Result<Report, String> {
             Err(gongzzang_r2_object_storage::ReadError::Failed(error)) => {
                 report.failed += 1;
                 tracing::warn!(legacy_key, error, "listing photo read failed");
+                continue;
+            }
+            Err(gongzzang_r2_object_storage::ReadError::TooLarge { max_bytes }) => {
+                report.failed += 1;
+                tracing::warn!(legacy_key, max_bytes, "listing photo is over the photo cap");
                 continue;
             }
         };

@@ -402,6 +402,12 @@ fn photo_object_verify_problem(error: &PhotoObjectVerifyError) -> ProblemRespons
             StatusCode::CONFLICT,
             Some(error.to_string()),
         ),
+        PhotoObjectVerifyError::TooLarge { .. } => problem(
+            "photo-object-too-large",
+            "사진 파일이 너무 커요",
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Some(error.to_string()),
+        ),
         PhotoObjectVerifyError::Disabled | PhotoObjectVerifyError::Head(_) => {
             tracing::error!(error = %error, "photo object verify failed");
             problem(
