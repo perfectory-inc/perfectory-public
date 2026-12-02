@@ -15,6 +15,10 @@
 
 locals {
   display = local.r2.parcel_media.display
+  # What the front door asks a photo origin for on /cdn-cgi/image/*: every format the contract lists.
+  # Cloudflare encodes format=webp/avif only when the request's Accept allows it, and the front door's
+  # cache key has no Accept, so the URL's format= must decide (coordinator 2026-12-02, option b).
+  photo_accept = join(",", [for each in local.display.formats : "image/${each.format}"])
   # The hosts a viewer's photo request reaches Cloudflare on: CloudFront's origin for the catalog door,
   # and the preview gateway's own host.
   photo_hosts = sort(distinct([

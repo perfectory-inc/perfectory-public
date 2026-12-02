@@ -211,6 +211,29 @@ resource "aws_cloudfront_distribution" "door" {
     }
   }
 
+  # Photos at the edge (root ADR-0634): the same host as a second origin that asks for every contract
+  # format (photos.tf photo_accept; CloudFront overwrites the viewer's Accept with it), used only by
+  # /cdn-cgi/image/* below, so the URL's format= decides and the cache key needs no Accept.
+  dynamic "origin" {
+    for_each = contains(local.photo_hosts, each.value.origin_hostname) ? ["cloudflare-photos"] : []
+    content {
+      origin_id   = origin.value
+      domain_name = each.value.origin_hostname
+      custom_header {
+        name  = "Accept"
+        value = local.photo_accept
+      }
+      custom_origin_config {
+        http_port                = 80
+        https_port               = 443
+        origin_protocol_policy   = local.contract.origin.protocol
+        origin_ssl_protocols     = [local.contract.origin.tls]
+        origin_keepalive_timeout = local.contract.origin.keepalive_timeout_seconds
+        origin_read_timeout      = local.contract.origin.read_timeout_seconds
+      }
+    }
+  }
+
   default_cache_behavior {
     target_origin_id           = "cloudflare"
     viewer_protocol_policy     = "redirect-to-https"
@@ -228,6 +251,20 @@ resource "aws_cloudfront_distribution" "door" {
     content {
       path_pattern               = ordered_cache_behavior.value
       target_origin_id           = "cloudflare"
+      viewer_protocol_policy     = "redirect-to-https"
+      compress                   = true
+      allowed_methods            = ["GET", "HEAD"]
+      cached_methods             = ["GET", "HEAD"]
+      cache_policy_id            = aws_cloudfront_cache_policy.origin.id
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.timing.id
+    }
+  }
+
+  dynamic "ordered_cache_behavior" {
+    for_each = contains(local.photo_hosts, each.value.origin_hostname) ? ["/cdn-cgi/image/*"] : []
+    content {
+      path_pattern               = ordered_cache_behavior.value
+      target_origin_id           = "cloudflare-photos"
       viewer_protocol_policy     = "redirect-to-https"
       compress                   = true
       allowed_methods            = ["GET", "HEAD"]
