@@ -50,6 +50,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+subtle = "2"
 # Staff sessions in Postgres (root ADR-0116 §7): records and their expiry from tower-sessions; the
 # memory store for tests and a local http run.
 tower-sessions-core = { version = "0.15", features = ["deletion-task"] }

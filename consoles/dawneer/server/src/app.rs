@@ -22,10 +22,18 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use crate::config::Config;
 use crate::oidc::{self, Provider};
 use crate::relay;
-use crate::session::{Session, SessionStore};
+use crate::session::{Session, SessionStore, PENDING_TTL};
 
 /// The session cookie. Its value is a random id; the tokens stay in [`SessionStore`], keyed by its hash.
 pub const SESSION_COOKIE: &str = "dawneer_session";
+/// The login cookie on https: binds a callback to the browser that began the sign-in. The
+/// `__Secure-` prefix makes the browser refuse it from anything but a secure response; `__Host-`
+/// would demand `Path=/`, and the cookie is meant for the callback alone.
+pub const LOGIN_COOKIE_SECURE: &str = "__Secure-dawneer_login";
+/// The login cookie on a local http run (a prefixed name needs `Secure`).
+pub const LOGIN_COOKIE_PLAIN: &str = "dawneer_login";
+/// The only path the login cookie is sent to.
+const CALLBACK_PATH: &str = "/auth/callback";
 /// The header every state-changing request echoes the session's CSRF value in.
 pub const CSRF_HEADER: &str = "x-dawneer-csrf";
 /// Refresh the access token when it has less than this left.
@@ -104,7 +112,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .with_state(state.clone());
     Router::new()
         .route("/auth/login", get(login))
-        .route("/auth/callback", get(callback))
+        .route(CALLBACK_PATH, get(callback))
         .route("/auth/logout", post(logout))
         .route("/api/session", get(session))
         .route("/api/foundation/{*path}", any(relay_route))
@@ -252,7 +260,27 @@ fn session_cookie(state: &AppState, value: String) -> Cookie<'static> {
         .build()
 }
 
+/// The login cookie: a random value, `HttpOnly`, `SameSite=Lax` (the issuer's redirect back is a
+/// top-level GET), `Secure` and `__Secure-` on https, `Path=/auth/callback`, gone when the pending
+/// sign-in is.
+fn login_cookie(state: &AppState, value: String) -> Cookie<'static> {
+    let name = if state.config.secure_cookies() {
+        LOGIN_COOKIE_SECURE
+    } else {
+        LOGIN_COOKIE_PLAIN
+    };
+    Cookie::build((name, value))
+        .path(CALLBACK_PATH)
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .secure(state.config.secure_cookies())
+        .build()
+}
+
 async fn login(State(state): State<Arc<AppState>>) -> Response {
+    let Ok(binding) = oidc::random_token(32) else {
+        return plain(StatusCode::SERVICE_UNAVAILABLE, "no randomness available");
+    };
     let authorization = state.provider.authorize();
     if let Err(error) = state
         .sessions
@@ -260,6 +288,7 @@ async fn login(State(state): State<Arc<AppState>>) -> Response {
             &authorization.state,
             authorization.verifier,
             authorization.nonce,
+            &binding,
         )
         .await
     {
@@ -269,7 +298,10 @@ async fn login(State(state): State<Arc<AppState>>) -> Response {
             "sign-in is unavailable; try again",
         );
     }
-    Redirect::to(authorization.url.as_str()).into_response()
+    let mut cookie = login_cookie(&state, binding);
+    cookie.set_max_age(cookie::time::Duration::try_from(PENDING_TTL).ok());
+    let jar = CookieJar::new().add(cookie);
+    (jar, Redirect::to(authorization.url.as_str())).into_response()
 }
 
 #[derive(Deserialize)]
@@ -279,9 +311,26 @@ struct CallbackQuery {
     error: Option<String>,
 }
 
+/// Ends a sign-in. Whatever the outcome, the login cookie is cleared: it binds one sign-in only.
 async fn callback(
     State(state): State<Arc<AppState>>,
+    jar: CookieJar,
     Query(query): Query<CallbackQuery>,
+) -> Response {
+    let clear = login_cookie(&state, String::new());
+    let presented = jar.get(clear.name()).map(|c| c.value().to_owned());
+    let jar = jar.remove(clear);
+    (
+        jar,
+        finish_sign_in(&state, query, presented.as_deref()).await,
+    )
+        .into_response()
+}
+
+async fn finish_sign_in(
+    state: &AppState,
+    query: CallbackQuery,
+    presented: Option<&str>,
 ) -> Response {
     if let Some(error) = query.error {
         tracing::warn!(%error, "issuer returned an error to the callback");
@@ -296,6 +345,14 @@ async fn callback(
             "unknown or expired sign-in; start again",
         );
     };
+    // The pending sign-in is spent either way, so a carried link cannot be tried twice.
+    if !presented.is_some_and(|value| pending.started_in(value)) {
+        tracing::warn!("callback without the login cookie of the browser that began the sign-in");
+        return plain(
+            StatusCode::BAD_REQUEST,
+            "this sign-in was started in another browser; start again",
+        );
+    }
     let (identity, tokens) = match state
         .provider
         .finish(&state.http, code, pending.verifier, pending.nonce)
@@ -322,7 +379,7 @@ async fn callback(
             "sign-in is unavailable; try again",
         );
     }
-    let mut cookie = session_cookie(&state, id);
+    let mut cookie = session_cookie(state, id);
     cookie.set_max_age(SESSION_COOKIE_LIFETIME);
     let jar = CookieJar::new().add(cookie);
     (jar, Redirect::to("/")).into_response()
