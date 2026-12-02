@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Audit repository documentation without changing its source files.
 
-`--check --strict` is the gate: metadata, the `doc_type` vocabulary, broken local links, Korean
-prose, and unreferenced drafts. The report itself is not committed (root ADR-0176): it carried a
-row and a total per document, so every PR that added one rewrote the same lines and conflicted with
+`--check --strict` is the gate: metadata, the `doc_type` vocabulary, Korean prose and unreferenced
+drafts. Links are lychee's alone (scripts/ci/lychee-docs.sh, the docs workflow). The report itself
+is not committed (root ADR-0176): it carried a row and a total per document, so every PR that added one rewrote the same lines and conflicted with
 every other. It is printed on demand (`--output PATH` writes it) and CI puts it in the job summary.
 """
 
@@ -19,8 +19,6 @@ from types import ModuleType
 
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from declared_definitions import GENERATED  # noqa: E402
 REQUIRED_METADATA = ("status", "owner", "doc_type", "last_reviewed")
 # The `doc_type` vocabulary, owned here because prose could not keep it.
 #
@@ -228,23 +226,8 @@ def local_targets(source: Path, text: str, known: set[Path]) -> list[Path]:
     return targets
 
 
-def broken_local_links(source: Path, text: str) -> list[str]:
-    """Return relative Markdown links whose target does not exist."""
-    broken: list[str] = []
-    for raw in re.findall(r"\[[^\]]+\]\(([^)]+)\)", text):
-        target = raw.strip().split("#", 1)[0].split("?", 1)[0]
-        if not target or target.startswith(("#", "http:", "https:", "mailto:")):
-            continue
-        candidate = (ROOT / target.lstrip("/")) if target.startswith("/") else (ROOT / source.parent / target)
-        # A generated artifact is a file of every checkout without being tracked (root ADR-0418).
-        generated = candidate.resolve().as_posix() in {(ROOT / path).resolve().as_posix() for path in GENERATED}
-        if not candidate.exists() and not generated:
-            broken.append(raw.strip())
-    return broken
-
-
 def policy_violations() -> list[tuple[Path, str]]:
-    """Find pseudo-path references and broken local Markdown links."""
+    """Find pseudo-path references."""
     catalog = load_catalog_module()
     paths = catalog.tracked_paths()
     violations: list[tuple[Path, str]] = []
@@ -253,8 +236,6 @@ def policy_violations() -> list[tuple[Path, str]]:
         if path.name.lower() != "claude.md":
             for match in re.finditer(r"@(?:docs/|README)", text, flags=re.IGNORECASE):
                 violations.append((path, f"비표준 문서 참조: {match.group(0)}"))
-        for target in broken_local_links(path, text):
-            violations.append((path, f"깨진 상대 링크: {target}"))
     return violations
 
 

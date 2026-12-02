@@ -1063,52 +1063,12 @@ fn main() {
     }
 }
 
-/// Monorepo-wide documentation link check (Phase D recurrence gate).
-///
-/// Runs lychee in OFFLINE mode over every `**/*.md` in the repo, validating that
-/// internal file links resolve. Config is the single SSOT at `<root>/lychee.toml`
-/// (also consumed by `.github/workflows/docs.yml`). We shell out to the OFFICIAL
-/// pinned `lycheeverse/lychee` Docker image so no host install of the Rust `lychee`
-/// binary is required — Docker is already a repo dependency and this works
-/// identically on Windows/macOS/Linux. The image's entrypoint IS `lychee`, so we
-/// pass lychee arguments directly.
+/// The documentation link check: `scripts/ci/lychee-docs.sh`, the one lychee run CI's docs workflow
+/// uses (the pinned image, `lychee.toml`, offline).
 fn docs() {
-    if !tool_exists("docker") {
-        eprintln!(
-            "xtask docs: Docker is required (the link check runs the official \
-             lycheeverse/lychee image).\n\
-             Install Docker Desktop / the Docker Engine and retry, or run lychee \
-             directly against lychee.toml if you have it installed."
-        );
-        exit(1);
-    }
-
     let root = repo_root();
-    let lychee_image = container_image(&root, "LYCHEE_IMAGE");
-    // Mount the repo read-only at /input; lychee reads config + files, writes nothing.
-    // The container path must be the same for -v target and -w, and for --config.
-    let mount = format!("{}:/input", root.display());
-    let mut command = Command::new("docker");
-    command.args([
-        "run",
-        "--rm",
-        "-v",
-        &mount,
-        "-w",
-        "/input",
-        &lychee_image,
-        "--config",
-        "lychee.toml",
-        // Offline: validate local file paths only; never touch the network.
-        // Redundant with lychee.toml's `offline = true`, but explicit here so the
-        // behaviour is obvious at the call site and independent of config drift.
-        "--offline",
-        // Non-interactive output for logs.
-        "--no-progress",
-        // Every Markdown file is an input; lychee.toml's exclude_path prunes
-        // target/, node_modules/, and other generated or vendored trees.
-        "./**/*.md",
-    ]);
+    let mut command = Command::new("bash");
+    command.current_dir(&root).arg("scripts/ci/lychee-docs.sh");
     run(&mut command);
 }
 
