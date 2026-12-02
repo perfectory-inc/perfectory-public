@@ -197,6 +197,12 @@ async fn login_relay(
     let Ok(mut target) = state.config.issuer.join(uri.path()) else {
         return plain(StatusCode::BAD_REQUEST, "malformed path");
     };
+    // The URL parser resolves `.` and `..` segments, `%2e` spellings included, so a path that
+    // `{*rest}` matched could land on any issuer path (security audit run-1 NV-1). Only the path
+    // that was matched is relayed.
+    if target.path() != uri.path() {
+        return plain(StatusCode::BAD_REQUEST, "malformed path");
+    }
     target.set_query(uri.query());
     let mut request = state
         .http

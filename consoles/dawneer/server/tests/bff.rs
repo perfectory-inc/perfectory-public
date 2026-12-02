@@ -686,6 +686,28 @@ async fn every_response_carries_the_security_headers() -> TestResult {
     Ok(())
 }
 
+/// Security audit run-1 NV-1: a dot segment in a sign-in path would be resolved by the URL parser
+/// to another issuer path (for example its metrics); such a path is refused, not relayed.
+#[tokio::test]
+async fn a_sign_in_path_that_climbs_out_of_its_route_is_refused() -> TestResult {
+    let h = harness().await?;
+    for path in [
+        "/ui/login/../../debug/metrics",
+        "/ui/login/%2e%2e/%2e%2e/debug/metrics",
+        "/ui/login/.%2e/.%2E/oauth/v2/token",
+        "/oauth/v2/authorize/../../../debug/healthz",
+        "/ui/login/./login",
+    ] {
+        let response = h
+            .app
+            .clone()
+            .oneshot(Request::get(path).body(Body::empty())?)
+            .await?;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn sign_in_pages_are_relayed_on_the_console_origin_without_the_console_session() -> TestResult
 {
