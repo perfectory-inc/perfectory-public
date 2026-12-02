@@ -3,7 +3,6 @@ mod tests;
 
 use std::{fs, io::Read as _, path::PathBuf};
 
-use outbound_http_infrastructure::{ProviderRate, SlowDown};
 use anyhow::{anyhow, Context, Result};
 use bytes::Bytes;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -23,6 +22,7 @@ use foundation_outbox::{
     ObjectStorageStreamingService,
 };
 use futures_util::{stream, stream::BoxStream, StreamExt as _};
+use outbound_http_infrastructure::{ProviderRate, SlowDown};
 use reqwest::header::{
     ACCEPT_RANGES, CONTENT_RANGE, CONTENT_TYPE, COOKIE, RANGE, REFERER, USER_AGENT,
 };

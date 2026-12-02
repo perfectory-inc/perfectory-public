@@ -51,8 +51,9 @@ use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
 use outbound_http_infrastructure::{
-    execute_paced, redact_transport_error, AttemptError, ProviderRate, RateEvidence,
-    ResilienceAudit, ResilienceCtx, SlowDown, DATA_GO_KR_FILE,
+    execute_paced, redact_transport_error, slow_down_in_chain, slow_down_of_transport,
+    AttemptError, ProviderRate, RateEvidence, ResilienceAudit, ResilienceCtx, SlowDown,
+    DATA_GO_KR_FILE,
 };
 use scraper::{Html, Selector};
 use serde::Deserialize;
@@ -326,7 +327,7 @@ impl Rates {
 
 /// A portal failure's slow-down: a timeout or a lost connection somewhere in its chain.
 fn slow_down_of(error: &anyhow::Error) -> Option<SlowDown> {
-    SlowDown::of_error_chain(error.chain())
+    slow_down_in_chain(error.chain())
 }
 
 struct Config {
@@ -596,7 +597,11 @@ pub(crate) async fn openapi_check(
         params.insert("pageNo".to_owned(), "1".to_owned());
         params.insert("numOfRows".to_owned(), "1".to_owned());
         let mut query = vec![("serviceKey", key.to_owned())];
-        query.extend(params.iter().map(|(name, value)| (name.as_str(), value.clone())));
+        query.extend(
+            params
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.clone())),
+        );
         let call = call_gateway(
             &http,
             &rates.openapi,
@@ -649,7 +654,7 @@ async fn announce(
             http.get(format!("{base_uri}{}", contract.metadata.path))
                 .query(query)
                 .send(),
-            SlowDown::of_transport,
+            slow_down_of_transport,
         )
         .await
         .context("the file metadata request failed")?;
@@ -713,20 +718,15 @@ async fn download_once(
     url: &str,
     query: &BTreeMap<String, String>,
 ) -> Result<Vec<u8>, AttemptError> {
-    let response =
-        http.get(url)
-            .query(query)
-            .send()
-            .await
-            .map_err(|error| {
-                AttemptError::transport(
-                    format!(
-                        "the file download failed: {}",
-                        redact_transport_error(&error)
-                    ),
-                    &error,
-                )
-            })?;
+    let response = http.get(url).query(query).send().await.map_err(|error| {
+        AttemptError::transport(
+            format!(
+                "the file download failed: {}",
+                redact_transport_error(&error)
+            ),
+            &error,
+        )
+    })?;
     let status = response.status();
     if !status.is_success() {
         return Err(AttemptError::status(
@@ -863,7 +863,7 @@ async fn list_past(
             http.post(format!("{base_uri}{}", contract.past_editions.path))
                 .form(&form)
                 .send(),
-            SlowDown::of_transport,
+            slow_down_of_transport,
         )
         .await
         .context("the past-edition list request failed")?;

@@ -1,6 +1,5 @@
 //! `rt.molit.go.kr` real-transaction CSV export Bronze ingestion command.
 
-use outbound_http_infrastructure::ProviderRate;
 use anyhow::{bail, Context};
 use chrono::{NaiveDate, Utc};
 use collection_application::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
@@ -15,6 +14,7 @@ use collection_domain::{
 };
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
+use outbound_http_infrastructure::{record_response, ProviderRate};
 use reqwest::header::{ACCEPT, CONTENT_TYPE, COOKIE, REFERER, SET_COOKIE, USER_AGENT};
 use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;
@@ -329,7 +329,7 @@ impl RtMolitExportClient {
         }
         rate.acquire().await;
         let sent = count_request.send().await;
-        rate.record(&sent);
+        record_response(rate, &sent);
         let count_response = sent.context("failed to check rt.molit.go.kr export row count")?;
         refuse_status(count_response.status().as_u16(), "count check")?;
         if !count_response.status().is_success() {
@@ -357,7 +357,7 @@ impl RtMolitExportClient {
         }
         rate.acquire().await;
         let sent = csv_request.send().await;
-        rate.record(&sent);
+        record_response(rate, &sent);
         let csv_response = sent.context("failed to download rt.molit.go.kr CSV export")?;
         refuse_status(csv_response.status().as_u16(), "CSV download")?;
         if !csv_response.status().is_success() {

@@ -32,15 +32,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-use outbound_http_infrastructure::{
-    execute_retryable, AttemptError, OutboundHttpError, ProviderRate, ResilienceAudit, ResilienceCtx,
-    ResiliencePolicy,
-};
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use collection_application::{
     plan_rt_molit_real_transaction_export_content_addressed, RtMolitExportScope,
     RtMolitRealTransactionExportPlanInput, RtMolitRealTransactionExportRequest,
+};
+use outbound_http_infrastructure::{
+    execute_retryable, AttemptError, OutboundHttpError, ProviderRate, ResilienceAudit,
+    ResilienceCtx, ResiliencePolicy,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
@@ -543,7 +543,9 @@ async fn fetch_with_retry(
     let last = std::sync::Mutex::new(None::<anyhow::Error>);
     let keep = |error: anyhow::Error| {
         let message = format!("{error:#}");
-        *last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
+        *last
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
         message
     };
     let fetched = execute_retryable(&ctx, || async {

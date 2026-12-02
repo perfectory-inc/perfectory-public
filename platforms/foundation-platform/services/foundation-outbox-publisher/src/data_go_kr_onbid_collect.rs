@@ -33,8 +33,9 @@ use chrono::{DateTime, NaiveDate, Utc};
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 use outbound_http_infrastructure::{
-    classify_response, execute_paced, AttemptError, OutboundHttpError, ProviderRate, QuotaFields,
-    RateEvidence, ResilienceAudit, ResilienceCtx, RetryDecision, SlowDown, DATA_GO_KR,
+    classify_response, execute_paced, quota_fields, slow_down_of_transport, AttemptError,
+    OutboundHttpError, ProviderRate, RateEvidence, ResilienceAudit, ResilienceCtx, RetryDecision,
+    SlowDown, DATA_GO_KR,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
@@ -468,9 +469,7 @@ pub(crate) fn gateway_throttle(
     if is_quota_answer(status, quota_remaining, body) {
         return None;
     }
-    reqwest::StatusCode::from_u16(status)
-        .ok()
-        .and_then(SlowDown::of_status)
+    SlowDown::of_status_code(status)
 }
 
 /// Reads a response, refusing anything that is neither rows, an empty answer nor the quota answer.
@@ -665,7 +664,7 @@ pub(crate) enum Sent {
 /// A transport failure as one attempt's outcome: a timeout or a lost connection slows the API down
 /// (root ADR-0629); anything else ends the request. The URL holds the key, so it is never printed.
 fn transport_failure(label: &str, error: reqwest::Error) -> AttemptError {
-    let slow_down = SlowDown::of_transport(&error);
+    let slow_down = slow_down_of_transport(&error);
     let message = format!("{label} request failed: {}", error.without_url());
     match slow_down {
         Some(slow_down) => AttemptError::Throttled {
@@ -714,12 +713,12 @@ pub(crate) async fn call_gateway(
             .map_err(|error| transport_failure(label, error))?;
         let status = response.status();
         let headers = response.headers().clone();
-        rate.observe(&headers);
+        rate.observe(quota_fields(&headers));
         let body = response
             .text()
             .await
             .map_err(|error| transport_failure(label, error))?;
-        let remaining = QuotaFields::of(&headers).and_then(|quota| quota.remaining);
+        let remaining = quota_fields(&headers).and_then(|quota| quota.remaining);
         if let Some(slow_down) = gateway_throttle(status.as_u16(), remaining, &body) {
             let retry_after = match classify_response(status, &headers) {
                 RetryDecision::Retryable { retry_after } => retry_after,

@@ -21,6 +21,6 @@ pub mod recrawl;
 
 pub use answer::{classify, Answer, BlockSignals, Blocked, Failed};
 pub use change::{fingerprint, Fingerprint};
-pub use pace::{Pace, PaceRule};
+pub use pace::PaceRule;
 pub use pnu::{assemble, PnuAssembly, PnuUnresolved};
 pub use recrawl::{due, CaseView, RecrawlRule};

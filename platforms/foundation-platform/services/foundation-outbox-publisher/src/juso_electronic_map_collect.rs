@@ -51,8 +51,8 @@ use crate::bronze_object_storage::{
     live_write_target_preflight, BronzeObjectStorageWriter,
 };
 use crate::juso_electronic_map_base::{self as base_load, BaseContract};
-use outbound_http_infrastructure::{ProviderRate, SlowDown};
 use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
+use outbound_http_infrastructure::{slow_down_in_chain, ProviderRate};
 
 /// `infra/lakehouse/contracts/juso-electronic-map.contract.json`, as compiled in.
 pub(crate) const CONTRACT_JSON: &str =
@@ -937,7 +937,7 @@ async fn collect_code(
                     request_code,
                     window,
                 ),
-                |error: &anyhow::Error| SlowDown::of_error_chain(error.chain()),
+                |error: &anyhow::Error| slow_down_in_chain(error.chain()),
             )
             .await?;
         *bytes += answer.bytes;

@@ -52,7 +52,10 @@ fn every_source_of_the_lane_contract_parses_into_its_client() -> anyhow::Result<
     assert!(raw.get("request_spacing_ms").is_none());
     for source in [Source::Factoryon, Source::Ilis, Source::Kicox, Source::Lh] {
         assert!(
-            contract.source_json(source)?.get("request_spacing_ms").is_none(),
+            contract
+                .source_json(source)?
+                .get("request_spacing_ms")
+                .is_none(),
             "{source:?} names a spacing"
         );
     }

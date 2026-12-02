@@ -11,8 +11,8 @@ use foundation_shared_kernel::ids::SourceCatalogId;
 use uuid::Uuid;
 
 use super::{
-    persist, plan, request_form, source_contract, CollectConfig, Fetched,
-    DATASET_SLUG, OPERATION, PREFIX, PROBE_FILE_ID, TABLE_FILE_ID,
+    persist, plan, request_form, source_contract, CollectConfig, Fetched, DATASET_SLUG, OPERATION,
+    PREFIX, PROBE_FILE_ID, TABLE_FILE_ID,
 };
 
 fn at() -> chrono::DateTime<chrono::Utc> {

@@ -114,9 +114,7 @@ async fn a_notice_stores_every_attachment_once_and_annotates_its_line() -> anyho
         base_uri: server.uri(),
         user_agent: "test".to_owned(),
     })?;
-    let asker = Asker {
-        client: &client,
-    };
+    let asker = Asker { client: &client };
     let root = tempfile::tempdir()?;
     let storage = FileObjectStorage::new(root.path())?;
     let prefix = attachment_prefix(&contract.attachments)?;
@@ -215,9 +213,7 @@ async fn a_failed_download_leaves_the_notice_owed() -> anyhow::Result<()> {
         base_uri: server.uri(),
         user_agent: "test".to_owned(),
     })?;
-    let asker = Asker {
-        client: &client,
-    };
+    let asker = Asker { client: &client };
     let prefix = attachment_prefix(&contract.attachments)?;
     let mut report = AttachmentReport::default();
     let (outcome, line) =

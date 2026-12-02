@@ -30,7 +30,6 @@ use std::{
     time::Duration,
 };
 
-use outbound_http_infrastructure::{ProviderRate, SlowDown};
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Timelike, Utc};
 use collection_application::{
@@ -46,6 +45,7 @@ use foundation_outbox::object_storage::ObjectStorageStreamingService;
 use foundation_outbox::ObjectStorageService;
 use foundation_shared_kernel::ids::{IngestionRunId, SourceCatalogId};
 use foundation_shared_kernel::ObjectKeyPrefix;
+use outbound_http_infrastructure::{slow_down_in_chain, ProviderRate, SlowDown};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest, Sha256};
@@ -634,7 +634,7 @@ fn slow_down_of(error: &anyhow::Error) -> Option<SlowDown> {
     if is_blocked(error) {
         return None;
     }
-    SlowDown::of_error_chain(error.chain())
+    slow_down_in_chain(error.chain())
 }
 
 /// Reads one notice: its detail, then each attachment, annotated in the line's `attachments`

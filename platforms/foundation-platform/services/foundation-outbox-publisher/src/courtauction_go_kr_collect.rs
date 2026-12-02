@@ -39,7 +39,7 @@ use collection_application::{
     ask, AskCounts, AskRules, AskTally, Asked, CourtAuctionSessions, PaceGate, SessionRecord,
     SiteMethod, SiteRequest,
 };
-use collection_domain::court_auction::{BlockSignals, Pace, PaceRule, RecrawlRule};
+use collection_domain::court_auction::{BlockSignals, PaceRule, RecrawlRule};
 use collection_domain::{source_slug, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat};
 use collection_infrastructure::{
     BrowserSessionConfig, BrowserSessionPool, PgBronzeIngestUnitOfWork,
@@ -320,20 +320,24 @@ impl<'a> Asking<'a> {
         sessions: &'a dyn CourtAuctionSessions,
         deadline: Instant,
         switches: PathBuf,
-    ) -> Self {
-        Self {
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
             sessions,
             gates: contract
                 .collection
                 .pace
                 .iter()
-                .map(|(group, rule)| (group.clone(), PaceGate::new(Pace::new(rule.clone()))))
-                .collect(),
+                .map(|(group, rule)| {
+                    PaceGate::new(group, rule)
+                        .map(|gate| (group.clone(), gate))
+                        .map_err(anyhow::Error::msg)
+                })
+                .collect::<anyhow::Result<_>>()?,
             rules: ask_rules(contract),
             tally: AskTally::default(),
             deadline,
             switches,
-        }
+        })
     }
 }
 
@@ -790,6 +794,7 @@ async fn run_reports(
         prefix: detail::photo_prefix_of(&item.object_prefix_from)?,
         storage,
         captchas_in_a_row: std::sync::atomic::AtomicU32::new(0),
+        rate: outbound_http_infrastructure::ProviderRate::new("ca.kapanet.or.kr"),
     };
     let (result, stop) = reports::collect_reports(&on, asking, deadline, &wanted, Utc::now).await?;
     let mut report = json!(result);
@@ -872,7 +877,7 @@ pub async fn run() -> anyhow::Result<()> {
     let pool = session_pool(&contract, &config.base_uri)?;
     let deadline =
         Instant::now() + Duration::from_secs(contract.collection.session.run_time_budget_seconds);
-    let asking = Asking::new(&contract, &pool, deadline, switches);
+    let asking = Asking::new(&contract, &pool, deadline, switches)?;
     let uow;
     let storage;
     // Fetched files (appraisal reports, sale specifications) are sent from disk through this port.

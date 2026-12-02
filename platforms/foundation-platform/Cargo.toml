@@ -20,6 +20,7 @@ members = [
     "crates/catalog/catalog-application",
     "crates/catalog/catalog-infrastructure",
     "crates/technical/outbound-http-infrastructure",
+    "crates/technical/foundation-provider-pace",
     "crates/technical/foundation-shapefile",
     "crates/technical/foundation-media-renditions",
     "crates/technical/foundation-disposable-database",
@@ -102,6 +103,9 @@ duckdb = { version = "=1.20000.1", default-features = false }
 # no reference is fetched over HTTP or from files, and no IDNA formats (the registry admits none).
 jsonschema = { version = "=0.62.0", default-features = false }
 futures-util = "0.3"
+# Netflix-style AIMD for a provider's requests in flight (root ADR-0629, foundation-provider-pace).
+# Only the controller: no tower layers, no metrics.
+tower-resilience-core = { version = "0.14.0", default-features = false }
 bytes = "1"
 http-body = "1"
 thiserror = "1"
@@ -217,6 +221,7 @@ catalog-domain          = { path = "crates/catalog/catalog-domain" }
 catalog-application             = { path = "crates/catalog/catalog-application" }
 catalog-infrastructure           = { path = "crates/catalog/catalog-infrastructure" }
 outbound-http-infrastructure = { path = "crates/technical/outbound-http-infrastructure" }
+foundation-provider-pace = { path = "crates/technical/foundation-provider-pace" }
 foundation-publisher-silver = { path = "crates/publisher/foundation-publisher-silver" }
 foundation-shapefile = { path = "crates/technical/foundation-shapefile" }
 foundation-media-renditions = { path = "crates/technical/foundation-media-renditions" }

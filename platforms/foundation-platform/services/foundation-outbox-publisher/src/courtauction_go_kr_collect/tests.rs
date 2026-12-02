@@ -109,16 +109,16 @@ fn asking<'a>(
     contract: &SourceContract,
     sessions: &'a dyn CourtAuctionSessions,
     budget: Duration,
-) -> Asking<'a> {
+) -> anyhow::Result<Asking<'a>> {
     let mut asking = Asking::new(
         contract,
         sessions,
         Instant::now() + budget,
         PathBuf::from("/nonexistent-switches"),
-    );
+    )?;
     asking.rules.block_waits = vec![Duration::from_millis(1)];
     asking.rules.failure_wait = Duration::from_millis(1);
-    asking
+    Ok(asking)
 }
 
 fn conditions(contract: &SourceContract) -> usize {
@@ -165,7 +165,7 @@ async fn a_run_reads_every_condition_to_its_last_page_on_browser_sessions() -> a
     let contract = source_contract()?;
     let server = site(&contract, 3, 0).await;
     let pool = session_pool(&contract, &server.uri())?;
-    let asking = asking(&contract, &pool, Duration::from_secs(60));
+    let asking = asking(&contract, &pool, Duration::from_secs(60))?;
     let (results, stop) = collect(&contract, &asking, night).await?;
     assert_eq!(stop, None);
     assert!(results
@@ -208,7 +208,7 @@ async fn ipcheck_false_renews_the_session_and_the_run_still_completes() -> anyho
     let blocks = 7;
     let server = site(&contract, 2, blocks).await;
     let pool = session_pool(&contract, &server.uri())?;
-    let asking = asking(&contract, &pool, Duration::from_secs(60));
+    let asking = asking(&contract, &pool, Duration::from_secs(60))?;
     let (results, stop) = collect(&contract, &asking, night).await?;
     assert_eq!(stop, None);
     assert!(results.values().all(|result| result.complete));
@@ -237,7 +237,7 @@ async fn the_time_budget_ends_the_run_incomplete_not_refused() -> anyhow::Result
     let contract = source_contract()?;
     let server = site(&contract, 2, usize::MAX).await;
     let pool = session_pool(&contract, &server.uri())?;
-    let asking = asking(&contract, &pool, Duration::from_millis(200));
+    let asking = asking(&contract, &pool, Duration::from_millis(200))?;
     let (results, stop) = collect(&contract, &asking, night).await?;
     assert_eq!(stop, Some(Stop::TimeBudget));
     assert!(!results["item_search"].complete);
@@ -261,7 +261,7 @@ async fn a_page_that_keeps_failing_is_recorded_and_leaves_the_pass_incomplete() 
         .mount(&server)
         .await;
     let pool = session_pool(&contract, &server.uri())?;
-    let asking = asking(&contract, &pool, Duration::from_secs(60));
+    let asking = asking(&contract, &pool, Duration::from_secs(60))?;
     let (results, stop) = collect(&contract, &asking, night).await?;
     assert_eq!(stop, None);
     let item = &results["item_search"];
@@ -314,7 +314,7 @@ async fn every_item_search_page_of_a_run_asks_the_same_date_range() -> anyhow::R
     let pool = session_pool(&contract, &server.uri())?;
     collect(
         &contract,
-        &asking(&contract, &pool, Duration::from_secs(60)),
+        &asking(&contract, &pool, Duration::from_secs(60))?,
         night,
     )
     .await?;
@@ -467,7 +467,7 @@ async fn the_details_ride_the_same_pool_a_block_renews_and_photos_become_hashes(
     let contract = source_contract()?;
     let server = detail_site(&contract, 1).await;
     let pool = session_pool(&contract, &server.uri())?;
-    let asking = asking(&contract, &pool, Duration::from_secs(60));
+    let asking = asking(&contract, &pool, Duration::from_secs(60))?;
     let store = super::detail::PhotoStore {
         prefix: super::detail::photo_prefix(&contract.item_detail)?,
         storage: None,

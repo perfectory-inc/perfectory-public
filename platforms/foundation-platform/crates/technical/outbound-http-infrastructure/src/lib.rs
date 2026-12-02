@@ -1,12 +1,18 @@
 //! Provider-neutral outbound HTTP resilience infrastructure.
 
 mod error;
-pub mod provider_rate;
+mod rate_signals;
 mod request_circuit_breaker;
 mod request_resilience;
 
 pub use error::{OutboundFailureClass, OutboundHttpError};
-pub use provider_rate::{ProviderRate, QuotaFields, RateEvidence, SlowDown, SlowDownRecord};
+pub use foundation_provider_pace::{
+    Backoff, InFlight, InFlightPermit, InFlightRule, ProviderRate, QuotaFields, RateEvidence,
+    SlowDown, SlowDownRecord,
+};
+pub use rate_signals::{
+    quota_fields, record_response, slow_down_in_chain, slow_down_of_status, slow_down_of_transport,
+};
 pub use request_circuit_breaker::{RequestCircuitBreaker, RequestCircuitBreakerPolicy};
 pub use request_resilience::{
     classify_response, classify_status, execute_paced, execute_retryable, execute_single,

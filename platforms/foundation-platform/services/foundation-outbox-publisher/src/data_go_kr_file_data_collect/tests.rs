@@ -1,4 +1,3 @@
-
 use serde_json::json;
 use uuid::Uuid;
 use wiremock::matchers::{method, path, query_param};
@@ -26,7 +25,6 @@ fn zip_bytes() -> Vec<u8> {
     bytes.extend_from_slice(b"synthetic");
     bytes
 }
-
 
 fn file<'c>(contract: &'c SourceContract, slug: &str) -> anyhow::Result<&'c ContractFile> {
     Ok(selected(contract, slug)?[0])

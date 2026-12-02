@@ -64,8 +64,8 @@ use crate::bronze_object_storage::{
     live_write_bronze_object_storage_from_env, live_write_target_preflight,
     BronzeObjectStorageWriter,
 };
-use outbound_http_infrastructure::{ProviderRate, SlowDown};
 use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
+use outbound_http_infrastructure::{slow_down_of_transport, ProviderRate};
 
 /// Catalog-native provider label. `provider_id` derives `codegokr` from it (root ADR-0032).
 const PROVIDER: &str = "code.go.kr";
@@ -296,7 +296,7 @@ impl<'a> Session<'a> {
             .rate
             .ask(
                 http.get(format!("{}{warmup}", config.base_uri)).send(),
-                SlowDown::of_transport,
+                slow_down_of_transport,
             )
             .await
             .with_context(|| format!("failed to open {warmup}"))?;
@@ -341,7 +341,7 @@ impl<'a> Session<'a> {
         let response = self
             .config
             .rate
-            .ask(request.send(), SlowDown::of_transport)
+            .ask(request.send(), slow_down_of_transport)
             .await
             .with_context(|| format!("failed to POST {}", table.path))?;
         ensure!(

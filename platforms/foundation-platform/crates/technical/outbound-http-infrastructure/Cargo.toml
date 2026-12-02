@@ -11,8 +11,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+foundation-provider-pace = { workspace = true }
 reqwest = { workspace = true }
-serde = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["time"] }
 tracing = { workspace = true }
