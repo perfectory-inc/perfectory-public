@@ -766,10 +766,7 @@ pub async fn run() -> anyhow::Result<()> {
     });
     println!("bronze-epoch-summary-json {summary}");
     let changed = copied + updated + deleted > 0 || reported;
-    println!(
-        "foundation-job-outcome {}",
-        if changed { "changed" } else { "unchanged" }
-    );
+    foundation_publisher_core::pipes::outcome(if changed { "changed" } else { "unchanged" }, None);
     ledger.close().await;
     Ok(())
 }

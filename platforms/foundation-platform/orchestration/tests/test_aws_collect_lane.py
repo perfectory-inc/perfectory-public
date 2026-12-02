@@ -10,14 +10,19 @@ With the vendor, Secrets Manager, R2 and the publisher replaced:
 - the state goes back as a new object after every run that started its command, a failed one too, and never
   over an earlier key;
 - the vendor inert or a source key not placed is NotReady and nothing is asked;
-- the outcome is the command's last outcome line, as on the host.
+- the outcome is what the command reported, and a command that reported none counts as `changed`, as on the host.
+
+The command is launched as definitions.py's Dagster Pipes launcher would (test_dagster_aws_collectors.py runs that one
+with Dagster): its output is the log, and its report is its last `fake-report` line here.
 """
 
 import base64
 import io
 import json
+import os
 import pathlib
 import shlex
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -107,6 +112,25 @@ def secrets_for(*placed):
     return Secrets(values)
 
 
+REPORT = "fake-report "
+
+
+def launch_into(log):
+    """Stands in for definitions.py's launcher: runs the command, logs its output, and returns the Report of its last
+    `fake-report <json>` line (collect_lane.Report's fields), or a failure when it exits non-zero."""
+    def launch(argv, env):
+        done = subprocess.run(argv, env={**os.environ, **env}, capture_output=True, text=True, check=False)
+        lines = done.stdout.splitlines()
+        for line in lines:
+            log(line)
+        if done.returncode:
+            return collect_lane.Report(failed=f"exited {done.returncode}")
+        reported = [json.loads(line[len(REPORT):]) for line in lines if line.startswith(REPORT)]
+        return collect_lane.Report(**(reported[-1] if reported else {}))
+
+    return launch
+
+
 FAKE = """
 import json, os, pathlib, sys
 prefix = os.environ["FAKE_PREFIX"]
@@ -114,7 +138,7 @@ state = pathlib.Path(os.environ[prefix + "_STATE_DIR"])
 seen = (state / "state.json").read_text() if (state / "state.json").exists() else ""
 (state / "state.json").write_text(json.dumps({"seen": seen, "run": os.environ.get("FAKE_WORD")}))
 print("asked the source")
-print("foundation-job-outcome " + os.environ["FAKE_WORD"])
+print("fake-report " + json.dumps({"outcome": os.environ["FAKE_WORD"] or None}))
 sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 """
 
@@ -132,7 +156,6 @@ class Run(unittest.TestCase):
         self.scratch.cleanup()
 
     def collect(self, store, word="unchanged", exit_code=0, vendor=None, secrets=None, lane=None, store_factory=None):
-        import os
         lane = lane or self.LANE
         env = {"FAKE_PREFIX": LANES[lane]["env_prefix"], "FAKE_WORD": word, "FAKE_EXIT": str(exit_code)}
         old = {key: os.environ.get(key) for key in env}
@@ -140,7 +163,8 @@ class Run(unittest.TestCase):
         lines = []
         try:
             return collect_lane.collect(lane, "run-1", secrets or secrets_for(*LANES[lane]["secrets"]),
-                                        vendor or Vendor(), lines.append, program=[sys.executable, str(self.fake)],
+                                        vendor or Vendor(), lines.append, launch_into(lines.append),
+                                        program=[sys.executable, str(self.fake)],
                                         store_factory=store_factory or (lambda credentials: store)), lines
         finally:
             for key, value in old.items():
@@ -222,11 +246,22 @@ class Run(unittest.TestCase):
             self.collect(store, word="failed", exit_code=1)
         self.assertEqual(len(store.puts), 1)
 
-    def test_the_outcome_is_the_last_outcome_line(self):
+    def test_the_outcome_is_what_the_command_reported_and_none_counts_as_changed(self):
+        def store():
+            return Store({f"{self.prefix}aws/20261127T000000Z-r0.tar.gz": tarball({"state.json": b"aws"})})
+
+        result, _ = self.collect(store(), word="unchanged")
+        self.assertEqual(result["outcome"], "unchanged")
+        self.assertEqual(result["report"].outcome, "unchanged")
+        result, _ = self.collect(store(), word="")
+        self.assertEqual(result["outcome"], "changed", "a command that reported no outcome counts as changed, as on the host")
+
+    def test_a_word_no_lane_takes_fails_the_run_with_what_was_reported(self):
         store = Store({f"{self.prefix}aws/20261127T000000Z-r0.tar.gz": tarball({"state.json": b"aws"})})
-        result, _ = self.collect(store, word="changed")
-        self.assertEqual(result["outcome"], "changed")
-        self.assertEqual(collect_lane.outcome(["x"]), "changed", "no outcome line counts as changed, as on the host")
+        with self.assertRaises(collect_lane.RunFailed) as raised:
+            self.collect(store, word="failed")
+        self.assertEqual(raised.exception.report.outcome, "failed")
+        self.assertEqual(len(store.puts), 1)
 
     def test_inert_vendor_or_an_unplaced_key_asks_nothing(self):
         store = Store({f"{self.prefix}host/20261127T000000Z.tar.gz": tarball({"state.json": b"host"})})
@@ -252,9 +287,9 @@ CLIENT = {"client_id": "c", "client_secret": "s", "token_uri": "https://issuer/o
           "warehouse": "foundation-platform-lakehouse-prod"}
 
 NOT_READY = """
-import os
-print("foundation-job-not-ready silver.t holds no snapshot yet: its load's first commit comes first")
-print("foundation-job-outcome waiting")
+import json
+waits = "silver.t holds no snapshot yet: its load's first commit comes first"
+print("fake-report " + json.dumps({"waiting": waits, "outcome": "waiting"}))
 """
 
 
@@ -301,13 +336,13 @@ class ATableStateLane(unittest.TestCase):
             collect_lane.catalog_client = lambda client, job_id, *rest: {}
             try:
                 with self.assertRaises(collect_lane.NotReady) as raised:
-                    collect_lane.collect(SALE, "run-1", secrets_for(), Vendor(), [].append,
+                    collect_lane.collect(SALE, "run-1", secrets_for(), Vendor(), [].append, launch_into([].append),
                                          program=[sys.executable, str(fake)], store_factory=lambda credentials: store)
             finally:
                 collect_lane.catalog_client = old
             self.assertIn("silver.t holds no snapshot yet", str(raised.exception))
+            self.assertEqual(raised.exception.report.outcome, "waiting", "the command's report goes with it")
             self.assertEqual(store.puts, [], "no state object is read or written for a table-state lane")
-        self.assertIsNone(collect_lane.not_ready(["foundation-job-outcome changed"]))
 
 
 VWORLD = "vworld_parcel_edition"
@@ -330,7 +365,7 @@ import os
 assert os.environ["FOUNDATION_PLATFORM_VWORLD_USERNAME"] == "synthetic-user", "username"
 assert os.environ["FOUNDATION_PLATFORM_VWORLD_PASSWORD"] == 'p@ss "word" {}', "password"
 assert "VWORLD_LOGIN" not in os.environ, "the slot's name is not an environment variable"
-print("foundation-job-outcome unchanged")
+print("fake-report " + '{"outcome": "unchanged"}')
 """
 
 
@@ -344,7 +379,8 @@ class ALedgerStateLane(unittest.TestCase):
             store = Store()
             lines = []
             result = collect_lane.collect(VWORLD, "run-1", vworld_secrets(login(LOGIN_FIELDS)), Vendor(), lines.append,
-                                          program=[sys.executable, str(fake)], store_factory=lambda credentials: store)
+                                          launch_into(lines.append), program=[sys.executable, str(fake)],
+                                          store_factory=lambda credentials: store)
         self.assertEqual(result["outcome"], "unchanged", lines)
         self.assertEqual((result["state_read"], result["state_written"]), (None, None))
         self.assertEqual(store.puts, [], "the lane starts from the ledger and its accepted editions, never a state object")

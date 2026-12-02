@@ -66,12 +66,13 @@ impl TableChecks {
 
     /// The Pipes `report_asset_check` lines of the table's three checks.
     pub(crate) fn pipes_lines(&self, table: &str) -> Vec<Value> {
-        let asset = crate::pipes::asset_key(table);
+        let asset = foundation_publisher_core::pipes::asset_key(table);
         let line = |check: &str, passed: bool, detail: Value| {
-            crate::pipes::asset_check(
+            foundation_publisher_core::pipes::asset_check(
                 &asset,
                 check,
                 passed,
+                foundation_publisher_core::pipes::Severity::Error,
                 [
                     ("objects".to_owned(), json!(self.objects)),
                     ("rows".to_owned(), json!(self.rows)),

@@ -215,13 +215,13 @@ pub async fn run() -> anyhow::Result<()> {
         "ladders": ladders,
     });
     println!("media-ladder-backlog-summary-json {summary}");
-    println!(
-        "foundation-job-outcome {}",
+    foundation_publisher_core::pipes::outcome(
         if ladders.written > 0 {
             "changed"
         } else {
             "unchanged"
-        }
+        },
+        None,
     );
     Ok(())
 }

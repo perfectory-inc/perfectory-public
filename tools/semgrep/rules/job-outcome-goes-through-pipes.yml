@@ -1,0 +1,25 @@
+# A publisher command reports its outcome and its not-ready only through the shared Pipes reporter
+# (`foundation_publisher_core::pipes::outcome` and `::not_ready`). They print the host's plain line
+# (`foundation-job-outcome <word>`, `foundation-job-not-ready <what>`, which the host's readers take
+# until the host retires) and, under Dagster's `PipesSubprocessClient` on AWS, report the lane's
+# checks and its materialization with the run's summary (root ADR-0616 §2-1, §6).
+#
+# Prevents: a command whose result Dagster cannot see. On AWS the lane read these lines from a
+# hand-written subprocess loop (collect_lane.py, until W119c); a command that prints its own line
+# is invisible to the Pipes session, and its run then reads as one that reported nothing.
+rules:
+  - id: job-outcome-goes-through-pipes
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This prints a job outcome or not-ready line by hand. Report it with
+      foundation_publisher_core::pipes::outcome(word, summary) or ::not_ready(what), which print the
+      host's line and report it to Dagster Pipes (root ADR-0616 §2-1).
+    paths:
+      include:
+        - /platforms/foundation-platform/**/*.rs
+        - /tools/semgrep/rules/job-outcome-goes-through-pipes.rs
+      exclude:
+        # The reporter itself.
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/pipes.rs
+    pattern-regex: (?:println|print|eprintln|writeln|format)!\([^;]*"foundation-job-(?:outcome|not-ready)

@@ -267,13 +267,13 @@ pub async fn export() -> anyhow::Result<()> {
         }
     }
     pool.close().await;
-    println!(
-        "foundation-job-outcome {}",
+    foundation_publisher_core::pipes::outcome(
         if written.is_empty() {
             "unchanged"
         } else {
             "changed"
-        }
+        },
+        None,
     );
     Ok(())
 }

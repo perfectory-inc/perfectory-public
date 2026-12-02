@@ -85,7 +85,6 @@ mod industrial_complex_notice_collect;
 mod industrial_land_sale_notice_collect;
 mod lakehouse_object_listing;
 mod onbid_silver_load;
-mod pipes;
 mod silver_load_lane;
 mod silver_load_objects;
 mod vworld_parcel_edition_collect;

@@ -17,13 +17,16 @@ this module; nothing here names a lane. For a run:
    foundation runtime role on RDS (the Bronze ledger, root ADR-0616 A1b).
 4. Its state, one R2 object per run (contract collect.state_reason): the newest <state>/<lane>/aws/ object, or with
    none the newest <state>/<lane>/host/ object the host copy wrote. With neither it asks its source nothing.
-5. The publisher's command, one subprocess in the run's temporary directory; its lines are the step's log; its
-   last `foundation-job-outcome` line decides as on the host (job_specs.job_outcome). Then the state goes back as a
-   new object, also when the command failed: what it asked and counted is spent either way.
+5. The publisher's command, one subprocess in the run's temporary directory, launched by Dagster Pipes
+   (definitions.py: PipesSubprocessClient, W119c): its output goes to the run's log stream, and it reports its
+   outcome, what it waits for and its run summary as Pipes messages (foundation_publisher_core::pipes), which decide
+   as the host's outcome line does (job_specs.job_outcome). Then the state goes back as a new object, also when the
+   command failed or the run was stopped (the client forwards the stop to the command, which ends, before this
+   module's own stop): what it asked and counted is spent either way.
 
 A lane that is not ready (vendor inert, a source key not placed, no state to start from, its catalog client not
-placed, or a command that says `foundation-job-not-ready`) asks nothing and says which; definitions.py turns that
-into a failing readiness check (ADR-0623 §4). This module is plain Python.
+placed, or a command that reports itself not ready) asks nothing and says which; definitions.py turns that into a
+failing readiness check (ADR-0623 §4). This module is plain Python: the launcher, Dagster's, is handed in.
 
 A lane that states `state: ledger` keeps no state object either: what it has done is in the Bronze ledger and the
 objects it wrote (the V-World parcel edition lane: the editions it accepted under the source contract's
@@ -63,6 +66,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import typing
 import urllib.parse
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -79,7 +83,6 @@ QUALITY = PLATFORM_ROOT / "scripts" / "ops" / "data-quality-check.py"
 QUALITY_MODULE = "foundation_data_quality_check"
 CONTRACTS = PLATFORM_ROOT / "contracts" / "data"
 PUBLISHER = "foundation-outbox-publisher"
-OUTCOME = "foundation-job-outcome "
 MATERIALIZES = "changed"
 QUIET = ("unchanged", "waiting", "skipped")
 KIND_TAG = "perfectory-platform/kind"
@@ -106,7 +109,6 @@ TABLE_STATE = "table"
 LEDGER_STATE = "ledger"
 NO_STATE_OBJECT = (TABLE_STATE, LEDGER_STATE)
 # A command that asked nothing because what it needs is not there yet (`foundation-job-not-ready <what>`).
-NOT_READY = "foundation-job-not-ready "
 # The rollout's one-off that moves the host's ledger exports into the AWS ledger; its vendor alias reads them.
 LEDGER_IMPORT = "bronze_ledger_import"
 LEDGER_EXPORTS = "control/evidence/ledger_move/"
@@ -253,18 +255,37 @@ def state_prefix(platform, job_id):
     return f"{platform['collect']['state_prefix']}{job_id}/"
 
 
+class Report(typing.NamedTuple):
+    """What a launched command reported (definitions.py reads it from its Dagster Pipes messages): its outcome word
+    (None when it reported none), what it waits for (None when it is ready), how it failed (None when it exited 0),
+    and the launcher's own record of the run, which this module only hands back."""
+    outcome: str | None = None
+    waiting: str | None = None
+    failed: str | None = None
+    record: object = None
+
+
 class RunFailed(Exception):
-    """The vendor refused, or the command exited non-zero or said `failed`; the message holds no value."""
+    """The vendor refused, or the command failed or reported a word no lane takes; the message holds no value. It
+    carries the command's report when the command ran."""
+
+    def __init__(self, message, report=None):
+        super().__init__(message)
+        self.report = report
 
 
 class NotReady(Exception):
-    """The lane asked its source nothing: what it waits for (a slot's name or the state), never a value. `ran` says the
-    command ran and reported it (definitions.py then materializes at the unchanged data version, root ADR-0616 §6
-    2026-12-02 addendum); before its command a lane asked nothing at all."""
+    """The lane asked its source nothing: what it waits for (a slot's name or the state), never a value. It carries
+    the command's report when the command ran and said so (`ran`: definitions.py then materializes at the unchanged
+    data version, root ADR-0616 §6 2026-12-02 addendum); before its command a lane asked nothing at all."""
 
-    def __init__(self, what, ran=False):
+    def __init__(self, what, report=None):
         super().__init__(what)
-        self.ran = ran
+        self.report = report
+
+    @property
+    def ran(self):
+        return self.report is not None
 
 
 def vended(client, function, job_id, run_id):
@@ -505,38 +526,19 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
     return env
 
 
-def not_ready(lines):
-    """What the command waits for, from its last `foundation-job-not-ready` line; None when it said none."""
-    for line in reversed(lines):
-        if line.startswith(NOT_READY):
-            return line[len(NOT_READY):].strip() or "an input the command does not name"
-    return None
-
-
-def outcome(lines):
-    """The word of the last outcome line; none counts as `changed`, as job_specs.job_outcome reads it."""
-    for line in reversed(lines):
-        if line.startswith(OUTCOME):
-            return line[len(OUTCOME):].split(" ", 1)[0]
-    return MATERIALIZES
-
-
-def run(lane, env, log, program=None):
-    """Runs the lane's command; returns (exit status, lines)."""
+def command(lane, program=None):
+    """The argv of the lane's command."""
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
-    argv = [*program, lane["command"]] if isinstance(program, (list, tuple)) else [program, lane["command"]]
-    lines = []
-    with subprocess.Popen(argv, env={**os.environ, **env}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                          encoding="utf-8", errors="replace") as process:
-        for line in process.stdout:
-            lines.append(line.rstrip("\n"))
-            log(lines[-1])
-    return process.returncode, lines
+    return [*program, lane["command"]] if isinstance(program, (list, tuple)) else [program, lane["command"]]
 
 
-def collect(job_id, run_id, secrets_client, lambda_client, log, program=None, store_factory=object_store):
-    """One run of lane `job_id`: {"outcome", "state_read", "state_written", "seconds"}. NotReady when it asked
-    nothing; RunFailed when the vendor refused or the command failed (after its state was saved)."""
+def collect(job_id, run_id, secrets_client, lambda_client, log, launch, program=None, store_factory=object_store):
+    """One run of lane `job_id`: {"outcome", "state_read", "state_written", "seconds", "report"}.
+
+    `launch(argv, env)` runs the command and returns its Report (definitions.py: through Dagster Pipes). A command
+    that reported no outcome counts as `changed`, as job_specs.job_outcome reads the host's. NotReady when it asked
+    nothing; RunFailed when the vendor refused or the command failed (after its state was saved); both carry the
+    command's report when it ran."""
     platform = contract()
     lane = platform["collect"]["lanes"][job_id]
     credentials = vended(lambda_client, vendor_function(platform), job_id, run_id)
@@ -561,7 +563,7 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, program=None, st
             env = {**environment(lane, credentials, url, keys, work, credential_process(job_id, run_id),
                                  credential_process(job_id, run_id, "reader")),
                    ALLOWED_TABLES_ENV: ",".join(job_tables(job_id))}
-            status, lines = run(lane, env, log, program)
+            report = launch(command(lane, program), env)
         finally:
             written = None
             if keeps_state and (digest(work / "state") != before or side == "host"):
@@ -570,13 +572,14 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, program=None, st
                 written = save(fresh, bucket, prefix, run_id, work / "state")
                 log(f"{job_id}: state saved as {written}")
         seconds = round((datetime.datetime.now(datetime.timezone.utc) - started).total_seconds(), 1)
-    waiting = not_ready(lines)
-    if status == 0 and waiting:
-        raise NotReady(waiting, ran=True)
-    word = outcome(lines)
-    if status != 0 or word not in (MATERIALIZES, *QUIET):
-        raise RunFailed(f"{lane['command']} exited {status} ({word}) after {seconds} s: {lines[-1] if lines else ''}")
-    return {"outcome": word, "state_read": read_key, "state_written": written, "seconds": seconds}
+    if report.failed:
+        raise RunFailed(f"{lane['command']} failed after {seconds} s: {report.failed}", report)
+    if report.waiting:
+        raise NotReady(report.waiting, report)
+    word = report.outcome or MATERIALIZES
+    if word not in (MATERIALIZES, *QUIET):
+        raise RunFailed(f"{lane['command']} reported {word} after {seconds} s", report)
+    return {"outcome": word, "state_read": read_key, "state_written": written, "seconds": seconds, "report": report}
 
 
 def quality():

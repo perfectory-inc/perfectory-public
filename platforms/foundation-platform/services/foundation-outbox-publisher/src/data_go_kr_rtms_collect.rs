@@ -698,13 +698,13 @@ pub async fn run() -> anyhow::Result<()> {
         }),
     )?;
     println!("data-go-kr-rtms-summary-json {summary}");
-    println!(
-        "foundation-job-outcome {}",
+    foundation_publisher_core::pipes::outcome(
         if objects.iter().any(|object| object.written) {
             "changed"
         } else {
             "unchanged"
-        }
+        },
+        Some(&summary),
     );
     Ok(())
 }

@@ -1392,13 +1392,13 @@ pub async fn run() -> anyhow::Result<()> {
         );
     }
     print_evidence(&phases, &rates);
-    println!(
-        "foundation-job-outcome {}",
+    foundation_publisher_core::pipes::outcome(
         if objects.iter().any(|object| object.written) {
             "changed"
         } else {
             "unchanged"
-        }
+        },
+        Some(&json!({"phases": phases, "rates": rates})),
     );
     Ok(())
 }

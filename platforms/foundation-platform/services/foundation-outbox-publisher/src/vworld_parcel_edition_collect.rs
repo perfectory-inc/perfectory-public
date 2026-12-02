@@ -143,7 +143,7 @@ pub async fn run() -> anyhow::Result<()> {
     )
     .await?;
     println!("{}", outcome.summary_line());
-    println!("foundation-job-outcome {}", outcome.word());
+    foundation_publisher_core::pipes::outcome(outcome.word(), None);
     Ok(())
 }
 
