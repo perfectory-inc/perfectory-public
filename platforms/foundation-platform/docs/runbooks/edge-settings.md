@@ -89,6 +89,10 @@ Worker 배포와 같은 계정 토큰(`cloudflare-deploy` 그룹)이다. 교체�
   다음 틱에 다시 적용한다(`photo_edge`). 확인(읽기만): 저장된 사진 하나의 해시로
   `curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://catalog.perfectory.io/cdn-cgi/image/width=400,fit=scale-down,format=webp/media/display/sha256/<해시>.jpg`
   는 `200 image/webp`, 폭을 `401` 로 바꾸면 `403`(규칙)이다. 값은 계정의 Images 사용량에 보이고, 예산 알림은 대시보드 설정 하나다(ADR-0634).
+- **사진의 형식은 URL 이 정한다**: Cloudflare 는 `format=webp|avif` 를 요청의 `Accept` 가 허락할 때만 그 형식으로 낸다. 앞문의 캐시 키에는
+  `Accept` 가 없으므로 `/cdn-cgi/image/*` 는 고정 `Accept`(계약 `parcel_media.display.formats`, `photos.tf` `photo_accept`)를 단 두 번째
+  원천으로 간다(catalog 문만). 확인(읽기만, 헤더 없이): 앞문 `https://catalog.perfectory.io/cdn-cgi/image/width=400,fit=scale-down,format=webp/media/display/sha256/<해시>.jpg`
+  는 `image/webp`, 같은 URL 의 `format=avif` 는 `image/avif` 다(2026-12-02 이 동작 전에는 둘 다 `image/jpeg`).
 - **압축 확인은 `Accept-Encoding` 을 붙여서**: `curl -s -o /dev/null -D - -H 'Accept-Encoding: br, gzip' https://tiles.perfectory.io/<타일>`
   을 두 번(Miss → Hit), 둘 다 `Content-Encoding: br|gzip` 이어야 한다. 헤더 없이 보낸 `curl` 은 압축을 원하지 않는다는 뜻이라 identity
   로 답하는 것이 옳다(2026-11-09 의 "압축 없음 539,454 B" 오판, ADR-0470 Context).
