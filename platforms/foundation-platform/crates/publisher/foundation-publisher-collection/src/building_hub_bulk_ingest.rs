@@ -93,7 +93,25 @@ pub async fn run() -> anyhow::Result<()> {
 
 /// Runs a collection plan produced by `plan-building-hub-bulk-collection`.
 pub async fn run_collection() -> anyhow::Result<()> {
-    let config = BuildingHubBulkCollectionIngestConfig::from_env()?;
+    run_collection_with(&BuildingHubBulkCollectionIngestConfig::from_env()?)
+        .await
+        .map(|_| ())
+}
+
+/// What one collection run landed: the jobs it ran, those that wrote a new object and those whose
+/// object Bronze already held, and whether it wrote at all.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct CollectionLanded {
+    pub(crate) selected: u64,
+    pub(crate) succeeded: u64,
+    pub(crate) skipped: u64,
+    pub(crate) live_write: bool,
+}
+
+/// [`run_collection`] for `config`; writes its evidence and returns what landed.
+pub(crate) async fn run_collection_with(
+    config: &BuildingHubBulkCollectionIngestConfig,
+) -> anyhow::Result<CollectionLanded> {
     let plan = read_collection_plan(&config.plan_path)?;
     let selected_jobs = select_collection_jobs(&plan.jobs, config.max_jobs)?;
     if selected_jobs.len() == plan.jobs.len() && !config.full_download_confirmed {
@@ -212,7 +230,12 @@ pub async fn run_collection() -> anyhow::Result<()> {
             config.evidence_path.display()
         );
     }
-    Ok(())
+    Ok(CollectionLanded {
+        selected: evidence.selected_job_count,
+        succeeded: evidence.succeeded_job_count,
+        skipped: evidence.skipped_job_count,
+        live_write,
+    })
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -231,9 +254,9 @@ struct BuildingHubBulkIngestConfig {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-struct BuildingHubBulkCollectionIngestConfig {
-    plan_path: PathBuf,
-    evidence_path: PathBuf,
+pub(crate) struct BuildingHubBulkCollectionIngestConfig {
+    pub(crate) plan_path: PathBuf,
+    pub(crate) evidence_path: PathBuf,
     max_jobs: Option<usize>,
     max_in_flight: usize,
     user_agent: String,
@@ -244,7 +267,7 @@ struct BuildingHubBulkCollectionIngestConfig {
 }
 
 impl BuildingHubBulkCollectionIngestConfig {
-    fn from_env() -> anyhow::Result<Self> {
+    pub(crate) fn from_env() -> anyhow::Result<Self> {
         Ok(Self {
             plan_path: optional_env_value(
                 "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_PLAN_PATH",

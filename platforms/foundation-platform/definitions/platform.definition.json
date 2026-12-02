@@ -276,6 +276,10 @@
         {
           "path": "/var/lib/foundation-platform/media-ladder-backlog",
           "mode": "0755"
+        },
+        {
+          "path": "/var/lib/foundation-platform/building-hub-bulk-collect",
+          "mode": "0755"
         }
       ],
       "state_paths_not_created_here": {},

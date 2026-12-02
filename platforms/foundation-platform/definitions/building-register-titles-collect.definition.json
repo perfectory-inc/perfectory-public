@@ -1,0 +1,52 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "building-register-titles-collect",
+  "jobs": [
+    {
+      "id": "building_register_titles_collect",
+      "dagster_group": "collect",
+      "scope": "new-objects",
+      "interruptible": true,
+      "commits": "as_it_goes",
+      "description": "The collection of the HUB building register titles (건축물대장 표제부, endpoint hub-building-building_register_main, Bronze hubgokr__building_register_main) as its own job (W109g root switch PR-A G1(a), coordinator 2026-12-02; scripts/ops/building-hub-bulk-collect.sh, the publisher's collect-building-hub-bulk): the plan of the endpoints whose own_job it is, checked against the provider's whole inventory first, then every listed file Bronze does not hold, content-addressed, then the members of the new ZIPs. The daily source sweep collects the other HUB endpoints. Its AWS lane (config/aws-platform.contract.json collect.lanes, same id) runs beside it in overlap, Bronze only (root ADR-0616 §7); it keeps no state of its own beyond the Bronze ledger (state: ledger).",
+      "systemd_service": "foundation-building-register-titles-collect.service",
+      "systemd_timer": null,
+      "state_paths": [
+        "/var/lib/foundation-platform/building-hub-bulk-collect"
+      ],
+      "schedule": "10 3 * * *",
+      "started_by": "schedule",
+      "stop_grace_minutes": 5,
+      "wait_limit_minutes": 60,
+      "time_limit_minutes": 180,
+      "memory_max": "2G",
+      "memory_measured": "no run of its own yet (split out of the source sweep's HUB step, W109g G1(a)); the sweep, which ran this endpoint beside 56 others, peaked at 1536M (its job's memory_measured_peak); the ingest streams each file to R2, so one endpoint's run holds less, and systemd logs the peak of every run under this cap",
+      "disk_max": "1G",
+      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
+      "per_run_cap": {
+        "unit": "run",
+        "limits": [],
+        "deadline": null,
+        "measured_run_seconds": null,
+        "first_run": {
+          "estimate_seconds": 3600,
+          "estimated_from": "one inventory request and, about once a month, the month's titles files; 3600 s bounds a month's download as the sweep landed it"
+        }
+      },
+      "expected_outcome": {
+        "changes_within_hours": 1104,
+        "basis": "the HUB titles files are released monthly (expected_cadence monthly in the endpoint catalog, 1,080 h) plus one daily turn."
+      },
+      "pool": "default_pool",
+      "retries": 0,
+      "pipeline_graph_edges": [
+        "daily-source-sweep-to-source-building-hub-bulk"
+      ],
+      "enabled": true,
+      "priority_weight": 10,
+      "enabled_since": "2026-12-03T00:00:00Z",
+      "dagster_stage": "dagster"
+    }
+  ]
+}

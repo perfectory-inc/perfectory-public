@@ -1,4 +1,8 @@
-use std::{collections::BTreeSet, env, fs, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env, fs,
+    path::PathBuf,
+};
 
 use anyhow::{bail, Context};
 use chrono::{SecondsFormat, Utc};
@@ -19,9 +23,21 @@ const DEFAULT_TERMS_URL: &str = "https://www.hub.go.kr/portal/opn/lps/idx-lgcpt-
 const DEFAULT_USER_AGENT: &str = "foundation-platform-building-hub-bulk-planner/1.0";
 const BUILDING_HUB_BULK_GROUP: &str = "building_hub_bulk";
 const PROVIDER_INVENTORY_MISSING_LANE: &str = "provider_inventory_missing";
+/// The job a plan is for: an endpoint's `own_job` in the catalog. Unset (the daily sweep), the plan
+/// holds the endpoints that name no own job, so an endpoint with its own job is collected by that
+/// job alone (W109g root switch PR-A G1(a), coordinator 2026-12-02).
+pub(crate) const JOB_ENV: &str = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_JOB";
 
 pub async fn run() -> anyhow::Result<()> {
-    let config = BuildingHubBulkCollectionPlanConfig::from_env();
+    write_plan(&BuildingHubBulkCollectionPlanConfig::from_env())
+        .await
+        .map(|_| ())
+}
+
+/// Asks the provider's inventory, writes the plan for `config`, and returns it.
+pub(crate) async fn write_plan(
+    config: &BuildingHubBulkCollectionPlanConfig,
+) -> anyhow::Result<BuildingHubBulkCollectionPlanReport> {
     let catalog_json = fs::read_to_string(&config.endpoint_catalog_path).with_context(|| {
         format!(
             "failed to read endpoint catalog: {}",
@@ -38,6 +54,7 @@ pub async fn run() -> anyhow::Result<()> {
         &inventory,
         &config.base_uri,
         config.terms_url.as_deref(),
+        config.job.as_deref(),
     )?;
 
     if let Some(parent) = config.output_path.parent() {
@@ -60,7 +77,7 @@ pub async fn run() -> anyhow::Result<()> {
         report = %config.output_path.display(),
         "building hub bulk collection plan ready"
     );
-    Ok(())
+    Ok(report)
 }
 
 fn compile_building_hub_bulk_collection_plan(
@@ -68,16 +85,29 @@ fn compile_building_hub_bulk_collection_plan(
     inventory: &[BuildingHubBulkInventoryItem],
     base_uri: &str,
     terms_url: Option<&str>,
+    job: Option<&str>,
 ) -> anyhow::Result<BuildingHubBulkCollectionPlanReport> {
     let catalog =
         serde_json::from_str::<EndpointCatalog>(catalog_json.trim_start_matches('\u{feff}'))
             .context("failed to parse endpoint catalog")?;
-    let endpoints = catalog
+    let hub = catalog
         .endpoints
         .into_iter()
         .filter(|endpoint| endpoint.group == BUILDING_HUB_BULK_GROUP)
         // Keep provider-inventory gaps visible in the catalog without emitting executable jobs.
         .filter(|endpoint| endpoint.source_acquisition_lane != PROVIDER_INVENTORY_MISSING_LANE)
+        .collect::<Vec<_>>();
+    let own_jobs = hub
+        .iter()
+        .map(|endpoint| (endpoint.endpoint_slug.clone(), endpoint.own_job.clone()))
+        .collect::<BTreeMap<_, _>>();
+    if let Some(job) = job {
+        if !own_jobs.values().any(|own| own.as_deref() == Some(job)) {
+            bail!("no building_hub_bulk endpoint of the catalog names own_job {job}");
+        }
+    }
+    let endpoints = hub
+        .into_iter()
         .map(|endpoint| endpoint.into_plan_endpoint(base_uri, terms_url))
         .collect::<anyhow::Result<Vec<_>>>()?;
     if endpoints.is_empty() {
@@ -93,7 +123,6 @@ fn compile_building_hub_bulk_collection_plan(
         .iter()
         .map(|job| inventory_key(&job.task_group_code, &job.task_code, &job.provider_file_id))
         .collect::<BTreeSet<_>>();
-    let cataloged_job_count = plan.jobs.len() as u64;
     let mut jobs = plan
         .jobs
         .into_iter()
@@ -117,6 +146,16 @@ fn compile_building_hub_bulk_collection_plan(
             item.task_code
         );
     }
+    // Only after every inventory item is known to be covered: the plan for one job keeps that job's
+    // endpoints, the sweep's keeps the endpoints that name no own job. Filtering the endpoints first
+    // would make the other endpoints' inventory items look uncovered.
+    jobs.retain(|planned| {
+        own_jobs
+            .get(&planned.endpoint_slug)
+            .and_then(Option::as_deref)
+            == job
+    });
+    let cataloged_job_count = jobs.len() as u64;
     jobs.sort_by(|left, right| {
         left.source_slug
             .cmp(&right.source_slug)
@@ -129,6 +168,7 @@ fn compile_building_hub_bulk_collection_plan(
         schema_version: REPORT_SCHEMA_VERSION.to_owned(),
         generated_at_utc: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
         status: "ready".to_owned(),
+        own_job: job.map(str::to_owned),
         endpoint_count: endpoints.len() as u64,
         inventory_file_count: inventory.len() as u64,
         job_count: jobs.len() as u64,
@@ -142,16 +182,17 @@ fn compile_building_hub_bulk_collection_plan(
 }
 
 #[derive(Debug)]
-struct BuildingHubBulkCollectionPlanConfig {
+pub(crate) struct BuildingHubBulkCollectionPlanConfig {
     endpoint_catalog_path: PathBuf,
-    output_path: PathBuf,
+    pub(crate) output_path: PathBuf,
     base_uri: String,
     terms_url: Option<String>,
     user_agent: String,
+    pub(crate) job: Option<String>,
 }
 
 impl BuildingHubBulkCollectionPlanConfig {
-    fn from_env() -> Self {
+    pub(crate) fn from_env() -> Self {
         Self {
             endpoint_catalog_path: env_path(
                 "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_ENDPOINT_CATALOG_PATH",
@@ -173,15 +214,21 @@ impl BuildingHubBulkCollectionPlanConfig {
                 "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_USER_AGENT",
                 DEFAULT_USER_AGENT,
             ),
+            job: env::var(JOB_ENV)
+                .ok()
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty()),
         }
     }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-struct BuildingHubBulkCollectionPlanReport {
+pub(crate) struct BuildingHubBulkCollectionPlanReport {
     pub schema_version: String,
     pub generated_at_utc: String,
     pub status: String,
+    /// The job the plan is for, or none for the sweep's (the endpoints that name no own job).
+    pub own_job: Option<String>,
     pub endpoint_count: u64,
     pub inventory_file_count: u64,
     pub job_count: u64,
@@ -194,7 +241,7 @@ struct BuildingHubBulkCollectionPlanReport {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-struct BuildingHubBulkCollectionJobReport {
+pub(crate) struct BuildingHubBulkCollectionJobReport {
     pub catalog_binding_status: String,
     pub endpoint_slug: String,
     pub source_slug: String,
@@ -249,6 +296,9 @@ struct EndpointCatalogEntry {
     national_collection_allowed: bool,
     provider_inventory_selector: Option<EndpointCatalogInventorySelector>,
     bronze: EndpointCatalogBronze,
+    /// The job that collects this endpoint alone, when it has one (`own_job`).
+    #[serde(default)]
+    own_job: Option<String>,
 }
 
 impl EndpointCatalogEntry {

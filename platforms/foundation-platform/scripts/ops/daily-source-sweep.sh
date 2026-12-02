@@ -131,7 +131,8 @@ if [ -z "${DATABASE_URL:-}" ]; then
   export DATABASE_URL
 fi
 
-# 1. hub 레인.
+# 1. hub 레인. 계획은 카탈로그가 제 작업(own_job)을 적은 끝점을 빼고 만든다: 그 끝점은 그 작업이 받는다(표제부는
+#    building_register_titles_collect, building-hub-bulk-collect.sh; W109g G1(a)). 제외는 제공자 목록의 덮임 검사 뒤에 한다.
 export FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_PLAN_PATH="${plan_path}"
 export FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_EVIDENCE_PATH="${evidence_path}"
 export FOUNDATION_PLATFORM_BUILDING_HUB_BULK_LIVE_WRITE=1

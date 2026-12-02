@@ -38,6 +38,7 @@ fn compile_plan_expands_one_catalog_endpoint_to_all_matching_provider_files() ->
         &inventory,
         "https://www.hub.go.kr",
         Some("https://www.hub.go.kr/portal/opn/lps/idx-lgcpt-pvsn-srvc-list.do"),
+        None,
     )?;
 
     assert_eq!(report.status, "ready");
@@ -102,6 +103,7 @@ fn compile_plan_excludes_provider_inventory_missing_endpoint() -> TestResult {
         &[inventory_item("2026-05", "OPN209912310000000004")],
         "https://www.hub.go.kr",
         None,
+        None,
     )?;
 
     assert_eq!(report.endpoint_count, 1);
@@ -152,6 +154,7 @@ fn compile_plan_fails_closed_on_uncataloged_provider_inventory() {
         &inventory,
         "https://www.hub.go.kr",
         None,
+        None,
     )
     .err()
     .expect("expected uncataloged inventory task to fail closed");
@@ -187,6 +190,7 @@ fn compile_plan_rejects_hub_endpoint_without_provider_inventory_selector() {
         catalog,
         &[inventory_item("2026-05", "OPN209912310000000004")],
         "https://www.hub.go.kr",
+        None,
         None,
     )
     .err()
@@ -227,11 +231,124 @@ fn compile_plan_accepts_utf8_bom_endpoint_catalog() -> TestResult {
         &inventory,
         "https://www.hub.go.kr",
         None,
+        None,
     )?;
 
     assert_eq!(report.status, "ready");
     assert_eq!(report.job_count, 1);
     Ok(())
+}
+
+/// Two hub endpoints, the first with its own job (W109g root switch PR-A G1(a)).
+const OWN_JOB_CATALOG: &str = r#"
+{
+  "endpoints": [
+    {
+      "endpoint_slug": "hub-building-building_register_main",
+      "group": "building_hub_bulk",
+      "display_name_ko": "building register main",
+      "operation": "building_register_main",
+      "source_acquisition_lane": "bulk_file",
+      "national_collection_allowed": true,
+      "provider_inventory_selector": {"task_group_code": "03", "task_code": "0303"},
+      "bronze": {"source_slug": "hubgokr__building_register_main"},
+      "own_job": "building_register_titles_collect"
+    },
+    {
+      "endpoint_slug": "hub-building-permit-basis",
+      "group": "building_hub_bulk",
+      "display_name_ko": "permit basis",
+      "operation": "permit_basis",
+      "source_acquisition_lane": "bulk_file",
+      "national_collection_allowed": true,
+      "provider_inventory_selector": {"task_group_code": "01", "task_code": "0101"},
+      "bronze": {"source_slug": "hubgokr__permit_basis"}
+    }
+  ]
+}
+"#;
+
+fn permit_item(period: &str, file_id: &str) -> BuildingHubBulkInventoryItem {
+    let mut permit = inventory_item(period, file_id);
+    permit.category_name = "building-permit".to_owned();
+    permit.service_name = "permit basis".to_owned();
+    permit.task_group_code = "01".to_owned();
+    permit.task_code = "0101".to_owned();
+    permit
+}
+
+#[test]
+fn an_endpoint_with_its_own_job_is_planned_by_that_job_alone() -> TestResult {
+    let inventory = vec![
+        inventory_item("2026-05", "OPN209912310000000004"),
+        permit_item("2026-05", "OPN209912310000000005"),
+    ];
+    let own = compile_building_hub_bulk_collection_plan(
+        OWN_JOB_CATALOG,
+        &inventory,
+        "https://www.hub.go.kr",
+        None,
+        Some("building_register_titles_collect"),
+    )?;
+    assert_eq!(
+        own.own_job.as_deref(),
+        Some("building_register_titles_collect")
+    );
+    assert_eq!(own.job_count, 1);
+    assert_eq!(own.jobs[0].source_slug, "hubgokr__building_register_main");
+    // The sweep's plan keeps the endpoints that name no own job.
+    let sweep = compile_building_hub_bulk_collection_plan(
+        OWN_JOB_CATALOG,
+        &inventory,
+        "https://www.hub.go.kr",
+        None,
+        None,
+    )?;
+    assert_eq!(sweep.job_count, 1);
+    assert_eq!(sweep.jobs[0].source_slug, "hubgokr__permit_basis");
+    assert_eq!(
+        own.job_count + sweep.job_count,
+        2,
+        "every file is planned once"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_own_job_filter_comes_after_the_coverage_check() {
+    // A provider task no endpoint covers still fails closed for one job's plan: the filter keeps the
+    // other endpoints' items from looking uncovered, never hides an uncovered one.
+    let mut unknown = permit_item("2026-05", "OPN209912310000000006");
+    unknown.task_code = "0199".to_owned();
+    // Every endpoint must match some provider item before coverage is judged, so the permit file is listed too.
+    let inventory = vec![
+        inventory_item("2026-05", "OPN209912310000000004"),
+        permit_item("2026-05", "OPN209912310000000005"),
+        unknown,
+    ];
+    let error = compile_building_hub_bulk_collection_plan(
+        OWN_JOB_CATALOG,
+        &inventory,
+        "https://www.hub.go.kr",
+        None,
+        Some("building_register_titles_collect"),
+    )
+    .err()
+    .map(|error| format!("{error:#}"))
+    .unwrap_or_default();
+    assert!(error.contains("no registered dataset_slug"), "{error}");
+    // A job no endpoint names is refused rather than planned empty.
+    let error = compile_building_hub_bulk_collection_plan(
+        OWN_JOB_CATALOG,
+        &[inventory_item("2026-05", "OPN209912310000000004")],
+        "https://www.hub.go.kr",
+        None,
+        Some("no_such_job"),
+    )
+    .err()
+    .map(|error| format!("{error:#}"))
+    .unwrap_or_default();
+    assert!(error.contains("names own_job no_such_job"), "{error}");
 }
 
 fn inventory_item(period: &str, file_id: &str) -> BuildingHubBulkInventoryItem {

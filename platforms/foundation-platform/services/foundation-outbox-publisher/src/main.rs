@@ -45,6 +45,7 @@ use foundation_publisher_collection::bronze_line_objects;
 use foundation_publisher_collection::bronze_object_members;
 use foundation_publisher_collection::bronze_object_storage;
 use foundation_publisher_collection::bronze_schema_profile;
+use foundation_publisher_collection::building_hub_bulk_collect;
 use foundation_publisher_collection::building_hub_bulk_collection_plan;
 use foundation_publisher_collection::building_hub_bulk_ingest;
 use foundation_publisher_silver::building_register_floor_silver_export;
@@ -220,6 +221,7 @@ enum Command {
     CollectDataGoKrOnbid,
     CollectDataGoKrRtms,
     CollectVWorldParcelEdition,
+    CollectBuildingHubBulk,
     LoadDataGoKrOnbidSilver,
     LoadDataGoKrFileDataSilver,
     LoadRegisteredFactorySilver,
@@ -553,6 +555,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CollectDataGoKrOnbid => Box::pin(data_go_kr_onbid_collect::run()),
         Command::CollectDataGoKrRtms => Box::pin(data_go_kr_rtms_collect::run()),
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),
+        Command::CollectBuildingHubBulk => Box::pin(building_hub_bulk_collect::run()),
         Command::LoadDataGoKrOnbidSilver => Box::pin(onbid_silver_load::run()),
         Command::LoadDataGoKrFileDataSilver => {
             Box::pin(data_go_kr_file_data_silver_load::run())
@@ -1134,6 +1137,7 @@ where
         Some("collect-data-go-kr-onbid") => Ok(Command::CollectDataGoKrOnbid),
         Some("collect-data-go-kr-rtms") => Ok(Command::CollectDataGoKrRtms),
         Some("collect-vworld-parcel-edition") => Ok(Command::CollectVWorldParcelEdition),
+        Some("collect-building-hub-bulk") => Ok(Command::CollectBuildingHubBulk),
         Some("load-data-go-kr-onbid-silver") => Ok(Command::LoadDataGoKrOnbidSilver),
         Some("load-data-go-kr-file-data-silver") => Ok(Command::LoadDataGoKrFileDataSilver),
         Some("load-registered-factory-silver") => Ok(Command::LoadRegisteredFactorySilver),
