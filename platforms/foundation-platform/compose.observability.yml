@@ -21,7 +21,8 @@ services:
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=15d
       - --storage.tsdb.retention.size=1GB
-      - --web.enable-lifecycle
+    # No --web.enable-lifecycle: it opens POST /-/quit and /-/reload to anyone who reaches the port,
+    # and the deploy already recreates the container when its files change (labels below; W125 NV-5).
     ports:
       - "127.0.0.1:${FOUNDATION_PROMETHEUS_PORT:-19090}:9090"
     volumes:

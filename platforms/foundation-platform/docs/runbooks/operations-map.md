@@ -109,5 +109,7 @@ curl -s 127.0.0.1:19090/api/v1/rules | grep -o FoundationScheduledJobProblem | h
 curl -s '127.0.0.1:19093/api/v2/alerts?filter=service%3D%22data-flow%22'
 ```
 
-설정을 바꾼 뒤 Prometheus·Alertmanager 는 다시 읽어야 한다: `curl -X POST 127.0.0.1:19090/-/reload`,
-`curl -X POST 127.0.0.1:19093/-/reload`.
+Prometheus·Alertmanager 설정은 릴리스와 함께 가고, 배포가 설정 digest 레이블로 바뀐 쪽 컨테이너만 다시 만든다
+(compose.observability.yml). 파일은 `current` 를 거쳐 묶이므로 다시 읽기만으로는 옛 릴리스의 사본을 읽는다.
+같은 릴리스 안에서 손으로 다시 읽히려면 `docker kill --signal HUP <컨테이너>` — Prometheus 의 HTTP
+`/-/reload`·`/-/quit` 는 끈다(`--web.enable-lifecycle` 없음, W125 NV-5).
