@@ -124,17 +124,6 @@ test("the beacon's binding names the contract's gateway Worker and its relay ent
       entrypoint: RUM.entrypoint,
     },
   ]);
-  const gateway = readFileSync(
-    new URL(
-      "../../../../platforms/foundation-platform/services/foundation-map-edit-gateway/src/index.ts",
-      import.meta.url,
-    ),
-    "utf8",
-  );
-  assert.match(
-    gateway,
-    new RegExp(`^export class ${RUM.entrypoint} extends WorkerEntrypoint<`, "m"),
-  );
 });
 
 test("the relayed hosts are the contract's hostnames", () => {

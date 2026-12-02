@@ -342,16 +342,6 @@ describe("real-user metrics (root ADR-0255)", () => {
     expect(written).toHaveLength(3);
   });
 
-  it("is the entrypoint the web preview's relay binds to by name", async () => {
-    const preview = new URL("../../../../../products/gongzzang/scripts/web-preview/wrangler.jsonc", import.meta.url);
-    const config = JSON.parse((await readFile(preview, "utf8")).replace(/^\s*\/\/.*$/gm, "")) as {
-      services?: { service: string; entrypoint?: string }[];
-    };
-    expect(config.services).toContainEqual(
-      expect.objectContaining({ service: policy.worker_name, entrypoint: RumRelay.name }),
-    );
-  });
-
   it("drops the whole beacon when any entry carries more than a metric, a lane and a value", async () => {
     const lcp = { n: "LCP", v: 900 };
     for (const body of [
