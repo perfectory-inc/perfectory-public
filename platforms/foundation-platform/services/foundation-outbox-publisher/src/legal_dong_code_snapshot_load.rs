@@ -4,8 +4,9 @@
 //! `legal-dong-code-load.sh` runs it for each handoff the collector left: the table file, the day
 //! it was taken and its Bronze key. The publisher reads the table and checks its shape and size
 //! (`foundation_publisher_silver::legal_dong_code_snapshot_stage`), `DuckDB` inside the publisher
-//! stages the rows, and the publisher appends them in one Iceberg commit that records the file,
-//! so the same file is never loaded twice (root ADR-0559, ADR-0560). It was the Spark job
+//! stages the rows, and the publisher appends them in the table's one commit of the pass
+//! (`silver_load_lane::TablePass`, root ADR-0631), which records the file, so the same file is
+//! never loaded twice (root ADR-0559, ADR-0560). It was the Spark job
 //! `legal_dong_code_snapshot_to_reference.py`. A table out of its shape or its bounds loads
 //! nothing and the command fails. The last stdout line is
 //! `legal-dong-code-snapshot-summary-json {json}`, the one the Spark job printed.
@@ -24,15 +25,15 @@ use foundation_publisher_silver::{
         code_go_kr_table_prefixes, previous_code_go_kr_row_count, stage_snapshot,
         FullTableContract, CODE_GO_KR_TABLE_PREFIX, TABLE,
     },
-    onbid_silver_stage::write,
     process_memory,
 };
 use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::json;
 
 use crate::{
-    onbid_silver_load::{append, contract, head, locked},
+    onbid_silver_load::{contract, locked},
     public_data_control_support::required_env_value,
+    silver_load_lane::TablePass,
 };
 
 const INPUT_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_SNAPSHOT_INPUT";
@@ -79,23 +80,23 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
     // A table is born on its first commit (root ADR-0564 §1), as the Spark job made it.
     committer.create_table_if_absent(table_contract).await?;
-    let shape = committer.table_shape(TABLE).await?;
-    let expected_head = head(&catalog, TABLE).await?;
     // One instant for the load, to the second, as the Spark job took one.
     let ingested_at = DateTime::from_timestamp(Utc::now().timestamp(), 0)
         .context("the clock names no instant")?;
     let stage_root = input
         .parent()
         .context("the input has no directory to stage in")?;
-    // The staged file lives as long as the stage: it is kept until the append is done.
+    // The staged rows live as long as the stage: it is kept until the commit is done.
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(
         stage_root,
         &LakehouseRead::from_env()?,
     )?);
-    let (previous, by_status, staged) = {
+    // The pass of one file: the previous count is read at the head the commit is made on.
+    let mut pass = TablePass::open(&catalog, &stage, table_contract, false).await?;
+    let (previous, by_status) = {
         let stage = &*locked(&stage)?;
         let previous =
-            previous_code_go_kr_row_count(stage, table_contract, expected_head, snapshot_date)?;
+            previous_code_go_kr_row_count(stage, table_contract, pass.head(), snapshot_date)?;
         source.check_table_size(row_count, previous)?;
         let by_status = stage_snapshot(
             stage,
@@ -105,25 +106,15 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             &source_record_id,
             ingested_at,
         )?;
-        let staged = write(
-            stage,
-            &shape,
-            TABLE,
-            "legal_dong_snapshot",
-            &source_record_id,
-        )?;
-        (previous, by_status, staged)
+        (previous, by_status)
     };
     // Recorded by its file: a file the table already holds appends nothing.
-    let appended = append(
-        &committer,
-        &catalog,
-        TABLE,
-        staged.as_ref(),
-        &source_record_id,
-        expected_head,
-    )
-    .await?;
+    pass.add(
+        &stage,
+        std::slice::from_ref(&source_record_id),
+        Some("legal_dong_snapshot"),
+    )?;
+    let appended = pass.commit(&committer, &stage, None).await?.appended;
     drop(stage);
     if let Ok(path) = std::env::var(LATEST_MARKER_OUTPUT_ENV) {
         // Which snapshot is now the latest: the hub exports refuse a crosswalk projection built

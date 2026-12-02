@@ -12,7 +12,7 @@ use anyhow::Context as _;
 use chrono::NaiveDate;
 use serde_json::Value;
 
-use super::{py_splitlines, unheld_in, HistoryRow, HistorySource};
+use super::{py_splitlines, unheld, HistoryRow, HistorySource};
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
 fn fixture(name: &str) -> anyhow::Result<String> {
@@ -191,7 +191,7 @@ fn only_the_rows_the_table_does_not_hold_are_appended() -> anyhow::Result<()> {
            ('9999910100100010000', '9999910100100020000', false, '10', DATE '2099-01-01', '20990101', NULL, '99999', '98', 10)
          ) t({columns});"
     ))?;
-    assert_eq!(unheld_in(&stage, "held")?, 2);
+    assert_eq!(unheld(&stage, "held")?, 2);
     let fresh: Vec<i32> = stage
         .connection()
         .prepare("SELECT source_line_number FROM pnch_fresh ORDER BY 1")?

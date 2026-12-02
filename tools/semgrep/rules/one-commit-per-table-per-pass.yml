@@ -28,11 +28,6 @@ rules:
       exclude:
         # Root PR-B (W122 P2): the court auction load.
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs
-        # Root PR-B (W121): the legal-dong code tables, the pairing lane and the parcel registry.
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/legal_dong_code_snapshot_load.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/legal_dong_pairing_load.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_number_change_history_load.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_registry_load.rs
         # The real-transaction switch after root PR-B (W101c).
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/rt_molit_silver_load.rs
         # Their own Lakekeeper switches, not scheduled: the onbid public sales and the intelligence documents.
