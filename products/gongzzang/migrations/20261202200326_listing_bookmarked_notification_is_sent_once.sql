@@ -1,4 +1,4 @@
--- A listing_bookmarked notification is kept once per recipient, listing and bookmarker (root ADR-06XX, W125).
+-- A listing_bookmarked notification is kept once per recipient, listing and bookmarker (root ADR-0638, W125).
 --
 -- Until now every POST /listings/{id}/bookmark by a non-owner added a new listing_bookmarked row to
 -- the owner's inbox, so one signed-in account could bury another user's notifications with a request
@@ -9,6 +9,8 @@
 -- Duplicates already stored are removed first, keeping the earliest row of each triple: the index
 -- cannot be built over them, and they carry nothing the earliest row does not (same listing, same
 -- bookmarker). Rows without a bookmarker_id are left alone (NULLs are distinct in a unique index).
+-- The gongzzang API and database are deployed nowhere today (W123), so this delete touches no
+-- production rows; a later cleanup on a deployed database is a new decision (ADR-0638 §3).
 
 delete from notification as later
 using notification as earliest
