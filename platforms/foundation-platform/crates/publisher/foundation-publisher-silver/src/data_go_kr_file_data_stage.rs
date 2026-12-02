@@ -29,7 +29,7 @@ use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
 
 use crate::{
-    duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage},
+    duckdb_parquet_stage::DuckDbParquetStage,
     place_identity_stage::{self, PlacePins, CODE_CHANGE_TABLE},
     silver_changes::{self, REMOVED},
     silver_load_plan::PLAN_SCHEMA,
@@ -767,8 +767,10 @@ fn field(name: &str) -> anyhow::Result<String> {
     ))
 }
 
-/// The table's current rows at `head` as `file_current` (every column of the contract); for a file
-/// that is one period, only the rows of the periods `file_keyed` holds.
+/// The table's current rows as `file_current` (every column of the contract), from `compared_with`:
+/// the pass's relation, the head and the rows the editions before this one in the pass added
+/// (`silver_load_pass::PassRows::current`, root ADR-0631). For a file that is one period, only the
+/// rows of the periods `file_keyed` holds.
 ///
 /// # Errors
 /// The table keeps no versions per key, or `DuckDB` fails the read.
@@ -778,42 +780,17 @@ pub fn current(
     stage: &DuckDbParquetStage,
     file: &FileEntry,
     contract: &LakehouseTableContract,
-    head: Option<i64>,
+    compared_with: &str,
     filter: &str,
 ) -> anyhow::Result<u64> {
     let columns = column_names(contract).join(", ");
     let connection = stage.connection();
-    let query = match head {
-        None => {
-            // A table with no snapshot has no rows: the columns, typed as the contract's.
-            let typed = contract
-                .columns
-                .iter()
-                .map(|column| {
-                    let sql_type = match column.logical_type {
-                        "int" => "INTEGER",
-                        "timestamp" => "TIMESTAMPTZ",
-                        _ => "VARCHAR",
-                    };
-                    format!("CAST(NULL AS {sql_type}) AS {}", column.name)
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("SELECT {typed} WHERE false")
-        }
-        Some(head) => {
-            let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name, head)?;
-            contract
-                .current_rows_sql_template()
-                .with_context(|| format!("{} keeps no versions per key", contract.table_name))?
-                .replace("{columns}", &columns)
-                .replace(
-                    "{source}",
-                    &with_contract_columns(connection, contract, &pinned)?,
-                )
-                .replace("{filter}", "TRUE")
-        }
-    };
+    let query = contract
+        .current_rows_sql_template()
+        .with_context(|| format!("{} keeps no versions per key", contract.table_name))?
+        .replace("{columns}", &columns)
+        .replace("{source}", compared_with)
+        .replace("{filter}", "TRUE");
     connection
         .execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE file_current AS SELECT * FROM ({query}) c WHERE {filter}"

@@ -85,6 +85,9 @@ fn an_object_is_compared_with_the_head_and_the_rows_the_objects_before_it_added(
     )?;
     let pass = PassRows::open(&stage, contract, Some("head_fixture"))?;
     assert_eq!(count(&stage, pass.current())?, 1);
+    // Read through, the same head answers the same compare and is not copied.
+    let read = PassRows::open_read(&stage, contract, "head_fixture")?;
+    assert_eq!(count(&stage, read.current())?, 1);
 
     object_rows(
         &stage,

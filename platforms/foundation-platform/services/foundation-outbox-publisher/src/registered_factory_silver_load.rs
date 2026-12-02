@@ -4,10 +4,12 @@
 //! `registered-factory-cycle.sh` runs it after `plan-silver-load-objects` fetched the Bronze zips
 //! no commit of `silver.registered_factory` records. For each, oldest first, `DuckDB` inside the
 //! publisher reads the edition, gives each row the PNU its address resolves to
-//! (`foundation_publisher_silver::registered_factory_stage`), and the publisher appends the whole
-//! edition in one Iceberg commit that records the zip (root ADR-0559, ADR-0560). The lines of the
-//! newest edition a 법정동 code change since the table's last follow can move are then linked
-//! again (root ADR-0329 §3, ADR-0416). It was the Spark job `data_go_kr_registered_factory.py`.
+//! (`foundation_publisher_silver::registered_factory_stage`), and adds the whole edition to the
+//! table's pass. The lines of the newest edition a 법정동 code change since the table's last follow
+//! can move are then linked again (root ADR-0329 §3, ADR-0416), and the pass is one Iceberg commit
+//! that records every zip and the follow (root ADR-0559, ADR-0560, ADR-0631; the head is read
+//! through: the table holds every edition and a compare reads only the newest). It was the Spark job
+//! `data_go_kr_registered_factory.py`.
 //! The last stdout line is `registered-factory-summary-json {json}`, the one the Spark job printed.
 
 use std::{
@@ -18,11 +20,13 @@ use std::{
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
+use foundation_publisher_core::{
+    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
+};
 use foundation_publisher_silver::{
     data_go_kr_file_data_stage::{changed_prefixes, follow_record, last_followed, PlaceInputs},
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, PYTHON_VALUES_SQL},
-    onbid_silver_stage::{plan_dirs, write, PLAN_SCHEMA},
+    onbid_silver_stage::{plan_dirs, PLAN_SCHEMA},
     place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
     registered_factory_stage::{
@@ -30,13 +34,17 @@ use foundation_publisher_silver::{
         SOURCE_SLUG, TABLE,
     },
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::{
-    onbid_silver_load::{append, contract, head, locked, seconds, served_snapshot_id},
+    onbid_silver_load::{seconds, served_snapshot_id},
     public_data_control_support::required_env_value,
+    silver_load_lane::{contract, locked, TablePass},
 };
+
+/// The relation an edition's or a follow's rows are added from.
+const STAGED: &str = "factory_staged";
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_REGISTERED_FACTORY_PLAN_ROOT";
 
@@ -109,25 +117,20 @@ impl Run {
         })
     }
 
-    /// Loads one edition and appends it whole; the summary line of it.
-    async fn load(
+    /// Adds one edition whole to the table's pass; the summary line of it.
+    fn load(
         &self,
         stage: &Mutex<DuckDbParquetStage>,
+        pass: &mut TablePass,
         planned: &PlannedZip,
     ) -> anyhow::Result<Value> {
         let started = Instant::now();
         let table_contract = contract(TABLE)?;
-        // A table is born on its first commit (root ADR-0564 §1), as the Spark job made it.
-        self.committer
-            .create_table_if_absent(table_contract)
-            .await?;
-        let shape = self.committer.table_shape(TABLE).await?;
-        let expected_head = head(&self.catalog, TABLE).await?;
-        let (mut line, staged) = {
+        let mut line = {
             let stage = &*locked(stage)?;
             let edition = read_edition(stage, &self.source, &planned.path)
                 .with_context(|| planned.object_key.clone())?;
-            let previous = current(stage, table_contract, expected_head)?;
+            let previous = current(stage, table_contract, pass.current())?;
             self.source
                 .check_bounds(edition.rows, previous)
                 .with_context(|| planned.object_key.clone())?;
@@ -140,27 +143,16 @@ impl Run {
                 self.ingested_at,
             )?;
             let links = link_summary(stage)?;
-            (
-                json!({
-                    "object": planned.object_key,
-                    "source_snapshot_id": edition.snapshot_id,
-                    "rows": links.rows,
-                    "by_basis": links.by_basis,
-                    "unresolved_reasons": links.unresolved_reasons,
-                    "match_rate": links.match_rate,
-                }),
-                write(stage, &shape, TABLE, "factory_staged", &planned.object_key)?,
-            )
+            json!({
+                "object": planned.object_key,
+                "source_snapshot_id": edition.snapshot_id,
+                "rows": links.rows,
+                "by_basis": links.by_basis,
+                "unresolved_reasons": links.unresolved_reasons,
+                "match_rate": links.match_rate,
+            })
         };
-        let appended = append(
-            &self.committer,
-            &self.catalog,
-            TABLE,
-            staged.as_ref(),
-            &planned.object_key,
-            expected_head,
-        )
-        .await?;
+        let appended = pass.add(stage, &[planned.object_key.clone()], Some(STAGED))?;
         // A zip the table already records appends nothing.
         line["appended"] = if appended {
             line["rows"].clone()
@@ -172,8 +164,13 @@ impl Run {
     }
 
     /// Links again the lines of the newest edition the code changes since the table's last follow
-    /// can move; the summary line of it, or `None` when its links are as of the pin.
-    async fn follow(&self, stage: &Mutex<DuckDbParquetStage>) -> anyhow::Result<Option<Value>> {
+    /// can move, in the table's pass; the summary line of it, or `None` when its links are as of the
+    /// pin.
+    async fn follow(
+        &self,
+        stage: &Mutex<DuckDbParquetStage>,
+        pass: &mut TablePass,
+    ) -> anyhow::Result<Option<Value>> {
         let started = Instant::now();
         // A table no edition was ever loaded into has no links to follow.
         let Some(recorded) = self.catalog.load_ingested_batch_objects(TABLE).await? else {
@@ -185,10 +182,8 @@ impl Run {
             return Ok(None);
         }
         let table_contract = contract(TABLE)?;
-        let shape = self.committer.table_shape(TABLE).await?;
-        let expected_head = head(&self.catalog, TABLE).await?;
         let record = follow_record(after, self.ingested_at);
-        let (mut line, staged) = {
+        let mut line = {
             let stage = &*locked(stage)?;
             // No follow recorded yet: every line is linked again, as when the earlier snapshot
             // can no longer be read.
@@ -196,7 +191,7 @@ impl Run {
                 Some(before) => changed_prefixes(stage, before, after)?,
                 None => None,
             };
-            current(stage, table_contract, expected_head)?;
+            current(stage, table_contract, pass.current())?;
             let found = follow(
                 stage,
                 table_contract,
@@ -204,28 +199,17 @@ impl Run {
                 self.place()?,
                 self.ingested_at,
             )?;
-            (
-                json!({
-                    "from_snapshot": before,
-                    "to_snapshot": after,
-                    "prefixes": prefixes,
-                    "checked": found.checked,
-                    "relinked": found.relinked,
-                    "appended": found.appended,
-                }),
-                write(stage, &shape, TABLE, "factory_staged", &record)?,
-            )
+            json!({
+                "from_snapshot": before,
+                "to_snapshot": after,
+                "prefixes": prefixes,
+                "checked": found.checked,
+                "relinked": found.relinked,
+                "appended": found.appended,
+            })
         };
         // The record is written even when no line moved: the next follow starts from this snapshot.
-        append(
-            &self.committer,
-            &self.catalog,
-            TABLE,
-            staged.as_ref(),
-            &record,
-            expected_head,
-        )
-        .await?;
+        pass.add(stage, &[record], Some(STAGED))?;
         line["seconds"] = json!(seconds(started));
         Ok(Some(line))
     }
@@ -238,7 +222,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let source = FactorySource::compiled()?;
     let zips = planned_zips(&plan_dirs(&plan_root)?)?;
     let committer = LakehouseDataCommitter::from_env().await?;
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    // The catalog the environment names: the current one, or Lakekeeper with the lane's client.
+    let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(
         &plan_root,
         &LakehouseRead::from_env()?,
@@ -263,11 +248,17 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         pins,
         ingested_at,
     };
+    // A table is born on its first commit (root ADR-0564 §1), as the Spark job made it.
+    run.committer
+        .create_table_if_absent(contract(TABLE)?)
+        .await?;
+    let mut pass = TablePass::open_read(&run.catalog, &stage, contract(TABLE)?).await?;
     let mut editions = Vec::with_capacity(zips.len());
     for planned in &zips {
-        editions.push(run.load(&stage, planned).await?);
+        editions.push(run.load(&stage, &mut pass, planned)?);
     }
-    let followed = run.follow(&stage).await?;
+    let followed = run.follow(&stage, &mut pass).await?;
+    let commit = pass.commit(&run.committer, &stage, None).await?;
     drop(stage);
     let summary = json!({
         "job": "data_go_kr_registered_factory",
@@ -275,6 +266,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         "status": "loaded",
         "editions": editions,
         "follow": followed,
+        "commit": {"appended": commit.appended, "objects": commit.objects},
         "place_pins": {
             "code_changes": run.pins.code_changes, "dong_names": run.pins.dong_names,
             "parcels": run.pins.parcels, "titles": run.pins.titles, "served": run.pins.served_snapshot_id,

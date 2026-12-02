@@ -4,18 +4,27 @@
 //! `data-go-kr-file-data-cycle.sh` runs it after `plan-silver-load-objects` fetched, per table, the
 //! Bronze files its commits do not record. For each file, in plan order, `DuckDB` inside the
 //! publisher builds the edition's rows (`foundation_publisher_silver::data_go_kr_file_data_stage`)
-//! and the publisher appends the new and changed keys and the removal markers in one Iceberg
-//! commit that records the file (root ADR-0559, ADR-0560). A table whose links a 법정동 code change
+//! and compares them with the table's pass: its head and the rows the editions before it in the run
+//! added. The new and changed keys and the removal markers of every edition of a table are appended
+//! in one Iceberg commit per table that records each file (root ADR-0559, ADR-0560, ADR-0631; the head
+//! is read through, as each edition reads only its periods). A table whose links a 법정동 code change
 //! can move then records the change table's snapshot its links were made against; a table no file
 //! was loaded into, whose last such record is an earlier snapshot, has the rows under the changed
 //! codes linked again (root ADR-0329 §3). It was the Spark job `data_go_kr_file_data.py`. The last
 //! stdout line is `data-go-kr-file-data-summary-json {json}`, the one the Spark job printed.
 
-use std::{path::PathBuf, sync::Mutex, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    sync::Mutex,
+    time::Instant,
+};
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::lakehouse_data_commit::{LakehouseDataCommitter, TableShape};
+use foundation_publisher_core::{
+    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
+};
 use foundation_publisher_silver::{
     data_go_kr_file_data_stage::{
         affected_filter, changed_prefixes, changes, current, edition_filter, follow_record, keyed,
@@ -23,19 +32,22 @@ use foundation_publisher_silver::{
         FileDataSource, FileEntry, PlaceInputs, PlannedFile,
     },
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, PYTHON_VALUES_SQL},
-    onbid_silver_stage::{plan_dirs, write},
+    onbid_silver_stage::plan_dirs,
     place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::{
-    onbid_silver_load::{append, contract, head, locked, seconds, served_snapshot_id},
+    onbid_silver_load::{seconds, served_snapshot_id},
     public_data_control_support::required_env_value,
+    silver_load_lane::{contract, locked, TablePass},
 };
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_PLAN_ROOT";
+/// The relation `changes` leaves an edition's or a follow's rows to append in.
+const CHANGES: &str = "file_changes";
 
 struct Run {
     source: FileDataSource,
@@ -45,6 +57,9 @@ struct Run {
     ingested_at: DateTime<Utc>,
 }
 
+/// Each table's pass of the run, by table name.
+type Passes = BTreeMap<String, TablePass>;
+
 impl Run {
     fn place(&self) -> anyhow::Result<PlaceInputs<'_>> {
         Ok(PlaceInputs {
@@ -53,29 +68,40 @@ impl Run {
         })
     }
 
-    async fn shape(&self, table: &str) -> anyhow::Result<TableShape> {
-        self.committer.table_shape(table).await
+    /// `table`'s pass, opened on first use: compared, its head read through, since an edition reads
+    /// only its own periods of it.
+    async fn pass<'p>(
+        &self,
+        passes: &'p mut Passes,
+        stage: &Mutex<DuckDbParquetStage>,
+        table: &str,
+    ) -> anyhow::Result<&'p mut TablePass> {
+        if !passes.contains_key(table) {
+            let table_contract = contract(table)?;
+            // A table is born on its first commit (root ADR-0564 §1): the deploy's lakehouse
+            // migration leaves an absent table to the load that makes it, as the Spark job made it.
+            self.committer
+                .create_table_if_absent(table_contract)
+                .await?;
+            let pass = TablePass::open_read(&self.catalog, stage, table_contract).await?;
+            passes.insert(table.to_owned(), pass);
+        }
+        passes
+            .get_mut(table)
+            .with_context(|| format!("{table} has no pass"))
     }
 
-    /// Loads one edition and appends it; the summary line of it.
-    async fn load(
+    /// Compares one edition with its table's pass and adds its changes; the summary line of it.
+    fn load(
         &self,
         stage: &Mutex<DuckDbParquetStage>,
+        pass: &mut TablePass,
+        file: &FileEntry,
         planned: &PlannedFile,
     ) -> anyhow::Result<Value> {
         let started = Instant::now();
-        let file = self.source.file(&planned.slug)?;
-        let table = file.table();
-        let table_contract = contract(&table)?;
-        // A table is born on its first commit (root ADR-0564 §1): the deploy's lakehouse migration
-        // leaves an absent table to the load that makes it, as the Spark job made it.
-        self.committer
-            .create_table_if_absent(table_contract)
-            .await?;
-        let shape = self.shape(&table).await?;
-        let expected_head = head(&self.catalog, &table).await?;
-        let followed = file.place_link()?.followed();
-        let (mut line, staged) = {
+        let table_contract = contract(&file.table())?;
+        let mut line = {
             let stage = &*locked(stage)?;
             let rows = read_file(stage, file, &planned.path)?;
             keyed(stage, file)?;
@@ -83,7 +109,7 @@ impl Run {
                 stage,
                 file,
                 table_contract,
-                expected_head,
+                pass.current(),
                 &edition_filter(file)?,
             )?;
             file.check_bounds(rows, previous)?;
@@ -103,7 +129,7 @@ impl Run {
                 "appended": found.appended,
                 "removed": found.removed,
             });
-            if followed {
+            if file.place_link()?.followed() {
                 let linked = linked(stage, file.place_link()?)?;
                 line["linked"] = json!(linked);
                 #[allow(clippy::cast_precision_loss)]
@@ -111,43 +137,20 @@ impl Run {
                     (rows > 0).then(|| (linked as f64 / rows as f64 * 10_000.0).round() / 10_000.0);
                 line["link_rate"] = json!(rate);
             }
-            (
-                line,
-                write(stage, &shape, &table, "file_changes", &planned.object_key)?,
-            )
+            line
         };
-        append(
-            &self.committer,
-            &self.catalog,
-            &table,
-            staged.as_ref(),
-            &planned.object_key,
-            expected_head,
-        )
-        .await?;
-        if followed {
-            // The links were made against the change table at the run's pin: the next follow
-            // starts there.
-            let next_head = head(&self.catalog, &table).await?;
-            append(
-                &self.committer,
-                &self.catalog,
-                &table,
-                None,
-                &follow_record(self.pins.code_changes, self.ingested_at),
-                next_head,
-            )
-            .await?;
-        }
+        pass.add(stage, &[planned.object_key.clone()], Some(CHANGES))?;
         line["seconds"] = json!(seconds(started));
         Ok(line)
     }
 
-    /// Links again the rows of `file` a code change since its last record can move; the summary
-    /// line of it, or `None` when the table was never loaded or its links are as of the pin.
+    /// Links again the rows of `file` a code change since its last record can move, in its table's
+    /// pass; the summary line of it, or `None` when the table was never loaded or its links are as of
+    /// the pin.
     async fn follow(
         &self,
         stage: &Mutex<DuckDbParquetStage>,
+        passes: &mut Passes,
         file: &FileEntry,
     ) -> anyhow::Result<Option<Value>> {
         let started = Instant::now();
@@ -164,17 +167,15 @@ impl Run {
             return Ok(None);
         }
         let table_contract = contract(&table)?;
-        let shape = self.shape(&table).await?;
-        let expected_head = head(&self.catalog, &table).await?;
-        let record = follow_record(after, self.ingested_at);
-        let (mut line, staged) = {
+        let pass = self.pass(passes, stage, &table).await?;
+        let mut line = {
             let stage = &*locked(stage)?;
             let prefixes = changed_prefixes(stage, before, after)?;
             let checked = current(
                 stage,
                 file,
                 table_contract,
-                expected_head,
+                pass.current(),
                 &affected_filter(file.place_link()?, prefixes.is_some()),
             )?;
             relinked(stage, file, table_contract, self.place()?, self.ingested_at)?;
@@ -185,40 +186,35 @@ impl Run {
                 "{table}: a follow made {} removal markers",
                 found.removed
             );
-            (
-                json!({
-                    "dataset": file.slug,
-                    "from_snapshot": before,
-                    "to_snapshot": after,
-                    "prefixes": prefixes,
-                    "checked": checked,
-                    "appended": found.appended,
-                }),
-                write(stage, &shape, &table, "file_changes", &record)?,
-            )
+            json!({
+                "dataset": file.slug,
+                "from_snapshot": before,
+                "to_snapshot": after,
+                "prefixes": prefixes,
+                "checked": checked,
+                "appended": found.appended,
+            })
         };
-        append(
-            &self.committer,
-            &self.catalog,
-            &table,
-            staged.as_ref(),
-            &record,
-            expected_head,
-        )
-        .await?;
+        pass.add(
+            stage,
+            &[follow_record(after, self.ingested_at)],
+            Some(CHANGES),
+        )?;
         line["seconds"] = json!(seconds(started));
         Ok(Some(line))
     }
 }
 
-/// Loads every planned file, follows the code changes, and prints the summary line.
+/// Loads every planned file, follows the code changes, commits each table once, and prints the
+/// summary line.
 pub(crate) async fn run() -> anyhow::Result<()> {
     let started = Instant::now();
     let plan_root = PathBuf::from(required_env_value(PLAN_ROOT_ENV)?);
     let source = FileDataSource::compiled()?;
     let files = planned_files(&plan_dirs(&plan_root)?, &source)?;
     let committer = LakehouseDataCommitter::from_env().await?;
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    // The catalog the environment names: the current one, or Lakekeeper with the lane's client.
+    let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(
         &plan_root,
         &LakehouseRead::from_env()?,
@@ -243,19 +239,47 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         pins,
         ingested_at,
     };
+    let mut passes = Passes::new();
+    let mut followed = BTreeSet::new();
     let mut editions = Vec::with_capacity(files.len());
     for planned in &files {
-        editions.push(run.load(&stage, planned).await?);
+        let file = run.source.file(&planned.slug)?;
+        let pass = run.pass(&mut passes, &stage, &file.table()).await?;
+        editions.push(run.load(&stage, pass, file, planned)?);
+        if file.place_link()?.followed() {
+            followed.insert(file.table());
+        }
+    }
+    // The links of a loaded table were made against the change table at the run's pin: the next
+    // follow starts there.
+    for table in &followed {
+        let pass = passes
+            .get_mut(table)
+            .with_context(|| format!("{table} has no pass"))?;
+        pass.add(
+            &stage,
+            &[follow_record(run.pins.code_changes, run.ingested_at)],
+            None,
+        )?;
     }
     let mut follows = Vec::new();
     for file in &run.source.files {
         let loaded = files.iter().any(|planned| planned.slug == file.slug);
-        if loaded || !file.place_link()?.followed() {
+        // A table this run linked at the pin already, by an edition or another file's follow, records
+        // the pin in this pass: as a commit per edition made its next follow find nothing to do.
+        if loaded || !file.place_link()?.followed() || followed.contains(&file.table()) {
             continue;
         }
-        if let Some(line) = run.follow(&stage, file).await? {
+        if let Some(line) = run.follow(&stage, &mut passes, file).await? {
+            followed.insert(file.table());
             follows.push(line);
         }
+    }
+    let mut commits = Vec::with_capacity(passes.len());
+    for (table, pass) in passes {
+        let commit = pass.commit(&run.committer, &stage, None).await?;
+        commits
+            .push(json!({"table": table, "appended": commit.appended, "objects": commit.objects}));
     }
     drop(stage);
     let summary = json!({
@@ -264,6 +288,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         "status": "loaded",
         "editions": editions,
         "follows": follows,
+        "commits": commits,
         "place_pins": {
             "code_changes": run.pins.code_changes, "dong_names": run.pins.dong_names,
             "parcels": run.pins.parcels, "titles": run.pins.titles, "served": run.pins.served_snapshot_id,

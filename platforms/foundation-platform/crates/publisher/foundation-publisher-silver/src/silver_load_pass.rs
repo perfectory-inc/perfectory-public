@@ -6,6 +6,10 @@
 //! it in the pass added. A removal followed by a re-add in one pass is then seen as it was by the
 //! commit per object. The pass's rows become the commit's files, named after its objects: one set
 //! per value of an identity-partitioned table's partition columns, as the commit takes them.
+//!
+//! A large table each object reads only a part of (a data.go.kr file's periods) has its head read
+//! through instead ([`PassRows::open_read`]): the head is the same snapshot for the whole pass, so
+//! each compare reads only what it filters, as the load did before the pass.
 
 use foundation_publisher_core::lakehouse_data_commit::{StagedFile, TableShape};
 use lakehouse_domain::LakehouseTableContract;
@@ -35,6 +39,28 @@ impl PassRows {
         contract: &'static LakehouseTableContract,
         head: Option<&str>,
     ) -> anyhow::Result<Self> {
+        Self::opened(stage, contract, head.map(|head| (head, true)))
+    }
+
+    /// [`Self::open`] with the head read through rather than copied: `head` stays the pinned
+    /// relation, and each compare reads from it what its filter keeps.
+    ///
+    /// # Errors
+    /// As [`Self::open`].
+    pub fn open_read(
+        stage: &DuckDbParquetStage,
+        contract: &'static LakehouseTableContract,
+        head: &str,
+    ) -> anyhow::Result<Self> {
+        Self::opened(stage, contract, Some((head, false)))
+    }
+
+    /// `head` and whether it is copied into the stage.
+    fn opened(
+        stage: &DuckDbParquetStage,
+        contract: &'static LakehouseTableContract,
+        head: Option<(&str, bool)>,
+    ) -> anyhow::Result<Self> {
         for field in contract.partition_spec {
             anyhow::ensure!(
                 contract.columns.iter().any(|column| column.name == *field),
@@ -49,19 +75,27 @@ impl PassRows {
             format!("pass_current_{name}"),
         );
         let connection = stage.connection();
-        create_contract_table(connection, contract, &head_rows)?;
         create_contract_table(connection, contract, &rows)?;
         let pass = Self {
             contract,
             rows,
             current,
         };
-        if let Some(head) = head {
-            let source = with_contract_columns(connection, contract, head)?;
-            connection.execute_batch(&format!(
-                "INSERT INTO {head_rows} BY NAME SELECT {} FROM {source}",
-                pass.columns()
-            ))?;
+        match head {
+            Some((head, copied)) => {
+                let source = with_contract_columns(connection, contract, head)?;
+                let select = format!("SELECT {} FROM {source}", pass.columns());
+                if copied {
+                    create_contract_table(connection, contract, &head_rows)?;
+                    connection
+                        .execute_batch(&format!("INSERT INTO {head_rows} BY NAME {select}"))?;
+                } else {
+                    connection.execute_batch(&format!(
+                        "CREATE OR REPLACE VIEW {head_rows} AS {select}"
+                    ))?;
+                }
+            }
+            None => create_contract_table(connection, contract, &head_rows)?,
         }
         connection.execute_batch(&format!(
             "CREATE OR REPLACE VIEW {} AS SELECT * FROM {head_rows} UNION ALL SELECT * FROM {}",
