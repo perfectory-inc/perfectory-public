@@ -37,7 +37,10 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
 - a lane whose contract has `files` (the HUB titles collector) runs its plan at its beat and adds the plan's provider
   files as the dynamic partitions of `collect/<job>/files`; on_missing() starts one run of the new ones, which records
   each file as its partition with its Bronze object, and Dagster's run retries run a failed one again (root ADR-0623,
-  2026-12-03 W101e note: the JobBus's lease and attempts are Dagster's partitions and retries).
+  2026-12-03 W101e note: the JobBus's lease and attempts are Dagster's partitions and retries);
+- a lane whose contract has `task` (the RAON archives, root ADR-0170 2026-12-03 W123h note) runs its command in an ECS
+  task of its own that its run starts through Pipes (task_lane.py), the one off Graviton the contract names; a lane the
+  contract keeps `attended_only` has its automation sensor start stopped, so only an attended start runs it.
 """
 
 import datetime
