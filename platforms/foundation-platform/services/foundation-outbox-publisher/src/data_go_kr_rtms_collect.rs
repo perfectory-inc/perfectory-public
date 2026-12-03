@@ -54,7 +54,7 @@ use crate::bronze_object_storage::{
 };
 use crate::data_go_kr_onbid_collect::{
     all_parked, call_gateway, kst_date, parked_until, quota_reset, read_answer, run_warning,
-    Answer, ResultCodes,
+    Answer, ResultCodes, KEY_RATE,
 };
 use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
 use outbound_http_infrastructure::{ProviderRate, RateEvidence};
@@ -273,8 +273,8 @@ struct Fetcher {
     http: reqwest::Client,
     base_uri: String,
     service_key: String,
-    /// One adaptive rate per kind's API (root ADR-0629).
-    rates: BTreeMap<String, ProviderRate>,
+    /// The service key's one adaptive rate, shared by every kind's API ([`KEY_RATE`]).
+    rate: ProviderRate,
 }
 
 /// One whole month of one kind: its response lines, the rows the 시군구 counted, and the calls it took.
@@ -296,12 +296,12 @@ pub(crate) enum MonthAnswer {
 
 impl Fetcher {
     fn rate_evidence(&self) -> Vec<RateEvidence> {
-        self.rates.values().map(ProviderRate::evidence).collect()
+        vec![self.rate.evidence()]
     }
 
-    /// `name`'s API lost its answers too many times in a row: the run stops asking it.
-    fn unreachable(&self, name: &str) -> bool {
-        self.rates.get(name).is_some_and(ProviderRate::unreachable)
+    /// The gateway lost its answers too many times in a row: the run stops asking it.
+    fn unreachable(&self) -> bool {
+        self.rate.unreachable()
     }
 
     /// One call of `name`'s API; counts its attempts and a spent quota in `state`.
@@ -320,11 +320,7 @@ impl Fetcher {
         ];
         query.extend(params.iter().map(|(name, value)| (*name, value.clone())));
         let url = format!("{}/{}/{}", self.base_uri, kind.service, kind.operation);
-        let rate = self
-            .rates
-            .entry(name.to_owned())
-            .or_insert_with(|| ProviderRate::new(name));
-        let call = call_gateway(&self.http, rate, &kind.operation, &url, &query).await;
+        let call = call_gateway(&self.http, &self.rate, &kind.operation, &url, &query).await;
         *state.budget.calls.entry(name.to_owned()).or_insert(0) += call.attempts;
         if call.parked {
             return Ok((None, Answer::QuotaRefused, call.attempts));
@@ -358,7 +354,7 @@ async fn ask_month(
     for lawd in districts {
         let mut seen = 0_u64;
         for page in 1_u64.. {
-            if state.budget.quota_refused.contains(name) || fetcher.unreachable(name) {
+            if state.budget.quota_refused.contains(name) || fetcher.unreachable() {
                 return Ok(MonthAnswer::Stopped);
             }
             let params = [
@@ -368,7 +364,7 @@ async fn ask_month(
                 ("numOfRows", contract.page_size.to_string()),
             ];
             let sent = fetcher.send(contract, state, name, &params, now).await;
-            if fetcher.unreachable(name) {
+            if fetcher.unreachable() {
                 return Ok(MonthAnswer::Stopped);
             }
             let (line, answer, attempts) = sent?;
@@ -574,7 +570,7 @@ pub async fn run() -> anyhow::Result<()> {
             .context("failed to build the data.go.kr HTTP client")?,
         base_uri: config.base_uri.clone(),
         service_key: config.service_key.clone(),
-        rates: BTreeMap::new(),
+        rate: ProviderRate::new(KEY_RATE),
     };
     let live = if config.live_write {
         live_write_target_preflight().context("RTMS collection live-write preflight failed")?;
