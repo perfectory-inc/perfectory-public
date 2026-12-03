@@ -2,6 +2,10 @@ use chrono::{DateTime, Utc};
 use foundation_publisher_collection::rt_molit_real_transaction_collect::{month_index, Stage};
 use foundation_publisher_silver::legal_dong_code_snapshot_stage::CodeRow;
 
+use outbound_http_infrastructure::unreachable_warning;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
 use super::*;
 
 fn at(text: &str) -> DateTime<Utc> {
@@ -180,5 +184,78 @@ async fn an_unreachable_api_stops_its_month_asks_nothing_and_is_asked_again_next
     assert_eq!(
         unreachable_warning(&fetcher.rate_evidence()).as_deref(),
         Some("unreachable this run, asked again next run: real_transaction_land_trade")
+    );
+}
+
+#[tokio::test]
+async fn a_429_that_outlasts_the_attempts_parks_its_kind_and_the_next_kind_is_asked() {
+    // 2026-12-03 run f3b55462: getRTMSDataSvcInduTrade answered HTTP 429 `TooManyRequests` through every
+    // attempt and the run failed before it asked any other kind. Each kind's API has its own quota:
+    // the 429 parks that kind until the quota's reset and the run asks the next (root ADR-0629,
+    // addendum 2026-12-03).
+    let contract = source_contract().unwrap();
+    let parked = "real_transaction_industrial_trade";
+    let asked = "real_transaction_land_trade";
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/{}/{}",
+            contract.kinds[parked].service, contract.kinds[parked].operation
+        )))
+        .respond_with(ResponseTemplate::new(429).set_body_string("TooManyRequests"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"response": {"header": {"resultCode": "03", "resultMsg": "NO_DATA"}}}),
+        ))
+        .with_priority(10)
+        .mount(&server)
+        .await;
+    let mut fetcher = Fetcher {
+        http: reqwest::Client::new(),
+        base_uri: server.uri(),
+        service_key: "test".to_owned(),
+        rates: BTreeMap::new(),
+    };
+    let mut state = State::default();
+    let now = at("2026-12-03T02:04:00Z");
+    state.roll_budget(now);
+    let month = month_index("2026-10").unwrap();
+    let districts = ["00000".to_owned()];
+
+    let first = ask_month(
+        &mut fetcher,
+        &contract,
+        &mut state,
+        parked,
+        month,
+        &districts,
+        now,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(first, MonthAnswer::Stopped));
+    assert!(!state.fits(parked), "parked for the rest of the KST day");
+    let second = ask_month(
+        &mut fetcher,
+        &contract,
+        &mut state,
+        asked,
+        month,
+        &districts,
+        now,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(second, MonthAnswer::Whole(_)));
+    assert!(state.fits(asked));
+    assert_eq!(
+        parked_until(&state.budget.quota_refused, now),
+        BTreeMap::from([(parked.to_owned(), "2026-12-03T15:00:00+00:00".to_owned())])
+    );
+    assert_eq!(
+        run_warning(&state.budget.quota_refused, now, &fetcher.rate_evidence()).as_deref(),
+        Some("provider quota spent, parked until 2026-12-03T15:00:00+00:00: real_transaction_industrial_trade")
     );
 }

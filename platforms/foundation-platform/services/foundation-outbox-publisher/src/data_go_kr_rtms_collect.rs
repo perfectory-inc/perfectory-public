@@ -52,9 +52,12 @@ use crate::bronze_line_objects::{JsonLinesWriter, LineObjects, Target};
 use crate::bronze_object_storage::{
     live_write_bronze_object_storage_from_env, live_write_target_preflight,
 };
-use crate::data_go_kr_onbid_collect::{call_gateway, kst_date, read_answer, Answer, ResultCodes};
+use crate::data_go_kr_onbid_collect::{
+    all_parked, call_gateway, kst_date, parked_until, quota_reset, read_answer, run_warning,
+    Answer, ResultCodes,
+};
 use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
-use outbound_http_infrastructure::{unreachable_warning, ProviderRate, RateEvidence};
+use outbound_http_infrastructure::{ProviderRate, RateEvidence};
 
 /// `infra/lakehouse/contracts/data-go-kr-rtms.contract.json`, as compiled in.
 const CONTRACT_JSON: &str =
@@ -200,7 +203,8 @@ pub(crate) struct Budget {
     pub(crate) kst_date: Option<NaiveDate>,
     /// Calls sent this KST day, per kind (one API each), every retry counted.
     pub(crate) calls: BTreeMap<String, u32>,
-    /// Kinds whose API's provider quota is spent today: its quota answer, or X-RateLimit-Remaining 0.
+    /// Kinds whose API is parked today, its provider quota spent: its quota answer, or an HTTP 429
+    /// that outlasted the attempts (root ADR-0629, addendum 2026-12-03).
     pub(crate) quota_refused: BTreeSet<String>,
 }
 
@@ -308,7 +312,7 @@ impl Fetcher {
         name: &str,
         params: &[(&str, String)],
         now: DateTime<Utc>,
-    ) -> anyhow::Result<(String, Answer, u32)> {
+    ) -> anyhow::Result<(Option<String>, Answer, u32)> {
         let kind = &contract.kinds[name];
         let mut query = vec![
             ("serviceKey", self.service_key.clone()),
@@ -322,6 +326,9 @@ impl Fetcher {
             .or_insert_with(|| ProviderRate::new(name));
         let call = call_gateway(&self.http, rate, &kind.operation, &url, &query).await;
         *state.budget.calls.entry(name.to_owned()).or_insert(0) += call.attempts;
+        if call.parked {
+            return Ok((None, Answer::QuotaRefused, call.attempts));
+        }
         let (status, body) = call.answer?;
         let line = serde_json::to_string(&json!({
             "operation": kind.operation,
@@ -332,7 +339,7 @@ impl Fetcher {
         }))?;
         let answer = read_answer(&contract.result_codes, status, &body)
             .with_context(|| format!("{} {params:?}", kind.operation))?;
-        Ok((line, answer, call.attempts))
+        Ok((Some(line), answer, call.attempts))
     }
 }
 
@@ -366,7 +373,8 @@ async fn ask_month(
             }
             let (line, answer, attempts) = sent?;
             asked.calls += attempts;
-            asked.lines.push(line);
+            // A parked API's 429 is no answer to keep; the month it stops is dropped whole anyway.
+            asked.lines.extend(line);
             match answer {
                 Answer::NoData => break,
                 Answer::QuotaRefused => {
@@ -664,6 +672,7 @@ pub async fn run() -> anyhow::Result<()> {
         "calls": state.budget.calls,
         "deferred": deferred,
         "quota_refused": state.budget.quota_refused,
+        "parked_until": parked_until(&state.budget.quota_refused, now),
         "rates": fetcher.rate_evidence(),
     });
     write_json_file(
@@ -677,14 +686,20 @@ pub async fn run() -> anyhow::Result<()> {
         }),
     )?;
     println!("data-go-kr-rtms-summary-json {summary}");
+    let written = objects.iter().any(|object| object.written);
+    ensure!(
+        !all_parked(
+            work.iter().map(|item| item.dataset.as_str()),
+            &state.budget.quota_refused,
+            !objects.is_empty(),
+        ),
+        "every RTMS kind this run owed is parked until {} (quota spent); nothing landed (root ADR-0629)",
+        quota_reset(now).to_rfc3339()
+    );
     foundation_publisher_core::pipes::outcome_warned(
-        if objects.iter().any(|object| object.written) {
-            "changed"
-        } else {
-            "unchanged"
-        },
+        if written { "changed" } else { "unchanged" },
         Some(&summary),
-        unreachable_warning(&fetcher.rate_evidence()).as_deref(),
+        run_warning(&state.budget.quota_refused, now, &fetcher.rate_evidence()).as_deref(),
     );
     Ok(())
 }
