@@ -1,8 +1,8 @@
-mod settings;
+mod declared;
 #[cfg(test)]
 mod tests;
 
-pub use settings::{BronzeCommitSettings, ImportSettings, ReplaySettings, StagingDirSetting};
+pub use declared::{BronzeCommitSettings, ImportSettings, ReplaySettings, StagingDirSetting};
 
 use std::{fs, io::Read as _, path::PathBuf};
 
