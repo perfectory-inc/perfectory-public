@@ -9,7 +9,8 @@
 #
 # Allowed: the applied migrations and the switch's own (Postgres keeps the old rows' spelling); gongzzang's manifest
 # check, which accepts a manifest written before the switch; a read of the frozen Basin copy through its own catalog
-# (`r2.silver.parcel_boundaries`, the Basin compare and its runbook) until Basin is off (ADR-0626 N-last).
+# (`r2.silver.parcel_boundaries`, the Basin compare and its runbook) and the production shape ledger, Basin's
+# capture (root ADR-0476), until Basin is off (ADR-0626 N-last).
 rules:
   - id: parcel-boundary-final-name
     languages: [regex]
@@ -38,6 +39,7 @@ rules:
         - /tools/semgrep/rules/parcel-boundary-final-name.rs
       exclude:
         - /platforms/*/migrations/
+        - /platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-production-shape.json
         - /products/gongzzang/services/gongzzang-api/src/foundation_anchor_import.rs
         - /products/gongzzang/services/gongzzang-api/src/foundation_anchor_import/tests.rs
     pattern-regex: (?<!r2\.)(\bsilver\.parcel_boundaries\b|`silver`\.`parcel_boundaries`)
