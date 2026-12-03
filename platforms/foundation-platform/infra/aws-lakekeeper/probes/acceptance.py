@@ -2,7 +2,7 @@
 
 python -I -c <loader; this file> <step> [args]: the shared part (common.py) comes as the module `common`. Steps:
 health; lake-mints <count> [workers] [namespace.table] (T13, common); lake-migrate <namespace.table> (T17);
-lake-compare <basin namespace.table> <lakekeeper namespace.table> (T17 of a rebuild, W109e); lake-probe-drop. Its tables live in ACCEPTANCE_NAMESPACE only, never in a namespace the warehouse declares, and
+lake-compare <basin namespace.table> <lakekeeper namespace.table> [시도 code] (T17 of a rebuild, W109e); lake-probe-drop. Its tables live in ACCEPTANCE_NAMESPACE only, never in a namespace the warehouse declares, and
 lake-probe-drop removes that namespace with every table and file in it right after, so the reconciler finds no drift.
 
 It runs in the release's code-location image (orchestration/dagster/Dockerfile.aws), whose user writes only /tmp:
@@ -276,19 +276,42 @@ def attach_both(con):
 LOAD_WRITTEN = ("source_record_id", "ingested_at_utc")
 
 
-def step_lake_compare(old, new):
+# A compare's one-시도 scope (rules: one 시도 plus result checks, never national, unless the table is national by
+# nature): the first of these columns the table has, the 시도 code equal or the code's first two digits.
+SCOPE_COLUMNS = (("sido_code", "{column} = '{sido}'"), ("pnu", "{column} LIKE '{sido}%'"),
+                 ("new_pnu", "{column} LIKE '{sido}%'"), ("legal_dong_code", "{column} LIKE '{sido}%'"),
+                 ("region_cd", "{column} LIKE '{sido}%'"))
+
+
+def scope_filter(columns, sido):
+    """The WHERE both sides of a compare read under (None for the whole table), or an error string."""
+    if sido is None:
+        return None
+    if not (len(sido) == 2 and sido.isdigit()):
+        return f"a 시도 code is two digits, got {sido!r}"
+    for column, form in SCOPE_COLUMNS:
+        if column in columns:
+            return "WHERE " + form.format(column=column, sido=sido)
+    return f"no 시도 column among {[column for column, _ in SCOPE_COLUMNS]}"
+
+
+def step_lake_compare(old, new, sido=None):
     """T17 for a component rebuilt from Bronze by its own load (coordinator 2026-11-28, W109e), not copied: the old
-    catalog's table (Basin, frozen at the switch) against the rebuilt one, both at their heads, in one DuckDB.
+    catalog's table (Basin, frozen at the switch) against the rebuilt one, both at their heads, in one DuckDB; with
+    `sido`, both sides only under that 시도 (scope_filter), for a table that is not national by nature (W121d).
 
     - objects: each side's rows grouped by their Bronze object (source_record_id), each object signed by its row count
       and the hash of its rows without the load's own columns; the old side's objects must all be in the new one, and
       an object only the new side has must be newer than the old side's newest (collected after its last load), or be
       an old-side gap: a Bronze object of the ledger (every rebuilt object is one) that the old side never loaded, none
       of its rows being there (coordinator 2026-12-02: the ILIS notices' first two runs of 2026-11-12, which Basin
-      never loaded). Such objects are listed and counted, not failed; one the old side loaded in part still fails;
-    - keys: the contract's key and newest_first unique on each side;
+      never loaded). Such objects are listed and counted, not failed; one the old side loaded in part still fails.
+      A table without source_snapshot_id has no newest: every rebuild-only object must be an old-side gap. A table
+      without source_record_id (one its load derives from no Bronze object, as the steward's) is compared as rows:
+      equal counts, equal hash of every row, equal count and hash per column;
+    - keys: the contract's key and newest_first unique on each side, when the contract states one;
     - columns: count and hash of every column but the load's own, equal when the new side holds no newer object;
-    - ingested_at_utc by presence: every row of the new side has one."""
+    - ingested_at_utc by presence: every row of the new side has one, when the table has the column."""
     with open(TABLE_CONTRACTS, encoding="utf-8") as file:
         contracts = json.load(file)["contracts"]
     contract = contracts[new]
@@ -296,67 +319,85 @@ def step_lake_compare(old, new):
     key = [*latest.get("key", []), *latest.get("newest_first", [])]
     columns = [column["name"] for column in contract["columns"]]
     compared = [column for column in columns if column not in LOAD_WRITTEN]
+    where = scope_filter(columns, sido)
+    if where is not None and not where.startswith("WHERE "):
+        check("T17 scope", "a 시도 column", where)
+        return
     con = duckdb_connect()
     os.environ["SHOW_ERROR_MESSAGES"] = "true"
     ok, run = attach_both(con)
     if not ok:
         return
-    sides = {"old": f"basin.{old}", "new": f"lk.{new}"}
+    sides = {"old": f"(SELECT * FROM basin.{old} {where or ''})", "new": f"(SELECT * FROM lk.{new} {where or ''})"}
     signature = f"hash({', '.join(compared)})"
+    by_object = "source_record_id" in columns
+    has_snapshot = "source_snapshot_id" in columns
+    has_ingested = "ingested_at_utc" in columns
     profiles = {}
     for side, relation in sides.items():
-        status, rows = run(f"SELECT count(*), count(DISTINCT ({', '.join(key)})), count(ingested_at_utc), "
-                           f"max(source_snapshot_id) FROM {relation}")
+        parts = ["count(*)", f"count(DISTINCT ({', '.join(key)}))" if key else "NULL",
+                 "count(ingested_at_utc)" if has_ingested else "NULL",
+                 "max(source_snapshot_id)" if has_snapshot else "NULL", f"sum({signature})::VARCHAR"]
+        status, rows = run(f"SELECT {', '.join(parts)} FROM {relation} s")
         if not check(f"profile of the {side} side ({relation})", 200, status):
             return
         status, per_column = run("SELECT " + ", ".join(f"concat(count({c}), ':', sum(hash({c})))" for c in compared)
-                                 + f" FROM {relation}")
-        status_objects, objects = run(f"SELECT source_record_id, count(*), sum({signature})::VARCHAR, min(source_snapshot_id) "
-                                      f"FROM {relation} GROUP BY 1")
-        if not (check(f"columns of the {side} side", 200, status) and check(f"objects of the {side} side", 200, status_objects)):
+                                 + f" FROM {relation} s")
+        if not check(f"columns of the {side} side", 200, status):
             return
-        rows, distinct, ingested, newest = rows[0]
+        objects = []
+        if by_object:
+            status, objects = run(f"SELECT source_record_id, count(*), sum({signature})::VARCHAR, "
+                                  f"{'min(source_snapshot_id)' if has_snapshot else 'NULL'} FROM {relation} s GROUP BY 1")
+            if not check(f"objects of the {side} side", 200, status):
+                return
+        rows, distinct, ingested, newest, row_hash = rows[0]
         profiles[side] = {"rows": rows, "distinct_keys": distinct, "ingested": ingested, "newest": newest,
-                          "columns": dict(zip(compared, per_column[0], strict=True)),
+                          "row_hash": row_hash, "columns": dict(zip(compared, per_column[0], strict=True)),
                           "objects": [(count, digest, snapshot, record) for record, count, digest, snapshot in objects]}
     old_side, new_side = profiles["old"], profiles["new"]
-    unmatched = list(new_side["objects"])
-    missing = []
-    for count, digest, snapshot, _ in old_side["objects"]:
-        found = next((item for item in unmatched if item[0] == count and item[1] == digest), None)
-        if found is None:
-            missing.append({"rows": count, "snapshot": snapshot})
-        else:
-            unmatched.remove(found)
-    emit(note="T17 rebuild sides", old=old, new=new, old_rows=old_side["rows"], new_rows=new_side["rows"],
+    emit(note="T17 rebuild sides", old=old, new=new, scope=where, old_rows=old_side["rows"], new_rows=new_side["rows"],
          old_objects=len(old_side["objects"]), new_objects=len(new_side["objects"]), key=key)
-    check("T17 every object of the old side is in the rebuild, row for row", 0, len(missing), missing=missing[:10])
-    later = [item for item in unmatched if old_side["newest"] is None or item[2] > old_side["newest"]]
-    earlier = sorted((item for item in unmatched if item not in later), key=lambda item: item[2] or "")
-    # An earlier object none of whose rows the old side holds was never loaded there: the old side's gap.
-    seen_on_old = {}
-    if earlier:
-        records = ", ".join("'" + item[3].replace("'", "''") + "'" for item in earlier)
-        status, seen = run(f"WITH old_rows AS (SELECT DISTINCT {signature} AS row_hash FROM {sides['old']}) "
-                           f"SELECT n.source_record_id, count(o.row_hash) FROM (SELECT source_record_id, {signature} AS row_hash "
-                           f"FROM {sides['new']} WHERE source_record_id IN ({records})) n "
-                           "LEFT JOIN old_rows o USING (row_hash) GROUP BY 1")
-        if not check("rows of the rebuild-only objects on the old side", 200, status):
-            return
-        seen_on_old = dict(seen)
-    gap = [item for item in earlier if seen_on_old.get(item[3], 0) == 0]
-    other = [item for item in earlier if item not in gap]
-    emit(note="T17 old-side gap: ledger objects the old side never loaded", objects=len(gap),
-         rows=sum(item[0] for item in gap), gap=[{"rows": count, "snapshot": snapshot} for count, _, snapshot, _ in gap[:20]])
-    check("T17 an object only the rebuild holds was collected after the old side's last load, or the old side never "
-          "loaded it", 0, len(other), rebuilt_only=len(unmatched), newest_old=old_side["newest"],
-          earlier=[{"rows": count, "snapshot": snapshot, "rows_on_old": seen_on_old.get(record, 0)}
-                   for count, _, snapshot, record in other[:20]])
-    check("T17 keys unique on the old side", old_side["rows"], old_side["distinct_keys"])
-    check("T17 keys unique in the rebuild", new_side["rows"], new_side["distinct_keys"])
-    check("T17 every rebuilt row has ingested_at_utc", new_side["rows"], new_side["ingested"])
+    unmatched = []
+    if by_object:
+        unmatched = list(new_side["objects"])
+        missing = []
+        for count, digest, snapshot, _ in old_side["objects"]:
+            found = next((item for item in unmatched if item[0] == count and item[1] == digest), None)
+            if found is None:
+                missing.append({"rows": count, "snapshot": snapshot})
+            else:
+                unmatched.remove(found)
+        check("T17 every object of the old side is in the rebuild, row for row", 0, len(missing), missing=missing[:10])
+        later = [item for item in unmatched if has_snapshot and (old_side["newest"] is None or item[2] > old_side["newest"])]
+        earlier = sorted((item for item in unmatched if item not in later), key=lambda item: item[2] or "")
+        # An earlier object none of whose rows the old side holds was never loaded there: the old side's gap.
+        seen_on_old = {}
+        if earlier:
+            records = ", ".join("'" + item[3].replace("'", "''") + "'" for item in earlier)
+            status, seen = run(f"WITH old_rows AS (SELECT DISTINCT {signature} AS row_hash FROM {sides['old']} s) "
+                               f"SELECT n.source_record_id, count(o.row_hash) FROM (SELECT source_record_id, {signature} AS row_hash "
+                               f"FROM {sides['new']} s WHERE source_record_id IN ({records})) n "
+                               "LEFT JOIN old_rows o USING (row_hash) GROUP BY 1")
+            if not check("rows of the rebuild-only objects on the old side", 200, status):
+                return
+            seen_on_old = dict(seen)
+        gap = [item for item in earlier if seen_on_old.get(item[3], 0) == 0]
+        other = [item for item in earlier if item not in gap]
+        emit(note="T17 old-side gap: ledger objects the old side never loaded", objects=len(gap),
+             rows=sum(item[0] for item in gap), gap=[{"rows": count, "snapshot": snapshot} for count, _, snapshot, _ in gap[:20]])
+        check("T17 an object only the rebuild holds was collected after the old side's last load, or the old side never "
+              "loaded it", 0, len(other), rebuilt_only=len(unmatched), newest_old=old_side["newest"],
+              earlier=[{"rows": count, "snapshot": snapshot, "rows_on_old": seen_on_old.get(record, 0)}
+                       for count, _, snapshot, record in other[:20]])
+    if key:
+        check("T17 keys unique on the old side", old_side["rows"], old_side["distinct_keys"])
+        check("T17 keys unique in the rebuild", new_side["rows"], new_side["distinct_keys"])
+    if has_ingested:
+        check("T17 every rebuilt row has ingested_at_utc", new_side["rows"], new_side["ingested"])
     if not unmatched:
         check("T17 equal row counts", old_side["rows"], new_side["rows"])
+        check("T17 equal hash of every row but the load's own columns", old_side["row_hash"], new_side["row_hash"])
         differ = sorted(c for c in compared if old_side["columns"][c] != new_side["columns"][c])
         check("T17 equal count and hash per column but the load's own", 0, len(differ), differ=differ,
               columns=len(compared))
@@ -392,7 +433,7 @@ STEPS = {
     "health": lambda: step_health(),
     "lake-mints": lambda count, workers="50", table="silver.w109_smoke": step_lake_mints(count, workers, table),
     "lake-migrate": lambda source: step_lake_migrate(source),
-    "lake-compare": lambda old, new: step_lake_compare(old, new),
+    "lake-compare": lambda old, new, sido=None: step_lake_compare(old, new, sido),
     "lake-probe-drop": lambda: step_lake_probe_drop(),
 }
 
