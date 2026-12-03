@@ -67,3 +67,32 @@ fn a_planned_archive_that_did_not_land_fails_the_run() {
         "a batch that wrote no summary landed nothing it can show"
     );
 }
+
+#[test]
+fn each_source_says_how_many_archives_and_editions_it_lists_and_bronze_lacks() {
+    let archive = |file_no: &str, base_ym: &str| {
+        json!({"download_kind": "selection_archive", "download_ds_id": "20991231DS99999", "file_no": file_no,
+               "base_ym": base_ym})
+    };
+    let inventory = json!({"jobs": [
+        {"source_slug": "vworldkr__latest_only", "files": [archive("1", "2026-11"), archive("2", "2026-11")]},
+        {"source_slug": "vworldkr__history", "files": [archive("3", "2026-10"), archive("4", "2026-11")]},
+        {"source_slug": "vworldkr__no_archive", "files": [{"download_kind": "single_resource_file"}]},
+    ]});
+    let lacked = json!({"selection_archives": [
+        {"source_slug": "vworldkr__history", "download_ds_id": "20991231DS99999", "file_no": "3",
+         "status": "deferred_selection_archive"},
+        {"source_slug": "vworldkr__history", "download_ds_id": "20991231DS99999", "file_no": "4",
+         "status": "skipped_existing"},
+    ]});
+    let editions = archive_editions(&inventory, &lacked);
+    assert_eq!(
+        editions["vworldkr__latest_only"],
+        json!({"listed": 2, "editions": 1, "lacking": 0})
+    );
+    assert_eq!(
+        editions["vworldkr__history"],
+        json!({"listed": 2, "editions": 2, "lacking": 1})
+    );
+    assert!(editions.get("vworldkr__no_archive").is_none());
+}

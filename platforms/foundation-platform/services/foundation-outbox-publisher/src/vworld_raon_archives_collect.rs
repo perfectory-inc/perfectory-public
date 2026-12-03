@@ -52,6 +52,59 @@ fn archive_sources(inventory: &Value) -> BTreeSet<String> {
         .collect()
 }
 
+/// Per source of the listing's RAON archives: how many it lists, over how many editions (`base_ym`), and how many
+/// Bronze lacks (`lacked`'s `deferred_selection_archive` reports). A source listed in one edition is one the provider
+/// keeps only at its latest, whose older editions only an earlier run could have landed (coordinator 2026-12-03).
+fn archive_editions(inventory: &Value, lacked: &Value) -> Value {
+    let missing = lacked["selection_archives"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|report| report["status"] == "deferred_selection_archive")
+        .filter_map(|report| {
+            Some((
+                report["source_slug"].as_str()?,
+                report["download_ds_id"].as_str()?,
+                report["file_no"].as_str()?,
+            ))
+        })
+        .collect::<BTreeSet<_>>();
+    let mut sources = serde_json::Map::new();
+    for job in inventory["jobs"].as_array().into_iter().flatten() {
+        let Some(source) = job["source_slug"].as_str() else {
+            continue;
+        };
+        let archives = job["files"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|file| file["download_kind"] == "selection_archive")
+            .collect::<Vec<_>>();
+        if archives.is_empty() {
+            continue;
+        }
+        let editions = archives
+            .iter()
+            .map(|file| file["base_ym"].as_str().unwrap_or("-"))
+            .collect::<BTreeSet<_>>();
+        let lacking = archives
+            .iter()
+            .filter(|file| {
+                missing.contains(&(
+                    source,
+                    file["download_ds_id"].as_str().unwrap_or_default(),
+                    file["file_no"].as_str().unwrap_or_default(),
+                ))
+            })
+            .count();
+        sources.insert(
+            source.to_owned(),
+            json!({"listed": archives.len(), "editions": editions.len(), "lacking": lacking}),
+        );
+    }
+    Value::Object(sources)
+}
+
 /// One run's limits: the catalog's file count (or an attended run's `max_files`) and byte budget.
 fn limits(block: &Value, max_files: Option<&str>) -> anyhow::Result<ProviderAcquisitionPlanLimits> {
     let budget = block["selection_archive_new_bytes_budget"]
@@ -198,8 +251,11 @@ pub async fn run() -> anyhow::Result<()> {
     let report =
         compile_provider_acquisition_plan_report(&read_blocked_file_rows(&evidence)?, limits)?;
     let plan = serde_json::to_value(&report)?;
+    let editions = archive_editions(&read_json(&inventory)?, &lacked);
     if report.status != "ready" {
-        println!("{SUMMARY} {}", verdict(&plan, 0, None).0);
+        let (mut summary, _) = verdict(&plan, 0, None);
+        summary["archives_by_source"] = editions;
+        println!("{SUMMARY} {summary}");
         bail!(
             "the {} planned archives list {} bytes, past the budget of {:?} (root ADR-0170)",
             report.job_count,
@@ -208,7 +264,8 @@ pub async fn run() -> anyhow::Result<()> {
         );
     }
     if report.job_count == 0 {
-        let summary = json!({"status": "nothing-to-fetch", "candidates": report.candidate_count, "planned": 0});
+        let summary = json!({"status": "nothing-to-fetch", "candidates": report.candidate_count, "planned": 0,
+                             "archives_by_source": editions});
         println!("{SUMMARY} {summary}");
         pipes::outcome("unchanged", Some(&summary));
         return Ok(());
@@ -222,6 +279,7 @@ pub async fn run() -> anyhow::Result<()> {
     let batch = read_json(&output_root.join(&batch_id).join("summary.json")).ok();
     let (mut summary, word) = verdict(&plan, exit, batch.as_ref());
     summary["seconds"] = json!(started.elapsed().as_secs());
+    summary["archives_by_source"] = editions;
     println!("{SUMMARY} {summary}");
     match word {
         Ok(word) => {
