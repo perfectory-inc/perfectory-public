@@ -256,7 +256,7 @@ mod tests {
     #[test]
     fn what_bronze_lacks_is_counted_per_source_with_its_oldest_date() {
         let lacked = |source: &str, size_bytes: u64, listed: Option<NaiveDate>| LackedFile {
-            release: "30017-9999-undated".to_owned(),
+            release: "20991231DS99999-9999-undated".to_owned(),
             source_slug: source.to_owned(),
             size_bytes,
             listed,
