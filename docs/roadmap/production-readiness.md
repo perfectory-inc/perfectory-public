@@ -204,10 +204,10 @@ last_reviewed: 2026-11-07
 
 | 사용자 가치 | Silver 표 | by-PNU 레인 | 타일 | 공짱 화면 |
 | --- | --- | --- | --- | --- |
+| 공장·산업단지 | 산업단지 기본 정보 (`silver.industrial_complex`) | — | `complex-tiles` | 화면 |
 | 공장·산업단지 | 산업단지 경계 (`silver.industrial_complex_boundaries`) | — | `complex-tiles` | 화면 |
 | 공장·산업단지 | 산업단지 고시 첨부 (`silver.industrial_complex_notice_attachment`) | — | — | 화면 |
 | 공장·산업단지 | 산업단지 고시 읽은 기록 (`silver.industrial_complex_notice_detail`) | — | — | 화면 |
-| 공장·산업단지 | 산업단지 기본 정보 (`silver.industrial_complexes`) | — | `complex-tiles` | 화면 |
 | 공장·산업단지 | 전국 등록공장 (`silver.registered_factory`) | `parcel-factories` | `zoning-overlay-tiles` | 화면 |
 | 공장·산업단지 | 산업단지와 필지 소속 (`silver.complex_parcel_memberships`) | — | — | 없음 |
 | 공장·산업단지 | 산업용지 분양공고 첨부 (`silver.industrial_land_sale_notice_attachment`) | — | — | 없음 |
@@ -394,7 +394,7 @@ last_reviewed: 2026-11-07
   > - **Iceberg 카탈로그: 통과.** 네임스페이스는 `silver`, `gongzzang_silver`,
   >   `tiles_slice_proof`이고 `silver`에는 `building_register_units`와
   >   `building_register_unit_areas`가 있다. 그 테이블의 현재 스냅샷을 읽는 데 성공했다.
-  > - **`silver.industrial_complexes`는 존재하지 않는다.** 스모크의 기본 대상이 이것이어서 레인이
+  > - **`silver.industrial_complex`는 존재하지 않는다.** 스모크의 기본 대상이 이것이어서 레인이
   >   실패했고, 원인은 파이프라인이 아니라 **없는 테이블을 가리킨 설정**이었다.
   > - **data.go.kr: 상대 서버 오류.** HTTP 502에 `returnReasonCode 04`(HTTP 에러)로, 인증 단계에
   >   도달하지도 못했다. 서비스 키 문제가 아니므로 재시도 대상이다.

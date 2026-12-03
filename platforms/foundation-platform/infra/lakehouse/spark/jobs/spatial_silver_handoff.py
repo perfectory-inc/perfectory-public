@@ -3,7 +3,7 @@
 
 Two jobs write a geometry handoff into a Silver table: `vworld_parcel_boundaries_handoff_to_silver`
 and `industrial_complex_boundaries_handoff_to_silver`. They differ in real ways — one joins its
-rows to `silver.industrial_complexes` for identity and province, the other derives nothing and
+rows to `silver.industrial_complex` for identity and province, the other derives nothing and
 checks a 19-digit PNU instead — and those differences belong in the jobs.
 
 Everything else had been copied. Measured 2026-09-02, thirty functions carried the same name in

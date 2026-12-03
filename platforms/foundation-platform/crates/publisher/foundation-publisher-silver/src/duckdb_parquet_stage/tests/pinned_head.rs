@@ -5,7 +5,7 @@
 //! What this prevents: a producer diffs against snapshot S, a compaction or another run commits,
 //! and the library re-applies the append to the new head as it does for every append (`iceberg`
 //! 0.11.0 reloads the table before each commit attempt). The rows of S's difference then sit on
-//! top of rows they were never compared with. On 2026-10-16 `silver.industrial_complexes` held
+//! top of rows they were never compared with. On 2026-10-16 `silver.industrial_complex` held
 //! three copies of every complex (4,326 rows) because loads appended with nothing deciding which
 //! row was current; an unpinned difference is the same table one race later.
 

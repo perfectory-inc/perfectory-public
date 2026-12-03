@@ -140,6 +140,8 @@ S 의 릴리스부터 모든 aws-apply 가 Lakekeeper 조정기에서 멈췄다:
   적재라 옮기기만 한다: 호스트 스크립트의 네 걸음(입력 계획 → 주소 해석 → 내보내기 → DuckDB 적재)을 한 프로세스에서 한 실행
   폴더로 돌고, 모든 입력이 기록돼 있거나 바뀐 단지가 없으면 `unchanged`.
 - 카탈로그는 레인의 Lakekeeper 클라이언트로 연다(`CatalogSettings::from_env()?.rest_catalog()`, #1902 의 부류).
+- 표는 최종 이름 `silver.industrial_complex` 로 옮긴다(이름 등록부 규칙 7, 조정기는 옛 이름을 만들지 않는다; 등록부의 바꿀
+  목록에서 그 줄을 지운다). Basin 의 실물 모양 원장과 Basin 을 읽는 손 스모크의 기본 표는 옛 이름 그대로다.
 - B4 의 나머지(행정·산단 경계 넘김, 그 제공 Gold 둘, 장소 식별 발행, 필지 제공 Gold, 지도 편집 접기)는 Spark 를 DuckDB 로 옮기는
   일이라 따로 한다.
 

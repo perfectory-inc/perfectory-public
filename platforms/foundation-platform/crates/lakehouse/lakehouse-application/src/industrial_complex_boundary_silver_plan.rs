@@ -8,9 +8,9 @@
 //!
 //! - `complex_id` — the only definition of an industrial complex's id lives in
 //!   `industrial_complex_bronze_to_silver.py`, which derives it while writing
-//!   `silver.industrial_complexes`. Recomputing it here would put the same rule in two places, and
+//!   `silver.industrial_complex`. Recomputing it here would put the same rule in two places, and
 //!   a boundary whose id is derived by a second implementation joins to nothing the moment the two
-//!   drift. The writer reads it off `silver.industrial_complexes` instead.
+//!   drift. The writer reads it off `silver.industrial_complex` instead.
 //! - `sido_code` — required and a partition key, but the boundary source does not carry an
 //!   administrative code at all. It comes from the same join.
 //!
@@ -48,7 +48,7 @@ pub const BOUNDARY_KIND_OFFICIAL: &str = "official";
 /// One industrial-complex boundary as read from the provider source.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IndustrialComplexBoundarySource {
-    /// Source-side official industrial-complex code, the join key to `silver.industrial_complexes`.
+    /// Source-side official industrial-complex code, the join key to `silver.industrial_complex`.
     pub official_complex_code: String,
     /// Polygonal geometry in [`INDUSTRIAL_COMPLEX_BOUNDARY_SRID`].
     pub geometry: ParsedPolygonalGeometry,
@@ -347,7 +347,7 @@ fn row_to_json_value(row: &IndustrialComplexBoundarySilverRow) -> JsonValue {
         "boundary_id".to_owned(),
         JsonValue::String(row.boundary_id.clone()),
     );
-    // Filled by the writer from its join against `silver.industrial_complexes`.
+    // Filled by the writer from its join against `silver.industrial_complex`.
     record.insert("complex_id".to_owned(), JsonValue::Null);
     record.insert("sido_code".to_owned(), JsonValue::Null);
     record.insert(

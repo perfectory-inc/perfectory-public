@@ -78,7 +78,7 @@ fn the_batch_record_is_what_the_spark_path_writes() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// `silver.industrial_complexes` carries decimal(18,2) and decimal(5,2) columns: a staged
+/// `silver.industrial_complex` carries decimal(18,2) and decimal(5,2) columns: a staged
 /// file's unscaled integer must carry the column's own precision and scale, and its bounds turn
 /// from Parquet's little-endian integer into Iceberg's big-endian unscaled value.
 #[test]

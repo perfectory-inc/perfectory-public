@@ -2,7 +2,7 @@
 # 산업단지 기본 정보의 Silver 적재 (root ADR-0033, ADR-0559). 등록된 작업 silver_industrial_complexes(duckdb 풀)를
 # 입력(산업단지 프로필 통합본·ILIS 목록·고시·상세·시군구 경계)의 새 Bronze 객체가 깨운다. Spark 는 쓰지 않는다.
 #
-# 1. plan-industrial-complex-silver-inputs 가 R2 에서 입력마다 가장 새 객체를 고르고, silver.industrial_complexes 의
+# 1. plan-industrial-complex-silver-inputs 가 R2 에서 입력마다 가장 새 객체를 고르고, silver.industrial_complex 의
 #    커밋 기록이 그것을 모두 가지면 아무것도 받지 않고 끝난다(unchanged). 아니면 이 실행의 폴더로 제 키 그대로 받는다.
 # 2. build-industrial-complex-address-resolution 이 주소를 해석하고, export-industrial-complex-bronze-raw-jsonl 이
 #    단지마다 한 줄을 쓴다(둘 다 그대로).

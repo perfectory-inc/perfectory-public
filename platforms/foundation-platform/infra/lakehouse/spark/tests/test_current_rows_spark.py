@@ -1,4 +1,4 @@
-"""`current_rows` on a Spark runtime (root ADR-0267): an append-only `silver.industrial_complexes`
+"""`current_rows` on a Spark runtime (root ADR-0267): an append-only `silver.industrial_complex`
 that holds several versions of each complex yields exactly the contract's current row per code, and
 the boundary export joins one complex per boundary rather than one per version.
 
@@ -43,7 +43,7 @@ class CurrentRowsSparkTest(unittest.TestCase):
                      .config("spark.sql.shuffle.partitions", "2")
                      .config("spark.sql.session.timeZone", "UTC").getOrCreate())
         cls.spark.sparkContext.setLogLevel("ERROR")
-        cls.contract = load_lakehouse_contract("silver.industrial_complexes")
+        cls.contract = load_lakehouse_contract("silver.industrial_complex")
 
     @classmethod
     def tearDownClass(cls):

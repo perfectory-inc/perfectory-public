@@ -1,7 +1,7 @@
 //! The industrial-complex catalog in `DuckDB`.
 //!
 //! It was the Spark job `industrial_complex_silver_to_gold.py` (root ADR-0426, ADR-0564 §6): each
-//! complex's current row of `silver.industrial_complexes`, its 시도·시군구 carried to the current codes
+//! complex's current row of `silver.industrial_complex`, its 시도·시군구 carried to the current codes
 //! through the legal-dong pairs in force (`place_identity_stage`'s crosswalk), and the current 시도's
 //! name in the newest 법정동 snapshot (`build.sql`). The codes are re-derived on every build, so a new
 //! pair reaches the catalog by the next build, never by a merge of its own.
@@ -23,7 +23,7 @@ use crate::place_identity_stage::{
 use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 
 /// The table the catalog is built from.
-pub const SILVER: &str = "silver.industrial_complexes";
+pub const SILVER: &str = "silver.industrial_complex";
 /// The table the catalog replaces while its readers move (root ADR-0564 §6).
 pub const REPLACED: &str = "gold.complex_catalog";
 /// What a build reads, each at its pin.
@@ -65,7 +65,7 @@ const SILVER_COLUMNS: &[&str] = &[
 /// The snapshot of each input a build reads.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ComplexPins {
-    /// `silver.industrial_complexes`.
+    /// `silver.industrial_complex`.
     pub silver: i64,
     /// `silver.legal_dong_code_change`.
     pub code_changes: i64,

@@ -295,8 +295,8 @@ class DeclaredLoadIdentityTest(unittest.TestCase):
             spark,
             frame,
             ["complex_id"],
-            "`c`.`silver`.`industrial_complexes`",
-            "silver.industrial_complexes",
+            "`c`.`silver`.`industrial_complex`",
+            "silver.industrial_complex",
         )
 
         self.assertEqual(
@@ -319,8 +319,8 @@ class DeclaredLoadIdentityTest(unittest.TestCase):
             spark,
             frame,
             ["complex_id"],
-            "`c`.`silver`.`industrial_complexes`",
-            "silver.industrial_complexes",
+            "`c`.`silver`.`industrial_complex`",
+            "silver.industrial_complex",
         )
 
         self.assertIsNone(frame.truncated_at, "줄이는 읽기는 잘라서는 안 된다")

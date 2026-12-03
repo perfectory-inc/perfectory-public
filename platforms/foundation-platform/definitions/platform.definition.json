@@ -1655,7 +1655,6 @@
           "silver.building_register_units": "silver.building_register_unit",
           "silver.complex_parcel_memberships": "silver.industrial_complex_parcel_membership",
           "silver.industrial_complex_boundaries": "silver.industrial_complex_boundary",
-          "silver.industrial_complexes": "silver.industrial_complex",
           "silver.land_forest_ledger": "silver.land_forest_register",
           "silver.land_transfer_history": "silver.land_transfer",
           "silver.land_use_zone_area": "silver.regulation_zone",

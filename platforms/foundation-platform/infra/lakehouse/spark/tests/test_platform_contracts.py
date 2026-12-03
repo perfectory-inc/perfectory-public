@@ -38,7 +38,7 @@ from platform_contracts import (  # noqa: E402
 )
 
 BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL = "bronze.industrial_complexes_raw_jsonl"
-SILVER_INDUSTRIAL_COMPLEXES = "silver.industrial_complexes"
+SILVER_INDUSTRIAL_COMPLEXES = "silver.industrial_complex"
 GOLD_COMPLEX_CATALOG = "gold.complex_catalog"
 
 
@@ -59,7 +59,7 @@ class PlatformContractsTest(unittest.TestCase):
         self.assertIsNone(
             current_row_predicate(
                 {
-                    "table_name": "silver.industrial_complexes",
+                    "table_name": "silver.industrial_complex",
                     "current_row_predicate": None,
                 }
             )
@@ -163,7 +163,7 @@ def versioned_tables() -> set[str]:
     """Every table whose rows are not each current: it keeps versions per key or whole editions
     (`row_versions` neither `replaced`, `events` nor `unwritten`, root ADR-0286 §3, ADR-0377).
 
-    On 2026-10-16 the complex boundary release read `silver.industrial_complexes` whole while it
+    On 2026-10-16 the complex boundary release read `silver.industrial_complex` whole while it
     held three versions of each complex; on 2026-11-04 six readers still picked the code list's
     newest snapshot by their own `max(snapshot_date)`. Both are reads of every row of such a table.
     """
@@ -546,16 +546,16 @@ class CurrentRowRuleTest(unittest.TestCase):
             "edges": [{"from": "source", "to": "complexes", "via": ["jobs/writer.py"]}],
         }
         jobs = {
-            "writer.py": 'TABLE = "silver.industrial_complexes"\n',
-            "planted.py": 'frame = spark.table("silver.industrial_complexes")\n',
-            "planted_default.py": 'parser.add_argument("--complexes-iceberg-table", default="industrial_complexes")\n',
-            "planted_sql.py": 'spark.sql(f"SELECT * FROM {cat}.`silver`.`industrial_complexes`")\n',
+            "writer.py": 'TABLE = "silver.industrial_complex"\n',
+            "planted.py": 'frame = spark.table("silver.industrial_complex")\n',
+            "planted_default.py": 'parser.add_argument("--complexes-iceberg-table", default="industrial_complex")\n',
+            "planted_sql.py": 'spark.sql(f"SELECT * FROM {cat}.`silver`.`industrial_complex`")\n',
             "shared.py":"def read(frame, contract):\n    return current_rows(frame, contract)\n",
-            "via_shared.py": 'from shared import read\nTABLE = "industrial_complexes"\n',
-            "attribute.py": 'import platform_contracts as pc\nrows = pc.current_rows(spark.table("silver.industrial_complexes"), c)\n',
-            "prose.py": '"""Reads silver.industrial_complexes."""\nTABLE = "silver.industrial_complex_boundaries"\n',
-            "help_text.py": 'parser.add_argument("--table", help="Logical table, e.g. silver.industrial_complexes")\n',
-            "message.py": 'raise ValueError("silver.industrial_complexes holds no row of this edition")\n',
+            "via_shared.py": 'from shared import read\nTABLE = "industrial_complex"\n',
+            "attribute.py": 'import platform_contracts as pc\nrows = pc.current_rows(spark.table("silver.industrial_complex"), c)\n',
+            "prose.py": '"""Reads silver.industrial_complex."""\nTABLE = "silver.industrial_complex_boundaries"\n',
+            "help_text.py": 'parser.add_argument("--table", help="Logical table, e.g. silver.industrial_complex")\n',
+            "message.py": 'raise ValueError("silver.industrial_complex holds no row of this edition")\n',
         }
         with TemporaryDirectory() as tmp:
             for name, text in jobs.items():
@@ -919,14 +919,14 @@ class LoadUnitTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            load_identity_from_value("silver.industrial_complexes", value),
+            load_identity_from_value("silver.industrial_complex", value),
             "bronze/source=vworldkr__industrial_complex_profile/20991231DS99991-1.zip",
         )
 
     def test_a_value_that_does_not_match_its_declaration_is_an_error(self) -> None:
         """모양이 다른 값을 조용히 통과시키면 그것이 곧 다른 객체로 기록된다."""
         with self.assertRaisesRegex(ValueError, "declared prefix"):
-            load_identity_from_value("silver.industrial_complexes", "30138-6.zip#247930")
+            load_identity_from_value("silver.industrial_complex", "30138-6.zip#247930")
 
     def test_a_plain_object_value_is_left_alone(self) -> None:
         key = "bronze/source=vworldkr__industrial_complex_boundary/20991231DS99992-1.zip"

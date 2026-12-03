@@ -299,7 +299,7 @@ pub enum LakehouseLoadUnit {
     Object {
         /// Column holding the identity.
         column: &'static str,
-        /// Text before the object key, when the value wraps it. `silver.industrial_complexes`
+        /// Text before the object key, when the value wraps it. `silver.industrial_complex`
         /// writes `foundation-platform:bronze:{key}#{code}`, so reading the value whole would
         /// report 1,442 objects for one archive.
         object_prefix: Option<&'static str>,

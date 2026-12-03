@@ -18,7 +18,7 @@ fn passing_quality_evaluation_preserves_stdout_and_exit_code() -> TestResult {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         String::from_utf8(output.stdout)?.trim(),
-        "lakehouse-quality-evaluation-ok table=silver.industrial_complexes rules=6"
+        "lakehouse-quality-evaluation-ok table=silver.industrial_complex rules=6"
     );
     assert!(String::from_utf8(output.stderr)?.trim().is_empty());
     Ok(())
@@ -98,7 +98,7 @@ fn summary_json() -> Value {
     json!({
         "schema_version": "foundation-platform.spark_run_summary.v1",
         "job_name": "industrial_complex_bronze_to_silver",
-        "contract": "silver.industrial_complexes",
+        "contract": "silver.industrial_complex",
         "created_at_utc": "2026-05-18T12:00:00Z",
         "input": {"kind": "silver_handoff_jsonl", "path": "target/input.jsonl"},
         "target": {"kind": "parquet", "path": "target/output.parquet"},

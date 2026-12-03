@@ -199,6 +199,6 @@ customProperties:
       - "complex_id"
   - property: "upstreamDatasets"
     value:
-      - "silver.industrial_complexes"
+      - "silver.industrial_complex"
       - "silver.legal_dong_code"
       - "silver.legal_dong_code_change"

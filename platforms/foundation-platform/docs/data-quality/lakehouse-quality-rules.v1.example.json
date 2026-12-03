@@ -4,8 +4,8 @@
   "promotion_blocking": true,
   "rule_sets": [
     {
-      "table": "silver.industrial_complexes",
-      "table_contract_ref": "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json#/contracts/silver.industrial_complexes",
+      "table": "silver.industrial_complex",
+      "table_contract_ref": "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json#/contracts/silver.industrial_complex",
       "source_job": "industrial_complex_bronze_to_silver",
       "rules": [
         {

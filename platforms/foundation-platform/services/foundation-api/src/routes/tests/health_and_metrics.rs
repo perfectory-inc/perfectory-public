@@ -297,7 +297,7 @@ async fn router_rejects_over_concurrency_and_records_overload_metric(
 #[test]
 fn metrics_body_renders_lakehouse_freshness_metrics() {
     let metrics = vec![LakehouseBatchRunMetric {
-        contract: "silver.industrial_complexes".to_owned(),
+        contract: "silver.industrial_complex".to_owned(),
         created_at_unix_seconds: 1_779_120_000,
         recorded_at_unix_seconds: 1_779_120_030,
         row_count: 42,
@@ -314,13 +314,13 @@ fn metrics_body_renders_lakehouse_freshness_metrics() {
     );
 
     assert!(payload.contains(
-        "foundation_platform_lakehouse_batch_last_success_created_at_seconds{contract=\"silver.industrial_complexes\"} 1779120000"
+        "foundation_platform_lakehouse_batch_last_success_created_at_seconds{contract=\"silver.industrial_complex\"} 1779120000"
     ));
     assert!(payload.contains(
-        "foundation_platform_lakehouse_batch_last_success_recorded_at_seconds{contract=\"silver.industrial_complexes\"} 1779120030"
+        "foundation_platform_lakehouse_batch_last_success_recorded_at_seconds{contract=\"silver.industrial_complex\"} 1779120030"
     ));
     assert!(payload.contains(
-        "foundation_platform_lakehouse_batch_last_success_row_count{contract=\"silver.industrial_complexes\"} 42"
+        "foundation_platform_lakehouse_batch_last_success_row_count{contract=\"silver.industrial_complex\"} 42"
     ));
 }
 

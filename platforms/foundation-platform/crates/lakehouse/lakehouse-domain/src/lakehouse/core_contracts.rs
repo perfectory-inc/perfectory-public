@@ -18,7 +18,7 @@ use super::{
 
 /// Canonical Silver table for industrial complex facts.
 pub const SILVER_INDUSTRIAL_COMPLEXES: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.industrial_complexes",
+    table_name: "silver.industrial_complex",
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -471,7 +471,7 @@ pub const GOLD_COMPLEX_CATALOG: LakehouseTableContract = LakehouseTableContract 
         "iceberg_snapshot_id is present",
         "published_at_utc is present",
     ],
-    // silver.industrial_complexes 에서 파생. 생산자가 overwrite 로 돌아 덮어쓴다.
+    // silver.industrial_complex 에서 파생. 생산자가 overwrite 로 돌아 덮어쓴다.
     load: LakehouseLoadUnit::Derived,
 };
 

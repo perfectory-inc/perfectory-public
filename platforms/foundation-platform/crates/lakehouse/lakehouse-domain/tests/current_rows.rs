@@ -4,7 +4,7 @@
 //! The cases both renderings must pick alike are a fixture the artifact test reads
 //! (`lakehouse_contract_artifact.rs`, beside the artifact that carries the SQL).
 //!
-//! The incident: on 2026-10-16 `silver.industrial_complexes` was read with no current-row rule and
+//! The incident: on 2026-10-16 `silver.industrial_complex` was read with no current-row rule and
 //! every complex came back three times (4,326 rows), which stopped the boundary release. A reader
 //! that picks the newest row by hand is the same defect waiting for its table.
 
@@ -97,7 +97,7 @@ fn a_table_without_versions_or_with_a_predicate_is_refused_not_guessed() {
     // `valid_to_utc IS NULL` is SQL: decoded rows cannot apply it, the SQL rendering does.
     assert_eq!(
         SILVER_INDUSTRIAL_COMPLEXES.current_rows(&[]),
-        Err(CurrentRowsError::Predicate("silver.industrial_complexes"))
+        Err(CurrentRowsError::Predicate("silver.industrial_complex"))
     );
     let sql = SILVER_INDUSTRIAL_COMPLEXES
         .current_rows_sql_template()

@@ -68,7 +68,7 @@ fn builds_writer_neutral_jsonl_handoff_for_silver_industrial_complexes() -> Test
 
     let handoff = build_industrial_complex_silver_handoff(&rows)?;
 
-    assert_eq!(handoff.contract_table_name, "silver.industrial_complexes");
+    assert_eq!(handoff.contract_table_name, "silver.industrial_complex");
     assert_eq!(
         handoff.table_columns,
         SILVER_INDUSTRIAL_COMPLEXES

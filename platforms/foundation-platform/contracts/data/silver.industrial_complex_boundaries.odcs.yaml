@@ -125,5 +125,5 @@ customProperties:
       - "valid_from_utc"
   - property: "upstreamDatasets"
     value:
-      - "silver.industrial_complexes"
+      - "silver.industrial_complex"
       - "source-vworld-dataset"

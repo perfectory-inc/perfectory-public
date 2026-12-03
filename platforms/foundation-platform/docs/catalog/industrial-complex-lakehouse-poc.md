@@ -32,7 +32,7 @@ PoC 가 증명해야 하는 것은 네 가지다.
 
 ### 포함
 
-- `silver.industrial_complexes`
+- `silver.industrial_complex`
 - `silver.industrial_complex_boundaries`
 - `silver.complex_parcel_memberships`
 - `gold.complex_catalog`
@@ -70,7 +70,7 @@ deterministic 하게 생성한다. 방식은 **RFC 4122 version-5 UUID, namespac
 `crates/foundation-shared-kernel/src/ids.rs` 의 `COMPLEX_ID_SEED_PREFIX` ·
 `ComplexId::for_official_complex_code` 이고, 값은 같은 파일 시험의 벡터에 고정되어 있다(Silver 적재가 이것으로
 `complex_id` 를 만든다, 2026-11-22 Spark 잡에서 옮김). **하위 생산자는 `complex_id` 를 다시 계산하지 않는다** —
-`silver.industrial_complexes` 에서 읽는다([ADR-0043](../../../../docs/adr/0043-a-canonical-id-is-read-not-recomputed.md)).
+`silver.industrial_complex` 에서 읽는다([ADR-0043](../../../../docs/adr/0043-a-canonical-id-is-read-not-recomputed.md)).
 
 자연키가 불안정한 원천은 `source_record_id` 와 source-specific external key 를 함께 저장하고,
 identity resolution 정책을 별도 문서화한다.
@@ -78,7 +78,7 @@ identity resolution 정책을 별도 문서화한다.
 `boundary_id` 는 읽을 수 있는 urn 이다. `silver.parcel_boundary` 가 먼저 그렇게 했고
 (`vworld-cadastral:parcel-boundary:pnu:{pnu}`), `silver.industrial_complex_boundaries` 는
 `vworldkr-sandan-boundary:complex-boundary:official:{official_complex_code}` 를 쓴다. 원천을 읽는
-단계는 `complex_id` 를 아직 모른다 — 그것은 `silver.industrial_complexes` 를 조인해야 나오고,
+단계는 `complex_id` 를 아직 모른다 — 그것은 `silver.industrial_complex` 를 조인해야 나오고,
 정의는 그 표를 쓰는 job 한 곳에만 있다. `complex_id` 로 id 를 만들려면 그 정의를 한 벌 더
 만들어야 하고, 그 두 벌이 어긋나는 날 조인은 조용히 0 이 된다.
 
@@ -111,7 +111,7 @@ PostGIS `ST_Transform` 이 한다 — 근거: [ADR-0042](../../../../docs/adr/00
 
 ## 4. Silver Tables
 
-### 4.1 `silver.industrial_complexes`
+### 4.1 `silver.industrial_complex`
 
 산업단지의 표준화된 canonical fact table 이다.
 
@@ -423,7 +423,7 @@ Bronze -> Silver 변환은 작업 `silver_industrial_complexes` 가 발행기 �
 감사·승격 경로는 그 전에 Spark 잡이 남긴 기록을 읽는 길로 남아 있다.
 
 Spark job 의 성공 handoff 는 `foundation-platform.spark_run_summary.v1` JSON 이다. 이 summary 는
-`job_name=industrial_complex_bronze_to_silver`, `contract=silver.industrial_complexes`,
+`job_name=industrial_complex_bronze_to_silver`, `contract=silver.industrial_complex`,
 write target, row count, persisted row count, source snapshot ids, quality metrics 를 포함한다.
 Rust foundation-platform 는 이 summary 를 batch audit/promotion 입력으로 취급하고, Spark stdout 의
 `silver-industrial-complexes-summary-json` line 또는 `--summary-output` 파일에서 읽는다.

@@ -11,7 +11,7 @@ use crate::lakehouse::SILVER_INDUSTRIAL_COMPLEXES;
 /// Dataset name of the JSONL input the Silver load reads (`load-industrial-complex-silver`).
 pub const BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL: &str = "bronze.industrial_complexes_raw_jsonl";
 
-/// `silver.industrial_complexes` columns the Bronze-to-Silver job computes for itself.
+/// `silver.industrial_complex` columns the Bronze-to-Silver job computes for itself.
 ///
 /// A JSONL producer must not supply these: `complex_id` and `complex_name_normalized` are
 /// derived, `valid_to_utc` is a literal null in the job, and `row_checksum_sha256` covers the
@@ -23,14 +23,14 @@ pub const INDUSTRIAL_COMPLEX_SILVER_JOB_DERIVED_COLUMNS: &[&str] = &[
     "row_checksum_sha256",
 ];
 
-/// Wire values allowed in the `silver.industrial_complexes` `complex_kind` column.
+/// Wire values allowed in the `silver.industrial_complex` `complex_kind` column.
 ///
 /// `crates/lakehouse/lakehouse-application/tests/industrial_complex_bronze_raw_rows.rs` pins this
 /// list to `catalog_domain::IndustrialComplexKind`, which owns the classification.
 pub const INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES: &[&str] =
     &["national", "general", "agricultural", "urban_high_tech"];
 
-/// Wire values allowed in the `silver.industrial_complexes` `status` column.
+/// Wire values allowed in the `silver.industrial_complex` `status` column.
 ///
 /// `crates/lakehouse/lakehouse-application/tests/industrial_complex_bronze_raw_rows.rs` pins this
 /// list to `catalog_domain::IndustrialComplexStatus`, which owns the lifecycle domain — the same
@@ -45,7 +45,7 @@ pub const INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES: &[&str] = &[
     "unknown",
 ];
 
-/// Wire values allowed in the `silver.industrial_complexes` `development_stage` column.
+/// Wire values allowed in the `silver.industrial_complex` `development_stage` column.
 ///
 /// One per site-formation word the source has been measured to state, named after what that word
 /// says (root ADR-0121): `조성완료` `site_completed`, `조성중` `site_in_progress`, `준비중` `preparing`,
@@ -59,7 +59,7 @@ pub const INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES: &[&str] = &[
     "compensating",
 ];
 
-/// Wire values allowed in the `silver.industrial_complexes` `lot_sales_status` column.
+/// Wire values allowed in the `silver.industrial_complex` `lot_sales_status` column.
 ///
 /// `lttot_sttus_nm` (분양상태) is the one label column of the eight this contract took from the
 /// profile source that is an enumeration at all: three distinct values across the whole 1,442-row

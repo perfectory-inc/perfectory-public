@@ -92,7 +92,7 @@ fn silver_contracts_are_canonical() {
 /// A partition key is written into the path or the manifest of every row, so a null one has no
 /// value to write. Any contract that partitions on a column it does not require is unwritable for
 /// the rows the same contract says are legal, which is exactly the state
-/// `silver.industrial_complexes` was in once `sido_code` stopped being required (root ADR-0035).
+/// `silver.industrial_complex` was in once `sido_code` stopped being required (root ADR-0035).
 #[test]
 fn no_contract_partitions_on_a_column_it_does_not_require() {
     for contract in industrial_complex_lakehouse_contracts() {
@@ -179,7 +179,7 @@ fn a_table_that_fits_in_one_file_declares_no_partitions() -> TestResult {
     // Measured 2026-08-29 from `.files` on the live tables.
     const MEASURED_BYTES: [(&str, u64); 2] = [
         ("silver.industrial_complex_boundaries", 8_000_000),
-        ("silver.industrial_complexes", 360_000),
+        ("silver.industrial_complex", 360_000),
     ];
     const TARGET_FILE_BYTES: u64 = 512 * 1024 * 1024;
 

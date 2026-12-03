@@ -67,11 +67,11 @@ async fn loads_current_snapshot_through_catalog_config_prefix() -> Result<(), Bo
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let snapshot = catalog
-        .get_current_snapshot("silver.industrial_complexes")
+        .get_current_snapshot("silver.industrial_complex")
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist"))?;
 
-    assert_eq!(snapshot.table_name, "silver.industrial_complexes");
+    assert_eq!(snapshot.table_name, "silver.industrial_complex");
     assert_eq!(snapshot.snapshot_id, "123456789");
     assert_eq!(
         snapshot.metadata_location,
@@ -184,7 +184,7 @@ async fn accepts_catalog_uri_that_already_ends_with_v1() -> Result<(), Box<dyn E
 
     let catalog = IcebergRestCatalog::new(config_with_uri(format!("{}/v1", server.uri())))?;
     let snapshot = catalog
-        .get_current_snapshot("silver.industrial_complexes")
+        .get_current_snapshot("silver.industrial_complex")
         .await?;
 
     assert!(snapshot.is_some());
@@ -245,7 +245,7 @@ async fn load_table_retries_transient_failures_until_success() -> Result<(), Box
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let snapshot = catalog
-        .get_current_snapshot("silver.industrial_complexes")
+        .get_current_snapshot("silver.industrial_complex")
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist after retry"))?;
 
@@ -273,7 +273,7 @@ async fn load_table_does_not_retry_malformed_json_payloads() -> Result<(), Box<d
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let error = catalog
-        .get_current_snapshot("silver.industrial_complexes")
+        .get_current_snapshot("silver.industrial_complex")
         .await
         .err()
         .ok_or_else(|| std::io::Error::other("expected JSON decode failure"))?;
@@ -301,7 +301,7 @@ async fn load_table_fails_fast_on_non_retryable_status() -> Result<(), Box<dyn E
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let error = catalog
-        .get_current_snapshot("silver.industrial_complexes")
+        .get_current_snapshot("silver.industrial_complex")
         .await
         .err()
         .ok_or_else(|| std::io::Error::other("expected non-retryable load table failure"))?;
@@ -339,7 +339,7 @@ async fn ensure_table_returns_existing_snapshot_without_cloudflare_business_api(
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let snapshot = catalog.ensure_table(&SILVER_INDUSTRIAL_COMPLEXES).await?;
 
-    assert_eq!(snapshot.table_name, "silver.industrial_complexes");
+    assert_eq!(snapshot.table_name, "silver.industrial_complex");
     assert_eq!(snapshot.snapshot_id, "987654321");
     Ok(())
 }

@@ -869,7 +869,7 @@ mod tests {
         let healthy = RuntimeSnapshot {
             database_ready: true,
             lakehouse_batch_runs: vec![LakehouseBatchRunMetric {
-                contract: "silver.industrial_complexes".to_owned(),
+                contract: "silver.industrial_complex".to_owned(),
                 created_at_unix_seconds: 1_779_120_000,
                 recorded_at_unix_seconds: 1_779_120_030,
                 row_count: 10,

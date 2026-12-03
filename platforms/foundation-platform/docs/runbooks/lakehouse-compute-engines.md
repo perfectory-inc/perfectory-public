@@ -186,7 +186,7 @@ docker exec -it foundation-platform-trino trino
 SHOW CATALOGS;
 SHOW SCHEMAS FROM r2;
 SHOW TABLES FROM r2.silver;
-SELECT * FROM r2.silver.industrial_complexes LIMIT 10;
+SELECT * FROM r2.silver.industrial_complex LIMIT 10;
 ```
 
 ## Spark 실행
@@ -236,7 +236,7 @@ metadata 만 보관한다.
 Blocking quality rule contract 는
 [`docs/data-quality/lakehouse-quality-rules.v1.example.json`](../data-quality/lakehouse-quality-rules.v1.example.json)
 에 고정한다. 이 fixture 는 `foundation-platform.spark_run_summary.v1` 에서 읽을 metric 중
-promotion 을 막는 rule 을 `silver.industrial_complexes` 와 `gold.complex_catalog` 별로
+promotion 을 막는 rule 을 `silver.industrial_complex` 와 `gold.complex_catalog` 별로
 명시한다. `foundation-outbox-publisher evaluate-lakehouse-quality-rules`
 는 Spark run summary JSON 에 이 rule 을 적용해 blocking metric 위반을 실패로 만들며, rules JSON 이
 계약과 다르면 파싱 단계에서 즉시 실패한다. (별도 static shape gate 였던
@@ -246,7 +246,7 @@ Great Expectations / Soda 같은 external runtime DQ framework 는 아직 없다
 Lineage event contract 는
 [`docs/events/lineage/lakehouse-lineage-event.v1.example.json`](../events/lineage/lakehouse-lineage-event.v1.example.json)
 에 고정한다. 이 fixture 는 `foundation-platform.spark_run_summary.v1` 과 연결되는
-`foundation-platform.lakehouse_lineage_event.v1` 예시이며, `silver.industrial_complexes` 입력에서
+`foundation-platform.lakehouse_lineage_event.v1` 예시이며, `silver.industrial_complex` 입력에서
 `gold.complex_catalog` 출력으로 이어지는 source snapshot, quality metric, column lineage 를
 담는다. lineage event contract 검증은 publish 경로가 수행한다 —
 `foundation-outbox-publisher publish-lakehouse-lineage-event` 가 emit 전에
@@ -292,7 +292,7 @@ persisted row count 가 candidate row count 와 같은 최신 row 만 반환한�
 
 산업단지 목록은 판을 쌓는 표 `gold.complex_catalog_versions` 다(root ADR-0426, ADR-0564 §6). 공통 판 드라이버의
 통째 표 레인(root ADR-0615, 2026-11-26 개정)이 짓는다: `scripts/ops/gold-versions-build.sh complex-catalog` →
-`publisher build-complex-catalog-versions`. 단지마다 `silver.industrial_complexes` 의 현재 행을 읽고, 시도·시군구를
+`publisher build-complex-catalog-versions`. 단지마다 `silver.industrial_complex` 의 현재 행을 읽고, 시도·시군구를
 효력 있는 법정동 코드 쌍으로 현재 코드까지 옮기고, 현재 시도의 이름을 붙여, 내용(`row_digest`)이 바뀐 단지만
 덧붙인다. 입력이나 코드 버전이 움직이지 않았으면 할 일이 없다. 손으로 다시 짓는 경로는 없다: 입력이 움직이면
 작업(`gold_complex_catalog_versions_build`)이 스스로 돈다.
@@ -416,7 +416,7 @@ cargo run -p foundation-outbox-publisher -- load-industrial-complex-canonical
 
 이 커맨드가 **쓰지 않는 것**을 요약이 스스로 적는다.
 
-- `columns_left_null` — `primary_bjdong_code` 는 항상 `null` 이다. `silver.industrial_complexes`
+- `columns_left_null` — `primary_bjdong_code` 는 항상 `null` 이다. `silver.industrial_complex`
   1,442행 중 그 값을 담은 행이 **0건**이라 Gold 투영이 그 컬럼을 아예 나르지 않는다. 채우는
   생산자가 생기면 그때 Silver → Gold → canonical 순으로 따라온다.
 - `gold_columns_not_loaded` — Gold 계약 컬럼에서 이 커맨드가 읽는 것을 뺀 나머지다. 하드코딩된
@@ -773,7 +773,7 @@ sudo chmod -R u+w "/opt/foundation-platform/artifacts/${sha:?}" && sudo rm -rf "
 ## 다음 단계
 
 1. R2 Data Catalog credential 로 Trino catalog smoke 를 통과시킨다.
-2. `silver.industrial_complexes` 를 Trino 에서 조회한다.
+2. `silver.industrial_complex` 를 Trino 에서 조회한다.
 3. Spark 로 Bronze sample 을 Silver Iceberg smoke table 로 쓰는 PoC 를 통과시킨다.
 4. 정비는 정기 작업 `lakehouse_maintenance`(`lakehouse_maintenance.py`, root ADR-0238)가 한다.
 

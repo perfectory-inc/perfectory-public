@@ -314,7 +314,7 @@ def batch_load_identities(
       `source_snapshot_id`; reading `source_record_id` there compares a column those tables
       leave null, so nothing ever matches and every re-run appends. Between them they hold
       133,583,046 rows.
-    - **Whether the value is the identity.** `silver.industrial_complexes` writes one value per
+    - **Whether the value is the identity.** `silver.industrial_complex` writes one value per
       row — `foundation-platform:bronze:{key}#{code}` — so its 1,442 rows are one object, not
       1,442 of them. Compared whole they exceed the per-batch limit and the load is refused
       rather than protected.

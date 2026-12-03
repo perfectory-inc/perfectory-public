@@ -130,7 +130,7 @@ pub mod parcel_lineage_schedule;
 
 /// Stages ILIS notice detail reads and their stored attachments as Silver rows (root ADR-0484).
 pub mod industrial_complex_notice_stage;
-/// Stages one industrial-complex profile export as `silver.industrial_complexes` rows (root ADR-0033).
+/// Stages one industrial-complex profile export as `silver.industrial_complex` rows (root ADR-0033).
 pub mod industrial_complex_silver_stage;
 /// Stages industrial land sale notice reads and their stored attachments as Silver rows (root ADR-0603).
 pub mod industrial_land_sale_notice_stage;

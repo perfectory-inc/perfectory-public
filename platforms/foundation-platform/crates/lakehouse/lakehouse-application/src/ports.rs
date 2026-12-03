@@ -64,7 +64,7 @@ pub trait LakehousePublicationUnitOfWork: Send + Sync {
 /// Current Iceberg snapshot metadata for a Lakehouse table.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LakehouseTableSnapshot {
-    /// Fully qualified table name such as `silver.industrial_complexes`.
+    /// Fully qualified table name such as `silver.industrial_complex`.
     pub table_name: String,
     /// Iceberg snapshot id exposed by the catalog/query engine.
     pub snapshot_id: String,

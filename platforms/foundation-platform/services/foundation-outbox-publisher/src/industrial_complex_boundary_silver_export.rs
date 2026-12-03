@@ -15,7 +15,7 @@
 //! **`DANJI_TYPE` is not `boundary_kind`.** Measured across all 1,344 boundaries that join to the
 //! profile, its four values agree with the profile's own `lrstt_ty` with zero exceptions —
 //! 1=국가(64), 2=일반(750), 3=도시첨단(49), 4=농공(481) — so it is the *complex* kind, which
-//! `silver.industrial_complexes.complex_kind` already carries. Writing it into `boundary_kind`
+//! `silver.industrial_complex.complex_kind` already carries. Writing it into `boundary_kind`
 //! would put the same fact in two tables and would say something false: `boundary_kind` is about
 //! the standing of the boundary, and its allowed values are `official`, `derived`, `corrected`,
 //! and `draft`.
@@ -448,7 +448,7 @@ fn write_summary(
         "does_not_run_the_spark_handoff_to_silver_job",
         "does_not_write_iceberg_table",
         // The two counts this stage cannot produce. Both need the complex list, which lives in
-        // `silver.industrial_complexes`, and the writer's join is where they become knowable.
+        // `silver.industrial_complex`, and the writer's join is where they become knowable.
         "orphan_and_unbounded_complex_counts_come_from_the_writer_join",
         "does_not_approve_production_cutover",
     ];

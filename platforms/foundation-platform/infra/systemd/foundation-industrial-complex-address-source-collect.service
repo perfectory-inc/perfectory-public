@@ -1,5 +1,5 @@
 [Unit]
-Description=Foundation Platform 산업입지정보시스템 산업단지 목록·고시 목록·상세, the address source of silver.industrial_complexes: land them in Bronze (root ADR-0033)
+Description=Foundation Platform 산업입지정보시스템 산업단지 목록·고시 목록·상세, the address source of silver.industrial_complex: land them in Bronze (root ADR-0033)
 Documentation=file:///opt/foundation-platform/current/docs/runbooks/lakehouse-compute-engines.md
 X-Foundation-Owner=collection
 Requires=docker.service

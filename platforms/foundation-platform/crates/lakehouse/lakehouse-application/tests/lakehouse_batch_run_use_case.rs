@@ -41,12 +41,12 @@ impl LakehouseBatchRunAudit for RecordingAudit {
 }
 
 /// One `foundation-platform.spark_run_summary.v1` payload that matches the
-/// `silver.industrial_complexes` contract. A `const` item rather than a function: it is a
+/// `silver.industrial_complex` contract. A `const` item rather than a function: it is a
 /// literal, and wrapping a literal in a function only hides how long it is.
 const VALID_SUMMARY_JSON: &str = r#"{
         "schema_version": "foundation-platform.spark_run_summary.v1",
         "job_name": "industrial_complex_bronze_to_silver",
-        "contract": "silver.industrial_complexes",
+        "contract": "silver.industrial_complex",
         "created_at_utc": "2026-05-14T05:27:05Z",
         "input": {
             "kind": "bronze_jsonl",
@@ -201,8 +201,8 @@ async fn records_valid_summary_after_contract_validation() -> Result<(), Lakehou
         ))
         .await?;
 
-    assert_eq!(summary.contract, "silver.industrial_complexes");
-    assert_eq!(recorded_contracts(&audit)?, ["silver.industrial_complexes"]);
+    assert_eq!(summary.contract, "silver.industrial_complex");
+    assert_eq!(recorded_contracts(&audit)?, ["silver.industrial_complex"]);
     assert_eq!(recorded_staff_ids(&audit)?, [staff_id]);
     assert_eq!(
         recorded_request_ids(&audit)?,
@@ -239,7 +239,7 @@ async fn rejects_unknown_contract_without_recording_audit() -> Result<(), Lakeho
     let audit = std::sync::Arc::new(RecordingAudit::default());
     let use_case = RecordLakehouseBatchRun::new(audit.clone());
     let invalid_json = VALID_SUMMARY_JSON.replace(
-        "\"contract\": \"silver.industrial_complexes\"",
+        "\"contract\": \"silver.industrial_complex\"",
         "\"contract\": \"silver.unknown_table\"",
     );
 

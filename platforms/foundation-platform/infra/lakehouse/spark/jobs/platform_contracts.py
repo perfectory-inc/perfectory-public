@@ -82,7 +82,7 @@ def load_identity_column(table_name: str) -> str | None:
 def load_identity_from_value(table_name: str, value: str) -> str:
     """Reduce one row's lineage value to the identity a load is counted in.
 
-    `silver.industrial_complexes` writes `foundation-platform:bronze:{key}#{code}`, which is one
+    `silver.industrial_complex` writes `foundation-platform:bronze:{key}#{code}`, which is one
     value per row. Compared whole it reports 1,442 objects for one archive, and a batch may carry
     at most 64 — so switching the guard on there would refuse the load rather than protect it.
     """
@@ -441,7 +441,7 @@ def current_rows_sql(contract: dict[str, Any], source: str, columns: list[str] |
     The text is the contract artifact's ``current_rows_sql``, rendered once by the Rust contract
     (root ADR-0564 §4): standard SQL that Trino, DuckDB and Spark SQL run alike, the SQL twin of
     ``current_rows``. Nothing is rendered here; a reader that built its own rank query read a second
-    copy of the rule (2026-10-16: ``silver.industrial_complexes`` read three times over without one).
+    copy of the rule (2026-10-16: ``silver.industrial_complex`` read three times over without one).
     ``source`` is the caller's table reference, pinned by the caller. ``row_filter`` restricts which
     keys are read, never which versions of a key. The query keeps every row tied as newest: SQL
     cannot refuse a tie, so a reader that needs one row per key counts them.

@@ -4,7 +4,7 @@
 `publish-industrial-complex-boundary-postgis` takes a file, like every other publisher in this
 repository. This job is the only thing that can produce it:
 
-* `complex_id` is filled by the Silver *writer* from its join against `silver.industrial_complexes`,
+* `complex_id` is filled by the Silver *writer* from its join against `silver.industrial_complex`,
   so the Bronze-to-Silver boundary handoff carries a JSON null there and nothing downstream of the
   handoff can supply it without re-deriving an id whose only definition lives in
   `ComplexId::for_official_complex_code` (the Silver load, `industrial_complex_silver_stage`);
@@ -16,7 +16,7 @@ The export carries the source CRS untouched. Reprojection to EPSG:4326 is PostGI
 serving edge (root ADR-0042), and `geometry_srid` travels so the publisher refuses a file that
 claims a different one rather than reprojecting from the wrong origin.
 
-`official_complex_code` comes from `silver.industrial_complexes`, joined on `complex_id`. The
+`official_complex_code` comes from `silver.industrial_complex`, joined on `complex_id`. The
 boundary table does not carry the code — `boundary_id` embeds it in a urn, and parsing an id back
 into a field is how the two spellings drift apart.
 
@@ -49,7 +49,7 @@ JOB_NAME = "industrial_complex_boundaries_silver_to_postgis_handoff"
 SUMMARY_SCHEMA_VERSION = "foundation-platform.industrial_complex_boundary_postgis_handoff.v1"
 
 BOUNDARIES_CONTRACT_NAME = "silver.industrial_complex_boundaries"
-COMPLEXES_CONTRACT_NAME = "silver.industrial_complexes"
+COMPLEXES_CONTRACT_NAME = "silver.industrial_complex"
 BOUNDARIES_CONTRACT = load_lakehouse_contract(BOUNDARIES_CONTRACT_NAME)
 COMPLEXES_CONTRACT = load_lakehouse_contract(COMPLEXES_CONTRACT_NAME)
 BOUNDARY_COLUMNS: tuple[str, ...] = column_names(BOUNDARIES_CONTRACT)
