@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use iceberg::spec::{NestedField, PrimitiveType, Type};
 
@@ -33,6 +33,38 @@ fn a_declared_table_resolves_to_its_contract() -> anyhow::Result<()> {
     let contracts = validate(&declared)?;
     assert_eq!(contracts.len(), 1);
     assert_eq!(contracts[0].table_name, TABLE);
+    Ok(())
+}
+
+/// The declaration the Lakekeeper stack hands the reconciler (infra/aws-lakekeeper/reconciler.tf: the prod
+/// contract's warehouse, the generated declaration's tables and lanes) passes the reconciler's own checks, so
+/// a name it would refuse fails a pull request, not a release's apply. 2026-12-03: after the root switch every
+/// aws-apply stopped at `gold.lineage_review_queue_versions` (root ADR-0626 rule 7). The declaration is
+/// generated before the tests run (scripts/catalog/declared_definitions.py, CI's generate-declared step).
+#[test]
+fn the_generated_declaration_passes_the_reconcilers_checks() -> anyhow::Result<()> {
+    let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config");
+    let read = |name: &str| -> anyhow::Result<Value> {
+        let path = config.join(name);
+        let text = std::fs::read_to_string(&path).with_context(|| {
+            format!(
+                "{} (the declaration: scripts/catalog/declared_definitions.py generate)",
+                path.display()
+            )
+        })?;
+        Ok(serde_json::from_str(&text)?)
+    };
+    let generated = read("lakekeeper-declaration.v1.json")?;
+    let prod = read("lakekeeper-prod.contract.json")?;
+    let declared: Declaration = serde_json::from_value(json!({
+        "warehouse": prod["warehouse"],
+        "tables": generated["tables"],
+        "lanes": generated["lanes"],
+        "operator": OPERATOR,
+        "drift": "fail"
+    }))?;
+    assert!(!declared.tables.is_empty());
+    assert_eq!(validate(&declared)?.len(), declared.tables.len());
     Ok(())
 }
 
