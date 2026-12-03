@@ -1,12 +1,14 @@
 //! Reads a ZIP's member list from its end records and central directory alone (APPNOTE 4.3.12,
 //! 4.3.14–4.3.16, 4.5.3), so an object of several gigabytes is measured with a few kilobytes.
 //!
-//! The `zip` crate is not used here on purpose (root ADR-0169): opening an archive with it scans
-//! backwards for the end record as far as the start of the object (zip 2.4
-//! `spec::find_central_directory`), so a ranged reader over an object that is not a ZIP reads the
-//! whole object, and it decodes a name without the UTF-8 flag as CP437, which turns the Korean
-//! names the providers write into other letters. The tests build their archives with the `zip`
-//! crate and read them back with it, so the two readings are compared on every run.
+//! No ZIP crate reads this, on purpose (root ADR-0169, rechecked 2026-12-03 against each crate's
+//! source at its latest release). `zip` 9.0.5 keeps the directory in a map keyed by the name, so a
+//! ZIP that repeats a name loses entries, and it hides whether a name came from an Info-ZIP Unicode
+//! Path field. `rc-zip` 5.4.1 decodes every name with one guessed code page (UTF-8, CP437 or
+//! Shift-JIS, so a Korean name turns into other letters) and gives no raw name. `async_zip` 0.0.19
+//! adds the ZIP64 locator offset unchecked, the panic #1901 fixed here. The tests build their
+//! archives with the `zip` crate and read them back with it, so the two readings are compared on
+//! every run, and a repeated name is read as two members.
 //!
 //! Every function here is pure: the caller fetches the bytes it is told to fetch.
 

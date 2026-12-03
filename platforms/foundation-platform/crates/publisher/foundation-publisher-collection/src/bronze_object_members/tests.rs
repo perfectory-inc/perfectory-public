@@ -317,6 +317,27 @@ async fn a_saturated_size_without_its_zip64_field_is_unreadable() {
     assert!(matches!(outcome, Outcome::Unreadable(_)), "{outcome:?}");
 }
 
+/// A ZIP may repeat a name; each directory entry is its own member (root ADR-0169: why no ZIP crate
+/// reads the directory, `zip` 9 keeps one entry per name).
+#[tokio::test]
+async fn a_repeated_name_is_two_members() {
+    let mut first = Entry::named(b"part.csv");
+    first.uncompressed = 11;
+    let second = Entry::named(b"part.csv");
+    let (outcome, requests) = measure_bytes(handmade(&[first, second], false)).await;
+    assert_eq!(requests, 1);
+    let Outcome::Zip(members) = outcome else {
+        panic!("{outcome:?}")
+    };
+    assert_eq!(
+        members
+            .iter()
+            .map(|m| (m.index, m.name.as_str(), m.uncompressed_size))
+            .collect::<Vec<_>>(),
+        [(0, "part.csv", 11), (1, "part.csv", 10)]
+    );
+}
+
 #[tokio::test]
 async fn a_korean_name_without_the_flag_is_read_as_cp949() {
     let (raw, _, unmappable) = encoding_rs::EUC_KR.encode("시험자료_합계.csv");
