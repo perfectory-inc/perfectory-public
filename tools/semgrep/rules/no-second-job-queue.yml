@@ -22,11 +22,12 @@ rules:
         - /**/*.py
         - /**/*.sql
       exclude:
-        # The transactional outbox relays (root ADR-0636 §1-2, ADR-0079).
-        - /platforms/foundation-platform/crates/foundation-outbox/src/worker.rs
-        - /platforms/identity-platform/services/identity-policy-worker/src/postgres_outbox.rs
-        - /platforms/identity-platform/services/identity-policy-worker/tests/outbox_delivery.rs
-        - /products/gongzzang/crates/gongzzang-persistence/src/outbox.rs
+        # The transactional outbox relays (root ADR-0636 §1-2, ADR-0079), by crate: the area list
+        # lives in tools/areas.contract.json alone (area-registry).
+        - /**/crates/foundation-outbox/src/worker.rs
+        - /**/services/identity-policy-worker/src/postgres_outbox.rs
+        - /**/services/identity-policy-worker/tests/outbox_delivery.rs
+        - /**/crates/gongzzang-persistence/src/outbox.rs
         # The normalization proposal outbox (`ip_normalization_outbox`).
-        - /platforms/intelligence-platform/crates/normalization/intelligence-normalization-infrastructure/src/postgres_workflow_state.rs
+        - /**/intelligence-normalization-infrastructure/src/postgres_workflow_state.rs
     pattern-regex: (?i)\bfor\s+update\s+skip\s+locked\b
