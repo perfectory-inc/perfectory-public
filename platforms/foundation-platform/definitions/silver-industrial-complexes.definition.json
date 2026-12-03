@@ -2,53 +2,21 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "silver-industrial-complexes",
-  "jobs": [
+  "aws_jobs": [
     {
       "id": "industrial_complex_address_source_collect",
       "dagster_group": "collect",
-      "scope": "new-objects",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "산업입지정보시스템(ILIS) 산업단지 목록·고시 목록·상세, the address source of silver.industrial_complexes (root ADR-0033; scripts/ops/industrial-complex-address-source-collect.sh, the publisher's collect-industrial-complex-address-source): the complex list (il/danji/list.do) and the notice list (il/danref/list.do) in one request each, then one detail request (il/danji/det/info.do) for each complex of the newest vworldkr__industrial_complex_profile workbook in Bronze that the list does not carry (four of 1,442 measured 2026-08-16), two seconds between requests, the count checked against the run's ceiling before the requests it counts. Each answer lands in Bronze once (write-once, deduplicated by content): an answer equal to the last one makes no object and the run reports unchanged. A new object starts the Silver load of the industrial complexes. No Spark.",
-      "systemd_service": "foundation-industrial-complex-address-source-collect.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/industrial-complex-address-source"
-      ],
-      "schedule": "40 4 * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 2,
-      "wait_limit_minutes": 30,
-      "time_limit_minutes": 15,
-      "memory_max": "2G",
-      "memory_measured_peak": "936M",
-      "memory_measured": "journal `memory peak` + `memory swap peak` of the first run that got past the list commit, 2026-11-23 05:20Z: 497.9M + 437.7M swap under the old 512M cap (MemoryHigh 460M), where it was throttled until its 15-minute limit after committing the list (1,478 complexes) and before committing the notice list; 2G is twice that lower bound until a whole run is measured",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": null,
-        "unmeasured_reason": "Off on the host for good (W123g, coordinator 2026-12-03 D1): its collection is the AWS lane industrial_complex_address_source_collect (a handoff, ledger state) before a measured host run; first_run below is the estimate its lane starts from.",
-        "first_run": {
-          "estimate_seconds": 60,
-          "estimated_from": "computed from its own bounds: two bulk requests (the notice list 13.5 MB measured 2026-11-09 in a few seconds, the complex list 1,473 rows) and about four detail requests, two seconds apart, plus one ledger read and the 412 KB profile workbook: under a minute, inside the 15-minute limit. The command refuses a run of more than eight requests (its DEFAULT_MAX_REQUESTS) before the first."
-        }
-      },
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "The provider changes its complex list and notices on no fixed day (endpoint catalog expected_cadence irregular for ILIS); that the job runs and finishes is its done expectation (root ADR-0480 §1)."
-      },
-      "pool": "default_pool",
-      "retries": 0,
+      "description": "산업입지정보시스템(ILIS) 산업단지 목록·고시 목록·상세, the address source of silver.industrial_complexes (root ADR-0033; the publisher's collect-industrial-complex-address-source in its AWS lane, config/aws-platform.contract.json collect.lanes, W123g; the host unit and script removed by W123l): the complex list (il/danji/list.do) and the notice list (il/danref/list.do) in one request each, then one detail request (il/danji/det/info.do) for each complex of the newest vworldkr__industrial_complex_profile workbook in Bronze that the list does not carry (four of 1,442 measured 2026-08-16), two seconds between requests, the count checked against the run's ceiling before the requests it counts. Each answer lands in Bronze once (write-once, deduplicated by content): an answer equal to the last one makes no object and the run reports unchanged. A new object starts the Silver load of the industrial complexes. No Spark.",
       "pipeline_graph_edges": [
         "ilis-address-source-collection-to-source-ilis-address"
       ],
-      "enabled": false,
-      "started_once_after_deploy": null,
-      "disabled_reason": "Off: its AWS lane (config/aws-platform.contract.json collect.lanes, same id, handover handoff) runs while this job is off, from the release that turns the host sweep off (W123g, coordinator 2026-12-03): it reads the newest industrial-complex profile, a source_sweep dataset, through the AWS ledger. It waits until that ledger holds the host's rows of its list, its notices and the profile (root ADR-0616 A4). The entry stays off: a handoff lane runs only while its host job is off."
-    },
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "The provider changes its complex list and notices on no fixed day (endpoint catalog expected_cadence irregular for ILIS); that the job runs and finishes is its done expectation (root ADR-0480 §1)."
+      }
+    }
+  ],
+  "jobs": [
     {
       "id": "silver_industrial_complexes",
       "dagster_group": "silver",
@@ -142,7 +110,6 @@
       "relation": "schedules",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/scripts/ops/industrial-complex-address-source-collect.sh",
         "collect-industrial-complex-address-source"
       ]
     },

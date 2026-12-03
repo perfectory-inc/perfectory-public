@@ -969,7 +969,7 @@
         "env_prefix": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_ADDRESS_SOURCE",
         "beat": "industryland-or-kr.contract.json#/address_source/beat",
         "size": "medium",
-        "handover": "handoff",
+        "handover": "none",
         "state": "ledger",
         "secrets": [],
         "environment": {},
@@ -982,7 +982,7 @@
         "read_prefixes": [
           "bronze/source=vworldkr__industrial_complex_profile/"
         ],
-        "reason": "The ILIS address source (root ADR-0033; W123g, coordinator 2026-12-03): a handoff lane, so it runs only while its host job is off, the same release as the V-World sweep, because it reads the newest industrial-complex profile (a source_sweep dataset) through the ledger and the lane's read prefix. It waits until the ledger holds the host's rows of the list, the notices and the profile (root ADR-0616 A4). medium: the host's measured lower bound was 936 MiB (memory_measured_peak, 498 MiB + 438 MiB swap); 1.5 x is 1.4 GB, over small's 1 GB."
+        "reason": "The ILIS address source (root ADR-0033; W123g, coordinator 2026-12-03): an AWS-only job (aws_jobs) since W123l removed the host unit and script after its first AWS run (2026-12-03 06:15Z SUCCESS); before that a handoff lane, so it ran only while its host job was off, the same release as the V-World sweep, because it reads the newest industrial-complex profile (a source_sweep dataset) through the ledger and the lane's read prefix. It waits until the ledger holds the host's rows of the list, the notices and the profile (root ADR-0616 A4). medium: the host's measured lower bound was 936 MiB (memory_measured_peak, 498 MiB + 438 MiB swap); 1.5 x is 1.4 GB, over small's 1 GB."
       },
       "silver_refresh_building_register_titles": {
         "role": "silver-building-register-titles",
