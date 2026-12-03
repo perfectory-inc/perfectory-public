@@ -2,11 +2,18 @@
 
 use std::path::PathBuf;
 
+use clap::Parser as _;
+
+/// `export-data-catalog-openapi <output>`.
+#[derive(clap::Parser)]
+#[command(name = "export-data-catalog-openapi")]
+struct Cli {
+    /// Where the document is written.
+    output: PathBuf,
+}
+
 fn main() -> anyhow::Result<()> {
-    let output = std::env::args_os()
-        .nth(1)
-        .map(PathBuf::from)
-        .ok_or_else(|| anyhow::anyhow!("output path argument is required"))?;
+    let Cli { output } = Cli::parse();
     let mut document = serde_json::to_string(&foundation_api::data_catalog_openapi_document())?;
     document.push('\n');
     std::fs::write(output, document)?;

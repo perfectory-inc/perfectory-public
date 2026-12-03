@@ -68,55 +68,78 @@ pub struct PackCommand {
     pub kind: PackCommandKind,
 }
 
+/// Each kind's name around the lane's: `<verb><lane><object>`.
+const KINDS: [(&str, &str, PackCommandKind); 10] = [
+    ("plan-", "-by-pnu-pack-shards", PackCommandKind::PlanShards),
+    ("export-", "-by-pnu-section-packs", PackCommandKind::Export),
+    (
+        "verify-",
+        "-by-pnu-section-pack-equality",
+        PackCommandKind::VerifyEquality,
+    ),
+    (
+        "probe-",
+        "-by-pnu-section-pack-latency",
+        PackCommandKind::ProbeLatency,
+    ),
+    (
+        "publish-",
+        "-by-pnu-section-packs",
+        PackCommandKind::Publish,
+    ),
+    (
+        "inspect-",
+        "-by-pnu-section-packs",
+        PackCommandKind::Inspect,
+    ),
+    (
+        "check-",
+        "-gateway-version-health",
+        PackCommandKind::CheckVersionHealth,
+    ),
+    ("monitor-", "-by-pnu-serving", PackCommandKind::Monitor),
+    ("show-", "-by-pnu-serving-state", PackCommandKind::ShowState),
+    (
+        "retire-",
+        "-superseded-pack-generations",
+        PackCommandKind::Retire,
+    ),
+];
+
 impl PackCommand {
-    /// The command a name spells, if it is one of these, for any lane: the parcel and building
-    /// lanes and every lane the contract's `by_pnu_lanes` names (root ADR-0190).
+    /// Every section pack command with its name: each kind for the parcel and building lanes and
+    /// every lane the contract's `by_pnu_lanes` names (root ADR-0190). `show-` is only for the
+    /// contract's lanes: `main` names the parcel and building lanes' state commands itself.
+    ///
+    /// # Errors
+    /// Returns an error when the contract cannot be read.
+    pub fn all() -> anyhow::Result<Vec<(String, Self)>> {
+        let lanes = ByPnuLane::all()?;
+        Ok(KINDS
+            .into_iter()
+            .flat_map(|(verb, object, kind)| {
+                lanes
+                    .iter()
+                    .copied()
+                    .filter(move |lane| {
+                        kind != PackCommandKind::ShowState || matches!(lane, ByPnuLane::Pack(_))
+                    })
+                    .map(move |lane| {
+                        (
+                            format!("{verb}{}{object}", lane.name()),
+                            Self { lane, kind },
+                        )
+                    })
+            })
+            .collect())
+    }
+
+    /// The command a name spells, if it is one of `all`.
     pub fn parse(name: &str) -> Option<Self> {
-        const KINDS: [(&str, &str, PackCommandKind); 10] = [
-            ("plan-", "-by-pnu-pack-shards", PackCommandKind::PlanShards),
-            ("export-", "-by-pnu-section-packs", PackCommandKind::Export),
-            (
-                "verify-",
-                "-by-pnu-section-pack-equality",
-                PackCommandKind::VerifyEquality,
-            ),
-            (
-                "probe-",
-                "-by-pnu-section-pack-latency",
-                PackCommandKind::ProbeLatency,
-            ),
-            (
-                "publish-",
-                "-by-pnu-section-packs",
-                PackCommandKind::Publish,
-            ),
-            (
-                "inspect-",
-                "-by-pnu-section-packs",
-                PackCommandKind::Inspect,
-            ),
-            (
-                "check-",
-                "-gateway-version-health",
-                PackCommandKind::CheckVersionHealth,
-            ),
-            ("monitor-", "-by-pnu-serving", PackCommandKind::Monitor),
-            ("show-", "-by-pnu-serving-state", PackCommandKind::ShowState),
-            (
-                "retire-",
-                "-superseded-pack-generations",
-                PackCommandKind::Retire,
-            ),
-        ];
-        let lanes = ByPnuLane::all().ok()?;
-        KINDS.into_iter().find_map(|(verb, object, kind)| {
-            let lane = name.strip_prefix(verb)?.strip_suffix(object)?;
-            let lane = lanes
-                .iter()
-                .copied()
-                .find(|candidate| candidate.name() == lane)?;
-            Some(Self { lane, kind })
-        })
+        Self::all()
+            .ok()?
+            .into_iter()
+            .find_map(|(spelled, command)| (spelled == name).then_some(command))
     }
 
     /// Runs the command.

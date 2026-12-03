@@ -1,8 +1,8 @@
 //! Identity policy event publisher process.
 
-use std::ffi::OsStr;
 use std::sync::Arc;
 
+use clap::Parser;
 use identity_policy_worker::{
     run_until_shutdown, DeliveryWorker, HttpEventPublisher, PgOutboxRepository, WorkerConfig,
 };
@@ -10,9 +10,18 @@ use sqlx::postgres::PgPoolOptions;
 use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 
+/// `identity-policy-worker [--healthcheck]`.
+#[derive(Debug, Parser)]
+#[command(name = "identity-policy-worker")]
+struct Cli {
+    /// Check this process's readiness and exit: the container's health check.
+    #[arg(long)]
+    healthcheck: bool,
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    if healthcheck_requested(std::env::args_os().nth(1).as_deref()) {
+    if Cli::parse().healthcheck {
         let config = WorkerConfig::from_env()?;
         return check_worker_readiness(&config).await;
     }
@@ -77,10 +86,6 @@ async fn check_worker_readiness(config: &WorkerConfig) -> anyhow::Result<()> {
     .map_err(|_| anyhow::anyhow!("Identity worker readiness database probe timed out"))?
 }
 
-fn healthcheck_requested(argument: Option<&OsStr>) -> bool {
-    argument == Some(OsStr::new("--healthcheck"))
-}
-
 #[cfg(not(unix))]
 async fn shutdown_signal() -> std::io::Result<()> {
     tokio::signal::ctrl_c().await
@@ -100,18 +105,20 @@ async fn shutdown_signal() -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsStr;
     use std::time::Duration;
 
     use identity_policy_worker::{PublisherEndpoint, WorkerConfig, WorkerOptions};
 
-    use super::{check_worker_readiness, healthcheck_requested};
+    use clap::Parser as _;
+
+    use super::{check_worker_readiness, Cli};
 
     #[test]
-    fn healthcheck_mode_is_explicit() {
-        assert!(healthcheck_requested(Some(OsStr::new("--healthcheck"))));
-        assert!(!healthcheck_requested(Some(OsStr::new("run"))));
-        assert!(!healthcheck_requested(None));
+    fn healthcheck_mode_is_explicit() -> anyhow::Result<()> {
+        assert!(Cli::try_parse_from(["identity-policy-worker", "--healthcheck"])?.healthcheck);
+        assert!(!Cli::try_parse_from(["identity-policy-worker"])?.healthcheck);
+        assert!(Cli::try_parse_from(["identity-policy-worker", "run"]).is_err());
+        Ok(())
     }
 
     #[tokio::test]
