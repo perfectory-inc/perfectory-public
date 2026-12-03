@@ -195,8 +195,9 @@ fn scan_and_check(
     if status.code() == Some(0) {
         return Ok(true);
     }
-    // One `advisory` annotation per finding: the host's service checks read them from the daily
-    // run on main and page #alerts (root ADR-0278). The report holds only what the allow list does not.
+    // One `advisory` annotation per finding. A refusing run on main is red for main-health.yml, and the
+    // daily OSV scan files the same advisories as code scanning alerts, which security-alerts.yml counts
+    // (root ADR-0278). The report holds only what the allow list does not.
     if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true") {
         succeed(
             Command::new("python3").args(["-c", ANNOTATE]).arg(&report),

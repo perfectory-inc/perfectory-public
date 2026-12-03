@@ -138,7 +138,7 @@ class CouldNotStartTest(unittest.TestCase):
 
 
 class ReportTest(unittest.TestCase):
-    """The job's verdict, which the host's service checks carry to Slack (issues are off, 2026-11-21)."""
+    """The job's verdict, which ci_alert.py carries to Slack (issues are off, 2026-11-21)."""
 
     def run_report(self, result: str | None, findings: str) -> tuple[int, str]:
         with tempfile.TemporaryDirectory() as scratch:

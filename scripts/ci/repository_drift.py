@@ -7,8 +7,7 @@
 `check` writes the findings to summary.md and success|failure|unreadable to summary.result; `report`
 reads both and is the job's verdict: green when clear; on findings it fails with a
 `repository-drift-count` annotation and one `repository-drift` annotation per finding, which the
-host's service checks carry to Slack #alerts (the `repository` part, the way root ADR-0278 carries
-advisories). Until 2026-11-21 this kept a GitHub issue; issues are off in this repository.
+workflow's `repository-alert` job carries to Slack #alerts once per change (scripts/ci/ci_alert.py, W123). Until 2026-11-21 this kept a GitHub issue; issues are off in this repository.
 
 Two things went unseen for weeks because nothing looked:
 
@@ -60,7 +59,7 @@ ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / "tools" / "github"
 SETTINGS_READABLE = ("description", "has_discussions", "has_issues", "has_projects", "has_wiki")
 RULESETS = ("main-ruleset.json", "non-main-branch-firewall.json", "tag-firewall.json")
-# The annotations the service checks read. GitHub keeps 10 error annotations of a step: the count,
+# The annotations scripts/ci/ci_alert.py reads. GitHub keeps 10 error annotations of a step: the count,
 # then at most FINDING_ANNOTATIONS findings.
 COUNT_TITLE = "repository-drift-count"
 FINDING_TITLE = "repository-drift"

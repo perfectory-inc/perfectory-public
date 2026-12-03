@@ -85,3 +85,10 @@ run 주석은 공개라 어떤 알림인지는 보안 탭에 둔다. 판정이 �
 매일 판정 없이 실패했다. 그 시험을 같은 변경에서 고친다. 호스트의 중계
 (service checks 의 security·main·repository, foundation-api 지표, Prometheus 규칙, Alertmanager 경로)는 이 경로가 처음 알린 뒤
 통째로 지운다.
+
+**2026-12-04 덧붙임(W123o): 호스트 중계를 통째로 지웠다.** `scripts/ops/service-checks.py` 의 `security`·`main`·`repository`
+부분, foundation-api 의 `/metrics` 세 묶음(`security_alerts.rs`·`main_red.rs`·`repository_drift.rs`), Prometheus 규칙 일곱
+(`FoundationSecurity*` 셋, `FoundationMain*` 둘, `FoundationRepositoryDrift*` 둘)과 그 promtool 시험, Alertmanager 의 `slack-security`
+경로·수신자·억제, 서버 토큰 파일(`security-alerts`), `codeql.yml` 의 판정 잡이다. main 의 빨강(ADR-0554)과 저장소 drift(ADR-0570)는
+이미 같은 CI 경보 틀로 간다. service checks 는 운영 지도의 edge 경로와 CI 시간 추이(ADR-0209)만 잰다. 호스트의 옛 토큰 파일은
+배포가 지우지 않는다: 토큰을 만든 사람이 GitHub 에서 폐기하고 호스트 관리자가 파일을 지운다(런북).

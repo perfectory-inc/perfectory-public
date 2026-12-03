@@ -212,7 +212,7 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 	file_name(path) == "dependency-advisories.yml"
 	schedule_only(document)
 } else := {"security-events"} if {
-	# W126f item 7: CodeQL files code scanning alerts from main, and its daily verdict reads them.
+	# W126f item 7: CodeQL files code scanning alerts from main (security-alerts.yml reads them, W123o).
 	file_name(path) == "codeql.yml"
 	codeql_trigger(document)
 } else := {"id-token"} if {

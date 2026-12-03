@@ -5,14 +5,12 @@ name: codeql
 # pushes, so each push cancelled the one before, no analysis finished, and every main commit carried a cancelled
 # check the host's deploy refused (nothing deployed after e4854c880). A scheduled run is a report on main that never
 # decides a deploy (release_checks.py treats this workflow's runs as reports, whatever their event).
-# The languages need no build (`build-mode: none`). A daily verdict fails with one `advisory` annotation while any
-# critical or high CodeQL alert is open, and the host's service checks carry it to Slack #alerts as they carry the
-# cargo advisories (scripts/ops/service-checks.py RATCHETS, root ADR-0278), so a new one is seen within a day. It
-# says only that one is open: a run's annotations are public, and an open alert is a vulnerability not yet fixed,
-# so its rule and file stay on the repository's security tab, which only maintainers read.
+# The languages need no build (`build-mode: none`). Its open alerts reach Slack #alerts through security-alerts.yml,
+# which counts the open code scanning alerts on main by severity every hour (root ADR-0278, 2026-12-04 덧붙임; until
+# then a verdict job here failed while a critical or high one was open, for the data host to relay).
 on:
   schedule:
-    - cron: "53 21 * * *" # the daily analysis, then its verdict
+    - cron: "53 21 * * *" # the daily analysis
   workflow_dispatch:
 permissions:
   contents: read
@@ -45,28 +43,3 @@ jobs:
       - uses: github/codeql-action/analyze@24c54180a607b1449ed407dd24f251e4e9147c8d # v4.38.3
         with:
           category: /language:${{ matrix.language }}
-
-  verdict:
-    name: Open CodeQL alerts
-    needs: analyze
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      security-events: read
-    steps:
-      - name: Fail while a critical or high alert is open
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          for severity in critical high; do
-            open="$(gh api "repos/${REPOSITORY}/code-scanning/alerts?state=open&tool_name=CodeQL&severity=${severity}&ref=refs/heads/main&per_page=1" --jq 'length')"
-            if [ "${open}" != 0 ]; then
-              # service-checks.py ADVISORY_MESSAGE `<advisory> <package>`; which alert it is stays on the security tab.
-              echo "::error title=advisory::codeql-${severity} main"
-              exit 1
-            fi
-          done

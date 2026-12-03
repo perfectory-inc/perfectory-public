@@ -18,7 +18,7 @@ whatever commit main's head is, so it never decides a deploy (2026-10-19: a cach
 line refused fc61aa36). A failed one is named in the reason, and still fails loudly where it ran.
 CodeQL's runs are reports whatever their event (REPORT_WORKFLOWS, W126g): 2026-12-03 its analysis ran on each push
 and each push cancelled the one before, so every main commit after e4854c880 carried a cancelled check and was
-refused; its open alerts reach Slack through its daily verdict (scripts/ops/service-checks.py).
+refused; its open alerts reach Slack through security-alerts.yml (root ADR-0278).
 
 When release admission installs from GitHub's container registry (tools/release-build.contract.json
 artifacts_from: registry, root ADR-0276 R3), the commit's release must be there first: the check run
