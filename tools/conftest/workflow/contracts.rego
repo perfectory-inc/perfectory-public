@@ -11,7 +11,7 @@
 #   take an OIDC token without signing, in their named jobs only: aws-plan.yml's plan job (with the
 #   pull request's one comment) on a pull request, aws-apply.yml's stack jobs after the release build.
 # - secrets/vars/OIDC: a public workflow reading a secret a fork pull request could exfiltrate. The
-#   one exception is foundation-ci.yml's three R2 compiler-cache names (root ADR-0294).
+#   exceptions are the R2 compiler cache's names in its three workflows (root ADR-0294) and the edge environment's.
 # - triggers and the terminal job: a required check that never starts in the merge queue (root
 #   ADR-0155), or a gate that reports green without its jobs (identity-ci once named one test inside
 #   one lane target, so `live_provisioning` never ran — root ADR-0011).
@@ -31,12 +31,14 @@ terminal_run := "bash scripts/ci/require-successful-needs.sh"
 
 scoped_terminal_if := "${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.affected == 'true') }}"
 
-# CI's compiler cache (root ADR-0294): the endpoint, the retiring perfectory-sccache pair and the pair of the store
-# that replaces it (path B, W126d: the repository's pair reads, environment ci-cache-write's writes). foundation-ci
-# reads it; the release build reads and, on main, writes it inside BuildKit.
-sccache_secrets := {"SCCACHE_R2_ENDPOINT", "SCCACHE_R2_ACCESS_KEY_ID", "SCCACHE_R2_SECRET_ACCESS_KEY", "CI_SCCACHE_ACCESS_KEY_ID", "CI_SCCACHE_SECRET_ACCESS_KEY"}
+# CI's compiler cache (root ADR-0294 path B): the endpoint and the store's pair (the repository's pair reads,
+# environment ci-cache-write's writes). foundation-ci reads it; the release build and the cache's fill workflow
+# (main only) write it.
+sccache_secrets := {"SCCACHE_R2_ENDPOINT", "CI_SCCACHE_ACCESS_KEY_ID", "CI_SCCACHE_SECRET_ACCESS_KEY"}
 
-compiler_cache_workflows := {"foundation-ci.yml", "foundation-release-build.yml"}
+compiler_cache_fill := "ci-compiler-cache-fill.yml"
+
+compiler_cache_workflows := {"foundation-ci.yml", "foundation-release-build.yml", compiler_cache_fill}
 
 # Root ADR-0637: the secrets of GitHub environment cloudflare-prod (main only, no admin bypass), which only the
 # edge workflow's jobs that enter that environment read.
@@ -215,6 +217,14 @@ scheduled(path, document) if release_signer(path, document)
 scheduled(path, document) if {
 	file_name(path) == "aws-apply.yml"
 	deploy_trigger(document)
+}
+
+# Root ADR-0294 path B (W126e): the compiler cache's one writer runs after each push to main and nightly; it gates
+# no pull request.
+scheduled(path, document) if {
+	file_name(path) == compiler_cache_fill
+	trigger_names(document) == {"push", "schedule"}
+	triggers(document).push == {"branches": ["main"]}
 }
 
 scheduled(path, document) if {
@@ -423,7 +433,7 @@ deny contains msg if {
 }
 
 # Every mention of `secrets` in the expression is one of the file's admitted names: the compiler-cache names in
-# foundation-ci.yml and foundation-release-build.yml, the edge environment's in cloudflare-apply.yml.
+# compiler_cache_workflows, the edge environment's in cloudflare-apply.yml.
 admitted_secret_expression(path, expression) if {
 	admitted := admitted_secrets(path)
 	mentions := regex.find_all_string_submatch_n(`(^|[^A-Za-z0-9_])secrets([^A-Za-z0-9_]|$)`, expression, -1)

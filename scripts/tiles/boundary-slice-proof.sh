@@ -107,9 +107,60 @@ if [[ "$host_kernel" == Linux && "${RUSTC_WRAPPER:-}" == sccache && -n "${SCCACH
   sccache_binary="$(command -v sccache)"; then
   cp "$sccache_binary" "$RUN_DIR/sccache"
   printf '%s\n' "RUSTC_WRAPPER=/work/$RUN_RELATIVE/sccache" SCCACHE_BUCKET SCCACHE_ENDPOINT SCCACHE_REGION \
-    SCCACHE_S3_KEY_PREFIX AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY >> "$RUST_ENV_FILE"
+    SCCACHE_S3_KEY_PREFIX SCCACHE_S3_RW_MODE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY >> "$RUST_ENV_FILE"
 fi
 RUST_ENV_HOST_FILE="$(host_path "$RUST_ENV_FILE")"
+
+# Build both binaries once, here, with cmake and libclang present. `aws-lc-sys` and `btls-sys` (the
+# court auction browser sessions, root ADR-0289 §1, which builds BoringSSL) both call cmake and the
+# second runs bindgen, which needs libclang. The stock `rust` image carries
+# neither —
+# `tools/verify-image/Dockerfile` installs both for exactly this reason. Every later `cargo run` in
+# this proof then reuses these artifacts and needs no toolchain beyond rustc, so the install happens
+# in one container rather than in each of them.
+#
+# `perfectory-target-foundation-platform` is a named volume that survives runs, so on a machine that
+# has built before, this step is a no-op and the missing cmake stays invisible. It is not invisible
+# on a fresh volume, which is what CI always has.
+build_binaries() {
+  local build_started build_finished
+  build_started="$(date +%s)"
+  docker run --pull=never --rm \
+    --env-file "$RUST_ENV_HOST_FILE" \
+    -v "$REPO_HOST_PATH:/work" \
+    -v perfectory-cargo-registry:/usr/local/cargo/registry \
+    -v perfectory-rustup:/usr/local/rustup \
+    -v perfectory-target-foundation-platform:/work/platforms/foundation-platform/target \
+    -w /work/platforms/foundation-platform \
+    -e SQLX_OFFLINE=true \
+    "$RUST_IMAGE" bash -euo pipefail -c '
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update -qq >/dev/null 2>&1
+      apt-get install -y --no-install-recommends cmake libclang-dev >/dev/null 2>&1
+      command -v cmake >/dev/null || { printf "cmake install failed\n" >&2; exit 1; }
+      ls /usr/lib/llvm-*/lib/libclang.so* >/dev/null 2>&1 || { printf "libclang install failed\n" >&2; exit 1; }
+      # A key the store refuses fails sccache v0.18.0 server start (src/server.rs storage check) and then every
+      # compile: the host probe passed, but the key can be revoked since. Then build without the cache.
+      if [ -n "${RUSTC_WRAPPER:-}" ]; then "$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi
+      cargo build --locked --quiet -p foundation-api --bin foundation-migrate
+      cargo build --locked --quiet -p foundation-outbox-publisher
+      if [ -n "${RUSTC_WRAPPER:-}" ]; then
+        "$RUSTC_WRAPPER" --show-stats | sed -n 1,14p
+        "$RUSTC_WRAPPER" --stop-server >/dev/null 2>&1 || true
+      fi
+    '
+  build_finished="$(date +%s)"
+  printf 'boundary-slice-proof: publisher and migrator built in %ss\n' "$((build_finished - build_started))"
+}
+
+# The compiler cache's one writer (root ADR-0294 path B, .github/workflows/ci-compiler-cache-fill.yml) runs this build
+# alone after a push to main, with the same image, environment and flags, so the merge queue's slice reads its objects.
+if [[ "${BOUNDARY_SLICE_BUILD_ONLY:-}" == 1 ]]; then
+  bash "$REPO_ROOT/scripts/ci/docker-pull.sh" "$RUST_IMAGE"
+  build_binaries
+  exit 0
+fi
+
 
 # `-v` removes the anonymous volume the postgres image declares for its data directory. Without it
 # each proof run orphans one, and nothing collects them — see the same fix in
@@ -232,41 +283,7 @@ fetch_tile() {
     "http://127.0.0.1:$port/$route")
 }
 
-# Build both binaries once, here, with cmake and libclang present. `aws-lc-sys` and `btls-sys` (the
-# court auction browser sessions, root ADR-0289 §1, which builds BoringSSL) both call cmake and the
-# second runs bindgen, which needs libclang. The stock `rust` image carries
-# neither —
-# `tools/verify-image/Dockerfile` installs both for exactly this reason. Every later `cargo run` in
-# this proof then reuses these artifacts and needs no toolchain beyond rustc, so the install happens
-# in one container rather than in each of them.
-#
-# `perfectory-target-foundation-platform` is a named volume that survives runs, so on a machine that
-# has built before, this step is a no-op and the missing cmake stays invisible. It is not invisible
-# on a fresh volume, which is what CI always has.
-build_started="$(date +%s)"
-docker run --pull=never --rm \
-  --env-file "$RUST_ENV_HOST_FILE" \
-  -v "$REPO_HOST_PATH:/work" \
-  -v perfectory-cargo-registry:/usr/local/cargo/registry \
-  -v perfectory-rustup:/usr/local/rustup \
-  -v perfectory-target-foundation-platform:/work/platforms/foundation-platform/target \
-  -w /work/platforms/foundation-platform \
-  -e SQLX_OFFLINE=true \
-  "$RUST_IMAGE" bash -euo pipefail -c '
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq >/dev/null 2>&1
-    apt-get install -y --no-install-recommends cmake libclang-dev >/dev/null 2>&1
-    command -v cmake >/dev/null || { printf "cmake install failed\n" >&2; exit 1; }
-    ls /usr/lib/llvm-*/lib/libclang.so* >/dev/null 2>&1 || { printf "libclang install failed\n" >&2; exit 1; }
-    cargo build --locked --quiet -p foundation-api --bin foundation-migrate
-    cargo build --locked --quiet -p foundation-outbox-publisher
-    if [ -n "${RUSTC_WRAPPER:-}" ]; then
-      "$RUSTC_WRAPPER" --show-stats | sed -n 1,14p
-      "$RUSTC_WRAPPER" --stop-server >/dev/null 2>&1 || true
-    fi
-  '
-build_finished="$(date +%s)"
-printf 'boundary-slice-proof: publisher and migrator built in %ss\n' "$((build_finished - build_started))"
+build_binaries
 
 docker run --pull=never --rm --network "$NET" \
   --env-file "$RUST_ENV_HOST_FILE" \

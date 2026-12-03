@@ -27,3 +27,24 @@ R2(S3 호환, egress 무료)엔 GHA 의 10GB 한도가 없다. 단 **R2 의 S3 A
 - **받아들인 위험(선택지 A):** 읽기·쓰기 키가 같은 저장소 PR 전부에 보이므로, 협력자(또는 탈취된 협력자 계정)가 캐시에 오염된 산출물을 심으면 그것이 릴리스 빌드에 섞일 수 있다(캐시 포이즈닝). 소수 신뢰 팀이라 감수한다. **업그레이드 경로:** 팀이 커지거나 위험이 오르면 PR 엔 읽기 전용 키, main 전용 GitHub 환경에만 쓰기 키(선택지 B)로 바꾼다 — 가드 예외는 그대로 쓰인다.
 - 소유자가 저장소 밖에서 한 일: R2 `perfectory-sccache` 버킷 + 읽기·쓰기 R2 토큰, 저장소 비밀값 `SCCACHE_R2_ENDPOINT`·`SCCACHE_R2_ACCESS_KEY_ID`·`SCCACHE_R2_SECRET_ACCESS_KEY` 등록(이미 완료). 엔드포인트도 평문이 아니라 비밀값으로 둔다(계정 식별자 노출 금지).
 - 비용: R2 저장 몇 GB(LRU) + egress 무료 → CI 돈 0 원칙 유지.
+
+## 2026-12-03 덧붙임: 경로 B 의 CI 쪽 — 읽기 전용 PR, 채우는 워크플로 하나, 옛 키 은퇴 (W126e, 코디네이터 결정)
+
+- **읽기.** `scripts/ci/sccache-setup.sh` 는 `tools/sccache.env` 의 버킷(`SCCACHE_BUCKET`)과 경로 B 의 접두사(`SCCACHE_KEY_PREFIX`,
+  그 아래 툴체인 채널), `CI_SCCACHE_*` 키 쌍을 쓰고, `SCCACHE_S3_RW_MODE=READ_ONLY` 가 기본이다(sccache v0.18.0 docs/S3.md).
+  PR·머지 큐·야간의 Foundation CI 는 저장소의 읽기 쌍만
+  받는다. 경계 슬라이스 컨테이너도 같은 모드를 넘겨받는다.
+- **쓰기.** `.github/workflows/ci-compiler-cache-fill.yml` 하나가 쓴다: main 푸시마다 그 푸시에서 머지 그룹이 돌린 잡을
+  (`foundation_ci_scope.py --skipped-jobs` 를 `merge_group` 으로 물어) 같은 명령·이미지·환경·플래그로 다시 컴파일한다 — Rust 잡의
+  `cargo xtask verify foundation --part cargo --affected`, 경계 슬라이스의 컨테이너 빌드(`BOUNDARY_SLICE_BUILD_ONLY=1`). sccache 는
+  인자·환경·디렉터리로 열쇠를 만들므로 같은 명령만이 다음 PR 이 맞히는 객체를 만든다. 매일 밤은 전부(뒷받침). 두 잡만
+  `environment: ci-cache-write`(main 만)에 들어가 `CI_SCCACHE_WRITES=true` 로 쓴다.
+- **슬라이스가 같이 채워지는 이유.** 머지 큐의 경계 슬라이스는 지금 559~766 s(측정: merge_group 20개, 2026-12-03)이고 찬 캐시
+  없이는 1,364~1,523 s 였다(2026-11-24). 객체의 꼴(컨테이너 `/work`, 자기 환경)이 Rust 잡과 달라 Rust 잡의 채움으로는 생기지
+  않는다.
+- **실패는 경고.** 채움은 아무것도 막지 않으므로 별도 워크플로다(Foundation CI 의 `required/foundation` 은 모든 잡을 needs 로
+  가지므로 그 안에 두면 채움 실패가 main 을 빨갛게 한다). `scripts/ci/main_health.py` 의 `WARN_WORKFLOWS` 가 그 실패를
+  `main-warn` 경고로 보이고 실행은 초록으로 둔다.
+- **은퇴.** 워크플로·정책(`tools/conftest/workflow`, `public-repository-safety.sh`)은 `SCCACHE_R2_ACCESS_KEY_ID`·
+  `SCCACHE_R2_SECRET_ACCESS_KEY` 를 더는 받지 않는다. 그 저장소 비밀값은 이 변경이 병합된 뒤 지우고, 옛 읽기·쓰기 토큰은 사장이
+  거둔다. 버킷 `perfectory-sccache` 는 그대로 쓴다: 옛 키가 쓴 객체(`<채널>/`)는 경로 B 가 읽지 않고 30일 만료가 지운다.
