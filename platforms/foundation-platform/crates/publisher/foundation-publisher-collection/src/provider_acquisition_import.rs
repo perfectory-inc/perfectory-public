@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
 
 use crate::bronze_object_storage::{
@@ -515,6 +515,11 @@ where
 const REPLAY_ATTEMPTS: u32 = 4;
 /// Every request one replay may make, resumed ones included.
 const REPLAY_MAX_REQUESTS: u32 = 32;
+/// How many staged bytes a resumed request asks for again: the provider's range must give the same bytes there, or it
+/// is not the staged body and the replay starts again from the first byte. Without the check two RAON files resumed
+/// into ZIPs whose entries did not read (2026-11-29 `Invalid local file header`, 2026-12-02 `Invalid Central Directory
+/// header`, each after 3-5 resumed requests), and the run failed them after the whole download (W123h).
+const RESUME_OVERLAP_BYTES: u64 = 64 * 1024;
 
 async fn fetch_and_stage_replay_response(
     request: &ProviderAcquisitionReplayRequest,
@@ -658,7 +663,10 @@ async fn fetch_replay_into_stage(
     if let Some(referer_url) = request.referer_url.as_deref() {
         replay = replay.header(REFERER, referer_url);
     }
-    if let Some(offset) = resume_from {
+    // A resumed request starts a little before the staged end, to check the range continues this body.
+    let overlap = resume_from.map_or(0, |offset| offset.min(RESUME_OVERLAP_BYTES));
+    let ask_from = resume_from.map(|offset| offset - overlap);
+    if let Some(offset) = ask_from {
         replay = replay.header(RANGE, format!("bytes={offset}-"));
     }
 
@@ -683,7 +691,7 @@ async fn fetch_replay_into_stage(
     };
     let replay_content_type =
         header(CONTENT_TYPE).unwrap_or_else(|| "application/octet-stream".to_owned());
-    let continues = resume_from.is_some_and(|offset| {
+    let continues = ask_from.is_some_and(|offset| {
         status == reqwest::StatusCode::PARTIAL_CONTENT
             && header(CONTENT_RANGE)
                 .is_some_and(|value| value.starts_with(&format!("bytes {offset}-")))
@@ -695,11 +703,32 @@ async fn fetch_replay_into_stage(
             old.discard().await;
         }
     }
+    let mut staged_tail = Vec::new();
+    if continues {
+        if let Some(current) = stage.as_mut() {
+            staged_tail = current.tail(overlap).await.map_err(Fatal)?;
+        }
+    }
+    let mut checked = 0_usize;
     let mut body = response.bytes_stream();
     while let Some(chunk) = body.next().await {
-        let chunk = chunk
+        let mut chunk = chunk
             .context("failed to read provider acquisition replay chunk")
             .map_err(Interrupted)?;
+        if checked < staged_tail.len() {
+            let take = (staged_tail.len() - checked).min(chunk.len());
+            if chunk[..take] != staged_tail[checked..checked + take] {
+                if let Some(old) = stage.take() {
+                    old.discard().await;
+                }
+                return Err(Interrupted(anyhow!(
+                    "the provider's range from byte {} is not the staged body; asking again from the first byte",
+                    ask_from.unwrap_or(0)
+                )));
+            }
+            checked += take;
+            chunk = chunk.slice(take..);
+        }
         if chunk.is_empty() {
             continue;
         }
@@ -1289,6 +1318,25 @@ impl ReplayStage {
             chunk,
         )
         .await
+    }
+
+    /// The last `len` bytes staged, as the file holds them.
+    async fn tail(&mut self, len: u64) -> Result<Vec<u8>> {
+        self.file
+            .flush()
+            .await
+            .context("failed to flush provider acquisition staging file")?;
+        let mut file = tokio::fs::File::open(&self.path)
+            .await
+            .with_context(|| format!("failed to reopen {}", self.path.display()))?;
+        file.seek(std::io::SeekFrom::Start(self.size_bytes - len))
+            .await
+            .context("failed to seek the staged replay's tail")?;
+        let mut tail = vec![0; usize::try_from(len)?];
+        file.read_exact(&mut tail)
+            .await
+            .context("failed to read the staged replay's tail")?;
+        Ok(tail)
     }
 
     async fn discard(self) {
