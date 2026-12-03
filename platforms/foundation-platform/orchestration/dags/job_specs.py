@@ -1281,10 +1281,12 @@ def load_specs(jobs=None, graph=None):
             # (JobSpec.starting_inputs, root ADR-0182), so a run never starts the next one.
             if not feeders[job_id] and not set(inputs) & on_aws_writes:
                 raise JobListError(f"{job_id}: started by its inputs, but no job in the list writes any of them")
-            if job["enabled"] and not any(by_id[feeder]["enabled"] for feeder in feeders[job_id]):
+            # An input an AWS-only job writes counts too: the jobs that moved write there (root ADR-0635, W123g).
+            if (job["enabled"] and not any(by_id[feeder]["enabled"] for feeder in feeders[job_id])
+                    and not set(inputs) & on_aws_writes):
                 raise JobListError(
                     f"{job_id}: enabled and started by its inputs, but every job that writes them "
-                    f"({', '.join(feeders[job_id])}) is switched off"
+                    f"({', '.join(feeders[job_id])}) is switched off and no AWS-only job writes one"
                 )
         reconciles = tuple(job.get("reconciles", ()))
         for name in reconciles:

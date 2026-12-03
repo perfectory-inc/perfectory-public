@@ -732,7 +732,21 @@ class JobsStartedByTheirInputs(unittest.TestCase):
             for name in ("gold_panel_rebuild", "gold_kind_rebuild", "gold_public_auction_rebuild"):
                 switch_off(job(jobs, name), disabled_reason="planted")
         self.refused(bake_without_gold, "by_pnu_serving_bake: enabled and started by its inputs, but every job "
-                                        "that writes them (gold_panel_rebuild, gold_kind_rebuild) is switched off")
+                                        "that writes them (gold_panel_rebuild, gold_kind_rebuild) is switched off and "
+                                        "no AWS-only job writes one")
+
+    def test_an_enabled_job_whose_host_feeders_are_off_is_fed_by_the_aws_only_jobs(self):
+        # The HUB units load: its host feeders (source_sweep, lineage_stewardship) are off since their AWS moves
+        # (W123g, root ADR-0635); AWS-only jobs write its inputs (the HUB sweep, the 법정동 code load). Without them
+        # only its fallback schedule would start it.
+        def without_aws_writers(jobs):
+            graph = real_inputs()[1]
+            inputs = set(job_specs.datasets(jobs, graph)["silver_refresh_building_register_units"][0])
+            jobs["aws_jobs"] = [entry for entry in jobs["aws_jobs"]
+                                if not job_specs.written_on_aws({"aws_jobs": [entry]}, graph) & inputs]
+        self.refused(without_aws_writers, "silver_refresh_building_register_units: enabled and started by its inputs, "
+                                          "but every job that writes them (source_sweep, lineage_stewardship) is "
+                                          "switched off and no AWS-only job writes one")
 
     def test_a_job_is_never_started_by_what_it_writes(self):
         # The Gold rebuild writes the unit prices it then reads (root ADR-0182); the fold reads the
