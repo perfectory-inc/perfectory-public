@@ -35,7 +35,7 @@ use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::ledger_pool;
 use outbound_http_infrastructure::{
-    classify_response, execute_paced, quota_fields, slow_down_of_transport, AttemptError,
+    classify_response, execute_paced, quota_fields, slow_down_of_transport, AttemptError, Backoff,
     OutboundHttpError, ProviderRate, RateEvidence, ResilienceAudit, ResilienceCtx, RetryDecision,
     SlowDown, DATA_GO_KR,
 };
@@ -645,14 +645,15 @@ impl Config {
     }
 }
 
-/// Sends requests at each API's adaptive rate within its provider quota (root ADR-0629) and keeps
-/// every response as a Bronze line.
+/// Sends requests at the service key's adaptive rate within each API's provider quota (root ADR-0629)
+/// and keeps every response as a Bronze line.
 pub(crate) struct Fetcher<'a> {
     contract: &'a SourceContract,
     http: reqwest::Client,
     base_uri: String,
     service_key: String,
-    rates: BTreeMap<Api, ProviderRate>,
+    /// The key's one rate ([`KEY_RATE`]), shared by every API of the run.
+    rate: ProviderRate,
     pub(crate) lines: BTreeMap<Api, Vec<String>>,
 }
 
@@ -688,13 +689,42 @@ pub(crate) struct GatewayCall {
     /// The API's answers were lost too many times in a row: the run stops asking it
     /// ([`ProviderRate::unreachable`]); a later run asks it again.
     pub(crate) unreachable: bool,
-    /// The API still answered HTTP 429 when the pace layer's attempts were spent, whatever its body
-    /// said: its quota is taken as spent until the provider's reset ([`quota_reset`]), and the caller
+    /// The API still answered HTTP 429 when the pace layer's attempts were spent and the rate limit's
+    /// window was waited out ([`WINDOW_WAITS`]), whatever its body said: its quota is taken as spent until
+    /// the provider's reset ([`quota_reset`]), and the caller
     /// parks only that API, as for the day's quota answer (root ADR-0629, addendum 2026-12-03:
     /// 2026-12-03 RTMS run f3b55462 failed whole on `getRTMSDataSvcInduTrade` answering a bare
     /// `TooManyRequests` before it reached the other kinds' APIs).
     pub(crate) parked: bool,
 }
+
+/// How a data.go.kr HTTP 429 is waited out before its API is parked for the day (root ADR-0629, addendum
+/// 2026-12-03 b): the gateway's 429 is first a window of its rate limit (`X-RateLimit-Limit 35`; the portal's
+/// code 23 is its per-second limit), which the pace layer's attempts (250 ms, full jitter) never outlast.
+/// RTMS run b76e0131 parked 11 of its 12 APIs after three 429s within 0.1 s, each having answered 38-245
+/// calls. The standard exponential backoff with full jitter, [`WINDOW_WAITS`] waits from 1 s doubling
+/// (63 s at most in all), the shared rate cut on each 429 and held for any `Retry-After`
+/// ([`ProviderRate::throttled`]); a 429 still there after it is the day's quota ([`GatewayCall::parked`]).
+/// Tests wait milliseconds.
+const WINDOW: Backoff = Backoff {
+    initial: if cfg!(test) {
+        Duration::from_millis(1)
+    } else {
+        Duration::from_secs(1)
+    },
+    max: if cfg!(test) {
+        Duration::from_millis(32)
+    } else {
+        Duration::from_secs(32)
+    },
+    jitter: true,
+};
+const WINDOW_WAITS: u32 = 6;
+
+/// The one adaptive rate of a run's data.go.kr service key (root ADR-0629, addendum 2026-12-03 b): every
+/// operation the run asks with the key shares it, so a 429 from any of them slows all, and a kind asked
+/// later starts at the rate the key has learned instead of finding the limit again.
+pub(crate) const KEY_RATE: &str = "data_go_kr_service_key";
 
 /// One data.go.kr call at its API's adaptive rate, the one way every data.go.kr collector asks
 /// (root ADR-0629): the attempts wait for the API's send token, the gateway's volume answers
@@ -717,7 +747,7 @@ pub(crate) async fn call_gateway(
         policy: &DATA_GO_KR,
         audit: &audit,
     };
-    let answer = execute_paced(&ctx, rate, || async move {
+    let attempt = || async move {
         last.store(0, Ordering::Relaxed);
         let response = http
             .get(url)
@@ -745,9 +775,17 @@ pub(crate) async fn call_gateway(
             });
         }
         Ok((status.as_u16(), body))
-    })
-    .await
-    .map_err(|error| anyhow::anyhow!("{label} failed: {error}"));
+    };
+    let mut answer = execute_paced(&ctx, rate, &attempt).await;
+    // A 429 is first a window of the gateway's rate limit: wait it out before it counts as the day's.
+    for wait in 1..=WINDOW_WAITS {
+        if answer.is_ok() || rate.unreachable() || last_status.load(Ordering::Relaxed) != 429 {
+            break;
+        }
+        tokio::time::sleep(WINDOW.delay(wait, None)).await;
+        answer = execute_paced(&ctx, rate, &attempt).await;
+    }
+    let answer = answer.map_err(|error| anyhow::anyhow!("{label} failed: {error}"));
     let unreachable = rate.unreachable();
     GatewayCall {
         attempts: u32::try_from(rate.requests() - sent_before).unwrap_or(u32::MAX),
@@ -772,14 +810,14 @@ impl<'a> Fetcher<'a> {
                 .context("failed to build the data.go.kr HTTP client")?,
             base_uri: base_uri.trim_end_matches('/').to_owned(),
             service_key: service_key.to_owned(),
-            rates: BTreeMap::new(),
+            rate: ProviderRate::new(KEY_RATE),
             lines: BTreeMap::new(),
         })
     }
 
     /// Each asked API's rate evidence for the run (root ADR-0629).
     pub(crate) fn rate_evidence(&self) -> Vec<RateEvidence> {
-        self.rates.values().map(ProviderRate::evidence).collect()
+        vec![self.rate.evidence()]
     }
 
     pub(crate) async fn send(
@@ -789,9 +827,7 @@ impl<'a> Fetcher<'a> {
         params: &[(&str, String)],
         now: DateTime<Utc>,
     ) -> anyhow::Result<Sent> {
-        if state.budget.quota_refused.contains(api.name())
-            || self.rates.get(&api).is_some_and(ProviderRate::unreachable)
-        {
+        if state.budget.quota_refused.contains(api.name()) || self.rate.unreachable() {
             return Ok(Sent::OverBudget);
         }
         let endpoint = self.contract.endpoint(api);
@@ -801,11 +837,7 @@ impl<'a> Fetcher<'a> {
         ];
         query.extend(params.iter().map(|(name, value)| (*name, value.clone())));
         let url = format!("{}{}", self.base_uri, endpoint.path);
-        let rate = self
-            .rates
-            .entry(api)
-            .or_insert_with(|| ProviderRate::new(api.name()));
-        let call = call_gateway(&self.http, rate, api.name(), &url, &query).await;
+        let call = call_gateway(&self.http, &self.rate, api.name(), &url, &query).await;
         *state.budget.calls.entry(api.name().to_owned()).or_insert(0) += call.attempts;
         if call.unreachable {
             return Ok(Sent::OverBudget);
@@ -1430,7 +1462,12 @@ pub async fn run() -> anyhow::Result<()> {
     );
     foundation_publisher_core::pipes::outcome_warned(
         if written { "changed" } else { "unchanged" },
-        Some(&json!({"phases": phases, "rates": rates, "parked_until": parked_until(parked, now)})),
+        Some(&json!({
+            "phases": phases,
+            "calls": state.budget.calls,
+            "rates": rates,
+            "parked_until": parked_until(parked, now),
+        })),
         run_warning(parked, now, &rates).as_deref(),
     );
     Ok(())

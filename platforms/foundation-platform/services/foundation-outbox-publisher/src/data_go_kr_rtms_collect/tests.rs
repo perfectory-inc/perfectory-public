@@ -159,7 +159,7 @@ async fn an_unreachable_api_stops_its_month_asks_nothing_and_is_asked_again_next
         http: reqwest::Client::new(),
         base_uri: "http://127.0.0.1:9".to_owned(),
         service_key: "test".to_owned(),
-        rates: BTreeMap::from([(kind.to_owned(), rate)]),
+        rate,
     };
     let mut state = State::default();
 
@@ -176,7 +176,7 @@ async fn an_unreachable_api_stops_its_month_asks_nothing_and_is_asked_again_next
     .unwrap();
 
     assert!(matches!(answer, MonthAnswer::Stopped));
-    assert_eq!(fetcher.rates[kind].requests(), 0, "nothing was sent");
+    assert_eq!(fetcher.rate.requests(), 0, "nothing was sent");
     assert!(
         state.budget.quota_refused.is_empty(),
         "not the day's quota: the next run asks it again"
@@ -216,7 +216,7 @@ async fn a_429_that_outlasts_the_attempts_parks_its_kind_and_the_next_kind_is_as
         http: reqwest::Client::new(),
         base_uri: server.uri(),
         service_key: "test".to_owned(),
-        rates: BTreeMap::new(),
+        rate: ProviderRate::new(KEY_RATE),
     };
     let mut state = State::default();
     let now = at("2026-12-03T02:04:00Z");

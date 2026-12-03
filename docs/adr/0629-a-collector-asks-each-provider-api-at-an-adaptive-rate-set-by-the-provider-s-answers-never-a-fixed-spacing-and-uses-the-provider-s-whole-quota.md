@@ -185,3 +185,22 @@ KST 자정(15:00Z)을 넘겨 그 API 에 64,260번을 물었으니 그날 할당
 시험: `a_bare_429_that_outlasts_the_attempts_parks_only_that_api`(본문 없는 429),
 `a_parked_api_waits_for_the_next_kst_midnight_and_only_a_run_of_parked_apis_alone_fails`, RTMS
 `a_429_that_outlasts_the_attempts_parks_its_kind_and_the_next_kind_is_asked`.
+
+**2026-12-03 덧붙임 b(W101f, 코디네이터 결정): 서비스 키의 속도는 하나이고, 429 는 먼저 창을 기다려 넘긴다.** 위 덧붙임이 산 뒤의
+RTMS run b76e0131(06:13-06:52Z)은 149 달을 담았다. 하지만 12 API 중 11 개를 그날 세웠다. 저마다 새 속도로 20-47 req/s 까지
+올라가다 `X-RateLimit-Limit 35` 를 만났고, 0.1 초 안에 429 를 세 번 받았다(분양권: 0.715, 0.747, 0.824 초). 그 API 들은 38-245 번
+답한 뒤였다. 혼자 남은 연립다세대 매매는 16.7 req/s 에 자리 잡아 38,218 번 물었다. 그러니 그 429 는 하루 할당량이 아니라 속도 제한의
+창이다. 포털의 오류 코드 안내(https://www.data.go.kr/tcs/dss/selectErrCodePopupView.do)도 둘을 가른다. 22 는 API 서비스의 일일
+허용량이고, 23 은 초당 허용량이며, `API rate limit exceeded` 는 서버의 동시 요청 한도다. 초당 한도가 키 단위인지 API 단위인지는
+문서에 없다. 그래서 더 좁은 쪽, 키 하나로 본다.
+
+1. **run 의 data.go.kr 요청은 서비스 키의 속도 하나를 함께 쓴다**(`KEY_RATE`): RTMS 와 Onbid 의 `Fetcher` 는 API 마다 `ProviderRate`
+   를 두지 않는다. 어느 API 의 429 든 모두를 늦추고, 나중에 묻는 종류는 키가 배운 속도에서 시작한다. 하루 할당량(코드 22)과 세움은
+   여전히 API 마다다(`quota_refused`). API 별 호출 수는 `budget.calls` 에 남고, Onbid 요약에도 넣었다.
+2. **429 는 표준 지수 백오프로 창을 기다린다**(`WINDOW`, `WINDOW_WAITS`): 페이스 층의 시도가 끝난 뒤 1 초부터 두 배씩, full jitter,
+   여섯 번(모두 63 초 이하)이다. 매번 공유 속도를 깎고, `Retry-After` 가 있으면 그만큼 잡는다(`ProviderRate::throttled`). 그 뒤에도
+   429 면 덧붙임 1 대로 그 API 만 세운다. 시험은 밀리초를 기다린다.
+3. Onbid 의 API 별 속도 지표(`foundation_onbid_api_*`)는 이제 키 하나의 계열이다. API 별 수는 `calls` 다.
+
+시험: `a_429_window_is_waited_out_and_every_api_of_the_key_shares_one_rate`, `a_bare_429_that_outlasts_the_attempts_parks_only_that_api`
+(시도 × (기다림 + 1)), RTMS `a_429_that_outlasts_the_attempts_parks_its_kind_and_the_next_kind_is_asked`.
