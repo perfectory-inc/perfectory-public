@@ -800,10 +800,10 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
         return next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                     and definition.node_def.name == self.JOB)
 
-    def plan(self, summary, known=()):
+    def plan(self, summary, known=(), tags=None, instance=None):
         module, collect_lane = load(hosted=set())
         asset = self.asset(module)
-        instance = dagster.DagsterInstance.ephemeral()
+        instance = instance or dagster.DagsterInstance.ephemeral()
         instance.add_dynamic_partitions(f"{self.JOB}_files", list(known))
         report = collect_lane.Report(outcome="unchanged", summary=summary)
 
@@ -812,10 +812,58 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
                     "report": report}
 
         with mock.patch.object(collect_lane, "collect", collect), mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
-            result = dagster.materialize([asset], instance=instance, raise_on_error=False)
+            result = dagster.materialize([asset], instance=instance, raise_on_error=False, tags=tags)
         checks = {event.asset_check_evaluation_data.check_name: event.asset_check_evaluation_data
                   for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"}
         return result, instance, checks, module
+
+    def test_an_attended_backlog_widens_the_pool_until_the_lane_s_runs_drain(self):
+        """W123n (coordinator 2026-12-04): the attended run of the RAON backlog gives it the contract's measured width,
+        and the lane's last files run sets the pool back, so the width cannot outlive the backlog."""
+        from dagster._core.storage.dagster_run import DagsterRun
+        from dagster._core.test_utils import instance_for_test
+
+        _, collect_lane = load(hosted=set())
+        lane = collect_lane.contract()["collect"]["lanes"][self.JOB]
+        pool = collect_lane.pool(self.JOB, lane)
+        width = lane["files"]["task"]["backlog_width"]
+        with instance_for_test() as instance:
+            def explicit():
+                return {limit.name: limit.limit for limit in instance.event_log_storage.get_pool_limits()
+                        if not limit.from_default}
+
+            daily, _, _, _ = self.plan({"files": [], "task_files": ["R0"], "unfetched": {}}, instance=instance)
+            self.assertTrue(daily.success)
+            self.assertNotIn(pool, explicit(), "a plan run nobody attends keeps one at a time")
+            result, _, _, module = self.plan({"files": [], "task_files": ["R1", "R2"], "unfetched": {}},
+                                             tags={"perfectory-platform/max-task-files": "600"}, instance=instance)
+            self.assertTrue(result.success)
+            self.assertEqual(explicit().get(pool), width)
+            self.assertEqual(instance.get_run_by_id(result.run_id).tags["perfectory-platform/backlog-width"],
+                             f"{pool}={width}")
+            running = DagsterRun(job_name="__ASSET_JOB", run_id="running-file", status=dagster.DagsterRunStatus.STARTED,
+                                 tags={collect_lane.LANE_TAG: self.JOB})
+            instance.add_run(running)
+            logged = []
+            module.restore_width(instance, self.JOB, lane, "ending-file", logged.append)
+            self.assertEqual(explicit().get(pool), width, "another file still runs: the backlog has not drained")
+            instance.delete_run("running-file")
+            module.restore_width(instance, self.JOB, lane, "ending-file", logged.append)
+            self.assertNotIn(pool, explicit(), "the lane's last run sets the pool back to the default")
+            self.assertEqual(len(logged), 1)
+            # The files run's own end does it, a failed one too (its step's finally).
+            instance.event_log_storage.set_concurrency_slots(pool, width)
+            files = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
+                         and definition.node_def.name == f"{self.JOB}_files")
+            instance.add_dynamic_partitions(f"{self.JOB}_files", ["raon-R1"])
+
+            def cut(*args, **kwargs):
+                raise collect_lane.RunFailed("the task was cut")
+
+            with mock.patch.object(module.task_lane, "collect", cut),                     mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+                ran = dagster.materialize([files], instance=instance, partition_key="raon-R1", raise_on_error=False)
+            self.assertFalse(ran.success)
+            self.assertNotIn(pool, explicit())
 
     def days_ago(self, days):
         return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).date().isoformat()

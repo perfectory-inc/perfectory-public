@@ -35,6 +35,8 @@ import collect_lane
 # An attended plan run's count of the files its task takes (a whole number), which the plan's command gets as
 # `<env_prefix>_MAX_TASK_FILES`.
 MAX_TASK_FILES_TAG = "perfectory-platform/max-task-files"
+# What an attended plan run that gave its task a backlog set its lane's pool to (`<pool>=<slots>`, W123n).
+BACKLOG_WIDTH_TAG = "perfectory-platform/backlog-width"
 # The most releases one task takes: RunTask's overrides, the command and the Pipes bootstrap variables with it, are at
 # most 8,192 characters (https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_RunTask.html, `overrides`), and
 # a release is about 30.
@@ -60,6 +62,15 @@ def plan_environment(lane, tags):
     if count is not None and not count.isdigit():
         raise collect_lane.RunFailed(f"the tag {MAX_TASK_FILES_TAG} is not a whole number")
     return {f"{lane['env_prefix']}_MAX_TASK_FILES": "0" if count is None else count}
+
+
+def backlog_width(lane, tags, added):
+    """How many of the task's files run at once after this plan run: the contract's `backlog_width` when the run is
+    an attended one (MAX_TASK_FILES_TAG) that added task partitions to `added`, else None (one at a time)."""
+    task = lane.get("files", {}).get("task")
+    if task is None or MAX_TASK_FILES_TAG not in tags or "backlog_width" not in task:
+        return None
+    return task["backlog_width"] if any(key.startswith(task["key_prefix"]) for key in added) else None
 
 
 def task_keys(lane, releases):

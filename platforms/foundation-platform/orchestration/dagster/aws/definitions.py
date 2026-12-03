@@ -409,6 +409,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                               [*summary.get("files", []), *task_lane.task_keys(lane, summary.get("task_files", []))])
             metadata["files added"] = len(added)
             wrote = bool(added)
+            widen_for_backlog(context, job_id, lane, added)
         # Last, after the materialization: a failed blocking check fails the step once its events are logged
         # (dagster 1.13.27 execute_step: DagsterAssetCheckFailedError after the step's events).
         unfetched = [unfetched_result(
@@ -441,6 +442,39 @@ def queued_lanes(instance):
     """The lanes of the runs waiting in the queue (their lane tag)."""
     records = instance.get_run_records(RunsFilter(statuses=[DagsterRunStatus.QUEUED]))
     return {record.dagster_run.tags.get(collect_lane.LANE_TAG) for record in records} - {None}
+
+
+# A run waiting or running (Dagster's statuses before an end).
+UNFINISHED = [DagsterRunStatus.QUEUED, DagsterRunStatus.NOT_STARTED, DagsterRunStatus.STARTING,
+              DagsterRunStatus.STARTED, DagsterRunStatus.CANCELING]
+
+
+def widen_for_backlog(context, job_id, lane, added):
+    """An attended plan run that gave the files' task a backlog runs it task_lane.backlog_width at a time: the lane's
+    pool gets that many slots (W123n). `restore_width` sets it back once the lane drained."""
+    width = task_lane.backlog_width(lane, context.run.tags, added)
+    if width is None:
+        return
+    pool = collect_lane.pool(job_id, lane)
+    context.instance.event_log_storage.set_concurrency_slots(pool, width)
+    context.instance.add_run_tags(context.run_id, {task_lane.BACKLOG_WIDTH_TAG: f"{pool}={width}"})
+    context.log.info(f"{job_id}: pool {pool} runs {width} at a time until the lane's runs drain")
+
+
+def restore_width(instance, job_id, lane, run_id, log):
+    """A files run of a lane with a backlog width, as it ends: when no other run of the lane waits or runs, a slot count
+    set on the lane's pool goes back to the instance's default (dagster.yaml `concurrency.pools.default_limit`), so a
+    backlog's width cannot outlive it (W123n)."""
+    if "backlog_width" not in lane.get("files", {}).get("task", {}):
+        return
+    pool = collect_lane.pool(job_id, lane)
+    if not any(limit.name == pool and not limit.from_default for limit in instance.event_log_storage.get_pool_limits()):
+        return
+    others = instance.get_run_records(RunsFilter(statuses=UNFINISHED, tags={collect_lane.LANE_TAG: job_id}))
+    if any(record.dagster_run.run_id != run_id for record in others):
+        return
+    instance.event_log_storage.delete_concurrency_limit(pool)
+    log(f"{job_id}: its runs drained; pool {pool} is back to the default slots")
 
 
 @contextlib.contextmanager
@@ -525,6 +559,13 @@ def files_definitions(job_id, lane, platform, job_list):
                                   automation_condition=AutomationCondition.on_missing().replace("handled", HANDLED),
                                   metadata={"command": lane["files"]["command"]})])
     def files(context):
+        try:
+            yield from files_step(context)
+        finally:
+            # The run's own end: a backlog's width goes with the lane's last run (W123n).
+            restore_width(context.instance, job_id, lane, context.run.run_id, context.log.info)
+
+    def files_step(context):
         import boto3
 
         secrets = boto3.client("secretsmanager", region_name=platform["region"])
