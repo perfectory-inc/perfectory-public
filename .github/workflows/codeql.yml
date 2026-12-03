@@ -2,9 +2,11 @@ name: codeql
 # Code scanning of main (root ADR-0300 P3, W126f item 7). CodeQL analyzes every push to main and, weekly, the whole
 # tree again; no pull request runs it, for the merge queue is bound by the plan's shared runners (coordinator
 # 12-03, option A). A push while a language's analysis runs cancels that one: the newest main is what is scanned.
-# The languages need no build (`build-mode: none`). A daily verdict names each open critical or high CodeQL alert
-# in an `advisory` annotation and fails, and the host's service checks carry it to Slack #alerts as they carry the
-# cargo advisories (scripts/ops/service-checks.py RATCHETS, root ADR-0278), so a new one is seen within a day.
+# The languages need no build (`build-mode: none`). A daily verdict fails with one `advisory` annotation while any
+# critical or high CodeQL alert is open, and the host's service checks carry it to Slack #alerts as they carry the
+# cargo advisories (scripts/ops/service-checks.py RATCHETS, root ADR-0278), so a new one is seen within a day. It
+# says only that one is open: a run's annotations are public, and an open alert is a vulnerability not yet fixed,
+# so its rule and file stay on the repository's security tab, which only maintainers read.
 on:
   push:
     branches: [main]
@@ -53,21 +55,17 @@ jobs:
       contents: read
       security-events: read
     steps:
-      - name: Name each open critical or high alert
+      - name: Fail while a critical or high alert is open
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          found=0
           for severity in critical high; do
-            while read -r rule path; do
-              [ -n "${rule}" ] || continue
-              # service-checks.py ADVISORY_MESSAGE: `<advisory> <package>`, here the rule and the file.
-              echo "::error title=advisory::${rule} ${path}"
-              found=1
-            done < <(gh api --paginate \
-              "repos/${REPOSITORY}/code-scanning/alerts?state=open&tool_name=CodeQL&severity=${severity}&ref=refs/heads/main&per_page=100" \
-              --jq '.[] | "\(.rule.id) \(.most_recent_instance.location.path)"')
+            open="$(gh api "repos/${REPOSITORY}/code-scanning/alerts?state=open&tool_name=CodeQL&severity=${severity}&ref=refs/heads/main&per_page=1" --jq 'length')"
+            if [ "${open}" != 0 ]; then
+              # service-checks.py ADVISORY_MESSAGE `<advisory> <package>`; which alert it is stays on the security tab.
+              echo "::error title=advisory::codeql-${severity} main"
+              exit 1
+            fi
           done
-          exit "${found}"

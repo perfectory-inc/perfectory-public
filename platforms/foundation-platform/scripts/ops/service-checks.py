@@ -74,8 +74,8 @@ CONTROL_ROOT = pathlib.Path(os.environ.get("FOUNDATION_SERVICE_CHECKS_CONTROL_RO
 # Security advisories (root ADR-0278). The token reads Dependabot alerts and nothing else; without it
 # that source says so and the two ratchets, read anonymously, still report.
 SECURITY_TOKEN_ENV = "FOUNDATION_PLATFORM_SECURITY_ALERTS_GITHUB_TOKEN"
-# The runs that refuse a new advisory, each naming it in an annotation; CodeQL's daily verdict names an open
-# critical or high alert as `<rule> <file>` (codeql.yml, W126f).
+# The runs that refuse a new advisory, each naming it in an annotation; CodeQL's daily verdict says only that a
+# critical or high alert is open (`codeql-<severity> main`: annotations are public; codeql.yml, W126f).
 RATCHETS = {"osv-ratchet": "monorepo-guard.yml", "cargo-advisories": "dependency-advisories.yml",
             "codeql": "codeql.yml"}
 ADVISORY_TITLE = "advisory"
