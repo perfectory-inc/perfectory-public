@@ -49,7 +49,7 @@ AWS 스택은 이미 GitHub Actions 에서 OIDC 로 적용한다(ADR-0627). 호�
 2. **토큰은 목적마다 좁은 계정(account-owned) 토큰 하나다.** 사장이 대시보드에서 만들고 환경 비밀에 넣는다. 이름은 ADR-0247 이다.
    - `perfectory-ci-workers-deploy`
      - 계정: Workers Scripts Edit, D1 Edit, Account Settings Read
-     - perfectory.io·gongzzang.app 존: Workers Routes Edit, Zone Read
+     - perfectory.io 존: Workers Routes Edit, Zone Read(사장 12-03: 플랫폼은 perfectory.io. gongzzang.app 별칭은 #1940 이 뗐다)
    - `perfectory-ci-edge-apply`
      - 계정: Workers R2 Storage Edit, Workers Scripts Read, Account Settings Read
      - perfectory.io 존: Zone Read, DNS Edit, Zone Settings Edit, Zone WAF Edit
