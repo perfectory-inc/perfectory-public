@@ -21,8 +21,13 @@ deleted). One move is these commands, each safe to run again:
             nothing out of that list again.
 
 Never Iceberg files, never `bronze/`, `__r2_data_catalog/` or `control/`: every plan prefix and every listed
-key is checked against that. Credentials are the lakehouse connection's reader and writer pairs from the
-environment, never printed; no command here writes the bucket's lifecycle itself.
+key is checked against that. The one exception is explicit, a Basin table's own location (root ADR-0635 addendum,
+W121e): `basin-drop` measures a table of the Basin catalog, writes its evidence (its metadata file, so it can be
+registered again) and drops the catalog entry, which keeps the files ("DROP TABLE removes table from catalog but
+keeps data files", Cloudflare's deleting-data page); `basin-purge`, after the rollback window, deletes the files
+under exactly `__r2_data_catalog/<warehouse>/<table uuid>/` and nothing else. Credentials are the lakehouse
+connection's reader and writer pairs and the Basin catalog's tokens from the environment, never printed; no command
+here writes the bucket's lifecycle itself.
 """
 
 from __future__ import annotations
@@ -41,6 +46,9 @@ import re
 import sys
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from typing import Callable, Iterable, Iterator
 
 EVIDENCE = "control/evidence/r2_move"
@@ -508,6 +516,109 @@ def drop_empty_rules(plan: Plan, left: dict[str, int], path: pathlib.Path = LIFE
     return removed
 
 
+# --- Basin tables ------------------------------------------------------------------------------------
+
+BASIN_LOCATION = re.compile(r"__r2_data_catalog/[0-9a-f-]{36}/([0-9a-f-]{36})/")
+BASIN_EVIDENCE = f"{EVIDENCE}/basin-drop"
+
+
+def basin(method: str, path: str, role: str = "READER") -> dict | None:
+    """One call of the Basin catalog's REST API with its reader or writer token; None when it answers 404."""
+    env = os.environ
+    request = urllib.request.Request(
+        env["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI"].rstrip("/") + path, method=method,
+        # Cloudflare refuses Python-urllib's own User-Agent with 403.
+        headers={"Authorization": f"Bearer {env[f'FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_{role}_TOKEN']}",
+                 "User-Agent": "iceberg-rest-client/1.0", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            body = response.read()
+            return json.loads(body) if body else {}
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise MoveError(f"Basin {method} {path}: HTTP {error.code} {error.read()[:300]!r}") from error
+
+
+def basin_table_path(table: str) -> str:
+    namespace, name = table.split(".")
+    warehouse = urllib.parse.quote(os.environ["FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE"])
+    config = basin("GET", f"/v1/config?warehouse={warehouse}") or {}
+    prefix = (config.get("overrides") or {}).get("prefix") or (config.get("defaults") or {}).get("prefix")
+    return f"/v1/{prefix}/namespaces/{namespace}/tables/{name}" if prefix else f"/v1/namespaces/{namespace}/tables/{name}"
+
+
+def table_prefix(metadata: dict) -> str:
+    """The table's own location as a key prefix: `__r2_data_catalog/<warehouse>/<its uuid>/`, or refused."""
+    key = metadata["location"].split("/", 3)[3].rstrip("/") + "/"
+    match = BASIN_LOCATION.fullmatch(key)
+    if not match or match.group(1) != metadata.get("table-uuid"):
+        raise MoveError(f"{metadata['location']}: not a Basin table's own location")
+    return key
+
+
+def measure(name: str, prefix: str) -> tuple[int, int]:
+    count = size = 0
+    for page in s3().get_paginator("list_objects_v2").paginate(Bucket=name, Prefix=prefix):
+        for item in page.get("Contents", []):
+            count, size = count + 1, size + item["Size"]
+    return count, size
+
+
+def cmd_basin_drop(table: str, dry_run: bool) -> dict:
+    name, path = bucket(), basin_table_path(table)
+    loaded = basin("GET", path)
+    if loaded is None:
+        raise MoveError(f"{table}: not in the Basin catalog")
+    prefix = table_prefix(loaded["metadata"])
+    objects, size = measure(name, prefix)
+    evidence = {"table": table, "metadata_location": loaded["metadata-location"], "prefix": prefix,
+                "objects": objects, "bytes": size,
+                "dropped_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    if dry_run:
+        return {**evidence, "dropped_at": None}
+    # Create-only: the evidence of a table's one drop, written before the drop.
+    put_create_only(name, f"{BASIN_EVIDENCE}/{table}.json", (json.dumps(evidence, indent=2) + "\n").encode("utf-8"),
+                    ContentType="application/json")
+    basin("DELETE", path, "WRITER")
+    return evidence
+
+
+def cmd_basin_purge(table: str, window: dt.timedelta) -> dict:
+    name = bucket()
+    evidence = json.loads(s3().get_object(Bucket=name, Key=f"{BASIN_EVIDENCE}/{table}.json")["Body"].read())
+    if basin("GET", basin_table_path(table)) is not None:
+        raise MoveError(f"{table}: in the Basin catalog again; its files stay")
+    dropped = dt.datetime.fromisoformat(evidence["dropped_at"].replace("Z", "+00:00"))
+    if dt.datetime.now(dt.timezone.utc) - dropped < window:
+        raise MoveError(f"{table}: dropped at {evidence['dropped_at']}; its rollback window is not over")
+    prefix = evidence["prefix"]
+    if not BASIN_LOCATION.fullmatch(prefix):
+        raise MoveError(f"{prefix}: not a Basin table's own location")
+    deleted = 0
+    for page in s3().get_paginator("list_objects_v2").paginate(Bucket=name, Prefix=prefix):
+        keys = [{"Key": item["Key"]} for item in page.get("Contents", []) if item["Key"].startswith(prefix)]
+        if keys:
+            retrying(s3("WRITER").delete_objects, Bucket=name, Delete={"Objects": keys, "Quiet": True})
+            deleted += len(keys)
+    left, _ = measure(name, prefix)
+    return {"table": table, "prefix": prefix, "deleted": deleted, "left": left, "ok": left == 0}
+
+
+def basin_main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="Basin tables: drop the catalog entry, then purge its files")
+    parser.add_argument("command", choices=("basin-drop", "basin-purge"))
+    parser.add_argument("tables", nargs="+", help="namespace.table of the Basin catalog")
+    parser.add_argument("--dry-run", action="store_true", help="basin-drop: measure only")
+    parser.add_argument("--window-hours", type=float, default=24, help="basin-purge: the rollback window")
+    args = parser.parse_args(argv)
+    results = [cmd_basin_drop(table, args.dry_run) if args.command == "basin-drop"
+               else cmd_basin_purge(table, dt.timedelta(hours=args.window_hours)) for table in args.tables]
+    json.dump(results, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0 if all(result.get("ok", True) for result in results) else 1
+
+
 def part(text: str) -> tuple[int, int]:
     k, n = (int(x) for x in text.split("/"))
     if not 0 <= k < n:
@@ -516,6 +627,9 @@ def part(text: str) -> tuple[int, int]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] and argv[0].startswith("basin-"):
+        return basin_main(argv)
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=("manifest", "copy", "rewrite", "verify", "expire", "expired"))
     parser.add_argument("plan", choices=sorted(PLANS))

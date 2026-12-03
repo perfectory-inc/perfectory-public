@@ -135,3 +135,19 @@ class LifecycleList(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BasinTables(unittest.TestCase):
+    """W121e: a Basin table's files are deleted under its own location only, never Bronze or the warehouse."""
+
+    WAREHOUSE, TABLE = "01a0107d-153a-7320-9608-1b684ec96414", "01a1c03b-1bbf-7663-b62a-59308dc486a3"
+
+    def test_only_the_tables_own_location_is_a_prefix(self):
+        own = {"location": f"s3://b/__r2_data_catalog/{self.WAREHOUSE}/{self.TABLE}", "table-uuid": self.TABLE}
+        self.assertEqual(r2_move.table_prefix(own), f"__r2_data_catalog/{self.WAREHOUSE}/{self.TABLE}/")
+        for location, uuid in ((f"s3://b/__r2_data_catalog/{self.WAREHOUSE}", self.TABLE),
+                               (f"s3://b/__r2_data_catalog/{self.WAREHOUSE}/{self.TABLE}", self.WAREHOUSE),
+                               (f"s3://b/bronze/source=x__y/{self.TABLE}", self.TABLE),
+                               (f"s3://b/__r2_data_catalog/{self.WAREHOUSE}/{self.TABLE}/data", self.TABLE)):
+            with self.subTest(location=location), self.assertRaises(r2_move.MoveError):
+                r2_move.table_prefix({"location": location, "table-uuid": uuid})
