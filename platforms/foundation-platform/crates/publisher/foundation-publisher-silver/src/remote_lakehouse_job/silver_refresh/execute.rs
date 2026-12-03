@@ -12,14 +12,13 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use foundation_outbox::R2ObjectStorage;
 use sha2::{Digest, Sha256};
 
 use super::{
     lane::{ExportKind, LaneContract},
     release::Release,
 };
-use crate::silver_handoff_io::{open_source, InputSource};
+use crate::silver_handoff_io::{bronze_reader, open_source, InputSource};
 
 /// What the unit and its script hand this command about the release it runs from.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -159,7 +158,7 @@ pub(in crate::remote_lakehouse_job) async fn stage(
     release: &Release,
     work: &Path,
 ) -> anyhow::Result<()> {
-    let storage = R2ObjectStorage::from_env().context("staging reads Bronze from R2")?;
+    let storage = bronze_reader().context("staging reads Bronze from R2")?;
     for object in release.objects.values() {
         let destination = work.join(&object.object_key);
         let parent = destination

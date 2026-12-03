@@ -40,7 +40,7 @@ use serde_json::json;
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 use crate::provider_csv;
 use crate::silver_handoff_io::{
-    already_exported, one_of_path_or_key, open_sink, open_source, optional_env,
+    already_exported, bronze_reader, one_of_path_or_key, open_sink, open_source, optional_env,
     refuse_existing_outputs, required_env, HandoffSink, InputSource, OutputSink, PathOrKey,
     SeekableSource, GZIP_LEVEL,
 };
@@ -701,7 +701,12 @@ async fn export_handoff(
     } else {
         None
     };
-    let source = open_source(&config.input, storage.as_ref()).await?;
+    let reader = if config.input.is_r2() {
+        Some(bronze_reader()?)
+    } else {
+        None
+    };
+    let source = open_source(&config.input, reader.as_ref()).await?;
     let sink = open_sink(&config.output, storage.as_ref()).await?;
 
     let owned = config.clone();

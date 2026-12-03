@@ -30,7 +30,7 @@ use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
 use crate::silver_handoff_io::{
-    already_exported, one_of_path_or_key, open_sink, open_source, optional_env,
+    already_exported, bronze_reader, one_of_path_or_key, open_sink, open_source, optional_env,
     refuse_existing_outputs, required_env, HandoffSink, InputSource, OutputSink, PathOrKey,
     SeekableSource, GZIP_LEVEL,
 };
@@ -136,8 +136,13 @@ async fn export_handoff(config: &ExportConfig) -> anyhow::Result<ExportReport> {
         None
     };
     // Two readers of the one object: the SHP and DBF members stream side by side.
-    let shapes = open_source(&config.input, storage.as_ref()).await?;
-    let attributes = open_source(&config.input, storage.as_ref()).await?;
+    let reader = if config.input.is_r2() {
+        Some(bronze_reader()?)
+    } else {
+        None
+    };
+    let shapes = open_source(&config.input, reader.as_ref()).await?;
+    let attributes = open_source(&config.input, reader.as_ref()).await?;
     let sink = open_sink(&config.output, storage.as_ref()).await?;
     let owned = config.clone();
     let report = tokio::task::spawn_blocking(move || convert(shapes, attributes, sink, &owned))

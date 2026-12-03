@@ -16,7 +16,7 @@ use std::{
 use anyhow::{bail, Context};
 use chrono::{DateTime, Utc};
 use foundation_outbox::{
-    object_storage::{R2MultipartUploadWriter, R2SeekableObjectReader},
+    object_storage::{R2MultipartUploadWriter, R2ObjectStorageConfig, R2SeekableObjectReader},
     R2ObjectStorage,
 };
 use uuid::Uuid;
@@ -173,6 +173,19 @@ impl Seek for SeekableSource {
             Self::R2(source) => source.seek(seek_from),
         }
     }
+}
+
+/// The read-only lakehouse pair a Bronze input is read with (root ADR-0152). On AWS a lane's
+/// writer pair holds only its own write prefixes, so a Bronze read with it was refused (W121e: the
+/// titles lane's first run on AWS, `failed to head R2 stream object`).
+///
+/// # Errors
+/// Returns an error when the reader pair's settings are missing.
+pub fn bronze_reader() -> anyhow::Result<R2ObjectStorage> {
+    Ok(R2ObjectStorage::from_config(
+        R2ObjectStorageConfig::lakehouse_reader_from_env()
+            .context("a Bronze input is read with the lakehouse reader pair")?,
+    ))
 }
 
 /// Opens the input wherever it lives.

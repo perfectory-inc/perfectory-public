@@ -132,3 +132,23 @@ S 의 릴리스부터 모든 aws-apply 가 Lakekeeper 조정기에서 멈췄다:
 조정기의 검사(`lakehouse_catalog_reconcile::validate`)를 생성된 선언 그대로에 돌리는 시험이 PR CI 에 있고, 정의가 바뀌면 그 시험의
 크레이트가 골라진다(`tools/ci/change-scope.json` crates.reads).
 
+
+## 2026-12-04 덧붙임: S 재구축의 첫 AWS 실행이 드러낸 다섯 부류 (W121e)
+
+S 의 적재를 AWS 에서 처음 돌리자(12-03 13:17–14:29Z) `registered_factory` 만 통과했다. 원인 다섯은 모두 호스트에서는 가려지던
+것이고, 각 부류를 공유 지점에서 닫는다.
+
+- **지평이 재구축을 막았다**: `plan-silver-load-objects` 는 보존(30일)−2일보다 오래된 객체를 비교하지 않는다(만료된 스냅숏이
+  적재 기록을 가져가므로). 새로 지은 표는 기록을 잃은 적이 없는데도 `silver.legal_dong_code` 의 284 객체를 모두 건너뛰어 표가
+  비었고, 그 표를 읽는 적재가 줄줄이 실패했다. 이제 표가 첫 스냅숏을 아직 지니면(부모 없음, 또는 스냅숏 없음) 모든 객체를
+  비교한다(`kept_lineage`).
+- **창이 지평 밖**: 변동연혁 계약의 `window_days` 45 는 지평(28)보다 길어 실행 때 거절됐다. 7 로 두고, 모든 계약의
+  `window_days` 가 지평 안인지 시험이 계약을 훑는다.
+- **표 이름이 slug 에서 나왔다**: 파일 데이터 적재는 표를 `silver.<slug>` 로 지었는데 S 가 행정동 세 표의 이름을 바꿨다. 계약의
+  각 파일 항목이 제 표를 이름하고, 적재는 그것이 도메인의 파일 데이터 표인지 확인한다.
+- **Bronze 를 쓰기 키로 읽었다**: Silver refresh 내보내기(제목·HUB·땅)가 Bronze 입력을 쓰기 키로 열었다. 호스트의 쓰기 키는 버킷
+  전체라 가려졌고, AWS 레인의 쓰기 키는 제 쓰기 접두뿐이다. Bronze 입력은 읽기 키로 연다(ADR-0152, `bronze_reader`); 호스트
+  유닛도 읽기 키를 지닌다(`runtime-secrets.contract.json`).
+- **카탈로그 토큰이 갱신되지 않았다**: iceberg-catalog-rest 0.11 의 OAuth2 세션은 첫 토큰을 계속 쓴다(자동 갱신 없음). 레인 토큰은
+  60분이라 61분 걸린 `parcel_boundaries_silver` 가 커밋에서 401 로 실패했다. 우리 `AuthManager` 가 JWT `exp` 2분 전에 세션을 새로
+  만든다.
