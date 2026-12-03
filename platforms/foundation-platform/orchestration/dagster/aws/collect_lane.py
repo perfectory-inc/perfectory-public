@@ -85,7 +85,11 @@ QUALITY_MODULE = "foundation_data_quality_check"
 CONTRACTS = PLATFORM_ROOT / "contracts" / "data"
 PUBLISHER = "foundation-outbox-publisher"
 MATERIALIZES = "changed"
+# A rule ended the run (a provider's block or refusal, or every planned API parked until its quota's reset;
+# foundation_publisher_core::provider_outcome::STOPPED): the step marks its run not to be retried (definitions.py).
+STOPPED = "stopped"
 QUIET = ("unchanged", "waiting", "skipped")
+# Labels of a run (the UI filters by them); the run queue limits by neither (root ADR-0630 §4).
 KIND_TAG = "perfectory-platform/kind"
 LANE_TAG = "perfectory-platform/lane"
 HANDOFF = "handoff"
@@ -303,7 +307,8 @@ def lane_role_arn(platform, lane):
 
 
 def kind(job_id, lane, job_list=None):
-    """The run's kind, which the run queue limits (dagster.yaml): its job's dagster_group (collect, silver)."""
+    """The run's kind, its assets' group: its job's dagster_group (collect, silver). The run queue does not limit by
+    kind (root ADR-0630 §4)."""
     return job(job_id, job_list)["dagster_group"]
 
 
@@ -313,9 +318,16 @@ MAX_RETRIES_TAG = "dagster/max_retries"
 RETRY_ON_STEP_FAILURE_TAG = "dagster/retry_on_asset_or_op_failure"
 
 
+def pool(job_id):
+    """The lane's Dagster pool: the lane's id. Each pool has one slot (dagster.yaml `concurrency.pools.default_limit`),
+    so one run of a lane at a time, however it was started (root ADR-0630 §3)."""
+    return job_id
+
+
 def run_tags(platform, job_id, lane, job_list=None):
-    """The run's ECS task: the lane's role and size class, and the kind and lane tags the run queue's limits read.
-    No time number: the platform's one ceiling is the instance's run monitoring (ADR-0623 §3)."""
+    """The run's ECS task: the lane's role and size class, and its kind and lane labels. The lane's sensor and its job
+    carry them (definitions.py). No time number: the platform's one ceiling is the instance's run monitoring
+    (ADR-0623 §3)."""
     size = platform["collect"]["size_classes"][lane["size"]]
     tags = {
         "ecs/task_overrides": json.dumps({"taskRoleArn": lane_role_arn(platform, lane)}),
@@ -331,7 +343,11 @@ def run_tags(platform, job_id, lane, job_list=None):
         # A load is started only by its inputs: Dagster's own run retries start a failed one again (contract
         # collect.load_run_retries_reason), its not-ready first start included (definitions.py).
         tags[MAX_RETRIES_TAG] = str(platform["collect"]["load_run_retries"])
-        tags[RETRY_ON_STEP_FAILURE_TAG] = "true"
+    else:
+        # A collector's run cut by the platform starts again once, not at its next beat (contract
+        # collect.collector_run_retries_reason); a stopped one is not retried (definitions.py).
+        tags[MAX_RETRIES_TAG] = str(platform["collect"]["collector_run_retries"])
+    tags[RETRY_ON_STEP_FAILURE_TAG] = "true"
     return tags
 
 

@@ -681,15 +681,17 @@ pub async fn run() -> anyhow::Result<()> {
     )?;
     println!("data-go-kr-rtms-summary-json {summary}");
     let written = objects.iter().any(|object| object.written);
-    ensure!(
-        !all_parked(
-            work.iter().map(|item| item.dataset.as_str()),
-            &state.budget.quota_refused,
-            !objects.is_empty(),
-        ),
-        "every RTMS kind this run owed is parked until {} (quota spent); nothing landed (root ADR-0629)",
-        quota_reset(now).to_rfc3339()
-    );
+    if all_parked(
+        work.iter().map(|item| item.dataset.as_str()),
+        &state.budget.quota_refused,
+        !objects.is_empty(),
+    ) {
+        return Err(foundation_publisher_core::provider_outcome::Stopped(format!(
+            "every RTMS kind this run owed is parked until {} (quota spent); nothing landed (root ADR-0629)",
+            quota_reset(now).to_rfc3339()
+        ))
+        .into());
+    }
     foundation_publisher_core::pipes::outcome_warned(
         if written { "changed" } else { "unchanged" },
         Some(&summary),

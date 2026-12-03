@@ -4,8 +4,9 @@
   `maintenance/<ns>/<table>`, on the table's own asset `iceberg/<ns>/<table>`;
 - it starts by AutomationCondition.on_cron at the beat of lakehouse-maintenance.contract.json `aws.beat`: after the beat,
   once the table changed since it (Dagster 1.13 "on_cron"); one automation sensor at the platform contract's interval
-  (root ADR-0630 §2), whose runs carry the maintenance role, the small size of a run that only waits, and the kind the
-  run queue holds to one at a time (dagster.yaml);
+  (root ADR-0630 §2), whose runs carry the maintenance role, the small size of a run that only waits, and the kind
+  label; its op's Dagster pool, `lakehouse_maintenance`, holds it to one run at a time (dagster.yaml
+  `concurrency.pools`, root ADR-0630 §3);
 - the run starts one ECS task of the maintenance Spark task definition (aws-platform.contract.json maintenance,
   infra/aws maintenance.tf: the stock Spark image with Iceberg's runtime) through Dagster Pipes (dagster_aws.pipes
   PipesECSClient), in the run's own cluster and network (dagster-aws's helpers, as the run launcher finds them), with the
@@ -168,7 +169,7 @@ def definitions(tables, platform=None, maintenance=None, spark=run_spark):
     if not specs:
         return Definitions()
 
-    @multi_asset(name="lakehouse_maintenance", specs=specs, can_subset=True)
+    @multi_asset(name="lakehouse_maintenance", specs=specs, can_subset=True, pool="lakehouse_maintenance")
     def lakehouse_maintenance(context):
         chosen = [".".join(key.path[1:]) for key in sorted(context.selected_asset_keys, key=lambda key: key.path)]
         invocation = spark(context, chosen, platform, maintenance)

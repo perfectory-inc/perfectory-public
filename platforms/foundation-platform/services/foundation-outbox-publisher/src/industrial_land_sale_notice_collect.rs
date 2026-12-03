@@ -1172,10 +1172,12 @@ contract.read_from,
     });
     println!("industrial-land-sale-notice-summary-json {summary}");
     if let Some(reason) = blocked {
-        bail!(
+        // A rule ended the run: a retry would only meet the block again (provider_outcome::Stopped).
+        return Err(foundation_publisher_core::provider_outcome::Stopped(format!(
             "{} refused the collector ({reason}): stopped at once, nothing more asked (root ADR-0603 §8)",
             common.provider
-        );
+        ))
+        .into());
     }
     if stop == Some(Stop::Stalled) {
         bail!(

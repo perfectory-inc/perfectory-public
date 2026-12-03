@@ -687,8 +687,27 @@ fn main() -> anyhow::Result<()> {
         );
     }
     result
+        .map_err(exit_if_stopped)
         .map_err(exit_if_refused)
         .map_err(exit_if_provider_side)
+}
+
+/// Under Dagster a run a rule ended (`provider_outcome::is_stop`) reports the outcome `stopped` and exits 0, so its
+/// step reads the word and marks the run not to be retried (`config/aws-platform.contract.json`
+/// `collect.collector_run_retries_reason`). The provider's outcome line is printed as before. On the host (no
+/// session) the error goes on to the exits below.
+fn exit_if_stopped(error: anyhow::Error) -> anyhow::Error {
+    use foundation_publisher_core::{pipes, provider_outcome};
+    if pipes::under_session() && provider_outcome::is_stop(&error) {
+        eprintln!("Error: {error:?}");
+        if let Some((line, _)) = provider_outcome::provider_side(&error) {
+            eprintln!("{line}");
+        }
+        let warning = format!("{error:#}");
+        pipes::outcome_warned(provider_outcome::STOPPED, None, Some(warning.as_str()));
+        std::process::exit(0);
+    }
+    error
 }
 
 /// The line a command ends with when `RUN_USAGE_ENV` asks.

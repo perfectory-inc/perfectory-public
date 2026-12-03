@@ -138,8 +138,13 @@ class ARunStartsTheSparkTaskThroughPipes(unittest.TestCase):
                                         f"{PLATFORM_CONTRACT['ecs']['run_role_path']}"), role)
         self.assertTrue(role.endswith(PLATFORM_CONTRACT["maintenance"]["role"]))
         self.assertEqual(tags[collect_lane.KIND_TAG], maintenance.KIND)
+        # One maintenance run at a time by its op's own Dagster pool, one slot like every pool (root ADR-0630 §3-§4: the
+        # queue limits by no tag).
         queue = (AWS / "dagster.yaml").read_text(encoding="utf-8")
-        self.assertIn(f"value: {maintenance.KIND}\n        limit: 1", queue, "one maintenance run at a time")
+        self.assertIn("  pools:\n    granularity: run\n    default_limit: 1\n", queue, "one run a pool at a time")
+        self.assertNotIn("tag_concurrency_limits", queue)
+        source = (AWS / "maintenance.py").read_text(encoding="utf-8")
+        self.assertIn('pool="lakehouse_maintenance"', source)
 
     def test_the_failed_tables_come_from_the_programs_custom_message(self):
         self.assertEqual(maintenance.failed_tables([{"failed": [TABLES[1]]}, "noise", {"failed": []}]), [TABLES[1]])

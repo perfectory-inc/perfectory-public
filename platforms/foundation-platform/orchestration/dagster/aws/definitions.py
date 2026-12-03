@@ -11,9 +11,15 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
   writes (`iceberg/<namespace>/<table>`, root ADR-0626 §1), and a collector that has not run yet does not hold it
   back; a new or missing lane starts on its first evaluation, with no hand start (W109f);
 - its own automation sensor carries its run's tags: the lane's role and size class, and the kind and lane tags
-  the run queue limits by (ADR-0616 §2-9); it is evaluated every `dagster.automation.minimum_interval_seconds` of
-  the contract, not Dagster's 30 s: a tick costs the same for every lane, so its count is what grows with lanes
-  (root ADR-0630 §2);
+  (ADR-0616 §2-9; labels, the run queue limits by neither, root ADR-0630 §4); it is evaluated every
+  `dagster.automation.minimum_interval_seconds` of the contract, not Dagster's 30 s: a tick costs the same for every
+  lane, so its count is what grows with lanes (root ADR-0630 §2);
+- one run of a lane at a time, whatever starts it (root ADR-0630 §3): the lane's asset op is in the Dagster pool
+  named for the lane, and the instance gives every pool one slot (dagster.yaml `concurrency.pools`), so a second
+  run of a lane waits in the queue, be it the sensor's, a backfill's or one started in the UI;
+- a person starts a lane by its job, `<lane>_job`, which carries the same run tags (root ADR-0630 §3); a run
+  started from the asset graph has none, so it has no lane role and fails at its first read (the pool still holds
+  it);
 - a run whose command ran materializes the lane's assets, at a data version that changes only when it wrote
   something new: the run's id then, else the asset's previous version (ADR-0616 §6 and its 2026-12-02 addendum:
   under Dagster Pipes every run materializes, so "nothing new" is an unchanged data version); a run that read its
@@ -134,6 +140,12 @@ def freshness_policy(lane):
     time window counts from the last materialization (dagster 1.13 freshness_evaluator.py); alerts.py posts a FAIL."""
     days = collect_lane.freshness_days(lane)
     return None if days is None else FreshnessPolicy.time_window(fail_window=datetime.timedelta(days=days))
+
+
+def lane_job_name(job_id):
+    """The lane's job: not the lane's own name, which its op has (a job's graph takes the job's name, and Dagster
+    refuses two node definitions of one name in a repository)."""
+    return f"{job_id}_job"
 
 
 def asset_key(job_id):
@@ -288,7 +300,7 @@ def fetching_files(instance, job_id, added):
 
 
 def lane_definitions(job_id, lane, platform, job_list, declaration=None):
-    """The assets and the automation sensor of lane `job_id`."""
+    """The assets, the automation sensor and the job of lane `job_id`."""
     load = collect_lane.started_by_inputs(lane)
     keys = lane_keys(job_id, lane, declaration or {"lanes": {}})
     key = keys[0]
@@ -307,7 +319,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         return [AssetCheckResult(check_name=UNFETCHED, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
                                  metadata=why)] if unfetched_hours else []
 
-    @multi_asset(name=job_id,
+    @multi_asset(name=job_id, pool=collect_lane.pool(job_id),
                  specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps,
                                   description=collect_lane.description(job_id, lane, job_list),
                                   kinds={"iceberg"} if load else {"bronze"}, automation_condition=start_condition(lane),
@@ -360,6 +372,12 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 raise Failure(f"{job_id}: not ready: {waiting}") from None
             return
         except collect_lane.RunFailed as error:
+            if error.report is not None and error.report.outcome == collect_lane.STOPPED:
+                # A rule ended the run (contract collect.collector_run_retries_reason): a retry would only meet it
+                # again. Dagster reads the run's tags afresh when it decides on a retry (1.13.27,
+                # instance/methods/event_methods.py), so this tag set now holds.
+                context.instance.add_run_tags(context.run_id, {collect_lane.RETRY_ON_STEP_FAILURE_TAG: "false"})
+                context.log.info(f"{job_id}: stopped by a rule; this run is not retried")
             yield from step_results(error.report, [
                 AssetCheckResult(check_name=READY, asset_key=key, passed=True),
                 AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
@@ -400,12 +418,15 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             *unfetched], facts, version)
         context.log.info(f"{job_id}: {word}")
 
+    tags = collect_lane.run_tags(platform, job_id, lane, job_list)
     sensor = AutomationConditionSensorDefinition(
-        f"{job_id}_automation", target=keys, run_tags=collect_lane.run_tags(platform, job_id, lane, job_list),
-        default_status=DefaultSensorStatus.RUNNING,
+        f"{job_id}_automation", target=keys, run_tags=tags, default_status=DefaultSensorStatus.RUNNING,
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Starts {job_id} by its condition (ADR-0623 §1) with its run's tags.")
-    return collector, sensor
+    job = define_asset_job(lane_job_name(job_id), selection=keys, run_tags=tags, description=(
+        f"Starts {job_id} by hand with its run's tags (root ADR-0630 §3). One run of the lane at a time: a second "
+        "waits in the queue."))
+    return collector, sensor, job
 
 
 def add_files(instance, job_id, files):
@@ -438,7 +459,7 @@ def files_definitions(job_id, lane, platform, job_list):
     (root ADR-0623, 2026-12-03 W101e note)."""
     key = files_key(job_id)
 
-    @multi_asset(name=f"{job_id}_files", partitions_def=files_partitions(job_id),
+    @multi_asset(name=f"{job_id}_files", pool=collect_lane.pool(job_id), partitions_def=files_partitions(job_id),
                  backfill_policy=BackfillPolicy.single_run(),
                  specs=[AssetSpec(key, group_name=collect_lane.kind(job_id, lane, job_list), skippable=True,
                                   deps=[asset_key(job_id)], kinds={"bronze"},
@@ -574,9 +595,10 @@ def definitions():
     declaration = collect_lane.lakekeeper_declaration()
     assets, sensors, jobs, checks = [], [], [], []
     for job_id, lane in sorted(lanes.items()):
-        asset, sensor = lane_definitions(job_id, lane, platform, job_list, declaration)
+        asset, sensor, job = lane_definitions(job_id, lane, platform, job_list, declaration)
         assets.append(asset)
         sensors.append(sensor)
+        jobs.append(job)
         if "files" in lane:
             files, files_sensor, files_job = files_definitions(job_id, lane, platform, job_list)
             assets.append(files)

@@ -1451,18 +1451,20 @@ pub async fn run() -> anyhow::Result<()> {
     print_evidence(&phases, &rates);
     let parked = &state.budget.quota_refused;
     let written = objects.iter().any(|object| object.written);
-    ensure!(
-        !all_parked(
-            rates
-                .iter()
-                .map(|api| api.api.as_str())
-                .chain(parked.iter().map(String::as_str)),
-            parked,
-            written,
-        ),
-        "every Onbid API of this run is parked until {} (quota spent); nothing landed (root ADR-0629)",
-        quota_reset(now).to_rfc3339()
-    );
+    if all_parked(
+        rates
+            .iter()
+            .map(|api| api.api.as_str())
+            .chain(parked.iter().map(String::as_str)),
+        parked,
+        written,
+    ) {
+        return Err(foundation_publisher_core::provider_outcome::Stopped(format!(
+            "every Onbid API of this run is parked until {} (quota spent); nothing landed (root ADR-0629)",
+            quota_reset(now).to_rfc3339()
+        ))
+        .into());
+    }
     foundation_publisher_core::pipes::outcome_warned(
         if written { "changed" } else { "unchanged" },
         Some(&json!({
