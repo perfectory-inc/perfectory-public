@@ -117,8 +117,9 @@ class FoundationCiScopeTest(unittest.TestCase):
             scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=boundary),
         )
         # Root ADR-0580 (amended): a pull request leaves every gate to the merge queue, even when a
-        # lock change selects them all; the merge group still runs them all.
-        self.assertEqual(scope.MERGE_QUEUE_ONLY, set(scope.GATES))
+        # lock change selects them all; the merge group still runs them all. Revision 2026-12-03: all but
+        # the Spark runtime tests, which a path of their own rule runs on the pull request.
+        self.assertEqual(scope.MERGE_QUEUE_ONLY, set(scope.GATES) - {"spark-runtime"})
         self.assertEqual(
             scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=["Cargo.lock"]),
             set(),
@@ -127,6 +128,25 @@ class FoundationCiScopeTest(unittest.TestCase):
             scope.selected_gates(event_name="merge_group", base="a" * 40, head="b" * 40, paths=["Cargo.lock"]),
             set(scope.GATES),
         )
+
+    def test_a_pull_request_runs_the_spark_runtime_tests_a_path_of_their_own_reaches(self) -> None:
+        """Root ADR-0580 revision 2026-12-03: S #1854 first failed a Spark test in the merge group (an hour
+        and a queue cycle). Its own inputs run it on the pull request; a run-all path alone does not."""
+        spark = "platforms/foundation-platform/infra/lakehouse/spark/jobs/gold_rebuild.py"
+
+        def on_pull_request(paths: list[str]) -> set[str]:
+            return scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=paths)
+
+        self.assertEqual(on_pull_request([spark]), {"spark-runtime"})
+        self.assertEqual(on_pull_request([spark, "Cargo.lock"]), {"spark-runtime"})
+        self.assertEqual(on_pull_request(["Cargo.lock"]), set())
+        self.assertEqual(on_pull_request([".github/workflows/foundation-ci.yml"]), set())
+        self.assertEqual(
+            scope.deferred_gates("pull_request", {"spark-runtime", "dagster-observe"}, None),
+            {"spark-runtime", "dagster-observe"},
+            "unknown paths leave every gate to the merge queue",
+        )
+        self.assertEqual(scope.deferred_gates("merge_group", set(scope.GATES), [spark]), set())
 
     def run_selector(self, event_name: str, paths: set[str]) -> tuple[str, str]:
         with tempfile.TemporaryDirectory() as temporary:
