@@ -559,9 +559,9 @@ mod tests {
             }
         }
         let horizon = snapshot_retain_days()? - super::HORIZON_MARGIN_DAYS;
-        let contracts = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../infra/lakehouse/contracts");
-        for entry in std::fs::read_dir(&contracts)? {
+        // cargo runs a test in its package directory.
+        let contracts = std::path::Path::new("../../infra/lakehouse/contracts");
+        for entry in std::fs::read_dir(contracts)? {
             let path = entry?.path();
             if path
                 .extension()
