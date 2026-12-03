@@ -1033,9 +1033,14 @@ class OneRunOfALaneAtATime(unittest.TestCase):
         sensors = {sensor.name: sensor for sensor in repository.sensor_defs}
         self.assertIn(f"{self.ONBID}_requeue", sensors)
         self.assertNotIn(f"{self.COURT}_requeue", sensors)
+        from dagster._core.remote_origin import RegisteredCodeLocationOrigin, RemoteJobOrigin, RemoteRepositoryOrigin
+
         instance = dagster.DagsterInstance.ephemeral()
         onbid = repository.get_job(module.lane_job_name(self.ONBID))
-        instance.create_run_for_job(onbid, status=dagster.DagsterRunStatus.QUEUED, tags=dict(onbid.run_tags))
+        # A queued run names its job's origin (Dagster refuses one without), as the code server's runs do.
+        origin = RemoteRepositoryOrigin(RegisteredCodeLocationOrigin("foundation-aws"), "__repository__")
+        instance.create_run_for_job(onbid, status=dagster.DagsterRunStatus.QUEUED, tags=dict(onbid.run_tags),
+                                    remote_job_origin=RemoteJobOrigin(origin, onbid.name))
         self.assertEqual(module.queued_lanes(instance), {self.ONBID}, "the queue as Dagster's instance holds it")
 
         @dagster.op
