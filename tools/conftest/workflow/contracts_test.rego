@@ -401,8 +401,9 @@ test_the_aws_conditional_steps_are_admitted_only_with_their_exact_conditions if 
 	alarm := {"name": "Tell the alarm channel the apply failed", "if": "${{ failure() }}", "run": "echo"}
 	accepted(one(with_job("test", "steps", [alarm])))
 	refused(one(with_job("test", "steps", [object.union(alarm, {"if": "${{ always() }}"})])))
-	# Root ADR-0633: the Lakekeeper canary reads its secret and runs only when prod's plan is not empty.
-	canary := {"name": "Run the canary", "if": "${{ steps.prod.outputs.changes == 'true' }}", "run": "echo"}
+	# Root ADR-0633: the Lakekeeper canary reads its secret and runs only when prod's plan changes its inputs.
+	canary := {"name": "Run the canary", "if": "${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}", "run": "echo"}
 	accepted(one(with_job("test", "steps", [canary])))
 	refused(one(with_job("test", "steps", [object.union(canary, {"if": "${{ always() }}"})])))
+	refused(one(with_job("test", "steps", [object.union(canary, {"if": "${{ steps.prod.outputs.changes == 'true' }}"})])))
 }
