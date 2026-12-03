@@ -868,6 +868,21 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
             self.assertFalse(ran.success)
             self.assertNotIn(pool, explicit())
 
+    def test_the_plan_records_each_new_file_s_endpoint_and_its_files_run_lists_only_those(self):
+        """W123n (coordinator 2026-12-04): every RAON file's run listed every V-World endpoint (108 s of its 270 s). The
+        plan records the endpoint of each partition it added; a files run looks them up and passes only those."""
+        result, instance, _, module = self.plan({"files": ["R1"], "task_files": ["R2"], "unfetched": {},
+                                                  "endpoints": {"endpoint-a": ["R1", "R0"], "endpoint-b": ["R2"]}},
+                                                 known=["R0"])
+        self.assertTrue(result.success)
+        [plan] = [event for event in result.get_asset_materialization_events()
+                  if event.asset_key.to_user_string() == f"collect/{self.JOB}"]
+        self.assertEqual(plan.materialization.metadata["file endpoints"].value,
+                         {"endpoint-a": ["R1"], "endpoint-b": ["raon-R2"]}, "only what this plan added, by partition")
+        self.assertEqual(module.endpoints_of(instance, self.JOB, ["raon-R2"]), ["endpoint-b"])
+        self.assertEqual(module.endpoints_of(instance, self.JOB, ["R1", "raon-R2"]), ["endpoint-a", "endpoint-b"])
+        self.assertIsNone(module.endpoints_of(instance, self.JOB, ["R0"]), "a partition no plan named: every endpoint")
+
     def days_ago(self, days):
         return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).date().isoformat()
 

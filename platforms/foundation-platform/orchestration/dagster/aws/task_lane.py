@@ -85,11 +85,14 @@ def split(lane, keys):
     return [key for key in keys if key not in tasked], [key[len(prefix):] for key in tasked]
 
 
-def task_params(platform, lane, job_id, run_id, network, releases):
+def task_params(platform, lane, job_id, run_id, network, releases, endpoints=None):
     """run_task's parameters: the run's cluster and network (`network`, dagster-aws's
-    get_task_kwargs_from_current_task) and the lane's files' task definition, whose role is the lane's."""
+    get_task_kwargs_from_current_task) and the lane's files' task definition, whose role is the lane's. `endpoints`:
+    the listing endpoints of the releases, as their plan named them (listing_environment)."""
     task = lane["files"]["task"]
     command = [task["python"], str(PROGRAM), job_id, run_id, ",".join(releases)]
+    if endpoints:
+        command.append(",".join(endpoints))
     return {**network, "taskDefinition": task["family"],
             "overrides": {"containerOverrides": [{"name": task["container"], "command": command}]}}
 
@@ -124,7 +127,13 @@ def merged(answers, prefix):
     return {"outcome": word, "seconds": sum(each["seconds"] or 0 for each in answers), "report": report}
 
 
-def collect(context, job_id, lane, platform, releases):
+def listing_environment(lane, endpoints):
+    """The files command's listing of only `endpoints`, the ones the plan named for its files (W123n: a files run
+    listed every endpoint, 108 s of a RAON file's 270 s), or nothing: then it lists every endpoint."""
+    return {f"{lane['env_prefix']}_FILE_ENDPOINTS": ",".join(endpoints)} if endpoints else {}
+
+
+def collect(context, job_id, lane, platform, releases, endpoints=None):
     """The releases of a files run of lane `job_id` that its files' task takes: its tasks, and one answer from them
     (`merged`)."""
     import boto3
@@ -143,7 +152,7 @@ def collect(context, job_id, lane, platform, releases):
     for start in range(0, len(releases), TASK_RELEASES):
         chunk = releases[start:start + TASK_RELEASES]
         invocation = client.run(context=context, extras={}, run_task_params=task_params(
-            platform, lane, job_id, context.run.run_id, network, chunk))
+            platform, lane, job_id, context.run.run_id, network, chunk, endpoints))
         answers.append(answer(job_id, invocation.get_custom_messages()))
     return merged(answers, lane["files"]["task"]["key_prefix"])
 
@@ -195,17 +204,18 @@ def session_launch(argv, env, asset_keys, run=subprocess.run):
 
 
 def main(argv):
-    if len(argv) != 4:
-        sys.exit(f"usage: {argv[0]} <job id> <run id> <releases>")
+    if len(argv) not in (4, 5):
+        sys.exit(f"usage: {argv[0]} <job id> <run id> <releases> [<listing endpoints>]")
     import boto3
     from dagster_pipes import open_dagster_pipes
 
     job_id, run_id, releases = argv[1], argv[2], argv[3].split(",")
     platform = collect_lane.contract()
+    listing = listing_environment(platform["collect"]["lanes"][job_id], argv[4].split(",") if len(argv) == 5 else None)
     region = platform["region"]
     with open_dagster_pipes() as pipes:
         def launch(command, env):
-            return session_launch(command, env, pipes.asset_keys)
+            return session_launch(command, {**env, **listing}, pipes.asset_keys)
 
         try:
             result = collect_lane.collect(job_id, run_id, boto3.client("secretsmanager", region_name=region),
