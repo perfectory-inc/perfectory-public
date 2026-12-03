@@ -132,12 +132,12 @@ impl LakehouseCatalogConfig {
 
     /// The catalog at `location` with `token`, the writer's or the reader's.
     #[must_use]
-    pub fn at(location: &CatalogLocation, token: Option<&String>) -> Self {
+    pub fn at(location: &CatalogLocation, token: Option<&str>) -> Self {
         Self {
             provider: location.provider,
             catalog_uri: location.catalog_uri.clone(),
             warehouse: location.warehouse.clone(),
-            catalog_token: token.cloned(),
+            catalog_token: token.map(str::to_owned),
         }
     }
 
@@ -149,7 +149,7 @@ impl LakehouseCatalogConfig {
         let loaded: LakehouseCatalogWriterSettings = settings::from_env().map_err(refused)?;
         Ok(Self::at(
             &loaded.location,
-            loaded.token.writer_token.as_ref(),
+            loaded.token.writer_token.as_deref(),
         ))
     }
 
@@ -161,7 +161,7 @@ impl LakehouseCatalogConfig {
         let loaded: LakehouseCatalogWriterSettings = settings::from_pairs(vars).map_err(refused)?;
         Ok(Self::at(
             &loaded.location,
-            loaded.token.writer_token.as_ref(),
+            loaded.token.writer_token.as_deref(),
         ))
     }
 
@@ -174,7 +174,7 @@ impl LakehouseCatalogConfig {
         let loaded: LakehouseCatalogReaderSettings = settings::from_env().map_err(refused)?;
         Ok(Self::at(
             &loaded.location,
-            loaded.token.reader_token.as_ref(),
+            loaded.token.reader_token.as_deref(),
         ))
     }
 
@@ -188,7 +188,7 @@ impl LakehouseCatalogConfig {
         let loaded: LakehouseCatalogReaderSettings = settings::from_pairs(vars).map_err(refused)?;
         Ok(Self::at(
             &loaded.location,
-            loaded.token.reader_token.as_ref(),
+            loaded.token.reader_token.as_deref(),
         ))
     }
 }

@@ -1,4 +1,4 @@
-# A setting the repository gives a program is never blank (root ADR-0410 R2, W126f).
+# A setting the repository gives a program is never blank (root ADR-0410 R1, W126f).
 #
 # Prevents: a unit that sets a name to nothing. The publisher's settings are clap arguments whose parser refuses a
 # blank value (foundation_shared_kernel::settings::non_blank), so `NAME=` fails the run at its start; before W126f a

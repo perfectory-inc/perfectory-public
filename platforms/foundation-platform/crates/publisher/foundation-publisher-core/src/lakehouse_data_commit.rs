@@ -296,9 +296,10 @@ impl LakehouseDataCommitter {
         Self { catalog }
     }
 
-    /// `command` with the settings [`Self::from_env`] reads: the catalog with its writer token, and the
-    /// lakehouse bucket with the writer pair. For describing only: the parts may repeat another part's
-    /// settings, so the command is never parsed.
+    /// `command` with the settings [`Self::from_env`] reads.
+    ///
+    /// The catalog with its writer token, and the lakehouse bucket with the writer pair. For describing only:
+    /// the parts may repeat another part's settings, so the command is never parsed.
     #[must_use]
     pub fn settings(command: clap::Command) -> clap::Command {
         use clap::Args as _;

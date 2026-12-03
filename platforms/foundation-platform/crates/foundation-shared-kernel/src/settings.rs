@@ -1,6 +1,7 @@
-//! A program's settings: each declared once, as a clap argument the environment gives
-//! (`#[arg(long = "…", env = NAME, value_parser = non_blank)]`), parsed by clap and described from the
-//! same declaration (root ADR-0410 R2, W126f).
+//! A program's settings, each declared once as a clap argument the environment gives.
+//!
+//! `#[arg(long = "…", env = NAME, value_parser = non_blank)]`: clap parses it, and it is described from the
+//! same declaration (root ADR-0410 R1, W126f).
 //!
 //! What a command needs is what `describe-requirements` answers ([`requirements`]) and what clap refuses a
 //! run without, so the two cannot drift apart. 2026-11-21..24 the parcel registry's steps had moved into the
@@ -39,7 +40,7 @@ pub fn non_blank(value: &str) -> Result<String, String> {
 /// # Errors
 /// Returns clap's refusal when a setting is missing or unusable ([`refusal`] says it in one line).
 pub fn from_env<T: Args + FromArgMatches>() -> Result<T, clap::Error> {
-    parse(T::augment_args(named(Command::new("settings"))), Vec::new())
+    parse(named(T::augment_args(Command::new("settings"))), Vec::new())
 }
 
 /// Settings `T` from `pairs`, each value under its environment name, and nothing from the process
@@ -50,7 +51,7 @@ pub fn from_env<T: Args + FromArgMatches>() -> Result<T, clap::Error> {
 pub fn from_pairs<T: Args + FromArgMatches>(
     pairs: &BTreeMap<String, String>,
 ) -> Result<T, clap::Error> {
-    let command = T::augment_args(named(Command::new("settings")));
+    let command = named(T::augment_args(Command::new("settings")));
     let words = command
         .get_arguments()
         .filter_map(|arg| {
@@ -94,9 +95,11 @@ pub fn refusal(error: &clap::Error) -> String {
     format!("{}: {named}", error.kind())
 }
 
-/// What `command` needs from the environment, one line each: `required NAME`; `one-of NAME NAME` for a
-/// required group, any of whose names will do; `optional NAME` for a name read when set (also one that is
-/// required only beside another). Each name once, a required one never also optional.
+/// What `command` needs from the environment, one line each.
+///
+/// `required NAME`; `one-of NAME NAME` for a required group, any of whose names will do; `optional NAME` for
+/// a name read when set (also one that is required only beside another). Each name once, a required one never
+/// also optional.
 #[must_use]
 pub fn requirements(command: &Command) -> Vec<String> {
     let env_of = |id: &clap::Id| {

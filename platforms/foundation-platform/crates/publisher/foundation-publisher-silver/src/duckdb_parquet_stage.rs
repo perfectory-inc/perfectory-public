@@ -380,8 +380,10 @@ pub enum LakehouseReadAccess {
 }
 
 impl LakehouseRead {
-    /// `command` with the settings [`Self::from_env`] reads: the catalog with its read-only token, and
-    /// the read-only key pair. No writer credential is named, so a task whose secrets are made from this
+    /// `command` with the settings [`Self::from_env`] reads.
+    ///
+    /// The catalog with its read-only token, and the read-only key pair. No writer credential is named, so
+    /// a task whose secrets are made from this
     /// answer (`describe-requirements`) holds the read-only token and the fallback of
     /// [`read_catalog_config`] is never taken there. For describing only: the parts may repeat another
     /// part's settings, so the command is never parsed.

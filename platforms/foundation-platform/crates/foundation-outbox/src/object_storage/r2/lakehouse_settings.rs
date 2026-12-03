@@ -181,7 +181,10 @@ impl R2ObjectStorageConfig {
         lakehouse(
             &settings.bucket,
             [&keys.writer_access_key_id, &keys.writer_secret_access_key],
-            [&keys.writer_session_token, &keys.writer_credential_process],
+            [
+                keys.writer_session_token.as_deref(),
+                keys.writer_credential_process.as_deref(),
+            ],
         )
     }
 
@@ -194,7 +197,10 @@ impl R2ObjectStorageConfig {
         lakehouse(
             &settings.bucket,
             [&keys.reader_access_key_id, &keys.reader_secret_access_key],
-            [&keys.reader_session_token, &keys.reader_credential_process],
+            [
+                keys.reader_session_token.as_deref(),
+                keys.reader_credential_process.as_deref(),
+            ],
         )
     }
 
@@ -220,8 +226,8 @@ impl R2ObjectStorageConfig {
 
 fn lakehouse(
     bucket: &LakehouseBucket,
-    [key, secret]: [&String; 2],
-    [session, process]: [&Option<String>; 2],
+    [key, secret]: [&str; 2],
+    [session, process]: [Option<&str>; 2],
 ) -> Result<R2ObjectStorageConfig, PublishError> {
     let address = &bucket.address;
     let endpoint = match (&address.endpoint, &address.account_id) {
@@ -238,10 +244,10 @@ fn lakehouse(
         bucket_name: bucket.bucket.clone(),
         endpoint,
         region: bucket.region.clone(),
-        access_key_id: key.clone(),
-        secret_access_key: secret.clone(),
-        session_token: session.clone(),
-        credential_process: process.clone(),
+        access_key_id: key.to_owned(),
+        secret_access_key: secret.to_owned(),
+        session_token: session.map(str::to_owned),
+        credential_process: process.map(str::to_owned),
         namespace: bucket.namespace.namespace()?,
     })
 }
