@@ -254,15 +254,6 @@ pub(super) async fn audit_events(
     }))
 }
 
-/// One CSV field: quoted when it holds a comma, a quote or a line break.
-fn csv_field(value: &str) -> String {
-    if value.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", value.replace('"', "\"\""))
-    } else {
-        value.to_owned()
-    }
-}
-
 const CSV_COLUMNS: [&str; 25] = [
     "seq",
     "event_id",
@@ -291,12 +282,12 @@ const CSV_COLUMNS: [&str; 25] = [
     "txid",
 ];
 
-fn csv_row(event: &AuditEventView) -> String {
+fn csv_fields(event: &AuditEventView) -> [String; 25] {
     let text = |value: &Option<String>| value.clone().unwrap_or_default();
     let json = |value: &Option<serde_json::Value>| {
         value.as_ref().map(ToString::to_string).unwrap_or_default()
     };
-    let fields = [
+    [
         event.seq.to_string(),
         event.event_id.clone(),
         event.occurred_at.to_rfc3339(),
@@ -322,12 +313,7 @@ fn csv_row(event: &AuditEventView) -> String {
         text(&event.error),
         text(&event.change_id),
         event.txid.clone(),
-    ];
-    fields
-        .iter()
-        .map(|field| csv_field(field))
-        .collect::<Vec<_>>()
-        .join(",")
+    ]
 }
 
 // Each row carries its `seq` and `txid`. A JSON Lines export ends with one `{"digest": ...}` line
@@ -502,12 +488,20 @@ fn export_body(
     csv: bool,
 ) -> Result<(&'static str, &'static str, String), ApiError> {
     Ok(if csv {
-        let mut body = CSV_COLUMNS.join(",");
-        body.push('\n');
+        // The `csv` crate quotes a field only when it holds a comma, a quote or a line break.
+        let unwritten =
+            |error: &dyn std::fmt::Display| ApiError::Internal(format!("the CSV export: {error}"));
+        let mut table = csv::Writer::from_writer(Vec::new());
+        table
+            .write_record(CSV_COLUMNS)
+            .map_err(|error| unwritten(&error))?;
         for event in events {
-            body.push_str(&csv_row(event));
-            body.push('\n');
+            table
+                .write_record(csv_fields(event))
+                .map_err(|error| unwritten(&error))?;
         }
+        let bytes = table.into_inner().map_err(|error| unwritten(&error))?;
+        let body = String::from_utf8(bytes).map_err(|error| unwritten(&error))?;
         ("text/csv; charset=utf-8", "csv", body)
     } else {
         let mut body = String::new();
@@ -571,13 +565,40 @@ pub(super) async fn audit_import_status(
 
 #[cfg(test)]
 mod tests {
-    use super::csv_field;
+    use super::{export_body, ExportTrailer, CSV_COLUMNS};
 
     #[test]
-    fn a_csv_field_is_quoted_only_when_it_must_be() {
-        assert_eq!(csv_field("plain"), "plain");
-        assert_eq!(csv_field("a,b"), "\"a,b\"");
-        assert_eq!(csv_field("say \"hi\""), "\"say \"\"hi\"\"\"");
-        assert_eq!(csv_field("two\nlines"), "\"two\nlines\"");
+    fn the_csv_export_quotes_a_field_only_when_it_must_be() -> anyhow::Result<()> {
+        let event = serde_json::from_value(serde_json::json!({
+            "seq": 7,
+            "event_id": "e",
+            "occurred_at": "2026-12-03T00:00:00Z",
+            "recorded_at": "2026-12-03T00:00:01Z",
+            "source": "plain",
+            "source_event_id": "a,b",
+            "action": "say \"hi\"",
+            "operation": "two\nlines",
+            "actor_kind": "staff",
+            "actor_verified": true,
+            "object_type": "t",
+            "object_id": "o",
+            "result": "ok",
+            "txid": "9"
+        }))?;
+        let trailer = ExportTrailer {
+            digests: Vec::new(),
+            cursor: String::new(),
+            uncovered: 0,
+        };
+        let (_, _, body) =
+            export_body(&[event], &trailer, true).map_err(|error| anyhow::anyhow!("{error:?}"))?;
+        assert_eq!(
+            body,
+            format!(
+                "{}\n7,e,2026-12-03T00:00:00+00:00,2026-12-03T00:00:01+00:00,plain,\"a,b\",\"say \"\"hi\"\"\",\"two\nlines\",staff,,,,true,,t,o,,,,,,ok,,,9\n",
+                CSV_COLUMNS.join(",")
+            )
+        );
+        Ok(())
     }
 }

@@ -1,7 +1,7 @@
 //! Silver `parcel_boundaries` R2 handoff: the execution evidence that names the shards and the
 //! row parser both the PostGIS mirror and the R2 marker-anchor rebuilds read (ADR-0194 §2-1).
 
-use std::{fs, path::Path};
+use std::{fs, io::Write, path::Path};
 
 use anyhow::{bail, Context};
 use serde::Deserialize;
@@ -243,36 +243,34 @@ fn validate_silver_handoff_row(row: &SilverHandoffRow, line_number: u64) -> anyh
     Ok(())
 }
 
-/// Appends one tab-delimited CSV row accepted by `PostgreSQL` `COPY`.
-pub fn push_copy_csv_row(buffer: &mut Vec<u8>, row: &StageRow, source_object_key: &str) {
-    push_copy_csv_field(buffer, Some(row.pnu.as_str()));
-    buffer.push(b'\t');
-    push_copy_csv_field(buffer, Some(row.boundary_id.as_str()));
-    buffer.push(b'\t');
-    push_copy_csv_field(buffer, Some(source_object_key));
-    buffer.push(b'\t');
-    push_copy_csv_field(buffer, Some(row.geometry_wkb_hex.as_str()));
-    buffer.push(b'\t');
-    push_copy_csv_field(buffer, Some(row.geometry_checksum_sha256.as_str()));
-    buffer.push(b'\t');
-    push_copy_csv_field(buffer, Some(row.properties_json.as_str()));
-    buffer.push(b'\n');
+/// The writer of the rows `PostgreSQL` `COPY … (FORMAT csv, DELIMITER E'\t', QUOTE '"', ESCAPE
+/// '"')` reads: every field quoted, a quote doubled, one `\n` per row (the `csv` crate's).
+#[must_use]
+pub fn copy_csv_writer<W: Write>(sink: W) -> csv::Writer<W> {
+    csv::WriterBuilder::new()
+        .delimiter(b'\t')
+        .quote_style(csv::QuoteStyle::Always)
+        .from_writer(sink)
 }
 
-fn push_copy_csv_field(buffer: &mut Vec<u8>, value: Option<&str>) {
-    let Some(value) = value else {
-        buffer.extend_from_slice(br"\N");
-        return;
-    };
-    buffer.push(b'"');
-    for byte in value.bytes() {
-        if byte == b'"' {
-            buffer.extend_from_slice(b"\"\"");
-        } else {
-            buffer.push(byte);
-        }
-    }
-    buffer.push(b'"');
+/// Writes one stage row for `COPY` (see [`copy_csv_writer`]).
+///
+/// # Errors
+///
+/// The writer's sink refused the bytes.
+pub fn push_copy_csv_row<W: Write>(
+    writer: &mut csv::Writer<W>,
+    row: &StageRow,
+    source_object_key: &str,
+) -> csv::Result<()> {
+    writer.write_record([
+        row.pnu.as_str(),
+        row.boundary_id.as_str(),
+        source_object_key,
+        row.geometry_wkb_hex.as_str(),
+        row.geometry_checksum_sha256.as_str(),
+        row.properties_json.as_str(),
+    ])
 }
 
 /// Validates the namespaced source snapshot id lineage shape.
@@ -450,7 +448,7 @@ mod tests {
     }
 
     #[test]
-    fn copy_csv_row_escapes_quotes_without_losing_object_key() {
+    fn copy_csv_row_escapes_quotes_without_losing_object_key() -> anyhow::Result<()> {
         let row = StageRow {
             pnu: "9999900101100010001".to_owned(),
             boundary_id: "boundary\"id".to_owned(),
@@ -459,13 +457,17 @@ mod tests {
                 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(),
             properties_json: "{\"jibun\":\"1-1\"}".to_owned(),
         };
-        let mut buffer = Vec::new();
+        let mut writer = copy_csv_writer(Vec::new());
 
-        push_copy_csv_row(&mut buffer, &row, "work/a/part-0001.jsonl");
-        let rendered = String::from_utf8(buffer).unwrap_or_default();
+        push_copy_csv_row(&mut writer, &row, "work/a/part-0001.jsonl")?;
+        let rendered = String::from_utf8(writer.into_inner()?)?;
 
-        assert!(rendered.contains("\"boundary\"\"id\""));
-        assert!(rendered.contains("\"work/a/part-0001.jsonl\""));
+        // The bytes the hand-written writer produced before the `csv` crate (W126): unchanged.
+        assert_eq!(
+            rendered,
+            "\"9999900101100010001\"\t\"boundary\"\"id\"\t\"work/a/part-0001.jsonl\"\t\"010600000000000000\"\t\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\t\"{\"\"jibun\"\":\"\"1-1\"\"}\"\n"
+        );
+        Ok(())
     }
 
     #[test]

@@ -16,8 +16,9 @@ use sqlx::{Connection, Executor, PgConnection};
 use uuid::Uuid;
 
 use crate::parcel_boundary_handoff::{
-    parse_stage_row, push_copy_csv_row, read_execution_evidence, validate_object_key,
-    validate_source_snapshot_id, ExecutionEvidence, HandoffObject, SOURCE_SRID,
+    copy_csv_writer, parse_stage_row, push_copy_csv_row, read_execution_evidence,
+    validate_object_key, validate_source_snapshot_id, ExecutionEvidence, HandoffObject,
+    SOURCE_SRID,
 };
 use crate::parcel_publication_contract::{
     ParcelPublicationQuality, GEOMETRY_REPAIR_STRATEGY, PARCEL_LOGICAL_TABLE,
@@ -702,7 +703,9 @@ async fn copy_object_to_stage(
         )
         .await
         .context("failed to start COPY into PostGIS mirror load stage")?;
-    let mut buffer = Vec::with_capacity(copy_buffer_bytes.min(MAX_COPY_BUFFER_BYTES));
+    let mut rows = copy_csv_writer(Vec::with_capacity(
+        copy_buffer_bytes.min(MAX_COPY_BUFFER_BYTES),
+    ));
     let mut row_count = 0_u64;
 
     for (index, raw_line) in object_bytes.split(|byte| *byte == b'\n').enumerate() {
@@ -712,18 +715,22 @@ async fn copy_object_to_stage(
         }
         let line_number = u64::try_from(index + 1).context("handoff line number overflow")?;
         let row = parse_stage_row(line, object.object_key.as_str(), line_number)?;
-        push_copy_csv_row(&mut buffer, &row, object.object_key.as_str());
+        push_copy_csv_row(&mut rows, &row, object.object_key.as_str())
+            .context("COPY row did not write")?;
         row_count = row_count
             .checked_add(1)
             .context("COPY row count overflow")?;
-        if buffer.len() >= copy_buffer_bytes {
+        if rows.get_ref().len() >= copy_buffer_bytes {
+            let mut buffer = rows.into_inner().context("COPY rows did not flush")?;
             copy.send(buffer.as_slice())
                 .await
                 .context("COPY send failed")?;
             buffer.clear();
+            rows = copy_csv_writer(buffer);
         }
     }
 
+    let buffer = rows.into_inner().context("COPY rows did not flush")?;
     if !buffer.is_empty() {
         copy.send(buffer.as_slice())
             .await

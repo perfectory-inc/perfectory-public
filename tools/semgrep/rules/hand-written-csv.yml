@@ -1,0 +1,39 @@
+# CSV is read and written by a library, not by our code (W126, root ADR-0622 §2 "규칙 0"). A provider's
+# file going to Silver is read by the publisher's DuckDB (`read_csv`, after `encoding_rs` transcodes it
+# strictly to UTF-8, as `rt_molit_silver_stage` does); every other CSV goes through the `csv` crate
+# (`csv::Reader`, `csv::Writer`): quoting, a doubled quote, a line end inside a quoted field and the
+# UTF-8 BOM are its rules.
+#
+# Prevents: the seven hand-written CSV readers and writers the 2026-12-02 platform audit found (W126).
+# Two of them split the text with `.lines()` before parsing, so a quoted field holding a line break
+# broke the row; one read a byte per `read` call; one was a port of Python's csv state machine. Each
+# re-implemented the same quoting rules a different way.
+#
+# The signature is what any hand-written CSV code has to contain: a `match` arm or guard on the
+# double-quote character (a reader's quote state), or the quote character replaced by two (a writer's
+# escape). Code that quotes something other than CSV (an SQL identifier, a JSON string) uses that
+# format's own library, or is listed below with its reason.
+#
+# The two readers left are listed below; the list only shrinks. The pull request that moves the
+# land-use lanes and the data.go.kr files to DuckDB's read_csv takes them off.
+rules:
+  - id: csv-goes-through-the-csv-crate-or-duckdb
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This reads or writes CSV by hand (a match on the double-quote character, or a quote doubled).
+      Use the csv crate (csv::Reader / csv::WriterBuilder with its QuoteStyle), or, for a provider's
+      file going to Silver, DuckDB's read_csv after an encoding_rs transcode to UTF-8
+      (rt_molit_silver_stage). Quoting something that is not CSV: use that format's own library.
+    paths:
+      include:
+        - /**/*.rs
+      exclude:
+        # Readers moved to DuckDB's read_csv in the next pull request of W126 (item 3, second half).
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage.rs
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_use_silver_export.rs
+        # Not CSV: an SQL identifier in a DuckDB partition expression (`partition."<field>"`).
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_partitions.rs
+        # Not CSV: a JSON string escape in the MVT assertion script's report.
+        - /scripts/tiles/mvt_assert.rs
+    pattern-regex: b?'"'\s*(=>|if\b)|b?'"'\s*,\s*b?"\\"\\""|extend_from_slice\(\s*b"\\"\\""\s*\)
