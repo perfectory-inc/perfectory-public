@@ -30,6 +30,7 @@
         "limits": [],
         "deadline": null,
         "measured_run_seconds": null,
+        "unmeasured_reason": "Off on the host for good (W123g, coordinator 2026-12-03 D1): its collection is the AWS lane industrial_complex_address_source_collect (a handoff, ledger state) before a measured host run; first_run below is the estimate its lane starts from.",
         "first_run": {
           "estimate_seconds": 60,
           "estimated_from": "computed from its own bounds: two bulk requests (the notice list 13.5 MB measured 2026-11-09 in a few seconds, the complex list 1,473 rows) and about four detail requests, two seconds apart, plus one ledger read and the 412 KB profile workbook: under a minute, inside the 15-minute limit. The command refuses a run of more than eight requests (its DEFAULT_MAX_REQUESTS) before the first."
@@ -44,11 +45,9 @@
       "pipeline_graph_edges": [
         "ilis-address-source-collection-to-source-ilis-address"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-28T08:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
       "started_once_after_deploy": null,
-      "disabled_reason": null
+      "disabled_reason": "Off: its AWS lane (config/aws-platform.contract.json collect.lanes, same id, handover handoff) runs while this job is off, from the release that turns the host sweep off (W123g, coordinator 2026-12-03): it reads the newest industrial-complex profile, a source_sweep dataset, through the AWS ledger. It waits until that ledger holds the host's rows of its list, its notices and the profile (root ADR-0616 A4). The entry stays off: a handoff lane runs only while its host job is off."
     },
     {
       "id": "silver_industrial_complexes",
@@ -76,6 +75,7 @@
         "limits": [],
         "deadline": null,
         "measured_run_seconds": null,
+        "unmeasured_reason": "Off on the host (W123g, coordinator 2026-12-03 D3): every feeder of this input-started load is off, so it has no measured host run to come until its load moves to AWS (root ADR-0616 §7); first_run below is the estimate.",
         "first_run": {
           "estimate_seconds": 240,
           "estimated_from": "computed from its inputs: five R2 listings and, when owed, about 115 MB fetched (the 98 MB boundary archive, the 13.5 MB notice list, the 412 KB workbook, the complex list and four details), then the resolution and export of 1,442 rows and one DuckDB pass over them; the Spark job's three hand loads of the same rows (2026-08-18, 10-01) took minutes. 240 s stays the bound until a production run is measured, inside the 30-minute limit."
@@ -97,11 +97,9 @@
         "source-ilis-address-to-silver-industrial-complexes",
         "source-vworld-dataset-to-silver-industrial-complexes"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-28T08:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
       "started_once_after_deploy": null,
-      "disabled_reason": null
+      "disabled_reason": "Off until A4 (W123g, coordinator 2026-12-03 D3; root ADR-0616 §7, the accepted gap): every job that writes its inputs (source_sweep, industrial_complex_address_source_collect) moved to AWS in this release, so it would never be started by them; turning it off turns off its expected-outcome alerts with it. A4 moves it to AWS, where its inputs' lanes start it; nothing turns it on here."
     }
   ],
   "assets": [

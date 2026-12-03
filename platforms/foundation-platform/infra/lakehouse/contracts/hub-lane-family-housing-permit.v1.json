@@ -25,8 +25,8 @@
       "first_run_cap_seconds": 8100,
       "first_run_basis": "computed, about 2.5x the measured neighbours on the same template unit (root ADR-0386): silver_refresh_building_permit_basis_outline 357 s for a 438 MB release, _parking 251 s for 59 MB, _demolition_loss 161 s for 15 MB, interpolated by release size, at least 600 s",
       "expected_outcome": {
-        "changes_within_hours": 1104,
-        "basis": "building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; this lane has not run yet, so its first change is its first load (root ADR-0551)."
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 1104 h (building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; this lane has not run yet, so its first change is its first load (root ADR-0551).)"
       },
       "pnu_resolution": "pnu composed at Silver by the Rust hub export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; parcels since merged, split or recoded are followed by the consumer through the place-identity resolver (root ADR-0288) and views.changed_codes (ADR-0329 §3), not resolved once at load"
     }

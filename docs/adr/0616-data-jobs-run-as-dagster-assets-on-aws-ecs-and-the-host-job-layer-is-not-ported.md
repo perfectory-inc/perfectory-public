@@ -684,3 +684,26 @@ Spark 작업은 옮기지 않는다(§2-2). 지금 그대로 옮긴다면 426 h 
 `DuckDB` 로 레인의 클라이언트와 함께 읽는다. 값은 스냅숏 스캔이 내는 그대로다(`scan_shaped_select`). 하나라도 아직 스냅숏이 없으면
 사이트에 아무것도 묻지 않고 `waiting` 으로 끝낸다(Bronze 에서 다시 쌓는 것이 먼저다; 빈 상태에서 시작하지 않는다). 호스트에서도 같은 `DuckDB` 로
 읽는다(읽기 전용 토큰과 열쇠 쌍). 법원이 AWS 주소를 막으면 그 레인을 멈추고 알린다.
+
+2026-12-03 (W123g, 코디네이터 결정 D1·D3·(a)~(d)): **매일 원천 확인(`source_sweep`)이 AWS 레인 둘로 넘어가고, 원장 줄이 먼저 간다(handoff).**
+호스트 sweep 의 V-World 부분(카탈로그의 `daily_collection: source_sweep` 엔드포인트 24개)은 AWS 전용 작업 `vworld_dataset_sweep`,
+HUB 나머지(`own_job: building_hub_bulk_sweep` 엔드포인트 58개)는 `building_hub_bulk_sweep` 이 된다. 둘 다 #1909 의 파일 동적 파티션을
+그대로 쓴다(루트 ADR-0623 2026-12-03 덧붙임). V-World 의 파티션은 파일 번호가 아니라 제공자의 판(`{download_ds_id}-{file_no}-{갱신일}`)이다:
+V-World 는 새 판에 같은 번호를 다시 쓴다(루트 ADR-0148). 계획은 Bronze 에 없는 판만, 갱신일이 새것부터 카탈로그의
+`vworld_max_new_bytes_per_run` 까지 더한다(루트 ADR-0606). 목록 15,272 파일(2026-12-02 잼)을 다 파티션으로 두면 한 run 의 `FILE_IDS` 가
+프로세스 환경의 한계를 넘기 때문이다. 산단 주소 원천(`industrial_complex_address_source_collect`)은 같은 릴리스의 handoff 레인이다:
+그것이 읽는 산단 개요가 sweep 의 데이터셋이고, 개요는 레인의 읽기 접두사의 읽기 키로 읽는다. 호스트 sweep 은 RAON 부분까지 통째로
+꺼진다(코디네이터 2026-12-03: 호스트 RAON 은 하루 13 파일 중 9~10 이 실패했고, RAON 은 V-World 레인과 같은 원천에 써서 원장의
+한 번 내보내기와 맞지 않는다). AWS RAON 레인은 멈춘 채 만들고, 한 파일을 AWS 에서 잰 뒤 사장의 비용 답을 받아 켠다(D2, 다음 PR).
+
+**원장 줄이 먼저다.** `state: ledger` 레인은 Bronze 가 무엇을 갖는지를 원장으로 판단하므로, 호스트의 줄이 RDS 에 오기 전에 돌면 호스트가
+받은 파일을 다시 받는다. 그래서 (c) 그 레인이 이 릴리스에서 AWS 에서 돌면(멈춤이 아니고 그 작업이 호스트에서 돌지 않으면) 그 쓰기·읽기
+접두사의 원천이 내보낼 원천(`ledger_sources`)에 든다. 호스트 작성자가 꺼지는 릴리스와 같은 릴리스다(내보내기는 호스트 작성자가 도는 원천을
+거부한다). (d) 레인의 명령은 묻기 전에 RDS 가 그 원천들의 `catalog.source_catalog` 줄을 가졌는지 본다(`ledger_pool::awaiting_import`).
+가져오기가 그 줄을 쓰고, AWS 의 어떤 run 도 그 기다림을 지나기 전에는 쓰지 않는다. 없으면 `waits for the host ledger import of <원천>` 으로
+끝난다. V-World 레인은 RAON 묶음만 가진 데이터셋을 기다리지 않는다(그 원천에는 호스트 sweep 이 쓴 줄이 없을 수 있다). 이 기다림은
+`bronze_ledger_export` 가 은퇴할 때 없앤다: 그때는 가져올 호스트 내보내기가 남지 않는다.
+
+**D3.** 이 원천을 읽는 호스트 적재 중 변화 기대를 가진 32개(HUB 22, V-World 10; 파이프라인 그래프로 셈)는 A4 까지 새 파일을 못 본다. 그 `changes_within_hours`
+를 이 PR 이 끄고(`null`, 이유에 옛 값), `done`(매일 돌고 `unchanged`)은 남는다. 입력으로만 시작하는데 그 입력을 쓰는 작업이
+모두 꺼지는 둘(`silver_industrial_complexes`, `complex_boundary_release`)은 §7 대로 작업째 끈다(작업 목록이 그런 작업을 거부한다).

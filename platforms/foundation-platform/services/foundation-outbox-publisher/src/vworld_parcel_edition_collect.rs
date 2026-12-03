@@ -44,7 +44,7 @@ use crate::public_data_control_support::{optional_env_value, required_env_value}
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_VWORLD_PARCEL_EDITION";
 /// The exit status of an ingest whose provider refused the account (root ADR-0363).
-const ACCOUNT_REFUSED: i32 = 77;
+pub(crate) const ACCOUNT_REFUSED: i32 = 77;
 /// The line the run's summary starts with.
 const SUMMARY: &str = "vworld-parcel-edition-json";
 const DATASET: &str = "FOUNDATION_PLATFORM_VWORLD_DATASET";
@@ -317,12 +317,16 @@ impl Subcommands {
         })
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    pub(crate) fn path(&self, name: &str) -> PathBuf {
         self.work.join(name)
     }
 
     /// Runs `command` with `settings` beside the run's environment; its exit status.
-    async fn step(&self, command: &str, settings: &[(&str, &Path)]) -> anyhow::Result<i32> {
+    pub(crate) async fn step(
+        &self,
+        command: &str,
+        settings: &[(&str, &Path)],
+    ) -> anyhow::Result<i32> {
         let mut step = tokio::process::Command::new(&self.exe);
         step.arg(command);
         for (name, value) in settings {

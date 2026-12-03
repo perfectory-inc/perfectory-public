@@ -54,8 +54,8 @@
       "enabled_since": "2026-11-12T03:00:00Z",
       "dagster_stage": "dagster",
       "expected_outcome": {
-        "changes_within_hours": 72,
-        "basis": "the provider publishes a new national file every day (expected_cadence daily, max_age_hours 72, in the endpoint catalog; one per day 2026-10-28..11-09 in the Bronze ledger) and people join and leave offices every day; this lane has not run yet, so its first change is its first load (root ADR-0457)."
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 72 h (the provider publishes a new national file every day (expected_cadence daily, max_age_hours 72, in the endpoint catalog; one per day 2026-10-28..11-09 in the Bronze ledger) and people join and leave offices every day; this lane has not run yet, so its first change is its first load (root ADR-0457).)"
       }
     }
   ],

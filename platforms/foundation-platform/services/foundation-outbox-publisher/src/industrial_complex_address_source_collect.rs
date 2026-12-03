@@ -176,6 +176,23 @@ pub async fn run() -> anyhow::Result<()> {
     } else {
         None
     };
+    // Its AWS lane took over the host's job (W123g): until the ledger holds the host's rows of the sources every run
+    // writes and of the profile it reads, it asks nothing (the import comes first, root ADR-0616 A4). The detail
+    // source is not waited for: the host may have asked no detail, and a detail asked again lands as the same object.
+    if let Some(target) = target.as_ref() {
+        let sources = ILIS_DATASETS
+            .iter()
+            .map(|dataset| source_slug(PROVIDER, dataset.dataset_slug))
+            .chain([Ok(PROFILE_SOURCE_SLUG.to_owned())])
+            .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
+        if let Some(outstanding) =
+            foundation_publisher_core::ledger_pool::awaiting_import(&target.pool, &sources).await?
+        {
+            foundation_publisher_core::pipes::not_ready(&outstanding);
+            foundation_publisher_core::pipes::outcome("waiting", None);
+            return Ok(());
+        }
+    }
     let uow = target
         .as_ref()
         .map(|target| PgBronzeIngestUnitOfWork::new(target.pool.clone()));
@@ -200,8 +217,13 @@ pub async fn run() -> anyhow::Result<()> {
                 config.detail_complex_codes.is_empty(),
                 dataset.dataset_slug == COMPLEX_LIST_DATASET_SLUG,
             ) {
-                let profile_codes =
-                    newest_profile_codes(&target.pool, target.storage.as_ref()).await?;
+                // The profile is another collector's source: read with the lakehouse reader key, which on AWS is
+                // the lane's read prefix (its writer key reaches only what it writes, infra/aws/r2-vend).
+                let reader = foundation_outbox::object_storage::R2ObjectStorage::from_config(
+                    foundation_outbox::object_storage::R2ObjectStorageConfig::lakehouse_reader_from_env()
+                        .context("the industrial-complex profile is read with the lakehouse reader key")?,
+                );
+                let profile_codes = newest_profile_codes(&target.pool, &reader).await?;
                 derived_codes = Some(unlisted_profile_codes(&profile_codes, &item.payload));
             }
             land(&config, live, run_id, started_at, item, &mut report).await?;
@@ -264,7 +286,7 @@ impl LiveTarget {
         crate::bronze_object_storage::live_write_target_preflight()
             .context("ILIS industrial-complex address-source live-write target preflight failed")?;
         let database_url = required_env_value("DATABASE_URL")?;
-        let pool = PgPool::connect(&database_url)
+        let pool = foundation_publisher_core::ledger_pool::connect(&database_url)
             .await
             .context("failed to connect to database for ILIS address-source Bronze collection")?;
         let storage = live_write_bronze_object_storage_from_env().await.context(

@@ -58,8 +58,8 @@
       "enabled_since": "2026-10-10T22:13:25Z",
       "dagster_stage": "dagster",
       "expected_outcome": {
-        "changes_within_hours": 1104,
-        "basis": "the land use plan is released monthly (expected_cadence monthly, 1080 h) plus one daily fallback."
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 1104 h (the land use plan is released monthly (expected_cadence monthly, 1080 h) plus one daily fallback.)"
       }
     }
   ],

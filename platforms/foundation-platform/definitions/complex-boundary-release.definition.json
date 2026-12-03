@@ -46,13 +46,12 @@
         "source-vworld-dataset-to-silver-industrial-complex-boundaries",
         "silver-industrial-complexes-to-silver-industrial-complex-boundaries"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-28T08:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Its provider publishes on no fixed day (expected_cadence `irregular` in docs/catalog/public-source-endpoint-catalog.v1.json), so a run that finds nothing new is healthy. That it keeps finishing is the done bound."
-      }
+      },
+      "disabled_reason": "Off until A4 (W123g, coordinator 2026-12-03 D3; root ADR-0616 §7, the accepted gap): every job that writes its inputs (source_sweep, silver_industrial_complexes) moved to AWS in this release, so it would never be started by them; turning it off turns off its expected-outcome alerts with it. A4 moves it to AWS, where its inputs' lanes start it; nothing turns it on here."
     }
   ],
   "assets": [

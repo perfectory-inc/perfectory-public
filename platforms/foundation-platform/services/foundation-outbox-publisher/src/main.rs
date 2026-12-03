@@ -89,6 +89,7 @@ mod silver_load_lane;
 mod silver_load_objects;
 #[cfg(test)]
 mod test_table_pass;
+mod vworld_dataset_sweep_collect;
 mod vworld_parcel_edition_collect;
 mod vworld_parcel_number_change_collect;
 use foundation_publisher_core::industrial_complex_gold_profile_store;
@@ -224,6 +225,8 @@ enum Command {
     CollectDataGoKrRtms,
     CompareRealTransactionSources,
     CollectVWorldParcelEdition,
+    CollectVWorldDatasetSweep,
+    CollectVWorldDatasetFiles,
     CollectVWorldParcelNumberChange,
     CollectBuildingHubBulk,
     CollectBuildingHubFiles,
@@ -567,6 +570,8 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CollectDataGoKrRtms => Box::pin(data_go_kr_rtms_collect::run()),
         Command::CompareRealTransactionSources => Box::pin(compare_real_transaction_sources::run()),
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),
+        Command::CollectVWorldDatasetSweep => Box::pin(vworld_dataset_sweep_collect::run()),
+        Command::CollectVWorldDatasetFiles => Box::pin(vworld_dataset_sweep_collect::run_files()),
         Command::CollectVWorldParcelNumberChange => {
             Box::pin(vworld_parcel_number_change_collect::run())
         }
@@ -1161,6 +1166,8 @@ where
         Some("collect-data-go-kr-rtms") => Ok(Command::CollectDataGoKrRtms),
         Some("compare-real-transaction-sources") => Ok(Command::CompareRealTransactionSources),
         Some("collect-vworld-parcel-edition") => Ok(Command::CollectVWorldParcelEdition),
+        Some("collect-vworld-dataset-sweep") => Ok(Command::CollectVWorldDatasetSweep),
+        Some("collect-vworld-dataset-files") => Ok(Command::CollectVWorldDatasetFiles),
         Some("collect-vworld-parcel-number-change") => Ok(Command::CollectVWorldParcelNumberChange),
         Some("collect-building-hub-bulk") => Ok(Command::CollectBuildingHubBulk),
         Some("collect-building-hub-files") => Ok(Command::CollectBuildingHubFiles),

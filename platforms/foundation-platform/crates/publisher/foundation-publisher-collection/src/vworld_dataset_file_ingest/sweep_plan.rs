@@ -1,0 +1,131 @@
+//! The V-World dataset sweep's plan as its AWS lane makes it (root ADR-0623 2026-12-03 W101e note, W123g,
+//! coordinator 2026-12-03): the listed files Bronze does not hold become the lane's Dagster partitions, one per
+//! provider release, and a run of partitions collects exactly those releases.
+//!
+//! A partition is a release, not a file number: the provider reuses a file's number for each new upload
+//! ([`holds_listed_release`](super::holds_listed_release)), so the key is `{download_ds_id}-{file_no}-{update}`,
+//! the provider's update date as `YYYYMMDD` (`undated` where the listing gives none, as the held check then decides
+//! on the number alone). A new upload under a held number is a new partition.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use anyhow::{bail, Context};
+use collection_infrastructure::{
+    PgBronzeIngestRepository, PgBronzeIngestUnitOfWork, VWorldDatasetFileInventoryItem,
+};
+use foundation_publisher_core::ledger_pool;
+use serde_json::Value as JsonValue;
+
+use super::{
+    deferred_files, partition_held_files, provider_updated_at, read_file_inventory,
+    select_inventory_files,
+};
+
+/// A listed file Bronze does not hold: its release key, its source and its listed size.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
+pub struct LackedFile {
+    /// Its release key ([`release_key`]).
+    pub release: String,
+    /// The Bronze source it lands in.
+    pub source_slug: String,
+    /// Its listed size (`size_kib` x 1024).
+    pub size_bytes: u64,
+}
+
+/// The release key of a listed file (the module's note).
+#[must_use]
+pub fn release_key(file: &VWorldDatasetFileInventoryItem) -> String {
+    let update = provider_updated_at(file).map_or_else(
+        || "undated".to_owned(),
+        |date| date.format("%Y%m%d").to_string(),
+    );
+    format!("{}-{}-{update}", file.download_ds_id, file.file_no)
+}
+
+/// The listed files at `inventory` Bronze does not hold, newest provider update first up to `max_new_bytes` listed
+/// bytes (root ADR-0606: the rest wait for the next plan), the RAON selection archives left out (root ADR-0170).
+///
+/// # Errors
+/// The inventory cannot be read, the ledger cannot be read, or two listed files share a release key.
+pub async fn files_bronze_lacks(
+    inventory: &Path,
+    max_new_bytes: u64,
+    database_url: &str,
+) -> anyhow::Result<Vec<LackedFile>> {
+    let inventory = read_file_inventory(&inventory.to_path_buf())?;
+    let selected = select_inventory_files(&inventory.jobs, None, None, true)?;
+    let mut releases = BTreeSet::new();
+    for selected in &selected {
+        let release = release_key(&selected.file);
+        if !releases.insert(release.clone()) {
+            bail!("two listed V-World files share the release {release}");
+        }
+    }
+    let pool = ledger_pool::connect(database_url)
+        .await
+        .context("failed to connect to the database for the V-World sweep plan")?;
+    let repo = PgBronzeIngestRepository::new(pool.clone());
+    let uow = PgBronzeIngestUnitOfWork::new(pool.clone());
+    let force_refetch = crate::public_data_control_support::bronze_force_refetch_enabled()?;
+    let held = partition_held_files(
+        selected.into_iter().enumerate().collect(),
+        force_refetch,
+        &repo,
+        &uow,
+    )
+    .await
+    .context("failed to check which V-World dataset files Bronze holds");
+    pool.close().await;
+    let (_, pending) = held?;
+    let (taken, _) = deferred_files::within_new_bytes_cap(pending, max_new_bytes);
+    Ok(taken
+        .into_iter()
+        .map(|(_, selected)| LackedFile {
+            release: release_key(&selected.file),
+            source_slug: selected.job.source_slug.clone(),
+            size_bytes: selected.file.size_kib.saturating_mul(1024),
+        })
+        .collect())
+}
+
+/// The inventory cut to the files of `releases`, each job keeping only those (a job left with none is dropped),
+/// and the releases it does not list (the provider replaced or removed them since the plan).
+///
+/// # Errors
+/// The inventory has no `jobs` array or a listed file is not an inventory item.
+pub fn inventory_of_releases(
+    inventory: &JsonValue,
+    releases: &BTreeSet<String>,
+) -> anyhow::Result<(JsonValue, BTreeSet<String>)> {
+    let mut cut = inventory.clone();
+    let jobs = cut
+        .get_mut("jobs")
+        .and_then(JsonValue::as_array_mut)
+        .context("the V-World inventory has no jobs")?;
+    let mut listed = BTreeSet::new();
+    for job in jobs.iter_mut() {
+        let files = job
+            .get_mut("files")
+            .and_then(JsonValue::as_array_mut)
+            .context("a V-World inventory job has no files")?;
+        let mut kept = Vec::new();
+        for file in files.drain(..) {
+            let item: VWorldDatasetFileInventoryItem = serde_json::from_value(file.clone())
+                .context("a V-World inventory file is not an inventory item")?;
+            let release = release_key(&item);
+            if releases.contains(&release) {
+                listed.insert(release);
+                kept.push(file);
+            }
+        }
+        *files = kept;
+    }
+    jobs.retain(|job| {
+        job["files"]
+            .as_array()
+            .is_some_and(|files| !files.is_empty())
+    });
+    let unlisted = releases.difference(&listed).cloned().collect();
+    Ok((cut, unlisted))
+}

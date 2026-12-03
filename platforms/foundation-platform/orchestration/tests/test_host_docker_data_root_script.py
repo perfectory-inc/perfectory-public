@@ -32,7 +32,7 @@ FAKE_AIRFLOW_RUNTIME = r'''#!/usr/bin/env bash
 printf '%s\n' "$*" >>"$AIRFLOW_LOG"
 [[ -z "${AIRFLOW_FAILS:-}" ]] || exit 1
 [[ -t 0 ]] && { echo "stdin is a terminal" >&2; exit 9; }
-echo '[{"dag_id": "foundation_source_sweep", "is_paused": "False"}, {"dag_id": "foundation_x", "is_paused": "True"}]'
+echo '[{"dag_id": "foundation_rt_molit_real_transaction_collect", "is_paused": "False"}, {"dag_id": "foundation_x", "is_paused": "True"}]'
 '''
 
 
@@ -93,7 +93,7 @@ class FirstSteps(Fakes):
         self.assertEqual(len(sudo), 1)
         self.assertTrue(sudo[0].startswith("-u deployer -H bash "), sudo[0])
         self.assertIn(f"{self.runtime.as_posix()} exec -T airflow-scheduler airflow dags list -o json", sudo[0])
-        self.assertEqual((run / "unpaused-dags").read_text().split(), ["foundation_source_sweep"])
+        self.assertEqual((run / "unpaused-dags").read_text().split(), ["foundation_rt_molit_real_transaction_collect"])
         json.loads((run / "dags-before.json").read_text())
 
     def test_a_failure_while_recording_leaves_no_autodeploy_off(self):
@@ -203,7 +203,7 @@ class TheUnpause(Fakes):
         self.runtime.write_text(FAKE_AIRFLOW_FLAKY, encoding="utf-8")
         self.run_dir = self.state / "run"
         self.run_dir.mkdir()
-        (self.run_dir / "unpaused-dags").write_text("foundation_source_sweep\nfoundation_data_quality\n")
+        (self.run_dir / "unpaused-dags").write_text("foundation_rt_molit_real_transaction_collect\nfoundation_data_quality\n")
         self.lists = self.root / "lists.json"
 
     def unpause(self, listed, refusals):
@@ -213,7 +213,7 @@ class TheUnpause(Fakes):
                              UNPAUSE_REFUSALS=str(refusals))
 
     def test_a_refused_unpause_is_tried_again_and_checked_against_airflow(self):
-        result = self.unpause([{"dag_id": "foundation_source_sweep", "is_paused": "False"},
+        result = self.unpause([{"dag_id": "foundation_rt_molit_real_transaction_collect", "is_paused": "False"},
                                {"dag_id": "foundation_data_quality", "is_paused": "False"}], refusals=2)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("attempt 1 failed", result.stdout)
@@ -221,11 +221,11 @@ class TheUnpause(Fakes):
         self.assertFalse((self.run_dir / "unpause-failed").exists())
 
     def test_a_dag_airflow_still_lists_paused_is_named_and_fails_the_call(self):
-        result = self.unpause([{"dag_id": "foundation_source_sweep", "is_paused": "True"},
+        result = self.unpause([{"dag_id": "foundation_rt_molit_real_transaction_collect", "is_paused": "True"},
                                {"dag_id": "foundation_data_quality", "is_paused": "False"}], refusals=0)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("STILL PAUSED", result.stdout)
-        self.assertEqual((self.run_dir / "unpause-failed").read_text().split(), ["foundation_source_sweep"])
+        self.assertEqual((self.run_dir / "unpause-failed").read_text().split(), ["foundation_rt_molit_real_transaction_collect"])
 
 
 if __name__ == "__main__":

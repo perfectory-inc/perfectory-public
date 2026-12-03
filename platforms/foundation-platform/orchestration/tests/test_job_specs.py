@@ -225,8 +225,8 @@ class TheHostScope(unittest.TestCase):
         self.assertTrue(view["gold_panel_rebuild"]["host_scope_off"])
         self.assertIn("host_scope collection", view["gold_panel_rebuild"]["disabled_reason"])
         self.assertNotIn("enabled_since", view["gold_panel_rebuild"])
-        self.assertTrue(view["source_sweep"]["enabled"])
-        self.assertNotIn("host_scope_off", view["source_sweep"])
+        self.assertTrue(view["bronze_ledger_export"]["enabled"])
+        self.assertNotIn("host_scope_off", view["bronze_ledger_export"])
         # The reconciler stays, its list as written, and the copy is still a valid job list: the
         # reconciler reads its job nodes from it (2026-11-27 06:30Z: an emptied list failed every tick).
         self.assertEqual(view["asset_reconcile"]["reconciles"],

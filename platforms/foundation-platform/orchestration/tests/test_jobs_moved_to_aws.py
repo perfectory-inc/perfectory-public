@@ -28,7 +28,8 @@ def jobs(**enabled):
 
 # Off on the host in this release, then AWS-only once a release that lists it off is live: the HUB titles load
 # (root ADR-0635 §2, W101d), its AWS lane paused until S.
-OFF_THIS_RELEASE = {"silver_refresh_building_register_titles"}
+# The ILIS address source's collector, a handoff off on the host this release (W123g, coordinator 2026-12-03 D1).
+OFF_THIS_RELEASE = {"silver_refresh_building_register_titles", "industrial_complex_address_source_collect"}
 
 
 class OnAws(unittest.TestCase):
@@ -73,6 +74,8 @@ class OnAws(unittest.TestCase):
                                  "vworld_parcel_edition",
                                  # The data.go.kr file collectors, off with no wait (owner 2026-12-02).
                                  "data_go_kr_file_data_collect", "registered_factory_collect",
+                                 # The host sweep's V-World and HUB parts, AWS-only (W123g, coordinator 2026-12-03 D1).
+                                 "vworld_dataset_sweep", "building_hub_bulk_sweep",
                                  *OFF_THIS_RELEASE})
         # Each is AWS-only now (`aws_jobs`, root ADR-0623 note 2026-12-02): no host unit, so a rollback is a revert. A job
         # switched off in this release stays listed off until a release that lists it off is live (the activation

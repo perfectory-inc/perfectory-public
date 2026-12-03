@@ -8,7 +8,9 @@
 //!
 //! - `collect-building-hub-bulk`, the lane's run at its beat: the plan (the job's endpoints, after
 //!   it checked every provider item is covered). It writes no object; its outcome's summary lists the
-//!   plan's files, which the step adds as the lane's dynamic partitions (aws/definitions.py).
+//!   plan's files, which the step adds as the lane's dynamic partitions (aws/definitions.py). Until
+//!   the ledger holds the host's rows of the plan's sources it says it waits for their import
+//!   (`ledger_pool::awaiting_import`) and lists nothing, so no file the host holds is collected again.
 //! - `collect-building-hub-files`, the run of the partitions Dagster starts once they are added:
 //!   the plan again, then the files `FOUNDATION_PLATFORM_BUILDING_HUB_BULK_FILE_IDS` names (comma
 //!   separated) into Bronze, content-addressed, a file Bronze holds skipped, then the members of the
@@ -72,6 +74,23 @@ fn output_dir() -> anyhow::Result<PathBuf> {
 pub async fn run() -> anyhow::Result<()> {
     let job = required_env_value(JOB_ENV)?;
     let (plan, _) = job_plan(&job, &output_dir()?).await?;
+    let sources = plan
+        .jobs
+        .iter()
+        .map(|planned| planned.source_slug.clone())
+        .collect::<BTreeSet<_>>();
+    if !sources.is_empty() {
+        let pool = ledger_pool::connect(&required_env_value("DATABASE_URL")?)
+            .await
+            .context("cannot connect to the Foundation database")?;
+        let waiting = ledger_pool::awaiting_import(&pool, &sources).await?;
+        pool.close().await;
+        if let Some(waiting) = waiting {
+            foundation_publisher_core::pipes::not_ready(&waiting);
+            foundation_publisher_core::pipes::outcome("waiting", None);
+            return Ok(());
+        }
+    }
     let files = plan
         .jobs
         .iter()

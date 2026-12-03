@@ -11,7 +11,7 @@
       "commits": "as_it_goes",
       "description": "Daily source sweep: re-plan the hub.go.kr list and the VWorld datasets the endpoint catalog marks source_sweep, skip files already held, land every new one in Bronze; a stopped run resumes (root ADR-0077, ADR-0168, ADR-0172).",
       "systemd_service": "foundation-source-sweep.service",
-      "systemd_timer": "foundation-source-sweep.timer",
+      "systemd_timer": null,
       "state_paths": [
         "/var/lib/foundation-platform/source-sweep",
         "/data/foundation-platform/source-sweep",
@@ -46,13 +46,12 @@
         "daily-source-sweep-to-source-building-hub-bulk",
         "daily-source-sweep-to-source-vworld-dataset"
       ],
-      "enabled": true,
-      "enabled_since": "2026-10-01T10:33:44Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
       "expected_outcome": {
         "changes_within_hours": 96,
         "basis": "it collects the daily-changing VWorld and HUB inventories (land forest, transfer history, right registration and land use zone: expected_cadence daily, 72 h) plus one daily turn; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 16 of 19 runs, longest gap 72.1 h."
-      }
+      },
+      "disabled_reason": "Off for good (W123g, coordinator 2026-12-03 D1, a handoff): its V-World and HUB parts are the AWS-only jobs vworld_dataset_sweep and building_hub_bulk_sweep, whose lanes start with this release and wait until the AWS ledger holds the host's rows of their sources (bronze_ledger_export, then the apply's import; root ADR-0616 A4). Its RAON part waits for its AWS lane, built paused, until the owner answers the backlog's cost (D2): the host's ran 9-10 of 13 files failed a day. Its downstream host loads see no new file until A4 moves them (ADR-0616 §7, D3). The entry, its unit and its scripts are deleted once a release that lists it off is live (the release activation refuses a candidate that drops an enabled job)."
     }
   ],
   "assets": [
@@ -103,6 +102,32 @@
         "inventory-vworld-dataset-files",
         "ingest-vworld-dataset-files"
       ]
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "vworld_dataset_sweep",
+      "dagster_group": "collect",
+      "description": "The V-World half of the daily source sweep on AWS (W123g, coordinator 2026-12-03 D1; root ADR-0168, ADR-0172, ADR-0606): at its beat the publisher's collect-vworld-dataset-sweep lists the endpoints whose daily_collection is source_sweep and adds the releases Bronze lacks, newest first up to the catalog's vworld_max_new_bytes_per_run, as Dagster partitions of collect/<job>/files; one run of the new partitions (collect-vworld-dataset-files) collects them content-addressed and measures the new ZIPs' members (root ADR-0623 2026-12-03 note). It waits until the AWS ledger holds the host's rows of the sources it collects (root ADR-0616 A4). The RAON selection archives are not its (root ADR-0170). Its AWS lane (config/aws-platform.contract.json collect.lanes, same id) keeps no state beyond the Bronze ledger.",
+      "pipeline_graph_edges": [
+        "daily-source-sweep-to-source-vworld-dataset"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": 96,
+        "basis": "as the host sweep it took over: it collects the daily-changing V-World inventories (land forest, transfer history, right registration and land use zone: expected_cadence daily, 72 h) plus one daily turn; the host sweep's journal 10-12..11-11 measured changed 16 of 19 runs, longest gap 72.1 h."
+      }
+    },
+    {
+      "id": "building_hub_bulk_sweep",
+      "dagster_group": "collect",
+      "description": "The HUB half of the daily source sweep on AWS (W123g, coordinator 2026-12-03 D1): at its beat the publisher's collect-building-hub-bulk plans the building_hub_bulk endpoints whose own_job it is (every one but the titles), checked against the provider's whole inventory first, and the step adds the plan's new files as Dagster partitions of collect/<job>/files; one run of the new partitions (collect-building-hub-files) puts each file Bronze does not hold, content-addressed, then measures the members of the new ZIPs (root ADR-0623 2026-12-03 note). It waits until the AWS ledger holds the host's rows of the plan's sources (root ADR-0616 A4). Its AWS lane (same id) keeps no state beyond the Bronze ledger.",
+      "pipeline_graph_edges": [
+        "daily-source-sweep-to-source-building-hub-bulk"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": 1104,
+        "basis": "the HUB bulk files are released monthly (expected_cadence monthly in the endpoint catalog, 1,080 h) plus one daily turn."
+      }
     }
   ]
 }
