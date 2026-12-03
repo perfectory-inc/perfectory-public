@@ -583,6 +583,12 @@ if ! "$checker" "$test_root/release-signer-aws-images" "$test_root/ruleset.json"
   echo "FAIL workflow-policy-self-test: rejected the AWS images job as the release's second signer" >&2
   exit 1
 fi
+# W126d: the AWS image record is signed by aws-record, after both builds; the release's third and last signer.
+sed -n '/^  build:$/,$p' "$test_root/release-signer/foundation-release-build.yml"   | sed 's/^  build:$/  aws-record:/; s/^    name: Build$/    name: AWS record/' >>"$aws_images_workflow"
+if ! "$checker" "$test_root/release-signer-aws-images" "$test_root/ruleset.json" "$test_root/actions.json"   --semantic-self-test >/dev/null 2>&1; then
+  echo "FAIL workflow-policy-self-test: rejected the AWS record job as the release's third signer" >&2
+  exit 1
+fi
 release_signer_fixture release-signer-required
 sed -i 's/^    name: Build$/    name: required\/release/' "$test_root/release-signer-required/foundation-release-build.yml"
 expect_rejected release-build-required-context "$test_root/release-signer-required"

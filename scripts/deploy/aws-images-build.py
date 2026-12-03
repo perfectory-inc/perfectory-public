@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Builds, checks and publishes the AWS images of one commit (root ADR-0619 §7).
 
-Runs in foundation-release-build.yml's aws-images job, on GitHub's arm64 runner, after the release job
-of the same commit has pushed its release. AWS runs on Graviton, so:
+Runs in foundation-release-build.yml's aws-images job, on GitHub's arm64 runner, beside the release job of the same
+commit, not after it (2026-12-03: waiting on it put the arm64 build ~50 minutes behind, so a merge reached AWS 2-4
+hours later). The one thing it needs from the release, the amd64 publisher it joins, comes in last: the workflow's
+aws-record job, after both, runs `--join`. AWS runs on Graviton, so:
 
 - the publisher is built here for linux/arm64 with the release build's own build_image (same Dockerfile,
   same build arguments, its BuildKit cache under the release package's buildcache-publisher-arm64 tag),
@@ -33,18 +35,25 @@ of the same commit has pushed its release. AWS runs on Graviton, so:
 `--check-only` (a pull request, foundation-ci's aws-images job): the same arm64 builds, from the release package's
 BuildKit cache read and never written, and the same checks with the same flags; nothing is pushed, joined, signed or
 recorded, and a Dagster image already in the package is not checked again. 2026-12-02: release 092c53bf's maintenance
-check failed on main, where these checks ran alone, and stopped every release from reaching AWS. With `--base` (the pull
-request's base commit) the publisher and the runtime, whose Rust builds were 762 of the first check run's 893 seconds,
-are taken by digest from the newest release record on the base's first-parent line when the change touches none of
-their inputs (what their Dockerfile copies from its context, the Dockerfile, the context's .dockerignore and the
-release build's definitions): the code location is built on that publisher and checked; the runtime is main's, checked
-when main built it.
+check failed on main, where these checks ran alone, and stopped every release from reaching AWS.
 
-Every manifest is pushed by digest into the release package (public, so ECS pulls it anonymously) and
-read back; subjects.sha256 names the three digests and the record the job then attests. After the
+`--base` takes an image whose inputs did not change from the newest release record on the base's first-parent line:
+its inputs are what its Dockerfile copies from its context, the Dockerfile, the context's .dockerignore and the build's
+definitions (image_inputs), compared with that release's commit. The code location carries the arm64 publisher, so it
+is taken only with it; built on a taken publisher, it is built on that one. On main the base is the newest whole
+release (the workflow's scope job), its record is taken only once `gh attestation verify` shows main's release
+workflow signed it, and a taken entry keeps the commit it was signed for (as the Dagster image does), which the apply
+verifies it against. On a pull request the base is its base commit: the publisher and the runtime, whose Rust builds
+were 762 of the first check run's 893 seconds, are then main's, checked when main built them.
+
+Every manifest is pushed by digest into the release package (public, so ECS pulls it anonymously) and read back, and
+<out>/built.json names what this run built or took, but not the joined publisher. `--join` (the aws-record job, after
+the release job) joins the release's amd64 publisher with this commit's arm64 one, unless the publisher was taken, and
+writes the record and subjects.sha256, which names every image this commit signs and the record. After the
 attestation, `--publish-record` puts the record up as <commit>-aws-images (config/aws-platform.contract.json
 images.record_tag): the one input an apply reads (scripts/deploy/aws-release-images.py, root ADR-0616 §2-4).
 
+    <out>/built.json         one line: the images this run built or took, the arm64 publisher to join, the timings
     <out>/subjects.sha256    sha256 and name of each image and of aws-images.json, for actions/attest-build-provenance
     <out>/aws-images.json    foundation-platform.aws_images.v1: each image's tag, digest and platforms
 """
@@ -87,6 +96,7 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 OFFLINE = ("--network", "none", "--hostname", "localhost")
 SCHEMA = "foundation-platform.aws_images.v1"
 RECORD = "aws-images.json"
+BUILT = "built.json"
 AWS_CONTRACT = PLATFORM_TREE / "config" / "aws-platform.contract.json"
 
 
@@ -150,10 +160,11 @@ def publish_record(out: Path, repository: str) -> int:
     return 0
 
 
-# What else makes the publisher and the runtime what they are, besides what their Dockerfile copies: the release build
-# (build_image) and its arguments (the admission's image builds), and the pinned versions they read.
+# What else makes an image what it is, besides what its Dockerfile copies: the release build (build_image) and its
+# arguments (the admission's image builds), the pinned versions they read, and this script (the platform, the build
+# contexts and the checks).
 BUILD_DEFINITIONS = ("scripts/deploy/foundation-release-build.py", "scripts/deploy/foundation-release-admission.py",
-                     "tools/technology-versions.contract.json")
+                     "tools/technology-versions.contract.json", "scripts/deploy/aws-images-build.py")
 
 
 def dockerfile_inputs(dockerfile: str, context: str) -> list[str]:
@@ -190,8 +201,19 @@ def changed_since(base: str | None) -> set[str] | None:
     return change_scope.git_changed_paths(ROOT, base, "HEAD")
 
 
-def newest_record(base: str, work: Path) -> dict | None:
-    """The newest release record on `base`'s first-parent line (as aws-stack.py newest finds it), or None."""
+def image_inputs(publisher: tuple, runtime: tuple) -> dict[str, list[str]]:
+    """Each image of the record a run may take from an earlier release -> the repository paths and globs it is built
+    from. The code location also carries the extension files the contract pins (fetch_extensions)."""
+    return {"publisher": dockerfile_inputs(publisher[1], publisher[2]),
+            "runtime": dockerfile_inputs(runtime[1], runtime[2]),
+            "code-location": [*dockerfile_inputs(CODE_LOCATION_DOCKERFILE, "."),
+                              EXTENSIONS_CONTRACT.relative_to(ROOT).as_posix()],
+            "maintenance": dockerfile_inputs(MAINTENANCE_DOCKERFILE, ".")}
+
+
+def newest_record(base: str, work: Path, verified: bool) -> dict | None:
+    """The newest release record on `base`'s first-parent line (as aws-stack.py newest finds it), or None. `verified`:
+    only once `gh attestation verify` shows main's release workflow signed it for its commit, or the run stops."""
     spec = importlib.util.spec_from_file_location("aws_release_images", ROOT / "scripts/deploy/aws-release-images.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -202,27 +224,41 @@ def newest_record(base: str, work: Path) -> dict | None:
         return None
     for commit in commits:
         try:
-            return json.loads(module.read_record(images, commit, work / "records").read_text(encoding="utf-8"))
+            path = module.read_record(images, commit, work / "records")
         except urllib.error.HTTPError as error:
             if error.code != 404:
                 raise
+            continue
+        if verified:
+            module.verify(images, commit, str(path))
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if record.get("schema_version") != SCHEMA or record.get("source_commit") != commit:
+            raise SystemExit(f"FAIL aws-images: the record of {commit} is not a {SCHEMA} record of that commit")
+        return record
     return None
 
 
-def reusable(base: str | None, publisher: tuple, runtime: tuple, work: Path) -> dict[str, str]:
-    """name -> the arm64 digest of main's newest release that a check run uses instead of building it: the publisher and
-    the runtime, when the change touches none of their inputs."""
-    changed = changed_since(base)
-    if changed is None:
+def reusable(base: str | None, inputs: dict[str, list[str]], work: Path, verified: bool = False) -> dict[str, dict]:
+    """name -> the entry of the newest release record on `base`'s line, for each image whose inputs nothing touched
+    since that release; each entry keeps the commit it was signed for. The code location is taken only with the
+    publisher it carries."""
+    if not base:
         return {}
-    untouched = [name for name, entry in (("publisher", publisher), ("runtime", runtime))
-                 if not touches(changed, dockerfile_inputs(entry[1], entry[2]))]
-    record = newest_record(base, work) if untouched else None
+    record = newest_record(base, work, verified)
     if record is None:
         return {}
-    print(f"aws-images: the change touches no input of {', '.join(untouched)}; taking them from release "
-          f"{record['source_commit'][:12]}", flush=True)
-    return {name: record["images"][name][TARGET] for name in untouched}
+    changed = changed_since(record["source_commit"])
+    if changed is None:
+        return {}
+    untouched = {name for name, paths in inputs.items() if name in record["images"] and not touches(changed, paths)}
+    if "publisher" not in untouched:
+        untouched.discard("code-location")
+    if untouched:
+        print(f"aws-images: nothing touched {', '.join(sorted(untouched))} since release "
+              f"{record['source_commit'][:12]}; taking them from it", flush=True)
+    return {name: {**record["images"][name], "source_commit": record["images"][name].get("source_commit",
+                                                                                         record["source_commit"])}
+            for name in sorted(untouched)}
 
 
 def release_build():
@@ -407,31 +443,63 @@ def index_digest(reference: str) -> str:
     return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
+def join(out: Path, repository: str, release_publisher: str | None) -> int:
+    """The record of what the aws-images job built (<out>/built.json): the release's amd64 publisher joined with this
+    commit's arm64 one into <commit>-aws-publisher (unless the publisher was taken from an earlier release), and
+    subjects.sha256 over every image this commit signs and the record."""
+    built = json.loads((out / BUILT).read_text(encoding="utf-8"))
+    commit = run("git", "rev-parse", "HEAD", capture=True).strip()
+    if built.get("schema_version") != SCHEMA or built.get("source_commit") != commit:
+        raise SystemExit(f"FAIL aws-images: {out / BUILT} is not what the aws-images job built for {commit}")
+    publisher = built["publisher"]
+    if "tag" not in publisher:
+        if not DIGEST.fullmatch(release_publisher or "") or not DIGEST.fullmatch(publisher.get(TARGET, "")):
+            raise SystemExit("FAIL aws-images: joining the publisher takes the release's amd64 and the arm64 digest")
+        joined = f"{repository}:{commit}-aws-publisher"
+        run("docker", "buildx", "imagetools", "create", "--tag", joined,
+            f"{repository}@{release_publisher}", f"{repository}@{publisher[TARGET]}")
+        publisher = {"tag": joined, "digest": index_digest(joined), "platforms": ["linux/amd64", TARGET],
+                     "linux/amd64": release_publisher, TARGET: publisher[TARGET]}
+    record = {"schema_version": SCHEMA, "source_commit": commit, "images": {"publisher": publisher, **built["images"]},
+              "measured": built["measured"]}
+    (out / RECORD).write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    # The images and the record that names them, under one attestation: an apply verifies the record, then each digest
+    # in it against the commit it names (this one, or the earlier release a taken image was signed for).
+    (out / "subjects.sha256").write_text("".join(
+        f"{image['digest'].split(':')[1]}  {image['tag']}\n" for image in record["images"].values()
+        if image.get("source_commit", commit) == commit)
+        + f"{hashlib.sha256((out / RECORD).read_bytes()).hexdigest()}  {RECORD}\n", encoding="utf-8")
+    print(json.dumps({name: image["digest"] for name, image in record["images"].items()}, sort_keys=True))
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--repository", required=True, help="ghcr.io/<owner>/<release package>")
+    parser.add_argument("--join", action="store_true",
+                        help="join the release's amd64 publisher with <out>/built.json's arm64 one and write the record")
     parser.add_argument("--release-publisher",
-                        help="the release's linux/amd64 publisher manifest digest (the release job's output)")
+                        help="with --join: the release's linux/amd64 publisher manifest digest (the release job's output)")
     parser.add_argument("--publish-record", action="store_true",
                         help="publish <out>/aws-images.json as the commit's record, once the job has attested it")
     parser.add_argument("--check-only", action="store_true",
                         help="build and check the arm64 images from the cache read-only; push, join and sign nothing")
     parser.add_argument("--cache-read-only", action="store_true",
                         help="read main's attested build cache and write none (any ref but main, NV-8)")
-    parser.add_argument("--base", help="with --check-only: the pull request's base commit; images whose inputs the "
-                        "change does not touch are main's newest release's")
+    parser.add_argument("--base", help="the newest whole release (main) or the pull request's base commit; images "
+                        "whose inputs nothing touched since the newest release on its line are that release's")
     arguments = parser.parse_args()
     if arguments.repository != images_contract()["repository"]:
         raise SystemExit(f"FAIL aws-images: {arguments.repository} is not the contract's images.repository")
     if arguments.publish_record:
         return publish_record(arguments.out, arguments.repository)
+    if arguments.join:
+        return join(arguments.out, arguments.repository, arguments.release_publisher)
     if platform.machine().lower() not in ("aarch64", "arm64"):
         raise SystemExit("FAIL aws-images: build on the arm64 runner; the publisher is never emulated")
     check_only = arguments.check_only
     cache_read_only = check_only or arguments.cache_read_only
-    if not check_only and not DIGEST.fullmatch(arguments.release_publisher or ""):
-        raise SystemExit("FAIL aws-images: --release-publisher is not a sha256 digest")
     if not re.fullmatch(r"ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+", arguments.repository):
         raise SystemExit(f"FAIL aws-images: {arguments.repository} is not ghcr.io/<owner>/<package>")
     out = arguments.out
@@ -453,25 +521,27 @@ def main() -> int:
         extensions.mkdir()
         fetch_extensions(extensions)
         images, measured = {}, {}
-        reused = reusable(arguments.base, publisher, runtime, work) if check_only else {}
+        reused = reusable(arguments.base, image_inputs(publisher, runtime), work, verified=not check_only)
         if "publisher" in reused:
-            publisher_context = f"docker-image://{repository}@{reused['publisher']}"
+            publisher_context = f"docker-image://{repository}@{reused['publisher'][TARGET]}"
         else:
             _, dockerfile, context, args = publisher
             images["publisher-arm64"], measured["publisher-arm64"] = build.build_image(
                 release, "publisher-arm64", dockerfile, context, args, work, blobs, repository, cache_read_only,
                 platform=TARGET, cache_subjects=out / "buildcache.sha256")
             publisher_context = f"oci-layout://{work / 'publisher-arm64.oci'}@{images['publisher-arm64']['oci_manifest']}"
-        images["code-location-arm64"], measured["code-location-arm64"] = build.build_image(
-            release, "code-location-arm64", CODE_LOCATION_DOCKERFILE, ".", {}, work, blobs, platform=TARGET,
-            contexts={"foundation-outbox-publisher:local": publisher_context,
-                      "foundation-engine-extensions:local": str(extensions)})
+        if "code-location" not in reused:
+            images["code-location-arm64"], measured["code-location-arm64"] = build.build_image(
+                release, "code-location-arm64", CODE_LOCATION_DOCKERFILE, ".", {}, work, blobs, platform=TARGET,
+                contexts={"foundation-outbox-publisher:local": publisher_context,
+                          "foundation-engine-extensions:local": str(extensions)})
         # Its own BuildKit cache in the release package: the Iceberg jars' layers are keyed by their checksums, so a
         # release that built them once takes them from there, not from Maven Central (which refused the runners on
         # 2026-11-19, scripts/ci/spark-packages.sh).
-        images["maintenance-arm64"], measured["maintenance-arm64"] = build.build_image(
-            release, "maintenance-arm64", MAINTENANCE_DOCKERFILE, ".", {}, work, blobs, repository, cache_read_only,
-            platform=TARGET, cache_subjects=out / "buildcache.sha256")
+        if "maintenance" not in reused:
+            images["maintenance-arm64"], measured["maintenance-arm64"] = build.build_image(
+                release, "maintenance-arm64", MAINTENANCE_DOCKERFILE, ".", {}, work, blobs, repository, cache_read_only,
+                platform=TARGET, cache_subjects=out / "buildcache.sha256")
         if "runtime" not in reused:
             _, dockerfile, context, args = runtime
             images["runtime-arm64"], measured["runtime-arm64"] = build.build_image(
@@ -496,14 +566,16 @@ def main() -> int:
         for name, entry in measured.items():
             print(f"aws-images {name}: {entry['seconds']}s peak_memory={entry['peak_memory_bytes']} "
                   f"blob_bytes={entry['blob_bytes']}", flush=True)
-        loads_offline(work / "code-location-arm64.oci.tar", images["code-location-arm64"]["config"])
-        maintenance_loads(work / "maintenance-arm64.oci.tar", images["maintenance-arm64"]["config"])
-        if "runtime" not in reused:
+        if "code-location-arm64" in images:
+            loads_offline(work / "code-location-arm64.oci.tar", images["code-location-arm64"]["config"])
+        if "maintenance-arm64" in images:
+            maintenance_loads(work / "maintenance-arm64.oci.tar", images["maintenance-arm64"]["config"])
+        if "runtime-arm64" in images:
             migrator_starts(work / "runtime-arm64.oci.tar", images["runtime-arm64"]["config"])
         if dagster_built:
             dagster_loads(work / "dagster-arm64.oci.tar", images["dagster-arm64"]["config"])
     if check_only:
-        print(f"aws-images: built and checked {', '.join(sorted(images))}; "
+        print(f"aws-images: built and checked {', '.join(sorted(images)) or 'nothing'}; "
               f"taken from main's release: {', '.join(sorted(reused)) or 'none'}; nothing pushed", flush=True)
         return 0
     # One OCI layout over the kept blobs, each manifest named, as the release's own (release-push.sh).
@@ -513,48 +585,31 @@ def main() -> int:
                        "size": (blobs / image["oci_manifest"].split(":")[1]).stat().st_size,
                        "annotations": {"org.opencontainers.image.ref.name": name}} for name, image in images.items()]}) + "\n",
         encoding="utf-8")
-    tags = {name: f"{repository}:{commit}-aws-{name}" for name in images}
     for name, image in images.items():
-        push(out, name, image["oci_manifest"], tags[name])
-    # The publisher both platforms run: the release's amd64 manifest (the same repository) and this arm64 one.
-    joined = f"{repository}:{commit}-aws-publisher"
-    run("docker", "buildx", "imagetools", "create", "--tag", joined,
-        f"{repository}@{arguments.release_publisher}", f"{repository}@{images['publisher-arm64']['oci_manifest']}")
-    code_location = f"{repository}:{commit}-aws-code-location"
-    run("docker", "buildx", "imagetools", "create", "--tag", code_location,
-        f"{repository}@{images['code-location-arm64']['oci_manifest']}")
-    maintenance = f"{repository}:{commit}-aws-maintenance"
-    run("docker", "buildx", "imagetools", "create", "--tag", maintenance,
-        f"{repository}@{images['maintenance-arm64']['oci_manifest']}")
+        push(out, name, image["oci_manifest"], f"{repository}:{commit}-aws-{name}")
+    entries = {name: entry for name, entry in reused.items() if name != "publisher"}
+    for name in ("code-location", "maintenance", "runtime"):
+        if name not in reused:
+            tag = f"{repository}:{commit}-aws-{name}"
+            run("docker", "buildx", "imagetools", "create", "--tag", tag,
+                f"{repository}@{images[f'{name}-arm64']['oci_manifest']}")
+            entries[name] = {"tag": tag, "digest": index_digest(tag), "platforms": [TARGET],
+                             TARGET: images[f"{name}-arm64"]["oci_manifest"]}
     mirror_images(repository)
     if dagster_built:
         run("docker", "buildx", "imagetools", "create", "--tag", dagster_reference,
             f"{repository}@{images['dagster-arm64']['oci_manifest']}")
         dagster_found, dagster_commit = index_digest(dagster_reference), commit
-    runtime_tag = f"{repository}:{commit}-aws-runtime"
-    run("docker", "buildx", "imagetools", "create", "--tag", runtime_tag,
-        f"{repository}@{images['runtime-arm64']['oci_manifest']}")
-    record = {"schema_version": SCHEMA, "source_commit": commit, "images": {
-        "publisher": {"tag": joined, "digest": index_digest(joined), "platforms": ["linux/amd64", TARGET],
-                      "linux/amd64": arguments.release_publisher, TARGET: images["publisher-arm64"]["oci_manifest"]},
-        "code-location": {"tag": code_location, "digest": index_digest(code_location), "platforms": [TARGET],
-                          TARGET: images["code-location-arm64"]["oci_manifest"]},
-        "maintenance": {"tag": maintenance, "digest": index_digest(maintenance), "platforms": [TARGET],
-                        TARGET: images["maintenance-arm64"]["oci_manifest"]},
-        "runtime": {"tag": runtime_tag, "digest": index_digest(runtime_tag), "platforms": [TARGET],
-                    TARGET: images["runtime-arm64"]["oci_manifest"]},
-        # The digest read once; its signature is its source commit's (this one when this run built it).
-        "dagster": {"tag": dagster_reference, "digest": dagster_found, "platforms": [TARGET],
-                    "source_commit": dagster_commit}},
-        "measured": measured}
-    (out / RECORD).write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    # The images and the record that names them, under one attestation: an apply verifies the record, then
-    # each digest in it, against the same workflow, ref and commit.
-    (out / "subjects.sha256").write_text("".join(
-        f"{image['digest'].split(':')[1]}  {image['tag']}\n" for image in record["images"].values()
-        if image.get("source_commit", commit) == commit)
-        + f"{hashlib.sha256((out / RECORD).read_bytes()).hexdigest()}  {RECORD}\n", encoding="utf-8")
-    print(json.dumps({name: image["digest"] for name, image in record["images"].items()}, sort_keys=True))
+    # The digest read once; its signature is its source commit's (this one when this run built it).
+    entries["dagster"] = {"tag": dagster_reference, "digest": dagster_found, "platforms": [TARGET],
+                          "source_commit": dagster_commit}
+    # The publisher both platforms run is joined by --join, once the release job has built the amd64 one.
+    publisher_entry = reused.get("publisher") or {TARGET: images["publisher-arm64"]["oci_manifest"]}
+    (out / BUILT).write_text(json.dumps({"schema_version": SCHEMA, "source_commit": commit, "publisher": publisher_entry,
+                                         "images": entries, "measured": measured},
+                                        sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"aws-images: built {', '.join(sorted(images)) or 'nothing'}; "
+          f"taken from release: {', '.join(sorted(reused)) or 'none'}", flush=True)
     return 0
 
 

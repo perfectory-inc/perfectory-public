@@ -81,9 +81,9 @@ RUNTIME = ("foundation-platform-runtime", "services/foundation-api/Dockerfile", 
 TREE = "platforms/foundation-platform"
 
 
-class ACheckRunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
-    """--check-only --base: the publisher and the runtime (762 of the first check run's 893 seconds) come from main's
-    newest release when the change touches none of their inputs."""
+class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
+    """--base: an image whose inputs nothing touched since the newest release on the base's line is that release's;
+    on a pull request the publisher and the runtime were 762 of the first check run's 893 seconds."""
 
     def setUp(self) -> None:
         self.module = load()
@@ -108,30 +108,129 @@ class ACheckRunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         self.assertFalse(self.module.touches({f"{TREE}/orchestration/dagster/aws/definitions.py"},
                                              self.module.dockerfile_inputs(PUBLISHER[1], PUBLISHER[2])))
 
-    def test_only_untouched_images_come_from_main_s_release(self) -> None:
+    def inputs(self) -> dict:
+        return self.module.image_inputs(PUBLISHER, RUNTIME)
+
+    def taken(self, changed: set[str], record: dict | None) -> dict:
+        with mock.patch.object(self.module, "changed_since", return_value=changed), \
+                mock.patch.object(self.module, "newest_record", return_value=record), \
+                mock.patch("sys.stdout"):
+            return self.module.reusable("b" * 40, self.inputs(), Path("."))
+
+    def test_only_untouched_images_come_from_the_newest_release(self) -> None:
+        older = "d" * 40
         record = {"source_commit": "c" * 40, "images": {
-            "publisher": {"linux/arm64": "sha256:" + "1" * 64}, "runtime": {"linux/arm64": "sha256:" + "2" * 64}}}
-        dagster_only = {f"{TREE}/orchestration/dagster/Dockerfile.maintenance"}
-        with mock.patch.object(self.module, "changed_since", return_value=dagster_only), \
-                mock.patch.object(self.module, "newest_record", return_value=record), \
+            name: {"tag": f"t:{name}", "digest": "sha256:" + str(index) * 64}
+            for index, name in enumerate(("publisher", "code-location", "maintenance", "runtime"), start=1)}}
+        record["images"]["runtime"]["source_commit"] = older
+        # The maintenance program, which the code location's copy of orchestration/ holds too: the publisher and the
+        # runtime are the release's, each under the commit it was signed for.
+        taken = self.taken({f"{TREE}/orchestration/dagster/maintenance/spark_maintenance.py"}, record)
+        self.assertEqual(sorted(taken), ["publisher", "runtime"])
+        self.assertEqual(taken["publisher"]["source_commit"], "c" * 40)
+        self.assertEqual(taken["runtime"]["source_commit"], older)
+        # A migration reaches the runtime only.
+        self.assertEqual(sorted(self.taken({f"{TREE}/migrations/1_a.sql"}, record)),
+                         ["code-location", "maintenance", "publisher"])
+        # A crate reaches the publisher, so the code location that carries it is built again too.
+        self.assertEqual(sorted(self.taken({f"{TREE}/crates/x/src/lib.rs"}, record)), ["maintenance"])
+        # The extension files the code location carries, and this script, which builds every image.
+        self.assertNotIn("code-location", self.taken(
+            {f"{TREE}/infra/lakehouse/contracts/duckdb-extensions.contract.json"}, record))
+        self.assertEqual(self.taken({"scripts/deploy/aws-images-build.py"}, record), {})
+
+    def test_with_no_base_record_or_answer_from_git_every_image_is_built(self) -> None:
+        self.assertEqual(self.module.reusable(None, self.inputs(), Path(".")), {})
+        self.assertEqual(self.taken(set(), None), {})
+        record = {"source_commit": "c" * 40, "images": {"publisher": {"tag": "t", "digest": "sha256:" + "1" * 64}}}
+        self.assertEqual(self.taken(None, record), {})
+
+    def test_the_change_is_counted_from_the_release_taken_not_from_the_base(self) -> None:
+        record = {"source_commit": "c" * 40, "images": {"publisher": {"tag": "t", "digest": "sha256:" + "1" * 64}}}
+        with mock.patch.object(self.module, "changed_since", return_value=set()) as changed, \
+                mock.patch.object(self.module, "newest_record", return_value=record) as newest, \
                 mock.patch("sys.stdout"):
-            self.assertEqual(self.module.reusable("b" * 40, PUBLISHER, RUNTIME, Path(".")),
-                             {"publisher": "sha256:" + "1" * 64, "runtime": "sha256:" + "2" * 64})
-        with mock.patch.object(self.module, "changed_since", return_value={f"{TREE}/migrations/1_a.sql"}), \
-                mock.patch.object(self.module, "newest_record", return_value=record), \
-                mock.patch("sys.stdout"):
-            self.assertEqual(self.module.reusable("b" * 40, PUBLISHER, RUNTIME, Path(".")),
-                             {"publisher": "sha256:" + "1" * 64})
-        # No base (a run by hand) or no answer from git: every image is built.
-        self.assertEqual(self.module.reusable(None, PUBLISHER, RUNTIME, Path(".")), {})
-        with mock.patch.object(self.module, "changed_since", return_value=dagster_only), \
-                mock.patch.object(self.module, "newest_record", return_value=None):
-            self.assertEqual(self.module.reusable("b" * 40, PUBLISHER, RUNTIME, Path(".")), {})
+            self.module.reusable("b" * 40, self.inputs(), Path("."), verified=True)
+        changed.assert_called_once_with("c" * 40)
+        newest.assert_called_once_with("b" * 40, Path("."), True)
 
     def test_the_workflow_passes_the_pull_request_s_base(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "foundation-ci.yml").read_text(encoding="utf-8")
         self.assertIn("BASE: ${{ github.event.pull_request.base.sha }}", workflow)
         self.assertIn('aws-images-build.py --check-only --base "$BASE"', workflow)
+
+    def test_the_release_s_arm64_build_does_not_wait_for_the_release(self) -> None:
+        """2026-12-03: aws-images needed the release job and started ~50 minutes after it; only the join waits."""
+        workflow = (ROOT / ".github" / "workflows" / "foundation-release-build.yml").read_text(encoding="utf-8")
+        self.assertIn("  aws-images:\n    needs: [scope]\n", workflow)
+        self.assertIn("  aws-record:\n    needs: [scope, build, aws-images]\n", workflow)
+        self.assertIn("aws-images-build.py --join", workflow)
+
+
+class TheRecordJoinsWhatTheArm64BuildPushed(unittest.TestCase):
+    """--join (aws-record): the release's amd64 publisher joined with the arm64 one, the record, its subjects."""
+
+    COMMIT = "a" * 40
+
+    def setUp(self) -> None:
+        self.module = load()
+        self.calls = []
+
+    def join(self, built: dict, release_publisher: str | None) -> tuple[dict, list[str]]:
+        import json
+        import tempfile
+
+        def run(*args, capture=False):
+            self.calls.append(args)
+            return self.COMMIT + "\n" if args[:2] == ("git", "rev-parse") else ""
+
+        with tempfile.TemporaryDirectory() as temporary:
+            out = Path(temporary)
+            (out / "built.json").write_text(json.dumps(built), encoding="utf-8")
+            with mock.patch.object(self.module, "run", side_effect=run), \
+                    mock.patch.object(self.module, "index_digest", return_value="sha256:" + "9" * 64), \
+                    mock.patch("sys.stdout"):
+                self.module.join(out, "ghcr.io/o/p", release_publisher)
+            record = json.loads((out / "aws-images.json").read_text(encoding="utf-8"))
+            subjects = (out / "subjects.sha256").read_text(encoding="utf-8").splitlines()
+        return record, subjects
+
+    def built(self, publisher: dict) -> dict:
+        older = "d" * 40
+        return {"schema_version": self.module.SCHEMA, "source_commit": self.COMMIT, "publisher": publisher,
+                "measured": {},
+                "images": {"code-location": {"tag": "c", "digest": "sha256:" + "2" * 64},
+                           "maintenance": {"tag": "m", "digest": "sha256:" + "3" * 64, "source_commit": older},
+                           "dagster": {"tag": "g", "digest": "sha256:" + "4" * 64, "source_commit": older}}}
+
+    def test_a_built_publisher_is_joined_with_the_release_s_and_every_image_this_commit_signs_is_a_subject(self) -> None:
+        arm64, amd64 = "sha256:" + "5" * 64, "sha256:" + "6" * 64
+        record, subjects = self.join(self.built({"linux/arm64": arm64}), amd64)
+        create = [call for call in self.calls if call[:3] == ("docker", "buildx", "imagetools")]
+        self.assertEqual(create, [("docker", "buildx", "imagetools", "create", "--tag",
+                                   f"ghcr.io/o/p:{self.COMMIT}-aws-publisher", f"ghcr.io/o/p@{amd64}",
+                                   f"ghcr.io/o/p@{arm64}")])
+        self.assertEqual(record["images"]["publisher"]["linux/amd64"], amd64)
+        self.assertEqual(record["images"]["publisher"]["linux/arm64"], arm64)
+        self.assertEqual(sorted(record["images"]), ["code-location", "dagster", "maintenance", "publisher"])
+        names = [line.split("  ", 1)[1] for line in subjects]
+        self.assertEqual(names, [f"ghcr.io/o/p:{self.COMMIT}-aws-publisher", "c", "aws-images.json"])
+
+    def test_a_publisher_taken_from_an_earlier_release_is_not_joined_or_signed_again(self) -> None:
+        taken = {"tag": "p", "digest": "sha256:" + "7" * 64, "source_commit": "d" * 40}
+        record, subjects = self.join(self.built(taken), None)
+        self.assertFalse([call for call in self.calls if call[:3] == ("docker", "buildx", "imagetools")])
+        self.assertEqual(record["images"]["publisher"], taken)
+        self.assertEqual([line.split("  ", 1)[1] for line in subjects], ["c", "aws-images.json"])
+
+    def test_a_built_publisher_without_the_release_s_digest_stops(self) -> None:
+        with self.assertRaises(SystemExit):
+            self.join(self.built({"linux/arm64": "sha256:" + "5" * 64}), None)
+
+    def test_what_another_commit_built_stops(self) -> None:
+        built = {**self.built({"linux/arm64": "sha256:" + "5" * 64}), "source_commit": "e" * 40}
+        with self.assertRaises(SystemExit):
+            self.join(built, "sha256:" + "6" * 64)
 
 
 if __name__ == "__main__":
