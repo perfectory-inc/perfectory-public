@@ -651,5 +651,57 @@ fn previous_row_count_in(
         .transpose()
 }
 
+/// Whether the table at `head` holds a table of `snapshot_date` with the staged
+/// `legal_dong_snapshot`'s rows: the same code list collected twice on one day (two copies of the
+/// page differ only in the time it was made). Its object is recorded with no rows: appended, every
+/// reader of the newest day would read the list twice (incident: the 2026-12-03 rebuild from Bronze
+/// held two equal tables on 2026-10-28, and the legal-dong pairing refused them).
+///
+/// # Errors
+/// `DuckDB` cannot read the table at `head`.
+pub fn same_day_table_held(
+    stage: &DuckDbParquetStage,
+    contract: &LakehouseTableContract,
+    head: Option<i64>,
+    snapshot_date: NaiveDate,
+) -> anyhow::Result<bool> {
+    let Some(head) = head else {
+        return Ok(false);
+    };
+    let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name, head)?;
+    let source = with_contract_columns(stage.connection(), contract, &pinned)?;
+    same_day_table_in(stage, contract, &source, snapshot_date)
+}
+
+/// [`same_day_table_held`] over `source`, a relation of the table's columns: a held table of the
+/// day with as many rows and the same digest of their content (every column but the load's own).
+fn same_day_table_in(
+    stage: &DuckDbParquetStage,
+    contract: &LakehouseTableContract,
+    source: &str,
+    snapshot_date: NaiveDate,
+) -> anyhow::Result<bool> {
+    let content = column_names(contract)
+        .into_iter()
+        .filter(|name| !["snapshot_date", "source_record_id", "ingested_at_utc"].contains(name))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let digest = format!("count(*) AS n, sum(hash({content})) AS digest");
+    let found: i64 = stage
+        .connection()
+        .query_row(
+            &format!(
+                "WITH held AS (SELECT {digest} FROM {source} WHERE snapshot_date = DATE '{date}' \
+                 GROUP BY source_record_id), staged AS (SELECT {digest} FROM legal_dong_snapshot) \
+                 SELECT count(*) FROM held JOIN staged USING (n, digest)",
+                date = snapshot_date.format("%Y-%m-%d"),
+            ),
+            [],
+            |row| row.get(0),
+        )
+        .context("DuckDB failed to compare the staged table with the day's held tables")?;
+    Ok(found > 0)
+}
+
 #[cfg(test)]
 mod tests;
