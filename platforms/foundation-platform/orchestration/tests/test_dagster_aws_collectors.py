@@ -552,5 +552,177 @@ class UnderPipes(unittest.TestCase):
         self.assertIn(f"collect/{self.JOB}", self.materializations(result))
 
 
+
+# A fake files command under Dagster Pipes: the step names no check (no extras), and it reports one materialization
+# whose summary has each file of FILE_IDS, as building_hub_bulk_collect::run_files does through pipes::outcome.
+FILES_PUBLISHER = r"""
+import base64, json, os, sys, zlib
+
+
+def param(name):
+    return json.loads(zlib.decompress(base64.b64decode(os.environ[name])))
+
+
+context = param("DAGSTER_PIPES_CONTEXT")
+context = json.loads(open(context["path"], encoding="utf-8").read()) if "path" in context else context["data"]
+assert not context["extras"], context["extras"]
+files = os.environ[os.environ["FAKE_PREFIX"] + "_FILE_IDS"].split(",")
+summary = {"files": {file: {"status": "succeeded", "checksum_sha256": "sha-" + file} for file in files},
+           "measured": {"failed": 0}}
+
+
+def message(method, params):
+    return json.dumps({"__dagster_pipes_version": "0.1", "method": method, "params": params})
+
+
+entries = {"outcome": "changed", "summary": summary}
+lines = [message("opened", {"extras": {}})]
+for key in context["asset_keys"]:
+    lines.append(message("report_asset_materialization", {
+        "asset_key": key, "data_version": None,
+        "metadata": {name: {"raw_value": value, "type": "__infer__"} for name, value in entries.items()}}))
+lines.append(message("closed", {}))
+with open(param("DAGSTER_PIPES_MESSAGES")["path"], "a", encoding="utf-8") as out:
+    out.write("".join(line + "\n" for line in lines))
+print("foundation-job-outcome changed")
+"""
+
+@unittest.skipIf(dagster is None, "Dagster is not installed here")
+class FilesAreTheLanesPartitions(unittest.TestCase):
+    """Root ADR-0623, 2026-12-03 W101e note (the JobBus's lease and attempts, replaced): a lane with `files` adds its
+    plan's provider files as dynamic partitions at its beat, on_missing() starts one run of the new ones, the run
+    records each file as its partition with its Bronze object and fails for a failed file after it recorded the
+    others, and Dagster's run retries run it again."""
+
+    JOB = "building_register_titles_collect"
+
+    def definition(self, module, name):
+        return next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
+                    and definition.node_def.name == name)
+
+    def test_the_lane_s_files_are_one_asset_with_a_partition_per_file_started_once_each(self):
+        module, collect_lane = load(hosted=set())
+        platform = collect_lane.contract()
+        lane = platform["collect"]["lanes"][self.JOB]
+        files = self.definition(module, f"{self.JOB}_files")
+        key = dagster.AssetKey(["collect", self.JOB, "files"])
+        self.assertEqual(files.partitions_def, dagster.DynamicPartitionsDefinition(name=f"{self.JOB}_files"))
+        self.assertEqual(files.backfill_policy, dagster.BackfillPolicy.single_run())
+        self.assertEqual(files.specs_by_key[key].automation_condition.get_label(), "on_missing")
+        self.assertEqual({dep.asset_key for dep in files.specs_by_key[key].deps}, {dagster.AssetKey(["collect", self.JOB])})
+        repository = module.defs.get_repository_def()
+        sensor = next(sensor for sensor in repository.sensor_defs if sensor.name == f"{self.JOB}_files_automation")
+        self.assertEqual(sensor.run_tags, collect_lane.files_run_tags(platform, self.JOB, lane))
+        self.assertEqual(sensor.run_tags[collect_lane.MAX_RETRIES_TAG], "1")
+        self.assertEqual(sensor.run_tags[collect_lane.RETRY_ON_STEP_FAILURE_TAG], "true")
+        self.assertFalse(sensor.emit_backfills, "one run per contiguous range, with the lane's tags on the run")
+        self.assertIn(f"{self.JOB}_files_job", {job.name for job in repository.get_all_jobs()})
+
+    def plan(self, files, instance):
+        module, collect_lane = load(hosted=set())
+        report = collect_lane.Report(outcome="unchanged", summary={"job": self.JOB, "files": files})
+
+        def collect(*args, **kwargs):
+            return {"outcome": "unchanged", "state_read": None, "state_written": None, "seconds": 1.0,
+                    "report": report}
+
+        with mock.patch.object(collect_lane, "collect", collect), mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+            result = dagster.materialize([self.definition(module, self.JOB)], instance=instance, raise_on_error=False)
+        versions = {event.asset_key.to_user_string(): (event.materialization.tags or {}).get("dagster/data_version")
+                    for event in result.get_asset_materialization_events()}
+        return result, versions[f"collect/{self.JOB}"]
+
+    def test_the_plan_adds_only_new_files_and_changes_only_when_it_did(self):
+        instance = dagster.DagsterInstance.ephemeral()
+        first, first_version = self.plan(["F1", "F2"], instance)
+        self.assertTrue(first.success)
+        self.assertEqual(instance.get_dynamic_partitions(f"{self.JOB}_files"), ["F1", "F2"])
+        second, second_version = self.plan(["F2", "F1", "F3"], instance)
+        self.assertEqual(instance.get_dynamic_partitions(f"{self.JOB}_files"), ["F1", "F2", "F3"])
+        self.assertEqual(second_version, second.run_id, "a new file: a new version")
+        third, third_version = self.plan(["F1", "F2", "F3"], instance)
+        self.assertEqual(third_version, second.run_id, "no new file: the version stays")
+        self.assertNotEqual(first_version, second_version)
+
+    def test_a_run_records_each_file_and_fails_for_a_failed_one_after_the_others(self):
+        module, collect_lane = load(hosted=set())
+        instance = dagster.DagsterInstance.ephemeral()
+        instance.add_dynamic_partitions(f"{self.JOB}_files", ["F1", "F2", "F3"])
+        asked = {}
+        summary = {"files": {
+            "F1": {"status": "succeeded", "object_key": "bronze/x/F1.zip", "size_bytes": 9, "checksum_sha256": "c1"},
+            "F2": {"status": "skipped_existing", "object_key": "bronze/x/F2.zip", "size_bytes": 8,
+                   "checksum_sha256": "c2"},
+            "F3": {"status": "failed", "error": "provider 500"}}, "measured": {"failed": 0}}
+
+        def collect(*args, files=None, **kwargs):
+            asked["files"] = files
+            return {"outcome": "changed", "state_read": None, "state_written": None, "seconds": 1.0,
+                    "report": collect_lane.Report(outcome="changed", summary=summary)}
+
+        files = self.definition(module, f"{self.JOB}_files")
+        with mock.patch.object(collect_lane, "collect", collect), mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+            result = dagster.materialize([files], instance=instance, raise_on_error=False,
+                                         tags={"dagster/asset_partition_range_start": "F1",
+                                               "dagster/asset_partition_range_end": "F3"})
+        self.assertFalse(result.success)
+        self.assertEqual(asked["files"], ["F1", "F2", "F3"])
+        key = dagster.AssetKey(["collect", self.JOB, "files"])
+        status = instance.get_status_by_partition(key, ["F1", "F2", "F3"], files.partitions_def)
+        self.assertEqual({file: value.value for file, value in status.items()},
+                         {"F1": "MATERIALIZED", "F2": "MATERIALIZED", "F3": "FAILED"})
+        versions = {record.partition_key: record.asset_materialization.tags["dagster/data_version"]
+                    for record in instance.fetch_materializations(dagster.AssetRecordsFilter(asset_key=key), limit=5).records}
+        expected = module.files_version({"F1": summary["files"]["F1"], "F2": summary["files"]["F2"]}).value
+        self.assertEqual(versions, {"F1": expected, "F2": expected}, "the files that landed, at their checksums' digest")
+
+    def test_new_files_start_once_and_a_failed_one_is_not_started_again(self):
+        module, _ = load(hosted=set())
+        key = dagster.AssetKey(["collect", self.JOB, "files"])
+        instance, cursor, asked = dagster.DagsterInstance.ephemeral(), None, []
+        instance.report_runless_asset_event(dagster.AssetMaterialization(dagster.AssetKey(["collect", self.JOB])))
+        for added in (["F1", "F2"], [], ["F3"], []):
+            if added:
+                instance.add_dynamic_partitions(f"{self.JOB}_files", added)
+            result = dagster.evaluate_automation_conditions(defs=module.defs, instance=instance, cursor=cursor,
+                                                            asset_selection=dagster.AssetSelection.assets(key))
+            cursor = result.cursor
+            asked.append(sorted(result.get_requested_partitions(key)))
+        self.assertEqual(asked, [["F1", "F2"], [], ["F3"], []])
+
+    def test_under_pipes_the_files_command_s_summary_records_each_file(self):
+        import test_aws_collect_lane as plain
+
+        module, collect_lane = load(hosted=set())
+        lane = collect_lane.contract()["collect"]["lanes"][self.JOB]
+        instance = dagster.DagsterInstance.ephemeral()
+        instance.add_dynamic_partitions(f"{self.JOB}_files", ["F1", "F2"])
+        real = collect_lane.collect
+        with tempfile.TemporaryDirectory() as scratch:
+            fake = pathlib.Path(scratch) / "publisher.py"
+            fake.write_text(FILES_PUBLISHER, encoding="utf-8")
+
+            def collect(job_id, run_id, secrets, vendor, log, launch, files=None):
+                return real(job_id, run_id, plain.secrets_for(*lane["secrets"]), plain.Vendor(), log, launch,
+                            program=[sys.executable, str(fake)], store_factory=lambda credentials: plain.Store({}),
+                            files=files)
+
+            with mock.patch.object(collect_lane, "collect", collect), \
+                    mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}), \
+                    mock.patch.dict(os.environ, {"FAKE_PREFIX": lane["env_prefix"]}):
+                result = dagster.materialize([self.definition(module, f"{self.JOB}_files")], instance=instance,
+                                             raise_on_error=False,
+                                             tags={"dagster/asset_partition_range_start": "F1",
+                                                   "dagster/asset_partition_range_end": "F2"})
+        self.assertTrue(result.success)
+        key = dagster.AssetKey(["collect", self.JOB, "files"])
+        versions = {record.partition_key: record.asset_materialization.tags["dagster/data_version"]
+                    for record in instance.fetch_materializations(dagster.AssetRecordsFilter(asset_key=key), limit=5).records}
+        expected = module.files_version({file: {"checksum_sha256": "sha-" + file} for file in ("F1", "F2")}).value
+        self.assertEqual(versions, {"F1": expected, "F2": expected})
+        metadata = {record.partition_key: record.asset_materialization.metadata["checksum_sha256"].value
+                    for record in instance.fetch_materializations(dagster.AssetRecordsFilter(asset_key=key), limit=5).records}
+        self.assertEqual(metadata, {"F1": "sha-F1", "F2": "sha-F2"}, "each file's own checksum is its metadata")
+
 if __name__ == "__main__":
     unittest.main()

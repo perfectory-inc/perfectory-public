@@ -20,8 +20,6 @@ pub mod kafka_broadcaster;
 pub mod lineage;
 /// Object storage adapters used by Catalog runtime artifact publishing.
 pub mod object_storage;
-/// Production `RawWrittenSink` that records `collection.raw_written` into the Postgres outbox.
-pub mod outbox_raw_written_sink;
 /// PostgreSQL-backed durable collection JobBus.
 pub mod postgres_jobbus;
 /// Static vector tile manifest pointer publishing.
@@ -47,7 +45,6 @@ pub use object_storage::{
     EvidenceByteReader, FileObjectStorage, LoggingObjectStorage, ObjectStorageService,
     ObjectStorageStreamingService, R2ObjectStorage,
 };
-pub use outbox_raw_written_sink::OutboxRawWrittenSink;
 pub use postgres_jobbus::PostgresJobBus;
 pub use vector_tile_manifest::{
     CatalogEventBroadcaster, PgVectorTileManifestReader, RuntimeManifestReader,

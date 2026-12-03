@@ -38,11 +38,13 @@ LANE_COMMANDS = {
     "collect-vworld-parcel-edition": {f"{COLLECTION}/vworld_dataset_file_ingest.rs": {"connect", "connect_concurrent"}},
     # The same file ingest, for the 30527 files (W101e): config.max_in_flight files at a time.
     "collect-vworld-parcel-number-change": {f"{COLLECTION}/vworld_dataset_file_ingest.rs": {"connect", "connect_concurrent"}},
-    # Its ingest (config.max_in_flight jobs at a time), then its member measurement (config.concurrency objects).
     # Its pages (HTTP) and photo stores (R2) run side by side; its ledger writes go one step at a time.
     "collect-courtauction-go-kr": {f"{SERVICE}/courtauction_go_kr_collect.rs": {"connect"}},
-    "collect-building-hub-bulk": {f"{COLLECTION}/building_hub_bulk_ingest.rs": {"connect", "connect_concurrent"},
-                                  f"{COLLECTION}/building_hub_bulk_collect.rs": {"connect_concurrent"}},
+    # The HUB lane's plan reads the provider's inventory only (root ADR-0623, 2026-12-03 W101e note).
+    "collect-building-hub-bulk": {},
+    # Its files' ingest (config.max_in_flight jobs at a time), then its member measurement (config.concurrency objects).
+    "collect-building-hub-files": {f"{COLLECTION}/building_hub_bulk_ingest.rs": {"connect", "connect_concurrent"},
+                                   f"{COLLECTION}/building_hub_bulk_collect.rs": {"connect_concurrent"}},
     # A Silver refresh reads the Bronze ledger once, then loads with DuckDB (the HUB titles lane, root ADR-0635 §2).
     "run-silver-refresh": {f"{SILVER}/remote_lakehouse_job/silver_refresh.rs": {"connect"}},
 }
@@ -51,7 +53,9 @@ LANE_COMMANDS = {
 class EveryLanesPoolIsTheContracts(unittest.TestCase):
     def test_every_lane_command_is_known(self) -> None:
         lanes = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["collect"]["lanes"]
-        self.assertEqual({lane["command"] for lane in lanes.values()}, set(LANE_COMMANDS))
+        commands = {lane["command"] for lane in lanes.values()} | {lane["files"]["command"] for lane in lanes.values()
+                                                                    if "files" in lane}
+        self.assertEqual(commands, set(LANE_COMMANDS))
 
     def test_no_lane_module_makes_a_pool_of_its_own(self) -> None:
         for command, modules in LANE_COMMANDS.items():

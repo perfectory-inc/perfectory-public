@@ -226,6 +226,7 @@ enum Command {
     CollectVWorldParcelEdition,
     CollectVWorldParcelNumberChange,
     CollectBuildingHubBulk,
+    CollectBuildingHubFiles,
     LoadDataGoKrOnbidSilver,
     LoadDataGoKrFileDataSilver,
     LoadRegisteredFactorySilver,
@@ -570,6 +571,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(vworld_parcel_number_change_collect::run())
         }
         Command::CollectBuildingHubBulk => Box::pin(building_hub_bulk_collect::run()),
+        Command::CollectBuildingHubFiles => Box::pin(building_hub_bulk_collect::run_files()),
         Command::LoadDataGoKrOnbidSilver => Box::pin(onbid_silver_load::run()),
         Command::LoadDataGoKrFileDataSilver => {
             Box::pin(data_go_kr_file_data_silver_load::run())
@@ -1161,6 +1163,7 @@ where
         Some("collect-vworld-parcel-edition") => Ok(Command::CollectVWorldParcelEdition),
         Some("collect-vworld-parcel-number-change") => Ok(Command::CollectVWorldParcelNumberChange),
         Some("collect-building-hub-bulk") => Ok(Command::CollectBuildingHubBulk),
+        Some("collect-building-hub-files") => Ok(Command::CollectBuildingHubFiles),
         Some("load-data-go-kr-onbid-silver") => Ok(Command::LoadDataGoKrOnbidSilver),
         Some("load-data-go-kr-file-data-silver") => Ok(Command::LoadDataGoKrFileDataSilver),
         Some("load-registered-factory-silver") => Ok(Command::LoadRegisteredFactorySilver),

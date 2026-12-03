@@ -274,6 +274,13 @@ def run_tags(platform, job_id, lane, job_list=None):
     return tags
 
 
+def files_run_tags(platform, job_id, lane, job_list=None):
+    """The tags of a run of the lane's file partitions: the lane's, and Dagster's run retries (the lane's
+    `files.run_retries`): a retry skips the files Bronze holds (root ADR-0623, 2026-12-03 W101e note)."""
+    return {**run_tags(platform, job_id, lane, job_list),
+            MAX_RETRIES_TAG: str(lane["files"]["run_retries"]), RETRY_ON_STEP_FAILURE_TAG: "true"}
+
+
 def state_prefix(platform, job_id):
     return f"{platform['collect']['state_prefix']}{job_id}/"
 
@@ -286,6 +293,8 @@ class Report(typing.NamedTuple):
     waiting: str | None = None
     failed: str | None = None
     record: object = None
+    # The summary the command reported with its outcome (foundation_publisher_core::pipes::outcome), None without one.
+    summary: object = None
 
 
 class RunFailed(Exception):
@@ -549,14 +558,17 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
     return env
 
 
-def command(lane, program=None):
-    """The argv of the lane's command."""
+def command(lane, program=None, files=None):
+    """The argv of the lane's command, or of its files' command when `files` are given."""
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
-    return [*program, lane["command"]] if isinstance(program, (list, tuple)) else [program, lane["command"]]
+    name = lane["command"] if files is None else lane["files"]["command"]
+    return [*program, name] if isinstance(program, (list, tuple)) else [program, name]
 
 
-def collect(job_id, run_id, secrets_client, lambda_client, log, launch, program=None, store_factory=object_store):
-    """One run of lane `job_id`: {"outcome", "state_read", "state_written", "seconds", "report"}.
+def collect(job_id, run_id, secrets_client, lambda_client, log, launch, program=None, store_factory=object_store,
+            files=None):
+    """One run of lane `job_id`: {"outcome", "state_read", "state_written", "seconds", "report"}. With `files` (the
+    provider files of the run's partitions), the run of the lane's files command (`files.command`) for them.
 
     `launch(argv, env)` runs the command and returns its Report (definitions.py: through Dagster Pipes). A command
     that reported no outcome counts as `changed`, as job_specs.job_outcome reads the host's. NotReady when it asked
@@ -586,7 +598,9 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, launch, program=
             env = {**environment(lane, credentials, url, keys, work, credential_process(job_id, run_id),
                                  credential_process(job_id, run_id, "reader")),
                    ALLOWED_TABLES_ENV: ",".join(job_tables(job_id))}
-            report = launch(command(lane, program), env)
+            if files is not None:
+                env[f"{lane['env_prefix']}_FILE_IDS"] = ",".join(files)
+            report = launch(command(lane, program, files), env)
         finally:
             written = None
             if keeps_state and (digest(work / "state") != before or side == "host"):
@@ -595,13 +609,14 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, launch, program=
                 written = save(fresh, bucket, prefix, run_id, work / "state")
                 log(f"{job_id}: state saved as {written}")
         seconds = round((datetime.datetime.now(datetime.timezone.utc) - started).total_seconds(), 1)
+    name = command(lane, ["publisher"], files)[-1]
     if report.failed:
-        raise RunFailed(f"{lane['command']} failed after {seconds} s: {report.failed}", report)
+        raise RunFailed(f"{name} failed after {seconds} s: {report.failed}", report)
     if report.waiting:
         raise NotReady(report.waiting, report)
     word = report.outcome or MATERIALIZES
     if word not in (MATERIALIZES, *QUIET):
-        raise RunFailed(f"{lane['command']} reported {word} after {seconds} s", report)
+        raise RunFailed(f"{name} reported {word} after {seconds} s", report)
     return {"outcome": word, "state_read": read_key, "state_written": written, "seconds": seconds, "report": report}
 
 
