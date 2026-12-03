@@ -27,7 +27,7 @@ SELECT court_office_code, case_no, CAST(answered_round AS INTEGER) AS round_seq,
        '{snapshot_id}' AS source_snapshot_id, to_timestamp({ingested_at_epoch_seconds}) AS ingested_at_utc
 FROM ca_survey_answer;
 
-CREATE OR REPLACE TEMP TABLE ca_court_auction_survey_object AS
+CREATE OR REPLACE TEMP TABLE ca_court_auction_survey_property AS
 WITH listed AS (
   SELECT court_office_code, case_no, answered_round, line_number, unnest(l) AS item, generate_subscripts(l, 1) AS n
   FROM (SELECT *, ca_objects(json_extract(data, '$.dlt_ordTsCurstExmnRletLst')) AS l FROM ca_survey_answer)

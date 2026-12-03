@@ -86,6 +86,6 @@ customProperties:
       - "pnu"
   - property: "upstreamDatasets"
     value:
-      - "reference.legal_dong_code_change"
       - "silver.building_permit_demolition_loss"
-      - "silver.parcel_boundaries"
+      - "silver.legal_dong_code_change"
+      - "silver.parcel_boundary"

@@ -253,7 +253,7 @@ customProperties:
       - "row_key"
   - property: "upstreamDatasets"
     value:
-      - "reference.legal_dong_code_change"
-      - "reference.legal_dong_code_snapshot"
-      - "silver.parcel_boundaries"
+      - "silver.legal_dong_code"
+      - "silver.legal_dong_code_change"
+      - "silver.parcel_boundary"
       - "source-rt-molit-bulk"

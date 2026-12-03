@@ -581,8 +581,8 @@ fn a_failure_log_keeps_every_failure_not_only_the_first() {
 
 /// A lane must run exactly the targets it declares — never a workspace sweep.
 ///
-/// `--workspace ... -- --ignored` is what currently drags Kafka/R2/lakehouse
-/// tests into the Postgres job, where they find no broker, take their
+/// `--workspace ... -- --ignored` is what used to drag R2/lakehouse
+/// tests into the Postgres job, where they find no backend, take their
 /// "resource absent" branch, and are reported as passed. Enumerating targets
 /// per lane is what makes an unrun test impossible to mistake for a verified
 /// one.
@@ -592,8 +592,8 @@ fn live_lane_runs_only_its_declared_targets_and_never_sweeps_the_workspace() {
     let lane = area
         .live_lanes
         .iter()
-        .find(|lane| lane.name == "kafka")
-        .expect("foundation must declare a kafka live lane");
+        .find(|lane| lane.name == "r2")
+        .expect("foundation must declare an r2 live lane");
 
     // The env contract itself is asserted by
     // `foundation_lanes_require_every_variable_their_targets_read`; this
@@ -746,14 +746,12 @@ fn ignore_gated_lane_keeps_ignored_and_enables_no_feature() {
 /// A lane must demand every variable its targets read — including the ones
 /// that are switches rather than connection strings.
 ///
-/// An audit of all 55 targets found three lanes whose contract was short.
-/// `live_kafka_outage` returned `Ok(())` without FOUNDATION_TEST_KAFKA_REQUIRED
-/// (a pass against no broker); its two siblings return `Err` without
-/// FOUNDATION_PLATFORM_KAFKA_ENABLED; and `r2_smoke_contract`'s second
-/// ignored test asserts on FOUNDATION_PLATFORM_R2_INVENTORY_LIVE_SMOKE,
-/// which nothing in the repository exports. Only the first was silent, but
-/// all three mean the lane's promised refusal could not fire — and r2 has
-/// never run, so nothing would have told us.
+/// An audit of all 55 targets found lanes whose contract was short (the
+/// Kafka lane, deleted with its broadcaster by root ADR-0636, passed against
+/// no broker without its mode switch). `r2_smoke_contract`'s second ignored
+/// test asserts on FOUNDATION_PLATFORM_R2_INVENTORY_LIVE_SMOKE, which nothing
+/// in the repository exports: the lane's promised refusal could not fire —
+/// and r2 has never run, so nothing would have told us.
 #[test]
 fn foundation_lanes_require_every_variable_their_targets_read() {
     let area = AREAS.iter().find(|area| area.slug == "foundation").unwrap();
@@ -764,15 +762,6 @@ fn foundation_lanes_require_every_variable_their_targets_read() {
             .unwrap_or_else(|| panic!("foundation must declare a {name} lane"))
     };
 
-    assert_eq!(
-        lane("kafka").required_env,
-        &[
-            "FOUNDATION_TEST_KAFKA_BOOTSTRAP_SERVERS",
-            "FOUNDATION_TEST_KARAPACE_URL",
-            "FOUNDATION_TEST_KAFKA_REQUIRED",
-            "FOUNDATION_PLATFORM_KAFKA_ENABLED",
-        ]
-    );
     assert_eq!(
         lane("r2").required_env,
         &[

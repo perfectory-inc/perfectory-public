@@ -1,7 +1,7 @@
 """Every Spark master a job runs with lets a failed task run again (root ADR-0102).
 
 Plain `local[N]` ignores `spark.task.maxFailures`, so one reset R2 read aborts the whole job: that
-stopped silver.parcel_boundaries's compaction on 2026-10-15, after the same lesson had been learned
+stopped silver.parcel_boundary's compaction on 2026-10-15, after the same lesson had been learned
 once per program. This scans every place a master is written for a job — contracts, scripts, Rust
 that builds a spark-submit, Python — and refuses one without the engine contract's
 `r2_read.task_max_failures`. Test sessions in this directory read no R2 and are not scanned.

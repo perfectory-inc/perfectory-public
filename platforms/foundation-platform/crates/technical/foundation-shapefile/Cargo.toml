@@ -20,3 +20,6 @@ serde_json = { workspace = true }
 shapefile = { workspace = true }
 zip = { workspace = true }
 foundation-workspace-hack.workspace = true
+
+[dev-dependencies]
+clap = { workspace = true }

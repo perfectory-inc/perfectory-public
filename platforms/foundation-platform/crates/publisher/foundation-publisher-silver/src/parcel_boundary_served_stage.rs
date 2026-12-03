@@ -2,7 +2,7 @@
 //!
 //! Root ADR-0133 §2, ADR-0559; on the shared Gold versions driver (root ADR-0615 §7).
 //!
-//! One cadastral edition of `silver.parcel_boundaries` as the source holds it ([`ServedBoundaries`]):
+//! One cadastral edition of `silver.parcel_boundary` as the source holds it ([`ServedBoundaries`]):
 //! parcel geometry takes no staff edits (root ADR-0621 §1), so every served row is the edition's.
 //! It was the Spark job `parcel_boundary_served_gold.py`. This module also holds the bake handoff's
 //! line and the row digest.

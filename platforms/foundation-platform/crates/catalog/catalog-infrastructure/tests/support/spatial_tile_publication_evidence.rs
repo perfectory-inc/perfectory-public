@@ -35,7 +35,7 @@ pub async fn seed_parcel_source_evidence(
             (id, source_snapshot_id, source_table, source_record_id, source_file_asset_id,
              srid, status, loaded_row_count, rejected_row_count, quality_report,
              publication_scope, publication_limits, started_at)
-         VALUES ($1, 'iceberg:' || $2::text, 'silver.parcel_boundaries', $3, $4,
+         VALUES ($1, 'iceberg:' || $2::text, 'silver.parcel_boundary', $3, $4,
                  5179, 'planned', 0, 0,
                  jsonb_build_object(
                      'schema_version', 'foundation-platform.parcel_publication_quality.v1',
@@ -73,7 +73,7 @@ pub async fn seed_parcel_source_evidence(
              source_record_id, source_file_asset_id, source_object_key, source_row_id,
              geometry_checksum_sha256, properties, geom)
          VALUES ('9999900101100010001', $1, 'iceberg:' || $2::text,
-                 'silver.parcel_boundaries', $3, $4, $5, '9999900101100010001',
+                 'silver.parcel_boundary', $3, $4, $5, '9999900101100010001',
                  repeat('c', 64), '{}'::jsonb,
                  public.st_multi(public.st_transform(
                      public.st_setsrid(public.st_geomfromtext(
@@ -107,7 +107,7 @@ pub async fn seed_parcel_source_evidence(
              execution_evidence_schema_version, execution_evidence_object_key,
              execution_evidence_sha256, source_row_count, projection_content_sha256,
              quality_schema_version)
-         VALUES ($1, $2, 'succeeded', $3, 'silver.parcel_boundaries', $4::bigint, $5, $6,
+         VALUES ($1, $2, 'succeeded', $3, 'silver.parcel_boundary', $4::bigint, $5, $6,
                  'foundation-platform.parcel_publication_execution_evidence.v1', $7,
                  $8, 1, repeat('e', 64),
                  'foundation-platform.parcel_publication_quality.v1')",

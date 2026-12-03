@@ -59,7 +59,7 @@ pub async fn run() -> anyhow::Result<()> {
         .get_table_metadata(PARCEL_LOGICAL_TABLE)
         .await
         .context("failed to load parcel table identity from Iceberg REST catalog")?
-        .context("Iceberg REST catalog does not contain silver.parcel_boundaries")?;
+        .context("Iceberg REST catalog does not contain silver.parcel_boundary")?;
     if table.table_name != execution.iceberg_commit.logical_table
         || table.table_uuid != execution.iceberg_commit.table_uuid
         || !table

@@ -225,7 +225,7 @@ async fn read_and_verify_evidence(
         || run_loaded_row_count != source_row_count
         || run_srid != 5179
         || !run_finished
-        || iceberg_logical_table != "silver.parcel_boundaries"
+        || iceberg_logical_table != "silver.parcel_boundary"
         || mirror_source_snapshot_id != format!("iceberg:{canonical_snapshot_id}")
         || run_source_snapshot_id != mirror_source_snapshot_id
         || run_source_table != iceberg_logical_table

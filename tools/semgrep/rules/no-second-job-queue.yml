@@ -1,0 +1,33 @@
+# A row claimed with `FOR UPDATE SKIP LOCKED` is a work queue: a lease, an attempt count, a retry. Our
+# work queue is Dagster: a provider file is a partition, a failed one is a run retry, the run history is
+# its record (root ADR-0636 §5, ADR-0623 2026-12-03 note). The only claim loops left are the outbox
+# relays, each draining its own transactional outbox; the list below names them and only shrinks.
+#
+# Prevents: the Postgres JobBus (`catalog.collection_job`, `postgres_jobbus.rs`), a lease/claim queue
+# with its own attempts and dead letters that duplicated Dagster's partitions and retries for the HUB
+# bulk collection, so a file's state lived in two places and a retry was decided twice (root ADR-0636
+# §5; deleted 2026-12-03, W123i). A new claim loop is the same class: add a partition or a retry
+# policy to the lane's Dagster asset instead.
+rules:
+  - id: no-second-job-queue
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      `FOR UPDATE SKIP LOCKED` claims rows as a work queue. Work is queued by Dagster: make each unit
+      a partition of the lane's asset and use its run retry policy (root ADR-0636 §5). Only the
+      transactional outbox relays listed in this rule claim rows.
+    paths:
+      include:
+        - /**/*.rs
+        - /**/*.py
+        - /**/*.sql
+      exclude:
+        # The transactional outbox relays (root ADR-0636 §1-2, ADR-0079), by crate: the area list
+        # lives in tools/areas.contract.json alone (area-registry).
+        - /**/crates/foundation-outbox/src/worker.rs
+        - /**/services/identity-policy-worker/src/postgres_outbox.rs
+        - /**/services/identity-policy-worker/tests/outbox_delivery.rs
+        - /**/crates/gongzzang-persistence/src/outbox.rs
+        # The normalization proposal outbox (`ip_normalization_outbox`).
+        - /**/intelligence-normalization-infrastructure/src/postgres_workflow_state.rs
+    pattern-regex: (?i)\bfor\s+update\s+skip\s+locked\b

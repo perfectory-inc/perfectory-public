@@ -340,13 +340,13 @@ fn a_follow_record_names_the_snapshot_and_the_newest_one_is_the_last_followed() 
     let record = follow_record(42, at);
     assert_eq!(
         record,
-        "follow:reference.legal_dong_code_change@42@20261120T010203Z"
+        "follow:silver.legal_dong_code_change@42@20261120T010203Z"
     );
     let recorded = [
         "bronze/source=datagokr__port/x.csv",
-        "follow:reference.legal_dong_code_change@7@20261119T000000Z",
+        "follow:silver.legal_dong_code_change@7@20261119T000000Z",
         record.as_str(),
-        "follow:reference.legal_dong_code_change@9@not-a-time",
+        "follow:silver.legal_dong_code_change@9@not-a-time",
     ];
     assert_eq!(last_followed(recorded), Some(42));
     assert_eq!(last_followed(["bronze/x"]), None);

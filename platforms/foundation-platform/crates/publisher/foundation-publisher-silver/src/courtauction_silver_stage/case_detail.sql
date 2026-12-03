@@ -25,7 +25,7 @@ SELECT * FROM ca_case_lines
 WHERE answered
 QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no ORDER BY line_number DESC) = 1;
 
-CREATE OR REPLACE TEMP TABLE ca_court_auction_case_related AS
+CREATE OR REPLACE TEMP TABLE ca_court_auction_related_case AS
 WITH listed AS (
   SELECT court_office_code, case_no, line_number, 1 AS part, unnest(l) AS item, generate_subscripts(l, 1) AS n
   FROM (SELECT *, ca_objects(json_extract(data, '$.dlt_rletReltCsLst')) AS l FROM ca_case_answer)
@@ -47,7 +47,7 @@ SELECT court_office_code, case_no,
        '{snapshot_id}' AS source_snapshot_id, to_timestamp({ingested_at_epoch_seconds}) AS ingested_at_utc
 FROM listed;
 
-CREATE OR REPLACE TEMP TABLE ca_court_auction_case_object AS
+CREATE OR REPLACE TEMP TABLE ca_court_auction_case_property AS
 WITH listed AS (
   SELECT court_office_code, case_no, line_number, unnest(l) AS item, generate_subscripts(l, 1) AS n
   FROM (SELECT *, ca_objects(json_extract(data, '$.dlt_rletCsDspslObjctLst')) AS l FROM ca_case_answer)

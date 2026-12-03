@@ -7,7 +7,7 @@ else about an edition is derived here, once, for every reader — the converter 
 loader (through the command line below), the legal-dong pairing, the parcel panel and the
 lineage migration (by import):
 
-- its `source_snapshot_id` in `silver.parcel_boundaries` (`snapshot_id_prefix` + edition), and
+- its `source_snapshot_id` in `silver.parcel_boundary` (`snapshot_id_prefix` + edition), and
   its `valid_from_utc` (the first instant of its base month). Both used to be typed per run, and
   the same June data was written as `vworldkr__parcel-202606` while the September data was written
   as `vworldkr__parcel:202609` with the collection time as its validity;
@@ -277,12 +277,12 @@ def served_reader_id(given: str | None, allow_other: bool, flag: str, contract: 
 # The previous pins of an incremental Gold rebuild name the edition its current Gold was built from
 # under this key (root ADR-0381): the comparison side of a promotion reads that edition, not the one
 # the contract serves now. Only previous pins carry it; a current read is always the served edition.
-PARCEL_TABLE = "silver.parcel_boundaries"
+PARCEL_TABLE = "silver.parcel_boundary"
 SERVED_EDITION_PIN = f"{PARCEL_TABLE}@served_edition"
 
 
 def served_rows(frame: Any, contract: Mapping[str, Any] | None = None, snapshot: str | None = None) -> Any:
-    """The served parcel universe of a `silver.parcel_boundaries` frame: its current rows of the served
+    """The served parcel universe of a `silver.parcel_boundary` frame: its current rows of the served
     edition only (root ADR-0291 §5). Every edition's rows are current by the predicate, so a reader that
     takes `current_rows` of the whole table puts each parcel in once per edition and attaches its
     records to parcels the map does not serve (the 632 공매 orphans of 2026-10-21). The edition is
@@ -291,9 +291,9 @@ def served_rows(frame: Any, contract: Mapping[str, Any] | None = None, snapshot:
 
     from platform_contracts import current_row_predicate, load_lakehouse_contract, pinned_edition  # noqa: PLC0415
 
-    parcels = load_lakehouse_contract("silver.parcel_boundaries")
+    parcels = load_lakehouse_contract("silver.parcel_boundary")
     if current_row_predicate(parcels) is None:
-        raise EditionError("silver.parcel_boundaries declares no current_row_predicate; the served parcels cannot be named")
+        raise EditionError("silver.parcel_boundary declares no current_row_predicate; the served parcels cannot be named")
     contract = contract or load()
     if snapshot is None:
         snapshot = snapshot_id(contract, served(contract))

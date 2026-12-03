@@ -185,7 +185,7 @@ mod tests {
                 "type": PARCEL_ANCHOR_SNAPSHOT_EVENT_TYPE,
                 "schema_version": 1,
                 "anchor_snapshot_id": "anchor-snapshot-20260528T120000Z",
-                "source_geometry_version": "silver.parcel_boundaries@20260528",
+                "source_geometry_version": "silver.parcel_boundary@20260528",
                 "artifact_manifest_url": "https://foundation-platform.example.com/artifacts/anchor-snapshot.json",
                 "artifact_checksum_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 "row_count": 1,
@@ -202,7 +202,7 @@ mod tests {
         );
         assert_eq!(
             row.source_geometry_version.as_deref(),
-            Some("silver.parcel_boundaries@20260528")
+            Some("silver.parcel_boundary@20260528")
         );
         Ok(())
     }

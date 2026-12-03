@@ -360,9 +360,11 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         graph = module.defs.get_repository_def().asset_graph
         declared = {(key.asset_key.to_user_string(), key.name): graph.get_check_spec(key).blocking
                     for key in graph.asset_check_keys if key.name.startswith(contract_rules.PREFIX)}
+        # The region rule joins once the 법정동 code tables it reads are on the catalog (the root switch, ADR-0635).
+        region = collect_lane.region_rule_here(declaration)
         wanted = {(module.table_key(table).to_user_string(), check): True
                   for grants in declaration["lanes"].values() for table in grants.get("write", [])
-                  for check in rules[table] if check != contract_rules.REGION_CODES_PAIRED}
+                  for check in rules[table] if region or check != contract_rules.REGION_CODES_PAIRED}
         self.assertTrue(wanted)
         self.assertEqual(declared, wanted)
 

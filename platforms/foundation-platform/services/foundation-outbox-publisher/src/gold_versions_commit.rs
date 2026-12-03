@@ -599,7 +599,7 @@ fn coverage_of(
 }
 
 /// The 시도 pairs (old 시도, new 시도) of the code change table, when the stage read it: every
-/// `DuckDB` stage that reads `reference.legal_dong_code_change` leaves its pairs in `pair_rows`
+/// `DuckDB` stage that reads `silver.legal_dong_code_change` leaves its pairs in `pair_rows`
 /// (`legal_dong_code_change_stage`); a stage that does not has none.
 fn region_pairs(connection: &Connection) -> anyhow::Result<Vec<(String, String)>> {
     let present: i64 = connection.query_row(
@@ -1049,7 +1049,7 @@ pub(crate) fn shadow(
 /// its unit's inputs at their heads and overwrites a (unit, scope) partition each run; its units run
 /// one at a time (each holds every Spark slot), so the newest build read every input as of its commit.
 const UNTAGGED_BUILDS: &[(&str, &[&str])] = &[
-    ("gold.parcel_boundary_served", &["silver.parcel_boundaries"]),
+    ("gold.parcel_boundary_served", &["silver.parcel_boundary"]),
     ("gold.place_id_registry", PLACE_ID_RELEASE_INPUTS),
     ("gold.place_id_bridge", PLACE_ID_RELEASE_INPUTS),
 ];
@@ -1059,7 +1059,7 @@ const UNTAGGED_BUILDS: &[(&str, &[&str])] = &[
 const PLACE_ID_RELEASE_INPUTS: &[&str] = &[
     "silver.parcel_registry",
     "silver.administrative_boundaries",
-    "reference.legal_dong_code_change",
+    "silver.legal_dong_code_change",
 ];
 
 /// The commit operation of a compaction, which rewrites files and keeps the rows.

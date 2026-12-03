@@ -110,10 +110,10 @@ pub const SILVER_HIGHWAY_ACCESS_POINT: LakehouseTableContract =
     table("silver.highway_access_point", AREA_COLUMNS, true);
 /// 행정안전부 행정동 세대원수별 세대수, one row per (행정기관코드, 기준연월).
 pub const SILVER_HOUSEHOLD_COUNT: LakehouseTableContract =
-    table("silver.household_count", AREA_COLUMNS, false);
+    table("silver.administrative_dong_household", AREA_COLUMNS, false);
 /// 행정안전부 행정동 성별 연령별 인구수, one row per (행정기관코드, 기준연월).
 pub const SILVER_DONG_POPULATION: LakehouseTableContract =
-    table("silver.dong_population", AREA_COLUMNS, false);
+    table("silver.administrative_dong_population", AREA_COLUMNS, false);
 /// 국가철도공단 철도역, with the PNU its address resolved to; 관련노선 is the station-line endpoint.
 pub const SILVER_RAILWAY_STATION: LakehouseTableContract =
     table("silver.railway_station", PARCEL_COLUMNS, false);
@@ -125,8 +125,11 @@ pub const SILVER_AIRPORT: LakehouseTableContract = table("silver.airport", PARCE
 pub const SILVER_COMMERCIAL_DISTRICT: LakehouseTableContract =
     table("silver.commercial_district", PARCEL_COLUMNS, false);
 /// 국가데이터처 법정동 연계정보: the 행정동 ↔ 법정동 bridge, one row per (행정동, 법정동, 개정일자).
-pub const SILVER_ADM_DONG_CODE_LINKAGE: LakehouseTableContract =
-    table("silver.adm_dong_code_linkage", AREA_COLUMNS, false);
+pub const SILVER_ADM_DONG_CODE_LINKAGE: LakehouseTableContract = table(
+    "silver.administrative_dong_to_legal_dong",
+    AREA_COLUMNS,
+    false,
+);
 
 /// 한국교육시설안전원 전국초중등학교위치 (표준데이터 내려받기, root ADR-0453), one row per 학교ID, with the PNU its
 /// 지번 then 도로명 address resolved to.

@@ -3,7 +3,7 @@
 //!
 //! `legal-dong-code-load.sh` runs the pairing's rules (`legal_dong_code_change_pairs.py`, plain
 //! Python) between these two: `DuckDB` inside the publisher writes the tables the rules read into
-//! the run's work folder, then appends the rows they decided to `reference.legal_dong_code_change`
+//! the run's work folder, then appends the rows they decided to `silver.legal_dong_code_change`
 //! in the table's one commit of the pass, which records every load unit
 //! (`silver_load_lane::TablePass`, root ADR-0631), and writes the table back for the projection
 //! (root ADR-0559, ADR-0560). They were the Spark session of that job. Every read is pinned on the

@@ -259,7 +259,7 @@ fn a_projection_is_one_build_whose_id_is_its_content() -> anyhow::Result<()> {
             "built_at_utc": built_at,
             "legal_dong_snapshot_date": "2099-01-02",
             "legal_dong_snapshot_record": "bronze/a",
-            "change_table": "reference.legal_dong_code_change",
+            "change_table": "silver.legal_dong_code_change",
             "change_table_snapshot_id": "7",
             "sido": [{"new_code": "98", "old_codes": ["99", "97"], "effective_date": "2099-01-01"}],
             "sigungu": [{"old_code": "99999", "new_code": "98999", "effective_date": "", "source": "rule"}],

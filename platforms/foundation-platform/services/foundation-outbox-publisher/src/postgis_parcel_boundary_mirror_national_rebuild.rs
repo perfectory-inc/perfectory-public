@@ -1,4 +1,4 @@
-//! National `PostGIS` rebuild command for `silver.parcel_boundaries` R2 handoff shards.
+//! National `PostGIS` rebuild command for `silver.parcel_boundary` R2 handoff shards.
 
 use std::{
     env, fs,
@@ -69,8 +69,8 @@ pub async fn run_from_contract() -> anyhow::Result<()> {
     let current = catalog
         .get_current_snapshot(PARCEL_LOGICAL_TABLE)
         .await
-        .context("failed to load the current silver.parcel_boundaries snapshot")?
-        .context("silver.parcel_boundaries has no current snapshot")?;
+        .context("failed to load the current silver.parcel_boundary snapshot")?
+        .context("silver.parcel_boundary has no current snapshot")?;
     let current_snapshot = format!("iceberg:{}", current.snapshot_id);
     if config.source_snapshot_id != current_snapshot {
         bail!(

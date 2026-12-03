@@ -703,168 +703,6 @@ jobs:
           path: ~/.cache/perfectory/apt
           key: apt-packages-v1-${{ runner.os }}-${{ github.job }}-${{ env.PERFECTORY_APT_CACHE_SAVE }}
 
-  kafka-integration:
-    needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'kafka-integration') }}
-    name: Kafka and Schema Registry integration tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-
-    env:
-      FOUNDATION_KAFKA_COMPOSE_PROJECT: foundation-kafka-ci-${{ github.run_id }}
-      FOUNDATION_TEST_KAFKA_REQUIRED: "1"
-      FOUNDATION_TEST_KAFKA_HOST_PORT: 19092
-      FOUNDATION_TEST_KARAPACE_HOST_PORT: 18081
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin, ADR 0028)
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Generate the declared artifacts (root ADR-0418)
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-
-      - name: Select Kafka integration gate
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        env:
-          FOUNDATION_CI_EVENT_NAME: ${{ github.event_name }}
-          FOUNDATION_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          FOUNDATION_CI_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
-          FOUNDATION_CI_REPOSITORY: ${{ github.workspace }}
-        run: |
-          python3 scripts/ci/foundation_ci_scope.py \
-            --gate kafka-integration \
-            --event-name "$FOUNDATION_CI_EVENT_NAME" \
-            --base "$FOUNDATION_CI_BASE" \
-            --head "$FOUNDATION_CI_HEAD" \
-            --repository "$FOUNDATION_CI_REPOSITORY" \
-            --github-env "$GITHUB_ENV"
-
-      - name: Start Postgres service
-        shell: bash
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "Kafka contracts are unaffected; Postgres is not started."
-            exit 0
-          fi
-          set -euo pipefail
-          image=postgis/postgis:17-3.5-alpine@sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f
-          bash "$GITHUB_WORKSPACE/scripts/ci/docker-pull.sh" "$image"
-          docker run --pull=never -d --rm --name foundation-kafka-postgres \
-            --publish 127.0.0.1:5432:5432 \
-            --env POSTGRES_USER=foundation_platform \
-            --env POSTGRES_PASSWORD=foundation_platform_dev_2026 \
-            --env POSTGRES_DB=foundation_platform \
-            --health-cmd "pg_isready -U foundation_platform -d foundation_platform" \
-            --health-interval 5s --health-timeout 5s --health-retries 10 \
-            "$image"
-          for _ in $(seq 1 60); do
-            if [ "$(docker inspect --format '{{.State.Health.Status}}' foundation-kafka-postgres)" = healthy ]; then
-              echo "DATABASE_URL=postgres://foundation_platform:foundation_platform_dev_2026@localhost:5432/foundation_platform" >> "$GITHUB_ENV"
-              exit 0
-            fi
-            sleep 1
-          done
-          echo "::error::Kafka integration Postgres did not become healthy"
-          exit 1
-
-      - name: Set up Rust
-        if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        run: bash scripts/ci/rust-setup.sh
-      - name: Rust cache
-        if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4  # v2.9.1 (SHA pin, ADR 0028)
-        with:
-          # Reads the dependency cache rust-quality saves (root ADR-0269).
-          workspaces: |
-            platforms/foundation-platform
-            tools/xtask
-          shared-key: rust-quality-dependencies
-          save-if: false
-
-      # scripts/ci/apt-install.sh keeps the .deb files it had to download here; a hit installs this
-      # job's packages with no network (the 2026-11-11 Ubuntu mirror outage).
-      - name: Restore apt package cache
-        if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/apt
-          key: apt-packages-v1-${{ runner.os }}-${{ github.job }}
-          restore-keys: apt-packages-v1-${{ runner.os }}-${{ github.job }}-
-
-      - name: Install database client
-        shell: bash
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "Kafka contracts are unaffected; database client installation is not needed."
-            exit 0
-          fi
-          set -euo pipefail
-          bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" postgresql-client
-          psql --version
-
-      - name: Install Kafka Rust native build dependencies
-        shell: bash
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "Kafka contracts are unaffected; native dependency installation is not needed."
-            exit 0
-          fi
-          set -euo pipefail
-          # Keep this host-side live gate on the same complete native header set
-          # declared by tools/xtask for Foundation's --all-features build.
-          bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" cmake libssl-dev libsasl2-dev libcurl4-openssl-dev zlib1g-dev
-      # Saved from main's runs only (root ADR-0269), and only when apt-install.sh downloaded a set the
-      # restored cache did not hold.
-      - name: Save apt package cache
-        if: ${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && (github.event_name == 'push' || github.event_name == 'schedule') }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/apt
-          key: apt-packages-v1-${{ runner.os }}-${{ github.job }}-${{ env.PERFECTORY_APT_CACHE_SAVE }}
-
-      - name: Run migrations through the production runner
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "Kafka contracts are unaffected; migrations are not needed."
-            exit 0
-          fi
-          FOUNDATION_MIGRATOR_DATABASE_URL="$DATABASE_URL" cargo run --locked --quiet -p foundation-api --bin foundation-migrate
-
-      - name: Run real Kafka/Schema Registry live gate
-        working-directory: ${{ github.workspace }}
-        env:
-          FOUNDATION_PLATFORM_RUNTIME_ENV: ci
-          FOUNDATION_PLATFORM_EXECUTION_CONTEXT: ci
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "Kafka contracts are unaffected; live gate succeeds without starting Kafka."
-            exit 0
-          fi
-          cargo xtask live kafka
-
-      - name: Clean Kafka compose resources
-        if: always()
-        working-directory: ${{ github.workspace }}
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "Kafka contracts are unaffected; no containers require cleanup."
-            exit 0
-          fi
-          cleanup_status=0
-          timeout --foreground 120s docker compose -p "$FOUNDATION_KAFKA_COMPOSE_PROJECT" -f platforms/foundation-platform/docker/kafka-live.compose.yml down -v --remove-orphans || cleanup_status=$?
-          # 컨테이너가 이미 없을 수 있다. 존재할 때만 지우므로 실패를 삼킬 필요가 없다
-          # (`|| true` 는 진짜 실패도 함께 감춘다).
-          if [ -n "$(docker ps -aq -f name=^foundation-kafka-postgres$)" ]; then
-            docker rm -f foundation-kafka-postgres >/dev/null
-          fi
-          exit "$cleanup_status"
-
   compose-smoke:
     needs: [scope]
     if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'compose-smoke') }}
@@ -1298,7 +1136,7 @@ jobs:
   required:
     name: required/foundation
     if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.affected == 'true') }}
-    needs: [scope, rust-quality, suites, static-release-toolchain-windows, supply-chain, postgres-integration, kafka-integration, compose-smoke, boundary-slice, spark-runtime, release-image, aws-images, dagster-observe]
+    needs: [scope, rust-quality, suites, static-release-toolchain-windows, supply-chain, postgres-integration, compose-smoke, boundary-slice, spark-runtime, release-image, aws-images, dagster-observe]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -1315,7 +1153,6 @@ jobs:
           REQUIRED_RESULT_STATIC_RELEASE_TOOLCHAIN_WINDOWS: ${{ needs.static-release-toolchain-windows.result }}
           REQUIRED_RESULT_SUPPLY_CHAIN: ${{ needs.supply-chain.result }}
           REQUIRED_RESULT_POSTGRES_INTEGRATION: ${{ needs.postgres-integration.result }}
-          REQUIRED_RESULT_KAFKA_INTEGRATION: ${{ needs.kafka-integration.result }}
           REQUIRED_RESULT_COMPOSE_SMOKE: ${{ needs.compose-smoke.result }}
           REQUIRED_RESULT_BOUNDARY_SLICE: ${{ needs.boundary-slice.result }}
           REQUIRED_RESULT_SPARK_RUNTIME: ${{ needs.spark-runtime.result }}

@@ -232,9 +232,9 @@ fetch_tile() {
     "http://127.0.0.1:$port/$route")
 }
 
-# Build both binaries once, here, with cmake and libclang present. `rdkafka-sys` builds vendored
-# librdkafka and `btls-sys` (the court auction browser sessions, root ADR-0289 §1) builds BoringSSL:
-# both call cmake and the second runs bindgen, which needs libclang. The stock `rust` image carries
+# Build both binaries once, here, with cmake and libclang present. `aws-lc-sys` and `btls-sys` (the
+# court auction browser sessions, root ADR-0289 §1, which builds BoringSSL) both call cmake and the
+# second runs bindgen, which needs libclang. The stock `rust` image carries
 # neither —
 # `tools/verify-image/Dockerfile` installs both for exactly this reason. Every later `cargo run` in
 # this proof then reuses these artifacts and needs no toolchain beyond rustc, so the install happens

@@ -386,7 +386,7 @@ fn an_untagged_build_is_its_newest_commit_but_compactions_with_its_inputs_as_of_
         at(10, 1_000, "overwrite"),
     ];
     let inputs = BTreeMap::from([(
-        "silver.parcel_boundaries".to_owned(),
+        "silver.parcel_boundary".to_owned(),
         vec![
             at(7, 2_500, "append"),
             at(6, 1_500, "replace"),
@@ -403,7 +403,7 @@ fn an_untagged_build_is_its_newest_commit_but_compactions_with_its_inputs_as_of_
     assert_eq!(found.build, 20, "the compaction after it is not a build");
     assert_eq!(
         found.pins,
-        BTreeMap::from([("silver.parcel_boundaries".to_owned(), 6)]),
+        BTreeMap::from([("silver.parcel_boundary".to_owned(), 6)]),
         "the parcels as of the build"
     );
     assert_eq!(found.served_edition, None);
@@ -413,7 +413,7 @@ fn an_untagged_build_is_its_newest_commit_but_compactions_with_its_inputs_as_of_
 #[test]
 fn an_untagged_shadow_refuses_what_it_cannot_follow() {
     let inputs = BTreeMap::from([(
-        "silver.parcel_boundaries".to_owned(),
+        "silver.parcel_boundary".to_owned(),
         vec![at(5, 500, "append")],
     )]);
     let compactions = [at(30, 3_000, "replace")];

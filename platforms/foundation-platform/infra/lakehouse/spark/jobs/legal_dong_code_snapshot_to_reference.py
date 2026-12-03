@@ -1,4 +1,4 @@
-"""The newest snapshot of the official 법정동 code list (`reference.legal_dong_code_snapshot`), for
+"""The newest snapshot of the official 법정동 code list (`silver.legal_dong_code`), for
 the jobs that read it.
 
 The load itself left Spark (root ADR-0559): the publisher's `load-legal-dong-code-snapshot` reads the
@@ -14,7 +14,7 @@ from typing import Any
 from platform_contracts import current_rows, load_lakehouse_contract
 
 JOB_NAME = "legal_dong_code_snapshot_to_reference"
-CONTRACT = load_lakehouse_contract("reference.legal_dong_code_snapshot")
+CONTRACT = load_lakehouse_contract("silver.legal_dong_code")
 
 
 def newest_snapshot(spark, table: str) -> Any:

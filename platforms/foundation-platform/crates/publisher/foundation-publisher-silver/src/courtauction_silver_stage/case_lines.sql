@@ -34,7 +34,7 @@ FROM (SELECT line_number, j,
       FROM ca_case_raw);
 DROP TABLE ca_case_raw;
 
-CREATE OR REPLACE TEMP TABLE ca_court_auction_case_document_read AS
+CREATE OR REPLACE TEMP TABLE ca_court_auction_case_document_fetch_attempt AS
 SELECT court_office_code, case_no, '{document}' AS document, CAST(asked_round AS INTEGER) AS asked_round,
        CAST(answered_round AS INTEGER) AS answered_round,
        coalesce(notice_utc(json_extract(j, '$.requested_at_utc')), to_timestamp({ingested_at_epoch_seconds}))

@@ -22,8 +22,7 @@
         ".cargo/config.toml",
         "rust-toolchain.toml",
         "platforms/identity-platform/docs/openapi/identity.v1.json",
-        "platforms/identity-platform/config/workload-principal-policy.v1.json",
-        "platforms/foundation-platform/schemas/**"
+        "platforms/identity-platform/config/workload-principal-policy.v1.json"
       ]
     },
     "identity-ci.yml": {
@@ -165,10 +164,8 @@
         "scripts/ci/test_production_shape_fetch.py",
         "scripts/ci/parcel-promotions-check.py",
         "scripts/ci/test_parcel_promotions_check.py",
-        "scripts/guard/foundation-kafka-contract.sh",
         "**/Cargo.lock",
         "**/pnpm-lock.yaml",
-        "platforms/foundation-platform/docker/kafka-live.compose.yml",
         "docs/technology-stack.md",
         "docs/adr/**",
         "docs/architecture/**",
@@ -347,17 +344,6 @@
         "name": "static-release-toolchain-ssot",
         "always": "Any tracked file may restate a pinned static-release tool version or digest.",
         "budget_seconds": 10
-      },
-      {
-        "name": "foundation-kafka-contract",
-        "paths": [
-          "platforms/foundation-platform/crates/collection/**",
-          "platforms/foundation-platform/crates/foundation-outbox/**",
-          "platforms/foundation-platform/schemas/**",
-          "tools/xtask/**",
-          ".github/workflows/foundation-ci.yml",
-          "scripts/verify/**"
-        ]
       },
       {
         "name": "backend-profile-consistency",

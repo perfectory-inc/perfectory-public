@@ -117,6 +117,6 @@ customProperties:
       - "registration_no"
   - property: "upstreamDatasets"
     value:
-      - "reference.legal_dong_code_change"
-      - "reference.legal_dong_code_snapshot"
+      - "silver.legal_dong_code"
+      - "silver.legal_dong_code_change"
       - "source-vworld-dataset"

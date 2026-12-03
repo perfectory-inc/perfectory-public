@@ -15,7 +15,7 @@ pub(super) async fn run_publisher() -> anyhow::Result<()> {
         .await
         .context("failed to connect to database")?;
     let fallback_broadcaster = fallback_broadcaster()?;
-    let catalog_broadcaster = catalog_broadcaster(pool.clone(), fallback_broadcaster).await?;
+    let catalog_broadcaster = catalog_broadcaster(pool.clone(), fallback_broadcaster)?;
     let config = publisher_config()?;
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
@@ -69,7 +69,7 @@ pub(super) async fn run_publisher_once() -> anyhow::Result<()> {
         .await
         .context("failed to connect to database")?;
     let fallback_broadcaster = fallback_broadcaster()?;
-    let catalog_broadcaster = catalog_broadcaster(pool.clone(), fallback_broadcaster).await?;
+    let catalog_broadcaster = catalog_broadcaster(pool.clone(), fallback_broadcaster)?;
     let config = publisher_config()?;
     let (max_retries, held_types) = (config.max_retries, config.held_event_types.clone());
     let catalog_stats = OutboxWorker::new(
@@ -142,7 +142,7 @@ pub(super) fn write_r2_smoke_metrics(
         .with_context(|| format!("failed to write R2 smoke metrics file {}", path.display()))
 }
 
-pub(super) async fn catalog_broadcaster(
+pub(super) fn catalog_broadcaster(
     pool: PgPool,
     fallback: Arc<dyn EventBroadcaster>,
 ) -> anyhow::Result<Arc<dyn EventBroadcaster>> {
@@ -159,7 +159,7 @@ pub(super) async fn catalog_broadcaster(
             Arc::new(LoggingObjectStorage),
             Arc::new(LoggingObjectStorage),
         ),
-        "none" => return fanout(fallback).await,
+        "none" => return Ok(fallback),
         "r2" => {
             validate_runtime_r2_bucket(runtime_environment)?;
             let tiles = tile_derivative_object_storage::TileDerivativeR2Config::from_env()
@@ -180,11 +180,9 @@ pub(super) async fn catalog_broadcaster(
         }
     };
 
-    let fanout = fanout(fallback).await?;
-
     let reader = Arc::new(PgVectorTileManifestReader::new(pool));
     Ok(Arc::new(
-        CatalogEventBroadcaster::new(reader.clone(), object_storage, fanout)
+        CatalogEventBroadcaster::new(reader.clone(), object_storage, fallback)
             .with_runtime_manifest(reader, runtime_manifest_storage),
     ))
 }
@@ -239,15 +237,6 @@ pub(super) fn parse_webhook_endpoint_specs(raw: &str) -> anyhow::Result<Vec<(Str
     }
 
     Ok(specs)
-}
-
-async fn fanout(fallback: Arc<dyn EventBroadcaster>) -> anyhow::Result<Arc<dyn EventBroadcaster>> {
-    Ok(
-        match foundation_outbox::kafka_broadcaster::from_env(fallback.clone()).await? {
-            Some(kafka_broadcaster) => Arc::new(kafka_broadcaster) as Arc<dyn EventBroadcaster>,
-            None => fallback,
-        },
-    )
 }
 
 /// Root ADR-0636 §2: what a publisher with no object storage (the AWS relay) leaves pending.

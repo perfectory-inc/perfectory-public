@@ -66,7 +66,7 @@ fn replacing_a_kind_still_reports_the_previous_one() -> Result<(), Box<dyn std::
 
 #[test]
 fn a_loaded_parcel_needs_neither_a_kind_nor_an_area() -> Result<(), Box<dyn std::error::Error>> {
-    // The boundary source carries `PNU` and `JIBUN`; `silver.parcel_boundaries` has no area
+    // The boundary source carries `PNU` and `JIBUN`; `silver.parcel_boundary` has no area
     // column. If either field were required here, a loader could not build the first row —
     // which is why the table held nothing while 39,861,511 parcels sat in canonical Silver.
     let loaded = parcel(None)?;

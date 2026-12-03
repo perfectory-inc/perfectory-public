@@ -62,6 +62,7 @@ CI 가 멈췄을 때, CI 가 바꾸지 못하는 것(`aws-ci`, 상태 버킷의 
 
 OpenTofu 는 버전 계약의 판이다(`tools/technology-versions.contract.json` 의 `ghcr.io/opentofu/opentofu:<판>`; 모든 스택의 `required_version` 이
 그 판이고 `scripts/guard/container-images-match-the-contract.sh` 가 같은지 본다). 노트북의 `tofu` 도 그 판을 설치한다(PATH, 또는 `TOFU`).
+Windows 노트북(PowerShell)은 그 판의 `tofu.exe` 를 PATH 에 두지 않았으면 `$env:TOFU = "<그 판을 푼 폴더>\tofu.exe"` 로 준다.
 `gh` 는 로그인해 있어야 한다(서명 확인).
 
 ```bash

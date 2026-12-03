@@ -22,7 +22,6 @@ import declared_definitions  # noqa: E402
 
 GATES = (
     "boundary-slice",
-    "kafka-integration",
     "compose-smoke",
     "spark-runtime",
     "static-release-toolchain-windows",
@@ -82,23 +81,6 @@ RULES = {
             "platforms/foundation-platform/services/foundation-api/",
             "platforms/foundation-platform/services/foundation-outbox-publisher/",
             "scripts/tiles/",
-        ],
-    },
-    "kafka-integration": {
-        "exact": [
-            "platforms/foundation-platform/docker/kafka-live.compose.yml",
-            "tools/xtask/src/live.rs",
-        ],
-        "prefixes": [
-            "platforms/foundation-platform/crates/catalog/",
-            "platforms/foundation-platform/crates/foundation-contracts/",
-            "platforms/foundation-platform/crates/foundation-outbox/",
-            "platforms/foundation-platform/crates/foundation-shared-kernel/",
-            "platforms/foundation-platform/crates/lakehouse/",
-            "platforms/foundation-platform/migrations/",
-            "platforms/foundation-platform/schemas/",
-            "platforms/foundation-platform/services/foundation-api/",
-            "tools/xtask/",
         ],
     },
     "compose-smoke": {
@@ -272,12 +254,6 @@ REQUIRED_WITNESSES = {
         "object storage": "platforms/foundation-platform/crates/foundation-outbox/src/object_storage/file.rs",
         "tile domain": "platforms/foundation-platform/crates/catalog/catalog-domain/src/vector_tile.rs",
         "R2 key layout": "platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/r2_layout.rs",
-    },
-    "kafka-integration": {
-        "live harness": "tools/xtask/src/live.rs",
-        "broker compose": "platforms/foundation-platform/docker/kafka-live.compose.yml",
-        "Kafka adapter": "platforms/foundation-platform/crates/foundation-outbox/src/kafka_broadcaster.rs",
-        "wire schema": "platforms/foundation-platform/schemas/foundation-platform.catalog.collection-raw-written.v1.avsc",
     },
     "compose-smoke": {
         "compose definition": "platforms/foundation-platform/docker-compose.yml",

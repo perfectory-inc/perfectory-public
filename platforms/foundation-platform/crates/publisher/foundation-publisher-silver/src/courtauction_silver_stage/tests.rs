@@ -346,7 +346,8 @@ fn each_role_writes_its_tables_and_the_contract_names_its_source() -> anyhow::Re
                     "{table}"
                 ),
                 Keep::Every => assert!(
-                    table.ends_with("_read") || *table == "silver.court_auction_item_detail",
+                    table.ends_with("_fetch_attempt")
+                        || *table == "silver.court_auction_item_detail",
                     "{table}"
                 ),
             }
@@ -363,7 +364,7 @@ fn a_plan_names_its_table_and_an_object_two_plans_name_is_loaded_once() -> anyho
     let slug = source.source_slug(Role::DividendNotices)?;
     for table in [
         "silver.court_auction_dividend_notice",
-        "silver.court_auction_dividend_object",
+        "silver.court_auction_dividend_property",
     ] {
         let plan_dir = directory.path().join(table);
         std::fs::create_dir_all(&plan_dir)?;
@@ -382,7 +383,7 @@ fn a_plan_names_its_table_and_an_object_two_plans_name_is_loaded_once() -> anyho
             .join("silver.court_auction_dividend_notice"),
         directory
             .path()
-            .join("silver.court_auction_dividend_object"),
+            .join("silver.court_auction_dividend_property"),
     ];
     let objects = planned_objects(&dirs, &source)?;
     assert_eq!(objects.len(), 1);
@@ -413,7 +414,7 @@ fn a_plan_of_the_case_read_record_loads_each_object_as_its_sources_document() ->
     std::fs::write(
         plan_dir.join("plan.json"),
         serde_json::to_vec(&serde_json::json!({
-            "schema_version": PLAN_SCHEMA, "table": "silver.court_auction_case_document_read",
+            "schema_version": PLAN_SCHEMA, "table": "silver.court_auction_case_document_fetch_attempt",
             "objects": [
                 {"object_key": OBJECT_KEY, "source_slug": source.source_slug(Role::CaseDetail)?,
                  "local_path": "objects/a.gz", "collected_at": "2099-01-02T03:04:05Z"},
@@ -751,7 +752,7 @@ fn follow_stamp() -> anyhow::Result<(&'static str, chrono::DateTime<chrono::Utc>
         .single()
         .context("a valid instant")?;
     Ok((
-        "follow:reference.legal_dong_code_change@7@20990103T040506Z",
+        "follow:silver.legal_dong_code_change@7@20990103T040506Z",
         at,
     ))
 }

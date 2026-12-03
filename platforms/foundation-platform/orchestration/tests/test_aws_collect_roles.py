@@ -152,6 +152,11 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
                 self.assertEqual((lane["handover"], lane["state"]), ("handoff", "table"))
                 self.assertTrue(all(scope.startswith(("bronze/source=courtauctiongokr__", "media/")) for scope in scopes))
                 continue
+            if name == "court_auction_silver":
+                # Its load (root ADR-0635 §2) only reads what the collector wrote.
+                self.assertEqual(lane["write_prefixes"], [])
+                self.assertTrue(all(scope.startswith("bronze/source=courtauctiongokr__") for scope in scopes))
+                continue
             for scope in scopes:
                 self.assertNotIn("courtauction", scope.replace("_", ""), name)
 

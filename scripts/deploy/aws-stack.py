@@ -331,8 +331,10 @@ def killed(code: int, what: str) -> None:
 def memory_peak(name: str) -> None:
     """The largest process's resident peak among the OpenTofu processes this step ran (W119: logged on every apply,
     so a limit is set from a measurement, not a guess)."""
-    import resource  # POSIX only; the laptop's Windows never applies
-
+    try:
+        import resource  # POSIX only
+    except ImportError:  # Windows: the laptop applies the SSO stacks (W123k: the apply succeeded, then this crashed)
+        return
     print(f"aws-stack: {name}: memory peak {resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024} MiB "
           "(the largest process)", flush=True)
 

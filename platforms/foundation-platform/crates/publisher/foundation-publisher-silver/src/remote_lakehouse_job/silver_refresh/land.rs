@@ -9,7 +9,7 @@
 //! ledger's. An object nobody has measured yet is refused, never guessed.
 //!
 //! Which 시도 a 시도 lane's release must cover is not written anywhere in this repository: it is
-//! the 시도 the official 법정동 code list (`reference.legal_dong_code_snapshot`, root ADR-0143)
+//! the 시도 the official 법정동 code list (`silver.legal_dong_code`, root ADR-0143)
 //! lists on the vintage's day ([`SidoCalendar`]). A count written in the contract stopped being
 //! true on 2026-07-01, when two 시도 merged into one.
 //!
@@ -385,13 +385,13 @@ pub(in crate::remote_lakehouse_job) fn select(
 }
 
 /// The 시도 of the official 법정동 code list, each with the days it began and ended, from the
-/// list's newest snapshot (`reference.legal_dong_code_snapshot`; code.go.kr gives every code its
+/// list's newest snapshot (`silver.legal_dong_code`; code.go.kr gives every code its
 /// 생성일 and 폐지일, root ADR-0143 §2). It is the one place a 시도 lane learns its regions.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(in crate::remote_lakehouse_job) struct SidoCalendar {
     /// Two-digit code, first day (`YYYYMMDD`, `None`: always), day it ended (`None`: still).
     codes: Vec<(String, Option<String>, Option<String>)>,
-    /// The 시도-level pairs of `reference.legal_dong_code_change` in force (root ADR-0329: a pair a
+    /// The 시도-level pairs of `silver.legal_dong_code_change` in force (root ADR-0329: a pair a
     /// `supersession` withdrew is not one): old two-digit code -> (new code, effective `YYYYMMDD`).
     pairs: BTreeMap<String, Vec<(String, String)>>,
 }
@@ -437,7 +437,7 @@ impl SidoCalendar {
         let newest = newest_rows
             .first()
             .map(|row| text(row, "snapshot_date"))
-            .context("reference.legal_dong_code_snapshot holds no 시도 row")?;
+            .context("silver.legal_dong_code holds no 시도 row")?;
         let with_sido_row: BTreeSet<String> = newest_rows
             .iter()
             .filter_map(|row| {
@@ -491,7 +491,7 @@ impl SidoCalendar {
         };
         ensure!(
             !calendar.on(&newest.replace('-', "")).is_empty(),
-            "the {newest} snapshot of reference.legal_dong_code_snapshot lists no current 시도"
+            "the {newest} snapshot of silver.legal_dong_code lists no current 시도"
         );
         Ok(calendar)
     }
@@ -606,7 +606,7 @@ pub(in crate::remote_lakehouse_job) async fn sido_heads(
     Ok((codes, pairs))
 }
 
-/// Reads the code list's 시도 from the current snapshot of `reference.legal_dong_code_snapshot`.
+/// Reads the code list's 시도 from the current snapshot of `silver.legal_dong_code`.
 pub(in crate::remote_lakehouse_job) async fn read_sido_calendar(
     catalog: &IcebergRestCatalog,
 ) -> anyhow::Result<SidoCalendar> {

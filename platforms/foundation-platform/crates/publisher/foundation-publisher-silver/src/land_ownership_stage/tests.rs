@@ -78,13 +78,13 @@ fn load(connection: &Connection, rows: &[Row]) -> anyhow::Result<()> {
         .map(|pnu| format!("('{pnu}', NULL, '{EDITION}', NULL)"))
         .join(", ");
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE silver_parcel_boundaries (pnu VARCHAR, geometry_wkb BLOB, \
+        "CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, \
            source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP); \
-         INSERT INTO silver_parcel_boundaries VALUES {served}, \
+         INSERT INTO silver_parcel_boundary VALUES {served}, \
            ('{UNSERVED}', NULL, 'synthetic__parcel-209903', NULL); \
-         CREATE OR REPLACE TABLE reference_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
+         CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
            new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
-         INSERT INTO reference_legal_dong_code_change VALUES \
+         INSERT INTO silver_legal_dong_code_change VALUES \
            ('pair', '9999910200', '9999910300', 'eupmyeondong', '2099-01-01', 'official:x'); \
          CREATE OR REPLACE TABLE silver_land_ownership (pnu VARCHAR, collective_building_serial_no VARCHAR, \
            base_year_month VARCHAR, ownership_kind_code VARCHAR, ownership_kind_name VARCHAR, \

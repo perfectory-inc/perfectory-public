@@ -14,6 +14,18 @@
         "changes_within_hours": null,
         "no_change_bound_reason": "Its provider publishes on no fixed day (expected_cadence `irregular` in docs/catalog/public-source-endpoint-catalog.v1.json), so a run that finds nothing new is healthy. That it keeps finishing is the done bound."
       }
+    },
+    {
+      "id": "legal_dong_code_snapshot_silver",
+      "dagster_group": "silver",
+      "description": "Silver load of the 법정동 code tables (root ADR-0635, W122 #1868): the publisher's run-legal-dong-code-snapshot-silver plans the code.go.kr table objects no commit of silver.legal_dong_code records (plan-silver-load-objects, the Bronze ledger) and appends one snapshot per object, oldest first. The pairing (lineage_stewardship) starts on its change.",
+      "pipeline_graph_edges": [
+        "source-code-go-kr-to-reference-legal-dong-code-snapshot"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its collector wrote a notice object; that it is not behind its inputs is the asset reconciler's lag (root ADR-0333)."
+      }
     }
   ]
 }

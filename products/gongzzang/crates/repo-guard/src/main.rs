@@ -5,9 +5,29 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use clap::{Parser, Subcommand};
+
 use guards::capability_layout::check_capability_layout;
 use guards::file_line_limit::{check_file_line_limit, ERROR_LINES};
 use guards::migration_version_prefixes::check_migration_version_prefixes;
+
+/// `repo-guard <guard>`: one repository guard.
+#[derive(Parser)]
+#[command(name = "repo-guard")]
+struct Cli {
+    #[command(subcommand)]
+    guard: Guard,
+}
+
+#[derive(Clone, Copy, Subcommand)]
+enum Guard {
+    /// Business crates follow the capability-first layout.
+    CapabilityLayout,
+    /// Migration files carry the version prefix.
+    MigrationVersionPrefixes,
+    /// No source file over the line limit (run from products/gongzzang).
+    FileLineLimit,
+}
 
 fn main() {
     let exit_code = match run() {
@@ -21,17 +41,8 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    let mut args = env::args();
-    let program = args.next().unwrap_or_else(|| "repo-guard".to_string());
-    let subcommand = args
-        .next()
-        .ok_or_else(|| format!("usage: {program} SUBCOMMAND"))?;
-    if args.next().is_some() {
-        return Err(format!("usage: {program} SUBCOMMAND"));
-    }
-
-    match subcommand.as_str() {
-        "capability-layout" => {
+    match Cli::parse().guard {
+        Guard::CapabilityLayout => {
             let repo_root = resolve_repo_root()?;
             let report = check_capability_layout(&repo_root)?;
             writeln!(
@@ -42,7 +53,7 @@ fn run() -> Result<(), String> {
             .map_err(|error| format!("failed to write guard output: {error}"))?;
             Ok(())
         }
-        "migration-version-prefixes" => {
+        Guard::MigrationVersionPrefixes => {
             let repo_root = resolve_repo_root()?;
             let report = check_migration_version_prefixes(&repo_root)?;
             writeln!(
@@ -53,7 +64,7 @@ fn run() -> Result<(), String> {
             .map_err(|error| format!("failed to write guard output: {error}"))?;
             Ok(())
         }
-        "file-line-limit" => {
+        Guard::FileLineLimit => {
             // From the directory CI runs it in (products/gongzzang), as the script did.
             let root = env::current_dir()
                 .map_err(|error| format!("failed to resolve current directory: {error}"))?;
@@ -94,7 +105,6 @@ fn run() -> Result<(), String> {
             .map_err(|error| format!("failed to write guard output: {error}"))?;
             Ok(())
         }
-        _ => Err(format!("unknown subcommand: {subcommand}")),
     }
 }
 

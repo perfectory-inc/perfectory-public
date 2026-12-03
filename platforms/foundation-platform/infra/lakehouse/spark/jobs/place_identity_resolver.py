@@ -4,9 +4,9 @@ A parcel source names a place by a legal-dong CODE (공매 `ltnoPnu`) or by an A
 turns either into the CURRENT pnu, never keeping a superseded code verbatim:
 
 - CODE path (this module): a source code is carried old → current through the pairs already recorded
-  in `reference.legal_dong_code_change` (root ADR-0143), so a 분구 (화성시 → 동탄구) that only changed
+  in `silver.legal_dong_code_change` (root ADR-0143), so a 분구 (화성시 → 동탄구) that only changed
   the dong code resolves to the current parcel. The current pnu is kept only when it is a current
-  parcel (`silver.parcel_boundaries`); a code that splits (one old → many new) or whose current parcel
+  parcel (`silver.parcel_boundary`); a code that splits (one old → many new) or whose current parcel
   we do not hold leaves pnu null for the steward queue (ADR-0288 §4), never a guessed or stale pnu.
 - ADDRESS path: `address_pnu` (what 경매 already calls). ADR-0288 §3 converges it into this module;
   until then a source that gives only an address keeps using `address_pnu` directly.
@@ -113,7 +113,7 @@ def with_current_code(pnu: str, current_legal_code: str) -> str:
 
 
 def crosswalk_of(rows: Iterable[Mapping[str, Any]]) -> tuple[dict[str, str], set[str]]:
-    """The code crosswalk of rows of `reference.legal_dong_code_change`: the pairs in force, through the
+    """The code crosswalk of rows of `silver.legal_dong_code_change`: the pairs in force, through the
     one view every reader uses, so a pair official evidence superseded is not read (root ADR-0329)."""
 
     return code_crosswalk((pair["old_code"], pair["new_code"]) for pair in views.pair_rows(list(rows)))
@@ -122,7 +122,7 @@ def crosswalk_of(rows: Iterable[Mapping[str, Any]]) -> tuple[dict[str, str], set
 def pairs_from_lakehouse(spark: Any, catalog: str) -> tuple[dict[str, str], set[str]]:
     """`crosswalk_of` the table as it is now."""
 
-    table = f"`{catalog}`.`reference`.`legal_dong_code_change`"
+    table = f"`{catalog}`.`silver`.`legal_dong_code_change`"
     return crosswalk_of(row.asDict() for row in spark.sql(
         f"SELECT kind, old_code, new_code, level, effective_date, source FROM {table}").collect())
 
@@ -301,7 +301,7 @@ def served_form_candidates(spark: Any, sources: Iterable[str], remap: Mapping[st
 
 def served_parcels_among(spark: Any, catalog: str, pnus: Iterable[str]) -> Any:
     """The served parcels among ``pnus``, read once and cached: the served edition's rows of
-    `silver.parcel_boundaries` (root ADR-0291 §5) are semi-joined to the asked PNUs before anything is
+    `silver.parcel_boundary` (root ADR-0291 §5) are semi-joined to the asked PNUs before anything is
     de-duplicated (root ADR-0390: the whole set's ~40M distinct PNUs, read per 공매 object, outgrew the
     small Spark's 2.5GiB 67 times 2026-10-28..11-03 and took p50 482 s an object)."""
 
@@ -309,7 +309,7 @@ def served_parcels_among(spark: Any, catalog: str, pnus: Iterable[str]) -> Any:
     from vworld_parcel_editions import served_rows  # noqa: PLC0415
 
     asked = spark.createDataFrame([(pnu,) for pnu in sorted(set(pnus))], "pnu string")
-    every = served_rows(spark.table(f"`{catalog}`.`silver`.`parcel_boundaries`")).select("pnu")
+    every = served_rows(spark.table(f"`{catalog}`.`silver`.`parcel_boundary`")).select("pnu")
     return every.join(F.broadcast(asked), "pnu", "left_semi").distinct().cache()
 
 

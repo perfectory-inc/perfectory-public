@@ -146,11 +146,11 @@ async fn run_pair(
     };
     if awaits_load(&before, &after) {
         println!(
-            "parcel-lineage-waiting {}->{}: {} is not loaded into silver.parcel_boundaries yet",
+            "parcel-lineage-waiting {}->{}: {} is not loaded into silver.parcel_boundary yet",
             from.name, to.name, to.name
         );
         return Ok(
-            json!({"from": from.name, "to": to.name, "waiting": "not loaded into silver.parcel_boundaries"}),
+            json!({"from": from.name, "to": to.name, "waiting": "not loaded into silver.parcel_boundary"}),
         );
     }
     let (mut derived, mut held, mut deferred, mut refused) = (vec![], vec![], vec![], vec![]);

@@ -2,7 +2,7 @@
 # pipeline graph (root ADR-0123). Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "silver.parcel_boundaries"
+id: "silver.parcel_boundary"
 name: "필지 경계"
 version: "1.0.0"
 status: "active"
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "silver.parcel_boundaries"
-    physicalName: "silver.parcel_boundaries"
+  - name: "silver.parcel_boundary"
+    physicalName: "silver.parcel_boundary"
     logicalType: "object"
     physicalType: "table"
     properties:

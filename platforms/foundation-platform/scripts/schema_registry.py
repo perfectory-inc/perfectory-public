@@ -11,7 +11,7 @@ earlier revision of its major, and reads every document they wrote. "Readable" i
 JSON document that ignores members it does not declare, as every consumer here does (zod strips,
 serde and the Worker ignore): a writer may add an optional field, never a required one, never change
 a type, narrow an enum a reader holds closed (`x-open-enum`), or drop a field a reader requires.
-Karapace's checker (the CI's ghcr.io/aiven-open/karapace:6.2.0, run offline) was tried first and
+Karapace's checker (ghcr.io/aiven-open/karapace:6.2.0, run offline) was tried first and
 does not fit: it models a schema without `additionalProperties` as accepting any value under any
 undeclared name, so adding an optional property is incompatible in one direction under an open
 content model and in the other under a closed one, and FULL refuses the one change the ADR exists

@@ -729,7 +729,7 @@ pub(crate) fn column_names(contract: &LakehouseTableContract) -> Vec<&'static st
 pub struct PlaceInputs<'a> {
     /// The snapshots the place-identity inputs are read at.
     pub pins: &'a PlacePins,
-    /// `silver.building_register_titles`.
+    /// `silver.building_register_title`.
     pub title_contract: &'a LakehouseTableContract,
 }
 

@@ -161,6 +161,12 @@ class RefusalsAndTheNewestRelease(unittest.TestCase):
             module.main(["apply", "ci"])
         self.assertIn("SSO", str(raised.exception))
 
+    def test_an_apply_on_windows_ends_without_the_posix_memory_peak(self) -> None:
+        # W123k: the laptop's SSO apply succeeded, then `import resource` (POSIX only) crashed it.
+        with mock.patch.dict("sys.modules", {"resource": None}), redirect_stdout(io.StringIO()) as printed:
+            load().memory_peak("ci")
+        self.assertEqual(printed.getvalue(), "")
+
     def test_an_unknown_stack_is_refused(self) -> None:
         with self.assertRaises(SystemExit) as raised:
             load().main(["plan", "nowhere"])

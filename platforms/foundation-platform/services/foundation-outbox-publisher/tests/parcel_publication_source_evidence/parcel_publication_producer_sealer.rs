@@ -14,7 +14,7 @@ async fn sealer_rejects_a_key_whose_sha256_does_not_name_the_loaded_bytes() -> T
         "limits": {"object_limit": null, "row_limit": null, "shard_limit": null},
         "iceberg_commit": {
             "committed": true,
-            "logical_table": "silver.parcel_boundaries",
+            "logical_table": "silver.parcel_boundary",
             "table_uuid": ICEBERG_TABLE_UUID,
             "snapshot_id": CANONICAL_SNAPSHOT_ID
         },
@@ -73,7 +73,7 @@ fn handwritten_execution(
         "limits": {"object_limit": null, "row_limit": null, "shard_limit": null},
         "iceberg_commit": {
             "committed": true,
-            "logical_table": "silver.parcel_boundaries",
+            "logical_table": "silver.parcel_boundary",
             "table_uuid": ICEBERG_TABLE_UUID,
             "snapshot_id": CANONICAL_SNAPSHOT_ID
         },

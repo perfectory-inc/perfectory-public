@@ -9,7 +9,7 @@ use lakehouse_domain::{
 use super::changed_editions_of;
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
-const TABLE: &str = "silver.court_auction_case_related";
+const TABLE: &str = "silver.court_auction_related_case";
 
 fn contract() -> anyhow::Result<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contract_by_table_name(TABLE).context("the related cases table")

@@ -77,7 +77,7 @@ pub(super) const REFERENCE_LEGAL_DONG_CODE_SNAPSHOT_COLUMNS: &[LakehouseColumn] 
 /// 생성일, 폐지일, the lowest name and the 주민/지적 codes. Dates are `YYYYMMDD` text, blank when the
 /// source leaves them blank.
 pub const REFERENCE_LEGAL_DONG_CODE_SNAPSHOT: LakehouseTableContract = LakehouseTableContract {
-    table_name: "reference.legal_dong_code_snapshot",
+    table_name: "silver.legal_dong_code",
     layer: LakehouseLayer::Reference,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -175,7 +175,7 @@ pub(super) const REFERENCE_LEGAL_DONG_CODE_CHANGE_COLUMNS: &[LakehouseColumn] = 
 /// evidence of the same change contradicts is withdrawn by a `supersession` row naming it (root
 /// ADR-0329): the row stays, and every view reads the pair in force instead.
 pub const REFERENCE_LEGAL_DONG_CODE_CHANGE: LakehouseTableContract = LakehouseTableContract {
-    table_name: "reference.legal_dong_code_change",
+    table_name: "silver.legal_dong_code_change",
     layer: LakehouseLayer::Reference,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

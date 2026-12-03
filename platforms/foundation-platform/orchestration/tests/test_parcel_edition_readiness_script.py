@@ -76,7 +76,7 @@ class ReadinessScriptTest(unittest.TestCase):
         done, report, calls = self.run_job(partitions)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertNotIn("silver not measured", done.stderr)
-        self.assertEqual(calls, [{"args": ["lakehouse-partitions"], "asked": ["silver.parcel_boundaries"]}])
+        self.assertEqual(calls, [{"args": ["lakehouse-partitions"], "asked": ["silver.parcel_boundary"]}])
         served_row = next(row for row in report["editions"] if row["edition"] == served)
         self.assertTrue(served_row["stages"]["silver"]["passed"], served_row["stages"]["silver"])
 

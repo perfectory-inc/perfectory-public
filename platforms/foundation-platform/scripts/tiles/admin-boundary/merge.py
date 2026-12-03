@@ -5,7 +5,7 @@ Reads what `convert.sh` wrote (`out/*.geojson`, one per collected zip, EPSG:4326
 files of `--round` (the YYYYMM in each layer name, e.g. LSMD_ADM_SECT_UMD_41_202609): Bronze keeps
 every round side by side, and mixing two rounds would serve half the country from each.
 
-The official code list is the newest snapshot of `reference.legal_dong_code_snapshot` (the region
+The official code list is the newest snapshot of `silver.legal_dong_code` (the region
 code record the daily code.go.kr collector fills, root ADR-0143), read the way the administrative
 matching gate reads it — never a downloaded file. Sigungu names come from it: a sido that was
 renumbered (29/46 -> 12, 2026-07-01) has no name in the older topographic sigungu file. It is also
@@ -135,7 +135,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     parser.add_argument("--round", required=True, help="YYYYMM of the collection round, e.g. 202609")
     parser.add_argument("--out-dir", default="out")
-    parser.add_argument("--code-list-table", default="reference.legal_dong_code_snapshot", help="namespace.table of the official code list snapshots")
+    parser.add_argument("--code-list-table", default="silver.legal_dong_code", help="namespace.table of the official code list snapshots")
     parser.add_argument("--iceberg-catalog-name", default="lakehouse")
     parser.add_argument("--iceberg-packages", default=iceberg_packages())
     args = parser.parse_args(argv)

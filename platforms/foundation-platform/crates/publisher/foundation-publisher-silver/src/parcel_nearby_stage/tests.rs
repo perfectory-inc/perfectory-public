@@ -48,8 +48,8 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
         parcel("9999910300100010000", lon, 38.0),
     ];
     connection.execute_batch(&format!(
-        "CREATE TABLE silver_parcel_boundaries (pnu VARCHAR, geometry_wkb BLOB, source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP); \
-         INSERT INTO silver_parcel_boundaries VALUES {}, \
+        "CREATE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP); \
+         INSERT INTO silver_parcel_boundary VALUES {}, \
            ('9999910100100030000', ST_AsWKB(ST_GeomFromText('POINT(127.1235 37.1)')), 'synthetic__parcel-209903', NULL), \
            ('9999910100100040000', ST_AsWKB(ST_GeomFromText('POINT(127.1235 37.2)')), '{EDITION}', TIMESTAMP '2099-01-01');",
         parcels.join(", ")
@@ -172,8 +172,8 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
            ('h2', '{\"노선명\": \"N1\", \"출입시설\": \"IC1\"}', '9999910200', TIMESTAMP '2099-01-01', NULL), \
            ('h3', '{\"노선명\": \"N1\", \"출입시설\": \"IC1\"}', '9999910100', TIMESTAMP '2099-01-01', NULL), \
            ('h4', '{\"노선명\": \"N2\", \"출입시설\": \"IC3\"}', '9999820100', TIMESTAMP '2099-01-01', NULL); \
-         CREATE TABLE reference_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
-         INSERT INTO reference_legal_dong_code_change VALUES ('pair', '9999910200', '9999910300', 'eupmyeondong', '2099-01-01', 'official:x'); \
+         CREATE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
+         INSERT INTO silver_legal_dong_code_change VALUES ('pair', '9999910200', '9999910300', 'eupmyeondong', '2099-01-01', 'official:x'); \
          CREATE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, code VARCHAR, valid_from VARCHAR, valid_to VARCHAR); \
          INSERT INTO gold_place_id_bridge VALUES \
            ('parcel', '99', 'p-old', '9999910100100010000', '2099-01-01', '2099-02-01'), \

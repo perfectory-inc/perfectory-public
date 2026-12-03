@@ -75,6 +75,9 @@ base64 = "0.22"
 async-trait = "0.1"
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "signal"] }
+# Every program's command line (root ADR-0410 R1): derive, and `string` for the names a contract
+# spells (the publisher's section pack and HUB family commands, command_line.rs).
+clap = { version = "4.6", features = ["derive", "string"] }
 tower = { version = "0.5", features = ["limit", "timeout", "util"] }
 tower-http = { version = "0.6", features = ["trace", "cors", "timeout", "request-id"] }
 # The API's HTTP metrics (foundation-api state.rs), as intelligence-platform keeps its own: the
@@ -156,7 +159,7 @@ arrow-array = "60"
 arrow-schema = "60"
 # Every codec Iceberg's `write.parquet.compression-codec` can name, because a reader is handed
 # whatever a writer chose and a missing one fails only at the first record batch: zstd is what the
-# Gold tables are written with, but `reference.legal_dong_code_change` carries gzip files, and the
+# Gold tables are written with, but `silver.legal_dong_code_change` carries gzip files, and the
 # missing `flate2` stopped every Silver refresh plan from 2026-11-04 (incident W19). Default-off
 # stays so `cli`/`async` are not pulled in; the gzip backend is miniz_oxide, already in the tree.
 parquet = { version = "60", default-features = false, features = [
@@ -188,7 +191,6 @@ scraper = { version = "0.29.0", default-features = false, features = ["errors"] 
 # `court-auction-browser` 기능으로만 빌드된다(cmake·libclang 필요).
 wreq = { version = "0.16.3", features = ["cookies"] }
 wreq-util = { version = "0.2.0", features = ["emulation-serde"] }
-rdkafka = { version = "0.39.0", features = ["cmake-build"] }
 
 # 인증
 # aws_lc_rs: the rust_crypto backend would bring the rsa crate (RUSTSEC-2023-0071, no fix) into the graph.

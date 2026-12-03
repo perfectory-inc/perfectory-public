@@ -201,7 +201,9 @@ fn a_group_whose_code_change_table_is_behind_is_refused_with_its_codes() -> anyh
 fn the_run_id_is_the_digest_of_the_pins_and_rules() -> anyhow::Result<()> {
     // A group production derived on 2026-10-16 with the Spark job: its editions, dates, sido and the
     // Iceberg snapshots its inputs were pinned at; rules v1 gave it parcel-lineage-26a0f1dd6bff3742d25d1e90.
-    // Rules v2 writes the same text with the number change history among the inputs.
+    // Rules v2 writes the same text with the number change history among the inputs. The root switch
+    // gave two inputs their final names (root ADR-0635), so the text and its id changed with them; a
+    // table rebuilt on the Lakekeeper catalog pins other snapshots anyway.
     let group = LineageGroup {
         from_snapshot_id: "vworldkr__parcel-202606".to_owned(),
         to_snapshot_id: "vworldkr__parcel-202609".to_owned(),
@@ -218,7 +220,7 @@ fn the_run_id_is_the_digest_of_the_pins_and_rules() -> anyhow::Result<()> {
     };
     assert_eq!(
         derivation_run_id(&group, pins)?,
-        "parcel-lineage-0cd274d98840c809ae686481"
+        "parcel-lineage-8d76bab93d7eefff4b32aa8d"
     );
     // The prefixes are a set: their order and repeats do not make another run.
     let renumbered = |from: &[&str]| LineageGroup {

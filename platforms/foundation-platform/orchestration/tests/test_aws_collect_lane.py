@@ -332,7 +332,8 @@ class ATableStateLane(unittest.TestCase):
         sale = sorted([attempt, "silver.industrial_land_sale_notice_attachment"])
         detail = "silver.industrial_complex_notice_detail"
         ilis = sorted([detail, "silver.industrial_complex_notice_attachment"])
-        self.assertEqual(declared["tables"], sorted(sale + ilis))
+        # Root ADR-0635 (S) adds its 59 tables; these four stay as decided.
+        self.assertLessEqual(set(sale + ilis), set(declared["tables"]))
         for source in ("factoryon", "ilis", "kicox"):
             self.assertEqual(declared["lanes"][f"industrial_land_sale_notice_{source}_collect"], {"select": [attempt]})
         self.assertEqual(declared["lanes"]["industrial_land_sale_notice_silver"], {"write": sale})
@@ -590,7 +591,7 @@ class TheLaneAsDeclared(unittest.TestCase):
     def test_the_titles_load_is_the_silver_refresh_in_its_lane_s_own_directories(self):
         # Root ADR-0635 §2 (W101d): the HUB titles load is run-silver-refresh for one lane. The publisher keeps its state
         # under <prefix>_OUTPUT_DIR (silver_refresh.rs STATE_ROOT_ENV) and its DuckDB stage in a work dir
-        # (duckdb_release.rs DUCKDB_ROOT_ENV), never a host path; it waits, paused, for S's Lakekeeper table.
+        # (duckdb_release.rs DUCKDB_ROOT_ENV), never a host path; the root switch (S) unpaused it with its Lakekeeper table.
         lane = LANES["silver_refresh_building_register_titles"]
         work = pathlib.Path(tempfile.gettempdir()) / "w"
         env = collect_lane.environment(lane, Vendor().answer, "postgres://x", {}, work, "refresh")
@@ -603,8 +604,8 @@ class TheLaneAsDeclared(unittest.TestCase):
                    ).read_text(encoding="utf-8")
         self.assertIn('"FOUNDATION_PLATFORM_SILVER_REFRESH_OUTPUT_DIR"', refresh)
         self.assertEqual((lane["command"], lane["handover"], lane["started_by"]), ("run-silver-refresh", "none", "inputs"))
-        self.assertTrue(lane["paused"])
-        self.assertNotIn("silver_refresh_building_register_titles", collect_lane.lanes_here())
+        self.assertNotIn("paused", lane)
+        self.assertIn("silver_refresh_building_register_titles", collect_lane.lanes_here())
         self.assertFalse(collect_lane.job("silver_refresh_building_register_titles")["enabled"], "its host copy is off")
 
     def test_a_release_file_a_command_reads_is_passed_by_its_path_under_the_platform_root(self):

@@ -326,7 +326,7 @@ fn ranges_within_the_gap_are_one_request_and_far_ones_are_not() {
 }
 
 /// Every codec Iceberg's `write.parquet.compression-codec` can name decodes, by both reads. Spark
-/// wrote `reference.legal_dong_code_change` with gzip, the parquet crate was built without `flate2`,
+/// wrote `silver.legal_dong_code_change` with gzip, the parquet crate was built without `flate2`,
 /// and every Silver refresh plan failed from 2026-11-04 with "Disabled feature at compile time:
 /// flate2" (incident W19); a codec dropped from the workspace dependency fails here instead.
 #[tokio::test]

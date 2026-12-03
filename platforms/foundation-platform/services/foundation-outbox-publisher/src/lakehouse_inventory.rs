@@ -296,7 +296,7 @@ mod tests {
                 "absent_table_count": 1,
                 "failed_table_count": 0,
                 "tables": [{
-                    "table_name": "silver.parcel_boundaries",
+                    "table_name": "silver.parcel_boundary",
                     "state": "absent",
                     "exists": false,
                     "current_snapshot_id": null,

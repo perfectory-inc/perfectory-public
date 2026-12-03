@@ -1174,7 +1174,7 @@ class SeedReproductionTest(unittest.TestCase):
         plan = pairs_job.plan_derivation(parsed, [], CONTRACT, CADASTRAL, "run", NOW)
         projection = pairs_job.projection_document(plan, "2099-07-02", "bronze/k", "1", NOW)
         self.assertEqual(projection["schema_version"], "foundation-platform.sigungu_crosswalk_projection.v2")
-        self.assertEqual((projection["change_table"], projection["change_table_snapshot_id"]), ("reference.legal_dong_code_change", "1"))
+        self.assertEqual((projection["change_table"], projection["change_table_snapshot_id"]), ("silver.legal_dong_code_change", "1"))
         self.assertEqual({(e["old_code"], e["new_code"]) for e in projection["sigungu"]}, expected)
         self.assertEqual(projection["sido"], [{"new_code": merged["new_code"], "old_codes": sorted(merged["old_codes"]),
                                                "effective_date": DAY}])

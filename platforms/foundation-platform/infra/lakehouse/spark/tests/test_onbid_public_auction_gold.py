@@ -77,7 +77,7 @@ class InputsTest(unittest.TestCase):
         self.assertEqual((args.max_section_coverage_drop, args.section_coverage_min_pnus), (0.05, 1000))
 
     def test_the_parcel_universe_is_the_served_edition_not_all_editions(self):
-        # silver.parcel_boundaries holds several cadastral editions side by side; the panel, map and
+        # silver.parcel_boundary holds several cadastral editions side by side; the panel, map and
         # catalog are built from the ONE served edition (root ADR-0148). This own-producer kind is
         # served on the parcel lane, so it must read the SAME served edition — never every edition's
         # current rows. Reading all editions (the generic read_source) attached sales to parcels a

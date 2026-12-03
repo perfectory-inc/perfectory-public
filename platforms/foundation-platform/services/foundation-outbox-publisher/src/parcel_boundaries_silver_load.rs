@@ -1,4 +1,4 @@
-//! `run-parcel-boundaries-silver`: `silver.parcel_boundaries` from the accepted cadastral editions
+//! `run-parcel-boundaries-silver`: `silver.parcel_boundary` from the accepted cadastral editions
 //! (root ADR-0148, ADR-0559, ADR-0631; coordinator 2026-12-02, W122 P5).
 //!
 //! It was a hand-run step (runbook `vworld-parcel-editions.md` §4): the converter wrote each

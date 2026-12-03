@@ -37,11 +37,11 @@ expanded as generic foundation data concerns.
   the Rust outbox-publisher subcommands, not PowerShell. None of these proofs amount to
   AWS/deployed cutover completion or full national rollout; `national_rollout_allowed` stays
   `false` until explicit operator approval.
-- **Bronze collection pipeline design SSOT:** build the collection pipeline to
-  [ADR 0013](./docs/adr/0013-adopt-collection-event-fabric.md) → gongzzang ADR-0047 (Collection Event
-  Fabric). Kafka-shaped but broker-deferred; `JobBus` = job dispatch (new, Postgres-backed first),
-  `EventBroadcaster` = `raw_written` fan-out only; raw bytes in R2 Bronze with messages carrying
-  pointer + `sha256` + status; ledger stays SSOT; reuse `catalog.outbox_quarantine` for DLQ.
+- **Bronze collection pipeline design SSOT:** a collector is a Dagster asset on AWS (root ADR-0616,
+  ADR-0623): a provider file is a partition and a retry is the run's retry policy; raw bytes in R2
+  Bronze, the Bronze ledger stays SSOT. The `JobBus` and the Kafka `raw_written` fan-out of
+  [ADR 0013](./docs/adr/0013-adopt-collection-event-fabric.md) are deleted (root ADR-0636 §5); a new
+  claim queue is refused by `tools/semgrep/rules/no-second-job-queue.yml`.
 - Do not implement Gongzzang listing runtime behavior from foundation-platform.
 
 ## 일반 규칙

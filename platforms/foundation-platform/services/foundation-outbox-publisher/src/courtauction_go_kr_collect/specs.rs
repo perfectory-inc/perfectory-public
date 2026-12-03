@@ -2,7 +2,7 @@
 //!
 //! Which versions is computed each run (root ADR-0352): the 물건상세 this run read whose
 //! specification the site's own screen would open, less the versions
-//! (`silver.court_auction_sale_specification_read`) already stored or gone, soonest opening first,
+//! (`silver.court_auction_sale_specification_fetch_attempt`) already stored or gone, soonest opening first,
 //! at most the contract's per-run limit. A version is the specification's document id: the court
 //! rewrites a specification under a new id, and one id is asked once, so the court's view log (the
 //! log step) is written once per version.
@@ -672,7 +672,7 @@ mod tests {
         let specs = &contract.sale_specifications;
         assert_eq!(
             specs.reads_from,
-            "silver.court_auction_sale_specification_read"
+            "silver.court_auction_sale_specification_fetch_attempt"
         );
         // Public, as the court lets anyone download them (owner 2026-11-28, root ADR-0626 §6-3).
         let prefix = specs.prefix().expect("prefix");

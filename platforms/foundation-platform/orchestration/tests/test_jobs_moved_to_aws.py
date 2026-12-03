@@ -28,8 +28,15 @@ def jobs(**enabled):
 
 # Off on the host in this release, then AWS-only once a release that lists it off is live: the HUB titles load
 # (root ADR-0635 §2, W101d), its AWS lane paused until S.
-# The ILIS address source's collector, a handoff off on the host this release (W123g, coordinator 2026-12-03 D1).
-OFF_THIS_RELEASE = {"silver_refresh_building_register_titles", "industrial_complex_address_source_collect"}
+# Switched off on the host in this release: the ILIS address source's collector, a handoff (W123g, coordinator
+# 2026-12-03 D1); and by the root switch (root ADR-0635) its loads, and the court auction and parcel number change
+# collectors handed to their AWS lanes.
+OFF_THIS_RELEASE = {"silver_refresh_building_register_titles", "industrial_complex_address_source_collect",
+                    "court_auction_collect", "court_auction_silver", "onbid_public_auction_silver", "data_go_kr_file_data",
+                    "registered_factory", "lineage_stewardship", "parcel_number_change_history"}
+# The root switch's AWS-only loads (root ADR-0635).
+ROOT_SWITCH = {"lineage_derive", "legal_dong_code_snapshot_silver", "parcel_number_change_history_silver",
+               "parcel_boundaries_silver"}
 
 
 class OnAws(unittest.TestCase):
@@ -76,7 +83,7 @@ class OnAws(unittest.TestCase):
                                  "data_go_kr_file_data_collect", "registered_factory_collect",
                                  # The host sweep's V-World and HUB parts, AWS-only (W123g, coordinator 2026-12-03 D1).
                                  "vworld_dataset_sweep", "building_hub_bulk_sweep",
-                                 *OFF_THIS_RELEASE})
+                                 *OFF_THIS_RELEASE, *ROOT_SWITCH})
         # Each is AWS-only now (`aws_jobs`, root ADR-0623 note 2026-12-02): no host unit, so a rollback is a revert. A job
         # switched off in this release stays listed off until a release that lists it off is live (the activation
         # refuses a release that drops an enabled job), then moves.

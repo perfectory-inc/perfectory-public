@@ -43,12 +43,27 @@
       "pipeline_graph_edges": [
         "source-vworld-dataset-to-silver-parcel-number-change-history"
       ],
-      "enabled": true,
-      "enabled_since": "2026-10-06T17:08:23Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": 2952,
         "basis": "parcel number changes are released quarterly (expected_cadence quarterly, 2928 h) plus one daily turn."
+      },
+      "disabled_reason": "On AWS since the root switch (root ADR-0635, ADR-0624 A1, ADR-0616 §7 handoff, W121): its tables live in the Lakekeeper catalog, whose endpoint only the platform's VPC reaches, so the job runs only as its AWS lane (config/aws-platform.contract.json collect.lanes, same id) and the generator refuses it here while it touches them (scripts/catalog/declared_definitions.py lakekeeper_declaration). Back to the host is the same switch reversed: the tables' catalog marker goes, and this job is turned on."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "parcel_number_change_history_silver",
+      "dagster_group": "silver",
+      "description": "Silver load of the 필지고유번호변동연혁 (root ADR-0635, ADR-0144 §4, W122 #1868): the publisher's run-parcel-number-change-history-silver plans the V-World objects no commit of silver.parcel_number_change_history records (the Bronze ledger) and appends them, oldest first. The pairing reads it as the official history once it holds a snapshot.",
+      "pipeline_graph_edges": [
+        "source-vworld-dataset-to-silver-parcel-number-change-history"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its collector wrote a notice object; that it is not behind its inputs is the asset reconciler's lag (root ADR-0333)."
       }
     }
   ]
