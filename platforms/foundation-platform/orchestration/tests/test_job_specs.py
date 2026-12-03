@@ -587,47 +587,21 @@ def job(jobs, job_id):
     return next(entry for entry in jobs["jobs"] if entry["id"] == job_id)
 
 
-LANES = [
-    "silver_refresh_building_register_titles",
-    "silver_refresh_building_register_units",
-    "silver_refresh_building_register_unit_areas",
-    "silver_refresh_building_register_apartment_price",
-    "silver_refresh_building_register_exclusive_unit",
-]
-# The VWorld land lanes of root ADR-0169 step 3: the same shape, one source each.
-LAND_LANES = [
-    "silver_refresh_land_characteristic",
-    "silver_refresh_land_forest_ledger",
-    "silver_refresh_land_individual_price",
-    "silver_refresh_land_ownership",
-    "silver_refresh_land_right_registration",
-    "silver_refresh_land_transfer_history",
-    "silver_refresh_land_use_plan",
-    "silver_refresh_land_use_zone_area",
-    "silver_refresh_land_use_zone_code",
-    "silver_refresh_real_estate_broker_office",
-    "silver_refresh_real_estate_broker_member",
-]
-# The hub lanes root ADR-0355 adds after the five above: the same shape, one source each.
-HUB_ADDED_LANES = ["silver_refresh_building_permit_basis_outline",
-                   "silver_refresh_building_register_master",
-                   "silver_refresh_building_permit_demolition_loss",
-                   "silver_refresh_building_energy_monthly_electricity",
-                   "silver_refresh_building_energy_monthly_gas",
-                   "silver_refresh_building_register_sub_parcel",
-                   "silver_refresh_building_permit_parking",
-                   "silver_refresh_building_permit_annex_parking",
-                   "silver_refresh_building_permit_building_outline",
-                   "silver_refresh_building_permit_major_repair",
-                   "silver_refresh_building_permit_structure_ledger",
-                   "silver_refresh_building_permit_floor_overview",
-                   "silver_refresh_building_permit_temporary_building",
-                   "silver_refresh_building_permit_site_location",
-                   "silver_refresh_building_maintenance_regular_inspection_history",
-                   "silver_refresh_housing_permit_basis_outline"]
-# The HUB family lanes (root ADR-0551) run as one job, whatever the number of family entries.
-FAMILY_LANES = ["silver_refresh_hub_lane_family"]
-ALL_LANES = LANES + LAND_LANES + HUB_ADDED_LANES + FAMILY_LANES
+def silver_refresh_lanes(*instances):
+    """The Silver refresh lanes of the job list, read from their host unit (foundation-silver-refresh@<lane>), those
+    whose lane starts with one of `instances` when given. Read, not listed: a list of them was edited by every PR that
+    moved one (W121d, the class of test_jobs_moved_to_aws.py's lists)."""
+    found = []
+    for entry in real_inputs()[0]["jobs"]:
+        lane = re.fullmatch(r"foundation-silver-refresh@(.+)\.service", entry.get("systemd_service") or "")
+        if lane and (not instances or lane.group(1).startswith(instances)):
+            found.append(entry["id"])
+    return found
+
+
+# Every Silver refresh lane (root ADR-0169, ADR-0355, ADR-0551), and the VWorld land lanes of root ADR-0169 step 3.
+ALL_LANES = silver_refresh_lanes()
+LAND_LANES = silver_refresh_lanes("land-", "real-estate-broker-")
 
 
 class JobsStartedByTheirInputs(unittest.TestCase):

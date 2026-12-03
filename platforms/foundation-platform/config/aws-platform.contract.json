@@ -295,7 +295,7 @@
       "large": { "cpu": 1024, "memory": 6144 },
       "xlarge": { "cpu": 4096, "memory": 16384, "ephemeral_storage_gib": 50 }
     },
-    "size_reason": "Fargate ARM sizes by root ADR-0574's rule (limit >= 1.5 x the measured peak), from the host units' systemd `memory peak` over the 14 days to 2026-11-27 (journal, read-only): rt.molit 460 MiB -> small (0.25 vCPU, 1 GB); pension and employment insurance workplace 1.7 GB each (the run that lands earlier editions holds one file and its copy) -> medium (0.5 vCPU, 4 GB, the most Fargate gives 0.5 vCPU); onbid and juso 2.6 GB each -> large (1 vCPU, 6 GB): 1.5 x 2.6 is 3.9 GB, and onbid's one daily run does what 24 hourly runs did. cAdvisor's 7-day unit figures (0.45 GiB for pension, 0.05 GiB for juso) were below these and are not the size. Every collector averaged under 0.1 core on the host. Measure the AWS runs and change a lane's size here. The industrial land sale notice lanes (W109e), from the same journal over the 14 days to 2026-11-28: factory-on 978 MiB (its first fill, with 384 MiB swapped), ILIS 711 MiB and KICOX 558 MiB -> medium (KICOX's 1.5 x is 837 MiB, under small's 1 GB, but on AWS each run adds its DuckDB read of the table it owes from, not measured yet); the Silver load 245 MiB -> small. The legal-dong code collector (W101c, 2026-12-02): 308 MiB, the highest of its 22 measured host runs to 2026-11-08 (its job's memory_measured_peak) -> small. The V-World parcel edition collector (W101c, 2026-12-02): 308 MiB, the highest of its 20 measured host runs to 2026-11-08 (its job's memory_measured_peak) -> small; it streams each file through a spool on the task's disk. The HUB building register titles (W101c for W109g G1(a), 2026-12-02): its own job, split out of the source sweep, which peaked at 1536M with 56 other endpoints beside it -> medium (the host unit's 2G cap is under medium's 4 GB). xlarge (4 vCPU, 16 GB, 50 GiB of the task's own disk; Fargate's default disk is 20 GiB, ecs/ephemeral_storage, dagster-aws EcsRunLauncher) is the parcel boundary load's (root ADR-0635 P5, W122, computed not measured): it converts four sigungu SHP ZIPs at a time and stages one sido at a time, the largest about 6 M parcels, about 2.4 GB staged; the host export took 1.2 min a ZIP per worker, so about 1.5 h an edition (about 0.32 USD at Seoul Fargate ARM rates) against about 5 h on large. Measure its first runs and change it here.",
+    "size_reason": "Fargate ARM sizes by root ADR-0574's rule (limit >= 1.5 x the measured peak), from the host units' systemd `memory peak` over the 14 days to 2026-11-27 (journal, read-only): rt.molit 460 MiB -> small (0.25 vCPU, 1 GB); pension and employment insurance workplace 1.7 GB each (the run that lands earlier editions holds one file and its copy) -> medium (0.5 vCPU, 4 GB, the most Fargate gives 0.5 vCPU); onbid and juso 2.6 GB each -> large (1 vCPU, 6 GB): 1.5 x 2.6 is 3.9 GB, and onbid's one daily run does what 24 hourly runs did. cAdvisor's 7-day unit figures (0.45 GiB for pension, 0.05 GiB for juso) were below these and are not the size. Every collector averaged under 0.1 core on the host. Measure the AWS runs and change a lane's size here. The industrial land sale notice lanes (W109e), from the same journal over the 14 days to 2026-11-28: factory-on 978 MiB (its first fill, with 384 MiB swapped), ILIS 711 MiB and KICOX 558 MiB -> medium (KICOX's 1.5 x is 837 MiB, under small's 1 GB, but on AWS each run adds its DuckDB read of the table it owes from, not measured yet); the Silver load 245 MiB -> small. The legal-dong code collector (W101c, 2026-12-02): 308 MiB, the highest of its 22 measured host runs to 2026-11-08 (its job's memory_measured_peak) -> small. The V-World parcel edition collector (W101c, 2026-12-02): 308 MiB, the highest of its 20 measured host runs to 2026-11-08 (its job's memory_measured_peak) -> small; it streams each file through a spool on the task's disk. The HUB building register titles (W101c for W109g G1(a), 2026-12-02): its own job, split out of the source sweep, which peaked at 1536M with 56 other endpoints beside it -> medium (the host unit's 2G cap is under medium's 4 GB). xlarge (4 vCPU, 16 GB, 50 GiB of the task's own disk; Fargate's default disk is 20 GiB, ecs/ephemeral_storage, dagster-aws EcsRunLauncher) is the parcel boundary load's (root ADR-0635 P5, W122, computed not measured): it converts four sigungu SHP ZIPs at a time and stages one sido at a time, the largest about 6 M parcels, about 2.4 GB staged; the host export took 1.2 min a ZIP per worker, so about 1.5 h an edition (about 0.32 USD at Seoul Fargate ARM rates) against about 5 h on large. Measure its first runs and change it here. The V-World land Silver loads (B1 of the Basin move, W121d): xlarge, as the titles load, from the host Silver refresh family's 16G cap and its one measurement (13.3-13.4G, 2026-11-21); measure their first runs and change it here.",
     "handover_reason": "Root ADR-0616 §7 (coordinator 2026-11-27; amended 2026-12-02). overlap: the host copy keeps running beside the AWS lane until the AWS lane has passed its own checks (ready and collected) on a run, with no time window (owner 2026-12-02); then the host copy goes off and the job becomes AWS-only, as `none`. Both write Bronze meanwhile and the objects dedupe by content key (a create-only write that meets the same bytes records its ledger row, root ADR-0016). handoff (a provider quota, so never two copies at once): the AWS lane runs only while its job is off on the host in the same release (orchestration/jobs.v1.json, job_specs.runs_on_host false), so the one switch that turns the host copy off turns the AWS lane on, and its first run starts from the host's last state object. none (no host copy): the lane's job is AWS-only (a definition's `aws_jobs`, no host unit, root ADR-0623 note 2026-12-02); it starts from its own newest state object, else the host's last one, else (a new source such as the data.go.kr RTMS lane, owner 2026-11-28) from empty state, which is the whole history it is to ask.",
     "source_secrets": {
       "DATA_GO_KR_SERVICE_KEY": "data-go-kr-service-key",
@@ -311,6 +311,213 @@
     "source_secret_fields_reason": "A slot that holds several values a lane's command reads (the V-World login of the parcel edition lane, which the owner puts once; coordinator 2026-12-02: both in one slot, read only by that lane): its value is base64 of one JSON object, and collect_lane.source_keys gives each named field to the environment name beside it: a name, or @<file>#<JSON pointer> to the canonical name in config/environment-variable-naming.contract.json (the V-World names live only there and in their adapters, scripts/guard/environment-variable-naming.sh). Base64 because Windows PowerShell 5.1 drops the double quotes of a native command's argument, so the owner's aws secretsmanager put-secret-value would store raw JSON broken; base64 arrives intact from PowerShell 5.1 and 7 (docs/runbooks/aws-platform.md). A field missing or empty leaves the lane not ready, and no message names a value.",
     "source_secrets_reason": "A source key a lane's command reads from its environment (config/runtime-secrets.contract.json groups data-go-kr and juso on the host). On AWS each is one Secrets Manager slot <project>/source/<slot>, put once by the owner; the slot's own policy lets only the roles of the lanes that name it read it. Until it holds a value the lane asks its source nothing and its readiness check fails (root ADR-0623 §4).",
     "lanes": {
+      "silver_refresh_land_characteristic": {
+        "role": "silver-land-characteristic",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "land-characteristic"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/vworldkr__land_characteristic/"
+        ],
+        "read_prefixes": [
+          "bronze/source=vworldkr__land_characteristic/",
+          "work/vworldkr__land_characteristic/"
+        ]
+      },
+      "silver_refresh_land_forest_ledger": {
+        "role": "silver-land-forest-ledger",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "land-forest-ledger"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/vworldkr__land_forest/"
+        ],
+        "read_prefixes": [
+          "bronze/source=vworldkr__land_forest/",
+          "work/vworldkr__land_forest/"
+        ]
+      },
+      "silver_refresh_land_individual_price": {
+        "role": "silver-land-individual-price",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "land-individual-price"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/vworldkr__land_individual_price/"
+        ],
+        "read_prefixes": [
+          "bronze/source=vworldkr__land_individual_price/",
+          "work/vworldkr__land_individual_price/"
+        ]
+      },
+      "silver_refresh_land_ownership": {
+        "role": "silver-land-ownership",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "land-ownership"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/vworldkr__land_ownership/"
+        ],
+        "read_prefixes": [
+          "bronze/source=vworldkr__land_ownership/",
+          "work/vworldkr__land_ownership/"
+        ]
+      },
+      "silver_refresh_land_right_registration": {
+        "role": "silver-land-right-registration",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "land-right-registration"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/vworldkr__land_right_registration/"
+        ],
+        "read_prefixes": [
+          "bronze/source=vworldkr__land_right_registration/",
+          "work/vworldkr__land_right_registration/"
+        ]
+      },
+      "silver_refresh_land_transfer_history": {
+        "role": "silver-land-transfer-history",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "land-transfer-history"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/vworldkr__land_transfer_history/"
+        ],
+        "read_prefixes": [
+          "bronze/source=vworldkr__land_transfer_history/",
+          "work/vworldkr__land_transfer_history/"
+        ]
+      },
+      "silver_refresh_land_use_plan": {
+        "role": "silver-land-use-plan",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "land-use-plan"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/vworldkr__land_use_plan/"
+        ],
+        "read_prefixes": [
+          "bronze/source=vworldkr__land_use_plan/",
+          "work/vworldkr__land_use_plan/"
+        ]
+      },
+      "silver_refresh_land_use_zone_area": {
+        "role": "silver-land-use-zone-area",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "land-use-zone-area"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/vworldkr__land_use_zone/"
+        ],
+        "read_prefixes": [
+          "bronze/source=vworldkr__land_use_zone/",
+          "work/vworldkr__land_use_zone/"
+        ]
+      },
+      "silver_refresh_land_use_zone_code": {
+        "role": "silver-land-use-zone-code",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "land-use-zone-code"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/vworldkr__land_use_zone_code/"
+        ],
+        "read_prefixes": [
+          "bronze/source=vworldkr__land_use_zone_code/",
+          "work/vworldkr__land_use_zone_code/"
+        ]
+      },
       "data_go_kr_file_data": {
         "role": "silver-file-data",
         "command": "run-data-go-kr-file-data-silver",

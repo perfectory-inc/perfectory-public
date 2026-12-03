@@ -54,13 +54,14 @@
         "reference-legal-dong-code-snapshot-to-silver-land-ownership",
         "reference-legal-dong-code-change-to-silver-land-ownership"
       ],
-      "enabled": true,
-      "enabled_since": "2026-10-30T13:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Its provider publishes on no fixed day (expected_cadence `irregular` in docs/catalog/public-source-endpoint-catalog.v1.json), so a run that finds nothing new is healthy. That it keeps finishing is the done bound."
-      }
+      },
+      "disabled_reason": "On AWS since B1 of the Basin move (root ADR-0635 addendum, W121d): its table lives in the Lakekeeper catalog and its load runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, handover none); the host has no route to that catalog."
     }
   ],
   "assets": [
@@ -81,7 +82,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.land_ownership"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
