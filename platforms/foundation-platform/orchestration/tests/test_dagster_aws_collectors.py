@@ -741,10 +741,11 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
         return next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                     and definition.node_def.name == self.JOB)
 
-    def plan(self, summary):
+    def plan(self, summary, known=()):
         module, collect_lane = load(hosted=set())
         asset = self.asset(module)
         instance = dagster.DagsterInstance.ephemeral()
+        instance.add_dynamic_partitions(f"{self.JOB}_files", list(known))
         report = collect_lane.Report(outcome="unchanged", summary=summary)
 
         def collect(*args, **kwargs):
@@ -760,6 +761,15 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
     def days_ago(self, days):
         return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).date().isoformat()
 
+    @staticmethod
+    def source(*files):
+        """A source's `unfetched` entry of files (release, listed, bytes, task), as the plan command reports it."""
+        dates = [listed for _, listed, _, _ in files]
+        return {"files": len(files), "bytes": sum(size for _, _, size, _ in files),
+                "oldest_listed": None if None in dates else min(dates),
+                "lacking": [{"release": release, "listed": listed, "bytes": size, "task": task}
+                            for release, listed, size, task in files]}
+
     def test_only_a_lane_that_states_a_bound_has_the_blocking_check(self):
         module, collect_lane = load(hosted=set())
         graph = module.defs.resolve_asset_graph()
@@ -770,8 +780,9 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
 
     def test_a_file_lacking_past_the_bound_fails_the_run_after_the_plan_added_its_files(self):
         result, instance, checks, module = self.plan({"files": ["R1"], "task_files": [], "unfetched": {
-            "vworldkr__x": {"files": 3, "bytes": 30, "oldest_listed": self.days_ago(10)},
-            "vworldkr__y": {"files": 1, "bytes": 5, "oldest_listed": self.days_ago(1)}}})
+            "vworldkr__x": self.source(("R2", self.days_ago(10), 10, False), ("R3", self.days_ago(9), 10, False),
+                                       ("R4", self.days_ago(2), 10, False)),
+            "vworldkr__y": self.source(("R5", self.days_ago(1), 5, False))}})
         self.assertFalse(result.success, "the run fails, so the run failure alarm reports it")
         self.assertFalse(checks["unfetched"].passed)
         self.assertEqual(checks["unfetched"].severity, dagster.AssetCheckSeverity.ERROR)
@@ -789,15 +800,39 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
 
     def test_an_undated_file_bronze_lacks_counts_as_the_oldest(self):
         result, _, checks, _ = self.plan({"files": [], "task_files": [], "unfetched": {
-            "vworldkr__x": {"files": 1, "bytes": 5, "oldest_listed": None}}})
+            "vworldkr__x": self.source(("R1", None, 5, False))}})
         self.assertFalse(result.success)
         self.assertFalse(checks["unfetched"].passed)
 
     def test_what_is_within_the_bound_or_nothing_lacking_passes(self):
-        for unfetched in ({}, {"vworldkr__x": {"files": 2, "bytes": 9, "oldest_listed": self.days_ago(1)}}):
+        for unfetched in ({}, {"vworldkr__x": self.source(("R1", self.days_ago(1), 4, False),
+                                                            ("R2", self.days_ago(1), 5, False))}):
             result, _, checks, _ = self.plan({"files": [], "task_files": [], "unfetched": unfetched})
             self.assertTrue(result.success, unfetched)
             self.assertTrue(checks["unfetched"].passed, unfetched)
+
+    def test_the_files_a_run_takes_are_that_runs(self):
+        """W123m: the RAON backlog an attended run was collecting failed every daily plan. A file the plan added (the
+        files' automation starts it) or a run not yet finished is materializing is that run's, whose failure alarms."""
+        old = self.days_ago(30)
+        in_flight = dagster.AssetPartitionStatus.IN_PROGRESS
+        status = mock.patch.object(dagster.DagsterInstance, "get_status_by_partition",
+                                   lambda self, key, keys, partitions: {"raon-R2": in_flight} if "raon-R2" in keys else {})
+        with status:
+            result, instance, checks, _ = self.plan({"files": ["R1"], "task_files": [], "unfetched": {
+                "vworldkr__x": self.source(("R1", old, 10, False), ("R2", old, 7, True))}}, known=["raon-R2"])
+        self.assertTrue(result.success)
+        self.assertTrue(checks["unfetched"].passed)
+        self.assertEqual(checks["unfetched"].metadata["fetching"].value, 2)
+        self.assertEqual(checks["unfetched"].metadata["files lacking"].value, 2)
+
+    def test_a_file_planned_before_that_no_run_is_fetching_counts(self):
+        """A partition a run failed twice is started again only by hand (the files job): the plan takes it again but
+        adds no partition, so nothing fetches it and the check counts it (the 2026-10 incident's class)."""
+        result, _, checks, _ = self.plan({"files": ["R1"], "task_files": [], "unfetched": {
+            "vworldkr__x": self.source(("R1", self.days_ago(30), 10, False))}}, known=["R1"])
+        self.assertFalse(result.success)
+        self.assertEqual(set(checks["unfetched"].metadata["late"].value), {"vworldkr__x"})
 
     def test_a_plan_that_reports_no_unfetched_fails_it(self):
         result, _, checks, _ = self.plan({"files": [], "task_files": []})

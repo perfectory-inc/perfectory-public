@@ -56,7 +56,8 @@ import pathlib
 import sys
 
 from dagster import (AssetCheckKey, AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey,
-                     AssetMaterialization, AssetSpec, AutomationCondition, AutomationConditionSensorDefinition,
+                     AssetMaterialization, AssetPartitionStatus, AssetSpec, AutomationCondition,
+                     AutomationConditionSensorDefinition,
                      BackfillPolicy, DataVersion, DefaultSensorStatus, Definitions, DynamicPartitionsDefinition,
                      Failure, FreshnessPolicy, MaterializeResult, PipesSubprocessClient, define_asset_job, multi_asset,
                      multi_asset_check)
@@ -258,11 +259,12 @@ def step_results(report, defaults, facts, version=None):
     return [*reported, *(result for result in defaults if identity(result) not in said)]
 
 
-def unfetched_result(key, summary, hours, now=None):
+def unfetched_result(key, summary, hours, fetching=frozenset(), task_prefix="", now=None):
     """The plan's check UNFETCHED: no source lacks in Bronze a file it listed whose provider date is older than `hours`
-    (collect_lane.unfetched_late). A plan that reported no `unfetched` fails it: what it cannot see is late."""
+    and that no run is fetching (`fetching`, the partitions of `fetching_files`; collect_lane.unfetched_late). A plan
+    that reported no `unfetched` fails it: what it cannot see is late."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    late = collect_lane.unfetched_late(summary, hours, now)
+    late = collect_lane.unfetched_late(summary, hours, now, fetching, task_prefix)
     if late is None:
         return AssetCheckResult(check_name=UNFETCHED, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
                                 metadata={"missing": "the plan reported no unfetched"})
@@ -270,7 +272,19 @@ def unfetched_result(key, summary, hours, now=None):
     return AssetCheckResult(check_name=UNFETCHED, asset_key=key, passed=not late, severity=AssetCheckSeverity.ERROR,
                             metadata={"bound hours": hours, "files lacking": sum(entry["files"] for entry in lacking),
                                       "bytes lacking": sum(entry["bytes"] for entry in lacking),
-                                      "late sources": len(late), "late": late})
+                                      "fetching": len(fetching), "late sources": len(late), "late": late})
+
+
+def fetching_files(instance, job_id, added):
+    """The partitions of lane `job_id`'s files a run is fetching: the ones its plan `added` (the files' automation
+    starts them, AutomationCondition.on_missing) and those a run not yet finished is materializing, queued ones too
+    (Dagster's IN_PROGRESS: a planned materialization of an unfinished run; dagster 1.13.27
+    DagsterInstance.get_status_by_partition, _core/storage/partition_status_cache.py). A failed partition is neither:
+    no condition starts it again, so the check counts it (W123m)."""
+    partitions = files_partitions(job_id)
+    keys = instance.get_dynamic_partitions(partitions.name)
+    status = instance.get_status_by_partition(files_key(job_id), keys, partitions) or {}
+    return {*added, *(key for key, value in status.items() if value == AssetPartitionStatus.IN_PROGRESS)}
 
 
 def lane_definitions(job_id, lane, platform, job_list, declaration=None):
@@ -371,7 +385,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             wrote = bool(added)
         # Last, after the materialization: a failed blocking check fails the step once its events are logged
         # (dagster 1.13.27 execute_step: DagsterAssetCheckFailedError after the step's events).
-        unfetched = [unfetched_result(key, result["report"].summary, unfetched_hours)] if unfetched_hours else []
+        unfetched = [unfetched_result(
+            key, result["report"].summary, unfetched_hours, fetching_files(context.instance, job_id, added),
+            lane["files"].get("task", {}).get("key_prefix", ""))] if unfetched_hours else []
 
         def version(each):
             return data_version(context.instance, each, wrote, run_id)

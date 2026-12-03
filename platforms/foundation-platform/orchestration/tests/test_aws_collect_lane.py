@@ -451,13 +451,35 @@ class WhatBronzeLacks(unittest.TestCase):
 
     NOW = datetime.datetime(2099, 6, 10, 12, tzinfo=datetime.timezone.utc)
 
+    @staticmethod
+    def source(*files):
+        dates = [listed for _, listed, _, _ in files]
+        return {"files": len(files), "bytes": sum(size for _, _, size, _ in files),
+                "oldest_listed": None if None in dates else min(dates),
+                "lacking": [{"release": release, "listed": listed, "bytes": size, "task": task}
+                            for release, listed, size, task in files]}
+
     def test_only_what_is_older_than_the_bound_is_late(self):
         summary = {"unfetched": {
-            "vworldkr__old": {"files": 2, "bytes": 9, "oldest_listed": "2099-06-07"},
-            "vworldkr__new": {"files": 1, "bytes": 3, "oldest_listed": "2099-06-08"},
-            "vworldkr__undated": {"files": 1, "bytes": 1, "oldest_listed": None}}}
+            "vworldkr__old": self.source(("20991231DS99999-1-20990607", "2099-06-07", 4, False),
+                                         ("20991231DS99999-2-20990609", "2099-06-09", 5, False)),
+            "vworldkr__new": self.source(("20991231DS99999-3-20990608", "2099-06-08", 3, False)),
+            "vworldkr__undated": self.source(("20991231DS99999-4-undated", None, 1, False))}}
         late = collect_lane.unfetched_late(summary, 72, self.NOW)
-        self.assertEqual(sorted(late), ["vworldkr__old", "vworldkr__undated"])
+        self.assertEqual(late, {"vworldkr__old": {"files": 1, "bytes": 4, "oldest_listed": "2099-06-07"},
+                                "vworldkr__undated": {"files": 1, "bytes": 1, "oldest_listed": None}})
+
+    def test_a_file_a_run_is_fetching_is_that_runs(self):
+        """W123m: the RAON backlog an attended run was collecting failed every daily plan. A file whose partition a
+        run fetches (a RAON archive's with the task's prefix) is not late; once that run fails it is again."""
+        summary = {"unfetched": {"vworldkr__x": self.source(
+            ("20991231DS99999-1-20990101", "2099-01-01", 7, True),
+            ("20991231DS99999-2-20990102", "2099-01-02", 9, False))}}
+        fetching = {"raon-20991231DS99999-1-20990101", "20991231DS99999-2-20990102"}
+        self.assertEqual(collect_lane.unfetched_late(summary, 72, self.NOW, fetching, "raon-"), {})
+        # The archive's release without its partition's prefix is not its partition.
+        late = collect_lane.unfetched_late(summary, 72, self.NOW, {"20991231DS99999-1-20990101"}, "raon-")
+        self.assertEqual(late, {"vworldkr__x": {"files": 2, "bytes": 16, "oldest_listed": "2099-01-01"}})
 
     def test_nothing_lacking_is_not_late_and_no_report_is(self):
         self.assertEqual(collect_lane.unfetched_late({"unfetched": {}}, 72, self.NOW), {})

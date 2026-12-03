@@ -268,19 +268,27 @@ def unfetched_within_hours(lane):
     return lane.get("files", {}).get("unfetched_within_hours")
 
 
-def unfetched_late(summary, hours, now):
-    """The sources of a plan's `unfetched` (per source: the files Bronze lacks of what it lists, their bytes, and the
-    oldest provider date among them) whose oldest is older than `hours` at `now`: an undated one (`oldest_listed`
-    null) is the oldest (root ADR-0514 §3). None when the plan reported no `unfetched`: what it cannot see is late."""
+def unfetched_late(summary, hours, now, fetching=frozenset(), task_prefix=""):
+    """Per source of a plan's `unfetched` (per source: the files Bronze lacks of what it lists, each with its release,
+    provider date and bytes), the files no run is fetching whose provider date is older than `hours` at `now`, an
+    undated one counting as the oldest (root ADR-0514 §3): how many, their bytes and the oldest date. A file whose
+    partition is in `fetching` (a RAON archive's is `task_prefix` and its release) is a run's, whose failure alarms;
+    it counts again at the next plan when that run failed (W123m). None when the plan reported no `unfetched`: what it
+    cannot see is late."""
     unfetched = (summary or {}).get("unfetched")
     if not isinstance(unfetched, dict):
         return None
     bound = now - datetime.timedelta(hours=hours)
     late = {}
     for source, entry in sorted(unfetched.items()):
-        listed = entry.get("oldest_listed")
-        if listed is None or datetime.datetime.fromisoformat(listed).replace(tzinfo=datetime.timezone.utc) < bound:
-            late[source] = entry
+        files = [file for file in entry["lacking"]
+                 if (task_prefix if file["task"] else "") + file["release"] not in fetching
+                 and (file["listed"] is None or datetime.datetime.fromisoformat(file["listed"]).replace(
+                     tzinfo=datetime.timezone.utc) < bound)]
+        if files:
+            dates = [file["listed"] for file in files]
+            late[source] = {"files": len(files), "bytes": sum(file["bytes"] for file in files),
+                            "oldest_listed": None if None in dates else min(dates)}
     return late
 
 
