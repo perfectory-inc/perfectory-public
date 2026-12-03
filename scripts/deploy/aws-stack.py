@@ -405,10 +405,12 @@ def run(arguments: argparse.Namespace) -> int:
         killed(planned, f"tofu plan of {arguments.stack}")
         if planned not in (0, 2):
             raise fail(f"tofu plan of {arguments.stack} failed (its errors are above)")
-        shown = subprocess.run([tofu_binary(), "show", "-json", str(plan_file)], cwd=stack_dir, env=env,
-                               capture_output=True, text=True, encoding="utf-8", check=False)
+        # The variables too: an edge stack's plan is encrypted with a key its variables name (W123k, 2026-12-03 09:00Z:
+        # the first real cloudflare-apply failed here on both edge stacks without them).
+        shown = subprocess.run([tofu_binary(), "show", "-json", f"-var-file={inputs}", str(plan_file)], cwd=stack_dir,
+                               env=env, capture_output=True, text=True, encoding="utf-8", check=False)
         if shown.returncode != 0:
-            raise fail(f"tofu show of {arguments.stack}'s plan failed")
+            raise fail(f"tofu show of {arguments.stack}'s plan failed: {shown.stderr.strip()}")
         plan = json.loads(shown.stdout)
         found, outputs = changes(plan), outputs_changing(plan)
         summary = render(arguments.stack, found, outputs)
