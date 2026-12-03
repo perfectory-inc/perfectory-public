@@ -122,6 +122,23 @@
   레인(`run-parcel-registry`: 탐침과 진행을 Rust 의 한 run 에서, 지역 단계마다 커밋 하나, 입력으로 선다, Silver 만)은 장소 ID Gold 의 이동과 함께
   나중에 온다(W122 제안, W121 동의 2026-12-02).
 
+## 2026-12-03 덧붙임: Basin 이사 B3 — 실거래가 Silver 와 rt.molit 수집기 끄기 (W121f, 사장·코디네이터 결정)
+
+- `silver.real_transaction`·`silver.real_transaction_rejected` 가 `catalog: lakekeeper`. 호스트의 Spark 적재
+  `rt_molit_real_transaction_silver` 는 꺼지고, 같은 id 의 AWS 레인이 그 DuckDB 판(`run-rt-molit-real-transaction-silver`,
+  #1825 의 `rt_molit_silver_stage`, `silver_load_lane::run_passes`, xlarge, `handover: handoff`)을 돈다.
+- 레인은 두 원천을 한 계획으로 싣는다: data.go.kr RTMS API 레인(`data_go_kr_rtms_collect`, AWS)의 `datagokr__real_transaction_*`
+  열둘과 rt.molit 일괄 내보내기 `rtmolitgokr__real_transaction_*` 열둘의 이력. 객체마다 제 형식으로 읽는다(`ObjectFormat`).
+- rt.molit 호스트 수집기 `rt_molit_real_transaction_collect` 는 꺼진다(사장 12-03: rt.molit 와의 대조 없이). rt.molit.go.kr 은
+  AWS 주소를 거절하므로(2026-11-27 측정, 우회하지 않음) 그 AWS 레인은 계약에서 지운다: handoff 레인은 호스트 작업이 꺼지면 AWS 에서
+  돌기 시작해 거절만 받는다. 그 원장 줄은 호스트 내보내기와 AWS 가져오기로 한 번 옮기고(ADR-0616 A4), 이 릴리스가 산 뒤 다음
+  릴리스가 작업·유닛·명령을 지운다.
+- 레인은 rt.molit 원천 열둘의 가져오기가 끝날 때까지 아무것도 싣지 않는다(`ledger_pool::awaiting_import`, `waiting`): 먼저 실은
+  API 의 달을 뒤에 실은 옛 일괄 내보내기가 덮어쓰지 않게 하기 위해서다.
+- 생성기의 호스트 작업 규칙은 권한과 같게 센다: Bronze 만 쓰는 수집기(`collect` 무리)의 변이 Lakekeeper 표로 들어가도 그것은
+  적재의 계보이고 카탈로그를 열지 않는다. 표를 읽거나 Silver·Gold 무리로 쓰는 호스트 작업은 여전히 거절한다.
+- 검토 큐(`gold.lineage_review_queue_versions`, `lineage_derive` 멈춤 풀기)는 B2(HUB)와 B3 가 모두 산 뒤 따로 한다.
+
 ## 2026-12-03 덧붙임: 검토 큐는 이름을 바꿀 때 옮긴다 (코디네이터 결정 B)
 
 S 의 릴리스부터 모든 aws-apply 가 Lakekeeper 조정기에서 멈췄다: 조정기는 이름 등록부를 따르는 이름만 만들고

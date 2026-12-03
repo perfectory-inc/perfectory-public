@@ -11,7 +11,8 @@
 //! export no longer holds. A quarantined export is recorded with no row. An object not started
 //! before the contract's run time budget is left unrecorded, so the next run's plan owes it again.
 //! It was `rt_molit_real_transaction.py load` (Spark). `run-rt-molit-real-transaction-silver` is the AWS lane's one
-//! command (`silver_load_lane::run_passes` over the same plan, root ADR-0635 §2, B3): the same `load`.
+//! command (`silver_load_lane::run_passes`, root ADR-0635 §2, B3): the same `load` over one plan of both sources, the
+//! rt.molit bulk exports and the data.go.kr RTMS API pages (`api_pages`).
 //!
 //! Before the summary, one Dagster Pipes `report_asset_check` line per table and result check
 //! (orchestration/dagster/load_checks.py): every object's rows were committed whole, repeat no key
@@ -20,7 +21,7 @@
 //! contract's bound loads its rows and then fails, so it is seen.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::Mutex,
     time::Instant,
@@ -39,7 +40,7 @@ use foundation_publisher_silver::{
     rt_molit_silver_stage::{
         link_bound_breached, load_reference, month_changes, place_export, planned_objects,
         read_parcels, rejected_share, stage_export, Pins, PlannedObject, RtMolitSource, Staged,
-        REJECTED_TABLE, TABLE,
+        API_SOURCE_PREFIX, REJECTED_TABLE, TABLE,
     },
     silver_changes::{result_checks, ResultChecks},
 };
@@ -257,15 +258,38 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         foundation_publisher_collection::rt_molit_real_transaction_collect::CONTRACT_JSON,
         "rt-molit-real-transaction.contract.json",
     )?;
+    let source = RtMolitSource::compiled()?;
+    // The rt.molit bulk exports (the host collector's, history only once it is off) and the RTMS API pages.
+    let mut slugs: Vec<String> = source
+        .source_slugs()
+        .split(',')
+        .map(str::to_owned)
+        .collect();
+    // The bulk history comes once through the host export and the AWS import (root ADR-0616 A4): the API months
+    // loaded before it would be replaced by the older bulk exports loaded after, so nothing loads until it is in.
+    let ledger = crate::bronze_ledger_objects::ledger_from_env().await?;
+    let outstanding = foundation_publisher_core::ledger_pool::awaiting_import(
+        &ledger,
+        &slugs.iter().cloned().collect::<BTreeSet<_>>(),
+    )
+    .await?;
+    ledger.close().await;
+    if let Some(outstanding) = outstanding {
+        foundation_publisher_core::pipes::not_ready(&outstanding);
+        foundation_publisher_core::pipes::outcome("waiting", None);
+        return Ok(());
+    }
+    slugs.extend(
+        source
+            .datasets
+            .iter()
+            .map(|dataset| format!("{API_SOURCE_PREFIX}{dataset}")),
+    );
     let lane = LanePlan {
         name: "rt-molit-real-transaction-silver",
         sources: vec![PlanSource {
             table: TABLE.to_owned(),
-            slugs: RtMolitSource::compiled()?
-                .source_slugs()
-                .split(',')
-                .map(str::to_owned)
-                .collect(),
+            slugs,
             window_days,
             max_objects,
         }],

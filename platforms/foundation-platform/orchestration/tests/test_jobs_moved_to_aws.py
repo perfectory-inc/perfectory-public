@@ -68,12 +68,13 @@ class OnAws(unittest.TestCase):
         self.assertLessEqual(aws_only, set(lanes), "an AWS-only job runs as its lane")
         self.assertFalse(aws_only & {job["id"] for job in listed["jobs"]}, "one list holds a job")
 
-    def test_rt_molit_stays_on_the_host(self):
-        # rt.molit.go.kr drops TCP connections from AWS addresses (2026-11-27, root ADR-0616 section 7): its lane is
-        # a handoff whose host job stays on.
+    def test_rt_molit_never_runs_on_aws(self):
+        # rt.molit.go.kr drops TCP connections from AWS addresses (2026-11-27, root ADR-0616 section 7): it has no
+        # lane. B3 (W121f) turned its host job off: the RTMS API lane collects the same kinds, and the Silver load
+        # plans both sources, so a lane that would start it on AWS (a handoff) would only be refused.
         listed = collect_lane.jobs()
-        self.assertEqual(collect_lane.contract()["collect"]["lanes"][RT_MOLIT]["handover"], collect_lane.HANDOFF)
-        self.assertTrue(collect_lane.job(RT_MOLIT, listed)["enabled"])
+        self.assertNotIn(RT_MOLIT, collect_lane.contract()["collect"]["lanes"])
+        self.assertFalse(collect_lane.job(RT_MOLIT, listed)["enabled"])
         self.assertNotIn(RT_MOLIT, job_specs.on_aws(listed))
 
 
