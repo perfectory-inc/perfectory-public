@@ -49,7 +49,18 @@ export DISPLAY="${display}"
 /opt/raonk-2018/raonk-2018 --no-sandbox >/tmp/raon-agent.out 2>/tmp/raon-agent.err &
 raon_pid=$!
 
-sleep "${RAON_AGENT_BOOT_WAIT_SECONDS:-5}"
+# The agent says when it listens ("[AGENT] Opened http port. : <port>" on its standard output): wait for that line,
+# not a fixed time, and fail if the agent ends first (W123h).
+agent_ready=0
+for _ in $(seq 1 "$(( ${RAON_AGENT_BOOT_TIMEOUT_SECONDS:-60} * 5 ))"); do
+  if grep -q "Opened http port" /tmp/raon-agent.out 2>/dev/null; then agent_ready=1; break; fi
+  kill -0 "${raon_pid}" 2>/dev/null || break
+  sleep 0.2
+done
+if [[ "${agent_ready}" != 1 ]]; then
+  echo "the RAON agent did not open its port" >&2
+  exit 23
+fi
 
 args=(
   -m foundation_provider_acquisition.raon_batch

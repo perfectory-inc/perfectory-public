@@ -89,6 +89,34 @@ pub async fn files_bronze_lacks(
         .collect())
 }
 
+/// The RAON selection archives at `inventory` Bronze does not hold (root ADR-0170), as the evidence of the host's sweep
+/// named them for its large-file lane: `selection_archives` of status `deferred_selection_archive` beside the listing's
+/// path, which `provider_acquisition_plan::read_blocked_file_rows` reads. The held check is the download path's own
+/// (`deferred_files`).
+///
+/// # Errors
+/// The inventory or the ledger cannot be read.
+pub async fn selection_archives_bronze_lacks(
+    inventory: &Path,
+    database_url: &str,
+) -> anyhow::Result<JsonValue> {
+    let listed = read_file_inventory(&inventory.to_path_buf())?;
+    let archives = deferred_files::excluded_selection_archives(&listed.jobs, None, true);
+    let pool = ledger_pool::connect(database_url)
+        .await
+        .context("failed to connect to the database for the RAON lane's plan")?;
+    let repo = PgBronzeIngestRepository::new(pool.clone());
+    let uow = PgBronzeIngestUnitOfWork::new(pool.clone());
+    let reports =
+        deferred_files::held_or_deferred_selection_archive_reports(archives, &repo, &uow).await;
+    pool.close().await;
+    Ok(serde_json::json!({
+        "file_inventory_path": inventory,
+        "files": [],
+        "selection_archives": reports.context("failed to check which RAON archives Bronze holds")?,
+    }))
+}
+
 /// The inventory cut to the files of `releases`, each job keeping only those (a job left with none is dropped),
 /// and the releases it does not list (the provider replaced or removed them since the plan).
 ///

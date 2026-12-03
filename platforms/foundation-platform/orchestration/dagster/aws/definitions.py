@@ -37,7 +37,11 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
 - a lane whose contract has `files` (the HUB titles collector) runs its plan at its beat and adds the plan's provider
   files as the dynamic partitions of `collect/<job>/files`; on_missing() starts one run of the new ones, which records
   each file as its partition with its Bronze object, and Dagster's run retries run a failed one again (root ADR-0623,
-  2026-12-03 W101e note: the JobBus's lease and attempts are Dagster's partitions and retries).
+  2026-12-03 W101e note: the JobBus's lease and attempts are Dagster's partitions and retries);
+- a lane whose files have a `task` (the V-World sweep's RAON archives, root ADR-0170 2026-12-03 W123h note) has its
+  plan add those files (`task_files`) as partitions with the task's key prefix, and its files step runs them in that
+  ECS task, started through Pipes (task_lane.py): the one step off Graviton the contract names. An attended plan run's
+  tag task_lane.MAX_TASK_FILES_TAG limits the files that plan gives the task.
 """
 
 import datetime
@@ -67,6 +71,7 @@ import contract_rules  # noqa: E402
 import maintenance  # noqa: E402
 import outbox  # noqa: E402
 import source_read_checks  # noqa: E402
+import task_lane  # noqa: E402
 
 GROUP = "collect"
 READY = "ready"
@@ -280,7 +285,10 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         run_id = context.run.run_id
         launch = pipes_launcher(context, platform, key, done)
         try:
-            result = collect_lane.collect(job_id, run_id, secrets, vendor, context.log.info, launch)
+            # An attended plan run's limit of the files its task takes (task_lane.MAX_TASK_FILES_TAG).
+            extra = task_lane.plan_environment(lane, context.run.tags)
+            result = collect_lane.collect(job_id, run_id, secrets, vendor, context.log.info,
+                                          lambda argv, env: launch(argv, {**env, **extra}))
         except collect_lane.NotReady as waiting:
             context.log.warning(f"{job_id}: not ready: {waiting}")
             # A collector whose command ran and wrote nothing is materialized at its unchanged version, as every run
@@ -322,7 +330,10 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         wrote = word == collect_lane.MATERIALIZES
         if "files" in lane:
             # The plan's files that are no partition yet become partitions; the plan changed when one did.
-            added = add_files(context.instance, job_id, (result["report"].summary or {}).get("files", []))
+            # The files the plan gives its files' task are partitions with that task's key prefix (task_lane.py).
+            summary = result["report"].summary or {}
+            added = add_files(context.instance, job_id,
+                              [*summary.get("files", []), *task_lane.task_keys(lane, summary.get("task_files", []))])
             metadata["files added"] = len(added)
             wrote = bool(added)
 
@@ -388,12 +399,19 @@ def files_definitions(job_id, lane, platform, job_list):
         secrets = boto3.client("secretsmanager", region_name=platform["region"])
         vendor = boto3.client("lambda", region_name=platform["region"])
         wanted = list(context.partition_keys)
-        launch = pipes_launcher(context, platform, key, COLLECTED, checks=False)
+        # The partitions the lane's files' task takes (its key prefix) run there; the rest run here (task_lane.py).
+        here, tasked = task_lane.split(lane, wanted)
+        answers = []
         try:
-            result = collect_lane.collect(job_id, context.run.run_id, secrets, vendor, context.log.info, launch,
-                                          files=wanted)
+            if here:
+                launch = pipes_launcher(context, platform, key, COLLECTED, checks=False)
+                answers.append(collect_lane.collect(job_id, context.run.run_id, secrets, vendor, context.log.info,
+                                                    launch, files=here))
+            if tasked:
+                answers.append(task_lane.collect(context, job_id, lane, platform, tasked))
         except (collect_lane.NotReady, collect_lane.RunFailed) as error:
             raise Failure(f"{job_id} files: {error}") from None
+        result = answers[0] if len(answers) == 1 else task_lane.merged(answers, "")
         summary = result["report"].summary or {}
         reported = summary.get("files", {})
         landed, failed = {}, {}

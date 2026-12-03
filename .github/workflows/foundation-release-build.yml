@@ -168,6 +168,72 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The RAON archives' task image of the same commit (root ADR-0170, 2026-12-03 W123h note): the one AWS image off
+  # Graviton, because the vendor's RAON K agent ships for amd64 alone (config/aws-platform.contract.json
+  # collect.lanes.vworld_dataset_sweep.files.task). Built natively on GitHub's x86 runner on the release's own amd64
+  # publisher, checked with no network, pushed by digest and signed here; aws-record records it. A job of its own, so
+  # the release the host installs never waits on the vendor's site (its layers come from the build cache while its
+  # pins stand).
+  aws-raon:
+    needs: [scope, build]
+    if: ${{ needs.scope.outputs.affected == 'true' }}
+    name: Build and attest the RAON task image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      raon: ${{ steps.raon.outputs.raon }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      packages: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin, ADR 0028)
+        with:
+          persist-credentials: false
+      - name: Generate the declared artifacts (root ADR-0418)
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Install skopeo
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" skopeo
+      # The build script fetches its pins through the pinned fetcher, from this runner's architecture's
+      # cache (the same x86 key the build job saves).
+      - name: Restore pinned release binaries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/perfectory/pinned
+          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
+          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: Sign in to GitHub's container registry
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$GITHUB_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+      - name: Build, check and push the RAON task image
+        id: raon
+        env:
+          RELEASE_PUBLISHER: ${{ needs.build.outputs.publisher }}
+          # gh attestation verify reads the attestations of the build cache it imports (NV-8).
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read_only=()
+          [ "$GITHUB_REF" = refs/heads/main ] || read_only=(--cache-read-only)
+          python3 scripts/deploy/aws-images-build.py --raon --out "$RUNNER_TEMP/raon" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release" --release-publisher "$RELEASE_PUBLISHER" "${read_only[@]}" | tee "$RUNNER_TEMP/raon.out"
+          python3 -c 'import json, sys; print("raon=" + json.loads(open(sys.argv[1]).read().splitlines()[-1])["raon"])' "$RUNNER_TEMP/raon.out" >>"$GITHUB_OUTPUT"
+      - name: Whether the build pushed its cache
+        id: buildcache
+        run: if [ -s "$RUNNER_TEMP/raon/buildcache.sha256" ]; then echo pushed=true >>"$GITHUB_OUTPUT"; fi
+      - name: Attest the build cache it pushed (NV-8)
+        if: ${{ steps.buildcache.outputs.pushed == 'true' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
+        with:
+          subject-checksums: ${{ runner.temp }}/raon/buildcache.sha256
+      - name: Attest the RAON task image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
+        with:
+          subject-checksums: ${{ runner.temp }}/raon/subjects.sha256
+
   # The AWS images of the same commit (root ADR-0619 §7, ADR-0620): AWS runs on Graviton, so the
   # publisher is built natively on GitHub's arm64 runner and joined with the release's amd64 one into
   # one index, and the code location only AWS runs is built for arm64. It signs only the build cache
@@ -253,7 +319,7 @@ jobs:
   # attestation over the images this commit signs and the record. The third and last signing job, so the record is
   # still the last thing a release build publishes (job scope reads it as "this release is whole").
   aws-record:
-    needs: [scope, build, aws-images]
+    needs: [scope, build, aws-images, aws-raon]
     if: ${{ needs.scope.outputs.affected == 'true' }}
     name: Join, attest and publish the AWS image record
     runs-on: ubuntu-24.04
@@ -277,10 +343,11 @@ jobs:
         env:
           BUILT: ${{ needs.aws-images.outputs.built }}
           RELEASE_PUBLISHER: ${{ needs.build.outputs.publisher }}
+          RAON_IMAGE: ${{ needs.aws-raon.outputs.raon }}
         run: |
           mkdir "$RUNNER_TEMP/aws"
           printf '%s\n' "$BUILT" >"$RUNNER_TEMP/aws/built.json"
-          python3 scripts/deploy/aws-images-record.py --join --out "$RUNNER_TEMP/aws" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release" --release-publisher "$RELEASE_PUBLISHER"
+          python3 scripts/deploy/aws-images-record.py --join --out "$RUNNER_TEMP/aws" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release" --release-publisher "$RELEASE_PUBLISHER" --raon-image "$RAON_IMAGE"
       # The images and their record (aws-images.json), under one attestation.
       - name: Attest the AWS images
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)

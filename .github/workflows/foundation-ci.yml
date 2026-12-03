@@ -1040,6 +1040,13 @@ jobs:
           # gh: the build cache is imported only at a digest main signed (NV-8).
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/deploy/foundation-release-build.py --out "$RUNNER_TEMP/release" --cache-ref "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release" --cache-read-only --ivy-cache "$HOME/.cache/perfectory/spark-packages"
+      # The RAON archives' task image (linux/amd64, root ADR-0170 2026-12-03 W123h note) on this dry run's own publisher,
+      # as the release workflow's aws-raon job builds it: from main's build cache, read-only, checked with no network.
+      - name: Build and check the RAON task image, push nothing
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/deploy/aws-images-build.py --raon --check-only --release-layout "$RUNNER_TEMP/release" --out "$RUNNER_TEMP/raon" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release"
 
   # The AWS images as a check run (scripts/ci/foundation_ci_scope.py AWS_IMAGES_JOB): on a pull request that reaches
   # what they are built from, the arm64 builds from main's BuildKit cache, read-only, and the same image checks with

@@ -70,10 +70,11 @@ def index_digest(reference: str) -> str:
     return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
-def join(out: Path, repository: str, release_publisher: str | None) -> int:
+def join(out: Path, repository: str, release_publisher: str | None, raon_image: str | None = None) -> int:
     """The record of what the aws-images job built (<out>/built.json): the release's amd64 publisher joined with this
-    commit's arm64 one into <commit>-aws-publisher (unless the publisher was taken from an earlier release), and
-    subjects.sha256 over every image this commit signs and the record."""
+    commit's arm64 one into <commit>-aws-publisher (unless the publisher was taken from an earlier release), the RAON
+    archives' linux/amd64 task image the aws-raon job pushed (`raon_image`) as <commit>-aws-raon, and subjects.sha256
+    over every image this commit signs and the record."""
     built = json.loads((out / BUILT).read_text(encoding="utf-8"))
     commit = run("git", "rev-parse", "HEAD", capture=True).strip()
     if built.get("schema_version") != SCHEMA or built.get("source_commit") != commit:
@@ -87,8 +88,15 @@ def join(out: Path, repository: str, release_publisher: str | None) -> int:
             f"{repository}@{release_publisher}", f"{repository}@{publisher[TARGET]}")
         publisher = {"tag": joined, "digest": index_digest(joined), "platforms": ["linux/amd64", TARGET],
                      "linux/amd64": release_publisher, TARGET: publisher[TARGET]}
-    record = {"schema_version": SCHEMA, "source_commit": commit, "images": {"publisher": publisher, **built["images"]},
-              "measured": built["measured"]}
+    images = {"publisher": publisher, **built["images"]}
+    if raon_image is not None:
+        if not DIGEST.fullmatch(raon_image):
+            raise SystemExit("FAIL aws-images: --raon-image is not a sha256 digest")
+        raon = f"{repository}:{commit}-aws-raon"
+        run("docker", "buildx", "imagetools", "create", "--tag", raon, f"{repository}@{raon_image}")
+        images["raon"] = {"tag": raon, "digest": index_digest(raon), "platforms": ["linux/amd64"],
+                          "linux/amd64": raon_image}
+    record = {"schema_version": SCHEMA, "source_commit": commit, "images": images, "measured": built["measured"]}
     (out / RECORD).write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     # The images and the record that names them, under one attestation: an apply verifies the record, then each digest
     # in it against the commit it names (this one, or the earlier release a taken image was signed for).
@@ -126,12 +134,14 @@ def main() -> int:
                         help="publish <out>/aws-images.json as the commit's record, once the job has attested it")
     parser.add_argument("--release-publisher",
                         help="with --join: the release's linux/amd64 publisher manifest digest (the release job's output)")
+    parser.add_argument("--raon-image",
+                        help="with --join: the RAON task image's linux/amd64 manifest digest (the aws-raon job's output)")
     arguments = parser.parse_args()
     if arguments.repository != images_contract()["repository"]:
         raise SystemExit(f"FAIL aws-images: {arguments.repository} is not the contract's images.repository")
     if arguments.publish_record:
         return publish_record(arguments.out, arguments.repository)
-    return join(arguments.out, arguments.repository, arguments.release_publisher)
+    return join(arguments.out, arguments.repository, arguments.release_publisher, arguments.raon_image)
 
 
 if __name__ == "__main__":

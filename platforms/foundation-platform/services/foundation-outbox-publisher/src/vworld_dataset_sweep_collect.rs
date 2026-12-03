@@ -7,9 +7,11 @@
 //! - `collect-vworld-dataset-sweep`, the lane's run at its beat: the endpoints of the catalog whose
 //!   `daily_collection` it is, listed (`plan-vworld-dataset-collection`, `inventory-vworld-dataset-files`),
 //!   and the listed files Bronze does not hold, newest first up to the catalog's `vworld_max_new_bytes_per_run`
-//!   (`files_bronze_lacks`): its outcome's summary lists their releases, which the step adds as partitions. Until the
-//!   ledger holds the host's rows of the listed sources it collects it says it waits for their import
-//!   (`ledger_pool::awaiting_import`): it listed, and it neither reads the ledger's objects nor plans a file.
+//!   (`files_bronze_lacks`): its outcome's summary lists their releases, which the step adds as partitions, and the
+//!   RAON selection archives Bronze lacks (`task_files`, `vworld_raon_archives_collect::plan_archives`), which the
+//!   step adds with the prefix of the lane's x86 task. Until the ledger holds the host's rows of the listed sources it
+//!   collects it says it waits for their import (`ledger_pool::awaiting_import`): it listed, and it neither reads the
+//!   ledger's objects nor plans a file.
 //! - `collect-vworld-dataset-files`, the run of the partitions Dagster starts once they are added: the listing
 //!   again, cut to the releases `..._FILE_IDS` names (comma separated), collected into Bronze by
 //!   `ingest-vworld-dataset-files` (content-addressed keys, a release Bronze holds skipped), then the members of the
@@ -19,7 +21,9 @@
 //!
 //! The provider steps run as this binary's commands (`vworld_parcel_edition_collect::Subcommands`); the V-World
 //! login is the lane's source key. A provider that refuses the account (exit 77, root ADR-0363) leaves the run
-//! waiting for the owner. The RAON selection archives are not this lane's (root ADR-0170).
+//! waiting for the owner. The RAON selection archives are this lane's too, one writer per source (root ADR-0170,
+//! coordinator 2026-12-03 option B): their partitions run `collect-vworld-raon-archives` in the lane's x86 task, the
+//! files run below with the batch of the vendor's agent as its collection ([`Ingest`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -38,7 +42,8 @@ use sqlx::PgPool;
 use crate::public_data_control_support::{optional_env_value, required_env_value};
 use crate::vworld_parcel_edition_collect::{Subcommands, ACCOUNT_REFUSED};
 
-const PREFIX: &str = "FOUNDATION_PLATFORM_VWORLD_DATASET_SWEEP";
+/// The lane's environment prefix (the contract's `env_prefix`), its task's command's too.
+pub(crate) const PREFIX: &str = "FOUNDATION_PLATFORM_VWORLD_DATASET_SWEEP";
 const SUMMARY: &str = "vworld-dataset-sweep-json";
 /// What a release the provider no longer lists reports.
 const UNLISTED: &str = "the provider no longer lists the release";
@@ -46,11 +51,11 @@ const UNLISTED: &str = "the provider no longer lists the release";
 const LANDED: &[&str] = &["succeeded", "skipped_existing"];
 
 /// The lane's daily collection, its run directory and the endpoint catalog.
-struct Sweep {
-    collection: String,
-    steps: Subcommands,
+pub(crate) struct Sweep {
+    pub(crate) collection: String,
+    pub(crate) steps: Subcommands,
     catalog_path: PathBuf,
-    catalog: Value,
+    pub(crate) catalog: Value,
 }
 
 impl Sweep {
@@ -150,7 +155,7 @@ fn job_sources(catalog: &Value, collection: &str) -> BTreeSet<String> {
 
 /// The sources of the inventory's jobs that list a file this lane collects (not a RAON selection archive, root
 /// ADR-0170): the ones whose host ledger rows the lane waits for. A dataset whose files are all archives has no row
-/// the host's sweep wrote, so the lane does not wait for it.
+/// the host's sweep wrote, so the lane does not wait for it; the archives of the other sources ride their wait.
 fn collected_sources(inventory: &Value) -> BTreeSet<String> {
     inventory["jobs"]
         .as_array()
@@ -167,7 +172,7 @@ fn collected_sources(inventory: &Value) -> BTreeSet<String> {
         .collect()
 }
 
-fn read_json(path: &Path) -> anyhow::Result<Value> {
+pub(crate) fn read_json(path: &Path) -> anyhow::Result<Value> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("failed to read {}", path.display()))?;
     serde_json::from_str(&text).with_context(|| format!("{} is not JSON", path.display()))
@@ -199,18 +204,26 @@ pub async fn run() -> anyhow::Result<()> {
         return Ok(());
     }
     let lacked = files_bronze_lacks(&inventory, sweep.max_new_bytes()?, &database_url).await?;
+    let archives =
+        crate::vworld_raon_archives_collect::plan_archives(&sweep, &inventory, &database_url)
+            .await?;
     let bytes = lacked.iter().map(|file| file.size_bytes).sum::<u64>();
     let files = lacked
         .iter()
         .map(|file| file.release.as_str())
         .collect::<Vec<_>>();
+    let (task_files, archives_by_source) = archives.unwrap_or_default();
     println!(
         "{SUMMARY} {}",
-        json!({"collection": sweep.collection, "files": files.len(), "listed_bytes": bytes, "status": "planned"})
+        json!({"collection": sweep.collection, "files": files.len(), "listed_bytes": bytes,
+               "task_files": task_files.len(), "status": "planned"})
     );
     pipes::outcome(
         "unchanged",
-        Some(&json!({"collection": sweep.collection, "files": files})),
+        Some(
+            &json!({"collection": sweep.collection, "files": files, "task_files": task_files,
+                     "archives_by_source": archives_by_source}),
+        ),
     );
     Ok(())
 }
@@ -231,7 +244,7 @@ fn release_ids(raw: &str) -> anyhow::Result<BTreeSet<String>> {
 
 /// `(download_ds_id, file_no)` of each file of the cut inventory, to its release: the listing names one release
 /// of a file number at a time.
-fn releases_by_file(cut: &Value) -> BTreeMap<(String, String), String> {
+pub(crate) fn releases_by_file(cut: &Value) -> BTreeMap<(String, String), String> {
     cut["jobs"]
         .as_array()
         .into_iter()
@@ -252,7 +265,7 @@ fn releases_by_file(cut: &Value) -> BTreeMap<(String, String), String> {
 
 /// Each named release's result from the ingest's evidence, with the ledger's checksum of each object; a release
 /// the evidence does not report failed (`missing`); and the sources of the releases Bronze holds.
-fn release_results(
+pub(crate) fn release_results(
     cut: &Value,
     evidence: &Value,
     checksums: &BTreeMap<String, String>,
@@ -303,7 +316,7 @@ fn release_results(
 }
 
 /// The ledger's checksum of each object the evidence names.
-async fn ledger_checksums(
+pub(crate) async fn ledger_checksums(
     pool: &PgPool,
     evidence: &Value,
 ) -> anyhow::Result<BTreeMap<String, String>> {
@@ -373,13 +386,30 @@ async fn ingest_releases(
     )))
 }
 
+/// How a files run collects its releases: the provider's download (`ingest-vworld-dataset-files`) or, for the RAON
+/// selection archives in the lane's x86 task, the batch of the vendor's agent
+/// (`vworld_raon_archives_collect::ingest_archives`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Ingest {
+    Download,
+    Raon,
+}
+
 /// `collect-vworld-dataset-files`: the releases the run's partitions name, then the members of their sources' new
 /// ZIPs.
 ///
 /// # Errors
+/// As [`run_files_with`].
+pub async fn run_files() -> anyhow::Result<()> {
+    run_files_with(Ingest::Download).await
+}
+
+/// A files run whose releases `ingest` collects.
+///
+/// # Errors
 /// The collection, the catalog or the releases are not named, the run is not live, a provider step fails, or the ledger
 /// or the lakehouse cannot be read. A release that failed is in the summary, not an error: the step fails the run.
-pub async fn run_files() -> anyhow::Result<()> {
+pub(crate) async fn run_files_with(ingest: Ingest) -> anyhow::Result<()> {
     let sweep = Sweep::from_env()?;
     let wanted = release_ids(&required_env_value(&format!("{PREFIX}_FILE_IDS"))?)?;
     if optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?.as_deref() != Some("1") {
@@ -402,7 +432,19 @@ pub async fn run_files() -> anyhow::Result<()> {
         .context("cannot connect to the Foundation database")?;
     let mut sources = BTreeSet::new();
     if cut["jobs"].as_array().is_some_and(|jobs| !jobs.is_empty()) {
-        let Some((reported, landed_sources)) = ingest_releases(&sweep, &cut, &pool).await? else {
+        let collected = match ingest {
+            Ingest::Download => ingest_releases(&sweep, &cut, &pool).await?,
+            Ingest::Raon => {
+                crate::vworld_raon_archives_collect::ingest_archives(
+                    &sweep,
+                    &cut,
+                    &pool,
+                    &database_url,
+                )
+                .await?
+            }
+        };
+        let Some((reported, landed_sources)) = collected else {
             pool.close().await;
             waiting("the owner's V-World account action (root ADR-0363): the provider refused the login");
             return Ok(());
