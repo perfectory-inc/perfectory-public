@@ -1724,7 +1724,6 @@
   "order": {
     "jobs": [
       "building_register_floor",
-      "source_sweep",
       "outbox_publish",
       "map_edit_fold_admin",
       "map_edit_fold_complex",
