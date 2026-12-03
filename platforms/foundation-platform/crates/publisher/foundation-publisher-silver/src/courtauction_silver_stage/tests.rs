@@ -346,7 +346,8 @@ fn each_role_writes_its_tables_and_the_contract_names_its_source() -> anyhow::Re
                     "{table}"
                 ),
                 Keep::Every => assert!(
-                    table.ends_with("_read") || *table == "silver.court_auction_item_detail",
+                    table.ends_with("_fetch_attempt")
+                        || *table == "silver.court_auction_item_detail",
                     "{table}"
                 ),
             }
