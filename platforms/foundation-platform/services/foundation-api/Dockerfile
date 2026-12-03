@@ -1,7 +1,8 @@
 # CI's compiler cache (root ADR-0294 path B, W126d): the release build (scripts/deploy/foundation-release-build.py)
 # puts the pinned sccache in this empty stage's place, and when its job holds the store's key it hands the settings in
-# as the secret `sccache`, which the cargo RUN below sources. Without them (a build by hand, a fork's pull request)
-# it compile as before. Every unchanged crate then comes from the cache, the C/C++
+# as the secret `sccache`, which the cargo RUN below sources. Without them (a build by hand, a fork's pull request),
+# or with a key the store refuses (sccache v0.18.0 then fails to start its server: src/server.rs storage check),
+# it compiles as before. Every unchanged crate then comes from the cache, the C/C++
 # ones too (cc-rs takes RUSTC_WRAPPER=sccache as its C/C++ wrapper).
 FROM scratch AS sccache
 
@@ -23,7 +24,7 @@ COPY config/environment-variable-naming.contract.json /workspace/config/environm
 # lakehouse-domain derives the HUB family lanes' Silver tables from their family files (root ADR-0551).
 COPY infra/lakehouse/contracts/hub-lane-family-*.v1.json /workspace/infra/lakehouse/contracts/
 RUN --mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sccache \
-    if [ -s /run/secrets/sccache ]; then . /run/secrets/sccache; fi \
+    if [ -s /run/secrets/sccache ]; then . /run/secrets/sccache; "$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi \
     && cargo build --locked --release -p foundation-api --bin foundation-api --bin foundation-migrate \
     && if [ -n "${RUSTC_WRAPPER:-}" ]; then "${RUSTC_WRAPPER}" --stop-server; fi
 

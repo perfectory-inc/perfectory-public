@@ -172,6 +172,12 @@ class CompilerCache(Buildx):
             for line in [line for line in text.splitlines() if "cargo build" in line or "cargo chef cook" in line]:
                 self.assertTrue(line.lstrip().startswith("&& cargo"), f"{dockerfile}: {line}")
             self.assertIn("--mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sccache", text)
+            # A key the store refuses fails sccache's server start (v0.18.0 src/server.rs storage check), and the
+            # client then fails every compile (src/commands.rs): each RUN starts the server and drops the wrapper.
+            sources = [line for line in text.splitlines() if ". /run/secrets/sccache" in line]
+            self.assertTrue(sources, dockerfile)
+            for line in sources:
+                self.assertIn('"$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi', line, dockerfile)
 
 
 class PushCache(unittest.TestCase):
