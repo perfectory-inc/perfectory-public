@@ -112,6 +112,32 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         sensors = {sensor.name: sensor for sensor in module.defs.get_repository_def().sensor_defs}
         self.assertEqual(sensors["industrial_land_sale_notice_silver_automation"].run_tags[collect_lane.KIND_TAG], "silver")
 
+    def test_a_load_starts_when_its_own_logic_changes_and_a_lane_carries_its_files_version(self):
+        # Root ADR-0635 (coordinator 2026-12-03): a release that changes only the pairing rules re-pairs, as the host
+        # did on the rules' digest. A load's condition ORs Dagster's code_version_changed() into its inputs' change,
+        # and a lane's assets carry the version of the release files it runs (platform_files and their imports).
+        module, collect_lane = load(hosted=set())
+
+        def operands(condition):
+            found = {type(condition).__name__}
+            for child in condition.children:
+                found |= operands(child)
+            return found
+
+        self.assertIn("CodeVersionChangedCondition", operands(module.start_condition({"started_by": "inputs"})))
+        graph = module.defs.get_repository_def().asset_graph
+        lanes = collect_lane.contract()["collect"]["lanes"]
+        # The lanes load() defines: a load lane with no write grant yet stays paused until its switch (switched()).
+        shipped = {job_id: lane for job_id, lane in switched(collect_lane, lanes).items() if lane.get("platform_files")}
+        self.assertTrue(shipped)
+        declaration = collect_lane.lakekeeper_declaration()
+        for job_id, lane in shipped.items():
+            with self.subTest(lane=job_id):
+                version = collect_lane.code_version(lane)
+                self.assertRegex(version, r"^[0-9a-f]{64}$")
+                for key in module.lane_keys(job_id, lane, declaration):
+                    self.assertEqual(graph.get(key).code_version, version)
+
     def test_each_sensor_carries_its_lane_s_run_tags(self):
         module, collect_lane = load(hosted=set())
         platform = collect_lane.contract()

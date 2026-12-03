@@ -139,13 +139,15 @@ def description(job_id, lane, job_list=None):
     return job(job_id, job_list)["description"]
 
 
-def _job_specs():
+def _dags(module):
     dags = PLATFORM_ROOT / "orchestration" / "dags"
     if str(dags) not in sys.path:
         sys.path.insert(0, str(dags))
-    import job_specs
+    return importlib.import_module(module)
 
-    return job_specs
+
+def _job_specs():
+    return _dags("job_specs")
 
 
 def on_host(job_list=None):
@@ -176,6 +178,12 @@ def resolve(document, pointer):
 def started_by_inputs(lane):
     """Whether the lane is a load that starts on its inputs (eager), not at a beat."""
     return lane.get("started_by") == INPUTS
+
+
+def code_version(lane):
+    """The lane's Dagster code version: the digest of its platform_files and the modules they import
+    (job_code_version.lane_version, root ADR-0635); None for a lane that runs no release file."""
+    return _dags("job_code_version").lane_version(sorted(lane.get("platform_files", {}).values()), PLATFORM_ROOT)
 
 
 # The run's list of tables (root ADR-0624 A1, W109g): its job's entry of the generated job-tables.v1.json (both ends of

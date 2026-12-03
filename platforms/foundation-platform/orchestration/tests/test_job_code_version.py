@@ -96,6 +96,24 @@ class Inference(unittest.TestCase):
                 self.assertNotEqual(job_code_version.version(A, self.root), before)
                 before = job_code_version.version(A, self.root)
 
+    def test_a_lanes_version_moves_with_its_files_and_their_imports_and_not_with_what_they_name(self):
+        # Root ADR-0635 (coordinator 2026-12-03): a release that changes only the pairing rules (or a module they
+        # import) starts the AWS pairing lane, as the host re-paired on the rules' digest; a release that changes only
+        # what the rules name (the platform contract, the job list) or the binary does not start it.
+        rules = ["infra/lakehouse/spark/jobs/a_job.py"]
+        self.assertIsNone(job_code_version.lane_version([], self.root))
+        before = job_code_version.lane_version(rules, self.root)
+        for relative in ("config/x.settings.json", "infra/lakehouse/spark/jobs/b_job.py", "crates/lib/src/lib.rs",
+                         "crates/tool/src/main.rs"):
+            with self.subTest(unchanged_by=relative):
+                self.edit(relative, "changed\n")
+                self.assertEqual(job_code_version.lane_version(rules, self.root), before)
+        for relative in ("infra/lakehouse/spark/jobs/helper.py", "infra/lakehouse/spark/jobs/a_job.py"):
+            with self.subTest(changed_by=relative):
+                self.edit(relative, f"changed {relative}\n")
+                self.assertNotEqual(job_code_version.lane_version(rules, self.root), before)
+                before = job_code_version.lane_version(rules, self.root)
+
     def test_a_template_instance_reaches_the_contracts_that_name_it(self):
         reached = job_code_version.files(EAST, self.root)
         self.assertIn("infra/lakehouse/contracts/lanes.contract.json", reached)
