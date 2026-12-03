@@ -145,10 +145,14 @@ fn api_image_is_locked_non_root_and_health_checked() -> TestResult {
     assert!(dockerfile.contains("USER 10001:10001"));
     assert!(dockerfile.contains("HEALTHCHECK"));
     assert!(dockerfile.contains("foundation-migrate"));
-    assert!(dockerfile
-        .lines()
-        .filter(|line| line.starts_with("FROM "))
-        .all(|line| line.contains("@sha256:")));
+    // `scratch` is Docker's reserved empty image (the release build's sccache stage).
+    assert!(
+        dockerfile
+            .lines()
+            .filter(|line| line.starts_with("FROM "))
+            .all(|line| line.contains("@sha256:")
+                || line.split_whitespace().nth(1) == Some("scratch"))
+    );
     assert!(!dockerfile.contains("apt-get install"));
     assert!(!dockerfile.contains("COPY . ."));
     assert!(!dockerfile.contains("latest"));
