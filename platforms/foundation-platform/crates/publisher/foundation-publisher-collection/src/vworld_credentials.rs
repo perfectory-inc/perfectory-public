@@ -145,56 +145,88 @@ fn emit_deprecated_alias_warning(alias: &str, canonical: &str) {
     );
 }
 
-const USERNAME: &str = "FOUNDATION_PLATFORM_VWORLD_USERNAME";
-const DATASET_USERNAME: &str = "FOUNDATION_PLATFORM_VWORLD_DATASET_USERNAME";
-const LEGACY_USERNAME: &str = "VWORLD_USERNAME";
-const PASSWORD: &str = "FOUNDATION_PLATFORM_VWORLD_PASSWORD";
-const DATASET_PASSWORD: &str = "FOUNDATION_PLATFORM_VWORLD_DATASET_PASSWORD";
-const LEGACY_PASSWORD: &str = "VWORLD_PASSWORD";
-
-/// The V-World sign-in of a dataset download.
+/// The VWorld sign-in of a dataset download.
 ///
-/// Each credential is read under its canonical name or a deprecated alias of
-/// `config/environment-variable-naming.contract.json`, canonical first, an alias warned by name; a test
-/// holds these names to the contract.
-#[derive(clap::Args, Clone, Debug, Default)]
+/// Each credential is a setting under its canonical name and under each deprecated alias of
+/// `config/environment-variable-naming.contract.json`, made from the contract when clap asks (the names live
+/// there alone); the canonical one wins, and an alias is warned by name.
+#[derive(Clone, Debug, Default)]
 pub struct VWorldLoginSettings {
-    #[arg(long = "vworld-username", env = USERNAME, value_parser = non_blank, hide_env_values = true)]
-    username: Option<String>,
-    #[arg(long = "vworld-dataset-username", env = DATASET_USERNAME, value_parser = non_blank, hide_env_values = true, hide = true)]
-    dataset_username: Option<String>,
-    #[arg(long = "legacy-vworld-username", env = LEGACY_USERNAME, value_parser = non_blank, hide_env_values = true, hide = true)]
-    legacy_username: Option<String>,
-    #[arg(long = "vworld-password", env = PASSWORD, value_parser = non_blank, hide_env_values = true)]
-    password: Option<String>,
-    #[arg(long = "vworld-dataset-password", env = DATASET_PASSWORD, value_parser = non_blank, hide_env_values = true, hide = true)]
-    dataset_password: Option<String>,
-    #[arg(long = "legacy-vworld-password", env = LEGACY_PASSWORD, value_parser = non_blank, hide_env_values = true, hide = true)]
-    legacy_password: Option<String>,
+    given: BTreeMap<String, String>,
+}
+
+/// The login credentials' names, each canonical name first and then its aliases, and whether it is an alias.
+fn login_names() -> Vec<(String, bool)> {
+    let Ok(migration) = vworld_migration() else {
+        return Vec::new();
+    };
+    [VWorldCredential::Username, VWorldCredential::Password]
+        .into_iter()
+        .flat_map(|credential| {
+            let names = migration.credentials.get(credential);
+            std::iter::once((names.canonical.clone(), false)).chain(
+                names
+                    .deprecated_aliases
+                    .iter()
+                    .map(|alias| (alias.clone(), true)),
+            )
+        })
+        .collect()
+}
+
+impl clap::FromArgMatches for VWorldLoginSettings {
+    fn from_arg_matches(matches: &clap::ArgMatches) -> Result<Self, clap::Error> {
+        let given = login_names()
+            .into_iter()
+            .filter_map(|(name, _)| {
+                let value = matches.try_get_one::<String>(&name).ok().flatten()?.clone();
+                Some((name, value))
+            })
+            .collect();
+        Ok(Self { given })
+    }
+
+    fn update_from_arg_matches(&mut self, matches: &clap::ArgMatches) -> Result<(), clap::Error> {
+        *self = Self::from_arg_matches(matches)?;
+        Ok(())
+    }
+}
+
+impl clap::Args for VWorldLoginSettings {
+    fn augment_args(command: clap::Command) -> clap::Command {
+        login_names()
+            .into_iter()
+            .fold(command, |command, (name, alias)| {
+                let long = name
+                    .strip_prefix("FOUNDATION_PLATFORM_")
+                    .unwrap_or(&name)
+                    .to_ascii_lowercase()
+                    .replace('_', "-");
+                command.arg(
+                    clap::Arg::new(name.clone())
+                        .long(long)
+                        .env(name)
+                        .value_parser(non_blank)
+                        .action(clap::ArgAction::Set)
+                        .hide_env_values(true)
+                        .hide(alias),
+                )
+            })
+    }
+
+    fn augment_args_for_update(command: clap::Command) -> clap::Command {
+        Self::augment_args(command)
+    }
 }
 
 impl VWorldLoginSettings {
-    fn given(&self) -> BTreeMap<String, String> {
-        [
-            (USERNAME, &self.username),
-            (DATASET_USERNAME, &self.dataset_username),
-            (LEGACY_USERNAME, &self.legacy_username),
-            (PASSWORD, &self.password),
-            (DATASET_PASSWORD, &self.dataset_password),
-            (LEGACY_PASSWORD, &self.legacy_password),
-        ]
-        .into_iter()
-        .filter_map(|(name, value)| Some((name.to_owned(), value.clone()?)))
-        .collect()
-    }
-
     /// The username, canonical first.
     ///
     /// # Errors
     /// Fails when the naming contract does not parse.
     pub fn username(&self) -> anyhow::Result<Option<String>> {
         resolve_vworld_credential_from_map_with_warning(
-            &self.given(),
+            &self.given,
             VWorldCredential::Username,
             emit_deprecated_alias_warning,
         )
@@ -206,7 +238,7 @@ impl VWorldLoginSettings {
     /// Fails when the naming contract does not parse.
     pub fn password(&self) -> anyhow::Result<Option<String>> {
         resolve_vworld_credential_from_map_with_warning(
-            &self.given(),
+            &self.given,
             VWorldCredential::Password,
             emit_deprecated_alias_warning,
         )
