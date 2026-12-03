@@ -81,6 +81,44 @@ test_bare_apt_get_is_refused if {
 	refused(one(with_job("test", "steps", [{"run": "sudo apt-get update\nsudo apt-get install -y postgresql-client"}])))
 }
 
+deploy_role := {"name": "Assume the role", "uses": "aws-actions/configure-aws-credentials@3333333333333333333333333333333333333333"}
+
+deploy_step := {"name": "Deploy", "run": "python3 platforms/foundation-platform/scripts/deploy/worker_autodeploy.py ci"}
+
+generate_step := {"name": "Generate the declared artifacts", "run": "bash \"$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh\""}
+
+# The role's Action is one the context admits, so only the rule below can refuse.
+deploy_ctx := object.union(ctx, {"selected_actions": array.concat(ctx.selected_actions, [deploy_role.uses])})
+
+deploy_denials(steps) := denials if {
+	denials := deny with input as one(with_job("test", "steps", steps)) with data.context as deploy_ctx
+}
+
+refused_for_its_declared_artifacts(steps) if {
+	denials := deploy_denials(steps)
+	count(denials) > 0
+	every msg in denials {
+		contains(msg, "scripts/ci/generate-declared.sh")
+	}
+}
+
+# W123m: #1896's first `Deploy the Workers` read a declared artifact its job never generated.
+test_a_deploy_job_without_the_declared_artifacts_is_refused if {
+	refused_for_its_declared_artifacts([checkout, deploy_role, deploy_step])
+}
+
+test_a_deploy_job_that_generates_them_after_the_deploy_is_refused if {
+	refused_for_its_declared_artifacts([checkout, deploy_role, deploy_step, generate_step])
+}
+
+test_a_deploy_job_that_generates_them_first_is_accepted if {
+	count(deploy_denials([checkout, generate_step, deploy_role, deploy_step])) == 0
+}
+
+test_a_job_that_runs_deploy_scripts_with_no_role_is_accepted if {
+	accepted(one(with_job("test", "steps", [checkout, {"run": "python3 scripts/deploy/aws-stack.py target --ref HEAD"}])))
+}
+
 test_bare_apt_install_is_refused if refused(one(with_job("test", "steps", [{"run": "sudo apt install -y cmake"}])))
 
 test_the_apt_install_script_and_a_comment_naming_apt_are_accepted if {
