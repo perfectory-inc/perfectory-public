@@ -9,7 +9,10 @@
 //!   and the listed files Bronze does not hold, newest first up to the catalog's `vworld_max_new_bytes_per_run`
 //!   (`files_bronze_lacks`): its outcome's summary lists their releases, which the step adds as partitions, and the
 //!   RAON selection archives Bronze lacks (`task_files`, `vworld_raon_archives_collect::plan_archives`), which the
-//!   step adds with the prefix of the lane's x86 task. Until the ledger holds the host's rows of the listed sources it
+//!   step adds with the prefix of the lane's x86 task. Its summary also has, per source, what Bronze lacks of every
+//!   listed file whatever the limits (`unfetched`: files, bytes, the oldest provider date, `unfetched_by_source`),
+//!   which the lane's Dagster check holds to the contract's bound (root ADR-0514 §3, the host's "listed but not in
+//!   Bronze" page). Until the ledger holds the host's rows of the listed sources it
 //!   collects it says it waits for their import (`ledger_pool::awaiting_import`): it listed, and it neither reads the
 //!   ledger's objects nor plans a file.
 //! - `collect-vworld-dataset-files`, the run of the partitions Dagster starts once they are added: the listing
@@ -32,6 +35,7 @@ use std::sync::Arc;
 use anyhow::{bail, Context};
 use foundation_outbox::R2ObjectStorage;
 use foundation_publisher_collection::bronze_object_members::{self, RunConfig};
+use foundation_publisher_collection::vworld_dataset_file_ingest::sweep_plan::unfetched_by_source;
 use foundation_publisher_collection::vworld_dataset_file_ingest::{
     files_bronze_lacks, inventory_of_releases,
 };
@@ -207,22 +211,29 @@ pub async fn run() -> anyhow::Result<()> {
     let archives =
         crate::vworld_raon_archives_collect::plan_archives(&sweep, &inventory, &database_url)
             .await?;
-    let bytes = lacked.iter().map(|file| file.size_bytes).sum::<u64>();
+    let bytes = lacked
+        .planned
+        .iter()
+        .map(|file| file.size_bytes)
+        .sum::<u64>();
     let files = lacked
+        .planned
         .iter()
         .map(|file| file.release.as_str())
         .collect::<Vec<_>>();
-    let (task_files, archives_by_source) = archives.unwrap_or_default();
+    let unfetched = unfetched_by_source(lacked.lacking.iter().chain(&archives.lacking));
+    let unfetched_files = lacked.lacking.len() + archives.lacking.len();
     println!(
         "{SUMMARY} {}",
         json!({"collection": sweep.collection, "files": files.len(), "listed_bytes": bytes,
-               "task_files": task_files.len(), "status": "planned"})
+               "task_files": archives.releases.len(), "unfetched_files": unfetched_files,
+               "status": "planned"})
     );
     pipes::outcome(
         "unchanged",
         Some(
-            &json!({"collection": sweep.collection, "files": files, "task_files": task_files,
-                     "archives_by_source": archives_by_source}),
+            &json!({"collection": sweep.collection, "files": files, "task_files": archives.releases,
+                     "archives_by_source": archives.by_source, "unfetched": unfetched}),
         ),
     );
     Ok(())

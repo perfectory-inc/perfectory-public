@@ -18,6 +18,7 @@ with Dagster): its output is the log, and its report is its last `fake-report` l
 
 import base64
 import copy
+import datetime
 import io
 import json
 import os
@@ -442,6 +443,32 @@ class TheLedgerImport(unittest.TestCase):
         self.assertEqual([line.split()[1] for line in lines], imported)
         self.assertTrue(all(line.startswith("import-bronze-ledger-rows ") and line.endswith(" rt") for line in lines))
         self.assertEqual(vendor.calls[0][0].rsplit(":", 1)[1], collect_lane.LEDGER_IMPORT)
+
+
+class WhatBronzeLacks(unittest.TestCase):
+    """Root ADR-0514 §3 on AWS: a source is late when a listed file Bronze lacks is older than the lane's bound; an
+    undated one is the oldest; a plan that reported nothing is late as a whole (definitions.unfetched_result)."""
+
+    NOW = datetime.datetime(2099, 6, 10, 12, tzinfo=datetime.timezone.utc)
+
+    def test_only_what_is_older_than_the_bound_is_late(self):
+        summary = {"unfetched": {
+            "vworldkr__old": {"files": 2, "bytes": 9, "oldest_listed": "2099-06-07"},
+            "vworldkr__new": {"files": 1, "bytes": 3, "oldest_listed": "2099-06-08"},
+            "vworldkr__undated": {"files": 1, "bytes": 1, "oldest_listed": None}}}
+        late = collect_lane.unfetched_late(summary, 72, self.NOW)
+        self.assertEqual(sorted(late), ["vworldkr__old", "vworldkr__undated"])
+
+    def test_nothing_lacking_is_not_late_and_no_report_is(self):
+        self.assertEqual(collect_lane.unfetched_late({"unfetched": {}}, 72, self.NOW), {})
+        self.assertIsNone(collect_lane.unfetched_late({"files": []}, 72, self.NOW))
+        self.assertIsNone(collect_lane.unfetched_late(None, 72, self.NOW))
+
+    def test_the_sweep_states_the_host_s_bound_and_no_other_lane_does(self):
+        bounds = {job_id: collect_lane.unfetched_within_hours(lane) for job_id, lane in LANES.items()
+                  if collect_lane.unfetched_within_hours(lane)}
+        self.assertEqual(bounds, {"vworld_dataset_sweep": 72})
+        self.assertIn("ADR-0514", LANES["vworld_dataset_sweep"]["files"]["unfetched_within_hours_reason"])
 
 
 class TheLaneAsDeclared(unittest.TestCase):

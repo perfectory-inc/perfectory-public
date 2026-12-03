@@ -726,5 +726,98 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
                     for record in instance.fetch_materializations(dagster.AssetRecordsFilter(asset_key=key), limit=5).records}
         self.assertEqual(metadata, {"F1": "sha-F1", "F2": "sha-F2"}, "each file's own checksum is its metadata")
 
+
+@unittest.skipIf(dagster is None, "Dagster is not installed here")
+class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
+    """Root ADR-0514 §3 on AWS (the host's "listed but not in Bronze" page left with its sweep, #1949): the V-World
+    sweep's plan has the blocking check `unfetched`, which fails when a source lacks in Bronze a listed file older than
+    the contract's bound, so the plan's run fails and the run failure alarm reports it; the plan's files are added
+    first, and the check does not hold back the files' start (on_missing() waits for no check). Incident it prevents:
+    2026-10-09..11-11 49 listed archives never reached Bronze and nothing rang."""
+
+    JOB = "vworld_dataset_sweep"
+
+    def asset(self, module):
+        return next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
+                    and definition.node_def.name == self.JOB)
+
+    def plan(self, summary):
+        module, collect_lane = load(hosted=set())
+        asset = self.asset(module)
+        instance = dagster.DagsterInstance.ephemeral()
+        report = collect_lane.Report(outcome="unchanged", summary=summary)
+
+        def collect(*args, **kwargs):
+            return {"outcome": "unchanged", "state_read": None, "state_written": None, "seconds": 1.0,
+                    "report": report}
+
+        with mock.patch.object(collect_lane, "collect", collect), mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+            result = dagster.materialize([asset], instance=instance, raise_on_error=False)
+        checks = {event.asset_check_evaluation_data.check_name: event.asset_check_evaluation_data
+                  for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"}
+        return result, instance, checks, module
+
+    def days_ago(self, days):
+        return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).date().isoformat()
+
+    def test_only_a_lane_that_states_a_bound_has_the_blocking_check(self):
+        module, collect_lane = load(hosted=set())
+        graph = module.defs.resolve_asset_graph()
+        unfetched = {key.asset_key.to_user_string() for key in graph.asset_check_keys if key.name == "unfetched"}
+        self.assertEqual(unfetched, {f"collect/{self.JOB}"})
+        self.assertTrue(next(spec for spec in self.asset(module).check_specs if spec.name == "unfetched").blocking)
+        self.assertEqual(collect_lane.unfetched_within_hours(collect_lane.contract()["collect"]["lanes"][self.JOB]), 72)
+
+    def test_a_file_lacking_past_the_bound_fails_the_run_after_the_plan_added_its_files(self):
+        result, instance, checks, module = self.plan({"files": ["R1"], "task_files": [], "unfetched": {
+            "vworldkr__x": {"files": 3, "bytes": 30, "oldest_listed": self.days_ago(10)},
+            "vworldkr__y": {"files": 1, "bytes": 5, "oldest_listed": self.days_ago(1)}}})
+        self.assertFalse(result.success, "the run fails, so the run failure alarm reports it")
+        self.assertFalse(checks["unfetched"].passed)
+        self.assertEqual(checks["unfetched"].severity, dagster.AssetCheckSeverity.ERROR)
+        self.assertEqual(checks["unfetched"].metadata["files lacking"].value, 4)
+        self.assertEqual(set(checks["unfetched"].metadata["late"].value), {"vworldkr__x"})
+        self.assertEqual(instance.get_dynamic_partitions(f"{self.JOB}_files"), ["R1"])
+        self.assertIn(f"collect/{self.JOB}",
+                      {event.asset_key.to_user_string() for event in result.get_asset_materialization_events()},
+                      "the plan is recorded before its check fails the step")
+        files = dagster.AssetKey(["collect", self.JOB, "files"])
+        started = dagster.evaluate_automation_conditions(defs=module.defs, instance=instance,
+                                                         asset_selection=dagster.AssetSelection.assets(files))
+        self.assertEqual(sorted(started.get_requested_partitions(files)), ["R1"],
+                         "the failed check holds back no file: the backlog still lands")
+
+    def test_an_undated_file_bronze_lacks_counts_as_the_oldest(self):
+        result, _, checks, _ = self.plan({"files": [], "task_files": [], "unfetched": {
+            "vworldkr__x": {"files": 1, "bytes": 5, "oldest_listed": None}}})
+        self.assertFalse(result.success)
+        self.assertFalse(checks["unfetched"].passed)
+
+    def test_what_is_within_the_bound_or_nothing_lacking_passes(self):
+        for unfetched in ({}, {"vworldkr__x": {"files": 2, "bytes": 9, "oldest_listed": self.days_ago(1)}}):
+            result, _, checks, _ = self.plan({"files": [], "task_files": [], "unfetched": unfetched})
+            self.assertTrue(result.success, unfetched)
+            self.assertTrue(checks["unfetched"].passed, unfetched)
+
+    def test_a_plan_that_reports_no_unfetched_fails_it(self):
+        result, _, checks, _ = self.plan({"files": [], "task_files": []})
+        self.assertFalse(result.success, "what the plan cannot see is late")
+        self.assertFalse(checks["unfetched"].passed)
+
+    def test_a_plan_not_ready_leaves_it_unjudged(self):
+        module, collect_lane = load(hosted=set())
+
+        def not_ready(*args, **kwargs):
+            raise collect_lane.NotReady("the ledger awaits its import")
+
+        asset = self.asset(module)
+        with mock.patch.object(collect_lane, "collect", not_ready), mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+            result = dagster.materialize([asset], instance=dagster.DagsterInstance.ephemeral(), raise_on_error=False)
+        checks = {event.asset_check_evaluation_data.check_name: event.asset_check_evaluation_data
+                  for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"}
+        self.assertTrue(result.success)
+        self.assertEqual(checks["unfetched"].severity, dagster.AssetCheckSeverity.WARN)
+
+
 if __name__ == "__main__":
     unittest.main()

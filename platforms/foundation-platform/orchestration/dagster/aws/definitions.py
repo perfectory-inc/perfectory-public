@@ -41,7 +41,12 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
 - a lane whose files have a `task` (the V-World sweep's RAON archives, root ADR-0170 2026-12-03 W123h note) has its
   plan add those files (`task_files`) as partitions with the task's key prefix, and its files step runs them in that
   ECS task, started through Pipes (task_lane.py): the one step off Graviton the contract names. An attended plan run's
-  tag task_lane.MAX_TASK_FILES_TAG limits the files that plan gives the task.
+  tag task_lane.MAX_TASK_FILES_TAG limits the files that plan gives the task;
+- a lane whose `files` state `unfetched_within_hours` (the V-World sweep) is held to what Bronze lacks of what it
+  lists (root ADR-0514 §3, the host's "listed but not in Bronze" page, gone with the host's sweep in #1949): its plan
+  reports per source the files Bronze lacks, whatever its limits, with the oldest provider date among them, and the
+  plan's blocking check `unfetched` fails when one is older than the bound (`unfetched_result`), so its run fails
+  and alerts.py's run failure alarm reports it, as a load's contract check does.
 """
 
 import datetime
@@ -77,6 +82,7 @@ GROUP = "collect"
 READY = "ready"
 COLLECTED = "collected"
 LOADED = "loaded"
+UNFETCHED = "unfetched"
 
 
 # What handles a start: a request or a materialization. Dagster 1.13.27's since_last_handled() also counts the asset's
@@ -252,6 +258,21 @@ def step_results(report, defaults, facts, version=None):
     return [*reported, *(result for result in defaults if identity(result) not in said)]
 
 
+def unfetched_result(key, summary, hours, now=None):
+    """The plan's check UNFETCHED: no source lacks in Bronze a file it listed whose provider date is older than `hours`
+    (collect_lane.unfetched_late). A plan that reported no `unfetched` fails it: what it cannot see is late."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    late = collect_lane.unfetched_late(summary, hours, now)
+    if late is None:
+        return AssetCheckResult(check_name=UNFETCHED, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
+                                metadata={"missing": "the plan reported no unfetched"})
+    lacking = summary["unfetched"].values()
+    return AssetCheckResult(check_name=UNFETCHED, asset_key=key, passed=not late, severity=AssetCheckSeverity.ERROR,
+                            metadata={"bound hours": hours, "files lacking": sum(entry["files"] for entry in lacking),
+                                      "bytes lacking": sum(entry["bytes"] for entry in lacking),
+                                      "late sources": len(late), "late": late})
+
+
 def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     """The assets and the automation sensor of lane `job_id`."""
     load = collect_lane.started_by_inputs(lane)
@@ -262,6 +283,15 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     deps = [output_key(other, lanes[other]) for other in collect_lane.producers(job_id, platform, job_list)] if load \
         else []
     done = LOADED if load else COLLECTED
+    unfetched_hours = collect_lane.unfetched_within_hours(lane)
+    unfetched_specs = [AssetCheckSpec(UNFETCHED, asset=key, blocking=True, description=(
+        f"Bronze holds every file the lane lists within {unfetched_hours} hours of its provider date (root ADR-0514 "
+        "§3): a failure fails the run, which the run failure alarm reports."))] if unfetched_hours else []
+
+    def not_checked(why):
+        """The check UNFETCHED of a run whose plan did not run to its end: not judged (WARN), as `done` is."""
+        return [AssetCheckResult(check_name=UNFETCHED, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
+                                 metadata=why)] if unfetched_hours else []
 
     @multi_asset(name=job_id,
                  specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps,
@@ -276,7 +306,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                   "client, a state to start from (ADR-0623 §4).")),
                               AssetCheckSpec(done, asset=key, description=(
                                   "The run loaded what its inputs owed (changed or unchanged)." if load else
-                                  "The run read its source to the end (changed or unchanged) and saved its state."))])
+                                  "The run read its source to the end (changed or unchanged) and saved its state.")),
+                              *unfetched_specs])
     def collector(context):
         import boto3
 
@@ -305,6 +336,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                  metadata={"waits for": str(waiting)}),
                 AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
                                  metadata={"not run": str(waiting)}),
+                *not_checked({"not run": str(waiting)}),
                 *(MaterializeResult(asset_key=each, metadata={"outcome": "waiting", "waits for": str(waiting)},
                                     data_version=unchanged(each)) for each in keys if materializes)],
                 {}, unchanged if materializes else None)
@@ -317,7 +349,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             yield from step_results(error.report, [
                 AssetCheckResult(check_name=READY, asset_key=key, passed=True),
                 AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
-                                 metadata={"failed": str(error)})], {})
+                                 metadata={"failed": str(error)}),
+                *not_checked({"not run": str(error)})], {})
             raise Failure(str(error)) from None
         word = result["outcome"]
         if result["report"].outcome is None:
@@ -336,6 +369,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                               [*summary.get("files", []), *task_lane.task_keys(lane, summary.get("task_files", []))])
             metadata["files added"] = len(added)
             wrote = bool(added)
+        # Last, after the materialization: a failed blocking check fails the step once its events are logged
+        # (dagster 1.13.27 execute_step: DagsterAssetCheckFailedError after the step's events).
+        unfetched = [unfetched_result(key, result["report"].summary, unfetched_hours)] if unfetched_hours else []
 
         def version(each):
             return data_version(context.instance, each, wrote, run_id)
@@ -344,8 +380,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             AssetCheckResult(check_name=READY, asset_key=key, passed=True),
             AssetCheckResult(check_name=done, asset_key=key, passed=word in source_read_checks.READ
                              or word in ("waiting", "skipped"), metadata=metadata),
-            *(MaterializeResult(asset_key=each, metadata=metadata, data_version=version(each)) for each in keys)],
-            facts, version)
+            *(MaterializeResult(asset_key=each, metadata=metadata, data_version=version(each)) for each in keys),
+            *unfetched], facts, version)
         context.log.info(f"{job_id}: {word}")
 
     sensor = AutomationConditionSensorDefinition(

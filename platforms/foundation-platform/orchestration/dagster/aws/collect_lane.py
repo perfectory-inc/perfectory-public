@@ -262,6 +262,28 @@ def freshness_days(lane):
     return days
 
 
+def unfetched_within_hours(lane):
+    """The hours within which a listed file must be in Bronze (`files.unfetched_within_hours`, root ADR-0514 §3); None
+    for a lane that states none."""
+    return lane.get("files", {}).get("unfetched_within_hours")
+
+
+def unfetched_late(summary, hours, now):
+    """The sources of a plan's `unfetched` (per source: the files Bronze lacks of what it lists, their bytes, and the
+    oldest provider date among them) whose oldest is older than `hours` at `now`: an undated one (`oldest_listed`
+    null) is the oldest (root ADR-0514 §3). None when the plan reported no `unfetched`: what it cannot see is late."""
+    unfetched = (summary or {}).get("unfetched")
+    if not isinstance(unfetched, dict):
+        return None
+    bound = now - datetime.timedelta(hours=hours)
+    late = {}
+    for source, entry in sorted(unfetched.items()):
+        listed = entry.get("oldest_listed")
+        if listed is None or datetime.datetime.fromisoformat(listed).replace(tzinfo=datetime.timezone.utc) < bound:
+            late[source] = entry
+    return late
+
+
 def vendor_function(platform):
     return f"{platform['tags']['project']}-r2-vend"
 
