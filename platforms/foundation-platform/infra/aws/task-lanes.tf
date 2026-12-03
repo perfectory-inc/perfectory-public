@@ -18,8 +18,8 @@ variable "raon_image" {
 }
 
 locals {
-  # Each lane whose files have a task of their own, to that task.
-  task_lanes = { for id, lane in local.collect.lanes : id => lane.files.task if try(lane.files.task, null) != null }
+  # Each lane whose files have a task of their own, to that task with the lane's role.
+  task_lanes = { for id, lane in local.collect.lanes : id => merge(lane.files.task, { role = lane.role }) if try(lane.files.task, null) != null }
   # Each task's image, by the name the release's record gives it (the task's image).
   task_lane_images = { raon = var.raon_image }
 }
@@ -27,7 +27,7 @@ locals {
 # The task's execution role: write its log, nothing else (its image is public in GHCR, pulled anonymously).
 resource "aws_iam_role" "task_lane_execution" {
   for_each             = local.task_lanes
-  name                 = "${local.project}-${local.collect.lanes[each.key].role}-execution"
+  name                 = "${local.project}-${each.value.role}-execution"
   path                 = local.contract.ecs.run_role_path
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
