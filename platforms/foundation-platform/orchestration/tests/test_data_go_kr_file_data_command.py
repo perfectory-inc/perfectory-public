@@ -66,7 +66,9 @@ if sys.argv[1] == "load-data-go-kr-file-data-silver":
 assert sys.argv[1] == "plan-silver-load-objects", sys.argv
 p = "FOUNDATION_PLATFORM_SILVER_LOAD_"
 table = os.environ[p + "TABLE"]
-assert os.environ[p + "SOURCE_SLUGS"] == "datagokr__" + table[len("silver."):]
+# The file's table is the contract's, not its slug's (W121e: S renamed the 행정동 tables).
+files = json.load(open(os.environ["FAKE_CONTRACT"], encoding="utf-8"))["files"]
+assert files[os.environ[p + "SOURCE_SLUGS"][len("datagokr__"):]]["table"] == table
 assert (os.environ[p + "WINDOW_DAYS"], os.environ[p + "MAX_OBJECTS"]) == ("7", "1")
 out = os.environ[p + "OUTPUT_DIR"]
 os.makedirs(os.path.join(out, "objects"), exist_ok=True)
@@ -121,6 +123,7 @@ class DataGoKrFileDataCommand(unittest.TestCase):
         self.env = {
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FOUNDATION_DATA_GO_KR_FILE_DATA_STATE_ROOT": str(self.state),
             "FAKE_STATE": str(self.fake),
+            "FAKE_CONTRACT": str(CONTRACT),
             **{name: "planted-" + name.lower() for name in NEEDS},
             "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT": "https://r2.invalid",
         }
