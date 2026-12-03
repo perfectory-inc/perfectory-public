@@ -3,6 +3,10 @@
 For hosts that hold an R2 access key but no AWS tooling: the shape ledger check writes its captures
 with the short-lived key its unit mints for it (root ADR-0476), whose session token rides in
 x-amz-security-token. One object per call, whole in memory; not for data files.
+
+Retires with the host (coordinator decision 2026-12-03, W126): not ported to AWS. Delete this file in
+the pull request that moves its two callers (shape-ledger-check.py, parcel-promotions-publish.py) to
+AWS; until then it takes no new caller (tools/semgrep/rules/r2-object-retires-with-the-host.yml).
 """
 
 from __future__ import annotations
