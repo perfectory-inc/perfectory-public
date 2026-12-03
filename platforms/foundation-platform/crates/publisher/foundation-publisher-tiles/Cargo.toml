@@ -18,6 +18,7 @@ bytes = { workspace = true }
 catalog-application = { workspace = true }
 catalog-domain = { workspace = true }
 catalog-infrastructure = { workspace = true }
+csv = { workspace = true }
 flate2 = { workspace = true }
 foundation-outbox = { workspace = true }
 foundation-publisher-core = { workspace = true }

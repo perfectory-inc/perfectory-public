@@ -547,8 +547,18 @@ pub struct PreparedHandoff<W> {
     pub ids: ServedIds,
 }
 
-fn csv_field(value: &str) -> String {
-    format!("\"{}\"", value.replace('"', "\"\""))
+/// One GDAL input line: `fields` each quoted (a quote doubled) by the `csv` crate, then `last` as it
+/// is. The hex WKB, and the header's `geometry`, stay unquoted, so a line is the bytes the bakes wrote
+/// before the crate: the partition digests hash the lines (root ADR-0316) and do not change.
+fn csv_line<'a>(fields: impl IntoIterator<Item = &'a str>, last: &str) -> anyhow::Result<String> {
+    let mut writer = csv::WriterBuilder::new()
+        .quote_style(csv::QuoteStyle::Always)
+        .terminator(csv::Terminator::Any(b','))
+        .from_writer(Vec::new());
+    writer.write_record(fields)?;
+    let mut line = String::from_utf8(writer.into_inner()?)?;
+    line.push_str(last);
+    Ok(line)
 }
 
 /// Streams the handoff once into `csv` — one CSV row per feature: id, properties, hex WKB —
@@ -593,19 +603,16 @@ pub fn prepare_handoff<W: CsvOut>(
             let names: Vec<String> = std::iter::once(summary.feature_id_property.clone())
                 .chain(row.properties.keys().cloned())
                 .collect();
-            let header: Vec<String> = names.iter().map(|name| csv_field(name)).collect();
-            csv.header(&format!("{},geometry", header.join(",")))?;
+            csv.header(&csv_line(names.iter().map(String::as_str), "geometry")?)?;
             columns = Some(names);
         }
         let columns = columns.as_deref().unwrap_or_default();
-        let mut fields = vec![csv_field(&row.feature_id)];
-        fields.extend(
+        let fields = std::iter::once(row.feature_id.as_str()).chain(
             columns[1..]
                 .iter()
-                .map(|name| csv_field(row.properties.get(name).map_or("", String::as_str))),
+                .map(|name| row.properties.get(name).map_or("", String::as_str)),
         );
-        fields.push(row.geometry_wkb_hex);
-        csv.row(&row.feature_id, &fields.join(","))?;
+        csv.row(&row.feature_id, &csv_line(fields, &row.geometry_wkb_hex)?)?;
         hashes.push(id_hash(&row.feature_id));
         Ok(())
     })?;

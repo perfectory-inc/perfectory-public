@@ -151,9 +151,9 @@ fn read_billing_rows(config: &Config) -> anyhow::Result<Vec<BillingRow>> {
         }
         let bytes = fs::read(input_csv)
             .with_context(|| format!("failed to read InputCsv {}", input_csv.display()))?;
-        let text = String::from_utf8(strip_utf8_bom(&bytes).to_vec())
-            .with_context(|| format!("InputCsv must be UTF-8: {}", input_csv.display()))?;
-        return parse_csv(&text);
+        return parse_csv(&bytes).with_context(|| {
+            format!("InputCsv is not a UTF-8 CSV table: {}", input_csv.display())
+        });
     }
 
     let Some(input_json) = config.input_json.as_ref() else {
@@ -198,59 +198,27 @@ fn rows_from_json(raw: Value) -> anyhow::Result<Vec<BillingRow>> {
         .collect()
 }
 
-fn parse_csv(text: &str) -> anyhow::Result<Vec<BillingRow>> {
-    let mut lines = text.lines().filter(|line| !line.trim().is_empty());
-    let Some(header_line) = lines.next() else {
-        bail!("InputCsv must contain a header row");
-    };
-    let headers = parse_csv_record(header_line)?;
+/// The billing export as the `csv` crate reads it: the header names every row's fields, a row of
+/// another width is refused, and a leading UTF-8 BOM, blank lines and quoted line breaks are the
+/// crate's to handle.
+fn parse_csv(bytes: &[u8]) -> anyhow::Result<Vec<BillingRow>> {
+    let mut reader = csv::Reader::from_reader(bytes);
+    let headers = reader.headers()?.clone();
     if headers.is_empty() {
         bail!("InputCsv must contain a header row");
     }
-
-    let mut rows = Vec::new();
-    for (index, line) in lines.enumerate() {
-        let fields = parse_csv_record(line)
-            .with_context(|| format!("failed to parse CSV data row {}", index + 2))?;
-        if fields.len() != headers.len() {
-            bail!(
-                "CSV data row {} has {} fields, expected {}",
-                index + 2,
-                fields.len(),
-                headers.len()
-            );
-        }
-        rows.push(BillingRow {
-            fields: headers.iter().cloned().zip(fields).collect(),
-        });
-    }
-    Ok(rows)
-}
-
-fn parse_csv_record(line: &str) -> anyhow::Result<Vec<String>> {
-    let mut fields = Vec::new();
-    let mut field = String::new();
-    let mut chars = line.trim_start_matches('\u{feff}').chars().peekable();
-    let mut in_quotes = false;
-    while let Some(ch) = chars.next() {
-        match ch {
-            '"' if in_quotes && chars.peek() == Some(&'"') => {
-                field.push('"');
-                chars.next();
-            }
-            '"' => in_quotes = !in_quotes,
-            ',' if !in_quotes => {
-                fields.push(field.clone());
-                field.clear();
-            }
-            _ => field.push(ch),
-        }
-    }
-    if in_quotes {
-        bail!("CSV row has an unterminated quoted field");
-    }
-    fields.push(field);
-    Ok(fields)
+    reader
+        .records()
+        .map(|record| -> anyhow::Result<BillingRow> {
+            Ok(BillingRow {
+                fields: headers
+                    .iter()
+                    .map(str::to_owned)
+                    .zip(record?.iter().map(str::to_owned))
+                    .collect(),
+            })
+        })
+        .collect()
 }
 
 fn billing_entries(
@@ -518,10 +486,6 @@ fn key(name: &str) -> String {
     format!("{PREFIX}_{name}")
 }
 
-fn strip_utf8_bom(bytes: &[u8]) -> &[u8] {
-    bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes)
-}
-
 impl DecimalAmount {
     const fn zero() -> Self {
         Self { units: 0, scale: 0 }
@@ -618,4 +582,30 @@ fn pow10_lossless(scale: u32) -> i128 {
         value *= 10;
     }
     value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_csv;
+
+    #[test]
+    fn the_billing_csv_is_read_by_its_header_through_a_bom_quotes_and_blank_lines(
+    ) -> anyhow::Result<()> {
+        let rows = parse_csv(
+            "\u{feff}BucketName,Operation,Note\r\nb1,PutObject,\"a, \"\"quoted\"\"\nnote\"\r\n\r\nb2,GetObject,\r\n"
+                .as_bytes(),
+        )?;
+        assert_eq!(rows.len(), 2);
+        assert_eq!(super::field(&rows[0], "BucketName"), "b1");
+        assert_eq!(super::field(&rows[0], "Note"), "a, \"quoted\"\nnote");
+        assert_eq!(super::field(&rows[1], "Operation"), "GetObject");
+        assert_eq!(super::field(&rows[1], "Note"), "");
+        Ok(())
+    }
+
+    #[test]
+    fn a_row_of_another_width_and_a_missing_header_are_refused() {
+        assert!(parse_csv(b"BucketName,Operation\nb1\n").is_err());
+        assert!(parse_csv(b"").is_err());
+    }
 }

@@ -32,6 +32,7 @@ collection-domain = { workspace = true }
 collection-application = { workspace = true }
 collection-infrastructure = { workspace = true }
 chrono = { workspace = true }
+csv = { workspace = true }
 foundation-contracts = { workspace = true }
 stewardship-domain = { workspace = true }
 stewardship-infrastructure = { workspace = true }

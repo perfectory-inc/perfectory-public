@@ -395,12 +395,11 @@ fn job_report(
     }
 }
 
-fn parse_inventory_summary_csv(csv: &str) -> Result<Vec<VWorldDatasetInventoryDataset>> {
-    let mut lines = csv.lines().filter(|line| !line.trim().is_empty());
-    let header = lines
-        .next()
-        .context("VWorld inventory summary CSV header is required")?;
-    let expected_header = [
+/// The inventory summary the Spark job writes (`vworld_parcel_editions.py --summary-output`), read
+/// by the `csv` crate: its header must be the seven columns below in order, and every row their
+/// width.
+fn parse_inventory_summary_csv(summary: &str) -> Result<Vec<VWorldDatasetInventoryDataset>> {
+    const HEADER: [&str; 7] = [
         "module",
         "svc_cde",
         "ds_id",
@@ -409,61 +408,37 @@ fn parse_inventory_summary_csv(csv: &str) -> Result<Vec<VWorldDatasetInventoryDa
         "large_file_count",
         "listed_gib",
     ];
-    if parse_csv_line(header) != expected_header {
+    let mut reader = csv::Reader::from_reader(summary.as_bytes());
+    let header = reader
+        .headers()
+        .context("VWorld inventory summary CSV header is required")?;
+    if !header.iter().eq(HEADER) {
         anyhow::bail!("VWorld inventory summary CSV header mismatch");
     }
-
-    let mut inventory = Vec::new();
-    for (index, line) in lines.enumerate() {
-        let values = parse_csv_line(line);
-        if values.len() != expected_header.len() {
-            anyhow::bail!(
-                "VWorld inventory summary CSV row {} expected {} columns, got {}",
-                index + 2,
-                expected_header.len(),
-                values.len()
-            );
-        }
-        inventory.push(VWorldDatasetInventoryDataset {
-            module: values[0].clone(),
-            svc_cde: values[1].clone(),
-            ds_id: values[2].clone(),
-            file_pages: parse_u64(&values[3], "file_pages", index + 2)?,
-            file_count: parse_u64(&values[4], "file_count", index + 2)?,
-            large_file_count: parse_u64(&values[5], "large_file_count", index + 2)?,
-            listed_gib: values[6].clone(),
-        });
-    }
-    Ok(inventory)
-}
-
-fn parse_csv_line(line: &str) -> Vec<String> {
-    let mut values = Vec::new();
-    let mut current = String::new();
-    let mut chars = line.chars().peekable();
-    let mut in_quotes = false;
-    while let Some(ch) = chars.next() {
-        match ch {
-            '"' if in_quotes && chars.peek() == Some(&'"') => {
-                current.push('"');
-                let _ = chars.next();
-            }
-            '"' => in_quotes = !in_quotes,
-            ',' if !in_quotes => values.push(std::mem::take(&mut current)),
-            _ => current.push(ch),
-        }
-    }
-    values.push(current);
-    if let Some(first) = values.first_mut() {
-        *first = first.trim_start_matches('\u{feff}').to_owned();
-    }
-    values
-}
-
-fn parse_u64(value: &str, field: &str, row: usize) -> Result<u64> {
-    value.parse::<u64>().with_context(|| {
-        format!("VWorld inventory summary CSV row {row} field {field} must be u64")
-    })
+    reader
+        .records()
+        .map(|record| -> Result<VWorldDatasetInventoryDataset> {
+            let record = record.context("VWorld inventory summary CSV row")?;
+            let line = record.position().map_or(0, csv::Position::line);
+            let count = |field: usize| {
+                record[field].parse::<u64>().with_context(|| {
+                    format!(
+                        "VWorld inventory summary CSV line {line} field {} must be u64",
+                        HEADER[field]
+                    )
+                })
+            };
+            Ok(VWorldDatasetInventoryDataset {
+                module: record[0].to_owned(),
+                svc_cde: record[1].to_owned(),
+                ds_id: record[2].to_owned(),
+                file_pages: count(3)?,
+                file_count: count(4)?,
+                large_file_count: count(5)?,
+                listed_gib: record[6].to_owned(),
+            })
+        })
+        .collect()
 }
 
 fn listed_gib_total(jobs: &[VWorldDatasetCollectionJobReport]) -> String {
