@@ -1,0 +1,65 @@
+"""The lakehouse bucket's lifecycle list (config/lakehouse-bucket.contract.json, root ADR-0634 §8).
+
+infra/lakehouse-bucket applies the list whole, so a wrong rule deletes data within a day: no delete rule
+may reach a store that is kept (Bronze, the tables, the evidence, the photo and document originals), and
+an area that declares an expiry has its rule.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+CONTRACT = json.loads((ROOT / "config" / "lakehouse-bucket.contract.json").read_text(encoding="utf-8"))
+NAMING = json.loads((ROOT / "config" / "naming.contract.json").read_text(encoding="utf-8"))
+R2 = json.loads((ROOT / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
+BUCKET = R2["connections"]["lakehouse"]["expected_values"]["FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET"]
+RULES = CONTRACT["lifecycle"]["rules"]
+# Root ADR-0634: the photo ladders are derived and deleted; every other form of a kept area is kept.
+DERIVED_FORMS = {("media", "rendition")}
+
+
+def kept_heads() -> list[str]:
+    """The fixed head of every kept form of the bucket's live canonical areas (the area's prefix when it
+    names no forms)."""
+    heads = []
+    for name, area in NAMING["areas"].items():
+        if area.get("bucket") != BUCKET or area.get("class") != "canonical" or area.get("status") != "live":
+            continue
+        forms = area.get("forms") or {"": area["prefix"]}
+        heads += [form.split("{", 1)[0] for form_name, form in forms.items() if (name, form_name) not in DERIVED_FORMS]
+    return heads
+
+
+class LifecycleList(unittest.TestCase):
+    def test_every_rule_has_one_name_and_one_action(self):
+        ids = [rule["id"] for rule in RULES]
+        self.assertEqual(len(ids), len(set(ids)))
+        for rule in RULES:
+            actions = {"delete_after_seconds", "abort_multipart_uploads_after_seconds"} & rule.keys()
+            self.assertEqual(len(actions), 1, rule["id"])
+            self.assertTrue(rule["reason"], rule["id"])
+            if "delete_after_seconds" in rule:
+                self.assertTrue(rule["prefix"].endswith("/"), f"{rule['id']}: a delete rule names a whole folder")
+
+    def test_no_delete_rule_reaches_a_kept_store(self):
+        heads = kept_heads()
+        self.assertIn("media/display/sha256/", heads)
+        for rule in RULES:
+            if "delete_after_seconds" not in rule:
+                continue
+            for head in heads:
+                self.assertFalse(rule["prefix"].startswith(head) or head.startswith(rule["prefix"]),
+                                 f"{rule['id']} would delete under {head}")
+
+    def test_an_area_that_declares_an_expiry_has_its_rule(self):
+        deletes = {rule["prefix"]: rule["delete_after_seconds"] for rule in RULES if "delete_after_seconds" in rule}
+        for name, area in NAMING["areas"].items():
+            if area.get("bucket") == BUCKET and "expiry_days" in area:
+                self.assertEqual(deletes.get(area["prefix"]), area["expiry_days"] * 86400, name)
+
+
+if __name__ == "__main__":
+    unittest.main()

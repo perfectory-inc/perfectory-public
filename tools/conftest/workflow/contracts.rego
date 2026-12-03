@@ -163,7 +163,7 @@ aws_oidc_jobs(path) := {"plan"} if {
 	file_name(path) == "aws-plan.yml"
 } else := {"platform", "lakekeeper-dev", "lakekeeper-canary", "lakekeeper-dev-files", "lakekeeper-prod", "ci-identity"} if {
 	file_name(path) == "aws-apply.yml"
-} else := {"shape-ledger", "cdn", "workers"} if {
+} else := {"shape-ledger", "lakehouse-bucket", "cdn", "workers"} if {
 	file_name(path) == "cloudflare-apply.yml"
 } else := {"alert"} if {
 	file_name(path) == "main-health.yml"

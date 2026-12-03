@@ -1,0 +1,115 @@
+# The lakehouse bucket as code (root ADR-0634 §8, coordinator 2026-12-02): the canonical R2 bucket the
+# lakehouse lives in, imported once, and its whole lifecycle list. GitHub Actions applies it
+# (.github/workflows/cloudflare-apply.yml, scripts/deploy/aws-stack.py, root ADR-0637) with the edge apply
+# token; nobody clicks through the dashboard. The bucket's name is read from the R2 connection contract
+# (connections.lakehouse); the lifecycle rules from config/lakehouse-bucket.contract.json, never copied here.
+#
+# Cloudflare's lifecycle API takes a bucket's list whole (PUT replaces it), so this module is the one
+# writer of it: a rule not in the contract is a rule deleted at the next apply, and nothing else writes
+# it (semgrep one-writer-of-the-lakehouse-lifecycle). The provider cannot import a lifecycle list, so the
+# contract was seeded from the bucket's own list, read once, and its first apply writes the same rules
+# back with the photo ladders' rule added. Removing the resource leaves the list as it was (the
+# provider's delete is a no-op).
+
+terraform {
+  required_version = "1.13.10"
+  required_providers {
+    cloudflare = {
+      source  = "cloudflare/cloudflare"
+      version = "5.28.1"
+    }
+  }
+  # The edge stacks' state bucket under this stack's key; aws-stack.py passes bucket, key and endpoint
+  # (config/aws-platform.contract.json ci.cloudflare.stacks).
+  backend "s3" {
+    region                      = "auto"
+    use_lockfile                = true
+    use_path_style              = true
+    skip_credentials_validation = true
+    skip_region_validation      = true
+    skip_requesting_account_id  = true
+    skip_metadata_api_check     = true
+    skip_s3_checksum            = true
+  }
+  # A new state: written with the edge state key from its first apply, no passphrase to fall back to.
+  encryption {
+    key_provider "aws_kms" "edge" {
+      kms_key_id = var.state_kms_key_id
+      region     = var.state_kms_region
+      key_spec   = "AES_256"
+    }
+    method "aes_gcm" "edge" {
+      keys = key_provider.aws_kms.edge
+    }
+    state {
+      method   = method.aes_gcm.edge
+      enforced = true
+    }
+    plan {
+      method   = method.aes_gcm.edge
+      enforced = true
+    }
+  }
+}
+
+variable "account_id" {
+  type = string
+}
+
+variable "state_kms_key_id" {
+  description = "The edge state key: alias/perfectory-edge-state in the platform account (W123)."
+  type        = string
+}
+
+variable "state_kms_region" {
+  description = "The region of the edge state key (the platform account's region)."
+  type        = string
+}
+
+locals {
+  bucket   = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.lakehouse.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET
+  contract = jsondecode(file("${path.module}/../../config/lakehouse-bucket.contract.json"))
+  rules    = local.contract.lifecycle.rules
+}
+
+provider "cloudflare" {}
+
+# The bucket predates the stacks: imported, never created. Only its name is configured, so nothing the
+# provider replaces on a change (its location) is ever planned; prevent_destroy refuses any plan that
+# would remove it.
+import {
+  to = cloudflare_r2_bucket.lakehouse
+  id = "${var.account_id}/${local.bucket}/default"
+}
+
+resource "cloudflare_r2_bucket" "lakehouse" {
+  account_id = var.account_id
+  name       = local.bucket
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_r2_bucket_lifecycle" "lakehouse" {
+  account_id  = var.account_id
+  bucket_name = cloudflare_r2_bucket.lakehouse.name
+  rules = [
+    for rule in local.rules : {
+      id         = rule.id
+      enabled    = true
+      conditions = { prefix = rule.prefix }
+      delete_objects_transition = can(rule.delete_after_seconds) ? {
+        condition = { type = "Age", max_age = rule.delete_after_seconds }
+      } : null
+      abort_multipart_uploads_transition = can(rule.abort_multipart_uploads_after_seconds) ? {
+        condition = { type = "Age", max_age = rule.abort_multipart_uploads_after_seconds }
+      } : null
+    }
+  ]
+}
+
+output "lifecycle_rule_ids" {
+  description = "The rules the bucket holds after the apply, in the contract's order."
+  value       = [for rule in local.rules : rule.id]
+}

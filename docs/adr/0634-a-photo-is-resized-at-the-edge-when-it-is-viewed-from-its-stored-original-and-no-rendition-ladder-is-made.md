@@ -182,3 +182,21 @@ Cloudflare Images 로 시작한다. 한 달의 고유 변환이 ~30,000 을 넘�
 | `media/rendition/ladder=1/` | 사다리와 그 표시 |
 | `onbid/media/renditions/r1/` | 옛 철자의 남은 것(`r2_move.py` 뒤 비어 있어야 한다) |
 | `media/listing-photo/renditions/r1/` | 매물 사다리 자리(쓰는 코드가 없다) |
+
+## 덧붙임 (2026-12-02, W119f 4/4)
+
+결정은 그대로이고, §지울 것의 길과 접두사를 이렇게 정한다(사장 승인 2026-12-02, 코디네이터 결정).
+
+- **지우는 것은 규칙 하나다: `media/rendition/ladder=1/` 아래, 하루(86,400 초)가 지난 객체.** Cloudflare 가 비동기로 지운다. 원본
+  `media/display/sha256/` 은 어떤 규칙도 닿지 않는다(시험 `test_lakehouse_bucket_contract.py` 가 지키는 저장소의 모든 꼴에 대해 본다).
+- 표의 다른 둘은 규칙을 두지 않는다. `onbid/media/renditions/r1/` 은 옛 철자이고 ADR-0626 §6-2 의 `media` 이동이 이미 `onbid/media/` 전체에
+  규칙을 두었다(남은 사다리는 그 이동이 `media/rendition/ladder=1/` 로 옮겼다). `media/listing-photo/renditions/r1/` 은 공짱 자기 버킷의
+  자리이고 쓴 적이 없다(`?rendition=` 길은 늘 404 였다). 남의 버킷은 이 결정이 바꾸지 않는다.
+- **레이크하우스 버킷과 그 생명주기 목록 전체는 코드다.** `infra/lakehouse-bucket` 이 버킷을 한 번 들여오고(만들지 않는다, `prevent_destroy`),
+  목록을 `config/lakehouse-bucket.contract.json` 에서 읽어 통째로 쓴다. `cloudflare-apply.yml` 의 `lakehouse-bucket` 작업이 엣지 적용 토큰으로
+  적용한다(ADR-0637, shape ledger·앞문과 같은 길). Cloudflare 의 목록 API 는 목록을 통째로 바꾸므로 쓰는 곳은
+  하나다: semgrep `one-writer-of-the-lakehouse-lifecycle`. 계약은 버킷의 목록을 한 번 읽은 그대로(규칙 다섯, 코디네이터의 읽기 전용 GET)에서
+  시작하고 사다리 규칙 하나를 더했다. 공급자는 목록을 들여올 수 없어서 첫 적용이 같은 다섯과 새 하나를 다시 쓴다.
+- 병합은 #1859(화면이 4 의 URL 만 쓴다)가 살아 있는 뒤다. 확인은 그 뒤 접두사가 비었는지와 `media/display/sha256/` 의 개수가 그대로인지
+  (코디네이터의 읽기 전용 목록, 전과 후).
+- 사다리가 비면 이름 계약의 `rendition` 꼴과 이 규칙을 지운다(규칙이 비어 있는 접두사를 남기지 않는다, ADR-0626 §6-2 의 5).
