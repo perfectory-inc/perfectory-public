@@ -72,3 +72,16 @@
   [런북](../../platforms/foundation-platform/docs/runbooks/security-advisories.md)에 있다.
 - 규칙은 저장소에서 문자열로만 검사한다(`deploy_contract.rs`). 2026-10-18 서버에서 `promtool test rules` 로
   열림, 해소, 6시간 못 읽음, 만료 임박을 시험했다. `keep_firing_for` 를 3h 로 바꾸면 그 시험이 실패한다.
+
+**2026-12-04 덧붙임(W123o, 코디네이터 결정): 경로가 GitHub Actions 와 알람 토픽으로 옮긴다.** 데이터 호스트는 CI 판정을
+중계하지 않는다(ADR-0616, ADR-0625). `.github/workflows/security-alerts.yml` 이 매시 같은 세 출처를 읽는다
+(`scripts/ci/security_alerts.py`): 열린 Dependabot 알림(워크플로 토큰의 `vulnerability-alerts: read`, GitHub 가
+2026-04-23 에 더한 권한이라 서버에 둔 토큰이 필요 없다), main 의 열린 코드 스캐닝 알림(CodeQL·OSV, `security-events:
+read`), 매일·수동 Cargo 검사가 `advisory` 주석으로 이름 댄 권고(ADR-0628). 앞의 둘은 심각도별 개수로만 말한다:
+run 주석은 공개라 어떤 알림인지는 보안 탭에 둔다. 판정이 바뀔 때만 main-health 와 같은 틀(`scripts/ci/ci_alert.py`,
+역할 perfectory-ci-alarm, 환경 ci-alarm)로 알람 토픽에 한 번 알리고, AWS Chatbot 이 `#alerts` 로 나른다. 위 Rejected 의
+"GitHub Actions 에서 Slack 으로 직접 보내기"가 막던 이유(공개 저장소에 Slack 비밀)는 OIDC 역할이라 더는 없다. Cargo 검사가
+최근 세 run 동안 판정을 내지 못하면 그것도 발견이다: 자체 시험이 #1579 가 지운 이슈 단계를 계속 시험해서 2026-12-01 이전부터
+매일 판정 없이 실패했다. 그 시험을 같은 변경에서 고친다. 호스트의 중계
+(service checks 의 security·main·repository, foundation-api 지표, Prometheus 규칙, Alertmanager 경로)는 이 경로가 처음 알린 뒤
+통째로 지운다.

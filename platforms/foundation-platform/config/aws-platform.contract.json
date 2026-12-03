@@ -92,7 +92,7 @@
       "role": "perfectory-ci-alarm",
       "environment": "ci-alarm",
       "session_minutes": 60,
-      "reason": "The scheduled CI-health workflows (main-health.yml, dependency-advisories.yml; W123) of GitHub environment ci-alarm (main only) tell the platform's alarm topic, which AWS Chatbot carries to Slack, and nothing else."
+      "reason": "The scheduled CI-health workflows (main-health.yml, dependency-advisories.yml; W123; security-alerts.yml, W123o) of GitHub environment ci-alarm (main only) tell the platform's alarm topic, which AWS Chatbot carries to Slack, and nothing else."
     },
     "stacks": {
       "lakekeeper-dev": {

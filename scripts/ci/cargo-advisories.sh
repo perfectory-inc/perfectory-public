@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Daily RUSTSEC check of every Cargo workspace on main (root ADR-0271). Each refused advisory is an
-# `advisory` annotation, which the host's service checks carry to Slack (root ADR-0278).
+# `advisory` annotation, which scripts/ci/security_alerts.py carries to Slack (root ADR-0278).
 # Prevents: a new advisory or yank reaching main without a commit and being found by an unrelated
 # pull request hours later (2026-10-16/17, zip twice).
 #
