@@ -337,7 +337,7 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
                 mock.patch.object(module, "drop", side_effect=lambda *a: calls.append(("drop",))), \
                 mock.patch.object(module, "snapshot", side_effect=lambda *a: calls.append(("snapshot",))), \
                 mock.patch.object(module, "apply", side_effect=lambda *a: calls.append(("apply",)) or 0), \
-                mock.patch.object(module.subprocess, "run", return_value=shown), mock.patch.object(module, "tofu_binary", return_value="tofu"),                 redirect_stdout(io.StringIO()):
+                mock.patch.object(module.subprocess, "run", side_effect=lambda command, **_: calls.append(("run", *command)) or shown),                 mock.patch.object(module, "tofu_binary", return_value="tofu"), redirect_stdout(io.StringIO()):
             self.assertEqual(module.main(["apply", stack, "--commit", "1" * 40]), 0)
         return calls
 
@@ -346,11 +346,19 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
         retired = module.contract()["ci"]["stacks"]["lakekeeper-dev"]["retired"]
         calls = self.run_apply(module, "lakekeeper-dev", [*retired["keep"], "aws_ecs_cluster.lakekeeper"])
         steps = [call[0] if call[0] != "tofu" else call[1] for call in calls]
-        self.assertEqual(steps, ["init", "drop", "state", "plan", "apply"])
+        self.assertEqual(steps, ["init", "drop", "state", "plan", "run", "apply"])
         self.assertEqual(calls[2][2:4], ("rm", "-no-color"))
         self.assertTrue(calls[2][4].startswith("-var-file="), calls[2])
         self.assertEqual(calls[2][5:], tuple(retired["keep"]))
         self.assertIn("-destroy", calls[3])
+
+    def test_the_plan_is_shown_with_the_variables(self) -> None:
+        # W123k 2026-12-03 09:00Z: an edge stack's plan is encrypted with a KMS key its variables name; `tofu show`
+        # without them failed on both edge stacks in the first real cloudflare-apply.
+        calls = self.run_apply(load(), "platform", [])
+        shown = [call for call in calls if call[:3] == ("run", "tofu", "show")]
+        self.assertEqual(len(shown), 1, calls)
+        self.assertTrue(any(word.startswith("-var-file=") for word in shown[0]), shown)
 
     def test_every_command_that_reads_a_lakekeeper_state_takes_the_variables(self) -> None:
         # 2026-12-02 05:00Z: `tofu state list` without them could not find the dev rig's state (its backend key is
