@@ -133,6 +133,17 @@
       "extension": {"linux": "tar.gz", "darwin": "tar.gz", "windows": "zip"},
       "url": "https://github.com/zizmorcore/zizmor/releases/download/v{version}/zizmor-{arch}-{target}.{extension}"
     },
+    "lychee": {
+      "ci": ["linux"],
+      "pins": "tools/lychee.env",
+      "version_variable": "LYCHEE_VERSION",
+      "sha256_variable": "LYCHEE_{OS}_{ARCH}_SHA256",
+      "os": {"linux": "linux", "darwin": "darwin", "windows": "windows"},
+      "arch": {"x86_64": "x86_64"},
+      "target": {"linux": "unknown-linux-gnu", "darwin": "apple-darwin", "windows": "pc-windows-msvc"},
+      "extension": {"linux": "tar.gz", "darwin": "tar.gz", "windows": "zip"},
+      "url": "https://github.com/lycheeverse/lychee/releases/download/lychee-v{version}/lychee-{arch}-{target}.{extension}"
+    },
     "syft": {
       "pins": "tools/syft.env",
       "version_variable": "SYFT_VERSION",

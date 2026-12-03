@@ -68,6 +68,13 @@ pre-push:
         - merge
         - rebase
         - run: "! command -v python3 >/dev/null 2>&1"
+    # required/docs' link check, the same pinned native binary (about five seconds; W126f item 9).
+    docs-links:
+      run: bash scripts/ci/lychee-docs.sh
+      skip:
+        - merge
+        - rebase
+        - run: "! command -v python3 >/dev/null 2>&1"
 
 # Root ADR-0418: the artifacts the declared definitions generate (the job list, the pipeline graph,
 # the lane lines, ...) are not committed. A checkout, a merge and a rebase write them, as CI does after
