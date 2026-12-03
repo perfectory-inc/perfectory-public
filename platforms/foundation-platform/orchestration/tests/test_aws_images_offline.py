@@ -176,8 +176,12 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         """2026-12-03: aws-images needed the release job and started ~50 minutes after it; only the join waits."""
         workflow = (ROOT / ".github" / "workflows" / "foundation-release-build.yml").read_text(encoding="utf-8")
         self.assertIn("  aws-images:\n    needs: [scope]\n", workflow)
-        self.assertIn("  aws-record:\n    needs: [scope, build, aws-images]\n", workflow)
+        self.assertIn("  aws-record:\n    needs: [scope, build, aws-images, aws-raon]\n", workflow)
         self.assertIn("aws-images-record.py --join", workflow)
+        # The RAON task image is recorded only when aws-record passes it: without it the record names none and the
+        # stack drops the task definition (infra/aws/task-lanes.tf).
+        self.assertIn('--raon-image "$RAON_IMAGE"', workflow)
+        self.assertIn("RAON_IMAGE: ${{ needs.aws-raon.outputs.raon }}", workflow)
 
 
 class TheRecordJoinsWhatTheArm64BuildPushed(unittest.TestCase):
@@ -190,7 +194,8 @@ class TheRecordJoinsWhatTheArm64BuildPushed(unittest.TestCase):
         self.module = load(RECORD_SCRIPT)
         self.calls = []
 
-    def join(self, built: dict, release_publisher: str | None) -> tuple[dict, list[str]]:
+    def join(self, built: dict, release_publisher: str | None,
+             raon_image: str | None = None) -> tuple[dict, list[str]]:
         import json
         import tempfile
 
@@ -204,7 +209,7 @@ class TheRecordJoinsWhatTheArm64BuildPushed(unittest.TestCase):
             with mock.patch.object(self.module, "run", side_effect=run), \
                     mock.patch.object(self.module, "index_digest", return_value="sha256:" + "9" * 64), \
                     mock.patch("sys.stdout"):
-                self.module.join(out, "ghcr.io/o/p", release_publisher)
+                self.module.join(out, "ghcr.io/o/p", release_publisher, raon_image)
             record = json.loads((out / "aws-images.json").read_text(encoding="utf-8"))
             subjects = (out / "subjects.sha256").read_text(encoding="utf-8").splitlines()
         return record, subjects
@@ -229,6 +234,18 @@ class TheRecordJoinsWhatTheArm64BuildPushed(unittest.TestCase):
         self.assertEqual(sorted(record["images"]), ["code-location", "dagster", "maintenance", "publisher"])
         names = [line.split("  ", 1)[1] for line in subjects]
         self.assertEqual(names, [f"ghcr.io/o/p:{self.COMMIT}-aws-publisher", "c", "aws-images.json"])
+
+    def test_the_raon_task_image_is_recorded_under_this_commit_and_signed(self) -> None:
+        raon = "sha256:" + "7" * 64
+        taken = {"tag": "p", "digest": "sha256:" + "1" * 64, "source_commit": "d" * 40}
+        record, subjects = self.join(self.built(taken), None, raon)
+        self.assertIn(("docker", "buildx", "imagetools", "create", "--tag", f"ghcr.io/o/p:{self.COMMIT}-aws-raon",
+                       f"ghcr.io/o/p@{raon}"), self.calls)
+        self.assertEqual(record["images"]["raon"]["platforms"], ["linux/amd64"])
+        self.assertEqual(record["images"]["raon"]["linux/amd64"], raon)
+        self.assertIn(f"ghcr.io/o/p:{self.COMMIT}-aws-raon", [line.split("  ", 1)[1] for line in subjects])
+        with self.assertRaises(SystemExit):
+            self.join(self.built(taken), None, "latest")
 
     def test_a_publisher_taken_from_an_earlier_release_is_not_joined_or_signed_again(self) -> None:
         taken = {"tag": "p", "digest": "sha256:" + "7" * 64, "source_commit": "d" * 40}
