@@ -8,7 +8,10 @@
 # server started anyway. With clap the names are declared once, `--help` lists them, an unknown word or
 # an extra argument is an error, and `Cli::command().debug_assert()` refuses a name given twice.
 #
-# The exclusions below cannot take a crate; the list only shrinks.
+# Scope: every Cargo workspace (platforms, products, consoles), where a program can take clap. Outside
+# them no Rust takes a crate: `tools/xtask` is standard library only (root ADR-0004's cargo-xtask
+# discipline, it builds before any crate is fetched) and `scripts/tiles/mvt_assert.rs` is compiled by
+# bare `rustc` in the tile slice proofs.
 rules:
   - id: command-line-goes-through-clap
     languages: [regex]
@@ -19,10 +22,7 @@ rules:
       `clap::ValueEnum`, and `Cli::parse()`. A setting the environment gives is `#[arg(env = "…")]`.
     paths:
       include:
-        - /**/*.rs
-      exclude:
-        # Standard library only (root ADR-0004's cargo-xtask discipline): it builds before any crate is fetched.
-        - /tools/xtask/src/main.rs
-        # Compiled by bare `rustc` inside the tile slice proofs (scripts/tiles/*-slice-proof.sh): no crates.
-        - /scripts/tiles/mvt_assert.rs
+        - /platforms/**/*.rs
+        - /products/**/*.rs
+        - /consoles/**/*.rs
     pattern-regex: \benv::args(_os)?\b|\benv::\{[^}]*\bargs(_os)?\b
