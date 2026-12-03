@@ -128,7 +128,7 @@ class MonthEndTagsIceberg(unittest.TestCase):
         expiry = maintenance.load_maintenance_contract()["snapshot_expiry"]
         later = maintenance.month_start(datetime.now(timezone.utc).year + 1, 6)
 
-        silver = "silver.building_register_unit_areas"
+        silver = "silver.building_register_unit_area"
         self.spark.sql(f"CREATE TABLE proof.{silver} (pnu STRING, row_digest STRING) USING iceberg")
         self.commit(silver, "a")
         self.commit(silver, "b", **{maintenance.INGEST_BATCH_OBJECTS_KEY: "part-1"})

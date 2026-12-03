@@ -110,7 +110,7 @@ class MigrationSpark(unittest.TestCase):
     def test_retained_extras_survive_reorder_addition_and_backfill(self, _registry):
         from pyspark.sql import functions as F
 
-        name = "silver.building_register_units"
+        name = "silver.building_register_unit"
         extras = tuple(c["name"] for c in migrate.load_known_drift()[name]["extra_columns"])
         contract = {"write_distribution": "hash", "columns": [
             {"name": "a", "logical_type": "string", "required": True},

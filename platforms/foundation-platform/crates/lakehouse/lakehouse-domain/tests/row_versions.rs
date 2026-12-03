@@ -109,7 +109,7 @@ fn the_newest_edition_is_the_one_whose_order_is_greatest_and_a_tie_is_refused() 
     assert_eq!(CODES.newest_edition_rows(&[]).map(|rows| rows.len()), Ok(0));
     // A table that keeps versions per key has no editions to pick.
     let units = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
-        "silver.building_register_units",
+        "silver.building_register_unit",
     );
     assert!(matches!(
         units.map(|contract| contract.newest_edition_rows(&rows)),

@@ -485,7 +485,7 @@ fn membership_contract_partitions_for_pnu_lookup() {
 fn building_register_units_contract_is_canonical_and_entity_keyed() {
     let contract = SILVER_BUILDING_REGISTER_UNITS;
 
-    assert_eq!(contract.table_name, "silver.building_register_units");
+    assert_eq!(contract.table_name, "silver.building_register_unit");
     assert_eq!(contract.layer, LakehouseLayer::Silver);
     assert_eq!(contract.physical_format, LakehousePhysicalFormat::Parquet);
     assert_eq!(contract.serving_role, LakehouseServingRole::Canonical);

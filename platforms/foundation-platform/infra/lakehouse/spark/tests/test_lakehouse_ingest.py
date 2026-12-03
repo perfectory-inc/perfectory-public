@@ -277,8 +277,8 @@ class DeclaredLoadIdentityTest(unittest.TestCase):
             spark,
             frame,
             ["unit_row_id"],
-            "`c`.`silver`.`building_register_units`",
-            "silver.building_register_units",
+            "`c`.`silver`.`building_register_unit`",
+            "silver.building_register_unit",
         )
 
         self.assertEqual(frame.selected, ("source_snapshot_id",))
@@ -839,8 +839,8 @@ class UndeclaredOverwriteTest(unittest.TestCase):
                                     "silver.building_permit_site_location", "silver.building_permit_structure_ledger",
                                     "silver.building_permit_temporary_building", "silver.building_register_exclusive_unit",
                                     "silver.building_register_master", "silver.building_register_sub_parcel",
-                                    "silver.building_register_title", "silver.building_register_unit_areas",
-                                    "silver.building_register_units", "silver.housing_permit_basis_outline",
+                                    "silver.building_register_title", "silver.building_register_unit",
+                                    "silver.building_register_unit_area", "silver.housing_permit_basis_outline",
                                     "silver.land_characteristic",
                                     "silver.land_forest_ledger", "silver.land_individual_price",
                                     "silver.land_ownership", "silver.land_right_registration",

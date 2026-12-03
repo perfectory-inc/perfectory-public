@@ -5,9 +5,12 @@
 # role alone reads.
 
 locals {
-  collect          = local.contract.collect
-  project          = local.contract.tags.project
-  vendor_name      = "${local.project}-r2-vend"
+  collect     = local.contract.collect
+  project     = local.contract.tags.project
+  vendor_name = "${local.project}-r2-vend"
+  # A lane's run role name: IAM caps it at 64, so a longer one keeps its first 55 characters and ends in its own sha256's
+  # first 8, the CDK's unique-name rule (incident: B2 plan). Same text in infra/aws-lakekeeper; collect_lane.lane_role_name.
+  lane_role_name   = { for id, lane in local.collect.lanes : id => length("${local.project}-${lane.role}") <= 64 ? "${local.project}-${lane.role}" : "${substr("${local.project}-${lane.role}", 0, 55)}-${substr(sha256("${local.project}-${lane.role}"), 0, 8)}" }
   lakehouse_bucket = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.lakehouse.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET
   # A lane's own state prefix is generated from its id, beside the prefixes it declares (contract collect.state_reason).
   # The rollout's ledger import (ledger-import.tf) is one more alias: read-only on the host's ledger exports. The Worker
@@ -219,7 +222,7 @@ resource "aws_lambda_alias" "by_pnu_smoke" {
 # foundation database's runtime secret and its own source keys, nothing else. Its R2 rights are the vendor's credentials'.
 resource "aws_iam_role" "lane" {
   for_each             = local.collect.lanes
-  name                 = "${local.project}-${each.value.role}"
+  name                 = local.lane_role_name[each.key]
   path                 = local.contract.ecs.run_role_path
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary

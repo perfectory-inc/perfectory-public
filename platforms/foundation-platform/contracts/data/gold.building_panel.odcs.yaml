@@ -76,6 +76,6 @@ customProperties:
     value:
       - "silver.building_register_floors"
       - "silver.building_register_title"
-      - "silver.building_register_unit_areas"
-      - "silver.building_register_units"
+      - "silver.building_register_unit_area"
+      - "silver.building_register_unit"
       - "silver.unit_official_price"

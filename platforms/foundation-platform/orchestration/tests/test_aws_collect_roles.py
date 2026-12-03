@@ -9,15 +9,19 @@ data); and each lane's scope is its own: Bronze and media prefixes no other lane
 generated from its id, no table (the table half waits for root ADR-0624).
 """
 
+import hashlib
 import json
 import pathlib
 import re
+import sys
 import unittest
 
 import aws_stack
 from aws_stack import body, naming, references, statements
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
+import collect_lane  # noqa: E402
 TOKEN = "aws_secretsmanager_secret.r2_mint_token"
 VENDOR = ["aws_lambda_function.r2_vend", "aws_secretsmanager_secret_policy.r2_mint_token",
           "data.aws_iam_policy_document.r2_vend"]
@@ -96,6 +100,20 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
     def test_lane_roles_sit_under_the_contract_s_run_path(self) -> None:
         self.assertEqual(body("aws_iam_role.lane")["path"], "${local.contract.ecs.run_role_path}")
         self.assertEqual(body("aws_iam_role.lane")["for_each"], "${local.collect.lanes}")
+
+    def test_a_lane_role_name_fits_iam_s_64_and_both_stacks_derive_it_alike(self) -> None:
+        # Incident: B2's plan refused perfectory-platform-silver-building-maintenance-regular-inspection-history (74).
+        self.assertEqual(body("aws_iam_role.lane")["name"], "${local.lane_role_name[each.key]}")
+        derived = aws_stack.stack()["locals"]["lane_role_name"]
+        self.assertEqual(aws_stack.stack(PLATFORM / "infra" / "aws-lakekeeper")["locals"]["lane_role_name"], derived)
+        platform = aws_stack.contract()
+        names = {id: collect_lane.lane_role_name(platform, lane) for id, lane in lanes().items()}
+        self.assertFalse({id: name for id, name in names.items() if len(name) > 64})
+        self.assertEqual(len(set(names.values())), len(names), "two lanes share a run role")
+        long = {"role": "silver-" + "x" * 60}
+        full = f"{platform['tags']['project']}-{long['role']}"
+        self.assertEqual(collect_lane.lane_role_name(platform, long),
+                         full[:55] + "-" + hashlib.sha256(full.encode()).hexdigest()[:8])
 
     def test_a_lane_is_data_no_block_names_one(self) -> None:
         stack = json.dumps(aws_stack.stack())

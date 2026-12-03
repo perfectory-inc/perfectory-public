@@ -43,8 +43,8 @@ CONTENT_DIGEST_COLUMNS = tuple(c for c in GOLD_COLUMNS if c not in
                               {"row_digest", "source_snapshot_id", "published_at_utc"})
 TITLE_SOURCE = "silver.building_register_title"
 FLOOR_SOURCE = "silver.building_register_floors"
-UNIT_SOURCE = "silver.building_register_units"
-AREA_SOURCE = "silver.building_register_unit_areas"
+UNIT_SOURCE = "silver.building_register_unit"
+AREA_SOURCE = "silver.building_register_unit_area"
 PRICE_SOURCE = "silver.unit_official_price"
 ALL_SOURCES = (TITLE_SOURCE, FLOOR_SOURCE, UNIT_SOURCE, AREA_SOURCE, PRICE_SOURCE)
 # The columns build_gold_panel_frame reads from each input, and the only ones it is handed: the

@@ -620,7 +620,7 @@ async fn a_list_of_text_column_is_staged_and_appended() -> anyhow::Result<()> {
 #[tokio::test(flavor = "multi_thread")]
 async fn rows_of_a_hash_partitioned_table_are_staged_one_bucket_a_file() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
-    let contract = contract("silver.building_register_unit_areas")?;
+    let contract = contract("silver.building_register_unit_area")?;
     assert_eq!(contract.partition_spec, ["bucket(32, mgm_bldrgst_pk)"]);
     let catalog = catalog_partitioned(
         &root.path().join("warehouse"),

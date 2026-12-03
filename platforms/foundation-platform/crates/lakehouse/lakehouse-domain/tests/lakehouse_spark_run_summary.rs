@@ -280,7 +280,7 @@ fn valid_building_register_unit_summary_value() -> Value {
     json!({
         "schema_version": "foundation-platform.spark_run_summary.v1",
         "job_name": "building_register_unit_handoff_to_silver",
-        "contract": "silver.building_register_units",
+        "contract": "silver.building_register_unit",
         "created_at_utc": "2026-07-06T05:27:05Z",
         "input": {
             "kind": "silver_handoff_jsonl",
@@ -498,7 +498,7 @@ fn spark_run_summary_accepts_building_register_unit_contract_with_proposal_metri
 
     summary.validate_for_contract(&SILVER_BUILDING_REGISTER_UNITS)?;
 
-    assert_eq!(summary.contract, "silver.building_register_units");
+    assert_eq!(summary.contract, "silver.building_register_unit");
     assert_eq!(summary.input.kind, "silver_handoff_jsonl");
     Ok(())
 }

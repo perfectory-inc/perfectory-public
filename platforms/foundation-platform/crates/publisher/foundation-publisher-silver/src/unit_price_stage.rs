@@ -55,7 +55,7 @@ pub mod batch;
 /// The register titles a building is.
 pub const TITLE_SOURCE: &str = "silver.building_register_title";
 /// The register units.
-pub const UNIT_SOURCE: &str = "silver.building_register_units";
+pub const UNIT_SOURCE: &str = "silver.building_register_unit";
 /// The units' reference-date prices, one batch per vintage.
 pub const PRICE_SOURCE: &str = "silver.unit_official_price";
 /// The building of a unit no evidenced link places in one.

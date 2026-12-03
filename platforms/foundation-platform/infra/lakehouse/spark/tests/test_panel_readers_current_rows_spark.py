@@ -98,7 +98,7 @@ class PanelReadersCurrentRowsTest(unittest.TestCase):
         self.assertEqual(reasons[pnu(2)], "merge")
 
     def test_the_building_panel_reads_through_the_same_rule_and_refuses_appends_of_a_versioned_table(self):
-        name = "silver.building_register_units"
+        name = "silver.building_register_unit"
         at = datetime(2026, 9, 1, tzinfo=timezone.utc)
         units = [{"mgm_bldrgst_pk": f"unit-{i}", "pnu": pnu(i), "ingested_at_utc": at,
                   "source_snapshot_id": "release-202609"} for i in range(1, 4)]

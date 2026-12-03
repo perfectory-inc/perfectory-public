@@ -80,7 +80,7 @@ pub struct BuildingRegisterUnitSilverRowsInput<'a> {
     pub ingested_at_utc: DateTime<Utc>,
 }
 
-/// Silver `silver.building_register_units` row prepared from one source row.
+/// Silver `silver.building_register_unit` row prepared from one source row.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BuildingRegisterUnitSilverRow {
     /// Stable Silver row id.
