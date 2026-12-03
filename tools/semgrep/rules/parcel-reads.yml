@@ -3,7 +3,7 @@
 # `platform_contracts.current_row_predicate(contract)` (root ADR-0291 §5, ADR-0379).
 #
 # Prevents (served edition): on 2026-10-21 the 공매 kind producer built its parcel universe from
-# `current_rows` of the whole `silver.parcel_boundaries`. Every cadastral edition's rows are current,
+# `current_rows` of the whole `silver.parcel_boundary`. Every cadastral edition's rows are current,
 # so it attached 632 sales to parcels editions 202609/202610 hold and the served 202606 map does
 # not, and the by-PNU serving gate refused the release. `address_pnu.lakehouse_inputs` and the
 # real-transaction load had the same read.

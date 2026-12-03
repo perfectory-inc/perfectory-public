@@ -514,9 +514,9 @@ class WhatTheJobListMayNotSay(unittest.TestCase):
                            max(weights["map_edit_fold_admin"], weights["map_edit_fold_complex"]))
         # Lineage names no tier: its place is just above the Gold rebuilds that read what it writes
         # (root ADR-0558). It writes the code change table the placing Silvers read and reads those Silvers
-        # (their edges since W109g, root ADR-0624 A1), so it shares rt_molit's group until the legal-dong
-        # pairing leaves it for its own lane (coordinator 2026-11-28).
-        self.assertEqual(weights["lineage_stewardship"], weights["rt_molit_real_transaction_silver"])
+        # (their edges since W109g, root ADR-0624 A1). Since the root switch it is the pairing alone (the derive and
+        # the queue are lineage_derive's, root ADR-0635), upstream of rt_molit's placing: one above it.
+        self.assertGreater(weights["lineage_stewardship"], weights["rt_molit_real_transaction_silver"])
         self.assertGreater(weights["lineage_stewardship"], weights["gold_panel_rebuild"])
 
     def test_invalid_retries_weight_or_turn_taking(self):
@@ -1043,7 +1043,8 @@ class EveryDatasetSaysHowItIsMade(unittest.TestCase):
 
     def test_removing_a_job_edge_exposes_its_dataset(self):
         def drop(jobs):
-            job(jobs, "lineage_stewardship")["pipeline_graph_edges"].clear()
+            # The derive's edges are the AWS-only job lineage_derive's since the root switch (root ADR-0635).
+            next(entry for entry in jobs["aws_jobs"] if entry["id"] == "lineage_derive")["pipeline_graph_edges"].clear()
         self.assertTrue(any("silver-parcel-lineage" in problem for problem in self.problems(mutate_jobs=drop)))
 
     def test_a_declaration_a_job_made_stale_is_refused(self):

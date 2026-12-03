@@ -4,8 +4,8 @@
 -- `served_forms` and `address_pnu.sido_prefixes` / `legal_dong_index` (Python over collected rows).
 --
 -- Input: place_code_changes(kind, old_code, new_code, level, effective_date, source): every row of
--- reference.legal_dong_code_change at the run's pin; place_dong_names(region_cd, full_name, status):
--- every row of the newest snapshot of reference.legal_dong_code_snapshot.
+-- silver.legal_dong_code_change at the run's pin; place_dong_names(region_cd, full_name, status):
+-- every row of the newest snapshot of silver.legal_dong_code.
 -- Output: place_remap(old_code, current_code), place_ambiguous(code), place_forms(code10, form10, rank),
 -- place_sido_prefixes(prefix, sido), place_dongs(sido, place, code).
 

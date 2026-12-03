@@ -4,7 +4,7 @@
 //! earlier set of columns its Iceberg metadata records, the shapes its data files were written
 //! under. For each table the scan reads, a Parquet file of each shape is written here with
 //! synthetic values (the reserved `99999` region, never a real PNU) and read with the table's
-//! current contract. On 2026-10-15 a file of `reference.legal_dong_code_snapshot`'s first shape (6
+//! current contract. On 2026-10-15 a file of `silver.legal_dong_code`'s first shape (6
 //! of its 12 columns) stopped every VWorld land Silver refresh; no test had a file of that shape.
 
 use std::{collections::BTreeMap, sync::Arc};
@@ -145,7 +145,7 @@ fn every_shape_of_every_production_table_the_scan_reads_is_read() -> anyhow::Res
     assert!(
         tables
             .iter()
-            .any(|(contract, _)| contract.table_name == "reference.legal_dong_code_snapshot"),
+            .any(|(contract, _)| contract.table_name == "silver.legal_dong_code"),
         "the scan's tables include the one that failed on 2026-10-15"
     );
     let mut refusals = Vec::new();
@@ -163,7 +163,7 @@ fn the_legal_dong_snapshot_holds_files_of_its_first_six_column_shape() -> anyhow
     let tables = scanned_tables()?;
     let (_, shape) = tables
         .iter()
-        .find(|(contract, _)| contract.table_name == "reference.legal_dong_code_snapshot")
+        .find(|(contract, _)| contract.table_name == "silver.legal_dong_code")
         .ok_or_else(|| anyhow::anyhow!("no legal-dong snapshot shape"))?;
     assert!(shape.earlier.iter().any(|columns| columns.len() == 6));
     Ok(())
@@ -175,7 +175,7 @@ fn a_shape_with_a_column_the_contract_does_not_name_is_reported() -> anyhow::Res
     let tables = scanned_tables()?;
     let (contract, shape) = tables
         .iter()
-        .find(|(contract, _)| contract.table_name == "reference.legal_dong_code_snapshot")
+        .find(|(contract, _)| contract.table_name == "silver.legal_dong_code")
         .ok_or_else(|| anyhow::anyhow!("no legal-dong snapshot shape"))?;
     let mut dropped = TableShape {
         fields: shape.fields.clone(),

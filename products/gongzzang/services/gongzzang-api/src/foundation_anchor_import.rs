@@ -282,7 +282,7 @@ fn validate_manifest_schema_version(value: &str) -> Result<(), AnchorImportError
 }
 
 fn validate_source_table(value: &str) -> Result<(), AnchorImportError> {
-    if value == "silver.parcel_boundaries" {
+    if value == "silver.parcel_boundary" {
         return Ok(());
     }
     Err(AnchorImportError::Contract("manifest source_table"))

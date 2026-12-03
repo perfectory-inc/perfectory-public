@@ -379,13 +379,13 @@ const ADDED_COLUMNS: [&str; 6] = [
 /// parcel edition the map serves.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Pins {
-    /// `reference.legal_dong_code_change`.
+    /// `silver.legal_dong_code_change`.
     pub code_changes: i64,
-    /// `reference.legal_dong_code_snapshot`.
+    /// `silver.legal_dong_code`.
     pub dong_names: i64,
-    /// `silver.parcel_boundaries`.
+    /// `silver.parcel_boundary`.
     pub parcels: i64,
-    /// `silver.parcel_boundaries.source_snapshot_id` of the served edition (root ADR-0291 §5).
+    /// `silver.parcel_boundary.source_snapshot_id` of the served edition (root ADR-0291 §5).
     pub served_snapshot_id: String,
 }
 
@@ -906,7 +906,7 @@ pub(crate) fn read_parcels_from(
     plain(served_snapshot_id, "the served edition's snapshot id")?;
     let predicate = parcel_contract
         .current_row_predicate
-        .context("silver.parcel_boundaries names its current rows by a predicate")?;
+        .context("silver.parcel_boundary names its current rows by a predicate")?;
     let sources = if objects == 0 {
         "SELECT NULL::VARCHAR AS pnu WHERE false".to_owned()
     } else {

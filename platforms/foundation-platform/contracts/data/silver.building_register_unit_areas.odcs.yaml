@@ -189,7 +189,7 @@ customProperties:
       - "area_row_id"
   - property: "upstreamDatasets"
     value:
-      - "reference.legal_dong_code_change"
-      - "reference.legal_dong_code_snapshot"
+      - "silver.legal_dong_code"
+      - "silver.legal_dong_code_change"
       - "silver.sigungu_crosswalk"
       - "source-building-hub-bulk"

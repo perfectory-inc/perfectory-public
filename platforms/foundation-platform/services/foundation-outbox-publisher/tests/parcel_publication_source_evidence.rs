@@ -63,7 +63,7 @@ async fn mount_catalog_with_snapshots(
         .await;
     Mock::given(method("GET"))
         .and(path(
-            "/v1/test-prefix/namespaces/silver/tables/parcel_boundaries",
+            "/v1/test-prefix/namespaces/silver/tables/parcel_boundary",
         ))
         .and(header("authorization", "Bearer test-token"))
         .and(header("x-iceberg-access-delegation", "vended-credentials"))
@@ -257,7 +257,7 @@ async fn mirror_run_insert_must_start_as_planned() -> TestResult {
         r#"INSERT INTO serving_postgis.parcel_boundary_mirror_rebuild_run
             (id, source_snapshot_id, source_table, srid, status,
              publication_scope, publication_limits, started_at)
-         VALUES ($1, $2, 'silver.parcel_boundaries', 5179, 'running',
+         VALUES ($1, $2, 'silver.parcel_boundary', 5179, 'running',
                  '{"kind":"bounded","complete":false}'::jsonb,
                  '{"object_limit":1,"row_limit":1,"shard_limit":1}'::jsonb, now())"#,
     )
@@ -427,7 +427,7 @@ async fn mirror_run_cannot_skip_from_planned_to_succeeded() -> TestResult {
         r#"INSERT INTO serving_postgis.parcel_boundary_mirror_rebuild_run
             (id, source_snapshot_id, source_table, srid, status,
              publication_scope, publication_limits, started_at)
-         VALUES ($1, $2, 'silver.parcel_boundaries', 5179, 'planned',
+         VALUES ($1, $2, 'silver.parcel_boundary', 5179, 'planned',
                  '{"kind":"bounded","complete":false}'::jsonb,
                  '{"object_limit":1,"row_limit":1,"shard_limit":1}'::jsonb, now())"#,
     )
@@ -1112,7 +1112,7 @@ impl Fixture {
                 (id, source_snapshot_id, source_table, source_record_id, source_file_asset_id,
                  srid, status, loaded_row_count, rejected_row_count, quality_report,
                  publication_scope, publication_limits, started_at)
-             VALUES ($1, $2, 'silver.parcel_boundaries', $3, $4, 5179, 'planned', 0, 0,
+             VALUES ($1, $2, 'silver.parcel_boundary', $3, $4, 5179, 'planned', 0, 0,
                      jsonb_build_object(
                          'schema_version', $5::text,
                          'object_count', 1,
@@ -1151,7 +1151,7 @@ impl Fixture {
                 (pnu, rebuild_run_id, source_snapshot_id, source_table,
                  source_record_id, source_file_asset_id, source_object_key, source_row_id,
                  geometry_checksum_sha256, properties, geom)
-             VALUES ($1, $2, $3, 'silver.parcel_boundaries', $4, $5, $6, $1,
+             VALUES ($1, $2, $3, 'silver.parcel_boundary', $4, $5, $6, $1,
                      repeat('c', 64), '{}'::jsonb,
                      public.st_multi(public.st_transform(
                          public.st_setsrid(public.st_geomfromtext(
@@ -1187,7 +1187,7 @@ impl Fixture {
                 (id, source_snapshot_id, source_table, srid, status, loaded_row_count,
                  rejected_row_count, quality_report, publication_scope, publication_limits,
                  started_at)
-             VALUES ($1, $2, 'silver.parcel_boundaries', 5179, 'planned', 0, 0,
+             VALUES ($1, $2, 'silver.parcel_boundary', 5179, 'planned', 0, 0,
                      '{}'::jsonb, '{"kind":"bounded","complete":false}'::jsonb,
                      '{"object_limit":1,"row_limit":1,"shard_limit":1}'::jsonb, now())"#,
         )
@@ -1220,7 +1220,7 @@ impl Fixture {
             "INSERT INTO serving_postgis.parcel_boundary_mirror_rebuild_run
                 (id, source_snapshot_id, source_table, srid, status, loaded_row_count,
                  rejected_row_count, quality_report, started_at)
-             VALUES ($1, $2, 'silver.parcel_boundaries', 5179, 'planned', 0, 0,
+             VALUES ($1, $2, 'silver.parcel_boundary', 5179, 'planned', 0, 0,
                      '{}'::jsonb, now())",
         )
         .bind(self.first_run_id)
@@ -1270,7 +1270,7 @@ impl Fixture {
                  execution_evidence_schema_version, execution_evidence_object_key,
                  execution_evidence_sha256, source_row_count, projection_content_sha256,
                  quality_schema_version)
-             VALUES ($1, $2, 'succeeded', $3, 'silver.parcel_boundaries', $4, $5, $6,
+             VALUES ($1, $2, 'succeeded', $3, 'silver.parcel_boundary', $4, $5, $6,
                      $7, $8, $9, 1, $9, $10)",
         )
         .bind(evidence_id)
@@ -1303,7 +1303,7 @@ impl Fixture {
                  execution_evidence_schema_version, execution_evidence_object_key,
                  execution_evidence_sha256, source_row_count, projection_content_sha256,
                  quality_schema_version)
-             VALUES ($1, $2, 'succeeded', $3, 'silver.parcel_boundaries', $4, $5, $6,
+             VALUES ($1, $2, 'succeeded', $3, 'silver.parcel_boundary', $4, $5, $6,
                      $7, $8, $9, 1, $9, $10)",
         )
         .bind(evidence_id)

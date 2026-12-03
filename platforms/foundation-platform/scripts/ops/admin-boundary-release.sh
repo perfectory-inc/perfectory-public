@@ -127,7 +127,7 @@ parcel_snapshot="$(python3 -I "${RELEASE_ROOT}/infra/lakehouse/spark/jobs/vworld
 spark infra/lakehouse/spark/jobs/administrative_boundaries_handoff_to_silver.py \
   --input "${container_work}/official-administrative-boundary.geojson" \
   --source-snapshot-id "${snapshot}" --source-record-id "${records}" \
-  --legal-dong-change-table reference.legal_dong_code_change --predecessor-parcel-snapshot-id "${parcel_snapshot}" \
+  --legal-dong-change-table silver.legal_dong_code_change --predecessor-parcel-snapshot-id "${parcel_snapshot}" \
   --summary-output "${container_work}/silver-summary.json" --allow-non-smoke-write
 
 # 7. 발행 ID.

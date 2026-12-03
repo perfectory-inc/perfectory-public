@@ -34,7 +34,7 @@ from platform_contracts import (
 )
 
 JOB_NAME = "vworld_parcel_boundaries_handoff_to_silver"
-RUN_SUMMARY_CONTRACT = "silver.parcel_boundaries"
+RUN_SUMMARY_CONTRACT = "silver.parcel_boundary"
 RUN_SUMMARY_INPUT_KIND = "silver_handoff_jsonl"
 LABELS = shared.HandoffLabels("silver-parcel-boundaries")
 
@@ -85,7 +85,7 @@ def load_pyspark() -> None:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Build silver.parcel_boundaries from VWorld handoff JSONL input."
+        description="Build silver.parcel_boundary from VWorld handoff JSONL input."
     )
     parser.add_argument(
         "--input-format",

@@ -139,10 +139,10 @@ where
         .get_table_metadata(PARCEL_LOGICAL_TABLE)
         .await
         .context("failed to load parcel table identity from Iceberg REST catalog")?
-        .context("Iceberg REST catalog does not contain silver.parcel_boundaries")?;
+        .context("Iceberg REST catalog does not contain silver.parcel_boundary")?;
     if table.table_name != PARCEL_LOGICAL_TABLE || !table.snapshot_ids.contains(&snapshot_id) {
         bail!(
-            "terminal mirror run snapshot {snapshot_id} is not present in silver.parcel_boundaries Iceberg metadata"
+            "terminal mirror run snapshot {snapshot_id} is not present in silver.parcel_boundary Iceberg metadata"
         );
     }
 
@@ -324,7 +324,7 @@ mod tests {
         TerminalRun {
             status: "succeeded".to_owned(),
             source_snapshot_id: "iceberg:841361364657368626".to_owned(),
-            source_table: "silver.parcel_boundaries".to_owned(),
+            source_table: "silver.parcel_boundary".to_owned(),
             source_record_id: Some(Uuid::nil()),
             source_file_asset_id: Some(Uuid::max()),
             loaded_row_count: 2,

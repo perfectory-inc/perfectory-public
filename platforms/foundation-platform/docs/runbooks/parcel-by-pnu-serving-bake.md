@@ -42,7 +42,7 @@ last_reviewed: 2026-11-11
 
 Iceberg 입력에는 `--source-snapshots-path`가 필수다. JSON 객체는 사용할 모든 Silver 표를
 키로, 실제 Iceberg 판 번호를 값으로 갖는다. 표 목록은 생산자의 `input_sources`에서 나온다.
-`--iceberg-snapshot-id`는 이 파일의 `silver.parcel_boundaries` 값과 일치해야 한다.
+`--iceberg-snapshot-id`는 이 파일의 `silver.parcel_boundary` 값과 일치해야 한다.
 공통 판 해석기는 파일을 Spark 시작 전에 한 번만 읽고 모든 조회와 실행 요약에 사용한다
 ([ADR-0130](../../../../docs/adr/0130-panel-input-snapshots-are-complete-and-bound-before-spark.md)).
 검증과 재생성에는 동일한 판 파일을 사용하며, 수집 범위·업무 시점의 적합성은 별도로 확인한다.
@@ -54,7 +54,7 @@ Iceberg 입력에는 `--source-snapshots-path`가 필수다. JSON 객체는 사�
 parcel_panel_silver_to_gold.py \
   --input-mode iceberg --write-mode iceberg \
   --region-prefix 11 \
-  --iceberg-snapshot-id <silver.parcel_boundaries 현재 스냅숏> \
+  --iceberg-snapshot-id <silver.parcel_boundary 현재 스냅숏> \
   --source-snapshots-path <사용할 모든 입력 표의 판 번호 JSON> \
   --validate-only --summary-output <검증 요약 경로>
 

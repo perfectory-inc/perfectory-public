@@ -75,15 +75,16 @@
         "source-courtauction-go-kr-to-silver-court-auction-dividend-object",
         "silver-court-auction-dividend-object-to-source-courtauction-go-kr"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-28T08:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": 54,
         "basis": "court sale notices change every day (expected_cadence daily, 30 h); two daily turns. measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): longest gap 479.1 h, the 10-19..11-07 refusal (root ADR-0446), which this bound reports on its third day.",
         "landed_within_hours": 30,
         "landed_basis": "the site drops a listing once its sale ends (endpoint catalog provider_retention, group court_auction): a night not read is lost for good. 30 h = one daily turn + the 300-minute limit + an hour, the catalog's own bound for these sources. 2026-10-21..11-05 (switched off, 16 nights), 11-07 (latch) and 11-12 (out of memory) landed nothing and those nights' ended listings cannot be read again (root ADR-0614)."
-      }
+      },
+      "disabled_reason": "On AWS since the root switch (root ADR-0635, ADR-0624 A1, ADR-0616 §7 handoff, W121): its tables live in the Lakekeeper catalog, whose endpoint only the platform's VPC reaches, so the job runs only as its AWS lane (config/aws-platform.contract.json collect.lanes, same id) and the generator refuses it here while it touches them (scripts/catalog/declared_definitions.py lakekeeper_declaration). Back to the host is the same switch reversed: the tables' catalog marker goes, and this job is turned on."
     }
   ],
   "assets": [
@@ -104,7 +105,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_item"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-sale-result",
@@ -123,7 +125,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_sale_result"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-item-detail",
@@ -142,7 +145,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_item_detail"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-item-photo",
@@ -161,7 +165,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_item_photo"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-case",
@@ -180,7 +185,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_case"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-item-spec",
@@ -199,7 +205,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_item_spec"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-item-schedule",
@@ -218,7 +225,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_item_schedule"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-item-object",
@@ -231,13 +239,14 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
       ],
-      "table_name": "silver.court_auction_item_object",
+      "table_name": "silver.court_auction_item_property",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "silver.court_auction_item_object"
+          "value": "silver.court_auction_item_property"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-item-annex",
@@ -256,7 +265,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_item_annex"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-appraisal-point",
@@ -275,7 +285,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_appraisal_point"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-code",
@@ -294,7 +305,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_code"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-case-document-read",
@@ -307,13 +319,14 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
       ],
-      "table_name": "silver.court_auction_case_document_read",
+      "table_name": "silver.court_auction_case_document_fetch_attempt",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "silver.court_auction_case_document_read"
+          "value": "silver.court_auction_case_document_fetch_attempt"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-case-related",
@@ -326,13 +339,14 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
       ],
-      "table_name": "silver.court_auction_case_related",
+      "table_name": "silver.court_auction_related_case",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "silver.court_auction_case_related"
+          "value": "silver.court_auction_related_case"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-case-object",
@@ -345,13 +359,14 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
       ],
-      "table_name": "silver.court_auction_case_object",
+      "table_name": "silver.court_auction_case_property",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "silver.court_auction_case_object"
+          "value": "silver.court_auction_case_property"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-case-party",
@@ -370,7 +385,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_case_party"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-survey",
@@ -389,7 +405,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_survey"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-survey-object",
@@ -402,13 +419,14 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
       ],
-      "table_name": "silver.court_auction_survey_object",
+      "table_name": "silver.court_auction_survey_property",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "silver.court_auction_survey_object"
+          "value": "silver.court_auction_survey_property"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-appraisal",
@@ -427,7 +445,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_appraisal"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-appraisal-report",
@@ -446,7 +465,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_appraisal_report"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-appraisal-report-read",
@@ -459,13 +479,14 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
       ],
-      "table_name": "silver.court_auction_appraisal_report_read",
+      "table_name": "silver.court_auction_appraisal_report_fetch_attempt",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "silver.court_auction_appraisal_report_read"
+          "value": "silver.court_auction_appraisal_report_fetch_attempt"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-sale-specification-read",
@@ -478,13 +499,14 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
       ],
-      "table_name": "silver.court_auction_sale_specification_read",
+      "table_name": "silver.court_auction_sale_specification_fetch_attempt",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "silver.court_auction_sale_specification_read"
+          "value": "silver.court_auction_sale_specification_fetch_attempt"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-case-filing",
@@ -503,7 +525,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_case_filing"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-case-delivery",
@@ -522,7 +545,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_case_delivery"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-survey-tenant",
@@ -541,7 +565,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_survey_tenant"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-sale-notice",
@@ -560,7 +585,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_sale_notice"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-sale-notice-item",
@@ -579,7 +605,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_sale_notice_item"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-dividend-notice",
@@ -598,7 +625,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.court_auction_dividend_notice"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-court-auction-dividend-object",
@@ -611,13 +639,14 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
       ],
-      "table_name": "silver.court_auction_dividend_object",
+      "table_name": "silver.court_auction_dividend_property",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "silver.court_auction_dividend_object"
+          "value": "silver.court_auction_dividend_property"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [

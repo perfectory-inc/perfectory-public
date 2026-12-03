@@ -1,7 +1,7 @@
 """The data-quality job counts the Silver rows under an abolished 법정동 code that has no pair
 (scripts/ops/data-quality-check.py `contract_region_codes_paired`, root ADR-0609 §2, ADR-0145).
 
-A Gold reader translates a code only through a pair of `reference.legal_dong_code_change`, so a row
+A Gold reader translates a code only through a pair of `silver.legal_dong_code_change`, so a row
 under an abolished code with none reaches no served parcel. The incident replayed here: the change
 table held one year's changes, a source still shipped an older abolished code, and its rows were in
 Silver and in no Gold. Tables, codes and counts are synthetic (99999).
@@ -62,13 +62,13 @@ class Run:
         self.queries.extend(queries)
         answers = []
         for table, sql, snapshot in queries:
-            if table.startswith("reference.") and not self.code_tables:
+            if table.startswith("silver.legal_dong_code") and not self.code_tables:
                 answers.append({"table": table, "snapshot_id": None, "absent": True, "rows": []})
-            elif table == "reference.legal_dong_code_snapshot":
+            elif table == "silver.legal_dong_code":
                 # Only the newest full table, and only codes it holds as abolished alone.
                 assert "max(snapshot_date)" in sql and "count_if(status = '존재') = 0" in sql, sql
                 answers.append({"table": table, "snapshot_id": 7, "rows": SNAPSHOT_ROWS})
-            elif table == "reference.legal_dong_code_change":
+            elif table == "silver.legal_dong_code_change":
                 assert "kind = 'pair'" in sql, sql
                 answers.append({"table": table, "snapshot_id": 8, "rows": [{"old_code": code} for code in self.paired]})
             elif sql == "DESCRIBE {table}":

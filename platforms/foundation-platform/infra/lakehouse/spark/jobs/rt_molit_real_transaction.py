@@ -645,7 +645,7 @@ def _tables(argv: Sequence[str]) -> int:
 def newest_snapshot_rows(spark: Any, catalog: str) -> list[tuple[str, str, str]]:
     from legal_dong_code_snapshot_to_reference import newest_snapshot  # noqa: PLC0415
 
-    rows = newest_snapshot(spark, f"`{catalog}`.`reference`.`legal_dong_code_snapshot`").select(
+    rows = newest_snapshot(spark, f"`{catalog}`.`silver`.`legal_dong_code`").select(
         "region_cd", "full_name", "status").collect()
     return [(row["region_cd"], row["full_name"], row["status"]) for row in rows]
 
@@ -751,7 +751,7 @@ def _load(argv: Sequence[str]) -> int:
                      .where(F.col("_ask10").isNotNull() | F.col("_touched").isNull())
                      .select(F.concat(F.coalesce("_ask10", "_code10"), F.substring("pnu", 11, 9)).alias("pnu"))
                      .distinct().persist(DISK))
-            every = served_rows(spark.table(f"`{args.iceberg_catalog_name}`.`silver`.`parcel_boundaries`")).select("pnu")
+            every = served_rows(spark.table(f"`{args.iceberg_catalog_name}`.`silver`.`parcel_boundary`")).select("pnu")
             parcels = every.join(F.broadcast(asked), "pnu", "left_semi").distinct().persist(DISK)
             summary["parcels_read"] = {"asked": asked.count(), "held": parcels.count()}
             asked.unpersist()

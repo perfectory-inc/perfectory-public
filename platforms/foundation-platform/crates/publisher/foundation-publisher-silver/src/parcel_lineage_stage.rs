@@ -41,7 +41,7 @@ const WHITE_SPACE_CLASS: &str = r"\s\x{0B}\x{1C}-\x{1F}\x{85}\x{A0}\x{1680}\x{20
 /// One derivation: a pair of editions and the sido prefixes whose parcels pair with each other.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LineageGroup {
-    /// `silver.parcel_boundaries.source_snapshot_id` of the earlier edition.
+    /// `silver.parcel_boundary.source_snapshot_id` of the earlier edition.
     pub from_snapshot_id: String,
     /// The later edition's.
     pub to_snapshot_id: String,
@@ -58,9 +58,9 @@ pub struct LineageGroup {
 /// The Iceberg snapshots a pair's inputs are read at, pinned once per pair.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct LineagePins {
-    /// `silver.parcel_boundaries`, for both editions.
+    /// `silver.parcel_boundary`, for both editions.
     pub boundaries: i64,
-    /// `reference.legal_dong_code_change`.
+    /// `silver.legal_dong_code_change`.
     pub code_changes: i64,
     /// `silver.land_transfer_history`.
     pub history: i64,
@@ -189,9 +189,9 @@ pub fn derivation_run_id(group: &LineageGroup, pins: LineagePins) -> anyhow::Res
         group.from_date,
         sido(&group.from_sido)?,
         group.from_snapshot_id,
-        input("silver.parcel_boundaries", pins.boundaries),
-        input("silver.parcel_boundaries", pins.boundaries),
-        input("reference.legal_dong_code_change", pins.code_changes),
+        input("silver.parcel_boundary", pins.boundaries),
+        input("silver.parcel_boundary", pins.boundaries),
+        input("silver.legal_dong_code_change", pins.code_changes),
         input("silver.land_transfer_history", pins.history),
         input("silver.parcel_number_change_history", pins.number_changes),
         group.to_date,
@@ -276,7 +276,7 @@ pub fn load_inputs(
             "{boundaries_from}",
             &crate::duckdb_parquet_stage::table_at_in(
                 catalog,
-                "silver.parcel_boundaries",
+                "silver.parcel_boundary",
                 pins.boundaries,
             )?,
         )
@@ -284,7 +284,7 @@ pub fn load_inputs(
             "{boundaries_to}",
             &crate::duckdb_parquet_stage::table_at_in(
                 catalog,
-                "silver.parcel_boundaries",
+                "silver.parcel_boundary",
                 pins.boundaries,
             )?,
         )
@@ -292,7 +292,7 @@ pub fn load_inputs(
             "{code_changes}",
             &crate::duckdb_parquet_stage::table_at_in(
                 catalog,
-                "reference.legal_dong_code_change",
+                "silver.legal_dong_code_change",
                 pins.code_changes,
             )?,
         )

@@ -6,7 +6,7 @@
 
 - `source`: the contract measured every object of the edition (`measured_at_utc`) and the provider
   re-uploaded none of its files after the extraction the contract describes;
-- `silver`: `silver.parcel_boundaries` holds the edition with at least (1 − `max_row_loss_fraction`)
+- `silver`: `silver.parcel_boundary` holds the edition with at least (1 − `max_row_loss_fraction`)
   of the served edition's rows (read from the table's per-edition partition counts, root ADR-0316);
 - `rehearsal`: the rehearsal Gold and the rehearsal bake of that edition both passed
   (runbook parcel-tile-bake.md §2).
@@ -88,10 +88,10 @@ def source_stage(contract: Mapping[str, Any], name: str, evidence: Mapping[str, 
 def silver_stage(contract: Mapping[str, Any], name: str, evidence: Mapping[str, Any]) -> dict[str, Any]:
     rows = (evidence.get("silver") or {}).get("rows_by_edition")
     if not isinstance(rows, Mapping):
-        return _stage(False, "silver.parcel_boundaries was not measured")
+        return _stage(False, "silver.parcel_boundary was not measured")
     held = int(rows.get(name) or 0)
     if held <= 0:
-        return _stage(False, "silver.parcel_boundaries holds no row of this edition")
+        return _stage(False, "silver.parcel_boundary holds no row of this edition")
     served = editions.served(contract)
     baseline = int(rows.get(served) or 0)
     if name == served or baseline <= 0:

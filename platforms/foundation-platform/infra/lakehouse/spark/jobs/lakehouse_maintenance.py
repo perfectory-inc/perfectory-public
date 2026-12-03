@@ -164,7 +164,7 @@ def validate_maintenance_contract(contract: dict[str, Any]) -> None:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Compact, expire and clean an Iceberg table.")
     which = parser.add_mutually_exclusive_group(required=True)
-    which.add_argument("--table", help="Logical table, e.g. silver.parcel_boundaries")
+    which.add_argument("--table", help="Logical table, e.g. silver.parcel_boundary")
     which.add_argument(
         "--all-tables",
         action="store_true",
@@ -582,7 +582,7 @@ def rewrite_data_files_sql(catalog: str, table: str, compaction: dict[str, Any],
     """The compaction call. Each file group commits on its own (`partial-progress.enabled`): a
     group that fails to read leaves the groups already rewritten in place instead of discarding them
     all, and the next run takes what is left (2026-10-15: one R2 connection reset discarded the
-    whole of silver.parcel_boundaries's 152-file rewrite).
+    whole of silver.parcel_boundary's 152-file rewrite).
 
     `ordered`: the table has an Iceberg sort order (a range-distributed contract, root ADR-0164).
     It is then rewritten with the `sort` strategy, which sorts by that order; the default bin-pack

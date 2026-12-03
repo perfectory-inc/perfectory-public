@@ -31,7 +31,7 @@ use crate::{
 /// The table this step appends to.
 pub const TABLE: &str = "silver.parcel_registry";
 /// The cadastral parcels, an edition per `source_snapshot_id`.
-pub const BOUNDARY_TABLE: &str = "silver.parcel_boundaries";
+pub const BOUNDARY_TABLE: &str = "silver.parcel_boundary";
 /// The lineage between two editions.
 pub const LINEAGE_TABLE: &str = "silver.parcel_lineage";
 /// `parcel_identity.ID_RULES_VERSION`.
@@ -155,7 +155,7 @@ fn registry_source(
     with_contract_columns(stage.connection(), contract, &pinned)
 }
 
-/// The edition's parcels at `pin` (`silver.parcel_boundaries`).
+/// The edition's parcels at `pin` (`silver.parcel_boundary`).
 fn boundaries(pin: i64, snapshot: &str) -> anyhow::Result<String> {
     ensure!(is_snapshot_id(snapshot), "{snapshot:?} is no snapshot id");
     Ok(format!(
@@ -180,7 +180,7 @@ fn text_rows(stage: &DuckDbParquetStage, query: &str) -> anyhow::Result<Vec<(Str
 pub struct Pins {
     /// `silver.parcel_registry`; none while the table has no snapshot.
     pub registry: Option<i64>,
-    /// `silver.parcel_boundaries`.
+    /// `silver.parcel_boundary`.
     pub boundaries: i64,
     /// `silver.parcel_lineage`; none while the table has no snapshot.
     pub lineage: Option<i64>,

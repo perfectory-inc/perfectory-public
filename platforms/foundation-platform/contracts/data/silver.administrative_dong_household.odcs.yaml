@@ -2,7 +2,7 @@
 # pipeline graph (root ADR-0123). Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "silver.household_count"
+id: "silver.administrative_dong_household"
 name: "행정동 세대원수별 세대수"
 version: "1.0.0"
 status: "draft"
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "silver.household_count"
-    physicalName: "silver.household_count"
+  - name: "silver.administrative_dong_household"
+    physicalName: "silver.administrative_dong_household"
     logicalType: "object"
     physicalType: "table"
     properties:

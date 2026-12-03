@@ -103,12 +103,12 @@ fn silver_parcel_boundary_normalization_rejects_non_polygon_geometry() -> TestRe
 }
 
 #[test]
-fn builds_writer_neutral_jsonl_handoff_for_silver_parcel_boundaries() -> TestResult {
+fn builds_writer_neutral_jsonl_handoff_for_silver_parcel_boundary() -> TestResult {
     let rows = sample_silver_rows()?;
 
     let handoff = build_vworld_cadastral_silver_parcel_boundary_handoff(&rows)?;
 
-    assert_eq!(handoff.contract_table_name, "silver.parcel_boundaries");
+    assert_eq!(handoff.contract_table_name, "silver.parcel_boundary");
     assert_eq!(
         handoff.table_columns,
         SILVER_PARCEL_BOUNDARIES

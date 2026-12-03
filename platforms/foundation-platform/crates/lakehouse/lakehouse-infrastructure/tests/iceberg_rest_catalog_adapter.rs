@@ -86,7 +86,7 @@ async fn loads_table_uuid_and_complete_snapshot_identity_set() -> Result<(), Box
     mount_catalog_config(&server, "cloudflare-catalog-prefix").await;
     Mock::given(method("GET"))
         .and(path(
-            "/v1/cloudflare-catalog-prefix/namespaces/silver/tables/parcel_boundaries",
+            "/v1/cloudflare-catalog-prefix/namespaces/silver/tables/parcel_boundary",
         ))
         .and(header("authorization", "Bearer secret-token"))
         .and(header(
@@ -109,7 +109,7 @@ async fn loads_table_uuid_and_complete_snapshot_identity_set() -> Result<(), Box
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let metadata = catalog
-        .get_table_metadata("silver.parcel_boundaries")
+        .get_table_metadata("silver.parcel_boundary")
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist"))?;
 
@@ -122,7 +122,7 @@ async fn loads_table_uuid_and_complete_snapshot_identity_set() -> Result<(), Box
         vec![841_361_364_657_368_624, 841_361_364_657_368_626]
     );
     assert_eq!(metadata.current_snapshot_id, Some(841_361_364_657_368_626));
-    assert_eq!(metadata.table_name, "silver.parcel_boundaries");
+    assert_eq!(metadata.table_name, "silver.parcel_boundary");
     Ok(())
 }
 
@@ -133,7 +133,7 @@ async fn current_manifest_list_carries_the_snapshot_update_timestamp() -> Result
     mount_catalog_config(&server, "cloudflare-catalog-prefix").await;
     Mock::given(method("GET"))
         .and(path(
-            "/v1/cloudflare-catalog-prefix/namespaces/silver/tables/parcel_boundaries",
+            "/v1/cloudflare-catalog-prefix/namespaces/silver/tables/parcel_boundary",
         ))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "metadata-location": "s3://foundation-platform-lakehouse-prod/silver/parcel_boundaries/metadata/00003.json",
@@ -151,7 +151,7 @@ async fn current_manifest_list_carries_the_snapshot_update_timestamp() -> Result
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let snapshot = catalog
-        .load_current_snapshot_manifest_list("silver.parcel_boundaries")
+        .load_current_snapshot_manifest_list("silver.parcel_boundary")
         .await?
         .ok_or_else(|| std::io::Error::other("current snapshot should exist"))?;
 

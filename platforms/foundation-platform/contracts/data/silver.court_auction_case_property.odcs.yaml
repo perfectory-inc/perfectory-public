@@ -2,7 +2,7 @@
 # pipeline graph (root ADR-0123). Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "silver.court_auction_case_object"
+id: "silver.court_auction_case_property"
 name: "법원경매 목록별 종국결과"
 version: "1.0.0"
 status: "active"
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "silver.court_auction_case_object"
-    physicalName: "silver.court_auction_case_object"
+  - name: "silver.court_auction_case_property"
+    physicalName: "silver.court_auction_case_property"
     logicalType: "object"
     physicalType: "table"
     properties:

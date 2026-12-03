@@ -21,11 +21,11 @@ last_reviewed: 2026-10-14
    busybox unzip 의 Zip64 실패(→ /vsizip), DBF 는 EUC-KR.
 2. `merge.py --round YYYYMM --out-dir <작업 폴더>/out` — 그 회차 파일만 병합한다. 레이크하우스 Spark 컨테이너에서
    (`spark-submit /workspace/scripts/tiles/admin-boundary/merge.py ...`, 작업 폴더는 컨테이너가 보는 경로) 돈다.
-   공식 코드목록은 `reference.legal_dong_code_snapshot` 의 최신 스냅숏이다(매일 code.go.kr 수집, 루트 ADR-0143) —
+   공식 코드목록은 `silver.legal_dong_code` 의 최신 스냅숏이다(매일 code.go.kr 수집, 루트 ADR-0143) —
    손으로 받은 코드 파일은 없다. 시군구명은 거기서 가져온다(개편된 시도는 옛 지형도 시군구 파일에 이름이 없다).
    공식 목록의 시도 중 하나라도 회차 파일이 없거나 스냅숏이 비었으면 멈춘다. 결과는 `--out-dir` 옆에 쓴다. 제외한 행은 사유별로
    `merge-report.json` 에 남는다(코드 형식이 아닌 필지 파편 행이 매 회차 약 300개).
-3. `infra/lakehouse/spark/jobs/administrative_boundaries_handoff_to_silver.py --legal-dong-change-table reference.legal_dong_code_change [--predecessor-parcel-snapshot-id <개편 전 필지 스냅숏>]`
+3. `infra/lakehouse/spark/jobs/administrative_boundaries_handoff_to_silver.py --legal-dong-change-table silver.legal_dong_code_change [--predecessor-parcel-snapshot-id <개편 전 필지 스냅숏>]`
    — `silver.administrative_boundaries` 에 회차 스냅숏을 덧붙인다. 코드가 바뀐 동은 옛 동의 id 를 잇는다.
    "새 법정동코드 ← 옛 법정동코드"는 코드 변경표의 view 로 읽는다(루트 ADR-0145, 리→읍면 올림 포함).
    손으로 만드는 선행 코드 파일은 없다. 동 둘이 하나로 합쳐졌으면 필지 스냅숏에서 필지를 더 많이 가진 쪽이 id 를 잇는다.

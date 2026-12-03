@@ -73,7 +73,7 @@ async fn inbox_insert_is_idempotent_by_foundation_platform_event_id() {
         status: FoundationPlatformEventInboxStatus::PendingImport,
         payload: serde_json::json!({"schema_version": 1}),
         anchor_snapshot_id: Some("anchor-snapshot-20260528T120000Z".to_owned()),
-        source_geometry_version: Some("silver.parcel_boundaries@20260528".to_owned()),
+        source_geometry_version: Some("silver.parcel_boundary@20260528".to_owned()),
     };
 
     let first = gongzzang_persistence::foundation_anchor::insert_inbox_event(&pool, &event)
@@ -110,7 +110,7 @@ async fn inbox_event_payload_can_be_loaded_for_artifact_importer() {
             "artifact_manifest_url": "https://foundation-platform.example.com/artifacts/manifest.json"
         }),
         anchor_snapshot_id: Some("anchor-snapshot-loader".to_owned()),
-        source_geometry_version: Some("silver.parcel_boundaries@loader".to_owned()),
+        source_geometry_version: Some("silver.parcel_boundary@loader".to_owned()),
     };
     gongzzang_persistence::foundation_anchor::insert_inbox_event(&pool, &event)
         .await
@@ -184,7 +184,7 @@ async fn pending_anchor_import_event_ids_are_loaded_in_received_order_with_limit
             source_geometry_version: if status == FoundationPlatformEventInboxStatus::Accepted {
                 None
             } else {
-                Some("silver.parcel_boundaries@batch".to_owned())
+                Some("silver.parcel_boundary@batch".to_owned())
             },
         };
         gongzzang_persistence::foundation_anchor::insert_inbox_event(&pool, &event)
@@ -227,7 +227,7 @@ async fn inbox_event_records_processing_processed_and_failed_states() {
         status: FoundationPlatformEventInboxStatus::PendingImport,
         payload: serde_json::json!({"schema_version": 1}),
         anchor_snapshot_id: Some("anchor-snapshot-processed".to_owned()),
-        source_geometry_version: Some("silver.parcel_boundaries@processed".to_owned()),
+        source_geometry_version: Some("silver.parcel_boundary@processed".to_owned()),
     };
     gongzzang_persistence::foundation_anchor::insert_inbox_event(&pool, &processed_event)
         .await
@@ -270,7 +270,7 @@ async fn inbox_event_records_processing_processed_and_failed_states() {
         status: FoundationPlatformEventInboxStatus::PendingImport,
         payload: serde_json::json!({"schema_version": 1}),
         anchor_snapshot_id: Some("anchor-snapshot-failed".to_owned()),
-        source_geometry_version: Some("silver.parcel_boundaries@failed".to_owned()),
+        source_geometry_version: Some("silver.parcel_boundary@failed".to_owned()),
     };
     gongzzang_persistence::foundation_anchor::insert_inbox_event(&pool, &failed_event)
         .await
@@ -322,7 +322,7 @@ async fn processing_inbox_event_can_be_reclaimed_for_retry_after_worker_exit() {
         status: FoundationPlatformEventInboxStatus::PendingImport,
         payload: serde_json::json!({"schema_version": 1}),
         anchor_snapshot_id: Some("anchor-snapshot-retry".to_owned()),
-        source_geometry_version: Some("silver.parcel_boundaries@retry".to_owned()),
+        source_geometry_version: Some("silver.parcel_boundary@retry".to_owned()),
     };
     gongzzang_persistence::foundation_anchor::insert_inbox_event(&pool, &event)
         .await
@@ -405,7 +405,7 @@ async fn anchor_import_upserts_long_algorithm_version_and_refreshes_listing_proj
 
     let import = FoundationPlatformAnchorImport {
         anchor_snapshot_id: "anchor-snapshot-20260528T120000Z".to_owned(),
-        source_geometry_version: "silver.parcel_boundaries@20260528".to_owned(),
+        source_geometry_version: "silver.parcel_boundary@20260528".to_owned(),
         foundation_platform_updated_at: published_at(),
         rows: vec![AnchorArtifactRow {
             pnu: pnu.to_owned(),
@@ -453,7 +453,7 @@ async fn anchor_import_upserts_long_algorithm_version_and_refreshes_listing_proj
     );
     assert_eq!(
         row.get::<String, _>("source_geometry_version"),
-        "silver.parcel_boundaries@20260528"
+        "silver.parcel_boundary@20260528"
     );
     assert_eq!(
         row.get::<String, _>("source_geometry_checksum_sha256"),

@@ -1,5 +1,5 @@
 //! `load-legal-dong-code-snapshot`: one code.go.kr 법정동 전체 표 into
-//! `reference.legal_dong_code_snapshot` (root ADR-0143 §2).
+//! `silver.legal_dong_code` (root ADR-0143 §2).
 //!
 //! `legal-dong-code-load.sh` runs it for each handoff the collector left: the table file, the day
 //! it was taken and its Bronze key. The publisher reads the table and checks its shape and size

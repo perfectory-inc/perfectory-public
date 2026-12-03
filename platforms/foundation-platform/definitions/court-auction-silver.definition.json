@@ -9,7 +9,7 @@
       "scope": "new-objects",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "Silver load of 법원경매정보 (root ADR-0280; the publisher's load-courtauction-go-kr-silver, DuckDB inside the publisher, for every document, root ADR-0559): the objects of each search that no commit of its table records (plan-silver-load-objects, R2 alone), oldest first, give every row its PNU through the one place-identity resolver (its legal-dong code and lot carried to the current code, else its address; root ADR-0288, ADR-0382) and appends to silver.court_auction_item the rows whose content changed and, for a complete item search, a removal marker per 물건 that left it, and to silver.court_auction_sale_result the rows whose content changed; each 물건상세 object's new photos, its changed documents (case, 매각물건명세서 summary, 기일내역, 목록내역, 제시외건물, 감정요항표; root ADR-0540) and then its reads; each 공통코드 object's codes whose name changed (silver.court_auction_code, root ADR-0540 §5); each 사건상세, 현황조사 and 감정평가 object's changed documents (the case, related cases, 목록 종국결과, 당사자 kinds; a 현황조사 round and its 목록; a 감정평가 round) and then its reads (silver.court_auction_case_document_read, root ADR-0540 §1, §3); each 문건·송달 object's filings and deliveries, a whole edition per case whose list changed, the role and kind around the name the site masks and never the name (silver.court_auction_case_filing, silver.court_auction_case_delivery, root ADR-0575 §5), and then its reads; each 감정평가서 object's stored reports (silver.court_auction_appraisal_report, the media reconcile's index) and then every request (silver.court_auction_appraisal_report_read); each 매각물건명세서 object's versions asked (silver.court_auction_sale_specification_read, root ADR-0575); then, on the two search tables, the rows a 법정동 code change since the last follow can move are placed again and those whose placement moved appended (root ADR-0329 §3, ADR-0416). 06:30 KST, after the night's collection; `unchanged` when nothing is owed.",
+      "description": "Silver load of 법원경매정보 (root ADR-0280; the publisher's load-courtauction-go-kr-silver, DuckDB inside the publisher, for every document, root ADR-0559): the objects of each search that no commit of its table records (plan-silver-load-objects, R2 alone), oldest first, give every row its PNU through the one place-identity resolver (its legal-dong code and lot carried to the current code, else its address; root ADR-0288, ADR-0382) and appends to silver.court_auction_item the rows whose content changed and, for a complete item search, a removal marker per 물건 that left it, and to silver.court_auction_sale_result the rows whose content changed; each 물건상세 object's new photos, its changed documents (case, 매각물건명세서 summary, 기일내역, 목록내역, 제시외건물, 감정요항표; root ADR-0540) and then its reads; each 공통코드 object's codes whose name changed (silver.court_auction_code, root ADR-0540 §5); each 사건상세, 현황조사 and 감정평가 object's changed documents (the case, related cases, 목록 종국결과, 당사자 kinds; a 현황조사 round and its 목록; a 감정평가 round) and then its reads (silver.court_auction_case_document_fetch_attempt, root ADR-0540 §1, §3); each 문건·송달 object's filings and deliveries, a whole edition per case whose list changed, the role and kind around the name the site masks and never the name (silver.court_auction_case_filing, silver.court_auction_case_delivery, root ADR-0575 §5), and then its reads; each 감정평가서 object's stored reports (silver.court_auction_appraisal_report, the media reconcile's index) and then every request (silver.court_auction_appraisal_report_fetch_attempt); each 매각물건명세서 object's versions asked (silver.court_auction_sale_specification_fetch_attempt, root ADR-0575); then, on the two search tables, the rows a 법정동 code change since the last follow can move are placed again and those whose placement moved appended (root ADR-0329 §3, ADR-0416). 06:30 KST, after the night's collection; `unchanged` when nothing is owed.",
       "systemd_service": "foundation-court-auction-silver-load.service",
       "systemd_timer": null,
       "state_paths": [
@@ -82,13 +82,14 @@
         "silver-building-register-titles-to-silver-court-auction-item",
         "silver-building-register-titles-to-silver-court-auction-sale-result"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-28T08:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": 54,
         "basis": "it loads each night's court collection; two daily turns. measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): longest gap 435.9 h, the same refusal."
-      }
+      },
+      "disabled_reason": "On AWS since the root switch (root ADR-0635, ADR-0624 A1, ADR-0616 §7 handoff, W121): its tables live in the Lakekeeper catalog, whose endpoint only the platform's VPC reaches, so the job runs only as its AWS lane (config/aws-platform.contract.json collect.lanes, same id) and the generator refuses it here while it touches them (scripts/catalog/declared_definitions.py lakekeeper_declaration). Back to the host is the same switch reversed: the tables' catalog marker goes, and this job is turned on."
     }
   ],
   "dependencies": [
@@ -100,7 +101,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     },
     {
       "from": "reference-legal-dong-code-change",
@@ -110,7 +111,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     },
     {
       "from": "reference-legal-dong-code-snapshot",
@@ -120,7 +121,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     },
     {
       "from": "reference-legal-dong-code-snapshot",
@@ -130,7 +131,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     },
     {
       "from": "silver-parcel-boundaries",
@@ -140,7 +141,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.parcel_boundaries at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     },
     {
       "from": "silver-parcel-boundaries",
@@ -150,7 +151,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.parcel_boundaries at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     },
     {
       "from": "silver-building-register-titles",
@@ -160,7 +161,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.building_register_titles at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     },
     {
       "from": "silver-building-register-titles",
@@ -170,7 +171,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.building_register_titles at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }
   ]
 }

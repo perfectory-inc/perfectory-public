@@ -4,11 +4,11 @@ Two steps, each naming itself, never geometry:
 
 - `jibun_address`: the 시도 word's code (`sido_prefixes`, derived from the 법정동 code table and the recorded
   code pairs, so an old name such as 강원도 or 전라남도 reads as the current code; root ADR-0403), the remaining place names up to the lot matched against the
-  법정동 names of `reference.legal_dong_code_snapshot` (an abolished name through its recorded code
+  법정동 names of `silver.legal_dong_code` (an abolished name through its recorded code
   pairs, root ADR-0329), then 산 and 본번-부번. The PNU counts only
-  when `silver.parcel_boundaries` holds it as a current row.
+  when `silver.parcel_boundary` holds it as a current row.
 - `road_address`: (시도 code, 시군구, 도로명, 건물본번, 건물부번) read the same way from the source and from
-  `silver.building_register_titles.road_address_raw`; resolved only when every matching title carries
+  `silver.building_register_title.road_address_raw`; resolved only when every matching title carries
   the same PNU. 읍·면·동·리 words before the road are dropped: the register does not write them there.
 
 The parsing is plain Python so it is tested without Spark; `resolve` does the two joins.
@@ -257,7 +257,7 @@ def code_table(spark: Any, catalog: str) -> tuple[list[tuple[str, str, str]], li
 
     from legal_dong_code_change_views import CHANGE_TABLE  # noqa: PLC0415
 
-    table = f"`{catalog}`.`reference`.`legal_dong_code_snapshot`"
+    table = f"`{catalog}`.`silver`.`legal_dong_code`"
     newest = spark.sql(f"SELECT max(snapshot_date) AS d FROM {table}").collect()[0]["d"]
     names = [(row["region_cd"], row["full_name"], row["status"]) for row in spark.sql(
         f"SELECT region_cd, full_name, status FROM {table} WHERE snapshot_date = DATE '{newest}'").collect()]
@@ -297,10 +297,10 @@ def lakehouse_inputs(spark: Any, catalog: str) -> tuple[Any, Any]:
     from platform_contracts import current_rows, load_lakehouse_contract  # noqa: PLC0415
     from vworld_parcel_editions import served_rows  # noqa: PLC0415
 
-    parcels = served_rows(spark.table(f"`{catalog}`.`silver`.`parcel_boundaries`")).select("pnu").distinct()
+    parcels = served_rows(spark.table(f"`{catalog}`.`silver`.`parcel_boundary`")).select("pnu").distinct()
     # The register appends only each release's changed buildings (root ADR-0318): its current rows.
-    titles = current_rows(spark.table(f"`{catalog}`.`silver`.`building_register_titles`"),
-                          load_lakehouse_contract("silver.building_register_titles")).select("pnu", "road_address_raw")
+    titles = current_rows(spark.table(f"`{catalog}`.`silver`.`building_register_title`"),
+                          load_lakehouse_contract("silver.building_register_title")).select("pnu", "road_address_raw")
     return parcels, titles
 
 

@@ -22,7 +22,7 @@ FROM (SELECT line_number, j,
              CASE WHEN py_truthy(json_extract(j, '$.facts')) THEN json_extract(j, '$.facts') ELSE '{}'::JSON END AS facts
       FROM ca_parsed);
 
-CREATE OR REPLACE TEMP TABLE ca_court_auction_appraisal_report_read AS
+CREATE OR REPLACE TEMP TABLE ca_court_auction_appraisal_report_fetch_attempt AS
 SELECT court_office_code, case_no, CAST(round_seq AS INTEGER) AS round_seq, appraisal_no, written_date, outcome,
        CAST(http_status AS INTEGER) AS http_status, CAST(file_http_status AS INTEGER) AS file_http_status, sha256,
        requested_at_utc,

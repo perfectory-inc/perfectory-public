@@ -12,7 +12,7 @@ Which new code came from which old code is read from the code change table, the 
 region code changes (root ADR-0145): `--legal-dong-change-table` names it and
 `legal_dong_code_change_views.dong_predecessors` turns its 읍면동·리 pairs into {new: old}. When dongs
 merged, the id stays with the one that held the most parcels in `--predecessor-parcel-snapshot-id`
-(a `silver.parcel_boundaries` snapshot from before the change), which the change table needs: the
+(a `silver.parcel_boundary` snapshot from before the change), which the change table needs: the
 table records no lot counts. A split 읍면동 is no one's predecessor.
 
 The input is what `scripts/tiles/admin-boundary/convert.sh` + `merge.py` produce: EPSG:4326,
@@ -205,7 +205,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--legal-dong-change-table", help="namespace.table of the code change table; off for a first snapshot")
     parser.add_argument(
         "--predecessor-parcel-snapshot-id",
-        help="silver.parcel_boundaries snapshot from before the change that weighs merged dongs; required with the table",
+        help="silver.parcel_boundary snapshot from before the change that weighs merged dongs; required with the table",
     )
     parser.add_argument("--summary-output")
     parser.add_argument("--iceberg-catalog-name", default="lakehouse")
@@ -279,7 +279,7 @@ def read_predecessors(spark: Any, args: argparse.Namespace) -> tuple[dict[str, s
     if olds:
         spark.createDataFrame([(code,) for code in sorted(olds)], "code STRING").createOrReplaceTempView("predecessor_olds")
         for row in spark.sql(
-            f"SELECT p.pnu FROM {catalog}.`silver`.`parcel_boundaries` p JOIN predecessor_olds o "
+            f"SELECT p.pnu FROM {catalog}.`silver`.`parcel_boundary` p JOIN predecessor_olds o "
             f"ON substr(p.pnu, 1, 10) = o.code WHERE p.source_snapshot_id = '{args.predecessor_parcel_snapshot_id}'"
         ).collect():
             if row["pnu"][:10] in olds:

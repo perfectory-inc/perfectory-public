@@ -3,7 +3,7 @@
 -- The module runs it once per 시도 and collects each run (collect.sql): the checks of one parcel never
 -- reach another 시도, except an id two parcels share, which the module checks over every run's ids.
 --
--- Input: gate_edition_source(pnu): the edition's current rows of silver.parcel_boundaries, of this
+-- Input: gate_edition_source(pnu): the edition's current rows of silver.parcel_boundary, of this
 -- 시도; gate_sido(prefix): this 시도; gate_official(region_cd, status): the newest snapshot of the code
 -- list; gate_admin(canonical_code): the served administrative boundaries; gate_registry(pnu, parcel_id,
 -- status, valid_from, valid_to): the registry as of the edition, of this 시도 (empty when check (b)

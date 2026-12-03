@@ -1,6 +1,6 @@
 //! The matching verdict a lakehouse bake of a Silver snapshot must carry (root ADR-0133 §5).
 //!
-//! A v2 served summary names the `silver.parcel_boundaries` snapshot its Gold was built from. The
+//! A v2 served summary names the `silver.parcel_boundary` snapshot its Gold was built from. The
 //! bake binds its new revision to that snapshot only with the ADR-0113 §7 verdict
 //! the matching gate (`run-parcel-matching-gate`) wrote for the same snapshot, and only when it passed and checked every
 //! parcel of it. This reads that verdict before the build is started; the build-row guard in the

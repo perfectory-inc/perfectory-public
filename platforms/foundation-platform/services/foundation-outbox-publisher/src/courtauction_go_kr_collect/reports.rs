@@ -3,7 +3,7 @@
 //! Which reports is computed each run (root ADR-0352): the 감정평가 rounds the lakehouse holds
 //! (`silver.court_auction_appraisal`) whose (court, case, round, number, written) has no stored
 //! report (`silver.court_auction_appraisal_report`) and whose last read
-//! (`silver.court_auction_appraisal_report_read`) is not a recent `gone`, newest written first, at
+//! (`silver.court_auction_appraisal_report_fetch_attempt`) is not a recent `gone`, newest written first, at
 //! most the contract's per-run limit. A report is one GET of the viewer page, whose file key leads
 //! to one GET of the PDF, stored once in the shared content-addressed store (`media_store`).
 //!

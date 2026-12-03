@@ -74,6 +74,6 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "gold.building_panel"
-      - "silver.building_register_titles"
+      - "silver.building_register_title"
       - "silver.building_register_units"
       - "silver.unit_official_price"

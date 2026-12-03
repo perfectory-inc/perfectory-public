@@ -201,7 +201,7 @@ class EmptyRegistryTest(unittest.TestCase):
 
         with self.assertRaises(ValueError) as caught:
             append_batch_once(
-                spark, frame, ["source_record_id"], "`c`.`silver`.`court_auction_item`", "silver.parcel_boundaries"
+                spark, frame, ["source_record_id"], "`c`.`silver`.`court_auction_item`", "silver.parcel_boundary"
             )
 
         self.assertIn("records no ingested objects", str(caught.exception))
@@ -213,7 +213,7 @@ class EmptyRegistryTest(unittest.TestCase):
         frame = FakeBatchFrame(["a.zip"])
 
         result = append_batch_once(
-            spark, frame, ["source_record_id"], "`c`.`silver`.`court_auction_item`", "silver.parcel_boundaries"
+            spark, frame, ["source_record_id"], "`c`.`silver`.`court_auction_item`", "silver.parcel_boundary"
         )
 
         self.assertTrue(result["appended"])
@@ -238,7 +238,7 @@ class EmptyRegistryTest(unittest.TestCase):
                 frame,
                 ["source_record_id"],
                 "`c`.`s`.`t`",
-                "silver.building_register_titles",
+                "silver.building_register_title",
                 write_mode="overwrite",
             )
 
@@ -341,8 +341,8 @@ class DeclaredLoadIdentityTest(unittest.TestCase):
                 spark,
                 frame,
                 ["pnu"],
-                "`c`.`silver`.`parcel_boundaries`",
-                "silver.parcel_boundaries",
+                "`c`.`silver`.`parcel_boundary`",
+                "silver.parcel_boundary",
             )
 
         self.assertFalse(frame.appended)
@@ -735,7 +735,7 @@ class DerivationTest(unittest.TestCase):
             frame,
             ["source_record_id"],
             "`c`.`silver`.`court_auction_item`",
-            "silver.parcel_boundaries",
+            "silver.parcel_boundary",
         )
         self.assertFalse(skipped["appended"], "라벨 없이는 이미 실린 객체를 다시 붙이지 않는다")
 
@@ -745,7 +745,7 @@ class DerivationTest(unittest.TestCase):
             again,
             ["source_record_id"],
             "`c`.`silver`.`court_auction_item`",
-            "silver.parcel_boundaries",
+            "silver.parcel_boundary",
             derivation="v2",
         )
         self.assertTrue(result["appended"])
@@ -760,7 +760,7 @@ class DerivationTest(unittest.TestCase):
             rerun,
             ["source_record_id"],
             "`c`.`silver`.`court_auction_item`",
-            "silver.parcel_boundaries",
+            "silver.parcel_boundary",
             derivation="v2",
         )
         self.assertFalse(repeat["appended"], "같은 라벨로는 두 번 붙지 않는다")
@@ -784,7 +784,7 @@ class UndeclaredOverwriteTest(unittest.TestCase):
         frame = FakeBatchFrame(["a.zip"])
 
         with self.assertRaises(ValueError) as caught:
-            append_batch_once(spark, frame, ["source_record_id"], "`c`.`s`.`t`", "silver.parcel_boundaries",
+            append_batch_once(spark, frame, ["source_record_id"], "`c`.`s`.`t`", "silver.parcel_boundary",
                               write_mode="overwrite")
 
         self.assertIn("ADR-0311", str(caught.exception))
@@ -795,7 +795,7 @@ class UndeclaredOverwriteTest(unittest.TestCase):
         frame = FakeBatchFrame(["a.zip"])
 
         result = append_batch_once(spark, frame, ["source_record_id"], "`c`.`s`.`t_smoke`",
-                                   "silver.parcel_boundaries", write_mode="overwrite")
+                                   "silver.parcel_boundary", write_mode="overwrite")
 
         self.assertTrue(result["appended"])
 
@@ -839,7 +839,7 @@ class UndeclaredOverwriteTest(unittest.TestCase):
                                     "silver.building_permit_site_location", "silver.building_permit_structure_ledger",
                                     "silver.building_permit_temporary_building", "silver.building_register_exclusive_unit",
                                     "silver.building_register_master", "silver.building_register_sub_parcel",
-                                    "silver.building_register_titles", "silver.building_register_unit_areas",
+                                    "silver.building_register_title", "silver.building_register_unit_areas",
                                     "silver.building_register_units", "silver.housing_permit_basis_outline",
                                     "silver.land_characteristic",
                                     "silver.land_forest_ledger", "silver.land_individual_price",

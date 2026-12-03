@@ -121,7 +121,7 @@ class WriteOrder(unittest.TestCase):
                 self.assertIs(plan["write_order"], expected)
 
     def test_a_range_table_missing_a_contract_partition_is_planned(self) -> None:
-        """silver.parcel_boundaries: two editions in one unpartitioned spec (root ADR-0316)."""
+        """silver.parcel_boundary: two editions in one unpartitioned spec (root ADR-0316)."""
         declared = {**self.ranged(), "partition_spec": ["source_snapshot_id"]}
         for partitions, expected in (((), True), (("source_snapshot_id",), False), (None, False)):
             with self.subTest(partitions=partitions):

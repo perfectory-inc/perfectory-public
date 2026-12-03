@@ -1,4 +1,4 @@
-"""Views of `reference.legal_dong_code_change`, the one record of region code changes (root ADR-0145).
+"""Views of `silver.legal_dong_code_change`, the one record of region code changes (root ADR-0145).
 
 The change table holds every old code → new code pair (시도, 시군구, 읍면동, 리), oldest to newest,
 with its evidence. Everything else that needs a code pair reads it through one of these views
@@ -30,7 +30,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 # The levels parcels are numbered under (the 읍면동 in a city, the 리 in the country).
 LEAF_LEVELS = ("eupmyeondong", "ri")
-CHANGE_TABLE = "reference.legal_dong_code_change"
+CHANGE_TABLE = "silver.legal_dong_code_change"
 PAIR, SUPERSESSION = "pair", "supersession"
 STEWARD_SOURCE = "steward:"
 OFFICIAL_SOURCE = "official:parcel-history"

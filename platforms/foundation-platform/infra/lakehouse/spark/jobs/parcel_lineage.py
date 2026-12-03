@@ -126,7 +126,7 @@ def dong_pairing_from_changes(
 ) -> DongPairing:
     """Old 동·리 -> new 동·리, read from the code change table (root ADR-0145 §2).
 
-    The lineage does not pair codes itself: `changes` are rows of `reference.legal_dong_code_change`
+    The lineage does not pair codes itself: `changes` are rows of `silver.legal_dong_code_change`
     (`legal_dong_code_change_views.leaf_pairs`), only those effective from `from_date` to `to_date`
     with both days included: a code renumbered after the later snapshot still holds its lots there.
     A code the table does not move keeps its number, so it is not listed. An old code the table

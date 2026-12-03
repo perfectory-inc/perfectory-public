@@ -31,7 +31,7 @@ Catalog-selected Iceberg snapshot 과 그 Gold projection에서 재생성 가능
 layer** 로 취급한다.
 
 Root ADR 0006 and Foundation ADR 0004 now define the spatial publication boundary. Canonical
-approved parcel geometry history remains the Catalog-selected `silver.parcel_boundaries` SCD2
+approved parcel geometry history remains the Catalog-selected `silver.parcel_boundary` SCD2
 Iceberg snapshot on R2. Gold spatial tables, complete PostGIS projections, and immutable PMTiles are
 rebuildable derivatives. A complete PostGIS projection stays warm for immediate dynamic serving and
 QA. For one publication unit/generation, Catalog selects exactly one complete Martin source:
@@ -122,7 +122,7 @@ Silver 는 표준화된 Iceberg table 이다.
 silver.industrial_complexes
 silver.industrial_complex_boundaries
 silver.parcels_current
-silver.parcel_boundaries
+silver.parcel_boundary
 silver.buildings_current
 silver.building_footprints
 silver.land_characteristics

@@ -1345,8 +1345,8 @@
         "object_suffix_separator": null
       }
     },
-    "silver.household_count": {
-      "table_name": "silver.household_count",
+    "silver.administrative_dong_household": {
+      "table_name": "silver.administrative_dong_household",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -1433,8 +1433,8 @@
         "object_suffix_separator": null
       }
     },
-    "silver.dong_population": {
-      "table_name": "silver.dong_population",
+    "silver.administrative_dong_population": {
+      "table_name": "silver.administrative_dong_population",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -1893,8 +1893,8 @@
         "object_suffix_separator": null
       }
     },
-    "silver.adm_dong_code_linkage": {
-      "table_name": "silver.adm_dong_code_linkage",
+    "silver.administrative_dong_to_legal_dong": {
+      "table_name": "silver.administrative_dong_to_legal_dong",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -4483,8 +4483,8 @@
         "object_suffix_separator": null
       }
     },
-    "silver.parcel_boundaries": {
-      "table_name": "silver.parcel_boundaries",
+    "silver.parcel_boundary": {
+      "table_name": "silver.parcel_boundary",
       "physical_format": "GeoParquet",
       "serving_role": "Canonical",
       "current_row_predicate": "valid_to_utc IS NULL",
@@ -5308,8 +5308,8 @@
         "column": "source_snapshot_id"
       }
     },
-    "silver.building_register_titles": {
-      "table_name": "silver.building_register_titles",
+    "silver.building_register_title": {
+      "table_name": "silver.building_register_title",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -9259,8 +9259,8 @@
         "unit": "derived"
       }
     },
-    "reference.legal_dong_code_snapshot": {
-      "table_name": "reference.legal_dong_code_snapshot",
+    "silver.legal_dong_code": {
+      "table_name": "silver.legal_dong_code",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -9356,8 +9356,8 @@
         "object_suffix_separator": null
       }
     },
-    "reference.legal_dong_code_change": {
-      "table_name": "reference.legal_dong_code_change",
+    "silver.legal_dong_code_change": {
+      "table_name": "silver.legal_dong_code_change",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -11532,8 +11532,8 @@
         "object_suffix_separator": null
       }
     },
-    "silver.court_auction_item_object": {
-      "table_name": "silver.court_auction_item_object",
+    "silver.court_auction_item_property": {
+      "table_name": "silver.court_auction_item_property",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -12033,8 +12033,8 @@
         "object_suffix_separator": null
       }
     },
-    "silver.court_auction_case_document_read": {
-      "table_name": "silver.court_auction_case_document_read",
+    "silver.court_auction_case_document_fetch_attempt": {
+      "table_name": "silver.court_auction_case_document_fetch_attempt",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -12142,8 +12142,8 @@
         "object_suffix_separator": null
       }
     },
-    "silver.court_auction_case_related": {
-      "table_name": "silver.court_auction_case_related",
+    "silver.court_auction_related_case": {
+      "table_name": "silver.court_auction_related_case",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -12252,8 +12252,8 @@
         "object_suffix_separator": null
       }
     },
-    "silver.court_auction_case_object": {
-      "table_name": "silver.court_auction_case_object",
+    "silver.court_auction_case_property": {
+      "table_name": "silver.court_auction_case_property",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -12800,8 +12800,8 @@
         "object_suffix_separator": null
       }
     },
-    "silver.court_auction_survey_object": {
-      "table_name": "silver.court_auction_survey_object",
+    "silver.court_auction_survey_property": {
+      "table_name": "silver.court_auction_survey_property",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -13320,8 +13320,8 @@
         "object_suffix_separator": null
       }
     },
-    "silver.court_auction_appraisal_report_read": {
-      "table_name": "silver.court_auction_appraisal_report_read",
+    "silver.court_auction_appraisal_report_fetch_attempt": {
+      "table_name": "silver.court_auction_appraisal_report_fetch_attempt",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -13437,8 +13437,8 @@
         "object_suffix_separator": null
       }
     },
-    "silver.court_auction_sale_specification_read": {
-      "table_name": "silver.court_auction_sale_specification_read",
+    "silver.court_auction_sale_specification_fetch_attempt": {
+      "table_name": "silver.court_auction_sale_specification_fetch_attempt",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -14002,8 +14002,8 @@
         "object_suffix_separator": null
       }
     },
-    "silver.court_auction_dividend_object": {
-      "table_name": "silver.court_auction_dividend_object",
+    "silver.court_auction_dividend_property": {
+      "table_name": "silver.court_auction_dividend_property",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,

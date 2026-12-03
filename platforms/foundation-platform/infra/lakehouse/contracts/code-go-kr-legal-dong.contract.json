@@ -60,7 +60,7 @@
       "max_shrink_share": 0.01
     },
     "changed_since_probe": {
-      "$comment": "Root ADR-0322 §2. Before the 58 MB table, each run asks the site's own 변경기간 filter which codes were created or abolished on or after `since` (the same form, plus start_field = since and end_field = window_end; both are required, a blank end returns nothing). Measured 2026-10-28: stdate 2026-07-28, enddate 9999-12-31 returned 32 rows, 72 KB, 3 seconds, the same 32 codes the 2026-10-04 table dates in that window (Trino reference.legal_dong_code_snapshot). A run whose probe returns the rows the last full run anchored (accepted.json `probe`) is confirmed without the table. `since` is the anchoring run's KST date minus lookback_days, so a change dated up to that far back is still in the window. A change the filter cannot see (a rename with no new date, a change dated before `since`) is caught by the full table at least every full_reconcile_days, which also re-anchors the window.",
+      "$comment": "Root ADR-0322 §2. Before the 58 MB table, each run asks the site's own 변경기간 filter which codes were created or abolished on or after `since` (the same form, plus start_field = since and end_field = window_end; both are required, a blank end returns nothing). Measured 2026-10-28: stdate 2026-07-28, enddate 9999-12-31 returned 32 rows, 72 KB, 3 seconds, the same 32 codes the 2026-10-04 table dates in that window (Trino silver.legal_dong_code). A run whose probe returns the rows the last full run anchored (accepted.json `probe`) is confirmed without the table. `since` is the anchoring run's KST date minus lookback_days, so a change dated up to that far back is still in the window. A change the filter cannot see (a rename with no new date, a change dated before `since`) is caught by the full table at least every full_reconcile_days, which also re-anchors the window.",
       "start_field": "stdate",
       "end_field": "enddate",
       "window_end": "9999-12-31",
@@ -93,7 +93,7 @@
     }
   },
   "silver_load": {
-    "$comment": "The AWS lane run-legal-dong-code-snapshot-silver (root ADR-0631, ADR-0626 §4; W121 2026-12-02): plan-silver-load-objects lists codegokr__legal_dong_code in the ledger, leaves out the objects reference.legal_dong_code_snapshot records, and fetches the oldest. One object a pass: a pass is one full table, so the size check (check_table_size) still compares it with the snapshot before it at the head the pass commits on. Its day is its ledger row's collected_at in UTC, the day the collector names it by. A table waiting past window_days unloaded fails the run after it is loaded, so the gap is seen: the collector takes one a day.",
+    "$comment": "The AWS lane run-legal-dong-code-snapshot-silver (root ADR-0631, ADR-0626 §4; W121 2026-12-02): plan-silver-load-objects lists codegokr__legal_dong_code in the ledger, leaves out the objects silver.legal_dong_code records, and fetches the oldest. One object a pass: a pass is one full table, so the size check (check_table_size) still compares it with the snapshot before it at the head the pass commits on. Its day is its ledger row's collected_at in UTC, the day the collector names it by. A table waiting past window_days unloaded fails the run after it is loaded, so the gap is seen: the collector takes one a day.",
     "window_days": 3,
     "max_objects": 1
   }

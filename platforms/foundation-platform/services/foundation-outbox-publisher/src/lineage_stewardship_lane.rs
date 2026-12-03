@@ -14,7 +14,7 @@
 //! land transfer history). Each table has one writer lane (a lane's tables are its assets).
 //!
 //! Where AWS has no host file, the lane differs from the host:
-//! - the table to pair is the newest of `reference.legal_dong_code_snapshot`, paired every time the
+//! - the table to pair is the newest of `silver.legal_dong_code`, paired every time the
 //!   lane starts (Dagster starts it when an input changed, instead of the host's owed-pairing file);
 //!   the append leaves out every change the table holds, so finding nothing new appends nothing;
 //! - the crosswalk projection is one build of `silver.sigungu_crosswalk`, not a host file;

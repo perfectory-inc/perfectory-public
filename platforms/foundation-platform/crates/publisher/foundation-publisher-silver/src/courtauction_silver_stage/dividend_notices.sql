@@ -38,7 +38,7 @@ FROM listed
 WHERE py_text(json_extract(item, '$.cortOfcCd')) IS NOT NULL AND py_text(json_extract(item, '$.csNo')) IS NOT NULL
 QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no ORDER BY line_number DESC, ordinal DESC) = 1;
 
-CREATE OR REPLACE TEMP TABLE ca_court_auction_dividend_object AS
+CREATE OR REPLACE TEMP TABLE ca_court_auction_dividend_property AS
 WITH lists AS (
   SELECT line_number, json_extract(data, '$.dlt_dstrtDemnLstDts') AS list
   FROM ca_dividend_answers

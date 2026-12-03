@@ -87,6 +87,6 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "gold.parcel_ownership"
-      - "reference.legal_dong_code_change"
       - "silver.land_ownership"
-      - "silver.parcel_boundaries"
+      - "silver.legal_dong_code_change"
+      - "silver.parcel_boundary"

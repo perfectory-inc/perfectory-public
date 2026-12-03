@@ -32,7 +32,7 @@ lives in the loader:
                room_name) as text ASC, land_right_total counts the full set — the API's
                page bound.
   legal_dong   the name (full_name) and lowest name of the 법정동 code the PNU's first ten digits
-               are, from the newest snapshot of reference.legal_dong_code_snapshot, codes that
+               are, from the newest snapshot of silver.legal_dong_code, codes that
                exist (존재) only; NULL when that snapshot does not hold the code.
 
 What this job deliberately does NOT reproduce, stated as refusals instead of drift:
@@ -131,7 +131,7 @@ CONTENT_DIGEST_COLUMNS: tuple[str, ...] = tuple(
 # widening the contract must not mark forty million rows as changed (root ADR-0113 §6).
 NULL_SKIPPED_DIGEST_COLUMNS: tuple[str, ...] = ("lineage_json", "attached_via_json", "legal_dong_json")
 
-PARCEL_SOURCE = "silver.parcel_boundaries"
+PARCEL_SOURCE = "silver.parcel_boundary"
 ZONING_SOURCE = "silver.land_use_plan"
 ZONE_CODE_SOURCE = "silver.land_use_zone_code"
 PRICE_SOURCE = "silver.land_individual_price"
@@ -142,10 +142,10 @@ LAND_RIGHT_SOURCE = "silver.land_right_registration"
 LINEAGE_SOURCE = "silver.parcel_lineage"
 # The one record of region code changes (root ADR-0145): an attribute keyed under the other side of a
 # renumbering than the served parcel edition is read under the served code (`read_renumbering`).
-CODE_CHANGE_SOURCE = "reference.legal_dong_code_change"
+CODE_CHANGE_SOURCE = "silver.legal_dong_code_change"
 # The official 법정동 code list (root ADR-0113 §5, ADR-0143): its newest snapshot names the 동·리 a
 # PNU's first ten digits are, so the document says the name the source wrote, never the code.
-LEGAL_DONG_SOURCE = "reference.legal_dong_code_snapshot"
+LEGAL_DONG_SOURCE = "silver.legal_dong_code"
 ATTRIBUTE_SOURCES = (
     ZONING_SOURCE,
     PRICE_SOURCE,
@@ -259,7 +259,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--iceberg-snapshot-id",
         required=True,
-        help="Iceberg snapshot id of silver.parcel_boundaries represented by this projection.",
+        help="Iceberg snapshot id of silver.parcel_boundary represented by this projection.",
     )
     parser.add_argument(
         "--source-snapshots-path",
@@ -422,7 +422,7 @@ def read_served_parcels(
 ) -> DataFrame:
     """The parcels the panel is built from: the current rows of the served edition only.
 
-    Root ADR-0148: `silver.parcel_boundaries` holds several editions side by side, every one of
+    Root ADR-0148: `silver.parcel_boundary` holds several editions side by side, every one of
     them current by the predicate, and the panel is built from the one the map is (`served_edition`
     of the source contract, `source` here or the file). Without the edition filter the
     single-snapshot check refuses the table once a second edition is loaded, and every scheduled

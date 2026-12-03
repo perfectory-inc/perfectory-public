@@ -12,22 +12,22 @@ the publisher's DuckDB, which exchanges files with this module in the run's work
     publisher append-legal-dong-code-changes                 appends them; held.json, appended.json
     legal_dong_code_change_pairs.py ... --emit-appended      the projection, the steward list, the summary
 
-One run reads one code.go.kr full-table snapshot (`reference.legal_dong_code_snapshot`, loaded by
+One run reads one code.go.kr full-table snapshot (`silver.legal_dong_code`, loaded by
 `load-legal-dong-code-snapshot`) and the changes already recorded
-(`reference.legal_dong_code_change`), optionally two parcel snapshots, then:
+(`silver.legal_dong_code_change`), optionally two parcel snapshots, then:
 
 1. pairs every change on or after the contract's floor from data only
    (`code_go_kr_legal_dong.pair_changes`): what the change table already records, the date + name
    rule, the 지번 sets of the parcel editions that bracket each change (`--jibun-evidence
    editions`: per abolished 동, the latest edition the source contract holds extracted before its
-   abolition and the earliest after, read from `silver.parcel_boundaries`; a code whose editions
+   abolition and the earliest after, read from `silver.parcel_boundary`; a code whose editions
    the contract does not hold, or the table does not, waits for them by name), and a roll-up of
    동 pairs to the 시군구 and 시도 above them. The official parcel-number history (필지고유번호변동연혁,
    VWorld 30527) is read from `silver.parcel_number_change_history` (`--official-history-table`): the
    links dated on or after the contract's floor, decided before the 지번 step (root ADR-0150). Off
    without the option, and what only it could settle is reported `awaiting_data` (ADR-0144 §4).
    The parcel lineage is not evidence here: it reads its 동 pairs from this table (ADR-0145 §2);
-2. appends the changes not yet recorded to `reference.legal_dong_code_change`, the only table it
+2. appends the changes not yet recorded to `silver.legal_dong_code_change`, the only table it
    writes: the pairs, and a `supersession` row for each recorded inference that official evidence of
    the same change contradicts (root ADR-0329; the views then read the official pair in its place);
 3. writes the crosswalk projection (`--projection-output`) the hub exports read: a view of the
@@ -75,8 +75,8 @@ import parcel_land
 import vworld_parcel_editions as editions
 
 JOB_NAME = "legal_dong_code_change_pairs"
-CHANGE_CONTRACT = "reference.legal_dong_code_change"
-SNAPSHOT_CONTRACT = "reference.legal_dong_code_snapshot"
+CHANGE_CONTRACT = "silver.legal_dong_code_change"
+SNAPSHOT_CONTRACT = "silver.legal_dong_code"
 PROJECTION_SCHEMA = "foundation-platform.sigungu_crosswalk_projection.v2"
 STEWARD_ID = re.compile(r"^[A-Za-z0-9._@-]{1,64}$")
 DECISION_EXPORT_SCHEMA = "foundation-platform.legal_dong_steward_decisions.v1"
@@ -185,7 +185,7 @@ def pairing_run_id(table_source_record_id: str, now: datetime) -> str:
 
 
 def change_row(kind: str, source: str, old: str, new: str, run_id: str, now: datetime, **fields: Any) -> dict[str, Any]:
-    """One `reference.legal_dong_code_change` row; blank codes and fields are stored as null."""
+    """One `silver.legal_dong_code_change` row; blank codes and fields are stored as null."""
 
     return {
         "change_key": change_key(kind, source, old, new), "kind": kind, "old_code": old or None,

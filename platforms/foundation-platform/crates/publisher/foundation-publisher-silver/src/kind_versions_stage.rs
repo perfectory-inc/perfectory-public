@@ -586,7 +586,7 @@ pub fn spool(
     let parcels = contract(PARCEL_SOURCE)?;
     let predicate = parcels
         .current_row_predicate
-        .context("silver.parcel_boundaries names its current rows by a predicate")?;
+        .context("silver.parcel_boundary names its current rows by a predicate")?;
     connection.execute_batch(&fill(
         SPOOL_SQL,
         &[

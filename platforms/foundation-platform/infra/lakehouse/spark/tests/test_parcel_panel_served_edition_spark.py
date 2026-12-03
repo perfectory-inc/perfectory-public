@@ -1,7 +1,7 @@
 """The panel reads the served parcel edition only, with two editions side by side (root ADR-0148 §3).
 
 Runs `parcel_panel_silver_to_gold.read_served_parcels` against a real Spark frame of
-`silver.parcel_boundaries` holding two synthetic editions, every row current by the contract's
+`silver.parcel_boundary` holding two synthetic editions, every row current by the contract's
 predicate. Nothing here stands in for the filter: the job's own read, predicate and edition filter
 run, and the single-snapshot check the job applies next must accept what they return. With the
 edition filter removed the frame holds both editions and that check refuses it (the second test
@@ -55,7 +55,7 @@ class PanelReadsTheServedEditionSparkTest(unittest.TestCase):
 
     @classmethod
     def write_two_editions(cls, root):
-        """silver.parcel_boundaries as parquet: three parcels in each edition, all current."""
+        """silver.parcel_boundary as parquet: three parcels in each edition, all current."""
 
         import parcel_panel_silver_to_gold as job
         from platform_contracts import columns, load_lakehouse_contract, spark_sql_type

@@ -36,14 +36,14 @@ impl Inputs {
 
     fn load(&self, connection: &Connection) -> anyhow::Result<()> {
         connection.execute_batch(&format!(
-            "CREATE OR REPLACE TABLE silver_parcel_boundaries (pnu VARCHAR, geometry_wkb BLOB, \
+            "CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, \
                source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP); \
-             INSERT INTO silver_parcel_boundaries VALUES \
+             INSERT INTO silver_parcel_boundary VALUES \
                ('{FACTORY}', NULL, '{EDITION}', NULL), ('{WAREHOUSE}', NULL, '{EDITION}', NULL), \
                ('{MOVED}', NULL, '{EDITION}', NULL), ('{UNSERVED}', NULL, 'synthetic__parcel-209903', NULL); \
-             CREATE OR REPLACE TABLE reference_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
+             CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
                new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
-             INSERT INTO reference_legal_dong_code_change VALUES \
+             INSERT INTO silver_legal_dong_code_change VALUES \
                ('pair', '9999910200', '9999910300', 'eupmyeondong', '2099-01-01', 'official:x');"
         ))?;
         let mut tables: Vec<(&str, Vec<&str>, &str)> = vec![

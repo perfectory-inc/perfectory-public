@@ -49,7 +49,7 @@ import place_identity_resolver
 
 JOB_NAME = "onbid_public_auction_silver_to_gold"
 ITEM_SOURCE = "silver.onbid_real_estate_item"
-PARCEL_SOURCE = "silver.parcel_boundaries"
+PARCEL_SOURCE = "silver.parcel_boundary"
 LINEAGE_SOURCE = "silver.parcel_lineage"
 KEY = ("cltr_mng_no", "pbct_cdtn_no")
 # The media belong to the item, not to a round (root ADR-0339): every round of an item carries them.
@@ -58,7 +58,7 @@ ITEM = "cltr_mng_no"
 # producer writes (root ADR-0626 §7 finding, 2026-11-28). It leaves with this Spark job.
 USAGE_CODE_SOURCE = "reference.onbid_usage_code"
 PHOTO_SOURCE = "silver.onbid_real_estate_item_photo"
-CODE_CHANGE_SOURCE = "reference.legal_dong_code_change"
+CODE_CHANGE_SOURCE = "silver.legal_dong_code_change"
 # The source's own PNU text, kept beside the resolved one (the Onbid Silver load, root ADR-0288 §1).
 RAW_PNU = "ltno_pnu_raw"
 # A round's media as the document carries it (root ADR-0296 §5): the content hash and its facts, from
@@ -318,7 +318,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--iceberg-catalog-name", default=os.getenv("FOUNDATION_PLATFORM_SPARK_ICEBERG_CATALOG_NAME", "r2"))
     parser.add_argument("--source-iceberg-namespace", default="silver")
     parser.add_argument("--target-iceberg-namespace", default="gold")
-    parser.add_argument("--iceberg-snapshot-id", required=True, help="The silver.parcel_boundaries snapshot this build reads.")
+    parser.add_argument("--iceberg-snapshot-id", required=True, help="The silver.parcel_boundary snapshot this build reads.")
     parser.add_argument("--source-snapshots-path", required=True, help="JSON pinning every input table.")
     parser.add_argument("--published-at-utc")
     parser.add_argument("--allow-non-smoke-overwrite", action="store_true")
@@ -553,7 +553,7 @@ def read_inputs(spark: Any, args: argparse.Namespace, pins: dict[str, str], coun
                   .select("predecessor_pnu", "successor_pnu", "grade")
                   .join(F.broadcast(named), "predecessor_pnu", "left_semi").cache())
     # The parcel universe is the SERVED edition only (root ADR-0148), the same one the panel, map and
-    # catalog are built from — not every edition held side by side in silver.parcel_boundaries. Reading
+    # catalog are built from — not every edition held side by side in silver.parcel_boundary. Reading
     # all editions (the generic read_source) attached sales to parcels a newer, unpromoted edition
     # holds but the served map does not (2026-10-21: 632 PNUs of editions 202609/202610 served under
     # 202606), which the by-PNU serving gate then refused. read_served_parcels is the panel's own

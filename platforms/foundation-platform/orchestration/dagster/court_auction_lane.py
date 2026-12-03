@@ -36,7 +36,7 @@ def plans(contract=None):
     contract = json.loads(CONTRACT.read_text(encoding="utf-8")) if contract is None else contract
     slug = lambda section: SOURCE_PREFIX + section["dataset_slug"]  # noqa: E731
     case, survey, appraisal, filing, tenant = (slug(document) for document in contract["case_documents"]["documents"])
-    read = "silver.court_auction_case_document_read"
+    read = "silver.court_auction_case_document_fetch_attempt"
     return [
         ("items", "silver.court_auction_item", slug(contract["item_search"])),
         ("results", "silver.court_auction_sale_result", slug(contract["sale_result_search"])),
@@ -48,10 +48,10 @@ def plans(contract=None):
         ("appraisals", read, appraisal),
         ("filings", read, filing),
         ("tenants", read, tenant),
-        ("reports", "silver.court_auction_appraisal_report_read", slug(contract["appraisal_reports"])),
-        ("specs", "silver.court_auction_sale_specification_read", slug(contract["sale_specifications"])),
+        ("reports", "silver.court_auction_appraisal_report_fetch_attempt", slug(contract["appraisal_reports"])),
+        ("specs", "silver.court_auction_sale_specification_fetch_attempt", slug(contract["sale_specifications"])),
         ("notices", "silver.court_auction_sale_notice_item", slug(contract["sale_notices"])),
-        ("dividends", "silver.court_auction_dividend_object", slug(contract["dividend_notices"])),
+        ("dividends", "silver.court_auction_dividend_property", slug(contract["dividend_notices"])),
     ]
 
 

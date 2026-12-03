@@ -28,7 +28,7 @@ pub const REGISTRY_SOURCE: &str = "silver.parcel_registry";
 /// The administrative boundaries, one edition per snapshot.
 pub const ADMIN_SOURCE: &str = "silver.administrative_boundaries";
 /// The code change record the crosswalk is read from.
-pub const CODE_CHANGE_SOURCE: &str = "reference.legal_dong_code_change";
+pub const CODE_CHANGE_SOURCE: &str = "silver.legal_dong_code_change";
 /// The unit of the parcel ids.
 pub const PARCEL_UNIT: &str = "parcel";
 /// The unit of the 읍면동 ids.

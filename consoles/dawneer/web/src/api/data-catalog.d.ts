@@ -719,7 +719,7 @@ export interface components {
         ParcelEditionStages: {
             /** @description The rehearsal Gold and its bake passed. */
             rehearsal: components["schemas"]["ParcelEditionStage"];
-            /** @description `silver.parcel_boundaries` holds the edition, within the row-loss bound of the served one. */
+            /** @description `silver.parcel_boundary` holds the edition, within the row-loss bound of the served one. */
             silver: components["schemas"]["ParcelEditionStage"];
             /** @description Every object measured and none re-uploaded by the provider since. */
             source: components["schemas"]["ParcelEditionStage"];

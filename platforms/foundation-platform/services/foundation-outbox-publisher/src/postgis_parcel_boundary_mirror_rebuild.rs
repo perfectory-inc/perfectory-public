@@ -14,7 +14,7 @@ use crate::public_data_control_support::{repo_relative_path, utc_now, write_json
 
 const SUMMARY_SCHEMA_VERSION: &str =
     "foundation-platform.postgis_parcel_boundary_mirror_rebuild_summary.v1";
-const SOURCE_TABLE: &str = "silver.parcel_boundaries";
+const SOURCE_TABLE: &str = "silver.parcel_boundary";
 const TARGET_SRID: i32 = 5179;
 const SOURCE_SRID: i32 = 4326;
 const GEOMETRY_REPAIR_STRATEGY: &str = "postgis-st_makevalid-collectionextract-polygon-v1";

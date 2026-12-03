@@ -86,8 +86,8 @@ customProperties:
       - "row_key"
   - property: "upstreamDatasets"
     value:
-      - "reference.legal_dong_code_change"
-      - "reference.legal_dong_code_snapshot"
-      - "silver.building_register_titles"
-      - "silver.parcel_boundaries"
+      - "silver.building_register_title"
+      - "silver.legal_dong_code"
+      - "silver.legal_dong_code_change"
+      - "silver.parcel_boundary"
       - "source-data-go-kr-file-data"

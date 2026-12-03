@@ -14,9 +14,9 @@ use super::{
 };
 use catalog_application::ports::LakehouseBakeSilverSource;
 
-/// `catalog.source_record.source` of a record describing one `silver.parcel_boundaries` snapshot.
+/// `catalog.source_record.source` of a record describing one `silver.parcel_boundary` snapshot.
 /// The migration that indexes it unique per snapshot spells the same value.
-const SILVER_PARCEL_SOURCE: &str = "lakehouse:silver.parcel_boundaries";
+const SILVER_PARCEL_SOURCE: &str = "lakehouse:silver.parcel_boundary";
 
 /// The collected source an output revision is anchored to: exactly one of the two.
 struct Anchor {
@@ -171,7 +171,7 @@ async fn silver_source_record(
     sqlx::query(
         "INSERT INTO catalog.source_record (id, source, external_id)
          VALUES ($1, $2, $3)
-         ON CONFLICT (external_id) WHERE source = 'lakehouse:silver.parcel_boundaries' DO NOTHING",
+         ON CONFLICT (external_id) WHERE source = 'lakehouse:silver.parcel_boundary' DO NOTHING",
     )
     .bind(Uuid::now_v7())
     .bind(SILVER_PARCEL_SOURCE)

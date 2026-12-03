@@ -22,14 +22,14 @@ const UNSERVED: &str = "9999910100100030000";
 fn load(connection: &Connection, extra: &str) -> anyhow::Result<()> {
     connection.execute_batch(&format!(
         r"
-CREATE OR REPLACE TABLE silver_parcel_boundaries (pnu VARCHAR, geometry_wkb BLOB, source_snapshot_id VARCHAR,
+CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, source_snapshot_id VARCHAR,
   valid_to_utc TIMESTAMP);
-INSERT INTO silver_parcel_boundaries VALUES ('{P1}', NULL, '{EDITION}', NULL), ('{P2}', NULL, '{EDITION}', NULL),
+INSERT INTO silver_parcel_boundary VALUES ('{P1}', NULL, '{EDITION}', NULL), ('{P2}', NULL, '{EDITION}', NULL),
   ('{P3}', NULL, '{EDITION}', NULL), ('{P4}', NULL, '{EDITION}', NULL),
   ('{UNSERVED}', NULL, 'synthetic__parcel-209903', NULL);
-CREATE OR REPLACE TABLE reference_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, new_code VARCHAR,
+CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, new_code VARCHAR,
   level VARCHAR, effective_date VARCHAR, source VARCHAR);
-INSERT INTO reference_legal_dong_code_change VALUES
+INSERT INTO silver_legal_dong_code_change VALUES
   ('pair', '9999910200', '9999910300', 'eupmyeondong', '2099-01-01', 'official:x');
 CREATE OR REPLACE TABLE silver_land_use_zone_code (ucode VARCHAR, parent_ucode VARCHAR,
   ingested_at_utc TIMESTAMP, row_state VARCHAR);
@@ -93,9 +93,9 @@ INSERT INTO silver_land_right_registration VALUES
 INSERT INTO silver_land_right_registration
   SELECT '{P2}', lpad(CAST(i AS VARCHAR), 4, '0'), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 's1',
     TIMESTAMP '2099-01-01', NULL FROM range(201) t(i);
-CREATE OR REPLACE TABLE reference_legal_dong_code_snapshot (region_cd VARCHAR, full_name VARCHAR,
+CREATE OR REPLACE TABLE silver_legal_dong_code (region_cd VARCHAR, full_name VARCHAR,
   status VARCHAR, snapshot_date DATE, lowest_name VARCHAR);
-INSERT INTO reference_legal_dong_code_snapshot VALUES
+INSERT INTO silver_legal_dong_code VALUES
   ('9999910100', '옛 이름', '존재', DATE '2099-01-01', '옛'),
   ('9999910100', ' 합성시 합성동 ', '존재', DATE '2099-02-01', '합성동'),
   ('9999910300', '합성시 새동', '존재', DATE '2099-02-01', NULL),
@@ -273,7 +273,7 @@ fn a_partial_run_names_the_parcels_whose_inputs_moved() -> anyhow::Result<()> {
             "INSERT INTO silver_land_individual_price VALUES ('{P1}', '2100', '1', '1', NULL, 's3', \
                TIMESTAMP '2099-03-01', NULL); \
              UPDATE silver_land_use_zone_code SET parent_ucode = 'UQD001' WHERE ucode = 'UQC110'; \
-             UPDATE reference_legal_dong_code_snapshot SET full_name = '합성시 다른동' \
+             UPDATE silver_legal_dong_code SET full_name = '합성시 다른동' \
                WHERE region_cd = '9999910300' AND snapshot_date = DATE '2099-02-01';"
         ),
     )?;

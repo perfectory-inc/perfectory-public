@@ -54,7 +54,7 @@ class ProductionShape(unittest.TestCase):
     def test_the_ledger_holds_the_contract_tables_production_holds(self) -> None:
         # Not only contract tables: a contract added for a table production already holds (an old
         # name revived, say) is gated by that table's live shape.
-        self.assertIn("reference.legal_dong_code_snapshot", self.shapes)
+        self.assertIn("silver.legal_dong_code", self.shapes)
         self.assertTrue(set(self.shapes) - set(self.contracts))
 
     def test_the_comparing_land_tables_gain_their_removal_column_without_a_backfill(self) -> None:
@@ -62,7 +62,7 @@ class ProductionShape(unittest.TestCase):
         # holds; every row there is a source row, which a null says.
         for table in ("silver.land_transfer_history", "silver.land_characteristic", "silver.land_forest_ledger",
                       "silver.land_individual_price", "silver.land_right_registration", "silver.land_use_plan",
-                      "silver.land_use_zone_code", "silver.building_register_titles", "silver.building_register_units",
+                      "silver.land_use_zone_code", "silver.building_register_title", "silver.building_register_units",
                       "silver.building_register_unit_areas", "silver.building_register_exclusive_unit"):
             with self.subTest(table=table):
                 shape = self.shapes[table]
@@ -87,7 +87,7 @@ class ProductionShape(unittest.TestCase):
                 self.assertEqual((plan["backfill"], plan["reorder"]), (backfill, False))
 
     def test_a_required_column_planted_on_a_table_with_rows_is_refused(self) -> None:
-        table = "reference.legal_dong_code_snapshot"
+        table = "silver.legal_dong_code"
         self.assertTrue(self.shapes[table]["has_rows"])
         contracts = copy.deepcopy(self.contracts)
         contracts[table]["columns"].append({"name": "planted", "logical_type": "string", "required": True})
@@ -96,7 +96,7 @@ class ProductionShape(unittest.TestCase):
         self.assertIn("['planted'] with no registered backfill", refusals[0])
 
     def test_a_type_the_live_table_does_not_hold_is_refused(self) -> None:
-        table = "reference.legal_dong_code_snapshot"
+        table = "silver.legal_dong_code"
         contracts = copy.deepcopy(self.contracts)
         next(column for column in contracts[table]["columns"] if column["name"] == "snapshot_date")[
             "logical_type"] = "string"

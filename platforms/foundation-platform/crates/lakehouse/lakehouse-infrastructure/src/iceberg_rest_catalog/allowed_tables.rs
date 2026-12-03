@@ -64,7 +64,7 @@ mod tests {
         let list = AllowedTables::parse(Some("silver.a, reference.b"));
         assert!(list.check("silver.a").is_ok());
         assert!(list.check("reference.b").is_ok());
-        assert!(list.check("silver.parcel_boundaries").is_err());
+        assert!(list.check("silver.parcel_boundary").is_err());
     }
 
     #[test]

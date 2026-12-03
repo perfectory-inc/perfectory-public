@@ -182,7 +182,7 @@ class MovedReadersPickTheOldRuleRowsTest(unittest.TestCase):
         """Root ADR-0377: `max(snapshot_date)` (six readers) and the factory's id order, moved."""
         from platform_contracts import current_rows, load_lakehouse_contract
 
-        codes = load_lakehouse_contract("reference.legal_dong_code_snapshot")
+        codes = load_lakehouse_contract("silver.legal_dong_code")
         # Two tables taken on the newest day are one edition, as `WHERE snapshot_date = max` read them.
         frame = self.spark.sql(
             "SELECT * FROM VALUES (DATE '2099-01-01', 'a', '9900000000'), (DATE '2099-02-01', 'b', '9900000000'), "

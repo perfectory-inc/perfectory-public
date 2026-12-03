@@ -80,10 +80,10 @@
         "max_objects": 1
       },
       "pnu_resolution": {
-        "$comment": "ADR-0280 §4. The provider gives no PNU. A row's address is read as a jibun address or a road address; each step names itself in pnu_basis, and a row no step resolves keeps pnu null with pnu_unresolved_reason. Never by geometry. jibun_address: 시도·시군구·읍면동(·리) names match reference.legal_dong_code_snapshot's current full_name, plus 산 and 본번-부번, and the PNU must be a current row of silver.parcel_boundaries. road_address: 시도·시군구·도로명·건물번호 match silver.building_register_titles.road_address_raw read the same way, and every matching title must carry the same pnu. A sample of 2,829 road addresses on 2026-10-19 resolved 82.9% to one PNU, 4.7% to several, 12.4% to none.",
+        "$comment": "ADR-0280 §4. The provider gives no PNU. A row's address is read as a jibun address or a road address; each step names itself in pnu_basis, and a row no step resolves keeps pnu null with pnu_unresolved_reason. Never by geometry. jibun_address: 시도·시군구·읍면동(·리) names match silver.legal_dong_code's current full_name, plus 산 and 본번-부번, and the PNU must be a current row of silver.parcel_boundary. road_address: 시도·시군구·도로명·건물번호 match silver.building_register_title.road_address_raw read the same way, and every matching title must carry the same pnu. A sample of 2,829 road addresses on 2026-10-19 resolved 82.9% to one PNU, 4.7% to several, 12.4% to none.",
         "bases": ["jibun_address", "road_address"],
         "unresolved_reasons": ["no_address", "unparsed", "no_legal_dong", "parcel_absent", "road_not_found", "road_ambiguous"],
-        "sido_prefixes_from": "address_pnu.sido_prefixes: the 법정동 code table (reference.legal_dong_code_snapshot, every status) and the recorded 시도 pairs (legal_dong_code_change_views.region_pairs), read each load; no 시도 code is written here (root ADR-0403, ADR-0103 §2)"
+        "sido_prefixes_from": "address_pnu.sido_prefixes: the 법정동 code table (silver.legal_dong_code, every status) and the recorded 시도 pairs (legal_dong_code_change_views.region_pairs), read each load; no 시도 code is written here (root ADR-0403, ADR-0103 §2)"
       },
       "measured": "2026-10-19: one zip (about 6 MB) holding one CP949 CSV of 220,705 rows and five columns, plus a data dictionary; about 93% of addresses are road addresses. The provider publishes about once a year (기준일 in the member name). 2026-11-04: the same file id, byte-identical to the Bronze object."
     },
@@ -148,11 +148,11 @@
       "place_link": {
         "kind": "adm_dong_via_linkage",
         "code_column": "행정기관코드",
-        "$comment": "A 행정동 code. The row keeps it in administrative_dong_code; a reader reaches the 법정동 through the current rows of silver.adm_dong_code_linkage (ADR-0401 §4), so a quarterly linkage edition moves every row at once and nothing here is re-resolved. Measured 2026-11-04: 3,547 of 3,620 codes are in the 2026-10-01 linkage (the rest are 출장소 rows and codes the linkage has not caught up with)."
+        "$comment": "A 행정동 code. The row keeps it in administrative_dong_code; a reader reaches the 법정동 through the current rows of silver.administrative_dong_to_legal_dong (ADR-0401 §4), so a quarterly linkage edition moves every row at once and nothing here is re-resolved. Measured 2026-11-04: 3,547 of 3,620 codes are in the 2026-10-01 linkage (the rest are 출장소 rows and codes the linkage has not caught up with)."
       },
       "measured": "2026-11-04 (2026-10 판): 315,551 bytes, 3,620 rows, 16 columns on every row; (행정기관코드, 기준연월) distinct on every row; one 기준연월 per edition.",
       "silver_load": {
-        "$comment": "What one load of silver.household_count may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.administrative_dong_household may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
         "window_days": 7,
         "max_objects": 1
       }
@@ -184,11 +184,11 @@
       "place_link": {
         "kind": "adm_dong_via_linkage",
         "code_column": "행정기관코드",
-        "$comment": "A 행정동 code. The row keeps it in administrative_dong_code; a reader reaches the 법정동 through the current rows of silver.adm_dong_code_linkage (ADR-0401 §4), so a quarterly linkage edition moves every row at once and nothing here is re-resolved. Measured 2026-11-04: 3,547 of 3,620 codes are in the 2026-10-01 linkage (the rest are 출장소 rows and codes the linkage has not caught up with)."
+        "$comment": "A 행정동 code. The row keeps it in administrative_dong_code; a reader reaches the 법정동 through the current rows of silver.administrative_dong_to_legal_dong (ADR-0401 §4), so a quarterly linkage edition moves every row at once and nothing here is re-resolved. Measured 2026-11-04: 3,547 of 3,620 codes are in the 2026-10-01 linkage (the rest are 출장소 rows and codes the linkage has not caught up with)."
       },
       "measured": "2026-11-04 (2026-10 판): 2,568,629 bytes, 3,620 rows, 230 columns on every row; (행정기관코드, 기준연월) distinct on every row.",
       "silver_load": {
-        "$comment": "What one load of silver.dong_population may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.administrative_dong_population may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
         "window_days": 7,
         "max_objects": 1
       }
@@ -361,7 +361,7 @@
       },
       "measured": "2026-11-04 (2026-10 판): 12,270,065 bytes, 130,193 rows, 9 columns on every row; six 개정일자 (2025-10-01 to 2026-10-01) in one file; (행정동코드, 법정동코드, 개정일자) distinct on every row.",
       "silver_load": {
-        "$comment": "What one load of silver.adm_dong_code_linkage may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.administrative_dong_to_legal_dong may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
         "window_days": 7,
         "max_objects": 1
       }
@@ -394,7 +394,7 @@
       "place_link": {
         "kind": "address_pnu",
         "address_columns": ["LNMADR", "RDNMADR"],
-        "$comment": "소재지지번주소 first, then 소재지도로명주소 (ADR-0401 §4). Sample of 2,000 rows of the 2026-10 판 (2026-11-04): 1,794 by 지번 and 145 by 도로명 are current rows of silver.parcel_boundaries, 97.0%; 8 road addresses match titles of several PNUs."
+        "$comment": "소재지지번주소 first, then 소재지도로명주소 (ADR-0401 §4). Sample of 2,000 rows of the 2026-10 판 (2026-11-04): 1,794 by 지번 and 145 by 도로명 are current rows of silver.parcel_boundary, 97.0%; 8 road addresses match titles of several PNUs."
       },
       "measured": "2026-11-09 (2026-10 판, REFERENCE_DATE 2026-10-01), through standard_download: 12,004 rows in 2 pages (0.9 s and 0.5 s), 7,467,170 bytes of JSON (842,677 gzipped), 20 fields on every row (CDDC_CODE and EDC_SPORT are JSON numbers), every row distinct, SCHOOL_ID distinct; with the 5 s spacing a pass is about 16 s. The 2026-11-04 address sample (above) read the same rows.",
       "silver_load": {
@@ -504,7 +504,7 @@
       "place_link": {
         "kind": "place_identity",
         "provider_pnu_column": "토지대장번호(PNU)",
-        "$comment": "The ministry's 19-digit lot code is resolved by the place-identity resolver (ADR-0288), never copied (ADR-0401 §4). 1,902 of 600,000 (0.32%) are not 19 digits (a 사업지구 block written with letters such as 편익·단독·상업), so they stay unresolved; of a random 2,994 numeric codes, 2,990 are in silver.parcel_boundaries (2026-11-11)."
+        "$comment": "The ministry's 19-digit lot code is resolved by the place-identity resolver (ADR-0288), never copied (ADR-0401 §4). 1,902 of 600,000 (0.32%) are not 19 digits (a 사업지구 block written with letters such as 편익·단독·상업), so they stay unresolved; of a random 2,994 numeric codes, 2,990 are in silver.parcel_boundary (2026-11-11)."
       },
       "measured": "2026-11-11 (가격기준일 2026-01-01 판, portal updated 2026-10-14): 139,505,744 bytes, one CP949 CSV of 600,000 rows and 43 columns on every row; 토지대장번호(PNU) distinct on every row. One download was cut short at 37,748,736 bytes with HTTP 200; its Content-Length said 139,505,744.",
       "silver_load": {
@@ -546,7 +546,7 @@
       "place_link": {
         "kind": "address_pnu",
         "address_column": "건물주소",
-        "$comment": "건물주소 is a road address with the 법정동 in parentheses. A random 3,000 (2026-11-11): 2,910 read as a road address; of their 2,829 distinct (시도, 시군구, 도로명, 건물번호), 2,551 (90.2%) match titles of one PNU in silver.building_register_titles, 90 several, 188 none."
+        "$comment": "건물주소 is a road address with the 법정동 in parentheses. A random 3,000 (2026-11-11): 2,910 read as a road address; of their 2,829 distinct (시도, 시군구, 도로명, 건물번호), 2,551 (90.2%) match titles of one PNU in silver.building_register_title, 90 several, 188 none."
       },
       "measured": "2026-11-11 (2026-06-30 판, portal updated 2026-08-13): 32,981,572 bytes, a zip of two UTF-8 CSVs (477,886 and 415,829 rows, 29 columns on every row); 승강기종류 화물용·승객화물용·자동차용 and their combinations are 89,429 rows, 건물용도(대) 공장·창고시설 45,728.",
       "silver_load": {

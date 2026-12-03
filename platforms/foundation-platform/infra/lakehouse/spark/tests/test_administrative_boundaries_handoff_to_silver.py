@@ -161,15 +161,15 @@ class ArgsTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True), self.assertRaises(ValueError):
             validate_args(parse_args(["--probe-only", "--source-snapshot-id", "s1"]))  # the catalog is still required
         for extra in (["--input", "a.geojson"], ["--source-record-id", "r"], ["--validate-only"],
-                      ["--legal-dong-change-table", "reference.legal_dong_code_change", "--predecessor-parcel-snapshot-id", "p"]):
+                      ["--legal-dong-change-table", "silver.legal_dong_code_change", "--predecessor-parcel-snapshot-id", "p"]):
             with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "reads no input"):
                 validate_args(parse_args(["--probe-only", "--source-snapshot-id", "s1", *extra]))
 
     def test_the_predecessor_flags_are_checked_and_the_file_input_is_gone(self):
         base = ["--input", "a.geojson", "--source-snapshot-id", "s1", "--source-record-id", "r", "--validate-only"]
-        validate_args(parse_args(base + ["--legal-dong-change-table", "reference.legal_dong_code_change",
+        validate_args(parse_args(base + ["--legal-dong-change-table", "silver.legal_dong_code_change",
                                          "--predecessor-parcel-snapshot-id", "vworldkr__parcel:209906"]))
-        table, snapshot = ["--legal-dong-change-table", "reference.legal_dong_code_change"], ["--predecessor-parcel-snapshot-id", "p"]
+        table, snapshot = ["--legal-dong-change-table", "silver.legal_dong_code_change"], ["--predecessor-parcel-snapshot-id", "p"]
         for extra in (["--legal-dong-change-table", "reference.x;DROP", *snapshot], table, snapshot,
                       [*table, "--predecessor-parcel-snapshot-id", "p;DROP"]):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
@@ -213,13 +213,13 @@ class PredecessorsFromTheChangeTableTest(unittest.TestCase):
         changes = [self.change("9999910100", "9999930100"), self.change("9999910200", "9999930100")]
         pnus = ["9999910100100010000", "9999910200100010000", "9999910200100020000"]
         args = parse_args(["--input", "a", "--source-snapshot-id", "s1", "--source-record-id", "r",
-                           "--legal-dong-change-table", "reference.legal_dong_code_change",
+                           "--legal-dong-change-table", "silver.legal_dong_code_change",
                            "--predecessor-parcel-snapshot-id", "june"])
         spark = _Spark(changes, pnus)
         predecessors, summary = read_predecessors(spark, args)
         self.assertEqual(predecessors, {"9999930100": "9999910200"})
         self.assertEqual(summary["change_table_snapshot_id"], "7")
-        self.assertIn("FROM `lakehouse`.`reference`.`legal_dong_code_change`", spark.queries[0])
+        self.assertIn("FROM `lakehouse`.`silver`.`legal_dong_code_change`", spark.queries[0])
         self.assertIn("level IN ('eupmyeondong', 'ri')", spark.queries[0])
 
     def test_a_superseded_pair_is_no_predecessor_and_its_id_correction_is_named(self):
@@ -228,7 +228,7 @@ class PredecessorsFromTheChangeTableTest(unittest.TestCase):
                    {**self.change("9999910100", "9999910500"), "source": "official:parcel-history"},
                    {**self.change("9999910100", "9999910300"), "kind": "supersession", "source": "official:parcel-history"}]
         args = parse_args(["--input", "a", "--source-snapshot-id", "s1", "--source-record-id", "r",
-                           "--legal-dong-change-table", "reference.legal_dong_code_change",
+                           "--legal-dong-change-table", "silver.legal_dong_code_change",
                            "--predecessor-parcel-snapshot-id", "june"])
         spark = _Spark(changes, ["9999910100100010000"])
         predecessors, summary = read_predecessors(spark, args)
@@ -240,7 +240,7 @@ class PredecessorsFromTheChangeTableTest(unittest.TestCase):
         # Every weight would be zero and the merger's id would go to whichever code sorts first.
         changes = [self.change("9999910100", "9999930100"), self.change("9999910200", "9999930100")]
         args = parse_args(["--input", "a", "--source-snapshot-id", "s1", "--source-record-id", "r",
-                           "--legal-dong-change-table", "reference.legal_dong_code_change",
+                           "--legal-dong-change-table", "silver.legal_dong_code_change",
                            "--predecessor-parcel-snapshot-id", "september"])
         with self.assertRaisesRegex(ValueError, "holds no parcel under any of the 2 old codes"):
             read_predecessors(_Spark(changes, ["9999930100100010000"]), args)

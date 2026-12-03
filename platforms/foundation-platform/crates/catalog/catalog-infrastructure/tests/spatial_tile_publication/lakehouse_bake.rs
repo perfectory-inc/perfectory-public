@@ -412,7 +412,7 @@ async fn a_bake_of_a_silver_snapshot_anchors_its_revision_to_that_snapshot() -> 
         .await?;
         assert_eq!(
             (source.as_str(), external_id.as_str(), bronze),
-            ("lakehouse:silver.parcel_boundaries", SILVER_SNAPSHOT, None),
+            ("lakehouse:silver.parcel_boundary", SILVER_SNAPSHOT, None),
             "the new revision names the Silver snapshot it was baked from"
         );
         assert!(
@@ -510,7 +510,7 @@ async fn a_bake_of_a_silver_snapshot_without_a_passing_verdict_for_it_does_not_s
         );
         let records: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM catalog.source_record
-             WHERE source = 'lakehouse:silver.parcel_boundaries'",
+             WHERE source = 'lakehouse:silver.parcel_boundary'",
         )
         .fetch_one(&pool)
         .await?;
@@ -553,7 +553,7 @@ async fn a_bake_of_a_silver_snapshot_without_a_passing_verdict_for_it_does_not_s
         let record = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO catalog.source_record (id, source, external_id)
-             VALUES ($1, 'lakehouse:silver.parcel_boundaries', $2)",
+             VALUES ($1, 'lakehouse:silver.parcel_boundary', $2)",
         )
         .bind(record)
         .bind(SILVER_SNAPSHOT)

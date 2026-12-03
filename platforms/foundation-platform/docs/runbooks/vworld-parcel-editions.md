@@ -9,7 +9,7 @@ last_reviewed: 2026-11-21
 
 [루트 ADR-0148](../../../../docs/adr/0148-cadastral-parcel-editions-are-held-side-by-side.md) 의 운영 절차다.
 VWorld 연속지적도(MK/30563)는 판(provider edition, `YYYYMM`)마다 전국을 다시 낸다. 판은 원천 계약에 하나씩
-적고, `silver.parcel_boundaries` 에 판마다 제 `source_snapshot_id` 로 나란히 쌓는다. 지도와 카탈로그는 계약의
+적고, `silver.parcel_boundary` 에 판마다 제 `source_snapshot_id` 로 나란히 쌓는다. 지도와 카탈로그는 계약의
 `served_edition` 하나만 읽는다. 법정동 짝 맞추기의 지번 단계(ADR-0144 §3.2)는 폐지된 동마다 그 날짜를 감싸는 판
 둘을 읽는다.
 

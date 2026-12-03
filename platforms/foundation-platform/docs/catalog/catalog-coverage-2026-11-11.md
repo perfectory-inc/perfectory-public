@@ -60,7 +60,7 @@ last_reviewed: 2026-11-11
 | 카탈로그 | `open_api_only`, `national_collection_allowed: false`, **`collection_decision` 칸 없음** — 159개 중 수집도 안 하고 안 하는 이유도 안 적힌 유일한 행 |
 | 수집기·작업 | 없음(배포본 `jobs.v1.json` 에 없음, Bronze 장부에 `datagokr__legal_dong_code` 0) |
 | 그래프 | `source-mois-standard-code` 가 `reference-legal-dong-code-snapshot` 을 먹인다고 적혀 있고 상태가 `implemented` — 실물과 다르다(입력은 수동, 수집기 없음이라고 노드 설명에 적혀 있음) |
-| 같은 사실의 실제 원천 | `code-go-kr-legal_dong_code_table`: `legal_dong_code_changes` 작업이 매일 05:15 받아 Bronze 284객체(최근 10-28), `reference.legal_dong_code_snapshot` 106,790행 |
+| 같은 사실의 실제 원천 | `code-go-kr-legal_dong_code_table`: `legal_dong_code_changes` 작업이 매일 05:15 받아 Bronze 284객체(최근 10-28), `silver.legal_dong_code` 106,790행 |
 | 판단 | API 는 code.go.kr 전체 표와 같은 법정동 코드다. 카탈로그에 `collection_decision`(예: `api_duplicate_of_bulk` 또는 `file_covers_the_api`)을 적고, 그래프 노드 상태를 실물대로 고치는 후속 PR 이 필요하다(이 PR 은 측정 문서만) |
 
 ## 이번에 찾은 고장 (운영 저널·로그 실측)
@@ -119,7 +119,7 @@ last_reviewed: 2026-11-11
 | endpoint_slug | 한글 이름 | 수집 중? | Bronze 객체 · 최근 | Silver 표 · 행 · 최근 스냅샷 | Gold/서빙 | 화면 | 안 되는 이유 |
 |---|---|---|---|---|---|---|---|
 | `hub-building-building_register` | 건축물대장 기본 정보 파일 | 예 · source_sweep 매일 · 최근 성공 2026-10-20 | 5 · 2026-10-20 | 없음 | 아니오 | 아니오 | 미구현: Silver 변환 없음(Bronze 만) |
-| `hub-building-building_register_main` | 건축물대장 표제부 파일 | 예 · source_sweep 매일 · 최근 성공 2026-10-20 | 5 · 2026-10-20 | `silver.building_register_titles` 8,064,354 · 2026-10-20 | 예 · building-permits 200, 건물 200 | 예 · 건물·층·호, 건축인허가 |  |
+| `hub-building-building_register_main` | 건축물대장 표제부 파일 | 예 · source_sweep 매일 · 최근 성공 2026-10-20 | 5 · 2026-10-20 | `silver.building_register_title` 8,064,354 · 2026-10-20 | 예 · building-permits 200, 건물 200 | 예 · 건물·층·호, 건축인허가 |  |
 | `hub-building-building_register_master` | 건축물대장 총괄표제부 파일 | 예 · source_sweep 매일 · 최근 성공 2026-10-20 | 5 · 2026-10-20 | `silver.building_register_master` 621,193 · 2026-10-30 | 예 · register-masters 200 | 예 · 총괄표제부 |  |
 | `hub-building-building_register_apartment_price` | 건축물대장 공동주택 가격 파일 | 예 · source_sweep 매일 · 최근 성공 2026-10-20 | 5 · 2026-10-20 | `silver.building_register_apartment_price` 606,258,106 · 2026-10-20 | 예 · 건물 200, 호별 공시가 bake 기록 | 예 · 건물·층·호, 건물·호 공시가 |  |
 | `hub-building-building_register_exclusive_unit` | 건축물대장 전유부 파일 | 예 · source_sweep 매일 · 최근 성공 2026-10-20 | 5 · 2026-10-20 | `silver.building_register_exclusive_unit` 59,530,225 · 2026-10-20<br>`silver.building_register_units` 19,860,453 · 2026-10-20 | 예 · 건물 200, 호별 공시가 bake 기록 | 예 · 건물·층·호, 건물·호 공시가 |  |
@@ -238,7 +238,7 @@ last_reviewed: 2026-11-11
 | `vworld-dataset-boundary_census_emd` | VWorld 통계 읍면동 경계 | 예 · source_sweep 매일 · 최근 성공 2026-09-05 | 3 · 2026-07-02 | 없음 | 아니오 | 아니오 | 미구현: Silver 변환 없음(Bronze 만) |
 | `vworld-dataset-boundary_census_sido` | VWorld 통계 시도 경계 | 예 · source_sweep 매일 · 최근 성공 2026-09-05 | 3 · 2026-07-02 | 없음 | 아니오 | 아니오 | 미구현: Silver 변환 없음(Bronze 만) |
 | `vworld-dataset-boundary_census_sigungu` | VWorld 통계 시군구 경계 | 예 · source_sweep 매일 · 최근 성공 2026-09-05 | 3 · 2026-07-02 | 없음 | 아니오 | 아니오 | 미구현: Silver 변환 없음(Bronze 만) |
-| `vworld-dataset-parcel` | VWorld 필지 | 예 · source_sweep 매일 · 최근 성공 2026-11-04 | 812 · 2026-11-04 | `silver.parcel_boundaries` 79,738,057 · 2026-10-30 | 예 · 필지 문서 200, 필지 타일 미측정 | 예 · 지도, 필지정보·토지 |  |
+| `vworld-dataset-parcel` | VWorld 필지 | 예 · source_sweep 매일 · 최근 성공 2026-11-04 | 812 · 2026-11-04 | `silver.parcel_boundary` 79,738,057 · 2026-10-30 | 예 · 필지 문서 200, 필지 타일 미측정 | 예 · 지도, 필지정보·토지 |  |
 | `vworld-dataset-parcel_number_change_history` | VWorld 필지고유번호변동연혁 | 예 · source_sweep 매일 · 최근 성공 2026-10-14 | 35 · 2026-10-14 | `silver.parcel_number_change_history` 1,370,351 · 2026-10-20 | 아니오 | 아니오 | 계보 입력(필지 계보·place_id), 직접 서빙 안 함 |
 | `vworld-dataset-land_characteristic` | VWorld 토지특성 | 예 · source_sweep 매일 · 최근 성공 2026-10-10 | 1,076 · 2026-10-10 | `silver.land_characteristic` 35,888,121 · 2026-10-15 | 예 · real-transaction 503, 필지 문서 200 | 예 · 필지정보·토지 |  |
 | `vworld-dataset-land_individual_price` | VWorld 개별공시지가 | 예 · source_sweep 매일 · 최근 성공 2026-09-05 | 68 · 2026-07-02 | `silver.land_individual_price` 35,887,377 · 2026-10-15 | 예 · 필지 문서 200 | 예 · 필지정보·토지 |  |
@@ -272,15 +272,15 @@ last_reviewed: 2026-11-11
 | `public-bulk-school_location` | 학교 위치 | 예 · data_go_kr_file_data 매일 · 최근 성공 2026-11-09 | 1 · 2026-11-09 | `silver.school_location` **0행** | 아니오 | 아니오 | 고장: 11-10 run 이 철도역 CSV 깨진 행(MALFORMED_CSV_RECORD)으로 통째 실패 → 이 Silver 0행 → 주변시설 Gold 실패("source snapshot IDs must be positive") → 503 |
 | `data-go-kr-file-registered_factory` | 한국산업단지공단 전국등록공장현황 | 예 · registered_factory 매일 · 최근 성공 2026-10-19 | 1 · 2026-10-19 | `silver.registered_factory` 220,705 · 2026-10-20 | 예 · factories 200 | 예 · 등록공장 |  |
 | `public-bulk-university` | 대학교 | 예 · data_go_kr_file_data 매일 · 최근 성공 2026-11-09 | 1 · 2026-11-09 | `silver.university` **0행** | 아니오 | 아니오 | 고장: 11-10 run 이 철도역 CSV 깨진 행(MALFORMED_CSV_RECORD)으로 통째 실패 → 이 Silver 0행 → 주변시설 Gold 실패("source snapshot IDs must be positive") → 503 |
-| `public-bulk-household_count` | 세대수 | 예 · data_go_kr_file_data 매일 · 최근 성공 2026-11-09 | 1 · 2026-11-09 | `silver.household_count` 3,620 · 2026-11-09 | 아니오 | 아니오 | 미구현: Silver 까지만, 읽는 Gold 없음(contract_only) |
-| `public-bulk-dong_population` | 동 인구 | 예 · data_go_kr_file_data 매일 · 최근 성공 2026-11-09 | 1 · 2026-11-09 | `silver.dong_population` 3,620 · 2026-11-09 | 아니오 | 아니오 | 미구현: Silver 까지만, 읽는 Gold 없음(contract_only) |
+| `public-bulk-household_count` | 세대수 | 예 · data_go_kr_file_data 매일 · 최근 성공 2026-11-09 | 1 · 2026-11-09 | `silver.administrative_dong_household` 3,620 · 2026-11-09 | 아니오 | 아니오 | 미구현: Silver 까지만, 읽는 Gold 없음(contract_only) |
+| `public-bulk-dong_population` | 동 인구 | 예 · data_go_kr_file_data 매일 · 최근 성공 2026-11-09 | 1 · 2026-11-09 | `silver.administrative_dong_population` 3,620 · 2026-11-09 | 아니오 | 아니오 | 미구현: Silver 까지만, 읽는 Gold 없음(contract_only) |
 | `public-bulk-railway_station` | 철도역 | 예 · data_go_kr_file_data 매일 · 최근 성공 2026-11-09 | 1 · 2026-11-09 | `silver.railway_station` **0행** | 아니오 | 아니오 | 고장: 11-10 run 이 철도역 CSV 깨진 행(MALFORMED_CSV_RECORD)으로 통째 실패 → 이 Silver 0행 → 주변시설 Gold 실패("source snapshot IDs must be positive") → 503 |
 | `public-bulk-railway_station_line` | 철도역 노선 매핑 | 예 · data_go_kr_file_data 매일 · 최근 성공 2026-11-09 | 1 · 2026-11-09 | `silver.railway_station` **0행** | 아니오 | 아니오 | 고장: 11-10 run 이 철도역 CSV 깨진 행(MALFORMED_CSV_RECORD)으로 통째 실패 → 이 Silver 0행 → 주변시설 Gold 실패("source snapshot IDs must be positive") → 503 |
 | `public-bulk-subway_station` | 도시철도역 | 예 · data_go_kr_file_data 매일 · 최근 성공 2026-11-09 | 1 · 2026-11-09 | `silver.subway_station` **0행** | 아니오 | 아니오 | 고장: 11-10 run 이 철도역 CSV 깨진 행(MALFORMED_CSV_RECORD)으로 통째 실패 → 이 Silver 0행 → 주변시설 Gold 실패("source snapshot IDs must be positive") → 503 |
 | `public-bulk-port` | 항만 | 예 · data_go_kr_file_data 매일 · 최근 성공 2026-11-09 | 1 · 2026-11-09 | `silver.port` **0행** | 아니오 | 아니오 | 고장(위 run 실패로 Silver 0행) + 읽는 Gold 없음(contract_only) |
 | `public-bulk-airport` | 공항 | 예 · data_go_kr_file_data 매일 · 최근 성공 2026-11-09 | 1 · 2026-11-09 | `silver.airport` **0행** | 아니오 | 아니오 | 고장: 11-10 run 이 철도역 CSV 깨진 행(MALFORMED_CSV_RECORD)으로 통째 실패 → 이 Silver 0행 → 주변시설 Gold 실패("source snapshot IDs must be positive") → 503 |
 | `public-bulk-commercial_district` | 상권 | 예 · data_go_kr_file_data 매일 · 최근 성공 2026-11-09 | 1 · 2026-11-09 | `silver.commercial_district` **0행** | 아니오 | 아니오 | 고장: 11-10 run 이 철도역 CSV 깨진 행(MALFORMED_CSV_RECORD)으로 통째 실패 → 이 Silver 0행 → 주변시설 Gold 실패("source snapshot IDs must be positive") → 503 |
-| `public-bulk-adm_dong_code_linkage` | 행정동 법정동 연계 | 예 · data_go_kr_file_data 매일 · 최근 성공 2026-11-09 | 1 · 2026-11-09 | `silver.adm_dong_code_linkage` **0행** | 아니오 | 아니오 | 고장(위 run 실패로 Silver 0행) + 읽는 Gold 없음(contract_only) |
+| `public-bulk-adm_dong_code_linkage` | 행정동 법정동 연계 | 예 · data_go_kr_file_data 매일 · 최근 성공 2026-11-09 | 1 · 2026-11-09 | `silver.administrative_dong_to_legal_dong` **0행** | 아니오 | 아니오 | 고장(위 run 실패로 Silver 0행) + 읽는 Gold 없음(contract_only) |
 
 ### `ilis` — 4개 (수집 0 · Silver 3 · 서빙 3 · 화면 3)
 
@@ -301,7 +301,7 @@ last_reviewed: 2026-11-11
 
 | endpoint_slug | 한글 이름 | 수집 중? | Bronze 객체 · 최근 | Silver 표 · 행 · 최근 스냅샷 | Gold/서빙 | 화면 | 안 되는 이유 |
 |---|---|---|---|---|---|---|---|
-| `code-go-kr-legal_dong_code_table` | 행정표준코드 법정동 전체 표 | 예 · legal_dong_code_changes 매일 · 최근 성공 2026-10-28 | 284 · 2026-10-28 | `reference.legal_dong_code_snapshot` 106,790 · 2026-10-04<br>`reference.legal_dong_code_snapshot` 106,790 · 2026-10-04 | 아니오 | 아니오 | 참조 표: 모든 레인이 법정동 변경 추적(ADR-0329 views.changed_codes)에 쓴다 — 직접 서빙 대상 아님 |
+| `code-go-kr-legal_dong_code_table` | 행정표준코드 법정동 전체 표 | 예 · legal_dong_code_changes 매일 · 최근 성공 2026-10-28 | 284 · 2026-10-28 | `silver.legal_dong_code` 106,790 · 2026-10-04<br>`silver.legal_dong_code` 106,790 · 2026-10-04 | 아니오 | 아니오 | 참조 표: 모든 레인이 법정동 변경 추적(ADR-0329 views.changed_codes)에 쓴다 — 직접 서빙 대상 아님 |
 
 ### `onbid_open_api` — 7개 (수집 7 · Silver 7 · 서빙 7 · 화면 7)
 

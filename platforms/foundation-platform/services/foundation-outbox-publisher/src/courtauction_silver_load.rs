@@ -59,15 +59,15 @@ const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_COURT_AUCTION_SILVER_OUTPUT_D
 const PLANS: [(&str, &[Role]); 10] = [
     ("silver.court_auction_code", &[Role::CommonCodes]),
     (
-        "silver.court_auction_appraisal_report_read",
+        "silver.court_auction_appraisal_report_fetch_attempt",
         &[Role::AppraisalReports],
     ),
     (
-        "silver.court_auction_sale_specification_read",
+        "silver.court_auction_sale_specification_fetch_attempt",
         &[Role::SaleSpecifications],
     ),
     (
-        "silver.court_auction_dividend_object",
+        "silver.court_auction_dividend_property",
         &[Role::DividendNotices],
     ),
     (
@@ -75,7 +75,7 @@ const PLANS: [(&str, &[Role]); 10] = [
         &[Role::SaleNotices],
     ),
     (
-        "silver.court_auction_case_document_read",
+        "silver.court_auction_case_document_fetch_attempt",
         &[
             Role::CaseDetail,
             Role::CaseSurvey,

@@ -415,7 +415,7 @@ pub const SILVER_COURT_AUCTION_ITEM_SCHEDULE: LakehouseTableContract = Lakehouse
 /// Its kind, structure, area, 지목 and appraisal. The share is kept as numbers only; the share text
 /// names its holders and stays in Bronze (root ADR-0540 §4).
 pub const SILVER_COURT_AUCTION_ITEM_OBJECT: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.court_auction_item_object",
+    table_name: "silver.court_auction_item_property",
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -577,7 +577,7 @@ const PER_CASE_ROUND: &[&str] = &["court_office_code", "case_no", "round_seq"];
 /// next run's case frontier is computed from (root ADR-0352, ADR-0540 §3).
 pub const SILVER_COURT_AUCTION_CASE_DOCUMENT_READ: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: "silver.court_auction_case_document_read",
+        table_name: "silver.court_auction_case_document_fetch_attempt",
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,
@@ -614,7 +614,7 @@ pub const SILVER_COURT_AUCTION_CASE_DOCUMENT_READ: LakehouseTableContract =
 /// A case's related and merged cases as the 사건상세 lists them (`dlt_rletReltCsLst`,
 /// `dlt_dpcnMrgTrnscsCsRlet`): one edition per case read whose list changed (root ADR-0540 §4).
 pub const SILVER_COURT_AUCTION_CASE_RELATED: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.court_auction_case_related",
+    table_name: "silver.court_auction_related_case",
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -648,7 +648,7 @@ pub const SILVER_COURT_AUCTION_CASE_RELATED: LakehouseTableContract = LakehouseT
 /// A case's 목록 and each one's 종국결과 as the 사건상세 lists them (`dlt_rletCsDspslObjctLst`): one
 /// edition per case read whose list changed (root ADR-0540 §4).
 pub const SILVER_COURT_AUCTION_CASE_OBJECT: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.court_auction_case_object",
+    table_name: "silver.court_auction_case_property",
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -755,7 +755,7 @@ pub const SILVER_COURT_AUCTION_SURVEY: LakehouseTableContract = LakehouseTableCo
 /// and the possession text, names masked. One edition per (case, round) read whose list changed
 /// (root ADR-0540 §4).
 pub const SILVER_COURT_AUCTION_SURVEY_OBJECT: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.court_auction_survey_object",
+    table_name: "silver.court_auction_survey_property",
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -885,7 +885,7 @@ pub const SILVER_COURT_AUCTION_APPRAISAL_REPORT: LakehouseTableContract = Lakeho
 /// count of CAPTCHAs the viewer asked. The newest row per round key is current.
 pub const SILVER_COURT_AUCTION_APPRAISAL_REPORT_READ: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: "silver.court_auction_appraisal_report_read",
+        table_name: "silver.court_auction_appraisal_report_fetch_attempt",
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,
@@ -931,7 +931,7 @@ const SALE_SPECIFICATION_KEY: &[&str] =
 /// newest row per version is current.
 pub const SILVER_COURT_AUCTION_SALE_SPECIFICATION_READ: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: "silver.court_auction_sale_specification_read",
+        table_name: "silver.court_auction_sale_specification_fetch_attempt",
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,
@@ -1236,7 +1236,7 @@ const DIVIDEND_OBJECT_KEY: &[&str] = &["court_office_code", "case_no", "object_s
 /// The address, the use and the 등기 고유번호 (`registry_unique_no`, the key the land and building
 /// registers carry); asked once per case, so the collector's next frontier reads this table.
 pub const SILVER_COURT_AUCTION_DIVIDEND_OBJECT: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.court_auction_dividend_object",
+    table_name: "silver.court_auction_dividend_property",
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

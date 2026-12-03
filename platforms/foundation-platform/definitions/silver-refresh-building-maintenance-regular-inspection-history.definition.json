@@ -65,7 +65,7 @@
       "id": "silver-building-maintenance-regular-inspection-history",
       "type": "silver_table",
       "title": "건축물 정기점검이력",
-      "description": "정기점검이 다룬 건물마다 한 행: 점검실시PK, 관리건축물대장PK, 점검기관, 점검시작일, 처리일자. 대지구분 칸이 없어 pnu 를 짓지 않는다; 읽는 쪽이 관리건축물대장PK 로 표제부(silver.building_register_titles) 현재 행에 이어 그 pnu 를 쓴다(루트 ADR-0404). 원문 11칸 보존. 필지 by-PNU 종류 parcel-building-permits 가 그 표제부의 PNU 로 필지 문서의 목록 하나로 싣는다(루트 ADR-0402, ADR-0404, ADR-0464).",
+      "description": "정기점검이 다룬 건물마다 한 행: 점검실시PK, 관리건축물대장PK, 점검기관, 점검시작일, 처리일자. 대지구분 칸이 없어 pnu 를 짓지 않는다; 읽는 쪽이 관리건축물대장PK 로 표제부(silver.building_register_title) 현재 행에 이어 그 pnu 를 쓴다(루트 ADR-0404). 원문 11칸 보존. 필지 by-PNU 종류 parcel-building-permits 가 그 표제부의 PNU 로 필지 문서의 목록 하나로 싣는다(루트 ADR-0402, ADR-0404, ADR-0464).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -105,7 +105,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
       ],
-      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     },
     {
       "from": "silver-sigungu-crosswalk",

@@ -13,14 +13,14 @@ fn a_handoff_line_is_the_one_the_spark_job_wrote() {
 /// The edition of the fixtures, its parcels under 시도 99, and an edition that is not served.
 fn inputs(connection: &Connection) -> anyhow::Result<()> {
     connection.execute_batch(
-        "CREATE TABLE silver_parcel_boundaries (pnu VARCHAR, geometry_wkb BLOB,
+        "CREATE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB,
            geometry_checksum_sha256 VARCHAR, source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP);
-         INSERT INTO silver_parcel_boundaries VALUES
+         INSERT INTO silver_parcel_boundary VALUES
            ('9999910100100010000', '\\x01'::BLOB, 'aa', 'edition-b', NULL),
            ('9999910100100020000', '\\x02'::BLOB, 'bb', 'edition-b', NULL),
            ('9999920200100010000', '\\x03'::BLOB, 'cc', 'edition-b', NULL),
            ('9999920200100020000', '\\x04'::BLOB, 'dd', 'edition-a', NULL);
-         CREATE TABLE reference_legal_dong_code_change (kind VARCHAR, old_code VARCHAR,
+         CREATE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR,
            new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR);",
     )?;
     Ok(())

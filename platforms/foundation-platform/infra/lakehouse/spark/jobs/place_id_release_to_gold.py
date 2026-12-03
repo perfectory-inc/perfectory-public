@@ -163,7 +163,7 @@ def code_moved_scopes(spark: Any, cat: str, rows: Any, published: Any) -> set[st
 
     import code_change_follow as follow  # noqa: PLC0415
 
-    table = f"{cat}.`reference`.`legal_dong_code_change`"
+    table = f"{cat}.`silver`.`legal_dong_code_change`"
     columns = ", ".join(follow.CHANGE_COLUMNS)
     try:
         after = [row.asDict() for row in spark.sql(f"SELECT {columns} FROM {table}").collect()]

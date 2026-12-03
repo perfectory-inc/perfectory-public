@@ -101,7 +101,10 @@ pub const ROLES: [Role; 13] = [
 ];
 
 /// The read record every case document writes, last.
-const CASE_READ: (&str, Keep) = ("silver.court_auction_case_document_read", Keep::Every);
+const CASE_READ: (&str, Keep) = (
+    "silver.court_auction_case_document_fetch_attempt",
+    Keep::Every,
+);
 
 /// Every table the roles write, in the order a pass commits them (root ADR-0631).
 ///
@@ -191,14 +194,18 @@ impl Role {
             Self::CommonCodes => &[("silver.court_auction_code", Keep::Changed)],
             Self::AppraisalReports => &[
                 ("silver.court_auction_appraisal_report", Keep::Changed),
-                ("silver.court_auction_appraisal_report_read", Keep::Every),
+                (
+                    "silver.court_auction_appraisal_report_fetch_attempt",
+                    Keep::Every,
+                ),
             ],
-            Self::SaleSpecifications => {
-                &[("silver.court_auction_sale_specification_read", Keep::Every)]
-            }
+            Self::SaleSpecifications => &[(
+                "silver.court_auction_sale_specification_fetch_attempt",
+                Keep::Every,
+            )],
             Self::DividendNotices => &[
                 ("silver.court_auction_dividend_notice", Keep::Changed),
-                ("silver.court_auction_dividend_object", Keep::Changed),
+                ("silver.court_auction_dividend_property", Keep::Changed),
             ],
             Self::SaleNotices => &[
                 ("silver.court_auction_sale_notice", Keep::Changed),
@@ -206,14 +213,14 @@ impl Role {
             ],
             Self::CaseDetail => &[
                 ("silver.court_auction_case", Keep::Changed),
-                ("silver.court_auction_case_related", Keep::Editions),
-                ("silver.court_auction_case_object", Keep::Editions),
+                ("silver.court_auction_related_case", Keep::Editions),
+                ("silver.court_auction_case_property", Keep::Editions),
                 ("silver.court_auction_case_party", Keep::Editions),
                 CASE_READ,
             ],
             Self::CaseSurvey => &[
                 ("silver.court_auction_survey", Keep::Changed),
-                ("silver.court_auction_survey_object", Keep::Editions),
+                ("silver.court_auction_survey_property", Keep::Editions),
                 CASE_READ,
             ],
             Self::CaseAppraisal => &[("silver.court_auction_appraisal", Keep::Changed), CASE_READ],
@@ -232,7 +239,7 @@ impl Role {
                 ("silver.court_auction_case", Keep::Changed),
                 ("silver.court_auction_item_spec", Keep::Changed),
                 ("silver.court_auction_item_schedule", Keep::Editions),
-                ("silver.court_auction_item_object", Keep::Editions),
+                ("silver.court_auction_item_property", Keep::Editions),
                 ("silver.court_auction_item_annex", Keep::Editions),
                 ("silver.court_auction_appraisal_point", Keep::Editions),
                 ("silver.court_auction_item_detail", Keep::Every),
@@ -258,7 +265,7 @@ impl Role {
                     ],
                 ),
                 (
-                    "silver.court_auction_survey_object",
+                    "silver.court_auction_survey_property",
                     &["possession_text", "remarks"],
                 ),
             ],

@@ -55,7 +55,7 @@ INSERT INTO catalog.parcel_publication_source_evidence
 VALUES
     ('019d2b87-3fd1-7e3a-8d88-0b72c8743901',
      '019d2b87-3fd1-7e3a-8d88-0b72c8742301', 'succeeded', 0,
-     '019d2b87-3fd1-7e3a-8d88-0b72c8743902', 'silver.parcel_boundaries', 841361364657368623,
+     '019d2b87-3fd1-7e3a-8d88-0b72c8743902', 'silver.parcel_boundary', 841361364657368623,
      '019d2b87-3fd1-7e3a-8d88-0b72c8742001', '019d2b87-3fd1-7e3a-8d88-0b72c8742004',
      'foundation-platform.parcel_publication_execution_evidence.v1',
      'evidence/parcel-publication/019d2b87-3fd1-7e3a-8d88-0b72c8743901.json', repeat('e', 64),
