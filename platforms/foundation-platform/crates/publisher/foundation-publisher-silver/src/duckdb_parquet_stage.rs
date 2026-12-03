@@ -515,9 +515,9 @@ impl DuckDbParquetStage {
         })
     }
 
-    /// The stage's own directory: the only place an [`Self::open`] stage may read, so a test puts the
-    /// files it reads here.
-    #[cfg(test)]
+    /// The stage's own directory: the only place an [`Self::open`] stage may read, so a lane writes
+    /// the files `DuckDB` reads here (a provider's CSV made UTF-8, `provider_csv`), and a test the
+    /// files it reads.
     pub(crate) fn directory(&self) -> &Path {
         self.directory.path()
     }

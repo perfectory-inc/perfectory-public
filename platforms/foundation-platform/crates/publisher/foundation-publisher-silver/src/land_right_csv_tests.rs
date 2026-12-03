@@ -1,3 +1,5 @@
+use std::io::Read as _;
+
 use super::*;
 
 const HEADER: &str = "고유번호|대지권일련번호|법정동코드|법정동명|지번|대장구분코드|대장구분명|건축물명|동명|층명|호명|실명|대지권비율|폐쇄구분코드|폐쇄구분명|관련토지소재지코드|데이터기준일자|원천시도시군구코드";
@@ -48,27 +50,6 @@ async fn export_csv(
     .await;
     fs::remove_dir_all(temp)?;
     result
-}
-
-#[test]
-fn pipe_delimited_records_preserve_quotes_commas_newlines_and_empty_fields() -> anyhow::Result<()> {
-    let mut records = CsvRecords::new(&b"a|b|c\r\n\"x|,\"\"y\nend\"|2|\ntail|1|"[..], b'|');
-    assert_eq!(
-        records.next_record()?.unwrap(),
-        vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]
-    );
-    assert_eq!(
-        records.next_record()?.unwrap(),
-        vec![b"x|,\"y\nend".to_vec(), b"2".to_vec(), vec![]]
-    );
-    assert_eq!(
-        records.next_record()?.unwrap(),
-        vec![b"tail".to_vec(), b"1".to_vec(), vec![]]
-    );
-    assert!(records.next_record()?.is_none());
-    let mut broken = CsvRecords::new(&b"a|\"broken"[..], b'|');
-    assert!(broken.next_record().is_err());
-    Ok(())
 }
 
 #[tokio::test]

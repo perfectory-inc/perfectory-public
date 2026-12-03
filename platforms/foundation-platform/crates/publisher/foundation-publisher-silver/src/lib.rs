@@ -111,6 +111,10 @@ pub mod duckdb_parquet_stage;
 /// The `DuckDB` extensions a release carries (root ADR-0559 §6).
 pub mod duckdb_extensions;
 
+/// A provider's CSV file, read by `DuckDB`'s CSV reader after `encoding_rs` made it UTF-8 (root
+/// ADR-0616 §3-1, ADR-0622 §2; W126).
+pub(crate) mod provider_csv;
+
 /// Stages standing steward decisions as `silver.parcel_lineage` rows (root ADR-0115 §9).
 ///
 /// The first transform that left Spark with its commit (root ADR-0560).

@@ -11,7 +11,7 @@ use serde_json::json;
 
 use super::{
     affected_filter, changes, decode, follow_record, keyed, last_followed, link, read_file,
-    Changes, FileEntry, PlaceInputs, PlaceLink, PlannedFile, PyCsvRecords,
+    Changes, FileEntry, PlaceInputs, PlaceLink, PlannedFile,
 };
 use crate::{
     duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL},
@@ -40,26 +40,6 @@ fn pins() -> PlacePins {
         titles: 0,
         served_snapshot_id: "e1".to_owned(),
     }
-}
-
-fn records(text: &str) -> Vec<Vec<String>> {
-    PyCsvRecords { rest: text }.collect()
-}
-
-#[test]
-fn a_csv_text_is_read_as_python_reads_it() {
-    assert_eq!(
-        records("a,\"b,\"\"c\"\"\"\r\n\n\"x\ny\",z\"q\rlast"),
-        [
-            vec!["a".to_owned(), "b,\"c\"".to_owned()],
-            vec![],
-            vec!["x\ny".to_owned(), "z\"q".to_owned()],
-            vec!["last".to_owned()],
-        ]
-    );
-    // A character after a closing quote is kept, and a text that ends inside a quote is a record.
-    assert_eq!(records("\"a\"b,c\n\"open"), [vec!["ab", "c"], vec!["open"]]);
-    assert_eq!(records("a,\n"), [vec!["a", ""]]);
 }
 
 #[test]
