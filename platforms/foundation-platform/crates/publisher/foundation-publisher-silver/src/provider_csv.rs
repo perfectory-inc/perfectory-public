@@ -32,7 +32,7 @@ use duckdb::arrow::{
 /// # Errors
 /// The path holds a quote or a backslash, or the delimiter is not one ASCII punctuation byte other
 /// than a quote.
-pub(crate) fn read_csv(path: &Path, delimiter: u8, width: usize) -> anyhow::Result<String> {
+pub fn read_csv(path: &Path, delimiter: u8, width: usize) -> anyhow::Result<String> {
     let path = path.to_string_lossy().replace('\\', "/");
     ensure!(
         !path.contains('\'') && !path.contains('\\'),
@@ -62,7 +62,7 @@ pub(crate) fn read_csv(path: &Path, delimiter: u8, width: usize) -> anyhow::Resu
 ///
 /// # Errors
 /// `DuckDB` cannot read the file, or `each` fails.
-pub(crate) fn for_each_record(
+pub fn for_each_record(
     connection: &duckdb::Connection,
     path: &Path,
     delimiter: u8,
@@ -106,7 +106,7 @@ pub(crate) fn for_each_record(
 ///
 /// # Errors
 /// The file cannot be made or written.
-pub(crate) fn stage_text(directory: &Path, text: &str) -> anyhow::Result<tempfile::TempPath> {
+pub fn stage_text(directory: &Path, text: &str) -> anyhow::Result<tempfile::TempPath> {
     let mut file = tempfile::Builder::new()
         .prefix("provider-")
         .suffix(".csv")
@@ -125,7 +125,7 @@ pub(crate) fn stage_text(directory: &Path, text: &str) -> anyhow::Result<tempfil
 ///
 /// # Errors
 /// `source` cannot be read or `out` cannot be written.
-pub(crate) fn transcode_lossy(
+pub fn transcode_lossy(
     mut source: impl Read,
     encoding: &'static encoding_rs::Encoding,
     out: &mut impl Write,
