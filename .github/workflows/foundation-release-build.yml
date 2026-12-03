@@ -30,9 +30,13 @@ jobs:
   # changes still count (root ADR-0276 §9, 2026-12-02 W120 note). When the registry cannot be read
   # the base is empty and the build runs. A manual run always builds. 2026-10-27: the web-only #879
   # got a 10.5 min release build and a 12 min deploy.
+  #
+  # The arm runner for this job and aws-record, which need no x86 (git, Python, the registry; skopeo for aws-record):
+  # on main's release runs of 2026-12-03 the x86 jobs waited 4-10 min for a runner while the arm job started in 12-16 s
+  # (the x86 queue is the one PR CI fills), and scope and aws-record are two of the run's four serial waits (W126h).
   scope:
     name: Change scope
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     outputs:
       affected: ${{ steps.select.outputs.affected }}
@@ -351,7 +355,7 @@ jobs:
     needs: [scope, build, aws-images, aws-raon]
     if: ${{ needs.scope.outputs.affected == 'true' }}
     name: Join, attest and publish the AWS image record
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     permissions:
       contents: read
@@ -362,6 +366,9 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin, ADR 0028)
         with:
           persist-credentials: false
+      # The arm image has no skopeo (aws-images installs it the same way).
+      - name: Install skopeo
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" skopeo
       - name: Sign in to GitHub's container registry
         env:
           GITHUB_TOKEN: ${{ github.token }}

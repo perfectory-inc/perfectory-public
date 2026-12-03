@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The AWS images' record of one commit (root ADR-0616 §2-4, ADR-0620): what foundation-release-build.yml's aws-record
 job runs once the release job and the arm64 build (scripts/deploy/aws-images-build.py) are both done. It downloads
-nothing and builds nothing: a job that runs only this needs no pinned cache and no arm64 runner.
+nothing and builds nothing: a job that runs only this needs no pinned cache, only skopeo and docker, on either runner.
 
 `--join` reads <out>/built.json, which the aws-images job wrote and handed over as its output: the release's amd64
 publisher is joined with the arm64 one into <commit>-aws-publisher (unless the publisher was taken from an earlier
