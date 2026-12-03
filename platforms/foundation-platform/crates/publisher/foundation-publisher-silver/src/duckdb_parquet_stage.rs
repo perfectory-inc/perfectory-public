@@ -279,17 +279,18 @@ fn object_secret(
     }
     let token = token.map_or_else(String::new, |token| format!(", SESSION_TOKEN '{token}'"));
     // One secret per root the lanes' own prefixes live under, so none reaches `tables/`.
-    Ok(["bronze", "work"]
-        .iter()
-        .map(|root| {
-            format!(
-                "CREATE OR REPLACE SECRET lakehouse_objects_{root} (TYPE s3, KEY_ID '{key}', \
-                 SECRET '{secret}'{token}, ENDPOINT '{endpoint}', URL_STYLE 'path', \
-                 REGION 'auto', SCOPE 's3://{}/{root}');",
-                objects.bucket_name
-            )
-        })
-        .collect())
+    let mut statements = String::new();
+    for root in ["bronze", "work"] {
+        use std::fmt::Write as _;
+        write!(
+            statements,
+            "CREATE OR REPLACE SECRET lakehouse_objects_{root} (TYPE s3, KEY_ID '{key}', \
+             SECRET '{secret}'{token}, ENDPOINT '{endpoint}', URL_STYLE 'path', \
+             REGION 'auto', SCOPE 's3://{}/{root}');",
+            objects.bucket_name
+        )?;
+    }
+    Ok(statements)
 }
 
 /// The key, secret and session token an AWS `credential_process` command prints (its JSON:
