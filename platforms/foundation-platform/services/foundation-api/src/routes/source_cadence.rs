@@ -127,8 +127,12 @@ mod tests {
                 {"bronze":{"source_slug":"synthetic__not_collected"}}
             ]}"#,
         )?);
-        // Sorted: the exporter writes series in no fixed order.
-        let mut series: Vec<&str> = body.lines().filter(|line| !line.starts_with('#')).collect();
+        // Samples only, sorted: the exporter puts a blank line between families and writes series in
+        // no fixed order.
+        let mut series: Vec<&str> = body
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .collect();
         series.sort_unstable();
         assert_eq!(
             series,

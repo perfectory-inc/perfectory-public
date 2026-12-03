@@ -285,8 +285,10 @@ impl Coverage {
         coverage
     }
 
-    /// The node-exporter textfile series (root ADR-0321 §5's collector; rule
+    /// The coverage series alone, as the tests read them; `write_metrics` writes them with the rate
+    /// series (root ADR-0321 §5's collector; rule
     /// `FoundationOnbidDetailCoverageRegressed`).
+    #[cfg(test)]
     pub(crate) fn prometheus(&self, now: DateTime<Utc>) -> String {
         crate::prometheus_text::render(|| self.record(now))
     }
