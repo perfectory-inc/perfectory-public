@@ -69,6 +69,9 @@ pub struct UpdateListingResponse {
 
 /// `PATCH /listings/:id` — 매물 수정 (Broker + 소유자 전용, OCC `if-match`).
 ///
+/// 공개 중(`Active`)인 매물을 고치면 검토 대기(`PendingReview`)로 돌아가고, 판매 완료·만료 매물은
+/// 고칠 수 없어요(409 `immutable-state`) — 사장 결정 2026-12-03 (NV-12, `ListingStatus::after_content_edit`).
+///
 /// `if-match` header 가 stale 이면 409 — 도메인 메서드 가 version bump 후
 /// `repo.save` 가 DB OCC 로 다시 검증 (이중 가드).
 #[tracing::instrument(skip(state, auth, headers, body), fields(actor = %auth.user.id, listing_id = %id))]

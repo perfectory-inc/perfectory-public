@@ -87,6 +87,25 @@ impl ListingStatus {
                 | (Rejected, Draft)
         )
     }
+
+    /// 내용(사진·제목·설명·가격 같은 칸)을 고친 뒤의 상태 — 사장 결정 2026-12-03 (NV-12).
+    ///
+    /// - `Active`: 고칠 수 있고, 공개 중인 매물이 검토 없이 바뀌지 않게 검토 대기(`PendingReview`)로 돌아가요.
+    /// - `PendingReview`: 고칠 수 있고, 검토 대기 그대로예요(검토는 고친 내용을 봐요).
+    /// - `Draft`·`Rejected`: 고칠 수 있고, 상태는 그대로예요.
+    /// - `Sold`·`Expired`: 얼어 있어요 — `None` (고칠 수 없어요).
+    ///
+    /// 매물의 칸 수정과 사진 추가·확인·삭제가 모두 이 규칙 하나를 따라요. 이름 붙은 전이
+    /// ([`Self::can_transition_to`])가 아니에요: 검토 요청·승인 같은 명령으로는 공개 매물을 검토로 돌리지
+    /// 못하고, 내용을 고칠 때만 돌아가요.
+    #[must_use]
+    pub const fn after_content_edit(self) -> Option<Self> {
+        match self {
+            Self::Draft | Self::Rejected | Self::PendingReview => Some(self),
+            Self::Active => Some(Self::PendingReview),
+            Self::Sold | Self::Expired => None,
+        }
+    }
 }
 
 impl fmt::Display for ListingStatus {
@@ -230,6 +249,25 @@ mod tests {
     #[test]
     fn allowed_active_to_expired() {
         assert!(ListingStatus::Active.can_transition_to(ListingStatus::Expired));
+    }
+
+    #[test]
+    fn a_content_edit_sends_a_public_listing_back_to_review_and_freezes_sold_and_expired() {
+        assert_eq!(
+            ListingStatus::Active.after_content_edit(),
+            Some(ListingStatus::PendingReview)
+        );
+        for kept in [
+            ListingStatus::Draft,
+            ListingStatus::PendingReview,
+            ListingStatus::Rejected,
+        ] {
+            assert_eq!(kept.after_content_edit(), Some(kept));
+        }
+        assert_eq!(ListingStatus::Sold.after_content_edit(), None);
+        assert_eq!(ListingStatus::Expired.after_content_edit(), None);
+        // Not a named transition: no command takes a public listing back to review.
+        assert!(!ListingStatus::Active.can_transition_to(ListingStatus::PendingReview));
     }
 
     #[test]
