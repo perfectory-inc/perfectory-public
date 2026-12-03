@@ -266,7 +266,11 @@ class AirliftParityTest(unittest.TestCase):
             if job.get("dagster_stage") == "dagster":
                 job["dagster_stage"] = "shadow"
         by_id = {job["id"]: job for job in jobs["jobs"]}
-        # A host collector and its Silver load (the onbid pair is AWS-only since root ADR-0623 note 2026-12-02).
+        # A host collector and its Silver load, as the 실거래가 pair ran on the host until B3 of the Basin move (W121f)
+        # took both off it: no host collector feeds a host load any more.
+        for name in ("rt_molit_real_transaction_collect", "rt_molit_real_transaction_silver"):
+            by_id[name].update(enabled=True, dagster_stage="shadow", enabled_since="2026-10-30T15:00:00Z",
+                               disabled_reason=None)
         by_id["rt_molit_real_transaction_collect"]["dagster_stage"] = "proxied"
         prefix = jobs["dag_id_prefix"]
         defs = definitions.build(self.instance, jobs, graph)

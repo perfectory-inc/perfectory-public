@@ -662,31 +662,6 @@
           "control/parcel-editions/accepted/"
         ]
       },
-      "rt_molit_real_transaction_collect": {
-        "role": "collect-rt-molit",
-        "command": "collect-rt-molit-real-transaction",
-        "env_prefix": "FOUNDATION_PLATFORM_RT_MOLIT_COLLECT",
-        "beat": "rt-molit-real-transaction.contract.json#/beat",
-        "size": "small",
-        "handover": "handoff",
-        "secrets": [],
-        "environment": {},
-        "work_dirs": [],
-        "write_prefixes": [
-          "bronze/source=rtmolitgokr__real_transaction_apartment_presale/",
-          "bronze/source=rtmolitgokr__real_transaction_apartment_rent/",
-          "bronze/source=rtmolitgokr__real_transaction_apartment_trade/",
-          "bronze/source=rtmolitgokr__real_transaction_commercial_trade/",
-          "bronze/source=rtmolitgokr__real_transaction_detached_house_rent/",
-          "bronze/source=rtmolitgokr__real_transaction_detached_house_trade/",
-          "bronze/source=rtmolitgokr__real_transaction_industrial_trade/",
-          "bronze/source=rtmolitgokr__real_transaction_land_trade/",
-          "bronze/source=rtmolitgokr__real_transaction_officetel_rent/",
-          "bronze/source=rtmolitgokr__real_transaction_officetel_trade/",
-          "bronze/source=rtmolitgokr__real_transaction_row_house_rent/",
-          "bronze/source=rtmolitgokr__real_transaction_row_house_trade/"
-        ]
-      },
       "onbid_public_auction_collect": {
         "role": "collect-onbid",
         "command": "collect-data-go-kr-onbid",
@@ -813,6 +788,45 @@
         "work_dirs": [],
         "write_prefixes": [
           "bronze/source=codegokr__legal_dong_code/"
+        ]
+      },
+      "rt_molit_real_transaction_silver": {
+        "role": "silver-rt-molit",
+        "command": "run-rt-molit-real-transaction-silver",
+        "env_prefix": "FOUNDATION_PLATFORM_RT_MOLIT_REAL_TRANSACTION_SILVER",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "handoff",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": [
+          "bronze/source=datagokr__real_transaction_apartment_presale/",
+          "bronze/source=datagokr__real_transaction_apartment_rent/",
+          "bronze/source=datagokr__real_transaction_apartment_trade/",
+          "bronze/source=datagokr__real_transaction_commercial_trade/",
+          "bronze/source=datagokr__real_transaction_detached_house_rent/",
+          "bronze/source=datagokr__real_transaction_detached_house_trade/",
+          "bronze/source=datagokr__real_transaction_industrial_trade/",
+          "bronze/source=datagokr__real_transaction_land_trade/",
+          "bronze/source=datagokr__real_transaction_officetel_rent/",
+          "bronze/source=datagokr__real_transaction_officetel_trade/",
+          "bronze/source=datagokr__real_transaction_row_house_rent/",
+          "bronze/source=datagokr__real_transaction_row_house_trade/",
+          "bronze/source=rtmolitgokr__real_transaction_apartment_presale/",
+          "bronze/source=rtmolitgokr__real_transaction_apartment_rent/",
+          "bronze/source=rtmolitgokr__real_transaction_apartment_trade/",
+          "bronze/source=rtmolitgokr__real_transaction_commercial_trade/",
+          "bronze/source=rtmolitgokr__real_transaction_detached_house_rent/",
+          "bronze/source=rtmolitgokr__real_transaction_detached_house_trade/",
+          "bronze/source=rtmolitgokr__real_transaction_industrial_trade/",
+          "bronze/source=rtmolitgokr__real_transaction_land_trade/",
+          "bronze/source=rtmolitgokr__real_transaction_officetel_rent/",
+          "bronze/source=rtmolitgokr__real_transaction_officetel_trade/",
+          "bronze/source=rtmolitgokr__real_transaction_row_house_rent/",
+          "bronze/source=rtmolitgokr__real_transaction_row_house_trade/"
         ]
       },
       "data_go_kr_rtms_collect": {

@@ -21,7 +21,6 @@ CONTRACT = PLATFORM / "config" / "ledger-database.contract.json"
 
 # command -> (the modules that make its pool, the pool each makes: "connect" or "connect_concurrent")
 LANE_COMMANDS = {
-    "collect-rt-molit-real-transaction": {f"{COLLECTION}/rt_molit_real_transaction_export_ingest.rs": {"connect"}},
     "collect-data-go-kr-onbid": {f"{SERVICE}/data_go_kr_onbid_collect.rs": {"connect"}},
     "collect-data-go-kr-file-data": {f"{SERVICE}/data_go_kr_file_data_collect.rs": {"connect"}},
     "collect-juso-electronic-map": {f"{SERVICE}/juso_electronic_map_collect.rs": {"connect"}},
@@ -70,6 +69,7 @@ LANE_COMMANDS = {
     "run-registered-factory-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "run-legal-dong-code-snapshot-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "run-parcel-number-change-history-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    "run-rt-molit-real-transaction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     # It reads the accepted editions, not the ledger (ADR-0148): no database work.
     "run-parcel-boundaries-silver": {},
 }

@@ -651,6 +651,8 @@ enum Command {
     RunCourtAuctionSilver,
     #[command(name = "run-onbid-public-auction-silver")]
     RunOnbidPublicAuctionSilver,
+    #[command(name = "run-rt-molit-real-transaction-silver")]
+    RunRtMolitRealTransactionSilver,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -1256,6 +1258,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunLineageStewardship => Box::pin(lineage_stewardship_lane::run_lane()),
         Command::RunCourtAuctionSilver => Box::pin(courtauction_silver_load::run_lane()),
         Command::RunOnbidPublicAuctionSilver => Box::pin(onbid_silver_load::run_lane()),
+        Command::RunRtMolitRealTransactionSilver => Box::pin(rt_molit_silver_load::run_lane()),
         Command::ValidateTileDerivativeR2 => {
             Box::pin(async { tile_derivative_object_storage::validate_environment() })
         }

@@ -46,13 +46,14 @@
       "pipeline_graph_edges": [
         "source-rt-molit-bulk-to-silver-real-transaction"
       ],
-      "enabled": true,
-      "enabled_since": "2026-10-30T15:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": 30,
         "basis": "MOLIT publishes real transactions every day (expected_cadence daily, 72 h); measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 34 of 262 runs, longest gap 22.6 h."
-      }
+      },
+      "disabled_reason": "Off since B3 of the Basin move (W121f, coordinator 2026-12-03): the data.go.kr RTMS API lane (data_go_kr_rtms_collect, AWS) collects the same twelve kinds, and the Silver load on AWS (rt_molit_real_transaction_silver) plans both sources, so this collector's Bronze is history: its ledger rows move once through the host export and the AWS import. It has no AWS lane: rt.molit.go.kr refuses AWS addresses (measured 2026-11-27, never evaded). Once this release is live, the next one deletes the entry, its unit and its command."
     }
   ],
   "assets": [
@@ -73,7 +74,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.real_transaction"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [

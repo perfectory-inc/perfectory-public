@@ -820,6 +820,10 @@ fn the_ledger_move_and_the_sale_notice_lane_commands_are_explicit() -> anyhow::R
             "run-onbid-public-auction-silver",
             Command::RunOnbidPublicAuctionSilver,
         ),
+        (
+            "run-rt-molit-real-transaction-silver",
+            Command::RunRtMolitRealTransactionSilver,
+        ),
     ] {
         assert_eq!(
             parse_command(["foundation-outbox-publisher", name])?,

@@ -477,9 +477,10 @@ class PackOperator(OperatorHarness):
 
     def test_job_takes_only_an_off_job_that_is_not_a_silver_lane(self):
         self.switch_off("silver_refresh_land_use_plan")
-        for args in (("job", "status", "rt_molit_real_transaction_collect"), ("job", "status", "silver_refresh_land_use_plan"),
+        # An on job: the ledger export, which stays on the host (the rt.molit collector it named went off in B3, W121f).
+        for args in (("job", "status", "bronze_ledger_export"), ("job", "status", "silver_refresh_land_use_plan"),
                      ("job", "status", "no_such_job"), ("job", "status", "../../etc/passwd"), ("job", "status"),
-                     ("job", "drop", "rt_molit_real_transaction_collect"), ("job", "status", "rt_molit_real_transaction_collect", "extra")):
+                     ("job", "drop", "bronze_ledger_export"), ("job", "status", "bronze_ledger_export", "extra")):
             with self.subTest(args=args):
                 self.log.unlink(missing_ok=True)
                 result, calls = self.run_operator(*args)

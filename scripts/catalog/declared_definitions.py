@@ -619,12 +619,15 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
     lanes, ledger = {}, {}
     for job in jobs:
         carried = [edges[e] for e in job["pipeline_graph_edges"] if e in edges]
+        writer = job.get("dagster_group") in TABLE_WRITER_GROUPS and not reads_only(job)
         grants = {
             "select": sorted({held[e["from"]] for e in carried if e["from"] in held}),
-            "write": sorted({held[e["to"]] for e in carried if e["to"] in held and e["relation"] == "feeds"
-                             and job.get("dagster_group") in TABLE_WRITER_GROUPS and not reads_only(job)}),
+            "write": sorted({held[e["to"]] for e in carried if e["to"] in held and e["relation"] == "feeds" and writer}),
         }
-        touches = any(e["from"] in held or (e["to"] in held and not reads_only(job)) for e in carried)
+        # A collector's edge into a table is the lineage of the load that reads its Bronze: it opens no catalog, so
+        # only what its grants would be couples it (W121f B3: the rt.molit collector stays on the host, the provider
+        # refuses AWS addresses, while its Silver load moves).
+        touches = any(e["from"] in held or (e["to"] in held and writer) for e in carried)
         if touches and job["id"] in hosted:
             raise DefinitionError(f"{job['id']}: the host runs it and it touches a table of the Lakekeeper catalog, whose "
                                   "endpoint only the AWS lanes reach; it runs there (a lane, its host job enabled false)")

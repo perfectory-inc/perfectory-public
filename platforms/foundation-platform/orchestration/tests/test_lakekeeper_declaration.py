@@ -101,6 +101,18 @@ class TheDeclaration(unittest.TestCase):
             with self.assertRaises(declared.DefinitionError, msg=str(enabled)):
                 declared.lakekeeper_declaration(documents(**enabled), AWS)
 
+    def test_a_host_collector_that_only_feeds_a_switched_table_couples_nothing(self):
+        # W121f B3 (coordinator 2026-12-03): the rt.molit collector writes Bronze only and stays on the host (the
+        # provider refuses AWS addresses) while its Silver load moves; its edge into the table is the load's lineage.
+        # A collector that reads a switched table (the schedules edge above) and a load that feeds one stay refused.
+        docs = documents(collector_enabled=True)
+        docs[declared.JOBS]["jobs"][0]["pipeline_graph_edges"] = ["source-x-to-silver-x-attempt"]
+        made = declared.lakekeeper_declaration(docs, AWS)
+        self.assertNotIn("x_collect", made["lanes"])
+        docs[declared.JOBS]["jobs"][1]["enabled"] = True
+        with self.assertRaises(declared.DefinitionError):
+            declared.lakekeeper_declaration(docs, AWS)
+
     def test_a_job_on_but_not_run_by_the_host_couples_nothing(self):
         # W109f: under host_scope collection an enabled Gold (derived) reading a switched table does not run on the
         # host, so it does not hold the switch back; it moves later and reads the catalog then (coordinator

@@ -10,7 +10,9 @@
 //! ADR-0364), then the month's new and changed names and the removal markers of the names the
 //! export no longer holds. A quarantined export is recorded with no row. An object not started
 //! before the contract's run time budget is left unrecorded, so the next run's plan owes it again.
-//! It was `rt_molit_real_transaction.py load` (Spark).
+//! It was `rt_molit_real_transaction.py load` (Spark). `run-rt-molit-real-transaction-silver` is the AWS lane's one
+//! command (`silver_load_lane::run_passes`, root ADR-0635 §2, B3): the same `load` over one plan of both sources, the
+//! rt.molit bulk exports and the data.go.kr RTMS API pages (`api_pages`).
 //!
 //! Before the summary, one Dagster Pipes `report_asset_check` line per table and result check
 //! (orchestration/dagster/load_checks.py): every object's rows were committed whole, repeat no key
@@ -18,11 +20,17 @@
 //! `rt-molit-real-transaction-summary-json {json}`; a run that linked fewer unmasked lots than the
 //! contract's bound loads its rows and then fails, so it is seen.
 
-use std::{collections::BTreeMap, path::PathBuf, sync::Mutex, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::Instant,
+};
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile,
+use foundation_publisher_core::{
+    lakehouse_catalog::CatalogSettings,
+    lakehouse_data_commit::{AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile},
 };
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
@@ -32,18 +40,20 @@ use foundation_publisher_silver::{
     rt_molit_silver_stage::{
         link_bound_breached, load_reference, month_changes, place_export, planned_objects,
         read_parcels, rejected_share, stage_export, Pins, PlannedObject, RtMolitSource, Staged,
-        REJECTED_TABLE, TABLE,
+        API_SOURCE_PREFIX, REJECTED_TABLE, TABLE,
     },
     silver_changes::{result_checks, ResultChecks},
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::courtauction_silver_load::TableChecks;
 use crate::onbid_silver_load::{contract, head, locked, pinned, seconds, served_snapshot_id};
 use crate::public_data_control_support::required_env_value;
+use crate::silver_load_lane::{LanePlan, PlanSource};
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_RT_MOLIT_PLAN_ROOT";
+const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_RT_MOLIT_REAL_TRANSACTION_SILVER_OUTPUT_DIR";
 
 struct Run {
     source: RtMolitSource,
@@ -232,17 +242,76 @@ impl Run {
     }
 }
 
-/// Loads every planned object and prints the summary line.
-#[allow(clippy::too_many_lines)] // the run in its order: stage, read parcels, load, report
+/// Loads the plans under `PLAN_ROOT` (the host's run) and prints the summary line.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    let started = Instant::now();
-    let plan_root = PathBuf::from(required_env_value(PLAN_ROOT_ENV)?);
+    load(&PathBuf::from(required_env_value(PLAN_ROOT_ENV)?))
+        .await
+        .map(|_| ())
+}
+
+/// The lane's command (`silver_load_lane::run_passes`): the host script's plan, load, late check, outcome line.
+///
+/// # Errors
+/// As `run_passes`.
+pub(crate) async fn run_lane() -> anyhow::Result<()> {
+    let (window_days, max_objects) = crate::silver_load_lane::silver_load_settings(
+        foundation_publisher_collection::rt_molit_real_transaction_collect::CONTRACT_JSON,
+        "rt-molit-real-transaction.contract.json",
+    )?;
     let source = RtMolitSource::compiled()?;
-    let objects = planned_objects(&plan_dirs(&plan_root)?, &source)?;
+    // The rt.molit bulk exports (the host collector's, history only once it is off) and the RTMS API pages.
+    let mut slugs: Vec<String> = source
+        .source_slugs()
+        .split(',')
+        .map(str::to_owned)
+        .collect();
+    // The bulk history comes once through the host export and the AWS import (root ADR-0616 A4): the API months
+    // loaded before it would be replaced by the older bulk exports loaded after, so nothing loads until it is in.
+    let ledger = crate::bronze_ledger_objects::ledger_from_env().await?;
+    let outstanding = foundation_publisher_core::ledger_pool::awaiting_import(
+        &ledger,
+        &slugs.iter().cloned().collect::<BTreeSet<_>>(),
+    )
+    .await?;
+    ledger.close().await;
+    if let Some(outstanding) = outstanding {
+        foundation_publisher_core::pipes::not_ready(&outstanding);
+        foundation_publisher_core::pipes::outcome("waiting", None);
+        return Ok(());
+    }
+    slugs.extend(
+        source
+            .datasets
+            .iter()
+            .map(|dataset| format!("{API_SOURCE_PREFIX}{dataset}")),
+    );
+    let lane = LanePlan {
+        name: "rt-molit-real-transaction-silver",
+        sources: vec![PlanSource {
+            table: TABLE.to_owned(),
+            slugs,
+            window_days,
+            max_objects,
+        }],
+        work: Path::new(&required_env_value(LANE_OUTPUT_ENV)?).join("plans"),
+        always_load: false,
+    };
+    // A pass that loaded objects changed the table (their commits record them).
+    crate::silver_load_lane::run_passes(&lane, |plan_root| async move { load(&plan_root).await })
+        .await
+}
+
+/// Loads every object the plan under `plan_root` fetched and prints the summary line; whether it loaded an object
+/// (an object the time budget left is the next pass's).
+#[allow(clippy::too_many_lines)] // the run in its order: stage, read parcels, load, report
+async fn load(plan_root: &Path) -> anyhow::Result<bool> {
+    let started = Instant::now();
+    let source = RtMolitSource::compiled()?;
+    let objects = planned_objects(&plan_dirs(plan_root)?, &source)?;
     let committer = LakehouseDataCommitter::from_env().await?;
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(
-        &plan_root,
+        plan_root,
         &LakehouseRead::from_env()?,
     )?);
     // A table is born on its first commit (root ADR-0564 §1), as the Spark job made it.
@@ -275,7 +344,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 contract(TABLE)?,
                 object,
                 index,
-                (&run.source, run.ingested_at_epoch_seconds, &plan_root),
+                (&run.source, run.ingested_at_epoch_seconds, plan_root),
             )?);
         }
         let read = read_parcels(stage, &pins, contract(PARCEL_TABLE)?, objects.len())?;
@@ -341,7 +410,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         below_bound.len(),
         below_bound.join(", ")
     );
-    Ok(())
+    Ok(!loaded.is_empty())
 }
 
 #[cfg(test)]
