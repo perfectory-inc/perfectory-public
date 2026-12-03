@@ -127,7 +127,8 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         self.assertIn("CodeVersionChangedCondition", operands(module.start_condition({"started_by": "inputs"})))
         graph = module.defs.get_repository_def().asset_graph
         lanes = collect_lane.contract()["collect"]["lanes"]
-        shipped = {job_id: lane for job_id, lane in lanes.items() if lane.get("platform_files")}
+        # The lanes load() defines: a load lane with no write grant yet stays paused until its switch (switched()).
+        shipped = {job_id: lane for job_id, lane in switched(collect_lane, lanes).items() if lane.get("platform_files")}
         self.assertTrue(shipped)
         declaration = collect_lane.lakekeeper_declaration()
         for job_id, lane in shipped.items():
