@@ -108,7 +108,9 @@ elif action == "deployments status":
     else:
         print(json.dumps({"versions": [{"version_id": worker["serving"], "percentage": 100}]}))
 elif action == "versions view":
-    print(json.dumps({"id": w[2], "resources": {"bindings": worker["versions"][w[2]]}}))
+    # Wrangler 4.86.0 prints the API's version: the upload's message is annotations["workers/message"].
+    print(json.dumps({"id": w[2], "annotations": {"workers/message": worker.get("messages", {}).get(w[2])},
+                      "resources": {"bindings": worker["versions"][w[2]]}}))
 elif action == "versions upload":
     # keep_vars: the variables of the latest upload, then the config's own.
     bindings = [b for b in worker["versions"][worker["latest"]]
@@ -118,6 +120,7 @@ elif action == "versions upload":
     version = str(uuid.uuid4())
     worker["versions"][version] = bindings
     worker["latest"] = version
+    worker.setdefault("messages", {})[version] = option("--message")
     print(f"Uploaded {name}\nWorker Version ID: {version}")
 elif action == "versions deploy":
     version = w[2].removesuffix("@100%")
@@ -129,6 +132,7 @@ elif action == "deploy":
     worker["versions"][version] = [{"type": "plain_text", "name": k, "text": v}
                                    for k, v in (section.get("vars") or {}).items()]
     worker["serving"] = worker["latest"] = version
+    worker.setdefault("messages", {})[version] = option("--message")
     print(f"Deployed {name}\nCurrent Version ID: {version}")
 cloud_path.write_text(json.dumps(cloud))
 '''
@@ -758,6 +762,190 @@ class TheContract(unittest.TestCase):
         self.assertEqual(images[name], digest)
         engines = json.loads((PLATFORM / "services/foundation-tile-gateway/package.json").read_text(encoding="utf-8"))["engines"]
         self.assertEqual(name, f"node:{engines['node']}-bookworm")
+
+
+# pnpm in the gateway's directory: install and config:check are logged; `exec wrangler` is the fake Wrangler above.
+FAKE_COREPACK = r'''#!/usr/bin/env python3
+import json, os, pathlib, sys
+args = sys.argv[1:]
+root, tree = pathlib.Path(os.environ["FIXTURE_ROOT"]), pathlib.Path(os.environ["FIXTURE_TREE"])
+here = pathlib.Path.cwd()
+assert args[0] == "pnpm", args
+if args[1] in ("install", "run"):
+    with open(root / "calls.log", "a") as out:
+        out.write(json.dumps({"action": " ".join(args[1:]), "dir": here.name}) + "\n")
+    sys.exit(0)
+assert args[1:3] == ["exec", "wrangler"], args
+docker = [str(root / "bin/docker"), "run", "-e", "CLOUDFLARE_API_TOKEN", "-e", "CLOUDFLARE_ACCOUNT_ID",
+          "-v", f"{tree}:/work", "-w", "/work/" + here.relative_to(tree).as_posix(), "image", *args]
+os.execv(docker[0], docker)
+'''
+# The vendor's alias answers a reader; R2 lists FIXTURE_GATE_SAMPLES and serves each key as a sample naming its key.
+FAKE_AWS = r'''#!/usr/bin/env python3
+import json, os, pathlib, sys
+args = sys.argv[1:]
+root = pathlib.Path(os.environ["FIXTURE_ROOT"])
+with open(root / "aws.log", "a") as out:
+    out.write(json.dumps({"args": args, "key": os.environ.get("AWS_ACCESS_KEY_ID")}) + "\n")
+if args[:2] == ["lambda", "invoke"]:
+    pathlib.Path(args[-1]).write_text(json.dumps({"account_id": "acc", "bucket": "lakehouse", "writer": None, "reader": {
+        "access_key_id": "reader-key", "secret_access_key": "s", "session_token": "t"}}))
+elif "list-objects-v2" in args:
+    print(json.dumps(json.loads(os.environ["FIXTURE_GATE_SAMPLES"]) or None))
+elif "get-object" in args:
+    pathlib.Path(args[-1]).write_text(json.dumps({"sample": [args[args.index("--key") + 1]]}))
+'''
+# The edge probe of the checkout: logs its hostname and the samples it was given; FIXTURE_PROBE_FAILS hostnames fail.
+FAKE_PROBE = r'''import json, os, pathlib, sys
+root = pathlib.Path(os.environ["FIXTURE_ROOT"])
+host = sys.argv[sys.argv.index("--base-url") + 1].removeprefix("https://")
+samples = {k: json.loads(pathlib.Path(v).read_text())["sample"] for k, v in os.environ.items()
+           if k.endswith("_BY_PNU_SERVING_MONITOR_SAMPLE_PATH")}
+with open(root / "probe.log", "a") as out:
+    out.write(json.dumps({"host": host, "lane": sys.argv[-1], "samples": samples}) + "\n")
+sys.exit(1 if host in os.environ.get("FIXTURE_PROBE_FAILS", "").split() else 0)
+'''
+GATE = "control/by-pnu-gate-sample/"
+SAMPLES = [f"{GATE}parcel/20261201T000000Z-aaaaaaaaaaaa.json", f"{GATE}parcel/20261202T000000Z-bbbbbbbbbbbb.json",
+           f"{GATE}building/20261202T000000Z-cccccccccccc.json"]
+
+
+class TheWorkersDeployFromCi(unittest.TestCase):
+    """cloudflare-apply.yml's workers job (root ADR-0637): `worker_autodeploy.py ci` from the release's checkout."""
+
+    host_setup = TheHostDeploysTheWorkers.setUp
+    calls, cloud, acted_on = TheHostDeploysTheWorkers.calls, TheHostDeploysTheWorkers.cloud, TheHostDeploysTheWorkers.acted_on
+
+    def setUp(self):
+        self.host_setup()
+        for name, body in (("corepack", FAKE_COREPACK), ("aws", FAKE_AWS)):
+            (self.bin / name).write_text(body)
+            (self.bin / name).chmod(0o755)
+        (self.tree / "platforms/foundation-platform/scripts/ops/by-pnu-edge-probe.py").write_text(FAKE_PROBE)
+        shutil.copy(PLATFORM / "config/aws-platform.contract.json", self.tree / "platforms/foundation-platform/config")
+        self.git("init", "-q", "-b", "main")
+        self.commit()
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.tree), "-c", "user.name=t", "-c", "user.email=t@example.test", *args],
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self):
+        self.git("add", "-A", "--", ".", ":(exclude,glob)**/autodeploy.*")  # the run's derived D1 config is not the tree's
+        self.git("commit", "-q", "--allow-empty", "-m", "change")
+        return self.git("rev-parse", "HEAD")
+
+    def ci(self, **env):
+        saved = dict(os.environ)
+        os.environ.update({"PATH": f"{self.bin}:{saved['PATH']}", "FIXTURE_ROOT": str(self.root), "FIXTURE_TREE": str(self.tree),
+                           "CLOUDFLARE_API_TOKEN": "x", "FOUNDATION_PLATFORM_WORKERS_WRITER_TOKEN": "x",
+                           "CLOUDFLARE_ACCOUNT_ID": "y", "GITHUB_RUN_ID": "7", "FIXTURE_D1": json.dumps(D1_ACCOUNT),
+                           "FIXTURE_GATE_SAMPLES": json.dumps(SAMPLES), **env})
+        self.output = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(self.output):
+                return autodeploy.run_ci(self.tree)
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+
+    def probes(self):
+        path = self.root / "probe.log"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def test_the_first_run_deploys_every_listed_worker_naming_the_commit_on_its_version(self):
+        head = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.ci(), 0, self.output.getvalue())
+        listed = {name for names in self.names.values() for name in names}
+        self.assertEqual(set(self.acted_on("versions deploy")), listed)
+        cloud = self.cloud()
+        for name in listed:
+            self.assertEqual(cloud[name]["messages"][cloud[name]["serving"]], f"autodeploy {head}", name)
+        self.assertEqual(cloud[UNLISTED]["serving"], OLD.format(999))
+        self.assertIn({"action": "install --frozen-lockfile", "dir": "foundation-tile-gateway"}, self.calls())
+        self.assertFalse((self.root / "monitor.log").exists(), "the serving monitor stays on the host")
+        self.assertFalse((self.host.state).exists(), "CI keeps no state: the serving version is the record")
+
+    def test_only_a_worker_whose_inputs_changed_since_its_serving_commit_is_deployed(self):
+        self.assertEqual(self.ci(), 0, self.output.getvalue())
+        (self.root / "calls.log").unlink()
+        self.assertEqual(self.ci(), 0, self.output.getvalue())
+        self.assertEqual(self.acted_on("versions upload"), [])
+        (self.tree / "platforms/foundation-platform/services/foundation-tile-gateway/README.md").write_text("prose\n")
+        self.commit()
+        self.assertEqual(self.ci(), 0, self.output.getvalue())
+        self.assertEqual(self.acted_on("versions upload"), [], "Markdown is prose, not the Worker")
+        index = self.tree / "platforms/foundation-platform/services/foundation-tile-gateway/src/index.ts"
+        index.write_text(index.read_text() + "// changed\n")
+        self.commit()
+        self.assertEqual(self.ci(), 0, self.output.getvalue())
+        self.assertEqual(self.acted_on("versions deploy"), ["foundation-tile-gateway"])
+
+    def test_a_commit_this_history_lacks_or_a_newer_one_decides_as_it_should(self):
+        self.assertEqual(self.ci(), 0, self.output.getvalue())
+        cloud = self.cloud()
+        name = "foundation-tile-gateway"
+        cloud[name]["messages"][cloud[name]["serving"]] = "autodeploy " + "f" * 40
+        (self.root / "cloud.json").write_text(json.dumps(cloud))
+        (self.root / "calls.log").unlink()
+        self.assertEqual(self.ci(), 0, self.output.getvalue())
+        self.assertEqual(self.acted_on("versions deploy"), [name], "an unknown commit is deployed over")
+        # A release older than the one serving never deploys over it.
+        older = self.git("rev-parse", "HEAD")
+        index = self.tree / "platforms/foundation-platform/services/foundation-tile-gateway/src/index.ts"
+        index.write_text(index.read_text() + "// newer\n")
+        newer = self.commit()
+        self.assertEqual(self.ci(), 0, self.output.getvalue())
+        self.git("checkout", "-q", older)
+        (self.root / "calls.log").unlink()
+        self.assertEqual(self.ci(), 0, self.output.getvalue())
+        self.assertEqual(self.acted_on("versions upload"), [], f"{older} precedes the serving {newer}")
+
+    def test_the_probe_reads_each_lane_s_newest_gate_sample_through_the_read_only_alias(self):
+        self.assertEqual(self.ci(), 0, self.output.getvalue())
+        parcel = production_hostname("parcel_by_pnu_gateway")
+        probed = {entry["host"]: entry for entry in self.probes()}
+        hosts = json.loads((self.root / "hosts.json").read_text())
+        self.assertEqual(set(probed), {host for host, served in hosts.items()
+                                       if served["worker"] in self.names["parcel-gateway"] + self.names["building-gateway"]},
+                         "unit-price, not cut over, is held to its capabilities only")
+        self.assertEqual(probed[parcel]["samples"], {
+            "FOUNDATION_PLATFORM_PARCEL_BY_PNU_SERVING_MONITOR_SAMPLE_PATH": [SAMPLES[1]],
+            "FOUNDATION_PLATFORM_BUILDING_BY_PNU_SERVING_MONITOR_SAMPLE_PATH": [SAMPLES[2]]})
+        calls = [json.loads(line) for line in (self.root / "aws.log").read_text().splitlines()]
+        invoke = calls[0]["args"]
+        self.assertEqual(invoke[invoke.index("--function-name") + 1], "perfectory-platform-r2-vend:by-pnu-smoke")
+        self.assertEqual(json.loads(invoke[invoke.index("--payload") + 1]),
+                         {"call": "credentials", "lane": "by-pnu-smoke", "run_id": "7"})
+        self.assertEqual({call["key"] for call in calls[1:]}, {"reader-key"}, "R2 is read with the vended reader only")
+        self.assertIn("the unit-price lane has no gate sample", self.output.getvalue())
+
+    def test_outside_actions_the_by_pnu_workers_fail_before_the_vendor_is_called(self):
+        self.assertEqual(self.ci(GITHUB_RUN_ID=""), 1)
+        self.assertFalse((self.root / "aws.log").exists(), "no run id, no vendor call")
+        self.assertFalse(set(self.acted_on("versions deploy")) & set(self.names["parcel-gateway"]))
+        self.assertIn("GITHUB_RUN_ID is unset", self.output.getvalue())
+
+    def test_a_cut_over_lane_without_a_gate_sample_fails_its_worker_and_the_others_deploy(self):
+        self.assertEqual(self.ci(FIXTURE_GATE_SAMPLES=json.dumps(SAMPLES[2:])), 1)
+        deployed = set(self.acted_on("versions deploy"))
+        self.assertFalse(deployed & set(self.names["parcel-gateway"]))
+        self.assertIn("foundation-tile-gateway", deployed)
+        self.assertIn(f"no gate sample of the parcel lane under {GATE}parcel/", self.output.getvalue())
+
+    def test_a_probe_that_fails_rolls_the_preview_back_and_fails_the_job(self):
+        self.assertEqual(self.ci(FIXTURE_PROBE_FAILS="catalog-preview.perfectory.io"), 1)
+        preview, production = self.names["parcel-gateway"]
+        cloud = self.cloud()
+        self.assertTrue(cloud[preview]["serving"].startswith("00000000-"), "the preview is rolled back")
+        self.assertTrue(cloud[production]["serving"].startswith("00000000-"), "production is never reached")
+
+    def test_the_host_unit_is_off(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(autodeploy.main([]), 0)
+        self.assertIn("off: the Workers deploy from GitHub Actions", output.getvalue())
+        self.assertEqual(self.calls(), [])
 
 
 if __name__ == "__main__":

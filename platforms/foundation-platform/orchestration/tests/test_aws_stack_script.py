@@ -673,7 +673,10 @@ class TheEdgeStacks(unittest.TestCase):
                              "PERFECTORY_CI_TOFU_STATE_TOKEN_ID": "PERFECTORY_CI_TOFU_STATE_TOKEN_ID",
                              "PERFECTORY_CI_TOFU_STATE_TOKEN": "PERFECTORY_CI_TOFU_STATE_TOKEN"}.items():
             self.assertIn(name, self.module.EDGE_SECRETS)
-            self.assertEqual(workflow.count(f"{name}: ${{{{ secrets.{secret} }}}}"), len(self.contract["ci"]["cloudflare"]["stacks"]))
+            # The workers job (root ADR-0637 P4c) reads the account id too, with its own token.
+            self.assertEqual(workflow.count(f"{name}: ${{{{ secrets.{secret} }}}}"),
+                             len(self.contract["ci"]["cloudflare"]["stacks"]) + (name == "CLOUDFLARE_ACCOUNT_ID"))
+        self.assertEqual(workflow.count("CLOUDFLARE_API_TOKEN: ${{ secrets.PERFECTORY_CI_WORKERS_DEPLOY_TOKEN }}"), 1)
         scope = json.loads((ROOT / "tools" / "ci" / "change-scope.json").read_text(encoding="utf-8"))
         self.assertIn(".github/workflows/cloudflare-apply.yml", scope["workflows"]["foundation-release-build.yml"]["paths"])
 
