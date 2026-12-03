@@ -316,12 +316,35 @@ def kind(job_id, lane, job_list=None):
 # failure counts (the instance default is no; a load says yes).
 MAX_RETRIES_TAG = "dagster/max_retries"
 RETRY_ON_STEP_FAILURE_TAG = "dagster/retry_on_asset_or_op_failure"
+# Dagster's run priority (QueuedRunCoordinator: the higher dequeues first; default 0): a lane's `priority`.
+PRIORITY_TAG = "dagster/priority"
 
 
-def pool(job_id):
-    """The lane's Dagster pool: the lane's id. Each pool has one slot (dagster.yaml `concurrency.pools.default_limit`),
-    so one run of a lane at a time, however it was started (root ADR-0630 §3)."""
-    return job_id
+def pool(job_id, lane):
+    """The lane's Dagster pool. Each pool has one slot (dagster.yaml `concurrency.pools.default_limit`), so one run of
+    a lane at a time, however it was started (root ADR-0630 §3). A lane that asks with a provider key (its `secrets`)
+    is in that key's pool instead, so one run of every lane of the key at a time and the run's own adaptive rate (root
+    ADR-0629) sees all of the key's requests (root ADR-0630, 2026-12-04 note: Onbid and RTMS asked with the data.go.kr
+    key from separate ECS tasks, each rate blind to the other's)."""
+    keys = lane.get("secrets", [])
+    if len(keys) > 1:
+        raise ValueError(f"{job_id} asks with {len(keys)} provider keys; a run is in one pool (root ADR-0630)")
+    return f"key/{keys[0]}" if keys else job_id
+
+
+# A run of a key's pool can wait out the provider's 429s for long (root ADR-0629, addendum 2026-12-04 e). While it
+# runs, its op makes the file YIELD_ENV names when a run of the same pool is queued; the command's 429 wait then ends
+# the run, which carries YIELDED_TAG, and the lane's requeue sensor starts it again behind the waiting run (root
+# ADR-0630, 2026-12-04 note; data_go_kr_onbid_collect/parked.rs).
+YIELD_ENV = "FOUNDATION_PLATFORM_YIELD_FILE"
+YIELDED_TAG = "perfectory-platform/yielded"
+
+
+def waiting_on_pool(platform, job_id, lane, queued):
+    """Whether one of the `queued` runs' lanes (their LANE_TAG) is in lane `job_id`'s key pool."""
+    lanes = platform["collect"]["lanes"]
+    own = pool(job_id, lane)
+    return bool(lane.get("secrets")) and any(other in lanes and pool(other, lanes[other]) == own for other in queued)
 
 
 def run_tags(platform, job_id, lane, job_list=None):
@@ -348,6 +371,9 @@ def run_tags(platform, job_id, lane, job_list=None):
         # collect.collector_run_retries_reason); a stopped one is not retried (definitions.py).
         tags[MAX_RETRIES_TAG] = str(platform["collect"]["collector_run_retries"])
     tags[RETRY_ON_STEP_FAILURE_TAG] = "true"
+    if "priority" in lane:
+        # Of the runs waiting for one pool, this lane's goes first (contract `priority_reason`, root ADR-0630).
+        tags[PRIORITY_TAG] = str(lane["priority"])
     return tags
 
 

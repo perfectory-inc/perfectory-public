@@ -216,3 +216,28 @@ DB 등급 변경(#1872)은 적용할 때 DB 를 몇 분 다시 띄운다. 그때
 
 시험: `test_a_run_cut_by_the_platform_is_retried_and_a_stopped_one_is_not`, `test_a_retry_reads_the_state_the_failed_run_saved`,
 `a_block_a_refusal_or_a_parked_run_is_a_stop_and_a_lost_connection_is_not`, `test_the_run_tags_are_the_lane_s_role_and_size_and_no_time_number`.
+
+**2026-12-04 덧붙임(W101g, 코디네이터 결정): 원천 키를 쓰는 레인은 그 키의 풀에 든다.** data.go.kr 의 초당 한도(HTTP 429, 코드 23
+`LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR`, `X-RateLimit-Limit 35`)는 서비스 키에 건다고 본다. 2026-12-04 17:07-17:20Z
+노트북에서 같은 키로 API 마다 1.5 초에 한 번 물었는데도 12 API 중 3-6 개가 그 429 를 냈고, 어느 API 인지는 매번 달랐다. 그런데 Onbid 와 RTMS 는
+같은 키로 서로 다른 ECS 작업에서 묻고, root ADR-0629 의 키 속도(`KEY_RATE`)는 제 프로세스의 요청만 본다. 그래서 두 run 이 겹치면
+어느 속도도 키의 실제 요청을 모른다. `collect_lane.pool(job_id, lane)` 은 레인이 계약에 `secrets` 로 선언한 원천 키가 있으면 풀
+`key/<키>` 를, 없으면 레인 이름을 돌려준다. 풀마다 한 자리이니 한 키로는 run 하나만 돈다. 그 run 의 적응 속도가 키의 요청을 모두 보고
+한도를 스스로 찾는다. 키의 run 이 하나뿐인데도 코드 23 이 오면 바깥 이용자가 키를 함께 쓰는 것이다(코디네이터가 사장에게 묻는다). 분산 제한기도, 손으로 적은 숫자도 없다. 키를 둘 선언한 레인은 정의 때 거절한다(run 은 풀 하나). 같은 규칙으로
+VWorld 로그인 레인 셋(필지 판·지번 변경 이력·데이터셋 쓸기)도 한 번에 하나씩 돈다. juso 키는 레인 하나라 달라지는 것이 없다.
+Dagster 풀은 이름만 같으면 자리를 나눈다(1.13.27 `_validate_pool`: 공백 없는 문자열,
+https://docs.dagster.io/guides/operate/managing-concurrency). 시험: `test_a_run_of_a_provider_key_holds_every_lane_that_asks_with_the_key`
+(Dagster 의 dequeue 그대로).
+
+같은 키의 run 이 함께 기다리면 Onbid 가 먼저다. 레인 계약의 `priority`(Onbid 1, 나머지는 Dagster 기본 0)가 run 태그 `dagster/priority`
+가 된다. Dagster 1.13.27 의 dequeue 는 풀을 보기 전에 우선순위로 줄을 세운다(`_priority_sort`). Onbid 가 오래 기다리는 것은 RTMS 의
+한 번뿐인 밀린 달 run(키의 최대 속도로 약 2.5 시간) 동안이고, 코디네이터가 받아들였다. RTMS 를 짧은 run 으로 쪼개는 것(달 조각마다 Dagster
+파티션)은 키를 몇 시간 잡는 run 이 일상이 될 때 다시 본다. 시험: 같은 이름의 시험에 Onbid 가 먼저 큐에 든 RTMS 를 앞지르는 경우를 더했다.
+
+키를 잡은 run 은 기다리는 run 에 양보한다(코디네이터 결정). 할당량 답이 아닌 429 는 끝없이 기다리므로(root ADR-0629 덧붙임 e), 그 run 이
+풀을 몇 시간 잡으면 Onbid 의 매시 run 이 굶는다. 숫자 없이 Dagster 의 상태로 닫는다. 키를 선언한 레인의 op 는 명령이 도는 동안 계약의
+`dagster.automation.minimum_interval_seconds` 마다 인스턴스의 큐를 본다(`queued_lanes`, `collect_lane.waiting_on_pool`). 같은 풀의 run 이
+줄 서 있으면 `FOUNDATION_PLATFORM_YIELD_FILE` 의 파일을 만든다. 명령은 429 를 기다리다 그 파일을 보면 상태를 저장하고 WARN 'yielded' 로
+끝난다. op 는 그 run 에 태그 `perfectory-platform/yielded` 를 단다. 레인의 run 상태 센서 `<레인>_requeue`(Dagster `run_status_sensor`,
+SUCCESS)가 그 태그의 run 뒤에 레인의 job 을 다시 띄운다. 기다리던 run 은 먼저 줄 섰고 우선순위도 높으니 먼저 선다. 시험:
+`test_a_run_of_a_key_yields_to_a_queued_run_of_its_pool_and_is_started_again_after`(Dagster 의 인스턴스와 센서 문맥).

@@ -161,7 +161,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
             job = repository.get_job(module.lane_job_name(job_id))
             self.assertEqual(job.run_tags, tags, job_id)
             self.assertEqual({node.definition.pool for node in job.graph.node_dict.values()
-                              if node.definition.name == job_id}, {job_id}, job_id)
+                              if node.definition.name == job_id}, {collect_lane.pool(job_id, lane)}, job_id)
 
     def test_each_sensor_is_evaluated_at_the_contract_s_interval_not_dagster_s_thirty_seconds(self):
         # Root ADR-0630 §2: at 30 s the 15 lanes' sensors ticked 25 times a minute, 52 SQL statements each, the
@@ -670,7 +670,7 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
         self.assertEqual(files.specs_by_key[key].automation_condition.get_label(), "on_missing")
         self.assertEqual({dep.asset_key for dep in files.specs_by_key[key].deps}, {dagster.AssetKey(["collect", self.JOB])})
         # The lane's pool (root ADR-0630 §3): the plan run and a files run of the lane never run at once.
-        self.assertEqual(files.node_def.pool, collect_lane.pool(self.JOB))
+        self.assertEqual(files.node_def.pool, collect_lane.pool(self.JOB, lane))
         repository = module.defs.get_repository_def()
         sensor = next(sensor for sensor in repository.sensor_defs if sensor.name == f"{self.JOB}_files_automation")
         self.assertEqual(sensor.run_tags, collect_lane.files_run_tags(platform, self.JOB, lane))
@@ -959,13 +959,15 @@ def dequeued(in_progress, queued, seen=True):
                 else:
                     job = repository.get_implicit_global_asset_job_def()
                     selection = set(module.lane_keys(job_id, lane, declaration))
-                instance.create_run_for_job(job, asset_selection=selection, status=status, tags={"test/label": label},
+                # The lane's run tags, which its sensor and its job both carry (its priority among them).
+                tags = {**collect_lane.run_tags(platform, job_id, lane), "test/label": label}
+                instance.create_run_for_job(job, asset_selection=selection, status=status, tags=tags,
                                             remote_job_origin=RemoteJobOrigin(origin, job.name))
 
             if seen:
                 # Every lane's pool as Dagster makes it the first time it sees a run of the lane (its default limit).
-                for job_id in platform["collect"]["lanes"]:
-                    instance.event_log_storage.initialize_concurrency_limit_to_default(collect_lane.pool(job_id))
+                for job_id, lane in platform["collect"]["lanes"].items():
+                    instance.event_log_storage.initialize_concurrency_limit_to_default(collect_lane.pool(job_id, lane))
             for run in in_progress:
                 create(run, dagster.DagsterRunStatus.STARTED)
             for run in queued:
@@ -980,7 +982,7 @@ class OneRunOfALaneAtATime(unittest.TestCase):
     """Root ADR-0630 §3-§4. 2026-12-01/02: a hand-started Onbid catch-up redid the scheduled run, and a hand-started
     RTMS task ran beside the lane's first run, because the in-progress guard was the sensor's condition only."""
 
-    RTMS, ONBID = "data_go_kr_rtms_collect", "onbid_public_auction_collect"
+    RTMS, ONBID, COURT = "data_go_kr_rtms_collect", "onbid_public_auction_collect", "court_auction_collect"
 
     def test_the_instance_gives_each_pool_one_slot_for_a_whole_run_and_the_queue_no_tag_limit(self):
         concurrency = aws_concurrency()
@@ -990,10 +992,76 @@ class OneRunOfALaneAtATime(unittest.TestCase):
     def test_a_lane_s_second_run_waits_whatever_started_it_and_another_lane_s_run_starts(self):
         started = [("rtms backfill", self.RTMS, "sensor")]
         queued = [("rtms by its job", self.RTMS, "job"), ("rtms from the asset graph", self.RTMS, "sensor"),
-                  ("onbid daily", self.ONBID, "sensor")]
-        self.assertEqual(dequeued(started, queued), ["onbid daily"])
+                  ("court auction", self.COURT, "sensor")]
+        self.assertEqual(dequeued(started, queued), ["court auction"])
         # And the other way round: the lane's job holds the lane against the sensor's run.
         self.assertEqual(dequeued([("rtms by its job", self.RTMS, "job")], [("rtms beat", self.RTMS, "sensor")]), [])
+
+    def test_a_run_of_a_provider_key_holds_every_lane_that_asks_with_the_key(self):
+        # Root ADR-0630, 2026-12-04 note: Onbid and RTMS ask with the data.go.kr key, so a run of either holds the
+        # other and the run's own rate (root ADR-0629) sees all of the key's requests; a lane of no key still starts.
+        _, collect_lane = load(hosted=set())
+        lanes = collect_lane.contract()["collect"]["lanes"]
+        self.assertEqual(collect_lane.pool(self.RTMS, lanes[self.RTMS]), collect_lane.pool(self.ONBID, lanes[self.ONBID]))
+        self.assertEqual(collect_lane.pool(self.COURT, lanes[self.COURT]), self.COURT)
+        started = [("rtms backfill", self.RTMS, "sensor")]
+        queued = [("onbid hourly", self.ONBID, "sensor"), ("court auction", self.COURT, "sensor")]
+        self.assertEqual(dequeued(started, queued), ["court auction"])
+        self.assertEqual(dequeued([("onbid by its job", self.ONBID, "job")], [("rtms beat", self.RTMS, "sensor")]), [])
+        with self.assertRaises(ValueError):
+            collect_lane.pool("two keys", {"secrets": ["A", "B"]})
+        # Of the key's waiting runs, Onbid's hourly one goes first, whichever was queued first.
+        self.assertEqual(dequeued([], [("rtms beat", self.RTMS, "sensor"), ("onbid hourly", self.ONBID, "sensor")]),
+                         ["onbid hourly"])
+        self.assertGreater(int(collect_lane.run_tags(collect_lane.contract(), self.ONBID, lanes[self.ONBID])
+                               [collect_lane.PRIORITY_TAG]), 0)
+        self.assertNotIn(collect_lane.PRIORITY_TAG, collect_lane.run_tags(collect_lane.contract(), self.RTMS,
+                                                                          lanes[self.RTMS]))
+
+    def test_a_run_of_a_key_yields_to_a_queued_run_of_its_pool_and_is_started_again_after(self):
+        # Root ADR-0630, 2026-12-04 note (coordinator): an RTMS run waiting out a co-user's 429s would hold the key's
+        # pool for hours; its op watches the queue, makes the yield file once a run of the pool waits, and a run that
+        # yielded is started again by the lane's requeue sensor.
+        module, collect_lane = load(hosted=set())
+        platform = collect_lane.contract()
+        lanes = platform["collect"]["lanes"]
+        self.assertTrue(collect_lane.waiting_on_pool(platform, self.RTMS, lanes[self.RTMS], {self.ONBID}))
+        self.assertFalse(collect_lane.waiting_on_pool(platform, self.RTMS, lanes[self.RTMS], {self.COURT}))
+        self.assertFalse(collect_lane.waiting_on_pool(platform, self.COURT, lanes[self.COURT], {self.COURT}),
+                         "a lane of no key never yields")
+        repository = module.defs.get_repository_def()
+        sensors = {sensor.name: sensor for sensor in repository.sensor_defs}
+        self.assertIn(f"{self.ONBID}_requeue", sensors)
+        self.assertNotIn(f"{self.COURT}_requeue", sensors)
+        from dagster._core.remote_origin import RegisteredCodeLocationOrigin, RemoteJobOrigin, RemoteRepositoryOrigin
+
+        instance = dagster.DagsterInstance.ephemeral()
+        onbid = repository.get_job(module.lane_job_name(self.ONBID))
+        # A queued run names its job's origin (Dagster refuses one without), as the code server's runs do.
+        origin = RemoteRepositoryOrigin(RegisteredCodeLocationOrigin("foundation-aws"), "__repository__")
+        instance.create_run_for_job(onbid, status=dagster.DagsterRunStatus.QUEUED, tags=dict(onbid.run_tags),
+                                    remote_job_origin=RemoteJobOrigin(origin, onbid.name))
+        self.assertEqual(module.queued_lanes(instance), {self.ONBID}, "the queue as Dagster's instance holds it")
+
+        @dagster.op
+        def nothing():
+            return None
+
+        def finished(tags):
+            @dagster.job(name=f"run_{len(tags)}", tags=tags)
+            def run():
+                nothing()
+
+            result = run.execute_in_process(instance=instance)
+            return result, dagster.build_run_status_sensor_context(
+                sensor_name=f"{self.RTMS}_requeue", dagster_instance=instance, dagster_run=result.dagster_run,
+                dagster_event=result.get_run_success_event())
+
+        sensor = sensors[f"{self.RTMS}_requeue"]
+        result, context = finished({collect_lane.LANE_TAG: self.RTMS, collect_lane.YIELDED_TAG: "true"})
+        self.assertEqual(sensor(context).run_key, result.run_id)
+        _, context = finished({collect_lane.LANE_TAG: self.RTMS})
+        self.assertIsNone(sensor(context), "a run that read to its end is not started again")
 
     def test_two_queued_runs_of_one_lane_start_one(self):
         self.assertEqual(len(dequeued([], [("first", self.ONBID, "job"), ("second", self.ONBID, "sensor")])), 1)
