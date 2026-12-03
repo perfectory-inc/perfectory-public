@@ -17,9 +17,14 @@
 //!   (`bronze_object_version`, change `update`), the record a re-collection leaves (root ADR-0264); a host row
 //!   newer than this ledger's is refused, never guessed.
 //!
-//! Neither moves bytes: the objects are in R2 already, under the keys the rows name. Rows that hang off an
-//! object elsewhere (members, measurements, publications, normalization proposals) are refused on export:
-//! a source that has them needs its own move.
+//! Neither moves bytes: the objects are in R2 already, under the keys the rows name. An object's ZIP
+//! measurement and its members move with it (`bronze_object_measurement`, `bronze_object_member`;
+//! coordinator 2026-12-03, W123f): a lane on AWS measures only what is unmeasured, so without them it would
+//! read every old ZIP again. The import places a measurement only on an object this ledger holds under the
+//! same id and not measured here yet, with its members in one statement (the completeness trigger checks
+//! each members statement). Rows of the loads that read the objects (`publication_revision`,
+//! `normalization_proposal`) stay on the host and move with those loads (root ADR-0616 A4): the export's
+//! header counts them under `left_on_host`; those loads stay on the host until then.
 //!
 //! The lineage steward tables ride the same move once, as one more export of their own
 //! (`steward_ledger_move`, root ADR-0635).
@@ -45,20 +50,18 @@ pub(crate) const EXPORT_SUFFIX: &str = ".jsonl.gz";
 const SCHEMA: &str = "foundation-platform.bronze_ledger_rows.v1";
 const SOURCES_ENV: &str = "FOUNDATION_PLATFORM_LEDGER_EXPORT_SOURCES";
 const OBJECT_ENV: &str = "FOUNDATION_PLATFORM_LEDGER_IMPORT_OBJECT";
-/// The ledger's tables an export holds, in the order an import writes them.
-const TABLES: [&str; 4] = [
+/// The ledger's tables an export holds, in the order an import writes them. An export written before the
+/// measurements moved holds none of the last two, and its header counts none.
+const TABLES: [&str; 6] = [
     "source_catalog",
     "ingestion_run",
     "bronze_object",
     "bronze_object_version",
-];
-/// Tables whose rows hang off a Bronze object and that no export carries.
-const HANGING: [&str; 4] = [
-    "bronze_object_member",
     "bronze_object_measurement",
-    "publication_revision",
-    "normalization_proposal",
+    "bronze_object_member",
 ];
+/// Tables of the loads that read a Bronze object: their rows stay on the host and move with the load.
+const LEFT_ON_HOST: [&str; 2] = ["publication_revision", "normalization_proposal"];
 const LIST_PAGE: i32 = 1000;
 
 /// The source an export key names: `<prefix><date>-<source>.jsonl.gz` → `<source>`.
@@ -138,18 +141,28 @@ async fn rows_of(pool: &PgPool, sql: &str, source: Uuid) -> anyhow::Result<Vec<J
         .with_context(|| format!("failed to read the ledger ({sql})"))
 }
 
+/// One source's export: its lines, after the refusals, and the rows it leaves on the host per table.
+struct SourceExport {
+    lines: Vec<(String, JsonValue)>,
+    left_on_host: BTreeMap<&'static str, i64>,
+}
+
 /// The lines of one source's export, after the refusals.
-async fn export_lines(pool: &PgPool, slug: &str) -> anyhow::Result<Vec<(String, JsonValue)>> {
+async fn export_lines(pool: &PgPool, slug: &str) -> anyhow::Result<SourceExport> {
+    let mut left_on_host = BTreeMap::new();
     let Some(source) =
         sqlx::query_scalar::<_, Uuid>("SELECT id FROM catalog.source_catalog WHERE slug = $1")
             .bind(slug)
             .fetch_optional(pool)
             .await?
     else {
-        return Ok(Vec::new());
+        return Ok(SourceExport {
+            lines: Vec::new(),
+            left_on_host,
+        });
     };
-    for table in HANGING {
-        let hanging: i64 = sqlx::query_scalar(&format!(
+    for table in LEFT_ON_HOST {
+        let left: i64 = sqlx::query_scalar(&format!(
             "SELECT count(*) FROM catalog.{table} h JOIN catalog.bronze_object bo ON bo.id = h.bronze_object_id \
              WHERE bo.source_catalog_id = $1"
         ))
@@ -157,10 +170,7 @@ async fn export_lines(pool: &PgPool, slug: &str) -> anyhow::Result<Vec<(String, 
         .fetch_one(pool)
         .await
         .with_context(|| format!("failed to count catalog.{table}"))?;
-        ensure!(
-            hanging == 0,
-            "{slug}: {hanging} catalog.{table} rows hang off its objects; this move carries none, so the source needs its own"
-        );
+        left_on_host.insert(table, left);
     }
     let records: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM catalog.bronze_object WHERE source_catalog_id = $1 AND source_record_id IS NOT NULL",
@@ -202,11 +212,33 @@ async fn export_lines(pool: &PgPool, slug: &str) -> anyhow::Result<Vec<(String, 
         source,
     )
     .await?;
+    let measurements = rows_of(
+        pool,
+        "SELECT to_jsonb(m) FROM catalog.bronze_object_measurement m JOIN catalog.bronze_object bo \
+         ON bo.id = m.bronze_object_id WHERE bo.source_catalog_id = $1 ORDER BY m.measured_at, m.id",
+        source,
+    )
+    .await?;
+    let members = rows_of(
+        pool,
+        "SELECT to_jsonb(mb) FROM catalog.bronze_object_member mb JOIN catalog.bronze_object bo \
+         ON bo.id = mb.bronze_object_id WHERE bo.source_catalog_id = $1 \
+         ORDER BY mb.measurement_id, mb.member_index",
+        source,
+    )
+    .await?;
     let mut lines = Vec::new();
-    for (table, rows) in TABLES.iter().zip([sources, runs, objects, versions]) {
+    for (table, rows) in
+        TABLES
+            .iter()
+            .zip([sources, runs, objects, versions, measurements, members])
+    {
         lines.extend(rows.into_iter().map(|row| ((*table).to_owned(), row)));
     }
-    Ok(lines)
+    Ok(SourceExport {
+        lines,
+        left_on_host,
+    })
 }
 
 /// Exports every named source that has no export yet, then the steward tables once (`steward_ledger_move`).
@@ -248,7 +280,10 @@ pub async fn export() -> anyhow::Result<()> {
                 .await?;
         // Its last rows must be in: no writer of it running or ending a moment ago.
         refuse_while_active(&pool, &ids).await?;
-        let lines = export_lines(&pool, slug).await?;
+        let SourceExport {
+            lines,
+            left_on_host,
+        } = export_lines(&pool, slug).await?;
         let mut rows = BTreeMap::new();
         for (table, _) in &lines {
             *rows.entry(table.as_str()).or_insert(0_u64) += 1;
@@ -259,6 +294,7 @@ pub async fn export() -> anyhow::Result<()> {
             "source": slug,
             "created_at_utc": now.to_rfc3339(),
             "rows": TABLES.iter().map(|table| (*table, rows.get(table).copied().unwrap_or(0))).collect::<BTreeMap<_, _>>(),
+            "left_on_host": left_on_host,
         });
         let mut body = vec![header.clone()];
         body.extend(
@@ -316,6 +352,9 @@ struct Imported {
     objects_already: u64,
     objects_kept_as_replaced: u64,
     versions_inserted: u64,
+    measurements_inserted: u64,
+    measurements_not_placed: u64,
+    members_inserted: u64,
 }
 
 async fn insert_row(
@@ -332,6 +371,48 @@ async fn insert_row(
     .await
     .with_context(|| format!("failed to insert a catalog.{table} row"))?;
     Ok(done.rows_affected() == 1)
+}
+
+/// Each measurement of the export on its object, when this ledger holds the object under the same id and has
+/// not measured it (one settled measurement per object): the measurement, then its members in one statement,
+/// which the completeness trigger checks; at commit each placed measurement holds the members it counts. An
+/// object kept as a replaced row (`place_object`) or measured here already takes none.
+async fn place_measurements(
+    tx: &mut Transaction<'_, Postgres>,
+    measurements: &[&JsonValue],
+    members: &BTreeMap<String, Vec<JsonValue>>,
+    imported: &mut Imported,
+) -> anyhow::Result<()> {
+    for row in measurements {
+        let placed = sqlx::query(
+            "INSERT INTO catalog.bronze_object_measurement \
+             SELECT m.* FROM jsonb_populate_record(NULL::catalog.bronze_object_measurement, $1) m \
+             WHERE EXISTS (SELECT 1 FROM catalog.bronze_object bo WHERE bo.id = m.bronze_object_id) \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(*row)
+        .execute(&mut **tx)
+        .await
+        .context("failed to insert a catalog.bronze_object_measurement row")?;
+        if placed.rows_affected() == 0 {
+            imported.measurements_not_placed += 1;
+            continue;
+        }
+        imported.measurements_inserted += 1;
+        let id = row["id"].as_str().context("a measurement without id")?;
+        if let Some(rows) = members.get(id) {
+            let inserted = sqlx::query(
+                "INSERT INTO catalog.bronze_object_member \
+                 SELECT * FROM jsonb_populate_recordset(NULL::catalog.bronze_object_member, $1)",
+            )
+            .bind(JsonValue::Array(rows.clone()))
+            .execute(&mut **tx)
+            .await
+            .context("failed to insert a measurement's catalog.bronze_object_member rows")?;
+            imported.members_inserted += inserted.rows_affected();
+        }
+    }
+    Ok(())
 }
 
 /// An object that did not insert: already here (same id), or the older collection of a dedupe key this
@@ -414,6 +495,8 @@ pub async fn import() -> anyhow::Result<()> {
     let mut tx = pool.begin().await?;
     let mut imported = Imported::default();
     let mut sources = BTreeMap::<String, Uuid>::new();
+    let mut measurements = Vec::new();
+    let mut members = BTreeMap::<String, Vec<JsonValue>>::new();
     for (table, row) in &rows {
         match table.as_str() {
             "source_catalog" => {
@@ -472,9 +555,20 @@ pub async fn import() -> anyhow::Result<()> {
                 .await?;
                 imported.versions_inserted += inserted.rows_affected();
             }
+            "bronze_object_measurement" => measurements.push(row),
+            "bronze_object_member" => members
+                .entry(
+                    row["measurement_id"]
+                        .as_str()
+                        .context("a member without measurement_id")?
+                        .to_owned(),
+                )
+                .or_default()
+                .push(row.clone()),
             other => bail!("an export line of {other}"),
         }
     }
+    place_measurements(&mut tx, &measurements, &members, &mut imported).await?;
     tx.commit().await?;
     pool.close().await;
     println!(
@@ -490,6 +584,9 @@ pub async fn import() -> anyhow::Result<()> {
             "objects_already": imported.objects_already,
             "objects_kept_as_replaced": imported.objects_kept_as_replaced,
             "versions_inserted": imported.versions_inserted,
+            "measurements_inserted": imported.measurements_inserted,
+            "measurements_not_placed": imported.measurements_not_placed,
+            "members_inserted": imported.members_inserted,
         })
     );
     Ok(())
@@ -534,6 +631,48 @@ mod tests {
         // A header that counts what the lines do not hold is refused: a cut export never imports.
         let short = [header, lines[1].clone()];
         assert!(parse_export(&gzip(&short)?).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_source_s_measurements_and_members_ride_its_export() -> anyhow::Result<()> {
+        let header = json!({"schema_version": SCHEMA, "source": "s",
+            "rows": {"source_catalog": 1, "ingestion_run": 0, "bronze_object": 1, "bronze_object_version": 0,
+                     "bronze_object_measurement": 1, "bronze_object_member": 2},
+            "left_on_host": {"publication_revision": 3, "normalization_proposal": 0}});
+        let lines = [
+            header.clone(),
+            json!({"table": "source_catalog", "row": {"id": "a", "slug": "s"}}),
+            json!({"table": "bronze_object", "row": {"id": "o", "source_catalog_id": "a"}}),
+            json!({"table": "bronze_object_measurement",
+                   "row": {"id": "m", "bronze_object_id": "o", "outcome": "zip", "member_count": 2}}),
+            json!({"table": "bronze_object_member", "row": {"measurement_id": "m", "member_index": 0}}),
+            json!({"table": "bronze_object_member", "row": {"measurement_id": "m", "member_index": 1}}),
+        ];
+        let (read, rows) = parse_export(&gzip(&lines)?)?;
+        assert_eq!(read["left_on_host"]["publication_revision"], 3);
+        let tables: Vec<&str> = rows.iter().map(|(table, _)| table.as_str()).collect();
+        assert_eq!(
+            tables,
+            [
+                "source_catalog",
+                "bronze_object",
+                "bronze_object_measurement",
+                "bronze_object_member",
+                "bronze_object_member"
+            ]
+        );
+        // A member line the header does not count is a cut or changed export: refused.
+        let mut uncounted = lines.to_vec();
+        uncounted.push(
+            json!({"table": "bronze_object_member", "row": {"measurement_id": "m", "member_index": 2}}),
+        );
+        assert!(parse_export(&gzip(&uncounted)?).is_err());
+        // An export written before the measurements moved counts four tables; it still imports.
+        let old = json!({"schema_version": SCHEMA, "source": "s", "rows": {
+            "source_catalog": 1, "ingestion_run": 0, "bronze_object": 0, "bronze_object_version": 0}});
+        let (_, rows) = parse_export(&gzip(&[old, lines[1].clone()])?)?;
+        assert_eq!(rows.len(), 1);
         Ok(())
     }
 }
