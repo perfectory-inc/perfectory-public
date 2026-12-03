@@ -10,11 +10,15 @@ the data host polled those runs anonymously and carried them to Slack through fo
 /metrics, Prometheus and Alertmanager (scripts/ops/service-checks.py); that host is retiring
 (root ADR-0616, ADR-0625). Now the workflow itself says it, once per change:
 
-- `decide` reads the verdict of this run's job and of the newest earlier run of the same workflow on
-  main that had one: green when the job succeeded; red, with its findings, when it failed and left
-  `failure` annotations titled --count-title or --item-title; no verdict otherwise (GitHub
-  unreadable, a runner lost). It writes `changed`, `title` and `description` to $GITHUB_OUTPUT. The
-  same red findings two runs in a row are not news; a new finding, a cleared one or green-after-red is.
+- `decide` reads the verdict of this run's job and the last verdict #alerts heard: green when the job
+  succeeded; red, with its findings, when it failed and left `failure` annotations titled --count-title
+  or --item-title; no verdict otherwise (GitHub unreadable, a runner lost). The verdict #alerts heard is
+  that of the newest earlier run of the same workflow on main whose alert job (ALERT_JOB) published, or
+  that ran before there was one (the host relay carried it); none in the lookback, the newest earlier
+  verdict. So a change whose publish failed or was skipped is told by the next run (W123n: run
+  47215116513's green-after-red was skipped). It writes `changed`, `title` and `description` to
+  $GITHUB_OUTPUT. The same red findings two runs in a row are not news; a new finding, a cleared one or
+  green-after-red is.
 - `publish` sends one AWS Chatbot custom notification to the topic config/aws-platform.contract.json
   names (the route the AWS apply alarms take, coordinator decision 2026-12-02), with the credentials
   of the role the job assumed (perfectory-ci-alarm, environment ci-alarm, main only).
@@ -35,6 +39,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "platforms/foundation-platform/config/aws-platform.contract.json"
 LOOKBACK = 10
+# The alert job of both workflows; its success means #alerts heard that run's verdict.
+ALERT_JOB = "Tell the alarm topic"
 
 
 def gh_json(path: str) -> object:
@@ -44,10 +50,15 @@ def gh_json(path: str) -> object:
     return json.loads(result.stdout)
 
 
-def job_verdict(repo: str, run_id: int, job: str, count_title: str, item_title: str) -> frozenset[str] | None:
+def run_jobs(repo: str, run_id: int) -> list[dict]:
+    return gh_json(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")["jobs"]
+
+
+def job_verdict(repo: str, run_id: int, job: str, count_title: str, item_title: str,
+                jobs: list[dict] | None = None) -> frozenset[str] | None:
     """The findings of `job` in run `run_id`: an empty set when green, None when it has no verdict."""
 
-    jobs = gh_json(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")["jobs"]
+    jobs = run_jobs(repo, run_id) if jobs is None else jobs
     match = next((j for j in jobs if j["name"] == job), None)
     if match is None or match["conclusion"] in (None, "cancelled", "skipped"):
         return None
@@ -70,13 +81,25 @@ def previous_verdict(repo: str, workflow: str, job: str, count_title: str, item_
                      current_run: int) -> frozenset[str] | None:
     runs = gh_json(f"repos/{repo}/actions/workflows/{workflow}/runs?branch=main&status=completed"
                    f"&per_page={LOOKBACK + 1}")["workflow_runs"]
+    newest = None
     for run in runs:
         if run["id"] == current_run:
             continue
-        verdict = job_verdict(repo, run["id"], job, count_title, item_title)
-        if verdict is not None:
+        jobs = run_jobs(repo, run["id"])
+        verdict = job_verdict(repo, run["id"], job, count_title, item_title, jobs)
+        if verdict is None:
+            continue
+        if heard(jobs):
             return verdict
-    return None
+        newest = verdict if newest is None else newest
+    return newest
+
+
+def heard(jobs: list[dict]) -> bool:
+    """Whether #alerts heard a run's verdict: its alert job published it, or the run had none (the host relay)."""
+
+    alert = next((j for j in jobs if j["name"] == ALERT_JOB), None)
+    return alert is None or alert["conclusion"] == "success"
 
 
 def message(workflow: str, before: frozenset[str] | None, now: frozenset[str], run_url: str) -> tuple[str, str]:

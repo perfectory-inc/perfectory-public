@@ -173,6 +173,29 @@ aws_oidc_jobs(path) := {"plan"} if {
 
 aws_oidc_file(path) if count(aws_oidc_jobs(path)) > 0
 
+# W123n: a CI-health alert job (main-health.yml, dependency-advisories.yml) runs on its decide job's verdict, never on its
+# ancestors' success. Without a status function GitHub adds success(), false once any earlier job failed: the red
+# verdict the alarm is for, and run 47215116513's green-after-red, were skipped.
+deny contains msg if {
+	some [path, document] in workflows
+	file_name(path) in {"main-health.yml", "dependency-advisories.yml"}
+	some id, job in jobs(document)
+	id in aws_oidc_jobs(path)
+	object.get(job, "needs", null) != null
+	not status_function(object.get(job, "if", ""))
+	msg := sprintf("%s: job %s: an alert job's if needs !cancelled(), or a failed earlier job skips it", [path, id])
+}
+
+status_function(condition) if {
+	is_string(condition)
+	contains(condition, "!cancelled()")
+}
+
+status_function(condition) if {
+	is_string(condition)
+	contains(condition, "always()")
+}
+
 extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 	file_name(path) == "foundation-release-build.yml"
 	release_trigger(document)
