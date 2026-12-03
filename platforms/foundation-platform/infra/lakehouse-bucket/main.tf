@@ -11,7 +11,7 @@
 # back with the photo ladders' rule added. Removing the resource leaves the list as it was (the
 # provider's delete is a no-op).
 #
-# CI's compiler cache bucket, which this stack also makes, is ci-compiler-cache.tf (root ADR-0294 path B).
+# CI's compiler cache bucket, which this stack also holds (imported), is ci-compiler-cache.tf (root ADR-0294 path B).
 
 terraform {
   required_version = "1.13.10"
