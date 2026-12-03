@@ -178,3 +178,20 @@
 
 - 2026-10-18 주석: §3 의 덮어쓰기를 바뀐 키만 쌓기로 바꾸자는 제안이 검토 중이다 — [ADR-0275](./0275-silver-release-lanes-append-the-changed-keys-instead-of-overwriting.md) (Proposed). 승인 전까지 이 ADR 이 유효하다.
 - 2026-10-18 개정 주석: §3 의 덮어쓰기는 [ADR-0275](./0275-silver-release-lanes-append-the-changed-keys-instead-of-overwriting.md) (Accepted) 가 바꾼다. 레인마다 옮겨질 때까지 그 레인은 이 ADR 대로 돈다.
+- 2026-12-03 개정(W126): 위 §1 의 "`zip` 크레이트로 열지 않는다"의 이유를 각 크레이트 최신 릴리스 원본으로 다시 확인했다.
+  결론은 같다(손 리더 `bronze_object_members/zip_directory.rs` 유지). 이유는 바뀌었다.
+  - `zip` 9.0.5: 끝 레코드 탐색은 이제 끝 64 KiB 로 제한된다(`src/read/zip_archive.rs` 의 `min_eocd_position`) —
+    옛 첫 이유는 더 이상 사실이 아니다. 대신 디렉터리를 이름을 키로 한 `IndexMap` 에 담아(`SharedBuilder::build`)
+    같은 이름이 둘이면 하나만 남고, 버려진 항목은 공개 API 로 볼 수 없다(`has_duplicate_names`·원목록이
+    `pub(crate)`). Unicode Path 필드가 맞으면 UTF-8 표시를 켜고 이름 바이트를 바꿔(`src/extra_fields/extra_field.rs`
+    `apply_extra_fields`) 이름의 출처를 잃는다.
+  - `rc-zip` 5.4.1: 항목을 순서대로 모두 두고(`src/parse/archive.rs` `entries: Vec<Entry>`) 범위 읽기에 맞는 상태
+    기계(`src/fsm/archive.rs` `wants_read`)도 있으나, 이름을 아카이브 전체에 하나로 추정한 인코딩(UTF-8·CP437·
+    Shift-JIS, 같은 파일의 판정)으로 미리 풀고 원래 바이트·확장 필드를 내주지 않는다(`Entry::name: String`).
+    EUC-KR 로 쓴 한글 이름은 CP437 로 풀린다.
+  - `async_zip` 0.0.19: 모든 항목·원래 바이트·Unicode Path 출처(`src/string.rs` `ZipString::alternative`)는 맞으나,
+    ZIP64 locator 오프셋을 검사 없이 더한다(`src/base/read/mod.rs` `locator.relative_offset + SIGNATURE_LENGTH`) —
+    2^64 근처 값이 측정을 panic 시킨 #1901 의 그 덧셈이다(overflow 검사가 켜진 빌드에서 panic, 아니면 감김).
+    범용 플래그도 내주지 않는다.
+  - 지키는 시험: 같은 이름이 둘인 ZIP 은 멤버 둘(`a_repeated_name_is_two_members`), 2^64 근처 locator 는 panic 이
+    아니라 읽을 수 없음(#1901 의 시험). 위 결정 본문은 고치지 않았다.
