@@ -216,3 +216,15 @@ DB 등급 변경(#1872)은 적용할 때 DB 를 몇 분 다시 띄운다. 그때
 
 시험: `test_a_run_cut_by_the_platform_is_retried_and_a_stopped_one_is_not`, `test_a_retry_reads_the_state_the_failed_run_saved`,
 `a_block_a_refusal_or_a_parked_run_is_a_stop_and_a_lost_connection_is_not`, `test_the_run_tags_are_the_lane_s_role_and_size_and_no_time_number`.
+
+**2026-12-04 덧붙임(W101g, 코디네이터 결정): 원천 키를 쓰는 레인은 그 키의 풀에 든다.** data.go.kr 의 초당 한도(HTTP 429, 코드 23
+`LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR`, `X-RateLimit-Limit 35`)는 서비스 키에 건다고 본다. 2026-12-04 17:07-17:20Z
+노트북에서 같은 키로 API 마다 1.5 초에 한 번 물었는데도 12 API 중 3-6 개가 그 429 를 냈고, 어느 API 인지는 매번 달랐다. 그런데 Onbid 와 RTMS 는
+같은 키로 서로 다른 ECS 작업에서 묻고, root ADR-0629 의 키 속도(`KEY_RATE`)는 제 프로세스의 요청만 본다. 그래서 두 run 이 겹치면
+어느 속도도 키의 실제 요청을 모른다. `collect_lane.pool(job_id, lane)` 은 레인이 계약에 `secrets` 로 선언한 원천 키가 있으면 풀
+`key/<키>` 를, 없으면 레인 이름을 돌려준다. 풀마다 한 자리이니 한 키로는 run 하나만 돈다. 그 run 의 적응 속도가 키의 요청을 모두 보고
+한도를 스스로 찾는다. 키의 run 이 하나뿐인데도 코드 23 이 오면 바깥 이용자가 키를 함께 쓰는 것이다(코디네이터가 사장에게 묻는다). 분산 제한기도, 손으로 적은 숫자도 없다. 키를 둘 선언한 레인은 정의 때 거절한다(run 은 풀 하나). 같은 규칙으로
+VWorld 로그인 레인 셋(필지 판·지번 변경 이력·데이터셋 쓸기)도 한 번에 하나씩 돈다. juso 키는 레인 하나라 달라지는 것이 없다.
+Dagster 풀은 이름만 같으면 자리를 나눈다(1.13.27 `_validate_pool`: 공백 없는 문자열,
+https://docs.dagster.io/guides/operate/managing-concurrency). 시험: `test_a_run_of_a_provider_key_holds_every_lane_that_asks_with_the_key`
+(Dagster 의 dequeue 그대로).

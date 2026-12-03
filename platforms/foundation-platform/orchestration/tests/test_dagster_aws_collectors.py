@@ -670,7 +670,7 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
         self.assertEqual(files.specs_by_key[key].automation_condition.get_label(), "on_missing")
         self.assertEqual({dep.asset_key for dep in files.specs_by_key[key].deps}, {dagster.AssetKey(["collect", self.JOB])})
         # The lane's pool (root ADR-0630 §3): the plan run and a files run of the lane never run at once.
-        self.assertEqual(files.node_def.pool, collect_lane.pool(self.JOB))
+        self.assertEqual(files.node_def.pool, collect_lane.pool(self.JOB, lane))
         repository = module.defs.get_repository_def()
         sensor = next(sensor for sensor in repository.sensor_defs if sensor.name == f"{self.JOB}_files_automation")
         self.assertEqual(sensor.run_tags, collect_lane.files_run_tags(platform, self.JOB, lane))
@@ -964,8 +964,8 @@ def dequeued(in_progress, queued, seen=True):
 
             if seen:
                 # Every lane's pool as Dagster makes it the first time it sees a run of the lane (its default limit).
-                for job_id in platform["collect"]["lanes"]:
-                    instance.event_log_storage.initialize_concurrency_limit_to_default(collect_lane.pool(job_id))
+                for job_id, lane in platform["collect"]["lanes"].items():
+                    instance.event_log_storage.initialize_concurrency_limit_to_default(collect_lane.pool(job_id, lane))
             for run in in_progress:
                 create(run, dagster.DagsterRunStatus.STARTED)
             for run in queued:
@@ -980,7 +980,7 @@ class OneRunOfALaneAtATime(unittest.TestCase):
     """Root ADR-0630 §3-§4. 2026-12-01/02: a hand-started Onbid catch-up redid the scheduled run, and a hand-started
     RTMS task ran beside the lane's first run, because the in-progress guard was the sensor's condition only."""
 
-    RTMS, ONBID = "data_go_kr_rtms_collect", "onbid_public_auction_collect"
+    RTMS, ONBID, COURT = "data_go_kr_rtms_collect", "onbid_public_auction_collect", "court_auction_collect"
 
     def test_the_instance_gives_each_pool_one_slot_for_a_whole_run_and_the_queue_no_tag_limit(self):
         concurrency = aws_concurrency()
@@ -990,10 +990,24 @@ class OneRunOfALaneAtATime(unittest.TestCase):
     def test_a_lane_s_second_run_waits_whatever_started_it_and_another_lane_s_run_starts(self):
         started = [("rtms backfill", self.RTMS, "sensor")]
         queued = [("rtms by its job", self.RTMS, "job"), ("rtms from the asset graph", self.RTMS, "sensor"),
-                  ("onbid daily", self.ONBID, "sensor")]
-        self.assertEqual(dequeued(started, queued), ["onbid daily"])
+                  ("court auction", self.COURT, "sensor")]
+        self.assertEqual(dequeued(started, queued), ["court auction"])
         # And the other way round: the lane's job holds the lane against the sensor's run.
         self.assertEqual(dequeued([("rtms by its job", self.RTMS, "job")], [("rtms beat", self.RTMS, "sensor")]), [])
+
+    def test_a_run_of_a_provider_key_holds_every_lane_that_asks_with_the_key(self):
+        # Root ADR-0630, 2026-12-04 note: Onbid and RTMS ask with the data.go.kr key, so a run of either holds the
+        # other and the run's own rate (root ADR-0629) sees all of the key's requests; a lane of no key still starts.
+        _, collect_lane = load(hosted=set())
+        lanes = collect_lane.contract()["collect"]["lanes"]
+        self.assertEqual(collect_lane.pool(self.RTMS, lanes[self.RTMS]), collect_lane.pool(self.ONBID, lanes[self.ONBID]))
+        self.assertEqual(collect_lane.pool(self.COURT, lanes[self.COURT]), self.COURT)
+        started = [("rtms backfill", self.RTMS, "sensor")]
+        queued = [("onbid hourly", self.ONBID, "sensor"), ("court auction", self.COURT, "sensor")]
+        self.assertEqual(dequeued(started, queued), ["court auction"])
+        self.assertEqual(dequeued([("onbid by its job", self.ONBID, "job")], [("rtms beat", self.RTMS, "sensor")]), [])
+        with self.assertRaises(ValueError):
+            collect_lane.pool("two keys", {"secrets": ["A", "B"]})
 
     def test_two_queued_runs_of_one_lane_start_one(self):
         self.assertEqual(len(dequeued([], [("first", self.ONBID, "job"), ("second", self.ONBID, "sensor")])), 1)

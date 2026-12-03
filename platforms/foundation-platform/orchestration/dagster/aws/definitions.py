@@ -15,7 +15,7 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
   `dagster.automation.minimum_interval_seconds` of the contract, not Dagster's 30 s: a tick costs the same for every
   lane, so its count is what grows with lanes (root ADR-0630 §2);
 - one run of a lane at a time, whatever starts it (root ADR-0630 §3): the lane's asset op is in the Dagster pool
-  named for the lane, and the instance gives every pool one slot (dagster.yaml `concurrency.pools`), so a second
+  named for the lane, or for the provider key it asks with (one run of the key's lanes at a time), and the instance gives every pool one slot (dagster.yaml `concurrency.pools`), so a second
   run of a lane waits in the queue, be it the sensor's, a backfill's or one started in the UI;
 - a person starts a lane by its job, `<lane>_job`, which carries the same run tags (root ADR-0630 §3); a run
   started from the asset graph has none, so it has no lane role and fails at its first read (the pool still holds
@@ -319,7 +319,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         return [AssetCheckResult(check_name=UNFETCHED, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
                                  metadata=why)] if unfetched_hours else []
 
-    @multi_asset(name=job_id, pool=collect_lane.pool(job_id),
+    @multi_asset(name=job_id, pool=collect_lane.pool(job_id, lane),
                  specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps,
                                   description=collect_lane.description(job_id, lane, job_list),
                                   kinds={"iceberg"} if load else {"bronze"}, automation_condition=start_condition(lane),
@@ -459,7 +459,7 @@ def files_definitions(job_id, lane, platform, job_list):
     (root ADR-0623, 2026-12-03 W101e note)."""
     key = files_key(job_id)
 
-    @multi_asset(name=f"{job_id}_files", pool=collect_lane.pool(job_id), partitions_def=files_partitions(job_id),
+    @multi_asset(name=f"{job_id}_files", pool=collect_lane.pool(job_id, lane), partitions_def=files_partitions(job_id),
                  backfill_policy=BackfillPolicy.single_run(),
                  specs=[AssetSpec(key, group_name=collect_lane.kind(job_id, lane, job_list), skippable=True,
                                   deps=[asset_key(job_id)], kinds={"bronze"},

@@ -318,10 +318,16 @@ MAX_RETRIES_TAG = "dagster/max_retries"
 RETRY_ON_STEP_FAILURE_TAG = "dagster/retry_on_asset_or_op_failure"
 
 
-def pool(job_id):
-    """The lane's Dagster pool: the lane's id. Each pool has one slot (dagster.yaml `concurrency.pools.default_limit`),
-    so one run of a lane at a time, however it was started (root ADR-0630 §3)."""
-    return job_id
+def pool(job_id, lane):
+    """The lane's Dagster pool. Each pool has one slot (dagster.yaml `concurrency.pools.default_limit`), so one run of
+    a lane at a time, however it was started (root ADR-0630 §3). A lane that asks with a provider key (its `secrets`)
+    is in that key's pool instead, so one run of every lane of the key at a time and the run's own adaptive rate (root
+    ADR-0629) sees all of the key's requests (root ADR-0630, 2026-12-04 note: Onbid and RTMS asked with the data.go.kr
+    key from separate ECS tasks, each rate blind to the other's)."""
+    keys = lane.get("secrets", [])
+    if len(keys) > 1:
+        raise ValueError(f"{job_id} asks with {len(keys)} provider keys; a run is in one pool (root ADR-0630)")
+    return f"key/{keys[0]}" if keys else job_id
 
 
 def run_tags(platform, job_id, lane, job_list=None):
