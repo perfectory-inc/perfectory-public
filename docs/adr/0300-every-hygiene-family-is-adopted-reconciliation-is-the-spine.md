@@ -56,3 +56,13 @@ ADR-0299 가 식별한 가장 깊은 미완 패러다임은 **정합(reconciliat
 - **SBOM**: 릴리스 빌드 작업 안에서 syft(tools/syft.env 핀)로 `platforms/foundation-platform` 의 CycloneDX 를 만들고
   `actions/attest`(v4.2.2; `attest-sbom` 은 지원 중단되어 이것을 쓰라고 안내한다)로 출처 증명과 같은 대상
   (`subjects.sha256`)에 증명한다. 새 작업 0, 쓰기 권한은 그 작업이 이미 가진 `id-token`·`attestations` 뿐.
+
+## 덧붙임 — 2026-12-03, CodeQL 은 일정으로만 (W126g, 코디네이터 12-03 안 A)
+
+- **사건**: main 푸시마다 돌던 분석은 언어별 `cancel-in-progress` 로 앞 실행을 취소했고, Rust 분석(18–20분에 다섯 번 연속
+  취소)이 푸시 간격보다 길어 한 번도 끝나지 않았다. 그래서 main 커밋마다 취소된 검사가 남았고 호스트 자동배포가
+  `Analyze (rust)=cancelled` 로 거부했다(e4854c880 뒤로 배포 없음).
+- **결정**: `codeql.yml` 은 매일 일정(`53 21 * * *`, 분석 뒤 판정)과 수동 실행만, 푸시·PR 없음. 실행끼리 취소하지 않는다.
+- **판정**: `release_checks.py` 는 이 워크플로의 실행을 사건 종류와 상관없이 보고서로 본다(`REPORT_WORKFLOWS`):
+  분석의 실패·취소는 배포를 정하지 않고, 열린 경보는 매일 판정이 Slack 으로 나른다. 이 결정의 PR 커밋은 CodeQL
+  검사가 없으므로 호스트의 옛 판정(마지막 배포 커밋의 것)으로도 배포된다.

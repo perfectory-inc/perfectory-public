@@ -134,6 +134,21 @@ class ReportsDoNotDecide(unittest.TestCase):
         decision, _ = release_checks.verdict([run("Actions cache budget", suite=5)], [self.report(5)])
         self.assertEqual(decision, "wait")
 
+    def test_a_cancelled_codeql_analysis_of_a_push_neither_refuses_nor_waits(self):
+        # 2026-12-03: each push to main cancelled the analysis of the one before, and b0aacfd24 was refused for
+        # `Analyze (rust)=cancelled`; CodeQL's runs are reports whatever their event (W126g).
+        codeql = {"check_suite_id": 5, "event": "push", "status": "completed", "conclusion": "cancelled",
+                  "path": ".github/workflows/codeql.yml@refs/heads/main"}
+        for analysis in (run("Analyze (rust)", conclusion="cancelled", suite=5),
+                         run("Analyze (rust)", status="in_progress", conclusion=None, suite=5)):
+            with self.subTest(analysis["status"]):
+                decision, _ = release_checks.verdict(
+                    [run("ci", suite=7), analysis],
+                    [{"check_suite_id": 7, "event": "push", "status": "completed", "conclusion": "success"},
+                     {**codeql, "status": analysis["status"]}],
+                )
+                self.assertEqual(decision, "deploy")
+
     def test_the_same_check_from_a_push_still_refuses(self):
         decision, _ = release_checks.verdict(
             [run("ci", suite=7), run("guard", conclusion="failure", suite=6)],

@@ -16,6 +16,9 @@ A run a schedule or a manual dispatch started (the daily Actions cache budget, a
 daily guard run) reports on the repository at that hour, not on this commit's code: it lands on
 whatever commit main's head is, so it never decides a deploy (2026-10-19: a cache budget over its
 line refused fc61aa36). A failed one is named in the reason, and still fails loudly where it ran.
+CodeQL's runs are reports whatever their event (REPORT_WORKFLOWS, W126g): 2026-12-03 its analysis ran on each push
+and each push cancelled the one before, so every main commit after e4854c880 carried a cancelled check and was
+refused; its open alerts reach Slack through its daily verdict (scripts/ops/service-checks.py).
 
 When release admission installs from GitHub's container registry (tools/release-build.contract.json
 artifacts_from: registry, root ADR-0276 R3), the commit's release must be there first: the check run
@@ -45,6 +48,7 @@ PASSING = {"success", "skipped", "neutral"}
 REGISTRY = "https://ghcr.io"
 MANIFEST_TYPES = "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
 REPORT_EVENTS = {"schedule", "workflow_dispatch"}
+REPORT_WORKFLOWS = {".github/workflows/codeql.yml"}
 PAGE = 100
 
 
@@ -103,7 +107,7 @@ def verdict(check_runs, workflow_runs=(), release_check=None):
     refuses; the `merge_group` runs all passing deploys without waiting for the rest (ADR-0167).
     """
     check_runs, stale = settled(check_runs, workflow_runs)
-    reports = {run.get("check_suite_id") for run in workflow_runs if run.get("event") in REPORT_EVENTS}
+    reports = {run.get("check_suite_id") for run in workflow_runs if is_report(run)}
     failed_reports = sorted(
         f"{run['name']}={run.get('conclusion')}"
         for run in check_runs
@@ -121,6 +125,13 @@ def verdict(check_runs, workflow_runs=(), release_check=None):
     if stale:
         reason += "; judged by their completed workflow runs (stale check runs): " + ", ".join(stale)
     return decision, reason
+
+
+def is_report(workflow_run):
+    """A run that reports on the repository and never decides a deploy: a schedule's or a dispatch's, or one of a
+    report workflow's (its path may end in `@<ref>`)."""
+    path = (workflow_run.get("path") or "").split("@", 1)[0]
+    return workflow_run.get("event") in REPORT_EVENTS or path in REPORT_WORKFLOWS
 
 
 def _verdict(check_runs, queue_workflow_runs):
