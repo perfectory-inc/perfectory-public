@@ -98,6 +98,11 @@ def test_raon_batch_container_runs_the_releases_importer_and_the_batch_entrypoin
     assert "PROVIDER_ACQUISITION_SELECTION_JSON_INLINE" in entrypoint
     assert "PROVIDER_ACQUISITION_SELECTION_JSON_BASE64" in entrypoint
     assert "BATCH_ID" in entrypoint
+    # W123m: the vendor's agent starts in an empty environment but its display, home, path and locale.
+    agent = next(line for line in entrypoint.splitlines() if "/opt/raonk-2018/raonk-2018 --no-sandbox" in line)
+    launch = entrypoint.splitlines()[entrypoint.splitlines().index(agent) - 1]
+    assert launch.startswith('env -i DISPLAY="${display}" HOME=') and launch.endswith("\\"), launch
+    assert "DATABASE_URL" not in launch and "AWS_" not in launch and "FOUNDATION_PLATFORM_" not in launch
     assert "--rust-binary" in entrypoint
     assert "/usr/local/bin/foundation-outbox-publisher" in entrypoint
     assert "/opt/raonk-2018/raonk-2018 --no-sandbox" in entrypoint

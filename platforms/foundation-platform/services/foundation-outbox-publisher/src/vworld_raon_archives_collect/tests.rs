@@ -169,3 +169,124 @@ fn each_source_says_how_many_archives_and_editions_it_lists_and_bronze_lacks() {
     );
     assert!(editions.get("vworldkr__no_archive").is_none());
 }
+
+/// W123m (a security review of #1960): the batch gets the names it reads and nothing else of the task's environment,
+/// neither Pipes' bootstrap (a child's outcome line would end this command's session), nor the lane's reader pair or
+/// `{PREFIX}_*` settings, nor ECS's other variables.
+#[test]
+fn the_batch_environment_is_its_allowlist_only() {
+    let parent = [
+        ("PATH", "/usr/bin"),
+        ("DATABASE_URL", "postgres://synthetic"),
+        (
+            "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+            "/v2/credentials/synthetic",
+        ),
+        (
+            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID",
+            "synthetic",
+        ),
+        (
+            "FOUNDATION_PLATFORM_VWORLD_DATASET_SWEEP_BATCH_ENTRYPOINT",
+            "/synthetic",
+        ),
+        (
+            "ECS_CONTAINER_METADATA_URI_V4",
+            "http://169.254.170.2/v4/synthetic",
+        ),
+        ("DAGSTER_PIPES_CONTEXT", "synthetic"),
+        ("DAGSTER_PIPES_MESSAGES", "synthetic"),
+    ]
+    .map(|(name, value)| {
+        (
+            std::ffi::OsString::from(name),
+            std::ffi::OsString::from(value),
+        )
+    });
+    let passed: Vec<String> = batch_environment(parent)
+        .unwrap()
+        .into_iter()
+        .map(|(name, _)| name.into_string().unwrap())
+        .collect();
+    assert_eq!(
+        passed,
+        [
+            "PATH",
+            "DATABASE_URL",
+            "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"
+        ]
+    );
+    let names = batch_environment_names().unwrap();
+    for name in foundation_publisher_core::pipes::BOOTSTRAP_ENV {
+        assert!(!names.contains(&name), "{name} reaches the batch");
+    }
+    assert!(
+        names
+            .iter()
+            .all(|name| !name.starts_with(&format!("{PREFIX}_")) && !name.contains("_READER_")),
+        "{names:?}"
+    );
+}
+
+/// The batch as `run_batch` starts it: a child whose environment holds only allowlisted names (and what its shell
+/// sets), whatever this test process's own environment holds (cargo's `CARGO_*`, for one).
+#[cfg(unix)]
+#[tokio::test]
+async fn the_batch_child_sees_only_the_allowlist() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let parent: Vec<String> = std::env::vars_os()
+        .filter_map(|(name, _)| name.into_string().ok())
+        .collect();
+    let names = batch_environment_names().unwrap();
+    assert!(
+        parent.iter().any(|name| !names.contains(&name.as_str())),
+        "the test process must hold a name the batch may not get"
+    );
+    let root = std::env::temp_dir().join(format!(
+        "raon-batch-env-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    let entrypoint = root.join("batch.sh");
+    std::fs::write(
+        &entrypoint,
+        "#!/bin/sh\nenv -0 > \"$PROVIDER_ACQUISITION_OUTPUT_ROOT/env\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&entrypoint, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let exit = run_batch(
+        &entrypoint,
+        &root.join("plan.json"),
+        &root,
+        "raon-synthetic",
+    )
+    .await
+    .unwrap();
+    assert_eq!(exit, 0);
+    let seen = std::fs::read(root.join("env")).unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    let ours = [
+        "BATCH_ID",
+        "PROVIDER_ACQUISITION_SELECTION_JSON",
+        "PROVIDER_ACQUISITION_OUTPUT_ROOT",
+    ];
+    let shells = ["PWD", "OLDPWD", "SHLVL", "_"];
+    for entry in seen
+        .split(|byte| *byte == 0)
+        .filter(|entry| !entry.is_empty())
+    {
+        let entry = String::from_utf8_lossy(entry);
+        let name = entry
+            .split_once('=')
+            .map_or(entry.as_ref(), |(name, _)| name);
+        assert!(
+            names.contains(&name) || ours.contains(&name) || shells.contains(&name),
+            "{name} reached the batch"
+        );
+    }
+}

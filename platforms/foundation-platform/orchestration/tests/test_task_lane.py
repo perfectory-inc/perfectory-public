@@ -25,6 +25,7 @@ sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
 
 import collect_lane  # noqa: E402
 import task_lane  # noqa: E402
+import aws_stack  # noqa: E402
 
 CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
 # The one step off Graviton (coordinator 2026-12-03): the RAON K agent ships for amd64 alone.
@@ -79,6 +80,48 @@ class OnlyTheNamedLaneLeavesGraviton(unittest.TestCase):
                 self.assertIn(f'"{image}_image": "{image}"', release)
                 self.assertIn(f"{image} = var.{image}_image", stack)
                 self.assertIn(f"{image}_image", variables)
+
+
+class TheTaskRunsAsItsOwnLeastRole(unittest.TestCase):
+    """W123m (a security review of #1935/#1950): the RAON task ran as the lane's role, which its files step also holds
+    to start tasks and pass roles, so the vendor's agent in that task could have done both. The task's own role
+    asks only its lane's vend alias (the lane's R2 prefixes, never another's) and reads only the database role and its
+    lane's source keys."""
+
+    POLICY = "data.aws_iam_policy_document.task_lane"
+
+    def statements(self):
+        policy = aws_stack.body(self.POLICY)
+        dynamic = [content for block in policy.get("dynamic", {}).get("statement", []) for content in block["content"]]
+        return [*policy["statement"], *dynamic]
+
+    def test_the_task_definition_names_the_task_role(self) -> None:
+        task = aws_stack.body("aws_ecs_task_definition.task_lane")
+        self.assertEqual(task["task_role_arn"], "${aws_iam_role.task_lane[each.key].arn}")
+        passes = aws_stack.statements("data.aws_iam_policy_document.task_lane_run")["PassTheTaskItsRoles"]
+        self.assertEqual(passes["resources"], ["${aws_iam_role.task_lane_execution[each.key].arn}",
+                                               "${aws_iam_role.task_lane[each.key].arn}"])
+
+    def test_the_task_role_neither_starts_tasks_nor_passes_roles(self) -> None:
+        actions = [action for statement in self.statements() for action in statement["actions"]]
+        self.assertEqual(sorted(set(actions)), ["lambda:InvokeFunction", "secretsmanager:GetSecretValue"])
+        self.assertFalse([action for action in actions if action.split(":")[0] in {"ecs", "iam", "s3", "sts"}])
+        self.assertFalse([statement for statement in self.statements() if statement.get("effect") == "Deny"
+                          or "not_actions" in statement or "not_resources" in statement])
+
+    def test_its_keys_are_its_lanes_alone(self) -> None:
+        resources = {statement["sid"]: statement["resources"] for statement in self.statements()}
+        self.assertEqual(resources["AskTheVendorForThisLane"], ["${aws_lambda_alias.lane[each.key].arn}"])
+        self.assertEqual(resources["ReadTheDatabaseRole"], ["${aws_secretsmanager_secret.foundation_runtime.arn}"])
+        self.assertEqual(resources["ReadItsSourceKeys"],
+                         "${[for name in statement.value : aws_secretsmanager_secret.source[name].arn]}")
+        dynamic = aws_stack.body(self.POLICY)["dynamic"]["statement"]
+        self.assertEqual([block["for_each"] for block in dynamic],
+                         ["${length(local.collect.lanes[each.key].secrets) > 0 ? "
+                          "[local.collect.lanes[each.key].secrets] : []}"])
+        # The source slots admit the task's role, or its command could not read its keys.
+        deny = aws_stack.statements("data.aws_iam_policy_document.source_secret")["OnlyItsLanesRead"]
+        self.assertIn("aws_iam_role.task_lane", aws_stack.references(deny["condition"]))
 
 
 class TheTaskRunnersPythonIsTheLocations(unittest.TestCase):
