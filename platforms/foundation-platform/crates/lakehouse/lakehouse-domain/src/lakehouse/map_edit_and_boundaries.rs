@@ -522,7 +522,7 @@ pub const GOLD_PARCEL_BOUNDARY_SERVED: LakehouseTableContract = LakehouseTableCo
         key: LakehouseRowKey::Columns(&["pnu"]),
     },
     columns: GOLD_PARCEL_BOUNDARY_SERVED_COLUMNS,
-    // No partitions, for the reason silver.parcel_boundaries has none: every reader takes the
+    // No partitions, for the reason silver.parcel_boundary has none: every reader takes the
     // whole snapshot (root ADR-0066).
     partition_spec: &[],
     sort_order: &["pnu"],
@@ -533,6 +533,6 @@ pub const GOLD_PARCEL_BOUNDARY_SERVED: LakehouseTableContract = LakehouseTableCo
         "origin is source or edit",
         "geometry_checksum_sha256 is 64 lowercase hex",
     ],
-    // silver.parcel_boundaries 의 한 판과 silver.map_edit_ledger 에서 파생. 생산자가 overwrite 로 돌아 덮어쓴다.
+    // silver.parcel_boundary 의 한 판과 silver.map_edit_ledger 에서 파생. 생산자가 overwrite 로 돌아 덮어쓴다.
     load: LakehouseLoadUnit::Derived,
 };

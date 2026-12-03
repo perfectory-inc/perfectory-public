@@ -59,9 +59,6 @@ def main() -> None:
             ("consumer-less active source", "source group has no consumer edge",
              lambda g: next(n for n in g["nodes"] if n["type"] == "source_group"
                             and not any(e["from"] == n["id"] for e in g["edges"])).update(status="partial")),
-            # Reference tables are consumer-exempt by kind, never producer-exempt.
-            ("producer-less reference table", "dataset has no producer edge",
-             lambda g: sever(g, next(n for n in g["nodes"] if n["type"] == "reference_table"), "to")),
             ("contract_only exemption is status-bound", "dataset has no producer edge",
              lambda g: next(n for n in g["nodes"] if n["status"] == "contract_only"
                             and not any(e["to"] == n["id"] for e in g["edges"])).update(status="implemented")),

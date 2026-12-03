@@ -158,7 +158,7 @@ SELECT court_office_code, case_no, property_seq, line_number, n, {object_code} A
 FROM (SELECT court_office_code, case_no, property_seq, line_number, unnest(l) AS item, generate_subscripts(l, 1) AS n
       FROM (SELECT *, ca_objects(objects) AS l FROM ca_detail_property));
 
-CREATE OR REPLACE TEMP TABLE ca_court_auction_item_object AS
+CREATE OR REPLACE TEMP TABLE ca_court_auction_item_property AS
 SELECT court_office_code, case_no, CAST(property_seq AS INTEGER) AS property_seq,
        CAST(ca_whole(v[1]) AS INTEGER) AS object_seq,
        py_text(v[2]) AS list_kind_code,

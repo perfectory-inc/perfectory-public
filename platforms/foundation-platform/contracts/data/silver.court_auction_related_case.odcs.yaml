@@ -2,13 +2,13 @@
 # pipeline graph (root ADR-0123). Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "silver.adm_dong_code_linkage"
-name: "법정동 연계정보"
+id: "silver.court_auction_related_case"
+name: "법원경매 관련사건"
 version: "1.0.0"
-status: "draft"
+status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "국가데이터처 법정동 연계정보, (행정동코드, 법정동코드, 개정일자)마다 한 행. 행정동 단위 원천(인구·세대수)을 법정동에 잇는 다리다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다(루트 ADR-0401 §3). 읽는 소비자가 아직 없어 contract_only 다."
+  purpose: "사건상세의 관련사건·중복병합 사건 목록을 사건마다 목록이 바뀐 때 판으로 쌓는다(루트 ADR-0540)."
 team:
   name: "foundation-platform"
 servers:
@@ -16,28 +16,48 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "silver.adm_dong_code_linkage"
-    physicalName: "silver.adm_dong_code_linkage"
+  - name: "silver.court_auction_related_case"
+    physicalName: "silver.court_auction_related_case"
     logicalType: "object"
     physicalType: "table"
     properties:
-      - name: "row_key"
+      - name: "court_office_code"
         physicalType: "string"
         logicalType: "string"
         required: true
-      - name: "provider_fields_json"
+      - name: "case_no"
         physicalType: "string"
         logicalType: "string"
         required: true
-      - name: "legal_dong_code"
+      - name: "related_seq"
+        physicalType: "int"
+        logicalType: "integer"
+        required: true
+      - name: "list"
+        physicalType: "string"
+        logicalType: "string"
+        required: true
+      - name: "related_court_office_code"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "administrative_dong_code"
+      - name: "related_case_no"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "legal_dong_unresolved_reason"
+      - name: "related_user_case_no"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "relation_kind_code"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "relation_kind_name"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "related_court_name"
         physicalType: "string"
         logicalType: "string"
         required: false
@@ -57,29 +77,27 @@ schema:
         physicalType: "timestamp"
         logicalType: "timestamp"
         required: true
-      - name: "row_state"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
     quality:
       - type: "text"
         description: "append_only"
       - type: "text"
-        description: "only new or changed keys and removal markers are appended"
+        description: "(court_office_code, case_no, related_seq, source_snapshot_id) unique"
       - type: "text"
-        description: "provider_fields_json holds every header column"
+        description: "a case's rows of one read are appended together, only when its list changed"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "silver-adm-dong-code-linkage"
+    value: "silver-court-auction-case-related"
   - property: "declaredStatus"
-    value: "contract_only"
+    value: "implemented"
   - property: "servingRole"
     value: "Canonical"
   - property: "physicalFormat"
     value: "Parquet"
   - property: "sortOrder"
     value:
-      - "row_key"
+      - "court_office_code"
+      - "case_no"
+      - "related_seq"
   - property: "upstreamDatasets"
     value:
-      - "source-data-go-kr-file-data"
+      - "source-courtauction-go-kr"

@@ -84,7 +84,7 @@ fn unit() -> UnitPromotion {
         revision_ledger: RevisionLedger::PublicationRevisionOnSourceRecord(
             REVISION_SOURCE_RECORD_ENV,
         ),
-        // The parcel's own identity, which `silver.parcel_boundaries` keys on and
+        // The parcel's own identity, which `silver.parcel_boundary` keys on and
         // `serving_postgis.parcel_boundary_current` exposes for exactly this. It is the feature's
         // own identity, not a claim about anything else (ADR-0024, ADR-0020).
         feature_id_property: "pnu",

@@ -102,7 +102,7 @@ pub const SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES: LakehouseTableContract = Lakehou
 
 /// Canonical Silver `GeoParquet` table for cadastral parcel boundaries.
 pub const SILVER_PARCEL_BOUNDARIES: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.parcel_boundaries",
+    table_name: "silver.parcel_boundary",
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::GeoParquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -295,7 +295,7 @@ pub const ORDINARY_LAND_PNU_NULL_SHARE_GATE: &str =
 /// their own register PKs. This is the table `catalog.building` projects from (root ADR-0073);
 /// the units and areas tables join it on the provider's shared `mgm_bldrgst_pk`.
 pub const SILVER_BUILDING_REGISTER_TITLES: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_register_titles",
+    table_name: "silver.building_register_title",
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

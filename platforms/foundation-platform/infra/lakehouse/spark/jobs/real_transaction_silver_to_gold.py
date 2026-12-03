@@ -9,7 +9,7 @@ Where a deal belongs is decided again on every build, from the provider's own co
 
 - the 법정동: the deal's full address (`address_raw`) named in the newest `reference.legal_dong_code_
   snapshot` (`rt_molit_real_transaction.dong_index`), carried old → current through
-  `reference.legal_dong_code_change` (`place_identity_resolver.code_crosswalk`);
+  `silver.legal_dong_code_change` (`place_identity_resolver.code_crosswalk`);
 - an unmasked lot: its PNU through the one resolver (`place_identity_resolver.resolve`); a PNU that is
   no longer a current parcel follows the parcel lineage like a 공매 sale (`onbid_public_auction_silver_to_gold.placed`);
 - a masked lot (`3**`): the resolver's inference (`infer_masked`) by the levels the 실거래 contract's
@@ -54,11 +54,11 @@ import place_id_join
 
 JOB_NAME = "real_transaction_silver_to_gold"
 RT_SOURCE = "silver.real_transaction"
-PARCEL_SOURCE = "silver.parcel_boundaries"
-CODE_CHANGE_SOURCE = "reference.legal_dong_code_change"
-LEGAL_DONG_SOURCE = "reference.legal_dong_code_snapshot"
+PARCEL_SOURCE = "silver.parcel_boundary"
+CODE_CHANGE_SOURCE = "silver.legal_dong_code_change"
+LEGAL_DONG_SOURCE = "silver.legal_dong_code"
 LAND_SOURCE = "silver.land_characteristic"
-TITLE_SOURCE = "silver.building_register_titles"
+TITLE_SOURCE = "silver.building_register_title"
 OWNERSHIP_SOURCE = "silver.land_ownership"
 LINEAGE_SOURCE = "silver.parcel_lineage"
 SECTION = "real_transaction"
@@ -672,7 +672,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--iceberg-catalog-name", default=os.getenv("FOUNDATION_PLATFORM_SPARK_ICEBERG_CATALOG_NAME", "r2"))
     parser.add_argument("--source-iceberg-namespace", default="silver")
     parser.add_argument("--target-iceberg-namespace", default="gold")
-    parser.add_argument("--iceberg-snapshot-id", required=True, help="The silver.parcel_boundaries snapshot this build reads.")
+    parser.add_argument("--iceberg-snapshot-id", required=True, help="The silver.parcel_boundary snapshot this build reads.")
     parser.add_argument("--source-snapshots-path", required=True, help="JSON pinning every input table.")
     parser.add_argument("--published-at-utc")
     parser.add_argument("--no-carry-lineage", dest="carry_lineage", action="store_false",

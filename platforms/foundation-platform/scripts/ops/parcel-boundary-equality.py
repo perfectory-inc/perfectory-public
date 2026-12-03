@@ -5,7 +5,7 @@ Before `serving_postgis.parcel_boundary_mirror` and `parcel_boundary_publication
 lakehouse that replaces them must hold the same parcels with the same geometry. Four sides are
 read:
 
-- `silver`: `silver.parcel_boundaries` rows of one `source_snapshot_id` (Trino);
+- `silver`: `silver.parcel_boundary` rows of one `source_snapshot_id` (Trino);
 - `served`: `gold.parcel_boundary_served` at one snapshot, what the lakehouse tile bake reads (Trino);
 - `mirror`: the national mirror rebuild run of that snapshot (PostgreSQL);
 - `publication`: the publication rows behind the PostGIS parcel release (PostgreSQL).
@@ -270,7 +270,7 @@ def spool_all(args: argparse.Namespace, work: str) -> dict[str, str]:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--source-snapshot-id", required=True, help="silver.parcel_boundaries source_snapshot_id")
+    parser.add_argument("--source-snapshot-id", required=True, help="silver.parcel_boundary source_snapshot_id")
     parser.add_argument("--served-snapshot", required=True, help="gold.parcel_boundary_served Iceberg snapshot")
     parser.add_argument("--mirror-run-id", required=True, help="the mirror's national rebuild_run_id")
     parser.add_argument("--publication-load-id", required=True, help="the publication's projection_load_id")

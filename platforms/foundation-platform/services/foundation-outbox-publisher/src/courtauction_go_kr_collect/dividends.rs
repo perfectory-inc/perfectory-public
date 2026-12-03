@@ -308,6 +308,9 @@ mod tests {
             notices.case_of(&row),
             Some(("B999999".to_owned(), "20990130000001".to_owned()))
         );
-        assert_eq!(notices.objects_from, "silver.court_auction_dividend_object");
+        assert_eq!(
+            notices.objects_from,
+            "silver.court_auction_dividend_property"
+        );
     }
 }

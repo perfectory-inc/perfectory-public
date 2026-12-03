@@ -623,7 +623,7 @@ fn row_group_excludes(column: &parquet::file::metadata::ColumnChunkMetaData, pre
 /// required column the file lacks. A column the contract added after the file was written (Iceberg
 /// schema evolution: `ALTER TABLE ... ADD COLUMNS`, `evolve_iceberg_table_to_contract`) is absent from
 /// the older files and reads as null there, as Iceberg itself reads it. On 2026-10-15 refusing it
-/// stopped every VWorld land Silver refresh: `reference.legal_dong_code_snapshot` gained six columns
+/// stopped every VWorld land Silver refresh: `silver.legal_dong_code` gained six columns
 /// and its files written before kept the first six.
 fn assert_batch_matches_contract(
     contract: &LakehouseTableContract,

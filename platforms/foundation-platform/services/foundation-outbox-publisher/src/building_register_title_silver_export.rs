@@ -2,7 +2,7 @@
 //!
 //! Reads one national title snapshot zip out of the local Bronze mirror, normalizes every line
 //! through `building_register_title_silver_plan`, and writes the Silver handoff JSONL that
-//! the lane's `DuckDB` load appends to `silver.building_register_titles` (`duckdb_release`,
+//! the lane's `DuckDB` load appends to `silver.building_register_title` (`duckdb_release`,
 //! root ADR-0599).
 //!
 //! What the three sibling exports taught, kept:

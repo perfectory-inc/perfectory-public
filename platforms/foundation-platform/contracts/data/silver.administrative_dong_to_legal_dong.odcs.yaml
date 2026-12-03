@@ -2,13 +2,13 @@
 # pipeline graph (root ADR-0123). Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "silver.court_auction_appraisal_report_read"
-name: "법원경매 감정평가서 읽은 기록"
+id: "silver.administrative_dong_to_legal_dong"
+name: "법정동 연계정보"
 version: "1.0.0"
-status: "active"
+status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "감정평가서 요청마다 한 행(저장·캡차 건너뜀·없음·실패): 수집기가 다음 실행에 물어볼 감정평가서를 이 표와 감정평가서 표로 계산한다. 캡차는 기록만 하고 풀지 않는다(루트 ADR-0540 §1·§3)."
+  purpose: "국가데이터처 법정동 연계정보, (행정동코드, 법정동코드, 개정일자)마다 한 행. 행정동 단위 원천(인구·세대수)을 법정동에 잇는 다리다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다(루트 ADR-0401 §3). 읽는 소비자가 아직 없어 contract_only 다."
 team:
   name: "foundation-platform"
 servers:
@@ -16,51 +16,31 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "silver.court_auction_appraisal_report_read"
-    physicalName: "silver.court_auction_appraisal_report_read"
+  - name: "silver.administrative_dong_to_legal_dong"
+    physicalName: "silver.administrative_dong_to_legal_dong"
     logicalType: "object"
     physicalType: "table"
     properties:
-      - name: "court_office_code"
+      - name: "row_key"
         physicalType: "string"
         logicalType: "string"
         required: true
-      - name: "case_no"
+      - name: "provider_fields_json"
         physicalType: "string"
         logicalType: "string"
         required: true
-      - name: "round_seq"
-        physicalType: "int"
-        logicalType: "integer"
-        required: true
-      - name: "appraisal_no"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
-      - name: "written_date"
-        physicalType: "date"
-        logicalType: "date"
-        required: true
-      - name: "outcome"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
-      - name: "http_status"
-        physicalType: "int"
-        logicalType: "integer"
-        required: false
-      - name: "file_http_status"
-        physicalType: "int"
-        logicalType: "integer"
-        required: false
-      - name: "sha256"
+      - name: "legal_dong_code"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "requested_at_utc"
-        physicalType: "timestamp"
-        logicalType: "timestamp"
-        required: true
+      - name: "administrative_dong_code"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "legal_dong_unresolved_reason"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "source_record_id"
         physicalType: "string"
         logicalType: "string"
@@ -77,29 +57,29 @@ schema:
         physicalType: "timestamp"
         logicalType: "timestamp"
         required: true
+      - name: "row_state"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
     quality:
       - type: "text"
         description: "append_only"
       - type: "text"
-        description: "(court_office_code, case_no, round_seq, appraisal_no, written_date, source_snapshot_id) unique"
+        description: "only new or changed keys and removal markers are appended"
       - type: "text"
-        description: "a CAPTCHA is recorded, never solved"
+        description: "provider_fields_json holds every header column"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "silver-court-auction-appraisal-report-read"
+    value: "silver-adm-dong-code-linkage"
   - property: "declaredStatus"
-    value: "implemented"
+    value: "contract_only"
   - property: "servingRole"
     value: "Canonical"
   - property: "physicalFormat"
     value: "Parquet"
   - property: "sortOrder"
     value:
-      - "court_office_code"
-      - "case_no"
-      - "round_seq"
-      - "appraisal_no"
-      - "written_date"
+      - "row_key"
   - property: "upstreamDatasets"
     value:
-      - "source-courtauction-go-kr"
+      - "source-data-go-kr-file-data"

@@ -2,7 +2,7 @@
 # pipeline graph (root ADR-0123). Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "silver.building_register_titles"
+id: "silver.building_register_title"
 name: "건물 표제부"
 version: "1.0.0"
 status: "active"
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "silver.building_register_titles"
-    physicalName: "silver.building_register_titles"
+  - name: "silver.building_register_title"
+    physicalName: "silver.building_register_title"
     logicalType: "object"
     physicalType: "table"
     properties:
@@ -189,7 +189,7 @@ customProperties:
       - "mgm_bldrgst_pk"
   - property: "upstreamDatasets"
     value:
-      - "reference.legal_dong_code_change"
-      - "reference.legal_dong_code_snapshot"
+      - "silver.legal_dong_code"
+      - "silver.legal_dong_code_change"
       - "silver.sigungu_crosswalk"
       - "source-building-hub-bulk"

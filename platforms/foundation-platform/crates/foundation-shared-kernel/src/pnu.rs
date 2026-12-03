@@ -172,7 +172,7 @@ pub enum SigunguCrosswalkError {
     #[error(
         "hub 시군구 {0} belongs to a merged 시도 but the crosswalk has no mapping for it; the \
          code.go.kr pairing (root ADR-0143) must record the pair in \
-         reference.legal_dong_code_change, whose view the crosswalk is (root ADR-0145)"
+         silver.legal_dong_code_change, whose view the crosswalk is (root ADR-0145)"
     )]
     UnmappedGovernedSigungu(String),
     /// A hub 시군구 code starts with a governed 시도 but is not 5 digits, so no mapping matches it.
@@ -280,7 +280,7 @@ impl SigunguCrosswalk {
     /// In the 법정동 code system a 시군구 of `000` is the 시도 level, which holds no parcel; every
     /// parcel lies in a 시군구. The hub writes it for a row its 시도 registered: 2026-11-12 the
     /// housing-permit annex parking file carried 시군구 12000 (전남광주통합특별시), which code.go.kr
-    /// records at level `sido` with two predecessors (29000 and 46000, `reference.legal_dong_code_change`),
+    /// records at level `sido` with two predecessors (29000 and 46000, `silver.legal_dong_code_change`),
     /// so no 시군구 mapping can name it, and the hub lane family failed at every run.
     #[must_use]
     pub fn is_placeholder(&self, sigungu: &str) -> bool {
@@ -536,7 +536,7 @@ mod tests {
         assert!(
             refusal
                 .as_deref()
-                .is_some_and(|message| message.contains("reference.legal_dong_code_change")),
+                .is_some_and(|message| message.contains("silver.legal_dong_code_change")),
             "the refusal must name the file to fix: {refusal:?}"
         );
         Ok(())

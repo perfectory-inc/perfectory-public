@@ -287,6 +287,150 @@
     "source_secret_fields_reason": "A slot that holds several values a lane's command reads (the V-World login of the parcel edition lane, which the owner puts once; coordinator 2026-12-02: both in one slot, read only by that lane): its value is base64 of one JSON object, and collect_lane.source_keys gives each named field to the environment name beside it: a name, or @<file>#<JSON pointer> to the canonical name in config/environment-variable-naming.contract.json (the V-World names live only there and in their adapters, scripts/guard/environment-variable-naming.sh). Base64 because Windows PowerShell 5.1 drops the double quotes of a native command's argument, so the owner's aws secretsmanager put-secret-value would store raw JSON broken; base64 arrives intact from PowerShell 5.1 and 7 (docs/runbooks/aws-platform.md). A field missing or empty leaves the lane not ready, and no message names a value.",
     "source_secrets_reason": "A source key a lane's command reads from its environment (config/runtime-secrets.contract.json groups data-go-kr and juso on the host). On AWS each is one Secrets Manager slot <project>/source/<slot>, put once by the owner; the slot's own policy lets only the roles of the lanes that name it read it. Until it holds a value the lane asks its source nothing and its readiness check fails (root ADR-0623 §4).",
     "lanes": {
+      "data_go_kr_file_data": {
+        "role": "silver-file-data",
+        "command": "run-data-go-kr-file-data-silver",
+        "env_prefix": "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_SILVER",
+        "started_by": "inputs",
+        "size": "medium",
+        "handover": "handoff",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": [
+          "bronze/source=datagokr__highway_access_point/",
+          "bronze/source=datagokr__household_count/",
+          "bronze/source=datagokr__dong_population/",
+          "bronze/source=datagokr__railway_station/",
+          "bronze/source=datagokr__port/",
+          "bronze/source=datagokr__airport/",
+          "bronze/source=datagokr__commercial_district/",
+          "bronze/source=datagokr__adm_dong_code_linkage/",
+          "bronze/source=datagokr__school_location/",
+          "bronze/source=datagokr__university/",
+          "bronze/source=datagokr__subway_station/",
+          "bronze/source=datagokr__standard_land_price/",
+          "bronze/source=datagokr__elevator_installation/",
+          "bronze/source=datagokr__knowledge_industry_center/"
+        ]
+      },
+      "registered_factory": {
+        "role": "silver-registered-factory",
+        "command": "run-registered-factory-silver",
+        "env_prefix": "FOUNDATION_PLATFORM_REGISTERED_FACTORY_SILVER",
+        "started_by": "inputs",
+        "size": "medium",
+        "handover": "handoff",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": [
+          "bronze/source=datagokr__registered_factory/"
+        ]
+      },
+      "court_auction_silver": {
+        "role": "silver-court-auction",
+        "command": "run-court-auction-silver",
+        "env_prefix": "FOUNDATION_PLATFORM_COURT_AUCTION_SILVER",
+        "started_by": "inputs",
+        "size": "medium",
+        "handover": "handoff",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": [
+          "bronze/source=courtauctiongokr__appraisal_report/",
+          "bronze/source=courtauctiongokr__case_appraisal/",
+          "bronze/source=courtauctiongokr__case_detail/",
+          "bronze/source=courtauctiongokr__case_filing/",
+          "bronze/source=courtauctiongokr__case_survey/",
+          "bronze/source=courtauctiongokr__case_survey_report/",
+          "bronze/source=courtauctiongokr__common_code/",
+          "bronze/source=courtauctiongokr__dividend_notice/",
+          "bronze/source=courtauctiongokr__item/",
+          "bronze/source=courtauctiongokr__item_detail/",
+          "bronze/source=courtauctiongokr__sale_notice/",
+          "bronze/source=courtauctiongokr__sale_result/",
+          "bronze/source=courtauctiongokr__sale_specification/"
+        ]
+      },
+      "onbid_public_auction_silver": {
+        "role": "silver-onbid",
+        "command": "run-onbid-public-auction-silver",
+        "env_prefix": "FOUNDATION_PLATFORM_ONBID_PUBLIC_AUCTION_SILVER",
+        "started_by": "inputs",
+        "size": "medium",
+        "handover": "handoff",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": [
+          "bronze/source=datagokr__onbid_announcement/",
+          "bronze/source=datagokr__onbid_announcement_bid_result/",
+          "bronze/source=datagokr__onbid_announcement_detail/",
+          "bronze/source=datagokr__onbid_item_bid_info/",
+          "bronze/source=datagokr__onbid_item_bid_result/",
+          "bronze/source=datagokr__onbid_real_estate_item/",
+          "bronze/source=datagokr__onbid_real_estate_item_detail/"
+        ]
+      },
+      "legal_dong_code_snapshot_silver": {
+        "role": "silver-legal-dong-snapshot",
+        "command": "run-legal-dong-code-snapshot-silver",
+        "env_prefix": "FOUNDATION_PLATFORM_LEGAL_DONG_CODE_SNAPSHOT_SILVER",
+        "started_by": "inputs",
+        "size": "small",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": [
+          "bronze/source=codegokr__legal_dong_code/"
+        ]
+      },
+      "parcel_number_change_history_silver": {
+        "role": "silver-parcel-number-change",
+        "command": "run-parcel-number-change-history-silver",
+        "env_prefix": "FOUNDATION_PLATFORM_PARCEL_NUMBER_CHANGE_HISTORY_SILVER",
+        "started_by": "inputs",
+        "size": "medium",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": [
+          "bronze/source=vworldkr__parcel_number_change_history/"
+        ]
+      },
+      "parcel_boundaries_silver": {
+        "role": "silver-parcel-boundaries",
+        "command": "run-parcel-boundaries-silver",
+        "env_prefix": "FOUNDATION_PLATFORM_PARCEL_BOUNDARIES_SILVER",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": [
+          "bronze/source=vworldkr__parcel/",
+          "control/parcel-editions/accepted/"
+        ]
+      },
       "rt_molit_real_transaction_collect": {
         "role": "collect-rt-molit",
         "command": "collect-rt-molit-real-transaction",
@@ -601,9 +745,7 @@
         "reason": "V-World 토지고유번호 변경이력 (MK/30527), the collection half of the host job (W101e 2026-12-03, coordinator: S moves silver.parcel_number_change_history to Lakekeeper, so its collector moves to AWS in or before S). A handoff lane: it runs only while the host job is off (S's switch turns it off). Bronze only: every listed file content-addressed, a release the ledger holds (file number and provider update date, root ADR-0168) skipped, so it keeps no state of its own (state: ledger); the AWS load parcel_number_change_history_silver reads the objects and checks their shape. The V-World login is the edition lane's slot (perfectory-platform/source/vworld-dataset-login, coordinator 2026-12-03)."
       },
       "lineage_stewardship": {
-        "$comment": "Root ADR-0635 (W121): the 법정동 pairing, the lineage derive, the steward fold and the review queue as one command, each step the publisher's own command or the pairing rules as plain Python. xlarge: the host unit's memory peak was 7.1 GB (2026-11-26, journal, read-only), and 1.5 x 7.1 GB is above large's 6 GB. It reads the editions the collector accepted.",
-        "paused": true,
-        "paused_reason": "Runs nowhere until the root switch S (root ADR-0635, #1854): the host's scope no longer runs this job, and the lane must not start before S moves the steward tables to RDS and the lineage tables to Lakekeeper. S removes this pause.",
+        "$comment": "Root ADR-0635 (W121): the 법정동 pairing, the crosswalk build and the pairing's steward lists (STEPS=pairing), each step the publisher's own command or the pairing rules as plain Python; the derive, the fold and the queue are lineage_derive's (coordinator 2026-12-03). xlarge: the whole cycle's host peak was 7.1 GB (2026-11-26, journal, read-only); the pairing alone was never measured, its first runs give its size. It reads the editions the collector accepted.",
         "role": "lineage-stewardship",
         "command": "run-lineage-stewardship",
         "env_prefix": "FOUNDATION_PLATFORM_LINEAGE_STEWARDSHIP",
@@ -612,11 +754,39 @@
         "handover": "handoff",
         "state": "table",
         "secrets": [],
-        "environment": {"DERIVE_DEADLINE_MINUTES": "60"},
-        "platform_files": {"PAIRING_RULES": "infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py"},
+        "environment": {
+          "STEPS": "pairing"
+        },
+        "platform_files": {
+          "PAIRING_RULES": "infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py"
+        },
         "work_dirs": [],
         "write_prefixes": [],
-        "read_prefixes": ["control/parcel-editions/accepted/"]
+        "read_prefixes": [
+          "control/parcel-editions/accepted/"
+        ]
+      },
+      "lineage_derive": {
+        "$comment": "Root ADR-0635 (coordinator 2026-12-03): the same command with STEPS=lineage: the derive per sido group within DERIVE_DEADLINE_MINUTES, the steward fold, the review queue. xlarge: the queue build peaked 7.0 GB on the host (2026-11-26). It reads the editions the collector accepted.",
+        "paused": true,
+        "paused_reason": "Runs nowhere until the RT switch (W101c) and the HUB lanes beyond the titles move silver.real_transaction and silver.land_transfer_history to the Lakekeeper catalog (root ADR-0635 §11, coordinator 2026-12-03): the derive and the queue read them, and one lane reads one catalog. Those switches remove this pause.",
+        "role": "lineage-derive",
+        "command": "run-lineage-stewardship",
+        "env_prefix": "FOUNDATION_PLATFORM_LINEAGE_STEWARDSHIP",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "DERIVE_DEADLINE_MINUTES": "60",
+          "STEPS": "lineage"
+        },
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": [
+          "control/parcel-editions/accepted/"
+        ]
       },
       "building_register_titles_collect": {
         "role": "collect-building-register-titles",
@@ -802,12 +972,14 @@
         "started_by": "inputs",
         "size": "xlarge",
         "handover": "none",
-        "paused": true,
-        "paused_reason": "Root ADR-0635 §2 (S): silver.building_register_titles moves to the Lakekeeper catalog in the root switch, which gives this lane its write grant; a load lane with none fails the code location (definitions.lane_keys). S removes the pause in the same release. Size xlarge: the export's peak was 7.1-7.2G under the host's 16G cap (journal 2026-11-21, three runs), over large's 6G.",
         "state": "table",
         "secrets": [],
-        "environment": {"LANE": "building-register-titles"},
-        "work_dirs": ["DUCKDB_ROOT"],
+        "environment": {
+          "LANE": "building-register-titles"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
         "write_prefixes": [],
         "read_prefixes": [
           "bronze/source=hubgokr__building_register_main/"

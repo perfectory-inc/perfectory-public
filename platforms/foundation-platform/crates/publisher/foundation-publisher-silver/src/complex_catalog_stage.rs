@@ -67,9 +67,9 @@ const SILVER_COLUMNS: &[&str] = &[
 pub struct ComplexPins {
     /// `silver.industrial_complexes`.
     pub silver: i64,
-    /// `reference.legal_dong_code_change`.
+    /// `silver.legal_dong_code_change`.
     pub code_changes: i64,
-    /// `reference.legal_dong_code_snapshot`.
+    /// `silver.legal_dong_code`.
     pub dong_names: i64,
 }
 

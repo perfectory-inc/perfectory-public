@@ -1,4 +1,4 @@
-//! `silver.parcel_boundaries` from an accepted cadastral edition, on `DuckDB`.
+//! `silver.parcel_boundary` from an accepted cadastral edition, on `DuckDB`.
 //!
 //! Root ADR-0148, ADR-0559, ADR-0631.
 //!
@@ -23,7 +23,7 @@ use lakehouse_domain::LakehouseTableContract;
 use crate::duckdb_parquet_stage::{create_contract_table, DuckDbParquetStage};
 
 /// The table this load writes.
-pub const TABLE: &str = "silver.parcel_boundaries";
+pub const TABLE: &str = "silver.parcel_boundary";
 /// The stage table that holds one object's rows, in the table's columns.
 pub const OBJECT_ROWS: &str = "pb_object";
 /// The SRID every row is written in: the contract's gate `geometry_srid = 4326`, the converter's.
@@ -158,7 +158,7 @@ pub fn refusals(
         .join(" OR ");
     let current = contract
         .current_row_predicate
-        .context("silver.parcel_boundaries names no current-row predicate")?;
+        .context("silver.parcel_boundary names no current-row predicate")?;
     let finite = |column: &str| format!("(isnan({column}) OR isinf({column}))");
     let bbox = format!(
         "{} OR {} OR {} OR {} OR bbox_min_x > bbox_max_x OR bbox_min_y > bbox_max_y",

@@ -70,7 +70,7 @@ impl MarkerTileFixture {
             "INSERT INTO catalog.parcel_marker_anchor_generation_run
              (id, source_snapshot_id, source_table, algorithm, algorithm_version,
               status, loaded_row_count, rejected_row_count, started_at, finished_at)
-             VALUES ($1, $2, 'silver.parcel_boundaries', 'polylabel', 'polylabel:1',
+             VALUES ($1, $2, 'silver.parcel_boundary', 'polylabel', 'polylabel:1',
                      'succeeded', 1, 0, now(), now())",
         )
         .bind(self.run_id.parse::<uuid::Uuid>()?)
@@ -83,7 +83,7 @@ impl MarkerTileFixture {
              (id, pnu, generation_run_id, source_geometry_version, source_table,
               source_object_key, anchor_point, algorithm, algorithm_version,
               source_geometry_checksum_sha256, computed_at_utc, activated_at_utc, is_active)
-             VALUES ($1, $2, $3, $4, 'silver.parcel_boundaries',
+             VALUES ($1, $2, $3, $4, 'silver.parcel_boundary',
                      'gold/parcel-boundaries/marker-tile-read-test.parquet',
                      ST_SetSRID(ST_MakePoint($5, $6), 4326),
                      'polylabel', 'polylabel:1', repeat('c', 64), now(), now(), true)",

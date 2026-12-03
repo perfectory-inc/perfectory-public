@@ -608,7 +608,10 @@ class Registration(unittest.TestCase):
         jobs = {job["id"]: job for job in json.loads(job_specs.JOBS.read_text(encoding="utf-8"))["jobs"]}
         nodes = {node["id"]: node for node in graph["nodes"]}
         edges = {edge["id"]: edge for edge in graph["edges"]}
-        node_id = lambda table: table.replace(".", "-").replace("_", "-")  # noqa: E731
+        # A node keeps its id when its table takes a new name (gold.unit_price, the root switch's renames, root
+        # ADR-0635): the node is found by the table it names.
+        by_table = {node["table_name"]: node["id"] for node in graph["nodes"] if node.get("table_name")}
+        node_id = lambda table: by_table.get(table, table.replace(".", "-").replace("_", "-"))  # noqa: E731
         import gold_rebuild
         missing = []
         for lane, kind in by_pnu_kinds.kinds().items():

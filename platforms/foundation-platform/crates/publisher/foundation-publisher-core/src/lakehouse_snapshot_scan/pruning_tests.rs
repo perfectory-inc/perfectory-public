@@ -654,7 +654,7 @@ fn inside_a_row_group_only_the_rows_under_the_prefix_are_decoded() -> anyhow::Re
     Ok(())
 }
 
-/// A `reference.legal_dong_code_snapshot` data file as the table first held it: the six columns of
+/// A `silver.legal_dong_code` data file as the table first held it: the six columns of
 /// the 전체자료 file, before the code.go.kr table added six more (root ADR-0143 §2).
 fn legal_dong_file_before_its_columns_were_added() -> anyhow::Result<Vec<u8>> {
     use arrow_array::{Date32Array, TimestampMicrosecondArray};

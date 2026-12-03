@@ -31,11 +31,11 @@ pub const VERDICT_SCHEMA_VERSION: &str = "foundation-platform.parcel_matching_ve
 /// The job name the verdict carries (unchanged from the Spark job, so stored verdicts compare).
 pub const JOB_NAME: &str = "parcel_matching_gate";
 /// The parcels of the edition.
-pub const PARCEL_TABLE: &str = "silver.parcel_boundaries";
+pub const PARCEL_TABLE: &str = "silver.parcel_boundary";
 /// The official code list, one snapshot per release.
-pub const CODE_LIST_TABLE: &str = "reference.legal_dong_code_snapshot";
+pub const CODE_LIST_TABLE: &str = "silver.legal_dong_code";
 /// The legal-dong code change record.
-pub const CODE_CHANGE_TABLE: &str = "reference.legal_dong_code_change";
+pub const CODE_CHANGE_TABLE: &str = "silver.legal_dong_code_change";
 /// The served administrative boundaries.
 pub const ADMIN_TABLE: &str = "gold.administrative_boundary_served";
 /// The parcel registry (check (b)).
@@ -96,11 +96,11 @@ impl Registry {
 /// The table references the gate reads (a lakehouse table pinned at its head snapshot, or a test's
 /// own table).
 pub struct GateSources {
-    /// `silver.parcel_boundaries`.
+    /// `silver.parcel_boundary`.
     pub parcels: String,
-    /// `reference.legal_dong_code_snapshot`.
+    /// `silver.legal_dong_code`.
     pub code_list: String,
-    /// `reference.legal_dong_code_change`.
+    /// `silver.legal_dong_code_change`.
     pub code_changes: String,
     /// `gold.administrative_boundary_served`.
     pub admin: String,

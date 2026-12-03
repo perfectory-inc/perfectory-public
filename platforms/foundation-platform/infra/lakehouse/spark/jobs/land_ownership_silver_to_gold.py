@@ -38,8 +38,8 @@ from typing import Any
 
 JOB_NAME = "land_ownership_silver_to_gold"
 OWNERSHIP_SOURCE = "silver.land_ownership"
-PARCEL_SOURCE = "silver.parcel_boundaries"
-CODE_CHANGE_SOURCE = "reference.legal_dong_code_change"
+PARCEL_SOURCE = "silver.parcel_boundary"
+CODE_CHANGE_SOURCE = "silver.legal_dong_code_change"
 WHOLE_TABLE_INPUTS = (CODE_CHANGE_SOURCE,)
 SECTION = "ownership"
 # A parcel's listed owners: past this the document keeps the first ones (owner_total says how many).
@@ -83,7 +83,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--iceberg-catalog-name", default=os.getenv("FOUNDATION_PLATFORM_SPARK_ICEBERG_CATALOG_NAME", "r2"))
     parser.add_argument("--source-iceberg-namespace", default="silver")
     parser.add_argument("--target-iceberg-namespace", default="gold")
-    parser.add_argument("--iceberg-snapshot-id", required=True, help="The silver.parcel_boundaries snapshot this build reads.")
+    parser.add_argument("--iceberg-snapshot-id", required=True, help="The silver.parcel_boundary snapshot this build reads.")
     parser.add_argument("--source-snapshots-path", required=True, help="JSON pinning every input table.")
     parser.add_argument("--published-at-utc")
     parser.add_argument("--allow-non-smoke-overwrite", action="store_true")

@@ -11,8 +11,8 @@ and the read-only key pair, root ADR-0565), each table read at its `main` snapsh
 - allowed values (`contract_allowed_values_<column>`, `invalidValues` with validValues): rows whose
   value is present and not in the contract's validValues are counted; any such row fails the rule.
 - region codes paired (`contract_region_codes_paired`, every Silver contract with a `pnu` column): rows
-  whose PNU is under a 법정동 code the newest full table (`reference.legal_dong_code_snapshot`) holds only
-  as abolished and the change table (`reference.legal_dong_code_change`) has no pair for are counted;
+  whose PNU is under a 법정동 code the newest full table (`silver.legal_dong_code`) holds only
+  as abolished and the change table (`silver.legal_dong_code_change`) has no pair for are counted;
   any such row fails the rule. A Gold reader translates a code only through a pair, so such a row
   reaches no served parcel: 전북's demolitions (45, abolished 2024-01) were in Silver and in no Gold
   while the change table held the changes of 2026 only (measured 2026-11-25). It is judged at the 동·리
@@ -87,8 +87,8 @@ REPORT_ONLY_DAYS = 7
 
 # The tables the region rule reads the codes from: the full table of every code, current and abolished
 # (root ADR-0143), and the one record of code changes (root ADR-0145).
-CODE_SNAPSHOT_TABLE = "reference.legal_dong_code_snapshot"
-CODE_CHANGE_TABLE = "reference.legal_dong_code_change"
+CODE_SNAPSHOT_TABLE = "silver.legal_dong_code"
+CODE_CHANGE_TABLE = "silver.legal_dong_code_change"
 # Codes named in a result (the ones with the most rows), and tables counted per publisher run.
 REGION_CODES_NAMED = 10
 REGION_TABLES_PER_RUN = 8

@@ -347,7 +347,7 @@ fn a_release_is_copied_from_its_handoffs_and_checked_before_it_is_compared() -> 
 
 // ---- the register tables: an instant edition, a Parquet handoff, the PNU null-share gate --------
 
-const TITLES: &str = "silver.building_register_titles";
+const TITLES: &str = "silver.building_register_title";
 
 /// Rows of the titles table: `(key, dong name, edition seconds, load seconds, row state)`, every
 /// other column one fixed value of its type.

@@ -42,7 +42,7 @@ pub(crate) fn max_row_loss_fraction_of(replaced: &str) -> anyhow::Result<f64> {
     }
 }
 
-/// The served parcel edition's `silver.parcel_boundaries.source_snapshot_id`.
+/// The served parcel edition's `silver.parcel_boundary.source_snapshot_id`.
 pub(crate) fn served_edition() -> anyhow::Result<String> {
     let view = vworld_parcel_source_contract::served_edition_view(PARCEL_SOURCE_CONTRACT)?;
     let contract: Value = serde_json::from_str(PARCEL_SOURCE_CONTRACT)?;

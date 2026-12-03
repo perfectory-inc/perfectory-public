@@ -44,7 +44,7 @@ GOLD_COMPLEX_CATALOG = "gold.complex_catalog"
 
 class PlatformContractsTest(unittest.TestCase):
     def test_parcel_contract_exposes_rust_owned_current_row_predicate(self) -> None:
-        contract = load_lakehouse_contract("silver.parcel_boundaries")
+        contract = load_lakehouse_contract("silver.parcel_boundary")
 
         self.assertEqual(
             current_row_predicate(contract),
@@ -53,7 +53,7 @@ class PlatformContractsTest(unittest.TestCase):
 
     def test_current_row_predicate_requires_the_artifact_key(self) -> None:
         with self.assertRaisesRegex(ValueError, "current_row_predicate key"):
-            current_row_predicate({"table_name": "silver.parcel_boundaries"})
+            current_row_predicate({"table_name": "silver.parcel_boundary"})
 
     def test_current_row_predicate_accepts_only_none_or_nonblank_string(self) -> None:
         self.assertIsNone(
@@ -73,7 +73,7 @@ class PlatformContractsTest(unittest.TestCase):
                 ):
                     current_row_predicate(
                         {
-                            "table_name": "silver.parcel_boundaries",
+                            "table_name": "silver.parcel_boundary",
                             "current_row_predicate": invalid,
                         }
                     )
@@ -82,8 +82,8 @@ class PlatformContractsTest(unittest.TestCase):
         artifact = {
             "schema_version": "foundation-platform.lakehouse_contracts.v1",
             "contracts": {
-                "silver.parcel_boundaries": {
-                    "table_name": "silver.parcel_boundaries"
+                "silver.parcel_boundary": {
+                    "table_name": "silver.parcel_boundary"
                 }
             },
         }
@@ -92,7 +92,7 @@ class PlatformContractsTest(unittest.TestCase):
             path.write_text(json.dumps(artifact), encoding="utf-8")
             with patch.dict(os.environ, {CONTRACTS_PATH_ENV: str(path)}):
                 with self.assertRaisesRegex(ValueError, "current_row_predicate key"):
-                    load_lakehouse_contract("silver.parcel_boundaries")
+                    load_lakehouse_contract("silver.parcel_boundary")
 
     def test_loader_rejects_malformed_predicate_values(self) -> None:
         for invalid in ("", "   ", 7, False, ["valid_to_utc IS NULL"]):
@@ -100,8 +100,8 @@ class PlatformContractsTest(unittest.TestCase):
                 artifact = {
                     "schema_version": "foundation-platform.lakehouse_contracts.v1",
                     "contracts": {
-                        "silver.parcel_boundaries": {
-                            "table_name": "silver.parcel_boundaries",
+                        "silver.parcel_boundary": {
+                            "table_name": "silver.parcel_boundary",
                             "current_row_predicate": invalid,
                         }
                     },
@@ -113,7 +113,7 @@ class PlatformContractsTest(unittest.TestCase):
                         ValueError,
                         "must be null or a nonblank string",
                     ):
-                        load_lakehouse_contract("silver.parcel_boundaries")
+                        load_lakehouse_contract("silver.parcel_boundary")
 
     def test_parcel_producer_consumes_the_central_predicate_helper(self) -> None:
         producer_path = JOBS_DIR / "vworld_parcel_boundaries_handoff_to_silver.py"
@@ -476,7 +476,7 @@ class CurrentRowRuleTest(unittest.TestCase):
         self.assertEqual(latest.newest_first, ("valid_from_utc", "ingested_at_utc"))
 
     def test_an_unversioned_table_has_no_latest_rule(self) -> None:
-        self.assertIsNone(current_row_latest(load_lakehouse_contract("silver.parcel_boundaries")))
+        self.assertIsNone(current_row_latest(load_lakehouse_contract("silver.parcel_boundary")))
 
     def test_the_rule_is_refused_when_missing_or_naming_a_foreign_column(self) -> None:
         contract = dict(load_lakehouse_contract(SILVER_INDUSTRIAL_COMPLEXES))
@@ -508,15 +508,15 @@ class CurrentRowRuleTest(unittest.TestCase):
         factory's editions. A reader through the shared code-list reader passes.
         """
         tables = versioned_tables()
-        for table in ("reference.legal_dong_code_snapshot", "silver.building_register_floors",
-                      "silver.registered_factory", "silver.parcel_boundaries"):
+        for table in ("silver.legal_dong_code", "silver.building_register_floors",
+                      "silver.registered_factory", "silver.parcel_boundary"):
             self.assertIn(table, tables)
         graph = {"nodes": [], "edges": []}
         jobs = {
-            "raw_code_list.py": 'newest = spark.sql("SELECT max(snapshot_date) FROM r2.`reference`.`legal_dong_code_snapshot`")\n',
+            "raw_code_list.py": 'newest = spark.sql("SELECT max(snapshot_date) FROM r2.`silver`.`legal_dong_code`")\n',
             "raw_factory.py": 'rows = spark.table("r2.silver.registered_factory").count()\n',
             "through_reader.py": "from legal_dong_code_snapshot_to_reference import newest_snapshot\n"
-                                 'codes = newest_snapshot(spark, "r2.`reference`.`legal_dong_code_snapshot`")\n',
+                                 'codes = newest_snapshot(spark, "r2.`silver`.`legal_dong_code`")\n',
             "legal_dong_code_snapshot_to_reference.py":
                 "def newest_snapshot(spark, table):\n    return current_rows(spark.table(table), CONTRACT)\n",
         }
@@ -525,7 +525,7 @@ class CurrentRowRuleTest(unittest.TestCase):
                 (Path(tmp) / name).write_text(text, encoding="utf-8")
             self.assertEqual(
                 readers_bypassing_current_rows(Path(tmp), graph, tables),
-                [("raw_code_list.py", "reference.legal_dong_code_snapshot"),
+                [("raw_code_list.py", "silver.legal_dong_code"),
                  ("raw_factory.py", "silver.registered_factory")],
             )
 
@@ -859,7 +859,7 @@ class DeclaredGeometrySridTest(unittest.TestCase):
             5186,
         )
         self.assertEqual(
-            declared_geometry_srid(load_lakehouse_contract("silver.parcel_boundaries")),
+            declared_geometry_srid(load_lakehouse_contract("silver.parcel_boundary")),
             4326,
         )
 
@@ -899,7 +899,7 @@ class LoadUnitTest(unittest.TestCase):
 
     def test_the_column_comes_from_the_contract_not_from_a_default(self) -> None:
         self.assertEqual(
-            load_identity_column("silver.parcel_boundaries"), "source_record_id"
+            load_identity_column("silver.parcel_boundary"), "source_record_id"
         )
         self.assertEqual(
             load_identity_column("silver.building_register_units"), "source_snapshot_id"
@@ -944,11 +944,11 @@ class LoadUnitTest(unittest.TestCase):
                     SPARK_DIR.parent / "contracts" / "industrial_complex_lakehouse_contracts.json"
                 ).read_text(encoding="utf-8")
             )
-            artifact["contracts"]["silver.parcel_boundaries"].pop("load")
+            artifact["contracts"]["silver.parcel_boundary"].pop("load")
             path.write_text(json.dumps(artifact), encoding="utf-8")
             with patch.dict(os.environ, {CONTRACTS_PATH_ENV: str(path)}):
                 with self.assertRaisesRegex(ValueError, "does not declare"):
-                    load_unit("silver.parcel_boundaries")
+                    load_unit("silver.parcel_boundary")
 
 
 class WriteDistributionTest(unittest.TestCase):
@@ -1015,7 +1015,7 @@ class WriteDistributionTest(unittest.TestCase):
             platform_contracts.apply_write_order(MagicMock(), "t", self.ranged())
 
     def test_a_partition_field_the_live_spec_lacks_is_added_before_the_order(self) -> None:
-        """silver.parcel_boundaries held two editions in one unpartitioned spec (root ADR-0316)."""
+        """silver.parcel_boundary held two editions in one unpartitioned spec (root ADR-0316)."""
         from unittest.mock import MagicMock
 
         import platform_contracts

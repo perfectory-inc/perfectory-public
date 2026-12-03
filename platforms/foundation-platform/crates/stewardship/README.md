@@ -42,7 +42,7 @@ last_reviewed: 2026-10-16
 3. `foundation-outbox-publisher record-lineage-steward-folds` — 요약을 읽어 접힘을 기록한다.
 
 법정동 짝(ADR-0263)은 `export-legal-dong-steward-decisions` 가 서 있는 승인을 내보내고, 짝 맞추기
-(`legal_dong_code_change_pairs.py --steward-decision-export`)가 다시 검사해 `reference.legal_dong_code_change` 에
+(`legal_dong_code_change_pairs.py --steward-decision-export`)가 다시 검사해 `silver.legal_dong_code_change` 에
 쌓은 뒤, 같은 `record-lineage-steward-folds` 로 접힘을 기록한다. 목록은 짝 맞추기의 `--review-handoff-output` 을
 `load-lineage-review-items` 가 적재한다(`scripts/ops/legal-dong-code-load.sh`).
 

@@ -4,7 +4,7 @@
 //! earlier set of columns its Iceberg metadata records, the shapes its data files were written
 //! under. For each table the scan reads, a Parquet file of each shape is written here with
 //! synthetic values (the reserved `99999` region, never a real PNU) and read with the table's
-//! current contract. On 2026-10-15 a file of `reference.legal_dong_code_snapshot`'s first shape (6
+//! current contract. On 2026-10-15 a file of `silver.legal_dong_code`'s first shape (6
 //! of its 12 columns) stopped every VWorld land Silver refresh; no test had a file of that shape.
 
 use std::{collections::BTreeMap, sync::Arc};
@@ -21,6 +21,16 @@ use serde::Deserialize;
 
 /// Read when the test runs, not compiled in: the ledger is data, refreshed without a code change.
 const LEDGER: &str = "../../../infra/lakehouse/contracts/lakehouse-production-shape.json";
+
+/// The 법정동 code table under its name on Basin, whose capture the ledger is: the root switch gave it
+/// its final name on the Lakekeeper catalog (root ADR-0635), and the frozen Basin copy still holds the
+/// files of its first shape, which T17's compare reads with the new contract. Removed when Basin goes
+/// (root ADR-0626 N-last).
+/// names-are-declared-once: Basin's name of the frozen table the production shape ledger records.
+const LEGAL_DONG_ON_BASIN: (&str, &str) = (
+    "silver.legal_dong_code",
+    "reference.legal_dong_code_snapshot",
+);
 
 /// The column types this scan decodes (`iceberg_scan::decode_value`). A table with a column of any
 /// other type is not one the scan reads.
@@ -135,7 +145,14 @@ fn scanned_tables() -> anyhow::Result<Vec<(&'static LakehouseTableContract, Tabl
     Ok(industrial_complex_lakehouse_contracts()
         .iter()
         .filter(|contract| contract.columns.iter().all(|c| scan_reads(c.logical_type)))
-        .filter_map(|contract| Some((contract, ledger.tables.remove(contract.table_name)?)))
+        .filter_map(|contract| {
+            let recorded = if contract.table_name == LEGAL_DONG_ON_BASIN.0 {
+                LEGAL_DONG_ON_BASIN.1
+            } else {
+                contract.table_name
+            };
+            Some((contract, ledger.tables.remove(recorded)?))
+        })
         .collect())
 }
 
@@ -145,7 +162,7 @@ fn every_shape_of_every_production_table_the_scan_reads_is_read() -> anyhow::Res
     assert!(
         tables
             .iter()
-            .any(|(contract, _)| contract.table_name == "reference.legal_dong_code_snapshot"),
+            .any(|(contract, _)| contract.table_name == "silver.legal_dong_code"),
         "the scan's tables include the one that failed on 2026-10-15"
     );
     let mut refusals = Vec::new();
@@ -163,7 +180,7 @@ fn the_legal_dong_snapshot_holds_files_of_its_first_six_column_shape() -> anyhow
     let tables = scanned_tables()?;
     let (_, shape) = tables
         .iter()
-        .find(|(contract, _)| contract.table_name == "reference.legal_dong_code_snapshot")
+        .find(|(contract, _)| contract.table_name == "silver.legal_dong_code")
         .ok_or_else(|| anyhow::anyhow!("no legal-dong snapshot shape"))?;
     assert!(shape.earlier.iter().any(|columns| columns.len() == 6));
     Ok(())
@@ -175,7 +192,7 @@ fn a_shape_with_a_column_the_contract_does_not_name_is_reported() -> anyhow::Res
     let tables = scanned_tables()?;
     let (contract, shape) = tables
         .iter()
-        .find(|(contract, _)| contract.table_name == "reference.legal_dong_code_snapshot")
+        .find(|(contract, _)| contract.table_name == "silver.legal_dong_code")
         .ok_or_else(|| anyhow::anyhow!("no legal-dong snapshot shape"))?;
     let mut dropped = TableShape {
         fields: shape.fields.clone(),

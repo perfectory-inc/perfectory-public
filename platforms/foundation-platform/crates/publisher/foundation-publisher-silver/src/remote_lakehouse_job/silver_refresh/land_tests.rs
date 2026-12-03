@@ -87,7 +87,7 @@ fn converts_price(name: &str) -> bool {
     name.starts_with("AL_D151_") && name.ends_with(".csv")
 }
 
-/// One row of `reference.legal_dong_code_snapshot`, as the scan decodes it.
+/// One row of `silver.legal_dong_code`, as the scan decodes it.
 fn code_row(
     snapshot: &str,
     sido: &str,
@@ -290,7 +290,7 @@ fn after_a_merger_the_fewer_sido_are_a_release_and_the_old_ones_are_not() -> any
     Ok(())
 }
 
-/// A 시도-level row of `reference.legal_dong_code_change`, as the scan decodes it.
+/// A 시도-level row of `silver.legal_dong_code_change`, as the scan decodes it.
 fn pair_row(
     kind: &str,
     old: &str,
@@ -618,7 +618,7 @@ fn every_land_rule_reads_what_its_export_converts_and_nothing_beside_it() -> any
             assert!(completeness.get("count").is_none(), "{}", lane.id());
             assert_eq!(
                 completeness["regions_from"],
-                "reference.legal_dong_code_snapshot",
+                "silver.legal_dong_code",
                 "{}",
                 lane.id()
             );
@@ -1058,10 +1058,7 @@ async fn the_sido_list_s_tables_are_on_every_land_lane_s_list() -> anyhow::Resul
     .await?;
     assert_eq!(
         asked,
-        [
-            "reference.legal_dong_code_snapshot",
-            "reference.legal_dong_code_change"
-        ]
+        ["silver.legal_dong_code", "silver.legal_dong_code_change"]
     );
     Ok(())
 }

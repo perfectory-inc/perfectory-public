@@ -403,7 +403,7 @@ impl Fixture {
                 (id, source_snapshot_id, source_table, source_record_id, source_file_asset_id,
                  srid, status, loaded_row_count, rejected_row_count, quality_report,
                  publication_scope, publication_limits, started_at)
-             VALUES ($1, $2, 'silver.parcel_boundaries', $3, $4, 5179, 'planned', 0, 0,
+             VALUES ($1, $2, 'silver.parcel_boundary', $3, $4, 5179, 'planned', 0, 0,
                      $5, '{"kind":"national","complete":true}'::jsonb,
                      '{"object_limit":null,"row_limit":null,"shard_limit":null}'::jsonb,
                      now())"#,
@@ -435,7 +435,7 @@ impl Fixture {
                     (pnu, rebuild_run_id, source_snapshot_id, source_table,
                      source_record_id, source_file_asset_id, source_object_key,
                      source_row_id, geometry_checksum_sha256, properties, geom)
-                 VALUES ($1, $2, $3, 'silver.parcel_boundaries', $4, $5, $6, $1, $7,
+                 VALUES ($1, $2, $3, 'silver.parcel_boundary', $4, $5, $6, $1, $7,
                          jsonb_build_object('boundary_id', $1),
                          public.st_multi(public.st_transform(
                              public.st_setsrid(public.st_geomfromtext($8), 4326), 5179)))",
@@ -511,7 +511,7 @@ impl Fixture {
                  source_file_asset_id, execution_evidence_schema_version,
                  execution_evidence_object_key, execution_evidence_sha256,
                  source_row_count, projection_content_sha256, quality_schema_version)
-             VALUES ($1, $2, 'succeeded', $3, $4, 'silver.parcel_boundaries', $5, $6, $7,
+             VALUES ($1, $2, 'succeeded', $3, $4, 'silver.parcel_boundary', $5, $6, $7,
                      $8, $9, $10, $11, $12, $13)",
         )
         .bind(evidence_id)

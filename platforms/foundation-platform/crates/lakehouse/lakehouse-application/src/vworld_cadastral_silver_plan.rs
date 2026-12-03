@@ -31,7 +31,7 @@ pub struct VWorldCadastralSilverParcelBoundaryRowsInput<'a> {
     pub ingested_at_utc: DateTime<Utc>,
 }
 
-/// Silver `silver.parcel_boundaries` row prepared from one `VWorld` cadastral feature.
+/// Silver `silver.parcel_boundary` row prepared from one `VWorld` cadastral feature.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VWorldCadastralSilverParcelBoundaryRow {
     /// Stable parcel-boundary identity.
@@ -70,7 +70,7 @@ pub struct VWorldCadastralSilverParcelBoundaryRow {
     pub ingested_at_utc: DateTime<Utc>,
 }
 
-/// Writer-neutral JSONL handoff for `silver.parcel_boundaries`.
+/// Writer-neutral JSONL handoff for `silver.parcel_boundary`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VWorldCadastralSilverParcelBoundaryHandoff {
     /// Static lakehouse contract table name.

@@ -213,10 +213,10 @@ async fn the_crosswalk_s_tables_are_on_every_hub_export_s_list() -> anyhow::Resu
 #[tokio::test]
 async fn a_read_the_list_does_not_name_fails_before_the_catalog_is_asked() -> anyhow::Result<()> {
     let recording = Arc::new(Recording::default());
-    let catalog = catalog_holding(&["reference.legal_dong_code_change".to_owned()], &recording)?;
+    let catalog = catalog_holding(&["silver.legal_dong_code_change".to_owned()], &recording)?;
     let refused = crate::place_identity_stage::PlacePins::pin(&catalog, String::new()).await;
     assert!(refused.is_err_and(|error| format!("{error:#}")
-        .contains("reference.legal_dong_code_snapshot is not a table this run's job names")));
-    assert_eq!(recording.loaded(), ["reference.legal_dong_code_change"]);
+        .contains("silver.legal_dong_code is not a table this run's job names")));
+    assert_eq!(recording.loaded(), ["silver.legal_dong_code_change"]);
     Ok(())
 }

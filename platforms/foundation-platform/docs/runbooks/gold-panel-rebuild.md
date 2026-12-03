@@ -102,7 +102,7 @@ Airflow 는 풀 3슬롯을 풀어 다음 작업을 시작하고 호스트 예산
 | 로그 | 뜻 | 할 일 |
 | --- | --- | --- |
 | `fewer than the N the previous snapshot allows` | 행 손실이 허용치를 넘음, 커밋 없음 | 입력 중 어느 것이 지역·행을 잃었는지 run 폴더의 요약과 Silver 스냅숏을 본다. 진짜 감소면 감독 아래 생산자를 손으로 `--expected-count` 와 함께 돌린다(아래 5) |
-| `section coverage fell by more than` | 섹션이 시도 하나(또는 표 전체)의 덮임을 잃음, 커밋 없음 | 메시지가 섹션·시도·비율을 적는다. 그 섹션의 Silver 입력이 그 지역을 잃었는지, 코드 개편이 `reference.legal_dong_code_change` 에 기록됐는지 본다. 기록 안 된 개편이면 짝을 먼저 기록한다 — 한도를 풀지 않는다 |
+| `section coverage fell by more than` | 섹션이 시도 하나(또는 표 전체)의 덮임을 잃음, 커밋 없음 | 메시지가 섹션·시도·비율을 적는다. 그 섹션의 Silver 입력이 그 지역을 잃었는지, 코드 개편이 `silver.legal_dong_code_change` 에 기록됐는지 본다. 기록 안 된 개편이면 짝을 먼저 기록한다 — 한도를 풀지 않는다 |
 | `Gold quality gates failed` · `duplicate` | 생산자 품질 검사 거부, 커밋 없음 | 생산자 문서의 거부 사유대로. 필지 중복은 [parcel-by-pnu-serving-bake.md](./parcel-by-pnu-serving-bake.md) 1절 |
 | `required Silver inputs do not exist` · `no longer exist` | 입력 표가 없음 | 계획이 거부. 표를 되살리거나 생산자 입력을 바꾸는 결정이 먼저 |
 | `records no source pins` | 켜진 작업이 판 기록 없는 Gold 를 만남 | 감독 아래 `gold-panel-rebuild.sh <표> --unconditional "<이유>"` 한 번(4절 3단계와 같음) |

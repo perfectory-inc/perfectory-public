@@ -139,7 +139,7 @@ fn valid_parcel_boundary_summary_value() -> Value {
     json!({
         "schema_version": "foundation-platform.spark_run_summary.v1",
         "job_name": "vworld_parcel_boundaries_handoff_to_silver",
-        "contract": "silver.parcel_boundaries",
+        "contract": "silver.parcel_boundary",
         "created_at_utc": "2026-05-18T05:27:05Z",
         "input": {
             "kind": "silver_handoff_jsonl",
@@ -346,7 +346,7 @@ fn spark_run_summary_accepts_silver_handoff_input_for_parcel_boundaries() -> Tes
 
     summary.validate_for_contract(&SILVER_PARCEL_BOUNDARIES)?;
 
-    assert_eq!(summary.contract, "silver.parcel_boundaries");
+    assert_eq!(summary.contract, "silver.parcel_boundary");
     assert_eq!(summary.input.kind, "silver_handoff_jsonl");
     Ok(())
 }

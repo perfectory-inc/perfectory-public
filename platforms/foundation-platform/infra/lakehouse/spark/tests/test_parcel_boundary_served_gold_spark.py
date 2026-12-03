@@ -159,7 +159,7 @@ class ParcelServedGoldIcebergTest(unittest.TestCase):
         cls.workspace = tempfile.TemporaryDirectory(prefix="parcel-served-iceberg-")
         cls.spark = session("parcel-served-gold-iceberg", cls.workspace.name)
         silver = common.ensure_table(
-            cls.spark, "`proof`.`silver`.`parcel_boundaries`", "proof", "silver", job.SILVER_CONTRACT
+            cls.spark, "`proof`.`silver`.`parcel_boundary`", "proof", "silver", job.SILVER_CONTRACT
         )
         columns = [c["name"] for c in job.SILVER_CONTRACT["columns"]]
         values = []

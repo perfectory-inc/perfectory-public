@@ -23,7 +23,7 @@ const number = z.number().nullish();
 const ParcelDocumentSchema = z.object({
   schema_version: z.string(),
   pnu: z.string(),
-  // The legal dong the PNU's first ten digits name, from `reference.legal_dong_code_snapshot`.
+  // The legal dong the PNU's first ten digits name, from `silver.legal_dong_code`.
   legal_dong: z.object({ name: z.string(), lowest_name: text }).nullish(),
   zonings: z
     .array(

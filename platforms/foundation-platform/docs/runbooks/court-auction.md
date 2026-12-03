@@ -16,7 +16,7 @@ last_reviewed: 2026-11-12
 | 작업 | 단위 | 하는 일 |
 |---|---|---|
 | `court_auction_collect` (작업 등록부 일정, default_pool) | `foundation-court-auction-collect.service` → `scripts/ops/court-auction-collect.sh` | `collect-courtauction-go-kr`: 물건 검색 네 조합 → 매각결과 검색 두 조합. 조합마다 첫 쪽으로 쪽 수를 알고, 나머지 쪽은 계약 `collection.pace` 의 폭만큼 동시에. 검색 하나에 gzip JSON Lines Bronze 객체 하나 |
-| `court_auction_silver` (default_pool, 발행기 DuckDB) | `foundation-court-auction-silver-load.service` → `scripts/ops/court-auction-silver-load.sh` | `plan-silver-load-objects` 가 R2 만 보고 검색마다 표의 커밋 요약이 아직 기록하지 않은 객체를 받고(계약 `silver_load`), `load-courtauction-go-kr-silver`(루트 ADR-0559): 하나뿐인 해석기로 PNU, `silver.court_auction_item`·`silver.court_auction_sale_result` 에 바뀐 행만, 끝에 두 표의 법정동 변경 따라가기(옮겨진 행만). 물건상세 객체는 사진, 문서 여섯 표(사건·매각물건명세서 요약·기일내역·목록내역·제시외건물·감정요항표, 루트 ADR-0540)의 바뀐 것, 읽은 기록 순으로 커밋한다. 계획은 읽은 기록 표와 마지막 문서 표 둘 다 기준이라, 새 문서 표는 창 안의 물건상세 객체로 처음 채워진다. 공통코드 객체(목록을 끝까지 읽은 실행마다 한 요청, 계약 `common_codes`)는 이름이 바뀐 코드를 `silver.court_auction_code` 에 쌓는다(루트 ADR-0540 §5). 사건상세·현황조사·감정평가 객체는 문서 표(사건·관련사건·목록별 종국결과·당사자 구분, 현황조사 회차와 목록, 감정평가 회차)의 바뀐 것, 그다음 읽은 기록(`silver.court_auction_case_document_read`) 순으로 커밋하고, 계획은 문서마다 읽은 기록 표 기준이다 |
+| `court_auction_silver` (default_pool, 발행기 DuckDB) | `foundation-court-auction-silver-load.service` → `scripts/ops/court-auction-silver-load.sh` | `plan-silver-load-objects` 가 R2 만 보고 검색마다 표의 커밋 요약이 아직 기록하지 않은 객체를 받고(계약 `silver_load`), `load-courtauction-go-kr-silver`(루트 ADR-0559): 하나뿐인 해석기로 PNU, `silver.court_auction_item`·`silver.court_auction_sale_result` 에 바뀐 행만, 끝에 두 표의 법정동 변경 따라가기(옮겨진 행만). 물건상세 객체는 사진, 문서 여섯 표(사건·매각물건명세서 요약·기일내역·목록내역·제시외건물·감정요항표, 루트 ADR-0540)의 바뀐 것, 읽은 기록 순으로 커밋한다. 계획은 읽은 기록 표와 마지막 문서 표 둘 다 기준이라, 새 문서 표는 창 안의 물건상세 객체로 처음 채워진다. 공통코드 객체(목록을 끝까지 읽은 실행마다 한 요청, 계약 `common_codes`)는 이름이 바뀐 코드를 `silver.court_auction_code` 에 쌓는다(루트 ADR-0540 §5). 사건상세·현황조사·감정평가 객체는 문서 표(사건·관련사건·목록별 종국결과·당사자 구분, 현황조사 회차와 목록, 감정평가 회차)의 바뀐 것, 그다음 읽은 기록(`silver.court_auction_case_document_fetch_attempt`) 순으로 커밋하고, 계획은 문서마다 읽은 기록 표 기준이다 |
 
 상태: `/var/lib/foundation-platform/court-auction/`(`journal.log`, 실행마다 `runs/<실행>/run.log`). 다음 실행을 막는 상태 파일은 없다.
 
@@ -91,7 +91,7 @@ last_reviewed: 2026-11-12
 여는 kapanet 뷰어(`ca.kapanet.or.kr/view/…`)에서 받아 공용 저장소(`onbid/media/sha256/<해시>.pdf`)에 한 번 담는다. 상한·동시·예산은
 계약 `appraisal_reports`. 뷰어가 reCAPTCHA 를 요구하면 **풀지 않는다**: 그 파일은 `captcha` 로 기록하고 건너뛰며, 계약의 대기를 두고,
 연속 `captcha_stop_after` 번이면 그 실행은 멈춘다(다음 실행이 다시 묻는다). 실행 줄 `courtauction.go.kr appraisal reports:` 에
-요청·저장·캡차 수가 나온다. 캡차 기록은 `silver.court_auction_appraisal_report_read` 의 `outcome = 'captcha'`.
+요청·저장·캡차 수가 나온다. 캡차 기록은 `silver.court_auction_appraisal_report_fetch_attempt` 의 `outcome = 'captcha'`.
 
 ## 문건·송달 (루트 ADR-0575 §4·§5)
 
@@ -116,14 +116,14 @@ last_reviewed: 2026-11-12
 ## 배당요구종기공고 (루트 ADR-0575 §6)
 
 매각공고 뒤에 같은 실행이 그 단계가 읽은 법원마다 담당계 목록 → 담당계마다 배당요구종기공고 목록(사건마다 개시결정일·공고일·배당요구종기일)
-→ 아직 `silver.court_auction_dividend_object` 에 없는 사건만 물건 목록(주소·용도·등기 고유번호)을 묻는다. 목록은 채권자·채무자·소유자
+→ 아직 `silver.court_auction_dividend_property` 에 없는 사건만 물건 목록(주소·용도·등기 고유번호)을 묻는다. 목록은 채권자·채무자·소유자
 이름을 가리지 않고 주지만 Silver 는 그 칸을 읽지 않는다(Bronze 에만). 실행 줄 `courtauction.go.kr dividend notices:` 에 담당계·목록·사건·
 물건 목록 수가 나온다.
 
 ## 매각물건명세서 PDF (루트 ADR-0575)
 
 물건상세 뒤, 사건 문서 앞에 같은 실행이 그 실행에 읽은 물건 가운데 사이트 화면이 명세서를 여는 것(실물, 기일입찰은 매각기일 7 일 전부터,
-기간입찰은 입찰 시작 7 일 전부터)의 판(문서 ID)을 `silver.court_auction_sale_specification_read` 에 저장·없음으로 적히지 않았을 때만
+기간입찰은 입찰 시작 7 일 전부터)의 판(문서 ID)을 `silver.court_auction_sale_specification_fetch_attempt` 에 저장·없음으로 적히지 않았을 때만
 묻는다. 한 판은 요청 셋이다: 사이트의 열람 기록 단계(법원 쪽 열람 기록이 판마다 한 번 남는다) → 법원 문서뷰어(`ecfs.scourt.go.kr`)
 문서 정보 → PDF. 워터마크는 이름·받는 시각 없이 "개인정보유출주의 제출일시: <작성 시각>" 만 보낸다. PDF 에는 사람 이름이 있으므로
 공용 저장소가 아니라 `courtauction-go-kr/sale-specifications/sha256/<해시>.pdf`(필지 경계가 서빙하지 않는 접두)에 둔다. 상한·동시·예산은
@@ -138,7 +138,7 @@ Silver 칸이 없고, Silver 가 싣는 서술(명세서 요약·비고·감정�
 
 ## 법정동 코드 변경 따라가기
 
-적재가 끝나면 같은 실행이 `reference.legal_dong_code_change` 를 본다(루트 ADR-0329 §3, ADR-0416). 표의 커밋 기록
-`follow:reference.legal_dong_code_change@<스냅숏>@<UTC>` 이후 변경 표가 움직였으면, `views.changed_codes` 가 이름 대는 코드
+적재가 끝나면 같은 실행이 `silver.legal_dong_code_change` 를 본다(루트 ADR-0329 §3, ADR-0416). 표의 커밋 기록
+`follow:silver.legal_dong_code_change@<스냅숏>@<UTC>` 이후 변경 표가 움직였으면, `views.changed_codes` 가 이름 대는 코드
 아래의 현재 행과 PNU 가 없는 행만 다시 잇고, 연결이 바뀐 행만 덧붙인다. 따라가기 기록이 아직 없는 표는 처음 한 번 현재
 행 전부를 다시 잇는다. 요약 줄의 `follow`/`follows` 가 `checked`·`appended` 를 센다.

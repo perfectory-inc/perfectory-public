@@ -2,7 +2,7 @@
 //! (root ADR-0144 §4, ADR-0145).
 //!
 //! A source table, not a derived pair store: the 법정동 code pairing reads its dated links as the
-//! official evidence, and records what it decides in `reference.legal_dong_code_change`. A row whose
+//! official evidence, and records what it decides in `silver.legal_dong_code_change`. A row whose
 //! 대장구분 is 0 and 본번·부번 0000 moves a whole 법정동 (`is_dong_level`). A row with no readable
 //! 토지이동일자 keeps `changed_on` null and names why in `quarantine_reason`; it is never evidence. A row
 //! the file repeats exactly is kept once, at its first line, with `duplicate_count`.

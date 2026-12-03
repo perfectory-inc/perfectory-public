@@ -2,7 +2,7 @@
 //! ADR-0540 §1, §3).
 //!
 //! Which cases is computed each run, never stored (root ADR-0352): the cases of this run's
-//! in-progress list rows against the last read `silver.court_auction_case_document_read` records,
+//! in-progress list rows against the last read `silver.court_auction_case_document_fetch_attempt` records,
 //! never-read first, then what the contract's recrawl rule says is due, soonest sale date first, at
 //! most the contract's per-run limit. A due case is asked every document of the contract's
 //! `case_documents`; a document with rounds (현황조사·감정평가 회차) is asked for its newest round,
@@ -188,7 +188,7 @@ pub(crate) fn frontier(
         .collect()
 }
 
-/// The last read of each case from rows of `silver.court_auction_case_document_read`: its newest
+/// The last read of each case from rows of `silver.court_auction_case_document_fetch_attempt`: its newest
 /// run, any document.
 pub(crate) fn last_reads_of<'a>(
     rows: impl IntoIterator<Item = &'a serde_json::Map<String, JsonValue>>,
@@ -478,7 +478,7 @@ mod tests {
         let documents = &contract.case_documents;
         assert_eq!(
             documents.read_from,
-            "silver.court_auction_case_document_read"
+            "silver.court_auction_case_document_fetch_attempt"
         );
         let roles: Vec<&str> = documents
             .documents

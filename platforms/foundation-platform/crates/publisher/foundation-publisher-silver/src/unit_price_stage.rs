@@ -12,7 +12,7 @@
 //! value is invalid is refused, priced unit or not, as the Spark job refuses them.
 //!
 //! A register row is read under the served code: its PNU is re-keyed through the shared renumbering
-//! (`kind_versions_stage::spool` leaves `renumbering(src, dst)` from `reference.legal_dong_code_change`
+//! (`kind_versions_stage::spool` leaves `renumbering(src, dst)` from `silver.legal_dong_code_change`
 //! and the served parcel edition), as every kind's rows are, so the day the served edition moves to
 //! new 법정동 codes a unit is still placed under the PNU its parcel is served by.
 //!
@@ -53,7 +53,7 @@ use crate::parcel_nearby_stage::Source;
 pub mod batch;
 
 /// The register titles a building is.
-pub const TITLE_SOURCE: &str = "silver.building_register_titles";
+pub const TITLE_SOURCE: &str = "silver.building_register_title";
 /// The register units.
 pub const UNIT_SOURCE: &str = "silver.building_register_units";
 /// The units' reference-date prices, one batch per vintage.

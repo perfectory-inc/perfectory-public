@@ -15,7 +15,7 @@ carries sections:
   exactly those PNUs, compares their count;
 - per 시도 and over the whole table; a 시도 whose served count is below `min_region_pnus` is too small
   for a share to mean anything and is judged only inside the whole;
-- a reorganization the code change table declares (`reference.legal_dong_code_change`, root
+- a reorganization the code change table declares (`silver.legal_dong_code_change`, root
   ADR-0145) is accounted for, not loosened for: 시도 codes a recorded pair joins are compared as one
   region when the pair's two sides are split between the served snapshot and the new build
   (29 and 46 served, 12 built), so moving PNUs to a new code is not a loss and emptying one is.

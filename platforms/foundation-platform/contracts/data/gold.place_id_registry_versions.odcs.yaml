@@ -97,6 +97,6 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "gold.place_id_registry"
-      - "reference.legal_dong_code_change"
       - "silver.administrative_boundaries"
+      - "silver.legal_dong_code_change"
       - "silver.parcel_registry"

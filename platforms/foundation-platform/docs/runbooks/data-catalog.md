@@ -86,7 +86,7 @@ JSON 스키마로 계약을 검증한다(`validation_errors` 가 0 이어야 한
 |---|---|
 | `contract_allowed_values_<칸>` | 값이 있고 `validValues` 에 없는 행이 하나라도 있으면 실패 |
 | `contract_columns_present` | 계약의 칸이 실제 표에 하나라도 없으면 실패 |
-| `contract_region_codes_paired` | `pnu` 칸이 있는 Silver 표에서, 폐지된 법정동 코드인데 변경표(`reference.legal_dong_code_change`)에 짝이 없는 코드 아래의 행이 하나라도 있으면 실패. 결과에 코드(폐지일)와 행 수가 남는다 |
+| `contract_region_codes_paired` | `pnu` 칸이 있는 Silver 표에서, 폐지된 법정동 코드인데 변경표(`silver.legal_dong_code_change`)에 짝이 없는 코드 아래의 행이 하나라도 있으면 실패. 결과에 코드(폐지일)와 행 수가 남는다 |
 
 - 글로 적은 규칙은 돌리지 않고 결과도 적지 않는다.
 - 레이크하우스에 아직 없는 표는 실패가 아니라 "absent" 로 센다(지도의 implemented 는 코드가 있다는 뜻).

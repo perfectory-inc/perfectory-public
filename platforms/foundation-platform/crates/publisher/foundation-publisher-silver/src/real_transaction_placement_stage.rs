@@ -22,15 +22,15 @@ use crate::parcel_nearby_stage::Source;
 /// The 실거래 Silver.
 pub const RT_SOURCE: &str = "silver.real_transaction";
 /// The parcels; the served edition's are the ones a deal is placed on.
-pub const PARCEL_SOURCE: &str = "silver.parcel_boundaries";
+pub const PARCEL_SOURCE: &str = "silver.parcel_boundary";
 /// The code change table the crosswalk is read from.
-pub const CODE_CHANGE_SOURCE: &str = "reference.legal_dong_code_change";
+pub const CODE_CHANGE_SOURCE: &str = "silver.legal_dong_code_change";
 /// The code snapshots an address is looked up in.
-pub const LEGAL_DONG_SOURCE: &str = "reference.legal_dong_code_snapshot";
+pub const LEGAL_DONG_SOURCE: &str = "silver.legal_dong_code";
 /// The land register (지목, 면적, 용도지역).
 pub const LAND_SOURCE: &str = "silver.land_characteristic";
 /// The building register titles.
-pub const TITLE_SOURCE: &str = "silver.building_register_titles";
+pub const TITLE_SOURCE: &str = "silver.building_register_title";
 /// The land owners.
 pub const OWNERSHIP_SOURCE: &str = "silver.land_ownership";
 /// The parcel lineage.
@@ -922,7 +922,7 @@ pub fn pnu_rows_into(
         PARCEL_SOURCE => {
             let predicate = contract_of(PARCEL_SOURCE)?
                 .current_row_predicate
-                .context("silver.parcel_boundaries names its current rows by a predicate")?;
+                .context("silver.parcel_boundary names its current rows by a predicate")?;
             connection.execute_batch(&format!(
                 "CREATE OR REPLACE TABLE {table} AS
                    SELECT DISTINCT pnu FROM {parcels}

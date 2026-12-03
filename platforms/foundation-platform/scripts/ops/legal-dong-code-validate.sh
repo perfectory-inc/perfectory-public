@@ -2,7 +2,7 @@
 # 법정동 코드 짝 맞추기를 운영 데이터로 한 번 돌려 보고 아무것도 쓰지 않는다 (root ADR-0144, ADR-0148).
 #
 # 최신 code.go.kr 스냅숏(latest-legal-dong-snapshot.json), 변경표에 기록된 짝, 폐지마다 그 날짜를 감싸는 필지 판
-# 둘(silver.parcel_boundaries)을 정기 실행과 똑같이 읽고, `--validate-only` 로 판단만 한다. 레이크하우스에는 쓰지
+# 둘(silver.parcel_boundary)을 정기 실행과 똑같이 읽고, `--validate-only` 로 판단만 한다. 레이크하우스에는 쓰지
 # 않는다. 결과는 실행 폴더의 세 파일이다: summary.json(쌓였을 짝 `would_append`, 증거별 개수), steward-review.json,
 # projection.json. 스튜어드 결정 대기 파일은 읽기만 하고 옮기지 않는다.
 #

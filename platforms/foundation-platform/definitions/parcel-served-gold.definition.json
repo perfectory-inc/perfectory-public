@@ -81,7 +81,7 @@
         "measured_run_seconds": null,
         "first_run": {
           "estimate_seconds": 1800,
-          "estimated_from": "computed, not measured: the first shadow build holds every parcel, so it reads the replaced build's edition (39,876,546 parcels of 202609, about 7.5 GB of silver.parcel_boundaries in one partition ordered by PNU) once, 시도 by 시도, and stages about 6 GB of Parquet (the served table's 58 files hold 6,053,964,102 bytes, 2026-11-22). W86's first DuckDB port diffed the same parcels in 4,277 s at 2 threads and 2 GiB; this unit gives DuckDB 3/5 of up to 8 GiB and every core, so about 1,800 s, inside the 60-minute limit with the takeover verdict after it. Later runs do nothing until that table's build moves, and then append the parcels whose content changed."
+          "estimated_from": "computed, not measured: the first shadow build holds every parcel, so it reads the replaced build's edition (39,876,546 parcels of 202609, about 7.5 GB of silver.parcel_boundary in one partition ordered by PNU) once, 시도 by 시도, and stages about 6 GB of Parquet (the served table's 58 files hold 6,053,964,102 bytes, 2026-11-22). W86's first DuckDB port diffed the same parcels in 4,277 s at 2 threads and 2 GiB; this unit gives DuckDB 3/5 of up to 8 GiB and every core, so about 1,800 s, inside the 60-minute limit with the takeover verdict after it. Later runs do nothing until that table's build moves, and then append the parcels whose content changed."
         }
       },
       "pool": "duckdb",

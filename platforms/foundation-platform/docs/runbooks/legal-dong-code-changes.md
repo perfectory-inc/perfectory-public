@@ -12,7 +12,7 @@ last_reviewed: 2026-10-05
 동·나뉜 동은 개편 전후 필지 스냅숏의 지번에서, 지번까지 새로 매겨진 동은 필지 번호 공식 이력에서 온다. code.go.kr 의
 코드변경안내 게시판은 원천이 아니다.
 
-지역 코드 변경의 정본은 `reference.legal_dong_code_change` 하나다(루트 ADR-0145). 허브 대장 내보내기(표제부·전유부·
+지역 코드 변경의 정본은 `silver.legal_dong_code_change` 하나다(루트 ADR-0145). 허브 대장 내보내기(표제부·전유부·
 면적·허브 공통)가 읽는 시군구 대응표 투영, 행정경계 id 의 선행 코드, 필지 계보의 동 짝은 모두 그 표의 view 다
 (`infra/lakehouse/spark/jobs/legal_dong_code_change_views.py`). 손으로 만든 27쌍
 (`infra/lakehouse/contracts/sigungu-crosswalk-baseline.json`)은 시험 자료이고, 첫 실운영이 재현할 때까지만
@@ -26,8 +26,8 @@ last_reviewed: 2026-10-05
 | 적재·짝 맞추기 | `lineage_stewardship` 단위의 첫 단계, `scripts/ops/legal-dong-code-load.sh` |
 | 응답 원본 | Bronze `codegokr__legal_dong_code` |
 | 파서·짝 규칙 | `infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py` (지번 집합은 `parcel_lineage.py` 의 것을 쓴다) |
-| 표 | `reference.legal_dong_code_snapshot`(원본), `reference.legal_dong_code_change`(정본, 유일하게 쓰는 표) |
-| 지번 근거 | `silver.parcel_boundaries` 의 스냅숏 둘(개편 전·후). 필지 계보는 근거가 아니다(계보가 이 표를 읽는다) |
+| 표 | `silver.legal_dong_code`(원본), `silver.legal_dong_code_change`(정본, 유일하게 쓰는 표) |
+| 지번 근거 | `silver.parcel_boundary` 의 스냅숏 둘(개편 전·후). 필지 계보는 근거가 아니다(계보가 이 표를 읽는다) |
 | 필지 번호 공식 이력 | `silver.parcel_number_change_history` (VWorld 필지고유번호변동연혁 MK/30527). 형식·격리·줄어듦 한계는 `infra/lakehouse/contracts/vworld-parcel-number-change-history.contract.json`, 수집은 `parcel_number_change_history` 작업(`scripts/ops/parcel-number-change-collect.sh`), 상태는 `/var/lib/foundation-platform/parcel-number-change/` |
 | 저장하면 안 되는 곳 | `infra/lakehouse/contracts/region-code-holders.json` (폐기된 보관처, 짝 모양; `scripts/guard/region-code-pairs-have-one-home.sh` 가 지킨다) |
 | 내보내기가 읽는 대조 | 선언된 표 `silver.sigungu_crosswalk`(짝짓기 레인이 짝짓기마다 빌드 하나를 쓴다, 루트 ADR-0635). 호스트의 짝짓기가 쓰던 투영 파일은 내보내기가 더는 읽지 않는다 |
@@ -105,7 +105,7 @@ lineage_stewardship (06:50, spark 3자리)
 | 거부 문구 | 뜻 | 할 일 |
 | --- | --- | --- |
 | `silver.sigungu_crosswalk holds no build` | 짝짓기 레인이 아직 한 번도 빌드를 쓰지 않았다 | 짝짓기 레인을 돌린다(입력이 바뀌면 선다) |
-| `… is stale` | 더 새 전체 표가 `reference.legal_dong_code_snapshot` 에 적재됐는데 짝짓기가 아직 그 표로 돌지 않았거나 실패했다 | 짝짓기 레인이 돌게 둔다. 실패했으면 원인을 고치고 다시 돌린다 |
+| `… is stale` | 더 새 전체 표가 `silver.legal_dong_code` 에 적재됐는데 짝짓기가 아직 그 표로 돌지 않았거나 실패했다 | 짝짓기 레인이 돌게 둔다. 실패했으면 원인을 고치고 다시 돌린다 |
 | `holds no full table` | 스냅숏 표가 비었다 | 법정동 스냅숏 적재를 먼저 돌린다 |
 | `has moved past build` | 빌드가 이름한 변경표 스냅숏 뒤에 압축이 아닌 커밋(append)이 있다: 짝짓기가 붙인 뒤 빌드를 쓰지 못했다 | 짝짓기 레인을 다시 돌린다. 압축(정비 레인의 `replace`)만 있으면 거부하지 않는다 |
 | `no longer reaches snapshot` | 변경표의 계보가 빌드가 이름한 스냅숏에 닿지 않는다(그 사이가 만료됐다) | 짝짓기 레인을 다시 돌려 새 빌드를 쓴다 |
@@ -157,7 +157,7 @@ lineage_stewardship (06:50, spark 3자리)
 
 - **2 단계**는 켜져 있다(`legal-dong-code-load.sh` 의 `--jibun-evidence editions`, 루트 ADR-0148). 폐지된 동마다
   원천 계약(`vworld-parcel-source-objects.json`)의 판 중 폐지일 전에 다 뽑힌 마지막 판과 뒤에 다 뽑힌 첫 판을 고르고,
-  `silver.parcel_boundaries` 에서 그 두 판의 PNU 를 읽는다(뒤 판은 폐지된 동이 가졌던 지번만). 개편마다 제 판 쌍을
+  `silver.parcel_boundary` 에서 그 두 판의 PNU 를 읽는다(뒤 판은 폐지된 동이 가졌던 지번만). 개편마다 제 판 쌍을
   쓴다. 후보는 같은 단계의 새 코드 중 옛 코드와 같은 시도(또는 시도 짝이 옮겨 간 시도)에 있고 폐지일이나 그 다음 날
   생긴 것뿐이다: 전국에서 바닥 날짜 뒤에 생긴 아무 코드나 재면, 본번 범위가 넓은 먼 리가 지번을 모두 덮어 진짜
   후계자를 이긴다. 번호가 같아도 같은 땅일 때만 센다: 지목이 같고 면적이 계약의 `pairing.land_match` 안이어야
@@ -203,7 +203,7 @@ lineage_stewardship (06:50, spark 3자리)
 ### 운영 데이터로 미리 보기 (`--validate-only`)
 
 짝 맞추기를 바꾼 릴리스가 `current` 가 된 뒤, 정기 실행이 변경표에 쌓기 전에 같은 판단을 운영 데이터로 한 번 본다.
-최신 스냅숏·기록된 짝·`silver.parcel_boundaries` 의 판 PNU 를 정기 실행과 똑같이 읽고 아무것도 쓰지 않는다.
+최신 스냅숏·기록된 짝·`silver.parcel_boundary` 의 판 PNU 를 정기 실행과 똑같이 읽고 아무것도 쓰지 않는다.
 규칙은 `lineage_stewardship` 과 같은 계산 컨테이너에서 돌므로(Spark 세션은 없다) 그 단위가 돌지 않을 때 돌린다(Airflow 화면에서 확인).
 
 ```bash
@@ -298,7 +298,7 @@ sudo systemd-run --wait --pipe --collect -p User=foundation-platform -p Group=fo
 (`sigungu-crosswalk-baseline.json`)이 다스리는 시도(지금은 12)에서 27쌍과 다르면 내보내기가 거부한다. 차이는
 거부 문구에 짝 단위로 나온다.
 
-1. `reference.legal_dong_code_change` 에서 그 시군구 짝의 `source` 와 `rule_verdict` 를 본다. 데이터가 바꾼 것이면
+1. `silver.legal_dong_code_change` 에서 그 시군구 짝의 `source` 와 `rule_verdict` 를 본다. 데이터가 바꾼 것이면
    기준이 낡은 것이다. 기준의 짝은 원래 파생값이다(ADR-0142 Consequences).
 2. 규칙이 만든 짝이 틀렸으면 스튜어드가 그 옛 코드에 짝을 승인한다(5 절). 다음 실행의 투영이 바뀐다.
 3. 둘 중 어느 쪽인지 정해지기 전에는 내보내기를 돌리지 않는다.
@@ -334,7 +334,7 @@ ADR-0145 §3: 27쌍은 첫 실운영에서 변경표가 그것을 재현하면 �
 
 ## 8. 남은 일
 
-- 지번 근거(2 단계)는 판이 계약과 `silver.parcel_boundaries` 에 있어야 정한다. 2026-10-05: 202609 적재 대기, 경기·충북은 앞선 판(NA/23), 대구는 202610 이후 판이 필요하다.
+- 지번 근거(2 단계)는 판이 계약과 `silver.parcel_boundary` 에 있어야 정한다. 2026-10-05: 202609 적재 대기, 경기·충북은 앞선 판(NA/23), 대구는 202610 이후 판이 필요하다.
 - 필지고유번호변동연혁 수집 작업은 감독 첫 실행 전까지 꺼져 있다(3 절). 제공자 반영이 몇 달 늦으므로 code.go.kr 를
   대신하지 않고 보탠다.
 - 필지 계보(ADR-0113)는 아직 이 표의 필지 행을 `official` 등급 근거로 읽지 않는다. 읽게 할 때는 이 표를 직접 읽고

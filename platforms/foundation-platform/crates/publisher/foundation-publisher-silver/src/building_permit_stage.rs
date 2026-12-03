@@ -55,7 +55,7 @@ pub const PARKING_SOURCE: &str = "silver.building_permit_parking";
 /// The 건축물 정기점검이력 Silver, whose rows carry no PNU.
 pub const INSPECTION_SOURCE: &str = "silver.building_maintenance_regular_inspection_history";
 /// The 표제부 an inspection reaches its parcel through.
-pub const TITLE_SOURCE: &str = "silver.building_register_titles";
+pub const TITLE_SOURCE: &str = "silver.building_register_title";
 /// Records a list holds at most (measured 2026-11-09, vintage 202610: 6,527,521 permits on
 /// 3,742,220 PNUs, at most 11,076 on one, 99% at most 8, 99.9% at most 22).
 pub const RECORD_BOUND: u32 = 50;

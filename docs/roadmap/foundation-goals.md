@@ -158,7 +158,7 @@ G1의 특수한 경우이며 별도로 세는 이유는 판정 방법이 다르�
 
 root ADR-0073·0074·0075 가 정한 `catalog.building`·`catalog.building_unit` 투영과 호 → 건물 연결은
 root [ADR-0194](../adr/0194-retire-the-five-postgres-copies-that-r2-already-holds.md)가 지웠다(세 ADR 모두 그것으로 대체).
-건물 정보는 `silver.building_register_titles` 와 by-PNU 건물 레인이 소유한다. 이 절의 옛 과제(orphan 동 분포, `built_year`
+건물 정보는 `silver.building_register_title` 와 by-PNU 건물 레인이 소유한다. 이 절의 옛 과제(orphan 동 분포, `built_year`
 보강, 수동 방아쇠)는 그 투영과 함께 사라졌고, 방아쇠는 `platforms/foundation-platform/orchestration/jobs.v1.json` 이 소유한다.
 
 ## 순서와 의존

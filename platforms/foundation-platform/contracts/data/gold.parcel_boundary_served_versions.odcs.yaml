@@ -98,4 +98,4 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "gold.parcel_boundary_served"
-      - "silver.parcel_boundaries"
+      - "silver.parcel_boundary"

@@ -58,7 +58,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--stale-iceberg-table", default="map_edit_stale")
     parser.add_argument(
         "--code-list-table",
-        default="reference.legal_dong_code_snapshot",
+        default="silver.legal_dong_code",
         help="namespace.table of the official code list snapshots the matching gate reads (ADR-0113 §7)",
     )
     parser.add_argument(
@@ -204,7 +204,7 @@ def matching_gate(
 ) -> map_matching_gate.GateReport:
     """ADR-0113 §7 for the administrative layer, before the served table is rewritten.
 
-    The official code list is the newest `reference.legal_dong_code_snapshot`; "served before" is
+    The official code list is the newest `silver.legal_dong_code`; "served before" is
     the served table as it stands, minus the places an admin edit deleted on purpose.
     """
 

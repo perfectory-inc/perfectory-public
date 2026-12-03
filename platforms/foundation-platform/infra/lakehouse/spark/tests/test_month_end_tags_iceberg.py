@@ -19,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "jobs"))
 import lakehouse_maintenance as maintenance  # noqa: E402
 
-TABLE = "silver.parcel_boundaries"
+TABLE = "silver.parcel_boundary"
 
 
 @unittest.skipUnless(os.getenv("RUN_ICEBERG_TESTS") == "1", "requires the pinned Iceberg runtime")

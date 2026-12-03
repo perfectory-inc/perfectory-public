@@ -40,8 +40,8 @@ from typing import Any
 
 JOB_NAME = "regulation_zones_silver_to_gold"
 ZONE_SOURCE = "silver.land_use_zone_area"
-PARCEL_SOURCE = "silver.parcel_boundaries"
-CODE_CHANGE_SOURCE = "reference.legal_dong_code_change"
+PARCEL_SOURCE = "silver.parcel_boundary"
+CODE_CHANGE_SOURCE = "silver.legal_dong_code_change"
 SECTION = "regulation_zones"
 # The Silver key: an area split at a 시군구 boundary ships as two polygons sharing its number
 # (ADR-0362 revision 2026-11-05), so the 시군구 is part of a zone's identity.
@@ -94,7 +94,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--iceberg-catalog-name", default=os.getenv("FOUNDATION_PLATFORM_SPARK_ICEBERG_CATALOG_NAME", "r2"))
     parser.add_argument("--source-iceberg-namespace", default="silver")
     parser.add_argument("--target-iceberg-namespace", default="gold")
-    parser.add_argument("--iceberg-snapshot-id", required=True, help="The silver.parcel_boundaries snapshot this build reads.")
+    parser.add_argument("--iceberg-snapshot-id", required=True, help="The silver.parcel_boundary snapshot this build reads.")
     parser.add_argument("--source-snapshots-path", required=True, help="JSON pinning every input table.")
     parser.add_argument("--published-at-utc")
     parser.add_argument("--allow-non-smoke-overwrite", action="store_true")

@@ -630,7 +630,7 @@ def current_rows_of_versioned(frame: Any, table_name: str) -> Any:
 
     For readers that pick rows by their own filter (a snapshot id, a history window): a versioned
     table must still give them one row per key (root ADR-0275), while the predicate of an unversioned
-    table is not theirs to apply (``silver.parcel_boundaries`` closes the rows of an earlier edition
+    table is not theirs to apply (``silver.parcel_boundary`` closes the rows of an earlier edition
     that the lineage reads on purpose).
     """
 
@@ -801,7 +801,7 @@ def apply_write_order(spark: Any, table: str, contract: dict[str, Any]) -> bool:
     Called after ``CREATE TABLE IF NOT EXISTS`` by the writers of a range-distributed table and
     by the deploy's lakehouse migration, so the order is the contract's whichever reaches the
     table first. A contract partition field the live spec lacks is added (``ADD PARTITION FIELD``,
-    root ADR-0316: silver.parcel_boundaries held two editions in one unpartitioned spec, so every
+    root ADR-0316: silver.parcel_boundary held two editions in one unpartitioned spec, so every
     reader of one edition opened every file). ``WRITE ORDERED BY`` sets the table sort order and
     ``write.distribution-mode`` to ``range`` in one metadata commit, and
     ``write.merge.distribution-mode`` is set to ``range`` so the incremental rebuild's MERGE keeps

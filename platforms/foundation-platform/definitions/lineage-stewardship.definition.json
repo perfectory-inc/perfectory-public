@@ -9,9 +9,9 @@
       "scope": "skip-if-unchanged",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "Parcel lineage stewardship cycle: fold steward decisions, then build the review queue (root ADR-0115) as gold.lineage_review_queue_versions with the publisher's DuckDB (build-lineage-review-queue-versions at its inputs' heads: only the items that changed are appended) and load the steward database from the handoff it writes, one per unit, from the table's current rows, when the queue changed or the database never took it (root ADR-0564 §6-9, the queue's takeover; the Spark jobs lineage_review_queue_to_gold and place_reference_queue_to_gold are gone). First it loads any pending 필지고유번호변동연혁 handoff into silver.parcel_number_change_history (root ADR-0144 §4), then loads and pairs any pending legal-dong code handoff (root ADR-0143), reading the official links of the pairing window once that table holds rows: the snapshot into reference.legal_dong_code_snapshot, the changes into reference.legal_dong_code_change (the one record of region code changes, root ADR-0145), and the crosswalk projection the hub exports read, a view of that table; a failure there fails the run before lineage starts. Then it derives silver.parcel_lineage (root ADR-0113 §1): for each consecutive pair of the parcel editions the source contract holds, once per sido group (parcel_lineage_scheduled.py), skipping groups already held and starting none after FOUNDATION_LINEAGE_DERIVE_DEADLINE_MINUTES (60), so a backlog spreads over the next runs.",
+      "description": "Parcel lineage stewardship cycle: fold steward decisions, then build the review queue (root ADR-0115) as gold.lineage_review_queue_versions with the publisher's DuckDB (build-lineage-review-queue-versions at its inputs' heads: only the items that changed are appended) and load the steward database from the handoff it writes, one per unit, from the table's current rows, when the queue changed or the database never took it (root ADR-0564 §6-9, the queue's takeover; the Spark jobs lineage_review_queue_to_gold and place_reference_queue_to_gold are gone). First it loads any pending 필지고유번호변동연혁 handoff into silver.parcel_number_change_history (root ADR-0144 §4), then loads and pairs any pending legal-dong code handoff (root ADR-0143), reading the official links of the pairing window once that table holds rows: the snapshot into silver.legal_dong_code, the changes into silver.legal_dong_code_change (the one record of region code changes, root ADR-0145), and the crosswalk projection the hub exports read, a view of that table; a failure there fails the run before lineage starts. Then it derives silver.parcel_lineage (root ADR-0113 §1): for each consecutive pair of the parcel editions the source contract holds, once per sido group (parcel_lineage_scheduled.py), skipping groups already held and starting none after FOUNDATION_LINEAGE_DERIVE_DEADLINE_MINUTES (60), so a backlog spreads over the next runs.",
       "systemd_service": "foundation-lineage-stewardship.service",
-      "systemd_timer": "foundation-lineage-stewardship.timer",
+      "systemd_timer": null,
       "state_paths": [
         "/var/lib/foundation-platform/lineage-stewardship",
         "/var/lib/foundation-platform/legal-dong-code",
@@ -42,39 +42,19 @@
       },
       "pool": "spark",
       "pipeline_graph_edges": [
-        "source-code-go-kr-to-reference-legal-dong-code-snapshot",
         "reference-legal-dong-code-snapshot-to-reference-legal-dong-code-change",
         "silver-parcel-boundaries-to-reference-legal-dong-code-change",
-        "source-vworld-dataset-to-silver-parcel-number-change-history",
         "silver-parcel-number-change-history-to-reference-legal-dong-code-change",
-        "silver-parcel-boundaries-to-silver-parcel-lineage",
-        "reference-legal-dong-code-change-to-silver-parcel-lineage",
-        "silver-land-transfer-history-to-silver-parcel-lineage",
-        "silver-parcel-number-change-history-to-silver-parcel-lineage",
-        "serving-lineage-stewardship-to-silver-parcel-lineage",
-        "reference-legal-dong-code-change-to-silver-sigungu-crosswalk",
-        "silver-parcel-lineage-to-gold-lineage-review-queue-versions",
-        "gold-lineage-review-queue-versions-to-serving-lineage-stewardship",
-        "silver-airport-to-gold-lineage-review-queue-versions",
-        "silver-commercial-district-to-gold-lineage-review-queue-versions",
-        "silver-court-auction-item-to-gold-lineage-review-queue-versions",
-        "silver-court-auction-sale-result-to-gold-lineage-review-queue-versions",
-        "silver-port-to-gold-lineage-review-queue-versions",
-        "silver-railway-station-to-gold-lineage-review-queue-versions",
-        "silver-real-transaction-to-gold-lineage-review-queue-versions",
-        "silver-registered-factory-to-gold-lineage-review-queue-versions",
-        "silver-school-location-to-gold-lineage-review-queue-versions",
-        "silver-subway-station-to-gold-lineage-review-queue-versions",
-        "silver-university-to-gold-lineage-review-queue-versions",
-        "silver-onbid-real-estate-item-to-gold-lineage-review-queue-versions"
+        "reference-legal-dong-code-change-to-silver-sigungu-crosswalk"
       ],
-      "enabled": true,
-      "enabled_since": "2026-10-01T10:33:44Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "An operation, not a data producer: `unchanged` is its normal outcome. That it keeps finishing is the done bound."
-      }
+      },
+      "disabled_reason": "On AWS since the root switch (root ADR-0635, ADR-0624 A1, ADR-0616 §7 handoff, W121): its tables live in the Lakekeeper catalog, whose endpoint only the platform's VPC reaches, so the job runs only as its AWS lane (config/aws-platform.contract.json collect.lanes, same id) and the generator refuses it here while it touches them (scripts/catalog/declared_definitions.py lakekeeper_declaration). Back to the host is the same switch reversed: the tables' catalog marker goes, and this job is turned on."
     }
   ],
   "assets": [
@@ -99,7 +79,7 @@
     },
     {
       "id": "reference-legal-dong-code-snapshot",
-      "type": "reference_table",
+      "type": "silver_table",
       "title": "법정동코드 스냅숏",
       "description": "행정표준코드 법정동코드 전체자료(코드·이름·존재/폐지)를 받은 날마다 쌓는다. 날짜·후속코드가 없는 원천이라 개편은 두 스냅숏의 비교로만 보인다(루트 ADR-0113).",
       "status": "implemented",
@@ -107,13 +87,14 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ],
-      "table_name": "reference.legal_dong_code_snapshot",
+      "table_name": "silver.legal_dong_code",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "reference.legal_dong_code_snapshot"
+          "value": "silver.legal_dong_code"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-parcel-number-change-history",
@@ -132,11 +113,12 @@
           "kind": "lakehouse_contract",
           "value": "silver.parcel_number_change_history"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "reference-legal-dong-code-change",
-      "type": "reference_table",
+      "type": "silver_table",
       "title": "법정동 코드 변경 원장",
       "description": "지역 코드(시도·시군구·읍면동·리) 변경의 유일한 정본이다(루트 ADR-0145). 옛 코드 → 새 코드 짝을 근거(날짜·이름 규칙, 필지 번호 공식 이력, 지번 겹침, 스튜어드)와 함께 쌓는다(ADR-0143, ADR-0144). 허브 내보내기의 시군구 대응표·행정경계 id 의 선행 코드·필지 계보의 동 짝은 모두 이 표의 view 다. 어느 근거로도 정해지지 않은 코드는 스튜어드 목록이나 판단 대기로 남는다.",
       "status": "implemented",
@@ -145,13 +127,14 @@
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py",
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
       ],
-      "table_name": "reference.legal_dong_code_change",
+      "table_name": "silver.legal_dong_code_change",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "reference.legal_dong_code_change"
+          "value": "silver.legal_dong_code_change"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-sigungu-crosswalk",
@@ -171,7 +154,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.sigungu_crosswalk"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-parcel-lineage",
@@ -189,7 +173,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.parcel_lineage"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "gold-lineage-review-queue",
@@ -228,7 +213,8 @@
           "kind": "lakehouse_contract",
           "value": "gold.lineage_review_queue_versions"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
@@ -549,5 +535,37 @@
         "service": "spark"
       }
     ]
-  }
+  },
+  "aws_jobs": [
+    {
+      "id": "lineage_derive",
+      "dagster_group": "silver",
+      "description": "The parcel lineage on AWS (root ADR-0635, coordinator 2026-12-03): the publisher's run-lineage-stewardship with STEPS=lineage derives silver.parcel_lineage per sido group within its deadline, folds the steward decisions into it, and builds gold.lineage_review_queue_versions, loading the steward database when the queue took a commit. Split from lineage_stewardship because the derive reads silver.land_transfer_history and the queue silver.real_transaction, tables of later switches: one lane reads one catalog. Paused until those switches.",
+      "pipeline_graph_edges": [
+        "silver-parcel-boundaries-to-silver-parcel-lineage",
+        "reference-legal-dong-code-change-to-silver-parcel-lineage",
+        "silver-land-transfer-history-to-silver-parcel-lineage",
+        "silver-parcel-number-change-history-to-silver-parcel-lineage",
+        "serving-lineage-stewardship-to-silver-parcel-lineage",
+        "silver-parcel-lineage-to-gold-lineage-review-queue-versions",
+        "gold-lineage-review-queue-versions-to-serving-lineage-stewardship",
+        "silver-airport-to-gold-lineage-review-queue-versions",
+        "silver-commercial-district-to-gold-lineage-review-queue-versions",
+        "silver-court-auction-item-to-gold-lineage-review-queue-versions",
+        "silver-court-auction-sale-result-to-gold-lineage-review-queue-versions",
+        "silver-port-to-gold-lineage-review-queue-versions",
+        "silver-railway-station-to-gold-lineage-review-queue-versions",
+        "silver-real-transaction-to-gold-lineage-review-queue-versions",
+        "silver-registered-factory-to-gold-lineage-review-queue-versions",
+        "silver-school-location-to-gold-lineage-review-queue-versions",
+        "silver-subway-station-to-gold-lineage-review-queue-versions",
+        "silver-university-to-gold-lineage-review-queue-versions",
+        "silver-onbid-real-estate-item-to-gold-lineage-review-queue-versions"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "An operation, not a data producer: `unchanged` is its normal outcome. That it keeps finishing is the done bound."
+      }
+    }
+  ]
 }

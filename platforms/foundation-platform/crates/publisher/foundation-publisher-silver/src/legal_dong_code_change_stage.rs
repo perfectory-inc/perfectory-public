@@ -1,4 +1,4 @@
-//! The views of `reference.legal_dong_code_change` a `DuckDB` stage reads (root ADR-0145, ADR-0329).
+//! The views of `silver.legal_dong_code_change` a `DuckDB` stage reads (root ADR-0145, ADR-0329).
 //!
 //! The SQL twins of `legal_dong_code_change_views.py`: every stage that reads the code change
 //! table runs these texts, so the rule of which pairs are in force and which codes a renumbering

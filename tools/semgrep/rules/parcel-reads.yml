@@ -3,7 +3,7 @@
 # `platform_contracts.current_row_predicate(contract)` (root ADR-0291 §5, ADR-0379).
 #
 # Prevents (served edition): on 2026-10-21 the 공매 kind producer built its parcel universe from
-# `current_rows` of the whole `silver.parcel_boundaries`. Every cadastral edition's rows are current,
+# `current_rows` of the whole `silver.parcel_boundary`. Every cadastral edition's rows are current,
 # so it attached 632 sales to parcels editions 202609/202610 hold and the served 202606 map does
 # not, and the by-PNU serving gate refused the release. `address_pnu.lakehouse_inputs` and the
 # real-transaction load had the same read.
@@ -15,7 +15,7 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      $FN over parcel_boundaries takes every cadastral edition's current rows. Read the served
+      $FN over silver.parcel_boundary takes every cadastral edition's current rows. Read the served
       parcels through vworld_parcel_editions.served_rows — root ADR-0291 §5.
     paths:
       include:
@@ -27,10 +27,10 @@ rules:
     # through a local name built from an f-string, as the three incident readers did.
     mode: taint
     pattern-sources:
-      - pattern: '"=~/parcel_boundaries/"'
+      - pattern: '"=~/parcel_boundary($|[^_])/"'
       - patterns:
           - pattern: f"..."
-          - pattern-regex: parcel_boundaries
+          - pattern-regex: parcel_boundary($|[^_])
     # The served reader filters to the served edition first; what comes out of it is clean.
     pattern-sanitizers:
       - pattern-either:

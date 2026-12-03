@@ -160,9 +160,14 @@ impl Lane {
             })
     }
 
-    /// The Silver table this lane writes, the one its contract must name.
+    /// The Silver table this lane writes, the one its contract must name: `silver.<id>`, but the
+    /// titles lane's table took its singular final name in the root switch (root ADR-0635,
+    /// ADR-0626 §5) while the lane, its unit and its job keep their id.
     pub(in crate::remote_lakehouse_job) fn table(self) -> String {
-        format!("silver.{}", self.id().replace('-', "_"))
+        match self {
+            Self::Titles => "silver.building_register_title".to_owned(),
+            _ => format!("silver.{}", self.id().replace('-', "_")),
+        }
     }
 
     pub(in crate::remote_lakehouse_job) const fn contract_source(

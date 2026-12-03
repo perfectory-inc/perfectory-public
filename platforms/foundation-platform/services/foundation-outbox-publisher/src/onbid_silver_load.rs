@@ -55,7 +55,7 @@ pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableCon
 
 pub(crate) use foundation_publisher_silver::place_identity_stage::{head, pinned};
 
-/// The `silver.parcel_boundaries.source_snapshot_id` of the edition the map serves.
+/// The `silver.parcel_boundary.source_snapshot_id` of the edition the map serves.
 pub(crate) fn served_snapshot_id() -> anyhow::Result<String> {
     let contract: Value = serde_json::from_str(PARCEL_SOURCE)?;
     let prefix = contract["snapshot_id_prefix"]

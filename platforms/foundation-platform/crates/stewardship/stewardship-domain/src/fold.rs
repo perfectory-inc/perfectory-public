@@ -17,7 +17,7 @@ pub const LEGAL_DONG_DECISIONS_SCHEMA_VERSION: &str =
 /// A standing 법정동 pair a steward approved, as the pairing run reads it (root ADR-0263).
 ///
 /// The run checks it again against the full code table and its own steward list, then appends it
-/// to `reference.legal_dong_code_change` as a `steward:<decided_by>` row.
+/// to `silver.legal_dong_code_change` as a `steward:<decided_by>` row.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct LegalDongDecision {
     /// Decision id; the run reports it back so the fold is recorded.

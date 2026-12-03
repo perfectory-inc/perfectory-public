@@ -38,7 +38,7 @@ ROWS = {
     "silver.land_right_registration": [(pnu(NEW, 1), "1", "가", "101", "1", "101", "", "1/2", "말소", "1"),
                                        (pnu(OLD, 1), "2", "나", "", "", "", "", "1/1", None, None)],
     # Already the newest snapshot's existing codes (`newest_legal_dong_names`); no kind serves it.
-    "reference.legal_dong_code_snapshot": [(NEW, "synthetic-si synthetic-dong", "synthetic-dong")],
+    "silver.legal_dong_code": [(NEW, "synthetic-si synthetic-dong", "synthetic-dong")],
 }
 
 

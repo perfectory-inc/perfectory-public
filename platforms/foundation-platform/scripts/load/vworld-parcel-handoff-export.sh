@@ -2,7 +2,7 @@
 # Convert the collected cadastral shapefile ZIPs into the Silver handoff JSONL a load reads.
 #
 # This is the step between collection and loading, and until now it had no runner: the command
-# existed, nothing invoked it, and the 39,861,511 parcels already in `silver.parcel_boundaries`
+# existed, nothing invoked it, and the 39,861,511 parcels already in `silver.parcel_boundary`
 # were produced by hand. A step nobody can re-run is a step nobody can check.
 #
 # **Which objects.** `bronze/source=vworldkr__parcel/` holds the whole country twice per edition —

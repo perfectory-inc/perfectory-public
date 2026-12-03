@@ -15,7 +15,7 @@
     "member_name": "^AL_D161_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\\.csv$",
     "completeness": {
       "load_granularity": "sido",
-      "regions_from": "reference.legal_dong_code_snapshot"
+      "regions_from": "silver.legal_dong_code"
     },
     "export": "export-land-ownership-silver-handoff",
     "load": {

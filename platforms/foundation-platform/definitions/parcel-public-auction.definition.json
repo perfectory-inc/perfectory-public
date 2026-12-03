@@ -12,7 +12,7 @@
       "full_tracked_by": "justified while gold.parcel_public_auction is under 10,000 rows and its run under 10 minutes: the run is mostly Spark start and the lineage walk (about 85 s, root ADR-0312), which a partial build pays too; past either bound, map the item Silver's appended rows to PNUs (root ADR-0312 §2)",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "공매 kind Gold (root ADR-0287; scripts/ops/gold-panel-rebuild.sh parcel-public-auction): gold.parcel_public_auction from the Onbid item history, once a day after the night's item passes, the rounds open as of the build placed on their PNUs, each carried to the current legal-dong code on every build through reference.legal_dong_code_change (root ADR-0383; lineage and merges followed, lineage_missing kept). Its own job because its Silver commits hourly: as an input of gold_kind_rebuild it would start that job, and the bake, every hour. by_pnu_serving_bake serves its commit.",
+      "description": "공매 kind Gold (root ADR-0287; scripts/ops/gold-panel-rebuild.sh parcel-public-auction): gold.parcel_public_auction from the Onbid item history, once a day after the night's item passes, the rounds open as of the build placed on their PNUs, each carried to the current legal-dong code on every build through silver.legal_dong_code_change (root ADR-0383; lineage and merges followed, lineage_missing kept). Its own job because its Silver commits hourly: as an input of gold_kind_rebuild it would start that job, and the bake, every hour. by_pnu_serving_bake serves its commit.",
       "systemd_service": "foundation-gold-public-auction-rebuild.service",
       "systemd_timer": null,
       "state_paths": [],

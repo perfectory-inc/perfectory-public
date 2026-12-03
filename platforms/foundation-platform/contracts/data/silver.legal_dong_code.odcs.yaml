@@ -2,13 +2,13 @@
 # pipeline graph (root ADR-0123). Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "silver.court_auction_case_related"
-name: "법원경매 관련사건"
+id: "silver.legal_dong_code"
+name: "법정동코드 스냅숏"
 version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "사건상세의 관련사건·중복병합 사건 목록을 사건마다 목록이 바뀐 때 판으로 쌓는다(루트 ADR-0540)."
+  purpose: "행정표준코드 법정동코드 전체자료(코드·이름·존재/폐지)를 받은 날마다 쌓는다. 날짜·후속코드가 없는 원천이라 개편은 두 스냅숏의 비교로만 보인다(루트 ADR-0113)."
 team:
   name: "foundation-platform"
 servers:
@@ -16,60 +16,28 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "silver.court_auction_case_related"
-    physicalName: "silver.court_auction_case_related"
+  - name: "silver.legal_dong_code"
+    physicalName: "silver.legal_dong_code"
     logicalType: "object"
     physicalType: "table"
     properties:
-      - name: "court_office_code"
+      - name: "region_cd"
         physicalType: "string"
         logicalType: "string"
         required: true
-      - name: "case_no"
+      - name: "full_name"
         physicalType: "string"
         logicalType: "string"
         required: true
-      - name: "related_seq"
-        physicalType: "int"
-        logicalType: "integer"
-        required: true
-      - name: "list"
+      - name: "status"
         physicalType: "string"
         logicalType: "string"
         required: true
-      - name: "related_court_office_code"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "related_case_no"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "related_user_case_no"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "relation_kind_code"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "relation_kind_name"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "related_court_name"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
+      - name: "snapshot_date"
+        physicalType: "date"
+        logicalType: "date"
+        required: true
       - name: "source_record_id"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
-      - name: "source_line_number"
-        physicalType: "int"
-        logicalType: "integer"
-        required: true
-      - name: "source_snapshot_id"
         physicalType: "string"
         logicalType: "string"
         required: true
@@ -77,16 +45,42 @@ schema:
         physicalType: "timestamp"
         logicalType: "timestamp"
         required: true
+      - name: "parent_cd"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "created_date"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "abolished_date"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "lowest_name"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "jumin_cd"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "jijuk_cd"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
     quality:
       - type: "text"
         description: "append_only"
       - type: "text"
-        description: "(court_office_code, case_no, related_seq, source_snapshot_id) unique"
+        description: "(snapshot_date, region_cd) unique"
       - type: "text"
-        description: "a case's rows of one read are appended together, only when its list changed"
+        description: "region_cd is 10 digits"
+      - type: "text"
+        description: "status is 존재 or 폐지"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "silver-court-auction-case-related"
+    value: "reference-legal-dong-code-snapshot"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"
@@ -95,9 +89,9 @@ customProperties:
     value: "Parquet"
   - property: "sortOrder"
     value:
-      - "court_office_code"
-      - "case_no"
-      - "related_seq"
+      - "snapshot_date"
+      - "region_cd"
   - property: "upstreamDatasets"
     value:
-      - "source-courtauction-go-kr"
+      - "source-code-go-kr"
+      - "source-mois-standard-code"
