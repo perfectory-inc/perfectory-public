@@ -244,6 +244,81 @@ fn attach_lakehouse_vended(warehouse: &str, catalog_uri: &str) -> String {
     )
 }
 
+/// The secret a Lakekeeper stage reads the lane's own objects with (its Bronze and handoff prefixes):
+/// no table's vended credential reaches them (incident: B1's land lanes on AWS, 2026-12-03 20:41Z,
+/// read their handoff parts with no R2 secret and were answered 404 by AWS S3). Scoped to the
+/// `bronze` and `work` roots, apart from the tables' own vended secrets under `tables/`.
+///
+/// The keys are asked of the credential command now, so a stage opened late in a run holds keys
+/// with their whole time limit. shortcut: a stage that reads its objects for longer than the vend's
+/// time limit (1 h) fails; upgrade to `DuckDB`'s `credential_chain` with `REFRESH auto` if one does.
+fn object_secret(
+    objects: &foundation_outbox::object_storage::R2ObjectStorageConfig,
+) -> anyhow::Result<String> {
+    let (key, secret, token) = match &objects.credential_process {
+        Some(command) => fresh_credentials(command)?,
+        None => (
+            objects.access_key_id.clone(),
+            objects.secret_access_key.clone(),
+            objects.session_token.clone(),
+        ),
+    };
+    let endpoint = objects
+        .endpoint
+        .trim_start_matches("https://")
+        .trim_end_matches('/')
+        .to_owned();
+    for value in [&key, &secret, &endpoint, &objects.bucket_name]
+        .into_iter()
+        .chain(token.as_ref())
+    {
+        ensure!(
+            !value.is_empty() && !value.contains(QUOTE),
+            "a lane object setting is empty or holds a quote"
+        );
+    }
+    let token = token.map_or_else(String::new, |token| format!(", SESSION_TOKEN '{token}'"));
+    // One secret per root the lanes' own prefixes live under, so none reaches `tables/`.
+    Ok(["bronze", "work"]
+        .iter()
+        .map(|root| {
+            format!(
+                "CREATE OR REPLACE SECRET lakehouse_objects_{root} (TYPE s3, KEY_ID '{key}', \
+                 SECRET '{secret}'{token}, ENDPOINT '{endpoint}', URL_STYLE 'path', \
+                 REGION 'auto', SCOPE 's3://{}/{root}');",
+                objects.bucket_name
+            )
+        })
+        .collect())
+}
+
+/// The key, secret and session token an AWS `credential_process` command prints (its JSON:
+/// `AccessKeyId`, `SecretAccessKey`, `SessionToken`), run as the SDK runs it (`sh -c`).
+fn fresh_credentials(command: &str) -> anyhow::Result<(String, String, Option<String>)> {
+    let output = std::process::Command::new("sh")
+        .args(["-c", command])
+        .output()
+        .context("the lane's credential command did not start")?;
+    ensure!(
+        output.status.success(),
+        "the lane's credential command failed ({})",
+        output.status
+    );
+    let answer: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .context("the lane's credential command printed no JSON")?;
+    let field = |name: &str| {
+        answer[name]
+            .as_str()
+            .map(str::to_owned)
+            .with_context(|| format!("the lane's credential command printed no {name}"))
+    };
+    Ok((
+        field("AccessKeyId")?,
+        field("SecretAccessKey")?,
+        answer["SessionToken"].as_str().map(str::to_owned),
+    ))
+}
+
 mod line_parts;
 pub use line_parts::text_bytes;
 
@@ -375,8 +450,14 @@ pub enum LakehouseReadAccess {
         s3_secret_access_key: String,
     },
     /// The Lakekeeper catalog (root ADR-0624 P7): the lane's `OAuth2` client, and each table's data
-    /// files through the read credential the catalog vends for it on load. No storage key.
-    Client(lakehouse_infrastructure::LakehouseCatalogClient),
+    /// files through the read credential the catalog vends for it on load. No storage key for a table.
+    Client {
+        /// The lane's catalog client.
+        client: lakehouse_infrastructure::LakehouseCatalogClient,
+        /// The lane's own read pair, for the objects no table holds (its Bronze and handoff
+        /// prefixes, `read_json`/`read_parquet` of an `s3://` URL); `None` for a lane with none.
+        objects: Option<foundation_outbox::object_storage::R2ObjectStorageConfig>,
+    },
 }
 
 impl LakehouseRead {
@@ -409,7 +490,13 @@ impl LakehouseRead {
                 extensions: crate::duckdb_extensions::release_directory()?,
                 catalog_uri: settings.config.catalog_uri,
                 warehouse: settings.config.warehouse,
-                access: LakehouseReadAccess::Client(client),
+                // A lane that names no prefix of its own reads tables only.
+                access: LakehouseReadAccess::Client {
+                    client,
+                    objects:
+                        foundation_outbox::object_storage::R2ObjectStorageConfig::lakehouse_reader_from_env()
+                            .ok(),
+                },
             });
         }
         Self::with_catalog(&read_catalog_config()?)
@@ -585,7 +672,7 @@ impl DuckDbParquetStage {
                         anyhow::anyhow!("DuckDB could not attach the lakehouse catalog")
                     })?;
             }
-            LakehouseReadAccess::Client(client) => {
+            LakehouseReadAccess::Client { client, objects } => {
                 for value in [
                     &client.client_id,
                     &client.client_secret,
@@ -609,6 +696,13 @@ impl DuckDbParquetStage {
                     .map_err(|_| {
                         anyhow::anyhow!("DuckDB could not attach the lakehouse catalog")
                     })?;
+                if let Some(objects) = objects {
+                    connection
+                        .execute_batch(&object_secret(objects)?)
+                        .map_err(|_| {
+                            anyhow::anyhow!("DuckDB refused the lane's object credentials")
+                        })?;
+                }
             }
         }
         Ok(Self {

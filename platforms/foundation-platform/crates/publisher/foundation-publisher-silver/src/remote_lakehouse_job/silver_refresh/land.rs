@@ -25,10 +25,9 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use chrono::NaiveDate;
-use foundation_publisher_core::lakehouse_snapshot_scan::{
-    scan_snapshot_rows_kept, LakehouseObjectReader,
+use lakehouse_domain::{
+    LakehouseTableContract, REFERENCE_LEGAL_DONG_CODE_CHANGE, REFERENCE_LEGAL_DONG_CODE_SNAPSHOT,
 };
-use lakehouse_domain::{REFERENCE_LEGAL_DONG_CODE_CHANGE, REFERENCE_LEGAL_DONG_CODE_SNAPSHOT};
 use lakehouse_infrastructure::IcebergRestCatalog;
 use regex::Regex;
 use serde_json::{Map as JsonMap, Value as JsonValue};
@@ -611,46 +610,62 @@ pub(in crate::remote_lakehouse_job) async fn read_sido_calendar(
     catalog: &IcebergRestCatalog,
 ) -> anyhow::Result<SidoCalendar> {
     let (snapshot, pairs) = sido_heads(catalog).await?;
-    let reader = LakehouseObjectReader::from_env()?;
+    let stage = crate::duckdb_parquet_stage::DuckDbParquetStage::open_reading_lakehouse(
+        &std::env::temp_dir(),
+        &crate::duckdb_parquet_stage::LakehouseRead::from_env()?,
+    )?;
     // 시도 rows and 시군구-level rows: a single-tier city's 시도 is its one 시군구-level row.
-    let is_sido = |row: &JsonMap<String, JsonValue>| {
-        row.get("region_cd")
-            .and_then(JsonValue::as_str)
-            .is_some_and(|code| code.ends_with("00000"))
-    };
-    let scanned = scan_snapshot_rows_kept(
+    let rows = rows_at(
+        &stage,
         &REFERENCE_LEGAL_DONG_CODE_SNAPSHOT,
-        &reader,
-        &snapshot,
-        is_sido,
-        None,
-        None,
-    )
-    .await?;
-    scanned.ensure_complete()?;
-    let calendar = SidoCalendar::from_snapshot_rows(&scanned.rows)?;
+        snapshot.snapshot_id,
+        "ends_with(region_cd, '00000')",
+    )?;
+    let calendar = SidoCalendar::from_snapshot_rows(&rows)?;
     // Root ADR-0372: the 시도 pairs, so a harvest under codes a merger ended is read through them.
     let Some(snapshot) = pairs else {
         return Ok(calendar);
     };
-    let is_sido_pair = |row: &JsonMap<String, JsonValue>| {
-        ["old_code", "new_code"].iter().all(|column| {
-            row.get(*column)
-                .and_then(JsonValue::as_str)
-                .is_some_and(|code| code.ends_with("00000000"))
-        })
-    };
-    let changes = scan_snapshot_rows_kept(
+    let changes = rows_at(
+        &stage,
         &REFERENCE_LEGAL_DONG_CODE_CHANGE,
-        &reader,
-        &snapshot,
-        is_sido_pair,
-        None,
-        None,
-    )
-    .await?;
-    changes.ensure_complete()?;
-    Ok(calendar.with_pairs(&changes.rows))
+        snapshot.snapshot_id,
+        "ends_with(old_code, '00000000') AND ends_with(new_code, '00000000')",
+    )?;
+    Ok(calendar.with_pairs(&changes))
+}
+
+/// The rows of `contract`'s table at `snapshot` that `filter` keeps, each column as text, read
+/// through the stage: on the Lakekeeper catalog a table's files are read with the credential the
+/// catalog vends for that table (root ADR-0624 P7), which the lane's own R2 reader is not (it
+/// reaches the lane's Bronze and handoff prefixes only; incident: B1's land lanes on AWS,
+/// 2026-12-03 20:41Z, could not read `silver.legal_dong_code`'s manifest lists).
+fn rows_at(
+    stage: &crate::duckdb_parquet_stage::DuckDbParquetStage,
+    contract: &LakehouseTableContract,
+    snapshot: i64,
+    filter: &str,
+) -> anyhow::Result<Vec<JsonMap<String, JsonValue>>> {
+    let columns = contract
+        .columns
+        .iter()
+        .map(|column| format!("CAST({0} AS VARCHAR) AS {0}", column.name))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let relation = crate::duckdb_parquet_stage::table_at(contract.table_name, snapshot)?;
+    let mut statement = stage
+        .connection()
+        .prepare(&format!(
+            "SELECT CAST(to_json(r) AS VARCHAR) FROM (SELECT {columns} FROM {relation} WHERE {filter}) r"
+        ))
+        .with_context(|| format!("DuckDB could not read {}", contract.table_name))?;
+    let texts = statement
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    texts
+        .iter()
+        .map(|text| serde_json::from_str(text).context("DuckDB wrote a row that is not JSON"))
+        .collect()
 }
 
 /// Whether the table already holds the release: every object of it recorded, or an object of a
