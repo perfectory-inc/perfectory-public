@@ -13,12 +13,10 @@
     "tests/test_parcel_panel_validate_args.py"
   ],
   "unindexed-runbook": [
-    "platforms/foundation-platform/docs/runbooks/foundation-kafka-outbox-contract-test.md",
     "platforms/foundation-platform/docs/runbooks/gold-panel-rebuild.md",
     "platforms/foundation-platform/docs/runbooks/lakehouse-compute-engines.md",
     "platforms/foundation-platform/docs/runbooks/lakehouse-registry.md",
     "platforms/foundation-platform/docs/runbooks/outbox-webhook-fanout.md",
-    "platforms/foundation-platform/docs/runbooks/postgres-jobbus-contract-test.md",
     "platforms/foundation-platform/docs/runbooks/provider-acquisition-fargate.md",
     "platforms/foundation-platform/docs/runbooks/runtime-environment-separation.md",
     "platforms/foundation-platform/docs/runbooks/security-advisories.md",

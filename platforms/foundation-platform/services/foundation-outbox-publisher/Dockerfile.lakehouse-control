@@ -4,11 +4,11 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 WORKDIR /src
 
-# rdkafka-sys (the Foundation outbox Kafka broadcaster) builds vendored librdkafka and needs a C/C++
-# toolchain beyond the rust image default. The court auction browser sessions (wreq, root
-# ADR-0289 §1) build BoringSSL with cmake and generate its bindings with libclang.
+# aws-lc-sys builds with cmake. The court auction browser sessions (wreq, root ADR-0289 §1) build
+# BoringSSL with cmake and generate its bindings with libclang. (libssl-dev and zlib1g-dev were
+# librdkafka's, gone with the Kafka broadcaster, root ADR-0636; openssl is banned in deny.toml.)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends         cmake=3.25.1-1         pkg-config=1.8.1-1         libssl-dev=3.0.22-1~deb12u1         zlib1g-dev=1:1.2.13.dfsg-1         libclang-dev=1:14.0-55.7~deb12u1 \
+    && apt-get install -y --no-install-recommends         cmake=3.25.1-1         pkg-config=1.8.1-1         libclang-dev=1:14.0-55.7~deb12u1 \
     && rm -rf /var/lib/apt/lists/*
 
 # cargo-chef splits the build into a dependency layer keyed only by Cargo.lock and the

@@ -44,12 +44,6 @@ class FoundationCiScopeTest(unittest.TestCase):
                 "platforms/foundation-platform/crates/foundation-outbox/src/object_storage/file.rs",
                 "platforms/foundation-platform/crates/catalog/catalog-domain/src/vector_tile.rs",
             ),
-            "kafka-integration": (
-                "tools/xtask/src/live.rs",
-                "platforms/foundation-platform/docker/kafka-live.compose.yml",
-                "platforms/foundation-platform/crates/foundation-outbox/src/kafka_broadcaster.rs",
-                "platforms/foundation-platform/schemas/foundation-platform.catalog.collection-raw-written.v1.avsc",
-            ),
             "compose-smoke": (
                 "platforms/foundation-platform/.dockerignore",
                 "platforms/foundation-platform/docker-compose.yml",
@@ -175,19 +169,19 @@ class FoundationCiScopeTest(unittest.TestCase):
         # every gate, the Postgres integration job and the release dry run.
         self.assertEqual(
             skipped,
-            ["aws-images", "boundary-slice", "compose-smoke", "dagster-observe", "kafka-integration",
+            ["aws-images", "boundary-slice", "compose-smoke", "dagster-observe",
              "postgres-integration", "release-image", "spark-runtime", "static-release-toolchain-windows", "suites",
              "supply-chain"],
         )
         self.assertNotIn("rust-quality", skipped)
-        # The merge group runs what the same change reaches: the Kafka gate and Postgres integration.
+        # The merge group runs what the same change reaches: the boundary slice and Postgres integration.
         in_queue = scope.skipped_jobs(
             selected=scope.selected_gates(event_name="merge_group", base="a" * 40, head="b" * 40, paths=[crate]),
             paths=[crate],
             crates_answer="some\t1 crate(s) changed\nchanged\tfoundation-outbox\naffected\tfoundation-outbox\n",
             suites_answer="some\tno suite reads it\n", event_name="merge_group",
         )
-        self.assertNotIn("kafka-integration", in_queue)
+        self.assertNotIn("boundary-slice", in_queue)
         self.assertNotIn("postgres-integration", in_queue)
         # And the pull request is told which jobs it left there.
         self.assertEqual(
@@ -282,7 +276,7 @@ class FoundationCiScopeTest(unittest.TestCase):
     def test_the_scope_job_tells_a_pull_request_what_it_left_to_the_merge_queue(self) -> None:
         """Root ADR-0580: the gate jobs do not start on a pull request, so their own warning never
         prints there. The scope job names every job the merge group will run for this change."""
-        crate = "platforms/foundation-platform/crates/foundation-outbox/src/kafka_broadcaster.rs"
+        crate = "platforms/foundation-platform/crates/foundation-outbox/src/lib.rs"
         answer = "some\t1 crate(s) changed\nchanged\tfoundation-outbox\naffected\tfoundation-outbox\n"
 
         def run(event_name: str, paths: set[str] | None, failing: bool = False) -> tuple[str, list[str]]:
@@ -297,7 +291,7 @@ class FoundationCiScopeTest(unittest.TestCase):
                 return out.getvalue(), json.loads(output.read_text(encoding="utf-8").removeprefix("skipped="))
 
         out, skipped = run("pull_request", {crate})
-        for job in ("kafka-integration", "postgres-integration"):
+        for job in ("boundary-slice", "postgres-integration"):
             with self.subTest(job=job):
                 self.assertIn(f"::warning title={job} deferred to the merge queue::", out)
                 self.assertIn(job, skipped)
@@ -308,7 +302,7 @@ class FoundationCiScopeTest(unittest.TestCase):
 
         out, skipped = run("merge_group", {crate})
         self.assertNotIn("::warning", out)
-        self.assertNotIn("kafka-integration", skipped)
+        self.assertNotIn("boundary-slice", skipped)
         self.assertNotIn("postgres-integration", skipped)
 
         # No comparison: every gate counts as selected, and a pull request still leaves them all.
@@ -327,11 +321,6 @@ class FoundationCiScopeTest(unittest.TestCase):
                 "boundary-slice",
                 "prefixes",
                 "platforms/foundation-platform/crates/foundation-outbox/",
-            ),
-            (
-                "kafka-integration",
-                "exact",
-                "platforms/foundation-platform/docker/kafka-live.compose.yml",
             ),
             (
                 "compose-smoke",
@@ -451,7 +440,6 @@ class FoundationCiScopeTest(unittest.TestCase):
                 event_name="pull_request", base=base, head=head, repository=repository
             )
             self.assertNotIn("spark-runtime", selected)
-            self.assertNotIn("kafka-integration", selected)
 
             # A change that must select the Spark gate still does.
             head = commit(spark, "a Spark job")
@@ -466,15 +454,15 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.workflow = FOUNDATION_WORKFLOW.read_text(encoding="utf-8")
 
-    def test_required_foundation_aggregates_the_scope_and_twelve_jobs(self) -> None:
+    def test_required_foundation_aggregates_the_scope_and_eleven_jobs(self) -> None:
         self.assertIn(
             "needs: [scope, rust-quality, suites, static-release-toolchain-windows, supply-chain, "
-            "postgres-integration, kafka-integration, compose-smoke, boundary-slice, spark-runtime, release-image, "
+            "postgres-integration, compose-smoke, boundary-slice, spark-runtime, release-image, "
             "aws-images, dagster-observe]",
             self.workflow,
         )
-        # The twelve jobs and the area scope job (root ADR-0313, ADR-0345, ADR-0333 stage 0, the AWS images' check run).
-        self.assertEqual(self.workflow.count("REQUIRED_RESULT_"), 13)
+        # The eleven jobs and the area scope job (root ADR-0313, ADR-0345, ADR-0333 stage 0, the AWS images' check run).
+        self.assertEqual(self.workflow.count("REQUIRED_RESULT_"), 12)
         # Root ADR-0324: the scope job names the jobs with no work; each gate and the result read it.
         self.assertIn("--skipped-jobs", self._job_section("scope"))
         self.assertIn("CHANGE_SCOPE_SKIPPED: ${{ needs.scope.outputs.skipped }}", self.workflow)
@@ -563,7 +551,7 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
             self._assert_all_post_selector_steps_are_guarded(gate, mutated)
 
     def test_step_condition_is_admitted_only_on_the_shared_rust_setup(self) -> None:
-        gate = "kafka-integration"
+        gate = "static-release-toolchain-windows"
         section = self._job_section(gate)
         gate_if = "        if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}\n"
         for mutated in (

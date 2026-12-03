@@ -45,7 +45,7 @@ FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET=foundation-platform-lakehouse-dev
 `FOUNDATION_PLATFORM_RUNTIME_ENV=production`으로 기존 운영 R2/Data Catalog를 의도적으로
 선택한다. 이것은 개발자 컴퓨터에서 실행하는 명시적인 production 모드이며 `local`의 별칭이
 아니다. 외부 출시 뒤에는 이 예외를 사용하지 말고 먼저 `runtime=local`과 전용 개발 버킷으로
-전환한다. 실제 운영 endpoint를 비공개 운영 설정으로 준비하기 전까지 Postgres·Valkey·Kafka·
+전환한다. 실제 운영 endpoint를 비공개 운영 설정으로 준비하기 전까지 Postgres·Valkey·
 Identity·compute는 local로 유지한다.
 
 현재 비공개 출시 전 프로필은 다음과 같다.
@@ -72,22 +72,10 @@ production  foundation-platform-lakehouse-prod
 `staging/` 아래로 옮기고 그 밖의 요청을 거부하며, 데이터베이스는 `foundation_staging` 이다
 ([루트 ADR-0177](../../../../docs/adr/0177-a-new-release-runs-a-staging-smoke-before-production-switches.md)).
 
-## Redpanda/Karapace
-
-Kafka/Avro 계약 작업을 할 때만 로컬 C2 fixture를 시작한다. 계약 게이트 전체는
-`cargo xtask live kafka`가 이 스택의 수명까지 맡는다([Kafka outbox 계약](./foundation-kafka-outbox-contract-test.md)).
-
-```bash
-docker compose -f platforms/foundation-platform/docker/kafka-live.compose.yml up -d
-```
-
-broker와 registry 환경 변수를 명시해 실시간 테스트를 실행한다. 이 작업은 Foundation 운영
-토픽을 발행하지 않는다. 운영 broker 선택과 producer 배선은 별도로 관리한다.
-
 ## 자격증명 없는 검증
 
 일반 Cargo 검증과 단위 테스트는 자격증명 없이 유지해야 한다. mock·파일·logging 어댑터를
-사용할 수 있지만 R2나 Kafka 연결을 증명하지는 않는다.
+사용할 수 있지만 R2 연결을 증명하지는 않는다.
 
 보호된 실시간 smoke job은 전용 CI/staging 자격증명을 제공하고 일치하는 런타임 환경을
 설정해야 한다. 명시적으로 필요한 backend가 없으면 실시간 smoke job은 실패해야 하며,

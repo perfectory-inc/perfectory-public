@@ -7,7 +7,7 @@
       "id": "serving-collection-job",
       "type": "serving_group",
       "title": "수집 작업",
-      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다.",
+      "description": "JobBus 의 큐였다(PostgresJobBus 의 임대·시도). 2026-12-03 릴리스(W123i)부터 쓰는 이가 없다: JobBus 는 지웠고 건축HUB 대량 수집의 파일은 Dagster 파티션, 재시도는 실행 재시도 정책이다(루트 ADR-0636 §5, ADR-0623). 표는 append-only 라 지우지 않고 지난 행을 그대로 둔다. 새 청구 큐는 tools/semgrep/rules/no-second-job-queue.yml 이 막는다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],

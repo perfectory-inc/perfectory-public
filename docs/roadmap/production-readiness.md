@@ -14,11 +14,8 @@ last_reviewed: 2026-11-07
 
 - 원본 데이터는 Foundation 소유 R2 Bronze에 보존한다.
 - 처리 상태와 이벤트 원장은 Foundation PostgreSQL이다.
-- Kafka는 Postgres outbox에서 파생 이벤트를 전달하는 통로다.
-- 로컬/CI 브로커는 Redpanda `v24.3.6`, 스키마 레지스트리는 Karapace `6.2.0`이다.
-- 운영 Kafka/Schema Registry는 관리형 서비스를 사용하며, 운영 자격증명은 저장소에 넣지 않는다.
-- Kafka 원장(event sourcing) 전환은 기본 계획이 아니다. 특정 파생 영역에서 필요성이 증명될 때만
-  별도 ADR로 결정한다.
+- 메시지 브로커는 없다. outbox 는 Postgres 표이고 AWS 의 Dagster 자산이 전한다([ADR-0636](../adr/0636-the-catalog-outbox-stays-a-postgres-table-and-a-dagster-asset-on-aws-delivers-it.md)). Kafka 전달기는
+  소비자가 없어 지웠다(2026-12-03). 소비자가 생기면 그 코드를 되살리지 않고 관리형 표준으로 다시 연다.
 
 ## 운영 레이크하우스 자격증명·계정 분리 원칙
 
@@ -41,13 +38,6 @@ last_reviewed: 2026-11-07
   빌더를 직접 호출하면 소스 가드가 거부한다.
 - 환경변수를 바꾸는 publisher 테스트는 비동기 프로세스 전역 잠금 하나를 사용하고 원래 값을
   복원한다. 따라서 CI 환경 설정이 테스트 결과를 조용히 바꾸지 못한다.
-- Kafka 계약 검사는 재시도에도 같은 `event_id`와 파티션 키가 유지되는지, 실제 Avro 레코드가
-  원본 바이트가 아닌 Bronze claim-check 메타데이터를 노출하는지 확인한다.
-- 자격증명 없이 실행하는 consumer 계약은 Avro claim-check를 디코드하고 Bronze checksum을
-  검증하며 `event_id` 중복 전달을 버린다. 이것은 경계 증명이지 운영 Silver/Gold consumer 구현은
-  아니다.
-- Kafka 활성화는 어댑터 내부에서 정본 런타임 환경을 요구한다. 직접 호출자가 staging/production
-  전송 경계를 생략할 수 없다.
 
 ## 진행 중 프로그램 (2026-10 현재)
 
@@ -155,7 +145,6 @@ last_reviewed: 2026-11-07
 | 항목 | 이유 | 다시 꺼낼 때 | 결정 기록 |
 | --- | --- | --- | --- |
 | KAMCO 국유·공공 부동산 API | 사장 "일단 뒤로, 하던 것부터"(10-29) | 사장이 다시 꺼낼 때 | 결정 기록 없음 |
-| Kafka 하나로 합치기 | 운영 Kafka 소비자가 없다 | 데이터 계약 뒤, 또는 Kafka 이벤트 소비자가 생길 때 | [ADR-0118](../adr/0118-scheduled-data-work-runs-in-airflow-and-reports-lineage.md) ③ (보류는 [ADR-0336](../adr/0336-every-published-schema-lives-in-one-registry-and-ci-holds-every-consumer-to-it.md)이 적음) |
 | 저장소 비공개 전환 | 개발 먼저, 비공개면 CI 비용 발생(10-03) | 사장이 다시 꺼낼 때 — 새 ADR 로 | 결정 기록 없음 |
 | 열쇠 오프사이트 보관(Zitadel masterkey·백업 키) | 사장 "나중에"(10-12) | 실사용자 오픈 전, 직원 추가, 서버 이전 | 결정 기록 없음 |
 | 크기 상한 건물 묶음(256 KiB 넘는 동 분할) | Workers Paid 라 실트래픽 근거를 기다림(10-06) | 큰 동에서 p95/p99 문제가 보일 때 | 결정 기록 없음 |
@@ -358,25 +347,6 @@ last_reviewed: 2026-11-07
 
 ## 우선순위 0 — 출시 전 필수 게이트
 
-### Kafka 이벤트 전달
-
-- [ ] 운영 Kafka와 Schema Registry 소유자·배포 대상 확정
-- [ ] TLS/SASL, Schema Registry HTTPS/CA, Secret Manager 주입 검증
-- [ ] `foundation-platform.catalog.collection-raw-written.v1` 토픽의 파티션·복제·보존·ACL 확정
-- [x] 소비자가 `event_id`로 중복 제거하고 Bronze claim-check를 읽는 계약 테스트 추가
-- [ ] 발행 지연·실패·재시도·격리·consumer lag·스키마 오류 알림 연결
-- [ ] `dual_publish_legacy=1` 관찰 기간과 Kafka 비활성화 롤백 절차 증명
-- [ ] GitHub `kafka-integration` 필수 게이트가 실제 보호 브랜치에서 통과하는지 확인
-
-현재 코드와 실행 명령은
-[`foundation-kafka-outbox-contract-test.md`](../../platforms/foundation-platform/docs/runbooks/foundation-kafka-outbox-contract-test.md)와
-[`0028-foundation-kafka-raw-written-design.md`](../../platforms/foundation-platform/docs/adr/0028-foundation-kafka-raw-written-design.md)에 있다.
-
-> **2026-10-28:** [ADR-0118](../adr/0118-scheduled-data-work-runs-in-airflow-and-reports-lineage.md) §3은
-> Foundation 이벤트와 DataHub 가 Kafka 하나를 같이 쓰기로 정했지만, 그 실행 순서 ③(Kafka)은 아직
-> 착수 전이다 — main 에서 Kafka 이미지는 DataHub 전용 compose(`platforms/foundation-platform/infra/datahub/compose.yml`)에만
-> 있다. 위 항목은 그 착수 때까지 열어 둔다.
-
 ### 데이터 원장·복구
 
 - [ ] 운영 R2/Postgres 버킷·DB를 개발/CI와 분리하고 런타임 가드로 강제
@@ -503,35 +473,17 @@ last_reviewed: 2026-11-07
       반올림)가 들어오면 정상 데이터가 `geometry_sha256 mismatch`로 거부되고 그 메시지는 입력
       손상처럼 읽힌다.
 
-## 우선순위 2 — 규모 확장용 Kafka Connect 전환
+## 우선순위 2 — 이벤트 소비자가 생길 때
 
-현재 직접 `OutboxWorker` 전달기는 작은 규모에서 운영 가능한 경로다. 다음 조건이 발생할
-때만 Debezium/Kafka Connect 전환을 시작한다.
-
-- outbox polling 부하 또는 backlog가 운영 목표를 넘는다;
-- Kafka 소비자·sink가 여러 개로 늘어 publisher 운영이 병목이 된다;
-- DB 변경을 여러 Kafka topic/sink로 표준화할 필요가 생긴다;
-- CDC offset, 재시작, replay를 플랫폼 공통 기능으로 관리해야 한다.
-
-전환 순서:
-
-1. Outbox 행 구조와 `event_id`, partition key, Avro 호환성 계약을 동결한다.
-2. 분산 Kafka Connect worker와 Debezium PostgreSQL connector를 별도 환경에 배치한다.
-3. 기존 publisher와 CDC 경로를 같은 event_id 기준으로 shadow 비교한다.
-4. 중복 발행을 막을 단일 production publisher 경로를 선택한다. 두 경로를 동시에 켜지 않는다.
-5. connector offset/config/status, schema registry, ACL, lag, replay, 장애 복구를 검증한다.
-6. 검증 후에만 기존 polling publisher를 단계적으로 끄고 rollback 경로를 유지한다.
-
-Debezium/Kafka Connect는 Kafka를 원장으로 만들기 위한 도구가 아니다. PostgreSQL outbox를
-Kafka로 안정적으로 전달하기 위한 교체 가능한 전달 계층이다. Kafka를 원장으로 하는
-event-sourcing은 원본 Bronze 바이트가 아닌, 별도 파생 도메인에서만 별도 ADR로 결정한다.
+outbox 는 Postgres 표이고, 전하는 이는 Dagster 자산 `outbox/catalog` 다([ADR-0636](../adr/0636-the-catalog-outbox-stays-a-postgres-table-and-a-dagster-asset-on-aws-delivers-it.md) §1-2). Kafka 위 Debezium/Kafka
+Connect 계획은 그 ADR 이 지웠다. 외부 소비자가 생기면 그 ADR 을 다시 열어 관리형 표준(§6 EventBridge 등)으로 정한다.
 
 ## 우선순위 3 — 운영 품질과 비용 통제
 
-- [ ] 수집·outbox·Kafka·lakehouse 전체의 trace/run id와 lineage 연결
-- [ ] provider outage/quota, Kafka outage, R2 outage, DB failover, schema incompatibility 훈련
-- [ ] 부하 테스트로 수집량·outbox backlog·Kafka partition 수·consumer 처리량을 측정
-- [ ] 비용 대시보드: R2 저장/egress, Postgres, Kafka 보존/네트워크, LLM 호출 비용
+- [ ] 수집·outbox·lakehouse 전체의 trace/run id와 lineage 연결
+- [ ] provider outage/quota, R2 outage, DB failover, schema incompatibility 훈련
+- [ ] 부하 테스트로 수집량·outbox backlog 를 측정
+- [ ] 비용 대시보드: R2 저장/egress, Postgres, LLM 호출 비용
 - [ ] 모든 외부 운영 변경은 ADR·runbook·rollback 증거와 함께 반영
 
 ## 우선순위 4 — 검증과 빌드 시스템

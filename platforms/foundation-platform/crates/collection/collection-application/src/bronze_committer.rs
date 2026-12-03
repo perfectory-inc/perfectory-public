@@ -654,9 +654,9 @@ impl BronzeCommitter {
             }
         }
 
-        // Task (ledger + event + manifest material): record the DB ledger row, emit the future
-        // `raw_written` event (the committer is Kafka's single emit point per ADR 0013), and return
-        // manifest material here. Not in this task.
+        // Task (ledger + manifest material): record the DB ledger row and return manifest material
+        // here. Not in this task. (ADR 0013's `raw_written` event retired with the JobBus, root
+        // ADR-0636 §5: the Bronze asset's Dagster materialization is that record.)
 
         Ok(BronzeCommitOutcome {
             object_key,
