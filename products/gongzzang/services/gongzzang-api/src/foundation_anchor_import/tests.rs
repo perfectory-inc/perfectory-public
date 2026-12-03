@@ -1,6 +1,9 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
-use super::{parse_anchor_entry, parse_anchor_manifest, parse_anchor_rows, AnchorImportError};
+use super::{
+    parse_anchor_entry, parse_anchor_manifest, parse_anchor_rows, validate_source_table,
+    AnchorImportError,
+};
 
 const VALID_ENTRY: &str = r#"{"schema_version":"foundation-platform.parcel_marker_anchor_artifact_entry.v1","pnu":"9999900101100090000","anchor_lng":127.12347023450,"anchor_lat":36.1234565,"anchor_srid":"EPSG:4326","algorithm":"polylabel","algorithm_version":"postgis-st_maximuminscribedcircle-v1","source_geometry_checksum_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}"#;
 
@@ -143,4 +146,15 @@ fn parses_anchor_jsonl_rows_and_rejects_row_count_mismatch() {
         parse_anchor_rows(&format!("{VALID_ENTRY}\n"), 2).expect_err("anchor row count mismatch");
 
     assert_eq!(err, AnchorImportError::Contract("object row_count"));
+}
+
+#[test]
+fn accepts_the_final_parcel_table_name_and_the_pre_switch_one_only() {
+    // A manifest written before Foundation's root switch names silver.parcel_boundaries (root ADR-0635).
+    assert!(validate_source_table("silver.parcel_boundary").is_ok());
+    assert!(validate_source_table("silver.parcel_boundaries").is_ok());
+    assert!(matches!(
+        validate_source_table("silver.parcel"),
+        Err(AnchorImportError::Contract("manifest source_table"))
+    ));
 }

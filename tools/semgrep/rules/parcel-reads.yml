@@ -15,7 +15,7 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      $FN over parcel_boundaries takes every cadastral edition's current rows. Read the served
+      $FN over silver.parcel_boundary takes every cadastral edition's current rows. Read the served
       parcels through vworld_parcel_editions.served_rows — root ADR-0291 §5.
     paths:
       include:
@@ -27,10 +27,10 @@ rules:
     # through a local name built from an f-string, as the three incident readers did.
     mode: taint
     pattern-sources:
-      - pattern: '"=~/parcel_boundaries/"'
+      - pattern: '"=~/parcel_boundary($|[^_])/"'
       - patterns:
           - pattern: f"..."
-          - pattern-regex: parcel_boundaries
+          - pattern-regex: parcel_boundary($|[^_])
     # The served reader filters to the served edition first; what comes out of it is clean.
     pattern-sanitizers:
       - pattern-either:

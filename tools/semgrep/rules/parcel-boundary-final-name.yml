@@ -1,0 +1,43 @@
+# The Silver parcel table is `silver.parcel_boundary` (root ADR-0635 §1, ADR-0626 §5): the root switch gave it its
+# final name and the Lakekeeper catalog holds it, rebuilt from Bronze. The old spelling stays valid only on rows
+# written before the switch: the Postgres CHECKs and the bake guard accept both
+# (migrations/20261202234515_silver_parcel_boundary_takes_its_final_name_and_old_rows_keep_the_old_one.sql), and
+# gongzzang imports a manifest that carries it. No new code writes it.
+#
+# Prevents: a writer that keeps the old name records a Lakekeeper snapshot under the Basin table's name, so its
+# provenance names a table it did not read, and a reader that asks the catalog for it finds nothing.
+#
+# Allowed: the applied migrations and the switch's own (Postgres keeps the old rows' spelling); gongzzang's manifest
+# check, which accepts a manifest written before the switch; a read of the frozen Basin copy through its own catalog
+# (`r2.silver.parcel_boundaries`, the Basin compare and its runbook) until Basin is off (ADR-0626 N-last).
+rules:
+  - id: parcel-boundary-final-name
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This spells silver.parcel_boundaries, the parcel table's name before the root switch. The table is
+      silver.parcel_boundary (root ADR-0635 §1); the old name stays only on rows written before the switch.
+    paths:
+      include:
+        - /platforms/**/*.rs
+        - /platforms/**/*.py
+        - /platforms/**/*.sql
+        - /platforms/**/*.sh
+        - /platforms/**/*.json
+        - /platforms/**/*.yaml
+        - /platforms/**/*.yml
+        - /platforms/**/*.conf
+        - /products/**/*.rs
+        - /products/**/*.ts
+        - /products/**/*.tsx
+        - /consoles/**/*.ts
+        - /consoles/**/*.tsx
+        - /scripts/**/*.py
+        - /scripts/**/*.sh
+        - /scripts/**/*.sql
+        - /tools/semgrep/rules/parcel-boundary-final-name.rs
+      exclude:
+        - /platforms/*/migrations/
+        - /products/gongzzang/services/gongzzang-api/src/foundation_anchor_import.rs
+        - /products/gongzzang/services/gongzzang-api/src/foundation_anchor_import/tests.rs
+    pattern-regex: (?<!r2\.)(\bsilver\.parcel_boundaries\b|`silver`\.`parcel_boundaries`)
