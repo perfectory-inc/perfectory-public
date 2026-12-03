@@ -64,7 +64,7 @@ import sys
 import tempfile
 import threading
 
-from dagster import (AssetCheckKey, AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey,
+from dagster import (AssetCheckKey, AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey, MetadataValue,
                      AssetMaterialization, AssetPartitionStatus, AssetSpec, AutomationCondition,
                      AutomationConditionSensorDefinition,
                      BackfillPolicy, DagsterRunStatus, DataVersion, DefaultSensorStatus, Definitions,
@@ -408,6 +408,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             added = add_files(context.instance, job_id,
                               [*summary.get("files", []), *task_lane.task_keys(lane, summary.get("task_files", []))])
             metadata["files added"] = len(added)
+            endpoints = file_endpoints(lane, summary, added)
+            if endpoints:
+                metadata[FILE_ENDPOINTS] = MetadataValue.json(endpoints)
             wrote = bool(added)
             widen_for_backlog(context, job_id, lane, added)
         # Last, after the materialization: a failed blocking check fails the step once its events are logged
@@ -526,6 +529,47 @@ def requeue_sensor(job_id, platform, job):
     return requeue
 
 
+# The plan's record of the listing endpoint of each partition it added, {endpoint: [partition key]} (W123n).
+FILE_ENDPOINTS = "file endpoints"
+
+
+def file_endpoints(lane, summary, added):
+    """{endpoint: [partition key]} of the partitions in `added`, from the plan command's `endpoints` ({endpoint:
+    [release]}): the files run of those partitions lists only those endpoints (W123n: each RAON file's run listed every
+    endpoint, 108 s of its 270 s, 2026-12-03)."""
+    task = set(summary.get("task_files", []))
+    prefix = lane["files"].get("task", {}).get("key_prefix", "")
+    new = set(added)
+    found = {}
+    for endpoint, releases in (summary.get("endpoints") or {}).items():
+        keys = [key for key in (prefix + release if release in task else release for release in releases) if key in new]
+        if keys:
+            found[endpoint] = keys
+    return found
+
+
+def endpoints_of(instance, job_id, wanted):
+    """The listing endpoints of the partitions `wanted`, as the plans that added them recorded (FILE_ENDPOINTS), newest
+    plan first; None when a partition's plan recorded none (its files command then lists every endpoint)."""
+    missing, endpoints, cursor = set(wanted), set(), None
+    while missing:
+        page = instance.fetch_materializations(asset_key(job_id), limit=ENDPOINTS_PAGE, cursor=cursor)
+        for record in page.records:
+            entry = (record.asset_materialization.metadata if record.asset_materialization else {}).get(FILE_ENDPOINTS)
+            for endpoint, keys in ((entry.value or {}) if entry else {}).items():
+                if missing & set(keys):
+                    endpoints.add(endpoint)
+                    missing -= set(keys)
+        if not page.has_more:
+            break
+        cursor = page.cursor
+    return None if missing else sorted(endpoints)
+
+
+# The plan materializations read at a time while looking for a partition's endpoint (a page, not a bound).
+ENDPOINTS_PAGE = 50
+
+
 def add_files(instance, job_id, files):
     """Adds the files of the plan that are not partitions of lane `job_id`'s files yet, in the plan's order; returns
     them."""
@@ -578,14 +622,17 @@ def files_definitions(job_id, lane, platform, job_list):
         wanted = list(context.partition_keys)
         # The partitions the lane's files' task takes (its key prefix) run there; the rest run here (task_lane.py).
         here, tasked = task_lane.split(lane, wanted)
+        # Only the endpoints their plan named are listed (W123n), or all when a plan named none.
+        endpoints = endpoints_of(context.instance, job_id, wanted)
+        listing = task_lane.listing_environment(lane, endpoints)
         answers = []
         try:
             if here:
                 launch = pipes_launcher(context, platform, key, COLLECTED, checks=False)
                 answers.append(collect_lane.collect(job_id, context.run.run_id, secrets, vendor, context.log.info,
-                                                    launch, files=here))
+                                                    lambda argv, env: launch(argv, {**env, **listing}), files=here))
             if tasked:
-                answers.append(task_lane.collect(context, job_id, lane, platform, tasked))
+                answers.append(task_lane.collect(context, job_id, lane, platform, tasked, endpoints))
         except (collect_lane.NotReady, collect_lane.RunFailed) as error:
             raise Failure(f"{job_id} files: {error}") from None
         result = answers[0] if len(answers) == 1 else task_lane.merged(answers, "")

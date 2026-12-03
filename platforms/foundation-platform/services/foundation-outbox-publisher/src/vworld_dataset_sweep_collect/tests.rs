@@ -132,3 +132,33 @@ fn the_lane_waits_only_for_sources_it_collects_a_file_of() -> anyhow::Result<()>
     );
     Ok(())
 }
+
+#[test]
+fn the_plan_names_each_release_s_endpoint_and_a_files_run_lists_only_those() {
+    // W123n: every RAON file's run listed every endpoint (108 s of its 270 s, 2026-12-03); its plan now names the
+    // endpoint of each release it gives, and the files run keeps the collection plan's jobs of those endpoints.
+    let mut listing = inventory();
+    listing["jobs"]
+        .as_array_mut()
+        .expect("jobs")
+        .push(json!({"endpoint_slug": "vworld-dataset-other", "source_slug": "vworldkr__other", "files": []}));
+    assert_eq!(
+        release_endpoints(&listing, &BTreeSet::from(["20991231DS99999-1-20260911"])),
+        BTreeMap::from([(
+            "vworld-dataset-synthetic".to_owned(),
+            vec!["20991231DS99999-1-20260911".to_owned()]
+        )])
+    );
+    let plan = || {
+        json!({"status": "planned", "job_count": 2, "jobs": [
+            {"endpoint_slug": "vworld-dataset-synthetic"}, {"endpoint_slug": "vworld-dataset-other"}]})
+    };
+    let mut kept = plan();
+    keep_endpoints(&mut kept, &BTreeSet::from(["vworld-dataset-synthetic"]));
+    assert_eq!(kept["job_count"], 1);
+    assert_eq!(kept["jobs"][0]["endpoint_slug"], "vworld-dataset-synthetic");
+    // An endpoint the catalog no longer has: the files run lists what its plan run listed.
+    let mut unknown = plan();
+    keep_endpoints(&mut unknown, &BTreeSet::from(["vworld-dataset-gone"]));
+    assert_eq!(unknown, plan());
+}

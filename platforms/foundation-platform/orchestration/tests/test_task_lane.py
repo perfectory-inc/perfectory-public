@@ -207,6 +207,16 @@ class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
                          ["vworld_dataset_sweep", "run-1", "20991231DS99999-9-20261101,20991231DS99999-8-20261101"])
         self.assertTrue(override["command"][1].endswith("task_lane.py"))
 
+    def test_the_task_lists_only_the_endpoints_its_plan_named(self):
+        # W123n: every RAON file's run listed every V-World endpoint (108 s of its 270 s, 2026-12-03).
+        params = task_lane.task_params(CONTRACT, SWEEP, "vworld_dataset_sweep", "run-1", {},
+                                       ["20991231DS99999-9-20261101"], ["vworld-dataset-synthetic"])
+        [override] = params["overrides"]["containerOverrides"]
+        self.assertEqual(override["command"][-1], "vworld-dataset-synthetic")
+        self.assertEqual(task_lane.listing_environment(SWEEP, ["a", "b"]),
+                         {f"{SWEEP['env_prefix']}_FILE_ENDPOINTS": "a,b"})
+        self.assertEqual(task_lane.listing_environment(SWEEP, None), {}, "a plan that named none: every endpoint")
+
     def test_a_task_s_overrides_stay_inside_run_task_s_limit(self):
         releases = [f"20991231DS99999-{number}-20261101" for number in range(10000, 10000 + task_lane.TASK_RELEASES)]
         params = task_lane.task_params(CONTRACT, SWEEP, "vworld_dataset_sweep", "0" * 36, {}, releases)

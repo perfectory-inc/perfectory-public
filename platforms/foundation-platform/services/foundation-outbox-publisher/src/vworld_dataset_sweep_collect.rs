@@ -124,6 +124,15 @@ impl Sweep {
         if planned != 0 {
             bail!("plan-vworld-dataset-collection exited {planned}");
         }
+        if let Some(endpoints) = optional_env_value(&format!("{PREFIX}_FILE_ENDPOINTS"))? {
+            // A files run lists only its files' endpoints, which their plan named (W123n: every RAON file's run listed
+            // every endpoint, 108 s of its 270 s).
+            let named = endpoints.split(',').map(str::trim).collect::<BTreeSet<_>>();
+            let mut collection = read_json(&plan)?;
+            keep_endpoints(&mut collection, &named);
+            std::fs::write(&plan, serde_json::to_vec(&collection)?)
+                .with_context(|| format!("failed to write {}", plan.display()))?;
+        }
         let listed = self
             .steps
             .step(
@@ -139,6 +148,49 @@ impl Sweep {
         }
         Ok(inventory)
     }
+}
+
+/// Keeps the collection plan's jobs of the `named` endpoints, or all of them when it lists none of those (the catalog
+/// moved on since the plan named them): a files run then lists what its plan run listed.
+fn keep_endpoints(collection: &mut Value, named: &BTreeSet<&str>) {
+    let Some(jobs) = collection["jobs"].as_array_mut() else {
+        return;
+    };
+    let named_job = |job: &Value| {
+        job["endpoint_slug"]
+            .as_str()
+            .is_some_and(|slug| named.contains(slug))
+    };
+    if jobs.iter().any(named_job) {
+        jobs.retain(named_job);
+        // The inventory holds a plan to its count (`job_count`).
+        collection["job_count"] = json!(collection["jobs"].as_array().map_or(0, Vec::len));
+    }
+}
+
+/// The listing endpoint of each of `releases`, grouped by endpoint, from the inventory that listed them: the files run
+/// of a release lists only its endpoint (`..._FILE_ENDPOINTS`, `Sweep::inventory`).
+fn release_endpoints(
+    inventory: &Value,
+    releases: &BTreeSet<&str>,
+) -> BTreeMap<String, Vec<String>> {
+    let mut endpoints = BTreeMap::<String, Vec<String>>::new();
+    for job in inventory["jobs"].as_array().into_iter().flatten() {
+        let Some(slug) = job["endpoint_slug"].as_str() else {
+            continue;
+        };
+        for file in job["files"].as_array().into_iter().flatten() {
+            let Ok(item) = serde_json::from_value(file.clone()) else {
+                continue;
+            };
+            let release =
+                foundation_publisher_collection::vworld_dataset_file_ingest::release_key(&item);
+            if releases.contains(release.as_str()) {
+                endpoints.entry(slug.to_owned()).or_default().push(release);
+            }
+        }
+    }
+    endpoints
 }
 
 /// The Bronze sources of the catalog's `vworld_dataset` endpoints whose `daily_collection` is `collection`.
@@ -222,6 +274,12 @@ pub async fn run() -> anyhow::Result<()> {
         .iter()
         .map(|file| file.release.as_str())
         .collect::<Vec<_>>();
+    let named = files
+        .iter()
+        .copied()
+        .chain(archives.releases.iter().map(String::as_str))
+        .collect::<BTreeSet<_>>();
+    let endpoints = release_endpoints(&read_json(&inventory)?, &named);
     let unfetched = unfetched_by_source(&lacked.lacking, &archives.lacking);
     let unfetched_files = lacked.lacking.len() + archives.lacking.len();
     println!(
@@ -234,7 +292,7 @@ pub async fn run() -> anyhow::Result<()> {
         "unchanged",
         Some(
             &json!({"collection": sweep.collection, "files": files, "task_files": archives.releases,
-                     "archives_by_source": archives.by_source, "unfetched": unfetched}),
+                     "endpoints": endpoints, "archives_by_source": archives.by_source, "unfetched": unfetched}),
         ),
     );
     Ok(())
