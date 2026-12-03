@@ -247,6 +247,13 @@ API 인지는 매번 달랐다. 그때 우리 AWS run 은 하나도 없었다. �
 3. **게이트웨이의 JSON 거절 본문을 읽는다**: `_type=json` 의 429 는 `OpenAPI_ServiceResponse.cmmMsgHeader.returnReasonCode` 에 코드를 담는다
    (2026-12-04 측정). `result_code` 가 이것을 읽지 못하면 코드 22(하루 할당량)도 끝없이 기다렸을 것이다. 이제 22 는 하루 세움, 23 은 감속이다.
 
+4. **기다리는 동안 키의 풀에 다른 run 이 줄 서면 양보한다**(코디네이터 결정): 키 풀(root ADR-0630 2026-12-04 덧붙임)은 한 자리라 끝없는 기다림이
+   Onbid 의 매시 run 을 굶길 수 있다. run 의 Dagster op 가 같은 풀의 대기 run 을 보면 `FOUNDATION_PLATFORM_YIELD_FILE` 의 파일을 만든다.
+   `call_gateway` 는 429 를 기다릴 때마다 그 파일을 보고, 있으면 기다림을 끝낸다(`GatewayCall::yielded`). 그 run 은 더 묻지 않고, 담은
+   달과 상태를 저장한다. 그리고 WARN "yielded the key to a queued run of its pool" 과 요약의 `yielded` 로 끝난다. 다시 큐에 넣는 것은
+   Dagster 쪽이다(ADR-0630). 시험: `a_429_wait_yields_the_key_to_a_queued_run_of_its_pool`, RTMS
+   `a_429_wait_yields_the_key_and_the_month_is_asked_again_after`.
+
 시험: `a_429_that_outlasts_the_old_backoff_is_still_waited_out_and_answered`, RTMS
 `a_429_is_waited_out_past_the_old_backoff_and_the_kind_s_month_lands`(옛 63 초 백오프보다 429 하나 더), `the_gateway_s_volume_answers_slow_down_or_stop_for_the_day`
 (JSON 의 22·23), `a_parked_api_waits_for_the_next_kst_midnight_and_only_a_run_of_parked_apis_alone_fails`.

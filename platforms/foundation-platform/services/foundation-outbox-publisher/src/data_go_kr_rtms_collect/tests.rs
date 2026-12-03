@@ -160,6 +160,8 @@ async fn an_unreachable_api_stops_its_month_asks_nothing_and_is_asked_again_next
         base_uri: "http://127.0.0.1:9".to_owned(),
         service_key: "test".to_owned(),
         rate,
+        yield_to: None,
+        yielded: false,
     };
     let mut state = State::default();
 
@@ -218,6 +220,8 @@ async fn a_429_is_waited_out_past_the_old_backoff_and_the_kind_s_month_lands() {
         base_uri: server.uri(),
         service_key: "test".to_owned(),
         rate: ProviderRate::new(KEY_RATE),
+        yield_to: None,
+        yielded: false,
     };
     let mut state = State::default();
     let now = at("2026-12-04T17:10:00Z");
@@ -239,7 +243,58 @@ async fn a_429_is_waited_out_past_the_old_backoff_and_the_kind_s_month_lands() {
     assert_eq!(state.budget.calls.get(kind).copied(), Some(refused + 1));
     assert!(parked_until(&state.budget.quota_answered, now).is_empty());
     assert_eq!(
-        run_warning(&state.budget.quota_answered, now, &fetcher.rate_evidence()),
+        run_warning(
+            &state.budget.quota_answered,
+            false,
+            now,
+            &fetcher.rate_evidence()
+        ),
         None
+    );
+}
+
+#[tokio::test]
+async fn a_429_wait_yields_the_key_and_the_month_is_asked_again_after() {
+    // Root ADR-0630, 2026-12-04 note: the run's op made the yield file (a run of the key's pool is queued).
+    let contract = source_contract().unwrap();
+    let kind = "real_transaction_industrial_trade";
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(429).set_body_string("TooManyRequests"))
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let yield_to = dir.path().join("yield");
+    std::fs::write(&yield_to, b"").unwrap();
+    let mut fetcher = Fetcher {
+        http: reqwest::Client::new(),
+        base_uri: server.uri(),
+        service_key: "test".to_owned(),
+        rate: ProviderRate::new(KEY_RATE),
+        yield_to: Some(yield_to),
+        yielded: false,
+    };
+    let mut state = State::default();
+    let now = at("2026-12-04T17:10:00Z");
+    state.roll_budget(now);
+    let answer = ask_month(
+        &mut fetcher,
+        &contract,
+        &mut state,
+        kind,
+        month_index("2026-10").unwrap(),
+        &["00000".to_owned()],
+        now,
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(answer, MonthAnswer::Stopped),
+        "the month is dropped whole"
+    );
+    assert!(fetcher.yielded);
+    assert!(
+        state.fits(kind),
+        "no day's park: asked again after the waiting run"
     );
 }

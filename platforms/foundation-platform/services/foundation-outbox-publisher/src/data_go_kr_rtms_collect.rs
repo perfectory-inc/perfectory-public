@@ -53,7 +53,7 @@ use crate::bronze_object_storage::{
 };
 use crate::data_go_kr_onbid_collect::{
     all_parked, call_gateway, kst_date, parked_until, quota_reset, read_answer, run_warning,
-    Answer, ResultCodes, KEY_RATE,
+    Answer, ResultCodes, KEY_RATE, YIELD_ENV,
 };
 use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
 use outbound_http_infrastructure::{ProviderRate, RateEvidence};
@@ -275,6 +275,10 @@ struct Fetcher {
     service_key: String,
     /// The service key's one adaptive rate, shared by every kind's API ([`KEY_RATE`]).
     rate: ProviderRate,
+    /// The file whose presence asks a 429 wait to yield the key ([`YIELD_ENV`]); and whether one did, so the
+    /// run asks nothing more.
+    yield_to: Option<PathBuf>,
+    yielded: bool,
 }
 
 /// One whole month of one kind: its response lines, the rows the 시군구 counted, and the calls it took.
@@ -320,8 +324,17 @@ impl Fetcher {
         ];
         query.extend(params.iter().map(|(name, value)| (*name, value.clone())));
         let url = format!("{}/{}/{}", self.base_uri, kind.service, kind.operation);
-        let call = call_gateway(&self.http, &self.rate, &kind.operation, &url, &query).await;
+        let call = call_gateway(
+            &self.http,
+            &self.rate,
+            &kind.operation,
+            &url,
+            &query,
+            self.yield_to.as_deref(),
+        )
+        .await;
         *state.budget.calls.entry(name.to_owned()).or_insert(0) += call.attempts;
+        self.yielded |= call.yielded;
         let (status, body) = call.answer?;
         let line = serde_json::to_string(&json!({
             "operation": kind.operation,
@@ -351,7 +364,10 @@ async fn ask_month(
     for lawd in districts {
         let mut seen = 0_u64;
         for page in 1_u64.. {
-            if state.budget.quota_answered.contains(name) || fetcher.unreachable() {
+            if state.budget.quota_answered.contains(name)
+                || fetcher.unreachable()
+                || fetcher.yielded
+            {
                 return Ok(MonthAnswer::Stopped);
             }
             let params = [
@@ -361,7 +377,7 @@ async fn ask_month(
                 ("numOfRows", contract.page_size.to_string()),
             ];
             let sent = fetcher.send(contract, state, name, &params, now).await;
-            if fetcher.unreachable() {
+            if fetcher.unreachable() || fetcher.yielded {
                 return Ok(MonthAnswer::Stopped);
             }
             let (line, answer, attempts) = sent?;
@@ -487,6 +503,8 @@ struct Config {
     state_dir: PathBuf,
     /// A local copy of the 법정동 table (a dry run's); none, the newest in Bronze.
     districts_file: Option<PathBuf>,
+    /// The file whose presence asks a 429 wait to yield the key ([`YIELD_ENV`]).
+    yield_to: Option<PathBuf>,
 }
 
 impl Config {
@@ -513,6 +531,7 @@ impl Config {
             districts_file: optional_env_value(&format!("{PREFIX}_DISTRICTS_FILE"))?
                 .filter(|value| !value.trim().is_empty())
                 .map(PathBuf::from),
+            yield_to: optional_env_value(YIELD_ENV)?.map(PathBuf::from),
         })
     }
 }
@@ -567,6 +586,8 @@ pub async fn run() -> anyhow::Result<()> {
         base_uri: config.base_uri.clone(),
         service_key: config.service_key.clone(),
         rate: ProviderRate::new(KEY_RATE),
+        yield_to: config.yield_to.clone(),
+        yielded: false,
     };
     let live = if config.live_write {
         live_write_target_preflight().context("RTMS collection live-write preflight failed")?;
@@ -665,6 +686,7 @@ pub async fn run() -> anyhow::Result<()> {
         "deferred": deferred,
         "quota_answered": state.budget.quota_answered,
         "parked_until": parked_until(&state.budget.quota_answered, now),
+        "yielded": fetcher.yielded,
         "rates": fetcher.rate_evidence(),
     });
     write_json_file(
@@ -693,7 +715,13 @@ pub async fn run() -> anyhow::Result<()> {
     foundation_publisher_core::pipes::outcome_warned(
         if written { "changed" } else { "unchanged" },
         Some(&summary),
-        run_warning(&state.budget.quota_answered, now, &fetcher.rate_evidence()).as_deref(),
+        run_warning(
+            &state.budget.quota_answered,
+            fetcher.yielded,
+            now,
+            &fetcher.rate_evidence(),
+        )
+        .as_deref(),
     );
     Ok(())
 }
