@@ -479,6 +479,21 @@ class TheLaneAsDeclared(unittest.TestCase):
             self.assertEqual(len(cron.split()), 5, job_id)
             self.assertEqual(timezone, "UTC", job_id)
 
+    def test_the_legal_dong_collector_is_held_fresh_to_the_crosswalk_s_age(self):
+        # Coordinator 2026-12-02 (root ADR-0635): the HUB exports' crosswalk no longer reads the collector's private
+        # state; the collector's own asset fails when no run confirmed the code table within projection.max_age_days.
+        source = json.loads((collect_lane.LAKEHOUSE_CONTRACTS / "code-go-kr-legal-dong.contract.json").read_text(
+            encoding="utf-8"))
+        self.assertEqual(collect_lane.freshness_days(LANES["legal_dong_code_changes"]),
+                         source["projection"]["max_age_days"])
+        for job_id, lane in LANES.items():
+            if "freshness" in lane:
+                self.assertFalse(collect_lane.started_by_inputs(lane), f"{job_id}: a load has no freshness of its own")
+        self.assertIsNone(collect_lane.freshness_days(LANES["court_auction_collect"]))
+        # A pointer to anything but a whole number of days is refused.
+        with self.assertRaises(ValueError):
+            collect_lane.freshness_days({"freshness": "code-go-kr-legal-dong.contract.json#/projection/baseline_comparison"})
+
     def test_every_beat_is_daily_onbid_s_with_the_loss_the_owner_accepted(self):
         for job_id, lane in BEATS.items():
             minute, hour, *rest = collect_lane.beat(lane)[0].split()

@@ -727,6 +727,34 @@ def read_definitions(directory):
     return platform, definitions
 
 
+
+# The tables the 시군구 crosswalk reads besides the change table (root ADR-0635, sigungu_crosswalk.rs CrosswalkPins): its
+# declared table, whose newest build it composes through, and the code snapshots, whose newest a current build was made
+# from. Every export that composes PNUs through it reads them, so each is an edge of its job (root ADR-0624 A1).
+CROSSWALK_INPUTS = ("silver-sigungu-crosswalk", "reference-legal-dong-code-snapshot")
+CROSSWALK_VIA = "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+
+
+def crosswalk_reads(target, status):
+    """The crosswalk's reads of `target`'s export, as dependencies of the graph."""
+    return [{
+        "from": "silver-sigungu-crosswalk",
+        "to": target,
+        "relation": "feeds",
+        "status": status,
+        "via": [CROSSWALK_VIA],
+        "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at "
+                       "its head (root ADR-0635).",
+    }, {
+        "from": "reference-legal-dong-code-snapshot",
+        "to": target,
+        "relation": "feeds",
+        "status": status,
+        "via": [CROSSWALK_VIA],
+        "description": "The export reads the newest code.go.kr full table to show the crosswalk build was made from "
+                       "it (root ADR-0635).",
+    }]
+
 def family_definitions(contracts):
     """group -> the definitions the HUB family files make (root ADR-0551).
 
@@ -749,6 +777,7 @@ def family_definitions(contracts):
             table = f"silver.{snake}"
             edges.append(f"source-building-hub-bulk-to-silver-{lane}")
             edges.append(f"reference-legal-dong-code-change-to-silver-{lane}")
+            edges.extend(f"{crosswalk_input}-to-silver-{lane}" for crosswalk_input in CROSSWALK_INPUTS)
             estimates.append(entry["first_run"]["estimate_seconds"])
             definitions[f"silver-{lane}"] = {
                 "definition": DEFINITION,
@@ -788,8 +817,9 @@ def family_definitions(contracts):
                     "status": "partial",
                     "via": ["platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"],
                     "description": ("The export composes each PNU through the 시군구 crosswalk of "
-                                    "reference.legal_dong_code_change, proven against its current snapshot."),
-                }],
+                                    "reference.legal_dong_code_change, proven against its history since the "
+                                    "build (root ADR-0635)."),
+                }, *crosswalk_reads(f"silver-{lane}", "partial")],
             }
     if not edges:
         return definitions

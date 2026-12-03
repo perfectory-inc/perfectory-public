@@ -30,7 +30,7 @@ last_reviewed: 2026-10-05
 | 지번 근거 | `silver.parcel_boundaries` 의 스냅숏 둘(개편 전·후). 필지 계보는 근거가 아니다(계보가 이 표를 읽는다) |
 | 필지 번호 공식 이력 | `silver.parcel_number_change_history` (VWorld 필지고유번호변동연혁 MK/30527). 형식·격리·줄어듦 한계는 `infra/lakehouse/contracts/vworld-parcel-number-change-history.contract.json`, 수집은 `parcel_number_change_history` 작업(`scripts/ops/parcel-number-change-collect.sh`), 상태는 `/var/lib/foundation-platform/parcel-number-change/` |
 | 저장하면 안 되는 곳 | `infra/lakehouse/contracts/region-code-holders.json` (폐기된 보관처, 짝 모양; `scripts/guard/region-code-pairs-have-one-home.sh` 가 지킨다) |
-| 내보내기가 읽는 투영 | `/var/lib/foundation-platform/legal-dong-code/sigungu-crosswalk.projection.json` (+ 같은 폴더의 `latest-legal-dong-snapshot.json`, 수집 상태 `accepted.json`) |
+| 내보내기가 읽는 대조 | 선언된 표 `silver.sigungu_crosswalk`(짝짓기 레인이 짝짓기마다 빌드 하나를 쓴다, 루트 ADR-0635). 호스트의 짝짓기가 쓰던 투영 파일은 내보내기가 더는 읽지 않는다 |
 | 스튜어드 목록 | `/var/lib/foundation-platform/legal-dong-code/steward-review.json` |
 
 ## 1. 끝에서 끝까지
@@ -58,10 +58,10 @@ lineage_stewardship (06:50, spark 3자리)
                                                → loaded/ 로 옮김. 실패하면 단위 전체가 실패(계보로 넘어가지 않음)
                                                어느 넘김이든 적재 전에 pairing-owed.json 을 쓰고, 짝 맞추기가 성공해야 지운다(4 절)
   0.. 계보 스튜어드 순환                          (ADR-0115)
-허브 내보내기 (수동)
-  FOUNDATION_SIGUNGU_CROSSWALK_PROJECTION=…projection.json  → 투영을 읽고 (비교가 켜져 있으면) 기준 27쌍과 비교,
-                                               다르면 거부. 수집 확인이 max_age_days 보다 오래됐거나, 수집이 넘긴 표가
-                                               투영의 표가 아니거나, 카탈로그의 변경표 스냅숏이 투영의 것과 다르면 거부
+허브 내보내기
+  silver.sigungu_crosswalk 의 가장 새 빌드      → 머리에서 읽고 (비교가 켜져 있으면) 기준 27쌍과 비교, 다르면 거부.
+                                               가장 새 전체 표가 빌드의 표가 아니거나, 빌드가 이름한 변경표
+                                               스냅숏 뒤에 압축(replace) 아닌 스냅숏이 있으면 거부(2 절)
 ```
 
 짝은 이 순서로 정한다(`code_go_kr_legal_dong.pair_changes`). 앞 단계가 정하지 못한 코드만 다음 단계로 간다.
@@ -90,39 +90,33 @@ lineage_stewardship (06:50, spark 3자리)
 
 ## 2. Before a hub export
 
-허브 내보내기 넷(`export-building-register-title-silver-handoff`, `…-unit-…`, `…-unit-area-…`, 허브 공통 내보내기)은
-대응표 투영 없이는 돌지 않는다.
+허브 내보내기(`export-building-register-title-silver-handoff`, `…-unit-…`, `…-unit-area-…`, 허브 공통 내보내기)는
+시군구 대조를 선언된 표 `silver.sigungu_crosswalk` 에서 읽는다(루트 ADR-0635; `sigungu_crosswalk.rs`). 법정동 짝짓기
+레인(`run-lineage-stewardship`)이 짝짓기마다 빌드 하나를 쓰고, 내보내기는 그 실행에서 한 번 고정한 머리에서 가장 새
+빌드(계약의 판 순서, `built_at_utc`)를 읽는다. 카탈로그는 실행의 것이다(`CatalogSettings`: Lakekeeper 에서는 레인의
+클라이언트). 표처럼 옛 코드 → 새 코드(`old_code`, `new_code`) 방향이다.
 
-```bash
-export FOUNDATION_SIGUNGU_CROSSWALK_PROJECTION=/var/lib/foundation-platform/legal-dong-code/sigungu-crosswalk.projection.json
-```
-
-허브 레인 새로 고침(`scripts/ops/silver-refresh.sh`, [Silver 레인 새로 고침 런북](./silver-refresh.md))은 이 경로를
-스스로 둔다. 아래 거부는 그 실행의 journal 에도 같은 문구로 나온다.
-
-내보내기는 Iceberg 카탈로그(`FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI`, `…_WAREHOUSE`, `…_CATALOG_TOKEN`,
-`lakehouse-control` 의 `.env.lakehouse`)에 `reference.legal_dong_code_change` 의 현재 스냅숏을 묻는다. 투영이
-적은 스냅숏(`change_table_snapshot_id`)과 같아야 한다. 투영 형식은 `sigungu_crosswalk_projection.v2` 이고, 표처럼
-옛 코드 → 새 코드(`old_code`, `new_code`) 방향이다.
+수집이 code.go.kr 표를 여전히 확인하는지는 내보내기가 묻지 않는다. 그것은 수집 자산 `collect/legal_dong_code_changes`
+의 신선도다: AWS 의 `FreshnessPolicy` 가 `projection.max_age_days` 를 넘으면 실패하고 슬랙으로 알린다(코디네이터
+2026-12-02, 루트 ADR-0635).
 
 내보내기가 거부하는 경우와 고치는 법:
 
 | 거부 문구 | 뜻 | 할 일 |
 | --- | --- | --- |
-| `FOUNDATION_SIGUNGU_CROSSWALK_PROJECTION is not set` | 투영을 가리키지 않았다 | 위 변수를 둔다 |
-| `cannot read the crosswalk projection` / `latest-snapshot marker … is missing` | 짝 맞추기가 한 번도 안 돌았다 | 3 절의 감독 첫 실행 |
-| `… is stale` | 더 새 전체 표가 적재(또는 수집이 넘김)됐는데 짝 맞추기가 아직 그 표로 돌지 않았거나 실패했다 | `lineage_stewardship` 이 넘김을 적재하게 둔다. 실패했으면 원인을 고치고 다시 돌린다 |
-| `collector's state … is missing` | 수집이 한 번도 검사를 통과하지 못했다 | 3 절의 감독 첫 실행 |
-| `no collection has confirmed … for N days` | 수집 작업이 `projection.max_age_days` 넘게 성공하지 못했다 | `legal_dong_code_changes` 의 실패 알림·journal 을 본다(4 절) |
-| `catalog's current snapshot is …` | 투영을 쓴 뒤 변경표가 바뀌었다(다른 쓰기, 롤백) | 계보 단위를 다시 돌려 투영을 새로 쓴다 |
-| `is a view of …, not of reference.legal_dong_code_change` / schema `…v1` | 옛 짝 맞추기가 쓴 투영이다 | 새 릴리스로 계보 단위를 다시 돌린다 |
-| `Iceberg catalog is not configured` | 내보내기 환경에 카탈로그 변수가 없다 | `.env.lakehouse` 가 있는 `lakehouse-control` 에서 돌린다 |
-| `disagrees with the hand pairs` | 비교가 켜져 있고 투영이 기준 27쌍과 다르다 | 6 절 |
+| `silver.sigungu_crosswalk holds no build` | 짝짓기 레인이 아직 한 번도 빌드를 쓰지 않았다 | 짝짓기 레인을 돌린다(입력이 바뀌면 선다) |
+| `… is stale` | 더 새 전체 표가 `reference.legal_dong_code_snapshot` 에 적재됐는데 짝짓기가 아직 그 표로 돌지 않았거나 실패했다 | 짝짓기 레인이 돌게 둔다. 실패했으면 원인을 고치고 다시 돌린다 |
+| `holds no full table` | 스냅숏 표가 비었다 | 법정동 스냅숏 적재를 먼저 돌린다 |
+| `has moved past build` | 빌드가 이름한 변경표 스냅숏 뒤에 압축이 아닌 커밋(append)이 있다: 짝짓기가 붙인 뒤 빌드를 쓰지 못했다 | 짝짓기 레인을 다시 돌린다. 압축(정비 레인의 `replace`)만 있으면 거부하지 않는다 |
+| `no longer reaches snapshot` | 변경표의 계보가 빌드가 이름한 스냅숏에 닿지 않는다(그 사이가 만료됐다) | 짝짓기 레인을 다시 돌려 새 빌드를 쓴다 |
+| `disagree on what it was made from` / `level` | 한 빌드의 줄이 서로 다른 표·스냅숏을 말하거나 시도·시군구가 아닌 수준이 있다 | 짝짓기 레인의 쓰기를 고친다 |
+| `lakehouse catalog is not configured` | 내보내기 환경에 카탈로그 변수가 없다 | 레인의 환경으로 돌린다 |
+| `disagrees with the hand pairs` | 비교가 켜져 있고 빌드가 기준 27쌍과 다르다 | 6 절 |
 | `baseline_comparison is off without retired_by` | 비교를 증거 없이 껐다 | 6 절의 '기준 비교 끄기' |
 | `UnmappedGovernedSigungu` | 통합 시도의 코드에 짝이 없다 | 스튜어드 목록을 본다(5 절) |
 
-내보내기 요약(`sigungu_sido.crosswalk`, 허브 공통은 `sigungu_crosswalk`)에는 투영 경로, sha256, 전체 표 스냅숏,
-변경표의 Iceberg 스냅숏 id, 기준 비교가 켜졌는지(`baseline_comparison`)가 남는다.
+내보내기 요약(`sigungu_sido.crosswalk`, 허브 공통은 `sigungu_crosswalk`)에는 대조 표와 빌드(`build_id`), 전체 표
+스냅숏, 변경표의 Iceberg 스냅숏 id, 기준 비교가 켜졌는지(`baseline_comparison`)가 남는다.
 
 ## 3. Turning it on
 
@@ -318,8 +312,8 @@ ADR-0145 §3: 27쌍은 첫 실운영에서 변경표가 그것을 재현하면 �
 증거 없이는 끌 수 없다(내보내기가 거부한다).
 
 1. 3 절 4 번 확인이 아무 줄도 내지 않은 실행을 고른다.
-2. 그 실행의 투영 파일에서 `change_table_snapshot_id`, `legal_dong_snapshot_record` 를, 파일 자체의 sha256 을
-   `sha256sum sigungu-crosswalk.projection.json` 으로 얻는다.
+2. 그 실행이 `silver.sigungu_crosswalk` 에 쓴 빌드에서 `change_table_snapshot_id`, `legal_dong_snapshot_record` 와
+   `build_id`(빌드 내용의 sha256, 루트 ADR-0635)를 얻는다. `build_id` 가 `projection_sha256` 자리에 간다.
 3. PR 에서 `projection.baseline_comparison` 을 `{"required": false, "retired_by": {"change_table_snapshot_id": …,
    "legal_dong_snapshot_record": …, "projection_sha256": …}}` 로 바꾼다. 그 뒤로 기준 파일은 시험 자료로만 남는다.
 

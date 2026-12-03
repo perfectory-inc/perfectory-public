@@ -244,16 +244,6 @@
       "description": "짝짓기 레인이 짝짓기마다 변경 표의 시군구 view(투영)를 빌드 하나로 쓴다(루트 ADR-0635). 같은 투영은 같은 빌드라 다시 쓰지 않는다."
     },
     {
-      "from": "silver-sigungu-crosswalk",
-      "to": "silver-building-register-titles",
-      "relation": "feeds",
-      "status": "planned",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
-      ],
-      "description": "HUB 내보내기는 시군구 대조를 이 표의 가장 새 빌드에서 읽는다(루트 ADR-0635, W101c 의 HUB 쪽). 그 변경이 오기 전까지는 투영 파일을 읽는다."
-    },
-    {
       "from": "source-mois-standard-code",
       "to": "reference-legal-dong-code-snapshot",
       "relation": "feeds",

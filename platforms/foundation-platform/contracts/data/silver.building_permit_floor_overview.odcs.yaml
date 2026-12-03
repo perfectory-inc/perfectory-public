@@ -156,4 +156,6 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "reference.legal_dong_code_change"
+      - "reference.legal_dong_code_snapshot"
+      - "silver.sigungu_crosswalk"
       - "source-building-hub-bulk"

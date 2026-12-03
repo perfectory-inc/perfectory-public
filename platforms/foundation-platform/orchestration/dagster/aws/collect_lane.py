@@ -231,6 +231,18 @@ def beat(lane):
     return declared["cron"], declared["timezone"]
 
 
+def freshness_days(lane):
+    """The days within which a collector's run must have read its source to the end, from the pointer into its source
+    contract (`freshness`); None for a lane that states none."""
+    if "freshness" not in lane:
+        return None
+    name, _, pointer = lane["freshness"].partition("#")
+    days = resolve(json.loads((LAKEHOUSE_CONTRACTS / name).read_text(encoding="utf-8")), pointer)
+    if isinstance(days, bool) or not isinstance(days, int) or days < 1:
+        raise ValueError(f"{lane['freshness']} is not a whole number of days")
+    return days
+
+
 def vendor_function(platform):
     return f"{platform['tags']['project']}-r2-vend"
 
