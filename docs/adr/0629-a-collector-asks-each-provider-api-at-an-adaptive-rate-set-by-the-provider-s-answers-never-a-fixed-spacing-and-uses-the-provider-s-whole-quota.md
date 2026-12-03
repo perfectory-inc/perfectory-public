@@ -204,3 +204,24 @@ RTMS run b76e0131(06:13-06:52Z)은 149 달을 담았다. 하지만 12 API 중 11
 
 시험: `a_429_window_is_waited_out_and_every_api_of_the_key_shares_one_rate`, `a_bare_429_that_outlasts_the_attempts_parks_only_that_api`
 (시도 × (기다림 + 1)), RTMS `a_429_that_outlasts_the_attempts_parks_its_kind_and_the_next_kind_is_asked`.
+
+**2026-12-03 덧붙임 c(W101f, 코디네이터 결정): 백오프를 넘긴 429 는 그 run 에서만 그 API 를 멈춘다. 하루를 세우는 것은 할당량 답뿐이다.**
+덧붙임 b 가 산 뒤의 RTMS run 0e1a2a16(12-04 KST 첫 run, 15:02-15:16Z)에서도 12 API 중 11 개가 75-106 번 답한 뒤 429 를 냈다. 그 429 는
+63 초의 백오프와 0.5 req/s 까지 깎인 키 속도를 넘겼다. 코디네이터가 사장의 포털에서 확인했다: RTMS 16 개 활용신청은 모두 운영 계정이고
+하루 1,000,000 번이다. 그러니 그 429 는 하루 할당량이 아니라 게이트웨이의 폭주 벌칙이다.
+
+1. **시도와 백오프를 넘긴 429 는 그 API 를 이 run 에서만 멈춘다**(`Fetcher::run_parked`, Onbid 는 `Sent::OverBudget`). 요약의 `parked_until`
+   은 "the next run" 이고, 완료 검사는 WARN 이다. 다음 run(박자든 수동이든)이 다시 묻는다. 파일 데이터의 OpenAPI 대조는 그 run 에서
+   그 이유로 건너뛴다.
+2. **KST 하루를 세우는 것은 할당량 답뿐이다**: 코드 22, 또는 할당량이 넘었다고 말하는 429 다(`Budget::quota_answered`).
+3. **잘못된 규칙으로 저장된 하루 세움은 버린다**: 상태의 필드가 `quota_refused` 에서 `quota_answered` 로 바뀌었다. 그래서 12-03 에 429
+   로 적힌 세움은 읽히지 않는다. 그날 어떤 run 도 할당량 답을 받지 않았다(이력 12-03). 손으로 상태를 고치지 않는다.
+4. 계획한 API 가 모두 세워졌고(하루든 run 이든) 아무것도 담지 못한 run 만 멈춘 것이다. Onbid 의 계획은 그날 물은 API 들이다
+   (덧붙임 b 뒤로 속도 증거는 키 하나라 API 이름이 없다).
+
+다음(측정 뒤): 벌칙이 얼마나 가는지와 실제 초당 한도를 매시간의 수동 run 으로 잰다. 그다음 키 속도가 한도 아래에서 시작해 올라가게
+한다(AIMD/CUBIC, 처음부터 벌칙을 밟지 않게).
+
+시험: `a_bare_429_that_outlasts_the_attempts_parks_only_that_api`(이 run 만, 다음 run 은 다시 물음),
+`a_parked_api_waits_for_the_next_kst_midnight_or_the_next_run_and_only_a_run_of_parked_apis_alone_fails`,
+`a_state_saved_with_the_old_day_parks_loads_without_them`, RTMS `a_429_that_outlasts_the_attempts_parks_its_kind_and_the_next_kind_is_asked`.

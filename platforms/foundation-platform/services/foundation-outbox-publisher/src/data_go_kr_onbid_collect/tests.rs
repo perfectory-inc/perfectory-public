@@ -875,7 +875,7 @@ async fn a_spent_budget_stops_the_api_and_leaves_the_pass_incomplete() -> anyhow
     let now = at("2099-01-01T00:00:00Z");
     let mut state = State::default();
     state.roll_budget(now);
-    state.budget.quota_refused.insert("item_list".to_owned());
+    state.budget.quota_answered.insert("item_list".to_owned());
     let server = provider(&[item("A-1", 1)]).await?;
     let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
     let report = collect(&contract, &mut fetcher, &mut state, now).await?;
@@ -919,7 +919,7 @@ async fn a_per_second_answer_slows_the_api_and_the_request_is_asked_again() -> a
         .await?;
     assert!(matches!(sent, super::Sent::Answer(Answer::Rows { .. })));
     assert_eq!(state.budget.calls.get("item_detail").copied(), Some(2));
-    assert!(!state.budget.quota_refused.contains("item_detail"));
+    assert!(!state.budget.quota_answered.contains("item_detail"));
     // Only the answer that was data is a Bronze line; the slow-down is in the run's evidence.
     assert_eq!(fetcher.lines.get(&Api::ItemDetail).map(Vec::len), Some(1));
     let evidence = fetcher.rate_evidence();
@@ -969,7 +969,7 @@ async fn remaining_zero_in_the_rate_limit_fields_does_not_stop_the_api_for_the_d
         .await?;
     assert!(matches!(second, super::Sent::Answer(Answer::Rows { .. })));
     assert_eq!(state.budget.calls.get("item_detail").copied(), Some(2));
-    assert!(state.budget.quota_refused.is_empty());
+    assert!(state.budget.quota_answered.is_empty());
     Ok(())
 }
 
@@ -1001,8 +1001,13 @@ async fn a_bare_429_that_outlasts_the_attempts_parks_only_that_api() -> anyhow::
     let parked = fetcher
         .send(&mut state, Api::ItemDetail, &params, now)
         .await?;
-    assert!(matches!(parked, super::Sent::Answer(Answer::QuotaRefused)));
-    assert!(state.budget.quota_refused.contains("item_detail"));
+    // Stopped for this run, not for the KST day (root ADR-0629, addendum 2026-12-03 c).
+    assert!(matches!(parked, super::Sent::OverBudget));
+    assert!(fetcher.run_parked.contains("item_detail"));
+    assert!(
+        state.budget.quota_answered.is_empty(),
+        "no day's park on a 429"
+    );
     let attempts = super::DATA_GO_KR.max_attempts * (super::WINDOW_WAITS + 1);
     assert_eq!(
         state.budget.calls.get("item_detail").copied(),
@@ -1013,7 +1018,7 @@ async fn a_bare_429_that_outlasts_the_attempts_parks_only_that_api() -> anyhow::
         !fetcher.lines.contains_key(&Api::ItemDetail),
         "a refusal is no Bronze line"
     );
-    // Parked for the rest of the KST day: asked no more.
+    // Parked for the rest of the run: asked no more.
     assert!(matches!(
         fetcher
             .send(&mut state, Api::ItemDetail, &params, now)
@@ -1027,7 +1032,12 @@ async fn a_bare_429_that_outlasts_the_attempts_parks_only_that_api() -> anyhow::
     // The run's other APIs are still asked.
     let other = fetcher.send(&mut state, Api::ItemList, &[], now).await?;
     assert!(matches!(other, super::Sent::Answer(Answer::Rows { .. })));
-    assert_eq!(state.budget.quota_refused.len(), 1);
+    assert_eq!(fetcher.run_parked.len(), 1);
+    // The next run (a new Fetcher, the same state) asks it again.
+    let mut next = Fetcher::new(&contract, &server.uri(), KEY)?;
+    assert!(next.run_parked.is_empty());
+    let _ = next.send(&mut state, Api::ItemDetail, &params, now).await?;
+    assert!(state.budget.calls.get("item_detail").copied() > Some(attempts));
     Ok(())
 }
 
@@ -1065,7 +1075,7 @@ async fn a_429_window_is_waited_out_and_every_api_of_the_key_shares_one_rate() -
         .await?;
     assert!(matches!(sent, super::Sent::Answer(Answer::Rows { .. })));
     assert!(
-        state.budget.quota_refused.is_empty(),
+        state.budget.quota_answered.is_empty(),
         "a window, not the day"
     );
     assert_eq!(
@@ -1084,8 +1094,13 @@ async fn a_429_window_is_waited_out_and_every_api_of_the_key_shares_one_rate() -
 }
 
 #[test]
-fn a_parked_api_waits_for_the_next_kst_midnight_and_only_a_run_of_parked_apis_alone_fails() {
-    let parked = std::collections::BTreeSet::from(["item_detail".to_owned()]);
+fn a_parked_api_waits_for_the_next_kst_midnight_or_the_next_run_and_only_a_run_of_parked_apis_alone_fails(
+) {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let day = BTreeSet::from(["item_detail".to_owned()]);
+    let run = BTreeSet::from(["item_list".to_owned()]);
+    let none = BTreeSet::new();
     // 02:04Z is 11:04 KST: the quotas reset at the next KST midnight, 15:00Z.
     let now = at("2026-12-03T02:04:00Z");
     assert_eq!(super::quota_reset(now), at("2026-12-03T15:00:00Z"));
@@ -1094,34 +1109,53 @@ fn a_parked_api_waits_for_the_next_kst_midnight_and_only_a_run_of_parked_apis_al
         at("2026-12-04T15:00:00Z")
     );
     assert_eq!(
-        super::parked_until(&parked, now),
-        std::collections::BTreeMap::from([(
-            "item_detail".to_owned(),
-            "2026-12-03T15:00:00+00:00".to_owned()
-        )])
+        super::parked_until(&day, &run, now),
+        BTreeMap::from([
+            (
+                "item_detail".to_owned(),
+                "2026-12-03T15:00:00+00:00".to_owned()
+            ),
+            ("item_list".to_owned(), super::parked::NEXT_RUN.to_owned()),
+        ])
     );
     assert_eq!(
-        super::run_warning(&parked, now, &[]).as_deref(),
-        Some("provider quota spent, parked until 2026-12-03T15:00:00+00:00: item_detail")
+        super::run_warning(&day, &run, now, &[]).as_deref(),
+        Some(
+            "provider quota spent, parked until 2026-12-03T15:00:00+00:00: item_detail; HTTP 429 through              the backoff, stopped for this run and asked again next run: item_list"
+        )
     );
-    assert_eq!(
-        super::run_warning(&std::collections::BTreeSet::new(), now, &[]),
-        None
-    );
-    assert!(super::all_parked(["item_detail"], &parked, false));
-    assert!(
-        !super::all_parked(["item_detail"], &parked, true),
-        "it landed something"
-    );
-    assert!(!super::all_parked(
+    assert_eq!(super::run_warning(&none, &none, now, &[]), None);
+    assert!(super::all_parked(
         ["item_detail", "item_list"],
-        &parked,
+        &day,
+        &run,
         false
     ));
     assert!(
-        !super::all_parked(std::iter::empty::<&str>(), &parked, false),
+        !super::all_parked(["item_detail"], &day, &run, true),
+        "it landed something"
+    );
+    assert!(!super::all_parked(
+        ["item_detail", "item_bid_info"],
+        &day,
+        &run,
+        false
+    ));
+    assert!(
+        !super::all_parked(std::iter::empty::<&str>(), &day, &run, false),
         "nothing planned"
     );
+}
+
+#[test]
+fn a_state_saved_with_the_old_day_parks_loads_without_them() {
+    // 2026-12-03: `quota_refused` held 429s under the day's rule, none from a quota answer; the field is now
+    // `quota_answered`, so the old parks are not read (root ADR-0629, addendum 2026-12-03 c).
+    let state: State = serde_json::from_value(json!({"budget": {
+        "kst_date": "2026-12-04", "calls": {"item_detail": 99}, "quota_refused": ["item_detail"]}}))
+    .unwrap();
+    assert!(state.budget.quota_answered.is_empty());
+    assert_eq!(state.budget.calls.get("item_detail").copied(), Some(99));
 }
 
 #[tokio::test]
@@ -1143,7 +1177,7 @@ async fn the_gateway_quota_answer_waits_for_tomorrow_and_a_refusal_fails_the_run
     let mut state = State::default();
     let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
     collect(&contract, &mut fetcher, &mut state, now).await?;
-    assert!(state.budget.quota_refused.contains("announcement_list"));
+    assert!(state.budget.quota_answered.contains("announcement_list"));
     assert_eq!(
         state.budget.calls.get("announcement_list").copied(),
         Some(1)

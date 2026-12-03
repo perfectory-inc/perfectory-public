@@ -35,7 +35,7 @@ use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::ledger_pool;
 use outbound_http_infrastructure::{
-    classify_response, execute_paced, quota_fields, slow_down_of_transport, AttemptError, Backoff,
+    classify_response, execute_paced, quota_fields, slow_down_of_transport, AttemptError,
     OutboundHttpError, ProviderRate, RateEvidence, ResilienceAudit, ResilienceCtx, RetryDecision,
     SlowDown, DATA_GO_KR,
 };
@@ -192,9 +192,12 @@ pub(crate) struct PendingResult {
 pub(crate) struct Budget {
     pub(crate) kst_date: Option<NaiveDate>,
     pub(crate) calls: BTreeMap<String, u32>,
-    /// APIs parked for this day, their provider quota spent: the gateway's quota answer, or an HTTP
-    /// 429 that outlasted the attempts (root ADR-0629, addendum 2026-12-03).
-    pub(crate) quota_refused: BTreeSet<String>,
+    /// APIs parked for this KST day: the gateway's quota answer (code 22 or a 429 saying the quota is spent).
+    /// An HTTP 429 that outlived the backoff parks an API for the run only ([`Fetcher::run_parked`], root
+    /// ADR-0629, addendum 2026-12-03 c). The field was `quota_refused`, which also held such 429s under the
+    /// day's rule (2026-12-03); a state that still has it loads without them.
+    #[serde(default)]
+    pub(crate) quota_answered: BTreeSet<String>,
     /// 물건상세 media downloads attempted on this KST day (ADR-0296 §2), bounded by the contract's
     /// `media.daily_download_limit`.
     #[serde(default)]
@@ -654,6 +657,8 @@ pub(crate) struct Fetcher<'a> {
     service_key: String,
     /// The key's one rate ([`KEY_RATE`]), shared by every API of the run.
     rate: ProviderRate,
+    /// APIs whose HTTP 429 outlived the backoff: asked no more by this run, asked again by the next.
+    pub(crate) run_parked: BTreeSet<String>,
     pub(crate) lines: BTreeMap<Api, Vec<String>>,
 }
 
@@ -689,37 +694,12 @@ pub(crate) struct GatewayCall {
     /// The API's answers were lost too many times in a row: the run stops asking it
     /// ([`ProviderRate::unreachable`]); a later run asks it again.
     pub(crate) unreachable: bool,
-    /// The API still answered HTTP 429 when the pace layer's attempts were spent and the rate limit's
-    /// window was waited out ([`WINDOW_WAITS`]), whatever its body said: its quota is taken as spent until
-    /// the provider's reset ([`quota_reset`]), and the caller
-    /// parks only that API, as for the day's quota answer (root ADR-0629, addendum 2026-12-03:
-    /// 2026-12-03 RTMS run f3b55462 failed whole on `getRTMSDataSvcInduTrade` answering a bare
-    /// `TooManyRequests` before it reached the other kinds' APIs).
+    /// The API still answered HTTP 429 when the pace layer's attempts were spent and the backoff
+    /// ([`WINDOW_WAITS`]) was waited out, whatever its body said: the caller stops only that API, for this run
+    /// only (root ADR-0629, addenda 2026-12-03 and c: 2026-12-03 RTMS run f3b55462 failed whole on
+    /// `getRTMSDataSvcInduTrade` answering a bare `TooManyRequests`; the gateway's burst penalty, not a quota).
     pub(crate) parked: bool,
 }
-
-/// How a data.go.kr HTTP 429 is waited out before its API is parked for the day (root ADR-0629, addendum
-/// 2026-12-03 b): the gateway's 429 is first a window of its rate limit (`X-RateLimit-Limit 35`; the portal's
-/// code 23 is its per-second limit), which the pace layer's attempts (250 ms, full jitter) never outlast.
-/// RTMS run b76e0131 parked 11 of its 12 APIs after three 429s within 0.1 s, each having answered 38-245
-/// calls. The standard exponential backoff with full jitter, [`WINDOW_WAITS`] waits from 1 s doubling
-/// (63 s at most in all), the shared rate cut on each 429 and held for any `Retry-After`
-/// ([`ProviderRate::throttled`]); a 429 still there after it is the day's quota ([`GatewayCall::parked`]).
-/// Tests wait milliseconds.
-const WINDOW: Backoff = Backoff {
-    initial: if cfg!(test) {
-        Duration::from_millis(1)
-    } else {
-        Duration::from_secs(1)
-    },
-    max: if cfg!(test) {
-        Duration::from_millis(32)
-    } else {
-        Duration::from_secs(32)
-    },
-    jitter: true,
-};
-const WINDOW_WAITS: u32 = 6;
 
 /// The one adaptive rate of a run's data.go.kr service key (root ADR-0629, addendum 2026-12-03 b): every
 /// operation the run asks with the key shares it, so a 429 from any of them slows all, and a kind asked
@@ -814,6 +794,7 @@ impl<'a> Fetcher<'a> {
             base_uri: base_uri.trim_end_matches('/').to_owned(),
             service_key: service_key.to_owned(),
             rate: ProviderRate::new(KEY_RATE),
+            run_parked: BTreeSet::new(),
             lines: BTreeMap::new(),
         })
     }
@@ -830,7 +811,10 @@ impl<'a> Fetcher<'a> {
         params: &[(&str, String)],
         now: DateTime<Utc>,
     ) -> anyhow::Result<Sent> {
-        if state.budget.quota_refused.contains(api.name()) || self.rate.unreachable() {
+        if state.budget.quota_answered.contains(api.name())
+            || self.run_parked.contains(api.name())
+            || self.rate.unreachable()
+        {
             return Ok(Sent::OverBudget);
         }
         let endpoint = self.contract.endpoint(api);
@@ -846,8 +830,8 @@ impl<'a> Fetcher<'a> {
             return Ok(Sent::OverBudget);
         }
         if call.parked {
-            state.budget.quota_refused.insert(api.name().to_owned());
-            return Ok(Sent::Answer(Answer::QuotaRefused));
+            self.run_parked.insert(api.name().to_owned());
+            return Ok(Sent::OverBudget);
         }
         let (status, body) = call.answer?;
         let line = json!({
@@ -864,7 +848,7 @@ impl<'a> Fetcher<'a> {
         let answer = read_answer(&self.contract.result_codes, status, &body)
             .with_context(|| format!("{} {:?}", api.name(), params))?;
         if answer == Answer::QuotaRefused {
-            state.budget.quota_refused.insert(api.name().to_owned());
+            state.budget.quota_answered.insert(api.name().to_owned());
         }
         Ok(Sent::Answer(answer))
     }
@@ -1406,7 +1390,7 @@ pub async fn run() -> anyhow::Result<()> {
         "calls": state.budget.calls,
         "phases": phases,
         "rates": rates,
-        "parked_until": parked_until(&state.budget.quota_refused, now),
+        "parked_until": parked_until(&state.budget.quota_answered, &fetcher.run_parked, now),
         "media": media_report,
         "announcement_media": announcement_media_report,
         "objects": objects,
@@ -1449,14 +1433,19 @@ pub async fn run() -> anyhow::Result<()> {
         );
     }
     print_evidence(&phases, &rates);
-    let parked = &state.budget.quota_refused;
+    let (day, run) = (&state.budget.quota_answered, &fetcher.run_parked);
     let written = objects.iter().any(|object| object.written);
     if all_parked(
-        rates
-            .iter()
-            .map(|api| api.api.as_str())
-            .chain(parked.iter().map(String::as_str)),
-        parked,
+        // The APIs asked today, and those parked before they were asked (one key rate: the rates are one).
+        state
+            .budget
+            .calls
+            .keys()
+            .chain(day)
+            .chain(run)
+            .map(String::as_str),
+        day,
+        run,
         written,
     ) {
         return Err(foundation_publisher_core::provider_outcome::Stopped(format!(
@@ -1471,9 +1460,9 @@ pub async fn run() -> anyhow::Result<()> {
             "phases": phases,
             "calls": state.budget.calls,
             "rates": rates,
-            "parked_until": parked_until(parked, now),
+            "parked_until": parked_until(day, run, now),
         })),
-        run_warning(parked, now, &rates).as_deref(),
+        run_warning(day, run, now, &rates).as_deref(),
     );
     Ok(())
 }
@@ -1486,6 +1475,7 @@ pub(crate) use bronze::persist;
 mod closed;
 mod parked;
 pub(crate) use parked::{all_parked, parked_until, quota_reset, run_warning};
+use parked::{WINDOW, WINDOW_WAITS};
 mod follow_ups;
 #[cfg(test)]
 pub(crate) use coverage::{kst14, kst14_of, MEDIA_FIELDS};

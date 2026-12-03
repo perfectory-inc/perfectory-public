@@ -98,7 +98,7 @@ fn a_month_starts_unless_the_provider_gave_the_day_s_quota_answer() {
     state.roll_budget(at("2026-11-30T15:40:00Z"));
     let kind = "real_transaction_land_trade";
     assert!(state.fits(kind), "before the API's first answer");
-    state.budget.quota_refused.insert(kind.to_owned());
+    state.budget.quota_answered.insert(kind.to_owned());
     assert!(
         !state.fits(kind),
         "the provider's quota answer stops the day"
@@ -160,6 +160,7 @@ async fn an_unreachable_api_stops_its_month_asks_nothing_and_is_asked_again_next
         base_uri: "http://127.0.0.1:9".to_owned(),
         service_key: "test".to_owned(),
         rate,
+        run_parked: BTreeSet::new(),
     };
     let mut state = State::default();
 
@@ -178,7 +179,7 @@ async fn an_unreachable_api_stops_its_month_asks_nothing_and_is_asked_again_next
     assert!(matches!(answer, MonthAnswer::Stopped));
     assert_eq!(fetcher.rate.requests(), 0, "nothing was sent");
     assert!(
-        state.budget.quota_refused.is_empty(),
+        state.budget.quota_answered.is_empty(),
         "not the day's quota: the next run asks it again"
     );
     assert_eq!(
@@ -217,6 +218,7 @@ async fn a_429_that_outlasts_the_attempts_parks_its_kind_and_the_next_kind_is_as
         base_uri: server.uri(),
         service_key: "test".to_owned(),
         rate: ProviderRate::new(KEY_RATE),
+        run_parked: BTreeSet::new(),
     };
     let mut state = State::default();
     let now = at("2026-12-03T02:04:00Z");
@@ -236,7 +238,9 @@ async fn a_429_that_outlasts_the_attempts_parks_its_kind_and_the_next_kind_is_as
     .await
     .unwrap();
     assert!(matches!(first, MonthAnswer::Stopped));
-    assert!(!state.fits(parked), "parked for the rest of the KST day");
+    // Stopped for this run, not the KST day (root ADR-0629, addendum 2026-12-03 c): the next run asks it.
+    assert!(fetcher.run_parked.contains(parked));
+    assert!(state.fits(parked), "no day's park on a 429");
     let second = ask_month(
         &mut fetcher,
         &contract,
@@ -251,11 +255,12 @@ async fn a_429_that_outlasts_the_attempts_parks_its_kind_and_the_next_kind_is_as
     assert!(matches!(second, MonthAnswer::Whole(_)));
     assert!(state.fits(asked));
     assert_eq!(
-        parked_until(&state.budget.quota_refused, now),
-        BTreeMap::from([(parked.to_owned(), "2026-12-03T15:00:00+00:00".to_owned())])
+        parked_until(&state.budget.quota_answered, &fetcher.run_parked, now),
+        BTreeMap::from([(parked.to_owned(), "the next run".to_owned())])
     );
     assert_eq!(
-        run_warning(&state.budget.quota_refused, now, &fetcher.rate_evidence()).as_deref(),
-        Some("provider quota spent, parked until 2026-12-03T15:00:00+00:00: real_transaction_industrial_trade")
+        run_warning(&state.budget.quota_answered, &fetcher.run_parked, now, &fetcher.rate_evidence())
+            .as_deref(),
+        Some("HTTP 429 through the backoff, stopped for this run and asked again next run: real_transaction_industrial_trade")
     );
 }
