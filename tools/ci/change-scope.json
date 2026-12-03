@@ -22,8 +22,7 @@
         ".cargo/config.toml",
         "rust-toolchain.toml",
         "platforms/identity-platform/docs/openapi/identity.v1.json",
-        "platforms/identity-platform/config/workload-principal-policy.v1.json",
-        "platforms/foundation-platform/schemas/**"
+        "platforms/identity-platform/config/workload-principal-policy.v1.json"
       ]
     },
     "identity-ci.yml": {

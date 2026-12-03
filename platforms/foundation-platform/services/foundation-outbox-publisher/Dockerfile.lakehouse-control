@@ -37,7 +37,6 @@ COPY Cargo.toml Cargo.lock /src/
 COPY crates /src/crates
 COPY config /src/config
 COPY services /src/services
-COPY schemas /src/schemas
 COPY contracts /src/contracts
 COPY infra/lakehouse/contracts /src/infra/lakehouse/contracts
 COPY infra/cloudflare/foundation-platform-lakehouse-prod.bucket-lock.json /src/infra/cloudflare/
@@ -54,7 +53,6 @@ COPY Cargo.toml Cargo.lock /src/
 COPY crates /src/crates
 COPY config /src/config
 COPY services /src/services
-COPY schemas /src/schemas
 # contracts/ holds the schema registry the publisher compiles in (include_str!, root ADR-0336).
 COPY contracts /src/contracts
 # Only the part of infra/ the Rust code compiles in (include_str! of the lakehouse contracts). The
