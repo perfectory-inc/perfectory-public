@@ -24,7 +24,7 @@
 
 use std::{env, fs, future::Future, path::Path, pin::Pin, sync::Arc};
 
-use anyhow::Context;
+use anyhow::{bail, Context};
 use clap::{Parser as _, Subcommand};
 use command_line::{Cli, HubFamilyExport, Invocation, Table};
 use foundation_outbox::{
@@ -823,13 +823,13 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CollectCourtauctionGoKr => Box::pin(courtauction_go_kr_collect::run()),
         #[cfg(not(unix))]
         Command::CollectCourtauctionGoKr => Box::pin(async {
-            anyhow::bail!("collect-courtauction-go-kr runs on the Linux host only (BoringSSL)")
+            bail!("collect-courtauction-go-kr runs on the Linux host only (BoringSSL)")
         }),
         #[cfg(unix)]
         Command::CheckCourtauctionGoKrReach => Box::pin(courtauction_go_kr_collect::reach::run()),
         #[cfg(not(unix))]
         Command::CheckCourtauctionGoKrReach => Box::pin(async {
-            anyhow::bail!("check-courtauction-go-kr-reach runs on Linux only (BoringSSL)")
+            bail!("check-courtauction-go-kr-reach runs on Linux only (BoringSSL)")
         }),
         Command::CollectDataGoKrFileData => Box::pin(data_go_kr_file_data_collect::run()),
         Command::CollectJusoElectronicMap => Box::pin(juso_electronic_map_collect::run()),
@@ -1252,7 +1252,7 @@ fn parse_command<const N: usize>(args: [&str; N]) -> anyhow::Result<Command> {
     match Cli::try_parse_from(args)?.invocation {
         None => Ok(Command::RunPublisher),
         Some(Invocation::Run(command)) => Ok(command),
-        Some(other) => anyhow::bail!("{other:?} runs no command"),
+        Some(other) => bail!("{other:?} runs no command"),
     }
 }
 
