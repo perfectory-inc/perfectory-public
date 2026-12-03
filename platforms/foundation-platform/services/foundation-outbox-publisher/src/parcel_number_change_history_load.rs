@@ -54,7 +54,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let source = HistorySource::compiled()?;
     // Every file is read and checked before anything is opened: a changed shape reaches no catalog.
     let objects = read_handoff(&source, &handoff_dir)?;
-    load(&source, &objects, &handoff_dir).await?;
+    load(&source, &objects, &[], &handoff_dir).await?;
     Ok(())
 }
 
@@ -83,8 +83,8 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     run_passes(&lane, |plan_dir| async move {
         let source = HistorySource::compiled()?;
         // Every file is read and checked before anything is opened, as from a handoff.
-        let objects = read_plan(&source, &plan_dir)?;
-        load(&source, &objects, &plan_dir).await
+        let (objects, references) = read_plan(&source, &plan_dir)?;
+        load(&source, &objects, &references, &plan_dir).await
     })
     .await
 }
@@ -95,6 +95,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
 async fn load(
     source: &HistorySource,
     objects: &[HandoffObject],
+    references: &[String],
     stage_dir: &Path,
 ) -> anyhow::Result<bool> {
     let started = std::time::Instant::now();
@@ -120,8 +121,16 @@ async fn load(
         stage_dir,
         &LakehouseRead::from_env()?,
     )?);
-    let (appended_files, appended_rows) =
-        load_objects(&catalog, &committer, &stage, source, objects, ingested_at).await?;
+    let (appended_files, appended_rows) = load_objects(
+        &catalog,
+        &committer,
+        &stage,
+        source,
+        objects,
+        references,
+        ingested_at,
+    )
+    .await?;
     drop(stage);
     let summary = json!({
         "job": "vworld_parcel_number_change_history",
@@ -155,12 +164,19 @@ async fn load_objects(
     stage: &Mutex<DuckDbParquetStage>,
     source: &HistorySource,
     objects: &[HandoffObject],
+    references: &[String],
     ingested_at: DateTime<Utc>,
 ) -> anyhow::Result<(u64, u64)> {
     let table_contract = contract(TABLE)?;
     let mut pass = TablePass::open(catalog, stage, table_contract, true).await?;
     let mut appended_files = 0_u64;
     let mut appended_rows = 0_u64;
+    // The table definition is recorded with no rows (`read_plan`), so the plan owes it no more.
+    for reference in references {
+        if pass.add(stage, std::slice::from_ref(reference), None)? {
+            appended_files += 1;
+        }
+    }
     // One Bronze object is one load unit. Each is compared with the table as the object before
     // it left it, so a link two files of one handoff carry is appended once.
     for object in objects {

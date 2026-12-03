@@ -246,7 +246,8 @@ fn a_plan_stands_for_the_handoff() -> anyhow::Result<()> {
         plan(Value::from("2099-07-01")).to_string(),
     )?;
 
-    let objects = read_plan(&source, plan_dir.path())?;
+    let (objects, references) = read_plan(&source, plan_dir.path())?;
+    assert!(references.is_empty());
     let [object] = objects.as_slice() else {
         anyhow::bail!("{} objects", objects.len());
     };
@@ -258,6 +259,27 @@ fn a_plan_stands_for_the_handoff() -> anyhow::Result<()> {
         object.rows,
         source.parse_rows(&fixture("history.txt")?, day(collected)?)?
     );
+
+    // The table definition (an xlsx, itself a zip of no 시도 member) comes back apart, unread.
+    let definition = format!(
+        "bronze/source=vworldkr__parcel_number_change_history/30527-20--sha256-{}.xlsx",
+        "0".repeat(64)
+    );
+    let mut with_definition = plan(Value::from("2099-07-01"));
+    if let Some(listed) = with_definition["objects"].as_array_mut() {
+        listed.push(serde_json::json!({
+            "object_key": definition,
+            "local_path": "objects/30527-20.xlsx",
+            "collected_at": format!("{collected}T01:02:03+00:00"),
+            "provider_updated_at": "2099-07-01",
+        }));
+    }
+    std::fs::write(
+        plan_dir.path().join("plan.json"),
+        with_definition.to_string(),
+    )?;
+    let (objects, references) = read_plan(&source, plan_dir.path())?;
+    assert_eq!((objects.len(), references), (1, vec![definition]));
 
     std::fs::write(
         plan_dir.path().join("plan.json"),
@@ -276,5 +298,22 @@ fn a_plan_stands_for_the_handoff() -> anyhow::Result<()> {
         read_plan(&source, plan_dir.path()).is_err(),
         "not the key's bytes"
     );
+    Ok(())
+}
+
+/// `REFERENCE_EXTENSION` is the extension of the file the contract keeps as evidence, and not the
+/// loaded zips'.
+#[test]
+fn the_reference_extension_is_the_contract_s_table_definition() -> anyhow::Result<()> {
+    let contract: Value = serde_json::from_str(super::CONTRACT)?;
+    let pattern = |name: &str| {
+        contract["files"][name]
+            .as_str()
+            .map(str::to_owned)
+            .with_context(|| format!("no files.{name}"))
+    };
+    let escaped = format!("\\{}$", super::REFERENCE_EXTENSION);
+    assert!(pattern("reference_file_name_pattern")?.ends_with(&escaped));
+    assert!(!pattern("provider_file_name_pattern")?.ends_with(&escaped));
     Ok(())
 }
