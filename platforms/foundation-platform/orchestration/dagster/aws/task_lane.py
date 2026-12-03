@@ -23,6 +23,7 @@ Graviton with its reason, and orchestration/tests/test_task_lane.py allows no ot
 
 import base64
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -162,11 +163,19 @@ def report_of(messages, returncode):
 
 def session_launch(argv, env, asset_keys, run=subprocess.run):
     """Runs the command under a Pipes session of its own: its context inline, its messages to a file. Its output is
-    the task's (CloudWatch keeps it)."""
+    the task's (CloudWatch keeps it).
+
+    The command's environment is the task's own, the lane's `env` over it, then the session's, as Dagster's
+    PipesSubprocessClient builds it (1.13.27 dagster/_core/pipes/subprocess.py: os.environ, the client's env, the
+    call's env, the bootstrap variables). Without the task's own, the command had no PATH and Python looked only in
+    /bin:/usr/bin: the first RAON run (2026-12-03 13:28Z, run 0c63ab96) failed with
+    "No such file or directory: 'foundation-outbox-publisher'" (it is /usr/local/bin's), and the task definition's
+    environment (files.task.environment, BATCH_ENTRYPOINT) never reached the command either."""
     with tempfile.TemporaryDirectory(prefix="pipes-") as scratch:
         messages = pathlib.Path(scratch) / "messages"
         messages.touch()
-        session = {**{k: v for k, v in env.items() if k not in (CONTEXT_ENV, MESSAGES_ENV)},
+        session = {**os.environ,
+                   **{k: v for k, v in env.items() if k not in (CONTEXT_ENV, MESSAGES_ENV)},
                    CONTEXT_ENV: encoded({"data": {"asset_keys": list(asset_keys), "extras": {}}}),
                    MESSAGES_ENV: encoded({"path": str(messages)})}
         completed = run(argv, env=session, check=False)
