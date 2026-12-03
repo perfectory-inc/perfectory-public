@@ -96,10 +96,9 @@
       "version_variable": "SCCACHE_VERSION",
       "sha256_variable": "SCCACHE_{OS}_{ARCH}_SHA256",
       "os": {"linux": "linux"},
-      "arch": {"x86_64": "x86_64"},
-      "target": {"linux": "x86_64-unknown-linux-musl"},
+      "arch": {"x86_64": "x86_64", "aarch64": "aarch64"},
       "extension": {"linux": "tar.gz"},
-      "url": "https://github.com/mozilla/sccache/releases/download/v{version}/sccache-v{version}-{target}.{extension}"
+      "url": "https://github.com/mozilla/sccache/releases/download/v{version}/sccache-v{version}-{arch}-unknown-linux-musl.{extension}"
     },
     "cargo-nextest": {
       "ci": ["linux"],

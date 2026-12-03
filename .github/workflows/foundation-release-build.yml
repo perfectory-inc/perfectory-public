@@ -71,6 +71,9 @@ jobs:
     name: Build and attest the release
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    # The environment whose secrets write CI's compiler cache (root ADR-0294 path B): only main may enter it, so a
+    # build of another ref is refused here; no release of another ref is ever applied (--source-ref refs/heads/main).
+    environment: ci-cache-write
     # The job that signs and publishes the release (root ADR-0276 §3, §5): the OIDC token Sigstore's
     # certificate is issued for, the attestation it records, and its own GITHUB_TOKEN's write to this
     # repository's package in GitHub's container registry. No stored secret; only aws-images and
@@ -122,6 +125,10 @@ jobs:
       - name: Build the release artifacts
         env:
           GH_TOKEN: ${{ github.token }}
+          # CI's compiler cache (root ADR-0294 path B): this environment's key pair writes it; main alone enters it.
+          SCCACHE_R2_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+          CI_SCCACHE_ACCESS_KEY_ID: ${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}
+          CI_SCCACHE_SECRET_ACCESS_KEY: ${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}
         run: |
           read_only=()
           [ "$GITHUB_REF" = refs/heads/main ] || read_only=(--cache-read-only)
@@ -181,6 +188,9 @@ jobs:
     name: Build the AWS images
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 150
+    # The environment whose secrets write CI's compiler cache (root ADR-0294 path B): only main may enter it, so a
+    # build of another ref is refused here; no release of another ref is ever applied (--source-ref refs/heads/main).
+    environment: ci-cache-write
     outputs:
       built: ${{ steps.built.outputs.built }}
     permissions:
@@ -223,6 +233,10 @@ jobs:
           # gh attestation verify reads the attestations of the newest release's record and of a Dagster image an
           # earlier commit built.
           GH_TOKEN: ${{ github.token }}
+          # CI's compiler cache (root ADR-0294 path B): this environment's key pair writes it; main alone enters it.
+          SCCACHE_R2_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+          CI_SCCACHE_ACCESS_KEY_ID: ${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}
+          CI_SCCACHE_SECRET_ACCESS_KEY: ${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}
         run: |
           options=()
           [ "$GITHUB_REF" = refs/heads/main ] || options+=(--cache-read-only)

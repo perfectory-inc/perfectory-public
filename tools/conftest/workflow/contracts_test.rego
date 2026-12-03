@@ -121,6 +121,13 @@ test_sccache_secrets_are_admitted_only_in_foundation_ci if {
 	refused(named("other.yml", with_job("test", "steps", step)))
 }
 
+test_the_compiler_cache_store_s_pair_is_admitted_in_ci_and_the_release_build_only if {
+	step := [{"env": {"KEY": "${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}", "SECRET": "${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}"}, "run": "echo"}]
+	accepted(named("foundation-ci.yml", with_job("test", "steps", step)))
+	accepted(named("foundation-release-build.yml", with_job("test", "steps", step)))
+	refused(named("other.yml", with_job("test", "steps", step)))
+}
+
 test_another_secret_in_foundation_ci_is_refused if {
 	step := [{"env": {"KEY": "${{ secrets.SCCACHE_R2_ACCESS_KEY_ID || secrets.OTHER }}"}, "run": "echo"}]
 	refused(named("foundation-ci.yml", with_job("test", "steps", step)))

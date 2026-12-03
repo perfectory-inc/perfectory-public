@@ -31,7 +31,12 @@ terminal_run := "bash scripts/ci/require-successful-needs.sh"
 
 scoped_terminal_if := "${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.affected == 'true') }}"
 
-sccache_secrets := {"SCCACHE_R2_ENDPOINT", "SCCACHE_R2_ACCESS_KEY_ID", "SCCACHE_R2_SECRET_ACCESS_KEY"}
+# CI's compiler cache (root ADR-0294): the endpoint, the retiring perfectory-sccache pair and the pair of the store
+# that replaces it (path B, W126d: the repository's pair reads, environment ci-cache-write's writes). foundation-ci
+# reads it; the release build reads and, on main, writes it inside BuildKit.
+sccache_secrets := {"SCCACHE_R2_ENDPOINT", "SCCACHE_R2_ACCESS_KEY_ID", "SCCACHE_R2_SECRET_ACCESS_KEY", "CI_SCCACHE_ACCESS_KEY_ID", "CI_SCCACHE_SECRET_ACCESS_KEY"}
+
+compiler_cache_workflows := {"foundation-ci.yml", "foundation-release-build.yml"}
 
 # Root ADR-0637: the secrets of GitHub environment cloudflare-prod (main only, no admin bypass), which only the
 # edge workflow's jobs that enter that environment read.
@@ -400,8 +405,8 @@ deny contains msg if {
 	msg := sprintf("%s: public workflows must not reference secrets (%s)", [path, expression])
 }
 
-# Every mention of `secrets` in the expression is one of the file's admitted names: the three cache names in
-# foundation-ci.yml, the edge environment's in cloudflare-apply.yml.
+# Every mention of `secrets` in the expression is one of the file's admitted names: the compiler-cache names in
+# foundation-ci.yml and foundation-release-build.yml, the edge environment's in cloudflare-apply.yml.
 admitted_secret_expression(path, expression) if {
 	admitted := admitted_secrets(path)
 	mentions := regex.find_all_string_submatch_n(`(^|[^A-Za-z0-9_])secrets([^A-Za-z0-9_]|$)`, expression, -1)
@@ -413,7 +418,7 @@ admitted_secret_expression(path, expression) if {
 }
 
 admitted_secrets(path) := sccache_secrets if {
-	file_name(path) == "foundation-ci.yml"
+	file_name(path) in compiler_cache_workflows
 } else := edge_secrets if {
 	file_name(path) == "cloudflare-apply.yml"
 }

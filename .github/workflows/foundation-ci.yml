@@ -41,6 +41,11 @@ env:
   SCCACHE_R2_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}
   AWS_ACCESS_KEY_ID: ${{ secrets.SCCACHE_R2_ACCESS_KEY_ID }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.SCCACHE_R2_SECRET_ACCESS_KEY }}
+  # The store that replaces it (root ADR-0294 path B, W126d): this repository's pair reads it and never writes; the
+  # pair that writes is the main-only environment ci-cache-write's. The release dry run and the AWS images check
+  # read it inside BuildKit (scripts/deploy/foundation-release-build.py).
+  CI_SCCACHE_ACCESS_KEY_ID: ${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}
+  CI_SCCACHE_SECRET_ACCESS_KEY: ${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}
 
 jobs:
   # Root ADR-0202: whether this workflow's area changed (tools/ci/change-scope.json). An untouched
