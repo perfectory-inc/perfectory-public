@@ -239,6 +239,7 @@ def sccache_settings(writes: bool) -> str | None:
     pins = dict(line.split("=", 1) for line in SCCACHE_PINS.read_text(encoding="utf-8").splitlines()
                 if line and not line.startswith("#"))
     settings = {"SCCACHE_BUCKET": pins["SCCACHE_BUCKET"], "SCCACHE_REGION": "auto",
+                "SCCACHE_S3_KEY_PREFIX": f"{pins['SCCACHE_KEY_PREFIX']}/release",
                 "SCCACHE_ENDPOINT": values["SCCACHE_R2_ENDPOINT"],
                 "SCCACHE_S3_RW_MODE": "READ_WRITE" if writes else "READ_ONLY",
                 "AWS_ACCESS_KEY_ID": values["CI_SCCACHE_ACCESS_KEY_ID"],

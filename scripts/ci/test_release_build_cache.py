@@ -149,7 +149,9 @@ class CompilerCache(Buildx):
         self.assertTrue([argument for argument in command if argument.startswith("sccache=")])
         self.assertIn("id=sccache,env=PERFECTORY_SCCACHE_SETTINGS", command)
         self.assertIn("export SCCACHE_S3_RW_MODE=READ_WRITE\n", self.settings())
-        self.assertIn("export SCCACHE_BUCKET=perfectory-ci-sccache\n", self.settings())
+        self.assertIn("export SCCACHE_BUCKET=perfectory-sccache\n", self.settings())
+        # Never the retired read-write key's prefix (<channel>/): nothing a pull request wrote is read.
+        self.assertIn("export SCCACHE_S3_KEY_PREFIX=main-written/release\n", self.settings())
         self.assertIn("export RUSTC_WRAPPER=/opt/sccache/sccache\n", self.settings())
 
     def test_a_build_that_writes_no_cache_only_reads_the_store(self) -> None:
