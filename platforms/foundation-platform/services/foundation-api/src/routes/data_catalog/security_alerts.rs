@@ -178,11 +178,15 @@ mod tests {
     ) -> Result<(), Box<dyn std::error::Error>> {
         // Only the expiry's value moves with time; every label is the same an hour later.
         let security = example()?;
+        // Sorted: the exporter writes series in no fixed order.
         let labels = |body: String| {
-            body.lines()
+            let mut lines = body
+                .lines()
                 .filter(|line| !line.starts_with("foundation_security_token_expires_days"))
                 .map(str::to_owned)
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            lines.sort_unstable();
+            lines
         };
         assert_eq!(
             labels(render(Some(&security), at("2026-10-13T02:20:00Z")?)),
