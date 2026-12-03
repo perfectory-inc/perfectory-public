@@ -76,5 +76,38 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(self.decide(frozenset(), None)["changed"], "false")
 
 
+class HeardTest(unittest.TestCase):
+    """W123n: run 47215116513 turned green after red, but its alert job was skipped (a failed ancestor job), and the
+    next run compared with it: the change would never have reached #alerts. The verdict to compare with is the last
+    one #alerts heard."""
+
+    def previous(self, runs: list[tuple[int, frozenset[str] | None, str | None]]) -> frozenset[str] | None:
+        """`runs`, newest first: (id, verdict, the alert job's conclusion or None when the run had no alert job)."""
+
+        table = {run_id: (verdict, alert) for run_id, verdict, alert in runs}
+
+        def jobs(repo: str, run_id: int) -> list[dict]:
+            alert = table[run_id][1]
+            return [] if alert is None else [{"name": ca.ALERT_JOB, "conclusion": alert}]
+
+        def verdict(repo, run_id, job, count_title, item_title, jobs=None):
+            return table[run_id][0]
+
+        listing = {"workflow_runs": [{"id": run_id} for run_id, _, _ in [(9, None, None), *runs]]}
+        with mock.patch.object(ca, "gh_json", return_value=listing), mock.patch.object(ca, "run_jobs", jobs),                 mock.patch.object(ca, "job_verdict", verdict):
+            return ca.previous_verdict("o/r", "dependency-advisories.yml", "Drift", COUNT, ITEM, 9)
+
+    def test_a_change_whose_alert_was_skipped_is_compared_with_what_was_heard(self) -> None:
+        red = frozenset({"has_issues"})
+        self.assertEqual(self.previous([(8, frozenset(), "skipped"), (7, red, "skipped"), (6, red, None)]), red)
+
+    def test_a_published_verdict_is_the_one_heard(self) -> None:
+        self.assertEqual(self.previous([(8, frozenset(), "success"), (7, frozenset({"a"}), None)]), frozenset())
+
+    def test_with_none_heard_in_the_lookback_the_newest_verdict_counts(self) -> None:
+        self.assertEqual(self.previous([(8, None, "skipped"), (7, frozenset({"a"}), "skipped"),
+                                        (6, frozenset(), "skipped")]), frozenset({"a"}))
+
+
 if __name__ == "__main__":
     unittest.main()

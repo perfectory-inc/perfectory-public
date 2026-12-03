@@ -445,3 +445,17 @@ test_the_aws_conditional_steps_are_admitted_only_with_their_exact_conditions if 
 	refused(one(with_job("test", "steps", [object.union(canary, {"if": "${{ always() }}"})])))
 	refused(one(with_job("test", "steps", [object.union(canary, {"if": "${{ steps.prod.outputs.changes == 'true' }}"})])))
 }
+
+# W123n: the alert job runs on its verdict whatever its ancestors' result (run 47215116513's skipped green-after-red).
+test_a_ci_health_alert_job_that_needs_another_runs_whatever_its_ancestors if {
+	token := {"contents": "read", "id-token": "write"}
+	decide := {"name": "Decide", "runs-on": "ubuntu-24.04", "permissions": {"contents": "read"}, "steps": [{"run": "echo"}]}
+	alert := {"name": "Tell the alarm topic", "runs-on": "ubuntu-24.04", "permissions": token, "needs": ["decide"], "steps": [{"run": "echo"}]}
+	gated := object.union(alert, {"if": "${{ !cancelled() && needs.decide.outputs.changed == 'true' }}"})
+	ungated := object.union(alert, {"if": "${{ needs.decide.outputs.changed == 'true' }}"})
+	accepted(array.concat(one(valid), named("main-health.yml", with_jobs({"decide": decide, "alert": gated}))))
+	refused(array.concat(one(valid), named("main-health.yml", with_jobs({"decide": decide, "alert": ungated}))))
+	refused(array.concat(one(valid), named("dependency-advisories.yml", with_jobs({"decide": decide, "repository-alert": alert}))))
+}
+
+with_jobs(jobs) := json.patch(advisory, [{"op": "replace", "path": "/jobs", "value": jobs}])

@@ -153,7 +153,9 @@ jobs:
   repository-alert:
     name: Tell the alarm topic
     needs: [repository-decide]
-    if: ${{ needs.repository-decide.outputs.changed == 'true' }}
+    # A status function, or GitHub adds success(), false once any earlier job failed: the red verdict the alarm
+    # is for, and run 47215116513's green-after-red (W123n), were skipped.
+    if: ${{ !cancelled() && needs.repository-decide.outputs.changed == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: ci-alarm
