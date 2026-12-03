@@ -9,7 +9,7 @@
       "scope": "new-objects",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "Outbox publish tick: deliver pending catalog events to their receivers (root ADR-0079).",
+      "description": "Outbox publish tick: deliver pending catalog events of the host's database to their receivers (root ADR-0079). The AWS relay (asset outbox/catalog, root ADR-0636) delivers the AWS database's, a different one, so this job stays until the last producer writing the host's database moves: every job the host runs outside the operations group (a collector's Bronze write adds its orphan_candidate.displaced, a load or a Gold its catalog events) and the host's foundation-api (a review's apply, a map edit); orchestration/tests/test_aws_outbox_relay.py fails while it is off and one runs (coordinator 2026-12-03, W123f).",
       "systemd_service": "foundation-outbox-publish.service",
       "systemd_timer": "foundation-outbox-publish.timer",
       "state_paths": [],

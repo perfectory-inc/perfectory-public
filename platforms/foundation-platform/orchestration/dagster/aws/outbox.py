@@ -8,7 +8,13 @@
   Dagster Pipes (PipesSubprocessClient, as a lane's command) with the database role and no object storage: the events
   whose delivery writes objects stay pending and visible until the manifest is an asset (§3); the lease, the retries
   and the quarantine stay foundation-outbox's;
-- one automation sensor at the platform contract's interval (root ADR-0630 §2), whose runs carry that role and size.
+- one automation sensor at the platform contract's interval (root ADR-0630 §2), whose runs carry that role and size;
+- the command reports what its tick delivered, retried and quarantined and what it left pending and held, into the
+  materialization, and the check `outbox_drains` warns when a row was quarantined or pending grew since the run
+  before (coordinator 2026-12-03, W123f).
+
+The host's job outbox_publish relays the host's database, a different one: it stays until the last producer writing
+the host's database moves (ADR-0636 §2; orchestration/tests/test_aws_outbox_relay.py holds it).
 """
 
 import json
@@ -18,6 +24,39 @@ import collect_lane
 
 COMMAND = "publish-outbox-once"
 KIND = "outbox"
+CHECK = "outbox_drains"
+
+
+def drains(summary, before):
+    """Whether a run left the outbox no worse (ADR-0636 §2, coordinator 2026-12-03): (passed, why).
+
+    It fails, as a warning, when the run quarantined a row (its last retry failed), when pending grew past what the
+    run before it left (`before`, None for the first run), or when the command reported no count.
+    """
+    summary = summary if isinstance(summary, dict) else {}
+    quarantined, pending = summary.get("quarantined") or 0, summary.get("pending")
+    if quarantined:
+        return False, f"{quarantined} event(s) quarantined after their last retry"
+    if pending is None:
+        return False, "the command reported no pending count"
+    if before is not None and pending > before:
+        return False, f"pending grew from {before} to {pending}"
+    return True, f"pending {pending}" + ("" if before is None else f", was {before}")
+
+
+def reported_summary(metadata):
+    """The summary a materialization's metadata carries (foundation_publisher_core::pipes::outcome), or None."""
+    entry = (metadata or {}).get("summary")
+    value = getattr(entry, "value", None)
+    return value if isinstance(value, dict) else None
+
+
+def pending_before(instance, key):
+    """The pending count the asset's last materialization reported, or None."""
+    event = instance.get_latest_materialization_event(key)
+    materialization = event.asset_materialization if event is not None else None
+    summary = reported_summary(materialization.metadata) if materialization is not None else None
+    return None if summary is None else summary.get("pending")
 
 
 def role_arn(platform):
@@ -55,18 +94,26 @@ def environment(url):
 
 def definitions(collectors, condition, platform=None):
     """The relay asset downstream of `collectors` (asset keys), started by `condition`, and its automation sensor."""
-    from dagster import (AssetKey, AutomationConditionSensorDefinition, DefaultSensorStatus, Definitions,
+    from dagster import (AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey,
+                         AutomationConditionSensorDefinition, DefaultSensorStatus, Definitions, MaterializeResult,
                          PipesSubprocessClient, asset)
 
     platform = platform or collect_lane.contract()
     key = AssetKey(["outbox", "catalog"])
 
     @asset(key=key, deps=collectors, group_name=KIND, kinds={"postgres"}, automation_condition=condition,
+           check_specs=[AssetCheckSpec(CHECK, asset=key, description="No row quarantined and pending not grown "
+                                       "since the run before (root ADR-0636 §2); a warning.")],
            description="The catalog outbox delivered (root ADR-0636): publish-outbox-once after a collector wrote.")
     def catalog_outbox(context):
+        before = pending_before(context.instance, key)
         program = os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", collect_lane.PUBLISHER)
-        return PipesSubprocessClient().run(context=context, command=[program, COMMAND],
-                                           env=environment(database_url(platform))).get_materialize_result()
+        result = PipesSubprocessClient().run(context=context, command=[program, COMMAND],
+                                             env=environment(database_url(platform))).get_materialize_result()
+        passed, why = drains(reported_summary(result.metadata), before)
+        return MaterializeResult(metadata=result.metadata, data_version=result.data_version, check_results=[
+            AssetCheckResult(check_name=CHECK, passed=passed, severity=AssetCheckSeverity.WARN,
+                             metadata={"why": why})])
 
     sensor = AutomationConditionSensorDefinition(
         "outbox_automation", target=[key], run_tags=run_tags(platform), default_status=DefaultSensorStatus.RUNNING,

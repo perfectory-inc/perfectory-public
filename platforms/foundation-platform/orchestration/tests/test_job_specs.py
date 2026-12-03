@@ -65,9 +65,11 @@ def reports_outcome(text):
 
 # The publisher commands that print the line themselves, through foundation_publisher_core::pipes::outcome (the same
 # report an AWS lane makes through Dagster Pipes, root ADR-0616 §2-1), and their modules (W101d: silver-refresh.sh
-# execs run-silver-refresh, which prints it; the script printing it again would end the run with two).
+# execs run-silver-refresh, which prints it; the script printing it again would end the run with two; W123f:
+# publish-outbox.sh execs publish-outbox-once the same way).
 PUBLISHER_REPORTS = {
     "run-silver-refresh": "crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh.rs",
+    "publish-outbox-once": "services/foundation-outbox-publisher/src/publisher_runtime.rs",
 }
 
 
