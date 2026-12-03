@@ -9,9 +9,14 @@ container's /etc/hosts holds.
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
+import os
 import re
+import sys
+import types
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -68,6 +73,19 @@ class EveryImageCheckRunsOffline(unittest.TestCase):
                    if "task" in lane.get("files", {})}
         self.assertEqual({check[check.index("--entrypoint") + 1]}, pythons)
         self.assertIn(self.module.RAON_CHECK, check)
+
+    def test_the_raon_check_reads_the_contract_where_the_task_is(self) -> None:
+        # W123k 2026-12-03 09:55Z: the release build failed at this check (KeyError 'BATCH_ENTRYPOINT'): it read the
+        # lane's environment, where the task's is files.task.environment. It runs here on the real contract, with the
+        # image's paths and the lane runner's modules stood in for.
+        lanes = json.loads((ROOT / TREE / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+        [python] = {lane["files"]["task"]["python"] for lane in lanes["collect"]["lanes"].values()
+                    if "task" in lane.get("files", {})}
+        stubs = {"boto3": types.SimpleNamespace(__version__="stub"), "dagster_pipes": types.ModuleType("dagster_pipes")}
+        with mock.patch.dict(sys.modules, stubs), mock.patch.object(sys, "executable", python),                 mock.patch.object(sys, "path", [str(ROOT / TREE / "orchestration" / "dagster" / "aws"), *sys.path]),                 mock.patch("os.access", return_value=True) as access, mock.patch("subprocess.run"),                 redirect_stdout(io.StringIO()):
+            exec(compile(self.module.RAON_CHECK, "RAON_CHECK", "exec"), {})
+        self.assertIn(mock.call(lanes["collect"]["lanes"]["vworld_dataset_sweep"]["files"]["task"]["environment"]
+                                ["BATCH_ENTRYPOINT"], os.X_OK), access.call_args_list)
 
     def test_the_code_location_and_instance_checks_run_offline(self) -> None:
         with mock.patch.object(self.module, "run", side_effect=self.run):
