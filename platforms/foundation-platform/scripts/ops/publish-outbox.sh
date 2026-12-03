@@ -18,4 +18,4 @@ export FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER="${FOUNDATION_PLATFORM_OBJECT_S
 # The command's last line is the outcome (root ADR-0260): `changed` only when it delivered an event
 # (2026-10-28: a tick that delivered none said `changed`, 48 times a day). It reports the same counts to
 # the AWS relay's run through Pipes (root ADR-0636 §2, W123f).
-"${PUBLISHER_BIN}" publish-outbox-once
+exec "${PUBLISHER_BIN}" publish-outbox-once
