@@ -1,12 +1,9 @@
-//! `cargo xtask live <kafka | r2-lakehouse>`: Foundation's live-resource harnesses (formerly
-//! `scripts/verify/foundation-{kafka,r2-lakehouse}-live.sh`; shell inventory, root ADR-0270).
+//! `cargo xtask live r2-lakehouse`: Foundation's live-resource harness (formerly
+//! `scripts/verify/foundation-r2-lakehouse-live.sh`; shell inventory, root ADR-0270).
 //!
-//! The lanes own WHICH targets run (`cargo xtask integration foundation <lane>`, root ADR-0011); these
-//! commands own what the lanes run against.
+//! The lanes own WHICH targets run (`cargo xtask integration foundation <lane>`, root ADR-0011); this
+//! command owns what the lane runs against.
 //!
-//! - `kafka`: the pinned Redpanda/Karapace stack of `platforms/foundation-platform/docker/kafka-live.compose.yml`: up, readiness,
-//!   the canonical raw-written topic, the test environment, and teardown whatever happens. The caller
-//!   supplies `DATABASE_URL` (CI's PostGIS service or a disposable local Postgres).
 //! - `r2-lakehouse`: the opt-in live Cloudflare R2 and R2 Data Catalog lanes. No emulator: R2 is the
 //!   backend everywhere, so a missing setting is an error, never a skip. Settings come from the
 //!   process, then from `FOUNDATION_PLATFORM_R2_LIVE_ENV_FILE` (default the area's `.env.local`), parsed
@@ -18,8 +15,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
-const USAGE: &str = "usage: cargo xtask live <kafka | r2-lakehouse>";
-const KAFKA_COMPOSE: &str = "platforms/foundation-platform/docker/kafka-live.compose.yml";
+const USAGE: &str = "usage: cargo xtask live r2-lakehouse";
 
 pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
     match args
@@ -28,137 +24,9 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        ["kafka"] => kafka(root),
         ["r2-lakehouse"] => r2_lakehouse(root),
         _ => Err(USAGE.to_owned()),
     }
-}
-
-fn kafka(root: &Path) -> Result<(), String> {
-    let var = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
-    if !Command::new("docker")
-        .arg("info")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-    {
-        return Err("Docker Desktop/Engine is required".to_owned());
-    }
-    let compose_file = root.join(KAFKA_COMPOSE);
-    if !compose_file.is_file() {
-        return Err(format!("missing compose file {}", compose_file.display()));
-    }
-    let database_url = var("DATABASE_URL")
-        .ok_or("DATABASE_URL must point at a migrated Postgres/PostGIS database")?;
-    let topic = var("FOUNDATION_PLATFORM_KAFKA_RAW_WRITTEN_TOPIC")
-        .unwrap_or_else(|| "foundation-platform.catalog.collection-raw-written.v1".to_owned());
-    let kafka_port = var("FOUNDATION_TEST_KAFKA_HOST_PORT").unwrap_or_else(|| "19092".to_owned());
-    let karapace_port =
-        var("FOUNDATION_TEST_KARAPACE_HOST_PORT").unwrap_or_else(|| "18081".to_owned());
-    let project = compose_project(&var("FOUNDATION_KAFKA_COMPOSE_PROJECT").unwrap_or_else(|| {
-        format!(
-            "foundation-kafka-live-{}-{}",
-            var("USER").unwrap_or_else(|| "local".to_owned()),
-            std::process::id()
-        )
-    }));
-    let compose = |args: &[&str]| {
-        let mut command = Command::new("docker");
-        command
-            .args(["compose", "-p", &project, "-f"])
-            .arg(&compose_file)
-            .args(args);
-        command.env("FOUNDATION_TEST_KAFKA_HOST_PORT", &kafka_port);
-        command.env("FOUNDATION_TEST_KARAPACE_HOST_PORT", &karapace_port);
-        command
-    };
-    // Torn down whatever happens below, as the script's EXIT trap did.
-    struct Down<'a>(&'a dyn Fn(&[&str]) -> Command);
-    impl Drop for Down<'_> {
-        fn drop(&mut self) {
-            let _ = (self.0)(&["down", "-v", "--remove-orphans"]).output();
-        }
-    }
-    let _down = Down(&compose);
-
-    // The one retried fetch (scripts/ci/docker-pull.sh): `up` then finds both images in the engine
-    // and makes no registry request of its own, which a dropped connection would fail.
-    println!("xtask live kafka: fetching the pinned Redpanda/Karapace images");
-    succeed(
-        Command::new("bash")
-            .arg(root.join("scripts/ci/docker-pull.sh"))
-            .args(["--compose", "-p", &project, "-f"])
-            .arg(&compose_file),
-        "scripts/ci/docker-pull.sh",
-    )?;
-    println!("xtask live kafka: starting pinned Redpanda/Karapace project {project}");
-    succeed(&mut compose(&["up", "-d"]), "docker compose up")?;
-    println!("xtask live kafka: waiting for Karapace HTTP endpoint");
-    let subjects = format!("http://127.0.0.1:{karapace_port}/subjects");
-    wait_until("Karapace", || {
-        Command::new("curl")
-            .args(["--fail", "--silent", "--show-error", &subjects])
-            .output()
-            .map(|o| o.status.success())
-    })?;
-    println!("xtask live kafka: waiting for Redpanda and creating canonical topic");
-    let rpk = |args: &[&str]| {
-        let mut all = vec!["exec", "-T", "redpanda", "rpk"];
-        all.extend_from_slice(args);
-        all.extend_from_slice(&["--brokers", "redpanda:9092"]);
-        compose(&all)
-    };
-    wait_until("Redpanda", || {
-        rpk(&["cluster", "info"])
-            .output()
-            .map(|o| o.status.success())
-    })?;
-    if !rpk(&["topic", "describe", &topic])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-    {
-        succeed(
-            &mut rpk(&[
-                "topic",
-                "create",
-                &topic,
-                "--partitions",
-                "1",
-                "--replicas",
-                "1",
-            ]),
-            "rpk topic create",
-        )?;
-    }
-    succeed(
-        &mut rpk(&["topic", "describe", &topic]),
-        "rpk topic describe",
-    )?;
-
-    println!("xtask live kafka: running the foundation kafka lane");
-    let bootstrap = format!("127.0.0.1:{kafka_port}");
-    let karapace = format!("http://127.0.0.1:{karapace_port}");
-    let mut lane = lane_command(root, "kafka")?;
-    lane.env("DATABASE_URL", &database_url)
-        .env("FOUNDATION_TEST_KAFKA_REQUIRED", "1")
-        .env("FOUNDATION_PLATFORM_KAFKA_ENABLED", "1")
-        .env("FOUNDATION_TEST_KAFKA_BOOTSTRAP_SERVERS", &bootstrap)
-        .env("FOUNDATION_PLATFORM_KAFKA_BOOTSTRAP_SERVERS", &bootstrap)
-        .env("FOUNDATION_TEST_KARAPACE_URL", &karapace)
-        .env("FOUNDATION_PLATFORM_KAFKA_SCHEMA_REGISTRY_URL", &karapace)
-        .env("FOUNDATION_PLATFORM_KAFKA_RAW_WRITTEN_TOPIC", &topic)
-        .env(
-            "FOUNDATION_PLATFORM_RUNTIME_ENV",
-            var("FOUNDATION_PLATFORM_RUNTIME_ENV").unwrap_or_else(|| "ci".to_owned()),
-        )
-        .env(
-            "FOUNDATION_PLATFORM_EXECUTION_CONTEXT",
-            var("FOUNDATION_PLATFORM_EXECUTION_CONTEXT").unwrap_or_else(|| "ci".to_owned()),
-        );
-    succeed(&mut lane, "the foundation kafka lane")?;
-    println!("xtask live kafka: PASS (Kafka, Karapace, Postgres outbox, and outage contracts)");
-    Ok(())
 }
 
 fn r2_lakehouse(root: &Path) -> Result<(), String> {
@@ -320,20 +188,6 @@ fn admit_r2_lane(settings: &BTreeMap<String, String>) -> Result<(), String> {
     Ok(())
 }
 
-/// A compose project name: lower case, anything but `a-z0-9_-` replaced by `-`.
-fn compose_project(name: &str) -> String {
-    name.to_lowercase()
-        .chars()
-        .map(|c| {
-            if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect()
-}
-
 /// This binary's own `integration foundation <lane>` (the lane owns its targets).
 fn lane_command(root: &Path, lane: &str) -> Result<Command, String> {
     let xtask = std::env::current_exe().map_err(|error| format!("cannot locate xtask: {error}"))?;
@@ -342,16 +196,6 @@ fn lane_command(root: &Path, lane: &str) -> Result<Command, String> {
         .current_dir(root)
         .args(["integration", "foundation", lane]);
     Ok(command)
-}
-
-fn wait_until(what: &str, mut ready: impl FnMut() -> std::io::Result<bool>) -> Result<(), String> {
-    for _ in 0..90 {
-        if ready().unwrap_or(false) {
-            return Ok(());
-        }
-        std::thread::sleep(std::time::Duration::from_secs(1));
-    }
-    Err(format!("{what} did not become ready"))
 }
 
 fn succeed(command: &mut Command, what: &str) -> Result<(), String> {
@@ -521,18 +365,10 @@ mod tests {
     }
 
     #[test]
-    fn a_compose_project_name_is_lower_case_and_safe() {
-        assert_eq!(
-            compose_project("Foundation-Kafka-Live-Jo Doe-42"),
-            "foundation-kafka-live-jo-doe-42"
-        );
-    }
-
-    #[test]
     fn an_unknown_command_prints_the_usage() {
         assert_eq!(run(Path::new("."), &[]), Err(USAGE.to_owned()));
         assert_eq!(
-            run(Path::new("."), &["kafka".to_owned(), "x".to_owned()]),
+            run(Path::new("."), &["kafka".to_owned()]),
             Err(USAGE.to_owned())
         );
     }

@@ -42,7 +42,7 @@ Cargo 워크스페이스 멤버의 정본은 [`Cargo.toml`](./Cargo.toml) `[work
 crates/
   foundation-shared-kernel        # 공용 타입
   foundation-contracts            # published wire 계약
-  foundation-outbox               # outbox·R2 object writer·JobBus
+  foundation-outbox               # outbox·R2 object writer
   foundation-workspace-hack       # hakari
   catalog/        {catalog-domain, catalog-application, catalog-infrastructure}
   collection/     {collection-domain, collection-application, collection-infrastructure}
@@ -98,7 +98,6 @@ bash scripts/verify/cargo-verify.sh platforms/foundation-platform
   `lineage-review.v1.json`·`pipeline-graph.v1.json`)
 - [docs/runbooks/](./docs/runbooks/) — 운영 런북
 - [docs/adr/0029-runtime-environment-backend-separation.md](./docs/adr/0029-runtime-environment-backend-separation.md) — 로컬·CI·스테이징·운영 백엔드 경계
-- [docs/runbooks/runtime-environment-separation.md](./docs/runbooks/runtime-environment-separation.md) — R2·Redpanda 환경 런북
-- [docs/runbooks/postgres-jobbus-contract-test.md](./docs/runbooks/postgres-jobbus-contract-test.md) — 실제 Postgres 로 하는 JobBus 계약 시험과 출시 경계
+- [docs/runbooks/runtime-environment-separation.md](./docs/runbooks/runtime-environment-separation.md) — R2 환경 런북
 - [루트 ADR-0007](../../docs/adr/0007-public-code-private-operations-boundary.md) — 공개 코드와
   비공개 역사·운영 증거의 경계

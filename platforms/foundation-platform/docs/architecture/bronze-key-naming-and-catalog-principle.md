@@ -13,9 +13,8 @@ last_reviewed: 2026-11-05
 
 ## 1. 원칙
 
-- **객체 키 = 집 주소(불변 주소).** 키는 원장(`bronze_object.object_key`),
-  `collection.raw_written` 이벤트의 `bronze_object_key`(보관증), Silver·Gold 계보가
-  참조한다. 키를 바꾸면 그것을 적어둔 모든 곳을 고쳐야 한다(= 마이그레이션). 그래서
+- **객체 키 = 집 주소(불변 주소).** 키는 원장(`bronze_object.object_key`)과
+  Silver·Gold 계보가 참조한다. 키를 바꾸면 그것을 적어둔 모든 곳을 고쳐야 한다(= 마이그레이션). 그래서
   **Bronze 키는 안정·불변이 미덕**이다.
 - **의미(사람 이름)는 경로에 박지 말고 카탈로그에 둔다.** 친절한 이름/설명/카테고리는
   `SourceCatalogEntry`(필드 `name`/`dataset_name`/`provider`) 같은 **별도 대응 계층**에 둔다.

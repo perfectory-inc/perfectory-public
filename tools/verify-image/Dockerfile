@@ -48,9 +48,9 @@ FROM rust:1.99.1-bookworm@sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c4
 # The slow, rarely changing layers come first and the Node store last: the store changes with the
 # profile gateway's lockfile, and before it sat above apt, so a lockfile bump rebuilt every layer.
 #
-# cmake drives the vendored librdkafka build; libssl/libsasl2/libcurl/zlib are the transports it
-# links (SSL, GSSAPI/SASL, OAUTHBEARER/OIDC, gzip). python3 and python3-pytest run the Foundation
-# python suites. libclang-dev: bindgen generates the BoringSSL bindings of the court auction browser
+# cmake drives the aws-lc-sys build (the vendored librdkafka and its libssl/libsasl2/libcurl/zlib
+# transports left with the Kafka broadcaster, root ADR-0636). python3 and python3-pytest run the
+# Foundation python suites. libclang-dev: bindgen generates the BoringSSL bindings of the court auction browser
 # sessions (wreq, root ADR-0289 §1).
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
@@ -58,10 +58,6 @@ RUN apt-get update \
     libclang-dev \
     python3 \
     python3-pytest \
-    libssl-dev \
-    libsasl2-dev \
-    libcurl4-openssl-dev \
-    zlib1g-dev \
   && rm -rf /var/lib/apt/lists/*
 
 # The toolchain, resolved from the repository's own pin rather than from a list repeated here.
