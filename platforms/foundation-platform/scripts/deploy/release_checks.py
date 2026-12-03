@@ -48,7 +48,8 @@ PASSING = {"success", "skipped", "neutral"}
 REGISTRY = "https://ghcr.io"
 MANIFEST_TYPES = "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
 REPORT_EVENTS = {"schedule", "workflow_dispatch"}
-REPORT_WORKFLOWS = {".github/workflows/codeql.yml"}
+# By the workflow's `name:`, which a workflow run carries.
+REPORT_WORKFLOWS = {"codeql"}
 PAGE = 100
 
 
@@ -129,9 +130,8 @@ def verdict(check_runs, workflow_runs=(), release_check=None):
 
 def is_report(workflow_run):
     """A run that reports on the repository and never decides a deploy: a schedule's or a dispatch's, or one of a
-    report workflow's (its path may end in `@<ref>`)."""
-    path = (workflow_run.get("path") or "").split("@", 1)[0]
-    return workflow_run.get("event") in REPORT_EVENTS or path in REPORT_WORKFLOWS
+    report workflow's."""
+    return workflow_run.get("event") in REPORT_EVENTS or workflow_run.get("name") in REPORT_WORKFLOWS
 
 
 def _verdict(check_runs, queue_workflow_runs):

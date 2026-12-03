@@ -138,7 +138,7 @@ class ReportsDoNotDecide(unittest.TestCase):
         # 2026-12-03: each push to main cancelled the analysis of the one before, and b0aacfd24 was refused for
         # `Analyze (rust)=cancelled`; CodeQL's runs are reports whatever their event (W126g).
         codeql = {"check_suite_id": 5, "event": "push", "status": "completed", "conclusion": "cancelled",
-                  "path": ".github/workflows/codeql.yml@refs/heads/main"}
+                  "name": "codeql"}
         for analysis in (run("Analyze (rust)", conclusion="cancelled", suite=5),
                          run("Analyze (rust)", status="in_progress", conclusion=None, suite=5)):
             with self.subTest(analysis["status"]):
