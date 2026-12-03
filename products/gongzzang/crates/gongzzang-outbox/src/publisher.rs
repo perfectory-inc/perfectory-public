@@ -11,7 +11,7 @@ use chrono::Utc;
 use outbox_event_domain::repository::{OutboxRepository, RepoError};
 use std::time::Duration;
 use thiserror::Error;
-use tracing::{instrument, warn};
+use tracing::{error, instrument, warn};
 
 use crate::sink::Sink;
 
@@ -33,8 +33,10 @@ pub struct TickReport {
     pub fetched: u32,
     /// `sink.publish` + `mark_published` 모두 성공한 이벤트 수.
     pub published: u32,
-    /// `sink.publish` 또는 `mark_published` 가 실패한 이벤트 수 (재시도 예정).
+    /// `sink.publish` 또는 `mark_published` 가 실패한 이벤트 수.
     pub failed: u32,
+    /// 그 실패 중 청구 상한에 닿아 격리된 이벤트 수 (root ADR-0639). 나머지는 lease 뒤 재시도.
+    pub quarantined: u32,
 }
 
 /// outbox publisher tick — 1 사이클.
@@ -59,8 +61,7 @@ pub async fn tick(
     let fetched = u32::try_from(events.len()).unwrap_or(u32::MAX);
     let mut report = TickReport {
         fetched,
-        published: 0,
-        failed: 0,
+        ..TickReport::default()
     };
 
     for event in events {
@@ -77,12 +78,32 @@ pub async fn tick(
                 }
             },
             Err(e) => {
-                warn!(
-                    event_id = %event.id.as_str(),
-                    error = %e,
-                    "sink publish failed — will retry next tick"
-                );
                 report.failed += 1;
+                match repo
+                    .record_failure(&event.id, worker_id, &e.to_string())
+                    .await
+                {
+                    Ok(true) => {
+                        error!(
+                            event_id = %event.id.as_str(),
+                            event_type = %event.event_type,
+                            error = %e,
+                            "sink publish failed on the last attempt — event quarantined"
+                        );
+                        report.quarantined += 1;
+                    }
+                    Ok(false) => warn!(
+                        event_id = %event.id.as_str(),
+                        error = %e,
+                        "sink publish failed — will retry after the lease"
+                    ),
+                    Err(record) => warn!(
+                        event_id = %event.id.as_str(),
+                        error = %e,
+                        record_error = %record,
+                        "sink publish failed and the failure was not recorded"
+                    ),
+                }
             }
         }
     }
