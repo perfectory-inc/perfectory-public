@@ -28,6 +28,26 @@ R2(S3 호환, egress 무료)엔 GHA 의 10GB 한도가 없다. 단 **R2 의 S3 A
 - 소유자가 저장소 밖에서 한 일: R2 `perfectory-sccache` 버킷 + 읽기·쓰기 R2 토큰, 저장소 비밀값 `SCCACHE_R2_ENDPOINT`·`SCCACHE_R2_ACCESS_KEY_ID`·`SCCACHE_R2_SECRET_ACCESS_KEY` 등록(이미 완료). 엔드포인트도 평문이 아니라 비밀값으로 둔다(계정 식별자 노출 금지).
 - 비용: R2 저장 몇 GB(LRU) + egress 무료 → CI 돈 0 원칙 유지.
 
+## 2026-12-03 덧붙임: 업그레이드 경로 B 로 간다 (W126d, 코디네이터 결정)
+
+- **왜 지금:** 릴리스 빌드(BuildKit 안의 발행기·런타임 Rust)도 sccache 를 써야 한 크레이트 변경이 ~30분에 운영에 닿는다
+  (main 실측: 발행기 의존성 층 26분, 그중 DuckDB C++ ~17분, `Cargo.lock` 이 바뀔 때마다). 선택지 A 의 버킷은 같은 저장소 PR
+  전부가 쓸 수 있어, 릴리스 빌드가 읽으면 어느 브랜치가 심은 산출물에 서명하게 된다(NV-8, #1923). GHA 캐시 백엔드는 안 된다:
+  10GB 중 8.73GB 를 이미 쓰고(2026-12-03, 20개), sccache 가 담을 양은 GHCR 빌드 캐시의 의존성 층으로 재면 ~3.2GB 라 보호 항목을
+  밀어낸다(ADR-0155 의 기각 이유 그대로).
+- **결정:** 모든 CI 의 sccache 저장소는 있던 버킷 `perfectory-sccache` 하나다(코디네이터 12-03: 문제는 버킷이 아니라 모든 PR 이 쥔
+  읽기·쓰기 키였다). `infra/lakehouse-bucket/ci-compiler-cache.tf` 가 가져오고(import, 만들지 않음) 30일 만료 규칙을 걸며
+  cloudflare-apply 가 적용한다. 경로 B 의 객체는 제 접두사(`tools/sccache.env` 의 `SCCACHE_KEY_PREFIX`) 아래에 둬서 옛 키로 PR 이
+  쓴 것(`<채널>/`)은 다시 읽히지 않고 30일 안에 지워진다. 접두사는 옛 키가 사라져야 지킨다(그 키는 어느 접두사에도 쓸 수
+  있다): 사장은 한 자리에서 옛 읽기·쓰기 토큰을 먼저 거두고 새 토큰 둘을 만들며, 비밀값을 넣기 전에 새 읽기 쌍으로 그 접두사가
+  비었는지 본다(비어 있지 않으면 그 접두사만 지운다). 릴리스 빌드는 키 쌍이 생기는 순간 저장소를 읽으므로 이 순서가 지킴이다. 쓰기는 main 만: 쓰기 토큰 `perfectory-ci-sccache-write` 의 S3 키 쌍은 main
+  만 들어가는 GitHub 환경 `ci-cache-write` 의 비밀값 `CI_SCCACHE_ACCESS_KEY_ID`·`CI_SCCACHE_SECRET_ACCESS_KEY` 이고, 다른 run 은
+  읽기 전용 토큰 `perfectory-ci-sccache-read` 의 키 쌍을 같은 이름의 저장소 비밀값으로 받는다(환경 비밀값이 저장소 것보다 우선). 두
+  토큰 다 이 버킷 하나에 한정, 사장이 만든다. 엔드포인트는 기존 `SCCACHE_R2_ENDPOINT`.
+- PR 이 덜 받지 않도록 main 푸시마다 그 푸시가 바꾼 크레이트만 짓는 작은 잡이 캐시를 채운다(매일 밤 전체 실행은 뒷받침).
+- 경로 B 가 CI 를 받으면 옛 읽기·쓰기 토큰과 저장소 비밀값 `SCCACHE_R2_ACCESS_KEY_ID`·`SCCACHE_R2_SECRET_ACCESS_KEY` 를
+  은퇴시킨다.
+
 ## 2026-12-03 덧붙임: 경로 B 의 CI 쪽 — 읽기 전용 PR, 채우는 워크플로 하나, 옛 키 은퇴 (W126e, 코디네이터 결정)
 
 - **읽기.** `scripts/ci/sccache-setup.sh` 는 `tools/sccache.env` 의 버킷(`SCCACHE_BUCKET`)과 경로 B 의 접두사(`SCCACHE_KEY_PREFIX`,
