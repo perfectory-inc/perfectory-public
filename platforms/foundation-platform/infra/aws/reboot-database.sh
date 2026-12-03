@@ -17,7 +17,7 @@ applied() {
 aws rds wait db-instance-available --region "$REGION" --db-instance-identifier "$DB_INSTANCE"
 status="$(applied)"
 # RDS shows "applying" while it takes the group in, before it says whether a reboot is owed.
-for _ in $(seq 60); do
+for ((attempt = 0; attempt < 60; attempt++)); do
   [ "$status" = applying ] || break
   sleep 10
   status="$(applied)"
@@ -30,4 +30,5 @@ echo "reboot-database: $DB_INSTANCE parameters pending-reboot; rebooting"
 aws rds reboot-db-instance --region "$REGION" --db-instance-identifier "$DB_INSTANCE" \
   --query 'DBInstance.DBInstanceStatus' --output text
 aws rds wait db-instance-available --region "$REGION" --db-instance-identifier "$DB_INSTANCE"
-echo "reboot-database: $DB_INSTANCE parameters $(applied)"
+status="$(applied)"
+echo "reboot-database: $DB_INSTANCE parameters $status"
