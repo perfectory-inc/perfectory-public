@@ -826,11 +826,13 @@ fn profile_gateway_reuses_existing_public_url_and_cors_env_contract() -> TestRes
     Ok(())
 }
 
+/// How often an example declares `key`: as an assignment, or as a placeholder with no value yet (`# KEY=`),
+/// for a setting is never blank (root ADR-0410 R1, W126f).
 fn env_assignment_count(contents: &str, key: &str) -> usize {
     let prefix = format!("{key}=");
     contents
         .lines()
-        .filter(|line| line.starts_with(&prefix))
+        .filter(|line| line.trim_start_matches("# ").starts_with(&prefix))
         .count()
 }
 

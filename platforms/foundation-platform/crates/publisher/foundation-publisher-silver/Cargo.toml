@@ -23,6 +23,7 @@ arrow-array = { workspace = true }
 arrow-schema = { workspace = true }
 bytes = { workspace = true }
 chrono = { workspace = true }
+clap = { workspace = true }
 collection-application = { workspace = true }
 collection-domain = { workspace = true }
 collection-infrastructure = { workspace = true }

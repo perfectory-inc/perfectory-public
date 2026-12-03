@@ -42,7 +42,6 @@ use foundation_publisher_core::ledger_pool;
 use foundation_publisher_silver::legal_dong_code_snapshot_stage::{
     CodeRow, FullTableContract, EXISTS,
 };
-use foundation_shared_kernel::env_source::ProcessEnv;
 use foundation_shared_kernel::ids::SourceCatalogId;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
@@ -174,8 +173,7 @@ pub(crate) fn districts(rows: &[CodeRow]) -> Vec<String> {
 
 /// The newest code.go.kr 법정동 table in Bronze, through the lane's read-only key.
 async fn district_table(contract: &SourceContract) -> anyhow::Result<(String, String)> {
-    let reader =
-        R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from(&ProcessEnv)?);
+    let reader = R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env()?);
     let listed = reader
         .inventory_audit(R2InventoryRequest::new(
             Some(&contract.districts.source_prefix),

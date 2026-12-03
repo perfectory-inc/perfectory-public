@@ -97,11 +97,10 @@ fn rejects_missing_required_catalog_uri() {
         ),
     ]));
 
-    assert_eq!(
-        result,
-        Err(LakehouseCatalogConfigError::MissingEnv(
-            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI"
-        ))
+    assert!(
+        matches!(&result, Err(LakehouseCatalogConfigError::Settings(said))
+            if said.contains("FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI")),
+        "{result:?}"
     );
 }
 
@@ -119,11 +118,10 @@ fn rejects_unknown_provider() {
         ),
     ]));
 
-    assert_eq!(
-        result,
-        Err(LakehouseCatalogConfigError::UnknownProvider(
-            "custom".to_owned()
-        ))
+    assert!(
+        matches!(&result, Err(LakehouseCatalogConfigError::Settings(said))
+            if said.contains("FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER")),
+        "{result:?}"
     );
 }
 
@@ -200,18 +198,25 @@ fn smoke_table_name_rejects_path_like_or_ambiguous_values() {
 
 #[test]
 fn the_declared_requirements_are_what_each_loader_needs() {
-    use foundation_shared_kernel::env_source::Requirement;
+    use clap::Args as _;
+    use lakehouse_infrastructure::{
+        LakehouseCatalogReaderSettings, LakehouseCatalogWriterSettings,
+    };
 
     type Load = fn(
         &BTreeMap<String, String>,
     ) -> Result<LakehouseCatalogConfig, LakehouseCatalogConfigError>;
-    let loaders: [(&[Requirement], Load); 2] = [
+    let loaders: [(Vec<String>, Load); 2] = [
         (
-            LakehouseCatalogConfig::WRITER_REQUIREMENTS,
+            foundation_shared_kernel::settings::requirements(
+                &LakehouseCatalogWriterSettings::augment_args(clap::Command::new("writer")),
+            ),
             LakehouseCatalogConfig::from_vars,
         ),
         (
-            LakehouseCatalogConfig::READER_REQUIREMENTS,
+            foundation_shared_kernel::settings::requirements(
+                &LakehouseCatalogReaderSettings::augment_args(clap::Command::new("reader")),
+            ),
             LakehouseCatalogConfig::reader_from_vars,
         ),
     ];
@@ -219,10 +224,9 @@ fn the_declared_requirements_are_what_each_loader_needs() {
         // Every required name set and nothing else: enough. Any one of them gone: refused.
         let enough: BTreeMap<String, String> = requirements
             .iter()
-            .filter_map(|requirement| match requirement {
-                Requirement::Required(name) => Some(*name),
-                Requirement::OneOf(names) => names.first().copied(),
-                Requirement::Optional(_) => None,
+            .filter_map(|line| match line.split_once(' ') {
+                Some(("required" | "one-of", names)) => names.split(' ').next(),
+                _ => None,
             })
             .map(|name| {
                 let value = if name.ends_with("_PROVIDER") {
@@ -245,10 +249,7 @@ fn the_declared_requirements_are_what_each_loader_needs() {
         // The optional token is read when it is there.
         let token = requirements
             .iter()
-            .find_map(|requirement| match requirement {
-                Requirement::Optional(name) => Some(*name),
-                _ => None,
-            });
+            .find_map(|line| line.strip_prefix("optional "));
         let mut with_token = enough.clone();
         with_token.extend(token.map(|name| (name.to_owned(), "synthetic-token".to_owned())));
         assert_eq!(

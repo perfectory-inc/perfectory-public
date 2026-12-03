@@ -77,7 +77,7 @@ axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "signal"] }
 # Every program's command line (root ADR-0410 R1): derive, and `string` for the names a contract
 # spells (the publisher's section pack and HUB family commands, command_line.rs).
-clap = { version = "4.6", features = ["derive", "string"] }
+clap = { version = "4.6", features = ["derive", "env", "string"] }
 tower = { version = "0.5", features = ["limit", "timeout", "util"] }
 tower-http = { version = "0.6", features = ["trace", "cors", "timeout", "request-id"] }
 # The API's HTTP metrics (foundation-api state.rs), as intelligence-platform keeps its own: the

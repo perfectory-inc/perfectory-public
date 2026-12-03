@@ -296,6 +296,18 @@ impl LakehouseDataCommitter {
         Self { catalog }
     }
 
+    /// `command` with the settings [`Self::from_env`] reads.
+    ///
+    /// The catalog with its writer token, and the lakehouse bucket with the writer pair. For describing only:
+    /// the parts may repeat another part's settings, so the command is never parsed.
+    #[must_use]
+    pub fn settings(command: clap::Command) -> clap::Command {
+        use clap::Args as _;
+        foundation_outbox::object_storage::LakehouseWriterSettings::augment_args(
+            lakehouse_infrastructure::LakehouseCatalogWriterSettings::augment_args(command),
+        )
+    }
+
     /// Commits through the configured lakehouse REST catalog (`lakehouse_catalog::CatalogSettings`).
     /// In Lakekeeper mode with the lane's client and the credential the catalog vends per table, and
     /// no storage key (root ADR-0624 P7); on the current catalog with the writer token and the

@@ -238,15 +238,18 @@ class ExportScriptTest(unittest.TestCase):
         확인했다고 믿게 만드는, 없느니만 못한 검사였다.
 
         목록을 손으로 맞춰 두기만 하면 이름이 바뀌는 날 다시 갈라진다. 그래서 값을
-        베끼는 대신 쓰기 설정이 스스로 선언한 요구(`LAKEHOUSE_WRITER_REQUIREMENTS`, 설정이
-        그 목록으로 읽고 거부한다)를 읽어 대조한다.
+        베끼는 대신 쓰기 설정이 스스로 선언한 clap 인자(`LakehouseBucket`·`LakehouseWriterKeys`, 기본값
+        없는 `String` 이 필수다; clap 이 그것으로 읽고 거부한다)를 읽어 대조한다.
         """
         source = (
             ROOT / "crates" / "foundation-outbox" / "src" / "object_storage" / "r2" / "lakehouse_settings.rs"
         ).read_text(encoding="utf-8")
         names = dict(re.findall(r'^const ([A-Z_]+): &str = "([A-Z0-9_]+)";', source, re.MULTILINE))
-        declared = source.split("pub const LAKEHOUSE_WRITER_REQUIREMENTS: &[Requirement] = &[", 1)[1].split("];", 1)[0]
-        required = {names[name] for name in re.findall(r"Requirement::Required\((\w+)\)", declared)}
+        required = set()
+        for struct in ("LakehouseBucket", "LakehouseWriterKeys"):
+            block = source.split(f"pub struct {struct} {{", 1)[1].split("\n}\n", 1)[0]
+            fields = re.findall(r"env = (\w+)((?:(?!default_value)[^\]])*)\]\s*\w+: String,", block)
+            required |= {names[name] for name, _ in fields}
         self.assertTrue(required, "lakehouse_settings.rs 에서 필수 변수를 못 읽었다 — 대조가 무의미해진다")
 
         code = self._code()
