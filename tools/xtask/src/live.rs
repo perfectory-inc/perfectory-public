@@ -7,9 +7,10 @@
 //! - `r2-lakehouse`: the opt-in live Cloudflare R2 and R2 Data Catalog lanes. No emulator: R2 is the
 //!   backend everywhere, so a missing setting is an error, never a skip. Settings come from the
 //!   process, then from `FOUNDATION_PLATFORM_R2_LIVE_ENV_FILE` (default the area's `.env.local`), parsed
-//!   without ever being executed; the process wins. The lane is admitted only for local/developer,
-//!   ci/ci, or production/developer with both production approvals, with the write confirmation and a
-//!   smoke-bucket marker equal to the bucket.
+//!   without ever being executed; the process wins. The lane is admitted only for ci/ci, or
+//!   production/developer with both production approvals, with the write confirmation and a
+//!   smoke-bucket marker equal to the bucket. Not local/developer: its target, the dev bucket's R2 Data
+//!   Catalog, is off since 2026-12-03; the bucket is the Lakekeeper canary's warehouse (root ADR-0633).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -158,18 +159,33 @@ fn admit_r2_lane(settings: &BTreeMap<String, String>) -> Result<(), String> {
     {
         return Err("FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT or FOUNDATION_PLATFORM_R2_LAKEHOUSE_ACCOUNT_ID is required".to_owned());
     }
-    match (get("FOUNDATION_PLATFORM_RUNTIME_ENV"), get("FOUNDATION_PLATFORM_EXECUTION_CONTEXT")) {
-        (Some("local"), Some("developer")) | (Some("ci"), Some("ci")) => {}
+    match (
+        get("FOUNDATION_PLATFORM_RUNTIME_ENV"),
+        get("FOUNDATION_PLATFORM_EXECUTION_CONTEXT"),
+    ) {
+        (Some("ci"), Some("ci")) => {}
+        (Some("local"), Some("developer")) => {
+            return Err(concat!(
+                "local/developer has no R2 Data Catalog: the dev bucket's is off since 2026-12-03 ",
+                "and the bucket is the Lakekeeper canary's warehouse (root ADR-0633)"
+            )
+            .to_owned())
+        }
         (Some("production"), Some("developer")) => {
             if get("FOUNDATION_PLATFORM_R2_LIVE_ALLOW_PRODUCTION") != Some("1") {
-                return Err("production requires FOUNDATION_PLATFORM_R2_LIVE_ALLOW_PRODUCTION=1".to_owned());
+                return Err(
+                    "production requires FOUNDATION_PLATFORM_R2_LIVE_ALLOW_PRODUCTION=1".to_owned(),
+                );
             }
             if get("FOUNDATION_PLATFORM_PRELAUNCH_SHARED") != Some("1") {
                 return Err("production requires FOUNDATION_PLATFORM_PRELAUNCH_SHARED=1".to_owned());
             }
         }
         _ => {
-            return Err("runtime/context must be local/developer, ci/ci, or explicitly approved production/developer".to_owned())
+            return Err(
+                "runtime/context must be ci/ci or explicitly approved production/developer"
+                    .to_owned(),
+            )
         }
     }
     if get("FOUNDATION_PLATFORM_R2_LIVE_WRITE_CONFIRM") != Some("1") {
@@ -217,7 +233,7 @@ mod tests {
         [
             (
                 "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
-                "foundation-platform-lakehouse-dev",
+                "foundation-platform-lakehouse-ci",
             ),
             (
                 "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT",
@@ -231,11 +247,11 @@ mod tests {
                 "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY",
                 "test-secret",
             ),
-            ("FOUNDATION_PLATFORM_RUNTIME_ENV", "local"),
-            ("FOUNDATION_PLATFORM_EXECUTION_CONTEXT", "developer"),
+            ("FOUNDATION_PLATFORM_RUNTIME_ENV", "ci"),
+            ("FOUNDATION_PLATFORM_EXECUTION_CONTEXT", "ci"),
             (
                 "FOUNDATION_PLATFORM_R2_LIVE_SMOKE_BUCKET",
-                "foundation-platform-lakehouse-dev",
+                "foundation-platform-lakehouse-ci",
             ),
             ("FOUNDATION_PLATFORM_R2_LIVE_WRITE_CONFIRM", "1"),
             (
@@ -264,8 +280,20 @@ mod tests {
     }
 
     #[test]
-    fn complete_local_settings_are_admitted() {
+    fn complete_ci_settings_are_admitted() {
         assert_eq!(admit_r2_lane(&ready()), Ok(()));
+    }
+
+    #[test]
+    fn local_developer_has_no_catalog_to_run_against() {
+        assert!(refused(|s| {
+            s.insert("FOUNDATION_PLATFORM_RUNTIME_ENV".into(), "local".into());
+            s.insert(
+                "FOUNDATION_PLATFORM_EXECUTION_CONTEXT".into(),
+                "developer".into(),
+            );
+        })
+        .contains("Lakekeeper canary"));
     }
 
     #[test]
@@ -282,6 +310,10 @@ mod tests {
                 "FOUNDATION_PLATFORM_RUNTIME_ENV".into(),
                 "production".into(),
             );
+            s.insert(
+                "FOUNDATION_PLATFORM_EXECUTION_CONTEXT".into(),
+                "developer".into(),
+            );
             s.insert("FOUNDATION_PLATFORM_PRELAUNCH_SHARED".into(), "1".into());
         };
         assert!(refused(production).contains("FOUNDATION_PLATFORM_R2_LIVE_ALLOW_PRODUCTION=1"));
@@ -297,7 +329,10 @@ mod tests {
             .unwrap_err()
             .contains("PRELAUNCH_SHARED=1"));
         assert!(refused(|s| {
-            s.insert("FOUNDATION_PLATFORM_EXECUTION_CONTEXT".into(), "ci".into());
+            s.insert(
+                "FOUNDATION_PLATFORM_EXECUTION_CONTEXT".into(),
+                "developer".into(),
+            );
         })
         .contains("runtime/context"));
     }
