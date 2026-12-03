@@ -197,8 +197,8 @@ impl clap::Args for VWorldLoginSettings {
         login_names()
             .into_iter()
             .fold(command, |command, (name, alias)| {
-                // The canonical name without its prefix, an alias whole behind `alias-`: `VWORLD_USERNAME` must not take
-                // the canonical `--vworld-username`.
+                // The canonical name without its prefix, an alias whole behind `alias-`: an alias that is the
+                // canonical name without its prefix must not take the canonical long name.
                 let long = if alias {
                     format!("alias-{}", name.to_ascii_lowercase().replace('_', "-"))
                 } else {
