@@ -453,6 +453,10 @@ pub struct HandoffObject {
     pub rows: Vec<HistoryRow>,
 }
 
+/// The Bronze key's extension of the table definition, the file the contract's
+/// `reference_file_name_pattern` names (a test holds the two together).
+pub const REFERENCE_EXTENSION: &str = ".xlsx";
+
 /// Every object of one handoff, each checked again against its checksum (`handoff_rows`).
 ///
 /// # Errors
@@ -518,11 +522,20 @@ pub fn read_handoff(
 /// row's (`provider_updated_at`, the inventory date the handoff carried), and the collection day is
 /// the row's `collected_at` as written.
 ///
+/// The table definition the collector keeps beside the 시도 zips as evidence of the layout
+/// (contract `files.reference_file_name_pattern`, an xlsx) is not loaded: its key comes back apart,
+/// for the load to record with no rows, so the plan owes it no more. The host's handoff never held
+/// it; the plan lists every Bronze object of the source (incident: the AWS lane's first full pass,
+/// 2026-12-03, refused the xlsx as a zip without the 시도 member).
+///
 /// # Errors
 /// The plan is not the planner's JSON, an object's ledger row names no update day, a key is not a
 /// content-addressed key of this source, a file is not the bytes its key names, or a file is
 /// refused by its shape or its bounds.
-pub fn read_plan(source: &HistorySource, plan_dir: &Path) -> anyhow::Result<Vec<HandoffObject>> {
+pub fn read_plan(
+    source: &HistorySource,
+    plan_dir: &Path,
+) -> anyhow::Result<(Vec<HandoffObject>, Vec<String>)> {
     let plan: Value = serde_json::from_slice(
         &std::fs::read(plan_dir.join("plan.json"))
             .with_context(|| format!("cannot read the plan in {}", plan_dir.display()))?,
@@ -533,7 +546,7 @@ pub fn read_plan(source: &HistorySource, plan_dir: &Path) -> anyhow::Result<Vec<
             .map(str::to_owned)
             .with_context(|| format!("a planned object names no {what}"))
     };
-    let mut objects = Vec::new();
+    let (mut objects, mut references) = (Vec::new(), Vec::new());
     for item in plan["objects"]
         .as_array()
         .context("the plan lists no objects")?
@@ -545,6 +558,10 @@ pub fn read_plan(source: &HistorySource, plan_dir: &Path) -> anyhow::Result<Vec<
         );
         let object_key = text(&item["object_key"], "object_key")?;
         let file_key = source.content_key_file(&object_key)?.to_owned();
+        if object_key.ends_with(REFERENCE_EXTENSION) {
+            references.push(object_key);
+            continue;
+        }
         let checksum = source
             .content_key_checksum(&object_key, &file_key)?
             .to_owned();
@@ -571,7 +588,7 @@ pub fn read_plan(source: &HistorySource, plan_dir: &Path) -> anyhow::Result<Vec<
             },
         )?);
     }
-    Ok(objects)
+    Ok((objects, references))
 }
 
 /// What one file is checked against, and how its errors name it.

@@ -69,6 +69,7 @@ async fn the_files_of_a_handoff_are_one_commit_and_a_link_two_carry_is_appended_
         &stage,
         &HistorySource::compiled()?,
         &objects,
+        &[],
         at,
     )
     .await?;
@@ -104,11 +105,50 @@ async fn a_handoff_of_no_file_commits_nothing() -> anyhow::Result<()> {
         &stage,
         &HistorySource::compiled()?,
         &[],
+        &[],
         at,
     )
     .await?;
 
     assert_eq!(appended, (0, 0));
     assert!(tables.commits(TABLE).await?.is_empty());
+    Ok(())
+}
+
+/// The table definition beside the 시도 zips (`read_plan`'s references) is recorded with no row,
+/// so the plan owes it no more (incident: the AWS lane's first full pass, 2026-12-03, refused it).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_table_definition_is_recorded_with_no_row() -> anyhow::Result<()> {
+    let warehouse = tempfile::tempdir()?;
+    let tables = LocalTables::with(warehouse.path(), contract(TABLE)?).await?;
+    let directory = tempfile::tempdir()?;
+    let stage = Mutex::new(DuckDbParquetStage::open(&directory.path().join("stage"))?);
+    let at =
+        DateTime::from_timestamp(4_071_006_245, 0).ok_or_else(|| anyhow::anyhow!("an instant"))?;
+    let objects = [file(
+        "30527-1",
+        vec![link("9999910100100010000", "9999910100100020000", 2)],
+    )?];
+    let reference = "bronze/source=vworldkr__parcel_number_change_history/30527-20.xlsx".to_owned();
+
+    let appended = load_objects(
+        &tables.rest()?,
+        &tables.committer(),
+        &stage,
+        &HistorySource::compiled()?,
+        &objects,
+        std::slice::from_ref(&reference),
+        at,
+    )
+    .await?;
+
+    assert_eq!(
+        appended,
+        (2, 1),
+        "both recorded, the zip's one link appended"
+    );
+    let commits = tables.commits(TABLE).await?;
+    let keys = format!("{reference},{}", objects[0].object_key);
+    assert_eq!(recorded(&commits[0]), (Some(keys.as_str()), Some("1")));
     Ok(())
 }
