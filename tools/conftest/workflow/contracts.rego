@@ -265,10 +265,11 @@ deny contains msg if {
 
 # The release build signs in its named jobs only, in the one workflow whose identity the release is
 # verified by: build (the data host's release), aws-images (the build cache of the AWS images of the same
-# commit, root ADR-0620) and aws-record (those images and their record, once both builds are done; W126d
-# moved it out of aws-images so the arm64 build no longer waits for the release). Any other signing job,
-# or a second job under another name, is refused.
-release_signing_jobs := {"build", "aws-images", "aws-record"}
+# commit, root ADR-0620), aws-raon (the one x86 task image, the V-World sweep's RAON step, W123h) and
+# aws-record (those images and their record, once the builds are done; W126d moved it out of aws-images so
+# the arm64 build no longer waits for the release). Any other signing job, or a second job under another
+# name, is refused.
+release_signing_jobs := {"build", "aws-images", "aws-raon", "aws-record"}
 
 deny contains msg if {
 	some [path, document] in workflows

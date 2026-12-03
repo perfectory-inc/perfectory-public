@@ -196,6 +196,14 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install skopeo
         run: bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" skopeo
+      # The build script fetches its pins through the pinned fetcher, from this runner's architecture's
+      # cache (the same x86 key the build job saves).
+      - name: Restore pinned release binaries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/perfectory/pinned
+          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
+          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Sign in to GitHub's container registry
         env:
           GITHUB_TOKEN: ${{ github.token }}
