@@ -57,6 +57,16 @@ LANE_COMMANDS = {
         f"{SERVICE}/industrial_complex_address_source_collect.rs": {"connect"}},
     # A Silver refresh reads the Bronze ledger once, then loads with DuckDB (the HUB titles lane, root ADR-0635 §2).
     "run-silver-refresh": {f"{SILVER}/remote_lakehouse_job/silver_refresh.rs": {"connect"}},
+    # The root switch's loads (root ADR-0635 §2): each plans its owed objects from the Bronze ledger once a pass
+    # (silver_load_lane::run_passes, plan-silver-load-objects' own code), then loads with DuckDB.
+    "run-court-auction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    "run-onbid-public-auction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    "run-data-go-kr-file-data-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    "run-registered-factory-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    "run-legal-dong-code-snapshot-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    "run-parcel-number-change-history-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    # It reads the accepted editions, not the ledger (ADR-0148): no database work.
+    "run-parcel-boundaries-silver": {},
 }
 
 
