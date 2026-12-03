@@ -193,9 +193,9 @@ pub(crate) struct Budget {
     pub(crate) kst_date: Option<NaiveDate>,
     pub(crate) calls: BTreeMap<String, u32>,
     /// APIs parked for this KST day: the gateway's quota answer (code 22 or a 429 saying the quota is spent).
-    /// An HTTP 429 that outlived the backoff parks an API for the run only ([`Fetcher::run_parked`], root
-    /// ADR-0629, addendum 2026-12-03 c). The field was `quota_refused`, which also held such 429s under the
-    /// day's rule (2026-12-03); a state that still has it loads without them.
+    /// Any other HTTP 429 is waited out ([`call_gateway`], root ADR-0629, addendum 2026-12-04 e). The field was
+    /// `quota_refused`, which also held such 429s under the day's rule (2026-12-03); a state that still has it
+    /// loads without them.
     #[serde(default)]
     pub(crate) quota_answered: BTreeSet<String>,
     /// 물건상세 media downloads attempted on this KST day (ADR-0296 §2), bounded by the contract's
@@ -433,6 +433,10 @@ fn result_code(body: &str) -> Option<String> {
         return ["header", "result"]
             .iter()
             .find_map(|part| value[*part]["resultCode"].as_str())
+            // The gateway's own refusal in JSON (`_type=json`), as answered 2026-12-04 with HTTP 429.
+            .or_else(|| {
+                value["OpenAPI_ServiceResponse"]["cmmMsgHeader"]["returnReasonCode"].as_str()
+            })
             .map(str::to_owned);
     }
     let xml_field = |name: &str| {
@@ -657,8 +661,6 @@ pub(crate) struct Fetcher<'a> {
     service_key: String,
     /// The key's one rate ([`KEY_RATE`]), shared by every API of the run.
     rate: ProviderRate,
-    /// APIs whose HTTP 429 outlived the backoff: asked no more by this run, asked again by the next.
-    pub(crate) run_parked: BTreeSet<String>,
     pub(crate) lines: BTreeMap<Api, Vec<String>>,
 }
 
@@ -694,11 +696,6 @@ pub(crate) struct GatewayCall {
     /// The API's answers were lost too many times in a row: the run stops asking it
     /// ([`ProviderRate::unreachable`]); a later run asks it again.
     pub(crate) unreachable: bool,
-    /// The API still answered HTTP 429 when the pace layer's attempts were spent and the backoff
-    /// ([`WINDOW_WAITS`]) was waited out, whatever its body said: the caller stops only that API, for this run
-    /// only (root ADR-0629, addenda 2026-12-03 and c: 2026-12-03 RTMS run f3b55462 failed whole on
-    /// `getRTMSDataSvcInduTrade` answering a bare `TooManyRequests`; the gateway's burst penalty, not a quota).
-    pub(crate) parked: bool,
 }
 
 /// The one adaptive rate of a run's data.go.kr service key (root ADR-0629, addendum 2026-12-03 b): every
@@ -757,8 +754,10 @@ pub(crate) async fn call_gateway(
         Ok((status.as_u16(), body))
     };
     let mut answer = execute_paced(&ctx, rate, &attempt).await;
-    // A 429 is first a window of the gateway's rate limit: wait it out before it counts as the day's.
-    for wait in 1..=WINDOW_WAITS {
+    // A 429 that is not the quota's answer is the key's per-second limit, shared with whoever else asks with the
+    // key (root ADR-0629, addendum 2026-12-04 e): wait it out on the backoff, however long, and ask again. Only
+    // the platform's run ceiling bounds it (dagster.yaml run_monitoring).
+    for wait in 1_u32.. {
         if answer.is_ok() || rate.unreachable() || last_status.load(Ordering::Relaxed) != 429 {
             break;
         }
@@ -772,7 +771,6 @@ pub(crate) async fn call_gateway(
     let unreachable = rate.unreachable();
     GatewayCall {
         attempts: u32::try_from(rate.requests() - sent_before).unwrap_or(u32::MAX),
-        parked: answer.is_err() && !unreachable && last_status.load(Ordering::Relaxed) == 429,
         answer,
         unreachable,
     }
@@ -794,7 +792,6 @@ impl<'a> Fetcher<'a> {
             base_uri: base_uri.trim_end_matches('/').to_owned(),
             service_key: service_key.to_owned(),
             rate: ProviderRate::new(KEY_RATE),
-            run_parked: BTreeSet::new(),
             lines: BTreeMap::new(),
         })
     }
@@ -811,10 +808,7 @@ impl<'a> Fetcher<'a> {
         params: &[(&str, String)],
         now: DateTime<Utc>,
     ) -> anyhow::Result<Sent> {
-        if state.budget.quota_answered.contains(api.name())
-            || self.run_parked.contains(api.name())
-            || self.rate.unreachable()
-        {
+        if state.budget.quota_answered.contains(api.name()) || self.rate.unreachable() {
             return Ok(Sent::OverBudget);
         }
         let endpoint = self.contract.endpoint(api);
@@ -827,10 +821,6 @@ impl<'a> Fetcher<'a> {
         let call = call_gateway(&self.http, &self.rate, api.name(), &url, &query).await;
         *state.budget.calls.entry(api.name().to_owned()).or_insert(0) += call.attempts;
         if call.unreachable {
-            return Ok(Sent::OverBudget);
-        }
-        if call.parked {
-            self.run_parked.insert(api.name().to_owned());
             return Ok(Sent::OverBudget);
         }
         let (status, body) = call.answer?;
@@ -1390,7 +1380,7 @@ pub async fn run() -> anyhow::Result<()> {
         "calls": state.budget.calls,
         "phases": phases,
         "rates": rates,
-        "parked_until": parked_until(&state.budget.quota_answered, &fetcher.run_parked, now),
+        "parked_until": parked_until(&state.budget.quota_answered, now),
         "media": media_report,
         "announcement_media": announcement_media_report,
         "objects": objects,
@@ -1433,19 +1423,12 @@ pub async fn run() -> anyhow::Result<()> {
         );
     }
     print_evidence(&phases, &rates);
-    let (day, run) = (&state.budget.quota_answered, &fetcher.run_parked);
+    let day = &state.budget.quota_answered;
     let written = objects.iter().any(|object| object.written);
     if all_parked(
         // The APIs asked today, and those parked before they were asked (one key rate: the rates are one).
-        state
-            .budget
-            .calls
-            .keys()
-            .chain(day)
-            .chain(run)
-            .map(String::as_str),
+        state.budget.calls.keys().chain(day).map(String::as_str),
         day,
-        run,
         written,
     ) {
         return Err(foundation_publisher_core::provider_outcome::Stopped(format!(
@@ -1474,8 +1457,8 @@ mod bronze;
 pub(crate) use bronze::persist;
 mod closed;
 mod parked;
+use parked::WINDOW;
 pub(crate) use parked::{all_parked, parked_until, quota_reset, run_warning};
-use parked::{WINDOW, WINDOW_WAITS};
 mod follow_ups;
 #[cfg(test)]
 pub(crate) use coverage::{kst14, kst14_of, MEDIA_FIELDS};

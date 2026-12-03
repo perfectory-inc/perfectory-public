@@ -611,13 +611,6 @@ pub(crate) async fn openapi_check(
         )
         .await;
         *requests += usize::try_from(call.attempts).unwrap_or(usize::MAX);
-        // A 429 that outlived the backoff stops this cross-check for the run (root ADR-0629, addendum
-        // 2026-12-03 c): it is skipped with that reason, the files are not, and the next run asks again.
-        if call.parked {
-            anyhow::bail!(
-                "the OpenAPI answered HTTP 429 through the backoff; asked again next run"
-            );
-        }
         let (status, body) = call.answer?;
         read_answer(&contract.openapi.result_codes, status, &body)
     };

@@ -92,6 +92,16 @@ fn the_gateway_s_volume_answers_slow_down_or_stop_for_the_day() -> anyhow::Resul
         super::gateway_throttle(429, "API rate limit exceeded"),
         Some(SlowDown::TooManyRequests)
     );
+    // The gateway's own refusal in JSON (`_type=json`, measured 2026-12-04 with HTTP 429): code 23 slows down,
+    // code 22 is the day's quota, never waited out (root ADR-0629, addendum 2026-12-04 e).
+    let gateway = |code: &str| {
+        json!({"OpenAPI_ServiceResponse": {"cmmMsgHeader": {"returnReasonCode": code}}}).to_string()
+    };
+    assert_eq!(
+        super::gateway_throttle(429, &gateway("23")),
+        Some(SlowDown::ProviderCode("23".to_owned()))
+    );
+    assert_eq!(super::gateway_throttle(429, &gateway("22")), None);
     let quota_xml = "<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR</returnAuthMsg><returnReasonCode>22</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>";
     assert_eq!(super::gateway_throttle(200, quota_xml), None);
     let quota_named_only = "<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR</returnAuthMsg></cmmMsgHeader></OpenAPI_ServiceResponse>";
@@ -974,16 +984,22 @@ async fn remaining_zero_in_the_rate_limit_fields_does_not_stop_the_api_for_the_d
 }
 
 #[tokio::test]
-async fn a_bare_429_that_outlasts_the_attempts_parks_only_that_api() -> anyhow::Result<()> {
-    // 2026-12-03 RTMS run f3b55462: an API answered HTTP 429 through every attempt with no quota words
-    // and the whole run failed. Whatever the body says, a 429 that outlives the window waits parks that
-    // API until its quota's reset; the run asks its other APIs (root ADR-0629, addendum 2026-12-03).
+async fn a_429_that_outlasts_the_old_backoff_is_still_waited_out_and_answered() -> anyhow::Result<()>
+{
+    // 2026-12-04: the key's per-second limit (code 23) is shared with the old gongzzang production's daily
+    // batch (17:00-17:50Z); a 429 is waited out as long as it lasts, never parks the API for the run or the
+    // day (root ADR-0629, addendum 2026-12-04 e). One 429 more than the old 63 s backoff let through.
     let contract = source_contract()?;
     let now = at("2099-01-01T00:00:00Z");
     let server = MockServer::start().await;
+    let refused = super::DATA_GO_KR.max_attempts * 7 + 1;
     Mock::given(method("GET"))
         .and(path(contract.item_detail.path.clone()))
-        .respond_with(ResponseTemplate::new(429))
+        .respond_with(ResponseTemplate::new(429).set_body_json(json!({"OpenAPI_ServiceResponse": {
+            "cmmMsgHeader": {"errMsg": "LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR",
+                             "returnReasonCode": "23"}}})))
+        .up_to_n_times(u64::from(refused))
+        .with_priority(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
@@ -998,46 +1014,23 @@ async fn a_bare_429_that_outlasts_the_attempts_parks_only_that_api() -> anyhow::
         ("cltrMngNo", "A-1".to_owned()),
         ("pbctCdtnNo", "1".to_owned()),
     ];
-    let parked = fetcher
+    let answered = fetcher
         .send(&mut state, Api::ItemDetail, &params, now)
         .await?;
-    // Stopped for this run, not for the KST day (root ADR-0629, addendum 2026-12-03 c).
-    assert!(matches!(parked, super::Sent::OverBudget));
-    assert!(fetcher.run_parked.contains("item_detail"));
+    assert!(matches!(answered, super::Sent::Answer(Answer::Rows { .. })));
     assert!(
         state.budget.quota_answered.is_empty(),
         "no day's park on a 429"
     );
-    let attempts = super::DATA_GO_KR.max_attempts * (super::WINDOW_WAITS + 1);
     assert_eq!(
         state.budget.calls.get("item_detail").copied(),
-        Some(attempts),
-        "the pace layer's attempts after each window wait, each counted"
+        Some(refused + 1),
+        "every 429 and the answer, each counted"
     );
     assert!(
-        !fetcher.lines.contains_key(&Api::ItemDetail),
-        "a refusal is no Bronze line"
+        fetcher.lines.contains_key(&Api::ItemDetail),
+        "the answer is a Bronze line"
     );
-    // Parked for the rest of the run: asked no more.
-    assert!(matches!(
-        fetcher
-            .send(&mut state, Api::ItemDetail, &params, now)
-            .await?,
-        super::Sent::OverBudget
-    ));
-    assert_eq!(
-        state.budget.calls.get("item_detail").copied(),
-        Some(attempts)
-    );
-    // The run's other APIs are still asked.
-    let other = fetcher.send(&mut state, Api::ItemList, &[], now).await?;
-    assert!(matches!(other, super::Sent::Answer(Answer::Rows { .. })));
-    assert_eq!(fetcher.run_parked.len(), 1);
-    // The next run (a new Fetcher, the same state) asks it again.
-    let mut next = Fetcher::new(&contract, &server.uri(), KEY)?;
-    assert!(next.run_parked.is_empty());
-    let _ = next.send(&mut state, Api::ItemDetail, &params, now).await?;
-    assert!(state.budget.calls.get("item_detail").copied() > Some(attempts));
     Ok(())
 }
 
@@ -1094,13 +1087,8 @@ async fn a_429_window_is_waited_out_and_every_api_of_the_key_shares_one_rate() -
 }
 
 #[test]
-fn a_parked_api_waits_for_the_next_kst_midnight_or_the_next_run_and_only_a_run_of_parked_apis_alone_fails(
-) {
-    use std::collections::{BTreeMap, BTreeSet};
-
-    let day = BTreeSet::from(["item_detail".to_owned()]);
-    let run = BTreeSet::from(["item_list".to_owned()]);
-    let none = BTreeSet::new();
+fn a_parked_api_waits_for_the_next_kst_midnight_and_only_a_run_of_parked_apis_alone_fails() {
+    let parked = std::collections::BTreeSet::from(["item_detail".to_owned()]);
     // 02:04Z is 11:04 KST: the quotas reset at the next KST midnight, 15:00Z.
     let now = at("2026-12-03T02:04:00Z");
     assert_eq!(super::quota_reset(now), at("2026-12-03T15:00:00Z"));
@@ -1109,40 +1097,32 @@ fn a_parked_api_waits_for_the_next_kst_midnight_or_the_next_run_and_only_a_run_o
         at("2026-12-04T15:00:00Z")
     );
     assert_eq!(
-        super::parked_until(&day, &run, now),
-        BTreeMap::from([
-            (
-                "item_detail".to_owned(),
-                "2026-12-03T15:00:00+00:00".to_owned()
-            ),
-            ("item_list".to_owned(), super::parked::NEXT_RUN.to_owned()),
-        ])
+        super::parked_until(&parked, now),
+        std::collections::BTreeMap::from([(
+            "item_detail".to_owned(),
+            "2026-12-03T15:00:00+00:00".to_owned()
+        )])
     );
     assert_eq!(
-        super::run_warning(&day, &run, now, &[]).as_deref(),
-        Some(
-            "provider quota spent, parked until 2026-12-03T15:00:00+00:00: item_detail; HTTP 429 through the backoff, stopped for this run and asked again next run: item_list"
-        )
+        super::run_warning(&parked, now, &[]).as_deref(),
+        Some("provider quota spent, parked until 2026-12-03T15:00:00+00:00: item_detail")
     );
-    assert_eq!(super::run_warning(&none, &none, now, &[]), None);
-    assert!(super::all_parked(
-        ["item_detail", "item_list"],
-        &day,
-        &run,
-        false
-    ));
+    assert_eq!(
+        super::run_warning(&std::collections::BTreeSet::new(), now, &[]),
+        None
+    );
+    assert!(super::all_parked(["item_detail"], &parked, false));
     assert!(
-        !super::all_parked(["item_detail"], &day, &run, true),
+        !super::all_parked(["item_detail"], &parked, true),
         "it landed something"
     );
     assert!(!super::all_parked(
-        ["item_detail", "item_bid_info"],
-        &day,
-        &run,
+        ["item_detail", "item_list"],
+        &parked,
         false
     ));
     assert!(
-        !super::all_parked(std::iter::empty::<&str>(), &day, &run, false),
+        !super::all_parked(std::iter::empty::<&str>(), &parked, false),
         "nothing planned"
     );
 }

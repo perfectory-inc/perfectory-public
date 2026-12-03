@@ -231,3 +231,22 @@ RTMS run b76e0131(06:13-06:52Z)은 149 달을 담았다. 하지만 12 API 중 11
 증거의 `operations` 가 API 마다 답 수, 429 수, 첫 429 전의 답 수, 첫·마지막 429 의 시각, 첫 429 뒤 처음 받은 다른 답의 시각, 본
 `X-RateLimit-Limit` 들, 가장 낮은 `Remaining`, 첫 429 까지의 마지막 답 40 개(시각·상태·필드)를 남긴다. 매시간의 수동 run 은 이것으로
 API 별 벌칙 길이와 창(필드가 몇 초에 걸쳐 0 이 되는지)을 잰다. 시험: `each_operation_of_a_shared_rate_keeps_its_429s_and_the_fields_that_led_to_them`.
+
+**2026-12-04 덧붙임 e(W101g, 코디네이터 결정): 할당량 답이 아닌 429 는 run 안에서 끝까지 물러섰다 다시 묻는다.** 덧붙임 c 의 1(백오프를 넘긴
+429 는 그 API 를 run 에서 멈춘다)을 대신한다. 2026-12-04 17:07-17:20Z 에 노트북에서 같은 키로 API 마다 1.5 초에 한 번 물었는데도 12 API 중
+3-6 개가 HTTP 429 코드 23(`LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR`, `X-RateLimit-Limit 35, Remaining 0`)을 냈고, 어느
+API 인지는 매번 달랐다. 그때 우리 AWS run 은 하나도 없었다. 코디네이터가 사장의 허락으로 옛 공짱 운영 계정을 읽기만 해서 찾았다. 그 계정의
+실거래 배치(`prod-gongzzang-batch-real-transaction`, 매일 17:00Z, 약 45 분)가 같은 시각에 돌았다. 그러니 키의 초당 한도는 함께 쓰는
+이가 있는 압력이다. 63 초 뒤 그 API 를 멈출 일이 아니다.
+
+1. **할당량 답이 아닌 429 는 물러섰다 다시 묻는다. 횟수의 끝은 없다**(`call_gateway`): 페이스 층의 시도 뒤 `WINDOW` 백오프(1 초부터 두 배,
+   32 초까지, full jitter)로 기다리고, 429 마다 키 속도를 깎는다. 답이 오거나, 할당량 답이 오거나, 응답을 잃어 도달 불가가 될 때까지다. 다른
+   시간 상한은 두지 않는다. run 의 끝은 플랫폼의 한도(`dagster.yaml` `run_monitoring.max_runtime_seconds`) 하나다.
+2. **run 세움(`Fetcher::run_parked`, `GatewayCall::parked`, 요약의 "the next run")은 없앴다.** 하루 세움은 그대로 할당량 답뿐이다
+   (`quota_answered`).
+3. **게이트웨이의 JSON 거절 본문을 읽는다**: `_type=json` 의 429 는 `OpenAPI_ServiceResponse.cmmMsgHeader.returnReasonCode` 에 코드를 담는다
+   (2026-12-04 측정). `result_code` 가 이것을 읽지 못하면 코드 22(하루 할당량)도 끝없이 기다렸을 것이다. 이제 22 는 하루 세움, 23 은 감속이다.
+
+시험: `a_429_that_outlasts_the_old_backoff_is_still_waited_out_and_answered`, RTMS
+`a_429_is_waited_out_past_the_old_backoff_and_the_kind_s_month_lands`(옛 63 초 백오프보다 429 하나 더), `the_gateway_s_volume_answers_slow_down_or_stop_for_the_day`
+(JSON 의 22·23), `a_parked_api_waits_for_the_next_kst_midnight_and_only_a_run_of_parked_apis_alone_fails`.
