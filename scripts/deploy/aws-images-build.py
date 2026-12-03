@@ -4,7 +4,7 @@
 Runs in foundation-release-build.yml's aws-images job, on GitHub's arm64 runner, beside the release job of the same
 commit, not after it (2026-12-03: waiting on it put the arm64 build ~50 minutes behind, so a merge reached AWS 2-4
 hours later). The one thing it needs from the release, the amd64 publisher it joins, comes in last: the workflow's
-aws-record job, after both, runs `--join`. AWS runs on Graviton, so:
+aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs on Graviton, so:
 
 - the publisher is built here for linux/arm64 with the release build's own build_image (same Dockerfile,
   same build arguments, its BuildKit cache under the release package's buildcache-publisher-arm64 tag),
@@ -47,15 +47,10 @@ verifies it against. On a pull request the base is its base commit: the publishe
 were 762 of the first check run's 893 seconds, are then main's, checked when main built them.
 
 Every manifest is pushed by digest into the release package (public, so ECS pulls it anonymously) and read back, and
-<out>/built.json names what this run built or took, but not the joined publisher. `--join` (the aws-record job, after
-the release job) joins the release's amd64 publisher with this commit's arm64 one, unless the publisher was taken, and
-writes the record and subjects.sha256, which names every image this commit signs and the record. After the
-attestation, `--publish-record` puts the record up as <commit>-aws-images (config/aws-platform.contract.json
-images.record_tag): the one input an apply reads (scripts/deploy/aws-release-images.py, root ADR-0616 §2-4).
+<out>/built.json names what this run built or took, but not the joined publisher: scripts/deploy/aws-images-record.py
+joins it, writes the record and its subjects, and publishes the record once the aws-record job has attested it.
 
     <out>/built.json         one line: the images this run built or took, the arm64 publisher to join, the timings
-    <out>/subjects.sha256    sha256 and name of each image and of aws-images.json, for actions/attest-build-provenance
-    <out>/aws-images.json    foundation-platform.aws_images.v1: each image's tag, digest and platforms
 """
 
 from __future__ import annotations
@@ -76,6 +71,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PLATFORM_TREE = ROOT / "platforms" / "foundation-platform"
+
+
+def _record_module():
+    """The record half (scripts/deploy/aws-images-record.py): the names both halves read, and the push of a manifest."""
+    spec = importlib.util.spec_from_file_location("aws_images_record", ROOT / "scripts/deploy/aws-images-record.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_record = _record_module()
+TARGET, DIGEST, SCHEMA, RECORD, BUILT = _record.TARGET, _record.DIGEST, _record.SCHEMA, _record.RECORD, _record.BUILT
+images_contract, push, index_digest = _record.images_contract, _record.push, _record.index_digest
 EXTENSIONS_CONTRACT = PLATFORM_TREE / "infra" / "lakehouse" / "contracts" / "duckdb-extensions.contract.json"
 CODE_LOCATION_DOCKERFILE = "orchestration/dagster/Dockerfile.aws"
 MAINTENANCE_DOCKERFILE = "orchestration/dagster/Dockerfile.maintenance"
@@ -85,35 +93,13 @@ DAGSTER_INPUTS = (DAGSTER_DOCKERFILE, "orchestration/dagster/requirements-aws.tx
                   "orchestration/dagster/aws/dagster.yaml", "orchestration/dagster/aws/workspace.yaml")
 # The release's compose image that carries the migrator (foundation-release-build.py compose_builds).
 RUNTIME_IMAGE = "foundation-platform-runtime"
-TARGET = "linux/arm64"
 # The contract's platform key for TARGET, as the publisher names its own (`<os>-<arch>` of the Rust target).
 TARGET_KEY = "linux-aarch64"
-DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 # Every image check runs with no network and a host name that resolves: with --network none a container's own name
 # (its id) has no address, and the JVM asks for it at start (InetAddress.getLocalHost), so spark-submit failed the
 # maintenance check of release 092c53bf (2026-12-02: UnknownHostException, exit 1). localhost is in every container's
 # /etc/hosts. Reproduced on the maintenance image's Spark base: exit 1 without the name, 0 with it.
 OFFLINE = ("--network", "none", "--hostname", "localhost")
-SCHEMA = "foundation-platform.aws_images.v1"
-RECORD = "aws-images.json"
-BUILT = "built.json"
-AWS_CONTRACT = PLATFORM_TREE / "config" / "aws-platform.contract.json"
-
-
-def images_contract() -> dict:
-    """Where AWS takes its images from: the repository and the record's tag (aws-platform.contract.json)."""
-    return json.loads(AWS_CONTRACT.read_text(encoding="utf-8"))["images"]
-
-
-def record_tag(commit: str) -> str:
-    return images_contract()["record_tag"].replace("<commit>", commit)
-
-
-def manifest_image():
-    spec = importlib.util.spec_from_file_location("release_manifest_image", ROOT / "scripts/ci/release-manifest-image.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 VERSIONS_CONTRACT = ROOT / "tools" / "technology-versions.contract.json"
@@ -143,21 +129,6 @@ def mirror_images(repository: str) -> None:
         if stored != digest:
             raise SystemExit(f"FAIL aws-images: the mirror of {reference} is {stored}, not the contract's {digest}")
         print(f"aws-images: mirrored {reference} to {repository}:{mirror_tag} ({digest})", flush=True)
-
-
-def publish_record(out: Path, repository: str) -> int:
-    """The attested record as one small image, <commit>-aws-images, read back by digest. A rerun of the same
-    commit replaces it, as it replaces that commit's image tags; every record an apply reads is attested."""
-    record = json.loads((out / RECORD).read_text(encoding="utf-8"))
-    commit = record["source_commit"]
-    if record.get("schema_version") != SCHEMA or not re.fullmatch(r"[0-9a-f]{40}", commit):
-        raise SystemExit(f"FAIL aws-images: {out / RECORD} is not a {SCHEMA} record of one commit")
-    with tempfile.TemporaryDirectory(prefix="aws-images-record-") as temporary:
-        layout = Path(temporary) / "layout"
-        digest = manifest_image().write_image(out, layout, (RECORD,), "aws-images")
-        push(layout, "aws-images", digest, f"{repository}:{record_tag(commit)}")
-    print(f"aws-images: {repository}:{record_tag(commit)} {digest}", flush=True)
-    return 0
 
 
 # What else makes an image what it is, besides what its Dockerfile copies: the release build (build_image) and its
@@ -430,59 +401,10 @@ def migrator_starts(archive: Path, config: str) -> None:
     print("aws-images: runtime foundation-migrate starts on linux/arm64", flush=True)
 
 
-def push(layout: Path, name: str, digest: str, reference: str) -> None:
-    """One manifest of the layout, byte for byte, read back by digest."""
-    run("skopeo", "copy", "--quiet", "--retry-times", "3", "--preserve-digests", f"oci:{layout}:{name}", f"docker://{reference}")
-    stored = "sha256:" + hashlib.sha256(run("skopeo", "inspect", "--raw", f"docker://{reference}", capture=True).encode()).hexdigest()
-    if stored != digest:
-        raise SystemExit(f"FAIL aws-images: {reference} is {stored} in the registry, not {digest}")
-
-
-def index_digest(reference: str) -> str:
-    raw = subprocess.run(["skopeo", "inspect", "--raw", f"docker://{reference}"], check=True, capture_output=True).stdout
-    return "sha256:" + hashlib.sha256(raw).hexdigest()
-
-
-def join(out: Path, repository: str, release_publisher: str | None) -> int:
-    """The record of what the aws-images job built (<out>/built.json): the release's amd64 publisher joined with this
-    commit's arm64 one into <commit>-aws-publisher (unless the publisher was taken from an earlier release), and
-    subjects.sha256 over every image this commit signs and the record."""
-    built = json.loads((out / BUILT).read_text(encoding="utf-8"))
-    commit = run("git", "rev-parse", "HEAD", capture=True).strip()
-    if built.get("schema_version") != SCHEMA or built.get("source_commit") != commit:
-        raise SystemExit(f"FAIL aws-images: {out / BUILT} is not what the aws-images job built for {commit}")
-    publisher = built["publisher"]
-    if "tag" not in publisher:
-        if not DIGEST.fullmatch(release_publisher or "") or not DIGEST.fullmatch(publisher.get(TARGET, "")):
-            raise SystemExit("FAIL aws-images: joining the publisher takes the release's amd64 and the arm64 digest")
-        joined = f"{repository}:{commit}-aws-publisher"
-        run("docker", "buildx", "imagetools", "create", "--tag", joined,
-            f"{repository}@{release_publisher}", f"{repository}@{publisher[TARGET]}")
-        publisher = {"tag": joined, "digest": index_digest(joined), "platforms": ["linux/amd64", TARGET],
-                     "linux/amd64": release_publisher, TARGET: publisher[TARGET]}
-    record = {"schema_version": SCHEMA, "source_commit": commit, "images": {"publisher": publisher, **built["images"]},
-              "measured": built["measured"]}
-    (out / RECORD).write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    # The images and the record that names them, under one attestation: an apply verifies the record, then each digest
-    # in it against the commit it names (this one, or the earlier release a taken image was signed for).
-    (out / "subjects.sha256").write_text("".join(
-        f"{image['digest'].split(':')[1]}  {image['tag']}\n" for image in record["images"].values()
-        if image.get("source_commit", commit) == commit)
-        + f"{hashlib.sha256((out / RECORD).read_bytes()).hexdigest()}  {RECORD}\n", encoding="utf-8")
-    print(json.dumps({name: image["digest"] for name, image in record["images"].items()}, sort_keys=True))
-    return 0
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--repository", required=True, help="ghcr.io/<owner>/<release package>")
-    parser.add_argument("--join", action="store_true",
-                        help="join the release's amd64 publisher with <out>/built.json's arm64 one and write the record")
-    parser.add_argument("--release-publisher",
-                        help="with --join: the release's linux/amd64 publisher manifest digest (the release job's output)")
-    parser.add_argument("--publish-record", action="store_true",
-                        help="publish <out>/aws-images.json as the commit's record, once the job has attested it")
     parser.add_argument("--check-only", action="store_true",
                         help="build and check the arm64 images from the cache read-only; push, join and sign nothing")
     parser.add_argument("--cache-read-only", action="store_true",
@@ -492,10 +414,6 @@ def main() -> int:
     arguments = parser.parse_args()
     if arguments.repository != images_contract()["repository"]:
         raise SystemExit(f"FAIL aws-images: {arguments.repository} is not the contract's images.repository")
-    if arguments.publish_record:
-        return publish_record(arguments.out, arguments.repository)
-    if arguments.join:
-        return join(arguments.out, arguments.repository, arguments.release_publisher)
     if platform.machine().lower() not in ("aarch64", "arm64"):
         raise SystemExit("FAIL aws-images: build on the arm64 runner; the publisher is never emulated")
     check_only = arguments.check_only
@@ -603,7 +521,7 @@ def main() -> int:
     # The digest read once; its signature is its source commit's (this one when this run built it).
     entries["dagster"] = {"tag": dagster_reference, "digest": dagster_found, "platforms": [TARGET],
                           "source_commit": dagster_commit}
-    # The publisher both platforms run is joined by --join, once the release job has built the amd64 one.
+    # The publisher both platforms run is joined by aws-images-record.py, once the release job has built the amd64 one.
     publisher_entry = reused.get("publisher") or {TARGET: images["publisher-arm64"]["oci_manifest"]}
     (out / BUILT).write_text(json.dumps({"schema_version": SCHEMA, "source_commit": commit, "publisher": publisher_entry,
                                          "images": entries, "measured": measured},

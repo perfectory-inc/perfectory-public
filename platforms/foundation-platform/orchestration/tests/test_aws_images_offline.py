@@ -16,11 +16,12 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = ROOT / "scripts" / "deploy" / "aws-images-build.py"
+RECORD_SCRIPT = ROOT / "scripts" / "deploy" / "aws-images-record.py"
 CONFIG = "sha256:" + "a" * 64
 
 
-def load():
-    spec = importlib.util.spec_from_file_location("aws_images_build", SCRIPT)
+def load(script: Path = SCRIPT):
+    spec = importlib.util.spec_from_file_location(script.stem.replace("-", "_"), script)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -164,16 +165,17 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "foundation-release-build.yml").read_text(encoding="utf-8")
         self.assertIn("  aws-images:\n    needs: [scope]\n", workflow)
         self.assertIn("  aws-record:\n    needs: [scope, build, aws-images]\n", workflow)
-        self.assertIn("aws-images-build.py --join", workflow)
+        self.assertIn("aws-images-record.py --join", workflow)
 
 
 class TheRecordJoinsWhatTheArm64BuildPushed(unittest.TestCase):
-    """--join (aws-record): the release's amd64 publisher joined with the arm64 one, the record, its subjects."""
+    """aws-images-record.py --join (aws-record): the release's amd64 publisher joined with the arm64 one, the record and
+    its subjects. It downloads nothing, so its job restores no pinned cache (check-pinned-downloads.py)."""
 
     COMMIT = "a" * 40
 
     def setUp(self) -> None:
-        self.module = load()
+        self.module = load(RECORD_SCRIPT)
         self.calls = []
 
     def join(self, built: dict, release_publisher: str | None) -> tuple[dict, list[str]]:

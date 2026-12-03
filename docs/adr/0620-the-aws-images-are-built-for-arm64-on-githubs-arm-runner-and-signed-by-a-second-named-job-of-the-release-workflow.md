@@ -114,7 +114,7 @@ ai-server 가 아직 돌리는 이미지는 amd64 도 함께 둔다. 도구는 G
 - **`aws-images` 는 `build` 와 나란히 돈다(`needs: [scope]`).** arm64 이미지를 짓고 확인하고 digest 그대로 올린다. 제가 올린 빌드
   캐시만 서명한다(NV-8). 무엇을 짓고 가져왔는지는 잡 출력 `built` 로 넘긴다.
 - **셋째 서명 잡 `aws-record`(`needs: [scope, build, aws-images]`, `ubuntu-24.04`)가 마지막에 합친다.** 릴리스의 amd64 발행기와 arm64
-  발행기를 `<commit>-aws-publisher` 색인으로 합치고(`aws-images-build.py --join`), 기록과 그 주제를 쓰고, 이미지와 기록을 한 증명으로
+  발행기를 `<commit>-aws-publisher` 색인으로 합치고(`aws-images-record.py --join`, 내려받는 것이 없어 고정 캐시를 복원하지 않는다), 기록과 그 주제를 쓰고, 이미지와 기록을 한 증명으로
   서명하고, 기록을 올린다. 기록은 여전히 릴리스 빌드가 마지막으로 올리는 것이다(잡 `scope` 가 "온전한 릴리스"를 그것으로 읽는다).
   정책은 `release_signing_jobs := {"build", "aws-images", "aws-record"}` 다. 셋 다 같은 워크플로라 인증서의 신원은 그대로다.
 - **입력이 그대로인 이미지는 다시 짓지 않는다(`--base`).** 잡 `scope` 가 찾은 가장 새 온전한 릴리스의 기록을, main 의 릴리스 워크플로가
