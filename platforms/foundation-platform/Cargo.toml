@@ -135,7 +135,7 @@ h3o = { version = "0.11.1", default-features = false }
 # edge when it is viewed (root ADR-0634), so no AVIF or WebP encoder is built. No hand-written codec.
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 # 표 형식 provider 파일(xlsx) 판독기. SpreadsheetML을 직접 파싱하지 않는다.
-calamine = { version = "0.38.0", default-features = false, features = ["dates"] }
+calamine = { version = "0.39.0", default-features = false, features = ["dates"] }
 # Handoff JSONL is written through this. Measured 2026-08-31 on a 625 MB national parcel
 # handoff: gzip leaves 20% of it. That matters because the conversion is bound by how fast
 # those bytes cross a wire — 86 MB/s saturated while the machine's CPU sat at six percent.
