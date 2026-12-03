@@ -814,6 +814,10 @@ fn the_ledger_move_and_the_sale_notice_lane_commands_are_explicit() -> anyhow::R
             "run-parcel-boundaries-silver",
             Command::RunParcelBoundariesSilver,
         ),
+        (
+            "run-industrial-complex-silver",
+            Command::RunIndustrialComplexSilver,
+        ),
         ("run-lineage-stewardship", Command::RunLineageStewardship),
         ("run-court-auction-silver", Command::RunCourtAuctionSilver),
         (

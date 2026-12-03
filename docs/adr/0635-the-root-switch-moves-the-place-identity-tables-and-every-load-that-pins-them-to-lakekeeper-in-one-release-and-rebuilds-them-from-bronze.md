@@ -133,6 +133,16 @@ S 의 릴리스부터 모든 aws-apply 가 Lakekeeper 조정기에서 멈췄다:
 크레이트가 골라진다(`tools/ci/change-scope.json` crates.reads).
 
 
+## 2026-12-03 덧붙임: Basin 이사 B4a — 산업단지 Silver (W121f, 코디네이터 결정)
+
+- `silver.industrial_complexes` 가 `catalog: lakekeeper`. 그 적재 `silver_industrial_complexes`(호스트에서 W123g 때 꺼짐: 입력을 쓰는
+  쓸기·ILIS 주소 수집이 AWS 로 갔다)는 같은 id 의 AWS 레인 `run-industrial-complex-silver`(medium, handoff)이다. Spark 가 없는
+  적재라 옮기기만 한다: 호스트 스크립트의 네 걸음(입력 계획 → 주소 해석 → 내보내기 → DuckDB 적재)을 한 프로세스에서 한 실행
+  폴더로 돌고, 모든 입력이 기록돼 있거나 바뀐 단지가 없으면 `unchanged`.
+- 카탈로그는 레인의 Lakekeeper 클라이언트로 연다(`CatalogSettings::from_env()?.rest_catalog()`, #1902 의 부류).
+- B4 의 나머지(행정·산단 경계 넘김, 그 제공 Gold 둘, 장소 식별 발행, 필지 제공 Gold, 지도 편집 접기)는 Spark 를 DuckDB 로 옮기는
+  일이라 따로 한다.
+
 ## 2026-12-04 덧붙임: S 재구축의 첫 AWS 실행이 드러낸 다섯 부류 (W121e)
 
 S 의 적재를 AWS 에서 처음 돌리자(12-03 13:17–14:29Z) `registered_factory` 만 통과했다. 원인 다섯은 모두 호스트에서는 가려지던

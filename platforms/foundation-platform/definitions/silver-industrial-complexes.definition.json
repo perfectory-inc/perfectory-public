@@ -99,7 +99,7 @@
       ],
       "enabled": false,
       "started_once_after_deploy": null,
-      "disabled_reason": "Off until A4 (W123g, coordinator 2026-12-03 D3; root ADR-0616 §7, the accepted gap): every job that writes its inputs (source_sweep, industrial_complex_address_source_collect) moved to AWS in this release, so it would never be started by them; turning it off turns off its expected-outcome alerts with it. A4 moves it to AWS, where its inputs' lanes start it; nothing turns it on here."
+      "disabled_reason": "On AWS since B4a of the Basin move (root ADR-0635 addendum, W121f): its table lives in the Lakekeeper catalog and its load runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-industrial-complex-silver: the host script's four steps in one process), started by its inputs' lanes (the source sweep and the ILIS address source, on AWS since W123g); the host has no route to that catalog."
     }
   ],
   "assets": [
@@ -132,7 +132,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.industrial_complexes"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [

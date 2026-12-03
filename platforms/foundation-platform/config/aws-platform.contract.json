@@ -925,6 +925,26 @@
           "media/display/"
         ]
       },
+      "silver_industrial_complexes": {
+        "role": "silver-industrial-complexes",
+        "command": "run-industrial-complex-silver",
+        "env_prefix": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_SILVER",
+        "started_by": "inputs",
+        "size": "medium",
+        "handover": "handoff",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": [
+          "bronze/source=industrylandorkr__industrial_complex_detail/",
+          "bronze/source=industrylandorkr__industrial_complex_list/",
+          "bronze/source=industrylandorkr__industrial_complex_notice/",
+          "bronze/source=vworldkr__boundary_sigungu/",
+          "bronze/source=vworldkr__industrial_complex_profile/"
+        ]
+      },
       "industrial_complex_notice_silver": {
         "role": "silver-complex-notice",
         "command": "run-industrial-complex-notice-silver",
