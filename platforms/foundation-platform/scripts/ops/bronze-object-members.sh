@@ -17,9 +17,8 @@
 # FOUNDATION_PLATFORM_BRONZE_MEMBER_CONCURRENCY (기본 8). 다 잴 때까지 다시 돌리면 된다 — 이미 잰 객체는
 # 고르지 않는다.
 #
-# 매일: 매일 수집(daily-source-sweep.sh) 이 레인들 뒤에 이 스크립트를 인자 없이 부른다(ADR-0169 §1). sweep
-# 단위는 lakehouse-reader 묶음을 함께 싣는다. 한 실행은 위 개수 상한만큼만 재므로, 과거 객체는 매일 실행이
-# 상한씩 채우거나 운영자가 위 명령을 여러 번 돌려 채운다. 그 둘이 겹쳐도 같은 객체를 두 번 쓰지 않는다.
+# 이 스크립트를 매일 부르던 호스트의 매일 수집은 지웠다(W123k). 한 실행은 위 개수 상한만큼만 재므로, 과거
+# 객체는 운영자가 위 명령을 여러 번 돌려 채운다. 두 실행이 겹쳐도 같은 객체를 두 번 쓰지 않는다.
 #
 # 보장:
 # - 읽기 전용 키 한 쌍으로만 R2 를 읽는다. source-sweep 묶음이 함께 실어 오는 쓰기 키 쌍은 발행기를 띄우기
@@ -53,8 +52,7 @@ export FOUNDATION_PLATFORM_BRONZE_MEMBER_SOURCES="${1:-${FOUNDATION_PLATFORM_BRO
 # 행마다 그것을 쓴 코드를 남긴다(admitted-writer-runtime.sh 가 정한 릴리스).
 export FOUNDATION_PLATFORM_RELEASE_ID="${RELEASE_ID}"
 
-# recovery.env 는 DATABASE_URL 을 들고 있지 않다 — daily-source-sweep.sh 와 같은 재료로 조립한다. sweep 이
-# 부를 때는 이미 내보낸 값을 그대로 쓴다.
+# recovery.env 는 DATABASE_URL 을 들고 있지 않다 — database-url.sh 로 조립한다. 이미 내보낸 값은 그대로 쓴다.
 if [ -z "${DATABASE_URL:-}" ]; then
   DATABASE_URL="$(foundation_database_url)"
   export DATABASE_URL

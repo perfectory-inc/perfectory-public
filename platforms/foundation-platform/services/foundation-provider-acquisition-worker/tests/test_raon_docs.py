@@ -62,7 +62,6 @@ def test_raon_runbook_keeps_runtime_neutral_security_boundary() -> None:
         "BronzeCommitter",
         # No package URL exists; the pin is one contract file (root ADR-0170).
         "config/provider-agent-packages.contract.json",
-        "raon-large-files.sh",
         "selection_archive_new_bytes_budget",
         "<dataset-id>",
         "private operations",

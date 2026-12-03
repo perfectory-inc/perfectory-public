@@ -230,10 +230,6 @@
           "mode": "0755"
         },
         {
-          "path": "/var/lib/foundation-platform/source-sweep",
-          "mode": "0755"
-        },
-        {
           "path": "/var/lib/foundation-platform/asset-reconcile",
           "mode": "0755"
         },

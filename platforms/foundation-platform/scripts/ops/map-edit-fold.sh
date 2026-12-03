@@ -48,7 +48,7 @@ esac
 : "${FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL:?map-edit.env must provide the edit store URL}"
 : "${FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN:?map-edit.env must provide the writer token}"
 
-# recovery.env 는 DATABASE_URL 을 들고 있지 않다 — daily-source-sweep.sh 와 같은 재료로 조립한다.
+# recovery.env 는 DATABASE_URL 을 들고 있지 않다 — database-url.sh 로 조립한다.
 if [ -z "${DATABASE_URL:-}" ]; then
   DATABASE_URL="$(foundation_database_url)"
   export DATABASE_URL

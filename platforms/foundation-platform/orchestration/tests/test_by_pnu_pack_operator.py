@@ -293,47 +293,6 @@ class PackOperator(OperatorHarness):
         self.assertIn("systemd cannot tell whether", result.stderr)
         self.assertFalse([c for c in calls if c["tool"] == "systemd-run"])
 
-    def test_raon_build_and_plan_wait_as_the_service_with_the_contract_environment(self):
-        for action, tail in (("build", ["build"]),
-                             ("plan", ["plan", "/var/lib/foundation-platform/source-sweep/vworld-evidence.json"])):
-            with self.subTest(action=action):
-                self.log.unlink(missing_ok=True)
-                result, calls = self.run_operator("raon", action)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                args, _, props = self.unit(calls)
-                self.assertIn("--wait", args)
-                self.assertTrue(args[-len(tail) - 1].endswith("/scripts/ops/raon-large-files.sh"), args)
-                self.assertEqual(args[-len(tail):], tail)
-                self.assertTrue(any(prop.startswith("EnvironmentFile=") for prop in props), props)
-
-    def test_raon_run_starts_one_detached_unit_with_the_runs_limits(self):
-        result, calls = self.run_operator("raon", "run", "1", "1600000000")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        args, env, _ = self.unit(calls)
-        self.assertIn("--unit=foundation-raon-large-files-operator", args)
-        self.assertNotIn("--wait", args)
-        self.assertEqual(env, {"FOUNDATION_RAON_LARGE_FILES_NEW_BYTES_BUDGET": "1600000000",
-                               "FOUNDATION_RAON_LARGE_FILES_MAX_FILES": "1"})
-        self.log.unlink()
-        result, calls = self.run_operator("raon", "run", "all", "13000000000")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        _, env, _ = self.unit(calls)
-        self.assertNotIn("FOUNDATION_RAON_LARGE_FILES_MAX_FILES", env)
-
-    def test_raon_never_overlaps_the_daily_sweep_or_itself_and_takes_only_its_words(self):
-        for running in (["foundation-source-sweep.service"], ["foundation-raon-large-files-operator.service"]):
-            with self.subTest(running=running):
-                result, calls = self.run_operator("raon", "run", "1", "1000", activating=running)
-                self.assertEqual(result.returncode, 75, result.stderr)
-                self.assertFalse([c for c in calls if c["tool"] == "systemd-run"])
-        for args in (("raon", "run"), ("raon", "run", "0", "1000"), ("raon", "run", "1", "-5"),
-                     ("raon", "run", "1", "1000", "extra"), ("raon", "plan", "/etc/passwd"),
-                     ("raon", "drop"), ("raon", "run", "1", "1e9")):
-            with self.subTest(args=args):
-                result, calls = self.run_operator(*args)
-                self.assertEqual(result.returncode, 64, result.stderr)
-                self.assertFalse([c for c in calls if c["tool"] == "systemd-run"])
-
     def switch_off(self, *job_ids):
         # The release's own job list decides which jobs are off; the tests write it, not main's.
         path = self.release / "orchestration/jobs.v1.json"
@@ -451,7 +410,7 @@ class PackOperator(OperatorHarness):
         for args in (("parcel", "bake", "1"), ("parcel", "publish", "1"), ("parcel", "equality", "1"),
                      ("parcel", "monitor-sample", "1"), ("parcel", "gold-rebuild"), ("parcel", "kind-sizes"),
                      ("parcel", "rollback-rehearsal"), ("gold", "rebuild", "parcel_panel"),
-                     ("parcel-tiles", "rehearse", "bake"), ("raon", "build"), ("raon", "run", "1", "1000")):
+                     ("parcel-tiles", "rehearse", "bake")):
             with self.subTest(args=args, case="no request"):
                 self.log.unlink(missing_ok=True)
                 result, calls = self.run_operator(*args, flags=False)

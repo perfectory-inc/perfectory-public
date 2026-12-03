@@ -79,7 +79,7 @@ VWorld 토지 레인의 판은 장부 옆 ZIP 안 이름(`catalog.bronze_object_
 
 레인 열둘은 `orchestration/jobs.v1.json` 의 작업 `silver_refresh_building_register_*`·`silver_refresh_land_*` 다
 ([루트 ADR-0171](../../../../docs/adr/0171-scheduled-jobs-are-chained-by-the-data-their-runs-changed.md)).
-`started_by: inputs` 라서 source_sweep 이 새 파일을 받은 실행(`foundation-job-outcome changed`) 뒤에 곧 시작하고,
+`started_by: inputs` 라서 매일 확인 레인(AWS `vworld_dataset_sweep`·`building_hub_bulk_sweep`)이 새 파일을 받은 실행(`foundation-job-outcome changed`) 뒤에 곧 시작하고,
 07:00 UTC 에도 시작한다(대체 시각). `spark` 3 슬롯이라 한 번에 하나씩 돈다. 실행은 마지막 줄에
 `foundation-job-outcome changed|unchanged` 를 찍고, `changed` 면 Airflow 가 Gold 재생성을 시작한다.
 
@@ -164,7 +164,7 @@ Spark 단계의 측정이었고, 레인의 적재가 발행기 안의 DuckDB 한
 
 | 문구 | 뜻 | 할 일 |
 | --- | --- | --- |
-| `the ledger holds no complete release` | 어느 월에도 모든 역할이 없다 | 매일 수집(`source_sweep`)이 그 원천을 받았는지 본다 |
+| `the ledger holds no complete release` | 어느 월에도 모든 역할이 없다 | 매일 확인 레인(AWS `vworld_dataset_sweep`·`building_hub_bulk_sweep`)이 그 원천을 받았는지 Dagster 에서 본다 |
 | `… share the latest provider update date …; refusing to choose` | 한 월에 같은 역할의 객체가 둘이고 갱신일로 가를 수 없다 | 장부의 두 행을 비교한다. 장부는 쌓기만 하므로 고르는 결정은 ADR 로 남긴다 |
 | `different provider export days` | 전유부와 표제부·기본개요가 다른 날 내보낸 파일이다 | 같은 날의 파일이 장부에 올 때까지 기다린다 |
 | `names …, outside the ledger's month` / `is not a … Bronze object` | 장부 행과 파일 이름이 다른 월·원천을 말한다 | 수집 장부를 조사한다(사고) |
@@ -265,10 +265,6 @@ main 을 덮어쓰지 못한다. 비교 커밋은 요약에 `foundation.change-r
 3. `changed` 였으면: `evidence/land-<…>-<판>/` 에 `export-summary-<시도>.json` 17 개와 `spark-summary-*.json` 이
    있고, 다시 돌리면 `already_loaded` 다. 토지이용계획·토지이동이력은 1~2억 행이라 150 분 안에 끝나는지 본다.
    넘으면 다음 실행이 이어 적재하지만, 켜기 전에 그 수치로 결정을 다시 연다(2 절).
-4. 매일 수집(`source_sweep`)은 레인들 뒤에 1 의 측정을 인자 없이 돈다(ADR-0169 §1 개정 기록, 2026-10-10). 한 실행이
-   2000 개까지라 과거 객체는 여러 날에 걸쳐 채워진다: `journalctl -u foundation-source-sweep.service` 의 줄 끝
-   `| members measured= failed= selected=` 에서 `selected` 가 2000 이면 아직 남았을 수 있다. 첫 감독 실행 전에는
-   1 의 명령을 그 원천에 돌려 두면 기다리지 않는다. 측정이 실패하면(`failed>0` 또는 `members status=no-summary`)
-   sweep 이 빨갛고 결과 줄을 내지 않는다 — 못 잰 객체 이름은 같은 저널의 실행 로그 끝(`  | … cannot measure`)에 있고
-   다음 실행이 다시 잰다. 그 사이 새 객체마다 레인이 "잰 적 없는 객체"로 거부하는 것은 의도한 거부다(판을 추측하지
-   않는다).
+4. 호스트의 매일 수집(`source_sweep`)이 레인들 뒤에 돌던 1 의 측정은 그 수집과 함께 지웠다(W123k). 잰 적 없는
+   객체가 있으면 1 의 명령을 그 원천에 돌린다. 그 사이 새 객체마다 레인이 "잰 적 없는 객체"로 거부하는 것은 의도한
+   거부다(판을 추측하지 않는다).

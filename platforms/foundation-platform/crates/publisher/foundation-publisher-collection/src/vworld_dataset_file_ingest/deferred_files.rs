@@ -3,8 +3,8 @@
 //! ADR-0172: no budget that refuses, but a run ends inside its unit's limit).
 //!
 //! A run that excludes RAON selection archives (`SelectionArchive`, over about 500 MB) still says
-//! which of them Bronze lacks. The daily sweep hands exactly those to the large-file lane
-//! (`scripts/ops/raon-large-files.sh` → `plan-provider-acquisition-jobs`), so the held check is the
+//! which of them Bronze lacks. The V-World sweep lane hands exactly those to its RAON task
+//! (`collect-vworld-raon-archives`), so the held check is the
 //! same one the download path makes and lives in one place.
 
 use std::sync::Arc;
