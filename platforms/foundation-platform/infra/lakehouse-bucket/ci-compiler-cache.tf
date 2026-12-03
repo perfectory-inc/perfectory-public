@@ -5,8 +5,9 @@
 # CI_SCCACHE_SECRET_ACCESS_KEY; an environment's secret wins over the repository's). Both tokens are scoped to
 # this bucket alone. It is the bucket option A made by hand (perfectory-sccache): the problem was the read-write key
 # every same-repository pull request held, not the bucket. Path B's objects live under their own prefix
-# (tools/sccache.env SCCACHE_KEY_PREFIX), so nothing written with that key is read again, and the rule below
-# deletes it within 30 days. That key retires once path B serves CI.
+# (tools/sccache.env SCCACHE_KEY_PREFIX), and the rule below deletes what that key wrote within 30 days. The prefix
+# holds only once that key is gone: it can write under any prefix, so it is revoked before the new pairs are set, and
+# the prefix is checked empty in between (root ADR-0294 path B).
 #
 # A tooling bucket, outside root ADR-0626 rule 9's data names (definitions/platform.definition.json
 # buckets_reason). It sits in this stack because this is the stack cloudflare-apply.yml applies to make R2

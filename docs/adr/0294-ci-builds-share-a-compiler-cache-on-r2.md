@@ -38,7 +38,9 @@ R2(S3 호환, egress 무료)엔 GHA 의 10GB 한도가 없다. 단 **R2 의 S3 A
 - **결정:** 모든 CI 의 sccache 저장소는 있던 버킷 `perfectory-sccache` 하나다(코디네이터 12-03: 문제는 버킷이 아니라 모든 PR 이 쥔
   읽기·쓰기 키였다). `infra/lakehouse-bucket/ci-compiler-cache.tf` 가 가져오고(import, 만들지 않음) 30일 만료 규칙을 걸며
   cloudflare-apply 가 적용한다. 경로 B 의 객체는 제 접두사(`tools/sccache.env` 의 `SCCACHE_KEY_PREFIX`) 아래에 둬서 옛 키로 PR 이
-  쓴 것(`<채널>/`)은 다시 읽히지 않고 30일 안에 지워진다. 쓰기는 main 만: 쓰기 토큰 `perfectory-ci-sccache-write` 의 S3 키 쌍은 main
+  쓴 것(`<채널>/`)은 다시 읽히지 않고 30일 안에 지워진다. 접두사는 옛 키가 사라져야 지킨다(그 키는 어느 접두사에도 쓸 수
+  있다): 사장은 한 자리에서 옛 읽기·쓰기 토큰을 먼저 거두고 새 토큰 둘을 만들며, 비밀값을 넣기 전에 새 읽기 쌍으로 그 접두사가
+  비었는지 본다(비어 있지 않으면 그 접두사만 지운다). 릴리스 빌드는 키 쌍이 생기는 순간 저장소를 읽으므로 이 순서가 지킴이다. 쓰기는 main 만: 쓰기 토큰 `perfectory-ci-sccache-write` 의 S3 키 쌍은 main
   만 들어가는 GitHub 환경 `ci-cache-write` 의 비밀값 `CI_SCCACHE_ACCESS_KEY_ID`·`CI_SCCACHE_SECRET_ACCESS_KEY` 이고, 다른 run 은
   읽기 전용 토큰 `perfectory-ci-sccache-read` 의 키 쌍을 같은 이름의 저장소 비밀값으로 받는다(환경 비밀값이 저장소 것보다 우선). 두
   토큰 다 이 버킷 하나에 한정, 사장이 만든다. 엔드포인트는 기존 `SCCACHE_R2_ENDPOINT`.
