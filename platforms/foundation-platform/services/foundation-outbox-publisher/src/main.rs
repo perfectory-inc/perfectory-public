@@ -423,6 +423,8 @@ enum Command {
     RunParcelNumberChangeHistorySilver,
     RunParcelBoundariesSilver,
     RunLineageStewardship,
+    RunCourtAuctionSilver,
+    RunOnbidPublicAuctionSilver,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -998,6 +1000,8 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::RunParcelBoundariesSilver => Box::pin(parcel_boundaries_silver_load::run()),
         Command::RunLineageStewardship => Box::pin(lineage_stewardship_lane::run_lane()),
+        Command::RunCourtAuctionSilver => Box::pin(courtauction_silver_load::run_lane()),
+        Command::RunOnbidPublicAuctionSilver => Box::pin(onbid_silver_load::run_lane()),
         Command::ValidateTileDerivativeR2 => {
             Box::pin(async { tile_derivative_object_storage::validate_environment() })
         }
@@ -1374,6 +1378,8 @@ where
         }
         Some("run-parcel-boundaries-silver") => Ok(Command::RunParcelBoundariesSilver),
         Some("run-lineage-stewardship") => Ok(Command::RunLineageStewardship),
+        Some("run-court-auction-silver") => Ok(Command::RunCourtAuctionSilver),
+        Some("run-onbid-public-auction-silver") => Ok(Command::RunOnbidPublicAuctionSilver),
         Some("run-industrial-complex-notice-silver") => {
             Ok(Command::RunIndustrialComplexNoticeSilver)
         }

@@ -3,7 +3,8 @@
 //! The documents are root ADR-0280, ADR-0540 and ADR-0575's.
 //!
 //! `court-auction-silver-load.sh` runs it over the plan directories of its tables; the run's objects
-//! are one pass (root ADR-0631). For each object, oldest first, `DuckDB` inside the publisher builds
+//! are one pass (root ADR-0631). `run-court-auction-silver` is the AWS lane's one command
+//! (`silver_load_lane::run_passes` over the same plans, root ADR-0635 §2). For each object, oldest first, `DuckDB` inside the publisher builds
 //! the rows of every table its document writes (`foundation_publisher_silver::courtauction_silver_stage`),
 //! each compared with the table's rows the pass shows it (the head the table's pass opened on and the
 //! rows the objects before it added), and adds them to the table's pass: a newest-per-key table's
@@ -21,13 +22,15 @@
 
 use std::{
     collections::{btree_map::Entry, BTreeMap},
-    path::PathBuf,
+    path::Path,
     sync::Mutex,
     time::Instant,
 };
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
+use foundation_publisher_core::{
+    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
+};
 use foundation_publisher_silver::{
     courtauction_silver_stage::{
         appended, appended_search, commit_order, follow_search, place_search, planned_objects,
@@ -40,14 +43,55 @@ use foundation_publisher_silver::{
     process_memory,
     silver_changes::{result_checks, ResultChecks},
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::onbid_silver_load::{contract, locked, served_snapshot_id};
 use crate::public_data_control_support::required_env_value;
-use crate::silver_load_lane::TablePass;
+use crate::silver_load_lane::{LanePlan, PlanSource, TablePass};
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_COURT_AUCTION_PLAN_ROOT";
+const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_COURT_AUCTION_SILVER_OUTPUT_DIR";
+
+/// Each table whose records decide what is owed, with the roles whose objects it records: the plans of
+/// `court-auction-silver-load.sh`. The 사건 문서 share one read record; the item detail is owed to its read
+/// record and to the appraisal points.
+const PLANS: [(&str, &[Role]); 10] = [
+    ("silver.court_auction_code", &[Role::CommonCodes]),
+    (
+        "silver.court_auction_appraisal_report_read",
+        &[Role::AppraisalReports],
+    ),
+    (
+        "silver.court_auction_sale_specification_read",
+        &[Role::SaleSpecifications],
+    ),
+    (
+        "silver.court_auction_dividend_object",
+        &[Role::DividendNotices],
+    ),
+    (
+        "silver.court_auction_sale_notice_item",
+        &[Role::SaleNotices],
+    ),
+    (
+        "silver.court_auction_case_document_read",
+        &[
+            Role::CaseDetail,
+            Role::CaseSurvey,
+            Role::CaseAppraisal,
+            Role::CaseFilings,
+            Role::CaseSurveyReport,
+        ],
+    ),
+    ("silver.court_auction_item_detail", &[Role::ItemDetail]),
+    ("silver.court_auction_appraisal_point", &[Role::ItemDetail]),
+    ("silver.court_auction_item", &[Role::ItemSearch]),
+    (
+        "silver.court_auction_sale_result",
+        &[Role::SaleResultSearch],
+    ),
+];
 
 /// The result checks of one table over the run's objects.
 #[derive(Default)]
@@ -330,7 +374,7 @@ impl Run {
         stage: &Mutex<DuckDbParquetStage>,
         passes: Passes,
         checks: &mut BTreeMap<&'static str, TableChecks>,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<bool> {
         let order = commit_order();
         let mut ordered = passes
             .into_iter()
@@ -343,24 +387,74 @@ impl Run {
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         ordered.sort_unstable_by_key(|(at, _, _)| *at);
+        let mut changed = false;
         for (_, table, pass) in ordered {
             let committed = pass.commit(&self.committer, stage, None).await?;
             checks.entry(table).or_default().committed(committed.rows);
+            changed |= committed.appended;
         }
-        Ok(())
+        Ok(changed)
     }
 }
 
-/// Loads every planned object and prints the summary line.
+/// Loads the plans under `PLAN_ROOT` (the host's run) and prints the summary line.
 pub(crate) async fn run() -> anyhow::Result<()> {
+    load(Path::new(&required_env_value(PLAN_ROOT_ENV)?))
+        .await
+        .map(|_| ())
+}
+
+/// The lane's command (`silver_load_lane::run_passes`): the host script's plans, load, late check, outcome line.
+///
+/// It loads when nothing is owed too: the search tables follow the 법정동 code changes, which start the lane as
+/// its new Bronze does.
+///
+/// # Errors
+/// As `run_passes`.
+pub(crate) async fn run_lane() -> anyhow::Result<()> {
+    let lane = LanePlan {
+        name: "court-auction-silver",
+        sources: plan_sources(&CourtAuctionSource::compiled()?)?,
+        work: Path::new(&required_env_value(LANE_OUTPUT_ENV)?).join("plans"),
+        always_load: true,
+    };
+    crate::silver_load_lane::run_passes(&lane, |plan_root| async move { load(&plan_root).await })
+        .await
+}
+
+/// `PLANS` with the contract's sources and `silver_load` window and bound.
+fn plan_sources(source: &CourtAuctionSource) -> anyhow::Result<Vec<PlanSource>> {
+    let (window_days, max_objects) = crate::silver_load_lane::silver_load_settings(
+        crate::courtauction_go_kr_collect::CONTRACT_JSON,
+        "courtauction-go-kr.contract.json",
+    )?;
+    PLANS
+        .iter()
+        .map(|(table, roles)| {
+            Ok(PlanSource {
+                table: (*table).to_owned(),
+                slugs: roles
+                    .iter()
+                    .map(|role| source.source_slug(*role))
+                    .collect::<anyhow::Result<_>>()?,
+                window_days,
+                max_objects,
+            })
+        })
+        .collect()
+}
+
+/// Loads every object the plans under `plan_root` fetched, commits each table once, and prints the summary
+/// line; whether a table changed.
+async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     let started = Instant::now();
-    let plan_root = PathBuf::from(required_env_value(PLAN_ROOT_ENV)?);
     let source = CourtAuctionSource::compiled()?;
-    let objects = planned_objects(&plan_dirs(&plan_root)?, &source)?;
+    let objects = planned_objects(&plan_dirs(plan_root)?, &source)?;
     let committer = LakehouseDataCommitter::from_env().await?;
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    // The catalog the environment names: the current one, or Lakekeeper with the lane's client.
+    let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(
-        &plan_root,
+        plan_root,
         &LakehouseRead::from_env()?,
     )?);
     // The stage holds a share of what the task holds (`duckdb_parquet_stage::open_engine`): a
@@ -393,7 +487,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     for role in [Role::ItemSearch, Role::SaleResultSearch] {
         follows.extend(run.follow(&stage, role, &mut passes, &mut checks).await?);
     }
-    run.commit(&stage, passes, &mut checks).await?;
+    let changed = run.commit(&stage, passes, &mut checks).await?;
     drop(stage);
     for (table, table_checks) in &checks {
         for line in table_checks.pipes_lines(table) {
@@ -413,7 +507,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         "duckdb_memory_limit_bytes": memory_limit,
     });
     println!("courtauction-go-kr-duckdb-summary-json {summary}");
-    Ok(())
+    Ok(changed)
 }
 
 #[cfg(test)]
