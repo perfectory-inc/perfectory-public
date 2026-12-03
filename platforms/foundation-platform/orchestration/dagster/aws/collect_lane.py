@@ -573,17 +573,19 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
     return env
 
 
-def command(lane, program=None, files=None):
-    """The argv of the lane's command, or of its files' command when `files` are given."""
+def command(lane, program=None, files=None, task=False):
+    """The argv of the lane's command, of its files' command when `files` are given, or of its files' task's command
+    (`files.task.command`, task_lane.py) with `task`."""
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
-    name = lane["command"] if files is None else lane["files"]["command"]
+    name = lane["command"] if files is None else lane["files"]["task"]["command"] if task else lane["files"]["command"]
     return [*program, name] if isinstance(program, (list, tuple)) else [program, name]
 
 
 def collect(job_id, run_id, secrets_client, lambda_client, log, launch, program=None, store_factory=object_store,
-            files=None):
+            files=None, task=False):
     """One run of lane `job_id`: {"outcome", "state_read", "state_written", "seconds", "report"}. With `files` (the
-    provider files of the run's partitions), the run of the lane's files command (`files.command`) for them.
+    provider files of the run's partitions), the run of the lane's files command (`files.command`) for them; with
+    `task` too, of its files' task's command with that task's environment (task_lane.py, in the task).
 
     `launch(argv, env)` runs the command and returns its Report (definitions.py: through Dagster Pipes). A command
     that reported no outcome counts as `changed`, as job_specs.job_outcome reads the host's. NotReady when it asked
@@ -615,7 +617,10 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, launch, program=
                    ALLOWED_TABLES_ENV: ",".join(job_tables(job_id))}
             if files is not None:
                 env[f"{lane['env_prefix']}_FILE_IDS"] = ",".join(files)
-            report = launch(command(lane, program, files), env)
+            if task:
+                env.update({f"{lane['env_prefix']}_{name}": value
+                            for name, value in lane["files"]["task"]["environment"].items()})
+            report = launch(command(lane, program, files, task), env)
         finally:
             written = None
             if keeps_state and (digest(work / "state") != before or side == "host"):
@@ -624,7 +629,7 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, launch, program=
                 written = save(fresh, bucket, prefix, run_id, work / "state")
                 log(f"{job_id}: state saved as {written}")
         seconds = round((datetime.datetime.now(datetime.timezone.utc) - started).total_seconds(), 1)
-    name = command(lane, ["publisher"], files)[-1]
+    name = command(lane, ["publisher"], files, task)[-1]
     if report.failed:
         raise RunFailed(f"{name} failed after {seconds} s: {report.failed}", report)
     if report.waiting:

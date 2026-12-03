@@ -64,7 +64,8 @@ class EveryImageCheckRunsOffline(unittest.TestCase):
         [check] = self.docker_runs()
         self.assert_offline(check)
         lanes = json.loads((ROOT / TREE / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
-        pythons = {lane["task"]["python"] for lane in lanes["collect"]["lanes"].values() if "task" in lane}
+        pythons = {lane["files"]["task"]["python"] for lane in lanes["collect"]["lanes"].values()
+                   if "task" in lane.get("files", {})}
         self.assertEqual({check[check.index("--entrypoint") + 1]}, pythons)
         self.assertIn(self.module.RAON_CHECK, check)
 

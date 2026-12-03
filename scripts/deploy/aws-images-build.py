@@ -95,7 +95,7 @@ CODE_LOCATION_DOCKERFILE = "orchestration/dagster/Dockerfile.aws"
 MAINTENANCE_DOCKERFILE = "orchestration/dagster/Dockerfile.maintenance"
 RAON_BATCH_DOCKERFILE = "services/foundation-provider-acquisition-worker/Dockerfile.raon-batch"
 RAON_DOCKERFILE = "orchestration/dagster/Dockerfile.aws-raon"
-# The one AWS image off Graviton (config/aws-platform.contract.json collect.lanes.vworld_raon_archives.task).
+# The one AWS image off Graviton (config/aws-platform.contract.json collect.lanes.vworld_dataset_sweep.files.task).
 RAON_TARGET = "linux/amd64"
 AGENT_PACKAGES = PLATFORM_TREE / "config" / "provider-agent-packages.contract.json"
 DAGSTER_DOCKERFILE = "orchestration/dagster/Dockerfile.aws-dagster"
@@ -359,7 +359,7 @@ import os, subprocess, sys
 sys.path.insert(0, "/opt/foundation-platform/current/orchestration/dagster/aws")
 import boto3, dagster_pipes, collect_lane, task_lane
 for job_id, lane in task_lane.task_lanes(collect_lane.contract()).items():
-    assert lane["task"]["python"] == sys.executable, (job_id, sys.executable)
+    assert lane["files"]["task"]["python"] == sys.executable, (job_id, sys.executable)
     entry = lane["environment"]["BATCH_ENTRYPOINT"]
     assert os.access(entry, os.X_OK), entry
 assert os.access("/opt/raonk-2018/raonk-2018", os.X_OK), "the agent"

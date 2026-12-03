@@ -1,66 +1,56 @@
-//! The V-World RAON selection archives as their AWS lane collects them (root ADR-0170, ADR-0514; the host's
-//! `scripts/ops/raon-large-files.sh`, moved by W123h, coordinator 2026-12-03): `collect-vworld-raon-archives`, run in
-//! the lane's own x86 task, because the vendor's RAON K agent is amd64 only (`config/aws-platform.contract.json`
-//! names that one exception to Graviton). With `FOUNDATION_PLATFORM_VWORLD_RAON_ARCHIVES_DAILY_COLLECTION` naming the
-//! catalog's daily collection (`source_sweep`, whose block holds the limits):
+//! The V-World RAON selection archives (root ADR-0170, ADR-0514; the host's `scripts/ops/raon-large-files.sh`, moved
+//! by W123h, coordinator 2026-12-03 option B): the files over about 500 MB the provider gives only through its RAON
+//! agent. They are the V-World sweep lane's (`vworld_dataset_sweep_collect`), one writer per source: one plan, one
+//! import wait, one ledger list. Only their collection runs elsewhere, in the lane's x86 task
+//! (`config/aws-platform.contract.json` `collect.lanes.vworld_dataset_sweep.files.task`, the one exception to Graviton:
+//! the vendor's RAON K agent is amd64 only), which is why the step adds them as partitions with the task's key prefix.
 //!
-//! 1. the collection's endpoints, listed as the V-World sweep lists them (`vworld_dataset_sweep_collect::Sweep`);
-//! 2. until the ledger holds the host's rows of the archives' sources it says it waits for their import
-//!    (`ledger_pool::awaiting_import`), as the sweep does;
-//! 3. the archives Bronze lacks (`selection_archives_bronze_lacks`, the download path's held check), newest provider
-//!    update first, the catalog's `selection_archive_max_files_per_run` of them (`..._MAX_FILES` for one attended
-//!    run), refused whole past its `selection_archive_new_bytes_budget` (`provider_acquisition_plan`);
-//! 4. the worker's batch (`..._BATCH_ENTRYPOINT`): it starts the display and the agent, and each file it receives
-//!    lands content-addressed through this binary's `import-provider-acquisition-landing`;
-//! 5. its summary line (`vworld-raon-archives-json`) and outcome: changed when the plan's files landed, unchanged
-//!    when Bronze lacked none; a planned file that did not land fails the run after the summary.
+//! - [`plan_archives`], in the sweep's plan: the archives Bronze lacks (`selection_archives_bronze_lacks`, the download
+//!   path's held check), newest provider update first, the catalog's `selection_archive_max_files_per_run` of them
+//!   (`..._MAX_TASK_FILES` for one run, which the step sets from an attended run's tag, or to 0 while the contract
+//!   keeps the task to attended runs; 0 plans none), refused whole past its `selection_archive_new_bytes_budget`
+//!   scaled to the run's count (`provider_acquisition_plan`); and per source how many archives it lists,
+//!   over how many editions, and how many Bronze lacks (a source listed in one edition is one the provider keeps only
+//!   at its latest).
+//! - `collect-vworld-raon-archives` ([`run`]), in the task: the sweep's files run of the partitions it names, whose
+//!   collection is [`ingest_archives`]: the worker's batch (`..._BATCH_ENTRYPOINT`) starts the display and the agent,
+//!   and each file it receives lands content-addressed through this binary's `import-provider-acquisition-landing`.
+//!   The batch's results become the evidence the download path writes, so each release reports as the sweep's do and
+//!   the run measures the new ZIPs' members as the sweep's files run does.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Instant;
 
 use anyhow::{bail, Context};
 use foundation_publisher_collection::provider_acquisition_plan::{
-    compile_provider_acquisition_plan_report, parse_max_files, read_blocked_file_rows,
-    ProviderAcquisitionPlanLimits,
+    compile_provider_acquisition_plan_report, read_blocked_file_rows,
+    ProviderAcquisitionPlanLimits, ProviderAcquisitionPlanReport,
 };
 use foundation_publisher_collection::vworld_dataset_file_ingest::selection_archives_bronze_lacks;
-use foundation_publisher_core::{ledger_pool, pipes};
-use serde_json::{json, Value};
+use foundation_publisher_core::pipes;
+use serde_json::{json, Map, Value};
+use sqlx::PgPool;
 
 use crate::public_data_control_support::{optional_env_value, required_env_value};
-use crate::vworld_dataset_sweep_collect::{read_json, waiting, Sweep};
+use crate::vworld_dataset_sweep_collect::{
+    ledger_checksums, read_json, release_results, releases_by_file, run_files_with, Ingest, Sweep,
+    PREFIX,
+};
 
-const PREFIX: &str = "FOUNDATION_PLATFORM_VWORLD_RAON_ARCHIVES";
 const SUMMARY: &str = "vworld-raon-archives-json";
-
-/// The sources of the inventory's jobs that list a RAON selection archive: the ones whose host ledger rows the lane
-/// waits for.
-fn archive_sources(inventory: &Value) -> BTreeSet<String> {
-    inventory["jobs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|job| {
-            job["files"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|file| file["download_kind"] == "selection_archive")
-        })
-        .filter_map(|job| job["source_slug"].as_str().map(str::to_owned))
-        .collect()
-}
+/// What the download path's held check reports of an archive Bronze lacks.
+const DEFERRED: &str = "deferred_selection_archive";
 
 /// Per source of the listing's RAON archives: how many it lists, over how many editions (`base_ym`), and how many
-/// Bronze lacks (`lacked`'s `deferred_selection_archive` reports). A source listed in one edition is one the provider
-/// keeps only at its latest, whose older editions only an earlier run could have landed (coordinator 2026-12-03).
+/// Bronze lacks (`lacked`'s deferred reports). A source listed in one edition is one the provider keeps only at its
+/// latest, whose older editions only an earlier run could have landed (coordinator 2026-12-03).
 fn archive_editions(inventory: &Value, lacked: &Value) -> Value {
     let missing = lacked["selection_archives"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|report| report["status"] == "deferred_selection_archive")
+        .filter(|report| report["status"] == DEFERRED)
         .filter_map(|report| {
             Some((
                 report["source_slug"].as_str()?,
@@ -69,7 +59,7 @@ fn archive_editions(inventory: &Value, lacked: &Value) -> Value {
             ))
         })
         .collect::<BTreeSet<_>>();
-    let mut sources = serde_json::Map::new();
+    let mut sources = Map::new();
     for job in inventory["jobs"].as_array().into_iter().flatten() {
         let Some(source) = job["source_slug"].as_str() else {
             continue;
@@ -105,91 +95,137 @@ fn archive_editions(inventory: &Value, lacked: &Value) -> Value {
     Value::Object(sources)
 }
 
-/// One run's limits: the catalog's file count (or an attended run's `max_files`) and byte budget.
-fn limits(block: &Value, max_files: Option<&str>) -> anyhow::Result<ProviderAcquisitionPlanLimits> {
+/// One plan's limits: the catalog's file count, or the run's (`max_files`), and the byte budget for that count; `None`
+/// when the count is 0, which plans no archive. The catalog's budget is its count times the largest archive it allows
+/// (root ADR-0607: 2 GiB each), so a run of another count keeps that per-file limit, never a larger file.
+fn limits(
+    block: &Value,
+    max_files: Option<&str>,
+) -> anyhow::Result<Option<ProviderAcquisitionPlanLimits>> {
     let budget = block["selection_archive_new_bytes_budget"]
         .as_u64()
         .context("the catalog's daily collection names no selection_archive_new_bytes_budget")?;
+    let count = block["selection_archive_max_files_per_run"]
+        .as_u64()
+        .context("the catalog's daily collection names no selection_archive_max_files_per_run")?;
     let max_files = match max_files {
-        Some(raw) => parse_max_files(raw)?,
-        None => usize::try_from(
-            block["selection_archive_max_files_per_run"]
-                .as_u64()
-                .context(
-                    "the catalog's daily collection names no selection_archive_max_files_per_run",
-                )?,
-        )?,
+        Some(raw) => raw.trim().parse::<u64>().with_context(|| {
+            format!("{PREFIX}_MAX_TASK_FILES must be a whole number, not {raw:?}")
+        })?,
+        None => count,
     };
-    Ok(ProviderAcquisitionPlanLimits {
-        max_files: Some(max_files),
-        new_bytes_budget: Some(budget),
-    })
+    if max_files == 0 {
+        return Ok(None);
+    }
+    if count == 0 {
+        bail!("the catalog's selection_archive_max_files_per_run is 0: the RAON archives are off (root ADR-0514)");
+    }
+    Ok(Some(ProviderAcquisitionPlanLimits {
+        max_files: Some(usize::try_from(max_files)?),
+        new_bytes_budget: Some((budget / count).saturating_mul(max_files)),
+    }))
 }
 
-/// What a run that planned `plan` and ran the batch (exit status `exit`, its summary `batch`) reports: the summary,
-/// and the outcome word or why the run failed. The bytes landed are the listed sizes of the files the batch
-/// committed (what left AWS for R2).
-fn verdict(
-    plan: &Value,
+/// The plan's RAON archives (the module's note): their releases, and per source the archives it lists; `None` when
+/// the plan takes none.
+///
+/// # Errors
+/// The catalog's limits are missing, the listing or the ledger cannot be read, or the archives are past the budget.
+pub(crate) async fn plan_archives(
+    sweep: &Sweep,
+    inventory: &Path,
+    database_url: &str,
+) -> anyhow::Result<Option<(Vec<String>, Value)>> {
+    let block = &sweep.catalog["daily_collections"][&sweep.collection];
+    let attended = optional_env_value(&format!("{PREFIX}_MAX_TASK_FILES"))?;
+    let Some(limits) = limits(block, attended.as_deref())? else {
+        return Ok(None);
+    };
+    let lacked = selection_archives_bronze_lacks(inventory, database_url).await?;
+    let evidence = sweep.steps.path("raon-evidence.json");
+    std::fs::write(&evidence, serde_json::to_vec(&lacked)?)
+        .with_context(|| format!("failed to write {}", evidence.display()))?;
+    let report =
+        compile_provider_acquisition_plan_report(&read_blocked_file_rows(&evidence)?, limits)?;
+    let listed = read_json(inventory)?;
+    let editions = archive_editions(&listed, &lacked);
+    println!(
+        "{SUMMARY} {}",
+        json!({"status": report.status, "candidates": report.candidate_count, "planned": report.job_count,
+               "listed_bytes": report.listed_bytes_total, "archives_by_source": editions})
+    );
+    if report.status != "ready" {
+        bail!(
+            "the {} planned RAON archives list {} bytes, past the budget of {:?} (root ADR-0170)",
+            report.job_count,
+            report.listed_bytes_total,
+            report.new_bytes_budget
+        );
+    }
+    let releases = releases_by_file(&listed);
+    let planned = report
+        .jobs
+        .iter()
+        .map(|job| {
+            releases
+                .get(&(job.download_ds_id.clone(), job.file_no.clone()))
+                .cloned()
+                .with_context(|| {
+                    format!(
+                        "the listing names no release of the planned archive {}",
+                        job.provider_file_id
+                    )
+                })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    Ok(Some((planned, editions)))
+}
+
+/// The download path's evidence of a run that held some archives (`lacked`'s reports other than deferred), planned the
+/// rest (`plan`) and ran the batch on them (exit status `exit`, its summary `batch`): a planned archive the batch
+/// committed `succeeded` with its Bronze key and listed size (what left AWS for R2), any other failed.
+fn archive_evidence(
+    lacked: &Value,
+    plan: &ProviderAcquisitionPlanReport,
     exit: i32,
     batch: Option<&Value>,
-) -> (Value, Result<&'static str, String>) {
-    let planned = plan["job_count"].as_u64().unwrap_or(0);
-    let mut summary = json!({
-        "status": plan["status"],
-        "candidates": plan["candidate_count"],
-        "planned": planned,
-        "listed_bytes": plan["listed_bytes_total"],
-        "batch_exit": exit,
-    });
-    let Some(batch) = batch else {
-        return (
-            summary,
-            Err(format!("the batch exited {exit} and wrote no summary")),
-        );
-    };
-    let listed = plan["jobs"]
+) -> Value {
+    let mut files = lacked["selection_archives"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|job| {
-            Some((
-                job["provider_file_id"].as_str()?,
-                job["listed_bytes"].as_u64()?,
-            ))
-        })
-        .collect::<std::collections::BTreeMap<_, _>>();
-    let files = batch["results"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|result| {
-            json!({
-                "source_slug": result["source_slug"],
-                "provider_file_id": result["provider_file_id"],
-                "status": result["status"],
-                "bronze_object_key": result["bronze_object_key"],
-                "error_kind": result["error_kind"],
-            })
-        })
+        .filter(|report| report["status"] != DEFERRED)
+        .cloned()
         .collect::<Vec<_>>();
-    let committed = batch["committed_count"].as_u64().unwrap_or(0);
-    let failed = batch["failed_count"].as_u64().unwrap_or(0);
-    let landed_bytes = files
-        .iter()
-        .filter(|file| file["status"] == "committed")
-        .filter_map(|file| listed.get(file["provider_file_id"].as_str()?))
-        .sum::<u64>();
-    summary["committed"] = json!(committed);
-    summary["failed"] = json!(failed);
-    summary["landed_bytes"] = json!(landed_bytes);
-    summary["files"] = json!(files);
-    if exit == 0 && failed == 0 && committed == planned {
-        (summary, Ok("changed"))
-    } else {
-        let why = format!("{committed} of {planned} planned archives landed, {failed} failed, the batch exited {exit}");
-        (summary, Err(why))
+    let results = batch
+        .and_then(|batch| batch["results"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|result| Some((result["provider_file_id"].as_str()?, result)))
+        .collect::<BTreeMap<_, _>>();
+    for job in &plan.jobs {
+        let result = results.get(job.provider_file_id.as_str());
+        let committed = result.is_some_and(|result| result["status"] == "committed");
+        let error = match (batch, result) {
+            (_, Some(_)) if committed => Value::Null,
+            (_, Some(result)) => json!(result["error_kind"]
+                .as_str()
+                .or_else(|| result["status"].as_str())
+                .unwrap_or("failed")),
+            (Some(_), None) => json!("the RAON batch did not report it"),
+            (None, None) => json!(format!("the RAON batch exited {exit} and wrote no summary")),
+        };
+        files.push(json!({
+            "source_slug": job.source_slug,
+            "download_ds_id": job.download_ds_id,
+            "file_no": job.file_no,
+            "status": if committed { "succeeded" } else { "failed" },
+            "object_key": result.and_then(|result| result["bronze_object_key"].as_str()),
+            "size_bytes": job.listed_bytes,
+            "error_message": error,
+        }));
     }
+    json!({ "files": files })
 }
 
 /// Runs the worker's batch on `plan`, its files staged under `output_root`; its exit status.
@@ -217,77 +253,81 @@ async fn run_batch(
         .context("the RAON batch was stopped by a signal")
 }
 
-/// `collect-vworld-raon-archives`: the module's steps.
+/// Collects the RAON archives of the cut inventory `cut` through the worker's batch: each release's result and the
+/// sources of those Bronze holds, as the download path's collection gives them (never `None`: the batch has no
+/// refused-account exit).
 ///
 /// # Errors
-/// A setting is missing, a provider step fails, the ledger cannot be read, the plan is past its budget, or a planned
-/// archive did not land.
-pub async fn run() -> anyhow::Result<()> {
+/// The ledger cannot be read, or the batch cannot be started.
+pub(crate) async fn ingest_archives(
+    sweep: &Sweep,
+    cut: &Value,
+    pool: &PgPool,
+    database_url: &str,
+) -> anyhow::Result<Option<(Map<String, Value>, BTreeSet<String>)>> {
     let started = Instant::now();
-    let sweep = Sweep::from_env(PREFIX)?;
-    sweep.sources()?;
-    let block = sweep.catalog["daily_collections"][&sweep.collection].clone();
-    let limits = limits(
-        &block,
-        optional_env_value(&format!("{PREFIX}_MAX_FILES"))?.as_deref(),
+    let (selected, evidence_path, plan_path, output_root) = (
+        sweep.steps.path("raon-releases.json"),
+        sweep.steps.path("raon-evidence.json"),
+        sweep.steps.path("raon-plan.json"),
+        sweep.steps.path("batch"),
+    );
+    std::fs::write(&selected, serde_json::to_vec(cut)?)
+        .with_context(|| format!("failed to write {}", selected.display()))?;
+    let lacked = selection_archives_bronze_lacks(&selected, database_url).await?;
+    std::fs::write(&evidence_path, serde_json::to_vec(&lacked)?)
+        .with_context(|| format!("failed to write {}", evidence_path.display()))?;
+    // The run's partitions are what the plan limited: this run takes every one Bronze lacks.
+    let unlimited = ProviderAcquisitionPlanLimits {
+        max_files: None,
+        new_bytes_budget: None,
+    };
+    let plan = compile_provider_acquisition_plan_report(
+        &read_blocked_file_rows(&evidence_path)?,
+        unlimited,
     )?;
-    let entrypoint = required_env_value(&format!("{PREFIX}_BATCH_ENTRYPOINT"))?;
-    let inventory = sweep.inventory().await?;
-    let database_url = required_env_value("DATABASE_URL")?;
-    let pool = ledger_pool::connect(&database_url)
-        .await
-        .context("cannot connect to the Foundation database")?;
-    let outstanding =
-        ledger_pool::awaiting_import(&pool, &archive_sources(&read_json(&inventory)?)).await;
-    pool.close().await;
-    if let Some(outstanding) = outstanding? {
-        waiting(&outstanding);
-        return Ok(());
-    }
-    let evidence = sweep.steps.path("raon-evidence.json");
-    let lacked = selection_archives_bronze_lacks(&inventory, &database_url).await?;
-    std::fs::write(&evidence, serde_json::to_vec(&lacked)?)
-        .with_context(|| format!("failed to write {}", evidence.display()))?;
-    let report =
-        compile_provider_acquisition_plan_report(&read_blocked_file_rows(&evidence)?, limits)?;
-    let plan = serde_json::to_value(&report)?;
-    let editions = archive_editions(&read_json(&inventory)?, &lacked);
-    if report.status != "ready" {
-        let (mut summary, _) = verdict(&plan, 0, None);
-        summary["archives_by_source"] = editions;
-        println!("{SUMMARY} {summary}");
-        bail!(
-            "the {} planned archives list {} bytes, past the budget of {:?} (root ADR-0170)",
-            report.job_count,
-            report.listed_bytes_total,
-            report.new_bytes_budget
-        );
-    }
-    if report.job_count == 0 {
-        let summary = json!({"status": "nothing-to-fetch", "candidates": report.candidate_count, "planned": 0,
-                             "archives_by_source": editions});
-        println!("{SUMMARY} {summary}");
-        pipes::outcome("unchanged", Some(&summary));
-        return Ok(());
-    }
-    let plan_path = sweep.steps.path("raon-plan.json");
-    std::fs::write(&plan_path, serde_json::to_vec(&plan)?)
-        .with_context(|| format!("failed to write {}", plan_path.display()))?;
-    let batch_id = format!("raon-{}", chrono::Utc::now().format("%Y%m%dT%H%M%SZ"));
-    let output_root = sweep.steps.path("batch");
-    let exit = run_batch(Path::new(&entrypoint), &plan_path, &output_root, &batch_id).await?;
-    let batch = read_json(&output_root.join(&batch_id).join("summary.json")).ok();
-    let (mut summary, word) = verdict(&plan, exit, batch.as_ref());
-    summary["seconds"] = json!(started.elapsed().as_secs());
-    summary["archives_by_source"] = editions;
-    println!("{SUMMARY} {summary}");
-    match word {
-        Ok(word) => {
-            pipes::outcome(word, Some(&summary));
-            Ok(())
-        }
-        Err(why) => bail!("the RAON lane failed: {why}"),
-    }
+    let (exit, batch) = if plan.job_count == 0 {
+        (0, None)
+    } else {
+        std::fs::write(&plan_path, serde_json::to_vec(&plan)?)
+            .with_context(|| format!("failed to write {}", plan_path.display()))?;
+        let entrypoint = required_env_value(&format!("{PREFIX}_BATCH_ENTRYPOINT"))?;
+        let batch_id = format!("raon-{}", chrono::Utc::now().format("%Y%m%dT%H%M%SZ"));
+        let exit = run_batch(Path::new(&entrypoint), &plan_path, &output_root, &batch_id).await?;
+        (
+            exit,
+            read_json(&output_root.join(&batch_id).join("summary.json")).ok(),
+        )
+    };
+    let evidence = archive_evidence(&lacked, &plan, exit, batch.as_ref());
+    let landed = evidence["files"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|file| file["status"] == "succeeded");
+    let (committed, landed_bytes) = landed.fold((0_u64, 0_u64), |(count, bytes), file| {
+        (count + 1, bytes + file["size_bytes"].as_u64().unwrap_or(0))
+    });
+    println!(
+        "{SUMMARY} {}",
+        json!({"planned": plan.job_count, "listed_bytes": plan.listed_bytes_total, "committed": committed,
+               "landed_bytes": landed_bytes, "batch_exit": exit, "seconds": started.elapsed().as_secs()})
+    );
+    let checksums = ledger_checksums(pool, &evidence).await?;
+    Ok(Some(release_results(
+        cut,
+        &evidence,
+        &checksums,
+        &format!("the RAON batch exited {exit} and did not report the release"),
+    )))
+}
+
+/// `collect-vworld-raon-archives`: the sweep's files run of the archives its partitions name (the module's note).
+///
+/// # Errors
+/// As the sweep's files run.
+pub async fn run() -> anyhow::Result<()> {
+    run_files_with(Ingest::Raon).await
 }
 
 #[cfg(test)]

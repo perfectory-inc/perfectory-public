@@ -44,14 +44,9 @@
           "cron": "40 3 * * *",
           "timezone": "UTC",
           "reason": "The host sweep's own hour (03:40 UTC), which it leaves when it goes off in the same release (W123g D1); the HUB titles lane asks hub.go.kr at 04:10, after this plan's minutes."
-        },
-        "vworld_raon_archives": {
-          "cron": "40 6 * * *",
-          "timezone": "UTC",
-          "reason": "After the V-World lanes that log in with the same account (the sweep at 03:40, 1.3-1.9 h for its 50 GiB; the parcel number change lane at 05:25 and the parcel edition lane at 05:40), as the host ran its RAON part after the sweep's V-World part (W123h). Its lane starts only by an attended start until the owner's yes (aws-platform.contract.json collect.lanes.vworld_raon_archives attended_only)."
         }
       },
-      "aws_beats_reason": "Root ADR-0623 §1, W123g (coordinator 2026-12-03, D1 handoff): the host sweep is off and its V-World and HUB parts are two AWS lanes, vworld_dataset_sweep (the endpoints whose daily_collection is source_sweep, this block's cap vworld_max_new_bytes_per_run per plan) and building_hub_bulk_sweep (the building_hub_bulk endpoints whose own_job it is), each run at its beat here (config/aws-platform.contract.json collect.lanes: each lane's beat points here). Their files are Dagster partitions (root ADR-0623, 2026-12-03 W101e note). The RAON selection archives (selection_archive_*) wait for the RAON lane, built paused (D2).",
+      "aws_beats_reason": "Root ADR-0623 §1, W123g (coordinator 2026-12-03, D1 handoff): the host sweep is off and its V-World and HUB parts are two AWS lanes, vworld_dataset_sweep (the endpoints whose daily_collection is source_sweep, this block's cap vworld_max_new_bytes_per_run per plan) and building_hub_bulk_sweep (the building_hub_bulk endpoints whose own_job it is), each run at its beat here (config/aws-platform.contract.json collect.lanes: each lane's beat points here). Their files are Dagster partitions (root ADR-0623, 2026-12-03 W101e note). The RAON selection archives (selection_archive_*) are vworld_dataset_sweep's too, one writer per source (W123h, coordinator 2026-12-03 option B): its plan lists them with its files and its files step runs them in its x86 task (collect.lanes.vworld_dataset_sweep.files.task), built paused (D2) until the one-file measurement.",
       "landed_bytes_notice": 107374182400,
       "vworld_max_new_bytes_per_run": 53687091200,
       "unserved_file_fail_after_hours": 72,

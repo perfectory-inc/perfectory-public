@@ -76,8 +76,6 @@ class OnAws(unittest.TestCase):
                                  "data_go_kr_file_data_collect", "registered_factory_collect",
                                  # The host sweep's V-World and HUB parts, AWS-only (W123g, coordinator 2026-12-03 D1).
                                  "vworld_dataset_sweep", "building_hub_bulk_sweep",
-                                 # Its RAON part, AWS-only in an x86 task (W123h, coordinator 2026-12-03 D2).
-                                 "vworld_raon_archives",
                                  *OFF_THIS_RELEASE})
         # Each is AWS-only now (`aws_jobs`, root ADR-0623 note 2026-12-02): no host unit, so a rollback is a revert. A job
         # switched off in this release stays listed off until a release that lists it off is live (the activation

@@ -170,7 +170,7 @@ jobs:
 
   # The RAON archives' task image of the same commit (root ADR-0170, 2026-12-03 W123h note): the one AWS image off
   # Graviton, because the vendor's RAON K agent ships for amd64 alone (config/aws-platform.contract.json
-  # collect.lanes.vworld_raon_archives.task). Built natively on GitHub's x86 runner on the release's own amd64
+  # collect.lanes.vworld_dataset_sweep.files.task). Built natively on GitHub's x86 runner on the release's own amd64
   # publisher, checked with no network, pushed by digest and signed here; aws-record records it. A job of its own, so
   # the release the host installs never waits on the vendor's site (its layers come from the build cache while its
   # pins stand).

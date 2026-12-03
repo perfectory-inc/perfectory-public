@@ -1,10 +1,11 @@
-"""The lanes whose command runs in an ECS task of their own (orchestration/dagster/aws/task_lane.py; root ADR-0170,
+"""The files of a lane that run in an ECS task of their own (orchestration/dagster/aws/task_lane.py; root ADR-0170,
 2026-12-03 W123h note), and the one architecture exception they carry.
 
 Every AWS task and run is Graviton (root ADR-0619 section 7): the release builds the AWS images for linux/arm64 only
 (ADR-0620), so a task definition on another architecture runs an image built for it or fails at its first start with
-"exec format error". The RAON archives' task is the one exception (the vendor's agent is amd64 only), named in the
-contract with its reason; a second one needs its own entry and its own image, and this test refuses it until then.
+"exec format error". The V-World sweep's RAON archives' task is the one exception (the vendor's agent is amd64 only), a
+step of that lane and not a lane (coordinator 2026-12-03 option B), named in the contract with its reason; a second one
+needs its own entry and its own image, and this test refuses it until then.
 """
 from __future__ import annotations
 
@@ -24,8 +25,9 @@ import collect_lane  # noqa: E402
 import task_lane  # noqa: E402
 
 CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
-# The one lane off Graviton (coordinator 2026-12-03): the RAON K agent ships for amd64 alone.
-EXCEPTIONS = {"vworld_raon_archives": "X86_64"}
+# The one step off Graviton (coordinator 2026-12-03): the RAON K agent ships for amd64 alone.
+EXCEPTIONS = {"vworld_dataset_sweep": "X86_64"}
+SWEEP = CONTRACT["collect"]["lanes"]["vworld_dataset_sweep"]
 DAGSTER = PLATFORM / "orchestration" / "dagster"
 
 
@@ -43,7 +45,7 @@ class OnlyTheNamedLaneLeavesGraviton(unittest.TestCase):
         self.assertTrue(found)
         for name, value in found:
             with self.subTest(file=name):
-                if value == "each.value.task.cpu_architecture":
+                if value == "each.value.cpu_architecture":
                     self.assertEqual(name, "task-lanes.tf", "only the task lanes read their architecture")
                 else:
                     self.assertEqual(value, '"ARM64"')
@@ -55,20 +57,22 @@ class OnlyTheNamedLaneLeavesGraviton(unittest.TestCase):
 
     def test_the_contract_names_each_exception_with_its_reason(self):
         lanes = task_lane.task_lanes(CONTRACT)
-        off = {job_id: lane["task"]["cpu_architecture"] for job_id, lane in lanes.items()
-               if lane["task"]["cpu_architecture"] != "ARM64"}
+        off = {job_id: lane["files"]["task"]["cpu_architecture"] for job_id, lane in lanes.items()
+               if lane["files"]["task"]["cpu_architecture"] != "ARM64"}
         self.assertEqual(off, EXCEPTIONS)
         for job_id, lane in lanes.items():
             with self.subTest(lane=job_id):
-                self.assertIn(lane["task"]["cpu_architecture"], ("ARM64", "X86_64"))
-                self.assertGreater(len(lane["task"]["architecture_reason"]), 80)
+                self.assertIn(lane["files"]["task"]["cpu_architecture"], ("ARM64", "X86_64"))
+                self.assertGreater(len(lane["files"]["task"]["architecture_reason"]), 80)
+        self.assertFalse([job_id for job_id, lane in CONTRACT["collect"]["lanes"].items() if "task" in lane],
+                         "a task is a step of a lane's files, never a lane of its own")
 
     def test_each_task_lane_s_image_is_a_release_variable_of_the_stack(self):
         release = (ROOT / "scripts" / "deploy" / "aws-release-images.py").read_text(encoding="utf-8")
         stack = (PLATFORM / "infra" / "aws" / "task-lanes.tf").read_text(encoding="utf-8")
         variables = CONTRACT["ci"]["stacks"]["platform"]["variables"]
         for job_id, lane in task_lane.task_lanes(CONTRACT).items():
-            image = lane["task"]["image"]
+            image = lane["files"]["task"]["image"]
             with self.subTest(lane=job_id):
                 self.assertIn(f'"{image}_image": "{image}"', release)
                 self.assertIn(f"{image} = var.{image}_image", stack)
@@ -88,37 +92,75 @@ def message(method, **params):
     return {"__dagster_pipes_version": "0.1", "method": method, "params": params}
 
 
-def check(name, passed, **metadata):
-    return message("report_asset_check", asset_key="collect/x", check_name=name, passed=passed, severity="ERROR",
-                   metadata={key: {"raw_value": value, "type": "__infer__"} for key, value in metadata.items()})
+class OneLaneOnePlanItsTaskTakesTheRest(unittest.TestCase):
+    """Coordinator 2026-12-03 option B: one writer per source, so the plan adds the task's files as the lane's own
+    partitions and only their step runs elsewhere."""
 
+    def test_the_plan_s_task_files_are_partitions_with_the_task_s_prefix_and_split_back(self):
+        prefix = SWEEP["files"]["task"]["key_prefix"]
+        keys = ["20991231DS99999-1-20261101", *task_lane.task_keys(SWEEP, ["20991231DS99999-9-20261101"])]
+        self.assertEqual(keys[1], prefix + "20991231DS99999-9-20261101")
+        self.assertEqual(task_lane.split(SWEEP, keys), (["20991231DS99999-1-20261101"], ["20991231DS99999-9-20261101"]))
+        hub = CONTRACT["collect"]["lanes"]["building_register_titles_collect"]
+        self.assertEqual(task_lane.split(hub, ["a", prefix + "b"]), (["a", prefix + "b"], []))
 
-EXTRAS = {"check_asset_key": "collect/x", "ready_check": "ready", "done_check": "collected"}
+    def test_a_plan_gives_its_task_files_only_when_an_attended_run_names_a_count(self):
+        env = SWEEP["env_prefix"] + "_MAX_TASK_FILES"
+        self.assertTrue(SWEEP["files"]["task"]["attended_only"])
+        self.assertEqual(task_lane.plan_environment(SWEEP, {}), {env: "0"})
+        self.assertEqual(task_lane.plan_environment(SWEEP, {task_lane.MAX_TASK_FILES_TAG: "1"}), {env: "1"})
+        with self.assertRaises(collect_lane.RunFailed):
+            task_lane.plan_environment(SWEEP, {task_lane.MAX_TASK_FILES_TAG: "one"})
+        unattended = {**SWEEP, "files": {**SWEEP["files"], "task": {**SWEEP["files"]["task"], "attended_only": False}}}
+        self.assertEqual(task_lane.plan_environment(unattended, {}), {})
+        hub = CONTRACT["collect"]["lanes"]["building_register_titles_collect"]
+        self.assertEqual(task_lane.plan_environment(hub, {task_lane.MAX_TASK_FILES_TAG: "1"}), {})
+
+    def test_the_task_s_command_and_environment_are_its_own(self):
+        task = SWEEP["files"]["task"]
+        self.assertEqual(collect_lane.command(SWEEP, "publisher", ["r"], task=True), ["publisher", task["command"]])
+        self.assertEqual(collect_lane.command(SWEEP, "publisher", ["r"]), ["publisher", SWEEP["files"]["command"]])
 
 
 class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
-    def test_the_task_starts_the_lane_s_family_with_the_runner_and_an_attended_limit(self):
-        lane = CONTRACT["collect"]["lanes"]["vworld_raon_archives"]
-        params = task_lane.task_params(CONTRACT, lane, "vworld_raon_archives", "run-1", {"cluster": "c"}, "1")
+    def test_the_task_starts_the_lane_s_family_with_the_runner_and_its_releases(self):
+        task = SWEEP["files"]["task"]
+        params = task_lane.task_params(CONTRACT, SWEEP, "vworld_dataset_sweep", "run-1", {"cluster": "c"},
+                                       ["20991231DS99999-9-20261101", "20991231DS99999-8-20261101"])
         self.assertEqual(params["cluster"], "c")
-        self.assertEqual(params["taskDefinition"], lane["task"]["family"])
+        self.assertEqual(params["taskDefinition"], task["family"])
         [override] = params["overrides"]["containerOverrides"]
-        self.assertEqual(override["name"], lane["task"]["container"])
-        self.assertEqual(override["command"][0], lane["task"]["python"])
-        self.assertEqual(override["command"][2:], ["vworld_raon_archives", "run-1", "1"])
+        self.assertEqual(override["name"], task["container"])
+        self.assertEqual(override["command"][0], task["python"])
+        self.assertEqual(override["command"][2:],
+                         ["vworld_dataset_sweep", "run-1", "20991231DS99999-9-20261101,20991231DS99999-8-20261101"])
         self.assertTrue(override["command"][1].endswith("task_lane.py"))
 
-    def test_the_command_s_checks_and_summary_make_its_report(self):
-        ran = [message("opened", extras={}), check("collected", True, outcome="changed"),
+    def test_a_task_s_overrides_stay_inside_run_task_s_limit(self):
+        releases = [f"20991231DS99999-{number}-20261101" for number in range(10000, 10000 + task_lane.TASK_RELEASES)]
+        params = task_lane.task_params(CONTRACT, SWEEP, "vworld_dataset_sweep", "0" * 36, {}, releases)
+        # RunTask's overrides are at most 8,192 characters; the Pipes bootstrap variables take the rest.
+        self.assertLess(len(json.dumps(params["overrides"])), 4096)
+
+    def test_the_tasks_answers_merge_under_their_partition_keys(self):
+        def done(word, files, seconds):
+            return {"outcome": word, "seconds": seconds,
+                    "report": collect_lane.Report(outcome=word, summary={"files": files, "measured": {"zip": 1}})}
+        merged = task_lane.merged([done("unchanged", {"a": {"status": "skipped_existing"}}, 1.0),
+                                   done("changed", {"b": {"status": "succeeded"}}, 2.0)], "raon-")
+        self.assertEqual(merged["outcome"], "changed")
+        self.assertEqual(merged["seconds"], 3.0)
+        self.assertEqual(set(merged["report"].summary["files"]), {"raon-a", "raon-b"})
+        self.assertEqual(merged["report"].summary["measured"], {"zip": 2})
+
+    def test_the_command_s_materialization_makes_its_report(self):
+        ran = [message("opened", extras={}),
                message("report_asset_materialization", asset_key="collect/x", data_version=None,
                        metadata={"outcome": {"raw_value": "changed", "type": "__infer__"},
-                                 "summary": {"raw_value": {"committed": 1}, "type": "__infer__"}}),
+                                 "summary": {"raw_value": {"files": {}}, "type": "__infer__"}}),
                message("closed", exception=None)]
-        self.assertEqual(task_lane.report_of(ran, 0, EXTRAS),
-                         collect_lane.Report(outcome="changed", summary={"committed": 1}))
-        waits = [check("ready", False, **{"waits for": "the import"}), check("collected", True, outcome="waiting")]
-        self.assertEqual(task_lane.report_of(waits, 0, EXTRAS).waiting, "the import")
-        self.assertEqual(task_lane.report_of([], 1, EXTRAS).failed, "the command exited 1")
+        self.assertEqual(task_lane.report_of(ran, 0), collect_lane.Report(outcome="changed", summary={"files": {}}))
+        self.assertEqual(task_lane.report_of([], 1).failed, "the command exited 1")
 
     def test_the_command_runs_under_a_session_of_its_own(self):
         seen = {}
@@ -132,11 +174,12 @@ class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
             seen["argv"] = argv
             return type("Completed", (), {"returncode": 0})()
 
-        check_message = check("collected", True, outcome="unchanged")
+        check_message = message("report_asset_materialization", asset_key="collect/x", data_version=None,
+                                metadata={"outcome": {"raw_value": "unchanged", "type": "__infer__"}})
         report = task_lane.session_launch(["publisher", "collect"], {"A": "1", task_lane.MESSAGES_ENV: "outer"},
-                                          ["collect/x"], EXTRAS, run=run)
+                                          ["collect/x"], run=run)
         self.assertEqual(report.outcome, "unchanged")
-        self.assertEqual(seen["context"], {"asset_keys": ["collect/x"], "extras": EXTRAS})
+        self.assertEqual(seen["context"], {"asset_keys": ["collect/x"], "extras": {}})
         self.assertEqual(seen["argv"], ["publisher", "collect"])
 
     def test_the_run_answers_from_the_task_s_last_message(self):

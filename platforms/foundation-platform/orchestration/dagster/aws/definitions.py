@@ -38,9 +38,10 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
   files as the dynamic partitions of `collect/<job>/files`; on_missing() starts one run of the new ones, which records
   each file as its partition with its Bronze object, and Dagster's run retries run a failed one again (root ADR-0623,
   2026-12-03 W101e note: the JobBus's lease and attempts are Dagster's partitions and retries);
-- a lane whose contract has `task` (the RAON archives, root ADR-0170 2026-12-03 W123h note) runs its command in an ECS
-  task of its own that its run starts through Pipes (task_lane.py), the one off Graviton the contract names; a lane the
-  contract keeps `attended_only` has its automation sensor start stopped, so only an attended start runs it.
+- a lane whose files have a `task` (the V-World sweep's RAON archives, root ADR-0170 2026-12-03 W123h note) has its
+  plan add those files (`task_files`) as partitions with the task's key prefix, and its files step runs them in that
+  ECS task, started through Pipes (task_lane.py): the one step off Graviton the contract names. An attended plan run's
+  tag task_lane.MAX_TASK_FILES_TAG limits the files that plan gives the task.
 """
 
 import datetime
@@ -193,11 +194,6 @@ def reported_text(result, name):
     return None if value is None else str(value.value)
 
 
-def check_extras(key, done):
-    """The Pipes extras that name the checks a lane's command reports (foundation_publisher_core::pipes)."""
-    return {"check_asset_key": key.to_escaped_user_string(), "ready_check": READY, "done_check": done}
-
-
 def pipes_launcher(context, platform, key, done, checks=True):
     """The launcher collect_lane.collect runs a lane's command with: Dagster's PipesSubprocessClient (W119c).
 
@@ -209,7 +205,7 @@ def pipes_launcher(context, platform, key, done, checks=True):
         forward_termination=True,
         termination_timeout_seconds=platform["dagster"]["pipes"]["termination_timeout_seconds"])
     # A step without checks (a lane's files) names none, so the command reports none.
-    extras = check_extras(key, done) if checks else {}
+    extras = {"check_asset_key": key.to_escaped_user_string(), "ready_check": READY, "done_check": done} if checks else {}
 
     def launch(argv, env):
         try:
@@ -287,13 +283,12 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         secrets = boto3.client("secretsmanager", region_name=platform["region"])
         vendor = boto3.client("lambda", region_name=platform["region"])
         run_id = context.run.run_id
+        launch = pipes_launcher(context, platform, key, done)
         try:
-            if "task" in lane:
-                # Its command runs in an ECS task of its own (task_lane.py: the RAON archives' x86 task).
-                result = task_lane.collect(context, job_id, lane, platform, check_extras(key, done))
-            else:
-                result = collect_lane.collect(job_id, run_id, secrets, vendor, context.log.info,
-                                              pipes_launcher(context, platform, key, done))
+            # An attended plan run's limit of the files its task takes (task_lane.MAX_TASK_FILES_TAG).
+            extra = task_lane.plan_environment(lane, context.run.tags)
+            result = collect_lane.collect(job_id, run_id, secrets, vendor, context.log.info,
+                                          lambda argv, env: launch(argv, {**env, **extra}))
         except collect_lane.NotReady as waiting:
             context.log.warning(f"{job_id}: not ready: {waiting}")
             # A collector whose command ran and wrote nothing is materialized at its unchanged version, as every run
@@ -332,13 +327,13 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             context.log_event(read)
         facts = {name: result[name] for name in ("state_read", "state_written", "seconds") if result[name] is not None}
         metadata = {"outcome": word, **facts}
-        if result["report"].record is None and result["report"].summary is not None:
-            # A task lane's command reported to its task, which handed its summary on (task_lane.py).
-            metadata["summary"] = result["report"].summary
         wrote = word == collect_lane.MATERIALIZES
         if "files" in lane:
             # The plan's files that are no partition yet become partitions; the plan changed when one did.
-            added = add_files(context.instance, job_id, (result["report"].summary or {}).get("files", []))
+            # The files the plan gives its files' task are partitions with that task's key prefix (task_lane.py).
+            summary = result["report"].summary or {}
+            added = add_files(context.instance, job_id,
+                              [*summary.get("files", []), *task_lane.task_keys(lane, summary.get("task_files", []))])
             metadata["files added"] = len(added)
             wrote = bool(added)
 
@@ -353,10 +348,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             facts, version)
         context.log.info(f"{job_id}: {word}")
 
-    # A lane the contract keeps to attended starts (`attended_only`, with its reason) starts stopped: Dagster's own pause.
     sensor = AutomationConditionSensorDefinition(
         f"{job_id}_automation", target=keys, run_tags=collect_lane.run_tags(platform, job_id, lane, job_list),
-        default_status=DefaultSensorStatus.STOPPED if lane.get("attended_only") else DefaultSensorStatus.RUNNING,
+        default_status=DefaultSensorStatus.RUNNING,
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Starts {job_id} by its condition (ADR-0623 §1) with its run's tags.")
     return collector, sensor
@@ -405,12 +399,19 @@ def files_definitions(job_id, lane, platform, job_list):
         secrets = boto3.client("secretsmanager", region_name=platform["region"])
         vendor = boto3.client("lambda", region_name=platform["region"])
         wanted = list(context.partition_keys)
-        launch = pipes_launcher(context, platform, key, COLLECTED, checks=False)
+        # The partitions the lane's files' task takes (its key prefix) run there; the rest run here (task_lane.py).
+        here, tasked = task_lane.split(lane, wanted)
+        answers = []
         try:
-            result = collect_lane.collect(job_id, context.run.run_id, secrets, vendor, context.log.info, launch,
-                                          files=wanted)
+            if here:
+                launch = pipes_launcher(context, platform, key, COLLECTED, checks=False)
+                answers.append(collect_lane.collect(job_id, context.run.run_id, secrets, vendor, context.log.info,
+                                                    launch, files=here))
+            if tasked:
+                answers.append(task_lane.collect(context, job_id, lane, platform, tasked))
         except (collect_lane.NotReady, collect_lane.RunFailed) as error:
             raise Failure(f"{job_id} files: {error}") from None
+        result = answers[0] if len(answers) == 1 else task_lane.merged(answers, "")
         summary = result["report"].summary or {}
         reported = summary.get("files", {})
         landed, failed = {}, {}

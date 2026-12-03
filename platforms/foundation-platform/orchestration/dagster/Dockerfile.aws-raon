@@ -1,6 +1,6 @@
 # The RAON archives task image (root ADR-0170, 2026-12-03 W123h note): linux/amd64 only, because the vendor's RAON K
 # agent ships for amd64 alone. The AWS stack runs it as the one task off Graviton (config/aws-platform.contract.json
-# collect.lanes.vworld_raon_archives.task; infra/aws/task-lanes.tf), which the lane's run starts through Dagster Pipes
+# collect.lanes.vworld_dataset_sweep.files.task; infra/aws/task-lanes.tf), which the lane's files step starts through Dagster Pipes
 # (aws/task_lane.py). Built natively on GitHub's x86 runner (scripts/deploy/aws-images-build.py --raon), never
 # emulated, on two named build contexts of the same run:
 #   foundation-raon-batch:local        the worker's image (services/foundation-provider-acquisition-worker/

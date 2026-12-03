@@ -659,6 +659,25 @@
         "files": {
           "command": "collect-vworld-dataset-files",
           "run_retries": 1,
+          "task": {
+            "key_prefix": "raon-",
+            "command": "collect-vworld-raon-archives",
+            "environment": {
+              "BATCH_ENTRYPOINT": "/app/services/foundation-provider-acquisition-worker/scripts/raon-batch-entrypoint.sh"
+            },
+            "family": "perfectory-platform-raon-archives",
+            "container": "raon",
+            "image": "raon",
+            "python": "/opt/lane/bin/python",
+            "cpu_architecture": "X86_64",
+            "cpu": 1024,
+            "memory": 4096,
+            "attended_only": true,
+            "attended_only_reason": "Built paused (coordinator 2026-12-03 D2): a plan run without the tag task_lane.MAX_TASK_FILES_TAG gives this task no file, so only an attended plan run starts one (the lane's Dagster job with that tag). The first is one file, measured from AWS (time, bytes, egress); the owner approved the backlog (595 files, about 535 GB, computed 2026-12-02) at once when that measurement projects it at about 80 USD or less (coordinator 2026-12-03), an attended plan run of that count, and the daily new files after it remove this key.",
+            "architecture_reason": "The one step off Graviton (coordinator 2026-12-03, option B: a step of this lane, not a lane): the vendor's RAON K agent ships for amd64 only (config/provider-agent-packages.contract.json raonk-2018, architecture amd64) and the provider gives its files over about 500 MB through that agent alone (root ADR-0170). Its image is built natively on GitHub's x86 runner (orchestration/dagster/Dockerfile.aws-raon, the release's own linux/amd64 publisher), never emulated; orchestration/tests/test_task_lane.py refuses any other cpu_architecture but ARM64 in the AWS stacks.",
+            "size_reason": "The host's RAON container ran under --memory 4g with the browser and the agent (scripts/ops/raon-large-files.sh); 1 vCPU and 4 GB, Fargate's pairing for that memory. A file is staged and removed before the next (raon_batch.py), at most 1.6 GB (measured 2026-11-11), inside Fargate's 20 GiB default disk.",
+            "reason": "The RAON selection archives of the datasets this lane lists (root ADR-0170, ADR-0514): the files over about 500 MB the provider gives only through its RAON agent. One writer per source (coordinator 2026-12-03, option B): the plan's collect-vworld-dataset-sweep lists them with the others and reports the ones Bronze lacks as task_files (newest first, the catalog's selection_archive_max_files_per_run under its selection_archive_new_bytes_budget; an attended plan run's tag task_lane.MAX_TASK_FILES_TAG for that run), the plan step adds them as partitions whose key is key_prefix and the release, and the files step runs those in tasks of this definition through Dagster Pipes (orchestration/dagster/aws/task_lane.py), with the lane's role. In the task, command is the files command's run of the releases with the vendor agent's batch as its collection (environment BATCH_ENTRYPOINT), each landed content-addressed through the publisher's import-provider-acquisition-landing, and each release reported as the files command reports one."
+          },
           "reason": "As building_register_titles_collect's files (root ADR-0623, 2026-12-03 W101e note), one partition per provider release ({download_ds_id}-{file_no}-{update date}: V-World reuses a file's number for each upload, root ADR-0148), and only the releases Bronze lacks, newest first up to the catalog's vworld_max_new_bytes_per_run a plan (root ADR-0606): the listing holds 15,272 files (2026-12-02, measured), which would be one partition each and one run's FILE_IDS past a process environment's limit."
         },
         "work_dirs": [],
@@ -688,67 +707,7 @@
           "bronze/source=vworldkr__parcel_cadastral_change/",
           "bronze/source=vworldkr__real_estate_broker/"
         ],
-        "reason": "The V-World half of the host's daily source sweep (W123g, coordinator 2026-12-03 D1: a handoff, the ledger rows first). An AWS-only job (aws_jobs) that runs while the host sweep is off from the same release: the collect-vworld-dataset-sweep plan waits until the ledger holds the host's rows of the sources it collects (the host exports them, every apply imports them, root ADR-0616 A4), then lists the endpoints whose daily_collection is source_sweep and plans the releases Bronze lacks; the files run collects them content-addressed and measures the new ZIPs' members (root ADR-0169 §1). medium: the host sweep's measured peak was 1,536 MiB (its job's memory_measured_peak, with the HUB and RAON parts beside it); 1.5 x is 2.3 GB, over small's 1 GB. The RAON selection archives are not this lane's (root ADR-0170): their lane is built paused (D2)."
-      },
-      "vworld_raon_archives": {
-        "role": "collect-vworld-raon-archives",
-        "command": "collect-vworld-raon-archives",
-        "env_prefix": "FOUNDATION_PLATFORM_VWORLD_RAON_ARCHIVES",
-        "beat": "@docs/catalog/public-source-endpoint-catalog.v1.json#/daily_collections/source_sweep/aws_beats/vworld_raon_archives",
-        "size": "small",
-        "handover": "none",
-        "state": "ledger",
-        "secrets": [
-          "VWORLD_LOGIN"
-        ],
-        "environment": {
-          "DAILY_COLLECTION": "source_sweep",
-          "BATCH_ENTRYPOINT": "/app/services/foundation-provider-acquisition-worker/scripts/raon-batch-entrypoint.sh"
-        },
-        "platform_files": {
-          "ENDPOINT_CATALOG": "docs/catalog/public-source-endpoint-catalog.v1.json"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "bronze/source=vworldkr__boundary_census_emd/",
-          "bronze/source=vworldkr__boundary_census_sido/",
-          "bronze/source=vworldkr__boundary_census_sigungu/",
-          "bronze/source=vworldkr__boundary_emd/",
-          "bronze/source=vworldkr__boundary_sido/",
-          "bronze/source=vworldkr__boundary_sigungu/",
-          "bronze/source=vworldkr__industrial_complex_boundary/",
-          "bronze/source=vworldkr__industrial_complex_facility_land_use/",
-          "bronze/source=vworldkr__industrial_complex_land_use_zone/",
-          "bronze/source=vworldkr__industrial_complex_location/",
-          "bronze/source=vworldkr__industrial_complex_parcel/",
-          "bronze/source=vworldkr__industrial_complex_permitted_industry/",
-          "bronze/source=vworldkr__industrial_complex_profile/",
-          "bronze/source=vworldkr__land_characteristic/",
-          "bronze/source=vworldkr__land_forest/",
-          "bronze/source=vworldkr__land_individual_price/",
-          "bronze/source=vworldkr__land_ownership/",
-          "bronze/source=vworldkr__land_right_registration/",
-          "bronze/source=vworldkr__land_transfer_history/",
-          "bronze/source=vworldkr__land_use_plan/",
-          "bronze/source=vworldkr__land_use_zone/",
-          "bronze/source=vworldkr__land_use_zone_code/",
-          "bronze/source=vworldkr__parcel_cadastral_change/",
-          "bronze/source=vworldkr__real_estate_broker/"
-        ],
-        "attended_only": true,
-        "attended_only_reason": "Built paused (coordinator 2026-12-03 D2): its automation sensor starts stopped, so the lane runs only by an attended start (its Dagster job with its run tags; task_lane.MAX_FILES_TAG limits that run's files). The first is one file, measured from AWS (time, bytes, egress); the backlog (595 files, about 535 GB, computed 2026-12-02) costs about 50-70 USD of egress at root ADR-0616 §10's price, and before-launch paid bulk work waits for the owner's yes. The owner's yes removes this key.",
-        "task": {
-          "family": "perfectory-platform-raon-archives",
-          "container": "raon",
-          "image": "raon",
-          "python": "/opt/lane/bin/python",
-          "cpu_architecture": "X86_64",
-          "cpu": 1024,
-          "memory": 4096,
-          "architecture_reason": "The one task off Graviton (coordinator 2026-12-03): the vendor's RAON K agent ships for amd64 only (config/provider-agent-packages.contract.json raonk-2018, architecture amd64) and the provider gives its files over about 500 MB through that agent alone (root ADR-0170). Its image is built natively on GitHub's x86 runner (orchestration/dagster/Dockerfile.aws-raon, the release's own linux/amd64 publisher), never emulated; orchestration/tests/test_task_lane.py refuses any other cpu_architecture but ARM64 in the AWS stacks.",
-          "size_reason": "The host's RAON container ran under --memory 4g with the browser and the agent (scripts/ops/raon-large-files.sh); 1 vCPU and 4 GB, Fargate's pairing for that memory. A file is staged and removed before the next (raon_batch.py), at most 1.6 GB (measured 2026-11-11), inside Fargate's 20 GiB default disk."
-        },
-        "reason": "The RAON selection archives of the V-World datasets the daily source sweep lists (root ADR-0170, ADR-0514): the files over about 500 MB the provider gives only through its RAON agent, which the V-World sweep lane leaves out. An AWS-only job (aws_jobs) whose run, the AWS location's small run with this lane's role, starts one x86 task of `task` through Dagster Pipes (orchestration/dagster/aws/task_lane.py) and waits; in the task collect-vworld-raon-archives lists the endpoints, waits until the ledger holds the host's rows of the archives' sources (root ADR-0616 A4), plans the archives Bronze lacks, newest first, the catalog's selection_archive_max_files_per_run of them under its selection_archive_new_bytes_budget, and lands each through the agent and the publisher's import-provider-acquisition-landing, content-addressed. Its write_prefixes are the sweep's sources, whose archives these are. small: the run only waits on its task."
+        "reason": "The V-World half of the host's daily source sweep (W123g, coordinator 2026-12-03 D1: a handoff, the ledger rows first). An AWS-only job (aws_jobs) that runs while the host sweep is off from the same release: the collect-vworld-dataset-sweep plan waits until the ledger holds the host's rows of the sources it collects (the host exports them, every apply imports them, root ADR-0616 A4), then lists the endpoints whose daily_collection is source_sweep and plans the releases Bronze lacks; the files run collects them content-addressed and measures the new ZIPs' members (root ADR-0169 §1). medium: the host sweep's measured peak was 1,536 MiB (its job's memory_measured_peak, with the HUB and RAON parts beside it); 1.5 x is 2.3 GB, over small's 1 GB. The RAON selection archives are this lane's too, one writer per source (coordinator 2026-12-03, option B): their files run in its files' task (files.task), the one step off Graviton."
       },
       "building_hub_bulk_sweep": {
         "role": "collect-building-hub-bulk-sweep",

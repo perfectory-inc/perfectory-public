@@ -55,9 +55,9 @@ LANE_COMMANDS = {
     # The ILIS address source: its pages one at a time, its ledger writes one step at a time (W123g).
     "collect-industrial-complex-address-source": {
         f"{SERVICE}/industrial_complex_address_source_collect.rs": {"connect"}},
-    # The RAON archives' plan reads the ledger one step at a time (the host import it waits for, which archives Bronze
-    # holds); the worker's batch then lands each file through a child import-provider-acquisition-landing (W123h).
-    "collect-vworld-raon-archives": {f"{SERVICE}/vworld_raon_archives_collect.rs": {"connect"},
+    # The V-World sweep's files task (its RAON archives, W123h option B): the files run's pools, which archives Bronze
+    # holds one step at a time, and each file the worker's batch lands through a child import-provider-acquisition-landing.
+    "collect-vworld-raon-archives": {f"{SERVICE}/vworld_dataset_sweep_collect.rs": {"connect", "connect_concurrent"},
                                      f"{COLLECTION}/vworld_dataset_file_ingest/sweep_plan.rs": {"connect"},
                                      f"{COLLECTION}/provider_acquisition_import.rs": {"connect"}},
     # A Silver refresh reads the Bronze ledger once, then loads with DuckDB (the HUB titles lane, root ADR-0635 §2).
@@ -70,6 +70,7 @@ class EveryLanesPoolIsTheContracts(unittest.TestCase):
         lanes = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["collect"]["lanes"]
         commands = {lane["command"] for lane in lanes.values()} | {lane["files"]["command"] for lane in lanes.values()
                                                                     if "files" in lane}
+        commands |= {lane["files"]["task"]["command"] for lane in lanes.values() if "task" in lane.get("files", {})}
         self.assertEqual(commands, set(LANE_COMMANDS))
 
     def test_no_lane_module_makes_a_pool_of_its_own(self) -> None:
