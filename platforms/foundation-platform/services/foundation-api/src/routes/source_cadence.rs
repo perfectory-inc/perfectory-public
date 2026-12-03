@@ -7,25 +7,17 @@
 //! schedule declares no age bound: its Bronze age is not a health signal, its job's schedule is.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 use serde::Deserialize;
 
 use super::pipeline_graph::artifact_path_from;
-use super::prometheus_label_value as escape;
+use super::prometheus_text;
 
 const PATH_ENV: &str = "FOUNDATION_PLATFORM_SOURCE_ENDPOINT_CATALOG_PATH";
 const DEFAULT_PATH: &str = "docs/catalog/public-source-endpoint-catalog.v1.json";
 /// The run-time bound of a source that declares none: the line the rule used for every source.
 const DEFAULT_MAX_RUN_MINUTES: u64 = 60;
-
-const HELP: &str = concat!(
-    "# HELP foundation_platform_ingestion_source_expected_max_age_seconds Longest a source's latest finished Bronze run may be old, from its provider's release schedule (root ADR-0443).\n",
-    "# TYPE foundation_platform_ingestion_source_expected_max_age_seconds gauge\n",
-    "# HELP foundation_platform_ingestion_source_max_run_seconds Longest a source's Bronze run may take (root ADR-0443).\n",
-    "# TYPE foundation_platform_ingestion_source_max_run_seconds gauge\n",
-);
 
 #[derive(Deserialize)]
 struct Catalog {
@@ -49,8 +41,8 @@ struct Cadence {
     max_run_minutes: Option<u64>,
 }
 
-/// The series of the catalog the image carries; only the HELP lines when it cannot be read, which
-/// the rules read as unreadable (`absent`). The file is fixed for the life of the process.
+/// The series of the catalog the image carries; none when it cannot be read, which the rules read
+/// as unreadable (`absent`). The file is fixed for the life of the process.
 pub(super) fn source_cadence_metrics() -> String {
     static BODY: OnceLock<String> = OnceLock::new();
     BODY.get_or_init(|| {
@@ -61,13 +53,17 @@ pub(super) fn source_cadence_metrics() -> String {
             Ok(catalog) => render(&catalog),
             Err(error) => {
                 tracing::warn!(path = %path.display(), %error, "source endpoint catalog unreadable");
-                HELP.to_owned()
+                String::new()
             }
         }
     })
     .clone()
 }
 
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "a gauge is an f64; bounds in seconds are far below 2^53"
+)]
 fn render(catalog: &Catalog) -> String {
     // A source two endpoints feed keeps the tighter age and the longer run.
     let mut bounds: BTreeMap<&str, (Option<u64>, u64)> = BTreeMap::new();
@@ -85,23 +81,30 @@ fn render(catalog: &Catalog) -> String {
         };
         entry.1 = entry.1.max(run);
     }
-    let mut body = String::from(HELP);
-    for (source, (age_hours, run_minutes)) in bounds {
-        let source = escape(source);
-        if let Some(hours) = age_hours {
-            let _ = writeln!(
-                body,
-                "foundation_platform_ingestion_source_expected_max_age_seconds{{source=\"{source}\"}} {}",
-                hours * 3600
-            );
-        }
-        let _ = writeln!(
-            body,
-            "foundation_platform_ingestion_source_max_run_seconds{{source=\"{source}\"}} {}",
-            run_minutes * 60
+    prometheus_text(|| {
+        metrics::describe_gauge!(
+            "foundation_platform_ingestion_source_expected_max_age_seconds",
+            "Longest a source's latest finished Bronze run may be old, from its provider's release schedule (root ADR-0443)."
         );
-    }
-    body
+        metrics::describe_gauge!(
+            "foundation_platform_ingestion_source_max_run_seconds",
+            "Longest a source's Bronze run may take (root ADR-0443)."
+        );
+        for (source, (age_hours, run_minutes)) in bounds {
+            if let Some(hours) = age_hours {
+                metrics::gauge!(
+                    "foundation_platform_ingestion_source_expected_max_age_seconds",
+                    "source" => source.to_owned()
+                )
+                .set((hours * 3600) as f64);
+            }
+            metrics::gauge!(
+                "foundation_platform_ingestion_source_max_run_seconds",
+                "source" => source.to_owned()
+            )
+            .set((run_minutes * 60) as f64);
+        }
+    })
 }
 
 #[cfg(test)]
@@ -124,14 +127,16 @@ mod tests {
                 {"bronze":{"source_slug":"synthetic__not_collected"}}
             ]}"#,
         )?);
-        let series: Vec<&str> = body.lines().filter(|line| !line.starts_with('#')).collect();
+        // Sorted: the exporter writes series in no fixed order.
+        let mut series: Vec<&str> = body.lines().filter(|line| !line.starts_with('#')).collect();
+        series.sort_unstable();
         assert_eq!(
             series,
             vec![
-                "foundation_platform_ingestion_source_max_run_seconds{source=\"synthetic__irregular\"} 18000",
                 "foundation_platform_ingestion_source_expected_max_age_seconds{source=\"synthetic__monthly\"} 3888000",
-                "foundation_platform_ingestion_source_max_run_seconds{source=\"synthetic__monthly\"} 3600",
                 "foundation_platform_ingestion_source_expected_max_age_seconds{source=\"synthetic__two\"} 172800",
+                "foundation_platform_ingestion_source_max_run_seconds{source=\"synthetic__irregular\"} 18000",
+                "foundation_platform_ingestion_source_max_run_seconds{source=\"synthetic__monthly\"} 3600",
                 "foundation_platform_ingestion_source_max_run_seconds{source=\"synthetic__two\"} 5400",
             ]
         );

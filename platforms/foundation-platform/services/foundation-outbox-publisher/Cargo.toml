@@ -16,6 +16,8 @@ default = ["bundled-duckdb"]
 bundled-duckdb = ["foundation-publisher-silver/bundled-duckdb"]
 
 [dependencies]
+metrics = { workspace = true }
+metrics-exporter-prometheus = { workspace = true }
 tempfile = { workspace = true }
 anyhow = { workspace = true }
 apache-avro = { workspace = true }

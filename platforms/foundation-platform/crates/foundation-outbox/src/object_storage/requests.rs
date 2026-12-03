@@ -110,31 +110,42 @@ impl ObjectStorageSmokeReport {
     /// The object key is intentionally not included as a label to avoid high-cardinality
     /// scrape output and accidental disclosure of provider-relative paths.
     #[must_use]
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "a gauge is an f64; the verified bytes stay exact below 2^53"
+    )]
     pub fn to_prometheus_metrics(&self, source: &str) -> String {
-        let source = prometheus_label_value(source);
-        [
-            "# HELP foundation_platform_r2_smoke_request_total R2 smoke operation requests completed by the latest smoke run.".to_owned(),
-            "# TYPE foundation_platform_r2_smoke_request_total counter".to_owned(),
-            "# HELP foundation_platform_r2_smoke_bytes_verified Bytes written and read back exactly by the latest R2 smoke run.".to_owned(),
-            "# TYPE foundation_platform_r2_smoke_bytes_verified gauge".to_owned(),
-            format!(
-                "foundation_platform_r2_smoke_request_total{{source=\"{source}\",operation=\"put\"}} {}",
-                self.put_request_count
-            ),
-            format!(
-                "foundation_platform_r2_smoke_request_total{{source=\"{source}\",operation=\"get\"}} {}",
-                self.get_request_count
-            ),
-            format!(
-                "foundation_platform_r2_smoke_request_total{{source=\"{source}\",operation=\"delete\"}} {}",
-                self.delete_request_count
-            ),
-            format!(
-                "foundation_platform_r2_smoke_bytes_verified{{source=\"{source}\"}} {}",
-                self.bytes_verified
-            ),
-        ]
-        .join("\n")
+        // A recorder of its own (`metrics-exporter-prometheus`): it writes `# HELP` and `# TYPE` and
+        // escapes label values (root ADR-0410 R1, W126).
+        let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
+        metrics::with_local_recorder(&recorder, || {
+            metrics::describe_counter!(
+                "foundation_platform_r2_smoke_request_total",
+                "R2 smoke operation requests completed by the latest smoke run."
+            );
+            metrics::describe_gauge!(
+                "foundation_platform_r2_smoke_bytes_verified",
+                "Bytes written and read back exactly by the latest R2 smoke run."
+            );
+            for (operation, count) in [
+                ("put", self.put_request_count),
+                ("get", self.get_request_count),
+                ("delete", self.delete_request_count),
+            ] {
+                metrics::counter!(
+                    "foundation_platform_r2_smoke_request_total",
+                    "source" => source.to_owned(),
+                    "operation" => operation
+                )
+                .absolute(count);
+            }
+            metrics::gauge!(
+                "foundation_platform_r2_smoke_bytes_verified",
+                "source" => source.to_owned()
+            )
+            .set(self.bytes_verified as f64);
+        });
+        recorder.handle().render()
     }
 }
 
@@ -149,11 +160,4 @@ pub struct StreamingObjectRehash {
     pub observed_e_tag: Option<String>,
     /// Provider timestamp observed for the stable read, when the adapter exposes one.
     pub observed_last_modified: Option<String>,
-}
-
-fn prometheus_label_value(value: &str) -> String {
-    value
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', "\\n")
 }

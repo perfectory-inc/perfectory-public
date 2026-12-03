@@ -111,6 +111,7 @@ mod main_tests;
 mod media_index_delta;
 mod media_store;
 mod onbid_media;
+mod prometheus_text;
 use foundation_publisher_by_pnu::building_by_pnu_serving_export;
 use foundation_publisher_by_pnu::by_pnu_serving_manifest_publish;
 use foundation_publisher_by_pnu::by_pnu_serving_rebase;

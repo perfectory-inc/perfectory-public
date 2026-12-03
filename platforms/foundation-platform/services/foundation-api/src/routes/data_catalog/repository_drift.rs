@@ -9,22 +9,12 @@
 //! notice when it appears and one when it is gone. Until 2026-11-21 the job kept a GitHub issue, and
 //! issues are off in this repository.
 
-use std::fmt::Write as _;
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
-use crate::routes::prometheus_label_value as escape;
-
-const HELP: &str = concat!(
-    "# HELP foundation_repository_drift_readable Whether the service checks could read the repository drift job's newest verdict on their last run (root ADR-0570).\n",
-    "# TYPE foundation_repository_drift_readable gauge\n",
-    "# HELP foundation_repository_drift_findings How many findings the repository drift job's newest verdict names.\n",
-    "# TYPE foundation_repository_drift_findings gauge\n",
-    "# HELP foundation_repository_drift A finding of the repository drift job; one series per finding.\n",
-    "# TYPE foundation_repository_drift gauge\n",
-);
+use crate::routes::prometheus_text;
 
 /// The job runs daily and the service checks hourly: a file this old says nothing about now.
 const STALE_HOURS: i64 = 3;
@@ -55,9 +45,8 @@ pub(in crate::routes) fn repository_drift_metrics() -> String {
 }
 
 fn render(drift: Option<&Drift>, now: DateTime<Utc>) -> String {
-    let mut body = String::from(HELP);
     let Some(drift) = drift else {
-        return body;
+        return String::new();
     };
     let stale = now.signed_duration_since(drift.checked_at).num_hours() >= STALE_HOURS;
     let (readable, reason) = if stale {
@@ -65,28 +54,33 @@ fn render(drift: Option<&Drift>, now: DateTime<Utc>) -> String {
     } else {
         (drift.readable, drift.reason.as_deref().unwrap_or_default())
     };
-    let _ = writeln!(
-        body,
-        "foundation_repository_drift_readable{{reason=\"{}\"}} {}",
-        escape(reason),
-        u8::from(readable)
-    );
-    // What was last known stays while it cannot be read.
-    let _ = writeln!(
-        body,
-        "foundation_repository_drift_findings {}",
-        drift.finding_count
-    );
-    let link = drift.link.as_deref().unwrap_or_default();
-    for finding in &drift.findings {
-        let _ = writeln!(
-            body,
-            "foundation_repository_drift{{finding=\"{}\",link=\"{}\"}} 1",
-            escape(finding),
-            escape(link),
+    prometheus_text(|| {
+        metrics::describe_gauge!(
+            "foundation_repository_drift_readable",
+            "Whether the service checks could read the repository drift job's newest verdict on their last run (root ADR-0570)."
         );
-    }
-    body
+        metrics::describe_gauge!(
+            "foundation_repository_drift_findings",
+            "How many findings the repository drift job's newest verdict names."
+        );
+        metrics::describe_gauge!(
+            "foundation_repository_drift",
+            "A finding of the repository drift job; one series per finding."
+        );
+        metrics::gauge!("foundation_repository_drift_readable", "reason" => reason.to_owned())
+            .set(f64::from(u8::from(readable)));
+        // What was last known stays while it cannot be read.
+        metrics::gauge!("foundation_repository_drift_findings").set(f64::from(drift.finding_count));
+        let link = drift.link.clone().unwrap_or_default();
+        for finding in &drift.findings {
+            metrics::gauge!(
+                "foundation_repository_drift",
+                "finding" => finding.clone(),
+                "link" => link.clone()
+            )
+            .set(1.0);
+        }
+    })
 }
 
 #[cfg(test)]
@@ -108,12 +102,16 @@ mod tests {
         DateTime::parse_from_rfc3339(text).map(|time| time.with_timezone(&Utc))
     }
 
+    /// A family's lines, sorted: the exporter writes series in no fixed order.
     fn series<'a>(body: &'a str, name: &str) -> Vec<&'a str> {
-        body.lines()
+        let mut lines: Vec<&str> = body
+            .lines()
             .filter(|line| {
                 line.starts_with(&format!("{name}{{")) || line.starts_with(&format!("{name} "))
             })
-            .collect()
+            .collect();
+        lines.sort_unstable();
+        lines
     }
 
     #[test]
@@ -149,7 +147,7 @@ mod tests {
 
     #[test]
     fn no_file_or_no_repository_part_is_no_series() {
-        assert_eq!(render(None, Utc::now()), HELP);
+        assert!(render(None, Utc::now()).is_empty());
         assert!(serde_json::from_str::<File>(r#"{"edge": null}"#)
             .is_ok_and(|file| file.repository.is_none()));
     }

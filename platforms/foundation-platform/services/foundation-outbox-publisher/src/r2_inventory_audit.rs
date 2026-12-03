@@ -726,38 +726,48 @@ fn write_usage_metrics(path: Option<&Path>, report: &AuditReport) -> anyhow::Res
         fs::create_dir_all(parent)
             .with_context(|| format!("failed to create metrics directory {}", parent.display()))?;
     }
-    let source = prometheus_label_value(report.source);
-    let mut lines = vec![
-        "# HELP foundation_platform_r2_inventory_object_count Objects observed by the latest R2 inventory audit.".to_owned(),
-        "# TYPE foundation_platform_r2_inventory_object_count gauge".to_owned(),
-        format!("foundation_platform_r2_inventory_object_count{{source=\"{source}\"}} {}", report.object_count),
-        "# HELP foundation_platform_r2_inventory_total_size_bytes Total object bytes observed by the latest R2 inventory audit.".to_owned(),
-        "# TYPE foundation_platform_r2_inventory_total_size_bytes gauge".to_owned(),
-        format!("foundation_platform_r2_inventory_total_size_bytes{{source=\"{source}\"}} {}", report.total_size_bytes),
-        "# HELP foundation_platform_r2_inventory_delete_candidate_count R2 objects classified as delete candidates by the latest inventory audit.".to_owned(),
-        "# TYPE foundation_platform_r2_inventory_delete_candidate_count gauge".to_owned(),
-        format!("foundation_platform_r2_inventory_delete_candidate_count{{source=\"{source}\"}} {}", report.delete_candidate_count),
-        "# HELP foundation_platform_r2_inventory_review_count R2 objects requiring owner review by the latest inventory audit.".to_owned(),
-        "# TYPE foundation_platform_r2_inventory_review_count gauge".to_owned(),
-        format!("foundation_platform_r2_inventory_review_count{{source=\"{source}\"}} {}", report.review_count),
-        "# HELP foundation_platform_r2_inventory_list_request_count Estimated R2 list-objects request count used by the latest inventory audit.".to_owned(),
-        "# TYPE foundation_platform_r2_inventory_list_request_count gauge".to_owned(),
-        format!("foundation_platform_r2_inventory_list_request_count{{source=\"{source}\"}} {}", report.list_request_count),
-    ];
-
-    if let Some(estimated_cost) = report.estimated_list_request_cost_usd {
-        lines.push("# HELP foundation_platform_r2_inventory_estimated_list_request_cost_usd Estimated R2 list-objects request cost for the latest inventory audit, using the caller-provided unit price.".to_owned());
-        lines.push(
-            "# TYPE foundation_platform_r2_inventory_estimated_list_request_cost_usd gauge"
-                .to_owned(),
-        );
-        lines.push(format!(
-            "foundation_platform_r2_inventory_estimated_list_request_cost_usd{{source=\"{source}\"}} {}",
-            prometheus_number(estimated_cost)
-        ));
-    }
-
-    fs::write(path, format!("{}\n", lines.join("\n")))
+    let text = crate::prometheus_text::render(|| {
+        let source = [("source", report.source)];
+        for (name, help, value) in [
+            (
+                "foundation_platform_r2_inventory_object_count",
+                "Objects observed by the latest R2 inventory audit.",
+                report.object_count as f64,
+            ),
+            (
+                "foundation_platform_r2_inventory_total_size_bytes",
+                "Total object bytes observed by the latest R2 inventory audit.",
+                report.total_size_bytes as f64,
+            ),
+            (
+                "foundation_platform_r2_inventory_delete_candidate_count",
+                "R2 objects classified as delete candidates by the latest inventory audit.",
+                report.delete_candidate_count as f64,
+            ),
+            (
+                "foundation_platform_r2_inventory_review_count",
+                "R2 objects requiring owner review by the latest inventory audit.",
+                report.review_count as f64,
+            ),
+            (
+                "foundation_platform_r2_inventory_list_request_count",
+                "Estimated R2 list-objects request count used by the latest inventory audit.",
+                report.list_request_count as f64,
+            ),
+        ]
+        .into_iter()
+        .chain(report.estimated_list_request_cost_usd.map(|cost| {
+            (
+                "foundation_platform_r2_inventory_estimated_list_request_cost_usd",
+                "Estimated R2 list-objects request cost for the latest inventory audit, using the caller-provided unit price.",
+                cost,
+            )
+        })) {
+            metrics::describe_gauge!(name, help);
+            metrics::gauge!(name, &source).set(value);
+        }
+    });
+    fs::write(path, text)
         .with_context(|| format!("failed to write usage metrics {}", path.display()))
 }
 
@@ -887,21 +897,6 @@ fn valid_date(value: &str) -> bool {
             .bytes()
             .enumerate()
             .all(|(index, byte)| index == 4 || index == 7 || byte.is_ascii_digit())
-}
-
-fn prometheus_label_value(value: &str) -> String {
-    value
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', "\\n")
-}
-
-fn prometheus_number(value: f64) -> String {
-    let formatted = format!("{value:.28}");
-    formatted
-        .trim_end_matches('0')
-        .trim_end_matches('.')
-        .to_owned()
 }
 
 fn size_sum(objects: &[AuditObject]) -> i64 {

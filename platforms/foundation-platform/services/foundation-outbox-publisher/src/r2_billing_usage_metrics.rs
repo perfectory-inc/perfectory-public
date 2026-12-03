@@ -324,36 +324,35 @@ fn write_usage_metrics(path: &Path, report: &UsageReport) -> anyhow::Result<()> 
             })?;
         }
     }
-    let mut lines = vec![
-        "# HELP foundation_platform_r2_billing_request_total R2 request count from the latest billing export.".to_owned(),
-        "# TYPE foundation_platform_r2_billing_request_total counter".to_owned(),
-        "# HELP foundation_platform_r2_billing_usage_bytes R2 usage bytes from the latest billing export.".to_owned(),
-        "# TYPE foundation_platform_r2_billing_usage_bytes gauge".to_owned(),
-        "# HELP foundation_platform_r2_billing_cost_usd R2 cost in USD from the latest billing export.".to_owned(),
-        "# TYPE foundation_platform_r2_billing_cost_usd gauge".to_owned(),
-    ];
-
-    for entry in &report.usage {
-        let labels = format!(
-            "bucket=\"{}\",operation_class=\"{}\",currency=\"{}\"",
-            prometheus_label(&entry.bucket),
-            prometheus_label(entry.operation_class),
-            prometheus_label(&entry.currency)
+    let text = crate::prometheus_text::render(|| {
+        metrics::describe_counter!(
+            "foundation_platform_r2_billing_request_total",
+            "R2 request count from the latest billing export."
         );
-        lines.push(format!(
-            "foundation_platform_r2_billing_request_total{{{labels}}} {}",
-            entry.request_count
-        ));
-        lines.push(format!(
-            "foundation_platform_r2_billing_usage_bytes{{{labels}}} {}",
-            entry.usage_bytes
-        ));
-        lines.push(format!(
-            "foundation_platform_r2_billing_cost_usd{{{labels}}} {}",
-            prometheus_number(&entry.cost_usd)
-        ));
-    }
-    fs::write(path, lines.join("\n") + "\n")
+        metrics::describe_gauge!(
+            "foundation_platform_r2_billing_usage_bytes",
+            "R2 usage bytes from the latest billing export."
+        );
+        metrics::describe_gauge!(
+            "foundation_platform_r2_billing_cost_usd",
+            "R2 cost in USD from the latest billing export."
+        );
+        for entry in &report.usage {
+            let labels = [
+                ("bucket", entry.bucket.clone()),
+                ("operation_class", entry.operation_class.to_owned()),
+                ("currency", entry.currency.clone()),
+            ];
+            metrics::counter!("foundation_platform_r2_billing_request_total", &labels)
+                .absolute(u64::try_from(entry.request_count).unwrap_or_default());
+            metrics::gauge!("foundation_platform_r2_billing_usage_bytes", &labels)
+                .set(entry.usage_bytes as f64);
+            // The decimal's own digits, read as the f64 a sample is.
+            metrics::gauge!("foundation_platform_r2_billing_cost_usd", &labels)
+                .set(entry.cost_usd.to_plain_string().parse().unwrap_or(f64::NAN));
+        }
+    });
+    fs::write(path, text)
         .with_context(|| format!("failed to write metrics file {}", path.display()))
 }
 
@@ -423,17 +422,6 @@ fn json_field_value(value: &Value) -> String {
         Value::Bool(value) => value.to_string(),
         other => other.to_string(),
     }
-}
-
-fn prometheus_label(value: &str) -> String {
-    value
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', "\\n")
-}
-
-fn prometheus_number(value: &DecimalAmount) -> String {
-    value.to_plain_string()
 }
 
 fn write_usage_summary(

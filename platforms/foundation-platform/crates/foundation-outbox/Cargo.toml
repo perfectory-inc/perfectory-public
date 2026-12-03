@@ -11,6 +11,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+metrics = { workspace = true }
+metrics-exporter-prometheus = { workspace = true }
 apache-avro = { workspace = true }
 async-trait = { workspace = true }
 aws-config = { version = "1", default-features = false, features = ["credentials-process"] }

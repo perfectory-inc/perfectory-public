@@ -8,22 +8,12 @@
 //! turns red and one when it is green again. Until 2026-11-21 main-health kept a GitHub issue, and
 //! issues are off in this repository: 11-14..18 the red Foundation nightly reached no one.
 
-use std::fmt::Write as _;
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
-use crate::routes::prometheus_label_value as escape;
-
-const HELP: &str = concat!(
-    "# HELP foundation_main_health_readable Whether the service checks could read main-health's newest verdict on their last run (root ADR-0554).\n",
-    "# TYPE foundation_main_health_readable gauge\n",
-    "# HELP foundation_main_red_jobs How many jobs are red on main, as main-health's newest verdict says.\n",
-    "# TYPE foundation_main_red_jobs gauge\n",
-    "# HELP foundation_main_red_job A job red on main; one series per workflow and job.\n",
-    "# TYPE foundation_main_red_job gauge\n",
-);
+use crate::routes::prometheus_text;
 
 /// A file the service checks last wrote this long ago says nothing about now: they run hourly.
 const STALE_HOURS: i64 = 3;
@@ -60,9 +50,8 @@ pub(in crate::routes) fn main_red_metrics() -> String {
 }
 
 fn render(main: Option<&MainHealth>, now: DateTime<Utc>) -> String {
-    let mut body = String::from(HELP);
     let Some(main) = main else {
-        return body;
+        return String::new();
     };
     let stale = now.signed_duration_since(main.checked_at).num_hours() >= STALE_HOURS;
     let (readable, reason) = if stale {
@@ -70,26 +59,35 @@ fn render(main: Option<&MainHealth>, now: DateTime<Utc>) -> String {
     } else {
         (main.readable, main.reason.as_deref().unwrap_or_default())
     };
-    let _ = writeln!(
-        body,
-        "foundation_main_health_readable{{reason=\"{}\"}} {}",
-        escape(reason),
-        u8::from(readable)
-    );
-    // What was last known stays while it cannot be read: a red job is not announced as fixed and
-    // then as red again.
-    let _ = writeln!(body, "foundation_main_red_jobs {}", main.red_jobs);
-    let link = main.link.as_deref().unwrap_or_default();
-    for job in &main.jobs {
-        let _ = writeln!(
-            body,
-            "foundation_main_red_job{{workflow=\"{}\",ci_job=\"{}\",link=\"{}\"}} 1",
-            escape(&job.workflow),
-            escape(&job.job),
-            escape(link),
+    prometheus_text(|| {
+        metrics::describe_gauge!(
+            "foundation_main_health_readable",
+            "Whether the service checks could read main-health's newest verdict on their last run (root ADR-0554)."
         );
-    }
-    body
+        metrics::describe_gauge!(
+            "foundation_main_red_jobs",
+            "How many jobs are red on main, as main-health's newest verdict says."
+        );
+        metrics::describe_gauge!(
+            "foundation_main_red_job",
+            "A job red on main; one series per workflow and job."
+        );
+        metrics::gauge!("foundation_main_health_readable", "reason" => reason.to_owned())
+            .set(f64::from(u8::from(readable)));
+        // What was last known stays while it cannot be read: a red job is not announced as fixed and
+        // then as red again.
+        metrics::gauge!("foundation_main_red_jobs").set(f64::from(main.red_jobs));
+        let link = main.link.clone().unwrap_or_default();
+        for job in &main.jobs {
+            metrics::gauge!(
+                "foundation_main_red_job",
+                "workflow" => job.workflow.clone(),
+                "ci_job" => job.job.clone(),
+                "link" => link.clone()
+            )
+            .set(1.0);
+        }
+    })
 }
 
 #[cfg(test)]
@@ -111,12 +109,16 @@ mod tests {
         DateTime::parse_from_rfc3339(text).map(|time| time.with_timezone(&Utc))
     }
 
+    /// A family's lines, sorted: the exporter writes series in no fixed order.
     fn series<'a>(body: &'a str, name: &str) -> Vec<&'a str> {
-        body.lines()
+        let mut lines: Vec<&str> = body
+            .lines()
             .filter(|line| {
                 line.starts_with(&format!("{name}{{")) || line.starts_with(&format!("{name} "))
             })
-            .collect()
+            .collect();
+        lines.sort_unstable();
+        lines
     }
 
     #[test]
@@ -152,7 +154,7 @@ mod tests {
 
     #[test]
     fn no_file_or_no_main_part_is_no_series() {
-        assert_eq!(render(None, Utc::now()), HELP);
+        assert!(render(None, Utc::now()).is_empty());
         assert!(
             serde_json::from_str::<File>(r#"{"edge": null}"#).is_ok_and(|file| file.main.is_none())
         );

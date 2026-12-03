@@ -169,10 +169,9 @@ async fn metrics_returns_prometheus_text_contract() -> Result<(), Box<dyn Error>
     assert!(payload.contains("# HELP foundation_api_database_ready"));
     assert!(payload.contains("# TYPE foundation_api_database_ready gauge"));
     assert!(payload.contains("foundation_api_database_ready"));
-    assert!(payload
-        .contains("# HELP foundation_platform_lakehouse_batch_last_success_created_at_seconds"));
+    // No database rows, no lakehouse series: a family with no series writes nothing (`prometheus_text`).
     assert!(
-        payload.contains("# TYPE foundation_platform_lakehouse_batch_last_success_row_count gauge")
+        !payload.contains("foundation_platform_lakehouse_batch_last_success_created_at_seconds")
     );
     assert!(payload.contains("foundation_api_build_info"));
     assert!(payload.contains(env!("CARGO_PKG_VERSION")));

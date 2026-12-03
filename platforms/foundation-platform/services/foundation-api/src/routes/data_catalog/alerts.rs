@@ -12,10 +12,9 @@
 //! The rule (`foundation-api.rules.yml`, `FoundationScheduledJobProblem`) holds a series through a
 //! short gap (`keep_firing_for`) so a restart or one unread scrape is not a resolve.
 
-use std::fmt::Write as _;
 use std::time::Duration;
 
-use crate::routes::prometheus_label_value as escape;
+use crate::routes::prometheus_text;
 use chrono::{DateTime, TimeDelta, Utc};
 use foundation_contracts::data_catalog::{
     FailureCause, ScheduledJobProblem, ScheduledJobStatus, ScheduledJobsStatus,
@@ -32,13 +31,6 @@ const SUMMARY_CHARS: usize = 240;
 /// `traffic-auth-policy-registry.v1.json`), so a slow first read answers `readable 0` and never
 /// turns the whole `/metrics` into a 408. It was 4 s, past that timeout (2026-11-19).
 const READ_BUDGET: Duration = Duration::from_secs(1);
-
-const HELP: &str = concat!(
-    "# HELP foundation_scheduled_jobs_readable Whether the operations map could read the scheduled jobs' runs (root ADR-0195).\n",
-    "# TYPE foundation_scheduled_jobs_readable gauge\n",
-    "# HELP foundation_scheduled_job_problem A problem the operations map shows for an enabled scheduled job; one series per job and kind.\n",
-    "# TYPE foundation_scheduled_job_problem gauge\n",
-);
 
 /// The series of one read of the operations map. When the runs could not be read, the map does not
 /// know the problems, so it reports that and no problem series.
@@ -57,15 +49,23 @@ pub(in crate::routes) async fn problem_metrics() -> String {
 }
 
 fn render(status: Option<&ScheduledJobsStatus>, console: Option<&str>) -> String {
-    let mut body = String::from(HELP);
-    let readable = status.filter(|status| status.run_history_error.is_none());
-    let _ = writeln!(
-        body,
-        "foundation_scheduled_jobs_readable {}",
-        u8::from(readable.is_some())
+    prometheus_text(|| record(status, console))
+}
+
+fn record(status: Option<&ScheduledJobsStatus>, console: Option<&str>) {
+    metrics::describe_gauge!(
+        "foundation_scheduled_jobs_readable",
+        "Whether the operations map could read the scheduled jobs' runs (root ADR-0195)."
     );
+    metrics::describe_gauge!(
+        "foundation_scheduled_job_problem",
+        "A problem the operations map shows for an enabled scheduled job; one series per job and kind."
+    );
+    let readable = status.filter(|status| status.run_history_error.is_none());
+    metrics::gauge!("foundation_scheduled_jobs_readable")
+        .set(f64::from(u8::from(readable.is_some())));
     let Some(status) = readable else {
-        return body;
+        return;
     };
     for job in status.jobs.iter().filter(|job| job.enabled) {
         // A wait is shown on the map and never paged: the job ran and said what it waits for (root
@@ -89,19 +89,18 @@ fn render(status: Option<&ScheduledJobsStatus>, console: Option<&str>) -> String
                 ),
                 (None, _) => String::new(),
             };
-            let _ = writeln!(
-                body,
-                "foundation_scheduled_job_problem{{job_id=\"{}\",kind=\"{}\",node_id=\"{}\",failed_job=\"{}\",summary=\"{}\",link=\"{}\"}} 1",
-                escape(&job.job_id),
-                kind(problem),
-                escape(&node_id),
-                escape(failed_job(job, problem)),
-                escape(&clip(&sentence(problem))),
-                escape(&link),
-            );
+            metrics::gauge!(
+                "foundation_scheduled_job_problem",
+                "job_id" => job.job_id.clone(),
+                "kind" => kind(problem),
+                "node_id" => node_id,
+                "failed_job" => failed_job(job, problem).to_owned(),
+                "summary" => clip(&sentence(problem)),
+                "link" => link
+            )
+            .set(1.0);
         }
     }
-    body
 }
 
 /// The failed job a problem is about, so that Alertmanager can quiet a blocked job while the failure
@@ -291,10 +290,14 @@ mod tests {
         }
     }
 
+    /// The problem series, sorted: the exporter writes series in no fixed order.
     fn problem_lines(body: &str) -> Vec<&str> {
-        body.lines()
+        let mut lines: Vec<&str> = body
+            .lines()
             .filter(|line| line.starts_with("foundation_scheduled_job_problem{"))
-            .collect()
+            .collect();
+        lines.sort_unstable();
+        lines
     }
 
     #[test]
