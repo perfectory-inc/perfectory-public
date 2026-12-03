@@ -564,25 +564,16 @@ pub fn read_export(
     source: &RtMolitSource,
     index: usize,
 ) -> anyhow::Result<Result<Read, String>> {
-    let csv = transcoded.path.to_string_lossy().replace('\\', "/");
-    plain(&csv, "the export's path")?;
+    let read_csv = crate::provider_csv::read_csv(&transcoded.path, b',', READ_WIDTH)?;
     plain(&object.object_key, "the object key")?;
     plain(&object.dataset, "the dataset")?;
     plain(&object.month, "the month")?;
     let suffix = index.to_string();
-    let columns = format!(
-        "{{{}}}",
-        (0..READ_WIDTH)
-            .map(|cell| format!("'c{cell:03}': 'VARCHAR'"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
     connection.execute_batch(COLUMNS_SQL)?;
     connection
         .execute_batch(
             &RECORDS_SQL
-                .replace("{csv}", &csv)
-                .replace("{columns}", &columns)
+                .replace("{read_csv}", &read_csv)
                 .replace("{first_line}", &transcoded.first_line.to_string())
                 .replace("{i}", &suffix),
         )

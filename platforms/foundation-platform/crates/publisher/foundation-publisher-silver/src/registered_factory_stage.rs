@@ -21,11 +21,10 @@ use serde_json::Value;
 
 use crate::{
     data_go_kr_file_data_stage::{
-        column_names, count, decode, epoch, literal, member_name, py_strip, PlaceInputs,
-        PyCsvRecords, CONTRACT,
+        column_names, count, decode, epoch, literal, member_name, py_strip, PlaceInputs, CONTRACT,
     },
     duckdb_parquet_stage::DuckDbParquetStage,
-    place_identity_stage,
+    place_identity_stage, provider_csv,
 };
 
 /// The table this load appends to.
@@ -178,6 +177,8 @@ pub fn read_edition(
     archive.by_index(index)?.read_to_end(&mut bytes)?;
     let text = decode(&bytes, &source.encoding)?;
     drop(bytes);
+    let member = provider_csv::stage_text(stage.directory(), &text)?;
+    drop(text);
 
     let connection = stage.connection();
     connection.execute_batch(
@@ -185,21 +186,24 @@ pub fn read_edition(
          complex_name VARCHAR, products VARCHAR, factory_address_raw VARCHAR, address VARCHAR NOT NULL, \
          source_line_number INTEGER NOT NULL)",
     )?;
-    let mut records = PyCsvRecords { rest: &text };
-    let header = records
-        .next()
-        .unwrap_or_default()
-        .iter()
-        .map(|cell| py_strip(cell).trim_start_matches('\u{feff}').to_owned())
-        .collect::<Vec<_>>();
-    ensure!(header == source.header, "the header is not the contract's");
     let mut appender = connection.appender("factory_rows")?;
+    // The appender holds the stage's connection; the records stream on a second one.
+    let reader = connection.try_clone()?;
+    let mut header_read = false;
     let mut rows = 0_i64;
-    for record in records {
-        if record.iter().all(|cell| py_strip(cell).is_empty()) {
-            continue;
+    // One cell more than the header, so a header with another column is not read as the contract's.
+    let width = source.header.len() + 1;
+    provider_csv::for_each_record(&reader, &member, b',', width, |record, cells| {
+        if record == 1 {
+            let found = cells.iter().map(|cell| py_strip(cell)).collect::<Vec<_>>();
+            ensure!(found == source.header, "the header is not the contract's");
+            header_read = true;
+            return Ok(());
         }
-        let cell = |at: usize| record.get(at).map_or("", String::as_str);
+        if cells.iter().all(|cell| py_strip(cell).is_empty()) {
+            return Ok(());
+        }
+        let cell = |at: usize| cells.get(at).map_or("", String::as_str);
         rows += 1;
         // Line 2 is the first data line kept.
         let line = i32::try_from(rows + 1)?;
@@ -213,7 +217,9 @@ pub fn read_edition(
             cell(4),
             line
         ])?;
-    }
+        Ok(())
+    })?;
+    ensure!(header_read, "the header is not the contract's");
     appender.flush()?;
     Ok(Edition {
         snapshot_id,

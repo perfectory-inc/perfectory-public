@@ -9,8 +9,10 @@
 //! register of brokerage offices (`silver.real_estate_broker_office`) and the AL_D172 roster of
 //! their people (`silver.real_estate_broker_member`, root ADR-0511 §4).
 //! Either end may be a local path or an R2 object key; an R2 source is read by ranged
-//! request and the handoff is uploaded as it is produced, so a province extract never
-//! lands on a disk. The row shape is the lakehouse contract's column list — the CSV
+//! request and the handoff is uploaded as it is produced. `DuckDB` reads the records
+//! (`provider_csv`, W126): the member is made UTF-8 by `encoding_rs` into the stage's
+//! directory, gzip level 1, the one file a province extract lands as on a disk (about the
+//! member's size in the ZIP). The row shape is the lakehouse contract's column list — the CSV
 //! position mapping below is the only new fact, and a test holds it against the contract
 //! so the two cannot drift apart. Transport plumbing lives in `silver_handoff_io`,
 //! shared with the shapefile lane.
@@ -18,12 +20,12 @@
 use std::{
     collections::BTreeMap,
     fs,
-    io::{BufReader, Read, Write},
+    io::Write,
     path::{Path, PathBuf},
     time::Instant,
 };
 
-use anyhow::{bail, Context};
+use anyhow::{bail, ensure, Context};
 use chrono::Utc;
 use flate2::{write::GzEncoder, Compression as GzipCompression};
 use foundation_outbox::R2ObjectStorage;
@@ -35,12 +37,20 @@ use lakehouse_domain::{
 };
 use serde_json::json;
 
+use crate::duckdb_parquet_stage::DuckDbParquetStage;
+use crate::provider_csv;
 use crate::silver_handoff_io::{
     already_exported, one_of_path_or_key, open_sink, open_source, optional_env,
     refuse_existing_outputs, required_env, HandoffSink, InputSource, OutputSink, PathOrKey,
     SeekableSource, GZIP_LEVEL,
 };
 
+/// The gzip level of the member's UTF-8 copy `DuckDB` reads: the fastest, since the copy lives for
+/// one run (`GZIP_LEVEL` is the handoff's, which is kept).
+const MEMBER_GZIP_LEVEL: u32 = 1;
+/// The cells a record is read with: more than any lane's layout, so a longer record is refused
+/// with its own count (`field_count_<n>`, up to this many).
+const READ_WIDTH: usize = 128;
 const OUTCOME_CONVERTED: &str = "converted";
 const OUTCOME_ALREADY_PRESENT: &str = "already_present";
 const SUMMARY_SCHEMA_VERSION: &str = "foundation-platform.land_use_silver_handoff_export.v1";
@@ -730,25 +740,43 @@ fn convert(
         .context("failed to decode the selected ZIP member name")?
         .into_owned();
 
-    let compress = config.output.is_compressed();
-    let stream_report = {
-        let member = archive
+    // DuckDB reads the member (`provider_csv`), made UTF-8 into the stage's directory first: the
+    // only file the export lands on a disk, gzip level 1, about the size of the member in the ZIP.
+    let stage = DuckDbParquetStage::open(&std::env::temp_dir())?;
+    let member_utf8 = stage.directory().join("member.csv.gz");
+    {
+        let mut member = archive
             .by_index(member_index)
             .context("failed to open the selected ZIP member")?;
+        let file = fs::File::create(&member_utf8).context("failed to make the UTF-8 member")?;
+        let mut gzip = GzEncoder::new(
+            std::io::BufWriter::new(file),
+            GzipCompression::new(MEMBER_GZIP_LEVEL),
+        );
+        provider_csv::transcode_lossy(&mut member, encoding_rs::EUC_KR, &mut gzip)?;
+        gzip.finish()
+            .context("failed to finish the UTF-8 member")?
+            .flush()
+            .context("failed to write the UTF-8 member")?;
+    }
+
+    let compress = config.output.is_compressed();
+    let stream_report = {
         let mut writer = std::io::BufWriter::new(&mut sink);
         if compress {
             let mut gzip = GzEncoder::new(&mut writer, GzipCompression::new(GZIP_LEVEL));
-            let report = stream_rows(member, &mut gzip, config, lane)?;
+            let report = stream_rows(&stage, &member_utf8, &mut gzip, config, lane)?;
             // Explicit: a dropped encoder cannot report a failed trailer, and a truncated
             // gzip member reads as a short file rather than as an error.
             gzip.finish().context("failed to finish the gzip stream")?;
             report
         } else {
-            let report = stream_rows(member, &mut writer, config, lane)?;
+            let report = stream_rows(&stage, &member_utf8, &mut writer, config, lane)?;
             writer.flush().context("failed to flush land-use JSONL")?;
             report
         }
     };
+    drop(stage);
     let output_bytes = sink.finish()?;
 
     let report = ExportReport {
@@ -802,29 +830,20 @@ struct StreamReport {
     rejected_row_reasons: BTreeMap<String, u64>,
 }
 
+/// The rows of the member, read by `DuckDB` from its UTF-8 copy `member_utf8`
+/// (`provider_csv::for_each_record`), mapped onto the lane's contract and written to `writer` as
+/// JSON lines. The header must be the lane's layout exactly. A record holding U+FFFD held bytes
+/// EUC-KR cannot decode and is refused as `field_encoding`, as each field's decoding refused it
+/// before W126; a record of another width is refused as `field_count_<n>`.
 fn stream_rows(
-    member: impl Read,
+    stage: &DuckDbParquetStage,
+    member_utf8: &Path,
     writer: &mut impl Write,
     config: &ExportConfig,
     lane: &Lane,
 ) -> anyhow::Result<StreamReport> {
     let ingested_at_utc = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let source_record_id = config.source_record_id();
-    let mut records = CsvRecords::new(BufReader::new(member), lane.delimiter.unwrap_or(b','));
-
-    let header = records
-        .next_record()
-        .context("failed to read the CSV header")?
-        .context("the CSV member is empty")?;
-    let decoded_header = decode_fields(&header)?;
-    if decoded_header != lane.expected_header {
-        bail!(
-            "the CSV header is not the layout this lane maps (table {}): got {:?}",
-            lane.contract.table_name,
-            decoded_header
-        );
-    }
-
     let mapped_columns: Vec<Option<&LakehouseColumn>> = lane
         .csv_columns
         .iter()
@@ -847,49 +866,66 @@ fn stream_rows(
         rejected_row_count: 0,
         rejected_row_reasons: BTreeMap::new(),
     };
-    while let Some(record) = records
-        .next_record()
-        .context("failed to read a CSV record")?
-    {
-        report.input_row_count += 1;
-        let fields = match decode_fields(&record) {
-            Ok(fields) => fields,
-            Err(_) => {
+    let mut header_read = false;
+    provider_csv::for_each_record(
+        stage.connection(),
+        member_utf8,
+        lane.delimiter.unwrap_or(b','),
+        READ_WIDTH,
+        |record, fields| {
+            if record == 1 {
+                if fields != lane.expected_header {
+                    bail!(
+                        "the CSV header is not the layout this lane maps (table {}): got {:?}",
+                        lane.contract.table_name,
+                        fields
+                    );
+                }
+                header_read = true;
+                return Ok(());
+            }
+            report.input_row_count += 1;
+            if fields
+                .iter()
+                .any(|field| field.contains(char::REPLACEMENT_CHARACTER))
+            {
                 reject(&mut report, "field_encoding");
-                continue;
+                return Ok(());
             }
-        };
-        if fields.len() != lane.csv_columns.len() {
-            reject(&mut report, &format!("field_count_{}", fields.len()));
-            continue;
-        }
-        if let Some(position) = lane.pnu_position {
-            if Pnu::parse(fields[position].trim()).is_err() {
-                reject(&mut report, &classify_rejected_pnu(fields[position].trim()));
-                continue;
+            if fields.len() != lane.csv_columns.len() {
+                reject(&mut report, &format!("field_count_{}", fields.len()));
+                return Ok(());
             }
-        }
-        let mut row = match map_fields(&mapped_columns, &fields, lane.positive_area) {
-            Ok(row) => row,
-            Err(reason) => {
-                reject(&mut report, &reason);
-                continue;
+            if let Some(position) = lane.pnu_position {
+                if Pnu::parse(fields[position].trim()).is_err() {
+                    reject(&mut report, &classify_rejected_pnu(fields[position].trim()));
+                    return Ok(());
+                }
             }
-        };
-        row.insert("source_record_id".to_owned(), json!(source_record_id));
-        row.insert(
-            "source_snapshot_id".to_owned(),
-            json!(config.source_snapshot_id),
-        );
-        row.insert("ingested_at_utc".to_owned(), json!(ingested_at_utc));
+            let mut row = match map_fields(&mapped_columns, &fields, lane.positive_area) {
+                Ok(row) => row,
+                Err(reason) => {
+                    reject(&mut report, &reason);
+                    return Ok(());
+                }
+            };
+            row.insert("source_record_id".to_owned(), json!(source_record_id));
+            row.insert(
+                "source_snapshot_id".to_owned(),
+                json!(config.source_snapshot_id),
+            );
+            row.insert("ingested_at_utc".to_owned(), json!(ingested_at_utc));
 
-        serde_json::to_writer(&mut *writer, &serde_json::Value::Object(row))
-            .context("failed to write a land-use handoff row")?;
-        writer
-            .write_all(b"\n")
-            .context("failed to end a land-use handoff row")?;
-        report.output_row_count += 1;
-    }
+            serde_json::to_writer(&mut *writer, &serde_json::Value::Object(row))
+                .context("failed to write a land-use handoff row")?;
+            writer
+                .write_all(b"\n")
+                .context("failed to end a land-use handoff row")?;
+            report.output_row_count += 1;
+            Ok(())
+        },
+    )?;
+    ensure!(header_read, "the CSV member is empty");
     Ok(report)
 }
 
@@ -970,120 +1006,6 @@ fn classify_rejected_pnu(raw: &str) -> String {
         return "pnu_non_digit".to_owned();
     }
     format!("pnu_daejang_digit_{}", &raw[10..11])
-}
-
-/// Decodes one record's raw fields from EUC-KR (which is what the provider ships; the byte
-/// values CSV structure cares about — comma, pipe, quote, CR, LF — never occur inside an EUC-KR
-/// multi-byte sequence, so structure was safely parsed on bytes first).
-fn decode_fields(record: &[Vec<u8>]) -> anyhow::Result<Vec<String>> {
-    record
-        .iter()
-        .map(|field| {
-            let (text, _, malformed) = encoding_rs::EUC_KR.decode(field);
-            if malformed {
-                bail!("a CSV field holds bytes EUC-KR cannot decode");
-            }
-            Ok(text.into_owned())
-        })
-        .collect()
-}
-
-/// Minimal RFC 4180 record reader over raw bytes.
-///
-/// Exists because the workspace carries no CSV crate and this lane needs exactly one shape:
-/// one-byte-separated, optionally double-quoted fields with doubled-quote escapes, records ended
-/// by LF or CRLF. Structure is parsed on bytes; decoding happens per field afterwards.
-struct CsvRecords<R: Read> {
-    source: R,
-    delimiter: u8,
-    /// One pushed-back byte, for the CR-not-followed-by-LF case.
-    pending: Option<u8>,
-    finished: bool,
-}
-
-impl<R: Read> CsvRecords<R> {
-    fn new(source: R, delimiter: u8) -> Self {
-        Self {
-            source,
-            delimiter,
-            pending: None,
-            finished: false,
-        }
-    }
-
-    fn next_byte(&mut self) -> std::io::Result<Option<u8>> {
-        if let Some(byte) = self.pending.take() {
-            return Ok(Some(byte));
-        }
-        let mut buffer = [0_u8; 1];
-        loop {
-            match self.source.read(&mut buffer) {
-                Ok(0) => return Ok(None),
-                Ok(_) => return Ok(Some(buffer[0])),
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error),
-            }
-        }
-    }
-
-    /// Reads one record, or `None` at a clean end of input.
-    fn next_record(&mut self) -> anyhow::Result<Option<Vec<Vec<u8>>>> {
-        if self.finished {
-            return Ok(None);
-        }
-        let mut fields: Vec<Vec<u8>> = Vec::new();
-        let mut field: Vec<u8> = Vec::new();
-        let mut in_quotes = false;
-        let mut saw_any = false;
-        loop {
-            let Some(byte) = self.next_byte().context("failed to read CSV bytes")? else {
-                self.finished = true;
-                if in_quotes {
-                    bail!("the CSV ends inside a quoted field");
-                }
-                if !saw_any {
-                    return Ok(None);
-                }
-                fields.push(field);
-                return Ok(Some(fields));
-            };
-            saw_any = true;
-            if in_quotes {
-                if byte == b'"' {
-                    match self.next_byte().context("failed to read CSV bytes")? {
-                        Some(b'"') => field.push(b'"'),
-                        Some(other) => {
-                            in_quotes = false;
-                            self.pending = Some(other);
-                        }
-                        None => in_quotes = false,
-                    }
-                } else {
-                    field.push(byte);
-                }
-                continue;
-            }
-            match byte {
-                b'"' if field.is_empty() => in_quotes = true,
-                byte if byte == self.delimiter => fields.push(std::mem::take(&mut field)),
-                b'\n' => {
-                    fields.push(field);
-                    return Ok(Some(fields));
-                }
-                b'\r' => match self.next_byte().context("failed to read CSV bytes")? {
-                    Some(b'\n') | None => {
-                        fields.push(field);
-                        return Ok(Some(fields));
-                    }
-                    Some(other) => {
-                        field.push(b'\r');
-                        self.pending = Some(other);
-                    }
-                },
-                other => field.push(other),
-            }
-        }
-    }
 }
 
 fn write_summary(
@@ -1206,39 +1128,6 @@ mod tests {
 
     use super::*;
 
-    fn records_of(bytes: &[u8]) -> Vec<Vec<Vec<u8>>> {
-        let mut reader = CsvRecords::new(bytes, b',');
-        let mut all = Vec::new();
-        while let Some(record) = reader.next_record().expect("csv parse") {
-            all.push(record);
-        }
-        all
-    }
-
-    #[test]
-    fn csv_records_handle_quotes_crlf_and_final_line() {
-        let rows = records_of(b"a,b,c\r\n\"x,\"\"y\",2,\ntail,1,2");
-        assert_eq!(rows.len(), 3);
-        assert_eq!(rows[0], vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]);
-        assert_eq!(rows[1], vec![b"x,\"y".to_vec(), b"2".to_vec(), Vec::new()]);
-        assert_eq!(
-            rows[2],
-            vec![b"tail".to_vec(), b"1".to_vec(), b"2".to_vec()]
-        );
-    }
-
-    #[test]
-    fn csv_records_refuse_an_unterminated_quote() {
-        let mut reader = CsvRecords::new(&b"\"broken"[..], b',');
-        assert!(reader.next_record().is_err());
-    }
-
-    #[test]
-    fn csv_records_keep_a_bare_carriage_return_inside_the_field() {
-        let rows = records_of(b"a\rb,c\n");
-        assert_eq!(rows, vec![vec![b"a\rb".to_vec(), b"c".to_vec()]]);
-    }
-
     /// The CSV-position mapping is the one new fact this module owns; everything else about
     /// the row shape must come from the contract. This holds them together so a contract
     /// column added without a mapping (or the reverse) refuses here rather than at load time.
@@ -1292,10 +1181,14 @@ mod tests {
     }
 
     fn plan_zip(rows: &[&str]) -> Vec<u8> {
+        plan_zip_bytes(&rows.iter().map(|row| euc_kr(row)).collect::<Vec<_>>())
+    }
+
+    fn plan_zip_bytes(rows: &[Vec<u8>]) -> Vec<u8> {
         let mut csv = euc_kr(&PLAN_LANE.expected_header.join(","));
         csv.push(b'\n');
         for row in rows {
-            csv.extend_from_slice(&euc_kr(row));
+            csv.extend_from_slice(row);
             csv.push(b'\n');
         }
         let mut cursor = std::io::Cursor::new(Vec::new());
@@ -1400,6 +1293,53 @@ mod tests {
             .block_on(export_handoff(&config, &PLAN_LANE))
             .expect_err("a drifted header must refuse");
         assert!(error.to_string().contains("layout"), "{error}");
+
+        fs::remove_dir_all(&temp).expect("cleanup");
+    }
+
+    /// A record holding a pair code page 949 does not map is refused as `field_encoding`, as each
+    /// field's strict decoding refused it before `DuckDB` read the records (W126); the records
+    /// around it are read as they were.
+    #[test]
+    fn a_record_with_a_bad_cp949_pair_is_refused_as_field_encoding_and_the_others_are_kept() {
+        // 0xC9 0xA1: a lead and a trail byte of the user-defined row, which code page 949 leaves
+        // unmapped.
+        assert!(encoding_rs::EUC_KR
+            .decode_without_bom_handling_and_without_replacement(b"\xc9\xa1")
+            .is_none());
+        let row = "9999938029104450003,9999938029,세종특별자치시 금남면 도암리,1,토지대장,445-3,1380000,3,접함,UEA110,농업진흥구역,2026-06-04,2026-06-06,99999,";
+        let mut bad = euc_kr(row);
+        bad.extend_from_slice(b"\xc9\xa1");
+        let temp = std::env::temp_dir().join(format!("land-use-encoding-{}", Uuid::new_v4()));
+        fs::create_dir_all(&temp).expect("temp dir");
+        let zip_path = temp.join("plan.zip");
+        fs::write(
+            &zip_path,
+            plan_zip_bytes(&[euc_kr(row), bad, euc_kr(&row.replace("445-3", "445-4"))]),
+        )
+        .expect("fixture zip");
+        let out_path = temp.join("plan.jsonl");
+        let config = ExportConfig {
+            input: InputSource::LocalPath(zip_path),
+            output: OutputSink::LocalPath(out_path.clone()),
+            summary_path: None,
+            source_snapshot_id: "iceberg:test".to_owned(),
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let report = runtime
+            .block_on(export_handoff(&config, &PLAN_LANE))
+            .expect("export");
+
+        assert_eq!(report.input_row_count, 3);
+        assert_eq!(report.output_row_count, 2);
+        assert_eq!(report.rejected_row_count, 1);
+        assert_eq!(report.rejected_row_reasons.get("field_encoding"), Some(&1));
+        let body = fs::read_to_string(&out_path).expect("handoff body");
+        assert!(!body.contains(char::REPLACEMENT_CHARACTER));
+        assert_eq!(body.lines().count(), 2);
 
         fs::remove_dir_all(&temp).expect("cleanup");
     }

@@ -31,6 +31,7 @@ use serde_json::Value;
 use crate::{
     duckdb_parquet_stage::DuckDbParquetStage,
     place_identity_stage::{self, PlacePins, CODE_CHANGE_TABLE},
+    provider_csv,
     silver_changes::{self, REMOVED},
     silver_load_plan::PLAN_SCHEMA,
 };
@@ -398,126 +399,6 @@ pub(crate) fn decode(bytes: &[u8], encoding: &str) -> anyhow::Result<String> {
     }
 }
 
-/// The first line of `text` with its end (`\n`, `\r\n` or `\r`), and the rest: a text file read
-/// with `newline=""`.
-fn split_line(text: &str) -> (&str, &str) {
-    let Some(at) = text.find(['\n', '\r']) else {
-        return (text, "");
-    };
-    let end = if text[at..].starts_with("\r\n") {
-        at + 2
-    } else {
-        at + 1
-    };
-    text.split_at(end)
-}
-
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum CsvState {
-    StartRecord,
-    StartField,
-    InField,
-    InQuotedField,
-    QuoteInQuotedField,
-    EatLineEnd,
-}
-
-/// The records of a CSV text as Python's `csv.reader` reads them (the excel dialect, not strict):
-/// a quote opens a quoted field only at a field's start, a doubled quote inside one is a quote, a
-/// character after a closing quote is kept, and a blank line is a record of no fields.
-pub(crate) struct PyCsvRecords<'a> {
-    pub(crate) rest: &'a str,
-}
-
-impl Iterator for PyCsvRecords<'_> {
-    type Item = Vec<String>;
-
-    fn next(&mut self) -> Option<Vec<String>> {
-        if self.rest.is_empty() {
-            return None;
-        }
-        let mut state = CsvState::StartRecord;
-        let mut fields = Vec::new();
-        let mut field = String::new();
-        loop {
-            if self.rest.is_empty() {
-                // The text ended inside a quoted field: what was read is the last record.
-                fields.push(std::mem::take(&mut field));
-                return Some(fields);
-            }
-            let (line, rest) = split_line(self.rest);
-            self.rest = rest;
-            for character in line.chars() {
-                let line_end = matches!(character, '\n' | '\r');
-                state = match state {
-                    CsvState::StartRecord | CsvState::StartField if line_end => {
-                        if state == CsvState::StartField {
-                            fields.push(std::mem::take(&mut field));
-                        }
-                        CsvState::EatLineEnd
-                    }
-                    CsvState::StartRecord | CsvState::StartField => match character {
-                        '"' => CsvState::InQuotedField,
-                        ',' => {
-                            fields.push(std::mem::take(&mut field));
-                            CsvState::StartField
-                        }
-                        other => {
-                            field.push(other);
-                            CsvState::InField
-                        }
-                    },
-                    CsvState::InField | CsvState::QuoteInQuotedField if line_end => {
-                        fields.push(std::mem::take(&mut field));
-                        CsvState::EatLineEnd
-                    }
-                    CsvState::InField => {
-                        if character == ',' {
-                            fields.push(std::mem::take(&mut field));
-                            CsvState::StartField
-                        } else {
-                            field.push(character);
-                            CsvState::InField
-                        }
-                    }
-                    CsvState::InQuotedField => {
-                        if character == '"' {
-                            CsvState::QuoteInQuotedField
-                        } else {
-                            field.push(character);
-                            CsvState::InQuotedField
-                        }
-                    }
-                    CsvState::QuoteInQuotedField => match character {
-                        '"' => {
-                            field.push('"');
-                            CsvState::InQuotedField
-                        }
-                        ',' => {
-                            fields.push(std::mem::take(&mut field));
-                            CsvState::StartField
-                        }
-                        other => {
-                            field.push(other);
-                            CsvState::InField
-                        }
-                    },
-                    CsvState::EatLineEnd => CsvState::EatLineEnd,
-                };
-            }
-            // The end of the line.
-            match state {
-                CsvState::InQuotedField => {}
-                CsvState::StartField | CsvState::InField | CsvState::QuoteInQuotedField => {
-                    fields.push(std::mem::take(&mut field));
-                    return Some(fields);
-                }
-                CsvState::StartRecord | CsvState::EatLineEnd => return Some(fields),
-            }
-        }
-    }
-}
-
 /// The rows of one file going onto the stage as `file_rows(_row, source_line_number, cells)`:
 /// `cells` is the row's cells as a JSON array of strings.
 struct RowSink<'a> {
@@ -535,36 +416,40 @@ impl RowSink<'_> {
     }
 }
 
-/// One data part (a CSV text): refused unless its header is `header` exactly and every row has
-/// the header's width. A row's line number is its record's place in the part (the first data
-/// record is 2); blank rows are left out and still counted.
+/// One data part, `text` decoded, read by `DuckDB`'s CSV reader (`provider_csv`): refused unless its
+/// header is `header` exactly and every row has the header's width. A row's line number is its
+/// record's place in the part (the header is record 1); a row of blank cells is left out and still
+/// counted.
 fn push_csv(
+    stage: &DuckDbParquetStage,
     sink: &mut RowSink<'_>,
     text: &str,
     header: &[String],
     name: &str,
 ) -> anyhow::Result<()> {
-    let (first, rest) = split_line(text);
-    let found = PyCsvRecords { rest: first }
-        .next()
-        .unwrap_or_default()
-        .iter()
-        .map(|cell| py_strip(cell).trim_start_matches('\u{feff}').to_owned())
-        .collect::<Vec<_>>();
-    ensure!(found == header, "{name}: the header is not the contract's");
-    for (index, row) in (PyCsvRecords { rest }).enumerate() {
-        let line = index + 2;
+    let part = provider_csv::stage_text(stage.directory(), text)?;
+    // The appender holds the stage's connection; the records stream on a second one.
+    let reader = stage.connection().try_clone()?;
+    let mut header_read = false;
+    // One cell more than the header: a longer row then shows as one.
+    provider_csv::for_each_record(&reader, &part, b',', header.len() + 1, |record, row| {
+        if record == 1 {
+            let found = row.iter().map(|cell| py_strip(cell)).collect::<Vec<_>>();
+            ensure!(found == header, "{name}: the header is not the contract's");
+            header_read = true;
+            return Ok(());
+        }
         if row.iter().all(|cell| py_strip(cell).is_empty()) {
-            continue;
+            return Ok(());
         }
         ensure!(
             row.len() == header.len(),
-            "{name}: row {line} has {} cells, not {}",
-            row.len(),
+            "{name}: row {record} does not have the header's {} cells",
             header.len()
         );
-        sink.push(line, &row)?;
-    }
+        sink.push(usize::try_from(record)?, &row)
+    })?;
+    ensure!(header_read, "{name}: the header is not the contract's");
     Ok(())
 }
 
@@ -667,7 +552,7 @@ pub fn read_file(stage: &DuckDbParquetStage, file: &FileEntry, path: &Path) -> a
         "csv" => {
             let encoding = text(&file.entry["encoding"], "encoding")?;
             let text = decode(&std::fs::read(path)?, encoding).with_context(|| slug.clone())?;
-            push_csv(&mut sink, &text, &header, slug)?;
+            push_csv(stage, &mut sink, &text, &header, slug)?;
         }
         "zip" => {
             let member = &file.entry["member"];
@@ -688,7 +573,7 @@ pub fn read_file(stage: &DuckDbParquetStage, file: &FileEntry, path: &Path) -> a
                 entry.read_to_end(&mut bytes)?;
                 let text = decode(&bytes, encoding).with_context(|| format!("{slug} {name}"))?;
                 drop(bytes);
-                push_csv(&mut sink, &text, &header, &format!("{slug} {name}"))?;
+                push_csv(stage, &mut sink, &text, &header, &format!("{slug} {name}"))?;
             }
             ensure!(
                 found > 0 && (found == 1 || every),

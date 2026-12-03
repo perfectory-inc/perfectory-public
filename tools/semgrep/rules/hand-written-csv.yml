@@ -4,9 +4,10 @@
 # (`csv::Reader`, `csv::Writer`): quoting, a doubled quote, a line end inside a quoted field and the
 # UTF-8 BOM are its rules.
 #
-# Prevents: the seven hand-written CSV readers and writers the 2026-12-02 platform audit found (W126).
-# Two of them split the text with `.lines()` before parsing, so a quoted field holding a line break
-# broke the row; one read a byte per `read` call; one was a port of Python's csv state machine. Each
+# Prevents: the hand-written CSV readers (four) and writers (three) W126 removed, found by the
+# 2026-12-02 platform audit (a fifth caller of one reader, the registered factories, it missed). Two
+# readers split the text with `.lines()` before parsing, so a quoted field holding a line break broke
+# the row; one read a byte per `read` call; one was a port of Python's csv state machine. Each
 # re-implemented the same quoting rules a different way.
 #
 # The signature is what any hand-written CSV code has to contain: a `match` arm or guard on the
@@ -14,8 +15,7 @@
 # escape). Code that quotes something other than CSV (an SQL identifier, a JSON string) uses that
 # format's own library, or is listed below with its reason.
 #
-# The two readers left are listed below; the list only shrinks. The pull request that moves the
-# land-use lanes and the data.go.kr files to DuckDB's read_csv takes them off.
+# The exclusions below are code that quotes something other than CSV; the list only shrinks.
 rules:
   - id: csv-goes-through-the-csv-crate-or-duckdb
     languages: [regex]
@@ -29,9 +29,6 @@ rules:
       include:
         - /**/*.rs
       exclude:
-        # Readers moved to DuckDB's read_csv in the next pull request of W126 (item 3, second half).
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_use_silver_export.rs
         # Not CSV: an SQL identifier in a DuckDB partition expression (`partition."<field>"`).
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_partitions.rs
         # Not CSV: a JSON string escape in the MVT assertion script's report.
