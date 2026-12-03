@@ -802,11 +802,14 @@ class QueuedStarts(unittest.TestCase):
     behind a lane cut-over's claim, nothing recorded them, and their next try was the next day's 07:00Z.
     A refused start is queued (job_units.py queue) and the reconciler starts it again."""
 
-    JOB = "silver_refresh_building_permit_site_location"
-
     @classmethod
     def setUpClass(cls):
         cls.jobs = json.loads(job_specs.JOBS.read_text(encoding="utf-8"))
+        # A queued DuckDB job read from the list: the Basin move keeps changing which loads the host runs (W121e
+        # moved the HUB load this named).
+        (spec,) = [spec for spec in job_specs.load_specs() if spec.reconciles]
+        pools = {job["id"]: job["pool"] for job in cls.jobs["jobs"]}
+        cls.JOB = next(job_id for job_id in spec.requeues if pools[job_id] == "duckdb")
 
     def owed(self, record, running=False, full="", now=T0):
         return asset_reconcile.queued_starts(now, self.jobs, {self.JOB: record}, {}, lambda service: running,
@@ -838,7 +841,6 @@ class QueuedStarts(unittest.TestCase):
     def test_the_reconciler_may_start_every_enabled_spark_job_airflow_starts(self):
         # The DAG starts only what the reconciler is allowed to: its reconciled jobs and the queued ones.
         (spec,) = [spec for spec in job_specs.load_specs() if spec.reconciles]
-        self.assertIn(self.JOB, spec.requeues)
         self.assertIn("parcel_registry", spec.requeues)
         self.assertFalse(set(spec.requeues) & set(spec.reconciles))
         self.assertFalse([job["id"] for job in self.jobs["jobs"]
