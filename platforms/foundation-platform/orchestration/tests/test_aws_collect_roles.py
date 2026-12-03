@@ -103,9 +103,9 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
 
     def test_a_lane_role_name_fits_iam_s_64_and_both_stacks_derive_it_alike(self) -> None:
         # Incident: B2's plan refused perfectory-platform-silver-building-maintenance-regular-inspection-history (74).
-        self.assertEqual(body("aws_iam_role.lane")["name"], "${local.lane_role_name[each.key]}")
-        derived = aws_stack.stack()["locals"]["lane_role_name"]
-        self.assertEqual(aws_stack.stack(PLATFORM / "infra" / "aws-lakekeeper")["locals"]["lane_role_name"], derived)
+        self.assertEqual(body("aws_iam_role.lane")["name"], "${local.project}-${local.lane_role_suffix[each.key]}")
+        derived = aws_stack.stack()["locals"]["lane_role_suffix"]
+        self.assertEqual(aws_stack.stack(PLATFORM / "infra" / "aws-lakekeeper")["locals"]["lane_role_suffix"], derived)
         platform = aws_stack.contract()
         names = {id: collect_lane.lane_role_name(platform, lane) for id, lane in lanes().items()}
         self.assertFalse({id: name for id, name in names.items() if len(name) > 64})

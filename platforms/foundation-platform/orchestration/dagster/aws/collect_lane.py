@@ -301,7 +301,7 @@ def vendor_function(platform):
 
 
 def lane_role_name(platform, lane):
-    """The lane's run role name, infra/aws/collect.tf's local.lane_role_name: IAM caps it at 64, so a longer one keeps
+    """The lane's run role name, infra/aws/collect.tf's name with local.lane_role_suffix: IAM caps it at 64, so a longer one keeps
     its first 55 characters and ends in its own sha256's first 8 (the CDK's unique-name rule; incident: B2 plan)."""
     name = f"{platform['tags']['project']}-{lane['role']}"
     return name if len(name) <= 64 else f"{name[:55]}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
