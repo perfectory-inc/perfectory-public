@@ -471,6 +471,27 @@ class TheEdgeRoles(unittest.TestCase):
         self.assertEqual(statements["TellTheAlarmTopic"]["actions"], ["sns:Publish"])
         self.assertEqual(set(statements), {"EncryptTheEdgeStacksState", "AskTheVendorForTheSmokesReadGrant", "TellTheAlarmTopic"})
 
+    def test_every_aws_cli_call_of_the_front_door_s_provisioners_is_in_its_apply_policy(self) -> None:
+        """W119: the photo path's invalidation (infra/cdn/photos.tf) runs the AWS CLI inside the apply; a call the
+        role may not make would fail that apply after the distribution has already moved."""
+        policy = json.loads((PLATFORM / ci()["cloudflare"]["apply_policy"]).read_text(encoding="utf-8"))
+        granted = {action for statement in policy["Statement"] if statement["Effect"] == "Allow"
+                   for action in ([statement["Action"]] if isinstance(statement["Action"], str) else statement["Action"])}
+        camel = lambda words: "".join(word.capitalize() for word in words.split("-"))  # noqa: E731
+        needed = set()
+        for named in aws_stack.stack(PLATFORM / "infra" / "cdn")["resource"].values():
+            for block in named.values():
+                for run in block.get("provisioner", {}).get("local-exec", []):
+                    for service, waiter, operation in re.findall(r"\baws ([a-z0-9-]+) (?:wait ([a-z-]+)|([a-z-]+))", run["command"]):
+                        # A waiter polls the noun's get-call: `wait invalidation-completed` is GetInvalidation.
+                        needed.add(f"{service}:Get{camel(waiter.rpartition('-')[0])}" if waiter else f"{service}:{camel(operation)}")
+        self.assertEqual(needed, {"cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"})
+        self.assertEqual(needed - granted, set(), "the apply role cannot make these calls")
+        invalidation = aws_stack.stack(PLATFORM / "infra" / "cdn")["resource"]["terraform_data"]["photo_invalidation"]
+        [run] = invalidation["provisioner"]["local-exec"]
+        self.assertEqual((invalidation["triggers_replace"]["path"], run["environment"]["PATTERN"]),
+                         ("${local.photo_path_pattern}",) * 2, "it invalidates the photo behaviour's own path")
+
     def test_the_alarm_role_only_tells_the_alarm_topic(self) -> None:
         [statement] = body("data.aws_iam_policy_document.alarm", CI_STACK)["statement"]
         self.assertEqual((statement["actions"], statement["resources"]), (["sns:Publish"], ["${local.alarm_topic}"]))

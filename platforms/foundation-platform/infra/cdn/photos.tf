@@ -19,6 +19,8 @@ locals {
   # Cloudflare encodes format=webp/avif only when the request's Accept allows it, and the front door's
   # cache key has no Accept, so the URL's format= must decide (coordinator 2026-12-02, option b).
   photo_accept = join(",", [for each in local.display.formats : "image/${each.format}"])
+  # The front door's behaviour that sends a photo request to that origin (main.tf), and what invalidates it.
+  photo_path_pattern = "/cdn-cgi/image/*"
   # The hosts a viewer's photo request reaches Cloudflare on: CloudFront's origin for the catalog door,
   # and the preview gateway's own host.
   photo_hosts = sort(distinct([
@@ -94,4 +96,33 @@ resource "cloudflare_ruleset" "photo_widths" {
 output "photo_option_prefixes" {
   description = "The /cdn-cgi/image/ option prefixes the WAF rule lets through (root ADR-0634)."
   value       = local.photo_option_prefixes
+}
+
+# A change to what the photo path asks its origin for (its Accept, its cache policy) leaves CloudFront answering
+# from what it cached before, up to the policy's max TTL: after #1887 every format= kept its old JPEG. So the
+# change invalidates the path once, after the distribution has deployed it (wait_for_deployment), in this apply.
+# OpenTofu has no CloudFront invalidation: the AWS provider's is a Terraform `action`, which OpenTofu does not
+# run (https://github.com/opentofu/opentofu/issues/3309). terraform_data is replaced when its triggers change
+# (https://opentofu.org/docs/language/resources/terraform-data/) and its creation runs the AWS CLI with the
+# apply's own role (perfectory-ci-cloudflare; apply-policy.json grants Create/GetInvalidation).
+resource "terraform_data" "photo_invalidation" {
+  for_each = { for name, door in local.doors : name => door if contains(local.photo_hosts, door.origin_hostname) }
+  input    = aws_cloudfront_distribution.door[each.key].id
+  triggers_replace = {
+    distribution = aws_cloudfront_distribution.door[each.key].id
+    path         = local.photo_path_pattern
+    accept       = local.photo_accept
+    cache_policy = aws_cloudfront_cache_policy.origin.etag
+  }
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    environment = { DISTRIBUTION = self.output, PATTERN = local.photo_path_pattern }
+    command     = <<-EOT
+      set -eu
+      id=$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION" --paths "$PATTERN" --query Invalidation.Id --output text)
+      aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION" --id "$id"
+      echo "invalidated $PATTERN on $DISTRIBUTION ($id)"
+    EOT
+  }
 }
