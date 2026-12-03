@@ -20,6 +20,9 @@ This reads the runs GitHub already made and decides, per job, from what last hap
 - a later success of the same job anywhere on main's line (queue, push, nightly) clears it. A
   skipped job says nothing.
 
+A workflow of WARN_WORKFLOWS gates nothing but should still be seen: its job that would be red is a warning
+annotation (`main-warn`) and leaves the run green.
+
 The verdict is the run itself: green when no job is red; failed, with a `main-red-count` annotation
 and one `main-red` annotation per job, when some are. The host's service checks read the newest
 verdict and Slack #alerts hears it through Alertmanager (scripts/ops/service-checks.py, the `main`
@@ -44,6 +47,10 @@ ROOT = Path(__file__).resolve().parents[2]
 COUNT_TITLE = "main-red-count"
 JOB_TITLE = "main-red"
 RED_ANNOTATIONS = 9
+WARN_TITLE = "main-warn"
+# Root ADR-0294 path B (W126e): the compiler cache's one writer gates nothing, so a failure there slows the next pull
+# requests but breaks none of them.
+WARN_WORKFLOWS = frozenset({"ci-compiler-cache-fill.yml"})
 # Runs that speak for main's own tree, and the queue, which speaks for main plus one pull request.
 MAIN_EVENTS = frozenset({"push", "schedule", "workflow_dispatch"})
 QUEUE_EVENT = "merge_group"
@@ -189,7 +196,8 @@ def observe(repo: str, now: datetime, bounded: bool, gating: frozenset[str]) -> 
         for job in failed_jobs(jobs(run)):
             workflow_ids[run["name"]] = run["workflow_id"]
             failures.setdefault((run["name"], job), []).append(
-                {"at": run["updated_at"], "outcome": "fail", "source": source(run), "url": run["html_url"]}
+                {"at": run["updated_at"], "outcome": "fail", "source": source(run), "url": run["html_url"],
+                 "file": PurePosixPath(run["path"]).name}
             )
     for (workflow, job), observations in failures.items():
         oldest = min(o["at"] for o in observations)
@@ -250,14 +258,19 @@ def main(argv: list[str] | None = None) -> int:
     now = datetime.fromisoformat(args.as_of.replace("Z", "+00:00")) if args.as_of else datetime.now(timezone.utc)
     try:
         gating = gating_workflows()
-        observed = observe(repo, now, bool(args.as_of), gating)
+        observed = observe(repo, now, bool(args.as_of), gating | WARN_WORKFLOWS)
         stalled = {} if args.as_of else stuck(repo, now, gating)
     except GitHubUnreadable as error:
         # A 502 or a spent rate limit is not a verdict on main. The run fails with no main-red-count,
         # so the service checks keep the verdict before it; the next run asks again.
         print(f"::warning title=main-health-unreadable::{annotate(str(error))}")
         return 0 if args.dry_run or args.as_of else 1
-    found = {key: streak for key, observations in observed.items() if (streak := red(observations))} | stalled
+    found = {key: streak for key, observations in observed.items() if (streak := red(observations))}
+    warned = {key: streak for key, streak in found.items() if streak[-1].get("file") in WARN_WORKFLOWS}
+    for (workflow, job), streak in sorted(warned.items()):
+        print(f"main-health: WARN {workflow} / {job}: {', '.join(o['source'] for o in streak)}")
+        print(f"::warning title={WARN_TITLE}::{annotate(json.dumps({'workflow': workflow, 'job': job}, ensure_ascii=False))}")
+    found = {key: streak for key, streak in found.items() if key not in warned} | stalled
     for (workflow, job), streak in sorted(found.items()):
         print(f"main-health: RED {workflow} / {job}: {', '.join(o['source'] for o in streak)}")
     print(f"main-health: {len(found)} red job(s) as of {now.strftime(STAMP)}")

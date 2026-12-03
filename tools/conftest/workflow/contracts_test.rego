@@ -115,10 +115,29 @@ test_oidc_channel_is_refused if {
 	refused(one(with_job("test", "steps", [{"run": "curl \"$ACTIONS_ID_TOKEN_REQUEST_URL\""}])))
 }
 
-test_sccache_secrets_are_admitted_only_in_foundation_ci if {
-	step := [{"env": {"KEY": "${{ secrets.SCCACHE_R2_ACCESS_KEY_ID }}"}, "run": "echo"}]
+test_the_compiler_cache_endpoint_is_admitted_only_in_its_workflows if {
+	step := [{"env": {"KEY": "${{ secrets.SCCACHE_R2_ENDPOINT }}"}, "run": "echo"}]
 	accepted(named("foundation-ci.yml", with_job("test", "steps", step)))
 	refused(named("other.yml", with_job("test", "steps", step)))
+}
+
+# Root ADR-0294 path B (W126e): the retired perfectory-sccache pair is no longer admitted anywhere.
+test_the_retired_compiler_cache_pair_is_refused if {
+	step := [{"env": {"KEY": "${{ secrets.SCCACHE_R2_ACCESS_KEY_ID }}"}, "run": "echo"}]
+	refused(named("foundation-ci.yml", with_job("test", "steps", step)))
+}
+
+fill := {
+	"true": {"push": {"branches": ["main"]}, "schedule": [{"cron": "0 0 * * *"}]},
+	"permissions": {"contents": "read"},
+	"jobs": {"rust": {"name": "Fill", "runs-on": "ubuntu-24.04", "environment": "ci-cache-write", "steps": [{"env": {"KEY": "${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}"}, "run": "echo"}]}},
+}
+
+# The fill workflow gates no pull request: push to main and the schedule, by its own name only.
+test_the_compiler_cache_fill_runs_after_main_and_nightly_only if {
+	accepted(array.concat(one(valid), named("ci-compiler-cache-fill.yml", fill)))
+	refused(array.concat(one(valid), named("other.yml", fill)))
+	refused(array.concat(one(valid), named("ci-compiler-cache-fill.yml", object.union(fill, {"true": {"push": {"branches": ["feature"]}}}))))
 }
 
 test_the_compiler_cache_store_s_pair_is_admitted_in_ci_and_the_release_build_only if {
@@ -129,7 +148,7 @@ test_the_compiler_cache_store_s_pair_is_admitted_in_ci_and_the_release_build_onl
 }
 
 test_another_secret_in_foundation_ci_is_refused if {
-	step := [{"env": {"KEY": "${{ secrets.SCCACHE_R2_ACCESS_KEY_ID || secrets.OTHER }}"}, "run": "echo"}]
+	step := [{"env": {"KEY": "${{ secrets.CI_SCCACHE_ACCESS_KEY_ID || secrets.OTHER }}"}, "run": "echo"}]
 	refused(named("foundation-ci.yml", with_job("test", "steps", step)))
 }
 
@@ -143,7 +162,7 @@ test_edge_secrets_are_admitted_only_in_the_edge_workflow_s_environment_jobs if {
 }
 
 test_another_secret_in_the_edge_workflow_is_refused if {
-	step := [{"env": {"KEY": "${{ secrets.SCCACHE_R2_ACCESS_KEY_ID }}"}, "run": "echo"}]
+	step := [{"env": {"KEY": "${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}"}, "run": "echo"}]
 	entering := json.patch(with_job("test", "steps", step), [{"op": "add", "path": "/jobs/test/environment", "value": "cloudflare-prod"}])
 	refused(named("cloudflare-apply.yml", entering))
 }
