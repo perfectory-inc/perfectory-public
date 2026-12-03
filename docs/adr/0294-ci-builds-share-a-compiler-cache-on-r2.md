@@ -30,8 +30,9 @@ R2(S3 호환, egress 무료)엔 GHA 의 10GB 한도가 없다. 단 **R2 의 S3 A
 
 ## 2026-12-03 덧붙임: 경로 B 의 CI 쪽 — 읽기 전용 PR, 채우는 워크플로 하나, 옛 키 은퇴 (W126e, 코디네이터 결정)
 
-- **읽기.** `scripts/ci/sccache-setup.sh` 는 새 버킷(`tools/sccache.env` 의 `SCCACHE_BUCKET`)과 `CI_SCCACHE_*` 키 쌍을 쓰고,
-  `SCCACHE_S3_RW_MODE=READ_ONLY` 가 기본이다(sccache v0.18.0 docs/S3.md). PR·머지 큐·야간의 Foundation CI 는 저장소의 읽기 쌍만
+- **읽기.** `scripts/ci/sccache-setup.sh` 는 `tools/sccache.env` 의 버킷(`SCCACHE_BUCKET`)과 경로 B 의 접두사(`SCCACHE_KEY_PREFIX`,
+  그 아래 툴체인 채널), `CI_SCCACHE_*` 키 쌍을 쓰고, `SCCACHE_S3_RW_MODE=READ_ONLY` 가 기본이다(sccache v0.18.0 docs/S3.md).
+  PR·머지 큐·야간의 Foundation CI 는 저장소의 읽기 쌍만
   받는다. 경계 슬라이스 컨테이너도 같은 모드를 넘겨받는다.
 - **쓰기.** `.github/workflows/ci-compiler-cache-fill.yml` 하나가 쓴다: main 푸시마다 그 푸시에서 머지 그룹이 돌린 잡을
   (`foundation_ci_scope.py --skipped-jobs` 를 `merge_group` 으로 물어) 같은 명령·이미지·환경·플래그로 다시 컴파일한다 — Rust 잡의
@@ -45,5 +46,5 @@ R2(S3 호환, egress 무료)엔 GHA 의 10GB 한도가 없다. 단 **R2 의 S3 A
   가지므로 그 안에 두면 채움 실패가 main 을 빨갛게 한다). `scripts/ci/main_health.py` 의 `WARN_WORKFLOWS` 가 그 실패를
   `main-warn` 경고로 보이고 실행은 초록으로 둔다.
 - **은퇴.** 워크플로·정책(`tools/conftest/workflow`, `public-repository-safety.sh`)은 `SCCACHE_R2_ACCESS_KEY_ID`·
-  `SCCACHE_R2_SECRET_ACCESS_KEY` 를 더는 받지 않는다. 그 저장소 비밀값은 이 변경이 병합된 뒤 지우고, 옛 버킷 `perfectory-sccache`
-  와 그 토큰은 사장이 지운다(코드에 없던 수동 자원).
+  `SCCACHE_R2_SECRET_ACCESS_KEY` 를 더는 받지 않는다. 그 저장소 비밀값은 이 변경이 병합된 뒤 지우고, 옛 읽기·쓰기 토큰은 사장이
+  거둔다. 버킷 `perfectory-sccache` 는 그대로 쓴다: 옛 키가 쓴 객체(`<채널>/`)는 경로 B 가 읽지 않고 30일 만료가 지운다.

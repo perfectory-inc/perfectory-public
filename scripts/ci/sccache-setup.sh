@@ -28,13 +28,15 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 # The per-toolchain key prefix keeps a channel's objects apart, so a bump never serves a stale unit.
 channel="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)"[[:space:]]*$/\1/p' "$root/rust-toolchain.toml")"
 
-# The store's name has one home, beside the pin (the release build reads it there too).
+# The store's name and path B's prefix have one home, beside the pin (the release build reads them there too). Under
+# the prefix, nothing the retired read-write key wrote (at <channel>/) is read again.
 bucket="$(sed -n 's/^SCCACHE_BUCKET=//p' "$root/tools/sccache.env")"
+prefix="$(sed -n 's/^SCCACHE_KEY_PREFIX=//p' "$root/tools/sccache.env")"
 mode=READ_ONLY
 [ "${CI_SCCACHE_WRITES:-}" = true ] && mode=READ_WRITE
 
 if [ -n "${SCCACHE_R2_ENDPOINT:-}" ] && [ -n "${CI_SCCACHE_ACCESS_KEY_ID:-}" ] && [ -n "${CI_SCCACHE_SECRET_ACCESS_KEY:-}" ] \
-  && [ -n "$bucket" ] && [ "$(uname -s)" = Linux ]; then
+  && [ -n "$bucket" ] && [ -n "$prefix" ] && [ "$(uname -s)" = Linux ]; then
   install -d "$HOME/.local/bin"
   tmp="$(mktemp -d)"
   if python3 "$root/scripts/ci/fetch_pinned.py" tool sccache --output "$tmp/sccache.tar.gz" \
@@ -48,7 +50,7 @@ if [ -n "${SCCACHE_R2_ENDPOINT:-}" ] && [ -n "${CI_SCCACHE_ACCESS_KEY_ID:-}" ] &
       "SCCACHE_BUCKET=${bucket}"
       "SCCACHE_ENDPOINT=${SCCACHE_R2_ENDPOINT}"
       "SCCACHE_REGION=auto"
-      "SCCACHE_S3_KEY_PREFIX=${channel}"
+      "SCCACHE_S3_KEY_PREFIX=${prefix}/${channel}"
       "SCCACHE_S3_RW_MODE=${mode}"
       "AWS_ACCESS_KEY_ID=${CI_SCCACHE_ACCESS_KEY_ID}"
       "AWS_SECRET_ACCESS_KEY=${CI_SCCACHE_SECRET_ACCESS_KEY}"
@@ -61,7 +63,7 @@ if [ -n "${SCCACHE_R2_ENDPOINT:-}" ] && [ -n "${CI_SCCACHE_ACCESS_KEY_ID:-}" ] &
         -o "$tmp/probe.rmeta" "$tmp/probe.rs" >"$tmp/sccache-probe.log" 2>&1; then
       sccache_settings+=("RUSTC_WRAPPER=sccache")
       for setting in "${sccache_settings[@]}"; do printf '%s\n' "$setting" >>"$GITHUB_ENV"; done
-      echo "sccache-setup: on (${mode}), bucket ${bucket}, key prefix ${channel}"
+      echo "sccache-setup: on (${mode}), bucket ${bucket}, key prefix ${prefix}/${channel}"
       sccache --show-stats 2>&1 | sed 's/^/  /' | sed -n 1,20p || true
     else
       echo "sccache-setup: could not run a probe compile; building without the shared cache. Reason:" >&2
