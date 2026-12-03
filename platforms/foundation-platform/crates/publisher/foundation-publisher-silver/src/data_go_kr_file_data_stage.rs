@@ -97,8 +97,10 @@ impl PlaceLink {
 /// One file of the contract: a dataset and its Silver table.
 #[derive(Clone, Debug)]
 pub struct FileEntry {
-    /// The dataset slug: the table is `silver.<slug>`, the Bronze source `datagokr__<slug>`.
+    /// The dataset slug: the Bronze source is `datagokr__<slug>`.
     pub slug: String,
+    /// The Silver table it loads, as the contract names it.
+    table: String,
     entry: Value,
 }
 
@@ -123,11 +125,23 @@ impl FileDataSource {
             .context("the file data contract lists no files")?
             .iter()
             .filter(|(_, entry)| entry.get("own_job").is_none())
-            .map(|(slug, entry)| FileEntry {
-                slug: slug.clone(),
-                entry: entry.clone(),
+            .map(|(slug, entry)| {
+                // The contract names each file's table: a table's name is not its slug's (W121e: S
+                // renamed three, and the load asked for silver.adm_dong_code_linkage on AWS).
+                let table = text(&entry["table"], "table")?;
+                ensure!(
+                    lakehouse_domain::DATA_GO_KR_FILE_DATA_TABLES
+                        .iter()
+                        .any(|contract| contract.table_name == table),
+                    "{slug}: {table} is not a file data table"
+                );
+                Ok(FileEntry {
+                    slug: slug.clone(),
+                    table: table.to_owned(),
+                    entry: entry.clone(),
+                })
             })
-            .collect();
+            .collect::<anyhow::Result<_>>()?;
         Ok(Self { files })
     }
 
@@ -176,10 +190,10 @@ pub(crate) fn literal(text: &str) -> String {
 }
 
 impl FileEntry {
-    /// `silver.<slug>`.
+    /// The Silver table it loads.
     #[must_use]
     pub fn table(&self) -> String {
-        format!("silver.{}", self.slug)
+        self.table.clone()
     }
 
     /// The Bronze source (root ADR-0014 `{provider}__{dataset}`).

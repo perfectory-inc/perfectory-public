@@ -66,7 +66,9 @@ if sys.argv[1] == "load-data-go-kr-file-data-silver":
 assert sys.argv[1] == "plan-silver-load-objects", sys.argv
 p = "FOUNDATION_PLATFORM_SILVER_LOAD_"
 table = os.environ[p + "TABLE"]
-assert os.environ[p + "SOURCE_SLUGS"] == "datagokr__" + table[len("silver."):]
+# The file's table is the contract's, not its slug's (W121e: S renamed the 행정동 tables).
+files = json.load(open(os.environ["FAKE_CONTRACT"], encoding="utf-8"))["files"]
+assert files[os.environ[p + "SOURCE_SLUGS"][len("datagokr__"):]]["table"] == table
 assert (os.environ[p + "WINDOW_DAYS"], os.environ[p + "MAX_OBJECTS"]) == ("7", "1")
 out = os.environ[p + "OUTPUT_DIR"]
 os.makedirs(os.path.join(out, "objects"), exist_ok=True)
@@ -121,6 +123,7 @@ class DataGoKrFileDataCommand(unittest.TestCase):
         self.env = {
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FOUNDATION_DATA_GO_KR_FILE_DATA_STATE_ROOT": str(self.state),
             "FAKE_STATE": str(self.fake),
+            "FAKE_CONTRACT": str(CONTRACT),
             **{name: "planted-" + name.lower() for name in NEEDS},
             "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT": "https://r2.invalid",
         }
@@ -153,7 +156,7 @@ class DataGoKrFileDataCommand(unittest.TestCase):
         self.assertEqual(loaded.stdout.splitlines()[-1], "foundation-job-outcome unchanged")
         calls = (self.fake / "calls.log").read_text().splitlines()[1:]
         self.assertNotIn("collect-data-go-kr-file-data", [c.split(" ")[0] for c in calls], "the load asks no portal")
-        self.assertEqual([c.split(" ")[1] for c in calls[:-1]], ["silver." + slug for slug in expected])
+        self.assertEqual([c.split(" ")[1] for c in calls[:-1]], [files[slug]["table"] for slug in expected])
         self.assertEqual(calls[-1].split(" ")[0], "load-data-go-kr-file-data-silver")
         plans = (self.fake / "load.log").read_text(encoding="utf-8").splitlines()[-1].split()
         self.assertEqual(plans, sorted(expected), "one load over every table's plan, for the code-change follow-up too")

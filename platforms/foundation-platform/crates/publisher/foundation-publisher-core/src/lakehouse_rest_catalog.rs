@@ -125,8 +125,96 @@ impl AuthManager for KeptSession {
         client: &HttpClient,
         props: &HashMap<String, String>,
     ) -> iceberg::Result<Arc<dyn AuthSession>> {
-        let session = self.manager.catalog_session(client, props).await?;
+        let session: Arc<dyn AuthSession> = Arc::new(RenewedSession {
+            client: client.clone(),
+            props: props.clone(),
+            current: tokio::sync::Mutex::new(None),
+        });
         let _ = self.kept.set(Arc::clone(&session));
         Ok(session)
+    }
+}
+
+/// Seconds before its token's `exp` that a session is renewed.
+const RENEW_BEFORE_EXPIRY_SECONDS: i64 = 120;
+
+/// The catalog session, renewed before its token expires.
+///
+/// iceberg-catalog-rest 0.11's `OAuth2`
+/// session keeps its first token for good ("TODO: Support automatic token refreshing",
+/// `auth/oauth2.rs`) and a lane's token lives 60 minutes (`lakekeeper-prod.contract.json`
+/// `lane_access_token_minutes`): a load longer than that failed its commit with 401 (W121e,
+/// `parcel_boundaries_silver` 2026-12-03, after 61 minutes). A new manager holds no token, so its
+/// session exchanges the credential again; a token that is no JWT (a static one) is never renewed.
+struct RenewedSession {
+    client: HttpClient,
+    props: HashMap<String, String>,
+    /// The session in use and its token's `exp` (Unix seconds), once its first call has read it.
+    current: tokio::sync::Mutex<Option<(Arc<dyn AuthSession>, Option<i64>)>>,
+}
+
+impl std::fmt::Debug for RenewedSession {
+    // The properties carry the client's credential: never printed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RenewedSession")
+    }
+}
+
+#[async_trait]
+impl AuthSession for RenewedSession {
+    async fn authenticate(&self, request: &mut HttpRequest) -> iceberg::Result<()> {
+        let mut current = self.current.lock().await;
+        let now = chrono::Utc::now().timestamp();
+        if current
+            .as_ref()
+            .is_none_or(|(_, exp)| exp.is_some_and(|exp| now >= exp - RENEW_BEFORE_EXPIRY_SECONDS))
+        {
+            let session = OAuth2Manager::new(String::new())
+                .catalog_session(&self.client, &self.props)
+                .await?;
+            *current = Some((session, None));
+        }
+        let Some((session, exp)) = current.as_mut() else {
+            unreachable!("set above");
+        };
+        session.authenticate(request).await?;
+        if exp.is_none() {
+            *exp = request
+                .headers()
+                .get(reqwest::header::AUTHORIZATION)
+                .and_then(token_expiry);
+        }
+        Ok(())
+    }
+}
+
+/// The `exp` claim of a `Bearer` JWT, read without verifying it (the catalog verifies it).
+fn token_expiry(header: &reqwest::header::HeaderValue) -> Option<i64> {
+    use base64::Engine as _;
+    let token = header.to_str().ok()?.strip_prefix("Bearer ")?;
+    let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(token.split('.').nth(1)?)
+        .ok()?;
+    serde_json::from_slice::<serde_json::Value>(&claims)
+        .ok()?
+        .get("exp")?
+        .as_i64()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::token_expiry;
+
+    #[test]
+    fn a_session_reads_its_tokens_expiry_from_the_jwt() {
+        use base64::Engine as _;
+        let claims =
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"exp":1764774000}"#);
+        let header = format!("Bearer e30.{claims}.c2ln")
+            .parse()
+            .expect("a header value");
+        assert_eq!(token_expiry(&header), Some(1_764_774_000));
+        let opaque = "Bearer not-a-jwt".parse().expect("a header value");
+        assert_eq!(token_expiry(&opaque), None);
     }
 }

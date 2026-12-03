@@ -89,6 +89,7 @@
     },
     "highway_access_point": {
       "operation": "fileData15116370",
+      "table": "silver.highway_access_point",
       "name_ko": "한국도로공사_출입시설 준공년도",
       "institution_ko": "한국도로공사",
       "published": "irregularly",
@@ -123,6 +124,7 @@
     },
     "household_count": {
       "operation": "fileData15097974",
+      "table": "silver.administrative_dong_household",
       "name_ko": "행정안전부_지역별(행정동) 세대원수별 주민등록 세대수",
       "institution_ko": "행정안전부",
       "published": "monthly",
@@ -159,6 +161,7 @@
     },
     "dong_population": {
       "operation": "fileData15097972",
+      "table": "silver.administrative_dong_population",
       "name_ko": "행정안전부_지역별(행정동) 성별 연령별 주민등록 인구수",
       "institution_ko": "행정안전부",
       "published": "monthly",
@@ -195,6 +198,7 @@
     },
     "railway_station": {
       "operation": "fileData15067652",
+      "table": "silver.railway_station",
       "name_ko": "국가철도공단_철도역 정보",
       "institution_ko": "국가철도공단",
       "published": "irregularly",
@@ -228,6 +232,7 @@
     },
     "port": {
       "operation": "fileData15088273",
+      "table": "silver.port",
       "name_ko": "해양수산부_항만정보",
       "institution_ko": "해양수산부",
       "published": "irregularly",
@@ -262,6 +267,7 @@
     },
     "airport": {
       "operation": "fileData15002851",
+      "table": "silver.airport",
       "name_ko": "한국공항공사_공항 위치정보",
       "institution_ko": "한국공항공사",
       "published": "irregularly",
@@ -295,6 +301,7 @@
     },
     "commercial_district": {
       "operation": "fileData15083033",
+      "table": "silver.commercial_district",
       "name_ko": "소상공인시장진흥공단_상가(상권)정보",
       "institution_ko": "소상공인시장진흥공단",
       "published": "quarterly",
@@ -335,6 +342,7 @@
     },
     "adm_dong_code_linkage": {
       "operation": "fileData15136368",
+      "table": "silver.administrative_dong_to_legal_dong",
       "name_ko": "국가데이터처_법정동 연계정보",
       "institution_ko": "국가데이터처",
       "published": "quarterly",
@@ -368,6 +376,7 @@
     },
     "school_location": {
       "operation": "stdData15021148",
+      "table": "silver.school_location",
       "name_ko": "전국초중등학교위치표준데이터",
       "institution_ko": "한국교육시설안전원",
       "published": "monthly",
@@ -405,6 +414,7 @@
     },
     "university": {
       "operation": "stdData15107736",
+      "table": "silver.university",
       "name_ko": "전국대학및전문대학정보표준데이터",
       "institution_ko": "한국대학교육협의회",
       "published": "yearly",
@@ -442,6 +452,7 @@
     },
     "subway_station": {
       "operation": "stdData15013205",
+      "table": "silver.subway_station",
       "name_ko": "전국도시철도역사정보표준데이터",
       "institution_ko": "국가철도공단",
       "published": "yearly",
@@ -478,6 +489,7 @@
     },
     "standard_land_price": {
       "operation": "fileData15004246",
+      "table": "silver.standard_land_price",
       "name_ko": "국토교통부_표준지공시지가",
       "institution_ko": "국토교통부",
       "published": "yearly",
@@ -515,6 +527,7 @@
     },
     "elevator_installation": {
       "operation": "fileData15112638",
+      "table": "silver.elevator_installation",
       "name_ko": "한국승강기안전공단_승강기 설치 현황",
       "institution_ko": "한국승강기안전공단",
       "published": "irregularly",
@@ -557,6 +570,7 @@
     },
     "knowledge_industry_center": {
       "operation": "fileData15117154",
+      "table": "silver.knowledge_industry_center",
       "name_ko": "한국산업단지공단_전국지식산업센터현황",
       "institution_ko": "한국산업단지공단",
       "published": "irregularly",

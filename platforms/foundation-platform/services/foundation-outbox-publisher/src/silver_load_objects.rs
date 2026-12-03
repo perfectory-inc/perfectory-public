@@ -35,6 +35,7 @@ use chrono::{DateTime, Duration, Utc};
 use foundation_outbox::object_storage::R2ObjectStorageConfig;
 use foundation_outbox::R2ObjectStorage;
 use foundation_publisher_silver::silver_load_plan::PLAN_SCHEMA;
+use lakehouse_infrastructure::IngestCommitLog;
 use serde::Serialize;
 use serde_json::{json, Value as JsonValue};
 
@@ -117,6 +118,25 @@ pub(crate) fn select(
         selection.owed.push(object.key.clone());
     }
     selection
+}
+
+/// `main`'s lineage back to the oldest snapshot the table still keeps.
+///
+/// That snapshot's commit time (before it no load could have missed an object), and whether it is
+/// the table's first (no parent), so that no snapshot, and no load record with it, has expired. A
+/// table never written is complete.
+pub(crate) fn kept_lineage(log: &IngestCommitLog) -> (Option<DateTime<Utc>>, bool) {
+    let mut oldest = log.head.and_then(|head| log.snapshots.get(&head).copied());
+    while let Some((Some(parent), _)) = oldest {
+        match log.snapshots.get(&parent) {
+            Some(next) => oldest = Some(*next),
+            None => break,
+        }
+    }
+    (
+        oldest.and_then(|(_, at)| DateTime::<Utc>::from_timestamp_millis(at)),
+        oldest.is_none_or(|(parent, _)| parent.is_none()),
+    )
 }
 
 /// `bronze/source=<slug>/<leaf>` → `<slug>`.
@@ -248,21 +268,28 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
         .load_ingested_batch_objects(table)
         .await?
         .unwrap_or_default();
-    // The table's first snapshot still kept: before it no load could have missed an object.
-    let born_at = catalog
-        .load_main_snapshot_history(table)
-        .await?
-        .and_then(|history| {
-            history
-                .iter()
-                .filter_map(|snapshot| snapshot.timestamp_ms)
-                .min()
-        })
-        .and_then(DateTime::<Utc>::from_timestamp_millis);
+    let (born_at, complete) = kept_lineage(
+        &catalog
+            .load_ingest_commit_log(table)
+            .await?
+            .unwrap_or_default(),
+    );
+    let now = Utc::now();
+    // A table that still keeps its first snapshot has lost no load record: every listed object is
+    // compared, however old, so a table rebuilt from Bronze loads all its history (W121e: the
+    // rebuilt silver.legal_dong_code listed its 284 objects past the horizon and loaded none).
+    let horizon_days = if complete {
+        listed
+            .iter()
+            .map(|object| (now - object.landed_at).num_days() + 1)
+            .fold(horizon_days, i64::max)
+    } else {
+        horizon_days
+    };
     let selection = select(
         &listed,
         &recorded,
-        Utc::now(),
+        now,
         window_days,
         horizon_days,
         max_objects,
@@ -327,7 +354,7 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
 
 #[cfg(test)]
 mod tests {
-    use super::{plan_entry, select, snapshot_retain_days, source_of};
+    use super::{kept_lineage, plan_entry, select, snapshot_retain_days, source_of};
     use crate::bronze_ledger_objects::LedgerObject;
     use chrono::{DateTime, Utc};
     use std::collections::BTreeSet;
@@ -490,10 +517,69 @@ mod tests {
     }
 
     #[test]
+    fn only_a_table_that_lost_its_first_snapshot_may_have_lost_a_load_record() {
+        // W121e: a table rebuilt from Bronze keeps its first snapshot, so its history is compared.
+        let log = |head, snapshots: &[(i64, Option<i64>, i64)]| {
+            lakehouse_infrastructure::IngestCommitLog {
+                head,
+                snapshots: snapshots
+                    .iter()
+                    .map(|&(id, parent, at)| (id, (parent, at)))
+                    .collect(),
+                ..Default::default()
+            }
+        };
+        assert_eq!(kept_lineage(&log(None, &[])), (None, true));
+        let born = chrono::DateTime::from_timestamp_millis(1_000);
+        assert_eq!(
+            kept_lineage(&log(Some(2), &[(1, None, 1_000), (2, Some(1), 2_000)])),
+            (born, true)
+        );
+        // Its parent expired: the oldest kept snapshot is the bound, and records before it may be gone.
+        assert_eq!(
+            kept_lineage(&log(Some(2), &[(1, Some(0), 1_000), (2, Some(1), 2_000)])),
+            (born, false)
+        );
+    }
+
+    #[test]
     fn the_horizon_stays_inside_the_snapshot_retention() -> anyhow::Result<()> {
         // An expired snapshot takes its load record with it; a horizon that reached past the
-        // retention would read a loaded object as owed and append it again.
-        assert!(snapshot_retain_days()? - super::HORIZON_MARGIN_DAYS > 7);
+        // retention would read a loaded object as owed and append it again. Every contract's load
+        // window stays inside it, or plan() refuses the run (W121e: the change history's 45 days
+        // was refused only at its first AWS run).
+        fn windows(value: &serde_json::Value, found: &mut Vec<i64>) {
+            match value {
+                serde_json::Value::Object(map) => {
+                    found.extend(map.get("window_days").and_then(serde_json::Value::as_i64));
+                    map.values().for_each(|inner| windows(inner, found));
+                }
+                serde_json::Value::Array(items) => {
+                    items.iter().for_each(|inner| windows(inner, found))
+                }
+                _ => {}
+            }
+        }
+        let horizon = snapshot_retain_days()? - super::HORIZON_MARGIN_DAYS;
+        // cargo runs a test in its package directory.
+        let contracts = std::path::Path::new("../../infra/lakehouse/contracts");
+        for entry in std::fs::read_dir(contracts)? {
+            let path = entry?.path();
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "json")
+            {
+                let mut found = Vec::new();
+                windows(&serde_json::from_slice(&std::fs::read(&path)?)?, &mut found);
+                for days in found {
+                    assert!(
+                        (1..horizon).contains(&days),
+                        "{}: window_days {days} is not inside the horizon {horizon}",
+                        path.display()
+                    );
+                }
+            }
+        }
         Ok(())
     }
 

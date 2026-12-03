@@ -100,12 +100,12 @@ mapfile -t loads < <(python3 -I -c '
 import json, sys
 for slug, f in json.load(open(sys.argv[1], encoding="utf-8"))["files"].items():
     if "own_job" not in f:
-        print(f"silver.{slug} datagokr__{slug}")
+        print(f["table"], "datagokr__" + slug)
 ' "${CONTRACT}")
 owed_total=0
 for load in "${loads[@]}"; do
   read -r table slug <<<"${load}"
-  name="${table#silver.}"
+  name="${slug#datagokr__}"  # the contract's file key (a table's name is its own, W121e)
   read -r window_days max_objects < <(python3 -I -c '
 import json, sys
 c = json.load(open(sys.argv[1], encoding="utf-8"))["files"][sys.argv[2]]["silver_load"]

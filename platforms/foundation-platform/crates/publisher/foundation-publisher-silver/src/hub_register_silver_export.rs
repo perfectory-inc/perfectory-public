@@ -58,8 +58,8 @@ use sha2::Digest;
 use uuid::Uuid;
 
 use crate::silver_handoff_io::{
-    open_sink, open_source, optional_env, refuse_existing_outputs, required_env, HandoffSink,
-    InputSource, OutputSink, PendingOutput, SeekableSource, GZIP_LEVEL,
+    bronze_reader, open_sink, open_source, optional_env, refuse_existing_outputs, required_env,
+    HandoffSink, InputSource, OutputSink, PendingOutput, SeekableSource, GZIP_LEVEL,
 };
 pub use layout::Layout;
 
@@ -248,7 +248,7 @@ pub async fn run(env: &str, layout: Layout) -> anyhow::Result<()> {
         !storage.object_exists(&output_name(&manifest)).await?,
         "completed handoff manifest already exists; use it for loading"
     );
-    let source = open_source(&InputSource::R2Object(key), Some(&storage)).await?;
+    let source = open_source(&InputSource::R2Object(key), Some(&bronze_reader()?)).await?;
     if let SeekableSource::R2(reader) = &source {
         ensure!(
             reader.object_bytes() == expected_bytes,

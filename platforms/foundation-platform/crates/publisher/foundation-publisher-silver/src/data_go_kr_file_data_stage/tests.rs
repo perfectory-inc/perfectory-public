@@ -28,6 +28,7 @@ fn stage() -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
 fn entry(slug: &str, entry: serde_json::Value) -> FileEntry {
     FileEntry {
         slug: slug.to_owned(),
+        table: format!("silver.{slug}"),
         entry,
     }
 }
@@ -370,4 +371,15 @@ fn an_edition_id_is_the_bronze_leaf_without_its_extension() {
         path: std::path::PathBuf::new(),
     };
     assert_eq!(planned.snapshot_id(), "port-12345");
+}
+
+#[test]
+fn every_file_loads_the_table_the_contract_names() -> anyhow::Result<()> {
+    // W121e: S renamed the 행정동 tables, and a table named after its slug was refused on AWS.
+    let source = super::FileDataSource::compiled()?;
+    assert_eq!(
+        source.file("adm_dong_code_linkage")?.table(),
+        "silver.administrative_dong_to_legal_dong"
+    );
+    Ok(())
 }
