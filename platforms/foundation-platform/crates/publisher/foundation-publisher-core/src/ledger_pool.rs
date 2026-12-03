@@ -2,7 +2,10 @@
 //! connections its database work uses, not sqlx's default of ten. Every collection lane's command makes its pool
 //! here, so the run queue can count a lane's connections from the contract.
 
+use std::collections::BTreeSet;
 use std::sync::OnceLock;
+
+use anyhow::Context as _;
 
 use serde::Deserialize;
 use sqlx::postgres::{PgPool, PgPoolOptions};
@@ -82,6 +85,43 @@ pub async fn connect_concurrent(url: &str, width: usize) -> anyhow::Result<PgPoo
         .await?)
 }
 
+/// What a lane that took over a host collector waits for before it asks its provider anything (root ADR-0616 A4;
+/// W123g, coordinator 2026-12-03): the host ledger's import of each source it collects or reads (the host exports
+/// them, `bronze_ledger_export`, and every apply imports them, infra/aws/ledger-import.tf). Their rows say which files
+/// Bronze holds; without them the lane would collect again every file the host collected (15,272 listed V-World files,
+/// 2026-12-02). A source is in once the ledger holds its `catalog.source_catalog` row: the import writes it, and no
+/// AWS run writes one before its lane passed this wait.
+///
+/// `None` when every source is in, else what the lane waits for, naming the sources still out (the run's readiness
+/// check shows it). Removed when `bronze_ledger_export` retires: no host export is left to import then.
+///
+/// # Errors
+/// The ledger cannot be read.
+pub async fn awaiting_import(
+    pool: &PgPool,
+    sources: &BTreeSet<String>,
+) -> anyhow::Result<Option<String>> {
+    let held: BTreeSet<String> = sqlx::query_scalar::<_, String>(
+        "SELECT slug FROM catalog.source_catalog WHERE slug = ANY($1)",
+    )
+    .bind(sources.iter().cloned().collect::<Vec<_>>())
+    .fetch_all(pool)
+    .await
+    .context("failed to read the ledger's sources")?
+    .into_iter()
+    .collect();
+    Ok(import_outstanding(sources, &held))
+}
+
+/// The line [`awaiting_import`] gives for `sources` when the ledger holds `held`.
+fn import_outstanding(sources: &BTreeSet<String>, held: &BTreeSet<String>) -> Option<String> {
+    let out = sources
+        .difference(held)
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    (!out.is_empty()).then(|| format!("the host ledger import of {}", out.join(", ")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,5 +141,31 @@ mod tests {
         assert_eq!(concurrent_connections(8)?, pool.concurrent_max);
         assert_eq!(concurrent_connections(64)?, pool.concurrent_max);
         Ok(())
+    }
+
+    #[test]
+    fn a_lane_waits_until_every_source_it_names_is_imported() {
+        let sources = ["xorkr__a", "xorkr__b"]
+            .map(str::to_owned)
+            .into_iter()
+            .collect::<BTreeSet<_>>();
+        let held = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect::<BTreeSet<_>>()
+        };
+        assert_eq!(
+            import_outstanding(&sources, &held(&["xorkr__a"])).as_deref(),
+            Some("the host ledger import of xorkr__b")
+        );
+        assert_eq!(
+            import_outstanding(&sources, &held(&["xorkr__a", "xorkr__b", "xorkr__c"])),
+            None
+        );
+        assert_eq!(
+            import_outstanding(&sources, &held(&[])).as_deref(),
+            Some("the host ledger import of xorkr__a, xorkr__b")
+        );
     }
 }

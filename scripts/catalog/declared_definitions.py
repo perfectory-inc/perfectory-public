@@ -591,7 +591,11 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
     - ledger_sources: per lane with a grant, the Bronze sources it writes (its `bronze/source=<id>/` write
       prefixes) and, for a lane that writes a table, the ones it reads (its read prefixes: its load plans from
       their ledger rows, ADR-0626 §4, whether or not their collector holds a grant), whose host ledger rows move
-      to the AWS ledger with it (root ADR-0616 A1b, A4).
+      to the AWS ledger with it (root ADR-0616 A1b, A4); and per lane that states `state: ledger` (what it has
+      done is the Bronze ledger) and runs on AWS in this release (not paused, its job not run by the host), its
+      write and read prefixes' sources, with or without a grant: it decides what Bronze holds from those rows, so
+      they move in the release that turns its host writer off (the export refuses a source whose host writer still
+      runs; W123g, coordinator 2026-12-03 (c)).
 
     Refuses a job the host runs that touches such a table (`job_specs.runs_on_host`, the host's one answer: enabled
     and of a class its host_scope keeps, root ADR-0625): the catalog's endpoint is private to the platform's VPC, so
@@ -625,12 +629,15 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
             raise DefinitionError(f"{job['id']}: the host runs it and it touches a table of the Lakekeeper catalog, whose "
                                   "endpoint only the AWS lanes reach; it runs there (a lane, its host job enabled false)")
         grants = {privilege: tables for privilege, tables in grants.items() if tables}
-        if not grants or job["id"] not in lanes_of:
+        lane = lanes_of.get(job["id"])
+        ledger_lane = (lane is not None and lane.get("state") == "ledger" and not lane.get("paused")
+                       and job["id"] not in hosted)
+        if lane is None or not (grants or ledger_lane):
             continue
-        lanes[job["id"]] = grants
-        lane = lanes_of[job["id"]]
+        if grants:
+            lanes[job["id"]] = grants
         prefixes = list(lane.get("write_prefixes", []))
-        if "write" in grants:
+        if "write" in grants or ledger_lane:
             prefixes += lane.get("read_prefixes") or []
         ledger[job["id"]] = sorted({prefix.removeprefix("bronze/source=").rstrip("/")
                                     for prefix in prefixes if prefix.startswith("bronze/source=")})

@@ -225,9 +225,12 @@ def producers(job_id, platform=None, job_list=None):
 
 
 def beat(lane):
-    """(cron, timezone) of the lane's beat, from the pointer into its source contract."""
+    """(cron, timezone) of the lane's beat, from the pointer into its source contract: a file of
+    infra/lakehouse/contracts, or `@<path>` of a file under the platform root (the V-World and HUB sweeps' beats live
+    with their daily collection in the endpoint catalog, W123g), as source_secret_fields names a canonical file."""
     name, _, pointer = lane["beat"].partition("#")
-    declared = resolve(json.loads((LAKEHOUSE_CONTRACTS / name).read_text(encoding="utf-8")), pointer)
+    path = PLATFORM_ROOT / name[1:] if name.startswith("@") else LAKEHOUSE_CONTRACTS / name
+    declared = resolve(json.loads(path.read_text(encoding="utf-8")), pointer)
     return declared["cron"], declared["timezone"]
 
 

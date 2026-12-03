@@ -44,11 +44,9 @@
       "pipeline_graph_edges": [
         "ilis-address-source-collection-to-source-ilis-address"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-28T08:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
       "started_once_after_deploy": null,
-      "disabled_reason": null
+      "disabled_reason": "Off: its AWS lane (config/aws-platform.contract.json collect.lanes, same id, handover handoff) runs while this job is off, from the release that turns the host sweep off (W123g, coordinator 2026-12-03): it reads the newest industrial-complex profile, a source_sweep dataset, through the AWS ledger. It waits until that ledger holds the host's rows of its list, its notices and the profile (root ADR-0616 A4). The entry stays off: a handoff lane runs only while its host job is off."
     },
     {
       "id": "silver_industrial_complexes",
@@ -97,11 +95,9 @@
         "source-ilis-address-to-silver-industrial-complexes",
         "source-vworld-dataset-to-silver-industrial-complexes"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-28T08:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
       "started_once_after_deploy": null,
-      "disabled_reason": null
+      "disabled_reason": "Off until A4 (W123g, coordinator 2026-12-03 D3; root ADR-0616 §7, the accepted gap): every job that writes its inputs (source_sweep, industrial_complex_address_source_collect) moved to AWS in this release, so it would never be started by them; turning it off turns off its expected-outcome alerts with it. A4 moves it to AWS, where its inputs' lanes start it; nothing turns it on here."
     }
   ],
   "assets": [

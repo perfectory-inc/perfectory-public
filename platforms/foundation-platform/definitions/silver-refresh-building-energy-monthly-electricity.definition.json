@@ -59,8 +59,8 @@
       "enabled_since": "2026-11-04T00:00:00Z",
       "dagster_stage": "dagster",
       "expected_outcome": {
-        "changes_within_hours": 1104,
-        "basis": "building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 6 times, longest gap 20.6 h."
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 1104 h (building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 6 times, longest gap 20.6 h.)"
       }
     }
   ],

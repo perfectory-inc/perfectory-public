@@ -6,6 +6,13 @@
     "timezone": "UTC",
     "reason": "Once a day like every collector (owner decision 2026-11-26, root ADR-0623 §1) since its AWS lane took it over (W109f): the list is one request and the run asks the notices it does not hold as settled; on the host it ran every hour at :20. 17:50 UTC is after the sale notice lanes of the same provider (17:35, 17:45), one site asked at a time."
   },
+  "address_source": {
+    "beat": {
+      "cron": "0 18 * * *",
+      "timezone": "UTC",
+      "reason": "The ILIS address source's AWS lane (industrial_complex_address_source_collect, W123g; root ADR-0033): once a day like every collector (root ADR-0623 §1), after the same site's notice lanes (17:35 sale notices, 17:50 complex notices), one site asked at a time. A run is two bulk requests and a few details, under a minute (its job's first_run estimate)."
+    }
+  },
   "notice_list": {
     "$comment": "고시 목록 전체를 한 번에(실측 2026-11-09: 18,793 건, 13.5 MB, 요청 하나). 무엇을 상세로 읽을지 고르는 데만 쓴다: 목록 행의 값은 모두 상세 응답에 다시 있고, 목록 자체의 Bronze 는 주소 해석 수집기(collect-industrial-complex-address-source)의 것이다.",
     "operation": "danrefList",

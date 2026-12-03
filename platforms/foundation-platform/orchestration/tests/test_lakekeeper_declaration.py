@@ -77,6 +77,25 @@ class TheDeclaration(unittest.TestCase):
         made = declared.lakekeeper_declaration(documents(), aws)
         self.assertEqual(made["ledger_sources"], {"x_collect": ["xorkr__x_detail"], "x_silver": ["xorkr__x_main"]})
 
+    def test_a_ledger_lane_moves_its_sources_in_the_release_that_turns_its_host_writer_off(self):
+        # W123g (c): a lane that decides what Bronze holds from the ledger (state: ledger) moves its sources' rows with
+        # or without a grant, once it runs on AWS: never while its host job still writes them (the export would
+        # refuse), never while its lane is paused.
+        docs = documents()
+        docs[declared.JOBS]["jobs"].append({"id": "y_collect", "dagster_group": "collect", "enabled": False,
+                                            "pipeline_graph_edges": []})
+        aws = copy.deepcopy(AWS)
+        aws["collect"]["lanes"]["y_collect"] = {"state": "ledger", "write_prefixes": ["bronze/source=yorkr__y/"],
+                                               "read_prefixes": ["bronze/source=xorkr__x_profile/"]}
+        made = declared.lakekeeper_declaration(docs, aws)
+        self.assertEqual(made["ledger_sources"]["y_collect"], ["xorkr__x_profile", "yorkr__y"])
+        self.assertNotIn("y_collect", made["lanes"])
+        docs[declared.JOBS]["jobs"][-1]["enabled"] = True
+        self.assertNotIn("y_collect", declared.lakekeeper_declaration(docs, aws)["ledger_sources"])
+        docs[declared.JOBS]["jobs"][-1]["enabled"] = False
+        aws["collect"]["lanes"]["y_collect"]["paused"] = True
+        self.assertNotIn("y_collect", declared.lakekeeper_declaration(docs, aws)["ledger_sources"])
+
     def test_a_host_job_that_touches_a_switched_table_is_refused(self):
         for enabled in ({"collector_enabled": True}, {"load_enabled": True}):
             with self.assertRaises(declared.DefinitionError, msg=str(enabled)):
