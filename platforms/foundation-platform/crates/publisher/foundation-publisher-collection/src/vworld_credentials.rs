@@ -197,11 +197,16 @@ impl clap::Args for VWorldLoginSettings {
         login_names()
             .into_iter()
             .fold(command, |command, (name, alias)| {
-                let long = name
-                    .strip_prefix("FOUNDATION_PLATFORM_")
-                    .unwrap_or(&name)
-                    .to_ascii_lowercase()
-                    .replace('_', "-");
+                // The canonical name without its prefix, an alias whole behind `alias-`: `VWORLD_USERNAME` must not take
+                // the canonical `--vworld-username`.
+                let long = if alias {
+                    format!("alias-{}", name.to_ascii_lowercase().replace('_', "-"))
+                } else {
+                    name.strip_prefix("FOUNDATION_PLATFORM_")
+                        .unwrap_or(&name)
+                        .to_ascii_lowercase()
+                        .replace('_', "-")
+                };
                 command.arg(
                     clap::Arg::new(name.clone())
                         .long(long)
