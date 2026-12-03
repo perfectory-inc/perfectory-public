@@ -148,7 +148,8 @@ async fn the_table_definition_is_recorded_with_no_row() -> anyhow::Result<()> {
         "both recorded, the zip's one link appended"
     );
     let commits = tables.commits(TABLE).await?;
-    let keys = format!("{reference},{}", objects[0].object_key);
+    // The commit records its objects in key order.
+    let keys = format!("{},{reference}", objects[0].object_key);
     assert_eq!(recorded(&commits[0]), (Some(keys.as_str()), Some("1")));
     Ok(())
 }
