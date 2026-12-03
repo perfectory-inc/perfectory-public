@@ -45,25 +45,27 @@ async fn files_in_flight_count_against_the_free_space() -> TestResult {
 }
 
 /// The spooled body reads back the bytes that were hashed, and the file goes when the body does.
+/// The spooled file goes up from its path (an upload the client can retry, W123i), stamped with the
+/// checksum it was named by, and the upload keeps the file until it is done with it.
 #[tokio::test]
-async fn the_spooled_body_reads_back_and_removes_its_file() -> TestResult {
+async fn the_spooled_file_is_a_hashed_upload_that_holds_its_file() -> TestResult {
     let temp = tempfile::tempdir()?;
     let spool = SpoolDir::with_free_bytes(&temp.path().join("spool"), |_| Ok(u64::MAX))?;
     let spooled = std::sync::Arc::new(
         spool_payload(&spool, body(b"PK\x03\x04data"), "application/zip", 8, "f-1").await?,
     );
-    let path = spooled.path().to_owned();
-    assert!(path.is_file());
-    let read = std::sync::Arc::clone(&spooled)
-        .body_stream()
-        .map(|chunk| chunk.map(|bytes| bytes.to_vec()))
-        .collect::<Vec<_>>()
-        .await
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?
-        .concat();
-    assert_eq!(read, b"PK\x03\x04data");
+    let upload = spooled.hashed_file();
+    assert_eq!(upload.path, spooled.path());
+    assert_eq!(std::fs::read(&upload.path)?, b"PK\x03\x04data");
+    assert_eq!(upload.size_bytes, 8);
+    assert_eq!(upload.checksum_sha256, spooled.checksum_sha256);
     drop(spooled);
+    assert!(
+        upload.path.is_file(),
+        "the spool file left before its upload was done"
+    );
+    let path = upload.path.clone();
+    drop(upload);
     assert!(!path.exists(), "the spool file outlived its last owner");
     Ok(())
 }
@@ -88,23 +90,5 @@ async fn a_refused_body_leaves_no_file() -> TestResult {
     .await
     .is_err());
     assert_eq!(std::fs::read_dir(spool.path())?.count(), 0);
-    Ok(())
-}
-
-/// 2026-10-10: the daily sweep aborted on its first spooled file because the upload asked the body
-/// once more after it had ended and `unfold` panics then. The body keeps answering `None`.
-#[tokio::test]
-async fn an_ended_body_can_be_asked_again() -> TestResult {
-    let temp = tempfile::tempdir()?;
-    let spool = SpoolDir::with_free_bytes(&temp.path().join("spool"), |_| Ok(u64::MAX / 2))?;
-    let file = spool_payload(&spool, body(b"PKdddd"), "application/zip", 8, "f-4").await?;
-    let mut body = std::sync::Arc::new(file).body_stream();
-    let mut read = Vec::new();
-    while let Some(chunk) = body.next().await {
-        read.extend_from_slice(&chunk?);
-    }
-    assert_eq!(read, b"PKdddd");
-    assert!(body.next().await.is_none(), "asked again after the end");
-    assert!(body.next().await.is_none(), "and again");
     Ok(())
 }

@@ -12,7 +12,7 @@
 //! A file that does not fit is refused before its body is read.
 
 use std::{
-    io,
+    any::Any,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -23,18 +23,15 @@ use std::{
 use anyhow::{bail, Context};
 use bytes::Bytes;
 use collection_domain::CollectionError;
-use futures_util::{
-    stream::{self, BoxStream},
-    StreamExt as _,
-};
+use futures_util::{stream::BoxStream, StreamExt as _};
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::io::AsyncWriteExt as _;
+
+use crate::bulk_streaming_bronze::HashedLocalFile;
 
 /// Free space the spool leaves on its filesystem beyond every reservation.
 pub const SPOOL_MIN_FREE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// Read size when the spooled file is streamed to storage.
-const SPOOL_READ_CHUNK_BYTES: usize = 1024 * 1024;
-
 type FreeBytes = fn(&Path) -> anyhow::Result<u64>;
 
 /// A directory the content-addressed path spools provider bodies into, with the bytes reserved by
@@ -108,63 +105,21 @@ pub struct SpoolFile {
     pub size_bytes: u64,
 }
 
-/// Where an upload body stands in its spooled file. The open handle is dropped before the last
-/// owner of the [`SpoolFile`], so the file is closed before it is removed (Windows refuses otherwise).
-enum ReadState {
-    Unopened(Arc<SpoolFile>),
-    Open {
-        handle: tokio::fs::File,
-        spool: Arc<SpoolFile>,
-    },
-}
-
 impl SpoolFile {
     pub fn path(&self) -> &Path {
         &self.file
     }
 
-    /// The spooled bytes as an upload body, read from disk in bounded chunks. The body owns the
-    /// file: it is removed when the body and every other owner are gone, whether or not the body
-    /// was read.
-    pub fn body_stream(self: Arc<Self>) -> BoxStream<'static, Result<Bytes, CollectionError>> {
-        stream::unfold(Some(ReadState::Unopened(self)), |state| async move {
-            let (mut handle, spool) = match state? {
-                ReadState::Unopened(spool) => match tokio::fs::File::open(spool.path()).await {
-                    Ok(handle) => (handle, spool),
-                    Err(error) => return Some((Err(spool_read_error(&error)), None)),
-                },
-                ReadState::Open { handle, spool } => (handle, spool),
-            };
-            let mut buffer = vec![0_u8; SPOOL_READ_CHUNK_BYTES];
-            let read = handle.read(&mut buffer).await;
-            match read {
-                Ok(read) if read > 0 => {
-                    buffer.truncate(read);
-                    Some((
-                        Ok(Bytes::from(buffer)),
-                        Some(ReadState::Open { handle, spool }),
-                    ))
-                }
-                ended => {
-                    // Close before the last owner removes the file.
-                    drop(handle);
-                    drop(spool);
-                    ended
-                        .err()
-                        .map(|error| (Err(spool_read_error(&error)), None))
-                }
-            }
-        })
-        // An upload reads until the body ends and may ask once more: `unfold` panics when polled
-        // after it ended (2026-10-10 the daily sweep aborted on its first spooled file), a fused
-        // stream keeps answering `None`.
-        .fuse()
-        .boxed()
+    /// The spooled file as a Bronze upload the client can retry (`HashedLocalFile`). The upload
+    /// owns the file with every other owner: it is removed when the write and they are all gone.
+    pub fn hashed_file(self: &Arc<Self>) -> HashedLocalFile {
+        HashedLocalFile {
+            path: self.path().to_owned(),
+            checksum_sha256: self.checksum_sha256.clone(),
+            size_bytes: self.size_bytes,
+            owner: Some(Arc::clone(self) as Arc<dyn Any + Send + Sync>),
+        }
     }
-}
-
-fn spool_read_error(error: &io::Error) -> CollectionError {
-    CollectionError::Infrastructure(format!("failed to read spooled provider file: {error}"))
 }
 
 /// Writes a provider body to the spool while hashing it.

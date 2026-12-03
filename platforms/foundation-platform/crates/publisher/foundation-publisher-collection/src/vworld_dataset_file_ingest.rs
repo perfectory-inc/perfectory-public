@@ -1062,10 +1062,10 @@ where
         .await
         .with_context(|| format!("failed to read back {}", object_key.as_str()))?;
     let writer = match held {
-        None => BronzeStreamingObjectStorageWriter::new(
+        None => BronzeStreamingObjectStorageWriter::hashed_file(
             storage,
             content_type,
-            Arc::clone(&spooled).body_stream(),
+            spooled.hashed_file(),
         ),
         Some(held)
             if held.checksum_sha256 == spooled.checksum_sha256
