@@ -84,27 +84,27 @@ struct LakehouseAddress {
 /// The writer key pair (reads and writes the lakehouse bucket).
 #[derive(clap::Args, Clone)]
 pub struct LakehouseWriterKeys {
-    #[arg(long = "lakehouse-writer-access-key-id", env = WRITER_KEY, value_parser = non_blank, hide_env_values = true)]
-    writer_access_key_id: String,
-    #[arg(long = "lakehouse-writer-secret-access-key", env = WRITER_SECRET, value_parser = non_blank, hide_env_values = true)]
-    writer_secret_access_key: String,
-    #[arg(long = "lakehouse-writer-session-token", env = WRITER_SESSION, value_parser = non_blank, hide_env_values = true)]
-    writer_session_token: Option<String>,
-    #[arg(long = "lakehouse-writer-credential-process", env = WRITER_PROCESS, value_parser = non_blank)]
-    writer_credential_process: Option<String>,
+    #[arg(id = "writer_access_key_id", long = "lakehouse-writer-access-key-id", env = WRITER_KEY, value_parser = non_blank, hide_env_values = true)]
+    access_key_id: String,
+    #[arg(id = "writer_secret_access_key", long = "lakehouse-writer-secret-access-key", env = WRITER_SECRET, value_parser = non_blank, hide_env_values = true)]
+    secret_access_key: String,
+    #[arg(id = "writer_session_token", long = "lakehouse-writer-session-token", env = WRITER_SESSION, value_parser = non_blank, hide_env_values = true)]
+    session_token: Option<String>,
+    #[arg(id = "writer_credential_process", long = "lakehouse-writer-credential-process", env = WRITER_PROCESS, value_parser = non_blank)]
+    credential_process: Option<String>,
 }
 
 /// The read-only key pair (root ADR-0152).
 #[derive(clap::Args, Clone)]
 pub struct LakehouseReaderKeys {
-    #[arg(long = "lakehouse-reader-access-key-id", env = READER_KEY, value_parser = non_blank, hide_env_values = true)]
-    reader_access_key_id: String,
-    #[arg(long = "lakehouse-reader-secret-access-key", env = READER_SECRET, value_parser = non_blank, hide_env_values = true)]
-    reader_secret_access_key: String,
-    #[arg(long = "lakehouse-reader-session-token", env = READER_SESSION, value_parser = non_blank, hide_env_values = true)]
-    reader_session_token: Option<String>,
-    #[arg(long = "lakehouse-reader-credential-process", env = READER_PROCESS, value_parser = non_blank)]
-    reader_credential_process: Option<String>,
+    #[arg(id = "reader_access_key_id", long = "lakehouse-reader-access-key-id", env = READER_KEY, value_parser = non_blank, hide_env_values = true)]
+    access_key_id: String,
+    #[arg(id = "reader_secret_access_key", long = "lakehouse-reader-secret-access-key", env = READER_SECRET, value_parser = non_blank, hide_env_values = true)]
+    secret_access_key: String,
+    #[arg(id = "reader_session_token", long = "lakehouse-reader-session-token", env = READER_SESSION, value_parser = non_blank, hide_env_values = true)]
+    session_token: Option<String>,
+    #[arg(id = "reader_credential_process", long = "lakehouse-reader-credential-process", env = READER_PROCESS, value_parser = non_blank)]
+    credential_process: Option<String>,
 }
 
 /// What reading and writing the lakehouse bucket needs: the bucket and the writer key pair.
@@ -180,10 +180,10 @@ impl R2ObjectStorageConfig {
         let keys = &settings.keys;
         lakehouse(
             &settings.bucket,
-            [&keys.writer_access_key_id, &keys.writer_secret_access_key],
+            [&keys.access_key_id, &keys.secret_access_key],
             [
-                keys.writer_session_token.as_deref(),
-                keys.writer_credential_process.as_deref(),
+                keys.session_token.as_deref(),
+                keys.credential_process.as_deref(),
             ],
         )
     }
@@ -196,10 +196,10 @@ impl R2ObjectStorageConfig {
         let keys = &settings.keys;
         lakehouse(
             &settings.bucket,
-            [&keys.reader_access_key_id, &keys.reader_secret_access_key],
+            [&keys.access_key_id, &keys.secret_access_key],
             [
-                keys.reader_session_token.as_deref(),
-                keys.reader_credential_process.as_deref(),
+                keys.session_token.as_deref(),
+                keys.credential_process.as_deref(),
             ],
         )
     }
