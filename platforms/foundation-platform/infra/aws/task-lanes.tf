@@ -174,6 +174,15 @@ data "aws_iam_policy_document" "task_lane_run" {
     actions   = ["logs:GetLogEvents", "logs:FilterLogEvents"]
     resources = ["${aws_cloudwatch_log_group.dagster.arn}:log-stream:task-${each.key}/*"]
   }
+  # Pipes' CloudWatch reader first asks whether its task's stream exists (dagster-aws 0.29.27
+  # pipes/message_readers.py PipesCloudWatchLogReader.target_is_readable: DescribeLogStreams with the stream as
+  # prefix), an action on the log group, which names streams and reads none (W123m: without it the RAON files run
+  # 2026-12-03 e4063e28 lost its task's messages, AccessDeniedException).
+  statement {
+    sid       = "FindItsTasksLog"
+    actions   = ["logs:DescribeLogStreams"]
+    resources = [aws_cloudwatch_log_group.dagster.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "task_lane_run" {

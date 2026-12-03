@@ -124,6 +124,32 @@ class TheTaskRunsAsItsOwnLeastRole(unittest.TestCase):
         self.assertIn("aws_iam_role.task_lane", aws_stack.references(deny["condition"]))
 
 
+class PipesFindsItsTasksLog(unittest.TestCase):
+    """W123m: a role that reads its ECS task's messages through Pipes (dagster_aws.pipes.PipesECSClient's CloudWatch
+    reader: the task lanes, task_lane.py, and the maintenance Spark task, maintenance.py) first asks whether the
+    task's stream exists, DescribeLogStreams on the log group (dagster-aws 0.29.27 pipes/message_readers.py
+    PipesCloudWatchLogReader.target_is_readable). The RAON files run e4063e28 (2026-12-03) had only GetLogEvents on
+    its stream, lost every message to AccessDeniedException and could not report its task."""
+
+    @staticmethod
+    def reading(statement):
+        resources = statement.get("resources", [])
+        resources = resources if isinstance(resources, list) else [resources]
+        return "logs:GetLogEvents" in statement.get("actions", []) and any(resource.endswith("/*}") or resource.endswith("/*")
+                                                                     for resource in resources)
+
+    def test_every_pipes_log_reader_can_find_its_stream(self) -> None:
+        documents = aws_stack.stack()["data"]["aws_iam_policy_document"]
+        readers = {name for name, body in documents.items()
+                   if any(self.reading(statement) for statement in body.get("statement", []))}
+        self.assertEqual(readers, {"task_lane_run", "maintenance"})
+        for name in readers:
+            finds = [statement for statement in documents[name]["statement"]
+                     if statement.get("actions") == ["logs:DescribeLogStreams"]]
+            self.assertEqual([statement["resources"] for statement in finds],
+                             [["${aws_cloudwatch_log_group.dagster.arn}"]], name)
+
+
 class TheTaskRunnersPythonIsTheLocations(unittest.TestCase):
     def test_every_shared_pin_is_the_aws_lock_s(self):
         lane = pins(DAGSTER / "requirements-raon-lane.txt")
