@@ -10,7 +10,8 @@
 //!   (`files_bronze_lacks`): its outcome's summary lists their releases, which the step adds as partitions, and the
 //!   RAON selection archives Bronze lacks (`task_files`, `vworld_raon_archives_collect::plan_archives`), which the
 //!   step adds with the prefix of the lane's x86 task. Its summary also has, per source, what Bronze lacks of every
-//!   listed file whatever the limits (`unfetched`: files, bytes, the oldest provider date, `unfetched_by_source`),
+//!   listed file whatever the limits (`unfetched`: files, bytes, the oldest provider date and each file,
+//!   `unfetched_by_source`),
 //!   which the lane's Dagster check holds to the contract's bound (root ADR-0514 §3, the host's "listed but not in
 //!   Bronze" page). Until the ledger holds the host's rows of the listed sources it
 //!   collects it says it waits for their import (`ledger_pool::awaiting_import`): it listed, and it neither reads the
@@ -221,7 +222,7 @@ pub async fn run() -> anyhow::Result<()> {
         .iter()
         .map(|file| file.release.as_str())
         .collect::<Vec<_>>();
-    let unfetched = unfetched_by_source(lacked.lacking.iter().chain(&archives.lacking));
+    let unfetched = unfetched_by_source(&lacked.lacking, &archives.lacking);
     let unfetched_files = lacked.lacking.len() + archives.lacking.len();
     println!(
         "{SUMMARY} {}",

@@ -8,7 +8,8 @@
 //! on the number alone). A new upload under a held number is a new partition.
 //!
 //! The plan also says what Bronze lacks of everything listed, before any limit ([`unfetched_by_source`]): the host's
-//! "listed but not in Bronze" measure (root ADR-0514 §3), which the lane's Dagster check holds to its bound.
+//! "listed but not in Bronze" measure (root ADR-0514 §3), which the lane's Dagster check holds to its bound. It names
+//! each file too, so the check leaves out the ones a run is fetching (W123m): only the lane knows its partitions.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -69,26 +70,50 @@ pub struct Unfetched {
     /// The oldest provider update among them; `None` when one has no date, which counts as the oldest (an unknown
     /// age is never taken for a new one, root ADR-0514 §3).
     pub oldest_listed: Option<NaiveDate>,
+    /// Each of them, by its partition: the lane's check counts only those no run is fetching (W123m; a plan run
+    /// failed every day on the RAON backlog an attended run was collecting).
+    pub lacking: Vec<UnfetchedFile>,
 }
 
-/// Per source, what Bronze lacks of `lacking` (only the sources that lack something).
+/// One listed file Bronze lacks, as the lane's check reads it.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
+pub struct UnfetchedFile {
+    /// Its release key ([`release_key`]), the partition's key (with the files' task's prefix when `task`).
+    pub release: String,
+    /// The provider's update date of it; `None` where the listing gives none.
+    pub listed: Option<NaiveDate>,
+    /// Its listed bytes.
+    pub bytes: u64,
+    /// A RAON selection archive, which the lane's files' task takes.
+    pub task: bool,
+}
+
+/// Per source, what Bronze lacks of `lacking` and of the RAON archives `task_lacking` (only the sources that lack
+/// something).
 #[must_use]
 pub fn unfetched_by_source<'a>(
     lacking: impl IntoIterator<Item = &'a LackedFile>,
+    task_lacking: impl IntoIterator<Item = &'a LackedFile>,
 ) -> BTreeMap<String, Unfetched> {
     let mut sources: BTreeMap<String, Unfetched> = BTreeMap::new();
-    for file in lacking {
+    let files = lacking.into_iter().map(|file| (file, false));
+    for (file, task) in files.chain(task_lacking.into_iter().map(|file| (file, true))) {
         let source = sources
             .entry(file.source_slug.clone())
             .or_insert_with(|| Unfetched {
-                files: 0,
-                bytes: 0,
                 oldest_listed: file.listed,
+                ..Unfetched::default()
             });
         source.files += 1;
         source.bytes = source.bytes.saturating_add(file.size_bytes);
         // `None` orders first, so an undated file is the oldest.
         source.oldest_listed = source.oldest_listed.min(file.listed);
+        source.lacking.push(UnfetchedFile {
+            release: file.release.clone(),
+            listed: file.listed,
+            bytes: file.size_bytes,
+            task,
+        });
     }
     sources
 }
@@ -255,26 +280,48 @@ mod tests {
     /// incident 2026-10-09..11-11: 49 listed archives never reached Bronze and nothing rang).
     #[test]
     fn what_bronze_lacks_is_counted_per_source_with_its_oldest_date() {
-        let lacked = |source: &str, size_bytes: u64, listed: Option<NaiveDate>| LackedFile {
-            release: "20991231DS99999-9999-undated".to_owned(),
-            source_slug: source.to_owned(),
-            size_bytes,
-            listed,
-        };
+        let lacked =
+            |source: &str, file_no: &str, size_bytes: u64, listed: Option<NaiveDate>| LackedFile {
+                release: format!("20991231DS99999-{file_no}-undated"),
+                source_slug: source.to_owned(),
+                size_bytes,
+                listed,
+            };
         let lacking = [
-            lacked("vworldkr__aaa", 10, NaiveDate::from_ymd_opt(2099, 5, 13)),
-            lacked("vworldkr__aaa", 20, NaiveDate::from_ymd_opt(2099, 3, 1)),
-            lacked("vworldkr__bbb", 5, NaiveDate::from_ymd_opt(2099, 1, 2)),
-            lacked("vworldkr__bbb", 7, None),
+            lacked(
+                "vworldkr__aaa",
+                "9991",
+                10,
+                NaiveDate::from_ymd_opt(2099, 5, 13),
+            ),
+            lacked(
+                "vworldkr__aaa",
+                "9992",
+                20,
+                NaiveDate::from_ymd_opt(2099, 3, 1),
+            ),
+            lacked(
+                "vworldkr__bbb",
+                "9993",
+                5,
+                NaiveDate::from_ymd_opt(2099, 1, 2),
+            ),
         ];
-        let unfetched = unfetched_by_source(&lacking);
+        let archives = [lacked("vworldkr__bbb", "9994", 7, None)];
+        let unfetched = unfetched_by_source(&lacking, &archives);
+        let file = |no: &str, listed: Option<&str>, bytes: u64, task: bool| {
+            json!({"release": format!("20991231DS99999-{no}-undated"), "listed": listed, "bytes": bytes,
+                   "task": task})
+        };
         assert_eq!(
             serde_json::to_value(&unfetched).ok(),
             Some(json!({
-                "vworldkr__aaa": {"files": 2, "bytes": 30, "oldest_listed": "2099-03-01"},
-                "vworldkr__bbb": {"files": 2, "bytes": 12, "oldest_listed": null},
+                "vworldkr__aaa": {"files": 2, "bytes": 30, "oldest_listed": "2099-03-01", "lacking": [
+                    file("9991", Some("2099-05-13"), 10, false), file("9992", Some("2099-03-01"), 20, false)]},
+                "vworldkr__bbb": {"files": 2, "bytes": 12, "oldest_listed": null, "lacking": [
+                    file("9993", Some("2099-01-02"), 5, false), file("9994", None, 7, true)]},
             }))
         );
-        assert!(unfetched_by_source(&Vec::<LackedFile>::new()).is_empty());
+        assert!(unfetched_by_source(&Vec::<LackedFile>::new(), &[]).is_empty());
     }
 }
