@@ -1121,7 +1121,7 @@ fn a_parked_api_waits_for_the_next_kst_midnight_or_the_next_run_and_only_a_run_o
     assert_eq!(
         super::run_warning(&day, &run, now, &[]).as_deref(),
         Some(
-            "provider quota spent, parked until 2026-12-03T15:00:00+00:00: item_detail; HTTP 429 through              the backoff, stopped for this run and asked again next run: item_list"
+            "provider quota spent, parked until 2026-12-03T15:00:00+00:00: item_detail; HTTP 429 through the backoff, stopped for this run and asked again next run: item_list"
         )
     );
     assert_eq!(super::run_warning(&none, &none, now, &[]), None);

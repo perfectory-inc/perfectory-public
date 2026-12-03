@@ -162,9 +162,10 @@ pub struct AnswerRecord {
     pub quota: Option<QuotaFields>,
 }
 
-/// What one operation sharing a rate came to (root ADR-0629, addendum 2026-12-04): a service key's
-/// one rate names no API, so each operation's HTTP 429s, their times and the rate-limit fields that
-/// led to the first are kept by operation.
+/// What one operation sharing a rate came to (root ADR-0629, addendum 2026-12-04).
+///
+/// A service key's one rate names no API, so each operation's HTTP 429s, their times and the
+/// rate-limit fields that led to the first are kept by operation.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct OperationEvidence {
     /// Answers of any status.
