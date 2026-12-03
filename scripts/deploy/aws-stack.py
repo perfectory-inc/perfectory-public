@@ -23,8 +23,8 @@ end. In GitHub Actions each value read back is masked before anything else runs.
 
 `--no-lock` (a pull request's plan): the plan role reads the state and writes nothing, not even the lock.
 `--require-no-changes`: exit 3 when the plan is not empty (CI's check of the stack only SSO applies).
-`--github-output`: write `changes=true|false` to GITHUB_OUTPUT (the Lakekeeper canary runs only before a prod change,
-root ADR-0633).
+`--github-output`: write `changes=true|false` and `changed=<JSON list of the addresses that change>` to GITHUB_OUTPUT
+(the Lakekeeper canary runs only before a prod apply that changes terraform_data.canary_inputs, root ADR-0633).
 A stack the contract names `retired` (root ADR-0633): its apply runs the stack's drop task when it has one, takes the
 resources it `keep`s out of its state (another stack adopts them), plans the destroy of the rest and applies it; once
 its state is empty there is nothing to do. Its plan is the destroy's plan.
@@ -438,6 +438,7 @@ def run(arguments: argparse.Namespace) -> int:
         if arguments.github_output:
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
                 handle.write(f"changes={'true' if planned == 2 else 'false'}\n")
+                handle.write(f"changed={json.dumps([change['address'] for change in found])}\n")
         if arguments.command == "plan":
             if arguments.require_no_changes and planned == 2:
                 if stack["applied_by"] == "ci":
@@ -758,7 +759,7 @@ def main(argv: list[str] | None = None) -> int:
         each.add_argument("--summary", help="append the plan's names to this Markdown file")
         each.add_argument("--no-lock", action="store_true", help="plan without taking the state's lock (read-only)")
         each.add_argument("--require-no-changes", action="store_true", help="exit 3 when the plan is not empty")
-        each.add_argument("--github-output", action="store_true", help="write changes=true|false to GITHUB_OUTPUT")
+        each.add_argument("--github-output", action="store_true", help="write changes=true|false and changed=<addresses> to GITHUB_OUTPUT")
     latest = sub.add_parser("newest")
     latest.add_argument("--ref", default="origin/main")
     chosen = sub.add_parser("target")

@@ -8,7 +8,7 @@ name: aws-apply
 # under this workflow; the commit that changed this file has its own release, tools/ci/change-scope.json). Each job
 # checks out that commit, so code and images are one commit, assumes the apply role (it trusts only this repository's environment aws-platform-prod, which only
 # main may enter), plans its stack and applies a plan that is not empty: the Lakekeeper canary (root ADR-0633: a job, not
-# a stack; it runs only when prod's plan is not empty), then Lakekeeper prod (a manual snapshot of its database first),
+# a stack; it runs only when prod's plan changes its inputs, terraform_data.canary_inputs), then Lakekeeper prod (a manual snapshot of its database first),
 # then platform (the catalog before the lanes that use it, W109g). Lakekeeper dev is retired: its job destroys it (the
 # contract's ci.stacks.lakekeeper-dev.retired) and then has nothing to do. The CI identity's own stack only SSO applies;
 # its job fails while that stack has changes. One job per stack and one concurrency group per stack. A failed job tells the platform's alarm
@@ -135,11 +135,13 @@ jobs:
         run: python3 scripts/deploy/aws-stack.py notify lakekeeper-dev --commit "$COMMIT" --run "$RUN_URL"
 
   lakekeeper-canary:
-    # Root ADR-0633: the upgrade canary, before every Lakekeeper prod apply whose plan is not empty. The pinned catalog,
+    # Root ADR-0633: the upgrade canary, before a Lakekeeper prod apply whose plan changes terraform_data.canary_inputs
+    # (infra/aws-lakekeeper canary-inputs.tf: the pins, prod's config, the reconciler and the canary itself; the release's
+    # image alone changes prod's plan on every release, and the canary then ran 12.5 min on every apply). The pinned catalog,
     # OpenFGA and PostgreSQL with a mock OIDC issuer run as containers of this job, the release's reconciler makes the
     # warehouse under this run's own prefix of the dev bucket, and canary.sh runs the contract's steps
     # (config/lakekeeper-canary.contract.json); the job removes all of it, the prefix included. The R2 credential is
-    # the canary role's one secret (infra/aws-ci canary.tf), read after the plan says prod changes and masked first.
+    # the canary role's one secret (infra/aws-ci canary.tf), read after the plan says the inputs change and masked first.
     # The arm runner, because the release's code-location image is arm64.
     needs: [target]
     if: ${{ needs.target.outputs.commit != '' }}
@@ -177,7 +179,7 @@ jobs:
           COMMIT: ${{ needs.target.outputs.commit }}
         run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py plan lakekeeper-prod --commit "$COMMIT" --no-lock --github-output
       - name: Assume the canary role
-        if: ${{ steps.prod.outputs.changes == 'true' }}
+        if: ${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-lakekeeper-canary
@@ -185,7 +187,7 @@ jobs:
           role-session-name: aws-apply-lakekeeper-canary-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Run the canary
-        if: ${{ steps.prod.outputs.changes == 'true' }}
+        if: ${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.target.outputs.commit }}
@@ -256,7 +258,7 @@ jobs:
           LAKEKEEPER_CANARY_R2_CREDENTIAL="$credential" python3 scripts/ci/lakekeeper-canary.py purge-retired
 
   lakekeeper-prod:
-    # After the canary (root ADR-0633), which passes at once when prod's plan is empty.
+    # After the canary (root ADR-0633), which passes at once when prod's plan leaves its inputs as they are.
     needs: [target, lakekeeper-canary]
     name: Apply lakekeeper-prod
     runs-on: ubuntu-24.04

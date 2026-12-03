@@ -1,5 +1,5 @@
 {
-  "$comment": "The Lakekeeper upgrade canary (root ADR-0633, owner 2026-12-02), which replaces the always-on dev rig (config/lakekeeper-dev.contract.json, retired): a GitHub Actions job of main's environment (aws-apply.yml lakekeeper-canary) runs, before every Lakekeeper prod apply whose plan is not empty, the pinned catalog, OpenFGA and PostgreSQL with a mock OIDC issuer as containers on the runner, our reconciler from the release's code-location image and the dev probes (infra/aws-lakekeeper/probes), against a warehouse under a prefix of the dev bucket of its own run; everything is made and removed by the job (scripts/ci/lakekeeper-canary.py). Nothing of it stands between runs and nothing of it costs between runs.",
+  "$comment": "The Lakekeeper upgrade canary (root ADR-0633, owner 2026-12-02), which replaces the always-on dev rig (config/lakekeeper-dev.contract.json, retired): a GitHub Actions job of main's environment (aws-apply.yml lakekeeper-canary) runs, before a Lakekeeper prod apply whose canary inputs changed (upgrade_canary.inputs), the pinned catalog, OpenFGA and PostgreSQL with a mock OIDC issuer as containers on the runner, our reconciler from the release's code-location image and the dev probes (infra/aws-lakekeeper/probes), against a warehouse under a prefix of the dev bucket of its own run; everything is made and removed by the job (scripts/ci/lakekeeper-canary.py). Nothing of it stands between runs and nothing of it costs between runs.",
   "schema_version": "foundation-platform.lakekeeper_canary.v1",
   "images": {
     "postgres": "postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
@@ -70,6 +70,16 @@
       {"test": "T36", "run": ["lane-a", "lake-escape"], "known_failure": "a commit pointing at another table's files is accepted until the first release that holds lakekeeper#2217 (closed 2026-11-26, after v0.15.1). A pass here means that release is in: pin it in tools/technology-versions.contract.json and drop this entry (decision 3, root ADR-0624)."},
       {"test": "T22", "run": ["logscan", "60"]}
     ],
-    "reason": "The dev rig's canary, unchanged (canary.sh): each step is one probe run as one principal; rust is the release's publisher (check-lakehouse-catalog-writes), logscan scans the run's container logs for any credential the run made (probes/log-scan.sh). A known_failure is expected to fail and is strict: when it passes, the canary fails too, so the pin, the decision and this list move together."
+    "reason": "The dev rig's canary, unchanged (canary.sh): each step is one probe run as one principal; rust is the release's publisher (check-lakehouse-catalog-writes), logscan scans the run's container logs for any credential the run made (probes/log-scan.sh). A known_failure is expected to fail and is strict: when it passes, the canary fails too, so the pin, the decision and this list move together.",
+    "inputs": [
+      "platforms/foundation-platform/config/lakekeeper-canary.contract.json",
+      "platforms/foundation-platform/config/lakekeeper-prod.contract.json",
+      "platforms/foundation-platform/infra/aws-lakekeeper/*.{tf,sh,sql}",
+      "platforms/foundation-platform/infra/aws-lakekeeper/probes/*.{py,sh}",
+      "platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs",
+      "platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_catalog_writes_check.rs",
+      "scripts/ci/lakekeeper-canary.py"
+    ],
+    "inputs_reason": "What the canary proves (coordinator 2026-12-03, W126h): Lakekeeper's and OpenFGA's pins (catalog.tf, authz.tf; PostgreSQL's comes from the version contract and is hashed beside these), prod's config, the reconciler, and the canary itself (its contract, its script, the probes, the Rust write check). infra/aws-lakekeeper canary-inputs.tf hashes these files (repository paths, OpenTofu fileset patterns) into terraform_data.canary_inputs, and aws-apply runs the canary before a prod apply only when that resource changes: the release's image alone changes prod's plan on every release, and the canary then ran 12.5 min on every apply."
   }
 }

@@ -94,3 +94,16 @@ prod 는 카나리아 뒤에; 은퇴한 스택은 버리고·빼고·파괴하�
 - **카나리아를 PR 마다**: 공개 저장소의 PR 은 비밀을 받지 않고, rust 탐침에는 릴리스의 이미지가 있어야 한다.
 - **GitHub 의 비밀로 토큰 복사**: 비밀은 AWS 의 비밀 저장소에 남고 CI 는 OIDC 역할로 읽는다(코디네이터 G2).
 - **Cognito 를 남겨 CI 가 쓰기**: 상시 자원이 남고 칸마다 읽기 권한이 는다. 걸음이 시험하는 것은 Lakekeeper 의 규칙이다.
+
+## 2026-12-03 덧붙임 (W126h): 카나리아는 제 입력이 바뀐 prod 적용 앞에서만
+
+- 측정: prod 스택은 릴리스의 code-location 이미지를 digest 로 받으므로(reconciler·acceptance·탐침) prod 의 plan 은
+  릴리스마다 비지 않았고, 카나리아(12.5분)가 적용마다 돌았다(머지→AWS 반영 약 80분 중).
+- 결정(코디네이터 승인): 카나리아는 Lakekeeper 판, 그 설정, reconciler 가 바뀔 때만 돈다. 입력은
+  `config/lakekeeper-canary.contract.json` `upgrade_canary.inputs`(저장소 경로 패턴: 핀이 든 스택 파일, prod 계약,
+  reconciler 와 Rust 쓰기 점검, 카나리아 자신)와 PostgreSQL 핀이다. `infra/aws-lakekeeper/canary-inputs.tf` 가 그 파일들의
+  sha256 을 `terraform_data.canary_inputs` 에 담고, aws-apply 는 prod plan 이 이 자원을 바꿀 때만 카나리아를 돌린다
+  (`aws-stack.py plan --github-output` 의 `changed`). 이미지만 바뀐 prod 적용은 카나리아 없이 간다.
+- 막는 것: 아무 파일도 가리키지 않는 패턴은 스택의 precondition 이 plan 에서 거절하고, 시험
+  (`test_lakekeeper_canary.py`)이 PR 에서 거절한다. 입력 목록 밖의 변경(예: 공용 크레이트)은 카나리아를 부르지 않는다:
+  그것이 필요하면 목록에 더한다.
