@@ -57,7 +57,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--handoff-parts", type=int, default=DEFAULT_HANDOFF_PARTS)
     parser.add_argument("--iceberg-catalog-name", default="lakehouse")
     parser.add_argument("--iceberg-namespace", default="silver")
-    parser.add_argument("--iceberg-table", default="parcel_boundaries")
+    parser.add_argument("--iceberg-table", default="parcel_boundary")
     parser.add_argument("--served-iceberg-namespace", default="gold")
     parser.add_argument("--served-iceberg-table", default="parcel_boundary_served")
     parser.add_argument(

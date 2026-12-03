@@ -98,7 +98,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         required=True,
         help="The edition's id from vworld-parcel-source-objects.json; a batch carrying any other is refused.",
     )
-    shared.add_common_arguments(parser, default_iceberg_table="parcel_boundaries")
+    shared.add_common_arguments(parser, default_iceberg_table="parcel_boundary")
     return parser.parse_args(argv)
 
 

@@ -125,7 +125,7 @@ def iceberg_args(**overrides: object) -> MagicMock:
     args.write_mode = "iceberg"
     args.iceberg_catalog_name = "r2"
     args.iceberg_namespace = "silver"
-    args.iceberg_table = "building_register_titles"
+    args.iceberg_table = "building_register_title"
     args.contract = "silver.building_register_title"
     for key, value in overrides.items():
         setattr(args, key, value)
