@@ -147,9 +147,12 @@ struct ProjectionPair {
     new_code: String,
 }
 
+/// The crosswalk's rows at its pinned head, and the snapshot table's newest full table (its date and record).
+type CrosswalkRead = (Vec<Map<String, Value>>, Option<(NaiveDate, String)>);
+
 /// The newest build of [`CROSSWALK_TABLE`]: what it was made from and its view.
 struct Build {
-    build_id: String,
+    id: String,
     legal_dong_snapshot_date: String,
     legal_dong_snapshot_record: String,
     change_table_snapshot_id: String,
@@ -296,10 +299,7 @@ impl CrosswalkPins {
     ///
     /// # Errors
     /// The crosswalk has no snapshot, or `DuckDB` fails a read.
-    fn read(
-        &self,
-        stage: &DuckDbParquetStage,
-    ) -> anyhow::Result<(Vec<Map<String, Value>>, Option<(NaiveDate, String)>)> {
+    fn read(&self, stage: &DuckDbParquetStage) -> anyhow::Result<CrosswalkRead> {
         let head = self.crosswalk.with_context(|| {
             format!(
                 "Refusing the export: {CROSSWALK_TABLE} holds no build. The legal-dong pairing lane \
@@ -361,7 +361,7 @@ fn newest_build(rows: &[Map<String, Value>]) -> anyhow::Result<Build> {
         )
     })?;
     let mut build = Build {
-        build_id: text(first, "build_id")?,
+        id: text(first, "build_id")?,
         legal_dong_snapshot_date: text(first, "legal_dong_snapshot_date")?,
         legal_dong_snapshot_record: text(first, "legal_dong_snapshot_record")?,
         change_table_snapshot_id: text(first, "change_table_snapshot_id")?,
@@ -384,7 +384,7 @@ fn newest_build(rows: &[Map<String, Value>]) -> anyhow::Result<Build> {
                 ],
             "Refusing the export: the rows of build {} of {CROSSWALK_TABLE} disagree on what it \
              was made from (one build names one full table and one change table snapshot)",
-            build.build_id
+            build.id
         );
         let (old_code, new_code) = (text(row, "old_code")?, text(row, "new_code")?);
         match text(row, "level")?.as_str() {
@@ -393,7 +393,7 @@ fn newest_build(rows: &[Map<String, Value>]) -> anyhow::Result<Build> {
             other => bail!(
                 "Refusing the export: build {} of {CROSSWALK_TABLE} has a row of level {other:?}, \
                  not {SIDO_LEVEL} or {SIGUNGU_LEVEL}",
-                build.build_id
+                build.id
             ),
         }
     }
@@ -417,14 +417,14 @@ fn confirm_snapshot(
             format!(
                 "Refusing the export: build {} of {CROSSWALK_TABLE} has no readable \
                  legal_dong_snapshot_date: {:?}",
-                build.build_id, build.legal_dong_snapshot_date
+                build.id, build.legal_dong_snapshot_date
             )
         })?;
     let (date, record) = newest_snapshot.with_context(|| {
         format!(
             "Refusing the export: {SNAPSHOT_TABLE} holds no full table, so build {} of \
              {CROSSWALK_TABLE} cannot be shown current ({RUNBOOK}, 'Before a hub export')",
-            build.build_id
+            build.id
         )
     })?;
     ensure!(
@@ -432,7 +432,7 @@ fn confirm_snapshot(
         "Refusing the export: build {} of {CROSSWALK_TABLE} is stale. It was made from the \
          code.go.kr snapshot {} ({}), but the newest loaded snapshot is {date} ({record}). Let the \
          legal-dong pairing lane run on it ({RUNBOOK}, 'Before a hub export').",
-        build.build_id,
+        build.id,
         build.legal_dong_snapshot_date,
         build.legal_dong_snapshot_record
     );
@@ -450,7 +450,7 @@ fn confirm_change_table(
     build: &Build,
     change: Option<&IcebergSnapshotRegistry>,
 ) -> anyhow::Result<()> {
-    let id = &build.build_id;
+    let id = &build.id;
     let head = change.and_then(|registry| registry.head);
     let named = build.change_table_snapshot_id.trim();
     if named.is_empty() {
@@ -533,7 +533,7 @@ fn crosswalk_of(
     contract_json: &str,
     baseline_json: &str,
 ) -> anyhow::Result<SigunguCrosswalk> {
-    let origin = format!("build {} of {CROSSWALK_TABLE}", build.build_id);
+    let origin = format!("build {} of {CROSSWALK_TABLE}", build.id);
     let (governed, pairs) = composing_direction(&build.sido, &build.sigungu);
     let derived = crosswalk_pairs(&governed, &pairs, &origin)?;
     let comparison = BaselineComparison::from_contract(contract_json)?;
@@ -548,7 +548,7 @@ fn crosswalk_of(
     let hub_feed = parse_hub_feed(HUB_FEED_JSON)?;
     let provenance = BTreeMap::from([
         ("crosswalk_table".to_owned(), CROSSWALK_TABLE.to_owned()),
-        ("build_id".to_owned(), build.build_id),
+        ("build_id".to_owned(), build.id),
         (
             "legal_dong_snapshot_date".to_owned(),
             build.legal_dong_snapshot_date,
@@ -1077,7 +1077,7 @@ mod tests {
         let mut rows = rows_at(&older, "2099-01-01T00:00:00Z");
         rows.extend(rows_of(&view));
         let build = newest_build(&rows)?;
-        assert_eq!(build.build_id, format!("build-{BUILT_AT}"));
+        assert_eq!(build.id, format!("build-{BUILT_AT}"));
         assert_eq!(build.sigungu.len(), 27);
         // 심은 위반: 빌드가 없는 표.
         assert!(refused_with(
