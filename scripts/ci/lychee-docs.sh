@@ -23,7 +23,7 @@ if [ "$executable" = lychee.exe ]; then
 else
   tar -xzf "$archive" -C "$work"
 fi
-lychee="$(find "$work" -type f -name "$executable" | head -n 1)"
+lychee="$(find "$work" -type f -name "$executable" -print -quit)"
 if [ -z "$lychee" ]; then
   echo "lychee-docs: the pinned archive holds no ${executable}" >&2
   exit 1
