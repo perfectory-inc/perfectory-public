@@ -19,36 +19,31 @@
 
 -- A widening, not a contract step: the release before this one still writes what it wrote.
 -- squawk-ignore ban-drop-constraint
-ALTER TABLE catalog.parcel_marker_anchor
-    DROP CONSTRAINT parcel_marker_anchor_source_table_check,
+ALTER TABLE catalog.parcel_marker_anchor DROP CONSTRAINT parcel_marker_anchor_source_table_check,
     ADD CONSTRAINT parcel_marker_anchor_source_table_check
         CHECK (source_table IN ('silver.parcel_boundaries', 'silver.parcel_boundary')) NOT VALID;
 
 -- A widening, not a contract step: the release before this one still writes what it wrote.
 -- squawk-ignore ban-drop-constraint
-ALTER TABLE catalog.parcel_marker_anchor_generation_run
-    DROP CONSTRAINT parcel_marker_anchor_generation_run_source_table_check,
+ALTER TABLE catalog.parcel_marker_anchor_generation_run DROP CONSTRAINT parcel_marker_anchor_generation_run_source_table_check,
     ADD CONSTRAINT parcel_marker_anchor_generation_run_source_table_check
         CHECK (source_table IN ('silver.parcel_boundaries', 'silver.parcel_boundary')) NOT VALID;
 
 -- A widening, not a contract step: the release before this one still writes what it wrote.
 -- squawk-ignore ban-drop-constraint
-ALTER TABLE serving_postgis.parcel_boundary_mirror
-    DROP CONSTRAINT parcel_boundary_mirror_source_table_check,
+ALTER TABLE serving_postgis.parcel_boundary_mirror DROP CONSTRAINT parcel_boundary_mirror_source_table_check,
     ADD CONSTRAINT parcel_boundary_mirror_source_table_check
         CHECK (source_table IN ('silver.parcel_boundaries', 'silver.parcel_boundary')) NOT VALID;
 
 -- A widening, not a contract step: the release before this one still writes what it wrote.
 -- squawk-ignore ban-drop-constraint
-ALTER TABLE serving_postgis.parcel_boundary_mirror_rebuild_run
-    DROP CONSTRAINT parcel_boundary_mirror_rebuild_run_source_table_check,
+ALTER TABLE serving_postgis.parcel_boundary_mirror_rebuild_run DROP CONSTRAINT parcel_boundary_mirror_rebuild_run_source_table_check,
     ADD CONSTRAINT parcel_boundary_mirror_rebuild_run_source_table_check
         CHECK (source_table IN ('silver.parcel_boundaries', 'silver.parcel_boundary')) NOT VALID;
 
 -- A widening, not a contract step: the release before this one still writes what it wrote.
 -- squawk-ignore ban-drop-constraint
-ALTER TABLE catalog.parcel_publication_source_evidence
-    DROP CONSTRAINT parcel_publication_source_evidence_table_check,
+ALTER TABLE catalog.parcel_publication_source_evidence DROP CONSTRAINT parcel_publication_source_evidence_table_check,
     ADD CONSTRAINT parcel_publication_source_evidence_table_check
         CHECK (iceberg_logical_table IN ('silver.parcel_boundaries', 'silver.parcel_boundary')) NOT VALID;
 
