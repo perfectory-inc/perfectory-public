@@ -2869,6 +2869,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "chrono",
+ "clap",
  "collection-application",
  "collection-domain",
  "collection-infrastructure",

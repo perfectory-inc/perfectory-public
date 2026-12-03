@@ -34,6 +34,20 @@ pub fn non_blank(value: &str) -> Result<String, String> {
     }
 }
 
+/// The value parser of a yes-or-no setting (`action = clap::ArgAction::Set`).
+///
+/// `true` or `1`, `false` or `0`, in any case, trimmed; anything else is refused, never read as no.
+///
+/// # Errors
+/// Returns the reason when the value is blank or none of those.
+pub fn switch(value: &str) -> Result<bool, String> {
+    match non_blank(value)?.to_ascii_lowercase().as_str() {
+        "true" | "1" => Ok(true),
+        "false" | "0" => Ok(false),
+        _ => Err("is not true, false, 1 or 0".to_owned()),
+    }
+}
+
 /// Settings `T` from the process environment alone: the loader of a caller its command does not give
 /// them to yet.
 ///
@@ -42,6 +56,19 @@ pub fn non_blank(value: &str) -> Result<String, String> {
 pub fn from_env<T: Args + FromArgMatches>() -> Result<T, clap::Error> {
     parse(named(T::augment_args(Command::new("settings"))), Vec::new())
 }
+
+/// [`from_env`], its refusal one line ([`refusal`]) that `?` carries into the caller's error.
+///
+/// # Errors
+/// Returns the refusal when a setting is missing or unusable.
+pub fn load<T: Args + FromArgMatches>() -> Result<T, Refused> {
+    from_env().map_err(|error| Refused(refusal(&error)))
+}
+
+/// Settings clap refused, in one line that names them and never a value.
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
+#[error("{0}")]
+pub struct Refused(pub String);
 
 /// Settings `T` from `pairs`, each value under its environment name, and nothing from the process
 /// environment: a test's settings, or a caller's that holds them in a map.

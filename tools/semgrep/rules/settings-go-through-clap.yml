@@ -22,6 +22,7 @@ rules:
         - /platforms/foundation-platform/crates/foundation-shared-kernel/src/
         - /platforms/foundation-platform/crates/foundation-outbox/src/
         - /platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/src/
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/
         - /tools/semgrep/rules/settings-go-through-clap.rs
     pattern-either:
       - patterns:

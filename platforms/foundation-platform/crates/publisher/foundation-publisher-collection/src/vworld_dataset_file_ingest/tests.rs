@@ -958,6 +958,7 @@ pub(super) fn test_config() -> VWorldDatasetFileIngestConfig {
         defer_provider_acquisition_blocked: false,
         bronze_key: BronzeKeyForm::ProviderFileId,
         spool_dir: None,
+        database: foundation_publisher_core::ledger_pool::LedgerDatabase::default(),
     }
 }
 

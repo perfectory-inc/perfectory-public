@@ -27,7 +27,8 @@ use std::{collections::BTreeSet, path::Path, path::PathBuf, sync::Arc};
 
 use anyhow::{bail, Context};
 use foundation_outbox::R2ObjectStorage;
-use foundation_publisher_core::ledger_pool;
+use foundation_publisher_core::ledger_pool::{self, LedgerDatabase};
+use foundation_shared_kernel::settings::{self, non_blank};
 use serde_json::{json, Map, Value};
 
 use crate::bronze_object_members::{self, RunConfig};
@@ -38,33 +39,43 @@ use crate::building_hub_bulk_ingest::{
     run_collection_with, BuildingHubBulkCollectionIngestConfig,
     BuildingHubBulkCollectionJobEvidence,
 };
-use crate::public_data_control_support::{optional_env_value, required_env_value};
 
-const PREFIX: &str = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK";
+/// The settings of the HUB bulk lane's two commands (root ADR-0410 R1).
+///
+/// The plan and the ingest read their own beside them.
+#[derive(clap::Args, Clone, Debug)]
+pub struct CollectSettings {
+    #[arg(long = "building-hub-bulk-job", env = JOB_ENV, value_parser = non_blank)]
+    job: String,
+    #[arg(long = "building-hub-bulk-output-dir", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_OUTPUT_DIR", value_parser = non_blank)]
+    output_dir: String,
+    #[arg(long = "building-hub-bulk-collection-plan-path", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_PLAN_PATH", value_parser = non_blank)]
+    plan_path: Option<String>,
+    #[arg(long = "building-hub-bulk-collection-evidence-path", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_EVIDENCE_PATH", value_parser = non_blank)]
+    evidence_path: Option<String>,
+    #[arg(long = "building-hub-bulk-file-ids", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_FILE_IDS", value_parser = non_blank)]
+    file_ids: Option<String>,
+    #[command(flatten)]
+    database: LedgerDatabase,
+}
 const SUMMARY: &str = "building-hub-bulk-collect-json";
 /// What a file the provider no longer lists reports.
 const UNLISTED: &str = "the provider no longer lists the file";
 
 /// The plan of the job, at `..._OUTPUT_DIR/plan.json` unless the plan path is set.
 async fn job_plan(
-    job: &str,
+    given: &CollectSettings,
     output: &Path,
 ) -> anyhow::Result<(BuildingHubBulkCollectionPlanReport, PathBuf)> {
     std::fs::create_dir_all(output)
         .with_context(|| format!("failed to create {}", output.display()))?;
-    let mut config = BuildingHubBulkCollectionPlanConfig::from_env();
-    config.job = Some(job.to_owned());
-    if optional_env_value(&format!("{PREFIX}_COLLECTION_PLAN_PATH"))?.is_none() {
+    let mut config = BuildingHubBulkCollectionPlanConfig::from_env()?;
+    config.job = Some(given.job.clone());
+    if given.plan_path.is_none() {
         config.output_path = output.join("plan.json");
     }
     let plan = write_plan(&config).await?;
     Ok((plan, config.output_path))
-}
-
-fn output_dir() -> anyhow::Result<PathBuf> {
-    Ok(PathBuf::from(required_env_value(&format!(
-        "{PREFIX}_OUTPUT_DIR"
-    ))?))
 }
 
 /// `collect-building-hub-bulk`: the plan, whose files the step adds as the lane's partitions.
@@ -72,15 +83,16 @@ fn output_dir() -> anyhow::Result<PathBuf> {
 /// # Errors
 /// The job is not set or the plan fails.
 pub async fn run() -> anyhow::Result<()> {
-    let job = required_env_value(JOB_ENV)?;
-    let (plan, _) = job_plan(&job, &output_dir()?).await?;
+    let given: CollectSettings = settings::load()?;
+    let job = given.job.clone();
+    let (plan, _) = job_plan(&given, Path::new(&given.output_dir)).await?;
     let sources = plan
         .jobs
         .iter()
         .map(|planned| planned.source_slug.clone())
         .collect::<BTreeSet<_>>();
     if !sources.is_empty() {
-        let pool = ledger_pool::connect(&required_env_value("DATABASE_URL")?)
+        let pool = ledger_pool::connect(given.database.url()?)
             .await
             .context("cannot connect to the Foundation database")?;
         let waiting = ledger_pool::awaiting_import(&pool, &sources).await?;
@@ -114,7 +126,7 @@ fn file_ids(raw: &str) -> anyhow::Result<BTreeSet<String>> {
         .map(str::to_owned)
         .collect::<BTreeSet<_>>();
     if ids.is_empty() {
-        bail!("{PREFIX}_FILE_IDS names no file");
+        bail!("FOUNDATION_PLATFORM_BUILDING_HUB_BULK_FILE_IDS names no file");
     }
     Ok(ids)
 }
@@ -150,10 +162,16 @@ fn file_results(
 /// The job or the files are not named, the plan fails, or the ingest cannot run at all. A file
 /// that failed is in the summary, not an error: the step fails the run for it.
 pub async fn run_files() -> anyhow::Result<()> {
-    let job = required_env_value(JOB_ENV)?;
-    let wanted = file_ids(&required_env_value(&format!("{PREFIX}_FILE_IDS"))?)?;
-    let output = output_dir()?;
-    let (plan, plan_path) = job_plan(&job, &output).await?;
+    let given: CollectSettings = settings::load()?;
+    let job = given.job.clone();
+    let wanted = file_ids(
+        given
+            .file_ids
+            .as_deref()
+            .context("FOUNDATION_PLATFORM_BUILDING_HUB_BULK_FILE_IDS is required")?,
+    )?;
+    let output = PathBuf::from(&given.output_dir);
+    let (plan, plan_path) = job_plan(&given, &output).await?;
     let sources = plan
         .jobs
         .iter()
@@ -163,7 +181,7 @@ pub async fn run_files() -> anyhow::Result<()> {
 
     let mut config = BuildingHubBulkCollectionIngestConfig::from_env()?;
     config.plan_path = plan_path;
-    if optional_env_value(&format!("{PREFIX}_COLLECTION_EVIDENCE_PATH"))?.is_none() {
+    if given.evidence_path.is_none() {
         config.evidence_path = output.join("evidence.json");
     }
     config.file_ids = Some(wanted.clone());
@@ -180,12 +198,9 @@ pub async fn run_files() -> anyhow::Result<()> {
         Some(landed) if landed.live_write => {
             let members = RunConfig::for_sources(sources.iter().copied())?;
             // The member measurement records members.concurrency objects at a time.
-            let pool = ledger_pool::connect_concurrent(
-                &required_env_value("DATABASE_URL")?,
-                members.concurrency,
-            )
-            .await
-            .context("cannot connect to the Foundation database")?;
+            let pool = ledger_pool::connect_concurrent(given.database.url()?, members.concurrency)
+                .await
+                .context("cannot connect to the Foundation database")?;
             let storage = R2ObjectStorage::from_env()
                 .context("cannot configure the lakehouse for the member measurement")?;
             let summary =

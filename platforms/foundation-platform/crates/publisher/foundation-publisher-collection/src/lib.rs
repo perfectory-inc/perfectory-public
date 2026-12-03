@@ -30,9 +30,7 @@
 // The shared modules keep their `crate::` paths in this lane.
 #[cfg(test)]
 use foundation_publisher_core::test_support;
-use foundation_publisher_core::{
-    free_space, public_data_control_support, r2_command_support, runtime_environment,
-};
+use foundation_publisher_core::{free_space, public_data_control_support, runtime_environment};
 
 pub mod bronze_line_objects;
 pub mod bronze_object_members;

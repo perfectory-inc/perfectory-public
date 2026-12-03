@@ -23,8 +23,9 @@ use collection_infrastructure::{
     BuildingHubBulkFileStream, PgBronzeIngestRepository, PgBronzeIngestUnitOfWork,
 };
 use foundation_outbox::ObjectStorageStreamingService;
-use foundation_publisher_core::ledger_pool;
+use foundation_publisher_core::ledger_pool::{self, LedgerDatabase};
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
+use foundation_shared_kernel::settings::{self, non_blank};
 use futures_util::{stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
@@ -32,7 +33,6 @@ use uuid::Uuid;
 
 use crate::bronze_object_storage::live_write_bronze_streaming_object_storage_from_env;
 use crate::bulk_streaming_bronze::BronzeStreamingObjectStorageWriter;
-use crate::public_data_control_support::{optional_env_value, required_env_value};
 
 const DEFAULT_BASE_URI: &str = "https://www.hub.go.kr";
 const DEFAULT_TERMS_URL: &str = "https://www.hub.go.kr/portal/opn/lps/idx-lgcpt-pvsn-srvc-list.do";
@@ -45,7 +45,9 @@ const COLLECTION_EVIDENCE_SCHEMA_VERSION: &str =
 
 /// Runs one `hub.go.kr` bulk-file Bronze ingestion.
 pub async fn run() -> anyhow::Result<()> {
-    let config = BuildingHubBulkIngestConfig::from_env()?;
+    let given: BuildingHubBulkIngestSettings = settings::load()?;
+    let database = given.database.clone();
+    let config = BuildingHubBulkIngestConfig::from_settings(given)?;
     let client = BuildingHubBulkClient::new(&BuildingHubBulkConfig {
         base_uri: config.base_uri.clone(),
         user_agent: config.user_agent.clone(),
@@ -82,7 +84,7 @@ pub async fn run() -> anyhow::Result<()> {
     // Fail fast (and log the resolved target) before the file body streams to the first put.
     crate::bronze_object_storage::live_write_target_preflight()
         .context("hub.go.kr bulk live-write target preflight failed")?;
-    persist_bulk_file_stream(run_id, now, &config, file)
+    persist_bulk_file_stream(run_id, now, &config, &database, file)
         .await
         .map(|_| ())
 }
@@ -138,12 +140,9 @@ pub(crate) async fn run_collection_with(
         crate::bronze_object_storage::live_write_target_preflight()
             .context("hub.go.kr bulk collection live-write target preflight failed")?;
         // Its jobs' database work runs config.max_in_flight at a time (buffer_unordered below).
-        let pool = ledger_pool::connect_concurrent(
-            &std::env::var("DATABASE_URL").context("DATABASE_URL is required")?,
-            config.max_in_flight,
-        )
-        .await
-        .context("failed to connect to database for hub.go.kr bulk collection ingest")?;
+        let pool = ledger_pool::connect_concurrent(config.database.url()?, config.max_in_flight)
+            .await
+            .context("failed to connect to database for hub.go.kr bulk collection ingest")?;
         let repo = PgBronzeIngestRepository::new(pool.clone());
         let uow = PgBronzeIngestUnitOfWork::new(pool.clone());
         let storage = live_write_bronze_streaming_object_storage_from_env()
@@ -261,53 +260,86 @@ pub(crate) struct BuildingHubBulkCollectionIngestConfig {
     full_download_confirmed: bool,
     /// Only these provider files of the plan, when set: the run's Dagster partitions.
     pub(crate) file_ids: Option<BTreeSet<String>>,
+    pub(crate) database: LedgerDatabase,
+}
+
+/// The settings of a HUB bulk collection ingest (root ADR-0410 R1).
+#[derive(clap::Args, Clone, Debug)]
+pub struct BuildingHubBulkCollectionIngestSettings {
+    #[arg(long = "building-hub-bulk-collection-plan-path", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_PLAN_PATH", value_parser = non_blank, default_value = DEFAULT_COLLECTION_PLAN_PATH)]
+    plan_path: String,
+    #[arg(long = "building-hub-bulk-collection-evidence-path", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_EVIDENCE_PATH", value_parser = non_blank, default_value = DEFAULT_COLLECTION_EVIDENCE_PATH)]
+    evidence_path: String,
+    #[arg(long = "building-hub-bulk-collection-max-jobs", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_MAX_JOBS", value_parser = non_blank)]
+    max_jobs: Option<String>,
+    #[arg(long = "building-hub-bulk-collection-max-in-flight", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_MAX_IN_FLIGHT", value_parser = non_blank)]
+    max_in_flight: Option<String>,
+    #[arg(long = "building-hub-bulk-user-agent", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_USER_AGENT", value_parser = non_blank, default_value = DEFAULT_USER_AGENT)]
+    user_agent: String,
+    #[arg(long = "building-hub-bulk-live-write", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_LIVE_WRITE", value_parser = non_blank)]
+    live_write: Option<String>,
+    #[arg(long = "building-hub-bulk-collection-confirm-full-download", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_CONFIRM_FULL_DOWNLOAD", value_parser = non_blank)]
+    confirm_full_download: Option<String>,
+    #[command(flatten)]
+    database: LedgerDatabase,
 }
 
 impl BuildingHubBulkCollectionIngestConfig {
     pub(crate) fn from_env() -> anyhow::Result<Self> {
+        let given: BuildingHubBulkCollectionIngestSettings = settings::load()?;
         Ok(Self {
-            plan_path: optional_env_value(
-                "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_PLAN_PATH",
-            )?
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_COLLECTION_PLAN_PATH)),
-            evidence_path: optional_env_value(
-                "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_EVIDENCE_PATH",
-            )?
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_COLLECTION_EVIDENCE_PATH)),
-            max_jobs: optional_env_value(
-                "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_MAX_JOBS",
-            )?
-            .map(|value| {
-                parse_positive_usize(
-                    "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_MAX_JOBS",
-                    &value,
-                )
-            })
-            .transpose()?,
-            max_in_flight: parse_collection_max_in_flight(optional_env_value(
-                "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_MAX_IN_FLIGHT",
-            )?)?,
-            user_agent: optional_env_value("FOUNDATION_PLATFORM_BUILDING_HUB_BULK_USER_AGENT")?
-                .unwrap_or_else(|| DEFAULT_USER_AGENT.to_owned()),
-            live_write: optional_env_value("FOUNDATION_PLATFORM_BUILDING_HUB_BULK_LIVE_WRITE")?,
-            full_download_confirmed: live_write_enabled(
-                optional_env_value(
-                    "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_CONFIRM_FULL_DOWNLOAD",
-                )?
-                .as_deref(),
-            ),
+            plan_path: PathBuf::from(given.plan_path),
+            evidence_path: PathBuf::from(given.evidence_path),
+            max_jobs: given
+                .max_jobs
+                .map(|value| {
+                    parse_positive_usize(
+                        "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_MAX_JOBS",
+                        &value,
+                    )
+                })
+                .transpose()?,
+            max_in_flight: parse_collection_max_in_flight(given.max_in_flight)?,
+            user_agent: given.user_agent,
+            live_write: given.live_write,
+            full_download_confirmed: live_write_enabled(given.confirm_full_download.as_deref()),
             file_ids: None,
+            database: given.database,
         })
     }
 }
 
+/// The settings of a HUB bulk single-file ingest (root ADR-0410 R1).
+#[derive(clap::Args, Clone, Debug)]
+pub struct BuildingHubBulkIngestSettings {
+    #[arg(long = "building-hub-bulk-provider", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_PROVIDER", value_parser = non_blank, default_value = "hub.go.kr")]
+    provider: String,
+    #[arg(long = "building-hub-bulk-operation", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_OPERATION", value_parser = non_blank)]
+    operation: String,
+    #[arg(long = "building-hub-bulk-source-slug", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_SOURCE_SLUG", value_parser = non_blank)]
+    source_slug: String,
+    #[arg(long = "building-hub-bulk-source-name", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_SOURCE_NAME", value_parser = non_blank, default_value = "hub.go.kr bulk file")]
+    source_name: String,
+    #[arg(long = "building-hub-bulk-dataset-name", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_DATASET_NAME", value_parser = non_blank)]
+    dataset_name: String,
+    #[arg(long = "building-hub-bulk-base-uri", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_BASE_URI", value_parser = non_blank, default_value = DEFAULT_BASE_URI)]
+    base_uri: String,
+    #[arg(long = "building-hub-bulk-terms-url", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_TERMS_URL", value_parser = non_blank, default_value = DEFAULT_TERMS_URL)]
+    terms_url: String,
+    #[arg(long = "building-hub-bulk-provider-file-period", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_PROVIDER_FILE_PERIOD", value_parser = non_blank)]
+    provider_file_period: String,
+    #[arg(long = "building-hub-bulk-provider-file-id", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_PROVIDER_FILE_ID", value_parser = non_blank)]
+    provider_file_id: String,
+    #[arg(long = "building-hub-bulk-user-agent", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_USER_AGENT", value_parser = non_blank, default_value = DEFAULT_USER_AGENT)]
+    user_agent: String,
+    #[arg(long = "building-hub-bulk-live-write", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_LIVE_WRITE", value_parser = non_blank)]
+    live_write: Option<String>,
+    #[command(flatten)]
+    database: LedgerDatabase,
+}
+
 impl BuildingHubBulkIngestConfig {
-    fn from_env() -> anyhow::Result<Self> {
-        let provider = optional_env_value("FOUNDATION_PLATFORM_BUILDING_HUB_BULK_PROVIDER")?
-            .unwrap_or_else(|| "hub.go.kr".to_owned());
-        let operation = required_env_value("FOUNDATION_PLATFORM_BUILDING_HUB_BULK_OPERATION")?;
+    fn from_settings(given: BuildingHubBulkIngestSettings) -> anyhow::Result<Self> {
         // hub.go.kr / vworld.kr / mois / factoryon / juso.go.kr operations are already canonical snake_case
         // (`dataset_slug == operation`, ADR 0014 D3), so the supplied source_slug must equal the
         // generated canonical `{providerid}__{operation}`. These three envs are otherwise wired
@@ -315,32 +347,22 @@ impl BuildingHubBulkIngestConfig {
         // can never reach the write path.
         let source_slug = crate::public_data_control_support::resolve_canonical_source_slug(
             "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_SOURCE_SLUG",
-            Some(required_env_value(
-                "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_SOURCE_SLUG",
-            )?),
-            &provider,
-            &operation,
+            Some(given.source_slug),
+            &given.provider,
+            &given.operation,
         )?;
         Ok(Self {
             source_slug,
-            source_name: optional_env_value("FOUNDATION_PLATFORM_BUILDING_HUB_BULK_SOURCE_NAME")?
-                .unwrap_or_else(|| "hub.go.kr bulk file".to_owned()),
-            provider,
-            dataset_name: required_env_value("FOUNDATION_PLATFORM_BUILDING_HUB_BULK_DATASET_NAME")?,
-            base_uri: optional_env_value("FOUNDATION_PLATFORM_BUILDING_HUB_BULK_BASE_URI")?
-                .unwrap_or_else(|| DEFAULT_BASE_URI.to_owned()),
-            terms_url: optional_env_value("FOUNDATION_PLATFORM_BUILDING_HUB_BULK_TERMS_URL")?
-                .or_else(|| Some(DEFAULT_TERMS_URL.to_owned())),
-            operation,
-            provider_file_period: required_env_value(
-                "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_PROVIDER_FILE_PERIOD",
-            )?,
-            provider_file_id: required_env_value(
-                "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_PROVIDER_FILE_ID",
-            )?,
-            user_agent: optional_env_value("FOUNDATION_PLATFORM_BUILDING_HUB_BULK_USER_AGENT")?
-                .unwrap_or_else(|| DEFAULT_USER_AGENT.to_owned()),
-            live_write: optional_env_value("FOUNDATION_PLATFORM_BUILDING_HUB_BULK_LIVE_WRITE")?,
+            source_name: given.source_name,
+            provider: given.provider,
+            dataset_name: given.dataset_name,
+            base_uri: given.base_uri,
+            terms_url: Some(given.terms_url),
+            operation: given.operation,
+            provider_file_period: given.provider_file_period,
+            provider_file_id: given.provider_file_id,
+            user_agent: given.user_agent,
+            live_write: given.live_write,
         })
     }
 }
@@ -439,9 +461,15 @@ async fn ingest_collection_job(
         crate::bronze_object_storage::live_write_target_preflight()
             .context("hub.go.kr bulk collection job live-write target preflight failed")?;
         Some(
-            persist_bulk_file_stream(run_id, started_at, &config, file)
-                .await?
-                .size_bytes,
+            persist_bulk_file_stream(
+                run_id,
+                started_at,
+                &config,
+                &collection_config.database,
+                file,
+            )
+            .await?
+            .size_bytes,
         )
     } else {
         expected_size_bytes
@@ -751,10 +779,10 @@ async fn persist_bulk_file_stream(
     run_id: IngestionRunId,
     started_at: chrono::DateTime<Utc>,
     config: &BuildingHubBulkIngestConfig,
+    database: &LedgerDatabase,
     file: BuildingHubBulkFileStream,
 ) -> anyhow::Result<BuildingHubBulkPersistReport> {
-    let database_url = required_env_value("DATABASE_URL")?;
-    let pool = ledger_pool::connect(&database_url)
+    let pool = ledger_pool::connect(database.url()?)
         .await
         .context("failed to connect to database for hub.go.kr bulk ingest")?;
     let uow = PgBronzeIngestUnitOfWork::new(pool);

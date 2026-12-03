@@ -18,15 +18,28 @@ use collection_application::ports::{
 };
 use collection_domain::{IngestionRun, IngestionRunStatus};
 use collection_infrastructure::{PgBronzeIngestRepository, PgBronzeIngestUnitOfWork};
+use foundation_publisher_core::ledger_pool::LedgerDatabase;
 use foundation_shared_kernel::ids::IngestionRunId;
+use foundation_shared_kernel::settings::{self, non_blank};
 use sqlx::PgPool;
 use uuid::Uuid;
-
-use crate::public_data_control_support::optional_env_value;
 
 const RUN_ID_ENV: &str = "FOUNDATION_PLATFORM_ABANDON_INGESTION_RUN_ID";
 const REASON_ENV: &str = "FOUNDATION_PLATFORM_ABANDON_INGESTION_RUN_REASON";
 const CONFIRM_ENV: &str = "FOUNDATION_PLATFORM_CONFIRM_ABANDON_INGESTION_RUN";
+
+/// The settings of an ingestion run abandon (root ADR-0410 R1).
+#[derive(clap::Args, Clone, Debug)]
+pub struct AbandonSettings {
+    #[arg(long = "abandon-ingestion-run-id", env = RUN_ID_ENV, value_parser = non_blank)]
+    run_id: String,
+    #[arg(long = "abandon-ingestion-run-reason", env = REASON_ENV, value_parser = non_blank, default_value = DEFAULT_ABANDON_REASON)]
+    reason: String,
+    #[arg(long = "confirm-abandon-ingestion-run", env = CONFIRM_ENV, value_parser = non_blank)]
+    confirm: Option<String>,
+    #[command(flatten)]
+    database: LedgerDatabase,
+}
 const DEFAULT_ABANDON_REASON: &str = "abandoned by operator after non-terminal crash";
 
 /// Decides whether a run in `status` may be abandoned (cancelled) by the operator.
@@ -92,14 +105,12 @@ where
 /// Returns an error when the run id is missing/invalid, confirmation is absent, the database is
 /// unreachable, or the run cannot be abandoned.
 pub async fn run() -> anyhow::Result<()> {
-    let run_id = run_id_from_env()?;
-    let reason =
-        optional_env_value(REASON_ENV)?.unwrap_or_else(|| DEFAULT_ABANDON_REASON.to_owned());
-    require_confirmation()?;
+    let given: AbandonSettings = settings::load()?;
+    let run_id = parse_run_id(&given.run_id)?;
+    let reason = given.reason;
+    require_confirmation(given.confirm.as_deref())?;
 
-    let database_url = optional_env_value("DATABASE_URL")?
-        .context("DATABASE_URL is required to abandon an ingestion run")?;
-    let pool = PgPool::connect(&database_url)
+    let pool = PgPool::connect(given.database.url()?)
         .await
         .context("failed to connect to database for ingestion run abandon")?;
     let repo = PgBronzeIngestRepository::new(pool.clone());
@@ -119,15 +130,13 @@ pub async fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn run_id_from_env() -> anyhow::Result<IngestionRunId> {
-    let raw =
-        optional_env_value(RUN_ID_ENV)?.with_context(|| format!("{RUN_ID_ENV} is required"))?;
-    let uuid = Uuid::parse_str(&raw).with_context(|| format!("{RUN_ID_ENV} must be a UUID"))?;
+fn parse_run_id(raw: &str) -> anyhow::Result<IngestionRunId> {
+    let uuid = Uuid::parse_str(raw).with_context(|| format!("{RUN_ID_ENV} must be a UUID"))?;
     Ok(IngestionRunId::new(uuid))
 }
 
-fn require_confirmation() -> anyhow::Result<()> {
-    let confirmed = optional_env_value(CONFIRM_ENV)?.is_some_and(|value| {
+fn require_confirmation(confirm: Option<&str>) -> anyhow::Result<()> {
+    let confirmed = confirm.is_some_and(|value| {
         matches!(
             value.trim().to_ascii_lowercase().as_str(),
             "1" | "true" | "yes"

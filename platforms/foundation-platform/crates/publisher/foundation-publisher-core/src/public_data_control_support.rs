@@ -39,6 +39,23 @@ pub fn write_json_file<T: Serialize>(path: &Path, value: &T) -> anyhow::Result<(
     fs::rename(&staging, path).with_context(|| format!("failed to install {}", path.display()))
 }
 
+/// The repository checkout a command reads its contracts from (root ADR-0410 R1).
+///
+/// `FOUNDATION_PLATFORM_REPO_ROOT`, the working directory when unset.
+#[derive(clap::Args, Clone, Debug)]
+pub struct RepoRoot {
+    #[arg(id = "repo_root", long = "repo-root", env = "FOUNDATION_PLATFORM_REPO_ROOT", value_parser = foundation_shared_kernel::settings::non_blank, default_value = ".")]
+    checkout: String,
+}
+
+impl RepoRoot {
+    /// The checkout, as given.
+    #[must_use]
+    pub fn path(&self) -> PathBuf {
+        PathBuf::from(&self.checkout)
+    }
+}
+
 pub fn env_path(name: &str, default: &str) -> anyhow::Result<PathBuf> {
     let value = match env::var(name) {
         Ok(raw) if !raw.trim().is_empty() => raw,

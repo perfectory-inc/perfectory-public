@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, env, fs, path::PathBuf};
+use std::{collections::BTreeMap, fs, path::PathBuf};
 
 use anyhow::{bail, Context, Result};
 use chrono::{SecondsFormat, Utc};
@@ -6,6 +6,7 @@ use collection_application::{
     plan_vworld_dataset_collection, VWorldDatasetCollectionEndpoint, VWorldDatasetInventoryDataset,
     VWorldDatasetInventorySelector,
 };
+use foundation_shared_kernel::settings::{self, non_blank};
 use serde::{Deserialize, Serialize};
 
 const REPORT_SCHEMA_VERSION: &str = "foundation-platform.vworld_dataset_collection_plan.v1";
@@ -17,7 +18,7 @@ const DEFAULT_TERMS_URL: &str = "https://www.vworld.kr/dtmk/dtmk_ntads_s001.do";
 const VWORLD_DATASET_GROUP: &str = "vworld_dataset";
 
 pub async fn run() -> Result<()> {
-    let config = VWorldDatasetCollectionPlanConfig::from_env();
+    let config = VWorldDatasetCollectionPlanConfig::from_env()?;
     let catalog_json = fs::read_to_string(&config.endpoint_catalog_path).with_context(|| {
         format!(
             "failed to read endpoint catalog: {}",
@@ -196,36 +197,37 @@ const DAILY_COLLECTION_ENV: &str = "FOUNDATION_PLATFORM_VWORLD_DATASET_DAILY_COL
 const INVENTORY_SUMMARY_PATH_ENV: &str =
     "FOUNDATION_PLATFORM_VWORLD_DATASET_INVENTORY_SUMMARY_PATH";
 
+/// The settings of a V-World dataset collection plan (root ADR-0410 R1).
+#[derive(clap::Args, Clone, Debug)]
+pub struct VWorldDatasetCollectionPlanSettings {
+    #[arg(long = "vworld-dataset-daily-collection", env = DAILY_COLLECTION_ENV, value_parser = non_blank)]
+    daily_collection: Option<String>,
+    #[arg(long = "vworld-dataset-inventory-summary-path", env = INVENTORY_SUMMARY_PATH_ENV, value_parser = non_blank)]
+    inventory_summary_path: Option<String>,
+    #[arg(long = "vworld-dataset-endpoint-catalog-path", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_ENDPOINT_CATALOG_PATH", value_parser = non_blank, default_value = DEFAULT_ENDPOINT_CATALOG_PATH)]
+    endpoint_catalog_path: String,
+    #[arg(long = "vworld-dataset-collection-plan-path", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_COLLECTION_PLAN_PATH", value_parser = non_blank, default_value = DEFAULT_OUTPUT_PATH)]
+    output_path: String,
+    #[arg(long = "vworld-dataset-base-uri", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_BASE_URI", value_parser = non_blank, default_value = DEFAULT_BASE_URI)]
+    base_uri: String,
+    #[arg(long = "vworld-dataset-terms-url", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_TERMS_URL", value_parser = non_blank, default_value = DEFAULT_TERMS_URL)]
+    terms_url: String,
+}
+
 impl VWorldDatasetCollectionPlanConfig {
-    fn from_env() -> Self {
-        let daily_collection = env::var(DAILY_COLLECTION_ENV)
-            .ok()
-            .map(|value| value.trim().to_owned())
-            .filter(|value| !value.is_empty());
-        let inventory_summary_path = inventory_summary_path(
-            env::var(INVENTORY_SUMMARY_PATH_ENV).ok(),
-            daily_collection.as_deref(),
-        );
-        Self {
-            endpoint_catalog_path: env_path(
-                "FOUNDATION_PLATFORM_VWORLD_DATASET_ENDPOINT_CATALOG_PATH",
-                DEFAULT_ENDPOINT_CATALOG_PATH,
+    fn from_env() -> Result<Self> {
+        let given: VWorldDatasetCollectionPlanSettings = settings::load()?;
+        Ok(Self {
+            endpoint_catalog_path: PathBuf::from(given.endpoint_catalog_path),
+            inventory_summary_path: inventory_summary_path(
+                given.inventory_summary_path,
+                given.daily_collection.as_deref(),
             ),
-            inventory_summary_path,
-            daily_collection,
-            output_path: env_path(
-                "FOUNDATION_PLATFORM_VWORLD_DATASET_COLLECTION_PLAN_PATH",
-                DEFAULT_OUTPUT_PATH,
-            ),
-            base_uri: env_value(
-                "FOUNDATION_PLATFORM_VWORLD_DATASET_BASE_URI",
-                DEFAULT_BASE_URI,
-            ),
-            terms_url: Some(env_value(
-                "FOUNDATION_PLATFORM_VWORLD_DATASET_TERMS_URL",
-                DEFAULT_TERMS_URL,
-            )),
-        }
+            daily_collection: given.daily_collection,
+            output_path: PathBuf::from(given.output_path),
+            base_uri: given.base_uri,
+            terms_url: Some(given.terms_url),
+        })
     }
 }
 
@@ -447,16 +449,6 @@ fn listed_gib_total(jobs: &[VWorldDatasetCollectionJobReport]) -> String {
         .filter_map(|job| job.listed_gib.parse::<f64>().ok())
         .sum::<f64>();
     format!("{total:.2}")
-}
-
-fn env_path(name: &str, default_value: &str) -> PathBuf {
-    env::var(name)
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(default_value))
-}
-
-fn env_value(name: &str, default_value: &str) -> String {
-    env::var(name).unwrap_or_else(|_| default_value.to_owned())
 }
 
 #[cfg(test)]

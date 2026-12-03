@@ -2,11 +2,13 @@ use std::{
     collections::BTreeMap,
     env, fs,
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::Instant,
 };
 
 use anyhow::{bail, Context};
+use foundation_publisher_core::public_data_control_support::RepoRoot;
+use foundation_shared_kernel::settings::{self, non_blank};
 use futures_util::{stream, StreamExt};
 use serde::Serialize;
 use serde_json::Value as JsonValue;
@@ -17,8 +19,7 @@ use crate::public_data_bronze_lane_registry::{
     LANE_REGISTRY_SCHEMA_VERSION,
 };
 use crate::public_data_control_support::{
-    env_path, git_head, optional_env_value, read_json, repo_relative_path, resolve_repo_path,
-    utc_now, write_json_file,
+    git_head, read_json, repo_relative_path, resolve_repo_path, utc_now, write_json_file,
 };
 
 const ORCHESTRATION_SCHEMA_VERSION: &str =
@@ -133,7 +134,10 @@ async fn execute_and_report(
     selected_lanes: Vec<SelectedLane>,
     effective_max_concurrent_lanes: usize,
 ) -> anyhow::Result<()> {
-    let lane_executor_exe = resolve_lane_executor_exe(config.lane_executor_exe.clone())?;
+    let lane_executor_exe = resolve_lane_executor_exe(
+        config.lane_executor_exe.clone(),
+        config.outbox_publisher_exe.clone(),
+    )?;
     let lane_reports = execute_lanes(
         selected_lanes,
         effective_max_concurrent_lanes,
@@ -186,6 +190,7 @@ struct OrchestratorConfig {
     output_path: PathBuf,
     lane_registry_path: PathBuf,
     lane_executor_exe: Option<PathBuf>,
+    outbox_publisher_exe: Option<PathBuf>,
     max_concurrent_lanes: usize,
     execute: bool,
     confirm_execution: bool,
@@ -193,46 +198,54 @@ struct OrchestratorConfig {
     skip_lane_ids: Vec<String>,
 }
 
+/// The settings of the public-data Bronze lane orchestrator (root ADR-0410 R1).
+#[derive(clap::Args, Clone, Debug)]
+pub struct OrchestratorSettings {
+    #[command(flatten)]
+    root: RepoRoot,
+    #[arg(long = "public-data-bronze-lane-executor-exe", env = "FOUNDATION_PLATFORM_PUBLIC_DATA_BRONZE_LANE_EXECUTOR_EXE", value_parser = non_blank)]
+    lane_executor_exe: Option<String>,
+    #[arg(long = "outbox-publisher-exe", env = "FOUNDATION_PLATFORM_OUTBOX_PUBLISHER_EXE", value_parser = non_blank)]
+    outbox_publisher_exe: Option<String>,
+    #[arg(long = "public-data-bronze-lane-orchestration-output-path", env = "FOUNDATION_PLATFORM_PUBLIC_DATA_BRONZE_LANE_ORCHESTRATION_OUTPUT_PATH", value_parser = non_blank, default_value = DEFAULT_OUTPUT_PATH)]
+    output_path: String,
+    #[arg(long = "public-data-bronze-lane-registry-path", env = "FOUNDATION_PLATFORM_PUBLIC_DATA_BRONZE_LANE_REGISTRY_PATH", value_parser = non_blank, default_value = DEFAULT_LANE_REGISTRY_PATH)]
+    lane_registry_path: String,
+    #[arg(long = "public-data-bronze-lane-max-concurrent-lanes", env = "FOUNDATION_PLATFORM_PUBLIC_DATA_BRONZE_LANE_MAX_CONCURRENT_LANES", value_parser = non_blank)]
+    max_concurrent_lanes: Option<String>,
+    #[arg(long = "public-data-bronze-lane-execute", env = "FOUNDATION_PLATFORM_PUBLIC_DATA_BRONZE_LANE_EXECUTE", value_parser = non_blank)]
+    execute: Option<String>,
+    #[arg(long = "confirm-public-data-bronze-lane-execution", env = "FOUNDATION_PLATFORM_CONFIRM_PUBLIC_DATA_BRONZE_LANE_EXECUTION", value_parser = non_blank)]
+    confirm_execution: Option<String>,
+    #[arg(long = "public-data-bronze-include-lane-ids", env = "FOUNDATION_PLATFORM_PUBLIC_DATA_BRONZE_INCLUDE_LANE_IDS", value_parser = non_blank)]
+    include_lane_ids: Option<String>,
+    #[arg(long = "public-data-bronze-skip-lane-ids", env = "FOUNDATION_PLATFORM_PUBLIC_DATA_BRONZE_SKIP_LANE_IDS", value_parser = non_blank)]
+    skip_lane_ids: Option<String>,
+}
+
 impl OrchestratorConfig {
     fn from_env() -> anyhow::Result<Self> {
-        let root = env_path("FOUNDATION_PLATFORM_REPO_ROOT", ".")?;
+        let given: OrchestratorSettings = settings::load()?;
+        let root = given.root.path();
         let root = fs::canonicalize(&root)
             .with_context(|| format!("failed to resolve repo root {}", root.display()))?;
-        let lane_executor_exe =
-            optional_env_value("FOUNDATION_PLATFORM_PUBLIC_DATA_BRONZE_LANE_EXECUTOR_EXE")?
-                .map(PathBuf::from);
         Ok(Self {
-            output_path: resolve_repo_path(
-                &root,
-                &env_path(
-                    "FOUNDATION_PLATFORM_PUBLIC_DATA_BRONZE_LANE_ORCHESTRATION_OUTPUT_PATH",
-                    DEFAULT_OUTPUT_PATH,
-                )?,
-                "output path",
-            )?,
+            output_path: resolve_repo_path(&root, Path::new(&given.output_path), "output path")?,
             lane_registry_path: resolve_repo_path(
                 &root,
-                &env_path(
-                    "FOUNDATION_PLATFORM_PUBLIC_DATA_BRONZE_LANE_REGISTRY_PATH",
-                    DEFAULT_LANE_REGISTRY_PATH,
-                )?,
+                Path::new(&given.lane_registry_path),
                 "lane registry path",
             )?,
-            lane_executor_exe,
-            max_concurrent_lanes: parse_usize_env(
+            lane_executor_exe: given.lane_executor_exe.map(PathBuf::from),
+            outbox_publisher_exe: given.outbox_publisher_exe.map(PathBuf::from),
+            max_concurrent_lanes: parse_lane_count(
                 "FOUNDATION_PLATFORM_PUBLIC_DATA_BRONZE_LANE_MAX_CONCURRENT_LANES",
-                0,
+                given.max_concurrent_lanes.as_deref(),
             )?,
-            execute: env_flag("FOUNDATION_PLATFORM_PUBLIC_DATA_BRONZE_LANE_EXECUTE")?,
-            confirm_execution: env_flag(
-                "FOUNDATION_PLATFORM_CONFIRM_PUBLIC_DATA_BRONZE_LANE_EXECUTION",
-            )?,
-            include_lane_ids: parse_id_list_env(
-                "FOUNDATION_PLATFORM_PUBLIC_DATA_BRONZE_INCLUDE_LANE_IDS",
-            )?,
-            skip_lane_ids: parse_id_list_env(
-                "FOUNDATION_PLATFORM_PUBLIC_DATA_BRONZE_SKIP_LANE_IDS",
-            )?,
+            execute: given.execute.as_deref() == Some("1"),
+            confirm_execution: given.confirm_execution.as_deref() == Some("1"),
+            include_lane_ids: parse_id_list(given.include_lane_ids.as_deref()),
+            skip_lane_ids: parse_id_list(given.skip_lane_ids.as_deref()),
             root,
         })
     }
@@ -442,14 +455,17 @@ fn environment_keys(environment: &BTreeMap<String, String>) -> Vec<String> {
     environment.keys().cloned().collect()
 }
 
-fn resolve_lane_executor_exe(explicit: Option<PathBuf>) -> anyhow::Result<PathBuf> {
+fn resolve_lane_executor_exe(
+    explicit: Option<PathBuf>,
+    outbox_publisher_exe: Option<PathBuf>,
+) -> anyhow::Result<PathBuf> {
     if let Some(path) = explicit {
         if !path.as_os_str().is_empty() {
             return Ok(path);
         }
     }
-    if let Some(path) = optional_env_value("FOUNDATION_PLATFORM_OUTBOX_PUBLISHER_EXE")? {
-        return Ok(PathBuf::from(path));
+    if let Some(path) = outbox_publisher_exe {
+        return Ok(path);
     }
     env::current_exe().context("failed to resolve current outbox publisher executable")
 }
@@ -490,30 +506,24 @@ fn write_report(
     write_json_file(&config.output_path, &evidence)
 }
 
-fn parse_usize_env(name: &str, default: usize) -> anyhow::Result<usize> {
-    optional_env_value(name)?
-        .map(|raw| {
-            raw.parse::<usize>()
-                .with_context(|| format!("{name} must be zero for auto or a positive integer"))
-        })
-        .transpose()
-        .map(|value| value.unwrap_or(default))
+fn parse_lane_count(name: &str, raw: Option<&str>) -> anyhow::Result<usize> {
+    raw.map(|raw| {
+        raw.parse::<usize>()
+            .with_context(|| format!("{name} must be zero for auto or a positive integer"))
+    })
+    .transpose()
+    .map(Option::unwrap_or_default)
 }
 
-fn env_flag(name: &str) -> anyhow::Result<bool> {
-    Ok(optional_env_value(name)?.as_deref() == Some("1"))
-}
-
-fn parse_id_list_env(name: &str) -> anyhow::Result<Vec<String>> {
-    Ok(optional_env_value(name)?
-        .map(|raw| {
-            raw.split([';', ','])
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default())
+fn parse_id_list(raw: Option<&str>) -> Vec<String> {
+    raw.map(|raw| {
+        raw.split([';', ','])
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    })
+    .unwrap_or_default()
 }
 
 #[cfg(test)]

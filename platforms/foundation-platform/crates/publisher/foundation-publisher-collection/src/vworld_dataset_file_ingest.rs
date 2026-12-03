@@ -1,4 +1,4 @@
-use std::{env, fs, path::PathBuf, sync::Arc};
+use std::{fs, path::PathBuf, sync::Arc};
 
 use anyhow::{bail, Context};
 use chrono::{NaiveDate, Utc};
@@ -23,7 +23,7 @@ use collection_infrastructure::{
     VWorldDatasetLoginConfig,
 };
 use foundation_outbox::ObjectStorageStreamingService;
-use foundation_publisher_core::ledger_pool;
+use foundation_publisher_core::ledger_pool::{self, LedgerDatabase};
 use foundation_shared_kernel::ids::IngestionRunId;
 use foundation_shared_kernel::ids::SourceCatalogId;
 use futures_util::{stream, StreamExt};
@@ -33,10 +33,7 @@ use uuid::Uuid;
 use crate::bronze_object_storage::live_write_bronze_streaming_object_storage_from_env;
 use crate::bulk_streaming_bronze::BronzeStreamingObjectStorageWriter;
 use crate::content_spool::{spool_payload, SpoolDir};
-use crate::public_data_control_support::{optional_env_value, required_env_value};
-use crate::vworld_credentials::{
-    optional_vworld_password, optional_vworld_username, vworld_password_name, vworld_username_name,
-};
+use crate::vworld_credentials::{vworld_password_name, vworld_username_name};
 
 const DEFAULT_FILE_INVENTORY_PATH: &str = "target/audit/vworld-dataset-file-inventory.json";
 const DEFAULT_EVIDENCE_PATH: &str = "target/audit/vworld-dataset-file-ingest-evidence.json";
@@ -79,12 +76,9 @@ pub async fn run() -> anyhow::Result<()> {
         crate::bronze_object_storage::live_write_target_preflight()
             .context("VWorld dataset file ingest live-write target preflight failed")?;
         // Its files' database work runs config.max_in_flight at a time (buffer_unordered below).
-        let pool = ledger_pool::connect_concurrent(
-            &env::var("DATABASE_URL").context("DATABASE_URL is required")?,
-            config.max_in_flight,
-        )
-        .await
-        .context("failed to connect to database for VWorld dataset file ingest")?;
+        let pool = ledger_pool::connect_concurrent(config.database.url()?, config.max_in_flight)
+            .await
+            .context("failed to connect to database for VWorld dataset file ingest")?;
         let repo = PgBronzeIngestRepository::new(pool.clone());
         let uow = PgBronzeIngestUnitOfWork::new(pool);
         archive_reports =
@@ -321,6 +315,7 @@ struct VWorldDatasetFileIngestConfig {
     /// `FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_SPOOL_DIR`: where a content-addressed run spools each
     /// body while hashing it (root ADR-0168). Required for `content_addressed`.
     spool_dir: Option<PathBuf>,
+    database: LedgerDatabase,
 }
 
 /// How a landed file's Bronze key is chosen (`FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_BRONZE_KEY`).
@@ -359,74 +354,6 @@ fn parse_bronze_key_form(raw: Option<&str>) -> anyhow::Result<BronzeKeyForm> {
         Some(other) => {
             bail!("{BRONZE_KEY_ENV} must be provider_file_id or content_addressed, not {other:?}")
         }
-    }
-}
-
-impl VWorldDatasetFileIngestConfig {
-    fn from_env() -> anyhow::Result<Self> {
-        Ok(Self {
-            file_inventory_path: optional_env_value(
-                "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_INVENTORY_PATH",
-            )?
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_FILE_INVENTORY_PATH)),
-            evidence_path: optional_env_value(
-                "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_INGEST_EVIDENCE_PATH",
-            )?
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_EVIDENCE_PATH)),
-            user_agent: optional_env_value("FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_USER_AGENT")?
-                .unwrap_or_else(|| DEFAULT_USER_AGENT.to_owned()),
-            page_size: optional_env_value("FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_PAGE_SIZE")?
-                .map(|value| {
-                    parse_positive_u64("FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_PAGE_SIZE", &value)
-                })
-                .transpose()?
-                .unwrap_or(DEFAULT_PAGE_SIZE),
-            cookie_header: optional_env_value("FOUNDATION_PLATFORM_VWORLD_DATASET_COOKIE_HEADER")?,
-            username: optional_vworld_username()?,
-            password: optional_vworld_password()?,
-            live_write: optional_env_value("FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_LIVE_WRITE")?,
-            max_jobs: optional_env_value("FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_MAX_JOBS")?
-                .map(|value| {
-                    parse_positive_usize("FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_MAX_JOBS", &value)
-                })
-                .transpose()?,
-            max_files: optional_env_value("FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_MAX_FILES")?
-                .map(|value| {
-                    parse_positive_usize(
-                        "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_MAX_FILES",
-                        &value,
-                    )
-                })
-                .transpose()?,
-            max_new_bytes: optional_env_value(MAX_NEW_BYTES_ENV)?
-                .map(|value| parse_positive_u64(MAX_NEW_BYTES_ENV, &value))
-                .transpose()?,
-            max_in_flight: parse_dataset_file_max_in_flight(optional_env_value(
-                "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_MAX_IN_FLIGHT",
-            )?)?,
-            full_download_confirmed: live_write_enabled(
-                optional_env_value(
-                    "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_CONFIRM_FULL_DOWNLOAD",
-                )?
-                .as_deref(),
-            ),
-            exclude_selection_archives: live_write_enabled(
-                optional_env_value(
-                    "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_EXCLUDE_SELECTION_ARCHIVES",
-                )?
-                .as_deref(),
-            ),
-            defer_provider_acquisition_blocked: live_write_enabled(
-                optional_env_value(
-                    "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_DEFER_PROVIDER_ACQUISITION_BLOCKED",
-                )?
-                .as_deref(),
-            ),
-            bronze_key: parse_bronze_key_form(optional_env_value(BRONZE_KEY_ENV)?.as_deref())?,
-            spool_dir: optional_env_value(SPOOL_DIR_ENV)?.map(PathBuf::from),
-        })
     }
 }
 
@@ -970,8 +897,7 @@ async fn persist_file_stream(
     // resolved R2 target before the first put. Reached only when live write is enabled.
     crate::bronze_object_storage::live_write_target_preflight()
         .context("VWorld dataset file ingest live-write target preflight failed")?;
-    let database_url = required_env_value("DATABASE_URL")?;
-    let pool = ledger_pool::connect(&database_url)
+    let pool = ledger_pool::connect(config.database.url()?)
         .await
         .context("failed to connect to database for VWorld dataset file ingest")?;
     let uow = PgBronzeIngestUnitOfWork::new(pool);
@@ -1495,5 +1421,8 @@ pub use sweep_plan::selection_archives_bronze_lacks;
 pub use sweep_plan::{files_bronze_lacks, inventory_of_releases, release_key, LackedFile};
 #[cfg(test)]
 mod deferred_files_tests;
+mod settings;
+pub use settings::VWorldDatasetFileIngestSettings;
+
 #[cfg(test)]
 mod tests;

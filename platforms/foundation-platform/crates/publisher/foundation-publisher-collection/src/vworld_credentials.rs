@@ -1,9 +1,8 @@
 use std::{collections::BTreeMap, sync::OnceLock};
 
-use anyhow::Context;
 use serde::Deserialize;
 
-use crate::public_data_control_support::optional_env_value;
+use foundation_shared_kernel::settings::non_blank;
 
 const ENVIRONMENT_VARIABLE_NAMING_CONTRACT: &str =
     include_str!("../../../../config/environment-variable-naming.contract.json");
@@ -146,33 +145,109 @@ fn emit_deprecated_alias_warning(alias: &str, canonical: &str) {
     );
 }
 
-fn resolve_process_credential(credential: VWorldCredential) -> anyhow::Result<Option<String>> {
-    resolve_vworld_credential_with_warning(
-        credential,
-        optional_env_value,
-        emit_deprecated_alias_warning,
-    )
+/// The VWorld sign-in of a dataset download.
+///
+/// Each credential is a setting under its canonical name and under each deprecated alias of
+/// `config/environment-variable-naming.contract.json`, made from the contract when clap asks (the names live
+/// there alone); the canonical one wins, and an alias is warned by name.
+#[derive(Clone, Debug, Default)]
+pub struct VWorldLoginSettings {
+    given: BTreeMap<String, String>,
 }
 
-pub fn required_vworld_api_key() -> anyhow::Result<String> {
-    let canonical = &vworld_migration()?
-        .credentials
-        .get(VWorldCredential::ApiKey)
-        .canonical;
-    resolve_process_credential(VWorldCredential::ApiKey)?
-        .with_context(|| format!("{canonical} is required"))
+/// The login credentials' names, each canonical name first and then its aliases, and whether it is an alias.
+fn login_names() -> Vec<(String, bool)> {
+    let Ok(migration) = vworld_migration() else {
+        return Vec::new();
+    };
+    [VWorldCredential::Username, VWorldCredential::Password]
+        .into_iter()
+        .flat_map(|credential| {
+            let names = migration.credentials.get(credential);
+            std::iter::once((names.canonical.clone(), false)).chain(
+                names
+                    .deprecated_aliases
+                    .iter()
+                    .map(|alias| (alias.clone(), true)),
+            )
+        })
+        .collect()
 }
 
-pub fn optional_vworld_domain() -> anyhow::Result<Option<String>> {
-    resolve_process_credential(VWorldCredential::Domain)
+impl clap::FromArgMatches for VWorldLoginSettings {
+    fn from_arg_matches(matches: &clap::ArgMatches) -> Result<Self, clap::Error> {
+        let given = login_names()
+            .into_iter()
+            .filter_map(|(name, _)| {
+                let value = matches.try_get_one::<String>(&name).ok().flatten()?.clone();
+                Some((name, value))
+            })
+            .collect();
+        Ok(Self { given })
+    }
+
+    fn update_from_arg_matches(&mut self, matches: &clap::ArgMatches) -> Result<(), clap::Error> {
+        *self = Self::from_arg_matches(matches)?;
+        Ok(())
+    }
 }
 
-pub fn optional_vworld_username() -> anyhow::Result<Option<String>> {
-    resolve_process_credential(VWorldCredential::Username)
+impl clap::Args for VWorldLoginSettings {
+    fn augment_args(command: clap::Command) -> clap::Command {
+        login_names()
+            .into_iter()
+            .fold(command, |command, (name, alias)| {
+                // The canonical name without its prefix, an alias whole behind `alias-`: an alias that is the
+                // canonical name without its prefix must not take the canonical long name.
+                let long = if alias {
+                    format!("alias-{}", name.to_ascii_lowercase().replace('_', "-"))
+                } else {
+                    name.strip_prefix("FOUNDATION_PLATFORM_")
+                        .unwrap_or(&name)
+                        .to_ascii_lowercase()
+                        .replace('_', "-")
+                };
+                command.arg(
+                    clap::Arg::new(name.clone())
+                        .long(long)
+                        .env(name)
+                        .value_parser(non_blank)
+                        .action(clap::ArgAction::Set)
+                        .hide_env_values(true)
+                        .hide(alias),
+                )
+            })
+    }
+
+    fn augment_args_for_update(command: clap::Command) -> clap::Command {
+        Self::augment_args(command)
+    }
 }
 
-pub fn optional_vworld_password() -> anyhow::Result<Option<String>> {
-    resolve_process_credential(VWorldCredential::Password)
+impl VWorldLoginSettings {
+    /// The username, canonical first.
+    ///
+    /// # Errors
+    /// Fails when the naming contract does not parse.
+    pub fn username(&self) -> anyhow::Result<Option<String>> {
+        resolve_vworld_credential_from_map_with_warning(
+            &self.given,
+            VWorldCredential::Username,
+            emit_deprecated_alias_warning,
+        )
+    }
+
+    /// The password, canonical first.
+    ///
+    /// # Errors
+    /// Fails when the naming contract does not parse.
+    pub fn password(&self) -> anyhow::Result<Option<String>> {
+        resolve_vworld_credential_from_map_with_warning(
+            &self.given,
+            VWorldCredential::Password,
+            emit_deprecated_alias_warning,
+        )
+    }
 }
 
 pub fn normalize_vworld_credentials_in_map(
@@ -261,10 +336,50 @@ pub fn redact_sensitive_vworld_environment_names(value: &str) -> String {
 mod tests {
     use std::collections::BTreeMap;
 
+    use clap::Args as _;
+
     use super::{
         normalize_vworld_credentials_in_map_with_warning,
-        resolve_vworld_credential_from_map_with_warning, VWorldCredential,
+        resolve_vworld_credential_from_map_with_warning, vworld_migration, VWorldCredential,
+        VWorldLoginSettings,
     };
+
+    #[test]
+    fn the_login_settings_declare_the_contracts_names_canonical_first() {
+        let credentials = &vworld_migration().expect("contract").credentials;
+        let mut contract = Vec::new();
+        for credential in [VWorldCredential::Username, VWorldCredential::Password] {
+            let names = credentials.get(credential);
+            contract.push(names.canonical.clone());
+            contract.extend(names.deprecated_aliases.iter().cloned());
+        }
+        let declared: Vec<String> = VWorldLoginSettings::augment_args(clap::Command::new("login"))
+            .get_arguments()
+            .filter_map(|arg| Some(arg.get_env()?.to_str()?.to_owned()))
+            .collect();
+        assert_eq!(declared, contract);
+    }
+
+    #[test]
+    fn an_alias_signs_in_when_the_canonical_name_is_unset() {
+        let pairs = BTreeMap::from([
+            ("VWORLD_USERNAME".to_owned(), "synthetic-user".to_owned()),
+            (
+                "FOUNDATION_PLATFORM_VWORLD_PASSWORD".to_owned(),
+                "synthetic-pass".to_owned(),
+            ),
+        ]);
+        let login: VWorldLoginSettings =
+            foundation_shared_kernel::settings::from_pairs(&pairs).expect("settings");
+        assert_eq!(
+            login.username().expect("contract").as_deref(),
+            Some("synthetic-user")
+        );
+        assert_eq!(
+            login.password().expect("contract").as_deref(),
+            Some("synthetic-pass")
+        );
+    }
 
     #[test]
     fn canonical_value_wins_without_reading_a_deprecated_alias() {
