@@ -460,18 +460,21 @@ while IFS= read -r workflow; do
     fail "$workflow uses a self-hosted or variable runner; public code must use a literal GitHub-hosted runner"
   fi
   if grep -q 'secrets\.' "$workflow"; then
-    # root ADR-0294: foundation-ci.yml may name exactly the three R2 compiler-cache secrets (endpoint
-    # + read-write key pair) so public CI shares a compiler cache. Those keys reach only that one
-    # bucket, so a leak touches build output, not live data. Any other secret, and any secret in any
-    # other public workflow, is still a live operation that belongs in the private ops boundary.
+    # root ADR-0294: foundation-ci.yml and foundation-release-build.yml may name exactly the R2
+    # compiler-cache secrets (the endpoint, the retiring read-write pair, and path B's pair, W126d: the
+    # repository's reads, environment ci-cache-write's writes) so public CI shares a compiler cache.
+    # Those keys reach only their bucket, so a leak touches build output, not live data. Any other
+    # secret, and any secret in any other public workflow, is still a live operation that belongs in
+    # the private ops boundary.
     other_secret="$(grep -oE 'secrets\.[A-Za-z0-9_]+' "$workflow" \
-      | grep -vE '^secrets\.(SCCACHE_R2_ENDPOINT|SCCACHE_R2_ACCESS_KEY_ID|SCCACHE_R2_SECRET_ACCESS_KEY)$' \
+      | grep -vE '^secrets\.(SCCACHE_R2_ENDPOINT|SCCACHE_R2_ACCESS_KEY_ID|SCCACHE_R2_SECRET_ACCESS_KEY|CI_SCCACHE_ACCESS_KEY_ID|CI_SCCACHE_SECRET_ACCESS_KEY)$' \
       || true)"
     # Root ADR-0637: cloudflare-apply.yml reads the secrets of GitHub environment cloudflare-prod (main only, no
     # admin bypass), which tools/conftest/workflow (edge_secrets) admits by name and only in the jobs entering it.
+    case "$(basename "$workflow")" in foundation-ci.yml | foundation-release-build.yml) compiler_cache=1 ;; *) compiler_cache= ;; esac
     if [ "$(basename "$workflow")" = cloudflare-apply.yml ]; then
       :
-    elif [ "$(basename "$workflow")" != foundation-ci.yml ] || [ -n "$other_secret" ]; then
+    elif [ -z "$compiler_cache" ] || [ -n "$other_secret" ]; then
       fail "$workflow consumes repository secrets; live operations belong in the private ops boundary"
     fi
   fi

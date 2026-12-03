@@ -1,3 +1,11 @@
+# CI's compiler cache (root ADR-0294 path B, W126d): the release build (scripts/deploy/foundation-release-build.py)
+# puts the pinned sccache in this empty stage's place, and when its job holds the store's key it hands the settings in
+# as the secret `sccache`, which the cargo RUNs below source. Without them (a build by hand, a fork's pull request),
+# or with a key the store refuses (sccache v0.18.0 then fails to start its server: src/server.rs storage check),
+# they compile as before. A changed Cargo.lock then recompiles only the crates it changed, and the bundled DuckDB C++
+# only when its version changes (cc-rs takes RUSTC_WRAPPER=sccache as its C/C++ wrapper too).
+FROM scratch AS sccache
+
 FROM rust:1.99.1-bookworm@sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c434daa3dfba888d63e AS chef
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -14,7 +22,8 @@ RUN apt-get update \
 # cargo-chef splits the build into a dependency layer keyed only by Cargo.lock and the
 # manifests, and the workspace's own code (root ADR-0155). The release admission keeps that
 # layer in a content-addressed BuildKit cache, so a release whose lockfile did not change
-# reuses the bundled DuckDB C++ build instead of spending ~40 minutes on it again.
+# reuses the bundled DuckDB C++ build instead of spending ~40 minutes on it again; a release whose lockfile
+# changed takes each unchanged crate from CI's compiler cache (the sccache stage above).
 # BuildKit checks each archive against its pinned digest before the layer exists. One archive per
 # platform the image is built for: linux/amd64 for the data host's release, linux/arm64 for the AWS
 # images (root ADR-0619 §7); the build unpacks the one TARGETARCH names and refuses any other.
@@ -47,7 +56,10 @@ FROM chef AS rust-builder
 ARG CARGO_BUILD_JOBS=2
 ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
 COPY --from=planner /src/recipe.json /src/recipe.json
-RUN cargo chef cook --locked --release -p foundation-outbox-publisher --recipe-path /src/recipe.json
+RUN --mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sccache \
+    if [ -s /run/secrets/sccache ]; then . /run/secrets/sccache; "$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi \
+    && cargo chef cook --locked --release -p foundation-outbox-publisher --recipe-path /src/recipe.json \
+    && if [ -n "${RUSTC_WRAPPER:-}" ]; then "${RUSTC_WRAPPER}" --stop-server; fi
 
 COPY Cargo.toml Cargo.lock /src/
 COPY crates /src/crates
@@ -62,7 +74,10 @@ COPY infra/lakehouse/contracts /src/infra/lakehouse/contracts
 # The Bronze epoch reads the bucket's lock on bronze/ before it deletes an old key (root ADR-0626 §8 N2).
 COPY infra/cloudflare/foundation-platform-lakehouse-prod.bucket-lock.json /src/infra/cloudflare/
 
-RUN cargo build --locked --release -p foundation-outbox-publisher
+RUN --mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sccache \
+    if [ -s /run/secrets/sccache ]; then . /run/secrets/sccache; "$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi \
+    && cargo build --locked --release -p foundation-outbox-publisher \
+    && if [ -n "${RUSTC_WRAPPER:-}" ]; then "${RUSTC_WRAPPER}" --stop-server; fi
 
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 

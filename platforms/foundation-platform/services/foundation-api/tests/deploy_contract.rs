@@ -145,10 +145,14 @@ fn api_image_is_locked_non_root_and_health_checked() -> TestResult {
     assert!(dockerfile.contains("USER 10001:10001"));
     assert!(dockerfile.contains("HEALTHCHECK"));
     assert!(dockerfile.contains("foundation-migrate"));
-    assert!(dockerfile
-        .lines()
-        .filter(|line| line.starts_with("FROM "))
-        .all(|line| line.contains("@sha256:")));
+    // `scratch` is Docker's reserved empty image (the release build's sccache stage).
+    assert!(
+        dockerfile
+            .lines()
+            .filter(|line| line.starts_with("FROM "))
+            .all(|line| line.contains("@sha256:")
+                || line.split_whitespace().nth(1) == Some("scratch"))
+    );
     assert!(!dockerfile.contains("apt-get install"));
     assert!(!dockerfile.contains("COPY . ."));
     assert!(!dockerfile.contains("latest"));
@@ -205,13 +209,15 @@ fn all_docker_and_compose_images_are_immutable_and_helpers_are_non_root() -> Tes
         "services/foundation-provider-acquisition-worker/Dockerfile.raon-batch",
     ] {
         let contents = read_area_file(dockerfile)?;
-        // A FROM that names an earlier stage of the same file is not an image reference.
+        // A FROM that names an earlier stage of the same file is not an image reference, and
+        // `scratch` is Docker's reserved empty image, nothing a registry can move (the release
+        // build's `FROM scratch AS sccache`, root ADR-0294 path B).
         let mut stages = Vec::new();
         for line in contents.lines().filter(|line| line.starts_with("FROM ")) {
             let words: Vec<&str> = line.split_whitespace().collect();
             let image = words.get(1).copied().unwrap_or_default();
             assert!(
-                image.contains("@sha256:") || stages.contains(&image),
+                image.contains("@sha256:") || image == "scratch" || stages.contains(&image),
                 "{dockerfile} has a mutable FROM: {line}"
             );
             if let [.., keyword, stage] = words.as_slice() {
