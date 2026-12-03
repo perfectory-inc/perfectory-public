@@ -206,6 +206,7 @@
         "platforms/foundation-platform/infra/shape-ledger/**",
         "platforms/foundation-platform/infra/lakehouse-bucket/**",
         "platforms/foundation-platform/config/lakehouse-bucket.contract.json",
+        "tools/sccache.env",
         "platforms/foundation-platform/config/cdn-front-door.contract.json",
         "platforms/foundation-platform/infra/compose/grant-foundation-runtime.sql",
         "platforms/foundation-platform/infra/compose/finalize-foundation.sql",

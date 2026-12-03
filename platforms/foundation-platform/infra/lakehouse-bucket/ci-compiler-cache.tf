@@ -12,9 +12,14 @@
 # buckets_reason). It sits in this stack because this is the stack cloudflare-apply.yml applies to make R2
 # buckets; the lakehouse bucket's resources do not read anything here, nor this anything of theirs.
 
+locals {
+  # The name's one home is tools/sccache.env, which every CI build that uses the store reads too.
+  ci_compiler_cache_bucket = regex("(?m)^SCCACHE_BUCKET=(\\S+)$", file("${path.module}/../../../../tools/sccache.env"))[0]
+}
+
 resource "cloudflare_r2_bucket" "ci_compiler_cache" {
   account_id = var.account_id
-  name       = "perfectory-ci-sccache"
+  name       = local.ci_compiler_cache_bucket
   # GitHub's hosted runners, which do all the reading and writing, run in North America; best effort, honoured
   # only at creation.
   location = "enam"
