@@ -782,7 +782,10 @@ pub(crate) async fn call_gateway(
         if answer.is_ok() || rate.unreachable() || last_status.load(Ordering::Relaxed) != 429 {
             break;
         }
-        tokio::time::sleep(WINDOW.delay(wait, None)).await;
+        // The rate's own wait on the shared backoff (counted in its evidence as a failure): a collector
+        // waits only on its provider's rate (scripts/guard/collectors-wait-only-on-the-provider.py).
+        rate.wait_after_failure(&WINDOW, wait, tokio::time::Instant::now() + WINDOW.max)
+            .await;
         answer = execute_paced(&ctx, rate, &attempt).await;
     }
     let answer = answer.map_err(|error| anyhow::anyhow!("{label} failed: {error}"));
