@@ -204,3 +204,56 @@ RTMS run b76e0131(06:13-06:52Z)은 149 달을 담았다. 하지만 12 API 중 11
 
 시험: `a_429_window_is_waited_out_and_every_api_of_the_key_shares_one_rate`, `a_bare_429_that_outlasts_the_attempts_parks_only_that_api`
 (시도 × (기다림 + 1)), RTMS `a_429_that_outlasts_the_attempts_parks_its_kind_and_the_next_kind_is_asked`.
+
+**2026-12-03 덧붙임 c(W101f, 코디네이터 결정): 백오프를 넘긴 429 는 그 run 에서만 그 API 를 멈춘다. 하루를 세우는 것은 할당량 답뿐이다.**
+덧붙임 b 가 산 뒤의 RTMS run 0e1a2a16(12-04 KST 첫 run, 15:02-15:16Z)에서도 12 API 중 11 개가 75-106 번 답한 뒤 429 를 냈다. 그 429 는
+63 초의 백오프와 0.5 req/s 까지 깎인 키 속도를 넘겼다. 코디네이터가 사장의 포털에서 확인했다: RTMS 16 개 활용신청은 모두 운영 계정이고
+하루 1,000,000 번이다. 그러니 그 429 는 하루 할당량이 아니라 게이트웨이의 폭주 벌칙이다.
+
+1. **시도와 백오프를 넘긴 429 는 그 API 를 이 run 에서만 멈춘다**(`Fetcher::run_parked`, Onbid 는 `Sent::OverBudget`). 요약의 `parked_until`
+   은 "the next run" 이고, 완료 검사는 WARN 이다. 다음 run(박자든 수동이든)이 다시 묻는다. 파일 데이터의 OpenAPI 대조는 그 run 에서
+   그 이유로 건너뛴다.
+2. **KST 하루를 세우는 것은 할당량 답뿐이다**: 코드 22, 또는 할당량이 넘었다고 말하는 429 다(`Budget::quota_answered`).
+3. **잘못된 규칙으로 저장된 하루 세움은 버린다**: 상태의 필드가 `quota_refused` 에서 `quota_answered` 로 바뀌었다. 그래서 12-03 에 429
+   로 적힌 세움은 읽히지 않는다. 그날 어떤 run 도 할당량 답을 받지 않았다(이력 12-03). 손으로 상태를 고치지 않는다.
+4. 계획한 API 가 모두 세워졌고(하루든 run 이든) 아무것도 담지 못한 run 만 멈춘 것이다. Onbid 의 계획은 그날 물은 API 들이다
+   (덧붙임 b 뒤로 속도 증거는 키 하나라 API 이름이 없다).
+
+다음(측정 뒤): 벌칙이 얼마나 가는지와 실제 초당 한도를 매시간의 수동 run 으로 잰다. 그다음 키 속도가 한도 아래에서 시작해 올라가게
+한다(AIMD/CUBIC, 처음부터 벌칙을 밟지 않게).
+
+시험: `a_bare_429_that_outlasts_the_attempts_parks_only_that_api`(이 run 만, 다음 run 은 다시 물음),
+`a_parked_api_waits_for_the_next_kst_midnight_or_the_next_run_and_only_a_run_of_parked_apis_alone_fails`,
+`a_state_saved_with_the_old_day_parks_loads_without_them`, RTMS `a_429_that_outlasts_the_attempts_parks_its_kind_and_the_next_kind_is_asked`.
+
+**2026-12-04 덧붙임 d(W101g): 키의 속도 하나도 API 마다 429 를 적는다.** 덧붙임 b 뒤로 속도 증거는 키 하나라 어느 API 가 몇 번째 답에서
+429 를 받았고 그 벌칙이 언제 끝났는지 읽을 수 없었다. `call_gateway` 는 답마다 `ProviderRate::observe_answer(API, 상태, 필드)` 를 부르고,
+증거의 `operations` 가 API 마다 답 수, 429 수, 첫 429 전의 답 수, 첫·마지막 429 의 시각, 첫 429 뒤 처음 받은 다른 답의 시각, 본
+`X-RateLimit-Limit` 들, 가장 낮은 `Remaining`, 첫 429 까지의 마지막 답 40 개(시각·상태·필드)를 남긴다. 매시간의 수동 run 은 이것으로
+API 별 벌칙 길이와 창(필드가 몇 초에 걸쳐 0 이 되는지)을 잰다. 시험: `each_operation_of_a_shared_rate_keeps_its_429s_and_the_fields_that_led_to_them`.
+
+**2026-12-04 덧붙임 e(W101g, 코디네이터 결정): 할당량 답이 아닌 429 는 run 안에서 끝까지 물러섰다 다시 묻는다.** 덧붙임 c 의 1(백오프를 넘긴
+429 는 그 API 를 run 에서 멈춘다)을 대신한다. 2026-12-04 17:07-17:20Z 에 노트북에서 같은 키로 API 마다 1.5 초에 한 번 물었는데도 12 API 중
+3-6 개가 HTTP 429 코드 23(`LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR`, `X-RateLimit-Limit 35, Remaining 0`)을 냈고, 어느
+API 인지는 매번 달랐다. 그때 우리 AWS run 은 하나도 없었다. 코디네이터가 사장의 허락으로 옛 공짱 운영 계정을 읽기만 해서 찾았다. 그 계정의
+실거래 배치(`prod-gongzzang-batch-real-transaction`, 매일 17:00Z, 약 45 분)가 같은 시각에 돌았다. 그러니 키의 초당 한도는 함께 쓰는
+이가 있는 압력이다. 63 초 뒤 그 API 를 멈출 일이 아니다.
+
+1. **할당량 답이 아닌 429 는 물러섰다 다시 묻는다. 횟수의 끝은 없다**(`call_gateway`): 페이스 층의 시도 뒤 `WINDOW` 백오프(1 초부터 두 배,
+   32 초까지, full jitter)로 기다리고, 429 마다 키 속도를 깎는다. 답이 오거나, 할당량 답이 오거나, 응답을 잃어 도달 불가가 될 때까지다. 다른
+   시간 상한은 두지 않는다. run 의 끝은 플랫폼의 한도(`dagster.yaml` `run_monitoring.max_runtime_seconds`) 하나다.
+2. **run 세움(`Fetcher::run_parked`, `GatewayCall::parked`, 요약의 "the next run")은 없앴다.** 하루 세움은 그대로 할당량 답뿐이다
+   (`quota_answered`).
+3. **게이트웨이의 JSON 거절 본문을 읽는다**: `_type=json` 의 429 는 `OpenAPI_ServiceResponse.cmmMsgHeader.returnReasonCode` 에 코드를 담는다
+   (2026-12-04 측정). `result_code` 가 이것을 읽지 못하면 코드 22(하루 할당량)도 끝없이 기다렸을 것이다. 이제 22 는 하루 세움, 23 은 감속이다.
+
+4. **기다리는 동안 키의 풀에 다른 run 이 줄 서면 양보한다**(코디네이터 결정): 키 풀(root ADR-0630 2026-12-04 덧붙임)은 한 자리라 끝없는 기다림이
+   Onbid 의 매시 run 을 굶길 수 있다. run 의 Dagster op 가 같은 풀의 대기 run 을 보면 `FOUNDATION_PLATFORM_YIELD_FILE` 의 파일을 만든다.
+   `call_gateway` 는 429 를 기다릴 때마다 그 파일을 보고, 있으면 기다림을 끝낸다(`GatewayCall::yielded`). 그 run 은 더 묻지 않고, 담은
+   달과 상태를 저장한다. 그리고 WARN "yielded the key to a queued run of its pool" 과 요약의 `yielded` 로 끝난다. 다시 큐에 넣는 것은
+   Dagster 쪽이다(ADR-0630). 시험: `a_429_wait_yields_the_key_to_a_queued_run_of_its_pool`, RTMS
+   `a_429_wait_yields_the_key_and_the_month_is_asked_again_after`.
+
+시험: `a_429_that_outlasts_the_old_backoff_is_still_waited_out_and_answered`, RTMS
+`a_429_is_waited_out_past_the_old_backoff_and_the_kind_s_month_lands`(옛 63 초 백오프보다 429 하나 더), `the_gateway_s_volume_answers_slow_down_or_stop_for_the_day`
+(JSON 의 22·23), `a_parked_api_waits_for_the_next_kst_midnight_and_only_a_run_of_parked_apis_alone_fails`.

@@ -98,7 +98,7 @@ fn a_month_starts_unless_the_provider_gave_the_day_s_quota_answer() {
     state.roll_budget(at("2026-11-30T15:40:00Z"));
     let kind = "real_transaction_land_trade";
     assert!(state.fits(kind), "before the API's first answer");
-    state.budget.quota_refused.insert(kind.to_owned());
+    state.budget.quota_answered.insert(kind.to_owned());
     assert!(
         !state.fits(kind),
         "the provider's quota answer stops the day"
@@ -160,6 +160,8 @@ async fn an_unreachable_api_stops_its_month_asks_nothing_and_is_asked_again_next
         base_uri: "http://127.0.0.1:9".to_owned(),
         service_key: "test".to_owned(),
         rate,
+        yield_to: None,
+        yielded: false,
     };
     let mut state = State::default();
 
@@ -178,7 +180,7 @@ async fn an_unreachable_api_stops_its_month_asks_nothing_and_is_asked_again_next
     assert!(matches!(answer, MonthAnswer::Stopped));
     assert_eq!(fetcher.rate.requests(), 0, "nothing was sent");
     assert!(
-        state.budget.quota_refused.is_empty(),
+        state.budget.quota_answered.is_empty(),
         "not the day's quota: the next run asks it again"
     );
     assert_eq!(
@@ -188,21 +190,22 @@ async fn an_unreachable_api_stops_its_month_asks_nothing_and_is_asked_again_next
 }
 
 #[tokio::test]
-async fn a_429_that_outlasts_the_attempts_parks_its_kind_and_the_next_kind_is_asked() {
-    // 2026-12-03 run f3b55462: getRTMSDataSvcInduTrade answered HTTP 429 `TooManyRequests` through every
-    // attempt and the run failed before it asked any other kind. Each kind's API has its own quota:
-    // the 429 parks that kind until the quota's reset and the run asks the next (root ADR-0629,
-    // addendum 2026-12-03).
+async fn a_429_is_waited_out_past_the_old_backoff_and_the_kind_s_month_lands() {
+    // 2026-12-03 run f3b55462 failed whole on getRTMSDataSvcInduTrade answering HTTP 429 `TooManyRequests`;
+    // 2026-12-04: the key's per-second limit is shared with the old gongzzang production's daily batch. A 429
+    // is waited out as long as it lasts and parks nothing (root ADR-0629, addendum 2026-12-04 e).
     let contract = source_contract().unwrap();
-    let parked = "real_transaction_industrial_trade";
-    let asked = "real_transaction_land_trade";
+    let kind = "real_transaction_industrial_trade";
     let server = MockServer::start().await;
+    let refused = outbound_http_infrastructure::DATA_GO_KR.max_attempts * 7 + 1;
     Mock::given(method("GET"))
         .and(path(format!(
             "/{}/{}",
-            contract.kinds[parked].service, contract.kinds[parked].operation
+            contract.kinds[kind].service, contract.kinds[kind].operation
         )))
         .respond_with(ResponseTemplate::new(429).set_body_string("TooManyRequests"))
+        .up_to_n_times(u64::from(refused))
+        .with_priority(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
@@ -217,45 +220,81 @@ async fn a_429_that_outlasts_the_attempts_parks_its_kind_and_the_next_kind_is_as
         base_uri: server.uri(),
         service_key: "test".to_owned(),
         rate: ProviderRate::new(KEY_RATE),
+        yield_to: None,
+        yielded: false,
     };
     let mut state = State::default();
-    let now = at("2026-12-03T02:04:00Z");
+    let now = at("2026-12-04T17:10:00Z");
     state.roll_budget(now);
-    let month = month_index("2026-10").unwrap();
-    let districts = ["00000".to_owned()];
 
-    let first = ask_month(
+    let answer = ask_month(
         &mut fetcher,
         &contract,
         &mut state,
-        parked,
-        month,
-        &districts,
+        kind,
+        month_index("2026-10").unwrap(),
+        &["00000".to_owned()],
         now,
     )
     .await
     .unwrap();
-    assert!(matches!(first, MonthAnswer::Stopped));
-    assert!(!state.fits(parked), "parked for the rest of the KST day");
-    let second = ask_month(
-        &mut fetcher,
-        &contract,
-        &mut state,
-        asked,
-        month,
-        &districts,
-        now,
-    )
-    .await
-    .unwrap();
-    assert!(matches!(second, MonthAnswer::Whole(_)));
-    assert!(state.fits(asked));
+    assert!(matches!(answer, MonthAnswer::Whole(_)));
+    assert!(state.fits(kind), "no day's park on a 429");
+    assert_eq!(state.budget.calls.get(kind).copied(), Some(refused + 1));
+    assert!(parked_until(&state.budget.quota_answered, now).is_empty());
     assert_eq!(
-        parked_until(&state.budget.quota_refused, now),
-        BTreeMap::from([(parked.to_owned(), "2026-12-03T15:00:00+00:00".to_owned())])
+        run_warning(
+            &state.budget.quota_answered,
+            false,
+            now,
+            &fetcher.rate_evidence()
+        ),
+        None
     );
-    assert_eq!(
-        run_warning(&state.budget.quota_refused, now, &fetcher.rate_evidence()).as_deref(),
-        Some("provider quota spent, parked until 2026-12-03T15:00:00+00:00: real_transaction_industrial_trade")
+}
+
+#[tokio::test]
+async fn a_429_wait_yields_the_key_and_the_month_is_asked_again_after() {
+    // Root ADR-0630, 2026-12-04 note: the run's op made the yield file (a run of the key's pool is queued).
+    let contract = source_contract().unwrap();
+    let kind = "real_transaction_industrial_trade";
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(429).set_body_string("TooManyRequests"))
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let yield_to = dir.path().join("yield");
+    std::fs::write(&yield_to, b"").unwrap();
+    let mut fetcher = Fetcher {
+        http: reqwest::Client::new(),
+        base_uri: server.uri(),
+        service_key: "test".to_owned(),
+        rate: ProviderRate::new(KEY_RATE),
+        yield_to: Some(yield_to),
+        yielded: false,
+    };
+    let mut state = State::default();
+    let now = at("2026-12-04T17:10:00Z");
+    state.roll_budget(now);
+    let answer = ask_month(
+        &mut fetcher,
+        &contract,
+        &mut state,
+        kind,
+        month_index("2026-10").unwrap(),
+        &["00000".to_owned()],
+        now,
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(answer, MonthAnswer::Stopped),
+        "the month is dropped whole"
+    );
+    assert!(fetcher.yielded);
+    assert!(
+        state.fits(kind),
+        "no day's park: asked again after the waiting run"
     );
 }

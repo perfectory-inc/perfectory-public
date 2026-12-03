@@ -92,6 +92,16 @@ fn the_gateway_s_volume_answers_slow_down_or_stop_for_the_day() -> anyhow::Resul
         super::gateway_throttle(429, "API rate limit exceeded"),
         Some(SlowDown::TooManyRequests)
     );
+    // The gateway's own refusal in JSON (`_type=json`, measured 2026-12-04 with HTTP 429): code 23 slows down,
+    // code 22 is the day's quota, never waited out (root ADR-0629, addendum 2026-12-04 e).
+    let gateway = |code: &str| {
+        json!({"OpenAPI_ServiceResponse": {"cmmMsgHeader": {"returnReasonCode": code}}}).to_string()
+    };
+    assert_eq!(
+        super::gateway_throttle(429, &gateway("23")),
+        Some(SlowDown::ProviderCode("23".to_owned()))
+    );
+    assert_eq!(super::gateway_throttle(429, &gateway("22")), None);
     let quota_xml = "<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR</returnAuthMsg><returnReasonCode>22</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>";
     assert_eq!(super::gateway_throttle(200, quota_xml), None);
     let quota_named_only = "<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR</returnAuthMsg></cmmMsgHeader></OpenAPI_ServiceResponse>";
@@ -875,7 +885,7 @@ async fn a_spent_budget_stops_the_api_and_leaves_the_pass_incomplete() -> anyhow
     let now = at("2099-01-01T00:00:00Z");
     let mut state = State::default();
     state.roll_budget(now);
-    state.budget.quota_refused.insert("item_list".to_owned());
+    state.budget.quota_answered.insert("item_list".to_owned());
     let server = provider(&[item("A-1", 1)]).await?;
     let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
     let report = collect(&contract, &mut fetcher, &mut state, now).await?;
@@ -919,7 +929,7 @@ async fn a_per_second_answer_slows_the_api_and_the_request_is_asked_again() -> a
         .await?;
     assert!(matches!(sent, super::Sent::Answer(Answer::Rows { .. })));
     assert_eq!(state.budget.calls.get("item_detail").copied(), Some(2));
-    assert!(!state.budget.quota_refused.contains("item_detail"));
+    assert!(!state.budget.quota_answered.contains("item_detail"));
     // Only the answer that was data is a Bronze line; the slow-down is in the run's evidence.
     assert_eq!(fetcher.lines.get(&Api::ItemDetail).map(Vec::len), Some(1));
     let evidence = fetcher.rate_evidence();
@@ -969,21 +979,27 @@ async fn remaining_zero_in_the_rate_limit_fields_does_not_stop_the_api_for_the_d
         .await?;
     assert!(matches!(second, super::Sent::Answer(Answer::Rows { .. })));
     assert_eq!(state.budget.calls.get("item_detail").copied(), Some(2));
-    assert!(state.budget.quota_refused.is_empty());
+    assert!(state.budget.quota_answered.is_empty());
     Ok(())
 }
 
 #[tokio::test]
-async fn a_bare_429_that_outlasts_the_attempts_parks_only_that_api() -> anyhow::Result<()> {
-    // 2026-12-03 RTMS run f3b55462: an API answered HTTP 429 through every attempt with no quota words
-    // and the whole run failed. Whatever the body says, a 429 that outlives the window waits parks that
-    // API until its quota's reset; the run asks its other APIs (root ADR-0629, addendum 2026-12-03).
+async fn a_429_that_outlasts_the_old_backoff_is_still_waited_out_and_answered() -> anyhow::Result<()>
+{
+    // 2026-12-04: the key's per-second limit (code 23) is shared with the old gongzzang production's daily
+    // batch (17:00-17:50Z); a 429 is waited out as long as it lasts, never parks the API for the run or the
+    // day (root ADR-0629, addendum 2026-12-04 e). One 429 more than the old 63 s backoff let through.
     let contract = source_contract()?;
     let now = at("2099-01-01T00:00:00Z");
     let server = MockServer::start().await;
+    let refused = super::DATA_GO_KR.max_attempts * 7 + 1;
     Mock::given(method("GET"))
         .and(path(contract.item_detail.path.clone()))
-        .respond_with(ResponseTemplate::new(429))
+        .respond_with(ResponseTemplate::new(429).set_body_json(json!({"OpenAPI_ServiceResponse": {
+            "cmmMsgHeader": {"errMsg": "LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR",
+                             "returnReasonCode": "23"}}})))
+        .up_to_n_times(u64::from(refused))
+        .with_priority(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
@@ -998,36 +1014,67 @@ async fn a_bare_429_that_outlasts_the_attempts_parks_only_that_api() -> anyhow::
         ("cltrMngNo", "A-1".to_owned()),
         ("pbctCdtnNo", "1".to_owned()),
     ];
-    let parked = fetcher
+    let answered = fetcher
         .send(&mut state, Api::ItemDetail, &params, now)
         .await?;
-    assert!(matches!(parked, super::Sent::Answer(Answer::QuotaRefused)));
-    assert!(state.budget.quota_refused.contains("item_detail"));
-    let attempts = super::DATA_GO_KR.max_attempts * (super::WINDOW_WAITS + 1);
+    assert!(matches!(answered, super::Sent::Answer(Answer::Rows { .. })));
+    assert!(
+        state.budget.quota_answered.is_empty(),
+        "no day's park on a 429"
+    );
     assert_eq!(
         state.budget.calls.get("item_detail").copied(),
-        Some(attempts),
-        "the pace layer's attempts after each window wait, each counted"
+        Some(refused + 1),
+        "every 429 and the answer, each counted"
     );
     assert!(
-        !fetcher.lines.contains_key(&Api::ItemDetail),
-        "a refusal is no Bronze line"
+        fetcher.lines.contains_key(&Api::ItemDetail),
+        "the answer is a Bronze line"
     );
-    // Parked for the rest of the KST day: asked no more.
-    assert!(matches!(
-        fetcher
-            .send(&mut state, Api::ItemDetail, &params, now)
-            .await?,
-        super::Sent::OverBudget
-    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_429_wait_yields_the_key_to_a_queued_run_of_its_pool() -> anyhow::Result<()> {
+    // Root ADR-0630, 2026-12-04 note: a run waiting out a co-user's 429s would hold the key's Dagster pool;
+    // when the run's op finds a run of the pool queued it makes the yield file, and the wait and the run end.
+    let contract = source_contract()?;
+    let now = at("2099-01-01T00:00:00Z");
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(429).set_body_string("TooManyRequests"))
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir()?;
+    let yield_to = dir.path().join("yield");
+    std::fs::write(&yield_to, b"")?;
+    let mut state = State::default();
+    state.roll_budget(now);
+    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
+    fetcher.yield_to = Some(yield_to);
+    let params = [
+        ("cltrMngNo", "A-1".to_owned()),
+        ("pbctCdtnNo", "1".to_owned()),
+    ];
+    let sent = fetcher
+        .send(&mut state, Api::ItemDetail, &params, now)
+        .await?;
+    assert!(matches!(sent, super::Sent::OverBudget));
+    assert!(fetcher.yielded);
     assert_eq!(
         state.budget.calls.get("item_detail").copied(),
-        Some(attempts)
+        Some(super::DATA_GO_KR.max_attempts),
+        "the pace layer's attempts, then the yield instead of a window wait"
     );
-    // The run's other APIs are still asked.
+    assert!(state.budget.quota_answered.is_empty(), "no day's park");
+    // The run asks nothing more, and says why.
     let other = fetcher.send(&mut state, Api::ItemList, &[], now).await?;
-    assert!(matches!(other, super::Sent::Answer(Answer::Rows { .. })));
-    assert_eq!(state.budget.quota_refused.len(), 1);
+    assert!(matches!(other, super::Sent::OverBudget));
+    assert_eq!(state.budget.calls.get("item_list"), None);
+    assert_eq!(
+        super::run_warning(&state.budget.quota_answered, fetcher.yielded, now, &[]).as_deref(),
+        Some("yielded the key to a queued run of its pool; asked again after it")
+    );
     Ok(())
 }
 
@@ -1065,7 +1112,7 @@ async fn a_429_window_is_waited_out_and_every_api_of_the_key_shares_one_rate() -
         .await?;
     assert!(matches!(sent, super::Sent::Answer(Answer::Rows { .. })));
     assert!(
-        state.budget.quota_refused.is_empty(),
+        state.budget.quota_answered.is_empty(),
         "a window, not the day"
     );
     assert_eq!(
@@ -1101,11 +1148,11 @@ fn a_parked_api_waits_for_the_next_kst_midnight_and_only_a_run_of_parked_apis_al
         )])
     );
     assert_eq!(
-        super::run_warning(&parked, now, &[]).as_deref(),
+        super::run_warning(&parked, false, now, &[]).as_deref(),
         Some("provider quota spent, parked until 2026-12-03T15:00:00+00:00: item_detail")
     );
     assert_eq!(
-        super::run_warning(&std::collections::BTreeSet::new(), now, &[]),
+        super::run_warning(&std::collections::BTreeSet::new(), false, now, &[]),
         None
     );
     assert!(super::all_parked(["item_detail"], &parked, false));
@@ -1122,6 +1169,17 @@ fn a_parked_api_waits_for_the_next_kst_midnight_and_only_a_run_of_parked_apis_al
         !super::all_parked(std::iter::empty::<&str>(), &parked, false),
         "nothing planned"
     );
+}
+
+#[test]
+fn a_state_saved_with_the_old_day_parks_loads_without_them() {
+    // 2026-12-03: `quota_refused` held 429s under the day's rule, none from a quota answer; the field is now
+    // `quota_answered`, so the old parks are not read (root ADR-0629, addendum 2026-12-03 c).
+    let state: State = serde_json::from_value(json!({"budget": {
+        "kst_date": "2026-12-04", "calls": {"item_detail": 99}, "quota_refused": ["item_detail"]}}))
+    .unwrap();
+    assert!(state.budget.quota_answered.is_empty());
+    assert_eq!(state.budget.calls.get("item_detail").copied(), Some(99));
 }
 
 #[tokio::test]
@@ -1143,7 +1201,7 @@ async fn the_gateway_quota_answer_waits_for_tomorrow_and_a_refusal_fails_the_run
     let mut state = State::default();
     let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
     collect(&contract, &mut fetcher, &mut state, now).await?;
-    assert!(state.budget.quota_refused.contains("announcement_list"));
+    assert!(state.budget.quota_answered.contains("announcement_list"));
     assert_eq!(
         state.budget.calls.get("announcement_list").copied(),
         Some(1)

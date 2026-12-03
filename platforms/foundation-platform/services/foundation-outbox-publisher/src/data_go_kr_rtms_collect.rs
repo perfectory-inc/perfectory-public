@@ -53,7 +53,7 @@ use crate::bronze_object_storage::{
 };
 use crate::data_go_kr_onbid_collect::{
     all_parked, call_gateway, kst_date, parked_until, quota_reset, read_answer, run_warning,
-    Answer, ResultCodes, KEY_RATE,
+    Answer, ResultCodes, KEY_RATE, YIELD_ENV,
 };
 use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
 use outbound_http_infrastructure::{ProviderRate, RateEvidence};
@@ -201,9 +201,11 @@ pub(crate) struct Budget {
     pub(crate) kst_date: Option<NaiveDate>,
     /// Calls sent this KST day, per kind (one API each), every retry counted.
     pub(crate) calls: BTreeMap<String, u32>,
-    /// Kinds whose API is parked today, its provider quota spent: its quota answer, or an HTTP 429
-    /// that outlasted the attempts (root ADR-0629, addendum 2026-12-03).
-    pub(crate) quota_refused: BTreeSet<String>,
+    /// Kinds whose API is parked today, its provider quota spent: its quota answer (code 22, or a 429 saying
+    /// so). Any other HTTP 429 is waited out (`call_gateway`, root ADR-0629, addendum 2026-12-04 e). The field was `quota_refused`, which also held such 429s under the
+    /// day's rule (2026-12-03); a state that still has it loads without them.
+    #[serde(default)]
+    pub(crate) quota_answered: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -261,7 +263,7 @@ impl State {
     /// The gateway's `X-RateLimit-Remaining` is not read as what is left of the day: data.go.kr sends it
     /// without a window and some APIs count seconds there (root ADR-0629, addendum 2026-12-02 W119p).
     pub(crate) fn fits(&self, kind: &str) -> bool {
-        !self.budget.quota_refused.contains(kind)
+        !self.budget.quota_answered.contains(kind)
     }
 }
 
@@ -273,6 +275,10 @@ struct Fetcher {
     service_key: String,
     /// The service key's one adaptive rate, shared by every kind's API ([`KEY_RATE`]).
     rate: ProviderRate,
+    /// The file whose presence asks a 429 wait to yield the key ([`YIELD_ENV`]); and whether one did, so the
+    /// run asks nothing more.
+    yield_to: Option<PathBuf>,
+    yielded: bool,
 }
 
 /// One whole month of one kind: its response lines, the rows the 시군구 counted, and the calls it took.
@@ -310,7 +316,7 @@ impl Fetcher {
         name: &str,
         params: &[(&str, String)],
         now: DateTime<Utc>,
-    ) -> anyhow::Result<(Option<String>, Answer, u32)> {
+    ) -> anyhow::Result<(String, Answer, u32)> {
         let kind = &contract.kinds[name];
         let mut query = vec![
             ("serviceKey", self.service_key.clone()),
@@ -318,11 +324,17 @@ impl Fetcher {
         ];
         query.extend(params.iter().map(|(name, value)| (*name, value.clone())));
         let url = format!("{}/{}/{}", self.base_uri, kind.service, kind.operation);
-        let call = call_gateway(&self.http, &self.rate, &kind.operation, &url, &query).await;
+        let call = call_gateway(
+            &self.http,
+            &self.rate,
+            &kind.operation,
+            &url,
+            &query,
+            self.yield_to.as_deref(),
+        )
+        .await;
         *state.budget.calls.entry(name.to_owned()).or_insert(0) += call.attempts;
-        if call.parked {
-            return Ok((None, Answer::QuotaRefused, call.attempts));
-        }
+        self.yielded |= call.yielded;
         let (status, body) = call.answer?;
         let line = serde_json::to_string(&json!({
             "operation": kind.operation,
@@ -333,7 +345,7 @@ impl Fetcher {
         }))?;
         let answer = read_answer(&contract.result_codes, status, &body)
             .with_context(|| format!("{} {params:?}", kind.operation))?;
-        Ok((Some(line), answer, call.attempts))
+        Ok((line, answer, call.attempts))
     }
 }
 
@@ -352,7 +364,10 @@ async fn ask_month(
     for lawd in districts {
         let mut seen = 0_u64;
         for page in 1_u64.. {
-            if state.budget.quota_refused.contains(name) || fetcher.unreachable() {
+            if state.budget.quota_answered.contains(name)
+                || fetcher.unreachable()
+                || fetcher.yielded
+            {
                 return Ok(MonthAnswer::Stopped);
             }
             let params = [
@@ -362,17 +377,16 @@ async fn ask_month(
                 ("numOfRows", contract.page_size.to_string()),
             ];
             let sent = fetcher.send(contract, state, name, &params, now).await;
-            if fetcher.unreachable() {
+            if fetcher.unreachable() || fetcher.yielded {
                 return Ok(MonthAnswer::Stopped);
             }
             let (line, answer, attempts) = sent?;
             asked.calls += attempts;
-            // A parked API's 429 is no answer to keep; the month it stops is dropped whole anyway.
-            asked.lines.extend(line);
+            asked.lines.push(line);
             match answer {
                 Answer::NoData => break,
                 Answer::QuotaRefused => {
-                    state.budget.quota_refused.insert(name.to_owned());
+                    state.budget.quota_answered.insert(name.to_owned());
                     return Ok(MonthAnswer::Stopped);
                 }
                 Answer::Rows { items, total } => {
@@ -489,6 +503,8 @@ struct Config {
     state_dir: PathBuf,
     /// A local copy of the 법정동 table (a dry run's); none, the newest in Bronze.
     districts_file: Option<PathBuf>,
+    /// The file whose presence asks a 429 wait to yield the key ([`YIELD_ENV`]).
+    yield_to: Option<PathBuf>,
 }
 
 impl Config {
@@ -515,6 +531,7 @@ impl Config {
             districts_file: optional_env_value(&format!("{PREFIX}_DISTRICTS_FILE"))?
                 .filter(|value| !value.trim().is_empty())
                 .map(PathBuf::from),
+            yield_to: optional_env_value(YIELD_ENV)?.map(PathBuf::from),
         })
     }
 }
@@ -569,6 +586,8 @@ pub async fn run() -> anyhow::Result<()> {
         base_uri: config.base_uri.clone(),
         service_key: config.service_key.clone(),
         rate: ProviderRate::new(KEY_RATE),
+        yield_to: config.yield_to.clone(),
+        yielded: false,
     };
     let live = if config.live_write {
         live_write_target_preflight().context("RTMS collection live-write preflight failed")?;
@@ -665,8 +684,9 @@ pub async fn run() -> anyhow::Result<()> {
         "rows": objects.iter().map(|object| object.rows).sum::<u64>(),
         "calls": state.budget.calls,
         "deferred": deferred,
-        "quota_refused": state.budget.quota_refused,
-        "parked_until": parked_until(&state.budget.quota_refused, now),
+        "quota_answered": state.budget.quota_answered,
+        "parked_until": parked_until(&state.budget.quota_answered, now),
+        "yielded": fetcher.yielded,
         "rates": fetcher.rate_evidence(),
     });
     write_json_file(
@@ -683,7 +703,7 @@ pub async fn run() -> anyhow::Result<()> {
     let written = objects.iter().any(|object| object.written);
     if all_parked(
         work.iter().map(|item| item.dataset.as_str()),
-        &state.budget.quota_refused,
+        &state.budget.quota_answered,
         !objects.is_empty(),
     ) {
         return Err(foundation_publisher_core::provider_outcome::Stopped(format!(
@@ -695,7 +715,13 @@ pub async fn run() -> anyhow::Result<()> {
     foundation_publisher_core::pipes::outcome_warned(
         if written { "changed" } else { "unchanged" },
         Some(&summary),
-        run_warning(&state.budget.quota_refused, now, &fetcher.rate_evidence()).as_deref(),
+        run_warning(
+            &state.budget.quota_answered,
+            fetcher.yielded,
+            now,
+            &fetcher.rate_evidence(),
+        )
+        .as_deref(),
     );
     Ok(())
 }
