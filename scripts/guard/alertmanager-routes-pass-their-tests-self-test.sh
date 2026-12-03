@@ -78,7 +78,7 @@ expect fail service-route-above-tickets "$root" &
 pids+=("$!")
 
 root="$(fixture wrong-receiver)"
-replace "$root/$config/alertmanager.routes.test" "slack-security alertname=FoundationSecurityAdvisory " "slack-ticket alertname=FoundationSecurityAdvisory "
+replace "$root/$config/alertmanager.routes.test" "slack-page alertname=FoundationPlatformApiScrapeDown " "slack-ticket alertname=FoundationPlatformApiScrapeDown "
 expect fail wrong-receiver "$root" &
 pids+=("$!")
 

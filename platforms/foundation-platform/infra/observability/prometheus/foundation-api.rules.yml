@@ -115,31 +115,6 @@ groups:
           summary: Foundation Platform outbox retry backlog is non-empty
           description: At least one unpublished outbox event has retry_count greater than zero for 10 minutes.
           runbook: docs/runbooks/slo-alert-policy.md
-      # The repository's open security advisories (root ADR-0278): Dependabot alerts and what the
-      # daily OSV and Cargo ratchets on main refuse, one alert per source, advisory and package.
-      # Alertmanager sends one notice when it opens and one when a read finds it gone; a source
-      # that cannot be read keeps its last findings (services/foundation-api/src/routes/data_catalog/security_alerts.rs).
-      - alert: FoundationSecurityAdvisory
-        expr: foundation_security_advisory == 1
-        for: 1m
-        keep_firing_for: 15m
-        labels:
-          severity: ticket
-          service: security
-        annotations:
-          summary: '보안 권고 [{{ $labels.source }}] {{ $labels.advisory }} {{ $labels.package }}{{ if $labels.advisory_severity }} ({{ $labels.advisory_severity }}){{ end }} — {{ $labels.link }}'
-          runbook: docs/runbooks/security-advisories.md
-      - alert: FoundationSecurityAdvisoriesUnreadable
-        # A source not read for six hours (no token, GitHub refusing, the service checks stopped)
-        # can miss a new advisory; what it last knew still pages.
-        expr: foundation_security_advisories_readable == 0 or absent(foundation_security_advisories_readable)
-        for: 6h
-        labels:
-          severity: ticket
-          service: security
-        annotations:
-          summary: '보안 권고 출처 {{ with $labels.source }}{{ . }}{{ else }}전체{{ end }} 를 6시간째 못 읽어요{{ with $labels.reason }} ({{ . }}){{ end }} — 새 권고가 와도 알림이 안 갈 수 있어요'
-          runbook: docs/runbooks/security-advisories.md
       # What the deploy is doing (root ADR-0321 §5, closing ADR-0301 §3): 2026-10-26 step 0 waited
       # 1.5h on the by-PNU bake with every DAG paused and collection stopped for 2h, and nothing
       # said so. Each series is a start time that stays the same for the phase or pause it names,
@@ -276,15 +251,6 @@ groups:
         annotations:
           summary: '실거래 내보내기 {{ $value }}건을 통째로 격리했어요 — silver.real_transaction_rejected 에 줄 번호·원문이 있고, 수집기가 그 달을 새 세션으로 다시 받아요'
           runbook: ../../docs/adr/0364-a-real-transaction-export-is-checked-before-it-is-believed-and-a-bad-line-is-a-dead-letter.md
-      - alert: FoundationSecurityTokenExpiring
-        expr: foundation_security_token_expires_days < 14
-        for: 1h
-        labels:
-          severity: ticket
-          service: security
-        annotations:
-          summary: 'Dependabot 알림을 읽는 GitHub 토큰이 {{ $value }}일 뒤 만료돼요 — 런북대로 새 토큰을 넣어 주세요'
-          runbook: docs/runbooks/security-advisories.md
   # 공매 사진이 화면에 원본 크기로 보이는가 (root ADR-0424, ADR-0427, ADR-0486). Its own group so
   # its alerts are held by promtool (foundation-onbid-photos.rules.test.yml).
   - name: foundation-onbid-photos
@@ -637,64 +603,6 @@ groups:
         annotations:
           summary: Docker 브리지 네트워크 수를 30분 넘게 못 셌어요. journalctl -u foundation-asset-reconcile.service 를 보세요
           runbook: docs/runbooks/asset-reconcile.md
-
-  # Main is red (root ADR-0554 5). Checked by promtool against foundation-main-health.rules.test.yml.
-  - name: foundation-main-health
-    rules:
-      # Main is red (root ADR-0554): main-health.yml decides every 10 minutes from the runs GitHub
-      # already made, and the hourly service checks read its newest verdict
-      # (services/foundation-api/src/routes/data_catalog/main_red.rs). One alert per red job; a verdict
-      # that cannot be read keeps the last one. Until 2026-11-21 it was a GitHub issue, and issues are
-      # off in this repository: 11-14..18 the red Foundation nightly reached no one.
-      - alert: FoundationMainRed
-        expr: foundation_main_red_job == 1
-        for: 1m
-        keep_firing_for: 15m
-        labels:
-          severity: ticket
-          service: ci
-        annotations:
-          summary: 'main 에서 {{ $labels.workflow }} / {{ $labels.ci_job }} 이 실패하고 있어요 — 고치는 PR 에 hotfix:main-red 라벨을 붙이고 큐 앞에 세워요(ADR-0553). {{ $labels.link }}'
-          runbook: docs/runbooks/deploy-alerts.md
-      - alert: FoundationMainHealthUnreadable
-        # Six hours without a verdict (main-health failing before it decides, GitHub refusing the
-        # host, the service checks stopped) can miss a red main; what it last knew still alerts.
-        expr: foundation_main_health_readable == 0 or absent(foundation_main_health_readable)
-        for: 6h
-        labels:
-          severity: ticket
-          service: ci
-        annotations:
-          summary: 'main 이 빨간지 6시간째 못 읽어요{{ with $labels.reason }} ({{ . }}){{ end }} — main-health.yml 의 실행을 보세요'
-          runbook: docs/runbooks/deploy-alerts.md
-
-  # The repository against tools/github and Renovate's pulse (root ADR-0570): the daily drift job names
-  # each finding, and the hourly service checks read its newest verdict
-  # (services/foundation-api/src/routes/data_catalog/repository_drift.rs). Until 2026-11-21 it kept a
-  # GitHub issue, and issues are off in this repository. Checked by promtool against
-  # foundation-repository-drift.rules.test.yml.
-  - name: foundation-repository-drift
-    rules:
-      - alert: FoundationRepositoryDrift
-        expr: foundation_repository_drift == 1
-        for: 1m
-        keep_firing_for: 15m
-        labels:
-          severity: ticket
-          service: ci
-        annotations:
-          summary: '저장소가 tools/github 선언과 달라요, 또는 Renovate 가 조용해요: {{ $labels.finding }} — 관리자가 bash scripts/github/configure-public-repository.sh verify 로 전체를 봐요. {{ $labels.link }}'
-          runbook: docs/runbooks/deploy-alerts.md
-      - alert: FoundationRepositoryDriftUnreadable
-        # The job runs daily: two days without a verdict can miss a drift; what it last knew still alerts.
-        expr: foundation_repository_drift_readable == 0 or absent(foundation_repository_drift_readable)
-        for: 48h
-        labels:
-          severity: ticket
-          service: ci
-        annotations:
-          summary: '저장소 점검 결과를 이틀째 못 읽어요{{ with $labels.reason }} ({{ . }}){{ end }} — dependency-advisories.yml 의 Repository drift 작업을 보세요'
-          runbook: docs/runbooks/deploy-alerts.md
 
   # The host's own resources (root ADR-0385, ADR-0343 §6): disk, memory, the kernel's OOM kills and
   # each cap. node-exporter's filesystem, meminfo and vmstat collectors and cAdvisor's cgroup series

@@ -1,6 +1,6 @@
 [Unit]
 Description=Foundation Platform service checks: the live hostnames' edge path from Korea and the pull request CI time trend (root ADR-0209)
-Documentation=file:///opt/foundation-platform/current/docs/runbooks/security-advisories.md
+Documentation=file:///opt/foundation-platform/current/docs/runbooks/deploy-alerts.md
 X-Foundation-Owner=platform
 After=network-online.target
 Wants=network-online.target
@@ -11,7 +11,6 @@ Type=oneshot
 User=foundation-platform
 Group=foundation-platform
 WorkingDirectory=/opt/foundation-platform/current
-EnvironmentFile=-/etc/foundation-platform/security-alerts.env
 # Read-only toward everything it asks: Cloudflare's /cdn-cgi/trace, GitHub's public runs API, and
 # with the optional read-only token the repository's open Dependabot alerts (root ADR-0278).
 # It reads root ADR-0203's script from the control checkout and writes one file foundation-api serves.
