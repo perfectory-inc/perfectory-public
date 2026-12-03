@@ -228,3 +228,8 @@ VWorld 로그인 레인 셋(필지 판·지번 변경 이력·데이터셋 쓸�
 Dagster 풀은 이름만 같으면 자리를 나눈다(1.13.27 `_validate_pool`: 공백 없는 문자열,
 https://docs.dagster.io/guides/operate/managing-concurrency). 시험: `test_a_run_of_a_provider_key_holds_every_lane_that_asks_with_the_key`
 (Dagster 의 dequeue 그대로).
+
+같은 키의 run 이 함께 기다리면 Onbid 가 먼저다. 레인 계약의 `priority`(Onbid 1, 나머지는 Dagster 기본 0)가 run 태그 `dagster/priority`
+가 된다. Dagster 1.13.27 의 dequeue 는 풀을 보기 전에 우선순위로 줄을 세운다(`_priority_sort`). Onbid 가 오래 기다리는 것은 RTMS 의
+한 번뿐인 밀린 달 run(키의 최대 속도로 약 2.5 시간) 동안이고, 코디네이터가 받아들였다. RTMS 를 짧은 run 으로 쪼개는 것(달 조각마다 Dagster
+파티션)은 키를 몇 시간 잡는 run 이 일상이 될 때 다시 본다. 시험: 같은 이름의 시험에 Onbid 가 먼저 큐에 든 RTMS 를 앞지르는 경우를 더했다.

@@ -316,6 +316,8 @@ def kind(job_id, lane, job_list=None):
 # failure counts (the instance default is no; a load says yes).
 MAX_RETRIES_TAG = "dagster/max_retries"
 RETRY_ON_STEP_FAILURE_TAG = "dagster/retry_on_asset_or_op_failure"
+# Dagster's run priority (QueuedRunCoordinator: the higher dequeues first; default 0): a lane's `priority`.
+PRIORITY_TAG = "dagster/priority"
 
 
 def pool(job_id, lane):
@@ -354,6 +356,9 @@ def run_tags(platform, job_id, lane, job_list=None):
         # collect.collector_run_retries_reason); a stopped one is not retried (definitions.py).
         tags[MAX_RETRIES_TAG] = str(platform["collect"]["collector_run_retries"])
     tags[RETRY_ON_STEP_FAILURE_TAG] = "true"
+    if "priority" in lane:
+        # Of the runs waiting for one pool, this lane's goes first (contract `priority_reason`, root ADR-0630).
+        tags[PRIORITY_TAG] = str(lane["priority"])
     return tags
 
 

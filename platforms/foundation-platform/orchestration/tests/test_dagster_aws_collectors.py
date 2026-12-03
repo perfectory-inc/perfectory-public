@@ -161,7 +161,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
             job = repository.get_job(module.lane_job_name(job_id))
             self.assertEqual(job.run_tags, tags, job_id)
             self.assertEqual({node.definition.pool for node in job.graph.node_dict.values()
-                              if node.definition.name == job_id}, {job_id}, job_id)
+                              if node.definition.name == job_id}, {collect_lane.pool(job_id, lane)}, job_id)
 
     def test_each_sensor_is_evaluated_at_the_contract_s_interval_not_dagster_s_thirty_seconds(self):
         # Root ADR-0630 §2: at 30 s the 15 lanes' sensors ticked 25 times a minute, 52 SQL statements each, the
@@ -959,7 +959,9 @@ def dequeued(in_progress, queued, seen=True):
                 else:
                     job = repository.get_implicit_global_asset_job_def()
                     selection = set(module.lane_keys(job_id, lane, declaration))
-                instance.create_run_for_job(job, asset_selection=selection, status=status, tags={"test/label": label},
+                # The lane's run tags, which its sensor and its job both carry (its priority among them).
+                tags = {**collect_lane.run_tags(platform, job_id, lane), "test/label": label}
+                instance.create_run_for_job(job, asset_selection=selection, status=status, tags=tags,
                                             remote_job_origin=RemoteJobOrigin(origin, job.name))
 
             if seen:
@@ -1008,6 +1010,13 @@ class OneRunOfALaneAtATime(unittest.TestCase):
         self.assertEqual(dequeued([("onbid by its job", self.ONBID, "job")], [("rtms beat", self.RTMS, "sensor")]), [])
         with self.assertRaises(ValueError):
             collect_lane.pool("two keys", {"secrets": ["A", "B"]})
+        # Of the key's waiting runs, Onbid's hourly one goes first, whichever was queued first.
+        self.assertEqual(dequeued([], [("rtms beat", self.RTMS, "sensor"), ("onbid hourly", self.ONBID, "sensor")]),
+                         ["onbid hourly"])
+        self.assertGreater(int(collect_lane.run_tags(collect_lane.contract(), self.ONBID, lanes[self.ONBID])
+                               [collect_lane.PRIORITY_TAG]), 0)
+        self.assertNotIn(collect_lane.PRIORITY_TAG, collect_lane.run_tags(collect_lane.contract(), self.RTMS,
+                                                                          lanes[self.RTMS]))
 
     def test_two_queued_runs_of_one_lane_start_one(self):
         self.assertEqual(len(dequeued([], [("first", self.ONBID, "job"), ("second", self.ONBID, "sensor")])), 1)

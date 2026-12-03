@@ -695,6 +695,8 @@
         "size": "large",
         "handover": "none",
         "secrets": ["DATA_GO_KR_SERVICE_KEY"],
+        "priority": 1,
+        "priority_reason": "Root ADR-0630, 2026-12-04 note: Onbid and RTMS share the data.go.kr key's pool, one run at a time. Onbid's runs are hourly and minutes long, RTMS's daily; when both wait, Onbid's goes first (Dagster's dagster/priority, higher first, default 0). Its one wait is RTMS's one-time backlog run (about 2.5 hours at the key's full rate, coordinator 2026-12-04), accepted: slicing RTMS into bounded runs waits until a run that holds the key for hours is normal.",
         "environment": {},
         "work_dirs": ["METRICS_DIR"],
         "write_prefixes": [
