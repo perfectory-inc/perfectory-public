@@ -1,0 +1,43 @@
+# Prometheus text is written by a client library, not by string formatting (W126, root ADR-0410 R1,
+# inventory A-F26·A-F27). Rust renders through `metrics` + `metrics-exporter-prometheus`: the process
+# recorder for live series, or a recorder of its own (`build_recorder`, `metrics::with_local_recorder`,
+# `handle().render()`) for scrape-time gauges and node-exporter textfiles.
+#
+# Prevents: the hand-written exposition W126 removed (the API's `/metrics` gauges and four data-catalog
+# families, the R2 smoke, billing and inventory textfiles, the onbid coverage file, the Intelligence
+# fallback, the Gongzzang listing marker route). Three copies of the same label escape, two number
+# formatters, `# HELP`/`# TYPE` lines kept beside the samples by hand, and one writer (the onbid rate
+# series) that did not escape its label at all. The hand-written histogram before 2026-11 wrote only
+# `_bucket`, so no mean or rate of seconds could be read (state.rs ApiHttpMetrics).
+#
+# The signature is a string that starts with a `# HELP` or `# TYPE` line. Tests that read the text are
+# left out. The exclusions below are host-era Python with the standard library only; each goes with
+# its host job (ADR-0616), and the list only shrinks.
+rules:
+  - id: prometheus-text-goes-through-the-exporter
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This writes Prometheus text by hand (a string starting with "# HELP" or "# TYPE"). In Rust, set
+      the series with metrics::gauge!/counter! and render them with metrics-exporter-prometheus
+      (a recorder of its own: PrometheusBuilder::new().build_recorder(), metrics::with_local_recorder,
+      handle().render()); it writes # HELP and # TYPE and escapes label values.
+    paths:
+      include:
+        - /**/*.rs
+        - /**/*.py
+      exclude:
+        - /**/tests/**
+        - /**/test_*.py
+        # Host-era jobs on the standard library only; each retires with its host job (ADR-0616).
+        - /platforms/foundation-platform/infra/lakehouse/spark/jobs/lakehouse_maintenance.py
+        - /platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_edition_readiness.py
+        - /platforms/foundation-platform/scripts/ops/asset_reconcile.py
+        - /platforms/foundation-platform/scripts/ops/by-pnu-edge-probe.py
+        - /platforms/foundation-platform/scripts/ops/job_outcomes.py
+        - /platforms/foundation-platform/scripts/ops/media_reconcile.py
+        - /platforms/foundation-platform/scripts/ops/readiness_report.py
+        - /platforms/foundation-platform/scripts/ops/serving_freshness_metrics.py
+        - /platforms/foundation-platform/scripts/ops/source_sweep_metrics.py
+        - /platforms/foundation-platform/scripts/ops/unit_limits.py
+    pattern-regex: (?:\bf|\bb|\br)?["']#\s(HELP|TYPE)\s

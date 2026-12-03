@@ -5,6 +5,7 @@ use std::sync::Arc;
 use axum::extract::State;
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
+use metrics_exporter_prometheus::PrometheusBuilder;
 use sqlx::{PgPool, Row};
 use subtle::ConstantTimeEq;
 
@@ -99,25 +100,42 @@ fn text_response(status: StatusCode, body: String) -> Response {
     response
 }
 
+/// The listing marker gauges in the Prometheus text format, rendered by a recorder of their own
+/// (`metrics-exporter-prometheus`, root ADR-0410 R1): it writes `# HELP` and `# TYPE`.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "a gauge is an f64; these counts stay exact below 2^53"
+)]
 fn render_listing_marker_metrics(metrics: &ListingMarkerMetrics) -> String {
-    format!(
-        "# HELP gongzzang_listing_marker_dirty_tiles_pending Pending listing marker dirty tile rebuilds.\n\
-         # TYPE gongzzang_listing_marker_dirty_tiles_pending gauge\n\
-         gongzzang_listing_marker_dirty_tiles_pending {}\n\
-         # HELP gongzzang_listing_marker_dirty_tile_oldest_age_seconds Oldest pending listing marker dirty tile age in seconds.\n\
-         # TYPE gongzzang_listing_marker_dirty_tile_oldest_age_seconds gauge\n\
-         gongzzang_listing_marker_dirty_tile_oldest_age_seconds {}\n\
-         # HELP gongzzang_listing_marker_tombstones_active Active listing marker tombstones.\n\
-         # TYPE gongzzang_listing_marker_tombstones_active gauge\n\
-         gongzzang_listing_marker_tombstones_active {}\n\
-         # HELP gongzzang_listing_marker_deltas_active Active listing marker deltas.\n\
-         # TYPE gongzzang_listing_marker_deltas_active gauge\n\
-         gongzzang_listing_marker_deltas_active {}\n",
-        metrics.dirty_tiles_pending,
-        metrics.dirty_tile_oldest_age_seconds,
-        metrics.tombstones_active,
-        metrics.deltas_active
-    )
+    let recorder = PrometheusBuilder::new().build_recorder();
+    metrics::with_local_recorder(&recorder, || {
+        for (name, help, value) in [
+            (
+                "gongzzang_listing_marker_dirty_tiles_pending",
+                "Pending listing marker dirty tile rebuilds.",
+                metrics.dirty_tiles_pending as f64,
+            ),
+            (
+                "gongzzang_listing_marker_dirty_tile_oldest_age_seconds",
+                "Oldest pending listing marker dirty tile age in seconds.",
+                metrics.dirty_tile_oldest_age_seconds,
+            ),
+            (
+                "gongzzang_listing_marker_tombstones_active",
+                "Active listing marker tombstones.",
+                metrics.tombstones_active as f64,
+            ),
+            (
+                "gongzzang_listing_marker_deltas_active",
+                "Active listing marker deltas.",
+                metrics.deltas_active as f64,
+            ),
+        ] {
+            metrics::describe_gauge!(name, help);
+            metrics::gauge!(name).set(value);
+        }
+    });
+    recorder.handle().render()
 }
 
 fn internal_auth_ok(headers: &HeaderMap, expected: &str) -> bool {

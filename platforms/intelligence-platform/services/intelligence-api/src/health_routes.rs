@@ -7,7 +7,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use metrics_exporter_prometheus::PrometheusHandle;
+use metrics_exporter_prometheus::{PrometheusBuilder, PrometheusHandle};
 use serde::Serialize;
 use tokio::time::timeout;
 
@@ -80,11 +80,19 @@ async fn readyz(State(state): State<AppState>) -> (StatusCode, Json<ReadinessRes
 // Metrics — Prometheus text format
 // ---------------------------------------------------------------------------
 
-const METRICS_UNAVAILABLE_FALLBACK: &str = concat!(
-    "# HELP intelligence_metrics_unavailable metrics recorder unavailable\n",
-    "# TYPE intelligence_metrics_unavailable gauge\n",
-    "intelligence_metrics_unavailable 1\n",
-);
+/// What `/metrics` answers without the process recorder: one gauge saying so, rendered by a recorder of
+/// its own (`metrics-exporter-prometheus`, root ADR-0410 R1).
+fn metrics_unavailable() -> String {
+    let recorder = PrometheusBuilder::new().build_recorder();
+    metrics::with_local_recorder(&recorder, || {
+        metrics::describe_gauge!(
+            "intelligence_metrics_unavailable",
+            "metrics recorder unavailable"
+        );
+        metrics::gauge!("intelligence_metrics_unavailable").set(1.0);
+    });
+    recorder.handle().render()
+}
 const RECONCILE_METRICS_TIMEOUT: Duration = Duration::from_millis(100);
 
 async fn metrics_handler(
@@ -122,7 +130,7 @@ async fn metrics_handler(
             .metrics
             .as_ref()
             .map(PrometheusHandle::render)
-            .unwrap_or_else(|| METRICS_UNAVAILABLE_FALLBACK.to_owned()),
+            .unwrap_or_else(metrics_unavailable),
     )
     .into_response()
 }
