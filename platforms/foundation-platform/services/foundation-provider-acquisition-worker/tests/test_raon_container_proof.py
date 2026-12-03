@@ -131,9 +131,10 @@ def test_runbook_documents_container_proof_before_fargate_selection() -> None:
     # Translated by the Korean-first migration (558c5beb); anchored on the sentences the runbook now
     # carries so a reword does not fail this and a removal does.
     assert "관리형 후보로 깔끔하지만 이 런북에서 선택하지 않는다" in runbook
-    # Root ADR-0170 chose the data host for the VWorld RAON large files, with a supervised first run.
-    assert "ADR-0170이 데이터 호스트를 골랐다" in runbook
-    assert "첫 감독 실행" in runbook
+    # Root ADR-0170 chose the data host for the VWorld RAON large files; they moved with the sweep to its AWS lane
+    # (W123k).
+    assert "ADR-0170이 데이터 호스트를 골랐고" in runbook
+    assert "x86 작업이 받는다" in runbook
 
 
 # What the base image's own layers install (buildpack-deps:bookworm, under python:3.11-bookworm): the curl

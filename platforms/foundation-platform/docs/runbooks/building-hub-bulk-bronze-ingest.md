@@ -132,21 +132,19 @@ Live write에는 기존 Bronze 저장 설정도 필요하다.
 8. evidence의 job 순서는 병렬 완료 순서가 아니라 plan 순서로 고정한다.
 9. 실패가 하나라도 있으면 전체 evidence 상태는 `blocked`다.
 
-## 매일 훑기 (root ADR-0077)
+## 매일 확인 (AWS 레인 `building_hub_bulk_sweep`)
 
-Airflow 작업 `foundation_source_sweep`(매일 03:40 UTC, 루트 ADR-0122)이 서버의 systemd 서비스를 시작시켜 위 두 명령(plan → ingest)을 돌린다. 이미 가진 파일은
-provider 파일 id 지문으로 받기 전에 건너뛰므로, 신규가 없는 날은 다운로드 0건으로 끝나고
-`/var/lib/foundation-platform/source-sweep/journal.log` 에 한 줄이 남는다. 신규가 있으면
-슬랙 `#alerts` 로 파일 목록이 온다 — 그 알림이 "오늘 반영하라"는 신호다(반영 자동화는
-ADR-0077 §5 가 다음 결정으로 명명).
+HUB 파일의 매일 확인은 AWS 레인 `building_hub_bulk_sweep` 이 한다(W123g; 계약 `config/aws-platform.contract.json`
+`collect.lanes.building_hub_bulk_sweep`, 박자는 엔드포인트 카탈로그 `daily_collections.source_sweep.aws_beats`):
+계획(`collect-building-hub-bulk`)이 Bronze 가 갖지 않은 파일을 파티션으로 더하고, 파일 단계
+(`collect-building-hub-files`)가 하나씩 받는다. 상태·재시도·실패는 Dagster 의 것이다. 호스트의 매일 훑기
+(`foundation-source-sweep.service`, `daily-source-sweep.sh`)는 지웠다(W123k). V-World 의 짝은 AWS 레인
+`vworld_dataset_sweep` 이다([VWorld 데이터 파일 Bronze 수집 런북](./vworld-dataset-file-bronze-ingest.md)).
 
-같은 서비스가 hub 레인 다음에 VWorld 토지 데이터셋 레인을 돈다(루트 ADR-0168). 무엇을 받는지, 하루 예산, 밀린 파일을
-받는 운영자 절차는 [VWorld 데이터 파일 Bronze 수집 런북](./vworld-dataset-file-bronze-ingest.md)의 "매일 훑기의 VWorld
-레인"이다. 이 레인은 VWorld 로그인(recovery.env)도 쓴다 — 없으면 스크립트가 아무것도 하기 전에 78 로 끝난다.
+### Bronze 쓰기 환경 파일 (서버 1회)
 
-### 설치 (서버 1회)
-
-1. **sweep 전용 환경 파일.** recovery.env 에 없는 값만 담는다 (Bronze 쓰기 자격):
+Bronze 쓰기 자격의 환경 파일 `source-sweep.env` 는 이름만 옛 매일 훑기의 것이고 호스트의 여러 유닛이 읽는다
+(`config/runtime-secrets.contract.json` 의 묶음 `source-sweep`). recovery.env 에 없는 값만 담는다:
 
 ```bash
 sudo tee /etc/foundation-platform/source-sweep.env >/dev/null <<'ENV'
@@ -162,28 +160,3 @@ sudo chmod 0640 /etc/foundation-platform/source-sweep.env
 sudo chgrp foundation-platform /etc/foundation-platform/source-sweep.env
 ```
 
-2. **슬랙 토큰을 sweep 도 읽게 한다.** Alertmanager(uid 65534)와 sweep 사용자 둘 다:
-
-```bash
-sudo chown 65534:foundation-platform /etc/foundation-platform/secrets/alertmanager-slack-bot-token
-sudo chmod 0440 /etc/foundation-platform/secrets/alertmanager-slack-bot-token
-```
-
-3. **퍼블리셔 바이너리는 손으로 두지 않는다.** sweep 은 배포된 `current` 릴리스의 빌드 산출물
-   `/opt/foundation-platform/artifacts/<release sha>/foundation-outbox-publisher` 만 실행한다
-   (`scripts/ops/admitted-writer-runtime.sh --current` 가 그 경로를 정하고 `build.json` 의 sha256 과 대조한다;
-   환경 변수나 상태 디렉터리의 사본은 받지 않는다, 루트 ADR-0134 §3·ADR-0276). 바이너리를 바꾸려면 새 릴리스를
-   배포한다. 상태 디렉터리 `/var/lib/foundation-platform/source-sweep`·`/data/foundation-platform/source-sweep` 도
-   릴리스가 만든다(`orchestration/jobs.v1.json` 의 `state_directories` → `systemd-tmpfiles --create`).
-
-4. **서비스 설치** — 릴리스 스크립트의 `timers` 동사가 서비스 유닛과 Airflow 의 시작 권한을 설치한다
-   (일정은 `orchestration/jobs.v1.json`, [예약 작업 운영](./production-orchestrator-cutover.md)):
-
-```bash
-sudo /opt/foundation-platform/current/scripts/deploy/foundation-release.sh timers
-# 요약 줄(journal.log 와 같은 줄), 실패면 그 이유와 실행 로그의 끝(ADR-0174)
-journalctl -u foundation-source-sweep.service --since today -o cat | tail -40
-```
-
-첫 실행이 journal 에 한 줄을 남기고 끝나야 운영으로 인정한다(백업 타이머의 규칙). 바로 한 번 돌리려면 `airflow-runtime.sh trigger source_sweep`. 첫
-실행은 마지막 수동 수집 이후 쌓인 신규 월분을 실제로 받으므로 오래 걸릴 수 있다.

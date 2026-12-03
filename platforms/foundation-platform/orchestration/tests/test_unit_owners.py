@@ -131,7 +131,7 @@ class TheDeployClearsOnlyLeftovers(unittest.TestCase):
             # Retried under its policy until the burst ran out: never started again by a deploy.
             {"unit": "foundation-postgres-restore-drill.service", "load": "loaded"},
             # No retry declared: its failure waits for its next run.
-            {"unit": "foundation-source-sweep.service", "load": "loaded"},
+            {"unit": "foundation-bronze-ledger-export.service", "load": "loaded"},
             {"unit": "foundation-retired.service", "load": "not-found"},
         ])
         os.environ["FAKE_RESTARTS"] = json.dumps({

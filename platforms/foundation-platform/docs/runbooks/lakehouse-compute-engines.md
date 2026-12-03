@@ -704,7 +704,7 @@ sudo systemctl daemon-reload
 readlink /opt/foundation-platform/current                                  # releases/$old
 sudo find /etc/systemd/system -name 10-release-admission.conf | wc -l      # 0
 systemctl cat foundation-building-register-floor.service | grep -c foundation-floor.env   # 1
-for svc in foundation-outbox-publish.service foundation-source-sweep.service \
+for svc in foundation-outbox-publish.service \
     'foundation-map-edit-fold@admin.service' 'foundation-map-edit-fold@complex.service' \
     foundation-lineage-stewardship.service foundation-data-quality.service; do
   sudo systemctl start "$svc"

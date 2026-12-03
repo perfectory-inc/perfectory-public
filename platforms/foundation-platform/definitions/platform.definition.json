@@ -210,10 +210,6 @@
           "mode": "0755"
         },
         {
-          "path": "/data/foundation-platform/source-sweep",
-          "mode": "0755"
-        },
-        {
           "path": "/data/foundation-platform/intelligence-documents",
           "mode": "0755"
         },
@@ -227,10 +223,6 @@
         },
         {
           "path": "/data/foundation-platform/tile-bake",
-          "mode": "0755"
-        },
-        {
-          "path": "/var/lib/foundation-platform/source-sweep",
           "mode": "0755"
         },
         {
@@ -1724,7 +1716,6 @@
   "order": {
     "jobs": [
       "building_register_floor",
-      "source_sweep",
       "outbox_publish",
       "map_edit_fold_admin",
       "map_edit_fold_complex",
