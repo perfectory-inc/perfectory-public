@@ -35,8 +35,9 @@ use std::sync::Arc;
 use anyhow::{bail, Context};
 use foundation_outbox::R2ObjectStorage;
 use foundation_publisher_collection::bronze_object_members::{self, RunConfig};
+use foundation_publisher_collection::vworld_dataset_file_ingest::sweep_plan::unfetched_by_source;
 use foundation_publisher_collection::vworld_dataset_file_ingest::{
-    files_bronze_lacks, inventory_of_releases, unfetched_by_source,
+    files_bronze_lacks, inventory_of_releases,
 };
 use foundation_publisher_core::{ledger_pool, pipes};
 use serde_json::{json, Map, Value};
