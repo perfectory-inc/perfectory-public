@@ -57,7 +57,9 @@ flowchart LR
 | `tiles.perfectory.io` | CloudFront → 타일 Worker | 불변 PMTiles 릴리스의 MVT, 바뀐 타일만의 패치 | [ADR-0111](../adr/0111-update-map-tiles-by-changed-tiles-served-from-the-edge.md)·[ADR-0323](../adr/0323-parcel-tiles-patch-only-the-tiles-changed-parcels-touch.md), [README](../../platforms/foundation-platform/services/foundation-tile-gateway/README.md) |
 | `catalog.perfectory.io` | CloudFront → 필지 by-PNU Worker | 필지 문서·공매 사진·산업단지 색인/프로필 | [ADR-0096](../adr/0096-parcel-attributes-are-served-from-pre-baked-r2-objects.md)·[ADR-0160](../adr/0160-one-by-pnu-gateway-source-serves-both-lanes.md)·[ADR-0470](../adr/0470-a-mutable-answer-stays-in-a-shared-cache-only-as-long-as-its-worker-holds-the-manifest-and-the-catalog-door-moves-to-seoul.md), [README](../../platforms/foundation-platform/services/foundation-by-pnu-gateway/README.md) |
 | `web-preview.perfectory.io` | CloudFront(통과) → 미리보기 Worker | 임시 읽기 전용 공짱 지도 | [ADR-0249](../adr/0249-a-temporary-read-only-web-preview-lives-in-one-free-worker.md), [런북](../../products/gongzzang/docs/runbooks/web-preview.md) |
-| 건물·단가 by-PNU, 미리보기 레인, 지도 편집, 산업단지 프로필, `*.gongzzang.app` 별칭 | Worker custom domain(앞문 없음) | 각 레인 문서·편집 오버레이·프로필 | [ADR-0100](../adr/0100-buildings-floors-and-units-are-served-from-pre-baked-r2-objects.md)·[ADR-0193](../adr/0193-each-data-kind-is-its-own-gold-table-and-by-pnu-lane.md), 각 게이트웨이 README |
+| `buildings.perfectory.io`, 단가 by-PNU | CloudFront → by-PNU Worker | 건물·단가 레인 문서 | [ADR-0100](../adr/0100-buildings-floors-and-units-are-served-from-pre-baked-r2-objects.md)·[ADR-0193](../adr/0193-each-data-kind-is-its-own-gold-table-and-by-pnu-lane.md) |
+| `profiles.perfectory.io` | CloudFront → 프로필 Worker | 산업단지 프로필 | [README](../../platforms/foundation-platform/services/foundation-profile-gateway/README.md) |
+| 미리보기 레인, 지도 편집 | Worker custom domain(앞문 없음) | 각 레인 문서·편집 오버레이 | 각 게이트웨이 README |
 
 문 하나를 CloudFront 로 옮기면 Worker 렌더러가 공개 이름을 custom domain 에서 빼고 원점 이름만 붙이며, 호스트의
 엣지 적용이 공개 이름을 배포로 가리키는 DNS-only CNAME 을 만든다. 되돌리기는 그 문의 `answered_by` 한 줄이다

@@ -2,9 +2,10 @@ import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const contractUrl = new URL("../../../config/r2-connections.contract.json", import.meta.url);
+const frontDoorUrl = new URL("../../../config/cdn-front-door.contract.json", import.meta.url);
 const outputUrl = new URL("../wrangler.jsonc", import.meta.url);
 
-export function render(contract) {
+export function render(contract, frontDoor = { doors: {} }) {
   const gateway = contract.profile_gateway;
   const connection = contract.connections[gateway.connection];
   if (connection === undefined) {
@@ -14,6 +15,24 @@ export function render(contract) {
   if (typeof bucket !== "string" || bucket === "") {
     throw new Error("lakehouse expected bucket is missing from the R2 connection contract");
   }
+  // The deploy attaches exactly the domains this config names and drops the rest (Wrangler's
+  // custom-domain publish replaces the Worker's set), so a hostname attached by hand in the
+  // dashboard, as profiles.gongzzang.app was, leaves at the first deploy with routes (W123i).
+  // Behind the Seoul front door (root ADR-0461) the Worker answers the door's origin hostname, and
+  // the public hostname is CloudFront's CNAME, not this Worker's custom domain.
+  const door = Object.values(frontDoor.doors ?? {}).find((entry) => entry.gateway === "profile_gateway");
+  if (door !== undefined && (!["cloudflare", "cloudfront"].includes(door.answered_by) ||
+    typeof door.origin_hostname !== "string" || door.origin_hostname === gateway.public_hostname)) {
+    throw new Error("the profiles front door needs answered_by cloudflare|cloudfront and its own origin_hostname");
+  }
+  const hostnames = [
+    ...(door?.answered_by === "cloudfront" ? [] : [gateway.public_hostname]),
+    ...(gateway.public_hostname_aliases ?? []),
+    ...(door === undefined ? [] : [door.origin_hostname]),
+  ];
+  if (hostnames.some((hostname) => typeof hostname !== "string" || hostname === "")) {
+    throw new Error("profile_gateway.public_hostname(_aliases) must be non-empty strings");
+  }
   return `${JSON.stringify(
     {
       $schema: "node_modules/wrangler/config-schema.json",
@@ -22,6 +41,7 @@ export function render(contract) {
       compatibility_date: gateway.compatibility_date,
       workers_dev: false,
       keep_vars: true,
+      routes: hostnames.map((hostname) => ({ pattern: hostname, custom_domain: true })),
       r2_buckets: [{ binding: gateway.r2_binding, bucket_name: bucket }],
     },
     null,
@@ -35,7 +55,8 @@ async function main() {
     throw new Error("usage: render-wrangler-config.mjs <--write|--check>");
   }
   const contract = JSON.parse(await readFile(contractUrl, "utf8"));
-  const expected = render(contract);
+  const frontDoor = JSON.parse(await readFile(frontDoorUrl, "utf8"));
+  const expected = render(contract, frontDoor);
   if (mode === "--write") {
     await writeFile(outputUrl, expected, "utf8");
     return;

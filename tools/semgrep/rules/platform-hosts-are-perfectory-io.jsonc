@@ -1,0 +1,29 @@
+// Fixture for tools/semgrep/rules/platform-hosts-are-perfectory-io.yml (`opengrep scan --test`).
+{
+  "routes": [
+    {
+      // ruleid: platform-hosts-are-perfectory-io
+      "pattern": "tiles.gongzzang.app",
+      "custom_domain": true
+    },
+    {
+      // ok: platform-hosts-are-perfectory-io
+      "pattern": "tiles-origin.perfectory.io",
+      "custom_domain": true
+    }
+  ],
+  "parcel_by_pnu_gateway": {
+    // ok: platform-hosts-are-perfectory-io
+    "public_hostname": "catalog.perfectory.io",
+    // ruleid: platform-hosts-are-perfectory-io
+    "public_hostname_aliases": [
+      "catalog.gongzzang.app"
+    ],
+    // ok: platform-hosts-are-perfectory-io
+    "allowed_origins": ["https://gongzzang.app"]
+  },
+  "smoke": {
+    // ruleid: platform-hosts-are-perfectory-io
+    "hostname": "profiles.gongzzang.app"
+  }
+}
