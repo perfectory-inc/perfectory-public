@@ -422,6 +422,10 @@ fn every_workflow_that_splits_verify_runs_both_halves() {
     for entry in std::fs::read_dir(&workflows).expect("workflow directory") {
         let path = entry.expect("workflow entry").path();
         let text = std::fs::read_to_string(&path).expect("workflow text");
+        if !gates_a_change(&text) {
+            // The compiler cache fill builds what the gate's cargo half builds and verifies nothing (W126f).
+            continue;
+        }
         assert_eq!(
             unpaired_verify_parts(&text),
             Vec::<String>::new(),
@@ -438,6 +442,26 @@ fn every_workflow_that_splits_verify_runs_both_halves() {
         unpaired_verify_parts("run: cargo xtask verify foundation --part cargo\n"),
         ["foundation --part suites"]
     );
+    assert!(gates_a_change(
+        "on:\n  pull_request:\n  merge_group:\njobs:\n"
+    ));
+    assert!(gates_a_change("on: [push, merge_group]\n"));
+    assert!(!gates_a_change(
+        "on:\n  push:\n    branches: [main]\n  schedule:\n    - cron: \"0 0 * * *\"\njobs:\n  merge_group:\n"
+    ));
+}
+
+/// Whether a workflow gates a change: its triggers (the `on:` block, or `on: [...]`) name `pull_request` or
+/// `merge_group`. Only such a run can let a change through on half a verification.
+fn gates_a_change(workflow: &str) -> bool {
+    let mut lines = workflow.lines().skip_while(|line| !line.starts_with("on:"));
+    let Some(first) = lines.next() else {
+        return false;
+    };
+    let block = lines.take_while(|line| line.is_empty() || line.starts_with(' '));
+    std::iter::once(first.trim_start_matches("on:"))
+        .chain(block)
+        .any(|line| line.contains("pull_request") || line.contains("merge_group"))
 }
 
 fn unpaired_verify_parts(workflow: &str) -> Vec<String> {
