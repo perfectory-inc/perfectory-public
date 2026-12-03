@@ -1,0 +1,24 @@
+# What the platform serves (tiles, catalog, buildings, profiles) answers on perfectory.io; gongzzang.app is the
+# product's own domain, never a hostname a platform Worker attaches, a front door answers or a smoke reads
+# (owner 2026-12-03; root ADR-0461 doors). A product origin that calls the platform (a CORS origin) is not a
+# host and is not matched: only the host fields are.
+#
+# Prevents: the gongzzang.app aliases (catalog/buildings/tiles.gongzzang.app as Worker custom domains,
+# profiles.gongzzang.app attached by hand in the dashboard) that outlived their callers: a week of
+# Cloudflare traffic to 2026-12-03 showed only our own service checks reading them (W123h), yet each kept a
+# second public name per Worker, a second smoke target and the Workers token's gongzzang.app zone scope
+# (removed W123i).
+rules:
+  - id: platform-hosts-are-perfectory-io
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      A platform Worker, front door or smoke names a gongzzang.app host. Platform hostnames are
+      perfectory.io (a public name in the gateway block, the door's origin in
+      config/cdn-front-door.contract.json); gongzzang.app belongs to the product.
+    paths:
+      include:
+        - /platforms/foundation-platform/services/*/wrangler*.jsonc
+        - /platforms/foundation-platform/definitions/*.json
+        - /platforms/foundation-platform/config/*.json
+    pattern-regex: (?s)"(?:pattern|hostname|public_hostname|origin_hostname|zone_name)"\s*:\s*"[^"]*\bgongzzang\.app"|"public_hostname_aliases"\s*:\s*\[[^\]]*\bgongzzang\.app

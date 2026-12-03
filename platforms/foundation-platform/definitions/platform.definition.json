@@ -300,6 +300,8 @@
       "purpose": "Non-secret R2 connection metadata and environment-key contract for Foundation Platform.",
       "profile_gateway": {
         "worker_name": "foundation-profile-gateway",
+        "public_hostname": "profiles.perfectory.io",
+        "public_hostname_aliases": [],
         "connection": "lakehouse",
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
         "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
@@ -329,9 +331,7 @@
       "parcel_by_pnu_gateway": {
         "worker_name": "foundation-parcel-gateway",
         "public_hostname": "catalog.perfectory.io",
-        "public_hostname_aliases": [
-          "catalog.gongzzang.app"
-        ],
+        "public_hostname_aliases": [],
         "connection": "lakehouse",
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
         "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
@@ -727,9 +727,7 @@
       "building_by_pnu_gateway": {
         "worker_name": "foundation-building-gateway",
         "public_hostname": "buildings.perfectory.io",
-        "public_hostname_aliases": [
-          "buildings.gongzzang.app"
-        ],
+        "public_hostname_aliases": [],
         "connection": "lakehouse",
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
         "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
@@ -825,9 +823,7 @@
       "vector_tile_gateway": {
         "worker_name": "foundation-tile-gateway",
         "public_hostname": "tiles.perfectory.io",
-        "public_hostname_aliases": [
-          "tiles.gongzzang.app"
-        ],
+        "public_hostname_aliases": [],
         "connection": "tile_derivatives",
         "r2_binding": "FOUNDATION_PLATFORM_TILE_DERIVATIVES",
         "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",

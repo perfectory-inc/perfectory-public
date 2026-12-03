@@ -5,6 +5,12 @@
   "compatibility_date": "2026-04-26",
   "workers_dev": false,
   "keep_vars": true,
+  "routes": [
+    {
+      "pattern": "profiles-origin.perfectory.io",
+      "custom_domain": true
+    }
+  ],
   "r2_buckets": [
     {
       "binding": "FOUNDATION_PLATFORM_LAKEHOUSE",

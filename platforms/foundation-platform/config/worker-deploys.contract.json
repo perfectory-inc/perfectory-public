@@ -79,14 +79,14 @@
       "wrangler_config": "wrangler.jsonc",
       "inputs": [
         "services/foundation-profile-gateway",
-        "config/r2-connections.contract.json"
+        "config/r2-connections.contract.json",
+        "config/cdn-front-door.contract.json"
       ],
       "smoke": {
         "kind": "http",
-        "hostname": "profiles.gongzzang.app",
         "path": "/serving/industrial_complex/profile/00000000-0000-0000-0000-000000000000.json",
         "status": 404,
-        "reason": "the gateway block names no hostname (the custom domain is attached in the dashboard and the Wrangler config has no routes, so a deploy leaves it alone); an artifact id of the contract's shape that no profile has, which the Worker looks up in the bucket"
+        "reason": "an artifact id of the contract's shape that no profile has, which the Worker looks up in the bucket; read on the front door's origin hostname (profiles-origin.perfectory.io), as every gateway behind the door is"
       }
     },
     {

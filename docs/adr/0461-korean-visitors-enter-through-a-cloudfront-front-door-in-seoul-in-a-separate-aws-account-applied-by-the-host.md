@@ -55,6 +55,10 @@ Organizations 의 "작업마다 계정을 나눈다"(blast radius) 권고 그대
      workers.dev 하위 도메인은 적용 때 API 로 읽는다, 저장소에 적지 않는다).
    공개 주소는 R2 연결 계약(`r2-connections.contract.json`, 정의에서 생성)에서 읽고 복사하지 않는다. `gongzzang.app` 별칭은 이 결정 밖이다
    (그 존은 손대지 않는다).
+   - 2026-12-03 덧붙임(사장·코디네이터, W123i): 플랫폼이 내는 것은 perfectory.io 다. `gongzzang.app` 별칭(catalog·buildings·tiles,
+     대시보드로 붙인 profiles)은 7일 실측에서 우리 서비스 점검밖에 읽지 않아 지웠고(Worker 배포가 계약에 없는 도메인을 뗀다),
+     문 `profiles` — `profile_gateway`(공개 `profiles.perfectory.io`), 원점 `profiles-origin.perfectory.io` — 를 더했다.
+     `tools/semgrep/rules/platform-hosts-are-perfectory-io.yml` 이 플랫폼 호스트 자리에 gongzzang.app 이 다시 오는 것을 막는다.
 2. **원점은 별도 호스트 이름이다.** 공개 이름이 CloudFront 를 가리키면 원점이 같은 이름일 수 없다(자기 자신을 부른다; 모듈의
    precondition 이 막는다). 타일·필지 Worker 의 wrangler 렌더러가 계약의 `origin_hostname` 을 custom domain 으로 붙인다 — 배포가 붙이는
    도메인은 계약이 이름한 것과 정확히 같다는 기존 규칙 그대로. CloudFront 는 AWS 서울 리전 망에서 원점을 부르므로 데이터센터 회선처럼

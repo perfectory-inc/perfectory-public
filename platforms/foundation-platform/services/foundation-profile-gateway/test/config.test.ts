@@ -2,10 +2,11 @@ import { readFile } from "node:fs/promises";
 
 import { describe, expect, it } from "vitest";
 
+import frontDoor from "../../../config/cdn-front-door.contract.json";
 import connectionContract from "../../../config/r2-connections.contract.json";
 
 describe("generated Wrangler configuration", () => {
-  it("projects the single R2 contract without credentials or production routes", async () => {
+  it("projects the single R2 contract and the contract's custom domains without credentials", async () => {
     const text = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
     const config = JSON.parse(text) as Record<string, unknown>;
     const gateway = connectionContract.profile_gateway;
@@ -17,6 +18,16 @@ describe("generated Wrangler configuration", () => {
     expect(config.compatibility_date).toBe(gateway.compatibility_date);
     expect(config.workers_dev).toBe(false);
     expect(config.keep_vars).toBe(true);
+    // The front door's origin is the Worker's custom domain; a door switched to CloudFront keeps the public
+    // hostname off the Worker (root ADR-0461). A domain attached by hand in the dashboard leaves at the first
+    // deploy with routes, because Wrangler's publish replaces the Worker's set (W123i).
+    expect(config.routes).toEqual(
+      [
+        ...(frontDoor.doors.profiles.answered_by === "cloudfront" ? [] : [gateway.public_hostname]),
+        ...gateway.public_hostname_aliases,
+        frontDoor.doors.profiles.origin_hostname,
+      ].map((pattern) => ({ pattern, custom_domain: true })),
+    );
     expect(config.r2_buckets).toEqual([
       {
         binding: gateway.r2_binding,
@@ -24,7 +35,7 @@ describe("generated Wrangler configuration", () => {
       },
     ]);
     expect(config.vars).toBeUndefined();
-    expect(text).not.toMatch(/remote|routes|custom_domain|account_id|access_key|secret/i);
+    expect(text).not.toMatch(/remote|account_id|access_key|secret/i);
     expect(text).not.toContain('"*"');
   });
 });

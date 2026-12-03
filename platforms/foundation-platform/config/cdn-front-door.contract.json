@@ -44,6 +44,13 @@
       "answered_by": "cloudfront",
       "caching": "origin"
     },
+    "profiles": {
+      "gateway": "profile_gateway",
+      "origin_hostname": "profiles-origin.perfectory.io",
+      "answered_by": "cloudfront",
+      "caching": "origin",
+      "answered_by_reason": "Its public hostname is new (profiles.gongzzang.app, attached in the dashboard, retires with the gongzzang.app aliases, W123i), so it never is a Worker custom domain and starts on CloudFront, as web_preview did."
+    },
     "web_preview": {
       "public_hostname": "web-preview.perfectory.io",
       "workers_dev_worker": "gongzzang-web-preview",

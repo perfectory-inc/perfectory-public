@@ -53,8 +53,9 @@ corepack pnpm run verify:local
    넣는다. `*`는 금지다. 생성 구성의 `keep_vars: true`가 저장소에 실제 출처를 복제하지 않고
    대시보드 값을 다음 Wrangler 배포에서도 지킨다.
 5. 존 **Rules > Settings > URL Normalization**에서 RFC-3986 들어오는 주소 정규화를 켠다.
-6. Worker **Settings > Domains & Routes > Add > Custom Domain**에 전용 프로필 호스트 이름을 붙인다.
-   Worker 가 원점이 되는 사용자 도메인이며 R2 버킷 사용자 도메인과 다르다. 캐시 API 가
+6. 사용자 도메인은 대시보드에서 붙이지 않는다. 생성 구성의 `routes` 가 서울 앞문의 원점 이름
+   (`config/cdn-front-door.contract.json` 의 `profiles.origin_hostname`)을 붙이고, 배포가 그 밖의 도메인을
+   뗀다. 공개 이름 `profiles.perfectory.io` 는 CloudFront 의 CNAME 이다(루트 ADR-0461). 캐시 API 가
    `workers.dev`에서 보장되지 않으므로 생성 구성은 `workers_dev: false`로 그 경로를 닫는다.
 7. 배포 뒤 로컬 소비자 `.env.local`의
    `FOUNDATION_PLATFORM_R2_LAKEHOUSE_PUBLIC_BASE_URL`에 Worker HTTPS 주소와 `/{object_key}` 틀을
