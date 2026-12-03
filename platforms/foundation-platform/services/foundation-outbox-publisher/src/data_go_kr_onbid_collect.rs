@@ -737,7 +737,7 @@ pub(crate) async fn call_gateway(
             .map_err(|error| transport_failure(label, error))?;
         let status = response.status();
         let headers = response.headers().clone();
-        rate.observe(quota_fields(&headers));
+        rate.observe_answer(label, status.as_u16(), quota_fields(&headers));
         let body = response
             .text()
             .await

@@ -21,7 +21,7 @@
 //! kind between, the API is unreachable for the run ([`ProviderRate::unreachable`]): its collector
 //! stops asking it and ends the run with what it has, so one network fault never fails a run.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -33,6 +33,9 @@ use crate::Backoff;
 
 /// Slow-downs kept with their time in the evidence; every one is counted by reason regardless.
 const SLOW_DOWNS_KEPT: usize = 100;
+
+/// Answers of one operation kept up to its first HTTP 429: the window its rate-limit fields count.
+const ANSWERS_KEPT: usize = 40;
 
 /// About 30 years: the hold a `Retry-After` too large for the clock becomes (tokio's far future).
 const FAR_FUTURE: Duration = Duration::from_hours(24 * 365 * 30);
@@ -148,6 +151,75 @@ pub struct SlowDownRecord {
     pub retry_after_seconds: Option<f64>,
 }
 
+/// One answer of an operation, as its evidence keeps it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct AnswerRecord {
+    /// Seconds since the rate was made.
+    pub at_seconds: f64,
+    /// The HTTP status.
+    pub status: u16,
+    /// The provider's rate-limit fields on it.
+    pub quota: Option<QuotaFields>,
+}
+
+/// What one operation sharing a rate came to (root ADR-0629, addendum 2026-12-04): a service key's
+/// one rate names no API, so each operation's HTTP 429s, their times and the rate-limit fields that
+/// led to the first are kept by operation.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct OperationEvidence {
+    /// Answers of any status.
+    pub answers: u64,
+    /// HTTP 429 answers.
+    pub too_many_requests: u64,
+    /// Answers before its first 429.
+    pub answers_before_first_too_many: Option<u64>,
+    /// When its first 429 came, seconds since the rate was made.
+    pub first_too_many_at_seconds: Option<f64>,
+    /// When its last 429 came.
+    pub last_too_many_at_seconds: Option<f64>,
+    /// Its first answer other than 429 after its first 429: the provider's penalty had ended by then.
+    pub first_answer_after_too_many_at_seconds: Option<f64>,
+    /// Every `X-RateLimit-Limit` it answered with.
+    pub limits_seen: BTreeSet<u64>,
+    /// The lowest `X-RateLimit-Remaining` it answered with.
+    pub lowest_remaining: Option<u64>,
+    /// Its last answers up to and including its first 429, oldest first.
+    pub answers_to_first_too_many: VecDeque<AnswerRecord>,
+}
+
+impl OperationEvidence {
+    fn record(&mut self, answer: AnswerRecord) {
+        self.answers += 1;
+        if let Some(quota) = answer.quota {
+            self.limits_seen.extend(quota.limit);
+            if let Some(remaining) = quota.remaining {
+                self.lowest_remaining = Some(
+                    self.lowest_remaining
+                        .map_or(remaining, |low| low.min(remaining)),
+                );
+            }
+        }
+        if self.first_too_many_at_seconds.is_none() {
+            if self.answers_to_first_too_many.len() == ANSWERS_KEPT {
+                self.answers_to_first_too_many.pop_front();
+            }
+            self.answers_to_first_too_many.push_back(answer);
+        }
+        if answer.status == 429 {
+            self.too_many_requests += 1;
+            if self.first_too_many_at_seconds.is_none() {
+                self.first_too_many_at_seconds = Some(answer.at_seconds);
+                self.answers_before_first_too_many = Some(self.answers - 1);
+            }
+            self.last_too_many_at_seconds = Some(answer.at_seconds);
+        } else if self.first_too_many_at_seconds.is_some()
+            && self.first_answer_after_too_many_at_seconds.is_none()
+        {
+            self.first_answer_after_too_many_at_seconds = Some(answer.at_seconds);
+        }
+    }
+}
+
 /// What one API's asking came to in one run.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct RateEvidence {
@@ -178,6 +250,9 @@ pub struct RateEvidence {
     /// The run stopped asking the API: its answers were lost [`LOSSES_BEFORE_UNREACHABLE`] times in
     /// a row.
     pub unreachable: bool,
+    /// Each operation's answers, when the caller names them ([`ProviderRate::observe_answer`]).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub operations: BTreeMap<String, OperationEvidence>,
 }
 
 /// What a run tells its operator of the APIs it stopped asking because they were unreachable
@@ -212,6 +287,7 @@ struct Tally {
     quota: Option<QuotaFields>,
     /// Lost answers since the last answer of any kind.
     lost_in_a_row: u32,
+    operations: BTreeMap<String, OperationEvidence>,
 }
 
 /// One provider API's adaptive rate. Shared by every task that asks that API.
@@ -298,6 +374,22 @@ impl ProviderRate {
         if let Some(quota) = quota {
             self.tally().quota = Some(quota);
         }
+    }
+
+    /// Records one answer of `operation` (one API of a key's shared rate): its status and the
+    /// provider's rate-limit fields, kept by operation as well as for the rate ([`Self::observe`]).
+    pub fn observe_answer(&self, operation: &str, status: u16, quota: Option<QuotaFields>) {
+        let at_seconds = self.seconds(Instant::now());
+        self.observe(quota);
+        self.tally()
+            .operations
+            .entry(operation.to_owned())
+            .or_default()
+            .record(AnswerRecord {
+                at_seconds,
+                status,
+                quota,
+            });
     }
 
     /// A block (a stop rule's signal, root ADR-0629 §4): waits the rule's `step`.
@@ -463,6 +555,7 @@ impl ProviderRate {
             slow_downs: tally.slow_downs.clone(),
             quota: tally.quota,
             unreachable: tally.lost_in_a_row >= LOSSES_BEFORE_UNREACHABLE,
+            operations: tally.operations.clone(),
         }
     }
 }

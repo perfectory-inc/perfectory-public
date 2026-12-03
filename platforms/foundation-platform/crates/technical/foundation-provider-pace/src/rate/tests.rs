@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{ProviderRate, QuotaFields, SlowDown};
+use super::{ProviderRate, QuotaFields, SlowDown, ANSWERS_KEPT};
 use crate::client_rate_limiter::{ClientRateLimiter, RequestReason};
 use crate::Backoff;
 
@@ -199,4 +199,50 @@ fn the_backoff_is_exponential_capped_and_honours_retry_after() {
         ..backoff
     };
     assert!(jittered.delay(3, None) <= Duration::from_secs(1));
+}
+
+#[test]
+fn each_operation_of_a_shared_rate_keeps_its_429s_and_the_fields_that_led_to_them() {
+    // Root ADR-0629, addendum 2026-12-04: the key's one rate named no API, so the gateway's penalty
+    // could not be timed per API.
+    let rate = ProviderRate::new("key");
+    let fields = |remaining| {
+        Some(QuotaFields {
+            limit: Some(35),
+            remaining: Some(remaining),
+        })
+    };
+    for remaining in (0..50).rev() {
+        rate.observe_answer("a", 200, fields(remaining));
+    }
+    rate.observe_answer("b", 200, None);
+    rate.observe_answer("a", 429, fields(0));
+    rate.observe_answer("a", 429, None);
+    rate.observe_answer("a", 200, fields(34));
+    rate.observe_answer("a", 200, fields(33));
+    let evidence = rate.evidence();
+    let a = &evidence.operations["a"];
+    assert_eq!((a.answers, a.too_many_requests), (54, 2));
+    assert_eq!(a.answers_before_first_too_many, Some(50));
+    assert!(a.first_too_many_at_seconds <= a.last_too_many_at_seconds);
+    assert!(a.first_answer_after_too_many_at_seconds >= a.last_too_many_at_seconds);
+    assert_eq!(a.limits_seen.iter().copied().collect::<Vec<_>>(), [35]);
+    assert_eq!(a.lowest_remaining, Some(0));
+    assert_eq!(a.answers_to_first_too_many.len(), ANSWERS_KEPT, "bounded");
+    assert_eq!(
+        a.answers_to_first_too_many
+            .back()
+            .map(|answer| answer.status),
+        Some(429)
+    );
+    assert_eq!(evidence.operations["b"].too_many_requests, 0);
+    assert_eq!(
+        evidence.quota,
+        fields(33),
+        "the rate keeps the latest fields"
+    );
+    assert!(ProviderRate::new("unnamed")
+        .evidence()
+        .operations
+        .is_empty());
 }

@@ -225,3 +225,9 @@ RTMS run b76e0131(06:13-06:52Z)은 149 달을 담았다. 하지만 12 API 중 11
 시험: `a_bare_429_that_outlasts_the_attempts_parks_only_that_api`(이 run 만, 다음 run 은 다시 물음),
 `a_parked_api_waits_for_the_next_kst_midnight_or_the_next_run_and_only_a_run_of_parked_apis_alone_fails`,
 `a_state_saved_with_the_old_day_parks_loads_without_them`, RTMS `a_429_that_outlasts_the_attempts_parks_its_kind_and_the_next_kind_is_asked`.
+
+**2026-12-04 덧붙임 d(W101g): 키의 속도 하나도 API 마다 429 를 적는다.** 덧붙임 b 뒤로 속도 증거는 키 하나라 어느 API 가 몇 번째 답에서
+429 를 받았고 그 벌칙이 언제 끝났는지 읽을 수 없었다. `call_gateway` 는 답마다 `ProviderRate::observe_answer(API, 상태, 필드)` 를 부르고,
+증거의 `operations` 가 API 마다 답 수, 429 수, 첫 429 전의 답 수, 첫·마지막 429 의 시각, 첫 429 뒤 처음 받은 다른 답의 시각, 본
+`X-RateLimit-Limit` 들, 가장 낮은 `Remaining`, 첫 429 까지의 마지막 답 40 개(시각·상태·필드)를 남긴다. 매시간의 수동 run 은 이것으로
+API 별 벌칙 길이와 창(필드가 몇 초에 걸쳐 0 이 되는지)을 잰다. 시험: `each_operation_of_a_shared_rate_keeps_its_429s_and_the_fields_that_led_to_them`.
