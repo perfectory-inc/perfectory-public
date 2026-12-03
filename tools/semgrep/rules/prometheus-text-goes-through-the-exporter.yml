@@ -1,0 +1,32 @@
+# Prometheus text is written by a client library, not by string formatting (W126, root ADR-0410 R1,
+# inventory A-F26·A-F27). Rust renders through `metrics` + `metrics-exporter-prometheus`: the process
+# recorder for live series, or a recorder of its own (`build_recorder`, `metrics::with_local_recorder`,
+# `handle().render()`) for scrape-time gauges and node-exporter textfiles.
+#
+# Prevents: the hand-written exposition W126 removed (the API's `/metrics` gauges and four data-catalog
+# families, the R2 smoke, billing and inventory textfiles, the onbid coverage file, the Intelligence
+# fallback, the Gongzzang listing marker route). Three copies of the same label escape, two number
+# formatters, `# HELP`/`# TYPE` lines kept beside the samples by hand, and one writer (the onbid rate
+# series) that did not escape its label at all. The hand-written histogram before 2026-11 wrote only
+# `_bucket`, so no mean or rate of seconds could be read (state.rs ApiHttpMetrics).
+#
+# The signature is a string that starts with a `# HELP` or `# TYPE` line. Scope: the Rust of every
+# Cargo workspace (platforms, products, consoles), all of it converted; tests that read the text are
+# not writers.
+rules:
+  - id: prometheus-text-goes-through-the-exporter
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This writes Prometheus text by hand (a string starting with "# HELP" or "# TYPE"). Set the series
+      with metrics::gauge!/counter! and render them with metrics-exporter-prometheus (a recorder of its
+      own: PrometheusBuilder::new().build_recorder(), metrics::with_local_recorder, handle().render());
+      it writes # HELP and # TYPE and escapes label values.
+    paths:
+      include:
+        - /platforms/**/*.rs
+        - /products/**/*.rs
+        - /consoles/**/*.rs
+      exclude:
+        - /**/tests/**
+    pattern-regex: (?:\bb|\br)?["']#\s(HELP|TYPE)\s

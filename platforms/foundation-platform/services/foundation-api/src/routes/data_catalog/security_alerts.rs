@@ -8,22 +8,12 @@
 //! read keeps what it last knew there, so it is not announced as fixed and then as new again; it
 //! says it could not be read on its own series.
 
-use std::fmt::Write as _;
 use std::path::Path;
 
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Deserialize;
 
-use crate::routes::prometheus_label_value as escape;
-
-const HELP: &str = concat!(
-    "# HELP foundation_security_advisories_readable Whether the service checks could read a source of security advisories on their last run (root ADR-0278).\n",
-    "# TYPE foundation_security_advisories_readable gauge\n",
-    "# HELP foundation_security_advisory An open security advisory of the repository; one series per source, advisory and package.\n",
-    "# TYPE foundation_security_advisory gauge\n",
-    "# HELP foundation_security_token_expires_days Days until the host's read-only GitHub token for Dependabot alerts expires.\n",
-    "# TYPE foundation_security_token_expires_days gauge\n",
-);
+use crate::routes::prometheus_text;
 
 /// A file the service checks last wrote this long ago says nothing about now: they run hourly.
 const STALE_HOURS: i64 = 3;
@@ -65,50 +55,65 @@ pub(in crate::routes) fn advisory_metrics() -> String {
     render(security.as_ref(), Utc::now())
 }
 
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "a gauge is an f64; days until a token expires are far below 2^53"
+)]
 fn render(security: Option<&Security>, now: DateTime<Utc>) -> String {
-    let mut body = String::from(HELP);
     let Some(security) = security else {
-        return body;
+        return String::new();
     };
     let stale = now.signed_duration_since(security.checked_at).num_hours() >= STALE_HOURS;
-    for (name, source) in &security.sources {
-        let (readable, reason) = if stale {
-            (false, "stale")
-        } else {
-            (
-                source.readable,
-                source.reason.as_deref().unwrap_or_default(),
-            )
-        };
-        let _ = writeln!(
-            body,
-            "foundation_security_advisories_readable{{source=\"{}\",reason=\"{}\"}} {}",
-            escape(name),
-            escape(reason),
-            u8::from(readable)
-        );
-        for finding in &source.findings {
-            // `advisory_severity`, not `severity`: the rule's own `severity` label routes the alert.
-            let _ = writeln!(
-                body,
-                "foundation_security_advisory{{source=\"{}\",advisory=\"{}\",package=\"{}\",advisory_severity=\"{}\",link=\"{}\"}} 1",
-                escape(name),
-                escape(&finding.advisory),
-                escape(&finding.package),
-                escape(&finding.severity),
-                escape(&finding.link),
-            );
-        }
-    }
-    if let Some(days) = security
+    let token_days = security
         .token_expires_at
         .as_deref()
         .and_then(|value| NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S UTC").ok())
-        .map(|expires| expires.and_utc().signed_duration_since(now).num_days())
-    {
-        let _ = writeln!(body, "foundation_security_token_expires_days {days}");
-    }
-    body
+        .map(|expires| expires.and_utc().signed_duration_since(now).num_days());
+    prometheus_text(|| {
+        metrics::describe_gauge!(
+            "foundation_security_advisories_readable",
+            "Whether the service checks could read a source of security advisories on their last run (root ADR-0278)."
+        );
+        metrics::describe_gauge!(
+            "foundation_security_advisory",
+            "An open security advisory of the repository; one series per source, advisory and package."
+        );
+        metrics::describe_gauge!(
+            "foundation_security_token_expires_days",
+            "Days until the host's read-only GitHub token for Dependabot alerts expires."
+        );
+        for (name, source) in &security.sources {
+            let (readable, reason) = if stale {
+                (false, "stale")
+            } else {
+                (
+                    source.readable,
+                    source.reason.as_deref().unwrap_or_default(),
+                )
+            };
+            metrics::gauge!(
+                "foundation_security_advisories_readable",
+                "source" => name.clone(),
+                "reason" => reason.to_owned()
+            )
+            .set(f64::from(u8::from(readable)));
+            for finding in &source.findings {
+                // `advisory_severity`, not `severity`: the rule's own `severity` label routes the alert.
+                metrics::gauge!(
+                    "foundation_security_advisory",
+                    "source" => name.clone(),
+                    "advisory" => finding.advisory.clone(),
+                    "package" => finding.package.clone(),
+                    "advisory_severity" => finding.severity.clone(),
+                    "link" => finding.link.clone()
+                )
+                .set(1.0);
+            }
+        }
+        if let Some(days) = token_days {
+            metrics::gauge!("foundation_security_token_expires_days").set(days as f64);
+        }
+    })
 }
 
 #[cfg(test)]
@@ -130,12 +135,16 @@ mod tests {
         DateTime::parse_from_rfc3339(text).map(|time| time.with_timezone(&Utc))
     }
 
+    /// A family's lines, sorted: the exporter writes series in no fixed order.
     fn series<'a>(body: &'a str, name: &str) -> Vec<&'a str> {
-        body.lines()
+        let mut lines: Vec<&str> = body
+            .lines()
             .filter(|line| {
                 line.starts_with(&format!("{name}{{")) || line.starts_with(&format!("{name} "))
             })
-            .collect()
+            .collect();
+        lines.sort_unstable();
+        lines
     }
 
     #[test]
@@ -169,11 +178,15 @@ mod tests {
     ) -> Result<(), Box<dyn std::error::Error>> {
         // Only the expiry's value moves with time; every label is the same an hour later.
         let security = example()?;
+        // Sorted: the exporter writes series in no fixed order.
         let labels = |body: String| {
-            body.lines()
+            let mut lines = body
+                .lines()
                 .filter(|line| !line.starts_with("foundation_security_token_expires_days"))
                 .map(str::to_owned)
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            lines.sort_unstable();
+            lines
         };
         assert_eq!(
             labels(render(Some(&security), at("2026-10-13T02:20:00Z")?)),
@@ -197,7 +210,7 @@ mod tests {
 
     #[test]
     fn no_file_or_no_security_part_is_no_series() {
-        assert_eq!(render(None, Utc::now()), HELP);
+        assert!(render(None, Utc::now()).is_empty());
         assert!(serde_json::from_str::<File>(r#"{"edge": null}"#)
             .is_ok_and(|file| file.security.is_none()));
     }

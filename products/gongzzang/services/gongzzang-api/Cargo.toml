@@ -8,6 +8,8 @@ publish.workspace = true
 description = "Gongzzang HTTP API service"
 
 [dependencies]
+metrics = { workspace = true }
+metrics-exporter-prometheus = { workspace = true }
 product-identity-infrastructure = { path = "../../crates/product-identity-infrastructure", version = "0.1.0" }
 foundation-platform-client = { path = "../../crates/foundation-platform-client", version = "0.1.0" }
 shared-kernel = { path = "../../crates/shared-kernel", version = "0.1.0" }

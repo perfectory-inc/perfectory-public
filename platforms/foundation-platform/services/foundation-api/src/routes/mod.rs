@@ -1,7 +1,6 @@
 //! axum 라우터 조립.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::path::Path as FsPath;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -14,6 +13,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, put, MethodRouter};
 use axum::{Json, Router};
+use metrics_exporter_prometheus::PrometheusBuilder;
 use serde::Serialize;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::request_id::{
@@ -660,155 +660,183 @@ struct MetricsBodyInput<'a> {
     outbox_queues: &'a [OutboxQueueMetric],
 }
 
+/// The gauges `/metrics` reads at scrape time, the database's and the process's (`prometheus_text`).
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "a gauge is an f64; these counts, bytes and unix seconds stay exact below 2^53"
+)]
 fn metrics_body(
     database_ready: bool,
     schema_ready: bool,
     database_pool: &ApiDatabasePoolMetric,
     metrics: MetricsBodyInput<'_>,
 ) -> String {
-    let database_ready_value = i32::from(database_ready);
-    let schema_ready_value = i32::from(schema_ready);
-    let mut body = format!(
-        concat!(
-            "# HELP foundation_api_up Whether the Foundation Platform API process is running.\n",
-            "# TYPE foundation_api_up gauge\n",
-            "foundation_api_up 1\n",
-            "# HELP foundation_api_database_ready Whether the Foundation Platform API can query PostgreSQL.\n",
-            "# TYPE foundation_api_database_ready gauge\n",
-            "foundation_api_database_ready {}\n",
-            "# HELP foundation_api_schema_ready Whether the database holds every migration this binary shipped with.\n",
-            "# TYPE foundation_api_schema_ready gauge\n",
-            "foundation_api_schema_ready {}\n",
-            "# HELP foundation_api_db_pool_size Current SQLx PostgreSQL pool size.\n",
-            "# TYPE foundation_api_db_pool_size gauge\n",
-            "foundation_api_db_pool_size {}\n",
-            "# HELP foundation_api_db_pool_idle_connections Current idle SQLx PostgreSQL pool connections.\n",
-            "# TYPE foundation_api_db_pool_idle_connections gauge\n",
-            "foundation_api_db_pool_idle_connections {}\n",
-            "# HELP foundation_api_db_pool_max_connections Configured maximum SQLx PostgreSQL pool connections.\n",
-            "# TYPE foundation_api_db_pool_max_connections gauge\n",
-            "foundation_api_db_pool_max_connections {}\n",
-            "# HELP foundation_platform_lakehouse_batch_last_success_created_at_seconds Latest successful lakehouse batch run creation time by contract.\n",
-            "# TYPE foundation_platform_lakehouse_batch_last_success_created_at_seconds gauge\n",
-            "# HELP foundation_platform_lakehouse_batch_last_success_recorded_at_seconds Latest successful lakehouse batch run audit record time by contract.\n",
-            "# TYPE foundation_platform_lakehouse_batch_last_success_recorded_at_seconds gauge\n",
-            "# HELP foundation_platform_lakehouse_batch_last_success_row_count Latest successful lakehouse batch row count by contract.\n",
-            "# TYPE foundation_platform_lakehouse_batch_last_success_row_count gauge\n",
-            "# HELP foundation_platform_ingestion_run_last_finished_at_seconds Latest finished Bronze ingestion run time by source and status.\n",
-            "# TYPE foundation_platform_ingestion_run_last_finished_at_seconds gauge\n",
-            "# HELP foundation_platform_ingestion_run_last_duration_seconds Latest finished Bronze ingestion run duration by source and status.\n",
-            "# TYPE foundation_platform_ingestion_run_last_duration_seconds gauge\n",
-            "# HELP foundation_platform_ingestion_run_last_records_seen Latest finished Bronze ingestion records seen by source and status.\n",
-            "# TYPE foundation_platform_ingestion_run_last_records_seen gauge\n",
-            "# HELP foundation_platform_ingestion_run_last_objects_written Latest finished Bronze ingestion objects written by source and status.\n",
-            "# TYPE foundation_platform_ingestion_run_last_objects_written gauge\n",
-            "# HELP foundation_platform_ingestion_run_last_raw_response_size_bytes Latest finished Bronze ingestion raw response bytes archived by source and status.\n",
-            "# TYPE foundation_platform_ingestion_run_last_raw_response_size_bytes gauge\n",
-            "# HELP foundation_platform_outbox_pending_event_count Unpublished outbox events by scope.\n",
-            "# TYPE foundation_platform_outbox_pending_event_count gauge\n",
-            "# HELP foundation_platform_outbox_retry_event_count Unpublished outbox events with retry_count greater than zero by scope.\n",
-            "# TYPE foundation_platform_outbox_retry_event_count gauge\n",
-            "# HELP foundation_platform_outbox_oldest_pending_age_seconds Age in seconds of the oldest unpublished outbox event by scope.\n",
-            "# TYPE foundation_platform_outbox_oldest_pending_age_seconds gauge\n",
-            "# HELP foundation_api_build_info Foundation Platform API build metadata.\n",
-            "# TYPE foundation_api_build_info gauge\n",
-            "foundation_api_build_info{{service=\"foundation-api\",version=\"{}\"}} 1\n"
-        ),
-        database_ready_value,
-        schema_ready_value,
-        database_pool.pool_size,
-        database_pool.idle_connections,
-        database_pool.max_connections,
-        env!("CARGO_PKG_VERSION")
-    );
-
-    append_lakehouse_batch_run_metrics(&mut body, metrics.lakehouse_batch_runs);
-    append_ingestion_run_metrics(&mut body, metrics.ingestion_runs);
-    append_outbox_queue_metrics(&mut body, metrics.outbox_queues);
-
-    body
+    prometheus_text(|| {
+        for &(name, help) in SCRAPE_GAUGES {
+            metrics::describe_gauge!(name, help);
+        }
+        metrics::gauge!("foundation_api_up").set(1.0);
+        metrics::gauge!("foundation_api_database_ready").set(f64::from(u8::from(database_ready)));
+        metrics::gauge!("foundation_api_schema_ready").set(f64::from(u8::from(schema_ready)));
+        metrics::gauge!("foundation_api_db_pool_size").set(f64::from(database_pool.pool_size));
+        metrics::gauge!("foundation_api_db_pool_idle_connections")
+            .set(database_pool.idle_connections as f64);
+        metrics::gauge!("foundation_api_db_pool_max_connections")
+            .set(f64::from(database_pool.max_connections));
+        metrics::gauge!(
+            "foundation_api_build_info",
+            "service" => "foundation-api",
+            "version" => env!("CARGO_PKG_VERSION")
+        )
+        .set(1.0);
+        for metric in metrics.lakehouse_batch_runs {
+            let labels = [("contract", metric.contract.clone())];
+            metrics::gauge!(
+                "foundation_platform_lakehouse_batch_last_success_created_at_seconds",
+                &labels
+            )
+            .set(metric.created_at_unix_seconds as f64);
+            metrics::gauge!(
+                "foundation_platform_lakehouse_batch_last_success_recorded_at_seconds",
+                &labels
+            )
+            .set(metric.recorded_at_unix_seconds as f64);
+            metrics::gauge!(
+                "foundation_platform_lakehouse_batch_last_success_row_count",
+                &labels
+            )
+            .set(metric.row_count as f64);
+        }
+        for metric in metrics.ingestion_runs {
+            let labels = [
+                ("source", metric.source_slug.clone()),
+                ("status", metric.status.clone()),
+            ];
+            metrics::gauge!(
+                "foundation_platform_ingestion_run_last_finished_at_seconds",
+                &labels
+            )
+            .set(metric.finished_at_unix_seconds as f64);
+            metrics::gauge!(
+                "foundation_platform_ingestion_run_last_duration_seconds",
+                &labels
+            )
+            .set(metric.duration_seconds as f64);
+            metrics::gauge!(
+                "foundation_platform_ingestion_run_last_records_seen",
+                &labels
+            )
+            .set(metric.logical_records_seen as f64);
+            metrics::gauge!(
+                "foundation_platform_ingestion_run_last_objects_written",
+                &labels
+            )
+            .set(metric.objects_written as f64);
+            metrics::gauge!(
+                "foundation_platform_ingestion_run_last_raw_response_size_bytes",
+                &labels
+            )
+            .set(metric.raw_response_size_bytes as f64);
+        }
+        for metric in metrics.outbox_queues {
+            let labels = [("scope", metric.scope.clone())];
+            metrics::gauge!("foundation_platform_outbox_pending_event_count", &labels)
+                .set(metric.pending_event_count as f64);
+            metrics::gauge!("foundation_platform_outbox_retry_event_count", &labels)
+                .set(metric.retry_event_count as f64);
+            metrics::gauge!(
+                "foundation_platform_outbox_oldest_pending_age_seconds",
+                &labels
+            )
+            .set(metric.oldest_pending_age_seconds as f64);
+        }
+    })
 }
 
-fn append_lakehouse_batch_run_metrics(body: &mut String, metrics: &[LakehouseBatchRunMetric]) {
-    for metric in metrics {
-        let contract = prometheus_label_value(&metric.contract);
-        let _ = writeln!(
-            body,
-            "foundation_platform_lakehouse_batch_last_success_created_at_seconds{{contract=\"{}\"}} {}",
-            contract, metric.created_at_unix_seconds
-        );
-        let _ = writeln!(
-            body,
-            "foundation_platform_lakehouse_batch_last_success_recorded_at_seconds{{contract=\"{}\"}} {}",
-            contract, metric.recorded_at_unix_seconds
-        );
-        let _ = writeln!(
-            body,
-            "foundation_platform_lakehouse_batch_last_success_row_count{{contract=\"{}\"}} {}",
-            contract, metric.row_count
-        );
-    }
+/// The Prometheus text of the metrics `record` sets, through a recorder of their own
+/// (`metrics-exporter-prometheus`, as the HTTP metrics in `state.rs`): it writes `# HELP` and `# TYPE`
+/// and escapes label values. A family with no series writes nothing.
+fn prometheus_text(record: impl FnOnce()) -> String {
+    let recorder = PrometheusBuilder::new().build_recorder();
+    metrics::with_local_recorder(&recorder, record);
+    recorder.handle().render()
 }
 
-fn append_ingestion_run_metrics(body: &mut String, metrics: &[IngestionRunMetric]) {
-    for metric in metrics {
-        let source = prometheus_label_value(&metric.source_slug);
-        let status = prometheus_label_value(&metric.status);
-        let _ = writeln!(
-            body,
-            "foundation_platform_ingestion_run_last_finished_at_seconds{{source=\"{}\",status=\"{}\"}} {}",
-            source, status, metric.finished_at_unix_seconds
-        );
-        let _ = writeln!(
-            body,
-            "foundation_platform_ingestion_run_last_duration_seconds{{source=\"{}\",status=\"{}\"}} {}",
-            source, status, metric.duration_seconds
-        );
-        let _ = writeln!(
-            body,
-            "foundation_platform_ingestion_run_last_records_seen{{source=\"{}\",status=\"{}\"}} {}",
-            source, status, metric.logical_records_seen
-        );
-        let _ = writeln!(
-            body,
-            "foundation_platform_ingestion_run_last_objects_written{{source=\"{}\",status=\"{}\"}} {}",
-            source, status, metric.objects_written
-        );
-        let _ = writeln!(
-            body,
-            "foundation_platform_ingestion_run_last_raw_response_size_bytes{{source=\"{}\",status=\"{}\"}} {}",
-            source, status, metric.raw_response_size_bytes
-        );
-    }
-}
-
-fn append_outbox_queue_metrics(body: &mut String, metrics: &[OutboxQueueMetric]) {
-    for metric in metrics {
-        let scope = prometheus_label_value(&metric.scope);
-        let _ = writeln!(
-            body,
-            "foundation_platform_outbox_pending_event_count{{scope=\"{}\"}} {}",
-            scope, metric.pending_event_count
-        );
-        let _ = writeln!(
-            body,
-            "foundation_platform_outbox_retry_event_count{{scope=\"{}\"}} {}",
-            scope, metric.retry_event_count
-        );
-        let _ = writeln!(
-            body,
-            "foundation_platform_outbox_oldest_pending_age_seconds{{scope=\"{}\"}} {}",
-            scope, metric.oldest_pending_age_seconds
-        );
-    }
-}
-
-fn prometheus_label_value(value: &str) -> String {
-    value
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', "\\n")
-}
+/// The scrape-time gauges' `# HELP` lines.
+const SCRAPE_GAUGES: &[(&str, &str)] = &[
+    (
+        "foundation_api_up",
+        "Whether the Foundation Platform API process is running.",
+    ),
+    (
+        "foundation_api_database_ready",
+        "Whether the Foundation Platform API can query PostgreSQL.",
+    ),
+    (
+        "foundation_api_schema_ready",
+        "Whether the database holds every migration this binary shipped with.",
+    ),
+    (
+        "foundation_api_db_pool_size",
+        "Current SQLx PostgreSQL pool size.",
+    ),
+    (
+        "foundation_api_db_pool_idle_connections",
+        "Current idle SQLx PostgreSQL pool connections.",
+    ),
+    (
+        "foundation_api_db_pool_max_connections",
+        "Configured maximum SQLx PostgreSQL pool connections.",
+    ),
+    (
+        "foundation_api_build_info",
+        "Foundation Platform API build metadata.",
+    ),
+    (
+        "foundation_platform_lakehouse_batch_last_success_created_at_seconds",
+        "Latest successful lakehouse batch run creation time by contract.",
+    ),
+    (
+        "foundation_platform_lakehouse_batch_last_success_recorded_at_seconds",
+        "Latest successful lakehouse batch run audit record time by contract.",
+    ),
+    (
+        "foundation_platform_lakehouse_batch_last_success_row_count",
+        "Latest successful lakehouse batch row count by contract.",
+    ),
+    (
+        "foundation_platform_ingestion_run_last_finished_at_seconds",
+        "Latest finished Bronze ingestion run time by source and status.",
+    ),
+    (
+        "foundation_platform_ingestion_run_last_duration_seconds",
+        "Latest finished Bronze ingestion run duration by source and status.",
+    ),
+    (
+        "foundation_platform_ingestion_run_last_records_seen",
+        "Latest finished Bronze ingestion records seen by source and status.",
+    ),
+    (
+        "foundation_platform_ingestion_run_last_objects_written",
+        "Latest finished Bronze ingestion objects written by source and status.",
+    ),
+    (
+        "foundation_platform_ingestion_run_last_raw_response_size_bytes",
+        "Latest finished Bronze ingestion raw response bytes archived by source and status.",
+    ),
+    (
+        "foundation_platform_outbox_pending_event_count",
+        "Unpublished outbox events by scope.",
+    ),
+    (
+        "foundation_platform_outbox_retry_event_count",
+        "Unpublished outbox events with retry_count greater than zero by scope.",
+    ),
+    (
+        "foundation_platform_outbox_oldest_pending_age_seconds",
+        "Age in seconds of the oldest unpublished outbox event by scope.",
+    ),
+];
 
 // Route labels use axum 0.8 `{param}` template syntax; they are plain strings, not format args.
 #[allow(clippy::literal_string_with_formatting_args)]

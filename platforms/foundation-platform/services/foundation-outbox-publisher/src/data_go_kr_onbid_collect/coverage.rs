@@ -285,48 +285,66 @@ impl Coverage {
         coverage
     }
 
-    /// The node-exporter textfile series (root ADR-0321 §5's collector; rule
+    /// The coverage series alone, as the tests read them; `write_metrics` writes them with the rate
+    /// series (root ADR-0321 §5's collector; rule
     /// `FoundationOnbidDetailCoverageRegressed`).
-    #[allow(clippy::cast_precision_loss)]
+    #[cfg(test)]
     pub(crate) fn prometheus(&self, now: DateTime<Utc>) -> String {
+        crate::prometheus_text::render(|| self.record(now))
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn record(&self, now: DateTime<Utc>) {
         let ratio = if self.open == 0 {
             1.0
         } else {
             self.covered as f64 / self.open as f64
         };
-        format!(
-            "# HELP foundation_onbid_item_detail_open_conditions Onbid item conditions listed whose bid has not ended (root ADR-0330).\n\
-             # TYPE foundation_onbid_item_detail_open_conditions gauge\n\
-             foundation_onbid_item_detail_open_conditions {}\n\
-             # HELP foundation_onbid_item_detail_covered_conditions Of those, the ones whose detail was fetched and whose media all landed.\n\
-             # TYPE foundation_onbid_item_detail_covered_conditions gauge\n\
-             foundation_onbid_item_detail_covered_conditions {}\n\
-             # HELP foundation_onbid_item_detail_with_photos_conditions Of the covered, the ones with at least one photo stored.\n\
-             # TYPE foundation_onbid_item_detail_with_photos_conditions gauge\n\
-             foundation_onbid_item_detail_with_photos_conditions {}\n\
-             # HELP foundation_onbid_item_detail_with_originals_conditions Of those, the ones with at least one photo's full-size original stored (root ADR-0486).\n\
-             # TYPE foundation_onbid_item_detail_with_originals_conditions gauge\n\
-             foundation_onbid_item_detail_with_originals_conditions {}\n\
-             # HELP foundation_onbid_item_detail_coverage_ratio covered / open (1 when nothing is open).\n\
-             # TYPE foundation_onbid_item_detail_coverage_ratio gauge\n\
-             foundation_onbid_item_detail_coverage_ratio {ratio}\n\
-             # HELP foundation_onbid_item_detail_written_timestamp_seconds When the collector last wrote these series.\n\
-             # TYPE foundation_onbid_item_detail_written_timestamp_seconds gauge\n\
-             foundation_onbid_item_detail_written_timestamp_seconds {}\n\
-             # HELP foundation_onbid_photo_original_attempted The last run's photo originals asked through media.fields.originals (root ADR-0424).\n\
-             # TYPE foundation_onbid_photo_original_attempted gauge\n\
-             foundation_onbid_photo_original_attempted {}\n\
-             # HELP foundation_onbid_photo_original_rule_mismatched Of those, the answers that were no original: HTML, or no larger than the thumbnail (root ADR-0427 §4).\n\
-             # TYPE foundation_onbid_photo_original_rule_mismatched gauge\n\
-             foundation_onbid_photo_original_rule_mismatched {}\n",
-            self.open,
-            self.covered,
-            self.with_photos,
-            self.with_originals,
-            now.timestamp(),
-            self.originals_attempted,
-            self.originals_rule_mismatched,
-        )
+        for (name, help, value) in [
+            (
+                "foundation_onbid_item_detail_open_conditions",
+                "Onbid item conditions listed whose bid has not ended (root ADR-0330).",
+                self.open as f64,
+            ),
+            (
+                "foundation_onbid_item_detail_covered_conditions",
+                "Of those, the ones whose detail was fetched and whose media all landed.",
+                self.covered as f64,
+            ),
+            (
+                "foundation_onbid_item_detail_with_photos_conditions",
+                "Of the covered, the ones with at least one photo stored.",
+                self.with_photos as f64,
+            ),
+            (
+                "foundation_onbid_item_detail_with_originals_conditions",
+                "Of those, the ones with at least one photo's full-size original stored (root ADR-0486).",
+                self.with_originals as f64,
+            ),
+            (
+                "foundation_onbid_item_detail_coverage_ratio",
+                "covered / open (1 when nothing is open).",
+                ratio,
+            ),
+            (
+                "foundation_onbid_item_detail_written_timestamp_seconds",
+                "When the collector last wrote these series.",
+                now.timestamp() as f64,
+            ),
+            (
+                "foundation_onbid_photo_original_attempted",
+                "The last run's photo originals asked through media.fields.originals (root ADR-0424).",
+                self.originals_attempted as f64,
+            ),
+            (
+                "foundation_onbid_photo_original_rule_mismatched",
+                "Of those, the answers that were no original: HTML, or no larger than the thumbnail (root ADR-0427 §4).",
+                self.originals_rule_mismatched as f64,
+            ),
+        ] {
+            metrics::describe_gauge!(name, help);
+            metrics::gauge!(name).set(value);
+        }
     }
 }
 
@@ -353,35 +371,35 @@ pub(crate) fn write_metrics(
 ) -> anyhow::Result<()> {
     let path = dir.join(METRICS_FILE);
     let tmp = dir.join(format!("{METRICS_FILE}.tmp"));
-    std::fs::write(&tmp, coverage.prometheus(now) + &rate_series(rates))
-        .with_context(|| format!("failed to write {}", tmp.display()))?;
+    let text = crate::prometheus_text::render(|| {
+        coverage.record(now);
+        record_rates(rates);
+    });
+    std::fs::write(&tmp, text).with_context(|| format!("failed to write {}", tmp.display()))?;
     std::fs::rename(&tmp, &path).with_context(|| format!("failed to install {}", path.display()))
 }
 
 /// The last run's rate evidence per API as series (root ADR-0629): requests sent (every retry
 /// counted), answers that slowed the API down, and the rate it achieved.
-pub(crate) fn rate_series(rates: &[RateEvidence]) -> String {
-    let mut text = String::new();
-    let mut series = |name: &str, help: &str, value: &dyn Fn(&RateEvidence) -> String| {
-        text.push_str(&format!("# HELP {name} {help}\n# TYPE {name} gauge\n"));
-        for rate in rates {
-            text.push_str(&format!("{name}{{api=\"{}\"}} {}\n", rate.api, value(rate)));
-        }
-    };
-    series(
+#[allow(clippy::cast_precision_loss)]
+fn record_rates(rates: &[RateEvidence]) {
+    metrics::describe_gauge!(
         "foundation_onbid_api_requests",
-        "The last run's requests per API, every retry counted.",
-        &|rate| rate.requests.to_string(),
+        "The last run's requests per API, every retry counted."
     );
-    series(
+    metrics::describe_gauge!(
         "foundation_onbid_api_throttles",
-        "The last run's answers per API that asked to slow down (root ADR-0629).",
-        &|rate| rate.throttles.to_string(),
+        "The last run's answers per API that asked to slow down (root ADR-0629)."
     );
-    series(
+    metrics::describe_gauge!(
         "foundation_onbid_api_achieved_requests_per_second",
-        "The last run's requests per second per API, first request to last answer.",
-        &|rate| rate.achieved_per_second.to_string(),
+        "The last run's requests per second per API, first request to last answer."
     );
-    text
+    for rate in rates {
+        let api = [("api", rate.api.clone())];
+        metrics::gauge!("foundation_onbid_api_requests", &api).set(rate.requests as f64);
+        metrics::gauge!("foundation_onbid_api_throttles", &api).set(rate.throttles as f64);
+        metrics::gauge!("foundation_onbid_api_achieved_requests_per_second", &api)
+            .set(rate.achieved_per_second);
+    }
 }
