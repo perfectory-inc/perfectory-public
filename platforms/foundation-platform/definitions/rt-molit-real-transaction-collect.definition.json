@@ -73,7 +73,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.real_transaction"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [

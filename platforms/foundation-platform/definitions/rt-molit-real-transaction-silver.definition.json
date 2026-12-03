@@ -53,13 +53,14 @@
         "reference-legal-dong-code-snapshot-to-silver-real-transaction",
         "silver-parcel-boundaries-to-silver-real-transaction"
       ],
-      "enabled": true,
-      "enabled_since": "2026-10-30T15:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": 30,
         "basis": "it loads what the collector changed, hourly; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): longest gap 107.0 h, the 11-05..07 run of 51 hours without a success (root ADR-0442), which this bound reports."
-      }
+      },
+      "disabled_reason": "On AWS since B3 of the Basin move (root ADR-0635 addendum, W121f): its tables live in the Lakekeeper catalog and its load runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-rt-molit-real-transaction-silver, the DuckDB port of the Spark job); the host has no route to that catalog."
     }
   ],
   "assets": [
@@ -80,7 +81,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.real_transaction_rejected"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [

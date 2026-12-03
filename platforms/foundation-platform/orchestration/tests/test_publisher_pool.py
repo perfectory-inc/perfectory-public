@@ -70,6 +70,7 @@ LANE_COMMANDS = {
     "run-registered-factory-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "run-legal-dong-code-snapshot-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "run-parcel-number-change-history-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    "run-rt-molit-real-transaction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     # It reads the accepted editions, not the ledger (ADR-0148): no database work.
     "run-parcel-boundaries-silver": {},
 }
