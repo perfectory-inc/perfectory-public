@@ -1,0 +1,38 @@
+# `scripts/ops/r2_object.py` (a hand-written AWS SigV4 PUT in the standard library) retires with the
+# host (coordinator decision 2026-12-03, W126 item 5): it is not ported to AWS, where a job writes R2
+# through the pinned aws-cli or the publisher's own object storage. It is deleted in the pull request
+# that moves its two host callers to AWS (the shape ledger check and the parcel promotions publish,
+# both host systemd jobs today); until then it takes no new caller.
+#
+# Prevents: a third hand-written S3 signer. The 2026-12-02 platform audit found this one beside the
+# publisher's own R2 client and the pinned aws-cli; a new caller would be one more thing to move
+# before the host goes, and one more place SigV4 is kept by hand.
+#
+# The callers today are the `paths.exclude` entries below. The list only shrinks.
+rules:
+  - id: r2-object-takes-no-new-caller
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      scripts/ops/r2_object.py retires with the host and takes no new caller (W126). On AWS, write R2
+      through the pinned aws-cli or the publisher's object storage.
+    paths:
+      include:
+        - /**/*.py
+        - /**/*.sh
+        - /**/*.json
+        - /**/*.yml
+        - /**/*.yaml
+        - /**/*.toml
+        - /**/*.rs
+      exclude:
+        # The module itself and its tests.
+        - /platforms/foundation-platform/scripts/ops/r2_object.py
+        - /platforms/foundation-platform/orchestration/tests/test_shape_ledger_check.py
+        # Its two callers on 2026-12-03 and the release inputs that ship it to them.
+        - /platforms/foundation-platform/scripts/ops/shape-ledger-check.py
+        - /platforms/foundation-platform/scripts/ops/parcel-promotions-publish.py
+        - /platforms/foundation-platform/config/deploy-steps.contract.json
+        # This rule.
+        - /tools/semgrep/rules/r2-object-retires-with-the-host.yml
+    pattern-regex: \br2_object\b
