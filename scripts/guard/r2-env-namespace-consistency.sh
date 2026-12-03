@@ -30,7 +30,8 @@ canonical_keys=(
 )
 
 for key in "${canonical_keys[@]}"; do
-  if ! grep -Eq "^${key}=" "$foundation_env"; then
+  # Assigned, or a placeholder with no value yet (`# KEY=`; a setting is never blank, root ADR-0410 R1).
+  if ! grep -Eq "^(${key}=|# ${key}=$)" "$foundation_env"; then
     printf 'FAIL r2-env-namespace: missing canonical key %s in %s\n' "$key" "$foundation_env" >&2
     fail=1
   fi

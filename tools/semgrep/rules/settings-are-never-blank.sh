@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034 # a fixture of assignments, never run
 # Fixture for tools/semgrep/rules/settings-are-never-blank.yml (`opengrep scan --test`). Not run.
 
 # ruleid: settings-are-never-blank

@@ -162,6 +162,8 @@ for relative in [
     except OSError as error:
         fail(f"cannot read {relative}: {error}")
     assignments = [line.split("=", 1)[0].strip() for line in lines if "=" in line and not line.lstrip().startswith("#")]
+    # A name with no value yet is a placeholder comment, `# NAME=`: a setting is never blank (root ADR-0410 R1, W126f).
+    assignments += [match[1] for line in lines if (match := re.fullmatch(r"# ([A-Z][A-Z0-9_]*)=", line.strip()))]
     for canonical in canonical_names:
         if assignments.count(canonical) != 1:
             fail(f"{relative} must declare {canonical} exactly once")
