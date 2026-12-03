@@ -715,17 +715,26 @@ class JobsStartedByTheirInputs(unittest.TestCase):
                                         "no AWS-only job writes one")
 
     def test_an_enabled_job_whose_host_feeders_are_off_is_fed_by_the_aws_only_jobs(self):
-        # The HUB units load: its host feeder (lineage_stewardship) is off since its AWS move (root ADR-0635),
-        # and the host sweep is gone (W123k); AWS-only jobs write its inputs (the HUB sweep, the 법정동 code load). Without them
-        # only its fallback schedule would start it.
-        def without_aws_writers(jobs):
-            graph = real_inputs()[1]
-            inputs = set(job_specs.datasets(jobs, graph)["silver_refresh_building_register_units"][0])
+        # An enabled job started by its inputs whose host writers are all off and whose inputs nothing on AWS writes
+        # would only start on its fallback schedule (W123k). The job is read from the list, as the Basin move keeps
+        # changing which jobs the host runs (W121e: the HUB units load this named moved): one whose writers are host
+        # jobs and no lane, since a lane's job switched off is a writer on AWS (job_specs.on_aws, W121d).
+        jobs, graph = real_inputs()
+        lanes = json.loads(job_specs.AWS_CONTRACT.read_text(encoding="utf-8"))["collect"]["lanes"]
+        feeders = job_specs.producers(jobs, graph)
+        subject = next(job["id"] for job in jobs["jobs"]
+                       if job["enabled"] and job_specs.started_by(job) == "inputs" and feeders[job["id"]]
+                       and not set(feeders[job["id"]]) & set(lanes))
+
+        def writers_off(jobs):
+            for job in jobs["jobs"]:
+                if job["id"] in feeders[subject]:
+                    job.update(enabled=False, enabled_since=None, disabled_reason="switched off by the test",
+                               dagster_stage="airflow", systemd_timer=None)
+            inputs = set(job_specs.datasets(jobs, graph)[subject][0])
             jobs["aws_jobs"] = [entry for entry in jobs["aws_jobs"]
                                 if not job_specs.written_on_aws({"aws_jobs": [entry]}, graph) & inputs]
-        self.refused(without_aws_writers, "silver_refresh_building_register_units: enabled and started by its inputs, "
-                                          "but every job that writes them (lineage_stewardship) is "
-                                          "switched off and no AWS-only job writes one")
+        self.refused(writers_off, f"{subject}: enabled and started by its inputs, but every job that writes them")
 
     def test_a_job_is_never_started_by_what_it_writes(self):
         # The Gold rebuild writes the unit prices it then reads (root ADR-0182); the fold reads the
