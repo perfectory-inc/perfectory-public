@@ -13,6 +13,7 @@ import importlib.util
 import json
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 TESTS_DIR = Path(__file__).resolve().parent
@@ -54,15 +55,48 @@ class ProductionShape(unittest.TestCase):
     def test_the_ledger_holds_the_contract_tables_production_holds(self) -> None:
         # Not only contract tables: a contract added for a table production already holds (an old
         # name revived, say) is gated by that table's live shape.
-        self.assertIn("silver.legal_dong_code", self.shapes)
+        self.assertTrue(set(self.shapes) & set(self.contracts) - migrate.lakekeeper_tables())
         self.assertTrue(set(self.shapes) - set(self.contracts))
+
+    def basin_table_with_rows(self, logical_type: str) -> tuple[str, str]:
+        """A table this gate judges (production holds rows of it on Basin, not switched to Lakekeeper) and a
+        column of `logical_type` it holds live. Read from the ledger: a fixed example leaves the gate with
+        its component's switch, as the 법정동 code table did in root ADR-0635."""
+        switched = migrate.lakekeeper_tables()
+        for table, shape in sorted(self.shapes.items()):
+            if table in switched or table not in self.contracts or not shape["has_rows"]:
+                continue
+            live = {field[1]: field[2] for field in shape["fields"] if field[0] in shape["columns"]}
+            for column in self.contracts[table]["columns"]:
+                if column["logical_type"] == logical_type and live.get(column["name"]) == logical_type:
+                    return table, column["name"]
+        raise AssertionError(f"no table the gate judges holds a {logical_type} column")
+
+    def test_a_table_on_the_lakekeeper_catalog_leaves_the_gate(self) -> None:
+        # Root ADR-0635 (coordinator 2026-12-03): the reconciler creates such a table from its contract and its
+        # rebuild from Bronze fills it; the ledger records its frozen Basin copy. The skip list is the generated
+        # declaration's tables, no hand list.
+        declaration = json.loads(migrate.LAKEKEEPER_DECLARATION.read_text(encoding="utf-8"))
+        self.assertEqual(migrate.lakekeeper_tables(), frozenset(declaration["tables"]))
+        held = sorted(table for table in migrate.lakekeeper_tables()
+                      if table in self.contracts and self.shapes.get(table, {}).get("has_rows"))
+        self.assertTrue(held, "a switched table Basin still holds rows of")
+        contracts = copy.deepcopy(self.contracts)
+        for table in held:
+            contracts[table]["columns"].append({"name": "planted", "logical_type": "string", "required": True})
+        self.assertEqual(migrate.production_shape_refusals(contracts, self.shapes), [])
+        with mock.patch.object(migrate, "load_lakehouse_artifact", return_value={"contracts": contracts}):
+            self.assertFalse(set(migrate.ledger_plan(self.shapes)) & set(held))
+        # Without the declaration (before the first switch) the gate judges every table again.
+        with mock.patch.object(migrate, "lakekeeper_tables", return_value=frozenset()):
+            self.assertTrue(migrate.production_shape_refusals(contracts, self.shapes))
 
     def test_the_comparing_land_tables_gain_their_removal_column_without_a_backfill(self) -> None:
         # Root ADR-0275, ADR-0311, ADR-0318: a lane's first compare needs `row_state` on the table production
-        # holds; every row there is a source row, which a null says.
+        # holds; every row there is a source row, which a null says. The titles left with root ADR-0635.
         for table in ("silver.land_transfer_history", "silver.land_characteristic", "silver.land_forest_ledger",
                       "silver.land_individual_price", "silver.land_right_registration", "silver.land_use_plan",
-                      "silver.land_use_zone_code", "silver.building_register_title", "silver.building_register_units",
+                      "silver.land_use_zone_code", "silver.building_register_units",
                       "silver.building_register_unit_areas", "silver.building_register_exclusive_unit"):
             with self.subTest(table=table):
                 shape = self.shapes[table]
@@ -87,7 +121,7 @@ class ProductionShape(unittest.TestCase):
                 self.assertEqual((plan["backfill"], plan["reorder"]), (backfill, False))
 
     def test_a_required_column_planted_on_a_table_with_rows_is_refused(self) -> None:
-        table = "silver.legal_dong_code"
+        table, _ = self.basin_table_with_rows("string")
         self.assertTrue(self.shapes[table]["has_rows"])
         contracts = copy.deepcopy(self.contracts)
         contracts[table]["columns"].append({"name": "planted", "logical_type": "string", "required": True})
@@ -96,11 +130,10 @@ class ProductionShape(unittest.TestCase):
         self.assertIn("['planted'] with no registered backfill", refusals[0])
 
     def test_a_type_the_live_table_does_not_hold_is_refused(self) -> None:
-        table = "silver.legal_dong_code"
+        table, name = self.basin_table_with_rows("date")
         contracts = copy.deepcopy(self.contracts)
-        next(column for column in contracts[table]["columns"] if column["name"] == "snapshot_date")[
-            "logical_type"] = "string"
-        self.assertRegex(" ".join(migrate.production_shape_refusals(contracts, self.shapes)), "snapshot_date type")
+        next(column for column in contracts[table]["columns"] if column["name"] == name)["logical_type"] = "string"
+        self.assertRegex(" ".join(migrate.production_shape_refusals(contracts, self.shapes)), f"{name} type")
 
     def test_a_table_production_does_not_hold_is_left_to_its_load(self) -> None:
         contracts = copy.deepcopy(self.contracts)

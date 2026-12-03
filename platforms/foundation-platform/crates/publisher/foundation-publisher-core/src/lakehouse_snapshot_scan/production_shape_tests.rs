@@ -22,6 +22,16 @@ use serde::Deserialize;
 /// Read when the test runs, not compiled in: the ledger is data, refreshed without a code change.
 const LEDGER: &str = "../../../infra/lakehouse/contracts/lakehouse-production-shape.json";
 
+/// The 법정동 code table under its name on Basin, whose capture the ledger is: the root switch gave it
+/// its final name on the Lakekeeper catalog (root ADR-0635), and the frozen Basin copy still holds the
+/// files of its first shape, which T17's compare reads with the new contract. Removed when Basin goes
+/// (root ADR-0626 N-last).
+/// names-are-declared-once: Basin's name of the frozen table the production shape ledger records.
+const LEGAL_DONG_ON_BASIN: (&str, &str) = (
+    "silver.legal_dong_code",
+    "reference.legal_dong_code_snapshot",
+);
+
 /// The column types this scan decodes (`iceberg_scan::decode_value`). A table with a column of any
 /// other type is not one the scan reads.
 fn scan_reads(logical_type: &str) -> bool {
@@ -135,7 +145,14 @@ fn scanned_tables() -> anyhow::Result<Vec<(&'static LakehouseTableContract, Tabl
     Ok(industrial_complex_lakehouse_contracts()
         .iter()
         .filter(|contract| contract.columns.iter().all(|c| scan_reads(c.logical_type)))
-        .filter_map(|contract| Some((contract, ledger.tables.remove(contract.table_name)?)))
+        .filter_map(|contract| {
+            let recorded = if contract.table_name == LEGAL_DONG_ON_BASIN.0 {
+                LEGAL_DONG_ON_BASIN.1
+            } else {
+                contract.table_name
+            };
+            Some((contract, ledger.tables.remove(recorded)?))
+        })
         .collect())
 }
 

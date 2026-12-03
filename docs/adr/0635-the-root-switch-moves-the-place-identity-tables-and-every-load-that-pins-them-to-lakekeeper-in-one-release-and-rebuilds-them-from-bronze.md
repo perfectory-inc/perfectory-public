@@ -34,6 +34,10 @@
    더한다. 옛 이름은 전환 전에 쓴 행에만 남고(추가만, 그 행은 Basin 의 스냅샷을 이른다) 새 코드는 쓰지 않는다
    (`tools/semgrep/rules/parcel-boundary-final-name.yml`). 공짱의 앵커 가져오기도 두 이름을 받는다(코드만, 공짱 배포 없음). 서빙 다시
    싣기는 N-serving 의 몫이다(코디네이터 2026-12-03).
+   Lakekeeper 로 옮긴 표는 Spark 의 운영 모양 관문(ADR-0259·0476)과 그 이관에서 빠진다: 조정기가 계약으로 만들고 Bronze 에서 다시 지으며
+   T17 이 받아들임이다. 뺄 목록은 생성된 Lakekeeper 선언(`config/lakekeeper-declaration.v1.json` 의 tables)이고 손 목록은 없다
+   (`lakehouse_schema_migrate.lakekeeper_tables`). 모양 원장은 Basin 의 포착이라 옛 이름 그대로이고, 2026-10-15 의 첫 모양 회귀 시험은
+   얼린 Basin 사본을 그 Basin 이름으로 읽는다(표시한 글자 하나, Basin 을 끌 때 지운다; 코디네이터 2026-12-03).
 2. **적재는 레인이다.** 표를 쓰는 작업마다 AWS 레인 하나(`config/aws-platform.contract.json` collect.lanes, `started_by: inputs`): 호스트가
    쥐던 작업은 이 릴리스에서 `enabled: false` 와 `handover: handoff`(릴리스 활성화 지킴이 ADR-0132 는 켜진 작업 id 가 사라지는 후보를
    거부한다), 이 릴리스가 운영된 뒤의 후속이 `aws_jobs` 로 옮기고 호스트의 유닛·드롭인·런타임 비밀 항목·상태 디렉터리를 지운다(#1834 의 꼴,
