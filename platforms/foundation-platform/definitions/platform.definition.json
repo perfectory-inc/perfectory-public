@@ -124,10 +124,6 @@
           "mode": "0755"
         },
         {
-          "path": "/var/lib/foundation-platform/industrial-complex-address-source",
-          "mode": "0755"
-        },
-        {
           "path": "/var/lib/foundation-platform/registered-factory",
           "mode": "0755"
         },
@@ -1722,7 +1718,6 @@
       "lineage_stewardship",
       "court_auction_collect",
       "court_auction_silver",
-      "industrial_complex_address_source_collect",
       "silver_industrial_complexes",
       "registered_factory",
       "onbid_public_auction_silver",
