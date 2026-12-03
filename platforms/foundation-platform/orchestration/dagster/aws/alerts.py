@@ -3,7 +3,8 @@
 Two built-in sensors of this code location publish to the account's one alarm topic (infra/aws/dagster.tf),
 which AWS Chatbot posts to one Slack channel:
 
-- a run that failed: its job, its run id and this location (`run_failure_sensor`);
+- a run that failed and that no retry of Dagster's will start again: its job, its run id and this location
+  (`run_failure_sensor`);
 - an asset of this location whose freshness state became FAIL: its key (the latest freshness state Dagster's
   freshness daemon keeps for an asset with a `FreshnessPolicy`, `get_freshness_state_records`; the cursor
   holds, per asset, the time of the last state already looked at, so a FAIL is sent once).
@@ -23,6 +24,9 @@ from dagster import (AssetKey, DefaultSensorStatus, Definitions, RunFailureSenso
 
 TOPIC_ENVIRONMENT = "DAGSTER_ALARM_TOPIC_ARN"
 LOCATION = "foundation-aws"
+# Dagster's run retries (dagster.yaml run_retries) tag a failed run "true" when a retry of it will start, "false" when
+# none will (dagster 1.13.27 _core/instance/methods/event_methods.py, as it stores the run's failure).
+WILL_RETRY_TAG = "dagster/will_retry"
 
 
 def notification(title, description, keywords):
@@ -63,6 +67,10 @@ def freshness_failed(asset_key):
 @run_failure_sensor(name="alarm_on_run_failure", default_status=DefaultSensorStatus.RUNNING,
                     monitor_all_code_locations=True)
 def alarm_on_run_failure(context: RunFailureSensorContext):
+    if context.dagster_run.tags.get(WILL_RETRY_TAG) == "true":
+        # Its retry's outcome is the verdict, and the retry's failure is sent (W123n: each failed RAON plan run and
+        # its retry sent one each).
+        return
     publish(run_failed(context.dagster_run.job_name, context.dagster_run.run_id))
 
 

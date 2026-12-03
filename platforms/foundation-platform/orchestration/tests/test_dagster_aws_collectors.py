@@ -676,7 +676,10 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
         self.assertEqual(sensor.run_tags, collect_lane.files_run_tags(platform, self.JOB, lane))
         self.assertEqual(sensor.run_tags[collect_lane.MAX_RETRIES_TAG], "1")
         self.assertEqual(sensor.run_tags[collect_lane.RETRY_ON_STEP_FAILURE_TAG], "true")
-        self.assertFalse(sensor.emit_backfills, "one run per contiguous range, with the lane's tags on the run")
+        # No backfill: one run per new file (dagster 1.13.27 automation_tick_evaluation_context.build_run_requests:
+        # without backfills a run request is made per partition, the backfill policy unread), with the lane's tags.
+        self.assertFalse(sensor.emit_backfills)
+        self.assertEqual(sensor.run_tags[collect_lane.PRIORITY_TAG], "-1", "a plan of the pool goes before a file")
         self.assertIn(f"{self.JOB}_files_job", {job.name for job in repository.get_all_jobs()})
 
     def plan(self, files, instance):
@@ -845,6 +848,8 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
         self.assertFalse(result.success, "the run fails, so the run failure alarm reports it")
         self.assertFalse(checks["unfetched"].passed)
         self.assertEqual(checks["unfetched"].severity, dagster.AssetCheckSeverity.ERROR)
+        self.assertEqual(instance.get_run_by_id(result.run_id).tags.get("dagster/retry_on_asset_or_op_failure"),
+                         "false", "a retry would find the same files lacking: one failure, one alarm (W123n)")
         self.assertEqual(checks["unfetched"].metadata["files lacking"].value, 4)
         self.assertEqual(set(checks["unfetched"].metadata["late"].value), {"vworldkr__x"})
         self.assertEqual(instance.get_dynamic_partitions(f"{self.JOB}_files"), ["R1"])
@@ -866,9 +871,10 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
     def test_what_is_within_the_bound_or_nothing_lacking_passes(self):
         for unfetched in ({}, {"vworldkr__x": self.source(("R1", self.days_ago(1), 4, False),
                                                             ("R2", self.days_ago(1), 5, False))}):
-            result, _, checks, _ = self.plan({"files": [], "task_files": [], "unfetched": unfetched})
+            result, instance, checks, _ = self.plan({"files": [], "task_files": [], "unfetched": unfetched})
             self.assertTrue(result.success, unfetched)
             self.assertTrue(checks["unfetched"].passed, unfetched)
+            self.assertNotIn("dagster/retry_on_asset_or_op_failure", instance.get_run_by_id(result.run_id).tags)
 
     def test_the_files_a_run_takes_are_that_runs(self):
         """W123m: the RAON backlog an attended run was collecting failed every daily plan. A file the plan added (the
@@ -933,7 +939,8 @@ def dequeued(in_progress, queued, seen=True):
     """The labels of the queued runs Dagster's own dequeue (QueuedRunCoordinatorDaemon._get_runs_to_dequeue) starts,
     under aws/dagster.yaml's concurrency, with the runs `in_progress` started. A run is (label, lane, how): how is
     "sensor" (the implicit asset job on the lane's assets, as the automation sensor, a backfill or the asset graph
-    starts it) or "job" (the lane's job, the attended start). `seen`: Dagster has seen a run of every lane before, so
+    starts it), "files" (that job on the lane's files, as their automation starts it) or "job" (the lane's job, the
+    attended start). `seen`: Dagster has seen a run of every lane before, so
     every lane's pool is there (what production is after each lane's first run)."""
     import warnings
 
@@ -956,11 +963,15 @@ def dequeued(in_progress, queued, seen=True):
                 lane = platform["collect"]["lanes"][job_id]
                 if how == "job":
                     job, selection = repository.get_job(module.lane_job_name(job_id)), None
+                elif how == "files":
+                    job, selection = repository.get_implicit_global_asset_job_def(), {module.files_key(job_id)}
                 else:
                     job = repository.get_implicit_global_asset_job_def()
                     selection = set(module.lane_keys(job_id, lane, declaration))
-                # The lane's run tags, which its sensor and its job both carry (its priority among them).
-                tags = {**collect_lane.run_tags(platform, job_id, lane), "test/label": label}
+                # The lane's run tags, which its sensor and its job both carry (its priority among them); a run of
+                # its files, the files' automation's.
+                lane_tags = collect_lane.files_run_tags if how == "files" else collect_lane.run_tags
+                tags = {**lane_tags(platform, job_id, lane), "test/label": label}
                 instance.create_run_for_job(job, asset_selection=selection, status=status, tags=tags,
                                             remote_job_origin=RemoteJobOrigin(origin, job.name))
 
@@ -1017,6 +1028,15 @@ class OneRunOfALaneAtATime(unittest.TestCase):
                                [collect_lane.PRIORITY_TAG]), 0)
         self.assertNotIn(collect_lane.PRIORITY_TAG, collect_lane.run_tags(collect_lane.contract(), self.RTMS,
                                                                           lanes[self.RTMS]))
+
+    def test_a_plan_of_the_pool_goes_before_the_next_file_of_a_backlog(self):
+        # W123n: 196 runs of the V-World sweep's RAON archives, one per file, waited in its pool, and the lane's daily
+        # plan queued behind them would have waited for all of them (about 18 hours). The files' runs are one below
+        # the lane's own, so the plan waits for the file in progress at most.
+        sweep = "vworld_dataset_sweep"
+        backlog = [(f"file {n}", sweep, "files") for n in range(3)]
+        self.assertEqual(dequeued([], [*backlog, ("daily plan", sweep, "sensor")]), ["daily plan"])
+        self.assertEqual(dequeued([], backlog), ["file 0"], "with no plan waiting the files go one at a time")
 
     def test_a_run_of_a_key_yields_to_a_queued_run_of_its_pool_and_is_started_again_after(self):
         # Root ADR-0630, 2026-12-04 note (coordinator): an RTMS run waiting out a co-user's 429s would hold the key's

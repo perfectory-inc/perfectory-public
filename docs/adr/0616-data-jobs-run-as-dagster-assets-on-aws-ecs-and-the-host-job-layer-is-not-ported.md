@@ -718,3 +718,15 @@ V-World 는 새 판에 같은 번호를 다시 쓴다(루트 ADR-0148). 계획�
   (`bronze_ledger_move.rs`)뿐이다. 호스트의 내보내기가 이 적용 뒤에 쓰일 수 있으므로, `collect_lane.import_ledger` 는 선언된
   원천의 내보내기가 아직 없으면 아무것도 들이지 않고 실패한다: 단계가 tainted 로 남아 다음 적용이 들인다(전에는 이미지마다
   다시 돈 것이 이 경쟁을 가렸다). 시험: `test_aws_collect_lane.py` TheLedgerImport.
+
+## 2026-12-04 덧붙임 (W123n): 경보는 다시 돌지 않을 실패만
+
+§6 의 run 실패 경보(`alerts.alarm_on_run_failure`)는 실패한 run 마다 울렸다. Dagster 의 run 재시도(`dagster/max_retries`)가 다시 띄울
+run 도 울려, RAON 묶음의 계획 run 하나가 `unfetched` 검사로 실패할 때 그 run 과 재시도가 하나씩, 두 번 울렸다(2026-12-03 870f30e2·47c9701f).
+
+- Dagster 1.13.27 은 run 의 실패를 적을 때 재시도 여부를 태그 `dagster/will_retry` 에 단다(`_core/instance/methods/event_methods.py`).
+  경보는 그 태그가 `true` 인 실패를 건너뛴다. 재시도의 결과가 판정이고, 재시도가 실패하면 그것이 울린다. 시험:
+  `test_a_failure_dagster_will_retry_sends_nothing_and_its_last_attempt_sends_one`.
+- 계획의 `unfetched` 검사가 실패하면 그 run 은 다시 돌지 않는다(`dagster/retry_on_asset_or_op_failure` false, 규칙에 멈춘 run 과 같은 길).
+  Bronze 에 없는 파일은 몇 분 뒤 재시도에도 같다. 실패 하나에 경보 하나다.
+

@@ -241,3 +241,12 @@ https://docs.dagster.io/guides/operate/managing-concurrency). 시험: `test_a_ru
 끝난다. op 는 그 run 에 태그 `perfectory-platform/yielded` 를 단다. 레인의 run 상태 센서 `<레인>_requeue`(Dagster `run_status_sensor`,
 SUCCESS)가 그 태그의 run 뒤에 레인의 job 을 다시 띄운다. 기다리던 run 은 먼저 줄 섰고 우선순위도 높으니 먼저 선다. 시험:
 `test_a_run_of_a_key_yields_to_a_queued_run_of_its_pool_and_is_started_again_after`(Dagster 의 인스턴스와 센서 문맥).
+
+**2026-12-04 덧붙임(W123n): 레인의 파일 run 은 그 레인의 run 보다 한 단계 뒤에 선다.** V-World 정리 레인의 RAON 묶음 밀린 것
+(2026-12-03 21:19Z, 200 파일)은 파일마다 run 하나로 레인의 풀에 줄 섰다(Dagster 1.13.27 의 자동화 센서는 백필을 내지 않으면 파티션마다
+run 요청을 만들고 백필 정책을 읽지 않는다: `automation_tick_evaluation_context.build_run_requests`). 큐는 우선순위가 같으면 먼저 든
+순서라, 그 뒤에 든 레인의 날마다 계획은 밀린 파일 모두(파일당 약 5 분, 약 18 시간)를 기다렸을 것이다. 위 덧붙임 뒤로는 V-World 로그인
+레인 셋이 한 풀이라 셋 모두 그랬을 것이다. 이제 `collect_lane.files_run_tags` 가 파일 run 에 `dagster/priority` 를 레인의 우선순위보다
+1 낮게 단다(레인에 `priority` 가 없으면 -1). 같은 풀에 계획이 줄 서면 계획이 다음이고, 계획은 돌고 있는 파일 하나만 기다린다. 손으로 적은
+숫자는 없다: "파일은 계획 뒤"라는 규칙 하나다. 시험: `test_a_plan_of_the_pool_goes_before_the_next_file_of_a_backlog`(Dagster 의 dequeue
+그대로).
