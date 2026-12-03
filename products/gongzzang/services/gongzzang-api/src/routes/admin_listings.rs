@@ -8,7 +8,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::{Extension, Json};
 use chrono::Utc;
 use listing_domain::repository::ListingRepository;
@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use shared_kernel::id::{Id, ListingMarker as ListingIdMarker, NotificationMarker};
 use user_domain::entity::UserRole;
 
+use crate::http::if_match::{parse_if_match_header, require_seen_version};
 use crate::http::mutation_ctx::http_user_action;
 use crate::http::problem::{from_listing_error, from_listing_repo_error, problem, ProblemResponse};
 
@@ -48,14 +49,16 @@ pub struct AdminTransitionResponse {
 /// `POST /admin/listings/:id/approve` — 매물 승인 (Admin / Operator 전용).
 ///
 /// 1. RBAC: Admin 또는 Operator
-/// 2. listing find + `Listing::approve(now)` (도메인 가드: `PendingReview` only)
+/// 2. listing find, `if-match` 가 관리자가 검토한 version 과 같아야 해요 — 검토 대기 중 고친 매물은
+///    본 적 없는 내용으로 승인되지 않아요 (NV-12) — + `Listing::approve(now)` (도메인 가드: `PendingReview` only)
 /// 3. `listing_repo.save` (audit + outbox 같은 tx)
 /// 4. notification.insert (`listing_approved`, broker 수신, best-effort)
-#[tracing::instrument(skip(state, auth), fields(actor = %auth.user.id, listing_id = %id))]
+#[tracing::instrument(skip(state, auth, headers), fields(actor = %auth.user.id, listing_id = %id))]
 pub async fn approve_listing(
     State(state): State<AdminListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,
     Path(id): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Json<AdminTransitionResponse>, ProblemResponse> {
     require_one_of_roles(&auth, &[UserRole::Admin, UserRole::Operator]).map_err(|_| {
         problem(
@@ -68,6 +71,7 @@ pub async fn approve_listing(
 
     let listing_id = parse_listing_id(&id)?;
     let mut listing = load_listing(&state, &listing_id).await?;
+    require_seen_version(parse_if_match_header(&headers)?, listing.version)?;
 
     let now = Utc::now();
     listing.approve(now).map_err(|e| from_listing_error(&e))?;
@@ -113,12 +117,14 @@ pub struct RejectListingRequest {
 
 /// `POST /admin/listings/:id/reject` — 매물 반려 (Admin / Operator 전용).
 ///
-/// reason 은 notification.payload 에 보존 — broker 가 알림 클릭 시 표시.
-#[tracing::instrument(skip(state, auth, body), fields(actor = %auth.user.id, listing_id = %id))]
+/// reason 은 notification.payload 에 보존 — broker 가 알림 클릭 시 표시. `if-match` 는 검토한 version
+/// (승인과 같은 까닭, NV-12).
+#[tracing::instrument(skip(state, auth, headers, body), fields(actor = %auth.user.id, listing_id = %id))]
 pub async fn reject_listing(
     State(state): State<AdminListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,
     Path(id): Path<String>,
+    headers: HeaderMap,
     Json(body): Json<RejectListingRequest>,
 ) -> Result<Json<AdminTransitionResponse>, ProblemResponse> {
     require_one_of_roles(&auth, &[UserRole::Admin, UserRole::Operator]).map_err(|_| {
@@ -142,6 +148,7 @@ pub async fn reject_listing(
 
     let listing_id = parse_listing_id(&id)?;
     let mut listing = load_listing(&state, &listing_id).await?;
+    require_seen_version(parse_if_match_header(&headers)?, listing.version)?;
 
     let now = Utc::now();
     listing.reject(now).map_err(|e| from_listing_error(&e))?;

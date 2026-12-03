@@ -15,7 +15,7 @@ use shared_kernel::media::{content_addressed_key, Sha256Hex, LISTING_PHOTO_MEDIA
 use user_domain::entity::UserRole;
 
 use crate::http::mutation_ctx::http_user_action;
-use crate::http::problem::{problem, ProblemResponse};
+use crate::http::problem::{from_listing_error, from_listing_repo_error, problem, ProblemResponse};
 use crate::photo_upload::{
     PhotoDownloadUrlError, PhotoDownloadUrlRequest, PhotoObjectVerifyError,
     PhotoObjectVerifyRequest, PhotoUploadUrlError, PhotoUploadUrlRequest, UploadHeader,
@@ -90,6 +90,15 @@ pub async fn request_photo_upload(
     })?;
 
     let listing = load_listing_for_actor(&state, &auth, &id).await?;
+    // A sold or expired listing is frozen (NV-12); the confirmation is the edit that sends a public
+    // listing back to review.
+    if listing.status.after_content_edit().is_none() {
+        return Err(from_listing_error(
+            &listing_domain::errors::ListingError::ImmutableState {
+                current: listing.status,
+            },
+        ));
+    }
 
     let content_type =
         listing_photo_domain::entity::upload_format(&body.content_type).map_err(|e| {
@@ -197,6 +206,30 @@ pub async fn request_photo_upload(
             expires_at: now + chrono::Duration::minutes(15),
         }),
     ))
+}
+
+/// A photo confirmed or deleted is a content edit (owner 2026-12-03, NV-12): a public listing goes
+/// back to review, a sold or expired one is frozen, and the version goes up, so an admin who reviewed
+/// the listing before the photo changed cannot approve it (`if-match`; `Listing::edit_content`). The
+/// listing is saved before the photo, so a photo that then fails to save leaves the listing in review,
+/// never public with a photo nobody reviewed.
+async fn edit_listing_content(
+    state: &ListingsState,
+    auth: &AuthenticatedUser,
+    listing: &mut Listing,
+    action: &str,
+) -> Result<(), ProblemResponse> {
+    listing
+        .edit_content(Utc::now())
+        .map_err(|e| from_listing_error(&e))?;
+    state
+        .listing_repo
+        .save(listing, http_user_action(auth, action))
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "listing save (photo edit) failed");
+            from_listing_repo_error(&e)
+        })
 }
 
 fn photo_upload_problem(error: &PhotoUploadUrlError) -> ProblemResponse {
@@ -310,7 +343,7 @@ pub async fn confirm_photo_upload(
         )
     })?;
 
-    let listing = load_listing_for_actor(&state, &auth, &listing_id).await?;
+    let mut listing = load_listing_for_actor(&state, &auth, &listing_id).await?;
     let pid = Id::<ListingPhotoMarker>::from_str(&photo_id).map_err(|e| {
         problem(
             "validation",
@@ -365,6 +398,7 @@ pub async fn confirm_photo_upload(
             )
         })?;
 
+    edit_listing_content(&state, &auth, &mut listing, "confirm_photo_upload").await?;
     let event = photo_events::upload_confirmed_event_for_photo(
         &photo,
         metadata.file_size_bytes,
@@ -472,7 +506,7 @@ pub async fn delete_photo(
     })?;
 
     // 매물 ownership 검증 (사진 단독 ownership 컬럼은 없음 — listing 으로 추적).
-    let listing = load_listing_for_actor(&state, &auth, &listing_id).await?;
+    let mut listing = load_listing_for_actor(&state, &auth, &listing_id).await?;
 
     let pid = Id::<ListingPhotoMarker>::from_str(&photo_id).map_err(|e| {
         problem(
@@ -483,6 +517,7 @@ pub async fn delete_photo(
         )
     })?;
 
+    edit_listing_content(&state, &auth, &mut listing, "delete_photo").await?;
     let ctx = http_user_action(&auth, "delete_photo");
     state
         .photo_repo

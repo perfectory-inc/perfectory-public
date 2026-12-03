@@ -10,7 +10,7 @@ use shared_kernel::pnu::Pnu;
 use shared_kernel::transaction_type::TransactionType;
 
 use super::super::{Listing, ListingUpdate};
-use super::fixtures::{later, pending_review, sample_draft, t0};
+use super::fixtures::{active, expired, later, pending_review, rejected, sample_draft, sold, t0};
 use crate::errors::ListingError;
 
 // ── update_editable_fields (SP6-iv) ────────────────────────────────────────
@@ -53,34 +53,82 @@ fn update_editable_fields_rejected_state_allowed() {
 }
 
 #[test]
-fn update_editable_fields_active_state_returns_immutable_state() {
+fn update_editable_fields_on_active_sends_the_listing_back_to_review() {
     let mut l = sample_draft(t0());
     l.submit_for_review(later(1)).unwrap();
     l.approve(later(2)).unwrap();
     assert_eq!(l.status, ListingStatus::Active);
+    let version = l.version;
 
     let update = ListingUpdate {
         title: Some(ListingTitle::try_new("바꾸려고").unwrap()),
         ..Default::default()
     };
-    let err = l.update_editable_fields(update, later(3)).unwrap_err();
-    assert_eq!(
-        err,
-        ListingError::ImmutableState {
-            current: ListingStatus::Active,
-        }
-    );
+    l.update_editable_fields(update, later(3)).unwrap();
+
+    assert_eq!(l.title.as_str(), "바꾸려고");
+    // NV-12 (owner 2026-12-03): a public listing whose content changes is reviewed again.
+    assert_eq!(l.status, ListingStatus::PendingReview);
+    assert_eq!(l.version, version + 1);
+    assert_eq!(l.updated_at, later(3));
 }
 
 #[test]
-fn update_editable_fields_pending_review_returns_immutable_state() {
+fn update_editable_fields_on_pending_review_stays_in_review() {
     let mut l = pending_review(t0());
+    let version = l.version;
     let update = ListingUpdate {
         price: Some(MoneyKrw::try_new(700_000_000).unwrap()),
         ..Default::default()
     };
-    let err = l.update_editable_fields(update, later(1)).unwrap_err();
-    assert!(matches!(err, ListingError::ImmutableState { .. }));
+    l.update_editable_fields(update, later(1)).unwrap();
+    assert_eq!(l.price, MoneyKrw::try_new(700_000_000).unwrap());
+    assert_eq!(l.status, ListingStatus::PendingReview);
+    assert_eq!(l.version, version + 1);
+}
+
+#[test]
+fn update_editable_fields_on_sold_or_expired_is_refused_and_changes_nothing() {
+    for mut l in [sold(t0()), expired(t0())] {
+        let before = l.clone();
+        let update = ListingUpdate {
+            title: Some(ListingTitle::try_new("바꾸려고").unwrap()),
+            ..Default::default()
+        };
+        let err = l.update_editable_fields(update, later(9)).unwrap_err();
+        assert_eq!(
+            err,
+            ListingError::ImmutableState {
+                current: before.status,
+            }
+        );
+        assert_eq!(l, before);
+    }
+}
+
+#[test]
+fn a_photo_edit_sends_only_a_public_listing_back_to_review_and_always_bumps_the_version() {
+    let mut public = active(t0());
+    let version = public.version;
+    public.edit_content(later(1)).unwrap();
+    assert_eq!(public.status, ListingStatus::PendingReview);
+    assert_eq!(public.version, version + 1);
+
+    // The version goes up in every editable state: an admin's approve names the version it
+    // reviewed (`if-match`), so an edit made while in review is not approved unseen.
+    for mut kept in [sample_draft(t0()), pending_review(t0()), rejected(t0())] {
+        let before = kept.clone();
+        kept.edit_content(later(1)).unwrap();
+        assert_eq!(kept.status, before.status);
+        assert_eq!(kept.version, before.version + 1);
+        assert_eq!(kept.updated_at, later(1));
+    }
+    for mut frozen in [sold(t0()), expired(t0())] {
+        assert!(matches!(
+            frozen.edit_content(later(1)),
+            Err(ListingError::ImmutableState { .. })
+        ));
+    }
 }
 
 #[test]
