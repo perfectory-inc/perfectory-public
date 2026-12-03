@@ -210,10 +210,6 @@
           "mode": "0755"
         },
         {
-          "path": "/data/foundation-platform/source-sweep",
-          "mode": "0755"
-        },
-        {
           "path": "/data/foundation-platform/intelligence-documents",
           "mode": "0755"
         },
