@@ -1,7 +1,6 @@
 //! A stage reads the lakehouse and never writes it: the catalog is attached read-only, with reader
 //! credentials only, and the commit stays the publisher's (root ADR-0560 §2).
 
-use foundation_shared_kernel::env_source::Requirement;
 use lakehouse_infrastructure::LakehouseCatalogConfig;
 
 use super::super::{
@@ -74,15 +73,15 @@ fn duckdb_refuses_every_write_to_a_catalog_attached_that_way() -> anyhow::Result
 
 #[test]
 fn a_stage_needs_no_writer_credential() {
-    let named = LakehouseRead::requirements()
-        .iter()
-        .map(Requirement::describe)
-        .collect::<Vec<_>>();
+    let named = foundation_shared_kernel::settings::requirements(&LakehouseRead::settings(
+        clap::Command::new("read"),
+    ));
     // A task whose secrets are made from this answer holds the read-only token, so the stage never
-    // falls back to the unit's own token there.
+    // falls back to the unit's own token there. It is optional to the stage: a host unit without it
+    // reads with its own token (read_catalog_config).
     assert!(
         named.contains(&format!(
-            "required {}",
+            "optional {}",
             LakehouseCatalogConfig::READER_TOKEN_ENV
         )),
         "{named:?}"

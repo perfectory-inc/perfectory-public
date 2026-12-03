@@ -322,7 +322,7 @@ pub fn table_at_in(catalog: &str, table: &str, snapshot: i64) -> anyhow::Result<
 /// As [`table_at`].
 pub fn table_in(catalog: &str, table: &str) -> anyhow::Result<String> {
     listed_table_in(
-        &lakehouse_infrastructure::AllowedTables::from_env(),
+        &lakehouse_infrastructure::AllowedTables::from_env()?,
         catalog,
         table,
     )
@@ -380,21 +380,17 @@ pub enum LakehouseReadAccess {
 }
 
 impl LakehouseRead {
-    /// What [`Self::from_env`] needs: the catalog with its read-only token, and the read-only key
-    /// pair. No writer credential is named, so a task whose secrets are made from this answer (the
-    /// AWS task definitions, `describe-requirements`) holds the read-only token and the fallback of
-    /// [`read_catalog_config`] is never taken there.
+    /// `command` with the settings [`Self::from_env`] reads: the catalog with its read-only token, and
+    /// the read-only key pair. No writer credential is named, so a task whose secrets are made from this
+    /// answer (`describe-requirements`) holds the read-only token and the fallback of
+    /// [`read_catalog_config`] is never taken there. For describing only: the parts may repeat another
+    /// part's settings, so the command is never parsed.
     #[must_use]
-    pub fn requirements() -> Vec<foundation_shared_kernel::env_source::Requirement> {
-        use foundation_shared_kernel::env_source::{merged, Requirement};
-        let token = [Requirement::Required(
-            lakehouse_infrastructure::LakehouseCatalogConfig::READER_TOKEN_ENV,
-        )];
-        merged(&[
-            lakehouse_infrastructure::LakehouseCatalogConfig::READER_REQUIREMENTS,
-            token.as_slice(),
-            foundation_outbox::object_storage::LAKEHOUSE_READER_REQUIREMENTS,
-        ])
+    pub fn settings(command: clap::Command) -> clap::Command {
+        use clap::Args as _;
+        foundation_outbox::object_storage::LakehouseReaderSettings::augment_args(
+            lakehouse_infrastructure::LakehouseCatalogReaderSettings::augment_args(command),
+        )
     }
 
     /// The catalog of [`read_catalog_config`] and the read-only key pair, with this release's
@@ -453,7 +449,7 @@ impl LakehouseRead {
 /// The fallback is for the ai-server units that load no read-only catalog token (it lives in the
 /// `operations-map` group of `config/runtime-secrets.contract.json`); there `DuckDB` still cannot
 /// write, for the catalog is attached `READ_ONLY` and the data files are read with the read-only
-/// pair. An AWS task holds the read-only token, because [`LakehouseRead::requirements`] names it.
+/// pair. An AWS task holds the read-only token, because [`LakehouseRead::settings`] names it.
 ///
 /// # Errors
 /// Returns an error when a setting is missing or invalid.

@@ -419,6 +419,20 @@ chown root:root "${floor}"; chmod 0644 "${floor}"
 if passed 3; then echo "configured by an earlier attempt"; else "${release}" floor-config "${sha}" "${floor}"; mark 3; fi
 rm -f "${floor}"
 
+log "3a. settings of ${sha}: every value the host's environment files hold is one it accepts (root ADR-0410 R1)"
+# The new release refuses a blank or unusable setting at a command's start (W126f); asked here of each file the
+# units load, as systemd gives it to them, so such a value fails the deploy before the switch and the running
+# release stays. The check names a setting and its reason, never its value.
+if passed 3a; then echo "passed in an earlier attempt"; else
+  for file in /etc/foundation-platform/*.env "${release_root}/config/${sha}"/*.env; do
+    [[ -f "${file}" ]] || continue
+    systemd-run --quiet --wait --pipe --collect --uid="${deployer}" -p EnvironmentFile="${file}" \
+      "${release_root}/artifacts/${sha}/foundation-outbox-publisher" check-settings \
+      || { echo "foundation-deploy: ${file} holds a setting ${sha} refuses" >&2; exit 1; }
+  done
+  mark 3a
+fi
+
 log "3b. staging smoke of ${sha}: a few real inputs under staging/ and foundation_staging (root ADR-0177)"
 # Still before the switch: a smoke that fails stops the deploy here, nothing of the new release is
 # active, and the EXIT trap gives the running release its schedule back.

@@ -8,7 +8,7 @@ mod allowed_tables;
 mod columns;
 mod table_source;
 
-pub use allowed_tables::{AllowedTables, ALLOWED_TABLES_ENV};
+pub use allowed_tables::{AllowedTables, AllowedTablesSetting, ALLOWED_TABLES_ENV, NO_TABLES};
 pub use table_source::TableMetadataSource;
 
 pub use columns::IcebergColumn;
@@ -203,7 +203,7 @@ impl IcebergRestCatalog {
             circuit_breaker: RequestCircuitBreaker::new(PROVIDER, ICEBERG.circuit_breaker),
             audit: ResilienceAudit::new(PROVIDER),
             source: None,
-            allowed: AllowedTables::from_env(),
+            allowed: AllowedTables::from_env()?,
         })
     }
 

@@ -1,11 +1,12 @@
-//! The lakehouse bucket's settings: what they need, and loading them from that.
+//! The lakehouse bucket's settings, declared as clap arguments the environment gives
+//! (`foundation_shared_kernel::settings`, root ADR-0410 R1).
 //!
-//! The requirements are data ([`LAKEHOUSE_WRITER_REQUIREMENTS`], [`LAKEHOUSE_READER_REQUIREMENTS`])
-//! and the loader refuses by them before it reads a value, so what a command says it needs
-//! (`describe-requirements`) is what its loader holds it to. The tests hold the two together: every
-//! declared name alone makes the difference between loading and refusing.
+//! A command flattens the parts it uses ([`LakehouseBucket`] once, and the key pair it reads or writes with),
+//! so what it says it needs (`describe-requirements`) is what clap refuses it without. A caller its command
+//! does not give them to yet loads them from the environment with the same declaration
+//! (`R2ObjectStorageConfig::from_env`, [`LakehouseWriterSettings`]).
 
-use foundation_shared_kernel::env_source::{first_unmet, EnvSource, Requirement};
+use foundation_shared_kernel::settings::{self, non_blank};
 
 use super::{R2KeyNamespace, R2ObjectStorageConfig};
 use super::{RUNTIME_ENVIRONMENT_ENV, STAGING_MULTIPART_THRESHOLD_ENV};
@@ -26,124 +27,241 @@ const READER_SESSION: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SESSION_TOKEN
 const WRITER_PROCESS: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_CREDENTIAL_PROCESS";
 const READER_PROCESS: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_READER_CREDENTIAL_PROCESS";
 
-/// What reading and writing the lakehouse bucket needs: the writer key pair.
-pub const LAKEHOUSE_WRITER_REQUIREMENTS: &[Requirement] = &[
-    Requirement::OneOf(&[ENDPOINT, ACCOUNT_ID]),
-    Requirement::Required(BUCKET),
-    Requirement::Required(WRITER_KEY),
-    Requirement::Required(WRITER_SECRET),
-    Requirement::Optional(WRITER_SESSION),
-    Requirement::Optional(WRITER_PROCESS),
-    Requirement::Optional(REGION),
-    Requirement::Optional(RUNTIME_ENVIRONMENT_ENV),
-    Requirement::Optional(STAGING_MULTIPART_THRESHOLD_ENV),
-];
+/// The part of a bucket a client names (root ADR-0177): the runtime environment and the staging
+/// multipart threshold.
+#[derive(clap::Args, Clone, Debug, Default, Eq, PartialEq)]
+pub struct KeyNamespaceSettings {
+    /// `staging` names only the staging prefix.
+    #[arg(long = "runtime-env", env = RUNTIME_ENVIRONMENT_ENV, value_parser = non_blank)]
+    pub runtime_environment: Option<String>,
+    /// Streaming puts at or above this many bytes go multipart; staging only.
+    #[arg(
+        long = "r2-staging-multipart-threshold-bytes",
+        env = STAGING_MULTIPART_THRESHOLD_ENV,
+        value_parser = non_blank
+    )]
+    pub staging_multipart_threshold: Option<String>,
+}
 
-/// What only reading the lakehouse bucket needs: the read-only key pair (root ADR-0152).
-pub const LAKEHOUSE_READER_REQUIREMENTS: &[Requirement] = &[
-    Requirement::OneOf(&[ENDPOINT, ACCOUNT_ID]),
-    Requirement::Required(BUCKET),
-    Requirement::Required(READER_KEY),
-    Requirement::Required(READER_SECRET),
-    Requirement::Optional(READER_SESSION),
-    Requirement::Optional(READER_PROCESS),
-    Requirement::Optional(REGION),
-    Requirement::Optional(RUNTIME_ENVIRONMENT_ENV),
-    Requirement::Optional(STAGING_MULTIPART_THRESHOLD_ENV),
-];
+impl KeyNamespaceSettings {
+    /// The namespace these settings name.
+    ///
+    /// # Errors
+    /// Returns `PublishError` when the threshold is set outside staging or is not a byte count in range.
+    pub fn namespace(&self) -> Result<R2KeyNamespace, PublishError> {
+        R2KeyNamespace::from_settings(
+            self.runtime_environment.as_deref(),
+            self.staging_multipart_threshold.as_deref(),
+        )
+    }
+}
+
+/// Where the lakehouse bucket is, and the part of it a client names: what the writer and the reader share.
+#[derive(clap::Args, Clone, Debug, Eq, PartialEq)]
+pub struct LakehouseBucket {
+    #[command(flatten)]
+    address: LakehouseAddress,
+    /// The bucket's name.
+    #[arg(long = "r2-lakehouse-bucket", env = BUCKET, value_parser = non_blank)]
+    bucket: String,
+    /// The region the SDK is given.
+    #[arg(long = "r2-lakehouse-region", env = REGION, value_parser = non_blank, default_value = "auto")]
+    region: String,
+    #[command(flatten)]
+    namespace: KeyNamespaceSettings,
+}
+
+/// The bucket's S3 endpoint, or the account it is made from: either will do.
+#[derive(clap::Args, Clone, Debug, Eq, PartialEq)]
+#[group(id = "r2_lakehouse_address", required = true, multiple = true)]
+struct LakehouseAddress {
+    #[arg(long = "r2-lakehouse-endpoint", env = ENDPOINT, value_parser = non_blank)]
+    endpoint: Option<String>,
+    #[arg(long = "r2-lakehouse-account-id", env = ACCOUNT_ID, value_parser = non_blank)]
+    account_id: Option<String>,
+}
+
+/// The writer key pair (reads and writes the lakehouse bucket).
+#[derive(clap::Args, Clone)]
+pub struct LakehouseWriterKeys {
+    #[arg(long = "lakehouse-writer-access-key-id", env = WRITER_KEY, value_parser = non_blank, hide_env_values = true)]
+    writer_access_key_id: String,
+    #[arg(long = "lakehouse-writer-secret-access-key", env = WRITER_SECRET, value_parser = non_blank, hide_env_values = true)]
+    writer_secret_access_key: String,
+    #[arg(long = "lakehouse-writer-session-token", env = WRITER_SESSION, value_parser = non_blank, hide_env_values = true)]
+    writer_session_token: Option<String>,
+    #[arg(long = "lakehouse-writer-credential-process", env = WRITER_PROCESS, value_parser = non_blank)]
+    writer_credential_process: Option<String>,
+}
+
+/// The read-only key pair (root ADR-0152).
+#[derive(clap::Args, Clone)]
+pub struct LakehouseReaderKeys {
+    #[arg(long = "lakehouse-reader-access-key-id", env = READER_KEY, value_parser = non_blank, hide_env_values = true)]
+    reader_access_key_id: String,
+    #[arg(long = "lakehouse-reader-secret-access-key", env = READER_SECRET, value_parser = non_blank, hide_env_values = true)]
+    reader_secret_access_key: String,
+    #[arg(long = "lakehouse-reader-session-token", env = READER_SESSION, value_parser = non_blank, hide_env_values = true)]
+    reader_session_token: Option<String>,
+    #[arg(long = "lakehouse-reader-credential-process", env = READER_PROCESS, value_parser = non_blank)]
+    reader_credential_process: Option<String>,
+}
+
+/// What reading and writing the lakehouse bucket needs: the bucket and the writer key pair.
+#[derive(clap::Args, Clone)]
+pub struct LakehouseWriterSettings {
+    #[command(flatten)]
+    #[allow(missing_docs)]
+    pub bucket: LakehouseBucket,
+    #[command(flatten)]
+    #[allow(missing_docs)]
+    pub keys: LakehouseWriterKeys,
+}
+
+/// What only reading the lakehouse bucket needs: the bucket and the read-only key pair.
+#[derive(clap::Args, Clone)]
+pub struct LakehouseReaderSettings {
+    #[command(flatten)]
+    #[allow(missing_docs)]
+    pub bucket: LakehouseBucket,
+    #[command(flatten)]
+    #[allow(missing_docs)]
+    pub keys: LakehouseReaderKeys,
+}
+
+/// The database recovery bucket's read-only settings, the variables
+/// `/etc/foundation-platform/recovery.env` carries (scripts/recovery/identity-backup-lib.sh).
+#[derive(clap::Args, Clone)]
+pub struct PostgresRecoveryReaderSettings {
+    #[arg(
+        long = "r2-postgres-recovery-endpoint-host",
+        env = "FOUNDATION_PLATFORM_R2_POSTGRES_RECOVERY_ENDPOINT_HOST",
+        value_parser = non_blank
+    )]
+    recovery_endpoint_host: String,
+    #[arg(
+        long = "r2-postgres-recovery-bucket",
+        env = "FOUNDATION_PLATFORM_R2_POSTGRES_RECOVERY_BUCKET",
+        value_parser = non_blank
+    )]
+    recovery_bucket: String,
+    #[arg(
+        long = "postgres-recovery-reader-access-key-id",
+        env = "FOUNDATION_PLATFORM_POSTGRES_RECOVERY_READER_ACCESS_KEY_ID",
+        value_parser = non_blank,
+        hide_env_values = true
+    )]
+    recovery_access_key_id: String,
+    #[arg(
+        long = "postgres-recovery-reader-secret-access-key",
+        env = "FOUNDATION_PLATFORM_POSTGRES_RECOVERY_READER_SECRET_ACCESS_KEY",
+        value_parser = non_blank,
+        hide_env_values = true
+    )]
+    recovery_secret_access_key: String,
+    #[command(flatten)]
+    namespace: KeyNamespaceSettings,
+}
+
+/// A settings refusal in the journal's words: what is wrong and the names, never a value.
+pub(super) fn refused(error: &clap::Error) -> PublishError {
+    PublishError::Infrastructure(format!(
+        "lakehouse bucket settings: {}",
+        settings::refusal(error)
+    ))
+}
 
 impl R2ObjectStorageConfig {
-    /// The lakehouse configuration with the writer key pair, from `source`.
+    /// The lakehouse configuration with the writer key pair.
     ///
     /// # Errors
-    ///
-    /// Returns `PublishError` naming the first of [`LAKEHOUSE_WRITER_REQUIREMENTS`] `source` does
-    /// not meet, or when the staging multipart threshold is not usable.
-    pub fn lakehouse_writer_from(source: &impl EnvSource) -> Result<Self, PublishError> {
-        lakehouse_from(
-            source,
-            LAKEHOUSE_WRITER_REQUIREMENTS,
-            [WRITER_KEY, WRITER_SECRET, WRITER_SESSION, WRITER_PROCESS],
+    /// Returns `PublishError` when the staging multipart threshold is not usable.
+    pub fn lakehouse_writer(settings: &LakehouseWriterSettings) -> Result<Self, PublishError> {
+        let keys = &settings.keys;
+        lakehouse(
+            &settings.bucket,
+            [&keys.writer_access_key_id, &keys.writer_secret_access_key],
+            [&keys.writer_session_token, &keys.writer_credential_process],
         )
     }
 
-    /// The lakehouse configuration with the read-only key pair, from `source`.
+    /// The lakehouse configuration with the read-only key pair.
     ///
     /// # Errors
-    ///
-    /// Returns `PublishError` naming the first of [`LAKEHOUSE_READER_REQUIREMENTS`] `source` does
-    /// not meet, or when the staging multipart threshold is not usable.
-    pub fn lakehouse_reader_from(source: &impl EnvSource) -> Result<Self, PublishError> {
-        lakehouse_from(
-            source,
-            LAKEHOUSE_READER_REQUIREMENTS,
-            [READER_KEY, READER_SECRET, READER_SESSION, READER_PROCESS],
+    /// Returns `PublishError` when the staging multipart threshold is not usable.
+    pub fn lakehouse_reader(settings: &LakehouseReaderSettings) -> Result<Self, PublishError> {
+        let keys = &settings.keys;
+        lakehouse(
+            &settings.bucket,
+            [&keys.reader_access_key_id, &keys.reader_secret_access_key],
+            [&keys.reader_session_token, &keys.reader_credential_process],
         )
+    }
+
+    /// The database recovery bucket's configuration with its read-only key pair.
+    ///
+    /// # Errors
+    /// Returns `PublishError` when the staging multipart threshold is not usable.
+    pub fn postgres_recovery_reader(
+        settings: &PostgresRecoveryReaderSettings,
+    ) -> Result<Self, PublishError> {
+        Ok(Self {
+            bucket_name: settings.recovery_bucket.clone(),
+            endpoint: format!("https://{}", settings.recovery_endpoint_host),
+            region: "auto".to_owned(),
+            access_key_id: settings.recovery_access_key_id.clone(),
+            secret_access_key: settings.recovery_secret_access_key.clone(),
+            session_token: None,
+            credential_process: None,
+            namespace: settings.namespace.namespace()?,
+        })
     }
 }
 
-fn lakehouse_from(
-    source: &impl EnvSource,
-    requirements: &[Requirement],
-    [key, secret, session, process]: [&str; 4],
+fn lakehouse(
+    bucket: &LakehouseBucket,
+    [key, secret]: [&String; 2],
+    [session, process]: [&Option<String>; 2],
 ) -> Result<R2ObjectStorageConfig, PublishError> {
-    if let Some(unmet) = first_unmet(requirements, source) {
-        return Err(PublishError::Infrastructure(unmet_message(unmet)));
-    }
-    // Every name read below is met above, so a missing one is a declaration that lost a name.
-    let held = |name: &str| {
-        source.get(name).ok_or_else(|| {
-            PublishError::Infrastructure(format!("{name} environment variable is required"))
-        })
-    };
-    let endpoint = match source.get(ENDPOINT) {
-        Some(endpoint) => endpoint,
-        None => format!("https://{}.r2.cloudflarestorage.com", held(ACCOUNT_ID)?),
+    let address = &bucket.address;
+    let endpoint = match (&address.endpoint, &address.account_id) {
+        (Some(endpoint), _) => endpoint.clone(),
+        (None, Some(account)) => format!("https://{account}.r2.cloudflarestorage.com"),
+        // clap refuses the group without either.
+        (None, None) => {
+            return Err(PublishError::Infrastructure(format!(
+                "one of the {ENDPOINT}, {ACCOUNT_ID} environment variables is required"
+            )))
+        }
     };
     Ok(R2ObjectStorageConfig {
-        bucket_name: held(BUCKET)?,
+        bucket_name: bucket.bucket.clone(),
         endpoint,
-        region: source.get(REGION).unwrap_or_else(|| "auto".to_owned()),
-        access_key_id: held(key)?,
-        secret_access_key: held(secret)?,
-        session_token: source.get(session),
-        credential_process: source.get(process),
-        namespace: R2KeyNamespace::from_settings(
-            source.get(RUNTIME_ENVIRONMENT_ENV).as_deref(),
-            source.get(STAGING_MULTIPART_THRESHOLD_ENV).as_deref(),
-        )?,
+        region: bucket.region.clone(),
+        access_key_id: key.clone(),
+        secret_access_key: secret.clone(),
+        session_token: session.clone(),
+        credential_process: process.clone(),
+        namespace: bucket.namespace.namespace()?,
     })
-}
-
-/// A missing setting in the words the journal has always had, and both names when either would do
-/// (2026-11-21: a unit without the endpoint was told only that the account id was required).
-fn unmet_message(unmet: &Requirement) -> String {
-    match unmet {
-        Requirement::Required(name) | Requirement::Optional(name) => {
-            format!("{name} environment variable is required")
-        }
-        Requirement::OneOf(names) => format!(
-            "one of the {} environment variables is required",
-            names.join(", ")
-        ),
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
+    use clap::Args as _;
+    use foundation_shared_kernel::settings::{from_pairs, requirements};
+
     use super::*;
 
-    /// A source that holds a value under every name the requirements say must be there (the first
-    /// alternative of a one-of), and nothing optional.
-    fn exactly(requirements: &[Requirement]) -> BTreeMap<String, String> {
-        requirements
+    /// Every name the settings `T` say must be there (the first of a one-of), and nothing optional.
+    fn exactly<T: clap::Args>() -> BTreeMap<String, String> {
+        requirements(&T::augment_args(clap::Command::new("settings")))
             .iter()
-            .filter_map(|requirement| match requirement {
-                Requirement::Required(name) => Some(*name),
-                Requirement::OneOf(names) => names.first().copied(),
-                Requirement::Optional(_) => None,
+            .filter_map(|line| match line.split_once(' ') {
+                Some(("required" | "one-of", names)) => names.split(' ').next(),
+                _ => None,
             })
             .map(|name| {
                 (
@@ -154,23 +272,26 @@ mod tests {
             .collect()
     }
 
+    fn writer(pairs: &BTreeMap<String, String>) -> Result<R2ObjectStorageConfig, PublishError> {
+        R2ObjectStorageConfig::lakehouse_writer(&from_pairs(pairs).map_err(|e| refused(&e))?)
+    }
+
+    fn reader(pairs: &BTreeMap<String, String>) -> Result<R2ObjectStorageConfig, PublishError> {
+        R2ObjectStorageConfig::lakehouse_reader(&from_pairs(pairs).map_err(|e| refused(&e))?)
+    }
+
     type Load = fn(&BTreeMap<String, String>) -> Result<R2ObjectStorageConfig, PublishError>;
 
-    fn loaders() -> [(&'static [Requirement], Load); 2] {
+    fn loaders() -> [(BTreeMap<String, String>, Load); 2] {
         [
-            (LAKEHOUSE_WRITER_REQUIREMENTS, |source| {
-                R2ObjectStorageConfig::lakehouse_writer_from(source)
-            }),
-            (LAKEHOUSE_READER_REQUIREMENTS, |source| {
-                R2ObjectStorageConfig::lakehouse_reader_from(source)
-            }),
+            (exactly::<LakehouseWriterSettings>(), writer),
+            (exactly::<LakehouseReaderSettings>(), reader),
         ]
     }
 
     #[test]
     fn what_is_declared_is_enough_and_every_declared_name_is_needed() {
-        for (requirements, load) in loaders() {
-            let enough = exactly(requirements);
+        for (enough, load) in loaders() {
             assert!(load(&enough).is_ok(), "the declared names alone load");
             for name in enough.keys() {
                 let mut without = enough.clone();
@@ -187,10 +308,30 @@ mod tests {
     }
 
     #[test]
+    fn the_writer_needs_the_bucket_and_its_pair_and_names_the_rest() {
+        assert_eq!(
+            requirements(&LakehouseWriterSettings::augment_args(clap::Command::new(
+                "w"
+            ))),
+            [
+                format!("one-of {ENDPOINT} {ACCOUNT_ID}"),
+                format!("required {BUCKET}"),
+                format!("optional {REGION}"),
+                format!("optional {RUNTIME_ENVIRONMENT_ENV}"),
+                format!("optional {STAGING_MULTIPART_THRESHOLD_ENV}"),
+                format!("required {WRITER_KEY}"),
+                format!("required {WRITER_SECRET}"),
+                format!("optional {WRITER_SESSION}"),
+                format!("optional {WRITER_PROCESS}"),
+            ]
+        );
+    }
+
+    #[test]
     fn either_address_will_do_and_the_refusal_names_both() -> Result<(), PublishError> {
-        let mut by_account = exactly(LAKEHOUSE_WRITER_REQUIREMENTS);
+        let mut by_account = exactly::<LakehouseWriterSettings>();
         by_account.remove(ENDPOINT);
-        let refused = R2ObjectStorageConfig::lakehouse_writer_from(&by_account)
+        let refused = writer(&by_account)
             .err()
             .map(|error| error.to_string())
             .unwrap_or_default();
@@ -199,7 +340,7 @@ mod tests {
             "{refused}"
         );
         by_account.insert(ACCOUNT_ID.to_owned(), "synthetic".to_owned());
-        let config = R2ObjectStorageConfig::lakehouse_writer_from(&by_account)?;
+        let config = writer(&by_account)?;
         assert_eq!(
             config.endpoint,
             "https://synthetic.r2.cloudflarestorage.com"
@@ -209,20 +350,23 @@ mod tests {
     }
 
     #[test]
+    fn a_blank_setting_is_refused_by_name_not_read_as_unset() {
+        let mut blank = exactly::<LakehouseWriterSettings>();
+        blank.insert(WRITER_SESSION.to_owned(), "  ".to_owned());
+        let refused = writer(&blank).err().map(|error| error.to_string());
+        assert!(
+            refused
+                .as_deref()
+                .is_some_and(|message| message.contains(WRITER_SESSION)),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
     fn a_pair_takes_its_own_session_token_and_none_without_one() -> Result<(), PublishError> {
-        for (requirements, load, session) in [
-            (
-                LAKEHOUSE_WRITER_REQUIREMENTS,
-                loaders()[0].1,
-                WRITER_SESSION,
-            ),
-            (
-                LAKEHOUSE_READER_REQUIREMENTS,
-                loaders()[1].1,
-                READER_SESSION,
-            ),
-        ] {
-            let mut source = exactly(requirements);
+        for ((mut source, load), session) in
+            loaders().into_iter().zip([WRITER_SESSION, READER_SESSION])
+        {
             assert_eq!(
                 load(&source)?.session_token,
                 None,
@@ -236,24 +380,20 @@ mod tests {
             );
         }
         // Neither pair takes the other's token.
-        let mut writer = exactly(LAKEHOUSE_WRITER_REQUIREMENTS);
-        writer.insert(READER_SESSION.to_owned(), "synthetic-session".to_owned());
-        assert_eq!(
-            R2ObjectStorageConfig::lakehouse_writer_from(&writer)?.session_token,
-            None
-        );
+        let mut only_writer = exactly::<LakehouseWriterSettings>();
+        only_writer.insert(READER_SESSION.to_owned(), "synthetic-session".to_owned());
+        assert_eq!(writer(&only_writer)?.session_token, None);
         Ok(())
     }
 
     #[test]
     fn the_reader_never_takes_the_writer_pair() -> Result<(), PublishError> {
-        let mut both = exactly(LAKEHOUSE_READER_REQUIREMENTS);
-        both.extend(exactly(LAKEHOUSE_WRITER_REQUIREMENTS));
-        let reader = R2ObjectStorageConfig::lakehouse_reader_from(&both)?;
-        assert_eq!(reader.access_key_id, both[READER_KEY]);
-        assert_eq!(reader.secret_access_key, both[READER_SECRET]);
-        let writer = R2ObjectStorageConfig::lakehouse_writer_from(&both)?;
-        assert_eq!(writer.access_key_id, both[WRITER_KEY]);
+        let mut both = exactly::<LakehouseReaderSettings>();
+        both.extend(exactly::<LakehouseWriterSettings>());
+        let read = reader(&both)?;
+        assert_eq!(read.access_key_id, both[READER_KEY]);
+        assert_eq!(read.secret_access_key, both[READER_SECRET]);
+        assert_eq!(writer(&both)?.access_key_id, both[WRITER_KEY]);
         Ok(())
     }
 }

@@ -694,13 +694,24 @@ class AContractCheckedLoad(unittest.TestCase):
 class TheRunsListOfTables(unittest.TestCase):
     """W109f: a lane's run carries the tables its job names in the pipeline graph (both ends of its edges), and the
     publisher refuses any other at the catalog's one load path, so a read the graph does not declare fails its first
-    run. A lane whose job reads no table gets an empty list, which is still a list."""
+    run. A lane whose job reads no table gets an empty list, which is still a list: `none`, for a setting is never
+    blank (W126f)."""
 
     def test_a_lane_s_tables_are_its_job_s_edges(self):
         self.assertEqual(collect_lane.job_tables("industrial_land_sale_notice_silver"),
                          ["silver.industrial_land_sale_notice_attachment", "silver.industrial_land_sale_notice_fetch_attempt"])
         self.assertEqual(collect_lane.job_tables("pension_workplace_collect"), [])
         self.assertEqual(collect_lane.job_tables("data_go_kr_rtms_collect"), [], "a lane with no host job names none")
+
+    def test_a_list_of_no_table_is_written_none_and_no_setting_is_blank(self):
+        self.assertEqual(collect_lane.tables_setting("pension_workplace_collect"), "none")
+        self.assertEqual(collect_lane.tables_setting("industrial_land_sale_notice_silver"),
+                         "silver.industrial_land_sale_notice_attachment,silver.industrial_land_sale_notice_fetch_attempt")
+        self.assertEqual(collect_lane.unblank({"FOUNDATION_PLATFORM_X": "1", "OTHER": ""}),
+                         {"FOUNDATION_PLATFORM_X": "1", "OTHER": ""})
+        for blank in ("", "  ", None):
+            with self.assertRaisesRegex(ValueError, "FOUNDATION_PLATFORM_X"):
+                collect_lane.unblank({"FOUNDATION_PLATFORM_X": blank})
 
     def test_every_lane_s_grants_are_inside_its_list(self):
         # The Lakekeeper grants are generated from the same edges, so the two can never disagree.

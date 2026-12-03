@@ -30,6 +30,9 @@ pub enum Invocation {
         /// Command names.
         commands: Vec<String>,
     },
+    /// Every declared setting whose value the environment holds is usable (none blank).
+    #[command(name = describe_requirements::CHECK)]
+    CheckSettings,
     /// The checks each named command reports, and on which asset.
     #[command(name = describe_checks::COMMAND)]
     DescribeChecks {

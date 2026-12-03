@@ -33,6 +33,8 @@ JOB_TABLES = f"{PLATFORM}/orchestration/job-tables.v1.json"
 UNITS = f"{PLATFORM}/infra/systemd"
 DROPIN = "50-lakehouse-tables.conf"
 ENV = "FOUNDATION_PLATFORM_LAKEHOUSE_TABLES"
+# lakehouse-infrastructure allowed_tables.rs NO_TABLES.
+NO_TABLES = "none"
 SERVICE = re.compile(r"foundation-[a-z0-9-]+(@[a-z0-9-]+)?\.service")
 HEADER = (
     "# The lakehouse tables this unit's job names in the pipeline graph (root ADR-0624 A1): rendered by\n"
@@ -57,7 +59,8 @@ def expected(root: pathlib.Path) -> dict[str, list[str]]:
 
 
 def text(tables: list[str]) -> str:
-    return f"{HEADER}[Service]\nEnvironment={ENV}={','.join(tables)}\n"
+    # A setting is never blank (root ADR-0410 R1, W126f): the list of no table is NO_TABLES.
+    return f"{HEADER}[Service]\nEnvironment={ENV}={','.join(tables) or NO_TABLES}\n"
 
 
 def ours(units: pathlib.Path) -> list[pathlib.Path]:

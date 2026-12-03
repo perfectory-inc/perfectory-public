@@ -1,0 +1,38 @@
+# A setting the environment gives is a clap argument (`#[arg(long = "…", env = NAME, value_parser = non_blank)]`,
+# foundation_shared_kernel::settings), not a read of the process environment (root ADR-0410 R2, W126f).
+#
+# Prevents: what a command reads and what it says it needs drifting apart. 2026-11-21..24 the parcel registry's steps
+# read the lakehouse writer keys through a loader nothing described, while its unit loaded no file that holds them,
+# and every run failed. A clap declaration is the one place: clap refuses the run without it, `describe-requirements`
+# answers from it, and `check-settings` holds the host's files to it before a deploy switches.
+#
+# Scope: the directories already converted, one line each (W126f stages the rest by crate group; a directory joins
+# when its last read is converted). Their loaders call `settings::from_env`, which parses through clap.
+rules:
+  - id: settings-go-through-clap
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      This reads the process environment by hand. Declare the setting as a clap argument
+      (`#[arg(long = "…", env = NAME, value_parser = foundation_shared_kernel::settings::non_blank)]`) on the
+      command's or the library's settings struct, and load it with clap (`settings::from_env` until the command
+      flattens it).
+    paths:
+      include:
+        - /platforms/foundation-platform/crates/foundation-shared-kernel/src/
+        - /platforms/foundation-platform/crates/foundation-outbox/src/
+        - /platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/src/
+        - /tools/semgrep/rules/settings-go-through-clap.rs
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: std::env::$READ(...)
+              - pattern: env::$READ(...)
+          - metavariable-regex:
+              metavariable: $READ
+              regex: ^(var|var_os|vars|vars_os)$
+      - patterns:
+          - pattern: $HELPER(...)
+          - metavariable-regex:
+              metavariable: $HELPER
+              regex: ^(required_env_value|optional_env_value|env_path|required_env|optional_env)$

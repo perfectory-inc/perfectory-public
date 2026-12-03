@@ -10,21 +10,64 @@
 //! - `{"status": "described", "requirements": ["required NAME", "one-of NAME NAME", "optional NAME"]}`
 //! - `{"status": "undescribed"}`: a command whose configuration does not say its requirements yet;
 //! - `{"status": "unknown"}`: no such command.
+//!
+//! The lines are made from the settings' clap declarations (`foundation_shared_kernel::settings`), the
+//! same ones clap loads them by (root ADR-0410 R1).
 
-use foundation_shared_kernel::env_source::Requirement;
+use clap::{Args as _, CommandFactory as _};
+use foundation_shared_kernel::settings;
 use serde_json::{json, Map, Value};
 
 /// The word that asks.
 pub(crate) const COMMAND: &str = "describe-requirements";
 
-/// The requirements of a command that says them.
-fn described(command: &str) -> Option<Vec<Requirement>> {
+/// The word that checks the environment's values (`check-settings`).
+pub(crate) const CHECK: &str = "check-settings";
+
+/// The settings of a command that says them, as a command to describe (never parsed).
+fn described(command: &str) -> Option<clap::Command> {
     match command {
-        "probe-parcel-registry" | "load-parcel-registry" => {
-            Some(crate::parcel_registry_load::requirements())
-        }
+        "probe-parcel-registry" | "load-parcel-registry" => Some(
+            crate::parcel_registry_load::settings(clap::Command::new(command.to_owned())),
+        ),
         _ => None,
     }
+}
+
+/// Every setting this program declares: its command line's, and the library settings its commands still
+/// load from the environment themselves (goes as each command flattens its own, W126f).
+fn declared() -> clap::Command {
+    type Augment = fn(clap::Command) -> clap::Command;
+    let libraries: [Augment; 5] = [
+        crate::parcel_registry_load::settings,
+        foundation_outbox::object_storage::PostgresRecoveryReaderSettings::augment_args,
+        lakehouse_infrastructure::CatalogClientSettings::augment_args,
+        lakehouse_infrastructure::AllowedTablesSetting::augment_args,
+        foundation_outbox::object_storage::LakehouseReaderSettings::augment_args,
+    ];
+    let libraries = libraries
+        .into_iter()
+        .fold(clap::Command::new("libraries"), |command, augment| {
+            augment(command)
+        });
+    crate::command_line::Cli::command().subcommand(libraries)
+}
+
+/// `check-settings`: every declared setting whose value the environment holds is usable, or the
+/// `NAME: reason` lines of those that are not (never a value). The deploy asks the new release this
+/// against each environment file of the host before it switches, so a blank value fails the deploy,
+/// not the running service (W126f).
+///
+/// # Errors
+/// Returns the unusable settings.
+pub(crate) fn check() -> anyhow::Result<()> {
+    let unusable = settings::unusable(&declared());
+    anyhow::ensure!(
+        unusable.is_empty(),
+        "unusable settings:\n{}",
+        unusable.join("\n")
+    );
+    Ok(())
 }
 
 /// The answer for `commands`; `known` says whether a word is a command of this program.
@@ -34,9 +77,9 @@ pub(crate) fn answer(commands: &[String], known: impl Fn(&str) -> bool) -> Value
         let one = match (known(command), described(command)) {
             (false, _) => json!({"status": "unknown"}),
             (true, None) => json!({"status": "undescribed"}),
-            (true, Some(requirements)) => json!({
+            (true, Some(declared)) => json!({
                 "status": "described",
-                "requirements": requirements.iter().map(Requirement::describe).collect::<Vec<_>>(),
+                "requirements": settings::requirements(&declared),
             }),
         };
         all.insert(command.clone(), one);
@@ -70,18 +113,48 @@ mod tests {
                 "required FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
                 "required FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY",
                 "required FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI",
-                // The stage's DuckDB reads with reader credentials only; the committer writes.
-                "required FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_READER_TOKEN",
+                // The stage's DuckDB reads with reader credentials only; the committer writes. The
+                // read-only token is optional to the stage (read_catalog_config), and named.
+                "optional FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_READER_TOKEN",
                 "required FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID",
                 "required FOUNDATION_PLATFORM_LAKEHOUSE_READER_SECRET_ACCESS_KEY",
             ] {
                 assert!(lines.contains(&line), "{command} lacks `{line}` in {lines:?}");
             }
-            assert!(
-                !lines.contains(&"optional FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_READER_TOKEN"),
-                "a required name is not also optional"
-            );
+            let once = lines.iter().collect::<std::collections::BTreeSet<_>>();
+            assert_eq!(once.len(), lines.len(), "each line once: {lines:?}");
         }
+    }
+
+    #[test]
+    fn every_declared_setting_is_one_clap_parses() {
+        // The described commands repeat parts, so they are checked as a list, never parsed together;
+        // the command line itself is clap's own.
+        crate::command_line::Cli::command().debug_assert();
+        // The parts a command flattens, each once, are one command clap accepts: no two share an id or
+        // a long name.
+        type Augment = fn(clap::Command) -> clap::Command;
+        let parts: [Augment; 8] = [
+            lakehouse_infrastructure::CatalogLocation::augment_args,
+            lakehouse_infrastructure::CatalogWriterToken::augment_args,
+            lakehouse_infrastructure::CatalogReaderToken::augment_args,
+            lakehouse_infrastructure::CatalogClientSettings::augment_args,
+            lakehouse_infrastructure::AllowedTablesSetting::augment_args,
+            foundation_outbox::object_storage::LakehouseBucket::augment_args,
+            foundation_outbox::object_storage::LakehouseWriterKeys::augment_args,
+            foundation_outbox::object_storage::LakehouseReaderKeys::augment_args,
+        ];
+        parts
+            .into_iter()
+            .fold(clap::Command::new("parts"), |command, augment| {
+                augment(command)
+            })
+            .debug_assert();
+        let declared = declared();
+        let libraries = declared
+            .find_subcommand("libraries")
+            .map(|libraries| libraries.get_arguments().count());
+        assert!(libraries.is_some_and(|count| count > 20), "{libraries:?}");
     }
 
     #[test]

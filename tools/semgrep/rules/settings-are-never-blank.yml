@@ -1,0 +1,27 @@
+# A setting the repository gives a program is never blank (root ADR-0410 R2, W126f).
+#
+# Prevents: a unit that sets a name to nothing. The publisher's settings are clap arguments whose parser refuses a
+# blank value (foundation_shared_kernel::settings::non_blank), so `NAME=` fails the run at its start; before W126f a
+# blank was read as unset, and the job units' generated `FOUNDATION_PLATFORM_LAKEHOUSE_TABLES=` meant "no table". A
+# list of no table is now `none` (scripts/ci/unit_tables.py, collect_lane.py), a placeholder in an example is a
+# comment (`# NAME=`), and the host's own files are checked by the new release's `check-settings` before the deploy
+# switches (scripts/deploy/foundation-deploy.sh).
+#
+# Scope: the files the platform's programs are started with from the repository: the systemd units and their
+# drop-ins, and the environment examples a developer copies.
+rules:
+  - id: settings-are-never-blank
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This sets a setting to nothing, which the publisher refuses. Give it a value, write a list of no table as
+      `none`, or, in an example, leave the name as a comment (`# NAME=`).
+    paths:
+      include:
+        - /platforms/foundation-platform/infra/systemd/*.service
+        - /platforms/foundation-platform/infra/systemd/*.timer
+        - /platforms/foundation-platform/infra/systemd/*.d/*.conf
+        - /platforms/foundation-platform/.env.example
+        - /platforms/foundation-platform/.env.local.example
+        - /tools/semgrep/rules/settings-are-never-blank.sh
+    pattern-regex: (?m)^(?:Environment=)?"?FOUNDATION_[A-Z0-9_]+="?[ \t]*$

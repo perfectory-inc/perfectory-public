@@ -664,6 +664,7 @@ fn main() -> anyhow::Result<()> {
             );
             return Ok(());
         }
+        Some(Invocation::CheckSettings) => return describe_requirements::check(),
         Some(Invocation::DescribeChecks { commands }) => {
             println!(
                 "{}",

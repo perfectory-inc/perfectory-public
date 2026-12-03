@@ -31,7 +31,7 @@ class EveryJobUnitCarriesItsTables(unittest.TestCase):
                       "silver.parcel_boundary", "silver.building_register_title", "silver.court_auction_item"):
             self.assertIn(table, listed)
 
-    def test_an_empty_list_is_rendered_as_a_list_and_a_stray_drop_in_is_removed(self):
+    def test_an_empty_list_is_rendered_none_and_a_stray_drop_in_is_removed(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
             (root / unit_tables.UNITS / "foundation-gone.service.d").mkdir(parents=True)
@@ -44,7 +44,7 @@ class EveryJobUnitCarriesItsTables(unittest.TestCase):
             unit_tables.write(root)
             self.assertEqual(unit_tables.problems(root), [])
             rendered = (root / unit_tables.UNITS / "foundation-sweep.service.d" / unit_tables.DROPIN).read_text()
-            self.assertTrue(rendered.endswith(f"Environment={unit_tables.ENV}=\n"))
+            self.assertTrue(rendered.endswith(f"Environment={unit_tables.ENV}=none\n"))
             self.assertFalse((root / unit_tables.UNITS / "foundation-gone.service.d").exists())
 
 

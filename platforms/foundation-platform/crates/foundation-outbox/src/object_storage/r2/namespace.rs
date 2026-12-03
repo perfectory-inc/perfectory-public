@@ -56,16 +56,16 @@ pub enum R2KeyNamespace {
 }
 
 impl R2KeyNamespace {
-    /// Reads the namespace from [`RUNTIME_ENVIRONMENT_ENV`] and [`STAGING_MULTIPART_THRESHOLD_ENV`].
+    /// The namespace the environment names ([`super::KeyNamespaceSettings`]).
     ///
     /// # Errors
     ///
-    /// Returns `PublishError` when the threshold is set outside staging or is not a byte count in
-    /// range.
+    /// Returns `PublishError` when a setting is blank, or the threshold is set outside staging or is
+    /// not a byte count in range.
     pub fn from_env() -> Result<Self, PublishError> {
-        let environment = super::optional_env(RUNTIME_ENVIRONMENT_ENV)?;
-        let threshold = super::optional_env(STAGING_MULTIPART_THRESHOLD_ENV)?;
-        Self::from_settings(environment.as_deref(), threshold.as_deref())
+        foundation_shared_kernel::settings::from_env::<super::KeyNamespaceSettings>()
+            .map_err(|error| super::lakehouse_settings::refused(&error))?
+            .namespace()
     }
 
     /// The namespace for a runtime environment name and an optional staging multipart threshold.
