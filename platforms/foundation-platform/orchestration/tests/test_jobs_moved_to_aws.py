@@ -8,6 +8,7 @@ must still page. The one switch is the job's `enabled`: the AWS lane of a handof
 host job is off (aws/collect_lane.py lanes_here), so the two never run at once and never both stop.
 """
 
+import ast
 import json
 import pathlib
 import sys
@@ -19,24 +20,15 @@ sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
 import collect_lane  # noqa: E402
 import job_specs  # noqa: E402
 
+RT_MOLIT = "rt_molit_real_transaction_collect"
+# A component's few collectors, as one test names them (the three sale notice collectors); more is a list of where
+# the jobs run.
+MOST_MOVED_JOBS_A_TEST_NAMES = 3
 CONTRACT = {"collect": {"lanes": {"moved": {"handover": "handoff"}, "overlapping": {"handover": "overlap"}}}}
 
 
 def jobs(**enabled):
     return {"jobs": [{"id": job_id, "enabled": on} for job_id, on in enabled.items()]}
-
-
-# Off on the host in this release, then AWS-only once a release that lists it off is live: the HUB titles load
-# (root ADR-0635 §2, W101d), its AWS lane paused until S.
-# Switched off on the host in this release: the ILIS address source's collector, a handoff (W123g, coordinator
-# 2026-12-03 D1); and by the root switch (root ADR-0635) its loads, and the court auction and parcel number change
-# collectors handed to their AWS lanes.
-OFF_THIS_RELEASE = {"silver_refresh_building_register_titles", "industrial_complex_address_source_collect",
-                    "court_auction_collect", "court_auction_silver", "onbid_public_auction_silver", "data_go_kr_file_data",
-                    "registered_factory", "lineage_stewardship", "parcel_number_change_history"}
-# The root switch's AWS-only loads (root ADR-0635).
-ROOT_SWITCH = {"lineage_derive", "legal_dong_code_snapshot_silver", "parcel_number_change_history_silver",
-               "parcel_boundaries_silver"}
 
 
 class OnAws(unittest.TestCase):
@@ -62,35 +54,43 @@ class OnAws(unittest.TestCase):
                 self.assertNotEqual(job_id in hosted, job_id in here, f"{job_id} runs in exactly one place")
                 self.assertEqual(job_id in job_specs.on_aws(listed), job_id in here, job_id)
 
-    def test_onbid_and_the_switched_components_moved_and_rt_molit_is_back_on_the_host(self):
-        # rt.molit.go.kr drops TCP connections from AWS addresses (2026-11-27, root ADR-0616 section 7). The
-        # industrial land sale notice (W109e: three collectors and its load) and the ILIS industrial-complex notice
-        # (W109f: its collector and its load) moved whole with their Lakekeeper switches.
-        moved = job_specs.on_aws(collect_lane.jobs())
-        self.assertEqual(moved, {"onbid_public_auction_collect", "industrial_land_sale_notice_factoryon_collect",
-                                 "industrial_land_sale_notice_ilis_collect", "industrial_land_sale_notice_kicox_collect",
-                                 "industrial_land_sale_notice_silver", "industrial_complex_notice_collect",
-                                 "industrial_complex_notice_silver",
-                                 # The three overlap lanes, off on the host after their AWS checks passed (2026-12-01).
-                                 "employment_insurance_workplace_collect", "pension_workplace_collect",
-                                 "juso_electronic_map",
-                                 # The RTMS lane, which never had a host copy.
-                                 "data_go_kr_rtms_collect",
-                                 # The overlap lanes whose AWS run passed its checks (coordinator 2026-12-02: no wait).
-                                 "building_register_titles_collect", "legal_dong_code_changes",
-                                 "vworld_parcel_edition",
-                                 # The data.go.kr file collectors, off with no wait (owner 2026-12-02).
-                                 "data_go_kr_file_data_collect", "registered_factory_collect",
-                                 # The host sweep's V-World and HUB parts, AWS-only (W123g, coordinator 2026-12-03 D1).
-                                 "vworld_dataset_sweep", "building_hub_bulk_sweep",
-                                 *OFF_THIS_RELEASE, *ROOT_SWITCH})
-        # Each is AWS-only now (`aws_jobs`, root ADR-0623 note 2026-12-02): no host unit, so a rollback is a revert. A job
-        # switched off in this release stays listed off until a release that lists it off is live (the activation
-        # refuses a release that drops an enabled job), then moves.
+    def test_what_moved_is_read_from_the_job_list_and_the_lane_contract(self):
+        # The moved set is the job list's answer (on_aws), never a list a test spells: every switch PR edited that
+        # list, and two merges of 2026-12-03 dropped the root switch's entries from it (W121c). A job moves by its
+        # lane (config/aws-platform.contract.json collect.lanes) and the job list (orchestration/jobs.v1.json): an
+        # AWS-only job (`aws_jobs`), or a lane's host job switched off, which stays listed off until a release that
+        # lists it off is live (the activation refuses a release that drops an enabled job), then moves.
         listed = collect_lane.jobs()
-        self.assertEqual(moved - OFF_THIS_RELEASE, {job["id"] for job in listed["aws_jobs"]})
-        self.assertFalse((moved - OFF_THIS_RELEASE) & {job["id"] for job in listed["jobs"]})
-        self.assertFalse(any(job["enabled"] for job in listed["jobs"] if job["id"] in OFF_THIS_RELEASE))
+        lanes = collect_lane.contract()["collect"]["lanes"]
+        aws_only = {job["id"] for job in listed["aws_jobs"]}
+        switched_off = {job["id"] for job in listed["jobs"] if job["id"] in lanes and not job["enabled"]}
+        self.assertEqual(job_specs.on_aws(listed), aws_only | switched_off)
+        self.assertLessEqual(aws_only, set(lanes), "an AWS-only job runs as its lane")
+        self.assertFalse(aws_only & {job["id"] for job in listed["jobs"]}, "one list holds a job")
+
+    def test_rt_molit_stays_on_the_host(self):
+        # rt.molit.go.kr drops TCP connections from AWS addresses (2026-11-27, root ADR-0616 section 7): its lane is
+        # a handoff whose host job stays on.
+        listed = collect_lane.jobs()
+        self.assertEqual(collect_lane.contract()["collect"]["lanes"][RT_MOLIT]["handover"], collect_lane.HANDOFF)
+        self.assertTrue(collect_lane.job(RT_MOLIT, listed)["enabled"])
+        self.assertNotIn(RT_MOLIT, job_specs.on_aws(listed))
+
+
+class NoHandListOfWhereJobsRun(unittest.TestCase):
+    def test_no_test_spells_the_moved_jobs_by_hand(self):
+        # The class of W121c's dropped entries: a test literal that lists where the jobs run (the moved set, the jobs
+        # off in this release) is edited by every switch PR, and a merge resolves it by dropping one side. A test
+        # names a few jobs it is about; what moved it reads from the job list (on_aws).
+        moved = job_specs.on_aws(collect_lane.jobs())
+        found = []
+        for path in sorted((PLATFORM / "orchestration" / "tests").glob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, (ast.Set, ast.List, ast.Tuple)):
+                    named = {each.value for each in node.elts if isinstance(each, ast.Constant)} & moved
+                    if len(named) > MOST_MOVED_JOBS_A_TEST_NAMES:
+                        found.append(f"{path.name}:{node.lineno} {sorted(named)}")
+        self.assertEqual(found, [], "read the moved jobs from job_specs.on_aws(collect_lane.jobs())")
 
 
 class OnbidOnADailyBeat(unittest.TestCase):

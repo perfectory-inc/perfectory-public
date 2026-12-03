@@ -191,14 +191,19 @@ class TheHostScope(unittest.TestCase):
                 self.assertEqual(self.classes[job["id"]], "collection", job["id"])
         kept = {job_id for job_id, kind in self.classes.items() if kind in ("collection_support", "service")}
         # The coordinator's list of 2026-11-27: the Silver the collectors read their owed work from, the
-        # reconciler that judges the collectors, the outbox and the audit chain. The two cycles that landed Bronze
-        # themselves were split (W109g, root switch PR-A): their collections are AWS-only jobs now (W101c 2026-12-02),
-        # on no host list, and their loads are derived like every other Silver load, until the root switch moves them to
-        # AWS. The notice loads are AWS-only jobs (root ADR-0623 note 2026-12-02), on no host list.
-        self.assertEqual(kept, {"court_auction_silver", "asset_reconcile", "outbox_publish", "audit_digest",
-                                "audit_import"})
-        for collection in ("data_go_kr_file_data_collect", "registered_factory_collect"):
-            self.assertNotIn(collection, self.classes, collection)
+        # reconciler that judges the collectors, the outbox and the audit chain. The services are that list; the
+        # Silver part is read from the job list and the graph, so a PR that moves a load or a collector to AWS edits
+        # nothing here (W121d: a hand list of it was edited by every switch PR). An AWS-only job (`aws_jobs`, root
+        # ADR-0623 note 2026-12-02) is on no host list and has no class here.
+        services = {"asset_reconcile", "outbox_publish", "audit_digest", "audit_import"}
+        self.assertLessEqual(services, kept)
+        carried = job_specs.job_nodes(self.jobs, self.graph)
+        collector_reads = {node for job in self.jobs["jobs"] if self.classes[job["id"]] == "collection"
+                           for node in carried[job["id"]][0]}
+        for job_id in kept - services:
+            self.assertTrue(set(carried[job_id][1]) & collector_reads, f"{job_id} writes what a collector reads")
+        for job in self.jobs["aws_jobs"]:
+            self.assertNotIn(job["id"], self.classes, job["id"])
         self.assertEqual(self.classes["gold_panel_rebuild"], "derived")
         self.assertEqual(self.classes["silver_refresh_land_ownership"], "derived")
 
