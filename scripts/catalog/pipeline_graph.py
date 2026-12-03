@@ -233,9 +233,10 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
                for e in graph["edges"]):
             problems.append(f"collected endpoint still says it is not collected: {slug}")
     main = (root / FOUNDATION / "services/foundation-outbox-publisher/src/main.rs").read_text(encoding="utf-8")
-    commands = set(re.findall(r'Some\("([^"\n]+)"\)', main))
-    # A HUB family lane's export is no literal there: the publisher resolves `export-<lane>-silver-handoff`
-    # through the family file entry (root ADR-0551, hub_family_silver_export::lane_id_of_export).
+    # The publisher's commands are named once, on its clap `Command` variants (root ADR-0410 R1).
+    commands = set(re.findall(r'#\[command\(name = "([^"\n]+)"\)\]', main))
+    # A HUB family lane's export is no literal there: the publisher's command line takes the names from
+    # the family file entries (root ADR-0551, command_line::HubFamilyExport).
     for family in family_files(root):
         lanes = json.loads(family.read_text(encoding="utf-8"))["lanes"]
         commands |= {f"export-{lane}-silver-handoff" for lane in lanes}

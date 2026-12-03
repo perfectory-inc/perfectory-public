@@ -8,16 +8,31 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use clap::{Parser, ValueEnum};
 use foundation_jobs::{
     check, check_tmpfiles, committed_dropins, render, render_tmpfiles, stale_dropins, JobList,
     TMPFILES, UNIT_DIR,
 };
 
+/// `foundation-jobs check | generate [<platform root>]`.
+#[derive(Parser)]
+#[command(name = "foundation-jobs")]
+struct Cli {
+    /// `check` lists what differs and fails if anything does; `generate` rewrites what differs.
+    action: Action,
+    /// The platform root.
+    #[arg(default_value = ".")]
+    root: PathBuf,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Action {
+    Check,
+    Generate,
+}
+
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let root = args
-        .get(1)
-        .map_or_else(|| PathBuf::from("."), PathBuf::from);
+    let Cli { action, root } = Cli::parse();
     let mut err = std::io::stderr().lock();
     let list = match JobList::read(&root) {
         Ok(list) => list,
@@ -30,8 +45,8 @@ fn main() -> ExitCode {
     let read =
         |file: &str| std::fs::read_to_string(units.join(file)).map_err(|error| error.to_string());
     let committed = committed_dropins(&units);
-    match args.first().map(String::as_str) {
-        Some("check") => {
+    match action {
+        Action::Check => {
             let mut problems = check(&list, &read, &committed);
             problems.extend(check_tmpfiles(
                 &list,
@@ -46,7 +61,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
-        Some("generate") => match render(&list, &read) {
+        Action::Generate => match render(&list, &read) {
             Err(problems) => {
                 for problem in &problems {
                     let _ = writeln!(err, "{problem}");
@@ -95,12 +110,5 @@ fn main() -> ExitCode {
                 }
             }
         },
-        _ => {
-            let _ = writeln!(
-                err,
-                "usage: foundation-jobs check | generate [<platform root>]"
-            );
-            ExitCode::from(64)
-        }
     }
 }

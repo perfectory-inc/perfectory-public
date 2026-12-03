@@ -1,0 +1,28 @@
+# A Rust program's command line is parsed by clap derive (`#[derive(Parser)]`, `#[derive(Subcommand)]`),
+# not by reading `std::env::args` (W126, root ADR-0410 R1, inventory A-F39).
+#
+# Prevents: the publisher's hand-matched command words W126 removed (206 `Some("…") => Command::…` arms,
+# plus the section pack and HUB family names matched after them). The parser and the runbooks drifted
+# apart: on 2026-11-04 a runbook told the operator a command the parser refused (ADR-0410 §D). The
+# services' `--healthcheck` check read only the first word, so any other argument was ignored and the
+# server started anyway. With clap the names are declared once, `--help` lists them, an unknown word or
+# an extra argument is an error, and `Cli::command().debug_assert()` refuses a name given twice.
+#
+# The exclusions below cannot take a crate; the list only shrinks.
+rules:
+  - id: command-line-goes-through-clap
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This reads the command line by hand (std::env::args / args_os). Declare it with clap derive:
+      a `#[derive(clap::Parser)]` struct, its words a `#[derive(clap::Subcommand)]` enum or a
+      `clap::ValueEnum`, and `Cli::parse()`. A setting the environment gives is `#[arg(env = "…")]`.
+    paths:
+      include:
+        - /**/*.rs
+      exclude:
+        # Standard library only (root ADR-0004's cargo-xtask discipline): it builds before any crate is fetched.
+        - /tools/xtask/src/main.rs
+        # Compiled by bare `rustc` inside the tile slice proofs (scripts/tiles/*-slice-proof.sh): no crates.
+        - /scripts/tiles/mvt_assert.rs
+    pattern-regex: \benv::args(_os)?\b|\benv::\{[^}]*\bargs(_os)?\b

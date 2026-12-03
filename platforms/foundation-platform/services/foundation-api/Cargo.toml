@@ -16,6 +16,7 @@ async-trait = { workspace = true }
 axum = { workspace = true }
 base64 = { workspace = true }
 chrono = { workspace = true }
+clap = { workspace = true }
 croner = { workspace = true }
 csv = { workspace = true }
 jsonwebtoken = { workspace = true }

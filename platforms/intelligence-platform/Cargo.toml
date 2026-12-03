@@ -35,6 +35,8 @@ expect_used = "deny"
 intelligence-workspace-hack = { path = "crates/intelligence-workspace-hack" }
 apache-avro = "0.21.0"
 async-trait = "0.1"
+# Every program's command line (root ADR-0410 R1); `env` for a setting a flag can also give.
+clap = { version = "4.6", features = ["derive", "env"] }
 axum = "0.8"
 chrono = { version = "0.4", features = ["clock", "serde"] }
 # 한국어 형태소 분석. 사전은 mecab-ko-dic으로, Elasticsearch의 Nori와 같은 사전이다 —

@@ -29,6 +29,7 @@ bytes = { workspace = true }
 calamine = { workspace = true }
 catalog-application = { workspace = true }
 catalog-domain = { workspace = true }
+clap = { workspace = true }
 catalog-infrastructure = { workspace = true }
 collection-domain = { workspace = true }
 collection-application = { workspace = true }
