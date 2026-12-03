@@ -5,7 +5,7 @@ import importlib.util
 spec = importlib.util.spec_from_file_location("r2_object", "scripts/ops/r2_object.py")
 
 # ruleid: r2-object-takes-no-new-caller
-import r2_object  # noqa: E402
+r2_object = importlib.util.module_from_spec(spec)
 
 # ok: r2-object-takes-no-new-caller
-key = validate_relative_r2_object_key("bronze/x.zip", "key")
+key_check = "validate_relative_r2_object_key"
