@@ -122,6 +122,12 @@ OWN_WRITERS = {
     "silver.parcel_number_change_history": HISTORY_FIRST_LOAD,
     # The lineage stewardship lane's crosswalk builds (root ADR-0635).
     "silver.sigungu_crosswalk": CROSSWALK_FIRST_LOAD,
+    # The 법정동 code tables, Silver since the root switch (root ADR-0635): the snapshot load and the pairing.
+    "silver.legal_dong_code": ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests/"
+                               "legal_dong_first_load.rs::a_legal_dong_code_table_is_the_first_append_into_the_empty_table"),
+    "silver.legal_dong_code_change": ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/"
+                                      "tests/legal_dong_first_load.rs::"
+                                      "a_legal_dong_pairing_is_the_first_append_into_the_empty_change_table"),
     # The 법원경매정보 tables the publisher's DuckDB load appends (root ADR-0559).
     "silver.court_auction_code": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_appraisal_report": COURT_AUCTION_FIRST_LOAD,

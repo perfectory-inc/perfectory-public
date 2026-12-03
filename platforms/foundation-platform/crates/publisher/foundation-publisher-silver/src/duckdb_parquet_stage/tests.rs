@@ -35,6 +35,7 @@ use super::DuckDbParquetStage;
 mod checkpoint;
 mod engine_config;
 mod kept_records;
+mod legal_dong_first_load;
 mod pinned_head;
 mod r2_read;
 mod read_only;

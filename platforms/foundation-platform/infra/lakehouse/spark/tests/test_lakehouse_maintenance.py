@@ -223,7 +223,7 @@ class MonthEndTagTest(unittest.TestCase):
     def test_a_tag_is_dropped_by_name(self) -> None:
         self.assertEqual(
             drop_tag_sql("r2", "silver.parcel_boundary", "monthly-2025-09"),
-            "ALTER TABLE r2.silver.parcel_boundaries DROP TAG IF EXISTS `monthly-2025-09`",
+            "ALTER TABLE r2.silver.parcel_boundary DROP TAG IF EXISTS `monthly-2025-09`",
         )
 
     def test_a_year_end_name_that_reads_as_a_month_is_refused(self) -> None:

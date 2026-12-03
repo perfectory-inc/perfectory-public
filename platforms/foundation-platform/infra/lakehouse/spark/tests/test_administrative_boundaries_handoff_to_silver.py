@@ -193,7 +193,7 @@ class _Spark:
         self.queries.append(query)
         if ".refs" in query:
             rows = [_Row(snapshot_id=7)]
-        elif "parcel_boundaries" in query:
+        elif "parcel_boundary" in query:
             rows = [_Row(pnu=value) for value in self.pnus]
         else:
             rows = [_Row(row) for row in self.changes]
