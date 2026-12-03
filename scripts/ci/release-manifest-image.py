@@ -6,7 +6,7 @@
 The layer is a gzip tar of manifest.json and manifest.sigstore.json with fixed times and owners,
 so the same two files always make the same digests. scripts/ci/release-push.sh copies the layout's
 image `release` to release-<commit>; nothing is built with docker. The AWS images' record goes up the
-same way (scripts/deploy/aws-images-build.py calls `write_image` with its one file).
+same way (scripts/deploy/aws-images-record.py calls `write_image` with its one file).
 """
 
 import gzip

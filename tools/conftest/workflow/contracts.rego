@@ -238,10 +238,12 @@ deny contains msg if {
 	msg := sprintf("%s: job %s: only the signing job may write the release package", [path, id])
 }
 
-# The release build signs in two named jobs at most, in the one workflow whose identity the release is
-# verified by: build (the data host's release) and aws-images (the AWS images of the same commit, root
-# ADR-0620). Any other signing job, or a second job under another name, is refused.
-release_signing_jobs := {"build", "aws-images"}
+# The release build signs in its named jobs only, in the one workflow whose identity the release is
+# verified by: build (the data host's release), aws-images (the build cache of the AWS images of the same
+# commit, root ADR-0620) and aws-record (those images and their record, once both builds are done; W126d
+# moved it out of aws-images so the arm64 build no longer waits for the release). Any other signing job,
+# or a second job under another name, is refused.
+release_signing_jobs := {"build", "aws-images", "aws-record"}
 
 deny contains msg if {
 	some [path, document] in workflows
