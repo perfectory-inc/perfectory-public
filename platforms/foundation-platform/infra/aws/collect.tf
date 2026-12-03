@@ -73,8 +73,8 @@ resource "aws_secretsmanager_secret_policy" "r2_mint_token" {
 }
 
 # A source's key (contract collect.source_secrets): put once by the owner (docs/runbooks/aws-platform.md), read only by
-# the roles of the lanes whose commands read it; the slot's own policy refuses every other reader, the applier
-# included. Until it holds a value those lanes ask their source nothing.
+# the roles of the lanes whose commands read it (and of their files' tasks, task-lanes.tf); the slot's own policy
+# refuses every other reader, the applier included. Until it holds a value those lanes ask their source nothing.
 resource "aws_secretsmanager_secret" "source" {
   for_each    = local.source_secrets
   name        = "${local.project}/source/${each.value.slot}"
@@ -95,7 +95,10 @@ data "aws_iam_policy_document" "source_secret" {
     condition {
       test     = "ArnNotEquals"
       variable = "aws:PrincipalArn"
-      values   = [for id in each.value.lanes : aws_iam_role.lane[id].arn]
+      values = concat(
+        [for id in each.value.lanes : aws_iam_role.lane[id].arn],
+        [for id in each.value.lanes : aws_iam_role.task_lane[id].arn if contains(keys(local.task_lanes), id)],
+      )
     }
   }
 }

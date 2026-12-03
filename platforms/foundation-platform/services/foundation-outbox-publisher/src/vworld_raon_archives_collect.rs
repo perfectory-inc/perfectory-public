@@ -31,7 +31,6 @@ use foundation_publisher_collection::provider_acquisition_plan::{
 use foundation_publisher_collection::vworld_dataset_file_ingest::{
     selection_archives_bronze_lacks, LackedFile,
 };
-use foundation_publisher_core::pipes;
 use serde_json::{json, Map, Value};
 use sqlx::PgPool;
 
@@ -251,7 +250,72 @@ fn archive_evidence(
     json!({ "files": files })
 }
 
-/// Runs the worker's batch on `plan`, its files staged under `output_root`; its exit status.
+/// The names of this command's environment the worker's batch reads, the only ones it passes on (W123m, a security
+/// review of #1960, which gave this command the task's whole environment): `raon-batch-entrypoint.sh`'s options, the
+/// image's and Python's, `raon_batch.py`'s V-World login (the naming contract's names) and requests, and the Bronze
+/// write and ledger of the `import-provider-acquisition-landing` it runs per file, whose writer pair renews through
+/// `..._CREDENTIAL_PROCESS`: the lane's vend alias asked as the task's role (ECS's container credentials). Not the
+/// lane's reader pair, its `{PREFIX}_*` settings, Dagster's or the Pipes session's: only this command reports to the
+/// run, and a child's outcome line would end its session. The vendor's agent gets none of these
+/// (`raon-batch-entrypoint.sh` starts it under `env -i`).
+fn batch_environment_names() -> anyhow::Result<Vec<&'static str>> {
+    use foundation_publisher_collection::vworld_credentials::{
+        vworld_password_name, vworld_username_name,
+    };
+    use foundation_publisher_core::runtime_environment::{
+        EXECUTION_CONTEXT_ENV, PRELAUNCH_SHARED_ENV, RUNTIME_ENVIRONMENT_ENV,
+    };
+    let mut names = vec![
+        "PATH",
+        "HOME",
+        "LANG",
+        "LC_ALL",
+        "TZ",
+        "PYTHONUNBUFFERED",
+        "PLAYWRIGHT_BROWSERS_PATH",
+        "DISPLAY",
+        "RAON_AGENT_BOOT_TIMEOUT_SECONDS",
+        vworld_username_name()?,
+        vworld_password_name()?,
+        "FOUNDATION_PLATFORM_VWORLD_DATASET_COOKIE_HEADER",
+        "FOUNDATION_PLATFORM_VWORLD_USER_AGENT",
+        "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_USER_AGENT",
+        RUNTIME_ENVIRONMENT_ENV,
+        EXECUTION_CONTEXT_ENV,
+        PRELAUNCH_SHARED_ENV,
+        "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_STAGING_DIR",
+        "FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER",
+        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ACCOUNT_ID",
+        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT",
+        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
+        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_REGION",
+        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
+        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY",
+        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SESSION_TOKEN",
+        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_CREDENTIAL_PROCESS",
+        "DATABASE_URL",
+        "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+        "AWS_REGION",
+        "AWS_DEFAULT_REGION",
+    ];
+    names.sort_unstable();
+    names.dedup();
+    Ok(names)
+}
+
+/// Of `parent`, the variables the worker's batch gets: those `batch_environment_names` names.
+fn batch_environment(
+    parent: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> anyhow::Result<Vec<(std::ffi::OsString, std::ffi::OsString)>> {
+    let names = batch_environment_names()?;
+    Ok(parent
+        .into_iter()
+        .filter(|(name, _)| name.to_str().is_some_and(|name| names.contains(&name)))
+        .collect())
+}
+
+/// Runs the worker's batch on `plan`, its files staged under `output_root`, in an environment of only
+/// [`batch_environment`]'s variables; its exit status.
 async fn run_batch(
     entrypoint: &Path,
     plan: &Path,
@@ -260,13 +324,11 @@ async fn run_batch(
 ) -> anyhow::Result<i32> {
     let mut batch = tokio::process::Command::new(entrypoint);
     batch
+        .env_clear()
+        .envs(batch_environment(std::env::vars_os())?)
         .env("BATCH_ID", batch_id)
         .env("PROVIDER_ACQUISITION_SELECTION_JSON", plan)
         .env("PROVIDER_ACQUISITION_OUTPUT_ROOT", output_root);
-    // Only this command reports to the run: a child's outcome line would end its session.
-    for name in pipes::BOOTSTRAP_ENV {
-        batch.env_remove(name);
-    }
     let status = batch
         .status()
         .await

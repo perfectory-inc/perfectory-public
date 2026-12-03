@@ -46,7 +46,10 @@ Xvfb "${display}" -screen 0 1280x720x24 >/tmp/raon-xvfb.out 2>/tmp/raon-xvfb.err
 xvfb_pid=$!
 export DISPLAY="${display}"
 
-/opt/raonk-2018/raonk-2018 --no-sandbox >/tmp/raon-agent.out 2>/tmp/raon-agent.err &
+# The vendor's agent gets its display and nothing of the batch's environment (W123m): not the database URL, the lane's
+# writer pair or the task role's credential endpoint, which only the Python below and the publisher it runs read.
+env -i DISPLAY="${display}" HOME="${HOME:-/tmp}" PATH="${PATH}" LANG="${LANG:-C.UTF-8}" \
+  /opt/raonk-2018/raonk-2018 --no-sandbox >/tmp/raon-agent.out 2>/tmp/raon-agent.err &
 raon_pid=$!
 
 # The agent says when it listens ("[AGENT] Opened http port. : <port>" on its standard output): wait for that line,
