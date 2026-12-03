@@ -60,7 +60,7 @@ fn a_release_is_the_file_number_and_its_update() -> anyhow::Result<()> {
         unlisted,
         BTreeSet::from(["20991231DS99999-1-20260601".to_owned()])
     );
-    assert_eq!(cut["jobs"][0]["files"].as_array()?.len(), 1);
+    assert_eq!(cut["jobs"][0]["files"].as_array().map(Vec::len), Some(1));
     assert_eq!(
         releases_by_file(&cut),
         BTreeMap::from([(
