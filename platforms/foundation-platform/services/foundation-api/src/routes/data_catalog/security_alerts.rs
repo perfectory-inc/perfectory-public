@@ -162,6 +162,7 @@ mod tests {
             series(&body, "foundation_security_advisories_readable"),
             vec![
                 "foundation_security_advisories_readable{source=\"cargo-advisories\",reason=\"github-error\"} 0",
+                "foundation_security_advisories_readable{source=\"codeql\",reason=\"\"} 1",
                 "foundation_security_advisories_readable{source=\"dependabot\",reason=\"\"} 1",
                 "foundation_security_advisories_readable{source=\"osv-ratchet\",reason=\"\"} 1",
             ]

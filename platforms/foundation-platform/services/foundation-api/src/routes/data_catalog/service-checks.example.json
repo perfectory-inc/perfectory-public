@@ -86,6 +86,19 @@
           }
         ]
       },
+      "codeql": {
+        "readable": true,
+        "reason": null,
+        "error": null,
+        "run_id": 3,
+        "verdicts": [
+          {
+            "run_id": 3,
+            "findings": []
+          }
+        ],
+        "findings": []
+      },
       "cargo-advisories": {
         "readable": false,
         "reason": "github-error",
