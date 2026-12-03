@@ -1,0 +1,36 @@
+# The RAON archives task image (root ADR-0170, 2026-12-03 W123h note): linux/amd64 only, because the vendor's RAON K
+# agent ships for amd64 alone. The AWS stack runs it as the one task off Graviton (config/aws-platform.contract.json
+# collect.lanes.vworld_raon_archives.task; infra/aws/task-lanes.tf), which the lane's run starts through Dagster Pipes
+# (aws/task_lane.py). Built natively on GitHub's x86 runner (scripts/deploy/aws-images-build.py --raon), never
+# emulated, on two named build contexts of the same run:
+#   foundation-raon-batch:local        the worker's image (services/foundation-provider-acquisition-worker/
+#                                      Dockerfile.raon-batch: the agent, Xvfb, the browser and the worker, all pinned)
+#   foundation-outbox-publisher:local  the release's own linux/amd64 publisher (bookworm, as the worker's image is)
+# It adds the publisher where the worker's batch calls it, the lane runner's own Python (requirements-raon-lane.txt,
+# a venv beside the worker's), and the part of the platform tree the lane runner reads, at the code location's paths.
+FROM foundation-raon-batch:local
+
+USER root
+
+COPY orchestration/dagster/requirements-raon-lane.txt /tmp/requirements.txt
+RUN python -m venv /opt/lane \
+    && /opt/lane/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
+    && rm /tmp/requirements.txt
+
+COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-publisher /usr/local/bin/foundation-outbox-publisher
+
+# What the lane runner reads at run time, at its paths in the platform tree, as the code location image has them
+# (Dockerfile.aws; the generated artifacts of root ADR-0418 are made before the build).
+COPY orchestration /opt/foundation-platform/current/orchestration
+COPY config /opt/foundation-platform/current/config
+COPY definitions /opt/foundation-platform/current/definitions
+COPY contracts /opt/foundation-platform/current/contracts
+COPY infra/lakehouse/contracts /opt/foundation-platform/current/infra/lakehouse/contracts
+COPY docs/catalog /opt/foundation-platform/current/docs/catalog
+COPY infra/datahub/dataset_names.py /opt/foundation-platform/current/infra/datahub/dataset_names.py
+
+USER app
+WORKDIR /opt/foundation-platform/current
+# The run gives the task its command (task_lane.task_params); the worker's entrypoint is the command's to call.
+ENTRYPOINT []
+CMD ["/opt/lane/bin/python", "/opt/foundation-platform/current/orchestration/dagster/aws/task_lane.py"]

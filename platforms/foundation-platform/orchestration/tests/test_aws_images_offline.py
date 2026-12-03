@@ -9,6 +9,7 @@ container's /etc/hosts holds.
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import unittest
 from pathlib import Path
@@ -56,6 +57,16 @@ class EveryImageCheckRunsOffline(unittest.TestCase):
         [check] = self.docker_runs()
         self.assert_offline(check)
         self.assertIn(self.module.MAINTENANCE_CHECK, check)
+
+    def test_the_raon_check_runs_offline_in_the_lane_runner_s_python(self) -> None:
+        with mock.patch.object(self.module, "run", side_effect=self.run):
+            self.module.raon_loads(Path("raon.oci.tar"), CONFIG)
+        [check] = self.docker_runs()
+        self.assert_offline(check)
+        lanes = json.loads((ROOT / TREE / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+        pythons = {lane["task"]["python"] for lane in lanes["collect"]["lanes"].values() if "task" in lane}
+        self.assertEqual({check[check.index("--entrypoint") + 1]}, pythons)
+        self.assertIn(self.module.RAON_CHECK, check)
 
     def test_the_code_location_and_instance_checks_run_offline(self) -> None:
         with mock.patch.object(self.module, "run", side_effect=self.run):

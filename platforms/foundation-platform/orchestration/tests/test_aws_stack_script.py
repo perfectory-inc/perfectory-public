@@ -105,7 +105,8 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
 
     def test_the_platform_s_inputs_are_read_back_and_masked_before_use(self) -> None:
         release = {"dagster_image": "i@sha256:" + "a" * 64, "dagster_service_image": "i@sha256:" + "b" * 64,
-                   "maintenance_image": "i@sha256:" + "d" * 64, "runtime_image": "i@sha256:" + "c" * 64}
+                   "maintenance_image": "i@sha256:" + "d" * 64, "runtime_image": "i@sha256:" + "c" * 64,
+                   "raon_image": "i@sha256:" + "e" * 64}
         out = io.StringIO()
         with mock.patch.object(self.module, "aws", side_effect=self.answers), mock.patch.object(self.module, "images", return_value=release), \
                 mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=False), redirect_stdout(out):
@@ -129,9 +130,11 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
                 mock.patch.dict(os.environ, {"TF_VAR_vpc_cidr": "x", "TF_VAR_budget_alert_emails": "[]", "TF_VAR_slack_team_id": "x",
                                              "TF_VAR_slack_channel_id": "x"}), \
                 mock.patch.object(self.module, "images", return_value={"dagster_image": "a", "dagster_service_image": "b",
-                                                                       "maintenance_image": "m", "runtime_image": "c"}):
+                                                                       "maintenance_image": "m", "runtime_image": "c",
+                                                                       "raon_image": "x"}):
             values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["platform"], "1" * 40, None, pathlib.Path("."))
-        self.assertEqual(sorted(values), ["dagster_image", "dagster_service_image", "maintenance_image", "runtime_image"])
+        self.assertEqual(sorted(values), ["dagster_image", "dagster_service_image", "maintenance_image", "raon_image",
+                                          "runtime_image"])
 
     def test_a_stack_that_runs_release_images_needs_a_commit(self) -> None:
         with self.assertRaises(SystemExit) as raised:

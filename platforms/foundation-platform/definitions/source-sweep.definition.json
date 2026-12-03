@@ -128,6 +128,18 @@
         "changes_within_hours": 1104,
         "basis": "the HUB bulk files are released monthly (expected_cadence monthly in the endpoint catalog, 1,080 h) plus one daily turn."
       }
+    },
+    {
+      "id": "vworld_raon_archives",
+      "dagster_group": "collect",
+      "description": "The RAON part of the daily source sweep on AWS (W123h, coordinator 2026-12-03 D2; root ADR-0170, ADR-0514): the V-World files over about 500 MB the provider gives only through its RAON agent. Its run starts one x86 task (the agent is amd64 only), in which collect-vworld-raon-archives lists the endpoints whose daily_collection is source_sweep, plans the archives Bronze lacks, newest first, the catalog's selection_archive_max_files_per_run of them under its selection_archive_new_bytes_budget, and lands each through the agent, content-addressed. It waits until the AWS ledger holds the host's rows of the archives' sources (root ADR-0616 A4). Its AWS lane (config/aws-platform.contract.json collect.lanes, same id) starts only by an attended start until the owner answers the backlog's cost.",
+      "pipeline_graph_edges": [
+        "daily-source-sweep-to-source-vworld-dataset"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Paused (attended starts only) until the owner answers the backlog's cost (coordinator 2026-12-03 D2), so no change is owed meanwhile. The owner's yes gives it the host's RAON part's bound: thirteen files a day of a backlog of 595 (root ADR-0607)."
+      }
     }
   ]
 }

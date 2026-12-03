@@ -67,6 +67,7 @@ import contract_rules  # noqa: E402
 import maintenance  # noqa: E402
 import outbox  # noqa: E402
 import source_read_checks  # noqa: E402
+import task_lane  # noqa: E402
 
 GROUP = "collect"
 READY = "ready"
@@ -189,6 +190,11 @@ def reported_text(result, name):
     return None if value is None else str(value.value)
 
 
+def check_extras(key, done):
+    """The Pipes extras that name the checks a lane's command reports (foundation_publisher_core::pipes)."""
+    return {"check_asset_key": key.to_escaped_user_string(), "ready_check": READY, "done_check": done}
+
+
 def pipes_launcher(context, platform, key, done, checks=True):
     """The launcher collect_lane.collect runs a lane's command with: Dagster's PipesSubprocessClient (W119c).
 
@@ -200,7 +206,7 @@ def pipes_launcher(context, platform, key, done, checks=True):
         forward_termination=True,
         termination_timeout_seconds=platform["dagster"]["pipes"]["termination_timeout_seconds"])
     # A step without checks (a lane's files) names none, so the command reports none.
-    extras = {"check_asset_key": key.to_escaped_user_string(), "ready_check": READY, "done_check": done} if checks else {}
+    extras = check_extras(key, done) if checks else {}
 
     def launch(argv, env):
         try:
@@ -278,9 +284,13 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         secrets = boto3.client("secretsmanager", region_name=platform["region"])
         vendor = boto3.client("lambda", region_name=platform["region"])
         run_id = context.run.run_id
-        launch = pipes_launcher(context, platform, key, done)
         try:
-            result = collect_lane.collect(job_id, run_id, secrets, vendor, context.log.info, launch)
+            if "task" in lane:
+                # Its command runs in an ECS task of its own (task_lane.py: the RAON archives' x86 task).
+                result = task_lane.collect(context, job_id, lane, platform, check_extras(key, done))
+            else:
+                result = collect_lane.collect(job_id, run_id, secrets, vendor, context.log.info,
+                                              pipes_launcher(context, platform, key, done))
         except collect_lane.NotReady as waiting:
             context.log.warning(f"{job_id}: not ready: {waiting}")
             # A collector whose command ran and wrote nothing is materialized at its unchanged version, as every run
@@ -319,6 +329,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             context.log_event(read)
         facts = {name: result[name] for name in ("state_read", "state_written", "seconds") if result[name] is not None}
         metadata = {"outcome": word, **facts}
+        if result["report"].record is None and result["report"].summary is not None:
+            # A task lane's command reported to its task, which handed its summary on (task_lane.py).
+            metadata["summary"] = result["report"].summary
         wrote = word == collect_lane.MATERIALIZES
         if "files" in lane:
             # The plan's files that are no partition yet become partitions; the plan changed when one did.
@@ -337,9 +350,10 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             facts, version)
         context.log.info(f"{job_id}: {word}")
 
+    # A lane the contract keeps to attended starts (`attended_only`, with its reason) starts stopped: Dagster's own pause.
     sensor = AutomationConditionSensorDefinition(
         f"{job_id}_automation", target=keys, run_tags=collect_lane.run_tags(platform, job_id, lane, job_list),
-        default_status=DefaultSensorStatus.RUNNING,
+        default_status=DefaultSensorStatus.STOPPED if lane.get("attended_only") else DefaultSensorStatus.RUNNING,
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Starts {job_id} by its condition (ADR-0623 §1) with its run's tags.")
     return collector, sensor

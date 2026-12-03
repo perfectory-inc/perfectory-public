@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
-use tokio::io::AsyncWriteExt as _;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
 
 use crate::bronze_object_storage::{
@@ -325,7 +325,8 @@ async fn run_replay_to_landing(replay_request_path: PathBuf, output_path: PathBu
         let database_url = required_env_value("DATABASE_URL").context(
             "DATABASE_URL is required when FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_COMMIT_BRONZE=1",
         )?;
-        let pool = PgPool::connect(&database_url)
+        // The RAON lane's import, one step at a time (root ADR-0630 §5: a lane's run holds the connections it uses).
+        let pool = foundation_publisher_core::ledger_pool::connect(&database_url)
             .await
             .context("failed to connect to DATABASE_URL for provider acquisition Bronze commit")?;
         Some(collection_infrastructure::PgBronzeIngestUnitOfWork::new(

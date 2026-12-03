@@ -27,6 +27,12 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
 - the images of the version contract that AWS runs but nobody here builds (aws-platform.contract.json
   images.mirrors: psql's postgres) are copied by their pinned digest into the release package, all
   platforms and digests preserved, so ECS pulls them from GHCR by that digest and never from Docker Hub;
+- the RAON archives' task image (orchestration/dagster/Dockerfile.aws-raon, root ADR-0170 2026-12-03 W123h note) is
+  linux/amd64 only, because the vendor's RAON K agent is: `--raon` builds it natively on GitHub's x86 runner (the
+  release workflow's aws-raon job; foundation-ci's release-image job checks it with --check-only), on the worker's image
+  (Dockerfile.raon-batch, the package contract's pinned agent) and the release's own linux/amd64 publisher, checks it
+  with no network and pushes it by digest; aws-record records it (aws-images-record.py --join --raon-image) as
+  <commit>-aws-raon;
 - the runtime image (the compose build of services/foundation-api/Dockerfile, the same entry and build
   arguments as the release's) is built for linux/arm64 too, because AWS runs its foundation-migrate before
   every rollout (root ADR-0616 A1b): <commit>-aws-runtime. Before anything is pushed its migrator starts
@@ -87,6 +93,11 @@ images_contract, push, index_digest = _record.images_contract, _record.push, _re
 EXTENSIONS_CONTRACT = PLATFORM_TREE / "infra" / "lakehouse" / "contracts" / "duckdb-extensions.contract.json"
 CODE_LOCATION_DOCKERFILE = "orchestration/dagster/Dockerfile.aws"
 MAINTENANCE_DOCKERFILE = "orchestration/dagster/Dockerfile.maintenance"
+RAON_BATCH_DOCKERFILE = "services/foundation-provider-acquisition-worker/Dockerfile.raon-batch"
+RAON_DOCKERFILE = "orchestration/dagster/Dockerfile.aws-raon"
+# The one AWS image off Graviton (config/aws-platform.contract.json collect.lanes.vworld_raon_archives.task).
+RAON_TARGET = "linux/amd64"
+AGENT_PACKAGES = PLATFORM_TREE / "config" / "provider-agent-packages.contract.json"
 DAGSTER_DOCKERFILE = "orchestration/dagster/Dockerfile.aws-dagster"
 # Everything the Dagster image is made of (paths in the platform tree): its tag is a hash of these bytes.
 DAGSTER_INPUTS = (DAGSTER_DOCKERFILE, "orchestration/dagster/requirements-aws.txt",
@@ -333,6 +344,92 @@ def maintenance_loads(archive: Path, config: str) -> None:
     run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "python3", config, "-c", MAINTENANCE_CHECK)
 
 
+def raon_build_args() -> dict[str, str]:
+    """The worker image's agent package: where its bytes come from and which bytes they must be (the one pin)."""
+    package = json.loads(AGENT_PACKAGES.read_text(encoding="utf-8"))["packages"]["raonk-2018"]
+    if not package["url"].startswith("https://") or not re.fullmatch(r"[0-9a-f]{64}", package["sha256"]):
+        raise SystemExit(f"FAIL aws-images: the RAON agent package pin in {AGENT_PACKAGES} is malformed")
+    return {"RAON_DEB_URL": package["url"], "RAON_DEB_SHA256": package["sha256"]}
+
+
+# The RAON archives task in its image, with no network: the agent, the worker's batch entry and the publisher are
+# where the lane's command finds them, and the lane runner's own Python loads the lane, its task and Pipes.
+RAON_CHECK = """
+import os, subprocess, sys
+sys.path.insert(0, "/opt/foundation-platform/current/orchestration/dagster/aws")
+import boto3, dagster_pipes, collect_lane, task_lane
+for job_id, lane in task_lane.task_lanes(collect_lane.contract()).items():
+    assert lane["task"]["python"] == sys.executable, (job_id, sys.executable)
+    entry = lane["environment"]["BATCH_ENTRYPOINT"]
+    assert os.access(entry, os.X_OK), entry
+assert os.access("/opt/raonk-2018/raonk-2018", os.X_OK), "the agent"
+assert os.access("/usr/local/bin/foundation-outbox-publisher", os.X_OK), "the publisher"
+subprocess.run(["/usr/local/bin/python", "-c", "import foundation_provider_acquisition.raon_batch"], check=True)
+print("aws-images: the RAON task holds the agent, the worker, the publisher and the lane runner", boto3.__version__)
+"""
+
+
+def raon_loads(archive: Path, config: str) -> None:
+    loaded = run("docker", "load", "--input", str(archive), capture=True)
+    match = re.search(r"Loaded image ID: (sha256:[0-9a-f]{64})", loaded)
+    if (match.group(1) if match else None) != config:
+        raise SystemExit(f"FAIL aws-images: the loaded RAON image is not {config}: {loaded.strip()}")
+    run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "/opt/lane/bin/python", config, "-c", RAON_CHECK)
+
+
+def raon(arguments) -> int:
+    """`--raon`: the RAON archives' task image, built and checked on the x86 runner, pushed by digest unless
+    --check-only; prints {"raon": <manifest digest>} and writes the subjects its job attests."""
+    if platform.machine().lower() not in ("x86_64", "amd64"):
+        raise SystemExit("FAIL aws-images: build the RAON image on the x86 runner; it is never emulated")
+    if arguments.release_layout:
+        manifest = json.loads((arguments.release_layout / "manifest.json").read_text(encoding="utf-8"))
+        publisher = f"oci-layout://{arguments.release_layout}@{manifest['images']['publisher']['oci_manifest']}"
+    elif DIGEST.fullmatch(arguments.release_publisher or ""):
+        publisher = f"docker-image://{arguments.repository}@{arguments.release_publisher}"
+    else:
+        raise SystemExit("FAIL aws-images: --raon needs the release's amd64 publisher (--release-layout or --release-publisher)")
+    out = arguments.out
+    if out.exists() and any(out.iterdir()):
+        raise SystemExit(f"{out} is not empty")
+    blobs = out / "blobs" / "sha256"
+    blobs.mkdir(parents=True)
+    build = release_build()
+    release = build.admission()
+    commit = run("git", "rev-parse", "HEAD", capture=True).strip()
+    release.require_sha(commit)
+    repository = arguments.repository
+    cache_read_only = arguments.check_only or arguments.cache_read_only
+    with tempfile.TemporaryDirectory(prefix="aws-raon-") as temporary:
+        work = Path(temporary)
+        # Its own BuildKit cache in the release package: the agent's and the browser's layers are keyed by their pins,
+        # so a release whose worker image did not change asks neither the vendor's site nor the browser's CDN.
+        batch, batch_measured = build.build_image(
+            release, "raon-batch-amd64", RAON_BATCH_DOCKERFILE, ".", raon_build_args(), work, blobs, repository,
+            cache_read_only, platform=RAON_TARGET, cache_subjects=out / "buildcache.sha256")
+        image, measured = build.build_image(
+            release, "raon-amd64", RAON_DOCKERFILE, ".", {}, work, blobs, platform=RAON_TARGET,
+            contexts={"foundation-raon-batch:local": f"oci-layout://{work / 'raon-batch-amd64.oci'}@{batch['oci_manifest']}",
+                      "foundation-outbox-publisher:local": publisher})
+        for name, entry in (("raon-batch-amd64", batch_measured), ("raon-amd64", measured)):
+            print(f"aws-images {name}: {entry['seconds']}s peak_memory={entry['peak_memory_bytes']} "
+                  f"blob_bytes={entry['blob_bytes']}", flush=True)
+        raon_loads(work / "raon-amd64.oci.tar", image["config"])
+    if arguments.check_only:
+        print("aws-images: built and checked the RAON image; nothing pushed", flush=True)
+        return 0
+    (out / "oci-layout").write_text('{"imageLayoutVersion": "1.0.0"}\n', encoding="utf-8")
+    (out / "index.json").write_text(json.dumps({"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json",
+        "manifests": [{"mediaType": build.layout_media_type(blobs, image["oci_manifest"]), "digest": image["oci_manifest"],
+                       "size": (blobs / image["oci_manifest"].split(":")[1]).stat().st_size,
+                       "annotations": {"org.opencontainers.image.ref.name": "raon-amd64"}}]}) + "\n", encoding="utf-8")
+    tag = f"{repository}:{commit}-aws-raon-amd64"
+    push(out, "raon-amd64", image["oci_manifest"], tag)
+    (out / "subjects.sha256").write_text(f"{image['oci_manifest'].split(':')[1]}  {tag}\n", encoding="utf-8")
+    print(json.dumps({"raon": image["oci_manifest"]}))
+    return 0
+
+
 def dagster_tag(repository: str, read=lambda path: (PLATFORM_TREE / path).read_bytes()) -> str:
     """repository:aws-dagster-<the first 16 hex of the sha256 over the Dagster image's inputs, name and bytes>.
     `read` gives a path's bytes: this checkout's by default."""
@@ -411,9 +508,17 @@ def main() -> int:
                         help="read main's attested build cache and write none (any ref but main, NV-8)")
     parser.add_argument("--base", help="the newest whole release (main) or the pull request's base commit; images "
                         "whose inputs nothing touched since the newest release on its line are that release's")
+    parser.add_argument("--raon", action="store_true",
+                        help="build the RAON archives' linux/amd64 task image on the x86 runner (the module's note)")
+    parser.add_argument("--release-layout", type=Path,
+                        help="with --raon: the release build's output (an OCI layout), whose publisher it carries")
+    parser.add_argument("--release-publisher",
+                        help="with --raon: the release's linux/amd64 publisher manifest digest (the release job's output)")
     arguments = parser.parse_args()
     if arguments.repository != images_contract()["repository"]:
         raise SystemExit(f"FAIL aws-images: {arguments.repository} is not the contract's images.repository")
+    if arguments.raon:
+        return raon(arguments)
     if platform.machine().lower() not in ("aarch64", "arm64"):
         raise SystemExit("FAIL aws-images: build on the arm64 runner; the publisher is never emulated")
     check_only = arguments.check_only

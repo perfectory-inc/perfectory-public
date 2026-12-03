@@ -45,22 +45,24 @@ const UNLISTED: &str = "the provider no longer lists the release";
 /// The statuses of a release Bronze holds after the run.
 const LANDED: &[&str] = &["succeeded", "skipped_existing"];
 
-/// The lane's daily collection, its run directory and the endpoint catalog.
-struct Sweep {
-    collection: String,
-    steps: Subcommands,
+/// The lane's daily collection, its run directory and the endpoint catalog; the RAON lane lists with it too
+/// (`vworld_raon_archives_collect`).
+pub(crate) struct Sweep {
+    pub(crate) collection: String,
+    pub(crate) steps: Subcommands,
     catalog_path: PathBuf,
-    catalog: Value,
+    pub(crate) catalog: Value,
 }
 
 impl Sweep {
-    fn from_env() -> anyhow::Result<Self> {
-        let collection = required_env_value(&format!("{PREFIX}_DAILY_COLLECTION"))?;
-        let work = PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?);
+    /// The lane's settings under `prefix`.
+    pub(crate) fn from_env(prefix: &str) -> anyhow::Result<Self> {
+        let collection = required_env_value(&format!("{prefix}_DAILY_COLLECTION"))?;
+        let work = PathBuf::from(required_env_value(&format!("{prefix}_OUTPUT_DIR"))?);
         std::fs::create_dir_all(&work)
             .with_context(|| format!("failed to create {}", work.display()))?;
         let catalog_path =
-            PathBuf::from(required_env_value(&format!("{PREFIX}_ENDPOINT_CATALOG"))?);
+            PathBuf::from(required_env_value(&format!("{prefix}_ENDPOINT_CATALOG"))?);
         let catalog = read_json(&catalog_path)?;
         Ok(Self {
             collection,
@@ -71,7 +73,7 @@ impl Sweep {
     }
 
     /// The sources of the collection's endpoints; refuses a collection no endpoint names.
-    fn sources(&self) -> anyhow::Result<BTreeSet<String>> {
+    pub(crate) fn sources(&self) -> anyhow::Result<BTreeSet<String>> {
         let sources = job_sources(&self.catalog, &self.collection);
         if sources.is_empty() {
             bail!(
@@ -95,7 +97,7 @@ impl Sweep {
     }
 
     /// Lists the collection's endpoints' files; the inventory's path.
-    async fn inventory(&self) -> anyhow::Result<PathBuf> {
+    pub(crate) async fn inventory(&self) -> anyhow::Result<PathBuf> {
         let (plan, inventory) = (
             self.steps.path("plan.json"),
             self.steps.path("inventory.json"),
@@ -167,14 +169,14 @@ fn collected_sources(inventory: &Value) -> BTreeSet<String> {
         .collect()
 }
 
-fn read_json(path: &Path) -> anyhow::Result<Value> {
+pub(crate) fn read_json(path: &Path) -> anyhow::Result<Value> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("failed to read {}", path.display()))?;
     serde_json::from_str(&text).with_context(|| format!("{} is not JSON", path.display()))
 }
 
 /// Says the run waits for `what` and ends it.
-fn waiting(what: &str) {
+pub(crate) fn waiting(what: &str) {
     pipes::not_ready(what);
     pipes::outcome("waiting", None);
 }
@@ -184,7 +186,7 @@ fn waiting(what: &str) {
 /// # Errors
 /// The collection or the catalog is not set, a provider step fails, or the ledger cannot be read.
 pub async fn run() -> anyhow::Result<()> {
-    let sweep = Sweep::from_env()?;
+    let sweep = Sweep::from_env(PREFIX)?;
     sweep.sources()?;
     let inventory = sweep.inventory().await?;
     let database_url = required_env_value("DATABASE_URL")?;
@@ -380,7 +382,7 @@ async fn ingest_releases(
 /// The collection, the catalog or the releases are not named, the run is not live, a provider step fails, or the ledger
 /// or the lakehouse cannot be read. A release that failed is in the summary, not an error: the step fails the run.
 pub async fn run_files() -> anyhow::Result<()> {
-    let sweep = Sweep::from_env()?;
+    let sweep = Sweep::from_env(PREFIX)?;
     let wanted = release_ids(&required_env_value(&format!("{PREFIX}_FILE_IDS"))?)?;
     if optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?.as_deref() != Some("1") {
         bail!("{PREFIX}_LIVE_WRITE=1 is required: the files run collects");
