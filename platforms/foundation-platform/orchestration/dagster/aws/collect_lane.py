@@ -769,10 +769,13 @@ def ledger_exports(store, bucket):
     return sorted(keys)
 
 
-def import_ledger(run_id, secrets_client, lambda_client, log, program=None, store_factory=object_store):
+def import_ledger(run_id, secrets_client, lambda_client, log, program=None, store_factory=object_store, declaration=None):
     """The rollout's one-off (root ADR-0616 A4): every host ledger export into the AWS ledger, through the
     publisher's `import-bronze-ledger-rows`, which keeps every row already there (so a second run imports
-    nothing). Returns the export keys; RunFailed on the first that does not import."""
+    nothing). Returns the export keys; RunFailed on the first that does not import, and before any import while a
+    source the declaration moves (ledger_sources) has no export yet: the host job bronze_ledger_export may run after
+    this apply, so the step stays tainted and the next apply imports it (infra/aws/ledger-import.tf runs it only when
+    ledger_sources or the importer changes, W126h)."""
     platform = contract()
     credentials = vended(lambda_client, vendor_function(platform), LEDGER_IMPORT, run_id)
     reader = credentials.get("reader")
@@ -780,6 +783,12 @@ def import_ledger(run_id, secrets_client, lambda_client, log, program=None, stor
         raise RunFailed(f"the vendor gave {LEDGER_IMPORT} no read credential on {LEDGER_EXPORTS}")
     store = store_factory({**credentials, "writer": reader})
     exports = ledger_exports(store, credentials["bucket"])
+    declared = {source for sources in (declaration or lakekeeper_declaration())["ledger_sources"].values() for source in sources}
+    # `<date YYYY-MM-DD>-<source>.jsonl.gz`, as the publisher's bronze_ledger_move::exported_source reads it.
+    missing = sorted(declared - {key[len(LEDGER_EXPORTS) + 11:-len(".jsonl.gz")] for key in exports})
+    if missing:
+        raise RunFailed(f"no export yet under {LEDGER_EXPORTS} of {', '.join(missing)}: the host job "
+                        "bronze_ledger_export writes it, and the next apply imports it")
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
     command = "import-bronze-ledger-rows"
     argv = [*program, command] if isinstance(program, (list, tuple)) else [program, command]

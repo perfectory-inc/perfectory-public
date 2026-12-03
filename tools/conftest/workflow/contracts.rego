@@ -83,10 +83,11 @@ conditional_steps := {
 	# Root ADR-0627: the plan role only on a pull request from a branch of this repository; the alarm when an AWS job failed.
 	["Assume the plan role", "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}"],
 	["Tell the alarm channel the apply failed", "${{ failure() }}"],
-	# Root ADR-0633: the Lakekeeper canary reads its secret and runs only when prod's plan is not empty; the apply role
-	# again, for the alarm, when it failed (the canary role only reads its secret).
-	["Assume the canary role", "${{ steps.prod.outputs.changes == 'true' }}"],
-	["Run the canary", "${{ steps.prod.outputs.changes == 'true' }}"],
+	# Root ADR-0633: the Lakekeeper canary reads its secret and runs only when prod's plan changes its inputs
+	# (terraform_data.canary_inputs, the 2026-12-03 addendum); the apply role again, for the alarm, when it failed (the
+	# canary role only reads its secret).
+	["Assume the canary role", "${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}"],
+	["Run the canary", "${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}"],
 	["Assume the apply role again (the canary role only reads its secret)", "${{ failure() }}"],
 	# NV-8: the build-cache manifests a main release build pushed are attested; a build that pushed none has nothing to sign.
 	["Attest the build cache it pushed (NV-8)", "${{ steps.buildcache.outputs.pushed == 'true' }}"],

@@ -127,6 +127,18 @@ class TheIssuerAndTheSteps(unittest.TestCase):
         for step in self.contract["upgrade_canary"]["steps"]:
             self.assertIn(step["run"][0], principals, step)
 
+    def test_the_canary_inputs_name_the_reconciler_and_files_that_exist(self) -> None:
+        """W126h: the canary runs only when terraform_data.canary_inputs changes, so a pattern that names nothing
+        would silently drop what it should watch (the stack's precondition refuses that at plan time too)."""
+        inputs = self.contract["upgrade_canary"]["inputs"]
+        for pattern in inputs:
+            head, _, rest = pattern.partition("{")
+            choices, _, tail = rest.partition("}")
+            expanded = [head + choice + tail for choice in choices.split(",")] if rest else [pattern]
+            self.assertTrue(any(any(ROOT.glob(item)) for item in expanded), pattern)
+        self.assertIn("platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs", inputs)
+        self.assertIn('resource "terraform_data" "canary_inputs"', (STACK / "canary-inputs.tf").read_text(encoding="utf-8"))
+
     def test_a_run_s_warehouse_is_its_own_prefix_of_the_dev_bucket(self) -> None:
         warehouse = self.module.warehouse(self.contract, "123-1")
         self.assertEqual(warehouse["key_prefix"], "canary/123-1/tables")

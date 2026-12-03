@@ -388,13 +388,13 @@ class TheLakekeeperCanary(unittest.TestCase):
         roles = [step["with"]["role-to-assume"] for step in job["steps"] if str(step.get("uses", "")).startswith(CONFIGURE)]
         self.assertEqual(roles, [role_arn("apply"), role_arn("canary"), role_arn("apply")])
         canary_role = next(step for step in job["steps"] if step.get("with", {}).get("role-to-assume") == role_arn("canary"))
-        self.assertEqual(canary_role["if"], "${{ steps.prod.outputs.changes == 'true' }}")
+        self.assertEqual(canary_role["if"], "${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}")
         self.assertLessEqual(int(canary_role["with"]["role-duration-seconds"]), ci()["canary"]["session_minutes"] * 60)
         plan = next(step for step in job["steps"] if step.get("id") == "prod")
         self.assertIn("aws-stack.py plan lakekeeper-prod", plan["run"])
         self.assertIn("--github-output", plan["run"])
         run = next(step for step in job["steps"] if "lakekeeper-canary.py up" in str(step.get("run", "")))
-        self.assertEqual(run["if"], "${{ steps.prod.outputs.changes == 'true' }}")
+        self.assertEqual(run["if"], "${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}")
         # The credential is masked before anything uses it, and the run is always taken down.
         script = run["run"]
         self.assertLess(script.index("::add-mask::$credential"), script.index("lakekeeper-canary.py up"))
