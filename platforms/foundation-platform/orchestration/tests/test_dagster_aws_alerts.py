@@ -75,6 +75,32 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.assertIn(result.run_id, text)
         self.assertNotIn("secret-looking", text)
 
+    def test_a_failure_dagster_will_retry_sends_nothing_and_its_last_attempt_sends_one(self):
+        # W123n: each RAON plan run that failed sent one alarm and its retry another. Dagster's run retries tag the
+        # failed run dagster/will_retry as they store its failure; only a failure no retry follows is sent.
+        from dagster import DagsterEventType, build_run_status_sensor_context, instance_for_test, job, op
+
+        @op
+        def collect():
+            raise RuntimeError("cut")
+
+        @job
+        def collector():
+            collect()
+
+        sent = []
+        with instance_for_test(overrides={"run_retries": {"enabled": True}}) as instance:
+            for retries in ("1", "0"):
+                result = collector.execute_in_process(instance=instance, raise_on_error=False,
+                                                      tags={"dagster/max_retries": retries})
+                run = instance.get_run_by_id(result.run_id)
+                failure = next(event for event in result.all_events if event.event_type == DagsterEventType.RUN_FAILURE)
+                context = build_run_status_sensor_context(sensor_name="alarm_on_run_failure", dagster_event=failure,
+                                                          dagster_instance=instance, dagster_run=run)
+                self.alerts.alarm_on_run_failure(context.for_run_failure())
+                sent.append((run.tags.get(self.alerts.WILL_RETRY_TAG), len(self.topic.messages)))
+        self.assertEqual(sent, [("true", 0), ("false", 1)])
+
     def change(self, key, new, previous):
         from dagster._core.definitions.freshness import FreshnessStateChange
 

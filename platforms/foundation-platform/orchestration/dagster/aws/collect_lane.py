@@ -379,9 +379,12 @@ def run_tags(platform, job_id, lane, job_list=None):
 
 def files_run_tags(platform, job_id, lane, job_list=None):
     """The tags of a run of the lane's file partitions: the lane's, and Dagster's run retries (the lane's
-    `files.run_retries`): a retry skips the files Bronze holds (root ADR-0623, 2026-12-03 W101e note)."""
+    `files.run_retries`): a retry skips the files Bronze holds (root ADR-0623, 2026-12-03 W101e note). Its priority is
+    one below the lane's own runs: a plan of its pool that waits goes before the next file, so a backlog of files
+    (the V-World sweep's RAON archives, one run per file) delays a daily plan by one file at most (W123n)."""
     return {**run_tags(platform, job_id, lane, job_list),
-            MAX_RETRIES_TAG: str(lane["files"]["run_retries"]), RETRY_ON_STEP_FAILURE_TAG: "true"}
+            MAX_RETRIES_TAG: str(lane["files"]["run_retries"]), RETRY_ON_STEP_FAILURE_TAG: "true",
+            PRIORITY_TAG: str(int(lane.get("priority", 0)) - 1)}
 
 
 def state_prefix(platform, job_id):

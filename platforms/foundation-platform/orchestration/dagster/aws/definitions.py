@@ -41,7 +41,7 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
 - each table of the Lakekeeper catalog is maintained by Iceberg's own procedures the day it changed (maintenance.py,
   root ADR-0632);
 - a lane whose contract has `files` (the HUB titles collector) runs its plan at its beat and adds the plan's provider
-  files as the dynamic partitions of `collect/<job>/files`; on_missing() starts one run of the new ones, which records
+  files as the dynamic partitions of `collect/<job>/files`; on_missing() starts a run of each new one, which records
   each file as its partition with its Bronze object, and Dagster's run retries run a failed one again (root ADR-0623,
   2026-12-03 W101e note: the JobBus's lease and attempts are Dagster's partitions and retries);
 - a lane whose files have a `task` (the V-World sweep's RAON archives, root ADR-0170 2026-12-03 W123h note) has its
@@ -414,6 +414,11 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         unfetched = [unfetched_result(
             key, result["report"].summary, unfetched_hours, fetching_files(context.instance, job_id, added),
             lane["files"].get("task", {}).get("key_prefix", ""))] if unfetched_hours else []
+        if any(not check.passed for check in unfetched):
+            # What Bronze lacks is the same on a retry minutes later: the plan's verdict, not a cut by the platform.
+            # Not retried, so the run failure alarm reports it once (W123n), as a stopped run above.
+            context.instance.add_run_tags(context.run_id, {collect_lane.RETRY_ON_STEP_FAILURE_TAG: "false"})
+            context.log.info(f"{job_id}: files lacking past the bound; this run is not retried")
 
         def version(each):
             return data_version(context.instance, each, wrote, run_id)
