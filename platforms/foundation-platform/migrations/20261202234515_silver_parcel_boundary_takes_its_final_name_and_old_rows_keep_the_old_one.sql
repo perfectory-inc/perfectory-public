@@ -5,8 +5,9 @@
 -- Every row written before the switch keeps the old spelling: data is append-only, and those rows describe Basin
 -- snapshots that did carry the old name. So each CHECK accepts both names, the old one for existing rows only (no new
 -- code writes it: tools/semgrep/rules/parcel-boundary-final-name.yml). A row the old CHECK held passes the new one,
--- which only widens it, so the new CHECKs are added NOT VALID: no scan of the 40-million-row mirror under an exclusive
--- lock, and every new or updated row is checked as before.
+-- which only widens it (the drop and the add are one statement, so the release before this one still writes what it
+-- wrote), so the new CHECKs are added NOT VALID: no scan of the 40-million-row mirror under an exclusive lock, and
+-- every new or updated row is checked as before.
 --
 -- The source record of a Silver snapshot is unique per source and snapshot id. A Lakekeeper snapshot is recorded
 -- under the new source, so it gets its own partial unique index (the bake's ON CONFLICT target); the old index keeps
@@ -16,26 +17,36 @@
 -- record may name either spelling. The rest is the body of
 -- 20261111120000_a_lakehouse_bake_cuts_the_zoom_the_contract_names_and_its_release_says_so.sql unchanged.
 
+-- A widening, not a contract step: the release before this one still writes what it wrote.
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE catalog.parcel_marker_anchor
     DROP CONSTRAINT parcel_marker_anchor_source_table_check,
     ADD CONSTRAINT parcel_marker_anchor_source_table_check
         CHECK (source_table IN ('silver.parcel_boundaries', 'silver.parcel_boundary')) NOT VALID;
 
+-- A widening, not a contract step: the release before this one still writes what it wrote.
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE catalog.parcel_marker_anchor_generation_run
     DROP CONSTRAINT parcel_marker_anchor_generation_run_source_table_check,
     ADD CONSTRAINT parcel_marker_anchor_generation_run_source_table_check
         CHECK (source_table IN ('silver.parcel_boundaries', 'silver.parcel_boundary')) NOT VALID;
 
+-- A widening, not a contract step: the release before this one still writes what it wrote.
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE serving_postgis.parcel_boundary_mirror
     DROP CONSTRAINT parcel_boundary_mirror_source_table_check,
     ADD CONSTRAINT parcel_boundary_mirror_source_table_check
         CHECK (source_table IN ('silver.parcel_boundaries', 'silver.parcel_boundary')) NOT VALID;
 
+-- A widening, not a contract step: the release before this one still writes what it wrote.
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE serving_postgis.parcel_boundary_mirror_rebuild_run
     DROP CONSTRAINT parcel_boundary_mirror_rebuild_run_source_table_check,
     ADD CONSTRAINT parcel_boundary_mirror_rebuild_run_source_table_check
         CHECK (source_table IN ('silver.parcel_boundaries', 'silver.parcel_boundary')) NOT VALID;
 
+-- A widening, not a contract step: the release before this one still writes what it wrote.
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE catalog.parcel_publication_source_evidence
     DROP CONSTRAINT parcel_publication_source_evidence_table_check,
     ADD CONSTRAINT parcel_publication_source_evidence_table_check

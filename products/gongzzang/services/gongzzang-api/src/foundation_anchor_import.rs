@@ -283,6 +283,7 @@ fn validate_manifest_schema_version(value: &str) -> Result<(), AnchorImportError
 
 /// The Silver parcel table's final name, and the name a manifest written before Foundation's root switch carries
 /// (root ADR-0635, ADR-0626 §5): such a manifest stays importable; no new manifest names the old one.
+/// names-are-declared-once: the old name a pre-switch manifest carries, not a table a contract declares.
 const SOURCE_TABLES: [&str; 2] = ["silver.parcel_boundary", "silver.parcel_boundaries"];
 
 fn validate_source_table(value: &str) -> Result<(), AnchorImportError> {
