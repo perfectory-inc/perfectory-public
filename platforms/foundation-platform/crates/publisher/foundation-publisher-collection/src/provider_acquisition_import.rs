@@ -4,7 +4,6 @@ mod tests;
 use std::{fs, io::Read as _, path::PathBuf};
 
 use anyhow::{anyhow, Context, Result};
-use bytes::Bytes;
 use chrono::{DateTime, NaiveDate, Utc};
 use collection_application::{
     plan_public_data_bulk_file_storage_location,
@@ -14,14 +13,14 @@ use collection_application::{
     StreamingBronzeCommitOutcome, StreamingBronzeRecord,
 };
 use collection_domain::{
-    CollectionError, IngestionRun, IngestionRunStatus, IngestionTrigger, SourceAuthKind,
-    SourceCatalogEntry, SourcePayloadFormat,
+    IngestionRun, IngestionRunStatus, IngestionTrigger, SourceAuthKind, SourceCatalogEntry,
+    SourcePayloadFormat,
 };
 use foundation_outbox::{
     object_storage::{ByteStream, ObjectWriteMode, StreamingPutObjectRequest},
     ObjectStorageStreamingService,
 };
-use futures_util::{stream, stream::BoxStream, StreamExt as _};
+use futures_util::StreamExt as _;
 use outbound_http_infrastructure::{ProviderRate, SlowDown};
 use reqwest::header::{
     ACCEPT_RANGES, CONTENT_RANGE, CONTENT_TYPE, COOKIE, RANGE, REFERER, USER_AGENT,
@@ -30,13 +29,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::io::AsyncWriteExt as _;
 use uuid::Uuid;
 
 use crate::bronze_object_storage::{
     live_write_bronze_streaming_object_storage_from_env, live_write_target_preflight,
 };
-use crate::bulk_streaming_bronze::BronzeStreamingObjectStorageWriter;
+use crate::bulk_streaming_bronze::{BronzeStreamingObjectStorageWriter, HashedLocalFile};
 use crate::public_data_control_support::{
     optional_bool_env, optional_env_value, required_env_value,
 };
@@ -771,10 +770,13 @@ where
         staged_content_addressed_payload(storage, &location.object_key, staged, content_type)
             .await?
     } else {
-        let body = staged_file_body_stream(staged.path.clone()).await?;
         (
             location.object_key.clone(),
-            BronzeStreamingObjectStorageWriter::new(storage, content_type.to_owned(), body),
+            BronzeStreamingObjectStorageWriter::hashed_file(
+                storage,
+                content_type.to_owned(),
+                staged.hashed_file(),
+            ),
         )
     };
     let run = uow
@@ -858,10 +860,10 @@ where
         .await
         .with_context(|| format!("failed to read back {}", object_key.as_str()))?;
     let writer = match held {
-        None => BronzeStreamingObjectStorageWriter::new(
+        None => BronzeStreamingObjectStorageWriter::hashed_file(
             storage,
             content_type.to_owned(),
-            staged_file_body_stream(staged.path.clone()).await?,
+            staged.hashed_file(),
         ),
         Some(held)
             if held.checksum_sha256 == staged.checksum_sha256
@@ -880,33 +882,6 @@ where
         }
     };
     Ok((object_key, writer))
-}
-
-async fn staged_file_body_stream(
-    path: PathBuf,
-) -> Result<BoxStream<'static, Result<Bytes, CollectionError>>> {
-    let file = tokio::fs::File::open(&path).await.with_context(|| {
-        format!(
-            "failed to open provider acquisition staged file {}",
-            path.display()
-        )
-    })?;
-    Ok(stream::try_unfold(file, |mut file| async move {
-        let mut buffer = vec![0_u8; 64 * 1024];
-        let read = file.read(&mut buffer).await.map_err(|error| {
-            CollectionError::Infrastructure(format!(
-                "failed to read provider acquisition staged file: {error}"
-            ))
-        })?;
-        if read == 0 {
-            return Ok(None);
-        }
-        buffer.truncate(read);
-        Ok(Some((Bytes::from(buffer), file)))
-    })
-    // Polled again after the end by an upload, `try_unfold` would panic; fused, it stays ended.
-    .fuse()
-    .boxed())
 }
 
 fn source_catalog_entry(
@@ -1255,6 +1230,18 @@ pub struct StagedReplayObject {
     pub path: PathBuf,
     pub size_bytes: u64,
     pub checksum_sha256: String,
+}
+
+impl StagedReplayObject {
+    /// The staged file as a Bronze upload the client can retry (it stays on disk until the commit).
+    fn hashed_file(&self) -> HashedLocalFile {
+        HashedLocalFile {
+            path: self.path.clone(),
+            checksum_sha256: self.checksum_sha256.clone(),
+            size_bytes: self.size_bytes,
+            owner: None,
+        }
+    }
 }
 
 /// The staged file a replay's body is written into as it arrives, with its running digest.

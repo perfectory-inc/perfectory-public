@@ -22,7 +22,6 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use bytes::Bytes;
 use chrono::{DateTime, Months, NaiveDate, Utc};
 use collection_application::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
 use collection_application::{
@@ -31,16 +30,17 @@ use collection_application::{
     PublicDataBulkFileStorageLocationInput, StreamingBronzeRecord,
 };
 use collection_domain::{
-    build_bronze_content_object_key, source_slug, CollectionError, IngestionRun,
-    IngestionRunStatus, IngestionTrigger, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat,
+    build_bronze_content_object_key, source_slug, IngestionRun, IngestionRunStatus,
+    IngestionTrigger, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat,
 };
 use foundation_outbox::ObjectStorageStreamingService;
-use foundation_publisher_collection::bulk_streaming_bronze::BronzeStreamingObjectStorageWriter;
+use foundation_publisher_collection::bulk_streaming_bronze::{
+    BronzeStreamingObjectStorageWriter, HashedLocalFile,
+};
 use foundation_shared_kernel::{
     ids::{IngestionRunId, SourceCatalogId},
     ObjectKey,
 };
-use futures_util::{stream, stream::BoxStream, StreamExt as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest, Sha256};
@@ -360,28 +360,6 @@ pub(crate) async fn read_file(path: &Path) -> anyhow::Result<(String, u64, bool)
     Ok((checksum, size, head == ZIP_MAGIC))
 }
 
-async fn file_body(
-    path: PathBuf,
-) -> anyhow::Result<BoxStream<'static, Result<Bytes, CollectionError>>> {
-    let file = tokio::fs::File::open(&path)
-        .await
-        .with_context(|| format!("failed to open {}", path.display()))?;
-    Ok(stream::try_unfold(file, |mut file| async move {
-        let mut buffer = vec![0_u8; READ_CHUNK_BYTES];
-        let read = file.read(&mut buffer).await.map_err(|error| {
-            CollectionError::Infrastructure(format!("failed to read a juso base file: {error}"))
-        })?;
-        if read == 0 {
-            return Ok(None);
-        }
-        buffer.truncate(read);
-        Ok(Some((Bytes::from(buffer), file)))
-    })
-    // Polled again after the end by an upload, `try_unfold` would panic; fused, it stays ended.
-    .fuse()
-    .boxed())
-}
-
 /// Reads a placed zip's directory: its one `<시도코드>/` folder and every layer's parts in it, or why
 /// the zip is refused (a refusal of the run, not an error: the other zips still land).
 pub(crate) fn read_layout(
@@ -495,10 +473,15 @@ where
         .await
         .with_context(|| format!("failed to read back {}", key.as_str()))?
     {
-        None => BronzeStreamingObjectStorageWriter::new(
+        None => BronzeStreamingObjectStorageWriter::hashed_file(
             storage,
             "application/zip".to_owned(),
-            file_body(file.path.clone()).await?,
+            HashedLocalFile {
+                path: file.path.clone(),
+                checksum_sha256: checksum_sha256.to_owned(),
+                size_bytes: file.size_bytes,
+                owner: None,
+            },
         ),
         Some(held)
             if held.checksum_sha256 == checksum_sha256 && held.size_bytes == file.size_bytes =>

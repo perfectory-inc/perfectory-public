@@ -7,8 +7,10 @@
 //! provider bytes — the body stream is captured here, around the storage adapter.
 
 use std::{
+    any::Any,
     fmt::Write as _,
     io,
+    path::PathBuf,
     pin::Pin,
     sync::{Arc, Mutex},
     task::{Context as TaskContext, Poll},
@@ -32,8 +34,37 @@ use futures_util::{
 };
 use http_body::Frame;
 use sha2::{Digest, Sha256};
+use tokio::io::AsyncReadExt as _;
 
 const BRONZE_CACHE_CONTROL: &str = "no-store, max-age=0";
+/// How much of a local file is read to tell an HTML error page from a provider file.
+const HTML_SNIFF_BYTES: usize = 512;
+
+/// A Bronze file already on local disk with its SHA-256 known: a spooled provider body, a staged
+/// acquisition, an archive read from disk. It goes up from its path, a body the S3 client can open
+/// again, so a stalled or broken attempt is retried by the client's policy (adaptive, eight
+/// attempts) instead of failing the file.
+///
+/// Prevents: the V-World archive import of 2026-11-30 that died on one upload stall (`minimum
+/// throughput was specified at 1 B/s, but throughput of 0 B/s was observed`): its spooled file went
+/// up as a one-shot stream, which the client cannot replay, so the retry policy never ran and a
+/// downloaded file was lost to one 20-second stall (W123i).
+pub struct HashedLocalFile {
+    /// The file to upload; it must stay in place until the write returns.
+    pub path: PathBuf,
+    /// Its SHA-256 (lowercase hex), stamped on the object and reported as the written checksum.
+    pub checksum_sha256: String,
+    /// Its length in bytes.
+    pub size_bytes: u64,
+    /// Held until the write ends: a spool file is removed when its last owner drops.
+    pub owner: Option<Arc<dyn Any + Send + Sync>>,
+}
+
+/// What a write port puts: a provider stream hashed as it flows, or a hashed local file.
+enum WriteSource {
+    Stream(BoxStream<'static, Result<Bytes, CollectionError>>),
+    File(HashedLocalFile),
+}
 
 /// Services-layer streaming write port bridging the low-level [`ObjectStorageStreamingService`] to
 /// the committer's [`BronzeStreamingRawObjectWriter`] seam.
@@ -46,7 +77,7 @@ const BRONZE_CACHE_CONTROL: &str = "no-store, max-age=0";
 pub struct BronzeStreamingObjectStorageWriter<'a, Storage: ?Sized> {
     storage: &'a Storage,
     content_type: String,
-    body: Mutex<Option<BoxStream<'static, Result<Bytes, CollectionError>>>>,
+    body: Mutex<Option<WriteSource>>,
     /// The caller already read the object at the key back and found these exact bytes: the write
     /// reports `AlreadyExists` without a put, and the committer's recovery reconciles the ledger.
     /// A bucket under object lock answers a put on an existing key with `409
@@ -67,7 +98,18 @@ where
         Self {
             storage,
             content_type,
-            body: Mutex::new(Some(body)),
+            body: Mutex::new(Some(WriteSource::Stream(body))),
+            already_present: false,
+        }
+    }
+
+    /// A write port for a hashed local file (see [`HashedLocalFile`]): the put can be retried by
+    /// the client, and the checksum it reports is the one the file was named by.
+    pub fn hashed_file(storage: &'a Storage, content_type: String, file: HashedLocalFile) -> Self {
+        Self {
+            storage,
+            content_type,
+            body: Mutex::new(Some(WriteSource::File(file))),
             already_present: false,
         }
     }
@@ -83,9 +125,7 @@ where
         }
     }
 
-    fn take_body(
-        &self,
-    ) -> Result<BoxStream<'static, Result<Bytes, CollectionError>>, BronzeStorageError> {
+    fn take_body(&self) -> Result<WriteSource, BronzeStorageError> {
         self.body
             .lock()
             .map_err(|_| BronzeStorageError("streaming body mutex poisoned".to_owned()))?
@@ -111,10 +151,16 @@ where
         if self.already_present {
             return Ok(BronzeStreamingWriteOutcome::AlreadyExists);
         }
-        let body = self.take_body()?;
-        match stream_bronze_object_create_only(self.storage, &request, &self.content_type, body)
-            .await
-        {
+        let written = match self.take_body()? {
+            WriteSource::Stream(body) => {
+                stream_bronze_object_create_only(self.storage, &request, &self.content_type, body)
+                    .await
+            }
+            WriteSource::File(file) => {
+                put_hashed_file_create_only(self.storage, &request, &self.content_type, file).await
+            }
+        };
+        match written {
             Ok(outcome) => Ok(outcome),
             // Preserve the full anyhow context chain (`{:#}`) so the underlying storage cause (e.g.
             // an R2 outage message) survives into the committer's `Storage` error and the run's
@@ -234,6 +280,75 @@ where
     })
 }
 
+/// Puts a hashed local file write-once (`CreateOnly`) from its path, stamped with its SHA-256.
+///
+/// Returns [`BronzeStreamingWriteOutcome::Written`] with the file's own checksum and size, and
+/// [`BronzeStreamingWriteOutcome::AlreadyExists`] on a `CreateOnly` collision (the committer
+/// reconciles it by GET-rehash), as the streaming path does. An empty file, a length other than the
+/// declared one, or an HTML page in place of a provider file fails loud.
+async fn put_hashed_file_create_only<Storage>(
+    storage: &Storage,
+    request: &BronzeStreamingWriteRequest,
+    content_type: &str,
+    file: HashedLocalFile,
+) -> anyhow::Result<BronzeStreamingWriteOutcome>
+where
+    Storage: ObjectStorageStreamingService + ?Sized,
+{
+    let object_key = request.key.clone();
+    if file.size_bytes == 0 {
+        bail!("provider file {object_key} is empty");
+    }
+    if file.size_bytes != request.expected_size_bytes {
+        bail!(
+            "provider file {object_key} holds {} bytes on disk but {} were declared",
+            file.size_bytes,
+            request.expected_size_bytes
+        );
+    }
+    let mut head = vec![0_u8; HTML_SNIFF_BYTES];
+    let read = tokio::fs::File::open(&file.path)
+        .await
+        .with_context(|| format!("failed to open {}", file.path.display()))?
+        .read(&mut head)
+        .await
+        .with_context(|| format!("failed to read {}", file.path.display()))?;
+    head.truncate(read);
+    if is_html_payload(content_type, &head) {
+        bail!("provider file {object_key} is HTML instead of a provider file");
+    }
+    // `path`, not an open handle: the SDK reopens the file for each attempt (aws-smithy-types
+    // `FsBuilder::path`: "If the request fails, the read will begin again by reloading the file
+    // handle"), and its retry classifier retries a connector timeout, a stall included.
+    let body = ByteStream::read_from()
+        .path(&file.path)
+        .build()
+        .await
+        .with_context(|| format!("failed to open {} as an upload body", file.path.display()))?;
+    let put_result = storage
+        .put_streaming_object(StreamingPutObjectRequest {
+            key: object_key.clone(),
+            content_type: content_type.to_owned(),
+            cache_control: BRONZE_CACHE_CONTROL.to_owned(),
+            size_bytes: file.size_bytes,
+            body,
+            write_mode: ObjectWriteMode::CreateOnly,
+            sha256: Some(file.checksum_sha256.clone()),
+        })
+        .await;
+    match put_result {
+        Ok(()) => Ok(BronzeStreamingWriteOutcome::Written {
+            checksum_sha256: file.checksum_sha256,
+            size_bytes: file.size_bytes,
+        }),
+        Err(PublishError::ObjectAlreadyExists { .. }) => {
+            Ok(BronzeStreamingWriteOutcome::AlreadyExists)
+        }
+        Err(error) => Err(anyhow::Error::new(error))
+            .with_context(|| format!("failed to put Bronze object: {object_key}")),
+    }
+}
+
 struct StreamingDigestState {
     hasher: Sha256,
     size_bytes: u64,
@@ -312,14 +427,15 @@ mod tests {
     use collection_domain::CollectionError;
     use foundation_outbox::{
         object_storage::{
-            ObjectWriteMode, PutObjectRequest, StreamingObjectRehash, StreamingPutObjectRequest,
+            ByteStream, ObjectWriteMode, PutObjectRequest, StreamingObjectRehash,
+            StreamingPutObjectRequest,
         },
         ObjectStorageService, ObjectStorageStreamingService, PublishError,
     };
     use futures_util::{stream, StreamExt as _};
     use sha2::{Digest, Sha256};
 
-    use super::BronzeStreamingObjectStorageWriter;
+    use super::{BronzeStreamingObjectStorageWriter, HashedLocalFile};
 
     type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
@@ -366,6 +482,94 @@ mod tests {
             other => return Err(format!("expected Written, got {other:?}").into()),
         }
         Ok(())
+    }
+
+    /// W123i: a file already on disk goes up from its path, a body the S3 client can replay, so a
+    /// stalled attempt is retried instead of failing the file; it is stamped with the checksum it was
+    /// named by, and that checksum is what the committer records.
+    #[tokio::test]
+    async fn a_hashed_local_file_goes_up_replayable_and_stamped() -> TestResult {
+        let bytes = b"PK\x03\x04provider zip bytes".to_vec();
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("spooled.zip");
+        std::fs::write(&path, &bytes)?;
+        let storage = RecordingObjectStorage::default();
+        let writer = BronzeStreamingObjectStorageWriter::hashed_file(
+            &storage,
+            "application/zip".to_owned(),
+            HashedLocalFile {
+                path: path.clone(),
+                checksum_sha256: sha256_hex(&bytes),
+                size_bytes: bytes.len() as u64,
+                owner: None,
+            },
+        );
+
+        let outcome = writer
+            .write_streaming_object(request(bytes.len() as u64))
+            .await?;
+
+        let streaming_writes = storage.streaming_writes()?;
+        assert_eq!(streaming_writes.len(), 1);
+        assert_eq!(streaming_writes[0].body, bytes);
+        assert!(
+            streaming_writes[0].replayable,
+            "a one-shot body cannot be retried"
+        );
+        assert_eq!(
+            streaming_writes[0].sha256.as_deref(),
+            Some(sha256_hex(&bytes).as_str())
+        );
+        assert_eq!(streaming_writes[0].write_mode, ObjectWriteMode::CreateOnly);
+        match outcome {
+            BronzeStreamingWriteOutcome::Written {
+                checksum_sha256,
+                size_bytes,
+            } => {
+                assert_eq!(checksum_sha256, sha256_hex(&bytes));
+                assert_eq!(size_bytes, bytes.len() as u64);
+            }
+            other => return Err(format!("expected Written, got {other:?}").into()),
+        }
+        Ok(())
+    }
+
+    /// A hashed local file that is an HTML page, or not the declared length, is refused before any
+    /// put, as the streaming path refuses them.
+    #[tokio::test]
+    async fn a_hashed_local_file_that_is_html_or_the_wrong_length_is_refused() -> TestResult {
+        let temp = tempfile::tempdir()?;
+        for (name, bytes, declared) in [
+            ("page.zip", b"  <html>blocked</html>".as_slice(), 22_u64),
+            ("short.zip", b"PK\x03\x04".as_slice(), 9_u64),
+        ] {
+            let path = temp.path().join(name);
+            std::fs::write(&path, bytes)?;
+            let storage = RecordingObjectStorage::default();
+            let writer = BronzeStreamingObjectStorageWriter::hashed_file(
+                &storage,
+                "application/zip".to_owned(),
+                HashedLocalFile {
+                    path,
+                    checksum_sha256: sha256_hex(bytes),
+                    size_bytes: bytes.len() as u64,
+                    owner: None,
+                },
+            );
+            let refused = writer.write_streaming_object(request(declared)).await;
+            assert!(refused.is_err(), "{name} was not refused");
+            assert!(storage.streaming_writes()?.is_empty(), "{name} was put");
+        }
+        Ok(())
+    }
+
+    fn request(expected_size_bytes: u64) -> BronzeStreamingWriteRequest {
+        BronzeStreamingWriteRequest {
+            key: "bronze/source=vworldkr__parcel_cadastral_change/20991231DS99999.zip".to_owned(),
+            content_type: "application/zip".to_owned(),
+            cache_control: "no-store, max-age=0".to_owned(),
+            expected_size_bytes,
+        }
     }
 
     /// A `CreateOnly` collision maps to `AlreadyExists` (not an error) so the committer reconciles
@@ -440,6 +644,9 @@ mod tests {
         write_mode: ObjectWriteMode,
         body: Vec<u8>,
         size_bytes: u64,
+        sha256: Option<String>,
+        /// Whether the client could send the body again (`SdkBody::try_clone`).
+        replayable: bool,
     }
 
     #[async_trait]
@@ -467,8 +674,10 @@ mod tests {
             let content_type = request.content_type;
             let write_mode = request.write_mode;
             let size_bytes = request.size_bytes;
-            let body = request
-                .body
+            let sha256 = request.sha256;
+            let body = request.body.into_inner();
+            let replayable = body.try_clone().is_some();
+            let body = ByteStream::new(body)
                 .collect()
                 .await
                 .map_err(|error| {
@@ -484,6 +693,8 @@ mod tests {
                 write_mode,
                 body,
                 size_bytes,
+                sha256,
+                replayable,
             });
             Ok(())
         }
