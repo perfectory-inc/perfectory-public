@@ -322,7 +322,7 @@ while IFS= read -r image_ref; do
   fi
 done < tools/container-images.env
 
-for required_image in RUST_TOOLCHAIN_IMAGE NODE_VERIFY_IMAGE LYCHEE_IMAGE REUSE_IMAGE; do
+for required_image in RUST_TOOLCHAIN_IMAGE NODE_VERIFY_IMAGE REUSE_IMAGE; do
   image_definition_count="$(grep -Ec "^${required_image}=" tools/container-images.env || true)"
   if [ "$image_definition_count" -ne 1 ]; then
     fail "tools/container-images.env must define ${required_image} exactly once"

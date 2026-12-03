@@ -130,7 +130,6 @@ image_digest="$(printf '0%.0s' {1..64})"
 for image_name in \
   RUST_TOOLCHAIN_IMAGE \
   NODE_VERIFY_IMAGE \
-  LYCHEE_IMAGE \
   REUSE_IMAGE; do
   printf '%s=example.invalid/synthetic:1@sha256:%s\n' \
     "$image_name" "$image_digest" >>"$guard_repo/tools/container-images.env"
