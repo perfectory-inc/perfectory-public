@@ -6,11 +6,15 @@
 //! ([`holds_listed_release`](super::holds_listed_release)), so the key is `{download_ds_id}-{file_no}-{update}`,
 //! the provider's update date as `YYYYMMDD` (`undated` where the listing gives none, as the held check then decides
 //! on the number alone). A new upload under a held number is a new partition.
+//!
+//! The plan also says what Bronze lacks of everything listed, before any limit ([`unfetched_by_source`]): the host's
+//! "listed but not in Bronze" measure (root ADR-0514 §3), which the lane's Dagster check holds to its bound.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{bail, Context};
+use chrono::NaiveDate;
 use collection_infrastructure::{
     PgBronzeIngestRepository, PgBronzeIngestUnitOfWork, VWorldDatasetFileInventoryItem,
 };
@@ -19,7 +23,7 @@ use serde_json::Value as JsonValue;
 
 use super::{
     deferred_files, partition_held_files, provider_updated_at, read_file_inventory,
-    select_inventory_files,
+    select_inventory_files, SelectedVWorldDatasetFile,
 };
 
 /// A listed file Bronze does not hold: its release key, its source and its listed size.
@@ -31,6 +35,62 @@ pub struct LackedFile {
     pub source_slug: String,
     /// Its listed size (`size_kib` x 1024).
     pub size_bytes: u64,
+    /// The provider's update date of it; `None` where the listing gives none.
+    pub listed: Option<NaiveDate>,
+}
+
+impl LackedFile {
+    fn of(selected: &SelectedVWorldDatasetFile) -> Self {
+        Self {
+            release: release_key(&selected.file),
+            source_slug: selected.job.source_slug.clone(),
+            size_bytes: selected.file.size_kib.saturating_mul(1024),
+            listed: provider_updated_at(&selected.file),
+        }
+    }
+}
+
+/// The listed files Bronze lacks: those this plan takes, and all of them, whatever the limits.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct BronzeLacks {
+    /// The ones the plan takes (its partitions).
+    pub planned: Vec<LackedFile>,
+    /// Every listed file Bronze lacks, the planned ones included.
+    pub lacking: Vec<LackedFile>,
+}
+
+/// What Bronze lacks of one source's listed files (root ADR-0514 §3).
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
+pub struct Unfetched {
+    /// How many listed files Bronze lacks.
+    pub files: u64,
+    /// Their listed bytes.
+    pub bytes: u64,
+    /// The oldest provider update among them; `None` when one has no date, which counts as the oldest (an unknown
+    /// age is never taken for a new one, root ADR-0514 §3).
+    pub oldest_listed: Option<NaiveDate>,
+}
+
+/// Per source, what Bronze lacks of `lacking` (only the sources that lack something).
+#[must_use]
+pub fn unfetched_by_source<'a>(
+    lacking: impl IntoIterator<Item = &'a LackedFile>,
+) -> BTreeMap<String, Unfetched> {
+    let mut sources: BTreeMap<String, Unfetched> = BTreeMap::new();
+    for file in lacking {
+        let source = sources
+            .entry(file.source_slug.clone())
+            .or_insert_with(|| Unfetched {
+                files: 0,
+                bytes: 0,
+                oldest_listed: file.listed,
+            });
+        source.files += 1;
+        source.bytes = source.bytes.saturating_add(file.size_bytes);
+        // `None` orders first, so an undated file is the oldest.
+        source.oldest_listed = source.oldest_listed.min(file.listed);
+    }
+    sources
 }
 
 /// The release key of a listed file (the module's note).
@@ -43,8 +103,9 @@ pub fn release_key(file: &VWorldDatasetFileInventoryItem) -> String {
     format!("{}-{}-{update}", file.download_ds_id, file.file_no)
 }
 
-/// The listed files at `inventory` Bronze does not hold, newest provider update first up to `max_new_bytes` listed
-/// bytes (root ADR-0606: the rest wait for the next plan), the RAON selection archives left out (root ADR-0170).
+/// The listed files at `inventory` Bronze does not hold: the plan's, newest provider update first up to
+/// `max_new_bytes` listed bytes (root ADR-0606: the rest wait for the next plan), and all of them; the RAON selection
+/// archives left out (root ADR-0170).
 ///
 /// # Errors
 /// The inventory cannot be read, the ledger cannot be read, or two listed files share a release key.
@@ -52,7 +113,7 @@ pub async fn files_bronze_lacks(
     inventory: &Path,
     max_new_bytes: u64,
     database_url: &str,
-) -> anyhow::Result<Vec<LackedFile>> {
+) -> anyhow::Result<BronzeLacks> {
     let inventory = read_file_inventory(&inventory.to_path_buf())?;
     let selected = select_inventory_files(&inventory.jobs, None, None, true)?;
     let mut releases = BTreeSet::new();
@@ -78,15 +139,27 @@ pub async fn files_bronze_lacks(
     .context("failed to check which V-World dataset files Bronze holds");
     pool.close().await;
     let (_, pending) = held?;
+    let lacking = pending
+        .iter()
+        .map(|(_, selected)| LackedFile::of(selected))
+        .collect();
     let (taken, _) = deferred_files::within_new_bytes_cap(pending, max_new_bytes);
-    Ok(taken
-        .into_iter()
-        .map(|(_, selected)| LackedFile {
-            release: release_key(&selected.file),
-            source_slug: selected.job.source_slug.clone(),
-            size_bytes: selected.file.size_kib.saturating_mul(1024),
-        })
-        .collect())
+    Ok(BronzeLacks {
+        planned: taken
+            .iter()
+            .map(|(_, selected)| LackedFile::of(selected))
+            .collect(),
+        lacking,
+    })
+}
+
+/// The RAON selection archives Bronze lacks: the evidence the download path writes, and those archives.
+#[derive(Clone, Debug)]
+pub struct ArchiveLacks {
+    /// The evidence (the module's [`selection_archives_bronze_lacks`]).
+    pub evidence: JsonValue,
+    /// The archives it reports deferred: Bronze lacks them.
+    pub lacking: Vec<LackedFile>,
 }
 
 /// The RAON selection archives at `inventory` Bronze does not hold (root ADR-0170), as the evidence of the host's sweep
@@ -99,9 +172,10 @@ pub async fn files_bronze_lacks(
 pub async fn selection_archives_bronze_lacks(
     inventory: &Path,
     database_url: &str,
-) -> anyhow::Result<JsonValue> {
+) -> anyhow::Result<ArchiveLacks> {
     let listed = read_file_inventory(&inventory.to_path_buf())?;
     let archives = deferred_files::excluded_selection_archives(&listed.jobs, None, true);
+    let lacked = archives.iter().map(LackedFile::of).collect::<Vec<_>>();
     let pool = ledger_pool::connect(database_url)
         .await
         .context("failed to connect to the database for the RAON lane's plan")?;
@@ -110,11 +184,22 @@ pub async fn selection_archives_bronze_lacks(
     let reports =
         deferred_files::held_or_deferred_selection_archive_reports(archives, &repo, &uow).await;
     pool.close().await;
-    Ok(serde_json::json!({
-        "file_inventory_path": inventory,
-        "files": [],
-        "selection_archives": reports.context("failed to check which RAON archives Bronze holds")?,
-    }))
+    let reports = reports.context("failed to check which RAON archives Bronze holds")?;
+    // One report per archive, in the archives' order (`held_or_deferred_selection_archive_reports`).
+    let lacking = lacked
+        .into_iter()
+        .zip(&reports)
+        .filter(|(_, report)| report.status == deferred_files::DEFERRED_SELECTION_ARCHIVE_STATUS)
+        .map(|(file, _)| file)
+        .collect();
+    Ok(ArchiveLacks {
+        evidence: serde_json::json!({
+            "file_inventory_path": inventory,
+            "files": [],
+            "selection_archives": reports,
+        }),
+        lacking,
+    })
 }
 
 /// The inventory cut to the files of `releases`, each job keeping only those (a job left with none is dropped),

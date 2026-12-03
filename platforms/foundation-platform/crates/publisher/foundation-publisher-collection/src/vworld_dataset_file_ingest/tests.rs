@@ -894,6 +894,34 @@ async fn held_files_are_told_apart_from_files_bronze_lacks() -> TestResult {
     Ok(())
 }
 
+/// What Bronze lacks is counted per source before any limit, its oldest provider date the oldest, and one undated
+/// file makes the date unknown, which counts as the oldest (root ADR-0514 §3; the host measure the AWS check keeps,
+/// incident 2026-10-09..11-11: 49 listed archives never reached Bronze and nothing rang).
+#[test]
+fn what_bronze_lacks_is_counted_per_source_with_its_oldest_date() {
+    let lacked = |source: &str, size_bytes: u64, listed: Option<NaiveDate>| super::LackedFile {
+        release: "30017-9999-undated".to_owned(),
+        source_slug: source.to_owned(),
+        size_bytes,
+        listed,
+    };
+    let lacking = [
+        lacked("vworldkr__aaa", 10, NaiveDate::from_ymd_opt(2099, 5, 13)),
+        lacked("vworldkr__aaa", 20, NaiveDate::from_ymd_opt(2099, 3, 1)),
+        lacked("vworldkr__bbb", 5, NaiveDate::from_ymd_opt(2099, 1, 2)),
+        lacked("vworldkr__bbb", 7, None),
+    ];
+    let unfetched = super::unfetched_by_source(&lacking);
+    assert_eq!(
+        serde_json::to_value(&unfetched).ok(),
+        Some(json!({
+            "vworldkr__aaa": {"files": 2, "bytes": 30, "oldest_listed": "2099-03-01"},
+            "vworldkr__bbb": {"files": 2, "bytes": 12, "oldest_listed": null},
+        }))
+    );
+    assert!(super::unfetched_by_source(&Vec::<super::LackedFile>::new()).is_empty());
+}
+
 #[test]
 fn the_bronze_key_form_is_one_of_two_words() -> TestResult {
     assert_eq!(parse_bronze_key_form(None)?, BronzeKeyForm::ProviderFileId);

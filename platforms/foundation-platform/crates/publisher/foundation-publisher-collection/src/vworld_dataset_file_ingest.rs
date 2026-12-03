@@ -1492,7 +1492,10 @@ mod body_retry;
 mod deferred_files;
 mod sweep_plan;
 pub use sweep_plan::selection_archives_bronze_lacks;
-pub use sweep_plan::{files_bronze_lacks, inventory_of_releases, release_key, LackedFile};
+pub use sweep_plan::{
+    files_bronze_lacks, inventory_of_releases, release_key, unfetched_by_source, ArchiveLacks,
+    BronzeLacks, LackedFile, Unfetched,
+};
 #[cfg(test)]
 mod deferred_files_tests;
 #[cfg(test)]

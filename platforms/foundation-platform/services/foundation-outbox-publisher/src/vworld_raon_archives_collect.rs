@@ -9,9 +9,10 @@
 //!   path's held check), newest provider update first, the catalog's `selection_archive_max_files_per_run` of them
 //!   (`..._MAX_TASK_FILES` for one run, which the step sets from an attended run's tag, or to 0 while the contract
 //!   keeps the task to attended runs; 0 plans none), refused whole past its `selection_archive_new_bytes_budget`
-//!   scaled to the run's count (`provider_acquisition_plan`); and per source how many archives it lists,
-//!   over how many editions, and how many Bronze lacks (a source listed in one edition is one the provider keeps only
-//!   at its latest).
+//!   scaled to the run's count (`provider_acquisition_plan`); per source how many archives it lists, over how many
+//!   editions, and how many Bronze lacks (a source listed in one edition is one the provider keeps only at its
+//!   latest); and every archive Bronze lacks, which the plan reads whatever the count, a count of 0 too (root ADR-0514
+//!   §3: 2026-10-09..11-11 the archives were off and nothing counted what Bronze lacked).
 //! - `collect-vworld-raon-archives` ([`run`]), in the task: the sweep's files run of the partitions it names, whose
 //!   collection is [`ingest_archives`]: the worker's batch (`..._BATCH_ENTRYPOINT`) starts the display and the agent,
 //!   and each file it receives lands content-addressed through this binary's `import-provider-acquisition-landing`.
@@ -27,7 +28,9 @@ use foundation_publisher_collection::provider_acquisition_plan::{
     compile_provider_acquisition_plan_report, read_blocked_file_rows,
     ProviderAcquisitionPlanLimits, ProviderAcquisitionPlanReport,
 };
-use foundation_publisher_collection::vworld_dataset_file_ingest::selection_archives_bronze_lacks;
+use foundation_publisher_collection::vworld_dataset_file_ingest::{
+    selection_archives_bronze_lacks, LackedFile,
+};
 use foundation_publisher_core::pipes;
 use serde_json::{json, Map, Value};
 use sqlx::PgPool;
@@ -126,8 +129,19 @@ fn limits(
     }))
 }
 
-/// The plan's RAON archives (the module's note): their releases, and per source the archives it lists; `None` when
-/// the plan takes none.
+/// The plan's RAON archives (the module's note).
+#[derive(Debug)]
+pub(crate) struct ArchivePlan {
+    /// The releases the plan gives the task; none when its count is 0.
+    pub(crate) releases: Vec<String>,
+    /// Per source, the archives it lists, over how many editions, and how many Bronze lacks.
+    pub(crate) by_source: Value,
+    /// Every archive Bronze lacks, whatever the count.
+    pub(crate) lacking: Vec<LackedFile>,
+}
+
+/// The plan's RAON archives (the module's note): the releases it gives the task, per source the archives it lists,
+/// and every archive Bronze lacks.
 ///
 /// # Errors
 /// The catalog's limits are missing, the listing or the ledger cannot be read, or the archives are past the budget.
@@ -135,20 +149,25 @@ pub(crate) async fn plan_archives(
     sweep: &Sweep,
     inventory: &Path,
     database_url: &str,
-) -> anyhow::Result<Option<(Vec<String>, Value)>> {
+) -> anyhow::Result<ArchivePlan> {
     let block = &sweep.catalog["daily_collections"][&sweep.collection];
     let attended = optional_env_value(&format!("{PREFIX}_MAX_TASK_FILES"))?;
-    let Some(limits) = limits(block, attended.as_deref())? else {
-        return Ok(None);
-    };
+    let limits = limits(block, attended.as_deref())?;
     let lacked = selection_archives_bronze_lacks(inventory, database_url).await?;
+    let listed = read_json(inventory)?;
+    let editions = archive_editions(&listed, &lacked.evidence);
+    let Some(limits) = limits else {
+        return Ok(ArchivePlan {
+            releases: Vec::new(),
+            by_source: editions,
+            lacking: lacked.lacking,
+        });
+    };
     let evidence = sweep.steps.path("raon-evidence.json");
-    std::fs::write(&evidence, serde_json::to_vec(&lacked)?)
+    std::fs::write(&evidence, serde_json::to_vec(&lacked.evidence)?)
         .with_context(|| format!("failed to write {}", evidence.display()))?;
     let report =
         compile_provider_acquisition_plan_report(&read_blocked_file_rows(&evidence)?, limits)?;
-    let listed = read_json(inventory)?;
-    let editions = archive_editions(&listed, &lacked);
     println!(
         "{SUMMARY} {}",
         json!({"status": report.status, "candidates": report.candidate_count, "planned": report.job_count,
@@ -178,7 +197,11 @@ pub(crate) async fn plan_archives(
                 })
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
-    Ok(Some((planned, editions)))
+    Ok(ArchivePlan {
+        releases: planned,
+        by_source: editions,
+        lacking: lacked.lacking,
+    })
 }
 
 /// The download path's evidence of a run that held some archives (`lacked`'s reports other than deferred), planned the
@@ -274,7 +297,9 @@ pub(crate) async fn ingest_archives(
     );
     std::fs::write(&selected, serde_json::to_vec(cut)?)
         .with_context(|| format!("failed to write {}", selected.display()))?;
-    let lacked = selection_archives_bronze_lacks(&selected, database_url).await?;
+    let lacked = selection_archives_bronze_lacks(&selected, database_url)
+        .await?
+        .evidence;
     std::fs::write(&evidence_path, serde_json::to_vec(&lacked)?)
         .with_context(|| format!("failed to write {}", evidence_path.display()))?;
     // The run's partitions are what the plan limited: this run takes every one Bronze lacks.
