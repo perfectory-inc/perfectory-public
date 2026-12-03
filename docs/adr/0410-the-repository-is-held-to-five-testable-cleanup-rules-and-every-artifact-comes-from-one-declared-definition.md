@@ -182,7 +182,7 @@
   `collect_lane.unblank` 가 실행 전에 거부한다. 가드: Semgrep `settings-are-never-blank`(유닛·드롭인·예시),
   `settings-go-through-clap`(전환을 마친 디렉터리마다 한 줄, 예외 목록 없음).
 - **호스트 비밀 파일**은 읽을 수 없으므로 배포 3a 단계가 새 릴리스의 `check-settings` 를 `/etc/foundation-platform/*.env` 와
-  릴리스 설정 파일마다 systemd 가 유닛에 주는 그대로 돌린다. 선언된 설정 중 값이 있는 것이 거부되면 전환 전에 배포가 멈추고
+  릴리스 설정 파일마다 systemd 가 유닛에 주는 그대로, 일회용 사용자(DynamicUser)·네트워크 없음으로 돌린다. 선언된 설정 중 값이 있는 것이 거부되면 전환 전에 배포가 멈추고
   돌던 릴리스가 남는다. 이름과 이유만 내고 값은 내지 않는다.
 - **단계**: 이번 묶음은 공용 부품과 라이브러리 두 크레이트(`foundation-outbox`, `lakehouse-infrastructure`)다. 아직 전환하지 않은
   호출자는 같은 선언을 `settings::from_env` 로 읽는다. 명령은 크레이트 묶음마다 제 설정을 flatten 하고, 그 디렉터리가 가드에 한

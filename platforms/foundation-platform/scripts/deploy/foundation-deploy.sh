@@ -422,12 +422,13 @@ rm -f "${floor}"
 log "3a. settings of ${sha}: every value the host's environment files hold is one it accepts (root ADR-0410 R1)"
 # The new release refuses a blank or unusable setting at a command's start (W126f); asked here of each file the
 # units load, as systemd gives it to them, so such a value fails the deploy before the switch and the running
-# release stays. The check names a setting and its reason, never its value.
+# release stays. The check names a setting and its reason, never its value. It runs as a one-off user of its own
+# with no network: the files' secrets reach no account that runs anything else, and the check can send them nowhere.
 if passed 3a; then echo "passed in an earlier attempt"; else
   for file in /etc/foundation-platform/*.env "${release_root}/config/${sha}"/*.env; do
     [[ -f "${file}" ]] || continue
-    systemd-run --quiet --wait --pipe --collect --uid="${deployer}" -p EnvironmentFile="${file}" \
-      "${release_root}/artifacts/${sha}/foundation-outbox-publisher" check-settings \
+    systemd-run --quiet --wait --pipe --collect -p DynamicUser=yes -p PrivateNetwork=yes -p NoNewPrivileges=yes \
+      -p EnvironmentFile="${file}" "${release_root}/artifacts/${sha}/foundation-outbox-publisher" check-settings \
       || { echo "foundation-deploy: ${file} holds a setting ${sha} refuses" >&2; exit 1; }
   done
   mark 3a
