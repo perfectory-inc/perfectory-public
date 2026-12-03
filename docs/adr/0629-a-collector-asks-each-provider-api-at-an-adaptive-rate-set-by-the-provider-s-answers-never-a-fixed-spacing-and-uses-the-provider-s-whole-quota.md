@@ -166,3 +166,22 @@ data.go.kr 게이트웨이의 오류표(같은 쪽): 22 하루 호출량 초과,
 
 같은 잘못으로 Onbid 의 상세류 API(`limit 10, remaining 0`, 2026-12-02 측정)도 몇 번 만에 그날을 멈췄을 수 있다. 시험:
 `gateway_throttle` 의 429 세 경우, RTMS `a_month_starts_unless_the_provider_gave_the_day_s_quota_answer`.
+
+**2026-12-03 덧붙임(W101f, 코디네이터 결정): 시도를 다 써도 남는 429 는 그 API 만 할당량 초기화까지 세워 둔다.** 2026-12-03 02:04Z
+RTMS run f3b55462 가 첫 API(`getRTMSDataSvcInduTrade`)에서 HTTP 429 `TooManyRequests` 를 세 번 받고 run 전체가 실패했다. 본문에
+할당량 말이 없어 감속(2)으로 읽혔고, 시도가 끝나자 오류가 run 을 끝냈다. 그래서 일곱 주택 종류는 묻지도 못했다. 전날 run 7dc66e5d 가
+KST 자정(15:00Z)을 넘겨 그 API 에 64,260번을 물었으니 그날 할당량이 다 쓰였을 것이다. data.go.kr 의 할당량은 API 마다 따로다.
+
+1. **페이스 층의 시도를 다 쓰고도 마지막 답이 HTTP 429 면, 본문이 무엇이든 그 API 는 할당량 소진이다**(`call_gateway` 의
+   `GatewayCall.parked`). 호출하는 쪽은 그날 할당량 답처럼 그 API 만 세운다(`quota_refused`). 다음 KST 자정(`quota_reset`)까지다.
+   run 은 다른 API 로 계속한다. 응답을 잃은 것(도달 불가)과 다른 오류는 그대로다.
+2. **run 은 세운 API 와 그 초기화 시각을 구체화 메타데이터에 적는다**(요약의 `parked_until`). run 은 초록으로 끝나고, 완료 검사가
+   WARN 으로 그 API 들을 말한다(`run_warning`, `pipes::outcome_warned`).
+3. **run 이 실패하는 것은 둘뿐이다**: 할당량이 아닌 오류, 또는 계획한 API 가 모두 세워졌고 아무것도 땅에 닿지 않았을 때(`all_parked`).
+   아무것도 하지 못한 run 만 실패로 본다. 백필 날의 끝처럼 여러 달을 담은 뒤 모든 할당량을 쓴 run 은 WARN 이다.
+4. 세 data.go.kr 수집기(RTMS, Onbid, 파일 데이터의 OpenAPI 대조)가 같은 `call_gateway` 를 쓰므로 함께 바뀐다. 파일 데이터의 대조는
+   그날 건너뛴다(이미 할당량 답에서 그랬다).
+
+시험: `a_bare_429_that_outlasts_the_attempts_parks_only_that_api`(본문 없는 429),
+`a_parked_api_waits_for_the_next_kst_midnight_and_only_a_run_of_parked_apis_alone_fails`, RTMS
+`a_429_that_outlasts_the_attempts_parks_its_kind_and_the_next_kind_is_asked`.

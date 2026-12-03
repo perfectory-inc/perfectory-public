@@ -25,6 +25,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     io::Write as _,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU16, Ordering},
     time::Duration,
 };
 
@@ -34,9 +35,9 @@ use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::ledger_pool;
 use outbound_http_infrastructure::{
-    classify_response, execute_paced, quota_fields, slow_down_of_transport, unreachable_warning,
-    AttemptError, OutboundHttpError, ProviderRate, RateEvidence, ResilienceAudit, ResilienceCtx,
-    RetryDecision, SlowDown, DATA_GO_KR,
+    classify_response, execute_paced, quota_fields, slow_down_of_transport, AttemptError,
+    OutboundHttpError, ProviderRate, RateEvidence, ResilienceAudit, ResilienceCtx, RetryDecision,
+    SlowDown, DATA_GO_KR,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
@@ -191,8 +192,8 @@ pub(crate) struct PendingResult {
 pub(crate) struct Budget {
     pub(crate) kst_date: Option<NaiveDate>,
     pub(crate) calls: BTreeMap<String, u32>,
-    /// APIs whose provider quota is spent for this day: the gateway's quota answer, or an answer
-    /// whose X-RateLimit-Remaining was 0 (root ADR-0629).
+    /// APIs parked for this day, their provider quota spent: the gateway's quota answer, or an HTTP
+    /// 429 that outlasted the attempts (root ADR-0629, addendum 2026-12-03).
     pub(crate) quota_refused: BTreeSet<String>,
     /// 물건상세 media downloads attempted on this KST day (ADR-0296 §2), bounded by the contract's
     /// `media.daily_download_limit`.
@@ -687,6 +688,12 @@ pub(crate) struct GatewayCall {
     /// The API's answers were lost too many times in a row: the run stops asking it
     /// ([`ProviderRate::unreachable`]); a later run asks it again.
     pub(crate) unreachable: bool,
+    /// The API still answered HTTP 429 when the pace layer's attempts were spent, whatever its body
+    /// said: its quota is taken as spent until the provider's reset ([`quota_reset`]), and the caller
+    /// parks only that API, as for the day's quota answer (root ADR-0629, addendum 2026-12-03:
+    /// 2026-12-03 RTMS run f3b55462 failed whole on `getRTMSDataSvcInduTrade` answering a bare
+    /// `TooManyRequests` before it reached the other kinds' APIs).
+    pub(crate) parked: bool,
 }
 
 /// One data.go.kr call at its API's adaptive rate, the one way every data.go.kr collector asks
@@ -701,6 +708,9 @@ pub(crate) async fn call_gateway(
     query: &[(&str, String)],
 ) -> GatewayCall {
     let sent_before = rate.requests();
+    // The last answer's HTTP status, so a 429 that outlasted the attempts parks the API (below).
+    let last_status = AtomicU16::new(0);
+    let last = &last_status;
     let audit = ResilienceAudit::new("data.go.kr");
     let ctx = ResilienceCtx {
         breaker: None,
@@ -708,6 +718,7 @@ pub(crate) async fn call_gateway(
         audit: &audit,
     };
     let answer = execute_paced(&ctx, rate, || async move {
+        last.store(0, Ordering::Relaxed);
         let response = http
             .get(url)
             .query(query)
@@ -721,6 +732,7 @@ pub(crate) async fn call_gateway(
             .text()
             .await
             .map_err(|error| transport_failure(label, error))?;
+        last.store(status.as_u16(), Ordering::Relaxed);
         if let Some(slow_down) = gateway_throttle(status.as_u16(), &body) {
             let retry_after = match classify_response(status, &headers) {
                 RetryDecision::Retryable { retry_after } => retry_after,
@@ -736,10 +748,12 @@ pub(crate) async fn call_gateway(
     })
     .await
     .map_err(|error| anyhow::anyhow!("{label} failed: {error}"));
+    let unreachable = rate.unreachable();
     GatewayCall {
         attempts: u32::try_from(rate.requests() - sent_before).unwrap_or(u32::MAX),
+        parked: answer.is_err() && !unreachable && last_status.load(Ordering::Relaxed) == 429,
         answer,
-        unreachable: rate.unreachable(),
+        unreachable,
     }
 }
 
@@ -795,6 +809,10 @@ impl<'a> Fetcher<'a> {
         *state.budget.calls.entry(api.name().to_owned()).or_insert(0) += call.attempts;
         if call.unreachable {
             return Ok(Sent::OverBudget);
+        }
+        if call.parked {
+            state.budget.quota_refused.insert(api.name().to_owned());
+            return Ok(Sent::Answer(Answer::QuotaRefused));
         }
         let (status, body) = call.answer?;
         let line = json!({
@@ -1353,6 +1371,7 @@ pub async fn run() -> anyhow::Result<()> {
         "calls": state.budget.calls,
         "phases": phases,
         "rates": rates,
+        "parked_until": parked_until(&state.budget.quota_refused, now),
         "media": media_report,
         "announcement_media": announcement_media_report,
         "objects": objects,
@@ -1395,14 +1414,24 @@ pub async fn run() -> anyhow::Result<()> {
         );
     }
     print_evidence(&phases, &rates);
+    let parked = &state.budget.quota_refused;
+    let written = objects.iter().any(|object| object.written);
+    ensure!(
+        !all_parked(
+            rates
+                .iter()
+                .map(|api| api.api.as_str())
+                .chain(parked.iter().map(String::as_str)),
+            parked,
+            written,
+        ),
+        "every Onbid API of this run is parked until {} (quota spent); nothing landed (root ADR-0629)",
+        quota_reset(now).to_rfc3339()
+    );
     foundation_publisher_core::pipes::outcome_warned(
-        if objects.iter().any(|object| object.written) {
-            "changed"
-        } else {
-            "unchanged"
-        },
-        Some(&json!({"phases": phases, "rates": rates})),
-        unreachable_warning(&rates).as_deref(),
+        if written { "changed" } else { "unchanged" },
+        Some(&json!({"phases": phases, "rates": rates, "parked_until": parked_until(parked, now)})),
+        run_warning(parked, now, &rates).as_deref(),
     );
     Ok(())
 }
@@ -1413,6 +1442,8 @@ pub(crate) use media_contract::{Media, MediaFields, OriginalRule};
 mod bronze;
 pub(crate) use bronze::persist;
 mod closed;
+mod parked;
+pub(crate) use parked::{all_parked, parked_until, quota_reset, run_warning};
 mod follow_ups;
 #[cfg(test)]
 pub(crate) use coverage::{kst14, kst14_of, MEDIA_FIELDS};

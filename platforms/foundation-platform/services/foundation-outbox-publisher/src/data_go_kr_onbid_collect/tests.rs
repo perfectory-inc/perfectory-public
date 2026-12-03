@@ -974,6 +974,101 @@ async fn remaining_zero_in_the_rate_limit_fields_does_not_stop_the_api_for_the_d
 }
 
 #[tokio::test]
+async fn a_bare_429_that_outlasts_the_attempts_parks_only_that_api() -> anyhow::Result<()> {
+    // 2026-12-03 RTMS run f3b55462: an API answered HTTP 429 through every attempt with no quota words
+    // and the whole run failed. Whatever the body says, such a 429 parks that API until its quota's
+    // reset; the run asks its other APIs (root ADR-0629, addendum 2026-12-03).
+    let contract = source_contract()?;
+    let now = at("2099-01-01T00:00:00Z");
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(contract.item_detail.path.clone()))
+        .respond_with(ResponseTemplate::new(429))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(rows(&[item("A-1", 1)])))
+        .with_priority(10)
+        .mount(&server)
+        .await;
+    let mut state = State::default();
+    state.roll_budget(now);
+    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
+    let params = [
+        ("cltrMngNo", "A-1".to_owned()),
+        ("pbctCdtnNo", "1".to_owned()),
+    ];
+    let parked = fetcher
+        .send(&mut state, Api::ItemDetail, &params, now)
+        .await?;
+    assert!(matches!(parked, super::Sent::Answer(Answer::QuotaRefused)));
+    assert!(state.budget.quota_refused.contains("item_detail"));
+    assert_eq!(
+        state.budget.calls.get("item_detail").copied(),
+        Some(3),
+        "the pace layer's attempts, each counted"
+    );
+    assert!(
+        !fetcher.lines.contains_key(&Api::ItemDetail),
+        "a refusal is no Bronze line"
+    );
+    // Parked for the rest of the KST day: asked no more.
+    assert!(matches!(
+        fetcher
+            .send(&mut state, Api::ItemDetail, &params, now)
+            .await?,
+        super::Sent::OverBudget
+    ));
+    assert_eq!(state.budget.calls.get("item_detail").copied(), Some(3));
+    // The run's other APIs are still asked.
+    let other = fetcher.send(&mut state, Api::ItemList, &[], now).await?;
+    assert!(matches!(other, super::Sent::Answer(Answer::Rows { .. })));
+    assert_eq!(state.budget.quota_refused.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_parked_api_waits_for_the_next_kst_midnight_and_only_a_run_of_parked_apis_alone_fails() {
+    let parked = std::collections::BTreeSet::from(["item_detail".to_owned()]);
+    // 02:04Z is 11:04 KST: the quotas reset at the next KST midnight, 15:00Z.
+    let now = at("2026-12-03T02:04:00Z");
+    assert_eq!(super::quota_reset(now), at("2026-12-03T15:00:00Z"));
+    assert_eq!(
+        super::quota_reset(at("2026-12-03T15:00:00Z")),
+        at("2026-12-04T15:00:00Z")
+    );
+    assert_eq!(
+        super::parked_until(&parked, now),
+        std::collections::BTreeMap::from([(
+            "item_detail".to_owned(),
+            "2026-12-03T15:00:00+00:00".to_owned()
+        )])
+    );
+    assert_eq!(
+        super::run_warning(&parked, now, &[]).as_deref(),
+        Some("provider quota spent, parked until 2026-12-03T15:00:00+00:00: item_detail")
+    );
+    assert_eq!(
+        super::run_warning(&std::collections::BTreeSet::new(), now, &[]),
+        None
+    );
+    assert!(super::all_parked(["item_detail"], &parked, false));
+    assert!(
+        !super::all_parked(["item_detail"], &parked, true),
+        "it landed something"
+    );
+    assert!(!super::all_parked(
+        ["item_detail", "item_list"],
+        &parked,
+        false
+    ));
+    assert!(
+        !super::all_parked(std::iter::empty::<&str>(), &parked, false),
+        "nothing planned"
+    );
+}
+
+#[tokio::test]
 async fn the_gateway_quota_answer_waits_for_tomorrow_and_a_refusal_fails_the_run(
 ) -> anyhow::Result<()> {
     let contract = source_contract()?;

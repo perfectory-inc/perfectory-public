@@ -611,6 +611,11 @@ pub(crate) async fn openapi_check(
         )
         .await;
         *requests += usize::try_from(call.attempts).unwrap_or(usize::MAX);
+        // A 429 that outlasted the attempts is the day's quota, as its quota answer (root ADR-0629,
+        // addendum 2026-12-03): this cross-check is skipped, the files are not.
+        if call.parked {
+            return Ok(Answer::QuotaRefused);
+        }
         let (status, body) = call.answer?;
         read_answer(&contract.openapi.result_codes, status, &body)
     };
