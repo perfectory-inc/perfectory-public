@@ -1,7 +1,7 @@
 //! Manifest-sharded `VWorld` cadastral Bronze-to-Silver handoff export command.
 
 use std::{
-    env, fs,
+    fs,
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
 };
@@ -13,6 +13,7 @@ use foundation_outbox::{
     object_storage::{ObjectWriteMode, PutObjectRequest},
     FileObjectStorage, ObjectStorageService, R2ObjectStorage,
 };
+use foundation_shared_kernel::settings::{self, non_blank};
 use lakehouse_application::{
     build_vworld_cadastral_silver_parcel_boundary_handoff,
     normalize_vworld_cadastral_silver_parcel_boundary_rows,
@@ -93,14 +94,46 @@ struct RawManifestEntry {
     object_key: String,
 }
 
+/// The settings of a V-World cadastral Silver handoff shard export (root ADR-0410 R1).
+#[derive(clap::Args, Clone, Debug)]
+pub struct ShardExportSettings {
+    #[arg(long = "vworld-cadastral-silver-handoff-manifest-start-index", env = "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_MANIFEST_START_INDEX", value_parser = non_blank)]
+    manifest_start_index: String,
+    #[arg(long = "vworld-cadastral-silver-handoff-manifest-end-index", env = "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_MANIFEST_END_INDEX", value_parser = non_blank)]
+    manifest_end_index: String,
+    #[arg(long = "vworld-cadastral-silver-handoff-bronze-manifest-path", env = "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_BRONZE_MANIFEST_PATH", value_parser = non_blank)]
+    bronze_manifest_path: String,
+    #[arg(long = "vworld-cadastral-silver-handoff-summary-path", env = "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_SUMMARY_PATH", value_parser = non_blank)]
+    summary_path: Option<String>,
+    #[arg(long = "vworld-cadastral-silver-handoff-source-record-id", env = "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_SOURCE_RECORD_ID", value_parser = non_blank)]
+    source_record_id: String,
+    #[arg(long = "vworld-cadastral-silver-handoff-source-snapshot-id", env = "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_SOURCE_SNAPSHOT_ID", value_parser = non_blank)]
+    source_snapshot_id: String,
+    #[arg(long = "vworld-cadastral-silver-handoff-valid-from-utc", env = "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_VALID_FROM_UTC", value_parser = non_blank)]
+    valid_from_utc: String,
+    #[arg(long = "vworld-cadastral-silver-handoff-storage-driver", env = "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_STORAGE_DRIVER", value_parser = non_blank, default_value = "r2")]
+    storage_driver: String,
+    #[arg(long = "vworld-cadastral-silver-handoff-bronze-root", env = "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_BRONZE_ROOT", value_parser = non_blank)]
+    bronze_root: Option<String>,
+    #[arg(long = "vworld-cadastral-silver-handoff-output-storage-driver", env = "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_OUTPUT_STORAGE_DRIVER", value_parser = non_blank, default_value = "local")]
+    output_storage_driver: String,
+    #[arg(long = "vworld-cadastral-silver-handoff-output-path", env = "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_OUTPUT_PATH", value_parser = non_blank)]
+    output_path: Option<String>,
+    #[arg(long = "vworld-cadastral-silver-handoff-output-object-key", env = "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_OUTPUT_OBJECT_KEY", value_parser = non_blank)]
+    output_object_key: Option<String>,
+}
+
 impl ShardExportConfig {
     fn from_env() -> anyhow::Result<Self> {
-        let storage = BronzeReadStorageConfig::from_env()?;
-        let filtered_manifest_start_index = parse_positive_u64_env(
+        let given: ShardExportSettings = settings::load()?;
+        let storage = BronzeReadStorageConfig::from_settings(&given)?;
+        let filtered_manifest_start_index = parse_positive_u64(
             "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_MANIFEST_START_INDEX",
+            &given.manifest_start_index,
         )?;
-        let filtered_manifest_end_index = parse_positive_u64_env(
+        let filtered_manifest_end_index = parse_positive_u64(
             "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_MANIFEST_END_INDEX",
+            &given.manifest_end_index,
         )?;
         if filtered_manifest_end_index < filtered_manifest_start_index {
             bail!(
@@ -109,23 +142,16 @@ impl ShardExportConfig {
         }
 
         Ok(Self {
-            manifest_path: required_path_env(
-                "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_BRONZE_MANIFEST_PATH",
-            )?,
+            manifest_path: PathBuf::from(&given.bronze_manifest_path),
             storage,
-            output: SilverHandoffOutputConfig::from_env()?,
-            summary_path: optional_path_env(
-                "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_SUMMARY_PATH",
-            )?,
-            source_record_id: required_env(
-                "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_SOURCE_RECORD_ID",
-            )?,
-            source_snapshot_id: required_env(
-                "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_SOURCE_SNAPSHOT_ID",
-            )?,
-            valid_from_utc: parse_utc_env(
+            output: SilverHandoffOutputConfig::from_settings(&given)?,
+            summary_path: given.summary_path.as_ref().map(PathBuf::from),
+            valid_from_utc: parse_utc(
                 "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_VALID_FROM_UTC",
+                &given.valid_from_utc,
             )?,
+            source_record_id: given.source_record_id,
+            source_snapshot_id: given.source_snapshot_id,
             filtered_manifest_start_index,
             filtered_manifest_end_index,
         })
@@ -133,21 +159,14 @@ impl ShardExportConfig {
 }
 
 impl BronzeReadStorageConfig {
-    fn from_env() -> anyhow::Result<Self> {
-        let driver =
-            optional_env("FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_STORAGE_DRIVER")?
-                .unwrap_or_else(|| "r2".to_owned())
-                .to_ascii_lowercase();
-        match driver.as_str() {
+    fn from_settings(given: &ShardExportSettings) -> anyhow::Result<Self> {
+        match given.storage_driver.to_ascii_lowercase().as_str() {
             "local" => Ok(Self::Local {
-                root: required_path_env(
-                    "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_BRONZE_ROOT",
-                )?,
+                root: PathBuf::from(given.bronze_root.as_deref().context(
+                    "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_BRONZE_ROOT is required",
+                )?),
             }),
             "r2" => Ok(Self::R2),
-            "" => bail!(
-                "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_STORAGE_DRIVER must not be empty"
-            ),
             other => bail!(
                 "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_STORAGE_DRIVER must be 'local' or 'r2', got '{other}'"
             ),
@@ -163,28 +182,20 @@ impl BronzeReadStorageConfig {
 }
 
 impl SilverHandoffOutputConfig {
-    fn from_env() -> anyhow::Result<Self> {
-        let driver = optional_env(
-            "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_OUTPUT_STORAGE_DRIVER",
-        )?
-        .unwrap_or_else(|| "local".to_owned())
-        .to_ascii_lowercase();
-        match driver.as_str() {
+    fn from_settings(given: &ShardExportSettings) -> anyhow::Result<Self> {
+        match given.output_storage_driver.to_ascii_lowercase().as_str() {
             "local" => Ok(Self::LocalFile {
-                path: required_path_env(
-                    "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_OUTPUT_PATH",
-                )?,
+                path: PathBuf::from(given.output_path.as_deref().context(
+                    "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_OUTPUT_PATH is required",
+                )?),
             }),
             "r2" => {
-                let key = required_env(
-                    "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_OUTPUT_OBJECT_KEY",
+                let key = given.output_object_key.clone().context(
+                    "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_OUTPUT_OBJECT_KEY is required",
                 )?;
                 validate_provider_object_key(key.as_str())?;
                 Ok(Self::R2Object { key })
             }
-            "" => bail!(
-                "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_OUTPUT_STORAGE_DRIVER must not be empty"
-            ),
             other => bail!(
                 "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_OUTPUT_STORAGE_DRIVER must be 'local' or 'r2', got '{other}'"
             ),
@@ -493,28 +504,7 @@ fn write_file(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     fs::write(path, bytes).with_context(|| format!("failed to write {}", path.display()))
 }
 
-fn required_env(name: &str) -> anyhow::Result<String> {
-    optional_env(name)?.ok_or_else(|| anyhow::anyhow!("{name} is required"))
-}
-
-fn optional_env(name: &str) -> anyhow::Result<Option<String>> {
-    match env::var(name) {
-        Ok(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
-        Ok(_) | Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    }
-}
-
-fn required_path_env(name: &str) -> anyhow::Result<PathBuf> {
-    Ok(PathBuf::from(required_env(name)?))
-}
-
-fn optional_path_env(name: &str) -> anyhow::Result<Option<PathBuf>> {
-    optional_env(name).map(|value| value.map(PathBuf::from))
-}
-
-fn parse_positive_u64_env(name: &str) -> anyhow::Result<u64> {
-    let value = required_env(name)?;
+fn parse_positive_u64(name: &str, value: &str) -> anyhow::Result<u64> {
     let parsed = value
         .parse::<u64>()
         .with_context(|| format!("{name} must be a positive integer"))?;
@@ -524,9 +514,8 @@ fn parse_positive_u64_env(name: &str) -> anyhow::Result<u64> {
     Ok(parsed)
 }
 
-fn parse_utc_env(name: &str) -> anyhow::Result<DateTime<Utc>> {
-    let raw = required_env(name)?;
-    Ok(DateTime::parse_from_rfc3339(raw.trim())
+fn parse_utc(name: &str, raw: &str) -> anyhow::Result<DateTime<Utc>> {
+    Ok(DateTime::parse_from_rfc3339(raw)
         .with_context(|| format!("{name} must be an RFC3339 UTC timestamp"))?
         .with_timezone(&Utc))
 }

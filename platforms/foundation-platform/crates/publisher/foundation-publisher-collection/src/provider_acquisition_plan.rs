@@ -4,14 +4,13 @@ mod tests;
 use anyhow::{bail, Context, Result};
 use collection_application::{plan_vworld_raon_acquisition, ProviderBlockedVWorldFile};
 use collection_domain::ProviderAcquisitionResource;
+use foundation_shared_kernel::settings::{self, non_blank};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
 };
-
-use crate::public_data_control_support::optional_env_value;
 
 /// v2 (root ADR-0170): each job carries what the RAON batch and the importer need — operation,
 /// dataset name, the provider's period and update date, the listed size — so the plan is the
@@ -201,26 +200,38 @@ struct ProviderAcquisitionPlanConfig {
     limits: ProviderAcquisitionPlanLimits,
 }
 
+/// The settings of a provider acquisition plan (root ADR-0410 R1).
+#[derive(clap::Args, Clone, Debug)]
+pub struct ProviderAcquisitionPlanSettings {
+    #[arg(long = "provider-acquisition-blocked-evidence-path", env = "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_BLOCKED_EVIDENCE_PATH", value_parser = non_blank, default_value = DEFAULT_INPUT_PATH)]
+    input_path: String,
+    #[arg(long = "provider-acquisition-plan-output-path", env = "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_PLAN_OUTPUT_PATH", value_parser = non_blank, default_value = DEFAULT_OUTPUT_PATH)]
+    output_path: String,
+    #[arg(long = "provider-acquisition-max-files", env = MAX_FILES_ENV, value_parser = non_blank)]
+    max_files: Option<String>,
+    #[arg(long = "provider-acquisition-new-bytes-budget", env = NEW_BYTES_BUDGET_ENV, value_parser = non_blank)]
+    new_bytes_budget: Option<String>,
+}
+
 impl ProviderAcquisitionPlanConfig {
     fn from_env() -> Result<Self> {
-        let input_path =
-            optional_env_value("FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_BLOCKED_EVIDENCE_PATH")?
-                .map_or_else(|| PathBuf::from(DEFAULT_INPUT_PATH), PathBuf::from);
-        let output_path =
-            optional_env_value("FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_PLAN_OUTPUT_PATH")?
-                .map_or_else(|| PathBuf::from(DEFAULT_OUTPUT_PATH), PathBuf::from);
+        let given: ProviderAcquisitionPlanSettings = settings::load()?;
         let limits = ProviderAcquisitionPlanLimits {
-            max_files: optional_env_value(MAX_FILES_ENV)?
-                .map(|value| parse_max_files(&value))
+            max_files: given
+                .max_files
+                .as_deref()
+                .map(parse_max_files)
                 .transpose()?,
-            new_bytes_budget: optional_env_value(NEW_BYTES_BUDGET_ENV)?
-                .map(|value| parse_new_bytes_budget(&value))
+            new_bytes_budget: given
+                .new_bytes_budget
+                .as_deref()
+                .map(parse_new_bytes_budget)
                 .transpose()?,
         };
 
         Ok(Self {
-            input_path,
-            output_path,
+            input_path: PathBuf::from(given.input_path),
+            output_path: PathBuf::from(given.output_path),
             limits,
         })
     }

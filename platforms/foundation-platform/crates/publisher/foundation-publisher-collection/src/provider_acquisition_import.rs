@@ -20,6 +20,8 @@ use foundation_outbox::{
     object_storage::{ByteStream, ObjectWriteMode, StreamingPutObjectRequest},
     ObjectStorageStreamingService,
 };
+use foundation_publisher_core::ledger_pool::LedgerDatabase;
+use foundation_shared_kernel::settings::{self, non_blank, switch};
 use futures_util::StreamExt as _;
 use outbound_http_infrastructure::{ProviderRate, SlowDown};
 use reqwest::header::{
@@ -35,9 +37,6 @@ use crate::bronze_object_storage::{
     live_write_bronze_streaming_object_storage_from_env, live_write_target_preflight,
 };
 use crate::bulk_streaming_bronze::{BronzeStreamingObjectStorageWriter, HashedLocalFile};
-use crate::public_data_control_support::{
-    optional_bool_env, optional_env_value, required_env_value,
-};
 
 const REPORT_SCHEMA_VERSION: &str = "foundation-platform.provider_acquisition_import_validation.v1";
 const REPLAY_REPORT_SCHEMA_VERSION: &str =
@@ -70,6 +69,97 @@ const RETIRED_LOCAL_ARTIFACT_PATH_ENV: &str =
     "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_LOCAL_ARTIFACT_PATH";
 const DIRECT_TO_BRONZE_ENV: &str = "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_DIRECT_TO_BRONZE";
 const BRONZE_KEY_ENV: &str = "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_BRONZE_KEY";
+
+/// The landing or replay a provider acquisition import reads (root ADR-0410 R1).
+///
+/// Its Bronze commit, the replay's database and its staging directory are [`BronzeCommitSettings`],
+/// [`ReplaySettings`] and [`StagingDirSetting`].
+#[derive(clap::Args, Clone, Debug)]
+pub struct ImportSettings {
+    #[arg(long = "provider-acquisition-import-output-path", env = "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_IMPORT_OUTPUT_PATH", value_parser = non_blank, default_value = DEFAULT_OUTPUT_PATH)]
+    output_path: String,
+    #[arg(long = "provider-acquisition-local-artifact-path", env = RETIRED_LOCAL_ARTIFACT_PATH_ENV, value_parser = non_blank, hide = true)]
+    retired_local_artifact_path: Option<String>,
+    #[arg(long = "provider-acquisition-replay-request-path", env = "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_REPLAY_REQUEST_PATH", value_parser = non_blank)]
+    replay_request_path: Option<String>,
+    #[arg(long = "provider-acquisition-landing-object-key", env = "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_LANDING_OBJECT_KEY", value_parser = non_blank)]
+    landing_object_key: Option<String>,
+    #[arg(long = "provider-acquisition-landing-payload-path", env = "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_LANDING_PAYLOAD_PATH", value_parser = non_blank)]
+    landing_payload_path: Option<String>,
+}
+
+/// The Bronze commit of an import, when `FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_COMMIT_BRONZE` is on.
+#[derive(clap::Args, Clone, Debug)]
+pub struct BronzeCommitSettings {
+    #[arg(long = "provider-acquisition-commit-bronze", env = COMMIT_BRONZE_ENV, value_parser = switch, action = clap::ArgAction::Set, default_value = "false")]
+    commit_bronze: bool,
+    #[arg(long = "provider-acquisition-source-slug", env = SOURCE_SLUG_ENV, value_parser = non_blank)]
+    source_slug: Option<String>,
+    #[arg(long = "provider-acquisition-source-name", env = SOURCE_NAME_ENV, value_parser = non_blank)]
+    source_name: Option<String>,
+    #[arg(long = "provider-acquisition-provider", env = PROVIDER_ENV, value_parser = non_blank)]
+    provider: Option<String>,
+    #[arg(long = "provider-acquisition-dataset-name", env = DATASET_NAME_ENV, value_parser = non_blank)]
+    dataset_name: Option<String>,
+    #[arg(long = "provider-acquisition-base-uri", env = BASE_URI_ENV, value_parser = non_blank)]
+    base_uri: Option<String>,
+    #[arg(long = "provider-acquisition-terms-url", env = TERMS_URL_ENV, value_parser = non_blank)]
+    terms_url: Option<String>,
+    #[arg(long = "provider-acquisition-operation", env = OPERATION_ENV, value_parser = non_blank)]
+    operation: Option<String>,
+    #[arg(long = "provider-acquisition-provider-file-id", env = PROVIDER_FILE_ID_ENV, value_parser = non_blank)]
+    provider_file_id: Option<String>,
+    #[arg(long = "provider-acquisition-provider-file-name", env = PROVIDER_FILE_NAME_ENV, value_parser = non_blank)]
+    provider_file_name: Option<String>,
+    #[arg(long = "provider-acquisition-provider-file-period", env = PROVIDER_FILE_PERIOD_ENV, value_parser = non_blank)]
+    provider_file_period: Option<String>,
+    #[arg(long = "provider-acquisition-provider-snapshot-date", env = PROVIDER_SNAPSHOT_DATE_ENV, value_parser = non_blank)]
+    provider_snapshot_date: Option<String>,
+    #[arg(long = "provider-acquisition-provider-updated-at", env = PROVIDER_UPDATED_AT_ENV, value_parser = non_blank)]
+    provider_updated_at: Option<String>,
+    #[arg(long = "provider-acquisition-bronze-key", env = BRONZE_KEY_ENV, value_parser = non_blank)]
+    bronze_key: Option<String>,
+}
+
+impl BronzeCommitSettings {
+    /// Each given value under its environment name, for [`ProviderAcquisitionBronzeCommitConfig::from_lookup`].
+    fn given(self) -> std::collections::BTreeMap<&'static str, String> {
+        [
+            (SOURCE_SLUG_ENV, self.source_slug),
+            (SOURCE_NAME_ENV, self.source_name),
+            (PROVIDER_ENV, self.provider),
+            (DATASET_NAME_ENV, self.dataset_name),
+            (BASE_URI_ENV, self.base_uri),
+            (TERMS_URL_ENV, self.terms_url),
+            (OPERATION_ENV, self.operation),
+            (PROVIDER_FILE_ID_ENV, self.provider_file_id),
+            (PROVIDER_FILE_NAME_ENV, self.provider_file_name),
+            (PROVIDER_FILE_PERIOD_ENV, self.provider_file_period),
+            (PROVIDER_SNAPSHOT_DATE_ENV, self.provider_snapshot_date),
+            (PROVIDER_UPDATED_AT_ENV, self.provider_updated_at),
+            (BRONZE_KEY_ENV, self.bronze_key),
+        ]
+        .into_iter()
+        .filter_map(|(name, value)| Some((name, value?)))
+        .collect()
+    }
+}
+
+/// How a replay import lands: straight into Bronze, and the ledger it commits to.
+#[derive(clap::Args, Clone, Debug)]
+pub struct ReplaySettings {
+    #[arg(long = "provider-acquisition-direct-to-bronze", env = DIRECT_TO_BRONZE_ENV, value_parser = switch, action = clap::ArgAction::Set, default_value = "false")]
+    direct_to_bronze: bool,
+    #[command(flatten)]
+    database: LedgerDatabase,
+}
+
+/// Where a replay stages the provider's bytes while it hashes them.
+#[derive(clap::Args, Clone, Debug)]
+pub struct StagingDirSetting {
+    #[arg(long = "provider-acquisition-staging-dir", env = "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_STAGING_DIR", value_parser = non_blank, default_value = "target/provider-acquisition-staging")]
+    staging_dir: String,
+}
 
 pub struct LandingPayload {
     pub object_key: String,
@@ -125,8 +215,10 @@ pub struct ProviderAcquisitionBronzeCommitConfig {
 
 impl ProviderAcquisitionBronzeCommitConfig {
     fn from_env() -> Result<Option<Self>> {
-        let enabled = optional_bool_env(COMMIT_BRONZE_ENV)?.unwrap_or(false);
-        Self::from_lookup(enabled, &|name| optional_env_value(name))
+        let given: BronzeCommitSettings = settings::load()?;
+        let enabled = given.commit_bronze;
+        let values = given.given();
+        Self::from_lookup(enabled, &|name| Ok(values.get(name).cloned()))
     }
 
     pub fn from_lookup<F>(enabled: bool, lookup: &F) -> Result<Option<Self>>
@@ -200,27 +292,25 @@ enum ProviderAcquisitionImportConfig {
 
 impl ProviderAcquisitionImportConfig {
     fn from_env() -> Result<Self> {
-        let output_path =
-            optional_env_value("FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_IMPORT_OUTPUT_PATH")?
-                .map_or_else(|| PathBuf::from(DEFAULT_OUTPUT_PATH), PathBuf::from);
-        if optional_env_value(RETIRED_LOCAL_ARTIFACT_PATH_ENV)?.is_some() {
+        let given: ImportSettings = settings::load()?;
+        let output_path = PathBuf::from(given.output_path);
+        if given.retired_local_artifact_path.is_some() {
             return Err(anyhow!(
                 "{RETIRED_LOCAL_ARTIFACT_PATH_ENV} is retired; use FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_REPLAY_REQUEST_PATH"
             ));
         }
-        if let Some(replay_request_path) =
-            optional_env_value("FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_REPLAY_REQUEST_PATH")?
-        {
+        if let Some(replay_request_path) = given.replay_request_path {
             return Ok(Self::ReplayToLanding {
                 replay_request_path: PathBuf::from(replay_request_path),
                 output_path,
             });
         }
 
-        let object_key =
-            required_env_value("FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_LANDING_OBJECT_KEY")?;
-        let payload_path = PathBuf::from(required_env_value(
-            "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_LANDING_PAYLOAD_PATH",
+        let object_key = given
+            .landing_object_key
+            .context("FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_LANDING_OBJECT_KEY is required")?;
+        let payload_path = PathBuf::from(given.landing_payload_path.context(
+            "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_LANDING_PAYLOAD_PATH is required",
         )?);
 
         Ok(Self::PayloadValidation {
@@ -320,12 +410,13 @@ async fn run_replay_to_landing(replay_request_path: PathBuf, output_path: PathBu
         })?;
     live_write_target_preflight()?;
     let bronze_config = ProviderAcquisitionBronzeCommitConfig::from_env()?;
+    let replay: ReplaySettings = settings::load()?;
     let bronze_uow = if bronze_config.is_some() {
-        let database_url = required_env_value("DATABASE_URL").context(
+        let database_url = replay.database.url().context(
             "DATABASE_URL is required when FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_COMMIT_BRONZE=1",
         )?;
         // The RAON lane's import, one step at a time (root ADR-0630 §5: a lane's run holds the connections it uses).
-        let pool = foundation_publisher_core::ledger_pool::connect(&database_url)
+        let pool = foundation_publisher_core::ledger_pool::connect(database_url)
             .await
             .context("failed to connect to DATABASE_URL for provider acquisition Bronze commit")?;
         Some(collection_infrastructure::PgBronzeIngestUnitOfWork::new(
@@ -337,7 +428,7 @@ async fn run_replay_to_landing(replay_request_path: PathBuf, output_path: PathBu
     let storage = live_write_bronze_streaming_object_storage_from_env()
         .await
         .context("failed to create provider acquisition landing object storage")?;
-    if optional_bool_env(DIRECT_TO_BRONZE_ENV)?.unwrap_or(false) {
+    if replay.direct_to_bronze {
         let config = bronze_config.as_ref().context(
             "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_COMMIT_BRONZE=1 is required for direct-to-Bronze replay import",
         )?;
@@ -1284,7 +1375,7 @@ struct ReplayStage {
 
 impl ReplayStage {
     async fn create() -> Result<Self> {
-        let staging_dir = provider_acquisition_staging_dir();
+        let staging_dir = PathBuf::from(settings::load::<StagingDirSetting>()?.staging_dir);
         tokio::fs::create_dir_all(&staging_dir)
             .await
             .with_context(|| {
@@ -1395,16 +1486,6 @@ async fn write_replay_chunk(
         .checked_add(u64::try_from(chunk.len()).context("provider chunk length overflowed u64")?)
         .ok_or_else(|| anyhow!("provider acquisition replay stream length overflowed u64"))?;
     Ok(())
-}
-
-fn provider_acquisition_staging_dir() -> PathBuf {
-    optional_env_value("FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_STAGING_DIR")
-        .ok()
-        .flatten()
-        .map_or_else(
-            || PathBuf::from("target/provider-acquisition-staging"),
-            PathBuf::from,
-        )
 }
 
 fn is_html_payload(content_type: &str, first_chunk: &[u8]) -> bool {

@@ -13,8 +13,9 @@ use collection_domain::{
     SourceCatalogEntry, SourcePayloadFormat,
 };
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
-use foundation_publisher_core::ledger_pool;
+use foundation_publisher_core::ledger_pool::{self, LedgerDatabase};
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
+use foundation_shared_kernel::settings::{self, non_blank};
 use outbound_http_infrastructure::{record_response, ProviderRate};
 use reqwest::header::{ACCEPT, CONTENT_TYPE, COOKIE, REFERER, SET_COOKIE, USER_AGENT};
 use serde_json::{json, Value as JsonValue};
@@ -24,7 +25,6 @@ use crate::bronze_object_storage::{
     live_write_bronze_object_storage_from_env, live_write_target_preflight,
     BronzeObjectStorageWriter,
 };
-use crate::public_data_control_support::{optional_env_value, required_env_value};
 
 const PROVIDER: &str = "rt.molit.go.kr";
 const DEFAULT_BASE_URI: &str = "https://rt.molit.go.kr";
@@ -96,17 +96,40 @@ pub(crate) struct RtMolitExportIngestConfig {
     live_write: Option<String>,
 }
 
+/// The settings of an rt.molit.go.kr export ingest (root ADR-0410 R1).
+#[derive(clap::Args, Clone, Debug)]
+pub struct RtMolitExportIngestSettings {
+    #[arg(long = "rt-molit-export-thing-code", env = "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_THING_CODE", value_parser = non_blank, default_value = DEFAULT_THING_CODE)]
+    thing_code: String,
+    #[arg(long = "rt-molit-export-deal-type-code", env = "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_DEAL_TYPE_CODE", value_parser = non_blank, default_value = DEFAULT_DEAL_TYPE_CODE)]
+    deal_type_code: String,
+    #[arg(long = "rt-molit-export-source-slug", env = "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_SOURCE_SLUG", value_parser = non_blank)]
+    source_slug: Option<String>,
+    #[arg(long = "rt-molit-export-base-uri", env = "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_BASE_URI", value_parser = non_blank, default_value = DEFAULT_BASE_URI)]
+    base_uri: String,
+    #[arg(long = "rt-molit-export-user-agent", env = "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_USER_AGENT", value_parser = non_blank, default_value = DEFAULT_USER_AGENT)]
+    user_agent: String,
+    #[arg(long = "rt-molit-export-contract-from", env = "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_CONTRACT_FROM", value_parser = non_blank)]
+    contract_from: String,
+    #[arg(long = "rt-molit-export-contract-to", env = "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_CONTRACT_TO", value_parser = non_blank)]
+    contract_to: String,
+    #[arg(long = "rt-molit-export-sido-code", env = "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_SIDO_CODE", value_parser = non_blank)]
+    sido_code: Option<String>,
+    #[arg(long = "rt-molit-export-sigungu-code", env = "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_SIGUNGU_CODE", value_parser = non_blank)]
+    sigungu_code: Option<String>,
+    #[arg(long = "rt-molit-export-emd-code", env = "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_EMD_CODE", value_parser = non_blank)]
+    emd_code: Option<String>,
+    #[arg(long = "rt-molit-export-live-write", env = "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_LIVE_WRITE", value_parser = non_blank)]
+    live_write: Option<String>,
+}
+
 impl RtMolitExportIngestConfig {
     fn from_env() -> anyhow::Result<Self> {
-        let thing_code = optional_env_value("FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_THING_CODE")?
-            .unwrap_or_else(|| DEFAULT_THING_CODE.to_owned());
-        let deal_type_code =
-            optional_env_value("FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_DEAL_TYPE_CODE")?
-                .unwrap_or_else(|| DEFAULT_DEAL_TYPE_CODE.to_owned());
-        let dataset_slug = rt_molit_dataset_slug(&thing_code, &deal_type_code)?;
+        let given: RtMolitExportIngestSettings = settings::load()?;
+        let dataset_slug = rt_molit_dataset_slug(&given.thing_code, &given.deal_type_code)?;
         let source_slug = crate::public_data_control_support::resolve_canonical_source_slug(
             "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_SOURCE_SLUG",
-            optional_env_value("FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_SOURCE_SLUG")?,
+            given.source_slug,
             PROVIDER,
             dataset_slug,
         )?;
@@ -114,19 +137,23 @@ impl RtMolitExportIngestConfig {
             source_slug,
             source_name: format!("rt.molit.go.kr Real Transaction ({dataset_slug})"),
             dataset_name: dataset_slug.replace('_', "-"),
-            base_uri: optional_env_value("FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_BASE_URI")?
-                .unwrap_or_else(|| DEFAULT_BASE_URI.to_owned()),
-            user_agent: optional_env_value("FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_USER_AGENT")?
-                .unwrap_or_else(|| DEFAULT_USER_AGENT.to_owned()),
+            base_uri: given.base_uri,
+            user_agent: given.user_agent,
             request: RtMolitRealTransactionExportRequest {
-                thing_code,
-                deal_type_code,
-                contract_from: parse_date_env("FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_CONTRACT_FROM")?,
-                contract_to: parse_date_env("FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_CONTRACT_TO")?,
-                scope: rt_molit_scope_from_env()?,
+                contract_from: parse_date(
+                    "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_CONTRACT_FROM",
+                    &given.contract_from,
+                )?,
+                contract_to: parse_date(
+                    "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_CONTRACT_TO",
+                    &given.contract_to,
+                )?,
+                scope: rt_molit_scope(given.sido_code, given.sigungu_code, given.emd_code)?,
+                thing_code: given.thing_code,
+                deal_type_code: given.deal_type_code,
                 response_format: "csv".to_owned(),
             },
-            live_write: optional_env_value("FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_LIVE_WRITE")?,
+            live_write: given.live_write,
         })
     }
 
@@ -155,17 +182,11 @@ impl RtMolitExportIngestConfig {
     }
 }
 
-fn rt_molit_scope_from_env() -> anyhow::Result<RtMolitExportScope> {
-    let sido_code = nonblank(optional_env_value(
-        "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_SIDO_CODE",
-    )?);
-    let sigungu_code = nonblank(optional_env_value(
-        "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_SIGUNGU_CODE",
-    )?);
-    let emd_code = nonblank(optional_env_value(
-        "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_EMD_CODE",
-    )?);
-
+fn rt_molit_scope(
+    sido_code: Option<String>,
+    sigungu_code: Option<String>,
+    emd_code: Option<String>,
+) -> anyhow::Result<RtMolitExportScope> {
     match (sido_code, sigungu_code, emd_code) {
         (None, None, None) => Ok(RtMolitExportScope::Nationwide),
         (Some(sido_code), None, None) => Ok(RtMolitExportScope::Sido { sido_code }),
@@ -185,17 +206,6 @@ fn rt_molit_scope_from_env() -> anyhow::Result<RtMolitExportScope> {
             "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_EMD_CODE requires FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_SIGUNGU_CODE"
         ),
     }
-}
-
-fn nonblank(value: Option<String>) -> Option<String> {
-    value.and_then(|raw| {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_owned())
-        }
-    })
 }
 
 pub(crate) fn rt_molit_dataset_slug(
@@ -407,8 +417,8 @@ pub(crate) async fn persist_plan(
     provider_count: u64,
     plan: RtMolitRealTransactionExportPlan,
 ) -> anyhow::Result<()> {
-    let database_url = required_env_value("DATABASE_URL")?;
-    let pool = ledger_pool::connect(&database_url)
+    let database: LedgerDatabase = settings::load()?;
+    let pool = ledger_pool::connect(database.url()?)
         .await
         .context("failed to connect to database for rt.molit.go.kr export ingest")?;
     let uow = PgBronzeIngestUnitOfWork::new(pool);
@@ -682,9 +692,8 @@ fn reject_html_payload(raw_payload: &[u8], content_type: Option<&str>) -> anyhow
     Ok(())
 }
 
-fn parse_date_env(name: &str) -> anyhow::Result<NaiveDate> {
-    let value = required_env_value(name)?;
-    NaiveDate::parse_from_str(&value, "%Y-%m-%d")
+fn parse_date(name: &str, value: &str) -> anyhow::Result<NaiveDate> {
+    NaiveDate::parse_from_str(value, "%Y-%m-%d")
         .with_context(|| format!("{name} must be a date in YYYY-MM-DD format"))
 }
 

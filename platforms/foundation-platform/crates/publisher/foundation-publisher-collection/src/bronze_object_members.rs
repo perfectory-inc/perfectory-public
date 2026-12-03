@@ -35,13 +35,13 @@ use anyhow::{bail, Context};
 use async_trait::async_trait;
 use chrono::NaiveDateTime;
 use foundation_outbox::{object_storage::R2ObjectStorageConfig, R2ObjectStorage};
+use foundation_publisher_core::ledger_pool::LedgerDatabase;
+use foundation_shared_kernel::settings::{self, non_blank, switch};
 use futures_util::{stream, StreamExt};
 use serde::Serialize;
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use uuid::Uuid;
 
-use crate::public_data_control_support::{optional_env_value, required_env_value};
-use crate::r2_command_support::env_bool;
 use zip_directory::{Member, Tail};
 
 const SOURCES_ENV: &str = "FOUNDATION_PLATFORM_BRONZE_MEMBER_SOURCES";
@@ -121,9 +121,9 @@ impl RunConfig {
         })
     }
 
-    fn from_env() -> anyhow::Result<Self> {
-        let sources = SourceSelector::parse(&required_env_value(SOURCES_ENV)?)?;
-        let limit = match optional_env_value(LIMIT_ENV)? {
+    fn from_settings(given: MeasureSettings) -> anyhow::Result<Self> {
+        let sources = SourceSelector::parse(&given.sources)?;
+        let limit = match given.limit {
             Some(raw) => raw
                 .parse::<i64>()
                 .ok()
@@ -131,7 +131,7 @@ impl RunConfig {
                 .with_context(|| format!("{LIMIT_ENV} must be a positive integer"))?,
             None => DEFAULT_LIMIT,
         };
-        let concurrency = match optional_env_value(CONCURRENCY_ENV)? {
+        let concurrency = match given.concurrency {
             Some(raw) => raw
                 .parse::<usize>()
                 .ok()
@@ -139,15 +139,38 @@ impl RunConfig {
                 .with_context(|| format!("{CONCURRENCY_ENV} must be 1..={MAX_CONCURRENCY}"))?,
             None => DEFAULT_CONCURRENCY,
         };
-        let release = release()?;
         Ok(Self {
             sources,
             limit,
             concurrency,
-            dry_run: env_bool(DRY_RUN_ENV, false)?,
-            measured_by: measured_by(release.as_deref()),
+            dry_run: given.dry_run,
+            measured_by: measured_by(checked_release(given.release.release)?.as_deref()),
         })
     }
+}
+
+/// The admitted release the operator script names (`FOUNDATION_PLATFORM_RELEASE_ID`).
+#[derive(clap::Args, Clone, Debug)]
+struct ReleaseSetting {
+    #[arg(long = "release-id", env = RELEASE_ENV, value_parser = non_blank)]
+    release: Option<String>,
+}
+
+/// The settings of a Bronze member measurement (root ADR-0410 R1).
+#[derive(clap::Args, Clone, Debug)]
+pub struct MeasureSettings {
+    #[arg(long = "bronze-member-sources", env = SOURCES_ENV, value_parser = non_blank)]
+    sources: String,
+    #[arg(long = "bronze-member-limit", env = LIMIT_ENV, value_parser = non_blank)]
+    limit: Option<String>,
+    #[arg(long = "bronze-member-concurrency", env = CONCURRENCY_ENV, value_parser = non_blank)]
+    concurrency: Option<String>,
+    #[arg(long = "bronze-member-dry-run", env = DRY_RUN_ENV, value_parser = switch, action = clap::ArgAction::Set, default_value = "false")]
+    dry_run: bool,
+    #[command(flatten)]
+    release: ReleaseSetting,
+    #[command(flatten)]
+    database: LedgerDatabase,
 }
 
 fn measured_by(release: Option<&str>) -> String {
@@ -157,7 +180,10 @@ fn measured_by(release: Option<&str>) -> String {
 
 /// The admitted release the operator script names, checked.
 fn release() -> anyhow::Result<Option<String>> {
-    let release = optional_env_value(RELEASE_ENV)?;
+    checked_release(settings::load::<ReleaseSetting>()?.release)
+}
+
+fn checked_release(release: Option<String>) -> anyhow::Result<Option<String>> {
     if let Some(release) = &release {
         if release.len() != 40 || !release.chars().all(|c| c.is_ascii_hexdigit()) {
             bail!("{RELEASE_ENV} must be a 40-character commit id");
@@ -533,10 +559,12 @@ pub async fn run_with(
 
 /// The command.
 pub async fn run() -> anyhow::Result<()> {
-    let config = RunConfig::from_env()?;
+    let given: MeasureSettings = settings::load()?;
+    let database = given.database.clone();
+    let config = RunConfig::from_settings(given)?;
     let pool = PgPoolOptions::new()
         .max_connections(u32::try_from(config.concurrency)? + 1)
-        .connect(&required_env_value("DATABASE_URL")?)
+        .connect(database.url()?)
         .await
         .context("cannot connect to the Foundation database")?;
     let storage = R2ObjectStorage::from_config(

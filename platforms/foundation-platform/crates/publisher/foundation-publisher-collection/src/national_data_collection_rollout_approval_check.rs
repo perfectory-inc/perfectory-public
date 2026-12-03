@@ -1,16 +1,17 @@
 use std::{
-    env, fs,
+    fs,
     path::{Path, PathBuf},
 };
 
 use anyhow::{bail, Context};
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use foundation_publisher_core::public_data_control_support::RepoRoot;
+use foundation_shared_kernel::settings::{self, non_blank, switch};
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 
 use crate::public_data_control_support::{
-    env_path, git_head, optional_env_value, read_json, repo_relative_path, resolve_repo_path,
-    utc_now, write_json_file,
+    git_head, read_json, repo_relative_path, resolve_repo_path, utc_now, write_json_file,
 };
 
 pub const SCHEMA_VERSION: &str = "foundation-platform.national_data_collection_rollout_approval.v1";
@@ -189,40 +190,55 @@ struct WriteConfig {
     confirm: bool,
 }
 
+/// The settings of a national rollout approval write (root ADR-0410 R1).
+#[derive(clap::Args, Clone, Debug)]
+pub struct WriteSettings {
+    #[command(flatten)]
+    root: RepoRoot,
+    #[arg(long = "national-data-collection-rollout-approval-write-output-path", env = "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_WRITE_OUTPUT_PATH", value_parser = non_blank, default_value = DEFAULT_APPROVAL_PATH)]
+    output_path: String,
+    #[arg(long = "national-data-collection-rollout-approval-approved-by", env = "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_APPROVED_BY", value_parser = non_blank)]
+    approved_by: Option<String>,
+    #[arg(long = "national-data-collection-rollout-approval-operator-instruction", env = "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_OPERATOR_INSTRUCTION", value_parser = non_blank)]
+    operator_instruction: Option<String>,
+    #[arg(long = "national-data-collection-rollout-approval-quota-plan-reviewed", env = "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_QUOTA_PLAN_REVIEWED", value_parser = switch, action = clap::ArgAction::Set, default_value = "false")]
+    quota_plan_reviewed: bool,
+    #[arg(long = "national-data-collection-rollout-approval-rollback-plan-reviewed", env = "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_ROLLBACK_PLAN_REVIEWED", value_parser = switch, action = clap::ArgAction::Set, default_value = "false")]
+    rollback_plan_reviewed: bool,
+    #[arg(long = "national-data-collection-rollout-approval-confirm", env = "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_CONFIRM", value_parser = switch, action = clap::ArgAction::Set, default_value = "false")]
+    confirm: bool,
+}
+
+/// The settings of a national rollout approval check (root ADR-0410 R1).
+#[derive(clap::Args, Clone, Debug)]
+pub struct CheckSettings {
+    #[command(flatten)]
+    root: RepoRoot,
+    #[arg(long = "national-data-collection-rollout-approval-path", env = "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_PATH", value_parser = non_blank, default_value = DEFAULT_APPROVAL_PATH)]
+    approval_path: String,
+    #[arg(long = "national-data-collection-rollout-approval-output-path", env = "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_OUTPUT_PATH", value_parser = non_blank, default_value = DEFAULT_CHECK_OUTPUT_PATH)]
+    output_path: String,
+    #[arg(long = "national-data-collection-rollout-approval-fail-on-blocked", env = "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_FAIL_ON_BLOCKED", value_parser = switch, action = clap::ArgAction::Set, default_value = "false")]
+    fail_on_blocked: bool,
+}
+
+fn canonical_root(given: &RepoRoot) -> anyhow::Result<PathBuf> {
+    let root = given.path();
+    fs::canonicalize(&root)
+        .with_context(|| format!("failed to resolve repo root {}", root.display()))
+}
+
 impl WriteConfig {
     fn from_env() -> anyhow::Result<Self> {
-        let root = env_path("FOUNDATION_PLATFORM_REPO_ROOT", ".")?;
-        let root = fs::canonicalize(&root)
-            .with_context(|| format!("failed to resolve repo root {}", root.display()))?;
+        let given: WriteSettings = settings::load()?;
+        let root = canonical_root(&given.root)?;
         Ok(Self {
-            output_path: resolve_repo_path(
-                &root,
-                &env_path(
-                    "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_WRITE_OUTPUT_PATH",
-                    DEFAULT_APPROVAL_PATH,
-                )?,
-                "OutputPath",
-            )?,
-            approved_by: optional_env_value(
-                "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_APPROVED_BY",
-            )?
-            .unwrap_or_default(),
-            operator_instruction: optional_env_value(
-                "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_OPERATOR_INSTRUCTION",
-            )?
-            .unwrap_or_default(),
-            quota_plan_reviewed: env_bool(
-                "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_QUOTA_PLAN_REVIEWED",
-                false,
-            )?,
-            rollback_plan_reviewed: env_bool(
-                "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_ROLLBACK_PLAN_REVIEWED",
-                false,
-            )?,
-            confirm: env_bool(
-                "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_CONFIRM",
-                false,
-            )?,
+            output_path: resolve_repo_path(&root, Path::new(&given.output_path), "OutputPath")?,
+            approved_by: given.approved_by.unwrap_or_default(),
+            operator_instruction: given.operator_instruction.unwrap_or_default(),
+            quota_plan_reviewed: given.quota_plan_reviewed,
+            rollback_plan_reviewed: given.rollback_plan_reviewed,
+            confirm: given.confirm,
             root,
         })
     }
@@ -230,30 +246,16 @@ impl WriteConfig {
 
 impl CheckConfig {
     fn from_env() -> anyhow::Result<Self> {
-        let root = env_path("FOUNDATION_PLATFORM_REPO_ROOT", ".")?;
-        let root = fs::canonicalize(&root)
-            .with_context(|| format!("failed to resolve repo root {}", root.display()))?;
+        let given: CheckSettings = settings::load()?;
+        let root = canonical_root(&given.root)?;
         let config = Self {
             approval_path: resolve_repo_path(
                 &root,
-                &env_path(
-                    "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_PATH",
-                    DEFAULT_APPROVAL_PATH,
-                )?,
+                Path::new(&given.approval_path),
                 "ApprovalPath",
             )?,
-            output_path: resolve_repo_path(
-                &root,
-                &env_path(
-                    "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_OUTPUT_PATH",
-                    DEFAULT_CHECK_OUTPUT_PATH,
-                )?,
-                "OutputPath",
-            )?,
-            fail_on_blocked: env_bool(
-                "FOUNDATION_PLATFORM_NATIONAL_DATA_COLLECTION_ROLLOUT_APPROVAL_FAIL_ON_BLOCKED",
-                false,
-            )?,
+            output_path: resolve_repo_path(&root, Path::new(&given.output_path), "OutputPath")?,
+            fail_on_blocked: given.fail_on_blocked,
             root,
         };
         // Guard against an env override that re-collides the two: the checker reads the
@@ -411,19 +413,6 @@ fn normalize_utc_timestamp(value: &str) -> String {
                 .to_rfc3339_opts(SecondsFormat::Nanos, true)
         })
         .unwrap_or_else(|| value.to_owned())
-}
-
-fn env_bool(name: &str, default: bool) -> anyhow::Result<bool> {
-    match env::var(name) {
-        Ok(value) if value.trim().is_empty() => Ok(default),
-        Ok(value) => match value.trim().to_ascii_lowercase().as_str() {
-            "true" => Ok(true),
-            "false" => Ok(false),
-            _ => bail!("invalid {name} environment variable"),
-        },
-        Err(env::VarError::NotPresent) => Ok(default),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    }
 }
 
 fn add_if(blockers: &mut Vec<String>, condition: bool, message: &str) {

@@ -69,6 +69,28 @@ pub fn concurrent_connections(width: usize) -> anyhow::Result<u32> {
         .clamp(pool.sequential, pool.concurrent_max))
 }
 
+/// The ledger a command opens (`DATABASE_URL`, root ADR-0410 R1).
+///
+/// Declared once for every command that reads it; optional to clap, because a dry run opens none, and
+/// required by [`Self::url`].
+#[derive(clap::Args, Clone, Debug, Default, Eq, PartialEq)]
+pub struct LedgerDatabase {
+    #[arg(long = "database-url", env = "DATABASE_URL", value_parser = foundation_shared_kernel::settings::non_blank, hide_env_values = true)]
+    database_url: Option<String>,
+}
+
+impl LedgerDatabase {
+    /// The URL, for a run that opens the ledger.
+    ///
+    /// # Errors
+    /// Fails when `DATABASE_URL` is not set.
+    pub fn url(&self) -> anyhow::Result<&str> {
+        self.database_url
+            .as_deref()
+            .context("DATABASE_URL is required")
+    }
+}
+
 /// The pool of a command whose database work runs one step at a time.
 pub async fn connect(url: &str) -> anyhow::Result<PgPool> {
     Ok(PgPoolOptions::new()

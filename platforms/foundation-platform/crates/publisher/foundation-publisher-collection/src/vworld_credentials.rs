@@ -1,9 +1,8 @@
 use std::{collections::BTreeMap, sync::OnceLock};
 
-use anyhow::Context;
 use serde::Deserialize;
 
-use crate::public_data_control_support::optional_env_value;
+use foundation_shared_kernel::settings::non_blank;
 
 const ENVIRONMENT_VARIABLE_NAMING_CONTRACT: &str =
     include_str!("../../../../config/environment-variable-naming.contract.json");
@@ -146,33 +145,72 @@ fn emit_deprecated_alias_warning(alias: &str, canonical: &str) {
     );
 }
 
-fn resolve_process_credential(credential: VWorldCredential) -> anyhow::Result<Option<String>> {
-    resolve_vworld_credential_with_warning(
-        credential,
-        optional_env_value,
-        emit_deprecated_alias_warning,
-    )
+const USERNAME: &str = "FOUNDATION_PLATFORM_VWORLD_USERNAME";
+const DATASET_USERNAME: &str = "FOUNDATION_PLATFORM_VWORLD_DATASET_USERNAME";
+const LEGACY_USERNAME: &str = "VWORLD_USERNAME";
+const PASSWORD: &str = "FOUNDATION_PLATFORM_VWORLD_PASSWORD";
+const DATASET_PASSWORD: &str = "FOUNDATION_PLATFORM_VWORLD_DATASET_PASSWORD";
+const LEGACY_PASSWORD: &str = "VWORLD_PASSWORD";
+
+/// The V-World sign-in of a dataset download.
+///
+/// Each credential is read under its canonical name or a deprecated alias of
+/// `config/environment-variable-naming.contract.json`, canonical first, an alias warned by name; a test
+/// holds these names to the contract.
+#[derive(clap::Args, Clone, Debug, Default)]
+pub struct VWorldLoginSettings {
+    #[arg(long = "vworld-username", env = USERNAME, value_parser = non_blank, hide_env_values = true)]
+    username: Option<String>,
+    #[arg(long = "vworld-dataset-username", env = DATASET_USERNAME, value_parser = non_blank, hide_env_values = true, hide = true)]
+    dataset_username: Option<String>,
+    #[arg(long = "legacy-vworld-username", env = LEGACY_USERNAME, value_parser = non_blank, hide_env_values = true, hide = true)]
+    legacy_username: Option<String>,
+    #[arg(long = "vworld-password", env = PASSWORD, value_parser = non_blank, hide_env_values = true)]
+    password: Option<String>,
+    #[arg(long = "vworld-dataset-password", env = DATASET_PASSWORD, value_parser = non_blank, hide_env_values = true, hide = true)]
+    dataset_password: Option<String>,
+    #[arg(long = "legacy-vworld-password", env = LEGACY_PASSWORD, value_parser = non_blank, hide_env_values = true, hide = true)]
+    legacy_password: Option<String>,
 }
 
-pub fn required_vworld_api_key() -> anyhow::Result<String> {
-    let canonical = &vworld_migration()?
-        .credentials
-        .get(VWorldCredential::ApiKey)
-        .canonical;
-    resolve_process_credential(VWorldCredential::ApiKey)?
-        .with_context(|| format!("{canonical} is required"))
-}
+impl VWorldLoginSettings {
+    fn given(&self) -> BTreeMap<String, String> {
+        [
+            (USERNAME, &self.username),
+            (DATASET_USERNAME, &self.dataset_username),
+            (LEGACY_USERNAME, &self.legacy_username),
+            (PASSWORD, &self.password),
+            (DATASET_PASSWORD, &self.dataset_password),
+            (LEGACY_PASSWORD, &self.legacy_password),
+        ]
+        .into_iter()
+        .filter_map(|(name, value)| Some((name.to_owned(), value.clone()?)))
+        .collect()
+    }
 
-pub fn optional_vworld_domain() -> anyhow::Result<Option<String>> {
-    resolve_process_credential(VWorldCredential::Domain)
-}
+    /// The username, canonical first.
+    ///
+    /// # Errors
+    /// Fails when the naming contract does not parse.
+    pub fn username(&self) -> anyhow::Result<Option<String>> {
+        resolve_vworld_credential_from_map_with_warning(
+            &self.given(),
+            VWorldCredential::Username,
+            emit_deprecated_alias_warning,
+        )
+    }
 
-pub fn optional_vworld_username() -> anyhow::Result<Option<String>> {
-    resolve_process_credential(VWorldCredential::Username)
-}
-
-pub fn optional_vworld_password() -> anyhow::Result<Option<String>> {
-    resolve_process_credential(VWorldCredential::Password)
+    /// The password, canonical first.
+    ///
+    /// # Errors
+    /// Fails when the naming contract does not parse.
+    pub fn password(&self) -> anyhow::Result<Option<String>> {
+        resolve_vworld_credential_from_map_with_warning(
+            &self.given(),
+            VWorldCredential::Password,
+            emit_deprecated_alias_warning,
+        )
+    }
 }
 
 pub fn normalize_vworld_credentials_in_map(
@@ -261,10 +299,50 @@ pub fn redact_sensitive_vworld_environment_names(value: &str) -> String {
 mod tests {
     use std::collections::BTreeMap;
 
+    use clap::Args as _;
+
     use super::{
         normalize_vworld_credentials_in_map_with_warning,
-        resolve_vworld_credential_from_map_with_warning, VWorldCredential,
+        resolve_vworld_credential_from_map_with_warning, vworld_migration, VWorldCredential,
+        VWorldLoginSettings,
     };
+
+    #[test]
+    fn the_login_settings_declare_the_contracts_names_canonical_first() {
+        let credentials = &vworld_migration().expect("contract").credentials;
+        let mut contract = Vec::new();
+        for credential in [VWorldCredential::Username, VWorldCredential::Password] {
+            let names = credentials.get(credential);
+            contract.push(names.canonical.clone());
+            contract.extend(names.deprecated_aliases.iter().cloned());
+        }
+        let declared: Vec<String> = VWorldLoginSettings::augment_args(clap::Command::new("login"))
+            .get_arguments()
+            .filter_map(|arg| Some(arg.get_env()?.to_str()?.to_owned()))
+            .collect();
+        assert_eq!(declared, contract);
+    }
+
+    #[test]
+    fn an_alias_signs_in_when_the_canonical_name_is_unset() {
+        let pairs = BTreeMap::from([
+            ("VWORLD_USERNAME".to_owned(), "synthetic-user".to_owned()),
+            (
+                "FOUNDATION_PLATFORM_VWORLD_PASSWORD".to_owned(),
+                "synthetic-pass".to_owned(),
+            ),
+        ]);
+        let login: VWorldLoginSettings =
+            foundation_shared_kernel::settings::from_pairs(&pairs).expect("settings");
+        assert_eq!(
+            login.username().expect("contract").as_deref(),
+            Some("synthetic-user")
+        );
+        assert_eq!(
+            login.password().expect("contract").as_deref(),
+            Some("synthetic-pass")
+        );
+    }
 
     #[test]
     fn canonical_value_wins_without_reading_a_deprecated_alias() {

@@ -1,6 +1,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs,
+    fs,
     path::PathBuf,
 };
 
@@ -13,6 +13,7 @@ use collection_application::{
 use collection_infrastructure::{
     BuildingHubBulkClient, BuildingHubBulkConfig, BuildingHubBulkInventoryItem,
 };
+use foundation_shared_kernel::settings::{self, non_blank};
 use serde::{Deserialize, Serialize};
 
 const REPORT_SCHEMA_VERSION: &str = "foundation-platform.building_hub_bulk_collection_plan.v1";
@@ -29,7 +30,7 @@ const PROVIDER_INVENTORY_MISSING_LANE: &str = "provider_inventory_missing";
 pub(crate) const JOB_ENV: &str = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_JOB";
 
 pub async fn run() -> anyhow::Result<()> {
-    write_plan(&BuildingHubBulkCollectionPlanConfig::from_env())
+    write_plan(&BuildingHubBulkCollectionPlanConfig::from_env()?)
         .await
         .map(|_| ())
 }
@@ -191,34 +192,34 @@ pub(crate) struct BuildingHubBulkCollectionPlanConfig {
     pub(crate) job: Option<String>,
 }
 
+/// The settings of a HUB bulk collection plan (root ADR-0410 R1).
+#[derive(clap::Args, Clone, Debug)]
+pub struct BuildingHubBulkCollectionPlanSettings {
+    #[arg(long = "building-hub-bulk-endpoint-catalog-path", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_ENDPOINT_CATALOG_PATH", value_parser = non_blank, default_value = DEFAULT_ENDPOINT_CATALOG_PATH)]
+    endpoint_catalog_path: String,
+    #[arg(long = "building-hub-bulk-collection-plan-path", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_PLAN_PATH", value_parser = non_blank, default_value = DEFAULT_OUTPUT_PATH)]
+    output_path: String,
+    #[arg(long = "building-hub-bulk-base-uri", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_BASE_URI", value_parser = non_blank, default_value = DEFAULT_BASE_URI)]
+    base_uri: String,
+    #[arg(long = "building-hub-bulk-terms-url", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_TERMS_URL", value_parser = non_blank, default_value = DEFAULT_TERMS_URL)]
+    terms_url: String,
+    #[arg(long = "building-hub-bulk-user-agent", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_USER_AGENT", value_parser = non_blank, default_value = DEFAULT_USER_AGENT)]
+    user_agent: String,
+    #[arg(long = "building-hub-bulk-job", env = JOB_ENV, value_parser = non_blank)]
+    job: Option<String>,
+}
+
 impl BuildingHubBulkCollectionPlanConfig {
-    pub(crate) fn from_env() -> Self {
-        Self {
-            endpoint_catalog_path: env_path(
-                "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_ENDPOINT_CATALOG_PATH",
-                DEFAULT_ENDPOINT_CATALOG_PATH,
-            ),
-            output_path: env_path(
-                "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_PLAN_PATH",
-                DEFAULT_OUTPUT_PATH,
-            ),
-            base_uri: env_value(
-                "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_BASE_URI",
-                DEFAULT_BASE_URI,
-            ),
-            terms_url: Some(env_value(
-                "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_TERMS_URL",
-                DEFAULT_TERMS_URL,
-            )),
-            user_agent: env_value(
-                "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_USER_AGENT",
-                DEFAULT_USER_AGENT,
-            ),
-            job: env::var(JOB_ENV)
-                .ok()
-                .map(|value| value.trim().to_owned())
-                .filter(|value| !value.is_empty()),
-        }
+    pub(crate) fn from_env() -> anyhow::Result<Self> {
+        let given: BuildingHubBulkCollectionPlanSettings = settings::load()?;
+        Ok(Self {
+            endpoint_catalog_path: PathBuf::from(given.endpoint_catalog_path),
+            output_path: PathBuf::from(given.output_path),
+            base_uri: given.base_uri,
+            terms_url: Some(given.terms_url),
+            user_agent: given.user_agent,
+            job: given.job,
+        })
     }
 }
 
@@ -356,18 +357,6 @@ fn inventory_file_from_item(item: &BuildingHubBulkInventoryItem) -> BuildingHubB
 
 fn inventory_key(task_group_code: &str, task_code: &str, provider_file_id: &str) -> String {
     format!("{task_group_code}:{task_code}:{provider_file_id}")
-}
-
-fn env_value(name: &str, default: &str) -> String {
-    env::var(name)
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| default.to_owned())
-}
-
-fn env_path(name: &str, default: &str) -> PathBuf {
-    PathBuf::from(env_value(name, default))
 }
 
 #[cfg(test)]

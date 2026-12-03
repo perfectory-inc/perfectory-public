@@ -38,6 +38,7 @@ use collection_application::{
     plan_rt_molit_real_transaction_export_content_addressed, RtMolitExportScope,
     RtMolitRealTransactionExportPlanInput, RtMolitRealTransactionExportRequest,
 };
+use foundation_shared_kernel::settings::{self, non_blank};
 use outbound_http_infrastructure::{
     execute_retryable, AttemptError, OutboundHttpError, ProviderRate, ResilienceAudit,
     ResilienceCtx, ResiliencePolicy,
@@ -45,7 +46,7 @@ use outbound_http_infrastructure::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 
-use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
+use crate::public_data_control_support::write_json_file;
 use crate::rt_molit_real_transaction_export_ingest::{
     persist_plan, RtMolitBusy, RtMolitExportClient, RtMolitExportIngestConfig,
     RtMolitExportIngestInput, RtMolitRefusal,
@@ -54,7 +55,6 @@ use crate::rt_molit_real_transaction_export_ingest::{
 /// `infra/lakehouse/contracts/rt-molit-real-transaction.contract.json`, as compiled in.
 pub const CONTRACT_JSON: &str =
     include_str!("../../../../infra/lakehouse/contracts/rt-molit-real-transaction.contract.json");
-const PREFIX: &str = "FOUNDATION_PLATFORM_RT_MOLIT_COLLECT";
 const STATE_SCHEMA: &str = "foundation-platform.rt_molit_real_transaction_state.v1";
 const MANIFEST_SCHEMA: &str = "foundation-platform.rt_molit_real_transaction_collect.v1";
 const KST_HOURS: i64 = 9;
@@ -625,19 +625,33 @@ struct Config {
     state_dir: PathBuf,
 }
 
+/// The settings of the rt.molit.go.kr collector (root ADR-0410 R1).
+#[derive(clap::Args, Clone, Debug)]
+pub struct RtMolitCollectSettings {
+    #[arg(long = "rt-molit-collect-base-uri", env = "FOUNDATION_PLATFORM_RT_MOLIT_COLLECT_BASE_URI", value_parser = non_blank)]
+    base_uri: Option<String>,
+    #[arg(long = "rt-molit-collect-live-write", env = "FOUNDATION_PLATFORM_RT_MOLIT_COLLECT_LIVE_WRITE", value_parser = non_blank)]
+    live_write: Option<String>,
+    #[arg(long = "rt-molit-collect-output-dir", env = "FOUNDATION_PLATFORM_RT_MOLIT_COLLECT_OUTPUT_DIR", value_parser = non_blank)]
+    output_dir: String,
+    #[arg(long = "rt-molit-collect-state-dir", env = "FOUNDATION_PLATFORM_RT_MOLIT_COLLECT_STATE_DIR", value_parser = non_blank)]
+    state_dir: String,
+}
+
 impl Config {
     fn from_env(contract: &SourceContract) -> anyhow::Result<Self> {
+        let given: RtMolitCollectSettings = settings::load()?;
         Ok(Self {
-            base_uri: optional_env_value(&format!("{PREFIX}_BASE_URI"))?
-                .unwrap_or_else(|| contract.base_url.clone()),
+            base_uri: given.base_uri.unwrap_or_else(|| contract.base_url.clone()),
             live_write: matches!(
-                optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?
-                    .map(|value| value.trim().to_ascii_lowercase())
+                given
+                    .live_write
+                    .map(|value| value.to_ascii_lowercase())
                     .as_deref(),
                 Some("1" | "true" | "yes")
             ),
-            output_dir: PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?),
-            state_dir: PathBuf::from(required_env_value(&format!("{PREFIX}_STATE_DIR"))?),
+            output_dir: PathBuf::from(given.output_dir),
+            state_dir: PathBuf::from(given.state_dir),
         })
     }
 }

@@ -1,8 +1,7 @@
 use std::path::PathBuf;
 
-use crate::public_data_control_support::optional_env_value;
 use crate::runtime_environment::{
-    validate_bronze_driver, validate_foundation_r2_bucket, RuntimeEnvironment,
+    validate_bronze_driver, validate_foundation_r2_bucket, RuntimeContext,
 };
 use anyhow::{bail, Context};
 use async_trait::async_trait;
@@ -12,9 +11,10 @@ use collection_application::{
 };
 use foundation_outbox::{
     errors::PublishError,
-    object_storage::{ObjectWriteMode, PutObjectRequest},
+    object_storage::{ObjectWriteMode, PutObjectRequest, R2ObjectStorageConfig},
     FileObjectStorage, ObjectStorageService, ObjectStorageStreamingService, R2ObjectStorage,
 };
+use foundation_shared_kernel::settings::{self, non_blank};
 
 /// Thin services-layer adapter bridging the low-level [`ObjectStorageService`] port to the
 /// [`BronzeRawObjectWriter`] write seam the [`collection_application::BronzeCommitter`] depends on.
@@ -90,10 +90,43 @@ pub enum BronzeObjectStorageDriver {
     Local(PathBuf),
 }
 
+/// Where Bronze objects go (root ADR-0410 R1).
+///
+/// R2 unless `local`, and the local root then.
+#[derive(clap::Args, Clone, Debug, Default)]
+pub struct BronzeStorageSettings {
+    #[arg(long = "bronze-object-storage-driver", env = "FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER", value_parser = non_blank)]
+    driver: Option<String>,
+    #[arg(long = "bronze-local-object-root", env = "FOUNDATION_PLATFORM_BRONZE_LOCAL_OBJECT_ROOT", value_parser = non_blank)]
+    local_root: Option<String>,
+}
+
+impl BronzeStorageSettings {
+    /// The driver these settings select.
+    ///
+    /// # Errors
+    /// The driver is neither `r2` nor `local`, or `local` has no root.
+    pub fn driver(&self) -> anyhow::Result<BronzeObjectStorageDriver> {
+        bronze_object_storage_driver_from_options(
+            self.driver.as_deref(),
+            self.local_root.as_deref(),
+        )
+    }
+}
+
+/// What a live write's preflight reads.
+///
+/// The runtime context and the Bronze driver; the writer settings are read only for R2.
+#[derive(clap::Args, Clone, Debug, Default)]
+pub struct LiveWritePreflightSettings {
+    #[command(flatten)]
+    runtime: RuntimeContext,
+    #[command(flatten)]
+    storage: BronzeStorageSettings,
+}
+
 pub async fn bronze_object_storage_from_env() -> anyhow::Result<Box<dyn ObjectStorageService>> {
-    let driver = optional_env_value("FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER")?;
-    let local_root = optional_env_value("FOUNDATION_PLATFORM_BRONZE_LOCAL_OBJECT_ROOT")?;
-    match bronze_object_storage_driver_from_options(driver.as_deref(), local_root.as_deref())? {
+    match settings::load::<BronzeStorageSettings>()?.driver()? {
         BronzeObjectStorageDriver::R2 => Ok(Box::new(R2ObjectStorage::from_env()?)),
         BronzeObjectStorageDriver::Local(root) => Ok(Box::new(FileObjectStorage::new(root)?)),
     }
@@ -101,9 +134,7 @@ pub async fn bronze_object_storage_from_env() -> anyhow::Result<Box<dyn ObjectSt
 
 pub async fn bronze_streaming_object_storage_from_env(
 ) -> anyhow::Result<Box<dyn ObjectStorageStreamingService>> {
-    let driver = optional_env_value("FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER")?;
-    let local_root = optional_env_value("FOUNDATION_PLATFORM_BRONZE_LOCAL_OBJECT_ROOT")?;
-    match bronze_object_storage_driver_from_options(driver.as_deref(), local_root.as_deref())? {
+    match settings::load::<BronzeStorageSettings>()?.driver()? {
         BronzeObjectStorageDriver::R2 => Ok(Box::new(R2ObjectStorage::from_env()?)),
         BronzeObjectStorageDriver::Local(root) => Ok(Box::new(FileObjectStorage::new(root)?)),
     }
@@ -173,20 +204,26 @@ pub fn bronze_object_storage_driver_from_options(
 /// - `FOUNDATION_PLATFORM_RUNTIME_ENV` is missing or invalid;
 /// - the driver is `r2` and `FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET` is not the bucket governed by that runtime environment.
 pub fn live_write_target_preflight() -> anyhow::Result<()> {
-    let runtime_environment = RuntimeEnvironment::from_env_with_execution_context()?;
-    let driver = optional_env_value("FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER")?;
-    let local_root = optional_env_value("FOUNDATION_PLATFORM_BRONZE_LOCAL_OBJECT_ROOT")?;
-    let resolved =
-        bronze_object_storage_driver_from_options(driver.as_deref(), local_root.as_deref())?;
+    preflight(
+        &settings::load()?,
+        || Ok(R2ObjectStorageConfig::from_env()?),
+    )
+}
+
+/// [`live_write_target_preflight`] over `given`, with `writer` the lakehouse writer's configuration (clap
+/// requires its bucket, key pair and endpoint or account), asked only for R2.
+fn preflight(
+    given: &LiveWritePreflightSettings,
+    writer: impl FnOnce() -> anyhow::Result<R2ObjectStorageConfig>,
+) -> anyhow::Result<()> {
+    let runtime_environment = given.runtime.checked()?;
+    let resolved = given.storage.driver()?;
     let (driver_label, target) = match &resolved {
         BronzeObjectStorageDriver::R2 => {
             validate_bronze_driver(runtime_environment, "r2")?;
-            require_r2_env(&|name: &str| std::env::var(name))?;
-            let bucket = std::env::var("FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET")
-                .ok()
-                .map(|value| value.trim().to_owned())
-                .filter(|value| !value.is_empty())
-                .unwrap_or_else(|| "<unset>".to_owned());
+            let bucket = writer()
+                .context("live-write preflight: the R2 writer settings")?
+                .bucket_name;
             validate_foundation_r2_bucket(runtime_environment, &bucket)?;
             ("r2", bucket)
         }
@@ -204,75 +241,45 @@ pub fn live_write_target_preflight() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Pure R2-env validation backing [`live_write_target_preflight`], parameterized over an env lookup
-/// so it can be unit-tested deterministically without mutating process-global environment. Mirrors
-/// the national ledger-execute `require_r2_env` contract: the three R2 credential vars are all
-/// required, plus at least one of the two addressing vars (`FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT` or `FOUNDATION_PLATFORM_R2_LAKEHOUSE_ACCOUNT_ID`).
-///
-/// # Errors
-/// Returns the name of the first missing/blank required variable (or the addressing pair) so the
-/// failure message points the operator straight at what to set.
-fn require_r2_env<F, E>(lookup: &F) -> anyhow::Result<()>
-where
-    F: Fn(&str) -> Result<String, E>,
-{
-    fn present<F, E>(lookup: &F, name: &str) -> bool
-    where
-        F: Fn(&str) -> Result<String, E>,
-    {
-        lookup(name).is_ok_and(|value| !value.trim().is_empty())
-    }
-
-    for name in [
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
-        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
-        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY",
-    ] {
-        if !present(lookup, name) {
-            bail!("live-write preflight: missing required R2 environment variable: {name}");
-        }
-    }
-    if !present(lookup, "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT")
-        && !present(lookup, "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ACCOUNT_ID")
-    {
-        bail!(
-            "live-write preflight: missing required R2 addressing environment variable: \
-             FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT or FOUNDATION_PLATFORM_R2_LAKEHOUSE_ACCOUNT_ID"
-        );
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
+    use foundation_outbox::object_storage::R2ObjectStorageConfig;
+    use foundation_shared_kernel::settings;
     use lakehouse_domain::LakehouseOwnerService;
 
-    use super::{live_write_target_preflight, require_r2_env};
+    use super::preflight;
     use crate::runtime_environment::{
         ExecutionContext, RuntimeEnvironment, EXECUTION_CONTEXT_ENV, PRELAUNCH_SHARED_ENV,
         RUNTIME_ENVIRONMENT_ENV,
     };
 
-    fn lookup_from(map: BTreeMap<String, String>) -> impl Fn(&str) -> Result<String, ()> {
-        move |name: &str| map.get(name).cloned().ok_or(())
-    }
+    const WRITER_SECRET: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY";
 
-    fn full_r2_env() -> BTreeMap<String, String> {
+    /// A whole R2 live-write environment for `runtime`, writing to `bucket`.
+    fn r2_env(runtime: RuntimeEnvironment, bucket: &str) -> BTreeMap<String, String> {
         [
+            (RUNTIME_ENVIRONMENT_ENV, runtime.wire_name()),
             (
-                "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
-                "foundation-platform-bronze",
+                EXECUTION_CONTEXT_ENV,
+                ExecutionContext::Developer.wire_name(),
             ),
+            (
+                PRELAUNCH_SHARED_ENV,
+                if matches!(runtime, RuntimeEnvironment::Production) {
+                    "1"
+                } else {
+                    "0"
+                },
+            ),
+            ("FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER", "r2"),
+            ("FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET", bucket),
             (
                 "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
                 "test-access",
             ),
-            (
-                "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY",
-                "test-secret",
-            ),
+            (WRITER_SECRET, "test-secret"),
             (
                 "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT",
                 "https://account.r2.cloudflarestorage.com",
@@ -283,276 +290,107 @@ mod tests {
         .collect()
     }
 
-    #[test]
-    fn preflight_r2_env_with_all_present_is_ok() {
-        assert!(require_r2_env(&lookup_from(full_r2_env())).is_ok());
+    fn preflight_with(env: &BTreeMap<String, String>) -> anyhow::Result<()> {
+        preflight(&settings::from_pairs(env)?, || {
+            Ok(R2ObjectStorageConfig::lakehouse_writer(
+                &settings::from_pairs(env)?,
+            )?)
+        })
+    }
+
+    fn production_bucket() -> &'static str {
+        LakehouseOwnerService::FoundationPlatform.production_r2_bucket_name()
+    }
+
+    fn refusal(env: &BTreeMap<String, String>) -> String {
+        preflight_with(env)
+            .expect_err("the preflight must refuse")
+            .chain()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(": ")
     }
 
     #[test]
-    fn preflight_r2_env_accepts_account_id_instead_of_endpoint() {
-        let mut env = full_r2_env();
+    fn a_whole_r2_environment_passes() {
+        assert!(
+            preflight_with(&r2_env(RuntimeEnvironment::Production, production_bucket())).is_ok()
+        );
+    }
+
+    #[test]
+    fn an_account_id_does_instead_of_an_endpoint() {
+        let mut env = r2_env(RuntimeEnvironment::Production, production_bucket());
         env.remove("FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT");
         env.insert(
             "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ACCOUNT_ID".to_owned(),
             "test-account".to_owned(),
         );
-        assert!(require_r2_env(&lookup_from(env)).is_ok());
+        assert!(preflight_with(&env).is_ok());
     }
 
     #[test]
-    fn preflight_r2_env_missing_secret_names_the_missing_var() {
-        let mut env = full_r2_env();
-        env.remove("FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY");
-
-        let error = require_r2_env(&lookup_from(env))
-            .expect_err("a missing R2 credential must fail the preflight");
-        let message = error.to_string();
-        assert!(
-            message.contains("FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY"),
-            "message must name the missing var: {message}"
-        );
+    fn a_missing_writer_secret_is_named() {
+        let mut env = r2_env(RuntimeEnvironment::Production, production_bucket());
+        env.remove(WRITER_SECRET);
+        let message = refusal(&env);
+        assert!(message.contains(WRITER_SECRET), "{message}");
     }
 
     #[test]
-    fn preflight_r2_env_blank_bucket_is_treated_as_missing() {
-        let mut env = full_r2_env();
+    fn a_blank_bucket_is_named() {
+        let mut env = r2_env(RuntimeEnvironment::Production, production_bucket());
         env.insert(
             "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET".to_owned(),
             "   ".to_owned(),
         );
-
-        let error = require_r2_env(&lookup_from(env))
-            .expect_err("a blank R2 bucket must fail the preflight");
+        let message = refusal(&env);
         assert!(
-            error
-                .to_string()
-                .contains("FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET"),
-            "message must name the blank var: {error}"
+            message.contains("FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET"),
+            "{message}"
         );
     }
 
     #[test]
-    fn preflight_r2_env_without_any_addressing_var_is_rejected() {
-        let mut env = full_r2_env();
+    fn r2_needs_an_endpoint_or_an_account() {
+        let mut env = r2_env(RuntimeEnvironment::Production, production_bucket());
         env.remove("FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT");
-
-        let error =
-            require_r2_env(&lookup_from(env)).expect_err("R2 needs an endpoint or an account id");
+        let message = refusal(&env);
         assert!(
-            error.to_string().contains("FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT or FOUNDATION_PLATFORM_R2_LAKEHOUSE_ACCOUNT_ID"),
-            "message must name the addressing pair: {error}"
+            message.contains("FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT"),
+            "{message}"
         );
     }
 
-    /// End-to-end env-based check: with `driver=r2` and a required R2 var unset, the public
-    /// preflight (which reads real process env) fails and names the missing var. Mutates
-    /// process-global env, so it is serialized against other env-mutating tests and restores every
-    /// variable it touched on exit.
+    /// A wrong-but-present bucket fails the preflight naming the expected and the actual bucket: without
+    /// this gate a direct live-write subcommand could stream Bronze objects into the wrong bucket.
     #[test]
-    fn live_write_target_preflight_r2_missing_env_fails_naming_the_var() {
-        const VARS: [&str; 9] = [
-            "FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER",
-            RUNTIME_ENVIRONMENT_ENV,
-            EXECUTION_CONTEXT_ENV,
-            PRELAUNCH_SHARED_ENV,
-            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY",
-            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT",
-            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ACCOUNT_ID",
-        ];
-        let _guard = crate::test_support::env_lock();
-        let saved: Vec<(&str, Option<String>)> = VARS
-            .iter()
-            .map(|name| (*name, std::env::var(name).ok()))
-            .collect();
-
-        for name in VARS {
-            std::env::remove_var(name);
-        }
-        std::env::set_var(RUNTIME_ENVIRONMENT_ENV, "production");
-        std::env::set_var(EXECUTION_CONTEXT_ENV, "developer");
-        std::env::set_var(PRELAUNCH_SHARED_ENV, "1");
-        std::env::set_var("FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER", "r2");
-        // Use the real expected bucket so the missing-credential check is the unambiguous failure
-        // cause (the exact-bucket assertion runs only after the env-presence check passes).
-        std::env::set_var(
-            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
-            LakehouseOwnerService::FoundationPlatform.production_r2_bucket_name(),
-        );
-        std::env::set_var(
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
-            "test-access",
-        );
-        std::env::set_var(
-            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT",
-            "https://account.r2.cloudflarestorage.com",
-        );
-        // FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY intentionally left unset.
-
-        let result = live_write_target_preflight();
-
-        for (name, value) in saved {
-            match value {
-                Some(value) => std::env::set_var(name, value),
-                None => std::env::remove_var(name),
-            }
-        }
-
-        let error = result.expect_err("missing FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY must fail the preflight");
-        assert!(
-            error
-                .to_string()
-                .contains("FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY"),
-            "message must name the missing var: {error}"
-        );
-    }
-
-    /// The R2 env vars the full-valid preflight needs, in the order they are set/restored.
-    const PREFLIGHT_R2_VARS: [&str; 9] = [
-        "FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER",
-        RUNTIME_ENVIRONMENT_ENV,
-        EXECUTION_CONTEXT_ENV,
-        PRELAUNCH_SHARED_ENV,
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
-        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
-        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY",
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT",
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ACCOUNT_ID",
-    ];
-
-    /// Runs `live_write_target_preflight()` with a fully valid R2 environment except that
-    /// `FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET` is set to `bucket`. Saves and restores every variable it touches under the
-    /// env lock so it cannot race the other env-mutating preflight tests.
-    fn preflight_with_bucket(runtime: RuntimeEnvironment, bucket: &str) -> anyhow::Result<()> {
-        let _guard = crate::test_support::env_lock();
-        let saved: Vec<(&str, Option<String>)> = PREFLIGHT_R2_VARS
-            .iter()
-            .map(|name| (*name, std::env::var(name).ok()))
-            .collect();
-
-        for name in PREFLIGHT_R2_VARS {
-            std::env::remove_var(name);
-        }
-        std::env::set_var(RUNTIME_ENVIRONMENT_ENV, runtime.wire_name());
-        std::env::set_var(
-            EXECUTION_CONTEXT_ENV,
-            ExecutionContext::Developer.wire_name(),
-        );
-        std::env::set_var(
-            PRELAUNCH_SHARED_ENV,
-            if matches!(runtime, RuntimeEnvironment::Production) {
-                "1"
-            } else {
-                "0"
-            },
-        );
-        std::env::set_var("FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER", "r2");
-        std::env::set_var("FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET", bucket);
-        std::env::set_var(
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
-            "test-access",
-        );
-        std::env::set_var(
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY",
-            "test-secret",
-        );
-        std::env::set_var(
-            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT",
-            "https://account.r2.cloudflarestorage.com",
-        );
-
-        let result = live_write_target_preflight();
-
-        for (name, value) in saved {
-            match value {
-                Some(value) => std::env::set_var(name, value),
-                None => std::env::remove_var(name),
-            }
-        }
-        result
-    }
-
-    /// A wrong-but-present `FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET` must fail the preflight, and the message must name both
-    /// the expected Foundation Platform production bucket and the actual wrong value. Without this gate a
-    /// direct live-write subcommand could stream Bronze objects into the wrong bucket.
-    #[test]
-    fn live_write_target_preflight_r2_wrong_bucket_is_rejected_naming_expected_and_actual() {
-        let expected = LakehouseOwnerService::FoundationPlatform.production_r2_bucket_name();
+    fn a_wrong_bucket_is_refused_naming_expected_and_actual() {
         let wrong = "foundation-platform-bronze";
-
-        let error = preflight_with_bucket(RuntimeEnvironment::Production, wrong).expect_err(
-            "a wrong-but-present FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET must fail the preflight",
-        );
-        let message = error.to_string();
-        assert!(
-            message.contains(expected),
-            "message must name the expected bucket {expected}: {message}"
-        );
-        assert!(
-            message.contains(wrong),
-            "message must name the actual wrong bucket {wrong}: {message}"
-        );
-    }
-
-    /// The exact Foundation Platform production bucket with otherwise-valid R2 env passes the preflight.
-    #[test]
-    fn live_write_target_preflight_r2_correct_bucket_is_ok() {
-        let expected = LakehouseOwnerService::FoundationPlatform.production_r2_bucket_name();
-        assert!(
-            preflight_with_bucket(RuntimeEnvironment::Production, expected).is_ok(),
-            "the exact Foundation Platform production bucket must pass the preflight"
-        );
+        let message = refusal(&r2_env(RuntimeEnvironment::Production, wrong));
+        assert!(message.contains(production_bucket()), "{message}");
+        assert!(message.contains(wrong), "{message}");
     }
 
     #[test]
-    fn live_write_target_preflight_accepts_the_dedicated_local_r2_bucket() {
-        let expected = RuntimeEnvironment::Local.foundation_r2_bucket();
-        assert!(
-            preflight_with_bucket(RuntimeEnvironment::Local, expected).is_ok(),
-            "the local runtime must use its dedicated R2 bucket"
-        );
+    fn the_local_runtime_writes_its_own_r2_bucket() {
+        let bucket = RuntimeEnvironment::Local.foundation_r2_bucket();
+        assert!(preflight_with(&r2_env(RuntimeEnvironment::Local, bucket)).is_ok());
     }
 
-    #[tokio::test]
-    async fn live_write_storage_requires_runtime_context_before_building_an_adapter() {
-        const VARS: [&str; 5] = [
-            "FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER",
-            "FOUNDATION_PLATFORM_BRONZE_LOCAL_OBJECT_ROOT",
-            RUNTIME_ENVIRONMENT_ENV,
-            EXECUTION_CONTEXT_ENV,
-            PRELAUNCH_SHARED_ENV,
-        ];
-        let _guard = crate::test_support::async_env_lock().await;
-        let saved: Vec<(&str, Option<String>)> = VARS
-            .iter()
-            .map(|name| (*name, std::env::var(name).ok()))
-            .collect();
-
-        for name in VARS {
-            std::env::remove_var(name);
-        }
-        std::env::set_var("FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER", "local");
-        std::env::set_var(
-            "FOUNDATION_PLATFORM_BRONZE_LOCAL_OBJECT_ROOT",
-            "target/bronze-live-write-context-test",
-        );
-
-        let error = match super::live_write_bronze_object_storage_from_env().await {
-            Ok(_) => panic!("live storage construction must require explicit runtime context"),
-            Err(error) => error,
-        };
-
-        for (name, value) in saved {
-            match value {
-                Some(value) => std::env::set_var(name, value),
-                None => std::env::remove_var(name),
-            }
-        }
-
-        assert!(
-            error.to_string().contains(RUNTIME_ENVIRONMENT_ENV),
-            "error must identify the missing runtime context: {error}"
-        );
+    #[test]
+    fn a_live_write_needs_its_runtime_context() {
+        let env: BTreeMap<String, String> = [
+            ("FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER", "local"),
+            (
+                "FOUNDATION_PLATFORM_BRONZE_LOCAL_OBJECT_ROOT",
+                "target/bronze-live-write-context-test",
+            ),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect();
+        let message = refusal(&env);
+        assert!(message.contains(RUNTIME_ENVIRONMENT_ENV), "{message}");
     }
 }

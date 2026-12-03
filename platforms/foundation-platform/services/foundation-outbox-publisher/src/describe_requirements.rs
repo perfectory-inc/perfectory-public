@@ -38,12 +38,38 @@ fn described(command: &str) -> Option<clap::Command> {
 /// load from the environment themselves (goes as each command flattens its own, W126f).
 fn declared() -> clap::Command {
     type Augment = fn(clap::Command) -> clap::Command;
-    let libraries: [Augment; 5] = [
+    use foundation_publisher_collection as collection;
+    let libraries: [Augment; 30] = [
         crate::parcel_registry_load::settings,
         foundation_outbox::object_storage::PostgresRecoveryReaderSettings::augment_args,
         lakehouse_infrastructure::CatalogClientSettings::augment_args,
         lakehouse_infrastructure::AllowedTablesSetting::augment_args,
         foundation_outbox::object_storage::LakehouseReaderSettings::augment_args,
+        foundation_outbox::object_storage::LakehouseWriterSettings::augment_args,
+        foundation_publisher_core::runtime_environment::RuntimeContext::augment_args,
+        foundation_publisher_core::ledger_pool::LedgerDatabase::augment_args,
+        foundation_publisher_core::public_data_control_support::RepoRoot::augment_args,
+        collection::bronze_object_storage::LiveWritePreflightSettings::augment_args,
+        collection::bronze_object_members::MeasureSettings::augment_args,
+        collection::building_hub_bulk_collect::CollectSettings::augment_args,
+        collection::building_hub_bulk_collection_plan::BuildingHubBulkCollectionPlanSettings::augment_args,
+        collection::building_hub_bulk_ingest::BuildingHubBulkCollectionIngestSettings::augment_args,
+        collection::building_hub_bulk_ingest::BuildingHubBulkIngestSettings::augment_args,
+        collection::ingestion_run_recovery::AbandonSettings::augment_args,
+        collection::national_data_collection_rollout_approval_check::CheckSettings::augment_args,
+        collection::national_data_collection_rollout_approval_check::WriteSettings::augment_args,
+        collection::provider_acquisition_import::ImportSettings::augment_args,
+        collection::provider_acquisition_import::BronzeCommitSettings::augment_args,
+        collection::provider_acquisition_import::ReplaySettings::augment_args,
+        collection::provider_acquisition_import::StagingDirSetting::augment_args,
+        collection::provider_acquisition_plan::ProviderAcquisitionPlanSettings::augment_args,
+        collection::public_data_bronze_lane_orchestrator::OrchestratorSettings::augment_args,
+        collection::rt_molit_real_transaction_collect::RtMolitCollectSettings::augment_args,
+        collection::rt_molit_real_transaction_export_ingest::RtMolitExportIngestSettings::augment_args,
+        collection::vworld_cadastral_silver_shard_export::ShardExportSettings::augment_args,
+        collection::vworld_dataset_collection_plan::VWorldDatasetCollectionPlanSettings::augment_args,
+        collection::vworld_dataset_file_ingest::VWorldDatasetFileIngestSettings::augment_args,
+        collection::vworld_dataset_file_inventory::VWorldDatasetFileInventorySettings::augment_args,
     ];
     let libraries = libraries
         .into_iter()

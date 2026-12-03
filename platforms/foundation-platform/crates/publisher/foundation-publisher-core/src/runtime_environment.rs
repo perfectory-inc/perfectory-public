@@ -6,6 +6,7 @@
 //! operational commands must make both their backend target and process context explicit.
 
 use anyhow::{bail, Context};
+use foundation_shared_kernel::settings::{self, non_blank};
 use lakehouse_domain::LakehouseOwnerService;
 
 /// Environment variable carrying the canonical runtime environment name. The R2 client reads the
@@ -16,6 +17,51 @@ pub const RUNTIME_ENVIRONMENT_ENV: &str =
 pub const EXECUTION_CONTEXT_ENV: &str = "FOUNDATION_PLATFORM_EXECUTION_CONTEXT";
 /// Explicit acknowledgement required when a developer process targets production before launch.
 pub const PRELAUNCH_SHARED_ENV: &str = "FOUNDATION_PLATFORM_PRELAUNCH_SHARED";
+
+/// The runtime context an operational command runs under (root ADR-0410 R1).
+///
+/// The backend it targets, where the process runs, and the pre-launch acknowledgement. Optional to clap,
+/// so a command that needs none parses it too; [`Self::checked`] requires the first two.
+#[derive(clap::Args, Clone, Debug, Default)]
+pub struct RuntimeContext {
+    #[arg(id = "runtime_context_environment", long = "runtime-env", env = RUNTIME_ENVIRONMENT_ENV, value_parser = non_blank)]
+    environment: Option<String>,
+    #[arg(long = "execution-context", env = EXECUTION_CONTEXT_ENV, value_parser = non_blank)]
+    execution_context: Option<String>,
+    #[arg(long = "prelaunch-shared", env = PRELAUNCH_SHARED_ENV, value_parser = non_blank)]
+    prelaunch_shared: Option<String>,
+}
+
+impl RuntimeContext {
+    /// The runtime environment, required.
+    ///
+    /// # Errors
+    /// Fails when it is not set or not one of the four.
+    pub fn environment(&self) -> anyhow::Result<RuntimeEnvironment> {
+        RuntimeEnvironment::parse(self.environment.as_deref().with_context(|| {
+            format!("{RUNTIME_ENVIRONMENT_ENV} is required for operational commands")
+        })?)
+    }
+
+    /// The runtime environment, checked against where the process runs and the pre-launch acknowledgement.
+    ///
+    /// # Errors
+    /// Fails when either is not set or unusable, or when they do not go together.
+    pub fn checked(&self) -> anyhow::Result<RuntimeEnvironment> {
+        let environment = self.environment()?;
+        let context =
+            ExecutionContext::parse(self.execution_context.as_deref().with_context(|| {
+                format!("{EXECUTION_CONTEXT_ENV} is required for operational commands")
+            })?)?;
+        let prelaunch_shared = match self.prelaunch_shared.as_deref() {
+            None | Some("0") => false,
+            Some("1") => true,
+            Some(other) => bail!("{PRELAUNCH_SHARED_ENV} must be 0 or 1, got '{other}'"),
+        };
+        validate_execution_context(environment, context, prelaunch_shared)?;
+        Ok(environment)
+    }
+}
 
 /// Canonical deployment environments understood by Foundation operational commands.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -57,14 +103,6 @@ impl ExecutionContext {
         }
     }
 
-    /// Reads the required process context from the environment.
-    pub fn from_env() -> anyhow::Result<Self> {
-        let raw = std::env::var(EXECUTION_CONTEXT_ENV).with_context(|| {
-            format!("{EXECUTION_CONTEXT_ENV} is required for operational commands")
-        })?;
-        Self::parse(&raw)
-    }
-
     /// Returns the stable wire value.
     #[cfg(any(test, feature = "test-fixtures"))]
     #[must_use]
@@ -103,10 +141,7 @@ impl RuntimeEnvironment {
     ///
     /// Returns an error when the variable is missing or invalid.
     pub fn from_env() -> anyhow::Result<Self> {
-        let raw = std::env::var(RUNTIME_ENVIRONMENT_ENV).with_context(|| {
-            format!("{RUNTIME_ENVIRONMENT_ENV} is required for operational commands")
-        })?;
-        Self::parse(&raw)
+        settings::load::<RuntimeContext>()?.environment()
     }
 
     /// Reads and validates both the backend target and the process context.
@@ -115,11 +150,7 @@ impl RuntimeEnvironment {
     /// acknowledgement. This prevents a copied production bucket from silently becoming a
     /// developer default while preserving the requested pre-launch sharing policy.
     pub fn from_env_with_execution_context() -> anyhow::Result<Self> {
-        let environment = Self::from_env()?;
-        let context = ExecutionContext::from_env()?;
-        let prelaunch_shared = prelaunch_shared_from_env()?;
-        validate_execution_context(environment, context, prelaunch_shared)?;
-        Ok(environment)
+        settings::load::<RuntimeContext>()?.checked()
     }
 
     /// Returns the stable wire value.
@@ -164,17 +195,6 @@ impl RuntimeEnvironment {
 }
 
 /// Parses the explicit pre-launch acknowledgement flag.
-fn prelaunch_shared_from_env() -> anyhow::Result<bool> {
-    match std::env::var(PRELAUNCH_SHARED_ENV)
-        .unwrap_or_default()
-        .trim()
-    {
-        "" | "0" => Ok(false),
-        "1" => Ok(true),
-        other => bail!("{PRELAUNCH_SHARED_ENV} must be 0 or 1, got '{other}'"),
-    }
-}
-
 /// Validates the relationship between process location and backend target.
 ///
 /// The pre-launch acknowledgement is intentionally narrow: it is valid only for a developer
