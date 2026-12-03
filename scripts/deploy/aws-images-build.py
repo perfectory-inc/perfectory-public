@@ -360,7 +360,7 @@ sys.path.insert(0, "/opt/foundation-platform/current/orchestration/dagster/aws")
 import boto3, dagster_pipes, collect_lane, task_lane
 for job_id, lane in task_lane.task_lanes(collect_lane.contract()).items():
     assert lane["files"]["task"]["python"] == sys.executable, (job_id, sys.executable)
-    entry = lane["environment"]["BATCH_ENTRYPOINT"]
+    entry = lane["files"]["task"]["environment"]["BATCH_ENTRYPOINT"]
     assert os.access(entry, os.X_OK), entry
 assert os.access("/opt/raonk-2018/raonk-2018", os.X_OK), "the agent"
 assert os.access("/usr/local/bin/foundation-outbox-publisher", os.X_OK), "the publisher"
