@@ -435,7 +435,7 @@ def run(arguments: argparse.Namespace) -> int:
             return 0
         if stack.get("snapshot_before_apply"):
             snapshot(c, stack, commit)
-        return apply(stack_dir, env, plan_file, work, arguments.stack)
+        return apply(stack_dir, env, plan_file, work, arguments.stack, inputs)
     finally:
         for path in (inputs, plan_file, backend, work / "release.tfvars.json"):
             path.unlink(missing_ok=True)
@@ -487,10 +487,15 @@ def stale_lock(errors: str) -> str | None:
     return found.group(1)
 
 
-def apply(stack_dir: pathlib.Path, env: dict, plan_file: pathlib.Path, work: pathlib.Path, name: str) -> int:
-    """Apply the saved plan; its progress reaches the terminal, its outputs only the log in the work directory."""
-    process = subprocess.Popen([tofu_binary(), "apply", "-no-color", "-input=false", str(plan_file)], cwd=stack_dir, env=env,
-                               stdout=subprocess.PIPE, text=True, encoding="utf-8")
+def apply(stack_dir: pathlib.Path, env: dict, plan_file: pathlib.Path, work: pathlib.Path, name: str,
+          inputs: pathlib.Path) -> int:
+    """Apply the saved plan; its progress reaches the terminal, its outputs only the log in the work directory.
+
+    With the variables, as `show`: an edge stack's state is encrypted with a key its variables name, and OpenTofu
+    evaluates the encryption block at apply too (W123l, 2026-12-03 11:58Z: the cloudflare-apply after #1948 planned and
+    showed both edge stacks, then failed applying them on var.state_kms_key_id)."""
+    process = subprocess.Popen([tofu_binary(), "apply", "-no-color", "-input=false", f"-var-file={inputs}", str(plan_file)],
+                               cwd=stack_dir, env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8")
     showing = True
     with (work / "apply.log").open("w", encoding="utf-8") as log:
         for line in process.stdout:

@@ -355,6 +355,27 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
         self.assertEqual(calls[2][5:], tuple(retired["keep"]))
         self.assertIn("-destroy", calls[3])
 
+    def test_the_plan_is_applied_with_the_variables(self) -> None:
+        # W123l 2026-12-03 11:58Z: after #1948 the edge stacks planned and showed, then `tofu apply <plan>` failed on
+        # var.state_kms_key_id: OpenTofu evaluates the encryption block at apply too, so the variables go with it.
+        module = load()
+        started = []
+
+        class Process:
+            stdout = iter(["Apply complete!"])
+
+            def wait(self):
+                return 0
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(module, "tofu_binary", return_value="tofu"),                 mock.patch.object(module.subprocess, "Popen", side_effect=lambda command, **_: started.append(command) or Process()),                 mock.patch.object(module, "memory_peak"), redirect_stdout(io.StringIO()):
+            inputs = pathlib.Path(work) / "inputs.tfvars.json"
+            self.assertEqual(module.apply(pathlib.Path(work), {}, pathlib.Path(work) / "plan", pathlib.Path(work), "cdn",
+                                          inputs), 0)
+        self.assertEqual(len(started), 1)
+        self.assertIn(f"-var-file={inputs}", started[0])
+        self.assertLess(started[0].index(f"-var-file={inputs}"), started[0].index(str(pathlib.Path(work) / "plan")),
+                        "options before the plan file")
+
     def test_the_plan_is_shown_with_the_variables(self) -> None:
         # W123k 2026-12-03 09:00Z: an edge stack's plan is encrypted with a KMS key its variables name; `tofu show`
         # without them failed on both edge stacks in the first real cloudflare-apply.
