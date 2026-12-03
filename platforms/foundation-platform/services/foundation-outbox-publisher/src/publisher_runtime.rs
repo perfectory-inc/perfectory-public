@@ -71,17 +71,58 @@ pub(super) async fn run_publisher_once() -> anyhow::Result<()> {
     let fallback_broadcaster = fallback_broadcaster()?;
     let catalog_broadcaster = catalog_broadcaster(pool.clone(), fallback_broadcaster).await?;
     let config = publisher_config()?;
-    let catalog_stats = OutboxWorker::new(pool, catalog_broadcaster, config, OutboxScope::Catalog)
-        .tick()
-        .await
-        .context("catalog outbox publish-once tick failed")?;
+    let (max_retries, held_types) = (config.max_retries, config.held_event_types.clone());
+    let catalog_stats = OutboxWorker::new(
+        pool.clone(),
+        catalog_broadcaster,
+        config,
+        OutboxScope::Catalog,
+    )
+    .tick()
+    .await
+    .context("catalog outbox publish-once tick failed")?;
     tracing::info!(
         catalog_published = catalog_stats.published,
         catalog_retried = catalog_stats.retried,
         catalog_dead_lettered = catalog_stats.dead_lettered,
         "outbox publish-once succeeded"
     );
+    let (pending, held) = queue_left(&pool, max_retries, &held_types).await?;
+    // Root ADR-0636 §2 (coordinator 2026-12-03): what the tick did and what it left, into the run's
+    // materialization; the AWS asset warns when pending grows or a row was quarantined.
+    let summary = serde_json::json!({
+        "delivered": catalog_stats.published,
+        "retried": catalog_stats.retried,
+        "quarantined": catalog_stats.dead_lettered,
+        "pending": pending,
+        "held": held,
+    });
+    foundation_publisher_core::pipes::outcome(
+        if catalog_stats.published > 0 {
+            "changed"
+        } else {
+            "unchanged"
+        },
+        Some(&summary),
+    );
     Ok(())
+}
+
+/// The catalog outbox's rows after a tick that a relay still owes: pending (unpublished, under the
+/// retry limit, a type it claims) and held (a type it leaves pending, root ADR-0636 §2).
+async fn queue_left(
+    pool: &PgPool,
+    max_retries: i32,
+    held_types: &[String],
+) -> anyhow::Result<(i64, i64)> {
+    sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE NOT (type = ANY($2::text[]))),                 count(*) FILTER (WHERE type = ANY($2::text[]))          FROM catalog.outbox_event WHERE published_at IS NULL AND retry_count < $1",
+    )
+    .bind(max_retries)
+    .bind(held_types)
+    .fetch_one(pool)
+    .await
+    .context("failed to count what the catalog outbox still owes")
 }
 
 pub(super) fn write_r2_smoke_metrics(

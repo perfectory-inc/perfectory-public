@@ -58,7 +58,17 @@ ADR-0410 의 Debezium 안은 호스트의 Kafka 를 전제했는데 AWS 스택(`
    - AWS 의 전하기는 객체 저장소가 없다(`FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER=none`). 전하면 객체를 쓰는 이벤트
      (매니페스트 포인터·런타임 매니페스트, `OBJECT_WRITING_EVENT_TYPES`)는 집지 않고 대기로 남겨 보이게 둔다. 효과 없이
      전한 것으로 표시하지 않는다. §3 이 매니페스트를 자산으로 만들면 이 예외는 없어진다.
-   - 호스트 작업 `outbox_publish` 는 이 자산이 AWS 에서 처음 성공한 PR 에서 `enabled:false` 가 된다.
+   - 호스트 작업 `outbox_publish` 는 호스트의 DB 를 전한다. 이 자산은 AWS 의 DB(RDS)를 전하므로 둘은 다른 outbox 다.
+     그래서 호스트 작업은 호스트 DB 에 쓰는 마지막 생산자가 옮길 때 `enabled:false` 가 된다(코디네이터 2026-12-03, W123f.
+     처음 적은 "이 자산이 처음 성공한 PR 에서" 를 고친다: 그때 끄면 아래 생산자의 이벤트가 호스트 DB 에서 대기로 남는다).
+     생산자는 둘이다. (1) 호스트가 돌리는 작업(ADR-0625 의 `runs_on_host`) 중 operations 묶음 밖의 것. 수집기의 Bronze
+     쓰기가 orphan_candidate.displaced 를 더하고, 적재·Gold 가 카탈로그 이벤트를 더한다. 2026-12-03 에는 source_sweep,
+     court_auction_collect, industrial_complex_address_source_collect, rt_molit_real_transaction_collect,
+     parcel_number_change_history, bronze_epoch, bronze_ledger_export, court_auction_silver 다. (2) 호스트의
+     `foundation-api`(검토 적용·지도 편집). 둘 중 하나라도 남았는데 끄면 `orchestration/tests/test_aws_outbox_relay.py` 가
+     실패한다.
+   - `publish-outbox-once` 는 전한·재시도·격리 수와 남은 대기·보류 수를 Pipes 로 이 자산의 materialization 에 낸다.
+     검사 `outbox_drains` 는 격리된 줄이 있거나 대기가 앞 run 보다 늘면 경고(WARN)다(코디네이터 2026-12-03).
    - 수집기 밖의 생산자는 아직 호스트에 있다(코디네이터 2026-12-03). `industrial_complex.*` 의 정준 적재(호스트 유닛
      `industrial_complex_canonical_load`)는 AWS 로 옮기는 전환에서 그 자산을 `outbox/catalog` 의 상류로 더한다. API 의
      검토 적용이 쓰는 이벤트를 무엇이 시작하는지는 API 가 옮길 때 정한다.

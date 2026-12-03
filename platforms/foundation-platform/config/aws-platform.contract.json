@@ -245,7 +245,7 @@
   "outbox": {
     "role": "outbox-relay",
     "size": "small",
-    "reason": "Root ADR-0636: the relay of the foundation database's catalog outbox (catalog.outbox_event) on AWS, an asset of the AWS code location downstream of every collector here, started when one's data version changes (a collector's Bronze write adds its collection.raw_written rows in the same transaction). Its run runs the publisher's publish-outbox-once with no object storage, so the events whose delivery writes objects stay pending and visible until the manifest is an asset (§3). Its role, under the run path, reads the database role's secret and nothing else; size is a collect size class."
+    "reason": "Root ADR-0636: the relay of the foundation database's catalog outbox (catalog.outbox_event) on AWS, an asset of the AWS code location downstream of every collector here, started when one's data version changes (a collector's Bronze write adds its orphan_candidate.displaced rows in the same transaction). Its run runs the publisher's publish-outbox-once with no object storage, so the events whose delivery writes objects stay pending and visible until the manifest is an asset (§3); the command reports what it delivered, retried and quarantined and what it left pending and held into the materialization, and the check outbox_drains warns when a row was quarantined or pending grew since the run before (coordinator 2026-12-03). Its role, under the run path, reads the database role's secret and nothing else; size is a collect size class."
   },
   "collect": {
     "credential_ttl_seconds": 3600,

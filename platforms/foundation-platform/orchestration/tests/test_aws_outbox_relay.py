@@ -90,5 +90,124 @@ class TheRelayIsAnAssetAfterTheCollectors(unittest.TestCase):
         self.assertEqual([event.asset_key for event in result.get_asset_materialization_events()], [spec.key])
 
 
+# The publisher's stand-in that reports its tick through Pipes, as foundation_publisher_core::pipes::outcome does.
+REPORTING_STAND_IN = """#!/usr/bin/env python3
+import json, os
+from dagster_pipes import open_dagster_pipes
+with open_dagster_pipes() as pipes:
+    summary = json.loads(os.environ["RELAY_SUMMARY"])
+    pipes.report_asset_materialization(metadata={
+        "outcome": {"raw_value": "changed" if summary["delivered"] else "unchanged", "type": "text"},
+        "summary": {"raw_value": summary, "type": "json"}})
+"""
+
+
+class TheRunSaysWhatItLeft(unittest.TestCase):
+    """The relay's counts go into its materialization and a warning when the outbox got worse (coordinator
+    2026-12-03, W123f): a quarantined row, or more pending than the run before left."""
+
+    def test_a_quarantined_row_or_a_growing_backlog_warns_and_a_draining_one_passes(self):
+        tick = {"delivered": 4, "retried": 0, "quarantined": 0, "pending": 2, "held": 7}
+        self.assertEqual(outbox.drains(tick, None), (True, "pending 2"))
+        self.assertTrue(outbox.drains(tick, 9)[0])
+        self.assertEqual(outbox.drains(tick, 2), (True, "pending 2, was 2"))
+        self.assertEqual(outbox.drains({**tick, "pending": 3}, 2), (False, "pending grew from 2 to 3"))
+        self.assertFalse(outbox.drains({**tick, "quarantined": 1}, None)[0])
+        # A command that reported nothing is not a drained outbox.
+        self.assertFalse(outbox.drains(None, 2)[0])
+        self.assertFalse(outbox.drains({"delivered": 1}, None)[0])
+
+    @unittest.skipIf(dagster is None, "dagster is installed in CI")
+    def test_the_check_compares_each_run_with_the_one_before(self):
+        defs = outbox.definitions([dagster.AssetKey(path) for path in COLLECTORS],
+                                  dagster.AutomationCondition.eager(), CONTRACT)
+        key = dagster.AssetKey(["outbox", "catalog"])
+        instance = dagster.DagsterInstance.ephemeral()
+        with tempfile.TemporaryDirectory() as directory:
+            program = pathlib.Path(directory) / "publisher"
+            program.write_text(REPORTING_STAND_IN, encoding="utf-8")
+            program.chmod(program.stat().st_mode | stat.S_IEXEC)
+
+            def tick(**summary):
+                with mock.patch.dict(os.environ, {"FOUNDATION_PLATFORM_PUBLISHER_BIN": str(program),
+                                                  "RELAY_SUMMARY": json.dumps(summary)}), \
+                        mock.patch.object(outbox, "database_url", lambda platform: "postgres://synthetic"):
+                    result = dagster.materialize(defs.assets, selection=[key], instance=instance)
+                self.assertTrue(result.success)
+                [evaluation] = result.get_asset_check_evaluations()
+                return evaluation
+
+            first = tick(delivered=5, retried=0, quarantined=0, pending=3, held=1)
+            self.assertTrue(first.passed)
+            self.assertEqual(first.severity, dagster.AssetCheckSeverity.WARN)
+            grown = tick(delivered=0, retried=2, quarantined=0, pending=6, held=1)
+            self.assertFalse(grown.passed)
+            self.assertEqual(grown.metadata["why"].value, "pending grew from 3 to 6")
+            drained = tick(delivered=6, retried=0, quarantined=0, pending=0, held=1)
+            self.assertTrue(drained.passed)
+        latest = instance.get_latest_materialization_event(key)
+        self.assertEqual(outbox.reported_summary(latest.asset_materialization.metadata)["delivered"], 6)
+
+
+ORCHESTRATION = PLATFORM / "orchestration"
+sys.path.insert(0, str(ORCHESTRATION / "dags"))
+import job_specs  # noqa: E402
+
+HOST_RELAY = "outbox_publish"
+# The host services that write the host's foundation database: the API (a review's apply, a map edit).
+HOST_WRITING_SERVICES = ("foundation-api",)
+
+
+def compose_services(path):
+    """The service names of a Compose file: the two-space keys under `services:`."""
+    names, inside = [], False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line and not line.startswith((" ", "#")):
+            inside = line.rstrip() == "services:"
+        elif inside and line.startswith("  ") and not line.startswith("   ") and line.rstrip().endswith(":"):
+            names.append(line.strip()[:-1])
+    return names
+
+
+def host_producers(jobs, hosted, services):
+    """What still writes the host's foundation database, so its outbox (root ADR-0636 §2, coordinator 2026-12-03):
+    every job the host runs outside the operations group (a collector's Bronze write adds its
+    orphan_candidate.displaced, a load or a Gold its catalog events) and the host services that write it."""
+    return sorted([job["id"] for job in jobs["jobs"] if job["id"] in hosted and job["id"] != HOST_RELAY
+                   and job.get("dagster_group") != "operations"]
+                  + [service for service in services if service in HOST_WRITING_SERVICES])
+
+
+class TheHostRelayStaysWhileTheHostDatabaseHasProducers(unittest.TestCase):
+    """The host's outbox_publish relays the host's database, not the AWS one: switching it off while a producer
+    still writes there would leave their events pending (ADR-0636 §2's removal condition)."""
+
+    def test_the_host_relay_runs_while_any_producer_of_the_host_database_does(self):
+        jobs = json.loads((ORCHESTRATION / "jobs.v1.json").read_text(encoding="utf-8"))
+        hosted = job_specs.runs_on_host(jobs)
+        producers = host_producers(jobs, hosted, compose_services(PLATFORM / "docker-compose.yml"))
+        if producers:
+            self.assertIn(HOST_RELAY, hosted, f"{HOST_RELAY} is off while {producers} still write the host database; "
+                          "it goes with the last of them (root ADR-0636 §2)")
+
+    def test_a_producer_is_a_host_data_job_or_a_writing_service_and_the_relay_is_not_one(self):
+        jobs = {"jobs": [{"id": HOST_RELAY, "dagster_group": "operations"},
+                         {"id": "synthetic_collect", "dagster_group": "collect"},
+                         {"id": "synthetic_audit", "dagster_group": "operations"},
+                         {"id": "synthetic_off", "dagster_group": "collect"}]}
+        hosted = {HOST_RELAY, "synthetic_collect", "synthetic_audit"}
+        self.assertEqual(host_producers(jobs, hosted, ["postgres", "foundation-api"]),
+                         ["foundation-api", "synthetic_collect"])
+        self.assertEqual(host_producers(jobs, {HOST_RELAY, "synthetic_audit"}, ["postgres"]), [])
+
+    def test_the_compose_reader_names_the_services_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            compose = pathlib.Path(directory) / "compose.yml"
+            compose.write_text("x-common: &c\n  image: a\nservices:\n  api:\n    image: a\n    environment:\n"
+                               "      KEY: v\n  db:\n    image: b\nvolumes:\n  data:\n", encoding="utf-8")
+            self.assertEqual(compose_services(compose), ["api", "db"])
+        self.assertIn("foundation-api", compose_services(PLATFORM / "docker-compose.yml"))
+
+
 if __name__ == "__main__":
     unittest.main()
