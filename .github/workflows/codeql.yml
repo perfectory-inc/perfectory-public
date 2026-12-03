@@ -17,6 +17,12 @@ on:
 permissions:
   contents: read
 
+# Each run on its own (no pull request runs this file): the per-language groups of `analyze` cancel a
+# superseded analysis, and a run's daily verdict waits on nothing.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
