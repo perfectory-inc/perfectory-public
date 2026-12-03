@@ -257,19 +257,22 @@ fn plain(status: StatusCode, message: &'static str) -> Response {
     (status, [(header::CACHE_CONTROL, "no-store")], message).into_response()
 }
 
-/// The session cookie: a random id, `HttpOnly`, `SameSite=Lax`, `Secure` on https, `Path=/`.
-fn session_cookie(state: &AppState, value: String) -> Cookie<'static> {
+/// The session cookie: a random id, `HttpOnly`, `SameSite=Lax`, `Secure` always, `Path=/`.
+///
+/// `Secure` holds on the local `http://127.0.0.1` default too: browsers treat loopback as a secure
+/// context and keep a `Secure` cookie it sets, so no deployment can send the session in the clear.
+fn session_cookie(value: String) -> Cookie<'static> {
     Cookie::build((SESSION_COOKIE, value))
         .path("/")
         .http_only(true)
         .same_site(SameSite::Lax)
-        .secure(state.config.secure_cookies())
+        .secure(true)
         .build()
 }
 
 /// The login cookie, holding a random value for one sign-in.
 ///
-/// `HttpOnly`, `SameSite=Lax` (the issuer's redirect back is a top-level GET), `Secure` and
+/// `HttpOnly`, `SameSite=Lax` (the issuer's redirect back is a top-level GET), `Secure` always,
 /// `__Secure-` on https, `Path=/auth/callback`, gone when the pending sign-in is.
 fn login_cookie(state: &AppState, value: String) -> Cookie<'static> {
     let name = if state.config.secure_cookies() {
@@ -281,7 +284,7 @@ fn login_cookie(state: &AppState, value: String) -> Cookie<'static> {
         .path(CALLBACK_PATH)
         .http_only(true)
         .same_site(SameSite::Lax)
-        .secure(state.config.secure_cookies())
+        .secure(true)
         .build()
 }
 
@@ -387,7 +390,7 @@ async fn finish_sign_in(
             "sign-in is unavailable; try again",
         );
     }
-    let mut cookie = session_cookie(state, id);
+    let mut cookie = session_cookie(id);
     cookie.set_max_age(SESSION_COOKIE_LIFETIME);
     let jar = CookieJar::new().add(cookie);
     (jar, Redirect::to("/")).into_response()
@@ -436,7 +439,7 @@ async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Respo
         url.to_string()
     });
     // A removal cookie is sent only for a cookie the request brought (cookie 0.18 `CookieJar::remove`).
-    let jar = CookieJar::from_headers(&headers).remove(session_cookie(&state, String::new()));
+    let jar = CookieJar::from_headers(&headers).remove(session_cookie(String::new()));
     (
         jar,
         [(header::CACHE_CONTROL, "no-store")],

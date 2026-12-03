@@ -390,6 +390,7 @@ async fn begin_sign_in(
     let login_cookie = set_cookie_named(&login, LOGIN_COOKIE_PLAIN).ok_or("no login cookie")?;
     for attribute in [
         "HttpOnly",
+        "Secure",
         "SameSite=Lax",
         "Path=/auth/callback",
         "Max-Age=600",
@@ -475,7 +476,7 @@ async fn sign_in(
     );
     let cookie = set_cookie_named(&callback, SESSION_COOKIE).ok_or("no cookie")?;
     assert!(
-        cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"),
+        cookie.contains("HttpOnly") && cookie.contains("Secure") && cookie.contains("SameSite=Lax"),
         "{cookie}"
     );
     let pair = cookie.split(';').next().ok_or("empty cookie")?.to_owned();
