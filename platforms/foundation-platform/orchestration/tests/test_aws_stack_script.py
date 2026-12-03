@@ -12,6 +12,7 @@ a stack with snapshot_before_apply snapshots its own database instance before a 
 and deletes only the snapshots this step made that are past the retention.
 """
 
+import hashlib
 import importlib.util
 import inspect
 import io
@@ -138,7 +139,7 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
         self.assertIn("--commit", str(raised.exception))
 
     def test_every_variable_the_contract_lists_has_a_producer(self) -> None:
-        for name, stack in self.contract["ci"]["stacks"].items():
+        for name, stack in self.module.stacks(self.contract).items():
             for variable in stack["variables"]:
                 self.assertTrue(variable in self.module.PRODUCERS or variable in self.module.RELEASE_VARIABLES or variable == "code_location_image",
                                 f"{name}: nothing produces {variable}")
@@ -317,11 +318,16 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
 
         def tofu(_, __, *args, stdout=None):
             calls.append(("tofu", *args))
-            return 2 if args[0] == "plan" else 0
+            return 0
+
+        def tofu_plan(_, __, ___, command):
+            calls.append(("tofu", *command))
+            return 2, ""
 
         shown = mock.Mock(returncode=0, stdout=json.dumps({"resource_changes": [], "output_changes": {}}))
         with mock.patch.object(module, "account_is_the_contract_s"), mock.patch.object(module, "variables", return_value={}), \
-                mock.patch.object(module, "tofu", side_effect=tofu), mock.patch.object(module, "in_state", return_value=state), \
+                mock.patch.object(module, "tofu", side_effect=tofu), mock.patch.object(module, "tofu_plan", side_effect=tofu_plan), \
+                mock.patch.object(module, "in_state", return_value=state), \
                 mock.patch.object(module, "drop", side_effect=lambda *a: calls.append(("drop",))), \
                 mock.patch.object(module, "snapshot", side_effect=lambda *a: calls.append(("snapshot",))), \
                 mock.patch.object(module, "apply", side_effect=lambda *a: calls.append(("apply",)) or 0), \
@@ -431,6 +437,154 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
             if stack.get("snapshot_before_apply"):
                 self.assertIsNotNone(module.lakekeeper_environment(stack)["databases"]["instance"], name)
                 self.assertGreater(stack["snapshot_before_apply"]["retention_days"], 0)
+
+
+# What OpenTofu prints when a state's lock is held (a value-free copy of the 2026-11-23 front-door message).
+EDGE_LOCK = ("Error: Error acquiring the state lock\n\nError message: operation error S3: PutObject, StatusCode: 412\n"
+             "Lock Info:\n  ID:        1021d4b4-e9d3-8ad0-e1c2-e2eb3576801a\n"
+             "  Path:      foundation-platform-edge-settings-state-prod/cdn/terraform.tfstate\n"
+             "  Operation: OperationTypeApply\n  Who:       {who}\n  Version:   1.13.10\n")
+EDGE_SECRETS = {"CLOUDFLARE_API_TOKEN": "edge-token-value", "CLOUDFLARE_ACCOUNT_ID": "0123456789abcdef",
+                "PERFECTORY_CI_TOFU_STATE_TOKEN_ID": "state-token-id", "PERFECTORY_CI_TOFU_STATE_TOKEN": "state-token-value"}
+IN_THE_WORKFLOW = {"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "77",
+                   "GITHUB_WORKFLOW_REF": "o/r/.github/workflows/cloudflare-apply.yml@refs/heads/main"}
+
+
+class TheEdgeStacks(unittest.TestCase):
+    """Root ADR-0637: the edge stacks run through the same script in the cloudflare-apply workflow, their state in R2
+    with the bucket's key pair in a backend file, and W119's lock, memory and loud-failure rules."""
+
+    def setUp(self) -> None:
+        self.module = load()
+        self.contract = self.module.contract()
+        self.work = pathlib.Path(tempfile.mkdtemp(prefix="aws-stack-edge-"))
+        self.addCleanup(shutil.rmtree, self.work, True)
+
+    def test_the_edge_stacks_are_the_contract_s_apart_from_the_aws_stacks_and_ci_applies_them(self) -> None:
+        every = self.module.stacks(self.contract)
+        edge = self.contract["ci"]["cloudflare"]["stacks"]
+        self.assertEqual(set(edge), {"shape-ledger", "cdn"})
+        self.assertFalse(set(edge) & set(self.contract["ci"]["stacks"]), "a pull request plans ci.stacks with the plan role")
+        for name in edge:
+            self.assertTrue(every[name]["edge"])
+            self.assertEqual(every[name]["applied_by"], "ci")
+            self.assertTrue((ROOT / "platforms" / "foundation-platform" / every[name]["dir"] / "main.tf").is_file())
+
+    def test_an_edge_stack_s_variables_come_from_the_secrets_and_the_contract_and_are_masked(self) -> None:
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {**EDGE_SECRETS, "GITHUB_ACTIONS": "true"}), redirect_stdout(out):
+            values = self.module.variables(self.contract, self.module.stacks(self.contract)["shape-ledger"], None, None, self.work)
+        self.assertEqual(values, {"account_id": "0123456789abcdef", "state_kms_key_id": "alias/perfectory-edge-state",
+                                  "state_kms_region": self.contract["region"]})
+        self.assertIn("::add-mask::0123456789abcdef", out.getvalue())
+
+    def test_a_missing_secret_fails_the_run_and_names_it(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=True), self.assertRaises(SystemExit) as raised:
+            self.module.variables(self.contract, self.module.stacks(self.contract)["shape-ledger"], None, None, self.work)
+        self.assertIn("CLOUDFLARE_ACCOUNT_ID", str(raised.exception))
+        self.assertIn("cloudflare-prod", str(raised.exception))
+
+    def test_the_backend_file_holds_the_bucket_s_key_pair_and_only_its_owner_reads_it(self) -> None:
+        path = self.work / "backend.hcl"
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {**EDGE_SECRETS, "GITHUB_ACTIONS": "true"}), redirect_stdout(out):
+            self.module.edge_backend(self.contract, self.module.stacks(self.contract)["cdn"], path)
+        secret = hashlib.sha256(b"state-token-value").hexdigest()
+        text = path.read_text(encoding="utf-8")
+        self.assertIn(f'bucket = "{self.contract["ci"]["cloudflare"]["state_bucket"]}"\nkey = "cdn/terraform.tfstate"\n', text)
+        self.assertIn('endpoints = { s3 = "https://0123456789abcdef.r2.cloudflarestorage.com" }', text)
+        self.assertIn(f'access_key = "state-token-id"\nsecret_key = "{secret}"\n', text)
+        self.assertIn(f"::add-mask::{secret}", out.getvalue(), "the derived secret is masked before anything prints it")
+        if os.name == "posix":
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def run_edge(self, arguments: list[str], plans: list[tuple[int, str]], running: str = "77\n") -> tuple[list, str, int]:
+        calls = []
+
+        def tofu(_, __, *args, stdout=None):
+            calls.append(("tofu", *args))
+            return 0
+
+        def tofu_plan(_, __, ___, command):
+            calls.append(("tofu", *command))
+            return plans.pop(0)
+
+        shown = mock.Mock(returncode=0, stdout=json.dumps({"resource_changes": [], "output_changes": {}}))
+        out = io.StringIO()
+        with mock.patch.object(self.module, "account_is_the_contract_s"), mock.patch.object(self.module, "variables", return_value={}), \
+                mock.patch.object(self.module, "tofu", side_effect=tofu), mock.patch.object(self.module, "tofu_plan", side_effect=tofu_plan), \
+                mock.patch.object(self.module, "apply", side_effect=lambda *a: calls.append(("apply",)) or 0), \
+                mock.patch.object(self.module, "gh", return_value=running), \
+                mock.patch.object(self.module.subprocess, "run", return_value=shown), mock.patch.object(self.module, "tofu_binary", return_value="tofu"), \
+                mock.patch.object(self.module, "work_root", return_value=self.work), \
+                mock.patch.dict(os.environ, {**EDGE_SECRETS, **IN_THE_WORKFLOW}), redirect_stdout(out), redirect_stderr(io.StringIO()):
+            status = self.module.main(arguments)
+        return calls, out.getvalue(), status
+
+    def test_an_edge_apply_inits_with_the_backend_file_and_removes_it(self) -> None:
+        calls, _, status = self.run_edge(["apply", "cdn", "--commit", "1" * 40], [(2, "")])
+        self.assertEqual(status, 0)
+        backend = self.work / "cdn" / "backend.hcl"
+        self.assertIn(f"-backend-config={backend}", calls[0])
+        self.assertEqual([call[1] if call[0] == "tofu" else call[0] for call in calls], ["init", "plan", "apply"])
+        self.assertFalse(backend.exists(), "the key pair does not outlive the run")
+        for call in calls:
+            self.assertNotIn("state-token-value", " ".join(call), "a value never reaches a command line")
+
+    def test_a_lock_a_finished_run_of_the_workflow_left_is_released_and_logged(self) -> None:
+        calls, out, status = self.run_edge(["apply", "cdn", "--commit", "1" * 40],
+                                           [(1, EDGE_LOCK.format(who="runner@fv-az123-456")), (2, "")])
+        self.assertEqual(status, 0)
+        self.assertEqual([call[1] if call[0] == "tofu" else call[0] for call in calls], ["init", "plan", "force-unlock", "plan", "apply"])
+        self.assertEqual(calls[2][2:], ("-force", "1021d4b4-e9d3-8ad0-e1c2-e2eb3576801a"))
+        self.assertIn("released the state lock 1021d4b4-e9d3-8ad0-e1c2-e2eb3576801a", out)
+
+    def test_a_lock_stays_while_another_run_of_the_workflow_is_in_progress(self) -> None:
+        with self.assertRaises(SystemExit):
+            self.run_edge(["apply", "cdn", "--commit", "1" * 40], [(1, EDGE_LOCK.format(who="runner@fv-az123-456"))],
+                          running="77\n78\n")
+
+    def test_a_lock_someone_else_holds_stays_an_error(self) -> None:
+        for holder in ("admin@laptop", "root@d0cec4949e25"):
+            with self.subTest(holder=holder), self.assertRaises(SystemExit):
+                self.run_edge(["apply", "cdn", "--commit", "1" * 40], [(1, EDGE_LOCK.format(who=holder))])
+        with mock.patch.dict(os.environ, {**IN_THE_WORKFLOW, "GITHUB_WORKFLOW_REF": "o/r/.github/workflows/aws-apply.yml@refs/heads/main"}), \
+                mock.patch.object(self.module, "gh", side_effect=AssertionError("asked")):
+            self.assertIsNone(self.module.stale_lock(EDGE_LOCK.format(who="runner@fv-az123-456")), "only the edge workflow's own runs")
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "false"}):
+            self.assertIsNone(self.module.stale_lock(EDGE_LOCK.format(who="runner@fv-az123-456")), "never from a laptop")
+
+    def test_a_killed_plan_is_named_a_likely_memory_kill(self) -> None:
+        with self.assertRaises(SystemExit) as raised:
+            self.run_edge(["apply", "cdn", "--commit", "1" * 40], [(-9, "")])
+        self.assertIn("killed (exit 137, SIGKILL), most likely out of memory", str(raised.exception))
+        with self.assertRaises(SystemExit) as raised:
+            self.module.killed(137, "tofu apply of cdn")
+        self.assertIn("tofu apply of cdn", str(raised.exception))
+
+    def test_the_daily_plan_fails_on_drift_and_says_so(self) -> None:
+        errors = io.StringIO()
+        with redirect_stderr(errors):
+            _, _, status = self.run_edge(["plan", "cdn", "--commit", "1" * 40, "--no-lock", "--require-no-changes"], [(2, "")])
+        self.assertEqual(status, 3)
+        self.assertNotIn("SSO", errors.getvalue())
+
+    def test_the_workflow_runs_the_script_for_each_edge_stack_and_is_in_the_release_scope(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "cloudflare-apply.yml").read_text(encoding="utf-8")
+        self.assertIn("aws-stack.py target --ref HEAD --workflow .github/workflows/cloudflare-apply.yml", workflow)
+        for name in self.contract["ci"]["cloudflare"]["stacks"]:
+            self.assertIn(f"aws-stack.py apply {name} ", workflow)
+            self.assertIn(f"aws-stack.py plan {name} ", workflow)
+        self.assertIn(f"role/perfectory-ci/{self.contract['ci']['cloudflare']['role']}", workflow)
+        self.assertIn(f"environment: {self.contract['ci']['cloudflare']['environment']}", workflow)
+        # The environment's secrets by their ADR-0247 names; the edge apply token reaches OpenTofu as CLOUDFLARE_API_TOKEN.
+        for name, secret in {"CLOUDFLARE_API_TOKEN": "PERFECTORY_CI_EDGE_APPLY_TOKEN", "CLOUDFLARE_ACCOUNT_ID": "CLOUDFLARE_ACCOUNT_ID",
+                             "PERFECTORY_CI_TOFU_STATE_TOKEN_ID": "PERFECTORY_CI_TOFU_STATE_TOKEN_ID",
+                             "PERFECTORY_CI_TOFU_STATE_TOKEN": "PERFECTORY_CI_TOFU_STATE_TOKEN"}.items():
+            self.assertIn(name, self.module.EDGE_SECRETS)
+            self.assertEqual(workflow.count(f"{name}: ${{{{ secrets.{secret} }}}}"), len(self.contract["ci"]["cloudflare"]["stacks"]))
+        scope = json.loads((ROOT / "tools" / "ci" / "change-scope.json").read_text(encoding="utf-8"))
+        self.assertIn(".github/workflows/cloudflare-apply.yml", scope["workflows"]["foundation-release-build.yml"]["paths"])
 
 
 if __name__ == "__main__":

@@ -67,9 +67,21 @@
       "state_key_alias": "alias/perfectory-edge-state",
       "state_key_deletion_days": 30,
       "vend_alias": "by-pnu-smoke",
-      "temporary_key_users": ["perfectory-cdn-apply"],
-      "temporary_key_users_reason": "W123's P4a, coordinator-approved 2026-12-02: the host's edge apply, still with the IAM user's key, rewrites the cdn and shape-ledger states from the pbkdf2 passphrase to this key (the passphrase as a fallback), so that user may Encrypt, Decrypt and GenerateDataKey with it until P4b moves the apply to the role. Remove this entry, and the user, then.",
-      "reason": "W123's move of the Cloudflare deploys off the data host (coordinator 2026-12-02). The workflows of GitHub environment cloudflare-prod (main only) assume this role with no stored key: it may do what the front door's IAM user perfectory-cdn-apply did (infra/cdn/apply-policy.json, the front door's CloudFront, ACM in us-east-1 and its budget, all in this account), whose key goes once the first CI apply is green; use the KMS key state_key_alias, which OpenTofu's aws_kms key provider encrypts the edge stacks' state with (shape-ledger, cdn, lakehouse-bucket; the console edge stays on the host); invoke the credential vendor through its vend_alias for the by-PNU smoke's read-only grant (the vendor's grant is its alias's, root ADR-0623 §2-2; the alias and its prefixes are the platform stack's); and tell the alarm topic when an apply fails. The key's administrators are the account's (its key policy hands the account's IAM the key), so the SSO admin decrypts a state by hand."
+      "state_bucket": "foundation-platform-edge-settings-state-prod",
+      "stacks": {
+        "shape-ledger": {
+          "dir": "infra/shape-ledger",
+          "state_key": "shape-ledger/terraform.tfstate",
+          "variables": ["account_id", "state_kms_key_id", "state_kms_region"]
+        },
+        "cdn": {
+          "dir": "infra/cdn",
+          "state_key": "cdn/terraform.tfstate",
+          "variables": ["workers_subdomain", "state_kms_key_id", "state_kms_region"]
+        }
+      },
+      "stacks_reason": "Root ADR-0637: the edge stacks .github/workflows/cloudflare-apply.yml plans and applies (scripts/deploy/aws-stack.py), one job each, after main's release build, and plans daily to tell drift. Their state is in the R2 bucket state_bucket under state_key (the bucket was made by the host's edge apply, which keeps only the console edge's state there, edge/terraform.tfstate), encrypted with state_key_alias; the Cloudflare half runs with the edge apply token, the AWS half (the front door's CloudFront, ACM and budget) as this role. Kept apart from ci.stacks: a pull request plans every ci.stacks entry with the plan role, which holds no Cloudflare token and no use of the state key. The lakehouse bucket's stack joins when W119's #1860 lands.",
+      "reason": "W123's move of the Cloudflare deploys off the data host (coordinator 2026-12-02). The workflows of GitHub environment cloudflare-prod (main only) assume this role with no stored key: it does what the front door's IAM user perfectory-cdn-apply did before it was deleted (infra/cdn/apply-policy.json, the front door's CloudFront, ACM in us-east-1 and its budget, all in this account); use the KMS key state_key_alias, which OpenTofu's aws_kms key provider encrypts the edge stacks' state with (stacks; the console edge stays on the host with its passphrase); invoke the credential vendor through its vend_alias for the by-PNU smoke's read-only grant (the vendor's grant is its alias's, root ADR-0623 §2-2; the alias and its prefixes are the platform stack's); and tell the alarm topic when an apply fails. The key's administrators are the account's (its key policy hands the account's IAM the key), so the SSO admin decrypts a state by hand."
     },
     "alarm": {
       "role": "perfectory-ci-alarm",

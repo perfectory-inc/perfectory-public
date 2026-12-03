@@ -15,27 +15,20 @@ Worker deploy, on every tick that finds the host on main's head. Each run:
 - keeps the state in the R2 bucket STATE_BUCKET (made here when missing), locked by OpenTofu's
   conditional PUT and encrypted with a passphrase made once on this host (runtime-secrets group
   edge-settings); its S3 key pair is derived from the account token (Cloudflare: the token's id and
-  the SHA-256 of its value), so no second credential exists. The pair goes in the backend config, not
-  the AWS_ environment, which belongs to the edge state key (below);
+  the SHA-256 of its value), so no second credential exists. The pair goes in a backend config file;
 - writes the tunnel token OpenTofu read back into the runtime-secrets group console-tunnel, and starts
   the console (foundation-release.sh console) when that token changed. Nobody copies it;
-- then applies the production shape ledger's bucket, infra/shape-ledger (root ADR-0476), the same way
-  under its own records: the bucket, its lock rules and its public read domain, with the account token
-  alone, the bucket and domain read from the R2 connection contract;
-- then applies the Seoul front door, infra/cdn (root ADR-0461), the same way under its own records,
-  once the runtime-secrets group aws-cdn holds the separate AWS account's apply key: CloudFront, its
-  certificates and the budget with that key, the zone's records with the account token, the state in
-  the same bucket under its own key. Without that key neither the ledger nor the front door applies, and
-  the run fails: their states are encrypted with the platform account's edge state key (W123, alias and
-  region from config/aws-platform.contract.json), which OpenTofu's aws_kms key provider uses through that
-  key in the AWS_ environment; the passphrase stays their fallback until each state has been written once
-  with the key (OpenTofu rewrites a state it read with the fallback). The console edge keeps the passphrase.
+
+The production shape ledger's bucket (infra/shape-ledger) and the Seoul front door (infra/cdn), which this program
+applied until W123, are GitHub Actions' since (.github/workflows/cloudflare-apply.yml, root ADR-0637): their states
+in the same bucket, under their own keys and encrypted with the platform account's edge state key, are not touched
+here.
 
 A failure exits 1 so the unit's OnFailure reports it. The same inputs with the same deployer files are
 applied at most ATTEMPTS times; after that the apply is not tried again until either changes, but every
 run still exits 1 and says so: an edge that does not converge is never quiet (2026-11-23..12-02 the
 front door failed on a stale lock and then skipped silently for nine days). Each OpenTofu container
-takes its module's memory from config/worker-deploys.contract.json and logs its peak; one killed (exit
+takes its memory from config/worker-deploys.contract.json and logs its peak; one killed (exit
 137) says it was most likely out of memory, and a state lock that a killed container of this unit left
 is released (stale_lock). Names and counts only; never a value or an address.
 """
@@ -78,17 +71,6 @@ LOCK_INFO = re.compile(r"Lock Info:\s*\n\s*ID:\s+(\S+).*?\n\s*Who:\s+[^@\s]+@(\S
 CONTAINER_HOSTNAME = re.compile(r"[0-9a-f]{12}")
 STATE_BUCKET = "foundation-platform-edge-settings-state-prod"
 STATE_KEY = "edge/terraform.tfstate"
-FRONT_DOOR_MODULE = "infra/cdn"
-FRONT_DOOR_CONTRACT = f"{PLATFORM}/config/cdn-front-door.contract.json"
-FRONT_DOOR_INPUTS = (f"{PLATFORM}/{FRONT_DOOR_MODULE}", FRONT_DOOR_CONTRACT)
-FRONT_DOOR_STATE_KEY = "cdn/terraform.tfstate"
-SHAPE_LEDGER_MODULE = "infra/shape-ledger"
-SHAPE_LEDGER_INPUTS = (f"{PLATFORM}/{SHAPE_LEDGER_MODULE}",)
-SHAPE_LEDGER_STATE_KEY = "shape-ledger/terraform.tfstate"
-FRONT_DOOR_GROUP = "aws-cdn"
-FRONT_DOOR_KEY_NAMES = ("FOUNDATION_PLATFORM_AWS_CDN_ACCESS_KEY_ID", "FOUNDATION_PLATFORM_AWS_CDN_SECRET_ACCESS_KEY")
-# Where the edge state key's alias (ci.cloudflare.state_key_alias) and region (region) are written.
-AWS_PLATFORM_CONTRACT = f"{PLATFORM}/config/aws-platform.contract.json"
 TOKEN_NAME = "FOUNDATION_PLATFORM_WORKERS_WRITER_TOKEN"
 PASSPHRASE_NAME = "FOUNDATION_PLATFORM_EDGE_STATE_PASSPHRASE"
 DRIFT_SECONDS = 24 * 3600
@@ -196,7 +178,7 @@ def tofu(host: Host, tree: pathlib.Path, env: dict[str, str], *args: str, module
     only place it writes. Values pass by name from the environment, never on a command line."""
 
     names = sorted(env)
-    memory = memory_limit(tree, module)
+    memory = memory_limit(tree)
     command = ["docker", "run", "--rm", "--init", "--memory", memory, "--memory-swap", memory, "--pids-limit", "512",
                "--read-only", "--tmpfs", "/tmp", "-v", f"{tree}:/src:ro", "-v", f"{host.state / work}:/work",
                "-w", f"/src/{PLATFORM}/{module}", "-e", "HOME=/tmp", "-e", "TF_DATA_DIR=/work/data", "-e", "TF_IN_AUTOMATION=1",
@@ -214,12 +196,11 @@ def tofu(host: Host, tree: pathlib.Path, env: dict[str, str], *args: str, module
     return result.stdout
 
 
-def memory_limit(tree: pathlib.Path, module: str) -> str:
-    """The OpenTofu container's memory for `module`: its own line in the contract, else the default."""
+def memory_limit(tree: pathlib.Path) -> str:
+    """The OpenTofu container's memory, the contract's."""
 
-    limits = json.loads((tree / PLATFORM / "config/worker-deploys.contract.json").read_text(encoding="utf-8"))[
-        "containers"]["edge_settings"]
-    return limits.get("module_memory_limits", {}).get(module, limits["memory_limit"])
+    return json.loads((tree / PLATFORM / "config/worker-deploys.contract.json").read_text(encoding="utf-8"))[
+        "containers"]["edge_settings"]["memory_limit"]
 
 
 def container_exists(name: str) -> bool:
@@ -314,27 +295,7 @@ def run_locked(host: Host, tree: pathlib.Path, commit: str) -> int:
     console = converge(host.state, digest, tool, commit, bool(values_in(tunnel_file).get("TUNNEL_TOKEN")),
                        lambda: apply(host, tree, token, account, emails, tunnel_file),
                        f"{len(emails)} staff on the allowlist")
-    # The ledger bucket and the front door are each their own apply: a console failure holds neither
-    # back, nor the reverse.
-    keys = values_in(on_host(host, group_path(tree, FRONT_DOOR_GROUP)))
-    if not all(keys.get(name) for name in FRONT_DOOR_KEY_NAMES):
-        # Not quiet: without the key their states cannot be read or written (W123).
-        log(f"shape ledger and front door not applied: {group_path(tree, FRONT_DOOR_GROUP)} holds no AWS key, "
-            "and their states are encrypted with the edge state key (root ADR-0461, W123)")
-        return 1
-    kms = state_key(tree)
-    ledger_values = shape_ledger_values(tree)
-    digest = hashlib.sha256("\0".join([fingerprint(tree, SHAPE_LEDGER_INPUTS), json.dumps(ledger_values, sort_keys=True),
-                                       json.dumps(kms, sort_keys=True), account]).encode()).hexdigest()
-    ledger = converge(host.state / "shape-ledger", digest, tool, commit, True,
-                      lambda: apply_shape_ledger(host, tree, token, account, ledger_values, keys), "shape ledger")
-    digest = hashlib.sha256("\0".join([
-        fingerprint(tree, FRONT_DOOR_INPUTS), json.dumps(front_door_hostnames(tree), sort_keys=True),
-        json.dumps(photo_edge(tree), sort_keys=True), json.dumps(kms, sort_keys=True), account,
-        hashlib.sha256(keys[FRONT_DOOR_KEY_NAMES[0]].encode()).hexdigest(), *emails]).encode()).hexdigest()
-    front = converge(host.state / "cdn", digest, tool, commit, True,
-                     lambda: apply_front_door(host, tree, token, account, emails, keys), "front door")
-    return max(console, ledger, front)
+    return console
 
 
 def converge(records: pathlib.Path, digest: str, tool: str, commit: str, fresh: bool, apply_inputs,
@@ -409,7 +370,7 @@ def account_state(host: Host, tree: pathlib.Path, token: str, account: str) -> t
 def init(host: Host, tree: pathlib.Path, env: dict[str, str], account: str, key: str, module: str,
          work: str, bucket_key: tuple[str, str]) -> None:
     """`tofu init` of `module` with its state's R2 key pair in the backend config (root-only, 0600, in the
-    unit's own 0700 directory), which leaves the AWS_ environment to the edge state key."""
+    unit's own 0700 directory)."""
 
     directory = host.state / work
     directory.mkdir(mode=0o700, exist_ok=True)
@@ -422,22 +383,6 @@ def init(host: Host, tree: pathlib.Path, env: dict[str, str], account: str, key:
         f'access_key = "{bucket_key[0]}"\nsecret_key = "{bucket_key[1]}"\n', encoding="utf-8")
     tofu(host, tree, env, "init", "-no-color", "-lockfile=readonly", "-reconfigure",
          "-backend-config=/work/backend.hcl", module=module, work=work)
-
-
-def state_key(tree: pathlib.Path) -> dict[str, str]:
-    """The edge state key's alias and region, as the module variables that name them (W123)."""
-
-    contract = json.loads((tree / AWS_PLATFORM_CONTRACT).read_text(encoding="utf-8"))
-    return {"TF_VAR_state_kms_key_id": contract["ci"]["cloudflare"]["state_key_alias"],
-            "TF_VAR_state_kms_region": contract["region"]}
-
-
-def state_key_env(tree: pathlib.Path, keys: dict[str, str]) -> dict[str, str]:
-    """What the aws_kms key provider uses: the front door's IAM user key in the AWS_ environment (the
-    provider's default chain), and the key's alias and region."""
-
-    return {"AWS_ACCESS_KEY_ID": keys[FRONT_DOOR_KEY_NAMES[0]], "AWS_SECRET_ACCESS_KEY": keys[FRONT_DOOR_KEY_NAMES[1]],
-            **state_key(tree)}
 
 
 def apply(host: Host, tree: pathlib.Path, token: str, account: str, emails: list[str],
@@ -458,77 +403,6 @@ def apply(host: Host, tree: pathlib.Path, token: str, account: str, emails: list
     log(f"wrote the tunnel token into {tunnel_file}")
     console = host.control_root / PLATFORM / "scripts/deploy/foundation-release.sh"
     subprocess.run(["/bin/bash", str(console), "console"], check=False)
-
-
-def shape_ledger_values(tree: pathlib.Path) -> dict[str, str]:
-    """The ledger bucket and its public read origin, from the R2 connection contract (root ADR-0476):
-    of that generated, often changing file only these are the module's input."""
-
-    r2 = json.loads((tree / PLATFORM / "config/r2-connections.contract.json").read_text(encoding="utf-8"))
-    values = r2["connections"]["shape_ledger"]["expected_values"]
-    return {"bucket": values["FOUNDATION_PLATFORM_R2_SHAPE_LEDGER_BUCKET"],
-            "public_base_url": values["FOUNDATION_PLATFORM_R2_SHAPE_LEDGER_PUBLIC_BASE_URL"]}
-
-
-def apply_shape_ledger(host: Host, tree: pathlib.Path, token: str, account: str, values: dict[str, str],
-                       keys: dict[str, str]) -> None:
-    """Plans and applies infra/shape-ledger with the account token: the bucket, its lock rules, its
-    public read domain. The front door's AWS key only encrypts its state (state_key_env)."""
-
-    key_id, key_secret, passphrase = account_state(host, tree, token, account)
-    env = {"CLOUDFLARE_API_TOKEN": token, **state_key_env(tree, keys),
-           "TF_VAR_account_id": account, "TF_VAR_bucket": values["bucket"],
-           "TF_VAR_public_base_url": values["public_base_url"], "TF_VAR_state_passphrase": passphrase}
-    init(host, tree, env, account, SHAPE_LEDGER_STATE_KEY, SHAPE_LEDGER_MODULE, "work-shape-ledger",
-         (key_id, key_secret))
-    apply_module(host, tree, env, SHAPE_LEDGER_MODULE, "work-shape-ledger")
-
-
-def front_door_hostnames(tree: pathlib.Path) -> dict[str, str]:
-    """The public hostnames the module reads from the R2 connection contract, by door: of that
-    generated, often changing file only these are the front door's input."""
-
-    doors = json.loads((tree / FRONT_DOOR_CONTRACT).read_text(encoding="utf-8"))["doors"]
-    r2 = json.loads((tree / PLATFORM / "config/r2-connections.contract.json").read_text(encoding="utf-8"))
-    def block(gateway: str) -> dict:
-        # A top-level gateway block, or a dotted path into one (`by_pnu_lanes.<lane>`, root ADR-0190).
-        found = r2
-        for part in gateway.split("."):
-            found = found[part]
-        return found
-
-    return {name: door.get("public_hostname") or block(door["gateway"])["public_hostname"]
-            for name, door in doors.items()}
-
-
-def photo_edge(tree: pathlib.Path) -> dict:
-    """What infra/cdn/photos.tf reads from the R2 connection contract (root ADR-0634): the photo widths and
-    formats, and the preview gateway's host; a change to either applies the front door again."""
-
-    r2 = json.loads((tree / PLATFORM / "config/r2-connections.contract.json").read_text(encoding="utf-8"))
-    return {"display": r2["parcel_media"]["display"],
-            "preview": r2["parcel_by_pnu_gateway"]["section_packs"]["preview_worker"]["public_hostname"]}
-
-
-def apply_front_door(host: Host, tree: pathlib.Path, token: str, account: str, emails: list[str],
-                     keys: dict[str, str]) -> None:
-    """Plans and applies infra/cdn: AWS with the separate account's key, the zone with the account token."""
-
-    key_id, key_secret, passphrase = account_state(host, tree, token, account)
-    status, subdomain = cloudflare(token, "GET", f"/accounts/{account}/workers/subdomain")
-    if status != 200:
-        raise RuntimeError(f"reading the workers.dev subdomain answered HTTP {status}")
-    env = {"CLOUDFLARE_API_TOKEN": token, **state_key_env(tree, keys),
-           "TF_VAR_aws_access_key_id": keys[FRONT_DOOR_KEY_NAMES[0]],
-           "TF_VAR_aws_secret_access_key": keys[FRONT_DOOR_KEY_NAMES[1]],
-           "TF_VAR_workers_subdomain": subdomain["result"]["subdomain"], "TF_VAR_alert_emails": json.dumps(emails),
-           "TF_VAR_state_passphrase": passphrase}
-    init(host, tree, env, account, FRONT_DOOR_STATE_KEY, FRONT_DOOR_MODULE, "work-cdn", (key_id, key_secret))
-    apply_module(host, tree, env, FRONT_DOOR_MODULE, "work-cdn")
-    distributions = json.loads(tofu(host, tree, env, "output", "-json", "distributions",
-                                    module=FRONT_DOOR_MODULE, work="work-cdn") or "{}")
-    for name, domain in sorted(distributions.items()):
-        log(f"front door {name}: {domain}")
 
 
 def main() -> int:

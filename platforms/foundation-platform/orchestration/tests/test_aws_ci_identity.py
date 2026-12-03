@@ -478,16 +478,15 @@ class TheEdgeRoles(unittest.TestCase):
     def test_the_state_key_rotates_and_both_ci_roles_can_read_it_to_plan(self) -> None:
         key = body("aws_kms_key.edge_state", CI_STACK)
         self.assertTrue(key["enable_key_rotation"])
-        # AWS's default statement (the account's IAM decides), and the front door's user only while the contract
-        # names it (W123's re-key), only to encrypt and decrypt.
+        # AWS's default statement only (the account's IAM decides): the front door's IAM user that re-keyed the states
+        # has no statement since the apply moved to CI (root ADR-0637).
         self.assertEqual(key["policy"], "${data.aws_iam_policy_document.edge_state_key.json}")
         policy = body("data.aws_iam_policy_document.edge_state_key", CI_STACK)
         [root] = policy["statement"]
         self.assertEqual((root["actions"], root["principals"]),
                          (["kms:*"], [{"type": "AWS", "identifiers": ["arn:aws:iam::${local.account}:root"]}]))
-        [temporary] = policy["dynamic"]["statement"][0]["content"]
-        self.assertEqual(temporary["actions"], ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"])
-        self.assertEqual(ci()["cloudflare"]["temporary_key_users"], ["perfectory-cdn-apply"])
+        self.assertNotIn("dynamic", policy)
+        self.assertNotIn("temporary_key_users", ci()["cloudflare"])
         [read] = [each for each in body("data.aws_iam_policy_document.plan", CI_STACK)["statement"]
                   if each.get("sid") == "ReadWhatTheStacksManage"]
         self.assertLessEqual({"kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListAliases",

@@ -9,7 +9,8 @@
     aws-stack.py pull-request [--ref <ref>]
     aws-stack.py notify <stack> --commit <sha> --run <url>
 
-<stack> is a name of config/aws-platform.contract.json `ci.stacks`. The stack's variables (its `variables`) are
+<stack> is a name of config/aws-platform.contract.json `ci.stacks`, or of `ci.cloudflare.stacks` (the edge stacks, root
+ADR-0637). The stack's variables (its `variables`) are
 produced here, never typed: the budget's addresses, the VPC's block and the alarm channel's ids are read back
 from AWS, the images are the release commit's, verified by scripts/deploy/aws-release-images.py, and a
 Lakekeeper stack's environment is the contract's. A variable already in the environment (TF_VAR_<name>) is
@@ -41,13 +42,24 @@ and contracts (2026-12-02 03:13Z: release 9ceef878 under the workflow of e5ddb8a
 and a contract key they did not have yet). The workflow is in the release's change scope, so the commit that changed
 it has a release of its own, and that one applies.
 `pull-request` (the aws-plan workflow): on a pull request, plan every stack of `ci.stacks` without the lock, with
-the newest release's images, and keep one comment on the pull request with the plans' names; on any other event
-(the merge queue, the nightly run), where no plan role is given, validate every stack without credentials.
+the newest release's images, keep one comment on the pull request with the plans' names, and validate the edge
+stacks; on any other event (the merge queue, the nightly run), where no plan role is given, validate every stack
+without credentials.
 `notify` (the aws-apply workflow, when a job fails): one custom notification to the platform's alarm topic, which
 AWS Chatbot carries to Slack. It names the stack, the commit and the run, nothing else (the topic's rule,
 docs/runbooks/aws-platform.md 'Slack 으로 잇기').
 Credentials are the caller's: in CI the role the workflow assumed, on the laptop AWS_PROFILE. `tofu` is the
 version contract's (on PATH, or TOFU). `gh` must be able to read attestations (GH_TOKEN, or its login).
+
+An edge stack (the cloudflare-apply workflow, root ADR-0637) is the same with three differences. Its state is in the
+R2 bucket `ci.cloudflare.state_bucket` under the stack's `state_key`: the bucket's S3 key pair (the R2 token's id, and
+the SHA-256 of its value) goes in a backend config file in the work directory (0600, removed at the end), never in the
+AWS_ environment, which is the role's and which OpenTofu's aws_kms key provider encrypts the state with. The Cloudflare
+half takes CLOUDFLARE_API_TOKEN. And W119's rules hold (2026-11-23..12-02 a killed front-door apply left its lock and
+the host skipped quietly for nine days): a state lock whose holder is a GitHub runner is released, and logged, only
+while this run holds the workflow's concurrency group and no other run of the workflow is in progress, which makes its
+holder a finished run; a process killed by SIGKILL (exit 137) is named a likely memory kill; the largest process's
+memory peak is logged after an apply; and nothing is skipped: a missing secret fails the run.
 """
 
 from __future__ import annotations
@@ -57,11 +69,14 @@ import datetime
 import importlib.util
 import json
 import os
+import hashlib
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
 import urllib.error
+import urllib.request
 from typing import Callable
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -76,10 +91,24 @@ RELEASE_VARIABLES = {"dagster_image", "dagster_service_image", "maintenance_imag
 ONE_OFF = PLATFORM / "infra" / "aws" / "pre-deploy.sh"
 # A manual snapshot this script made before an apply: <instance>-pre-apply-<commit 12>-<UTC yyyymmddhhmm>.
 SNAPSHOT_MARK = "-pre-apply-"
+# An edge stack's credentials (root ADR-0637): the environment secrets of GitHub environment cloudflare-prod.
+EDGE_SECRETS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN_ID",
+                "PERFECTORY_CI_TOFU_STATE_TOKEN")
+CLOUDFLARE_API = "https://api.cloudflare.com/client/v4"
+EDGE_WORKFLOW = ".github/workflows/cloudflare-apply.yml"
+# OpenTofu names a lock's holder `<user>@<hostname>`; a GitHub-hosted runner's user is `runner`.
+LOCK_INFO = re.compile(r"Lock Info:\s*\n\s*ID:\s+(\S+).*?\n\s*Who:\s+([^@\s]+)@(\S+)", re.DOTALL)
 
 
 def contract() -> dict:
     return json.loads(CONTRACT.read_text(encoding="utf-8"))
+
+
+def stacks(c: dict) -> dict[str, dict]:
+    """Every stack this script plans or applies: the AWS stacks (`ci.stacks`) and the edge stacks
+    (`ci.cloudflare.stacks`, marked `edge`), which CI applies with the role perfectory-ci-cloudflare."""
+    edge = {name: {**stack, "edge": True, "applied_by": "ci"} for name, stack in c["ci"]["cloudflare"]["stacks"].items()}
+    return {**c["ci"]["stacks"], **edge}
 
 
 def fail(message: str) -> SystemExit:
@@ -155,12 +184,51 @@ def environment(_: dict, stack: dict) -> str:
     return stack["environment"]
 
 
+def edge_secret(name: str) -> str:
+    value = os.environ.get(name, "")
+    if not value:
+        raise fail(f"no {name}: the edge stacks run with the secrets of GitHub environment cloudflare-prod "
+                   f"({', '.join(EDGE_SECRETS)}; docs/runbooks/edge-settings.md)")
+    return value
+
+
+def account_id(_: dict, __: dict) -> str:
+    value = edge_secret("CLOUDFLARE_ACCOUNT_ID")
+    mask([value])
+    return value
+
+
+def state_kms_key_id(c: dict, _: dict) -> str:
+    return c["ci"]["cloudflare"]["state_key_alias"]
+
+
+def state_kms_region(c: dict, _: dict) -> str:
+    return c["region"]
+
+
+def workers_subdomain(c: dict, stack: dict) -> str:
+    """The account's workers.dev subdomain (the preview door's origin), read from the API."""
+    request = urllib.request.Request(f"{CLOUDFLARE_API}/accounts/{account_id(c, stack)}/workers/subdomain",
+                                     headers={"Authorization": f"Bearer {edge_secret('CLOUDFLARE_API_TOKEN')}"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            value = json.loads(response.read())["result"]["subdomain"]
+    except urllib.error.HTTPError as error:
+        raise fail(f"reading the workers.dev subdomain answered HTTP {error.code}") from None
+    mask([value])
+    return value
+
+
 PRODUCERS: dict[str, Callable[[dict, dict], object]] = {
     "budget_alert_emails": budget_alert_emails,
     "vpc_cidr": vpc_cidr,
     "slack_team_id": slack("SlackTeamId"),
     "slack_channel_id": slack("SlackChannelId"),
     "environment": environment,
+    "account_id": account_id,
+    "state_kms_key_id": state_kms_key_id,
+    "state_kms_region": state_kms_region,
+    "workers_subdomain": workers_subdomain,
 }
 
 
@@ -254,6 +322,21 @@ def tofu(stack_dir: pathlib.Path, env: dict, *args: str, stdout=None) -> int:
     return subprocess.run([tofu_binary(), *args], cwd=stack_dir, env=env, stdout=stdout, check=False).returncode
 
 
+def killed(code: int, what: str) -> None:
+    """Exit 137 (SIGKILL) names itself (W119): on a runner the likeliest killer is the memory limit."""
+    if code in (137, -9):
+        raise fail(f"{what} was killed (exit 137, SIGKILL), most likely out of memory")
+
+
+def memory_peak(name: str) -> None:
+    """The largest process's resident peak among the OpenTofu processes this step ran (W119: logged on every apply,
+    so a limit is set from a measurement, not a guess)."""
+    import resource  # POSIX only; the laptop's Windows never applies
+
+    print(f"aws-stack: {name}: memory peak {resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024} MiB "
+          "(the largest process)", flush=True)
+
+
 def work_root() -> pathlib.Path:
     if os.environ.get("RUNNER_TEMP"):
         return pathlib.Path(os.environ["RUNNER_TEMP"]) / "aws-stack"
@@ -268,10 +351,10 @@ def account_is_the_contract_s(c: dict) -> None:
 
 def run(arguments: argparse.Namespace) -> int:
     c = contract()
-    stacks = c["ci"]["stacks"]
-    if arguments.stack not in stacks:
-        raise fail(f"no stack {arguments.stack} in ci.stacks ({', '.join(stacks)})")
-    stack = stacks[arguments.stack]
+    every = stacks(c)
+    if arguments.stack not in every:
+        raise fail(f"no stack {arguments.stack} in ci.stacks or ci.cloudflare.stacks ({', '.join(every)})")
+    stack = every[arguments.stack]
     if arguments.command == "apply" and stack["applied_by"] != "ci" and in_actions():
         raise fail(f"{arguments.stack} is applied only with the SSO profile (root ADR-0627); CI plans it")
     account_is_the_contract_s(c)
@@ -283,13 +366,17 @@ def run(arguments: argparse.Namespace) -> int:
                TF_PLUGIN_CACHE_DIR=str(work_root() / "plugins"))
     pathlib.Path(env["TF_PLUGIN_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
     stack_dir = PLATFORM / stack["dir"]
-    inputs, plan_file = work / "inputs.tfvars.json", work / "plan"
+    inputs, plan_file, backend = work / "inputs.tfvars.json", work / "plan", work / "backend.hcl"
     try:
         inputs.write_text(json.dumps(variables(c, stack, commit, arguments.runtime_commit, work)), encoding="utf-8")
         inputs.chmod(0o600)
+        backend_config = []
+        if stack.get("edge"):
+            edge_backend(c, stack, backend)
+            backend_config = [f"-backend-config={backend}"]
         with (work / "init.log").open("w", encoding="utf-8") as log:
             if tofu(stack_dir, env, "init", "-no-color", "-input=false", "-lockfile=readonly", "-reconfigure",
-                    f"-var-file={inputs}", stdout=log) != 0:
+                    *backend_config, f"-var-file={inputs}", stdout=log) != 0:
                 raise fail(f"tofu init of {arguments.stack} failed (its errors are above)")
         lock = [] if not arguments.no_lock else ["-lock=false"]
         retired = stack.get("retired")
@@ -303,9 +390,17 @@ def run(arguments: argparse.Namespace) -> int:
             if kept and tofu(stack_dir, env, "state", "rm", "-no-color", f"-var-file={inputs}", *kept) != 0:
                 raise fail(f"could not take {', '.join(kept)} out of {arguments.stack}'s state")
         destroy = ["-destroy"] if retired else []
-        with (work / "plan.log").open("w", encoding="utf-8") as log:
-            planned = tofu(stack_dir, env, "plan", "-no-color", "-input=false", "-detailed-exitcode", *destroy, *lock,
-                           f"-var-file={inputs}", f"-out={plan_file}", stdout=log)
+        plan_command = ["plan", "-no-color", "-input=false", "-detailed-exitcode", *destroy, *lock,
+                        f"-var-file={inputs}", f"-out={plan_file}"]
+        planned, errors = tofu_plan(stack_dir, env, work, plan_command)
+        held = stale_lock(errors) if planned not in (0, 2) and stack.get("edge") else None
+        if held:
+            if tofu(stack_dir, env, "force-unlock", "-force", held) != 0:
+                raise fail(f"could not release the state lock {held} of {arguments.stack}")
+            print(f"aws-stack: {arguments.stack}: released the state lock {held}, held by a runner of a finished run "
+                  f"of {EDGE_WORKFLOW} (W119)", flush=True)
+            planned, errors = tofu_plan(stack_dir, env, work, plan_command)
+        killed(planned, f"tofu plan of {arguments.stack}")
         if planned not in (0, 2):
             raise fail(f"tofu plan of {arguments.stack} failed (its errors are above)")
         shown = subprocess.run([tofu_binary(), "show", "-json", str(plan_file)], cwd=stack_dir, env=env,
@@ -324,7 +419,11 @@ def run(arguments: argparse.Namespace) -> int:
                 handle.write(f"changes={'true' if planned == 2 else 'false'}\n")
         if arguments.command == "plan":
             if arguments.require_no_changes and planned == 2:
-                print(f"FAIL aws-stack: {arguments.stack} has changes that only an SSO apply makes (docs/runbooks/aws-platform.md)", file=sys.stderr)
+                if stack["applied_by"] == "ci":
+                    print(f"FAIL aws-stack: {arguments.stack} differs from what main applies: a hand edit (drift) or an "
+                          f"apply that has not converged (root ADR-0637)", file=sys.stderr)
+                else:
+                    print(f"FAIL aws-stack: {arguments.stack} has changes that only an SSO apply makes (docs/runbooks/aws-platform.md)", file=sys.stderr)
                 return 3
             return 0
         if planned == 0:
@@ -334,8 +433,54 @@ def run(arguments: argparse.Namespace) -> int:
             snapshot(c, stack, commit)
         return apply(stack_dir, env, plan_file, work, arguments.stack)
     finally:
-        for path in (inputs, plan_file, work / "release.tfvars.json"):
+        for path in (inputs, plan_file, backend, work / "release.tfvars.json"):
             path.unlink(missing_ok=True)
+
+
+def tofu_plan(stack_dir: pathlib.Path, env: dict, work: pathlib.Path, command: list[str]) -> tuple[int, str]:
+    """`tofu plan`: its text to the work directory's log, its errors to the terminal and back to the caller."""
+    with (work / "plan.log").open("w", encoding="utf-8") as log:
+        result = subprocess.run([tofu_binary(), *command], cwd=stack_dir, env=env, stdout=log, stderr=subprocess.PIPE,
+                                text=True, encoding="utf-8", check=False)
+    sys.stderr.write(result.stderr)
+    sys.stderr.flush()
+    return result.returncode, result.stderr
+
+
+def edge_backend(c: dict, stack: dict, path: pathlib.Path) -> None:
+    """The edge stack's backend config: the R2 state bucket, the stack's key, the account's endpoint and the bucket's
+    S3 key pair (R2: the token's id, and the SHA-256 of its value), in a file only this user reads. OpenTofu's S3
+    backend takes the session token only from its own `token` setting, so the role's AWS_SESSION_TOKEN never joins
+    this key pair (opentofu v1.13.10 internal/backend/remote-state/s3/backend.go, aws-sdk-go-base v2.0.0-beta.74
+    aws_config.go)."""
+    account = edge_secret("CLOUDFLARE_ACCOUNT_ID")
+    key_id = edge_secret("PERFECTORY_CI_TOFU_STATE_TOKEN_ID")
+    secret = hashlib.sha256(edge_secret("PERFECTORY_CI_TOFU_STATE_TOKEN").encode()).hexdigest()
+    mask([account, key_id, secret])
+    path.touch(mode=0o600)
+    path.chmod(0o600)
+    path.write_text(f'bucket = "{c["ci"]["cloudflare"]["state_bucket"]}"\nkey = "{stack["state_key"]}"\n'
+                    f'endpoints = {{ s3 = "https://{account}.r2.cloudflarestorage.com" }}\n'
+                    f'access_key = "{key_id}"\nsecret_key = "{secret}"\n', encoding="utf-8")
+
+
+def stale_lock(errors: str) -> str | None:
+    """The ID of an edge state lock that a finished run of the edge workflow left, from a failed plan's errors; None
+    for any other failure or holder (W119, root ADR-0637 §8). The holder is a GitHub runner (`runner@…`); this run is
+    the workflow's, so it holds the workflow's concurrency group; and no other run of the workflow is in progress. Then
+    the holder's run has finished: a killed or timed-out job leaves its lock, and nothing else releases it. A lock
+    held by anyone else (an SSO apply from a laptop) stays the error it is."""
+    found = LOCK_INFO.search(errors)
+    if found is None or found.group(2) != "runner" or not in_actions():
+        return None
+    if f"/{EDGE_WORKFLOW}@" not in os.environ.get("GITHUB_WORKFLOW_REF", ""):
+        return None
+    running = gh(f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/{pathlib.PurePosixPath(EDGE_WORKFLOW).name}/runs?status=in_progress",
+                 "--jq", ".workflow_runs[].id").split()
+    if set(running) - {os.environ.get("GITHUB_RUN_ID", "")}:
+        print(f"aws-stack: the state lock {found.group(1)} stays: another run of {EDGE_WORKFLOW} is in progress", flush=True)
+        return None
+    return found.group(1)
 
 
 def apply(stack_dir: pathlib.Path, env: dict, plan_file: pathlib.Path, work: pathlib.Path, name: str) -> int:
@@ -350,7 +495,10 @@ def apply(stack_dir: pathlib.Path, env: dict, plan_file: pathlib.Path, work: pat
                 showing = False
             if showing:
                 print(line, end="", flush=True)
-    if process.wait() != 0:
+    code = process.wait()
+    memory_peak(name)
+    killed(code, f"tofu apply of {name}")
+    if code != 0:
         raise fail(f"tofu apply of {name} failed (its errors are above)")
     print(f"aws-stack: {name} applied", flush=True)
     return 0
@@ -465,10 +613,10 @@ def plan_every_stack(ref: str) -> tuple[str, bool]:
     return "\n".join(parts), ok
 
 
-def validate_every_stack() -> bool:
-    """`tofu validate` of every stack directory, with no backend and no credentials."""
+def validate_every_stack(edge_only: bool = False) -> bool:
+    """`tofu validate` of every stack directory (or only the edge stacks'), with no backend and no credentials."""
     ok = True
-    for directory in dict.fromkeys(stack["dir"] for stack in contract()["ci"]["stacks"].values()):
+    for directory in dict.fromkeys(stack["dir"] for stack in stacks(contract()).values() if stack.get("edge") or not edge_only):
         env = dict(os.environ, TF_DATA_DIR=str(work_root() / "validate" / directory.replace("/", "-")), TF_INPUT="0",
                    TF_PLUGIN_CACHE_DIR=str(work_root() / "plugins"))
         pathlib.Path(env["TF_PLUGIN_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
@@ -511,6 +659,9 @@ def pull_request(ref: str) -> int:
     if not os.environ.get("AWS_ACCESS_KEY_ID"):
         raise fail("no plan role: a fork's pull request is not planned; a maintainer reopens it from a branch of this repository")
     body, ok = plan_every_stack(ref)
+    # The edge stacks are not planned on a pull request: their plan needs the edge tokens, which only main's
+    # environment holds (root ADR-0637); they are validated, and the daily plan tells their drift.
+    ok = validate_every_stack(edge_only=True) and ok
     keep_the_comment(body)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:

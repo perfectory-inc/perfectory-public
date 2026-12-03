@@ -3,10 +3,8 @@ ADR-0436).
 
 A fixture host holds a control checkout (the real contracts and module inputs), the release it runs
 and the token's file. Stand-ins answer for the rest: the staff list, the Cloudflare API, OpenTofu,
-the runtime-secrets writer (a plain file here) and the console start. The shape ledger's bucket
-(infra/shape-ledger, root ADR-0476) applies after the console under its own records, and the front
-door (infra/cdn, root ADR-0461) after it, both only while the aws-cdn group holds a key: their states are
-encrypted with the platform account's edge state key through it (W123).
+the runtime-secrets writer (a plain file here) and the console start. The shape ledger's bucket and
+the front door are GitHub Actions' (root ADR-0637): nothing here applies them.
 """
 
 import contextlib
@@ -27,10 +25,11 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 ROOT = PLATFORM.parents[1]
 SCRIPT = PLATFORM / "scripts/deploy/edge_settings.py"
 COMMIT = "a" * 40
-# What OpenTofu printed on 2026-11-23..12-02 when the front door's lock was still held (a value-free copy).
+# What OpenTofu printed on 2026-11-23..12-02 when the front door's lock was still held (a value-free copy,
+# its path the console's).
 LOCK = ("Error: Error acquiring the state lock\n\nError message: operation error S3: PutObject, StatusCode: 412\n"
         "Lock Info:\n  ID:        1021d4b4-e9d3-8ad0-e1c2-e2eb3576801a\n"
-        "  Path:      foundation-platform-edge-settings-state-prod/cdn/terraform.tfstate\n"
+        "  Path:      foundation-platform-edge-settings-state-prod/edge/terraform.tfstate\n"
         "  Operation: OperationTypeApply\n  Who:       {who}\n  Version:   1.13.9\n")
 
 spec = importlib.util.spec_from_file_location("edge_settings", SCRIPT)
@@ -44,9 +43,7 @@ class EdgeSettingsTest(unittest.TestCase):
         self.root = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root)
         self.tree = self.root / "control"
-        for relative in (*edge.INPUTS, *edge.TOOL_FILES, *edge.FRONT_DOOR_INPUTS, *edge.SHAPE_LEDGER_INPUTS,
-                         f"{edge.PLATFORM}/config/r2-connections.contract.json",
-                         edge.AWS_PLATFORM_CONTRACT,
+        for relative in (*edge.INPUTS, *edge.TOOL_FILES,
                          f"{edge.PLATFORM}/config/runtime-secrets.contract.json",
                          f"{edge.PLATFORM}/config/worker-deploys.contract.json",
                          f"{edge.PLATFORM}/scripts/deploy/runtime_secrets.py"):
@@ -72,14 +69,9 @@ class EdgeSettingsTest(unittest.TestCase):
         self.tofu_calls = []
         self.tofu_fails = False
         self.console_starts = 0
-        self.front_calls = []
-        self.front_fails = False
-        self.front_lock = None
+        self.lock = None
         self.unlocked = []
         self.live_containers = set()
-        self.ledger_calls = []
-        self.ledger_fails = False
-        self.place_aws_key()
 
     # --- stand-ins ------------------------------------------------------------------------------
 
@@ -87,8 +79,6 @@ class EdgeSettingsTest(unittest.TestCase):
         self.assertEqual(token, "token-value")
         if path == "/user/tokens/verify":
             return 200, {"result": {"id": "token-id"}}
-        if path == "/accounts/acct/workers/subdomain":
-            return 200, {"result": {"subdomain": "example"}}
         bucket = path.rsplit("/", 1)[-1]
         if method == "GET":
             return (200, {}) if bucket in self.buckets else (404, {})
@@ -97,34 +87,18 @@ class EdgeSettingsTest(unittest.TestCase):
 
     def tofu(self, host, tree, env, *args, module=edge.MODULE, work="work"):
         self.assertNotIn("token-value", " ".join(args), "a value never reaches a command line")
-        self.assertNotIn("aws-secret", " ".join(args), "a value never reaches a command line")
-        if module == edge.SHAPE_LEDGER_MODULE:
-            self.assertEqual(work, "work-shape-ledger")
-            self.ledger_calls.append((args[0], env))
-            if self.ledger_fails and args[0] == "apply":
-                raise RuntimeError("shape ledger apply failed")
-            return ""
-        if module == edge.FRONT_DOOR_MODULE:
-            self.assertEqual(work, "work-cdn")
-            self.front_calls.append((args[0], env))
-            if args[0] == "force-unlock":
-                self.assertEqual(args[1], "-force")
-                self.unlocked.append(args[2])
-                self.front_lock = None
-                return ""
-            if self.front_lock and args[0] == "apply":
-                raise RuntimeError(f"tofu apply exited 1: {self.front_lock}")
-            if self.front_fails and args[0] == "apply":
-                raise RuntimeError("front door apply failed")
-            return '{"tiles": "d111.cloudfront.net"}' if args[0] == "output" else ""
+        self.assertEqual((module, work), (edge.MODULE, "work"), "the console's module is the only one")
         self.tofu_calls.append((args[0], env))
+        if args[0] == "force-unlock":
+            self.assertEqual(args[1], "-force")
+            self.unlocked.append(args[2])
+            self.lock = None
+            return ""
+        if self.lock and args[0] == "apply":
+            raise RuntimeError(f"tofu apply exited 1: {self.lock}")
         if self.tofu_fails and args[0] == "apply":
             raise RuntimeError("apply failed")
         return "tunnel-token\n" if args[0] == "output" else ""
-
-    def place_aws_key(self):
-        path = edge.on_host(self.host, edge.group_path(self.tree, edge.FRONT_DOOR_GROUP))
-        path.write_text(f"{edge.FRONT_DOOR_KEY_NAMES[0]}=AKIAEXAMPLE\n{edge.FRONT_DOOR_KEY_NAMES[1]}=aws-secret\n")
 
     def set_group(self, host, tree, group, values):
         path = edge.on_host(host, edge.group_path(tree, group))
@@ -146,15 +120,6 @@ class EdgeSettingsTest(unittest.TestCase):
                 contextlib.redirect_stdout(out):
             status = edge.run(self.host)
         return status, out.getvalue()
-
-    def assert_state_key(self, env):
-        """The aws_kms key provider's: the aws-cdn key in the AWS_ names, the alias and region from the contract."""
-        contract = json.loads((self.tree / edge.AWS_PLATFORM_CONTRACT).read_text(encoding="utf-8"))
-        self.assertEqual((env["AWS_ACCESS_KEY_ID"], env["AWS_SECRET_ACCESS_KEY"]), ("AKIAEXAMPLE", "aws-secret"))
-        self.assertEqual((env["TF_VAR_state_kms_key_id"], env["TF_VAR_state_kms_region"]),
-                         (contract["ci"]["cloudflare"]["state_key_alias"], contract["region"]))
-        self.assertEqual(env["TF_VAR_state_kms_key_id"], "alias/perfectory-edge-state")
-        self.assertIn("TF_VAR_state_passphrase", env, "the fallback until each state is written with the key")
 
     def applies(self):
         return [call for call, _ in self.tofu_calls if call == "apply"]
@@ -232,93 +197,28 @@ class EdgeSettingsTest(unittest.TestCase):
         self.assertIn("waiting for the host deploy", self.run_edge()[1])
         self.assertEqual(self.tofu_calls, [])
 
-    def test_without_the_aws_key_neither_the_ledger_nor_the_front_door_applies_and_the_run_fails(self):
-        edge.on_host(self.host, edge.group_path(self.tree, edge.FRONT_DOOR_GROUP)).unlink()
-        status, out = self.run_edge()
-        self.assertEqual(status, 1, "their states cannot be read without the key: not quiet")
-        self.assertIn("shape ledger and front door not applied", out)
-        self.assertEqual((self.ledger_calls, self.front_calls), ([], []))
-        self.assertEqual(self.applies(), ["apply"], "the console does not need the key")
-
-    def test_with_the_aws_key_the_front_door_applies_with_it_and_the_account_token(self):
-        self.place_aws_key()
-        status, out = self.run_edge()
-        self.assertEqual(status, 0, out)
-        self.assertEqual([call for call, _ in self.front_calls], ["init", "apply", "output"])
-        env = self.front_calls[1][1]
-        self.assertEqual((env["TF_VAR_aws_access_key_id"], env["TF_VAR_aws_secret_access_key"]),
-                         ("AKIAEXAMPLE", "aws-secret"))
-        self.assertEqual(env["CLOUDFLARE_API_TOKEN"], "token-value")
-        self.assert_state_key(env)
-        self.assertIn('access_key = "token-id"', (self.host.state / "work-cdn/backend.hcl").read_text())
-        self.assertEqual(env["TF_VAR_workers_subdomain"], "example")
-        self.assertEqual(json.loads(env["TF_VAR_alert_emails"]), self.staff)
-        self.assertIn('key = "cdn/terraform.tfstate"', (self.host.state / "work-cdn/backend.hcl").read_text())
-        self.assertIn("front door tiles: d111.cloudfront.net", out)
-        self.assertNotIn("aws-secret", out)
-        self.front_calls.clear()
-        self.assertEqual(self.run_edge()[0], 0)
-        self.assertEqual(self.front_calls, [], "nothing changed, nothing runs")
-
-    def test_a_failed_front_door_reports_and_does_not_hold_the_console_back(self):
-        self.place_aws_key()
-        self.front_fails = True
-        self.assertEqual(self.run_edge()[0], 1)
-        self.assertEqual(self.applies(), ["apply"])
-        self.assertTrue((self.host.state / "applied.json").exists())
-        self.assertTrue((self.host.state / "cdn/failed.json").exists())
-
-    def test_the_shape_ledger_bucket_applies_with_the_account_token_and_the_contract_values(self):
-        status, out = self.run_edge()
-        self.assertEqual(status, 0, out)
-        self.assertEqual([call for call, _ in self.ledger_calls], ["init", "apply"])
-        env = self.ledger_calls[1][1]
-        r2 = json.loads((self.tree / edge.PLATFORM / "config/r2-connections.contract.json").read_text(encoding="utf-8"))
-        expected = r2["connections"]["shape_ledger"]["expected_values"]
-        self.assertEqual(env["TF_VAR_bucket"], expected["FOUNDATION_PLATFORM_R2_SHAPE_LEDGER_BUCKET"])
-        self.assertEqual(env["TF_VAR_public_base_url"], expected["FOUNDATION_PLATFORM_R2_SHAPE_LEDGER_PUBLIC_BASE_URL"])
-        self.assertEqual(env["CLOUDFLARE_API_TOKEN"], "token-value")
-        self.assert_state_key(env)
-        self.assertIn('access_key = "token-id"', (self.host.state / "work-shape-ledger/backend.hcl").read_text())
-        self.assertIn("(shape ledger)", out)
-        self.ledger_calls.clear()
-        self.run_edge()
-        self.assertEqual(self.ledger_calls, [], "nothing changed, nothing runs")
-
-    def test_a_failed_shape_ledger_apply_reports_and_does_not_hold_the_console_back(self):
-        self.ledger_fails = True
-        status, out = self.run_edge()
-        self.assertEqual(status, 1)
-        self.assertEqual(self.applies(), ["apply"])
-        self.assertEqual(self.console_starts, 1)
-        self.assertIn("shape ledger apply failed", out)
-
     def test_a_lock_a_killed_container_of_this_unit_left_is_released_and_the_apply_goes_on(self):
-        self.place_aws_key()
-        self.front_lock = LOCK.format(who="root@d0cec4949e25")
+        self.lock = LOCK.format(who="root@d0cec4949e25")
         status, out = self.run_edge()
         self.assertEqual(status, 0, out)
-        self.assertEqual([call for call, _ in self.front_calls], ["init", "apply", "force-unlock", "apply", "output"])
+        self.assertEqual([call for call, _ in self.tofu_calls], ["init", "apply", "force-unlock", "apply", "output"])
         self.assertEqual(self.unlocked, ["1021d4b4-e9d3-8ad0-e1c2-e2eb3576801a"])
         self.assertIn("released the state lock 1021d4b4-e9d3-8ad0-e1c2-e2eb3576801a", out)
 
     def test_a_lock_held_by_a_live_container_stays_an_error(self):
-        self.place_aws_key()
         self.live_containers.add("d0cec4949e25")
-        self.front_lock = LOCK.format(who="root@d0cec4949e25")
+        self.lock = LOCK.format(who="root@d0cec4949e25")
         self.assertEqual(self.run_edge()[0], 1)
         self.assertEqual(self.unlocked, [])
-        self.assertTrue((self.host.state / "cdn/failed.json").exists())
+        self.assertTrue((self.host.state / "failed.json").exists())
 
     def test_a_lock_held_by_anything_but_a_container_stays_an_error(self):
-        self.place_aws_key()
-        self.front_lock = LOCK.format(who="runner@fv-az123-456")
+        self.lock = LOCK.format(who="runner@fv-az123-456")
         self.assertEqual(self.run_edge()[0], 1)
         self.assertEqual(self.unlocked, [])
 
-    def test_each_module_takes_its_own_memory_logs_its_peak_and_an_oom_kill_is_named(self):
-        self.assertEqual(edge.memory_limit(self.tree, edge.FRONT_DOOR_MODULE), "1g")
-        self.assertEqual(edge.memory_limit(self.tree, edge.MODULE), "512m")
+    def test_the_apply_takes_the_contract_s_memory_logs_its_peak_and_an_oom_kill_is_named(self):
+        self.assertEqual(edge.memory_limit(self.tree), "512m")
         commands = []
 
         def killed(command, **kwargs):
@@ -327,12 +227,12 @@ class EdgeSettingsTest(unittest.TestCase):
 
         out = io.StringIO()
         with mock.patch.object(edge.subprocess, "run", killed), contextlib.redirect_stdout(out), \
-                self.assertRaisesRegex(RuntimeError, r"killed \(exit 137\), most likely out of its 1g memory limit"):
-            edge.tofu(self.host, self.tree, {}, "apply", module=edge.FRONT_DOOR_MODULE, work="work-cdn")
+                self.assertRaisesRegex(RuntimeError, r"killed \(exit 137\), most likely out of its 512m memory limit"):
+            edge.tofu(self.host, self.tree, {}, "apply")
         memory = commands[0][commands[0].index("--memory") + 1]
-        self.assertEqual(memory, "1g")
+        self.assertEqual(memory, "512m")
         self.assertEqual(commands[0][-2:], ["tofu", "apply"], "the command's own arguments come last, unchanged")
-        self.assertIn("infra/cdn apply: memory peak 512 MiB of its 1g limit", out.getvalue())
+        self.assertIn("infra/edge apply: memory peak 512 MiB of its 512m limit", out.getvalue())
 
 
 if __name__ == "__main__":

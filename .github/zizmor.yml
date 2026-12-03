@@ -9,9 +9,10 @@ rules:
       # SHA or image digest: a tag can be moved under us (tj-actions/changed-files, 2025-03-14).
       policies:
         "*": hash-pin
-  # Root ADR-0627 §5: aws-apply.yml runs after the release build on main (workflow_run). The release build runs
-  # on no pull request and the apply takes none of its artifacts; tools/conftest/workflow holds the trigger to
-  # exactly that workflow, completed, on main.
+  # Root ADR-0627 §5: aws-apply.yml runs after the release build on main (workflow_run), and so does
+  # cloudflare-apply.yml (root ADR-0637). The release build runs on no pull request and neither apply takes any of
+  # its artifacts; tools/conftest/workflow holds each trigger to exactly that workflow, completed, on main.
   dangerous-triggers:
     ignore:
       - aws-apply.yml
+      - cloudflare-apply.yml

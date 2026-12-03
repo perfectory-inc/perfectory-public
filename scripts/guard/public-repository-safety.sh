@@ -448,10 +448,11 @@ while IFS= read -r workflow; do
   privileged_triggers='pull_request_target:|workflow_run:|issue_comment:'
   # Root ADR-0627 §5: aws-apply.yml runs after the release build on main by workflow_run. That workflow runs on
   # no pull request and the apply takes none of its artifacts; tools/conftest/workflow holds the trigger to
-  # exactly foundation-release-build, completed, main.
-  if [ "$(basename "$workflow")" = aws-apply.yml ]; then
-    privileged_triggers='pull_request_target:|issue_comment:'
-  fi
+  # exactly foundation-release-build, completed, main. Root ADR-0637: cloudflare-apply.yml likewise
+  # (edge_deploy_trigger there).
+  case "$(basename "$workflow")" in
+    aws-apply.yml | cloudflare-apply.yml) privileged_triggers='pull_request_target:|issue_comment:' ;;
+  esac
   if grep -Eq "$privileged_triggers" "$workflow"; then
     fail "$workflow uses a privileged/untrusted event trigger"
   fi
@@ -466,7 +467,11 @@ while IFS= read -r workflow; do
     other_secret="$(grep -oE 'secrets\.[A-Za-z0-9_]+' "$workflow" \
       | grep -vE '^secrets\.(SCCACHE_R2_ENDPOINT|SCCACHE_R2_ACCESS_KEY_ID|SCCACHE_R2_SECRET_ACCESS_KEY)$' \
       || true)"
-    if [ "$(basename "$workflow")" != foundation-ci.yml ] || [ -n "$other_secret" ]; then
+    # Root ADR-0637: cloudflare-apply.yml reads the secrets of GitHub environment cloudflare-prod (main only, no
+    # admin bypass), which tools/conftest/workflow (edge_secrets) admits by name and only in the jobs entering it.
+    if [ "$(basename "$workflow")" = cloudflare-apply.yml ]; then
+      :
+    elif [ "$(basename "$workflow")" != foundation-ci.yml ] || [ -n "$other_secret" ]; then
       fail "$workflow consumes repository secrets; live operations belong in the private ops boundary"
     fi
   fi

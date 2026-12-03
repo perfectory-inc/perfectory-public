@@ -2,9 +2,9 @@
 # Worker Korean visitors read, its ACM certificate (us-east-1, validated through the Cloudflare zone),
 # the DNS-only CNAME of each door config/cdn-front-door.contract.json has switched to CloudFront, and
 # the zero-spend budget of the front door's own CloudFront spend, and the zone's photo transformations
-# (photos.tf, root ADR-0634). scripts/deploy/edge_settings.py
-# applies it on the data host after the console's edge, once the runtime-secrets group aws-cdn exists;
-# until then nothing here exists.
+# (photos.tf, root ADR-0634). GitHub Actions applies it (.github/workflows/cloudflare-apply.yml,
+# scripts/deploy/aws-stack.py, root ADR-0637): AWS as the role perfectory-ci-cloudflare (in the platform
+# account, allowed only infra/cdn/apply-policy.json), the zone with the edge apply token.
 # The values are read from the files that decide them, never copied here: the doors, their origins,
 # the caching and the budget from the front door contract, each gateway's public hostname from the
 # R2 connection contract (generated from definitions/platform.definition.json).
@@ -21,7 +21,8 @@ terraform {
       version = "5.28.1"
     }
   }
-  # The console edge's bucket under its own key; edge_settings.py passes bucket, key and endpoint.
+  # The edge stacks' state bucket under its own key; aws-stack.py passes bucket, key, endpoint and the
+  # bucket's R2 key pair (config/aws-platform.contract.json ci.cloudflare).
   backend "s3" {
     region                      = "auto"
     use_lockfile                = true
@@ -32,23 +33,16 @@ terraform {
     skip_metadata_api_check     = true
     skip_s3_checksum            = true
   }
-  # Encrypted with the edge state key in the platform account's KMS (alias/perfectory-edge-state, W123): any
-  # applier that may use the key reads it, the host's edge apply and CI's cloudflare-apply alike, and no
-  # passphrase travels. The console edge's passphrase (runtime-secrets group edge-settings) stays as the
-  # fallback until every state has been written once with the key; OpenTofu reads with the fallback and
-  # always writes with the primary method (opentofu.org/docs/language/state/encryption, rollover).
-  # The names "state" are kept: a renamed key provider or method cannot read what it wrote.
+  # Encrypted with the edge state key in the platform account's KMS (alias/perfectory-edge-state, root
+  # ADR-0637): the role perfectory-ci-cloudflare and the SSO admin read it, and no passphrase exists. The
+  # host's apply rewrote the state with the key once (W123 P4a, the passphrase as the fallback); the
+  # fallback is gone since. The key provider and method names are kept: a renamed one cannot read what
+  # it wrote.
   encryption {
-    key_provider "pbkdf2" "state" {
-      passphrase = var.state_passphrase
-    }
     key_provider "aws_kms" "edge" {
       kms_key_id = var.state_kms_key_id
       region     = var.state_kms_region
       key_spec   = "AES_256"
-    }
-    method "aes_gcm" "state" {
-      keys = key_provider.pbkdf2.state
     }
     method "aes_gcm" "edge" {
       keys = key_provider.aws_kms.edge
@@ -56,49 +50,17 @@ terraform {
     state {
       method   = method.aes_gcm.edge
       enforced = true
-      fallback {
-        method = method.aes_gcm.state
-      }
     }
     plan {
       method   = method.aes_gcm.edge
       enforced = true
-      fallback {
-        method = method.aes_gcm.state
-      }
     }
   }
-}
-
-variable "aws_access_key_id" {
-  description = "The apply key of the separate AWS account (runtime-secrets group aws-cdn); never gongzzang's account."
-  type        = string
-  sensitive   = true
-}
-
-variable "aws_secret_access_key" {
-  type      = string
-  sensitive = true
 }
 
 variable "workers_subdomain" {
   description = "The Cloudflare account's workers.dev subdomain, read from the API at apply time (the preview's origin)."
   type        = string
-}
-
-variable "alert_emails" {
-  description = "The identity platform's staff with a role, the console edge's allowlist; the budget mails them."
-  type        = list(string)
-  sensitive   = true
-  validation {
-    condition     = length(var.alert_emails) > 0
-    error_message = "A budget that mails nobody is no alarm; edge_settings.py refuses before this."
-  }
-}
-
-variable "state_passphrase" {
-  type      = string
-  sensitive = true
 }
 
 variable "state_kms_key_id" {
@@ -114,6 +76,10 @@ variable "state_kms_region" {
 locals {
   contract = jsondecode(file("${path.module}/../../config/cdn-front-door.contract.json"))
   r2       = jsondecode(file("${path.module}/../../config/r2-connections.contract.json"))
+  platform = jsondecode(file("${path.module}/../../config/aws-platform.contract.json"))
+  # The budget tells the platform's alarm topic, which AWS Chatbot carries to Slack (root ADR-0637 §5);
+  # the topic lets budgets.amazonaws.com publish for this account (infra/aws).
+  alarm_topic = "arn:aws:sns:${local.platform.region}:${local.platform.account.id}:${local.platform.alarms.topic}"
   doors = {
     for name, door in local.contract.doors : name => {
       # A top-level gateway block, or a dotted path one level into one (`by_pnu_lanes.<lane>`, root ADR-0190).
@@ -129,10 +95,10 @@ locals {
 }
 
 provider "aws" {
-  # CloudFront's certificates live in us-east-1; CloudFront and Budgets are global.
-  region     = "us-east-1"
-  access_key = var.aws_access_key_id
-  secret_key = var.aws_secret_access_key
+  # CloudFront's certificates live in us-east-1; CloudFront and Budgets are global. The credentials are
+  # the caller's: in CI the role the workflow assumed, on the laptop AWS_PROFILE.
+  region              = "us-east-1"
+  allowed_account_ids = [local.platform.account.id]
   default_tags {
     tags = {
       managed-by = "opentofu"
@@ -354,23 +320,23 @@ resource "aws_budgets_budget" "free_tier" {
   }
 
   notification {
-    comparison_operator        = "GREATER_THAN"
-    notification_type          = "ACTUAL"
-    threshold                  = tonumber(local.contract.budget.actual_over_usd)
-    threshold_type             = "ABSOLUTE_VALUE"
-    subscriber_email_addresses = slice(sort(distinct(var.alert_emails)), 0, min(10, length(distinct(var.alert_emails))))
+    comparison_operator       = "GREATER_THAN"
+    notification_type         = "ACTUAL"
+    threshold                 = tonumber(local.contract.budget.actual_over_usd)
+    threshold_type            = "ABSOLUTE_VALUE"
+    subscriber_sns_topic_arns = [local.alarm_topic]
   }
 
   notification {
-    comparison_operator        = "GREATER_THAN"
-    notification_type          = "FORECASTED"
-    threshold                  = local.contract.budget.forecast_over_percent
-    threshold_type             = "PERCENTAGE"
-    subscriber_email_addresses = slice(sort(distinct(var.alert_emails)), 0, min(10, length(distinct(var.alert_emails))))
+    comparison_operator       = "GREATER_THAN"
+    notification_type         = "FORECASTED"
+    threshold                 = local.contract.budget.forecast_over_percent
+    threshold_type            = "PERCENTAGE"
+    subscriber_sns_topic_arns = [local.alarm_topic]
   }
 }
 
-# Names only, no secret: edge_settings.py logs them, and the verification connects to them by name.
+# Names only, no secret: aws-stack.py keeps outputs out of the log, and the verification connects to them by name.
 output "distributions" {
   value = { for name, distribution in aws_cloudfront_distribution.door : name => distribution.domain_name }
 }

@@ -126,6 +126,21 @@ test_another_secret_in_foundation_ci_is_refused if {
 	refused(named("foundation-ci.yml", with_job("test", "steps", step)))
 }
 
+# Root ADR-0637: the edge environment's secrets, only in the edge workflow, only in a job that enters cloudflare-prod.
+test_edge_secrets_are_admitted_only_in_the_edge_workflow_s_environment_jobs if {
+	step := [{"env": {"CLOUDFLARE_API_TOKEN": "${{ secrets.PERFECTORY_CI_EDGE_APPLY_TOKEN }}"}, "run": "echo"}]
+	entering := json.patch(with_job("test", "steps", step), [{"op": "add", "path": "/jobs/test/environment", "value": "cloudflare-prod"}])
+	accepted(named("cloudflare-apply.yml", entering))
+	refused(named("cloudflare-apply.yml", with_job("test", "steps", step)))
+	refused(named("aws-apply.yml", entering))
+}
+
+test_another_secret_in_the_edge_workflow_is_refused if {
+	step := [{"env": {"KEY": "${{ secrets.SCCACHE_R2_ACCESS_KEY_ID }}"}, "run": "echo"}]
+	entering := json.patch(with_job("test", "steps", step), [{"op": "add", "path": "/jobs/test/environment", "value": "cloudflare-prod"}])
+	refused(named("cloudflare-apply.yml", entering))
+}
+
 test_missing_pull_request_is_refused if {
 	refused(one(json.patch(valid, [{"op": "remove", "path": "/true/pull_request"}])))
 }
