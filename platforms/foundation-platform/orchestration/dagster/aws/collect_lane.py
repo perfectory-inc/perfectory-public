@@ -85,6 +85,9 @@ QUALITY_MODULE = "foundation_data_quality_check"
 CONTRACTS = PLATFORM_ROOT / "contracts" / "data"
 PUBLISHER = "foundation-outbox-publisher"
 MATERIALIZES = "changed"
+# A rule ended the run (a provider's block or refusal, or every planned API parked until its quota's reset;
+# foundation_publisher_core::provider_outcome::STOPPED): the step marks its run not to be retried (definitions.py).
+STOPPED = "stopped"
 QUIET = ("unchanged", "waiting", "skipped")
 # Labels of a run (the UI filters by them); the run queue limits by neither (root ADR-0630 §4).
 KIND_TAG = "perfectory-platform/kind"
@@ -332,7 +335,11 @@ def run_tags(platform, job_id, lane, job_list=None):
         # A load is started only by its inputs: Dagster's own run retries start a failed one again (contract
         # collect.load_run_retries_reason), its not-ready first start included (definitions.py).
         tags[MAX_RETRIES_TAG] = str(platform["collect"]["load_run_retries"])
-        tags[RETRY_ON_STEP_FAILURE_TAG] = "true"
+    else:
+        # A collector's run cut by the platform starts again once, not at its next beat (contract
+        # collect.collector_run_retries_reason); a stopped one is not retried (definitions.py).
+        tags[MAX_RETRIES_TAG] = str(platform["collect"]["collector_run_retries"])
+    tags[RETRY_ON_STEP_FAILURE_TAG] = "true"
     return tags
 
 

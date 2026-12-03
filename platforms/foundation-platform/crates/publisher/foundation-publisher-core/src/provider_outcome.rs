@@ -21,6 +21,40 @@ pub const PROVIDER_UNAVAILABLE_EXIT_CODE: i32 = 75;
 /// `EX_NOPERM` of sysexits(3): the provider refuses the account until its owner acts.
 pub const PROVIDER_ACCOUNT_ACTION_EXIT_CODE: i32 = 77;
 
+/// The outcome word of a run a rule ended ([`is_stop`]): under Dagster, the step marks such a run not to be
+/// retried (`config/aws-platform.contract.json` `collect.collector_run_retries_reason`).
+pub const STOPPED: &str = "stopped";
+
+/// A rule ended the run: asking again soon would only meet it again (root ADR-0630, 2026-12-03 note). Every API
+/// the run planned is parked until its quota's reset, or a provider blocks the collector.
+#[derive(Debug)]
+pub struct Stopped(pub String);
+
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Stopped {}
+
+/// Whether a rule ended the run: `error`'s chain holds a [`Stopped`], a provider's block of the acquisition, or a
+/// provider's refusal of the account until its owner acts. A lost connection, a timeout or any other failure is
+/// not one: a retry of such a run may succeed.
+#[must_use]
+pub fn is_stop(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause.is::<Stopped>()
+            || matches!(
+                cause.downcast_ref::<CollectionError>(),
+                Some(
+                    CollectionError::ProviderAcquisitionBlocked(_)
+                        | CollectionError::ProviderAccountActionRequired { .. }
+                )
+            )
+    })
+}
+
 /// The provider-side failure in `error`'s chain, as its outcome line and exit code.
 pub fn provider_side(error: &anyhow::Error) -> Option<(String, i32)> {
     error
@@ -57,6 +91,24 @@ fn line(value: &serde_json::Value) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_block_a_refusal_or_a_parked_run_is_a_stop_and_a_lost_connection_is_not() {
+        use super::{is_stop, Stopped};
+        use collection_domain::CollectionError;
+
+        let parked = anyhow::Error::new(Stopped("every API parked".to_owned())).context("the run");
+        assert!(is_stop(&parked));
+        assert!(is_stop(&anyhow::Error::new(
+            CollectionError::ProviderAcquisitionBlocked("blocked".to_owned())
+        )));
+        assert!(!is_stop(&anyhow::Error::new(
+            CollectionError::ProviderUnavailable("no answer".to_owned())
+        )));
+        assert!(!is_stop(&anyhow::anyhow!(
+            "pool timed out while waiting for an open connection"
+        )));
+    }
+
     use anyhow::Context as _;
 
     use super::*;

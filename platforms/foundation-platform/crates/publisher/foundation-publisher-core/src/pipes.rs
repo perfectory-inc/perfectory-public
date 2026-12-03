@@ -222,6 +222,12 @@ impl Session {
     }
 }
 
+/// Whether the command runs under a Dagster Pipes session (on AWS); on the host it does not.
+#[must_use]
+pub fn under_session() -> bool {
+    session().is_some()
+}
+
 fn session() -> Option<&'static Session> {
     static SESSION: OnceLock<Option<Session>> = OnceLock::new();
     SESSION.get_or_init(Session::from_environment).as_ref()

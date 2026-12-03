@@ -484,7 +484,7 @@ class UnderPipes(unittest.TestCase):
 
     JOB = "onbid_public_auction_collect"
 
-    def run_lane(self, word, exit_code=0, instance=None):
+    def run_lane(self, word, exit_code=0, instance=None, store=None):
         import test_aws_collect_lane as plain
 
         module, collect_lane = load(hosted=set())
@@ -492,7 +492,8 @@ class UnderPipes(unittest.TestCase):
                      and definition.node_def.name == self.JOB)
         lane = collect_lane.contract()["collect"]["lanes"][self.JOB]
         prefix = collect_lane.state_prefix(collect_lane.contract(), self.JOB)
-        store = plain.Store({f"{prefix}aws/20261127T000000Z-r0.tar.gz": plain.tarball({"state.json": b"{}"})})
+        if store is None:
+            store = plain.Store({f"{prefix}aws/20261127T000000Z-r0.tar.gz": plain.tarball({"state.json": b"{}"})})
         real = collect_lane.collect
         with tempfile.TemporaryDirectory() as scratch:
             fake = pathlib.Path(scratch) / "publisher.py"
@@ -563,6 +564,44 @@ class UnderPipes(unittest.TestCase):
                          {"ready": True, "collected": False})
         self.assertEqual(self.materializations(result), {}, "a failed run materializes nothing")
         self.assertEqual(len(store.puts), 1)
+
+    def retried(self, result, instance):
+        """Whether Dagster's run retries would start the failed run again (1.13.27 execution/retries.py), with the
+        collector lane's run tags (dagster.materialize gives none) and what the step added."""
+        from dagster._core.events import RunFailureReason
+        from dagster._core.execution.retries import auto_reexecution_should_retry_run
+
+        _, collect_lane = load(hosted=set())
+        platform = collect_lane.contract()
+        lane_tags = collect_lane.run_tags(platform, self.JOB, platform["collect"]["lanes"][self.JOB])
+        run = instance.get_run_by_id(result.run_id)
+        run = run.with_tags({**lane_tags, **{key: value for key, value in run.tags.items()
+                                             if key == collect_lane.RETRY_ON_STEP_FAILURE_TAG}})
+        return auto_reexecution_should_retry_run(instance, run, RunFailureReason.STEP_FAILURE)
+
+    def test_a_run_cut_by_the_platform_is_retried_and_a_stopped_one_is_not(self):
+        # Contract collect.collector_run_retries_reason (2026-12-03, #1872's database restart): a collector's
+        # command that failed (its database connection lost) is retried once; one a rule stopped (a provider's
+        # block, every planned API parked) reports `stopped`, and the step marks its run not to be retried.
+        instance = dagster.DagsterInstance.ephemeral()
+        cut, cut_store = self.run_lane("changed", exit_code=1, instance=instance)
+        self.assertFalse(cut.success)
+        self.assertTrue(self.retried(cut, instance))
+        self.assertEqual(len(cut_store.puts), 1, "its state was saved: the retry resumes from it")
+        stopped, _ = self.run_lane("stopped", instance=instance)
+        self.assertFalse(stopped.success)
+        self.assertEqual(instance.get_run_by_id(stopped.run_id).tags.get("dagster/retry_on_asset_or_op_failure"),
+                         "false")
+        self.assertFalse(self.retried(stopped, instance))
+
+    def test_a_retry_reads_the_state_the_failed_run_saved(self):
+        # The retry resumes, it does not redo what landed: it starts from the state object the cut run saved.
+        instance = dagster.DagsterInstance.ephemeral()
+        cut, store = self.run_lane("changed", exit_code=1, instance=instance)
+        (saved,) = store.puts
+        retry, _ = self.run_lane("unchanged", instance=instance, store=store)
+        self.assertTrue(retry.success)
+        self.assertEqual(self.checks(retry)["collected"].metadata["state_read"].value, saved)
 
     def test_a_command_that_reports_nothing_counts_as_changed_as_on_the_host(self):
         result, _ = self.run_lane("silent")

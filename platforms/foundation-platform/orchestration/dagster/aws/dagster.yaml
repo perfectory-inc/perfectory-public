@@ -84,7 +84,9 @@ run_launcher:
       env: DAGSTER_RUN_TASK_DEFINITION_PREFIX
 
 # A run task that died (Spot, memory) is found by the launcher's health check and failed; a dead run is
-# retried once, a run whose asset or op failed is not (root ADR-0616 §2-7, ADR-0565 §3). A run whose task
+# retried once. A run whose asset or op failed is not, unless its lane's run tags say so: a load's (contract
+# collect.load_run_retries) and, since 2026-12-03, a collector's once (collect.collector_run_retries, amending
+# root ADR-0616 §2-7), but never one a rule stopped (the outcome `stopped`, definitions.py). A run whose task
 # has not started in ten minutes (a cold pull of the code location image from GHCR) is failed, and so is
 # one past the platform's one ceiling (root ADR-0623 §3).
 # The ceiling is the one-day freshness promise (root ADR-0630 §1). It was three days while the one-time RTMS

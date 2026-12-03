@@ -199,3 +199,20 @@ openapi.onbid.co.kr 에 AAAA 가 없어 IPv4 를 없애지 못한다. 줄이는 
 - **클래스**: db.t4g.small. micro 는 원인을 고치고(§2) dev 리그가 빠진 뒤에도(ADR-0633) run 없이 CPU 9.9 % 로 기준선 10 % 에 닿았다.
   여유 메모리는 76 MiB, 스왑은 75 MiB 였다. 서울 월 37.23 USD 로, micro 18.25 + 초과 크레딧과 비교한다.
 - **천장**: RTMS 백필 run 3e6d12f9 는 12-02 09:27Z 에 일시적 전송 오류로 스스로 끝났다(상태는 저장됨). 백필이 끝날 때까지 259200 을 유지한다(§1).
+
+**2026-12-03 덧붙임(W101f, 코디네이터 결정): 플랫폼이 끊은 수집기 run 은 스스로 한 번 다시 돈다. ADR-0616 §2-7 을 고친다.** 이 ADR 의
+DB 등급 변경(#1872)은 적용할 때 DB 를 몇 분 다시 띄운다. 그때 돌던 run 은 끊긴다. 지금까지 수집기는 스텝이 실패한 run 을 다시
+돌리지 않고 다음 박자(하루 뒤)를 기다렸다(ADR-0616 §2-7, ADR-0565 §3). 이제 수집기 레인도 Dagster 의 run 재시도를 한 번 받는다
+(`collect.collector_run_retries` 1, `dagster/retry_on_asset_or_op_failure` true, 레인의 run 태그). 재시도의 결정과 시작은 모두 DB 가
+있어야 하므로, DB 가 돌아온 뒤에야 시작한다(Dagster 1.13.27 에는 재시도 지연이 없다).
+
+1. **규칙이 끝낸 run 은 다시 돌지 않는다**: 제공자가 수집기를 막았거나 계정을 거절했을 때, 또는 계획한 API 가 모두 할당량 초기화까지
+   세워졌을 때다. 이때 명령은 `provider_outcome::Stopped` 이고, Dagster 아래에서는 결과 `stopped` 를 보내고 0 으로 끝난다
+   (`exit_if_stopped`). 스텝은 그 낱말을 보고 제 run 의 `dagster/retry_on_asset_or_op_failure` 를 false 로 단다. Dagster 는 재시도를
+   정할 때 run 의 태그를 새로 읽는다(`instance/methods/event_methods.py`). DB 오류 문자열은 맞춰 보지 않는다. 연결이 끊긴 것은
+   멈춤이 아니다.
+2. **재시도는 저장된 상태에서 이어 간다**: 실패한 run 도 상태를 저장하고, 재시도는 그 상태를 읽는다. 그래서 이미 담은 달과 파일은
+   다시 묻지 않는다.
+
+시험: `test_a_run_cut_by_the_platform_is_retried_and_a_stopped_one_is_not`, `test_a_retry_reads_the_state_the_failed_run_saved`,
+`a_block_a_refusal_or_a_parked_run_is_a_stop_and_a_lost_connection_is_not`, `test_the_run_tags_are_the_lane_s_role_and_size_and_no_time_number`.

@@ -358,6 +358,12 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 raise Failure(f"{job_id}: not ready: {waiting}") from None
             return
         except collect_lane.RunFailed as error:
+            if error.report is not None and error.report.outcome == collect_lane.STOPPED:
+                # A rule ended the run (contract collect.collector_run_retries_reason): a retry would only meet it
+                # again. Dagster reads the run's tags afresh when it decides on a retry (1.13.27,
+                # instance/methods/event_methods.py), so this tag set now holds.
+                context.instance.add_run_tags(context.run_id, {collect_lane.RETRY_ON_STEP_FAILURE_TAG: "false"})
+                context.log.info(f"{job_id}: stopped by a rule; this run is not retried")
             yield from step_results(error.report, [
                 AssetCheckResult(check_name=READY, asset_key=key, passed=True),
                 AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
