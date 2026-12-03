@@ -213,8 +213,7 @@
           "kind": "lakehouse_contract",
           "value": "gold.lineage_review_queue_versions"
         }
-      ],
-      "catalog": "lakekeeper"
+      ]
     }
   ],
   "dependencies": [

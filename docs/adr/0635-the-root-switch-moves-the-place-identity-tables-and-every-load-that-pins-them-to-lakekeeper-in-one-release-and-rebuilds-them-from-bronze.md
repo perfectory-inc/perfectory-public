@@ -121,3 +121,14 @@
 - 필지 등록(`parcel_registry`)의 레인: 호스트가 돌리지 않는 파생 작업이고 그 표는 55 개에 없다. 이 전환에서는 적재가 판으로 옮길 뿐이고(P3),
   레인(`run-parcel-registry`: 탐침과 진행을 Rust 의 한 run 에서, 지역 단계마다 커밋 하나, 입력으로 선다, Silver 만)은 장소 ID Gold 의 이동과 함께
   나중에 온다(W122 제안, W121 동의 2026-12-02).
+
+## 2026-12-03 덧붙임: 검토 큐는 이름을 바꿀 때 옮긴다 (코디네이터 결정 B)
+
+S 의 릴리스부터 모든 aws-apply 가 Lakekeeper 조정기에서 멈췄다: 조정기는 이름 등록부를 따르는 이름만 만들고
+(ADR-0626 규칙 7, G3), `gold.lineage_review_queue_versions` 의 `versions` 를 거절해 59 표 모두와 그 권한, 그 뒤의 플랫폼 적용(레인,
+원장 들이기, 코드 위치)이 서지 못했다. 그래서 검토 큐는 Lakekeeper 묶음에서 빠지고(58 표) Basin 에 남는다. 그것을 쓰는 단 하나의
+작업 `lineage_derive` 는 RT·HUB 전환까지 멈춰 있으므로 잃는 것이 없다: 그 전환이 은퇴한 Spark 큐 표(`gold.lineage_review_queue`,
+`not_recreated`)의 계약을 지우고 이름을 `gold.lineage_review_queue` 로 바꾸며 표를 옮긴다. 같은 종류가 다시 적용에서 드러나지 않게,
+조정기의 검사(`lakehouse_catalog_reconcile::validate`)를 생성된 선언 그대로에 돌리는 시험이 PR CI 에 있고, 정의가 바뀌면 그 시험의
+크레이트가 골라진다(`tools/ci/change-scope.json` crates.reads).
+

@@ -302,10 +302,14 @@
       "rustfmt.toml"
     ],
     "reads": {
-      "$comment": "Member -> repository paths it reads that its quoted paths cannot show (Bazel `data`, Nx `inputs`): a directory it opens by names it reads at run time. A change under one selects the member as if it held the file. 2026-11-11: #1268 edited a unit file; foundation-jobs opens infra/systemd by the job list's names and quotes only two test units, so its check did not run and main failed (run 42959846237).",
+      "$comment": "Member -> repository paths it reads that its quoted paths cannot show (Bazel `data`, Nx `inputs`): a directory it opens by names it reads at run time. A change under one selects the member as if it held the file. 2026-11-11: #1268 edited a unit file; foundation-jobs opens infra/systemd by the job list's names and quotes only two test units, so its check did not run and main failed (run 42959846237). The reconciler's test reads the Lakekeeper declaration generated from the definitions (2026-12-03: a refused name stopped every aws-apply), so a definition change selects the publisher.",
       "foundation-jobs": [
         "platforms/foundation-platform/infra/systemd",
         "platforms/foundation-platform/infra/tmpfiles"
+      ],
+      "foundation-outbox-publisher": [
+        "platforms/foundation-platform/definitions",
+        "platforms/foundation-platform/config/lakekeeper-prod.contract.json"
       ]
     }
   },
