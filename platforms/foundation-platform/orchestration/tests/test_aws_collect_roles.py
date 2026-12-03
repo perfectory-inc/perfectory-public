@@ -25,6 +25,18 @@ BRONZE = re.compile(r"^bronze/source=[a-z0-9]+__[a-z0-9_]+/$")
 MEDIA = ("media/display/", "media/received/")
 
 
+def handoff_prefixes():
+    """{Silver table: its load's handoff prefix} from the source contracts that declare one (the export writes each
+    object's converted handoff there and the load reads it where it is, root ADR-0599)."""
+    found = {}
+    for path in sorted((PLATFORM / "infra" / "lakehouse" / "contracts").glob("*-source-objects.json")):
+        document = json.loads(path.read_text(encoding="utf-8"))
+        table = (document.get("silver_refresh") or {}).get("table")
+        if table and document.get("handoff_prefix"):
+            found[table] = document["handoff_prefix"] + "/"
+    return found
+
+
 def lanes():
     return aws_stack.contract()["collect"]["lanes"]
 
@@ -113,7 +125,10 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         # (config/lakekeeper-declaration.v1.json); its object scope never names one. A load of a media index on that
         # catalog also writes the index's key deltas for the host's media reconciler (coordinator 2026-11-28). The
         # parcel source contract's accepted editions are written by the one lane that contract names (W101c,
-        # coordinator 2026-12-02: an edition accepted by the contract's rule, no pull request).
+        # coordinator 2026-12-02: an edition accepted by the contract's rule, no pull request). A Silver refresh load
+        # writes and reads the handoff prefix its table's source contract declares, that one only (coordinator
+        # 2026-12-03, W121d option a: derived from the contract, never listed here).
+        handoffs = handoff_prefixes()
         declaration = json.loads((PLATFORM / "config" / "lakekeeper-declaration.v1.json").read_text(encoding="utf-8"))
         parcel = json.loads((PLATFORM / "infra" / "lakehouse" / "contracts" / "vworld-parcel-source-objects.json")
                             .read_text(encoding="utf-8"))["accepted_editions"]
@@ -124,13 +139,16 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             deltas = {f"control/media_index/{table.replace('.', '/')}/"
                       for table in declaration["lanes"].get(name, {}).get("write", [])}
             accepts = {parcel["prefix"]} if name == parcel["writer_lane"] else set()
+            owned = ({handoffs[table] for table in declaration["lanes"].get(name, {}).get("write", []) if table in handoffs}
+                     if lane["command"] == "run-silver-refresh" else set())
             for prefix in lane["write_prefixes"]:
-                self.assertTrue(BRONZE.match(prefix) or prefix in MEDIA or prefix in deltas or prefix in accepts,
-                                f"{name}: {prefix}")
+                self.assertTrue(BRONZE.match(prefix) or prefix in MEDIA or prefix in deltas or prefix in accepts
+                                or prefix in owned, f"{name}: {prefix}")
             self.assertNotIn("read_tables", lane, f"{name}: a lane's tables are its catalog grants")
             # Every reader of the parcel source contract lays the accepted editions over it (W121).
             for prefix in lane.get("read_prefixes", []):
-                self.assertTrue(BRONZE.match(prefix) or prefix == parcel["prefix"], f"{name} reads {prefix}")
+                self.assertTrue(BRONZE.match(prefix) or prefix == parcel["prefix"] or prefix in owned,
+                                f"{name} reads {prefix}")
         self.assertIn(parcel["prefix"], lanes()[parcel["writer_lane"]]["write_prefixes"])
 
     def test_no_two_lanes_write_the_same_bronze_prefix(self) -> None:

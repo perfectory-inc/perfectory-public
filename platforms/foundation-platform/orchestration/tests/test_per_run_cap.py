@@ -256,10 +256,12 @@ class TheGuardRefuses(unittest.TestCase):
 
     def test_a_reader_left_off_behind_a_measured_loader(self):
         # 2026-11-10: silver_refresh_land_ownership loads on schedule, gold_parcel_ownership_rebuild off, so
-        # the published ownership lane kept its first publish (root ADR-0468, revised 2026-11-10).
+        # the published ownership lane kept its first publish (root ADR-0468, revised 2026-11-10). The loader is off on
+        # the host since B1 of the Basin move (root ADR-0635 addendum, W121d), so the replay turns it on as it was.
         jobs = copy.deepcopy(real_jobs())
         gold = next(job for job in jobs["jobs"] if job["id"] == "gold_parcel_ownership_rebuild")
         gold.update(enabled=False)
+        next(job for job in jobs["jobs"] if job["id"] == "silver_refresh_land_ownership").update(enabled=True)
         self.assertIn("gold_parcel_ownership_rebuild: off, but it reads what silver_refresh_land_ownership makes",
                       idle_readers(jobs, real_graph()))
         self.assertEqual(idle_readers(jobs, real_graph(), {**HELD_OFF, gold["id"]: "synthetic"}), [])

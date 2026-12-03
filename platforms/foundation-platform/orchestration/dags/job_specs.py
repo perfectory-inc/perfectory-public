@@ -897,13 +897,16 @@ def datasets(jobs, graph):
     }
 
 
-def written_on_aws(jobs, graph):
-    """The datasets the AWS-only jobs write (`aws_jobs`, root ADR-0623 note 2026-12-02): a host job started by one
-    of them has a writer, though not one of the host's, so only its fallback schedule starts it here."""
+def written_on_aws(jobs, graph, contract=None):
+    """The datasets the jobs that moved to AWS write (on_aws: the AWS-only jobs, `aws_jobs`, root ADR-0623 note
+    2026-12-02, and a lane's host job switched off for the release before it moves, W121d): a host job started by
+    one of them has a writer, though not one of the host's, so only its fallback schedule starts it here."""
     nodes = {node["id"]: node for node in graph["nodes"]}
     edges = {edge["id"]: edge for edge in graph["edges"]}
+    moved = on_aws(jobs, contract) if "jobs" in jobs else set()
+    writers = [*jobs.get("aws_jobs", []), *(job for job in jobs.get("jobs", []) if job["id"] in moved)]
     return {(platform_of(nodes[edges[edge]["to"]]), name_of(nodes[edges[edge]["to"]]))
-            for job in jobs.get("aws_jobs", []) if job.get("commits") != "nothing"
+            for job in writers if job.get("commits") != "nothing"
             for edge in job["pipeline_graph_edges"] if edge in edges}
 
 

@@ -152,3 +152,25 @@ S 의 적재를 AWS 에서 처음 돌리자(12-03 13:17–14:29Z) `registered_fa
 - **카탈로그 토큰이 갱신되지 않았다**: iceberg-catalog-rest 0.11 의 OAuth2 세션은 첫 토큰을 계속 쓴다(자동 갱신 없음). 레인 토큰은
   60분이라 61분 걸린 `parcel_boundaries_silver` 가 커밋에서 401 로 실패했다. 우리 `AuthManager` 가 JWT `exp` 2분 전에 세션을 새로
   만든다.
+
+## 2026-12-03 덧붙임: Basin 이사 B1 — V-World 땅 Silver 아홉 표 (W121d, 코디네이터 결정)
+
+남은 Basin 표는 입력의 층 순서대로 묶어 옮긴다(코디네이터 12-03): B1 땅 Silver, B2 건축 HUB Silver, B3 RT 와 검토 큐,
+B4 장소 식별·경계(Spark → DuckDB), B5 Gold(Spark → DuckDB), 인텔리전스는 마지막. AWS 는 Basin 을 읽지 못하므로 작성 작업은 그
+입력이 모두 Lakekeeper 에 있을 때만 옮긴다. B1 의 입력(`silver.legal_dong_code`·`silver.legal_dong_code_change`)은 S 가 옮겼다.
+
+- 표 아홉(`silver.land_characteristic`·`land_forest_ledger`·`land_individual_price`·`land_ownership`·
+  `land_right_registration`·`land_transfer_history`·`land_use_plan`·`land_use_zone_area`·`land_use_zone_code`)이
+  `catalog: lakekeeper`, 그 적재 `silver_refresh_land_*` 는 같은 id 의 AWS 레인(`run-silver-refresh`, `LANE=<호스트 유닛의 인스턴스>`,
+  `handover: none`, xlarge — 호스트 가족의 16G 상한과 13.3–13.4G 측정, 제목 적재와 같은 크기)이고 호스트 작업은 꺼진다. 다음
+  릴리스가 살아 있으면 `aws_jobs` 로 옮긴다(ADR-0132 두 단계).
+- 땅 적재의 변환은 객체마다 변환물을 R2 의 원천 계약 `handoff_prefix`(`work/vworldkr__land_*`)에 쓰고 DuckDB 가 그 자리에서
+  읽는다(ADR-0599). 레인은 그 접두 하나를 쓰고 읽는다(코디네이터 12-03 선택 a): 레인 범위 시험은 레인이 쓰는 표의 원천 계약에서
+  그 접두를 끌어내며, 손 목록은 없다. B2 의 HUB 조각 접두도 같은 규칙이다.
+- 공인중개사 둘(`silver.real_estate_broker_office`·`_member`)은 B1 에서 뺀다: 두 레인이 같은 handoff 접두를 함께 쓰고 표는
+  아직 `contract_only`(Basin 에 데이터 없음)다.
+- 입력이 바뀌면 도는 호스트 작업의 공급자 규칙은 AWS 로 옮긴 작업 전부(`job_specs.on_aws`: `aws_jobs` 와 레인의 꺼진 호스트
+  작업)가 쓰는 것을 센다(`written_on_aws`). 옮기는 릴리스에서 `zoning_tile_bake` 가 공급자 없음으로 거절되던 것을 막는다.
+- Silver refresh 레인 목록(test_job_specs)도 작업 목록에서 읽는다: 옮길 때마다 고치던 손 목록의 부류(#1961)다.
+- 재구축은 Bronze 에서 다시 짓고 T17 로 비교한다(시도 하나: 11, `pnu`). Basin 의 마지막 커밋은 11-04(토지이동) ~ 11-24(토지특성)
+  이고, 아홉 표 모두 by-PNU 묶음·제공 문서·용도지역 타일이 읽는다.
