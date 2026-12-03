@@ -19,7 +19,7 @@ from platform_contracts import (  # noqa: E402
 )
 
 HUB_REGISTER_TABLES = (
-    "silver.building_register_titles",
+    "silver.building_register_title",
     "silver.building_register_units",
     "silver.building_register_unit_areas",
 )
@@ -35,9 +35,9 @@ def has_pyspark() -> bool:
 # The contract's bounds, read from the contract rather than copied, so a changed number is a
 # decision and not a test edit.
 BOUNDS = declared_ordinary_land_pnu_null_share_bounds(
-    load_lakehouse_contract("silver.building_register_titles")
+    load_lakehouse_contract("silver.building_register_title")
 )
-# Measured ordinary-land counts of silver.building_register_titles (ADR-0142).
+# Measured ordinary-land counts of silver.building_register_title (ADR-0142).
 GOOD_2026_09_03 = guard.OrdinaryLandPnuNulls(rows=7_927_468, nulls=8)
 BAD_2026_09_27 = guard.OrdinaryLandPnuNulls(rows=7_939_750, nulls=916_469)
 CORRECTED_DRY_RUN = guard.OrdinaryLandPnuNulls(rows=7_939_750, nulls=8)
@@ -125,8 +125,8 @@ def iceberg_args(**overrides: object) -> MagicMock:
     args.write_mode = "iceberg"
     args.iceberg_catalog_name = "r2"
     args.iceberg_namespace = "silver"
-    args.iceberg_table = "building_register_titles"
-    args.contract = "silver.building_register_titles"
+    args.iceberg_table = "building_register_title"
+    args.contract = "silver.building_register_title"
     for key, value in overrides.items():
         setattr(args, key, value)
     return args

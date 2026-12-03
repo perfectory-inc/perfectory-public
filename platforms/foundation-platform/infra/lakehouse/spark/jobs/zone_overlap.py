@@ -6,7 +6,7 @@ stock Spark image has no Sedona or shapely, and a zone can hold 155,000 vertices
 2026-11-03), so a zone is first cut into grid cells (`cell_pieces`) and a parcel is compared only with
 the pieces of the cells its bounding box touches.
 
-Geometry is EPSG:4326 longitude/latitude, as `silver.parcel_boundaries` and
+Geometry is EPSG:4326 longitude/latitude, as `silver.parcel_boundary` and
 `silver.land_use_zone_area` write it. A region is a list of rings, each a list of (x, y) without the
 closing point, oriented with the region on its left (outer rings counter-clockwise, holes clockwise),
 so an area is the shoelace sum over all its rings.

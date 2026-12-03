@@ -16,12 +16,12 @@
 # (silver.court_auction_appraisal_point) 둘 다 기준이다: 둘 중 하나라도 기록하지 않은 객체를 받고, 적재는 한 번만 읽는다.
 # 그래서 문서 표가 새로 생기면 창 안의 물건상세 객체가 그 표에 처음 채워진다. 공통코드 객체는 silver.court_auction_code 에
 # 이름이 바뀐 코드를 쌓는다(root ADR-0540 §5). 사건상세·현황조사·감정평가 객체는 문서 표(사건·관련사건·목록별 종국결과·
-# 당사자 구분, 현황조사 회차와 목록, 감정평가 회차)의 바뀐 것을, 그다음 silver.court_auction_case_document_read 에 읽은 기록을
+# 당사자 구분, 현황조사 회차와 목록, 감정평가 회차)의 바뀐 것을, 그다음 silver.court_auction_case_document_fetch_attempt 에 읽은 기록을
 # 쌓는다(root ADR-0540 §1·§3): 계획은 문서마다 읽은 기록 표 기준이다. 문건·송달 객체는 사건마다 접수 문건·송달 판
 # (silver.court_auction_case_filing·_case_delivery, 가린 이름 없이)을 같은 방식으로 쌓는다(root ADR-0575 §4·§5). 감정평가서 객체는 저장된 것을
-# silver.court_auction_appraisal_report 에, 그다음 모든 요청(캡차 건너뜀 포함)을 silver.court_auction_appraisal_report_read 에
+# silver.court_auction_appraisal_report 에, 그다음 모든 요청(캡차 건너뜀 포함)을 silver.court_auction_appraisal_report_fetch_attempt 에
 # 쌓는다: 계획은 읽은 기록 표 기준이다. 매각물건명세서 객체는 물은 판마다(캡차 건너뜀 포함) 한 줄을
-# silver.court_auction_sale_specification_read 에 쌓는다(root ADR-0575): 계획은 그 표 기준이다. 쌓을 것이 없으면
+# silver.court_auction_sale_specification_fetch_attempt 에 쌓는다(root ADR-0575): 계획은 그 표 기준이다. 쌓을 것이 없으면
 # 아무것도 띄우지 않는다. 매각공고 객체는 공고마다 공고 행과 그 목록 판(매각물건·정정·취소변경)을 쌓는다(root ADR-0575 §6):
 # 계획은 목록 표 기준이다.
 #
@@ -76,15 +76,15 @@ owed_results="$(plan silver.court_auction_sale_result "${result_slug}" "${work}/
 owed_details="$(plan silver.court_auction_item_detail "${detail_slug}" "${work}/duckdb/details")"
 owed_documents="$(plan silver.court_auction_appraisal_point "${detail_slug}" "${work}/duckdb/documents")"
 owed_codes="$(plan silver.court_auction_code "${code_slug}" "${work}/duckdb/codes")"
-owed_cases="$(plan silver.court_auction_case_document_read "${case_slug}" "${work}/duckdb/cases")"
-owed_surveys="$(plan silver.court_auction_case_document_read "${survey_slug}" "${work}/duckdb/surveys")"
-owed_appraisals="$(plan silver.court_auction_case_document_read "${appraisal_slug}" "${work}/duckdb/appraisals")"
-owed_filings="$(plan silver.court_auction_case_document_read "${filing_slug}" "${work}/duckdb/filings")"
-owed_tenants="$(plan silver.court_auction_case_document_read "${tenant_slug}" "${work}/duckdb/tenants")"
-owed_reports="$(plan silver.court_auction_appraisal_report_read "${report_slug}" "${work}/duckdb/reports")"
-owed_specs="$(plan silver.court_auction_sale_specification_read "${spec_slug}" "${work}/duckdb/specs")"
+owed_cases="$(plan silver.court_auction_case_document_fetch_attempt "${case_slug}" "${work}/duckdb/cases")"
+owed_surveys="$(plan silver.court_auction_case_document_fetch_attempt "${survey_slug}" "${work}/duckdb/surveys")"
+owed_appraisals="$(plan silver.court_auction_case_document_fetch_attempt "${appraisal_slug}" "${work}/duckdb/appraisals")"
+owed_filings="$(plan silver.court_auction_case_document_fetch_attempt "${filing_slug}" "${work}/duckdb/filings")"
+owed_tenants="$(plan silver.court_auction_case_document_fetch_attempt "${tenant_slug}" "${work}/duckdb/tenants")"
+owed_reports="$(plan silver.court_auction_appraisal_report_fetch_attempt "${report_slug}" "${work}/duckdb/reports")"
+owed_specs="$(plan silver.court_auction_sale_specification_fetch_attempt "${spec_slug}" "${work}/duckdb/specs")"
 owed_notices="$(plan silver.court_auction_sale_notice_item "${notice_slug}" "${work}/duckdb/notices")"
-owed_dividends="$(plan silver.court_auction_dividend_object "${dividend_slug}" "${work}/duckdb/dividends")"
+owed_dividends="$(plan silver.court_auction_dividend_property "${dividend_slug}" "${work}/duckdb/dividends")"
 # Every document loads in DuckDB (root ADR-0559): 물건 검색, 매각결과, 공통코드, 감정평가서, 매각물건명세서, 배당요구종기공고,
 # 매각공고, the five 사건 문서 and 물건상세.
 owed_duckdb=$((owed_codes + owed_reports + owed_specs + owed_dividends + owed_notices + owed_cases + owed_surveys

@@ -87,5 +87,5 @@ customProperties:
       - "valid_from"
   - property: "upstreamDatasets"
     value:
-      - "silver.parcel_boundaries"
+      - "silver.parcel_boundary"
       - "silver.parcel_lineage"

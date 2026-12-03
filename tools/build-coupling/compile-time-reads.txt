@@ -11,11 +11,7 @@ platforms/foundation-platform/crates/collection/collection-domain/tests/package_
 platforms/foundation-platform/crates/collection/collection-domain/tests/source_slug_catalog_parity.rs:1
 platforms/foundation-platform/crates/foundation-contracts/tests/catalog_published_surface.rs:1
 platforms/foundation-platform/crates/foundation-contracts/tests/pnu_wire_contract.rs:1
-platforms/foundation-platform/crates/foundation-outbox/src/kafka_broadcaster.rs:1
 platforms/foundation-platform/crates/foundation-outbox/tests/lineage_publisher.rs:1
-platforms/foundation-platform/crates/foundation-outbox/tests/live_kafka_outage.rs:1
-platforms/foundation-platform/crates/foundation-outbox/tests/live_kafka_outbox_roundtrip.rs:1
-platforms/foundation-platform/crates/foundation-outbox/tests/postgres_jobbus.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/by_pnu_kind.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/hub_lane_family.rs:2
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/naming.rs:1
@@ -164,6 +160,7 @@ platforms/foundation-platform/services/foundation-outbox-publisher/src/industria
 platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_land_sale_notice_collect/tests.rs:4
 platforms/foundation-platform/services/foundation-outbox-publisher/src/juso_electronic_map_collect.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs:1
+platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile/tests.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/media_index_delta.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/media_store.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/onbid_silver_load.rs:1

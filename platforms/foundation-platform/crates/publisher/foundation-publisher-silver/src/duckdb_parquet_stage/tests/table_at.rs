@@ -53,6 +53,6 @@ fn a_table_read_at_a_snapshot_takes_an_alias_a_join_and_a_filter() -> anyhow::Re
 fn a_table_outside_the_run_s_list_is_refused_by_name() {
     let listed = AllowedTables::parse(Some("silver.editions"));
     assert!(listed_table_in(&listed, LAKEHOUSE_CATALOG, "silver.editions").is_ok());
-    let refused = listed_table_in(&listed, LAKEHOUSE_CATALOG, "silver.parcel_boundaries");
-    assert!(refused.is_err_and(|error| error.to_string().contains("silver.parcel_boundaries")));
+    let refused = listed_table_in(&listed, LAKEHOUSE_CATALOG, "silver.parcel_boundary");
+    assert!(refused.is_err_and(|error| error.to_string().contains("silver.parcel_boundary")));
 }

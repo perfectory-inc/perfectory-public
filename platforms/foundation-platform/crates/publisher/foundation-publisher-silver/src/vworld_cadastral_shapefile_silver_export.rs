@@ -642,7 +642,7 @@ mod tests {
         assert_eq!(summary["invalid_pnu_reasons"]["daejang_digit_0"], 1);
         assert_eq!(summary["invalid_pnu_reasons"]["absent"], 1);
         assert_eq!(summary["output"]["row_count"], 1);
-        assert_eq!(summary["output"]["contract"], "silver.parcel_boundaries");
+        assert_eq!(summary["output"]["contract"], "silver.parcel_boundary");
         fs::remove_dir_all(root)?;
         Ok(())
     }

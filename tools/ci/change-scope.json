@@ -22,8 +22,7 @@
         ".cargo/config.toml",
         "rust-toolchain.toml",
         "platforms/identity-platform/docs/openapi/identity.v1.json",
-        "platforms/identity-platform/config/workload-principal-policy.v1.json",
-        "platforms/foundation-platform/schemas/**"
+        "platforms/identity-platform/config/workload-principal-policy.v1.json"
       ]
     },
     "identity-ci.yml": {
@@ -165,10 +164,8 @@
         "scripts/ci/test_production_shape_fetch.py",
         "scripts/ci/parcel-promotions-check.py",
         "scripts/ci/test_parcel_promotions_check.py",
-        "scripts/guard/foundation-kafka-contract.sh",
         "**/Cargo.lock",
         "**/pnpm-lock.yaml",
-        "platforms/foundation-platform/docker/kafka-live.compose.yml",
         "docs/technology-stack.md",
         "docs/adr/**",
         "docs/architecture/**",
@@ -307,10 +304,14 @@
       "rustfmt.toml"
     ],
     "reads": {
-      "$comment": "Member -> repository paths it reads that its quoted paths cannot show (Bazel `data`, Nx `inputs`): a directory it opens by names it reads at run time. A change under one selects the member as if it held the file. 2026-11-11: #1268 edited a unit file; foundation-jobs opens infra/systemd by the job list's names and quotes only two test units, so its check did not run and main failed (run 42959846237).",
+      "$comment": "Member -> repository paths it reads that its quoted paths cannot show (Bazel `data`, Nx `inputs`): a directory it opens by names it reads at run time. A change under one selects the member as if it held the file. 2026-11-11: #1268 edited a unit file; foundation-jobs opens infra/systemd by the job list's names and quotes only two test units, so its check did not run and main failed (run 42959846237). The reconciler's test reads the Lakekeeper declaration generated from the definitions (2026-12-03: a refused name stopped every aws-apply), so a definition change selects the publisher.",
       "foundation-jobs": [
         "platforms/foundation-platform/infra/systemd",
         "platforms/foundation-platform/infra/tmpfiles"
+      ],
+      "foundation-outbox-publisher": [
+        "platforms/foundation-platform/definitions",
+        "platforms/foundation-platform/config/lakekeeper-prod.contract.json"
       ]
     }
   },
@@ -349,17 +350,6 @@
         "name": "static-release-toolchain-ssot",
         "always": "Any tracked file may restate a pinned static-release tool version or digest.",
         "budget_seconds": 10
-      },
-      {
-        "name": "foundation-kafka-contract",
-        "paths": [
-          "platforms/foundation-platform/crates/collection/**",
-          "platforms/foundation-platform/crates/foundation-outbox/**",
-          "platforms/foundation-platform/schemas/**",
-          "tools/xtask/**",
-          ".github/workflows/foundation-ci.yml",
-          "scripts/verify/**"
-        ]
       },
       {
         "name": "backend-profile-consistency",

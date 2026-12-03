@@ -282,7 +282,7 @@ class TheLoaderCanReadWhatTheJobPrintsTest(unittest.TestCase):
 
         labels = HandoffLabels("silver-parcel-boundaries")
         for label in (labels.validate_ok, labels.iceberg_write_ok, labels.already_ingested):
-            line = outcome_line(label, 1344, "table=silver.parcel_boundaries")
+            line = outcome_line(label, 1344, "table=silver.parcel_boundary")
             with self.subTest(label=label):
                 self.assertRegex(
                     line, pattern, f"적재기가 이 줄에서 결과를 읽지 못한다: {line!r}"

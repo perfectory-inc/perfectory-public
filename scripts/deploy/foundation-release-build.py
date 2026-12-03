@@ -30,6 +30,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -64,8 +65,8 @@ def admission():
     return module
 
 
-def run(*args: str, cwd: Path = PLATFORM, capture: bool = False) -> str:
-    result = subprocess.run(list(args), cwd=cwd, check=True, text=True,
+def run(*args: str, cwd: Path = PLATFORM, capture: bool = False, env: dict[str, str] | None = None) -> str:
+    result = subprocess.run(list(args), cwd=cwd, check=True, text=True, env=env,
                             stdout=subprocess.PIPE if capture else None)
     return result.stdout if capture else ""
 
@@ -198,6 +199,55 @@ def push_cache(cache_ref: str, name: str, exported: Path, subjects: Path) -> Non
         file.write(f"{digest.split(':', 1)[1]}  buildcache-{name}\n")
 
 
+# CI's compiler cache inside BuildKit (root ADR-0294 path B, W126d). A Dockerfile that declares the empty stage
+# `FROM scratch AS sccache` gets the pinned sccache in its place on every build here, so main's and a pull request's
+# layers keep one cache key (a named build context replaces a stage of its name: moby/buildkit v0.33.0
+# frontend/dockerfile/dockerfile2llb/convert.go). When the job holds the store's key pair, the settings come in as the
+# BuildKit secret `sccache`, whose value, or absence, is never part of a layer's key; the Dockerfile's RUN sources it.
+# Only a build that writes the BuildKit cache (main, NV-8) writes the store; the store's own write key is main's alone.
+# 2026-12-03: the publisher's dependency layer, rebuilt whole on any Cargo.lock change, was 26 of its 35 minutes, the
+# bundled DuckDB C++ ~17 of them (cc-rs takes RUSTC_WRAPPER=sccache as its C/C++ compiler wrapper too).
+SCCACHE_STAGE = re.compile(r"^FROM\s+scratch\s+AS\s+sccache\s*$", re.MULTILINE | re.IGNORECASE)
+SCCACHE_SECRETS = ("SCCACHE_R2_ENDPOINT", "CI_SCCACHE_ACCESS_KEY_ID", "CI_SCCACHE_SECRET_ACCESS_KEY")
+SCCACHE_PINS = ROOT / "tools" / "sccache.env"
+SCCACHE_BINARY = "/opt/sccache/sccache"
+
+
+def sccache_context(work: Path) -> Path:
+    """A directory holding this machine's pinned sccache, fetched once a run (root ADR-0197). Never emulated: the
+    machine is the target (aws-images builds arm64 on the arm64 runner)."""
+    context = work / "sccache-context"
+    if not (context / "sccache").is_file():
+        context.mkdir(parents=True, exist_ok=True)
+        archive = work / "sccache.tar.gz"
+        run(sys.executable, str(ROOT / "scripts" / "ci" / "fetch_pinned.py"), "tool", "sccache", "--output", str(archive),
+            cwd=ROOT)
+        with tarfile.open(archive) as tar:
+            [member] = [entry for entry in tar.getmembers() if entry.isfile() and entry.name.endswith("/sccache")]
+            member.name = "sccache"
+            tar.extract(member, context, filter="data")
+        (context / "sccache").chmod(0o755)
+    return context
+
+
+def sccache_settings(writes: bool) -> str | None:
+    """What the Dockerfile's RUN sources from the secret `sccache`, or None when the job holds no key pair (a fork's pull
+    request, a build by hand): it then compiles as before."""
+    values = {name: os.environ.get(name, "") for name in SCCACHE_SECRETS}
+    if not all(values.values()):
+        return None
+    pins = dict(line.split("=", 1) for line in SCCACHE_PINS.read_text(encoding="utf-8").splitlines()
+                if line and not line.startswith("#"))
+    settings = {"SCCACHE_BUCKET": pins["SCCACHE_BUCKET"], "SCCACHE_REGION": "auto",
+                "SCCACHE_S3_KEY_PREFIX": f"{pins['SCCACHE_KEY_PREFIX']}/release",
+                "SCCACHE_ENDPOINT": values["SCCACHE_R2_ENDPOINT"],
+                "SCCACHE_S3_RW_MODE": "READ_WRITE" if writes else "READ_ONLY",
+                "AWS_ACCESS_KEY_ID": values["CI_SCCACHE_ACCESS_KEY_ID"],
+                "AWS_SECRET_ACCESS_KEY": values["CI_SCCACHE_SECRET_ACCESS_KEY"],
+                "RUSTC_WRAPPER": SCCACHE_BINARY}
+    return "".join(f"export {name}={shlex.quote(value)}\n" for name, value in settings.items())
+
+
 def build_image(release, name: str, dockerfile: str, context: str, args: dict, work: Path, blobs: Path,
                 cache_ref: str | None = None, cache_read_only: bool = False, *, platform: str | None = None,
                 contexts: dict[str, str] | None = None, cache_subjects: Path | None = None) -> tuple[dict, dict]:
@@ -215,6 +265,15 @@ def build_image(release, name: str, dockerfile: str, context: str, args: dict, w
     if writes and cache_subjects is None:
         raise ValueError(f"{name}: a build that writes the cache needs the file its digest is attested from")
     exported = work / f"cache-{name}"
+    contexts, environment, secrets = dict(contexts or {}), None, ()
+    if SCCACHE_STAGE.search((PLATFORM / dockerfile).read_text(encoding="utf-8")):
+        contexts["sccache"] = str(sccache_context(work))
+        settings = sccache_settings(writes)
+        if settings is not None:
+            environment = {**os.environ, "PERFECTORY_SCCACHE_SETTINGS": settings}
+            secrets = ("--secret", "id=sccache,env=PERFECTORY_SCCACHE_SETTINGS")
+        print(f"release-build {name}: sccache {'off (no key)' if settings is None else 'read-write' if writes else 'read-only'}",
+              flush=True)
     run("docker", "buildx", "create", "--name", builder, "--driver", "docker-container",
         "--driver-opt", f"image={release.BUILDKIT_IMAGE}")
     started = time.monotonic()
@@ -222,7 +281,8 @@ def build_image(release, name: str, dockerfile: str, context: str, args: dict, w
         run("docker", "buildx", "build", "--builder", builder, "--pull", "--provenance=false", "--sbom=false",
             *(arg for key, value in args.items() for arg in ("--build-arg", f"{key}={value}")),
             *(("--platform", platform) if platform else ()),
-            *(arg for key, value in (contexts or {}).items() for arg in ("--build-context", f"{key}={value}")),
+            *(arg for key, value in contexts.items() for arg in ("--build-context", f"{key}={value}")),
+            *secrets,
             # Every layer of every stage (mode=max), so cargo-chef's dependency layer survives the run;
             # a cache that cannot be read or written only costs a full build (root ADR-0276 §14).
             *(("--cache-from", f"type=registry,ref={imported}") if imported else ()),
@@ -232,7 +292,7 @@ def build_image(release, name: str, dockerfile: str, context: str, args: dict, w
                "ignore-error=true") if writes else ()),
             # The docker exporter writes the OCI layout (index.json, blobs/sha256) and Docker's
             # manifest.json in one archive: `docker load` reads it, and the blobs are the OCI ones.
-            "--output", f"type=docker,dest={archive}", "-f", dockerfile, context)
+            "--output", f"type=docker,dest={archive}", "-f", dockerfile, context, env=environment)
         seconds = round(time.monotonic() - started)
         memory = peak_memory(builder)
     finally:

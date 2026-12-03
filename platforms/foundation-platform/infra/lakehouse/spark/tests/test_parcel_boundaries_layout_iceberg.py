@@ -1,4 +1,4 @@
-"""silver.parcel_boundaries moves to one partition per edition, range ordered by PNU (root ADR-0316).
+"""silver.parcel_boundary moves to one partition per edition, range ordered by PNU (root ADR-0316).
 
 On 2026-10-28 the table held two editions (79.7M rows, 14.93 GB) in 29 files of one unpartitioned
 spec. Every file spanned the whole country in `pnu`, and its `source_snapshot_id` bounds, truncated

@@ -81,7 +81,7 @@ const GOLD_PARCEL_PANEL_COLUMNS: &[LakehouseColumn] = &[
         required: false,
     },
     // The 법정동 the PNU's first ten digits are, as the newest snapshot of
-    // `reference.legal_dong_code_snapshot` names it: {name, lowest_name}; null when that snapshot
+    // `silver.legal_dong_code` names it: {name, lowest_name}; null when that snapshot
     // does not hold the code as existing. Nullable so the column reaches the production table
     // without a backfill (root ADR-0259); the digest skips it while null.
     LakehouseColumn {

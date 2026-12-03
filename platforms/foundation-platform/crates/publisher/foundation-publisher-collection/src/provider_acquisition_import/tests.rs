@@ -923,14 +923,16 @@ async fn a_body_the_provider_closed_early_resumes_from_where_it_ended() {
     let zip_bytes = large_zip();
     let half = zip_bytes.len() / 2;
     let total = zip_bytes.len();
+    // The resumed request asks again for the staged tail it checks (RESUME_OVERLAP_BYTES).
+    let from = half - 64 * 1024;
     let (base, heads) = cutting_provider(vec![
         (
             format!("HTTP/1.1 200 OK\r\ncontent-type: application/zip\r\naccept-ranges: bytes\r\ncontent-length: {total}\r\nconnection: close\r\n\r\n"),
             zip_bytes[..half].to_vec(),
         ),
         (
-            format!("HTTP/1.1 206 Partial Content\r\ncontent-type: application/zip\r\ncontent-range: bytes {half}-{}/{total}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", total - 1, total - half),
-            zip_bytes[half..].to_vec(),
+            format!("HTTP/1.1 206 Partial Content\r\ncontent-type: application/zip\r\ncontent-range: bytes {from}-{}/{total}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", total - 1, total - from),
+            zip_bytes[from..].to_vec(),
         ),
     ])
     .await;
@@ -952,7 +954,7 @@ async fn a_body_the_provider_closed_early_resumes_from_where_it_ended() {
     assert_eq!(heads.len(), 2);
     assert!(!heads[0].contains("range:"), "{}", heads[0]);
     assert!(
-        heads[1].contains(&format!("range: bytes={half}-")),
+        heads[1].contains(&format!("range: bytes={from}-")),
         "{}",
         heads[1]
     );
@@ -1033,7 +1035,8 @@ async fn a_resumed_body_that_grows_on_every_request_is_followed_past_four_reques
         zip_bytes[..cuts[1]].to_vec(),
     )];
     for pair in cuts[1..].windows(2) {
-        let (from, to) = (pair[0], pair[1]);
+        // Each resumed request starts at the staged tail it checks (RESUME_OVERLAP_BYTES before the end).
+        let (from, to) = (pair[0] - 64 * 1024, pair[1]);
         responses.push((
             format!("HTTP/1.1 206 Partial Content\r\ncontent-type: application/zip\r\ncontent-range: bytes {from}-{}/{total}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", total - 1, total - from),
             zip_bytes[from..to].to_vec(),
@@ -1052,4 +1055,45 @@ async fn a_resumed_body_that_grows_on_every_request_is_followed_past_four_reques
 
     assert_eq!(storage.streaming_writes()[0].body, zip_bytes);
     assert_eq!(heads.lock().expect("heads").len(), 6);
+}
+
+#[tokio::test]
+async fn a_range_that_is_not_the_staged_body_starts_the_replay_again_from_the_first_byte() {
+    // 2026-11-29 and 12-02 (W123h): two RAON files resumed into ZIPs whose entries did not read. The resumed answer's
+    // first bytes are the staged tail asked again; other bytes there mean another body.
+    let zip_bytes = large_zip();
+    let half = zip_bytes.len() / 2;
+    let total = zip_bytes.len();
+    let from = half - 64 * 1024;
+    let mut other = zip_bytes[from..].to_vec();
+    other[0] ^= 0xff;
+    let (base, heads) = cutting_provider(vec![
+        (
+            format!("HTTP/1.1 200 OK\r\ncontent-type: application/zip\r\naccept-ranges: bytes\r\ncontent-length: {total}\r\nconnection: close\r\n\r\n"),
+            zip_bytes[..half].to_vec(),
+        ),
+        (
+            format!("HTTP/1.1 206 Partial Content\r\ncontent-type: application/zip\r\ncontent-range: bytes {from}-{}/{total}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", total - 1, total - from),
+            other,
+        ),
+        (
+            format!("HTTP/1.1 200 OK\r\ncontent-type: application/zip\r\naccept-ranges: bytes\r\ncontent-length: {total}\r\nconnection: close\r\n\r\n"),
+            zip_bytes.clone(),
+        ),
+    ])
+    .await;
+    let storage = RecordingObjectStorage::default();
+
+    stream_replay_request_to_landing(
+        &storage,
+        &cut_replay_request(&base, total),
+        &reqwest::Client::new(),
+    )
+    .await
+    .expect("the whole body asked again lands");
+
+    assert_eq!(storage.streaming_writes()[0].body, zip_bytes);
+    let heads = heads.lock().expect("heads").clone();
+    assert_eq!(heads.len(), 3);
+    assert!(!heads[2].contains("range:"), "{}", heads[2]);
 }

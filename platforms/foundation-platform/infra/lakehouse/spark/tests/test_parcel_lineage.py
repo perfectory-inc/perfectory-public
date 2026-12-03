@@ -39,7 +39,7 @@ class CodeListTest(unittest.TestCase):
 
 
 def change(old, new, level="eupmyeondong", source="derived:code-go-kr:date+name:20990630"):
-    """One `reference.legal_dong_code_change` pair row."""
+    """One `silver.legal_dong_code_change` pair row."""
 
     return {"kind": "pair", "old_code": old, "new_code": new, "level": level, "effective_date": "20990701", "source": source}
 

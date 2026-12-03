@@ -177,9 +177,7 @@ fn worker_healthcheck_validates_config_and_read_only_database_readiness() -> Tes
             "worker healthcheck is missing {required}"
         );
     }
-    assert!(!main.contains(
-        "if healthcheck_requested(std::env::args_os().nth(1).as_deref()) {\n        return Ok(());"
-    ));
+    assert!(!main.contains("if Cli::parse().healthcheck {\n        return Ok(());"));
 
     let ci = read_area_file(IDENTITY_CI_WORKFLOW)?;
     for required in [

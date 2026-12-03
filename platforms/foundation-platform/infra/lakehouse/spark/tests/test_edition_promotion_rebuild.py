@@ -18,7 +18,7 @@ import parcel_edition_readiness as readiness  # noqa: E402
 import vworld_parcel_editions as editions  # noqa: E402
 from test_parcel_edition_readiness import CANDIDATE, NOW, SERVED, contract, evidence  # noqa: E402
 
-PARCELS = "silver.parcel_boundaries"
+PARCELS = "silver.parcel_boundary"
 ENTRY = {"producer": "fixture", "producer_arguments": [], "max_row_loss_fraction": 0.01,
          "incremental": {"max_changed_key_fraction": 0.3, "parity_sample_keys": 10}}
 INPUTS = ((PARCELS, "silver.a"), {}, PARCELS)

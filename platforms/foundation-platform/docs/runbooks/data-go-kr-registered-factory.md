@@ -38,8 +38,8 @@ last_reviewed: 2026-11-22
 
 | 결과 | 뜻 |
 |---|---|
-| `jibun_address` | 지번 주소: 법정동 이름 → 코드(+산·본번·부번), 그 PNU 가 `silver.parcel_boundaries` 현재 행에 있다 |
-| `road_address` | 도로명 주소: `silver.building_register_titles` 의 같은 (시도, 시군구, 도로명, 건물번호) 표제부가 모두 같은 PNU |
+| `jibun_address` | 지번 주소: 법정동 이름 → 코드(+산·본번·부번), 그 PNU 가 `silver.parcel_boundary` 현재 행에 있다 |
+| `road_address` | 도로명 주소: `silver.building_register_title` 의 같은 (시도, 시군구, 도로명, 건물번호) 표제부가 모두 같은 PNU |
 | `no_address` / `unparsed` | 주소가 없다 / 어느 읽기로도 읽히지 않는다 |
 | `no_legal_dong` | 지번 주소의 동 이름이 현재 법정동 코드표에 없다(개칭·폐지 전 이름 등) |
 | `parcel_absent` | 만든 PNU 가 현재 필지에 없다 |
@@ -50,8 +50,8 @@ last_reviewed: 2026-11-22
 
 ## 법정동 코드 변경 따라가기
 
-적재가 끝나면 같은 실행이 `reference.legal_dong_code_change` 를 본다(루트 ADR-0329 §3, ADR-0416). 표의 커밋 기록
-`follow:reference.legal_dong_code_change@<스냅숏>@<UTC>` 이후 변경 표가 움직였으면, `views.changed_codes` 가 이름 대는 코드
+적재가 끝나면 같은 실행이 `silver.legal_dong_code_change` 를 본다(루트 ADR-0329 §3, ADR-0416). 표의 커밋 기록
+`follow:silver.legal_dong_code_change@<스냅숏>@<UTC>` 이후 변경 표가 움직였으면, `views.changed_codes` 가 이름 대는 코드
 아래의 현재 행과 PNU 가 없는 행만 다시 잇는다. 이 표는 판을 통째로 읽으므로, 연결이 바뀐 줄이 있으면 그 판을
 이번 시각으로 한 번 더 싣는다(바뀐 줄은 새 링크, 나머지는 그대로). 따라가기 기록이 아직 없는 표는 처음 한 번 현재
 행 전부를 다시 잇는다. 요약 줄의 `follow`/`follows` 가 `checked`·`appended` 를 센다.
@@ -81,14 +81,14 @@ last_reviewed: 2026-11-22
 3. 발행기의 `load-data-go-kr-file-data-silver`(발행기 안의 DuckDB, 루트 ADR-0559; Spark 없음. 매일, 쌓을 판이 없어도):
    판마다 인코딩·머리줄·칸 수·행 수 한계를 검사하고, 행 키(제공자 키 또는 행 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓는다.
    원문 칸은 `provider_fields_json` 에 머리줄 이름 그대로 있다. 그다음 코드 변경 따라가기: 표가 마지막으로 이은
-   `reference.legal_dong_code_change` 스냅숏(커밋 기록 `follow:reference.legal_dong_code_change@<스냅숏>@<시각>`)과 지금이
+   `silver.legal_dong_code_change` 스냅숏(커밋 기록 `follow:silver.legal_dong_code_change@<스냅숏>@<시각>`)과 지금이
    다르면, `views.changed_codes` 가 말하는 코드 아래 행과 잇지 못한 행만 다시 잇고, 연결이 바뀐 행만 쌓는다. 옛 스냅숏이
    만료됐으면 모든 현재 행을 다시 잇는다(쌓는 것은 여전히 바뀐 행만). 요약 줄은 `data-go-kr-file-data-summary-json`.
 
 | `place_link` | 표 | 잇는 법 | 2026-11-04 실측(표본·전수) |
 |---|---|---|---|
 | `legal_dong_by_names` | highway_access_point | 도·시군구·읍면동 → 현재 법정동 코드 | 844 중 634(75.1%) |
-| `adm_dong_via_linkage` | household_count, dong_population | 행정동 코드를 두고, 읽을 때 `silver.adm_dong_code_linkage` 현재 행으로 | 3,620 중 3,547(98.0%)이 2026-10-01 연계에 있음 |
+| `adm_dong_via_linkage` | household_count, dong_population | 행정동 코드를 두고, 읽을 때 `silver.administrative_dong_to_legal_dong` 현재 행으로 | 3,620 중 3,547(98.0%)이 2026-10-01 연계에 있음 |
 | `address_pnu` | railway_station, airport, port, elevator_installation, knowledge_industry_center | 지번 → 도로명 | 역 215 중 116(54.0%), 공항 14 중 6, 항만 72 중 0(위치가 시도·시군구뿐); 승강기 표본 3,000 중 2,910 이 도로명으로 읽히고 그 (시도, 시군구, 도로명, 건물번호) 2,829 가운데 2,551(90.2%)이 PNU 하나(2026-11-11) |
 | `place_identity` | commercial_district, standard_land_price | 지번코드·토지대장번호(PNU) → place-identity 해석기 → 현재 필지 | 상가 표본 2,000 중 1,980(99.0%); 표준지 19자리 표본 2,994 중 2,990(2026-11-11), 19자리가 아닌 사업지구 블록 1,902행(0.32%)은 못 찾음 |
 | `is_the_bridge` | adm_dong_code_linkage | 행정동코드·법정동코드 그대로 | — |

@@ -7,6 +7,8 @@
 
 use std::path::PathBuf;
 
+use clap::Parser as _;
+
 use listing_domain::repository::CardSearchSort;
 use shared_kernel::contact_visibility::ContactVisibility;
 use shared_kernel::listing_status::ListingStatus;
@@ -27,11 +29,16 @@ use utoipa::OpenApi;
 )]
 struct GongzzangApiDoc;
 
+/// `export-gongzzang-openapi <output>`.
+#[derive(clap::Parser)]
+#[command(name = "export-gongzzang-openapi")]
+struct Cli {
+    /// Where the document is written.
+    output: PathBuf,
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let output = std::env::args_os()
-        .nth(1)
-        .map(PathBuf::from)
-        .ok_or("output path argument is required")?;
+    let Cli { output } = Cli::parse();
     let mut document = serde_json::to_string(&GongzzangApiDoc::openapi())?;
     document.push('\n');
     std::fs::write(output, document)?;

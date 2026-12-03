@@ -30,7 +30,7 @@ class MaintenanceRegularInspectionContractTest(unittest.TestCase):
         self.assertNotIn("san_gubun", source["columns"])
         link = source["parcel_link"]
         self.assertEqual((link["column"], link["register"], link["register_column"]),
-                         ("building_register_key", "silver.building_register_titles", "mgm_bldrgst_pk"))
+                         ("building_register_key", "silver.building_register_title", "mgm_bldrgst_pk"))
         block = source["silver_refresh"]
         self.assertEqual((block["table"], block["compare"]["bucket_prefix_length"]), (TABLE, 0))
         contract = load_lakehouse_contract(TABLE)

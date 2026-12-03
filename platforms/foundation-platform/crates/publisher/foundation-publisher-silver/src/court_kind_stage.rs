@@ -85,14 +85,14 @@ const DOCUMENTS: [(&str, &str); 18] = [
     ("silver.court_auction_case", "case_rows"),
     ("silver.court_auction_item_spec", "spec_rows"),
     ("silver.court_auction_item_schedule", "schedule_rows"),
-    ("silver.court_auction_item_object", "object_rows"),
+    ("silver.court_auction_item_property", "object_rows"),
     ("silver.court_auction_item_annex", "annex_rows"),
     ("silver.court_auction_appraisal_point", "point_rows"),
-    ("silver.court_auction_case_related", "related_rows"),
-    ("silver.court_auction_case_object", "case_object_rows"),
+    ("silver.court_auction_related_case", "related_rows"),
+    ("silver.court_auction_case_property", "case_object_rows"),
     ("silver.court_auction_case_party", "party_rows"),
     ("silver.court_auction_survey", "survey_rows"),
-    ("silver.court_auction_survey_object", "survey_object_rows"),
+    ("silver.court_auction_survey_property", "survey_object_rows"),
     ("silver.court_auction_survey_tenant", "tenant_rows"),
     ("silver.court_auction_appraisal", "appraisal_rows"),
     ("silver.court_auction_appraisal_report", "report_rows"),
@@ -378,7 +378,7 @@ fn blocks() -> anyhow::Result<String> {
             "t.object_seq NULLS FIRST",
             "(SELECT o.*, x.closure_kind_name FROM object_rows_named o LEFT JOIN case_object_rows_named x \
               USING (court_office_code, case_no, object_seq))",
-            &["silver.court_auction_item_object", "silver.court_auction_case_object"],
+            &["silver.court_auction_item_property", "silver.court_auction_case_property"],
             &[],
         )?,
         list(
@@ -402,7 +402,7 @@ fn blocks() -> anyhow::Result<String> {
             CASE,
             "t.related_seq NULLS FIRST",
             "related_rows_named",
-            &["silver.court_auction_case_related"],
+            &["silver.court_auction_related_case"],
             &[],
         )?,
         // One entry per party kind, in the order of its first party, with how many.
@@ -433,7 +433,7 @@ fn blocks() -> anyhow::Result<String> {
             struct_of(
                 "t",
                 &names(&survey_parts["objects"])?,
-                &["silver.court_auction_survey_object"],
+                &["silver.court_auction_survey_property"],
                 &[]
             )?,
             struct_of(

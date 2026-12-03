@@ -55,8 +55,23 @@ LANE_COMMANDS = {
     # The ILIS address source: its pages one at a time, its ledger writes one step at a time (W123g).
     "collect-industrial-complex-address-source": {
         f"{SERVICE}/industrial_complex_address_source_collect.rs": {"connect"}},
+    # The V-World sweep's files task (its RAON archives, W123h option B): the files run's pools, which archives Bronze
+    # holds one step at a time, and each file the worker's batch lands through a child import-provider-acquisition-landing.
+    "collect-vworld-raon-archives": {f"{SERVICE}/vworld_dataset_sweep_collect.rs": {"connect", "connect_concurrent"},
+                                     f"{COLLECTION}/vworld_dataset_file_ingest/sweep_plan.rs": {"connect"},
+                                     f"{COLLECTION}/provider_acquisition_import.rs": {"connect"}},
     # A Silver refresh reads the Bronze ledger once, then loads with DuckDB (the HUB titles lane, root ADR-0635 §2).
     "run-silver-refresh": {f"{SILVER}/remote_lakehouse_job/silver_refresh.rs": {"connect"}},
+    # The root switch's loads (root ADR-0635 §2): each plans its owed objects from the Bronze ledger once a pass
+    # (silver_load_lane::run_passes, plan-silver-load-objects' own code), then loads with DuckDB.
+    "run-court-auction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    "run-onbid-public-auction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    "run-data-go-kr-file-data-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    "run-registered-factory-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    "run-legal-dong-code-snapshot-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    "run-parcel-number-change-history-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    # It reads the accepted editions, not the ledger (ADR-0148): no database work.
+    "run-parcel-boundaries-silver": {},
 }
 
 
@@ -65,6 +80,7 @@ class EveryLanesPoolIsTheContracts(unittest.TestCase):
         lanes = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["collect"]["lanes"]
         commands = {lane["command"] for lane in lanes.values()} | {lane["files"]["command"] for lane in lanes.values()
                                                                     if "files" in lane}
+        commands |= {lane["files"]["task"]["command"] for lane in lanes.values() if "task" in lane.get("files", {})}
         self.assertEqual(commands, set(LANE_COMMANDS))
 
     def test_no_lane_module_makes_a_pool_of_its_own(self) -> None:

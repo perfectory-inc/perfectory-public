@@ -10,7 +10,10 @@ mod write_retry;
 mod written;
 
 pub use conditional::ConditionalWrite;
-pub use lakehouse_settings::{LAKEHOUSE_READER_REQUIREMENTS, LAKEHOUSE_WRITER_REQUIREMENTS};
+pub use lakehouse_settings::{
+    KeyNamespaceSettings, LakehouseBucket, LakehouseReaderKeys, LakehouseReaderSettings,
+    LakehouseWriterKeys, LakehouseWriterSettings, PostgresRecoveryReaderSettings,
+};
 pub use namespace::{
     R2KeyNamespace, RUNTIME_ENVIRONMENT_ENV, STAGING_KEY_PREFIX, STAGING_MULTIPART_THRESHOLD_ENV,
 };
@@ -19,7 +22,6 @@ pub use streaming::{
 };
 pub use written::r2_bytes_written;
 
-use std::env;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -28,7 +30,7 @@ use aws_sdk_s3::{
     config::{retry::RetryConfig, timeout::TimeoutConfig, BehaviorVersion, Region},
     Client,
 };
-use foundation_shared_kernel::env_source::ProcessEnv;
+use foundation_shared_kernel::settings;
 use sha2::{Digest as _, Sha256};
 
 use crate::errors::PublishError;
@@ -219,49 +221,43 @@ pub struct R2ObjectStorageConfig {
 }
 
 impl R2ObjectStorageConfig {
-    /// Builds R2 object storage configuration from `R2_*` environment variables.
+    /// The lakehouse configuration with the writer key pair, from the environment
+    /// ([`LakehouseWriterSettings`]).
     ///
     /// # Errors
     ///
-    /// Returns `PublishError` when a required R2 environment variable is missing.
+    /// Returns `PublishError` naming a setting that is missing or unusable.
     pub fn from_env() -> Result<Self, PublishError> {
-        Self::lakehouse_writer_from(&ProcessEnv)
+        Self::lakehouse_writer(
+            &settings::from_env().map_err(|error| lakehouse_settings::refused(&error))?,
+        )
     }
 
-    /// Builds the same lakehouse configuration with the read-only key pair (root ADR-0152).
+    /// The same lakehouse configuration with the read-only key pair (root ADR-0152,
+    /// [`LakehouseReaderSettings`]).
     ///
     /// A command that only reads Bronze back takes this one, so the unit running it never needs
     /// the writer pair beside it.
     ///
     /// # Errors
     ///
-    /// Returns `PublishError` when a required R2 environment variable is missing.
+    /// Returns `PublishError` naming a setting that is missing or unusable.
     pub fn lakehouse_reader_from_env() -> Result<Self, PublishError> {
-        Self::lakehouse_reader_from(&ProcessEnv)
+        Self::lakehouse_reader(
+            &settings::from_env().map_err(|error| lakehouse_settings::refused(&error))?,
+        )
     }
 
-    /// Builds the database recovery bucket's configuration with its read-only key pair, the
-    /// variables `/etc/foundation-platform/recovery.env` carries (scripts/recovery/identity-backup-lib.sh).
+    /// The database recovery bucket's configuration with its read-only key pair, from the environment
+    /// ([`PostgresRecoveryReaderSettings`]).
     ///
     /// # Errors
     ///
-    /// Returns `PublishError` when a required recovery environment variable is missing.
+    /// Returns `PublishError` naming a setting that is missing or unusable.
     pub fn postgres_recovery_reader_from_env() -> Result<Self, PublishError> {
-        let host = required_env("FOUNDATION_PLATFORM_R2_POSTGRES_RECOVERY_ENDPOINT_HOST")?;
-        Ok(Self {
-            bucket_name: required_env("FOUNDATION_PLATFORM_R2_POSTGRES_RECOVERY_BUCKET")?,
-            endpoint: format!("https://{host}"),
-            region: "auto".to_owned(),
-            access_key_id: required_env(
-                "FOUNDATION_PLATFORM_POSTGRES_RECOVERY_READER_ACCESS_KEY_ID",
-            )?,
-            secret_access_key: required_env(
-                "FOUNDATION_PLATFORM_POSTGRES_RECOVERY_READER_SECRET_ACCESS_KEY",
-            )?,
-            session_token: None,
-            credential_process: None,
-            namespace: R2KeyNamespace::from_env()?,
-        })
+        Self::postgres_recovery_reader(
+            &settings::from_env().map_err(|error| lakehouse_settings::refused(&error))?,
+        )
     }
 }
 
@@ -324,7 +320,7 @@ impl R2ObjectStorage {
         }
     }
 
-    /// Creates an R2 storage adapter from `R2_*` environment variables.
+    /// Creates an R2 storage adapter from the lakehouse writer settings in the environment.
     ///
     /// # Errors
     ///
@@ -1138,29 +1134,6 @@ impl R2HttpStatus for aws_sdk_s3::config::http::HttpResponse {
     fn status_code(&self) -> u16 {
         self.status().as_u16()
     }
-}
-
-fn optional_env(name: &str) -> Result<Option<String>, PublishError> {
-    match env::var(name) {
-        Ok(value) => {
-            let trimmed = value.trim();
-            if trimmed.is_empty() {
-                Ok(None)
-            } else {
-                Ok(Some(trimmed.to_owned()))
-            }
-        }
-        Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => Err(PublishError::Infrastructure(format!(
-            "invalid {name} environment variable: {error}"
-        ))),
-    }
-}
-
-fn required_env(name: &str) -> Result<String, PublishError> {
-    optional_env(name)?.ok_or_else(|| {
-        PublishError::Infrastructure(format!("{name} environment variable is required"))
-    })
 }
 
 /// Validates that an R2 smoke key cannot mutate the runtime manifest pointer.

@@ -5,7 +5,7 @@
 #   parcel-edition-readiness.sh            write ${OUT}
 #
 # Read-only on everything it measures, and each read is the smallest that answers its stage:
-#   silver     silver.parcel_boundaries' rows per edition (ADR-0316) from its `main` snapshot's manifests,
+#   silver     silver.parcel_boundary' rows per edition (ADR-0316) from its `main` snapshot's manifests,
 #              the publisher's `lakehouse-partitions` with the read-only key: no data file is read and no
 #              engine runs (root ADR-0565; it asked Trino's `$partitions` before);
 #   source     the newest provider inventory the daily edition collection kept
@@ -55,7 +55,7 @@ read_partitions() (
   exec timeout 120 "${PUBLISHER_BIN}" lakehouse-partitions
 )
 partitions=()
-if read_partitions <<< 'silver.parcel_boundaries' > "${work}/partitions.json" 2> "${work}/partitions.err" &&
+if read_partitions <<< 'silver.parcel_boundary' > "${work}/partitions.json" 2> "${work}/partitions.err" &&
     "${PY[@]}" -c 'import json, sys
 (table,) = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
 for found in table["partitions"]:

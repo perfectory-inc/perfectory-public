@@ -173,6 +173,10 @@ class RaonProbeResult:
         }
 
 
+# How long the page's fileDown may take to bring the ZIP answer (its headers; the body is replayed, not read here).
+FILEDOWN_RESPONSE_TIMEOUT_MS = 60_000
+
+
 def raon_page_url(download_ds_id: str, file_no: str) -> str:
     if not download_ds_id or not file_no:
         raise ValueError("download_ds_id and file_no are required")
@@ -677,6 +681,8 @@ def acquire_raon_replay(
         file_no,
     )
     if uploaded_file is None:
+        # The page that did not load says so: 111 host failures 2026-11-28..12-02 were the probe's page load timing
+        # out, reported as missing metadata (W123h).
         return RaonReplayAcquisition(
             proof=RaonDownloadReplayProof(
                 download_event_filename=None,
@@ -688,7 +694,11 @@ def acquire_raon_replay(
                 replay_content_length=None,
                 replay_first4_hex=None,
                 replay_looks_zip=False,
-                error_message="RAON uploaded-file metadata was not found in provider page",
+                error_message=(
+                    f"the provider page did not load: {probe.error_message}"
+                    if probe.error_message
+                    else "RAON uploaded-file metadata was not found in provider page"
+                ),
             ),
             private_request=None,
         )
@@ -766,7 +776,15 @@ def acquire_raon_replay(
                 isinstance(provider_action_result, dict)
                 and provider_action_result.get("ok", False)
             ):
-                page.wait_for_timeout(10_000)
+                # Wait for the ZIP answer itself, not a fixed time: one that came during fileDown is already a
+                # candidate (Playwright dispatches events only inside its own calls).
+                if not candidates:
+                    page.wait_for_event(
+                        "response",
+                        predicate=lambda response: _zip_candidate_from_browser_response(response)
+                        is not None,
+                        timeout=FILEDOWN_RESPONSE_TIMEOUT_MS,
+                    )
                 if candidates:
                     return
                 capture["provider_filedown_no_candidate"] = True

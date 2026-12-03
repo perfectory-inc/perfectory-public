@@ -52,5 +52,23 @@
         "type": "branch"
       }
     ]
+  },
+  "ci-cache-write": {
+    "settings": {
+      "wait_timer": 0,
+      "prevent_self_review": false,
+      "reviewers": [],
+      "can_admins_bypass": false,
+      "deployment_branch_policy": {
+        "protected_branches": false,
+        "custom_branch_policies": true
+      }
+    },
+    "branch_policies": [
+      {
+        "name": "main",
+        "type": "branch"
+      }
+    ]
   }
 }

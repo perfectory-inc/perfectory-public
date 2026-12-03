@@ -27,11 +27,11 @@ class EveryJobUnitCarriesItsTables(unittest.TestCase):
 
     def test_a_host_load_with_a_hidden_read_now_names_it(self):
         listed = unit_tables.expected(REPOSITORY)["foundation-court-auction-silver-load.service"]
-        for table in ("reference.legal_dong_code_change", "reference.legal_dong_code_snapshot",
-                      "silver.parcel_boundaries", "silver.building_register_titles", "silver.court_auction_item"):
+        for table in ("silver.legal_dong_code_change", "silver.legal_dong_code",
+                      "silver.parcel_boundary", "silver.building_register_title", "silver.court_auction_item"):
             self.assertIn(table, listed)
 
-    def test_an_empty_list_is_rendered_as_a_list_and_a_stray_drop_in_is_removed(self):
+    def test_an_empty_list_is_rendered_none_and_a_stray_drop_in_is_removed(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
             (root / unit_tables.UNITS / "foundation-gone.service.d").mkdir(parents=True)
@@ -44,7 +44,7 @@ class EveryJobUnitCarriesItsTables(unittest.TestCase):
             unit_tables.write(root)
             self.assertEqual(unit_tables.problems(root), [])
             rendered = (root / unit_tables.UNITS / "foundation-sweep.service.d" / unit_tables.DROPIN).read_text()
-            self.assertTrue(rendered.endswith(f"Environment={unit_tables.ENV}=\n"))
+            self.assertTrue(rendered.endswith(f"Environment={unit_tables.ENV}=none\n"))
             self.assertFalse((root / unit_tables.UNITS / "foundation-gone.service.d").exists())
 
 

@@ -24,4 +24,4 @@ fn a_tests_expected_text() -> &'static str {
 // from table_at. The engine's test annotations do not read `--` comments, so the form is shown here.
 const INPUTS_SQL_BY_HAND: &str =
     // ruleid: a-lakehouse-table-is-read-at-a-snapshot-through-table-at
-    "SELECT DISTINCT pnu FROM {lakehouse}.silver.parcel_boundaries AT (VERSION => {boundaries_from})";
+    "SELECT DISTINCT pnu FROM {lakehouse}.silver.parcel_boundary AT (VERSION => {boundaries_from})";

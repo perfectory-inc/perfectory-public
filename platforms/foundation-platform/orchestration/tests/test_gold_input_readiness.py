@@ -25,9 +25,9 @@ class GoldInputReadiness(unittest.TestCase):
     def test_the_inputs_are_the_planners_required_and_unaccepted_optional_ones(self):
         # A table the publisher builds (root ADR-0564) waits for every table the graph feeds it from.
         nearby = readiness.required_inputs("gold.parcel_nearby_versions")
-        self.assertIn("silver.parcel_boundaries", nearby)
+        self.assertIn("silver.parcel_boundary", nearby)
         self.assertIn("silver.airport", nearby)
-        self.assertIn("reference.legal_dong_code_change", nearby)
+        self.assertIn("silver.legal_dong_code_change", nearby)
         self.assertIn("gold.place_id_bridge", nearby)
         self.assertEqual(len(nearby), 10)
         # An optional input the contract accepts absent is not waited for; one it does not accept is,
@@ -41,12 +41,12 @@ class GoldInputReadiness(unittest.TestCase):
             readiness.required_inputs("gold.no_such_table")
 
     def test_a_lane_waits_while_an_input_is_not_loaded(self):
-        loaded = {"silver.parcel_boundaries"}
-        ready, line = readiness.verdict("gold.x", ("silver.parcel_boundaries", "silver.airport"), loaded.__contains__)
+        loaded = {"silver.parcel_boundary"}
+        ready, line = readiness.verdict("gold.x", ("silver.parcel_boundary", "silver.airport"), loaded.__contains__)
         self.assertFalse(ready)
         self.assertEqual(line, "waiting gold.x: 1 of the 2 inputs its planner requires not loaded yet: silver.airport")
         loaded.add("silver.airport")
-        ready, line = readiness.verdict("gold.x", ("silver.parcel_boundaries", "silver.airport"), loaded.__contains__)
+        ready, line = readiness.verdict("gold.x", ("silver.parcel_boundary", "silver.airport"), loaded.__contains__)
         self.assertTrue(ready, line)
         # A producer that names its inputs only under Spark leaves the check to its planner.
         self.assertTrue(readiness.verdict("gold.x", None, None)[0])
@@ -60,9 +60,9 @@ class GoldInputReadiness(unittest.TestCase):
 
             def table(self, name, absent_ok=False):
                 assert absent_ok
-                return {"head": 7 if name == "silver.parcel_boundaries" else None, "snapshots": []}
+                return {"head": 7 if name == "silver.parcel_boundary" else None, "snapshots": []}
 
-        inputs = ("silver.parcel_boundaries", "silver.airport")
+        inputs = ("silver.parcel_boundary", "silver.airport")
         with (unittest.mock.patch.object(iceberg_metadata, "Catalog", Catalog),
               unittest.mock.patch.object(readiness, "required_inputs", lambda _: inputs),
               unittest.mock.patch("sys.stdout", new_callable=io.StringIO) as out):

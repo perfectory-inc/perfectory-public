@@ -34,14 +34,14 @@ fn load(connection: &Connection, factories: &[Factory<'_>]) -> anyhow::Result<()
         .collect::<Vec<_>>()
         .join(", ");
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE silver_parcel_boundaries (pnu VARCHAR, geometry_wkb BLOB, \
+        "CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, \
            source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP); \
-         INSERT INTO silver_parcel_boundaries VALUES \
+         INSERT INTO silver_parcel_boundary VALUES \
            ('{SITE_PNU}', NULL, '{EDITION}', NULL), ('{MOVED_PNU}', NULL, '{EDITION}', NULL), \
            ('9999910100100020000', NULL, 'synthetic__parcel-209903', NULL); \
-         CREATE OR REPLACE TABLE reference_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
+         CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
            new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
-         INSERT INTO reference_legal_dong_code_change VALUES \
+         INSERT INTO silver_legal_dong_code_change VALUES \
            ('pair', '9999910200', '9999910300', 'eupmyeondong', '2099-01-01', 'official:x'); \
          CREATE OR REPLACE TABLE silver_registered_factory (pnu VARCHAR, company_name VARCHAR, \
            complex_name VARCHAR, products VARCHAR, source_record_id VARCHAR, source_line_number INTEGER, \

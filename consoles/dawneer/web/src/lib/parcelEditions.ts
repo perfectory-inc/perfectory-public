@@ -13,7 +13,7 @@ export const STAGE_LABEL: Record<Stage, string> = {
 
 export const STAGE_NOTE: Record<Stage, string> = {
   source: "모든 시군구 파일을 재 뒀고, 제공자가 그 뒤에 다시 올린 파일이 없다",
-  silver: "silver.parcel_boundaries 에 들어 있고, 서빙판보다 1% 넘게 적지 않다",
+  silver: "silver.parcel_boundary 에 들어 있고, 서빙판보다 1% 넘게 적지 않다",
   rehearsal: "리허설 Gold 가 대조 관문 거부 없이 만들어지고, 그 Gold 의 굽기가 통과했다",
 };
 

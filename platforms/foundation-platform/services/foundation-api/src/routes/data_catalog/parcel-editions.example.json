@@ -40,7 +40,7 @@
         },
         "silver": {
           "passed": false,
-          "detail": "silver.parcel_boundaries holds no row of this edition"
+          "detail": "silver.parcel_boundary holds no row of this edition"
         },
         "rehearsal": {
           "passed": true,

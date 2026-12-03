@@ -1,7 +1,7 @@
 """`scripts/tiles/admin-boundary/merge.py` takes the official code list from the snapshot table.
 
 The list used to be a hand-downloaded 법정동코드 전체자료 file; now it is the newest
-`reference.legal_dong_code_snapshot`, read through the same reader as the administrative matching gate.
+`silver.legal_dong_code`, read through the same reader as the administrative matching gate.
 """
 
 import importlib.util
@@ -87,7 +87,7 @@ class MergeReadsTheSnapshotTable(unittest.TestCase):
     def test_there_is_no_code_file_input(self):
         with self.assertRaises(SystemExit):
             merge.parse_args(["--round", ROUND, "--code-list", "codes.zip"])
-        self.assertEqual(merge.parse_args(["--round", ROUND]).code_list_table, "reference.legal_dong_code_snapshot")
+        self.assertEqual(merge.parse_args(["--round", ROUND]).code_list_table, "silver.legal_dong_code")
 
     def test_main_merges_with_the_newest_snapshot(self):
         import legal_dong_code_snapshot_to_reference as snapshots

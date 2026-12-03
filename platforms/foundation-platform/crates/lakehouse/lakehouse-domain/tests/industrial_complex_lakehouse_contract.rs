@@ -207,7 +207,7 @@ fn a_table_that_fits_in_one_file_declares_no_partitions() -> TestResult {
 fn parcel_boundary_contract_is_canonical_geoparquet_partitioned_by_edition() {
     let contract = SILVER_PARCEL_BOUNDARIES;
 
-    assert_eq!(contract.table_name, "silver.parcel_boundaries");
+    assert_eq!(contract.table_name, "silver.parcel_boundary");
     assert_eq!(contract.current_row_predicate, Some("valid_to_utc IS NULL"));
     assert_eq!(contract.layer, LakehouseLayer::Silver);
     assert_eq!(

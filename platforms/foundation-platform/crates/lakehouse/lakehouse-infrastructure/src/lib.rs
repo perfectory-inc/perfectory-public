@@ -28,14 +28,16 @@ pub use gold_publication::{
     PgIndustrialComplexGoldPointerReader, PgLakehousePublicationUnitOfWork,
 };
 pub use iceberg_rest_catalog::{
-    AllowedTables, IcebergColumn, IcebergRegisteredSnapshot, IcebergRestCatalog,
-    IcebergSnapshotManifestList, IcebergSnapshotRef, IcebergSnapshotRefs, IcebergSnapshotRegistry,
-    IcebergSnapshotSummary, IngestCommitLog, TableMetadataSource, ALLOWED_TABLES_ENV,
+    AllowedTables, AllowedTablesSetting, IcebergColumn, IcebergRegisteredSnapshot,
+    IcebergRestCatalog, IcebergSnapshotManifestList, IcebergSnapshotRef, IcebergSnapshotRefs,
+    IcebergSnapshotRegistry, IcebergSnapshotSummary, IngestCommitLog, TableMetadataSource,
+    ALLOWED_TABLES_ENV, NO_TABLES,
 };
 pub use lakehouse_batch_audit::{PgLakehouseBatchRunAudit, PgLakehouseBatchRunRepository};
 pub use lakehouse_config::{
-    live_lakehouse_smoke_enabled, validate_lakehouse_smoke_table_name, LakehouseCatalogClient,
+    live_lakehouse_smoke_enabled, validate_lakehouse_smoke_table_name, CatalogClientSettings,
+    CatalogLocation, CatalogReaderToken, CatalogWriterToken, LakehouseCatalogClient,
     LakehouseCatalogConfig, LakehouseCatalogConfigError, LakehouseCatalogProvider,
-    DEFAULT_LAKEHOUSE_SMOKE_TABLE,
+    LakehouseCatalogReaderSettings, LakehouseCatalogWriterSettings, DEFAULT_LAKEHOUSE_SMOKE_TABLE,
 };
 pub use lakehouse_registry::{PgLakehouseRegistryRepository, PgLakehouseRegistryUnitOfWork};

@@ -584,8 +584,10 @@ if ! "$checker" "$test_root/release-signer-aws-images" "$test_root/ruleset.json"
   exit 1
 fi
 # W126d: the AWS image record is signed by aws-record, after both builds; the release's third and last signer.
-sed -n '/^  build:$/,$p' "$test_root/release-signer/foundation-release-build.yml"   | sed 's/^  build:$/  aws-record:/; s/^    name: Build$/    name: AWS record/' >>"$aws_images_workflow"
-if ! "$checker" "$test_root/release-signer-aws-images" "$test_root/ruleset.json" "$test_root/actions.json"   --semantic-self-test >/dev/null 2>&1; then
+sed -n '/^  build:$/,$p' "$test_root/release-signer/foundation-release-build.yml" \
+  | sed 's/^  build:$/  aws-record:/; s/^    name: Build$/    name: AWS record/' >>"$aws_images_workflow"
+if ! "$checker" "$test_root/release-signer-aws-images" "$test_root/ruleset.json" "$test_root/actions.json" \
+  --semantic-self-test >/dev/null 2>&1; then
   echo "FAIL workflow-policy-self-test: rejected the AWS record job as the release's third signer" >&2
   exit 1
 fi
@@ -642,24 +644,24 @@ cache_pruner_fixture cache-pruner-contents
 sed -i 's/^      contents: read$/      contents: write/' "$test_root/cache-pruner-contents/ci-cache-budget.yml"
 expect_rejected contents-write-in-cache-budget "$test_root/cache-pruner-contents"
 
-# Root ADR-0294: only foundation-ci.yml may reference the three R2 compiler-cache secrets (endpoint +
-# the read-write key pair). Any other secret name, and these names in any other workflow, still fail.
+# Root ADR-0294 path B: only the compiler cache's workflows may reference its R2 secrets (endpoint + the
+# store's key pair). Any other secret name, and these names in any other workflow, still fail.
 sccache_writer_fixture() {
   mkdir "$test_root/$1"
   cp "$test_root/valid/example.yml" "$test_root/$1/${2:-foundation-ci.yml}"
-  sed -i 's#^permissions:$#env:\n  SCCACHE_R2_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}\n  AWS_ACCESS_KEY_ID: ${{ secrets.SCCACHE_R2_ACCESS_KEY_ID }}\n  AWS_SECRET_ACCESS_KEY: ${{ secrets.SCCACHE_R2_SECRET_ACCESS_KEY }}\npermissions:#' \
+  sed -i 's#^permissions:$#env:\n  SCCACHE_R2_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}\n  CI_SCCACHE_ACCESS_KEY_ID: ${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}\n  CI_SCCACHE_SECRET_ACCESS_KEY: ${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}\npermissions:#' \
     "$test_root/$1/${2:-foundation-ci.yml}"
 }
 sccache_writer_fixture sccache-writer
 if ! "$checker" "$test_root/sccache-writer" "$test_root/ruleset.json" "$test_root/actions.json" \
   --semantic-self-test >/dev/null 2>&1; then
-  echo "FAIL workflow-policy-self-test: rejected foundation-ci.yml's three R2 cache secrets" >&2
+  echo "FAIL workflow-policy-self-test: rejected foundation-ci.yml's R2 cache secrets" >&2
   exit 1
 fi
 sccache_writer_fixture sccache-writer-other-file other-ci.yml
 expect_rejected cache-write-secret-in-another-workflow "$test_root/sccache-writer-other-file"
 sccache_writer_fixture sccache-writer-other-secret
-sed -i 's/secrets.SCCACHE_R2_ACCESS_KEY_ID/secrets.SOME_OTHER_SECRET/' "$test_root/sccache-writer-other-secret/foundation-ci.yml"
+sed -i 's/secrets.CI_SCCACHE_ACCESS_KEY_ID/secrets.SOME_OTHER_SECRET/' "$test_root/sccache-writer-other-secret/foundation-ci.yml"
 expect_rejected other-secret-in-foundation-ci "$test_root/sccache-writer-other-secret"
 
 # The shared terminal helper itself is fail closed: at least one result is

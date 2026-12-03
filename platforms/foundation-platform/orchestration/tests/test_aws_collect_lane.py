@@ -332,7 +332,8 @@ class ATableStateLane(unittest.TestCase):
         sale = sorted([attempt, "silver.industrial_land_sale_notice_attachment"])
         detail = "silver.industrial_complex_notice_detail"
         ilis = sorted([detail, "silver.industrial_complex_notice_attachment"])
-        self.assertEqual(declared["tables"], sorted(sale + ilis))
+        # Root ADR-0635 (S) adds its 59 tables; these four stay as decided.
+        self.assertLessEqual(set(sale + ilis), set(declared["tables"]))
         for source in ("factoryon", "ilis", "kicox"):
             self.assertEqual(declared["lanes"][f"industrial_land_sale_notice_{source}_collect"], {"select": [attempt]})
         self.assertEqual(declared["lanes"]["industrial_land_sale_notice_silver"], {"write": sale})
@@ -590,7 +591,7 @@ class TheLaneAsDeclared(unittest.TestCase):
     def test_the_titles_load_is_the_silver_refresh_in_its_lane_s_own_directories(self):
         # Root ADR-0635 §2 (W101d): the HUB titles load is run-silver-refresh for one lane. The publisher keeps its state
         # under <prefix>_OUTPUT_DIR (silver_refresh.rs STATE_ROOT_ENV) and its DuckDB stage in a work dir
-        # (duckdb_release.rs DUCKDB_ROOT_ENV), never a host path; it waits, paused, for S's Lakekeeper table.
+        # (duckdb_release.rs DUCKDB_ROOT_ENV), never a host path; the root switch (S) unpaused it with its Lakekeeper table.
         lane = LANES["silver_refresh_building_register_titles"]
         work = pathlib.Path(tempfile.gettempdir()) / "w"
         env = collect_lane.environment(lane, Vendor().answer, "postgres://x", {}, work, "refresh")
@@ -603,8 +604,8 @@ class TheLaneAsDeclared(unittest.TestCase):
                    ).read_text(encoding="utf-8")
         self.assertIn('"FOUNDATION_PLATFORM_SILVER_REFRESH_OUTPUT_DIR"', refresh)
         self.assertEqual((lane["command"], lane["handover"], lane["started_by"]), ("run-silver-refresh", "none", "inputs"))
-        self.assertTrue(lane["paused"])
-        self.assertNotIn("silver_refresh_building_register_titles", collect_lane.lanes_here())
+        self.assertNotIn("paused", lane)
+        self.assertIn("silver_refresh_building_register_titles", collect_lane.lanes_here())
         self.assertFalse(collect_lane.job("silver_refresh_building_register_titles")["enabled"], "its host copy is off")
 
     def test_a_release_file_a_command_reads_is_passed_by_its_path_under_the_platform_root(self):
@@ -693,13 +694,24 @@ class AContractCheckedLoad(unittest.TestCase):
 class TheRunsListOfTables(unittest.TestCase):
     """W109f: a lane's run carries the tables its job names in the pipeline graph (both ends of its edges), and the
     publisher refuses any other at the catalog's one load path, so a read the graph does not declare fails its first
-    run. A lane whose job reads no table gets an empty list, which is still a list."""
+    run. A lane whose job reads no table gets an empty list, which is still a list: `none`, for a setting is never
+    blank (W126f)."""
 
     def test_a_lane_s_tables_are_its_job_s_edges(self):
         self.assertEqual(collect_lane.job_tables("industrial_land_sale_notice_silver"),
                          ["silver.industrial_land_sale_notice_attachment", "silver.industrial_land_sale_notice_fetch_attempt"])
         self.assertEqual(collect_lane.job_tables("pension_workplace_collect"), [])
         self.assertEqual(collect_lane.job_tables("data_go_kr_rtms_collect"), [], "a lane with no host job names none")
+
+    def test_a_list_of_no_table_is_written_none_and_no_setting_is_blank(self):
+        self.assertEqual(collect_lane.tables_setting("pension_workplace_collect"), "none")
+        self.assertEqual(collect_lane.tables_setting("industrial_land_sale_notice_silver"),
+                         "silver.industrial_land_sale_notice_attachment,silver.industrial_land_sale_notice_fetch_attempt")
+        self.assertEqual(collect_lane.unblank({"FOUNDATION_PLATFORM_X": "1", "OTHER": ""}),
+                         {"FOUNDATION_PLATFORM_X": "1", "OTHER": ""})
+        for blank in ("", "  ", None):
+            with self.assertRaisesRegex(ValueError, "FOUNDATION_PLATFORM_X"):
+                collect_lane.unblank({"FOUNDATION_PLATFORM_X": blank})
 
     def test_every_lane_s_grants_are_inside_its_list(self):
         # The Lakekeeper grants are generated from the same edges, so the two can never disagree.

@@ -26,7 +26,7 @@ def jimok_of(jibun_text: str | None) -> str:
 
 def wkb_area_m2(wkb: bytes) -> float:
     """The area in m² of a (E)WKB Polygon or MultiPolygon in longitude/latitude degrees
-    (`silver.parcel_boundaries` is EPSG:4326).
+    (`silver.parcel_boundary` is EPSG:4326).
 
     Each ring is laid on a plane at its own mean latitude (equirectangular, mean Earth radius) and
     measured by the shoelace formula, holes subtracted. For a parcel that is well inside the 지번

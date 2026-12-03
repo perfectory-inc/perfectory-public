@@ -167,7 +167,7 @@ class Security(unittest.TestCase):
         advisory (and a note that is not one), and a Cargo run that cannot be read. `main_runs`
         replaces main's runs (each list request gets those of the event it asks for), and a run in
         `silent` failed without an annotation."""
-        run_ids = run_ids or {"monorepo-guard.yml": 11, "dependency-advisories.yml": 22}
+        run_ids = run_ids or {"monorepo-guard.yml": 11, "dependency-advisories.yml": 22, "codeql.yml": 33}
         alert = lambda number: {"number": number, "html_url": f"https://github.com/x/security/dependabot/{number}",
                                 "dependency": {"package": {"ecosystem": "npm", "name": "example-package"}},
                                 "security_advisory": {"ghsa_id": "GHSA-aaaa-bbbb-cccc", "severity": "high"}}
@@ -181,8 +181,10 @@ class Security(unittest.TestCase):
                 raise OSError("timed out")
             for workflow, run_id in run_ids.items():
                 if f"/workflows/{workflow}/runs" in path:
+                    # CodeQL's newest verdict found no open alert.
                     runs = main_runs if main_runs is not None else [
-                        {"id": run_id, "event": "schedule", "conclusion": "failure", "created_at": "2026-10-13T00:00:00Z"}]
+                        {"id": run_id, "event": "schedule", "conclusion": "success" if workflow == "codeql.yml" else "failure",
+                         "created_at": "2026-10-13T00:00:00Z"}]
                     event = path.split("event=")[1].split("&")[0]
                     return {"workflow_runs": [run for run in runs if run["event"] == event]}, {}
             if "/jobs" in path:

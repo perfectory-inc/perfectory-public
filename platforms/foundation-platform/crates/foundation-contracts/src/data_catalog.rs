@@ -584,7 +584,7 @@ pub struct ParcelEditionStage {
 pub struct ParcelEditionStages {
     /// Every object measured and none re-uploaded by the provider since.
     pub source: ParcelEditionStage,
-    /// `silver.parcel_boundaries` holds the edition, within the row-loss bound of the served one.
+    /// `silver.parcel_boundary` holds the edition, within the row-loss bound of the served one.
     pub silver: ParcelEditionStage,
     /// The rehearsal Gold and its bake passed.
     pub rehearsal: ParcelEditionStage,

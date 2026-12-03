@@ -25,12 +25,6 @@
       "future_topic": "foundation-platform.catalog.parcel-marker-anchor.v1",
       "current_transport": "webhook",
       "migration_policy": "dual_publish_then_consumer_cutover"
-    },
-    {
-      "event_type": "catalog.collection.raw_written.v1",
-      "future_topic": "foundation-platform.catalog.collection-raw-written.v1",
-      "current_transport": "webhook",
-      "migration_policy": "dual_publish_then_consumer_cutover"
     }
   ]
 }

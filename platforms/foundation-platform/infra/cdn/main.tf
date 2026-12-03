@@ -256,7 +256,7 @@ resource "aws_cloudfront_distribution" "door" {
   }
 
   dynamic "ordered_cache_behavior" {
-    for_each = contains(local.photo_hosts, each.value.origin_hostname) ? ["/cdn-cgi/image/*"] : []
+    for_each = contains(local.photo_hosts, each.value.origin_hostname) ? [local.photo_path_pattern] : []
     content {
       path_pattern               = ordered_cache_behavior.value
       target_origin_id           = "cloudflare-photos"

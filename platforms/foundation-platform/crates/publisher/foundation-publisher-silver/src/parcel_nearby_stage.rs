@@ -43,7 +43,7 @@ const NEAREST_SQL: &str = include_str!("parcel_nearby_stage/nearest.sql");
 const DOCUMENT_SQL: &str = include_str!("parcel_nearby_stage/document.sql");
 
 /// The served parcels.
-pub const PARCEL_SOURCE: &str = "silver.parcel_boundaries";
+pub const PARCEL_SOURCE: &str = "silver.parcel_boundary";
 /// The 상가(상권) stores.
 pub const STORE_SOURCE: &str = "silver.commercial_district";
 /// The 대학, placed at the centroid of the parcel their address resolved to.
@@ -51,7 +51,7 @@ pub const UNIVERSITY_SOURCE: &str = "silver.university";
 /// The 고속도로 출입시설, placed by the 법정동 code their names resolved to.
 pub const HIGHWAY_SOURCE: &str = "silver.highway_access_point";
 /// The code change table: a code under a reorganization is read under the served code.
-pub const CODE_CHANGE_SOURCE: &str = "reference.legal_dong_code_change";
+pub const CODE_CHANGE_SOURCE: &str = "silver.legal_dong_code_change";
 /// Each parcel's stable place id (root ADR-0483).
 pub use crate::place_id_join::BRIDGE_SOURCE;
 
@@ -982,7 +982,7 @@ impl KindVersionsStage for ParcelNearby {
         );
         let predicate = contract(PARCEL_SOURCE)?
             .current_row_predicate
-            .context("silver.parcel_boundaries names its current rows by a predicate")?;
+            .context("silver.parcel_boundary names its current rows by a predicate")?;
         let at = Instant::now();
         let name = format!("{PARCELS}{suffix}");
         spool_by_sido(

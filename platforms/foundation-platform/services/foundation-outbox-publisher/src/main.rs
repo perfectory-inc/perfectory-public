@@ -25,6 +25,8 @@
 use std::{env, fs, future::Future, path::Path, pin::Pin, sync::Arc};
 
 use anyhow::{bail, Context};
+use clap::{Parser as _, Subcommand};
+use command_line::{Cli, HubFamilyExport, Invocation, Table};
 use foundation_outbox::{
     object_storage::{
         validate_r2_smoke_object_key, ObjectStorageSmokeReport, DEFAULT_R2_SMOKE_OBJECT_KEY,
@@ -59,6 +61,7 @@ mod building_register_unit_area_silver_export;
 mod building_register_unit_silver_export;
 mod canonical_release_proof;
 mod code_go_kr_legal_dong_collect;
+mod command_line;
 mod compare_real_transaction_sources;
 mod complex_catalog_current;
 #[cfg(unix)]
@@ -92,6 +95,7 @@ mod test_table_pass;
 mod vworld_dataset_sweep_collect;
 mod vworld_parcel_edition_collect;
 mod vworld_parcel_number_change_collect;
+mod vworld_raon_archives_collect;
 use foundation_publisher_core::industrial_complex_gold_profile_store;
 mod industrial_complex_silver_export;
 mod lakehouse_catalog_reconcile;
@@ -217,236 +221,458 @@ const RUN_USAGE_ENV: &str = "FOUNDATION_PLATFORM_RUN_USAGE";
 
 type CommandFuture = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// What a run does: one command, its name the word on the command line (clap derive, root ADR-0410 R1).
+///
+/// Each name is written here once; `scripts/catalog/pipeline_graph.py` reads them for the pipeline
+/// graph's steps. A section pack command and a HUB family lane's export are named by their contracts
+/// (`command_line::Table`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Subcommand)]
 enum Command {
+    #[command(name = "audit-r2-inventory")]
     AuditR2Inventory,
+    #[command(name = "build-industrial-complex-address-resolution")]
     BuildIndustrialComplexAddressResolution,
+    #[command(name = "collect-code-go-kr-legal-dong")]
     CollectCodeGoKrLegalDong,
+    #[command(name = "collect-data-go-kr-onbid")]
     CollectDataGoKrOnbid,
+    #[command(name = "collect-data-go-kr-rtms")]
     CollectDataGoKrRtms,
+    #[command(name = "compare-real-transaction-sources")]
     CompareRealTransactionSources,
+    #[command(name = "collect-vworld-parcel-edition")]
     CollectVWorldParcelEdition,
+    #[command(name = "collect-vworld-dataset-sweep")]
     CollectVWorldDatasetSweep,
+    #[command(name = "collect-vworld-dataset-files")]
     CollectVWorldDatasetFiles,
+    #[command(name = "collect-vworld-raon-archives")]
+    CollectVWorldRaonArchives,
+    #[command(name = "collect-vworld-parcel-number-change")]
     CollectVWorldParcelNumberChange,
+    #[command(name = "collect-building-hub-bulk")]
     CollectBuildingHubBulk,
+    #[command(name = "collect-building-hub-files")]
     CollectBuildingHubFiles,
+    #[command(name = "load-data-go-kr-onbid-silver")]
     LoadDataGoKrOnbidSilver,
+    #[command(name = "load-data-go-kr-file-data-silver")]
     LoadDataGoKrFileDataSilver,
+    #[command(name = "load-registered-factory-silver")]
     LoadRegisteredFactorySilver,
+    #[command(name = "load-legal-dong-code-snapshot")]
     LoadLegalDongCodeSnapshot,
+    #[command(name = "probe-parcel-registry")]
     ProbeParcelRegistry,
+    #[command(name = "load-parcel-registry")]
     LoadParcelRegistry,
+    #[command(name = "load-parcel-number-change-history")]
     LoadParcelNumberChangeHistory,
+    #[command(name = "export-legal-dong-pairing-inputs")]
     ExportLegalDongPairingInputs,
+    #[command(name = "append-legal-dong-code-changes")]
     AppendLegalDongCodeChanges,
+    #[command(name = "intelligence-documents")]
     IntelligenceDocuments,
+    #[command(name = "collect-rt-molit-real-transaction")]
     CollectRtMolitRealTransaction,
+    #[command(name = "load-rt-molit-real-transaction-silver")]
     LoadRtMolitRealTransactionSilver,
+    #[command(name = "collect-courtauction-go-kr")]
     CollectCourtauctionGoKr,
+    #[command(name = "check-courtauction-go-kr-reach")]
     CheckCourtauctionGoKrReach,
+    #[command(name = "load-courtauction-go-kr-silver")]
     LoadCourtauctionGoKrSilver,
+    #[command(name = "collect-data-go-kr-file-data")]
     CollectDataGoKrFileData,
+    #[command(name = "collect-juso-electronic-map")]
     CollectJusoElectronicMap,
+    #[command(name = "plan-silver-load-objects")]
     PlanSilverLoadObjects,
+    #[command(name = "list-lakehouse-objects")]
     ListLakehouseObjects,
+    #[command(name = "list-recovery-objects")]
     ListRecoveryObjects,
+    #[command(name = "media-index-delta")]
     MediaIndexDelta,
+    #[command(name = "merge-pmtiles-archives")]
     MergePmtilesArchives,
+    #[command(name = "collect-industrial-complex-address-source")]
     CollectIndustrialComplexAddressSource,
+    #[command(name = "collect-industrial-complex-notice-attachments")]
     CollectIndustrialComplexNoticeAttachments,
+    #[command(name = "collect-industrial-land-sale-notices")]
     CollectIndustrialLandSaleNotices,
+    #[command(name = "delete-r2-candidates")]
     DeleteR2Candidates,
+    #[command(name = "export-building-register-floor-silver-handoff")]
     ExportBuildingRegisterFloorSilverHandoff,
+    #[command(name = "stage-building-register-floor-inputs")]
     StageBuildingRegisterFloorInputs,
+    #[command(name = "run-building-register-floor-cycle")]
     RunBuildingRegisterFloorCycle,
+    #[command(name = "stop-building-register-floor-cycle")]
     StopBuildingRegisterFloorCycle,
+    #[command(name = "stop-gold-panel-rebuild")]
     StopGoldPanelRebuild,
+    #[command(name = "stop-lakehouse-maintenance")]
     StopLakehouseMaintenance,
+    #[command(name = "run-silver-refresh")]
     RunSilverRefresh,
+    #[command(name = "stop-silver-refresh")]
     StopSilverRefresh,
+    #[command(name = "stop-parcel-tile-bake")]
     StopParcelTileBake,
+    #[command(name = "stop-unit-price-versions")]
     StopUnitPriceVersions,
+    #[command(name = "export-building-register-apartment-price-silver-handoff")]
     ExportBuildingRegisterApartmentPriceSilverHandoff,
+    #[command(name = "export-building-register-exclusive-unit-silver-handoff")]
     ExportBuildingRegisterExclusiveUnitSilverHandoff,
+    #[command(name = "export-building-permit-basis-outline-silver-handoff")]
     ExportBuildingPermitBasisOutlineSilverHandoff,
+    #[command(name = "export-housing-permit-basis-outline-silver-handoff")]
     ExportHousingPermitBasisOutlineSilverHandoff,
+    #[command(name = "export-building-register-master-silver-handoff")]
     ExportBuildingRegisterMasterSilverHandoff,
+    #[command(name = "export-building-permit-demolition-loss-silver-handoff")]
     ExportBuildingPermitDemolitionLossSilverHandoff,
+    #[command(name = "export-building-energy-monthly-electricity-silver-handoff")]
     ExportBuildingEnergyMonthlyElectricitySilverHandoff,
+    #[command(name = "export-building-energy-monthly-gas-silver-handoff")]
     ExportBuildingEnergyMonthlyGasSilverHandoff,
+    #[command(name = "export-building-register-sub-parcel-silver-handoff")]
     ExportBuildingRegisterSubParcelSilverHandoff,
+    #[command(name = "export-building-permit-parking-silver-handoff")]
     ExportBuildingPermitParkingSilverHandoff,
+    #[command(name = "export-building-permit-annex-parking-silver-handoff")]
     ExportBuildingPermitAnnexParkingSilverHandoff,
+    #[command(name = "export-building-permit-building-outline-silver-handoff")]
     ExportBuildingPermitBuildingOutlineSilverHandoff,
+    #[command(name = "export-building-permit-major-repair-silver-handoff")]
     ExportBuildingPermitMajorRepairSilverHandoff,
+    #[command(name = "export-building-permit-structure-ledger-silver-handoff")]
     ExportBuildingPermitStructureLedgerSilverHandoff,
+    #[command(name = "export-building-permit-floor-overview-silver-handoff")]
     ExportBuildingPermitFloorOverviewSilverHandoff,
+    #[command(name = "export-building-permit-temporary-building-silver-handoff")]
     ExportBuildingPermitTemporaryBuildingSilverHandoff,
+    #[command(name = "export-building-permit-site-location-silver-handoff")]
     ExportBuildingPermitSiteLocationSilverHandoff,
+    #[command(name = "export-building-maintenance-regular-inspection-history-silver-handoff")]
     ExportBuildingMaintenanceRegularInspectionSilverHandoff,
+    #[command(name = "export-building-register-unit-area-silver-handoff")]
     ExportBuildingRegisterUnitAreaSilverHandoff,
+    #[command(name = "export-building-register-title-silver-handoff")]
     ExportBuildingRegisterTitleSilverHandoff,
+    #[command(name = "export-building-register-unit-silver-handoff")]
     ExportBuildingRegisterUnitSilverHandoff,
+    #[command(name = "export-industrial-complex-boundary-silver-handoff")]
     ExportIndustrialComplexBoundarySilverHandoff,
+    #[command(name = "export-industrial-complex-bronze-raw-jsonl")]
     ExportIndustrialComplexBronzeRawJsonl,
+    #[command(name = "export-industrial-complex-gold-profiles")]
     ExportIndustrialComplexGoldProfiles,
+    #[command(name = "export-industrial-complex-silver-handoff")]
     ExportIndustrialComplexSilverHandoff,
+    #[command(name = "export-parcel-by-pnu-serving")]
     ExportParcelByPnuServing,
+    #[command(name = "export-building-by-pnu-serving")]
     ExportBuildingByPnuServing,
-    SectionPacks(building_by_pnu_serving_export::section_packs::PackCommand),
+    #[command(flatten)]
+    SectionPacks(Table<building_by_pnu_serving_export::section_packs::PackCommand>),
     /// `export-<lane>-silver-handoff` of a HUB family lane (root ADR-0551), by its lane id.
-    ExportHubFamilySilverHandoff(&'static str),
+    #[command(flatten)]
+    ExportHubFamilySilverHandoff(Table<HubFamilyExport>),
+    #[command(name = "export-vworld-cadastral-shapefile-silver-handoff")]
     ExportVWorldCadastralShapefileSilverHandoff,
+    #[command(name = "export-vworld-cadastral-silver-handoff-shard")]
     ExportVWorldCadastralSilverHandoffShard,
+    #[command(name = "export-land-use-plan-silver-handoff")]
     ExportLandUsePlanSilverHandoff,
+    #[command(name = "export-land-use-zone-code-silver-handoff")]
     ExportLandUseZoneCodeSilverHandoff,
+    #[command(name = "export-land-use-zone-area-silver-handoff")]
     ExportLandUseZoneAreaSilverHandoff,
+    #[command(name = "export-juso-electronic-map-base-silver-handoff")]
     ExportJusoElectronicMapBaseSilverHandoff,
+    #[command(name = "export-land-individual-price-silver-handoff")]
     ExportLandIndividualPriceSilverHandoff,
+    #[command(name = "export-land-characteristic-silver-handoff")]
     ExportLandCharacteristicSilverHandoff,
+    #[command(name = "export-land-forest-silver-handoff")]
     ExportLandForestSilverHandoff,
+    #[command(name = "export-land-transfer-history-silver-handoff")]
     ExportLandTransferHistorySilverHandoff,
+    #[command(name = "export-land-right-registration-silver-handoff")]
     ExportLandRightRegistrationSilverHandoff,
+    #[command(name = "export-land-ownership-silver-handoff")]
     ExportLandOwnershipSilverHandoff,
+    #[command(name = "export-real-estate-broker-office-silver-handoff")]
     ExportRealEstateBrokerOfficeSilverHandoff,
+    #[command(name = "export-real-estate-broker-member-silver-handoff")]
     ExportRealEstateBrokerMemberSilverHandoff,
+    #[command(name = "evaluate-lakehouse-quality-rules")]
     EvaluateLakehouseQualityRules,
+    #[command(name = "ingest-building-hub-bulk-collection")]
     IngestBuildingHubBulkCollection,
+    #[command(name = "ingest-building-hub-bulk-file")]
     IngestBuildingHubBulkFile,
+    #[command(name = "plan-building-hub-bulk-collection")]
     PlanBuildingHubBulkCollection,
+    #[command(name = "plan-provider-acquisition-jobs")]
     PlanProviderAcquisitionJobs,
+    #[command(name = "plan-vworld-dataset-collection")]
     PlanVWorldDatasetCollection,
+    #[command(name = "check-r2-runtime-target")]
     CheckR2RuntimeTarget,
+    #[command(name = "publish-administrative-boundary-postgis")]
     PublishAdministrativeBoundaryPostgis,
+    #[command(name = "publish-administrative-boundary-static-release")]
     PublishAdministrativeBoundaryStaticRelease,
+    #[command(name = "publish-industrial-complex-boundary-postgis")]
     PublishIndustrialComplexBoundaryPostgis,
+    #[command(name = "publish-industrial-complex-boundary-static-release")]
     PublishIndustrialComplexBoundaryStaticRelease,
+    #[command(name = "prove-industrial-complex-boundary-static-release-mutation-guards")]
     ProveIndustrialComplexBoundaryStaticReleaseMutationGuards,
+    #[command(name = "publish-parcel-boundary-postgis")]
     PublishParcelBoundaryPostgis,
+    #[command(name = "publish-parcel-boundary-static-release")]
     PublishParcelBoundaryStaticRelease,
+    #[command(name = "readdress-static-release")]
     ReaddressStaticRelease,
+    #[command(name = "export-map-edit-handoff")]
     ExportMapEditHandoff,
+    #[command(name = "bake-lakehouse-tiles")]
     BakeLakehouseTiles,
+    #[command(name = "load-unit-official-price-projection")]
     LoadUnitOfficialPriceProjection,
+    #[command(name = "load-real-estate-broker-lookup")]
     LoadRealEstateBrokerLookup,
+    #[command(name = "import-audit-events")]
     ImportAuditEvents,
+    #[command(name = "prepare-audit-digest")]
     PrepareAuditDigest,
+    #[command(name = "record-audit-digest")]
     RecordAuditDigest,
+    #[command(name = "load-lineage-review-items")]
     LoadLineageReviewItems,
+    #[command(name = "measure-bronze-object-members")]
     MeasureBronzeObjectMembers,
+    #[command(name = "clear-staging-namespace")]
     ClearStagingNamespace,
+    #[command(name = "export-lineage-steward-fold")]
     ExportLineageStewardFold,
+    #[command(name = "append-lineage-steward-fold")]
     AppendLineageStewardFold,
+    #[command(name = "derive-parcel-lineage")]
     DeriveParcelLineage,
+    #[command(name = "load-industrial-complex-notice-silver")]
     LoadIndustrialComplexNoticeSilver,
+    #[command(name = "load-industrial-land-sale-notice-silver")]
     LoadIndustrialLandSaleNoticeSilver,
+    #[command(name = "plan-industrial-complex-silver-inputs")]
     PlanIndustrialComplexSilverInputs,
+    #[command(name = "load-industrial-complex-silver")]
     LoadIndustrialComplexSilver,
+    #[command(name = "check-building-register-floor-history")]
     CheckBuildingRegisterFloorHistory,
+    #[command(name = "load-building-register-floor-silver")]
     LoadBuildingRegisterFloorSilver,
+    #[command(name = "export-parcel-boundary-handoff")]
     ExportParcelBoundaryHandoff,
+    #[command(name = "build-parcel-boundary-served-versions")]
     BuildParcelBoundaryServedVersions,
+    #[command(name = "build-parcel-nearby-versions")]
     BuildParcelNearbyVersions,
+    #[command(name = "build-parcel-real-transaction-versions")]
     BuildParcelRealTransactionVersions,
+    #[command(name = "run-parcel-matching-gate")]
     RunParcelMatchingGate,
+    #[command(name = "build-parcel-register-masters-versions")]
     BuildParcelRegisterMastersVersions,
+    #[command(name = "build-parcel-demolitions-versions")]
     BuildParcelDemolitionsVersions,
+    #[command(name = "build-parcel-energy-versions")]
     BuildParcelEnergyVersions,
+    #[command(name = "build-parcel-sub-parcels-versions")]
     BuildParcelSubParcelsVersions,
+    #[command(name = "build-parcel-building-permits-versions")]
     BuildParcelBuildingPermitsVersions,
+    #[command(name = "build-lineage-review-queue-versions")]
     BuildLineageReviewQueueVersions,
+    #[command(name = "build-place-id-versions")]
     BuildPlaceIdVersions,
+    #[command(name = "build-parcel-panel-versions")]
     BuildParcelPanelVersions,
+    #[command(name = "build-parcel-ownership-versions")]
     BuildParcelOwnershipVersions,
+    #[command(name = "build-parcel-factories-versions")]
     BuildParcelFactoriesVersions,
+    #[command(name = "build-complex-catalog-versions")]
     BuildComplexCatalogVersions,
+    #[command(name = "build-parcel-public-auction-versions")]
     BuildParcelPublicAuctionVersions,
+    #[command(name = "build-unit-price-versions")]
     BuildUnitPriceVersions,
+    #[command(name = "build-unit-official-price-versions")]
     BuildUnitOfficialPriceVersions,
+    #[command(name = "export-unit-official-price-takeover-sides")]
     ExportUnitOfficialPriceTakeoverSides,
+    #[command(name = "build-parcel-court-auction-versions")]
     BuildParcelCourtAuctionVersions,
+    #[command(name = "export-gold-versions-change-set")]
     ExportGoldVersionsChangeSet,
+    #[command(name = "export-gold-takeover-sides")]
     ExportGoldTakeoverSides,
+    #[command(name = "show-gold-takeover-switch")]
     ShowGoldTakeoverSwitch,
+    #[command(name = "query-takeover-sides")]
     QueryTakeoverSides,
+    #[command(name = "export-legal-dong-steward-decisions")]
     ExportLegalDongStewardDecisions,
+    #[command(name = "record-lineage-steward-folds")]
     RecordLineageStewardFolds,
+    #[command(name = "seal-parcel-publication-evidence")]
     SealParcelPublicationEvidence,
+    #[command(name = "write-parcel-publication-evidence")]
     WriteParcelPublicationEvidence,
+    #[command(name = "promote-administrative-boundary-runtime")]
     PromoteAdministrativeBoundaryRuntime,
+    #[command(name = "promote-industrial-complex-boundary-runtime")]
     PromoteIndustrialComplexBoundaryRuntime,
+    #[command(name = "promote-parcel-boundary-runtime")]
     PromoteParcelBoundaryRuntime,
+    #[command(name = "collect-r2-billing-export")]
     CollectR2BillingExport,
+    #[command(name = "run-public-data-bronze-collection-lanes")]
     RunPublicDataBronzeCollectionLanes,
+    #[command(name = "write-administrative-spatial-scope-registry")]
     WriteAdministrativeSpatialScopeRegistry,
+    #[command(name = "write-official-administrative-boundary-source-snapshot")]
     WriteOfficialAdministrativeBoundarySourceSnapshot,
+    #[command(name = "write-canonical-release-proof")]
     WriteCanonicalReleaseProof,
+    #[command(name = "write-r2-bronze-key-cleanup-candidates")]
     WriteR2BronzeKeyCleanupCandidates,
+    #[command(name = "write-r2-bronze-key-migration-plan")]
     WriteR2BronzeKeyMigrationPlan,
+    #[command(name = "import-provider-acquisition-landing")]
     ImportProviderAcquisitionLanding,
+    #[command(name = "load-industrial-complex-canonical")]
     LoadIndustrialComplexCanonical,
+    #[command(name = "ingest-vworld-dataset-files")]
     IngestVWorldDatasetFiles,
+    #[command(name = "inventory-vworld-dataset-files")]
     InventoryVWorldDatasetFiles,
+    #[command(name = "publish-industrial-complex-gold-pointer")]
     PublishIndustrialComplexGoldPointer,
+    #[command(name = "publish-industrial-complex-gold-pointers")]
     PublishIndustrialComplexGoldPointers,
+    #[command(name = "publish-lakehouse-lineage-event")]
     PublishLakehouseLineageEvent,
+    #[command(name = "publish-parcel-by-pnu-serving-manifest")]
     PublishParcelByPnuServingManifest,
+    #[command(name = "publish-building-by-pnu-serving-manifest")]
     PublishBuildingByPnuServingManifest,
+    #[command(name = "show-parcel-by-pnu-serving-state")]
     ShowParcelByPnuServingState,
+    #[command(name = "show-building-by-pnu-serving-state")]
     ShowBuildingByPnuServingState,
+    #[command(name = "verify-parcel-by-pnu-serving-rebase")]
     VerifyParcelByPnuServingRebase,
+    #[command(name = "publish-outbox-once")]
     PublishOutboxOnce,
+    #[command(name = "r2-billing-usage-metrics")]
     R2BillingUsageMetrics,
+    #[command(name = "rebuild-postgis-parcel-boundary-mirror")]
     RebuildPostgisParcelBoundaryMirror,
+    #[command(name = "rebuild-postgis-parcel-boundary-mirror-national")]
     RebuildPostgisParcelBoundaryMirrorNational,
+    #[command(name = "rebuild-postgis-parcel-boundary-mirror-national-from-contract")]
     RebuildPostgisParcelBoundaryMirrorNationalFromContract,
+    #[command(name = "register-serving-source-lineage")]
     RegisterServingSourceLineage,
+    #[command(name = "run")]
     RunPublisher,
+    #[command(name = "inventory-lakehouse")]
     InventoryLakehouse,
+    #[command(name = "lakehouse-file-shapes")]
     LakehouseFileShapes,
+    #[command(name = "lakehouse-partitions")]
     LakehousePartitions,
+    #[command(name = "lakehouse-query")]
     LakehouseQuery,
+    #[command(name = "migrate-r2-bronze-keys")]
     MigrateR2BronzeKeys,
+    #[command(name = "seed-lakehouse-registry")]
     SeedLakehouseRegistry,
+    #[command(name = "smoke-r2")]
     SmokeR2,
+    #[command(name = "verify-static-release-toolchain")]
     VerifyStaticReleaseToolchain,
+    #[command(name = "verify-lakehouse-engine-extensions")]
     VerifyLakehouseEngineExtensions,
+    #[command(name = "verify-lakehouse-registry")]
     VerifyLakehouseRegistry,
+    #[command(name = "check-lakehouse-catalog-writes")]
     CheckLakehouseCatalogWrites,
+    #[command(name = "reconcile-lakehouse-catalog")]
     ReconcileLakehouseCatalog,
+    #[command(name = "verify-r2-cleanup")]
     VerifyR2Cleanup,
+    #[command(name = "validate-tile-derivative-r2")]
     ValidateTileDerivativeR2,
+    #[command(name = "rekey-bronze-epoch")]
     RekeyBronzeEpoch,
+    #[command(name = "export-bronze-ledger-rows")]
     ExportBronzeLedgerRows,
+    #[command(name = "import-bronze-ledger-rows")]
     ImportBronzeLedgerRows,
+    #[command(name = "run-industrial-land-sale-notice-silver")]
     RunIndustrialLandSaleNoticeSilver,
+    #[command(name = "run-industrial-complex-notice-silver")]
     RunIndustrialComplexNoticeSilver,
+    #[command(name = "run-data-go-kr-file-data-silver")]
     RunDataGoKrFileDataSilver,
+    #[command(name = "run-registered-factory-silver")]
     RunRegisteredFactorySilver,
+    #[command(name = "run-legal-dong-code-snapshot-silver")]
     RunLegalDongCodeSnapshotSilver,
+    #[command(name = "run-parcel-number-change-history-silver")]
     RunParcelNumberChangeHistorySilver,
+    #[command(name = "run-parcel-boundaries-silver")]
     RunParcelBoundariesSilver,
+    #[command(name = "run-lineage-stewardship")]
     RunLineageStewardship,
+    #[command(name = "run-court-auction-silver")]
     RunCourtAuctionSilver,
+    #[command(name = "run-onbid-public-auction-silver")]
     RunOnbidPublicAuctionSilver,
 }
 
 fn main() -> anyhow::Result<()> {
-    // `describe-requirements <command>...` and `describe-checks <command>...` name other commands,
-    // so they are read before the parser, which takes one word.
-    let words: Vec<String> = env::args().skip(1).collect();
-    if words.first().map(String::as_str) == Some(describe_requirements::COMMAND) {
-        let known = |command: &str| parse_command(["", command]).is_ok();
-        println!("{}", describe_requirements::answer(&words[1..], known));
-        return Ok(());
-    }
-    if words.first().map(String::as_str) == Some(describe_checks::COMMAND) {
-        let known = |command: &str| parse_command(["", command]).is_ok();
-        println!("{}", describe_checks::answer(&words[1..], known)?);
-        return Ok(());
-    }
-    let command = parse_command(env::args())?;
+    let command = match Cli::parse().invocation {
+        None => Command::RunPublisher,
+        Some(Invocation::Run(command)) => command,
+        Some(Invocation::DescribeRequirements { commands }) => {
+            println!(
+                "{}",
+                describe_requirements::answer(&commands, Command::has_subcommand)
+            );
+            return Ok(());
+        }
+        Some(Invocation::CheckSettings) => return describe_requirements::check(),
+        Some(Invocation::DescribeChecks { commands }) => {
+            println!(
+                "{}",
+                describe_checks::answer(&commands, Command::has_subcommand)?
+            );
+            return Ok(());
+        }
+    };
     let started = std::time::Instant::now();
     let result = run_command_runtime(command);
     // Before an error's lines, so a failed run still ends on its error.
@@ -573,6 +799,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),
         Command::CollectVWorldDatasetSweep => Box::pin(vworld_dataset_sweep_collect::run()),
         Command::CollectVWorldDatasetFiles => Box::pin(vworld_dataset_sweep_collect::run_files()),
+        Command::CollectVWorldRaonArchives => Box::pin(vworld_raon_archives_collect::run()),
         Command::CollectVWorldParcelNumberChange => {
             Box::pin(vworld_parcel_number_change_collect::run())
         }
@@ -654,7 +881,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(industrial_complex_silver_export::run())
         }
         Command::ExportBuildingByPnuServing => Box::pin(building_by_pnu_serving_export::run()),
-        Command::SectionPacks(command) => Box::pin(command.run()),
+        Command::SectionPacks(Table(command)) => Box::pin(command.run()),
         Command::ExportParcelByPnuServing => Box::pin(parcel_by_pnu_serving_export::run()),
         Command::ShowParcelByPnuServingState => Box::pin(by_pnu_serving_state::run_parcel()),
         Command::ShowBuildingByPnuServingState => Box::pin(by_pnu_serving_state::run_building()),
@@ -710,7 +937,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportBuildingPermitTemporaryBuildingSilverHandoff => Box::pin(
             foundation_publisher_silver::building_permit_temporary_building_silver_export::run(),
         ),
-        Command::ExportHubFamilySilverHandoff(lane) => {
+        Command::ExportHubFamilySilverHandoff(Table(HubFamilyExport(lane))) => {
             Box::pin(foundation_publisher_silver::hub_family_silver_export::run(lane))
         }
         Command::ExportBuildingPermitSiteLocationSilverHandoff => Box::pin(
@@ -1017,400 +1244,21 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
     future.await
 }
 
-fn parse_command<I, S>(args: I) -> anyhow::Result<Command>
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<str>,
-{
-    let mut args = args.into_iter();
-    let _program = args.next();
-    let command = args.next().map(|arg| arg.as_ref().to_owned());
-    if let Some(extra) = args.next() {
-        bail!(
-            "unexpected argument '{}' for foundation-outbox-publisher",
-            extra.as_ref()
-        );
-    }
-
-    match command.as_deref() {
-        None | Some("run") => Ok(Command::RunPublisher),
-        Some("audit-r2-inventory") => Ok(Command::AuditR2Inventory),
-        Some("delete-r2-candidates") => Ok(Command::DeleteR2Candidates),
-        Some("ingest-building-hub-bulk-collection") => Ok(Command::IngestBuildingHubBulkCollection),
-        Some("ingest-building-hub-bulk-file") => Ok(Command::IngestBuildingHubBulkFile),
-        Some("plan-building-hub-bulk-collection") => Ok(Command::PlanBuildingHubBulkCollection),
-        Some("plan-vworld-dataset-collection") => Ok(Command::PlanVWorldDatasetCollection),
-        Some("evaluate-lakehouse-quality-rules") => Ok(Command::EvaluateLakehouseQualityRules),
-        Some("stop-building-register-floor-cycle") => Ok(Command::StopBuildingRegisterFloorCycle),
-        Some("stop-gold-panel-rebuild") => Ok(Command::StopGoldPanelRebuild),
-        Some("stop-lakehouse-maintenance") => Ok(Command::StopLakehouseMaintenance),
-        Some("run-building-register-floor-cycle") => Ok(Command::RunBuildingRegisterFloorCycle),
-        Some("run-silver-refresh") => Ok(Command::RunSilverRefresh),
-        Some("stop-silver-refresh") => Ok(Command::StopSilverRefresh),
-        Some("stop-parcel-tile-bake") => Ok(Command::StopParcelTileBake),
-        Some("stop-unit-price-versions") => Ok(Command::StopUnitPriceVersions),
-        Some("publish-administrative-boundary-postgis") => {
-            Ok(Command::PublishAdministrativeBoundaryPostgis)
-        }
-        Some("publish-administrative-boundary-static-release") => {
-            Ok(Command::PublishAdministrativeBoundaryStaticRelease)
-        }
-        Some("publish-industrial-complex-boundary-postgis") => {
-            Ok(Command::PublishIndustrialComplexBoundaryPostgis)
-        }
-        Some("publish-industrial-complex-boundary-static-release") => {
-            Ok(Command::PublishIndustrialComplexBoundaryStaticRelease)
-        }
-        Some("prove-industrial-complex-boundary-static-release-mutation-guards") => {
-            Ok(Command::ProveIndustrialComplexBoundaryStaticReleaseMutationGuards)
-        }
-        Some("readdress-static-release") => Ok(Command::ReaddressStaticRelease),
-        Some("export-map-edit-handoff") => Ok(Command::ExportMapEditHandoff),
-        Some("bake-lakehouse-tiles") => Ok(Command::BakeLakehouseTiles),
-        Some("publish-parcel-boundary-postgis") => Ok(Command::PublishParcelBoundaryPostgis),
-        Some("publish-parcel-boundary-static-release") => {
-            Ok(Command::PublishParcelBoundaryStaticRelease)
-        }
-        Some("load-unit-official-price-projection") => Ok(Command::LoadUnitOfficialPriceProjection),
-        Some("load-real-estate-broker-lookup") => Ok(Command::LoadRealEstateBrokerLookup),
-        Some("import-audit-events") => Ok(Command::ImportAuditEvents),
-        Some("prepare-audit-digest") => Ok(Command::PrepareAuditDigest),
-        Some("record-audit-digest") => Ok(Command::RecordAuditDigest),
-        Some("load-lineage-review-items") => Ok(Command::LoadLineageReviewItems),
-        Some("measure-bronze-object-members") => Ok(Command::MeasureBronzeObjectMembers),
-        Some("clear-staging-namespace") => Ok(Command::ClearStagingNamespace),
-        Some("export-lineage-steward-fold") => Ok(Command::ExportLineageStewardFold),
-        Some("append-lineage-steward-fold") => Ok(Command::AppendLineageStewardFold),
-        Some("derive-parcel-lineage") => Ok(Command::DeriveParcelLineage),
-        Some("load-industrial-complex-notice-silver") => {
-            Ok(Command::LoadIndustrialComplexNoticeSilver)
-        }
-        Some("load-industrial-land-sale-notice-silver") => {
-            Ok(Command::LoadIndustrialLandSaleNoticeSilver)
-        }
-        Some("plan-industrial-complex-silver-inputs") => {
-            Ok(Command::PlanIndustrialComplexSilverInputs)
-        }
-        Some("load-industrial-complex-silver") => Ok(Command::LoadIndustrialComplexSilver),
-        Some("check-building-register-floor-history") => {
-            Ok(Command::CheckBuildingRegisterFloorHistory)
-        }
-        Some("load-building-register-floor-silver") => Ok(Command::LoadBuildingRegisterFloorSilver),
-        Some("export-parcel-boundary-handoff") => Ok(Command::ExportParcelBoundaryHandoff),
-        Some("build-parcel-boundary-served-versions") => {
-            Ok(Command::BuildParcelBoundaryServedVersions)
-        }
-        Some("build-parcel-nearby-versions") => Ok(Command::BuildParcelNearbyVersions),
-        Some("build-parcel-real-transaction-versions") => {
-            Ok(Command::BuildParcelRealTransactionVersions)
-        }
-        Some("run-parcel-matching-gate") => Ok(Command::RunParcelMatchingGate),
-        Some("build-parcel-register-masters-versions") => {
-            Ok(Command::BuildParcelRegisterMastersVersions)
-        }
-        Some("build-parcel-demolitions-versions") => Ok(Command::BuildParcelDemolitionsVersions),
-        Some("build-parcel-energy-versions") => Ok(Command::BuildParcelEnergyVersions),
-        Some("build-parcel-sub-parcels-versions") => Ok(Command::BuildParcelSubParcelsVersions),
-        Some("build-parcel-building-permits-versions") => {
-            Ok(Command::BuildParcelBuildingPermitsVersions)
-        }
-        Some("build-lineage-review-queue-versions") => Ok(Command::BuildLineageReviewQueueVersions),
-        Some("build-place-id-versions") => Ok(Command::BuildPlaceIdVersions),
-        Some("build-parcel-panel-versions") => Ok(Command::BuildParcelPanelVersions),
-        Some("build-parcel-ownership-versions") => Ok(Command::BuildParcelOwnershipVersions),
-        Some("build-parcel-factories-versions") => Ok(Command::BuildParcelFactoriesVersions),
-        Some("build-complex-catalog-versions") => Ok(Command::BuildComplexCatalogVersions),
-        Some("build-parcel-public-auction-versions") => {
-            Ok(Command::BuildParcelPublicAuctionVersions)
-        }
-        Some("build-unit-price-versions") => Ok(Command::BuildUnitPriceVersions),
-        Some("build-unit-official-price-versions") => Ok(Command::BuildUnitOfficialPriceVersions),
-        Some("export-unit-official-price-takeover-sides") => {
-            Ok(Command::ExportUnitOfficialPriceTakeoverSides)
-        }
-        Some("build-parcel-court-auction-versions") => Ok(Command::BuildParcelCourtAuctionVersions),
-        Some("export-gold-versions-change-set") => Ok(Command::ExportGoldVersionsChangeSet),
-        Some("export-gold-takeover-sides") => Ok(Command::ExportGoldTakeoverSides),
-        Some("show-gold-takeover-switch") => Ok(Command::ShowGoldTakeoverSwitch),
-        Some("query-takeover-sides") => Ok(Command::QueryTakeoverSides),
-        Some("export-legal-dong-steward-decisions") => Ok(Command::ExportLegalDongStewardDecisions),
-        Some("record-lineage-steward-folds") => Ok(Command::RecordLineageStewardFolds),
-        Some("seal-parcel-publication-evidence") => Ok(Command::SealParcelPublicationEvidence),
-        Some("write-parcel-publication-evidence") => Ok(Command::WriteParcelPublicationEvidence),
-        Some("promote-administrative-boundary-runtime") => {
-            Ok(Command::PromoteAdministrativeBoundaryRuntime)
-        }
-        Some("promote-industrial-complex-boundary-runtime") => {
-            Ok(Command::PromoteIndustrialComplexBoundaryRuntime)
-        }
-        Some("promote-parcel-boundary-runtime") => Ok(Command::PromoteParcelBoundaryRuntime),
-        Some("check-r2-runtime-target") => Ok(Command::CheckR2RuntimeTarget),
-        Some("collect-r2-billing-export") => Ok(Command::CollectR2BillingExport),
-        Some("run-public-data-bronze-collection-lanes") => {
-            Ok(Command::RunPublicDataBronzeCollectionLanes)
-        }
-        Some("write-administrative-spatial-scope-registry") => {
-            Ok(Command::WriteAdministrativeSpatialScopeRegistry)
-        }
-        Some("write-official-administrative-boundary-source-snapshot") => {
-            Ok(Command::WriteOfficialAdministrativeBoundarySourceSnapshot)
-        }
-        Some("write-canonical-release-proof") => Ok(Command::WriteCanonicalReleaseProof),
-        Some("plan-provider-acquisition-jobs") => Ok(Command::PlanProviderAcquisitionJobs),
-        Some("inventory-vworld-dataset-files") => Ok(Command::InventoryVWorldDatasetFiles),
-        Some("ingest-vworld-dataset-files") => Ok(Command::IngestVWorldDatasetFiles),
-        Some("build-industrial-complex-address-resolution") => {
-            Ok(Command::BuildIndustrialComplexAddressResolution)
-        }
-        Some("collect-code-go-kr-legal-dong") => Ok(Command::CollectCodeGoKrLegalDong),
-        Some("collect-data-go-kr-onbid") => Ok(Command::CollectDataGoKrOnbid),
-        Some("collect-data-go-kr-rtms") => Ok(Command::CollectDataGoKrRtms),
-        Some("compare-real-transaction-sources") => Ok(Command::CompareRealTransactionSources),
-        Some("collect-vworld-parcel-edition") => Ok(Command::CollectVWorldParcelEdition),
-        Some("collect-vworld-dataset-sweep") => Ok(Command::CollectVWorldDatasetSweep),
-        Some("collect-vworld-dataset-files") => Ok(Command::CollectVWorldDatasetFiles),
-        Some("collect-vworld-parcel-number-change") => Ok(Command::CollectVWorldParcelNumberChange),
-        Some("collect-building-hub-bulk") => Ok(Command::CollectBuildingHubBulk),
-        Some("collect-building-hub-files") => Ok(Command::CollectBuildingHubFiles),
-        Some("load-data-go-kr-onbid-silver") => Ok(Command::LoadDataGoKrOnbidSilver),
-        Some("load-data-go-kr-file-data-silver") => Ok(Command::LoadDataGoKrFileDataSilver),
-        Some("load-registered-factory-silver") => Ok(Command::LoadRegisteredFactorySilver),
-        Some("load-legal-dong-code-snapshot") => Ok(Command::LoadLegalDongCodeSnapshot),
-        Some("probe-parcel-registry") => Ok(Command::ProbeParcelRegistry),
-        Some("load-parcel-registry") => Ok(Command::LoadParcelRegistry),
-        Some("load-parcel-number-change-history") => Ok(Command::LoadParcelNumberChangeHistory),
-        Some("export-legal-dong-pairing-inputs") => Ok(Command::ExportLegalDongPairingInputs),
-        Some("append-legal-dong-code-changes") => Ok(Command::AppendLegalDongCodeChanges),
-        Some("intelligence-documents") => Ok(Command::IntelligenceDocuments),
-        Some("collect-rt-molit-real-transaction") => Ok(Command::CollectRtMolitRealTransaction),
-        Some("load-rt-molit-real-transaction-silver") => {
-            Ok(Command::LoadRtMolitRealTransactionSilver)
-        }
-        Some("collect-courtauction-go-kr") => Ok(Command::CollectCourtauctionGoKr),
-        Some("check-courtauction-go-kr-reach") => Ok(Command::CheckCourtauctionGoKrReach),
-        Some("load-courtauction-go-kr-silver") => Ok(Command::LoadCourtauctionGoKrSilver),
-        Some("collect-data-go-kr-file-data") => Ok(Command::CollectDataGoKrFileData),
-        Some("collect-juso-electronic-map") => Ok(Command::CollectJusoElectronicMap),
-        Some("plan-silver-load-objects") => Ok(Command::PlanSilverLoadObjects),
-        Some("list-lakehouse-objects") => Ok(Command::ListLakehouseObjects),
-        Some("list-recovery-objects") => Ok(Command::ListRecoveryObjects),
-        Some("media-index-delta") => Ok(Command::MediaIndexDelta),
-        Some("merge-pmtiles-archives") => Ok(Command::MergePmtilesArchives),
-        Some("collect-industrial-complex-address-source") => {
-            Ok(Command::CollectIndustrialComplexAddressSource)
-        }
-        Some("collect-industrial-complex-notice-attachments") => {
-            Ok(Command::CollectIndustrialComplexNoticeAttachments)
-        }
-        Some("collect-industrial-land-sale-notices") => {
-            Ok(Command::CollectIndustrialLandSaleNotices)
-        }
-        Some("export-industrial-complex-boundary-silver-handoff") => {
-            Ok(Command::ExportIndustrialComplexBoundarySilverHandoff)
-        }
-        Some("export-industrial-complex-bronze-raw-jsonl") => {
-            Ok(Command::ExportIndustrialComplexBronzeRawJsonl)
-        }
-        Some("export-industrial-complex-gold-profiles") => {
-            Ok(Command::ExportIndustrialComplexGoldProfiles)
-        }
-        Some("export-industrial-complex-silver-handoff") => {
-            Ok(Command::ExportIndustrialComplexSilverHandoff)
-        }
-        Some("export-building-register-floor-silver-handoff") => {
-            Ok(Command::ExportBuildingRegisterFloorSilverHandoff)
-        }
-        Some("stage-building-register-floor-inputs") => {
-            Ok(Command::StageBuildingRegisterFloorInputs)
-        }
-        Some("export-building-register-unit-area-silver-handoff") => {
-            Ok(Command::ExportBuildingRegisterUnitAreaSilverHandoff)
-        }
-        Some("export-building-register-title-silver-handoff") => {
-            Ok(Command::ExportBuildingRegisterTitleSilverHandoff)
-        }
-        Some("export-building-register-unit-silver-handoff") => {
-            Ok(Command::ExportBuildingRegisterUnitSilverHandoff)
-        }
-        Some("export-building-by-pnu-serving") => Ok(Command::ExportBuildingByPnuServing),
-        Some("publish-building-by-pnu-serving-manifest") => {
-            Ok(Command::PublishBuildingByPnuServingManifest)
-        }
-        Some("export-parcel-by-pnu-serving") => Ok(Command::ExportParcelByPnuServing),
-        Some("show-parcel-by-pnu-serving-state") => Ok(Command::ShowParcelByPnuServingState),
-        Some("show-building-by-pnu-serving-state") => Ok(Command::ShowBuildingByPnuServingState),
-        Some("verify-parcel-by-pnu-serving-rebase") => Ok(Command::VerifyParcelByPnuServingRebase),
-        Some("export-vworld-cadastral-shapefile-silver-handoff") => {
-            Ok(Command::ExportVWorldCadastralShapefileSilverHandoff)
-        }
-        Some("export-land-use-plan-silver-handoff") => Ok(Command::ExportLandUsePlanSilverHandoff),
-        Some("export-building-register-exclusive-unit-silver-handoff") => {
-            Ok(Command::ExportBuildingRegisterExclusiveUnitSilverHandoff)
-        }
-        Some("export-building-permit-basis-outline-silver-handoff") => {
-            Ok(Command::ExportBuildingPermitBasisOutlineSilverHandoff)
-        }
-        Some("export-housing-permit-basis-outline-silver-handoff") => {
-            Ok(Command::ExportHousingPermitBasisOutlineSilverHandoff)
-        }
-        Some("export-building-register-master-silver-handoff") => {
-            Ok(Command::ExportBuildingRegisterMasterSilverHandoff)
-        }
-        Some("export-building-permit-demolition-loss-silver-handoff") => {
-            Ok(Command::ExportBuildingPermitDemolitionLossSilverHandoff)
-        }
-        Some("export-building-energy-monthly-electricity-silver-handoff") => {
-            Ok(Command::ExportBuildingEnergyMonthlyElectricitySilverHandoff)
-        }
-        Some("export-building-energy-monthly-gas-silver-handoff") => {
-            Ok(Command::ExportBuildingEnergyMonthlyGasSilverHandoff)
-        }
-        Some("export-building-register-sub-parcel-silver-handoff") => {
-            Ok(Command::ExportBuildingRegisterSubParcelSilverHandoff)
-        }
-        Some("export-building-permit-parking-silver-handoff") => {
-            Ok(Command::ExportBuildingPermitParkingSilverHandoff)
-        }
-        Some("export-building-permit-annex-parking-silver-handoff") => {
-            Ok(Command::ExportBuildingPermitAnnexParkingSilverHandoff)
-        }
-        Some("export-building-permit-building-outline-silver-handoff") => {
-            Ok(Command::ExportBuildingPermitBuildingOutlineSilverHandoff)
-        }
-        Some("export-building-permit-major-repair-silver-handoff") => {
-            Ok(Command::ExportBuildingPermitMajorRepairSilverHandoff)
-        }
-        Some("export-building-permit-structure-ledger-silver-handoff") => {
-            Ok(Command::ExportBuildingPermitStructureLedgerSilverHandoff)
-        }
-        Some("export-building-permit-floor-overview-silver-handoff") => {
-            Ok(Command::ExportBuildingPermitFloorOverviewSilverHandoff)
-        }
-        Some("export-building-permit-temporary-building-silver-handoff") => {
-            Ok(Command::ExportBuildingPermitTemporaryBuildingSilverHandoff)
-        }
-        Some("export-building-permit-site-location-silver-handoff") => {
-            Ok(Command::ExportBuildingPermitSiteLocationSilverHandoff)
-        }
-        Some("export-building-maintenance-regular-inspection-history-silver-handoff") => {
-            Ok(Command::ExportBuildingMaintenanceRegularInspectionSilverHandoff)
-        }
-        Some("export-building-register-apartment-price-silver-handoff") => {
-            Ok(Command::ExportBuildingRegisterApartmentPriceSilverHandoff)
-        }
-        Some("export-land-use-zone-code-silver-handoff") => {
-            Ok(Command::ExportLandUseZoneCodeSilverHandoff)
-        }
-        Some("export-land-use-zone-area-silver-handoff") => {
-            Ok(Command::ExportLandUseZoneAreaSilverHandoff)
-        }
-        Some("export-juso-electronic-map-base-silver-handoff") => {
-            Ok(Command::ExportJusoElectronicMapBaseSilverHandoff)
-        }
-        Some("export-land-right-registration-silver-handoff") => {
-            Ok(Command::ExportLandRightRegistrationSilverHandoff)
-        }
-        Some("export-land-ownership-silver-handoff") => {
-            Ok(Command::ExportLandOwnershipSilverHandoff)
-        }
-        Some("export-real-estate-broker-office-silver-handoff") => {
-            Ok(Command::ExportRealEstateBrokerOfficeSilverHandoff)
-        }
-        Some("export-real-estate-broker-member-silver-handoff") => {
-            Ok(Command::ExportRealEstateBrokerMemberSilverHandoff)
-        }
-        Some("export-land-transfer-history-silver-handoff") => {
-            Ok(Command::ExportLandTransferHistorySilverHandoff)
-        }
-        Some("export-land-forest-silver-handoff") => Ok(Command::ExportLandForestSilverHandoff),
-        Some("export-land-characteristic-silver-handoff") => {
-            Ok(Command::ExportLandCharacteristicSilverHandoff)
-        }
-        Some("export-land-individual-price-silver-handoff") => {
-            Ok(Command::ExportLandIndividualPriceSilverHandoff)
-        }
-        Some("export-vworld-cadastral-silver-handoff-shard") => {
-            Ok(Command::ExportVWorldCadastralSilverHandoffShard)
-        }
-        Some("import-provider-acquisition-landing") => {
-            Ok(Command::ImportProviderAcquisitionLanding)
-        }
-        Some("load-industrial-complex-canonical") => Ok(Command::LoadIndustrialComplexCanonical),
-        Some("publish-industrial-complex-gold-pointer") => {
-            Ok(Command::PublishIndustrialComplexGoldPointer)
-        }
-        Some("publish-parcel-by-pnu-serving-manifest") => {
-            Ok(Command::PublishParcelByPnuServingManifest)
-        }
-        Some("publish-industrial-complex-gold-pointers") => {
-            Ok(Command::PublishIndustrialComplexGoldPointers)
-        }
-        Some("publish-lakehouse-lineage-event") => Ok(Command::PublishLakehouseLineageEvent),
-        Some("publish-outbox-once") => Ok(Command::PublishOutboxOnce),
-        Some("r2-billing-usage-metrics") => Ok(Command::R2BillingUsageMetrics),
-        Some("rebuild-postgis-parcel-boundary-mirror") => {
-            Ok(Command::RebuildPostgisParcelBoundaryMirror)
-        }
-        Some("rebuild-postgis-parcel-boundary-mirror-national") => {
-            Ok(Command::RebuildPostgisParcelBoundaryMirrorNational)
-        }
-        Some("rebuild-postgis-parcel-boundary-mirror-national-from-contract") => {
-            Ok(Command::RebuildPostgisParcelBoundaryMirrorNationalFromContract)
-        }
-        Some("register-serving-source-lineage") => Ok(Command::RegisterServingSourceLineage),
-        Some("inventory-lakehouse") => Ok(Command::InventoryLakehouse),
-        Some("lakehouse-file-shapes") => Ok(Command::LakehouseFileShapes),
-        Some("lakehouse-partitions") => Ok(Command::LakehousePartitions),
-        Some("lakehouse-query") => Ok(Command::LakehouseQuery),
-        Some("migrate-r2-bronze-keys") => Ok(Command::MigrateR2BronzeKeys),
-        Some("write-r2-bronze-key-cleanup-candidates") => {
-            Ok(Command::WriteR2BronzeKeyCleanupCandidates)
-        }
-        Some("write-r2-bronze-key-migration-plan") => Ok(Command::WriteR2BronzeKeyMigrationPlan),
-        Some("seed-lakehouse-registry") => Ok(Command::SeedLakehouseRegistry),
-        Some("smoke-r2") => Ok(Command::SmokeR2),
-        Some("verify-static-release-toolchain") => Ok(Command::VerifyStaticReleaseToolchain),
-        Some("verify-lakehouse-engine-extensions") => Ok(Command::VerifyLakehouseEngineExtensions),
-        Some("verify-lakehouse-registry") => Ok(Command::VerifyLakehouseRegistry),
-        Some("check-lakehouse-catalog-writes") => Ok(Command::CheckLakehouseCatalogWrites),
-        Some("reconcile-lakehouse-catalog") => Ok(Command::ReconcileLakehouseCatalog),
-        Some("verify-r2-cleanup") => Ok(Command::VerifyR2Cleanup),
-        Some("rekey-bronze-epoch") => Ok(Command::RekeyBronzeEpoch),
-        Some("export-bronze-ledger-rows") => Ok(Command::ExportBronzeLedgerRows),
-        Some("import-bronze-ledger-rows") => Ok(Command::ImportBronzeLedgerRows),
-        Some("run-industrial-land-sale-notice-silver") => {
-            Ok(Command::RunIndustrialLandSaleNoticeSilver)
-        }
-        Some("run-data-go-kr-file-data-silver") => Ok(Command::RunDataGoKrFileDataSilver),
-        Some("run-registered-factory-silver") => Ok(Command::RunRegisteredFactorySilver),
-        Some("run-legal-dong-code-snapshot-silver") => Ok(Command::RunLegalDongCodeSnapshotSilver),
-        Some("run-parcel-number-change-history-silver") => {
-            Ok(Command::RunParcelNumberChangeHistorySilver)
-        }
-        Some("run-parcel-boundaries-silver") => Ok(Command::RunParcelBoundariesSilver),
-        Some("run-lineage-stewardship") => Ok(Command::RunLineageStewardship),
-        Some("run-court-auction-silver") => Ok(Command::RunCourtAuctionSilver),
-        Some("run-onbid-public-auction-silver") => Ok(Command::RunOnbidPublicAuctionSilver),
-        Some("run-industrial-complex-notice-silver") => {
-            Ok(Command::RunIndustrialComplexNoticeSilver)
-        }
-        Some("validate-tile-derivative-r2") => Ok(Command::ValidateTileDerivativeR2),
-        Some(other) => {
-            match foundation_publisher_silver::hub_family_silver_export::lane_id_of_export(other) {
-                Some(lane) => Ok(Command::ExportHubFamilySilverHandoff(lane)),
-                None => building_by_pnu_serving_export::section_packs::PackCommand::parse(other)
-                    .map(Command::SectionPacks)
-                    .with_context(|| format!("unknown outbox-publisher command '{other}'")),
-            }
-        }
-    }
-}
-
 fn r2_smoke_object_key() -> anyhow::Result<String> {
     let key = env::var("FOUNDATION_PLATFORM_R2_SMOKE_OBJECT_KEY")
         .unwrap_or_else(|_| DEFAULT_R2_SMOKE_OBJECT_KEY.to_owned());
     validate_r2_smoke_object_key(&key)?;
     Ok(key)
+}
+
+/// The command a command line runs, as `main` reads it; no command is `run`.
+#[cfg(test)]
+fn parse_command<const N: usize>(args: [&str; N]) -> anyhow::Result<Command> {
+    match Cli::try_parse_from(args)?.invocation {
+        None => Ok(Command::RunPublisher),
+        Some(Invocation::Run(command)) => Ok(command),
+        Some(other) => bail!("{other:?} runs no command"),
+    }
 }
 
 #[cfg(test)]

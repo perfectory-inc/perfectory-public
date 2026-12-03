@@ -976,8 +976,8 @@ async fn remaining_zero_in_the_rate_limit_fields_does_not_stop_the_api_for_the_d
 #[tokio::test]
 async fn a_bare_429_that_outlasts_the_attempts_parks_only_that_api() -> anyhow::Result<()> {
     // 2026-12-03 RTMS run f3b55462: an API answered HTTP 429 through every attempt with no quota words
-    // and the whole run failed. Whatever the body says, such a 429 parks that API until its quota's
-    // reset; the run asks its other APIs (root ADR-0629, addendum 2026-12-03).
+    // and the whole run failed. Whatever the body says, a 429 that outlives the window waits parks that
+    // API until its quota's reset; the run asks its other APIs (root ADR-0629, addendum 2026-12-03).
     let contract = source_contract()?;
     let now = at("2099-01-01T00:00:00Z");
     let server = MockServer::start().await;
@@ -1003,10 +1003,11 @@ async fn a_bare_429_that_outlasts_the_attempts_parks_only_that_api() -> anyhow::
         .await?;
     assert!(matches!(parked, super::Sent::Answer(Answer::QuotaRefused)));
     assert!(state.budget.quota_refused.contains("item_detail"));
+    let attempts = super::DATA_GO_KR.max_attempts * (super::WINDOW_WAITS + 1);
     assert_eq!(
         state.budget.calls.get("item_detail").copied(),
-        Some(3),
-        "the pace layer's attempts, each counted"
+        Some(attempts),
+        "the pace layer's attempts after each window wait, each counted"
     );
     assert!(
         !fetcher.lines.contains_key(&Api::ItemDetail),
@@ -1019,11 +1020,66 @@ async fn a_bare_429_that_outlasts_the_attempts_parks_only_that_api() -> anyhow::
             .await?,
         super::Sent::OverBudget
     ));
-    assert_eq!(state.budget.calls.get("item_detail").copied(), Some(3));
+    assert_eq!(
+        state.budget.calls.get("item_detail").copied(),
+        Some(attempts)
+    );
     // The run's other APIs are still asked.
     let other = fetcher.send(&mut state, Api::ItemList, &[], now).await?;
     assert!(matches!(other, super::Sent::Answer(Answer::Rows { .. })));
     assert_eq!(state.budget.quota_refused.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_429_window_is_waited_out_and_every_api_of_the_key_shares_one_rate() -> anyhow::Result<()>
+{
+    // 2026-12-03 RTMS run b76e0131: each API found the gateway's limit afresh (20-47 req/s against
+    // `X-RateLimit-Limit 35`) and three 429s within 0.1 s parked it. The key's rate is one, and a 429
+    // window shorter than the waits is outlasted (root ADR-0629, addendum 2026-12-03 b).
+    let contract = source_contract()?;
+    let now = at("2099-01-01T00:00:00Z");
+    let server = MockServer::start().await;
+    let window = super::DATA_GO_KR.max_attempts + 2;
+    Mock::given(method("GET"))
+        .and(path(contract.item_detail.path.clone()))
+        .respond_with(ResponseTemplate::new(429).set_body_string("TooManyRequests"))
+        .up_to_n_times(u64::from(window))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(rows(&[item("A-1", 1)])))
+        .with_priority(10)
+        .mount(&server)
+        .await;
+    let mut state = State::default();
+    state.roll_budget(now);
+    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
+    let params = [
+        ("cltrMngNo", "A-1".to_owned()),
+        ("pbctCdtnNo", "1".to_owned()),
+    ];
+    let sent = fetcher
+        .send(&mut state, Api::ItemDetail, &params, now)
+        .await?;
+    assert!(matches!(sent, super::Sent::Answer(Answer::Rows { .. })));
+    assert!(
+        state.budget.quota_refused.is_empty(),
+        "a window, not the day"
+    );
+    assert_eq!(
+        state.budget.calls.get("item_detail").copied(),
+        Some(window + 1)
+    );
+    let other = fetcher.send(&mut state, Api::ItemList, &[], now).await?;
+    assert!(matches!(other, super::Sent::Answer(Answer::Rows { .. })));
+    // One rate for the key: both APIs' requests and the window's throttles are in it.
+    let evidence = fetcher.rate_evidence();
+    assert_eq!(evidence.len(), 1);
+    assert_eq!(evidence[0].api, super::KEY_RATE);
+    assert_eq!(evidence[0].requests, u64::from(window + 2));
+    assert_eq!(evidence[0].throttles, u64::from(window));
     Ok(())
 }
 

@@ -11,7 +11,7 @@
 #   take an OIDC token without signing, in their named jobs only: aws-plan.yml's plan job (with the
 #   pull request's one comment) on a pull request, aws-apply.yml's stack jobs after the release build.
 # - secrets/vars/OIDC: a public workflow reading a secret a fork pull request could exfiltrate. The
-#   one exception is foundation-ci.yml's three R2 compiler-cache names (root ADR-0294).
+#   exceptions are the R2 compiler cache's names in its three workflows (root ADR-0294) and the edge environment's.
 # - triggers and the terminal job: a required check that never starts in the merge queue (root
 #   ADR-0155), or a gate that reports green without its jobs (identity-ci once named one test inside
 #   one lane target, so `live_provisioning` never ran — root ADR-0011).
@@ -31,11 +31,18 @@ terminal_run := "bash scripts/ci/require-successful-needs.sh"
 
 scoped_terminal_if := "${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.affected == 'true') }}"
 
-sccache_secrets := {"SCCACHE_R2_ENDPOINT", "SCCACHE_R2_ACCESS_KEY_ID", "SCCACHE_R2_SECRET_ACCESS_KEY"}
+# CI's compiler cache (root ADR-0294 path B): the endpoint and the store's pair (the repository's pair reads,
+# environment ci-cache-write's writes). foundation-ci reads it; the release build and the cache's fill workflow
+# (main only) write it.
+sccache_secrets := {"SCCACHE_R2_ENDPOINT", "CI_SCCACHE_ACCESS_KEY_ID", "CI_SCCACHE_SECRET_ACCESS_KEY"}
+
+compiler_cache_fill := "ci-compiler-cache-fill.yml"
+
+compiler_cache_workflows := {"foundation-ci.yml", "foundation-release-build.yml", compiler_cache_fill}
 
 # Root ADR-0637: the secrets of GitHub environment cloudflare-prod (main only, no admin bypass), which only the
 # edge workflow's jobs that enter that environment read.
-edge_secrets := {"PERFECTORY_CI_EDGE_APPLY_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN"}
+edge_secrets := {"PERFECTORY_CI_EDGE_APPLY_TOKEN", "PERFECTORY_CI_WORKERS_DEPLOY_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN"}
 
 edge_environment := "cloudflare-prod"
 
@@ -127,6 +134,13 @@ release_trigger(document) if {
 
 # Root ADR-0627 §5: aws-apply.yml runs once the release build on main has finished, or by hand. The
 # release build runs on no pull request, and the apply takes none of its artifacts.
+# W126f item 7: codeql.yml analyzes each push to main and, by schedule, the whole tree and the open alerts; no
+# pull request runs it (the merge queue is runner-bound).
+codeql_trigger(document) if {
+	trigger_names(document) == {"push", "schedule", "workflow_dispatch"}
+	triggers(document).push == {"branches": ["main"]}
+}
+
 deploy_trigger(document) if {
 	trigger_names(document) == {"workflow_run", "workflow_dispatch"}
 	triggers(document).workflow_run == {"workflows": ["foundation-release-build"], "types": ["completed"], "branches": ["main"]}
@@ -141,15 +155,15 @@ edge_deploy_trigger(document) if {
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
-# The jobs of the AWS workflows that may take an OIDC token, by file (root ADR-0627 §5), the edge stacks' jobs
-# (root ADR-0637: perfectory-ci-cloudflare, environment cloudflare-prod, main only), and the CI-health
-# workflows' alert jobs (W123): they assume perfectory-ci-alarm (environment ci-alarm, main only), which may
+# The jobs of the AWS workflows that may take an OIDC token, by file (root ADR-0627 §5), the edge stacks' jobs and
+# the Workers' deploy (root ADR-0637: perfectory-ci-cloudflare, environment cloudflare-prod, main only), and the
+# CI-health workflows' alert jobs (W123): they assume perfectory-ci-alarm (environment ci-alarm, main only), which may
 # only publish to the platform's alarm topic.
 aws_oidc_jobs(path) := {"plan"} if {
 	file_name(path) == "aws-plan.yml"
 } else := {"platform", "lakekeeper-dev", "lakekeeper-canary", "lakekeeper-dev-files", "lakekeeper-prod", "ci-identity"} if {
 	file_name(path) == "aws-apply.yml"
-} else := {"shape-ledger", "lakehouse-bucket", "cdn"} if {
+} else := {"shape-ledger", "lakehouse-bucket", "cdn", "workers"} if {
 	file_name(path) == "cloudflare-apply.yml"
 } else := {"alert"} if {
 	file_name(path) == "main-health.yml"
@@ -170,6 +184,10 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 	# repository-drift alert takes the alarm role's token (aws_oidc_jobs).
 	file_name(path) == "dependency-advisories.yml"
 	schedule_only(document)
+} else := {"security-events"} if {
+	# W126f item 7: CodeQL files code scanning alerts from main, and its daily verdict reads them.
+	file_name(path) == "codeql.yml"
+	codeql_trigger(document)
 } else := {"id-token"} if {
 	# W123: main's health alert takes the alarm role's token (aws_oidc_jobs).
 	file_name(path) == "main-health.yml"
@@ -201,6 +219,19 @@ scheduled(path, document) if {
 	deploy_trigger(document)
 }
 
+# Root ADR-0294 path B (W126e): the compiler cache's one writer runs after each push to main and nightly; it gates
+# no pull request.
+scheduled(path, document) if {
+	file_name(path) == compiler_cache_fill
+	trigger_names(document) == {"push", "schedule"}
+	triggers(document).push == {"branches": ["main"]}
+}
+
+scheduled(path, document) if {
+	file_name(path) == "codeql.yml"
+	codeql_trigger(document)
+}
+
 scheduled(path, document) if {
 	file_name(path) == "cloudflare-apply.yml"
 	edge_deploy_trigger(document)
@@ -227,7 +258,7 @@ job_permissions_allowed(permissions, extra) if {
 	permissions.contents == "read"
 	every key, value in object.remove(permissions, ["contents"]) {
 		key in extra
-		value == "write"
+		value in {"read", "write"} # reading what the file may write is less, never more
 	}
 }
 
@@ -265,10 +296,11 @@ deny contains msg if {
 
 # The release build signs in its named jobs only, in the one workflow whose identity the release is
 # verified by: build (the data host's release), aws-images (the build cache of the AWS images of the same
-# commit, root ADR-0620) and aws-record (those images and their record, once both builds are done; W126d
-# moved it out of aws-images so the arm64 build no longer waits for the release). Any other signing job,
-# or a second job under another name, is refused.
-release_signing_jobs := {"build", "aws-images", "aws-record"}
+# commit, root ADR-0620), aws-raon (the one x86 task image, the V-World sweep's RAON step, W123h) and
+# aws-record (those images and their record, once the builds are done; W126d moved it out of aws-images so
+# the arm64 build no longer waits for the release). Any other signing job, or a second job under another
+# name, is refused.
+release_signing_jobs := {"build", "aws-images", "aws-raon", "aws-record"}
 
 deny contains msg if {
 	some [path, document] in workflows
@@ -400,8 +432,8 @@ deny contains msg if {
 	msg := sprintf("%s: public workflows must not reference secrets (%s)", [path, expression])
 }
 
-# Every mention of `secrets` in the expression is one of the file's admitted names: the three cache names in
-# foundation-ci.yml, the edge environment's in cloudflare-apply.yml.
+# Every mention of `secrets` in the expression is one of the file's admitted names: the compiler-cache names in
+# compiler_cache_workflows, the edge environment's in cloudflare-apply.yml.
 admitted_secret_expression(path, expression) if {
 	admitted := admitted_secrets(path)
 	mentions := regex.find_all_string_submatch_n(`(^|[^A-Za-z0-9_])secrets([^A-Za-z0-9_]|$)`, expression, -1)
@@ -413,7 +445,7 @@ admitted_secret_expression(path, expression) if {
 }
 
 admitted_secrets(path) := sccache_secrets if {
-	file_name(path) == "foundation-ci.yml"
+	file_name(path) in compiler_cache_workflows
 } else := edge_secrets if {
 	file_name(path) == "cloudflare-apply.yml"
 }

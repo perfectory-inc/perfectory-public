@@ -190,6 +190,8 @@ def code_version(lane):
 # its edges that are tables). The publisher refuses a table outside it at the catalog's table load and at DuckDB's
 # relation helpers (lakehouse-infrastructure AllowedTables), so a read the graph does not declare fails its first run.
 ALLOWED_TABLES_ENV = "FOUNDATION_PLATFORM_LAKEHOUSE_TABLES"
+# The list that names no table (lakehouse-infrastructure allowed_tables.rs NO_TABLES): a setting is never blank.
+NO_TABLES = "none"
 JOB_TABLES = PLATFORM_ROOT / "orchestration" / "job-tables.v1.json"
 
 
@@ -201,6 +203,20 @@ def _job_tables():
 def job_tables(job_id):
     """The tables lane `job_id`'s run may touch (its job's entry, host or AWS-only): always a list."""
     return list(_job_tables().get(job_id, []))
+
+
+def tables_setting(job_id):
+    """The value of ALLOWED_TABLES_ENV for lane `job_id`'s run: its tables, or NO_TABLES."""
+    return ",".join(job_tables(job_id)) or NO_TABLES
+
+
+def unblank(env):
+    """`env`, refused when one of the platform's settings in it is blank. The publisher refuses a blank setting
+    (root ADR-0410 R1, W126f), so a blank one here is this generator's error, named before the run starts."""
+    blank = sorted(name for name, value in env.items() if name.startswith("FOUNDATION_") and not str(value or "").strip())
+    if blank:
+        raise ValueError(f"blank settings for the publisher: {blank}")
+    return env
 
 
 def producers(job_id, platform=None, job_list=None):
@@ -573,17 +589,19 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
     return env
 
 
-def command(lane, program=None, files=None):
-    """The argv of the lane's command, or of its files' command when `files` are given."""
+def command(lane, program=None, files=None, task=False):
+    """The argv of the lane's command, of its files' command when `files` are given, or of its files' task's command
+    (`files.task.command`, task_lane.py) with `task`."""
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
-    name = lane["command"] if files is None else lane["files"]["command"]
+    name = lane["command"] if files is None else lane["files"]["task"]["command"] if task else lane["files"]["command"]
     return [*program, name] if isinstance(program, (list, tuple)) else [program, name]
 
 
 def collect(job_id, run_id, secrets_client, lambda_client, log, launch, program=None, store_factory=object_store,
-            files=None):
+            files=None, task=False):
     """One run of lane `job_id`: {"outcome", "state_read", "state_written", "seconds", "report"}. With `files` (the
-    provider files of the run's partitions), the run of the lane's files command (`files.command`) for them.
+    provider files of the run's partitions), the run of the lane's files command (`files.command`) for them; with
+    `task` too, of its files' task's command with that task's environment (task_lane.py, in the task).
 
     `launch(argv, env)` runs the command and returns its Report (definitions.py: through Dagster Pipes). A command
     that reported no outcome counts as `changed`, as job_specs.job_outcome reads the host's. NotReady when it asked
@@ -612,10 +630,13 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, launch, program=
         try:
             env = {**environment(lane, credentials, url, keys, work, credential_process(job_id, run_id),
                                  credential_process(job_id, run_id, "reader")),
-                   ALLOWED_TABLES_ENV: ",".join(job_tables(job_id))}
+                   ALLOWED_TABLES_ENV: tables_setting(job_id)}
             if files is not None:
                 env[f"{lane['env_prefix']}_FILE_IDS"] = ",".join(files)
-            report = launch(command(lane, program, files), env)
+            if task:
+                env.update({f"{lane['env_prefix']}_{name}": value
+                            for name, value in lane["files"]["task"]["environment"].items()})
+            report = launch(command(lane, program, files, task), unblank(env))
         finally:
             written = None
             if keeps_state and (digest(work / "state") != before or side == "host"):
@@ -624,7 +645,7 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, launch, program=
                 written = save(fresh, bucket, prefix, run_id, work / "state")
                 log(f"{job_id}: state saved as {written}")
         seconds = round((datetime.datetime.now(datetime.timezone.utc) - started).total_seconds(), 1)
-    name = command(lane, ["publisher"], files)[-1]
+    name = command(lane, ["publisher"], files, task)[-1]
     if report.failed:
         raise RunFailed(f"{name} failed after {seconds} s: {report.failed}", report)
     if report.waiting:
@@ -664,8 +685,8 @@ def contract_checks(job_id, tables, secrets_client, latest, program=None):
     argv = [*program, "lakehouse-query"] if isinstance(program, (list, tuple)) else [program, "lakehouse-query"]
     found = []
     with tempfile.TemporaryDirectory(prefix=f"{job_id}-checks-") as work:
-        env = {**os.environ, **client, "FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK": work,
-               ALLOWED_TABLES_ENV: ",".join(job_tables(job_id))}
+        env = unblank({**os.environ, **client, "FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK": work,
+                       ALLOWED_TABLES_ENV: tables_setting(job_id)})
 
         def run(lines):
             return subprocess.run(argv, input="".join(f"{line}\n" for line in lines), capture_output=True, text=True,

@@ -156,6 +156,15 @@ class MainTest(unittest.TestCase):
         self.assertIn("::error title=main-red-count::1", out)
         self.assertIn('"job": "Postgres integration tests"', out)
 
+    def test_the_compiler_cache_fill_failing_on_main_is_a_warning_not_red(self) -> None:
+        """Root ADR-0294 path B (W126e): the fill gates nothing; its failure is seen, and main stays green."""
+        fill = dict(seen(1, "fail", "main"), file="ci-compiler-cache-fill.yml")
+        code, out = self.run_main({("ci-compiler-cache-fill", "Fill the Rust job's objects"): [fill]})
+        self.assertEqual(code, 0)
+        self.assertIn("::warning title=main-warn::", out)
+        self.assertIn("Fill the Rust job's objects", out)
+        self.assertNotIn("main-red", out)
+
     def test_green_passes(self) -> None:
         code, out = self.run_main({})
         self.assertEqual(code, 0)

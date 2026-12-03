@@ -35,7 +35,7 @@ struct Area {
     /// Path from the repository root.
     dir: &'static str,
     /// Debian packages needed to build native dependencies before verification
-    /// (e.g. rdkafka's C library needs cmake + libsasl2). Empty for pure-Rust areas.
+    /// (e.g. aws-lc-sys needs cmake). Empty for pure-Rust areas.
     apt_deps: &'static [&'static str],
     /// Non-Rust tests owned by this area and required by the same authoritative
     /// verification entrypoint. Empty means the area has no such suite.
@@ -56,7 +56,7 @@ struct Area {
 ///
 /// The existing `Integration` runs `--workspace --all-features -- --ignored`,
 /// which sweeps up every ignored test regardless of what it depends on. In the
-/// Postgres job that means the Kafka/R2/lakehouse/public-API tests also run,
+/// Postgres job that means the R2/lakehouse/public-API tests also run,
 /// find no such backend, take their "resource absent" branch, and are counted as
 /// passes. A lane fixes that by naming its targets instead of sweeping: a test is
 /// only ever run by the lane that provisions what it needs.
@@ -97,8 +97,7 @@ enum LaneGating {
     Feature(&'static str),
 }
 
-/// A single cargo test target, addressed the way `cargo xtask live kafka`
-/// already addresses it: `-p <package> --test <test>`.
+/// A single cargo test target, addressed as `-p <package> --test <test>`.
 enum LaneTarget {
     Test {
         package: &'static str,
@@ -161,8 +160,7 @@ const LOCAL_ONLY_SCRIPTS: &[LocalOnlyScript] = &[LocalOnlyScript {
     requires: "hardware GL and the live Naver Maps SDK",
 }];
 
-/// The cargo invocation for each target in a lane — one per target, mirroring
-/// the loop `cargo xtask live kafka` already runs.
+/// The cargo invocation for each target in a lane — one per target.
 ///
 /// The gating style, not a fixed suffix, decides the selecting flags:
 /// `Ignored` needs `-- --ignored`, `Feature(f)` needs `--features f` and must
@@ -442,20 +440,18 @@ const AREAS: &[Area] = &[
     Area {
         slug: "foundation",
         dir: "platforms/foundation-platform",
-        // The complete workspace/all-features build includes aws-lc-sys and
-        // vendored librdkafka. Keep the native headers here (rather than relying
-        // on a developer image) so CI and the Docker verification harness share
-        // the same reproducible prerequisite contract. libclang-dev: the court auction browser
-        // sessions (wreq, root ADR-0289 §1) generate BoringSSL bindings with bindgen.
+        // The complete workspace/all-features build includes aws-lc-sys (cmake).
+        // Keep the native headers here (rather than relying on a developer image)
+        // so CI and the Docker verification harness share the same reproducible
+        // prerequisite contract. The vendored librdkafka and its transports
+        // (libssl, libsasl2, libcurl, zlib) left with the Kafka broadcaster (root ADR-0636).
+        // libclang-dev: the court auction browser sessions (wreq, root ADR-0289 §1)
+        // generate BoringSSL bindings with bindgen.
         apt_deps: &[
             "cmake",
             "libclang-dev",
             "python3",
             "python3-pytest",
-            "libssl-dev",
-            "libsasl2-dev",
-            "libcurl4-openssl-dev",
-            "zlib1g-dev",
         ],
         python_tests: &[
             PythonTests {
@@ -563,10 +559,7 @@ const AREAS: &[Area] = &[
         // Foundation's DB-backed reads tests (catalog_*_reads, …) are `#[ignore]`
         // and need a migrated + seeded Postgres. scripts/verify/integration.sh
         // provisions one locally; CI's postgres-integration job provides its own.
-        // The four backends that the Postgres sweep used to run against nothing.
-        // `cargo xtask live kafka` already provisions the Kafka stack and runs
-        // exactly these three targets; naming them here makes that grouping the
-        // harness's own definition rather than a duplicate list inside a script.
+        // The backends that the Postgres sweep used to run against nothing.
         live_lanes: &[
             // Enumerated rather than "everything ignored minus the others": an
             // exclusion list widens silently when a target is added, a positive
@@ -677,10 +670,6 @@ const AREAS: &[Area] = &[
                     },
                     LaneTarget::Test {
                         package: "foundation-outbox",
-                        test: "postgres_jobbus",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-outbox",
                         test: "publish_roundtrip",
                     },
                     LaneTarget::Test {
@@ -727,35 +716,6 @@ const AREAS: &[Area] = &[
                     LaneTarget::Test {
                         package: "stewardship-infrastructure",
                         test: "steward_decisions",
-                    },
-                ],
-            },
-            LiveLane {
-                name: "kafka",
-                // The third is not a connection string but a mode switch that
-                // all three targets read internally; live_kafka_outage used to
-                // return Ok(()) without it, so the lane could pass having
-                // reached no broker. required_env names what the targets read,
-                // not only what they connect to.
-                required_env: &[
-                    "FOUNDATION_TEST_KAFKA_BOOTSTRAP_SERVERS",
-                    "FOUNDATION_TEST_KARAPACE_URL",
-                    "FOUNDATION_TEST_KAFKA_REQUIRED",
-                    "FOUNDATION_PLATFORM_KAFKA_ENABLED",
-                ],
-                gating: LaneGating::Ignored,
-                targets: &[
-                    LaneTarget::Test {
-                        package: "foundation-outbox",
-                        test: "live_kafka_karapace",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-outbox",
-                        test: "live_kafka_outbox_roundtrip",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-outbox",
-                        test: "live_kafka_outage",
                     },
                 ],
             },
@@ -1059,7 +1019,7 @@ fn main() {
                 exit(1);
             }
         }
-        _ => fail_usage("usage: cargo xtask <verify <area|all> | integration <area|all> | docs | live <kafka|r2-lakehouse> | npm <command> | ci <command>>"),
+        _ => fail_usage("usage: cargo xtask <verify <area|all> | integration <area|all> | docs | live r2-lakehouse | npm <command> | ci <command>>"),
     }
 }
 
@@ -1213,8 +1173,8 @@ fn repository_guard(log: &mut FailureLog) {
 /// after the backend it needs is actually present.
 ///
 /// This is the half of `integration` that does not sweep. `--ignored` over the
-/// whole workspace cannot tell a Kafka test from a Postgres one, so the Postgres
-/// job ran both and the Kafka half quietly passed against no broker. A lane runs
+/// whole workspace cannot tell an R2 test from a Postgres one, so the Postgres
+/// job ran both and the R2 half quietly passed against no bucket. A lane runs
 /// its own targets and refuses to start without its own env, so "did not run"
 /// can never be recorded as "verified".
 fn integration_lane(area: &Area, lane_name: &str, affected: bool, log: &mut FailureLog) {
@@ -1281,10 +1241,10 @@ fn integration_lane(area: &Area, lane_name: &str, affected: bool, log: &mut Fail
 /// the bare form means the Postgres lane.
 ///
 /// It used to mean `--workspace --all-features -- --ignored`, which also ran the
-/// Kafka, R2, lakehouse and public-API tests in that Postgres-only job. Each
+/// R2, lakehouse and public-API tests in that Postgres-only job. Each
 /// found no backend of its own, took its "resource absent" branch, and was
 /// counted as a pass, so a green Postgres job silently asserted nothing about
-/// four other backends. Delegating to the lane runs exactly the targets Postgres
+/// the other backends. Delegating to the lane runs exactly the targets Postgres
 /// actually covers.
 fn integration(area: &Area, affected: bool, log: &mut FailureLog) {
     let has_postgres_lane = area.live_lanes.iter().any(|lane| lane.name == "postgres");

@@ -101,13 +101,13 @@ OWN_WRITERS = {
     "silver.onbid_announcement_detail": ONBID_FIRST_LOAD,
     # The data.go.kr file data Silver load's fourteen tables, appended by the publisher the same way (root ADR-0559).
     "silver.highway_access_point": FILE_DATA_FIRST_LOAD,
-    "silver.household_count": FILE_DATA_FIRST_LOAD,
-    "silver.dong_population": FILE_DATA_FIRST_LOAD,
+    "silver.administrative_dong_household": FILE_DATA_FIRST_LOAD,
+    "silver.administrative_dong_population": FILE_DATA_FIRST_LOAD,
     "silver.railway_station": FILE_DATA_FIRST_LOAD,
     "silver.port": FILE_DATA_FIRST_LOAD,
     "silver.airport": FILE_DATA_FIRST_LOAD,
     "silver.commercial_district": FILE_DATA_FIRST_LOAD,
-    "silver.adm_dong_code_linkage": FILE_DATA_FIRST_LOAD,
+    "silver.administrative_dong_to_legal_dong": FILE_DATA_FIRST_LOAD,
     "silver.school_location": FILE_DATA_FIRST_LOAD,
     "silver.university": FILE_DATA_FIRST_LOAD,
     "silver.subway_station": FILE_DATA_FIRST_LOAD,
@@ -122,22 +122,28 @@ OWN_WRITERS = {
     "silver.parcel_number_change_history": HISTORY_FIRST_LOAD,
     # The lineage stewardship lane's crosswalk builds (root ADR-0635).
     "silver.sigungu_crosswalk": CROSSWALK_FIRST_LOAD,
+    # The 법정동 code tables, Silver since the root switch (root ADR-0635): the snapshot load and the pairing.
+    "silver.legal_dong_code": ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests/"
+                               "legal_dong_first_load.rs::a_legal_dong_code_table_is_the_first_append_into_the_empty_table"),
+    "silver.legal_dong_code_change": ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/"
+                                      "tests/legal_dong_first_load.rs::"
+                                      "a_legal_dong_pairing_is_the_first_append_into_the_empty_change_table"),
     # The 법원경매정보 tables the publisher's DuckDB load appends (root ADR-0559).
     "silver.court_auction_code": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_appraisal_report": COURT_AUCTION_FIRST_LOAD,
-    "silver.court_auction_appraisal_report_read": COURT_AUCTION_FIRST_LOAD,
-    "silver.court_auction_sale_specification_read": COURT_AUCTION_FIRST_LOAD,
+    "silver.court_auction_appraisal_report_fetch_attempt": COURT_AUCTION_FIRST_LOAD,
+    "silver.court_auction_sale_specification_fetch_attempt": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_dividend_notice": COURT_AUCTION_FIRST_LOAD,
-    "silver.court_auction_dividend_object": COURT_AUCTION_FIRST_LOAD,
+    "silver.court_auction_dividend_property": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_sale_notice": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_sale_notice_item": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_case": COURT_AUCTION_FIRST_LOAD,
-    "silver.court_auction_case_related": COURT_AUCTION_FIRST_LOAD,
-    "silver.court_auction_case_object": COURT_AUCTION_FIRST_LOAD,
+    "silver.court_auction_related_case": COURT_AUCTION_FIRST_LOAD,
+    "silver.court_auction_case_property": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_case_party": COURT_AUCTION_FIRST_LOAD,
-    "silver.court_auction_case_document_read": COURT_AUCTION_FIRST_LOAD,
+    "silver.court_auction_case_document_fetch_attempt": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_survey": COURT_AUCTION_FIRST_LOAD,
-    "silver.court_auction_survey_object": COURT_AUCTION_FIRST_LOAD,
+    "silver.court_auction_survey_property": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_appraisal": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_case_filing": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_case_delivery": COURT_AUCTION_FIRST_LOAD,
@@ -145,7 +151,7 @@ OWN_WRITERS = {
     "silver.court_auction_item_photo": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_item_spec": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_item_schedule": COURT_AUCTION_FIRST_LOAD,
-    "silver.court_auction_item_object": COURT_AUCTION_FIRST_LOAD,
+    "silver.court_auction_item_property": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_item_annex": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_appraisal_point": COURT_AUCTION_FIRST_LOAD,
     "silver.court_auction_item_detail": COURT_AUCTION_FIRST_LOAD,
@@ -399,7 +405,7 @@ class BatchFirstLoadTest(unittest.TestCase):
         from platform_contracts import column_names, ensure_contract_table, load_lakehouse_contract
 
         lanes = tables_of("batch")
-        self.assertIn("silver.parcel_boundaries", lanes)
+        self.assertIn("silver.parcel_boundary", lanes)
         for contract_name in lanes:
             with self.subTest(table=contract_name):
                 table, unquoted = target(contract_name)

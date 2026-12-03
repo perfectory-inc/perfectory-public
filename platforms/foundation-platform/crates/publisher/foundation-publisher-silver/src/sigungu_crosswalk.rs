@@ -6,7 +6,7 @@
 //! / 46xxx 전남).
 //!
 //! **The crosswalk is a view of the code change table, not a record of its own (root ADR-0145).**
-//! `reference.legal_dong_code_change` is the one record of region code changes; the legal-dong
+//! `silver.legal_dong_code_change` is the one record of region code changes; the legal-dong
 //! pairing lane (`run-lineage-stewardship`) appends to it and writes the 시군구 view of it to
 //! [`CROSSWALK_TABLE`], one build per pairing, old → new: the pairs, the merged 시도 they govern, the
 //! full-table snapshot the build was made from and the change table snapshot it was read at (root
@@ -1329,7 +1329,7 @@ mod tests {
         assert!(
             refused.as_ref().is_err_and(|error| {
                 let message = error.to_string();
-                message.contains("99990") && message.contains("reference.legal_dong_code_change")
+                message.contains("99990") && message.contains("silver.legal_dong_code_change")
             }),
             "an unmapped merged code must be refused by name, got {refused:?}"
         );

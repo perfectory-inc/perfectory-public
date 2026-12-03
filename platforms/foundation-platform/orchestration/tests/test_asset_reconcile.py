@@ -59,24 +59,24 @@ class Reconciler(unittest.TestCase):
         cls.jobs = jobs
 
     def setUp(self):
-        units = {"silver.building_register_titles": "11", "silver.building_register_units": "21"}
+        units = {"silver.building_register_title": "11", "silver.building_register_units": "21"}
         self.catalog = {
             "gold.parcel_public_auction": table(snap("101", None, 0), snap("102", "101", 30)),
             "gold.unit_price": table(snap("301", None, 0, operation="overwrite", pins={**units, "silver.unit_official_price": "41"})),
             "gold.building_panel": table(snap("201", None, 0, operation="overwrite", pins=units)),
-            "silver.building_register_titles": table(snap("11", None, 0)),
+            "silver.building_register_title": table(snap("11", None, 0)),
             "silver.building_register_units": table(snap("21", None, 0)),
             "silver.unit_official_price": table(snap("41", None, 0)),
             # The court auction Gold and its lane, caught up (root ADR-0353).
             "gold.parcel_court_auction": table(snap("401", None, 0, operation="overwrite",
                                                     pins={"silver.court_auction_item": "51",
                                                           "silver.court_auction_item_photo": "71",
-                                                          "reference.legal_dong_code_change": "61"})),
+                                                          "silver.legal_dong_code_change": "61"})),
             "silver.court_auction_item": table(snap("51", None, 0)),
             # Its case photos (root ADR-0384).
             "silver.court_auction_item_photo": table(snap("71", None, 0)),
             # The court auction Gold follows code changes too (root ADR-0382).
-            "reference.legal_dong_code_change": table(snap("61", None, 0)),
+            "silver.legal_dong_code_change": table(snap("61", None, 0)),
             # The building-permit and nearby lanes (root ADR-0468), caught up.
             "gold.parcel_building_permits_versions": table(snap("501", None, 0)),
             "gold.parcel_nearby_versions": table(snap("601", None, 0)),
@@ -219,7 +219,7 @@ class Reconciler(unittest.TestCase):
                              "parcel-land-rights": "gold.parcel_land_rights"}.items()})
         price = self.assets["gold_unit_price_rebuild"]
         self.assertEqual(price.uri, "iceberg://gold.unit_price")
-        self.assertEqual(price.inputs, ("silver.building_register_titles", "silver.building_register_units",
+        self.assertEqual(price.inputs, ("silver.building_register_title", "silver.building_register_units",
                                         "silver.unit_official_price"))
         self.assertEqual(price.pins_from["gold_table"], "gold.building_panel")
         lane = self.assets["by_pnu_unit_price_bake"]
@@ -292,7 +292,7 @@ class Reconciler(unittest.TestCase):
         self.assertNotIn("silver.parcel_lineage", parcel.inputs, "held back from a real rebuild (unmeasured_inputs)")
         # The unit price join is the job's own output: neither it nor its hub registers are an input the
         # building panel's pins record, so they would leave the asset owed for ever.
-        self.assertEqual(building.inputs, ("silver.building_register_floors", "silver.building_register_titles",
+        self.assertEqual(building.inputs, ("silver.building_register_floors", "silver.building_register_title",
                                            "silver.building_register_unit_areas", "silver.building_register_units"))
         pins = {name: "5" for name in parcel.inputs}
         self.catalog["gold.parcel_panel"] = table(snap("601", None, 0, operation="overwrite", pins=pins),
@@ -373,14 +373,14 @@ class Reconciler(unittest.TestCase):
     def test_the_unit_price_gold_is_owed_when_the_building_gold_moved_its_registers(self):
         owed, _, _, _ = self.tick()
         self.assertFalse(any("gold_unit_price_rebuild" in line for line in owed))
-        self.catalog["silver.building_register_titles"] = table(snap("11", None, 0), snap("12", "11", 10))
+        self.catalog["silver.building_register_title"] = table(snap("11", None, 0), snap("12", "11", 10))
         owed, _, _, _ = self.tick()
         self.assertFalse(any("gold_unit_price_rebuild" in line for line in owed),
                          "pinned to the building Gold's registers, not their heads")
         self.catalog["gold.building_panel"] = table(
             *self.catalog["gold.building_panel"]["snapshots"],
             snap("202", "201", 20, operation="overwrite",
-                 pins={"silver.building_register_titles": "12", "silver.building_register_units": "21"}))
+                 pins={"silver.building_register_title": "12", "silver.building_register_units": "21"}))
         owed, metrics, _, _ = self.tick()
         self.assertTrue(any(line.startswith("foundation-asset-owed gold_unit_price_rebuild ") for line in owed))
         self.assertIn('foundation_asset_lag_seconds{asset="iceberg://gold.unit_price",job_id="gold_unit_price_rebuild"} 600',
@@ -438,7 +438,7 @@ class Reconciler(unittest.TestCase):
             self.catalog[asset.lane_table] = table(snap(f"5{len(lane)}", None, 0))
             self.reads[lane] = {"read_snapshot_id": f"5{len(lane)}", "outcome": "served"}
         self.catalog["gold.building_panel"] = table(snap("201", None, 0, operation="overwrite",
-                                                         pins={"silver.building_register_titles": "11",
+                                                         pins={"silver.building_register_title": "11",
                                                                "silver.building_register_units": "21"}))
         self.reads["building"] = {"read_snapshot_id": "201", "outcome": "served"}
 
@@ -545,12 +545,12 @@ class Reconciler(unittest.TestCase):
         # 12:32Z gold.building_panel committed an empty append with the Silver pins it was rebuilt from
         # (no PNU's row changed); the lane still served the snapshot below it and read 106 hours behind.
         self.panel_caught_up()
-        self.catalog["silver.building_register_titles"] = table(snap("11", None, 0), snap("12", "11", 10))
+        self.catalog["silver.building_register_title"] = table(snap("11", None, 0), snap("12", "11", 10))
         _, metrics, _, _ = self.tick(100, panel=True)
         self.assertEqual(self.behind(metrics, "building"), 90 * 60)
         self.catalog["gold.building_panel"] = table(*self.catalog["gold.building_panel"]["snapshots"],
                                                     snap("202", "201", 60, added=0,
-                                                         pins={"silver.building_register_titles": "12",
+                                                         pins={"silver.building_register_title": "12",
                                                                "silver.building_register_units": "21"}))
         owed, metrics, _, _ = self.tick(100, panel=True)
         self.assertEqual(self.behind(metrics, "building"), 0)
@@ -1021,14 +1021,14 @@ class FollowGate(unittest.TestCase):
     def setUp(self):
         import lane_follow_gate
         self.gate = lane_follow_gate
-        units = {"silver.building_register_titles": "11", "silver.building_register_units": "21"}
+        units = {"silver.building_register_title": "11", "silver.building_register_units": "21"}
         self.catalog = {
             "gold.building_panel": table(snap("201", None, 0, operation="overwrite", pins=units),
                                          snap("202", "201", 10, operation="overwrite",
-                                              pins={**units, "silver.building_register_titles": "12"})),
+                                              pins={**units, "silver.building_register_title": "12"})),
             "gold.unit_price": table(snap("301", None, 0, operation="overwrite", pins={**units, "silver.unit_official_price": "41"}),
                                      snap("302", "301", 20, operation="overwrite",
-                                          pins={**units, "silver.building_register_titles": "12",
+                                          pins={**units, "silver.building_register_title": "12",
                                                 "silver.unit_official_price": "41"})),
         }
 

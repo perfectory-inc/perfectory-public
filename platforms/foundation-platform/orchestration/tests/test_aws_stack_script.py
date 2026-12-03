@@ -105,7 +105,8 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
 
     def test_the_platform_s_inputs_are_read_back_and_masked_before_use(self) -> None:
         release = {"dagster_image": "i@sha256:" + "a" * 64, "dagster_service_image": "i@sha256:" + "b" * 64,
-                   "maintenance_image": "i@sha256:" + "d" * 64, "runtime_image": "i@sha256:" + "c" * 64}
+                   "maintenance_image": "i@sha256:" + "d" * 64, "runtime_image": "i@sha256:" + "c" * 64,
+                   "raon_image": "i@sha256:" + "e" * 64}
         out = io.StringIO()
         with mock.patch.object(self.module, "aws", side_effect=self.answers), mock.patch.object(self.module, "images", return_value=release), \
                 mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=False), redirect_stdout(out):
@@ -129,9 +130,11 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
                 mock.patch.dict(os.environ, {"TF_VAR_vpc_cidr": "x", "TF_VAR_budget_alert_emails": "[]", "TF_VAR_slack_team_id": "x",
                                              "TF_VAR_slack_channel_id": "x"}), \
                 mock.patch.object(self.module, "images", return_value={"dagster_image": "a", "dagster_service_image": "b",
-                                                                       "maintenance_image": "m", "runtime_image": "c"}):
+                                                                       "maintenance_image": "m", "runtime_image": "c",
+                                                                       "raon_image": "x"}):
             values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["platform"], "1" * 40, None, pathlib.Path("."))
-        self.assertEqual(sorted(values), ["dagster_image", "dagster_service_image", "maintenance_image", "runtime_image"])
+        self.assertEqual(sorted(values), ["dagster_image", "dagster_service_image", "maintenance_image", "raon_image",
+                                          "runtime_image"])
 
     def test_a_stack_that_runs_release_images_needs_a_commit(self) -> None:
         with self.assertRaises(SystemExit) as raised:
@@ -157,6 +160,12 @@ class RefusalsAndTheNewestRelease(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), self.assertRaises(SystemExit) as raised:
             module.main(["apply", "ci"])
         self.assertIn("SSO", str(raised.exception))
+
+    def test_an_apply_on_windows_ends_without_the_posix_memory_peak(self) -> None:
+        # W123k: the laptop's SSO apply succeeded, then `import resource` (POSIX only) crashed it.
+        with mock.patch.dict("sys.modules", {"resource": None}), redirect_stdout(io.StringIO()) as printed:
+            load().memory_peak("ci")
+        self.assertEqual(printed.getvalue(), "")
 
     def test_an_unknown_stack_is_refused(self) -> None:
         with self.assertRaises(SystemExit) as raised:
@@ -316,12 +325,12 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
     def run_apply(self, module, stack, state):
         calls = []
 
-        def tofu(_, __, *args, stdout=None):
-            calls.append(("tofu", *args))
+        def tofu(_, __, *args, inputs, stdout=None):
+            calls.append(tuple(module.tofu_args(*args, inputs=inputs)))
             return 0
 
         def tofu_plan(_, __, ___, command):
-            calls.append(("tofu", *command))
+            calls.append(tuple(command))
             return 2, ""
 
         shown = mock.Mock(returncode=0, stdout=json.dumps({"resource_changes": [], "output_changes": {}}))
@@ -331,7 +340,7 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
                 mock.patch.object(module, "drop", side_effect=lambda *a: calls.append(("drop",))), \
                 mock.patch.object(module, "snapshot", side_effect=lambda *a: calls.append(("snapshot",))), \
                 mock.patch.object(module, "apply", side_effect=lambda *a: calls.append(("apply",)) or 0), \
-                mock.patch.object(module.subprocess, "run", return_value=shown), mock.patch.object(module, "tofu_binary", return_value="tofu"),                 redirect_stdout(io.StringIO()):
+                mock.patch.object(module.subprocess, "run", side_effect=lambda command, **_: calls.append(("run", *command)) or shown),                 mock.patch.object(module, "tofu_binary", return_value="tofu"), redirect_stdout(io.StringIO()):
             self.assertEqual(module.main(["apply", stack, "--commit", "1" * 40]), 0)
         return calls
 
@@ -340,11 +349,92 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
         retired = module.contract()["ci"]["stacks"]["lakekeeper-dev"]["retired"]
         calls = self.run_apply(module, "lakekeeper-dev", [*retired["keep"], "aws_ecs_cluster.lakekeeper"])
         steps = [call[0] if call[0] != "tofu" else call[1] for call in calls]
-        self.assertEqual(steps, ["init", "drop", "state", "plan", "apply"])
-        self.assertEqual(calls[2][2:4], ("rm", "-no-color"))
-        self.assertTrue(calls[2][4].startswith("-var-file="), calls[2])
-        self.assertEqual(calls[2][5:], tuple(retired["keep"]))
+        self.assertEqual(steps, ["init", "drop", "state", "plan", "run", "apply"])
+        self.assertEqual(calls[2][2], "rm")
+        self.assertTrue(calls[2][3].startswith("-var-file="), calls[2])
+        self.assertEqual(calls[2][4:], ("-no-color", *retired["keep"]))
         self.assertIn("-destroy", calls[3])
+
+    def test_every_tofu_command_is_built_with_the_stack_s_variables(self) -> None:
+        # One class, three incidents: `state list` (2026-12-02 05:00Z, a Lakekeeper backend key), `show` (#1948) and
+        # `apply` (#1956) of an encrypted edge stack each ran once without the variables and failed. Every OpenTofu
+        # command line comes from tofu_args, and each call names its variables (None only for the no-backend
+        # validation); a command added later is listed here and must be one of these.
+        import ast
+
+        tree = ast.parse(SCRIPT.read_text(encoding="utf-8"))
+        wrapper = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "tofu")
+        built = {}
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+                continue
+            if wrapper.lineno <= node.lineno <= wrapper.end_lineno:
+                continue  # tofu() hands its own caller's command and variables to tofu_args
+            position = {"tofu": 2, "tofu_args": 0}.get(node.func.id)
+            if position is None:
+                continue
+            command = node.args[position]
+            self.assertIsInstance(command, ast.Constant, ast.unparse(node))
+            inputs = next((keyword.value for keyword in node.keywords if keyword.arg == "inputs"), None)
+            self.assertIsNotNone(inputs, f"line {node.lineno}: {ast.unparse(node)} names no variables")
+            built.setdefault(command.value, set()).add(ast.unparse(inputs))
+        self.assertEqual(built, {"init": {"inputs", "None"}, "state rm": {"inputs"}, "plan": {"inputs"},
+                                 "force-unlock": {"inputs"}, "show": {"inputs"}, "apply": {"inputs"},
+                                 "state list": {"inputs"}, "output": {"inputs"}, "validate": {"None"}})
+        binary = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Call)
+                  and isinstance(node.func, ast.Name) and node.func.id == "tofu_binary"]
+        args_def = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "tofu_args")
+        self.assertTrue(all(args_def.lineno <= line <= args_def.end_lineno for line in binary),
+                        f"tofu_binary() outside tofu_args at lines {binary}")
+        module = load()
+        with mock.patch.object(module, "tofu_binary", return_value="tofu"):
+            for command in ("show", "apply", "state list", "output", "force-unlock", "plan", "init"):
+                self.assertIn("-var-file=v.json", module.tofu_args(command, "x", inputs=pathlib.Path("v.json")))
+                with self.assertRaises(ValueError):
+                    module.tofu_args(command, "x", inputs=None)
+            self.assertEqual(module.tofu_args("init", "-backend=false", inputs=None), ["tofu", "init", "-backend=false"])
+
+    def test_the_host_edge_script_gives_every_command_the_same_variables(self) -> None:
+        # The host's edge settings (retiring, root ADR-0637) pass the variables as TF_VAR_* names of one environment
+        # that its single tofu() gives every command, so no command there can run without them.
+        import ast
+
+        edge = ROOT / "platforms" / "foundation-platform" / "scripts" / "deploy" / "edge_settings.py"
+        tree = ast.parse(edge.read_text(encoding="utf-8"))
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                 and node.func.id == "tofu"]
+        self.assertTrue(calls)
+        self.assertEqual({ast.unparse(node.args[2]) for node in calls}, {"env"})
+        self.assertNotIn("-var-file", edge.read_text(encoding="utf-8"))
+
+    def test_the_plan_is_applied_with_the_variables(self) -> None:
+        # W123l 2026-12-03 11:58Z: after #1948 the edge stacks planned and showed, then `tofu apply <plan>` failed on
+        # var.state_kms_key_id: OpenTofu evaluates the encryption block at apply too, so the variables go with it.
+        module = load()
+        started = []
+
+        class Process:
+            stdout = iter(["Apply complete!"])
+
+            def wait(self):
+                return 0
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(module, "tofu_binary", return_value="tofu"),                 mock.patch.object(module.subprocess, "Popen", side_effect=lambda command, **_: started.append(command) or Process()),                 mock.patch.object(module, "memory_peak"), redirect_stdout(io.StringIO()):
+            inputs = pathlib.Path(work) / "inputs.tfvars.json"
+            self.assertEqual(module.apply(pathlib.Path(work), {}, pathlib.Path(work) / "plan", pathlib.Path(work), "cdn",
+                                          inputs), 0)
+        self.assertEqual(len(started), 1)
+        self.assertIn(f"-var-file={inputs}", started[0])
+        self.assertLess(started[0].index(f"-var-file={inputs}"), started[0].index(str(pathlib.Path(work) / "plan")),
+                        "options before the plan file")
+
+    def test_the_plan_is_shown_with_the_variables(self) -> None:
+        # W123k 2026-12-03 09:00Z: an edge stack's plan is encrypted with a KMS key its variables name; `tofu show`
+        # without them failed on both edge stacks in the first real cloudflare-apply.
+        calls = self.run_apply(load(), "platform", [])
+        shown = [call for call in calls if call[:3] == ("run", "tofu", "show")]
+        self.assertEqual(len(shown), 1, calls)
+        self.assertTrue(any(word.startswith("-var-file=") for word in shown[0]), shown)
 
     def test_every_command_that_reads_a_lakekeeper_state_takes_the_variables(self) -> None:
         # 2026-12-02 05:00Z: `tofu state list` without them could not find the dev rig's state (its backend key is
@@ -365,7 +455,7 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
         with mock.patch.object(module.subprocess, "run", side_effect=[outputs, mock.Mock(returncode=0)]) as run, \
                 mock.patch.object(module, "tofu_binary", return_value="tofu"), mock.patch.object(module, "aws", return_value="sg-1"):
             module.drop(module.contract(), stack, pathlib.Path("."), {}, stack["retired"]["drop_task"], inputs)
-        self.assertEqual(run.call_args_list[0].args[0], ["tofu", "output", "-raw", f"-var-file={inputs}", "subnets"])
+        self.assertEqual(run.call_args_list[0].args[0], ["tofu", "output", f"-var-file={inputs}", "-raw", "subnets"])
 
     def test_a_retired_stack_whose_state_is_empty_does_nothing(self) -> None:
         module = load()
@@ -501,12 +591,12 @@ class TheEdgeStacks(unittest.TestCase):
     def run_edge(self, arguments: list[str], plans: list[tuple[int, str]], running: str = "77\n") -> tuple[list, str, int]:
         calls = []
 
-        def tofu(_, __, *args, stdout=None):
-            calls.append(("tofu", *args))
+        def tofu(_, __, *args, inputs, stdout=None):
+            calls.append(tuple(self.module.tofu_args(*args, inputs=inputs)))
             return 0
 
         def tofu_plan(_, __, ___, command):
-            calls.append(("tofu", *command))
+            calls.append(tuple(command))
             return plans.pop(0)
 
         shown = mock.Mock(returncode=0, stdout=json.dumps({"resource_changes": [], "output_changes": {}}))
@@ -536,7 +626,8 @@ class TheEdgeStacks(unittest.TestCase):
                                            [(1, EDGE_LOCK.format(who="runner@fv-az123-456")), (2, "")])
         self.assertEqual(status, 0)
         self.assertEqual([call[1] if call[0] == "tofu" else call[0] for call in calls], ["init", "plan", "force-unlock", "plan", "apply"])
-        self.assertEqual(calls[2][2:], ("-force", "1021d4b4-e9d3-8ad0-e1c2-e2eb3576801a"))
+        self.assertTrue(calls[2][2].startswith("-var-file="), calls[2])
+        self.assertEqual(calls[2][3:], ("-force", "1021d4b4-e9d3-8ad0-e1c2-e2eb3576801a"))
         self.assertIn("released the state lock 1021d4b4-e9d3-8ad0-e1c2-e2eb3576801a", out)
 
     def test_a_lock_stays_while_another_run_of_the_workflow_is_in_progress(self) -> None:
@@ -582,7 +673,10 @@ class TheEdgeStacks(unittest.TestCase):
                              "PERFECTORY_CI_TOFU_STATE_TOKEN_ID": "PERFECTORY_CI_TOFU_STATE_TOKEN_ID",
                              "PERFECTORY_CI_TOFU_STATE_TOKEN": "PERFECTORY_CI_TOFU_STATE_TOKEN"}.items():
             self.assertIn(name, self.module.EDGE_SECRETS)
-            self.assertEqual(workflow.count(f"{name}: ${{{{ secrets.{secret} }}}}"), len(self.contract["ci"]["cloudflare"]["stacks"]))
+            # The workers job (root ADR-0637 P4c) reads the account id too, with its own token.
+            self.assertEqual(workflow.count(f"{name}: ${{{{ secrets.{secret} }}}}"),
+                             len(self.contract["ci"]["cloudflare"]["stacks"]) + (name == "CLOUDFLARE_ACCOUNT_ID"))
+        self.assertEqual(workflow.count("CLOUDFLARE_API_TOKEN: ${{ secrets.PERFECTORY_CI_WORKERS_DEPLOY_TOKEN }}"), 1)
         scope = json.loads((ROOT / "tools" / "ci" / "change-scope.json").read_text(encoding="utf-8"))
         self.assertIn(".github/workflows/cloudflare-apply.yml", scope["workflows"]["foundation-release-build.yml"]["paths"])
 

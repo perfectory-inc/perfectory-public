@@ -4,7 +4,7 @@
 A job that appends and then verifies has a gap between the two: the rows are committed but
 nothing durable says so yet. A run that dies in that gap leaves a loader believing the batch
 never landed, and the retry appends it again. On 2026-08-27 that gap ran three times and put
-1,865,891 parcels into `silver.parcel_boundaries` three times over.
+1,865,891 parcels into `silver.parcel_boundary` three times over.
 
 The fix is not a better retry — it is to stop keeping the record of an append anywhere but in
 the append. Iceberg writes a snapshot summary in the same commit as the data files, so a

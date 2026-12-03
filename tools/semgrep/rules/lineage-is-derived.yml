@@ -3,7 +3,7 @@
 # Prevents: on 2026-08-31 the same archive was recorded under two names — one caller passed the
 # bucket key, an earlier one passed only the file name — and the re-run guard, which compares those
 # names as text, read them as two archives and appended 1,164,467 rows that were already in
-# `silver.parcel_boundaries`. Removing the input is the fix; this keeps it removed, because the next
+# `silver.parcel_boundary`. Removing the input is the fix; this keeps it removed, because the next
 # caller to add it back would look entirely reasonable. Bare names are also wrong the other way: one
 # file name was found under twelve datasets, so it could mark eleven unloaded datasets as loaded.
 #

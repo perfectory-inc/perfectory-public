@@ -514,9 +514,9 @@ class WhatTheJobListMayNotSay(unittest.TestCase):
                            max(weights["map_edit_fold_admin"], weights["map_edit_fold_complex"]))
         # Lineage names no tier: its place is just above the Gold rebuilds that read what it writes
         # (root ADR-0558). It writes the code change table the placing Silvers read and reads those Silvers
-        # (their edges since W109g, root ADR-0624 A1), so it shares rt_molit's group until the legal-dong
-        # pairing leaves it for its own lane (coordinator 2026-11-28).
-        self.assertEqual(weights["lineage_stewardship"], weights["rt_molit_real_transaction_silver"])
+        # (their edges since W109g, root ADR-0624 A1). Since the root switch it is the pairing alone (the derive and
+        # the queue are lineage_derive's, root ADR-0635), upstream of rt_molit's placing: one above it.
+        self.assertGreater(weights["lineage_stewardship"], weights["rt_molit_real_transaction_silver"])
         self.assertGreater(weights["lineage_stewardship"], weights["gold_panel_rebuild"])
 
     def test_invalid_retries_weight_or_turn_taking(self):
@@ -637,15 +637,15 @@ class JobsStartedByTheirInputs(unittest.TestCase):
 
     def test_the_chain_from_source_to_serving(self):
         specs = {spec.job_id: spec for spec in job_specs.load_specs()}
+        jobs, graph = real_inputs()
+        written_on_aws = job_specs.written_on_aws(jobs, graph)
         for lane in ALL_LANES:
             self.assertEqual(specs[lane].started_by, "inputs")
-            # The sweep lands their Bronze; the code tables' writers place their PNUs (W109g edges: the
-            # 시군구 crosswalk and the 시도 list, root ADR-0624 A1). The HUB titles collector lands one HUB
-            # source beside the sweep (W109g G1(a)) on the same edge to the HUB source group, so it starts
-            # them too; a lane with no new input of its own skips.
-            self.assertEqual(specs[lane].producers[0], "source_sweep")
-            self.assertLessEqual(set(specs[lane].producers[1:]),
-                                 {"lineage_stewardship", "legal_dong_code_changes", "building_register_titles_collect"})
+            # The AWS sweep lanes land their Bronze (W123k: the host sweep is gone); the code tables' writers
+            # place their PNUs (W109g edges: the 시군구 crosswalk and the 시도 list, root ADR-0624 A1), on AWS
+            # too. The one host producer left is the stewardship cycle; a lane with no new input of its own skips.
+            self.assertEqual(specs[lane].producers, ("lineage_stewardship",), lane)
+            self.assertTrue(written_on_aws & set(job_specs.datasets(jobs, graph)[lane][0]), lane)
         self.assertIn("building_register_floor", specs["gold_panel_rebuild"].producers)
         self.assertLessEqual({"silver_refresh_building_register_titles", "silver_refresh_building_register_units",
                               "silver_refresh_building_register_unit_areas"},
@@ -685,7 +685,7 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         self.assertNotIn(unit_price, gold.starting_inputs)
         self.assertNotIn("gold_panel_rebuild", gold.producers)
         # What the outside world or staff drive stays on the clock.
-        for root in ["source_sweep", "outbox_publish", "map_edit_fold_admin", "map_edit_fold_complex",
+        for root in ["outbox_publish", "map_edit_fold_admin", "map_edit_fold_complex",
                      "lineage_stewardship", "building_register_floor", "data_quality"]:
             self.assertEqual(specs[root].started_by, "schedule", root)
 
@@ -732,7 +732,21 @@ class JobsStartedByTheirInputs(unittest.TestCase):
             for name in ("gold_panel_rebuild", "gold_kind_rebuild", "gold_public_auction_rebuild"):
                 switch_off(job(jobs, name), disabled_reason="planted")
         self.refused(bake_without_gold, "by_pnu_serving_bake: enabled and started by its inputs, but every job "
-                                        "that writes them (gold_panel_rebuild, gold_kind_rebuild) is switched off")
+                                        "that writes them (gold_panel_rebuild, gold_kind_rebuild) is switched off and "
+                                        "no AWS-only job writes one")
+
+    def test_an_enabled_job_whose_host_feeders_are_off_is_fed_by_the_aws_only_jobs(self):
+        # The HUB units load: its host feeder (lineage_stewardship) is off since its AWS move (root ADR-0635),
+        # and the host sweep is gone (W123k); AWS-only jobs write its inputs (the HUB sweep, the 법정동 code load). Without them
+        # only its fallback schedule would start it.
+        def without_aws_writers(jobs):
+            graph = real_inputs()[1]
+            inputs = set(job_specs.datasets(jobs, graph)["silver_refresh_building_register_units"][0])
+            jobs["aws_jobs"] = [entry for entry in jobs["aws_jobs"]
+                                if not job_specs.written_on_aws({"aws_jobs": [entry]}, graph) & inputs]
+        self.refused(without_aws_writers, "silver_refresh_building_register_units: enabled and started by its inputs, "
+                                          "but every job that writes them (lineage_stewardship) is "
+                                          "switched off and no AWS-only job writes one")
 
     def test_a_job_is_never_started_by_what_it_writes(self):
         # The Gold rebuild writes the unit prices it then reads (root ADR-0182); the fold reads the
@@ -802,7 +816,7 @@ class ThePoolsByResource(unittest.TestCase):
         self.assertEqual(job(jobs, "gold_parcel_boundary_served_versions_build")["started_by"], "inputs")
         for lane in ALL_LANES[:3]:
             job(jobs, lane)["started_by"] = "inputs"
-        job(jobs, "source_sweep")["schedule"] = "40 * * * *"
+        job(jobs, "lineage_stewardship")["schedule"] = "40 * * * *"
         self.assertTrue(job_specs.load_specs(jobs, graph))
 
 
@@ -1043,7 +1057,8 @@ class EveryDatasetSaysHowItIsMade(unittest.TestCase):
 
     def test_removing_a_job_edge_exposes_its_dataset(self):
         def drop(jobs):
-            job(jobs, "lineage_stewardship")["pipeline_graph_edges"].clear()
+            # The derive's edges are the AWS-only job lineage_derive's since the root switch (root ADR-0635).
+            next(entry for entry in jobs["aws_jobs"] if entry["id"] == "lineage_derive")["pipeline_graph_edges"].clear()
         self.assertTrue(any("silver-parcel-lineage" in problem for problem in self.problems(mutate_jobs=drop)))
 
     def test_a_declaration_a_job_made_stale_is_refused(self):

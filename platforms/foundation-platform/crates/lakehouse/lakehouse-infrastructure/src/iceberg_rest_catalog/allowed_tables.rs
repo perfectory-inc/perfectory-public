@@ -5,35 +5,60 @@
 //! parcels and the building titles; the HUB exports the 시군구 crosswalk), so a Lakekeeper switch that the generator
 //! judged safe could leave a running reader of the old catalog's frozen copy. With the list a read the graph does not
 //! declare fails its first run instead; on the Lakekeeper catalog the lane's grants, generated from the same edges,
-//! refuse it as well. Unset, nothing is enforced (an operator's tool, a test); set, even to nothing, it is the whole
-//! list.
+//! refuse it as well. Unset, nothing is enforced (an operator's tool, a test); set, it is the whole list, and a job
+//! whose edges name no table has the list [`NO_TABLES`] (a blank value is refused like any setting's, W126f).
 
 use std::collections::BTreeSet;
 
+use foundation_shared_kernel::settings::{self, non_blank};
 use lakehouse_domain::LakehouseError;
 
 /// The variable the list arrives in.
 pub const ALLOWED_TABLES_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_TABLES";
+
+/// The list that names no table. A table is always `<namespace>.<name>`, so the word is never one.
+pub const NO_TABLES: &str = "none";
+
+/// The run's list of tables as a setting (`foundation_shared_kernel::settings`).
+#[derive(clap::Args, Clone, Debug, Default, Eq, PartialEq)]
+pub struct AllowedTablesSetting {
+    /// The tables, comma separated, or `none`.
+    #[arg(long = "lakehouse-tables", env = ALLOWED_TABLES_ENV, value_parser = non_blank)]
+    pub tables: Option<String>,
+}
+
+impl AllowedTablesSetting {
+    /// The list this setting holds.
+    #[must_use]
+    pub fn allowed(&self) -> AllowedTables {
+        AllowedTables::parse(self.tables.as_deref())
+    }
+}
 
 /// The run's list of tables, or none.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct AllowedTables(Option<BTreeSet<String>>);
 
 impl AllowedTables {
-    /// The list the process environment holds.
-    #[must_use]
-    pub fn from_env() -> Self {
-        Self::parse(std::env::var(ALLOWED_TABLES_ENV).ok().as_deref())
+    /// The list the process environment holds ([`AllowedTablesSetting`]).
+    ///
+    /// # Errors
+    /// `LakehouseError::InvalidContract` when the variable is set and blank.
+    pub fn from_env() -> Result<Self, LakehouseError> {
+        settings::from_env::<AllowedTablesSetting>()
+            .map(|setting| setting.allowed())
+            .map_err(|error| LakehouseError::InvalidContract(settings::refusal(&error)))
     }
 
-    /// A list from its variable's value: `None` is no list; any value, an empty one too, is the whole list.
+    /// A list from its variable's value: `None` is no list; any value is the whole list, [`NO_TABLES`] (or nothing)
+    /// one that names no table.
     #[must_use]
     pub fn parse(value: Option<&str>) -> Self {
         Self(value.map(|value| {
             value
                 .split(',')
                 .map(str::trim)
-                .filter(|table| !table.is_empty())
+                .filter(|table| !table.is_empty() && *table != NO_TABLES)
                 .map(str::to_owned)
                 .collect()
         }))
@@ -64,11 +89,14 @@ mod tests {
         let list = AllowedTables::parse(Some("silver.a, reference.b"));
         assert!(list.check("silver.a").is_ok());
         assert!(list.check("reference.b").is_ok());
-        assert!(list.check("silver.parcel_boundaries").is_err());
+        assert!(list.check("silver.parcel_boundary").is_err());
     }
 
     #[test]
-    fn an_empty_list_is_a_list() {
+    fn a_list_of_no_table_is_a_list() {
+        assert!(AllowedTables::parse(Some("none"))
+            .check("silver.a")
+            .is_err());
         assert!(AllowedTables::parse(Some("")).check("silver.a").is_err());
     }
 }

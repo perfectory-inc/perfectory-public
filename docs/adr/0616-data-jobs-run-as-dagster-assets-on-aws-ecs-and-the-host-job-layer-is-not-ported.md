@@ -707,3 +707,5 @@ V-World 는 새 판에 같은 번호를 다시 쓴다(루트 ADR-0148). 계획�
 **D3.** 이 원천을 읽는 호스트 적재 중 변화 기대를 가진 32개(HUB 22, V-World 10; 파이프라인 그래프로 셈)는 A4 까지 새 파일을 못 본다. 그 `changes_within_hours`
 를 이 PR 이 끄고(`null`, 이유에 옛 값), `done`(매일 돌고 `unchanged`)은 남는다. 입력으로만 시작하는데 그 입력을 쓰는 작업이
 모두 꺼지는 둘(`silver_industrial_complexes`, `complex_boundary_release`)은 §7 대로 작업째 끈다(작업 목록이 그런 작업을 거부한다).
+
+**W123k.** 두 레인이 호스트에 산 뒤(HUB 168 파일·V-World 첫 계획, 2026-12-03) 호스트의 매일 훑기를 지웠다: 작업 `source_sweep`(정의의 `jobs`), 유닛·드롭인, `daily-source-sweep.sh`·`vworld-sweep-lane.sh`·`vworld-login.sh`·`source_sweep_metrics.py`, 그 RAON 레인 `raon-large-files.sh` 와 운영자 스크립트의 `raon` 갈래, 상태 디렉터리 둘, 런타임 비밀 소비자 둘, Prometheus 묶음 `foundation-source-sweep`(지표의 생산자가 없다)과 그 시험. 그래프의 변 둘은 `aws_jobs` 가 지니고, `via` 는 레인의 명령이다. 비밀 묶음 `source-sweep`(`source-sweep.env`)은 다른 유닛이 읽으므로 남는다.

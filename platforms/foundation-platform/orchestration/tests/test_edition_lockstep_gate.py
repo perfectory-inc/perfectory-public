@@ -29,7 +29,7 @@ OLD, NEW = "vworldkr__parcel-209906", "vworldkr__parcel-209910"
 
 
 def gold(edition: str | None, at: str = "2099-10-21T00:00:00Z") -> dict:
-    summary = {gold_rebuild.SOURCE_SNAPSHOTS_PROPERTY: json.dumps({"silver.parcel_boundaries": "11"})}
+    summary = {gold_rebuild.SOURCE_SNAPSHOTS_PROPERTY: json.dumps({"silver.parcel_boundary": "11"})}
     if edition is not None:
         summary[gold_rebuild.SERVED_EDITION_PROPERTY] = edition
     return {"head": "1", "snapshots": [{"snapshot_id": "1", "parent_id": None, "committed_at": at,

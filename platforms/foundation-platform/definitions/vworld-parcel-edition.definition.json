@@ -15,6 +15,18 @@
         "changes_within_hours": 1104,
         "basis": "the VWorld parcel edition is released monthly (expected_cadence monthly, 1080 h) plus one daily turn."
       }
+    },
+    {
+      "id": "parcel_boundaries_silver",
+      "dagster_group": "silver",
+      "description": "Silver load of the 연속지적도 parcel boundaries (root ADR-0635 §3, P5 #1864): the publisher's run-parcel-boundaries-silver reads the editions the collector accepted (control/parcel-editions/accepted/ laid over the source contract), converts each owed (edition, sido) ZIP with range requests and commits each sido once. The collector (vworld_parcel_edition) only collects and accepts; this was the runbook's hand step.",
+      "pipeline_graph_edges": [
+        "source-vworld-dataset-to-silver-parcel-boundaries"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its collector wrote a notice object; that it is not behind its inputs is the asset reconciler's lag (root ADR-0333)."
+      }
     }
   ],
   "assets": [
@@ -40,13 +52,14 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ],
-      "table_name": "silver.parcel_boundaries",
+      "table_name": "silver.parcel_boundary",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "silver.parcel_boundaries"
+          "value": "silver.parcel_boundary"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [

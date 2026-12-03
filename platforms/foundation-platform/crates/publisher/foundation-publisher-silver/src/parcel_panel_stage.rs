@@ -19,7 +19,7 @@
 //! - `land_rights_json`, `land_right_total`: one entry per (권리 일련번호, 동, 층, 호, 실) with a blank
 //!   designation as `''`, the smallest by its other fields, the first [`LAND_RIGHT_PAGE_BOUND`] in that
 //!   key's order and the count of all.
-//! - `legal_dong_json`: the name and lowest name the newest `reference.legal_dong_code_snapshot`
+//! - `legal_dong_json`: the name and lowest name the newest `silver.legal_dong_code`
 //!   gives the PNU's 법정동 code as existing (`존재`); none when it does not.
 //!
 //! The lineage is not read: the rebuild contract holds `silver.parcel_lineage` under
@@ -63,7 +63,7 @@ pub const TRANSFER_SOURCE: &str = "silver.land_transfer_history";
 /// 토지 대지권 등록.
 pub const LAND_RIGHT_SOURCE: &str = "silver.land_right_registration";
 /// The 법정동 code list whose newest snapshot names a PNU's 동·리.
-pub const LEGAL_DONG_SOURCE: &str = "reference.legal_dong_code_snapshot";
+pub const LEGAL_DONG_SOURCE: &str = "silver.legal_dong_code";
 
 /// The resolved endpoints of a zone code's parent walk (`parcel_zoning_catalog_projection_load.rs`
 /// `anchor_for`).

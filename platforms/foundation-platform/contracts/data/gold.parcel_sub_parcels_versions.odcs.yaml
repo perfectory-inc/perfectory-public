@@ -82,6 +82,6 @@ customProperties:
       - "pnu"
   - property: "upstreamDatasets"
     value:
-      - "reference.legal_dong_code_change"
       - "silver.building_register_sub_parcel"
-      - "silver.parcel_boundaries"
+      - "silver.legal_dong_code_change"
+      - "silver.parcel_boundary"

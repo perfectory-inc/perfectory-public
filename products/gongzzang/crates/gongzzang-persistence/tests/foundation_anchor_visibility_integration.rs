@@ -67,7 +67,7 @@ async fn private_listing_anchor_import_never_creates_public_marker_artifacts() {
         &pool,
         &FoundationPlatformAnchorImport {
             anchor_snapshot_id: "anchor-snapshot-private".to_owned(),
-            source_geometry_version: "silver.parcel_boundaries@private".to_owned(),
+            source_geometry_version: "silver.parcel_boundary@private".to_owned(),
             foundation_platform_updated_at: Utc::now(),
             rows: vec![AnchorArtifactRow {
                 pnu: pnu.to_owned(),

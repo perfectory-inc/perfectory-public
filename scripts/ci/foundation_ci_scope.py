@@ -22,7 +22,6 @@ import declared_definitions  # noqa: E402
 
 GATES = (
     "boundary-slice",
-    "kafka-integration",
     "compose-smoke",
     "spark-runtime",
     "static-release-toolchain-windows",
@@ -42,7 +41,12 @@ GATES = (
 # one of the jobs moved here was the first to catch (Spark 2, Postgres 1; the release dry run,
 # moved earlier, 1; the suites caught 8 and stay). Those now fail in the merge group instead and
 # drop the entry.
-MERGE_QUEUE_ONLY = frozenset(GATES)
+# Root ADR-0580 revision 2026-12-03 (W126e): a pull request runs the Spark runtime tests when it changes a path of
+# their own rule, and only the files that change reaches (foundation_spark_shards.py). A run-all path alone (a lock,
+# this workflow) still leaves them to the merge group. 2026-12-03: S #1854 first failed a Spark test in the merge
+# group and lost an hour and a queue cycle.
+PULL_REQUEST_GATES = frozenset({"spark-runtime"})
+MERGE_QUEUE_ONLY = frozenset(GATES) - PULL_REQUEST_GATES
 # Jobs that are not path-selected gates and a pull request leaves to the merge queue all the same.
 PULL_REQUEST_LEAVES = ("postgres-integration",)
 
@@ -82,23 +86,6 @@ RULES = {
             "platforms/foundation-platform/services/foundation-api/",
             "platforms/foundation-platform/services/foundation-outbox-publisher/",
             "scripts/tiles/",
-        ],
-    },
-    "kafka-integration": {
-        "exact": [
-            "platforms/foundation-platform/docker/kafka-live.compose.yml",
-            "tools/xtask/src/live.rs",
-        ],
-        "prefixes": [
-            "platforms/foundation-platform/crates/catalog/",
-            "platforms/foundation-platform/crates/foundation-contracts/",
-            "platforms/foundation-platform/crates/foundation-outbox/",
-            "platforms/foundation-platform/crates/foundation-shared-kernel/",
-            "platforms/foundation-platform/crates/lakehouse/",
-            "platforms/foundation-platform/migrations/",
-            "platforms/foundation-platform/schemas/",
-            "platforms/foundation-platform/services/foundation-api/",
-            "tools/xtask/",
         ],
     },
     "compose-smoke": {
@@ -273,12 +260,6 @@ REQUIRED_WITNESSES = {
         "tile domain": "platforms/foundation-platform/crates/catalog/catalog-domain/src/vector_tile.rs",
         "R2 key layout": "platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/r2_layout.rs",
     },
-    "kafka-integration": {
-        "live harness": "tools/xtask/src/live.rs",
-        "broker compose": "platforms/foundation-platform/docker/kafka-live.compose.yml",
-        "Kafka adapter": "platforms/foundation-platform/crates/foundation-outbox/src/kafka_broadcaster.rs",
-        "wire schema": "platforms/foundation-platform/schemas/foundation-platform.catalog.collection-raw-written.v1.avsc",
-    },
     "compose-smoke": {
         "compose definition": "platforms/foundation-platform/docker-compose.yml",
         "build context": "platforms/foundation-platform/.dockerignore",
@@ -386,6 +367,11 @@ def git_changed_paths(repository: Path, base: str, head: str) -> set[str]:
     )
 
 
+def comparable(event_name: str, base: str, head: str) -> bool:
+    """Whether the event has a base and head whose changed paths can narrow the gates."""
+    return event_name != "workflow_dispatch" and bool(base) and bool(head) and set(base) != {"0"}
+
+
 def path_selected_gates(
     *,
     event_name: str,
@@ -396,15 +382,23 @@ def path_selected_gates(
 ) -> set[str]:
     """The gates the changed paths call for, before any is left to the merge queue."""
     validate_rules()
-    if event_name == "workflow_dispatch" or not base or not head or set(base) == {"0"}:
+    if not comparable(event_name, base, head):
         return set(GATES)
     changed = set(paths) if paths is not None else git_changed_paths(repository or Path.cwd(), base, head)
     return classify_paths(changed)
 
 
-def deferred_gates(event_name: str, path_selected: set[str]) -> set[str]:
-    """The path-selected gates a pull request leaves to the merge queue (root ADR-0199)."""
-    return path_selected & MERGE_QUEUE_ONLY if event_name == "pull_request" else set()
+def deferred_gates(event_name: str, path_selected: set[str], paths: Iterable[str] | None) -> set[str]:
+    """The path-selected gates a pull request leaves to the merge queue (root ADR-0199): all but those of
+    PULL_REQUEST_GATES a path of their own rule selects. Unknown paths: all."""
+    if event_name != "pull_request":
+        return set()
+    own = {
+        gate
+        for gate in PULL_REQUEST_GATES
+        if any(_matches_rule(normalize_path(path), RULES[gate]) for path in paths or ())
+    }
+    return path_selected - own
 
 
 def selected_gates(
@@ -415,10 +409,10 @@ def selected_gates(
     repository: Path | None = None,
     paths: Iterable[str] | None = None,
 ) -> set[str]:
-    by_path = path_selected_gates(
-        event_name=event_name, base=base, head=head, repository=repository, paths=paths
-    )
-    return by_path - deferred_gates(event_name, by_path)
+    if paths is None and comparable(event_name, base, head):
+        paths = git_changed_paths(repository or Path.cwd(), base, head)
+    by_path = path_selected_gates(event_name=event_name, base=base, head=head, paths=paths)
+    return by_path - deferred_gates(event_name, by_path, paths)
 
 
 def deferral_warning(gate: str) -> str:
@@ -515,9 +509,11 @@ def _selector(command: str) -> str:
 def skipped_jobs_main(args: argparse.Namespace) -> int:
     skipped: list[str] = []
     if args.affected == "true":
-        comparable = args.event_name != "workflow_dispatch" and args.base and args.head and set(args.base) != {"0"}
         try:
-            paths = git_changed_paths(args.repository, args.base, args.head) if comparable else None
+            paths = (
+                git_changed_paths(args.repository, args.base, args.head)
+                if comparable(args.event_name, args.base, args.head) else None
+            )
             selected = selected_gates(event_name=args.event_name, base=args.base, head=args.head, paths=paths)
             by_path = path_selected_gates(event_name=args.event_name, base=args.base, head=args.head, paths=paths)
         except (OSError, subprocess.CalledProcessError) as error:
@@ -525,7 +521,7 @@ def skipped_jobs_main(args: argparse.Namespace) -> int:
             # still leaves them to the merge queue, as it leaves Postgres integration.
             print(f"foundation-ci-scope: git comparison unavailable, every gate is selected: {error}", file=sys.stderr)
             paths, by_path = None, set(GATES)
-            selected = by_path - deferred_gates(args.event_name, by_path)
+            selected = by_path - deferred_gates(args.event_name, by_path, paths)
         crates_answer, suites_answer = _selector("crates"), _selector("suites")
         skipped = skipped_jobs(
             selected=selected, paths=paths, crates_answer=crates_answer, suites_answer=suites_answer,
@@ -534,7 +530,7 @@ def skipped_jobs_main(args: argparse.Namespace) -> int:
         if args.event_name == "pull_request":
             # The gate jobs no longer start on a pull request, so their own warning (`--gate`) is
             # never printed there: the scope job says what the merge group will run.
-            left = sorted(deferred_gates(args.event_name, by_path))
+            left = sorted(deferred_gates(args.event_name, by_path, paths))
             left += left_to_the_queue(paths=paths, crates_answer=crates_answer, suites_answer=suites_answer)
             for job in left:
                 print(deferral_warning(job))
@@ -571,13 +567,12 @@ def main(argv: list[str] | None = None) -> int:
     fallback_reason = None
     deferred: set[str] = set()
     try:
-        by_path = path_selected_gates(
-            event_name=args.event_name,
-            base=args.base,
-            head=args.head,
-            repository=args.repository,
+        paths = (
+            git_changed_paths(args.repository, args.base, args.head)
+            if comparable(args.event_name, args.base, args.head) else None
         )
-        deferred = deferred_gates(args.event_name, by_path)
+        by_path = path_selected_gates(event_name=args.event_name, base=args.base, head=args.head, paths=paths)
+        deferred = deferred_gates(args.event_name, by_path, paths)
         selected = by_path - deferred
     except (OSError, subprocess.CalledProcessError) as error:
         # A cost optimization must never turn an uncomparable change into a

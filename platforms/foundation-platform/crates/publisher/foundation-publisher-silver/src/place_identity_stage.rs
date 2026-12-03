@@ -26,27 +26,27 @@ const OFFERS_SQL: &str = include_str!("place_identity_stage/offers.sql");
 const PLACE_SQL: &str = include_str!("place_identity_stage/place.sql");
 
 /// The legal-dong code change record.
-pub const CODE_CHANGE_TABLE: &str = "reference.legal_dong_code_change";
+pub const CODE_CHANGE_TABLE: &str = "silver.legal_dong_code_change";
 /// The 법정동 code list, one snapshot per release.
-pub const DONG_NAME_TABLE: &str = "reference.legal_dong_code_snapshot";
+pub const DONG_NAME_TABLE: &str = "silver.legal_dong_code";
 /// The parcels, every edition.
-pub const PARCEL_TABLE: &str = "silver.parcel_boundaries";
+pub const PARCEL_TABLE: &str = "silver.parcel_boundary";
 /// The building register's titles (road addresses).
-pub const TITLE_TABLE: &str = "silver.building_register_titles";
+pub const TITLE_TABLE: &str = "silver.building_register_title";
 
 /// The snapshots a run reads its place-identity inputs at (each its head when the run starts), and
 /// the parcel edition the map serves.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PlacePins {
-    /// `reference.legal_dong_code_change`.
+    /// `silver.legal_dong_code_change`.
     pub code_changes: i64,
-    /// `reference.legal_dong_code_snapshot`.
+    /// `silver.legal_dong_code`.
     pub dong_names: i64,
-    /// `silver.parcel_boundaries`.
+    /// `silver.parcel_boundary`.
     pub parcels: i64,
-    /// `silver.building_register_titles`.
+    /// `silver.building_register_title`.
     pub titles: i64,
-    /// `silver.parcel_boundaries.source_snapshot_id` of the served edition (root ADR-0291 §5).
+    /// `silver.parcel_boundary.source_snapshot_id` of the served edition (root ADR-0291 §5).
     pub served_snapshot_id: String,
 }
 

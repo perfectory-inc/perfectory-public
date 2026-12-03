@@ -1,4 +1,4 @@
-//! One snapshot of the official 법정동 code list for `reference.legal_dong_code_snapshot`, on
+//! One snapshot of the official 법정동 code list for `silver.legal_dong_code`, on
 //! `DuckDB` (root ADR-0143 §2, ADR-0559).
 //!
 //! It was the Spark job `legal_dong_code_snapshot_to_reference.py` and the full-table reader of
@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// The table this load appends to.
-pub const TABLE: &str = "reference.legal_dong_code_snapshot";
+pub const TABLE: &str = "silver.legal_dong_code";
 /// The `status` of a code in force, as the snapshot table writes it (`code_go_kr_legal_dong.EXISTS`).
 pub const EXISTS: &str = "존재";
 /// The Bronze source of the collector's full-table objects.

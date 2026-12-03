@@ -46,9 +46,9 @@ SWEPT_LANES = {"bulk_file", "provider_dataset_file"}
 # The four classes of root ADR-0400, in the order the map shows them.
 COLLECTION_CLASSES = ("served", "collected", "not_collected", "deliberate")
 # intelligence_table: a table only the intelligence platform writes and foundation only reads (root ADR-0477 §1).
-NODE_TYPES = {"source_group", "silver_table", "gold_table", "reference_table", "intelligence_table", "serving_group",
-              "serving_surface"}
-TABLE_TYPES = {"silver_table", "gold_table", "reference_table", "intelligence_table"}
+# No reference_table: the namespace is the layer, and the code lists are Silver tables (root ADR-0626 §2-6, ADR-0635).
+NODE_TYPES = {"source_group", "silver_table", "gold_table", "intelligence_table", "serving_group", "serving_surface"}
+TABLE_TYPES = {"silver_table", "gold_table", "intelligence_table"}
 
 
 def load_json(path: Path) -> dict:
@@ -233,9 +233,10 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
                for e in graph["edges"]):
             problems.append(f"collected endpoint still says it is not collected: {slug}")
     main = (root / FOUNDATION / "services/foundation-outbox-publisher/src/main.rs").read_text(encoding="utf-8")
-    commands = set(re.findall(r'Some\("([^"\n]+)"\)', main))
-    # A HUB family lane's export is no literal there: the publisher resolves `export-<lane>-silver-handoff`
-    # through the family file entry (root ADR-0551, hub_family_silver_export::lane_id_of_export).
+    # The publisher's commands are named once, on its clap `Command` variants (root ADR-0410 R1).
+    commands = set(re.findall(r'#\[command\(name = "([^"\n]+)"\)\]', main))
+    # A HUB family lane's export is no literal there: the publisher's command line takes the names from
+    # the family file entries (root ADR-0551, command_line::HubFamilyExport).
     for family in family_files(root):
         lanes = json.loads(family.read_text(encoding="utf-8"))["lanes"]
         commands |= {f"export-{lane}-silver-handoff" for lane in lanes}
@@ -307,9 +308,6 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
     # lane's `_versions` table took over (a Gold that says `unscheduled: replaced`, root ADR-0564 §6-4) is the other:
     # its producer was deleted with the takeover, nothing reads it, and it stays until the runbook
     # drops it.
-    # reference tables need a producer like any dataset but are exempt from the consumer
-    # rule as a kind: the ingest-time resolver reads them cross-cuttingly (ADR-0103 ③),
-    # not through a dataset edge, so no consumer edge is their normal state, not a defect.
     produced = {e["to"] for e in edges}
     consumed = {e["from"] for e in edges}
     for node in nodes:
@@ -318,7 +316,7 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
         if node["type"] in TABLE_TYPES:
             if node["id"] not in produced:
                 problems.append(f"dataset has no producer edge: {node['id']}")
-            if node["type"] != "reference_table" and node["id"] not in consumed:
+            if node["id"] not in consumed:
                 problems.append(f"dataset has no consumer edge: {node['id']}")
         elif node["type"] == "source_group" and node.get("status") not in {"disabled", "planned", "collection_available"} and node["id"] not in consumed:
             problems.append(f"source group has no consumer edge: {node['id']}")

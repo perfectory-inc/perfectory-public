@@ -65,15 +65,15 @@ assert {table: slug} in ({"silver.court_auction_item": "courtauctiongokr__item"}
                          {"silver.court_auction_item_detail": "courtauctiongokr__item_detail"},
                          {"silver.court_auction_appraisal_point": "courtauctiongokr__item_detail"},
                          {"silver.court_auction_code": "courtauctiongokr__common_code"},
-                         {"silver.court_auction_case_document_read": "courtauctiongokr__case_detail"},
-                         {"silver.court_auction_case_document_read": "courtauctiongokr__case_survey"},
-                         {"silver.court_auction_case_document_read": "courtauctiongokr__case_appraisal"},
-                         {"silver.court_auction_case_document_read": "courtauctiongokr__case_filing"},
-                         {"silver.court_auction_case_document_read": "courtauctiongokr__case_survey_report"},
-                         {"silver.court_auction_appraisal_report_read": "courtauctiongokr__appraisal_report"},
-                         {"silver.court_auction_sale_specification_read": "courtauctiongokr__sale_specification"},
+                         {"silver.court_auction_case_document_fetch_attempt": "courtauctiongokr__case_detail"},
+                         {"silver.court_auction_case_document_fetch_attempt": "courtauctiongokr__case_survey"},
+                         {"silver.court_auction_case_document_fetch_attempt": "courtauctiongokr__case_appraisal"},
+                         {"silver.court_auction_case_document_fetch_attempt": "courtauctiongokr__case_filing"},
+                         {"silver.court_auction_case_document_fetch_attempt": "courtauctiongokr__case_survey_report"},
+                         {"silver.court_auction_appraisal_report_fetch_attempt": "courtauctiongokr__appraisal_report"},
+                         {"silver.court_auction_sale_specification_fetch_attempt": "courtauctiongokr__sale_specification"},
                          {"silver.court_auction_sale_notice_item": "courtauctiongokr__sale_notice"},
-                         {"silver.court_auction_dividend_object": "courtauctiongokr__dividend_notice"}), (table, slug)
+                         {"silver.court_auction_dividend_property": "courtauctiongokr__dividend_notice"}), (table, slug)
 assert (os.environ[prefix + "WINDOW_DAYS"], os.environ[prefix + "MAX_OBJECTS"]) == ("7", "7")
 out = os.environ[prefix + "OUTPUT_DIR"]
 os.makedirs(out, exist_ok=True)

@@ -322,7 +322,7 @@ while IFS= read -r image_ref; do
   fi
 done < tools/container-images.env
 
-for required_image in RUST_TOOLCHAIN_IMAGE NODE_VERIFY_IMAGE LYCHEE_IMAGE REUSE_IMAGE; do
+for required_image in RUST_TOOLCHAIN_IMAGE NODE_VERIFY_IMAGE REUSE_IMAGE; do
   image_definition_count="$(grep -Ec "^${required_image}=" tools/container-images.env || true)"
   if [ "$image_definition_count" -ne 1 ]; then
     fail "tools/container-images.env must define ${required_image} exactly once"
@@ -460,18 +460,21 @@ while IFS= read -r workflow; do
     fail "$workflow uses a self-hosted or variable runner; public code must use a literal GitHub-hosted runner"
   fi
   if grep -q 'secrets\.' "$workflow"; then
-    # root ADR-0294: foundation-ci.yml may name exactly the three R2 compiler-cache secrets (endpoint
-    # + read-write key pair) so public CI shares a compiler cache. Those keys reach only that one
-    # bucket, so a leak touches build output, not live data. Any other secret, and any secret in any
-    # other public workflow, is still a live operation that belongs in the private ops boundary.
+    # root ADR-0294 path B: foundation-ci.yml, foundation-release-build.yml and ci-compiler-cache-fill.yml
+    # may name exactly the R2 compiler-cache secrets (the endpoint and the store's pair: the repository's
+    # reads, environment ci-cache-write's writes) so public CI shares a compiler cache.
+    # Those keys reach only their bucket, so a leak touches build output, not live data. Any other
+    # secret, and any secret in any other public workflow, is still a live operation that belongs in
+    # the private ops boundary.
     other_secret="$(grep -oE 'secrets\.[A-Za-z0-9_]+' "$workflow" \
-      | grep -vE '^secrets\.(SCCACHE_R2_ENDPOINT|SCCACHE_R2_ACCESS_KEY_ID|SCCACHE_R2_SECRET_ACCESS_KEY)$' \
+      | grep -vE '^secrets\.(SCCACHE_R2_ENDPOINT|CI_SCCACHE_ACCESS_KEY_ID|CI_SCCACHE_SECRET_ACCESS_KEY)$' \
       || true)"
     # Root ADR-0637: cloudflare-apply.yml reads the secrets of GitHub environment cloudflare-prod (main only, no
     # admin bypass), which tools/conftest/workflow (edge_secrets) admits by name and only in the jobs entering it.
+    case "$(basename "$workflow")" in foundation-ci.yml | foundation-release-build.yml | ci-compiler-cache-fill.yml) compiler_cache=1 ;; *) compiler_cache= ;; esac
     if [ "$(basename "$workflow")" = cloudflare-apply.yml ]; then
       :
-    elif [ "$(basename "$workflow")" != foundation-ci.yml ] || [ -n "$other_secret" ]; then
+    elif [ -z "$compiler_cache" ] || [ -n "$other_secret" ]; then
       fail "$workflow consumes repository secrets; live operations belong in the private ops boundary"
     fi
   fi

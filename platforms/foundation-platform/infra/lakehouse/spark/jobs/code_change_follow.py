@@ -1,5 +1,5 @@
 """What a 법정동 code change reaches (root ADR-0329 §3, ADR-0416): the PNU prefixes under every code
-that differs between two reads of `reference.legal_dong_code_change`.
+that differs between two reads of `silver.legal_dong_code_change`.
 
 The Silver follows that re-link rows under those prefixes run in `DuckDB` inside the publisher now
 (`data_go_kr_file_data_stage::changed_prefixes`); what is left here is the Gold reader's

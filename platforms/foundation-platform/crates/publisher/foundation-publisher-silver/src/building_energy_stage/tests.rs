@@ -32,10 +32,10 @@ fn load(connection: &Connection, electricity: &[String], gas: &[String]) -> anyh
         )
     };
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE silver_parcel_boundaries (pnu VARCHAR, geometry_wkb BLOB, \
+        "CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, \
            source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP); \
-         INSERT INTO silver_parcel_boundaries VALUES ('{PNU}', NULL, '{EDITION}', NULL); \
-         CREATE OR REPLACE TABLE reference_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
+         INSERT INTO silver_parcel_boundary VALUES ('{PNU}', NULL, '{EDITION}', NULL); \
+         CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
            new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
          {} {}",
         table("silver_building_energy_monthly_electricity", electricity),

@@ -183,8 +183,8 @@ mod tests {
     #[test]
     fn a_line_names_one_table() -> anyhow::Result<()> {
         assert_eq!(
-            table(" silver.parcel_boundaries ")?,
-            Some("silver.parcel_boundaries".to_owned())
+            table(" silver.parcel_boundary ")?,
+            Some("silver.parcel_boundary".to_owned())
         );
         assert_eq!(table("")?, None);
         for bad in ["parcels", "a.b.c", "silver.P", "silver.p x"] {

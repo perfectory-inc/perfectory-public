@@ -2,58 +2,6 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "source-sweep",
-  "jobs": [
-    {
-      "id": "source_sweep",
-      "dagster_group": "collect",
-      "scope": "new-objects",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "Daily source sweep: re-plan the hub.go.kr list and the VWorld datasets the endpoint catalog marks source_sweep, skip files already held, land every new one in Bronze; a stopped run resumes (root ADR-0077, ADR-0168, ADR-0172).",
-      "systemd_service": "foundation-source-sweep.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/source-sweep",
-        "/data/foundation-platform/source-sweep",
-        "/var/lib/foundation-jobs/metrics"
-      ],
-      "schedule": "40 3 * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 10,
-      "wait_limit_minutes": 60,
-      "time_limit_minutes": 480,
-      "memory_max": "4G",
-      "memory_measured_peak": "1536M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 26 runs, highest 2026-10-21 (foundation-source-sweep); the runs 10-31..11-08 peaked at 42.2G, the n x n copy #1183 fixed, and are not the size",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 23,
-          "p50": 83,
-          "p90": 517,
-          "max": 1717,
-          "timeouts": 0,
-          "from": "2026-10-16T03:52:02Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "default_pool",
-      "pipeline_graph_edges": [
-        "daily-source-sweep-to-source-building-hub-bulk",
-        "daily-source-sweep-to-source-vworld-dataset"
-      ],
-      "enabled": false,
-      "expected_outcome": {
-        "changes_within_hours": 96,
-        "basis": "it collects the daily-changing VWorld and HUB inventories (land forest, transfer history, right registration and land use zone: expected_cadence daily, 72 h) plus one daily turn; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 16 of 19 runs, longest gap 72.1 h."
-      },
-      "disabled_reason": "Off for good (W123g, coordinator 2026-12-03 D1, a handoff): its V-World and HUB parts are the AWS-only jobs vworld_dataset_sweep and building_hub_bulk_sweep, whose lanes start with this release and wait until the AWS ledger holds the host's rows of their sources (bronze_ledger_export, then the apply's import; root ADR-0616 A4). Its RAON part waits for its AWS lane, built paused, until the owner answers the backlog's cost (D2): the host's ran 9-10 of 13 files failed a day. Its downstream host loads see no new file until A4 moves them (ADR-0616 §7, D3). The entry, its unit and its scripts are deleted once a release that lists it off is live (the release activation refuses a candidate that drops an enabled job)."
-    }
-  ],
   "assets": [
     {
       "id": "source-building-hub-bulk",
@@ -88,7 +36,8 @@
       "relation": "schedules",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/scripts/ops/daily-source-sweep.sh"
+        "collect-building-hub-bulk",
+        "collect-building-hub-files"
       ]
     },
     {
@@ -97,7 +46,8 @@
       "relation": "schedules",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/scripts/ops/daily-source-sweep.sh",
+        "collect-vworld-dataset-sweep",
+        "collect-vworld-dataset-files",
         "plan-vworld-dataset-collection",
         "inventory-vworld-dataset-files",
         "ingest-vworld-dataset-files"

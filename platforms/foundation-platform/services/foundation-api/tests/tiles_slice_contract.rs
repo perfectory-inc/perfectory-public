@@ -529,7 +529,7 @@ fn tiles_slice_fixture_preserves_geometry_and_manifest_lineage_contract() {
     assert!(fixture.contains("public.geometry(MultiPolygon, 5179)"));
     assert!(fixture.contains("public.geometry(Point, 4326)"));
     assert!(fixture.contains("boundary.pnu::text AS \"PNU\""));
-    assert!(fixture.contains("'silver.parcel_boundaries'"));
+    assert!(fixture.contains("'silver.parcel_boundary'"));
     assert!(fixture.contains("'succeeded'"));
 
     let expected_views = [

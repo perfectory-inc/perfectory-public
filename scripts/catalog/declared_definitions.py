@@ -824,7 +824,7 @@ def family_definitions(contracts):
                     "status": "partial",
                     "via": ["platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"],
                     "description": ("The export composes each PNU through the 시군구 crosswalk of "
-                                    "reference.legal_dong_code_change, proven against its history since the "
+                                    "silver.legal_dong_code_change, proven against its history since the "
                                     "build (root ADR-0635)."),
                 }, *crosswalk_reads(f"silver-{lane}", "partial")],
             }

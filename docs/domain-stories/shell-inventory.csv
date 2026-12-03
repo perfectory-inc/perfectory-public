@@ -29,7 +29,6 @@ platforms/foundation-platform/scripts/ops/by-pnu-pack-operator.sh,565,true,syste
 platforms/foundation-platform/scripts/ops/by-pnu-serving-bake.sh,701,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/by-pnu-serving-monitor.sh,19,false,systemd-job,keep,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/complex-boundary-release.sh,110,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
-platforms/foundation-platform/scripts/ops/daily-source-sweep.sh,356,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/database-url.sh,52,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/gold-panel-rebuild.sh,300,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/host-docker-data-root.sh,456,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
@@ -47,12 +46,9 @@ platforms/foundation-platform/scripts/ops/parcel-registry-cycle.sh,95,true,syste
 platforms/foundation-platform/scripts/ops/parcel-tile-bake.sh,243,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/postgres-production-shape.sh,30,true,ci,xtask,Called from scripts/ci/foundation-postgres-production-shape.sh
 platforms/foundation-platform/scripts/ops/publish-outbox.sh,21,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
-platforms/foundation-platform/scripts/ops/raon-large-files.sh,242,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/silver-refresh.sh,103,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/staging-smoke.sh,258,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/start-scheduled-job.sh,171,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
-platforms/foundation-platform/scripts/ops/vworld-login.sh,30,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
-platforms/foundation-platform/scripts/ops/vworld-sweep-lane.sh,24,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/recovery/check-identity-backup-freshness.sh,28,true,systemd-job,runner,Backup/restore drill started by a systemd unit
 platforms/foundation-platform/scripts/recovery/check-postgres-backup-freshness.sh,28,true,systemd-job,runner,Backup/restore drill started by a systemd unit
 platforms/foundation-platform/scripts/recovery/identity-backup-lib.sh,53,true,systemd-job,runner,Backup/restore drill started by a systemd unit

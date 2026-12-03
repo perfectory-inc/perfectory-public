@@ -1,0 +1,276 @@
+//! A program's settings, each declared once as a clap argument the environment gives.
+//!
+//! `#[arg(long = "…", env = NAME, value_parser = non_blank)]`: clap parses it, and it is described from the
+//! same declaration (root ADR-0410 R1, W126f).
+//!
+//! What a command needs is what `describe-requirements` answers ([`requirements`]) and what clap refuses a
+//! run without, so the two cannot drift apart. 2026-11-21..24 the parcel registry's steps had moved into the
+//! publisher, which reads the lakehouse writer keys, while its unit loaded no file that holds them: nothing
+//! compared what the code reads with what the unit is given, and every run failed.
+//!
+//! clap has no environment-only argument: one without `long` or `short` is positional (clap_builder 4.6.7
+//! `Arg::is_positional`), so every setting has a long name, its environment name without
+//! `FOUNDATION_PLATFORM_` in kebab case.
+
+use std::collections::BTreeMap;
+
+use clap::error::{ContextKind, ContextValue, ErrorKind};
+use clap::{Args, Command, FromArgMatches};
+
+/// The value parser of every setting: the value trimmed, a blank one refused.
+///
+/// clap takes a variable's value as it is (`env::var_os`), so `NAME=` is a present, empty value. A unit
+/// that sets a name to nothing fails at the start, before any work, instead of running as if it were
+/// unset (W126f: the publisher's loaders had read blank as unset, and the host's env files held blanks).
+///
+/// # Errors
+/// Returns the reason when the value is empty or only whitespace.
+pub fn non_blank(value: &str) -> Result<String, String> {
+    let value = value.trim();
+    if value.is_empty() {
+        Err("is blank: unset the variable or give it a value".to_owned())
+    } else {
+        Ok(value.to_owned())
+    }
+}
+
+/// Settings `T` from the process environment alone: the loader of a caller its command does not give
+/// them to yet.
+///
+/// # Errors
+/// Returns clap's refusal when a setting is missing or unusable ([`refusal`] says it in one line).
+pub fn from_env<T: Args + FromArgMatches>() -> Result<T, clap::Error> {
+    parse(named(T::augment_args(Command::new("settings"))), Vec::new())
+}
+
+/// Settings `T` from `pairs`, each value under its environment name, and nothing from the process
+/// environment: a test's settings, or a caller's that holds them in a map.
+///
+/// # Errors
+/// Returns clap's refusal when a setting is missing or unusable.
+pub fn from_pairs<T: Args + FromArgMatches>(
+    pairs: &BTreeMap<String, String>,
+) -> Result<T, clap::Error> {
+    let command = named(T::augment_args(Command::new("settings")));
+    let words = command
+        .get_arguments()
+        .filter_map(|arg| {
+            let value = pairs.get(arg.get_env()?.to_str()?)?;
+            Some(format!("--{}={value}", arg.get_long()?))
+        })
+        .collect();
+    parse(command.mut_args(|arg| arg.env(None::<&'static str>)), words)
+}
+
+fn parse<T: FromArgMatches>(command: Command, words: Vec<String>) -> Result<T, clap::Error> {
+    T::from_arg_matches(&command.no_binary_name(true).try_get_matches_from(words)?)
+}
+
+/// `command` with each setting's value shown as its environment name, in `--help` and in every refusal
+/// (`--lakehouse-bucket <FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET>`), its subcommands' too.
+#[must_use]
+pub fn named(command: Command) -> Command {
+    command
+        .mut_args(|arg| {
+            let name = arg
+                .get_env()
+                .and_then(|name| name.to_str())
+                .map(str::to_owned);
+            match name {
+                Some(name) => arg.value_name(name),
+                None => arg,
+            }
+        })
+        .mut_subcommands(named)
+}
+
+/// A refusal in one line: what is wrong and the settings it names, never a value.
+#[must_use]
+pub fn refusal(error: &clap::Error) -> String {
+    let named = match error.get(ContextKind::InvalidArg) {
+        Some(ContextValue::String(arg)) => arg.clone(),
+        Some(ContextValue::Strings(args)) => args.join(", "),
+        _ => String::new(),
+    };
+    format!("{}: {named}", error.kind())
+}
+
+/// What `command` needs from the environment, one line each.
+///
+/// `required NAME`; `one-of NAME NAME` for a required group, any of whose names will do; `optional NAME` for
+/// a name read when set (also one that is required only beside another). Each name once, a required one never
+/// also optional.
+#[must_use]
+pub fn requirements(command: &Command) -> Vec<String> {
+    let env_of = |id: &clap::Id| {
+        command
+            .get_arguments()
+            .find(|arg| arg.get_id() == id)
+            .and_then(|arg| arg.get_env())
+            .and_then(|name| name.to_str())
+    };
+    let mut lines = Vec::new();
+    let mut grouped = Vec::new();
+    for group in command.get_groups().filter(|group| group.is_required_set()) {
+        let names: Vec<&str> = group.get_args().filter_map(env_of).collect();
+        grouped.extend(names.iter().copied());
+        let line = format!("one-of {}", names.join(" "));
+        if !lines.contains(&line) {
+            lines.push(line);
+        }
+    }
+    let declared: Vec<(&str, bool)> = command
+        .get_arguments()
+        .filter_map(|arg| Some((arg.get_env()?.to_str()?, arg.is_required_set())))
+        .filter(|(name, _)| !grouped.contains(name))
+        .collect();
+    for (name, required) in &declared {
+        let required = *required || declared.iter().any(|(other, is)| other == name && *is);
+        let line = format!("{} {name}", if required { "required" } else { "optional" });
+        if !lines.contains(&line) {
+            lines.push(line);
+        }
+    }
+    lines
+}
+
+/// The settings `command` and its subcommands declare whose value the process environment holds and
+/// clap refuses, each as `NAME: reason` without its value; a missing one is not looked for.
+///
+/// The deploy asks this of the new release against each environment file of the host before it switches
+/// (`check-settings`), so a blank or unusable value fails the deploy and not the running service.
+#[must_use]
+pub fn unusable(command: &Command) -> Vec<String> {
+    let mut found = Vec::new();
+    collect_unusable(&named(command.clone()), &mut found);
+    found.sort();
+    found.dedup();
+    found
+}
+
+fn collect_unusable(command: &Command, found: &mut Vec<String>) {
+    for sub in command.get_subcommands() {
+        collect_unusable(sub, found);
+    }
+    for arg in command.get_arguments() {
+        let Some(name) = arg.get_env().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        // The setting alone, read from the environment as its command reads it: nothing else is
+        // required, and an unset one is not an error.
+        let alone = Command::new("check").no_binary_name(true).arg(
+            clap::Arg::new("value")
+                .long("value")
+                .env(name.to_owned())
+                .value_parser(arg.get_value_parser().clone())
+                .action(clap::ArgAction::Set),
+        );
+        if let Err(error) = alone.try_get_matches_from(std::iter::empty::<String>()) {
+            let reason = match (error.kind(), std::error::Error::source(&error)) {
+                (ErrorKind::InvalidUtf8, _) => "is not UTF-8".to_owned(),
+                (_, Some(source)) => source.to_string(),
+                (kind, None) => kind.to_string(),
+            };
+            found.push(format!("{name}: {reason}"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Args, Debug, Eq, PartialEq)]
+    #[group(id = "synthetic_place", required = true, multiple = true)]
+    struct Place {
+        #[arg(long = "synthetic-endpoint", env = "SYNTHETIC_ENDPOINT", value_parser = non_blank)]
+        endpoint: Option<String>,
+        #[arg(long = "synthetic-account", env = "SYNTHETIC_ACCOUNT", value_parser = non_blank)]
+        account: Option<String>,
+    }
+
+    #[derive(Args, Debug, Eq, PartialEq)]
+    struct Synthetic {
+        #[command(flatten)]
+        place: Place,
+        #[arg(long = "synthetic-bucket", env = "SYNTHETIC_BUCKET", value_parser = non_blank)]
+        bucket: String,
+        #[arg(long = "synthetic-region", env = "SYNTHETIC_REGION", value_parser = non_blank)]
+        region: Option<String>,
+    }
+
+    fn pairs(given: &[(&str, &str)]) -> BTreeMap<String, String> {
+        given
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn a_value_is_trimmed_and_a_blank_one_refused() -> Result<(), String> {
+        assert_eq!(non_blank("  value "), Ok("value".to_owned()));
+        assert!(non_blank("   ").is_err());
+        let blank = from_pairs::<Synthetic>(&pairs(&[
+            ("SYNTHETIC_ENDPOINT", "https://synthetic.invalid"),
+            ("SYNTHETIC_BUCKET", "bucket"),
+            ("SYNTHETIC_REGION", " "),
+        ]));
+        let Err(error) = blank else {
+            return Err("a blank optional setting is refused".to_owned());
+        };
+        assert_eq!(error.kind(), ErrorKind::ValueValidation);
+        assert_eq!(
+            refusal(&error),
+            "invalid value for one of the arguments: --synthetic-region <SYNTHETIC_REGION>"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn pairs_load_by_environment_name_and_a_missing_one_is_named() -> Result<(), String> {
+        let loaded = from_pairs::<Synthetic>(&pairs(&[
+            ("SYNTHETIC_ACCOUNT", "synthetic"),
+            ("SYNTHETIC_BUCKET", " bucket "),
+        ]))
+        .map_err(|error| error.to_string())?;
+        assert_eq!(loaded.place.account.as_deref(), Some("synthetic"));
+        assert_eq!(loaded.bucket, "bucket");
+        assert_eq!(loaded.region, None);
+        let Err(error) = from_pairs::<Synthetic>(&pairs(&[("SYNTHETIC_BUCKET", "bucket")])) else {
+            return Err("one of the place's names is required".to_owned());
+        };
+        assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
+        let said = refusal(&error);
+        assert!(
+            said.contains("<SYNTHETIC_ENDPOINT>") && said.contains("<SYNTHETIC_ACCOUNT>"),
+            "{said}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn requirements_say_each_name_once_from_the_declaration() {
+        let command = Synthetic::augment_args(Command::new("synthetic"));
+        assert_eq!(
+            requirements(&command),
+            [
+                "one-of SYNTHETIC_ENDPOINT SYNTHETIC_ACCOUNT",
+                "required SYNTHETIC_BUCKET",
+                "optional SYNTHETIC_REGION",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_held_value_clap_refuses_is_named_without_the_value() {
+        let command = Command::new("program").subcommand(
+            Command::new("one").arg(
+                clap::Arg::new("synthetic")
+                    .long("synthetic")
+                    .env("PATH")
+                    .value_parser(|_: &str| Err::<String, _>("refused".to_owned())),
+            ),
+        );
+        assert_eq!(unusable(&command), ["PATH: refused"]);
+    }
+}

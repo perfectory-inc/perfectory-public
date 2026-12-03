@@ -272,7 +272,7 @@ fn normalize_boundary(
 
 /// Builds the boundary identity from what this stage actually knows.
 ///
-/// `silver.parcel_boundaries` writes a readable urn of the same shape rather than a UUID. The
+/// `silver.parcel_boundary` writes a readable urn of the same shape rather than a UUID. The
 /// natural key here is the official complex code and the kind of boundary: the contract already
 /// says at most one active `official` boundary exists per complex.
 fn boundary_id(official_complex_code: &str) -> String {

@@ -95,9 +95,9 @@ Examples:
 <!-- contract: outbox-fanout-push -->
 ### Outbox 전달은 밀어넣기(Push)
 
-Foundation은 `catalog.outbox_event`와 outbox publisher를 통해 커밋된 이벤트를 발행한다. 전송은 Kafka가
-설정되어 있으면 Kafka(Avro claim-check), 아니면 서명된 웹훅이다([Kafka outbox 계약 런북](../runbooks/foundation-kafka-outbox-contract-test.md)).
-어느 쪽이든 방향은 Foundation에서 구독자로 가는 Push다.
+Foundation은 `catalog.outbox_event`와 outbox publisher를 통해 커밋된 이벤트를 서명된 웹훅으로 발행한다
+(AWS 에서는 Dagster 자산 `outbox/catalog` 가 전한다, 루트 ADR-0636; Kafka 전달기는 소비자가 없어 지웠다).
+방향은 Foundation에서 구독자로 가는 Push다.
 
 Outbox 이벤트는 커밋된 사실이나 내구성 있는 플랫폼 이벤트를 위한 것이다. 요청/응답 조회나 원천 수집이
 아니다.
@@ -122,7 +122,7 @@ Outbox 이벤트는 커밋된 사실이나 내구성 있는 플랫폼 이벤트�
 | AI normalization proposal submit | Push | Foundation Platform | `POST /internal/normalization/proposals` |
 | Product artifact registration | Push | Foundation Platform registry | `POST /internal/lakehouse/artifacts` |
 | Staff review/apply/rollback | Command push | Foundation Platform | staff/admin APIs |
-| Event fan-out | Push | Foundation Platform | `catalog.outbox_event` -> Kafka 또는 webhook |
+| Event fan-out | Push | Foundation Platform | `catalog.outbox_event` -> webhook |
 
 ## 금지 사항
 

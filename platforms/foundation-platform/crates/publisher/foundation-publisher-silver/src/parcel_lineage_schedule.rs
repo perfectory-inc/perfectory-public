@@ -23,9 +23,9 @@ use crate::{
 };
 
 /// The tables a pair's inputs are pinned on, as the pins name them.
-pub const BOUNDARIES_TABLE: &str = "silver.parcel_boundaries";
+pub const BOUNDARIES_TABLE: &str = "silver.parcel_boundary";
 /// The code change table.
-pub const CODE_CHANGE_TABLE: &str = "reference.legal_dong_code_change";
+pub const CODE_CHANGE_TABLE: &str = "silver.legal_dong_code_change";
 /// The land movement history.
 pub const HISTORY_TABLE: &str = "silver.land_transfer_history";
 /// The provider's official old -> new PNU records (`VWorld` 30527).
@@ -36,7 +36,7 @@ pub const NUMBER_CHANGE_TABLE: &str = "silver.parcel_number_change_history";
 pub struct Edition {
     /// Its name, `YYYYMM`.
     pub name: String,
-    /// `silver.parcel_boundaries.source_snapshot_id` of its rows.
+    /// `silver.parcel_boundary.source_snapshot_id` of its rows.
     pub snapshot_id: String,
     /// The first day of its provider base month, `YYYY-MM-DD`.
     pub date: String,
@@ -97,7 +97,7 @@ pub fn edition_pairs(contract: &serde_json::Value) -> anyhow::Result<Vec<(Editio
         .collect())
 }
 
-/// The later edition is in the source contract but not yet in `silver.parcel_boundaries`.
+/// The later edition is in the source contract but not yet in `silver.parcel_boundary`.
 ///
 /// An edition enters the contract first and is loaded into Silver after; until then its pair
 /// waits. It is not a partial load, and failing the unit every day for it would page for a step

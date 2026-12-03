@@ -23,7 +23,10 @@ fixture() {
   mkdir -p "$root/tools" "$root/$rules"
   cp "$real/tools/promtool.env" "$root/tools/"
   cp "$real/platforms/foundation-platform/compose.observability.yml" "$root/platforms/foundation-platform/"
-  cp "$real/$rules"/*.yml "$root/$rules/"
+  # The host rules and their test only: every case below changes those, and the whole tree is the guard's own
+  # run. promtool evaluates every rule of a test's rules file at each step up to the test's last eval_time, so the
+  # other tests on the same big file (the onbid photos' reach 49 h) took most of each fixture's time (W126f item 9).
+  cp "$real/$rules/foundation-api.rules.yml" "$real/$rules/host-resources.rules.test.yml" "$root/$rules/"
   printf '%s\n' "$root"
 }
 
@@ -53,10 +56,10 @@ expect() {
   fi
 }
 
-# The five runs are independent fixtures and each takes the checker's whole time (promtool over
-# every rules test: 120 to 180 s on a CI runner), so they run side by side. One after another they
-# took 493 to 741 s, and a sweep of every guard no longer fit the repository job's 20 minutes
-# (2026-11-12: runs 43132406511, 43138069455 and 43142291319 were cancelled there).
+# The five runs are independent fixtures, so they run side by side. One after another, each over every
+# rules test, they took 493 to 741 s, and a sweep of every guard no longer fit the repository job's 20
+# minutes (2026-11-12: runs 43132406511, 43138069455 and 43142291319 were cancelled there); side by side
+# 358 to 622 s on CI. Over the host rules' test alone (fixture above): 370 -> 117 s on the laptop (W126f).
 pids=()
 expect pass intact "$(fixture intact)" &
 pids+=("$!")

@@ -369,7 +369,7 @@ pub struct StartLakehouseBakeCommand {
 /// The Silver snapshot a lakehouse bake read and the ADR-0113 §7 verdict that let it be baked.
 #[derive(Clone, Debug)]
 pub struct LakehouseBakeSilverSource {
-    /// `silver.parcel_boundaries` `source_snapshot_id` the served Gold was built from.
+    /// `silver.parcel_boundary` `source_snapshot_id` the served Gold was built from.
     pub source_snapshot_id: String,
     /// The verdict JSON the matching gate (`run-parcel-matching-gate`) wrote, verbatim.
     pub matching_verdict: serde_json::Value,

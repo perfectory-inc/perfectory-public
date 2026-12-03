@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build `gold.parcel_boundary_served`: the parcel boundaries exactly as they are tiled.
 
-Root ADR-0133 §2. One `source_snapshot_id` of `silver.parcel_boundaries` (about forty million rows,
+Root ADR-0133 §2. One `source_snapshot_id` of `silver.parcel_boundary` (about forty million rows,
 EPSG:4326) is read, the served table is rewritten the way the other served-Gold tables are, and the
 tile bake gets the v2 handoff: create-only JSONL parts written by the executors plus a summary
 (`served_gold_common`, "The v2 handoff"). Silver rows stay in Spark; nothing comes to the driver.
@@ -31,12 +31,12 @@ FEATURE_ID_PROPERTY = "pnu"
 # The tile carries the PNU and nothing else; the bake takes it from `feature_id`.
 TILE_PROPERTIES: tuple[str, ...] = ()
 
-SILVER_CONTRACT = load_lakehouse_contract("silver.parcel_boundaries")
+SILVER_CONTRACT = load_lakehouse_contract("silver.parcel_boundary")
 SERVED_CONTRACT = load_lakehouse_contract("gold.parcel_boundary_served")
 SERVED_COLUMNS: tuple[str, ...] = column_names(SERVED_CONTRACT)
 GEOMETRY_SRID: int = declared_geometry_srid(SERVED_CONTRACT)
 if declared_geometry_srid(SILVER_CONTRACT) != GEOMETRY_SRID:
-    raise ValueError("silver.parcel_boundaries and the served table must share one CRS")
+    raise ValueError("silver.parcel_boundary and the served table must share one CRS")
 IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 SNAPSHOT_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$")
 DEFAULT_HANDOFF_PARTS = 64
@@ -46,7 +46,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--source-snapshot-id",
-        help="The one silver.parcel_boundaries source_snapshot_id to serve; the source contract's served edition "
+        help="The one silver.parcel_boundary source_snapshot_id to serve; the source contract's served edition "
         "when omitted, and refused when it differs unless --allow-non-served-edition (root ADR-0148 §1).",
     )
     editions.add_reader_flag(parser)
@@ -57,7 +57,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--handoff-parts", type=int, default=DEFAULT_HANDOFF_PARTS)
     parser.add_argument("--iceberg-catalog-name", default="lakehouse")
     parser.add_argument("--iceberg-namespace", default="silver")
-    parser.add_argument("--iceberg-table", default="parcel_boundaries")
+    parser.add_argument("--iceberg-table", default="parcel_boundary")
     parser.add_argument("--served-iceberg-namespace", default="gold")
     parser.add_argument("--served-iceberg-table", default="parcel_boundary_served")
     parser.add_argument(
@@ -106,7 +106,7 @@ def check_silver(base: Any, source_snapshot_id: str) -> int:
 
     rows = base.count()
     if rows == 0:
-        raise ValueError(f"silver.parcel_boundaries holds no rows of snapshot {source_snapshot_id}")
+        raise ValueError(f"silver.parcel_boundary holds no rows of snapshot {source_snapshot_id}")
     wrong = base.where(F.col("geometry_srid") != GEOMETRY_SRID).count()
     if wrong:
         raise ValueError(f"{wrong} Silver rows are not EPSG:{GEOMETRY_SRID}")

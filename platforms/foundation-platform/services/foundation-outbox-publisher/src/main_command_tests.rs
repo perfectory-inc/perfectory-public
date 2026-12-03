@@ -1,5 +1,6 @@
 use super::{parse_command, run_usage_line, Command};
 
+mod command_line;
 mod gold_versions;
 
 #[test]
@@ -952,18 +953,6 @@ fn publish_lakehouse_lineage_event_command_is_explicit() -> anyhow::Result<()> {
         ])?,
         Command::PublishLakehouseLineageEvent
     );
-    Ok(())
-}
-
-#[test]
-fn unknown_command_is_rejected() -> anyhow::Result<()> {
-    let error = match parse_command(["foundation-outbox-publisher", "publish-now"]) {
-        Ok(command) => anyhow::bail!("expected parse failure, got {command:?}"),
-        Err(error) => error,
-    };
-    assert!(error
-        .to_string()
-        .contains("unknown outbox-publisher command"));
     Ok(())
 }
 

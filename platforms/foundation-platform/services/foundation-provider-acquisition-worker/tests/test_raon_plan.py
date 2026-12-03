@@ -526,7 +526,7 @@ def test_raon_replay_operational_path_uses_scrapling_only(monkeypatch) -> None:
         def evaluate(self, script: str, *args: object) -> dict[str, object]:
             return {"ok": True, "invocation": "provider_fileDown"}
 
-        def wait_for_timeout(self, timeout: int) -> None:
+        def wait_for_event(self, event: str, *, predicate, timeout: int) -> None:
             if self._response_handler is None:
                 return None
             response = SimpleNamespace(
@@ -647,7 +647,7 @@ def test_raon_replay_merges_handler_jsessionid_into_replay_cookie(monkeypatch) -
         def evaluate(self, script: str, *args: object) -> dict[str, object]:
             return {"ok": True, "invocation": "provider_fileDown"}
 
-        def wait_for_timeout(self, timeout: int) -> None:
+        def wait_for_event(self, event: str, *, predicate, timeout: int) -> None:
             if self._response_handler is None:
                 return None
             self._response_handler(
@@ -780,7 +780,7 @@ def test_raon_replay_does_not_fallback_to_synthetic_upload(monkeypatch) -> None:
         def evaluate(self, script: str, *args: object) -> dict[str, object]:
             return {"ok": True, "invocation": "provider_fileDown"}
 
-        def wait_for_timeout(self, timeout: int) -> None:
+        def wait_for_event(self, event: str, *, predicate, timeout: int) -> None:
             return None
 
     class FakeDynamicSession:
@@ -866,7 +866,7 @@ def test_raon_replay_reports_agent_runtime_requirement(monkeypatch) -> None:
         def evaluate(self, script: str, *args: object) -> dict[str, object]:
             return {"ok": True, "invocation": "provider_fileDown"}
 
-        def wait_for_timeout(self, timeout: int) -> None:
+        def wait_for_event(self, event: str, *, predicate, timeout: int) -> None:
             if self._response_handler is None:
                 return None
             self._response_handler(

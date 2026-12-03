@@ -85,7 +85,7 @@ CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
 RELEASE_IMAGES = ROOT / "scripts" / "deploy" / "aws-release-images.py"
 SEARCH_DEPTH = 100
 # The release variables aws-release-images.py writes; code_location_image is a Lakekeeper stack's name for one.
-RELEASE_VARIABLES = {"dagster_image", "dagster_service_image", "maintenance_image", "runtime_image"}
+RELEASE_VARIABLES = {"dagster_image", "dagster_service_image", "maintenance_image", "runtime_image", "raon_image"}
 # The one-off task runner the stacks share (infra/aws/pre-deploy.sh), and the SQL a retired Lakekeeper stack's drop
 # task runs on the database instance it shared (root ADR-0633).
 ONE_OFF = PLATFORM / "infra" / "aws" / "pre-deploy.sh"
@@ -318,8 +318,27 @@ def tofu_binary() -> str:
     return binary
 
 
-def tofu(stack_dir: pathlib.Path, env: dict, *args: str, stdout=None) -> int:
-    return subprocess.run([tofu_binary(), *args], cwd=stack_dir, env=env, stdout=stdout, check=False).returncode
+def tofu_args(command: str, *args: str, inputs: pathlib.Path | None) -> list[str]:
+    """Every OpenTofu command line of a stack: the binary, the command's words, the stack's variables, then `args`.
+
+    OpenTofu evaluates a stack's backend and encryption blocks from its variables in every command that loads the
+    configuration, before it reads a state or a plan (1.13.10 internal/command/apply.go: c.Encryption before
+    LoadPlanFile), and a saved plan's apply takes them as SetVariables held to the planned values
+    (internal/backend/local/backend_local.go). Each command built without them failed once: `state list` on the
+    Lakekeeper dev rig's backend key (2026-12-02 05:00Z), `show` (#1948) and `apply` (#1956, W123l) of the encrypted edge
+    stacks. So no call names its own -var-file: `inputs` is the plan's variables file, and None only for the
+    no-backend validation (validate_every_stack), which reads no state. test_aws_stack_script enumerates every call."""
+    words = command.split()
+    if inputs is None:
+        if not (words == ["validate"] or (words == ["init"] and "-backend=false" in args)):
+            raise ValueError(f"tofu {command} reads the stack's state or plan: it needs the stack's variables")
+        return [tofu_binary(), *words, *args]
+    return [tofu_binary(), *words, f"-var-file={inputs}", *args]
+
+
+def tofu(stack_dir: pathlib.Path, env: dict, command: str, *args: str, inputs: pathlib.Path | None, stdout=None) -> int:
+    return subprocess.run(tofu_args(command, *args, inputs=inputs), cwd=stack_dir, env=env, stdout=stdout,
+                          check=False).returncode
 
 
 def killed(code: int, what: str) -> None:
@@ -331,8 +350,10 @@ def killed(code: int, what: str) -> None:
 def memory_peak(name: str) -> None:
     """The largest process's resident peak among the OpenTofu processes this step ran (W119: logged on every apply,
     so a limit is set from a measurement, not a guess)."""
-    import resource  # POSIX only; the laptop's Windows never applies
-
+    try:
+        import resource  # POSIX only
+    except ImportError:  # Windows: the laptop applies the SSO stacks (W123k: the apply succeeded, then this crashed)
+        return
     print(f"aws-stack: {name}: memory peak {resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024} MiB "
           "(the largest process)", flush=True)
 
@@ -376,7 +397,7 @@ def run(arguments: argparse.Namespace) -> int:
             backend_config = [f"-backend-config={backend}"]
         with (work / "init.log").open("w", encoding="utf-8") as log:
             if tofu(stack_dir, env, "init", "-no-color", "-input=false", "-lockfile=readonly", "-reconfigure",
-                    *backend_config, f"-var-file={inputs}", stdout=log) != 0:
+                    *backend_config, inputs=inputs, stdout=log) != 0:
                 raise fail(f"tofu init of {arguments.stack} failed (its errors are above)")
         lock = [] if not arguments.no_lock else ["-lock=false"]
         retired = stack.get("retired")
@@ -387,15 +408,15 @@ def run(arguments: argparse.Namespace) -> int:
             if retired.get("drop_task"):
                 drop(c, stack, stack_dir, env, retired["drop_task"], inputs)
             kept = [address for address in retired.get("keep", []) if address in in_state(stack_dir, env, inputs)]
-            if kept and tofu(stack_dir, env, "state", "rm", "-no-color", f"-var-file={inputs}", *kept) != 0:
+            if kept and tofu(stack_dir, env, "state rm", "-no-color", *kept, inputs=inputs) != 0:
                 raise fail(f"could not take {', '.join(kept)} out of {arguments.stack}'s state")
         destroy = ["-destroy"] if retired else []
-        plan_command = ["plan", "-no-color", "-input=false", "-detailed-exitcode", *destroy, *lock,
-                        f"-var-file={inputs}", f"-out={plan_file}"]
+        plan_command = tofu_args("plan", "-no-color", "-input=false", "-detailed-exitcode", *destroy, *lock,
+                                 f"-out={plan_file}", inputs=inputs)
         planned, errors = tofu_plan(stack_dir, env, work, plan_command)
         held = stale_lock(errors) if planned not in (0, 2) and stack.get("edge") else None
         if held:
-            if tofu(stack_dir, env, "force-unlock", "-force", held) != 0:
+            if tofu(stack_dir, env, "force-unlock", "-force", held, inputs=inputs) != 0:
                 raise fail(f"could not release the state lock {held} of {arguments.stack}")
             print(f"aws-stack: {arguments.stack}: released the state lock {held}, held by a runner of a finished run "
                   f"of {EDGE_WORKFLOW} (W119)", flush=True)
@@ -403,10 +424,10 @@ def run(arguments: argparse.Namespace) -> int:
         killed(planned, f"tofu plan of {arguments.stack}")
         if planned not in (0, 2):
             raise fail(f"tofu plan of {arguments.stack} failed (its errors are above)")
-        shown = subprocess.run([tofu_binary(), "show", "-json", str(plan_file)], cwd=stack_dir, env=env,
-                               capture_output=True, text=True, encoding="utf-8", check=False)
+        shown = subprocess.run(tofu_args("show", "-json", str(plan_file), inputs=inputs), cwd=stack_dir,
+                               env=env, capture_output=True, text=True, encoding="utf-8", check=False)
         if shown.returncode != 0:
-            raise fail(f"tofu show of {arguments.stack}'s plan failed")
+            raise fail(f"tofu show of {arguments.stack}'s plan failed: {shown.stderr.strip()}")
         plan = json.loads(shown.stdout)
         found, outputs = changes(plan), outputs_changing(plan)
         summary = render(arguments.stack, found, outputs)
@@ -431,7 +452,7 @@ def run(arguments: argparse.Namespace) -> int:
             return 0
         if stack.get("snapshot_before_apply"):
             snapshot(c, stack, commit)
-        return apply(stack_dir, env, plan_file, work, arguments.stack)
+        return apply(stack_dir, env, plan_file, work, arguments.stack, inputs)
     finally:
         for path in (inputs, plan_file, backend, work / "release.tfvars.json"):
             path.unlink(missing_ok=True)
@@ -440,7 +461,7 @@ def run(arguments: argparse.Namespace) -> int:
 def tofu_plan(stack_dir: pathlib.Path, env: dict, work: pathlib.Path, command: list[str]) -> tuple[int, str]:
     """`tofu plan`: its text to the work directory's log, its errors to the terminal and back to the caller."""
     with (work / "plan.log").open("w", encoding="utf-8") as log:
-        result = subprocess.run([tofu_binary(), *command], cwd=stack_dir, env=env, stdout=log, stderr=subprocess.PIPE,
+        result = subprocess.run(command, cwd=stack_dir, env=env, stdout=log, stderr=subprocess.PIPE,
                                 text=True, encoding="utf-8", check=False)
     sys.stderr.write(result.stderr)
     sys.stderr.flush()
@@ -483,10 +504,12 @@ def stale_lock(errors: str) -> str | None:
     return found.group(1)
 
 
-def apply(stack_dir: pathlib.Path, env: dict, plan_file: pathlib.Path, work: pathlib.Path, name: str) -> int:
-    """Apply the saved plan; its progress reaches the terminal, its outputs only the log in the work directory."""
-    process = subprocess.Popen([tofu_binary(), "apply", "-no-color", "-input=false", str(plan_file)], cwd=stack_dir, env=env,
-                               stdout=subprocess.PIPE, text=True, encoding="utf-8")
+def apply(stack_dir: pathlib.Path, env: dict, plan_file: pathlib.Path, work: pathlib.Path, name: str,
+          inputs: pathlib.Path) -> int:
+    """Apply the saved plan, with the variables (tofu_args); its progress reaches the terminal, its outputs only the log
+    in the work directory."""
+    process = subprocess.Popen(tofu_args("apply", "-no-color", "-input=false", str(plan_file), inputs=inputs),
+                               cwd=stack_dir, env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8")
     showing = True
     with (work / "apply.log").open("w", encoding="utf-8") as log:
         for line in process.stdout:
@@ -512,7 +535,7 @@ def in_state(stack_dir: pathlib.Path, env: dict, inputs: pathlib.Path) -> list[s
     takes the variables: a Lakekeeper stack's backend key is its environment's (`local.env.state_key`, evaluated early
     from `var.environment`), so without them OpenTofu cannot find the state (2026-12-02 05:00Z: the dev rig's first
     retirement failed at `tofu state list`)."""
-    listed = subprocess.run([tofu_binary(), "state", "list", f"-var-file={inputs}"], cwd=stack_dir, env=env,
+    listed = subprocess.run(tofu_args("state list", inputs=inputs), cwd=stack_dir, env=env,
                             capture_output=True, text=True, encoding="utf-8", check=False)
     if listed.returncode != 0:
         raise fail(f"tofu state list failed: {listed.stderr.strip()}")
@@ -537,7 +560,7 @@ def drop(c: dict, stack: dict, stack_dir: pathlib.Path, env: dict, task: dict, i
     """Run the retired stack's drop task: its bootstrap task definition with the drop SQL (the databases and logins it
     made on an instance it shared, which no destroy of its own resources removes). Idempotent."""
     name = lakekeeper_environment(stack)["name"]
-    subnets = subprocess.run([tofu_binary(), "output", "-raw", f"-var-file={inputs}", "subnets"], cwd=stack_dir, env=env,
+    subnets = subprocess.run(tofu_args("output", "-raw", "subnets", inputs=inputs), cwd=stack_dir, env=env,
                              capture_output=True, text=True, encoding="utf-8", check=False).stdout.strip()
     group = aws("ec2", "describe-security-groups", "--region", c["region"], "--filters",
                 f"Name=group-name,Values={name}-{task['security_group']}", "--query", "SecurityGroups[0].GroupId",
@@ -622,8 +645,8 @@ def validate_every_stack(edge_only: bool = False) -> bool:
         pathlib.Path(env["TF_PLUGIN_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
         with open(os.devnull, "w", encoding="utf-8") as quiet:
             initialized = tofu(PLATFORM / directory, env, "init", "-no-color", "-input=false", "-backend=false",
-                               "-lockfile=readonly", stdout=quiet) == 0
-        valid = initialized and tofu(PLATFORM / directory, env, "validate", "-no-color") == 0
+                               "-lockfile=readonly", inputs=None, stdout=quiet) == 0
+        valid = initialized and tofu(PLATFORM / directory, env, "validate", "-no-color", inputs=None) == 0
         print(f"aws-stack: {directory} {'is valid' if valid else 'is NOT valid'}", flush=True)
         ok = ok and valid
     return ok

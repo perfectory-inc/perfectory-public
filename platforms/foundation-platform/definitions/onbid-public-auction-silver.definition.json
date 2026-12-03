@@ -62,13 +62,14 @@
         "silver-parcel-boundaries-to-silver-onbid-real-estate-item",
         "silver-building-register-titles-to-silver-onbid-real-estate-item"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-28T08:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": 24,
         "basis": "its collector changes every hour; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 198 of 341 runs, longest gap 93.8 h, which this bound reports."
-      }
+      },
+      "disabled_reason": "On AWS since the root switch (root ADR-0635, ADR-0624 A1, ADR-0616 §7 handoff, W121): its tables live in the Lakekeeper catalog, whose endpoint only the platform's VPC reaches, so the job runs only as its AWS lane (config/aws-platform.contract.json collect.lanes, same id) and the generator refuses it here while it touches them (scripts/catalog/declared_definitions.py lakekeeper_declaration). Back to the host is the same switch reversed: the tables' catalog marker goes, and this job is turned on."
     }
   ],
   "dependencies": [
@@ -80,7 +81,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads reference.legal_dong_code_change at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     },
     {
       "from": "reference-legal-dong-code-snapshot",
@@ -90,7 +91,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads reference.legal_dong_code_snapshot at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     },
     {
       "from": "silver-parcel-boundaries",
@@ -100,7 +101,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.parcel_boundaries at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     },
     {
       "from": "silver-building-register-titles",
@@ -110,7 +111,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.building_register_titles at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }
   ]
 }

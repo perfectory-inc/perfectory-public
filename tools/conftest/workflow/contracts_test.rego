@@ -115,14 +115,40 @@ test_oidc_channel_is_refused if {
 	refused(one(with_job("test", "steps", [{"run": "curl \"$ACTIONS_ID_TOKEN_REQUEST_URL\""}])))
 }
 
-test_sccache_secrets_are_admitted_only_in_foundation_ci if {
-	step := [{"env": {"KEY": "${{ secrets.SCCACHE_R2_ACCESS_KEY_ID }}"}, "run": "echo"}]
+test_the_compiler_cache_endpoint_is_admitted_only_in_its_workflows if {
+	step := [{"env": {"KEY": "${{ secrets.SCCACHE_R2_ENDPOINT }}"}, "run": "echo"}]
 	accepted(named("foundation-ci.yml", with_job("test", "steps", step)))
 	refused(named("other.yml", with_job("test", "steps", step)))
 }
 
+# Root ADR-0294 path B (W126e): the retired perfectory-sccache pair is no longer admitted anywhere.
+test_the_retired_compiler_cache_pair_is_refused if {
+	step := [{"env": {"KEY": "${{ secrets.SCCACHE_R2_ACCESS_KEY_ID }}"}, "run": "echo"}]
+	refused(named("foundation-ci.yml", with_job("test", "steps", step)))
+}
+
+fill := {
+	"true": {"push": {"branches": ["main"]}, "schedule": [{"cron": "0 0 * * *"}]},
+	"permissions": {"contents": "read"},
+	"jobs": {"rust": {"name": "Fill", "runs-on": "ubuntu-24.04", "environment": "ci-cache-write", "steps": [{"env": {"KEY": "${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}"}, "run": "echo"}]}},
+}
+
+# The fill workflow gates no pull request: push to main and the schedule, by its own name only.
+test_the_compiler_cache_fill_runs_after_main_and_nightly_only if {
+	accepted(array.concat(one(valid), named("ci-compiler-cache-fill.yml", fill)))
+	refused(array.concat(one(valid), named("other.yml", fill)))
+	refused(array.concat(one(valid), named("ci-compiler-cache-fill.yml", object.union(fill, {"true": {"push": {"branches": ["feature"]}}}))))
+}
+
+test_the_compiler_cache_store_s_pair_is_admitted_in_ci_and_the_release_build_only if {
+	step := [{"env": {"KEY": "${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}", "SECRET": "${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}"}, "run": "echo"}]
+	accepted(named("foundation-ci.yml", with_job("test", "steps", step)))
+	accepted(named("foundation-release-build.yml", with_job("test", "steps", step)))
+	refused(named("other.yml", with_job("test", "steps", step)))
+}
+
 test_another_secret_in_foundation_ci_is_refused if {
-	step := [{"env": {"KEY": "${{ secrets.SCCACHE_R2_ACCESS_KEY_ID || secrets.OTHER }}"}, "run": "echo"}]
+	step := [{"env": {"KEY": "${{ secrets.CI_SCCACHE_ACCESS_KEY_ID || secrets.OTHER }}"}, "run": "echo"}]
 	refused(named("foundation-ci.yml", with_job("test", "steps", step)))
 }
 
@@ -136,7 +162,7 @@ test_edge_secrets_are_admitted_only_in_the_edge_workflow_s_environment_jobs if {
 }
 
 test_another_secret_in_the_edge_workflow_is_refused if {
-	step := [{"env": {"KEY": "${{ secrets.SCCACHE_R2_ACCESS_KEY_ID }}"}, "run": "echo"}]
+	step := [{"env": {"KEY": "${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}"}, "run": "echo"}]
 	entering := json.patch(with_job("test", "steps", step), [{"op": "add", "path": "/jobs/test/environment", "value": "cloudflare-prod"}])
 	refused(named("cloudflare-apply.yml", entering))
 }
@@ -256,9 +282,9 @@ test_one_signing_job_only_in_the_release_build if {
 }
 
 test_the_release_s_named_jobs_sign_together if {
-	three := json.patch(release, [{"op": "replace", "path": "/jobs", "value": {"build": release.jobs.sign, "aws-images": release.jobs.sign, "aws-record": release.jobs.sign}}])
-	accepted(array.concat(one(valid), named("foundation-release-build.yml", three)))
-	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(three, [{"op": "add", "path": "/jobs/other", "value": release.jobs.sign}]))))
+	four := json.patch(release, [{"op": "replace", "path": "/jobs", "value": {"build": release.jobs.sign, "aws-images": release.jobs.sign, "aws-raon": release.jobs.sign, "aws-record": release.jobs.sign}}])
+	accepted(array.concat(one(valid), named("foundation-release-build.yml", four)))
+	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(four, [{"op": "add", "path": "/jobs/other", "value": release.jobs.sign}]))))
 }
 
 test_packages_write_without_signing_is_refused if {
@@ -289,6 +315,23 @@ test_security_events_write_only_in_the_daily_advisory_scan if {
 	accepted(array.concat(one(valid), named("dependency-advisories.yml", scanner)))
 	refused(array.concat(one(valid), named("other.yml", scanner)))
 	refused(array.concat(one(valid), named("dependency-advisories.yml", object.union(scanner, {"true": {"push": {"branches": ["main"]}}}))))
+}
+
+# W126f item 7: CodeQL writes code scanning alerts from main pushes and its schedule, never a pull request, and is
+# no required context; its verdict job only reads them.
+test_codeql_runs_on_main_and_takes_only_security_events if {
+	codeql := {
+		"true": {"push": {"branches": ["main"]}, "schedule": [{"cron": "0 0 * * *"}], "workflow_dispatch": null},
+		"permissions": {"contents": "read"},
+		"jobs": {
+			"analyze": {"name": "Analyze", "runs-on": "ubuntu-24.04", "permissions": {"contents": "read", "security-events": "write"}, "steps": [{"run": "echo"}]},
+			"verdict": {"name": "Verdict", "runs-on": "ubuntu-24.04", "permissions": {"contents": "read", "security-events": "read"}, "steps": [{"run": "echo"}]},
+		},
+	}
+	accepted(array.concat(one(valid), named("codeql.yml", codeql)))
+	refused(array.concat(one(valid), named("other.yml", codeql)))
+	refused(array.concat(one(valid), named("codeql.yml", object.union(codeql, {"true": {"pull_request": null}}))))
+	refused(array.concat(one(valid), named("codeql.yml", json.patch(codeql, [{"op": "add", "path": "/jobs/analyze/permissions/actions", "value": "read"}]))))
 }
 
 test_local_action_is_refused if {

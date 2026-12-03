@@ -75,7 +75,7 @@ deterministic 하게 생성한다. 방식은 **RFC 4122 version-5 UUID, namespac
 자연키가 불안정한 원천은 `source_record_id` 와 source-specific external key 를 함께 저장하고,
 identity resolution 정책을 별도 문서화한다.
 
-`boundary_id` 는 읽을 수 있는 urn 이다. `silver.parcel_boundaries` 가 먼저 그렇게 했고
+`boundary_id` 는 읽을 수 있는 urn 이다. `silver.parcel_boundary` 가 먼저 그렇게 했고
 (`vworld-cadastral:parcel-boundary:pnu:{pnu}`), `silver.industrial_complex_boundaries` 는
 `vworldkr-sandan-boundary:complex-boundary:official:{official_complex_code}` 를 쓴다. 원천을 읽는
 단계는 `complex_id` 를 아직 모른다 — 그것은 `silver.industrial_complexes` 를 조인해야 나오고,

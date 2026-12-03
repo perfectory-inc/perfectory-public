@@ -568,12 +568,12 @@ def plan(table: str, entry: dict[str, Any], inputs: tuple, gold: dict[str, Any] 
                     if why:
                         reasons.append(f"{name}: {why}")
     edition_moved = None
-    if previous is not None and parcel_contract is not None and "silver.parcel_boundaries" in pins:
+    if previous is not None and parcel_contract is not None and "silver.parcel_boundary" in pins:
         built_from = recorded_served_edition(gold["snapshots"], gold["head"], parcel_contract)
         served_now = parcel_editions.snapshot_id(parcel_contract, parcel_editions.served(parcel_contract))
         if built_from is not None and built_from != served_now:
             edition_moved = built_from
-            reasons.append(f"silver.parcel_boundaries: the served edition moved from {built_from} to {served_now}")
+            reasons.append(f"silver.parcel_boundary: the served edition moved from {built_from} to {served_now}")
     code_changed = None
     current_code = None if code_version is None else code_version(sorted(pins))
     recorded_code = None if previous is None else recorded_code_version(gold["snapshots"], gold["head"])
@@ -701,7 +701,7 @@ def pins_properties(table: str, pins: dict[str, str]) -> dict[str, str]:
     them the code version of the producer this process runs (root ADR-0321)."""
     code = gold_code_version.of_running_producer(table, pins)
     served = {}
-    if "silver.parcel_boundaries" in pins:
+    if "silver.parcel_boundary" in pins:
         contract = parcel_editions.load()
         served = {SERVED_EDITION_PROPERTY: parcel_editions.snapshot_id(contract, parcel_editions.served(contract))}
     return {SOURCE_SNAPSHOTS_PROPERTY: pins_property_value(pins),

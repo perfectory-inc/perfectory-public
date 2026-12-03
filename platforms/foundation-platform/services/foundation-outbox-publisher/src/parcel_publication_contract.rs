@@ -8,7 +8,7 @@ use uuid::Uuid;
 pub const EXECUTION_SCHEMA_VERSION: &str =
     "foundation-platform.parcel_publication_execution_evidence.v1";
 pub const QUALITY_SCHEMA_VERSION: &str = "foundation-platform.parcel_publication_quality.v1";
-pub const PARCEL_LOGICAL_TABLE: &str = "silver.parcel_boundaries";
+pub const PARCEL_LOGICAL_TABLE: &str = "silver.parcel_boundary";
 // v2: repair runs on both sides of the reprojection. The mirror's CHECK guards validity in
 // EPSG:5179, and ST_Transform can re-introduce self-intersection into a geometry that was
 // valid in 4326 — measured 2026-09-05 on silver-handoff object 30563-109, which failed the
@@ -150,7 +150,7 @@ mod tests {
             "limits": {"object_limit": null, "row_limit": null, "shard_limit": null},
             "iceberg_commit": {
                 "committed": true,
-                "logical_table": "silver.parcel_boundaries",
+                "logical_table": "silver.parcel_boundary",
                 "table_uuid": "2f7bf2d1-3e08-4d1a-936e-556d8ebfd055",
                 "snapshot_id": 841361364657368626_i64
             },
@@ -170,7 +170,7 @@ mod tests {
             (
                 "/iceberg_commit/logical_table",
                 json!("silver.other"),
-                "silver.parcel_boundaries",
+                "silver.parcel_boundary",
             ),
             ("/iceberg_commit/snapshot_id", json!(0), "positive"),
             (

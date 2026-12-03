@@ -19,15 +19,15 @@ const BATCH: &str = "price:1|exclusive:2|vintage:209910";
 fn load(connection: &Connection, prices: &str) -> anyhow::Result<()> {
     connection.execute_batch(&format!(
         r"
-CREATE OR REPLACE TABLE silver_parcel_boundaries (pnu VARCHAR, geometry_wkb BLOB,
+CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB,
   source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP);
-INSERT INTO silver_parcel_boundaries VALUES
+INSERT INTO silver_parcel_boundary VALUES
   ('{BUILDING_PNU}', NULL, '{EDITION}', NULL), ('{UNIT_PNU}', NULL, '{EDITION}', NULL);
-CREATE OR REPLACE TABLE reference_legal_dong_code_change (kind VARCHAR, old_code VARCHAR,
+CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR,
   new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR);
-CREATE OR REPLACE TABLE silver_building_register_titles (mgm_bldrgst_pk VARCHAR, pnu VARCHAR,
+CREATE OR REPLACE TABLE silver_building_register_title (mgm_bldrgst_pk VARCHAR, pnu VARCHAR,
   valid_from_utc TIMESTAMP, ingested_at_utc TIMESTAMP, row_state VARCHAR);
-INSERT INTO silver_building_register_titles VALUES
+INSERT INTO silver_building_register_title VALUES
   ('b1', ' {BUILDING_PNU} ', TIMESTAMP '2099-01-01', TIMESTAMP '2099-01-01', NULL),
   ('b9', NULL, TIMESTAMP '2099-01-01', TIMESTAMP '2099-01-01', NULL);
 CREATE OR REPLACE TABLE silver_building_register_units (mgm_bldrgst_pk VARCHAR, pnu VARCHAR,
@@ -164,10 +164,10 @@ fn a_register_row_under_a_renumbered_code_is_served_under_the_served_one() -> an
     // The registers still carry the 동's old code; the served edition holds the new one, and the
     // code change table pairs them.
     connection.execute_batch(
-        "UPDATE silver_building_register_titles SET pnu = '9999910200' || substr(trim(pnu), 11) \
+        "UPDATE silver_building_register_title SET pnu = '9999910200' || substr(trim(pnu), 11) \
            WHERE pnu IS NOT NULL; \
          UPDATE silver_building_register_units SET pnu = '9999910200' || substr(pnu, 11); \
-         INSERT INTO reference_legal_dong_code_change VALUES \
+         INSERT INTO silver_legal_dong_code_change VALUES \
            ('pair', '9999910200', '9999910100', 'eupmyeondong', '2099-01-01', 'official:x');",
     )?;
     read_for_test(&UNIT_PRICE, &connection, EDITION, "")?;
@@ -203,12 +203,12 @@ fn a_repeated_or_invalid_price_is_refused_placed_or_not() -> anyhow::Result<()> 
 #[test]
 fn a_repeated_register_key_and_a_pnu_off_the_grammar_are_refused() -> anyhow::Result<()> {
     for extra in [
-        "INSERT INTO silver_building_register_titles VALUES ('b2', '9999910100100010000', \
+        "INSERT INTO silver_building_register_title VALUES ('b2', '9999910100100010000', \
          TIMESTAMP '2099-01-01', TIMESTAMP '2099-01-01', NULL), ('b2', '9999910100100030000', \
          TIMESTAMP '2099-01-01', TIMESTAMP '2099-01-01', NULL);",
-        "INSERT INTO silver_building_register_titles VALUES ('b3', '99999101001', \
+        "INSERT INTO silver_building_register_title VALUES ('b3', '99999101001', \
          TIMESTAMP '2099-01-01', TIMESTAMP '2099-01-01', NULL);",
-        "INSERT INTO silver_building_register_titles VALUES ('', '9999910100100010000', \
+        "INSERT INTO silver_building_register_title VALUES ('', '9999910100100010000', \
          TIMESTAMP '2099-01-01', TIMESTAMP '2099-01-01', NULL);",
     ] {
         let connection = Connection::open_in_memory()?;

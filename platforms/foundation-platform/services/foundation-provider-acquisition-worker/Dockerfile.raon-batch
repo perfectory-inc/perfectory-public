@@ -4,7 +4,8 @@
 # build is bookworm, as this image is), so the importer is the release's own binary and building
 # this image never compiles the workspace (the release build alone takes 22g, ADR-0137).
 #
-# Built by scripts/ops/raon-large-files.sh, which passes the RAON Linux agent package's URL (the
+# The host lane that built this (scripts/ops/raon-large-files.sh) is gone (W123k: the AWS RAON task of
+# vworld_dataset_sweep, orchestration/dagster/Dockerfile.aws-raon). Its builder passes the RAON Linux agent package's URL (the
 # vendor's; VWorld publishes only the Windows agent) and sha256 from the one place they are pinned,
 # config/provider-agent-packages.contract.json. The arguments have no defaults on purpose.
 FROM python:3.11-bookworm@sha256:9884c17ef6d305098e3111a7d285941b247fadbd5e0292563b32f8c04bb8ebe0

@@ -53,14 +53,6 @@ pub enum CatalogEvent {
     /// A v2 single-source spatial runtime manifest was published.
     #[serde(rename = "catalog.vector_tile_runtime_manifest.published.v2")]
     VectorTileRuntimeManifestPublished(VectorTileRuntimeManifestPublishedV2),
-    /// Raw provider bytes for a collection job were durably written to Bronze (R2).
-    ///
-    /// Claim-Check notification (gongzzang ADR-0047): the raw payload stays in R2 Bronze;
-    /// this event carries only the object pointer, content checksum, counts, and lineage.
-    /// Emitted only on a successful (or reused) Bronze write — lifecycle status such as
-    /// running/failed/empty belongs to the separate `collection.job_status` stream, not here.
-    #[serde(rename = "catalog.collection.raw_written.v1")]
-    CollectionRawWritten(CollectionRawWrittenV1),
 }
 
 /// Fixed mutable pointer key for the v2 runtime manifest. The pointer is updated with a fenced
@@ -324,71 +316,11 @@ pub struct VectorTileManifestPromotedV1 {
     pub promoted_at: DateTime<Utc>,
 }
 
-/// Event emitted when a collection job's raw provider bytes are written to Bronze (R2).
-///
-/// This is the Claim-Check `raw_written` notification from gongzzang ADR-0047. The raw
-/// payload is never carried here — it stays in R2 Bronze. Consumers receive a pointer
-/// (`bronze_object_key`), an integrity digest (`bronze_checksum_sha256`), counts, and the
-/// raw lineage required by ADR-0047 (source, endpoint slug, fetch time, license, SRID,
-/// request count) to correlate and trace the write. `event_id` on the outbox envelope is
-/// the consumer idempotency key (at-least-once).
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct CollectionRawWrittenV1 {
-    /// Payload schema version. Always `1` for this event type.
-    pub schema_version: u32,
-    /// Immutable collection snapshot/run id this write belongs to.
-    pub collection_snapshot_id: String,
-    /// Collection job identity that produced the write.
-    pub job_id: String,
-    /// Logical collection-scope identity (e.g. `scope:legal-dong:1111010100`). Partition key.
-    pub scope_unit_id: String,
-    /// Data provider / source, for example `data.go.kr`.
-    pub provider: String,
-    /// Provider endpoint that was collected (operation name).
-    pub endpoint: String,
-    /// Endpoint slug (stable routing identity, e.g. `data-go-kr-building-register-getBrTitleInfo`).
-    pub endpoint_slug: String,
-    /// R2 Bronze object key — the Claim-Check pointer to the raw bytes. When
-    /// `bronze_object_count > 1` this is the LAST object key of the write (the compact form;
-    /// per-page keys are reconstructed from it), matching the ledger `last_object_key` semantics.
-    pub bronze_object_key: String,
-    /// Number of Bronze objects (pages/parts) this write produced (`1` for a single-object write).
-    pub bronze_object_count: u64,
-    /// Lowercase hex SHA-256 of the raw Bronze bytes (producer-computed; never trust `ETag`).
-    pub bronze_checksum_sha256: String,
-    /// Size in bytes of the raw Bronze object.
-    pub bronze_size_bytes: u64,
-    /// Logical source record count contained in the written object(s).
-    pub source_record_count: u64,
-    /// Number of provider requests consumed to produce this write (quota lineage).
-    pub request_count: u64,
-    /// Request fingerprint (lowercase hex SHA-256) used as the collection idempotency key.
-    pub request_fingerprint_sha256: String,
-    /// Schema version of the request fingerprint algorithm (e.g.
-    /// `foundation-platform.bronze_request_fingerprint.v1`), so the hash is self-describing.
-    pub request_fingerprint_schema_version: String,
-    /// Data license/usage terms for the collected source, or `None` until a license is sourced.
-    /// (The collection pipeline currently records no license for any provider — see `bronze_object`
-    /// `license_name`/`license_url`, both `None` today — so this is honestly `None` rather than a
-    /// fabricated value.)
-    pub license: Option<String>,
-    /// Spatial reference identifier (EPSG code, e.g. `EPSG:4326`) for spatial sources, or `None`
-    /// for attribute-only sources. Required by the SRID-must-be-explicit rule for spatial data.
-    pub srid: Option<String>,
-    /// Whether the object was satisfied by reuse of an already-collected Bronze object
-    /// (no fresh provider request) rather than a new write.
-    pub reused_bronze_object: bool,
-    /// UTC timestamp when the upstream provider data was fetched.
-    pub fetched_at_utc: DateTime<Utc>,
-    /// UTC timestamp when this event was emitted.
-    pub occurred_at: DateTime<Utc>,
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
-        CatalogEvent, CollectionRawWrittenV1, IndustrialComplexArchivedV1,
-        IndustrialComplexCreatedV1, IndustrialComplexCreatedV2, IndustrialComplexCreatedV3,
+        CatalogEvent, IndustrialComplexArchivedV1, IndustrialComplexCreatedV1,
+        IndustrialComplexCreatedV2, IndustrialComplexCreatedV3,
         IndustrialComplexGoldPointerPublishedV1, ParcelMarkerAnchorSnapshotPublishedV1,
         VectorTileManifestPromotedV1, VectorTileManifestRolledBackV1,
         VectorTileRuntimeManifestPublishedV2, VectorTileRuntimeUnitSelectionV2,
@@ -610,57 +542,6 @@ mod tests {
         assert!(json.contains("artifact_manifest_url"));
         assert!(json.contains("artifact_checksum_sha256"));
         let _back: CatalogEvent = serde_json::from_str(&json)?;
-        Ok(())
-    }
-
-    #[test]
-    fn collection_raw_written_serializes_pointer_and_checksum() -> Result<(), serde_json::Error> {
-        let event = CatalogEvent::CollectionRawWritten(CollectionRawWrittenV1 {
-            schema_version: 1,
-            collection_snapshot_id: "registry:2026-06-22".into(),
-            job_id: "job-data-go-kr-building-register-0001".into(),
-            scope_unit_id: "scope:legal-dong:1111010100".into(),
-            provider: "data.go.kr".into(),
-            endpoint: "getBrTitleInfo".into(),
-            endpoint_slug: "data-go-kr-building-register-getBrTitleInfo".into(),
-            bronze_object_key:
-                "bronze/source=datagokr__building_register_main/operation=getBrTitleInfo/sigungu=11680/bjdong=10100/page-000001.json"
-                    .into(),
-            bronze_object_count: 1,
-            bronze_checksum_sha256:
-                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
-            bronze_size_bytes: 4_096,
-            source_record_count: 42,
-            request_count: 1,
-            request_fingerprint_sha256:
-                "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210".into(),
-            request_fingerprint_schema_version: "foundation-platform.bronze_request_fingerprint.v1"
-                .into(),
-            license: None,
-            srid: None,
-            reused_bronze_object: false,
-            fetched_at_utc: Utc::now(),
-            occurred_at: Utc::now(),
-        });
-
-        let json = serde_json::to_string(&event)?;
-
-        assert!(json.contains("catalog.collection.raw_written.v1"));
-        assert!(json.contains("bronze_object_key"));
-        assert!(json.contains("bronze_checksum_sha256"));
-        assert!(json.contains("request_fingerprint_sha256"));
-        assert!(json.contains("request_fingerprint_schema_version"));
-        assert!(json.contains("fetched_at_utc"));
-        assert!(json.contains("endpoint_slug"));
-        let back: CatalogEvent = serde_json::from_str(&json)?;
-        assert!(matches!(
-            back,
-            CatalogEvent::CollectionRawWritten(payload)
-                if payload.source_record_count == 42
-                    && payload.bronze_object_count == 1
-                    && payload.srid.is_none()
-                    && !payload.reused_bronze_object
-        ));
         Ok(())
     }
 }

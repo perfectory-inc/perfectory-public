@@ -9,7 +9,7 @@
 //!
 //! 법정동 pairs make the same round trip with their own reader (root ADR-0263):
 //! `export-legal-dong-steward-decisions` writes the standing approvals, the pairing run
-//! (`legal_dong_code_change_pairs.py`) checks and appends them to `reference.legal_dong_code_change`,
+//! (`legal_dong_code_change_pairs.py`) checks and appends them to `silver.legal_dong_code_change`,
 //! and `record-lineage-steward-folds` records the ones it appended.
 //!
 //! The row shape is `stewardship_domain::fold::lineage_row`; this module only moves files.

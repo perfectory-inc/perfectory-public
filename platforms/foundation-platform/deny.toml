@@ -70,6 +70,10 @@ highlight = "simplest-path"
 deny = [
     { crate = "openssl", use-instead = "rustls" },
     { crate = "openssl-sys", use-instead = "rustls" },
+    # Root ADR-0636 (2026-12-03): the Kafka broadcaster left with the JobBus, having no consumer. A future
+    # event consumer reopens that ADR with a managed standard, not this client. Prevents: a broadcaster
+    # re-added for a topic no one reads, as the deleted one was.
+    { crate = "rdkafka", reason = "root ADR-0636: a future consumer reopens it with a managed standard" },
 ]
 
 [bans.workspace-dependencies]

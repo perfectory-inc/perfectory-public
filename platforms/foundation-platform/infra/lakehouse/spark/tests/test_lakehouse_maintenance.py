@@ -222,8 +222,8 @@ class MonthEndTagTest(unittest.TestCase):
 
     def test_a_tag_is_dropped_by_name(self) -> None:
         self.assertEqual(
-            drop_tag_sql("r2", "silver.parcel_boundaries", "monthly-2025-09"),
-            "ALTER TABLE r2.silver.parcel_boundaries DROP TAG IF EXISTS `monthly-2025-09`",
+            drop_tag_sql("r2", "silver.parcel_boundary", "monthly-2025-09"),
+            "ALTER TABLE r2.silver.parcel_boundary DROP TAG IF EXISTS `monthly-2025-09`",
         )
 
     def test_a_year_end_name_that_reads_as_a_month_is_refused(self) -> None:
@@ -243,7 +243,7 @@ class MonthEndTagTest(unittest.TestCase):
 
     def test_a_tag_is_created_without_an_age_limit(self) -> None:
         """`RETAIN` 을 붙이면 `max-ref-age-ms` 가 생기고, 스냅숏 커밋 시각부터 세어 만료가 지운다."""
-        sql = create_tag_sql("r2", "silver.parcel_boundaries", "monthly-2026-09", 42)
+        sql = create_tag_sql("r2", "silver.parcel_boundary", "monthly-2026-09", 42)
 
         self.assertIn("CREATE TAG IF NOT EXISTS `monthly-2026-09` AS OF VERSION 42", sql)
         self.assertNotIn("RETAIN", sql.upper())
@@ -467,7 +467,7 @@ class ScheduledRunTest(unittest.TestCase):
 
 
 class R2ResetsTest(unittest.TestCase):
-    """2026-10-15: one R2 connection reset aborted silver.parcel_boundaries's whole compaction."""
+    """2026-10-15: one R2 connection reset aborted silver.parcel_boundary's whole compaction."""
 
     def test_a_master_without_task_retries_is_refused(self):
         """Plain local[N] ignores spark.task.maxFailures: one reset aborts the job (root ADR-0102)."""
@@ -482,7 +482,7 @@ class R2ResetsTest(unittest.TestCase):
         self.assertRegex(master, r"^local\[\d+,\s*([2-9]|\d{2,})\]$")
 
     def test_a_compaction_keeps_the_groups_it_already_rewrote(self):
-        sql = rewrite_data_files_sql("r2", "silver.parcel_boundaries", sound_contract()["compaction"])
+        sql = rewrite_data_files_sql("r2", "silver.parcel_boundary", sound_contract()["compaction"])
         self.assertIn("'partial-progress.enabled','true'", sql)
         self.assertIn("'partial-progress.max-commits','10'", sql)
         self.assertIn("'min-input-files','2'", sql)

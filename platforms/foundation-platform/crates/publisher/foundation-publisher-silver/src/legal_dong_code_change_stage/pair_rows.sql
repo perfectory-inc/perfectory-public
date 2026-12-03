@@ -1,5 +1,5 @@
 -- The pairs in force of the code change table (legal_dong_code_change_views.pair_rows, root
--- ADR-0145, ADR-0329), read once for every DuckDB stage that reads `reference.legal_dong_code_change`.
+-- ADR-0145, ADR-0329), read once for every DuckDB stage that reads `silver.legal_dong_code_change`.
 -- Input: code_changes(kind, old_code, new_code, level, effective_date, source). A pair a supersession
 -- withdraws is left out unless a steward recorded it; one row per (old, new, source), a dated row
 -- before an undated.

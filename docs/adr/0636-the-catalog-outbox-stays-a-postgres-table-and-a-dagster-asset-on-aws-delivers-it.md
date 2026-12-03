@@ -83,6 +83,7 @@ ADR-0410 의 Debezium 안은 호스트의 Kafka 를 전제했는데 AWS 스택(`
    - `collection.raw_written`(`catalog.collection.raw_written.v1`)은 JobBus 와 함께 은퇴한다(코디네이터 2026-12-02). 유일한
      생산자가 JobBus 확인이었고, 소비자가 없다(Kafka 꺼짐, 공짱 웹훅 미배포). Bronze 자산의 Dagster 구체화가 그 기록이다. 실제
      소비자가 생기면 이 ADR 을 다시 연다.
+   - 2026-12-03 덧붙임(코디네이터, W123i): Kafka 방송기(`kafka_broadcaster.rs`)도 JobBus 와 함께 지웠다(시험·xtask `live kafka`·CI 잡 포함). 앞으로 소비자가 생기면 이 코드를 되살리지 않고 관리형 표준으로 이 ADR 을 다시 연다(`deny.toml` 이 `rdkafka` 를 막는다).
 6. **EventBridge 는 나중이다.** 외부 소비자가 둘 이상이 될 때 이 ADR 을 다시 연다.
 
 ## Consequences

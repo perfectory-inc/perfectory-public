@@ -1,25 +1,28 @@
 //! JSONL coordinate projection probe used by the independent pyproj oracle.
 
 use std::{
-    env, fs,
+    fs,
     io::{self, BufRead as _, Write as _},
+    path::PathBuf,
 };
 
-use anyhow::{bail, Context};
+use anyhow::Context;
+use clap::Parser;
 use foundation_shapefile::SourceProjection;
 use serde_json::Value as JsonValue;
 
+/// `project_coordinates <source.prj>`: JSONL coordinates in, projected JSONL out.
+#[derive(Parser)]
+#[command(name = "project_coordinates")]
+struct Cli {
+    /// The source projection.
+    prj_path: PathBuf,
+}
+
 fn main() -> anyhow::Result<()> {
-    let mut args = env::args_os();
-    let _program = args.next();
-    let prj_path = args
-        .next()
-        .context("usage: project_coordinates <source.prj>")?;
-    if args.next().is_some() {
-        bail!("usage: project_coordinates <source.prj>");
-    }
+    let Cli { prj_path } = Cli::parse();
     let prj = fs::read_to_string(&prj_path)
-        .with_context(|| format!("failed to read PRJ {}", prj_path.to_string_lossy()))?;
+        .with_context(|| format!("failed to read PRJ {}", prj_path.display()))?;
     let projection = SourceProjection::from_prj(&prj)?;
     let stdin = io::stdin();
     let mut stdout = io::BufWriter::new(io::stdout().lock());

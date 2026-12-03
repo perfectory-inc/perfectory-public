@@ -20,8 +20,6 @@
 #   by-pnu-pack-operator.sh silver plan|status <silver-lane>
 #   by-pnu-pack-operator.sh job status <disabled job id>
 #   by-pnu-pack-operator.sh parcel-tiles rehearse gold <YYYYMM> | parcel-tiles rehearse bake | parcel-tiles status
-#   by-pnu-pack-operator.sh raon build|plan|status
-#   by-pnu-pack-operator.sh raon run <max-files|all> <new-bytes-budget>
 #
 # `cutover` is the supervised first cut-over of pack-only lanes (root ADR-0190, ADR-0193 §6): the
 # release's by-pnu-lane-cutover.sh runs, lane after lane, its Gold, the parity with the bundle, then
@@ -51,12 +49,6 @@
 # `gold rebuild <unit> --dry-run` runs it with gold-panel-rebuild.sh --dry-run: the whole build and
 # every check, nothing committed, and an input listed under unmeasured_inputs may be read. That is
 # the measured run an input must pass before it leaves that list.
-#
-# `raon` drives the RAON large-file lane's supervised runs (root ADR-0170, runbook
-# provider-acquisition-fargate.md, first supervised run): `build` and `plan` run
-# raon-large-files.sh as the service user and wait; `run` starts it detached as
-# foundation-raon-large-files-operator.service against the daily sweep's evidence, with that run's
-# file count and byte budget; `status` shows that unit. None starts while the daily sweep runs.
 #
 # `silver` drives one Silver refresh lane (root ADR-0169, ADR-0178): `plan` runs its
 # `silver-refresh.sh <lane> --plan` (reads the ledger and the catalog, writes nothing) and prints
@@ -132,7 +124,7 @@ record_start() {
   logger -t foundation-operator-start -- "start $1 ${START_REQUEST}" || refuse "cannot record the start of $1 in the journal" 70
 }
 ATTENDED_FLAGS="--requested-at <epoch second> --reason <why>"
-USAGE="usage: by-pnu-pack-operator.sh <lane> <action> <arguments> ${ATTENDED_FLAGS}, where every action but status, plan and health takes the two flags last: parcel-tiles rehearse gold <YYYYMM> | parcel-tiles rehearse bake | parcel-tiles status | <building|parcel> bake|equality|latency|publish|monitor-sample|status <generation> | <building|parcel> rollback-rehearsal | gold-rebuild | kind-sizes | <lane|lanes|lane,lane,...> cutover <generation> [--dry-run] | gold rebuild <unit> [--dry-run] | health <new-version> [<old-version>] | health --preflight | silver plan|status <silver-lane> | job status <disabled job id> | raon build|plan|status | raon run <max-files|all> <new-bytes-budget>"
+USAGE="usage: by-pnu-pack-operator.sh <lane> <action> <arguments> ${ATTENDED_FLAGS}, where every action but status, plan and health takes the two flags last: parcel-tiles rehearse gold <YYYYMM> | parcel-tiles rehearse bake | parcel-tiles status | <building|parcel> bake|equality|latency|publish|monitor-sample|status <generation> | <building|parcel> rollback-rehearsal | gold-rebuild | kind-sizes | <lane|lanes|lane,lane,...> cutover <generation> [--dry-run] | gold rebuild <unit> [--dry-run] | health <new-version> [<old-version>] | health --preflight | silver plan|status <silver-lane> | job status <disabled job id>"
 
 # The pack-only lanes the contract this script ships with names (root ADR-0190).
 mapfile -t PACK_LANES < <(python3 -I - "$(dirname "${BASH_SOURCE[0]}")/../../config/r2-connections.contract.json" <<'PY'
@@ -153,7 +145,7 @@ LANE="${1:-}" ACTION="${2:-}"
 # then on it is watched and canaried like the other lanes. Its gateway block is `by_pnu_lanes.<lane>`,
 # or, for a lane written as a host and a kind (root ADR-0193 §4), its host's: the same Worker and
 # preview serve it by path.
-[[ "${LANE}" == building || "${LANE}" == parcel || "${LANE}" == silver || "${LANE}" == job || "${LANE}" == raon || "${LANE}" == parcel-tiles ]] || is_pack_lane "${LANE}" \
+[[ "${LANE}" == building || "${LANE}" == parcel || "${LANE}" == silver || "${LANE}" == job || "${LANE}" == parcel-tiles ]] || is_pack_lane "${LANE}" \
   || { [[ "${ACTION}" == cutover ]] && { [[ "${LANE}" == lanes ]] || is_lane_list "${LANE}"; }; } \
   || [[ "${LANE}" == gold && "${ACTION}" == rebuild ]] \
   || refuse "${USAGE}"
@@ -389,48 +381,6 @@ refuse_while_baking() {
     if [[ -e "${lock}" ]] && ! flock -n "${lock}" true; then refuse "a run of the ${lane} lane holds ${lock}" 75; fi
   done
 }
-
-if [[ "${LANE}" == raon ]]; then
-  RAON_UNIT=foundation-raon-large-files-operator.service
-  # The daily sweep writes this evidence and runs the lane itself once it has a budget; a
-  # supervised run never overlaps it (runbook provider-acquisition-fargate.md).
-  RAON_EVIDENCE=/var/lib/foundation-platform/source-sweep/vworld-evidence.json
-  raon_props() {
-    mapfile -t props < <(python3 -I "${RELEASE}/scripts/deploy/runtime_secrets.py" properties raon-large-files | tr ' ' '\n' | grep -v '^$')
-    ((${#props[@]} > 0)) || refuse "the runtime-secrets contract names no environment for raon-large-files" 65
-  }
-  case "${ACTION}" in
-    build|plan)
-      (($# == 0)) || refuse "raon ${ACTION} takes nothing after it"
-      refuse_while_active foundation-source-sweep.service "${RAON_UNIT}"
-      raon_props
-      args=("${ACTION}")
-      [[ "${ACTION}" == plan ]] && args+=("${RAON_EVIDENCE}")
-      log "raon ${ACTION} (waits; nothing is collected)"
-      exec "${SYSTEMD_RUN}" ${PIN[@]+"${PIN[@]}"} --wait --pipe --collect --quiet -p User="${SERVICE_OWNER}" -p Group="${SERVICE_GROUP}" \
-        "${props[@]}" "${RELEASE}/scripts/ops/raon-large-files.sh" "${args[@]}"
-      ;;
-    run)
-      (($# == 2)) || refuse "raon run takes <max-files|all> <new-bytes-budget>"
-      [[ "$1" == all || "$1" =~ ^[1-9][0-9]{0,3}$ ]] || refuse "max-files must be all or 1-9999"
-      [[ "$2" =~ ^[1-9][0-9]{0,13}$ ]] || refuse "new-bytes-budget must be a positive byte count"
-      refuse_while_active foundation-source-sweep.service "${RAON_UNIT}"
-      raon_props
-      limits=(-E "FOUNDATION_RAON_LARGE_FILES_NEW_BYTES_BUDGET=$2")
-      [[ "$1" == all ]] || limits+=(-E "FOUNDATION_RAON_LARGE_FILES_MAX_FILES=$1")
-      log "starting ${RAON_UNIT} (max files $1, budget $2 bytes); follow it with: raon status"
-      exec "${SYSTEMD_RUN}" ${PIN[@]+"${PIN[@]}"} --unit="${RAON_UNIT%.service}" --collect --quiet -p User="${SERVICE_OWNER}" \
-        -p Group="${SERVICE_GROUP}" "${props[@]}" "${limits[@]}" \
-        "${RELEASE}/scripts/ops/raon-large-files.sh" run "${RAON_EVIDENCE}"
-      ;;
-    status)
-      (($# == 0)) || refuse "raon status takes nothing after it"
-      systemctl status --no-pager --lines=0 "${RAON_UNIT}" || true
-      exec journalctl -u "${RAON_UNIT}" --no-pager -o short-iso -n 40
-      ;;
-    *) refuse "${USAGE}" ;;
-  esac
-fi
 
 if [[ "${LANE}" == silver ]]; then
   SILVER_LANE="${1:-}"

@@ -43,3 +43,16 @@ ADR-0299 가 식별한 가장 깊은 미완 패러다임은 **정합(reconciliat
 
 - 각 계열의 규모 맞춤 무게(임계·cadence·범위)는 해당 PR 에서 확정.
 - P1 의 G 정합 첫 구현(R2↔색인 대조)의 정확한 스키마·cadence.
+
+## 덧붙임 — 2026-12-03, P3 의 CodeQL·SBOM (W126f 항목 7)
+
+- **CodeQL**(코디네이터 12-03, 안 A): 고급 설정 하나(`.github/workflows/codeql.yml`), main 푸시마다와 주간에 actions·
+  javascript-typescript·python·rust 를 `build-mode: none` 으로 분석한다. PR 에서는 돌지 않는다(머지 큐가 무료 플랜의
+  공유 러너에 묶여 있다; 지난 7일 병합 178건 기준 PR 에서 돌리면 하루 약 300 작업). 언어마다 새 푸시가 진행 중인 분석을
+  취소한다. 기본 설정은 merge_group 에서 도는지 문서가 말하지 않는다.
+- **경보 경로**: 매일 판정 작업이 열린 critical·high CodeQL 경보가 있으면 `advisory` 주석 하나(`codeql-<심각도> main`)로
+  실패하고, 호스트 service-checks 의 ratchet(`RATCHETS["codeql"]`, ADR-0278)이 Slack #alerts 로 나른다. 공개 저장소의
+  실행 주석은 누구나 보므로 규칙·파일은 적지 않는다(보안 탭에만 있다).
+- **SBOM**: 릴리스 빌드 작업 안에서 syft(tools/syft.env 핀)로 `platforms/foundation-platform` 의 CycloneDX 를 만들고
+  `actions/attest`(v4.2.2; `attest-sbom` 은 지원 중단되어 이것을 쓰라고 안내한다)로 출처 증명과 같은 대상
+  (`subjects.sha256`)에 증명한다. 새 작업 0, 쓰기 권한은 그 작업이 이미 가진 `id-token`·`attestations` 뿐.

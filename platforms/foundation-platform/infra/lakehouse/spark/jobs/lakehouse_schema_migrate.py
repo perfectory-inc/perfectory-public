@@ -186,6 +186,18 @@ def plan_table(
 
 PRODUCTION_SHAPE_PATH = Path(__file__).resolve().parents[2] / "contracts" / "lakehouse-production-shape.json"
 PRODUCTION_SHAPE_SCHEMA = "foundation-platform.lakehouse_production_shape.v1"
+LAKEKEEPER_DECLARATION = Path(__file__).resolve().parents[4] / "config" / "lakekeeper-declaration.v1.json"
+
+
+def lakekeeper_tables(path: Path = LAKEKEEPER_DECLARATION) -> frozenset[str]:
+    """The tables of the Lakekeeper catalog, from the declaration generated from the graph
+    (config/lakekeeper-declaration.v1.json, root ADR-0418); none before it exists. Such a table leaves this
+    migration and its production-shape gate (root ADR-0635, coordinator 2026-12-03): the reconciler creates
+    it from its contract, its rebuild from Bronze fills it and T17 is its acceptance; the shape ledger
+    records the frozen Basin copy, which no migration changes."""
+    if not path.is_file():
+        return frozenset()
+    return frozenset(json.loads(path.read_text(encoding="utf-8"))["tables"])
 
 
 def load_production_shape(path: Path = PRODUCTION_SHAPE_PATH) -> dict[str, dict]:
@@ -202,12 +214,14 @@ def production_shape_refusals(contracts: dict[str, dict], shapes: dict[str, dict
     The same `plan_table` the deploy runs, on each table's live columns, types, nullability and
     whether it holds rows, as the shape ledger records them. The ledger holds every table of the
     contracts' namespaces; a table it lacks is one production does not hold, which the deploy
-    leaves to the load that creates it.
+    leaves to the load that creates it. A table of the Lakekeeper catalog is not this migration's
+    (lakekeeper_tables).
     """
     refusals = []
+    switched = lakekeeper_tables()
     for table_name, contract in sorted(contracts.items()):
         shape = shapes.get(table_name)
-        if shape is None:
+        if shape is None or table_name in switched:
             continue
         fields = {field[0]: field for field in shape["fields"]}
         live = [fields[field_id] for field_id in shape["columns"]]
@@ -235,9 +249,10 @@ def ledger_plan(shapes: dict[str, dict]) -> dict[str, str]:
     only a data scan can show finished."""
     contracts = load_lakehouse_artifact()["contracts"]
     planned: dict[str, str] = {}
+    switched = lakekeeper_tables()
     for table_name, contract in sorted(contracts.items()):
         shape = shapes.get(table_name)
-        if shape is None:
+        if shape is None or table_name in switched:
             continue
         layout = shape.get("layout")
         if layout is None:
@@ -440,7 +455,12 @@ def main() -> int:
             raise MigrationBlocked(f"known drift names tables with no contract: {unknown_entries}")
         for table_name in known_drift:
             known_drift_for_contract(contracts[table_name], table_name)
+        switched = lakekeeper_tables()
         for table_name, contract in sorted(contracts.items()):
+            if table_name in switched:
+                report[table_name] = {"state": "lakekeeper"}
+                print(f"lakehouse-migrate {table_name}: on the Lakekeeper catalog (its reconciler makes it)")
+                continue
             quoted = ".".join(f"`{part}`" for part in f"{catalog}.{table_name}".split("."))
             if not spark.catalog.tableExists(f"{catalog}.{table_name}"):
                 if table_name in known_drift:

@@ -5,7 +5,7 @@
 //! the lakehouse through files in the run's work folder. This stage writes the files the rules
 //! read (the full-table snapshot, the changes already recorded, the official parcel-number links
 //! of the pairing window, the parcels of the editions that bracket a change) and stages the rows
-//! the rules decided to append to `reference.legal_dong_code_change`. It was the Spark session of
+//! the rules decided to append to `silver.legal_dong_code_change`. It was the Spark session of
 //! that job. No rule lives here: which parcels are read is the request file's.
 //!
 //! The file names are the Python module's constants of the same names.
@@ -30,13 +30,13 @@ use crate::{
 };
 
 /// The full-table snapshots the pairing reads one of.
-pub const SNAPSHOT_TABLE: &str = "reference.legal_dong_code_snapshot";
+pub const SNAPSHOT_TABLE: &str = "silver.legal_dong_code";
 /// The one record of code changes: read, and the only table the pairing appends to.
-pub const CHANGE_TABLE: &str = "reference.legal_dong_code_change";
+pub const CHANGE_TABLE: &str = "silver.legal_dong_code_change";
 /// The official parcel-number history whose links are the official step.
 pub const HISTORY_TABLE: &str = "silver.parcel_number_change_history";
 /// The parcel editions whose 지번 sets bracket a change.
-pub const PARCEL_TABLE: &str = "silver.parcel_boundaries";
+pub const PARCEL_TABLE: &str = "silver.parcel_boundary";
 /// The 시군구 crosswalk (root ADR-0635).
 ///
 /// One build of the change table's 시군구 view per distinct projection.

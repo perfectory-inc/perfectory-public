@@ -1,6 +1,5 @@
 //! Foundation Platform HTTP API composition library.
 
-use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::sync::Arc;
@@ -35,13 +34,22 @@ pub use state::{probe_schema, SchemaReadiness, METRICS_QUERIES};
 /// three deploys that all reported success (root ADR-0071).
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
+/// `foundation-api [--healthcheck]`.
+#[derive(Debug, clap::Parser)]
+#[command(name = "foundation-api")]
+struct Cli {
+    /// Probe the running server's `/readyz` and exit: the container's health check.
+    #[arg(long)]
+    healthcheck: bool,
+}
+
 /// Runs the Foundation API server or its native readiness probe.
 ///
 /// # Errors
 ///
 /// Returns an error when configuration, dependency bootstrap, binding, or serving fails.
 pub async fn run() -> anyhow::Result<()> {
-    if healthcheck_requested(std::env::args_os().nth(1).as_deref()) {
+    if <Cli as clap::Parser>::parse().healthcheck {
         return probe_readiness(healthcheck_address(bind_addr_from_env()?), "/readyz");
     }
 
@@ -65,10 +73,6 @@ pub async fn run() -> anyhow::Result<()> {
         .await?;
 
     Ok(())
-}
-
-fn healthcheck_requested(argument: Option<&OsStr>) -> bool {
-    argument == Some(OsStr::new("--healthcheck"))
 }
 
 const fn healthcheck_address(bind_address: SocketAddr) -> SocketAddr {
@@ -120,11 +124,12 @@ fn bind_addr_from(raw: Option<&str>) -> anyhow::Result<SocketAddr> {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsStr;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
 
-    use super::{bind_addr_from, healthcheck_address, healthcheck_requested, probe_readiness};
+    use clap::Parser as _;
+
+    use super::{bind_addr_from, healthcheck_address, probe_readiness, Cli};
 
     #[test]
     fn bind_addr_uses_enterprise_default_and_allows_local_override() -> anyhow::Result<()> {
@@ -137,10 +142,11 @@ mod tests {
     }
 
     #[test]
-    fn healthcheck_mode_is_explicit() {
-        assert!(healthcheck_requested(Some(OsStr::new("--healthcheck"))));
-        assert!(!healthcheck_requested(Some(OsStr::new("serve"))));
-        assert!(!healthcheck_requested(None));
+    fn healthcheck_mode_is_explicit() -> anyhow::Result<()> {
+        assert!(Cli::try_parse_from(["foundation-api", "--healthcheck"])?.healthcheck);
+        assert!(!Cli::try_parse_from(["foundation-api"])?.healthcheck);
+        assert!(Cli::try_parse_from(["foundation-api", "serve"]).is_err());
+        Ok(())
     }
 
     #[test]

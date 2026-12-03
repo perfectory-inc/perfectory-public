@@ -81,7 +81,7 @@ def parse_args(argv=None):
     parser.add_argument("--iceberg-write-mode", choices=("append", "overwrite"), default="overwrite")
     parser.add_argument("--iceberg-packages", default=iceberg_packages())
     parser.add_argument("--iceberg-snapshot-id", required=True,
-                        help="Iceberg snapshot id of silver.parcel_boundaries represented by this projection.")
+                        help="Iceberg snapshot id of silver.parcel_boundary represented by this projection.")
     parser.add_argument("--source-snapshots-path", help="JSON file pinning every input table.")
     parser.add_argument("--published-at-utc")
     parser.add_argument("--region-prefix", help="Optional PNU prefix every source is filtered by.")

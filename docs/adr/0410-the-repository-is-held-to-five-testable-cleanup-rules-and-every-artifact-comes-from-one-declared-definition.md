@@ -163,3 +163,29 @@
 - **생성물을 커밋하고 `--check` 로 맞추기**: 사본을 커밋하는 한 같은 파일을 여러 PR 이 고쳐 충돌한다(ADR-0176 이 겪음).
   리뷰 편의는 CI 산출물로 대신한다. 공개 계약만 예외다.
 - **Airflow 위에서 계속 진화**: ADR-0333 시험 (d)(파티션 검사가 하류를 막음)가 Airflow 3.3.2 에서 되지 않았다.
+
+## 덧붙임 — 2026-12-03, 설정도 clap 이 읽는다(W126f, 6b 첫 묶음)
+
+명령줄(R1, 인벤토리 A-F39)에 이어 환경변수 설정도 손으로 읽지 않는다. 설정 하나는 clap 인자 하나로 한 번 선언한다
+(`#[arg(long = "…", env = NAME, value_parser = foundation_shared_kernel::settings::non_blank)]`). clap 이 읽고,
+없으면 거부하고, `describe-requirements` 는 같은 선언에서 줄을 만든다(`settings::requirements`). 따로 적던 요구 목록
+(`env_source::Requirement`, `lakehouse_requirements`)과 손 로더(`EnvSource`, 크레이트마다의 `required_env`·`optional_env`)는
+없앤다. 출처: clap_builder 4.6.7 `Arg::env`(builder/arg.rs 2205: `env::var_os` 그대로), `Parser::add_env`(parser/parser.rs
+1414: 값 파싱이 필수 검사(1426·72)보다 먼저), `Arg::is_positional`(4431: long·short 없는 인자는 위치 인자라 환경 전용 인자가
+없다 → 설정마다 long 이름, 환경 이름에서 `FOUNDATION_PLATFORM_` 을 뺀 케밥).
+
+- **빈 값은 오류다**(코디네이터 12-03): clap 은 `NAME=` 를 "있고 빈 값"으로 읽는다. 공용 파서 `non_blank` 가 다듬고 빈 값을
+  거부하므로 필수든 선택이든 빈 값은 명령 시작에서 종료 코드 2 로 멈춘다(3·65·75·77 과 겹치지 않음). 이전 로더는 빈 값을
+  "없음"으로 읽었다.
+- **저장소의 빈 대입을 없앤다**: 표 없는 작업의 목록은 `none`(`NO_TABLES`; 표 이름은 언제나 `<네임스페이스>.<이름>` 이라 겹치지
+  않는다; `scripts/ci/unit_tables.py`·`collect_lane.py`), 예시 파일의 자리표시는 주석(`# NAME=`). AWS 레인이 만드는 환경은
+  `collect_lane.unblank` 가 실행 전에 거부한다. 가드: Semgrep `settings-are-never-blank`(유닛·드롭인·예시),
+  `settings-go-through-clap`(전환을 마친 디렉터리마다 한 줄, 예외 목록 없음).
+- **호스트 비밀 파일**은 읽을 수 없으므로 배포 3a 단계가 새 릴리스의 `check-settings` 를 `/etc/foundation-platform/*.env` 와
+  릴리스 설정 파일마다 systemd 가 유닛에 주는 그대로, 일회용 사용자(DynamicUser)·네트워크 없음으로 돌린다. 선언된 설정 중 값이 있는 것이 거부되면 전환 전에 배포가 멈추고
+  돌던 릴리스가 남는다. 이름과 이유만 내고 값은 내지 않는다.
+- **단계**: 이번 묶음은 공용 부품과 라이브러리 두 크레이트(`foundation-outbox`, `lakehouse-infrastructure`)다. 아직 전환하지 않은
+  호출자는 같은 선언을 `settings::from_env` 로 읽는다. 명령은 크레이트 묶음마다 제 설정을 flatten 하고, 그 디렉터리가 가드에 한
+  줄씩 들어간다. 바뀐 것 하나: DuckDB 읽기의 읽기 전용 카탈로그 토큰은 실행 의미대로 `optional`(호스트 유닛은 제 토큰으로
+  읽는다)로 보고된다. 전에는 AWS 작업 정의를 위해 `required` 로 적었으나 그 생성기는 아직 없다(`scripts/deploy/runtime_secrets.py`
+  는 이 답을 읽지 않는다).

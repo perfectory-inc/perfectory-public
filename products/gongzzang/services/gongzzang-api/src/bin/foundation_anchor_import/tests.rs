@@ -92,7 +92,7 @@ fn parses_pending_inbox_batch_limit_from_env() {
 fn derives_remote_artifact_config_from_event_payload() {
     let config = event_artifact_config_from_payload(&serde_json::json!({
         "anchor_snapshot_id": "anchor-snapshot-20260528T120000Z",
-        "source_geometry_version": "silver.parcel_boundaries@20260528",
+        "source_geometry_version": "silver.parcel_boundary@20260528",
         "artifact_manifest_url": "https://foundation-platform.example.com/artifacts/anchors/manifest.json",
         "artifact_checksum_sha256": "a".repeat(64),
         "published_at": "2026-05-28T12:00:00Z"
@@ -105,7 +105,7 @@ fn derives_remote_artifact_config_from_event_payload() {
     );
     assert_eq!(
         config.source_geometry_version,
-        "silver.parcel_boundaries@20260528"
+        "silver.parcel_boundary@20260528"
     );
     assert_eq!(
         config.artifact_manifest_url.as_str(),

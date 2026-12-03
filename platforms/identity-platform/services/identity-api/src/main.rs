@@ -1,18 +1,27 @@
 //! Identity Platform HTTP server.
 
-use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 
+use clap::Parser;
 use identity_api::{router, AppState, ProductionConfig};
 use tracing::info;
 use tracing_subscriber::EnvFilter;
 
+/// `identity-api [--healthcheck]`.
+#[derive(Debug, Parser)]
+#[command(name = "identity-api")]
+struct Cli {
+    /// Check this process's readiness and exit: the container's health check.
+    #[arg(long)]
+    healthcheck: bool,
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    if healthcheck_requested(std::env::args_os().nth(1).as_deref()) {
+    if Cli::parse().healthcheck {
         return probe_readiness(healthcheck_address(bind_address()?), "/readyz");
     }
 
@@ -32,10 +41,6 @@ async fn main() -> anyhow::Result<()> {
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     Ok(())
-}
-
-fn healthcheck_requested(argument: Option<&OsStr>) -> bool {
-    argument == Some(OsStr::new("--healthcheck"))
 }
 
 const fn healthcheck_address(bind_address: SocketAddr) -> SocketAddr {
@@ -83,17 +88,19 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsStr;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
 
-    use super::{healthcheck_address, healthcheck_requested, probe_readiness};
+    use clap::Parser as _;
+
+    use super::{healthcheck_address, probe_readiness, Cli};
 
     #[test]
-    fn healthcheck_mode_is_explicit() {
-        assert!(healthcheck_requested(Some(OsStr::new("--healthcheck"))));
-        assert!(!healthcheck_requested(Some(OsStr::new("serve"))));
-        assert!(!healthcheck_requested(None));
+    fn healthcheck_mode_is_explicit() -> anyhow::Result<()> {
+        assert!(Cli::try_parse_from(["identity-api", "--healthcheck"])?.healthcheck);
+        assert!(!Cli::try_parse_from(["identity-api"])?.healthcheck);
+        assert!(Cli::try_parse_from(["identity-api", "serve"]).is_err());
+        Ok(())
     }
 
     #[test]

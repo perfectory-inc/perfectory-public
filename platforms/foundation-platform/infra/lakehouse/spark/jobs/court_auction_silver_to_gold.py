@@ -68,7 +68,7 @@ ITEM_SOURCE = "silver.court_auction_item"
 SALE_RESULT_SOURCE = "silver.court_auction_sale_result"
 PARCEL_SOURCE = onbid.PARCEL_SOURCE
 LINEAGE_SOURCE = onbid.LINEAGE_SOURCE
-CODE_CHANGE_SOURCE = "reference.legal_dong_code_change"
+CODE_CHANGE_SOURCE = "silver.legal_dong_code_change"
 PHOTO_SOURCE = "silver.court_auction_item_photo"
 # A case's photos: the 물건상세 lists them per (court office, case), for every property of it.
 CASE = ("court_office_code", "case_no")
@@ -78,16 +78,16 @@ PROPERTY = (*CASE, "property_seq")
 CASE_DOC = "silver.court_auction_case"
 SPEC_DOC = "silver.court_auction_item_spec"
 SCHEDULE_DOC = "silver.court_auction_item_schedule"
-OBJECT_DOC = "silver.court_auction_item_object"
+OBJECT_DOC = "silver.court_auction_item_property"
 ANNEX_DOC = "silver.court_auction_item_annex"
 APPRAISAL_DOC = "silver.court_auction_appraisal_point"
 # A case's own documents (root ADR-0540 §1): the 사건상세's related cases, 목록 종국결과 and 당사자
 # kinds, the 현황조사 and the 감정평가, every one a case's.
-RELATED_DOC = "silver.court_auction_case_related"
-CASE_OBJECT_DOC = "silver.court_auction_case_object"
+RELATED_DOC = "silver.court_auction_related_case"
+CASE_OBJECT_DOC = "silver.court_auction_case_property"
 PARTY_DOC = "silver.court_auction_case_party"
 SURVEY_DOC = "silver.court_auction_survey"
-SURVEY_OBJECT_DOC = "silver.court_auction_survey_object"
+SURVEY_OBJECT_DOC = "silver.court_auction_survey_property"
 # A 현황조사 round's 임대차관계, from the 현황조사서 page (root ADR-0575 §6), never a name.
 TENANT_DOC = "silver.court_auction_survey_tenant"
 # The court's 매각공고 lists (root ADR-0575 §6): a 정정공고 or 취소·변경공고 names its case and property.
@@ -672,7 +672,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--iceberg-catalog-name", default=os.getenv("FOUNDATION_PLATFORM_SPARK_ICEBERG_CATALOG_NAME", "r2"))
     parser.add_argument("--source-iceberg-namespace", default="silver")
     parser.add_argument("--target-iceberg-namespace", default="gold")
-    parser.add_argument("--iceberg-snapshot-id", required=True, help="The silver.parcel_boundaries snapshot this build reads.")
+    parser.add_argument("--iceberg-snapshot-id", required=True, help="The silver.parcel_boundary snapshot this build reads.")
     parser.add_argument("--source-snapshots-path", required=True, help="JSON pinning every input table.")
     parser.add_argument("--published-at-utc")
     parser.add_argument("--allow-non-smoke-overwrite", action="store_true")

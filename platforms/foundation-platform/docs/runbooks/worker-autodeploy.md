@@ -7,6 +7,10 @@ last_reviewed: 2026-11-11
 
 # Worker 자동 배포 — 토큰 한 번 두기·켜고 끄기·확인
 
+> **GitHub Actions 로 옮겼다([루트 ADR-0637](../../../../docs/adr/0637-cloudflare-deploys-and-edge-applies-run-in-github-actions-under-narrow-account-tokens-and-the-edge-state-is-kms-encrypted.md) 7).**
+> 릴리스마다 `cloudflare-apply.yml` 의 `workers` 작업이 배포한다(환경 비밀 `PERFECTORY_CI_WORKERS_DEPLOY_TOKEN`). 다시
+> 배포하려면 그 워크플로를 수동 실행한다. 호스트 유닛은 꺼져 있고, 아래의 호스트 절차는 그 릴리스가 운영에 오른 뒤 지운다.
+
 [루트 ADR-0175](../../../../docs/adr/0175-workers-deploy-themselves-after-the-host-deploys-main.md). 서버가 main 을
 배포한 뒤 `foundation-worker-autodeploy.service` 가 소스가 바뀐 Cloudflare Worker 를 미리보기 → 운영 순서로 배포한다.
 어떤 Worker 를, 어떤 설정으로, 어떤 스모크로 배포하는지는

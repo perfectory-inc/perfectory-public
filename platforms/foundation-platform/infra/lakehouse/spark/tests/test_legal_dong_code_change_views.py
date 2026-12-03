@@ -1,4 +1,4 @@
-"""The views of `reference.legal_dong_code_change` that replaced the stored copies (root ADR-0145).
+"""The views of `silver.legal_dong_code_change` that replaced the stored copies (root ADR-0145).
 
 Codes are synthetic (the reserved 99999 range and the synthetic 시도 97–99), except the 27 baseline
 pairs, which are read from their fixture file and dressed in made-up rows.

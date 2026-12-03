@@ -4,11 +4,11 @@ name: cloudflare-apply
 # applies the AWS stacks (root ADR-0627 §5): the newest release of main (scripts/deploy/aws-stack.py target), whichever
 # build started the run; nothing when that release predates this file (its jobs would run the release's older
 # scripts under this workflow; the commit that changed this file has its own release, tools/ci/change-scope.json).
-# Each job checks out that commit, assumes perfectory-ci-cloudflare (it trusts only this repository's environment
-# cloudflare-prod, which only main may enter) and runs aws-stack.py with the environment's secrets: the edge apply
-# token (the Cloudflare half), the state bucket's R2 token (the backend) and the account id. The state is encrypted
-# with the edge state key, which the role may use. Every day the jobs plan instead (schedule), and a plan that is not
-# empty fails: a dashboard edit (drift) or an apply that has not converged is never quiet. A failed job tells the
+# Each stack's job checks out that commit, assumes perfectory-ci-cloudflare (it trusts only this repository's
+# environment cloudflare-prod, which only main may enter) and runs aws-stack.py with the environment's secrets: the
+# edge apply token (the Cloudflare half), the state bucket's R2 token (the backend) and the account id. The state is
+# encrypted with the edge state key, which the role may use. Every day the jobs plan instead (schedule), and a plan
+# that is not empty fails: a dashboard edit (drift) or an apply that has not converged is never quiet. A failed job tells the
 # platform's alarm topic, which AWS Chatbot carries to Slack. workflow_dispatch applies main's newest release again.
 on:
   workflow_run:
@@ -203,3 +203,52 @@ jobs:
           COMMIT: ${{ needs.target.outputs.commit }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 scripts/deploy/aws-stack.py notify cdn --commit "$COMMIT" --run "$RUN_URL"
+
+  # Root ADR-0637 (W123 P4c): the six Workers of config/worker-deploys.contract.json, from the release's checkout,
+  # each when its inputs changed since the commit its production version was uploaded from (full history, so that
+  # commit is known). Wrangler is each gateway's lockfile's, run by pnpm (no wrangler-action); the smoke's edge probe
+  # reads the gate samples the host's serving monitors copy to R2, with the vendor's read-only alias for it. A release
+  # or a dispatch deploys; the daily run does not, and a failed Worker is tried again by the next release.
+  workers:
+    needs: [target]
+    if: ${{ needs.target.outputs.commit != '' && github.event_name != 'schedule' }}
+    name: Deploy the Workers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: cloudflare-prod
+    concurrency:
+      group: cloudflare-apply-workers
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.target.outputs.commit }}
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0 (SHA pin, ADR 0028)
+        with:
+          node-version: "24.20.0"
+      - name: Assume the Cloudflare role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-cloudflare
+          aws-region: ap-northeast-2
+          role-session-name: cloudflare-apply-workers-${{ github.run_id }}
+          role-duration-seconds: 3600
+      - name: Deploy the Workers whose inputs changed
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PERFECTORY_CI_WORKERS_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+          WRANGLER_SEND_METRICS: "false"
+        run: python3 platforms/foundation-platform/scripts/deploy/worker_autodeploy.py ci
+      - name: Tell the alarm channel the apply failed
+        if: ${{ failure() }}
+        env:
+          COMMIT: ${{ needs.target.outputs.commit }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/deploy/aws-stack.py notify workers --commit "$COMMIT" --run "$RUN_URL"

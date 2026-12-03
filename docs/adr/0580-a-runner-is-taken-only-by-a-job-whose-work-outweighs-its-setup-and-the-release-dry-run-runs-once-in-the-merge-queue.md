@@ -126,3 +126,18 @@
   고르는 것, PR 에 릴리스 경고가 없는 것을 고정한다. 릴리스 범위의 경로가 Foundation CI 를 시작해야 한다던 시험은 이유가 사라져
   지웠다: 손으로 시작한 실행은 경로로 거르지 않는다.
 - 같은 날 merge queue 의 `max_entries_to_build` 를 2 에서 5 로 올렸다: [ADR-0421](./0421-a-run-that-failed-only-because-its-runner-did-is-re-run-once-and-the-merge-queue-keeps-building-two.md) Revision 2026-11-25. 같은 날 2 로 되돌렸다(동시 상한 20 잡을 다섯 항목이 나눠 잡의 러너 대기가 늘었다): 같은 ADR 의 Revision 2026-11-25 (2).
+
+## Revision 2026-12-03: Spark 런타임 시험은 자기 입력이 바뀐 PR 에서 돈다 (코디네이터, W126e)
+
+- **무엇.** `foundation_ci_scope.py` 의 `PULL_REQUEST_GATES` 는 `spark-runtime` 하나이고 `MERGE_QUEUE_ONLY` 는 나머지 게이트다.
+  PR 이 이 게이트 규칙(`RULES["spark-runtime"]`: Spark 잡·시험·by-PNU 문서 계약·엔진 계약·러너 스크립트)의 경로를 바꾸면
+  PR 에서 샤드 넷이 돌고, `foundation_spark_shards.py` 가 그 변경이 닿는 파일만 나눈다. 실행 전부 경로(락 파일·이 워크플로)만
+  바꾼 PR 은 전처럼 머지 큐에 맡긴다. 비교할 수 없는 PR(경로 모름)도 맡긴다. 머지 큐는 그대로 돈다(기준이 바뀐 뒤의 확인).
+- **왜.** 2026-12-03 S #1854 가 Spark 시험에서 처음 실패한 곳이 머지 큐였다: 약 1시간과 큐 한 바퀴를 잃었다. 3항의 측정에서도
+  PR 자기 실수를 처음 잡은 잡 중 Spark 가 둘로 가장 많았다.
+- **대가(측정: 2026-12-03 까지의 Foundation CI merge_group 실행 60개 중 Spark 가 돈 13개, 샤드 잡 42개).** 샤드 하나 p50 377 s,
+  p90 486 s, 최대 569 s, 실행 하나에 러너 약 1,227 s(20분). PR 에서는 닿는 파일만 돌므로 이보다 작거나 같다. 2026-11-19 이후
+  main 커밋 407개 중 65개(16%)가 이 규칙의 경로를 바꿨다(계산): 그런 PR 의 실행마다 러너 넷·최대 약 20 러너분이 더 들고, 벽시계는
+  Rust 잡과 나란히 돌아 p90 약 8분이다.
+- **시험.** `test_foundation_ci_scope.py` 가 Spark 경로의 PR 은 `spark-runtime` 을 고르고, 락 파일·워크플로만 바꾼 PR 과 경로를
+  모르는 PR 은 맡기는 것을 고정한다.

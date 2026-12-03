@@ -25,7 +25,7 @@ local/CI/staging/production에서 어떤 backend를 바라보는지를 한 곳�
 `FOUNDATION_PLATFORM_RUNTIME_ENV=production`으로 명시하고, 이미 존재하는 production R2와
 Iceberg REST 카탈로그를 공유한다. `FOUNDATION_PLATFORM_EXECUTION_CONTEXT=developer`와
 `FOUNDATION_PLATFORM_PRELAUNCH_SHARED=1`도 함께 요구한다. 이는 `local` 환경의 정의를 바꾸는 것이 아니다. Postgres,
-Valkey, Kafka, Identity, Spark/Trino compute처럼 실제 production endpoint가 레포에 없는
+Valkey, Identity, Spark/Trino compute처럼 실제 production endpoint가 레포에 없는
 백엔드는 로컬 구성을 유지하며, 주소를 추측해 운영에 연결하지 않는다. 외부 출시 전에
 `runtime=local`과 전용 dev R2로 되돌리고 나머지 비운영 백엔드도 분리한다.
 
@@ -52,8 +52,6 @@ Valkey, Kafka, Identity, Spark/Trino compute처럼 실제 production endpoint가
 | Edge 게이트웨이(데이터 전달) | Cloudflare Workers(module Worker, Wrangler) — 이름·호스트·캐시 헤더·CPU 한도는 [r2-connections.contract.json](../platforms/foundation-platform/config/r2-connections.contract.json) 만 소유 | 타일·by-PNU·프로필·지도 편집 Worker 가 비공개 R2 를 읽어 낸다. 모양과 결정은 [전달 계층](./architecture/edge-delivery.md). 실행 중 |
 | CDN 앞문 | Amazon CloudFront(별도 AWS 계정, OpenTofu `hashicorp/aws`) — 문·캐시 정책·예산은 [cdn-front-door.contract.json](../platforms/foundation-platform/config/cdn-front-door.contract.json) 만 소유 | 한국 방문자가 읽는 문(타일·카탈로그·미리보기)을 서울 엣지에서 받고 원점 Worker 의 `Cache-Control` 을 따른다. [전달 계층](./architecture/edge-delivery.md), 루트 ADR-0461·0470. 실행 중 |
 | Object storage | Cloudflare R2, S3 API | `aws-sdk-s3` adapter. 출시 전에는 private 설정으로 production R2 공유; 이후 dev R2 분리. MinIO 미채택 |
-| C2 broker | Redpanda — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | Foundation 실브로커 시험 compose 전용(Intelligence 백본은 루트 ADR-0589 로 지움) |
-| C2 schema registry | Karapace — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | Foundation 실브로커 시험 compose 전용(Intelligence 백본은 루트 ADR-0589 로 지움) |
 | Lakehouse compute | DuckDB(Rust 발행기 안) — 모든 변환과 조회·검사. Spark — Iceberg 표 유지보수와, 아직 옮기지 않은 변환(장부: [lakehouse-engine.contract.json](../platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-engine.contract.json) `engines.spark_sessions`). DuckDB 가 R2 의 Bronze 와 Iceberg 를 읽는 확장(httpfs·avro·iceberg)은 실행 중 내려받지 않고 릴리스가 싣는다 — 판과 다이제스트는 [duckdb-extensions.contract.json](../platforms/foundation-platform/infra/lakehouse/contracts/duckdb-extensions.contract.json). Trino — 독자가 옮겨 갈 때까지. 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | Foundation lakehouse Compose. 역할은 [ADR-0559](./adr/0559-duckdb-in-the-publisher-runs-every-transform-and-query-spark-keeps-only-table-maintenance-and-a-transform-moves-only-on-an-engine-equality-verdict.md) |
 | 층 자료 임시 그룹 처리 | DuckDB — 정확한 crate 버전은 [Foundation Cargo workspace](../platforms/foundation-platform/Cargo.toml)가 소유 | 기존 Rust 정규화에 완전한 건물 그룹을 전달. 영속 원장 아님. [ADR-0127](./adr/0127-floor-duckdb-staging-preserves-normalization-and-native-resource-contracts.md), 기존 Cargo 검증 경로에서 검사하며 운영 설치·실행은 별도 확인 |
 | Unix 입력 파일 열기 | [rustix](https://github.com/bytecodealliance/rustix) — 버전은 Foundation Cargo workspace/lockfile 소유 | 파일 교체 중에도 no-follow·nonblocking open을 보장. 직접 syscall/OS 숫자 상수를 만들지 않음 |
@@ -125,8 +123,7 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 | 공공 source HTTP / Foundation | `reqwest` + rustls로 VWorld/data.go.kr/hub.go.kr/rt.molit 호출 | mock/fixture 또는 보호된 live smoke | 같은 HTTP adapter + staging credentials | 같은 HTTP adapter + production credentials/quota | 실행 중. provider credential은 환경별 |
 | Bronze raw bytes / Foundation | 기준은 원격 dev R2지만 출시 전 private 설정은 production R2 공유 | 보호된 live smoke는 전용 CI R2, credential-free smoke는 logging adapter | 전용 staging R2 bucket | 전용 production R2 bucket | 실행 중. `FOUNDATION_PLATFORM_RUNTIME_ENV`와 bucket guard가 강제 |
 | Bronze ledger / Foundation | PostgreSQL + SQLx | ephemeral PostgreSQL | staging PostgreSQL | production PostgreSQL | 실행 중. DB endpoint만 변경 |
-| outbox/event ledger / Foundation | PostgreSQL outbox + 선택형 Kafka 전달기 + 기존 웹훅/로그 전달기 | 고정 Redpanda/Karapace 실브로커 + Postgres round-trip + outage 계약 테스트 | 관리형 Kafka 호스트와 인증정보 필요 | 관리형 Kafka와 주제/권한 운영 필요 | Kafka는 명시적으로 켤 때만 사용하며 Postgres outbox가 원장; 운영 전 `kafka-integration` 게이트 필수 |
-| collection JobBus / Foundation | 실행 중인 hub.go.kr bulk collector가 PostgresJobBus claim/ack를 사용 | 메모리/fixture + 폐기 가능한 Postgres 계약 테스트 | staging PostgreSQL을 쓰는 같은 adapter | production PostgreSQL을 쓰는 같은 adapter | 레거시 API executor는 비활성화했고 dry-run은 의도적으로 DB/JobBus를 건너뜀 |
+| outbox/event ledger / Foundation | PostgreSQL outbox + 웹훅/로그 전달기 | Postgres round-trip 계약 테스트 | 같은 전달기 | AWS 의 Dagster 자산 `outbox/catalog` 이 RDS 의 outbox 를 전함 | 브로커 없음. Kafka 전달기는 소비자가 없어 지웠다(루트 ADR-0636); 소비자가 생기면 관리형 표준으로 다시 연다 |
 | Silver handoff / Foundation | Spark/Python fixture·JSONL/Parquet | 결정론적 fixture 작업 | Spark batch runtime + R2/Iceberg 자격증명 필요 | 관리형 Spark 호환 runtime + R2/Iceberg | batch 코드는 있으나 실제 backend 종단 간 증거는 제한적 |
 | Gold projection / Foundation | 발행기 안의 DuckDB + 공통 판 드라이버(`kind_versions_build`, 루트 ADR-0615·ADR-0622) | 레인의 SQL fixture 시험(`cargo test`) | 같은 발행기 + R2/Iceberg 읽기 자격증명 | 같은 발행기 + R2/Iceberg 읽기 자격증명 | 판 표는 발행기가 짓는다; 남은 Spark Gold 작업은 엔진 장부(`lakehouse-engine.contract.json`)가 센다(dbt 는 루트 ADR-0588 로 지움) |
 | Iceberg/Trino query / Foundation | Trino shell; R2 catalog 속성을 주입하면 실제 조회 | 자격증명 없는 shell 또는 보호된 R2 | R2 catalog + staging 자격증명 | R2 catalog + production 자격증명 | Compose만으로 backend 연결은 증명되지 않음 |
@@ -134,8 +131,6 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 | Catalog publish / Foundation | 기준은 dev R2 + local Postgres지만 출시 전 private 설정은 production R2/catalog 공유 | logging/protected smoke | staging R2/Postgres | production R2/Postgres | code path 실행 중, production rollout gate 필요 |
 | normalization proposal / Intelligence | local PostgreSQL workflow + mock/provider gateway | mock or explicit protected LLM lane | LLM provider credentials 필요 | LLM provider/quotas/approval policy 필요 | proposal adapter/worker 존재, provider standard 미선정 |
 | normalization review/apply / Foundation | review/apply against local Postgres | fixture DB | staging approval gate | production approval gate | Foundation write authority; Intelligence write 권한 없음 |
-| C2 event broker / Foundation | 개발·검증은 Redpanda; 운영은 관리형 Kafka 호환 브로커 | Redpanda/Karapace 실브로커 계약 테스트 + Postgres outbox live gate | 운영 브로커 주소·인증·주제 권한 필요 | 운영 브로커·보존·권한 정책 필요 | 로컬 Redpanda는 운영 대체가 아니며 Foundation 전달기는 선택형; Kafka 원장은 Postgres outbox |
-| C2 schema registry / Foundation | 개발·검증은 Karapace; 운영은 관리형 호환 등록소 | Karapace 계약·실등록 테스트 | 운영 등록소 주소·인증 필요 | 운영 등록소와 호환성 정책 필요 | 개발용과 운영용을 같은 이름으로 섞지 않음 |
 | Identity / Auth | Zitadel + PostgreSQL + Valkey Compose | mock/protected identity tests | Zitadel deployment/issuer 필요 | Zitadel deployment/issuer 필요 | local IdP 실행, production 배선 미완료 |
 | App cache/session / Gongzzang | Valkey; code env is `REDIS_URL` | test fixture or isolated cache | managed Valkey endpoint | managed Valkey endpoint | runtime version 통일, endpoint만 변경 |
 | Search | PostgreSQL 전문검색(`simple`) 신호 3종(형태소·원문·제목) + `lindera` `5.1` 한국어 형태소(mecab-ko-dic), RRF(k=60) 융합; Meilisearch ADR only | 인메모리·Postgres 공유 계약 테스트 | provider 미선정 | provider 미선정 | 비계 테넌트 한정. HTTP route 없음. 벡터·재순위 없음. 결과 조립은 출처별 상한 3 + 이웃 문맥. 근거는 [ADR-0003](../platforms/intelligence-platform/docs/adr/0003-korean-morphology-in-rust.md)·[ADR-0004](../platforms/intelligence-platform/docs/adr/0004-retriever-fusion-over-a-single-scorer.md)·[ADR-0005](../platforms/intelligence-platform/docs/adr/0005-result-assembly-diversity-and-context.md) |
@@ -162,8 +157,7 @@ SSOT로 사용한다. 이 표는 기술 현황을, 로드맵은 실제 다음 �
 버전 혼용은 현재 canonical 기준으로 정리했지만 다음은 “버전 문제”가 아니라 아직 운영
 선택·배선이 끝나지 않은 항목이다.
 
-1. Production Kafka broker, schema registry, topic ownership, ACL, deployment가 없다.
-   Redpanda/Karapace local compose가 운영 Kafka 생산을 의미하지 않는다.
+1. (지움) Kafka 전달기와 Redpanda/Karapace 시험 compose 는 소비자가 없어 루트 ADR-0636 으로 지웠다.
 2. (지움) dbt 프로젝트는 아무도 돌리지 않아 루트 ADR-0588 로 지웠다.
 3. R2/Iceberg Compose는 credential-less shell을 띄울 수 있을 뿐 실제 catalog backend 연결을
    증명하지 않는다.
@@ -199,4 +193,3 @@ SSOT로 사용한다. 이 표는 기술 현황을, 로드맵은 실제 다음 �
 - [`products/gongzzang/package.json`](../products/gongzzang/package.json), [`products/gongzzang/pnpm-lock.yaml`](../products/gongzzang/pnpm-lock.yaml)
 - [`platforms/foundation-platform/docker-compose.yml`](../platforms/foundation-platform/docker-compose.yml)
 - [`platforms/foundation-platform/compose.lakehouse.yml`](../platforms/foundation-platform/compose.lakehouse.yml)
-- [`platforms/foundation-platform/docker/kafka-live.compose.yml`](../platforms/foundation-platform/docker/kafka-live.compose.yml)
