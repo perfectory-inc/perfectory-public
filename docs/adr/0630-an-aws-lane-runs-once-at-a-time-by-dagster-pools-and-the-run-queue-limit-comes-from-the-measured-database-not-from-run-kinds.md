@@ -233,3 +233,11 @@ https://docs.dagster.io/guides/operate/managing-concurrency). 시험: `test_a_ru
 가 된다. Dagster 1.13.27 의 dequeue 는 풀을 보기 전에 우선순위로 줄을 세운다(`_priority_sort`). Onbid 가 오래 기다리는 것은 RTMS 의
 한 번뿐인 밀린 달 run(키의 최대 속도로 약 2.5 시간) 동안이고, 코디네이터가 받아들였다. RTMS 를 짧은 run 으로 쪼개는 것(달 조각마다 Dagster
 파티션)은 키를 몇 시간 잡는 run 이 일상이 될 때 다시 본다. 시험: 같은 이름의 시험에 Onbid 가 먼저 큐에 든 RTMS 를 앞지르는 경우를 더했다.
+
+키를 잡은 run 은 기다리는 run 에 양보한다(코디네이터 결정). 할당량 답이 아닌 429 는 끝없이 기다리므로(root ADR-0629 덧붙임 e), 그 run 이
+풀을 몇 시간 잡으면 Onbid 의 매시 run 이 굶는다. 숫자 없이 Dagster 의 상태로 닫는다. 키를 선언한 레인의 op 는 명령이 도는 동안 계약의
+`dagster.automation.minimum_interval_seconds` 마다 인스턴스의 큐를 본다(`queued_lanes`, `collect_lane.waiting_on_pool`). 같은 풀의 run 이
+줄 서 있으면 `FOUNDATION_PLATFORM_YIELD_FILE` 의 파일을 만든다. 명령은 429 를 기다리다 그 파일을 보면 상태를 저장하고 WARN 'yielded' 로
+끝난다. op 는 그 run 에 태그 `perfectory-platform/yielded` 를 단다. 레인의 run 상태 센서 `<레인>_requeue`(Dagster `run_status_sensor`,
+SUCCESS)가 그 태그의 run 뒤에 레인의 job 을 다시 띄운다. 기다리던 run 은 먼저 줄 섰고 우선순위도 높으니 먼저 선다. 시험:
+`test_a_run_of_a_key_yields_to_a_queued_run_of_its_pool_and_is_started_again_after`(Dagster 의 인스턴스와 센서 문맥).

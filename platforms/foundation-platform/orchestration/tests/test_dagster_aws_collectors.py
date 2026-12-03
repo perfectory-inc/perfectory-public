@@ -1018,6 +1018,46 @@ class OneRunOfALaneAtATime(unittest.TestCase):
         self.assertNotIn(collect_lane.PRIORITY_TAG, collect_lane.run_tags(collect_lane.contract(), self.RTMS,
                                                                           lanes[self.RTMS]))
 
+    def test_a_run_of_a_key_yields_to_a_queued_run_of_its_pool_and_is_started_again_after(self):
+        # Root ADR-0630, 2026-12-04 note (coordinator): an RTMS run waiting out a co-user's 429s would hold the key's
+        # pool for hours; its op watches the queue, makes the yield file once a run of the pool waits, and a run that
+        # yielded is started again by the lane's requeue sensor.
+        module, collect_lane = load(hosted=set())
+        platform = collect_lane.contract()
+        lanes = platform["collect"]["lanes"]
+        self.assertTrue(collect_lane.waiting_on_pool(platform, self.RTMS, lanes[self.RTMS], {self.ONBID}))
+        self.assertFalse(collect_lane.waiting_on_pool(platform, self.RTMS, lanes[self.RTMS], {self.COURT}))
+        self.assertFalse(collect_lane.waiting_on_pool(platform, self.COURT, lanes[self.COURT], {self.COURT}),
+                         "a lane of no key never yields")
+        repository = module.defs.get_repository_def()
+        sensors = {sensor.name: sensor for sensor in repository.sensor_defs}
+        self.assertIn(f"{self.ONBID}_requeue", sensors)
+        self.assertNotIn(f"{self.COURT}_requeue", sensors)
+        instance = dagster.DagsterInstance.ephemeral()
+        onbid = repository.get_job(module.lane_job_name(self.ONBID))
+        instance.create_run_for_job(onbid, status=dagster.DagsterRunStatus.QUEUED, tags=dict(onbid.run_tags))
+        self.assertEqual(module.queued_lanes(instance), {self.ONBID}, "the queue as Dagster's instance holds it")
+
+        @dagster.op
+        def nothing():
+            return None
+
+        def finished(tags):
+            @dagster.job(name=f"run_{len(tags)}", tags=tags)
+            def run():
+                nothing()
+
+            result = run.execute_in_process(instance=instance)
+            return result, dagster.build_run_status_sensor_context(
+                sensor_name=f"{self.RTMS}_requeue", dagster_instance=instance, dagster_run=result.dagster_run,
+                dagster_event=result.get_run_success_event())
+
+        sensor = sensors[f"{self.RTMS}_requeue"]
+        result, context = finished({collect_lane.LANE_TAG: self.RTMS, collect_lane.YIELDED_TAG: "true"})
+        self.assertEqual(sensor(context).run_key, result.run_id)
+        _, context = finished({collect_lane.LANE_TAG: self.RTMS})
+        self.assertIsNone(sensor(context), "a run that read to its end is not started again")
+
     def test_two_queued_runs_of_one_lane_start_one(self):
         self.assertEqual(len(dequeued([], [("first", self.ONBID, "job"), ("second", self.ONBID, "sensor")])), 1)
 

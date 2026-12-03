@@ -332,6 +332,21 @@ def pool(job_id, lane):
     return f"key/{keys[0]}" if keys else job_id
 
 
+# A run of a key's pool can wait out the provider's 429s for long (root ADR-0629, addendum 2026-12-04 e). While it
+# runs, its op makes the file YIELD_ENV names when a run of the same pool is queued; the command's 429 wait then ends
+# the run, which carries YIELDED_TAG, and the lane's requeue sensor starts it again behind the waiting run (root
+# ADR-0630, 2026-12-04 note; data_go_kr_onbid_collect/parked.rs).
+YIELD_ENV = "FOUNDATION_PLATFORM_YIELD_FILE"
+YIELDED_TAG = "perfectory-platform/yielded"
+
+
+def waiting_on_pool(platform, job_id, lane, queued):
+    """Whether one of the `queued` runs' lanes (their LANE_TAG) is in lane `job_id`'s key pool."""
+    lanes = platform["collect"]["lanes"]
+    own = pool(job_id, lane)
+    return bool(lane.get("secrets")) and any(other in lanes and pool(other, lanes[other]) == own for other in queued)
+
+
 def run_tags(platform, job_id, lane, job_list=None):
     """The run's ECS task: the lane's role and size class, and its kind and lane labels. The lane's sensor and its job
     carry them (definitions.py). No time number: the platform's one ceiling is the instance's run monitoring
