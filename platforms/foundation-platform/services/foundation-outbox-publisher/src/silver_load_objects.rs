@@ -120,9 +120,11 @@ pub(crate) fn select(
     selection
 }
 
-/// `main`'s lineage back to the oldest snapshot the table still keeps: that snapshot's commit time
-/// (before it no load could have missed an object), and whether it is the table's first (no parent),
-/// so that no snapshot, and no load record with it, has expired. A table never written is complete.
+/// `main`'s lineage back to the oldest snapshot the table still keeps.
+///
+/// That snapshot's commit time (before it no load could have missed an object), and whether it is
+/// the table's first (no parent), so that no snapshot, and no load record with it, has expired. A
+/// table never written is complete.
 pub(crate) fn kept_lineage(log: &IngestCommitLog) -> (Option<DateTime<Utc>>, bool) {
     let mut oldest = log.head.and_then(|head| log.snapshots.get(&head).copied());
     while let Some((Some(parent), _)) = oldest {

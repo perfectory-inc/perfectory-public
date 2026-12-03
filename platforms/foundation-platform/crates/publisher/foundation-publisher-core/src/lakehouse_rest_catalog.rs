@@ -138,7 +138,9 @@ impl AuthManager for KeptSession {
 /// Seconds before its token's `exp` that a session is renewed.
 const RENEW_BEFORE_EXPIRY_SECONDS: i64 = 120;
 
-/// The catalog session, renewed before its token expires. iceberg-catalog-rest 0.11's `OAuth2`
+/// The catalog session, renewed before its token expires.
+///
+/// iceberg-catalog-rest 0.11's `OAuth2`
 /// session keeps its first token for good ("TODO: Support automatic token refreshing",
 /// `auth/oauth2.rs`) and a lane's token lives 60 minutes (`lakekeeper-prod.contract.json`
 /// `lane_access_token_minutes`): a load longer than that failed its commit with 401 (W121e,

@@ -153,7 +153,7 @@ class DataGoKrFileDataCommand(unittest.TestCase):
         self.assertEqual(loaded.stdout.splitlines()[-1], "foundation-job-outcome unchanged")
         calls = (self.fake / "calls.log").read_text().splitlines()[1:]
         self.assertNotIn("collect-data-go-kr-file-data", [c.split(" ")[0] for c in calls], "the load asks no portal")
-        self.assertEqual([c.split(" ")[1] for c in calls[:-1]], ["silver." + slug for slug in expected])
+        self.assertEqual([c.split(" ")[1] for c in calls[:-1]], [files[slug]["table"] for slug in expected])
         self.assertEqual(calls[-1].split(" ")[0], "load-data-go-kr-file-data-silver")
         plans = (self.fake / "load.log").read_text(encoding="utf-8").splitlines()[-1].split()
         self.assertEqual(plans, sorted(expected), "one load over every table's plan, for the code-change follow-up too")
