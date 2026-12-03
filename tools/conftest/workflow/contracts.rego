@@ -134,11 +134,10 @@ release_trigger(document) if {
 
 # Root ADR-0627 §5: aws-apply.yml runs once the release build on main has finished, or by hand. The
 # release build runs on no pull request, and the apply takes none of its artifacts.
-# W126f item 7: codeql.yml analyzes each push to main and, by schedule, the whole tree and the open alerts; no
-# pull request runs it (the merge queue is runner-bound).
+# W126f item 7, W126g: codeql.yml analyzes main by schedule or by hand, never on a push (a superseded analysis left
+# every main commit a cancelled check the host's deploy refused) nor a pull request (the merge queue is runner-bound).
 codeql_trigger(document) if {
-	trigger_names(document) == {"push", "schedule", "workflow_dispatch"}
-	triggers(document).push == {"branches": ["main"]}
+	trigger_names(document) == {"schedule", "workflow_dispatch"}
 }
 
 deploy_trigger(document) if {
