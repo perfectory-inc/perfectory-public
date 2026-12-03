@@ -709,3 +709,12 @@ V-World 는 새 판에 같은 번호를 다시 쓴다(루트 ADR-0148). 계획�
 모두 꺼지는 둘(`silver_industrial_complexes`, `complex_boundary_release`)은 §7 대로 작업째 끈다(작업 목록이 그런 작업을 거부한다).
 
 **W123k.** 두 레인이 호스트에 산 뒤(HUB 168 파일·V-World 첫 계획, 2026-12-03) 호스트의 매일 훑기를 지웠다: 작업 `source_sweep`(정의의 `jobs`), 유닛·드롭인, `daily-source-sweep.sh`·`vworld-sweep-lane.sh`·`vworld-login.sh`·`source_sweep_metrics.py`, 그 RAON 레인 `raon-large-files.sh` 와 운영자 스크립트의 `raon` 갈래, 상태 디렉터리 둘, 런타임 비밀 소비자 둘, Prometheus 묶음 `foundation-source-sweep`(지표의 생산자가 없다)과 그 시험. 그래프의 변 둘은 `aws_jobs` 가 지니고, `via` 는 레인의 명령이다. 비밀 묶음 `source-sweep`(`source-sweep.env`)은 다른 유닛이 읽으므로 남는다.
+
+## 2026-12-03 덧붙임 (W126h): 원장 들이기는 들일 것이 있을 때만
+
+- 측정: `terraform_data.ledger_import` 의 트리거가 작업 정의 revision 이라 릴리스 이미지마다 바뀌었고, 들이기(A4)가 적용마다
+  13분 15초 돌았다(들일 것이 없어도: 가져오기는 있는 줄을 그대로 둔다).
+- 결정(코디네이터 승인): 트리거는 옮기는 원천(`config/lakekeeper-declaration.v1.json` `ledger_sources`)과 들이는 코드
+  (`bronze_ledger_move.rs`)뿐이다. 호스트의 내보내기가 이 적용 뒤에 쓰일 수 있으므로, `collect_lane.import_ledger` 는 선언된
+  원천의 내보내기가 아직 없으면 아무것도 들이지 않고 실패한다: 단계가 tainted 로 남아 다음 적용이 들인다(전에는 이미지마다
+  다시 돈 것이 이 경쟁을 가렸다). 시험: `test_aws_collect_lane.py` TheLedgerImport.

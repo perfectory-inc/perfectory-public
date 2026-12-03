@@ -425,6 +425,21 @@ with open(SEEN, "a", encoding="utf-8") as seen:
 
 
 class TheLedgerImport(unittest.TestCase):
+    DECLARATION = {"ledger_sources": {"lane_x": ["a__b"], "lane_y": ["c__d"]}}
+
+    def test_a_declared_source_without_its_export_fails_before_anything_is_imported(self):
+        """W126h: the apply runs the import only when ledger_sources or the importer changes, and the host may
+        export after this apply; a missing export fails the step (tainted, the next apply retries) instead of
+        passing with the source's history left out."""
+        exports = {f"{collect_lane.LEDGER_EXPORTS}2026-11-28-a__b.jsonl.gz": b"x"}
+        vendor = Vendor({**Vendor().answer, "reader": {"access_key_id": "rk", "secret_access_key": "rs",
+                                                       "session_token": "rt"}})
+        with self.assertRaises(collect_lane.RunFailed) as raised:
+            collect_lane.import_ledger("run-1", secrets_for(), vendor, [].append, program=["/nonexistent/importer"],
+                                       store_factory=lambda credentials: Store(exports), declaration=self.DECLARATION)
+        self.assertIn("c__d", str(raised.exception))
+        self.assertNotIn("a__b", str(raised.exception))
+
     def test_every_export_is_imported_once_with_the_reader_keys_and_the_ledger(self):
         exports = {f"{collect_lane.LEDGER_EXPORTS}2026-11-28-a__b.jsonl.gz": b"x",
                    f"{collect_lane.LEDGER_EXPORTS}2026-11-28-c__d.jsonl.gz": b"y",
@@ -437,7 +452,8 @@ class TheLedgerImport(unittest.TestCase):
             fake.write_text(FAKE_IMPORT.replace("SEEN", repr(str(seen))), encoding="utf-8")
             imported = collect_lane.import_ledger("run-1", secrets_for(), vendor, [].append,
                                                   program=[sys.executable, str(fake)],
-                                                  store_factory=lambda credentials: Store(exports))
+                                                  store_factory=lambda credentials: Store(exports),
+                                                  declaration=self.DECLARATION)
             lines = seen.read_text(encoding="utf-8").splitlines()
         self.assertEqual(imported, sorted(key for key in exports if key.endswith(".jsonl.gz")))
         self.assertEqual([line.split()[1] for line in lines], imported)
