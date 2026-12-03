@@ -139,6 +139,9 @@ build_binaries() {
       apt-get install -y --no-install-recommends cmake libclang-dev >/dev/null 2>&1
       command -v cmake >/dev/null || { printf "cmake install failed\n" >&2; exit 1; }
       ls /usr/lib/llvm-*/lib/libclang.so* >/dev/null 2>&1 || { printf "libclang install failed\n" >&2; exit 1; }
+      # A key the store refuses fails sccache v0.18.0 server start (src/server.rs storage check) and then every
+      # compile: the host probe passed, but the key can be revoked since. Then build without the cache.
+      if [ -n "${RUSTC_WRAPPER:-}" ]; then "$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi
       cargo build --locked --quiet -p foundation-api --bin foundation-migrate
       cargo build --locked --quiet -p foundation-outbox-publisher
       if [ -n "${RUSTC_WRAPPER:-}" ]; then
