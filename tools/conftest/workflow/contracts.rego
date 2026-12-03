@@ -336,6 +336,29 @@ deny contains msg if {
 	msg := sprintf("%s: a run hides its own failure with `%s` (%v)", [path, fallback, location])
 }
 
+# A job that acts on production through the release's deploy scripts (it assumes an AWS role and runs
+# scripts/deploy/) reads the tree as the release has it, its declared artifacts included: they are never committed,
+# and generate-declared.sh writes them after the checkout (root ADR-0418). On 2026-12-03 cloudflare-apply's first
+# `Deploy the Workers` (#1896) ran worker_autodeploy.py without them and failed on the missing
+# config/r2-connections.contract.json (W123m).
+deny contains msg if {
+	some [path, document] in workflows
+	some id, job in jobs(document)
+	steps := object.get(job, "steps", [])
+	some role in steps
+	startswith(object.get(role, "uses", ""), "aws-actions/configure-aws-credentials@")
+	some index, step in steps
+	contains(object.get(step, "run", ""), "scripts/deploy/")
+	not generated_before(steps, index)
+	msg := sprintf("%s: job %s runs scripts/deploy/ without bash \"$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh\" before it (root ADR-0418)", [path, id])
+}
+
+generated_before(steps, index) if {
+	some earlier, step in steps
+	earlier < index
+	contains(object.get(step, "run", ""), "scripts/ci/generate-declared.sh")
+}
+
 # Debian packages come through scripts/ci/apt-install.sh, which skips what the runner has, installs
 # from the package cache, probes mirrors and retries. On 2026-11-11 the runners could not resolve any
 # ubuntu.com mirror and every bare `apt-get` in CI ran past 20 minutes and failed (#1267, #1313,
