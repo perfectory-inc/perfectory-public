@@ -157,6 +157,21 @@ jobs:
         env:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: cp "$BUNDLE" "$RUNNER_TEMP/release/manifest.sigstore.json"
+      # What the release holds (root ADR-0300 P3, W126f): syft's CycloneDX of the tree it was built from, the same
+      # SBOM foundation-ci makes (tools/syft.env), attested to the same manifest and blobs, so
+      # `gh attestation verify --predicate-type https://cyclonedx.org/bom` answers for any of them.
+      - name: Make the release's SBOM
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/scripts/ci/fetch_pinned.py" tool syft --output "$RUNNER_TEMP/syft.tar.gz"
+          tar xzf "$RUNNER_TEMP/syft.tar.gz" -C "$RUNNER_TEMP" syft
+          "$RUNNER_TEMP/syft" "dir:platforms/foundation-platform" --exclude='./target/**' --source-name=foundation-platform --source-version="$GITHUB_SHA" \
+            --output=cyclonedx-json="$RUNNER_TEMP/release-sbom.cdx.json"
+      - name: Attest the SBOM to the manifest and every blob
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2 (SHA pin, ADR 0028)
+        with:
+          subject-checksums: ${{ runner.temp }}/release/subjects.sha256
+          sbom-path: ${{ runner.temp }}/release-sbom.cdx.json
       - name: Publish to GitHub's container registry
         env:
           GITHUB_TOKEN: ${{ github.token }}

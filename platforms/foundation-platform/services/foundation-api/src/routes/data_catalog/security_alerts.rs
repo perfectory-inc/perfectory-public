@@ -162,6 +162,7 @@ mod tests {
             series(&body, "foundation_security_advisories_readable"),
             vec![
                 "foundation_security_advisories_readable{source=\"cargo-advisories\",reason=\"github-error\"} 0",
+                "foundation_security_advisories_readable{source=\"codeql\",reason=\"\"} 1",
                 "foundation_security_advisories_readable{source=\"dependabot\",reason=\"\"} 1",
                 "foundation_security_advisories_readable{source=\"osv-ratchet\",reason=\"\"} 1",
             ]
@@ -200,7 +201,8 @@ mod tests {
     {
         let body = render(Some(&example()?), at("2026-10-13T06:00:00Z")?);
         let readable = series(&body, "foundation_security_advisories_readable");
-        assert_eq!(readable.len(), 3);
+        // dependabot, osv-ratchet, cargo-advisories, codeql.
+        assert_eq!(readable.len(), 4);
         assert!(readable
             .iter()
             .all(|line| line.contains("reason=\"stale\"") && line.ends_with(" 0")));

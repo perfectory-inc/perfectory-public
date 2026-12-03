@@ -298,6 +298,23 @@ test_security_events_write_only_in_the_daily_advisory_scan if {
 	refused(array.concat(one(valid), named("dependency-advisories.yml", object.union(scanner, {"true": {"push": {"branches": ["main"]}}}))))
 }
 
+# W126f item 7: CodeQL writes code scanning alerts from main pushes and its schedule, never a pull request, and is
+# no required context; its verdict job only reads them.
+test_codeql_runs_on_main_and_takes_only_security_events if {
+	codeql := {
+		"true": {"push": {"branches": ["main"]}, "schedule": [{"cron": "0 0 * * *"}], "workflow_dispatch": null},
+		"permissions": {"contents": "read"},
+		"jobs": {
+			"analyze": {"name": "Analyze", "runs-on": "ubuntu-24.04", "permissions": {"contents": "read", "security-events": "write"}, "steps": [{"run": "echo"}]},
+			"verdict": {"name": "Verdict", "runs-on": "ubuntu-24.04", "permissions": {"contents": "read", "security-events": "read"}, "steps": [{"run": "echo"}]},
+		},
+	}
+	accepted(array.concat(one(valid), named("codeql.yml", codeql)))
+	refused(array.concat(one(valid), named("other.yml", codeql)))
+	refused(array.concat(one(valid), named("codeql.yml", object.union(codeql, {"true": {"pull_request": null}}))))
+	refused(array.concat(one(valid), named("codeql.yml", json.patch(codeql, [{"op": "add", "path": "/jobs/analyze/permissions/actions", "value": "read"}]))))
+}
+
 test_local_action_is_refused if {
 	refused(one(with_job("test", "steps", [{"uses": "./.github/actions/setup"}])))
 }
