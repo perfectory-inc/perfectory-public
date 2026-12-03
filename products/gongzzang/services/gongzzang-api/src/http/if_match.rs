@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, StatusCode};
 
 use crate::http::problem::{problem, ProblemResponse};
 
-/// The version in the `if-match` header (a bare integer, or one in ETag quotes).
+/// The version in the `if-match` header (a bare integer, or one in `ETag` quotes).
 ///
 /// # Errors
 ///
