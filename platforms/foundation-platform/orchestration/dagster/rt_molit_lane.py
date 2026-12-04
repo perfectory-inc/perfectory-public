@@ -2,8 +2,8 @@
 ADR-0349, ADR-0559; the shape of root ADR-0616 §8, publisher_lane.silver_load).
 
 `DuckDB` inside the publisher loads it (`load-rt-molit-real-transaction-silver`): the Bronze exports no
-commit of silver.real_transaction records, oldest landing first, each in its own commit, the lines not
-loaded first to silver.real_transaction_rejected. This module says only what is owed: one plan of
+commit of silver.real_transaction records, oldest landing first, one export per (dataset, month) a pass
+and one commit per table a pass, the lines not loaded first to silver.real_transaction_rejected. This module says only what is owed: one plan of
 silver.real_transaction over every dataset of the source contract, within its window.
 
 NOT part of the code location's definitions (definitions.py): until the lane moves to AWS (root

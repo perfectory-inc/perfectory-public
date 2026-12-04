@@ -136,5 +136,22 @@ class SilverLaneTest(unittest.TestCase):
         self.assertNotIn("rt_molit_lane", (DAGSTER / "definitions.py").read_text(encoding="utf-8"))
 
 
+class PassBoundIsMeasured(unittest.TestCase):
+    """The AWS lane's pass bound comes from its measurements (coordinator 2026-12-04): the objects that fit the
+    pass's time budget at their measured p90 after the pass's own work, and their stage fits the lane's disk."""
+
+    def test_max_objects_is_what_the_budget_fits_and_its_stage_fits_the_disk(self):
+        root = pathlib.Path(__file__).resolve().parents[2]
+        load = json.loads((root / "infra/lakehouse/contracts/rt-molit-real-transaction.contract.json")
+                          .read_text(encoding="utf-8"))["silver_load"]
+        derived = int((load["run_time_budget_seconds"] - load["run_start_seconds"]) // load["measured_object_seconds"]["p90"])
+        self.assertEqual(load["max_objects"], derived)
+        collect = json.loads((root / "config/aws-platform.contract.json").read_text(encoding="utf-8"))["collect"]
+        lane = next(lane for lane in collect["lanes"].values() if lane["command"] == "run-rt-molit-real-transaction-silver")
+        disk = collect["size_classes"][lane["size"]].get("ephemeral_storage_gib", 20) * 2**30
+        # A quarter: the plan's downloaded exports and the stage's spill share the disk.
+        self.assertLess(load["max_objects"] * load["measured_stage_bytes_per_object"]["max"], disk / 4)
+
+
 if __name__ == "__main__":
     unittest.main()
