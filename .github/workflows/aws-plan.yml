@@ -2,7 +2,10 @@ name: aws-plan
 # Root ADR-0627 §5: a pull request that reaches an AWS stack's inputs (tools/ci/change-scope.json) plans every
 # stack of the platform account with the plan role, reading the states without their lock, and keeps one
 # comment on the pull request with the plans' resource addresses, actions and attribute names, never a value
-# (§6). The plan role trusts a pull request's run only, and the workflow asks for it only on a pull request from
+# (§6). Each plan is validated as the apply would meet it (W131): every policy document it renders held under its
+# size limit and checked by IAM's own validator (Access Analyzer ValidatePolicy, ERROR findings), the same step every
+# apply's plan runs (scripts/deploy/aws-stack.py oversized, invalid); the reconciler's checks of the generated
+# declaration run in Rust CI (foundation-outbox-publisher's test). The plan role trusts a pull request's run only, and the workflow asks for it only on a pull request from
 # a branch of this repository; the merge queue and the nightly full run get no role and validate every stack.
 # main applies after the release build (aws-apply.yml).
 on:
@@ -46,7 +49,7 @@ jobs:
   plan:
     needs: [scope]
     if: ${{ needs.scope.outputs.affected == 'true' }}
-    name: Plan the AWS stacks
+    name: Plan and validate the AWS stacks
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     # The plan role's token (id-token) and the pull request's one comment (pull-requests), root ADR-0627 §5.

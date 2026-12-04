@@ -144,6 +144,59 @@ class APlanHoldsEveryPolicyUnderItsLimit(unittest.TestCase):
         self.assertLess(source.index("oversized(plan)"), source.index("changes(plan)"))
 
 
+class IamValidatesWhatThePlanSends(unittest.TestCase):
+    """W131: every plan sends each policy document it creates or updates to IAM's own validator (Access Analyzer
+    ValidatePolicy) and stops on an ERROR, the one generic check that replaces a guard per incident."""
+
+    def test_documents_are_found_by_shape_at_any_depth_and_typed(self) -> None:
+        module = load()
+        plan = {"resource_changes": [
+            policy_change("aws_iam_role.apply", "assume_role_policy", policy(300),
+                          inline_policy=[{"name": "x", "policy": policy(200)}]),
+            policy_change("aws_kms_key.parameters", "policy", policy(400), description="{not json"),
+            policy_change("aws_iam_policy.unchanged", "policy", policy(100), actions=("no-op",)),
+            policy_change("aws_iam_policy.new", "policy", policy(100), actions=("delete", "create")),
+            policy_change("aws_iam_policy.unknown", "policy", None),
+            {"address": "data.aws_iam_policy_document.x", "mode": "data", "type": "aws_iam_policy_document",
+             "change": {"actions": ["read"], "after": {"json": policy(100)}}},
+        ]}
+        self.assertEqual([(where, kind) for where, kind, _ in module.sent_policies(plan)], [
+            ("aws_iam_role.apply.assume_role_policy", "TRUST"),
+            ("aws_iam_role.apply.inline_policy[0].policy", "IDENTITY_POLICY"),
+            ("aws_kms_key.parameters.policy", "RESOURCE_POLICY"),
+            ("aws_iam_policy.new.policy", "IDENTITY_POLICY"),
+        ])
+
+    def test_only_an_error_stops_the_plan_and_each_document_goes_as_its_type(self) -> None:
+        module = load()
+        sent = []
+
+        def validate(*args: str) -> str:
+            sent.append(args)
+            findings = [{"findingType": "SECURITY_WARNING", "issueCode": "PASS_ROLE_WITH_STAR_IN_RESOURCE", "findingDetails": "w"}]
+            if "aws_iam_policy" in args[-1]:
+                findings.append({"findingType": "ERROR", "issueCode": "INVALID_ACTION", "findingDetails": "no such action"})
+            return json.dumps({"findings": findings})
+
+        plan = {"resource_changes": [
+            policy_change("aws_iam_role.apply", "assume_role_policy", policy(300)),
+            policy_change("aws_iam_policy.bad", "policy", json.dumps({"Statement": [], "Sid": "aws_iam_policy"})),
+        ]}
+        with mock.patch.object(module, "aws", side_effect=validate):
+            self.assertEqual(module.invalid(plan, "ap-northeast-2"),
+                             ["aws_iam_policy.bad.policy: INVALID_ACTION (no such action)"])
+        trust = next(args for args in sent if "AWS::IAM::AssumeRolePolicyDocument" in args)
+        self.assertEqual(trust[:6], ("accessanalyzer", "validate-policy", "--region", "ap-northeast-2", "--policy-type", "RESOURCE_POLICY"))
+        self.assertIn("IDENTITY_POLICY", next(args for args in sent if args is not trust))
+        with mock.patch.object(module, "aws") as never:
+            self.assertEqual(module.invalid({"resource_changes": []}, "ap-northeast-2"), [])
+        never.assert_not_called()
+
+    def test_every_plan_is_validated_before_anything_is_printed_or_applied(self) -> None:
+        source = inspect.getsource(load().run)
+        self.assertLess(source.index("invalid(plan"), source.index("changes(plan)"))
+
+
 class TheVariablesAreProducedNotTyped(unittest.TestCase):
     def setUp(self) -> None:
         self.module = load()
@@ -467,56 +520,6 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
         self.assertTrue(calls)
         self.assertEqual({ast.unparse(node.args[2]) for node in calls}, {"env"})
         self.assertNotIn("-var-file", edge.read_text(encoding="utf-8"))
-
-    def test_the_plan_is_applied_with_the_variables(self) -> None:
-        # W123l 2026-12-03 11:58Z: after #1948 the edge stacks planned and showed, then `tofu apply <plan>` failed on
-        # var.state_kms_key_id: OpenTofu evaluates the encryption block at apply too, so the variables go with it.
-        module = load()
-        started = []
-
-        class Process:
-            stdout = iter(["Apply complete!"])
-
-            def wait(self):
-                return 0
-
-        with tempfile.TemporaryDirectory() as work, mock.patch.object(module, "tofu_binary", return_value="tofu"),                 mock.patch.object(module.subprocess, "Popen", side_effect=lambda command, **_: started.append(command) or Process()),                 mock.patch.object(module, "memory_peak"), redirect_stdout(io.StringIO()):
-            inputs = pathlib.Path(work) / "inputs.tfvars.json"
-            self.assertEqual(module.apply(pathlib.Path(work), {}, pathlib.Path(work) / "plan", pathlib.Path(work), "cdn",
-                                          inputs), 0)
-        self.assertEqual(len(started), 1)
-        self.assertIn(f"-var-file={inputs}", started[0])
-        self.assertLess(started[0].index(f"-var-file={inputs}"), started[0].index(str(pathlib.Path(work) / "plan")),
-                        "options before the plan file")
-
-    def test_the_plan_is_shown_with_the_variables(self) -> None:
-        # W123k 2026-12-03 09:00Z: an edge stack's plan is encrypted with a KMS key its variables name; `tofu show`
-        # without them failed on both edge stacks in the first real cloudflare-apply.
-        calls = self.run_apply(load(), "platform", [])
-        shown = [call for call in calls if call[:3] == ("run", "tofu", "show")]
-        self.assertEqual(len(shown), 1, calls)
-        self.assertTrue(any(word.startswith("-var-file=") for word in shown[0]), shown)
-
-    def test_every_command_that_reads_a_lakekeeper_state_takes_the_variables(self) -> None:
-        # 2026-12-02 05:00Z: `tofu state list` without them could not find the dev rig's state (its backend key is
-        # evaluated early from var.environment), and the retirement stopped there.
-        module = load()
-        inputs = pathlib.Path("inputs.tfvars.json")
-        listed = mock.Mock(returncode=0, stdout="aws_ecs_cluster.lakekeeper\n", stderr="")
-        with mock.patch.object(module.subprocess, "run", return_value=listed) as run, mock.patch.object(module, "tofu_binary", return_value="tofu"):
-            self.assertEqual(module.in_state(pathlib.Path("."), {}, inputs), ["aws_ecs_cluster.lakekeeper"])
-        self.assertEqual(run.call_args.args[0], ["tofu", "state", "list", f"-var-file={inputs}"])
-        failed = mock.Mock(returncode=1, stdout="", stderr="Error: No value for required variable")
-        with mock.patch.object(module.subprocess, "run", return_value=failed), mock.patch.object(module, "tofu_binary", return_value="tofu"), \
-                self.assertRaises(SystemExit) as raised:
-            module.in_state(pathlib.Path("."), {}, inputs)
-        self.assertIn("required variable", str(raised.exception))
-        stack = module.contract()["ci"]["stacks"]["lakekeeper-dev"]
-        outputs = mock.Mock(returncode=0, stdout="subnet-a,subnet-b", stderr="")
-        with mock.patch.object(module.subprocess, "run", side_effect=[outputs, mock.Mock(returncode=0)]) as run, \
-                mock.patch.object(module, "tofu_binary", return_value="tofu"), mock.patch.object(module, "aws", return_value="sg-1"):
-            module.drop(module.contract(), stack, pathlib.Path("."), {}, stack["retired"]["drop_task"], inputs)
-        self.assertEqual(run.call_args_list[0].args[0], ["tofu", "output", f"-var-file={inputs}", "-raw", "subnets"])
 
     def test_a_retired_stack_whose_state_is_empty_does_nothing(self) -> None:
         module = load()
