@@ -105,8 +105,6 @@ impl TableReader {
     /// # Errors
     /// Returns a missing setting, and the catalog's refusal to load the table.
     pub async fn for_table(table_name: &str) -> anyhow::Result<Self> {
-        use iceberg::Catalog;
-
         let settings = crate::lakehouse_catalog::CatalogSettings::reader_from_env()?;
         if settings.client.is_none() {
             return Ok(Self::Keys(LakehouseObjectReader::from_env()?));
