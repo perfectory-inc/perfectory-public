@@ -5,11 +5,15 @@
 //! (`orchestration/dagster/rt_molit_lane.py`, root ADR-0616 §8; until the lane moves to AWS the Spark
 //! job keeps loading on the data host). `DuckDB` inside the publisher reads every planned export once
 //! (`foundation_publisher_silver::rt_molit_silver_stage`), reads the served parcels their lots can
-//! ask about once, and then, oldest landing first, appends each object in its own Iceberg commit
-//! that records it: the lines not loaded to `silver.real_transaction_rejected` first (root
-//! ADR-0364), then the month's new and changed names and the removal markers of the names the
-//! export no longer holds. A quarantined export is recorded with no row. An object not started
-//! before the contract's run time budget is left unrecorded, so the next run's plan owes it again.
+//! ask about once, and then, oldest landing first, adds each object to the pass of each table it
+//! writes (`silver_load_lane::TablePass`): the lines not loaded to `silver.real_transaction_rejected`
+//! (root ADR-0364, whose commit lands first), then the month's new and changed names and the removal
+//! markers of the names the export no longer holds, compared with the month's rows at the pass's
+//! head. One commit per table records the pass's objects (W121g, 2026-12-04: a commit per object made
+//! each later read plan over one more manifest, 3.5 s an object at a fresh head and 24 s after 340
+//! commits). A pass takes one export per (dataset, month); a later export of the month is the next
+//! pass's. A quarantined export is recorded with no row. An object not started before the contract's
+//! run time budget is left unrecorded, so the next run's plan owes it again.
 //! It was `rt_molit_real_transaction.py load` (Spark). `run-rt-molit-real-transaction-silver` is the AWS lane's one
 //! command (`silver_load_lane::run_passes`, root ADR-0635 §2, B3): the same `load` over one plan of both sources, the
 //! rt.molit bulk exports and the data.go.kr RTMS API pages (`api_pages`).
@@ -27,14 +31,12 @@ use std::{
     time::Instant,
 };
 
-use anyhow::Context;
 use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings,
-    lakehouse_data_commit::{AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile},
+    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
 };
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
-    onbid_silver_stage::{plan_dirs, write},
+    onbid_silver_stage::plan_dirs,
     place_identity_stage::{CODE_CHANGE_TABLE, DONG_NAME_TABLE, PARCEL_TABLE},
     process_memory,
     rt_molit_silver_stage::{
@@ -48,9 +50,9 @@ use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::courtauction_silver_load::TableChecks;
-use crate::onbid_silver_load::{contract, head, locked, pinned, seconds, served_snapshot_id};
+use crate::onbid_silver_load::{contract, locked, pinned, seconds, served_snapshot_id};
 use crate::public_data_control_support::required_env_value;
-use crate::silver_load_lane::{LanePlan, PlanSource};
+use crate::silver_load_lane::{LanePlan, PlanSource, TablePass};
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_RT_MOLIT_PLAN_ROOT";
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_RT_MOLIT_REAL_TRANSACTION_SILVER_OUTPUT_DIR";
@@ -63,90 +65,28 @@ struct Run {
 }
 
 impl Run {
-    /// Commits `file` (or no file) to `table` at `expected_head`, recording `object`, and adds the
-    /// rows' result checks; whether the commit appended (not a record an earlier run committed).
-    async fn commit(
-        &self,
-        table: &'static str,
-        file: Option<&StagedFile>,
-        object: &str,
-        expected_head: Option<i64>,
-        result: ResultChecks,
-        checks: &mut BTreeMap<&'static str, TableChecks>,
-    ) -> anyhow::Result<bool> {
-        let already_ingested = self
-            .catalog
-            .load_ingested_batch_objects(table)
-            .await?
-            .with_context(|| format!("{table} does not exist"))?;
-        let outcome = self
-            .committer
-            .append_at_head(
-                DataAppend {
-                    table_name: table,
-                    contract: contract(table)?,
-                    files: file.map_or(&[][..], std::slice::from_ref),
-                    batch: &[object.to_owned()],
-                    already_ingested: &already_ingested,
-                    summary: BTreeMap::new(),
-                },
-                expected_head,
-            )
-            .await?;
-        let (appended, added) = match outcome {
-            AppendOutcome::Appended { added_records, .. } => (true, added_records),
-            // Recorded by an earlier run: nothing of this run to check.
-            AppendOutcome::AlreadyIngested => (false, result.rows),
-        };
-        checks.entry(table).or_default().add(object, result, added);
-        Ok(appended)
-    }
-
-    /// Appends the lines of object `index` that are not loaded, when it has any.
-    async fn append_rejected(
+    /// Adds object `index`, staged as `staged`, to the passes: the lines not loaded to `rejected`, then the
+    /// month's new and changed names and removal markers, compared with the month's rows at the pass's head, to
+    /// `pass`. Its summary line and whether it linked fewer unmasked lots than the contract's bound.
+    fn load(
         &self,
         stage: &Mutex<DuckDbParquetStage>,
         object: &PlannedObject,
-        index: usize,
-        checks: &mut BTreeMap<&'static str, TableChecks>,
-    ) -> anyhow::Result<()> {
-        let shape = self.committer.table_shape(REJECTED_TABLE).await?;
-        let expected_head = head(&self.catalog, REJECTED_TABLE).await?;
-        let rows = format!("rt_rejected_{index}");
-        let (file, result) = {
-            let stage = &*locked(stage)?;
-            (
-                write(stage, &shape, REJECTED_TABLE, &rows, &object.object_key)?,
-                result_checks(stage, contract(REJECTED_TABLE)?, &rows)?,
-            )
-        };
-        self.commit(
-            REJECTED_TABLE,
-            file.as_ref(),
-            &object.object_key,
-            expected_head,
-            result,
-            checks,
-        )
-        .await?;
-        Ok(())
-    }
-
-    /// Loads object `index`, staged as `staged`; its summary line and whether it linked fewer
-    /// unmasked lots than the contract's bound.
-    #[allow(clippy::too_many_lines)] // one object: its rejected lines, its placement, its commit
-    async fn load(
-        &self,
-        stage: &Mutex<DuckDbParquetStage>,
-        object: &PlannedObject,
-        staged: &Staged,
-        index: usize,
+        (staged, index): (&Staged, usize),
+        (pass, rejected): (&mut TablePass, &mut TablePass),
         checks: &mut BTreeMap<&'static str, TableChecks>,
     ) -> anyhow::Result<(Value, bool)> {
         let started = Instant::now();
-        // Root ADR-0364: the lines not loaded land first, in their own table, referencing Bronze.
+        let units = std::slice::from_ref(&object.object_key);
+        // Root ADR-0364: the lines not loaded land first, in their own table (its pass commits first).
         if staged.rejected > 0 {
-            self.append_rejected(stage, object, index, checks).await?;
+            let rows = format!("rt_rejected_{index}");
+            let result = result_checks(&*locked(stage)?, contract(REJECTED_TABLE)?, &rows)?;
+            let taken = rejected.add(stage, units, Some(&rows))?;
+            checks
+                .entry(REJECTED_TABLE)
+                .or_default()
+                .staged(&object.object_key, result, taken);
         }
         let mut line = serde_json::Map::new();
         for (name, value) in [
@@ -168,50 +108,37 @@ impl Run {
             line.insert(name.to_owned(), value);
         }
         let table = contract(TABLE)?;
-        let shape = self.committer.table_shape(TABLE).await?;
-        // Pinned before the compare, so the commit refuses a head that moved since.
-        let expected_head = head(&self.catalog, TABLE).await?;
         if staged.quarantined.is_some() {
             // Recorded with no row and no comparison: an empty export compared with the month would
             // remove every row the month holds. No later run stops on it again.
-            let appended = self
-                .commit(
-                    TABLE,
-                    None,
-                    &object.object_key,
-                    expected_head,
-                    ResultChecks::default(),
-                    checks,
-                )
-                .await?;
-            line.insert("appended".to_owned(), json!(appended));
+            let taken = pass.add(stage, units, None)?;
+            checks.entry(TABLE).or_default().staged(
+                &object.object_key,
+                ResultChecks::default(),
+                taken,
+            );
+            line.insert("appended".to_owned(), json!(taken));
             line.insert("seconds".to_owned(), json!(seconds(started)));
             return Ok((Value::Object(line), false));
         }
-        let (linked, changes, removed, file, result) = {
+        let (linked, changes, removed, result) = {
             let stage = &*locked(stage)?;
             let linked = place_export(stage, table, object, index, self.ingested_at_epoch_seconds)?;
             let (changes, removed) = month_changes(
                 stage,
                 table,
-                expected_head,
+                pass.head(),
                 object,
                 self.ingested_at_epoch_seconds,
             )?;
             let result = result_checks(stage, table, "rt_changes")?;
-            let file = write(stage, &shape, TABLE, "rt_changes", &object.object_key)?;
-            (linked, changes, removed, file, result)
+            (linked, changes, removed, result)
         };
-        let appended = self
-            .commit(
-                TABLE,
-                file.as_ref(),
-                &object.object_key,
-                expected_head,
-                result,
-                checks,
-            )
-            .await?;
+        let taken = pass.add(stage, units, Some("rt_changes"))?;
+        checks
+            .entry(TABLE)
+            .or_default()
+            .staged(&object.object_key, result, taken);
         let breached = link_bound_breached(
             linked.lots,
             linked.unresolved_lots,
@@ -233,7 +160,7 @@ impl Run {
             ),
             ("unmasked_lots", json!(linked.lots)),
             ("unmasked_unresolved_share", json!(unresolved_share)),
-            ("appended", json!(appended)),
+            ("appended", json!(taken)),
             ("seconds", json!(seconds(started))),
         ] {
             line.insert(name.to_owned(), value);
@@ -307,7 +234,12 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
 async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     let started = Instant::now();
     let source = RtMolitSource::compiled()?;
-    let objects = planned_objects(&plan_dirs(plan_root)?, &source)?;
+    // One export per (dataset, month) a pass: each is compared with its month at the pass's head, so a later
+    // export of the month waits for the next pass, after this one's commit (unrecorded, it is owed again).
+    let mut months = BTreeSet::new();
+    let (objects, repeats): (Vec<_>, Vec<_>) = planned_objects(&plan_dirs(plan_root)?, &source)?
+        .into_iter()
+        .partition(|object| months.insert((object.dataset.clone(), object.month.clone())));
     let committer = LakehouseDataCommitter::from_env().await?;
     let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(
@@ -350,6 +282,11 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         let read = read_parcels(stage, &pins, contract(PARCEL_TABLE)?, objects.len())?;
         parcels_read = json!({"asked": read.asked, "held": read.held});
     }
+    // One commit per table a pass, on the head each opened on (root ADR-0635, the TablePass lanes' shape): a
+    // commit per object made every later read plan over one more manifest (W121g, 2026-12-04).
+    let mut pass = TablePass::open(&run.catalog, &stage, contract(TABLE)?, false).await?;
+    let mut rejected_pass =
+        TablePass::open(&run.catalog, &stage, contract(REJECTED_TABLE)?, false).await?;
     let mut loaded = Vec::with_capacity(objects.len());
     let mut checks = BTreeMap::new();
     let mut below_bound = Vec::new();
@@ -359,11 +296,26 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
             deferred += 1;
             continue;
         }
-        let (line, breached) = run.load(&stage, object, staged, index, &mut checks).await?;
+        let (line, breached) = run.load(
+            &stage,
+            object,
+            (staged, index),
+            (&mut pass, &mut rejected_pass),
+            &mut checks,
+        )?;
         if breached {
             below_bound.push(object.object_key.clone());
         }
         loaded.push(line);
+    }
+    // Root ADR-0364: the lines not loaded land before the rows.
+    for (table, table_pass) in [(REJECTED_TABLE, rejected_pass), (TABLE, pass)] {
+        let committed = table_pass.commit(&run.committer, &stage, None).await?;
+        // Checks only for a table a unit of the pass wrote, as before: none for the rejected lines' table of a
+        // pass with none.
+        if let Some(table_checks) = checks.get_mut(table) {
+            table_checks.committed(committed.rows);
+        }
     }
     drop(stage);
     for (table, table_checks) in &checks {
@@ -390,6 +342,8 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         "quarantined_exports": quarantined.len(),
         // Not started before the run's time budget: unrecorded, so the next run's plan owes them.
         "deferred": deferred,
+        // A second export of a month this pass loads: unrecorded, the next pass's.
+        "repeats_deferred": repeats.len(),
         "rejected": rejected,
         "seconds": seconds(started),
         // The unit's limit is set from this (root ADR-0455): the most its cgroup held this run.

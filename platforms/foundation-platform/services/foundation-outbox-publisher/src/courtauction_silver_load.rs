@@ -119,7 +119,7 @@ impl TableChecks {
 
     /// One unit of a pass: its checks, and whether the pass took it (a unit the table records
     /// already is not taken: its rows are at the head).
-    fn staged(&mut self, unit: &str, checks: ResultChecks, taken: bool) {
+    pub(crate) fn staged(&mut self, unit: &str, checks: ResultChecks, taken: bool) {
         self.count(checks);
         if taken {
             self.passed.push(unit.to_owned());
@@ -129,7 +129,7 @@ impl TableChecks {
 
     /// The pass's one commit added `rows`: unless they are the rows its units staged, every unit
     /// of the pass is named.
-    fn committed(&mut self, rows: u64) {
+    pub(crate) fn committed(&mut self, rows: u64) {
         if rows != self.passed_rows {
             self.uncommitted.append(&mut self.passed);
         }
