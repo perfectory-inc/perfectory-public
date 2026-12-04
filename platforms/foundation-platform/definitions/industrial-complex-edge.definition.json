@@ -45,7 +45,6 @@
       "enabled": false,
       "enabled_since": null,
       "dagster_stage": "airflow",
-      "started_once_after_deploy": true,
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when a complex's Gold row or its document facts change; a complex's region codes change a few times a year and facts arrive with new notices. That it keeps finishing is the done bound."
