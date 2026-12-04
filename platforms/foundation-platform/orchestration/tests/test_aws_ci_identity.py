@@ -391,6 +391,29 @@ class TheParametersAndTheirKey(unittest.TestCase):
                         self.assertRegex(value, account, where)
                     self.assertEqual(conditions["kms:ViaService"]["test"], "StringEquals", where)
 
+    def test_the_ci_identity_s_plan_reads_what_it_refreshes_and_nothing_more(self) -> None:
+        # aws-apply's ci-identity job plans this stack as the apply role, so NeverTheCiIdentity must leave the reads a
+        # refresh makes of what it denies (2026-12-04: the edge states' key joined local.ci_identity in #1995 with no
+        # read left, its DescribeKey was refused, the job failed and every AWS deploy stopped). A key is read as
+        # provider 6.72.0 reads one; nothing else of a key is left, so its use stays denied.
+        refresh = {"iam": ["iam:GetRole", "iam:GetRolePolicy", "iam:GetPolicy", "iam:GetPolicyVersion", "iam:ListRolePolicies",
+                           "iam:ListAttachedRolePolicies", "iam:GetOpenIDConnectProvider"],
+                   "aws_kms_key": ["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"]}
+        not_actions = role_statements("apply")["NeverTheCiIdentity"]["not_actions"]
+
+        def left(call: str) -> bool:
+            return any(fnmatch.fnmatchcase(call, action) for action in not_actions)
+
+        identity = body("local.ci_identity", CI_STACK)
+        kinds = {"iam"} | {re.match(r"\$\{(aws_[a-z_]+)\.", entry).group(1) for entry in identity if entry.startswith("${aws_")}
+        for kind in kinds:
+            self.assertIn(kind, refresh, f"{kind} is in local.ci_identity: name the reads its refresh makes")
+            for call in refresh[kind]:
+                self.assertTrue(left(call), f"NeverTheCiIdentity refuses {call}, which the ci-identity plan makes")
+        for call in KEY_CRYPTOGRAPHY + ["kms:PutKeyPolicy", "kms:ScheduleKeyDeletion", "kms:DisableKey"]:
+            self.assertFalse(left(call), f"NeverTheCiIdentity leaves {call}")
+        self.assertFalse([action for action in not_actions if not READ_VERB.match(action)])
+
     def test_this_stack_s_own_keys_are_never_the_apply_role_s(self) -> None:
         # Every key this stack makes carries the project's tag (its default tags) like the keys the apply role keeps,
         # so each is in local.ci_identity, which NeverTheCiIdentity denies the apply role.
@@ -442,7 +465,7 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
     def test_the_apply_role_never_touches_the_ci_identity_or_lifts_a_boundary(self) -> None:
         apply = role_statements("apply")
         never = apply["NeverTheCiIdentity"]
-        self.assertEqual((never["effect"], never["not_actions"], never["resources"]), ("Deny", ["iam:Get*", "iam:List*"], "${local.ci_identity}"))
+        self.assertEqual((never["effect"], never["resources"]), ("Deny", "${local.ci_identity}"))
         self.assertIn("iam:DeleteRolePermissionsBoundary", apply["NeverLiftABoundaryOrMakeAUserOrAKey"]["actions"])
         trust = apply["NeverATrustOrAnAssume"]
         self.assertEqual((trust["effect"], trust["actions"]), ("Deny", ["iam:UpdateAssumeRolePolicy", "sts:AssumeRole", "sts:AssumeRoleWithWebIdentity"]))

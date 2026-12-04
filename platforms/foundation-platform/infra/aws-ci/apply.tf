@@ -405,9 +405,12 @@ data "aws_iam_policy_document" "apply_identity" {
 # What the apply role may never do, whatever its other policies allow (an explicit deny wins in any policy of the role).
 data "aws_iam_policy_document" "apply_guards" {
   statement {
-    sid         = "NeverTheCiIdentity"
-    effect      = "Deny"
-    not_actions = ["iam:Get*", "iam:List*"]
+    sid    = "NeverTheCiIdentity"
+    effect = "Deny"
+    # But its reads: a plan of this stack (aws-apply's ci-identity job, as this role) refreshes it. The edge states' key
+    # is read as provider 6.72.0 reads a key (internal/service/kms/key.go: DescribeKey, GetKeyPolicy,
+    # GetKeyRotationStatus, and its tags), never used (2026-12-04: without these the job failed and every deploy stopped).
+    not_actions = ["iam:Get*", "iam:List*", "kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"]
     resources   = local.ci_identity
   }
 
