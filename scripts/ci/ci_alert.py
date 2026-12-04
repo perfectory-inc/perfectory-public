@@ -8,7 +8,7 @@ main-health.yml (whether main is red, root ADR-0554), dependency-advisories.yml 
 root ADR-0570) and security-alerts.yml (the open security alerts on main, root ADR-0278) decide by failing
 their run and naming each finding in annotations. Until 2026-12-02
 the data host polled those runs anonymously and carried them to Slack through foundation-api's
-/metrics, Prometheus and Alertmanager (scripts/ops/service-checks.py); that host is retiring
+/metrics, Prometheus and Alertmanager (the host's service checks, retired 2026-12-04); that host is retiring
 (root ADR-0616, ADR-0625). Now the workflow itself says it, once per change:
 
 - `decide` reads the verdict of this run's job and the last verdict #alerts heard: green when the job

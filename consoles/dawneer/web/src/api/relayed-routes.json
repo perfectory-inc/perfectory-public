@@ -38,11 +38,6 @@
 		},
 		{
 			"method": "GET",
-			"api": "data-catalog",
-			"path": "service-checks"
-		},
-		{
-			"method": "GET",
 			"api": "foundation",
 			"path": "complexes"
 		},

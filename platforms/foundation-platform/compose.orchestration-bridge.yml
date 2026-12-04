@@ -5,9 +5,8 @@
 # foundation-api reaches the scheduler's API on the identity network both
 # join (`airflow-apiserver`). The sign-in, the catalog token and the screen addresses live in the
 # uncommitted operations-map.env (config/runtime-secrets.contract.json); without it the map still
-# answers, saying which store it could not read. The host's service checks (root ADR-0209,
-# infra/systemd/foundation-service-checks.service) write one file that foundation-api serves as is,
-# and so does the cadastral edition readiness check (scripts/ops/parcel-edition-readiness.sh, root ADR-0379).
+# answers, saying which store it could not read. The cadastral edition readiness check
+# (scripts/ops/parcel-edition-readiness.sh, root ADR-0379) writes one file that foundation-api serves as is.
 services:
   foundation-api:
     environment:
@@ -17,10 +16,8 @@ services:
       # Where staff open those runs: the operating webserver, on the host's loopback through the SSH tunnel
       # (jobs.v1.json observers.dagster.ui). An address, not a secret, so not in operations-map.env.
       FOUNDATION_PLATFORM_DAGSTER_UI_URL: "http://127.0.0.1:19085"
-      FOUNDATION_PLATFORM_SERVICE_CHECKS_PATH: /run/foundation-service-checks/service-checks.json
       FOUNDATION_PLATFORM_PARCEL_EDITIONS_PATH: /run/foundation-parcel-editions/readiness.json
     volumes:
-      - /var/lib/foundation-platform/service-checks:/run/foundation-service-checks:ro
       - /var/lib/foundation-platform/parcel-editions:/run/foundation-parcel-editions:ro
     env_file:
       - path: ${FOUNDATION_PLATFORM_OPERATIONS_MAP_ENV_FILE:-./operations-map.env}

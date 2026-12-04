@@ -41,13 +41,10 @@ export type DatasetSnapshot = DataCatalogSchemas["DatasetSnapshot"];
 export type DataQualityStatus = DataCatalogSchemas["DataQualityStatus"];
 export type DataContractQuality = DataCatalogSchemas["DataContractQuality"];
 export type DataQualityResult = DataCatalogSchemas["DataQualityResult"];
-export type ServiceChecks = DataCatalogSchemas["ServiceChecks"];
 export type ParcelEditions = DataCatalogSchemas["ParcelEditions"];
 export type ByPnuCutovers = DataCatalogSchemas["ByPnuCutovers"];
 export type ByPnuCutoverApproval = DataCatalogSchemas["ByPnuCutoverApproval"];
 export type ParcelEditionReadiness = DataCatalogSchemas["ParcelEditionReadiness"];
-export type EdgeHostCheck = DataCatalogSchemas["EdgeHostCheck"];
-export type CiWeek = DataCatalogSchemas["CiWeek"];
 export type AuditEvent = DataCatalogSchemas["AuditEventView"];
 export type AuditEventPage = DataCatalogSchemas["AuditEventPage"];
 export type AuditImportStatus = DataCatalogSchemas["AuditImportStatusPage"];
@@ -259,11 +256,6 @@ export class DawneerClient {
   /** A dataset's Iceberg snapshots with the run that made each and what read it (root ADR-0195). */
   datasetSnapshots(nodeId: string): Promise<DatasetSnapshots> {
     return this.call(`dataset-snapshots?${new URLSearchParams({ node_id: nodeId }).toString()}`, {}, "data-catalog");
-  }
-
-  /** How Korea reaches the live hostnames and the weekly pull request CI time (root ADR-0209). */
-  serviceChecks(): Promise<ServiceChecks> {
-    return this.call("service-checks", {}, "data-catalog");
   }
 
   /** Every cadastral edition's readiness and the promotions ledger (root ADR-0379). */

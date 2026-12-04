@@ -60,3 +60,10 @@
 - **blackbox exporter 등 새 서비스**: 표준 라이브러리 스크립트 하나로 충분하다.
 
 2026-10-28: 구현 확인 — `platforms/foundation-platform/scripts/ops/service-checks.py`, `platforms/foundation-platform/infra/systemd/foundation-service-checks.timer`, `consoles/dawneer/web/src/components/ServiceChecks.tsx`
+
+## 2026-12-04 덧붙임: 은퇴 (사장 결정, W130)
+
+사장 결정(12-04, W127 계획 §10 Q8)으로 이 서비스 점검을 둘 다 은퇴시킨다. 한국 가정망 경로는 AWS 서울에서 잴 수 없고, 호스트는 AI 전용이 된다.
+지운 것: `scripts/ops/service-checks.py`, `foundation-service-checks.{service,timer}`(배포가 더 이상 싣지 않는 유닛으로 끄고 지움,
+`release_installed.py prune`), foundation-api `/data-catalog/v1/service-checks` 와 그 계약 타입, 더니어의 '서비스 점검' 탭.
+PR CI 시간 예산(ADR-0203)은 GitHub Actions 의 `ci-time-budget.yml` 이 그대로 잰다.

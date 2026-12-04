@@ -1238,11 +1238,6 @@
             "memory_max": "512M",
             "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as a shell dispatcher that starts other units; 1 run, CPU only; systemd logs the peak of every run under this cap"
           },
-          "foundation-service-checks.service": {
-            "class": "control",
-            "memory_max": "256M",
-            "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as its 256M cap, set when it was written; it logged CPU only; systemd logs the peak of every run under this cap"
-          },
           "foundation-silver-refresh-plan@.service": {
             "class": "batch",
             "memory_max": "1G",
