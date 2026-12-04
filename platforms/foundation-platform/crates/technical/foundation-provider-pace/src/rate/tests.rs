@@ -55,20 +55,6 @@ fn a_throttle_cuts_the_rate_below_what_was_sent_and_bounds_the_next_burst() {
     );
 }
 
-#[test]
-fn after_a_throttle_the_rate_grows_back_with_time() {
-    let limiter = ClientRateLimiter::new(0.0);
-    let (at, _) = send_at_ten_a_second(&limiter, 0.0, 5);
-    limiter.update_rate_limiter(at, true);
-    let cut = limiter.fill_rate().unwrap_or_default();
-    let mut later = at;
-    for _ in 0..100 {
-        later += 0.1;
-        limiter.update_rate_limiter(later, false);
-    }
-    assert!(limiter.fill_rate().unwrap_or_default() > cut);
-}
-
 #[tokio::test]
 async fn retry_after_holds_the_api_until_it_passed() {
     let rate = ProviderRate::new("item_list");

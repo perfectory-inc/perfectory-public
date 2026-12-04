@@ -3,9 +3,11 @@
 //! No collector waits a fixed spacing. Each provider API (one quota, one `ProviderRate`) sends as
 //! fast as its answers come back until the provider says to slow down: a throttling answer, a
 //! timeout or a lost connection. Then the AWS client rate limiter (a token bucket whose rate follows
-//! CUBIC, cut to 0.7 of the measured send rate on each throttle and grown back by the cube of the
-//! time since; [`crate::client_rate_limiter`]) paces every later request of that API, and a `Retry-After`
-//! holds the API until it has passed. As in AWS Retry Behavior 2.1, every attempt takes one send
+//! CUBIC, cut to 0.7 of the measured send rate at the first throttle after an answer, and held
+//! there for the rest of the run: a provider that blocks a rate past its limit for a minute makes
+//! every upward probe cost that minute; [`crate::client_rate_limiter`], root ADR-0629 addendum f)
+//! paces every later request of that API, and a `Retry-After` holds the API until it has passed.
+//! What a run learned resumes the next run ([`ProviderRate::resume`]). As in AWS Retry Behavior 2.1, every attempt takes one send
 //! token and every answer updates the rate.
 //!
 //! The only per-provider numbers are the provider's own: its quota answers and the rate-limit fields
