@@ -118,6 +118,7 @@ pub const GOLD_PARCEL_PANEL: LakehouseTableContract = LakehouseTableContract {
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu"]),
+        twin: None,
     },
     columns: GOLD_PARCEL_PANEL_COLUMNS,
     // Follows the canonical parcel table it projects: the snapshot the rows were built from.

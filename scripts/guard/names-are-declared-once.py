@@ -16,6 +16,11 @@ is a name prefix of declared tables (`"silver.land_"`, `"silver.industrial_land_
 carries `names-are-declared-once: <why>` on its line or anywhere above it in the same block (no blank line
 between).
 
+A table name is never built from the pre-switch `_versions` suffix either (root ADR-0626 rule 7, coordinator
+2026-12-04): a replaced Gold's contract states its versions table's name (`twin`), and every pairing asks
+`lakehouse_domain::versions_of`/`replaced_of` or `platform_contracts.versions_of`/`replaced_of`. The one place
+each language writes the pre-switch form carries the marker.
+
 What failing this prevents: a table was spelled by hand in 117 stage constants over 47 Rust files besides
 its contract (root ADR-0626 F3), so a rename that misses one reads a table nothing writes any more. The
 switch PR that renames a table must move every reader in the same PR, and this is the check that it did.
@@ -41,6 +46,9 @@ SUFFIXES = (".rs", ".py", ".sql", ".ts", ".tsx")
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|fixtures?)/|(^|/)test_[^/]*\.py$|_test\.py$|\.test\.tsx?$|(^|/|_)tests?\.rs$")
 COMMENT = re.compile(r"^\s*(//|#|--|\*|/\*|\"\"\"|''')")
 DEV_RIG = "platforms/foundation-platform/infra/aws-lakekeeper/probes/"
+# A name built from the pre-switch suffix: the bare literal (`"_versions"`, a concatenation, a suffix test) or a
+# format that puts it after an interpolation (`f"{replaced}_versions"`, `format!("{name}_versions")`).
+SUFFIX_BUILT = re.compile(r"""["']_versions["']|\}_versions["']""")
 
 
 def registry(root: pathlib.Path) -> dict:
@@ -103,6 +111,9 @@ def problems(root: pathlib.Path, paths: list[str] | None = None) -> list[str]:
         for number, line in lines:
             if COMMENT.match(line):
                 continue
+            if SUFFIX_BUILT.search(line) and not marked(lines, number):
+                found.append(f"{path}:{number}: builds a table name from the pre-switch `_versions` suffix (root "
+                             "ADR-0626 rule 7); ask the contracts' pairing (versions_of / replaced_of)")
             for match in LITERAL.finditer(line):
                 name, table = match.group(1), match.group(2)
                 if name in known or table.endswith("_") or table in FILE_SUFFIXES:

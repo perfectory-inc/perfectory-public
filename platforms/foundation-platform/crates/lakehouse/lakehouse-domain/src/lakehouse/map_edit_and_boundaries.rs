@@ -261,6 +261,7 @@ pub const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED: LakehouseTableContract =
         current_row_predicate: None,
         row_versions: LakehouseRowVersions::Replaced {
             key: LakehouseRowKey::Columns(&["complex_id"]),
+            twin: None,
         },
         columns: GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED_COLUMNS,
         partition_spec: &[],
@@ -446,6 +447,7 @@ pub const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED: LakehouseTableContract = Lakehous
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["administrative_unit_id"]),
+        twin: None,
     },
     columns: GOLD_ADMINISTRATIVE_BOUNDARY_SERVED_COLUMNS,
     partition_spec: &[],
@@ -520,6 +522,7 @@ pub const GOLD_PARCEL_BOUNDARY_SERVED: LakehouseTableContract = LakehouseTableCo
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu"]),
+        twin: None,
     },
     columns: GOLD_PARCEL_BOUNDARY_SERVED_COLUMNS,
     // No partitions, for the reason silver.parcel_boundary has none: every reader takes the

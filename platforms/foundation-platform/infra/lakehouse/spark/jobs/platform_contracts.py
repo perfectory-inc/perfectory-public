@@ -307,7 +307,51 @@ def row_versions(contract: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"lakehouse contract {table}: current_row_latest belongs to latest_per_key alone")
     if kind == "editions" and value.get("read") not in ("newest", "pinned"):
         raise ValueError(f"lakehouse contract {table} row_versions.read must be newest or pinned")
+    if "twin" in value and (kind != "replaced" or not isinstance(value["twin"], str)):
+        raise ValueError(f"lakehouse contract {table}: only a replaced table names its versions twin")
     return value
+
+
+# What a replaced Gold's table of appended row versions is named before its component switches to the
+# Lakekeeper catalog; after it, its contract's `twin` names it (root ADR-0626 rule 7). The Python twin of
+# the Rust `gold_versions_table::versions_table_name`; only `versions_table_name` writes it.
+# names-are-declared-once: the one pre-switch form of a versions table's name.
+_PRE_SWITCH_SUFFIX = "_versions"
+
+
+def versions_table_name(replaced: str, twin: str | None) -> str:
+    """The name of `replaced`'s table of appended row versions: `twin` once its component switched, else the
+    pre-switch form (the Rust `versions_table_name`)."""
+
+    return twin or replaced + _PRE_SWITCH_SUFFIX
+
+
+def versions_pairs(contracts: dict[str, dict[str, Any]] | None = None) -> dict[str, str]:
+    """{replaced Gold: its table of appended row versions} of every pair the contracts declare (the Rust
+    `gold_versions_pairs`): every pairing question asks this, never the name's suffix."""
+
+    contracts = load_lakehouse_artifact()["contracts"] if contracts is None else contracts
+    pairs = {}
+    for name, contract in contracts.items():
+        versions = contract.get("row_versions") or {}
+        if versions.get("kind") != "replaced":
+            continue
+        twin = versions_table_name(name, versions.get("twin"))
+        if twin in contracts:
+            pairs[name] = twin
+    return pairs
+
+
+def versions_of(replaced: str, contracts: dict[str, dict[str, Any]] | None = None) -> str | None:
+    """The table of appended row versions of the replaced Gold `replaced`, or None."""
+
+    return versions_pairs(contracts).get(replaced)
+
+
+def replaced_of(versions: str, contracts: dict[str, dict[str, Any]] | None = None) -> str | None:
+    """The replaced Gold of the table of appended row versions `versions`, or None."""
+
+    return next((replaced for replaced, twin in versions_pairs(contracts).items() if twin == versions), None)
 
 
 

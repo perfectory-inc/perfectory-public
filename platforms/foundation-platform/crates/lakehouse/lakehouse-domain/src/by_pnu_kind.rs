@@ -9,8 +9,9 @@
 //! for a kind that links rows to a 본번 group, the group's `main_lot_group_place_ids`. They are Gold's
 //! join keys, not served content. Nothing of a kind's table is written by hand.
 //!
-//! A line that says `versions_table` also has `gold.<lane>_versions` beside that table (root
-//! ADR-0564 §1, `gold_versions_table`): the same columns as appended row versions.
+//! A line that says `versions_table` also has its table of appended row versions beside that table
+//! (root ADR-0564 §1, `gold_versions_table`): the same columns as appended row versions, named by the
+//! line's `versions_twin` once the kind's component switched (root ADR-0626 rule 7).
 
 use std::sync::OnceLock;
 
@@ -46,6 +47,8 @@ struct Lane {
     /// The kind has a table of appended row versions beside the replaced one (root ADR-0564 §1).
     #[serde(default)]
     versions_table: bool,
+    /// Its name once the kind's component switched to the Lakekeeper catalog (root ADR-0626 rule 7).
+    versions_twin: Option<String>,
 }
 
 /// The Gold tables of the contract's kinds, in lane name order; empty when the contract's lane
@@ -77,7 +80,10 @@ pub fn derive(contract: &str) -> Result<Vec<LakehouseTableContract>, String> {
     let mut tables = Vec::new();
     for (name, lane) in contract.by_pnu_lanes {
         let Some(host) = lane.host else { continue };
-        let replaced = table(&name, &host, &lane.columns, &lane.place_identity)?;
+        let mut replaced = table(&name, &host, &lane.columns, &lane.place_identity)?;
+        if let LakehouseRowVersions::Replaced { twin, .. } = &mut replaced.row_versions {
+            *twin = lane.versions_twin.map(leak);
+        }
         // Root ADR-0564 §1: the versions table is born beside the replaced one, whose contract,
         // data and producer stay as they are until the lane is taken over.
         let versions = lane
@@ -162,6 +168,7 @@ fn table(
         current_row_predicate: None,
         row_versions: LakehouseRowVersions::Replaced {
             key: LakehouseRowKey::Columns(&["pnu"]),
+            twin: None,
         },
         columns: Box::leak(columns.into_boxed_slice()),
         partition_spec: &["source_snapshot_id"],

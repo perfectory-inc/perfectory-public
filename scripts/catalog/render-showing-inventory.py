@@ -40,6 +40,7 @@ VERDICTS = ("화면", "길 있음·꺼짐", "서빙만", "적재 꺼짐", "없�
 # Bookkeeping a user never reads directly: a table's version log, its rejected rows, the ID ledger, and
 # the PNU change record the 법정동 pairing reads as evidence (the same 토지이동 events, with their old
 # 지번 in the provider's words, reach the parcel panel from silver.land_transfer_history).
+# names-are-declared-once: a display tier of the pre-switch version logs' names, not a table it builds.
 INTERNAL = ("_versions", "_rejected", "silver.parcel_registry", "silver.parcel_number_change_history")
 
 

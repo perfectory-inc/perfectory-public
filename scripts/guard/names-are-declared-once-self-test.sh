@@ -63,6 +63,21 @@ expect pass "silver.data.json"
 expect fail "silver.undeclared_table"
 expect fail "reference.undeclared_code"
 expect fail "gold.synthetic_lane__history"
+# A name built from the pre-switch suffix is refused; the one marked home of it passes (root ADR-0626 rule 7).
+repo="$test_root/suffix"
+build "$repo" "gold.synthetic_lane"
+printf 'fn versions(name: &str) -> String {
+    format!("{name}_versions")
+}
+' >"$repo/platforms/foundation-platform/src/pairing.rs"
+fixture_git "$repo" add -A
+if bash "$guard" "$repo" >/dev/null 2>"$repo.err"; then fail "accepted a name built from the _versions suffix"; fi
+grep -q "pre-switch .*_versions. suffix" "$repo.err" || fail "refused the suffix without saying so"
+printf '// names-are-declared-once: the one pre-switch form.
+const PRE_SWITCH: &str = "_versions";
+'   >"$repo/platforms/foundation-platform/src/pairing.rs"
+fixture_git "$repo" add -A
+bash "$guard" "$repo" >/dev/null 2>&1 || fail "refused the marked pre-switch form"
 
 # A marked literal passes; the marker covers its block, not the next one.
 repo="$test_root/marked"

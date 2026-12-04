@@ -33,12 +33,14 @@ sido="${2:?${usage}}"
 work="${3:?${usage}}"
 # The sides of a Gold come from its build and its shadow commit; the unit prices' from the Spark join's
 # newest batch and the same batch composed again at its pins (unit_official_price_versions_build).
-case "${table}" in
-  gold.*_versions) export_command=export-gold-takeover-sides ;;
-  silver.unit_official_price_versions) export_command=export-unit-official-price-takeover-sides ;;
-  *) export_command='' ;;
-esac
-[[ "${table}" =~ ^[a-z]+\.[a-z0-9_]+_versions$ && -n "${export_command}" ]] || {
+export_command=''
+if [[ "${table}" == silver.unit_official_price_versions ]]; then
+  export_command=export-unit-official-price-takeover-sides
+elif python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import platform_contracts; sys.exit(platform_contracts.replaced_of(sys.argv[2]) is None)'     "$(dirname "${BASH_SOURCE[0]}")/../../infra/lakehouse/spark/jobs" "${table}"; then
+  # A Gold the contracts pair with its replaced table (platform_contracts.versions_pairs).
+  export_command=export-gold-takeover-sides
+fi
+[[ -n "${export_command}" ]] || {
   echo "gold-takeover-verdict: ${table} is not a versions table a verdict compares" >&2
   exit 64
 }

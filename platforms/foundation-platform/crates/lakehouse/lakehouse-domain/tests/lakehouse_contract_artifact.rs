@@ -207,12 +207,22 @@ fn contract_json(contract: &LakehouseTableContract) -> Value {
 /// `current_row_latest` export beside it, not a second copy here.
 fn row_versions_json(row_versions: &LakehouseRowVersions) -> Value {
     match row_versions {
-        LakehouseRowVersions::Replaced {
-            key: LakehouseRowKey::Columns(key),
-        } => serde_json::json!({"kind": "replaced", "key": key}),
-        LakehouseRowVersions::Replaced {
-            key: LakehouseRowKey::Keyless { reason },
-        } => serde_json::json!({"kind": "replaced", "key": null, "keyless_reason": reason}),
+        LakehouseRowVersions::Replaced { key, twin } => {
+            let mut value = match key {
+                LakehouseRowKey::Columns(key) => {
+                    serde_json::json!({"kind": "replaced", "key": key})
+                }
+                LakehouseRowKey::Keyless { reason } => {
+                    serde_json::json!({"kind": "replaced", "key": null, "keyless_reason": reason})
+                }
+            };
+            // The versions table's switched name (root ADR-0626 rule 7), when the contract states one:
+            // `platform_contracts.versions_pairs` reads it.
+            if let Some(twin) = twin {
+                value["twin"] = serde_json::json!(twin);
+            }
+            value
+        }
         LakehouseRowVersions::LatestPerKey(_) => serde_json::json!({"kind": "latest_per_key"}),
         LakehouseRowVersions::Editions {
             edition_column,

@@ -10,9 +10,11 @@ fn named(contract: &LakehouseTableContract) -> (Vec<&'static str>, Vec<&'static 
     match contract.row_versions {
         LakehouseRowVersions::Replaced {
             key: LakehouseRowKey::Columns(key),
+            ..
         } => (key.to_vec(), Vec::new()),
         LakehouseRowVersions::Replaced {
             key: LakehouseRowKey::Keyless { reason },
+            ..
         }
         | LakehouseRowVersions::Unwritten { reason } => (Vec::new(), vec![reason]),
         LakehouseRowVersions::LatestPerKey(latest) => {
@@ -61,6 +63,7 @@ fn every_declaration_names_only_its_own_columns_and_says_why_when_it_has_no_key(
         }
         if let LakehouseRowVersions::Replaced {
             key: LakehouseRowKey::Columns(key),
+            ..
         } = contract.row_versions
         {
             assert!(

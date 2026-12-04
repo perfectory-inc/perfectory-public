@@ -798,7 +798,7 @@ fn current_rows_into(
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{table} keeps no versions per key"))?;
-    let raw = format!("{target}_versions");
+    let raw = format!("{target}_every_row_version");
     // The key rides along for the tie check and leaves after it.
     let extra: Vec<&str> = if latest.keep_ties {
         Vec::new()

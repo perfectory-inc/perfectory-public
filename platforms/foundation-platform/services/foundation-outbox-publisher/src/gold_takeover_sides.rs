@@ -32,9 +32,7 @@ use foundation_publisher_silver::{
     duckdb::Connection,
     duckdb_parquet_stage::{open_engine, with_contract_columns, DuckDbParquetStage, LakehouseRead},
 };
-use lakehouse_domain::{
-    industrial_complex_lakehouse_contracts, LakehouseTableContract, GOLD_VERSIONS_TABLE_SUFFIX,
-};
+use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::json;
 
@@ -309,9 +307,8 @@ pub(crate) async fn export() -> anyhow::Result<()> {
     let work = required_env_value(&format!("{PREFIX}WORK_DIR"))?;
     let sido =
         optional_env_value(&format!("{PREFIX}SIDO"))?.unwrap_or_else(|| DEFAULT_SIDO.to_owned());
-    let replaced_name = table
-        .strip_suffix(GOLD_VERSIONS_TABLE_SUFFIX)
-        .with_context(|| format!("{table} is not a versions table (gold.<x>_versions)"))?;
+    let replaced_name = lakehouse_domain::replaced_of(&table)
+        .with_context(|| format!("{table} is no versions table the contracts pair with a Gold"))?;
     let (versions, replaced) = (contract(&table)?, contract(replaced_name)?);
     let latest = versions
         .current_row_latest()
@@ -527,9 +524,8 @@ pub(crate) async fn export() -> anyhow::Result<()> {
 /// job, build the shadow and run the verdict again before the switch).
 pub(crate) async fn switch() -> anyhow::Result<()> {
     let table = required_env_value(&format!("{PREFIX}TABLE"))?;
-    let replaced_name = table
-        .strip_suffix(GOLD_VERSIONS_TABLE_SUFFIX)
-        .with_context(|| format!("{table} is not a versions table (gold.<x>_versions)"))?;
+    let replaced_name = lakehouse_domain::replaced_of(&table)
+        .with_context(|| format!("{table} is no versions table the contracts pair with a Gold"))?;
     let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
     let shadow = shadow_of(&catalog, &table, replaced_name)
         .await?
