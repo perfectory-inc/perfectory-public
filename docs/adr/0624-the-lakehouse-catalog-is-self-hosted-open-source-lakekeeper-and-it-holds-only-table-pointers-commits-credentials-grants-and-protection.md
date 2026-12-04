@@ -330,5 +330,5 @@ upstream 은 바로 이 때문에 모든 tabular 틀에 `{uuid}` 를 넣으라�
 로 바꾼다(새 표만, 있는 표의 자리는 그대로). 조정기는 레이아웃만 다른 창고를 거부하지 않고 저장 프로필을 갱신한다.
 `infra/aws-lakekeeper/rebuild-table.py <namespace.table>` 가 다시 짓기의 한 길이다: 운영자가 acceptance 작업으로
 퍼지 없이 내리고(7 일 동안 파일·복원 유지), 그 메타데이터 파일과 증거 줄을 `control/evidence/lakekeeper_rebuild/` 에
-create-only 로 두고, aws-apply 를 `rebuild_request` 로 디스패치해 조정기가 표를 다시 만들게 하고(손으로 띄우는 ECS
-작업 없음), 선언이 그 표의 쓰기를 준 한 레인의 마지막 run 을 Dagster 로 다시 실행한다.
+create-only 로 두고, aws-apply 를 디스패치해(디스패치된 적용은 조정기를 돌린다: `rebuild_request` 가 그 run id) 조정기가 표를
+다시 만들게 하고(손으로 띄우는 ECS 작업 없음, 배포 워크플로의 디스패치는 입력이 없다), 선언이 그 표의 쓰기를 준 한 레인의 마지막 run 을 Dagster 로 다시 실행한다.

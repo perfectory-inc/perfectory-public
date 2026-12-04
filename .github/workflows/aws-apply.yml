@@ -19,17 +19,8 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
-    inputs:
-      rebuild_request:
-        description: "A table rebuild (infra/aws-lakekeeper/rebuild-table.sh): <namespace.table>@<UTC time>; runs the Lakekeeper reconciler, which makes the dropped table again"
-        required: false
-        default: ""
 permissions:
   contents: read
-
-# The Lakekeeper stack's rebuild_request: empty but on a rebuild's dispatch (reconciler.tf).
-env:
-  TF_VAR_rebuild_request: ${{ github.event_name == 'workflow_dispatch' && inputs.rebuild_request || '' }}
 
 # One run of this workflow at a time on main; a newer run that waits replaces an older one that waits (both apply
 # the newest release). Never cancelled while it runs (root ADR-0202). Each
@@ -135,6 +126,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.target.outputs.commit }}
+          # A dispatch runs the Lakekeeper reconciler (reconciler.tf): rebuild-table.py dispatches after a drop.
+          TF_VAR_rebuild_request: ${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
         run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply lakekeeper-dev --commit "$COMMIT" --summary "$GITHUB_STEP_SUMMARY"
       - name: Tell the alarm channel the apply failed
         if: ${{ failure() }}
@@ -186,6 +179,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.target.outputs.commit }}
+          # A dispatch runs the Lakekeeper reconciler (reconciler.tf): rebuild-table.py dispatches after a drop.
+          TF_VAR_rebuild_request: ${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
         run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py plan lakekeeper-prod --commit "$COMMIT" --no-lock --github-output
       - name: Assume the canary role
         if: ${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}
@@ -300,6 +295,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.target.outputs.commit }}
+          # A dispatch runs the Lakekeeper reconciler (reconciler.tf): rebuild-table.py dispatches after a drop.
+          TF_VAR_rebuild_request: ${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
         run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply lakekeeper-prod --commit "$COMMIT" --summary "$GITHUB_STEP_SUMMARY"
       - name: Tell the alarm channel the apply failed
         if: ${{ failure() }}

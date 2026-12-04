@@ -33,12 +33,12 @@ variable "code_location_image" {
     condition     = var.code_location_image == null || (startswith(coalesce(var.code_location_image, "-"), "${local.platform.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(coalesce(var.code_location_image, "-"), "${local.platform.images.repository}@"))))
     error_message = "The image is the platform contract's release repository (images.repository) by digest: never a tag, never another repository."
   }
+}
 
-  variable "rebuild_request" {
-    description = "A table rebuild's request (rebuild-table.sh: <namespace.table>@<UTC time>), given by aws-apply's dispatch: a new value runs the reconciler, which makes the dropped table again. Empty otherwise."
-    type        = string
-    default     = ""
-  }
+variable "rebuild_request" {
+  description = "aws-apply's run id when it was dispatched (rebuild-table.py dispatches it after a drop): a new value runs the reconciler, which makes a dropped table again. Empty on a release's apply."
+  type        = string
+  default     = ""
 }
 
 locals {

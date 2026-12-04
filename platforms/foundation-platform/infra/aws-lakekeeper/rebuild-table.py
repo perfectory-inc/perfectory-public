@@ -6,8 +6,8 @@
    its files wait for the warehouse's 7-day expiry, restorable (upstream concepts, v0.15.1 soft deletion);
 2. evidence: the table's metadata file and the drop's evidence line under control/evidence/lakekeeper_rebuild/,
    create-only, with the .env.local pair r2_move.py writes its evidence with;
-3. reconciler: aws-apply dispatched with rebuild_request=<table>@<time> (reconciler.tf runs it on a new request), and
-   waited for; the reconciler makes the declared table again, at a new place (layout {name}-{uuid});
+3. reconciler: aws-apply dispatched (a dispatched apply runs the reconciler, reconciler.tf: rebuild_request is its run
+   id), and waited for; the reconciler makes the declared table again, at a new place (layout {name}-{uuid});
 4. lane: the newest run of the lane the generated declaration grants the table to, re-executed through Dagster
    (keeps its tags), over the runbook's SSM port forward (docs/runbooks/aws-platform.md).
 
@@ -95,12 +95,12 @@ def run(command: list[str], **kwargs) -> str:
     return done.stdout
 
 
-def reconcile(request: str) -> None:
-    """aws-apply dispatched with the request, until a run of it succeeds: a run that waits is replaced by a newer one
-    (aws-apply's concurrency), which carries no request, so a replaced run is dispatched again."""
+def reconcile() -> None:
+    """aws-apply dispatched until a dispatched run succeeds: a run that waits is replaced by a newer one (aws-apply's
+    concurrency), which may be a release's apply that runs no reconciler, so a replaced run is dispatched again."""
     for _ in range(3):
         started = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        run(["gh", "workflow", "run", "aws-apply.yml", "--ref", "main", "-f", f"rebuild_request={request}"])
+        run(["gh", "workflow", "run", "aws-apply.yml", "--ref", "main"])
         run_id = None
         for _ in range(30):
             time.sleep(10)
@@ -177,7 +177,7 @@ def main(argv: list[str]) -> int:
     evidence = drop_evidence(output)
     print(json.dumps({"step": "drop", "table": table, "snapshot_id": evidence.get("snapshot_id")}), flush=True)
     keep_evidence(env_file(env_path), table, stamp, evidence)
-    reconcile(f"{table}@{stamp}")
+    reconcile()
     reexecute(lane)
     return 0
 

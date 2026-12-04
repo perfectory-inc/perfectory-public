@@ -256,7 +256,7 @@ AWS_PROFILE=perfectory-platform-prod-admin python rebuild-table.py <.env.local �
 
 1. 운영자 acceptance 작업이 표를 퍼지 없이 내린다: 7 일 동안 파일이 남고 `deleted-tabulars` 에서 되살릴 수 있다.
 2. 메타데이터 파일과 증거 줄을 `control/evidence/lakekeeper_rebuild/<표>/<시각>.*` 에 create-only 로 둔다.
-3. aws-apply 를 `rebuild_request=<표>@<시각>` 로 디스패치하고 기다린다: 조정기가 표를 새 자리(`<표>-<uuid>`)에 다시 만든다.
+3. aws-apply 를 디스패치하고 기다린다(디스패치된 적용은 조정기를 돌린다): 조정기가 표를 새 자리(`<표>-<uuid>`)에 다시 만든다.
 4. 선언이 그 표를 쓰게 한 레인의 마지막 run 을 Dagster 로 다시 실행한다(SSM 포트 포워딩, Session Manager 플러그인 필요).
 
 ## 업그레이드 카나리아
