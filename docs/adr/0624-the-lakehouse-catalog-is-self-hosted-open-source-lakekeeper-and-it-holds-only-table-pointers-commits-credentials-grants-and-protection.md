@@ -354,3 +354,13 @@ create-only 로 두고, aws-apply 를 디스패치해(디스패치된 적용은 
 - 시험(ADR-0001): `test_lakekeeper_parameters.py`(읽는 이마다 제 비밀만·SSM 으로만, 어떤 IAM 도 kms:Decrypt 를 주지 않음, 스택과 코드의 이름이 같음),
   `test_aws_ci_identity.py` 의 키 정책 시험(이 계정만), `test_aws_collect_lane.py`.
 - 남는 위험: 키 정책은 32 KB 까지다. 읽는 이 하나가 문장 하나(~0.6 KB)라 지금 31개로 ~19 KB 이고, 읽는 이가 ~50개를 넘으면 문장을 묶어야 한다.
+
+결정 고침(2026-12-04, 코디네이터 결정 E): 키 정책에 레인마다 문장 하나를 두던 꼴은 principal 이 51(레인이 늘었다)일 때 54문장·minified 28,744자로 KMS 한도
+32,768 의 88% 였다(실측). 그래서 레인의 "제 비밀만" 을 키 정책에서 IAM 으로 옮긴다. 키 정책은 run 역할 경로(`role/perfectory-platform/run/*`: 모든 레인과
+유지보수 Spark 실행 역할)에 SSM 을 거친 복호화를 IAM 에 맡기고(`DelegateTheRunRoles`: 계정 root, `aws:PrincipalArn` ArnLike, `kms:ViaService`,
+`PARAMETER_ARN` 이 principal 의 client_secret), 각 run 역할의 IAM 정책이 제 client_secret 하나만 복호화한다(`collect.tf` `DecryptItsClientSecret`,
+`maintenance.tf` `DecryptTheMaintenanceSecret`; `kms:EncryptionContext:PARAMETER_ARN` StringEquals). 격리는 같다: 둘 다 같은 적용 역할이 쓴다. 조정기·dev 탐침·
+CI 역할은 수가 정해져 있어 그대로 키 정책이 이름한다(CI 역할의 IAM 에 kms:Decrypt 를 두는 것은 ADR-0627 의 CI 신원 가드가 막는다). prod 키 정책은 5문장·
+2,368자가 된다(렌더 측정). 정책 변수(`${aws:PrincipalTag/…}`)로 문장 하나에 담는 길(A)은 KMS 문서가 키 정책 안의 정책 변수를 분명히 말하지 않아 쓰지 않았다.
+시험: `test_lakekeeper_parameters.py` — 레인마다의 문장 없음, 렌더한 키 정책이 32,768 의 90% 아래(계획이 문서를 모를 때도), 어느 레인도 다른 레인의 매개변수를
+복호화하지 못함(넓히면 실패함을 돌려 확인); `test_aws_ci_identity.py` — 키 정책의 root 문장이 암호 작업을 맡길 때는 복호화만, 이 계정 역할 경로와 서비스로만.

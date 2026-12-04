@@ -37,6 +37,22 @@ data "aws_iam_policy_document" "maintenance_spark_execution" {
     actions   = ["ssm:GetParameters"]
     resources = values(local.maintenance_client)
   }
+  # Its client secret alone, through SSM (the parameters' key hands the run roles' decryption to their IAM).
+  statement {
+    sid       = "DecryptTheMaintenanceSecret"
+    actions   = ["kms:Decrypt"]
+    resources = ["arn:aws:kms:${local.contract.region}:${local.contract.account.id}:key/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["ssm.${local.contract.region}.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "kms:EncryptionContext:PARAMETER_ARN"
+      values   = [local.maintenance_client["client_secret"]]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "maintenance_spark_execution" {
