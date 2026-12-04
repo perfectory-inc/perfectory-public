@@ -175,8 +175,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 
 /// The AWS lane's command (B4 of the Basin move, root ADR-0635 addendum): the served edition's regions the
 /// registry holds nothing for, one bootstrap step each in one process, as `parcel-registry-cycle.sh` ran
-/// them, then the outcome line. The candidate edition's advance waits for the readiness job's move
-/// (docs/roadmap/cleanup-ledger.md): until then the registry follows an edition once the contract serves it.
+/// them, then the outcome line. The candidate edition's advance waits for the parcel-edition promotion
+/// controller's move to AWS: until then the registry follows an edition once the contract serves it.
 pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let stage_dir = PathBuf::from(required_env_value(LANE_OUTPUT_ENV)?).join("stage");
     let snapshot = served_snapshot_id()?;

@@ -309,7 +309,9 @@ B5a(1)의 다섯 종류 표를 굽는 작업(`by_pnu_parcel_{building_permits,de
   카탈로그는 환경이 이름한 것(`CatalogSettings`, #1902 의 부류)이다. 크기는 호스트 유닛의 3G 상한에서(측정 없음) large, 첫 run
   을 재서 고친다.
 - 후보 판 앞당기기는 호스트 작업 `parcel_edition_readiness` 의 `readiness.json` 을 읽어 이번에 빠진다: 그동안 등록부는 계약이
-  판을 제공한 뒤 따라간다. 바로 다음 PR 이 그 작업을 AWS(Dagster 자산·센서)로 옮겨 앞당기기를 되살린다(정리 장부).
+  판을 제공한 뒤 따라간다(판은 대략 한 달에 한 번 바뀐다). 그 작업은 필지 판 승격 제어기(승격 원장, by-PNU 굽기 기록, 타일 굽기
+  일지, 콘솔의 승격 요청)라 그 입력이 AWS 로 간 뒤(W129 의 굽기 레인, W130 의 직원 평면) 통째로 옮기고, 그때 앞당기기를 되살린다.
+  다리는 놓지 않는다(코디네이터 12-04, 정리 장부).
 - 호스트 작업이 꺼지면서 그 끝의 Spark `place_id_release_to_gold.py`(옛 `gold.place_id_*`)도 멈춘다: `*_versions` 쌍둥이가
   이어받는다(W129, B5).
 - 작업의 간선에 `silver.parcel_lineage` 읽기를 넣었다(적재가 그 머리를 읽는데 빠져 있었다): 생성기가 그 select 권한을 준다.
