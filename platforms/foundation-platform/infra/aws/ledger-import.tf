@@ -103,7 +103,7 @@ resource "terraform_data" "ledger_import" {
     environment = {
       REGION          = local.contract.region
       CLUSTER         = aws_ecs_cluster.platform.name
-      SUBNETS         = join(",", [for subnet in aws_subnet.public : subnet.id])
+      SUBNETS         = join(",", [for subnet in aws_subnet.private : subnet.id])
       SECURITY_GROUP  = aws_security_group.tasks.id
       TASK_DEFINITION = "${aws_ecs_task_definition.ledger_import.family}:${aws_ecs_task_definition.ledger_import.revision}"
       WAIT_MINUTES    = tostring(local.database.one_off_wait_minutes)

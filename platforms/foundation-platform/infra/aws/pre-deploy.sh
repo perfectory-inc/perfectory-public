@@ -24,7 +24,7 @@ if [ -n "${OVERRIDES:-}" ]; then overrides=(--overrides "$OVERRIDES"); fi
 start_deadline=$((SECONDS + WAIT_MINUTES * 60))
 until task="$(aws ecs run-task --region "$REGION" --cluster "$CLUSTER" --task-definition "$TASK_DEFINITION" \
   --launch-type FARGATE --started-by perfectory-platform-rollout "${overrides[@]}" \
-  --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SECURITY_GROUP],assignPublicIp=ENABLED}" \
+  --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SECURITY_GROUP],assignPublicIp=DISABLED}" \
   --query 'tasks[0].taskArn' --output text 2>"$answer")"; do
   if ! grep -q 'unable to assume the role' "$answer" || ((SECONDS >= start_deadline)); then
     cat "$answer" >&2

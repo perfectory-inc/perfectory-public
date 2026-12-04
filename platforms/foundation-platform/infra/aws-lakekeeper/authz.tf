@@ -209,7 +209,7 @@ resource "aws_ecs_service" "authz" {
   network_configuration {
     subnets          = local.subnets
     security_groups  = [aws_security_group.authz.id]
-    assign_public_ip = true
+    assign_public_ip = false
   }
   service_registries {
     registry_arn = aws_service_discovery_service.authz.arn

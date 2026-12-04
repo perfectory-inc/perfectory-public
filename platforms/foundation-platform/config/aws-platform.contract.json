@@ -163,7 +163,7 @@
         "zone": "ap-northeast-2a",
         "instance_type": "t4g.micro"
       },
-      "address": null,
+      "address": "3.36.211.182",
       "address_reason": "The platform's one outbound address: the NAT instance's Elastic IP (infra/aws nat.tf), which every task in the private subnets goes out through. Written here from the stack's output nat_public_ip once the first apply has made it, so this is the one place a provider that allowlists is told the address.",
       "exceptions": {},
       "exceptions_reason": "A lane that must keep a public IP of its own would be named here with its reason (coordinator 2026-12-04, not ad hoc). None does: no AWS lane asks either known address-filtering provider (filtering_providers).",

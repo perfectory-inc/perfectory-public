@@ -517,9 +517,9 @@ resource "aws_ecs_service" "dagster" {
     rollback = true
   }
   network_configuration {
-    subnets          = [for subnet in aws_subnet.public : subnet.id]
+    subnets          = [for subnet in aws_subnet.private : subnet.id]
     security_groups  = [aws_security_group.tasks.id]
-    assign_public_ip = true
+    assign_public_ip = false
   }
   # The apply waits until the new task runs and fails if ECS rolled the deployment back (AWS provider
   # 6.72.0 waitServiceStable: ROLLBACK_SUCCESSFUL is an error), so a green apply means the new task runs.
