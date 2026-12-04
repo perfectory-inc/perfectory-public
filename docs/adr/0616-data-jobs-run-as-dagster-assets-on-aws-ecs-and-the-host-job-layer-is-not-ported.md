@@ -770,3 +770,12 @@ Failure" 로 실패하고 1분 뒤 다시 띄웠다). 이제 모든 태스크가
 catalog·authz, 일회성 태스크(`pre-deploy.sh`·`probe.sh` 는 `assignPublicIp=DISABLED`), 그리고 run(데몬의 네트워크를 받는다, `use_current_ecs_task_config`)과
 그 Pipes 태스크(`collect_lane.child_task_kwargs`). 시험 `test_aws_egress.py` `NoTaskHoldsAPublicAddress` 가 두 스택의 어느 서비스·스크립트도 공인 주소를
 묻지 않음을 지킨다. 예외 레인은 없다(`network.egress.exceptions`).
+
+## 2026-12-04 덧붙임 (W128b): 파일 태스크를 가진 레인의 파일 run 은 on-demand
+
+L1(Spot) 뒤 첫 RAON 백필(spgrlvvq, `vworld_dataset_sweep` 파일 run 22개, W123o)에서 다섯 run 이 Spot 회수로 끊겼고(UNEXPECTED_TERMINATION), 하나는 재시도마저
+회수되어 파일 13개가 빠졌다. Dagster 1.13 의 run 재시도는 회수와 진짜 실패를 같은 예산(`dagster/max_retries`)으로 센다(둘을 가르는 설정이 없다). 그래서
+계약에서 끌어낸 기준으로 오래 도는 run 만 on-demand 로 둔다: 파일이 제 태스크에서 도는 레인(`collect.lanes.<id>.files.task`)의 파일 run 은 run 태그
+`ecs/run_task_kwargs` 로 `ecs.long_run_capacity_provider_strategy`(FARGATE)를 받고(dagster-aws 0.29.27 이 launcher 의 kwargs 위에 얹는다), 그 run 이 띄우는
+태스크는 run 의 capacity provider 를 따른다(`collect_lane.child_task_kwargs`). 나머지 run 은 Spot 그대로. 회수만 다시 띄우는 우리 센서(재발명)는 쓰지 않는다.
+비용: 백로그 ~10 태스크시간에 ~0.7 USD(Spot ~0.2). 시험: `test_aws_run_capacity.py`.
