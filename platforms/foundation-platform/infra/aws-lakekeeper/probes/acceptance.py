@@ -398,12 +398,15 @@ def step_lake_compare(old, new, sido=None):
         check("T17 keys unique in the rebuild", new_side["rows"], new_side["distinct_keys"])
     if has_ingested:
         check("T17 every rebuilt row has ingested_at_utc", new_side["rows"], new_side["ingested"])
+    differ = sorted(c for c in compared if old_side["columns"][c] != new_side["columns"][c])
     if not unmatched:
         check("T17 equal row counts", old_side["rows"], new_side["rows"])
         check("T17 equal hash of every row but the load's own columns", old_side["row_hash"], new_side["row_hash"])
-        differ = sorted(c for c in compared if old_side["columns"][c] != new_side["columns"][c])
         check("T17 equal count and hash per column but the load's own", 0, len(differ), differ=differ,
               columns=len(compared))
+    else:
+        # Which columns the unmatched objects differ in, by name: what a report says of them (W121g, 2026-12-04).
+        emit(note="T17 columns whose count or hash differ", differ=differ, columns=len(compared))
 
 
 def step_lake_probe_drop():
