@@ -1,0 +1,63 @@
+"""The platform's way out (W128 L3; infra/aws nat.tf, contract network.egress): one NAT instance, fck-nat's official
+module, with one Elastic IP.
+
+- the module is pinned to one exact version, as every module of a stack CI applies (a range would let a new release
+  of someone else's code reach an apply unreviewed);
+- its role carries the workload boundary and is named within the managed names (its role, policy and instance profile
+  take the module's name), it has no SSM policy and no SSH (no shell into it), and it replaces a failed instance itself;
+- it routes the private subnets' route table, and its address is the Elastic IP the stack makes;
+- the contract names every lane that keeps a public IP of its own, each with its reason, and the address-filtering
+  providers it knows.
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+
+import aws_stack
+from aws_stack import body
+
+PLATFORM = aws_stack.PLATFORM
+STACK = PLATFORM / "infra" / "aws"
+
+
+class TheNatInstance(unittest.TestCase):
+    def test_every_module_of_a_ci_stack_is_pinned_to_one_version(self) -> None:
+        for name, stack in aws_stack.contract()["ci"]["stacks"].items():
+            for address, module in aws_stack.stack(PLATFORM / stack["dir"])["module"].items():
+                self.assertRegex(module.get("version", ""), r"^\d+\.\d+\.\d+$", f"{name}: module.{address}")
+
+    def test_the_module_its_role_and_its_route(self) -> None:
+        nat = aws_stack.stack(STACK)["module"]["nat"]
+        self.assertEqual((nat["source"], nat["version"]), ("RaJiska/fck-nat/aws", "1.6.1"))
+        self.assertEqual(nat["name"], "${local.project}-nat")
+        self.assertIn(f"{aws_stack.contract()['tags']['project']}", aws_stack.contract()["ci"]["managed_names"])
+        self.assertEqual(nat["permissions_boundary_arn"], "${local.workload_boundary}")
+        self.assertEqual((nat["attach_ssm_policy"], nat["use_ssh"], nat["ha_mode"]), (False, False, True))
+        self.assertEqual(nat["eip_allocation_ids"], ["${aws_eip.nat.allocation_id}"])
+        self.assertTrue(nat["update_route_tables"])
+        self.assertEqual(nat["route_tables_ids"], {"private": "${aws_route_table.private.id}"})
+        self.assertEqual((nat["subnet_id"], nat["instance_type"]),
+                         ("${aws_subnet.public[local.egress.nat.zone].id}", "${local.egress.nat.instance_type}"))
+        # The private route table has no route of its own: the module's is the one way out.
+        self.assertNotIn("route", body("aws_route_table.private", STACK))
+        self.assertEqual(aws_stack.stack(STACK)["output"]["nat_public_ip"]["value"], "${aws_eip.nat.public_ip}")
+
+
+class TheContractNamesTheExceptions(unittest.TestCase):
+    def test_each_exception_and_each_filtering_provider_has_its_reason(self) -> None:
+        egress = aws_stack.contract()["network"]["egress"]
+        self.assertIn(egress["nat"]["zone"], aws_stack.contract()["network"]["public_subnets"])
+        self.assertTrue(egress["address"] is None or re.fullmatch(r"\d+\.\d+\.\d+\.\d+", egress["address"]))
+        lanes = aws_stack.contract()["collect"]["lanes"]
+        for lane, reason in egress["exceptions"].items():
+            self.assertIn(lane, lanes)
+            self.assertTrue(reason.strip(), lane)
+        self.assertEqual(sorted(egress["filtering_providers"]), ["ca.kapanet.or.kr", "rt.molit.go.kr"])
+        for provider, reason in egress["filtering_providers"].items():
+            self.assertTrue(reason.strip(), provider)
+
+
+if __name__ == "__main__":
+    unittest.main()

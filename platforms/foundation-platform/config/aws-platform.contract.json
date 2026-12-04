@@ -158,15 +158,23 @@
       "ap-northeast-2a": 8,
       "ap-northeast-2c": 9
     },
-    "fixed_egress": {
-      "address": false,
-      "gateway": false,
-      "zone": "ap-northeast-2a",
-      "subnet_netnum": 2,
-      "reason": "One fixed egress address (infra/aws/egress.tf), owner 2026-11-28: ca.kapanet.or.kr dropped 43.200-43.202 and rt.molit.go.kr everything but 43.201-43.202 (W101c probes), so a task's random public IP passes or fails by draw. This first setting is the one test the owner approved: one Elastic IP, a NAT gateway on it in the 2a public subnet, and one egress subnet (netnum 2) routed through it; one probe from there to each host, then gateway off (the NAT gateway is the hourly cost), and address kept only if kapanet admitted it. Result 2026-11-28 09:20Z: the Elastic IP was 43.202.14.36; ca.kapanet.or.kr dropped it (TCP timeout 12 s) and rt.molit.go.kr admitted it (HTTP 200), so both are off again and the address is released; no other address is taken (owner's instruction). Turning them on is the same code. Only a lane that names this subnet uses it; every other lane keeps its own public IP."
+    "egress": {
+      "nat": {
+        "zone": "ap-northeast-2a",
+        "instance_type": "t4g.micro"
+      },
+      "address": null,
+      "address_reason": "The platform's one outbound address: the NAT instance's Elastic IP (infra/aws nat.tf), which every task in the private subnets goes out through. Written here from the stack's output nat_public_ip once the first apply has made it, so this is the one place a provider that allowlists is told the address.",
+      "exceptions": {},
+      "exceptions_reason": "A lane that must keep a public IP of its own would be named here with its reason (coordinator 2026-12-04, not ad hoc). None does: no AWS lane asks either known address-filtering provider (filtering_providers).",
+      "filtering_providers": {
+        "ca.kapanet.or.kr": "Drops 43.200-43.202 (W101c probe 2026-11-28: 43.202.14.36 timed out). No AWS lane asks it: the court lane's appraisal phase is off on AWS (root ADR-0635 section 7, owner 2026-12-02 (d)).",
+        "rt.molit.go.kr": "Admits only 43.201-43.202 (W101c probe 2026-11-28: 43.202.14.36 got 200). No AWS lane asks it: the rt.molit collector is off (owner 2026-12-03, root ADR-0635's 2026-12-03 addendum)."
+      },
+      "reason": "W128 L3 (owner-approved cost lever, coordinator decisions 2026-12-04): the public IPv4 addresses the tasks held (about 9.75 at a time, 35.6 USD a month) give way to one NAT instance, fck-nat's official module (RaJiska/fck-nat/aws 1.6.1): an Auto Scaling group of one t4g.micro in nat.zone's public subnet with one Elastic IP, about 12 USD a month. A NAT gateway would cost more than the addresses it replaced (its hourly charge and 0.059 USD a GB through it, R2 and GHCR being on the internet). Its baseline is 64 Mbps and it bursts to 5 Gbps on credits: NetworkOut and the credits are watched after the switch and the size follows the measurement."
     },
     "address_reason": "The VPC's own address block is given at apply time (TF_VAR_vpc_cidr), not written here: this repository is public and holds no private network addressing (scripts/guard/public-repository-safety.sh). This file decides the shape: a /16 cut into /20 subnets, each subnet the netnum its zone has in public_subnets or private_subnets (cidrsubnet). Once the VPC exists the runbook reads its block back from AWS, and the VPC and its subnets refuse to be destroyed (prevent_destroy), so a wrong block stops the plan instead of replacing the network.",
-    "reason": "No NAT gateway and no load balancer (root ADR-0616 §1, §10), except the fixed-egress NAT gateway while fixed_egress.gateway is on. Tasks run in the public subnets with a public IPv4 address and no inbound rule: they reach the sources, R2, GHCR and the AWS APIs through the internet gateway. The private subnets have no route out and hold only the database (RDS needs subnets in two zones). Two zones, because RDS requires them; 2a and 2c because every Fargate and RDS class is offered there. The account's default VPC is left as it is and used by nothing here."
+    "reason": "No NAT gateway and no load balancer (root ADR-0616 §1, §10). The private subnets go out through the NAT instance (egress, W128 L3) and hold the database (RDS needs subnets in two zones); the tasks move there from the public subnets, where they held a public IPv4 address each and no inbound rule. Two zones, because RDS requires them; 2a and 2c because every Fargate and RDS class is offered there. The account's default VPC is left as it is and used by nothing here."
   },
   "ecs": {
     "cluster": "perfectory-platform",

@@ -27,6 +27,11 @@ terraform {
       source  = "hashicorp/archive"
       version = "2.8.1"
     }
+    # The NAT instance module's user data (nat.tf: fck-nat's data.cloudinit_config), pinned here as every provider is.
+    cloudinit = {
+      source  = "hashicorp/cloudinit"
+      version = "2.4.1"
+    }
   }
   # In the account itself, made by this stack (the runbook's first apply runs on a local state and
   # moves it here). OpenTofu resolves locals in the backend at init.
@@ -242,7 +247,7 @@ resource "aws_route_table_association" "public" {
   route_table_id = aws_route_table.public.id
 }
 
-# The VPC's local route only: what sits here reaches nothing outside the VPC.
+# The private subnets: the VPC's local route, and out through the NAT instance (nat.tf, its module adds the route).
 resource "aws_route_table" "private" {
   vpc_id = aws_vpc.platform.id
   tags = {
