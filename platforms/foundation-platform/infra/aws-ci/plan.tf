@@ -91,4 +91,11 @@ data "aws_iam_policy_document" "plan" {
     actions   = ["ssm:GetParameter", "ssm:ListTagsForResource"]
     resources = local.managed_parameters
   }
+  # IAM's validation of the policy documents a plan renders (scripts/deploy/aws-stack.py invalid, W131): it takes
+  # the document alone and reads nothing of the account, so no resource can be named; access level Read.
+  statement {
+    sid       = "ValidateThePlansPolicies"
+    actions   = ["access-analyzer:ValidatePolicy"]
+    resources = ["*"]
+  }
 }
