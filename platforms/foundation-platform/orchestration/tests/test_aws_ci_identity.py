@@ -149,6 +149,38 @@ def allowed(document: str) -> list[str]:
             for action in statement.get("actions", [])]
 
 
+def role_documents(role: str) -> list[str]:
+    """The policy documents of CI role `role` ("plan", "apply"): the managed policies roles.tf attaches to it. The
+    roles hold no inline policy (an inline policy of a role is at most 10,240 characters all told, which the apply
+    role's outgrew, 2026-12-04)."""
+    for address, block in aws_stack.blocks(CI_STACK):
+        if address.startswith("aws_iam_role_policy."):
+            assert block["role"] not in (f"${{aws_iam_role.{role}.id}}", f"${{aws_iam_role.{role}.name}}"), f"{address}: inline on {role}"
+    policies = body("local.ci_policies", CI_STACK)
+    documents = []
+    for attachment in body("local.ci_attachments", CI_STACK).values():
+        if attachment["role"] == f"${{aws_iam_role.{role}.name}}":
+            [document] = re.fullmatch(r"\$\{(data\.aws_iam_policy_document\.[a-z_]+)\.json\}", policies[attachment["policy"]]["document"]).groups()
+            documents.append(document)
+    assert documents, f"no policy is attached to {role}"
+    return documents
+
+
+def role_statements(role: str) -> dict[str, dict]:
+    """Every statement of the role's policies, by sid (each sid once across them)."""
+    found: dict[str, dict] = {}
+    for document in role_documents(role):
+        for sid, statement in statements(document, CI_STACK).items():
+            assert sid not in found, f"{role}: sid {sid} twice"
+            found[sid] = statement
+    return found
+
+
+def role_allowed(role: str) -> list[str]:
+    return [action for statement in role_statements(role).values() if statement.get("effect", "Allow") == "Allow"
+            for action in statement.get("actions", [])]
+
+
 def service_of(type_: str) -> str | None:
     for prefix in sorted(SERVICES, key=len, reverse=True):
         if type_.startswith(prefix):
@@ -234,17 +266,17 @@ KEY_CRYPTOGRAPHY = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey", "kms:Ge
 
 class TheParametersAndTheirKey(unittest.TestCase):
     def test_the_roles_ssm_calls_are_the_parameters_alone(self) -> None:
-        for document in ("data.aws_iam_policy_document.plan", "data.aws_iam_policy_document.apply"):
-            ssm = [action for action in allowed(document) if action.startswith("ssm:")]
-            self.assertLessEqual(set(ssm), SSM_CALLS, document)
+        for role in ("plan", "apply"):
+            ssm = [action for action in role_allowed(role) if action.startswith("ssm:")]
+            self.assertLessEqual(set(ssm), SSM_CALLS, role)
             for shell in ("ssm:SendCommand", "ssm:StartSession", "ssm:StartAutomationExecution"):
-                self.assertEqual([action for action in allowed(document) if fnmatch.fnmatchcase(shell, action)], [], document)
-        writes = statements("data.aws_iam_policy_document.apply", CI_STACK)["WriteTheStacksParameters"]
+                self.assertEqual([action for action in role_allowed(role) if fnmatch.fnmatchcase(shell, action)], [], role)
+        writes = role_statements("apply")["WriteTheStacksParameters"]
         self.assertEqual(writes["resources"], "${local.managed_parameters}")
 
     def test_no_iam_statement_grants_a_key_s_cryptography(self) -> None:
-        for document in ("data.aws_iam_policy_document.plan", "data.aws_iam_policy_document.apply"):
-            for sid, statement in statements(document, CI_STACK).items():
+        for document in ("plan", "apply"):
+            for sid, statement in role_statements(document).items():
                 if statement.get("effect", "Allow") != "Allow":
                     continue
                 granted = [call for call in KEY_CRYPTOGRAPHY for action in statement.get("actions", [])
@@ -258,7 +290,7 @@ class TheParametersAndTheirKey(unittest.TestCase):
                 self.assertEqual(granted, [], f"{document} {sid}")
 
     def test_a_key_is_made_with_the_project_s_tag_and_kept_while_it_carries_it(self) -> None:
-        apply = statements("data.aws_iam_policy_document.apply", CI_STACK)
+        apply = role_statements("apply")
         project = {"test": "StringEquals", "variable": "aws:RequestTag/project", "values": ["${local.contract.tags.project}"]}
         made = apply["MakeKeysOnlyWithTheProjectsTag"]
         self.assertEqual(sorted(made["actions"]), ["kms:CreateKey", "kms:TagResource"])
@@ -277,7 +309,7 @@ class TheParametersAndTheirKey(unittest.TestCase):
         # does no cryptography (no lockout, no delegation of use to IAM), and every other statement admits named
         # roles of this account by aws:PrincipalArn (no principal outside it, and none whose existence the key
         # policy would check before the stack that makes it applies) and only through a service (kms:ViaService).
-        apply = statements("data.aws_iam_policy_document.apply", CI_STACK)
+        apply = role_statements("apply")
         lockout = apply["NoKeyPolicyLockoutBypass"]
         self.assertEqual((lockout["effect"], lockout["condition"]), ("Deny", [{"test": "Bool", "variable": "kms:BypassPolicyLockoutSafetyCheck", "values": ["true"]}]))
         account = re.compile(r"^arn:aws:iam::\$\{local\.(account|contract\.account\.id)\}:")
@@ -326,7 +358,7 @@ class TheParametersAndTheirKey(unittest.TestCase):
 class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
     def test_every_type_s_service_is_read_by_the_plan_and_written_by_the_apply(self) -> None:
         reads = {action.split(":")[0] for action in allowed("data.aws_iam_policy_document.plan")}
-        writes = {action.split(":")[0] for action in allowed("data.aws_iam_policy_document.apply")}
+        writes = {action.split(":")[0] for action in role_allowed("apply")}
         for name, stack in ci()["stacks"].items():
             parsed = aws_stack.stack(directory(stack))
             for kind in ("resource", "data", "ephemeral"):
@@ -354,7 +386,7 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
     def test_the_apply_role_writes_the_ci_stacks_states_and_not_its_own(self) -> None:
         keys = [contract()["state"]["key"] if "environment" not in stack else lakekeeper(stack["environment"])["state_key"]
                 for stack in ci_stacks().values()]
-        written = statements("data.aws_iam_policy_document.apply", CI_STACK)["WriteTheStatesCiApplies"]
+        written = role_statements("apply")["WriteTheStatesCiApplies"]
         self.assertEqual(written["actions"], ["s3:PutObject", "s3:DeleteObject"])
         self.assertEqual(written["resources"], '${[for key in local.ci_state_keys : "${local.state_bucket}/${dirname(key)}/*"]}')
         self.assertIn("local.ci_stacks", body("local.ci_state_keys", CI_STACK))
@@ -362,13 +394,13 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         self.assertEqual(len({key.split("/")[0] for key in keys}), len(keys), "two ci stacks share a state directory")
 
     def test_the_apply_role_never_touches_the_ci_identity_or_lifts_a_boundary(self) -> None:
-        apply = statements("data.aws_iam_policy_document.apply", CI_STACK)
+        apply = role_statements("apply")
         never = apply["NeverTheCiIdentity"]
         self.assertEqual((never["effect"], never["not_actions"], never["resources"]), ("Deny", ["iam:Get*", "iam:List*"], "${local.ci_identity}"))
         self.assertIn("iam:DeleteRolePermissionsBoundary", apply["NeverLiftABoundaryOrMakeAUserOrAKey"]["actions"])
         trust = apply["NeverATrustOrAnAssume"]
         self.assertEqual((trust["effect"], trust["actions"]), ("Deny", ["iam:UpdateAssumeRolePolicy", "sts:AssumeRole", "sts:AssumeRoleWithWebIdentity"]))
-        self.assertNotIn("iam:UpdateAssumeRolePolicy", allowed("data.aws_iam_policy_document.apply"))
+        self.assertNotIn("iam:UpdateAssumeRolePolicy", role_allowed("apply"))
         made = apply["MakeRolesOnlyUnderTheBoundary"]
         self.assertEqual(made["condition"], [{"test": "StringEquals", "values": ["${aws_iam_policy.workload_boundary.arn}"], "variable": "iam:PermissionsBoundary"}])
         self.assertIn("iam:CreateRole", made["actions"])
@@ -414,7 +446,7 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
                         self.assertLessEqual(set(principal["identifiers"]), TRUSTED_SERVICES, f"{name}: aws_iam_role.{address}")
 
     def test_neither_the_apply_role_nor_a_bounded_role_shares_a_resource_or_the_state_bucket_s_settings(self) -> None:
-        apply = statements("data.aws_iam_policy_document.apply", CI_STACK)
+        apply = role_statements("apply")
         boundary = statements("data.aws_iam_policy_document.workload_boundary", CI_STACK)
         self.assertEqual((apply["NoSharingWithAnotherAccount"]["effect"], apply["NoSharingWithAnotherAccount"]["actions"]), ("Deny", "${local.sharing}"))
         self.assertTrue(boundary["NoSharing"]["actions"].startswith("${concat(local.sharing, "), boundary["NoSharing"]["actions"])

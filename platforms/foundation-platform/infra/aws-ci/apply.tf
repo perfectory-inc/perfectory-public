@@ -30,9 +30,8 @@ locals {
   ]
 }
 
-data "aws_iam_policy_document" "apply" {
-  source_policy_documents = [data.aws_iam_policy_document.plan.json]
-
+# The services the stacks run on, and the states of the stacks CI applies (roles.tf attaches it to the apply role).
+data "aws_iam_policy_document" "apply_services" {
   # The states: read every one (the plan above), write only those of the stacks CI applies and their locks.
   statement {
     sid       = "WriteTheStatesCiApplies"
@@ -100,6 +99,7 @@ data "aws_iam_policy_document" "apply" {
       values   = local.regional
     }
   }
+
   # RDS and Secrets Manager use the account's AWS managed keys for what they encrypt.
   statement {
     sid       = "LetTheServicesUseTheirKeys"
@@ -111,12 +111,52 @@ data "aws_iam_policy_document" "apply" {
       values   = ["rds.${local.region}.amazonaws.com", "secretsmanager.${local.region}.amazonaws.com"]
     }
   }
+
+  # A private DNS namespace is a Route 53 private hosted zone that Cloud Map makes with the caller's rights.
+  statement {
+    sid = "ManageThePrivateNamespaces"
+    actions = [
+      "route53:AssociateVPCWithHostedZone",
+      "route53:ChangeResourceRecordSets",
+      "route53:ChangeTagsForResource",
+      "route53:CreateHealthCheck",
+      "route53:CreateHostedZone",
+      "route53:DeleteHealthCheck",
+      "route53:DeleteHostedZone",
+      "route53:DisassociateVPCFromHostedZone",
+      "route53:UpdateHealthCheck",
+    ]
+    resources = ["*"]
+  }
+
+  # The alarm channel's configuration lives in the service's control Region (contract alarms.chatbot).
+  statement {
+    sid       = "ManageTheAlarmChannel"
+    actions   = ["chatbot:*"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [local.contract.alarms.chatbot.control_region]
+    }
+  }
+
+  statement {
+    sid       = "ManageTheBudget"
+    actions   = ["budgets:ModifyBudget", "budgets:TagResource", "budgets:UntagResource"]
+    resources = ["arn:aws:budgets::${local.account}:budget/${local.contract.budget.name}"]
+  }
+}
+
+# The stacks' SSM parameters and the customer managed keys they make (root ADR-0627's 2026-12-04 notes).
+data "aws_iam_policy_document" "apply_keys" {
   # The stacks' SSM parameters (plan.tf ReadTheStacksParameters reads them back), by the managed names.
   statement {
     sid       = "WriteTheStacksParameters"
     actions   = ["ssm:AddTagsToResource", "ssm:DeleteParameter", "ssm:PutParameter", "ssm:RemoveTagsFromResource"]
     resources = local.managed_parameters
   }
+
   # The customer managed keys the stacks make (the parameters' key): made only with the project's tag, kept only
   # while they carry it, and named only under the managed names. Their use is each key's own policy: no
   # cryptographic action is granted here. This stack's own key carries the tag too and is denied by
@@ -136,6 +176,7 @@ data "aws_iam_policy_document" "apply" {
       values   = [local.contract.tags.project]
     }
   }
+
   statement {
     sid = "KeepTheProjectsKeys"
     actions = [
@@ -158,44 +199,16 @@ data "aws_iam_policy_document" "apply" {
       values   = [local.contract.tags.project]
     }
   }
+
   statement {
     sid       = "NameTheProjectsKeys"
     actions   = ["kms:CreateAlias", "kms:DeleteAlias", "kms:UpdateAlias"]
     resources = local.managed_aliases
   }
-  # A private DNS namespace is a Route 53 private hosted zone that Cloud Map makes with the caller's rights.
-  statement {
-    sid = "ManageThePrivateNamespaces"
-    actions = [
-      "route53:AssociateVPCWithHostedZone",
-      "route53:ChangeResourceRecordSets",
-      "route53:ChangeTagsForResource",
-      "route53:CreateHealthCheck",
-      "route53:CreateHostedZone",
-      "route53:DeleteHealthCheck",
-      "route53:DeleteHostedZone",
-      "route53:DisassociateVPCFromHostedZone",
-      "route53:UpdateHealthCheck",
-    ]
-    resources = ["*"]
-  }
-  # The alarm channel's configuration lives in the service's control Region (contract alarms.chatbot).
-  statement {
-    sid       = "ManageTheAlarmChannel"
-    actions   = ["chatbot:*"]
-    resources = ["*"]
-    condition {
-      test     = "StringEquals"
-      variable = "aws:RequestedRegion"
-      values   = [local.contract.alarms.chatbot.control_region]
-    }
-  }
-  statement {
-    sid       = "ManageTheBudget"
-    actions   = ["budgets:ModifyBudget", "budgets:TagResource", "budgets:UntagResource"]
-    resources = ["arn:aws:budgets::${local.account}:budget/${local.contract.budget.name}"]
-  }
+}
 
+# IAM: the roles and policies the stacks make, only under the boundary and the managed names.
+data "aws_iam_policy_document" "apply_identity" {
   # IAM: a role is made only with the boundary on it, and its policies change only while it carries the boundary.
   statement {
     sid       = "MakeRolesOnlyUnderTheBoundary"
@@ -207,6 +220,7 @@ data "aws_iam_policy_document" "apply" {
       values   = [aws_iam_policy.workload_boundary.arn]
     }
   }
+
   # The role changes IAM's condition key does not cover, held to the managed names. Who may assume a role is
   # not among them: a role's trust changes only with the SSO profile (NeverATrustOrAnAssume below).
   statement {
@@ -214,11 +228,13 @@ data "aws_iam_policy_document" "apply" {
     actions   = ["iam:DeleteRole", "iam:TagRole", "iam:UntagRole", "iam:UpdateRole", "iam:UpdateRoleDescription"]
     resources = local.managed_roles
   }
+
   statement {
     sid       = "KeepTheManagedPolicies"
     actions   = ["iam:CreatePolicy", "iam:CreatePolicyVersion", "iam:DeletePolicy", "iam:DeletePolicyVersion", "iam:SetDefaultPolicyVersion", "iam:TagPolicy", "iam:UntagPolicy"]
     resources = local.managed_policies
   }
+
   statement {
     sid       = "HandTheManagedRolesToTheirServices"
     actions   = ["iam:PassRole"]
@@ -229,6 +245,7 @@ data "aws_iam_policy_document" "apply" {
       values   = ["chatbot.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com"]
     }
   }
+
   # RDS Enhanced Monitoring's roles, by name: an RDS instance is given its monitoring role (monitoring_role_arn), and
   # AWS documents no iam:PassedToService value for that hand-over (IAM user guide, passing a role, example 2), so the
   # grant names the roles instead; each trusts monitoring.rds.amazonaws.com only (the stacks' rds_monitoring).
@@ -237,6 +254,7 @@ data "aws_iam_policy_document" "apply" {
     actions   = ["iam:PassRole"]
     resources = local.rds_monitoring_roles
   }
+
   statement {
     sid       = "LetTheServicesMakeTheirOwnRoles"
     actions   = ["iam:CreateServiceLinkedRole"]
@@ -247,13 +265,17 @@ data "aws_iam_policy_document" "apply" {
       values   = ["ecs.amazonaws.com", "rds.amazonaws.com", "management.chatbot.amazonaws.com"]
     }
   }
+}
 
+# What the apply role may never do, whatever its other policies allow (an explicit deny wins in any policy of the role).
+data "aws_iam_policy_document" "apply_guards" {
   statement {
     sid         = "NeverTheCiIdentity"
     effect      = "Deny"
     not_actions = ["iam:Get*", "iam:List*"]
     resources   = local.ci_identity
   }
+
   # A role's trust is set when it is made (each trusts one AWS service; orchestration/tests/test_aws_ci_identity.py
   # holds that in the pull request) and changed only with the SSO profile; the apply role takes on no role.
   statement {
@@ -262,18 +284,21 @@ data "aws_iam_policy_document" "apply" {
     actions   = ["iam:UpdateAssumeRolePolicy", "sts:AssumeRole", "sts:AssumeRoleWithWebIdentity"]
     resources = ["*"]
   }
+
   statement {
     sid       = "NeverLiftABoundaryOrMakeAUserOrAKey"
     effect    = "Deny"
     actions   = ["iam:CreateAccessKey", "iam:CreateLoginProfile", "iam:CreateServiceSpecificCredential", "iam:CreateUser", "iam:DeleteRolePermissionsBoundary", "iam:DeleteUserPermissionsBoundary"]
     resources = ["*"]
   }
+
   statement {
     sid       = "NeverTheOrganization"
     effect    = "Deny"
     actions   = ["account:*", "organizations:*"]
     resources = ["*"]
   }
+
   # The state bucket's settings are the SSO profile's (infra/aws main.tf makes them; a change to them is an SSO apply).
   statement {
     sid    = "NeverTheStateBucketSettings"
@@ -291,6 +316,7 @@ data "aws_iam_policy_document" "apply" {
     ]
     resources = [local.state_bucket]
   }
+
   # A resource policy that lets another principal in: none of the stacks makes one but the secrets' own deny
   # policies, which must block public access.
   statement {
@@ -299,6 +325,7 @@ data "aws_iam_policy_document" "apply" {
     actions   = local.sharing
     resources = ["*"]
   }
+
   statement {
     sid       = "SecretPoliciesBlockPublicAccess"
     effect    = "Deny"
@@ -310,6 +337,7 @@ data "aws_iam_policy_document" "apply" {
       values   = ["false"]
     }
   }
+
   statement {
     sid       = "SecretPoliciesSayTheyBlockPublicAccess"
     effect    = "Deny"
@@ -321,6 +349,7 @@ data "aws_iam_policy_document" "apply" {
       values   = ["true"]
     }
   }
+
   # A key's policy is written by the stack that makes it (CreateKey's policy, PutKeyPolicy) and held to this account
   # by the pull request's test (test_aws_ci_identity.py test_every_key_policy_of_a_ci_stack_lets_only_this_account_in);
   # KMS's lockout check stays on, so no apply can leave a key that the account cannot manage.
@@ -335,6 +364,7 @@ data "aws_iam_policy_document" "apply" {
       values   = ["true"]
     }
   }
+
   statement {
     sid       = "NoWorkloadData"
     effect    = "Deny"

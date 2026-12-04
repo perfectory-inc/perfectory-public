@@ -83,6 +83,67 @@ class APlanShowsNamesOnly(unittest.TestCase):
         self.assertEqual(module.render("ci", [], []), "#### `ci`: no changes\n")
 
 
+def policy(characters: int) -> str:
+    """An IAM policy document of `characters` characters as IAM counts them (no white space), pretty-printed."""
+    head = {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "s3:GetObject", "Resource": ""}]}
+    pad = characters - len(json.dumps(head, separators=(",", ":")))
+    head["Statement"][0]["Resource"] = "a" * pad
+    return json.dumps(head, indent=2)
+
+
+def policy_change(address: str, attribute: str, document, actions=("update",), **after) -> dict:
+    return {"address": address, "type": address.split(".")[0],
+            "change": {"actions": list(actions), "after": None if document is None and actions == ("delete",) else {attribute: document, **after}}}
+
+
+class APlanHoldsEveryPolicyUnderItsLimit(unittest.TestCase):
+    """W128 2026-12-04: the CI apply role's one inline policy reached 10,835 characters and its SSO apply was refused
+    (IAM: 10,240 all told). Every plan now measures what it would write, at 90 % of each limit."""
+
+    def test_a_role_s_inline_policies_count_together(self) -> None:
+        module = load()
+        plan = {"resource_changes": [
+            policy_change("aws_iam_role_policy.a", "policy", policy(5000), role="perfectory-ci-apply"),
+            policy_change("aws_iam_role_policy.b", "policy", policy(4500), role="perfectory-ci-apply"),
+            policy_change("aws_iam_role_policy.c", "policy", policy(5000), role="another"),
+        ]}
+        [found] = module.oversized(plan)
+        self.assertIn("perfectory-ci-apply", found)
+        self.assertIn("aws_iam_role_policy.a, aws_iam_role_policy.b", found)
+        self.assertIn("9500 of 10240", found)
+
+    def test_a_managed_policy_a_trust_and_a_key_policy_each_against_its_own_limit(self) -> None:
+        module = load()
+        self.assertEqual(module.oversized({"resource_changes": [
+            policy_change("aws_iam_policy.ci[\"read\"]", "policy", policy(5500)),
+            policy_change("aws_iam_role.apply", "assume_role_policy", policy(1800)),
+            policy_change("aws_kms_key.parameters", "policy", policy(29000)),
+        ]}), [])
+        found = module.oversized({"resource_changes": [
+            policy_change("aws_iam_policy.ci[\"read\"]", "policy", policy(5600)),
+            policy_change("aws_iam_role.apply", "assume_role_policy", policy(1900)),
+        ]})
+        self.assertEqual(len(found), 2, found)
+        self.assertIn("5600 of 6144", found[0])
+        # KMS counts the document as sent, white space and all (IAM would count 28,000 of this one).
+        pretty = policy(28000) + " " * 2000
+        self.assertEqual(len(module.oversized({"resource_changes": [policy_change("aws_kms_key.parameters", "policy", pretty)]})), 1)
+
+    def test_what_the_plan_cannot_know_or_deletes_is_not_measured_and_no_content_is_printed(self) -> None:
+        module = load()
+        plan = {"resource_changes": [
+            policy_change("aws_iam_policy.new", "policy", None),
+            {"address": "aws_iam_role_policy.gone", "type": "aws_iam_role_policy", "change": {"actions": ["delete"], "after": None}},
+        ]}
+        self.assertEqual(module.oversized(plan), [])
+        [found] = module.oversized({"resource_changes": [policy_change("aws_iam_policy.ci[\"read\"]", "policy", policy(6000))]})
+        self.assertNotIn("s3:GetObject", found)
+
+    def test_every_plan_is_measured_before_anything_is_printed_or_applied(self) -> None:
+        source = inspect.getsource(load().run)
+        self.assertLess(source.index("oversized(plan)"), source.index("changes(plan)"))
+
+
 class TheVariablesAreProducedNotTyped(unittest.TestCase):
     def setUp(self) -> None:
         self.module = load()
