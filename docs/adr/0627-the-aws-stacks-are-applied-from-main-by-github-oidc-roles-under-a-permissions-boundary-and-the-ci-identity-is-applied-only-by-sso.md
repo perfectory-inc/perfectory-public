@@ -230,3 +230,15 @@ W128 L3(비용 정리)는 태스크를 사설 서브넷에 두고 밖으로 나�
   역할, 경계가 달린다), Auto Scaling 의 서비스 연결 역할 만들기(이 계정에 아직 없다, 2026-12-04 확인).
 - 시험: IAM 쓰기의 자원은 관리 이름의 집합뿐이라는 가드에 인스턴스 프로필을 더하고, 역할이 믿는 서비스(`TRUSTED_SERVICES`)에 `ec2.amazonaws.com` 을 더한다.
   읽기 전용 계획 실측(2026-12-04): `services` 2,753·`identity` 2,992·`read` 2,374자(한도 6,144).
+
+검토(2026-12-04, 자동 보안 검토 → 코디네이터)에 따라 위의 `RunTheNatInstance` 를 좁힌다. 그것은 리전 안의 `autoscaling:*` 와 `*` 위의 RunInstances·TerminateInstances·ENI
+변경이라, 적용 역할이 계정의 어느 인스턴스든 끌 수 있었다.
+
+- 관리형 정책 `nat` 를 따로 둔다(apply 역할에 여섯째): Auto Scaling 그룹은 관리 이름의 그룹 ARN 에서 provider 6.72.0 이 그 설정에 부르는 일곱 호출만;
+  시작 템플릿·ENI 는 프로젝트 태그를 달고 만들 때(`aws:RequestTag`)와 그 태그를 단 동안(`aws:ResourceTag`)만; RunInstances 는 Auto Scaling 이 그룹을
+  만들 때 호출자로 돌리는 dry run 에 맞춰 프로젝트 태그를 단 시작 템플릿에서만(`ec2:LaunchTemplate`), 그 템플릿이 만드는 것·프로젝트의 서브넷과 보안 그룹
+  ·fck-nat 이 내는 이미지(`ec2:Owner`)에만. TerminateInstances·StopInstances 는 없다: 그룹이 제 인스턴스를 갈고 지운다.
+- EC2 태그는 자원을 만들 때(`ec2:CreateAction`)나 이미 프로젝트 태그를 단 자원에서만 붙이고 뗀다: 위의 태그 조건을 남의 자원에 태그를 붙여 넘을 수 없다.
+  2026-12-04 읽기 전용 확인: 스택이 만든 EC2 자원은 모두 그 태그를 단다(달지 않은 것은 기본 VPC 의 것과 ECS·RDS 가 다루는 ENI).
+- 시험: 서비스 통째(`<서비스>:*`)는 리전 조건이 붙은 지금의 아홉 서비스만, 인스턴스를 끄거나 바꾸는 호출 없음, RunInstances 는 템플릿이나 태그 조건과 함께만,
+  EC2 태그는 만들 때나 프로젝트 자원에서만. 읽기 전용 계획 실측: `nat` 2,791·`services` 2,605자.

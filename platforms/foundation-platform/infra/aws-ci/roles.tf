@@ -70,6 +70,7 @@ locals {
     read     = { document = data.aws_iam_policy_document.plan.json, purpose = "what a plan reads" }
     services = { document = data.aws_iam_policy_document.apply_services.json, purpose = "the services the stacks run on and their states" }
     keys     = { document = data.aws_iam_policy_document.apply_keys.json, purpose = "the stacks' SSM parameters and customer managed keys" }
+    nat      = { document = data.aws_iam_policy_document.apply_nat.json, purpose = "the NAT instance, held to the project's tag" }
     identity = { document = data.aws_iam_policy_document.apply_identity.json, purpose = "the stacks' roles and policies, under the boundary" }
     guards   = { document = data.aws_iam_policy_document.apply_guards.json, purpose = "what an apply may never do" }
   }
@@ -79,6 +80,7 @@ locals {
     apply-read     = { role = aws_iam_role.apply.name, policy = "read" }
     apply-services = { role = aws_iam_role.apply.name, policy = "services" }
     apply-keys     = { role = aws_iam_role.apply.name, policy = "keys" }
+    apply-nat      = { role = aws_iam_role.apply.name, policy = "nat" }
     apply-identity = { role = aws_iam_role.apply.name, policy = "identity" }
     apply-guards   = { role = aws_iam_role.apply.name, policy = "guards" }
   }
