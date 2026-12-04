@@ -75,8 +75,6 @@ from dagster import (AssetCheckKey, AssetCheckResult, AssetCheckSeverity, AssetC
 from dagster._core.definitions.data_version import DATA_VERSION_TAG
 # PipesSubprocessClient.run raises it for a command that exits non-zero; dagster 1.13.27 exports it nowhere public.
 from dagster._core.errors import DagsterPipesExecutionError
-# A backfill's filter and status (restore_width); dagster 1.13.27 exports neither from a public module.
-from dagster._core.execution.backfill import BulkActionStatus, BulkActionsFilter
 from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -484,10 +482,9 @@ def restore_width(instance, job_id, lane, run_id, log):
     others = instance.get_run_records(RunsFilter(statuses=UNFINISHED, tags={collect_lane.LANE_TAG: job_id}))
     if any(record.dagster_run.run_id != run_id for record in others):
         return
-    # A backfill of the lane's files that has not made all its runs yet still has files to run (W123o).
-    requested = instance.get_backfills(filters=BulkActionsFilter(statuses=[BulkActionStatus.REQUESTED]))
-    if any(files_key(job_id) in (backfill.asset_selection or ()) for backfill in requested):
-        return
+    # A backfill of the lane's files does not hold it either: the backfill is still REQUESTED when its own last run
+    # ends, so waiting on it kept the width after the backlog (backfill spgrlvvq, 2026-12-04 11:26Z; W123o). Its runs are
+    # all made in its first iterations, for the files' one upstream, the plan, is materialized (18 runs within a minute).
     instance.event_log_storage.delete_concurrency_limit(pool)
     log(f"{job_id}: its runs drained; pool {pool} is back to the default slots")
 

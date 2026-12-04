@@ -868,16 +868,13 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
             module.restore_width(instance, self.JOB, lane, "ending-file", logged.append)
             self.assertEqual(explicit().get(pool), width, "another file still runs: the backlog has not drained")
             instance.delete_run("running-file")
-            # W123o: a backfill of the lane's files that has not made all its runs yet still has files to run.
+            # W123o: the backfill is still REQUESTED when its own last run ends; waiting on it kept the width after the
+            # backlog (backfill spgrlvvq, 2026-12-04).
             from dagster._core.execution.backfill import BulkActionStatus, PartitionBackfill
             instance.add_backfill(PartitionBackfill(
                 backfill_id="files-backfill", status=BulkActionStatus.REQUESTED, from_failure=False, tags={},
                 backfill_timestamp=0.0, asset_selection=[dagster.AssetKey(["collect", self.JOB, "files"])],
                 serialized_asset_backfill_data="{}"))
-            module.restore_width(instance, self.JOB, lane, "ending-file", logged.append)
-            self.assertEqual(explicit().get(pool), width, "the backfill has files left to start")
-            instance.update_backfill(instance.get_backfill("files-backfill").with_status(
-                BulkActionStatus.COMPLETED_SUCCESS))
             module.restore_width(instance, self.JOB, lane, "ending-file", logged.append)
             self.assertNotIn(pool, explicit(), "the lane's last run sets the pool back to the default")
             self.assertEqual(len(logged), 1)
