@@ -107,3 +107,18 @@ prod 는 카나리아 뒤에; 은퇴한 스택은 버리고·빼고·파괴하�
 - 막는 것: 아무 파일도 가리키지 않는 패턴은 스택의 precondition 이 plan 에서 거절하고, 시험
   (`test_lakekeeper_canary.py`)이 PR 에서 거절한다. 입력 목록 밖의 변경(예: 공용 크레이트)은 카나리아를 부르지 않는다:
   그것이 필요하면 목록에 더한다.
+
+## 2026-12-04 덧붙임 (W128b): prod 적용도 계획이 무엇을 바꿀 때만
+
+카나리아를 입력이 바뀔 때만 돌린 뒤에도(위 덧붙임) Lakekeeper prod 적용은 릴리스마다 6분 남짓 걸렸다(2026-12-04 실측 6.4분: 계획, DB 스냅숏,
+조정기 태스크 정의 교체, reconcile run 1분 40초). 바뀐 것은 릴리스 이미지의 digest 뿐이었다 — 조정기와 인수 시험이 `var.code_location_image` 를
+그대로 썼기 때문이다. 결정은 그대로이고 이렇게 고친다.
+
+- 조정기·인수 시험은 릴리스의 이미지를 카나리아의 입력(`terraform_data.canary_inputs`: 조정기의 소스가 그 안에 있다)이 바뀔 때만 받는다
+  (`reconciler.tf` `terraform_data.release_image`: `triggers_replace` = 카나리아 입력, `ignore_changes = [input]`). 그래서 prod 가 도는 publisher 는
+  늘 카나리아가 돌려 본 이미지다(카나리아의 rust 단계가 그 릴리스의 publisher 다). 선언이 바뀌면(새 레인) 태스크 정의가 바뀌어 조정기는 그대로
+  돌고, 이미지는 마지막으로 카나리아를 거친 것이다.
+- `aws-apply` 의 카나리아 잡이 이미 세운 prod 계획의 `changes` 를 잡 출력(`prod_changes`)으로 내고, prod 잡의 계획·적용 단계는 그것이 true 일 때만
+  돈다. 대부분의 릴리스에서 prod 의 둘째 계획과 적용(스냅숏 포함)이 사라진다.
+- 시험: `test_lakekeeper_canary.py` `test_prod_takes_a_release_image_only_when_the_canary_s_inputs_change`,
+  `test_aws_ci_identity.py` `test_prod_applies_only_when_the_canary_s_plan_of_prod_changes_anything`.

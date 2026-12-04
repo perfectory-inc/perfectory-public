@@ -139,6 +139,23 @@ class TheIssuerAndTheSteps(unittest.TestCase):
         self.assertIn("platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs", inputs)
         self.assertIn('resource "terraform_data" "canary_inputs"', (STACK / "canary-inputs.tf").read_text(encoding="utf-8"))
 
+    def test_prod_takes_a_release_image_only_when_the_canary_s_inputs_change(self) -> None:
+        """W128b: the reconciler and the acceptance task run an image the canary ran; a release that changes none of
+        the canary's inputs leaves prod's plan empty (aws-apply then skips prod's apply)."""
+        reconciler = (STACK / "reconciler.tf").read_text(encoding="utf-8")
+        block = reconciler[reconciler.index('resource "terraform_data" "release_image"'):]
+        block = block[:block.index("\n}\n")]
+        self.assertIn("input            = var.code_location_image", block)
+        self.assertIn("triggers_replace = [terraform_data.canary_inputs.output]", block)
+        self.assertIn("ignore_changes = [input]", block)
+        self.assertIn("release_image = var.code_location_image == null ? null : terraform_data.release_image[0].output", reconciler)
+        for name, family in (("reconciler.tf", "reconciler"), ("acceptance.tf", "acceptance")):
+            text = (STACK / name).read_text(encoding="utf-8")
+            definition = text[text.index(f'resource "aws_ecs_task_definition" "{family}"'):]
+            definition = definition[:definition.index("\n}\n")]
+            self.assertIn("image      = local.release_image", definition, name)
+            self.assertNotIn("image      = var.code_location_image", definition, name)
+
     def test_a_run_s_warehouse_is_its_own_prefix_of_the_dev_bucket(self) -> None:
         warehouse = self.module.warehouse(self.contract, "123-1")
         self.assertEqual(warehouse["key_prefix"], "canary/123-1/tables")

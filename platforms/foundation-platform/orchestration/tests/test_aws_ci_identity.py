@@ -534,6 +534,14 @@ class TheLakekeeperCanary(unittest.TestCase):
         self.assertIn("lakekeeper-canary", jobs["lakekeeper-prod"]["needs"])
         self.assertNotIn("lakekeeper-dev", jobs["lakekeeper-prod"]["needs"])
 
+    def test_prod_applies_only_when_the_canary_s_plan_of_prod_changes_anything(self) -> None:
+        # W128b (2026-12-04): prod's apply took 6 minutes on every release (a snapshot and a reconcile run) although
+        # only the release image's digest had changed; the reconciler now takes an image only with the canary's inputs.
+        jobs = workflow("aws-apply.yml")["jobs"]
+        self.assertEqual(jobs["lakekeeper-canary"]["outputs"], {"prod_changes": "${{ steps.prod.outputs.changes }}"})
+        [applied] = [step for step in jobs["lakekeeper-prod"]["steps"] if "aws-stack.py apply lakekeeper-prod" in str(step.get("run", ""))]
+        self.assertEqual(applied["if"], "${{ needs.lakekeeper-canary.outputs.prod_changes == 'true' }}")
+
     def test_the_canary_role_trusts_main_s_environment_and_reads_only_its_slot(self) -> None:
         role = body("aws_iam_role.canary", CI_STACK)
         self.assertEqual((role["name"], role["path"]), ("${local.canary.role}", "${local.ci.path}"))

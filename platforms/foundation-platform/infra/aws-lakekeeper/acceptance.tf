@@ -2,8 +2,8 @@
 # need prod, T13 at 50 concurrent on prod's own database and T17 (the migration method), as one-off runs of
 # probes/acceptance.py (with probes/common.py). probe.sh runs one step (LAKEKEEPER_ENVIRONMENT=prod ./probe.sh operator <step> ...).
 #
-# It is the release's own code-location image by digest (var.code_location_image), so it exists only when an apply
-# gives one, like the reconciler. Its Python takes the pinned duckdb wheel by hash and loads the DuckDB extension
+# It is the release's own code-location image by digest, the one the reconciler takes (reconciler.tf release_image),
+# so it exists only when an apply gives one, like the reconciler. Its Python takes the pinned duckdb wheel by hash and loads the DuckDB extension
 # files that image carries, by path: nothing is downloaded at run time, and its group has no plain-HTTP way out
 # (root ADR-0559 §6). It runs under the reconciler's execution role, the one role that reads the warehouse
 # credential (coordinator 2026-11-28, option b): it adds no reader to that secret and no secret. T17 attaches Basin
@@ -45,7 +45,7 @@ resource "aws_ecs_task_definition" "acceptance" {
   }
   container_definitions = jsonencode([{
     name       = "operator"
-    image      = var.code_location_image
+    image      = local.release_image
     essential  = true
     entryPoint = ["python", "-I", "-c", local.probe_program["acceptance.py"]]
     command    = ["health"]
