@@ -141,9 +141,9 @@ resource "aws_ecs_service" "code_server" {
     rollback = true
   }
   network_configuration {
-    subnets          = [for subnet in aws_subnet.public : subnet.id]
+    subnets          = [for subnet in aws_subnet.private : subnet.id]
     security_groups  = [aws_security_group.tasks.id]
-    assign_public_ip = true
+    assign_public_ip = false
   }
   service_registries {
     registry_arn = aws_service_discovery_service.code_location[each.key].arn

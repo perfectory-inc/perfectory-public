@@ -29,7 +29,7 @@ principal="$1"
 shift
 command_json="$(python3 -c 'import json,sys;print(json.dumps(sys.argv[1:]))' "$@")"
 vpc="$(aws ec2 describe-vpcs --region "$region" --filters Name=tag:Name,Values=perfectory-platform --query 'Vpcs[0].VpcId' --output text)"
-subnets="$(aws ec2 describe-subnets --region "$region" --filters "Name=vpc-id,Values=$vpc" Name=tag:tier,Values=public \
+subnets="$(aws ec2 describe-subnets --region "$region" --filters "Name=vpc-id,Values=$vpc" Name=tag:tier,Values=private \
   --query 'Subnets[].SubnetId' --output text | tr '\t' ',')"
 group="$(aws ec2 describe-security-groups --region "$region" --filters "Name=vpc-id,Values=$vpc" "Name=group-name,Values=$name-probe" \
   --query 'SecurityGroups[0].GroupId' --output text)"
@@ -38,7 +38,7 @@ overrides="$(python3 -c 'import json,sys;print(json.dumps({"containerOverrides":
   "$principal" "$command_json")"
 task="$(aws ecs run-task --region "$region" --cluster "$name" --task-definition "$name-probe-$principal" --launch-type FARGATE \
   --started-by "$name-probe" --overrides "$overrides" \
-  --network-configuration "awsvpcConfiguration={subnets=[$subnets],securityGroups=[$group],assignPublicIp=ENABLED}" \
+  --network-configuration "awsvpcConfiguration={subnets=[$subnets],securityGroups=[$group],assignPublicIp=DISABLED}" \
   --query 'tasks[0].taskArn' --output text)"
 id="${task##*/}"
 printf '{"probe": "%s", "step": %s, "task": "%s"}\n' "$principal" "$command_json" "$id" >&2

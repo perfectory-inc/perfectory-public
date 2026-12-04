@@ -45,6 +45,36 @@ class TheNatInstance(unittest.TestCase):
         self.assertEqual(aws_stack.stack(STACK)["output"]["nat_public_ip"]["value"], "${aws_eip.nat.public_ip}")
 
 
+class NoTaskHoldsAPublicAddress(unittest.TestCase):
+    """Every task of both stacks sits in the private subnets with no public IPv4 address and goes out through the NAT
+    instance: the services, the one-off tasks (pre-deploy.sh, probe.sh) and so the runs, which take the daemon's network
+    (dagster.yaml use_current_ecs_task_config) and give it to their Pipes tasks (collect_lane.child_task_kwargs). A
+    lane that must keep its own address is an exception the contract names (network.egress.exceptions), and none does."""
+
+    STACKS = (STACK, PLATFORM / "infra" / "aws-lakekeeper")
+
+    def test_no_service_and_no_one_off_task_asks_for_a_public_address(self) -> None:
+        self.assertEqual(aws_stack.contract()["network"]["egress"]["exceptions"], {})
+        for directory in self.STACKS:
+            for path in sorted(directory.glob("*.tf")):
+                text = path.read_text(encoding="utf-8")
+                self.assertNotRegex(text, r"assign_public_ip\s*=\s*true", path.name)
+                self.assertNotRegex(text, r"SUBNETS\s*=.*aws_subnet\.public", path.name)
+                self.assertNotIn("aws_subnets.public", text, path.name)
+            for path in sorted(directory.glob("*.sh")):
+                text = path.read_text(encoding="utf-8")
+                self.assertNotIn("assignPublicIp=ENABLED", text, path.name)
+                self.assertNotIn("tag:tier,Values=public", text, path.name)
+
+    def test_every_service_sits_in_the_private_subnets(self) -> None:
+        for directory in self.STACKS:
+            for name, service in aws_stack.stack(directory)["resource"].get("aws_ecs_service", {}).items():
+                [network] = service["network_configuration"]
+                self.assertIs(network["assign_public_ip"], False, f"{directory.name}: {name}")
+                self.assertIn(network["subnets"], ("${[for subnet in aws_subnet.private : subnet.id]}", "${local.subnets}"), name)
+        self.assertEqual(aws_stack.stack(PLATFORM / "infra" / "aws-lakekeeper")["locals"]["subnets"], "${sort(data.aws_subnets.private.ids)}")
+
+
 class TheContractNamesTheExceptions(unittest.TestCase):
     def test_each_exception_and_each_filtering_provider_has_its_reason(self) -> None:
         egress = aws_stack.contract()["network"]["egress"]

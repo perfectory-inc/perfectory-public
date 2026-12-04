@@ -86,12 +86,13 @@ data "aws_vpc" "platform" {
   tags = { Name = "perfectory-platform" }
 }
 
-data "aws_subnets" "public" {
+# Its tasks sit in the platform's private subnets and go out through the platform's NAT instance (infra/aws nat.tf, W128 L3).
+data "aws_subnets" "private" {
   filter {
     name   = "vpc-id"
     values = [data.aws_vpc.platform.id]
   }
-  tags = { tier = "public" }
+  tags = { tier = "private" }
 }
 
 # The platform's database, for an environment whose databases live on it (dev).
@@ -156,7 +157,7 @@ data "aws_iam_policy_document" "ecs_tasks_assume" {
 }
 
 locals {
-  subnets = sort(data.aws_subnets.public.ids)
+  subnets = sort(data.aws_subnets.private.ids)
   # Every container logs to the rig's group under its own prefix.
   logs = { for prefix in ["database-bootstrap", "authz-migrate", "authz", "catalog-migrate", "catalog", "reconciler", "probe"] : prefix => {
     logDriver = "awslogs"
