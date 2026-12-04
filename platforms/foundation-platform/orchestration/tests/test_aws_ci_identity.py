@@ -400,7 +400,10 @@ class TheParametersAndTheirKey(unittest.TestCase):
                            "iam:ListAttachedRolePolicies", "iam:GetOpenIDConnectProvider"],
                    "aws_kms_key": ["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"]}
         not_actions = role_statements("apply")["NeverTheCiIdentity"]["not_actions"]
-        left = lambda call: any(fnmatch.fnmatchcase(call, action) for action in not_actions)
+
+        def left(call: str) -> bool:
+            return any(fnmatch.fnmatchcase(call, action) for action in not_actions)
+
         identity = body("local.ci_identity", CI_STACK)
         kinds = {"iam"} | {re.match(r"\$\{(aws_[a-z_]+)\.", entry).group(1) for entry in identity if entry.startswith("${aws_")}
         for kind in kinds:
