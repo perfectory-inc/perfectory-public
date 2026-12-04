@@ -548,6 +548,10 @@ pub struct Read {
     pub unrepresented: Vec<String>,
 }
 
+/// How `DuckDB` names a refusal of the file's content by its CSV reader (`Invalid Input Error: CSV Error on
+/// Line: …`, v2.0): the export's fault, not the run's.
+const CSV_READER_REFUSAL: &str = "CSV Error";
+
 /// Reads `transcoded` with `DuckDB`'s CSV reader, or says why the export is refused whole.
 ///
 /// It leaves `rt_parsed_<index>` (the rows, named, in the Silver columns the export fills) and
@@ -570,14 +574,25 @@ pub fn read_export(
     plain(&object.month, "the month")?;
     let suffix = index.to_string();
     connection.execute_batch(COLUMNS_SQL)?;
-    connection
-        .execute_batch(
-            &RECORDS_SQL
-                .replace("{read_csv}", &read_csv)
-                .replace("{first_line}", &transcoded.first_line.to_string())
-                .replace("{i}", &suffix),
-        )
-        .with_context(|| format!("DuckDB failed to read {}", object.object_key))?;
+    if let Err(error) = connection.execute_batch(
+        &RECORDS_SQL
+            .replace("{read_csv}", &read_csv)
+            .replace("{first_line}", &transcoded.first_line.to_string())
+            .replace("{i}", &suffix),
+    ) {
+        // A file the CSV reader cannot read is the export's fault, refused whole as a malformed export is
+        // (root ADR-0364); any other failure stops the run. Incident: 2026-12-04, an officetel rent export
+        // for 2026-10 ended inside a quoted cell (cut off) and stopped the real-transaction lane.
+        let message = error.to_string();
+        if message.contains(CSV_READER_REFUSAL) {
+            return Ok(Err(format!(
+                "the CSV reader refused it: {}",
+                message.lines().next().unwrap_or_default()
+            )));
+        }
+        return Err(anyhow::Error::new(error))
+            .with_context(|| format!("DuckDB failed to read {}", object.object_key));
+    }
     let header_cells: i64 = connection.query_row(
         &format!("SELECT count(*) FROM rt_header_{suffix}"),
         [],

@@ -593,3 +593,41 @@ fn the_plan_gives_each_object_its_dataset_month_and_landing_time() -> anyhow::Re
     assert!(month_of("bronze/x/period=2099-4/a.csv").is_err());
     Ok(())
 }
+
+/// A file the CSV reader refuses is the export's fault: it is refused whole (quarantined, root
+/// ADR-0364), not a failure of the run. Incident: 2026-12-04, an officetel rent export for 2026-10 was
+/// cut off inside a quoted cell and stopped the real-transaction lane.
+#[test]
+fn a_file_the_csv_reader_refuses_is_refused_whole() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let path = stage.directory().join("cut.csv");
+    std::fs::write(
+        &path,
+        b"\"NO\",\"a\",\"b\"\r\n\"1\",\"x\",\"y\"\r\n\"2\",\"\xb4\xdc\xb5",
+    )?;
+    let source = RtMolitSource::compiled()?;
+    let object = PlannedObject {
+        object_key: OBJECT_KEY.to_owned(),
+        dataset: DATASET.to_owned(),
+        month: MONTH.to_owned(),
+        source_snapshot_id: "20990501T000000Z".to_owned(),
+        path: path.clone(),
+        format: ObjectFormat::ExportCsv,
+    };
+    let read = read_export(
+        stage.connection(),
+        &Transcoded {
+            path,
+            first_line: 10,
+        },
+        &object,
+        &source,
+        0,
+    )?;
+    let Err(reason) = read else {
+        anyhow::bail!("a file the reader refuses was read");
+    };
+    assert!(reason.starts_with("the CSV reader refused it"), "{reason}");
+    Ok(())
+}
