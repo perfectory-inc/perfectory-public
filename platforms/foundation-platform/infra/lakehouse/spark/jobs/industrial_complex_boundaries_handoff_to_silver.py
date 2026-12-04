@@ -10,7 +10,7 @@ Iceberg rows whose columns match `lakehouse_domain::SILVER_INDUSTRIAL_COMPLEX_BO
 carrying `official_complex_code` and a null `complex_id` and `sido_code`, because:
 
 - `complex_id` has one definition in this repository, the derivation in
-  `ComplexId::for_official_complex_code`, which the Silver load writes `silver.industrial_complexes`
+  `ComplexId::for_official_complex_code`, which the Silver load writes `silver.industrial_complex`
   with. This job reads
   the id off that table rather than deriving it a second time. Two derivations that agree today
   disagree the day one changes, and the failure is silent: both sides still look like lowercase
@@ -48,7 +48,7 @@ from platform_contracts import (
 
 JOB_NAME = "industrial_complex_boundaries_handoff_to_silver"
 RUN_SUMMARY_CONTRACT = "silver.industrial_complex_boundaries"
-COMPLEXES_CONTRACT_NAME = "silver.industrial_complexes"
+COMPLEXES_CONTRACT_NAME = "silver.industrial_complex"
 RUN_SUMMARY_INPUT_KIND = "silver_handoff_jsonl"
 LABELS = shared.HandoffLabels("silver-industrial-complex-boundaries")
 
@@ -68,7 +68,7 @@ HANDOFF_TRANSPORT_COLUMNS: tuple[str, ...] = (
 )
 HANDOFF_INPUT_COLUMNS: tuple[str, ...] = (*SILVER_COLUMNS, *HANDOFF_TRANSPORT_COLUMNS)
 
-# The columns this job reads off `silver.industrial_complexes`, and nothing else: a boundary row
+# The columns this job reads off `silver.industrial_complex`, and nothing else: a boundary row
 # takes identity and province from its complex, not the complex's name, status, or area.
 COMPLEX_JOIN_COLUMNS: tuple[str, ...] = ("official_complex_code", "complex_id", "sido_code")
 
@@ -121,28 +121,28 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Build silver.industrial_complex_boundaries from the boundary handoff JSONL, joined to "
-            "silver.industrial_complexes for complex_id and sido_code."
+            "silver.industrial_complex for complex_id and sido_code."
         )
     )
     parser.add_argument(
         "--complexes-mode",
         choices=("iceberg", "jsonl"),
         default="iceberg",
-        help="Where to read silver.industrial_complexes from.",
+        help="Where to read silver.industrial_complex from.",
     )
     parser.add_argument(
         "--complexes-input",
-        help="Path to silver.industrial_complexes rows when --complexes-mode=jsonl.",
+        help="Path to silver.industrial_complex rows when --complexes-mode=jsonl.",
     )
     parser.add_argument(
         "--complexes-iceberg-namespace",
         default="silver",
-        help="Iceberg namespace holding silver.industrial_complexes.",
+        help="Iceberg namespace holding silver.industrial_complex.",
     )
     parser.add_argument(
         "--complexes-iceberg-table",
         default="industrial_complexes",
-        help="Iceberg table name for silver.industrial_complexes.",
+        help="Iceberg table name for silver.industrial_complex.",
     )
     shared.add_common_arguments(
         parser,

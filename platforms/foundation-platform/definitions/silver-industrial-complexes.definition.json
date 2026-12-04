@@ -9,7 +9,7 @@
       "scope": "new-objects",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "산업입지정보시스템(ILIS) 산업단지 목록·고시 목록·상세, the address source of silver.industrial_complexes (root ADR-0033; scripts/ops/industrial-complex-address-source-collect.sh, the publisher's collect-industrial-complex-address-source): the complex list (il/danji/list.do) and the notice list (il/danref/list.do) in one request each, then one detail request (il/danji/det/info.do) for each complex of the newest vworldkr__industrial_complex_profile workbook in Bronze that the list does not carry (four of 1,442 measured 2026-08-16), two seconds between requests, the count checked against the run's ceiling before the requests it counts. Each answer lands in Bronze once (write-once, deduplicated by content): an answer equal to the last one makes no object and the run reports unchanged. A new object starts the Silver load of the industrial complexes. No Spark.",
+      "description": "산업입지정보시스템(ILIS) 산업단지 목록·고시 목록·상세, the address source of silver.industrial_complex (root ADR-0033; scripts/ops/industrial-complex-address-source-collect.sh, the publisher's collect-industrial-complex-address-source): the complex list (il/danji/list.do) and the notice list (il/danref/list.do) in one request each, then one detail request (il/danji/det/info.do) for each complex of the newest vworldkr__industrial_complex_profile workbook in Bronze that the list does not carry (four of 1,442 measured 2026-08-16), two seconds between requests, the count checked against the run's ceiling before the requests it counts. Each answer lands in Bronze once (write-once, deduplicated by content): an answer equal to the last one makes no object and the run reports unchanged. A new object starts the Silver load of the industrial complexes. No Spark.",
       "systemd_service": "foundation-industrial-complex-address-source-collect.service",
       "systemd_timer": null,
       "state_paths": [
@@ -99,7 +99,7 @@
       ],
       "enabled": false,
       "started_once_after_deploy": null,
-      "disabled_reason": "Off until A4 (W123g, coordinator 2026-12-03 D3; root ADR-0616 §7, the accepted gap): every job that writes its inputs (source_sweep, industrial_complex_address_source_collect) moved to AWS in this release, so it would never be started by them; turning it off turns off its expected-outcome alerts with it. A4 moves it to AWS, where its inputs' lanes start it; nothing turns it on here."
+      "disabled_reason": "On AWS since B4a of the Basin move (root ADR-0635 addendum, W121f): its table lives in the Lakekeeper catalog and its load runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-industrial-complex-silver: the host script's four steps in one process), started by its inputs' lanes (the source sweep and the ILIS address source, on AWS since W123g); the host has no route to that catalog."
     }
   ],
   "assets": [
@@ -126,13 +126,14 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ],
-      "table_name": "silver.industrial_complexes",
+      "table_name": "silver.industrial_complex",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "silver.industrial_complexes"
+          "value": "silver.industrial_complex"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [

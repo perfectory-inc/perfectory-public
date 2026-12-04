@@ -186,7 +186,7 @@ class RunSummaryTest(unittest.TestCase):
         source = run_summary_complexes_source(args)
 
         self.assertEqual(source["kind"], "jsonl")
-        self.assertEqual(source["contract"], "silver.industrial_complexes")
+        self.assertEqual(source["contract"], "silver.industrial_complex")
         self.assertEqual(source["path"], "complexes.jsonl")
 
     def test_summary_records_the_srid_and_the_counts(self) -> None:

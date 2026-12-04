@@ -22,7 +22,7 @@ FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER=r2_data_catalog
 FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI=
 FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE=foundation-platform
 FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN=
-FOUNDATION_PLATFORM_LAKEHOUSE_SMOKE_TABLE=silver.industrial_complexes
+FOUNDATION_PLATFORM_LAKEHOUSE_SMOKE_TABLE=silver.industrial_complex
 ```
 
 `FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER` 는 현재 다음 값을 허용한다.
@@ -41,7 +41,7 @@ export FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER="r2_data_catalog"
 export FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI="<catalog-uri>"
 export FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE="foundation-platform"
 export FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN="<token>"
-export FOUNDATION_PLATFORM_LAKEHOUSE_SMOKE_TABLE="silver.industrial_complexes"
+export FOUNDATION_PLATFORM_LAKEHOUSE_SMOKE_TABLE="silver.industrial_complex"
 
 cargo test -p lakehouse-infrastructure --test lakehouse_live_smoke -- --ignored
 ```
@@ -58,7 +58,7 @@ cargo test -p lakehouse-infrastructure --test lakehouse_live_smoke -- --ignored
 
 ## 안전장치
 
-기본 점검 표는 `silver.industrial_complexes` 다.
+기본 점검 표는 `silver.industrial_complex` 다.
 
 `FOUNDATION_PLATFORM_LAKEHOUSE_SMOKE_TABLE` 를 바꿀 수 있지만 다음 값은 거부한다.
 

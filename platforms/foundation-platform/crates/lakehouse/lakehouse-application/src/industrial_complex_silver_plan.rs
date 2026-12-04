@@ -21,7 +21,7 @@ pub struct IndustrialComplexSilverRowsInput<'a> {
     pub ingested_at_utc: DateTime<Utc>,
 }
 
-/// Silver `silver.industrial_complexes` row prepared from one Catalog aggregate.
+/// Silver `silver.industrial_complex` row prepared from one Catalog aggregate.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IndustrialComplexSilverRow {
     /// Stable foundation-platform complex identifier.
@@ -96,7 +96,7 @@ pub struct IndustrialComplexSilverRow {
     pub row_checksum_sha256: String,
 }
 
-/// Writer-neutral JSONL handoff for `silver.industrial_complexes`.
+/// Writer-neutral JSONL handoff for `silver.industrial_complex`.
 ///
 /// This is transient transport for writers and tests. The canonical lakehouse table storage remains
 /// the `LakehouseTableContract` physical format, currently `Parquet`.
@@ -360,7 +360,7 @@ fn increment_metric(metrics: &mut BTreeMap<String, u64>, name: &str) {
     *metrics.entry(name.to_owned()).or_insert(0) += 1;
 }
 
-/// Renders one row as the JSON object a `silver.industrial_complexes` writer consumes.
+/// Renders one row as the JSON object a `silver.industrial_complex` writer consumes.
 ///
 /// Written as a name/value table rather than a run of `insert` calls so the emitted key set is
 /// readable next to the contract it has to equal. `tests/industrial_complex_silver_rows.rs` pins

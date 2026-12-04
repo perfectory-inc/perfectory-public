@@ -5,7 +5,7 @@
     {
       "id": "lakehouse-silver-industrial-complexes-freshness",
       "scope_kind": "lakehouse_contract",
-      "scope": "silver.industrial_complexes",
+      "scope": "silver.industrial_complex",
       "metric": "foundation_platform_lakehouse_batch_last_success_recorded_at_seconds",
       "max_staleness_seconds": 86400,
       "severity": "ticket"

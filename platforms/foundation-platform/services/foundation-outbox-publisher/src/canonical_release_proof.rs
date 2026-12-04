@@ -25,8 +25,8 @@ pub fn run() -> anyhow::Result<()> {
     validate_run_summary(
         &silver,
         "industrial_complex_bronze_to_silver",
-        "silver.industrial_complexes",
-        "r2.silver.industrial_complexes",
+        "silver.industrial_complex",
+        "r2.silver.industrial_complex",
         None,
     )?;
     let gold = read_json(&config.gold_summary_path, "Gold run summary")?;
@@ -35,7 +35,7 @@ pub fn run() -> anyhow::Result<()> {
         "industrial_complex_silver_to_gold",
         "gold.complex_catalog",
         "r2.gold.complex_catalog",
-        Some("r2.silver.industrial_complexes"),
+        Some("r2.silver.industrial_complex"),
     )?;
     let tiles = read_json(&config.tile_manifest_path, "vector tile manifest")?;
     let evidence = build_release_proof(&silver, &gold, &tiles)?;

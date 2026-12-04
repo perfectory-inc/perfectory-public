@@ -89,8 +89,34 @@ struct BronzeRawJsonlExportReport {
 /// Returns an error when the address source is absent or incomplete, the Bronze object cannot be
 /// decoded, or the output path already holds a previous export.
 pub fn run() -> anyhow::Result<()> {
-    let config = BronzeRawJsonlExportConfig::from_env()?;
-    let report = export_bronze_raw_jsonl(&config)?;
+    run_with(&BronzeRawJsonlExportConfig::from_env()?)
+}
+
+/// The AWS lane's step (`industrial_complex_silver_load::run_lane`): the export of the plan's Bronze copies under
+/// `bronze_root`, with the defaults the host script leaves unset.
+///
+/// # Errors
+/// As [`run`].
+pub(crate) fn run_in(
+    bronze_root: &Path,
+    address_source: &Path,
+    output: &Path,
+    summary: &Path,
+) -> anyhow::Result<()> {
+    run_with(&BronzeRawJsonlExportConfig {
+        bronze_local_object_root: bronze_root.to_owned(),
+        source_slug: DEFAULT_SOURCE_SLUG.to_owned(),
+        source_object: None,
+        sheet_name: None,
+        address_source_path: address_source.to_owned(),
+        output_path: output.to_owned(),
+        summary_path: Some(summary.to_owned()),
+        max_rows: None,
+    })
+}
+
+fn run_with(config: &BronzeRawJsonlExportConfig) -> anyhow::Result<()> {
+    let report = export_bronze_raw_jsonl(config)?;
     tracing::info!(
         contract = BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL,
         row_count = report.row_count,

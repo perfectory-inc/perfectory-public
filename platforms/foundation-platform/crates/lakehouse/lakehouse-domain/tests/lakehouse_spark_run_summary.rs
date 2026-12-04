@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The `silver.industrial_complexes` columns a Spark summary must report, written out rather than
+/// The `silver.industrial_complex` columns a Spark summary must report, written out rather than
 /// read off the contract. A fixture derived from the thing under test agrees with it by
 /// construction: this list is what makes `spark_run_summary_validates_against_silver_contract` a
 /// check rather than a tautology.
@@ -73,7 +73,7 @@ fn valid_summary_value() -> Value {
     json!({
         "schema_version": "foundation-platform.spark_run_summary.v1",
         "job_name": "industrial_complex_bronze_to_silver",
-        "contract": "silver.industrial_complexes",
+        "contract": "silver.industrial_complex",
         "created_at_utc": "2026-05-14T05:27:05Z",
         "input": {
             "kind": "bronze_jsonl",
@@ -310,7 +310,7 @@ fn spark_run_summary_validates_against_silver_contract() -> TestResult {
 
     summary.validate_for_contract(&SILVER_INDUSTRIAL_COMPLEXES)?;
 
-    assert_eq!(summary.contract, "silver.industrial_complexes");
+    assert_eq!(summary.contract, "silver.industrial_complex");
     assert_eq!(summary.row_count, 2);
     Ok(())
 }

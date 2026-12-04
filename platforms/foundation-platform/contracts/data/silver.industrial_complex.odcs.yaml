@@ -2,7 +2,7 @@
 # pipeline graph (root ADR-0123). Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "silver.industrial_complexes"
+id: "silver.industrial_complex"
 name: "산업단지 기본 정보"
 version: "1.0.0"
 status: "active"
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "silver.industrial_complexes"
-    physicalName: "silver.industrial_complexes"
+  - name: "silver.industrial_complex"
+    physicalName: "silver.industrial_complex"
     logicalType: "object"
     physicalType: "table"
     properties:

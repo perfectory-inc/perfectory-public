@@ -15,7 +15,7 @@ fn valid_summary_passes_the_published_rule_set() -> TestResult {
 
     let outcome = evaluate_lakehouse_quality_rules(&summary, &rules)?;
 
-    assert_eq!(outcome.table, "silver.industrial_complexes");
+    assert_eq!(outcome.table, "silver.industrial_complex");
     assert_eq!(outcome.evaluated_rule_count, 6);
     assert!(outcome.violations.is_empty());
     assert!(!outcome.is_blocked());
@@ -72,7 +72,7 @@ fn summary_json() -> Value {
     json!({
         "schema_version": "foundation-platform.spark_run_summary.v1",
         "job_name": "industrial_complex_bronze_to_silver",
-        "contract": "silver.industrial_complexes",
+        "contract": "silver.industrial_complex",
         "created_at_utc": "2026-05-18T12:00:00Z",
         "input": {"kind": "silver_handoff_jsonl", "path": "target/input.jsonl"},
         "target": {"kind": "parquet", "path": "target/output.parquet"},

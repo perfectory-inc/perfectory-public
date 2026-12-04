@@ -1,4 +1,4 @@
--- One export of `bronze.industrial_complexes_raw_jsonl` as `silver.industrial_complexes` rows (root
+-- One export of `bronze.industrial_complexes_raw_jsonl` as `silver.industrial_complex` rows (root
 -- ADR-0033, ADR-0559). It was `industrial_complex_bronze_to_silver.build_silver_frame` (Spark); each
 -- column is read the way that frame read it, so the rows are the rows Spark wrote:
 --

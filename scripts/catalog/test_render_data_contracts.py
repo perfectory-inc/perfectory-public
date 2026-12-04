@@ -85,14 +85,14 @@ class WhatTheRendererRefuses(unittest.TestCase):
     def test_a_table_only_one_source_knows(self):
         lakehouse, graph = sources()
         graph = copy.deepcopy(graph)
-        graph["nodes"] = [node for node in graph["nodes"] if node.get("table_name") != "silver.industrial_complexes"]
+        graph["nodes"] = [node for node in graph["nodes"] if node.get("table_name") != "silver.industrial_complex"]
         with self.assertRaises(render.RenderError):
             render.documents_for(lakehouse, graph)
 
     def test_a_physical_type_with_no_odcs_word(self):
         lakehouse, graph = sources()
         lakehouse = copy.deepcopy(lakehouse)
-        lakehouse["contracts"]["silver.industrial_complexes"]["columns"][0]["logical_type"] = "geometry"
+        lakehouse["contracts"]["silver.industrial_complex"]["columns"][0]["logical_type"] = "geometry"
         with self.assertRaises(render.RenderError):
             render.documents_for(lakehouse, graph)
 
@@ -100,7 +100,7 @@ class WhatTheRendererRefuses(unittest.TestCase):
         lakehouse, graph = sources()
         graph = copy.deepcopy(graph)
         for node in graph["nodes"]:
-            if node.get("table_name") == "silver.industrial_complexes":
+            if node.get("table_name") == "silver.industrial_complex":
                 node["status"] = "someday"
         with self.assertRaises(render.RenderError):
             render.documents_for(lakehouse, graph)

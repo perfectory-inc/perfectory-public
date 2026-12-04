@@ -645,6 +645,8 @@ enum Command {
     RunParcelNumberChangeHistorySilver,
     #[command(name = "run-parcel-boundaries-silver")]
     RunParcelBoundariesSilver,
+    #[command(name = "run-industrial-complex-silver")]
+    RunIndustrialComplexSilver,
     #[command(name = "run-lineage-stewardship")]
     RunLineageStewardship,
     #[command(name = "run-court-auction-silver")]
@@ -1255,6 +1257,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(parcel_number_change_history_load::run_lane())
         }
         Command::RunParcelBoundariesSilver => Box::pin(parcel_boundaries_silver_load::run()),
+        Command::RunIndustrialComplexSilver => Box::pin(industrial_complex_silver_load::run_lane()),
         Command::RunLineageStewardship => Box::pin(lineage_stewardship_lane::run_lane()),
         Command::RunCourtAuctionSilver => Box::pin(courtauction_silver_load::run_lane()),
         Command::RunOnbidPublicAuctionSilver => Box::pin(onbid_silver_load::run_lane()),

@@ -4026,8 +4026,8 @@
         "object_suffix_separator": null
       }
     },
-    "silver.industrial_complexes": {
-      "table_name": "silver.industrial_complexes",
+    "silver.industrial_complex": {
+      "table_name": "silver.industrial_complex",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": "valid_to_utc IS NULL",
@@ -23824,7 +23824,7 @@
   },
   "jsonl_transports": {
     "bronze.industrial_complexes_raw_jsonl": {
-      "target_contract": "silver.industrial_complexes",
+      "target_contract": "silver.industrial_complex",
       "target_derived_columns": [
         "complex_id",
         "complex_name_normalized",
@@ -23867,7 +23867,7 @@
     }
   },
   "value_domains": {
-    "silver.industrial_complexes": {
+    "silver.industrial_complex": {
       "complex_kind": [
         "national",
         "general",

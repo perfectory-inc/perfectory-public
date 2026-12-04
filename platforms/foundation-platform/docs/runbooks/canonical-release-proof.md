@@ -13,7 +13,7 @@ last_reviewed: 2026-11-05
 
 ## 무엇을 검사하는가
 
-- Silver summary가 `silver.industrial_complexes` Iceberg 쓰기인지 확인한다.
+- Silver summary가 `silver.industrial_complex` Iceberg 쓰기인지 확인한다.
 - Gold summary가 `gold.complex_catalog` Iceberg 쓰기이고 canonical Silver를 입력으로 삼았는지
   확인한다.
 - 두 summary의 source snapshot 목록이 잘리지 않았고 비어 있지 않으며 fixture/synthetic ID가

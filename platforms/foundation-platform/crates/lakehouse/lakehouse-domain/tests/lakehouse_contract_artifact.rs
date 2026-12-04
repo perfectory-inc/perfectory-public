@@ -84,7 +84,7 @@ fn spark_artifact_exports_the_bronze_jsonl_transport_contract() -> TestResult {
             .get(BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL)
             .ok_or("missing exported jsonl transport")?,
         &serde_json::json!({
-            "target_contract": "silver.industrial_complexes",
+            "target_contract": "silver.industrial_complex",
             "target_derived_columns": INDUSTRIAL_COMPLEX_SILVER_JOB_DERIVED_COLUMNS,
             "columns": bronze_industrial_complexes_raw_jsonl_columns(),
         }),
@@ -104,7 +104,7 @@ fn spark_artifact_exports_the_industrial_complex_value_domains() -> TestResult {
     assert_eq!(domains.len(), 1);
     assert_eq!(
         domains
-            .get("silver.industrial_complexes")
+            .get("silver.industrial_complex")
             .ok_or("missing exported value domains")?,
         &serde_json::json!({
             "complex_kind": INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES,
@@ -112,7 +112,7 @@ fn spark_artifact_exports_the_industrial_complex_value_domains() -> TestResult {
             "development_stage": INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES,
             "lot_sales_status": INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES,
         }),
-        "value domain artifact drifted for silver.industrial_complexes"
+        "value domain artifact drifted for silver.industrial_complex"
     );
     Ok(())
 }

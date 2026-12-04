@@ -165,7 +165,7 @@ fn live_lakehouse_smoke_requires_exact_opt_in() {
 #[test]
 fn default_lakehouse_smoke_table_targets_silver_industrial_complexes(
 ) -> Result<(), LakehouseCatalogConfigError> {
-    assert_eq!(DEFAULT_LAKEHOUSE_SMOKE_TABLE, "silver.industrial_complexes");
+    assert_eq!(DEFAULT_LAKEHOUSE_SMOKE_TABLE, "silver.industrial_complex");
     validate_lakehouse_smoke_table_name(DEFAULT_LAKEHOUSE_SMOKE_TABLE)?;
     Ok(())
 }
@@ -174,9 +174,9 @@ fn default_lakehouse_smoke_table_targets_silver_industrial_complexes(
 fn smoke_table_name_rejects_path_like_or_ambiguous_values() {
     for table_name in [
         "",
-        " silver.industrial_complexes",
-        "silver.industrial_complexes ",
-        "/silver.industrial_complexes",
+        " silver.industrial_complex",
+        "silver.industrial_complex ",
+        "/silver.industrial_complex",
         "silver/industrial_complexes",
         "silver\\industrial_complexes",
         "silver..industrial_complexes",

@@ -1,5 +1,5 @@
 [Unit]
-Description=Foundation Platform 산업단지 기본 정보, the Silver load: append the industrial complexes whose profile, address or ILIS answers changed to silver.industrial_complexes (root ADR-0033)
+Description=Foundation Platform 산업단지 기본 정보, the Silver load: append the industrial complexes whose profile, address or ILIS answers changed to silver.industrial_complex (root ADR-0033)
 Documentation=file:///opt/foundation-platform/current/docs/runbooks/lakehouse-compute-engines.md
 X-Foundation-Owner=lakehouse
 Requires=docker.service

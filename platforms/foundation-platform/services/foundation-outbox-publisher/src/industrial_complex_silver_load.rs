@@ -35,13 +35,14 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use foundation_outbox::object_storage::R2ObjectStorageConfig;
 use foundation_outbox::R2ObjectStorage;
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
+use foundation_publisher_core::{
+    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
+};
 use foundation_publisher_silver::{
-    duckdb_parquet_stage::{read_catalog_config, DuckDbParquetStage, LakehouseRead},
+    duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     industrial_complex_silver_stage::{stage_export, CHANGED_ROWS, TABLE},
 };
 use lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES;
-use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::bronze_ledger_objects::{ledger_from_env, objects_of, LedgerObject};
@@ -49,6 +50,7 @@ use crate::public_data_control_support::{required_env_value, write_json_file};
 use crate::silver_load_lane::{locked, TablePass};
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_SILVER";
+const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_SILVER_OUTPUT_DIR";
 const PLAN_SCHEMA: &str = "foundation-platform.industrial_complex_silver_inputs.v1";
 
 /// One input of the export: a Bronze source and how its newest object is chosen.
@@ -161,7 +163,13 @@ fn mirror_path(root: &Path, key: &str) -> anyhow::Result<PathBuf> {
 /// The ledger, R2 or the catalog cannot be read, a source has no object, or a file cannot be
 /// written.
 pub(crate) async fn plan() -> anyhow::Result<()> {
-    let work = PathBuf::from(required_env_value(&format!("{PREFIX}_WORK_DIR"))?);
+    plan_in(&PathBuf::from(required_env_value(&format!(
+        "{PREFIX}_WORK_DIR"
+    ))?))
+    .await
+}
+
+async fn plan_in(work: &Path) -> anyhow::Result<()> {
     let storage = R2ObjectStorage::from_config(
         R2ObjectStorageConfig::lakehouse_reader_from_env()
             .context("the industrial-complex Silver plan reads R2 with the lakehouse reader key")?,
@@ -184,7 +192,7 @@ pub(crate) async fn plan() -> anyhow::Result<()> {
             chosen.push((input.source_slug, object.clone()));
         }
     }
-    let catalog = IcebergRestCatalog::new(read_catalog_config()?)?;
+    let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let recorded = catalog
         .load_ingested_batch_objects(TABLE)
         .await?
@@ -268,6 +276,59 @@ pub(crate) async fn load() -> anyhow::Result<()> {
     let work = PathBuf::from(required_env_value(&format!("{PREFIX}_WORK_DIR"))?);
     let export = PathBuf::from(required_env_value(&format!("{PREFIX}_EXPORT_PATH"))?);
     let live = std::env::var(format!("{PREFIX}_LIVE_WRITE")).is_ok_and(|value| value.trim() == "1");
+    load_from(&work, &export, live).await.map(|_| ())
+}
+
+/// The AWS lane's one command (root ADR-0635 B4a, W121f): the host script's four steps in one process over one
+/// run directory, then the outcome line (`unchanged` when every input is recorded or no complex changed).
+///
+/// # Errors
+/// As the four steps.
+pub(crate) async fn run_lane() -> anyhow::Result<()> {
+    let work = PathBuf::from(required_env_value(LANE_OUTPUT_ENV)?).join("run");
+    match std::fs::remove_dir_all(&work) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            return Err(error).with_context(|| format!("failed to clear {}", work.display()));
+        }
+        _ => {}
+    }
+    std::fs::create_dir_all(&work)
+        .with_context(|| format!("failed to create {}", work.display()))?;
+    plan_in(&work).await?;
+    let plan: Value = serde_json::from_slice(&std::fs::read(work.join("plan.json"))?)?;
+    if plan["owed"] != Value::Bool(true) {
+        foundation_publisher_core::pipes::outcome("unchanged", None);
+        return Ok(());
+    }
+    let authority = plan["sigungu_authority"]
+        .as_str()
+        .context("the plan names no sigungu authority")?;
+    let bronze = work.join("bronze-root");
+    let resolution = work.join("address-resolution.jsonl");
+    let export = work.join("export.jsonl");
+    crate::industrial_complex_address_resolution_build::run_in(
+        &bronze,
+        &work.join(authority),
+        &resolution,
+        &work.join("address-resolution-summary.json"),
+    )?;
+    crate::industrial_complex_bronze_raw_jsonl_export::run_in(
+        &bronze,
+        &resolution,
+        &export,
+        &work.join("export-summary.json"),
+    )?;
+    // A commit that only records the inputs changes no row a reader sees: what reads the table is not woken.
+    let changed = load_from(&work, &export, true).await?;
+    foundation_publisher_core::pipes::outcome(
+        if changed == 0 { "unchanged" } else { "changed" },
+        None,
+    );
+    Ok(())
+}
+
+/// Stages `export`, appends the changed complexes (when `live`) and prints the summary line; the changed rows.
+async fn load_from(work: &Path, export: &Path, live: bool) -> anyhow::Result<u64> {
     let plan: Value = serde_json::from_slice(
         &std::fs::read(work.join("plan.json"))
             .with_context(|| format!("cannot read the plan in {}", work.display()))?,
@@ -278,19 +339,14 @@ pub(crate) async fn load() -> anyhow::Result<()> {
     } else {
         None
     };
-    let catalog = IcebergRestCatalog::new(read_catalog_config()?)?;
+    let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let read = LakehouseRead::from_env()?;
-    let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(&work, &read)?);
+    let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(work, &read)?);
     let mut pass = TablePass::open(&catalog, &stage, &SILVER_INDUSTRIAL_COMPLEXES, true).await?;
     let head = pass.head();
     let staged = {
         let stage = locked(&stage)?;
-        let staged = stage_export(
-            &stage,
-            &SILVER_INDUSTRIAL_COMPLEXES,
-            &export,
-            pass.current(),
-        )?;
+        let staged = stage_export(&stage, &SILVER_INDUSTRIAL_COMPLEXES, export, pass.current())?;
         if committer.is_none() {
             let target = work.join("verdict-rows.parquet");
             let text = target
@@ -332,7 +388,7 @@ pub(crate) async fn load() -> anyhow::Result<()> {
         "appended": appended,
     });
     println!("industrial-complex-silver-summary-json {summary}");
-    Ok(())
+    Ok(staged.changed)
 }
 
 #[cfg(test)]

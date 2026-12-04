@@ -321,14 +321,14 @@ async fn ensure_table_returns_existing_snapshot_without_cloudflare_business_api(
     let server = MockServer::start().await;
     mount_catalog_config(&server, "cloudflare-catalog-prefix").await;
     Mock::given(method("GET"))
-        .and(path("/v1/cloudflare-catalog-prefix/namespaces/silver/tables/industrial_complexes"))
+        .and(path("/v1/cloudflare-catalog-prefix/namespaces/silver/tables/industrial_complex"))
         .and(header("authorization", "Bearer secret-token"))
         .and(header(
             "x-iceberg-access-delegation",
             "vended-credentials",
         ))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "metadata-location": "r2://foundation-platform-lakehouse/silver/industrial_complexes/metadata/00002.json",
+            "metadata-location": "r2://foundation-platform-lakehouse/silver/industrial_complex/metadata/00002.json",
             "metadata": {
                 "current-snapshot-id": "987654321"
             }
@@ -339,7 +339,7 @@ async fn ensure_table_returns_existing_snapshot_without_cloudflare_business_api(
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let snapshot = catalog.ensure_table(&SILVER_INDUSTRIAL_COMPLEXES).await?;
 
-    assert_eq!(snapshot.table_name, "silver.industrial_complexes");
+    assert_eq!(snapshot.table_name, "silver.industrial_complex");
     assert_eq!(snapshot.snapshot_id, "987654321");
     Ok(())
 }

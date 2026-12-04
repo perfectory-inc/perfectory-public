@@ -63,7 +63,7 @@ pub enum ParseIndustrialComplexKindError {
 
 /// Where an industrial complex is in its development lifecycle.
 ///
-/// The wire values are the ones `silver.industrial_complexes` already admits. That table's exported
+/// The wire values are the ones `silver.industrial_complex` already admits. That table's exported
 /// contract carries the same six strings, and the `industrial_complex_bronze_raw_rows` test pins
 /// that list to this enum, the way it already pins the classification. Two spellings of one domain
 /// is how the two drift apart, so the domain has exactly one owner — this enum — and the exported

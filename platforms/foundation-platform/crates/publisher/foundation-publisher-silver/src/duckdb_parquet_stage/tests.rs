@@ -1311,7 +1311,7 @@ fn rows_stream_as_json_objects_and_a_refusal_stops_the_read() -> anyhow::Result<
 async fn an_industrial_complex_export_is_the_first_append_into_the_empty_table(
 ) -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
-    let table = contract("silver.industrial_complexes")?;
+    let table = contract("silver.industrial_complex")?;
     let catalog = catalog_with(&root.path().join("industrial_complexes"), table).await?;
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
     let shape = committer.table_shape(table.table_name).await?;

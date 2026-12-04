@@ -90,7 +90,7 @@ fn spark_summary() -> Result<SparkRunSummary, LakehouseError> {
     Ok(SparkRunSummary {
         schema_version: "foundation-platform.spark_run_summary.v1".to_owned(),
         job_name: "industrial_complex_bronze_to_silver".to_owned(),
-        contract: "silver.industrial_complexes".to_owned(),
+        contract: "silver.industrial_complex".to_owned(),
         created_at_utc: parsed_utc("2026-05-14T05:27:05Z")?,
         input: SparkRunInput {
             kind: "bronze_jsonl".to_owned(),
@@ -133,7 +133,7 @@ async fn port_ensures_table_from_static_lakehouse_contract() -> Result<(), Lakeh
 
     let snapshot = catalog.ensure_table(&SILVER_INDUSTRIAL_COMPLEXES).await?;
 
-    assert_eq!(snapshot.table_name, "silver.industrial_complexes");
+    assert_eq!(snapshot.table_name, "silver.industrial_complex");
     assert_eq!(snapshot.snapshot_id, "123456789");
     assert!(snapshot.metadata_location.starts_with("r2://"));
     Ok(())
@@ -176,6 +176,6 @@ async fn port_records_provider_neutral_spark_run_summary() -> Result<(), Lakehou
             .map_err(|_| LakehouseError::Persistence("audit mutex poisoned".to_owned()))?
             .clone()
     };
-    assert_eq!(contracts.as_slice(), ["silver.industrial_complexes"]);
+    assert_eq!(contracts.as_slice(), ["silver.industrial_complex"]);
     Ok(())
 }

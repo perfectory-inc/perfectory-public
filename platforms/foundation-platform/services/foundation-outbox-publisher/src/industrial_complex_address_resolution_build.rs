@@ -80,13 +80,40 @@ struct AddressResolutionBuildConfig {
 /// Returns an error when an input cannot be read or decoded, when the learned district migration
 /// contradicts itself, or when the output path already holds a previous resolution.
 pub fn run() -> anyhow::Result<()> {
-    let config = AddressResolutionBuildConfig::from_env()?;
-    let (resolution, inputs) = build_resolution(&config)?;
+    run_with(&AddressResolutionBuildConfig::from_env()?)
+}
+
+/// The AWS lane's step (`industrial_complex_silver_load::run_lane`): the build over the plan's Bronze copies under
+/// `bronze_root`, with the defaults the host script leaves unset.
+///
+/// # Errors
+/// As [`run`].
+pub(crate) fn run_in(
+    bronze_root: &Path,
+    sigungu_authority: &Path,
+    output: &Path,
+    summary: &Path,
+) -> anyhow::Result<()> {
+    run_with(&AddressResolutionBuildConfig {
+        bronze_local_object_root: bronze_root.to_owned(),
+        profile_source_slug: DEFAULT_PROFILE_SOURCE_SLUG.to_owned(),
+        profile_object: None,
+        profile_sheet_name: None,
+        complex_list_object: None,
+        notice_object: None,
+        sigungu_authority_path: sigungu_authority.to_owned(),
+        output_path: output.to_owned(),
+        summary_path: Some(summary.to_owned()),
+    })
+}
+
+fn run_with(config: &AddressResolutionBuildConfig) -> anyhow::Result<()> {
+    let (resolution, inputs) = build_resolution(config)?;
     write_resolution_jsonl(&config.output_path, &resolution.resolved)?;
     if let Some(summary_path) = config.summary_path.as_ref() {
         crate::public_data_control_support::write_json_file(
             summary_path,
-            &summary_json(&config, &resolution, &inputs),
+            &summary_json(config, &resolution, &inputs),
         )?;
     }
     tracing::info!(

@@ -18,7 +18,7 @@ const TOKEN_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN";
 const READER_TOKEN_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_READER_TOKEN";
 
 /// Default read-only Iceberg table used by live lakehouse smoke tests.
-pub const DEFAULT_LAKEHOUSE_SMOKE_TABLE: &str = "silver.industrial_complexes";
+pub const DEFAULT_LAKEHOUSE_SMOKE_TABLE: &str = "silver.industrial_complex";
 
 /// Supported lakehouse catalog providers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

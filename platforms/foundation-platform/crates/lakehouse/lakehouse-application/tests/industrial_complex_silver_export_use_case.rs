@@ -48,7 +48,7 @@ async fn exports_catalog_complexes_to_silver_handoff_jsonl() -> TestResult {
         })
         .await?;
 
-    assert_eq!(handoff.contract_table_name, "silver.industrial_complexes");
+    assert_eq!(handoff.contract_table_name, "silver.industrial_complex");
     assert_eq!(handoff.quality_metrics["row_count"], 1);
     let rows = handoff.jsonl.lines().collect::<Vec<_>>();
     assert_eq!(rows.len(), 1);

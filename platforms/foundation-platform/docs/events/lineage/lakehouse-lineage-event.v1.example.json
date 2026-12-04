@@ -11,7 +11,7 @@
     "checksum_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
   },
   "input_dataset": {
-    "qualified_name": "silver.industrial_complexes",
+    "qualified_name": "silver.industrial_complex",
     "namespace": "silver",
     "table": "industrial_complexes",
     "storage_format": "iceberg"
@@ -43,7 +43,7 @@
       "output_column": "complex_id",
       "inputs": [
         {
-          "dataset": "silver.industrial_complexes",
+          "dataset": "silver.industrial_complex",
           "column": "complex_id",
           "transform": "identity"
         }
@@ -53,7 +53,7 @@
       "output_column": "complex_name",
       "inputs": [
         {
-          "dataset": "silver.industrial_complexes",
+          "dataset": "silver.industrial_complex",
           "column": "complex_name",
           "transform": "identity"
         }
@@ -63,7 +63,7 @@
       "output_column": "source_snapshot_id",
       "inputs": [
         {
-          "dataset": "silver.industrial_complexes",
+          "dataset": "silver.industrial_complex",
           "column": "source_snapshot_id",
           "transform": "identity"
         }

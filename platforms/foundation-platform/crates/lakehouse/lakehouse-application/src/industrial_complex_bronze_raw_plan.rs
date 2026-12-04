@@ -784,7 +784,7 @@ fn column_value(row: &IndustrialComplexBronzeRawRow, column: &str) -> Option<Jso
         // All three are `null` when no source stated an administrative code, and `sido_code` and
         // `sigungu_code` carry only what a real code derives into. `primary_bjdong_code` is `null`
         // even when a code exists, unless that code actually names a dong. Never `""` and never a
-        // zero code: `required: false` on these columns in the `silver.industrial_complexes`
+        // zero code: `required: false` on these columns in the `silver.industrial_complex`
         // contract is what makes the honest answer representable (root ADR-0034, ADR-0035).
         "sido_code" => optional_str_json(row.address.sido_code()),
         "sigungu_code" => optional_str_json(row.address.sigungu_code()),

@@ -88,7 +88,7 @@ OWN_WRITERS = {
     "silver.building_register_floors": ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                                         "a_floor_edition_is_the_first_append_into_the_empty_table"),
     # The industrial-complex Silver load (load-industrial-complex-silver), appended by the publisher (root ADR-0559).
-    "silver.industrial_complexes": ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
+    "silver.industrial_complex": ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                                     "an_industrial_complex_export_is_the_first_append_into_the_empty_table"),
     # The 차세대 온비드 Silver load's eight tables, appended by the publisher the same way (root ADR-0559).
     "silver.onbid_real_estate_item": ONBID_FIRST_LOAD,

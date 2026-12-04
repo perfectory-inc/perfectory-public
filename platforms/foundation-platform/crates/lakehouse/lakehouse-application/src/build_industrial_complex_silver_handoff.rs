@@ -19,7 +19,7 @@ pub struct BuildIndustrialComplexSilverHandoffInput {
     pub ingested_at_utc: DateTime<Utc>,
 }
 
-/// Builds writer-neutral `silver.industrial_complexes` JSONL from Catalog rows.
+/// Builds writer-neutral `silver.industrial_complex` JSONL from Catalog rows.
 pub struct BuildIndustrialComplexSilverHandoff {
     repository: Arc<dyn IndustrialComplexMaterializationReader>,
 }
@@ -43,8 +43,7 @@ impl BuildIndustrialComplexSilverHandoff {
         let complexes = self.repository.list_industrial_complexes().await?;
         if complexes.is_empty() {
             return Err(LakehouseError::InvalidContract(
-                "cannot export silver.industrial_complexes handoff from an empty Catalog"
-                    .to_owned(),
+                "cannot export silver.industrial_complex handoff from an empty Catalog".to_owned(),
             ));
         }
 

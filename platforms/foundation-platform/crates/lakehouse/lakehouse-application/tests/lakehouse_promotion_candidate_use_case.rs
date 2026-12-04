@@ -41,12 +41,12 @@ impl LakehouseBatchRunRepository for RecordingRepository {
 }
 
 /// One `foundation-platform.spark_run_summary.v1` payload that matches the
-/// `silver.industrial_complexes` contract. A `const` item rather than a function: it is a
+/// `silver.industrial_complex` contract. A `const` item rather than a function: it is a
 /// literal, and wrapping a literal in a function only hides how long it is.
 const VALID_SUMMARY_JSON: &str = r#"{
         "schema_version": "foundation-platform.spark_run_summary.v1",
         "job_name": "industrial_complex_bronze_to_silver",
-        "contract": "silver.industrial_complexes",
+        "contract": "silver.industrial_complex",
         "created_at_utc": "2026-05-14T05:27:05Z",
         "input": {
             "kind": "bronze_jsonl",

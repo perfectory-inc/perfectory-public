@@ -45,7 +45,7 @@ async fn clear_test_lakehouse_batch_runs(pool: &PgPool) -> Result<(), sqlx::Erro
     sqlx::query(
         "DELETE FROM catalog.lakehouse_batch_run
          WHERE job_name = 'industrial_complex_bronze_to_silver'
-           AND contract = 'silver.industrial_complexes'
+           AND contract = 'silver.industrial_complex'
            AND input_path LIKE $1
            AND target_path LIKE $2",
     )
@@ -94,7 +94,7 @@ fn summary(suffix: &str, created_at: &str) -> Result<SparkRunSummary, chrono::Pa
     Ok(SparkRunSummary {
         schema_version: "foundation-platform.spark_run_summary.v1".to_owned(),
         job_name: "industrial_complex_bronze_to_silver".to_owned(),
-        contract: "silver.industrial_complexes".to_owned(),
+        contract: "silver.industrial_complex".to_owned(),
         created_at_utc: parsed_utc(created_at)?,
         input: SparkRunInput {
             kind: "bronze_jsonl".to_owned(),
@@ -203,7 +203,7 @@ async fn records_validated_spark_run_summary_for_lakehouse_audit(
     .fetch_one(&pool)
     .await?;
 
-    assert_eq!(row.0, "silver.industrial_complexes");
+    assert_eq!(row.0, "silver.industrial_complex");
     assert_eq!(row.1, "parquet");
     assert_eq!(row.2, 2);
     assert_eq!(row.3, 2);

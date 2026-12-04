@@ -3,7 +3,7 @@
 -- 시군구 carried to the current codes through the pairs in force, and the current 시도's name.
 -- reference.sql runs first.
 --
--- Input: complex_current: the current rows of silver.industrial_complexes (the contract's rule);
+-- Input: complex_current: the current rows of silver.industrial_complex (the contract's rule);
 -- place_remap(old_code, current_code), place_ambiguous(code), place_names(code, words, status).
 -- Output: built, the replaced table's columns then row_digest.
 
