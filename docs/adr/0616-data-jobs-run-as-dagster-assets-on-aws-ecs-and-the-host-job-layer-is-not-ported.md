@@ -764,3 +764,9 @@ run 도 울려, RAON 묶음의 계획 run 하나가 `unfetched` 검사로 실패
   길이 없는 채 옮기면 그 태스크가 이미지를 받지 못한다. 켜 둔 적 없는 옛 고정 출구(NAT 게이트웨이 시험, `egress.tf`, 2026-11-28 꺼짐)는 지운다.
 - 남는 위험: 나가는 길이 하나라 인스턴스가 죽으면 되살아날 때까지 몇 분 동안 모든 태스크가 밖에 닿지 못한다. t4g.micro 는 기본 64 Mbps,
   크레딧으로 5 Gbps. 지나갈 바이트는 재지 못했다(Flow Logs·Container Insights 꺼짐): 옮긴 뒤 NetworkOut 과 크레딧을 보고 크기를 정한다.
+
+둘째(2026-12-04): NAT 가 섰다(EIP 3.36.211.182, `network.egress.address` 에 적음; 첫 생성은 Auto Scaling 서비스 연결 역할이 막 만들어져 한 번 "Authentication
+Failure" 로 실패하고 1분 뒤 다시 띄웠다). 이제 모든 태스크가 사설 서브넷에서 공인 IP 없이 그 길로 나간다: Dagster 서비스 셋, 코드 서버, Lakekeeper 의
+catalog·authz, 일회성 태스크(`pre-deploy.sh`·`probe.sh` 는 `assignPublicIp=DISABLED`), 그리고 run(데몬의 네트워크를 받는다, `use_current_ecs_task_config`)과
+그 Pipes 태스크(`collect_lane.child_task_kwargs`). 시험 `test_aws_egress.py` `NoTaskHoldsAPublicAddress` 가 두 스택의 어느 서비스·스크립트도 공인 주소를
+묻지 않음을 지킨다. 예외 레인은 없다(`network.egress.exceptions`).

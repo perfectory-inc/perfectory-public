@@ -79,7 +79,8 @@ class TheContractNamesTheExceptions(unittest.TestCase):
     def test_each_exception_and_each_filtering_provider_has_its_reason(self) -> None:
         egress = aws_stack.contract()["network"]["egress"]
         self.assertIn(egress["nat"]["zone"], aws_stack.contract()["network"]["public_subnets"])
-        self.assertTrue(egress["address"] is None or re.fullmatch(r"\d+\.\d+\.\d+\.\d+", egress["address"]))
+        # Written from the stack's output nat_public_ip once the NAT exists (2026-12-04): the tasks go out from it.
+        self.assertRegex(egress["address"], r"^\d+\.\d+\.\d+\.\d+$")
         lanes = aws_stack.contract()["collect"]["lanes"]
         for lane, reason in egress["exceptions"].items():
             self.assertIn(lane, lanes)
