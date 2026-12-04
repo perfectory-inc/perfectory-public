@@ -89,6 +89,8 @@ conditional_steps := {
 	["Assume the canary role", "${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}"],
 	["Run the canary", "${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}"],
 	["Assume the apply role again (the canary role only reads its secret)", "${{ failure() }}"],
+	# W128b: Lakekeeper prod applies only when the canary job's plan of it changes anything (the 2026-12-04 addendum).
+	["Plan and apply when prod's plan changes", "${{ needs.lakekeeper-canary.outputs.prod_changes == 'true' }}"],
 	# NV-8: the build-cache manifests a main release build pushed are attested; a build that pushed none has nothing to sign.
 	["Attest the build cache it pushed (NV-8)", "${{ steps.buildcache.outputs.pushed == 'true' }}"],
 }

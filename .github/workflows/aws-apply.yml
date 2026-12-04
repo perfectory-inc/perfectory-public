@@ -293,7 +293,7 @@ jobs:
           aws-region: ap-northeast-2
           role-session-name: aws-apply-lakekeeper-prod-${{ github.run_id }}
           role-duration-seconds: 14400
-      - name: Plan and apply
+      - name: Plan and apply when prod's plan changes
         if: ${{ needs.lakekeeper-canary.outputs.prod_changes == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}

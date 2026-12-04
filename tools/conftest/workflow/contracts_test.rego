@@ -456,6 +456,10 @@ test_the_aws_conditional_steps_are_admitted_only_with_their_exact_conditions if 
 	accepted(one(with_job("test", "steps", [canary])))
 	refused(one(with_job("test", "steps", [object.union(canary, {"if": "${{ always() }}"})])))
 	refused(one(with_job("test", "steps", [object.union(canary, {"if": "${{ steps.prod.outputs.changes == 'true' }}"})])))
+	# W128b: Lakekeeper prod applies only when the canary job's plan of it changes anything.
+	prod := {"name": "Plan and apply when prod's plan changes", "if": "${{ needs.lakekeeper-canary.outputs.prod_changes == 'true' }}", "run": "echo"}
+	accepted(one(with_job("test", "steps", [prod])))
+	refused(one(with_job("test", "steps", [object.union(prod, {"if": "${{ always() }}"})])))
 }
 
 # W123n: the alert job runs on its verdict whatever its ancestors' result (run 47215116513's skipped green-after-red).
