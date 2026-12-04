@@ -293,6 +293,12 @@
     "size": "small",
     "reason": "Root ADR-0636: the relay of the foundation database's catalog outbox (catalog.outbox_event) on AWS, an asset of the AWS code location downstream of every collector here, started when one's data version changes (a collector's Bronze write adds its orphan_candidate.displaced rows in the same transaction). Its run runs the publisher's publish-outbox-once with no object storage, so the events whose delivery writes objects stay pending and visible until the manifest is an asset (§3); the command reports what it delivered, retried and quarantined and what it left pending and held into the materialization, and the check outbox_drains warns when a row was quarantined or pending grew since the run before (coordinator 2026-12-03). Its role, under the run path, reads the database role's secret and nothing else; size is a collect size class."
   },
+  "identity": {
+    "tunnel_secret": "perfectory-platform/identity-tunnel",
+    "serving": false,
+    "rate_limit": {"paths": ["/oauth/v2/", "/ui/login"], "requests_per_period": 30, "period_seconds": 10, "mitigation_timeout_seconds": 10},
+    "reason": "Identity as its own service (owner 2026-12-04: gongzzang members log in; coordinator D1, D3: https://id.perfectory.io, 0.25 vCPU/0.5 GB ARM). The public issuer is platforms/identity-platform/config/identity-runtime-endpoints.contract.json public_issuer. infra/identity-edge (CI, the edge apply token with account Cloudflare Tunnel Edit, coordinator option A) makes the remotely managed tunnel and its route to Zitadel's port in the identity task, makes tunnel_secret and writes the tunnel's token into it write-only (the cloudflare role's apply policy reaches that one secret only; the identity service reads it by name), and adds the DNS record only once serving is true, so the name never answers before the service does. One rate-limiting rule guards the login and token paths: the Free plan allows one rule, a 10 s period and timeout, per IP, and the path field only (Cloudflare WAF rate limiting rules, availability), so it names paths, which no other perfectory.io host serves. Through the tunnel go the browser login and OIDC only; the gRPC admin API and the Terraform zitadel provider go through SSM port forwarding (Zitadel docs: cloudflared does not force HTTP/2 to the origin)."
+  },
   "backup": {
     "vault": "perfectory-platform",
     "copy_region": "ap-northeast-3",
