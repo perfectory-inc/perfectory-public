@@ -12,6 +12,7 @@ import importlib.util
 import io
 import json
 import os
+import posixpath
 import re
 import sys
 import types
@@ -162,8 +163,9 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
     def test_the_service_images_inputs_are_outside_the_platform_tree_and_normalized(self) -> None:
         # W130: the console's context is consoles/dawneer, the identity runtime's platforms/identity-platform.
         _, dockerfile, context, args = self.module.identity_build()
-        self.assertEqual((dockerfile, context, args),
-                         ("../identity-platform/services/identity-api/Dockerfile", "../identity-platform", {}))
+        # Relative to the platform tree, as every build of the release is; checked as monorepo-root paths.
+        self.assertEqual((posixpath.normpath(f"{TREE}/{dockerfile}"), posixpath.normpath(f"{TREE}/{context}"), args),
+                         ("platforms/identity-platform/services/identity-api/Dockerfile", "platforms/identity-platform", {}))
         identity = self.module.dockerfile_inputs(dockerfile, context)
         self.assertIn("platforms/identity-platform/services/identity-api/Dockerfile", identity)
         self.assertTrue(all(".." not in path.split("/") for path in identity), identity)
