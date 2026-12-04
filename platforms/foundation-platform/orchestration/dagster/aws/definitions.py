@@ -184,13 +184,24 @@ def table_key(table):
 
 
 def lane_keys(job_id, lane, declaration):
-    """The lane's assets: a collector's own key; a load's tables (its write grants in the Lakekeeper declaration)."""
+    """The lane's assets: a collector's own key; a load's tables (its write grants in the Lakekeeper declaration); the
+    own key of a load that writes only the AWS ledger (collect_lane.writes_ledger, W130)."""
     if not collect_lane.started_by_inputs(lane):
         return [asset_key(job_id)]
     tables = declaration["lanes"].get(job_id, {}).get("write", [])
+    if not tables and collect_lane.writes_ledger(job_id):
+        return [asset_key(job_id)]
     if not tables:
         raise ValueError(f"{job_id}: a load lane writes no table of the Lakekeeper catalog (lakekeeper-declaration)")
     return [table_key(table) for table in tables]
+
+
+def lane_kinds(job_id, lane):
+    """The kind of the lane's assets: Bronze for a collector, Iceberg for a load, Postgres for a load that writes only
+    the AWS ledger."""
+    if not collect_lane.started_by_inputs(lane):
+        return {"bronze"}
+    return {"postgres"} if collect_lane.writes_ledger(job_id) else {"iceberg"}
 
 
 def data_version(instance, key, wrote, run_id):
@@ -309,8 +320,10 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     key = keys[0]
     group = collect_lane.kind(job_id, lane, job_list)
     lanes = platform["collect"]["lanes"]
-    deps = [output_key(other, lanes[other]) for other in collect_lane.producers(job_id, platform, job_list)] if load \
-        else []
+    # A producing collector's files or own asset; a producing load's assets (its tables).
+    deps = [each for other in collect_lane.producers(job_id, platform, job_list)
+            for each in (lane_keys(other, lanes[other], declaration or {"lanes": {}})
+                         if collect_lane.started_by_inputs(lanes[other]) else [output_key(other, lanes[other])])]         if load else []
     done = LOADED if load else COLLECTED
     unfetched_hours = collect_lane.unfetched_within_hours(lane)
     unfetched_specs = [AssetCheckSpec(UNFETCHED, asset=key, blocking=True, description=(
@@ -325,7 +338,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     @multi_asset(name=job_id, pool=collect_lane.pool(job_id, lane),
                  specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps,
                                   description=collect_lane.description(job_id, lane, job_list),
-                                  kinds={"iceberg"} if load else {"bronze"}, automation_condition=start_condition(lane),
+                                  kinds=lane_kinds(job_id, lane), automation_condition=start_condition(lane),
                                   code_version=collect_lane.code_version(lane),
                                   freshness_policy=freshness_policy(lane),
                                   metadata={"handover": lane["handover"], "command": lane["command"]})
@@ -776,9 +789,11 @@ def definitions():
     # Root ADR-0632: each Lakekeeper table a lane here materializes is maintained the day it changed.
     tables = sorted({".".join(key.path[1:]) for job_id, lane in lanes.items()
                      for key in lane_keys(job_id, lane, declaration) if key.path[0] == "iceberg"})
-    # Root ADR-0636: the catalog outbox is delivered after a collector here wrote (its orphan_candidate.displaced rows).
+    # Root ADR-0636: the catalog outbox is delivered after a collector here wrote (its orphan_candidate.displaced rows),
+    # and after a load whose job writes a node the pipeline graph says emits outbox events (W130).
     relay = outbox.definitions([asset_key(job_id) for job_id, lane in sorted(lanes.items())
-                                if not collect_lane.started_by_inputs(lane)], inputs_changed(), platform)
+                                if not collect_lane.started_by_inputs(lane) or collect_lane.emits_events(job_id)],
+                               inputs_changed(), platform)
     return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables), relay)
 
 

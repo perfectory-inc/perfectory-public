@@ -874,5 +874,33 @@ class ProducersByBronze(unittest.TestCase):
                 self.assertEqual(collect_lane.producers("zoning_load", platform, job_list), ["sweep"])
 
 
+class LoadsStartOnTheLanesProducingTheirInputs(unittest.TestCase):
+    """W130 (coordinator 2026-12-04, option A): a load starts on every lane producing its inputs, collectors and loads,
+    as the host's job_specs.producers does, and only on their data version's change (definitions.INPUTS_CHANGED)."""
+
+    def test_the_lanes_start_graph_has_no_cycle(self):
+        # Dagster refuses a cyclic asset graph, and a cycle of loads would start each other for ever.
+        import graphlib
+
+        platform = collect_lane.contract()
+        here = collect_lane.lanes_here(platform, collect_lane.jobs())
+        graph = {job_id: collect_lane.producers(job_id, platform) for job_id, lane in here.items()
+                 if collect_lane.started_by_inputs(lane)}
+        try:
+            order = list(graphlib.TopologicalSorter(graph).static_order())
+        except graphlib.CycleError as error:
+            self.fail(f"the lanes start each other in a cycle: {error.args[1]}")
+        self.assertLess(order.index("gold_complex_catalog_versions_build"),
+                        order.index("industrial_complex_canonical_load"))
+
+    def test_the_canonical_load_starts_after_the_gold_build_writes_only_the_ledger_and_emits_events(self):
+        self.assertIn("gold_complex_catalog_versions_build",
+                      collect_lane.producers("industrial_complex_canonical_load"))
+        self.assertTrue(collect_lane.writes_ledger("industrial_complex_canonical_load"))
+        self.assertTrue(collect_lane.emits_events("industrial_complex_canonical_load"))
+        self.assertFalse(collect_lane.writes_ledger("gold_complex_catalog_versions_build"))
+        self.assertFalse(collect_lane.emits_events("gold_complex_catalog_versions_build"))
+
+
 if __name__ == "__main__":
     unittest.main()

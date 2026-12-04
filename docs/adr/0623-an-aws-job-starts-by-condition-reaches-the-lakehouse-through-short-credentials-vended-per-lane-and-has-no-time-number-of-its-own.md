@@ -218,3 +218,16 @@ REQUESTED 라, 기다리면 아무도 폭을 되돌리지 않는다(백필 spgrl
 지웠다). 백필의 run 은 첫 반복들에 모두 만들어지므로(files 의 상류인 계획이 이미 구체화됨, run 18개가 1분 안에) 레인의 마지막 run 이
 되돌리는 W123n 규칙 그대로 맞다. 같은 백필의 실측: 96개 중 83개가 1시간 43분에(Fargate Spot 회수로 run 4개가 끊김, W128), 13개짜리
 작업 하나가 9.23 GB 를 1,342 s 에(작업당 약 6.9 MB/s) 받았다. 시작·정지는 줄었고 이제 V-World 의 스트림당 속도가 병목이다.
+
+## 2026-12-04 덧붙임: 적재는 적재 뒤에도 시작한다 — 데이터 버전이 바뀔 때만 (W130, 코디네이터 결정 A)
+
+- AWS 의 `collect_lane.producers()` 는 수집기만 돌려줘서, 적재 뒤의 적재(Silver 적재 뒤의 Gold 빌드, Gold 빌드 뒤의 산업단지
+  정본 적재)는 입력이 바뀌어도 시작하지 않았다. 이제 호스트의 `job_specs.producers` 처럼 입력을 쓰는 모든 레인(수집기와 적재)을
+  센다. 적재 생산자의 자산은 그 표들이다(`definitions.lane_keys`).
+- 시작은 생산자의 **데이터 버전**이 바뀔 때뿐이다(`INPUTS_CHANGED` = `data_version_changed()`). 레인의 데이터 버전은 행을 바꾼
+  run 에서만 새로 매겨지므로(`definitions.data_version`), 아무것도 바꾸지 않은 법정동·계보 run 은 아무것도 시작하지 않는다.
+  바꾼 run 은 모든 데이터가 법정동 변경을 따르게 한다(사장 10-31).
+- Lakekeeper 표를 쓰지 않고 AWS 원장(Postgres, 그래프의 serving group)에만 쓰는 적재는 제 자산 하나다(종류 postgres,
+  `collect_lane.writes_ledger`). 그래프에서 outbox 로 `emits` 간선을 가진 노드를 쓰는 적재 뒤에는 outbox 중계가 돈다
+  (`collect_lane.emits_events`, ADR-0636 §2).
+- 시험: 레인 시작 그래프에 순환이 없다(`test_aws_collect_lane.py`, Dagster 는 순환 그래프를 거절한다).
