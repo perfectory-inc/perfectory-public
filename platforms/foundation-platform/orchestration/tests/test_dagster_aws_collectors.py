@@ -682,6 +682,23 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
         self.assertEqual(sensor.run_tags[collect_lane.PRIORITY_TAG], "-1", "a plan of the pool goes before a file")
         self.assertIn(f"{self.JOB}_files_job", {job.name for job in repository.get_all_jobs()})
 
+    def test_a_lane_whose_plan_gives_its_task_many_files_runs_them_in_runs_of_that_many(self):
+        # W123o: one file a run spent ~86% of 195 s on starts and stops (run 7cae805b); the RAON lane's sensor emits
+        # backfills, whose runs follow the asset's multi_run policy and carry the sensor's tags (dagster 1.13.27).
+        module, collect_lane = load(hosted=set())
+        platform = collect_lane.contract()
+        job = "vworld_dataset_sweep"
+        lane = platform["collect"]["lanes"][job]
+        catalog = json.loads((PLATFORM / "docs" / "catalog" / "public-source-endpoint-catalog.v1.json").read_text(
+            encoding="utf-8"))
+        per_run = catalog["daily_collections"]["source_sweep"]["selection_archive_max_files_per_run"]
+        files = self.definition(module, f"{job}_files")
+        self.assertEqual(files.backfill_policy, dagster.BackfillPolicy.multi_run(max_partitions_per_run=per_run))
+        sensor = next(sensor for sensor in module.defs.get_repository_def().sensor_defs
+                      if sensor.name == f"{job}_files_automation")
+        self.assertTrue(sensor.emit_backfills)
+        self.assertEqual(sensor.run_tags, collect_lane.files_run_tags(platform, job, lane))
+
     def plan(self, files, instance):
         module, collect_lane = load(hosted=set())
         report = collect_lane.Report(outcome="unchanged", summary={"job": self.JOB, "files": files})
@@ -851,6 +868,16 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
             module.restore_width(instance, self.JOB, lane, "ending-file", logged.append)
             self.assertEqual(explicit().get(pool), width, "another file still runs: the backlog has not drained")
             instance.delete_run("running-file")
+            # W123o: a backfill of the lane's files that has not made all its runs yet still has files to run.
+            from dagster._core.execution.backfill import BulkActionStatus, PartitionBackfill
+            instance.add_backfill(PartitionBackfill(
+                backfill_id="files-backfill", status=BulkActionStatus.REQUESTED, from_failure=False, tags={},
+                backfill_timestamp=0.0, asset_selection=[dagster.AssetKey(["collect", self.JOB, "files"])],
+                serialized_asset_backfill_data="{}"))
+            module.restore_width(instance, self.JOB, lane, "ending-file", logged.append)
+            self.assertEqual(explicit().get(pool), width, "the backfill has files left to start")
+            instance.update_backfill(instance.get_backfill("files-backfill").with_status(
+                BulkActionStatus.COMPLETED_SUCCESS))
             module.restore_width(instance, self.JOB, lane, "ending-file", logged.append)
             self.assertNotIn(pool, explicit(), "the lane's last run sets the pool back to the default")
             self.assertEqual(len(logged), 1)

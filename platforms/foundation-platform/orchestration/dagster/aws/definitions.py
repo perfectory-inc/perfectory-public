@@ -75,6 +75,8 @@ from dagster import (AssetCheckKey, AssetCheckResult, AssetCheckSeverity, AssetC
 from dagster._core.definitions.data_version import DATA_VERSION_TAG
 # PipesSubprocessClient.run raises it for a command that exits non-zero; dagster 1.13.27 exports it nowhere public.
 from dagster._core.errors import DagsterPipesExecutionError
+# A backfill's filter and status (restore_width); dagster 1.13.27 exports neither from a public module.
+from dagster._core.execution.backfill import BulkActionStatus, BulkActionsFilter
 from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -482,6 +484,10 @@ def restore_width(instance, job_id, lane, run_id, log):
     others = instance.get_run_records(RunsFilter(statuses=UNFINISHED, tags={collect_lane.LANE_TAG: job_id}))
     if any(record.dagster_run.run_id != run_id for record in others):
         return
+    # A backfill of the lane's files that has not made all its runs yet still has files to run (W123o).
+    requested = instance.get_backfills(filters=BulkActionsFilter(statuses=[BulkActionStatus.REQUESTED]))
+    if any(files_key(job_id) in (backfill.asset_selection or ()) for backfill in requested):
+        return
     instance.event_log_storage.delete_concurrency_limit(pool)
     log(f"{job_id}: its runs drained; pool {pool} is back to the default slots")
 
@@ -600,9 +606,14 @@ def files_definitions(job_id, lane, platform, job_list):
     """The files asset of lane `job_id` (one dynamic partition per provider file), its automation sensor and its job
     (root ADR-0623, 2026-12-03 W101e note)."""
     key = files_key(job_id)
+    # A lane whose plan gives its files' task many files runs them in runs of that many (task_lane.files_per_run, W123o):
+    # its sensor emits backfills, whose runs follow this policy and carry the sensor's tags. Without backfills the
+    # sensor makes one run per file and reads no policy (dagster 1.13.27 automation_tick_evaluation_context).
+    per_run = task_lane.files_per_run(lane)
 
     @multi_asset(name=f"{job_id}_files", pool=collect_lane.pool(job_id, lane), partitions_def=files_partitions(job_id),
-                 backfill_policy=BackfillPolicy.single_run(),
+                 backfill_policy=(BackfillPolicy.single_run() if per_run is None
+                                  else BackfillPolicy.multi_run(max_partitions_per_run=per_run)),
                  specs=[AssetSpec(key, group_name=collect_lane.kind(job_id, lane, job_list), skippable=True,
                                   deps=[asset_key(job_id)], kinds={"bronze"},
                                   description=f"The provider files of {job_id}, one partition per file.",
@@ -666,7 +677,8 @@ def files_definitions(job_id, lane, platform, job_list):
     tags = collect_lane.files_run_tags(platform, job_id, lane, job_list)
     sensor = AutomationConditionSensorDefinition(
         f"{job_id}_files_automation", target=[key], run_tags=tags, default_status=DefaultSensorStatus.RUNNING,
-        emit_backfills=False, minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
+        emit_backfills=per_run is not None,
+        minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Starts the new files of {job_id} once its plan added them, with its run's tags.")
     job = define_asset_job(f"{job_id}_files_job", selection=[key], partitions_def=files_partitions(job_id),
                            run_tags=tags, description=(
