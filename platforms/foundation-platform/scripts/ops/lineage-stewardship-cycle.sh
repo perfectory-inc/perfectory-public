@@ -3,7 +3,7 @@
 #
 #   0a. 법정동 — 수집 작업이 넘긴 법정동 코드 변경을 먼저 적재하고 짝을 맞춘다(legal-dong-code-load.sh,
 #               root ADR-0143). 넘김이 없으면 그렇게 남기고 지나간다.
-#   산업단지는 이 순환에 없다: 목록(gold.complex_catalog_versions)은 짓기마다 코드 변경을 따르고(루트 ADR-0426,
+#   산업단지는 이 순환에 없다: 목록(gold.industrial_complex_profile)은 짓기마다 코드 변경을 따르고(루트 ADR-0426,
 #   ADR-0564 §6), 그 변경을 정본 적재(industrial_complex_canonical_load)와 엣지(industrial_complex_edge_export)가
 #   제 작업으로 따라간다(root ADR-0563 §3).
 #

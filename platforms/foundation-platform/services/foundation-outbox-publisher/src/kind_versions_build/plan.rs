@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_by_pnu::by_pnu_serving_manifest_publish;
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
+use foundation_publisher_core::{
+    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
+};
 use lakehouse_domain::{
     LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
 };
@@ -109,12 +111,15 @@ pub(super) async fn plan(
     let versions_contract = contract(table)?;
     // A rehearsal reads with the reader's catalog token and writes nothing (root ADR-0618 §9).
     let rehearsal = Rehearsal::from_env()?;
-    let catalog_config = if rehearsal.is_some() {
-        LakehouseCatalogConfig::reader_from_env()?
+    // The catalog as the run's environment names it: on AWS the lane's Lakekeeper client, whose
+    // grants decide what it reads and writes (root ADR-0624 P6); on the host its token.
+    let settings = if rehearsal.is_some() {
+        CatalogSettings::reader_from_env()?
     } else {
-        LakehouseCatalogConfig::from_env()?
+        CatalogSettings::from_env()?
     };
-    let catalog = IcebergRestCatalog::new(catalog_config.clone())?;
+    let catalog_config = settings.config.clone();
+    let catalog = settings.rest_catalog().await?;
     let committer = match rehearsal {
         Some(_) => None,
         None => Some(LakehouseDataCommitter::from_env().await?),

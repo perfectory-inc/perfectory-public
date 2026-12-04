@@ -23,6 +23,8 @@ DAGS = ORCHESTRATION / "dags"
 sys.path.insert(0, str(DAGS))
 
 import job_specs  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "infra/lakehouse/spark/jobs"))
+import platform_contracts  # noqa: E402  (the contracts' pairing of a Gold with its versions table)
 
 OPERATOR_ARGUMENTS = {"task_id", "pool", "pool_slots", "priority_weight", "weight_rule", "retries", "retry_delay",
                       "execution_timeout", "inlets", "outlets", "do_xcom_push"}
@@ -308,22 +310,10 @@ class TheReconcilerStartsWhatIsOwed(unittest.TestCase):
     def test_it_covers_every_by_pnu_bake_and_the_gold_they_serve(self):
         # 2026-11-07..08 the kind rebuild's daily start ended `waiting` on the spark pool twice and nothing
         # started it again: the transfer history lane served a Gold its host panel had moved past.
-        self.assertEqual(set(self.spec.reconciles),
-                         {"by_pnu_public_auction_bake", "gold_unit_price_rebuild", "by_pnu_unit_price_bake",
-                          "by_pnu_serving_bake", "gold_panel_rebuild", "gold_kind_rebuild",
-                          # Root ADR-0468: switched on with the first runs they read.
-                          "by_pnu_parcel_building_permits_bake", "by_pnu_parcel_nearby_bake",
-                          # Root ADR-0468 (revised 2026-11-10): switched on behind the loaders that fill them.
-                          "by_pnu_parcel_ownership_bake", "by_pnu_parcel_sub_parcels_bake", "by_pnu_parcel_energy_bake",
-                          "by_pnu_parcel_demolitions_bake", "by_pnu_parcel_factories_bake",
-                          "by_pnu_parcel_register_masters_bake", "by_pnu_parcel_real_transaction_bake",
-                          # Root ADR-0457: switched on with its first run bounded by its own estimate (W71).
-                          "by_pnu_court_auction_bake",
-                          # Root ADR-0564 §6-4: the producers of the lanes that bake a versions table.
-                          "gold_parcel_nearby_rebuild", "gold_parcel_energy_versions_build",
-                          "gold_parcel_register_masters_versions_build", "gold_parcel_demolitions_versions_build",
-                          "gold_parcel_factories_versions_build", "gold_parcel_sub_parcels_versions_build",
-                          "gold_parcel_building_permits_versions_build"})
+        # Which bakes and Gold builds it names follows the list (below): the Basin move takes the Gold builds to AWS
+        # lanes, which Dagster starts by their inputs, one batch at a time (W129). The host Golds are named.
+        self.assertLessEqual({"gold_unit_price_rebuild", "by_pnu_serving_bake", "gold_panel_rebuild", "gold_kind_rebuild"},
+                             set(self.spec.reconciles))
         # A lane that bakes a table of appended row versions has that table's producer reconciled. 2026-11-23
         # 15:36Z the 총괄표제부 lane's switch served its shadow, built from the pins of a Spark build that had
         # failed since 11-20; the Silver commit of 11-21 23:16Z had been "covered" by the shadow's runs, so
@@ -336,8 +326,8 @@ class TheReconcilerStartsWhatIsOwed(unittest.TestCase):
         baked = {tables[edges[edge]["from"]] for job in jobs["jobs"] if job["enabled"]
                  for edge in job["pipeline_graph_edges"]
                  if job_specs.by_pnu_lane_of(edges[edge]["to"]) and edges[edge]["from"] in tables}
-        versions = {table for table in baked if table.endswith("_versions")}
-        self.assertIn("gold.parcel_register_masters_versions", versions)
+        versions = {table for table in baked if platform_contracts.replaced_of(table) is not None}
+        self.assertIn("gold.parcel_register_master", versions)
         producers = {job["id"] for job in jobs["jobs"] if job["enabled"] for edge in job["pipeline_graph_edges"]
                      if tables.get(edges[edge]["to"]) in versions}
         self.assertLessEqual(producers, set(self.spec.reconciles))

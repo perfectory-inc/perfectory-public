@@ -322,7 +322,7 @@ fn a_lane_serving_the_replaced_table_shadows_its_build_tags_inputs() -> anyhow::
         ),
     ];
     let found = shadow(
-        "gold.parcel_energy_versions",
+        "gold.parcel_energy_use",
         "gold.parcel_energy",
         Some(&build_tag(8)),
         &history,
@@ -342,8 +342,8 @@ fn a_lane_serving_the_replaced_table_shadows_its_build_tags_inputs() -> anyhow::
 fn a_lane_serving_its_versions_table_has_no_shadow() -> anyhow::Result<()> {
     assert_eq!(
         shadow(
-            "gold.parcel_energy_versions",
-            "gold.parcel_energy_versions",
+            "gold.parcel_energy_use",
+            "gold.parcel_energy_use",
             None,
             &[]
         )?,
@@ -380,7 +380,7 @@ fn a_shadow_refuses_what_it_cannot_compare_with() {
             "records no",
         ),
     ] {
-        let error = shadow("gold.parcel_energy_versions", served, tag.as_ref(), history)
+        let error = shadow("gold.parcel_energy_use", served, tag.as_ref(), history)
             .err()
             .map(|error| error.to_string())
             .unwrap_or_default();

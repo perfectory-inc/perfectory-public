@@ -443,7 +443,7 @@ mod tests {
     fn the_complex_catalog_has_an_unpartitioned_versions_table() -> Result<(), String> {
         let table = gold_versions_tables_outside_the_lanes()
             .iter()
-            .find(|table| table.table_name == "gold.complex_catalog_versions")
+            .find(|table| table.table_name == "gold.industrial_complex_profile")
             .ok_or("the industrial-complex catalog has no versions table")?;
         assert!(table.partition_spec.is_empty());
         assert_eq!(

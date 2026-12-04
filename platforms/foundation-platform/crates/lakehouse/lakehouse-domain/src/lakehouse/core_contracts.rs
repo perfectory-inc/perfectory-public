@@ -458,7 +458,8 @@ pub const GOLD_COMPLEX_CATALOG: LakehouseTableContract = LakehouseTableContract 
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["complex_id"]),
-        twin: None,
+        // Root ADR-0626 rule 7: its versions table since B5 of the Basin move (W129).
+        twin: Some("gold.industrial_complex_profile"),
     },
     columns: GOLD_COMPLEX_CATALOG_COLUMNS,
     // Follows the canonical table it projects: the snapshot the rows were published from

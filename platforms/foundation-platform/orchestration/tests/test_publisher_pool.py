@@ -73,6 +73,8 @@ LANE_COMMANDS = {
     "run-rt-molit-real-transaction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     # It reads the accepted editions, not the ledger (ADR-0148): no database work.
     "run-parcel-boundaries-silver": {},
+    # A Gold of row versions reads its inputs through the catalog and commits there (root ADR-0635, B5): no database work.
+    "run-gold-versions": {},
 }
 
 

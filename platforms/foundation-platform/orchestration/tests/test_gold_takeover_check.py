@@ -19,7 +19,7 @@ SPEC = importlib.util.spec_from_file_location("gold_takeover_check", SCRIPT)
 check = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(check)
 
-TABLE = "gold.parcel_register_masters_versions"
+TABLE = "gold.parcel_register_master"
 DEFINITION = {
     "assets": [{"id": "gold-parcel-register-masters-versions", "table_name": TABLE}],
     "asset_checks": [{"asset": "gold-parcel-register-masters-versions", "check": "takeover_equal",
@@ -63,7 +63,7 @@ class Declared(unittest.TestCase):
 
     def test_a_run_that_built_two_tables_judges_each_its_own_way(self):
         # The place-id lane builds the registry and the bridge in one run (root ADR-0564 §6-9).
-        other = "gold.parcel_demolitions_versions"
+        other = "gold.parcel_demolition"
         definition = {"assets": DEFINITION["assets"] + [{"id": "other", "table_name": other}],
                       "asset_checks": DEFINITION["asset_checks"] + [
                           {"asset": "other", "check": "takeover_equal", "blocking": True, "sido": "41"}]}
@@ -96,10 +96,10 @@ class Declared(unittest.TestCase):
             with self.subTest(table=table):
                 self.assertEqual(check.declared(run(table=table), definitions, {}), [(table, "41")])
         # A lane that took its table over shadows nothing and declares the check no more (root ADR-0564 §6-4).
-        for table in ("gold.parcel_energy_versions", "gold.parcel_register_masters_versions",
-                      "gold.parcel_demolitions_versions", "gold.parcel_factories_versions",
-                      "gold.parcel_sub_parcels_versions", "gold.parcel_building_permits_versions",
-                      "gold.lineage_review_queue_versions", "gold.complex_catalog_versions"):
+        for table in ("gold.parcel_energy_use", "gold.parcel_register_master",
+                      "gold.parcel_demolition", "gold.parcel_factories_versions",
+                      "gold.parcel_sub_parcel", "gold.parcel_building_permit",
+                      "gold.lineage_review_queue_versions", "gold.industrial_complex_profile"):
             with self.subTest(taken_over=table):
                 self.assertEqual(check.declared(run(table=table, shadow_of=None), definitions, {}), [])
                 self.assertEqual(check.declared(run(table=table), definitions, {}), [])
@@ -116,10 +116,10 @@ class Declared(unittest.TestCase):
             done = cli("declared", str(work / "summary.json"), str(PLATFORM / "definitions"), str(state))
             self.assertEqual(done.stdout.split(), ["gold.parcel_panel_versions", "41"])
             self.assertFalse(state.exists())
-            judged = {"gold.parcel_energy_versions": {"completed": True}, check.LAST: "gold.parcel_energy_versions"}
+            judged = {"gold.parcel_energy_use": {"completed": True}, check.LAST: "gold.parcel_energy_use"}
             state.write_text(json.dumps(judged), encoding="utf-8")
             cli("declared", str(work / "summary.json"), str(PLATFORM / "definitions"), str(state))
-            self.assertEqual(json.loads(state.read_text(encoding="utf-8")), {check.LAST: "gold.parcel_energy_versions"},
+            self.assertEqual(json.loads(state.read_text(encoding="utf-8")), {check.LAST: "gold.parcel_energy_use"},
                              "a new head keeps only which table was judged last")
 
 
@@ -128,7 +128,7 @@ class Report(unittest.TestCase):
         documents = {"lane": "parcel-register-masters", "rendered": 9, "refused": 0, "samples": []}
         params = check.report(TABLE, "41", 0, EQUAL, {"failed": [], "documents": documents})["params"]
         self.assertEqual((params["asset_key"], params["check_name"], params["passed"]),
-                         ("iceberg/gold/parcel_register_masters_versions", "takeover_equal", True))
+                         ("iceberg/gold/parcel_register_master", "takeover_equal", True))
         self.assertNotIn("severity", params, "the op gives the declared severity")
         metadata = {name: value["raw_value"] for name, value in params["metadata"].items()}
         self.assertEqual((metadata["outcome"], metadata["sido"], metadata["rows_compared"], metadata["rows_nationally"]),

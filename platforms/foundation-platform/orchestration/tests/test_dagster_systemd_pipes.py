@@ -343,7 +343,7 @@ class AJobDagsterRunsTest(unittest.TestCase):
 
     def test_a_failed_shadow_build_logs_no_verdict(self):
         result, tags, _, _ = self.execute(self.shadow_build(), [
-            self.check_line("iceberg/gold/parcel_register_masters_versions", passed=True),
+            self.check_line("iceberg/gold/parcel_register_master", passed=True),
             "foundation-job-outcome failed the commit did not land"], status=1)
         self.assertFalse(result.success)
         self.assertEqual((tags["foundation/job-outcome"], self.evaluations(result)), ("failed", []))
@@ -359,8 +359,8 @@ class AJobDagsterRunsTest(unittest.TestCase):
                 (self.quality_job(), self.contract_line(None)),
                 (self.quality_job(), self.contract_line("INFO")),
                 (self.quality_job(), self.contract_line("WARN", check_name="takeover_equal",
-                                                        asset_key="iceberg/gold/parcel_register_masters_versions")),
-                (self.shadow_build(), self.contract_line("WARN", asset_key="iceberg/gold/parcel_register_masters_versions"))):
+                                                        asset_key="iceberg/gold/parcel_register_master")),
+                (self.shadow_build(), self.contract_line("WARN", asset_key="iceberg/gold/parcel_register_master"))):
             with self.subTest(line=line):
                 result, _, _, _ = self.execute(spec, [line, "foundation-job-outcome unchanged"])
                 self.assertFalse(result.success)
@@ -391,9 +391,9 @@ class AJobDagsterRunsTest(unittest.TestCase):
         unit = util.module_from_spec(spec)
         spec.loader.exec_module(unit)
         keys = observe_assets.node_keys(observe_assets.contracts()[1])
-        for node, table in (("gold-parcel-register-masters-versions", "gold.parcel_register_masters_versions"),
-                            ("gold-parcel-demolitions-versions", "gold.parcel_demolitions_versions"),
-                            ("gold-parcel-energy-versions", "gold.parcel_energy_versions")):
+        for node, table in (("gold-parcel-register-masters-versions", "gold.parcel_register_master"),
+                            ("gold-parcel-demolitions-versions", "gold.parcel_demolition"),
+                            ("gold-parcel-energy-versions", "gold.parcel_energy_use")):
             with self.subTest(node=node):
                 params = unit.report(table, "41", 0, {}, {})["params"]
                 self.assertEqual(params["asset_key"], keys[node].to_user_string())

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 산업단지 정본 적재 (root ADR-0040, ADR-0426, ADR-0564 §6). 등록된 작업 industrial_complex_canonical_load 가
-# gold.complex_catalog_versions 를 쓴 작업(gold_complex_catalog_versions_build)이 `changed` 를 알리면 돈다.
+# gold.industrial_complex_profile 를 쓴 작업(gold_complex_catalog_versions_build)이 `changed` 를 알리면 돈다.
 #
 # 발행기가 그 표의 현재 행을 읽어 catalog.industrial_complex 에 공식 단지 코드로 넣거나 고친다
 # (load-industrial-complex-canonical). 넘겨받기 전에는 계보 순환이 Spark 의 코드 따라가기 뒤에 이 적재를 불렀다:

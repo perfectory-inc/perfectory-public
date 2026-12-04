@@ -181,7 +181,7 @@ impl KindBuild {
 
 /// Lane 1: the 총괄표제부 (root ADR-0450).
 pub(crate) const REGISTER_MASTERS_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_register_masters_versions",
+    table: "gold.parcel_register_master",
     lane: Serves::ByPnuLane("parcel-register-masters"),
     replaced: "gold.parcel_register_masters",
     job: "build-parcel-register-masters-versions",
@@ -193,7 +193,7 @@ pub(crate) const REGISTER_MASTERS_BUILD: KindBuild = KindBuild {
 
 /// Lane 2: the 철거·멸실 reports (root ADR-0399).
 pub(crate) const DEMOLITIONS_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_demolitions_versions",
+    table: "gold.parcel_demolition",
     lane: Serves::ByPnuLane("parcel-demolitions"),
     replaced: "gold.parcel_demolitions",
     job: "build-parcel-demolitions-versions",
@@ -205,7 +205,7 @@ pub(crate) const DEMOLITIONS_BUILD: KindBuild = KindBuild {
 
 /// Lane 3: the building energy (root ADR-0398).
 pub(crate) const ENERGY_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_energy_versions",
+    table: "gold.parcel_energy_use",
     lane: Serves::ByPnuLane("parcel-energy"),
     replaced: "gold.parcel_energy",
     job: "build-parcel-energy-versions",
@@ -217,7 +217,7 @@ pub(crate) const ENERGY_BUILD: KindBuild = KindBuild {
 
 /// Lane 4: the 부속지번, read from both of a link's parcels (root ADR-0399).
 pub(crate) const SUB_PARCELS_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_sub_parcels_versions",
+    table: "gold.parcel_sub_parcel",
     lane: Serves::ByPnuLane("parcel-sub-parcels"),
     replaced: "gold.parcel_sub_parcels",
     job: "build-parcel-sub-parcels-versions",
@@ -229,7 +229,7 @@ pub(crate) const SUB_PARCELS_BUILD: KindBuild = KindBuild {
 
 /// Lane 5: the 건축인허가 and the other files of the permit family (root ADR-0451, ADR-0464).
 pub(crate) const BUILDING_PERMITS_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_building_permits_versions",
+    table: "gold.parcel_building_permit",
     lane: Serves::ByPnuLane("parcel-building-permits"),
     replaced: "gold.parcel_building_permits",
     job: "build-parcel-building-permits-versions",
@@ -372,8 +372,8 @@ pub(crate) const COURT_AUCTION_BUILD: KindBuild = KindBuild {
 /// ADR-0615, revision 2026-11-26). Its readers (the canonical load and the profile export) read this
 /// table's current rows since the takeover (root ADR-0564 §6, W103): the build is no shadow.
 pub(crate) const COMPLEX_CATALOG_BUILD: KindBuild = KindBuild {
-    table: "gold.complex_catalog_versions",
-    lane: Serves::Table("gold.complex_catalog_versions"),
+    table: "gold.industrial_complex_profile",
+    lane: Serves::Table("gold.industrial_complex_profile"),
     replaced: complex_catalog_stage::REPLACED,
     job: "build-complex-catalog-versions",
     partitioning: Partitioning::Whole {

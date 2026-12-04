@@ -633,7 +633,7 @@ mod tests {
         assert!(sido_predicate("", &["complex_id"], "41").is_err());
         // A whole-table lane whose key names no 시도 is read by the column it declares.
         assert_eq!(
-            sido_predicate("gold.complex_catalog_versions", &["complex_id"], "41")?,
+            sido_predicate("gold.industrial_complex_profile", &["complex_id"], "41")?,
             "(sido_code >= '41' AND sido_code < '42')"
         );
         for bad in ["4", "411", "4'", "ab", "+1", "99"] {

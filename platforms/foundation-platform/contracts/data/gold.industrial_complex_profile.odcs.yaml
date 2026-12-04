@@ -2,7 +2,7 @@
 # pipeline graph (root ADR-0123). Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "gold.complex_catalog_versions"
+id: "gold.industrial_complex_profile"
 name: "산업단지 목록(판을 쌓는 표)"
 version: "1.0.0"
 status: "active"
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "gold.complex_catalog_versions"
-    physicalName: "gold.complex_catalog_versions"
+  - name: "gold.industrial_complex_profile"
+    physicalName: "gold.industrial_complex_profile"
     logicalType: "object"
     physicalType: "table"
     properties:

@@ -1,4 +1,4 @@
-//! Loads the industrial-complex catalog (the current rows of `gold.complex_catalog_versions` since
+//! Loads the industrial-complex catalog (the current rows of `gold.industrial_complex_profile` since
 //! its takeover, root ADR-0564 §6) into the canonical `catalog.industrial_complex` table.
 //!
 //! This is the producer that table did not have. `GET /catalog/v1/complexes` reads

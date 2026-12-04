@@ -226,3 +226,27 @@ B1 과 같은 꼴이다. 입력(HUB Bronze·법정동 두 표·`silver.sigungu_c
   줄인다(CDK 의 고유 이름 규칙). 두 스택(`infra/aws` `collect.tf`, `infra/aws-lakekeeper` `identity.tf`)과
   `collect_lane.lane_role_name` 이 같은 식이고, 시험이 모든 레인 이름이 64 자 안에 들고 겹치지 않음을 본다(사고: B2 의 계획이
   `...-silver-building-maintenance-regular-inspection-history` 74 자를 거부).
+
+## 2026-12-04 덧붙임: Basin 이사 B5a(1) — 입력이 모두 Lakekeeper 에 있는 판 Gold 여섯 (W129, 코디네이터 결정)
+
+B5(Gold)의 나눔(코디네이터 승인 12-03): B5a 판을 쌓는 DuckDB 빌드 열일곱을 옮기고, B5b `_versions` 후계가 서빙하는 Spark Gold
+다섯을 은퇴시키고, B5c 나머지를 Spark 에서 DuckDB 로 옮긴다. Gold 는 제 입력이 Lakekeeper 에 있을 때만 옮긴다(한 레인은 한
+카탈로그를 읽는다). 이 덧붙임은 입력이 이미 모두 옮겨진 여섯이고, 규칙 7(root ADR-0626)의 최종 이름으로 옮긴다:
+`gold.complex_catalog_versions` → `gold.industrial_complex_profile`, `gold.parcel_building_permits_versions` →
+`gold.parcel_building_permit`, `gold.parcel_demolitions_versions` → `gold.parcel_demolition`, `gold.parcel_energy_versions` →
+`gold.parcel_energy_use`, `gold.parcel_register_masters_versions` → `gold.parcel_register_master`,
+`gold.parcel_sub_parcels_versions` → `gold.parcel_sub_parcel`. 옛 Gold 의 계약이 짝 이름을 말하고(`twin`, 종류 줄은
+`versions_twin`, root ADR-0626 덧붙임 2026-12-04), ODCS 파일과 모든 독자가 새 이름으로 옮기며 `renames` 의 여섯 항목을 지운다. 나머지 열하나는 B4 의 장소 식별·서빙 경계 표나
+B5c 의 Spark Gold 를 읽으므로 그것들 뒤에 옮긴다.
+
+- AWS 명령 하나 `run-gold-versions`: 호스트의 `gold-versions-build.sh <lane>` 이 하던 일(레인의 `build-*-versions` 를 요약 파일과
+  함께 돌리고 그 요약에서 결과를 읽기)을 한다. 빌드 명령은 레인 계약의 `environment.BUILD` 가 이름 짓고, 이 명령의 자식으로 이
+  run 의 환경(레인의 카탈로그 클라이언트·표 목록)에서 돈다(계보 레인의 걸음과 같은 꼴). 요약은 run 의 출력 폴더에 있고 Dagster 에는
+  이 명령만 Pipes 로 보고한다(`committed` → changed, `unchanged` → unchanged). 호스트의 넘겨받기 판정은 옮기지 않는다: 옮기는
+  레인은 모두 이미 제 `_versions` 표를 서빙한다(by-PNU 레인의 `gold_table`).
+- 레인은 같은 id, `handover: none`, `state: table`, xlarge(호스트 측정 정점이 MemoryMax 8G 를 따라 2.9–7.4 GB, 단계 디스크 시도
+  하나 ~2.9 GB), Bronze·work 접두 없음(표만 카탈로그 자격으로 읽는다). 호스트 작업은 꺼지고 자산 조정기의 `reconciles` 에서 빠진다
+  (AWS 레인은 Dagster 가 입력으로 시작한다).
+- 다시 짓기: Lakekeeper 의 빈 표에서 첫 run 이 모든 키를 짓는다(기준 커밋 없음). 비교는 T17(시도 하나, 해석한 값)이다.
+- 이 표들을 읽는 by-PNU 굽기·산단 적재는 호스트의 `host_scope collection` 밖이라 지금 어디서도 돌지 않는다; 이 덧붙임은 그것들을
+  옮기지 않는다.
