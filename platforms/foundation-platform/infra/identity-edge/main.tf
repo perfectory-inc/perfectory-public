@@ -80,8 +80,10 @@ locals {
   zone_name = join(".", slice(local.labels, length(local.labels) - 2, length(local.labels)))
   # Cloudflare rate-limiting expressions on the Free plan take the path field only (contract identity.rate_limit).
   limited_paths = join(" or ", [for path in local.identity.rate_limit.paths : "starts_with(http.request.uri.path, \"${path}\")"])
-  # cloudflared matches an ingress rule's path as a regular expression on the request path (contract identity.public_paths).
-  public_path = "^(${join("|", [for path in local.identity.public_paths : replace(path, ".", "\\.")])})"
+  # cloudflared matches an ingress rule's path as a regular expression (Go RE2) on the request path (contract
+  # identity.public_paths). After a prefix no `..`, `%` or backslash may follow (RE2 has no lookahead: a dot is
+  # followed by a non-dot), so no dot segment or encoded slash reaches past the prefix (W130 security review).
+  public_path = "^(?:${join("|", [for path in local.identity.public_paths : replace(path, ".", "\\.")])})(?:[^.%\\\\]|\\.[^.%\\\\])*\\.?$"
 }
 
 provider "cloudflare" {}

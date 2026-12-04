@@ -46,14 +46,24 @@ class TheTunnelOpensOnlyThePublicPaths(unittest.TestCase):
         for path in self.identity["rate_limit"]["paths"]:
             self.assertTrue(any(path.startswith(public) for public in self.identity["public_paths"]), path)
 
-    def test_the_regular_expression_admits_exactly_the_prefixes(self) -> None:
-        # The expression the stack renders, built the same way (dots escaped, anchored at the start).
-        expression = re.compile("^(" + "|".join(path.replace(".", "\.") for path in self.identity["public_paths"]) + ")")
-        for path in ("/oauth/v2/token", "/.well-known/openid-configuration", "/ui/login/login", "/oidc/v1/userinfo"):
+    def test_the_regular_expression_admits_the_prefixes_and_no_way_past_them(self) -> None:
+        # The expression the stack renders (main.tf local.public_path), built the same way: the prefixes with their dots
+        # escaped, then any path that holds no `..`, `%` or backslash (W130 security review: dot segments and encoded
+        # slashes must not reach past a prefix).
+        prefixes = "|".join(path.replace(".", r"\.") for path in self.identity["public_paths"])
+        tail = r"(?:[^.%\\]|\.[^.%\\])*\.?$"
+        expression = re.compile("^(?:" + prefixes + ")" + tail)
+        # main.tf writes each regex backslash twice (an HCL string).
+        rendered = (EDGE / "main.tf").read_text(encoding="utf-8")
+        self.assertIn(tail.replace("\\", "\\\\"), rendered)
+        for path in ("/oauth/v2/token", "/oauth/v2/keys", "/.well-known/openid-configuration", "/ui/login/login",
+                     "/oidc/v1/userinfo", "/assets/v1/org/policy/label/logo.png", "/ui/login/resources/zitadel.css"):
             self.assertTrue(expression.match(path), path)
-        for path in ("/management/v1/orgs/me", "/admin/v1/instances", "/ui/console/", "/xwell-known/x", "/zitadel.user.v2.UserService/X"):
+        for path in ("/management/v1/orgs/me", "/admin/v1/instances", "/ui/console/", "/xwell-known/x",
+                     "/zitadel.user.v2.UserService/X", "/oauth/v2/../../management/v1/orgs/me", "/ui/login/..",
+                     "/oauth/v2/%2e%2e/management/v1", "/oauth/v2/..%2fmanagement", r"/ui/login\..\admin",
+                     "/oauth/v2/%2F..%2Fadmin"):
             self.assertFalse(expression.match(path), path)
-
 
 if __name__ == "__main__":
     unittest.main()
