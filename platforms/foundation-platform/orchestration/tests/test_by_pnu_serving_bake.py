@@ -282,12 +282,11 @@ class ByPnuServingBake(unittest.TestCase):
         index["lanes"] = [lane for lane in index["lanes"] if lane["lane"] in ("parcel", "building")]
         (release / "config/by-pnu-lane-index.v1.json").write_text(json.dumps(index), encoding="utf-8")
         # A lane's derived fields (the lane it follows) are read through it (root ADR-0193 §9).
-        (release / "infra/lakehouse/spark/jobs").mkdir(parents=True)
-        (release / "infra/lakehouse/spark/jobs/by_pnu_kinds.py").write_bytes(
-            (job_specs.PLATFORM_ROOT / "infra/lakehouse/spark/jobs/by_pnu_kinds.py").read_bytes())
         # Which job bakes a lane (`all` leaves a lane another job bakes to it) is read from the job
-        # list and the graph (root ADR-0303, ADR-0333).
-        for relative in ("orchestration/dags/job_specs.py", "orchestration/dags/dagster_writes.py",
+        # list and the graph (root ADR-0303, ADR-0333); a versions table's Gold from the contracts' pairing.
+        for relative in ("infra/lakehouse/spark/jobs/by_pnu_kinds.py", "infra/lakehouse/spark/jobs/platform_contracts.py",
+                         "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
+                         "orchestration/dags/job_specs.py", "orchestration/dags/dagster_writes.py",
                          "orchestration/jobs.v1.json", "docs/catalog/pipeline-graph.v1.json", "infra/datahub/dataset_names.py",
                          "scripts/ops/lane_follow_gate.py", "scripts/ops/iceberg_metadata.py"):
             (release / relative).parent.mkdir(parents=True, exist_ok=True)

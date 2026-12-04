@@ -16,10 +16,13 @@ and the host scripts read it without Spark.
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-import platform_contracts
+# Its sibling, also when the host runs this file as `python3 -I` (no script directory on the path).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platform_contracts  # noqa: E402
 
 CONTRACT_PATH = Path(__file__).resolve().parents[4] / "config" / "r2-connections.contract.json"
 PLATFORM_PATH = Path(__file__).resolve().parents[4]
