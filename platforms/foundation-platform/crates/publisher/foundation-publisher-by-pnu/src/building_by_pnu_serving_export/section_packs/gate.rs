@@ -542,10 +542,9 @@ pub async fn gold_record_count(
     snapshot: &str,
     stated: Option<u64>,
 ) -> anyhow::Result<u64> {
-    let catalog = lakehouse_infrastructure::IcebergRestCatalog::new(
-        lakehouse_infrastructure::LakehouseCatalogConfig::from_env()
-            .context("failed to configure the Iceberg catalog")?,
-    )?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+        .await
+        .context("failed to configure the Iceberg catalog")?;
     let table = crate::by_pnu_serving_manifest_publish::gold_table(lane);
     let recorded = catalog
         .load_snapshot_record_count(
