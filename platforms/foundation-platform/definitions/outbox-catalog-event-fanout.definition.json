@@ -32,6 +32,16 @@
       "via": [
         "publish-industrial-complex-gold-pointer"
       ]
+    },
+    {
+      "from": "serving-industrial-complex",
+      "to": "outbox-catalog-event-fanout",
+      "relation": "emits",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_canonical_load.rs"
+      ],
+      "description": "정본 적재가 단지 행을 넣거나 고칠 때 같은 트랜잭션에서 catalog.outbox_event 에 사건을 쓴다. AWS 의 outbox 중계가 그 적재 뒤에 돈다(루트 ADR-0636 §2, W130)."
     }
   ]
 }

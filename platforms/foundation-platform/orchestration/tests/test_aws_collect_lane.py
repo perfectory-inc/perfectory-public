@@ -972,5 +972,17 @@ class LoadsAfterLoads(unittest.TestCase):
                     self.assertTrue(reason.strip())
 
 
+class TheCanonicalLoadFollowsItsGoldBuild(unittest.TestCase):
+    """W130 (coordinator 2026-12-04, option A): the industrial-complex canonical load starts after the Gold build that
+    writes the table it reads (W135's loads after loads), and the catalog outbox relay starts after it, since it writes
+    its row changes' events with the rows (root ADR-0636 §2)."""
+
+    def test_the_canonical_load_starts_after_the_gold_build_and_the_relay_after_it(self):
+        self.assertIn("gold_complex_catalog_versions_build",
+                      collect_lane.producers("industrial_complex_canonical_load"))
+        self.assertTrue(collect_lane.emits_events("industrial_complex_canonical_load"))
+        self.assertFalse(collect_lane.emits_events("gold_complex_catalog_versions_build"))
+
+
 if __name__ == "__main__":
     unittest.main()

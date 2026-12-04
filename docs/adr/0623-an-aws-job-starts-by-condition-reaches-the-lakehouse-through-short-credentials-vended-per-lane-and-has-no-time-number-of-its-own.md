@@ -274,3 +274,11 @@ Dagster 1.13.27 의 run 재시도에는 기다림 설정이 없다(`run_retries`
   - `test_a_file_lacking_past_the_bound_fails_the_run_after_the_plan_added_its_files`: 재시도 정책이 있어도 못 받은 파일 검사의 실패는 한 번만 돈다.
   - `test_only_a_run_whose_worker_died_is_started_again`: 단계 실패의 run 은 다시 뜨지 않고, 일꾼이 죽은 run 은 다시 뜬다.
   - `test_every_lane_step_carries_the_lanes_one_retry`: 모든 레인 단계가 계약의 정책 하나를 가진다.
+
+## 2026-12-10 덧붙임: 산업단지 정본 적재는 제 Gold 빌드 뒤에, outbox 중계는 그 뒤에 (W130c)
+
+- 레인 `industrial_complex_canonical_load` 는 `gold.industrial_complex_profile` 을 select 로만 읽고 AWS 원장(RDS `catalog.industrial_complex`)에 쓴다.
+  12-09 덧붙임(W135)의 '적재 뒤의 적재'가 그 표를 쓰는 `gold_complex_catalog_versions_build` 를 생산자로 준다. 따로 만든 규칙은 없다.
+- 그래프에서 outbox 로 `emits` 간선을 가진 노드를 쓰는 적재 뒤에는 outbox 중계가 돈다(`collect_lane.emits_events`, ADR-0636 §2).
+  정본 적재는 행의 변경 사건을 행과 함께 쓰기 때문이다.
+- 시험: `test_aws_collect_lane.TheCanonicalLoadFollowsItsGoldBuild`.

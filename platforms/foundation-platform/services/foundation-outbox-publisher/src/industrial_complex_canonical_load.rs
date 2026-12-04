@@ -40,19 +40,16 @@ use catalog_domain::{
 };
 use catalog_infrastructure::PgCatalogUnitOfWork;
 use chrono::{NaiveDate, SecondsFormat, Utc};
-use foundation_outbox::object_storage::R2ObjectStorageConfig;
 use foundation_shared_kernel::ids::ComplexId;
 use lakehouse_domain::GOLD_COMPLEX_CATALOG;
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde::Serialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
-use sqlx::PgPool;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 use crate::complex_catalog_current::{self, CATALOG_VERSIONS};
-use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
+use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, TableReader};
 use foundation_shared_kernel::settings;
 
 const SUMMARY_SCHEMA_VERSION: &str =
@@ -67,22 +64,41 @@ const SUMMARY_PATH_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_CANONICAL
 pub async fn run() -> anyhow::Result<()> {
     let config = CanonicalLoadConfig::from_env()?;
 
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::from_env().context("failed to configure the Iceberg catalog")?,
-    )
-    .context("failed to build the Iceberg catalog client")?;
-    let snapshot = catalog
+    // The run's catalog (root ADR-0624 P6): on AWS the lane's Lakekeeper client, whose grant reads
+    // the Gold table; the table's files with the credential the catalog vends for it (P7), since a
+    // lane's own key pair never reaches `tables/` (W129).
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+        .await
+        .context("failed to open the lakehouse catalog")?;
+    let Some(snapshot) = catalog
         .load_current_snapshot_manifest_list(CATALOG_VERSIONS)
         .await
         .context("failed to resolve the Gold catalog snapshot")?
-        .with_context(|| format!("{CATALOG_VERSIONS} has no current Iceberg snapshot to load"))?;
+    else {
+        return wait(&format!(
+            "{CATALOG_VERSIONS} holds no snapshot yet: its build's first run comes first"
+        ));
+    };
 
-    // A read: the read-only pair (root ADR-0152), so the lineage stewardship unit that runs this
-    // after it follows a code change (root ADR-0426) needs no writer key.
-    let lakehouse = LakehouseObjectReader::from_config(
-        R2ObjectStorageConfig::lakehouse_reader_from_env()
-            .context("failed to configure lakehouse R2 reads")?,
-    );
+    // The run's one pool, sized by the ledger contract (root ADR-0630 §4): a sequential lane.
+    let pool = foundation_publisher_core::ledger_pool::connect(config.database_url.as_str())
+        .await
+        .context("failed to connect to the database for the industrial-complex canonical load")?;
+    // Never from empty (root ADR-0616 §7): the rows the host held move to this ledger first (the
+    // `industrial-complex` table move, root ADR-0635 2026-12-04 addendum). Loading an empty table would
+    // announce every complex the host already announced as new.
+    let held: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM catalog.industrial_complex)")
+        .fetch_one(&pool)
+        .await
+        .context("failed to read catalog.industrial_complex")?;
+    if !held {
+        pool.close().await;
+        return wait(
+            "catalog.industrial_complex holds no row yet: the host's rows move first              (the industrial-complex table move)",
+        );
+    }
+
+    let lakehouse = TableReader::for_table(CATALOG_VERSIONS).await?;
     let scanned = scan_snapshot_rows(
         complex_catalog_current::versions_contract()?,
         &lakehouse,
@@ -110,9 +126,6 @@ pub async fn run() -> anyhow::Result<()> {
 
     let plan = plan_catalog_rows(&current)?;
 
-    let pool = PgPool::connect(config.database_url.as_str())
-        .await
-        .context("failed to connect to the database for the industrial-complex canonical load")?;
     let use_case =
         UpsertIndustrialComplexCatalogRows::new(Arc::new(PgCatalogUnitOfWork::new(pool)));
     let report = use_case
@@ -154,6 +167,20 @@ pub async fn run() -> anyhow::Result<()> {
         skipped_row_count = summary.skipped_row_count,
         "industrial-complex canonical load succeeded"
     );
+    // `changed` only when a row of catalog.industrial_complex was inserted or updated (root ADR-0171).
+    let word = if summary.inserted_row_count + summary.updated_row_count == 0 {
+        "unchanged"
+    } else {
+        "changed"
+    };
+    foundation_publisher_core::pipes::outcome(word, Some(&serde_json::to_value(&summary)?));
+    Ok(())
+}
+
+/// Reports that the load read nothing because `what` is not there yet, and ends the run.
+fn wait(what: &str) -> anyhow::Result<()> {
+    foundation_publisher_core::pipes::not_ready(what);
+    foundation_publisher_core::pipes::outcome("waiting", None);
     Ok(())
 }
 

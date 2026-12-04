@@ -61,12 +61,6 @@
       "inputs": ["scripts/ops/publish-outbox.sh", "scripts/ops/admitted-writer-runtime.sh", "scripts/ops/database-url.sh",
                  "infra/systemd/foundation-outbox-publish.service", "crates/foundation-outbox", "migrations"]
     },
-    "start-once.industrial_complex_canonical_load": {
-      "inputs": ["scripts/ops/industrial-complex-canonical-load.sh", "scripts/ops/admitted-writer-runtime.sh", "scripts/ops/database-url.sh",
-                 "scripts/ops/job-journal.sh", "infra/systemd/foundation-industrial-complex-canonical-load.service",
-                 "services/foundation-outbox-publisher/src/industrial_complex_canonical_load.rs",
-                 "services/foundation-outbox-publisher/src/complex_catalog_current.rs"]
-    },
     "start-once.data_quality": {
       "inputs": ["scripts/ops/data-quality-check.py", "infra/systemd/foundation-data-quality.service", "contracts/data"]
     },

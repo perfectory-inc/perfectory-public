@@ -308,6 +308,22 @@ def load_cycle(platform=None, job_list=None, declaration=None):
     return None
 
 
+# The catalog outbox's node in the pipeline graph: a node with an `emits` edge to it writes catalog.outbox_event rows.
+OUTBOX_NODE = "outbox-catalog-event-fanout"
+
+
+def emits_events(job_id, job_list=None):
+    """Whether lane `job_id`'s job writes a node the pipeline graph says emits catalog outbox events (an `emits` edge
+    from it to OUTBOX_NODE): the outbox relay starts after it as after a collector (root ADR-0636 §2; W130, the
+    industrial-complex canonical load writes its row changes' events with the rows)."""
+    graph = json.loads(GRAPH.read_text(encoding="utf-8"))
+    edges = {edge["id"]: edge for edge in graph["edges"]}
+    by_id = {entry["id"]: entry for entry in all_jobs(job_list or jobs())}
+    written = {edges[e]["to"] for e in by_id.get(job_id, {}).get("pipeline_graph_edges", []) if e in edges}
+    return any(edge["from"] in written and edge["to"] == OUTBOX_NODE and edge.get("relation") == "emits"
+               for edge in graph["edges"])
+
+
 def beat(lane):
     """(cron, timezone) of the lane's beat, from the pointer into its source contract: a file of
     infra/lakehouse/contracts, or `@<path>` of a file under the platform root (the V-World and HUB sweeps' beats live
