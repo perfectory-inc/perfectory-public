@@ -19,6 +19,7 @@ import datetime
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import time
@@ -89,7 +90,10 @@ def keep_evidence(env: dict, table: str, stamp: str, evidence: dict) -> None:
 
 
 def run(command: list[str], **kwargs) -> str:
-    done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False, **kwargs)
+    # The Windows AWS CLI prints in the console's code page: a byte that is not UTF-8 is replaced, never fatal
+    # (2026-12-04: the first rebuild's drop output stopped the command while its task had not run).
+    done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+                          **kwargs)
     if done.returncode != 0:
         raise SystemExit(f"{command[0]} {command[1] if len(command) > 1 else ''} failed: {done.stderr.strip()[-400:]}")
     return done.stdout
@@ -112,12 +116,14 @@ def reconcile() -> None:
         if run_id is None:
             raise SystemExit("the dispatched aws-apply run did not appear")
         subprocess.run(["gh", "run", "watch", run_id, "--interval", "60"], capture_output=True, check=False)
-        conclusion = run(["gh", "run", "view", run_id, "--json", "conclusion", "--jq", ".conclusion"]).strip()
-        print(json.dumps({"step": "reconciler", "run": run_id, "conclusion": conclusion}), flush=True)
+        # The reconciler runs inside the Lakekeeper prod apply: that job decides, whatever the platform's apply did.
+        conclusion = run(["gh", "run", "view", run_id, "--json", "jobs", "--jq",
+                          '[.jobs[] | select(.name == "Apply lakekeeper-prod") | .conclusion] | first // "missing"']).strip()
+        print(json.dumps({"step": "reconciler", "run": run_id, "lakekeeper_prod": conclusion}), flush=True)
         if conclusion == "success":
             return
-        if conclusion != "cancelled":
-            raise SystemExit(f"aws-apply {run_id} ended {conclusion}")
+        if conclusion not in ("cancelled", "skipped", "missing"):
+            raise SystemExit(f"aws-apply {run_id}: the Lakekeeper prod apply ended {conclusion}")
     raise SystemExit("aws-apply was replaced three times")
 
 
@@ -137,6 +143,9 @@ def newest_run(runs: list[dict]) -> str:
 
 
 def reexecute(lane: str) -> None:
+    if shutil.which("session-manager-plugin") is None:
+        raise SystemExit(f"the AWS CLI's Session Manager plugin is not installed (docs/runbooks/aws-platform.md); the "
+                         f"table is made again: re-execute the newest run of {lane}_automation from Dagster's UI")
     task = run(["aws", "ecs", "list-tasks", "--cluster", CLUSTER, "--service-name", "dagster-webserver",
                 "--query", "taskArns[0]", "--output", "text"]).strip()
     runtime = run(["aws", "ecs", "describe-tasks", "--cluster", CLUSTER, "--tasks", task, "--query",
