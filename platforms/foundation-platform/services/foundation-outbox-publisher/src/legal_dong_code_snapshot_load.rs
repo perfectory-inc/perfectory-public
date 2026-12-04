@@ -27,8 +27,8 @@ use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     legal_dong_code_snapshot_stage::{
-        code_go_kr_table_prefixes, previous_code_go_kr_row_count, stage_snapshot,
-        FullTableContract, CODE_GO_KR_TABLE_PREFIX, CODE_GO_KR_TABLE_SOURCE, TABLE,
+        code_go_kr_table_prefixes, previous_code_go_kr_row_count, same_day_table_held,
+        stage_snapshot, FullTableContract, CODE_GO_KR_TABLE_PREFIX, CODE_GO_KR_TABLE_SOURCE, TABLE,
     },
     process_memory,
 };
@@ -167,7 +167,7 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
     )?);
     // The pass of one file: the previous count is read at the head the commit is made on.
     let mut pass = TablePass::open(&catalog, &stage, table_contract, false).await?;
-    let (previous, by_status) = {
+    let (previous, by_status, held) = {
         let stage = &*locked(&stage)?;
         let previous =
             previous_code_go_kr_row_count(stage, table_contract, pass.head(), snapshot_date)?;
@@ -180,13 +180,15 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
             source_record_id,
             ingested_at,
         )?;
-        (previous, by_status)
+        let held = same_day_table_held(stage, table_contract, pass.head(), snapshot_date)?;
+        (previous, by_status, held)
     };
-    // Recorded by its file: a file the table already holds appends nothing.
+    // Recorded by its file: a file the table already holds appends nothing, and a second copy of a
+    // table the day holds is recorded with no rows (`same_day_table_held`).
     pass.add(
         &stage,
         &[source_record_id.to_owned()],
-        Some("legal_dong_snapshot"),
+        (!held).then_some("legal_dong_snapshot"),
     )?;
     let appended = pass.commit(&committer, &stage, None).await?.appended;
     drop(stage);
@@ -208,6 +210,7 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
         "by_status": by_status,
         "status": "ready",
         "previous_row_count": previous,
+        "same_day_table_held": held,
         "appended": appended,
         "seconds": (started.elapsed().as_secs_f64() * 10.0).round() / 10.0,
         // The unit's limit is set from this (root ADR-0455): the most its cgroup held this run.
