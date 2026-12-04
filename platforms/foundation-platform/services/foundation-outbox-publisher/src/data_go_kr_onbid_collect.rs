@@ -204,7 +204,7 @@ pub(crate) struct Budget {
     pub(crate) media_downloads: u32,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct State {
     #[serde(default)]
     pub(crate) budget: Budget,

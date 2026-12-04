@@ -208,7 +208,8 @@ pub(crate) struct Budget {
     pub(crate) quota_answered: BTreeSet<String>,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+// No `Eq`: the learned rate (`pace`) is a float.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct State {
     #[serde(default)]
     pub(crate) budget: Budget,

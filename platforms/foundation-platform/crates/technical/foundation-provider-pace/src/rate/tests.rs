@@ -261,7 +261,7 @@ fn after_a_throttle_the_rate_holds_below_it_and_never_probes_up() {
         "a minute of answers grows no rate past the hold"
     );
     let (max_rate, when) = limiter.last_trip().unwrap_or_default();
-    assert!((max_rate * 0.7 - hold).abs() < 1e-9 && when < at);
+    assert!(max_rate.mul_add(0.7, -hold).abs() < 1e-9 && when < at);
 }
 
 #[test]
