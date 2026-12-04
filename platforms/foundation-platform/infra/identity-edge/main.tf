@@ -80,6 +80,8 @@ locals {
   zone_name = join(".", slice(local.labels, length(local.labels) - 2, length(local.labels)))
   # Cloudflare rate-limiting expressions on the Free plan take the path field only (contract identity.rate_limit).
   limited_paths = join(" or ", [for path in local.identity.rate_limit.paths : "starts_with(http.request.uri.path, \"${path}\")"])
+  # cloudflared matches an ingress rule's path as a regular expression on the request path (contract identity.public_paths).
+  public_path = "^(${join("|", [for path in local.identity.public_paths : replace(path, ".", "\\.")])})"
 }
 
 provider "cloudflare" {}
@@ -102,15 +104,17 @@ resource "cloudflare_zero_trust_tunnel_cloudflared" "identity" {
   config_src = "cloudflare"
 }
 
-# The browser login and the OIDC endpoints, over HTTP/1.1 (gRPC-web); cloudflared cannot force HTTP/2 to the origin
-# (Zitadel docs, Cloudflare tunnel), so the gRPC admin API is not routed here. Zitadel serves plain HTTP in the task
-# (TLS mode external: the edge terminates TLS) and keeps the Host header the browser sent.
+# Only the public paths reach Zitadel (contract identity.public_paths: the login, OIDC and OAuth, discovery, the login's
+# assets, external identity providers' callbacks); every other path, the management, admin and system APIs and the
+# Zitadel console among them, answers 404 here (W130 security review): staff administer Zitadel through SSM port
+# forwarding, which is also where its gRPC goes, since cloudflared cannot force HTTP/2 to the origin (Zitadel docs,
+# Cloudflare tunnel). Zitadel serves plain HTTP in the task (TLS mode external) and keeps the Host header sent.
 resource "cloudflare_zero_trust_tunnel_cloudflared_config" "identity" {
   account_id = var.account_id
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.identity.id
   config = {
     ingress = [
-      { hostname = local.hostname, service = "http://localhost:${local.issuer.origin_port}" },
+      { hostname = local.hostname, path = local.public_path, service = "http://localhost:${local.issuer.origin_port}" },
       { service = "http_status:404" },
     ]
   }

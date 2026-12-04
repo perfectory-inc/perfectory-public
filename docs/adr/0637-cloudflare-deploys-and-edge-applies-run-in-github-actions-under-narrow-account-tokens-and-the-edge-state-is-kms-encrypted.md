@@ -121,5 +121,6 @@ AWS 스택은 이미 GitHub Actions 에서 OIDC 로 적용한다(ADR-0627). 호�
   `perfectory-ci-cloudflare` 는 그 비밀 하나만 만들고 값을 넣을 수 있고 값을 읽지 않는다(aws-ci, SSO 적용).
 - 엣지 적용 토큰 `perfectory-ci-edge-apply` 에 계정 권한 "Cloudflare Tunnel: Edit" 을 더한다(사장 단계 하나; 터널 토큰 데이터 소스는
   Tunnel Write 만 받는다). 같은 권한으로 콘솔 터널도 나중에 호스트를 떠날 수 있다.
-- 터널로는 브라우저 로그인과 OIDC 만 간다. cloudflared 는 원점으로 HTTP/2 를 강제하지 못하므로(Zitadel 문서) gRPC 관리 API 와
+- 터널로는 계약 `identity.public_paths` 의 경로(로그인 V1·V2, OIDC·OAuth 와 그 키, 발견 문서, 로그인 자산, 외부 IdP 콜백)만 간다.
+  나머지 경로(관리·admin·system API, Zitadel 콘솔)는 가장자리에서 404 다(보안 검토). 그리고 cloudflared 는 원점으로 HTTP/2 를 강제하지 못하므로(Zitadel 문서) gRPC 관리 API 와
   Zitadel Terraform 공급자는 SSM 포트 포워딩으로 간다.
