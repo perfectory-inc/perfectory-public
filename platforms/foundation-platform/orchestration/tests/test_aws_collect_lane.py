@@ -596,9 +596,10 @@ class TheLaneAsDeclared(unittest.TestCase):
                              str(size["ephemeral_storage_gib"]) if "ephemeral_storage_gib" in size else None)
             role = json.loads(tags["ecs/task_overrides"])["taskRoleArn"]
             self.assertTrue(role.endswith(f":role{CONTRACT['ecs']['run_role_path']}{collect_lane.lane_role_name(CONTRACT, lane)}"))
-            # The run queue limits collectors and loads apart (dagster.yaml): a lane's kind is its job's group.
-            expected = "silver" if collect_lane.started_by_inputs(lane) else "collect"
-            self.assertEqual(tags[collect_lane.KIND_TAG], expected, job_id)
+            # A lane's kind is its job's group, a label of its runs (dagster.yaml has no tag limit, root ADR-0612): a
+            # load started by its inputs is a Silver or, since B5 of the Basin move, a Gold build or its bake.
+            expected = {"silver", "gold"} if collect_lane.started_by_inputs(lane) else {"collect"}
+            self.assertIn(tags[collect_lane.KIND_TAG], expected, job_id)
             self.assertFalse([tag for tag in tags if "runtime" in tag or "timeout" in tag], job_id)
             # W109g: a load, which no beat starts again, carries Dagster's own run retries; since 2026-12-03 a
             # collector does too, once (collect.collector_run_retries_reason: a run the platform cut).
