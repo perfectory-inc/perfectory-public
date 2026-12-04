@@ -203,3 +203,12 @@ dead-letter 는 이것으로 대신하고, JobBus 의 확인 트랜잭션만 쓰
 (`..._FILE_ENDPOINTS`), 명령은 수집 계획에서 그 엔드포인트의 작업만 목록화한다. 기록이 없는 파티션(손으로 다시 돌린 옛 것)이나
 카탈로그에서 사라진 엔드포인트는 전체를 목록화한다. 적응 폭은 짓지 않는다: 백로그 뒤 날마다 RAON 파일은 몇 개라 폭 1 로 족하다
 (코디네이터, 날마다 양이 늘면 다시 본다).
+
+**2026-12-04 덧붙임(W123o, 코디네이터 결정): 계획이 작업에 많은 파일을 주는 레인은 그만큼을 한 run 으로 돈다.** 파일 하나의 run
+(7cae805b, 555 MB, 195 s)에서 전송은 28 s 였고, run 의 Fargate 시작 46 s·단계 11 s·x86 작업 시작 57 s·목록 18 s·작업 정지와 Pipes
+읽기 26 s 가 약 86% 였다(실측). 계약 `files.task.files_per_run` 이 카탈로그의 `selection_archive_max_files_per_run`(계획이 작업에 주는
+수, 지금 13)을 가리키고, 그 레인의 files 센서는 백필을 내며(`emit_backfills`) files 자산은 `BackfillPolicy.multi_run` 으로 그 수씩
+run 을 나눈다. dagster 1.13.27 에서 백필 없는 센서는 파티션마다 run 을 만들고 정책을 읽지 않으며(`automation_tick_evaluation_context`),
+백필의 run 은 센서의 run 태그(역할·우선순위·재시도)를 그대로 갖는다(`asset_backfill._submit_runs_and_update_backfill_in_chunks`).
+그래서 매일 계획의 파일은 한 run, 밀린 묶음은 그 수씩 풀의 폭만큼 함께 돈다(계산: 13개 run 약 560 s, 폭 4 에서 시간당 약 330개,
+전에는 약 55개). 밀린 폭의 복원(W123n)은 그 레인의 files 를 노리는 끝나지 않은 백필이 있으면 기다린다. 다른 레인은 그대로다.

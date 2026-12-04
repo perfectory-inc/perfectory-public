@@ -64,6 +64,13 @@ def plan_environment(lane, tags):
     return {f"{lane['env_prefix']}_MAX_TASK_FILES": count}
 
 
+def files_per_run(lane):
+    """How many of the lane's files one run takes, the contract's `files.task.files_per_run` (the files a plan gives the
+    task, W123o); None for a lane without it, whose files run one a run."""
+    declared = lane.get("files", {}).get("task", {}).get("files_per_run")
+    return None if declared is None else int(collect_lane.declared_name(declared))
+
+
 def backlog_width(lane, tags, added):
     """How many of the task's files run at once after this plan run: the contract's `backlog_width` when the run is
     an attended one (MAX_TASK_FILES_TAG) that added task partitions to `added`, else None (one at a time)."""
