@@ -39,5 +39,5 @@ GitHub 를 못 읽은 run 은 주석 없이 실패한다: 판정이 없고, 직�
 
 ## 옛 서버 토큰
 
-데이터 호스트의 `/etc/foundation-platform/security-alerts.env`(Dependabot 읽기 전용 fine-grained 토큰)는 더 읽히지 않는다.
-토큰을 만든 사람이 GitHub 의 Settings → Developer settings → Fine-grained tokens 에서 Revoke 하고, 호스트 관리자가 그 파일을 지운다.
+데이터 호스트에 두었던 Dependabot 읽기 전용 fine-grained 토큰(옛 환경 파일 그룹 `security-alerts`)은 더 읽히지 않는다.
+토큰을 만든 사람이 GitHub 의 Settings → Developer settings → Fine-grained tokens 에서 Revoke 하고, 호스트 관리자가 그 환경 파일을 지운다.
