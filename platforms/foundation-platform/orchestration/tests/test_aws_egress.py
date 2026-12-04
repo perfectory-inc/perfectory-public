@@ -12,7 +12,6 @@ module, with one Elastic IP.
 
 from __future__ import annotations
 
-import re
 import unittest
 
 import aws_stack
