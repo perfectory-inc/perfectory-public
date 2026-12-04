@@ -139,16 +139,14 @@ class TheIssuerAndTheSteps(unittest.TestCase):
         self.assertIn("platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs", inputs)
         self.assertIn('resource "terraform_data" "canary_inputs"', (STACK / "canary-inputs.tf").read_text(encoding="utf-8"))
 
-    def test_prod_takes_a_release_image_only_when_the_canary_s_inputs_change(self) -> None:
-        """W128b: the reconciler and the acceptance task run an image the canary ran; a release that changes none of
-        the canary's inputs leaves prod's plan empty (aws-apply then skips prod's apply)."""
+    def test_the_reconciler_runs_the_current_release_image_and_only_the_canary_waits_for_its_inputs(self) -> None:
+        """W129 (2026-12-04): the reconciler resolves the current declaration against the contracts compiled into its
+        image, so it runs the current release's image; an image held back to the last canary-input change (W128b's pin)
+        refused #2021's new contract name and failed every apply. The canary alone waits for its inputs."""
         reconciler = (STACK / "reconciler.tf").read_text(encoding="utf-8")
-        block = reconciler[reconciler.index('resource "terraform_data" "release_image"'):]
-        block = block[:block.index("\n}\n")]
-        self.assertIn("input            = var.code_location_image", block)
-        self.assertIn("triggers_replace = [terraform_data.canary_inputs.output]", block)
-        self.assertIn("ignore_changes = [input]", block)
-        self.assertIn("release_image = var.code_location_image == null ? null : terraform_data.release_image[0].output", reconciler)
+        self.assertIn("release_image = var.code_location_image" + chr(10), reconciler)
+        self.assertNotIn('resource "terraform_data" "release_image"', reconciler)
+        self.assertIn('resource "terraform_data" "canary_inputs"', (STACK / "canary-inputs.tf").read_text(encoding="utf-8"))
         for name, family in (("reconciler.tf", "reconciler"), ("acceptance.tf", "acceptance")):
             text = (STACK / name).read_text(encoding="utf-8")
             definition = text[text.index(f'resource "aws_ecs_task_definition" "{family}"'):]

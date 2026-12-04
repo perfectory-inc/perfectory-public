@@ -122,3 +122,14 @@ prod 는 카나리아 뒤에; 은퇴한 스택은 버리고·빼고·파괴하�
   돈다. 대부분의 릴리스에서 prod 의 둘째 계획과 적용(스냅숏 포함)이 사라진다.
 - 시험: `test_lakekeeper_canary.py` `test_prod_takes_a_release_image_only_when_the_canary_s_inputs_change`,
   `test_aws_ci_identity.py` `test_prod_applies_only_when_the_canary_s_plan_of_prod_changes_anything`.
+
+## 2026-12-04 덧붙임: 조정기는 늘 현재 릴리스 이미지로 돈다 — 카나리아만 제 입력을 기다린다 (W129, 코디네이터 결정)
+
+W128b 는 조정기·수용 태스크의 이미지를 카나리아 입력이 바뀔 때만 새 릴리스로 옮겼다(`terraform_data.release_image`). 그런데 조정기는
+현재 릴리스의 선언을, 제 이미지에 컴파일된 표 계약과 이름 등록부로 풀어 검사한다. #2021 이 새 계약 이름
+(`gold.industrial_complex_profile`)을 선언하자 옛 이미지의 조정기가 "계약 없음"으로 거부해 그 뒤의 모든 적용이 실패했다.
+
+- 부류: 검사하는 쪽과 검사받는 쪽이 다른 릴리스인 것. 파일 목록을 카나리아 입력에 더하는 것은 다음 파일을 놓치는 손 목록이다.
+- 고침: 조정기와 수용 태스크는 현재 릴리스 이미지(`var.code_location_image`)로 돈다. 비싼 카나리아만 제 입력
+  (`terraform_data.canary_inputs`)이 바뀔 때 돈다. 그래서 릴리스마다 prod 적용이 돈다(스냅숏과 조정 실행, 약 6 분).
+- 막는 것: `test_lakekeeper_canary` 가 조정기가 현재 릴리스 이미지를 쓰고 이미지 고정 자원이 없음을 본다.
