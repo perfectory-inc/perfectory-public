@@ -325,7 +325,7 @@ pub async fn publish(
     }
     // Pin the snapshot the next change set is computed against before anyone relies on it, and
     // release the older pins only once this manifest is live (root ADR-0146 §2).
-    let snapshot_pins = SnapshotPins::for_output(&config.output)?;
+    let snapshot_pins = SnapshotPins::for_output(&config.output).await?;
     let table = gold_table(lane);
     let pinned = pins::pin(
         &snapshot_pins,

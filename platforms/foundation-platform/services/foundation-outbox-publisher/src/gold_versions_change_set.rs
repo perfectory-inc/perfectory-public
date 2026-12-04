@@ -25,9 +25,7 @@ use foundation_publisher_silver::duckdb_parquet_stage::{
     with_contract_columns, DuckDbParquetStage, LakehouseRead,
 };
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
-use lakehouse_infrastructure::{
-    IcebergRestCatalog, IcebergSnapshotSummary, LakehouseCatalogConfig,
-};
+use lakehouse_infrastructure::IcebergSnapshotSummary;
 use serde_json::json;
 
 use crate::{
@@ -195,7 +193,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         "{table}'s key is {:?}; the change set names PNUs",
         latest.key
     );
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     let history = catalog
         .load_main_snapshot_history(&table)
         .await?

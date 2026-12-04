@@ -92,7 +92,7 @@ pub async fn run() -> anyhow::Result<()> {
     )
     .context("failed to build the Iceberg catalog client")?;
     if let Some(pinned) = &config.expected_gold_snapshot {
-        let pins = crate::by_pnu_serving_pins::SnapshotPins::for_output(&config.output)?;
+        let pins = crate::by_pnu_serving_pins::SnapshotPins::for_output(&config.output).await?;
         crate::by_pnu_serving_pins::pin_bake(&pins, LANE, GOLD_BUILDING_PANEL.table_name, pinned)
             .await?;
     }

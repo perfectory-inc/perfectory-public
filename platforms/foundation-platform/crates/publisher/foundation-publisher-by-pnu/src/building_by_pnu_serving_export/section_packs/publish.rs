@@ -189,7 +189,7 @@ pub async fn publish(
         }
     };
     let published_at_utc = manifest_publish::now();
-    let snapshot_pins = SnapshotPins::for_output(&config.output)?;
+    let snapshot_pins = SnapshotPins::for_output(&config.output).await?;
     state.reflected_gold_snapshot_tag = Some(
         pins::pin(
             &snapshot_pins,
