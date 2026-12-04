@@ -233,6 +233,9 @@ fn object_drift(what: &str, live: &Value, declared: &Value) -> Vec<String> {
         .collect()
 }
 
+/// The prefix of a storage-layout drift line: the one warehouse drift the reconciler sets.
+const LAYOUT_DRIFT: &str = "storage-profile.storage-layout";
+
 /// The live warehouse (`GET /management/v1/warehouse/{id}`) against the declaration.
 fn warehouse_drift(live: &Value, declared: &Warehouse) -> Vec<String> {
     let profile = &live["storage-profile"];
@@ -246,7 +249,7 @@ fn warehouse_drift(live: &Value, declared: &Warehouse) -> Vec<String> {
         }),
     );
     drift.extend(object_drift(
-        "storage-profile.storage-layout",
+        LAYOUT_DRIFT,
         &profile["storage-layout"],
         &declared.layout,
     ));
@@ -448,7 +451,29 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 OK,
             )
             .await?;
-        drift.extend(warehouse_drift(&live, warehouse));
+        let mut found = warehouse_drift(&live, warehouse);
+        // The layout is set, not refused: it places new tables only, and the profile's other fields are
+        // unchanged (upstream storage-layout and update-storage-profile, v0.15.1). The update replaces
+        // the profile and its credential at once, so it sends the credential it made the warehouse with.
+        if !found.is_empty() && found.iter().all(|line| line.starts_with(LAYOUT_DRIFT)) {
+            let request = warehouse_request(warehouse, &required_env_value(R2_CREDENTIAL_ENV)?)?;
+            api.call(
+                Method::POST,
+                &format!("/management/v1/warehouse/{id}/storage"),
+                Some(&json!({
+                    "storage-profile": request["storage-profile"],
+                    "storage-credential": request["storage-credential"],
+                })),
+                DONE,
+            )
+            .await?;
+            println!(
+                "{}",
+                json!({"updated": "storage-layout", "name": warehouse.bucket, "layout": warehouse.layout})
+            );
+            found.clear();
+        }
+        drift.extend(found);
         id
     } else {
         let credential = required_env_value(R2_CREDENTIAL_ENV)?;

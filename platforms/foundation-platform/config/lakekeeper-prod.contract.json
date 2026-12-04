@@ -74,10 +74,10 @@
     "bucket": "foundation-platform-lakehouse-prod",
     "region": "apac",
     "key_prefix": "tables",
-    "layout": { "type": "full-hierarchy", "namespace": "{name}", "tabular": "{name}" },
+    "layout": { "type": "full-hierarchy", "namespace": "{name}", "tabular": "{name}-{uuid}" },
     "delete_profile": { "type": "soft", "expiration-seconds": 604800 },
     "namespaces": ["silver", "gold"],
-    "reason": "The one warehouse is the production lakehouse bucket, named after its bucket, with namespaces silver and gold and tables at tables/<namespace>/<table>/ under the tables-only key prefix (root ADR-0624 decision 2): no table can be placed in bronze/, media/ or any other area of the bucket. The key prefix cannot change after the warehouse is made. A dropped table is kept 7 days and can be restored (soft deletion). Made by the reconciler with a new Cloudflare account API token of this catalog only, perfectory-lakekeeper-prod, R2 Admin Read & Write, which the owner puts into the slot (docs/runbooks/lakekeeper.md); nothing is written to the bucket before then."
+    "reason": "The one warehouse is the production lakehouse bucket, named after its bucket, with namespaces silver and gold and tables at tables/<namespace>/<table>-<uuid>/ (upstream's {name}-{uuid}: a table made again under its name never meets the place of the dropped one waiting for its 7-day expiry; tables made before 2026-12-04 keep tables/<namespace>/<table>/) under the tables-only key prefix (root ADR-0624 decision 2): no table can be placed in bronze/, media/ or any other area of the bucket. The key prefix cannot change after the warehouse is made. A dropped table is kept 7 days and can be restored (soft deletion). Made by the reconciler with a new Cloudflare account API token of this catalog only, perfectory-lakekeeper-prod, R2 Admin Read & Write, which the owner puts into the slot (docs/runbooks/lakekeeper.md); nothing is written to the bucket before then."
   },
   "reconciler": {
     "drift": "fail",

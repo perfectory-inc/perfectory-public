@@ -1,0 +1,186 @@
+"""Rebuild one Lakekeeper Silver or Gold table from Bronze: the operator's one command (coordinator 2026-12-04).
+
+    AWS_PROFILE=perfectory-platform-prod-admin python rebuild-table.py <.env.local> <namespace.table>
+
+1. drop: prod's acceptance task as the operator (probe.sh operator lake-rebuild-drop), without purge: the table and
+   its files wait for the warehouse's 7-day expiry, restorable (upstream concepts, v0.15.1 soft deletion);
+2. evidence: the table's metadata file and the drop's evidence line under control/evidence/lakekeeper_rebuild/,
+   create-only, with the .env.local pair r2_move.py writes its evidence with;
+3. reconciler: aws-apply dispatched with rebuild_request=<table>@<time> (reconciler.tf runs it on a new request), and
+   waited for; the reconciler makes the declared table again, at a new place (layout {name}-{uuid});
+4. lane: the newest run of the lane the generated declaration grants the table to, re-executed through Dagster
+   (keeps its tags), over the runbook's SSM port forward (docs/runbooks/aws-platform.md).
+
+No ECS task is launched by hand: the drop is the acceptance task's step, the reconciler runs inside aws-apply, the
+lane is a Dagster run. Prints one line per step.
+"""
+
+import datetime
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import time
+import urllib.request
+
+HERE = pathlib.Path(__file__).resolve().parent
+PLATFORM = HERE.parents[1]
+DECLARATION = PLATFORM / "config" / "lakekeeper-declaration.v1.json"
+EVIDENCE = "control/evidence/lakekeeper_rebuild"
+CLUSTER = "perfectory-platform"
+LOCAL_PORT = 3000
+
+
+def writer_lane(table: str, declaration: dict) -> str:
+    """The one lane the declaration grants `write` on `table`: the lane whose run makes it again."""
+    lanes = [lane for lane, grants in declaration["lanes"].items() if table in grants.get("write", [])]
+    if len(lanes) != 1:
+        raise SystemExit(f"{table}: {len(lanes)} lanes write it ({lanes}); a rebuild re-executes exactly one")
+    return lanes[0]
+
+
+def drop_evidence(output: str) -> dict:
+    """The drop step's evidence line, refusing an output with a failed check or without the line."""
+    lines = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
+    failed = [line["check"] for line in lines if line.get("ok") is False]
+    if failed:
+        raise SystemExit(f"the drop step failed: {failed}")
+    evidence = [line for line in lines if line.get("note") == "rebuild evidence"]
+    if len(evidence) != 1 or not evidence[0].get("metadata_location"):
+        raise SystemExit("the drop step wrote no evidence line")
+    return evidence[0]
+
+
+def evidence_keys(table: str, stamp: str) -> tuple[str, str]:
+    """Where the drop's evidence line and the table's metadata file are kept."""
+    return f"{EVIDENCE}/{table}/{stamp}.json", f"{EVIDENCE}/{table}/{stamp}.metadata.json"
+
+
+def env_file(path: str) -> dict:
+    found = {}
+    for line in pathlib.Path(path).read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            found[key.strip()] = value.strip().strip('"').strip("'")
+    return found
+
+
+def keep_evidence(env: dict, table: str, stamp: str, evidence: dict) -> None:
+    import boto3
+
+    def s3(role):
+        return boto3.client("s3", endpoint_url=env["FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT"], region_name="auto",
+                            aws_access_key_id=env[f"FOUNDATION_PLATFORM_LAKEHOUSE_{role}_ACCESS_KEY_ID"],
+                            aws_secret_access_key=env[f"FOUNDATION_PLATFORM_LAKEHOUSE_{role}_SECRET_ACCESS_KEY"])
+
+    bucket = env["FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET"]
+    location = evidence["metadata_location"]
+    prefix = f"s3://{bucket}/"
+    if not location.startswith(prefix):
+        raise SystemExit(f"{location} is not in {bucket}")
+    metadata = s3("READER").get_object(Bucket=bucket, Key=location[len(prefix):])["Body"].read()
+    line_key, metadata_key = evidence_keys(table, stamp)
+    writer = s3("WRITER")
+    writer.put_object(Bucket=bucket, Key=metadata_key, Body=metadata, IfNoneMatch="*")
+    writer.put_object(Bucket=bucket, Key=line_key, Body=json.dumps(evidence, sort_keys=True).encode(), IfNoneMatch="*")
+    print(json.dumps({"step": "evidence", "keys": [line_key, metadata_key]}), flush=True)
+
+
+def run(command: list[str], **kwargs) -> str:
+    done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False, **kwargs)
+    if done.returncode != 0:
+        raise SystemExit(f"{command[0]} {command[1] if len(command) > 1 else ''} failed: {done.stderr.strip()[-400:]}")
+    return done.stdout
+
+
+def reconcile(request: str) -> None:
+    """aws-apply dispatched with the request, until a run of it succeeds: a run that waits is replaced by a newer one
+    (aws-apply's concurrency), which carries no request, so a replaced run is dispatched again."""
+    for _ in range(3):
+        started = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        run(["gh", "workflow", "run", "aws-apply.yml", "--ref", "main", "-f", f"rebuild_request={request}"])
+        run_id = None
+        for _ in range(30):
+            time.sleep(10)
+            listed = json.loads(run(["gh", "run", "list", "--workflow", "aws-apply.yml", "--event", "workflow_dispatch",
+                                     "--created", f">={started}", "--limit", "1", "--json", "databaseId"]))
+            if listed:
+                run_id = str(listed[0]["databaseId"])
+                break
+        if run_id is None:
+            raise SystemExit("the dispatched aws-apply run did not appear")
+        subprocess.run(["gh", "run", "watch", run_id, "--interval", "60"], capture_output=True, check=False)
+        conclusion = run(["gh", "run", "view", run_id, "--json", "conclusion", "--jq", ".conclusion"]).strip()
+        print(json.dumps({"step": "reconciler", "run": run_id, "conclusion": conclusion}), flush=True)
+        if conclusion == "success":
+            return
+        if conclusion != "cancelled":
+            raise SystemExit(f"aws-apply {run_id} ended {conclusion}")
+    raise SystemExit("aws-apply was replaced three times")
+
+
+def graphql(query: str, variables: dict | None = None) -> dict:
+    request = urllib.request.Request(f"http://127.0.0.1:{LOCAL_PORT}/graphql", method="POST",
+                                     data=json.dumps({"query": query, "variables": variables or {}}).encode(),
+                                     headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=60) as answer:
+        return json.loads(answer.read())["data"]
+
+
+def newest_run(runs: list[dict]) -> str:
+    """The newest run of the lane's sensor, the one whose tags a re-execution keeps."""
+    if not runs:
+        raise SystemExit("the lane has no run to re-execute; start it once from its sensor")
+    return max(runs, key=lambda item: item["creationTime"])["runId"]
+
+
+def reexecute(lane: str) -> None:
+    task = run(["aws", "ecs", "list-tasks", "--cluster", CLUSTER, "--service-name", "dagster-webserver",
+                "--query", "taskArns[0]", "--output", "text"]).strip()
+    runtime = run(["aws", "ecs", "describe-tasks", "--cluster", CLUSTER, "--tasks", task, "--query",
+                   "tasks[0].containers[?name=='webserver'].runtimeId | [0]", "--output", "text"]).strip()
+    forward = subprocess.Popen(["aws", "ssm", "start-session", "--target", f"ecs:{CLUSTER}_{task.rsplit('/', 1)[-1]}_{runtime}",
+                                "--document-name", "AWS-StartPortForwardingSession", "--parameters",
+                                json.dumps({"portNumber": ["3000"], "localPortNumber": [str(LOCAL_PORT)]})],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(40):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{LOCAL_PORT}/server_info", timeout=5)
+                break
+            except OSError:
+                time.sleep(2)
+        runs = graphql("query R($tags: [ExecutionTag!]) { runsOrError(filter: {tags: $tags}, limit: 5) "
+                       "{ ... on Runs { results { runId creationTime } } } }",
+                       {"tags": [{"key": "dagster/sensor_name", "value": f"{lane}_automation"}]})
+        parent = newest_run(runs["runsOrError"]["results"])
+        launched = graphql("mutation L($p: ReexecutionParams!) { launchRunReexecution(reexecutionParams: $p) "
+                           "{ __typename ... on LaunchRunSuccess { run { runId } } ... on PythonError { message } } }",
+                           {"p": {"parentRunId": parent, "strategy": "ALL_STEPS"}})["launchRunReexecution"]
+        if launched["__typename"] != "LaunchRunSuccess":
+            raise SystemExit(f"the re-execution was refused: {launched}")
+        print(json.dumps({"step": "lane", "lane": lane, "parent": parent, "run": launched["run"]["runId"]}), flush=True)
+    finally:
+        forward.terminate()
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2:
+        raise SystemExit(__doc__.split("\n\n")[1])
+    env_path, table = argv
+    lane = writer_lane(table, json.loads(DECLARATION.read_text(encoding="utf-8")))
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    output = run(["bash", str(HERE / "probe.sh"), "operator", "lake-rebuild-drop", table],
+                 env={**os.environ, "LAKEKEEPER_ENVIRONMENT": "prod"}, cwd=HERE)
+    evidence = drop_evidence(output)
+    print(json.dumps({"step": "drop", "table": table, "snapshot_id": evidence.get("snapshot_id")}), flush=True)
+    keep_evidence(env_file(env_path), table, stamp, evidence)
+    reconcile(f"{table}@{stamp}")
+    reexecute(lane)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
