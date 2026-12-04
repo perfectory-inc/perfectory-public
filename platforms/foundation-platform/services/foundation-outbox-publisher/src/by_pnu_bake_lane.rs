@@ -36,16 +36,16 @@ use foundation_publisher_core::{by_pnu_gateway_contract::ByPnuLane, pipes};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{lineage_stewardship_lane::read_json, public_data_control_support::required_env_value};
+use crate::{
+    gold_versions_support::PARCEL_SOURCE_CONTRACT, lineage_stewardship_lane::read_json,
+    public_data_control_support::required_env_value,
+};
 
 mod plan;
 
 use plan::{Bake, ChangeSet, LaneState, Mode, Progress, Served};
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_BY_PNU_BAKE";
-/// The parcel source contract, whose promotions the edition barrier reads.
-const PARCEL_SOURCE_CONTRACT: &str =
-    include_str!("../../../infra/lakehouse/contracts/vworld-parcel-source-objects.json");
 const ATTEMPTS: u32 = 6;
 const RETRY_SECONDS: u64 = 45;
 const MAX_CONCURRENCY: &str = "128";
