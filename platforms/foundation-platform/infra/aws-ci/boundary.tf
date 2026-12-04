@@ -68,6 +68,20 @@ data "aws_iam_policy_document" "workload_boundary" {
       values   = ["arn:aws:backup:*:${local.account}:backup-vault:*"]
     }
   }
+  # Fail closed: a copy whose request carries no destination is refused too (ForAnyValue is false on a missing key).
+  # Every role AWS Backup can be given carries this boundary: the apply passes only the managed roles, made only with
+  # it (apply.tf MakeRolesOnlyUnderTheBoundary, HandTheManagedRolesToTheirServices).
+  statement {
+    sid       = "NoBackupCopyWithoutADestination"
+    effect    = "Deny"
+    actions   = ["backup:CopyFromBackupVault"]
+    resources = ["*"]
+    condition {
+      test     = "Null"
+      variable = "backup:CopyTargets"
+      values   = ["true"]
+    }
+  }
   statement {
     sid       = "NoCiRole"
     effect    = "Deny"

@@ -550,6 +550,9 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         self.assertEqual((copy["effect"], copy["actions"]), ("Deny", ["backup:CopyFromBackupVault"]))
         self.assertEqual(copy["condition"], [{"test": "ForAnyValue:StringNotLike", "variable": "backup:CopyTargets",
                                               "values": ["arn:aws:backup:*:${local.account}:backup-vault:*"]}])
+        unnamed = boundary["NoBackupCopyWithoutADestination"]
+        self.assertEqual((unnamed["effect"], unnamed["actions"]), ("Deny", ["backup:CopyFromBackupVault"]))
+        self.assertEqual(unnamed["condition"], [{"test": "Null", "variable": "backup:CopyTargets", "values": ["true"]}])
         # Every copy a plan of the platform's stack makes goes to a vault of the same stack.
         for plan in aws_stack.stack(PLATFORM / "infra" / "aws")["resource"].get("aws_backup_plan", {}).values():
             for rule in plan["rule"] if isinstance(plan["rule"], list) else [plan["rule"]]:
