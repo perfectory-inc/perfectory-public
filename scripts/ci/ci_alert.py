@@ -35,20 +35,34 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "platforms/foundation-platform/config/aws-platform.contract.json"
 LOOKBACK = 10
+# Times one GitHub request is asked while it answers a server error (gh_api).
+ATTEMPTS = 3
 # The alert job of every such workflow; its success means #alerts heard that run's verdict.
 ALERT_JOB = "Tell the alarm topic"
 
 
+def gh_api(*args: str, attempts: int = ATTEMPTS, wait=time.sleep) -> str:
+    """`gh api <args>`'s answer. A GitHub server error (5xx) is asked again, waiting 2, 4 s: on 2026-12-04 the jobs of
+    one run answered 502 about every other time, and each such answer cost an hour's verdict (W123o). gh itself does
+    not retry (cli/cli api). Anything else, or the last 5xx, raises."""
+    for attempt in range(attempts):
+        result = subprocess.run(["gh", "api", *args], capture_output=True, text=True, encoding="utf-8", check=False)
+        if result.returncode == 0:
+            return result.stdout
+        if "(HTTP 5" not in result.stderr or attempt == attempts - 1:
+            raise RuntimeError(f"gh api {args[-1].split('?')[0]}: {result.stderr.strip()[-300:]}")
+        wait(2 ** (attempt + 1))
+    raise AssertionError("unreachable")
+
+
 def gh_json(path: str) -> object:
-    result = subprocess.run(["gh", "api", path], capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        raise RuntimeError(f"gh api {path}: {result.stderr.strip()[-300:]}")
-    return json.loads(result.stdout)
+    return json.loads(gh_api(path))
 
 
 def run_jobs(repo: str, run_id: int) -> list[dict]:
