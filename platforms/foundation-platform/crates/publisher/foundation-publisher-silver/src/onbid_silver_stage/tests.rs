@@ -405,3 +405,26 @@ fn a_re_listed_item_after_a_removal_in_one_pass_is_appended() -> anyhow::Result<
     );
     Ok(())
 }
+
+/// A lane of one source plans into its work directory itself, a lane of several into a directory per table; both
+/// are read (incident: B3's real-transaction lane read none of its six planned objects, 2026-12-04).
+#[test]
+fn a_plan_in_the_work_directory_itself_is_read_and_plans_per_table_too() -> anyhow::Result<()> {
+    let one = tempfile::tempdir()?;
+    std::fs::write(one.path().join("plan.json"), "{}")?;
+    assert_eq!(super::plan_dirs(one.path())?, [one.path().to_path_buf()]);
+    let several = tempfile::tempdir()?;
+    for table in ["silver.b", "silver.a"] {
+        std::fs::create_dir_all(several.path().join(table))?;
+        std::fs::write(several.path().join(table).join("plan.json"), "{}")?;
+    }
+    std::fs::create_dir_all(several.path().join("not-a-plan"))?;
+    assert_eq!(
+        super::plan_dirs(several.path())?,
+        [
+            several.path().join("silver.a"),
+            several.path().join("silver.b")
+        ]
+    );
+    Ok(())
+}

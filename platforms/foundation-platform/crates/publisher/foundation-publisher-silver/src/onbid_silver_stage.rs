@@ -1021,11 +1021,17 @@ pub fn write(
         .map(Some)
 }
 
-/// The plan directories under `root`: one per table, as the load script lays them out.
+/// The plan directories of `root`: `root` itself when it holds the plan, else one per table under it.
 ///
 /// # Errors
 /// Returns an error when `root` cannot be listed.
 pub fn plan_dirs(root: &Path) -> anyhow::Result<Vec<PathBuf>> {
+    // A lane of one source plans into its work directory itself, a lane of several into a directory of it per
+    // table (`silver_load_lane::run_passes`). Incident: B3's real-transaction lane, of one source, read none of
+    // the six objects its plan fetched and stopped on owing them again (2026-12-04 02:05Z).
+    if root.join("plan.json").is_file() {
+        return Ok(vec![root.to_path_buf()]);
+    }
     let mut dirs = std::fs::read_dir(root)
         .with_context(|| format!("cannot list {}", root.display()))?
         .filter_map(Result::ok)
