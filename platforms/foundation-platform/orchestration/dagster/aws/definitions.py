@@ -161,9 +161,12 @@ def files_partitions(job_id):
     return DynamicPartitionsDefinition(name=f"{job_id}_files")
 
 
-def output_key(job_id, lane):
-    """What a lane's readers depend on: its files' asset when it has files (they land there), else its own asset."""
-    return files_key(job_id) if "files" in lane else asset_key(job_id)
+def output_keys(job_id, lane, declaration):
+    """What a lane's readers depend on: its files' asset when it has files (they land there), else its own assets
+    (lane_keys: a load's tables, a collector's own key). A load lane that read the own key of a load producer depended
+    on an asset nothing makes and never started on its inputs (W129, 2026-12-04: the B5 Gold builds behind the Silver
+    loads)."""
+    return [files_key(job_id)] if "files" in lane else lane_keys(job_id, lane, declaration)
 
 
 def reported_summary(invocation):
@@ -181,13 +184,18 @@ def table_key(table):
 
 
 def lane_keys(job_id, lane, declaration):
-    """The lane's assets: a collector's own key; a load's tables (its write grants in the Lakekeeper declaration)."""
+    """The lane's assets: a collector's own key; a load's tables (its write grants in the Lakekeeper declaration); a lane
+    started by its inputs that reads the catalog and writes serving objects, no table (a by-PNU bake, the profile
+    export, W129), its own key."""
     if not collect_lane.started_by_inputs(lane):
         return [asset_key(job_id)]
-    tables = declaration["lanes"].get(job_id, {}).get("write", [])
-    if not tables:
-        raise ValueError(f"{job_id}: a load lane writes no table of the Lakekeeper catalog (lakekeeper-declaration)")
-    return [table_key(table) for table in tables]
+    grants = declaration["lanes"].get(job_id, {})
+    if grants.get("write"):
+        return [table_key(table) for table in grants["write"]]
+    if grants.get("select"):
+        return [asset_key(job_id)]
+    raise ValueError(f"{job_id}: a load lane neither writes nor reads a table of the Lakekeeper catalog "
+                     "(lakekeeper-declaration)")
 
 
 def data_version(instance, key, wrote, run_id):
@@ -306,8 +314,13 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     key = keys[0]
     group = collect_lane.kind(job_id, lane, job_list)
     lanes = platform["collect"]["lanes"]
-    deps = [output_key(other, lanes[other]) for other in collect_lane.producers(job_id, platform, job_list)] if load \
-        else []
+    # A load depends on what its producers write that it reads: a load producer's tables it selects, else the
+    # producer's own asset (a collector's, its files', a bake's).
+    granted = declaration or {"lanes": {}}
+    reads = {table_key(table) for table in granted["lanes"].get(job_id, {}).get("select", [])}
+    deps = [key for other in collect_lane.producers(job_id, platform, job_list)
+            for key in output_keys(other, lanes[other], granted)
+            if key.path[0] != "iceberg" or key in reads] if load else []
     done = LOADED if load else COLLECTED
     unfetched_hours = collect_lane.unfetched_within_hours(lane)
     unfetched_specs = [AssetCheckSpec(UNFETCHED, asset=key, blocking=True, description=(
@@ -322,7 +335,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     @multi_asset(name=job_id, pool=collect_lane.pool(job_id, lane, platform),
                  specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps,
                                   description=collect_lane.description(job_id, lane, job_list),
-                                  kinds={"iceberg"} if load else {"bronze"}, automation_condition=start_condition(lane),
+                                  kinds={"iceberg"} if each.path[0] == "iceberg" else {"serving"} if load else {"bronze"},
+                                  automation_condition=start_condition(lane),
                                   code_version=collect_lane.code_version(lane),
                                   freshness_policy=freshness_policy(lane),
                                   metadata={"handover": lane["handover"], "command": lane["command"]})
