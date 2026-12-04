@@ -250,3 +250,11 @@ run 요청을 만들고 백필 정책을 읽지 않는다: `automation_tick_eval
 1 낮게 단다(레인에 `priority` 가 없으면 -1). 같은 풀에 계획이 줄 서면 계획이 다음이고, 계획은 돌고 있는 파일 하나만 기다린다. 손으로 적은
 숫자는 없다: "파일은 계획 뒤"라는 규칙 하나다. 시험: `test_a_plan_of_the_pool_goes_before_the_next_file_of_a_backlog`(Dagster 의 dequeue
 그대로).
+
+**2026-12-04 덧붙임(W101g, 코디네이터 승인): 정적 파라미터는 적용이 재부팅으로 마저 건다.** #1872 의 적용(19:04-19:12Z)에서 인스턴스는
+db.t4g.small 이 되었다. 그러나 파라미터 그룹 `perfectory-platform` 은 `pending-reboot` 로 남았고, `max_connections` 150 은 걸리지 않았다.
+등급 변경의 재시작이 그룹을 받기 전에 일어났기 때문이다. 위 §5 의 "등급 변경이 재시작하니 그때 걸린다"는 틀렸다. `terraform_data.database_reboot`
+(dagster.tf)는 그룹의 값이 바뀌면 적용 안에서 `reboot-database.sh` 를 돌린다. 이 스크립트는 인스턴스가 available 이 되기를 기다린다. 그다음
+RDS 가 그룹을 받는 동안(`applying`)을 기다리고, `pending-reboot` 일 때만 재부팅한 뒤 다시 available 을 기다린다. 이 자원이 처음 생기는 적용이
+남은 150 을 건다. 재시작이 끊은 수집기 run 은 한 번 다시 돈다(collect.collector_run_retries). 적용 역할은 이미 `rds:*` 를 가진다.
+시험: `test_aws_database_reboot.py`(스택의 연결, 가짜 `aws` 로 재부팅 여부와 `applying` 기다림).

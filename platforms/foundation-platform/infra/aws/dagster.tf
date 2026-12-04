@@ -153,6 +153,20 @@ resource "aws_db_instance" "platform" {
   }
 }
 
+# A static parameter (max_connections) takes effect at the instance's next restart (root ADR-0630 §5, 2026-12-04
+# note): a change of the group's values reboots the instance in the apply, once RDS says the group waits for it.
+resource "terraform_data" "database_reboot" {
+  triggers_replace = aws_db_parameter_group.platform.parameter
+  provisioner "local-exec" {
+    interpreter = ["bash"]
+    command     = "${path.module}/reboot-database.sh"
+    environment = {
+      REGION      = local.contract.region
+      DB_INSTANCE = aws_db_instance.platform.identifier
+    }
+  }
+}
+
 # Enhanced Monitoring's role: RDS assumes it to write the instance's operating-system metrics to CloudWatch Logs
 # (RDSOSMetrics), with AWS's managed policy for that and nothing else (RDS user guide, Setting up Enhanced Monitoring).
 data "aws_iam_policy_document" "rds_monitoring_assume" {
