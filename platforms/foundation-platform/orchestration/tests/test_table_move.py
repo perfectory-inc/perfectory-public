@@ -11,6 +11,7 @@ ledger, where foundation_api is the role the runs and the import write as.
 
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import unittest
@@ -19,21 +20,16 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 READ_ONLY = PLATFORM / "infra/compose/moved-tables-read-only-here.sql"
 GRANTS = PLATFORM / "infra/compose/grant-foundation-runtime.sql"
 COMPOSE = PLATFORM / "docker-compose.yml"
-MOVE = PLATFORM / "services/foundation-outbox-publisher/src/table_move.rs"
+MOVES = PLATFORM / "config/table-moves.contract.json"
+MODULE = PLATFORM / "services/foundation-outbox-publisher/src/table_move.rs"
+IMPORT = PLATFORM / "infra/aws/ledger-import.tf"
 AWS = PLATFORM / "infra/aws"
 
 
 def moved_tables():
-    """{group name: [tables]} of table_move.rs MOVES."""
-    text = MOVE.read_text(encoding="utf-8")
-    block = re.search(r"pub\(crate\) static MOVES: \[TableMove; \d+\] = \[(.*?)\n\];", text, re.S)
-    assert block, "table_move.rs declares no MOVES"
-    groups = {}
-    for name, body in re.findall(r'TableMove \{\s*name: "([\w-]+)",(.*?)\n    \},', block.group(1), re.S):
-        tables = re.search(r"tables: &\[(.*?)\],", body, re.S)
-        assert tables, f"the move {name} names no tables"
-        groups[name] = re.findall(r'\("(\w+)", "\w+"\)', tables.group(1))
-    return groups
+    """{group name: [tables]} of config/table-moves.contract.json, which table_move.rs compiles in."""
+    contract = json.loads(MOVES.read_text(encoding="utf-8"))
+    return {move["name"]: [table for table, _ in move["tables"]] for move in contract["moves"]}
 
 
 def migration_tables(pattern):
@@ -68,6 +64,12 @@ class TableMoveTest(unittest.TestCase):
                       service)
         files = re.findall(r'"--file=/workspace/([\w.-]+)"', service)
         self.assertEqual(files, ["grant-foundation-runtime.sql", "moved-tables-read-only-here.sql"])
+
+    def test_the_module_compiles_the_contract_in_and_the_import_follows_it(self):
+        # The gap of 2026-12-04: the import ran only when the ledger sources or the importer changed, so a group
+        # exported after the apply that added it would never have been imported.
+        self.assertIn('include_str!("../../../config/table-moves.contract.json")', MODULE.read_text(encoding="utf-8"))
+        self.assertIn('filesha256("${path.module}/../../config/table-moves.contract.json")', IMPORT.read_text(encoding="utf-8"))
 
     def test_the_aws_ledger_keeps_the_writes(self):
         for path in AWS.rglob("*"):

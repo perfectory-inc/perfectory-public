@@ -314,9 +314,9 @@ pub async fn export() -> anyhow::Result<()> {
             written.push(key);
         }
     }
-    for moved in crate::table_move::MOVES
+    for moved in crate::table_move::moves()?
         .iter()
-        .filter(|moved| !exported.contains(moved.name))
+        .filter(|moved| !exported.contains(&moved.name))
     {
         written.extend(crate::table_move::export(&pool, &storage, now, moved).await?);
     }
@@ -489,7 +489,11 @@ pub async fn import() -> anyhow::Result<()> {
     );
     let bytes = storage.get_object_bytes(&key).await?;
     let pool = ledger_from_env().await?;
-    if let Some(moved) = exported_source(&key).and_then(crate::table_move::named) {
+    let moved = match exported_source(&key) {
+        Some(name) => crate::table_move::named(name)?,
+        None => None,
+    };
+    if let Some(moved) = moved {
         let imported = crate::table_move::import(&pool, &key, &bytes, moved).await;
         pool.close().await;
         return imported;

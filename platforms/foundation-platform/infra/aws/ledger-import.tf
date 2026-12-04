@@ -88,14 +88,15 @@ resource "aws_ecs_task_definition" "ledger_import" {
 }
 
 # After the migrations (the ledger's tables are there) and before the services move (definitions.py's lanes plan from
-# this ledger). It runs when there is something to import: the sources that move (ledger_sources) or the importer
-# changed, not on a new image (W126h: the task definition's revision ran it 13 min on every apply). A declared source
-# with no export yet fails it (collect_lane.import_ledger: the host may export after this apply), so it stays tainted
-# and the next apply imports it.
+# this ledger). It runs when there is something to import: the sources that move (ledger_sources), the table groups
+# that move (config/table-moves.contract.json, W130) or the importer changed, not on a new image (W126h: the task
+# definition's revision ran it 13 min on every apply). A declared source or group with no export yet fails it
+# (collect_lane.import_ledger: the host may export after this apply), so it stays tainted and the next apply imports it.
 resource "terraform_data" "ledger_import" {
   triggers_replace = {
     sources  = jsonencode(jsondecode(file("${path.module}/../../config/lakekeeper-declaration.v1.json")).ledger_sources)
     importer = filesha256("${path.module}/../../services/foundation-outbox-publisher/src/bronze_ledger_move.rs")
+    moves    = filesha256("${path.module}/../../config/table-moves.contract.json")
   }
   provisioner "local-exec" {
     interpreter = ["bash"]
