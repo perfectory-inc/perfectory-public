@@ -1390,9 +1390,6 @@ for job in json.load(open(sys.argv[1]))["jobs"]:
     install_host_retention
     redact_logged_credentials
     retire_hand_started_martin
-    # The service checks' file, served read-only by foundation-api (compose.orchestration-bridge.yml),
-    # and their kept CI runs (root ADR-0209). Its unit names the path in ReadWritePaths.
-    install -d -o foundation-platform -g foundation-platform -m 0755 /var/lib/foundation-platform/service-checks
     # The daily readiness report's table (root ADR-0442). Its unit names the path in ReadWritePaths.
     install -d -o foundation-platform -g foundation-platform -m 0755 /var/lib/foundation-platform/readiness
     systemctl daemon-reload
@@ -1427,8 +1424,6 @@ for job in json.load(open(sys.argv[1]))["jobs"]:
     systemctl enable --now foundation-host-retention.timer
     # What serves and probes the derived by-PNU data runs where derived compute does (host-scope.sh).
     derived_host_timers
-    # The operations map's service checks (root ADR-0209): a host check too.
-    systemctl enable --now foundation-service-checks.timer
     # The daily readiness report (root ADR-0442): a host check too.
     systemctl enable --now foundation-readiness-report.timer
     # Every unit measured against its limits every half hour (root ADR-0574): a host check too.

@@ -7,7 +7,6 @@ export const FLOW_TABS = [
   { id: "quality", label: "품질 검사" },
   { id: "freshness", label: "수집·적재 기록" },
   { id: "catalog", label: "데이터 찾기" },
-  { id: "service", label: "서비스 점검" },
   { id: "editions", label: "지적 판" },
   { id: "cutovers", label: "cut-over 승인" },
 ] as const;

@@ -15,15 +15,15 @@ use axum::{
 };
 use foundation_contracts::data_catalog::{
     AuditDigestView, AuditEventPage, AuditEventView, AuditImportSource, AuditImportStatusPage,
-    ByPnuCutoverApproval, ByPnuCutoverEvent, ByPnuCutovers, CiTimeTrend, CiWeek, DataCatalogEntity,
+    ByPnuCutoverApproval, ByPnuCutoverEvent, ByPnuCutovers, DataCatalogEntity,
     DataCatalogEntityKind, DataCatalogField, DataCatalogNeighbourhood, DataCatalogSearchPage,
     DataContractQuality, DataQualityCheck, DataQualityDetail, DataQualityResult, DataQualityStatus,
-    DatasetSnapshot, DatasetSnapshotLink, DatasetSnapshots, EdgeCheck, EdgeHostCheck, FailureCause,
-    OperationsLinks, OperatorActionRecorded, OperatorActionRequest, ParcelEditionPromotion,
+    DatasetSnapshot, DatasetSnapshotLink, DatasetSnapshots, FailureCause, OperationsLinks,
+    OperatorActionRecorded, OperatorActionRequest, ParcelEditionPromotion,
     ParcelEditionPromotionReadiness, ParcelEditionPromotionRequest, ParcelEditionReadiness,
     ParcelEditionStage, ParcelEditionStages, ParcelEditions, ScheduledJobDataset,
     ScheduledJobProblem, ScheduledJobRun, ScheduledJobRunOutcome, ScheduledJobStart,
-    ScheduledJobStatus, ScheduledJobsStatus, ServiceChecks,
+    ScheduledJobStatus, ScheduledJobsStatus,
 };
 use foundation_contracts::error::{ApiErrorResponse, InternalApiErrorResponse};
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
@@ -41,7 +41,6 @@ mod health;
 mod operations;
 mod operator_actions;
 mod parcel_editions;
-mod service_checks;
 mod snapshots;
 
 pub(super) use alerts::problem_metrics as scheduled_job_problem_metrics;
@@ -60,7 +59,6 @@ pub(super) use alerts::problem_metrics as scheduled_job_problem_metrics;
         operations::quality_checks,
         operator_actions::record_operator_action,
         snapshots::dataset_snapshots,
-        service_checks::service_checks,
         parcel_editions::parcel_editions,
         by_pnu_cutovers::by_pnu_cutovers,
         audit::audit_events,
@@ -97,11 +95,6 @@ pub(super) use alerts::problem_metrics as scheduled_job_problem_metrics;
         DataQualityCheck,
         DataQualityResult,
         DataQualityDetail,
-        ServiceChecks,
-        EdgeCheck,
-        EdgeHostCheck,
-        CiTimeTrend,
-        CiWeek,
         ParcelEditions,
         ByPnuCutovers,
         ByPnuCutoverApproval,
@@ -167,10 +160,6 @@ pub(super) fn routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .route(
             "/data-catalog/v1/dataset-snapshots",
             super::protected_route(get(snapshots::dataset_snapshots), state, read, None),
-        )
-        .route(
-            "/data-catalog/v1/service-checks",
-            super::protected_route(get(service_checks::service_checks), state, read, None),
         )
         .route(
             "/data-catalog/v1/parcel-editions",

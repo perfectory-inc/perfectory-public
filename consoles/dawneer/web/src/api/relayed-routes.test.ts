@@ -30,7 +30,6 @@ const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
 	scheduledJobs: (c) => c.scheduledJobs(),
 	recordOperatorAction: (c) => c.recordOperatorAction(JOB, {} as never),
 	datasetSnapshots: (c) => c.datasetSnapshots("synthetic"),
-	serviceChecks: (c) => c.serviceChecks(),
 	parcelEditions: (c) => c.parcelEditions(),
 	byPnuCutovers: (c) => c.byPnuCutovers(),
 	qualityChecks: (c) => c.qualityChecks(),
