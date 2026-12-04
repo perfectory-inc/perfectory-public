@@ -251,11 +251,11 @@ fn after_a_throttle_the_rate_holds_below_it_and_never_probes_up() {
     assert!(max_rate.mul_add(0.7, -hold).abs() < 1e-9 && at > 0.0);
 }
 
-fn limit(per_second: u64) -> Option<QuotaFields> {
-    Some(QuotaFields {
+const fn limit(per_second: u64) -> QuotaFields {
+    QuotaFields {
         limit: Some(per_second),
         remaining: None,
-    })
+    }
 }
 
 #[test]
@@ -277,7 +277,7 @@ fn a_stated_limit_caps_the_rate_below_it_from_the_next_request() {
     }
     let per_second = f64::from(sent) / 60.0;
     assert!(
-        per_second <= 35.0 * 0.7 + 0.5,
+        per_second <= 35.0_f64.mul_add(0.7, 0.5),
         "{per_second} a second past the ceiling"
     );
     assert!(
@@ -294,7 +294,7 @@ fn a_run_starts_at_the_ceiling_of_each_api_s_carried_limit_and_learns_the_stated
         rate.evidence().limited_to_per_second.is_none(),
         "unlimited until told"
     );
-    rate.observe(limit(35));
+    rate.observe(Some(limit(35)));
     let ceiling = rate.evidence().limited_to_per_second.unwrap_or_default();
     assert!((ceiling - 24.5).abs() < 1e-9, "{ceiling}");
     assert_eq!(rate.learned(), Some(LearnedRate { per_second: 35.0 }));
@@ -323,7 +323,7 @@ fn the_slowest_api_of_a_key_holds_only_itself() {
     rates
         .rate("item_bid_result")
         .throttled(SlowDown::TooManyRequests, None);
-    rates.rate("item_list").observe(limit(35));
+    rates.rate("item_list").observe(Some(limit(35)));
     let limited = |rates: &mut ApiRates, api: &str| {
         rates
             .rate(api)
