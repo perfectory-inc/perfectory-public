@@ -395,6 +395,11 @@ def run_tags(platform, job_id, lane, job_list=None):
         # A load is started only by its inputs: Dagster's own run retries start a failed one again (contract
         # collect.load_run_retries_reason), its not-ready first start included (definitions.py).
         tags[MAX_RETRIES_TAG] = str(platform["collect"]["load_run_retries"])
+        # A load commits once at its end and cannot resume mid-way, so it runs on demand (contract
+        # ecs.long_run_capacity_reason): a Spot reclaim spends a retry and repeats the whole load (2026-12-04: two
+        # land loads cut about 50 minutes in). A collector saves its state and resumes, so it stays on Spot.
+        tags[RUN_TASK_KWARGS_TAG] = json.dumps(
+            {"capacityProviderStrategy": platform["ecs"]["long_run_capacity_provider_strategy"]})
     else:
         # A collector's run cut by the platform starts again once, not at its next beat (contract
         # collect.collector_run_retries_reason); a stopped one is not retried (definitions.py).
