@@ -217,3 +217,16 @@ W128 L2 는 Lakekeeper 의 Cognito principal 28개를 Secrets Manager 에서 SSM
   신뢰 2,048(IAM 은 공백을 세지 않는다), KMS 키 정책 32 KB, Secrets Manager 자원 정책 20 KB(보낸 그대로). 계획이 적용 전에는 모르는 문서는
   재지 못한다. 시험: `test_aws_stack_script.py` `APlanHoldsEveryPolicyUnderItsLimit`, `test_aws_ci_identity.py` 의 역할별 문장 모음(`role_statements`:
   붙은 관리형 정책들, 인라인 없음).
+
+## 덧붙임 (2026-12-04, W128 L3)
+
+W128 L3(비용 정리)는 태스크를 사설 서브넷에 두고 밖으로 나가는 길을 NAT 인스턴스(fck-nat 공식 모듈 `RaJiska/fck-nat/aws` v1.6.1: 한 대짜리 Auto Scaling
+그룹, t4g.micro, EIP)로 한다. 그것을 CI 가 적용하도록 두 역할을 이렇게 넓힌다. 결정은 그대로다.
+
+- 계획 역할: `autoscaling:Describe*`(EC2·IAM 의 읽기는 이미 있다).
+- 적용 역할(`services`): 리전 조건 아래 `autoscaling:*`, 시작 템플릿 만들기·고치기·지우기, 고정 네트워크 인터페이스 만들기·지우기·속성 바꾸기,
+  `ec2:RunInstances`·`TerminateInstances`(Auto Scaling 은 제 서비스 역할로 인스턴스를 띄우지만, 그룹을 만드는 이가 시작 템플릿으로 띄울 수 있는지 본다).
+- 적용 역할(`identity`): 관리 이름 아래 인스턴스 프로필(`local.managed_instance_profiles`), 관리 역할을 `ec2.amazonaws.com` 에 넘기기(NAT 인스턴스의
+  역할, 경계가 달린다), Auto Scaling 의 서비스 연결 역할 만들기(이 계정에 아직 없다, 2026-12-04 확인).
+- 시험: IAM 쓰기의 자원은 관리 이름의 집합뿐이라는 가드에 인스턴스 프로필을 더하고, 역할이 믿는 서비스(`TRUSTED_SERVICES`)에 `ec2.amazonaws.com` 을 더한다.
+  읽기 전용 계획 실측(2026-12-04): `services` 2,753·`identity` 2,992·`read` 2,374자(한도 6,144).

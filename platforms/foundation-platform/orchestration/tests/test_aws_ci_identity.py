@@ -47,6 +47,7 @@ ENVIRONMENTS = json.loads((ROOT / "tools" / "github" / "environments.json").read
 # The IAM service of each provider type family, longest prefix first. A type no prefix covers fails the test
 # below: map it here and grant its service to the roles in infra/aws-ci.
 SERVICES = {
+    "aws_autoscaling_": "autoscaling",
     "aws_budgets_": "budgets",
     "aws_chatbot_": "chatbot",
     "aws_cloudwatch_event_": "events",
@@ -59,9 +60,11 @@ SERVICES = {
     "aws_eip": "ec2",
     "aws_iam_policy_document": None,
     "aws_iam_": "iam",
+    "aws_instance": "ec2",
     "aws_internet_gateway": "ec2",
     "aws_kms_": "kms",
     "aws_lambda_": "lambda",
+    "aws_launch_template": "ec2",
     "aws_nat_gateway": "ec2",
     "aws_route_table": "ec2",
     "aws_s3_": "s3",
@@ -74,7 +77,7 @@ SERVICES = {
     "aws_vpc": "ec2",
 }
 # The services a role of the stacks may be assumed by (each role's assume_role_policy).
-TRUSTED_SERVICES = {"chatbot.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com",
+TRUSTED_SERVICES = {"chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com",
                     "monitoring.rds.amazonaws.com"}
 # Calls that return a workload's data or run inside it: no plan action may match one.
 DATA_CALLS = [
@@ -407,7 +410,12 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         for sid, statement in apply.items():
             iam = [action for action in statement.get("actions", []) if action.startswith("iam:") and not READ_VERB.match(action)]
             if statement.get("effect", "Allow") == "Allow" and iam:
-                self.assertIn(statement["resources"], ("${local.managed_roles}", "${local.managed_policies}", "${local.rds_monitoring_roles}", ["*"]), sid)
+                self.assertIn(statement["resources"], ("${local.managed_roles}", "${local.managed_policies}", "${local.rds_monitoring_roles}",
+                                                       "${local.managed_instance_profiles}", ["*"]), sid)
+        # An instance's profile (the NAT instance's, W128 L3) is held to the managed names like the roles.
+        profiles = body("local.managed_instance_profiles", CI_STACK)
+        self.assertIn("local.ci.managed_names", profiles)
+        self.assertIn(":instance-profile/${name}-*", profiles)
         # The one PassRole with no service condition names only the roles RDS is handed for Enhanced Monitoring.
         self.assertEqual((apply["HandRdsItsMonitoringRoles"]["actions"], apply["HandRdsItsMonitoringRoles"]["resources"]),
                          (["iam:PassRole"], "${local.rds_monitoring_roles}"))

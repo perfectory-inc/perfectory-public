@@ -112,6 +112,31 @@ data "aws_iam_policy_document" "apply_services" {
     }
   }
 
+  # The NAT instance the private subnets go out through (infra/aws nat.tf: the fck-nat module, W128 L3): its Auto
+  # Scaling group of one, its launch template (the group launches the instance with Auto Scaling's own role, and
+  # checks that the caller could) and its fixed network interface, in the account's Region.
+  statement {
+    sid = "RunTheNatInstance"
+    actions = [
+      "autoscaling:*",
+      "ec2:CreateLaunchTemplate",
+      "ec2:CreateLaunchTemplateVersion",
+      "ec2:CreateNetworkInterface",
+      "ec2:DeleteLaunchTemplate",
+      "ec2:DeleteLaunchTemplateVersions",
+      "ec2:DeleteNetworkInterface",
+      "ec2:ModifyLaunchTemplate",
+      "ec2:ModifyNetworkInterfaceAttribute",
+      "ec2:RunInstances",
+      "ec2:TerminateInstances",
+    ]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = local.regional
+    }
+  }
   # A private DNS namespace is a Route 53 private hosted zone that Cloud Map makes with the caller's rights.
   statement {
     sid = "ManageThePrivateNamespaces"
@@ -242,8 +267,14 @@ data "aws_iam_policy_document" "apply_identity" {
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
-      values   = ["chatbot.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com"]
+      values   = ["chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com"]
     }
+  }
+  # An instance takes its role through an instance profile of the same managed names (the NAT instance's).
+  statement {
+    sid       = "KeepTheManagedInstanceProfiles"
+    actions   = ["iam:AddRoleToInstanceProfile", "iam:CreateInstanceProfile", "iam:DeleteInstanceProfile", "iam:RemoveRoleFromInstanceProfile", "iam:TagInstanceProfile", "iam:UntagInstanceProfile"]
+    resources = local.managed_instance_profiles
   }
 
   # RDS Enhanced Monitoring's roles, by name: an RDS instance is given its monitoring role (monitoring_role_arn), and
@@ -262,7 +293,7 @@ data "aws_iam_policy_document" "apply_identity" {
     condition {
       test     = "StringEquals"
       variable = "iam:AWSServiceName"
-      values   = ["ecs.amazonaws.com", "rds.amazonaws.com", "management.chatbot.amazonaws.com"]
+      values   = ["autoscaling.amazonaws.com", "ecs.amazonaws.com", "rds.amazonaws.com", "management.chatbot.amazonaws.com"]
     }
   }
 }
