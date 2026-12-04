@@ -86,8 +86,8 @@ def split(lane, keys):
 
 
 def task_params(platform, lane, job_id, run_id, network, releases, endpoints=None):
-    """run_task's parameters: the run's cluster and network (`network`, dagster-aws's
-    get_task_kwargs_from_current_task) and the lane's files' task definition, whose role is the lane's. `endpoints`:
+    """run_task's parameters: the run's cluster, network and capacity (`network`,
+    collect_lane.child_task_kwargs) and the lane's files' task definition, whose role is the lane's. `endpoints`:
     the listing endpoints of the releases, as their plan named them (listing_environment)."""
     task = lane["files"]["task"]
     command = [task["python"], str(PROGRAM), job_id, run_id, ",".join(releases)]
@@ -137,15 +137,11 @@ def collect(context, job_id, lane, platform, releases, endpoints=None):
     """The releases of a files run of lane `job_id` that its files' task takes: its tasks, and one answer from them
     (`merged`)."""
     import boto3
-    from dagster_aws.ecs.tasks import (get_current_ecs_task, get_current_ecs_task_metadata,
-                                       get_task_kwargs_from_current_task)
     from dagster_aws.pipes import PipesCloudWatchMessageReader, PipesECSClient
 
     region = platform["region"]
     ecs = boto3.client("ecs", region_name=region)
-    current = get_current_ecs_task_metadata()
-    task = get_current_ecs_task(ecs, current.task_arn, current.cluster)
-    network = get_task_kwargs_from_current_task(boto3.resource("ec2", region_name=region), current.cluster, task)
+    network = collect_lane.child_task_kwargs(platform, ecs, boto3.resource("ec2", region_name=region))
     client = PipesECSClient(client=ecs, message_reader=PipesCloudWatchMessageReader(
         client=boto3.client("logs", region_name=region)))
     answers = []

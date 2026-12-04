@@ -730,3 +730,20 @@ run 도 울려, RAON 묶음의 계획 run 하나가 `unfetched` 검사로 실패
 - 계획의 `unfetched` 검사가 실패하면 그 run 은 다시 돌지 않는다(`dagster/retry_on_asset_or_op_failure` false, 규칙에 멈춘 run 과 같은 길).
   Bronze 에 없는 파일은 몇 분 뒤 재시도에도 같다. 실패 하나에 경보 하나다.
 
+
+## 2026-12-04 덧붙임 (W128 L1): run 은 Fargate Spot 에서
+
+- 측정(Cost Explorer, 2026-11-29~12-02): run 태스크가 하루 32.5 vCPU·시간과 95.5 GB·시간을 썼다. 온디맨드 ARM 단가(0.03725·0.00409 USD)로
+  월 48.7 USD 이고, 계정 전체(월 약 233 USD, 부가세 전)에서 두 번째로 큰 몫이다.
+- 결정(사장 2026-12-04, 지렛대 L1): run 태스크와 run 이 띄우는 태스크(`task_lane.py` 의 파일 태스크, `maintenance.py` 의 Spark 태스크)는 전부
+  계약 `ecs.run_capacity_provider_strategy`(FARGATE_SPOT)에서 돈다. Graviton Spot 은 Fargate 에서 2024-09 부터 된다. 상시 서비스는 온디맨드
+  (`launch_type = "FARGATE"`)로 남는다. 클러스터는 FARGATE 와 전략에 적힌 공급자만 내놓고, 기본 전략은 두지 않는다.
+- 왜 코드가 필요한가: dagster-aws 0.29.27 의 `get_task_kwargs_from_current_task` 는 자기가 도는 태스크의 launch type 을 복사한다
+  (`ecs/tasks.py`). 그래서 run 은 daemon 의 FARGATE 를, run 이 띄운 태스크는 run 의 FARGATE 를 물려받는다. run 은 `dagster.yaml` 의
+  `run_task_kwargs.capacityProviderStrategy` 로(전략이 있으면 launcher 가 launchType 을 지운다, `ecs/launcher.py`), run 이 띄우는 태스크는
+  `collect_lane.child_task_kwargs` 한 곳으로 놓는다. 시험 `test_aws_run_capacity.py` 는 이 두 곳이 계약과 같은지, 그리고 그 함수 말고는
+  아무도 run 의 태스크를 복사하지 않는지 지킨다.
+- 회수: Spot 이 회수한 run 은 `run_monitoring` 이 찾아 한 번 다시 돌린다(`run_retries`). run 이 띄운 태스크가 회수되면 그 단계가 실패한 것과
+  같아, 수집과 적재 run 의 재시도(`collect.collector_run_retries`·`load_run_retries`)가 다시 돌린다. 긴 run(xlarge 적재)은 회수되면 처음부터
+  다시 돈다.
+- 예상 절감: 월 약 31 USD(Spot 할인은 최대 70% 이고 값이 변한다). 적용 뒤 Cost Explorer 의 `SpotUsage` 줄로 잰다.

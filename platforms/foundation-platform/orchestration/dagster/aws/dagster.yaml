@@ -78,6 +78,13 @@ run_launcher:
     # get_tagged_secrets: secretsmanager:ListSecrets).
     secrets_tag: ~
     include_sidecars: false
+    # Every run on the contract's run capacity (aws-platform.contract.json ecs.run_capacity_provider_strategy,
+    # W128: Fargate Spot): dagster-aws 0.29.27 drops the launch type it copies from the daemon's task when this is
+    # set (ecs/launcher.py launch_run). orchestration/tests/test_aws_run_capacity.py holds the two equal.
+    run_task_kwargs:
+      capacityProviderStrategy:
+        - capacityProvider: FARGATE_SPOT
+          weight: 1
     # The run task definitions' family prefix; Dagster's role may start no other family (infra/aws/dagster.tf).
     # dagster-aws 0.29.27 refuses a prefix over 16 characters when it builds the launcher.
     task_definition_prefix:

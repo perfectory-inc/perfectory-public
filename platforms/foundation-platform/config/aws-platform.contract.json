@@ -171,6 +171,8 @@
   "ecs": {
     "cluster": "perfectory-platform",
     "run_role_path": "/perfectory-platform/run/",
+    "run_capacity_provider_strategy": [{ "capacityProvider": "FARGATE_SPOT", "weight": 1 }],
+    "run_capacity_reason": "W128 (owner 2026-12-04, lever L1): every run task, and every task a run starts (task_lane.py, maintenance.py, through collect_lane.child_task_kwargs), runs on Fargate Spot, ARM64 included (Graviton Spot on Fargate since 2024-09, https://aws.amazon.com/about-aws/whats-new/2024/09/amazon-ecs-graviton-based-spot-compute-fargate). Runs were 48.7 USD a month on demand (Cost Explorer 2026-11-29 to 12-02: 32.5 vCPU-hours and 95.5 GB-hours a day at 0.03725 and 0.00409 USD); Spot is up to 70 % less (https://aws.amazon.com/fargate/pricing/). A run is interruptible: an interrupted run task is found by run_monitoring and retried once (dagster.yaml run_retries), and a task a run started ends its step as any failed step does (a collector's and a load's run retries, collect.collector_run_retries and load_run_retries). The always-on services stay on demand (their launch_type). The cluster offers FARGATE and every provider named here (infra/aws dagster.tf aws_ecs_cluster_capacity_providers); dagster.yaml's run_launcher.config.run_task_kwargs carries the same strategy (orchestration/tests/test_aws_run_capacity.py).",
     "reason": "One cluster for the Dagster service and every run task it launches (root ADR-0616 §1-§2). Container Insights stays off: the alarm reads the service metrics ECS publishes for free. Every role a run task may carry (the default run role with no policy, the run execution role, each lane's role) is under run_role_path, and Dagster may pass a role under that path and no other."
   },
   "dagster": {

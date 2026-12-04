@@ -47,6 +47,14 @@ resource "aws_ecs_cluster" "platform" {
   }
 }
 
+# The capacity a run task may ask for (contract ecs.run_capacity_provider_strategy, W128): FARGATE for the services,
+# which name their launch_type, and every provider the runs' strategy names. No default strategy: every caller names
+# its launch type or its strategy.
+resource "aws_ecs_cluster_capacity_providers" "platform" {
+  cluster_name       = aws_ecs_cluster.platform.name
+  capacity_providers = distinct(concat(["FARGATE"], [for each in local.contract.ecs.run_capacity_provider_strategy : each.capacityProvider]))
+}
+
 resource "aws_cloudwatch_log_group" "dagster" {
   name              = local.dagster.log_group
   retention_in_days = local.dagster.log_retention_days
@@ -509,8 +517,9 @@ resource "aws_ecs_service" "dagster" {
     database_password = aws_secretsmanager_secret_version.dagster_database.secret_string_wo_version
   }
   # The rollout migrates first: the service moves to a new task definition only after the bootstrap, the
-  # migrate task (foundation-database.tf) and the ledger import (ledger-import.tf) exited 0.
-  depends_on = [terraform_data.database_migrate, terraform_data.ledger_import]
+  # migrate task (foundation-database.tf) and the ledger import (ledger-import.tf) exited 0. Its runs ask for the
+  # contract's run capacity (dagster.yaml run_task_kwargs), so the cluster offers it first.
+  depends_on = [terraform_data.database_migrate, terraform_data.ledger_import, aws_ecs_cluster_capacity_providers.platform]
 }
 
 resource "aws_sns_topic" "alarms" {

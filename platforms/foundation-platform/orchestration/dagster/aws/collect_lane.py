@@ -306,6 +306,25 @@ def lane_role_arn(platform, lane):
     return f"arn:aws:iam::{platform['account']['id']}:role{platform['ecs']['run_role_path']}{project}-{lane['role']}"
 
 
+def on_run_capacity(platform, kwargs):
+    """RunTask's `kwargs` on the runs' capacity (contract ecs.run_capacity_provider_strategy, W128) in place of the
+    launch type they name: RunTask takes one or the other, never both."""
+    placed = {name: value for name, value in kwargs.items() if name not in ("launchType", "capacityProviderStrategy")}
+    return {**placed, "capacityProviderStrategy": platform["ecs"]["run_capacity_provider_strategy"]}
+
+
+def child_task_kwargs(platform, ecs, ec2):
+    """Where a task that a run starts (task_lane.py, maintenance.py) runs: the run's own cluster and network, as
+    dagster-aws's run launcher finds them (0.29.27 ecs/tasks.py get_task_kwargs_from_current_task, which copies the
+    run task's launch type), on the runs' capacity (on_run_capacity)."""
+    from dagster_aws.ecs.tasks import (get_current_ecs_task, get_current_ecs_task_metadata,
+                                       get_task_kwargs_from_current_task)
+
+    current = get_current_ecs_task_metadata()
+    task = get_current_ecs_task(ecs, current.task_arn, current.cluster)
+    return on_run_capacity(platform, get_task_kwargs_from_current_task(ec2, current.cluster, task))
+
+
 def kind(job_id, lane, job_list=None):
     """The run's kind, its assets' group: its job's dagster_group (collect, silver). The run queue does not limit by
     kind (root ADR-0630 §4)."""
