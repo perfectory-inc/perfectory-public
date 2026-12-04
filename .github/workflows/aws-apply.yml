@@ -9,7 +9,7 @@ name: aws-apply
 # checks out that commit, so code and images are one commit, assumes the apply role (it trusts only this repository's environment aws-platform-prod, which only
 # main may enter), plans its stack and applies a plan that is not empty: the Lakekeeper canary (root ADR-0633: a job, not
 # a stack; it runs only when prod's plan changes its inputs, terraform_data.canary_inputs), then Lakekeeper prod (a manual snapshot of its database first),
-# then platform (the catalog before the lanes that use it, W109g). Lakekeeper dev is retired: its job destroys it (the
+# then platform (after the catalog, whatever its result: W109g, W131). Lakekeeper dev is retired: its job destroys it (the
 # contract's ci.stacks.lakekeeper-dev.retired) and then has nothing to do. The CI identity's own stack only SSO applies;
 # its job fails while that stack has changes. One job per stack and one concurrency group per stack. A failed job tells the platform's alarm
 # topic, which AWS Chatbot carries to Slack. workflow_dispatch applies main's newest release again.
@@ -50,9 +50,11 @@ jobs:
           if [ -n "$commit" ]; then echo "commit=$commit" >>"$GITHUB_OUTPUT"; fi
 
   platform:
-    # After the catalog (config/aws-platform.contract.json ci.stacks.platform after_reason): a lane's catalog slot
-    # exists before the code location that starts it.
+    # After the catalog, whatever its result (config/aws-platform.contract.json ci.stacks.platform after_reason): the
+    # order only, so a failed Lakekeeper apply does not skip the platform's (W131, 2026-12-04: 5 of 6 failed runs
+    # skipped it); a lane that meets a catalog slot not yet written waits (contract collect.waiting_load_cron).
     needs: [target, lakekeeper-prod]
+    if: ${{ !cancelled() && needs.target.outputs.commit != '' }}
     name: Apply platform
     runs-on: ubuntu-24.04
     timeout-minutes: 230

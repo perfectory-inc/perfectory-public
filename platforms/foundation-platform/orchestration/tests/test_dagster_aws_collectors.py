@@ -276,9 +276,11 @@ class WhatARunReports(unittest.TestCase):
         self.assertEqual(self.checks(result), {"ready": False, "collected": False})
         self.assertEqual(self.versions(result), {f"collect/{self.JOB}": wrote.run_id})
 
-    def test_a_load_not_ready_fails_its_run_so_its_retry_tags_start_it_again(self):
-        # W109g: no beat starts a load again. 2026-12-01 21:24Z ILIS's new load found its catalog slot empty and,
-        # its run a success, waited for a person; now the run fails and its retry tags (collect_lane.run_tags) start it.
+    def test_a_load_not_ready_waits_without_failing(self):
+        # W109g: 2026-12-01 21:24Z ILIS's new load found its catalog slot empty. Since W131 a Lakekeeper apply that
+        # fails no longer holds the platform's back, so a load may meet a missing slot for hours: it waits (its ready
+        # check fails, nothing is materialized, the run succeeds) and the waiting cron starts it again
+        # (TheConditionStartsIt.test_a_load_that_waits_starts_again_at_each_waiting_tick_until_it_is_ready).
         _, collect_lane = load(hosted=set())
 
         def not_ready(*args, **kwargs):
@@ -286,7 +288,7 @@ class WhatARunReports(unittest.TestCase):
 
         self.JOB = "industrial_land_sale_notice_silver"
         result, _ = self.run_lane(not_ready)
-        self.assertFalse(result.success)
+        self.assertTrue(result.success)
         self.assertEqual(self.checks(result), {"ready": False, "loaded": False})
         self.assertEqual(self.materialized(result), set())
 
@@ -348,6 +350,29 @@ class TheConditionStartsIt(unittest.TestCase):
         # The rebuild from Bronze starts by itself (W109e launched it by hand); then each change of a collector's data
         # version starts it once, and a quiet run of it (materialized at the same version) starts nothing.
         self.assertEqual(self.requests(module, key, times, collected), [1, 0, 1, 0, 0, 1, 0])
+
+    def test_a_load_that_waits_starts_again_at_each_waiting_tick_until_it_is_ready(self):
+        # A load whose catalog slot (or a table it reads) is not there yet waits: while its last ready check failed,
+        # each tick of the contract's waiting_load_cron starts it once; once a run finds it ready, none does.
+        module, collect_lane = load(hosted=set())
+        # The lane's first table holds its ready check; its tables run together.
+        key = module.lane_keys("industrial_land_sale_notice_silver", {"started_by": "inputs"},
+                               collect_lane.lakekeeper_declaration())[0]
+        cron = collect_lane.contract()["collect"]["waiting_load_cron"]
+        self.assertEqual(cron.split()[0], "*/15", "the times below step across its quarter hours")
+        start = datetime.datetime(2026, 11, 27, 0, 1, tzinfo=datetime.timezone.utc)
+        times = [start + datetime.timedelta(minutes=minutes) for minutes in (0, 5, 10, 16, 20, 31, 46, 61)]
+
+        def ready(passed):
+            return dagster.AssetCheckEvaluation(asset_key=key, check_name=module.READY, passed=passed)
+
+        def slot(index, instance):
+            # Its first run (asked at 00:01, a new asset) is not ready; the run the 00:15 tick asked finds its slot.
+            if index in (1, 4):
+                instance.report_runless_asset_event(ready(index == 4))
+
+        # 00:01 new; 00:06 and 00:11 wait for the tick; 00:17 the 00:15 tick; ready from 00:21: none again.
+        self.assertEqual(self.requests(module, key, times, slot), [1, 0, 0, 1, 0, 0, 0, 0])
 
     def test_every_lane_has_the_one_condition(self):
         module, collect_lane = load(hosted=set())
