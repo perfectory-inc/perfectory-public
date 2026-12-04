@@ -48,6 +48,7 @@ ENVIRONMENTS = json.loads((ROOT / "tools" / "github" / "environments.json").read
 # below: map it here and grant its service to the roles in infra/aws-ci.
 SERVICES = {
     "aws_autoscaling_": "autoscaling",
+    "aws_backup_": "backup",
     "aws_budgets_": "budgets",
     "aws_chatbot_": "chatbot",
     "aws_cloudwatch_event_": "events",
@@ -77,8 +78,8 @@ SERVICES = {
     "aws_vpc": "ec2",
 }
 # The services a role of the stacks may be assumed by (each role's assume_role_policy).
-TRUSTED_SERVICES = {"chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com",
-                    "monitoring.rds.amazonaws.com"}
+TRUSTED_SERVICES = {"backup.amazonaws.com", "chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com",
+                    "lambda.amazonaws.com", "monitoring.rds.amazonaws.com", "restore-testing.backup.amazonaws.com"}
 # Calls that return a workload's data or run inside it: no plan action may match one.
 DATA_CALLS = [
     "secretsmanager:GetSecretValue", "secretsmanager:BatchGetSecretValue", "logs:GetLogEvents", "logs:FilterLogEvents",
@@ -270,8 +271,9 @@ KEY_CRYPTOGRAPHY = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey", "kms:Ge
 
 # The services the apply role holds whole (`<service>:*`), each in the account's Region only: the stacks own every
 # resource of theirs there. Any other grant names its actions: the W128 L3 review (2026-12-04) found autoscaling:* and
-# RunInstances/TerminateInstances on '*' in the NAT instance's statement, which let an apply stop any instance.
-WHOLE_SERVICES = {"chatbot", "cognito-idp", "ecs", "events", "lambda", "rds", "secretsmanager", "servicediscovery", "sns"}
+# RunInstances/TerminateInstances on '*' in the NAT instance's statement, which let an apply stop any instance. backup:
+# the platform's vaults, plan and restore testing (W130), in the account's Region and the copy's.
+WHOLE_SERVICES = {"backup", "chatbot", "cognito-idp", "ecs", "events", "lambda", "rds", "secretsmanager", "servicediscovery", "sns"}
 
 
 class TheNatInstanceIsHeldToTheProject(unittest.TestCase):
@@ -281,7 +283,8 @@ class TheNatInstanceIsHeldToTheProject(unittest.TestCase):
         for statement in role_statements("apply").values():
             if statement.get("effect", "Allow") == "Allow" and any(action.split(":")[0] in WHOLE_SERVICES and action.endswith(":*")
                                                                     for action in statement.get("actions", [])):
-                # Each in one Region: the account's, or the alarm channel's control Region for chatbot.
+                # Each held to named Regions: the account's, the alarm channel's control Region for chatbot, and the
+                # backup copy's Region for backup.
                 regions = [condition for condition in statement["condition"] if condition["variable"] == "aws:RequestedRegion"]
                 self.assertEqual([condition["test"] for condition in regions], ["StringEquals"], statement.get("sid"))
 
@@ -328,7 +331,8 @@ class TheParametersAndTheirKey(unittest.TestCase):
                 granted = [call for call in KEY_CRYPTOGRAPHY for action in statement.get("actions", [])
                            if fnmatch.fnmatchcase(call, action)]
                 if sid == "LetTheServicesUseTheirKeys":
-                    # RDS and Secrets Manager's grants on the account's AWS managed keys, through those services only.
+                    # RDS, Secrets Manager and AWS Backup's grants on the account's AWS managed keys, through those
+                    # services only.
                     self.assertEqual(granted, ["kms:CreateGrant"])
                     [via] = statement["condition"]
                     self.assertEqual((via["test"], via["variable"]), ("StringEquals", "kms:ViaService"))

@@ -779,3 +779,22 @@ L1(Spot) 뒤 첫 RAON 백필(spgrlvvq, `vworld_dataset_sweep` 파일 run 22개, 
 `ecs/run_task_kwargs` 로 `ecs.long_run_capacity_provider_strategy`(FARGATE)를 받고(dagster-aws 0.29.27 이 launcher 의 kwargs 위에 얹는다), 그 run 이 띄우는
 태스크는 run 의 capacity provider 를 따른다(`collect_lane.child_task_kwargs`). 나머지 run 은 Spot 그대로. 회수만 다시 띄우는 우리 센서(재발명)는 쓰지 않는다.
 비용: 백로그 ~10 태스크시간에 ~0.7 USD(Spot ~0.2). 시험: `test_aws_run_capacity.py`.
+
+## 2026-12-04 덧붙임 (W130): 백업은 RDS 자동 백업 35일과 AWS Backup 월 스냅숏·오사카 사본·월 복원 시험
+
+사장 결정(12-04, W127 계획 §10 Q5): 매일 백업 35일, 매월 백업 1년, 매월 복원 리허설, 다른 곳 사본 하나.
+
+- **매일:** 플랫폼 RDS 의 자동 백업 보관을 7 → 35일(RDS 최대)로 올린다. 같은 날수만큼 PITR 이 된다. 인스턴스의 모든
+  데이터베이스(`foundation`·`dagster`, 옮겨 올 신원 DB)가 함께 덮인다. 새 자원이 아니다.
+- **매월:** AWS Backup 계획 하나(`infra/aws/backup.tf`, 계약 `backup`). 매달 1일 03:00 KST 스냅숏을 서울 금고에 두고 365일
+  보관하며, 그 사본을 오사카(ap-northeast-3) 금고에 같은 날수만큼 둔다.
+- **복원 리허설:** AWS Backup 복원 시험이 매달 2일 최신 월 스냅숏을 DB 의 서브넷 그룹·보안 그룹 안에 새 인스턴스로 복원하고,
+  복원이 끝나면 지운다. 내용 검사(행 수·감사 사슬)는 다음 단계다. 이것이 서면 호스트의 pgBackRest·리허설 타이머가 은퇴한다
+  (첫 시험 통과 뒤).
+- **실패 알림:** 백업·사본·복원 작업이 `FAILED`·`ABORTED`·`EXPIRED` 로 끝나면 EventBridge 가 경보 주제에 Chatbot 사용자 정의 알림으로
+  알린다(경보 OK 와 같은 역할).
+- **CI 적용 역할(aws-ci):** `backup:*`(서울·오사카만), 백업 서비스 경유 `kms:CreateGrant`, 백업 역할 넘기기, 서비스 연결 역할.
+  금고 접근 정책(`backup:PutBackupVaultAccessPolicy`)은 다른 계정을 들일 수 있어 공유 금지 목록에 더한다(적용 역할과 작업 경계 모두).
+- **비용(계산, 서울·오사카, 월 USD):** 복원 시험 고정 1.65(가격 API 실측) + 복원 인스턴스 1시간 0.05, 서울 월 스냅숏 보관
+  약 0.4~1.4(0.095/GB-월, 첫 3.5 GB 에 증분이 쌓임), 오사카 사본 전송 약 0.08~0.3 + 보관 약 0.4~1.4, 35일 자동 백업은 무료 몫
+  (프로비전 20 GB) 안으로 봄(실측 아님). 합 약 2.6~4.8.

@@ -20,6 +20,7 @@ locals {
   fck_nat_image_owner = "568608671756"
   # The calls that open a resource to another principal by a policy on it. The apply role and every bounded role are refused them.
   sharing = [
+    "backup:PutBackupVaultAccessPolicy",
     "ecr:SetRepositoryPolicy",
     "events:PutPermission",
     "lambda:AddLayerVersionPermission",
@@ -100,7 +101,9 @@ data "aws_iam_policy_document" "apply_services" {
     }
   }
 
-  # RDS and Secrets Manager use the account's AWS managed keys for what they encrypt.
+  # RDS, Secrets Manager and AWS Backup use the account's AWS managed keys for what they encrypt (a vault: AWS
+  # Backup developer guide, "Access control", CreateBackupVault). The keys' own policies let the account's principals
+  # encrypt and decrypt through those services, so only the grant is named here.
   statement {
     sid       = "LetTheServicesUseTheirKeys"
     actions   = ["kms:CreateGrant", "kms:DescribeKey"]
@@ -108,7 +111,7 @@ data "aws_iam_policy_document" "apply_services" {
     condition {
       test     = "StringEquals"
       variable = "kms:ViaService"
-      values   = ["rds.${local.region}.amazonaws.com", "secretsmanager.${local.region}.amazonaws.com"]
+      values   = ["backup.${local.region}.amazonaws.com", "backup.${local.contract.backup.copy_region}.amazonaws.com", "rds.${local.region}.amazonaws.com", "secretsmanager.${local.region}.amazonaws.com"]
     }
   }
 
@@ -153,6 +156,19 @@ data "aws_iam_policy_document" "apply_services" {
     resources = ["*"]
   }
 
+  # The platform's backups (contract backup, infra/aws/backup.tf): its vaults, plan, selection and restore testing, in
+  # the account's Region and the copy's (W130). A vault's access policy would let another account in, so
+  # NoSharingWithAnotherAccount refuses it.
+  statement {
+    sid       = "KeepTheBackups"
+    actions   = ["backup:*", "backup-storage:MountCapsule"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [local.region, local.contract.backup.copy_region]
+    }
+  }
   # The alarm channel's configuration lives in the service's control Region (contract alarms.chatbot).
   statement {
     sid       = "ManageTheAlarmChannel"
@@ -371,7 +387,7 @@ data "aws_iam_policy_document" "apply_identity" {
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
-      values   = ["chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com"]
+      values   = ["backup.amazonaws.com", "chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com", "restore-testing.backup.amazonaws.com"]
     }
   }
   # An instance takes its role through an instance profile of the same managed names (the NAT instance's).
@@ -397,7 +413,7 @@ data "aws_iam_policy_document" "apply_identity" {
     condition {
       test     = "StringEquals"
       variable = "iam:AWSServiceName"
-      values   = ["autoscaling.amazonaws.com", "ecs.amazonaws.com", "rds.amazonaws.com", "management.chatbot.amazonaws.com"]
+      values   = ["autoscaling.amazonaws.com", "backup.amazonaws.com", "ecs.amazonaws.com", "rds.amazonaws.com", "management.chatbot.amazonaws.com", "restore-testing.backup.amazonaws.com"]
     }
   }
 }

@@ -33,6 +33,9 @@ data "aws_iam_policy_document" "plan" {
     sid = "ReadWhatTheStacksManage"
     actions = [
       "autoscaling:Describe*",
+      "backup:Describe*",
+      "backup:Get*",
+      "backup:List*",
       "budgets:ListTagsForResource",
       "budgets:ViewBudget",
       "chatbot:Describe*",
