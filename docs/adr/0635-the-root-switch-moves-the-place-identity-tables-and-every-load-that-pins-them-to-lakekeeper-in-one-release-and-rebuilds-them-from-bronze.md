@@ -299,3 +299,35 @@ B5a(1)의 다섯 종류 표를 굽는 작업(`by_pnu_parcel_{building_permits,de
 바뀔 때만 돌아서, 그것을 더한 적용보다 늦게 내보낸 묶음은 다시 들일 길이 없었다. 그래서 묶음을 `config/table-moves.contract.json`
 하나에 두고(`table_move.rs` 가 컴파일 때 읽음), 들이기는 그 파일이 바뀌면 돌며 내보내기가 아직 없는 묶음이 있으면 실패해 다음
 적용에서 다시 돈다(출처와 같은 규칙). 호스트 읽기 전용 SQL 과 마이그레이션 표 이름은 `test_table_move.py` 가 그 계약과 맞춘다.
+
+## 2026-12-04 덧붙임: Basin 이사 B4b — 필지 등록부 (W121g, 코디네이터 결정 A)
+
+`silver.parcel_registry` 가 Lakekeeper 로 간다: place_id 쌍둥이(`place_id_release_stage`)가 읽는 두 표 중 하나다.
+
+- **식별은 상태다(코디네이터 12-04, A).** 등록부와 행정 경계는 제공되는 id 를 지닌다(번호가 바뀐 필지·동은 앞의 id 를 계보로
+  물려받는다). Basin 의 이력이 어디서 시작했는지 아무 데도 적혀 있지 않으니 Bronze 에서 다시 지으면 제공되는 id 가 나오지 않는다.
+  그래서 두 표는 Basin 에서 이력째 스냅샷마다 옮기고(append-only), 옮긴 뒤 비교한다(T17: 스냅샷마다 행 수, id 집합, 현재
+  스냅샷의 키마다 id). 계약 `config/lakekeeper-prod.contract.json` `migrated_state` 가 그것을 적고, `rebuild-table.py` 는 두 표를
+  거부한다(시험). 옮기는 도구는 인수 단계 `lake-migrate-history <표>`(`probe.sh operator`, 오래 걸리면
+  `PROBE_WAIT_MINUTES`)다: Basin 스냅샷을 순서 번호대로 하나씩 커밋으로 되풀이하고(append 는 그 스냅샷이 더한 파일의 행,
+  내용을 바꾸지 않는 replace 는 해시만 확인, 앞 상태가 만료된 태그 상태는 행 차집합), 상태마다 행 수와 해시(행 해시의 합)를
+  맞춘 뒤, 두 머리에서 T17 을 한다. 중간에 멈추면 사본이 같은 상태에서 이어 간다. 로컬에서 Basin 만 읽어 행정 경계 세
+  상태(10,134 → 15,201 → 20,268)와 등록부 첫 append(파일 206개, 361행 = 요약)를 맞춰 보았다.
+- 레인 `parcel_registry` 는 그 복사와 T17 이 끝날 때까지 멈춰 둔다(`paused`): 채워지는 중인 등록부에서 걸음을 하면 아직
+  닿지 않은 시도를 bootstrap 한다. T17 다음 PR 이 멈춤을 푼다.
+- 적재는 같은 id 의 AWS 레인 `parcel_registry`(`run-parcel-registry`, `handover: none`, large)다. 앞으로만 간다: 표가 비어
+  있으면(옮기기 전) 기다리고(`waiting`), 아니면 호스트 순환(`parcel-registry-cycle.sh`)이 제공 판에 대해 하던 것, 곧 비어 있는
+  시도의 bootstrap 과 제공 판에 이르지 않은 지역의 advance(계보 짝 `silver.parcel_lineage` 위)를 한 프로세스에서 한다.
+  카탈로그는 환경이 이름한 것(`CatalogSettings`, #1902 의 부류)이다. 크기는 호스트 유닛의 3G 상한에서(측정 없음) large, 첫 run
+  을 재서 고친다.
+- 후보 판 앞당기기는 호스트 작업 `parcel_edition_readiness` 의 `readiness.json` 을 읽어 이번에 빠진다: 그동안 등록부는 계약이
+  판을 제공한 뒤 따라간다(판은 대략 한 달에 한 번 바뀐다). 그 작업은 필지 판 승격 제어기(승격 원장, by-PNU 굽기 기록, 타일 굽기
+  일지, 콘솔의 승격 요청)라 그 입력이 AWS 로 간 뒤(W129 의 굽기 레인, W130 의 직원 평면) 통째로 옮기고, 그때 앞당기기를 되살린다.
+  다리는 놓지 않는다(코디네이터 12-04, 정리 장부).
+- 호스트 작업이 꺼지면서 그 끝의 Spark `place_id_release_to_gold.py`(옛 `gold.place_id_*`)도 멈춘다: `*_versions` 쌍둥이가
+  이어받는다(W129, B5).
+- 작업의 간선에 `silver.parcel_lineage` 읽기를 넣었다(적재가 그 머리를 읽는데 빠져 있었다): 생성기가 그 select 권한을 준다.
+- `lineage_derive` 의 멈춤을 푼다: 그 사유(`silver.real_transaction`·`silver.land_transfer_history` 가 Lakekeeper 로 감)를 B1·B3 가
+  풀었다. Lakekeeper 의 `silver.parcel_lineage` 는 아직 비어 있어 등록부의 advance 는 그것이 채워진 뒤에 일어난다.
+- 레인은 원장 DB 를 열지 않는다(`ledgerless_lanes`).
+

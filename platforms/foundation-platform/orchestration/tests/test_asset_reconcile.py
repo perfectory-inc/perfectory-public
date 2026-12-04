@@ -841,7 +841,7 @@ class QueuedStarts(unittest.TestCase):
     def test_the_reconciler_may_start_every_enabled_spark_job_airflow_starts(self):
         # The DAG starts only what the reconciler is allowed to: its reconciled jobs and the queued ones.
         (spec,) = [spec for spec in job_specs.load_specs() if spec.reconciles]
-        self.assertIn("parcel_registry", spec.requeues)
+        self.assertTrue(spec.requeues)
         self.assertFalse(set(spec.requeues) & set(spec.reconciles))
         self.assertFalse([job["id"] for job in self.jobs["jobs"]
                           if job["id"] in spec.requeues
@@ -970,9 +970,8 @@ class CodeChangedStarts(unittest.TestCase):
     again.
 
     That load has since left Spark and its pool (root ADR-0559), and so have the registered factories
-    the replay ran on next; it runs on parcel_registry, which the reconciler still starts again."""
-
-    JOB = "parcel_registry"
+    the replay ran on next, and so has parcel_registry (B4 of the Basin move); it runs on a job the reconciler still
+    starts again, read from the job list (#1961's class: a hand-named job goes stale when it moves)."""
     FAILED_AT = 1794310932  # 2026-11-10T11:42:12Z
     OLD, NEW = "a" * 64, "b" * 64
 
@@ -980,6 +979,8 @@ class CodeChangedStarts(unittest.TestCase):
     def setUpClass(cls):
         cls.jobs = json.loads(job_specs.JOBS.read_text(encoding="utf-8"))
         cls.reconciler = next(job for job in cls.jobs["jobs"] if job["id"] == asset_reconcile.RECONCILER)
+        (spec,) = [spec for spec in job_specs.load_specs() if spec.reconciles]
+        cls.JOB = sorted(spec.requeues)[0]
 
     def owed(self, ran, version=NEW, queued=(), paused=(), running=False):
         owed = asset_reconcile.code_changed_starts(self.jobs, self.reconciler, {self.JOB: ran}, lambda job: version,

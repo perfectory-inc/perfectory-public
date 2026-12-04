@@ -30,6 +30,23 @@ class RebuildTable(unittest.TestCase):
         self.assertEqual(rebuild_table.writer_lane("silver.legal_dong_code", declaration),
                          "legal_dong_code_snapshot_silver")
 
+    def test_a_migrated_state_table_is_refused(self) -> None:
+        # Coordinator 2026-12-04: the parcel registry and the administrative boundaries carry the served ids.
+        contract = json.loads(rebuild_table.PROD_CONTRACT.read_text(encoding="utf-8"))
+        tables = contract["migrated_state"]["tables"]
+        self.assertIn("silver.parcel_registry", tables)
+        for table in tables:
+            with self.assertRaises(SystemExit):
+                rebuild_table.refuse_migrated_state(table, contract)
+        rebuild_table.refuse_migrated_state("silver.legal_dong_code", contract)
+        # lake-migrate-history reads each table's Basin source, its id and its key from here.
+        declared = json.loads((rebuild_table.PLATFORM / "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json")
+                              .read_text(encoding="utf-8"))["contracts"]
+        for table, spec in tables.items():
+            self.assertEqual(set(spec), {"basin", "id", "key"}, table)
+            names = {column["name"] for column in declared.get(table, declared[spec["basin"]])["columns"]}
+            self.assertLessEqual({spec["id"], *spec["key"]}, names, table)
+
     def test_a_failed_check_or_a_missing_evidence_line_stops_the_rebuild(self) -> None:
         evidence = {"note": "rebuild evidence", "metadata_location": "s3://b/tables/silver/x/metadata/1.metadata.json"}
         good = "\n".join([json.dumps({"check": "load silver.x", "ok": True}), json.dumps(evidence), "not json"])

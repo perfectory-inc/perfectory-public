@@ -649,6 +649,9 @@ enum Command {
     RunParcelBoundariesSilver,
     #[command(name = "run-industrial-complex-silver")]
     RunIndustrialComplexSilver,
+    /// The parcel registry's AWS lane (B4 of the Basin move): the served edition's missing regions, one step each.
+    #[command(name = "run-parcel-registry")]
+    RunParcelRegistry,
     #[command(name = "run-lineage-stewardship")]
     RunLineageStewardship,
     /// A Gold of appended row versions as an AWS lane: the `build-*-versions` command its lane
@@ -1267,6 +1270,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::RunParcelBoundariesSilver => Box::pin(parcel_boundaries_silver_load::run()),
         Command::RunIndustrialComplexSilver => Box::pin(industrial_complex_silver_load::run_lane()),
+        Command::RunParcelRegistry => Box::pin(parcel_registry_load::run_lane()),
         Command::RunLineageStewardship => Box::pin(lineage_stewardship_lane::run_lane()),
         Command::RunGoldVersions => Box::pin(async { gold_versions_lane::run_lane() }),
         Command::RunByPnuBake => Box::pin(async { by_pnu_bake_lane::run_lane() }),

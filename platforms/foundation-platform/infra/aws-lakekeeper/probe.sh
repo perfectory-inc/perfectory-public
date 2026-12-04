@@ -43,12 +43,13 @@ task="$(aws ecs run-task --region "$region" --cluster "$name" --task-definition 
 id="${task##*/}"
 printf '{"probe": "%s", "step": %s, "task": "%s"}\n' "$principal" "$command_json" "$id" >&2
 
-# Wait until it stops (a step is minutes at most; the expiry step waits for a 5-minute token).
-deadline=$((SECONDS + 20 * 60))
+# Wait until it stops (a step is minutes at most; the expiry step waits for a 5-minute token; a history migration
+# waits longer: PROBE_WAIT_MINUTES).
+deadline=$((SECONDS + ${PROBE_WAIT_MINUTES:-20} * 60))
 while :; do
   status="$(aws ecs describe-tasks --region "$region" --cluster "$name" --tasks "$task" --query 'tasks[0].lastStatus' --output text)"
   [ "$status" = STOPPED ] && break
-  ((SECONDS < deadline)) || { echo "probe $id still running after 20 minutes" >&2; exit 3; }
+  ((SECONDS < deadline)) || { echo "probe $id still running after ${PROBE_WAIT_MINUTES:-20} minutes" >&2; exit 3; }
   sleep 10
 done
 code="$(aws ecs describe-tasks --region "$region" --cluster "$name" --tasks "$task" --query 'tasks[0].containers[0].exitCode' --output text)"

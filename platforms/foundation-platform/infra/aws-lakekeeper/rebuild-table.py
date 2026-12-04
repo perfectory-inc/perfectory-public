@@ -28,6 +28,7 @@ import urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 PLATFORM = HERE.parents[1]
 DECLARATION = PLATFORM / "config" / "lakekeeper-declaration.v1.json"
+PROD_CONTRACT = PLATFORM / "config" / "lakekeeper-prod.contract.json"
 EVIDENCE = "control/evidence/lakekeeper_rebuild"
 CLUSTER = "perfectory-platform"
 LOCAL_PORT = 3000
@@ -39,6 +40,13 @@ def writer_lane(table: str, declaration: dict) -> str:
     if len(lanes) != 1:
         raise SystemExit(f"{table}: {len(lanes)} lanes write it ({lanes}); a rebuild re-executes exactly one")
     return lanes[0]
+
+
+def refuse_migrated_state(table: str, contract: dict) -> None:
+    """A table the contract names migrated state (its ids are served) is never rebuilt from Bronze."""
+    if table in contract.get("migrated_state", {}).get("tables", []):
+        raise SystemExit(f"{table} is migrated state (config/lakekeeper-prod.contract.json migrated_state): "
+                         "a rebuild from Bronze would change the ids that are served; it is not rebuilt")
 
 
 def drop_evidence(output: str) -> dict:
@@ -179,6 +187,7 @@ def main(argv: list[str]) -> int:
     if len(argv) != 2:
         raise SystemExit(__doc__.split("\n\n")[1])
     env_path, table = argv
+    refuse_migrated_state(table, json.loads(PROD_CONTRACT.read_text(encoding="utf-8")))
     lane = writer_lane(table, json.loads(DECLARATION.read_text(encoding="utf-8")))
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     output = run(["bash", str(HERE / "probe.sh"), "operator", "lake-rebuild-drop", table],

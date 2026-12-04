@@ -2,6 +2,7 @@
 
 python -I -c <loader; this file> <step> [args]: the shared part (common.py) comes as the module `common`. Steps:
 health; lake-mints <count> [workers] [namespace.table] (T13, common); lake-migrate <namespace.table> (T17);
+lake-migrate-history <namespace.table> (a migrated-state table with its history);
 lake-compare <basin namespace.table> <lakekeeper namespace.table> [시도 code] (T17 of a rebuild, W109e); lake-probe-drop;
 lake-rebuild-drop <namespace.table> (rebuild-table.sh's drop of a declared table, without purge, for the
 reconciler to make it again). The tables the steps make live in ACCEPTANCE_NAMESPACE only, never in a namespace the
@@ -51,6 +52,7 @@ ACCEPTANCE_NAMESPACE = os.environ["ACCEPTANCE_NAMESPACE"]
 RELEASE_EXTENSIONS = "/opt/foundation-platform/release/duckdb-extensions"
 EXTENSIONS_CONTRACT = "/opt/foundation-platform/current/infra/lakehouse/contracts/duckdb-extensions.contract.json"
 TABLE_CONTRACTS = "/opt/foundation-platform/current/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+LAKEKEEPER_CONTRACT = "/opt/foundation-platform/current/config/lakekeeper-prod.contract.json"
 # The abi3 wheel for linux aarch64 of DuckDB v2.0.0, the version duckdb-extensions.contract.json pins (PyPI,
 # 2026-11-28); it has no dependency.
 REQUIREMENTS = "duckdb==2.0.0 --hash=sha256:e38daf0acbad9de7ce892d402b68409519291ee16af3c2cba85ace3b085c7eaa\n"
@@ -238,8 +240,9 @@ def step_lake_migrate(source):
     check("T17 equal count and hash per column", 0, len(differ), differ=differ, columns=len(basin_side["columns"]))
 
 
-def attach_both(con):
-    """Basin READ_ONLY with the warehouse credential's token and this catalog with the operator's client; (ok, run)."""
+def attach_both(con, writable=False):
+    """Basin READ_ONLY with the warehouse credential's token and this catalog with the operator's client, READ_ONLY
+    unless `writable` (a migration's copy); (ok, run)."""
     basin_uri, basin_warehouse, basin_token = basin()
     client_id, client_secret = os.environ["CLIENT_ID"], os.environ["CLIENT_SECRET"]
     if not (client_id.isalnum() and client_secret.isalnum()):
@@ -266,11 +269,166 @@ def attach_both(con):
             return False, run
     for label, sql in (
             ("ATTACH Basin READ_ONLY", f"ATTACH '{basin_warehouse}' AS basin (TYPE ICEBERG, ENDPOINT '{basin_uri}', SECRET basin, READ_ONLY)"),
-            ("ATTACH Lakekeeper READ_ONLY", f"ATTACH '{warehouse()['bucket']}' AS lk (TYPE ICEBERG, ENDPOINT '{CATALOG}/catalog', SECRET lk, READ_ONLY)")):
+            ("ATTACH Lakekeeper" + ("" if writable else " READ_ONLY"),
+             f"ATTACH '{warehouse()['bucket']}' AS lk (TYPE ICEBERG, ENDPOINT '{CATALOG}/catalog', SECRET lk"
+             + (")" if writable else ", READ_ONLY)"))):
         status, _ = run(sql)
         if not check(label, 200, status):
             return False, run
     return True, run
+
+
+def basin_metadata(source):
+    """Basin's metadata of `source` (namespace.table) through its REST API; None (and a failed check) when it fails."""
+    namespace, name = source.split(".")
+    basin_uri, basin_warehouse, basin_token = basin()
+    try:
+        config = basin_get(basin_uri, basin_token, f"/v1/config?warehouse={urllib.parse.quote(basin_warehouse)}")
+        basin_prefix = {**(config.get("defaults") or {}), **(config.get("overrides") or {})}.get("prefix")
+        base = f"/v1/{basin_prefix}" if basin_prefix else "/v1"
+        return basin_get(basin_uri, basin_token, f"{base}/namespaces/{namespace}/tables/{name}")["metadata"]
+    except urllib.error.HTTPError as error:
+        check("Basin load-table", 200, error.code)
+        return None
+
+
+def step_lake_migrate_history(target):
+    """A migrated-state table (lakekeeper-prod.contract.json migrated_state; coordinator 2026-12-04, A: identity is
+    state, its served ids never change) copied from Basin with its history into the declared table the reconciler
+    made: Basin's snapshots replayed oldest first (by sequence number, so a tag's snapshot whose main descendants were
+    expired is a state too), each a commit of the rows it added. Basin's tables are append-only: an append or a replace
+    (compaction) that keeps the rows. A state's added rows are
+    - the first state: all its rows;
+    - an append on the state before it: the rows of the files it added (DuckDB's filename column);
+    - a replace with as many rows as the state before: none, when both states hash equal;
+    - any other: its rows except all of the state before's.
+    Every state is checked: the added rows are as many as Basin's summary says, and the copy, after its commit, has the
+    state's rows and their hash (the hash of a set of rows is the sum of its rows' hashes: a state's is the one before
+    plus its added rows'). It resumes: a copy that holds rows must equal a state, and the replay goes on after it.
+    Last, T17 at both heads: rows, row hash, each column's count and hash, the id set and every key's id."""
+    with open(LAKEKEEPER_CONTRACT, encoding="utf-8") as file:
+        migrated = json.load(file).get("migrated_state", {}).get("tables", {})
+    if not check("the table is migrated state", True, target in migrated, table=target):
+        return
+    spec = migrated[target]
+    source = spec["basin"]
+    meta = basin_metadata(source)
+    if meta is None:
+        return
+    with open(TABLE_CONTRACTS, encoding="utf-8") as file:
+        declared = [column["name"] for column in json.load(file)["contracts"][target]["columns"]]
+    schema = next(item for item in meta["schemas"] if item["schema-id"] == meta["current-schema-id"])
+    names = [field["name"] for field in schema["fields"]]
+    if not check("Basin's columns are the contract's", sorted(declared), sorted(names)):
+        return
+    states = sorted(meta["snapshots"], key=lambda snapshot: snapshot["sequence-number"])
+    con = duckdb_connect()
+    con.execute("SET preserve_insertion_order=false")
+    os.environ["SHOW_ERROR_MESSAGES"] = "true"
+    ok, run = attach_both(con, writable=True)
+    if not ok:
+        return
+    columns = ", ".join(f'"{column}"' for column in names)
+    copy = f"lk.{target}"
+
+    def at(snapshot):
+        return f"basin.{source} AT (VERSION => {snapshot})"
+
+    def signed(relation, label, **extra):
+        """(rows, hash) of a relation, or None (and a failed check)."""
+        status, rows = run(f"SELECT count(*), sum(hash({columns}))::VARCHAR FROM {relation} s")
+        if not check(label, 200, status, **extra):
+            return None
+        return rows[0][0], int(rows[0][1] or 0)
+
+    def head():
+        status, rows = run(f"SELECT snapshot_id FROM iceberg_snapshots({copy}) ORDER BY sequence_number DESC LIMIT 1")
+        return status, rows[0][0] if rows else None
+
+    def total(state):
+        return int(state["summary"]["total-records"])
+
+    status, copied_head = head()
+    if not check(f"the copy {target} exists", 200, status):
+        return
+    done, running = -1, 0
+    if copied_head is not None:
+        copied = signed(copy, "the copy's rows")
+        matching = [index for index, state in enumerate(states) if copied and total(state) == copied[0]]
+        if not check("the copy holds one of Basin's states", True, bool(matching), copy_rows=copied and copied[0]):
+            return
+        done = matching[-1]
+        basin_side = signed(f"(SELECT {columns} FROM {at(states[done]['snapshot-id'])})", "Basin at the copy's state")
+        if not check("the copy equals Basin's state (resume)", basin_side, copied, basin_snapshot=states[done]["snapshot-id"]):
+            return
+        running = copied[1]
+    for index in range(done + 1, len(states)):
+        state, before = states[index], states[index - 1] if index else None
+        snapshot = state["snapshot-id"]
+        added = total(state) - (total(before) if before else 0)
+        if before is None:
+            delta, way = f"(SELECT {columns} FROM {at(snapshot)})", "first"
+        elif state["summary"].get("operation") == "append" and state.get("parent-snapshot-id") == before["snapshot-id"]:
+            status, rows = run(f"SELECT DISTINCT filename FROM {at(before['snapshot-id'])}")
+            status_new, rows_new = run(f"SELECT DISTINCT filename FROM {at(snapshot)}")
+            if not check("Basin's files of both states", [200, 200], [status, status_new], basin_snapshot=snapshot):
+                return
+            files = sorted({row[0] for row in rows_new} - {row[0] for row in rows})
+            listed = ", ".join("'" + file.replace("'", "''") + "'" for file in files) or "NULL"
+            delta, way = f"(SELECT {columns} FROM {at(snapshot)} WHERE filename IN ({listed}))", f"{len(files)} files"
+        elif added == 0:
+            delta, way = None, "same rows"
+        else:
+            delta = f"(SELECT {columns} FROM {at(snapshot)} EXCEPT ALL SELECT {columns} FROM {at(before['snapshot-id'])})"
+            way = "rows except the state before's"
+        if delta is None:
+            # A compaction: Basin's state must hash as the state before it; nothing is committed.
+            basin_side = signed(f"(SELECT {columns} FROM {at(snapshot)})", "Basin's state", basin_snapshot=snapshot)
+            if not check("a replace keeps the rows", (total(state), running), basin_side, basin_snapshot=snapshot):
+                return
+            emit(note="state", basin_snapshot=snapshot, copy_snapshot=head()[1], rows=total(state), way=way)
+            continue
+        delta_side = signed(delta, "Basin's added rows", basin_snapshot=snapshot)
+        if not delta_side or not check("Basin's added rows are its summary's", added, delta_side[0], basin_snapshot=snapshot,
+                                       way=way):
+            return
+        running += delta_side[1]
+        if added:
+            started = time.time()
+            status, _ = run(f"INSERT INTO {copy} ({columns}) SELECT {columns} FROM {delta} s")
+            if not check("commit of the state's added rows", 200, status, basin_snapshot=snapshot,
+                         seconds=round(time.time() - started, 1)):
+                return
+        copied = signed(copy, "the copy's rows")
+        if not check("the copy equals Basin's state", (total(state), running), copied, basin_snapshot=snapshot):
+            return
+        emit(note="state", basin_snapshot=snapshot, copy_snapshot=head()[1], rows=total(state), way=way)
+
+    # T17 at both heads (the migration's evidence): Basin's own head, not the running sum.
+    ids, key = spec["id"], ", ".join(f'"{column}"' for column in spec["key"])
+
+    def profile(relation):
+        # Streamed, no DISTINCT (53 million rows on the task's 1 GB): the id column's count and hash are its multiset
+        # (so its set), and the sum of each row's (key, id) hash is every key's id.
+        parts = ["count(*)::VARCHAR", f"sum(hash({columns}))::VARCHAR", f'count("{ids}")::VARCHAR',
+                 f'sum(hash("{ids}"))::VARCHAR', f'sum(hash({key}, "{ids}"))::VARCHAR']
+        parts += [f'concat(count("{name}"), \':\', sum(hash("{name}")))' for name in names]
+        status, rows = run(f"SELECT {', '.join(parts)} FROM {relation} s")
+        return status, rows[0] if rows else None
+
+    sides = {}
+    for side, relation in (("basin", f"(SELECT {columns} FROM {at(states[-1]['snapshot-id'])})"), ("copy", copy)):
+        status, sides[side] = profile(relation)
+        if not check(f"T17 profile of the {side} head", 200, status):
+            return
+    basin_side, copied = sides["basin"], sides["copy"]
+    emit(note="T17 migrated sides", basin_rows=basin_side[0], copy_rows=copied[0], states=len(states))
+    check("T17 equal row counts", basin_side[0], copied[0])
+    check("T17 equal hash of every row", basin_side[1], copied[1])
+    check("T17 equal id sets", basin_side[2:4], copied[2:4])
+    check("T17 every key has its id", basin_side[4], copied[4])
+    differ = [name for index, name in enumerate(names) if basin_side[5 + index] != copied[5 + index]]
+    check("T17 equal count and hash per column", 0, len(differ), differ=differ, columns=len(names))
 
 
 # A load writes these, not the source (industrial_land_sale_notice_stage LOAD_COLUMNS): ingested_at_utc is when the
@@ -466,6 +624,7 @@ STEPS = {
     "health": lambda: step_health(),
     "lake-mints": lambda count, workers="50", table="silver.w109_smoke": step_lake_mints(count, workers, table),
     "lake-migrate": lambda source: step_lake_migrate(source),
+    "lake-migrate-history": lambda target: step_lake_migrate_history(target),
     "lake-compare": lambda old, new, sido=None: step_lake_compare(old, new, sido),
     "lake-rebuild-drop": lambda table: step_lake_rebuild_drop(table),
     "lake-probe-drop": lambda: step_lake_probe_drop(),
