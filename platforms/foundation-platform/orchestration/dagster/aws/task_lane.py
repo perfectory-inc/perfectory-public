@@ -6,9 +6,9 @@ Graviton with its reason, and orchestration/tests/test_task_lane.py allows no ot
 
 - The plan's command reports them as `task_files` (releases); `task_keys` makes them the partitions of the lane's
   files with the task's `key_prefix`, and `split` gives a files run's partitions back as the ones its own command
-  runs and the releases the task takes. An attended plan run's tag MAX_TASK_FILES_TAG sets how many that plan gives
-  the task (`plan_environment`); while the contract keeps the task `attended_only`, a plan without the tag gives it
-  none (the measurement of one file before the backlog, coordinator 2026-12-03).
+  runs and the releases the task takes. A plan gives the task the catalog's count (the command's own limit); an
+  attended plan run's tag MAX_TASK_FILES_TAG sets another count for that run (`plan_environment`), as the backlog's
+  rounds did (W123n, W123o; until the backlog started, the contract kept the task to attended runs).
 - `collect(context, job_id, lane, platform, releases)`, in the files step (the AWS location's own run task, with the
   lane's role): starts tasks of the lane's files' task definition (infra/aws/task-lanes.tf) through Dagster Pipes
   (dagster_aws.pipes.PipesECSClient, as maintenance.py starts its Spark task), in the run's own cluster and network,
@@ -53,15 +53,15 @@ def task_lanes(platform):
 
 
 def plan_environment(lane, tags):
-    """What a plan run's command gets from its run's tags: how many files its task takes, an attended run's count, or
-    none while the contract keeps the task to attended runs (`attended_only`)."""
+    """What a plan run's command gets from its run's tags: an attended run's count of the files its task takes, or
+    nothing, and the command gives the task the catalog's count."""
     task = lane.get("files", {}).get("task")
     count = tags.get(MAX_TASK_FILES_TAG)
-    if task is None or (count is None and not task.get("attended_only")):
+    if task is None or count is None:
         return {}
-    if count is not None and not count.isdigit():
+    if not count.isdigit():
         raise collect_lane.RunFailed(f"the tag {MAX_TASK_FILES_TAG} is not a whole number")
-    return {f"{lane['env_prefix']}_MAX_TASK_FILES": "0" if count is None else count}
+    return {f"{lane['env_prefix']}_MAX_TASK_FILES": count}
 
 
 def backlog_width(lane, tags, added):

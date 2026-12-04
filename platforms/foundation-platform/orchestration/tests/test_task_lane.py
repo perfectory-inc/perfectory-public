@@ -175,15 +175,15 @@ class OneLaneOnePlanItsTaskTakesTheRest(unittest.TestCase):
         hub = CONTRACT["collect"]["lanes"]["building_register_titles_collect"]
         self.assertEqual(task_lane.split(hub, ["a", prefix + "b"]), (["a", prefix + "b"], []))
 
-    def test_a_plan_gives_its_task_files_only_when_an_attended_run_names_a_count(self):
+    def test_a_daily_plan_gives_its_task_the_catalog_s_count_and_an_attended_run_its_own(self):
+        # W123o: the backlog is running, so the daily plans take the new RAON files (the contract keeps no
+        # attended_only; a daily plan that set `{env_prefix}_MAX_TASK_FILES` to 0 would hold the task back again).
         env = SWEEP["env_prefix"] + "_MAX_TASK_FILES"
-        self.assertTrue(SWEEP["files"]["task"]["attended_only"])
-        self.assertEqual(task_lane.plan_environment(SWEEP, {}), {env: "0"})
-        self.assertEqual(task_lane.plan_environment(SWEEP, {task_lane.MAX_TASK_FILES_TAG: "1"}), {env: "1"})
+        self.assertNotIn("attended_only", SWEEP["files"]["task"])
+        self.assertEqual(task_lane.plan_environment(SWEEP, {}), {})
+        self.assertEqual(task_lane.plan_environment(SWEEP, {task_lane.MAX_TASK_FILES_TAG: "600"}), {env: "600"})
         with self.assertRaises(collect_lane.RunFailed):
             task_lane.plan_environment(SWEEP, {task_lane.MAX_TASK_FILES_TAG: "one"})
-        unattended = {**SWEEP, "files": {**SWEEP["files"], "task": {**SWEEP["files"]["task"], "attended_only": False}}}
-        self.assertEqual(task_lane.plan_environment(unattended, {}), {})
         hub = CONTRACT["collect"]["lanes"]["building_register_titles_collect"]
         self.assertEqual(task_lane.plan_environment(hub, {task_lane.MAX_TASK_FILES_TAG: "1"}), {})
 
