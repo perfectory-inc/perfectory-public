@@ -144,18 +144,20 @@ class Reconciler(unittest.TestCase):
     def test_a_lane_no_cut_over_has_published_is_not_owed_its_bake(self):
         # Root ADR-0468: the building-permit and nearby bakes, switched on before the auto-promotion published
         # their lanes, say `not cut over yet` and record no read. Owed every tick, a `publish` job's asset would
-        # hold back every lane's first publish (by-pnu-auto-promote.sh), theirs too.
-        del self.reads["parcel-building-permits"]
-        self.unpublished = {"parcel-building-permits"}
+        # hold back every lane's first publish (by-pnu-auto-promote.sh), theirs too. The bake is read from the list:
+        # the Basin move takes the bakes to AWS lanes one batch at a time (W129 moved the one this named).
+        job, lane = next((job, asset.lane) for job, asset in sorted(self.assets.items())
+                         if job.startswith("by_pnu_parcel_") and asset.lane in self.reads)
+        del self.reads[lane]
+        self.unpublished = {lane}
         owed, metrics, _, errors = self.tick()
         self.assertEqual(errors, [])
-        self.assertFalse(any("by_pnu_parcel_building_permits_bake" in line for line in owed))
-        self.assertIn('foundation_asset_owed{asset="perfectory://parcel-building-permits-by-pnu-section-packs",'
-                      'job_id="by_pnu_parcel_building_permits_bake"} 0', metrics)
+        self.assertFalse(any(job in line for line in owed))
+        self.assertIn(f'foundation_asset_owed{{asset="perfectory://{lane}-by-pnu-section-packs",job_id="{job}"}} 0', metrics)
         # Once a cut-over published it, a lane with no read yet is owed its bake, which records one.
         self.unpublished = set()
         owed, _, _, _ = self.tick()
-        self.assertTrue(any(line.startswith("foundation-asset-owed by_pnu_parcel_building_permits_bake ") for line in owed))
+        self.assertTrue(any(line.startswith(f"foundation-asset-owed {job} ") for line in owed))
 
     def test_a_cut_over_publishes_a_lane_when_its_publish_step_passed(self):
         with tempfile.TemporaryDirectory() as tmp:

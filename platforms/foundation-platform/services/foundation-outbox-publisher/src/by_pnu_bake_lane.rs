@@ -72,7 +72,7 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
     );
     let gold_table = by_pnu_serving_manifest_publish::gold_table(lane);
     ensure!(
-        gold_table.ends_with("_versions"),
+        lakehouse_domain::replaced_of(gold_table).is_some(),
         "{name} bakes {gold_table}, not a table of appended row versions: its change set is Spark's, its bake the host's"
     );
     let bake = Lane {

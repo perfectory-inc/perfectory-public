@@ -127,7 +127,8 @@
         "first_run": {
           "estimate_seconds": 600,
           "estimated_from": "computed from the lane's own bakes measured in its cut-over's bake step (by-pnu-pack-operator.sh parcel-sub-parcels bake, the same by-pnu-serving-bake.sh): 146 s on 2026-11-09 for 1,638,053 documents; the first scheduled bake after the publish may cut a whole generation (no reads.jsonl yet, root ADR-0468 §4), so 600 s, inside the 6,210 s share of the 115-minute limit"
-        }
+        },
+        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W129): its runs are its AWS lane's, and the host measures nothing of them."
       },
       "pool": "duckdb",
       "memory_claim": {
@@ -142,13 +143,14 @@
       "pipeline_graph_edges": [
         "gold-parcel-sub-parcels-versions-to-parcel-sub-parcels-by-pnu-section-packs"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-10T18:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      }
+      },
+      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W129): its Gold lives in the Lakekeeper catalog and its bake runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake, handover none); the host has no route to that catalog."
     }
   ],
   "assets": [

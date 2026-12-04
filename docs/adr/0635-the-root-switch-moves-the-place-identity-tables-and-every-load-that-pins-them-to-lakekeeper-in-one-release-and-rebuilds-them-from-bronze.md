@@ -273,3 +273,18 @@ B5c 의 Spark Gold 를 읽으므로 그것들 뒤에 옮긴다.
   마이그레이션의 표 이름을 맞추고, 내보내기는 쓰기 권한이 남아 있으면 실패한다.
 - **다음:** AWS 레인 `industrial_complex_canonical_load` 는 W129 의 Gold 이사(#2021·#2023) 위에 따로 선다. 그 레인은 RDS 의 표가
   비어 있으면 아무것도 쓰지 않고 기다린다(ADR-0616 §7: 빈 상태에서 시작하지 않음).
+
+## 2026-12-04 덧붙임: Basin 이사 B5 — 판 표를 굽는 by-PNU 묶음 레인의 굽기를 AWS 레인으로 (W129, 코디네이터 결정)
+
+B5a(1)의 다섯 종류 표를 굽는 작업(`by_pnu_parcel_{building_permits,demolitions,energy,register_masters,sub_parcels}_bake`)은
+호스트의 `host_scope collection` 밖이라 어디서도 돌지 않았다. 굽기와 서빙 내보내기도 B5 이다(코디네이터 12-04).
+
+- AWS 명령 하나 `run-by-pnu-bake`: `by-pnu-serving-bake.sh <lane>` 의 묶음 레인 길(상태 → 변경 집합 → PNU 앞자리 조각 내보내기의
+  재시도·쪼개기 → 발행 → 대체된 세대 정리)을 같은 발행기 명령을 자식으로 잇는다. 레인의 표가 판 표가 아니거나(필지·건물 패널의
+  Spark 변경 집합) 다른 레인의 문서를 따르는 레인은 호스트의 것으로 남는다.
+- 레인은 같은 id, `LANE=<묶음 레인>`, large, 쓰기는 종류의 서빙 폴더(`serving/parcels/<kind>/`)뿐, 원장 DB 없음. 끊긴 run 이 이어
+  갈 것(목표 세대, 조각 계획, 조각 요약)은 레인의 상태 객체다.
+- 운영자의 전량 굽기는 사람이 띄운 run 의 태그 `perfectory-platform/full-bake-reason` 이다(호스트 콘솔의 요청 파일 대신). 옮긴 표는
+  Lakekeeper 에서 다시 지어 서빙 묶음이 가리키던 Basin 스냅숏이 없으므로, 첫 굽기는 이 태그로 띄우는 전량 세대다.
+- 판 맞춤 관문(ADR-0291 §3): 필지 원천 계약의 승격이 하나뿐이면 모든 Gold 와 타일이 그 판에 있으므로 열린다. 둘 이상이면 Basin 의
+  Gold 와 호스트 타일 굽기 상태를 읽어야 해 AWS 레인은 닫힌 채 실패한다(아무것도 발행하지 않는다) — 필지판과 타일이 옮겨질 때까지.
