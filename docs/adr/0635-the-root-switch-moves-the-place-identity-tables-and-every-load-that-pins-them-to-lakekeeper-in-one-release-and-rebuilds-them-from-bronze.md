@@ -299,3 +299,18 @@ B5a(1)의 다섯 종류 표를 굽는 작업(`by_pnu_parcel_{building_permits,de
 바뀔 때만 돌아서, 그것을 더한 적용보다 늦게 내보낸 묶음은 다시 들일 길이 없었다. 그래서 묶음을 `config/table-moves.contract.json`
 하나에 두고(`table_move.rs` 가 컴파일 때 읽음), 들이기는 그 파일이 바뀌면 돌며 내보내기가 아직 없는 묶음이 있으면 실패해 다음
 적용에서 다시 돈다(출처와 같은 규칙). 호스트 읽기 전용 SQL 과 마이그레이션 표 이름은 `test_table_move.py` 가 그 계약과 맞춘다.
+
+## 2026-12-04 덧붙임: Basin 이사 B4b — 필지 등록부 (W121g, 코디네이터 결정 A)
+
+`silver.parcel_registry` 가 Lakekeeper 로 간다: place_id 쌍둥이(`place_id_release_stage`)가 읽는 두 표 중 하나다.
+
+- 적재는 같은 id 의 AWS 레인 `parcel_registry`(`run-parcel-registry`, `handover: none`, large)다. 호스트 순환
+  (`parcel-registry-cycle.sh`)의 제공 판 걸음, 곧 등록부가 아무것도 갖지 않은 시도마다 bootstrap 한 걸음을 한 프로세스에서 한다.
+  카탈로그는 환경이 이름한 것(`CatalogSettings`, #1902 의 부류)이다. 크기는 호스트 유닛의 3G 상한에서(측정 없음) large, 첫 run
+  을 재서 고친다.
+- 후보 판 앞당기기는 호스트 작업 `parcel_edition_readiness` 의 `readiness.json` 을 읽어 이번에 빠진다: 그동안 등록부는 계약이
+  판을 제공한 뒤 따라간다. 바로 다음 PR 이 그 작업을 AWS(Dagster 자산·센서)로 옮겨 앞당기기를 되살린다(정리 장부).
+- 호스트 작업이 꺼지면서 그 끝의 Spark `place_id_release_to_gold.py`(옛 `gold.place_id_*`)도 멈춘다: `*_versions` 쌍둥이가
+  이어받는다(W129, B5).
+- 작업의 간선에 `silver.parcel_lineage` 읽기를 넣었다(적재가 그 머리를 읽는데 빠져 있었다): 생성기가 그 select 권한을 준다.
+

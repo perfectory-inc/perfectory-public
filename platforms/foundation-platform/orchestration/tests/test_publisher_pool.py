@@ -73,6 +73,8 @@ LANE_COMMANDS = {
     "run-rt-molit-real-transaction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     # It reads the accepted editions, not the ledger (ADR-0148): no database work.
     "run-parcel-boundaries-silver": {},
+    # It reads its inputs through the catalog and commits there (B4 of the Basin move): no database work.
+    "run-parcel-registry": {},
     # A Gold of row versions reads its inputs through the catalog and commits there (root ADR-0635, B5): no database work.
     "run-gold-versions": {},
     # A by-PNU bake reads its Gold through the catalog and writes serving objects (root ADR-0635, B5): no database work.
