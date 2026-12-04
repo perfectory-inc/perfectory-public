@@ -69,7 +69,8 @@
         "first_run": {
           "estimate_seconds": 1500,
           "estimated_from": "computed, not measured: the first shadow build holds every key. It reads each input once into a local spool split by 시도: the served parcel edition's PNUs (about 40 million), the 건축인허가 basis outline (6,572,660 rows of every vintage, Trino 2026-11-22) with its parking (2,835,072 rows, measured 2026-11-09) joined by key, the eight detail files (the largest the 층별개요, 15,130,151 rows, and the 동별개요, 8,590,150), the 65,482 inspections and the 표제부 they name, and folds the about 4.32 million PNUs gold.parcel_building_permits holds. parcel-nearby read 39,861,511 rows and committed them in 1500 s under the same 8G cap (2026-11-19); this reads about 45 million input rows. About 1500 s, inside the 60-minute limit. Later runs rebuild the changed PNUs only."
-        }
+        },
+        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W129): its runs are its AWS lane's, and the host measures nothing of them."
       },
       "pool": "duckdb",
       "memory_claim": {
@@ -95,13 +96,14 @@
         "silver-parcel-boundaries-to-gold-parcel-building-permits-versions",
         "reference-legal-dong-code-change-to-gold-parcel-building-permits-versions"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-22T00:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      }
+      },
+      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W129): its table lives in the Lakekeeper catalog and its build runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-gold-versions, handover none); the host has no route to that catalog."
     },
     {
       "id": "by_pnu_parcel_building_permits_bake",
@@ -198,7 +200,8 @@
           "kind": "lakehouse_contract",
           "value": "gold.parcel_building_permits_versions"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "parcel-building-permits-by-pnu-section-packs",

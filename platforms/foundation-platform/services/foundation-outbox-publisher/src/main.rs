@@ -135,6 +135,7 @@ mod gold_documents_check;
 mod gold_takeover_sides;
 mod gold_versions_change_set;
 mod gold_versions_commit;
+mod gold_versions_lane;
 mod gold_versions_support;
 mod industrial_complex_notice_silver_load;
 mod industrial_complex_silver_load;
@@ -649,6 +650,10 @@ enum Command {
     RunIndustrialComplexSilver,
     #[command(name = "run-lineage-stewardship")]
     RunLineageStewardship,
+    /// A Gold of appended row versions as an AWS lane: the `build-*-versions` command its lane
+    /// names (root ADR-0635 addendum, B5).
+    #[command(name = "run-gold-versions")]
+    RunGoldVersions,
     #[command(name = "run-court-auction-silver")]
     RunCourtAuctionSilver,
     #[command(name = "run-onbid-public-auction-silver")]
@@ -1259,6 +1264,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunParcelBoundariesSilver => Box::pin(parcel_boundaries_silver_load::run()),
         Command::RunIndustrialComplexSilver => Box::pin(industrial_complex_silver_load::run_lane()),
         Command::RunLineageStewardship => Box::pin(lineage_stewardship_lane::run_lane()),
+        Command::RunGoldVersions => Box::pin(async { gold_versions_lane::run_lane() }),
         Command::RunCourtAuctionSilver => Box::pin(courtauction_silver_load::run_lane()),
         Command::RunOnbidPublicAuctionSilver => Box::pin(onbid_silver_load::run_lane()),
         Command::RunRtMolitRealTransactionSilver => Box::pin(rt_molit_silver_load::run_lane()),

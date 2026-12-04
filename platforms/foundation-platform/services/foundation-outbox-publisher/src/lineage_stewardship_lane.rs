@@ -371,7 +371,7 @@ impl Rules {
 }
 
 /// The running publisher's `subcommand`, with `env` over this run's environment.
-fn publisher(subcommand: &str, env: &[(&str, OsString)]) -> anyhow::Result<()> {
+pub(crate) fn publisher(subcommand: &str, env: &[(&str, OsString)]) -> anyhow::Result<()> {
     let mut command =
         Command::new(std::env::current_exe().context("cannot locate the running publisher")?);
     command
@@ -436,7 +436,7 @@ fn made(directory: PathBuf) -> anyhow::Result<PathBuf> {
     Ok(directory)
 }
 
-fn read_json(path: &Path) -> anyhow::Result<Value> {
+pub(crate) fn read_json(path: &Path) -> anyhow::Result<Value> {
     serde_json::from_slice(
         &std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?,
     )

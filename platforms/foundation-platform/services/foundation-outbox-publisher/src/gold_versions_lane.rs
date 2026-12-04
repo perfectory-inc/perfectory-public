@@ -1,0 +1,83 @@
+//! `run-gold-versions`: a Gold of appended row versions as one AWS lane command (root ADR-0635
+//! addendum, B5 of the Basin move).
+//!
+//! The host ran each as `gold-versions-build.sh <lane>`: the lane's `build-*-versions` command
+//! with its summary file, then the outcome line from that summary. Here the lane's contract names
+//! the command (`BUILD` in its environment), which runs as a child of this one with this run's
+//! environment (its catalog client, its tables) and a summary in the run's output folder; only
+//! this command reports to Dagster, from that summary. The host's takeover verdict does not move:
+//! every lane that moves serves its versions table already.
+
+use std::path::PathBuf;
+
+use anyhow::{ensure, Context};
+use foundation_publisher_core::pipes;
+use serde_json::Value;
+
+use crate::{
+    kind_versions_build::SUMMARY_ENV,
+    lineage_stewardship_lane::{publisher, read_json},
+    public_data_control_support::required_env_value,
+};
+
+const PREFIX: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS";
+
+/// One run of the lane's build.
+///
+/// # Errors
+/// The contract names no build command, the build fails, or its summary names no outcome.
+pub(crate) fn run_lane() -> anyhow::Result<()> {
+    let build = required_env_value(&format!("{PREFIX}_BUILD"))?;
+    ensure!(
+        is_versions_build(&build),
+        "{PREFIX}_BUILD is {build:?}: not a build-*-versions command"
+    );
+    let work = PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?);
+    let summary_path = work.join("summary.json");
+    publisher(&build, &[(SUMMARY_ENV, summary_path.clone().into())])?;
+    let summary = read_json(&summary_path)?;
+    let word = outcome_word(&summary)?;
+    println!("gold-versions-lane {build} {}", summary_line(&summary));
+    pipes::outcome(word, Some(&summary));
+    Ok(())
+}
+
+fn is_versions_build(command: &str) -> bool {
+    command
+        .strip_prefix("build-")
+        .and_then(|rest| rest.strip_suffix("-versions"))
+        .is_some_and(|kind| !kind.is_empty())
+}
+
+/// The job's word for the build's summary, as the host script read it: `committed` changed the
+/// table; `unchanged` did not.
+fn outcome_word(summary: &Value) -> anyhow::Result<&'static str> {
+    match summary["outcome"]
+        .as_str()
+        .context("the build's summary names no outcome")?
+    {
+        "committed" => Ok("changed"),
+        "unchanged" => Ok("unchanged"),
+        other => {
+            anyhow::bail!("the build's summary says {other:?}: neither committed nor unchanged")
+        }
+    }
+}
+
+/// The host script's journal fields: the outcome, the version committed and the keys it changed.
+fn summary_line(summary: &Value) -> String {
+    let changed: u64 = ["added", "changed", "removed"]
+        .iter()
+        .filter_map(|key| summary["diff"][key].as_u64())
+        .sum();
+    format!(
+        "outcome={} version_seq={} keys_changed={changed}",
+        summary["outcome"].as_str().unwrap_or("-"),
+        summary["version_seq"]
+            .as_i64()
+            .map_or_else(|| "-".to_owned(), |sequence| sequence.to_string()),
+    )
+}
+
+#[cfg(test)]
+mod tests;

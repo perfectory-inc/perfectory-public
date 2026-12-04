@@ -32,7 +32,8 @@
         "first_run": {
           "estimate_seconds": 900,
           "estimated_from": "computed, not measured: the first shadow build holds every key, so it reads the served parcel edition's PNUs (about 40 million, the read parcel-nearby's full build also makes, p90 1,502 s with its spatial work) and 621,193 sites (2026-11-09) and folds them in one statement; without the spatial work about 900 s, inside the 60-minute limit. Later runs rebuild the changed PNUs only."
-        }
+        },
+        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W129): its runs are its AWS lane's, and the host measures nothing of them."
       },
       "pool": "duckdb",
       "memory_claim": {
@@ -47,13 +48,14 @@
         "silver-parcel-boundaries-to-gold-parcel-register-masters-versions",
         "reference-legal-dong-code-change-to-gold-parcel-register-masters-versions"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-22T00:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      }
+      },
+      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W129): its table lives in the Lakekeeper catalog and its build runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-gold-versions, handover none); the host has no route to that catalog."
     },
     {
       "id": "by_pnu_parcel_register_masters_bake",
@@ -150,7 +152,8 @@
           "kind": "lakehouse_contract",
           "value": "gold.parcel_register_masters_versions"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "parcel-register-masters-by-pnu-section-packs",
