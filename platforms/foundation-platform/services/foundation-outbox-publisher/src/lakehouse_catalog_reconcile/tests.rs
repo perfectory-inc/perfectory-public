@@ -36,6 +36,19 @@ fn a_declared_table_resolves_to_its_contract() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The reconciler lays out every declared table before it makes one: a partition or sort field that names
+/// no column of the contract fails the pull request. 2026-12-04: `silver.building_register_unit_area`'s
+/// `bucket(32, mgm_bldrgst_pk)` passed the checks, then failed the prod reconcile.
+#[test]
+fn a_declared_table_with_a_bucket_partition_is_laid_out() -> anyhow::Result<()> {
+    let table = "silver.building_register_unit_area";
+    let declared = declaration(&[table], json!({LANE: {"write": [table]}}))?;
+    assert_eq!(validate(&declared)?.len(), 1);
+    let (_, partition, _) = contract_layout(validate(&declared)?[0])?;
+    assert_eq!(partition.fields().len(), 1);
+    Ok(())
+}
+
 /// The declaration the Lakekeeper stack hands the reconciler (infra/aws-lakekeeper/reconciler.tf: the prod
 /// contract's warehouse, the generated declaration's tables and lanes) passes the reconciler's own checks, so
 /// a name it would refuse fails a pull request, not a release's apply. 2026-12-03: after the root switch every
