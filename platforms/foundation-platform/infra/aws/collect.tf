@@ -32,9 +32,12 @@ locals {
   # Its caller is infra/aws-ci's role perfectory-ci-cloudflare, which may invoke this alias alone.
   by_pnu_smoke = local.contract.ci.cloudflare.vend_alias
   # The lanes the Lakekeeper catalog grants a table (generated from the pipeline graph), and the catalog's name,
-  # which names each one's client slot (<name>/principal-<lane>, infra/aws-lakekeeper/identity.tf).
-  lakekeeper_lanes = jsondecode(file("${path.module}/../../config/lakekeeper-declaration.v1.json")).lanes
-  lakekeeper_name  = jsondecode(file("${path.module}/../../config/lakekeeper-prod.contract.json")).name
+  # which names each one's client parameters (/<name>/principal/<lane>/..., /<name>/catalog/...,
+  # infra/aws-lakekeeper/parameters.tf).
+  lakekeeper_lanes      = jsondecode(file("${path.module}/../../config/lakekeeper-declaration.v1.json")).lanes
+  lakekeeper_name       = jsondecode(file("${path.module}/../../config/lakekeeper-prod.contract.json")).name
+  lakekeeper_parameters = "arn:aws:ssm:${local.contract.region}:${local.contract.account.id}:parameter/${local.lakekeeper_name}"
+  lakekeeper_catalog    = [for field in ["token_uri", "scope", "catalog_uri", "warehouse"] : "${local.lakekeeper_parameters}/catalog/${field}"]
   # Source key slots, each with the lanes whose commands read it (contract collect.source_secrets).
   source_secrets = { for name, slot in local.collect.source_secrets : name => {
     slot  = slot
@@ -249,14 +252,14 @@ data "aws_iam_policy_document" "lane" {
       resources = [for name in statement.value : aws_secretsmanager_secret.source[name].arn]
     }
   }
-  # Its catalog client (a Secrets Manager ARN ends in six characters of its own, hence the one wildcard); the slot's
-  # own policy refuses every other reader (infra/aws-lakekeeper/identity.tf).
+  # Its catalog client: its own client's parameters and the catalog's address, in one GetParameters. The parameters'
+  # key lets this role decrypt its own client secret alone (infra/aws-lakekeeper/parameters.tf).
   dynamic "statement" {
     for_each = contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []
     content {
       sid       = "ReadItsCatalogClient"
-      actions   = ["secretsmanager:GetSecretValue"]
-      resources = ["arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${local.lakekeeper_name}/principal-${statement.value}-??????"]
+      actions   = ["ssm:GetParameters"]
+      resources = concat([for field in ["client_id", "client_secret"] : "${local.lakekeeper_parameters}/principal/${statement.value}/${field}"], local.lakekeeper_catalog)
     }
   }
 }

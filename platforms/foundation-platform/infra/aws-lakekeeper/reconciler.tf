@@ -82,9 +82,15 @@ data "aws_iam_policy_document" "reconciler_execution" {
     resources = ["${aws_cloudwatch_log_group.lakekeeper.arn}:log-stream:reconciler/*"]
   }
   statement {
-    sid       = "InjectTheOperatorAndTheWarehouseCredential"
+    sid       = "InjectTheWarehouseCredential"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.principal[local.operator].arn, aws_secretsmanager_secret.r2_warehouse_credential.arn]
+    resources = [aws_secretsmanager_secret.r2_warehouse_credential.arn]
+  }
+  # The operator's client; the key's policy lets this role decrypt the operator's secret alone (parameters.tf).
+  statement {
+    sid       = "InjectTheOperator"
+    actions   = ["ssm:GetParameters"]
+    resources = [aws_ssm_parameter.client_id[local.operator].arn, aws_ssm_parameter.client_secret[local.operator].arn]
   }
 }
 
@@ -120,14 +126,15 @@ resource "aws_ecs_task_definition" "reconciler" {
       LAKEHOUSE_RECONCILE_DECLARATION = jsonencode(local.reconciler_declaration)
     } : { name = key, value = value }]
     secrets = [
-      { name = "LAKEHOUSE_RECONCILE_CLIENT_ID", valueFrom = "${aws_secretsmanager_secret.principal[local.operator].arn}:client_id::" },
-      { name = "LAKEHOUSE_RECONCILE_CLIENT_SECRET", valueFrom = "${aws_secretsmanager_secret.principal[local.operator].arn}:client_secret::" },
+      { name = "LAKEHOUSE_RECONCILE_CLIENT_ID", valueFrom = aws_ssm_parameter.client_id[local.operator].arn },
+      { name = "LAKEHOUSE_RECONCILE_CLIENT_SECRET", valueFrom = aws_ssm_parameter.client_secret[local.operator].arn },
       { name = "LAKEHOUSE_RECONCILE_R2_CREDENTIAL", valueFrom = aws_secretsmanager_secret.r2_warehouse_credential.arn },
     ]
     readonlyRootFilesystem = false
     logConfiguration       = local.logs["reconciler"]
   }])
-  depends_on = [aws_secretsmanager_secret_version.principal]
+  # Its role may read the operator's parameters before a task of it runs (the reconcile run in the same apply).
+  depends_on = [aws_iam_role_policy.reconciler_execution]
 }
 
 # Runs when its definition changes: a new image, or a new declaration; and on every dispatched apply (rebuild_request is

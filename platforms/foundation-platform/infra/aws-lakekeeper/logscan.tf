@@ -11,7 +11,7 @@ locals {
       SECRET_CATALOG_KEY      = "${aws_secretsmanager_secret.catalog_encryption_key.arn}:key::"
       SECRET_AUTHZ_KEY        = "${aws_secretsmanager_secret.authz_key.arn}:key::"
     },
-    { for name, secret in aws_secretsmanager_secret.principal : "SECRET_CLIENT_${upper(replace(name, "-", "_"))}" => "${secret.arn}:client_secret::" },
+    { for name, parameter in aws_ssm_parameter.client_secret : "SECRET_CLIENT_${upper(replace(name, "-", "_"))}" => parameter.arn },
   )
 }
 
@@ -32,7 +32,13 @@ data "aws_iam_policy_document" "logscan_execution" {
   statement {
     sid       = "InjectTheSecretsItLooksFor"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = concat([for secret in aws_secretsmanager_secret.database : secret.arn], [for secret in aws_secretsmanager_secret.principal : secret.arn], [aws_secretsmanager_secret.catalog_encryption_key.arn, aws_secretsmanager_secret.authz_key.arn])
+    resources = concat([for secret in aws_secretsmanager_secret.database : secret.arn], [aws_secretsmanager_secret.catalog_encryption_key.arn, aws_secretsmanager_secret.authz_key.arn])
+  }
+  # Every principal's client secret; the key's policy lets this role decrypt them all (parameters.tf).
+  statement {
+    sid       = "InjectTheClientSecretsItLooksFor"
+    actions   = ["ssm:GetParameters"]
+    resources = [for parameter in aws_ssm_parameter.client_secret : parameter.arn]
   }
 }
 

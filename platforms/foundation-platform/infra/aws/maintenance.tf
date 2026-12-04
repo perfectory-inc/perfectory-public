@@ -2,34 +2,23 @@
 # (orchestration/dagster/aws/maintenance.py) run as small runs of that location, with the maintenance role; each run
 # starts one task of the Spark task definition below through Dagster Pipes (dagster_aws.pipes.PipesECSClient) and waits
 # for it. The task is the stock Spark image with Iceberg's runtime (the release's maintenance image, Dockerfile.maintenance);
-# its execution role injects the maintenance principal's catalog client from that principal's slot, which refuses every
-# other reader (infra/aws-lakekeeper identity.tf); storage is reached with the credentials the catalog vends per table,
+# its execution role injects the maintenance principal's catalog client from that principal's parameters, whose key lets
+# no other role decrypt its secret (infra/aws-lakekeeper parameters.tf); storage is reached with the credentials the catalog vends per table,
 # never a key of its own (root ADR-0624 §5-2). No code server of its own (owner, 2026-12-02).
 
 locals {
   maintenance       = local.contract.maintenance
   maintenance_aws   = jsondecode(file("${path.module}/../lakehouse/contracts/lakehouse-maintenance.contract.json")).aws
-  maintenance_slot  = "${local.lakekeeper_name}/principal-${local.maintenance.principal}"
   maintenance_spark = "arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.maintenance.spark_family}"
+  # The catalog client it injects: the maintenance principal's parameters and the catalog's address (by full ARN, as ECS
+  # takes a parameter of the same Region by name or ARN).
+  maintenance_client = merge(
+    { for field in ["client_id", "client_secret"] : field => "${local.lakekeeper_parameters}/principal/${local.maintenance.principal}/${field}" },
+    { for field in ["token_uri", "scope", "catalog_uri", "warehouse"] : field => "${local.lakekeeper_parameters}/catalog/${field}" },
+  )
 }
 
-# The slot the Lakekeeper stack writes (it is applied before this one, root ADR-0627), listed rather than read: until
-# that stack has made it (a pull request's plan before the apply), there is no Spark task definition yet, not a failed
-# plan. ECS injects a secret by its full ARN only, so the ARN is the listed one.
-data "aws_secretsmanager_secrets" "maintenance_slot" {
-  filter {
-    name   = "name"
-    values = [local.maintenance_slot]
-  }
-}
-
-locals {
-  # The name filter matches a prefix: the slot is the ARN of exactly its name and Secrets Manager's six characters.
-  maintenance_slot_arn = one([for arn in data.aws_secretsmanager_secrets.maintenance_slot.arns : arn
-  if can(regex(":secret:${local.maintenance_slot}-[A-Za-z0-9]{6}$", arn))])
-}
-
-# The Spark task's execution role: write its logs, and read the one slot it injects.
+# The Spark task's execution role: write its logs, and read the parameters it injects.
 resource "aws_iam_role" "maintenance_spark_execution" {
   name                 = "${local.project}-${local.contract.maintenance.spark_execution_role}"
   path                 = local.contract.ecs.run_role_path
@@ -45,8 +34,8 @@ data "aws_iam_policy_document" "maintenance_spark_execution" {
   }
   statement {
     sid       = "InjectTheMaintenanceClient"
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = ["arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${local.maintenance_slot}-??????"]
+    actions   = ["ssm:GetParameters"]
+    resources = values(local.maintenance_client)
   }
 }
 
@@ -56,10 +45,10 @@ resource "aws_iam_role_policy" "maintenance_spark_execution" {
   policy = data.aws_iam_policy_document.maintenance_spark_execution.json
 }
 
-# Only once the applied release's record names the maintenance image (a release before it gives null) and the slot is
-# there to inject.
+# Only once the applied release's record names the maintenance image (a release before it gives null). The parameters
+# are the Lakekeeper stack's, applied before this one (root ADR-0627).
 resource "aws_ecs_task_definition" "maintenance_spark" {
-  count                    = var.maintenance_image == null || local.maintenance_slot_arn == null ? 0 : 1
+  count                    = var.maintenance_image == null ? 0 : 1
   family                   = local.maintenance.spark_family
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
@@ -76,7 +65,7 @@ resource "aws_ecs_task_definition" "maintenance_spark" {
     essential = true
     secrets = [for field in ["client_id", "client_secret", "token_uri", "scope", "catalog_uri", "warehouse"] : {
       name      = upper(field)
-      valueFrom = "${local.maintenance_slot_arn}:${field}::"
+      valueFrom = local.maintenance_client[field]
     }]
     # Spark in local mode names its driver by the host's name, which a task's container need not resolve (the release
     # build's network-less check failed on it, 2026-12-02): the driver is this container, so it is localhost.

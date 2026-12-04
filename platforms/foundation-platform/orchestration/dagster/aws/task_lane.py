@@ -215,6 +215,7 @@ def main(argv):
 
         try:
             result = collect_lane.collect(job_id, run_id, boto3.client("secretsmanager", region_name=region),
+                                          boto3.client("ssm", region_name=region),
                                           boto3.client("lambda", region_name=region), print, launch,
                                           files=releases, task=True)
             message = {"outcome": result["outcome"], "seconds": result["seconds"], "ran": True,

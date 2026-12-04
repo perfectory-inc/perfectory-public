@@ -172,14 +172,14 @@ tofu apply "$TF_DATA_DIR/plan"
 AWS 레인으로 옮기고 호스트에서 끈다(`enabled: false`, 인계). 카탈로그가 쥐는 것은 손으로 적지 않는다: 생성기(`scripts/catalog/declared_definitions.py`
 `lakekeeper_declaration`)가 파이프라인 그래프에서 `config/lakekeeper-declaration.v1.json` 을 만든다 — 표, 레인마다의 권한(읽는 표에 `select`, 적재가
 쓰는 표에 `write`), 레인과 함께 옮기는 Bronze 원천. 그 표를 건드리는 켜진 호스트 작업이 있으면 생성이 거부한다. 이 스택은 그 파일에서 레인마다
-Cognito 클라이언트와 칸(`perfectory-lakekeeper-prod/principal-<레인>`: 클라이언트와 카탈로그 주소·토큰 끝점·범위·창고, 그 레인의 실행 역할만 읽는다)을
+Cognito 클라이언트와 SSM 매개변수(`/perfectory-lakekeeper-prod/principal/<레인>/client_id`·`client_secret`, 카탈로그 주소·토큰 끝점·범위·창고는 모두가 함께 쓰는 `/perfectory-lakekeeper-prod/catalog/...`; 비밀은 키 정책이 그 레인의 실행 역할에만 복호화를 허락한다, `parameters.tf`)를
 만들고, 플랫폼의 태스크 보안 그룹에서 카탈로그 포트로 가는 길을 열며, 조정기가 표를 만들고 권한을 준다.
 
 순서(병합 뒤, 노트북; 플랫폼 스택은 `docs/runbooks/aws-platform.md` 의 적용):
 
 1. 호스트: 병합이 자동 배포되면 그 작업들이 꺼지고, 원장 내보내기(`bronze_ledger_export`, 배포 뒤 한 번)가 원천마다
    `control/evidence/ledger_move/<날짜>-<원천>.jsonl.gz` 를 쓴다. 그 객체들이 있는지 읽기 키로 본다.
-2. 이 스택 prod 적용(`code_location_image` = 그 커밋의 `dagster_image`): 클라이언트·칸·보안 그룹 규칙, 그리고 조정기가 표 둘을 비게 만들고 권한을
+2. 이 스택 prod 적용(`code_location_image` = 그 커밋의 `dagster_image`): 클라이언트·매개변수·보안 그룹 규칙, 그리고 조정기가 표 둘을 비게 만들고 권한을
    주며 드리프트 0 이어야 적용이 끝난다.
 3. 플랫폼 스택 적용(같은 이미지): 레인 역할·창구 alias, 배포 전 사슬의 셋째 걸음 `ledger-import`(원장 내보내기를 AWS 원장에 들인다; 한 번 들인
    줄은 다시 들이지 않는다), 그다음 서비스가 새 코드 위치로 옮긴다.

@@ -16,12 +16,12 @@ locals {
   # operator with the warehouse's R2 credential too: the one task that hands it to Lakekeeper (warehouse.tf).
   probes = !local.env.probes ? {} : merge(
     { for name, principal in local.env.identity.principals : name => {
-      principal = name, secret = aws_secretsmanager_secret.principal[name].arn, declared = principal.declared, r2 = false
+      principal = name, client = true, declared = principal.declared, r2 = false
     } },
-    { anonymous = { principal = "anonymous", secret = null, declared = false, r2 = false } },
-    { warehouse = { principal = local.operator, secret = aws_secretsmanager_secret.principal[local.operator].arn, declared = true, r2 = true } },
+    { anonymous = { principal = "anonymous", client = false, declared = false, r2 = false } },
+    { warehouse = { principal = local.operator, client = true, declared = true, r2 = true } },
     { for name in var.code_location_image == null ? [] : ["rust"] : name => {
-      principal = local.operator, secret = aws_secretsmanager_secret.principal[local.operator].arn, declared = true, r2 = false
+      principal = local.operator, client = true, declared = true, r2 = false
     } },
   )
   # A probe's program comes in its environment, gzip-compressed and base64-encoded (OpenTofu's base64gzip): the shared
@@ -95,12 +95,13 @@ data "aws_iam_policy_document" "probe_execution" {
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["${aws_cloudwatch_log_group.lakekeeper.arn}:log-stream:probe/${each.key}/*"]
   }
+  # Its own client's parameters; the key's policy lets this role decrypt only its own secret (parameters.tf).
   dynamic "statement" {
-    for_each = each.value.secret == null ? [] : [each.value.secret]
+    for_each = each.value.client ? [each.value.principal] : []
     content {
-      sid       = "InjectItsOwnClientSecret"
-      actions   = ["secretsmanager:GetSecretValue"]
-      resources = [statement.value]
+      sid       = "InjectItsOwnClient"
+      actions   = ["ssm:GetParameters"]
+      resources = [aws_ssm_parameter.client_id[statement.value].arn, aws_ssm_parameter.client_secret[statement.value].arn]
     }
   }
   dynamic "statement" {
@@ -147,9 +148,9 @@ resource "aws_ecs_task_definition" "probe" {
       PRINCIPAL   = each.value.principal
       DECLARED    = tostring(each.value.declared)
     }) : { name = key, value = value }]
-    secrets = concat(each.value.secret == null ? [] : [
-      { name = "CLIENT_ID", valueFrom = "${each.value.secret}:client_id::" },
-      { name = "CLIENT_SECRET", valueFrom = "${each.value.secret}:client_secret::" },
+    secrets = concat(!each.value.client ? [] : [
+      { name = "CLIENT_ID", valueFrom = aws_ssm_parameter.client_id[each.value.principal].arn },
+      { name = "CLIENT_SECRET", valueFrom = aws_ssm_parameter.client_secret[each.value.principal].arn },
       ], each.value.r2 ? [
       { name = "R2_CREDENTIAL", valueFrom = aws_secretsmanager_secret.r2_warehouse_credential.arn },
     ] : [])
@@ -157,7 +158,6 @@ resource "aws_ecs_task_definition" "probe" {
     mountPoints            = [{ sourceVolume = "work", containerPath = "/work", readOnly = false }]
     logConfiguration       = local.logs["probe"]
   }])
-  depends_on = [aws_secretsmanager_secret_version.principal]
 }
 
 # The publisher's own posture on AWS: its code-location runs keep a writable root file system (infra/aws).
@@ -187,13 +187,12 @@ resource "aws_ecs_task_definition" "rust_probe" {
       LAKEHOUSE_CHECK_TABLE       = "silver.w109_rust_smoke"
     } : { name = key, value = value }]
     secrets = [
-      { name = "LAKEHOUSE_CHECK_CLIENT_ID", valueFrom = "${each.value.secret}:client_id::" },
-      { name = "LAKEHOUSE_CHECK_CLIENT_SECRET", valueFrom = "${each.value.secret}:client_secret::" },
+      { name = "LAKEHOUSE_CHECK_CLIENT_ID", valueFrom = aws_ssm_parameter.client_id[each.value.principal].arn },
+      { name = "LAKEHOUSE_CHECK_CLIENT_SECRET", valueFrom = aws_ssm_parameter.client_secret[each.value.principal].arn },
     ]
     readonlyRootFilesystem = false
     logConfiguration       = local.logs["probe"]
   }])
-  depends_on = [aws_secretsmanager_secret_version.principal]
 }
 
 moved {

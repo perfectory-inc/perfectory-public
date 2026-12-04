@@ -499,8 +499,8 @@ class UnderPipes(unittest.TestCase):
             fake = pathlib.Path(scratch) / "publisher.py"
             fake.write_text(PIPES_PUBLISHER, encoding="utf-8")
 
-            def collect(job_id, run_id, secrets, vendor, log, launch):
-                return real(job_id, run_id, plain.secrets_for(*lane["secrets"]), plain.Vendor(), log, launch,
+            def collect(job_id, run_id, secrets, parameters, vendor, log, launch):
+                return real(job_id, run_id, plain.secrets_for(*lane["secrets"]), plain.Parameters({}), plain.Vendor(), log, launch,
                             program=[sys.executable, str(fake)], store_factory=lambda credentials: store)
 
             env = {"FAKE_PREFIX": lane["env_prefix"], "FAKE_WORD": word, "FAKE_EXIT": str(exit_code)}
@@ -766,8 +766,8 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
             fake = pathlib.Path(scratch) / "publisher.py"
             fake.write_text(FILES_PUBLISHER, encoding="utf-8")
 
-            def collect(job_id, run_id, secrets, vendor, log, launch, files=None):
-                return real(job_id, run_id, plain.secrets_for(*lane["secrets"]), plain.Vendor(), log, launch,
+            def collect(job_id, run_id, secrets, parameters, vendor, log, launch, files=None):
+                return real(job_id, run_id, plain.secrets_for(*lane["secrets"]), plain.Parameters({}), plain.Vendor(), log, launch,
                             program=[sys.executable, str(fake)], store_factory=lambda credentials: plain.Store({}),
                             files=files)
 
