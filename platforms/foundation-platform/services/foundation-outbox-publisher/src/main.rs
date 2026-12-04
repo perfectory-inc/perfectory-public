@@ -39,6 +39,7 @@ use sqlx::PgPool;
 use tokio::sync::watch;
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
+mod administrative_boundary_load;
 mod administrative_boundary_postgis_publish;
 mod administrative_boundary_runtime_promote;
 mod administrative_boundary_static_release_publish;
@@ -652,6 +653,9 @@ enum Command {
     /// The parcel registry's AWS lane (B4 of the Basin move): the served edition's missing regions, one step each.
     #[command(name = "run-parcel-registry")]
     RunParcelRegistry,
+    /// The 읍면동 boundaries' AWS lane (B4c of the Basin move): the newest collection round the table does not hold.
+    #[command(name = "run-administrative-boundary")]
+    RunAdministrativeBoundary,
     #[command(name = "run-lineage-stewardship")]
     RunLineageStewardship,
     /// A Gold of appended row versions as an AWS lane: the `build-*-versions` command its lane
@@ -1271,6 +1275,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunParcelBoundariesSilver => Box::pin(parcel_boundaries_silver_load::run()),
         Command::RunIndustrialComplexSilver => Box::pin(industrial_complex_silver_load::run_lane()),
         Command::RunParcelRegistry => Box::pin(parcel_registry_load::run_lane()),
+        Command::RunAdministrativeBoundary => Box::pin(administrative_boundary_load::run()),
         Command::RunLineageStewardship => Box::pin(lineage_stewardship_lane::run_lane()),
         Command::RunGoldVersions => Box::pin(async { gold_versions_lane::run_lane() }),
         Command::RunByPnuBake => Box::pin(async { by_pnu_bake_lane::run_lane() }),

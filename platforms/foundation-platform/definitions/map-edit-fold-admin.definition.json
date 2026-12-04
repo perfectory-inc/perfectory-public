@@ -48,14 +48,15 @@
         "silver-map-edit-ledger-to-gold-administrative-boundary-served",
         "gold-administrative-boundary-served-to-admin-tiles"
       ],
-      "enabled": true,
-      "enabled_since": "2026-10-01T10:33:44Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "started_once_after_deploy": true,
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when an operator edits the map (root ADR-0112): `unchanged` is its normal outcome. That it keeps finishing is the done bound."
-      }
+      },
+      "disabled_reason": "Its input silver.administrative_boundary moved to the Lakekeeper catalog (B4c of the Basin move, root ADR-0635 addendum) and the host has no route to that catalog. Its AWS lane (B4, the map-edit fold) takes over; until then staff edits of an administrative boundary wait in silver.map_edit_ledger and the admin tiles keep their last fold. No bridge (owner 2026-12-04): the gap is a row of the cleanup ledger."
     }
   ],
   "assets": [
@@ -161,7 +162,7 @@
       ]
     },
     {
-      "from": "silver-administrative-boundaries",
+      "from": "silver-administrative-boundary",
       "to": "gold-administrative-boundary-served",
       "relation": "feeds",
       "status": "implemented",

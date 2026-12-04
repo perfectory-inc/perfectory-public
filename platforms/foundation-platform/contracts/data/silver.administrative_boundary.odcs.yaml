@@ -2,7 +2,7 @@
 # pipeline graph (root ADR-0123). Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "silver.administrative_boundaries"
+id: "silver.administrative_boundary"
 name: "행정경계(읍면동)"
 version: "1.0.0"
 status: "active"
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "silver.administrative_boundaries"
-    physicalName: "silver.administrative_boundaries"
+  - name: "silver.administrative_boundary"
+    physicalName: "silver.administrative_boundary"
     logicalType: "object"
     physicalType: "table"
     properties:
@@ -83,7 +83,7 @@ schema:
         description: "append_only"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "silver-administrative-boundaries"
+    value: "silver-administrative-boundary"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"

@@ -468,7 +468,7 @@
     [1, 2, 3, 4, 5, 6]
    ]
   },
-  "silver.administrative_boundaries": {
+  "silver.administrative_boundary": {
    "has_rows": true,
    "fields": [
     [1, "administrative_unit_id", "string", true],

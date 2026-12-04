@@ -78,5 +78,5 @@ customProperties:
       - "place_id"
   - property: "upstreamDatasets"
     value:
-      - "silver.administrative_boundaries"
+      - "silver.administrative_boundary"
       - "silver.parcel_registry"

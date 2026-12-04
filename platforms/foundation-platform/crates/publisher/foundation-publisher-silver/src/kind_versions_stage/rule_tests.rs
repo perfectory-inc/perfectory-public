@@ -20,7 +20,7 @@ fn found_and_allowed(rule: &CurrentRule, rows: &str) -> anyhow::Result<(i64, i64
 
 #[test]
 fn two_editions_tied_on_the_order_are_refused() -> anyhow::Result<()> {
-    let boundaries = contract("silver.administrative_boundaries")?;
+    let boundaries = contract("silver.administrative_boundary")?;
     let rule = CurrentRule::of(boundaries)?;
     assert_eq!(
         (rule.carried.as_slice(), rule.group, rule.editions),
