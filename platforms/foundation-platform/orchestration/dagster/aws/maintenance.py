@@ -9,7 +9,7 @@
   `concurrency.pools`, root ADR-0630 §3);
 - the run starts one ECS task of the maintenance Spark task definition (aws-platform.contract.json maintenance,
   infra/aws maintenance.tf: the stock Spark image with Iceberg's runtime) through Dagster Pipes (dagster_aws.pipes
-  PipesECSClient), in the run's own cluster and network (dagster-aws's helpers, as the run launcher finds them), with the
+  PipesECSClient), in the run's own cluster and network on the runs' capacity (collect_lane.child_task_kwargs), with the
   plan as the session's extras; the task reports each finished table's materialization (spark_maintenance.py), and the
   run fails, after recording the others, when a table did not finish. No code location of its own: a second always-on
   code server cost about 12 USD a month for minutes of work a day (owner, 2026-12-02).
@@ -112,8 +112,8 @@ def plan(tables, maintenance, engine=None):
 
 
 def spark_task(platform, maintenance, network):
-    """run_task's parameters for the Spark task: the run's cluster and network (`network`, dagster-aws's
-    get_task_kwargs_from_current_task), the contract's size, and spark-submit with the contract's master and driver
+    """run_task's parameters for the Spark task: the run's cluster, network and capacity (`network`,
+    collect_lane.child_task_kwargs), the contract's size, and spark-submit with the contract's master and driver
     memory (JVM settings, fixed before Spark reads its own)."""
     spark = maintenance["aws"]["spark"]
     size = maintenance["aws"]["run"]
@@ -137,15 +137,11 @@ def failed_tables(messages):
 def run_spark(context, tables, platform, maintenance):
     """One Spark task for `tables` through Pipes: the invocation, once the task ended."""
     import boto3
-    from dagster_aws.ecs.tasks import (get_current_ecs_task, get_current_ecs_task_metadata,
-                                       get_task_kwargs_from_current_task)
     from dagster_aws.pipes import PipesCloudWatchMessageReader, PipesECSClient
 
     region = platform["region"]
     ecs = boto3.client("ecs", region_name=region)
-    current = get_current_ecs_task_metadata()
-    task = get_current_ecs_task(ecs, current.task_arn, current.cluster)
-    network = get_task_kwargs_from_current_task(boto3.resource("ec2", region_name=region), current.cluster, task)
+    network = collect_lane.child_task_kwargs(platform, ecs, boto3.resource("ec2", region_name=region))
     client = PipesECSClient(client=ecs, message_reader=PipesCloudWatchMessageReader(
         client=boto3.client("logs", region_name=region)))
     return client.run(context=context, run_task_params=spark_task(platform, maintenance, network),
