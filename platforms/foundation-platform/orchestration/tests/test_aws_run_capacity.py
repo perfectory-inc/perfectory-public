@@ -62,8 +62,9 @@ class RunCapacityTest(unittest.TestCase):
         source = (AWS / "collect_lane.py").read_text(encoding="utf-8")
         self.assertIn('task.get("capacityProviderName"))', source)
 
-    def test_the_file_runs_of_a_task_lane_run_on_demand_and_no_other_run_does(self):
+    def test_loads_and_the_file_runs_of_a_task_lane_run_on_demand_and_collectors_on_spot(self):
         # W128b with W123o (2026-12-04): the backfill spgrlvvq lost 13 files to two Spot reclaims of one file run.
+        # W121g (2026-12-04): two land loads were cut about 50 minutes in; a load commits once at its end.
         contract = aws_stack.contract()
         long = contract["ecs"]["long_run_capacity_provider_strategy"]
         self.assertEqual(long, [{"capacityProvider": "FARGATE", "weight": 1}])
@@ -72,8 +73,13 @@ class RunCapacityTest(unittest.TestCase):
         lanes = contract["collect"]["lanes"]
         tasked = [lane_id for lane_id, lane in lanes.items() if (lane.get("files") or {}).get("task")]
         self.assertTrue(tasked)
+        loads = [lane_id for lane_id, lane in lanes.items() if collect_lane.started_by_inputs(lane)]
+        self.assertTrue(loads)
         for lane_id, lane in lanes.items():
             plain = collect_lane.run_tags(contract, lane_id, lane)
+            if lane_id in loads:
+                self.assertEqual(json.loads(plain[collect_lane.RUN_TASK_KWARGS_TAG]), {"capacityProviderStrategy": long}, lane_id)
+                continue
             self.assertNotIn(collect_lane.RUN_TASK_KWARGS_TAG, plain, lane_id)
             if not lane.get("files"):
                 continue
