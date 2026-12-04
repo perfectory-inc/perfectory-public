@@ -129,6 +129,14 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
                                  f"{name} declares a state prefix: it is generated")
 
 
+def bake_prefix(lane: str) -> str:
+    """The serving folder of a by-PNU kind lane: its host's object root's folder, then its kind (root ADR-0193 §4)."""
+    contract = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
+    line = contract["by_pnu_lanes"][lane]
+    root = contract[line["host"]]["object_key"]["root"]
+    return f"{root.rsplit('/', 1)[0]}/{line['kind']}/"
+
+
 class EachLaneHasItsOwnScope(unittest.TestCase):
     def test_every_lane_is_a_collector_or_a_load_of_the_job_list(self) -> None:
         jobs = {job["id"]: job for job in json.loads((PLATFORM / "orchestration" / "jobs.v1.json").read_text(encoding="utf-8"))["jobs"]}
@@ -163,6 +171,10 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             accepts = {parcel["prefix"]} if name == parcel["writer_lane"] else set()
             owned = ({handoffs[table] for table in declaration["lanes"].get(name, {}).get("write", []) if table in handoffs}
                      if lane["command"] == "run-silver-refresh" else set())
+            # A by-PNU bake writes its kind's serving objects only (W129): the host's roots with the kind inserted
+            # (root ADR-0193 §4), `serving/parcels/<kind>/` beside `.../by-pnu` and `.../packs`.
+            if lane["command"] == "run-by-pnu-bake":
+                owned |= {bake_prefix(lane["environment"]["LANE"])}
             for prefix in lane["write_prefixes"]:
                 self.assertTrue(BRONZE.match(prefix) or prefix in MEDIA or prefix in deltas or prefix in accepts
                                 or prefix in owned, f"{name}: {prefix}")

@@ -45,11 +45,13 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 
 
 def switched(collect_lane, lanes):
-    """The lanes load() defines: every one but a load lane with no Lakekeeper write grant yet, which stays paused until
-    its switch, as on AWS (definitions.lane_keys refuses it; the lineage lane failed the merge queue, #1888)."""
-    written = collect_lane.lakekeeper_declaration()["lanes"]
+    """The lanes load() defines: every one but a load lane with no Lakekeeper grant yet, which stays paused until its
+    switch, as on AWS (definitions.lane_keys refuses it; the lineage lane failed the merge queue, #1888). A lane that
+    only reads the catalog and writes serving objects (a by-PNU bake, W129) is its own asset."""
+    granted = collect_lane.lakekeeper_declaration()["lanes"]
     return {job_id: lane for job_id, lane in lanes.items()
-            if not collect_lane.started_by_inputs(lane) or written.get(job_id, {}).get("write")}
+            if not collect_lane.started_by_inputs(lane) or granted.get(job_id, {}).get("write")
+            or granted.get(job_id, {}).get("select")}
 
 
 def load(hosted=None, contract=None):

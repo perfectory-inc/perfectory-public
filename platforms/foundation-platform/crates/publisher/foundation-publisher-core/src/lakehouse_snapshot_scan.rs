@@ -83,6 +83,95 @@ pub trait LakehouseByteReader: Send + Sync {
     async fn read_range(&self, location: &str, range: Range<u64>) -> anyhow::Result<Vec<u8>>;
 }
 
+/// Reads one table's files with the credential the catalog vends for it on load (root ADR-0624 P7):
+/// in Lakekeeper mode a lane's own key pair reaches its Bronze prefixes only, never `tables/`
+/// (W129: the by-PNU bake on AWS). iceberg-rust's `FileIO` of the loaded table.
+pub struct TableFileReader {
+    file_io: iceberg::io::FileIO,
+}
+
+/// The reader of one table's files: the table's vended credential in Lakekeeper mode, the
+/// lakehouse key pair on the current catalog.
+pub enum TableReader {
+    /// Lakekeeper mode.
+    Vended(TableFileReader),
+    /// The current catalog.
+    Keys(LakehouseObjectReader),
+}
+
+impl TableReader {
+    /// The reader of `table_name`'s files as the run's environment names its catalog.
+    ///
+    /// # Errors
+    /// Returns a missing setting, and the catalog's refusal to load the table.
+    pub async fn for_table(table_name: &str) -> anyhow::Result<Self> {
+        let settings = crate::lakehouse_catalog::CatalogSettings::reader_from_env()?;
+        if settings.client.is_none() {
+            return Ok(Self::Keys(LakehouseObjectReader::from_env()?));
+        }
+        let catalog = crate::lakehouse_rest_catalog::open(settings.properties(&[])).await?;
+        let table = catalog
+            .load_table(&crate::lakehouse_catalog::table_ident(table_name)?)
+            .await
+            .with_context(|| format!("the catalog did not load {table_name}"))?;
+        Ok(Self::Vended(TableFileReader {
+            file_io: table.file_io().clone(),
+        }))
+    }
+}
+
+#[async_trait]
+impl LakehouseByteReader for TableFileReader {
+    async fn read(&self, location: &str) -> anyhow::Result<Vec<u8>> {
+        Ok(self
+            .file_io
+            .new_input(location)?
+            .read()
+            .await
+            .with_context(|| format!("failed to read lakehouse object {location}"))?
+            .to_vec())
+    }
+
+    async fn read_range(&self, location: &str, range: Range<u64>) -> anyhow::Result<Vec<u8>> {
+        use iceberg::io::FileRead;
+
+        let reader = self.file_io.new_input(location)?.reader().await?;
+        let mut body = Vec::with_capacity(usize::try_from(range.end.saturating_sub(range.start))?);
+        let mut start = range.start;
+        while start < range.end {
+            let end = range.end.min(start.saturating_add(RANGE_WINDOW_BYTES));
+            let window = reader.read(start..end).await.with_context(|| {
+                format!("failed to read bytes {start}..{end} of lakehouse object {location}")
+            })?;
+            ensure!(
+                u64::try_from(window.len()).ok() == Some(end - start),
+                "lakehouse object {location} answered bytes {start}..{end} with {} bytes",
+                window.len()
+            );
+            body.extend_from_slice(&window);
+            start = end;
+        }
+        Ok(body)
+    }
+}
+
+#[async_trait]
+impl LakehouseByteReader for TableReader {
+    async fn read(&self, location: &str) -> anyhow::Result<Vec<u8>> {
+        match self {
+            Self::Vended(reader) => reader.read(location).await,
+            Self::Keys(reader) => reader.read(location).await,
+        }
+    }
+
+    async fn read_range(&self, location: &str, range: Range<u64>) -> anyhow::Result<Vec<u8>> {
+        match self {
+            Self::Vended(reader) => reader.read_range(location, range).await,
+            Self::Keys(reader) => reader.read_range(location, range).await,
+        }
+    }
+}
+
 /// The longest range one request reads. A body that breaks off midway is asked for again whole
 /// (root ADR-0102), so a long column chunk is read in windows of the size a whole-object read
 /// already uses, each retried on its own.

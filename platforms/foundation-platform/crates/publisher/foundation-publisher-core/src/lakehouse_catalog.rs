@@ -184,6 +184,18 @@ impl CatalogSettings {
     }
 }
 
+/// The run's catalog as its environment names it ([`CatalogSettings::from_env`]): in Lakekeeper mode
+/// opened with the lane's client, whose grants decide what it reads (root ADR-0624 P6); on the
+/// current catalog with its token. Every command a lane on AWS runs opens its catalog here, never
+/// with `IcebergRestCatalog::new` over the token configuration alone, which asks Lakekeeper with no
+/// identity (W129: the Gold builds and the by-PNU bake).
+///
+/// # Errors
+/// Returns a missing or refused setting, and the catalog's refusal of the configuration.
+pub async fn catalog_from_env() -> anyhow::Result<IcebergRestCatalog> {
+    CatalogSettings::from_env()?.rest_catalog().await
+}
+
 /// Load-table answers from iceberg-catalog-rest, in the REST specification's own shape.
 pub struct IcebergRustTables {
     /// The catalog, opened with the lane's client.

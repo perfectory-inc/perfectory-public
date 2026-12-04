@@ -8,7 +8,7 @@ use foundation_publisher_silver::vworld_parcel_source_contract;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use serde_json::Value;
 
-const PARCEL_SOURCE_CONTRACT: &str =
+pub(crate) const PARCEL_SOURCE_CONTRACT: &str =
     include_str!("../../../infra/lakehouse/contracts/vworld-parcel-source-objects.json");
 pub(crate) const REBUILD_CONTRACT: &str =
     include_str!("../../../infra/lakehouse/contracts/gold-panel-rebuild.contract.json");

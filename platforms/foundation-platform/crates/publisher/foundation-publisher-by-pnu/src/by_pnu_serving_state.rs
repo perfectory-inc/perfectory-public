@@ -25,7 +25,6 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use anyhow::{bail, Context};
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde::Serialize;
 
 use crate::by_pnu_gateway_contract::{by_pnu_serving_patch_policy, ByPnuLane};
@@ -327,10 +326,9 @@ fn ascending(set: BTreeSet<u64>) -> Vec<u64> {
 }
 
 async fn current_snapshot(table: &str) -> anyhow::Result<Option<String>> {
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::from_env().context("failed to configure the Iceberg catalog")?,
-    )
-    .context("failed to build the Iceberg catalog client")?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+        .await
+        .context("failed to configure the Iceberg catalog")?;
     Ok(catalog
         .load_current_snapshot_manifest_list(table)
         .await

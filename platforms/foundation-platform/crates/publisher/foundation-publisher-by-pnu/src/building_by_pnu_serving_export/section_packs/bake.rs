@@ -31,9 +31,7 @@ use std::time::Instant;
 
 use anyhow::{ensure, Context};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
-use lakehouse_infrastructure::{
-    IcebergRestCatalog, IcebergSnapshotManifestList, LakehouseCatalogConfig,
-};
+use lakehouse_infrastructure::IcebergSnapshotManifestList;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use sha2::{Digest, Sha256};
@@ -53,7 +51,7 @@ use crate::by_pnu_serving_manifest::ServedManifest;
 use crate::by_pnu_serving_patch_export::{self as patch_export, PatchTarget};
 use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
-use crate::lakehouse_snapshot_scan::{scan_snapshot_rows_kept, KeptPrefix, LakehouseObjectReader};
+use crate::lakehouse_snapshot_scan::{scan_snapshot_rows_kept, KeptPrefix, TableReader};
 use crate::r2_layout::by_pnu_packs;
 
 /// The schema of a lane's export summary; the publish reads only its own lane's (a pack-only
@@ -334,14 +332,14 @@ pub struct PackEntry {
 /// Returns an error when the catalog or a manifest cannot be read.
 pub async fn plan_shards(lane: ByPnuLane) -> anyhow::Result<()> {
     let table = sections::gold_table(lane).table_name;
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::from_env().context("failed to configure the Iceberg catalog")?,
-    )?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+        .await
+        .context("failed to configure the Iceberg catalog")?;
     let snapshot = catalog
         .load_current_snapshot_manifest_list(table)
         .await?
         .with_context(|| format!("{table} has no current snapshot to plan"))?;
-    let lakehouse = LakehouseObjectReader::from_env()?;
+    let lakehouse = TableReader::for_table(table).await?;
     let max_rows = u64::try_from(MAX_ROWS_PER_RUN)?;
     let (shards, records) = crate::lakehouse_snapshot_scan::plan_snapshot_shards(
         &lakehouse, &snapshot, "pnu", max_rows,
@@ -385,11 +383,11 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     sections::check_contract_sections(lane)?;
     let mut config = BakeConfig::from_env(lane)?;
     let table = sections::gold_table(lane).table_name;
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::from_env().context("failed to configure the Iceberg catalog")?,
-    )?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+        .await
+        .context("failed to configure the Iceberg catalog")?;
     if let Some(pinned) = &config.expected_gold_snapshot {
-        let pins = crate::by_pnu_serving_pins::SnapshotPins::for_output(&config.output)?;
+        let pins = crate::by_pnu_serving_pins::SnapshotPins::for_output(&config.output).await?;
         crate::by_pnu_serving_pins::pin_bake(&pins, lane, table, pinned).await?;
     }
     let snapshot = crate::by_pnu_serving_pins::load_baked_snapshot(
@@ -398,7 +396,7 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
         config.expected_gold_snapshot.as_deref(),
     )
     .await?;
-    let lakehouse = LakehouseObjectReader::from_env()?;
+    let lakehouse = TableReader::for_table(table).await?;
     let store = ByPnuServingStore::open(lane, &config.output)?;
     let renderer = Renderer::load(lane).await?;
     // The first patch of a version that expands the served one also reads a sample of the rows
@@ -477,7 +475,7 @@ fn snapshot_provenance(snapshot: &IcebergSnapshotManifestList) -> PackProvenance
 async fn scan(
     config: &BakeConfig,
     renderer: &Renderer,
-    lakehouse: &LakehouseObjectReader,
+    lakehouse: &TableReader,
     snapshot: &IcebergSnapshotManifestList,
     probe: Option<&Probe>,
 ) -> anyhow::Result<(Vec<JsonMap<String, JsonValue>>, u64, ShardRead)> {

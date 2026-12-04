@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, Utc};
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+use lakehouse_infrastructure::IcebergRestCatalog;
 use uuid::Uuid;
 
 use crate::by_pnu_gateway_contract::ByPnuLane;
@@ -89,15 +89,13 @@ impl SnapshotPins {
     ///
     /// # Errors
     /// Returns an error when the catalog is not configured.
-    pub fn for_output(output: &ProfileStoreConfig) -> anyhow::Result<Self> {
+    pub async fn for_output(output: &ProfileStoreConfig) -> anyhow::Result<Self> {
         Ok(match output {
             ProfileStoreConfig::Local { root } => Self::LocalFile(root.join(LOCAL_TAGS_FILE)),
             ProfileStoreConfig::R2 => Self::Catalog(Box::new(
-                IcebergRestCatalog::new(
-                    LakehouseCatalogConfig::from_env()
-                        .context("the publish pins the reflected Gold snapshot in the catalog")?,
-                )
-                .context("failed to build the Iceberg catalog client")?,
+                foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+                    .await
+                    .context("the publish pins the reflected Gold snapshot in the catalog")?,
             )),
         })
     }

@@ -75,6 +75,8 @@ LANE_COMMANDS = {
     "run-parcel-boundaries-silver": {},
     # A Gold of row versions reads its inputs through the catalog and commits there (root ADR-0635, B5): no database work.
     "run-gold-versions": {},
+    # A by-PNU bake reads its Gold through the catalog and writes serving objects (root ADR-0635, B5): no database work.
+    "run-by-pnu-bake": {},
 }
 
 
