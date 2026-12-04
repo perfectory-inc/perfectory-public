@@ -148,12 +148,19 @@ fn a_binary_column_is_bytes_with_no_annotation_and_records_no_bounds() -> anyhow
     Ok(())
 }
 
-/// Every contracted table's layout builds: its partition transforms and sort columns name its columns
-/// (incident: the first Lakekeeper reconcile of B2's tables, 2026-12-04, read `bucket(32, mgm_bldrgst_pk)`
-/// as a column and failed the prod apply).
+/// Every contracted table a writer writes lays out: its partition transforms and sort columns name its
+/// columns (incident: the first Lakekeeper reconcile of B2's tables, 2026-12-04, read
+/// `bucket(32, mgm_bldrgst_pk)` as a column and failed the prod apply). A planned table with no writer
+/// (`Unwritten`) is laid out by the reconciler's own check when a declaration first names it.
 #[test]
-fn every_contracted_table_has_a_layout_and_a_bucket_is_iceberg_s_bucket() -> anyhow::Result<()> {
+fn every_written_table_has_a_layout_and_a_bucket_is_iceberg_s_bucket() -> anyhow::Result<()> {
     for contract in lakehouse_domain::industrial_complex_lakehouse_contracts() {
+        if matches!(
+            contract.row_versions,
+            lakehouse_domain::LakehouseRowVersions::Unwritten { .. }
+        ) {
+            continue;
+        }
         contract_layout(contract).with_context(|| contract.table_name)?;
     }
     let area = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
