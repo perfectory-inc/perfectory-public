@@ -424,6 +424,23 @@
         "write_prefixes": [],
         "read_prefixes": []
       },
+      "industrial_complex_canonical_load": {
+        "$comment": "Root ADR-0635 2026-12-04 addendum (W130): the canonical load (root ADR-0040, ADR-0564 §6) after the profile build, as the host ran it before its scope left derived jobs out (ADR-0625, 2026-11-27). It reads the current rows of gold.industrial_complex_profile through its Lakekeeper client and the table's vended credential, and inserts or updates catalog.industrial_complex in this ledger with the outbox events of the same rows. It waits (`waiting`) while that table holds no snapshot, and while catalog.industrial_complex holds no row: the host's rows move first (the industrial-complex table move), never from empty (ADR-0616 §7). small: 1,442 rows in one transaction; the host unit's cap was 1G and no run was measured.",
+        "role": "industrial-complex-canonical-load",
+        "command": "load-industrial-complex-canonical",
+        "env_prefix": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_CANONICAL_LOAD",
+        "started_by": "inputs",
+        "size": "small",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "CONFIRM": "true"
+        },
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": []
+      },
       "gold_parcel_building_permits_versions_build": {
         "role": "gold-parcel-building-permits-versions",
         "command": "run-gold-versions",

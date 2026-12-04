@@ -226,7 +226,8 @@ def unblank(env):
 def producers(job_id, platform=None, job_list=None):
     """The lanes here whose jobs produce an input of lane `job_id`: the jobs whose edges end at a node one of its
     edges starts from (job_specs.producers, the host's own answer for `started_by: inputs`), at a source group only
-    where the Bronze slugs their edges name meet (job_specs.feeds_through)."""
+    where the Bronze slugs their edges name meet (job_specs.feeds_through). Collectors and loads alike: a load after a
+    load (a Gold build after its Silver loads, the canonical load after its Gold build; W130) starts on its tables."""
     platform = platform or contract()
     job_list = job_list or jobs()
     graph = json.loads(GRAPH.read_text(encoding="utf-8"))
@@ -240,8 +241,39 @@ def producers(job_id, platform=None, job_list=None):
         shared = {edges[e]["to"] for e in by_id[other]["pipeline_graph_edges"] if e in edges} & inputs
         return bool(shared) and _job_specs().feeds_through(by_id[other], by_id[job_id], edges, kinds, shared)
 
-    return sorted(other for other in here if other != job_id and other in by_id and not started_by_inputs(here[other])
-                  and feeds(other))
+    return sorted(other for other in here if other != job_id and other in by_id and feeds(other))
+
+
+# The type of a pipeline graph node that is tables a migration declares in the foundation database (the AWS ledger).
+LEDGER_NODE_TYPE = "serving_group"
+
+
+def writes_ledger(job_id, job_list=None):
+    """Whether lane `job_id`'s job writes only the AWS ledger: every node its edges end at is a serving group, tables a
+    migration declares (root ADR-0616 A1b), and none is a Lakekeeper table. Such a load is its own asset, of kind
+    postgres (the industrial-complex canonical load, W130)."""
+    graph = json.loads(GRAPH.read_text(encoding="utf-8"))
+    edges = {edge["id"]: edge for edge in graph["edges"]}
+    kinds = {node["id"]: node["type"] for node in graph["nodes"]}
+    by_id = {entry["id"]: entry for entry in all_jobs(job_list or jobs())}
+    written = {edges[e]["to"] for e in by_id.get(job_id, {}).get("pipeline_graph_edges", []) if e in edges}
+    return bool(written) and all(kinds.get(node) == LEDGER_NODE_TYPE for node in written)
+
+
+# The catalog outbox's node in the pipeline graph: a node with an `emits` edge to it writes catalog.outbox_event rows.
+OUTBOX_NODE = "outbox-catalog-event-fanout"
+
+
+def emits_events(job_id, job_list=None):
+    """Whether lane `job_id`'s job writes a node the pipeline graph says emits catalog outbox events (an `emits` edge
+    from it to OUTBOX_NODE): the outbox relay starts after it as after a collector (root ADR-0636 §2; W130, the
+    industrial-complex canonical load writes its row changes' events with the rows)."""
+    graph = json.loads(GRAPH.read_text(encoding="utf-8"))
+    edges = {edge["id"]: edge for edge in graph["edges"]}
+    by_id = {entry["id"]: entry for entry in all_jobs(job_list or jobs())}
+    written = {edges[e]["to"] for e in by_id.get(job_id, {}).get("pipeline_graph_edges", []) if e in edges}
+    return any(edge["from"] in written and edge["to"] == OUTBOX_NODE and edge.get("relation") == "emits"
+               for edge in graph["edges"])
 
 
 def beat(lane):
