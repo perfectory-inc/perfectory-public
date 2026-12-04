@@ -747,3 +747,20 @@ run 도 울려, RAON 묶음의 계획 run 하나가 `unfetched` 검사로 실패
   같아, 수집과 적재 run 의 재시도(`collect.collector_run_retries`·`load_run_retries`)가 다시 돌린다. 긴 run(xlarge 적재)은 회수되면 처음부터
   다시 돈다.
 - 예상 절감: 월 약 31 USD(Spot 할인은 최대 70% 이고 값이 변한다). 적용 뒤 Cost Explorer 의 `SpotUsage` 줄로 잰다.
+
+## 2026-12-04 덧붙임 (W128 L3): 밖으로 나가는 길은 NAT 인스턴스 하나
+
+비용 정리(사장 승인 L3, 코디네이터 결정 2026-12-04). 태스크는 공인 IPv4 를 하나씩 받아 인터넷 게이트웨이로 나갔다(평균 9.75개, 월 35.6 USD).
+§1·§10 의 "NAT 게이트웨이 없음" 은 그대로다: NAT 게이트웨이는 시간 요금에 GB 당 0.059 USD 가 붙어 바꾸려던 주소보다 비싸다(R2·GHCR 이 인터넷에 있다).
+
+- 사설 서브넷의 길은 NAT 인스턴스 하나다: fck-nat 공식 모듈 `RaJiska/fck-nat/aws` 1.6.1(그 태그에서 읽음), 한 대짜리 Auto Scaling 그룹(죽으면 스스로
+  되살린다), 계약의 `network.egress.nat`(2a, t4g.micro), Elastic IP 하나(`infra/aws/nat.tf`). 역할은 작업 경계를 달고 관리 이름 안에 있으며, SSM 정책과
+  SSH 가 없다(그 안으로 들어가는 셸 없음). 월 약 12 USD(인스턴스 7.6 + 주소 3.65 + 디스크 0.8, 계산값). 처음 쓰는 외부 모듈이라 버전을 하나로 박고
+  (시험이 모든 CI 스택의 모듈에 요구한다), `hashicorp/cloudinit` 2.4.1 을 잠금 파일과 `required_providers` 에 더한다.
+- 플랫폼의 나가는 주소는 그 EIP 하나다. 계약 `network.egress.address` 가 그것을 적는 한 곳이다(첫 적용의 출력 `nat_public_ip` 에서 다음 PR 이 적는다).
+  제 공인 IP 를 지켜야 할 레인은 `network.egress.exceptions` 에 까닭과 함께 적는다. 지금은 없다: 주소를 거르는 두 원천(ca.kapanet.or.kr,
+  rt.molit.go.kr) 어느 쪽도 AWS 레인이 묻지 않는다(감정평가서 단계는 AWS 에서 꺼짐, ADR-0635 §7; rt.molit 수집기는 꺼짐, 2026-12-03).
+- 이 PR 은 길만 만든다. 서비스·run·일회성 태스크를 사설 서브넷으로 옮기는 것은 다음 PR 이다: Lakekeeper 스택은 플랫폼 스택보다 먼저 적용되므로,
+  길이 없는 채 옮기면 그 태스크가 이미지를 받지 못한다. 켜 둔 적 없는 옛 고정 출구(NAT 게이트웨이 시험, `egress.tf`, 2026-11-28 꺼짐)는 지운다.
+- 남는 위험: 나가는 길이 하나라 인스턴스가 죽으면 되살아날 때까지 몇 분 동안 모든 태스크가 밖에 닿지 못한다. t4g.micro 는 기본 64 Mbps,
+  크레딧으로 5 Gbps. 지나갈 바이트는 재지 못했다(Flow Logs·Container Insights 꺼짐): 옮긴 뒤 NetworkOut 과 크레딧을 보고 크기를 정한다.
