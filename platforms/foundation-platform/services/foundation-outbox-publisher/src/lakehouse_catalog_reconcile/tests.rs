@@ -36,24 +36,13 @@ fn a_declared_table_resolves_to_its_contract() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The reconciler lays out every declared table before it makes one: a partition or sort field that names
-/// no column of the contract fails the pull request. 2026-12-04: `silver.building_register_unit_area`'s
-/// `bucket(32, mgm_bldrgst_pk)` passed the checks, then failed the prod reconcile.
-#[test]
-fn a_declared_table_with_a_bucket_partition_is_laid_out() -> anyhow::Result<()> {
-    let table = "silver.building_register_unit_area";
-    let declared = declaration(&[table], json!({LANE: {"write": [table]}}))?;
-    assert_eq!(validate(&declared)?.len(), 1);
-    let (_, partition, _) = contract_layout(validate(&declared)?[0])?;
-    assert_eq!(partition.fields().len(), 1);
-    Ok(())
-}
-
 /// The declaration the Lakekeeper stack hands the reconciler (infra/aws-lakekeeper/reconciler.tf: the prod
-/// contract's warehouse, the generated declaration's tables and lanes) passes the reconciler's own checks, so
-/// a name it would refuse fails a pull request, not a release's apply. 2026-12-03: after the root switch every
-/// aws-apply stopped at `gold.lineage_review_queue_versions` (root ADR-0626 rule 7). The declaration is
-/// generated before the tests run (scripts/catalog/declared_definitions.py, CI's generate-declared step).
+/// contract's warehouse, the generated declaration's tables and lanes) passes the reconciler's own checks (names,
+/// namespaces, grants and each table's layout, `validate`), so what it would refuse fails a pull request, not a
+/// release's apply. 2026-12-03: after the root switch every aws-apply stopped at
+/// `gold.lineage_review_queue_versions` (root ADR-0626 rule 7); 2026-12-04: a declared table's
+/// `bucket(32, mgm_bldrgst_pk)` failed the prod reconcile. The declaration is generated before the tests run
+/// (scripts/catalog/declared_definitions.py, CI's generate-declared step).
 #[test]
 fn the_generated_declaration_passes_the_reconcilers_checks() -> anyhow::Result<()> {
     let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config");

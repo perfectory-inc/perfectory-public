@@ -31,53 +31,6 @@ def key_policy() -> dict:
     return body("data.aws_iam_policy_document.parameters_key", LAKEKEEPER)
 
 
-def render_key_policy(environment: str) -> dict:
-    """The parameters key's policy as IAM JSON for `environment`, from the stack's statements with their references
-    filled in from the contracts (prod's readers: the reconciler; dev's adds its probes and log scanner)."""
-    platform = aws_stack.contract()
-    env = json.loads((PLATFORM / "config" / f"lakekeeper-{environment}.contract.json").read_text(encoding="utf-8"))
-    name, region, account = env["name"], platform["region"], platform["account"]["id"]
-    values = {"local.account": account, "local.region": region, "local.name": name,
-              "local.parameter_arn": f"arn:aws:ssm:{region}:{account}:parameter/{name}",
-              "local.via_ssm": f"ssm.{region}.amazonaws.com", "local.platform.ecs.run_role_path": platform["ecs"]["run_role_path"],
-              "local.platform.ci.path": platform["ci"]["path"], "local.platform.ci.plan.role": platform["ci"]["plan"]["role"],
-              "local.platform.ci.apply.role": platform["ci"]["apply"]["role"]}
-    principals = set(env["identity"]["principals"])
-    readers = {"operator": {"role": f"/{name}-reconciler-execution", "principals": [env["identity"]["operator"]]}}
-    if env.get("probes"):
-        readers.update({f"probe-{p}": {"role": f"/{name}-probe-{p}-execution", "principals": [p]} for p in principals})
-        readers["logscan"] = {"role": f"/{name}-probe-logscan-execution", "principals": sorted(principals)}
-
-    def fill(text: str, reader: dict | None = None, key: str = "") -> object:
-        if reader is not None and text.startswith("${[for principal in statement.value.principals"):
-            return [f"arn:aws:ssm:{region}:{account}:parameter/{name}/principal/{p}/client_secret" for p in reader["principals"]]
-        if reader is not None:
-            text = text.replace("${statement.key}", key).replace("${statement.value.role}", reader["role"])
-        for reference, value in values.items():
-            text = text.replace("${" + reference + "}", value)
-        assert "${" not in text, text
-        return text
-
-    def statement(block: dict, reader: dict | None = None, key: str = "") -> dict:
-        out = {"Sid": fill(block.get("sid", ""), reader, key), "Effect": block.get("effect", "Allow"),
-               "Action": block["actions"], "Resource": block["resources"]}
-        out["Principal"] = {principal["type"]: [fill(each, reader, key) for each in principal["identifiers"]] for principal in block["principals"]}
-        conditions: dict = {}
-        for condition in block.get("condition", []):
-            filled = condition["values"] if isinstance(condition["values"], list) else [condition["values"]]
-            filled = [fill(value, reader, key) for value in filled]
-            flat = [item for value in filled for item in (value if isinstance(value, list) else [value])]
-            conditions.setdefault(condition["test"], {})[condition["variable"]] = flat
-        out["Condition"] = conditions
-        return out
-
-    policy = body("data.aws_iam_policy_document.parameters_key", LAKEKEEPER)
-    [dynamic] = policy["dynamic"]["statement"]
-    [content] = dynamic["content"]
-    return {"Version": "2012-10-17",
-            "Statement": [statement(each) for each in policy["statement"]] + [statement(content, reader, key) for key, reader in readers.items()]}
-
-
 def readers() -> dict:
     [content] = key_policy()["dynamic"]["statement"]
     return content
@@ -115,12 +68,6 @@ class TheKeyLetsEachReaderDecryptItsOwn(unittest.TestCase):
         self.assertNotIn("lane_principals", readers_text)
         self.assertNotIn("maintenance", readers_text)
         self.assertIn('operator = { role = "/${aws_iam_role.reconciler_execution.name}", principals = [local.operator] }', readers_text)
-
-    def test_rendered_the_policy_stays_under_90_percent_of_kms_s_limit(self) -> None:
-        # A plan cannot see this document when what it names changes in the same apply (a deferred data source), so
-        # aws-stack.py's oversized check can miss it: rendered here from the stack and the contracts, minified.
-        size = len(json.dumps(render_key_policy("prod"), separators=(",", ":")))
-        self.assertLess(size, 0.9 * 32768, size)
 
     def test_ci_reads_and_writes_through_ssm_under_this_catalog_s_path(self) -> None:
         policy = statements("data.aws_iam_policy_document.parameters_key", LAKEKEEPER)

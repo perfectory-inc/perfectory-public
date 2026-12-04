@@ -21,6 +21,9 @@ attributes that change, never a value; the apply's progress lines, without its o
 text, the variables file and the plan file stay in the work directory, and the last two are removed at the
 end. In GitHub Actions each value read back is masked before anything else runs.
 
+Every plan is validated before anything is printed or applied, the same in a pull request's plan and an apply's (W131):
+each policy document it renders is held under its size limit (oversized) and checked by IAM's own validator, Access
+Analyzer ValidatePolicy, which stops the plan on an ERROR finding (invalid).
 `--no-lock` (a pull request's plan): the plan role reads the state and writes nothing, not even the lock.
 `--require-no-changes`: exit 3 when the plan is not empty (CI's check of the stack only SSO applies).
 `--github-output`: write `changes=true|false` and `changed=<JSON list of the addresses that change>` to GITHUB_OUTPUT
@@ -65,6 +68,7 @@ memory peak is logged after an apply; and nothing is skipped: a missing secret f
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import datetime
 import importlib.util
 import json
@@ -128,7 +132,12 @@ def mask(values: list[str]) -> None:
 
 
 def aws(*args: str) -> str:
-    result = subprocess.run(["aws", *args, "--output", "json"], capture_output=True, text=True, encoding="utf-8", check=False)
+    """The AWS CLI, retrying a throttled call with the SDKs' adaptive mode unless the caller chose another
+    (https://docs.aws.amazon.com/sdkref/latest/guide/feature-retry-behavior.html): ValidatePolicy is throttled at
+    under a burst (W131, 2026-12-05: TooManyRequestsException after the default retries)."""
+    env = {"AWS_RETRY_MODE": "adaptive", "AWS_MAX_ATTEMPTS": "20", **os.environ}
+    result = subprocess.run(["aws", *args, "--output", "json"], capture_output=True, text=True, encoding="utf-8", check=False,
+                            env=env)
     if result.returncode != 0:
         raise fail(f"aws {' '.join(args[:2])} failed: {result.stderr.strip()[-600:]}")
     return result.stdout
@@ -330,6 +339,59 @@ def oversized(plan: dict) -> list[str]:
     return found
 
 
+def sent_policies(plan: dict) -> list[tuple[str, str, str]]:
+    """Each policy document the plan creates or updates, as (where, its validation type, the document): found by its
+    shape, a JSON object with a Statement, in any attribute of any resource, so no list of types is kept. A trust
+    policy is validated as one; an IAM resource's other documents are identity policies, any other a resource policy.
+    A document the plan cannot know before the apply is not in `after` and so not here."""
+    def walk(value: object, where: str):
+        if isinstance(value, dict):
+            for key, inner in value.items():
+                yield from walk(inner, f"{where}.{key}")
+        elif isinstance(value, list):
+            for index, inner in enumerate(value):
+                yield from walk(inner, f"{where}[{index}]")
+        elif isinstance(value, str) and value.lstrip().startswith("{"):
+            try:
+                document = json.loads(value)
+            except ValueError:
+                return
+            if isinstance(document, dict) and "Statement" in document:
+                yield where, value
+
+    found = []
+    for change in plan.get("resource_changes", []):
+        if change.get("mode") == "data" or not {"create", "update"} & set(change["change"]["actions"]):
+            continue
+        kind = change.get("type") or change["address"].split(".")[0]
+        for where, document in walk(change["change"].get("after") or {}, change["address"]):
+            if where.endswith(".assume_role_policy"):
+                found.append((where, "TRUST", document))
+            else:
+                found.append((where, "IDENTITY_POLICY" if kind.startswith("aws_iam_") else "RESOURCE_POLICY", document))
+    return found
+
+
+def invalid(plan: dict, region: str) -> list[str]:
+    """IAM's own validation of every policy document the plan sends (IAM Access Analyzer ValidatePolicy,
+    https://docs.aws.amazon.com/access-analyzer/latest/APIReference/API_ValidatePolicy.html; it takes the document alone
+    and reads nothing of the account): each ERROR finding, by where and code. An ERROR is a document IAM refuses, or a
+    statement that can never grant what it names, such as an action that does not exist
+    (https://docs.aws.amazon.com/IAM/latest/UserGuide/access-analyzer-reference-policy-checks.html). W131, 2026-12-05:
+    the edge role's front-door policy granted cloudfront:CreateDistributionWithTags, which is no action."""
+    def errors(sent: tuple[str, str, str]) -> list[str]:
+        where, kind, document = sent
+        typed = (["--policy-type", "RESOURCE_POLICY", "--validate-policy-resource-type", "AWS::IAM::AssumeRolePolicyDocument"]
+                 if kind == "TRUST" else ["--policy-type", kind])
+        findings = json.loads(aws("accessanalyzer", "validate-policy", "--region", region, *typed,
+                                  "--policy-document", document))["findings"]
+        return [f"{where}: {finding['issueCode']} ({finding['findingDetails']})" for finding in findings
+                if finding["findingType"] == "ERROR"]
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        return [error for found in pool.map(errors, sent_policies(plan)) for error in found]
+
+
 def outputs_changing(plan: dict) -> list[str]:
     return sorted(name for name, change in plan.get("output_changes", {}).items() if change["actions"] != ["no-op"])
 
@@ -479,6 +541,9 @@ def run(arguments: argparse.Namespace) -> int:
         if too_big:
             raise fail(f"{arguments.stack}: a policy is above {POLICY_MARGIN:.0%} of its size limit, which an apply would be refused "
                        f"or soon be: {'; '.join(too_big)}. Split it (a role takes up to 10 managed policies, as infra/aws-ci roles.tf does)")
+        wrong = invalid(plan, c["region"])
+        if wrong:
+            raise fail(f"{arguments.stack}: IAM's policy validation refuses what the apply would send: {'; '.join(wrong)}")
         found, outputs = changes(plan), outputs_changing(plan)
         summary = render(arguments.stack, found, outputs)
         print(summary, flush=True)

@@ -252,3 +252,27 @@ ready 검사를 실패로 남긴 채 기다리며, 그 검사가 실패해 있�
 (`definitions.waiting`: `any_checks_match(check_failed()).allow(...)` 와 `cron_tick_passed`, dagster 1.13.27 `check_operators.py` 확인). 나머지
 `needs` 는 실제 의존이다: 카나리아가 prod 를 막고, 퇴역 rig 의 파일은 그 destroy 뒤에 지운다. 시험: `test_aws_ci_identity` (`after` 는
 `!cancelled()`), `test_dagster_aws_collectors` (기다리는 적재는 성공으로 끝나고, 틱마다 다시 시작하며, 준비되면 멈춘다).
+
+## 덧붙임 (2026-12-05, W131): 적용이 검증하는 것을 모든 계획이 검증한다
+
+12-04·05 에 AWS 배포가 적용에서만 드러나는 일로 여섯 번쯤 멈췄고(역할의 인라인 정책 10,240 초과, CI 신원이 새로고침하는 키를 못 읽음, 카나리아가
+옛 표 자리를 기대, 조정기가 이름·분할 필드를 거부, show/apply 에 변수 파일 누락, 옛 이미지의 조정기), 사건마다 가드가 하나씩 붙었다. 사건별
+가드를 하나의 일반 단계로 접는다.
+
+- **정책**: 모든 계획(PR 의 계획 역할, 적용 잡, 엣지 스택)이 렌더한 정책 문서를 적용 전에 검증한다(`scripts/deploy/aws-stack.py`). 문서는 종류
+  목록 없이 모양으로 찾는다(`Statement` 를 가진 JSON 객체, 만들거나 바꾸는 자원의 어느 속성이든). 크기는 기존의 공개 한도(`oversized`), 문법·의미는
+  IAM 자신의 검증기 Access Analyzer `ValidatePolicy` 로, ERROR 하나면 계획이 멈춘다(`invalid`). 이 API 는 문서만 받고 계정의 자원을 읽지 않는다
+  (https://docs.aws.amazon.com/access-analyzer/latest/APIReference/API_ValidatePolicy.html, 검사 목록
+  https://docs.aws.amazon.com/IAM/latest/UserGuide/access-analyzer-reference-policy-checks.html). 신뢰 정책은
+  `AWS::IAM::AssumeRolePolicyDocument` 로 보낸다. 바뀌는 문서만 보낸다(언제나 부분); 호출은 SDK 의 adaptive 재시도.
+  - 기각: Parliament(2025-04 이후 멈춤, 동작 목록이 낡고 지금 파이썬에서 `pkg_resources` 로 import 부터 실패), awslabs
+    `tf-policy-validator` 0.0.9(같은 ValidatePolicy 를 부르나 OpenTofu 계획의 `identity` 필드·변경 없는 계획의 참조 해석에서 멈춤, 고친 main 은
+    미출시), 모의 공급자 계획(`tofu test` 의 `mock_provider` 는 `aws_iam_policy_document` 까지 흉내 내 문서가 임의 문자열이 된다).
+  - 권한: 계획·적용 역할이 함께 쓰는 읽기 정책과 엣지 역할에 `access-analyzer:ValidatePolicy`(W131 PR-a, SSO 적용). 그 PR 이 운영 정책의 없는 동작
+    `cloudfront:CreateDistributionWithTags` 도 지웠다(2026-12-05 읽기 전용 실측의 ERROR `INVALID_ACTION`). 실측: platform 정책 273 개 ERROR 0.
+- **조정기**: 생성된 선언 전체에 조정기의 `validate()`(이름·네임스페이스·권한·표마다의 레이아웃)를 돌리는 Rust 시험이 일반 단계다(#1952). 그것이
+  덮는 사건 시험(bucket 분할 표 하나)을 지운다.
+- **변수 파일**: 모든 tofu 명령은 `tofu_args` 하나가 만들고, AST 시험이 모든 호출이 변수를 넘기는지 본다. 그것이 덮는 사건 시험 셋을 지운다.
+- **KMS 키 정책 크기**: 손으로 렌더하던 시험을 지운다. 레인 수만큼 자라지 않게 하는 구조 시험이 남고, 문서를 아는 계획은 모두 크기를 잰다.
+- 남는 것: CI 신원의 거부가 새로고침 읽기를 남기는지(#2012 시험, ValidatePolicy 로는 역할 사이의 포함을 볼 수 없다), 카나리아(실제 R2 비밀이
+  있어야 돌아 공개 PR CI 에 넣을 수 없다).
