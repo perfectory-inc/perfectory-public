@@ -36,20 +36,20 @@ print_stderr = "deny"
 anyhow = "1"
 axum = "0.8"
 axum-extra = { version = "0.12", default-features = false, features = ["cookie"] }
-base64 = "0.22"
+base64 = "0.23"
 # The cookie crate axum-extra builds on, for its `time` re-export (Max-Age).
 cookie = "0.18"
-getrandom = "0.3"
+getrandom = "0.4"
 # Test-only: the fake issuer signs its ID tokens with an RSA key made at test time.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-rand = "0.8"
+rand = "0.10"
 rsa = "0.9"
 # OpenID Connect relying party: discovery, PKCE, nonce and ID token verification (root ADR-0116 §1).
 openidconnect = { version = "4.1", default-features = false, features = ["reqwest", "rustls-tls"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-tls", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 subtle = "2"
 # Staff sessions in Postgres (root ADR-0116 §7): records and their expiry from tower-sessions; the
 # memory store for tests and a local http run.
@@ -60,7 +60,7 @@ time = "0.3"
 thiserror = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "signal", "net"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.6", features = ["fs", "set-header", "trace"] }
+tower-http = { version = "0.7", features = ["fs", "set-header", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 url = { version = "2", features = ["serde"] }
