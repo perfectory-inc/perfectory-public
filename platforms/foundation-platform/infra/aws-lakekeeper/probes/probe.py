@@ -23,7 +23,6 @@ from common import (
     claims,
     emit,
     my_token,
-    object_key,
     prefix,
     root,
     run,
