@@ -104,7 +104,9 @@ class AnApplyTakesOnlyVerifiedImages(unittest.TestCase):
                                    "dagster_image": f"{self.images['repository']}@{digest(f'{COMMIT}-code-location')}",
                                    "maintenance_image": f"{self.images['repository']}@{digest(f'{COMMIT}-maintenance')}",
                                    "runtime_image": f"{self.images['repository']}@{digest(f'{COMMIT}-runtime')}",
-                                   "raon_image": f"{self.images['repository']}@{digest(f'{COMMIT}-raon')}"})
+                                   "raon_image": f"{self.images['repository']}@{digest(f'{COMMIT}-raon')}",
+                                   # W130: a record before the service images names neither; the stack defines nothing then.
+                                   "console_image": None, "identity_image": None})
         targets = [call[3] for call in gh.calls]
         self.assertTrue(targets[0].endswith("aws-images.json"), "the record is verified first")
         self.assertEqual(len(targets), 7, "the record and its six images")
