@@ -139,6 +139,9 @@
     },
     "foundation-ci.yml": {
       "paths": [
+        "consoles/dawneer/Dockerfile",
+        "platforms/identity-platform/services/identity-api/Dockerfile",
+        "platforms/identity-platform/docker-compose.yml",
         "platforms/foundation-platform/**",
         "products/gongzzang/apps/web/lib/map/zoning-families.ts",
         "platforms/identity-platform/config/staff-console-applications.v1.json",
@@ -222,6 +225,9 @@
     "foundation-release-build.yml": {
       "$comment": "Root ADR-0309: the release the host installs, and so whether there is one to install. Its inputs are the Foundation Platform tree and every repository-root file the host's control checkout runs or reads to admit, install and run a release (scripts/deploy, the transport and identity, the pinned verifier, the contracts under tools/), and every repository file a Foundation source names (checked). The AWS apply workflow too: it runs a release's own scripts, so a release older than it applies nothing (root ADR-0627 §5, 2026-12-02 W120 note), and the commit that changes it needs a release of its own. foundation-autodeploy.sh asks the same question of the commits after the release it runs, so a commit outside this scope is neither built nor deployed.",
       "paths": [
+        "consoles/dawneer/Dockerfile",
+        "platforms/identity-platform/services/identity-api/Dockerfile",
+        "platforms/identity-platform/docker-compose.yml",
         "platforms/foundation-platform/**",
         "products/gongzzang/apps/web/lib/map/zoning-families.ts",
         "platforms/identity-platform/config/staff-console-applications.v1.json",
