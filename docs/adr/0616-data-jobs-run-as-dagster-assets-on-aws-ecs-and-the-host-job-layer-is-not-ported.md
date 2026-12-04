@@ -789,7 +789,7 @@ L1(Spot) 뒤 첫 RAON 백필(spgrlvvq, `vworld_dataset_sweep` 파일 run 22개, 
 - **매월:** AWS Backup 계획 하나(`infra/aws/backup.tf`, 계약 `backup`). 매달 1일 03:00 KST 스냅숏을 서울 금고에 두고 365일
   보관하며, 그 사본을 오사카(ap-northeast-3) 금고에 같은 날수만큼 둔다.
 - **복원 리허설:** AWS Backup 복원 시험이 매달 2일 최신 월 스냅숏을 DB 의 서브넷 그룹·보안 그룹 안에 새 인스턴스로 복원하고,
-  복원이 끝나면 지운다. 내용 검사(행 수·감사 사슬)는 다음 단계다. 이것이 서면 호스트의 pgBackRest·리허설 타이머가 은퇴한다
+  복원 1시간 뒤 지운다(공급자 6.72 의 최소 확인 창). 내용 검사(행 수·감사 사슬)는 다음 단계다. 이것이 서면 호스트의 pgBackRest·리허설 타이머가 은퇴한다
   (첫 시험 통과 뒤).
 - **실패 알림:** 백업·사본·복원 작업이 `FAILED`·`ABORTED`·`EXPIRED` 로 끝나면 EventBridge 가 경보 주제에 Chatbot 사용자 정의 알림으로
   알린다(경보 OK 와 같은 역할).
