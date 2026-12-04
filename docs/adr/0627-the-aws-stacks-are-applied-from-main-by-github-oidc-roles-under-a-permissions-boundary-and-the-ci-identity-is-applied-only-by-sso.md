@@ -203,3 +203,17 @@ W128 L2 는 Lakekeeper 의 Cognito principal 28개를 Secrets Manager 에서 SSM
 - 시험(ADR-0001): `test_aws_ci_identity.py` 의 `test_no_plan_action_returns_a_workload_s_data` 는 예외 둘을 문장(sid)까지 고정하고,
   `TheParametersAndTheirKey` 는 SSM 호출이 매개변수의 읽기·쓰기뿐임을, IAM 이 키의 암호 작업을 주지 않음을, 키는 태그를 달고서만 만들고 관리함을,
   이 스택의 키가 모두 `ci_identity` 에 있음을 지킨다.
+
+## 덧붙임 (2026-12-04, W128 L2 둘째)
+
+위 덧붙임(#1995)의 SSO 적용에서 apply 역할의 인라인 정책 하나가 10,835자로 IAM 의 한도(역할의 인라인 정책 모두 합쳐 10,240자)를 넘어 거부됐다
+(plan 역할은 바뀌었고 apply 역할은 옛 정책 그대로라 CI 는 멀쩡했다). 결정은 그대로이고, 담는 꼴과 같은 종류를 이렇게 닫는다.
+
+- 두 역할의 권한은 이 스택의 관리형 정책(경로 `/perfectory-ci/`, apply 역할은 손대지 못한다)으로 관심사마다 나눈다: `read`(계획이 읽는 것, 두 역할이
+  함께), `services`(서비스와 상태 쓰기), `keys`(SSM 매개변수와 고객 관리 키), `identity`(경계 아래 역할·정책), `guards`(거부 전부; 거부는 어느
+  정책에 있든 이긴다). 관리형 정책 하나는 6,144자까지, 역할 하나에 10개까지 붙는다. 2026-12-04 실측 1,585~2,415자, apply 역할에 5개.
+- 같은 종류(렌더된 정책이 한도를 넘어 적용이 거부된다)를 `scripts/deploy/aws-stack.py` 의 `oversized` 가 닫는다: 모든 스택의 모든 계획(PR 의
+  계획 포함)이 tofu 가 렌더한 정책 문서를 재어, 한도의 90 % 를 넘으면 계획을 실패시킨다 — IAM 관리형 6,144, 역할의 인라인 모두 합쳐 10,240,
+  신뢰 2,048(IAM 은 공백을 세지 않는다), KMS 키 정책 32 KB, Secrets Manager 자원 정책 20 KB(보낸 그대로). 계획이 적용 전에는 모르는 문서는
+  재지 못한다. 시험: `test_aws_stack_script.py` `APlanHoldsEveryPolicyUnderItsLimit`, `test_aws_ci_identity.py` 의 역할별 문장 모음(`role_statements`:
+  붙은 관리형 정책들, 인라인 없음).

@@ -60,14 +60,40 @@ resource "aws_iam_role" "apply" {
   max_session_duration = local.ci.apply.session_minutes * 60
 }
 
-resource "aws_iam_role_policy" "plan" {
-  name   = "plan"
-  role   = aws_iam_role.plan.id
-  policy = data.aws_iam_policy_document.plan.json
+# Their permissions are managed policies of this stack, under the CI path, which the apply role may not touch
+# (NeverTheCiIdentity), split by concern: IAM holds a role's inline policies to 10,240 characters all told, and the
+# apply role's one inline policy outgrew it (10,835 with W128 L2's grants, 2026-12-04: its SSO apply was refused); a
+# managed policy holds 6,144, and a role takes 10 (IAM quotas). The plan role and the apply role share the reads.
+# Every plan holds every rendered policy under its limit with a margin (scripts/deploy/aws-stack.py oversized).
+locals {
+  ci_policies = {
+    read     = { document = data.aws_iam_policy_document.plan.json, purpose = "what a plan reads" }
+    services = { document = data.aws_iam_policy_document.apply_services.json, purpose = "the services the stacks run on and their states" }
+    keys     = { document = data.aws_iam_policy_document.apply_keys.json, purpose = "the stacks' SSM parameters and customer managed keys" }
+    identity = { document = data.aws_iam_policy_document.apply_identity.json, purpose = "the stacks' roles and policies, under the boundary" }
+    guards   = { document = data.aws_iam_policy_document.apply_guards.json, purpose = "what an apply may never do" }
+  }
+  # Each role's policies: the plan role reads, the apply role reads and applies.
+  ci_attachments = {
+    plan-read      = { role = aws_iam_role.plan.name, policy = "read" }
+    apply-read     = { role = aws_iam_role.apply.name, policy = "read" }
+    apply-services = { role = aws_iam_role.apply.name, policy = "services" }
+    apply-keys     = { role = aws_iam_role.apply.name, policy = "keys" }
+    apply-identity = { role = aws_iam_role.apply.name, policy = "identity" }
+    apply-guards   = { role = aws_iam_role.apply.name, policy = "guards" }
+  }
 }
 
-resource "aws_iam_role_policy" "apply" {
-  name   = "apply"
-  role   = aws_iam_role.apply.id
-  policy = data.aws_iam_policy_document.apply.json
+resource "aws_iam_policy" "ci" {
+  for_each    = local.ci_policies
+  name        = "${trim(local.ci.path, "/")}-${each.key}"
+  path        = local.ci.path
+  description = "The CI roles' ${each.value.purpose} (root ADR-0627)."
+  policy      = each.value.document
+}
+
+resource "aws_iam_role_policy_attachment" "ci" {
+  for_each   = local.ci_attachments
+  role       = each.value.role
+  policy_arn = aws_iam_policy.ci[each.value.policy].arn
 }

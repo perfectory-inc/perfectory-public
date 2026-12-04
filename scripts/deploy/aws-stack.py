@@ -284,6 +284,52 @@ def changes(plan: dict) -> list[dict]:
     return found
 
 
+# The size limits of the policy documents the stacks write, and the share of each a plan may fill (W128, 2026-12-04:
+# the CI apply role's one inline policy reached 10,835 characters and its SSO apply was refused). IAM counts characters
+# and no white space (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_iam-quotas.html: a managed policy
+# 6,144, a role's inline policies 10,240 all told, a role's trust 2,048 by default); KMS takes a key policy of 32 KB
+# (https://docs.aws.amazon.com/kms/latest/developerguide/resource-limits.html) and Secrets Manager a resource policy of
+# 20 KB, both counted as sent.
+POLICY_LIMITS = {
+    "aws_iam_policy": ("policy", 6144, True),
+    "aws_iam_role": ("assume_role_policy", 2048, True),
+    "aws_kms_key": ("policy", 32768, False),
+    "aws_secretsmanager_secret_policy": ("policy", 20480, False),
+}
+INLINE_ROLE_LIMIT = 10240
+POLICY_MARGIN = 0.9
+
+
+def policy_size(document: str, iam: bool) -> int:
+    """The size a service counts: IAM's characters without white space outside the strings, or the bytes as sent."""
+    return len(json.dumps(json.loads(document), separators=(",", ":"))) if iam else len(document.encode("utf-8"))
+
+
+def oversized(plan: dict) -> list[str]:
+    """Each policy document the plan leaves above POLICY_MARGIN of its limit (a role's inline policies all told), by
+    address and size, never its content. A document the plan cannot know before the apply is not measured."""
+    found, inline = [], {}
+    for change in plan.get("resource_changes", []):
+        after = change["change"].get("after")
+        if not after:
+            continue
+        kind = change.get("type") or change["address"].split(".")[0]
+        if kind == "aws_iam_role_policy" and isinstance(after.get("policy"), str):
+            inline.setdefault(after.get("role") or change["address"], []).append((change["address"], policy_size(after["policy"], True)))
+            continue
+        if kind not in POLICY_LIMITS:
+            continue
+        attribute, limit, iam = POLICY_LIMITS[kind]
+        document = after.get(attribute)
+        if isinstance(document, str) and document and policy_size(document, iam) > limit * POLICY_MARGIN:
+            found.append(f"{change['address']} {attribute}: {policy_size(document, iam)} of {limit}")
+    for role, policies in sorted(inline.items()):
+        size = sum(each for _, each in policies)
+        if size > INLINE_ROLE_LIMIT * POLICY_MARGIN:
+            found.append(f"role {role}'s inline policies ({', '.join(address for address, _ in policies)}): {size} of {INLINE_ROLE_LIMIT}")
+    return found
+
+
 def outputs_changing(plan: dict) -> list[str]:
     return sorted(name for name, change in plan.get("output_changes", {}).items() if change["actions"] != ["no-op"])
 
@@ -429,6 +475,10 @@ def run(arguments: argparse.Namespace) -> int:
         if shown.returncode != 0:
             raise fail(f"tofu show of {arguments.stack}'s plan failed: {shown.stderr.strip()}")
         plan = json.loads(shown.stdout)
+        too_big = oversized(plan)
+        if too_big:
+            raise fail(f"{arguments.stack}: a policy is above {POLICY_MARGIN:.0%} of its size limit, which an apply would be refused "
+                       f"or soon be: {'; '.join(too_big)}. Split it (a role takes up to 10 managed policies, as infra/aws-ci roles.tf does)")
         found, outputs = changes(plan), outputs_changing(plan)
         summary = render(arguments.stack, found, outputs)
         print(summary, flush=True)
