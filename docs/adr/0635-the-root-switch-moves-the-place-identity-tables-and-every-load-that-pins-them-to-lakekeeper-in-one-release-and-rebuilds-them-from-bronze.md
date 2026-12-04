@@ -250,3 +250,26 @@ B5c 의 Spark Gold 를 읽으므로 그것들 뒤에 옮긴다.
 - 다시 짓기: Lakekeeper 의 빈 표에서 첫 run 이 모든 키를 짓는다(기준 커밋 없음). 비교는 T17(시도 하나, 해석한 값)이다.
 - 이 표들을 읽는 by-PNU 굽기·산단 적재는 호스트의 `host_scope collection` 밖이라 지금 어디서도 돌지 않는다; 이 덧붙임은 그것들을
   옮기지 않는다.
+
+## 2026-12-04 덧붙임: 산업단지 정본 표도 한 번 옮기고 호스트에서는 읽기 전용 (W130, 코디네이터 결정)
+
+- **왜:** 호스트 범위가 11-27 부터 `collection` 이라(ADR-0625) 파생 작업 `industrial_complex_canonical_load` 는 호스트에서 돌지 않는다.
+  그 적재가 쓰는 `catalog.industrial_complex` 는 그날부터 멈춰 있다. 입력 Gold(`gold.industrial_complex_profile`)는 Lakekeeper 로
+  옮겨 AWS 레인만 읽으므로(W129), 적재도 AWS 레인이 되고 RDS 의 `foundation` 에 쓴다.
+- **행 옮기기:** 관리자 표와 같은 길이다. `steward_ledger_move` 를 `table_move` 로 넓혀, 옮기는 표 묶음을 `MOVES` 한 목록에 둔다.
+  묶음 `industrial-complex` 는 `industrial_complex` 와 `industrial_complex_retired_id`(ADR-0250 의 옛 id 원장)이다. 호스트 실측(12-04,
+  읽기 전용): 단지 1,442 행(보관 0, 마지막 고침 11-08), 옛 id 1,442 행. 단지 id 를 참조하는 다른 catalog 표 아홉은 모두 0 행이라
+  함께 옮길 것이 없다(참조하는 PostGIS 거울은 옮기지 않고 은퇴한다, 사장 12-04).
+  호스트 작업 `bronze_ledger_export` 가 묶음마다 한 번 `control/evidence/ledger_move/<날짜>-<묶음>.jsonl.gz` 를 만들고, AWS 배포의
+  원장 들이기가 한 트랜잭션으로 넣는다(이미 있는 행은 그대로, 두 번째는 아무것도 넣지 않음). 내보내기 머리의 행 수와 들이기가
+  넣은 행 수를 함께 찍는다(옮기기 전후 수).
+- **왜 다시 짓지 않고 옮기나:** id 는 공식 코드에서 나오므로(ADR-0250) Gold 에서 다시 지어도 같다. 하지만 빈 표에 적재하면
+  1,442 개의 '생성' outbox 사건을 다시 낸다. 호스트가 이미 알린 사건이다. 그리고 각 행의 `created_at`·`version` 과 옛 id 원장은
+  Gold 에 없다. 그래서 호스트의 표를 옮기고, AWS 적재는 그 위에서 이어서 바뀐 행만 고친다.
+- **호스트 읽기 전용:** `infra/compose/stewardship-read-only-here.sql` 을 `moved-tables-read-only-here.sql` 로 넓혀 두 표의 쓰기를
+  `foundation_api` 에서 거둔다. 더니어는 단지를 읽기만 중계한다(`consoles/dawneer/server/src/relay.rs`). foundation-api 의 단지 고치기·보관
+  경로는 호스트에서 거절된다. 직원 평면이 AWS 로 가면 쓰기가 돌아온다.
+- **막는 부류:** 연결되지 않은 두 원장에 같은 표가 쓰이는 것. `orchestration/tests/test_table_move.py` 가 `MOVES`·호스트 거둠·
+  마이그레이션의 표 이름을 맞추고, 내보내기는 쓰기 권한이 남아 있으면 실패한다.
+- **다음:** AWS 레인 `industrial_complex_canonical_load` 는 W129 의 Gold 이사(#2021·#2023) 위에 따로 선다. 그 레인은 RDS 의 표가
+  비어 있으면 아무것도 쓰지 않고 기다린다(ADR-0616 §7: 빈 상태에서 시작하지 않음).

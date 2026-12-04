@@ -125,10 +125,10 @@ services:
       PGPASSWORD: ${FOUNDATION_MIGRATOR_PASSWORD:?set FOUNDATION_MIGRATOR_PASSWORD}
     volumes:
       - ./infra/compose/grant-foundation-runtime.sql:/workspace/grant-foundation-runtime.sql:ro
-      - ./infra/compose/stewardship-read-only-here.sql:/workspace/stewardship-read-only-here.sql:ro
-    # The host narrows the blanket grant: the steward tables are read-only here (root ADR-0635).
+      - ./infra/compose/moved-tables-read-only-here.sql:/workspace/moved-tables-read-only-here.sql:ro
+    # The host narrows the blanket grant: the tables that moved to AWS are read-only here (root ADR-0635).
     command: ["psql", "-X", "--set=ON_ERROR_STOP=1", "--file=/workspace/grant-foundation-runtime.sql",
-              "--file=/workspace/stewardship-read-only-here.sql"]
+              "--file=/workspace/moved-tables-read-only-here.sql"]
     depends_on:
       foundation-migrate:
         condition: service_completed_successfully
