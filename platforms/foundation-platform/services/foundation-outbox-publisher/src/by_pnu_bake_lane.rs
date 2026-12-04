@@ -1,0 +1,598 @@
+//! `run-by-pnu-bake`: a section-pack lane's bake as one AWS lane command (root ADR-0635 addendum,
+//! B5 of the Basin move).
+//!
+//! The host ran it as `by-pnu-serving-bake.sh <lane>`; this is that script's path for a lane that
+//! serves section packs baked from a table of appended row versions (the own-producer kinds, root
+//! ADR-0564 §6-4), each step the same publisher command started as a child of this one with this
+//! run's environment: the served state (`show-<lane>-by-pnu-serving-state`), the change set
+//! (`export-gold-versions-change-set`), the export by PNU-prefix shards with its retries and splits
+//! (`export-<lane>-by-pnu-section-packs`), the publish (`publish-<lane>-by-pnu-section-packs`) and
+//! the retirement of superseded generations (`retire-<lane>-superseded-pack-generations`). Only this
+//! command reports to Dagster.
+//!
+//! Where AWS has no host file, the lane differs from the host:
+//! - what a cut run leaves to resume (its progress, shard plan and shard summaries) is in the lane's
+//!   state folder, which the lane saves as its state object after every run, cut or not;
+//! - the operator's full bake is the attended run's reason (`FORCE_FULL_REASON`, from its run tag),
+//!   not a console request file;
+//! - a takeover bakes the head of the lane's table whole: the takeover verdict is the T17 compare
+//!   (coordinator 2026-12-04), not the host's build pair;
+//! - the edition barrier is read from the parcel source contract ([`plan::edition_barrier`]);
+//! - a lane whose table is not a versions table, or that follows another lane's documents, stays
+//!   the host's.
+
+use std::{
+    collections::BTreeSet,
+    ffi::OsString,
+    fs::File,
+    io::{BufRead, BufReader},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+
+use anyhow::{bail, ensure, Context};
+use foundation_publisher_by_pnu::by_pnu_serving_manifest_publish;
+use foundation_publisher_core::{by_pnu_gateway_contract::ByPnuLane, pipes};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::{lineage_stewardship_lane::read_json, public_data_control_support::required_env_value};
+
+mod plan;
+
+use plan::{Bake, ChangeSet, LaneState, Mode, Progress, Served};
+
+const PREFIX: &str = "FOUNDATION_PLATFORM_BY_PNU_BAKE";
+/// The parcel source contract, whose promotions the edition barrier reads.
+const PARCEL_SOURCE_CONTRACT: &str =
+    include_str!("../../../infra/lakehouse/contracts/vworld-parcel-source-objects.json");
+const ATTEMPTS: u32 = 6;
+const RETRY_SECONDS: u64 = 45;
+const MAX_CONCURRENCY: &str = "128";
+/// The export's exit code for inputs it refuses: a retry refuses again.
+const EXPORT_REFUSED: i32 = 65;
+const PROGRESS: &str = "in-progress-packs.json";
+const SHARD_PLAN: &str = "shard-plan.txt";
+
+fn lane_env(name: &str) -> anyhow::Result<String> {
+    required_env_value(&format!("{PREFIX}_{name}"))
+}
+
+/// One run of the lane's bake.
+///
+/// # Errors
+/// A step fails, the served state refuses this lane, or what the run baked is not whole.
+pub(crate) fn run_lane() -> anyhow::Result<()> {
+    let name = lane_env("LANE")?;
+    let lane =
+        ByPnuLane::named(&name)?.with_context(|| format!("the contract names no {name} lane"))?;
+    ensure!(
+        lane.pack_lane().is_some(),
+        "{name} is the host's: only a lane that serves section packs bakes here"
+    );
+    let gold_table = by_pnu_serving_manifest_publish::gold_table(lane);
+    ensure!(
+        gold_table.ends_with("_versions"),
+        "{name} bakes {gold_table}, not a table of appended row versions: its change set is Spark's, its bake the host's"
+    );
+    let bake = Lane {
+        lane,
+        work: PathBuf::from(lane_env("OUTPUT_DIR")?),
+        state: PathBuf::from(lane_env("STATE_DIR")?),
+        forced: crate::public_data_control_support::optional_env_value(&format!(
+            "{PREFIX}_FORCE_FULL_REASON"
+        ))?,
+    };
+    let word = bake.run()?;
+    pipes::outcome(word, None);
+    Ok(())
+}
+
+struct Lane {
+    lane: ByPnuLane,
+    /// The run's own folder: gone with the task.
+    work: PathBuf,
+    /// What a cut run leaves to resume: kept as the lane's state object.
+    state: PathBuf,
+    forced: Option<String>,
+}
+
+impl Lane {
+    fn log(&self, line: &str) {
+        println!("by-pnu-bake {}: {line}", self.lane.name());
+    }
+
+    fn env(&self, name: &str) -> String {
+        self.lane.env(name)
+    }
+
+    /// The run, to its word: `changed` when it published, `unchanged` when there was nothing to.
+    fn run(&self) -> anyhow::Result<&'static str> {
+        let state_path = self.work.join("state.json");
+        self.step(
+            &format!("show-{}-by-pnu-serving-state", self.lane.name()),
+            &[
+                (
+                    "FOUNDATION_PLATFORM_BY_PNU_SERVING_STATE_PATH".to_owned(),
+                    state_path.clone().into(),
+                ),
+                (self.env("OUTPUT_STORAGE_DRIVER"), "r2".into()),
+            ],
+            "state",
+        )?;
+        let served = match plan::served(&read_json(&state_path)?)? {
+            LaneState::NotCutOver => {
+                self.log("nothing to do: the lane is not cut over yet; its first publish is the operator's pack-only gate (root ADR-0190)");
+                return Ok("unchanged");
+            }
+            LaneState::Serves(served) => *served,
+        };
+        let Some(head) = served.gold.clone() else {
+            self.log("nothing to do: the Gold table has no snapshot");
+            return Ok("unchanged");
+        };
+        if served.reflected.as_deref() == Some(head.as_str()) && !served.takeover() {
+            self.log(&format!(
+                "nothing to do: the served section packs (highest generation {}, {} patches) already reflect Gold snapshot {head}",
+                served.base, served.live_patches
+            ));
+            self.retire()?;
+            return Ok("unchanged");
+        }
+        let progress_path = self.state.join(PROGRESS);
+        let earlier: Option<Progress> = if progress_path.is_file() {
+            Some(serde_json::from_value(read_json(&progress_path)?)?)
+        } else {
+            None
+        };
+        let pinned = match &earlier {
+            Some(earlier) => plan::pinned(
+                Some(earlier),
+                &head,
+                served.base,
+                &served.schema_now,
+                &self.baked_schemas(earlier)?,
+            ),
+            None => None,
+        };
+        let gold = pinned.clone().unwrap_or_else(|| head.clone());
+        plan::edition_barrier(&serde_json::from_str(PARCEL_SOURCE_CONTRACT)?)?;
+
+        let full =
+            plan::full_before_change_set(&served, pinned.as_deref(), &head, self.forced.as_deref());
+        let (mode, reason, change, delta) = match full {
+            Some(reason) => (Mode::Full, reason, None, None),
+            None => {
+                let delta = self.work.join(format!("{gold}-delta"));
+                std::fs::create_dir_all(&delta)?;
+                self.change_set(&served, &gold, &delta)?;
+                match plan::change_set(&read_json(&delta.join("change-set.json"))?, &served, &gold)? {
+                    ChangeSet::ExplainedFull(evidence) => (
+                        Mode::Full,
+                        format!("the change set is more than max_delta_fraction {} of the table, explained: {evidence}; a full bake is cheaper past the break-even (root ADR-0274 §2, ADR-0346)", served.max_delta_fraction),
+                        None,
+                        None,
+                    ),
+                    ChangeSet::Delta(change) => {
+                        let (mode, reason) = plan::after_change_set(&served, change, &gold);
+                        (mode, reason, Some(change), Some(delta))
+                    }
+                }
+            }
+        };
+        let reflected = served.reflected.as_deref().unwrap_or("-");
+        self.log(&format!(
+            "Gold snapshot {gold} (reflected: {reflected}): {} — {reason}",
+            mode.word()
+        ));
+        let change_paths = |delta: &Path| -> Vec<(String, OsString)> {
+            vec![
+                (
+                    self.env("CHANGE_SET_SUMMARY_PATH"),
+                    delta.join("change-set.json").into(),
+                ),
+                (
+                    self.env("UPSERT_LIST_PATH"),
+                    delta.join("upserts.txt").into(),
+                ),
+                (
+                    self.env("DELETE_LIST_PATH"),
+                    delta.join("deletes.txt").into(),
+                ),
+            ]
+        };
+        if mode == Mode::Reflect {
+            let delta = delta.context("a reflect has a change set")?;
+            let mut env = vec![
+                (self.env("CONFIRM_PACK_PUBLISH"), OsString::from("true")),
+                (
+                    self.env("EXPECTED_GOLD_ICEBERG_SNAPSHOT_ID"),
+                    gold.clone().into(),
+                ),
+            ];
+            env.extend(change_paths(&delta));
+            self.publish(&env)?;
+            self.log(&format!(
+                "published: the served packs now reflect Gold snapshot {gold}; nothing was baked"
+            ));
+            self.retire()?;
+            return Ok("changed");
+        }
+
+        let (target, fresh) = plan::target(earlier.as_ref(), &gold, mode, &served);
+        let progress = Progress {
+            gold_iceberg_snapshot_id: gold.clone(),
+            mode: mode.word().to_owned(),
+            base_generation: served.base,
+            target,
+            refused_incomplete: false,
+        };
+        write_json(&progress_path, &serde_json::to_value(&progress)?)?;
+        let (run, generation) = match mode {
+            Mode::Full => (
+                self.state.join(format!("runs/{gold}-packs-g{target}")),
+                target,
+            ),
+            _ => (
+                self.state
+                    .join(format!("runs/{gold}-packs-g{}p{target}", served.base)),
+                served.base,
+            ),
+        };
+        let summaries = run.join("summaries");
+        std::fs::create_dir_all(&summaries)?;
+        let mut export_env = vec![
+            (self.env("CONFIRM_PACK_EXPORT"), OsString::from("true")),
+            (
+                self.env("EXPECTED_GOLD_ICEBERG_SNAPSHOT_ID"),
+                gold.clone().into(),
+            ),
+            (self.env("MAX_CONCURRENCY"), MAX_CONCURRENCY.into()),
+            (self.env("OUTPUT_STORAGE_DRIVER"), "r2".into()),
+            (self.env("RESUME_FROM_LISTING"), "true".into()),
+            (self.env("PACK_PROGRESS_DIR"), run.join("dongs").into()),
+            (self.env("PACK_PROGRESS_BUILD"), own_build()?.into()),
+        ];
+        std::fs::create_dir_all(run.join("dongs"))?;
+        let (plan_path, mut queue) = match mode {
+            Mode::Full => {
+                export_env.push((self.env("PACK_GENERATION"), generation.to_string().into()));
+                let plan_path = self.state.join(SHARD_PLAN);
+                let queue = if plan_path.is_file() {
+                    lines(&plan_path)?
+                } else {
+                    plan::FIRST_SHARDS
+                        .iter()
+                        .map(|shard| (*shard).to_owned())
+                        .collect()
+                };
+                (Some(plan_path), queue)
+            }
+            _ => {
+                let delta = delta.as_ref().context("a patch has a change set")?;
+                for name in ["change-set.json", "upserts.txt", "deletes.txt"] {
+                    std::fs::copy(delta.join(name), run.join(name))?;
+                }
+                export_env.push((self.env("TARGET_PATCH"), target.to_string().into()));
+                export_env.push((
+                    self.env("PNU_ALLOWLIST_PATH"),
+                    run.join("upserts.txt").into(),
+                ));
+                export_env.push((self.env("DELETE_LIST_PATH"), run.join("deletes.txt").into()));
+                // The scan keeps only the change set's rows.
+                (None, vec!["all".to_owned()])
+            }
+        };
+        self.log(&format!(
+            "baking Gold snapshot {gold} into section packs {} (highest generation holding packs: {}; new: {fresh})",
+            if mode == Mode::Full { format!("generation {target}") } else { format!("patch {target}") },
+            served.highest_listed
+        ));
+        let mut done = Vec::new();
+        while !queue.is_empty() {
+            let prefix = queue.remove(0);
+            ensure!(
+                plan::shard_valid(&prefix),
+                "refused: the shard plan holds '{prefix}'"
+            );
+            let summary = summaries.join(format!("shard-{prefix}.json"));
+            if !summary.is_file() {
+                match self.export_shard(
+                    &run,
+                    &prefix,
+                    &summary,
+                    &export_env,
+                    fresh,
+                    &progress_path,
+                )? {
+                    Shard::Baked => self.log(&format!("shard {prefix} baked")),
+                    Shard::Split(children) => {
+                        self.log(&format!("shard {prefix} holds more rows than one run may keep; splitting it into {}", children.join(",")));
+                        queue.extend(children);
+                        if let Some(plan_path) = &plan_path {
+                            write_lines(plan_path, done.iter().chain(queue.iter()))?;
+                        }
+                        continue;
+                    }
+                }
+            }
+            done.push(prefix);
+            if let Some(plan_path) = &plan_path {
+                write_lines(plan_path, done.iter().chain(queue.iter()))?;
+            }
+        }
+        let shards = done
+            .iter()
+            .map(|prefix| {
+                Ok((
+                    prefix.clone(),
+                    read_json(&summaries.join(format!("shard-{prefix}.json")))?,
+                ))
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        let bake = Bake {
+            gold: &gold,
+            mode,
+            generation,
+            target,
+            change,
+        };
+        let (documents, tombstones) = match plan::complete(bake, &shards) {
+            Ok(counts) => counts,
+            Err(error) => {
+                write_json(
+                    &progress_path,
+                    &serde_json::to_value(Progress {
+                        refused_incomplete: true,
+                        ..progress
+                    })?,
+                )?;
+                bail!("refused to publish: {error:#}");
+            }
+        };
+        let mut publish_env = vec![
+            (self.env("CONFIRM_PACK_PUBLISH"), OsString::from("true")),
+            (self.env("PACK_SUMMARY_DIR"), summaries.clone().into()),
+            (
+                self.env("EXPECTED_GOLD_ICEBERG_SNAPSHOT_ID"),
+                gold.clone().into(),
+            ),
+        ];
+        if mode != Mode::Full {
+            publish_env.extend(change_paths(&run));
+        }
+        self.log(&format!(
+            "complete: {documents} documents and {tombstones} tombstones; publishing"
+        ));
+        self.publish(&publish_env)?;
+        let withheld: Vec<String> = shards
+            .iter()
+            .flat_map(|(_, summary)| summary["withheld"].as_array().cloned().unwrap_or_default())
+            .filter_map(|document| document["key"].as_str().map(str::to_owned))
+            .collect();
+        // What a cut run would resume is published: none of it is kept.
+        std::fs::remove_file(&progress_path).ok();
+        if let Some(plan_path) = &plan_path {
+            std::fs::remove_file(plan_path).ok();
+        }
+        std::fs::remove_dir_all(self.state.join("runs")).ok();
+        self.log(&format!(
+            "published {documents} documents, {tombstones} tombstones from Gold snapshot {gold}"
+        ));
+        self.retire()?;
+        ensure!(
+            withheld.is_empty(),
+            "WITHHELD (root ADR-0325 §4): {} documents answer only that they are withheld; the rest is published ({})",
+            withheld.len(),
+            withheld.iter().take(20).cloned().collect::<Vec<_>>().join(" ")
+        );
+        Ok("changed")
+    }
+
+    /// The document schemas an earlier full bake's shards were baked with.
+    fn baked_schemas(&self, earlier: &Progress) -> anyhow::Result<BTreeSet<String>> {
+        let summaries = self.state.join(format!(
+            "runs/{}-packs-g{}/summaries",
+            earlier.gold_iceberg_snapshot_id, earlier.target
+        ));
+        let mut schemas = BTreeSet::new();
+        if summaries.is_dir() {
+            for entry in std::fs::read_dir(&summaries)? {
+                let path = entry?.path();
+                let shard = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or_default();
+                if shard.starts_with("shard-") && shard.ends_with(".json") {
+                    if let Some(schema) = read_json(&path)?["document_schema_version"].as_str() {
+                        schemas.insert(schema.to_owned());
+                    }
+                }
+            }
+        }
+        Ok(schemas)
+    }
+
+    fn change_set(&self, served: &Served, gold: &str, delta: &Path) -> anyhow::Result<()> {
+        let set = |name: &str| format!("FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_{name}");
+        self.step(
+            "export-gold-versions-change-set",
+            &[
+                (set("TABLE"), served.lane_gold_table.clone().into()),
+                (
+                    set("BASELINE_SNAPSHOT_ID"),
+                    served.reflected.clone().unwrap_or_default().into(),
+                ),
+                (set("CURRENT_SNAPSHOT_ID"), gold.into()),
+                (
+                    set("MAX_DELTA_FRACTION"),
+                    served.max_delta_fraction.to_string().into(),
+                ),
+                (
+                    set("DOCUMENT_SCHEMA_REVISION"),
+                    served.document_schema_revision().into(),
+                ),
+                (set("SUMMARY"), delta.join("change-set.json").into()),
+                (set("UPSERTS"), delta.join("upserts.txt").into()),
+                (set("DELETES"), delta.join("deletes.txt").into()),
+            ],
+            "change-set",
+        )
+    }
+
+    /// One shard to its summary, with the host's retries: a shard over the row cap splits, an
+    /// expired pin or packs another run wrote end the run and start the next above them.
+    fn export_shard(
+        &self,
+        run: &Path,
+        prefix: &str,
+        summary: &Path,
+        export_env: &[(String, OsString)],
+        fresh: bool,
+        progress: &Path,
+    ) -> anyhow::Result<Shard> {
+        let partial = summary.with_extension("json.partial");
+        let checked = run.join(format!("shard-{prefix}.fresh-checked"));
+        for attempt in 1..=ATTEMPTS {
+            let log = run.join(format!("shard-{prefix}.attempt-{attempt}.log"));
+            let mut env = export_env.to_vec();
+            if prefix != "all" {
+                env.push((self.env("PNU_PREFIX"), prefix.into()));
+            }
+            let shard_fresh = fresh && !checked.metadata().is_ok_and(|meta| meta.len() > 0);
+            env.push((self.env("FRESH_GENERATION"), shard_fresh.to_string().into()));
+            env.push((self.env("FRESH_CHECK_MARKER_PATH"), checked.clone().into()));
+            env.push((self.env("PACK_SUMMARY_PATH"), partial.clone().into()));
+            let code = child(
+                &format!("export-{}-by-pnu-section-packs", self.lane.name()),
+                &env,
+                &log,
+            )?;
+            if code == 0 {
+                std::fs::rename(&partial, summary)?;
+                return Ok(Shard::Baked);
+            }
+            std::fs::remove_file(&partial).ok();
+            let text = std::fs::read_to_string(&log).unwrap_or_default();
+            print_tail(&log, 5);
+            for (marker, why) in [
+                ("no longer holds snapshot", "Gold no longer holds the snapshot this bake is pinned to (expired); the next run starts over from the current snapshot"),
+                ("holds packs of Gold snapshot", "the target already holds packs of another Gold snapshot; the next run starts above it"),
+                ("this run did not start", "the target already holds objects this run did not write; the next run starts above it"),
+            ] {
+                if text.contains(marker) {
+                    std::fs::remove_file(progress).ok();
+                    bail!("shard {prefix}: {why}; nothing was published");
+                }
+            }
+            if text.contains("shard the run with") {
+                let children = plan::shard_children(prefix).with_context(|| {
+                    format!("shard {prefix} is at full PNU length and still too large")
+                })?;
+                return Ok(Shard::Split(children));
+            }
+            ensure!(
+                code != EXPORT_REFUSED,
+                "shard {prefix} refused its inputs (exit {code}); a retry refuses again, nothing was published"
+            );
+            self.log(&format!("shard {prefix} attempt {attempt}/{ATTEMPTS} failed (exit {code}); resuming in {RETRY_SECONDS}s"));
+            std::thread::sleep(std::time::Duration::from_secs(RETRY_SECONDS));
+        }
+        bail!("shard {prefix} did not bake in {ATTEMPTS} attempts; nothing was published")
+    }
+
+    fn publish(&self, env: &[(String, OsString)]) -> anyhow::Result<()> {
+        self.step(
+            &format!("publish-{}-by-pnu-section-packs", self.lane.name()),
+            env,
+            "publish",
+        )
+    }
+
+    /// The lane's superseded generations, retired as the host's `all` run did after its lanes.
+    fn retire(&self) -> anyhow::Result<()> {
+        self.step(
+            &format!("retire-{}-superseded-pack-generations", self.lane.name()),
+            &[
+                (self.env("OUTPUT_STORAGE_DRIVER"), "r2".into()),
+                (self.env("PACK_RETIRE_EXECUTE"), "true".into()),
+            ],
+            "retire",
+        )
+    }
+
+    /// A step that must succeed, its log in the run's folder and its tail in the run's output.
+    fn step(&self, subcommand: &str, env: &[(String, OsString)], name: &str) -> anyhow::Result<()> {
+        let log = self.work.join(format!("{name}.log"));
+        let code = child(subcommand, env, &log)?;
+        print_tail(&log, if code == 0 { 3 } else { 20 });
+        ensure!(code == 0, "{subcommand} failed (exit {code})");
+        Ok(())
+    }
+}
+
+enum Shard {
+    Baked,
+    Split(Vec<String>),
+}
+
+/// The running publisher's `subcommand` with `env` over this run's environment, its output into
+/// `log`: its exit code. A step sees no Pipes bootstrap: only this command reports to Dagster.
+fn child(subcommand: &str, env: &[(String, OsString)], log: &Path) -> anyhow::Result<i32> {
+    let file = File::create(log).with_context(|| format!("cannot write {}", log.display()))?;
+    let mut command =
+        Command::new(std::env::current_exe().context("cannot locate the running publisher")?);
+    command
+        .arg(subcommand)
+        .envs(env.iter().map(|(name, value)| (name, value)))
+        .stdin(Stdio::null())
+        .stdout(file.try_clone()?)
+        .stderr(file);
+    for name in pipes::BOOTSTRAP_ENV {
+        command.env_remove(name);
+    }
+    let status = command
+        .status()
+        .with_context(|| format!("cannot start {subcommand}"))?;
+    Ok(status.code().unwrap_or(-1))
+}
+
+fn print_tail(log: &Path, lines: usize) {
+    let Ok(file) = File::open(log) else { return };
+    let all: Vec<String> = BufReader::new(file).lines().map_while(Result::ok).collect();
+    for line in &all[all.len().saturating_sub(lines)..] {
+        println!("  {line}");
+    }
+}
+
+/// The sha256 of the running publisher: an export's dong progress is resumed only by the same build.
+fn own_build() -> anyhow::Result<String> {
+    let bytes = std::fs::read(std::env::current_exe()?)?;
+    Ok(format!("{:x}", Sha256::digest(bytes)))
+}
+
+fn lines(path: &Path) -> anyhow::Result<Vec<String>> {
+    Ok(std::fs::read_to_string(path)?
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
+fn write_lines<'a>(path: &Path, lines: impl Iterator<Item = &'a String>) -> anyhow::Result<()> {
+    let next = path.with_extension("next");
+    std::fs::write(
+        &next,
+        lines.map(|line| format!("{line}\n")).collect::<String>(),
+    )?;
+    std::fs::rename(next, path)?;
+    Ok(())
+}
+
+fn write_json(path: &Path, value: &Value) -> anyhow::Result<()> {
+    let next = path.with_extension("next");
+    std::fs::write(&next, format!("{value}\n"))?;
+    std::fs::rename(next, path)?;
+    Ok(())
+}

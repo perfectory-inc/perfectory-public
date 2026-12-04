@@ -1,0 +1,278 @@
+use std::collections::BTreeSet;
+
+use serde_json::{json, Value};
+
+use super::{
+    after_change_set, change_set, complete, edition_barrier, full_before_change_set, pinned,
+    served, shard_children, shard_valid, target, Bake, Change, ChangeSet, LaneState, Mode,
+    Progress, Schemas, Served,
+};
+
+fn state() -> Value {
+    json!({
+        "schema_version": "foundation-platform.by_pnu_serving_state.v2",
+        "cut_over": true,
+        "gold_iceberg_snapshot_id": "900",
+        "gold_table": "gold.synthetic_kind_versions",
+        "document_schema_version": "synthetic.v2",
+        "published": {"gold_table": "gold.synthetic_kind_versions"},
+        "policy": {"max_patches": 10, "max_cumulative_change_ratio": 0.25, "max_delta_fraction": 0.5},
+        "section_packs": {
+            "reflected_gold_iceberg_snapshot_id": "800",
+            "document_schema_version": "synthetic.v2",
+            "document_count": 1000,
+            "newest_patch": 3,
+            "max_live_patches": 3,
+            "cumulative_changes": 40,
+            "sections": [{"generation": 4}, {"generation": 5}],
+            "generations_with_packs": [4, 5],
+            "patches_with_packs": [1, 2, 3],
+        },
+    })
+}
+
+fn lane() -> Served {
+    match served(&state()).expect("a pack lane's state") {
+        LaneState::Serves(served) => *served,
+        LaneState::NotCutOver => panic!("cut over"),
+    }
+}
+
+#[test]
+fn the_served_packs_are_read_as_the_host_script_read_them() {
+    let served = lane();
+    assert_eq!(served.gold.as_deref(), Some("900"));
+    assert_eq!(served.reflected.as_deref(), Some("800"));
+    assert_eq!(
+        (served.base, served.base_objects, served.live_patches),
+        (5, 1000, 3)
+    );
+    assert_eq!((served.highest_listed, served.highest_patch_listed), (5, 3));
+    assert_eq!(served.schemas, Schemas::Same);
+    assert!(!served.takeover());
+}
+
+#[test]
+fn a_lane_not_cut_over_and_an_objects_lane_are_not_baked_here() {
+    let mut waiting = state();
+    waiting["cut_over"] = json!(false);
+    assert_eq!(served(&waiting).ok(), Some(LaneState::NotCutOver));
+    let mut objects = state();
+    objects["section_packs"] = Value::Null;
+    assert!(served(&objects).is_err());
+    let mut other = state();
+    other["schema_version"] = json!("foundation-platform.by_pnu_serving_state.v1");
+    assert!(served(&other).is_err());
+}
+
+#[test]
+fn packs_of_the_replaced_table_are_a_takeover_baked_whole() {
+    let mut taken = state();
+    taken["section_packs"]["gold_table"] = json!("gold.synthetic_kind");
+    let LaneState::Serves(served) = served(&taken).expect("state") else {
+        panic!("cut over")
+    };
+    assert!(served.takeover());
+    let reason = full_before_change_set(&served, None, "900", None).expect("full");
+    assert!(reason.contains("takeover"), "{reason}");
+}
+
+#[test]
+fn a_full_generation_is_chosen_for_the_host_script_s_reasons() {
+    let served = lane();
+    assert_eq!(full_before_change_set(&served, None, "900", None), None);
+    assert!(full_before_change_set(&served, Some("850"), "900", None)
+        .expect("pinned")
+        .contains("pinned to Gold snapshot 850"));
+    assert!(
+        full_before_change_set(&served, None, "900", Some("rebuilt in Lakekeeper"))
+            .expect("forced")
+            .contains("rebuilt in Lakekeeper")
+    );
+    let mut many = served.clone();
+    many.live_patches = 10;
+    assert!(full_before_change_set(&many, None, "900", None).is_some());
+    let mut breaks = served;
+    breaks.schemas = Schemas::Breaks;
+    assert!(full_before_change_set(&breaks, None, "900", None).is_some());
+}
+
+#[test]
+fn a_lost_baseline_or_an_unexplained_large_change_publishes_nothing() {
+    let served = lane();
+    let gone = json!({"verdict": "comparison_gone"});
+    assert!(format!(
+        "{:#}",
+        change_set(&gone, &served, "900").err().expect("refused")
+    )
+    .contains("no_comparison_snapshot"));
+    let large = json!({"verdict": "not_a_delta", "counts": {"changed": 900}});
+    assert!(change_set(&large, &served, "900").is_err());
+    let explained = json!({"verdict": "explained_full", "explained_by": {"edition": "promoted"}});
+    assert!(matches!(
+        change_set(&explained, &served, "900"),
+        Ok(ChangeSet::ExplainedFull(_))
+    ));
+}
+
+#[test]
+fn a_delta_reflects_patches_or_goes_full_past_the_cumulative_ratio() {
+    let served = lane();
+    let change = |upserts, deletes| Change {
+        upserts,
+        deletes,
+        new: 0,
+    };
+    assert_eq!(
+        after_change_set(&served, change(0, 0), "900").0,
+        Mode::Reflect
+    );
+    assert_eq!(
+        after_change_set(&served, change(100, 10), "900").0,
+        Mode::Patch
+    );
+    // 40 carried + 211 changes over 1000 documents is past 0.25.
+    assert_eq!(
+        after_change_set(&served, change(200, 11), "900").0,
+        Mode::Full
+    );
+    let summary = json!({"verdict": "delta", "quality_metrics": {"upsert_count": 7, "delete_count": 2, "new_count": 1}});
+    assert!(matches!(
+        change_set(&summary, &served, "900"),
+        Ok(ChangeSet::Delta(Change {
+            upserts: 7,
+            deletes: 2,
+            new: 1
+        }))
+    ));
+}
+
+fn progress(gold: &str, mode: &str, base: u64, target: u64) -> Progress {
+    Progress {
+        gold_iceberg_snapshot_id: gold.to_owned(),
+        mode: mode.to_owned(),
+        base_generation: base,
+        target,
+        refused_incomplete: false,
+    }
+}
+
+#[test]
+fn a_cut_full_bake_of_an_older_snapshot_is_finished_first() {
+    let schemas = BTreeSet::from(["synthetic.v2".to_owned()]);
+    let earlier = progress("850", "full", 5, 6);
+    assert_eq!(
+        pinned(Some(&earlier), "900", 5, "synthetic.v2", &schemas).as_deref(),
+        Some("850")
+    );
+    assert_eq!(
+        pinned(Some(&earlier), "850", 5, "synthetic.v2", &schemas),
+        None,
+        "the same snapshot resumes"
+    );
+    assert_eq!(
+        pinned(Some(&earlier), "900", 6, "synthetic.v2", &schemas),
+        None,
+        "the base moved"
+    );
+    let older = BTreeSet::from(["synthetic.v1".to_owned()]);
+    assert_eq!(
+        pinned(Some(&earlier), "900", 5, "synthetic.v2", &older),
+        None,
+        "another schema"
+    );
+    let refused = Progress {
+        refused_incomplete: true,
+        ..earlier
+    };
+    assert_eq!(
+        pinned(Some(&refused), "900", 5, "synthetic.v2", &schemas),
+        None
+    );
+}
+
+#[test]
+fn the_target_resumes_the_same_snapshot_and_otherwise_goes_above_every_listed_one() {
+    let served = lane();
+    assert_eq!(target(None, "900", Mode::Full, &served), (6, true));
+    assert_eq!(target(None, "900", Mode::Patch, &served), (4, true));
+    let earlier = progress("900", "full", 5, 7);
+    assert_eq!(
+        target(Some(&earlier), "900", Mode::Full, &served),
+        (7, false)
+    );
+    // Another snapshot never writes into what an earlier run half wrote.
+    assert_eq!(
+        target(Some(&earlier), "950", Mode::Full, &served),
+        (8, true)
+    );
+}
+
+#[test]
+fn shards_split_by_one_more_digit_up_to_a_whole_pnu_prefix() {
+    assert!(shard_valid("all") && shard_valid("41") && !shard_valid("4a") && !shard_valid(""));
+    assert_eq!(shard_children("all").expect("children").len(), 9);
+    assert_eq!(shard_children("41").expect("children")[0], "410");
+    assert_eq!(shard_children("1234567890"), None);
+}
+
+fn shard(
+    prefix: Option<&str>,
+    generation: Option<u64>,
+    patch: Option<u64>,
+    exported: u64,
+    tombstones: u64,
+) -> Value {
+    json!({
+        "gold_iceberg_snapshot_id": "900", "document_schema_version": "synthetic.v2",
+        "generation": generation, "patch": patch, "pnu_prefix": prefix,
+        "gold_record_count": 1000, "exported_row_count": exported, "tombstone_count": tombstones,
+    })
+}
+
+#[test]
+fn only_shards_that_hold_every_row_once_are_published() {
+    let full = Bake {
+        gold: "900",
+        mode: Mode::Full,
+        generation: 6,
+        target: 6,
+        change: None,
+    };
+    let halves = vec![
+        ("1".to_owned(), shard(Some("1"), Some(6), None, 600, 0)),
+        ("2".to_owned(), shard(Some("2"), Some(6), None, 400, 0)),
+    ];
+    assert_eq!(complete(full, &halves).expect("whole"), (1000, 0));
+    assert!(complete(full, &halves[..1]).is_err(), "rows missing");
+    let nested = vec![
+        halves[0].clone(),
+        ("11".to_owned(), shard(Some("11"), Some(6), None, 400, 0)),
+    ];
+    assert!(complete(full, &nested).is_err(), "overlap");
+    let patch = Bake {
+        gold: "900",
+        mode: Mode::Patch,
+        generation: 5,
+        target: 4,
+        change: Some(Change {
+            upserts: 7,
+            deletes: 2,
+            new: 0,
+        }),
+    };
+    let all = vec![("all".to_owned(), shard(None, None, Some(4), 7, 2))];
+    assert_eq!(complete(patch, &all).expect("whole"), (7, 2));
+    let short = vec![("all".to_owned(), shard(None, None, Some(4), 6, 2))];
+    assert!(complete(patch, &short).is_err());
+}
+
+#[test]
+fn the_edition_barrier_is_open_only_while_one_edition_was_ever_promoted() {
+    assert!(edition_barrier(&json!({"promotions": [{"edition": "209906"}]})).is_ok());
+    assert!(edition_barrier(
+        &json!({"promotions": [{"edition": "209906"}, {"edition": "209909"}]})
+    )
+    .is_err());
+    assert!(edition_barrier(&json!({})).is_err());
+}
