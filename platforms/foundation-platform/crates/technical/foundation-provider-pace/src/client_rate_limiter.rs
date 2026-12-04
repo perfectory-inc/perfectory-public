@@ -15,11 +15,11 @@
 //! `RequestReason` and the two methods made `pub`; [`ClientRateLimiter::fill_rate`] added to read
 //! the bucket for run evidence; the lint allowances below; upstream's tests not copied (they run on
 //! `aws-smithy-async`'s test clock; the behaviour is tested through `ProviderRate`). And the hold
-//! (root ADR-0629, addendum 2026-12-04 f): a provider that answers a rate past its limit with a
-//! block of a minute (data.go.kr) makes every upward probe cost that minute, so after a throttle
-//! the rate never grows past `BETA` of the rate it was throttled at (`Inner::hold`); and
-//! [`ClientRateLimiter::resumed`] / [`ClientRateLimiter::last_trip`] carry that rate and its time
-//! to the next run, which recovers from it by CUBIC's own curve over the time since.
+//! (root ADR-0629, addenda 2026-12-04 f and 2026-12-05 g): a provider that answers a rate past its
+//! limit with a block of a minute (data.go.kr) makes every upward probe cost that minute, so the
+//! rate never grows past `BETA` of the provider's limit: the limit it states ([`ClientRateLimiter::cap`])
+//! or, after a throttle, the rate it was throttled at (`Inner::hold`); [`ClientRateLimiter::trip_rate`]
+//! reads that rate for the next run.
 
 #![allow(
     dead_code,
@@ -75,9 +75,11 @@ pub(crate) struct Inner {
     last_max_rate: f64,
     /// The last time when the client was throttled.
     time_of_last_throttle: f64,
-    /// The most the rate grows to after a throttle in this run: `BETA` of the rate it was
-    /// throttled at (not upstream; see the module's notes).
+    /// The most the rate grows to: `BETA` of the provider's stated limit or of the rate it was
+    /// throttled at, the lower (not upstream; see the module's notes).
     hold: Option<f64>,
+    /// A throttle came in this run (not upstream).
+    tripped: bool,
 }
 
 pub enum RequestReason {
@@ -102,27 +104,31 @@ impl ClientRateLimiter {
             .build()
     }
 
-    /// A limiter that resumes from a throttle at `max_rate` (requests a second) at
-    /// `time_of_last_throttle` (this clock's seconds, negative when it was before this run): enabled,
-    /// at the rate CUBIC's curve gives for the time since, and no hold until this run is throttled.
-    pub fn resumed(max_rate: f64, time_of_last_throttle: f64) -> Self {
-        Self::builder()
-            .tokens_retrieved_per_second(MIN_FILL_RATE)
-            .token_refill_rate(MIN_FILL_RATE)
-            .maximum_bucket_capacity(MIN_CAPACITY)
-            .current_bucket_capacity(MIN_CAPACITY)
-            .enable_throttling(true)
-            .tokens_retrieved_per_second_at_time_of_last_throttle(max_rate)
-            .time_of_last_throttle(time_of_last_throttle)
-            .build()
+    /// Holds the rate at `BETA` of `limit`, a provider's stated limit read as requests a second
+    /// (not upstream): the bucket is on from now, at that ceiling, and nothing grows past it. A lower
+    /// hold (a throttle's) stays.
+    pub fn cap(&self, seconds_since_unix_epoch: f64, limit: f64) {
+        let mut it = self.inner.lock().unwrap();
+        let ceiling = limit * BETA;
+        let hold = it.hold.map_or(ceiling, |hold| hold.min(ceiling));
+        it.hold = Some(hold);
+        if !it.tripped {
+            // CUBIC's curve at its plateau on the stated limit, so an answer does not drop the rate
+            // to the curve's start; the measured rate's doubling still ramps the first seconds.
+            it.last_max_rate = limit;
+            it.time_of_last_throttle = seconds_since_unix_epoch - it.calculate_time_window();
+        }
+        if !it.enabled || it.fill_rate > hold {
+            it.enable_token_bucket();
+            it.update_bucket_refill_rate(seconds_since_unix_epoch, hold);
+        }
     }
 
-    /// The rate the last throttle of this run came at and its time on this clock; `None` when this
-    /// run was never throttled.
-    pub fn last_trip(&self) -> Option<(f64, f64)> {
+    /// The rate the last throttle of this run came at; `None` when this run was never throttled
+    /// (not upstream).
+    pub fn trip_rate(&self) -> Option<f64> {
         let it = self.inner.lock().unwrap();
-        it.hold
-            .map(|_| (it.last_max_rate, it.time_of_last_throttle))
+        it.tripped.then_some(it.last_max_rate)
     }
 
     /// Creates a new `ClientRateLimiterBuilder`
@@ -201,6 +207,7 @@ impl ClientRateLimiter {
             it.time_of_last_throttle = seconds_since_unix_epoch;
             calculated_rate = cubic_throttle(rate_to_use);
             it.hold = Some(calculated_rate);
+            it.tripped = true;
             it.enable_token_bucket();
         } else {
             it.calculate_time_window();
@@ -456,6 +463,7 @@ impl ClientRateLimiterBuilder {
                     .unwrap_or_default(),
                 time_of_last_throttle: self.time_of_last_throttle.unwrap_or_default(),
                 hold: None,
+                tripped: false,
             })),
         }
     }

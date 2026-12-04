@@ -258,3 +258,13 @@ db.t4g.small 이 되었다. 그러나 파라미터 그룹 `perfectory-platform` 
 RDS 가 그룹을 받는 동안(`applying`)을 기다리고, `pending-reboot` 일 때만 재부팅한 뒤 다시 available 을 기다린다. 이 자원이 처음 생기는 적용이
 남은 150 을 건다. 재시작이 끊은 수집기 run 은 한 번 다시 돈다(collect.collector_run_retries). 적용 역할은 이미 `rds:*` 를 가진다.
 시험: `test_aws_database_reboot.py`(스택의 연결, 가짜 `aws` 로 재부팅 여부와 `applying` 기다림).
+
+**2026-12-05 덧붙임(W101h, 코디네이터 결정): 풀을 나누는 키는 로그인뿐이다. 2026-12-04 의 키 풀·우선순위·양보를 대신한다.** 그 덧붙임은
+data.go.kr 의 초당 한도가 키에 걸린다고 봤다. 측정으로는 API 마다다(root ADR-0629 덧붙임 g). 그래서 run 은 API 마다 제 속도로 묻는다.
+RTMS 와 Onbid 는 같은 키여도 묻는 API 가 겹치지 않으므로, 함께 돌아도 어느 속도도 남의 요청을 놓치지 않는다. 그래서 data.go.kr 키는
+풀을 나누지 않는다. 두 레인은 저마다 제 이름의 풀에서 돈다. 풀을 나누는 것은 로그인 키뿐이다. 원천이 한 계정에 세션 하나를 주기
+때문이다(VWorld 로그인 레인 셋). 로그인인지는 목록이 아니라 계약에서 읽는다. 키의 칸이 계정 이름과 비밀번호를 담으면 로그인이다
+(`collect.source_secret_fields`, `collect_lane.is_login`). 함께 기다릴 일이 없으니 Onbid 의 `priority` 도 지운다. 429 를 기다리는 run
+이 키를 쥐지 않으니 양보(`yield_watch`, `queued_lanes`, `<레인>_requeue` 센서, `perfectory-platform/yielded`)도 지운다. 파일 run 의
+`dagster/priority -1`(W123n)은 로그인 풀의 계획이 파일 밀린 것 앞에 서게 하므로 그대로다. 시험:
+`test_a_login_holds_every_lane_that_signs_in_with_it_and_a_service_key_holds_none`(Dagster 의 dequeue 그대로).

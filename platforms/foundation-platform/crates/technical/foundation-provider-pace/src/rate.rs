@@ -1,14 +1,16 @@
 //! One provider API's adaptive send rate: the AWS SDK's adaptive retry mode (root ADR-0629).
 //!
-//! No collector waits a fixed spacing. Each provider API (one quota, one `ProviderRate`) sends as
-//! fast as its answers come back until the provider says to slow down: a throttling answer, a
-//! timeout or a lost connection. Then the AWS client rate limiter (a token bucket whose rate follows
-//! CUBIC, cut to 0.7 of the measured send rate at the first throttle after an answer, and held
-//! there for the rest of the run: a provider that blocks a rate past its limit for a minute makes
-//! every upward probe cost that minute; [`crate::client_rate_limiter`], root ADR-0629 addendum f)
-//! paces every later request of that API, and a `Retry-After` holds the API until it has passed.
-//! What a run learned resumes the next run ([`ProviderRate::resume`]). As in AWS Retry Behavior 2.1, every attempt takes one send
-//! token and every answer updates the rate.
+//! No collector waits a fixed spacing. Each provider API of a key (one limit, one `ProviderRate`; a
+//! key's APIs are an [`ApiRates`]) sends as fast as its answers come back, never past 0.7 (CUBIC's
+//! `BETA`) of the limit the API states in its rate-limit fields, until the provider says to slow
+//! down: a throttling answer, a timeout or a lost connection. Then the AWS client rate limiter (a
+//! token bucket whose rate follows CUBIC, cut to 0.7 of the measured send rate at the first throttle
+//! after an answer, and held there for the rest of the run: a provider that blocks a rate past its
+//! limit for a minute makes every upward probe cost that minute; [`crate::client_rate_limiter`],
+//! root ADR-0629 addenda f and g) paces every later request of that API, and a `Retry-After` holds
+//! the API until it has passed. The API's limit carries to the next run ([`ProviderRate::resume`]),
+//! so it starts at its ceiling. As in AWS Retry Behavior 2.1, every attempt takes one send token and
+//! every answer updates the rate.
 //!
 //! The only per-provider numbers are the provider's own: its quota answers and the rate-limit fields
 //! it sends (`X-RateLimit-Limit` / `-Remaining`, and the `RateLimit` fields of
@@ -25,7 +27,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -164,10 +166,9 @@ pub struct AnswerRecord {
     pub quota: Option<QuotaFields>,
 }
 
-/// What one operation sharing a rate came to (root ADR-0629, addendum 2026-12-04).
-///
-/// A service key's one rate names no API, so each operation's HTTP 429s, their times and the
-/// rate-limit fields that led to the first are kept by operation.
+/// What one operation of a rate came to (root ADR-0629, addendum 2026-12-04 d): its HTTP 429s,
+/// their times and the rate-limit fields that led to the first, so a run's evidence measures the
+/// provider's block and window.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct OperationEvidence {
     /// Answers of any status.
@@ -293,22 +294,16 @@ struct Tally {
     operations: BTreeMap<String, OperationEvidence>,
     /// A throttle came since the last answer: the provider's block is on.
     in_trip: bool,
+    /// The limit the API stated on its latest answer that had one (`X-RateLimit-Limit`).
+    stated_limit: Option<u64>,
 }
 
-/// What a run learned of its provider's limit, carried to the next run in the collector's state
-/// (root ADR-0629, addendum 2026-12-04 f): the rate its last throttle came at and when.
+/// What a run learned of one API's limit, carried to the next run in the collector's state (root
+/// ADR-0629, addendum 2026-12-05 g): the limit the API states, else the rate it last throttled at.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct LearnedRate {
-    /// Requests a second when the provider throttled.
+    /// Requests a second.
     pub per_second: f64,
-    /// When, seconds since the Unix epoch.
-    pub tripped_at_unix_seconds: f64,
-}
-
-fn unix_seconds() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |since| since.as_secs_f64())
 }
 
 /// One provider API's adaptive rate. Shared by every task that asks that API.
@@ -316,8 +311,6 @@ fn unix_seconds() -> f64 {
 pub struct ProviderRate {
     api: String,
     origin: Instant,
-    /// `origin` on the wall clock, to carry a throttle's time between runs.
-    origin_unix: f64,
     limiter: ClientRateLimiter,
     tally: Mutex<Tally>,
 }
@@ -329,37 +322,31 @@ impl ProviderRate {
         Self {
             api: api.into(),
             origin: Instant::now(),
-            origin_unix: unix_seconds(),
             limiter: ClientRateLimiter::new(0.0),
             tally: Mutex::new(Tally::default()),
         }
     }
 
-    /// A rate for `api` that resumes from what an earlier run learned ([`Self::learned`]): CUBIC's
-    /// own recovery over the time since that throttle sets where it starts, so a throttle in a
-    /// co-user's busy hour does not hold later runs low; with nothing learned, [`Self::new`].
+    /// A rate for `api` that starts at the ceiling of what an earlier run learned of its limit
+    /// ([`Self::learned`]), so it never probes past it; with nothing learned, [`Self::new`].
     #[must_use]
     pub fn resume(api: impl Into<String>, learned: Option<LearnedRate>) -> Self {
-        let mut rate = Self::new(api);
+        let rate = Self::new(api);
         if let Some(learned) = learned {
-            rate.limiter = ClientRateLimiter::resumed(
-                learned.per_second,
-                learned.tripped_at_unix_seconds - rate.origin_unix,
-            );
+            rate.limiter.cap(0.0, learned.per_second);
         }
         rate
     }
 
-    /// What this run learned: the rate its last throttle came at and when; `None` when the
-    /// provider never throttled it.
+    /// What this run learned of the API's limit: the limit it stated, else the rate its last
+    /// throttle came at; `None` when it did neither.
     #[must_use]
     pub fn learned(&self) -> Option<LearnedRate> {
-        self.limiter
-            .last_trip()
-            .map(|(per_second, at)| LearnedRate {
-                per_second,
-                tripped_at_unix_seconds: self.origin_unix + at,
-            })
+        #[allow(clippy::cast_precision_loss)]
+        let stated = self.tally().stated_limit.map(|limit| limit as f64);
+        stated
+            .or_else(|| self.limiter.trip_rate())
+            .map(|per_second| LearnedRate { per_second })
     }
 
     /// The API this rate paces.
@@ -420,15 +407,29 @@ impl ProviderRate {
         true
     }
 
-    /// Records the provider's rate-limit fields of an answer, when it carries any.
+    /// Records the provider's rate-limit fields of an answer, when it carries any. A stated limit
+    /// caps the rate at its ceiling (root ADR-0629, addendum 2026-12-05 g), read as requests a
+    /// second: never stricter than the same limit over a longer window.
     pub fn observe(&self, quota: Option<QuotaFields>) {
-        if let Some(quota) = quota {
-            self.tally().quota = Some(quota);
+        let Some(quota) = quota else { return };
+        let limit = {
+            let mut tally = self.tally();
+            tally.quota = Some(quota);
+            let limit = quota.limit.filter(|limit| *limit > 0);
+            if limit.is_some() {
+                tally.stated_limit = limit;
+            }
+            limit
+        };
+        if let Some(limit) = limit {
+            #[allow(clippy::cast_precision_loss)]
+            let per_second = limit as f64;
+            self.limiter.cap(self.seconds(Instant::now()), per_second);
         }
     }
 
-    /// Records one answer of `operation` (one API of a key's shared rate): its status and the
-    /// provider's rate-limit fields, kept by operation as well as for the rate ([`Self::observe`]).
+    /// Records one answer of `operation`: its status and the provider's rate-limit fields, kept by
+    /// operation as well as for the rate ([`Self::observe`]).
     pub fn observe_answer(&self, operation: &str, status: u16, quota: Option<QuotaFields>) {
         let at_seconds = self.seconds(Instant::now());
         self.observe(quota);
@@ -615,6 +616,60 @@ impl ProviderRate {
             unreachable: tally.lost_in_a_row >= LOSSES_BEFORE_UNREACHABLE,
             operations: tally.operations.clone(),
         }
+    }
+}
+
+/// One provider key's rates, one [`ProviderRate`] per API (root ADR-0629, addendum 2026-12-05 g):
+/// the provider limits each API on its own (data.go.kr, measured: about 35 a second for each RTMS
+/// API, 10 for each Onbid API), so the slowest API never holds the others. Each starts from the
+/// limit an earlier run learned of its API.
+#[derive(Debug, Default)]
+pub struct ApiRates {
+    carried: BTreeMap<String, LearnedRate>,
+    rates: BTreeMap<String, ProviderRate>,
+}
+
+impl ApiRates {
+    /// The rates of a key whose APIs' limits an earlier run learned ([`Self::learned`]).
+    #[must_use]
+    pub const fn resume(carried: BTreeMap<String, LearnedRate>) -> Self {
+        Self {
+            carried,
+            rates: BTreeMap::new(),
+        }
+    }
+
+    /// The rate of `api`, made on its first ask.
+    pub fn rate(&mut self, api: &str) -> &ProviderRate {
+        let carried = &self.carried;
+        self.rates
+            .entry(api.to_owned())
+            .or_insert_with(|| ProviderRate::resume(api, carried.get(api).copied()))
+    }
+
+    /// Whether `api`'s answers were lost too many times in a row this run
+    /// ([`ProviderRate::unreachable`]).
+    #[must_use]
+    pub fn unreachable(&self, api: &str) -> bool {
+        self.rates.get(api).is_some_and(ProviderRate::unreachable)
+    }
+
+    /// Each API's limit for the next run: what this run learned, else what it was carried.
+    #[must_use]
+    pub fn learned(&self) -> BTreeMap<String, LearnedRate> {
+        let mut learned = self.carried.clone();
+        learned.extend(
+            self.rates
+                .iter()
+                .filter_map(|(api, rate)| rate.learned().map(|limit| (api.clone(), limit))),
+        );
+        learned
+    }
+
+    /// Each asked API's evidence for the run.
+    #[must_use]
+    pub fn evidence(&self) -> Vec<RateEvidence> {
+        self.rates.values().map(ProviderRate::evidence).collect()
     }
 }
 

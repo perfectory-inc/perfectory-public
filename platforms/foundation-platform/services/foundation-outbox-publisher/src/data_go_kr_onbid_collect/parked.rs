@@ -10,11 +10,11 @@ use outbound_http_infrastructure::{unreachable_warning, Backoff, RateEvidence};
 use super::{kst_date, KST_HOURS};
 
 /// How a data.go.kr HTTP 429 that is not the quota's answer is waited out (root ADR-0629, addenda 2026-12-03 b and
-/// 2026-12-04 e): it is the key's per-second limit (the portal's code 23, `X-RateLimit-Limit 35`), which the pace
-/// layer's attempts (250 ms, full jitter) never outlast, and which another user of the key shares (2026-12-04: the
-/// old gongzzang production's daily batch, 17:00-17:50Z). The standard exponential backoff with full jitter, from
-/// 1 s doubling to 32 s, as long as the 429 lasts; the shared rate is cut on each 429 and held for any
-/// `Retry-After` (`ProviderRate::throttled`). Tests wait milliseconds.
+/// 2026-12-04 e): it is the API's per-second limit (the portal's code 23, `X-RateLimit-Limit 35`), whose block of
+/// about a minute the pace layer's attempts (250 ms, full jitter) never outlast, and which another user of the key
+/// shares (2026-12-04: the old gongzzang production's daily batch, 17:00-17:50Z). The standard exponential backoff
+/// with full jitter, from 1 s doubling to 32 s, as long as the 429 lasts; the API's rate is cut once per block and
+/// held for any `Retry-After` (`ProviderRate::throttled`). Tests wait milliseconds.
 pub(super) const WINDOW: Backoff = Backoff {
     initial: if cfg!(test) {
         Duration::from_millis(1)
@@ -38,11 +38,6 @@ pub(crate) fn quota_reset(now: DateTime<Utc>) -> DateTime<Utc> {
         - chrono::Duration::hours(KST_HOURS)
 }
 
-/// The file whose presence asks a run's 429 wait to yield the service key (root ADR-0630, 2026-12-04 note): the
-/// run's Dagster op makes it when a run of the key's pool is queued (orchestration/dagster/aws), so a run waiting
-/// out a co-user's 429s never holds the key from it.
-pub(crate) const YIELD_ENV: &str = "FOUNDATION_PLATFORM_YIELD_FILE";
-
 /// The run's parked APIs, each with when it may be asked again: an API that gave the day's quota answer
 /// (`day`) at the next KST midnight.
 pub(crate) fn parked_until(day: &BTreeSet<String>, now: DateTime<Utc>) -> BTreeMap<String, String> {
@@ -50,11 +45,10 @@ pub(crate) fn parked_until(day: &BTreeSet<String>, now: DateTime<Utc>) -> BTreeM
     day.iter().map(|api| (api.clone(), reset.clone())).collect()
 }
 
-/// The run's warning (`pipes::outcome_warned`, a WARN check): the APIs parked until their quota's reset, a
-/// yield of the key, and the APIs unreachable this run. The run itself stays green.
+/// The run's warning (`pipes::outcome_warned`, a WARN check): the APIs parked until their quota's reset and the
+/// APIs unreachable this run. The run itself stays green.
 pub(crate) fn run_warning(
     day: &BTreeSet<String>,
-    yielded: bool,
     now: DateTime<Utc>,
     rates: &[RateEvidence],
 ) -> Option<String> {
@@ -70,9 +64,6 @@ pub(crate) fn run_warning(
             )
         })
         .into_iter()
-        .chain(yielded.then(|| {
-            "yielded the key to a queued run of its pool; asked again after it".to_owned()
-        }))
         .chain(unreachable_warning(rates))
         .collect();
     (!words.is_empty()).then(|| words.join("; "))

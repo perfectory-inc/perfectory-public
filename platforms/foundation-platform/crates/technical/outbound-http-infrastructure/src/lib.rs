@@ -7,7 +7,7 @@ mod request_resilience;
 
 pub use error::{OutboundFailureClass, OutboundHttpError};
 pub use foundation_provider_pace::{
-    unreachable_warning, Backoff, InFlight, InFlightPermit, InFlightRule, LearnedRate,
+    unreachable_warning, ApiRates, Backoff, InFlight, InFlightPermit, InFlightRule, LearnedRate,
     ProviderRate, QuotaFields, RateEvidence, SlowDown, SlowDownRecord, LOSSES_BEFORE_UNREACHABLE,
 };
 pub use rate_signals::{

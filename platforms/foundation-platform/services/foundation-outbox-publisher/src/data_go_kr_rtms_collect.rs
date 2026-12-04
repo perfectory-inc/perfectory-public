@@ -53,10 +53,10 @@ use crate::bronze_object_storage::{
 };
 use crate::data_go_kr_onbid_collect::{
     all_parked, call_gateway, kst_date, parked_until, quota_reset, read_answer, run_warning,
-    Answer, ResultCodes, KEY_RATE, YIELD_ENV,
+    Answer, ResultCodes,
 };
 use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
-use outbound_http_infrastructure::{LearnedRate, ProviderRate, RateEvidence};
+use outbound_http_infrastructure::{ApiRates, LearnedRate, RateEvidence};
 
 /// `infra/lakehouse/contracts/data-go-kr-rtms.contract.json`, as compiled in.
 const CONTRACT_JSON: &str =
@@ -208,14 +208,15 @@ pub(crate) struct Budget {
     pub(crate) quota_answered: BTreeSet<String>,
 }
 
-// No `Eq`: the learned rate (`pace`) is a float.
+// No `Eq`: the learned limits (`paces`) are floats.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct State {
     #[serde(default)]
     pub(crate) budget: Budget,
-    /// What the key's rate learned of the gateway's limit, for the next run (root ADR-0629, addendum f).
+    /// Each API's limit, learned for the next run (root ADR-0629, addendum 2026-12-05 g). The field was `pace`,
+    /// the key's one rate; a state that still has it loads without it.
     #[serde(default)]
-    pub(crate) pace: Option<LearnedRate>,
+    pub(crate) paces: BTreeMap<String, LearnedRate>,
     /// `"<kind>/<YYYYMM>"` → its mark.
     #[serde(default)]
     pub(crate) months: BTreeMap<String, MonthMark>,
@@ -277,12 +278,8 @@ struct Fetcher {
     http: reqwest::Client,
     base_uri: String,
     service_key: String,
-    /// The service key's one adaptive rate, shared by every kind's API ([`KEY_RATE`]).
-    rate: ProviderRate,
-    /// The file whose presence asks a 429 wait to yield the key ([`YIELD_ENV`]); and whether one did, so the
-    /// run asks nothing more.
-    yield_to: Option<PathBuf>,
-    yielded: bool,
+    /// One rate per kind's API (root ADR-0629, addendum 2026-12-05 g).
+    rates: ApiRates,
 }
 
 /// One whole month of one kind: its response lines, the rows the 시군구 counted, and the calls it took.
@@ -304,12 +301,12 @@ pub(crate) enum MonthAnswer {
 
 impl Fetcher {
     fn rate_evidence(&self) -> Vec<RateEvidence> {
-        vec![self.rate.evidence()]
+        self.rates.evidence()
     }
 
-    /// The gateway lost its answers too many times in a row: the run stops asking it.
-    fn unreachable(&self) -> bool {
-        self.rate.unreachable()
+    /// The gateway lost `operation`'s answers too many times in a row: the run stops asking it.
+    fn unreachable(&self, operation: &str) -> bool {
+        self.rates.unreachable(operation)
     }
 
     /// One call of `name`'s API; counts its attempts and a spent quota in `state`.
@@ -328,17 +325,9 @@ impl Fetcher {
         ];
         query.extend(params.iter().map(|(name, value)| (*name, value.clone())));
         let url = format!("{}/{}/{}", self.base_uri, kind.service, kind.operation);
-        let call = call_gateway(
-            &self.http,
-            &self.rate,
-            &kind.operation,
-            &url,
-            &query,
-            self.yield_to.as_deref(),
-        )
-        .await;
+        let rate = self.rates.rate(&kind.operation);
+        let call = call_gateway(&self.http, rate, &kind.operation, &url, &query).await;
         *state.budget.calls.entry(name.to_owned()).or_insert(0) += call.attempts;
-        self.yielded |= call.yielded;
         let (status, body) = call.answer?;
         let line = serde_json::to_string(&json!({
             "operation": kind.operation,
@@ -364,14 +353,12 @@ async fn ask_month(
     now: DateTime<Utc>,
 ) -> anyhow::Result<MonthAnswer> {
     let deal_ymd = yyyymm(month);
+    let operation = &contract.kinds[name].operation;
     let mut asked = AskedMonth::default();
     for lawd in districts {
         let mut seen = 0_u64;
         for page in 1_u64.. {
-            if state.budget.quota_answered.contains(name)
-                || fetcher.unreachable()
-                || fetcher.yielded
-            {
+            if state.budget.quota_answered.contains(name) || fetcher.unreachable(operation) {
                 return Ok(MonthAnswer::Stopped);
             }
             let params = [
@@ -381,7 +368,7 @@ async fn ask_month(
                 ("numOfRows", contract.page_size.to_string()),
             ];
             let sent = fetcher.send(contract, state, name, &params, now).await;
-            if fetcher.unreachable() || fetcher.yielded {
+            if fetcher.unreachable(operation) {
                 return Ok(MonthAnswer::Stopped);
             }
             let (line, answer, attempts) = sent?;
@@ -507,8 +494,6 @@ struct Config {
     state_dir: PathBuf,
     /// A local copy of the 법정동 table (a dry run's); none, the newest in Bronze.
     districts_file: Option<PathBuf>,
-    /// The file whose presence asks a 429 wait to yield the key ([`YIELD_ENV`]).
-    yield_to: Option<PathBuf>,
 }
 
 impl Config {
@@ -535,7 +520,6 @@ impl Config {
             districts_file: optional_env_value(&format!("{PREFIX}_DISTRICTS_FILE"))?
                 .filter(|value| !value.trim().is_empty())
                 .map(PathBuf::from),
-            yield_to: optional_env_value(YIELD_ENV)?.map(PathBuf::from),
         })
     }
 }
@@ -589,9 +573,7 @@ pub async fn run() -> anyhow::Result<()> {
             .context("failed to build the data.go.kr HTTP client")?,
         base_uri: config.base_uri.clone(),
         service_key: config.service_key.clone(),
-        rate: ProviderRate::resume(KEY_RATE, state.pace),
-        yield_to: config.yield_to.clone(),
-        yielded: false,
+        rates: ApiRates::resume(state.paces.clone()),
     };
     let live = if config.live_write {
         live_write_target_preflight().context("RTMS collection live-write preflight failed")?;
@@ -671,14 +653,14 @@ pub async fn run() -> anyhow::Result<()> {
             },
         );
         state.calls_per_month.insert(key, asked.calls);
-        state.pace = fetcher.rate.learned().or(state.pace);
+        state.paces = fetcher.rates.learned();
         if config.live_write {
             // Saved after every month: a later failure keeps what landed.
             state.save(&state_path)?;
         }
         objects.push(object);
     }
-    state.pace = fetcher.rate.learned().or(state.pace);
+    state.paces = fetcher.rates.learned();
     if config.live_write {
         state.save(&state_path)?;
     }
@@ -692,7 +674,6 @@ pub async fn run() -> anyhow::Result<()> {
         "deferred": deferred,
         "quota_answered": state.budget.quota_answered,
         "parked_until": parked_until(&state.budget.quota_answered, now),
-        "yielded": fetcher.yielded,
         "rates": fetcher.rate_evidence(),
     });
     write_json_file(
@@ -721,13 +702,7 @@ pub async fn run() -> anyhow::Result<()> {
     foundation_publisher_core::pipes::outcome_warned(
         if written { "changed" } else { "unchanged" },
         Some(&summary),
-        run_warning(
-            &state.budget.quota_answered,
-            fetcher.yielded,
-            now,
-            &fetcher.rate_evidence(),
-        )
-        .as_deref(),
+        run_warning(&state.budget.quota_answered, now, &fetcher.rate_evidence()).as_deref(),
     );
     Ok(())
 }

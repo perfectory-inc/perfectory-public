@@ -15,7 +15,7 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
   `dagster.automation.minimum_interval_seconds` of the contract, not Dagster's 30 s: a tick costs the same for every
   lane, so its count is what grows with lanes (root ADR-0630 §2);
 - one run of a lane at a time, whatever starts it (root ADR-0630 §3): the lane's asset op is in the Dagster pool
-  named for the lane, or for the provider key it asks with (one run of the key's lanes at a time), and the instance gives every pool one slot (dagster.yaml `concurrency.pools`), so a second
+  named for the lane, or for the login it signs in with (one run of the login's lanes at a time), and the instance gives every pool one slot (dagster.yaml `concurrency.pools`), so a second
   run of a lane waits in the queue, be it the sensor's, a backfill's or one started in the UI;
 - a person starts a lane by its job, `<lane>_job`, which carries the same run tags (root ADR-0630 §3); a run
   started from the asset graph has none, so it has no lane role and fails at its first read (the pool still holds
@@ -55,21 +55,18 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
   and alerts.py's run failure alarm reports it, as a load's contract check does.
 """
 
-import contextlib
 import datetime
 import hashlib
 import json
 import pathlib
 import sys
-import tempfile
-import threading
 
 from dagster import (AssetCheckKey, AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey, MetadataValue,
                      AssetMaterialization, AssetPartitionStatus, AssetSpec, AutomationCondition,
                      AutomationConditionSensorDefinition,
                      BackfillPolicy, DagsterRunStatus, DataVersion, DefaultSensorStatus, Definitions,
                      DynamicPartitionsDefinition, Failure, FreshnessPolicy, MaterializeResult, PipesSubprocessClient,
-                     RunRequest, RunsFilter, define_asset_job, multi_asset, multi_asset_check, run_status_sensor)
+                     RunsFilter, define_asset_job, multi_asset, multi_asset_check)
 # The tag a materialization carries its data version in; every materialization has one (dagster 1.13.27 exports the
 # name from no public module).
 from dagster._core.definitions.data_version import DATA_VERSION_TAG
@@ -322,7 +319,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         return [AssetCheckResult(check_name=UNFETCHED, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
                                  metadata=why)] if unfetched_hours else []
 
-    @multi_asset(name=job_id, pool=collect_lane.pool(job_id, lane),
+    @multi_asset(name=job_id, pool=collect_lane.pool(job_id, lane, platform),
                  specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps,
                                   description=collect_lane.description(job_id, lane, job_list),
                                   kinds={"iceberg"} if load else {"bronze"}, automation_condition=start_condition(lane),
@@ -348,9 +345,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         try:
             # An attended plan run's limit of the files its task takes (task_lane.MAX_TASK_FILES_TAG).
             extra = task_lane.plan_environment(lane, context.run.tags)
-            with yield_watch(context, platform, job_id, lane) as yield_env:
-                result = collect_lane.collect(job_id, run_id, secrets, parameters, vendor, context.log.info,
-                                              lambda argv, env: launch(argv, {**env, **extra, **yield_env}))
+            result = collect_lane.collect(job_id, run_id, secrets, parameters, vendor, context.log.info,
+                                          lambda argv, env: launch(argv, {**env, **extra}))
         except collect_lane.NotReady as waiting:
             context.log.warning(f"{job_id}: not ready: {waiting}")
             # A collector whose command ran and wrote nothing is materialized at its unchanged version, as every run
@@ -398,10 +394,6 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         facts = {name: result[name] for name in ("state_read", "state_written", "seconds") if result[name] is not None}
         metadata = {"outcome": word, **facts}
         wrote = word == collect_lane.MATERIALIZES
-        if (result["report"].summary or {}).get("yielded"):
-            # The command yielded the key to a queued run of its pool: the requeue sensor starts the lane again.
-            context.instance.add_run_tags(run_id, {collect_lane.YIELDED_TAG: "true"})
-            context.log.info(f"{job_id}: yielded the key to a queued run of its pool")
         if "files" in lane:
             # The plan's files that are no partition yet become partitions; the plan changed when one did.
             # The files the plan gives its files' task are partitions with that task's key prefix (task_lane.py).
@@ -447,12 +439,6 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     return collector, sensor, job
 
 
-def queued_lanes(instance):
-    """The lanes of the runs waiting in the queue (their lane tag)."""
-    records = instance.get_run_records(RunsFilter(statuses=[DagsterRunStatus.QUEUED]))
-    return {record.dagster_run.tags.get(collect_lane.LANE_TAG) for record in records} - {None}
-
-
 # A run waiting or running (Dagster's statuses before an end).
 UNFINISHED = [DagsterRunStatus.QUEUED, DagsterRunStatus.NOT_STARTED, DagsterRunStatus.STARTING,
               DagsterRunStatus.STARTED, DagsterRunStatus.CANCELING]
@@ -487,50 +473,6 @@ def restore_width(instance, job_id, lane, run_id, log):
     # all made in its first iterations, for the files' one upstream, the plan, is materialized (18 runs within a minute).
     instance.event_log_storage.delete_concurrency_limit(pool)
     log(f"{job_id}: its runs drained; pool {pool} is back to the default slots")
-
-
-@contextlib.contextmanager
-def yield_watch(context, platform, job_id, lane):
-    """The environment that lets a key pool's command yield its key (collect_lane.YIELD_ENV), and, while the command
-    runs, a watch of the queue at the contract's automation interval that makes the yield file once a run of the pool
-    waits (root ADR-0630, 2026-12-04 note). A lane of no key gets nothing."""
-    if not lane.get("secrets"):
-        yield {}
-        return
-    path = pathlib.Path(tempfile.gettempdir()) / f"{context.run.run_id}.yield"
-    stop = threading.Event()
-
-    def watch():
-        while not stop.wait(platform["dagster"]["automation"]["minimum_interval_seconds"]):
-            if collect_lane.waiting_on_pool(platform, job_id, lane, queued_lanes(context.instance)):
-                path.touch()
-                return
-
-    watcher = threading.Thread(target=watch, name=f"{job_id}-yield-watch", daemon=True)
-    watcher.start()
-    try:
-        yield {collect_lane.YIELD_ENV: str(path)}
-    finally:
-        stop.set()
-        watcher.join()
-        path.unlink(missing_ok=True)
-
-
-def requeue_sensor(job_id, platform, job):
-    """Starts lane `job_id` by its job again after a run of it yielded its key (collect_lane.YIELDED_TAG): the run it
-    yielded to was queued first, and goes first by its priority too (root ADR-0630, 2026-12-04 note)."""
-
-    @run_status_sensor(name=f"{job_id}_requeue", run_status=DagsterRunStatus.SUCCESS, request_job=job,
-                       default_status=DefaultSensorStatus.RUNNING,
-                       minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-                       description=f"Starts {job_id} again after a run of it yielded its key to a queued run.")
-    def requeue(context):
-        tags = context.dagster_run.tags
-        if tags.get(collect_lane.LANE_TAG) == job_id and tags.get(collect_lane.YIELDED_TAG) == "true":
-            return RunRequest(run_key=context.dagster_run.run_id)
-        return None
-
-    return requeue
 
 
 # The plan's record of the listing endpoint of each partition it added, {endpoint: [partition key]} (W123n).
@@ -608,7 +550,7 @@ def files_definitions(job_id, lane, platform, job_list):
     # sensor makes one run per file and reads no policy (dagster 1.13.27 automation_tick_evaluation_context).
     per_run = task_lane.files_per_run(lane)
 
-    @multi_asset(name=f"{job_id}_files", pool=collect_lane.pool(job_id, lane), partitions_def=files_partitions(job_id),
+    @multi_asset(name=f"{job_id}_files", pool=collect_lane.pool(job_id, lane, platform), partitions_def=files_partitions(job_id),
                  backfill_policy=(BackfillPolicy.single_run() if per_run is None
                                   else BackfillPolicy.multi_run(max_partitions_per_run=per_run)),
                  specs=[AssetSpec(key, group_name=collect_lane.kind(job_id, lane, job_list), skippable=True,
@@ -761,8 +703,6 @@ def definitions():
         assets.append(asset)
         sensors.append(sensor)
         jobs.append(job)
-        if lane.get("secrets"):
-            sensors.append(requeue_sensor(job_id, platform, job))
         if "files" in lane:
             files, files_sensor, files_job = files_definitions(job_id, lane, platform, job_list)
             assets.append(files)

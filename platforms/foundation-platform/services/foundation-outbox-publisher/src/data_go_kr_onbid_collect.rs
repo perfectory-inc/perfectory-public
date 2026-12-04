@@ -35,7 +35,7 @@ use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::ledger_pool;
 use outbound_http_infrastructure::{
-    classify_response, execute_paced, quota_fields, slow_down_of_transport, AttemptError,
+    classify_response, execute_paced, quota_fields, slow_down_of_transport, ApiRates, AttemptError,
     LearnedRate, OutboundHttpError, ProviderRate, RateEvidence, ResilienceAudit, ResilienceCtx,
     RetryDecision, SlowDown, DATA_GO_KR,
 };
@@ -208,8 +208,10 @@ pub(crate) struct Budget {
 pub(crate) struct State {
     #[serde(default)]
     pub(crate) budget: Budget,
+    /// Each API's limit, learned for the next run (root ADR-0629, addendum 2026-12-05 g). The field was
+    /// `pace`, the key's one rate; a state that still has it loads without it.
     #[serde(default)]
-    pub(crate) pace: Option<LearnedRate>,
+    pub(crate) paces: BTreeMap<String, LearnedRate>,
     /// The start of the last item pass that read every combination to its last page.
     #[serde(default)]
     pub(crate) last_complete_item_pass_utc: Option<DateTime<Utc>>,
@@ -654,18 +656,15 @@ impl Config {
     }
 }
 
-/// Sends requests at the service key's adaptive rate within each API's provider quota (root ADR-0629)
-/// and keeps every response as a Bronze line.
+/// Sends requests at each API's adaptive rate within its provider quota (root ADR-0629) and keeps
+/// every response as a Bronze line.
 pub(crate) struct Fetcher<'a> {
     contract: &'a SourceContract,
     http: reqwest::Client,
     base_uri: String,
     service_key: String,
-    /// The key's one rate ([`KEY_RATE`]), shared by every API of the run.
-    rate: ProviderRate,
-    /// The file whose presence asks a 429 wait to yield the key ([`YIELD_ENV`]); whether one did.
-    pub(crate) yield_to: Option<PathBuf>,
-    pub(crate) yielded: bool,
+    /// One rate per API of the key (root ADR-0629, addendum 2026-12-05 g).
+    pub(crate) rates: ApiRates,
     pub(crate) lines: BTreeMap<Api, Vec<String>>,
 }
 
@@ -701,14 +700,7 @@ pub(crate) struct GatewayCall {
     /// The API's answers were lost too many times in a row: the run stops asking it
     /// ([`ProviderRate::unreachable`]); a later run asks it again.
     pub(crate) unreachable: bool,
-    /// A 429 wait yielded the key to a queued run of its pool ([`YIELD_ENV`]): the run asks nothing more.
-    pub(crate) yielded: bool,
 }
-
-/// The one adaptive rate of a run's data.go.kr service key (root ADR-0629, addendum 2026-12-03 b): every
-/// operation the run asks with the key shares it, so a 429 from any of them slows all, and a kind asked
-/// later starts at the rate the key has learned instead of finding the limit again.
-pub(crate) const KEY_RATE: &str = "data_go_kr_service_key";
 
 /// One data.go.kr call at its API's adaptive rate, the one way every data.go.kr collector asks
 /// (root ADR-0629): the attempts wait for the API's send token, the gateway's volume answers
@@ -720,7 +712,6 @@ pub(crate) async fn call_gateway(
     label: &str,
     url: &str,
     query: &[(&str, String)],
-    yield_to: Option<&Path>,
 ) -> GatewayCall {
     let sent_before = rate.requests();
     // The last answer's HTTP status, so a 429 that outlasted the attempts parks the API (below).
@@ -762,17 +753,11 @@ pub(crate) async fn call_gateway(
         Ok((status.as_u16(), body))
     };
     let mut answer = execute_paced(&ctx, rate, &attempt).await;
-    // A 429 that is not the quota's answer is the key's per-second limit, shared with whoever else asks with the
+    // A 429 that is not the quota's answer is the API's per-second limit, shared with whoever else asks with the
     // key (root ADR-0629, addendum 2026-12-04 e): wait it out on the backoff, however long, and ask again. Only
     // the platform's run ceiling bounds it (dagster.yaml run_monitoring).
-    let mut yielded = false;
     for wait in 1_u32.. {
         if answer.is_ok() || rate.unreachable() || last_status.load(Ordering::Relaxed) != 429 {
-            break;
-        }
-        // A run of the key's pool is queued (root ADR-0630, its op made the file): the wait and the run end.
-        if yield_to.is_some_and(Path::exists) {
-            yielded = true;
             break;
         }
         // The rate's own wait on the shared backoff (counted in its evidence as a failure): a collector
@@ -787,7 +772,6 @@ pub(crate) async fn call_gateway(
         attempts: u32::try_from(rate.requests() - sent_before).unwrap_or(u32::MAX),
         answer,
         unreachable,
-        yielded,
     }
 }
 
@@ -806,16 +790,14 @@ impl<'a> Fetcher<'a> {
                 .context("failed to build the data.go.kr HTTP client")?,
             base_uri: base_uri.trim_end_matches('/').to_owned(),
             service_key: service_key.to_owned(),
-            rate: ProviderRate::new(KEY_RATE),
-            yield_to: None,
-            yielded: false,
+            rates: ApiRates::default(),
             lines: BTreeMap::new(),
         })
     }
 
     /// Each asked API's rate evidence for the run (root ADR-0629).
     pub(crate) fn rate_evidence(&self) -> Vec<RateEvidence> {
-        vec![self.rate.evidence()]
+        self.rates.evidence()
     }
 
     pub(crate) async fn send(
@@ -825,10 +807,7 @@ impl<'a> Fetcher<'a> {
         params: &[(&str, String)],
         now: DateTime<Utc>,
     ) -> anyhow::Result<Sent> {
-        if state.budget.quota_answered.contains(api.name())
-            || self.rate.unreachable()
-            || self.yielded
-        {
+        if state.budget.quota_answered.contains(api.name()) || self.rates.unreachable(api.name()) {
             return Ok(Sent::OverBudget);
         }
         let endpoint = self.contract.endpoint(api);
@@ -838,11 +817,10 @@ impl<'a> Fetcher<'a> {
         ];
         query.extend(params.iter().map(|(name, value)| (*name, value.clone())));
         let url = format!("{}{}", self.base_uri, endpoint.path);
-        let (http, rate, yield_to) = (&self.http, &self.rate, self.yield_to.as_deref());
-        let call = call_gateway(http, rate, api.name(), &url, &query, yield_to).await;
+        let rate = self.rates.rate(api.name());
+        let call = call_gateway(&self.http, rate, api.name(), &url, &query).await;
         *state.budget.calls.entry(api.name().to_owned()).or_insert(0) += call.attempts;
-        self.yielded |= call.yielded;
-        if call.unreachable || call.yielded {
+        if call.unreachable {
             return Ok(Sent::OverBudget);
         }
         let (status, body) = call.answer?;
@@ -1226,8 +1204,7 @@ pub async fn run() -> anyhow::Result<()> {
     // Root ADR-0542 §3: the closed items from before the collector kept them, once.
     let seeded = closed::load_seed(&mut state, config.closed_owed_seed.as_deref())?;
     let mut fetcher = Fetcher::new(&contract, &config.base_uri, &config.service_key)?;
-    fetcher.rate = ProviderRate::resume(KEY_RATE, state.pace);
-    fetcher.yield_to = optional_env_value(YIELD_ENV)?.map(PathBuf::from);
+    fetcher.rates = ApiRates::resume(state.paces.clone());
     let run_started = std::time::Instant::now();
     let collected = collect(&contract, &mut fetcher, &mut state, now).await;
     let mut phases = Phases {
@@ -1414,7 +1391,7 @@ pub async fn run() -> anyhow::Result<()> {
     // next run asks the same item results again.
     if config.live_write {
         prune_media_memo(&mut state);
-        state.pace = fetcher.rate.learned().or(state.pace);
+        state.paces = fetcher.rates.learned();
         state.save(&state_path)?;
         if let Some(dir) = &config.metrics_dir {
             // A metrics write never fails the run; a stale file pages on its own (the rule's age check).
@@ -1451,7 +1428,7 @@ pub async fn run() -> anyhow::Result<()> {
     let day = &state.budget.quota_answered;
     let written = objects.iter().any(|object| object.written);
     if all_parked(
-        // The APIs asked today, and those parked before they were asked (one key rate: the rates are one).
+        // The APIs asked today, and those parked before they were asked.
         state.budget.calls.keys().chain(day).map(String::as_str),
         day,
         written,
@@ -1469,9 +1446,8 @@ pub async fn run() -> anyhow::Result<()> {
             "calls": state.budget.calls,
             "rates": rates,
             "parked_until": parked_until(day, now),
-            "yielded": fetcher.yielded,
         })),
-        run_warning(day, fetcher.yielded, now, &rates).as_deref(),
+        run_warning(day, now, &rates).as_deref(),
     );
     Ok(())
 }
@@ -1484,7 +1460,7 @@ pub(crate) use bronze::persist;
 mod closed;
 mod parked;
 use parked::WINDOW;
-pub(crate) use parked::{all_parked, parked_until, quota_reset, run_warning, YIELD_ENV};
+pub(crate) use parked::{all_parked, parked_until, quota_reset, run_warning};
 mod follow_ups;
 #[cfg(test)]
 pub(crate) use coverage::{kst14, kst14_of, MEDIA_FIELDS};
