@@ -246,3 +246,62 @@ fn each_operation_of_a_shared_rate_keeps_its_429s_and_the_fields_that_led_to_the
         .operations
         .is_empty());
 }
+
+#[test]
+fn after_a_throttle_the_rate_holds_below_it_and_never_probes_up() {
+    // Root ADR-0629, addendum 2026-12-04 f: data.go.kr answers a rate past ~35/s with a block of a minute
+    // (land_trade, 2026-12-04: 38 answers at 40/s, then 429 for 60 s), so each upward probe costs that minute.
+    let limiter = ClientRateLimiter::new(0.0);
+    let (at, _) = send_at_ten_a_second(&limiter, 0.0, 5);
+    limiter.update_rate_limiter(at, true);
+    let hold = limiter.fill_rate().unwrap_or_default();
+    let (at, _) = send_at_ten_a_second(&limiter, at, 60);
+    assert!(
+        limiter.fill_rate().unwrap_or_default() <= hold,
+        "a minute of answers grows no rate past the hold"
+    );
+    let (max_rate, when) = limiter.last_trip().unwrap_or_default();
+    assert!((max_rate * 0.7 - hold).abs() < 1e-9 && when < at);
+}
+
+#[test]
+fn a_run_resumes_from_the_learned_rate_by_cubic_s_recovery_over_the_time_since() {
+    // Just after the throttle, the curve starts below the learned rate; long after it, the curve is past it
+    // and only the doubling of the measured rate bounds the start (no hold until this run is throttled).
+    let soon = ClientRateLimiter::resumed(30.0, -0.1);
+    soon.update_rate_limiter(0.0, false);
+    assert!(soon.fill_rate().unwrap_or_default() < 30.0);
+    let later = ClientRateLimiter::resumed(30.0, -3600.0);
+    let (_, granted) = send_at_ten_a_second(&later, 0.0, 10);
+    assert!(granted > 50, "it climbs to the pace asked: {granted}");
+    assert_eq!(
+        later.last_trip(),
+        None,
+        "not throttled in this run, nothing new learned"
+    );
+}
+
+#[test]
+fn only_the_first_throttle_after_an_answer_cuts_and_what_is_learned_is_carried() {
+    let rate = ProviderRate::new("key");
+    rate.answered();
+    rate.throttled(SlowDown::TooManyRequests, None);
+    let cut = rate.evidence().limited_to_per_second;
+    for _ in 0..5 {
+        rate.throttled(SlowDown::TooManyRequests, None);
+    }
+    assert_eq!(
+        rate.evidence().limited_to_per_second,
+        cut,
+        "the block's 429s cut no further"
+    );
+    assert_eq!(rate.evidence().throttles, 6, "each is still counted");
+    let learned = rate.learned();
+    assert!(learned.is_some(), "throttled this run");
+    let next = ProviderRate::resume("key", learned);
+    assert!(
+        next.evidence().limited_to_per_second.is_some(),
+        "the next run starts limited, not unlimited"
+    );
+    assert_eq!(ProviderRate::new("key").learned(), None);
+}

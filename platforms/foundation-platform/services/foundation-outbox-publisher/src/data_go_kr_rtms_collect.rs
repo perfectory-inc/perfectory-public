@@ -56,7 +56,7 @@ use crate::data_go_kr_onbid_collect::{
     Answer, ResultCodes, KEY_RATE, YIELD_ENV,
 };
 use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
-use outbound_http_infrastructure::{ProviderRate, RateEvidence};
+use outbound_http_infrastructure::{LearnedRate, ProviderRate, RateEvidence};
 
 /// `infra/lakehouse/contracts/data-go-kr-rtms.contract.json`, as compiled in.
 const CONTRACT_JSON: &str =
@@ -212,6 +212,9 @@ pub(crate) struct Budget {
 pub(crate) struct State {
     #[serde(default)]
     pub(crate) budget: Budget,
+    /// What the key's rate learned of the gateway's limit, for the next run (root ADR-0629, addendum f).
+    #[serde(default)]
+    pub(crate) pace: Option<LearnedRate>,
     /// `"<kind>/<YYYYMM>"` → its mark.
     #[serde(default)]
     pub(crate) months: BTreeMap<String, MonthMark>,
@@ -585,7 +588,7 @@ pub async fn run() -> anyhow::Result<()> {
             .context("failed to build the data.go.kr HTTP client")?,
         base_uri: config.base_uri.clone(),
         service_key: config.service_key.clone(),
-        rate: ProviderRate::new(KEY_RATE),
+        rate: ProviderRate::resume(KEY_RATE, state.pace),
         yield_to: config.yield_to.clone(),
         yielded: false,
     };
@@ -667,12 +670,14 @@ pub async fn run() -> anyhow::Result<()> {
             },
         );
         state.calls_per_month.insert(key, asked.calls);
+        state.pace = fetcher.rate.learned().or(state.pace);
         if config.live_write {
             // Saved after every month: a later failure keeps what landed.
             state.save(&state_path)?;
         }
         objects.push(object);
     }
+    state.pace = fetcher.rate.learned().or(state.pace);
     if config.live_write {
         state.save(&state_path)?;
     }
