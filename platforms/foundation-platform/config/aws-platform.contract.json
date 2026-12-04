@@ -1715,6 +1715,8 @@
         ]
       },
       "parcel_registry": {
+        "paused": true,
+        "paused_reason": "Until silver.parcel_registry is copied from Basin with its history (infra/aws-lakekeeper/probes/acceptance.py lake-migrate-history) and its T17 passes (coordinator 2026-12-04, A): a step on a registry the copy is still filling would bootstrap the 시도 it has not reached yet. The PR after the T17 removes this pause.",
         "role": "silver-parcel-registry",
         "command": "run-parcel-registry",
         "env_prefix": "FOUNDATION_PLATFORM_PARCEL_REGISTRY",

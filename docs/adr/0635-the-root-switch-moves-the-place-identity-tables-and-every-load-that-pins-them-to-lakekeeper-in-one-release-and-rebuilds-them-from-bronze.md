@@ -308,7 +308,13 @@ B5a(1)의 다섯 종류 표를 굽는 작업(`by_pnu_parcel_{building_permits,de
   물려받는다). Basin 의 이력이 어디서 시작했는지 아무 데도 적혀 있지 않으니 Bronze 에서 다시 지으면 제공되는 id 가 나오지 않는다.
   그래서 두 표는 Basin 에서 이력째 스냅샷마다 옮기고(append-only), 옮긴 뒤 비교한다(T17: 스냅샷마다 행 수, id 집합, 현재
   스냅샷의 키마다 id). 계약 `config/lakekeeper-prod.contract.json` `migrated_state` 가 그것을 적고, `rebuild-table.py` 는 두 표를
-  거부한다(시험). 옮기는 도구는 다음 PR 이다.
+  거부한다(시험). 옮기는 도구는 인수 단계 `lake-migrate-history <표>`(`probe.sh operator`, 오래 걸리면
+  `PROBE_WAIT_MINUTES`)다: Basin 스냅샷을 순서 번호대로 하나씩 커밋으로 되풀이하고(append 는 그 스냅샷이 더한 파일의 행,
+  내용을 바꾸지 않는 replace 는 해시만 확인, 앞 상태가 만료된 태그 상태는 행 차집합), 상태마다 행 수와 해시(행 해시의 합)를
+  맞춘 뒤, 두 머리에서 T17 을 한다. 중간에 멈추면 사본이 같은 상태에서 이어 간다. 로컬에서 Basin 만 읽어 행정 경계 세
+  상태(10,134 → 15,201 → 20,268)와 등록부 첫 append(파일 206개, 361행 = 요약)를 맞춰 보았다.
+- 레인 `parcel_registry` 는 그 복사와 T17 이 끝날 때까지 멈춰 둔다(`paused`): 채워지는 중인 등록부에서 걸음을 하면 아직
+  닿지 않은 시도를 bootstrap 한다. T17 다음 PR 이 멈춤을 푼다.
 - 적재는 같은 id 의 AWS 레인 `parcel_registry`(`run-parcel-registry`, `handover: none`, large)다. 앞으로만 간다: 표가 비어
   있으면(옮기기 전) 기다리고(`waiting`), 아니면 호스트 순환(`parcel-registry-cycle.sh`)이 제공 판에 대해 하던 것, 곧 비어 있는
   시도의 bootstrap 과 제공 판에 이르지 않은 지역의 advance(계보 짝 `silver.parcel_lineage` 위)를 한 프로세스에서 한다.
