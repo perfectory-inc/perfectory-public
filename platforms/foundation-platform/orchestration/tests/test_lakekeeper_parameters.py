@@ -1,11 +1,11 @@
 """The Lakekeeper principals' clients as SSM parameters under one customer managed key (W128 L2; infra/aws-lakekeeper
 parameters.tf, root ADR-0624's 2026-12-04 note), against the readers in both stacks and the lane code.
 
-- the key's policy lets each reader decrypt through SSM only the client secrets it names, and lets every declared
-  lane's run role, the maintenance Spark task's execution role and the reconciler's execution role in by the
-  names the platform stack gives those roles; only the client secret is a SecureString;
-- no reader's IAM gives kms:Decrypt: a reader's IAM grants GetParameters on its own client's parameters (and the
-  catalog's address), and the key's policy alone decides what it may decrypt;
+- the key's policy hands the run roles' decryption (every lane's and the maintenance Spark task's) to IAM, through SSM
+  only, and names the few other readers (the reconciler, CI) with the client secrets they decrypt; its size does not
+  grow with the lanes, and rendered it stays under 90 % of KMS's 32,768 even where a plan cannot see it;
+- each run role's IAM decrypts its own client secret alone (no lane decrypts another lane's), and no other IAM
+  policy of either stack gives kms:Decrypt; only the client secret is a SecureString;
 - the stacks and the code name the parameters the same way (/<catalog>/principal/<principal>/<field>,
   /<catalog>/catalog/<field>), so a lane reads what the catalog's stack writes.
 """
@@ -31,6 +31,53 @@ def key_policy() -> dict:
     return body("data.aws_iam_policy_document.parameters_key", LAKEKEEPER)
 
 
+def render_key_policy(environment: str) -> dict:
+    """The parameters key's policy as IAM JSON for `environment`, from the stack's statements with their references
+    filled in from the contracts (prod's readers: the reconciler; dev's adds its probes and log scanner)."""
+    platform = aws_stack.contract()
+    env = json.loads((PLATFORM / "config" / f"lakekeeper-{environment}.contract.json").read_text(encoding="utf-8"))
+    name, region, account = env["name"], platform["region"], platform["account"]["id"]
+    values = {"local.account": account, "local.region": region, "local.name": name,
+              "local.parameter_arn": f"arn:aws:ssm:{region}:{account}:parameter/{name}",
+              "local.via_ssm": f"ssm.{region}.amazonaws.com", "local.platform.ecs.run_role_path": platform["ecs"]["run_role_path"],
+              "local.platform.ci.path": platform["ci"]["path"], "local.platform.ci.plan.role": platform["ci"]["plan"]["role"],
+              "local.platform.ci.apply.role": platform["ci"]["apply"]["role"]}
+    principals = set(env["identity"]["principals"])
+    readers = {"operator": {"role": f"/{name}-reconciler-execution", "principals": [env["identity"]["operator"]]}}
+    if env.get("probes"):
+        readers.update({f"probe-{p}": {"role": f"/{name}-probe-{p}-execution", "principals": [p]} for p in principals})
+        readers["logscan"] = {"role": f"/{name}-probe-logscan-execution", "principals": sorted(principals)}
+
+    def fill(text: str, reader: dict | None = None, key: str = "") -> object:
+        if reader is not None and text.startswith("${[for principal in statement.value.principals"):
+            return [f"arn:aws:ssm:{region}:{account}:parameter/{name}/principal/{p}/client_secret" for p in reader["principals"]]
+        if reader is not None:
+            text = text.replace("${statement.key}", key).replace("${statement.value.role}", reader["role"])
+        for reference, value in values.items():
+            text = text.replace("${" + reference + "}", value)
+        assert "${" not in text, text
+        return text
+
+    def statement(block: dict, reader: dict | None = None, key: str = "") -> dict:
+        out = {"Sid": fill(block.get("sid", ""), reader, key), "Effect": block.get("effect", "Allow"),
+               "Action": block["actions"], "Resource": block["resources"]}
+        out["Principal"] = {principal["type"]: [fill(each, reader, key) for each in principal["identifiers"]] for principal in block["principals"]}
+        conditions: dict = {}
+        for condition in block.get("condition", []):
+            filled = condition["values"] if isinstance(condition["values"], list) else [condition["values"]]
+            filled = [fill(value, reader, key) for value in filled]
+            flat = [item for value in filled for item in (value if isinstance(value, list) else [value])]
+            conditions.setdefault(condition["test"], {})[condition["variable"]] = flat
+        out["Condition"] = conditions
+        return out
+
+    policy = body("data.aws_iam_policy_document.parameters_key", LAKEKEEPER)
+    [dynamic] = policy["dynamic"]["statement"]
+    [content] = dynamic["content"]
+    return {"Version": "2012-10-17",
+            "Statement": [statement(each) for each in policy["statement"]] + [statement(content, reader, key) for key, reader in readers.items()]}
+
+
 def readers() -> dict:
     [content] = key_policy()["dynamic"]["statement"]
     return content
@@ -51,19 +98,29 @@ class TheKeyLetsEachReaderDecryptItsOwn(unittest.TestCase):
         self.assertEqual(conditions["aws:PrincipalArn"]["values"], ["arn:aws:iam::${local.account}:role${statement.value.role}"])
         self.assertEqual(body("local.via_ssm", LAKEKEEPER), "ssm.${local.region}.amazonaws.com")
 
-    def test_the_readers_are_the_platform_stack_s_roles_by_its_names(self) -> None:
+    def test_the_run_roles_decryption_is_iam_s_and_the_policy_does_not_grow_with_the_lanes(self) -> None:
+        # Decision E (2026-12-04): a statement per lane reached 88 % of KMS's 32,768 with 51 principals.
+        delegated = statements("data.aws_iam_policy_document.parameters_key", LAKEKEEPER)["DelegateTheRunRoles"]
+        self.assertEqual((delegated["actions"], delegated["principals"]),
+                         (["kms:Decrypt"], [{"type": "AWS", "identifiers": ["arn:aws:iam::${local.account}:root"]}]))
+        conditions = {condition["variable"]: condition for condition in delegated["condition"]}
+        self.assertEqual(conditions["aws:PrincipalArn"]["values"], ["arn:aws:iam::${local.account}:role${local.platform.ecs.run_role_path}*"])
+        self.assertEqual(conditions["kms:ViaService"]["values"], ["${local.via_ssm}"])
+        self.assertEqual(conditions["kms:EncryptionContext:PARAMETER_ARN"]["values"], ["${local.parameter_arn}/principal/*/client_secret"])
+        # The run roles sit under that path: the lanes' and the maintenance Spark task's execution role.
+        for name in ("lane", "maintenance_spark_execution"):
+            self.assertEqual(aws_stack.stack(STACK)["resource"]["aws_iam_role"][name]["path"], "${local.contract.ecs.run_role_path}", name)
+        # No statement is made per lane.
         readers_text = body("local.secret_readers", LAKEKEEPER)
-        # A lane's run role: infra/aws collect.tf names it <project>-<lane role> under the contract's run path.
-        lane = aws_stack.stack(STACK)["resource"]["aws_iam_role"]["lane"]
-        self.assertEqual((lane["name"], lane["path"]), ("${local.project}-${local.lane_role_suffix[each.key]}", "${local.contract.ecs.run_role_path}"))
-        self.assertEqual(body("local.lane_role_suffix", LAKEKEEPER), body("local.lane_role_suffix", STACK))
-        self.assertEqual(body("local.run_roles", LAKEKEEPER), "${local.platform.ecs.run_role_path}${local.platform.tags.project}")
-        self.assertIn('"lane-${lane}" => {', readers_text)
-        self.assertIn("role = \"${local.run_roles}-${local.lane_role_suffix[lane]}\", principals = [lane]", readers_text)
-        spark = aws_stack.stack(STACK)["resource"]["aws_iam_role"]["maintenance_spark_execution"]
-        self.assertEqual(spark["name"], "${local.project}-${local.contract.maintenance.spark_execution_role}")
-        self.assertIn("${local.run_roles}-${local.platform.maintenance.spark_execution_role}", readers_text)
+        self.assertNotIn("lane_principals", readers_text)
+        self.assertNotIn("maintenance", readers_text)
         self.assertIn('operator = { role = "/${aws_iam_role.reconciler_execution.name}", principals = [local.operator] }', readers_text)
+
+    def test_rendered_the_policy_stays_under_90_percent_of_kms_s_limit(self) -> None:
+        # A plan cannot see this document when what it names changes in the same apply (a deferred data source), so
+        # aws-stack.py's oversized check can miss it: rendered here from the stack and the contracts, minified.
+        size = len(json.dumps(render_key_policy("prod"), separators=(",", ":")))
+        self.assertLess(size, 0.9 * 32768, size)
 
     def test_ci_reads_and_writes_through_ssm_under_this_catalog_s_path(self) -> None:
         policy = statements("data.aws_iam_policy_document.parameters_key", LAKEKEEPER)
@@ -85,13 +142,35 @@ class TheKeyLetsEachReaderDecryptItsOwn(unittest.TestCase):
         self.assertTrue(aws_stack.stack(LAKEKEEPER)["resource"]["aws_kms_key"]["parameters"]["enable_key_rotation"])
 
 
-class NoReaderDecryptsByItsIam(unittest.TestCase):
-    def test_no_policy_of_either_stack_grants_kms_decrypt(self) -> None:
+class EachRunRoleDecryptsItsOwnAlone(unittest.TestCase):
+    OWN = {
+        "data.aws_iam_policy_document.lane": "${local.lakekeeper_parameters}/principal/${statement.value}/client_secret",
+        "data.aws_iam_policy_document.maintenance_spark_execution": '${local.maintenance_client["client_secret"]}',
+    }
+
+    def test_a_lane_role_cannot_decrypt_another_lane_s_parameter(self) -> None:
+        found = {}
         for directory in (LAKEKEEPER, STACK):
             for address, block in aws_stack.blocks(directory):
                 if not address.startswith("data.aws_iam_policy_document.") or address.endswith(".parameters_key"):
                     continue
-                self.assertNotIn("kms:Decrypt", json.dumps(block), f"{directory.name}: {address}")
+                if "kms:Decrypt" not in json.dumps(block):
+                    continue
+                self.assertIn(address, self.OWN, f"{directory.name}: {address} gives kms:Decrypt")
+                grants = [statement for statement in block.get("statement", [])] + [
+                    content for each in block.get("dynamic", {}).get("statement", []) for content in each["content"]]
+                [grant] = [statement for statement in grants if "kms:Decrypt" in statement.get("actions", [])]
+                self.assertEqual(grant["actions"], ["kms:Decrypt"], address)
+                conditions = {condition["variable"]: condition for condition in grant["condition"]}
+                self.assertEqual(conditions["kms:ViaService"]["test"], "StringEquals", address)
+                self.assertEqual((conditions["kms:EncryptionContext:PARAMETER_ARN"]["test"], conditions["kms:EncryptionContext:PARAMETER_ARN"]["values"]),
+                                 ("StringEquals", [self.OWN[address]]), address)
+                found[address] = grant
+        self.assertEqual(sorted(found), sorted(self.OWN))
+        # The lane's grant is of the lane the policy is for: its for_each gives the lane's own id (each.key) alone.
+        lane = body("data.aws_iam_policy_document.lane", STACK)
+        [decrypt] = [each for each in lane["dynamic"]["statement"] if each["content"][0]["sid"] == "DecryptItsClientSecret"]
+        self.assertEqual(decrypt["for_each"], "${contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []}")
 
     def test_a_lane_reads_its_own_client_and_the_catalog_s_address(self) -> None:
         lane = body("data.aws_iam_policy_document.lane", STACK)

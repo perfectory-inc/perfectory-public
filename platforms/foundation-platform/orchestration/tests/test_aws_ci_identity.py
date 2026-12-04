@@ -381,8 +381,17 @@ class TheParametersAndTheirKey(unittest.TestCase):
                         [root] = principal["identifiers"]
                         self.assertRegex(root, account, where)
                         self.assertTrue(root.endswith(":root"), where)
-                        self.assertEqual([call for call in KEY_CRYPTOGRAPHY for action in statement["actions"]
-                                          if fnmatch.fnmatchcase(call, action)], [], f"{where}: the root statement")
+                        used = [call for call in KEY_CRYPTOGRAPHY for action in statement["actions"] if fnmatch.fnmatchcase(call, action)]
+                        if used:
+                            # A use handed to IAM (decision E, 2026-12-04): decryption only, only for roles of this account
+                            # by aws:PrincipalArn and only through a service.
+                            self.assertEqual(used, ["kms:Decrypt"], where)
+                            delegated = {condition["variable"]: condition for condition in statement["condition"]}
+                            self.assertEqual(delegated["aws:PrincipalArn"]["test"], "ArnLike", where)
+                            for value in delegated["aws:PrincipalArn"]["values"]:
+                                self.assertRegex(value, account, where)
+                                self.assertIn(":role/", value.replace("${local.platform.ecs.run_role_path}", "/"), where)
+                            self.assertEqual(delegated["kms:ViaService"]["test"], "StringEquals", where)
                         continue
                     conditions = {condition["variable"]: condition for condition in statement["condition"]}
                     who = conditions["aws:PrincipalArn"]

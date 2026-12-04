@@ -252,14 +252,33 @@ data "aws_iam_policy_document" "lane" {
       resources = [for name in statement.value : aws_secretsmanager_secret.source[name].arn]
     }
   }
-  # Its catalog client: its own client's parameters and the catalog's address, in one GetParameters. The parameters'
-  # key lets this role decrypt its own client secret alone (infra/aws-lakekeeper/parameters.tf).
+  # Its catalog client: its own client's parameters and the catalog's address, in one GetParameters, and the decryption
+  # of its own client secret alone, through SSM (the parameters' key hands the run roles' decryption to their IAM,
+  # infra/aws-lakekeeper/parameters.tf DelegateTheRunRoles).
   dynamic "statement" {
     for_each = contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []
     content {
       sid       = "ReadItsCatalogClient"
       actions   = ["ssm:GetParameters"]
       resources = concat([for field in ["client_id", "client_secret"] : "${local.lakekeeper_parameters}/principal/${statement.value}/${field}"], local.lakekeeper_catalog)
+    }
+  }
+  dynamic "statement" {
+    for_each = contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []
+    content {
+      sid       = "DecryptItsClientSecret"
+      actions   = ["kms:Decrypt"]
+      resources = ["arn:aws:kms:${local.contract.region}:${local.contract.account.id}:key/*"]
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["ssm.${local.contract.region}.amazonaws.com"]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "kms:EncryptionContext:PARAMETER_ARN"
+        values   = ["${local.lakekeeper_parameters}/principal/${statement.value}/client_secret"]
+      }
     }
   }
 }

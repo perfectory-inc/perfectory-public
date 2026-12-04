@@ -6,14 +6,16 @@
 # /<catalog>/principal/<principal>/<field> and /<catalog>/catalog/<field>; the platform stack (infra/aws collect.tf,
 # maintenance.tf) and the lane code name them the same way.
 #
-# One customer managed key encrypts the secrets, so a reader is held to its own: the key's policy lets each role
-# decrypt only through SSM and only the parameters it names (SSM's encryption context PARAMETER_ARN,
-# https://docs.aws.amazon.com/kms/latest/developerguide/services-parameter-store.html). The roles are named by
-# aws:PrincipalArn, not as principals, so a lane's role the platform stack makes after this one applies is no principal
-# KMS checks for when this policy is put. The account's root administers the key and does no cryptography: the key's
-# use is handed to no IAM policy (root ADR-0627's 2026-12-04 note). CI's plan role decrypts through SSM to refresh
-# (provider 6.72.0 reads a parameter decrypted), its apply role encrypts too; both see only values this stack's state
-# already holds (the client secret is Cognito's computed attribute, identity.tf).
+# One customer managed key encrypts the secrets, and a reader decrypts only its own, through SSM, by SSM's encryption
+# context PARAMETER_ARN (https://docs.aws.amazon.com/kms/latest/developerguide/services-parameter-store.html). The lanes'
+# readers are the platform's run roles: the key's policy hands decryption through SSM to IAM for the run-role path
+# alone, and each run role's own IAM policy names the one client secret it may decrypt (infra/aws collect.tf,
+# maintenance.tf). So the policy's size does not grow with the lanes (a statement per lane reached 88 % of KMS's 32,768
+# with 51 principals, 2026-12-04; root ADR-0624's 2026-12-04 note, coordinator decision E). The few other readers (the
+# reconciler, dev's probes, CI's roles) are named here, by aws:PrincipalArn, not as principals, so no role need exist
+# when the policy is put. The account's root administers the key and does no other cryptography. CI's plan role
+# decrypts through SSM to refresh (provider 6.72.0 reads a parameter decrypted), its apply role encrypts too; both see
+# only values this stack's state already holds (the client secret is Cognito's computed attribute, identity.tf).
 
 locals {
   parameter_path = "/${local.name}"
@@ -25,17 +27,9 @@ locals {
     catalog_uri = "${local.catalog_url}/catalog"
     warehouse   = local.env.warehouse.bucket
   }
-  # Who decrypts which principals' secrets: the role's path and name, and the principals. A lane's run role and the
-  # maintenance Spark task's execution role are the platform stack's (infra/aws), by its names (a lane's by
-  # lane_role_suffix, identity.tf, the same text as infra/aws collect.tf's).
-  run_roles = "${local.platform.ecs.run_role_path}${local.platform.tags.project}"
+  # The readers named here, each with the principals whose secrets it decrypts. The lanes' run roles and the
+  # maintenance Spark task's execution role sit under the run-role path and are IAM's to scope (DelegateTheRunRoles).
   secret_readers = merge(
-    { for lane in keys(local.lane_principals) : "lane-${lane}" => {
-      role = "${local.run_roles}-${local.lane_role_suffix[lane]}", principals = [lane]
-    } },
-    length(local.maintenance_principals) == 0 ? {} : { maintenance = {
-      role = "${local.run_roles}-${local.platform.maintenance.spark_execution_role}", principals = keys(local.maintenance_principals)
-    } },
     # The reconciler's execution role, which the acceptance task runs under too.
     { operator = { role = "/${aws_iam_role.reconciler_execution.name}", principals = [local.operator] } },
     { for name, probe in local.probes : "probe-${name}" => {
@@ -47,6 +41,32 @@ locals {
 }
 
 data "aws_iam_policy_document" "parameters_key" {
+  # The run roles (every lane's, and the maintenance Spark task's execution role): the account's IAM decides which of
+  # them decrypts which secret, through SSM only; each one's own policy names its own client secret.
+  statement {
+    sid       = "DelegateTheRunRoles"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${local.account}:root"]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:PrincipalArn"
+      values   = ["arn:aws:iam::${local.account}:role${local.platform.ecs.run_role_path}*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = [local.via_ssm]
+    }
+    condition {
+      test     = "StringLike"
+      variable = "kms:EncryptionContext:PARAMETER_ARN"
+      values   = ["${local.parameter_arn}/principal/*/client_secret"]
+    }
+  }
   statement {
     sid = "TheAccountAdministersTheKey"
     actions = [
