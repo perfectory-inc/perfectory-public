@@ -24,9 +24,9 @@ A workflow of WARN_WORKFLOWS gates nothing but should still be seen: its job tha
 annotation (`main-warn`) and leaves the run green.
 
 The verdict is the run itself: green when no job is red; failed, with a `main-red-count` annotation
-and one `main-red` annotation per job, when some are. The host's service checks read the newest
-verdict and Slack #alerts hears it through Alertmanager (scripts/ops/service-checks.py, the `main`
-part), the way the security advisories go. Until 2026-11-21 this kept a GitHub issue open; issues are
+and one `main-red` annotation per job, when some are. When the verdict changes, the workflow's
+`alert` job tells Slack #alerts through the platform's alarm topic (scripts/ci/ci_alert.py, W123; until
+2026-12-04 the data host's service checks relayed it). Until 2026-11-21 this kept a GitHub issue open; issues are
 off in this repository, so from 11-14 the red nightly jobs reached no one.
 """
 
@@ -42,7 +42,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[2]
-# The annotations the service checks read. GitHub keeps 10 error annotations of a step: the count,
+# The annotations scripts/ci/ci_alert.py reads. GitHub keeps 10 error annotations of a step: the count,
 # then at most RED_ANNOTATIONS jobs.
 COUNT_TITLE = "main-red-count"
 JOB_TITLE = "main-red"
@@ -262,7 +262,7 @@ def main(argv: list[str] | None = None) -> int:
         stalled = {} if args.as_of else stuck(repo, now, gating)
     except GitHubUnreadable as error:
         # A 502 or a spent rate limit is not a verdict on main. The run fails with no main-red-count,
-        # so the service checks keep the verdict before it; the next run asks again.
+        # so ci_alert.py keeps the verdict before it; the next run asks again.
         print(f"::warning title=main-health-unreadable::{annotate(str(error))}")
         return 0 if args.dry_run or args.as_of else 1
     found = {key: streak for key, observations in observed.items() if (streak := red(observations))}

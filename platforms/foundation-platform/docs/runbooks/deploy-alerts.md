@@ -72,24 +72,16 @@ release yet" 만 남겼고, 호스트는 약 11시간 a879a889 에 머물렀으�
 - `curl -s localhost:19090/api/v1/query --data-urlencode 'query=up{job="node-exporter"}'` 가 1.
 - 배포 중 `deploy.prom` 에 `phase="drain"` 등 한 줄이 보이고, 끝나면 HELP/TYPE 줄만 남는다.
 
-## main 이 빨갈 때 ([루트 ADR-0554](../../../../docs/adr/0554-main-says-when-it-is-red-from-the-runs-github-already-made.md) 5)
+## CI 판정 경보: main 이 빨갈 때, 저장소가 선언과 다를 때 ([루트 ADR-0554](../../../../docs/adr/0554-main-says-when-it-is-red-from-the-runs-github-already-made.md) 5, [루트 ADR-0570](../../../../docs/adr/0570-the-repository-is-compared-with-tools-github-every-day-and-a-silent-renovate-while-main-has-advisories-opens-the-same-issue.md))
 
-`main-health.yml` 이 10분마다 판정한다. 빨강이 있으면 그 실행이 실패하고 작업마다 `main-red` 주석을 남긴다.
-서비스 점검(`foundation-service-checks.timer`, 매시 41분)이 가장 새 판정을 읽어 foundation-api 의 `/metrics` 로 내보낸다.
+GitHub Actions 가 판정하고, 판정이 바뀔 때만 플랫폼의 알람 토픽에 한 번 알린다(`scripts/ci/ci_alert.py`, AWS Chatbot → `#alerts`).
+2026-12-04 까지는 서비스 점검(`foundation-service-checks.timer`)이 판정을 읽어 foundation-api `/metrics`·Prometheus·Alertmanager 로 보냈다.
+보안 알림은 [보안 권고 런북](./security-advisories.md)이다.
 
-| 경보 | 뜻 | 할 일 |
+| 메시지 | 판정 | 할 일 |
 |---|---|---|
-| `FoundationMainRed` | 작업 하나(`workflow`·`job`)가 main 에서, 또는 큐에서 PR 둘에 연달아 실패한다 | `link` 의 가장 새 실패 실행에서 그 작업을 본다. 고치는 PR 에 `hotfix:main-red` 를 붙이고 `python3 scripts/github/merge_queue_enqueue.py <PR>` |
-| `FoundationMainHealthUnreadable` | 6시간째 판정을 못 읽는다(`reason`: `no-verdict` 는 main-health 가 GitHub 을 못 읽음, `github-error` 는 호스트가 못 읽음, `stale` 은 점검이 멈춤) | main-health 실행 로그, `journalctl -u foundation-service-checks.service` |
-
-## 저장소가 선언과 다를 때 ([루트 ADR-0570](../../../../docs/adr/0570-the-repository-is-compared-with-tools-github-every-day-and-a-silent-renovate-while-main-has-advisories-opens-the-same-issue.md) 6)
-
-`dependency-advisories.yml` 의 `Repository drift and Renovate pulse` 작업이 매일 21:41Z 에 판정하고, 같은 서비스 점검이 읽는다.
-
-| 경보 | 뜻 | 할 일 |
-|---|---|---|
-| `FoundationRepositoryDrift` | 발견 하나(`finding`): 설정·규칙 집합이 `tools/github` 와 다르거나, main 에 권고가 있는데 Renovate 가 48시간 조용하다 | 관리자가 `bash scripts/github/configure-public-repository.sh verify` 로 전체를 보고 `apply` 하거나 정본을 고친다 |
-| `FoundationRepositoryDriftUnreadable` | 이틀째 판정을 못 읽는다 | 그 작업의 실행 로그, `journalctl -u foundation-service-checks.service` |
+| `CI main-health.yml: red` | `main-health.yml`(10분마다): 작업 하나가 main 에서, 또는 큐에서 PR 둘에 연달아 실패한다(`main-red` 주석) | 메시지의 run 에서 빨간 작업을 보고, 그 작업의 가장 새 실패 실행을 본다. 고치는 PR 에 `hotfix:main-red` 를 붙이고 `python3 scripts/github/merge_queue_enqueue.py <PR>` |
+| `CI dependency-advisories.yml: red` | `Repository drift and Renovate pulse`(매일 21:41Z): 설정·규칙 집합이 `tools/github` 와 다르거나, main 에 권고가 있는데 Renovate 가 48시간 조용하다(`repository-drift` 주석) | 관리자가 `bash scripts/github/configure-public-repository.sh verify` 로 전체를 보고 `apply` 하거나 정본을 고친다 |
 
 ## 실패한 채 남은 유닛 ([루트 ADR-0445](../../../../docs/adr/0445-a-failed-host-unit-names-its-owner-and-runbook-and-a-unit-that-stays-failed-calls-its-owner.md))
 

@@ -502,7 +502,7 @@ sed -i 's/^  contents: read$/  contents: write/' "$test_root/scheduled-write/rep
 expect_rejected scheduled-write-permission "$test_root/scheduled-write"
 
 # Root ADR-0554 5, ADR-0570 (2026-11-21): no workflow may add issues: write. The reports say what they
-# found through their run's conclusion and annotations, which the host's service checks carry to Slack;
+# found through their run's conclusion and annotations, which scripts/ci/ci_alert.py carries to Slack;
 # issues are off in this repository.
 issue_writer_fixture() {
   scheduled_fixture "$1"

@@ -27,7 +27,7 @@ route:
       group_wait: 1m
       group_interval: 1h
       repeat_interval: 24h
-    # Every `severity: ticket` alert but the security advisories (root ADR-0591): one message per rule,
+    # Every `severity: ticket` alert (root ADR-0591): one message per rule,
     # naming each of its alerts, at most once an hour while the set changes (an alert added or
     # resolved) and once a day while it stays. 2026-11-14..19 #alerts got about 480 messages a day,
     # about two thirds of them tickets sent one per item and again on resolve, so no line meant
@@ -39,7 +39,6 @@ route:
     # tickets (ADR-0458) and the deploy tickets, which had their own routes or the root's, come here.
     - matchers:
         - severity = "ticket"
-        - service != "security"
       receiver: slack-ticket
       group_by:
         - alertname
@@ -85,19 +84,6 @@ route:
       group_wait: 30s
       group_interval: 5m
       repeat_interval: 24h
-    # The repository's open security advisories (root ADR-0278): one notice per advisory when it
-    # opens and one when it is gone, and no reminder. Tickets, but not batched (root ADR-0591).
-    - matchers:
-        - service = "security"
-      receiver: slack-security
-      group_by:
-        - alertname
-        - source
-        - advisory
-        - package
-      group_wait: 30s
-      group_interval: 5m
-      repeat_interval: 8760h
 
 # A job waiting on a failed one says "blocked"; while the job it waits on has failed, that failure's
 # own notice is the one to read, and the blocked job would only repeat it. `failed_job` is the failed
@@ -156,13 +142,6 @@ inhibit_rules:
     equal:
       - job_id
       - expectation
-  # foundation-api is the one exporter of the security series (root ADR-0278): while Prometheus cannot
-  # scrape it, "advisories unreadable" is that scrape failure said again (2026-11-19, root ADR-0591).
-  # One target, so no label to match on.
-  - source_matchers:
-      - alertname = "FoundationPlatformApiScrapeDown"
-    target_matchers:
-      - alertname = "FoundationSecurityAdvisoriesUnreadable"
   # While the host's host_scope runs no derived compute (root ADR-0625), what watches derived output says
   # only that it is not made here: the served data's freshness and the media reconciler. The collectors'
   # own pages, the units and the host are not touched. A job the scope leaves out has no outcome series
@@ -214,6 +193,4 @@ receivers:
   - name: slack-dual-run
     slack_configs: *slack
   - name: slack-provider-account
-    slack_configs: *slack
-  - name: slack-security
     slack_configs: *slack

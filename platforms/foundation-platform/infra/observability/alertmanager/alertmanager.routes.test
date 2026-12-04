@@ -3,7 +3,7 @@
 # guard alertmanager-routes-pass-their-tests runs each line through
 # `amtool config routes test --verify.receivers`, from the pinned Alertmanager release; a line that
 # reaches another receiver fails it. The guard also derives one case from every alert rule: a page
-# reaches slack-page, a ticket outside security slack-ticket, a security alert slack-security.
+# reaches slack-page and a ticket slack-ticket.
 #
 # Tickets: one batched message per rule.
 slack-ticket alertname=FoundationScheduledJobProblem service=data-flow severity=ticket kind=blocked job_id=data_quality
@@ -15,11 +15,6 @@ slack-ticket alertname=FoundationTileUnitUnmeasured service=serving-freshness se
 slack-ticket alertname=FoundationPlatformApiDbPoolExhausted service=foundation-api severity=ticket
 slack-ticket alertname=FoundationHostOomKill service=host severity=ticket
 slack-ticket alertname=FoundationReleaseMissing service=deploy severity=ticket
-slack-ticket alertname=FoundationMainRed service=ci severity=ticket workflow=CI job=Rust
-slack-ticket alertname=FoundationRepositoryDrift service=ci severity=ticket finding=settings
-# The security advisories: one notice per advisory, no reminder (root ADR-0278), tickets though they are.
-slack-security alertname=FoundationSecurityAdvisory service=security severity=ticket source=osv-ratchet advisory=RUSTSEC-0000-0000 package=example
-slack-security alertname=FoundationSecurityAdvisoriesUnreadable service=security severity=ticket
 # Pages: one message per rule with a channel mention while it fires.
 slack-page alertname=FoundationUnitFailedLong service=unit-state severity=page unit=foundation-source-sweep.service
 slack-page alertname=FoundationJobOutcomeMissingLong service=job-outcome severity=page job_id=media_reconcile expectation=done

@@ -38,8 +38,8 @@ check() {
     refused=1
     echo "REFUSED $dir" >&2
     cat "$log" >&2
-    # In a GitHub run each advisory it names is also an `advisory` annotation, which the host's
-    # service checks read from the daily run on main to page #alerts (root ADR-0278):
+    # In a GitHub run each advisory it names is also an `advisory` annotation, which
+    # scripts/ci/security_alerts.py reads from the daily run on main for #alerts (root ADR-0278):
     # `<advisory id> cargo:<workspace>`, a yanked crate as `yanked:<crate>`.
     if [ "${GITHUB_ACTIONS:-}" = true ]; then
       {

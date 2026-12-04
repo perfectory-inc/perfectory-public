@@ -368,14 +368,13 @@ test_security_events_write_only_in_the_daily_advisory_scan if {
 }
 
 # W126f item 7, W126g: CodeQL writes code scanning alerts from its schedule on main, never a push or a pull request,
-# and is no required context; its verdict job only reads them.
+# and is no required context.
 test_codeql_runs_on_main_and_takes_only_security_events if {
 	codeql := {
 		"true": {"schedule": [{"cron": "0 0 * * *"}], "workflow_dispatch": null},
 		"permissions": {"contents": "read"},
 		"jobs": {
 			"analyze": {"name": "Analyze", "runs-on": "ubuntu-24.04", "permissions": {"contents": "read", "security-events": "write"}, "steps": [{"run": "echo"}]},
-			"verdict": {"name": "Verdict", "runs-on": "ubuntu-24.04", "permissions": {"contents": "read", "security-events": "read"}, "steps": [{"run": "echo"}]},
 		},
 	}
 	accepted(array.concat(one(valid), named("codeql.yml", codeql)))

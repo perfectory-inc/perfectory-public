@@ -282,9 +282,6 @@
   "platforms/foundation-platform/orchestration/tests/test_runtime_up_in_order.py": {
    "PLW1510": 5
   },
-  "platforms/foundation-platform/orchestration/tests/test_service_checks.py": {
-   "E731": 1
-  },
   "platforms/foundation-platform/orchestration/tests/test_spark_run_logs.py": {
    "PLW1510": 1
   },
