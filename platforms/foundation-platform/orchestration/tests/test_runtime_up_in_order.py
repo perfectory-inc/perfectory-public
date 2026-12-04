@@ -70,7 +70,7 @@ def left_of(project: str) -> dict[str, list[str]]:
     found = {}
     for kind, listing in (("container", ["ps", "-a"]), ("network", ["network", "ls"]), ("volume", ["volume", "ls"])):
         listed = subprocess.run(["docker", *listing, "-q", "--filter", f"label={PROJECT_LABEL}={project}"],
-                                capture_output=True, text=True, timeout=60)
+                                capture_output=True, text=True, timeout=60, check=False)
         if listed.stdout.split():
             found[kind] = listed.stdout.split()
     return found
@@ -120,12 +120,12 @@ class RefusedMigration(unittest.TestCase):
         label: a project never outlives its test."""
         try:
             subprocess.run(["docker", "compose", "-p", self.project, "-f", str(self.file), "down", "-v", "--remove-orphans",
-                            "--timeout", "1"], capture_output=True, text=True, timeout=300)
+                            "--timeout", "1"], capture_output=True, text=True, timeout=300, check=False)
         finally:
             left = left_of(self.project)
             for kind, ids in (("container", ["rm", "-f"]), ("network", ["network", "rm"]), ("volume", ["volume", "rm", "-f"])):
                 if left.get(kind):
-                    subprocess.run(["docker", *ids, *left[kind]], capture_output=True, text=True, timeout=120)
+                    subprocess.run(["docker", *ids, *left[kind]], capture_output=True, text=True, timeout=120, check=False)
 
     def compose(self, *args, release="r1", migrate_exit=0):
         env = {**os.environ, "RELEASE": release, "MIGRATE_EXIT": str(migrate_exit)}
