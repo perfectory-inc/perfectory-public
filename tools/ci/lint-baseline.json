@@ -700,8 +700,7 @@
    "SC2312": 6
   },
   "scripts/ci/cargo-advisories-self-test.sh": {
-   "SC1007": 1,
-   "SC2016": 1
+   "SC1007": 1
   },
   "scripts/ci/cargo-advisories.sh": {
    "SC2016": 1,

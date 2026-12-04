@@ -1,8 +1,7 @@
 name: dependency-advisories
 # A RUSTSEC advisory or a yank reaches main without a commit. This daily run finds it before an
 # unrelated pull request does (root ADR-0271): the check names each one in an `advisory` annotation,
-# and the host's service checks carry it to Slack #alerts (root ADR-0278, the cargo-advisories
-# source). It gates no pull request. The fixes themselves arrive as Renovate pull requests
+# and security-alerts.yml carries it to Slack #alerts (root ADR-0278, the cargo-advisories source). It gates no pull request. The fixes themselves arrive as Renovate pull requests
 # (.github/renovate.json).
 on:
   schedule:

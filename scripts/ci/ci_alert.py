@@ -4,8 +4,9 @@
   ci_alert.py decide  --workflow FILE --job NAME --count-title T --item-title T [--repository O/N]
   ci_alert.py publish --title TEXT --description TEXT
 
-main-health.yml (whether main is red, root ADR-0554) and dependency-advisories.yml (repository drift,
-root ADR-0570) decide by failing their run and naming each finding in annotations. Until 2026-12-02
+main-health.yml (whether main is red, root ADR-0554), dependency-advisories.yml (repository drift,
+root ADR-0570) and security-alerts.yml (the open security alerts on main, root ADR-0278) decide by failing
+their run and naming each finding in annotations. Until 2026-12-02
 the data host polled those runs anonymously and carried them to Slack through foundation-api's
 /metrics, Prometheus and Alertmanager (scripts/ops/service-checks.py); that host is retiring
 (root ADR-0616, ADR-0625). Now the workflow itself says it, once per change:
@@ -39,7 +40,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "platforms/foundation-platform/config/aws-platform.contract.json"
 LOOKBACK = 10
-# The alert job of both workflows; its success means #alerts heard that run's verdict.
+# The alert job of every such workflow; its success means #alerts heard that run's verdict.
 ALERT_JOB = "Tell the alarm topic"
 
 

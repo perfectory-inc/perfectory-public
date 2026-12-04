@@ -121,6 +121,9 @@ jobs:
       # The daily repository drift and Renovate pulse check of dependency-advisories (root ADR-0570).
       - name: Repository drift tests
         run: python3 scripts/ci/test_repository_drift.py -v
+      # The hourly open security alerts on main, by source and severity (security-alerts.yml, W123o).
+      - name: Security alerts tests
+        run: python3 scripts/ci/test_security_alerts.py -v
       - name: Runner-failure re-run tests
         run: python3 scripts/ci/test_rerun_runner_failures.py -v
       # A release build imports only a build cache main attested, and only main writes one (NV-8).

@@ -169,16 +169,18 @@ aws_oidc_jobs(path) := {"plan"} if {
 	file_name(path) == "main-health.yml"
 } else := {"repository-alert"} if {
 	file_name(path) == "dependency-advisories.yml"
+} else := {"alert"} if {
+	file_name(path) == "security-alerts.yml"
 } else := set()
 
 aws_oidc_file(path) if count(aws_oidc_jobs(path)) > 0
 
-# W123n: a CI-health alert job (main-health.yml, dependency-advisories.yml) runs on its decide job's verdict, never on its
+# W123n: a CI-health alert job (main-health.yml, dependency-advisories.yml, security-alerts.yml) runs on its decide job's verdict, never on its
 # ancestors' success. Without a status function GitHub adds success(), false once any earlier job failed: the red
 # verdict the alarm is for, and run 47215116513's green-after-red, were skipped.
 deny contains msg if {
 	some [path, document] in workflows
-	file_name(path) in {"main-health.yml", "dependency-advisories.yml"}
+	file_name(path) in {"main-health.yml", "dependency-advisories.yml", "security-alerts.yml"}
 	some id, job in jobs(document)
 	id in aws_oidc_jobs(path)
 	object.get(job, "needs", null) != null
@@ -214,6 +216,11 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 } else := {"id-token"} if {
 	# W123: main's health alert takes the alarm role's token (aws_oidc_jobs).
 	file_name(path) == "main-health.yml"
+	schedule_only(document)
+} else := {"security-events", "vulnerability-alerts", "id-token"} if {
+	# W123o: the open code scanning and Dependabot alerts are read (only `read`: vulnerability-alerts has no write),
+	# and their alert takes the alarm role's token (aws_oidc_jobs).
+	file_name(path) == "security-alerts.yml"
 	schedule_only(document)
 } else := {"id-token", "pull-requests"} if {
 	file_name(path) == "aws-plan.yml"

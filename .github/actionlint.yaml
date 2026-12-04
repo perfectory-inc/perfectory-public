@@ -1,0 +1,7 @@
+# actionlint 1.7.12 (tools/actionlint.env) does not know GITHUB_TOKEN's `vulnerability-alerts` permission, which
+# GitHub added on 2026-04-23 (github/docs #60783; rhysd/actionlint#666 and #713 are open). Only that one message is
+# ignored, only in the workflow that reads Dependabot alerts (W123o). Drop this file when the pin knows the scope.
+paths:
+  .github/workflows/security-alerts.yml:
+    ignore:
+      - 'unknown permission scope "vulnerability-alerts"'

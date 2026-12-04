@@ -348,6 +348,18 @@ test_the_ci_health_alert_jobs_alone_take_the_alarm_role_s_token if {
 	refused(array.concat(one(valid), named("main-health.yml", object.union(json.patch(alert, [{"op": "move", "from": "/jobs/issue", "path": "/jobs/alert"}]), {"true": {"push": {"branches": ["main"]}}}))))
 }
 
+# W123o: the hourly security alerts read code scanning and Dependabot alerts, and only there; their alert job alone takes
+# the alarm role's token.
+test_security_alerts_read_the_alerts_and_only_their_alert_job_takes_the_alarm_token if {
+	reader := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "security-events": "read", "vulnerability-alerts": "read"}}])
+	accepted(array.concat(one(valid), named("security-alerts.yml", reader)))
+	refused(array.concat(one(valid), named("other.yml", reader)))
+	refused(array.concat(one(valid), named("security-alerts.yml", object.union(reader, {"true": {"push": {"branches": ["main"]}}}))))
+	alert := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "id-token": "write"}}])
+	accepted(array.concat(one(valid), named("security-alerts.yml", json.patch(alert, [{"op": "move", "from": "/jobs/issue", "path": "/jobs/alert"}]))))
+	refused(array.concat(one(valid), named("security-alerts.yml", alert)))
+}
+
 test_security_events_write_only_in_the_daily_advisory_scan if {
 	scanner := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "security-events": "write"}}])
 	accepted(array.concat(one(valid), named("dependency-advisories.yml", scanner)))
