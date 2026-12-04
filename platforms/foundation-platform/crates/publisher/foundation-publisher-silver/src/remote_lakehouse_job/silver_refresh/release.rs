@@ -143,7 +143,9 @@ fn month_objects(
 /// `skipped_incomplete`). In the first complete month, a role with two objects keeps the one the
 /// provider updated later; two with the same or no update date are refused, never decided by
 /// collection time or key order. Every chosen object must be a hub monthly ZIP of that month, and
-/// all of a release's files must come from one provider export day.
+/// all of a release's files must come from one provider export day. The lane takes them all
+/// ([`select_all`]); this, the newest of them, is what the selection tests read.
+#[cfg(test)]
 pub(in crate::remote_lakehouse_job) fn select(
     roles: &BTreeMap<String, String>,
     ledger: &[LedgerObject],
