@@ -403,12 +403,29 @@ pub(crate) const KIND_BUILDS: [&KindBuild; 15] = [
 
 /// Builds and appends `kind`'s changed keys.
 pub(crate) async fn run(kind: &KindBuild) -> anyhow::Result<()> {
-    match kind.partitioning {
+    let built = match kind.partitioning {
         Partitioning::Sido {
             stage,
             per_sido_commits,
         } => run_by_sido(kind, stage, per_sido_commits).await,
         Partitioning::Whole { stage, .. } => whole::run(kind, stage).await,
+    };
+    // An input with no snapshot yet: the run waits for it, says which in its summary, and its lane
+    // reports it not ready (`gold_versions_lane`), as a Silver load waits for its inputs.
+    match built {
+        Err(error) => match error.downcast_ref::<crate::gold_versions_commit::InputNotReady>() {
+            Some(waiting) => {
+                write_summary(
+                    &required_env_value(SUMMARY_ENV)?,
+                    &json!({"job": kind.job, "table": kind.table, "outcome": "waiting",
+                            "waiting_for": waiting.0}),
+                )?;
+                println!("gold-versions {} waiting: {waiting}", kind.table);
+                Ok(())
+            }
+            None => Err(error),
+        },
+        built => built,
     }
 }
 

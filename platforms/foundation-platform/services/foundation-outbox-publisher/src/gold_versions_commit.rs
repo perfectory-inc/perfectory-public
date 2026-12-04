@@ -1169,6 +1169,19 @@ pub(crate) struct Planned {
 }
 
 /// [`Planned`] of `versions` whose lane serves `served`.
+/// An input the build reads holds no snapshot yet (its load's first commit comes first, root
+/// ADR-0635): the run waits for it rather than fails (`kind_versions_build::run`).
+#[derive(Debug)]
+pub(crate) struct InputNotReady(pub(crate) String);
+
+impl std::fmt::Display for InputNotReady {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} holds no snapshot yet", self.0)
+    }
+}
+
+impl std::error::Error for InputNotReady {}
+
 pub(crate) async fn planned_inputs(
     catalog: &IcebergRestCatalog,
     versions: &str,
@@ -1193,10 +1206,8 @@ pub(crate) async fn planned_inputs(
         let head = catalog
             .load_main_snapshot_history(input)
             .await?
-            .with_context(|| format!("{input} does not exist"))?
-            .first()
-            .map(|snapshot| snapshot.snapshot_id)
-            .with_context(|| format!("{input} holds no snapshot"))?;
+            .and_then(|history| history.first().map(|snapshot| snapshot.snapshot_id))
+            .ok_or_else(|| anyhow::Error::new(InputNotReady(input.to_owned())))?;
         pins.insert(input.to_owned(), head);
     }
     let served_edition = shadow
