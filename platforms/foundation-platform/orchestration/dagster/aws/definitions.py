@@ -61,7 +61,7 @@ import json
 import pathlib
 import sys
 
-from dagster import (AssetCheckKey, AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey, MetadataValue,
+from dagster import (AssetCheckKey, AssetCheckResult, AssetSelection, AssetCheckSeverity, AssetCheckSpec, AssetKey, MetadataValue,
                      AssetMaterialization, AssetPartitionStatus, AssetSpec, AutomationCondition,
                      AutomationConditionSensorDefinition,
                      BackfillPolicy, DagsterRunStatus, DataVersion, DefaultSensorStatus, Definitions,
@@ -113,14 +113,27 @@ INPUTS_CHANGED = AutomationCondition.any_deps_match(AutomationCondition.data_ver
 LOGIC_CHANGED = (INPUTS_CHANGED | AutomationCondition.code_version_changed()).with_label("inputs_or_code_changed")
 
 
-def start_condition(lane):
+def waiting(key):
+    """A load that waits: its ready check failed in its last run (not ready, nothing read), and the contract's
+    waiting_load_cron ticked since (contract collect.waiting_load_cron_reason, W109g). Dagster 1.13.27's
+    any_checks_match(...).allow() keeps the checks of the selection only (check_operators.py _get_check_keys)."""
+    platform = collect_lane.contract()
+    return (AutomationCondition.any_checks_match(AutomationCondition.check_failed())
+            .allow(AssetSelection.checks(AssetCheckKey(key, READY)))
+            & AutomationCondition.cron_tick_passed(platform["collect"]["waiting_load_cron"], cron_timezone="UTC")
+            ).with_label("waiting")
+
+
+def start_condition(lane, key=None):
     """Every lane's one condition: eager() (ADR-0623 §1-2) without its wait for missing inputs, since a collector that
     has not run yet must not stop the load of the others' objects; a new or missing asset starts on its own (HANDLED).
-    A load's trigger is its inputs' data version change or its own code version change (LOGIC_CHANGED). A collector's
+    A load's trigger is its inputs' data version change or its own code version change (LOGIC_CHANGED), or, while it
+    waits for the catalog, the waiting cron's tick (waiting; `key` is the lane's asset that holds its ready check: the
+    lane's assets run together, so starting it starts them all). A collector's
     trigger is its source's beat instead: at the beat, kept until it is handled, only when no run of the lane is in
     progress; its code version starts nothing, since each source is collected once a day (owner 2026-11-26)."""
     if collect_lane.started_by_inputs(lane):
-        return inputs_changed(LOGIC_CHANGED)
+        return inputs_changed(LOGIC_CHANGED if key is None else (LOGIC_CHANGED | waiting(key)))
     condition = AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
     cron, timezone = collect_lane.beat(lane)
     return condition.replace("any_deps_updated", AutomationCondition.cron_tick_passed(cron, cron_timezone=timezone)
@@ -336,7 +349,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                  specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps,
                                   description=collect_lane.description(job_id, lane, job_list),
                                   kinds={"iceberg"} if each.path[0] == "iceberg" else {"serving"} if load else {"bronze"},
-                                  automation_condition=start_condition(lane),
+                                  automation_condition=start_condition(lane, key if each == key else None),
                                   code_version=collect_lane.code_version(lane),
                                   freshness_policy=freshness_policy(lane),
                                   metadata={"handover": lane["handover"], "command": lane["command"]})
@@ -383,10 +396,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 *(MaterializeResult(asset_key=each, metadata={"outcome": "waiting", "waits for": str(waiting)},
                                     data_version=unchanged(each)) for each in keys if materializes)],
                 {}, unchanged if materializes else None)
-            if load:
-                # No beat starts a load again: its run fails, and its run's retry tags start it again
-                # (collect_lane.run_tags, contract collect.load_run_retries_reason). A collector waits for its beat.
-                raise Failure(f"{job_id}: not ready: {waiting}") from None
+            # A load waits too: its failed ready check starts it again at the waiting cron's tick (start_condition,
+            # contract collect.waiting_load_cron_reason); a collector waits for its beat.
             return
         except collect_lane.RunFailed as error:
             if error.report is not None and error.report.outcome == collect_lane.STOPPED:

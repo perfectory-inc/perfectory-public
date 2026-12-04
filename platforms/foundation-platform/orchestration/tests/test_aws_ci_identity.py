@@ -644,7 +644,9 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
             needs = jobs[name]["needs"]
             self.assertIn("target", needs, name)
             if "after" in stack:
+                # The order only: a failed earlier stack does not skip this one (W131).
                 self.assertIn(stack["after"], needs, name)
+                self.assertIn("!cancelled()", jobs[name]["if"], name)
 
 
 

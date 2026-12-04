@@ -242,3 +242,13 @@ W128 L3(비용 정리)는 태스크를 사설 서브넷에 두고 밖으로 나�
   2026-12-04 읽기 전용 확인: 스택이 만든 EC2 자원은 모두 그 태그를 단다(달지 않은 것은 기본 VPC 의 것과 ECS·RDS 가 다루는 ENI).
 - 시험: 서비스 통째(`<서비스>:*`)는 리전 조건이 붙은 지금의 아홉 서비스만, 인스턴스를 끄거나 바꾸는 호출 없음, RunInstances 는 템플릿이나 태그 조건과 함께만,
   EC2 태그는 만들 때나 프로젝트 자원에서만. 읽기 전용 계획 실측: `nat` 2,791·`services` 2,605자.
+
+## 덧붙임 (2026-12-05, W131): 적용 잡의 순서는 관문이 아니다
+
+코디네이터 결정(2026-12-05): `platform` 은 `lakekeeper-prod` 뒤에 그 결과와 상관없이 돈다(`if: !cancelled()`). `after` 는 순서이지 관문이
+아니다: 12-04 aws-apply 실패 여섯 번 중 다섯이 Lakekeeper 적용이었고 매번 platform 을 건너뛰었다(platform 은 Lakekeeper 스택에서 Terraform
+으로 읽는 것이 없다). W109g 위험(새 레인이 제 카탈로그 슬롯보다 먼저 시작)은 실행 시점에서 닫는다: 준비되지 않은 적재 레인은 실패하지 않고
+ready 검사를 실패로 남긴 채 기다리며, 그 검사가 실패해 있는 동안 계약 `collect.waiting_load_cron` 의 매 틱에 Dagster 가 다시 시작한다
+(`definitions.waiting`: `any_checks_match(check_failed()).allow(...)` 와 `cron_tick_passed`, dagster 1.13.27 `check_operators.py` 확인). 나머지
+`needs` 는 실제 의존이다: 카나리아가 prod 를 막고, 퇴역 rig 의 파일은 그 destroy 뒤에 지운다. 시험: `test_aws_ci_identity` (`after` 는
+`!cancelled()`), `test_dagster_aws_collectors` (기다리는 적재는 성공으로 끝나고, 틱마다 다시 시작하며, 준비되면 멈춘다).

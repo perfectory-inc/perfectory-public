@@ -388,7 +388,7 @@ def run_tags(platform, job_id, lane, job_list=None):
         tags["ecs/ephemeral_storage"] = str(size["ephemeral_storage_gib"])
     if started_by_inputs(lane):
         # A load is started only by its inputs: Dagster's own run retries start a failed one again (contract
-        # collect.load_run_retries_reason), its not-ready first start included (definitions.py).
+        # collect.load_run_retries_reason); one not ready waits instead (contract collect.waiting_load_cron).
         tags[MAX_RETRIES_TAG] = str(platform["collect"]["load_run_retries"])
         # A load commits once at its end and cannot resume mid-way, so it runs on demand (contract
         # ecs.long_run_capacity_reason): a Spot reclaim spends a retry and repeats the whole load (2026-12-04: two
