@@ -26,8 +26,8 @@
 //! `normalization_proposal`) stay on the host and move with those loads (root ADR-0616 A4): the export's
 //! header counts them under `left_on_host`; those loads stay on the host until then.
 //!
-//! The lineage steward tables ride the same move once, as one more export of their own
-//! (`steward_ledger_move`, root ADR-0635).
+//! The catalog tables whose writer moved to AWS ride the same move once, one export per group
+//! (`table_move`: the lineage steward tables, root ADR-0635; the industrial-complex canonical tables, W130).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read as _, Write as _};
@@ -241,11 +241,11 @@ async fn export_lines(pool: &PgPool, slug: &str) -> anyhow::Result<SourceExport>
     })
 }
 
-/// Exports every named source that has no export yet, then the steward tables once (`steward_ledger_move`).
+/// Exports every named source that has no export yet, then each moved table group once (`table_move`).
 ///
 /// # Errors
 /// The configuration, the ledger or R2 cannot be read, a writer of a source is running, a source carries
-/// rows this move does not, foundation-api can still write a steward table, or an export cannot be written.
+/// rows this move does not, foundation-api can still write a moved table, or an export cannot be written.
 pub async fn export() -> anyhow::Result<()> {
     let slugs: BTreeSet<String> = required_env_value(SOURCES_ENV)?
         .split(',')
@@ -314,8 +314,11 @@ pub async fn export() -> anyhow::Result<()> {
             written.push(key);
         }
     }
-    if !exported.contains(crate::steward_ledger_move::EXPORT_NAME) {
-        written.extend(crate::steward_ledger_move::export(&pool, &storage, now).await?);
+    for moved in crate::table_move::MOVES
+        .iter()
+        .filter(|moved| !exported.contains(moved.name))
+    {
+        written.extend(crate::table_move::export(&pool, &storage, now, moved).await?);
     }
     pool.close().await;
     foundation_publisher_core::pipes::outcome(
@@ -486,8 +489,8 @@ pub async fn import() -> anyhow::Result<()> {
     );
     let bytes = storage.get_object_bytes(&key).await?;
     let pool = ledger_from_env().await?;
-    if exported_source(&key) == Some(crate::steward_ledger_move::EXPORT_NAME) {
-        let imported = crate::steward_ledger_move::import(&pool, &key, &bytes).await;
+    if let Some(moved) = exported_source(&key).and_then(crate::table_move::named) {
+        let imported = crate::table_move::import(&pool, &key, &bytes, moved).await;
         pool.close().await;
         return imported;
     }
