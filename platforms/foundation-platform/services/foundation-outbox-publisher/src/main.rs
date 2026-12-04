@@ -131,6 +131,7 @@ mod juso_electronic_map_collect;
 use foundation_publisher_tiles::lakehouse_tile_bake;
 mod building_register_floor_history_check;
 mod building_register_floor_silver_load;
+mod by_pnu_bake_lane;
 mod gold_documents_check;
 mod gold_takeover_sides;
 mod gold_versions_change_set;
@@ -654,6 +655,9 @@ enum Command {
     /// names (root ADR-0635 addendum, B5).
     #[command(name = "run-gold-versions")]
     RunGoldVersions,
+    /// A section-pack lane's bake as an AWS lane (root ADR-0635 addendum, B5).
+    #[command(name = "run-by-pnu-bake")]
+    RunByPnuBake,
     #[command(name = "run-court-auction-silver")]
     RunCourtAuctionSilver,
     #[command(name = "run-onbid-public-auction-silver")]
@@ -1265,6 +1269,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunIndustrialComplexSilver => Box::pin(industrial_complex_silver_load::run_lane()),
         Command::RunLineageStewardship => Box::pin(lineage_stewardship_lane::run_lane()),
         Command::RunGoldVersions => Box::pin(async { gold_versions_lane::run_lane() }),
+        Command::RunByPnuBake => Box::pin(async { by_pnu_bake_lane::run_lane() }),
         Command::RunCourtAuctionSilver => Box::pin(courtauction_silver_load::run_lane()),
         Command::RunOnbidPublicAuctionSilver => Box::pin(onbid_silver_load::run_lane()),
         Command::RunRtMolitRealTransactionSilver => Box::pin(rt_molit_silver_load::run_lane()),
