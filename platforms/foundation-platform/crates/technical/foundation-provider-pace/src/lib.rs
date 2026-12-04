@@ -20,6 +20,6 @@ mod rate;
 pub use backoff::Backoff;
 pub use in_flight::{InFlight, InFlightPermit, InFlightRule};
 pub use rate::{
-    unreachable_warning, AnswerRecord, OperationEvidence, ProviderRate, QuotaFields, RateEvidence,
-    SlowDown, SlowDownRecord, LOSSES_BEFORE_UNREACHABLE,
+    unreachable_warning, AnswerRecord, LearnedRate, OperationEvidence, ProviderRate, QuotaFields,
+    RateEvidence, SlowDown, SlowDownRecord, LOSSES_BEFORE_UNREACHABLE,
 };

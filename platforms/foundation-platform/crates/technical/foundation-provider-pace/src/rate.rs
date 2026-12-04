@@ -3,9 +3,11 @@
 //! No collector waits a fixed spacing. Each provider API (one quota, one `ProviderRate`) sends as
 //! fast as its answers come back until the provider says to slow down: a throttling answer, a
 //! timeout or a lost connection. Then the AWS client rate limiter (a token bucket whose rate follows
-//! CUBIC, cut to 0.7 of the measured send rate on each throttle and grown back by the cube of the
-//! time since; [`crate::client_rate_limiter`]) paces every later request of that API, and a `Retry-After`
-//! holds the API until it has passed. As in AWS Retry Behavior 2.1, every attempt takes one send
+//! CUBIC, cut to 0.7 of the measured send rate at the first throttle after an answer, and held
+//! there for the rest of the run: a provider that blocks a rate past its limit for a minute makes
+//! every upward probe cost that minute; [`crate::client_rate_limiter`], root ADR-0629 addendum f)
+//! paces every later request of that API, and a `Retry-After` holds the API until it has passed.
+//! What a run learned resumes the next run ([`ProviderRate::resume`]). As in AWS Retry Behavior 2.1, every attempt takes one send
 //! token and every answer updates the rate.
 //!
 //! The only per-provider numbers are the provider's own: its quota answers and the rate-limit fields
@@ -23,9 +25,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 use crate::client_rate_limiter::{ClientRateLimiter, RequestReason};
@@ -289,6 +291,24 @@ struct Tally {
     /// Lost answers since the last answer of any kind.
     lost_in_a_row: u32,
     operations: BTreeMap<String, OperationEvidence>,
+    /// A throttle came since the last answer: the provider's block is on.
+    in_trip: bool,
+}
+
+/// What a run learned of its provider's limit, carried to the next run in the collector's state
+/// (root ADR-0629, addendum 2026-12-04 f): the rate its last throttle came at and when.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub struct LearnedRate {
+    /// Requests a second when the provider throttled.
+    pub per_second: f64,
+    /// When, seconds since the Unix epoch.
+    pub tripped_at_unix_seconds: f64,
+}
+
+fn unix_seconds() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_secs_f64())
 }
 
 /// One provider API's adaptive rate. Shared by every task that asks that API.
@@ -296,6 +316,8 @@ struct Tally {
 pub struct ProviderRate {
     api: String,
     origin: Instant,
+    /// `origin` on the wall clock, to carry a throttle's time between runs.
+    origin_unix: f64,
     limiter: ClientRateLimiter,
     tally: Mutex<Tally>,
 }
@@ -307,9 +329,37 @@ impl ProviderRate {
         Self {
             api: api.into(),
             origin: Instant::now(),
+            origin_unix: unix_seconds(),
             limiter: ClientRateLimiter::new(0.0),
             tally: Mutex::new(Tally::default()),
         }
+    }
+
+    /// A rate for `api` that resumes from what an earlier run learned ([`Self::learned`]): CUBIC's
+    /// own recovery over the time since that throttle sets where it starts, so a throttle in a
+    /// co-user's busy hour does not hold later runs low; with nothing learned, [`Self::new`].
+    #[must_use]
+    pub fn resume(api: impl Into<String>, learned: Option<LearnedRate>) -> Self {
+        let mut rate = Self::new(api);
+        if let Some(learned) = learned {
+            rate.limiter = ClientRateLimiter::resumed(
+                learned.per_second,
+                learned.tripped_at_unix_seconds - rate.origin_unix,
+            );
+        }
+        rate
+    }
+
+    /// What this run learned: the rate its last throttle came at and when; `None` when the
+    /// provider never throttled it.
+    #[must_use]
+    pub fn learned(&self) -> Option<LearnedRate> {
+        self.limiter
+            .last_trip()
+            .map(|(per_second, at)| LearnedRate {
+                per_second,
+                tripped_at_unix_seconds: self.origin_unix + at,
+            })
     }
 
     /// The API this rate paces.
@@ -429,13 +479,20 @@ impl ProviderRate {
         let mut tally = self.tally();
         tally.last_answer = Some(now);
         tally.lost_in_a_row = 0;
+        tally.in_trip = false;
     }
 
     /// The provider asked us to slow down: cut the rate and hold the API for its `Retry-After`.
     pub fn throttled(&self, slow_down: SlowDown, retry_after: Option<Duration>) {
         let now = Instant::now();
         let rate_before = self.limiter.fill_rate();
-        self.limiter.update_rate_limiter(self.seconds(now), true);
+        // Only the first throttle after an answer cuts the rate: the ones after it come inside the
+        // provider's block, at the pace of the waits, and would teach that pace as the limit (root
+        // ADR-0629, addendum 2026-12-04 f).
+        let first = !std::mem::replace(&mut self.tally().in_trip, true);
+        if first {
+            self.limiter.update_rate_limiter(self.seconds(now), true);
+        }
         let rate_after = self.limiter.fill_rate();
         let retry_after_seconds = retry_after.map(|delay| delay.as_secs_f64());
         tracing::warn!(

@@ -257,3 +257,20 @@ API 인지는 매번 달랐다. 그때 우리 AWS run 은 하나도 없었다. �
 시험: `a_429_that_outlasts_the_old_backoff_is_still_waited_out_and_answered`, RTMS
 `a_429_is_waited_out_past_the_old_backoff_and_the_kind_s_month_lands`(옛 63 초 백오프보다 429 하나 더), `the_gateway_s_volume_answers_slow_down_or_stop_for_the_day`
 (JSON 의 22·23), `a_parked_api_waits_for_the_next_kst_midnight_and_only_a_run_of_parked_apis_alone_fails`.
+
+**2026-12-04 덧붙임 f(W101g, 코디네이터 결정): 한 번 막히면 그 run 은 막힌 속도의 BETA 아래에 머문다.** 측정(노트북, 운영 키, land_trade,
+2026-12-04 02:53Z): 순차로 초당 5·10·15·20·25·30 번은 429 가 없었다(지연 28 ms). 초당 40 번에서는 38 번째까지 답하고 그 뒤는 모두 429 였다.
+첫 429 뒤 60 초 만에 처음 답했다(2 초마다 물음). 그러니 API 의 초당 한도는 약 35-38 이고, 넘으면 1 분 막힌다. 덧붙임 e 가 산 뒤의 수동 run
+672bd448(21:19Z-02:57Z, 멈춤)은 평균 초당 약 1.6 번이었다. 7.5 시간에 밀린 달 145 개를 담았다. 순차 요청이 지연 속도(약 35/s)로 올라가
+한도를 밟고, 1 분 쉬기를 되풀이했다. 게다가 막힘 안의 429 마다 CUBIC 이 기다림의 속도로 다시 깎아, 배운 한도가 무너졌다.
+
+1. **막힘 하나에 한 번만 깎는다**(`ProviderRate::throttled`): 답 뒤 첫 429 만 속도를 깎고 W_max(그때의 보낸 속도)를 정한다. 다음 답이 올
+   때까지의 429 는 세고 기다리기만 한다.
+2. **막힌 뒤로 그 run 은 BETA·W_max 를 넘지 않는다**(벤더링한 `ClientRateLimiter` 의 hold): CUBIC 의 BETA(0.7)다. 위로 더듬지 않는다.
+   한 번 더듬을 때마다 1 분이 들기 때문이다.
+3. **배운 것은 다음 run 으로 간다**(`LearnedRate`: W_max 와 막힌 시각, RTMS·Onbid 상태의 `pace`): 다음 run 은 `ProviderRate::resume` 으로
+   CUBIC 자신의 시간 회복 곡선에서 시작한다. 막힌 뒤 지난 시간으로 시작 속도를 정하고, 측정 속도의 두 배를 넘지 않는다. 그래서 공유
+   사용자가 바빴던 시각의 막힘이 뒤의 run 을 낮게 묶지 않는다. 손으로 적은 숫자는 없다.
+
+시험: `after_a_throttle_the_rate_holds_below_it_and_never_probes_up`, `a_run_resumes_from_the_learned_rate_by_cubic_s_recovery_over_the_time_since`,
+`only_the_first_throttle_after_an_answer_cuts_and_what_is_learned_is_carried`.

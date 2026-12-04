@@ -36,8 +36,8 @@ use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::ledger_pool;
 use outbound_http_infrastructure::{
     classify_response, execute_paced, quota_fields, slow_down_of_transport, AttemptError,
-    OutboundHttpError, ProviderRate, RateEvidence, ResilienceAudit, ResilienceCtx, RetryDecision,
-    SlowDown, DATA_GO_KR,
+    LearnedRate, OutboundHttpError, ProviderRate, RateEvidence, ResilienceAudit, ResilienceCtx,
+    RetryDecision, SlowDown, DATA_GO_KR,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
@@ -204,10 +204,12 @@ pub(crate) struct Budget {
     pub(crate) media_downloads: u32,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct State {
     #[serde(default)]
     pub(crate) budget: Budget,
+    #[serde(default)]
+    pub(crate) pace: Option<LearnedRate>,
     /// The start of the last item pass that read every combination to its last page.
     #[serde(default)]
     pub(crate) last_complete_item_pass_utc: Option<DateTime<Utc>>,
@@ -1224,6 +1226,7 @@ pub async fn run() -> anyhow::Result<()> {
     // Root ADR-0542 §3: the closed items from before the collector kept them, once.
     let seeded = closed::load_seed(&mut state, config.closed_owed_seed.as_deref())?;
     let mut fetcher = Fetcher::new(&contract, &config.base_uri, &config.service_key)?;
+    fetcher.rate = ProviderRate::resume(KEY_RATE, state.pace);
     fetcher.yield_to = optional_env_value(YIELD_ENV)?.map(PathBuf::from);
     let run_started = std::time::Instant::now();
     let collected = collect(&contract, &mut fetcher, &mut state, now).await;
@@ -1411,6 +1414,7 @@ pub async fn run() -> anyhow::Result<()> {
     // next run asks the same item results again.
     if config.live_write {
         prune_media_memo(&mut state);
+        state.pace = fetcher.rate.learned().or(state.pace);
         state.save(&state_path)?;
         if let Some(dir) = &config.metrics_dir {
             // A metrics write never fails the run; a stale file pages on its own (the rule's age check).
