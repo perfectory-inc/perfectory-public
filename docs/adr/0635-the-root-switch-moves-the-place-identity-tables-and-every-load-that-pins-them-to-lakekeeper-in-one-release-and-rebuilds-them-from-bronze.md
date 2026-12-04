@@ -344,3 +344,12 @@ B5a(1)의 다섯 종류 표를 굽는 작업(`by_pnu_parcel_{building_permits,de
   `platform_contracts.versions_pairs` 는 그것만 읽는다 — 옛 Gold 가 산출물에 없어도 짝이 남는다.
 - 빌드와 굽기는 B5a 의 두 레인 명령(`run-gold-versions`, `run-by-pnu-bake`)이다. 옮긴 표는 Lakekeeper 에서 다시 지어 첫 굽기는
   전량 굽기 태그를 단 사람의 run 이다. 경매·공매·실거래는 B4 의 place_id 뒤에 같은 꼴로 간다.
+
+## 2026-12-04 덧붙임: Basin 이사 B5 — 산단 프로필 edge 내보내기를 AWS 레인으로, 정본 적재는 서비스 이전과 (W129, 코디네이터 결정)
+
+- `industrial_complex_edge_export`(`export-industrial-complex-gold-profiles`)는 같은 id 의 AWS 레인이다: 카탈로그는
+  `lakehouse_catalog::catalog_from_env`, 표 파일은 `TableReader`(Lakekeeper 모드의 vended 자격)로 읽고, 결과(새 색인 세대면
+  changed)를 Pipes 로 보고하며, 쓰기는 프로필 관문의 객체 뿌리(`serving/industrial_complex/profile/`)뿐이다.
+- `industrial_complex_canonical_load` 는 서빙 Postgres 에 쓰므로 서비스 이전(W130)과 함께 간다(코디네이터 12-04 (a)).
+- 막는 것: opengrep 규칙 `a-run-opens-its-catalog-from-its-settings` 가 `IcebergRestCatalog::new` 의 새 호출을 거부한다(지금
+  호스트 호출처는 줄기만 하는 목록).

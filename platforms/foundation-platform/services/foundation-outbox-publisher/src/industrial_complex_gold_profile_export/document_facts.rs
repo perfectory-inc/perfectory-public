@@ -14,7 +14,7 @@ use lakehouse_infrastructure::IcebergSnapshotManifestList;
 use serde::Serialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
-use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
+use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, TableReader};
 
 /// One complex's admitted facts, as the profile carries them under `document_facts`.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -32,7 +32,7 @@ pub(super) struct DocumentFacts {
 
 /// The current facts of every complex that has any, keyed by `official_complex_code`.
 pub(super) async fn current(
-    lakehouse: &LakehouseObjectReader,
+    lakehouse: &TableReader,
     snapshot: &IcebergSnapshotManifestList,
 ) -> anyhow::Result<HashMap<String, DocumentFacts>> {
     let rows = scan_snapshot_rows(&GOLD_COMPLEX_DOCUMENT_FACTS, lakehouse, snapshot).await?;
