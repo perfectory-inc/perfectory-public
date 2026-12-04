@@ -121,12 +121,12 @@ pub struct BuildingRegisterUnitAreaSilverRowsInput<'a> {
     pub ingested_at_utc: DateTime<Utc>,
 }
 
-/// Silver `silver.building_register_unit_areas` row prepared from one source row.
+/// Silver `silver.building_register_unit_area` row prepared from one source row.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildingRegisterUnitAreaSilverRow {
     /// Stable Silver row id: the row's natural key, not its file position (root ADR-0331).
     pub area_row_id: String,
-    /// Provider unit management primary key — join key to `silver.building_register_units`.
+    /// Provider unit management primary key — join key to `silver.building_register_unit`.
     pub mgm_bldrgst_pk: String,
     /// Raw 대장구분명 (`집합` / `일반`).
     pub register_kind_name_raw: String,

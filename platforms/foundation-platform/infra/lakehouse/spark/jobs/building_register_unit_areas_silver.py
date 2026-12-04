@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-TABLE_CONTRACT = "silver.building_register_unit_areas"
+TABLE_CONTRACT = "silver.building_register_unit_area"
 
 
 def whole_run_part_column() -> Any:

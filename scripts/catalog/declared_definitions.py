@@ -63,6 +63,11 @@ JOB_TABLES_SCHEMA = "foundation-platform.job_tables.v1"
 # here, as its table and source contracts are in Rust (lakehouse-domain `hub_lane_family`).
 FAMILY_CONTRACTS = "platforms/foundation-platform/infra/lakehouse/contracts"
 FAMILY_GLOB = "hub-lane-family-*.v1.json"
+FAMILY_ON_AWS = ("On AWS since B2 of the Basin move (root ADR-0635 addendum, W121e): its tables live in the Lakekeeper "
+                 "catalog and its run is the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, "
+                 "handover none); the host has no route to that catalog.")
+FAMILY_UNMEASURED = ("switched off on the host in B2 of the Basin move (root ADR-0635 addendum, W121e): its runs are its "
+                     "AWS lane's, and the host measures nothing of them.")
 LANE_INDEX_SCHEMA = "foundation-platform.by_pnu_lane_index.v1"
 
 # Every slot: the artifact, the path of the item collection in it, its shape (a list of objects
@@ -802,6 +807,8 @@ def family_definitions(contracts):
                     "evidence_refs": [f"{FAMILY_CONTRACTS}/{path.name}", family["decision"]],
                     "table_name": table,
                     "runtime_bindings": [{"kind": "lakehouse_contract", "value": table}],
+                    # B2 of the Basin move (root ADR-0635 addendum, W121e): the family's tables and its run on AWS.
+                    "catalog": CATALOG_LAKEKEEPER,
                 }],
                 "dependencies": [{
                     "from": "source-building-hub-bulk",
@@ -874,6 +881,7 @@ def family_definitions(contracts):
                 "limits": [],
                 "deadline": None,
                 "measured_run_seconds": None,
+                "unmeasured_reason": FAMILY_UNMEASURED,
                 "first_run": {
                     "estimate_seconds": one_run,
                     "estimated_from": (f"{shared['first_run_basis']}; the {len(estimates)} lanes sum to {total} s, and a run "
@@ -886,9 +894,10 @@ def family_definitions(contracts):
             "priority_weight": shared["priority_weight"],
             "retries": 0,
             "pipeline_graph_edges": edges,
-            "enabled": True,
-            "enabled_since": shared["enabled_since"],
-            "dagster_stage": "dagster",
+            "enabled": False,
+            "enabled_since": None,
+            "disabled_reason": FAMILY_ON_AWS,
+            "dagster_stage": "airflow",
             "dagster_group": "silver",
             "expected_outcome": dict(shared["expected_outcome"]),
         }],

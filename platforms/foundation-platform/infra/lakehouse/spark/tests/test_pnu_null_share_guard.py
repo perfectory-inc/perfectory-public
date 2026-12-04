@@ -20,8 +20,8 @@ from platform_contracts import (  # noqa: E402
 
 HUB_REGISTER_TABLES = (
     "silver.building_register_title",
-    "silver.building_register_units",
-    "silver.building_register_unit_areas",
+    "silver.building_register_unit",
+    "silver.building_register_unit_area",
 )
 
 

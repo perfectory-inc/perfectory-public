@@ -300,10 +300,16 @@ def vendor_function(platform):
     return f"{platform['tags']['project']}-r2-vend"
 
 
+def lane_role_name(platform, lane):
+    """The lane's run role name, infra/aws/collect.tf's name with local.lane_role_suffix: IAM caps it at 64, so a longer one keeps
+    its first 55 characters and ends in its own sha256's first 8 (the CDK's unique-name rule; incident: B2 plan)."""
+    name = f"{platform['tags']['project']}-{lane['role']}"
+    return name if len(name) <= 64 else f"{name[:55]}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
+
+
 def lane_role_arn(platform, lane):
     """The lane's run role, under the contract's run path, the only one Dagster may pass (infra/aws/collect.tf)."""
-    project = platform["tags"]["project"]
-    return f"arn:aws:iam::{platform['account']['id']}:role{platform['ecs']['run_role_path']}{project}-{lane['role']}"
+    return f"arn:aws:iam::{platform['account']['id']}:role{platform['ecs']['run_role_path']}{lane_role_name(platform, lane)}"
 
 
 def on_run_capacity(platform, kwargs):

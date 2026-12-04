@@ -313,6 +313,549 @@
     "source_secret_fields_reason": "A slot that holds several values a lane's command reads (the V-World login of the parcel edition lane, which the owner puts once; coordinator 2026-12-02: both in one slot, read only by that lane): its value is base64 of one JSON object, and collect_lane.source_keys gives each named field to the environment name beside it: a name, or @<file>#<JSON pointer> to the canonical name in config/environment-variable-naming.contract.json (the V-World names live only there and in their adapters, scripts/guard/environment-variable-naming.sh). Base64 because Windows PowerShell 5.1 drops the double quotes of a native command's argument, so the owner's aws secretsmanager put-secret-value would store raw JSON broken; base64 arrives intact from PowerShell 5.1 and 7 (docs/runbooks/aws-platform.md). A field missing or empty leaves the lane not ready, and no message names a value.",
     "source_secrets_reason": "A source key a lane's command reads from its environment (config/runtime-secrets.contract.json groups data-go-kr and juso on the host). On AWS each is one Secrets Manager slot <project>/source/<slot>, put once by the owner; the slot's own policy lets only the roles of the lanes that name it read it. Until it holds a value the lane asks its source nothing and its readiness check fails (root ADR-0623 §4).",
     "lanes": {
+      "silver_refresh_building_register_units": {
+        "role": "silver-building-register-units",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-register-units"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_register_exclusive_unit/"
+        ]
+      },
+      "silver_refresh_building_register_unit_areas": {
+        "role": "silver-building-register-unit-areas",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-register-unit-areas"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_register_exclusive_common_area/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_register_exclusive_common_area/",
+          "work/hubgokr__building_register_exclusive_common_area/"
+        ]
+      },
+      "silver_refresh_building_register_apartment_price": {
+        "role": "silver-building-register-apartment-price",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-register-apartment-price"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_register_apartment_price/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_register_apartment_price/",
+          "work/hubgokr__building_register_apartment_price/"
+        ]
+      },
+      "silver_refresh_building_register_exclusive_unit": {
+        "role": "silver-building-register-exclusive-unit",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-register-exclusive-unit"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_register_exclusive_unit/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_register_exclusive_unit/",
+          "work/hubgokr__building_register_exclusive_unit/"
+        ]
+      },
+      "silver_refresh_building_permit_basis_outline": {
+        "role": "silver-building-permit-basis-outline",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-permit-basis-outline"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_permit_basis_outline/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_permit_basis_outline/",
+          "work/hubgokr__building_permit_basis_outline/"
+        ]
+      },
+      "silver_refresh_building_register_master": {
+        "role": "silver-building-register-master",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-register-master"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_register_master/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_register_master/",
+          "work/hubgokr__building_register_master/"
+        ]
+      },
+      "silver_refresh_building_permit_demolition_loss": {
+        "role": "silver-building-permit-demolition-loss",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-permit-demolition-loss"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_permit_demolition_loss/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_permit_demolition_loss/",
+          "work/hubgokr__building_permit_demolition_loss/"
+        ]
+      },
+      "silver_refresh_building_energy_monthly_electricity": {
+        "role": "silver-building-energy-monthly-electricity",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-energy-monthly-electricity"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_energy_monthly_electricity/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_energy_monthly_electricity/",
+          "work/hubgokr__building_energy_monthly_electricity/"
+        ]
+      },
+      "silver_refresh_building_energy_monthly_gas": {
+        "role": "silver-building-energy-monthly-gas",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-energy-monthly-gas"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_energy_monthly_gas/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_energy_monthly_gas/",
+          "work/hubgokr__building_energy_monthly_gas/"
+        ]
+      },
+      "silver_refresh_building_register_sub_parcel": {
+        "role": "silver-building-register-sub-parcel",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-register-sub-parcel"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_register_sub_parcel/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_register_sub_parcel/",
+          "work/hubgokr__building_register_sub_parcel/"
+        ]
+      },
+      "silver_refresh_building_permit_parking": {
+        "role": "silver-building-permit-parking",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-permit-parking"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_permit_parking/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_permit_parking/",
+          "work/hubgokr__building_permit_parking/"
+        ]
+      },
+      "silver_refresh_building_maintenance_regular_inspection_history": {
+        "role": "silver-building-maintenance-regular-inspection-history",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-maintenance-regular-inspection-history"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_maintenance_regular_inspection_history/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_maintenance_regular_inspection_history/",
+          "work/hubgokr__building_maintenance_regular_inspection_history/"
+        ]
+      },
+      "silver_refresh_building_permit_annex_parking": {
+        "role": "silver-building-permit-annex-parking",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-permit-annex-parking"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_permit_annex_parking/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_permit_annex_parking/",
+          "work/hubgokr__building_permit_annex_parking/"
+        ]
+      },
+      "silver_refresh_building_permit_building_outline": {
+        "role": "silver-building-permit-building-outline",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-permit-building-outline"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_permit_building_outline/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_permit_building_outline/",
+          "work/hubgokr__building_permit_building_outline/"
+        ]
+      },
+      "silver_refresh_building_permit_floor_overview": {
+        "role": "silver-building-permit-floor-overview",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-permit-floor-overview"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_permit_floor_overview/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_permit_floor_overview/",
+          "work/hubgokr__building_permit_floor_overview/"
+        ]
+      },
+      "silver_refresh_building_permit_major_repair": {
+        "role": "silver-building-permit-major-repair",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-permit-major-repair"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_permit_major_repair/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_permit_major_repair/",
+          "work/hubgokr__building_permit_major_repair/"
+        ]
+      },
+      "silver_refresh_building_permit_site_location": {
+        "role": "silver-building-permit-site-location",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-permit-site-location"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_permit_site_location/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_permit_site_location/",
+          "work/hubgokr__building_permit_site_location/"
+        ]
+      },
+      "silver_refresh_building_permit_structure_ledger": {
+        "role": "silver-building-permit-structure-ledger",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-permit-structure-ledger"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_permit_structure_ledger/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_permit_structure_ledger/",
+          "work/hubgokr__building_permit_structure_ledger/"
+        ]
+      },
+      "silver_refresh_building_permit_temporary_building": {
+        "role": "silver-building-permit-temporary-building",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-permit-temporary-building"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_permit_temporary_building/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_permit_temporary_building/",
+          "work/hubgokr__building_permit_temporary_building/"
+        ]
+      },
+      "silver_refresh_housing_permit_basis_outline": {
+        "role": "silver-housing-permit-basis-outline",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "housing-permit-basis-outline"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__housing_permit_basis_outline/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__housing_permit_basis_outline/",
+          "work/hubgokr__housing_permit_basis_outline/"
+        ]
+      },
+      "silver_refresh_hub_lane_family": {
+        "role": "silver-hub-lane-family",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "hub-lane-family"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [
+          "work/hubgokr__building_permit_district_zone/",
+          "work/hubgokr__building_permit_exclusive_common_area/",
+          "work/hubgokr__building_permit_housing_type/",
+          "work/hubgokr__building_permit_road_ledger/",
+          "work/hubgokr__building_permit_sewage_facility/",
+          "work/hubgokr__building_permit_unit_exclusive_common_area/",
+          "work/hubgokr__building_permit_unit_outline/",
+          "work/hubgokr__housing_permit_act_outline/",
+          "work/hubgokr__housing_permit_act_unit_exclusive_common_area/",
+          "work/hubgokr__housing_permit_ancillary_facility/",
+          "work/hubgokr__housing_permit_annex_parking/",
+          "work/hubgokr__housing_permit_building_outline/",
+          "work/hubgokr__housing_permit_district_zone/",
+          "work/hubgokr__housing_permit_exclusive_common_area/",
+          "work/hubgokr__housing_permit_floor_overview/",
+          "work/hubgokr__housing_permit_managed_communal_ancillary_welfare_facility/",
+          "work/hubgokr__housing_permit_managed_communal_type_outline/",
+          "work/hubgokr__housing_permit_parking/",
+          "work/hubgokr__housing_permit_sewage_facility/",
+          "work/hubgokr__housing_permit_site_location/",
+          "work/hubgokr__housing_permit_unit_outline/",
+          "work/hubgokr__housing_permit_welfare_sale_facility/"
+        ],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_permit_district_zone/",
+          "bronze/source=hubgokr__building_permit_exclusive_common_area/",
+          "bronze/source=hubgokr__building_permit_housing_type/",
+          "bronze/source=hubgokr__building_permit_road_ledger/",
+          "bronze/source=hubgokr__building_permit_sewage_facility/",
+          "bronze/source=hubgokr__building_permit_unit_exclusive_common_area/",
+          "bronze/source=hubgokr__building_permit_unit_outline/",
+          "bronze/source=hubgokr__housing_permit_act_outline/",
+          "bronze/source=hubgokr__housing_permit_act_unit_exclusive_common_area/",
+          "bronze/source=hubgokr__housing_permit_ancillary_facility/",
+          "bronze/source=hubgokr__housing_permit_annex_parking/",
+          "bronze/source=hubgokr__housing_permit_building_outline/",
+          "bronze/source=hubgokr__housing_permit_district_zone/",
+          "bronze/source=hubgokr__housing_permit_exclusive_common_area/",
+          "bronze/source=hubgokr__housing_permit_floor_overview/",
+          "bronze/source=hubgokr__housing_permit_managed_communal_ancillary_welfare_facility/",
+          "bronze/source=hubgokr__housing_permit_managed_communal_type_outline/",
+          "bronze/source=hubgokr__housing_permit_parking/",
+          "bronze/source=hubgokr__housing_permit_sewage_facility/",
+          "bronze/source=hubgokr__housing_permit_site_location/",
+          "bronze/source=hubgokr__housing_permit_unit_outline/",
+          "bronze/source=hubgokr__housing_permit_welfare_sale_facility/",
+          "work/hubgokr__building_permit_district_zone/",
+          "work/hubgokr__building_permit_exclusive_common_area/",
+          "work/hubgokr__building_permit_housing_type/",
+          "work/hubgokr__building_permit_road_ledger/",
+          "work/hubgokr__building_permit_sewage_facility/",
+          "work/hubgokr__building_permit_unit_exclusive_common_area/",
+          "work/hubgokr__building_permit_unit_outline/",
+          "work/hubgokr__housing_permit_act_outline/",
+          "work/hubgokr__housing_permit_act_unit_exclusive_common_area/",
+          "work/hubgokr__housing_permit_ancillary_facility/",
+          "work/hubgokr__housing_permit_annex_parking/",
+          "work/hubgokr__housing_permit_building_outline/",
+          "work/hubgokr__housing_permit_district_zone/",
+          "work/hubgokr__housing_permit_exclusive_common_area/",
+          "work/hubgokr__housing_permit_floor_overview/",
+          "work/hubgokr__housing_permit_managed_communal_ancillary_welfare_facility/",
+          "work/hubgokr__housing_permit_managed_communal_type_outline/",
+          "work/hubgokr__housing_permit_parking/",
+          "work/hubgokr__housing_permit_sewage_facility/",
+          "work/hubgokr__housing_permit_site_location/",
+          "work/hubgokr__housing_permit_unit_outline/",
+          "work/hubgokr__housing_permit_welfare_sale_facility/"
+        ]
+      },
       "silver_refresh_land_characteristic": {
         "role": "silver-land-characteristic",
         "command": "run-silver-refresh",

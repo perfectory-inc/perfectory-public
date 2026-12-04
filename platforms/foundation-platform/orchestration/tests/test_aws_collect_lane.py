@@ -576,7 +576,7 @@ class TheLaneAsDeclared(unittest.TestCase):
             self.assertEqual(tags.get("ecs/ephemeral_storage"),
                              str(size["ephemeral_storage_gib"]) if "ephemeral_storage_gib" in size else None)
             role = json.loads(tags["ecs/task_overrides"])["taskRoleArn"]
-            self.assertIn(f":role{CONTRACT['ecs']['run_role_path']}{CONTRACT['tags']['project']}-{lane['role']}", role)
+            self.assertTrue(role.endswith(f":role{CONTRACT['ecs']['run_role_path']}{collect_lane.lane_role_name(CONTRACT, lane)}"))
             # The run queue limits collectors and loads apart (dagster.yaml): a lane's kind is its job's group.
             expected = "silver" if collect_lane.started_by_inputs(lane) else "collect"
             self.assertEqual(tags[collect_lane.KIND_TAG], expected, job_id)

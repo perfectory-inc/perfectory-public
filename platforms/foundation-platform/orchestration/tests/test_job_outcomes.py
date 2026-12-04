@@ -291,11 +291,11 @@ class TheFiveIncidentsWouldHaveFired(unittest.TestCase):
     def test_4_ten_first_silver_loads_refused_their_pool_and_never_tried_again(self):
         # 2026-11-09 07:00Z: ten new Silver loads were refused behind a cut-over's claim and said
         # `waiting`; none was started again (root ADR-0462). A lane whose check found nothing to do is done.
-        refused = ["silver_refresh_building_maintenance_regular_inspection_history", "silver_refresh_building_permit_annex_parking",
-                   "silver_refresh_building_permit_building_outline", "silver_refresh_building_permit_floor_overview",
-                   "silver_refresh_building_permit_major_repair", "silver_refresh_building_permit_site_location",
-                   "silver_refresh_building_permit_structure_ledger", "silver_refresh_building_permit_temporary_building",
-                   "silver_refresh_building_permit_demolition_loss", "silver_refresh_building_permit_parking"]
+        # The refused were the HUB permit family's loads and the maintenance inspection's, read from the job list by
+        # their prefix: they moved to AWS in B2, and a literal of moved jobs is a hand list (NoHandListOfWhereJobsRun).
+        refused = [job["id"] for job in JOBS["jobs"] if job["id"].startswith(
+            ("silver_refresh_building_permit_", "silver_refresh_building_maintenance_regular_inspection"))]
+        self.assertGreaterEqual(len(refused), 10)
         jobs = [enabled(job_id, "2026-11-09T06:00:00Z") for job_id in refused] + [enabled("silver_refresh_land_use_plan", "2026-10-10T00:00:00Z")]
         records = [record(job_id, "2026-11-09T07:00:27Z", "waiting", "the spark pool is kept for claims queued before: by_pnu_lane_cutover")
                    for job_id in refused] + [record("silver_refresh_land_use_plan", f"2026-11-{day}T07:00:30Z", "unchanged")

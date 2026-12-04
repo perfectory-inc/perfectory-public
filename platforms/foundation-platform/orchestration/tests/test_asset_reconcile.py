@@ -59,13 +59,13 @@ class Reconciler(unittest.TestCase):
         cls.jobs = jobs
 
     def setUp(self):
-        units = {"silver.building_register_title": "11", "silver.building_register_units": "21"}
+        units = {"silver.building_register_title": "11", "silver.building_register_unit": "21"}
         self.catalog = {
             "gold.parcel_public_auction": table(snap("101", None, 0), snap("102", "101", 30)),
             "gold.unit_price": table(snap("301", None, 0, operation="overwrite", pins={**units, "silver.unit_official_price": "41"})),
             "gold.building_panel": table(snap("201", None, 0, operation="overwrite", pins=units)),
             "silver.building_register_title": table(snap("11", None, 0)),
-            "silver.building_register_units": table(snap("21", None, 0)),
+            "silver.building_register_unit": table(snap("21", None, 0)),
             "silver.unit_official_price": table(snap("41", None, 0)),
             # The court auction Gold and its lane, caught up (root ADR-0353).
             "gold.parcel_court_auction": table(snap("401", None, 0, operation="overwrite",
@@ -219,7 +219,7 @@ class Reconciler(unittest.TestCase):
                              "parcel-land-rights": "gold.parcel_land_rights"}.items()})
         price = self.assets["gold_unit_price_rebuild"]
         self.assertEqual(price.uri, "iceberg://gold.unit_price")
-        self.assertEqual(price.inputs, ("silver.building_register_title", "silver.building_register_units",
+        self.assertEqual(price.inputs, ("silver.building_register_title", "silver.building_register_unit",
                                         "silver.unit_official_price"))
         self.assertEqual(price.pins_from["gold_table"], "gold.building_panel")
         lane = self.assets["by_pnu_unit_price_bake"]
@@ -293,7 +293,7 @@ class Reconciler(unittest.TestCase):
         # The unit price join is the job's own output: neither it nor its hub registers are an input the
         # building panel's pins record, so they would leave the asset owed for ever.
         self.assertEqual(building.inputs, ("silver.building_register_floors", "silver.building_register_title",
-                                           "silver.building_register_unit_areas", "silver.building_register_units"))
+                                           "silver.building_register_unit", "silver.building_register_unit_area"))
         pins = {name: "5" for name in parcel.inputs}
         self.catalog["gold.parcel_panel"] = table(snap("601", None, 0, operation="overwrite", pins=pins),
                                                   snap("602", "601", 5, operation="replace"))
@@ -380,7 +380,7 @@ class Reconciler(unittest.TestCase):
         self.catalog["gold.building_panel"] = table(
             *self.catalog["gold.building_panel"]["snapshots"],
             snap("202", "201", 20, operation="overwrite",
-                 pins={"silver.building_register_title": "12", "silver.building_register_units": "21"}))
+                 pins={"silver.building_register_title": "12", "silver.building_register_unit": "21"}))
         owed, metrics, _, _ = self.tick()
         self.assertTrue(any(line.startswith("foundation-asset-owed gold_unit_price_rebuild ") for line in owed))
         self.assertIn('foundation_asset_lag_seconds{asset="iceberg://gold.unit_price",job_id="gold_unit_price_rebuild"} 600',
@@ -439,7 +439,7 @@ class Reconciler(unittest.TestCase):
             self.reads[lane] = {"read_snapshot_id": f"5{len(lane)}", "outcome": "served"}
         self.catalog["gold.building_panel"] = table(snap("201", None, 0, operation="overwrite",
                                                          pins={"silver.building_register_title": "11",
-                                                               "silver.building_register_units": "21"}))
+                                                               "silver.building_register_unit": "21"}))
         self.reads["building"] = {"read_snapshot_id": "201", "outcome": "served"}
 
     def panel_owed(self, owed):
@@ -551,7 +551,7 @@ class Reconciler(unittest.TestCase):
         self.catalog["gold.building_panel"] = table(*self.catalog["gold.building_panel"]["snapshots"],
                                                     snap("202", "201", 60, added=0,
                                                          pins={"silver.building_register_title": "12",
-                                                               "silver.building_register_units": "21"}))
+                                                               "silver.building_register_unit": "21"}))
         owed, metrics, _, _ = self.tick(100, panel=True)
         self.assertEqual(self.behind(metrics, "building"), 0)
         self.assertEqual(self.panel_owed(owed), [], "no row to bake")
@@ -802,11 +802,14 @@ class QueuedStarts(unittest.TestCase):
     behind a lane cut-over's claim, nothing recorded them, and their next try was the next day's 07:00Z.
     A refused start is queued (job_units.py queue) and the reconciler starts it again."""
 
-    JOB = "silver_refresh_building_permit_site_location"
-
     @classmethod
     def setUpClass(cls):
         cls.jobs = json.loads(job_specs.JOBS.read_text(encoding="utf-8"))
+        # A queued DuckDB job read from the list: the Basin move keeps changing which loads the host runs (W121e
+        # moved the HUB load this named).
+        (spec,) = [spec for spec in job_specs.load_specs() if spec.reconciles]
+        pools = {job["id"]: job["pool"] for job in cls.jobs["jobs"]}
+        cls.JOB = next(job_id for job_id in spec.requeues if pools[job_id] == "duckdb")
 
     def owed(self, record, running=False, full="", now=T0):
         return asset_reconcile.queued_starts(now, self.jobs, {self.JOB: record}, {}, lambda service: running,
@@ -838,7 +841,6 @@ class QueuedStarts(unittest.TestCase):
     def test_the_reconciler_may_start_every_enabled_spark_job_airflow_starts(self):
         # The DAG starts only what the reconciler is allowed to: its reconciled jobs and the queued ones.
         (spec,) = [spec for spec in job_specs.load_specs() if spec.reconciles]
-        self.assertIn(self.JOB, spec.requeues)
         self.assertIn("parcel_registry", spec.requeues)
         self.assertFalse(set(spec.requeues) & set(spec.reconciles))
         self.assertFalse([job["id"] for job in self.jobs["jobs"]
@@ -1021,7 +1023,7 @@ class FollowGate(unittest.TestCase):
     def setUp(self):
         import lane_follow_gate
         self.gate = lane_follow_gate
-        units = {"silver.building_register_title": "11", "silver.building_register_units": "21"}
+        units = {"silver.building_register_title": "11", "silver.building_register_unit": "21"}
         self.catalog = {
             "gold.building_panel": table(snap("201", None, 0, operation="overwrite", pins=units),
                                          snap("202", "201", 10, operation="overwrite",

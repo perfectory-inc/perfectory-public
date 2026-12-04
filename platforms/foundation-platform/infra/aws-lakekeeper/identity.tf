@@ -26,6 +26,10 @@ locals {
     access_token_minutes = local.env.identity.lane_access_token_minutes
   } }
   principals = merge(local.env.identity.principals, local.lane_principals, local.maintenance_principals)
+  # A lane's run role name, the same text as infra/aws collect.tf's (IAM's 64 cap, incident: B2 plan).
+  project          = local.platform.tags.project
+  collect          = local.platform.collect
+  lane_role_suffix = { for id, lane in local.collect.lanes : id => length("${local.project}-${lane.role}") <= 64 ? lane.role : "${substr(lane.role, 0, 54 - length(local.project))}-${substr(sha256("${local.project}-${lane.role}"), 0, 8)}" }
 }
 
 resource "aws_cognito_user_pool" "machines" {
@@ -121,7 +125,7 @@ data "aws_iam_policy_document" "lane_principal" {
     condition {
       test     = "ArnNotEquals"
       variable = "aws:PrincipalArn"
-      values   = ["arn:aws:iam::${local.account}:role${local.platform.ecs.run_role_path}${local.platform.tags.project}-${local.platform.collect.lanes[each.key].role}"]
+      values   = ["arn:aws:iam::${local.account}:role${local.platform.ecs.run_role_path}${local.project}-${local.lane_role_suffix[each.key]}"]
     }
   }
 }

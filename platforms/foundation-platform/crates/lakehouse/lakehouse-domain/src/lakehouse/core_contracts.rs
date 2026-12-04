@@ -332,7 +332,7 @@ pub const SILVER_BUILDING_REGISTER_TITLES: LakehouseTableContract = LakehouseTab
 
 /// Canonical Silver table for official building-register unit rows.
 pub const SILVER_BUILDING_REGISTER_UNITS: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_register_units",
+    table_name: "silver.building_register_unit",
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -380,10 +380,10 @@ pub const SILVER_BUILDING_REGISTER_UNITS: LakehouseTableContract = LakehouseTabl
 
 /// Canonical Silver table for official building-register unit-area (전유공용면적) rows.
 ///
-/// Area rows join `silver.building_register_units` directly on the provider's
+/// Area rows join `silver.building_register_unit` directly on the provider's
 /// shared `mgm_bldrgst_pk`.
 pub const SILVER_BUILDING_REGISTER_UNIT_AREAS: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_register_unit_areas",
+    table_name: "silver.building_register_unit_area",
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

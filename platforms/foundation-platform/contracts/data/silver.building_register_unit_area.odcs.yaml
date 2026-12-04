@@ -2,7 +2,7 @@
 # pipeline graph (root ADR-0123). Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "silver.building_register_unit_areas"
+id: "silver.building_register_unit_area"
 name: "호별 전유·공용 면적"
 version: "1.0.0"
 status: "active"
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "silver.building_register_unit_areas"
-    physicalName: "silver.building_register_unit_areas"
+  - name: "silver.building_register_unit_area"
+    physicalName: "silver.building_register_unit_area"
     logicalType: "object"
     physicalType: "table"
     properties:

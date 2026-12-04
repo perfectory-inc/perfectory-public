@@ -310,7 +310,7 @@ def batch_load_identities(
     Two things the caller must not decide for itself, because a caller deciding them is the
     defect this exists to remove:
 
-    - **Which column.** `silver.building_register_units` and `_unit_areas` identify a load by
+    - **Which column.** `silver.building_register_unit` and `_unit_areas` identify a load by
       `source_snapshot_id`; reading `source_record_id` there compares a column those tables
       leave null, so nothing ever matches and every re-run appends. Between them they hold
       133,583,046 rows.

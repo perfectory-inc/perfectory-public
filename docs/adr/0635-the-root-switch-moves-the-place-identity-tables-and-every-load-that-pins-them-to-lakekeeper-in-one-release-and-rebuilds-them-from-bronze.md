@@ -203,3 +203,26 @@ B4 장소 식별·경계(Spark → DuckDB), B5 Gold(Spark → DuckDB), 인텔리
 - Silver refresh 레인 목록(test_job_specs)도 작업 목록에서 읽는다: 옮길 때마다 고치던 손 목록의 부류(#1961)다.
 - 재구축은 Bronze 에서 다시 짓고 T17 로 비교한다(시도 하나: 11, `pnu`). Basin 의 마지막 커밋은 11-04(토지이동) ~ 11-24(토지특성)
   이고, 아홉 표 모두 by-PNU 묶음·제공 문서·용도지역 타일이 읽는다.
+
+## 2026-12-03 덧붙임: Basin 이사 B2 — 건축 HUB Silver 마흔두 표 (W121e, 코디네이터 결정)
+
+B1 과 같은 꼴이다. 입력(HUB Bronze·법정동 두 표·`silver.sigungu_crosswalk`)은 이미 AWS 와 Lakekeeper 에 있다.
+
+- 단독 레인 스물(`silver_refresh_building_*`·`silver_refresh_housing_permit_basis_outline`, 제목 적재는 S 가 옮겼다)과 가족 한 레인
+  (`silver_refresh_hub_lane_family`, 한 실행이 가족 표 스물둘을 싣는다, ADR-0551)이 같은 id 의 AWS 레인(`run-silver-refresh`,
+  `LANE=<호스트 유닛의 인스턴스>`, `handover: none`, xlarge)이 되고 호스트 작업은 꺼진다. 표 마흔둘이 `catalog: lakekeeper` 다.
+- 가족의 작업과 표는 가족 계약에서 생성되므로(`declared_definitions.family_definitions`) 전환도 생성기가 한다. 레인 범위
+  시험은 가족 레인의 handoff 접두를 가족 계약에서 끌어낸다(`work/hubgokr__<lane>`, `hub_lane_family.rs` 와 같은 규칙).
+- 조각 레인은 B1 의 규칙대로 제 원천 계약의 handoff 접두를 쓰고 읽는다. 원천 계약에 handoff 접두가 없는 레인(전유부)은
+  Bronze 만 읽는다.
+- 층별 적재(`building_register_floor`, `silver.building_register_floors`)는 B2 에 없다: 변환이 호스트의 제어 컨테이너에서
+  호스트 DB 를 읽는 순환이라 AWS 명령이 따로 필요하다. 그 표는 옮길 표를 읽지 않으므로 호스트에 남아도 막히지 않는다.
+- 옮긴 작업을 이름으로 박던 시험 둘(입력 작성자가 꺼진 경우, 다시 거는 시작)은 작업 목록에서 대상을 고른다(#1961 의 부류).
+- 호 두 표는 이름 등록부의 마지막 낱말 단수 규칙(root ADR-0626 규칙 7)에 따라 최종 이름으로 옮긴다:
+  `silver.building_register_units` → `silver.building_register_unit`, `_unit_areas` → `_unit_area`(등록부의 바꿀 목록에
+  있던 이름, 그 두 줄을 지운다). 규칙이 옳다(한 행의 단수 명사); 조정기가 옛 이름을 만들지 않는다(G3). 규칙을 어기지 않는
+  옛 이름(`_ledger`·`_history`·`_master`)은 B1 처럼 그대로 두고 바꿀 목록에 남는다. Basin 의 실물 모양 원장은 옛 이름 그대로다.
+- 레인의 실행 역할 이름은 계약의 `role` 에서 짓되 IAM 의 64 자 상한을 넘으면 앞 55 자와 전체 이름 sha256 의 앞 8 자로
+  줄인다(CDK 의 고유 이름 규칙). 두 스택(`infra/aws` `collect.tf`, `infra/aws-lakekeeper` `identity.tf`)과
+  `collect_lane.lane_role_name` 이 같은 식이고, 시험이 모든 레인 이름이 64 자 안에 들고 겹치지 않음을 본다(사고: B2 의 계획이
+  `...-silver-building-maintenance-regular-inspection-history` 74 자를 거부).

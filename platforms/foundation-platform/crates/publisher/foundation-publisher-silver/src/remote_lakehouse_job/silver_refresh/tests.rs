@@ -361,7 +361,7 @@ fn a_contract_that_would_misload_its_lane_is_refused() -> anyhow::Result<()> {
         // another lane's table
         (
             Lane::Titles,
-            Box::new(|v| v["silver_refresh"]["table"] = "silver.building_register_units".into()),
+            Box::new(|v| v["silver_refresh"]["table"] = "silver.building_register_unit".into()),
         ),
         // a role the export does not read
         (

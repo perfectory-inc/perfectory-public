@@ -902,7 +902,7 @@ class LoadUnitTest(unittest.TestCase):
             load_identity_column("silver.parcel_boundary"), "source_record_id"
         )
         self.assertEqual(
-            load_identity_column("silver.building_register_units"), "source_snapshot_id"
+            load_identity_column("silver.building_register_unit"), "source_snapshot_id"
         )
         # 파생 표는 비교할 것이 없다. 없는 것을 "안 실렸다"로 읽으면 안 된다.
         self.assertIsNone(load_identity_column("gold.complex_catalog"))

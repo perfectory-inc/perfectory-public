@@ -35,7 +35,8 @@
         "first_run": {
           "estimate_seconds": 600,
           "estimated_from": "computed, about 2.5x the nearest larger measured neighbours on the same template unit (root ADR-0386): silver_refresh_building_permit_basis_outline 357 s for a 438 MB release, _parking 251 s for 59 MB, _demolition_loss 161 s for 15 MB; this lane's newest release is 7.6 MB (56 MB unzipped, 381,382 rows) in R2 (2026-11-11)"
-        }
+        },
+        "unmeasured_reason": "switched off on the host in B2 of the Basin move (root ADR-0635 addendum, W121e): its runs are its AWS lane's, and the host measures nothing of them."
       },
       "pool": "duckdb",
       "memory_claim": {
@@ -51,13 +52,14 @@
         "silver-sigungu-crosswalk-to-silver-housing-permit-basis-outline",
         "reference-legal-dong-code-snapshot-to-silver-housing-permit-basis-outline"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-12T03:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 1104 h (building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; this lane has not run yet, so its first change is its first load (root ADR-0457).)"
-      }
+      },
+      "disabled_reason": "On AWS since B2 of the Basin move (root ADR-0635 addendum, W121e): its table lives in the Lakekeeper catalog and its load runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, handover none); the host has no route to that catalog."
     }
   ],
   "assets": [
@@ -78,7 +80,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.housing_permit_basis_outline"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [

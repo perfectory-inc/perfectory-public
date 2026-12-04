@@ -150,7 +150,7 @@ class WriteOrder(unittest.TestCase):
 
 
 class TemporaryExtraColumns(unittest.TestCase):
-    TABLE = "silver.building_register_units"
+    TABLE = "silver.building_register_units"  # a Basin table: a Lakekeeper one leaves the gate
     EXTRA = ("building_link_source_record_id", "building_link_input_sha256", "building_link_reason")
 
     @classmethod

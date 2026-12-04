@@ -165,7 +165,10 @@ impl Lane {
     /// ADR-0626 §5) while the lane, its unit and its job keep their id.
     pub(in crate::remote_lakehouse_job) fn table(self) -> String {
         match self {
+            // The final names the naming registry gave them on the move (root ADR-0635, S and B2).
             Self::Titles => "silver.building_register_title".to_owned(),
+            Self::Units => "silver.building_register_unit".to_owned(),
+            Self::UnitAreas => "silver.building_register_unit_area".to_owned(),
             _ => format!("silver.{}", self.id().replace('-', "_")),
         }
     }

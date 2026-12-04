@@ -474,7 +474,7 @@ fn write_summary(
         },
         "output": {
             "path": config.output_path.display().to_string(),
-            "contract": "silver.building_register_units",
+            "contract": "silver.building_register_unit",
             "row_count": row_count,
             "accepted_count": accepted_count,
             "applied_override_count": applied_override_count,

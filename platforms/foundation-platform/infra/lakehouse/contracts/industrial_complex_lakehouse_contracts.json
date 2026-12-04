@@ -5524,8 +5524,8 @@
         }
       ]
     },
-    "silver.building_register_units": {
-      "table_name": "silver.building_register_units",
+    "silver.building_register_unit": {
+      "table_name": "silver.building_register_unit",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -5730,8 +5730,8 @@
         "column": "source_snapshot_id"
       }
     },
-    "silver.building_register_unit_areas": {
-      "table_name": "silver.building_register_unit_areas",
+    "silver.building_register_unit_area": {
+      "table_name": "silver.building_register_unit_area",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,

@@ -86,5 +86,5 @@ customProperties:
       - "gold.building_panel"
       - "gold.unit_price"
       - "silver.building_register_title"
-      - "silver.building_register_units"
+      - "silver.building_register_unit"
       - "silver.unit_official_price"

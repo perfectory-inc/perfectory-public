@@ -1651,8 +1651,6 @@
           "silver.building_register_apartment_price_versions": "silver.building_register_apartment_price",
           "silver.building_register_floors": "silver.building_register_floor",
           "silver.building_register_master": "silver.building_register_recap_title",
-          "silver.building_register_unit_areas": "silver.building_register_unit_area",
-          "silver.building_register_units": "silver.building_register_unit",
           "silver.complex_parcel_memberships": "silver.industrial_complex_parcel_membership",
           "silver.industrial_complex_boundaries": "silver.industrial_complex_boundary",
           "silver.land_forest_ledger": "silver.land_forest_register",
