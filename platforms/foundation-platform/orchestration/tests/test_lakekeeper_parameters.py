@@ -142,6 +142,15 @@ class TheKeyLetsEachReaderDecryptItsOwn(unittest.TestCase):
         self.assertTrue(aws_stack.stack(LAKEKEEPER)["resource"]["aws_kms_key"]["parameters"]["enable_key_rotation"])
 
 
+class NoSecretHoldsAPrincipal(unittest.TestCase):
+    def test_the_principals_clients_are_parameters_only(self) -> None:
+        # W128 L2 (c): the Secrets Manager secrets (51 on 2026-12-04) went once the release that reads the parameters was live; a
+        # principal's client in a secret again would be 0.40 USD a month each, and a second place to read it from.
+        secrets = aws_stack.stack(LAKEKEEPER)["resource"].get("aws_secretsmanager_secret", {})
+        for name, secret in secrets.items():
+            self.assertNotIn("principal", f"{name} {secret.get('name', '')}", name)
+
+
 class EachRunRoleDecryptsItsOwnAlone(unittest.TestCase):
     OWN = {
         "data.aws_iam_policy_document.lane": "${local.lakekeeper_parameters}/principal/${statement.value}/client_secret",

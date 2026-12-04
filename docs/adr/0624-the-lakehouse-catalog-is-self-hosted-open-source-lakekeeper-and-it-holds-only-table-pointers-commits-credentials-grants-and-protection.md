@@ -364,3 +364,8 @@ CI 역할은 수가 정해져 있어 그대로 키 정책이 이름한다(CI 역
 2,368자가 된다(렌더 측정). 정책 변수(`${aws:PrincipalTag/…}`)로 문장 하나에 담는 길(A)은 KMS 문서가 키 정책 안의 정책 변수를 분명히 말하지 않아 쓰지 않았다.
 시험: `test_lakekeeper_parameters.py` — 레인마다의 문장 없음, 렌더한 키 정책이 32,768 의 90% 아래(계획이 문서를 모를 때도), 어느 레인도 다른 레인의 매개변수를
 복호화하지 못함(넓히면 실패함을 돌려 확인); `test_aws_ci_identity.py` — 키 정책의 root 문장이 암호 작업을 맡길 때는 복호화만, 이 계정 역할 경로와 서비스로만.
+
+(c) 2026-12-04: (b)(#1996)의 릴리스가 산 뒤 옛 Secrets Manager principal 비밀(2026-12-04 실측 51개)와 그 자원 정책(`lane_principal`·`maintenance_principal`)을 지운다.
+지운 비밀은 회복 창(`secret_recovery_days`, 7일) 동안 남고 요금은 없다("There is no charge for secrets that you have marked for deletion.",
+https://docs.aws.amazon.com/secretsmanager/latest/userguide/manage_delete-secret.html). 시험 `NoSecretHoldsAPrincipal` 이 principal 의 클라이언트가
+비밀로 다시 생기지 않게 한다.
