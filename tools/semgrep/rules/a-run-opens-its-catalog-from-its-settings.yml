@@ -1,0 +1,55 @@
+# A run opens its lakehouse catalog from its settings (`lakehouse_catalog::catalog_from_env`, or
+# `CatalogSettings::{from_env, reader_from_env}` and `rest_catalog`): in Lakekeeper mode with the lane's
+# client, whose grants decide what it reads and writes (root ADR-0624 P6), on the current catalog with its
+# token. `IcebergRestCatalog::new` over the token configuration alone asks Lakekeeper with no identity.
+#
+# Prevents: the B5 Gold builds and the by-PNU bake were moved to AWS lanes while they opened the catalog
+# with `IcebergRestCatalog::new(LakehouseCatalogConfig::from_env())` (W129, 2026-12-04, found before their
+# first AWS run): every catalog call of the run would have been unauthenticated. The callers below run on
+# the host's current catalog today; the list only shrinks: a command moved to an AWS lane opens its catalog
+# from its settings and leaves the list in the same pull request.
+rules:
+  - id: a-run-opens-its-catalog-from-its-settings
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This opens the lakehouse catalog with IcebergRestCatalog::new, which carries no Lakekeeper client.
+      Open it with foundation_publisher_core::lakehouse_catalog::catalog_from_env (or CatalogSettings
+      and rest_catalog for the reader's settings), root ADR-0624 P6.
+    paths:
+      include:
+        - /platforms/foundation-platform/crates/**/*.rs
+        - /platforms/foundation-platform/services/**/*.rs
+        - /tools/semgrep/rules/a-run-opens-its-catalog-from-its-settings.rs
+      exclude:
+        # The settings' own construction, and tests (synthetic catalogs).
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/lakehouse_catalog.rs
+        - "**/tests/**"
+        - "**/*_tests.rs"
+        - "**/tests.rs"
+        # The callers on 2026-12-04, on the host's current catalog: the list only shrinks.
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export.rs
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/by_pnu_serving_rebase.rs
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/parcel_by_pnu_serving_export.rs
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_register_floor_silver_export/floor_load.rs
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_register_floor_silver_export/history_gate_run.rs
+        - /platforms/foundation-platform/services/foundation-api/src/routes/data_catalog/entities.rs
+        - /platforms/foundation-platform/services/foundation-api/src/routes/data_catalog/facts.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/compare_real_transaction_sources.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_takeover_sides.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_canonical_load.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_gold_profile_export.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_notice_collect.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_land_sale_notice_collect.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/intelligence_documents_load.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_inventory.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/media_index_delta.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_boundary_handoff_export.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_matching_gate.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_publication_evidence_sealer.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_publication_evidence_writer.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_registry_load.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/place_id_versions_build.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/postgis_parcel_boundary_mirror_national_rebuild.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/unit_official_price_versions_build.rs
+    pattern-regex: \bIcebergRestCatalog::new\s*\(
