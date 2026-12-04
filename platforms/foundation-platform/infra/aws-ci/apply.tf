@@ -16,6 +16,8 @@
 
 locals {
   regional = ["ap-northeast-2"]
+  # The account that publishes fck-nat's images (https://github.com/RaJiska/terraform-aws-fck-nat v1.6.1 ec2.tf).
+  fck_nat_image_owner = "568608671756"
   # The calls that open a resource to another principal by a policy on it. The apply role and every bounded role are refused them.
   sharing = [
     "ecr:SetRepositoryPolicy",
@@ -51,8 +53,6 @@ data "aws_iam_policy_document" "apply_services" {
       "ec2:*SecurityGroup*",
       "ec2:*Subnet",
       "ec2:*Vpc",
-      "ec2:CreateTags",
-      "ec2:DeleteTags",
       "ec2:ModifySubnetAttribute",
       "ec2:ModifyVpcAttribute",
       "ec2:ReplaceRouteTableAssociation",
@@ -112,31 +112,30 @@ data "aws_iam_policy_document" "apply_services" {
     }
   }
 
-  # The NAT instance the private subnets go out through (infra/aws nat.tf: the fck-nat module, W128 L3): its Auto
-  # Scaling group of one, its launch template (the group launches the instance with Auto Scaling's own role, and
-  # checks that the caller could) and its fixed network interface, in the account's Region.
+  # EC2 tags: set when a resource is made (ec2:CreateAction: the create call itself is what is authorized), or changed
+  # on a resource that already carries the project's tag. No tag reaches a resource the stacks did not make, so the
+  # project's tag is something the statements below can rely on (W128 L3 review, 2026-12-04).
   statement {
-    sid = "RunTheNatInstance"
-    actions = [
-      "autoscaling:*",
-      "ec2:CreateLaunchTemplate",
-      "ec2:CreateLaunchTemplateVersion",
-      "ec2:CreateNetworkInterface",
-      "ec2:DeleteLaunchTemplate",
-      "ec2:DeleteLaunchTemplateVersions",
-      "ec2:DeleteNetworkInterface",
-      "ec2:ModifyLaunchTemplate",
-      "ec2:ModifyNetworkInterfaceAttribute",
-      "ec2:RunInstances",
-      "ec2:TerminateInstances",
-    ]
+    sid       = "TagAResourceAsItIsMade"
+    actions   = ["ec2:CreateTags"]
+    resources = ["*"]
+    condition {
+      test     = "Null"
+      variable = "ec2:CreateAction"
+      values   = ["false"]
+    }
+  }
+  statement {
+    sid       = "RetagTheProjectsResources"
+    actions   = ["ec2:CreateTags", "ec2:DeleteTags"]
     resources = ["*"]
     condition {
       test     = "StringEquals"
-      variable = "aws:RequestedRegion"
-      values   = local.regional
+      variable = "aws:ResourceTag/project"
+      values   = [local.contract.tags.project]
     }
   }
+
   # A private DNS namespace is a Route 53 private hosted zone that Cloud Map makes with the caller's rights.
   statement {
     sid = "ManageThePrivateNamespaces"
@@ -229,6 +228,111 @@ data "aws_iam_policy_document" "apply_keys" {
     sid       = "NameTheProjectsKeys"
     actions   = ["kms:CreateAlias", "kms:DeleteAlias", "kms:UpdateAlias"]
     resources = local.managed_aliases
+  }
+}
+
+data "aws_iam_policy_document" "apply_nat" {
+  # The NAT instance the private subnets go out through (infra/aws nat.tf: fck-nat's module 1.6.1, W128 L3), held to
+  # what that module makes (review 2026-12-04): its Auto Scaling group by the managed names, with the calls the
+  # provider makes for it (6.72.0 internal/service/autoscaling/group.go); its launch template and fixed network
+  # interface, made with the project's tag and kept only while they carry it. Auto Scaling launches the instance with
+  # its own role and first checks, with a RunInstances dry run as the caller, that the caller could launch from the
+  # template (https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-launch-template-permissions.html):
+  # so RunInstances only from a template, only from one with the project's tag, on the image fck-nat publishes and the
+  # project's subnet and security group. Nothing stops or terminates an instance: the group replaces and removes its own.
+  statement {
+    sid = "KeepTheNatGroup"
+    actions = [
+      "autoscaling:CreateAutoScalingGroup",
+      "autoscaling:CreateOrUpdateTags",
+      "autoscaling:DeleteAutoScalingGroup",
+      "autoscaling:DeleteTags",
+      "autoscaling:DisableMetricsCollection",
+      "autoscaling:EnableMetricsCollection",
+      "autoscaling:UpdateAutoScalingGroup",
+    ]
+    resources = local.managed_autoscaling_groups
+  }
+  statement {
+    sid       = "MakeTheNatPartsWithTheProjectsTag"
+    actions   = ["ec2:CreateLaunchTemplate", "ec2:CreateNetworkInterface"]
+    resources = ["arn:aws:ec2:${local.region}:${local.account}:launch-template/*", "arn:aws:ec2:${local.region}:${local.account}:network-interface/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/project"
+      values   = [local.contract.tags.project]
+    }
+  }
+  statement {
+    sid = "KeepTheProjectsNatParts"
+    actions = [
+      "ec2:CreateLaunchTemplateVersion",
+      "ec2:CreateNetworkInterface",
+      "ec2:DeleteLaunchTemplate",
+      "ec2:DeleteLaunchTemplateVersions",
+      "ec2:DeleteNetworkInterface",
+      "ec2:ModifyLaunchTemplate",
+      "ec2:ModifyNetworkInterfaceAttribute",
+    ]
+    # The interface's subnet and security group are the project's too (CreateNetworkInterface and a change of groups
+    # are authorized on them as well).
+    resources = [for kind in ["launch-template", "network-interface", "subnet", "security-group"] : "arn:aws:ec2:${local.region}:${local.account}:${kind}/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/project"
+      values   = [local.contract.tags.project]
+    }
+  }
+  statement {
+    sid       = "LaunchOnlyFromTheProjectsTemplates"
+    actions   = ["ec2:RunInstances"]
+    resources = ["arn:aws:ec2:${local.region}:${local.account}:launch-template/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/project"
+      values   = [local.contract.tags.project]
+    }
+  }
+  statement {
+    sid       = "LaunchWhatTheTemplateMakes"
+    actions   = ["ec2:RunInstances"]
+    resources = [for kind in ["instance", "volume", "network-interface"] : "arn:aws:ec2:${local.region}:${local.account}:${kind}/*"]
+    condition {
+      test     = "ArnLike"
+      variable = "ec2:LaunchTemplate"
+      values   = ["arn:aws:ec2:${local.region}:${local.account}:launch-template/*"]
+    }
+  }
+  statement {
+    sid       = "LaunchIntoTheProjectsSubnetAndGroup"
+    actions   = ["ec2:RunInstances"]
+    resources = [for kind in ["subnet", "security-group"] : "arn:aws:ec2:${local.region}:${local.account}:${kind}/*"]
+    condition {
+      test     = "ArnLike"
+      variable = "ec2:LaunchTemplate"
+      values   = ["arn:aws:ec2:${local.region}:${local.account}:launch-template/*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/project"
+      values   = [local.contract.tags.project]
+    }
+  }
+  # fck-nat's own images: module 1.6.1 looks its AMI up by this owner (ec2.tf data.aws_ami owners).
+  statement {
+    sid       = "LaunchFckNatsImage"
+    actions   = ["ec2:RunInstances"]
+    resources = ["arn:aws:ec2:${local.region}::image/*"]
+    condition {
+      test     = "ArnLike"
+      variable = "ec2:LaunchTemplate"
+      values   = ["arn:aws:ec2:${local.region}:${local.account}:launch-template/*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "ec2:Owner"
+      values   = [local.fck_nat_image_owner]
+    }
   }
 }
 

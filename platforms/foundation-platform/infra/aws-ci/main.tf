@@ -32,7 +32,9 @@ locals {
   rds_monitoring_roles = [for name in local.ci.managed_names : "arn:aws:iam::${local.account}:role/${name}*-rds-monitoring"]
   managed_policies     = flatten([for name in local.ci.managed_names : ["arn:aws:iam::${local.account}:policy/${name}-*", "arn:aws:iam::${local.account}:policy/${name}/*"]])
   # The instance profiles the stacks make for their instances' roles (the NAT instance, infra/aws nat.tf), by the same names.
-  managed_instance_profiles = flatten([for name in local.ci.managed_names : ["arn:aws:iam::${local.account}:instance-profile/${name}-*", "arn:aws:iam::${local.account}:instance-profile/${name}/*"]])
+  # The Auto Scaling groups they make (the NAT instance's), by the same names.
+  managed_autoscaling_groups = flatten([for name in local.ci.managed_names : "arn:aws:autoscaling:${local.region}:${local.account}:autoScalingGroup:*:autoScalingGroupName/${name}-*"])
+  managed_instance_profiles  = flatten([for name in local.ci.managed_names : ["arn:aws:iam::${local.account}:instance-profile/${name}-*", "arn:aws:iam::${local.account}:instance-profile/${name}/*"]])
   # The SSM parameters and the KMS key aliases the stacks keep, by the same names (/<name>-.../ or /<name>/...).
   managed_parameters = flatten([for name in local.ci.managed_names : ["arn:aws:ssm:${local.region}:${local.account}:parameter/${name}-*", "arn:aws:ssm:${local.region}:${local.account}:parameter/${name}/*"]])
   managed_aliases    = flatten([for name in local.ci.managed_names : ["arn:aws:kms:${local.region}:${local.account}:alias/${name}-*", "arn:aws:kms:${local.region}:${local.account}:alias/${name}/*"]])

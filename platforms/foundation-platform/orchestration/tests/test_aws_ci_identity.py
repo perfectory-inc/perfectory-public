@@ -267,6 +267,48 @@ KEY_CRYPTOGRAPHY = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey", "kms:Ge
                     "kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:CreateGrant"]
 
 
+# The services the apply role holds whole (`<service>:*`), each in the account's Region only: the stacks own every
+# resource of theirs there. Any other grant names its actions: the W128 L3 review (2026-12-04) found autoscaling:* and
+# RunInstances/TerminateInstances on '*' in the NAT instance's statement, which let an apply stop any instance.
+WHOLE_SERVICES = {"chatbot", "cognito-idp", "ecs", "events", "lambda", "rds", "secretsmanager", "servicediscovery", "sns"}
+
+
+class TheNatInstanceIsHeldToTheProject(unittest.TestCase):
+    def test_no_other_service_is_granted_whole(self) -> None:
+        whole = {action.split(":")[0] for action in role_allowed("apply") if re.fullmatch(r"[a-z0-9-]+:\*", action)}
+        self.assertLessEqual(whole, WHOLE_SERVICES)
+        for statement in role_statements("apply").values():
+            if statement.get("effect", "Allow") == "Allow" and any(action.split(":")[0] in WHOLE_SERVICES and action.endswith(":*")
+                                                                    for action in statement.get("actions", [])):
+                # Each in one Region: the account's, or the alarm channel's control Region for chatbot.
+                regions = [condition for condition in statement["condition"] if condition["variable"] == "aws:RequestedRegion"]
+                self.assertEqual([condition["test"] for condition in regions], ["StringEquals"], statement.get("sid"))
+
+    def test_no_instance_is_stopped_or_terminated_and_every_launch_is_from_the_project_s_template(self) -> None:
+        apply = role_statements("apply")
+        for sid, statement in apply.items():
+            if statement.get("effect", "Allow") != "Allow":
+                continue
+            for call in ("ec2:TerminateInstances", "ec2:StopInstances", "ec2:RebootInstances", "ec2:ModifyInstanceAttribute"):
+                self.assertEqual([action for action in statement.get("actions", []) if fnmatch.fnmatchcase(call, action)], [], sid)
+            if any(fnmatch.fnmatchcase("ec2:RunInstances", action) for action in statement.get("actions", [])):
+                variables = {condition["variable"] for condition in statement.get("condition", [])}
+                self.assertTrue(variables & {"ec2:LaunchTemplate", "aws:ResourceTag/project"}, sid)
+        self.assertEqual(apply["LaunchOnlyFromTheProjectsTemplates"]["resources"], ["arn:aws:ec2:${local.region}:${local.account}:launch-template/*"])
+        self.assertEqual(apply["KeepTheNatGroup"]["resources"], "${local.managed_autoscaling_groups}")
+        self.assertIn("local.ci.managed_names", body("local.managed_autoscaling_groups", CI_STACK))
+
+    def test_an_ec2_tag_is_set_only_as_a_resource_is_made_or_on_the_project_s_own(self) -> None:
+        for sid, statement in role_statements("apply").items():
+            if statement.get("effect", "Allow") != "Allow":
+                continue
+            if any(fnmatch.fnmatchcase(call, action) for action in statement.get("actions", []) for call in ("ec2:CreateTags", "ec2:DeleteTags")):
+                self.assertIn(statement.get("condition"), (
+                    [{"test": "Null", "variable": "ec2:CreateAction", "values": ["false"]}],
+                    [{"test": "StringEquals", "variable": "aws:ResourceTag/project", "values": ["${local.contract.tags.project}"]}],
+                ), sid)
+
+
 class TheParametersAndTheirKey(unittest.TestCase):
     def test_the_roles_ssm_calls_are_the_parameters_alone(self) -> None:
         for role in ("plan", "apply"):
