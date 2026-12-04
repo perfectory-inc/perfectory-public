@@ -114,61 +114,96 @@ pub(in crate::remote_lakehouse_job) fn run_identity_month(
     .then(|| month.to_owned())
 }
 
+/// One object per role of `month`, or `None` when some role has none there: a role with two keeps the one the
+/// provider updated later (`newest`).
+fn month_objects(
+    roles: &BTreeMap<String, String>,
+    ledger: &[LedgerObject],
+    month: NaiveDate,
+) -> anyhow::Result<Option<BTreeMap<String, LedgerObject>>> {
+    let mut objects = BTreeMap::new();
+    for (role, slug) in roles {
+        let candidates: Vec<&LedgerObject> = ledger
+            .iter()
+            .filter(|object| object.slug == *slug && object.snapshot_date == month)
+            .collect();
+        match newest(&candidates)? {
+            Some(object) => {
+                objects.insert(role.clone(), object.clone());
+            }
+            None => return Ok(None),
+        }
+    }
+    Ok(Some(objects))
+}
+
 /// Picks the newest complete release.
 ///
 /// Months are tried newest first. A month in which some role has no object is skipped (named in
 /// `skipped_incomplete`). In the first complete month, a role with two objects keeps the one the
 /// provider updated later; two with the same or no update date are refused, never decided by
 /// collection time or key order. Every chosen object must be a hub monthly ZIP of that month, and
-/// all of a release's files must come from one provider export day.
+/// all of a release's files must come from one provider export day. The lane takes them all
+/// ([`select_all`]); this, the newest of them, is what the selection tests read.
+#[cfg(test)]
 pub(in crate::remote_lakehouse_job) fn select(
     roles: &BTreeMap<String, String>,
     ledger: &[LedgerObject],
 ) -> anyhow::Result<Release> {
+    select_all(roles, ledger)?
+        .pop()
+        .context("the ledger holds no complete release")
+}
+
+/// Every complete release, oldest first: what a lane loads, each newer than the newest its table holds, one commit
+/// each, so a rebuilt table replays the history the ledger holds and a held one takes the month after (root ADR-0169
+/// §2, coordinator 2026-12-04: the owner's rule is append-only for all data). Each is chosen and checked as [`select`]
+/// says; the incomplete months newer than the last complete one are named in its `skipped_incomplete`.
+///
+/// # Errors
+/// No month is complete, or a complete month's objects are ambiguous or not one release.
+pub(in crate::remote_lakehouse_job) fn select_all(
+    roles: &BTreeMap<String, String>,
+    ledger: &[LedgerObject],
+) -> anyhow::Result<Vec<Release>> {
     ensure!(!roles.is_empty(), "a lane reads at least one source");
     let months: BTreeSet<NaiveDate> = ledger
         .iter()
         .filter(|object| roles.values().any(|slug| *slug == object.slug))
         .map(|object| object.snapshot_date)
         .collect();
-    let mut skipped_incomplete = Vec::new();
-    for month in months.into_iter().rev() {
-        let mut objects = BTreeMap::new();
-        let mut complete = true;
-        for (role, slug) in roles {
-            let candidates: Vec<&LedgerObject> = ledger
-                .iter()
-                .filter(|object| object.slug == *slug && object.snapshot_date == month)
-                .collect();
-            match newest(&candidates)? {
-                Some(object) => {
-                    objects.insert(role.clone(), object.clone());
-                }
-                None => complete = false,
-            }
-        }
-        if !complete {
-            skipped_incomplete.push(month);
+    let mut releases = Vec::new();
+    let mut incomplete = Vec::new();
+    for month in months {
+        let Some(objects) = month_objects(roles, ledger, month)? else {
+            incomplete.push(month);
             continue;
-        }
+        };
         let release = Release {
             month: ProviderMonth::from_first_day(month)
                 .context("the ledger's hub month is not a provider month")?,
             objects,
-            skipped_incomplete,
+            skipped_incomplete: Vec::new(),
         };
         validate(roles, &release)?;
-        return Ok(release);
+        releases.push(release);
+        incomplete.clear();
     }
-    bail!(
-        "the ledger holds no complete release of {} (incomplete months: {})",
-        roles.values().cloned().collect::<Vec<_>>().join(", "),
-        skipped_incomplete
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(", ")
-    )
+    let Some(last) = releases.last_mut() else {
+        bail!(
+            "the ledger holds no complete release of {} (incomplete months: {})",
+            roles.values().cloned().collect::<Vec<_>>().join(", "),
+            incomplete
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    };
+    // Newest first, as `select` named them.
+    incomplete.reverse();
+    last.skipped_incomplete = incomplete;
+    Ok(releases)
 }
 
 /// Of several objects that would fill one place in a release, the one the provider updated

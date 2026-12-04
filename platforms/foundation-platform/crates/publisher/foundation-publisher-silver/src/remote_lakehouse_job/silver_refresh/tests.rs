@@ -67,6 +67,48 @@ fn the_newest_month_holding_every_role_is_the_release() -> anyhow::Result<()> {
 }
 
 #[test]
+fn an_empty_table_replays_every_release_and_a_held_one_takes_only_the_later_ones(
+) -> anyhow::Result<()> {
+    // Append-only for all data (coordinator 2026-12-04): a rebuild replays the history, oldest first.
+    let title = roles(&[("title", TITLE)]);
+    let ledger = [
+        object(TITLE, "20990820", None)?,
+        object(TITLE, "20990620", None)?,
+        object(TITLE, "20990720", None)?,
+    ];
+    let releases = release::select_all(&title, &ledger)?;
+    let vintages = releases.iter().map(Release::vintage).collect::<Vec<_>>();
+    assert_eq!(vintages, ["209906", "209907", "209908"]);
+    let loads = |ingested: &BTreeSet<String>| {
+        releases
+            .iter()
+            .filter(|release| {
+                decide_run(Lane::Titles, release, ingested) == Decision::ExportAndLoad
+            })
+            .map(Release::vintage)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        loads(&BTreeSet::new()),
+        vintages,
+        "an empty table replays all, in order"
+    );
+    let held = BTreeSet::from([releases[0].run_identity(Lane::Titles.id())]);
+    assert_eq!(
+        loads(&held),
+        ["209907", "209908"],
+        "a table holding 209906 takes the later ones"
+    );
+    let newest = BTreeSet::from([releases[2].run_identity(Lane::Titles.id())]);
+    assert!(
+        loads(&newest).is_empty(),
+        "nothing older than the newest held is loaded"
+    );
+    assert_eq!(release::select(&title, &ledger)?.vintage(), "209908");
+    Ok(())
+}
+
+#[test]
 fn a_newer_month_missing_a_role_is_skipped_not_loaded() -> anyhow::Result<()> {
     let ledger = [
         // 2099-08 has the units but not yet the title or basis export.
