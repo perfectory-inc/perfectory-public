@@ -304,8 +304,14 @@ B5a(1)의 다섯 종류 표를 굽는 작업(`by_pnu_parcel_{building_permits,de
 
 `silver.parcel_registry` 가 Lakekeeper 로 간다: place_id 쌍둥이(`place_id_release_stage`)가 읽는 두 표 중 하나다.
 
-- 적재는 같은 id 의 AWS 레인 `parcel_registry`(`run-parcel-registry`, `handover: none`, large)다. 호스트 순환
-  (`parcel-registry-cycle.sh`)의 제공 판 걸음, 곧 등록부가 아무것도 갖지 않은 시도마다 bootstrap 한 걸음을 한 프로세스에서 한다.
+- **식별은 상태다(코디네이터 12-04, A).** 등록부와 행정 경계는 제공되는 id 를 지닌다(번호가 바뀐 필지·동은 앞의 id 를 계보로
+  물려받는다). Basin 의 이력이 어디서 시작했는지 아무 데도 적혀 있지 않으니 Bronze 에서 다시 지으면 제공되는 id 가 나오지 않는다.
+  그래서 두 표는 Basin 에서 이력째 스냅샷마다 옮기고(append-only), 옮긴 뒤 비교한다(T17: 스냅샷마다 행 수, id 집합, 현재
+  스냅샷의 키마다 id). 계약 `config/lakekeeper-prod.contract.json` `migrated_state` 가 그것을 적고, `rebuild-table.py` 는 두 표를
+  거부한다(시험). 옮기는 도구는 다음 PR 이다.
+- 적재는 같은 id 의 AWS 레인 `parcel_registry`(`run-parcel-registry`, `handover: none`, large)다. 앞으로만 간다: 표가 비어
+  있으면(옮기기 전) 기다리고(`waiting`), 아니면 호스트 순환(`parcel-registry-cycle.sh`)이 제공 판에 대해 하던 것, 곧 비어 있는
+  시도의 bootstrap 과 제공 판에 이르지 않은 지역의 advance(계보 짝 `silver.parcel_lineage` 위)를 한 프로세스에서 한다.
   카탈로그는 환경이 이름한 것(`CatalogSettings`, #1902 의 부류)이다. 크기는 호스트 유닛의 3G 상한에서(측정 없음) large, 첫 run
   을 재서 고친다.
 - 후보 판 앞당기기는 호스트 작업 `parcel_edition_readiness` 의 `readiness.json` 을 읽어 이번에 빠진다: 그동안 등록부는 계약이
@@ -315,4 +321,7 @@ B5a(1)의 다섯 종류 표를 굽는 작업(`by_pnu_parcel_{building_permits,de
 - 호스트 작업이 꺼지면서 그 끝의 Spark `place_id_release_to_gold.py`(옛 `gold.place_id_*`)도 멈춘다: `*_versions` 쌍둥이가
   이어받는다(W129, B5).
 - 작업의 간선에 `silver.parcel_lineage` 읽기를 넣었다(적재가 그 머리를 읽는데 빠져 있었다): 생성기가 그 select 권한을 준다.
+- `lineage_derive` 의 멈춤을 푼다: 그 사유(`silver.real_transaction`·`silver.land_transfer_history` 가 Lakekeeper 로 감)를 B1·B3 가
+  풀었다. Lakekeeper 의 `silver.parcel_lineage` 는 아직 비어 있어 등록부의 advance 는 그것이 채워진 뒤에 일어난다.
+- 레인은 원장 DB 를 열지 않는다(`ledgerless_lanes`).
 

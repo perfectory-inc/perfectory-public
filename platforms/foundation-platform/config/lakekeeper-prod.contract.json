@@ -79,6 +79,10 @@
     "namespaces": ["silver", "gold"],
     "reason": "The one warehouse is the production lakehouse bucket, named after its bucket, with namespaces silver and gold and tables at tables/<namespace>/<table>-<uuid>/ (upstream's {name}-{uuid}: a table made again under its name never meets the place of the dropped one waiting for its 7-day expiry; tables made before 2026-12-04 keep tables/<namespace>/<table>/) under the tables-only key prefix (root ADR-0624 decision 2): no table can be placed in bronze/, media/ or any other area of the bucket. The key prefix cannot change after the warehouse is made. A dropped table is kept 7 days and can be restored (soft deletion). Made by the reconciler with a new Cloudflare account API token of this catalog only, perfectory-lakekeeper-prod, R2 Admin Read & Write, which the owner puts into the slot (docs/runbooks/lakekeeper.md); nothing is written to the bucket before then."
   },
+  "migrated_state": {
+    "tables": ["silver.parcel_registry", "silver.administrative_boundary"],
+    "reason": "Identity is state, not a pure derivation (coordinator 2026-12-04): these tables carry the ids that are served (a renumbered parcel or legal dong keeps its predecessor's id along the history), and where Basin's history began is recorded nowhere, so a replay from Bronze would not give the served ids. They are migrated from Basin with their whole history, snapshot by snapshot, compared after (T17: rows per snapshot, the id sets, the id of every key of the current snapshot), and their AWS lanes run forward only. infra/aws-lakekeeper/rebuild-table.py refuses them."
+  },
   "reconciler": {
     "drift": "fail",
     "declaration": "config/lakekeeper-declaration.v1.json",

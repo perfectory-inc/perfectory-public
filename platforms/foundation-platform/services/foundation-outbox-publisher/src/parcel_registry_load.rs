@@ -173,10 +173,13 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     .map(|_| ())
 }
 
-/// The AWS lane's command (B4 of the Basin move, root ADR-0635 addendum): the served edition's regions the
-/// registry holds nothing for, one bootstrap step each in one process, as `parcel-registry-cycle.sh` ran
-/// them, then the outcome line. The candidate edition's advance waits for the parcel-edition promotion
-/// controller's move to AWS: until then the registry follows an edition once the contract serves it.
+/// The AWS lane's command (B4 of the Basin move, root ADR-0635 addendum), forward only: the registry is
+/// migrated state (its ids are what is served), copied from Basin with its history, never built here from an
+/// empty table: until it holds a snapshot the lane waits. On a registry that holds one it does what
+/// `parcel-registry-cycle.sh` did for the served edition: a bootstrap step for each 시도 the registry holds
+/// nothing for, then an advance step for each region that has not reached the served edition (over the
+/// lineage pairs, `advance_regions`). The candidate edition's advance waits for the parcel-edition promotion
+/// controller's move to AWS.
 pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let stage_dir = PathBuf::from(required_env_value(LANE_OUTPUT_ENV)?).join("stage");
     let snapshot = served_snapshot_id()?;
@@ -186,29 +189,44 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         .context("the served edition has no name")?;
     let to_date = valid_from_utc(&edition)?.format("%Y-%m-%d").to_string();
     let through = snapshot_ids_through(PARCEL_SOURCE, &snapshot)?;
-    let missing = {
+    let (missing, waiting) = {
         let opened = open(&stage_dir).await?;
-        missing_regions(
-            &*locked(&opened.stage)?,
-            contract(TABLE)?,
-            opened.pins,
-            &snapshot,
-            &through,
-        )?
+        if opened.pins.registry.is_none() {
+            println!("parcel-registry-waiting the registry holds no snapshot: it is migrated from Basin, not built here");
+            foundation_publisher_core::pipes::outcome("waiting", None);
+            return Ok(());
+        }
+        let table_contract = contract(TABLE)?;
+        let stage = &*locked(&opened.stage)?;
+        (
+            missing_regions(stage, table_contract, opened.pins, &snapshot, &through)?,
+            advance_regions(stage, table_contract, opened.pins, &snapshot, &through)?,
+        )
     };
     println!(
         "parcel-registry-probe {}",
-        json!({"to_snapshot_id": snapshot, "missing": missing})
+        json!({"to_snapshot_id": snapshot, "missing": missing, "waiting": waiting.len()})
     );
     let mut changed = false;
-    for (sido, _) in missing {
+    for (to_sido, _) in missing {
         let request = StepRequest {
             to_snapshot: snapshot.clone(),
             to_date: to_date.clone(),
-            to_sido: vec![sido],
+            to_sido: vec![to_sido],
             from_sido: None,
             from_snapshot: None,
             bootstrap: true,
+        };
+        changed |= step(&stage_dir, &request, None).await?;
+    }
+    for region in waiting {
+        let request = StepRequest {
+            to_snapshot: snapshot.clone(),
+            to_date: to_date.clone(),
+            to_sido: sido(&region.to_sido),
+            from_sido: Some(sido(&region.from_sido)),
+            from_snapshot: Some(region.from_snapshot),
+            bootstrap: false,
         };
         changed |= step(&stage_dir, &request, None).await?;
     }

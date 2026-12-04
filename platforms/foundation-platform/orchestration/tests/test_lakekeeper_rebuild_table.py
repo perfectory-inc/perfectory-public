@@ -30,6 +30,16 @@ class RebuildTable(unittest.TestCase):
         self.assertEqual(rebuild_table.writer_lane("silver.legal_dong_code", declaration),
                          "legal_dong_code_snapshot_silver")
 
+    def test_a_migrated_state_table_is_refused(self) -> None:
+        # Coordinator 2026-12-04: the parcel registry and the administrative boundaries carry the served ids.
+        contract = json.loads(rebuild_table.PROD_CONTRACT.read_text(encoding="utf-8"))
+        tables = contract["migrated_state"]["tables"]
+        self.assertIn("silver.parcel_registry", tables)
+        for table in tables:
+            with self.assertRaises(SystemExit):
+                rebuild_table.refuse_migrated_state(table, contract)
+        rebuild_table.refuse_migrated_state("silver.legal_dong_code", contract)
+
     def test_a_failed_check_or_a_missing_evidence_line_stops_the_rebuild(self) -> None:
         evidence = {"note": "rebuild evidence", "metadata_location": "s3://b/tables/silver/x/metadata/1.metadata.json"}
         good = "\n".join([json.dumps({"check": "load silver.x", "ok": True}), json.dumps(evidence), "not json"])
