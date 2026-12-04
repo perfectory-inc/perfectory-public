@@ -226,10 +226,10 @@ fn row_versions_json(table: &str, row_versions: &LakehouseRowVersions) -> Value 
         // A table of appended row versions names the Gold it versions (the contracts' pairing,
         // `lakehouse_domain::replaced_of`): `platform_contracts.versions_pairs` reads it, also when the
         // versions table took that Gold's own name (root ADR-0626 rule 7).
-        LakehouseRowVersions::LatestPerKey(_) => match lakehouse_domain::replaced_of(table) {
-            Some(replaced) => serde_json::json!({"kind": "latest_per_key", "replaces": replaced}),
-            None => serde_json::json!({"kind": "latest_per_key"}),
-        },
+        LakehouseRowVersions::LatestPerKey(_) => lakehouse_domain::replaced_of(table).map_or_else(
+            || serde_json::json!({"kind": "latest_per_key"}),
+            |replaced| serde_json::json!({"kind": "latest_per_key", "replaces": replaced}),
+        ),
         LakehouseRowVersions::Editions {
             edition_column,
             newest_first,
