@@ -651,9 +651,10 @@ fn previous_row_count_in(
         .transpose()
 }
 
-/// Whether the table at `head` holds a table of `snapshot_date` with the staged
-/// `legal_dong_snapshot`'s rows: the same code list collected twice on one day (two copies of the
-/// page differ only in the time it was made). Its object is recorded with no rows: appended, every
+/// Whether the table at `head` holds a table of `snapshot_date` with the staged `legal_dong_snapshot`'s rows.
+///
+/// That is the same code list collected twice on one day (two copies of the page differ only in
+/// the time it was made). Its object is recorded with no rows: appended, every
 /// reader of the newest day would read the list twice (incident: the 2026-12-03 rebuild from Bronze
 /// held two equal tables on 2026-10-28, and the legal-dong pairing refused them).
 ///
