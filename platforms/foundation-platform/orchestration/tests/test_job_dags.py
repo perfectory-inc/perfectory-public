@@ -23,6 +23,8 @@ DAGS = ORCHESTRATION / "dags"
 sys.path.insert(0, str(DAGS))
 
 import job_specs  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "infra/lakehouse/spark/jobs"))
+import platform_contracts  # noqa: E402  (the contracts' pairing of a Gold with its versions table)
 
 OPERATOR_ARGUMENTS = {"task_id", "pool", "pool_slots", "priority_weight", "weight_rule", "retries", "retry_delay",
                       "execution_timeout", "inlets", "outlets", "do_xcom_push"}
@@ -324,8 +326,8 @@ class TheReconcilerStartsWhatIsOwed(unittest.TestCase):
         baked = {tables[edges[edge]["from"]] for job in jobs["jobs"] if job["enabled"]
                  for edge in job["pipeline_graph_edges"]
                  if job_specs.by_pnu_lane_of(edges[edge]["to"]) and edges[edge]["from"] in tables}
-        versions = {table for table in baked if table.endswith("_versions")}
-        self.assertIn("gold.parcel_register_masters_versions", versions)
+        versions = {table for table in baked if platform_contracts.replaced_of(table) is not None}
+        self.assertIn("gold.parcel_register_master", versions)
         producers = {job["id"] for job in jobs["jobs"] if job["enabled"] for edge in job["pipeline_graph_edges"]
                      if tables.get(edges[edge]["to"]) in versions}
         self.assertLessEqual(producers, set(self.spec.reconciles))

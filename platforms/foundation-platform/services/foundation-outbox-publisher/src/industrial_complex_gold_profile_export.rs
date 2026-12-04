@@ -1,6 +1,6 @@
 //! Industrial-complex Gold profile artifact export.
 //!
-//! Reads the current rows of `gold.complex_catalog_versions` from the Iceberg catalog (the catalog's
+//! Reads the current rows of `gold.industrial_complex_profile` from the Iceberg catalog (the catalog's
 //! table since its takeover, root ADR-0564 §6) and writes one immutable profile object per
 //! industrial complex, create-only. Its summary is the input
 //! `publish-industrial-complex-gold-pointer` needs: the object key, its checksum, its size, and the

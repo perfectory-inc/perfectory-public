@@ -6265,7 +6265,8 @@
         "kind": "replaced",
         "key": [
           "complex_id"
-        ]
+        ],
+        "twin": "gold.industrial_complex_profile"
       },
       "columns": [
         {
@@ -9034,8 +9035,8 @@
         "unit": "derived"
       }
     },
-    "gold.complex_catalog_versions": {
-      "table_name": "gold.complex_catalog_versions",
+    "gold.industrial_complex_profile": {
+      "table_name": "gold.industrial_complex_profile",
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,
@@ -16293,7 +16294,8 @@
         "kind": "replaced",
         "key": [
           "pnu"
-        ]
+        ],
+        "twin": "gold.parcel_sub_parcel"
       },
       "columns": [
         {
@@ -16345,8 +16347,8 @@
         "unit": "derived"
       }
     },
-    "gold.parcel_sub_parcels_versions": {
-      "table_name": "gold.parcel_sub_parcels_versions",
+    "gold.parcel_sub_parcel": {
+      "table_name": "gold.parcel_sub_parcel",
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,
@@ -16437,7 +16439,8 @@
         "kind": "replaced",
         "key": [
           "pnu"
-        ]
+        ],
+        "twin": "gold.parcel_energy_use"
       },
       "columns": [
         {
@@ -16489,8 +16492,8 @@
         "unit": "derived"
       }
     },
-    "gold.parcel_energy_versions": {
-      "table_name": "gold.parcel_energy_versions",
+    "gold.parcel_energy_use": {
+      "table_name": "gold.parcel_energy_use",
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,
@@ -16581,7 +16584,8 @@
         "kind": "replaced",
         "key": [
           "pnu"
-        ]
+        ],
+        "twin": "gold.parcel_building_permit"
       },
       "columns": [
         {
@@ -16638,8 +16642,8 @@
         "unit": "derived"
       }
     },
-    "gold.parcel_building_permits_versions": {
-      "table_name": "gold.parcel_building_permits_versions",
+    "gold.parcel_building_permit": {
+      "table_name": "gold.parcel_building_permit",
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,
@@ -16889,7 +16893,8 @@
         "kind": "replaced",
         "key": [
           "pnu"
-        ]
+        ],
+        "twin": "gold.parcel_demolition"
       },
       "columns": [
         {
@@ -16946,8 +16951,8 @@
         "unit": "derived"
       }
     },
-    "gold.parcel_demolitions_versions": {
-      "table_name": "gold.parcel_demolitions_versions",
+    "gold.parcel_demolition": {
+      "table_name": "gold.parcel_demolition",
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,
@@ -17207,7 +17212,8 @@
         "kind": "replaced",
         "key": [
           "pnu"
-        ]
+        ],
+        "twin": "gold.parcel_register_master"
       },
       "columns": [
         {
@@ -17264,8 +17270,8 @@
         "unit": "derived"
       }
     },
-    "gold.parcel_register_masters_versions": {
-      "table_name": "gold.parcel_register_masters_versions",
+    "gold.parcel_register_master": {
+      "table_name": "gold.parcel_register_master",
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,

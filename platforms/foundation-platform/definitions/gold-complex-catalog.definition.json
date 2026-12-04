@@ -9,7 +9,7 @@
       "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "The industrial-complex catalog as a table of appended row versions (root ADR-0426, ADR-0564 §1-§2; scripts/ops/gold-versions-build.sh complex-catalog → publisher build-complex-catalog-versions): gold.complex_catalog_versions, each complex's current row of silver.industrial_complex with its 시도·시군구 carried to the current codes through the pairs in force and the current 시도's name, computed by DuckDB inside the publisher in one whole-table pass (1,442 rows, 2026-11-22: the declared exception to the 시도 loop and to a partition) and appended as the complexes whose row_digest changed, each commit one version_seq. Its readers since the takeover (root ADR-0564 §6, W103) are the canonical load (industrial_complex_canonical_load) and the profile and edge export (industrial_complex_edge_export), each started by this build's `changed`. Each build carries the codes through the pairs in force, so a new pair reaches the complexes at the next build (the lineage cycle's separate Spark merge is gone). Nothing to do when the base commit was built from the same pins and code.",
+      "description": "The industrial-complex catalog as a table of appended row versions (root ADR-0426, ADR-0564 §1-§2; scripts/ops/gold-versions-build.sh complex-catalog → publisher build-complex-catalog-versions): gold.industrial_complex_profile, each complex's current row of silver.industrial_complex with its 시도·시군구 carried to the current codes through the pairs in force and the current 시도's name, computed by DuckDB inside the publisher in one whole-table pass (1,442 rows, 2026-11-22: the declared exception to the 시도 loop and to a partition) and appended as the complexes whose row_digest changed, each commit one version_seq. Its readers since the takeover (root ADR-0564 §6, W103) are the canonical load (industrial_complex_canonical_load) and the profile and edge export (industrial_complex_edge_export), each started by this build's `changed`. Each build carries the codes through the pairs in force, so a new pair reaches the complexes at the next build (the lineage cycle's separate Spark merge is gone). Nothing to do when the base commit was built from the same pins and code.",
       "systemd_service": "foundation-gold-versions@complex-catalog.service",
       "systemd_timer": null,
       "state_paths": [],
@@ -63,7 +63,7 @@
       "id": "gold-complex-catalog",
       "type": "gold_table",
       "title": "산업단지 제공용 프로필",
-      "description": "산업단지 제공용 프로필. 넘겨받기(루트 ADR-0564 §6, W103) 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 정본 적재와 프로필·엣지 내보내기는 gold.complex_catalog_versions 의 현재 행을 읽는다.",
+      "description": "산업단지 제공용 프로필. 넘겨받기(루트 ADR-0564 §6, W103) 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 정본 적재와 프로필·엣지 내보내기는 gold.industrial_complex_profile 의 현재 행을 읽는다.",
       "status": "implemented",
       "runbook_ref": "platforms/foundation-platform/docs/runbooks/lakehouse-compute-engines.md",
       "owner": "foundation-platform",
@@ -91,11 +91,11 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/complex_catalog_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/complex_catalog_versions_build.rs"
       ],
-      "table_name": "gold.complex_catalog_versions",
+      "table_name": "gold.industrial_complex_profile",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "gold.complex_catalog_versions"
+          "value": "gold.industrial_complex_profile"
         }
       ],
       "catalog": "lakekeeper"

@@ -9,7 +9,7 @@
       "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "Retired by the takeover of the 건축인허가 lane (root ADR-0564 §6-4): the Spark producer of gold.parcel_building_permits, whose Spark job is gone; gold_parcel_building_permits_versions_build builds the lane's table gold.parcel_building_permits_versions and by_pnu_parcel_building_permits_bake bakes that. Listed off, never to run again, because a release may not drop a job the running release has enabled (scripts/deploy/foundation-release.sh activation, scripts/guard/a-release-keeps-the-jobs-it-switches-off.sh); the entry goes in a later change, once a release that lists it off is live.",
+      "description": "Retired by the takeover of the 건축인허가 lane (root ADR-0564 §6-4): the Spark producer of gold.parcel_building_permits, whose Spark job is gone; gold_parcel_building_permits_versions_build builds the lane's table gold.parcel_building_permit and by_pnu_parcel_building_permits_bake bakes that. Listed off, never to run again, because a release may not drop a job the running release has enabled (scripts/deploy/foundation-release.sh activation, scripts/guard/a-release-keeps-the-jobs-it-switches-off.sh); the entry goes in a later change, once a release that lists it off is live.",
       "systemd_service": "foundation-gold-lane-rebuild@parcel-building-permits.service",
       "systemd_timer": null,
       "state_paths": [],
@@ -46,7 +46,7 @@
       "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "건축인허가 kind Gold as a table of appended row versions (root ADR-0451, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-building-permits → publisher build-parcel-building-permits-versions): gold.parcel_building_permits_versions from the parcel's current 건축인허가 기본개요 rows with their parking by 관리허가대장PK and one list per other file of the permit family (동별개요, 층별개요, 대지위치, 대수선, 가설건축물, 부설주차장, 공작물관리대장, 주택인허가 기본개요 by their own PNU, and 정기점검이력 through the one 표제부 its 관리건축물대장PK names), computed by DuckDB inside the publisher one 시도 at a time and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. The lane's table since its takeover (the Spark gold_parcel_building_permits_rebuild and gold.parcel_building_permits's writes ended with it; takeover_equal was equal in 시도 41 on run 20261124T082400Z): it reads every input at its head. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows (a permit with its parking, a detail row, an inspection's link) or served parcels changed. It starts no Spark; it holds two slots of the host's heavy-work pool, as the lanes' other publisher builds (root ADR-0567: the pool moves with the orchestration, not the engine). by_pnu_parcel_building_permits_bake bakes its commits.",
+      "description": "건축인허가 kind Gold as a table of appended row versions (root ADR-0451, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-building-permits → publisher build-parcel-building-permits-versions): gold.parcel_building_permit from the parcel's current 건축인허가 기본개요 rows with their parking by 관리허가대장PK and one list per other file of the permit family (동별개요, 층별개요, 대지위치, 대수선, 가설건축물, 부설주차장, 공작물관리대장, 주택인허가 기본개요 by their own PNU, and 정기점검이력 through the one 표제부 its 관리건축물대장PK names), computed by DuckDB inside the publisher one 시도 at a time and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. The lane's table since its takeover (the Spark gold_parcel_building_permits_rebuild and gold.parcel_building_permits's writes ended with it; takeover_equal was equal in 시도 41 on run 20261124T082400Z): it reads every input at its head. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows (a permit with its parking, a detail row, an inspection's link) or served parcels changed. It starts no Spark; it holds two slots of the host's heavy-work pool, as the lanes' other publisher builds (root ADR-0567: the pool moves with the orchestration, not the engine). by_pnu_parcel_building_permits_bake bakes its commits.",
       "systemd_service": "foundation-gold-versions@parcel-building-permits.service",
       "systemd_timer": null,
       "state_paths": [],
@@ -111,7 +111,7 @@
       "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "Reflect each new commit of gold.parcel_building_permits_versions (the own-producer 건축인허가 kind, root ADR-0451) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-building-permits), as section packs (root ADR-0147, ADR-0193 §9), exactly as the ownership bake. Its own job, as every own-producer kind's (root ADR-0303 §2). Nothing to do until the operator's first pack-only publish of the lane (root ADR-0190). Started when gold_parcel_building_permits_versions_build commits; the first bake after the takeover is a full generation with a content check against the served one (root ADR-0564 §6-5), and at 11:15 as the fallback (root ADR-0171). Two slots and MemoryMax=5G, the ownership bake's bound (root ADR-0138).",
+      "description": "Reflect each new commit of gold.parcel_building_permit (the own-producer 건축인허가 kind, root ADR-0451) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-building-permits), as section packs (root ADR-0147, ADR-0193 §9), exactly as the ownership bake. Its own job, as every own-producer kind's (root ADR-0303 §2). Nothing to do until the operator's first pack-only publish of the lane (root ADR-0190). Started when gold_parcel_building_permits_versions_build commits; the first bake after the takeover is a full generation with a content check against the served one (root ADR-0564 §6-5), and at 11:15 as the fallback (root ADR-0171). Two slots and MemoryMax=5G, the ownership bake's bound (root ADR-0138).",
       "capabilities": [
         "by_pnu_kind_section_pack_patches"
       ],
@@ -167,7 +167,7 @@
       "id": "gold-parcel-building-permits",
       "type": "gold_table",
       "title": "필지 건축인허가 by-PNU 표",
-      "description": "PNU마다 그 필지의 건축인허가 기본개요(건축구분·주용도, 대지·건축·연면적, 건축허가·착공예정·착공연기·실제착공·사용승인일, 그 허가의 주차장 대수)와 건축인허가의 다른 파일(동별개요·층별개요·대지위치·대수선·가설건축물·부설주차장·공작물관리대장)과 건축물 정기점검이력의 목록을 담는 데이터 종류 표(루트 ADR-0451). 계약의 종류 한 줄(parcel-building-permits)이 자기 생산자를 이름 짓고, silver.building_permit_basis_outline 의 현재 행과 같은 관리허가대장PK 의 silver.building_permit_parking 에서, 다른 파일은 행의 PNU 로(정기점검은 표제부의 PNU 로) 만든다(루트 ADR-0452, ADR-0464). 서빙 필지판의 PNU만, 바뀐 필지만 다시 계산한다. 넘겨받기(루트 ADR-0564 §6-4) 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 레인은 gold.parcel_building_permits_versions 를 굽는다.",
+      "description": "PNU마다 그 필지의 건축인허가 기본개요(건축구분·주용도, 대지·건축·연면적, 건축허가·착공예정·착공연기·실제착공·사용승인일, 그 허가의 주차장 대수)와 건축인허가의 다른 파일(동별개요·층별개요·대지위치·대수선·가설건축물·부설주차장·공작물관리대장)과 건축물 정기점검이력의 목록을 담는 데이터 종류 표(루트 ADR-0451). 계약의 종류 한 줄(parcel-building-permits)이 자기 생산자를 이름 짓고, silver.building_permit_basis_outline 의 현재 행과 같은 관리허가대장PK 의 silver.building_permit_parking 에서, 다른 파일은 행의 PNU 로(정기점검은 표제부의 PNU 로) 만든다(루트 ADR-0452, ADR-0464). 서빙 필지판의 PNU만, 바뀐 필지만 다시 계산한다. 넘겨받기(루트 ADR-0564 §6-4) 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 레인은 gold.parcel_building_permit 를 굽는다.",
       "status": "implemented",
       "unscheduled": "replaced",
       "owner": "foundation-platform",
@@ -194,11 +194,11 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "table_name": "gold.parcel_building_permits_versions",
+      "table_name": "gold.parcel_building_permit",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "gold.parcel_building_permits_versions"
+          "value": "gold.parcel_building_permit"
         }
       ],
       "catalog": "lakekeeper"
@@ -207,7 +207,7 @@
       "id": "parcel-building-permits-by-pnu-section-packs",
       "type": "serving_surface",
       "title": "필지 건축인허가 by-PNU 묶음 파일",
-      "description": "gold.parcel_building_permits_versions 의 현재 PNU 문서를 법정동 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/building-permits/by-pnu/ 경로로 서빙한다(루트 ADR-0193, ADR-0451). 첫 발행은 자동 승격(루트 ADR-0435)이 한다.",
+      "description": "gold.parcel_building_permit 의 현재 PNU 문서를 법정동 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/building-permits/by-pnu/ 경로로 서빙한다(루트 ADR-0193, ADR-0451). 첫 발행은 자동 승격(루트 ADR-0435)이 한다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -380,7 +380,8 @@
       ],
       "producer": "building_permit_silver_to_gold",
       "versions_table": true,
-      "gold_table": "gold.parcel_building_permits_versions",
+      "versions_twin": "gold.parcel_building_permit",
+      "gold_table": "gold.parcel_building_permit",
       "decision": "docs/adr/0451-a-parcel-shows-its-building-permits-as-its-own-by-pnu-kind.md",
       "spark_held_test": "crates/publisher/foundation-publisher-silver/src/building_permit_stage/tests.rs"
     }

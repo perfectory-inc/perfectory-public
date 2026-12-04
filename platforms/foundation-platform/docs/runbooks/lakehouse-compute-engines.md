@@ -288,9 +288,9 @@ persisted row count 가 candidate row count 와 같은 최신 row 만 반환한�
 산업단지 Silver 의 R2 Data Catalog / Iceberg 쓰기는 작업 `silver_industrial_complexes` 의 발행기 추가 커밋 하나다(Spark 의
 `industrial_complexes_smoke` 쓰기 smoke 는 그 job 과 함께 지웠다). 아래 Gold smoke 의 입력 smoke 테이블은 그 전에 쓰인 것이다.
 
-### Industrial-complex catalog build (`gold.complex_catalog_versions`)
+### Industrial-complex catalog build (`gold.industrial_complex_profile`)
 
-산업단지 목록은 판을 쌓는 표 `gold.complex_catalog_versions` 다(root ADR-0426, ADR-0564 §6). 공통 판 드라이버의
+산업단지 목록은 판을 쌓는 표 `gold.industrial_complex_profile` 다(root ADR-0426, ADR-0564 §6). 공통 판 드라이버의
 통째 표 레인(root ADR-0615, 2026-11-26 개정)이 짓는다: `scripts/ops/gold-versions-build.sh complex-catalog` →
 `publisher build-complex-catalog-versions`. 단지마다 `silver.industrial_complex` 의 현재 행을 읽고, 시도·시군구를
 효력 있는 법정동 코드 쌍으로 현재 코드까지 옮기고, 현재 시도의 이름을 붙여, 내용(`row_digest`)이 바뀐 단지만
@@ -322,7 +322,7 @@ Silver 잡은 쓰기 직전에 **스키마 진화 단계**를 돈다. 발행된 
 
 ### Industrial-complex Gold profile artifact export
 
-`gold.complex_catalog_versions` 의 현재 행(계약의 규칙, root ADR-0267)을 Iceberg 카탈로그에서 읽어 산업단지 하나마다 프로필 객체 하나를
+`gold.industrial_complex_profile` 의 현재 행(계약의 규칙, root ADR-0267)을 Iceberg 카탈로그에서 읽어 산업단지 하나마다 프로필 객체 하나를
 `gold/industrial-complex/profiles/{artifact_id}.json` 에 create-only 로 쓴다(root ADR-0036).
 포인터는 발행하지 않는다 — 요약 JSON 이 다음 단계의 입력이다.
 
@@ -387,7 +387,7 @@ cargo run -p foundation-outbox-publisher -- publish-industrial-complex-gold-poin
 
 ### Industrial-complex canonical load (Gold → Postgres)
 
-`gold.complex_catalog_versions` 의 현재 행(계약의 규칙, root ADR-0267)을 읽어 `catalog.industrial_complex` 에
+`gold.industrial_complex_profile` 의 현재 행(계약의 규칙, root ADR-0267)을 읽어 `catalog.industrial_complex` 에
 `official_complex_code` 자연키로 upsert 한다(root ADR-0040). `GET /catalog/v1/complexes` 가 읽는
 표가 바로 이것이므로, 이 커맨드가 그 엔드포인트의 생산자다.
 

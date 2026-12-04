@@ -9,7 +9,7 @@
       "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "총괄표제부 kind Gold as a table of appended row versions (root ADR-0450, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-register-masters → publisher build-parcel-register-masters-versions): gold.parcel_register_masters_versions, computed by DuckDB inside the publisher (record_kind_stage::REGISTER_MASTERS) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. The lane's table since its takeover (the Spark gold_parcel_register_masters_rebuild and gold.parcel_register_masters's writes ended with it; takeover_equal was equal in 시도 41 on run 20261123T133232Z): it reads every input at its head. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose current sites or served parcels changed (KindVersionsStage::changed_pnus). by_pnu_parcel_register_masters_bake bakes its commits.",
+      "description": "총괄표제부 kind Gold as a table of appended row versions (root ADR-0450, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-register-masters → publisher build-parcel-register-masters-versions): gold.parcel_register_master, computed by DuckDB inside the publisher (record_kind_stage::REGISTER_MASTERS) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. The lane's table since its takeover (the Spark gold_parcel_register_masters_rebuild and gold.parcel_register_masters's writes ended with it; takeover_equal was equal in 시도 41 on run 20261123T133232Z): it reads every input at its head. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose current sites or served parcels changed (KindVersionsStage::changed_pnus). by_pnu_parcel_register_masters_bake bakes its commits.",
       "systemd_service": "foundation-gold-versions@parcel-register-masters.service",
       "systemd_timer": null,
       "state_paths": [],
@@ -63,7 +63,7 @@
       "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "Reflect each new commit of gold.parcel_register_masters_versions (the own-producer 총괄표제부 kind, root ADR-0450) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-register-masters), as section packs (root ADR-0147, ADR-0193 §9), exactly as the ownership bake. Its own job, as every own-producer kind's (root ADR-0303 §2). Nothing to do until the operator's first pack-only publish of the lane (root ADR-0190). Started when gold_parcel_register_masters_versions_build commits; the first bake after the takeover is a full generation with a content check against the served one (root ADR-0564 §6-5), and at 11:05 as the fallback (root ADR-0171). Two slots and MemoryMax=5G, the ownership bake's bound (root ADR-0138).",
+      "description": "Reflect each new commit of gold.parcel_register_master (the own-producer 총괄표제부 kind, root ADR-0450) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-register-masters), as section packs (root ADR-0147, ADR-0193 §9), exactly as the ownership bake. Its own job, as every own-producer kind's (root ADR-0303 §2). Nothing to do until the operator's first pack-only publish of the lane (root ADR-0190). Started when gold_parcel_register_masters_versions_build commits; the first bake after the takeover is a full generation with a content check against the served one (root ADR-0564 §6-5), and at 11:05 as the fallback (root ADR-0171). Two slots and MemoryMax=5G, the ownership bake's bound (root ADR-0138).",
       "capabilities": [
         "by_pnu_kind_section_pack_patches"
       ],
@@ -119,7 +119,7 @@
       "id": "gold-parcel-register-masters",
       "type": "gold_table",
       "title": "필지 총괄표제부 by-PNU 표",
-      "description": "PNU마다 그 필지의 건축물대장 총괄표제부(대지·건축·연면적, 주용도, 주·부속 건축물 수, 총주차수, 허가·착공·사용승인일)를 담는 데이터 종류 표(루트 ADR-0450). 계약의 종류 한 줄(parcel-register-masters)이 자기 생산자를 이름 짓고, silver.building_register_master 의 현재 행에서 만든다. 서빙 필지판의 PNU만, 바뀐 필지만 다시 계산한다. 넘겨받기(루트 ADR-0564 §6-4) 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 레인은 gold.parcel_register_masters_versions 를 굽는다.",
+      "description": "PNU마다 그 필지의 건축물대장 총괄표제부(대지·건축·연면적, 주용도, 주·부속 건축물 수, 총주차수, 허가·착공·사용승인일)를 담는 데이터 종류 표(루트 ADR-0450). 계약의 종류 한 줄(parcel-register-masters)이 자기 생산자를 이름 짓고, silver.building_register_master 의 현재 행에서 만든다. 서빙 필지판의 PNU만, 바뀐 필지만 다시 계산한다. 넘겨받기(루트 ADR-0564 §6-4) 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 레인은 gold.parcel_register_master 를 굽는다.",
       "status": "implemented",
       "unscheduled": "replaced",
       "owner": "foundation-platform",
@@ -146,11 +146,11 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/record_kind_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "table_name": "gold.parcel_register_masters_versions",
+      "table_name": "gold.parcel_register_master",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "gold.parcel_register_masters_versions"
+          "value": "gold.parcel_register_master"
         }
       ],
       "catalog": "lakekeeper"
@@ -159,7 +159,7 @@
       "id": "parcel-register-masters-by-pnu-section-packs",
       "type": "serving_surface",
       "title": "필지 총괄표제부 by-PNU 묶음 파일",
-      "description": "gold.parcel_register_masters_versions 의 현재 PNU 문서를 법정동 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/register-masters/by-pnu/ 경로로 서빙한다(루트 ADR-0193, ADR-0450). 첫 발행은 자동 승격(루트 ADR-0435)이 한다.",
+      "description": "gold.parcel_register_master 의 현재 PNU 문서를 법정동 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/register-masters/by-pnu/ 경로로 서빙한다(루트 ADR-0193, ADR-0450). 첫 발행은 자동 승격(루트 ADR-0435)이 한다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -222,7 +222,8 @@
       ],
       "producer": "building_register_master_silver_to_gold",
       "versions_table": true,
-      "gold_table": "gold.parcel_register_masters_versions",
+      "versions_twin": "gold.parcel_register_master",
+      "gold_table": "gold.parcel_register_master",
       "decision": "docs/adr/0450-a-parcel-shows-its-building-register-master-as-its-own-by-pnu-kind.md",
       "spark_held_test": "crates/publisher/foundation-publisher-silver/src/record_kind_stage/tests.rs"
     }

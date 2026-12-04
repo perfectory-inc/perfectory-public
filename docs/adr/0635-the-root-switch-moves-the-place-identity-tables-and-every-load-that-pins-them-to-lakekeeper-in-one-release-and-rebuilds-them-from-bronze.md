@@ -231,9 +231,12 @@ B1 과 같은 꼴이다. 입력(HUB Bronze·법정동 두 표·`silver.sigungu_c
 
 B5(Gold)의 나눔(코디네이터 승인 12-03): B5a 판을 쌓는 DuckDB 빌드 열일곱을 옮기고, B5b `_versions` 후계가 서빙하는 Spark Gold
 다섯을 은퇴시키고, B5c 나머지를 Spark 에서 DuckDB 로 옮긴다. Gold 는 제 입력이 Lakekeeper 에 있을 때만 옮긴다(한 레인은 한
-카탈로그를 읽는다). 이 덧붙임은 입력이 이미 모두 옮겨진 여섯이다: `gold.complex_catalog_versions`,
-`gold.parcel_building_permits_versions`, `gold.parcel_demolitions_versions`, `gold.parcel_energy_versions`,
-`gold.parcel_register_masters_versions`, `gold.parcel_sub_parcels_versions`. 나머지 열하나는 B4 의 장소 식별·서빙 경계 표나
+카탈로그를 읽는다). 이 덧붙임은 입력이 이미 모두 옮겨진 여섯이고, 규칙 7(root ADR-0626)의 최종 이름으로 옮긴다:
+`gold.complex_catalog_versions` → `gold.industrial_complex_profile`, `gold.parcel_building_permits_versions` →
+`gold.parcel_building_permit`, `gold.parcel_demolitions_versions` → `gold.parcel_demolition`, `gold.parcel_energy_versions` →
+`gold.parcel_energy_use`, `gold.parcel_register_masters_versions` → `gold.parcel_register_master`,
+`gold.parcel_sub_parcels_versions` → `gold.parcel_sub_parcel`. 옛 Gold 의 계약이 짝 이름을 말하고(`twin`, 종류 줄은
+`versions_twin`, root ADR-0626 덧붙임 2026-12-04), ODCS 파일과 모든 독자가 새 이름으로 옮기며 `renames` 의 여섯 항목을 지운다. 나머지 열하나는 B4 의 장소 식별·서빙 경계 표나
 B5c 의 Spark Gold 를 읽으므로 그것들 뒤에 옮긴다.
 
 - AWS 명령 하나 `run-gold-versions`: 호스트의 `gold-versions-build.sh <lane>` 이 하던 일(레인의 `build-*-versions` 를 요약 파일과

@@ -21,6 +21,8 @@ sys.path.insert(0, str(PLATFORM / "scripts/ops"))
 
 import asset_reconcile  # noqa: E402
 import job_specs  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "infra/lakehouse/spark/jobs"))
+import platform_contracts  # noqa: E402  (the contracts' pairing of a Gold with its versions table)
 
 T0 = 1_800_000_000.0  # a synthetic instant; snapshots are minutes after it
 
@@ -78,15 +80,15 @@ class Reconciler(unittest.TestCase):
             # The court auction Gold follows code changes too (root ADR-0382).
             "silver.legal_dong_code_change": table(snap("61", None, 0)),
             # The building-permit and nearby lanes (root ADR-0468), caught up.
-            "gold.parcel_building_permits_versions": table(snap("501", None, 0)),
+            "gold.parcel_building_permit": table(snap("501", None, 0)),
             "gold.parcel_nearby_versions": table(snap("601", None, 0)),
             # The lanes switched on behind the loaders that fill them (root ADR-0468, revised 2026-11-10), caught up.
             "gold.parcel_ownership": table(snap("701", None, 0)),
-            "gold.parcel_sub_parcels_versions": table(snap("702", None, 0)),
-            "gold.parcel_energy_versions": table(snap("703", None, 0)),
-            "gold.parcel_demolitions_versions": table(snap("704", None, 0)),
+            "gold.parcel_sub_parcel": table(snap("702", None, 0)),
+            "gold.parcel_energy_use": table(snap("703", None, 0)),
+            "gold.parcel_demolition": table(snap("704", None, 0)),
             "gold.parcel_factories_versions": table(snap("705", None, 0)),
-            "gold.parcel_register_masters_versions": table(snap("706", None, 0)),
+            "gold.parcel_register_master": table(snap("706", None, 0)),
             "gold.parcel_real_transaction": table(snap("707", None, 0)),
         }
         self.reads = {"parcel-public-auction": {"read_snapshot_id": "101", "outcome": "served"},
@@ -105,7 +107,7 @@ class Reconciler(unittest.TestCase):
         # A lane's table of appended row versions is reconciled as a Gold too (root ADR-0564 §6-4): each
         # is caught up, its head recording the heads of its inputs.
         for asset in self.assets.values():
-            if asset.gold and asset.gold.endswith("_versions"):
+            if asset.gold and platform_contracts.replaced_of(asset.gold) is not None:
                 for name in asset.inputs:
                     self.catalog.setdefault(name, table(snap(f"9{len(self.catalog):02}", None, 0)))
                 head = self.catalog[asset.gold]["head"]
@@ -178,7 +180,7 @@ class Reconciler(unittest.TestCase):
         # named).
         job, gold, silver = next((job, asset.gold, min(name for name in asset.inputs if name.startswith("silver.")))
                                  for job, asset in sorted(self.assets.items())
-                                 if asset.gold and asset.gold.endswith("_versions")
+                                 if asset.gold and platform_contracts.replaced_of(asset.gold) is not None
                                  and any(name.startswith("silver.") for name in asset.inputs))
         lane = gold.removeprefix("gold.").removesuffix("_versions").replace("_", "-")
         owed = lambda: [line for line in self.tick()[0] if line.split()[1] == job]  # noqa: E731

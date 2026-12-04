@@ -18,6 +18,7 @@ import unittest
 from test_by_pnu_pack_operator import CONTRACT, PLATFORM, OperatorHarness
 
 sys.path.insert(0, str(PLATFORM / "infra/lakehouse/spark/jobs"))
+import platform_contracts  # noqa: E402
 import by_pnu_kinds  # noqa: E402
 
 LANE = "unit-price"
@@ -378,7 +379,7 @@ class LaneCutover(OperatorHarness):
         self.assertEqual(list(answers), pending.stdout.split())
         for lane, takes in answers.items():
             gold = by_pnu_kinds.lane_fields(lane)["gold_table"]
-            own = (gold not in rebuild and gold.endswith("_versions")
+            own = (gold not in rebuild and platform_contracts.replaced_of(gold) is not None
                    and f"foundation-gold-versions@{lane}.service" in services)
             self.assertEqual(takes, "no" if own else "yes", lane)
         self.assertEqual(answers.get("parcel-nearby"), "no")

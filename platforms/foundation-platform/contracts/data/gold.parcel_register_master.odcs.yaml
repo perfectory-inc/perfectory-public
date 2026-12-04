@@ -2,7 +2,7 @@
 # pipeline graph (root ADR-0123). Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "gold.parcel_register_masters_versions"
+id: "gold.parcel_register_master"
 name: "필지 총괄표제부 by-PNU 표(판을 쌓는 표)"
 version: "1.0.0"
 status: "active"
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "gold.parcel_register_masters_versions"
-    physicalName: "gold.parcel_register_masters_versions"
+  - name: "gold.parcel_register_master"
+    physicalName: "gold.parcel_register_master"
     logicalType: "object"
     physicalType: "table"
     properties:
