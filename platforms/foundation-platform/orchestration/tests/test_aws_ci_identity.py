@@ -86,7 +86,9 @@ DATA_CALLS = [
     "logs:StartQuery", "logs:GetQueryResults", "logs:StartLiveTail", "logs:GetLogRecord", "lambda:InvokeFunction",
     "ecs:ExecuteCommand", "s3:GetObject", "ssm:GetParameter", "kms:Decrypt", "ec2:GetPasswordData",
 ]
-READ_VERB = re.compile(r"^[a-z0-9-]+:(Describe|Get|List|View)")
+# IAM access level Read: a describe, get, list or view, and Access Analyzer's ValidatePolicy, which takes a document and
+# reads nothing of the account (scripts/deploy/aws-stack.py invalid, W131).
+READ_VERB = re.compile(r"^([a-z0-9-]+:(Describe|Get|List|View)|access-analyzer:ValidatePolicy$)")
 
 
 def contract() -> dict:
@@ -745,6 +747,8 @@ class TheEdgeRoles(unittest.TestCase):
                           statements["AskTheVendorForTheSmokesReadGrant"]["resources"]),
                          (["lambda:InvokeFunction"], ["${local.vend_alias}"]))
         self.assertEqual(statements["TellTheAlarmTopic"]["actions"], ["sns:Publish"])
+        self.assertEqual((statements["ValidateThePlansPolicies"]["actions"], statements["ValidateThePlansPolicies"]["resources"]),
+                         (["access-analyzer:ValidatePolicy"], ["*"]))
         # W130: the identity tunnel's token, one secret by name, written and never read back.
         secret = statements["KeepTheIdentityTunnelSecret"]
         self.assertEqual(secret["resources"],
@@ -752,7 +756,7 @@ class TheEdgeRoles(unittest.TestCase):
         self.assertNotIn("secretsmanager:GetSecretValue", secret["actions"])
         self.assertTrue(all(action.startswith("secretsmanager:") and "*" not in action for action in secret["actions"]))
         self.assertEqual(set(statements), {"EncryptTheEdgeStacksState", "AskTheVendorForTheSmokesReadGrant", "TellTheAlarmTopic",
-                                           "KeepTheIdentityTunnelSecret"})
+                                           "KeepTheIdentityTunnelSecret", "ValidateThePlansPolicies"})
 
     def test_every_aws_cli_call_of_the_front_door_s_provisioners_is_in_its_apply_policy(self) -> None:
         """W119: the photo path's invalidation (infra/cdn/photos.tf) runs the AWS CLI inside the apply; a call the
