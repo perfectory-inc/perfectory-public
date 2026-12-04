@@ -362,6 +362,12 @@ class ATableStateLane(unittest.TestCase):
         self.assertEqual(declared["ledger_sources"]["industrial_complex_notice_collect"],
                          ["industrylandorkr__industrial_complex_notice_detail"])
         for job_id in declared["lanes"]:
+            # A by-PNU bake reads its Gold and owes the served manifest, not a table: what a cut run leaves to resume
+            # (its target, shard plan and shard summaries) is its state object (W129, run-by-pnu-bake).
+            if LANES[job_id]["command"] == "run-by-pnu-bake":
+                self.assertNotIn("state", LANES[job_id], job_id)
+                self.assertNotIn("write", declared["lanes"][job_id], job_id)
+                continue
             self.assertEqual(LANES[job_id].get("state"), collect_lane.TABLE_STATE, job_id)
 
     def test_it_keeps_no_state_object_and_a_command_that_waits_asks_nothing(self):
@@ -586,6 +592,14 @@ class TheLaneAsDeclared(unittest.TestCase):
         onbid = json.loads((collect_lane.LAKEHOUSE_CONTRACTS / "data-go-kr-onbid.contract.json").read_text(encoding="utf-8"))
         self.assertIn("12 of 2,227 rounds (0.54 %)", onbid["beat"]["reason"])
         self.assertIn("owner decision 2026-11-27", onbid["beat"]["reason"])
+
+    def test_an_attended_run_s_full_bake_reason_reaches_its_command_and_nothing_else_does(self):
+        lane = {"env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE"}
+        reason = {collect_lane.FULL_BAKE_REASON_TAG: " the table was rebuilt in Lakekeeper "}
+        self.assertEqual(collect_lane.attended_environment(lane, reason),
+                         {"FOUNDATION_PLATFORM_BY_PNU_BAKE_FORCE_FULL_REASON": "the table was rebuilt in Lakekeeper"})
+        self.assertEqual(collect_lane.attended_environment(lane, {collect_lane.FULL_BAKE_REASON_TAG: "  "}), {})
+        self.assertEqual(collect_lane.attended_environment(lane, {"dagster/priority": "5"}), {})
 
     def test_the_run_tags_are_the_lane_s_role_and_size_and_no_time_number(self):
         for job_id, lane in LANES.items():

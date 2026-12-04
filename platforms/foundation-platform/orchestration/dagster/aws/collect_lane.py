@@ -658,6 +658,17 @@ def save(store, bucket, prefix, run_id, directory, now=None):
     return key
 
 
+# An attended run's reason for a full bake of a by-PNU lane (run-by-pnu-bake, root ADR-0635 B5): what the host's console
+# request file was, a tag of the run a person starts (the Dagster job with the lane's run tags, ADR-0623 §4).
+FULL_BAKE_REASON_TAG = "perfectory-platform/full-bake-reason"
+
+
+def attended_environment(lane, tags):
+    """What an attended run's tags give the lane's command: the reason for a full bake, or nothing."""
+    reason = (tags.get(FULL_BAKE_REASON_TAG) or "").strip()
+    return {f"{lane['env_prefix']}_FORCE_FULL_REASON": reason} if reason else {}
+
+
 def reader_environment(reader, refresh):
     """The read-only keys of a lane with read prefixes (the RTMS lane's 법정동 table, a load's Bronze), with `refresh`,
     the command that renews them before they expire (credential_process(..., "reader")); a lane without read
