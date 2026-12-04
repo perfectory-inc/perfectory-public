@@ -54,6 +54,34 @@ data "aws_iam_policy_document" "workload_boundary" {
     actions   = concat(local.sharing, ["secretsmanager:DeleteResourcePolicy", "secretsmanager:PutResourcePolicy", "s3:PutBucketAcl", "s3:PutBucketPolicy"])
     resources = ["*"]
   }
+  # A backup copy leaves only for a vault of this account (W130 security review: a plan's copy_action names any vault,
+  # so the role AWS Backup copies with is held here, whatever a plan says). backup:CopyTargets: the destination vaults
+  # of CopyFromBackupVault (Service Authorization Reference, AWS Backup condition keys).
+  statement {
+    sid       = "NoBackupCopyOutOfTheAccount"
+    effect    = "Deny"
+    actions   = ["backup:CopyFromBackupVault"]
+    resources = ["*"]
+    condition {
+      test     = "ForAnyValue:StringNotLike"
+      variable = "backup:CopyTargets"
+      values   = ["arn:aws:backup:*:${local.account}:backup-vault:*"]
+    }
+  }
+  # Fail closed: a copy whose request carries no destination is refused too (ForAnyValue is false on a missing key).
+  # Every role AWS Backup can be given carries this boundary: the apply passes only the managed roles, made only with
+  # it (apply.tf MakeRolesOnlyUnderTheBoundary, HandTheManagedRolesToTheirServices).
+  statement {
+    sid       = "NoBackupCopyWithoutADestination"
+    effect    = "Deny"
+    actions   = ["backup:CopyFromBackupVault"]
+    resources = ["*"]
+    condition {
+      test     = "Null"
+      variable = "backup:CopyTargets"
+      values   = ["true"]
+    }
+  }
   statement {
     sid       = "NoCiRole"
     effect    = "Deny"

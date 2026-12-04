@@ -48,6 +48,7 @@ ENVIRONMENTS = json.loads((ROOT / "tools" / "github" / "environments.json").read
 # below: map it here and grant its service to the roles in infra/aws-ci.
 SERVICES = {
     "aws_autoscaling_": "autoscaling",
+    "aws_backup_": "backup",
     "aws_budgets_": "budgets",
     "aws_chatbot_": "chatbot",
     "aws_cloudwatch_event_": "events",
@@ -77,8 +78,8 @@ SERVICES = {
     "aws_vpc": "ec2",
 }
 # The services a role of the stacks may be assumed by (each role's assume_role_policy).
-TRUSTED_SERVICES = {"chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com",
-                    "monitoring.rds.amazonaws.com"}
+TRUSTED_SERVICES = {"backup.amazonaws.com", "chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com",
+                    "lambda.amazonaws.com", "monitoring.rds.amazonaws.com", "restore-testing.backup.amazonaws.com"}
 # Calls that return a workload's data or run inside it: no plan action may match one.
 DATA_CALLS = [
     "secretsmanager:GetSecretValue", "secretsmanager:BatchGetSecretValue", "logs:GetLogEvents", "logs:FilterLogEvents",
@@ -328,7 +329,8 @@ class TheParametersAndTheirKey(unittest.TestCase):
                 granted = [call for call in KEY_CRYPTOGRAPHY for action in statement.get("actions", [])
                            if fnmatch.fnmatchcase(call, action)]
                 if sid == "LetTheServicesUseTheirKeys":
-                    # RDS and Secrets Manager's grants on the account's AWS managed keys, through those services only.
+                    # RDS, Secrets Manager and AWS Backup's grants on the account's AWS managed keys, through those
+                    # services only.
                     self.assertEqual(granted, ["kms:CreateGrant"])
                     [via] = statement["condition"]
                     self.assertEqual((via["test"], via["variable"]), ("StringEquals", "kms:ViaService"))
@@ -527,6 +529,36 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
                     for principal in statement["principals"]:
                         self.assertEqual(principal["type"], "Service", f"{name}: aws_iam_role.{address} trusts {principal}")
                         self.assertLessEqual(set(principal["identifiers"]), TRUSTED_SERVICES, f"{name}: aws_iam_role.{address}")
+
+    def test_a_backup_stays_in_the_account(self) -> None:
+        # W130 security review: backup:* would let a merged change start a copy, lock a vault, delete a recovery point
+        # or open a vault to another account; a plan's copy_action names any vault. The apply role names its backup
+        # actions, the sharing calls are refused, and the boundary of the role AWS Backup copies with keeps every
+        # copy in this account.
+        apply = role_statements("apply")
+        backups = [action for statement in apply.values() if statement.get("effect", "Allow") == "Allow"
+                   for action in statement.get("actions", []) if action.startswith("backup:")]
+        self.assertNotIn("backup:*", backups)
+        for call in ("backup:StartCopyJob", "backup:StartBackupJob", "backup:StartRestoreJob", "backup:DeleteRecoveryPoint",
+                     "backup:PutBackupVaultLockConfiguration", "backup:UpdateRecoveryPointLifecycle"):
+            self.assertEqual([action for action in backups if fnmatch.fnmatchcase(call, action)], [], call)
+        sharing = body("local.sharing", CI_STACK)
+        for call in ("backup:PutBackupVaultAccessPolicy", "backup:PutBackupVaultSharingPolicy", "backup:CreateRestoreAccessBackupVault"):
+            self.assertIn(call, sharing)
+        boundary = statements("data.aws_iam_policy_document.workload_boundary", CI_STACK)
+        copy = boundary["NoBackupCopyOutOfTheAccount"]
+        self.assertEqual((copy["effect"], copy["actions"]), ("Deny", ["backup:CopyFromBackupVault"]))
+        self.assertEqual(copy["condition"], [{"test": "ForAnyValue:StringNotLike", "variable": "backup:CopyTargets",
+                                              "values": ["arn:aws:backup:*:${local.account}:backup-vault:*"]}])
+        unnamed = boundary["NoBackupCopyWithoutADestination"]
+        self.assertEqual((unnamed["effect"], unnamed["actions"]), ("Deny", ["backup:CopyFromBackupVault"]))
+        self.assertEqual(unnamed["condition"], [{"test": "Null", "variable": "backup:CopyTargets", "values": ["true"]}])
+        # Every copy a plan of the platform's stack makes goes to a vault of the same stack.
+        for plan in aws_stack.stack(PLATFORM / "infra" / "aws")["resource"].get("aws_backup_plan", {}).values():
+            for rule in plan["rule"] if isinstance(plan["rule"], list) else [plan["rule"]]:
+                copies = rule.get("copy_action", [])
+                for action in copies if isinstance(copies, list) else [copies]:
+                    self.assertRegex(action["destination_vault_arn"], r"^\$\{aws_backup_vault\.[a-z_]+\.arn\}$")
 
     def test_neither_the_apply_role_nor_a_bounded_role_shares_a_resource_or_the_state_bucket_s_settings(self) -> None:
         apply = role_statements("apply")

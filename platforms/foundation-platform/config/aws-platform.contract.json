@@ -293,6 +293,17 @@
     "size": "small",
     "reason": "Root ADR-0636: the relay of the foundation database's catalog outbox (catalog.outbox_event) on AWS, an asset of the AWS code location downstream of every collector here, started when one's data version changes (a collector's Bronze write adds its orphan_candidate.displaced rows in the same transaction). Its run runs the publisher's publish-outbox-once with no object storage, so the events whose delivery writes objects stay pending and visible until the manifest is an asset (§3); the command reports what it delivered, retried and quarantined and what it left pending and held into the materialization, and the check outbox_drains warns when a row was quarantined or pending grew since the run before (coordinator 2026-12-03). Its role, under the run path, reads the database role's secret and nothing else; size is a collect size class."
   },
+  "backup": {
+    "vault": "perfectory-platform",
+    "copy_region": "ap-northeast-3",
+    "copy_vault": "perfectory-platform-copy",
+    "plan": "perfectory-platform",
+    "timezone": "Asia/Seoul",
+    "monthly": {"schedule": "cron(0 3 1 * ? *)", "delete_after_days": 365},
+    "restore_test": {"plan": "perfectory_platform_monthly", "schedule": "cron(0 4 2 * ? *)", "selection_window_days": 35, "start_window_hours": 24, "validation_window_hours": 0},
+    "failed_states": ["FAILED", "ABORTED", "EXPIRED"],
+    "reason": "Owner 2026-12-04 (W127 plan §10 Q5; W130): daily backups kept 35 days, monthly backups kept a year, a monthly restore drill, and one copy in another place. Daily is the platform database's own automated backup at database.backup_retention_days (35, RDS's most, with point-in-time recovery over the same days); it covers every database on the instance (foundation, dagster, and the identity databases when they move). Monthly is an AWS Backup plan: a snapshot on the 1st at 03:00 KST into this Region's vault, kept delete_after_days, and a copy of it into copy_vault in copy_region (Osaka), kept as long. The drill is AWS Backup restore testing on the 2nd: the latest monthly snapshot within selection_window_days restored as a new instance in the database's own subnet group and security group, and deleted when the restore completes (validation_window_hours 0; a content check is a later step). A backup, copy or restore job that ends in failed_states tells the alarm topic through EventBridge, as a custom notification published with the role that tells it an alarm is OK again (Slack through the Chatbot channel). Restore testing's fixed fee is 1.65 USD a restore in Seoul (AWS price list, 2026-12-04). Revisit the retention with the privacy policy once it exists (owner)."
+  },
   "collect": {
     "credential_ttl_seconds": 3600,
     "state_prefix": "collector-state/",
