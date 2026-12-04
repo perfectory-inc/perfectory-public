@@ -1,13 +1,20 @@
 name: main-health
 # Says when main is red: a pull request and the merge queue run only what a change reaches, and a
 # push to main repeats nothing the queue passed, so a break past the selection shows nowhere on main
-# itself (root ADR-0554). Every 10 minutes this reads the runs GitHub already made, and the run fails,
+# itself (root ADR-0554). After each release build of main (and on its cron) this reads the runs GitHub already made, and the run fails,
 # naming each job in an annotation, while a job fails on main or for two pull requests in a row in
 # the queue. A job of main's or the queue's runs still running past its workflow file's longest
 # timeout-minutes is reported the same way: the host's deploy waits on a running check (W123, 2026-12-02).
 # When the verdict changes, the `alert` job tells Slack #alerts through the platform's alarm topic
 # (scripts/ci/ci_alert.py; AWS Chatbot, the route the AWS apply alarms take). It gates no pull request.
 on:
+  # GitHub runs this repository's schedules about once a day, not on their cron (2026-12-03..04: 15 schedule runs in
+  # 24 h, one per workflow; its docs: "The schedule event can be delayed ... some queued jobs may be dropped"). So this
+  # also runs after each release build of main, that is after each merge (W123o); the cron stays as a backup.
+  workflow_run:
+    workflows: [foundation-release-build]
+    types: [completed]
+    branches: [main]
   schedule:
     - cron: "*/10 * * * *"
   workflow_dispatch:

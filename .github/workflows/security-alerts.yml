@@ -8,6 +8,13 @@ name: security-alerts
 # says that an alert is open, not which: run annotations are public, and the alert itself stays on the security
 # tab. It gates no pull request and decides no deploy (scripts/deploy/release_checks.py: a schedule's run is a report).
 on:
+  # After each release build of main as well as hourly: GitHub runs this repository's schedules about once a day
+  # (main-health.yml, W123o). No Actions event says a Dependabot or code scanning alert opened (docs, events that
+  # trigger workflows), so a new one waits for the next run; GitHub also emails Dependabot alerts to admins.
+  workflow_run:
+    workflows: [foundation-release-build]
+    types: [completed]
+    branches: [main]
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:

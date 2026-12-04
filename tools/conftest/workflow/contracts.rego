@@ -149,9 +149,10 @@ deploy_trigger(document) if {
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
-# Root ADR-0637: cloudflare-apply.yml applies the edge stacks after the same release build, or by hand, and plans
-# them daily to tell drift (the schedule).
-edge_deploy_trigger(document) if {
+# After each release build of main, by hand, and on a schedule: root ADR-0637's cloudflare-apply.yml applies the edge
+# stacks after the same release build and plans them daily to tell drift; W123o's CI-health reports (main-health.yml,
+# security-alerts.yml) run after it because GitHub runs this repository's schedules about once a day.
+after_release_trigger(document) if {
 	trigger_names(document) == {"workflow_run", "schedule", "workflow_dispatch"}
 	triggers(document).workflow_run == {"workflows": ["foundation-release-build"], "types": ["completed"], "branches": ["main"]}
 	object.get(triggers(document), "workflow_dispatch", null) == null
@@ -218,12 +219,12 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 } else := {"id-token"} if {
 	# W123: main's health alert takes the alarm role's token (aws_oidc_jobs).
 	file_name(path) == "main-health.yml"
-	schedule_only(document)
+	after_release_trigger(document)
 } else := {"security-events", "vulnerability-alerts", "id-token"} if {
 	# W123o: the open code scanning and Dependabot alerts are read (only `read`: vulnerability-alerts has no write),
 	# and their alert takes the alarm role's token (aws_oidc_jobs).
 	file_name(path) == "security-alerts.yml"
-	schedule_only(document)
+	after_release_trigger(document)
 } else := {"id-token", "pull-requests"} if {
 	file_name(path) == "aws-plan.yml"
 	"pull_request" in trigger_names(document)
@@ -232,7 +233,7 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 	deploy_trigger(document)
 } else := {"id-token"} if {
 	file_name(path) == "cloudflare-apply.yml"
-	edge_deploy_trigger(document)
+	after_release_trigger(document)
 } else := set()
 
 release_signer(path, document) if {
@@ -265,8 +266,8 @@ scheduled(path, document) if {
 }
 
 scheduled(path, document) if {
-	file_name(path) == "cloudflare-apply.yml"
-	edge_deploy_trigger(document)
+	file_name(path) in {"cloudflare-apply.yml", "main-health.yml", "security-alerts.yml"}
+	after_release_trigger(document)
 }
 
 # --- permissions ----------------------------------------------------------------------------------

@@ -11,8 +11,12 @@ rules:
         "*": hash-pin
   # Root ADR-0627 §5: aws-apply.yml runs after the release build on main (workflow_run), and so does
   # cloudflare-apply.yml (root ADR-0637). The release build runs on no pull request and neither apply takes any of
-  # its artifacts; tools/conftest/workflow holds each trigger to exactly that workflow, completed, on main.
+  # its artifacts; tools/conftest/workflow holds each trigger to exactly that workflow, completed, on main. The CI-health
+  # reports main-health.yml and security-alerts.yml run after it too (W123o: GitHub runs this repository's schedules
+  # about once a day); they read no artifact and no field of the triggering run, only GitHub's API with a read token.
   dangerous-triggers:
     ignore:
       - aws-apply.yml
       - cloudflare-apply.yml
+      - main-health.yml
+      - security-alerts.yml

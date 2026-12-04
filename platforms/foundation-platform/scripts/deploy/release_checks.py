@@ -48,8 +48,9 @@ PASSING = {"success", "skipped", "neutral"}
 REGISTRY = "https://ghcr.io"
 MANIFEST_TYPES = "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
 REPORT_EVENTS = {"schedule", "workflow_dispatch"}
-# By the workflow's `name:`, which a workflow run carries.
-REPORT_WORKFLOWS = {"codeql"}
+# By the workflow's `name:`, which a workflow run carries. main-health and security-alerts also run after each release
+# build (workflow_run, on main's head; W123o): they report on the repository, never on that commit's code.
+REPORT_WORKFLOWS = {"codeql", "main-health", "security-alerts"}
 PAGE = 100
 
 

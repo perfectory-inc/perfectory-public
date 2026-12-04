@@ -298,6 +298,10 @@ advisory := {
 	"jobs": {"issue": {"name": "Issue", "runs-on": "ubuntu-24.04", "permissions": {"contents": "read", "issues": "write"}, "steps": [{"run": "echo"}]}},
 }
 
+# W123o: a CI-health report also runs after each release build of main (GitHub runs this repository's schedules about
+# once a day).
+after_release(document) := json.patch(document, [{"op": "add", "path": "/true/workflow_run", "value": {"workflows": ["foundation-release-build"], "types": ["completed"], "branches": ["main"]}}])
+
 # Root ADR-0554 5, ADR-0570 (2026-11-21): issues are off in this repository; no workflow writes one.
 test_no_workflow_writes_issues if {
 	refused(array.concat(one(valid), named("dependency-advisories.yml", advisory)))
@@ -341,9 +345,11 @@ test_actions_write_only_in_the_two_schedule_only_files if {
 # W123: the CI-health alert jobs take the alarm role's token, by name, in their two schedule-only files only.
 test_the_ci_health_alert_jobs_alone_take_the_alarm_role_s_token if {
 	alert := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "id-token": "write"}}])
-	accepted(array.concat(one(valid), named("main-health.yml", json.patch(alert, [{"op": "move", "from": "/jobs/issue", "path": "/jobs/alert"}]))))
+	accepted(array.concat(one(valid), named("main-health.yml", after_release(json.patch(alert, [{"op": "move", "from": "/jobs/issue", "path": "/jobs/alert"}])))))
+	# W123o: on its cron alone it would run about once a day.
+	refused(array.concat(one(valid), named("main-health.yml", json.patch(alert, [{"op": "move", "from": "/jobs/issue", "path": "/jobs/alert"}]))))
 	accepted(array.concat(one(valid), named("dependency-advisories.yml", json.patch(alert, [{"op": "move", "from": "/jobs/issue", "path": "/jobs/repository-alert"}]))))
-	refused(array.concat(one(valid), named("main-health.yml", alert)))
+	refused(array.concat(one(valid), named("main-health.yml", after_release(alert))))
 	refused(array.concat(one(valid), named("other.yml", json.patch(alert, [{"op": "move", "from": "/jobs/issue", "path": "/jobs/alert"}]))))
 	refused(array.concat(one(valid), named("main-health.yml", object.union(json.patch(alert, [{"op": "move", "from": "/jobs/issue", "path": "/jobs/alert"}]), {"true": {"push": {"branches": ["main"]}}}))))
 }
@@ -352,12 +358,13 @@ test_the_ci_health_alert_jobs_alone_take_the_alarm_role_s_token if {
 # the alarm role's token.
 test_security_alerts_read_the_alerts_and_only_their_alert_job_takes_the_alarm_token if {
 	reader := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "security-events": "read", "vulnerability-alerts": "read"}}])
-	accepted(array.concat(one(valid), named("security-alerts.yml", reader)))
-	refused(array.concat(one(valid), named("other.yml", reader)))
-	refused(array.concat(one(valid), named("security-alerts.yml", object.union(reader, {"true": {"push": {"branches": ["main"]}}}))))
+	accepted(array.concat(one(valid), named("security-alerts.yml", after_release(reader))))
+	refused(array.concat(one(valid), named("security-alerts.yml", reader)))
+	refused(array.concat(one(valid), named("other.yml", after_release(reader))))
+	refused(array.concat(one(valid), named("security-alerts.yml", object.union(after_release(reader), {"true": {"push": {"branches": ["main"]}}}))))
 	alert := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "id-token": "write"}}])
-	accepted(array.concat(one(valid), named("security-alerts.yml", json.patch(alert, [{"op": "move", "from": "/jobs/issue", "path": "/jobs/alert"}]))))
-	refused(array.concat(one(valid), named("security-alerts.yml", alert)))
+	accepted(array.concat(one(valid), named("security-alerts.yml", after_release(json.patch(alert, [{"op": "move", "from": "/jobs/issue", "path": "/jobs/alert"}])))))
+	refused(array.concat(one(valid), named("security-alerts.yml", after_release(alert))))
 }
 
 test_security_events_write_only_in_the_daily_advisory_scan if {
@@ -468,8 +475,8 @@ test_a_ci_health_alert_job_that_needs_another_runs_whatever_its_ancestors if {
 	alert := {"name": "Tell the alarm topic", "runs-on": "ubuntu-24.04", "permissions": token, "needs": ["decide"], "steps": [{"run": "echo"}]}
 	gated := object.union(alert, {"if": "${{ !cancelled() && needs.decide.outputs.changed == 'true' }}"})
 	ungated := object.union(alert, {"if": "${{ needs.decide.outputs.changed == 'true' }}"})
-	accepted(array.concat(one(valid), named("main-health.yml", with_jobs({"decide": decide, "alert": gated}))))
-	refused(array.concat(one(valid), named("main-health.yml", with_jobs({"decide": decide, "alert": ungated}))))
+	accepted(array.concat(one(valid), named("main-health.yml", after_release(with_jobs({"decide": decide, "alert": gated})))))
+	refused(array.concat(one(valid), named("main-health.yml", after_release(with_jobs({"decide": decide, "alert": ungated})))))
 	refused(array.concat(one(valid), named("dependency-advisories.yml", with_jobs({"decide": decide, "repository-alert": alert}))))
 }
 

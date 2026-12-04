@@ -149,6 +149,19 @@ class ReportsDoNotDecide(unittest.TestCase):
                 )
                 self.assertEqual(decision, "deploy")
 
+    def test_a_red_ci_health_report_after_the_release_build_neither_refuses_nor_waits(self):
+        # W123o: main-health and security-alerts run on workflow_run after each release build, on main's head; their
+        # red verdict is about the repository (an open alert, a red job elsewhere), not about this commit.
+        for name in ("main-health", "security-alerts"):
+            with self.subTest(name):
+                decision, _ = release_checks.verdict(
+                    [run("ci", suite=7), run("Main health", conclusion="failure", suite=8)],
+                    [{"check_suite_id": 7, "event": "push", "status": "completed", "conclusion": "success"},
+                     {"check_suite_id": 8, "event": "workflow_run", "status": "completed", "conclusion": "failure",
+                      "name": name}],
+                )
+                self.assertEqual(decision, "deploy")
+
     def test_the_same_check_from_a_push_still_refuses(self):
         decision, _ = release_checks.verdict(
             [run("ci", suite=7), run("guard", conclusion="failure", suite=6)],

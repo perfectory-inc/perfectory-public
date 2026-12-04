@@ -89,3 +89,11 @@ main 에 병합할 때마다 전체를 다시 돌리는 방법은 쓰지 않는�
 - **호스트(Alertmanager → Slack)에서 감시**: 호스트는 GitHub 을 익명으로 읽고 한도가 시간당 60번이다. 자동 배포의
   판정이 그 한도를 쓴다.
 - **큐 실패 하나로 알림**: 큐 실패의 대부분은 그 PR 자신의 것이다.
+
+**2026-12-04 덧붙임(W123o, 코디네이터 결정): main-health 는 main 의 릴리스 빌드가 끝날 때마다도 돈다.** GitHub 가 이 저장소의
+schedule 을 cron 대로 돌리지 않는다: 2026-12-03..04 의 24시간에 schedule run 이 모두 15건, 워크플로마다 1건이었고 10분마다인
+main-health 도 1건이었다(GitHub 문서: "The schedule event can be delayed during periods of high loads ... some queued jobs may be
+dropped"). 그래서 `workflow_run`(foundation-release-build, completed, main), 곧 병합마다 한 번 돌고 cron 은 예비로 남긴다. 그 run 은
+main 의 머리 커밋에 붙지만 저장소에 대한 보고이므로 배포를 정하지 않는다(`release_checks.py` REPORT_WORKFLOWS). 비밀도 비용도
+더하지 않는다. `tools/conftest/workflow` 가 이 트리거(`after_release_trigger`)를 정확히 붙들고, cron 만인 main-health 는 경보 역할의
+토큰을 받지 못한다.
