@@ -196,6 +196,10 @@ W128 L2 는 Lakekeeper 의 Cognito principal 28개를 Secrets Manager 에서 SSM
   관리한다(`aws:ResourceTag`: 정책·회전·삭제 예약·별칭·설명). 별칭은 관리 이름 아래만. 어떤 키의 암호 작업도 IAM 이 주지 않는다(키마다 제 정책이 준다).
   이 스택의 키(edge state)도 기본 태그로 같은 태그를 달므로 `local.ci_identity` 에 넣어 `NeverTheCiIdentity` 가 막는다.
 - `ssm:*` 은 주지 않는다: SendCommand·StartSession 은 셸이다.
+- 키 정책은 적용 역할이 쓰는 자원 정책이라, 다른 계정을 들이는 길(§4 의 공유 금지)을 PR 의 시험이 막는다: CI 가 적용하는 스택의 모든 키 정책은 계정 root 가
+  관리만 하고(암호 작업 없음, IAM 위임 없음), 나머지 문장은 이 계정의 역할을 `aws:PrincipalArn`(ArnEquals)으로만, 서비스를 거칠 때만(`kms:ViaService`)
+  들인다. KMS 의 잠금 검사를 끄는 호출(`kms:BypassPolicyLockoutSafetyCheck`)은 IAM 이 거부한다. 남는 위험: 태그 없는 다른 키에 프로젝트 태그를 달아
+  관리할 수 있다. 2026-12-04 이 계정의 고객 관리 키는 edge state 키 하나뿐이고 그것은 거부 목록에 있다.
 - 시험(ADR-0001): `test_aws_ci_identity.py` 의 `test_no_plan_action_returns_a_workload_s_data` 는 예외 둘을 문장(sid)까지 고정하고,
   `TheParametersAndTheirKey` 는 SSM 호출이 매개변수의 읽기·쓰기뿐임을, IAM 이 키의 암호 작업을 주지 않음을, 키는 태그를 달고서만 만들고 관리함을,
   이 스택의 키가 모두 `ci_identity` 에 있음을 지킨다.

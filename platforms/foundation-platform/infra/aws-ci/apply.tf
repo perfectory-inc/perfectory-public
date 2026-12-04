@@ -321,6 +321,20 @@ data "aws_iam_policy_document" "apply" {
       values   = ["true"]
     }
   }
+  # A key's policy is written by the stack that makes it (CreateKey's policy, PutKeyPolicy) and held to this account
+  # by the pull request's test (test_aws_ci_identity.py test_every_key_policy_of_a_ci_stack_lets_only_this_account_in);
+  # KMS's lockout check stays on, so no apply can leave a key that the account cannot manage.
+  statement {
+    sid       = "NoKeyPolicyLockoutBypass"
+    effect    = "Deny"
+    actions   = ["kms:CreateKey", "kms:PutKeyPolicy"]
+    resources = ["*"]
+    condition {
+      test     = "Bool"
+      variable = "kms:BypassPolicyLockoutSafetyCheck"
+      values   = ["true"]
+    }
+  }
   statement {
     sid       = "NoWorkloadData"
     effect    = "Deny"

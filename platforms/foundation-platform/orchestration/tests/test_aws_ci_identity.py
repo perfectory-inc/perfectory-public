@@ -271,6 +271,43 @@ class TheParametersAndTheirKey(unittest.TestCase):
             if statement.get("effect", "Allow") == "Allow" and "kms:CreateKey" in statement.get("actions", []):
                 self.assertEqual(sid, "MakeKeysOnlyWithTheProjectsTag")
 
+    def test_every_key_policy_of_a_ci_stack_lets_only_this_account_in(self) -> None:
+        # The apply role writes the key policies the stacks make (a resource policy, like the sharing calls it is
+        # refused), so the pull request holds each one to this account: the account's root manages the key and
+        # does no cryptography (no lockout, no delegation of use to IAM), and every other statement admits named
+        # roles of this account by aws:PrincipalArn (no principal outside it, and none whose existence the key
+        # policy would check before the stack that makes it applies) and only through a service (kms:ViaService).
+        apply = statements("data.aws_iam_policy_document.apply", CI_STACK)
+        lockout = apply["NoKeyPolicyLockoutBypass"]
+        self.assertEqual((lockout["effect"], lockout["condition"]), ("Deny", [{"test": "Bool", "variable": "kms:BypassPolicyLockoutSafetyCheck", "values": ["true"]}]))
+        account = re.compile(r"^arn:aws:iam::\$\{local\.(account|contract\.account\.id)\}:")
+        for name, stack in ci_stacks().items():
+            stack_dir = directory(stack)
+            for address, key in aws_stack.stack(stack_dir)["resource"].get("aws_kms_key", {}).items():
+                where = f"{name}: aws_kms_key.{address}"
+                self.assertNotIn("bypass_policy_lockout_safety_check", key, where)
+                [document] = re.fullmatch(r"\$\{(data\.aws_iam_policy_document\.[a-z0-9_]+)\.json\}", key["policy"]).groups()
+                policy = body(document, stack_dir)
+                found = list(policy.get("statement", [])) + [content for block in policy.get("dynamic", {}).get("statement", [])
+                                                             for content in block["content"]]
+                for statement in found:
+                    self.assertEqual(statement.get("effect", "Allow"), "Allow", where)
+                    [principal] = statement["principals"]
+                    self.assertEqual(principal["type"], "AWS", where)
+                    if principal["identifiers"] != ["*"]:
+                        [root] = principal["identifiers"]
+                        self.assertRegex(root, account, where)
+                        self.assertTrue(root.endswith(":root"), where)
+                        self.assertEqual([call for call in KEY_CRYPTOGRAPHY for action in statement["actions"]
+                                          if fnmatch.fnmatchcase(call, action)], [], f"{where}: the root statement")
+                        continue
+                    conditions = {condition["variable"]: condition for condition in statement["condition"]}
+                    who = conditions["aws:PrincipalArn"]
+                    self.assertEqual(who["test"], "ArnEquals", where)
+                    for value in who["values"]:
+                        self.assertRegex(value, account, where)
+                    self.assertEqual(conditions["kms:ViaService"]["test"], "StringEquals", where)
+
     def test_this_stack_s_own_keys_are_never_the_apply_role_s(self) -> None:
         # Every key this stack makes carries the project's tag (its default tags) like the keys the apply role keeps,
         # so each is in local.ci_identity, which NeverTheCiIdentity denies the apply role.
