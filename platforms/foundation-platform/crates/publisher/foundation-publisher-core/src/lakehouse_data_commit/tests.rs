@@ -147,3 +147,28 @@ fn a_binary_column_is_bytes_with_no_annotation_and_records_no_bounds() -> anyhow
     assert_eq!(*geometry.field_type, Type::Primitive(PrimitiveType::Binary));
     Ok(())
 }
+
+/// Every contracted table's layout builds: its partition transforms and sort columns name its columns
+/// (incident: the first Lakekeeper reconcile of B2's tables, 2026-12-04, read `bucket(32, mgm_bldrgst_pk)`
+/// as a column and failed the prod apply).
+#[test]
+fn every_contracted_table_has_a_layout_and_a_bucket_is_iceberg_s_bucket() -> anyhow::Result<()> {
+    for contract in lakehouse_domain::industrial_complex_lakehouse_contracts() {
+        contract_layout(contract).with_context(|| contract.table_name)?;
+    }
+    let area = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
+        "silver.building_register_unit_area",
+    )
+    .context("the unit area table has a contract")?;
+    let (_, partition, _) = contract_layout(area)?;
+    let fields = partition
+        .fields()
+        .iter()
+        .map(|field| (field.name.clone(), field.transform))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        fields,
+        [("mgm_bldrgst_pk_bucket".to_owned(), Transform::Bucket(32))]
+    );
+    Ok(())
+}
