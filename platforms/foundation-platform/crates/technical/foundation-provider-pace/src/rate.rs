@@ -166,9 +166,10 @@ pub struct AnswerRecord {
     pub quota: Option<QuotaFields>,
 }
 
-/// What one operation of a rate came to (root ADR-0629, addendum 2026-12-04 d): its HTTP 429s,
-/// their times and the rate-limit fields that led to the first, so a run's evidence measures the
-/// provider's block and window.
+/// What one operation of a rate came to (root ADR-0629, addendum 2026-12-04 d).
+///
+/// Its HTTP 429s, their times and the rate-limit fields that led to the first, so a run's evidence
+/// measures the provider's block and window.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct OperationEvidence {
     /// Answers of any status.
@@ -619,8 +620,9 @@ impl ProviderRate {
     }
 }
 
-/// One provider key's rates, one [`ProviderRate`] per API (root ADR-0629, addendum 2026-12-05 g):
-/// the provider limits each API on its own (data.go.kr, measured: about 35 a second for each RTMS
+/// One provider key's rates, one [`ProviderRate`] per API (root ADR-0629, addendum 2026-12-05 g).
+///
+/// The provider limits each API on its own (data.go.kr, measured: about 35 a second for each RTMS
 /// API, 10 for each Onbid API), so the slowest API never holds the others. Each starts from the
 /// limit an earlier run learned of its API.
 #[derive(Debug, Default)]
