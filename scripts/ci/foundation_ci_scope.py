@@ -230,6 +230,10 @@ AWS_IMAGES_RULE = {
         "platforms/foundation-platform/config/aws-platform.contract.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/duckdb-extensions.contract.json",
         "platforms/foundation-platform/services/foundation-api/Dockerfile",
+        # The service images (aws-images-build.py SERVICE_IMAGES, W130).
+        "consoles/dawneer/Dockerfile",
+        "platforms/identity-platform/services/identity-api/Dockerfile",
+        "platforms/identity-platform/docker-compose.yml",
     ],
     "prefixes": [
         "platforms/foundation-platform/orchestration/dagster/",

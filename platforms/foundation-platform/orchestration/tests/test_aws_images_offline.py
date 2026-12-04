@@ -12,6 +12,7 @@ import importlib.util
 import io
 import json
 import os
+import posixpath
 import re
 import sys
 import types
@@ -134,6 +135,20 @@ class EveryImageCheckRunsOffline(unittest.TestCase):
             self.module.migrator_starts(Path("runtime.oci.tar"), CONFIG)
         self.assert_offline(tuple(started.call_args.args[0]))
 
+    def test_each_service_image_starts_offline_and_refuses_by_the_setting_it_lacks(self) -> None:
+        # W130: the console and identity images for the services that leave the data host.
+        for name, (entrypoint, expected) in self.module.SERVICE_IMAGES.items():
+            with self.subTest(image=name):
+                refused = mock.Mock(returncode=1, stdout="", stderr=f"Error: {expected}")
+                with mock.patch.object(self.module, "run", side_effect=self.run),                         mock.patch.object(self.module.subprocess, "run", return_value=refused) as started:
+                    self.module.service_starts(name, Path(f"{name}.oci.tar"), CONFIG)
+                call = tuple(started.call_args.args[0])
+                self.assert_offline(call)
+                self.assertIn(entrypoint, call)
+                started_fine = mock.Mock(returncode=0, stdout="", stderr="")
+                with mock.patch.object(self.module, "run", side_effect=self.run),                         mock.patch.object(self.module.subprocess, "run", return_value=started_fine),                         self.assertRaises(SystemExit):
+                    self.module.service_starts(name, Path(f"{name}.oci.tar"), CONFIG)
+
     def test_no_docker_run_names_the_network_but_through_offline(self) -> None:
         text = SCRIPT.read_text(encoding="utf-8")
         self.assertEqual(len(re.findall(r'"--network", "none"', text)), 1, "only OFFLINE names --network none")
@@ -145,6 +160,19 @@ TREE = "platforms/foundation-platform"
 
 
 class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
+    def test_the_service_images_inputs_are_outside_the_platform_tree_and_normalized(self) -> None:
+        # W130: the console's context is consoles/dawneer, the identity runtime's platforms/identity-platform.
+        _, dockerfile, context, args = self.module.identity_build()
+        # Relative to the platform tree, as every build of the release is; checked as monorepo-root paths.
+        self.assertEqual((posixpath.normpath(f"{TREE}/{dockerfile}"), posixpath.normpath(f"{TREE}/{context}"), args),
+                         ("platforms/identity-platform/services/identity-api/Dockerfile", "platforms/identity-platform", {}))
+        identity = self.module.dockerfile_inputs(dockerfile, context)
+        self.assertIn("platforms/identity-platform/services/identity-api/Dockerfile", identity)
+        self.assertTrue(all(".." not in path.split("/") for path in identity), identity)
+        console = self.module.dockerfile_inputs("../../consoles/dawneer/Dockerfile", "../../consoles/dawneer")
+        self.assertIn("consoles/dawneer/Dockerfile", console)
+        self.assertTrue(all(".." not in path.split("/") for path in console), console)
+
     """--base: an image whose inputs nothing touched since the newest release on the base's line is that release's;
     on a pull request the publisher and the runtime were 762 of the first check run's 893 seconds."""
 

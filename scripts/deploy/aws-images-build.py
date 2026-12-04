@@ -106,6 +106,17 @@ DAGSTER_INPUTS = (DAGSTER_DOCKERFILE, "orchestration/dagster/requirements-aws.tx
                   "orchestration/dagster/aws/dagster.yaml", "orchestration/dagster/aws/workspace.yaml")
 # The release's compose image that carries the migrator (foundation-release-build.py compose_builds).
 RUNTIME_IMAGE = "foundation-platform-runtime"
+# The staff console (the release's compose image) and the identity runtime (identity-api, its migrator and provisioner;
+# platforms/identity-platform/docker-compose.yml, not a release image), for the two services that leave the data host
+# (W130, coordinator D3): <commit>-aws-console and <commit>-aws-identity. Each starts with no network and refuses, by
+# the name of the setting it lacks, before anything is pushed.
+CONSOLE_IMAGE = "dawneer-console"
+IDENTITY_COMPOSE = "../identity-platform/docker-compose.yml"
+IDENTITY_SERVICE = "identity-api"
+SERVICE_IMAGES = {
+    "console": ("/usr/local/bin/dawneer-server", "DAWNEER_ZITADEL_ISSUER_URL is required"),
+    "identity": ("/usr/local/bin/identity-database-migrator", "IDENTITY_MIGRATOR_DATABASE_URL is required"),
+}
 # The contract's platform key for TARGET, as the publisher names its own (`<os>-<arch>` of the Rust target).
 TARGET_KEY = "linux-aarch64"
 # Every image check runs with no network and a host name that resolves: with --network none a container's own name
@@ -157,7 +168,7 @@ def dockerfile_inputs(dockerfile: str, context: str) -> list[str]:
     context's .dockerignore and BUILD_DEFINITIONS."""
     tree = PLATFORM_TREE.relative_to(ROOT).as_posix()
     base = posixpath.normpath(f"{tree}/{context}")
-    inputs = [f"{tree}/{dockerfile}", f"{base}/.dockerignore", *BUILD_DEFINITIONS]
+    inputs = [posixpath.normpath(f"{tree}/{dockerfile}"), f"{base}/.dockerignore", *BUILD_DEFINITIONS]
     text = (PLATFORM_TREE / dockerfile).read_text(encoding="utf-8").replace("\\\n", " ")
     for line in text.splitlines():
         words = line.split()
@@ -185,11 +196,30 @@ def changed_since(base: str | None) -> set[str] | None:
     return change_scope.git_changed_paths(ROOT, base, "HEAD")
 
 
-def image_inputs(publisher: tuple, runtime: tuple) -> dict[str, list[str]]:
+def identity_build() -> tuple[str, str, str, dict]:
+    """(name, dockerfile, context, build arguments) of the identity runtime, relative to the platform tree, as
+    foundation-release-build.py compose_builds reads a compose file."""
+    import yaml
+
+    compose = PLATFORM_TREE / IDENTITY_COMPOSE
+    service = yaml.safe_load(compose.read_text(encoding="utf-8"))["services"][IDENTITY_SERVICE]
+    build = service["build"] if isinstance(service["build"], dict) else {"context": service["build"]}
+    context = posixpath.normpath(posixpath.join(posixpath.dirname(IDENTITY_COMPOSE), build.get("context", ".")))
+    dockerfile = posixpath.join(context, build.get("dockerfile", "Dockerfile"))
+    return service["image"].split(":")[0], dockerfile, context, {}
+
+
+def service_builds(builds: list) -> dict[str, tuple]:
+    """The record name of each service image -> its (name, dockerfile, context, build arguments)."""
+    return {"console": next(entry for entry in builds if entry[0] == CONSOLE_IMAGE), "identity": identity_build()}
+
+
+def image_inputs(publisher: tuple, runtime: tuple, services: dict | None = None) -> dict[str, list[str]]:
     """Each image of the record a run may take from an earlier release -> the repository paths and globs it is built
     from. The code location also carries the extension files the contract pins (fetch_extensions)."""
     return {"publisher": dockerfile_inputs(publisher[1], publisher[2]),
             "runtime": dockerfile_inputs(runtime[1], runtime[2]),
+            **{name: dockerfile_inputs(entry[1], entry[2]) for name, entry in (services or {}).items()},
             "code-location": [*dockerfile_inputs(CODE_LOCATION_DOCKERFILE, "."),
                               EXTENSIONS_CONTRACT.relative_to(ROOT).as_posix()],
             "maintenance": dockerfile_inputs(MAINTENANCE_DOCKERFILE, ".")}
@@ -520,6 +550,22 @@ def dagster_loads(archive: Path, config: str) -> None:
     instance_loads(config)
 
 
+def service_starts(name: str, archive: Path, config: str) -> None:
+    """A service image (SERVICE_IMAGES) runs on this platform: its entry point, with no setting and no network,
+    refuses by the name of the setting it lacks."""
+    entrypoint, expected = SERVICE_IMAGES[name]
+    loaded = run("docker", "load", "--input", str(archive), capture=True)
+    match = re.search(r"Loaded image ID: (sha256:[0-9a-f]{64})", loaded)
+    if (match.group(1) if match else None) != config:
+        raise SystemExit(f"FAIL aws-images: the loaded {name} image is not {config}: {loaded.strip()}")
+    result = subprocess.run(["docker", "run", "--rm", *OFFLINE, "--entrypoint", entrypoint, config], cwd=PLATFORM_TREE,
+                            text=True, capture_output=True, check=False)
+    if result.returncode == 0 or expected not in result.stderr + result.stdout:
+        raise SystemExit(f"FAIL aws-images: the {name} image's {entrypoint} did not start as expected "
+                         f"(exit {result.returncode}): {(result.stderr + result.stdout).strip()[-400:]}")
+    print(f"aws-images: {name} {entrypoint} starts on linux/arm64", flush=True)
+
+
 def migrator_starts(archive: Path, config: str) -> None:
     """The runtime image's migrator runs on this platform: with no database URL it refuses, by name."""
     loaded = run("docker", "load", "--input", str(archive), capture=True)
@@ -575,13 +621,14 @@ def main() -> int:
     builds = build.image_builds(release)
     publisher = next(entry for entry in builds if entry[0] == "publisher")
     runtime = next(entry for entry in builds if entry[0] == RUNTIME_IMAGE)
+    services = service_builds(builds)
     with tempfile.TemporaryDirectory(prefix="aws-images-") as temporary:
         work = Path(temporary)
         extensions = work / "engine-extensions"
         extensions.mkdir()
         fetch_extensions(extensions)
         images, measured = {}, {}
-        reused = reusable(arguments.base, image_inputs(publisher, runtime), work, verified=not check_only)
+        reused = reusable(arguments.base, image_inputs(publisher, runtime, services), work, verified=not check_only)
         if "publisher" in reused:
             publisher_context = f"docker-image://{repository}@{reused['publisher'][TARGET]}"
         else:
@@ -607,6 +654,11 @@ def main() -> int:
             images["runtime-arm64"], measured["runtime-arm64"] = build.build_image(
                 release, "runtime-arm64", dockerfile, context, args, work, blobs, repository, cache_read_only,
                 platform=TARGET, cache_subjects=out / "buildcache.sha256")
+        for name, (_, dockerfile, context, args) in services.items():
+            if name not in reused:
+                images[f"{name}-arm64"], measured[f"{name}-arm64"] = build.build_image(
+                    release, f"{name}-arm64", dockerfile, context, args, work, blobs, repository, cache_read_only,
+                    platform=TARGET, cache_subjects=out / "buildcache.sha256")
         dagster_reference = dagster_tag(repository)
         dagster_found = registry_digest(dagster_reference)
         dagster_built = dagster_found is None
@@ -632,6 +684,9 @@ def main() -> int:
             maintenance_loads(work / "maintenance-arm64.oci.tar", images["maintenance-arm64"]["config"])
         if "runtime-arm64" in images:
             migrator_starts(work / "runtime-arm64.oci.tar", images["runtime-arm64"]["config"])
+        for name in SERVICE_IMAGES:
+            if f"{name}-arm64" in images:
+                service_starts(name, work / f"{name}-arm64.oci.tar", images[f"{name}-arm64"]["config"])
         if dagster_built:
             dagster_loads(work / "dagster-arm64.oci.tar", images["dagster-arm64"]["config"])
     if check_only:
@@ -648,7 +703,7 @@ def main() -> int:
     for name, image in images.items():
         push(out, name, image["oci_manifest"], f"{repository}:{commit}-aws-{name}")
     entries = {name: entry for name, entry in reused.items() if name != "publisher"}
-    for name in ("code-location", "maintenance", "runtime"):
+    for name in ("code-location", "maintenance", "runtime", *SERVICE_IMAGES):
         if name not in reused:
             tag = f"{repository}:{commit}-aws-{name}"
             run("docker", "buildx", "imagetools", "create", "--tag", tag,
