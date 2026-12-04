@@ -312,23 +312,25 @@ def lane_role_arn(platform, lane):
     return f"arn:aws:iam::{platform['account']['id']}:role{platform['ecs']['run_role_path']}{lane_role_name(platform, lane)}"
 
 
-def on_run_capacity(platform, kwargs):
-    """RunTask's `kwargs` on the runs' capacity (contract ecs.run_capacity_provider_strategy, W128) in place of the
-    launch type they name: RunTask takes one or the other, never both."""
+def on_run_capacity(platform, kwargs, provider=None):
+    """RunTask's `kwargs` on the capacity of the run that starts the task: its capacity provider when the run knows it
+    (a file run of a task lane is on demand, contract ecs.long_run_capacity_reason), else the runs' strategy (contract
+    ecs.run_capacity_provider_strategy, W128), in place of the launch type they name: RunTask takes one or the other."""
     placed = {name: value for name, value in kwargs.items() if name not in ("launchType", "capacityProviderStrategy")}
-    return {**placed, "capacityProviderStrategy": platform["ecs"]["run_capacity_provider_strategy"]}
+    strategy = [{"capacityProvider": provider, "weight": 1}] if provider else platform["ecs"]["run_capacity_provider_strategy"]
+    return {**placed, "capacityProviderStrategy": strategy}
 
 
 def child_task_kwargs(platform, ecs, ec2):
     """Where a task that a run starts (task_lane.py, maintenance.py) runs: the run's own cluster and network, as
     dagster-aws's run launcher finds them (0.29.27 ecs/tasks.py get_task_kwargs_from_current_task, which copies the
-    run task's launch type), on the runs' capacity (on_run_capacity)."""
+    run task's launch type), on the run's own capacity provider (on_run_capacity)."""
     from dagster_aws.ecs.tasks import (get_current_ecs_task, get_current_ecs_task_metadata,
                                        get_task_kwargs_from_current_task)
 
     current = get_current_ecs_task_metadata()
     task = get_current_ecs_task(ecs, current.task_arn, current.cluster)
-    return on_run_capacity(platform, get_task_kwargs_from_current_task(ec2, current.cluster, task))
+    return on_run_capacity(platform, get_task_kwargs_from_current_task(ec2, current.cluster, task), task.get("capacityProviderName"))
 
 
 def kind(job_id, lane, job_list=None):
@@ -340,6 +342,8 @@ def kind(job_id, lane, job_list=None):
 # Dagster OSS run retries (dagster.yaml run_retries): how many times a failed run starts again, and whether a step
 # failure counts (the instance default is no; a load says yes).
 MAX_RETRIES_TAG = "dagster/max_retries"
+# dagster-aws's per-run RunTask kwargs, laid over the launcher's own (0.29.27 ecs/launcher.py run_task_kwargs.update).
+RUN_TASK_KWARGS_TAG = "ecs/run_task_kwargs"
 RETRY_ON_STEP_FAILURE_TAG = "dagster/retry_on_asset_or_op_failure"
 # Dagster's run priority (QueuedRunCoordinator: the higher dequeues first; default 0): a lane's `priority`.
 PRIORITY_TAG = "dagster/priority"
@@ -407,9 +411,14 @@ def files_run_tags(platform, job_id, lane, job_list=None):
     `files.run_retries`): a retry skips the files Bronze holds (root ADR-0623, 2026-12-03 W101e note). Its priority is
     one below the lane's own runs: a plan of its pool that waits goes before the next file, so a backlog of files
     (the V-World sweep's RAON archives, one run per file) delays a daily plan by one file at most (W123n)."""
-    return {**run_tags(platform, job_id, lane, job_list),
+    tags = {**run_tags(platform, job_id, lane, job_list),
             MAX_RETRIES_TAG: str(lane["files"]["run_retries"]), RETRY_ON_STEP_FAILURE_TAG: "true",
             PRIORITY_TAG: str(int(lane.get("priority", 0)) - 1)}
+    if lane["files"].get("task"):
+        # A file run that waits on its own long task runs on demand, and its task with it (contract
+        # ecs.long_run_capacity_reason): a Spot reclaim would spend its one retry.
+        tags[RUN_TASK_KWARGS_TAG] = json.dumps({"capacityProviderStrategy": platform["ecs"]["long_run_capacity_provider_strategy"]})
+    return tags
 
 
 def state_prefix(platform, job_id):
