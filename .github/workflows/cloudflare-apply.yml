@@ -48,6 +48,58 @@ jobs:
           commit="$(python3 scripts/deploy/aws-stack.py target --ref HEAD --workflow .github/workflows/cloudflare-apply.yml)"
           if [ -n "$commit" ]; then echo "commit=$commit" >>"$GITHUB_OUTPUT"; fi
 
+  identity-edge:
+    needs: [target]
+    if: ${{ needs.target.outputs.commit != '' }}
+    name: Apply identity-edge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: cloudflare-prod
+    concurrency:
+      group: cloudflare-apply-identity-edge
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.target.outputs.commit }}
+      - name: Generate the declared artifacts (root ADR-0418)
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Install OpenTofu
+        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Assume the Cloudflare role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-cloudflare
+          aws-region: ap-northeast-2
+          role-session-name: cloudflare-apply-identity-edge-${{ github.run_id }}
+          role-duration-seconds: 3600
+      - name: Plan and apply (the daily run plans, and fails on drift)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.target.outputs.commit }}
+          EVENT: ${{ github.event_name }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PERFECTORY_CI_EDGE_APPLY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PERFECTORY_CI_TOFU_STATE_TOKEN_ID: ${{ secrets.PERFECTORY_CI_TOFU_STATE_TOKEN_ID }}
+          PERFECTORY_CI_TOFU_STATE_TOKEN: ${{ secrets.PERFECTORY_CI_TOFU_STATE_TOKEN }}
+        run: |
+          if [ "$EVENT" = schedule ]; then
+            TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py plan identity-edge --commit "$COMMIT" --no-lock --require-no-changes --summary "$GITHUB_STEP_SUMMARY"
+          else
+            TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply identity-edge --commit "$COMMIT" --summary "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Tell the alarm channel the apply failed
+        if: ${{ failure() }}
+        env:
+          COMMIT: ${{ needs.target.outputs.commit }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/deploy/aws-stack.py notify identity-edge --commit "$COMMIT" --run "$RUN_URL"
+
   shape-ledger:
     needs: [target]
     if: ${{ needs.target.outputs.commit != '' }}

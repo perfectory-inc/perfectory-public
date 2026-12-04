@@ -69,6 +69,11 @@
       "vend_alias": "by-pnu-smoke",
       "state_bucket": "foundation-platform-edge-settings-state-prod",
       "stacks": {
+        "identity-edge": {
+          "dir": "infra/identity-edge",
+          "state_key": "identity-edge/terraform.tfstate",
+          "variables": ["account_id", "state_kms_key_id", "state_kms_region"]
+        },
         "shape-ledger": {
           "dir": "infra/shape-ledger",
           "state_key": "shape-ledger/terraform.tfstate",
