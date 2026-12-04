@@ -345,35 +345,29 @@ MAX_RETRIES_TAG = "dagster/max_retries"
 # dagster-aws's per-run RunTask kwargs, laid over the launcher's own (0.29.27 ecs/launcher.py run_task_kwargs.update).
 RUN_TASK_KWARGS_TAG = "ecs/run_task_kwargs"
 RETRY_ON_STEP_FAILURE_TAG = "dagster/retry_on_asset_or_op_failure"
-# Dagster's run priority (QueuedRunCoordinator: the higher dequeues first; default 0): a lane's `priority`.
+# Dagster's run priority (QueuedRunCoordinator: the higher dequeues first; default 0).
 PRIORITY_TAG = "dagster/priority"
+# What makes a source key a login: its slot holds an account's name and password (collect.source_secret_fields).
+LOGIN_FIELDS = {"username", "password"}
 
 
-def pool(job_id, lane):
+def is_login(platform, key):
+    """Whether source key `key` is a login (LOGIN_FIELDS among its slot's fields): a session the provider gives one
+    holder at a time."""
+    return LOGIN_FIELDS <= set(platform["collect"].get("source_secret_fields", {}).get(key, {}))
+
+
+def pool(job_id, lane, platform=None):
     """The lane's Dagster pool. Each pool has one slot (dagster.yaml `concurrency.pools.default_limit`), so one run of
-    a lane at a time, however it was started (root ADR-0630 §3). A lane that asks with a provider key (its `secrets`)
-    is in that key's pool instead, so one run of every lane of the key at a time and the run's own adaptive rate (root
-    ADR-0629) sees all of the key's requests (root ADR-0630, 2026-12-04 note: Onbid and RTMS asked with the data.go.kr
-    key from separate ECS tasks, each rate blind to the other's)."""
+    a lane at a time, however it was started (root ADR-0630 §3). A lane that signs in with a login (is_login: the
+    V-World account) is in that login's pool instead, so one run of every lane of the login at a time: the provider
+    keeps one session of an account. A key that is no login (data.go.kr's service key) pools nothing: the provider
+    limits each API on its own and a run paces each API it asks (root ADR-0629, addendum 2026-12-05 g), and no two
+    lanes ask the same API."""
     keys = lane.get("secrets", [])
     if len(keys) > 1:
         raise ValueError(f"{job_id} asks with {len(keys)} provider keys; a run is in one pool (root ADR-0630)")
-    return f"key/{keys[0]}" if keys else job_id
-
-
-# A run of a key's pool can wait out the provider's 429s for long (root ADR-0629, addendum 2026-12-04 e). While it
-# runs, its op makes the file YIELD_ENV names when a run of the same pool is queued; the command's 429 wait then ends
-# the run, which carries YIELDED_TAG, and the lane's requeue sensor starts it again behind the waiting run (root
-# ADR-0630, 2026-12-04 note; data_go_kr_onbid_collect/parked.rs).
-YIELD_ENV = "FOUNDATION_PLATFORM_YIELD_FILE"
-YIELDED_TAG = "perfectory-platform/yielded"
-
-
-def waiting_on_pool(platform, job_id, lane, queued):
-    """Whether one of the `queued` runs' lanes (their LANE_TAG) is in lane `job_id`'s key pool."""
-    lanes = platform["collect"]["lanes"]
-    own = pool(job_id, lane)
-    return bool(lane.get("secrets")) and any(other in lanes and pool(other, lanes[other]) == own for other in queued)
+    return f"key/{keys[0]}" if keys and is_login(platform or contract(), keys[0]) else job_id
 
 
 def run_tags(platform, job_id, lane, job_list=None):
@@ -405,9 +399,6 @@ def run_tags(platform, job_id, lane, job_list=None):
         # collect.collector_run_retries_reason); a stopped one is not retried (definitions.py).
         tags[MAX_RETRIES_TAG] = str(platform["collect"]["collector_run_retries"])
     tags[RETRY_ON_STEP_FAILURE_TAG] = "true"
-    if "priority" in lane:
-        # Of the runs waiting for one pool, this lane's goes first (contract `priority_reason`, root ADR-0630).
-        tags[PRIORITY_TAG] = str(lane["priority"])
     return tags
 
 
@@ -418,7 +409,7 @@ def files_run_tags(platform, job_id, lane, job_list=None):
     (the V-World sweep's RAON archives, one run per file) delays a daily plan by one file at most (W123n)."""
     tags = {**run_tags(platform, job_id, lane, job_list),
             MAX_RETRIES_TAG: str(lane["files"]["run_retries"]), RETRY_ON_STEP_FAILURE_TAG: "true",
-            PRIORITY_TAG: str(int(lane.get("priority", 0)) - 1)}
+            PRIORITY_TAG: "-1"}
     if lane["files"].get("task"):
         # A file run that waits on its own long task runs on demand, and its task with it (contract
         # ecs.long_run_capacity_reason): a Spot reclaim would spend its one retry.

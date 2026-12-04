@@ -1035,55 +1035,10 @@ async fn a_429_that_outlasts_the_old_backoff_is_still_waited_out_and_answered() 
 }
 
 #[tokio::test]
-async fn a_429_wait_yields_the_key_to_a_queued_run_of_its_pool() -> anyhow::Result<()> {
-    // Root ADR-0630, 2026-12-04 note: a run waiting out a co-user's 429s would hold the key's Dagster pool;
-    // when the run's op finds a run of the pool queued it makes the yield file, and the wait and the run end.
-    let contract = source_contract()?;
-    let now = at("2099-01-01T00:00:00Z");
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .respond_with(ResponseTemplate::new(429).set_body_string("TooManyRequests"))
-        .mount(&server)
-        .await;
-    let dir = tempfile::tempdir()?;
-    let yield_to = dir.path().join("yield");
-    std::fs::write(&yield_to, b"")?;
-    let mut state = State::default();
-    state.roll_budget(now);
-    let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
-    fetcher.yield_to = Some(yield_to);
-    let params = [
-        ("cltrMngNo", "A-1".to_owned()),
-        ("pbctCdtnNo", "1".to_owned()),
-    ];
-    let sent = fetcher
-        .send(&mut state, Api::ItemDetail, &params, now)
-        .await?;
-    assert!(matches!(sent, super::Sent::OverBudget));
-    assert!(fetcher.yielded);
-    assert_eq!(
-        state.budget.calls.get("item_detail").copied(),
-        Some(super::DATA_GO_KR.max_attempts),
-        "the pace layer's attempts, then the yield instead of a window wait"
-    );
-    assert!(state.budget.quota_answered.is_empty(), "no day's park");
-    // The run asks nothing more, and says why.
-    let other = fetcher.send(&mut state, Api::ItemList, &[], now).await?;
-    assert!(matches!(other, super::Sent::OverBudget));
-    assert_eq!(state.budget.calls.get("item_list"), None);
-    assert_eq!(
-        super::run_warning(&state.budget.quota_answered, fetcher.yielded, now, &[]).as_deref(),
-        Some("yielded the key to a queued run of its pool; asked again after it")
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_429_window_is_waited_out_and_every_api_of_the_key_shares_one_rate() -> anyhow::Result<()>
-{
-    // 2026-12-03 RTMS run b76e0131: each API found the gateway's limit afresh (20-47 req/s against
-    // `X-RateLimit-Limit 35`) and three 429s within 0.1 s parked it. The key's rate is one, and a 429
-    // window shorter than the waits is outlasted (root ADR-0629, addendum 2026-12-03 b).
+async fn a_429_window_is_waited_out_and_holds_only_its_own_api() -> anyhow::Result<()> {
+    // A 429 window shorter than the waits is outlasted (root ADR-0629, addendum 2026-12-03 b). The gateway limits
+    // each API on its own (addendum 2026-12-05 g; Onbid 2026-12-04: one key rate held every API at
+    // item_bid_result's 10 a second after its one throttle), so the throttled API's rate holds it alone.
     let contract = source_contract()?;
     let now = at("2099-01-01T00:00:00Z");
     let server = MockServer::start().await;
@@ -1121,12 +1076,21 @@ async fn a_429_window_is_waited_out_and_every_api_of_the_key_shares_one_rate() -
     );
     let other = fetcher.send(&mut state, Api::ItemList, &[], now).await?;
     assert!(matches!(other, super::Sent::Answer(Answer::Rows { .. })));
-    // One rate for the key: both APIs' requests and the window's throttles are in it.
+    // One rate per API: the window's throttles are item_detail's, and item_list is not held by them.
     let evidence = fetcher.rate_evidence();
-    assert_eq!(evidence.len(), 1);
-    assert_eq!(evidence[0].api, super::KEY_RATE);
-    assert_eq!(evidence[0].requests, u64::from(window + 2));
+    assert_eq!(evidence.len(), 2);
+    assert_eq!(
+        (evidence[0].api.as_str(), evidence[1].api.as_str()),
+        ("item_detail", "item_list")
+    );
+    assert_eq!(evidence[0].requests, u64::from(window + 1));
     assert_eq!(evidence[0].throttles, u64::from(window));
+    assert!(evidence[0].limited_to_per_second.is_some());
+    assert_eq!(evidence[1].requests, 1);
+    assert_eq!(evidence[1].throttles, 0);
+    assert_eq!(evidence[1].limited_to_per_second, None);
+    let paces = fetcher.rates.learned();
+    assert!(paces.contains_key("item_detail") && !paces.contains_key("item_list"));
     Ok(())
 }
 
@@ -1148,11 +1112,11 @@ fn a_parked_api_waits_for_the_next_kst_midnight_and_only_a_run_of_parked_apis_al
         )])
     );
     assert_eq!(
-        super::run_warning(&parked, false, now, &[]).as_deref(),
+        super::run_warning(&parked, now, &[]).as_deref(),
         Some("provider quota spent, parked until 2026-12-03T15:00:00+00:00: item_detail")
     );
     assert_eq!(
-        super::run_warning(&std::collections::BTreeSet::new(), false, now, &[]),
+        super::run_warning(&std::collections::BTreeSet::new(), now, &[]),
         None
     );
     assert!(super::all_parked(["item_detail"], &parked, false));

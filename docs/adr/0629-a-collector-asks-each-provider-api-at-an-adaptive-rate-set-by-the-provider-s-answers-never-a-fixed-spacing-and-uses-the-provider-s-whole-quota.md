@@ -274,3 +274,30 @@ API 인지는 매번 달랐다. 그때 우리 AWS run 은 하나도 없었다. �
 
 시험: `after_a_throttle_the_rate_holds_below_it_and_never_probes_up`, `a_run_resumes_from_the_learned_rate_by_cubic_s_recovery_over_the_time_since`,
 `only_the_first_throttle_after_an_answer_cuts_and_what_is_learned_is_carried`.
+
+**2026-12-05 덧붙임 g(W101h, 코디네이터 결정): 속도는 (키, API)마다 하나이고, 그 상한은 API 가 적은 한도의 BETA 다.** 사장(12-04)이
+속도 규칙이 늘어나 지저분하다고 했다. 그날의 규칙은 일곱이었다: 코드 22 하루 세움, run 양보(덧붙임 e 4), 막힌 뒤 BETA·W_max 에 머묾
+(덧붙임 f 2), 키 하나의 속도(덧붙임 b 1), CUBIC 시간 회복으로 다음 run 재개(덧붙임 f 3), 키 풀과 Onbid 우선순위(root ADR-0630 2026-12-04
+덧붙임). 측정이 그 전제를 바꿨다. 한도는 키가 아니라 API 마다다: land_trade 는 초당 30 번까지 429 가 없고, 40 번이면 38 번째 뒤로
+막히며, 막힘은 약 60 초다. Onbid API 는 `X-RateLimit-Limit 10` 을 적는다. 그런데 키 하나의 속도라 12-04 Onbid run 은 item_bid_result 의
+한 번 막힘 뒤로 모든 API 가 초당 6.2 번에 묶였다. 또 CUBIC 의 시간 회복은 몇 분만 지나도 한도를 넘으므로, 다음 run 마다 한 번씩 60 초를
+막혔다.
+
+1. **(키, API)마다 `ProviderRate` 하나**(공용 부품 `foundation-provider-pace` 의 `ApiRates`): 한 API 의 막힘은 그 API 만 늦춘다. 가장 느린
+   API(item_bid_result, 10)가 다른 API 를 붙잡지 않는다. 닿지 않는 API 도 그 API 만 멈춘다.
+2. **상한은 BETA(0.7) × API 의 한도다**(벤더링한 `ClientRateLimiter::cap`): 한도는 API 가 답의 `X-RateLimit-Limit` 에 적은 수다. 창을
+   말하지 않으므로 초당으로 읽는다. 더 긴 창의 같은 수보다 엄하지 않다. 적은 것이 없으면 그 API 가 막힌 속도다. 그래서 위로 더듬는 일이
+   없고, run 마다 60 초를 내지 않는다. data.go.kr RTMS 는 35 × 0.7 = 24.5/s, Onbid 는 7/s 다.
+3. **run 안의 막힘은 덧붙임 f 의 1-2 그대로다**: 답 뒤 첫 429 만 깎고, 그 run 에서는 BETA·W_max 에 머문다(함께 쓰는 이의 시각).
+4. **배운 한도는 API 마다 다음 run 으로 간다**(상태의 `paces`: API → 초당 한도). 적힌 한도가 있으면 그것이다. 그래서 함께 쓰는 이가 바빴던
+   run 의 막힘이 다음 run 을 낮게 묶지 않는다. 예전 필드 `pace`(키 하나, 막힌 시각)는 읽지 않는다. 손으로 상태를 고치지 않는다.
+5. **지운 것**: 키 하나의 속도 `KEY_RATE`(덧붙임 b 1), CUBIC 시간 회복 재개와 `LearnedRate.tripped_at_unix_seconds`(덧붙임 f 3), run
+   양보(덧붙임 e 4: `FOUNDATION_PLATFORM_YIELD_FILE`, `GatewayCall::yielded`, 요약의 `yielded`, Dagster 의 `yield_watch`·`queued_lanes`·
+   `<레인>_requeue` 센서·`perfectory-platform/yielded` 태그), Onbid 의 `priority`. data.go.kr 키는 풀에서 빠진다(root ADR-0630 2026-12-05
+   덧붙임): RTMS 와 Onbid 는 묻는 API 가 겹치지 않으니 함께 돌아도 서로의 한도를 쓰지 않는다.
+6. **남는 것**: 하루 세움은 할당량 답뿐(코드 22, 덧붙임 c 2)이고, 할당량이 아닌 429 는 `WINDOW` 백오프로 끝까지 기다린다(덧붙임 e 1).
+   Onbid 의 `per_run_limit` 은 속도가 아니라 한 run 이 쥔 저장 안 된 Bronze 의 상한이라 그대로다.
+
+시험: `a_stated_limit_caps_the_rate_below_it_from_the_next_request`, `a_run_starts_at_the_ceiling_of_each_api_s_carried_limit_and_learns_the_stated_one`,
+`the_slowest_api_of_a_key_holds_only_itself`, Onbid `a_429_window_is_waited_out_and_holds_only_its_own_api`, RTMS
+`an_unreachable_api_stops_its_month_asks_nothing_and_is_asked_again_next_run`.

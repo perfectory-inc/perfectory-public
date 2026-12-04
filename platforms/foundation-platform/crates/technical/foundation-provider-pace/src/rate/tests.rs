@@ -1,8 +1,9 @@
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{ProviderRate, QuotaFields, SlowDown, ANSWERS_KEPT};
+use super::{ApiRates, LearnedRate, ProviderRate, QuotaFields, SlowDown, ANSWERS_KEPT};
 use crate::client_rate_limiter::{ClientRateLimiter, RequestReason};
 use crate::Backoff;
 
@@ -246,25 +247,108 @@ fn after_a_throttle_the_rate_holds_below_it_and_never_probes_up() {
         limiter.fill_rate().unwrap_or_default() <= hold,
         "a minute of answers grows no rate past the hold"
     );
-    let (max_rate, when) = limiter.last_trip().unwrap_or_default();
-    assert!(max_rate.mul_add(0.7, -hold).abs() < 1e-9 && when < at);
+    let max_rate = limiter.trip_rate().unwrap_or_default();
+    assert!(max_rate.mul_add(0.7, -hold).abs() < 1e-9 && at > 0.0);
+}
+
+const fn limit(per_second: u64) -> QuotaFields {
+    QuotaFields {
+        limit: Some(per_second),
+        remaining: None,
+    }
 }
 
 #[test]
-fn a_run_resumes_from_the_learned_rate_by_cubic_s_recovery_over_the_time_since() {
-    // Just after the throttle, the curve starts below the learned rate; long after it, the curve is past it
-    // and only the doubling of the measured rate bounds the start (no hold until this run is throttled).
-    let soon = ClientRateLimiter::resumed(30.0, -0.1);
-    soon.update_rate_limiter(0.0, false);
-    assert!(soon.fill_rate().unwrap_or_default() < 30.0);
-    let later = ClientRateLimiter::resumed(30.0, -3600.0);
-    let (_, granted) = send_at_ten_a_second(&later, 0.0, 10);
-    assert!(granted > 50, "it climbs to the pace asked: {granted}");
-    assert_eq!(
-        later.last_trip(),
-        None,
-        "not throttled in this run, nothing new learned"
+fn a_stated_limit_caps_the_rate_below_it_from_the_next_request() {
+    // Root ADR-0629, addendum 2026-12-05 g: data.go.kr states `X-RateLimit-Limit 35` on each API's answers and
+    // blocks the API for a minute past about 38 a second; the rate never probes past 0.7 of the stated limit.
+    let fast = ClientRateLimiter::new(0.0);
+    fast.cap(0.0, 35.0);
+    let mut sent = 0_u32;
+    for millisecond in 0..60_000_u32 {
+        let at = f64::from(millisecond) / 1000.0;
+        if fast
+            .acquire_permission_to_send_a_request(at, RequestReason::InitialRequest)
+            .is_ok()
+        {
+            sent += 1;
+            fast.update_rate_limiter(at, false);
+        }
+    }
+    let per_second = f64::from(sent) / 60.0;
+    assert!(
+        per_second <= 35.0_f64.mul_add(0.7, 0.5),
+        "{per_second} a second past the ceiling"
     );
+    assert!(
+        per_second >= 35.0 * 0.7 * 0.9,
+        "{per_second} a second: the ceiling is used"
+    );
+    assert_eq!(fast.trip_rate(), None, "a stated limit is not a throttle");
+}
+
+#[test]
+fn a_run_starts_at_the_ceiling_of_each_api_s_carried_limit_and_learns_the_stated_one() {
+    let rate = ProviderRate::new("land_trade");
+    assert!(
+        rate.evidence().limited_to_per_second.is_none(),
+        "unlimited until told"
+    );
+    rate.observe(Some(limit(35)));
+    let ceiling = rate.evidence().limited_to_per_second.unwrap_or_default();
+    assert!((ceiling - 24.5).abs() < 1e-9, "{ceiling}");
+    assert_eq!(rate.learned(), Some(LearnedRate { per_second: 35.0 }));
+    rate.answered();
+    rate.throttled(SlowDown::TooManyRequests, None);
+    assert_eq!(
+        rate.learned(),
+        Some(LearnedRate { per_second: 35.0 }),
+        "a co-user's throttle holds this run only: the next run starts from the stated limit again"
+    );
+    let next = ProviderRate::resume("land_trade", rate.learned());
+    assert!(
+        (next.evidence().limited_to_per_second.unwrap_or_default() - 24.5).abs() < 1e-9,
+        "the next run starts at the ceiling, not past it: no minute's block to find the limit"
+    );
+}
+
+#[test]
+fn the_slowest_api_of_a_key_holds_only_itself() {
+    // Onbid 2026-12-04: one key rate held every API at item_bid_result's limit after its one throttle.
+    let mut rates = ApiRates::resume(BTreeMap::from([(
+        "item_bid_result".to_owned(),
+        LearnedRate { per_second: 10.0 },
+    )]));
+    rates.rate("item_bid_result").answered();
+    rates
+        .rate("item_bid_result")
+        .throttled(SlowDown::TooManyRequests, None);
+    rates.rate("item_list").observe(Some(limit(35)));
+    let limited = |rates: &mut ApiRates, api: &str| {
+        rates
+            .rate(api)
+            .evidence()
+            .limited_to_per_second
+            .unwrap_or_default()
+    };
+    assert!(limited(&mut rates, "item_bid_result") < 7.0);
+    assert!((limited(&mut rates, "item_list") - 24.5).abs() < 1e-9);
+    assert!(rates
+        .rate("item_detail")
+        .evidence()
+        .limited_to_per_second
+        .is_none());
+    let learned = rates.learned();
+    assert!((learned["item_list"].per_second - 35.0).abs() < 1e-9);
+    assert!(
+        learned.contains_key("item_bid_result"),
+        "the carried limit stays"
+    );
+    assert!(
+        !learned.contains_key("item_detail"),
+        "nothing learned, nothing carried"
+    );
+    assert_eq!(rates.evidence().len(), 3);
 }
 
 #[test]
@@ -283,7 +367,10 @@ fn only_the_first_throttle_after_an_answer_cuts_and_what_is_learned_is_carried()
     );
     assert_eq!(rate.evidence().throttles, 6, "each is still counted");
     let learned = rate.learned();
-    assert!(learned.is_some(), "throttled this run");
+    assert!(
+        learned.is_some(),
+        "throttled this run, no limit stated: the throttle's rate"
+    );
     let next = ProviderRate::resume("key", learned);
     assert!(
         next.evidence().limited_to_per_second.is_some(),

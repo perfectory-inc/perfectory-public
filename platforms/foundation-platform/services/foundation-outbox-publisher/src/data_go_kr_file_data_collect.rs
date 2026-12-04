@@ -608,8 +608,6 @@ pub(crate) async fn openapi_check(
             "the OpenAPI",
             &format!("{base_uri}{}", api.path),
             &query,
-            // A file-data lane declares no source key, so it is in no key's pool and never yields.
-            None,
         )
         .await;
         *requests += usize::try_from(call.attempts).unwrap_or(usize::MAX);

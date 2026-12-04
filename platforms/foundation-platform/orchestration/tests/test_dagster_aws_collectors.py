@@ -1055,7 +1055,7 @@ def dequeued(in_progress, queued, seen=True):
                 else:
                     job = repository.get_implicit_global_asset_job_def()
                     selection = set(module.lane_keys(job_id, lane, declaration))
-                # The lane's run tags, which its sensor and its job both carry (its priority among them); a run of
+                # The lane's run tags, which its sensor and its job both carry; a run of
                 # its files, the files' automation's.
                 lane_tags = collect_lane.files_run_tags if how == "files" else collect_lane.run_tags
                 tags = {**lane_tags(platform, job_id, lane), "test/label": label}
@@ -1095,26 +1095,27 @@ class OneRunOfALaneAtATime(unittest.TestCase):
         # And the other way round: the lane's job holds the lane against the sensor's run.
         self.assertEqual(dequeued([("rtms by its job", self.RTMS, "job")], [("rtms beat", self.RTMS, "sensor")]), [])
 
-    def test_a_run_of_a_provider_key_holds_every_lane_that_asks_with_the_key(self):
-        # Root ADR-0630, 2026-12-04 note: Onbid and RTMS ask with the data.go.kr key, so a run of either holds the
-        # other and the run's own rate (root ADR-0629) sees all of the key's requests; a lane of no key still starts.
+    def test_a_login_holds_every_lane_that_signs_in_with_it_and_a_service_key_holds_none(self):
+        # Root ADR-0630, 2026-12-05 note: data.go.kr limits each API on its own (root ADR-0629, addendum g) and Onbid
+        # and RTMS ask none in common, so they run at once; the V-World login is one session of an account, so its
+        # lanes take turns. Which key is a login is read from its slot's fields (collect.source_secret_fields).
         _, collect_lane = load(hosted=set())
-        lanes = collect_lane.contract()["collect"]["lanes"]
-        self.assertEqual(collect_lane.pool(self.RTMS, lanes[self.RTMS]), collect_lane.pool(self.ONBID, lanes[self.ONBID]))
-        self.assertEqual(collect_lane.pool(self.COURT, lanes[self.COURT]), self.COURT)
-        started = [("rtms backfill", self.RTMS, "sensor")]
-        queued = [("onbid hourly", self.ONBID, "sensor"), ("court auction", self.COURT, "sensor")]
-        self.assertEqual(dequeued(started, queued), ["court auction"])
-        self.assertEqual(dequeued([("onbid by its job", self.ONBID, "job")], [("rtms beat", self.RTMS, "sensor")]), [])
+        platform = collect_lane.contract()
+        lanes = platform["collect"]["lanes"]
+        self.assertEqual(collect_lane.pool(self.RTMS, lanes[self.RTMS], platform), self.RTMS)
+        self.assertEqual(collect_lane.pool(self.ONBID, lanes[self.ONBID], platform), self.ONBID)
+        self.assertEqual(dequeued([("rtms beat", self.RTMS, "sensor")], [("onbid beat", self.ONBID, "sensor")]),
+                         ["onbid beat"])
+        logins = {key for key in platform["collect"]["source_secrets"] if collect_lane.is_login(platform, key)}
+        self.assertEqual(logins, {"VWORLD_LOGIN"})
+        signed_in = sorted(job_id for job_id, lane in lanes.items() if "VWORLD_LOGIN" in lane.get("secrets", []))
+        self.assertGreater(len(signed_in), 1)
+        self.assertEqual({collect_lane.pool(job_id, lanes[job_id], platform) for job_id in signed_in},
+                         {"key/VWORLD_LOGIN"})
+        self.assertEqual(collect_lane.pool(self.COURT, lanes[self.COURT], platform), self.COURT)
         with self.assertRaises(ValueError):
-            collect_lane.pool("two keys", {"secrets": ["A", "B"]})
-        # Of the key's waiting runs, Onbid's hourly one goes first, whichever was queued first.
-        self.assertEqual(dequeued([], [("rtms beat", self.RTMS, "sensor"), ("onbid hourly", self.ONBID, "sensor")]),
-                         ["onbid hourly"])
-        self.assertGreater(int(collect_lane.run_tags(collect_lane.contract(), self.ONBID, lanes[self.ONBID])
-                               [collect_lane.PRIORITY_TAG]), 0)
-        self.assertNotIn(collect_lane.PRIORITY_TAG, collect_lane.run_tags(collect_lane.contract(), self.RTMS,
-                                                                          lanes[self.RTMS]))
+            collect_lane.pool("two keys", {"secrets": ["A", "B"]}, platform)
+        self.assertNotIn(collect_lane.PRIORITY_TAG, collect_lane.run_tags(platform, self.ONBID, lanes[self.ONBID]))
 
     def test_a_plan_of_the_pool_goes_before_the_next_file_of_a_backlog(self):
         # W123n: 196 runs of the V-World sweep's RAON archives, one per file, waited in its pool, and the lane's daily
@@ -1124,51 +1125,6 @@ class OneRunOfALaneAtATime(unittest.TestCase):
         backlog = [(f"file {n}", sweep, "files") for n in range(3)]
         self.assertEqual(dequeued([], [*backlog, ("daily plan", sweep, "sensor")]), ["daily plan"])
         self.assertEqual(dequeued([], backlog), ["file 0"], "with no plan waiting the files go one at a time")
-
-    def test_a_run_of_a_key_yields_to_a_queued_run_of_its_pool_and_is_started_again_after(self):
-        # Root ADR-0630, 2026-12-04 note (coordinator): an RTMS run waiting out a co-user's 429s would hold the key's
-        # pool for hours; its op watches the queue, makes the yield file once a run of the pool waits, and a run that
-        # yielded is started again by the lane's requeue sensor.
-        module, collect_lane = load(hosted=set())
-        platform = collect_lane.contract()
-        lanes = platform["collect"]["lanes"]
-        self.assertTrue(collect_lane.waiting_on_pool(platform, self.RTMS, lanes[self.RTMS], {self.ONBID}))
-        self.assertFalse(collect_lane.waiting_on_pool(platform, self.RTMS, lanes[self.RTMS], {self.COURT}))
-        self.assertFalse(collect_lane.waiting_on_pool(platform, self.COURT, lanes[self.COURT], {self.COURT}),
-                         "a lane of no key never yields")
-        repository = module.defs.get_repository_def()
-        sensors = {sensor.name: sensor for sensor in repository.sensor_defs}
-        self.assertIn(f"{self.ONBID}_requeue", sensors)
-        self.assertNotIn(f"{self.COURT}_requeue", sensors)
-        from dagster._core.remote_origin import RegisteredCodeLocationOrigin, RemoteJobOrigin, RemoteRepositoryOrigin
-
-        instance = dagster.DagsterInstance.ephemeral()
-        onbid = repository.get_job(module.lane_job_name(self.ONBID))
-        # A queued run names its job's origin (Dagster refuses one without), as the code server's runs do.
-        origin = RemoteRepositoryOrigin(RegisteredCodeLocationOrigin("foundation-aws"), "__repository__")
-        instance.create_run_for_job(onbid, status=dagster.DagsterRunStatus.QUEUED, tags=dict(onbid.run_tags),
-                                    remote_job_origin=RemoteJobOrigin(origin, onbid.name))
-        self.assertEqual(module.queued_lanes(instance), {self.ONBID}, "the queue as Dagster's instance holds it")
-
-        @dagster.op
-        def nothing():
-            return None
-
-        def finished(tags):
-            @dagster.job(name=f"run_{len(tags)}", tags=tags)
-            def run():
-                nothing()
-
-            result = run.execute_in_process(instance=instance)
-            return result, dagster.build_run_status_sensor_context(
-                sensor_name=f"{self.RTMS}_requeue", dagster_instance=instance, dagster_run=result.dagster_run,
-                dagster_event=result.get_run_success_event())
-
-        sensor = sensors[f"{self.RTMS}_requeue"]
-        result, context = finished({collect_lane.LANE_TAG: self.RTMS, collect_lane.YIELDED_TAG: "true"})
-        self.assertEqual(sensor(context).run_key, result.run_id)
-        _, context = finished({collect_lane.LANE_TAG: self.RTMS})
-        self.assertIsNone(sensor(context), "a run that read to its end is not started again")
 
     def test_two_queued_runs_of_one_lane_start_one(self):
         self.assertEqual(len(dequeued([], [("first", self.ONBID, "job"), ("second", self.ONBID, "sensor")])), 1)
