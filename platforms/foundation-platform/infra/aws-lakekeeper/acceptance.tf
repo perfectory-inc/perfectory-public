@@ -57,13 +57,14 @@ resource "aws_ecs_task_definition" "acceptance" {
       WORK                 = "/tmp/acceptance"
     }) : { name = key, value = value }]
     secrets = [
-      { name = "CLIENT_ID", valueFrom = "${aws_secretsmanager_secret.principal[local.operator].arn}:client_id::" },
-      { name = "CLIENT_SECRET", valueFrom = "${aws_secretsmanager_secret.principal[local.operator].arn}:client_secret::" },
+      { name = "CLIENT_ID", valueFrom = aws_ssm_parameter.client_id[local.operator].arn },
+      { name = "CLIENT_SECRET", valueFrom = aws_ssm_parameter.client_secret[local.operator].arn },
       { name = "R2_CREDENTIAL", valueFrom = aws_secretsmanager_secret.r2_warehouse_credential.arn },
     ]
     # The image's user writes only its own scratch (/tmp): pip's target, DuckDB's home and spill.
     readonlyRootFilesystem = false
     logConfiguration       = local.logs["probe"]
   }])
-  depends_on = [aws_secretsmanager_secret_version.principal]
+  # Its role may read the operator's parameters before a task of it runs (the reconcile run in the same apply).
+  depends_on = [aws_iam_role_policy.reconciler_execution]
 }

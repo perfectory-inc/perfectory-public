@@ -96,6 +96,18 @@ class Vendor:
         return {"Payload": io.BytesIO(json.dumps(self.answer).encode())}
 
 
+class Parameters:
+    """An SSM client's GetParameters over `values` {name: value}; it records whether each call asked to decrypt."""
+
+    def __init__(self, values):
+        self.values, self.decrypted = values, []
+
+    def get_parameters(self, Names, WithDecryption):  # noqa: N803
+        self.decrypted.append(WithDecryption)
+        return {"Parameters": [{"Name": name, "Value": self.values[name]} for name in Names if name in self.values],
+                "InvalidParameters": [name for name in Names if name not in self.values]}
+
+
 class Secrets:
     class exceptions:  # noqa: N801
         ResourceNotFoundException = KeyError
@@ -166,7 +178,7 @@ class Run(unittest.TestCase):
         os.environ.update(env)
         lines = []
         try:
-            return collect_lane.collect(lane, "run-1", secrets or secrets_for(*LANES[lane]["secrets"]),
+            return collect_lane.collect(lane, "run-1", secrets or secrets_for(*LANES[lane]["secrets"]), Parameters({}),
                                         vendor or Vendor(), lines.append, launch_into(lines.append),
                                         program=[sys.executable, str(self.fake)],
                                         store_factory=store_factory or (lambda credentials: store)), lines
@@ -313,17 +325,24 @@ print("fake-report " + json.dumps({"waiting": waits, "outcome": "waiting"}))
 class ATableStateLane(unittest.TestCase):
     """W109e (the first Lakekeeper switch): a collector whose state is its table in the catalog."""
 
-    def test_its_catalog_client_comes_from_its_own_slot_with_the_catalog_s_address(self):
-        slot = f"{CATALOG['name']}/principal-{SALE}"
-        env = collect_lane.catalog_client(Secrets({slot: json.dumps(CLIENT)}), SALE, DECLARATION, CATALOG)
+    def test_its_catalog_client_comes_from_its_own_parameters_with_the_catalog_s_address(self):
+        name = CATALOG["name"]
+        values = {**{f"/{name}/principal/{SALE}/{field}": CLIENT[field] for field in ("client_id", "client_secret")},
+                  **{f"/{name}/catalog/{field}": CLIENT[field] for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
+        parameters = Parameters(values)
+        env = collect_lane.catalog_client(parameters, SALE, DECLARATION, CATALOG)
+        self.assertEqual(parameters.decrypted, [True], "one GetParameters, the secret decrypted")
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER"], "iceberg_rest")
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI"], CLIENT["catalog_uri"])
+        self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_SECRET"], CLIENT["client_secret"])
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_SCOPE"], CLIENT["scope"])
         # A lane the declaration grants nothing holds no client, so the publisher stays on its own catalog.
-        self.assertEqual(collect_lane.catalog_client(Secrets({}), "pension_workplace_collect", DECLARATION, CATALOG), {})
-        # A slot that lacks a field (an apply that has not written it) asks nothing and names it.
-        with self.assertRaises(collect_lane.NotReady):
-            collect_lane.catalog_client(Secrets({slot: json.dumps({"client_id": "c"})}), SALE, DECLARATION, CATALOG)
+        self.assertEqual(collect_lane.catalog_client(Parameters({}), "pension_workplace_collect", DECLARATION, CATALOG), {})
+        # A field not there yet (an apply that has not written it) asks nothing and names it, never its value.
+        del values[f"/{name}/principal/{SALE}/client_secret"]
+        with self.assertRaises(collect_lane.NotReady) as raised:
+            collect_lane.catalog_client(Parameters(values), SALE, DECLARATION, CATALOG)
+        self.assertIn("client_secret", str(raised.exception))
 
     def test_the_generated_declaration_grants_the_switched_lanes_as_decided(self):
         # Coordinator 2026-11-28: collectors select on the table they read their state from, the load writes both
@@ -354,7 +373,7 @@ class ATableStateLane(unittest.TestCase):
             collect_lane.catalog_client = lambda client, job_id, *rest: {}
             try:
                 with self.assertRaises(collect_lane.NotReady) as raised:
-                    collect_lane.collect(SALE, "run-1", secrets_for(), Vendor(), [].append, launch_into([].append),
+                    collect_lane.collect(SALE, "run-1", secrets_for(), Parameters({}), Vendor(), [].append, launch_into([].append),
                                          program=[sys.executable, str(fake)], store_factory=lambda credentials: store)
             finally:
                 collect_lane.catalog_client = old
@@ -396,7 +415,7 @@ class ALedgerStateLane(unittest.TestCase):
             fake.write_text(FAKE_LOGIN, encoding="utf-8")
             store = Store()
             lines = []
-            result = collect_lane.collect(VWORLD, "run-1", vworld_secrets(login(LOGIN_FIELDS)), Vendor(), lines.append,
+            result = collect_lane.collect(VWORLD, "run-1", vworld_secrets(login(LOGIN_FIELDS)), Parameters({}), Vendor(), lines.append,
                                           launch_into(lines.append), program=[sys.executable, str(fake)],
                                           store_factory=lambda credentials: store)
         self.assertEqual(result["outcome"], "unchanged", lines)
@@ -724,7 +743,7 @@ class AContractCheckedLoad(unittest.TestCase):
             collect_lane.catalog_client = lambda client, job_id, *rest: {
                 "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_ID": job_id}
             try:
-                found = collect_lane.contract_checks(self.LOAD, [self.TABLE], Secrets({}), lambda wanted: {},
+                found = collect_lane.contract_checks(self.LOAD, [self.TABLE], Parameters({}), lambda wanted: {},
                                                      program=[sys.executable, str(fake)])
             finally:
                 collect_lane.catalog_client = old

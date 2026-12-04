@@ -332,3 +332,25 @@ upstream 은 바로 이 때문에 모든 tabular 틀에 `{uuid}` 를 넣으라�
 퍼지 없이 내리고(7 일 동안 파일·복원 유지), 그 메타데이터 파일과 증거 줄을 `control/evidence/lakekeeper_rebuild/` 에
 create-only 로 두고, aws-apply 를 디스패치해(디스패치된 적용은 조정기를 돌린다: `rebuild_request` 가 그 run id) 조정기가 표를
 다시 만들게 하고(손으로 띄우는 ECS 작업 없음, 배포 워크플로의 디스패치는 입력이 없다), 선언이 그 표의 쓰기를 준 한 레인의 마지막 run 을 Dagster 로 다시 실행한다.
+
+## 덧붙임 (2026-12-04, W128 L2)
+
+비용 정리(W128, 사장 승인 L1~L3)의 L2: principal 28개의 Cognito 클라이언트를 Secrets Manager 비밀(하나 0.40 USD/월)에서 SSM Parameter Store
+표준 매개변수(0 USD)로 옮긴다. 결정은 그대로이고(기계 신원은 principal 마다 Cognito 클라이언트 하나), 담는 곳만 바뀐다.
+
+- 모양(코디네이터 결정): principal 마다 `/<카탈로그>/principal/<principal>/client_id`(String)와 `client_secret`(SecureString), 카탈로그 주소는
+  모두의 것 하나 `/<카탈로그>/catalog/{token_uri,scope,catalog_uri,warehouse}`(String). ECS 는 매개변수를 통째로 넣고(SSM 은 비밀처럼 JSON
+  키를 꺼내 주지 않는다), 레인 코드는 여섯을 `GetParameters` 한 번으로 읽는다(`collect_lane.catalog_client`).
+- 암호화(코디네이터 선택 A): 고객 관리 KMS 키 하나(월 ~1 USD; 해마다 회전하므로 한 해 뒤 +1, 두 해 뒤 +2 USD 에서 멈춘다). 비밀마다의 자원 정책이
+  하던 레인 격리를 키 정책이 맡는다: 읽는 역할마다 SSM 을 거칠 때만(`kms:ViaService`) 제 매개변수의 비밀만(`kms:EncryptionContext:PARAMETER_ARN`)
+  복호화한다. 역할은 `aws:PrincipalArn` 으로 이름하므로, 플랫폼 스택이 이 스택 뒤에 만드는 레인 역할이 키 정책을 넣을 때 없어도 된다. 계정 root 는
+  관리만 하고 암호 작업은 하지 않는다(IAM 위임 없음). CI 의 계획 역할은 새로고침에 복호화하고(provider 6.72.0 은 값을 늘 복호화해 읽는다), 적용
+  역할은 암호화도 한다. 둘 다 SSM 을 거쳐 이 카탈로그 경로 아래만이고, 그 값은 이미 상태에 있다(Cognito 의 계산 속성, 2026-11-27 덧붙임).
+- 읽는 이: 선언된 레인의 실행 역할, 유지보수 Spark 태스크의 실행 역할, 조정기의 실행 역할(인수 시험도 그 역할로 돈다), dev 의 탐침·로그 스캐너.
+- 남는 비밀(코디네이터 결정): 회전하지 않는 두 임시 키(catalog-encryption-key, authz-preshared-key; 값이 상태에 없고 적용이 읽지 못하며, 새 카탈로그
+  키는 Lakekeeper 가 저장한 창고 자격을 고아로 만든다)와 DB 앱 자격 5개(RDS 회전 모양)는 Secrets Manager 에 둔다.
+- 순서: (a) CI 신원(#1995, ADR-0627 덧붙임, SSO 적용) → (b) 키와 매개변수를 만들고 모든 소비자를 옮긴다, 옛 비밀 28개와 그 정책은 남긴다 →
+  (c) (b) 의 릴리스가 산 뒤 옛 비밀을 지운다.
+- 시험(ADR-0001): `test_lakekeeper_parameters.py`(읽는 이마다 제 비밀만·SSM 으로만, 어떤 IAM 도 kms:Decrypt 를 주지 않음, 스택과 코드의 이름이 같음),
+  `test_aws_ci_identity.py` 의 키 정책 시험(이 계정만), `test_aws_collect_lane.py`.
+- 남는 위험: 키 정책은 32 KB 까지다. 읽는 이 하나가 문장 하나(~0.6 KB)라 지금 31개로 ~19 KB 이고, 읽는 이가 ~50개를 넘으면 문장을 묶어야 한다.

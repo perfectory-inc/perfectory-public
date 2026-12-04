@@ -38,8 +38,8 @@ password): base64 of one JSON object, whose fields go to the environment names t
 
 A lane whose job reads or writes a table of the Lakekeeper catalog (root ADR-0624; config/lakekeeper-declaration.v1.json,
 generated from the pipeline graph) also gets its own catalog client: the Cognito app client of its principal, from
-the slot `<catalog>/principal-<lane>` its role alone reads, with the catalog's address, which the catalog's stack
-writes beside it (infra/aws-lakekeeper/identity.tf). A lane that states `state: table` keeps no state object: what
+the SSM parameters `/<catalog>/principal/<lane>/...` whose secret its role alone may decrypt, with the catalog's
+address `/<catalog>/catalog/...`, all six in one GetParameters (infra/aws-lakekeeper/parameters.tf, W128 L2). A lane that states `state: table` keeps no state object: what
 it owes is that table.
 
 A load lane's tables are held to their data contracts (root ADR-0609 §2) after each materialization: the quality
@@ -525,27 +525,34 @@ def lakekeeper_declaration():
     return json.loads(LAKEKEEPER.read_text(encoding="utf-8"))
 
 
-# The fields of a lane principal's slot (infra/aws-lakekeeper/identity.tf writes them all).
-CLIENT_FIELDS = ("client_id", "client_secret", "token_uri", "scope", "catalog_uri", "warehouse")
+# A principal's client fields, and the catalog's address, the same for every principal (infra/aws-lakekeeper/parameters.tf
+# writes them all as SSM parameters).
+PRINCIPAL_FIELDS = ("client_id", "client_secret")
+CATALOG_FIELDS = ("token_uri", "scope", "catalog_uri", "warehouse")
 
 
-def catalog_client(client, job_id, declaration=None, catalog=None):
-    """{env name: value} of the lane's Lakekeeper client, or {} for a lane that holds no grant: the publisher is then
-    in Lakekeeper mode (lakehouse_catalog::CatalogSettings). NotReady names a slot that holds no client yet."""
+def client_parameters(catalog_name, principal):
+    """{field: SSM parameter name} of `principal`'s catalog client, as infra/aws-lakekeeper/parameters.tf names them."""
+    return {**{field: f"/{catalog_name}/principal/{principal}/{field}" for field in PRINCIPAL_FIELDS},
+            **{field: f"/{catalog_name}/catalog/{field}" for field in CATALOG_FIELDS}}
+
+
+def catalog_client(parameters, job_id, declaration=None, catalog=None):
+    """{env name: value} of the lane's Lakekeeper client, read by `parameters` (an SSM client) in one GetParameters,
+    or {} for a lane that holds no grant: the publisher is then in Lakekeeper mode (lakehouse_catalog::CatalogSettings).
+    NotReady names the fields that are not there yet (an apply that has not written them)."""
     declaration = declaration or lakekeeper_declaration()
     if job_id not in declaration["lanes"]:
         return {}
     catalog = catalog or json.loads(LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))
-    slot = f"{catalog['name']}/principal-{job_id}"
-    try:
-        value = client.get_secret_value(SecretId=slot)["SecretString"].strip()
-    except client.exceptions.ResourceNotFoundException:
-        value = ""
-    held = json.loads(value) if value else {}
-    missing = [name for name in CLIENT_FIELDS if not held.get(name)]
+    names = client_parameters(catalog["name"], job_id)
+    answer = parameters.get_parameters(Names=list(names.values()), WithDecryption=True)
+    found = {parameter["Name"]: parameter["Value"] for parameter in answer["Parameters"]}
+    held = {field: found.get(name, "").strip() for field, name in names.items()}
+    missing = [field for field, value in held.items() if not value]
     if missing:
-        raise NotReady(f"the catalog client slot {slot} lacks {missing} (applied by infra/aws-lakekeeper, "
-                       "docs/runbooks/lakekeeper.md)")
+        raise NotReady(f"the catalog client of {job_id} lacks {missing} under /{catalog['name']}/ (applied by "
+                       "infra/aws-lakekeeper, docs/runbooks/lakekeeper.md)")
     return {
         "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER": "iceberg_rest",
         "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI": held["catalog_uri"],
@@ -697,8 +704,8 @@ def command(lane, program=None, files=None, task=False):
     return [*program, name] if isinstance(program, (list, tuple)) else [program, name]
 
 
-def collect(job_id, run_id, secrets_client, lambda_client, log, launch, program=None, store_factory=object_store,
-            files=None, task=False):
+def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, log, launch, program=None,
+            store_factory=object_store, files=None, task=False):
     """One run of lane `job_id`: {"outcome", "state_read", "state_written", "seconds", "report"}. With `files` (the
     provider files of the run's partitions), the run of the lane's files command (`files.command`) for them; with
     `task` too, of its files' task's command with that task's environment (task_lane.py, in the task).
@@ -710,7 +717,7 @@ def collect(job_id, run_id, secrets_client, lambda_client, log, launch, program=
     platform = contract()
     lane = platform["collect"]["lanes"][job_id]
     credentials = vended(lambda_client, vendor_function(platform), job_id, run_id)
-    keys = {**source_keys(secrets_client, platform, lane), **catalog_client(secrets_client, job_id)}
+    keys = {**source_keys(secrets_client, platform, lane), **catalog_client(parameters_client, job_id)}
     url = database_url(secrets_client, platform)
     store, bucket, prefix = store_factory(credentials), credentials["bucket"], state_prefix(platform, job_id)
     keeps_state = lane.get("state") not in NO_STATE_OBJECT
@@ -770,7 +777,7 @@ def quality():
     return sys.modules[QUALITY_MODULE]
 
 
-def contract_checks(job_id, tables, secrets_client, latest, program=None):
+def contract_checks(job_id, tables, parameters_client, latest, program=None):
     """[(table, check, passed, severity, metadata)] of the data contracts of `tables` (the Lakekeeper tables lane
     `job_id` writes): the quality job's own evaluation, read through the lane's catalog client by the publisher's
     `lakehouse-query`. Enforced from the first run (ERROR on a failure), since the host judged these contracts
@@ -780,7 +787,7 @@ def contract_checks(job_id, tables, secrets_client, latest, program=None):
     paths = [CONTRACTS / f"{table}.odcs.yaml" for table in tables]
     ids = [module.contract_of(path)[0]["id"] for path in paths]
     first_checked = {key: 0 for contract_id in ids for key in (contract_id, module.region_first_checked_key(contract_id))}
-    client = catalog_client(secrets_client, job_id)
+    client = catalog_client(parameters_client, job_id)
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
     argv = [*program, "lakehouse-query"] if isinstance(program, (list, tuple)) else [program, "lakehouse-query"]
     found = []

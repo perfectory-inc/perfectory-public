@@ -341,6 +341,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         import boto3
 
         secrets = boto3.client("secretsmanager", region_name=platform["region"])
+        parameters = boto3.client("ssm", region_name=platform["region"])
         vendor = boto3.client("lambda", region_name=platform["region"])
         run_id = context.run.run_id
         launch = pipes_launcher(context, platform, key, done)
@@ -348,7 +349,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             # An attended plan run's limit of the files its task takes (task_lane.MAX_TASK_FILES_TAG).
             extra = task_lane.plan_environment(lane, context.run.tags)
             with yield_watch(context, platform, job_id, lane) as yield_env:
-                result = collect_lane.collect(job_id, run_id, secrets, vendor, context.log.info,
+                result = collect_lane.collect(job_id, run_id, secrets, parameters, vendor, context.log.info,
                                               lambda argv, env: launch(argv, {**env, **extra, **yield_env}))
         except collect_lane.NotReady as waiting:
             context.log.warning(f"{job_id}: not ready: {waiting}")
@@ -618,6 +619,7 @@ def files_definitions(job_id, lane, platform, job_list):
         import boto3
 
         secrets = boto3.client("secretsmanager", region_name=platform["region"])
+        parameters = boto3.client("ssm", region_name=platform["region"])
         vendor = boto3.client("lambda", region_name=platform["region"])
         wanted = list(context.partition_keys)
         # The partitions the lane's files' task takes (its key prefix) run there; the rest run here (task_lane.py).
@@ -629,7 +631,7 @@ def files_definitions(job_id, lane, platform, job_list):
         try:
             if here:
                 launch = pipes_launcher(context, platform, key, COLLECTED, checks=False)
-                answers.append(collect_lane.collect(job_id, context.run.run_id, secrets, vendor, context.log.info,
+                answers.append(collect_lane.collect(job_id, context.run.run_id, secrets, parameters, vendor, context.log.info,
                                                     lambda argv, env: launch(argv, {**env, **listing}), files=here))
             if tasked:
                 answers.append(task_lane.collect(context, job_id, lane, platform, tasked, endpoints))
@@ -719,9 +721,9 @@ def contract_definitions(job_id, lane, platform, declaration):
                    for table in tables):
             context.log.info(f"{job_id}: no table changed in this run; its contract checks are skipped")
             return
-        secrets = boto3.client("secretsmanager", region_name=platform["region"])
+        parameters = boto3.client("ssm", region_name=platform["region"])
         found = {(table, check): rest for table, check, *rest in collect_lane.contract_checks(
-            job_id, tables, secrets, latest_evaluations(context.instance))}
+            job_id, tables, parameters, latest_evaluations(context.instance))}
         for table, check in pairs:
             passed, severity, metadata = found.get((table, check), (
                 False, "ERROR", {"reason": "the catalog has no such table, though the load just materialized it"}))
