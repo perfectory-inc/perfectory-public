@@ -266,9 +266,10 @@ jobs:
 
   lakekeeper-prod:
     # After the canary (root ADR-0633), which passes at once when prod's plan leaves its inputs as they are. It applies
-    # only when that plan changes anything (W128b, 2026-12-04): the reconciler takes a release's image only when the
-    # canary's inputs change (infra/aws-lakekeeper reconciler.tf release_image), so most releases leave prod's plan
-    # empty, and its apply (6 minutes: a database snapshot and a reconcile run) is skipped with its second plan.
+    # only when that plan changes anything (W128b, 2026-12-04). The reconciler runs the current release's image
+    # (infra/aws-lakekeeper reconciler.tf): it resolves the current declaration against the contracts compiled into that
+    # image (W129, 2026-12-04: an image held back to the last canary-input change refused a new contract name and failed
+    # every apply), so a release applies prod; only the canary waits for its own inputs.
     needs: [target, lakekeeper-canary]
     name: Apply lakekeeper-prod
     runs-on: ubuntu-24.04

@@ -9,22 +9,13 @@
 # apply. It injects the warehouse credential, so until the owner puts that value the task cannot start: prod gets
 # its image only after the owner's paste (docs/runbooks/lakekeeper.md).
 #
-# It takes a release's image only when the upgrade canary's inputs change (canary-inputs.tf, the reconciler's source among
-# them), so it is always an image the canary ran (its rust step is that release's publisher): the image's digest changes
-# on every release, and before this every release replaced the reconciler's definition, so every apply of prod took a
-# database snapshot and a reconcile run, 6 minutes (2026-12-04, W128b), for a publisher that had not changed. A release
-# that changes none of those inputs leaves prod's plan empty, and aws-apply skips prod's apply.
-resource "terraform_data" "release_image" {
-  count            = var.code_location_image == null ? 0 : 1
-  input            = var.code_location_image
-  triggers_replace = [terraform_data.canary_inputs.output]
-  lifecycle {
-    ignore_changes = [input]
-  }
-}
-
+# It runs the current release's image, whatever the canary's inputs: the declaration it checks is the current release's,
+# and so must be the table contracts and naming registry it resolves that declaration against, which are compiled into
+# the image (W129, 2026-12-04: an image held back to the last canary-input change refused #2021's new contract name
+# gold.industrial_complex_profile, and every apply failed). Only the upgrade canary, the expensive part, runs when its
+# own inputs change (canary-inputs.tf, aws-apply).
 locals {
-  release_image = var.code_location_image == null ? null : terraform_data.release_image[0].output
+  release_image = var.code_location_image
   reconciler    = local.env.reconciler
   # What the catalog holds: prod's is generated from the pipeline graph (scripts/catalog/declared_definitions.py,
   # root ADR-0626 §9), never a hand list; dev's contract declares its own (none: its probes make theirs).
