@@ -129,6 +129,12 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
                                  f"{name} declares a state prefix: it is generated")
 
 
+def serving_root(gateway: str) -> str:
+    """The object root of a serving gateway the R2 connection contract declares, as a write prefix."""
+    contract = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
+    return contract[gateway]["object_key"]["root"] + "/"
+
+
 def bake_prefix(lane: str) -> str:
     """The serving folder of a by-PNU kind lane: its host's object root's folder, then its kind (root ADR-0193 §4)."""
     contract = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
@@ -175,6 +181,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             # (root ADR-0193 §4), `serving/parcels/<kind>/` beside `.../by-pnu` and `.../packs`.
             if lane["command"] == "run-by-pnu-bake":
                 owned |= {bake_prefix(lane["environment"]["LANE"])}
+            # The industrial-complex profile export writes the profile gateway's objects only (W129).
+            if lane["command"] == "export-industrial-complex-gold-profiles":
+                owned |= {serving_root("profile_gateway")}
             for prefix in lane["write_prefixes"]:
                 self.assertTrue(BRONZE.match(prefix) or prefix in MEDIA or prefix in deltas or prefix in accepts
                                 or prefix in owned, f"{name}: {prefix}")

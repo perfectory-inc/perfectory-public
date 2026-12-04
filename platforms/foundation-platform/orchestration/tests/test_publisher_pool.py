@@ -79,6 +79,8 @@ LANE_COMMANDS = {
     "run-gold-versions": {},
     # A by-PNU bake reads its Gold through the catalog and writes serving objects (root ADR-0635, B5): no database work.
     "run-by-pnu-bake": {},
+    # The industrial-complex profile export reads its Gold through the catalog and writes serving objects (W129).
+    "export-industrial-complex-gold-profiles": {},
 }
 
 

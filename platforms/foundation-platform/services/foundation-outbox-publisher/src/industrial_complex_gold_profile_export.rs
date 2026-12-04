@@ -32,9 +32,7 @@ use chrono::{SecondsFormat, Utc};
 use foundation_shared_kernel::{ObjectKey, ObjectUrlTemplate};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use lakehouse_domain::GOLD_COMPLEX_DOCUMENT_FACTS;
-use lakehouse_infrastructure::{
-    IcebergRestCatalog, IcebergSnapshotManifestList, LakehouseCatalogConfig,
-};
+use lakehouse_infrastructure::IcebergSnapshotManifestList;
 use serde::Serialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use uuid::Uuid;
@@ -43,7 +41,7 @@ use crate::complex_catalog_current::{self, CATALOG_VERSIONS};
 use crate::industrial_complex_gold_profile_store::{
     local_root, ProfileObjectStore as ProfileOutput, ProfileStoreConfig as ProfileOutputConfig,
 };
-use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
+use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, TableReader};
 use complex_index::{IndexDocument, IndexEntry, IndexSource};
 use document_facts::DocumentFacts;
 use profile_document::{GoldSnapshotProvenance, ProfileArtifact};
@@ -67,10 +65,9 @@ const MAX_CONCURRENCY: usize = 32;
 /// Runs the industrial-complex Gold profile export.
 pub async fn run() -> anyhow::Result<()> {
     let config = ProfileExportConfig::from_env()?;
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::from_env().context("failed to configure the Iceberg catalog")?,
-    )
-    .context("failed to build the Iceberg catalog client")?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+        .await
+        .context("failed to configure the Iceberg catalog")?;
     let snapshot = catalog
         .load_current_snapshot_manifest_list(CATALOG_VERSIONS)
         .await
@@ -83,9 +80,14 @@ pub async fn run() -> anyhow::Result<()> {
         .await
         .context("failed to resolve the complex document facts snapshot")?;
 
-    let lakehouse = LakehouseObjectReader::from_env()?;
+    // Each table's files with the credential the catalog vends for it (a lane on AWS), or the key pair
+    // (the host's current catalog): `TableReader`.
+    let lakehouse = TableReader::for_table(CATALOG_VERSIONS).await?;
     let facts = match &facts_snapshot {
-        Some(facts_snapshot) => document_facts::current(&lakehouse, facts_snapshot).await?,
+        Some(facts_snapshot) => {
+            let reader = TableReader::for_table(GOLD_COMPLEX_DOCUMENT_FACTS.table_name).await?;
+            document_facts::current(&reader, facts_snapshot).await?
+        }
         None => HashMap::new(),
     };
     let output = ProfileOutput::open(&config.output)?;
@@ -115,6 +117,14 @@ pub async fn run() -> anyhow::Result<()> {
         output_storage_driver = summary.output_storage_driver,
         "industrial-complex Gold profile export succeeded"
     );
+    // The run's outcome (the host script read it from the summary): a new index generation changed
+    // what the edge serves. Under a Dagster Pipes session, the lane's report (root ADR-0635, W129).
+    let word = if summary.index_generation.is_some() {
+        "changed"
+    } else {
+        "unchanged"
+    };
+    foundation_publisher_core::pipes::outcome(word, serde_json::to_value(&summary).ok().as_ref());
     Ok(())
 }
 
@@ -230,7 +240,7 @@ async fn write_artifact_create_only(
 
 async fn export(
     config: &ProfileExportConfig,
-    lakehouse: &LakehouseObjectReader,
+    lakehouse: &TableReader,
     output: &ProfileOutput,
     snapshot: &IcebergSnapshotManifestList,
     facts: &HashMap<String, DocumentFacts>,

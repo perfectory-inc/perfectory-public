@@ -38,7 +38,6 @@ rules:
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/compare_real_transaction_sources.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_takeover_sides.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_canonical_load.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_gold_profile_export.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_notice_collect.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_land_sale_notice_collect.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/intelligence_documents_load.rs
