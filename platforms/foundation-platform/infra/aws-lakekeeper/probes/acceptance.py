@@ -292,6 +292,12 @@ def basin_metadata(source):
         return None
 
 
+def same(name, expected, actual, **extra):
+    """`check` of two values that are equal, lists and tuples among them: `check` reads a list, a tuple or a set it is
+    given as the values allowed, so a list is compared here and emitted as both sides."""
+    return check(name, True, expected == actual, expected_value=expected, actual_value=actual, **extra)
+
+
 def step_lake_migrate_history(target):
     """A migrated-state table (lakekeeper-prod.contract.json migrated_state; coordinator 2026-12-04, A: identity is
     state, its served ids never change) copied from Basin with its history into the declared table the reconciler
@@ -319,7 +325,7 @@ def step_lake_migrate_history(target):
         declared = [column["name"] for column in json.load(file)["contracts"][target]["columns"]]
     schema = next(item for item in meta["schemas"] if item["schema-id"] == meta["current-schema-id"])
     names = [field["name"] for field in schema["fields"]]
-    if not check("Basin's columns are the contract's", sorted(declared), sorted(names)):
+    if not same("Basin's columns are the contract's", sorted(declared), sorted(names)):
         return
     states = sorted(meta["snapshots"], key=lambda snapshot: snapshot["sequence-number"])
     con = duckdb_connect()
@@ -359,7 +365,7 @@ def step_lake_migrate_history(target):
             return
         done = matching[-1]
         basin_side = signed(f"(SELECT {columns} FROM {at(states[done]['snapshot-id'])})", "Basin at the copy's state")
-        if not check("the copy equals Basin's state (resume)", basin_side, copied, basin_snapshot=states[done]["snapshot-id"]):
+        if not same("the copy equals Basin's state (resume)", basin_side, copied, basin_snapshot=states[done]["snapshot-id"]):
             return
         running = copied[1]
     for index in range(done + 1, len(states)):
@@ -371,7 +377,7 @@ def step_lake_migrate_history(target):
         elif state["summary"].get("operation") == "append" and state.get("parent-snapshot-id") == before["snapshot-id"]:
             status, rows = run(f"SELECT DISTINCT filename FROM {at(before['snapshot-id'])}")
             status_new, rows_new = run(f"SELECT DISTINCT filename FROM {at(snapshot)}")
-            if not check("Basin's files of both states", [200, 200], [status, status_new], basin_snapshot=snapshot):
+            if not same("Basin's files of both states", [200, 200], [status, status_new], basin_snapshot=snapshot):
                 return
             files = sorted({row[0] for row in rows_new} - {row[0] for row in rows})
             listed = ", ".join("'" + file.replace("'", "''") + "'" for file in files) or "NULL"
@@ -384,7 +390,7 @@ def step_lake_migrate_history(target):
         if delta is None:
             # A compaction: Basin's state must hash as the state before it; nothing is committed.
             basin_side = signed(f"(SELECT {columns} FROM {at(snapshot)})", "Basin's state", basin_snapshot=snapshot)
-            if not check("a replace keeps the rows", (total(state), running), basin_side, basin_snapshot=snapshot):
+            if not same("a replace keeps the rows", (total(state), running), basin_side, basin_snapshot=snapshot):
                 return
             emit(note="state", basin_snapshot=snapshot, copy_snapshot=head()[1], rows=total(state), way=way)
             continue
@@ -400,7 +406,7 @@ def step_lake_migrate_history(target):
                          seconds=round(time.time() - started, 1)):
                 return
         copied = signed(copy, "the copy's rows")
-        if not check("the copy equals Basin's state", (total(state), running), copied, basin_snapshot=snapshot):
+        if not same("the copy equals Basin's state", (total(state), running), copied, basin_snapshot=snapshot):
             return
         emit(note="state", basin_snapshot=snapshot, copy_snapshot=head()[1], rows=total(state), way=way)
 
