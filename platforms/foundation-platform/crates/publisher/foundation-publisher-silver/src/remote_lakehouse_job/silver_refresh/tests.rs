@@ -892,3 +892,48 @@ fn the_hub_export_gets_the_ledger_size_and_the_contract_prefix() -> anyhow::Resu
     );
     Ok(())
 }
+
+#[test]
+fn every_aws_lane_may_read_the_bronze_of_every_source_it_reads() -> anyhow::Result<()> {
+    // W121g, 2026-12-04: the units lane reads the titles and the basis outline beside its own source, and its
+    // read grant named only its own, so its vended credential was refused the basis outline's ZIP.
+    let platform: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../config/aws-platform.contract.json"
+    ))?;
+    let lanes = platform["collect"]["lanes"]
+        .as_object()
+        .context("the platform contract lists lanes")?;
+    let mut checked = 0;
+    for (id, lane) in lanes {
+        let Some(name) = lane["environment"]["LANE"]
+            .as_str()
+            .filter(|_| lane["command"] == "run-silver-refresh")
+        else {
+            continue;
+        };
+        if name == FAMILY_INSTANCE {
+            continue;
+        }
+        let contract = Lane::parse(name)?.contract()?;
+        let mut sources = contract.roles.values().cloned().collect::<BTreeSet<_>>();
+        if let Some(rule) = &contract.land {
+            sources.insert(rule.source.clone());
+        }
+        let granted = lane["read_prefixes"]
+            .as_array()
+            .context("a lane names its read prefixes")?
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect::<BTreeSet<_>>();
+        for source in sources {
+            let prefix = format!("bronze/source={source}/");
+            assert!(
+                granted.contains(prefix.as_str()),
+                "{id} reads {source} without the grant {prefix}"
+            );
+        }
+        checked += 1;
+    }
+    assert!(checked > 10, "the lanes of the platform contract were read");
+    Ok(())
+}
