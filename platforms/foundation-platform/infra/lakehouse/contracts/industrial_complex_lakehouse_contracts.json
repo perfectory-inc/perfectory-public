@@ -8951,7 +8951,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_boundary_served"
       },
       "columns": [
         {
@@ -9052,7 +9053,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY complex_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.complex_catalog"
       },
       "columns": [
         {
@@ -15113,7 +15115,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY unit, subject_code ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.lineage_review_queue"
       },
       "columns": [
         {
@@ -15420,7 +15423,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY unit, scope, place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.place_id_registry"
       },
       "columns": [
         {
@@ -15595,7 +15599,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY unit, scope, place_id, code, valid_from ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.place_id_bridge"
       },
       "columns": [
         {
@@ -15838,7 +15843,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_public_auction"
       },
       "columns": [
         {
@@ -15992,7 +15998,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_court_auction"
       },
       "columns": [
         {
@@ -16066,74 +16073,6 @@
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
-        "key": [
-          "pnu"
-        ]
-      },
-      "columns": [
-        {
-          "name": "pnu",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "ownership_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "owner_total",
-          "logical_type": "long",
-          "required": false
-        },
-        {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "published_at_utc",
-          "logical_type": "string",
-          "required": true
-        }
-      ],
-      "partition_spec": [
-        "source_snapshot_id"
-      ],
-      "sort_order": [
-        "pnu"
-      ],
-      "write_distribution": "range",
-      "quality_gates": [
-        "one row per pnu",
-        "pnu matches the cadastral grammar",
-        "every row has its section",
-        "row_digest contains content only",
-        "published_at_utc is present"
-      ],
-      "load": {
-        "unit": "derived"
-      }
-    },
-    "gold.parcel_ownership_versions": {
-      "table_name": "gold.parcel_ownership_versions",
-      "physical_format": "Parquet",
-      "serving_role": "Projection",
-      "current_row_predicate": null,
       "current_row_latest": {
         "key": [
           "pnu"
@@ -16146,7 +16085,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_ownership"
       },
       "columns": [
         {
@@ -16364,7 +16304,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_sub_parcels"
       },
       "columns": [
         {
@@ -16509,7 +16450,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_energy"
       },
       "columns": [
         {
@@ -16659,7 +16601,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_building_permits"
       },
       "columns": [
         {
@@ -16813,7 +16756,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_nearby"
       },
       "columns": [
         {
@@ -16968,7 +16912,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_demolitions"
       },
       "columns": [
         {
@@ -17127,7 +17072,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_factories"
       },
       "columns": [
         {
@@ -17287,7 +17233,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_register_masters"
       },
       "columns": [
         {
@@ -17451,7 +17398,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_real_transaction"
       },
       "columns": [
         {
@@ -17668,7 +17616,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY dataset_slug, region_level, region_code, period_kind, period ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.real_transaction_region_stats"
       },
       "columns": [
         {
@@ -17799,7 +17748,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_panel"
       },
       "columns": [
         {
@@ -17932,7 +17882,8 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu, building_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key"
+        "kind": "latest_per_key",
+        "replaces": "gold.unit_price"
       },
       "columns": [
         {

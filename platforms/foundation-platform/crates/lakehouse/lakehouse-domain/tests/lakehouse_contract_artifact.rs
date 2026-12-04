@@ -187,7 +187,7 @@ fn contract_json(contract: &LakehouseTableContract) -> Value {
         })),
         // The one SQL rendering of the rule every SQL reader substitutes into (root ADR-0564 §4).
         "current_rows_sql": contract.current_rows_sql_template(),
-        "row_versions": row_versions_json(&contract.row_versions),
+        "row_versions": row_versions_json(contract.table_name, &contract.row_versions),
         "columns": contract.columns.iter().map(|column| {
             serde_json::json!({
                 "name": column.name,
@@ -205,7 +205,7 @@ fn contract_json(contract: &LakehouseTableContract) -> Value {
 
 /// Exports how the rows pile up (root ADR-0286). A newest-per-key table's rule is the
 /// `current_row_latest` export beside it, not a second copy here.
-fn row_versions_json(row_versions: &LakehouseRowVersions) -> Value {
+fn row_versions_json(table: &str, row_versions: &LakehouseRowVersions) -> Value {
     match row_versions {
         LakehouseRowVersions::Replaced { key, twin } => {
             let mut value = match key {
@@ -223,7 +223,13 @@ fn row_versions_json(row_versions: &LakehouseRowVersions) -> Value {
             }
             value
         }
-        LakehouseRowVersions::LatestPerKey(_) => serde_json::json!({"kind": "latest_per_key"}),
+        // A table of appended row versions names the Gold it versions (the contracts' pairing,
+        // `lakehouse_domain::replaced_of`): `platform_contracts.versions_pairs` reads it, also when the
+        // versions table took that Gold's own name (root ADR-0626 rule 7).
+        LakehouseRowVersions::LatestPerKey(_) => lakehouse_domain::replaced_of(table).map_or_else(
+            || serde_json::json!({"kind": "latest_per_key"}),
+            |replaced| serde_json::json!({"kind": "latest_per_key", "replaces": replaced}),
+        ),
         LakehouseRowVersions::Editions {
             edition_column,
             newest_first,

@@ -3,12 +3,12 @@
 apiVersion: "v3.1.0"
 kind: "DataContract"
 id: "gold.parcel_ownership"
-name: "필지 토지소유 by-PNU 표"
+name: "필지 토지소유 by-PNU 표(판을 쌓는 표)"
 version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "PNU마다 그 필지의 공유인(소유구분·거주지구분·국가기관구분·소유권변동원인·변동일자·공유인수, 100명까지)과 전체 수, 집합건물 호 소유자는 소유구분별 수만 담는 데이터 종류 표(루트 ADR-0361). 계약의 종류 한 줄(parcel-ownership)이 자기 생산자를 이름 짓고, 필지 패널이 아니라 silver.land_ownership 에서 만든다. 서빙 필지판의 PNU만, 바뀐 필지만 다시 계산한다."
+  purpose: "루트 ADR-0361 의 토지소유 by-PNU 표를 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.parcel_ownership 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 옛 표를 굽는 동안은 그 표의 그림자다(옛 표 빌드 태그의 입력 핀으로 짓는다, 루트 ADR-0564 §6)."
 team:
   name: "foundation-platform"
 servers:
@@ -45,26 +45,36 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
-        partitioned: true
-        partitionKeyPosition: 1
       - name: "published_at_utc"
         physicalType: "string"
         logicalType: "string"
         required: true
+      - name: "version_seq"
+        physicalType: "long"
+        logicalType: "integer"
+        required: true
+      - name: "row_state"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
     quality:
       - type: "text"
-        description: "one row per pnu"
+        description: "append_only"
       - type: "text"
-        description: "pnu matches the cadastral grammar"
+        description: "(pnu, version_seq) unique"
       - type: "text"
-        description: "every row has its section"
+        description: "of the current rows: one row per pnu"
       - type: "text"
-        description: "row_digest contains content only"
+        description: "of the current rows: pnu matches the cadastral grammar"
       - type: "text"
-        description: "published_at_utc is present"
+        description: "of the current rows: every row has its section"
+      - type: "text"
+        description: "of the current rows: row_digest contains content only"
+      - type: "text"
+        description: "of the current rows: published_at_utc is present"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "gold-parcel-ownership"
+    value: "gold-parcel-ownership-versions"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"
@@ -78,3 +88,4 @@ customProperties:
     value:
       - "silver.land_ownership"
       - "silver.legal_dong_code_change"
+      - "silver.parcel_boundary"

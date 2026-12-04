@@ -331,3 +331,16 @@ B5a(1)의 다섯 종류 표를 굽는 작업(`by_pnu_parcel_{building_permits,de
   풀었다. Lakekeeper 의 `silver.parcel_lineage` 는 아직 비어 있어 등록부의 advance 는 그것이 채워진 뒤에 일어난다.
 - 레인은 원장 DB 를 열지 않는다(`ledgerless_lanes`).
 
+## 2026-12-04 덧붙임: Basin 이사 B5b — 토지소유 레인의 넘겨받기, 판 표가 옛 Gold 의 이름을 갖는다 (W129, 코디네이터 결정)
+
+`by_pnu_parcel_ownership_bake` 는 Spark Gold `gold.parcel_ownership` 을 굽고 있었다(레인 줄에 `gold_table` 없음). 은퇴는 곧 넘겨받기다
+(ADR-0564 §6-4, 코디네이터 12-04): 레인 줄이 `gold_table` 과 `versions_twin` 을 판 표로, Spark 작업 `gold_parcel_ownership_rebuild`
+은 영구히 끄며(간선 없음, 릴리스가 산 뒤 지움), 판정은 호스트 스크립트 대신 T17(옛 Spark Gold 대 판 표의 현재 행, 시도 하나와 결과 검사)이다.
+
+- 등록부의 최종 이름이 옛 이름과 같다(`gold.parcel_ownership_versions` → `gold.parcel_ownership`; place_id·경매·공매·실거래·필지판도
+  그렇다). 그런 옛 Gold 는 판 표의 모양을 내는 계약일 뿐 제 표가 아니다(`not_recreated`): 계약 목록에서 빠지고, 그래프에서 옛 노드와
+  그 간선이 빠진다. 짝 질문은 그 이름 자신을 답한다.
+- 계약 산출물의 판 표는 `row_versions.replaces` 로 제가 판을 쌓는 Gold 를 말하고(`lakehouse_domain::replaced_of` 에서 렌더링),
+  `platform_contracts.versions_pairs` 는 그것만 읽는다 — 옛 Gold 가 산출물에 없어도 짝이 남는다.
+- 빌드와 굽기는 B5a 의 두 레인 명령(`run-gold-versions`, `run-by-pnu-bake`)이다. 옮긴 표는 Lakekeeper 에서 다시 지어 첫 굽기는
+  전량 굽기 태그를 단 사람의 run 이다. 경매·공매·실거래는 B4 의 place_id 뒤에 같은 꼴로 간다.

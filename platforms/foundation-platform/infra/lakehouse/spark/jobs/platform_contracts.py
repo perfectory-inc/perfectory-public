@@ -309,6 +309,8 @@ def row_versions(contract: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"lakehouse contract {table} row_versions.read must be newest or pinned")
     if "twin" in value and (kind != "replaced" or not isinstance(value["twin"], str)):
         raise ValueError(f"lakehouse contract {table}: only a replaced table names its versions twin")
+    if "replaces" in value and (kind != "latest_per_key" or not isinstance(value["replaces"], str)):
+        raise ValueError(f"lakehouse contract {table}: only a table of appended row versions names the Gold it versions")
     return value
 
 
@@ -331,15 +333,10 @@ def versions_pairs(contracts: dict[str, dict[str, Any]] | None = None) -> dict[s
     `gold_versions_pairs`): every pairing question asks this, never the name's suffix."""
 
     contracts = load_lakehouse_artifact()["contracts"] if contracts is None else contracts
-    pairs = {}
-    for name, contract in contracts.items():
-        versions = contract.get("row_versions") or {}
-        if versions.get("kind") != "replaced":
-            continue
-        twin = versions_table_name(name, versions.get("twin"))
-        if twin in contracts:
-            pairs[name] = twin
-    return pairs
+    # Each table of appended row versions names the Gold it versions (`row_versions.replaces`), also when it took
+    # that Gold's own name and the Gold is no table of its own any more.
+    return {contract["row_versions"]["replaces"]: name for name, contract in contracts.items()
+            if (contract.get("row_versions") or {}).get("replaces")}
 
 
 def versions_of(replaced: str, contracts: dict[str, dict[str, Any]] | None = None) -> str | None:

@@ -537,6 +537,14 @@ pub fn industrial_complex_lakehouse_contracts() -> &'static [LakehouseTableContr
             crate::gold_versions_table::gold_versions_tables_outside_the_lanes(),
         ]
         .concat()
+        .into_iter()
+        // A Gold whose versions table took its own name (root ADR-0626 rule 7: `not_recreated`) is
+        // the shape that table is made from, not a table of its own.
+        .filter(|contract| {
+            !matches!(contract.row_versions,
+                LakehouseRowVersions::Replaced { twin: Some(twin), .. } if twin == contract.table_name)
+        })
+        .collect()
     })
 }
 
