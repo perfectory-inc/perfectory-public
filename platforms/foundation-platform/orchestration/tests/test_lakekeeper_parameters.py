@@ -13,7 +13,6 @@ parameters.tf, root ADR-0624's 2026-12-04 note), against the readers in both sta
 from __future__ import annotations
 
 import json
-import pathlib
 import sys
 import unittest
 
