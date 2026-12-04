@@ -95,6 +95,24 @@ data "aws_iam_policy_document" "cloudflare" {
     actions   = ["sns:Publish"]
     resources = [local.alarm_topic]
   }
+  # infra/identity-edge keeps the identity tunnel's token in this one secret (W130, contract identity.tunnel_secret):
+  # it makes the secret and puts its value, write-only; it never reads a value back (no GetSecretValue).
+  statement {
+    sid = "KeepTheIdentityTunnelSecret"
+    actions = [
+      "secretsmanager:CreateSecret",
+      "secretsmanager:DeleteSecret",
+      "secretsmanager:DescribeSecret",
+      "secretsmanager:GetResourcePolicy",
+      "secretsmanager:ListSecretVersionIds",
+      "secretsmanager:PutSecretValue",
+      "secretsmanager:TagResource",
+      "secretsmanager:UntagResource",
+      "secretsmanager:UpdateSecret",
+      "secretsmanager:UpdateSecretVersionStage",
+    ]
+    resources = ["arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.identity.tunnel_secret}-*"]
+  }
 }
 
 resource "aws_iam_role_policy" "cloudflare" {
