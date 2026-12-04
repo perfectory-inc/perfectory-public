@@ -137,11 +137,43 @@ fn the_pass_rows_are_one_file_in_sort_order_and_no_rows_are_no_file() -> anyhow:
 }
 
 #[test]
-fn a_table_partitioned_by_a_transform_is_refused() -> anyhow::Result<()> {
+fn a_text_truncate_partition_gets_one_file_set_per_value_and_a_bucket_is_refused(
+) -> anyhow::Result<()> {
+    // The 실거래 table, `dataset_slug` and `truncate(4, deal_ym)`: its first pass of one commit (W121g,
+    // 2026-12-04) was refused here, and the committer reads a file's truncated value back from its bounds.
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(root.path())?;
-    let refused = PassRows::open(&stage, &lakehouse_domain::SILVER_REAL_TRANSACTION, None);
-    assert!(refused.is_err());
+    let contract = &lakehouse_domain::SILVER_REAL_TRANSACTION;
+    let pass = PassRows::open(&stage, contract, None)?;
+    contract_table(
+        stage.connection(),
+        contract,
+        "three_years",
+        "SELECT * FROM (VALUES ('a', '209901'), ('a', '209912'), ('a', '209801'), ('b', '209901'))          AS v(dataset_slug, deal_ym)",
+    )?;
+    pass.add(&stage, "three_years")?;
+    let files = pass.write(&stage, &shape(contract)?, "pass")?;
+    let partitions = files
+        .iter()
+        .map(|file| -> anyhow::Result<Vec<(String, String)>> {
+            let mut statement = stage.connection().prepare(&format!(
+                "SELECT DISTINCT dataset_slug, left(deal_ym, 4) FROM read_parquet('{}')",
+                sql_path(&file.local_path)?
+            ))?;
+            Ok(statement
+                .query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?)
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    let one = |slug: &str, year: &str| vec![(slug.to_owned(), year.to_owned())];
+    assert_eq!(
+        partitions,
+        [one("a", "2098"), one("a", "2099"), one("b", "2099")]
+    );
+    let refused = PassRows::open(&stage, contract("silver.building_register_floors")?, None);
+    assert!(refused.is_err(), "a bucket partition is not split here");
     Ok(())
 }
 
