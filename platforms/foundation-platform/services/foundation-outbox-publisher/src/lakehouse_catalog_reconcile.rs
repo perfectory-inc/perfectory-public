@@ -149,6 +149,11 @@ fn validate(declaration: &Declaration) -> anyhow::Result<Vec<&'static LakehouseT
                     "{table}: the reconciler creates only names that follow the naming registry"
                 )
             })?;
+        // The layout the reconciler makes the table with: every partition and sort field names a column
+        // of the contract, checked in CI on the generated declaration before prod first makes the table
+        // (incident: 2026-12-04, `bucket(32, mgm_bldrgst_pk)` failed the prod reconcile).
+        contract_layout(contract)
+            .with_context(|| format!("{table}: the reconciler cannot lay the table out"))?;
         declared.push(contract);
     }
     for (lane, grants) in &declaration.lanes {

@@ -788,20 +788,30 @@ pub fn contract_layout(
     };
     let mut partition = UnboundPartitionSpec::builder();
     for entry in contract.partition_spec {
-        let (column, transform, name) = match entry
-            .strip_prefix("truncate(")
-            .and_then(|rest| rest.strip_suffix(')'))
-        {
-            Some(arguments) => {
+        // `truncate(width, column)` and `bucket(count, column)`, the transforms the contracts name, as Iceberg
+        // names their fields (`<column>_trunc`, `<column>_bucket`); anything else is the column itself. Incident:
+        // the first Lakekeeper reconcile of B2's tables (2026-12-04) read `bucket(32, mgm_bldrgst_pk)` as a column.
+        let transformed = [("truncate(", "_trunc"), ("bucket(", "_bucket")]
+            .into_iter()
+            .find_map(|(prefix, suffix)| {
+                entry
+                    .strip_prefix(prefix)
+                    .and_then(|rest| rest.strip_suffix(')'))
+                    .map(|arguments| (prefix, suffix, arguments))
+            });
+        let (column, transform, name) = match transformed {
+            Some((prefix, suffix, arguments)) => {
                 let (width, column) = arguments
                     .split_once(',')
-                    .with_context(|| format!("{entry} is not truncate(width, column)"))?;
+                    .with_context(|| format!("{entry} is not {prefix}n, column)"))?;
                 let column = column.trim();
-                (
-                    column,
-                    Transform::Truncate(width.trim().parse()?),
-                    format!("{column}_trunc"),
-                )
+                let width = width.trim().parse()?;
+                let transform = if prefix == "bucket(" {
+                    Transform::Bucket(width)
+                } else {
+                    Transform::Truncate(width)
+                };
+                (column, transform, format!("{column}{suffix}"))
             }
             None => (*entry, Transform::Identity, (*entry).to_owned()),
         };
