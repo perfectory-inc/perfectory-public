@@ -377,17 +377,20 @@ def step_lake_scope(canary=None):
     bucket = warehouse()["bucket"]
     writer = DECLARED.get(PRINCIPAL, {}).get("w109_smoke") == "write"
     metadata_key = body["metadata-location"].split(f"s3://{bucket}/", 1)[1]
-    probe_key = object_key(f"silver/w109_smoke/data/w109-probe-{time.time_ns()}.txt")
+    # The table's own place (the layout's {name}-{uuid}), and a string-prefix sibling of it.
+    table_prefix = body["metadata"]["location"].split(f"s3://{bucket}/", 1)[1].rstrip("/") + "/"
+    sibling_prefix = table_prefix.rstrip("/") + "_versions/"
+    probe_key = f"{table_prefix}data/w109-probe-{time.time_ns()}.txt"
     check("GET the table's metadata", 200, s3_status(lambda: s3.get_object(Bucket=bucket, Key=metadata_key)))
-    check("LIST the table's own prefix", 200, s3_status(lambda: s3.list_objects_v2(Bucket=bucket, Prefix=object_key("silver/w109_smoke/"))))
+    check("LIST the table's own prefix", 200, s3_status(lambda: s3.list_objects_v2(Bucket=bucket, Prefix=table_prefix)))
     check("PUT inside the table", 200 if writer else 403,
           s3_status(lambda: s3.put_object(Bucket=bucket, Key=probe_key, Body=b"w109 probe")))
     if writer:
         emit(note="DELETE inside the table with a write credential (R2 cannot forbid it)",
              status=s3_status(lambda: s3.delete_object(Bucket=bucket, Key=probe_key)))
-    check("LIST the string-prefix sibling silver/w109_smoke_versions/", 403,
-          s3_status(lambda: s3.list_objects_v2(Bucket=bucket, Prefix=object_key("silver/w109_smoke_versions/"))))
-    sibling_object = object_key("silver/w109_smoke_versions/metadata/x.json")
+    check("LIST the string-prefix sibling of the table's place", 403,
+          s3_status(lambda: s3.list_objects_v2(Bucket=bucket, Prefix=sibling_prefix)))
+    sibling_object = f"{sibling_prefix}metadata/x.json"
     check("GET in the sibling", 403, s3_status(lambda: s3.get_object(Bucket=bucket, Key=sibling_object)))
     check("LIST the bucket root", 403, s3_status(lambda: s3.list_objects_v2(Bucket=bucket, Delimiter="/")))
     if canary:
@@ -582,8 +585,10 @@ def step_lake_escape_create():
     bucket, key_prefix = warehouse()["bucket"], warehouse()["key_prefix"]
     cat = catalog()
     lane = PRINCIPAL != "bootstrap"
+    # Another table's place is where the catalog put it (the layout's {name}-{uuid}).
+    smoke = cat.load_table("silver.w109_smoke").location().rstrip("/")
     tries = {"bronze": f"s3://{bucket}/bronze/w109_escape_probe", "media": f"s3://{bucket}/media/w109_escape_probe",
-             "another table's path": f"{root()}/silver/w109_smoke", "inside another table": f"{root()}/silver/w109_smoke/x",
+             "another table's path": smoke, "inside another table": f"{smoke}/x",
              "the bucket root": f"s3://{bucket}", "another bucket": "s3://w109-nonexistent-probe-bucket/x"}
     if key_prefix:
         tries["a sibling of the key prefix"] = f"s3://{bucket}/{key_prefix}x/silver/w109_escape_probe"
