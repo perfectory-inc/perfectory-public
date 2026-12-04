@@ -283,9 +283,14 @@ class TheParametersAndTheirKey(unittest.TestCase):
         account = re.compile(r"^arn:aws:iam::\$\{local\.(account|contract\.account\.id)\}:")
         for name, stack in ci_stacks().items():
             stack_dir = directory(stack)
-            for address, key in aws_stack.stack(stack_dir)["resource"].get("aws_kms_key", {}).items():
+            resources = aws_stack.stack(stack_dir)["resource"]
+            # A key's policy is its own block's, held below: no other way to write one or to hand its use out.
+            for other in ("aws_kms_key_policy", "aws_kms_grant", "aws_kms_replica_key", "aws_kms_external_key", "aws_kms_replica_external_key"):
+                self.assertNotIn(other, resources, f"{name}: a key policy or grant outside aws_kms_key")
+            for address, key in resources.get("aws_kms_key", {}).items():
                 where = f"{name}: aws_kms_key.{address}"
                 self.assertNotIn("bypass_policy_lockout_safety_check", key, where)
+                self.assertIn("policy", key, f"{where}: without a policy AWS's default hands the key's use to IAM")
                 [document] = re.fullmatch(r"\$\{(data\.aws_iam_policy_document\.[a-z0-9_]+)\.json\}", key["policy"]).groups()
                 policy = body(document, stack_dir)
                 found = list(policy.get("statement", [])) + [content for block in policy.get("dynamic", {}).get("statement", [])
