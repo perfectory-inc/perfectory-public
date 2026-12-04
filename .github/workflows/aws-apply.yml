@@ -154,6 +154,9 @@ jobs:
     concurrency:
       group: aws-apply-lakekeeper-canary
       cancel-in-progress: false
+    # Whether prod's plan changes anything: prod's job applies only then (W128b, 2026-12-04).
+    outputs:
+      prod_changes: ${{ steps.prod.outputs.changes }}
     permissions:
       contents: read
       id-token: write
@@ -262,7 +265,10 @@ jobs:
           LAKEKEEPER_CANARY_R2_CREDENTIAL="$credential" python3 scripts/ci/lakekeeper-canary.py purge-retired
 
   lakekeeper-prod:
-    # After the canary (root ADR-0633), which passes at once when prod's plan leaves its inputs as they are.
+    # After the canary (root ADR-0633), which passes at once when prod's plan leaves its inputs as they are. It applies
+    # only when that plan changes anything (W128b, 2026-12-04): the reconciler takes a release's image only when the
+    # canary's inputs change (infra/aws-lakekeeper reconciler.tf release_image), so most releases leave prod's plan
+    # empty, and its apply (6 minutes: a database snapshot and a reconcile run) is skipped with its second plan.
     needs: [target, lakekeeper-canary]
     name: Apply lakekeeper-prod
     runs-on: ubuntu-24.04
@@ -291,7 +297,8 @@ jobs:
           aws-region: ap-northeast-2
           role-session-name: aws-apply-lakekeeper-prod-${{ github.run_id }}
           role-duration-seconds: 14400
-      - name: Plan and apply
+      - name: Plan and apply when prod's plan changes
+        if: ${{ needs.lakekeeper-canary.outputs.prod_changes == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.target.outputs.commit }}

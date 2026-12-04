@@ -8,9 +8,24 @@
 # gives one; the apply then runs it once per new definition, the way the migrations run, and a failed run fails the
 # apply. It injects the warehouse credential, so until the owner puts that value the task cannot start: prod gets
 # its image only after the owner's paste (docs/runbooks/lakekeeper.md).
+#
+# It takes a release's image only when the upgrade canary's inputs change (canary-inputs.tf, the reconciler's source among
+# them), so it is always an image the canary ran (its rust step is that release's publisher): the image's digest changes
+# on every release, and before this every release replaced the reconciler's definition, so every apply of prod took a
+# database snapshot and a reconcile run, 6 minutes (2026-12-04, W128b), for a publisher that had not changed. A release
+# that changes none of those inputs leaves prod's plan empty, and aws-apply skips prod's apply.
+resource "terraform_data" "release_image" {
+  count            = var.code_location_image == null ? 0 : 1
+  input            = var.code_location_image
+  triggers_replace = [terraform_data.canary_inputs.output]
+  lifecycle {
+    ignore_changes = [input]
+  }
+}
 
 locals {
-  reconciler = local.env.reconciler
+  release_image = var.code_location_image == null ? null : terraform_data.release_image[0].output
+  reconciler    = local.env.reconciler
   # What the catalog holds: prod's is generated from the pipeline graph (scripts/catalog/declared_definitions.py,
   # root ADR-0626 §9), never a hand list; dev's contract declares its own (none: its probes make theirs).
   # (One text either way, so both arms have one type: the generated file, or the contract's own lists.)
@@ -94,7 +109,7 @@ resource "aws_ecs_task_definition" "reconciler" {
   }
   container_definitions = jsonencode([{
     name       = "reconciler"
-    image      = var.code_location_image
+    image      = local.release_image
     essential  = true
     entryPoint = ["/opt/foundation-platform/release/foundation-outbox-publisher"]
     command    = ["reconcile-lakehouse-catalog"]
