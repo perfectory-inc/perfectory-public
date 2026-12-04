@@ -78,6 +78,7 @@ LAKEHOUSE_CONTRACTS = PLATFORM_ROOT / "infra" / "lakehouse" / "contracts"
 # What the Lakekeeper catalog holds and which lane holds which grant (generated, root ADR-0418), and the catalog's
 # production contract (its name names the principal slots).
 LAKEKEEPER = PLATFORM_ROOT / "config" / "lakekeeper-declaration.v1.json"
+TABLE_MOVES = PLATFORM_ROOT / "config" / "table-moves.contract.json"
 LAKEKEEPER_CONTRACT = PLATFORM_ROOT / "config" / "lakekeeper-prod.contract.json"
 # The quality job's evaluation of the data contracts' rules, which a load lane runs after it materializes (W109f).
 QUALITY = PLATFORM_ROOT / "scripts" / "ops" / "data-quality-check.py"
@@ -846,11 +847,18 @@ def ledger_exports(store, bucket):
     return sorted(keys)
 
 
-def import_ledger(run_id, secrets_client, lambda_client, log, program=None, store_factory=object_store, declaration=None):
+def table_moves():
+    """The names of the table groups that move once (config/table-moves.contract.json, which table_move.rs compiles in)."""
+    return [move["name"] for move in json.loads(TABLE_MOVES.read_text(encoding="utf-8"))["moves"]]
+
+
+def import_ledger(run_id, secrets_client, lambda_client, log, program=None, store_factory=object_store, declaration=None,
+                  moves=None):
     """The rollout's one-off (root ADR-0616 A4): every host ledger export into the AWS ledger, through the
     publisher's `import-bronze-ledger-rows`, which keeps every row already there (so a second run imports
     nothing). Returns the export keys; RunFailed on the first that does not import, and before any import while a
-    source the declaration moves (ledger_sources) has no export yet: the host job bronze_ledger_export may run after
+    source the declaration moves (ledger_sources) or a table group that moves (config/table-moves.contract.json) has
+    no export yet: the host job bronze_ledger_export may run after
     this apply, so the step stays tainted and the next apply imports it (infra/aws/ledger-import.tf runs it only when
     ledger_sources or the importer changes, W126h)."""
     platform = contract()
@@ -861,6 +869,8 @@ def import_ledger(run_id, secrets_client, lambda_client, log, program=None, stor
     store = store_factory({**credentials, "writer": reader})
     exports = ledger_exports(store, credentials["bucket"])
     declared = {source for sources in (declaration or lakekeeper_declaration())["ledger_sources"].values() for source in sources}
+    # The table groups that move once (config/table-moves.contract.json, W130): their exports are due as a source's.
+    declared |= set(table_moves() if moves is None else moves)
     # `<date YYYY-MM-DD>-<source>.jsonl.gz`, as the publisher's bronze_ledger_move::exported_source reads it.
     missing = sorted(declared - {key[len(LEDGER_EXPORTS) + 11:-len(".jsonl.gz")] for key in exports})
     if missing:

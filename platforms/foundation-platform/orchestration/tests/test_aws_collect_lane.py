@@ -478,12 +478,28 @@ class TheLedgerImport(unittest.TestCase):
             imported = collect_lane.import_ledger("run-1", secrets_for(), vendor, [].append,
                                                   program=[sys.executable, str(fake)],
                                                   store_factory=lambda credentials: Store(exports),
-                                                  declaration=self.DECLARATION)
+                                                  declaration=self.DECLARATION, moves=())
             lines = seen.read_text(encoding="utf-8").splitlines()
         self.assertEqual(imported, sorted(key for key in exports if key.endswith(".jsonl.gz")))
         self.assertEqual([line.split()[1] for line in lines], imported)
         self.assertTrue(all(line.startswith("import-bronze-ledger-rows ") and line.endswith(" rt") for line in lines))
         self.assertEqual(vendor.calls[0][0].rsplit(":", 1)[1], collect_lane.LEDGER_IMPORT)
+
+
+class ATableGroupIsDueAsASourceIs(unittest.TestCase):
+    """W130: a table group of config/table-moves.contract.json with no export yet fails the import, as a declared
+    source does, so the step stays tainted and the next apply imports it (the gap of 2026-12-04)."""
+
+    def test_a_group_without_an_export_fails_the_import(self):
+        exports = {f"{collect_lane.LEDGER_EXPORTS}2026-11-28-a__b.jsonl.gz": b"x"}
+        vendor = Vendor({**Vendor().answer, "reader": {"access_key_id": "rk", "secret_access_key": "rs", "session_token": "rt"}})
+        with self.assertRaisesRegex(collect_lane.RunFailed, "industrial-complex"):
+            collect_lane.import_ledger("run-1", secrets_for(), vendor, [].append, program=[sys.executable, "-c", "pass"],
+                                       store_factory=lambda credentials: Store(exports),
+                                       declaration={"ledger_sources": {"lane": ["a__b"]}}, moves=["industrial-complex"])
+
+    def test_the_contract_names_the_groups(self):
+        self.assertEqual(collect_lane.table_moves(), ["lineage-stewardship", "industrial-complex"])
 
 
 class WhatBronzeLacks(unittest.TestCase):

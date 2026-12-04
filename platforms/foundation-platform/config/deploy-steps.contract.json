@@ -98,6 +98,7 @@
                  "infra/systemd/foundation-bronze-ledger-export.service",
                  "services/foundation-outbox-publisher/src/bronze_ledger_move.rs",
                  "services/foundation-outbox-publisher/src/table_move.rs",
+                 "config/table-moves.contract.json",
                  "config/lakekeeper-declaration.v1.json"]
     }
   }

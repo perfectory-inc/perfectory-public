@@ -1,0 +1,29 @@
+{
+  "$comment": "The catalog tables whose writer moved to AWS, by group (root ADR-0635 and its 2026-12-04 addendum, W130). Each group's rows go once from the host's Bronze ledger export (control/evidence/ledger_move/<date>-<name>.jsonl.gz, the publisher's table_move.rs) to the AWS ledger's import (infra/aws/ledger-import.tf, collect_lane.import_ledger), and the host takes foundation-api's write on them away (infra/compose/moved-tables-read-only-here.sql, which names exactly these tables: orchestration/tests/test_table_move.py). The import runs when this file changes and fails while a group has no export yet, so the next apply imports it (the gap of 2026-12-04: a group exported after the apply that added it was never imported). `tables` are [table, key] in the order an import writes them; `self_reference` names a table whose rows reference rows of the same table, written each after the one it references.",
+  "schema_version": 1,
+  "moves": [
+    {
+      "name": "lineage-stewardship",
+      "schema": "foundation-platform.lineage_steward_rows.v1",
+      "decision": "root ADR-0635 (coordinator 2026-12-03)",
+      "tables": [
+        ["lineage_review_item", "item_id"],
+        ["lineage_review_claim", "item_id"],
+        ["lineage_steward_decision", "decision_id"],
+        ["lineage_steward_approval", "approval_id"],
+        ["lineage_steward_fold", "decision_id"]
+      ],
+      "self_reference": {"table": "lineage_steward_decision", "key": "decision_id", "column": "supersedes_decision_id"}
+    },
+    {
+      "name": "industrial-complex",
+      "schema": "foundation-platform.industrial_complex_rows.v1",
+      "decision": "root ADR-0635 2026-12-04 addendum (W130)",
+      "tables": [
+        ["industrial_complex", "id"],
+        ["industrial_complex_retired_id", "retired_id"]
+      ],
+      "self_reference": null
+    }
+  ]
+}

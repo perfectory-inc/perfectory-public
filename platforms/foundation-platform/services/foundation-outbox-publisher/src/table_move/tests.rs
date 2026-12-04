@@ -1,29 +1,35 @@
 use anyhow::Context;
 use serde_json::json;
 
-use super::{in_import_order, named, referenced_first, MOVES};
+use super::{in_import_order, moves, named, referenced_first};
 use crate::bronze_ledger_move::{exported_source, gzip, parse_rows, EXPORT_PREFIX, EXPORT_SUFFIX};
 
 fn group(name: &str) -> anyhow::Result<&'static super::TableMove> {
-    named(name).with_context(|| format!("no move named {name}"))
+    named(name)?.with_context(|| format!("no move named {name}"))
 }
 
 #[test]
 fn every_export_is_named_where_a_source_would_be_and_names_its_group() -> anyhow::Result<()> {
     // The Bronze export's "already exported" set and the import's dispatch both read the name from the key.
-    for moved in &MOVES {
+    for moved in moves()? {
         let key = format!("{EXPORT_PREFIX}2099-01-01-{}{EXPORT_SUFFIX}", moved.name);
         let name = exported_source(&key).context("a move's key names it")?;
-        assert_eq!(named(name).map(|found| found.name), Some(moved.name));
+        assert_eq!(
+            named(name)?.map(|found| found.name.as_str()),
+            Some(moved.name.as_str())
+        );
     }
     // A source slug names no group, so its export stays a Bronze ledger export.
-    assert!(named("industrylandorkr__industrial_complex_list").is_none());
+    assert!(named("industrylandorkr__industrial_complex_list")?.is_none());
     Ok(())
 }
 
 #[test]
-fn no_table_moves_in_two_groups_and_no_two_groups_share_a_schema() {
-    let tables: Vec<&str> = MOVES.iter().flat_map(|moved| moved.table_names()).collect();
+fn no_table_moves_in_two_groups_and_no_two_groups_share_a_schema() -> anyhow::Result<()> {
+    let tables: Vec<&str> = moves()?
+        .iter()
+        .flat_map(|moved| moved.table_names())
+        .collect();
     let mut unique = tables.clone();
     unique.sort_unstable();
     unique.dedup();
@@ -32,10 +38,11 @@ fn no_table_moves_in_two_groups_and_no_two_groups_share_a_schema() {
         tables.len(),
         "a table in two groups: {tables:?}"
     );
-    let mut schemas: Vec<&str> = MOVES.iter().map(|moved| moved.schema).collect();
+    let mut schemas: Vec<&str> = moves()?.iter().map(|moved| moved.schema.as_str()).collect();
     schemas.sort_unstable();
     schemas.dedup();
-    assert_eq!(schemas.len(), MOVES.len());
+    assert_eq!(schemas.len(), moves()?.len());
+    Ok(())
 }
 
 #[test]
@@ -49,7 +56,7 @@ fn the_steward_export_is_read_back_and_another_group_s_is_not() -> anyhow::Resul
         json!({"table": "lineage_review_item", "row": {"item_id": "i"}}),
         json!({"table": "lineage_steward_decision", "row": {"decision_id": "d", "item_id": "i"}}),
     ];
-    let (read, rows) = parse_rows(&gzip(&lines)?, moved.schema, &moved.table_names())?;
+    let (read, rows) = parse_rows(&gzip(&lines)?, &moved.schema, &moved.table_names())?;
     assert_eq!(read, header);
     assert_eq!(rows.len(), 2);
     // A Bronze export or another group's is not a steward export, and a cut one never imports.
@@ -60,8 +67,8 @@ fn the_steward_export_is_read_back_and_another_group_s_is_not() -> anyhow::Resul
     )
     .is_err());
     let complexes = group("industrial-complex")?;
-    assert!(parse_rows(&gzip(&lines)?, complexes.schema, &complexes.table_names()).is_err());
-    assert!(parse_rows(&gzip(&lines[..2])?, moved.schema, &moved.table_names()).is_err());
+    assert!(parse_rows(&gzip(&lines)?, &complexes.schema, &complexes.table_names()).is_err());
+    assert!(parse_rows(&gzip(&lines[..2])?, &moved.schema, &moved.table_names()).is_err());
     Ok(())
 }
 
