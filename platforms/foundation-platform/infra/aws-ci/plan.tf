@@ -2,9 +2,13 @@
 # plans with -lock=false), and the configuration of what the stacks manage, by each service's describe and
 # list calls. No call that returns a workload's data is here: no secret value (every secret version of the
 # stacks is write-only, which the provider reads by ListSecretVersionIds alone), no log event, no object but
-# the states, no function invocation, no shell in a task. One value a plan does read is a secret: Cognito's
-# DescribeUserPoolClient returns the client's secret, which the Lakekeeper stack's state holds too (root
-# ADR-0619's 2026-11-27 note); the plan role reaches no more than the states already hold.
+# the states, no function invocation, no shell in a task. Two reads do return a secret, and each only one the
+# states already hold: Cognito's DescribeUserPoolClient returns the client's secret, which the Lakekeeper stack's
+# state holds too (root ADR-0619's 2026-11-27 note); and the refresh of an SSM parameter reads its value
+# decrypted (provider 6.72.0 internal/service/ssm/parameter.go, read: findParameterByName(..., true)), which is
+# the parameter's value in the state. So GetParameter is granted under the managed names alone
+# (ReadTheStacksParameters), and its decryption is the parameters' key's to grant through SSM (root ADR-0627's
+# 2026-12-04 note); no IAM statement here gives kms:Decrypt.
 
 data "aws_iam_policy_document" "plan" {
   statement {
@@ -73,7 +77,14 @@ data "aws_iam_policy_document" "plan" {
       "sns:ListSubscriptionsByTopic",
       "sns:ListTagsForResource",
       "sns:ListTopics",
+      "ssm:DescribeParameters",
     ]
     resources = ["*"]
+  }
+  # The stacks' SSM parameters, under the managed names only (the header: a refresh reads the value).
+  statement {
+    sid       = "ReadTheStacksParameters"
+    actions   = ["ssm:GetParameter", "ssm:ListTagsForResource"]
+    resources = local.managed_parameters
   }
 }

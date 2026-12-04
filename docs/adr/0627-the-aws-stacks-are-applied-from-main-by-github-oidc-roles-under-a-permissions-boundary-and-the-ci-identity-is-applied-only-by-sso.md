@@ -182,3 +182,20 @@ CI 와 노트북이 같은 스크립트로 계획하고 적용한다. 스택의 
 치우므로, 자기 릴리스만 적용하는 run 은 적용해야 할 릴리스의 run 을 밀어내고 아무것도 하지 않을 수 있었다. 2026-12-02 02:42Z 실패한 빌드의 run 이
 342ebf86 의 기다리던 run 을 밀어냈다(뒤의 9ceef878 이 덮었다). 이미 적용된 릴리스의 계획은 비어 있으므로 되풀이는 계획 시간만 든다. 시험:
 `test_aws_stack_script.py` `TheReleaseAnApplyRunApplies`.
+
+## 덧붙임 (2026-12-04, W128 L2)
+
+W128 L2 는 Lakekeeper 의 Cognito principal 28개를 Secrets Manager 에서 SSM Parameter Store 로 옮긴다(비밀 하나 0.40 USD/월, 비용 정리).
+그 매개변수와 그것을 암호화하는 고객 관리 KMS 키 하나를 CI 가 계획·적용하도록 두 역할을 이렇게 넓힌다. 결정은 그대로다.
+
+- 계획 역할: `ssm:DescribeParameters`(자원 수준이 없는 호출), 그리고 `ssm:GetParameter`·`ssm:ListTagsForResource` 는 관리 이름(`ci.managed_names`)
+  아래 매개변수만. provider 6.72.0 의 새로고침은 매개변수 값을 늘 복호화해 읽는다(`internal/service/ssm/parameter.go` read 의
+  `findParameterByName(ctx, conn, d.Id(), true)`). 그 값은 상태에도 있으므로 §3 의 "일의 데이터를 읽지 않는다" 에 상태 객체와 같은 예외를 하나 더 둔다:
+  상태가 이미 가진 값만. 복호화(`kms:Decrypt`)는 IAM 에 두지 않는다. 키 정책이 SSM 을 거칠 때만(`kms:ViaService`) 준다.
+- 적용 역할: 관리 이름 아래 매개변수의 Put·Delete·태그. KMS 키는 프로젝트 태그(`project`)를 달고서만 만들고(`aws:RequestTag`), 그 태그를 단 키만
+  관리한다(`aws:ResourceTag`: 정책·회전·삭제 예약·별칭·설명). 별칭은 관리 이름 아래만. 어떤 키의 암호 작업도 IAM 이 주지 않는다(키마다 제 정책이 준다).
+  이 스택의 키(edge state)도 기본 태그로 같은 태그를 달므로 `local.ci_identity` 에 넣어 `NeverTheCiIdentity` 가 막는다.
+- `ssm:*` 은 주지 않는다: SendCommand·StartSession 은 셸이다.
+- 시험(ADR-0001): `test_aws_ci_identity.py` 의 `test_no_plan_action_returns_a_workload_s_data` 는 예외 둘을 문장(sid)까지 고정하고,
+  `TheParametersAndTheirKey` 는 SSM 호출이 매개변수의 읽기·쓰기뿐임을, IAM 이 키의 암호 작업을 주지 않음을, 키는 태그를 달고서만 만들고 관리함을,
+  이 스택의 키가 모두 `ci_identity` 에 있음을 지킨다.

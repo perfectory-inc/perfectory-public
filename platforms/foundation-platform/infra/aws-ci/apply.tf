@@ -8,8 +8,11 @@
 # apply role itself through a role it makes, is the boundary: everything but IAM's writes, the organization, the
 # states and sharing a resource with another account. Two things stay with the SSO profile: this stack, and the
 # state bucket's settings (its policy, public access block, versioning, encryption, lifecycle), so no apply can
-# open the states or shorten their history. An apply needs no secret value and no shell in a task, and makes no
-# resource policy that lets another account in, so it is refused those too.
+# open the states or shorten their history. An apply needs no secret value from Secrets Manager and no shell in a
+# task, and makes no resource policy that lets another account in, so it is refused those too. The values it
+# does write and read back are the stacks' SSM parameters (under the managed names), which its states hold
+# anyway; their key's policy, not this one, lets it encrypt and decrypt them, and only through SSM (root
+# ADR-0627's 2026-12-04 note). No ssm:* here: SendCommand and StartSession would be a shell.
 
 locals {
   regional = ["ap-northeast-2"]
@@ -107,6 +110,58 @@ data "aws_iam_policy_document" "apply" {
       variable = "kms:ViaService"
       values   = ["rds.${local.region}.amazonaws.com", "secretsmanager.${local.region}.amazonaws.com"]
     }
+  }
+  # The stacks' SSM parameters (plan.tf ReadTheStacksParameters reads them back), by the managed names.
+  statement {
+    sid       = "WriteTheStacksParameters"
+    actions   = ["ssm:AddTagsToResource", "ssm:DeleteParameter", "ssm:PutParameter", "ssm:RemoveTagsFromResource"]
+    resources = local.managed_parameters
+  }
+  # The customer managed keys the stacks make (the parameters' key): made only with the project's tag, kept only
+  # while they carry it, and named only under the managed names. Their use is each key's own policy: no
+  # cryptographic action is granted here. This stack's own key carries the tag too and is denied by
+  # NeverTheCiIdentity (local.ci_identity).
+  statement {
+    sid       = "MakeKeysOnlyWithTheProjectsTag"
+    actions   = ["kms:CreateKey", "kms:TagResource"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = local.regional
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/project"
+      values   = [local.contract.tags.project]
+    }
+  }
+  statement {
+    sid = "KeepTheProjectsKeys"
+    actions = [
+      "kms:CancelKeyDeletion",
+      "kms:CreateAlias",
+      "kms:DeleteAlias",
+      "kms:DisableKeyRotation",
+      "kms:EnableKeyRotation",
+      "kms:PutKeyPolicy",
+      "kms:ScheduleKeyDeletion",
+      "kms:TagResource",
+      "kms:UntagResource",
+      "kms:UpdateAlias",
+      "kms:UpdateKeyDescription",
+    ]
+    resources = ["arn:aws:kms:${local.region}:${local.account}:key/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/project"
+      values   = [local.contract.tags.project]
+    }
+  }
+  statement {
+    sid       = "NameTheProjectsKeys"
+    actions   = ["kms:CreateAlias", "kms:DeleteAlias", "kms:UpdateAlias"]
+    resources = local.managed_aliases
   }
   # A private DNS namespace is a Route 53 private hosted zone that Cloud Map makes with the caller's rights.
   statement {

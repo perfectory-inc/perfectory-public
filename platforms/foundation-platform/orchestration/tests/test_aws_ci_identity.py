@@ -4,7 +4,12 @@ infra/aws-ci and the stacks the contract's `ci.stacks` names, as the parser read
 
 - each role trusts one subject, built from tools/github/repository-identity.json: the plan role a pull request,
   the apply role main's environment, the one tools/github/environments.json lets only main deploy to;
-- the plan role reads and changes nothing, and no call it may make returns a workload's data;
+- the plan role reads and changes nothing, and no call it may make returns a workload's data but the two a refresh
+  needs, each a value its state holds too: the state objects and the stacks' SSM parameters, under the managed
+  names (root ADR-0627's 2026-12-04 note);
+- the SSM calls are the parameters' reads and writes alone (no shell: SendCommand, StartSession), and the keys
+  the apply role makes carry the project's tag, are kept only while they do and are used only by their own
+  policy: no IAM statement grants a key's cryptography; this stack's own key is never the apply role's;
 - every type a ci stack declares has its service in the plan role's reads and, for a resource, in the apply
   role's writes, so a new kind of resource cannot reach main before the role can apply it (root ADR-0627 §5:
   the class the 2026-11-24 drift cases named, code needing what its definition does not grant);
@@ -64,6 +69,7 @@ SERVICES = {
     "aws_security_group": "ec2",
     "aws_service_discovery_": "servicediscovery",
     "aws_sns_": "sns",
+    "aws_ssm_": "ssm",
     "aws_subnet": "ec2",
     "aws_vpc": "ec2",
 }
@@ -194,12 +200,85 @@ class ThePlanRoleOnlyReads(unittest.TestCase):
         self.assertEqual([action for action in allowed("data.aws_iam_policy_document.plan") if not READ_VERB.match(action)], [])
 
     def test_no_plan_action_returns_a_workload_s_data(self) -> None:
-        reads = allowed("data.aws_iam_policy_document.plan")
-        state = statements("data.aws_iam_policy_document.plan", CI_STACK)["ReadTheStateObjects"]
+        plan = statements("data.aws_iam_policy_document.plan", CI_STACK)
+        state = plan["ReadTheStateObjects"]
         self.assertEqual(state["resources"], '${[for key in concat(local.ci_state_keys, [local.ci.state_key]) : "${local.state_bucket}/${key}*"]}')
-        for call in DATA_CALLS:
-            matching = [action for action in reads if fnmatch.fnmatchcase(call, action) and not (call == "s3:GetObject" and action == "s3:GetObject")]
-            self.assertEqual(matching, [], f"the plan role may call {call}")
+        # The two data calls a refresh makes, each returning what the states hold: the state objects, and an SSM
+        # parameter's value, which the provider reads decrypted (6.72.0 internal/service/ssm/parameter.go), under the
+        # managed names only. Its decryption is the parameters' key's to grant through SSM, so kms:Decrypt stays
+        # out of every statement (root ADR-0627's 2026-12-04 note).
+        parameters = plan["ReadTheStacksParameters"]
+        self.assertEqual((parameters["actions"], parameters["resources"]),
+                         (["ssm:GetParameter", "ssm:ListTagsForResource"], "${local.managed_parameters}"))
+        managed = body("local.managed_parameters", CI_STACK)
+        self.assertIn("local.ci.managed_names", managed)
+        self.assertIn(":parameter/${name}-*", managed)
+        exceptions = {("s3:GetObject", "ReadTheStateObjects"), ("ssm:GetParameter", "ReadTheStacksParameters")}
+        for sid, statement in plan.items():
+            if statement.get("effect", "Allow") != "Allow":
+                continue
+            for call in DATA_CALLS:
+                matching = [action for action in statement.get("actions", [])
+                            if fnmatch.fnmatchcase(call, action) and (call, sid) not in exceptions]
+                self.assertEqual(matching, [], f"{sid}: the plan role may call {call}")
+
+
+# Every SSM call either role may make: the parameters' reads and writes. Anything else of the service is a shell
+# in an instance or a task (SendCommand, StartSession) or a document that runs one.
+SSM_CALLS = {"ssm:AddTagsToResource", "ssm:DeleteParameter", "ssm:DescribeParameters", "ssm:GetParameter",
+             "ssm:ListTagsForResource", "ssm:PutParameter", "ssm:RemoveTagsFromResource"}
+# A key's cryptography: who may do these is the key's own policy, never the CI roles' IAM.
+KEY_CRYPTOGRAPHY = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey", "kms:GenerateDataKeyWithoutPlaintext",
+                    "kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:CreateGrant"]
+
+
+class TheParametersAndTheirKey(unittest.TestCase):
+    def test_the_roles_ssm_calls_are_the_parameters_alone(self) -> None:
+        for document in ("data.aws_iam_policy_document.plan", "data.aws_iam_policy_document.apply"):
+            ssm = [action for action in allowed(document) if action.startswith("ssm:")]
+            self.assertLessEqual(set(ssm), SSM_CALLS, document)
+            for shell in ("ssm:SendCommand", "ssm:StartSession", "ssm:StartAutomationExecution"):
+                self.assertEqual([action for action in allowed(document) if fnmatch.fnmatchcase(shell, action)], [], document)
+        writes = statements("data.aws_iam_policy_document.apply", CI_STACK)["WriteTheStacksParameters"]
+        self.assertEqual(writes["resources"], "${local.managed_parameters}")
+
+    def test_no_iam_statement_grants_a_key_s_cryptography(self) -> None:
+        for document in ("data.aws_iam_policy_document.plan", "data.aws_iam_policy_document.apply"):
+            for sid, statement in statements(document, CI_STACK).items():
+                if statement.get("effect", "Allow") != "Allow":
+                    continue
+                granted = [call for call in KEY_CRYPTOGRAPHY for action in statement.get("actions", [])
+                           if fnmatch.fnmatchcase(call, action)]
+                if sid == "LetTheServicesUseTheirKeys":
+                    # RDS and Secrets Manager's grants on the account's AWS managed keys, through those services only.
+                    self.assertEqual(granted, ["kms:CreateGrant"])
+                    [via] = statement["condition"]
+                    self.assertEqual((via["test"], via["variable"]), ("StringEquals", "kms:ViaService"))
+                    continue
+                self.assertEqual(granted, [], f"{document} {sid}")
+
+    def test_a_key_is_made_with_the_project_s_tag_and_kept_while_it_carries_it(self) -> None:
+        apply = statements("data.aws_iam_policy_document.apply", CI_STACK)
+        project = {"test": "StringEquals", "variable": "aws:RequestTag/project", "values": ["${local.contract.tags.project}"]}
+        made = apply["MakeKeysOnlyWithTheProjectsTag"]
+        self.assertEqual(sorted(made["actions"]), ["kms:CreateKey", "kms:TagResource"])
+        self.assertIn(project, made["condition"])
+        kept = apply["KeepTheProjectsKeys"]
+        self.assertEqual(kept["condition"], [{**project, "variable": "aws:ResourceTag/project"}])
+        self.assertEqual(kept["resources"], ["arn:aws:kms:${local.region}:${local.account}:key/*"])
+        self.assertEqual(apply["NameTheProjectsKeys"]["resources"], "${local.managed_aliases}")
+        for sid, statement in apply.items():
+            if statement.get("effect", "Allow") == "Allow" and "kms:CreateKey" in statement.get("actions", []):
+                self.assertEqual(sid, "MakeKeysOnlyWithTheProjectsTag")
+
+    def test_this_stack_s_own_keys_are_never_the_apply_role_s(self) -> None:
+        # Every key this stack makes carries the project's tag (its default tags) like the keys the apply role keeps,
+        # so each is in local.ci_identity, which NeverTheCiIdentity denies the apply role.
+        identity = body("local.ci_identity", CI_STACK)
+        keys = aws_stack.stack(CI_STACK)["resource"].get("aws_kms_key", {})
+        self.assertTrue(keys)
+        for name in keys:
+            self.assertIn(f"${{aws_kms_key.{name}.arn}}", identity)
 
 
 class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):

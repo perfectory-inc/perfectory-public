@@ -31,10 +31,16 @@ locals {
   # service condition (apply.tf HandRdsItsMonitoringRoles).
   rds_monitoring_roles = [for name in local.ci.managed_names : "arn:aws:iam::${local.account}:role/${name}*-rds-monitoring"]
   managed_policies     = flatten([for name in local.ci.managed_names : ["arn:aws:iam::${local.account}:policy/${name}-*", "arn:aws:iam::${local.account}:policy/${name}/*"]])
+  # The SSM parameters and the KMS key aliases the stacks keep, by the same names (/<name>-.../ or /<name>/...).
+  managed_parameters = flatten([for name in local.ci.managed_names : ["arn:aws:ssm:${local.region}:${local.account}:parameter/${name}-*", "arn:aws:ssm:${local.region}:${local.account}:parameter/${name}/*"]])
+  managed_aliases    = flatten([for name in local.ci.managed_names : ["arn:aws:kms:${local.region}:${local.account}:alias/${name}-*", "arn:aws:kms:${local.region}:${local.account}:alias/${name}/*"]])
+  # This stack's own: the roles, their policies, the issuer, and the edge states' key, which carries the project's
+  # tag like the keys the apply role keeps (apply.tf KeepTheProjectsKeys) and so is named here.
   ci_identity = [
     "arn:aws:iam::${local.account}:role${local.ci.path}*",
     "arn:aws:iam::${local.account}:policy${local.ci.path}*",
     "arn:aws:iam::${local.account}:oidc-provider/${local.ci.oidc.issuer}",
+    aws_kms_key.edge_state.arn,
   ]
 }
 
