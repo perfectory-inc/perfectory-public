@@ -26,7 +26,7 @@ last_reviewed: 2026-10-14
    공식 목록의 시도 중 하나라도 회차 파일이 없거나 스냅숏이 비었으면 멈춘다. 결과는 `--out-dir` 옆에 쓴다. 제외한 행은 사유별로
    `merge-report.json` 에 남는다(코드 형식이 아닌 필지 파편 행이 매 회차 약 300개).
 3. `infra/lakehouse/spark/jobs/administrative_boundaries_handoff_to_silver.py --legal-dong-change-table silver.legal_dong_code_change [--predecessor-parcel-snapshot-id <개편 전 필지 스냅숏>]`
-   — `silver.administrative_boundaries` 에 회차 스냅숏을 덧붙인다. 코드가 바뀐 동은 옛 동의 id 를 잇는다.
+   — `silver.administrative_boundary` 에 회차 스냅숏을 덧붙인다. 코드가 바뀐 동은 옛 동의 id 를 잇는다.
    "새 법정동코드 ← 옛 법정동코드"는 코드 변경표의 view 로 읽는다(루트 ADR-0145, 리→읍면 올림 포함).
    손으로 만드는 선행 코드 파일은 없다. 동 둘이 하나로 합쳐졌으면 필지 스냅숏에서 필지를 더 많이 가진 쪽이 id 를 잇는다.
    그다음 `infra/lakehouse/spark/jobs/place_id_release_to_gold.py --unit admin --release-id admin-<UTC 시각> --previous-release-id <앞 release_id> --allow-non-smoke-write`

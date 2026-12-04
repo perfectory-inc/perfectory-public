@@ -65,7 +65,7 @@ CROSSWALK_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/d
                         "a_crosswalk_build_is_the_first_append_into_the_empty_table")
 # A table whose job writes it its own way: the test that loads its empty table, as module.Class.method.
 OWN_WRITERS = {
-    "silver.administrative_boundaries": "test_silver_first_load_iceberg.AdministrativeBoundariesFirstLoadTest."
+    "silver.administrative_boundary": "test_silver_first_load_iceberg.AdministrativeBoundariesFirstLoadTest."
                                         "test_the_first_snapshot_into_an_empty_table_is_one_commit",
     "silver.map_edit_ledger": "test_silver_first_load_iceberg.MapEditLedgerFirstLoadTest."
                               "test_the_first_edits_into_an_empty_ledger_are_appended_once",

@@ -540,7 +540,7 @@ pub const GOLD_PLACE_ID_REGISTRY: LakehouseTableContract = LakehouseTableContrac
         "status is current, historic or redirected",
         "redirect_to is set only for redirected",
     ],
-    // silver.parcel_registry · silver.administrative_boundaries 에서 발행마다 (unit, scope) 단위로 다시 쓴다.
+    // silver.parcel_registry · silver.administrative_boundary 에서 발행마다 (unit, scope) 단위로 다시 쓴다.
     load: LakehouseLoadUnit::Derived,
 };
 
@@ -606,7 +606,7 @@ pub const GOLD_PLACE_ID_BRIDGE: LakehouseTableContract = LakehouseTableContract 
         "a code maps to one place_id at any time",
         "valid_to is empty only for the open period",
     ],
-    // silver.parcel_registry · silver.administrative_boundaries 에서 발행마다 (unit, scope) 단위로 다시 쓴다.
+    // silver.parcel_registry · silver.administrative_boundary 에서 발행마다 (unit, scope) 단위로 다시 쓴다.
     load: LakehouseLoadUnit::Derived,
 };
 

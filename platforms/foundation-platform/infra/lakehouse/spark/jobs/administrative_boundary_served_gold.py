@@ -4,7 +4,7 @@
 Root ADR-0112 §7·§9, the administrative unit. The same fold as the industrial complex one
 (`served_gold_common.py`): the store's unfolded edits are appended to `silver.map_edit_ledger`
 once each, every ledgered `admin` edit is applied in `change_seq` order over the newest snapshot
-of `silver.administrative_boundaries`, the served table is rewritten, and the tile bake gets a
+of `silver.administrative_boundary`, the served table is rewritten, and the tile bake gets a
 create-only JSONL plus a summary naming the committed Gold snapshot.
 
 Silver and the edits are both EPSG:4326, so nothing is reprojected on the way.
@@ -32,12 +32,12 @@ FEATURE_ID_PROPERTY = "administrative_unit_id"
 # The tile properties besides the id; the bake carries exactly these.
 TILE_PROPERTIES: tuple[str, ...] = ("scope_kind", "canonical_code", "display_name")
 
-SILVER_CONTRACT = load_lakehouse_contract("silver.administrative_boundaries")
+SILVER_CONTRACT = load_lakehouse_contract("silver.administrative_boundary")
 SERVED_CONTRACT = load_lakehouse_contract("gold.administrative_boundary_served")
 SERVED_COLUMNS: tuple[str, ...] = column_names(SERVED_CONTRACT)
 GEOMETRY_SRID: int = declared_geometry_srid(SERVED_CONTRACT)
 if declared_geometry_srid(SILVER_CONTRACT) != GEOMETRY_SRID:
-    raise ValueError("silver.administrative_boundaries and the served table must share one CRS")
+    raise ValueError("silver.administrative_boundary and the served table must share one CRS")
 IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 DEFAULT_MAX_ROWS = 100_000
 
@@ -49,7 +49,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--summary-output", help="Path for the run summary JSON.")
     parser.add_argument("--iceberg-catalog-name", default="lakehouse")
     parser.add_argument("--iceberg-namespace", default="silver")
-    parser.add_argument("--iceberg-table", default="administrative_boundaries")
+    parser.add_argument("--iceberg-table", default="administrative_boundary")
     parser.add_argument("--ledger-iceberg-namespace", default="silver")
     parser.add_argument("--ledger-iceberg-table", default="map_edit_ledger")
     parser.add_argument("--served-iceberg-namespace", default="gold")

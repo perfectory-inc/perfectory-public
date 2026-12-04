@@ -16,6 +16,10 @@ pub mod vworld_parcel_source_contract;
 /// The parcel source contract's editions, proposed and accepted by rule (root ADR-0148, W101c).
 pub mod vworld_parcel_editions;
 
+/// One collection round of the 읍면동 boundaries into `silver.administrative_boundary` (B4c of the Basin
+/// move): the round, its merge against the code list, the id across renumbering and the staged rows.
+pub mod administrative_boundary_stage;
+
 /// Headerless HUB apartment-price ZIP to partitioned Silver handoff.
 pub mod building_register_apartment_price_silver_export;
 

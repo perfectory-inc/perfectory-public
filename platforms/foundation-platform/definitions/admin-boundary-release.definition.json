@@ -9,7 +9,7 @@
       "scope": "skip-if-unchanged",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "Load the newest 읍면동 boundary round into Silver, publish its place ids and fold it into the admin tiles (root ADR-0236; scripts/ops/admin-boundary-release.sh): read the round from the members of the boundary ZIPs the daily sweep collects, and if silver.administrative_boundaries already holds it, republish only the admin place-id release when the legal-dong code-change pairs moved it (root ADR-0288 §3: a 분구's old dong codes reach the bridge only from the pairs; `changed`), else `unchanged`; otherwise convert that round's ZIPs, merge them against the official code list, append the snapshot (a renumbered dong keeps its id), publish the admin place-id release and rebake the admin tiles with the hourly fold's own script. A round missing a sido is waited for (`unchanged`), not failed. Started when a source_sweep run lands new files, and daily as the fallback; it holds every spark slot, so it never runs beside a fold.",
+      "description": "The newest 읍면동 boundary round into silver.administrative_boundary, forward only, as the AWS lane of this id (run-administrative-boundary, B4c of the Basin move, root ADR-0635 addendum): the host's rounds.py, convert.sh, merge.py and Spark handoff ported to the publisher. Its place ids are the place-id versions lane's and its admin tile fold map_edit_fold_admin's.",
       "systemd_service": "foundation-admin-boundary-release.service",
       "systemd_timer": null,
       "state_paths": [
@@ -43,19 +43,22 @@
       "priority_weight": 20,
       "retries": 0,
       "pipeline_graph_edges": [
-        "source-vworld-dataset-to-silver-administrative-boundaries",
-        "reference-legal-dong-code-change-to-silver-administrative-boundaries",
-        "silver-administrative-boundaries-to-gold-place-id-registry",
-        "silver-administrative-boundaries-to-gold-place-id-bridge",
-        "silver-administrative-boundaries-to-gold-place-id-changelog"
+        "source-vworld-dataset-to-silver-administrative-boundary",
+        "reference-legal-dong-code-change-to-silver-administrative-boundary",
+        "reference-legal-dong-code-snapshot-to-silver-administrative-boundary",
+        "silver-parcel-boundaries-to-silver-administrative-boundary",
+        "silver-administrative-boundary-to-gold-place-id-registry",
+        "silver-administrative-boundary-to-gold-place-id-bridge",
+        "silver-administrative-boundary-to-gold-place-id-changelog"
       ],
-      "enabled": true,
-      "enabled_since": "2026-10-14T11:40:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Its provider publishes on no fixed day (expected_cadence `irregular` in docs/catalog/public-source-endpoint-catalog.v1.json), so a run that finds nothing new is healthy. That it keeps finishing is the done bound."
-      }
+      },
+      "disabled_reason": "On AWS since B4c of the Basin move (root ADR-0635 addendum, W121g): silver.administrative_boundary lives in the Lakekeeper catalog, copied from Basin with its history (config/lakekeeper-prod.contract.json migrated_state: its ids are served, coordinator 2026-12-04), and the host has no route to that catalog. New rounds are its AWS lane's of the same id (run-administrative-boundary, the port of rounds.py, convert.sh, merge.py and the handoff), paused until the copy's T17; its old place-id release stops with it (the *_versions twins take over, W129); its admin tile fold is map_edit_fold_admin's. No bridge (owner 2026-12-04): the gap is a row of the cleanup ledger."
     },
     {
       "id": "gold_place_id_versions_build",
@@ -63,7 +66,7 @@
       "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "The place-id release as two tables of appended row versions (root ADR-0113 §8, ADR-0481, ADR-0564 §6-9; scripts/ops/gold-versions-build.sh place-id → publisher build-place-id-versions): gold.place_id_registry_versions and gold.place_id_bridge_versions, the parcel unit from silver.parcel_registry as of the served edition (read once, each region in turn: an id's region is the 시도 of its first row) and the admin unit from the snapshots of silver.administrative_boundaries, both with the legal-dong code crosswalk, computed by DuckDB inside the publisher and appended as the keys whose digest changed, one commit a table. A unit is rebuilt when one of its inputs, the served edition (parcel) or the code moved; nothing to do otherwise. While the Spark release writes gold.place_id_registry and gold.place_id_bridge it is their shadow: it reads the inputs as of the replaced registry's newest commit (the Spark release records no pins). The changelog stays with the Spark release until the switch. It starts no Spark session, so it queues in the duckdb pool on its own unit's memory_claim. Nothing reads it until the takeover PR moves place_id_join. After a commit (and on later runs until one verdict of each table's head has run to its end) the same unit runs the takeover verdict in 시도 41 (takeover_equal, gold-takeover-verdict.sh), one table a run inside its hour, starting after the table judged last, so each has its turn even when every run commits.",
+      "description": "The place-id release as two tables of appended row versions (root ADR-0113 §8, ADR-0481, ADR-0564 §6-9; scripts/ops/gold-versions-build.sh place-id → publisher build-place-id-versions): gold.place_id_registry_versions and gold.place_id_bridge_versions, the parcel unit from silver.parcel_registry as of the served edition (read once, each region in turn: an id's region is the 시도 of its first row) and the admin unit from the snapshots of silver.administrative_boundary, both with the legal-dong code crosswalk, computed by DuckDB inside the publisher and appended as the keys whose digest changed, one commit a table. A unit is rebuilt when one of its inputs, the served edition (parcel) or the code moved; nothing to do otherwise. While the Spark release writes gold.place_id_registry and gold.place_id_bridge it is their shadow: it reads the inputs as of the replaced registry's newest commit (the Spark release records no pins). The changelog stays with the Spark release until the switch. It starts no Spark session, so it queues in the duckdb pool on its own unit's memory_claim. Nothing reads it until the takeover PR moves place_id_join. After a commit (and on later runs until one verdict of each table's head has run to its end) the same unit runs the takeover verdict in 시도 41 (takeover_equal, gold-takeover-verdict.sh), one table a run inside its hour, starting after the table judged last, so each has its turn even when every run commits.",
       "systemd_service": "foundation-gold-versions@place-id.service",
       "systemd_timer": null,
       "state_paths": [],
@@ -98,26 +101,27 @@
       "retries": 0,
       "pipeline_graph_edges": [
         "silver-parcel-registry-to-gold-place-id-registry-versions",
-        "silver-administrative-boundaries-to-gold-place-id-registry-versions",
+        "silver-administrative-boundary-to-gold-place-id-registry-versions",
         "reference-legal-dong-code-change-to-gold-place-id-registry-versions",
         "silver-parcel-registry-to-gold-place-id-bridge-versions",
-        "silver-administrative-boundaries-to-gold-place-id-bridge-versions",
+        "silver-administrative-boundary-to-gold-place-id-bridge-versions",
         "reference-legal-dong-code-change-to-gold-place-id-bridge-versions",
         "gold-place-id-registry-to-gold-place-id-registry-versions",
         "gold-place-id-bridge-to-gold-place-id-bridge-versions"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-23T00:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333); a change bound here would report a source that published nothing."
-      }
+      },
+      "disabled_reason": "Its inputs silver.parcel_registry and silver.administrative_boundary moved to the Lakekeeper catalog (B4b, B4c of the Basin move, root ADR-0635 addendum) and the host has no route to that catalog. Its AWS lane (W129, B5) takes over; until then the place-id versions hold their last snapshot. No bridge (owner 2026-12-04): the gap is a row of the cleanup ledger."
     }
   ],
   "assets": [
     {
-      "id": "silver-administrative-boundaries",
+      "id": "silver-administrative-boundary",
       "type": "silver_table",
       "title": "행정경계(읍면동)",
       "description": "수집한 읍면동 경계를 원천 스냅숏 단위로 덧붙인다. id 는 법정동 코드의 UUIDv5 라 레이크하우스가 정본이다(루트 ADR-0112).",
@@ -126,13 +130,14 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ],
-      "table_name": "silver.administrative_boundaries",
+      "table_name": "silver.administrative_boundary",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "silver.administrative_boundaries"
+          "value": "silver.administrative_boundary"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "gold-place-id-registry",
@@ -230,13 +235,12 @@
   "dependencies": [
     {
       "from": "source-vworld-dataset",
-      "to": "silver-administrative-boundaries",
+      "to": "silver-administrative-boundary",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/scripts/tiles/admin-boundary/convert.sh",
-        "platforms/foundation-platform/scripts/tiles/admin-boundary/merge.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/administrative_boundaries_handoff_to_silver.py"
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/administrative_boundary_load.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_stage.rs"
       ],
       "source_slugs": [
         "vworldkr__boundary_emd"
@@ -244,17 +248,36 @@
     },
     {
       "from": "reference-legal-dong-code-change",
-      "to": "silver-administrative-boundaries",
+      "to": "silver-administrative-boundary",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/administrative_boundaries_handoff_to_silver.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_stage.rs"
       ],
-      "description": "번호가 바뀐 읍면동이 옛 읍면동의 id 를 잇도록, 선행 코드를 변경표의 view 로 읽는다(루트 ADR-0113 §9, ADR-0145). 손으로 만든 선행 코드 파일은 없다."
+      "description": "번호가 바뀐 읍면동이 옛 읍면동의 id 를 잇도록, 선행 코드를 변경표의 짝으로 읽는다(루트 ADR-0113 §9, ADR-0145). 손으로 만든 선행 코드 파일은 없다."
     },
     {
-      "from": "silver-administrative-boundaries",
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-administrative-boundary",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_stage.rs"
+      ],
+      "description": "가장 새 법정동 코드 목록이 회차가 덮어야 할 시도, 있는 코드, 시군구 이름을 정한다(merge.py 를 옮김)."
+    },
+    {
+      "from": "silver-parcel-boundaries",
+      "to": "silver-administrative-boundary",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/administrative_boundary_load.rs"
+      ],
+      "description": "합쳐진 읍면동의 id 는 제공 판에서 지번을 가장 많이 가졌던 옛 코드가 잇는다(변경표는 지번 수를 적지 않는다)."
+    },
+    {
+      "from": "silver-administrative-boundary",
       "to": "gold-place-id-registry",
       "relation": "feeds",
       "status": "implemented",
@@ -263,7 +286,7 @@
       ]
     },
     {
-      "from": "silver-administrative-boundaries",
+      "from": "silver-administrative-boundary",
       "to": "gold-place-id-bridge",
       "relation": "feeds",
       "status": "implemented",
@@ -272,7 +295,7 @@
       ]
     },
     {
-      "from": "silver-administrative-boundaries",
+      "from": "silver-administrative-boundary",
       "to": "gold-place-id-changelog",
       "relation": "feeds",
       "status": "implemented",
@@ -291,7 +314,7 @@
       "description": "서빙 에디션까지의 원장 행을 한 번 읽어(루트 ADR-0490 §4a) 지역(처음 등록된 PNU 의 시도)마다 필지 unit 을 짓는다(DuckDB, 루트 ADR-0481). 원장이 움직였거나 서빙 에디션이 바뀌었을 때만 필지 unit 을 다시 짓는다."
     },
     {
-      "from": "silver-administrative-boundaries",
+      "from": "silver-administrative-boundary",
       "to": "gold-place-id-registry-versions",
       "relation": "feeds",
       "status": "implemented",
@@ -321,7 +344,7 @@
       "description": "서빙 에디션까지의 원장 행을 한 번 읽어(루트 ADR-0490 §4a) 지역(처음 등록된 PNU 의 시도)마다 필지 unit 을 짓는다(DuckDB, 루트 ADR-0481). 원장이 움직였거나 서빙 에디션이 바뀌었을 때만 필지 unit 을 다시 짓는다."
     },
     {
-      "from": "silver-administrative-boundaries",
+      "from": "silver-administrative-boundary",
       "to": "gold-place-id-bridge-versions",
       "relation": "feeds",
       "status": "implemented",
