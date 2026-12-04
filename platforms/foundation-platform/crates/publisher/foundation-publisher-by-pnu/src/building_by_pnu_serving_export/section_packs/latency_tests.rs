@@ -480,10 +480,12 @@ async fn analytics_errors_are_refused_not_read_as_no_cpu() -> anyhow::Result<()>
 #[tokio::test]
 async fn the_load_phase_paces_and_counts_what_it_sheds() -> anyhow::Result<()> {
     let fast = route(200, 0, Some(TIMING), true).await;
+    // As many in flight as it sends: nothing is shed however slowly a busy runner answers, so the
+    // counts below are exact. Shedding is the slow route's, with its own narrow bound.
     let plan = LoadPlan {
         requests_per_second: 40,
         duration: Duration::from_secs(1),
-        max_in_flight: 8,
+        max_in_flight: 40,
         draw: load::LOAD_DRAW.to_owned(),
     };
     let client = reqwest::Client::new();
@@ -851,10 +853,12 @@ async fn a_canary_step_pins_its_reads_to_each_version() -> anyhow::Result<()> {
         )
         .mount(&server)
         .await;
+    // As many in flight as each version sends (20), so none is shed and the counts are exact: with 8,
+    // a busy runner's slow answers shed one now and then (merge queue 2026-12-04: 19 of 20).
     let plan = LoadPlan {
         requests_per_second: 20,
         duration: Duration::from_secs(1),
-        max_in_flight: 8,
+        max_in_flight: 20,
         draw: load::canary_draw(NEW),
     };
     let pinned = super::health::drive(
