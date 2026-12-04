@@ -635,7 +635,7 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         # (root ADR-0361) and the court auction kind's (root ADR-0353).
         self.assertEqual(specs["by_pnu_serving_bake"].producers,
                          ("gold_panel_rebuild", "gold_kind_rebuild"))
-        self.assertEqual(specs["by_pnu_parcel_ownership_bake"].producers, ("gold_parcel_ownership_rebuild",))
+        self.assertEqual(specs["by_pnu_parcel_ownership_bake"].producers, ("gold_parcel_ownership_versions_build",))
         self.assertEqual(specs["by_pnu_parcel_regulation_zones_bake"].producers,
                          ("gold_parcel_regulation_zones_rebuild",))
         self.assertEqual(specs["by_pnu_parcel_sub_parcels_bake"].producers,

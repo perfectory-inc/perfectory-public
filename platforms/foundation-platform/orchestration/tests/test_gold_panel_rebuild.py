@@ -614,10 +614,14 @@ class Registration(unittest.TestCase):
         node_id = lambda table: by_table.get(table, table.replace(".", "-").replace("_", "-"))  # noqa: E731
         import gold_rebuild
         missing = []
+        lines = json.loads(by_pnu_kinds.CONTRACT_PATH.read_text(encoding="utf-8"))["by_pnu_lanes"]
         for lane, kind in by_pnu_kinds.kinds().items():
             # A kind whose producer left Spark bakes the table of appended row versions the publisher
             # builds in its own unit (root ADR-0564, ADR-0567).
-            moved = gold_rebuild.producer_left_spark(kind.producer)
+            # Or its lane was taken over on AWS before the verdict is recorded (W129: the ownership lane bakes
+            # its versions twin, and the engine ledger records the move once T17 measured it).
+            moved = gold_rebuild.producer_left_spark(kind.producer) or by_pnu_kinds.baked_gold_table(lane) == (
+                by_pnu_kinds.line_tables(lane, lines[lane])[1])
             table = by_pnu_kinds.baked_gold_table(lane) if moved else kind.gold_table
             gold, surface = node_id(table), f"{lane}-by-pnu-section-packs"
             # A section of its host panel is fed by the panel; a kind with its own producer by the
