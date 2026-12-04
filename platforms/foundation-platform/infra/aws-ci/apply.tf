@@ -20,7 +20,9 @@ locals {
   fck_nat_image_owner = "568608671756"
   # The calls that open a resource to another principal by a policy on it. The apply role and every bounded role are refused them.
   sharing = [
+    "backup:CreateRestoreAccessBackupVault",
     "backup:PutBackupVaultAccessPolicy",
+    "backup:PutBackupVaultSharingPolicy",
     "ecr:SetRepositoryPolicy",
     "events:PutPermission",
     "lambda:AddLayerVersionPermission",
@@ -157,11 +159,30 @@ data "aws_iam_policy_document" "apply_services" {
   }
 
   # The platform's backups (contract backup, infra/aws/backup.tf): its vaults, plan, selection and restore testing, in
-  # the account's Region and the copy's (W130). A vault's access policy would let another account in, so
-  # NoSharingWithAnotherAccount refuses it.
+  # the account's Region and the copy's (W130), by name: no job is started from here (a copy, a backup or a restore
+  # runs only by the plan, with the backup role, whose boundary keeps a copy in the account: NoBackupCopyOutOfTheAccount),
+  # no vault is locked and no recovery point is deleted. A vault's access or sharing policy and a restore access vault
+  # would let another account in: NoSharingWithAnotherAccount refuses them (W130 security review).
   statement {
-    sid       = "KeepTheBackups"
-    actions   = ["backup:*", "backup-storage:MountCapsule"]
+    sid = "KeepTheBackups"
+    actions = [
+      "backup:CreateBackupPlan",
+      "backup:CreateBackupSelection",
+      "backup:CreateBackupVault",
+      "backup:CreateRestoreTestingPlan",
+      "backup:CreateRestoreTestingSelection",
+      "backup:DeleteBackupPlan",
+      "backup:DeleteBackupSelection",
+      "backup:DeleteBackupVault",
+      "backup:DeleteRestoreTestingPlan",
+      "backup:DeleteRestoreTestingSelection",
+      "backup:TagResource",
+      "backup:UntagResource",
+      "backup:UpdateBackupPlan",
+      "backup:UpdateRestoreTestingPlan",
+      "backup:UpdateRestoreTestingSelection",
+      "backup-storage:MountCapsule",
+    ]
     resources = ["*"]
     condition {
       test     = "StringEquals"
@@ -169,6 +190,7 @@ data "aws_iam_policy_document" "apply_services" {
       values   = [local.region, local.contract.backup.copy_region]
     }
   }
+
   # The alarm channel's configuration lives in the service's control Region (contract alarms.chatbot).
   statement {
     sid       = "ManageTheAlarmChannel"

@@ -793,8 +793,12 @@ L1(Spot) 뒤 첫 RAON 백필(spgrlvvq, `vworld_dataset_sweep` 파일 run 22개, 
   (첫 시험 통과 뒤).
 - **실패 알림:** 백업·사본·복원 작업이 `FAILED`·`ABORTED`·`EXPIRED` 로 끝나면 EventBridge 가 경보 주제에 Chatbot 사용자 정의 알림으로
   알린다(경보 OK 와 같은 역할).
-- **CI 적용 역할(aws-ci):** `backup:*`(서울·오사카만), 백업 서비스 경유 `kms:CreateGrant`, 백업 역할 넘기기, 서비스 연결 역할.
-  금고 접근 정책(`backup:PutBackupVaultAccessPolicy`)은 다른 계정을 들일 수 있어 공유 금지 목록에 더한다(적용 역할과 작업 경계 모두).
+- **CI 적용 역할(aws-ci):** 금고·계획·선택·복원 시험을 만들고 고치고 지우는 행동만 이름으로(서울·오사카만), 백업 서비스 경유
+  `kms:CreateGrant`, 백업 역할 넘기기, 서비스 연결 역할. 작업(복사·백업·복원) 시작, 금고 잠금, 복구 지점 지우기는 주지 않는다.
+- **계정 밖으로 나가지 않음(보안 검토):** 계획의 `copy_action` 은 어느 금고든 이름할 수 있다. 그래서 백업이 복사에 쓰는 역할의
+  작업 경계가 이 계정 밖 금고로의 `backup:CopyFromBackupVault` 를 거부한다(`backup:CopyTargets`). 금고 접근·공유 정책과 복원 접근
+  금고(`PutBackupVaultAccessPolicy`·`PutBackupVaultSharingPolicy`·`CreateRestoreAccessBackupVault`)는 공유 금지 목록에 더한다
+  (적용 역할과 작업 경계 모두). `test_aws_ci_identity.py` 가 셋을 지키고, 스택의 계획이 같은 스택의 금고로만 복사하는지 본다.
 - **비용(계산, 서울·오사카, 월 USD):** 복원 시험 고정 1.65(가격 API 실측) + 복원 인스턴스 1시간 0.05, 서울 월 스냅숏 보관
   약 0.4~1.4(0.095/GB-월, 첫 3.5 GB 에 증분이 쌓임), 오사카 사본 전송 약 0.08~0.3 + 보관 약 0.4~1.4, 35일 자동 백업은 무료 몫
   (프로비전 20 GB) 안으로 봄(실측 아님). 합 약 2.6~4.8.
