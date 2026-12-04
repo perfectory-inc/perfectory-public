@@ -897,9 +897,10 @@ fn the_hub_export_gets_the_ledger_size_and_the_contract_prefix() -> anyhow::Resu
 fn every_aws_lane_may_read_the_bronze_of_every_source_it_reads() -> anyhow::Result<()> {
     // W121g, 2026-12-04: the units lane reads the titles and the basis outline beside its own source, and its
     // read grant named only its own, so its vended credential was refused the basis outline's ZIP.
-    let platform: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../config/aws-platform.contract.json"
-    ))?;
+    // Read when the test runs, not compiled in: the crate's build does not depend on the platform contract.
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../config/aws-platform.contract.json");
+    let platform: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
     let lanes = platform["collect"]["lanes"]
         .as_object()
         .context("the platform contract lists lanes")?;
