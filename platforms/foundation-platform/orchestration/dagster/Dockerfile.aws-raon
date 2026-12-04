@@ -29,6 +29,17 @@ COPY infra/lakehouse/contracts /opt/foundation-platform/current/infra/lakehouse/
 COPY docs/catalog /opt/foundation-platform/current/docs/catalog
 COPY infra/datahub/dataset_names.py /opt/foundation-platform/current/infra/datahub/dataset_names.py
 
+# The vendor's agent runs as its own user in a container of its own in the same task (the contract's files.task.agent,
+# W123o): its entry point, root's and not its user's to change, and the one directory it shares with the task's
+# container, where it says when it listens. Fargate copies a VOLUME's directory, its owner too, into the task volume
+# mounted at the same path (Amazon ECS developer guide, bind mounts), so the agent's user can write it there.
+COPY --chmod=0755 services/foundation-provider-acquisition-worker/scripts/raon-agent-entrypoint.sh /usr/local/bin/raon-agent-entrypoint.sh
+RUN useradd --system --no-create-home --home-dir /tmp --shell /usr/sbin/nologin raonk \
+    && mkdir -p /run/raon-agent \
+    && chown raonk:raonk /run/raon-agent \
+    && chmod 0755 /run/raon-agent
+VOLUME ["/run/raon-agent"]
+
 USER app
 WORKDIR /opt/foundation-platform/current
 # The run gives the task its command (task_lane.task_params); the worker's entrypoint is the command's to call.

@@ -22,6 +22,15 @@ locals {
   task_lanes = { for id, lane in local.collect.lanes : id => merge(lane.files.task, { role = lane.role }) if try(lane.files.task, null) != null }
   # Each task's image, by the name the release's record gives it (the task's image).
   task_lane_images = { raon = var.raon_image }
+  # Each task's containers log to the platform's group, under the lane's prefix (the execution role's one grant).
+  task_lane_logs = { for id, task in local.task_lanes : id => {
+    logDriver = "awslogs"
+    options = {
+      awslogs-group         = aws_cloudwatch_log_group.dagster.name
+      awslogs-region        = local.contract.region
+      awslogs-stream-prefix = "task-${id}"
+    }
+  } }
 }
 
 # The task's execution role: write its log, nothing else (its image is public in GHCR, pulled anonymously).
@@ -63,20 +72,32 @@ resource "aws_ecs_task_definition" "task_lane" {
     cpu_architecture        = each.value.cpu_architecture
     operating_system_family = "LINUX"
   }
+  # The task's agent (the contract's files.task.agent, W123o): a container of its own beside the task's, with its own
+  # user and Fargate's default private PID and mount namespaces; the one directory they share is ready_file's.
+  volume {
+    name = each.value.agent.container
+  }
   container_definitions = jsonencode([{
     name                   = each.value.container
     image                  = local.task_lane_images[each.value.image]
     essential              = true
     readonlyRootFilesystem = false
     linuxParameters        = { initProcessEnabled = true }
-    logConfiguration = {
-      logDriver = "awslogs"
-      options = {
-        awslogs-group         = aws_cloudwatch_log_group.dagster.name
-        awslogs-region        = local.contract.region
-        awslogs-stream-prefix = "task-${each.key}"
-      }
-    }
+    dependsOn              = [{ containerName = each.value.agent.container, condition = "START" }]
+    mountPoints            = [{ sourceVolume = each.value.agent.container, containerPath = dirname(each.value.agent.ready_file), readOnly = true }]
+    logConfiguration       = local.task_lane_logs[each.key]
+    }, {
+    # No environment of its own and no health check: ECS gives every container the task role's credential URI, so the
+    # agent starts under env -i (entry_point) and nothing ECS runs with that environment stays beside it. Not essential:
+    # the task ends with the task's container, and the agent ends with status 0 on the stop signal.
+    name                   = each.value.agent.container
+    image                  = local.task_lane_images[each.value.image]
+    essential              = false
+    user                   = each.value.agent.user
+    entryPoint             = each.value.agent.entry_point
+    readonlyRootFilesystem = false
+    mountPoints            = [{ sourceVolume = each.value.agent.container, containerPath = dirname(each.value.agent.ready_file), readOnly = false }]
+    logConfiguration       = local.task_lane_logs[each.key]
   }])
 }
 

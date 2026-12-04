@@ -6,6 +6,7 @@ DOCKERFILE = REPO_ROOT / "services/foundation-provider-acquisition-worker/Docker
 BATCH_DOCKERFILE = REPO_ROOT / "services/foundation-provider-acquisition-worker/Dockerfile.raon-batch"
 ENTRYPOINT = REPO_ROOT / "services/foundation-provider-acquisition-worker/scripts/raon-agent-container-proof.sh"
 BATCH_ENTRYPOINT = REPO_ROOT / "services/foundation-provider-acquisition-worker/scripts/raon-batch-entrypoint.sh"
+AGENT_ENTRYPOINT = REPO_ROOT / "services/foundation-provider-acquisition-worker/scripts/raon-agent-entrypoint.sh"
 PYPROJECT = REPO_ROOT / "services/foundation-provider-acquisition-worker/pyproject.toml"
 RUNBOOK = REPO_ROOT / "docs/runbooks/provider-acquisition-fargate.md"
 NAMING_CONTRACT_COPY = (
@@ -90,22 +91,23 @@ def test_raon_batch_container_runs_the_releases_importer_and_the_batch_entrypoin
     assert "USER app" in dockerfile
 
     assert "[[ ! -x /usr/local/bin/foundation-outbox-publisher ]]" in entrypoint
-    assert entrypoint.index("foundation-outbox-publisher is not mounted") < entrypoint.index("Xvfb "), (
-        "a missing importer stops the run before the browser starts"
+    assert entrypoint.index("foundation-outbox-publisher is not mounted") < entrypoint.index("Opened http port"), (
+        "a missing importer stops the run before it waits for the agent"
     )
     assert "foundation_provider_acquisition.raon_batch" in entrypoint
     assert "PROVIDER_ACQUISITION_SELECTION_JSON" in entrypoint
     assert "PROVIDER_ACQUISITION_SELECTION_JSON_INLINE" in entrypoint
     assert "PROVIDER_ACQUISITION_SELECTION_JSON_BASE64" in entrypoint
     assert "BATCH_ID" in entrypoint
-    # W123m: the vendor's agent starts in an empty environment but its display, home, path and locale.
-    agent = next(line for line in entrypoint.splitlines() if "/opt/raonk-2018/raonk-2018 --no-sandbox" in line)
-    launch = entrypoint.splitlines()[entrypoint.splitlines().index(agent) - 1]
-    assert launch.startswith('env -i DISPLAY="${display}" HOME=') and launch.endswith("\\"), launch
-    assert "DATABASE_URL" not in launch and "AWS_" not in launch and "FOUNDATION_PLATFORM_" not in launch
+    # W123o: the vendor's agent runs in a container of its own (raon-agent-entrypoint.sh, started under env -i by the
+    # task definition, orchestration/tests/test_task_lane.py TheAgentRunsApart); the batch only waits for its line.
+    assert "/opt/raonk-2018/raonk-2018" not in entrypoint and "Xvfb " not in entrypoint
+    agent = AGENT_ENTRYPOINT.read_text(encoding="utf-8")
+    assert "/opt/raonk-2018/raonk-2018 --no-sandbox" in agent and "Xvfb " in agent
+    for name in ("DATABASE_URL", "AWS_", "FOUNDATION_PLATFORM_", "R2_"):
+        assert name not in agent, name
     assert "--rust-binary" in entrypoint
     assert "/usr/local/bin/foundation-outbox-publisher" in entrypoint
-    assert "/opt/raonk-2018/raonk-2018 --no-sandbox" in entrypoint
     assert "powershell" not in entrypoint.lower()
     assert ".ps1" not in entrypoint.lower()
 

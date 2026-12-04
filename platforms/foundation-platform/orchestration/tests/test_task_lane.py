@@ -220,7 +220,8 @@ class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
     def test_a_task_s_overrides_stay_inside_run_task_s_limit(self):
         releases = [f"20991231DS99999-{number}-20261101" for number in range(10000, 10000 + task_lane.TASK_RELEASES)]
         params = task_lane.task_params(CONTRACT, SWEEP, "vworld_dataset_sweep", "0" * 36, {}, releases)
-        # RunTask's overrides are at most 8,192 characters; the Pipes bootstrap variables take the rest.
+        # RunTask's overrides are at most 8,192 characters; the Pipes bootstrap variables take the rest, once in each of
+        # the task's two containers (files.task.agent; measured 2026-12-04: 492 characters a container).
         self.assertLess(len(json.dumps(params["overrides"])), 4096)
 
     def test_the_tasks_answers_merge_under_their_partition_keys(self):
@@ -295,6 +296,78 @@ class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
         with self.assertRaises(collect_lane.RunFailed):
             task_lane.answer("x", [])
 
+
+
+class TheAgentRunsApart(unittest.TestCase):
+    """W123o (coordinator 2026-12-04, the W123n proposal): the vendor's closed agent ran as the batch's user beside the
+    lane runner, the batch and the publisher, so it could read /proc/<pid>/environ of each (the database URL, the lane's
+    writer pair, the task role's credential URI). It runs in a container of its own now."""
+
+    AGENT = SWEEP["files"]["task"]["agent"]
+    WORKER = PLATFORM / "services" / "foundation-provider-acquisition-worker" / "scripts"
+
+    def test_the_agent_has_its_own_container_and_user(self):
+        self.assertNotEqual(self.AGENT["container"], SWEEP["files"]["task"]["container"])
+        self.assertNotIn(self.AGENT["user"], {"app", "root", "0"})
+
+    def test_the_agent_starts_with_nothing_of_the_task_s_environment(self):
+        # ECS gives every container the task role's credential URI and Pipes its session: env -i drops both at PID 1.
+        entry = self.AGENT["entry_point"]
+        self.assertEqual(entry[:2], ["/usr/bin/env", "-i"])
+        self.assertEqual({item.split("=", 1)[0] for item in entry[2:-1]}, {"DISPLAY", "HOME", "PATH", "LANG"})
+        self.assertEqual(entry[-1], "/usr/local/bin/raon-agent-entrypoint.sh")
+
+    def test_the_task_definition_keeps_the_agent_apart(self):
+        stack = (PLATFORM / "infra" / "aws" / "task-lanes.tf").read_text(encoding="utf-8")
+        agent = stack[stack.index("name                   = each.value.agent.container"):]
+        agent = agent[:agent.index("}])")]
+        for line in ("essential              = false", "user                   = each.value.agent.user",
+                     "entryPoint             = each.value.agent.entry_point"):
+            self.assertIn(line, agent)
+        # A health check runs with the container's environment, the credential URI with it, beside the agent; a shared
+        # PID namespace would undo the split.
+        for word in ("environment", "healthCheck", "pidMode", "secrets"):
+            self.assertNotIn(word, agent)
+        self.assertNotIn("pidMode", stack)
+        self.assertIn('dependsOn              = [{ containerName = each.value.agent.container, condition = "START" }]', stack)
+
+    def test_the_one_shared_directory_is_the_ready_file_s(self):
+        ready = pathlib.PurePosixPath(self.AGENT["ready_file"])
+        image = (DAGSTER / "Dockerfile.aws-raon").read_text(encoding="utf-8")
+        self.assertIn(f'VOLUME ["{ready.parent}"]', image)
+        self.assertIn(f"chown {self.AGENT['user']}:{self.AGENT['user']} {ready.parent}", image)
+        self.assertIn(f"raon-agent-entrypoint.sh {self.AGENT['entry_point'][-1]}", image)
+        for script in ("raon-agent-entrypoint.sh", "raon-batch-entrypoint.sh"):
+            self.assertIn(f'"${{RAON_AGENT_READY_FILE:-{ready}}}"', (self.WORKER / script).read_text(encoding="utf-8"))
+
+    def test_the_batch_no_longer_starts_the_agent_and_the_agent_ends_cleanly_on_a_stop(self):
+        batch = (self.WORKER / "raon-batch-entrypoint.sh").read_text(encoding="utf-8")
+        self.assertNotIn("raonk-2018 ", batch)
+        self.assertNotIn("Xvfb ", batch)
+        agent = (self.WORKER / "raon-agent-entrypoint.sh").read_text(encoding="utf-8")
+        # Dagster Pipes fails a run whose task has any container ending with a nonzero status (dagster-aws 0.29.27).
+        self.assertIn("trap stop TERM INT", agent)
+        self.assertIn("  exit 0\n}", agent)
+
+    def test_pipes_reads_the_task_s_container(self):
+        ran = {}
+
+        class Client:
+            def __init__(self, **_):
+                pass
+
+            def run(self, **kwargs):
+                ran.update(kwargs)
+                return mock.Mock(get_custom_messages=lambda: [{"outcome": "changed", "seconds": 1.0, "ran": True,
+                                                              "summary": None, "state_read": None,
+                                                              "state_written": None}])
+
+        pipes = mock.Mock(PipesECSClient=Client, PipesCloudWatchMessageReader=mock.Mock())
+        with mock.patch.dict(sys.modules, {"boto3": mock.Mock(), "dagster_aws.pipes": pipes}), \
+                mock.patch.object(collect_lane, "child_task_kwargs", return_value={}):
+            task_lane.collect(mock.Mock(run=mock.Mock(run_id="r")), "vworld_dataset_sweep", SWEEP, CONTRACT,
+                              ["20991231DS99999-1-20261101"])
+        self.assertEqual(ran["pipes_container_name"], SWEEP["files"]["task"]["container"])
 
 if __name__ == "__main__":
     unittest.main()

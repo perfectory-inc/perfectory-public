@@ -154,8 +154,11 @@ def collect(context, job_id, lane, platform, releases, endpoints=None):
     answers = []
     for start in range(0, len(releases), TASK_RELEASES):
         chunk = releases[start:start + TASK_RELEASES]
-        invocation = client.run(context=context, extras={}, run_task_params=task_params(
-            platform, lane, job_id, context.run.run_id, network, chunk, endpoints))
+        # The task has the agent's container too (files.task.agent): Pipes reads the task's container's log, and with
+        # more than one container it must be named (dagster-aws 0.29.27 PipesECSClient.run).
+        invocation = client.run(context=context, extras={}, pipes_container_name=lane["files"]["task"]["container"],
+                                run_task_params=task_params(platform, lane, job_id, context.run.run_id, network, chunk,
+                                                            endpoints))
         answers.append(answer(job_id, invocation.get_custom_messages()))
     return merged(answers, lane["files"]["task"]["key_prefix"])
 
