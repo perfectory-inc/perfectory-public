@@ -61,6 +61,21 @@ services:
 """
 
 
+# The compose project label every container, network and volume of a project carries.
+PROJECT_LABEL = "com.docker.compose.project"
+
+
+def left_of(project: str) -> dict[str, list[str]]:
+    """What Docker still holds of compose project `project`, by kind: {"container" | "network" | "volume": ids}."""
+    found = {}
+    for kind, listing in (("container", ["ps", "-a"]), ("network", ["network", "ls"]), ("volume", ["volume", "ls"])):
+        listed = subprocess.run(["docker", *listing, "-q", "--filter", f"label={PROJECT_LABEL}={project}"],
+                                capture_output=True, text=True, timeout=60)
+        if listed.stdout.split():
+            found[kind] = listed.stdout.split()
+    return found
+
+
 def docker_ready() -> bool:
     if shutil.which("docker") is None:
         return False
@@ -72,22 +87,49 @@ def docker_ready() -> bool:
 
 @unittest.skipUnless(docker_ready(), "requires a Docker Engine with compose")
 class RefusedMigration(unittest.TestCase):
+    """Each test's compose project is taken down after it however it ended (2026-12-04: a run on the laptop left 62
+    containers behind, because the cleanup ran the project's script, which Windows cannot execute, and nothing looked
+    whether `down` worked); the class then fails if any project of its run is still there."""
+
+    projects: list[str] = []
+
+    @classmethod
+    def tearDownClass(cls):
+        left = {project: found for project in cls.projects if (found := left_of(project))}
+        if left:
+            raise AssertionError(f"compose projects of this run are still in Docker: {left}")
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="runtime-order-")
         self.addCleanup(self.temp.cleanup)
         root = pathlib.Path(self.temp.name)
         (root / "compose.yml").write_text(COMPOSE, encoding="utf-8")
         self.project = f"runtime-order-{uuid.uuid4().hex[:8]}"
+        self.file = root / "compose.yml"
+        type(self).projects.append(self.project)
         self.runtime = root / "runtime.sh"
         self.runtime.write_text(
             f'#!/usr/bin/env bash\nexec docker compose -p {self.project} -f "{(root / "compose.yml").as_posix()}" "$@"\n',
             encoding="utf-8")
         self.runtime.chmod(0o755)
-        self.addCleanup(self.compose, "down", "-v", "--remove-orphans", "--timeout", "1")
+        # Registered after the temporary directory's, so it runs first, while the compose file is there.
+        self.addCleanup(self.take_down)
+
+    def take_down(self):
+        """`docker compose down` by Docker itself (no script in between), then whatever the project still holds by its
+        label: a project never outlives its test."""
+        try:
+            subprocess.run(["docker", "compose", "-p", self.project, "-f", str(self.file), "down", "-v", "--remove-orphans",
+                            "--timeout", "1"], capture_output=True, text=True, timeout=300)
+        finally:
+            left = left_of(self.project)
+            for kind, ids in (("container", ["rm", "-f"]), ("network", ["network", "rm"]), ("volume", ["volume", "rm", "-f"])):
+                if left.get(kind):
+                    subprocess.run(["docker", *ids, *left[kind]], capture_output=True, text=True, timeout=120)
 
     def compose(self, *args, release="r1", migrate_exit=0):
         env = {**os.environ, "RELEASE": release, "MIGRATE_EXIT": str(migrate_exit)}
-        return subprocess.run([str(self.runtime), *args], env=env, capture_output=True, text=True, timeout=300)
+        return subprocess.run(["bash", str(self.runtime), *args], env=env, capture_output=True, text=True, timeout=300)
 
     def deploy(self, release, migrate_exit):
         """What foundation-release.sh `migrate` does: the chain, then the API, stopping at a failure."""
