@@ -55,10 +55,11 @@ class TheKeyLetsEachReaderDecryptItsOwn(unittest.TestCase):
         readers_text = body("local.secret_readers", LAKEKEEPER)
         # A lane's run role: infra/aws collect.tf names it <project>-<lane role> under the contract's run path.
         lane = aws_stack.stack(STACK)["resource"]["aws_iam_role"]["lane"]
-        self.assertEqual((lane["name"], lane["path"]), ("${local.project}-${each.value.role}", "${local.contract.ecs.run_role_path}"))
+        self.assertEqual((lane["name"], lane["path"]), ("${local.project}-${local.lane_role_suffix[each.key]}", "${local.contract.ecs.run_role_path}"))
+        self.assertEqual(body("local.lane_role_suffix", LAKEKEEPER), body("local.lane_role_suffix", STACK))
         self.assertEqual(body("local.run_roles", LAKEKEEPER), "${local.platform.ecs.run_role_path}${local.platform.tags.project}")
         self.assertIn('"lane-${lane}" => {', readers_text)
-        self.assertIn("role = \"${local.run_roles}-${local.platform.collect.lanes[lane].role}\", principals = [lane]", readers_text)
+        self.assertIn("role = \"${local.run_roles}-${local.lane_role_suffix[lane]}\", principals = [lane]", readers_text)
         spark = aws_stack.stack(STACK)["resource"]["aws_iam_role"]["maintenance_spark_execution"]
         self.assertEqual(spark["name"], "${local.project}-${local.contract.maintenance.spark_execution_role}")
         self.assertIn("${local.run_roles}-${local.platform.maintenance.spark_execution_role}", readers_text)

@@ -26,11 +26,12 @@ locals {
     warehouse   = local.env.warehouse.bucket
   }
   # Who decrypts which principals' secrets: the role's path and name, and the principals. A lane's run role and the
-  # maintenance Spark task's execution role are the platform stack's (infra/aws), by the contract's names.
+  # maintenance Spark task's execution role are the platform stack's (infra/aws), by its names (a lane's by
+  # lane_role_suffix, identity.tf, the same text as infra/aws collect.tf's).
   run_roles = "${local.platform.ecs.run_role_path}${local.platform.tags.project}"
   secret_readers = merge(
     { for lane in keys(local.lane_principals) : "lane-${lane}" => {
-      role = "${local.run_roles}-${local.platform.collect.lanes[lane].role}", principals = [lane]
+      role = "${local.run_roles}-${local.lane_role_suffix[lane]}", principals = [lane]
     } },
     length(local.maintenance_principals) == 0 ? {} : { maintenance = {
       role = "${local.run_roles}-${local.platform.maintenance.spark_execution_role}", principals = keys(local.maintenance_principals)
