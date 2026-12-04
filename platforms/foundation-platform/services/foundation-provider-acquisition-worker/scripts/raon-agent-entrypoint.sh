@@ -14,6 +14,7 @@ set -euo pipefail
 display="${DISPLAY:?set by the entry point of the agent}"
 ready_file="${RAON_AGENT_READY_FILE:-/run/raon-agent/agent.out}"
 
+# shellcheck disable=SC2329 # invoked by the trap below
 stop() {
   kill "${xvfb_pid:-}" "${agent_pid:-}" >/dev/null 2>&1 || true
   exit 0
