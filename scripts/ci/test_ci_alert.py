@@ -37,6 +37,31 @@ class FindingsTest(unittest.TestCase):
         self.assertIsNone(ca.findings([warning], COUNT, ITEM))
 
 
+class GhApiTest(unittest.TestCase):
+    """W123o: on 2026-12-04 one run's jobs answered 502 about every other time, and each cost an hour's verdict."""
+
+    @staticmethod
+    def answers(*results: tuple[int, str, str]):
+        calls = iter(results)
+        return lambda *a, **k: mock.Mock(returncode=(r := next(calls))[0], stdout=r[1], stderr=r[2])
+
+    def test_a_server_error_is_asked_again_after_a_wait(self) -> None:
+        waits = []
+        run = self.answers((1, "", "gh: Server Error (HTTP 502)"), (0, "[1]", ""))
+        with mock.patch.object(ca.subprocess, "run", run):
+            self.assertEqual(ca.gh_api("repos/o/r/actions/runs/1/jobs", wait=waits.append), "[1]")
+        self.assertEqual(waits, [2])
+
+    def test_the_last_server_error_and_any_other_error_raise(self) -> None:
+        server = [(1, "", "gh: Server Error (HTTP 502)")] * 3
+        with mock.patch.object(ca.subprocess, "run", self.answers(*server)):
+            with self.assertRaisesRegex(RuntimeError, "HTTP 502"):
+                ca.gh_api("repos/o/r", wait=lambda _s: None)
+        with mock.patch.object(ca.subprocess, "run", self.answers((1, "", "gh: Not Found (HTTP 404)"))):
+            with self.assertRaisesRegex(RuntimeError, "HTTP 404"):
+                ca.gh_api("repos/o/r", wait=lambda _s: self.fail("a 404 is not asked again"))
+
+
 class DecideTest(unittest.TestCase):
     def decide(self, now: frozenset[str] | None, before: frozenset[str] | None) -> dict[str, str]:
         with tempfile.TemporaryDirectory() as directory:

@@ -27,12 +27,18 @@ When GitHub cannot be read the job fails without a count: no verdict, and the on
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
-import subprocess
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable
+from pathlib import Path
+
+# The CI alarm's GitHub reader (a server error is asked again), beside this file.
+_spec = importlib.util.spec_from_file_location("ci_alert", Path(__file__).with_name("ci_alert.py"))
+ci_alert = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ci_alert)
 
 COUNT_TITLE = "security-alert-count"
 ITEM_TITLE = "security-alert"
@@ -55,11 +61,10 @@ class Unreadable(Exception):
 
 def gh(path: str, paginate: bool = False) -> object:
     """One GitHub answer; with `paginate`, every page's items in one list."""
-    args = ["gh", "api", *(["--paginate", "--slurp"] if paginate else []), path]
-    result = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", check=False)
-    if result.returncode != 0:
-        raise Unreadable(f"gh api {path.split('?')[0]}: {result.stderr.strip()[-300:]}")
-    answer = json.loads(result.stdout)
+    try:
+        answer = json.loads(ci_alert.gh_api(*(["--paginate", "--slurp"] if paginate else []), path))
+    except RuntimeError as error:
+        raise Unreadable(str(error)) from error
     return [item for page in answer for item in page] if paginate else answer
 
 

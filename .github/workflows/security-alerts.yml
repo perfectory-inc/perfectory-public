@@ -37,6 +37,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/ci/security_alerts.py
+            scripts/ci/ci_alert.py
           sparse-checkout-cone-mode: false
       - name: Say which alerts are open
         env:
