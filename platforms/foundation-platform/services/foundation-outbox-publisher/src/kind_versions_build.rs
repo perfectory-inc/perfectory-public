@@ -255,7 +255,7 @@ pub(crate) const PARCEL_PANEL_BUILD: KindBuild = KindBuild {
 
 /// Lane 6: the owners (root ADR-0361).
 pub(crate) const OWNERSHIP_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_ownership_versions",
+    table: "gold.parcel_ownership",
     lane: Serves::ByPnuLane("parcel-ownership"),
     replaced: "gold.parcel_ownership",
     job: "build-parcel-ownership-versions",
