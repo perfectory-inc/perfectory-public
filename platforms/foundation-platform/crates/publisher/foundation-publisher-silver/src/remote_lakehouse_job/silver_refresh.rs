@@ -3,14 +3,16 @@
 //!
 //! One run of `foundation-silver-refresh@<lane>.service`:
 //!
-//! 1. reads the ledger (`catalog.bronze_object`) and picks the newest provider month in which every
-//!    source of the lane has an object (`release::select`);
-//! 2. asks the Silver table's own snapshot summaries whether that release is already in it — the
-//!    `foundation.ingest-batch-objects` record `append_batch_once` commits with the rows. If it is,
-//!    or a newer release of the lane is, the run ends `unchanged` in seconds and writes nothing;
+//! 1. reads the ledger (`catalog.bronze_object`) and takes every provider month in which every
+//!    source of the lane has an object, oldest first (`release::select_all`);
+//! 2. asks the Silver table's own snapshot summaries, for each, whether that release is already in
+//!    it — the `foundation.ingest-batch-objects` record `append_batch_once` commits with the rows. If
+//!    it is, or a newer release of the lane is, that release is `unchanged` and nothing is read;
 //! 3. otherwise stages the release's Bronze (verified against the ledger's bytes), runs the lane's
 //!    export, and appends the release in one commit with the publisher's `DuckDB`
-//!    (`duckdb_release`, root ADR-0599), recording it: `changed`.
+//!    (`duckdb_release`, root ADR-0599), recording it: `changed`. So a rebuilt (empty) table replays
+//!    every release the ledger holds, oldest first, and a held one takes the months after its newest
+//!    (append-only for all data, coordinator 2026-12-04, W121g).
 //!
 //! The last line of every successful run is `silver-refresh-outcome lane=… outcome=changed|unchanged
 //! …` (ADR-0169 §4). The lane's runner values are its contract's (`lane.rs`); this file holds none.
@@ -204,26 +206,65 @@ async fn run_lane(
     if contract.releases_each_object {
         return refresh_each_object(&contract, &ledger, &runtime, plan).await;
     }
-    let release = release::select(&contract.roles, &ledger)?;
-    for month in &release.skipped_incomplete {
-        println!(
-            "silver-refresh lane={} skipped_incomplete_release={}",
-            lane.id(),
-            crate::hub_provider_release::ProviderMonth::containing(*month).vintage()
-        );
+    // Every complete release, oldest first: each newer than the newest the table holds loads, one commit each, so a
+    // rebuilt table replays the ledger's history; an older one decides `newer_release_loaded` and reads nothing.
+    let releases = release::select_all(&contract.roles, &ledger)?;
+    if let Some(newest) = releases.last() {
+        for month in &newest.skipped_incomplete {
+            println!(
+                "silver-refresh lane={} skipped_incomplete_release={}",
+                lane.id(),
+                crate::hub_provider_release::ProviderMonth::containing(*month).vintage()
+            );
+        }
     }
     let catalog = lakehouse_catalog().await?;
-    let ingested = catalog
-        .load_ingested_batch_objects(&contract.table)
-        .await?
-        .unwrap_or_default();
-    let (decision, identity, rows) = if contract.kind.loads_as_one_run() {
-        refresh_run(&contract, &release, &runtime, &catalog, &ingested, plan).await?
-    } else {
-        refresh_parts(&contract, &release, &runtime, &catalog, &ingested, plan).await?
-    };
-    let line = outcome_line(lane, &release.vintage(), &decision, &identity, rows);
-    Ok((line, decision))
+    // The run's line: the newest release it loaded, else the newest release.
+    let (mut loaded, mut held) = (None, None);
+    for release in &releases {
+        // Read again after each load: the release just committed is the newest the table holds.
+        let ingested = catalog
+            .load_ingested_batch_objects(&contract.table)
+            .await?
+            .unwrap_or_default();
+        // Older than the newest the table holds: never loaded, and nothing of it is read (a part lane's manifest);
+        // the newest release always decides, so the run says why it loads nothing.
+        let newest_held = ingested
+            .iter()
+            .filter_map(|record| {
+                release::run_identity_month(lane.id(), record).or_else(|| {
+                    contract
+                        .handoff_prefix
+                        .as_deref()
+                        .and_then(|prefix| part_month(prefix, record))
+                })
+            })
+            .max();
+        let last = std::ptr::eq(release, releases.last().unwrap_or(release));
+        if !last && newest_held.is_some_and(|newest| release.vintage() < newest) {
+            continue;
+        }
+        let (decision, identity, rows) = if contract.kind.loads_as_one_run() {
+            refresh_run(&contract, release, &runtime, &catalog, &ingested, plan).await?
+        } else {
+            refresh_parts(&contract, release, &runtime, &catalog, &ingested, plan).await?
+        };
+        let line = outcome_line(lane, &release.vintage(), &decision, &identity, rows);
+        let loads = !matches!(decision, Decision::Unchanged(_));
+        if loads && plan {
+            // A plan names the first release a run would load.
+            return Ok((line, decision));
+        }
+        if loads {
+            println!("{line}");
+            loaded = Some((line, decision));
+        } else {
+            held = Some((line, decision));
+        }
+    }
+    loaded
+        .or(held)
+        .context("the ledger holds no complete release")
 }
 
 /// The run's catalog (`CatalogSettings`: on Lakekeeper, the lane's client).
