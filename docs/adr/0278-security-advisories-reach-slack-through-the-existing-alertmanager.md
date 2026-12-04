@@ -92,3 +92,9 @@ run 주석은 공개라 어떤 알림인지는 보안 탭에 둔다. 판정이 �
 경로·수신자·억제, 서버 토큰 파일(`security-alerts`), `codeql.yml` 의 판정 잡이다. main 의 빨강(ADR-0554)과 저장소 drift(ADR-0570)는
 이미 같은 CI 경보 틀로 간다. service checks 는 운영 지도의 edge 경로와 CI 시간 추이(ADR-0209)만 잰다. 호스트의 옛 토큰 파일은
 배포가 지우지 않는다: 토큰을 만든 사람이 GitHub 에서 폐기하고 호스트 관리자가 파일을 지운다(런북).
+
+**2026-12-04 덧붙임(W123o, 코디네이터 결정): 새 Dependabot 알림의 지연은 약 하루까지 받아들인다.** `security-alerts.yml` 도
+main-health 처럼(ADR-0554 의 같은 날 덧붙임) 릴리스 빌드가 끝날 때마다 돌고 매시 cron 은 예비다. GitHub Actions 에는 Dependabot 이나
+코드 스캐닝 알림이 열릴 때 오는 이벤트가 없다(GitHub 문서 "Events that trigger workflows" 의 목록). 그래서 병합이 없는 날 새
+Dependabot 알림은 다음 run 까지, 곧 GitHub 가 schedule 을 하루 한 번쯤 돌리는 동안은 약 하루 기다린다. 호스트가 토큰으로 매시
+직접 읽던 것보다 늦지만, GitHub 가 Dependabot 알림을 관리자에게 메일로도 보내므로 그 지연을 받아들인다.

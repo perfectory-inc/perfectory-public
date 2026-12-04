@@ -449,9 +449,11 @@ while IFS= read -r workflow; do
   # Root ADR-0627 §5: aws-apply.yml runs after the release build on main by workflow_run. That workflow runs on
   # no pull request and the apply takes none of its artifacts; tools/conftest/workflow holds the trigger to
   # exactly foundation-release-build, completed, main. Root ADR-0637: cloudflare-apply.yml likewise
-  # (edge_deploy_trigger there).
+  # (after_release_trigger there). W123o: the CI-health reports main-health.yml and security-alerts.yml run after the
+  # same release build (GitHub runs this repository's schedules about once a day) and read only GitHub's API.
   case "$(basename "$workflow")" in
-    aws-apply.yml | cloudflare-apply.yml) privileged_triggers='pull_request_target:|issue_comment:' ;;
+    aws-apply.yml | cloudflare-apply.yml | main-health.yml | security-alerts.yml)
+      privileged_triggers='pull_request_target:|issue_comment:' ;;
   esac
   if grep -Eq "$privileged_triggers" "$workflow"; then
     fail "$workflow uses a privileged/untrusted event trigger"
