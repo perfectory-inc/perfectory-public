@@ -165,3 +165,15 @@ raon -E FOUNDATION_RAON_LARGE_FILES_MAX_FILES=1 \
 `files.task.attended_only` 를 지웠다. 이제 매일 계획이 태그 없이 작업에 카탈로그의 개수(`selection_archive_max_files_per_run`,
 13, 새 바이트 예산 안)만큼 새 묶음을 주고, 그 파일은 한 번에 하나씩 돈다. 출석 계획 run 의 태그는 그 run 만의 개수를 정하고,
 밀린 묶음의 폭(`backlog_width`)은 그 run 에만 붙는다.
+
+**2026-12-04 덧붙임(W123o, 코디네이터 결정, W123n 제안): 업체 에이전트는 같은 작업의 제 컨테이너에서 돈다.** 작업 안의 모든 것이
+같은 사용자 `app` 으로 돌아, 닫힌 RAON K 에이전트가 lane runner·배치·publisher 의 `/proc/<pid>/environ`(데이터베이스 URL, 레인의
+쓰기 열쇠 쌍, 작업 역할의 자격 URI)을 읽을 수 있었다. 계약 `files.task.agent` 가 정한다: 사이드카 컨테이너 `raon-agent`, 제
+사용자 `raonk`, Fargate 기본의 따로인 PID·마운트 네임스페이스. ECS 는 작업 역할의 자격 URI 와 Pipes 세션을 모든 컨테이너 환경에
+넣으므로, 진입점이 `env -i` 로 시작해 PID 1 부터 그것을 갖지 않고, 그 환경으로 도는 health check 를 두지 않는다. 두 컨테이너가 나누는
+것은 작업의 네트워크(헤드리스 브라우저가 localhost 로 에이전트에 닿음)와 볼륨 하나(`ready_file` 의 디렉터리, 이미지의 `VOLUME`)뿐이고,
+배치는 거기서 에이전트의 "Opened http port" 줄을 기다린다. 파일은 publisher 의 replay 가 받으므로 에이전트와 나누지 않는다.
+Dagster Pipes(dagster-aws 0.29.27 PipesECSClient)는 작업의 어느 컨테이너든 0 이 아닌 상태로 끝나면 run 을 실패로 보므로, 에이전트
+컨테이너는 정지 신호에 0 으로 끝나고, Pipes 는 작업의 컨테이너를 이름으로 읽는다(`pipes_container_name`). 비용 USD 0(작업 크기
+그대로). 막는 것: `orchestration/tests/test_task_lane.py` `TheAgentRunsApart`, 이미지 검사(`aws-images-build.py`)가 네트워크 없이
+에이전트 컨테이너를 그 사용자·진입점으로 띄워 준비 줄과 정지 상태 0 을 확인한다.

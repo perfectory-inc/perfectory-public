@@ -4,7 +4,8 @@ set -euo pipefail
 : "${BATCH_ID:?set BATCH_ID}"
 
 output_root="${PROVIDER_ACQUISITION_OUTPUT_ROOT:-/work/staging}"
-display="${DISPLAY:-:99}"
+# The agent's container says here when the agent listens (the contract's files.task.agent.ready_file, W123o).
+agent_ready_file="${RAON_AGENT_READY_FILE:-/run/raon-agent/agent.out}"
 
 mkdir -p "${output_root}"
 
@@ -21,47 +22,23 @@ else
   exit 21
 fi
 
-cleanup() {
-  if [[ -n "${xvfb_pid:-}" ]]; then
-    kill "${xvfb_pid}" >/dev/null 2>&1 || true
-  fi
-  if [[ -n "${raon_pid:-}" ]]; then
-    kill "${raon_pid}" >/dev/null 2>&1 || true
-  fi
-}
-trap cleanup EXIT
-
-if [[ ! -x /opt/raonk-2018/raonk-2018 ]]; then
-  echo "RAON Linux agent binary is missing" >&2
-  exit 20
-fi
-
 # The image carries no Rust; the run mounts the admitted release's publisher here (root ADR-0170).
 if [[ ! -x /usr/local/bin/foundation-outbox-publisher ]]; then
   echo "foundation-outbox-publisher is not mounted at /usr/local/bin/foundation-outbox-publisher" >&2
   exit 22
 fi
 
-Xvfb "${display}" -screen 0 1280x720x24 >/tmp/raon-xvfb.out 2>/tmp/raon-xvfb.err &
-xvfb_pid=$!
-export DISPLAY="${display}"
-
-# The vendor's agent gets its display and nothing of the batch's environment (W123m): not the database URL, the lane's
-# writer pair or the task role's credential endpoint, which only the Python below and the publisher it runs read.
-env -i DISPLAY="${display}" HOME="${HOME:-/tmp}" PATH="${PATH}" LANG="${LANG:-C.UTF-8}" \
-  /opt/raonk-2018/raonk-2018 --no-sandbox >/tmp/raon-agent.out 2>/tmp/raon-agent.err &
-raon_pid=$!
-
-# The agent says when it listens ("[AGENT] Opened http port. : <port>" on its standard output): wait for that line,
-# not a fixed time, and fail if the agent ends first (W123h).
+# The vendor's agent runs in a container of its own (raon-agent-entrypoint.sh, W123o), with its own user and PID
+# namespace, so it reaches nothing of this batch's environment: not the database URL, the lane's writer pair or the
+# task role's credential URI. It says when it listens ("[AGENT] Opened http port. : <port>"): wait for that line, not
+# a fixed time (W123h). The headless browser below reaches it on the task's localhost.
 agent_ready=0
 for _ in $(seq 1 "$(( ${RAON_AGENT_BOOT_TIMEOUT_SECONDS:-60} * 5 ))"); do
-  if grep -q "Opened http port" /tmp/raon-agent.out 2>/dev/null; then agent_ready=1; break; fi
-  kill -0 "${raon_pid}" 2>/dev/null || break
+  if grep -q "Opened http port" "${agent_ready_file}" 2>/dev/null; then agent_ready=1; break; fi
   sleep 0.2
 done
 if [[ "${agent_ready}" != 1 ]]; then
-  echo "the RAON agent did not open its port" >&2
+  echo "the RAON agent did not open its port (${agent_ready_file})" >&2
   exit 23
 fi
 

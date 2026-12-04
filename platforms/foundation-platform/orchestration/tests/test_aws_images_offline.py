@@ -64,8 +64,10 @@ class EveryImageCheckRunsOffline(unittest.TestCase):
         self.assertIn(self.module.MAINTENANCE_CHECK, check)
 
     def test_the_raon_check_runs_offline_in_the_lane_runner_s_python(self) -> None:
-        with mock.patch.object(self.module, "run", side_effect=self.run):
+        with mock.patch.object(self.module, "run", side_effect=self.run), \
+                mock.patch.object(self.module, "raon_agent_runs_apart") as apart:
             self.module.raon_loads(Path("raon.oci.tar"), CONFIG)
+        apart.assert_called_once_with(CONFIG)
         [check] = self.docker_runs()
         self.assert_offline(check)
         lanes = json.loads((ROOT / TREE / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
@@ -73,6 +75,36 @@ class EveryImageCheckRunsOffline(unittest.TestCase):
                    if "task" in lane.get("files", {})}
         self.assertEqual({check[check.index("--entrypoint") + 1]}, pythons)
         self.assertIn(self.module.RAON_CHECK, check)
+
+    def test_the_raon_agent_runs_offline_as_the_task_definition_starts_it_and_stops_with_0(self) -> None:
+        # W123o: the agent's container (files.task.agent) as its own user, under env -i, says it listens; a stop must
+        # end it with 0, for Dagster Pipes fails a run whose task has any container ending otherwise.
+        agent = json.loads((ROOT / TREE / "config" / "aws-platform.contract.json").read_text(
+            encoding="utf-8"))["collect"]["lanes"]["vworld_dataset_sweep"]["files"]["task"]["agent"]
+        for status, fails in (("0", False), ("143", True)):
+            with self.subTest(status=status):
+                self.calls = []
+
+                def run(*args, capture=False, status=status):
+                    self.calls.append(args)
+                    return status if args[:2] == ("docker", "inspect") else ""
+
+                done = mock.Mock(returncode=0, stdout="", stderr="")
+                with mock.patch.object(self.module, "run", side_effect=run), \
+                        mock.patch.object(self.module.subprocess, "run", return_value=done) as probes, \
+                        redirect_stdout(io.StringIO()):
+                    if fails:
+                        with self.assertRaises(SystemExit):
+                            self.module.raon_agent_runs_apart(CONFIG)
+                    else:
+                        self.module.raon_agent_runs_apart(CONFIG)
+                [started] = self.docker_runs()
+                self.assert_offline(started)
+                self.assertEqual(started[started.index("--user") + 1], agent["user"])
+                self.assertEqual(list(started[started.index(CONFIG) - 1:]),
+                                 [agent["entry_point"][0], CONFIG, *agent["entry_point"][1:]])
+                self.assertIn(("docker", "exec"), [tuple(call.args[0][:2]) for call in probes.call_args_list])
+                self.assertIn(agent["ready_file"], probes.call_args_list[0].args[0])
 
     def test_the_raon_check_reads_the_contract_where_the_task_is(self) -> None:
         # W123k 2026-12-03 09:55Z: the release build failed at this check (KeyError 'BATCH_ENTRYPOINT'): it read the

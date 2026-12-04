@@ -14,8 +14,9 @@
 //!   latest); and every archive Bronze lacks, which the plan reads whatever the count, a count of 0 too (root ADR-0514
 //!   §3: 2026-10-09..11-11 the archives were off and nothing counted what Bronze lacked).
 //! - `collect-vworld-raon-archives` ([`run`]), in the task: the sweep's files run of the partitions it names, whose
-//!   collection is [`ingest_archives`]: the worker's batch (`..._BATCH_ENTRYPOINT`) starts the display and the agent,
-//!   and each file it receives lands content-addressed through this binary's `import-provider-acquisition-landing`.
+//!   collection is [`ingest_archives`]: the worker's batch (`..._BATCH_ENTRYPOINT`) drives the vendor's agent, which runs
+//!   in a container of its own (the contract's `files.task.agent`, W123o), and each file it receives lands
+//!   content-addressed through this binary's `import-provider-acquisition-landing`.
 //!   The batch's results become the evidence the download path writes, so each release reports as the sweep's do and
 //!   the run measures the new ZIPs' members as the sweep's files run does.
 
@@ -256,8 +257,8 @@ fn archive_evidence(
 /// write and ledger of the `import-provider-acquisition-landing` it runs per file, whose writer pair renews through
 /// `..._CREDENTIAL_PROCESS`: the lane's vend alias asked as the task's role (ECS's container credentials). Not the
 /// lane's reader pair, its `{PREFIX}_*` settings, Dagster's or the Pipes session's: only this command reports to the
-/// run, and a child's outcome line would end its session. The vendor's agent gets none of these
-/// (`raon-batch-entrypoint.sh` starts it under `env -i`).
+/// run, and a child's outcome line would end its session. The vendor's agent gets none of these: it runs in a
+/// container of its own, under `env -i` (`raon-agent-entrypoint.sh`, W123o).
 fn batch_environment_names() -> anyhow::Result<Vec<&'static str>> {
     use foundation_publisher_collection::vworld_credentials::{
         vworld_password_name, vworld_username_name,

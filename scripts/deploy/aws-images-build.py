@@ -66,12 +66,14 @@ import fnmatch
 import hashlib
 import importlib.util
 import json
+import os
 import platform
 import posixpath
 import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 from pathlib import Path
 
@@ -375,6 +377,41 @@ def raon_loads(archive: Path, config: str) -> None:
     if (match.group(1) if match else None) != config:
         raise SystemExit(f"FAIL aws-images: the loaded RAON image is not {config}: {loaded.strip()}")
     run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "/opt/lane/bin/python", config, "-c", RAON_CHECK)
+    raon_agent_runs_apart(config)
+
+
+# How long the agent's container may take to say it listens; the batch waits as long (raon-batch-entrypoint.sh).
+AGENT_BOOT_SECONDS = 60
+
+
+def raon_agent_runs_apart(config: str) -> None:
+    """The agent's container as the task definition starts it (the contract's files.task.agent, W123o), with no
+    network: as its own user, under env -i, the agent says in its ready file that it listens, and a stop signal ends the
+    container with status 0, for Dagster Pipes fails a run whose task has any container ending otherwise."""
+    contract = json.loads((PLATFORM_TREE / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+    agent = contract["collect"]["lanes"]["vworld_dataset_sweep"]["files"]["task"]["agent"]
+    name = f"aws-images-raon-agent-{os.getpid()}"
+    run("docker", "run", "--detach", "--name", name, *OFFLINE, "--user", agent["user"],
+        "--entrypoint", agent["entry_point"][0], config, *agent["entry_point"][1:])
+    ready, status = False, None
+    try:
+        deadline = time.monotonic() + AGENT_BOOT_SECONDS
+        while not ready and time.monotonic() < deadline:
+            ready = subprocess.run(["docker", "exec", name, "grep", "-q", "Opened http port", agent["ready_file"]],
+                                   check=False, capture_output=True).returncode == 0
+            if not ready:
+                time.sleep(1)
+    finally:
+        subprocess.run(["docker", "stop", "--time", "10", name], check=False, capture_output=True)
+        status = run("docker", "inspect", "--format", "{{.State.ExitCode}}", name, capture=True).strip()
+        logs = subprocess.run(["docker", "logs", "--tail", "20", name], check=False, capture_output=True, text=True)
+        subprocess.run(["docker", "rm", "--volumes", name], check=False, capture_output=True)
+    if not ready:
+        raise SystemExit(f"FAIL aws-images: the RAON agent's container did not say it listens within "
+                         f"{AGENT_BOOT_SECONDS} s: {(logs.stdout + logs.stderr).strip()[-600:]}")
+    if status != "0":
+        raise SystemExit(f"FAIL aws-images: the RAON agent's container ended {status} on a stop, not 0")
+    print("aws-images: the RAON agent runs apart, as", agent["user"], "with no environment, and stops with 0")
 
 
 def raon(arguments) -> int:
