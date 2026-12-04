@@ -1297,7 +1297,9 @@ async fn host_pins(
     // The host's build-tag commit and its pins, read as a shadow of the host reads them. When the
     // host's lane serves its versions table, its takeover PR names that table in pins_from, whose
     // build tag then moves instead (root ADR-0564 §6).
-    let shadow = versions::shadow_of(catalog, &format!("{host}_versions"), host)
+    let host_versions = lakehouse_domain::versions_of(host)
+        .with_context(|| format!("{host} has no versions table to pin {replaced}'s inputs to"))?;
+    let shadow = versions::shadow_of(catalog, host_versions, host)
         .await?
         .with_context(|| format!("{host} has no build to pin {replaced}'s inputs to"))?;
     let mut pins = BTreeMap::new();

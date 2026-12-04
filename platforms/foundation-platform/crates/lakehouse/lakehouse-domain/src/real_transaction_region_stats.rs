@@ -50,6 +50,7 @@ pub const GOLD_REAL_TRANSACTION_REGION_STATS: LakehouseTableContract = Lakehouse
             "period_kind",
             "period",
         ]),
+        twin: None,
     },
     columns: GOLD_REAL_TRANSACTION_REGION_STATS_COLUMNS,
     partition_spec: &["dataset_slug"],

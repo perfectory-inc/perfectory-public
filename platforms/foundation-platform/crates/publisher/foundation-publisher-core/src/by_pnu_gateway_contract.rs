@@ -177,7 +177,7 @@ pub const LANE_HOSTS: [&str; 2] = ["parcel_by_pnu_gateway", "building_by_pnu_gat
 /// built from its own Silver names its Spark `producer` (root ADR-0287); the bake serves it alike.
 /// A lane whose first cut-over waits for a recent history names it (root ADR-0479): the cut-over
 /// reads it (by-pnu-lane-cutover.sh, serving_history_readiness.py), the bake does not.
-const DERIVED_LANE_HAND_FIELDS: [&str; 15] = [
+const DERIVED_LANE_HAND_FIELDS: [&str; 16] = [
     "decision",
     "host",
     "kind",
@@ -196,11 +196,10 @@ const DERIVED_LANE_HAND_FIELDS: [&str; 15] = [
     // (`versions_table`), and the lane bakes it once `gold_table` names it.
     "versions_table",
     "gold_table",
+    // Root ADR-0626 rule 7: the versions table's name once the kind's component switched to the
+    // Lakekeeper catalog (`lakehouse_domain::versions_table_name`).
+    "versions_twin",
 ];
-
-/// What a kind's table of appended row versions is named after the table it replaces (root
-/// ADR-0564 §1; `by_pnu_kinds.py` `VERSIONS_SUFFIX`).
-pub const KIND_VERSIONS_TABLE_SUFFIX: &str = "_versions";
 
 /// The Gold a kind lane bakes and serves (root ADR-0564 §6-1): `gold.<lane with - as _>`, the
 /// table a `MERGE` replaces rows of, or the table of appended row versions beside it once the line
@@ -224,7 +223,12 @@ pub fn kind_lane_gold_table(
             ))
         }
     };
-    let versions = format!("{replaced}{KIND_VERSIONS_TABLE_SUFFIX}");
+    let versions = lakehouse_domain::versions_table_name(
+        &replaced,
+        fields
+            .get("versions_twin")
+            .and_then(serde_json::Value::as_str),
+    );
     match fields.get("gold_table") {
         None => Ok(replaced),
         Some(stated) if declared && stated.as_str() == Some(versions.as_str()) => Ok(versions),

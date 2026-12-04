@@ -986,10 +986,9 @@ pub(crate) struct Shadow {
 }
 
 /// The replaced table of a versions table.
-fn replaced_of(versions: &str) -> anyhow::Result<&str> {
-    versions
-        .strip_suffix("_versions")
-        .with_context(|| format!("{versions} is not a versions table (gold.<x>_versions)"))
+fn replaced_of(versions: &str) -> anyhow::Result<&'static str> {
+    lakehouse_domain::replaced_of(versions)
+        .with_context(|| format!("{versions} is no versions table the contracts pair with a Gold"))
 }
 
 /// The shadow of `versions` while its lane serves `served`, from the replaced table's build tag and

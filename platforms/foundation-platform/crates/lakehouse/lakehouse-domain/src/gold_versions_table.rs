@@ -13,8 +13,11 @@ use crate::lakehouse::{
     LakehouseRowVersions, LakehouseTableContract,
 };
 
-/// What the versions table is named after the table it replaces.
-pub const GOLD_VERSIONS_TABLE_SUFFIX: &str = "_versions";
+/// What the versions table is named after the table it replaces before its component switches to
+/// the Lakekeeper catalog; after it, the replaced contract's `twin` names it. Only
+/// [`versions_table_name`] writes it: every other pairing asks [`versions_of`] or [`replaced_of`].
+// names-are-declared-once: the one pre-switch form of a versions table's name.
+const PRE_SWITCH_SUFFIX: &str = "_versions";
 /// The table's commit number, the same on every row of one commit.
 ///
 /// The newest build commit's `foundation.version-seq` + 1. It orders a key's versions; neither `published_at_utc` (a string the
@@ -61,6 +64,7 @@ pub fn gold_versions_table(
     let name = replaced.table_name;
     let LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(key),
+        twin,
     } = replaced.row_versions
     else {
         return Err(format!(
@@ -140,7 +144,7 @@ pub fn gold_versions_table(
         quality_gates.push(ADDED_DIGEST_GATE);
     }
     Ok(LakehouseTableContract {
-        table_name: leak_str(format!("{name}{GOLD_VERSIONS_TABLE_SUFFIX}")),
+        table_name: twin.unwrap_or_else(|| leak_str(versions_table_name(name, None))),
         layer: LakehouseLayer::Gold,
         physical_format: replaced.physical_format,
         serving_role: replaced.serving_role,
@@ -158,6 +162,63 @@ pub fn gold_versions_table(
         quality_gates: leak_slice(quality_gates),
         load: LakehouseLoadUnit::Derived,
     })
+}
+
+/// The name of `replaced`'s table of appended row versions: `twin`, the name its contract states
+/// once its component switched (root ADR-0626 rule 7), else the pre-switch `<replaced>_versions`.
+#[must_use]
+pub fn versions_table_name(replaced: &str, twin: Option<&str>) -> String {
+    twin.map_or_else(|| format!("{replaced}{PRE_SWITCH_SUFFIX}"), str::to_owned)
+}
+
+/// Every (replaced Gold, its versions table) pair the contracts declare: the Golds outside the
+/// lanes and every kind line that says `versions_table` (`by_pnu_kind`).
+#[must_use]
+pub fn gold_versions_pairs() -> &'static [(&'static str, &'static str)] {
+    static PAIRS: std::sync::OnceLock<Vec<(&'static str, &'static str)>> =
+        std::sync::OnceLock::new();
+    PAIRS.get_or_init(|| {
+        let replaced = VERSIONED_OUTSIDE_THE_LANES
+            .iter()
+            .copied()
+            .chain(crate::by_pnu_kind::by_pnu_kind_tables().iter());
+        replaced
+            .filter_map(|table| match table.row_versions {
+                LakehouseRowVersions::Replaced { twin, .. } => Some((table.table_name, twin)),
+                _ => None,
+            })
+            .map(|(name, twin)| {
+                (
+                    name,
+                    twin.unwrap_or_else(|| leak_str(versions_table_name(name, None))),
+                )
+            })
+            .filter(|(_, versions)| {
+                gold_versions_tables_outside_the_lanes()
+                    .iter()
+                    .chain(crate::by_pnu_kind::by_pnu_kind_tables())
+                    .any(|table| table.table_name == *versions)
+            })
+            .collect()
+    })
+}
+
+/// The versions table of the replaced Gold `replaced`, if it has one.
+#[must_use]
+pub fn versions_of(replaced: &str) -> Option<&'static str> {
+    gold_versions_pairs()
+        .iter()
+        .find(|(name, _)| *name == replaced)
+        .map(|(_, versions)| *versions)
+}
+
+/// The replaced Gold of the versions table `versions`, if it is one.
+#[must_use]
+pub fn replaced_of(versions: &str) -> Option<&'static str> {
+    gold_versions_pairs()
+        .iter()
+        .find(|(_, name)| *name == versions)
+        .map(|(replaced, _)| *replaced)
 }
 
 /// The Golds outside the by-PNU lanes that have a versions table. Root ADR-0564 §6-9: the 실거래
@@ -226,6 +287,7 @@ mod tests {
             current_row_predicate: None,
             row_versions: LakehouseRowVersions::Replaced {
                 key: LakehouseRowKey::Columns(key),
+                twin: None,
             },
             columns,
             partition_spec,
@@ -417,6 +479,7 @@ mod tests {
         let mut keyless = replaced(&["pnu"], BY_PNU, &["source_snapshot_id"]);
         keyless.row_versions = LakehouseRowVersions::Replaced {
             key: LakehouseRowKey::Keyless { reason: "fixture" },
+            twin: None,
         };
         for table in [
             replaced(&["pnu"], TAKEN, &["source_snapshot_id"]),

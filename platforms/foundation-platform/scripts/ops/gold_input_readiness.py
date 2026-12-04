@@ -65,7 +65,9 @@ def graph_inputs(gold_table: str, graph_path: Path = GRAPH) -> tuple[str, ...] |
     without. None for a table the graph does not hold, or one no data edge feeds."""
     import json  # noqa: PLC0415
 
-    if not gold_table.endswith("_versions"):
+    import platform_contracts  # noqa: PLC0415
+
+    if platform_contracts.replaced_of(gold_table) is None:
         return None
     graph = json.loads(graph_path.read_text(encoding="utf-8"))
     nodes = {node["id"]: node for node in graph["nodes"]}

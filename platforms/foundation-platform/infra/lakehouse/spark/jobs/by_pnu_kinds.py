@@ -16,8 +16,13 @@ and the host scripts read it without Spark.
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+# Its sibling, also when the host runs this file as `python3 -I` (no script directory on the path).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import platform_contracts  # noqa: E402
 
 CONTRACT_PATH = Path(__file__).resolve().parents[4] / "config" / "r2-connections.contract.json"
 PLATFORM_PATH = Path(__file__).resolve().parents[4]
@@ -81,10 +86,6 @@ def kinds(path: Path = CONTRACT_PATH) -> dict[str, Kind]:
     return found
 
 
-# What a kind's table of appended row versions is named after the table it replaces (root ADR-0564 §1).
-VERSIONS_SUFFIX = "_versions"
-
-
 def line_tables(lane: str, entry: dict) -> tuple[str, str | None, str]:
     """A `by_pnu_lanes` line's Gold tables (root ADR-0564 §6-1): the table a `MERGE` replaces rows of,
     the table of appended row versions beside it (None unless the line says `versions_table`), and
@@ -97,10 +98,11 @@ def line_tables(lane: str, entry: dict) -> tuple[str, str | None, str]:
     declared = entry.get("versions_table", False)
     if declared is not False and declared is not True:
         raise ValueError(f"by_pnu_lanes.{lane}.versions_table says only true, or is left out")
-    versions = replaced + VERSIONS_SUFFIX if declared else None
+    # Its name: the line's `versions_twin` once the kind's component switched (root ADR-0626 rule 7).
+    versions = platform_contracts.versions_table_name(replaced, entry.get("versions_twin")) if declared else None
     stated = entry.get("gold_table")
     if stated is not None and stated != versions:
-        raise ValueError(f"by_pnu_lanes.{lane}.gold_table names only {replaced}{VERSIONS_SUFFIX}, beside "
+        raise ValueError(f"by_pnu_lanes.{lane}.gold_table names only {versions}, beside "
                          f"versions_table: a kind that bakes {replaced} leaves the field out")
     return replaced, versions, stated or replaced
 

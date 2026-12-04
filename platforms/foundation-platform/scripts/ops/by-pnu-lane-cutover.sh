@@ -140,7 +140,7 @@ r2 = load("config/r2-connections.contract.json")
 # Every table the rebuild builds and every lane's fields, a kind line's derived (root ADR-0193 §9).
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(root, "infra/lakehouse/spark/jobs"))
-import by_pnu_kinds, gold_rebuild  # noqa: E402
+import by_pnu_kinds, gold_rebuild, platform_contracts  # noqa: E402
 rebuild = gold_rebuild.load_contract()["tables"]
 groups = {group["name"]: group["path"] for group in load("config/runtime-secrets.contract.json")["groups"]}
 listing = load("orchestration/jobs.v1.json")
@@ -183,7 +183,7 @@ for lane in chosen:
     # A table of appended row versions the publisher builds (root ADR-0564): the gold step starts its
     # own job's unit, bounded by that job's limit, and it has no parity with a bundle Gold.
     versions_job = by_service.get(f"foundation-gold-versions@{lane}.service")
-    if table is None and versions_job is not None and entry["gold_table"].endswith("_versions"):
+    if table is None and versions_job is not None and platform_contracts.replaced_of(entry["gold_table"]) is not None:
         table = {"unit": versions_job["systemd_service"]}
     if table is None:
         sys.exit(f"{lane}: its Gold {entry['gold_table']} is not a table of gold-panel-rebuild.contract.json"

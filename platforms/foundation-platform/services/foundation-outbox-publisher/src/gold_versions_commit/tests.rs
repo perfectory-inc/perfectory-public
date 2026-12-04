@@ -321,9 +321,14 @@ fn a_lane_serving_the_replaced_table_shadows_its_build_tags_inputs() -> anyhow::
             ],
         ),
     ];
-    let found =
-        shadow("gold.x_versions", "gold.x", Some(&build_tag(8)), &history)?.context("a shadow")?;
-    assert_eq!(found.replaced, "gold.x");
+    let found = shadow(
+        "gold.parcel_energy_versions",
+        "gold.parcel_energy",
+        Some(&build_tag(8)),
+        &history,
+    )?
+    .context("a shadow")?;
+    assert_eq!(found.replaced, "gold.parcel_energy");
     assert_eq!(found.build, 8);
     assert_eq!(
         found.pins,
@@ -336,7 +341,12 @@ fn a_lane_serving_the_replaced_table_shadows_its_build_tags_inputs() -> anyhow::
 #[test]
 fn a_lane_serving_its_versions_table_has_no_shadow() -> anyhow::Result<()> {
     assert_eq!(
-        shadow("gold.x_versions", "gold.x_versions", None, &[])?,
+        shadow(
+            "gold.parcel_energy_versions",
+            "gold.parcel_energy_versions",
+            None,
+            &[]
+        )?,
         None
     );
     Ok(())
@@ -351,16 +361,26 @@ fn a_shadow_refuses_what_it_cannot_compare_with() {
     let unpinned = [snapshot(8, &[("operation", "append")])];
     for (served, tag, history, says) in [
         ("gold.y", Some(build_tag(8)), &pinned[..], "neither"),
-        ("gold.x", None, &pinned[..], "no foundation-gold-build tag"),
         (
-            "gold.x",
+            "gold.parcel_energy",
+            None,
+            &pinned[..],
+            "no foundation-gold-build tag",
+        ),
+        (
+            "gold.parcel_energy",
             Some(build_tag(7)),
             &pinned[..],
             "not in its main lineage",
         ),
-        ("gold.x", Some(build_tag(8)), &unpinned[..], "records no"),
+        (
+            "gold.parcel_energy",
+            Some(build_tag(8)),
+            &unpinned[..],
+            "records no",
+        ),
     ] {
-        let error = shadow("gold.x_versions", served, tag.as_ref(), history)
+        let error = shadow("gold.parcel_energy_versions", served, tag.as_ref(), history)
             .err()
             .map(|error| error.to_string())
             .unwrap_or_default();

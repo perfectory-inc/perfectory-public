@@ -47,6 +47,7 @@ pub const GOLD_UNIT_PRICE_PANEL: LakehouseTableContract = LakehouseTableContract
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu", "building_id"]),
+        twin: None,
     },
     columns: COLUMNS,
     partition_spec: &["source_snapshot_id"],

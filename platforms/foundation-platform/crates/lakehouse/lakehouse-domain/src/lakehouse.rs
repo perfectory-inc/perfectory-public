@@ -74,6 +74,11 @@ pub enum LakehouseRowVersions {
     Replaced {
         /// The key, or why the table has none.
         key: LakehouseRowKey,
+        /// The name of its table of appended row versions once the component switched to the
+        /// Lakekeeper catalog, where the name follows the naming registry (root ADR-0626 rule 7);
+        /// `None` while it keeps its pre-switch name or has none. Stated here once:
+        /// [`crate::gold_versions_table::versions_table_name`] answers every pairing.
+        twin: Option<&'static str>,
     },
     /// Versions accumulate per key and the newest is current (root ADR-0267, ADR-0275). SCD Type 2.
     LatestPerKey(LakehouseCurrentRowLatest),

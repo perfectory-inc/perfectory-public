@@ -414,3 +414,20 @@ ADR-0624 가 Silver·Gold 를 Lakekeeper 로 옮긴다. 표의 R2 경로는 만�
 는 빈 접두의 규칙을 계약에서 뺀다. 그 변경이 PR 로 병합되면 `cloudflare-apply.yml` 의 `lakehouse-bucket` 작업이 쓴다(ADR-0637). 목록 API 는 목록을 통째로 바꾸므로 쓰는 곳이 둘이면
 서로의 규칙을 지운다. 그래서 쓰는 곳은 하나다(semgrep `one-writer-of-the-lakehouse-lifecycle`). 코드 밖에서 둔 `work/` 의 7 일 규칙도
 계약에 들었고, 시험이 이름 계약의 `expiry_days` 와 같은지 본다.
+
+## 2026-12-04 덧붙임: 판 표의 짝은 계약이 말한다 — 이름의 `_versions` 접미에서 만들지 않는다 (W129, 코디네이터 결정)
+
+규칙 7 은 Lakekeeper 에서 `_versions` 이름을 만들지 않는다. 그런데 판 표(ADR-0564)의 계약은 옛 Gold 에서
+`<옛 이름>_versions` 로 생성되었고, 판 표와 옛 표의 짝을 그 접미로 찾는 곳이 여럿이었다(종류 줄 검사, 그림자 찾기,
+넘겨받기 양쪽, 호스트 굽기·판정 셸, 입력 준비 검사). 이름 바꾸기 목록(`naming.renames`)은 전환 PR 마다 지워지므로 새
+이름이 오래 머무는 곳이 될 수 없다.
+
+- 옛 Gold 의 계약이 짝의 최종 이름을 한 번 말한다: `row_versions` 의 `Replaced { key, twin }`. 종류 줄은 `versions_twin`
+  으로 말하고(`by_pnu_kind` 가 그 줄에서 계약을 만든다), 레인 밖의 Gold 는 계약 상수가 말한다. `None` 이면 전환 전 이름이다.
+- 짝 질문은 lakehouse-domain 의 한 곳이 답한다: `versions_table_name`(전환 전 형태를 쓰는 유일한 곳), `gold_versions_pairs`,
+  `versions_of`, `replaced_of`. Python 짝은 `platform_contracts.versions_table_name`·`versions_pairs`·`versions_of`·`replaced_of`
+  이고 계약 산출물의 `row_versions.twin` 을 읽는다.
+- 막는 것: G4(`names-are-declared-once.py`)가 제품 코드에서 `"_versions"` 글자나 `{…}_versions` 꼴로 이름을 만드는 줄을
+  거부한다. 두 곳의 전환 전 형태와 표시 분류 하나만 표지를 단다.
+- 이 덧붙임은 행동을 바꾸지 않는다: 어느 계약도 아직 `twin` 을 말하지 않는다. 각 구성 요소의 전환 PR 이 `twin` 을 정하고,
+  ODCS 파일과 독자를 새 이름으로 옮기고, `renames` 의 제 항목을 지운다(B5·B4).
