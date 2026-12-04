@@ -321,3 +321,14 @@ Lakekeeper 에, 수집기와 Silver 적재가 AWS 레인(인계, 수집기는 �
 싣는 레인(HUB 묶음·건축물대장의 `silver_refresh`, V-World 땅 레인)은 지금 원장의 가장 새 판만 싣고 "더 새 판이 있으면 그대로"로 끝난다.
 전환의 다시 짓기는 그것이 아니라 덧붙이기만 하는 역사 전체를 Bronze 에서 다시 쌓는다(사장 규칙). 비교(`lake-compare`)는 두 쪽이 함께 가진 판에서
 같아야 한다. 그 레인의 전환 PR 이 이 순서를 그 레인의 적재에 들인다.
+
+2026-12-04 (W121g, 코디네이터): **표 자리는 `{name}-{uuid}` 이고, Silver·Gold 표 다시 짓기는 운영 명령 하나다.**
+결정 2 의 자리(`tables/<namespace>/<table>/`, 이름만)는 내린 표가 7 일 만료를 기다리는 동안 같은 이름의 표를 다시
+만들지 못하게 한다(upstream v0.15.1 concepts·storage-layout: 새 표의 자리는 비어 있고 어떤 표와도 겹치지 않아야 하며,
+upstream 은 바로 이 때문에 모든 tabular 틀에 `{uuid}` 를 넣으라고 한다). 사고: 12-03 의 `silver.legal_dong_code` 다시
+짓기가 같은 날 같은 목록 둘을 쌓아 다시 지어야 했다. 그래서 세 창고(prod·dev·canary)의 tabular 틀을 `{name}-{uuid}`
+로 바꾼다(새 표만, 있는 표의 자리는 그대로). 조정기는 레이아웃만 다른 창고를 거부하지 않고 저장 프로필을 갱신한다.
+`infra/aws-lakekeeper/rebuild-table.py <namespace.table>` 가 다시 짓기의 한 길이다: 운영자가 acceptance 작업으로
+퍼지 없이 내리고(7 일 동안 파일·복원 유지), 그 메타데이터 파일과 증거 줄을 `control/evidence/lakekeeper_rebuild/` 에
+create-only 로 두고, aws-apply 를 디스패치해(디스패치된 적용은 조정기를 돌린다: `rebuild_request` 가 그 run id) 조정기가 표를
+다시 만들게 하고(손으로 띄우는 ECS 작업 없음, 배포 워크플로의 디스패치는 입력이 없다), 선언이 그 표의 쓰기를 준 한 레인의 마지막 run 을 Dagster 로 다시 실행한다.

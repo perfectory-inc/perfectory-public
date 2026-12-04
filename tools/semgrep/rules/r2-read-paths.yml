@@ -50,11 +50,14 @@ rules:
       # The root ADR-0626 area mover (scripts/ops/r2_move.py) is an operator's tool, not a lane: it lists an area,
       # copies its objects server-side by key (CopyObject, create-only), HEADs the copies and sets lifecycle
       # rules; the only bytes it reads are the industrial complex index it rewrites and the hash samples of its
-      # verify. Its evidence lands in control/evidence/r2_move/.
+      # verify. Its evidence lands in control/evidence/r2_move/. The Lakekeeper table rebuild
+      # (infra/aws-lakekeeper/rebuild-table.py, root ADR-0624 2026-12-04) is one too: it reads the dropped table's one
+      # metadata file and writes it with its evidence line, create-only, under control/evidence/lakekeeper_rebuild/.
       exclude:
         - /platforms/foundation-platform/infra/aws-lakekeeper/probes/
         - /platforms/foundation-platform/orchestration/dagster/aws/collect_lane.py
         - /platforms/foundation-platform/scripts/ops/r2_move.py
+        - /platforms/foundation-platform/infra/aws-lakekeeper/rebuild-table.py
     pattern-either:
       - pattern: boto3.client("s3", ...)
       - pattern: boto3.resource("s3", ...)

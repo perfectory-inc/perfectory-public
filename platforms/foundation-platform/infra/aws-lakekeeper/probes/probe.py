@@ -338,7 +338,8 @@ def schema():
 
 def step_lake_setup():
     """As the operator (the reconciler's moves): namespaces, the smoke tables, the lanes' users and their grants.
-    T3: each table lands at <bucket>/silver/<table>, and string-prefix siblings both exist."""
+    T3: each table lands at <bucket>/silver/<table>-<uuid> (the layout's {name}-{uuid}, so a dropped table waiting for
+    its expiry never holds the place of the table made again under its name), and string-prefix siblings both exist."""
     jwt = my_token()
     cat = catalog()
     for namespace in warehouse()["namespaces"]:
@@ -347,7 +348,8 @@ def step_lake_setup():
     for name in SMOKE:
         table = cat.create_table_if_not_exists(f"silver.{name}", schema=schema())
         ids[name] = table.metadata.table_uuid
-        check(f"T3 location of silver.{name}", [f"{root()}/silver/{name}", f"{root()}/silver/{name}/"], table.location())
+        place = f"{root()}/silver/{name}-{ids[name]}"
+        check(f"T3 location of silver.{name}", [place, f"{place}/"], table.location())
     for lane in DECLARED:
         step_provision(lane)
     wid = warehouse_id(jwt)

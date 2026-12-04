@@ -135,6 +135,33 @@ fn a_warehouse_as_declared_has_no_drift_and_another_key_prefix_has() -> anyhow::
     Ok(())
 }
 
+/// A layout of its own is the one warehouse drift the reconciler sets (the profile's update), not refuses: the
+/// tabular layout became {name}-{uuid} (coordinator 2026-12-04, upstream storage-layout v0.15.1), so a table made
+/// again never meets the place of the dropped one waiting for its expiry.
+#[test]
+fn a_layout_drift_alone_is_set_and_any_other_drift_is_reported() -> anyhow::Result<()> {
+    let declared = declaration(&[], json!({}))?;
+    let mut live = json!({
+        "storage-profile": {
+            "type": "s3", "bucket": "synthetic-bucket", "region": "apac", "key-prefix": "tables",
+            "storage-layout": {"type": "full-hierarchy", "namespace": "{name}", "tabular": "{name}-{uuid}"}
+        },
+        "delete-profile": {"type": "soft", "expiration-seconds": 604_800}
+    });
+    let drift = warehouse_drift(&live, &declared.warehouse);
+    assert!(
+        !drift.is_empty() && drift.iter().all(|line| line.starts_with(LAYOUT_DRIFT)),
+        "{drift:?}"
+    );
+    live["storage-profile"]["key-prefix"] = json!("elsewhere");
+    let drift = warehouse_drift(&live, &declared.warehouse);
+    assert!(
+        !drift.iter().all(|line| line.starts_with(LAYOUT_DRIFT)),
+        "{drift:?}"
+    );
+    Ok(())
+}
+
 #[test]
 fn the_warehouse_request_needs_all_four_parts_of_the_credential() -> anyhow::Result<()> {
     let declared = declaration(&[], json!({}))?;

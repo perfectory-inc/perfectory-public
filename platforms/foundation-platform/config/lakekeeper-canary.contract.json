@@ -40,7 +40,7 @@
     "bucket": "foundation-platform-lakehouse-dev",
     "region": "apac",
     "key_prefix": "canary/<run>/tables",
-    "layout": { "type": "full-hierarchy", "namespace": "{name}", "tabular": "{name}" },
+    "layout": { "type": "full-hierarchy", "namespace": "{name}", "tabular": "{name}-{uuid}" },
     "delete_profile": { "type": "soft", "expiration-seconds": 600 },
     "namespaces": ["silver", "gold"],
     "reason": "The dev rig's warehouse (the dev bucket, never a prod bucket; prod's layout and delete profile), under a prefix of its own run (<run> is the GitHub run id and attempt): two runs never share a file, and the job removes every run's prefix under canary/ at its end with the R2 credential (ci.canary, infra/aws-ci canary.tf): one canary runs at a time, so that is the run's own and any an earlier run could not remove. Lakekeeper refuses a table location outside the warehouse's prefix (T4)."

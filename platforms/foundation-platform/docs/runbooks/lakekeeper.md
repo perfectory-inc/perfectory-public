@@ -245,6 +245,20 @@ LAKEKEEPER_ENVIRONMENT=prod ./probe.sh operator <걸음> [인자...]   # prod �
   넣는다. run 의 역할(`<project>-maintenance-run`)은 태스크를 띄우고 지켜보고 로그를 읽을 뿐이다.
 - 로그: CloudWatch `/perfectory-platform/dagster`, 줄기 `maintenance-spark/spark/<태스크 id>`(`maintenance-step` 줄). run 쪽은 run id 로 거른다.
 
+## 표 다시 짓기 (root ADR-0624 2026-12-04 덧붙임)
+
+Silver·Gold 표를 Bronze 에서 다시 지을 때(적재가 틀린 행을 쌓았을 때 등) 한 명령으로 한다. 손으로 행을 지우지 않는다.
+
+```bash
+cd platforms/foundation-platform/infra/aws-lakekeeper
+AWS_PROFILE=perfectory-platform-prod-admin python rebuild-table.py <.env.local 경로> silver.legal_dong_code
+```
+
+1. 운영자 acceptance 작업이 표를 퍼지 없이 내린다: 7 일 동안 파일이 남고 `deleted-tabulars` 에서 되살릴 수 있다.
+2. 메타데이터 파일과 증거 줄을 `control/evidence/lakekeeper_rebuild/<표>/<시각>.*` 에 create-only 로 둔다.
+3. aws-apply 를 디스패치하고 기다린다(디스패치된 적용은 조정기를 돌린다): 조정기가 표를 새 자리(`<표>-<uuid>`)에 다시 만든다.
+4. 선언이 그 표를 쓰게 한 레인의 마지막 run 을 Dagster 로 다시 실행한다(SSM 포트 포워딩, Session Manager 플러그인 필요).
+
 ## 업그레이드 카나리아
 
 aws-apply 의 `lakekeeper-canary` 작업(루트 ADR-0633)이 prod 의 계획이 비지 않을 때 돈다. 무료 arm 러너(릴리스의 코드 위치 이미지가 arm64)에서:

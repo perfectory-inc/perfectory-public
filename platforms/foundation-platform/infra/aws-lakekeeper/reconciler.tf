@@ -29,8 +29,8 @@ locals {
       # deletes in the table's own location (root ADR-0632).
       { for name in keys(local.maintenance_principals) : local.user_id[name] => { write = local.declared.tables } },
     )
-    operator  = local.user_id[local.operator]
-    drift     = local.reconciler.drift
+    operator = local.user_id[local.operator]
+    drift    = local.reconciler.drift
   }
 }
 
@@ -115,12 +115,14 @@ resource "aws_ecs_task_definition" "reconciler" {
   depends_on = [aws_secretsmanager_secret_version.principal]
 }
 
-# Runs when its definition changes: a new image, or a new declaration. A failed run (drift in fail mode, a refused
-# call) fails the apply and stays tainted, so the next apply runs it again.
+# Runs when its definition changes: a new image, or a new declaration; and on every dispatched apply (rebuild_request is
+# its run id; rebuild-table.py dispatches one after dropping a table). A failed run (drift in
+# fail mode, a refused call) fails the apply and stays tainted, so the next apply runs it again.
 resource "terraform_data" "reconcile" {
   count = var.code_location_image == null ? 0 : 1
   triggers_replace = {
     definition = aws_ecs_task_definition.reconciler[0].revision
+    rebuild    = var.rebuild_request
   }
   provisioner "local-exec" {
     interpreter = ["bash"]
