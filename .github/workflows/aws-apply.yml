@@ -411,7 +411,9 @@ jobs:
   ci-rollback:
     # Root ADR-0640 D4: the plan role could not plan every stack after the CI's permissions changed. A fresh job of the
     # IAM pipeline's environment applies infra/aws-ci as it was before its last change (that commit's files, the same
-    # state) and fails, which the alarm tells: revert or fix that change, which pull requests can plan again.
+    # state) and fails, which the alarm tells: revert or fix that change, which pull requests can plan again. No newer
+    # apply of infra/aws-ci runs between this run's ci job and this one: the workflow's concurrency group runs one run at
+    # a time on main (test_aws_ci_identity.py holds it).
     needs: [target, ci-check]
     if: ${{ !cancelled() && needs.ci-check.result == 'failure' }}
     name: Roll the CI's own permissions back

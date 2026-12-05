@@ -962,6 +962,10 @@ class TheCiPipelineJobs(unittest.TestCase):
         self.assertEqual(checkout["with"]["fetch-depth"], 0, "the rollback reads an earlier commit")
         [rollback] = [step for step in job["steps"] if "aws-stack.py rollback ci" in str(step.get("run", ""))]
         self.assertTrue(rollback["run"].rstrip().endswith("exit 1"), "the rolled-back run fails, which the alarm tells")
+        # No newer apply of infra/aws-ci can come between this run's apply and its rollback (2026-12-05 review): one run of
+        # the workflow at a time on main, never cancelled while it runs.
+        whole = workflow("aws-apply.yml")["concurrency"]
+        self.assertEqual(whole, {"group": "${{ github.workflow }}-${{ github.ref }}", "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"})
 
 
 
