@@ -6,7 +6,7 @@ The run's plan comes as the Pipes session's extras: the tables, the steps in the
 values. The catalog's client comes from the task's environment, which the task's execution role fills from the
 maintenance principal's slot; Spark reaches storage only with the credentials the catalog vends per table. Every step
 is an upstream procedure or DDL of Iceberg 1.12 for Spark 3.5: rewrite_data_files, rewrite_manifests,
-CREATE TAG ... RETAIN, expire_snapshots (with no age argument: the table's history.expire.* properties, which the
+CREATE TAG ... RETAIN, the input pins' CREATE OR REPLACE TAG and DROP TAG, expire_snapshots (with no age argument: the table's history.expire.* properties, which the
 catalog's reconciler writes) and remove_orphan_files with prefix listing.
 
 A table whose steps all passed is reported as its asset's materialization, its steps as metadata; a failed step skips
@@ -97,6 +97,58 @@ def month_end_tag(spark, table, plan, now):
     return made
 
 
+# What a versions build records of its inputs (services/foundation-outbox-publisher gold_versions_commit): the commit
+# its next run plans from is the newest of main's lineage that records the version sequence, and that commit's input
+# snapshots are the build's pins; each pin is kept under the build's input tag, one per consumer table.
+VERSION_SEQ_PROPERTY = "foundation.version-seq"
+SOURCE_SNAPSHOTS_PROPERTY = "foundation.source-iceberg-snapshots"
+INPUT_TAG_PREFIX = "foundation-gold-input-"
+
+
+def recorded_pin(spark, consumer, table):
+    """The snapshot of `table` the consumer's next run plans from (gold_versions_commit::base), or None."""
+    history = rows(spark, f"SELECT s.summary FROM {quoted(consumer)}.history h JOIN {quoted(consumer)}.snapshots s "
+                          "ON h.snapshot_id = s.snapshot_id WHERE h.is_current_ancestor ORDER BY h.made_current_at DESC")
+    for row in history:
+        summary = row["summary"] or {}
+        if VERSION_SEQ_PROPERTY in summary:
+            pinned = json.loads(summary.get(SOURCE_SNAPSHOTS_PROPERTY) or "{}").get(table)
+            return None if pinned is None else int(pinned)
+    return None
+
+
+def input_pins(spark, table, plan, now):
+    """The snapshots of this table its consumers recorded as their inputs, kept from the expiry that follows (root
+    ADR-0624 P4, revision 2026-12-05): a lane may only read its inputs, so this job, which already rewrites and
+    expires them, makes or moves each consumer's input tag to the snapshot that consumer recorded, and drops an input
+    tag no consumer's commit names any more. A tag carries no RETAIN: it stays while a consumer records it (a pin outlives
+    the retention window by design, root ADR-0338). A recorded snapshot the table does not hold is reported, not
+    tagged, so one consumer's record neither fails this table's expiry nor names a snapshot it never had."""
+    existing = {int(row["snapshot_id"]) for row in rows(spark, f"SELECT snapshot_id FROM {quoted(table)}.snapshots")}
+    kept, done = {}, []
+    for consumer in plan["pins"].get(table, []):
+        snapshot = recorded_pin(spark, consumer, table)
+        if snapshot is None:
+            continue
+        if snapshot not in existing:
+            done.append({"consumer": consumer, "snapshot_id": snapshot, "not_held": True})
+            emit(table=table, step="input_pins", ok=False, consumer=consumer, snapshot_id=snapshot,
+                 error="the consumer records a snapshot this table does not hold")
+            continue
+        kept[INPUT_TAG_PREFIX + consumer.replace(".", "-")] = snapshot
+    held = {row["name"]: int(row["snapshot_id"])
+            for row in rows(spark, f"SELECT name, snapshot_id FROM {quoted(table)}.refs WHERE type = 'TAG'")}
+    for name, snapshot in sorted(kept.items()):
+        if held.get(name) != snapshot:
+            spark.sql(f"ALTER TABLE {quoted(table)} CREATE OR REPLACE TAG `{name}` AS OF VERSION {snapshot}")
+        done.append({"tag": name, "snapshot_id": snapshot})
+    for name in sorted(held):
+        if name.startswith(INPUT_TAG_PREFIX) and name not in kept:
+            spark.sql(f"ALTER TABLE {quoted(table)} DROP TAG IF EXISTS `{name}`")
+            done.append({"tag": name, "dropped": True})
+    return done
+
+
 def snapshot_expiry(spark, table, plan, now):
     """Iceberg's expiry with the table's own retention: refused when the table does not hold the declared one, since
     the procedure would otherwise fall back to Iceberg's five-day default."""
@@ -117,6 +169,7 @@ STEPS = {
     "compaction": compaction,
     "manifests": manifests,
     "month_end_tag": month_end_tag,
+    "input_pins": input_pins,
     "snapshot_expiry": snapshot_expiry,
     "orphan_cleanup": orphan_cleanup,
 }

@@ -173,10 +173,11 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
                  for text in session.statements]
         # A run in January also tags the year's end: one more CREATE TAG after the month's.
         once = [kind for index, kind in enumerate(kinds) if index == 0 or kind != kinds[index - 1]]
-        self.assertEqual(once[:7], ["CALL lk.system.rewrite_data_files", "CALL lk.system.rewrite_manifests", "SELECT",
-                                    f"ALTER TABLE lk.{TABLES[0]} CREATE TAG", "SHOW TBLPROPERTIES",
+        # The input pins' refs read (no consumer pins here, so no tag moves) comes before the expiry.
+        self.assertEqual(once[:8], ["CALL lk.system.rewrite_data_files", "CALL lk.system.rewrite_manifests", "SELECT",
+                                    f"ALTER TABLE lk.{TABLES[0]} CREATE TAG", "SELECT", "SHOW TBLPROPERTIES",
                                     "CALL lk.system.expire_snapshots", "CALL lk.system.remove_orphan_files"])
-        self.assertEqual(len(once), 14)
+        self.assertEqual(len(once), 16)
         expiry = next(text for text in session.statements if "expire_snapshots" in text)
         self.assertNotIn("older_than", expiry, "expiry reads the table's own retention")
         self.assertIn("prefix_listing => true", next(text for text in session.statements if "remove_orphan_files" in text))
@@ -192,6 +193,39 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
         expired = [text for text in session.statements if "expire_snapshots" in text]
         self.assertEqual(len(expired), 1)
         self.assertIn(TABLES[1], expired[0])
+
+    def test_the_input_pins_follow_each_consumers_recorded_base_and_drop_what_none_records(self):
+        # Root ADR-0624 P4, revision 2026-12-05: the consumer's newest commit that records the version sequence names
+        # the pin; a later compaction (no version sequence) does not move it, and another consumer's tag goes.
+        job = spark_program()
+        history = [{"summary": {"operation": "replace"}},
+                   {"summary": {job.VERSION_SEQ_PROPERTY: "3", job.SOURCE_SNAPSHOTS_PROPERTY: json.dumps({TABLES[0]: "41"})}},
+                   {"summary": {job.VERSION_SEQ_PROPERTY: "2", job.SOURCE_SNAPSHOTS_PROPERTY: json.dumps({TABLES[0]: "40"})}}]
+        stale = job.INPUT_TAG_PREFIX + "gold-synthetic_retired"
+        session = Session({"SELECT s.summary FROM lk.gold.synthetic_versions": history,
+                           "SELECT s.summary FROM lk.gold.synthetic_other": [{"summary": {"operation": "append"}}],
+                           "SELECT s.summary FROM lk.gold.synthetic_forged": [{"summary": {
+                               job.VERSION_SEQ_PROPERTY: "1", job.SOURCE_SNAPSHOTS_PROPERTY: json.dumps({TABLES[0]: "99"})}}],
+                           "SELECT snapshot_id FROM": [{"snapshot_id": 40}, {"snapshot_id": 41}],
+                           "SELECT name, snapshot_id FROM": [{"name": stale, "snapshot_id": 7},
+                                                             {"name": "2026-11", "snapshot_id": 8}]})
+        plan = {"pins": {TABLES[0]: ["gold.synthetic_forged", "gold.synthetic_other", "gold.synthetic_versions"]}}
+        done = job.input_pins(session, TABLES[0], plan, None)
+        kept = job.INPUT_TAG_PREFIX + "gold-synthetic_versions"
+        # A recorded snapshot the table does not hold is reported, never tagged.
+        self.assertEqual(done, [{"consumer": "gold.synthetic_forged", "snapshot_id": 99, "not_held": True},
+                                {"tag": kept, "snapshot_id": 41}, {"tag": stale, "dropped": True}])
+        changes = [text for text in session.statements if text.startswith("ALTER TABLE")]
+        self.assertEqual(changes, [f"ALTER TABLE lk.{TABLES[0]} CREATE OR REPLACE TAG `{kept}` AS OF VERSION 41",
+                                   f"ALTER TABLE lk.{TABLES[0]} DROP TAG IF EXISTS `{stale}`"],
+                         "a month-end tag is not an input tag")
+
+    def test_the_plan_names_each_tables_consumers_from_the_declarations_grants(self):
+        declaration = {"lanes": {"a_build": {"select": [TABLES[0], "silver.elsewhere"], "write": ["gold.synthetic_versions"]},
+                                 "b_load": {"write": [TABLES[1]]},
+                                 "c_reader": {"select": [TABLES[0]]}}}
+        self.assertEqual(maintenance.plan(TABLES, CONTRACT, declaration=declaration)["pins"],
+                         {TABLES[0]: ["gold.synthetic_versions"]})
 
     def test_the_asset_key_is_the_maintenance_assets(self):
         self.assertEqual(spark_program().asset_key(TABLES[0]), "maintenance/silver/synthetic_notice_attachment")

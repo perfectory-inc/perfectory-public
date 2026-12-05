@@ -951,7 +951,10 @@ async fn move_tag(
 
 /// Pins what the next run plans from (root ADR-0564 §3-8): the build tag on `build`, the input tag
 /// on each input's pin. Every run does it after its plan as well, so a run that died between its
-/// commit and its tags is mended by the next, even one with nothing to do.
+/// commit and its tags is mended by the next, even one with nothing to do. On the Lakekeeper
+/// catalog the run may only read its inputs: the commit records the pins
+/// ([`SOURCE_SNAPSHOTS_PROPERTY`]) and the maintenance job keeps them under the same input tag
+/// before it expires the input (root ADR-0624 P4, revision 2026-12-05; W129).
 pub(crate) async fn pin(
     catalog: &IcebergRestCatalog,
     table: &str,
@@ -960,6 +963,11 @@ pub(crate) async fn pin(
 ) -> anyhow::Result<Value> {
     move_tag(catalog, table, BUILD_TAG, build).await?;
     let input_tag = format!("{INPUT_TAG_PREFIX}{}", table.replace('.', "-"));
+    if catalog.has_table_source() {
+        return Ok(
+            json!({"build": build, "input_tag": input_tag, "inputs": pins.len(), "inputs_kept_by": "maintenance"}),
+        );
+    }
     for (input, snapshot) in pins {
         move_tag(catalog, input, &input_tag, *snapshot).await?;
     }

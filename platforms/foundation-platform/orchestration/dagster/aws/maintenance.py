@@ -82,10 +82,23 @@ def r2_reads(engine):
     }
 
 
-def plan(tables, maintenance, engine=None):
-    """What spark_maintenance.py does, every value the contracts': the steps in their order, each step's options, and
-    the catalog's R2 read settings."""
+def consumers(tables, declaration):
+    """Per table, the tables whose lanes read it (the Lakekeeper declaration's grants: a lane's `write` tables, for
+    each table it may `select`): the consumers whose recorded input pins the input_pins step keeps (root ADR-0624 P4,
+    revision 2026-12-05). A consumer that records no pin of the table keeps nothing."""
+    found = {table: set() for table in tables}
+    for grants in declaration["lanes"].values():
+        for table in grants.get("select", []):
+            if table in found:
+                found[table].update(grants.get("write", []))
+    return {table: sorted(readers) for table, readers in found.items() if readers}
+
+
+def plan(tables, maintenance, engine=None, declaration=None):
+    """What spark_maintenance.py does, every value the contracts': the steps in their order, each step's options, the
+    consumers whose pins each table keeps, and the catalog's R2 read settings."""
     engine = engine or json.loads(ENGINE_CONTRACT.read_text(encoding="utf-8"))
+    declaration = declaration or collect_lane.lakekeeper_declaration()
     compaction = maintenance["compaction"]
     expiry = maintenance["snapshot_expiry"]
     target = int(compaction["target_file_bytes"])
@@ -105,6 +118,7 @@ def plan(tables, maintenance, engine=None):
             "year_format": expiry["year_end_tag"]["name_format"],
             "retain_days": int(expiry["month_end_tag"]["keep_months"]) * 31,
         },
+        "pins": consumers(tables, declaration),
         "retention": retention(maintenance),
         "orphan_cleanup": {"safety_days": int(maintenance["orphan_cleanup"]["safety_days"])},
         "catalog": r2_reads(engine),
