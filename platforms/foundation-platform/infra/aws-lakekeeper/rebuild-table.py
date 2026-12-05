@@ -1,6 +1,9 @@
 """Rebuild one Lakekeeper Silver or Gold table from Bronze: the operator's one command (coordinator 2026-12-04).
 
-    AWS_PROFILE=perfectory-platform-prod-admin python rebuild-table.py <.env.local> <namespace.table>
+    AWS_PROFILE=perfectory-platform-prod-admin python rebuild-table.py <.env.local> <namespace.table>...
+
+Several tables are rebuilt with one apply: each is dropped with its evidence, then the reconciler runs once, then each
+lane that writes them is re-executed once (a lane writing several, the HUB family, once for all).
 
 1. drop: prod's acceptance task as the operator (probe.sh operator lake-rebuild-drop), without purge: the table and
    its files wait for the warehouse's 7-day expiry, restorable (upstream concepts, v0.15.1 soft deletion);
@@ -183,20 +186,34 @@ def reexecute(lane: str) -> None:
         forward.terminate()
 
 
+def lanes_of(tables: list[str], contract: dict, declaration: dict) -> list[str]:
+    """The lanes that write `tables`, each once and in order; every table checked before anything is dropped."""
+    lanes: list[str] = []
+    for table in tables:
+        refuse_migrated_state(table, contract)
+        lane = writer_lane(table, declaration)
+        if lane not in lanes:
+            lanes.append(lane)
+    return lanes
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
+    if len(argv) < 2:
         raise SystemExit(__doc__.split("\n\n")[1])
-    env_path, table = argv
-    refuse_migrated_state(table, json.loads(PROD_CONTRACT.read_text(encoding="utf-8")))
-    lane = writer_lane(table, json.loads(DECLARATION.read_text(encoding="utf-8")))
+    env_path, *tables = argv
+    lanes = lanes_of(tables, json.loads(PROD_CONTRACT.read_text(encoding="utf-8")),
+                     json.loads(DECLARATION.read_text(encoding="utf-8")))
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    output = run(["bash", str(HERE / "probe.sh"), "operator", "lake-rebuild-drop", table],
-                 env={**os.environ, "LAKEKEEPER_ENVIRONMENT": "prod"}, cwd=HERE)
-    evidence = drop_evidence(output)
-    print(json.dumps({"step": "drop", "table": table, "snapshot_id": evidence.get("snapshot_id")}), flush=True)
-    keep_evidence(env_file(env_path), table, stamp, evidence)
+    for table in tables:
+        # The bash on PATH: on Windows a bare "bash" is System32's WSL launcher, not the shell the operator runs.
+        output = run([shutil.which("bash") or "bash", str(HERE / "probe.sh"), "operator", "lake-rebuild-drop", table],
+                     env={**os.environ, "LAKEKEEPER_ENVIRONMENT": "prod"}, cwd=HERE)
+        evidence = drop_evidence(output)
+        print(json.dumps({"step": "drop", "table": table, "snapshot_id": evidence.get("snapshot_id")}), flush=True)
+        keep_evidence(env_file(env_path), table, stamp, evidence)
     reconcile()
-    reexecute(lane)
+    for lane in lanes:
+        reexecute(lane)
     return 0
 
 
