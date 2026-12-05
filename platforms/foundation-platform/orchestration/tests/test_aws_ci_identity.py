@@ -461,10 +461,13 @@ class EachRoleTrustsOneSubject(unittest.TestCase):
         self.assertEqual(resolve(body("local.subject", ROOT_STACK), ROOT_STACK), "repo:perfectory-inc@306911903/perfectory-public@1309434805")
         self.assertEqual(resolve(body("local.subject", ROOT_STACK), ROOT_STACK), subject())
 
-    def test_the_plan_role_trusts_a_pull_request_and_the_iam_pipeline_s_self_check(self) -> None:
-        # After an apply of infra/aws-ci, the IAM pipeline's job plans every stack as the plan role (root ADR-0640 D4).
-        self.assertEqual(self.trust("data.aws_iam_policy_document.plan_trust"),
-                         [f"{subject()}:pull_request", f"{subject()}:environment:{ci()['iam']['environment']}"])
+    def test_the_plan_role_trusts_a_pull_request_and_the_self_check_in_main_s_apply_environment(self) -> None:
+        # After an apply of infra/aws-ci, a job of main's apply environment plans every stack as the plan role (root
+        # ADR-0640 D4). Never the IAM pipeline's environment: its job runs no third-party provider, and the plans of every
+        # stack do (the 2026-12-05 review of the second pull request).
+        values = self.trust("data.aws_iam_policy_document.plan_trust")
+        self.assertEqual(values, [f"{subject()}:pull_request", f"{subject()}:environment:{ci()['environment']}"])
+        self.assertNotIn(f"{subject()}:environment:{ci()['iam']['environment']}", values)
 
     def test_the_apply_role_trusts_main_s_environment_only(self) -> None:
         self.assertEqual(self.trust("data.aws_iam_policy_document.apply_trust"), [f"{subject()}:environment:{ci()['environment']}"])
@@ -472,6 +475,9 @@ class EachRoleTrustsOneSubject(unittest.TestCase):
     def test_the_iam_pipeline_role_trusts_its_own_environment_only(self) -> None:
         self.assertEqual(self.trust("data.aws_iam_policy_document.iam_trust"), [f"{subject()}:environment:{ci()['iam']['environment']}"])
         self.assertNotEqual(ci()["iam"]["environment"], ci()["environment"], "the apply jobs' token would assume it")
+        # No other role trusts the IAM pipeline's environment, so its token reaches that role alone.
+        for document in ("plan_trust", "apply_trust"):
+            self.assertNotIn(f"{subject()}:environment:{ci()['iam']['environment']}", self.trust(f"data.aws_iam_policy_document.{document}"))
 
     def test_only_main_deploys_to_those_environments(self) -> None:
         for name in (ci()["environment"], ci()["iam"]["environment"]):

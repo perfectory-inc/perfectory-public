@@ -4,10 +4,10 @@
 # make one trust anything but this repository's subject on main or a pull request (2026-12-05 review of PR-1: a role
 # the pipeline could make would take whatever trust the change gave it).
 #
-# Each trusts GitHub's token for one subject: the plan role a pull request's run (and the IAM pipeline's environment,
-# for its self-check after an apply of infra/aws-ci, root ADR-0640 D4; it reads only, so that subject reaches nothing a
-# pull request's does not), the apply and canary roles main's environment, the Cloudflare and alarm roles their own
-# environments on main (tools/github/environments.json). The plan workflow asks for no token on a fork's pull request,
+# Each trusts GitHub's token for one subject: the plan role a pull request's run (and main's apply environment, for the
+# self-check after an apply of infra/aws-ci, root ADR-0640 D4: it reads only what the apply role there reads already,
+# and never the IAM pipeline's environment, whose job runs no third-party provider), the apply and canary roles main's
+# environment, the Cloudflare and alarm roles their own environments on main (tools/github/environments.json). The plan workflow asks for no token on a fork's pull request,
 # and a fork's run waits for a maintainer's approval before it starts (tools/github/fork-pr-approval.json).
 # Made by infra/aws-ci until root ADR-0640: each is imported by its name, as it is.
 
@@ -26,7 +26,7 @@ data "aws_iam_policy_document" "plan_trust" {
     condition {
       test     = "StringEquals"
       variable = "${local.ci.oidc.issuer}:sub"
-      values   = ["${local.subject}:${local.ci.plan.event}", "${local.subject}:environment:${local.ci.iam.environment}"]
+      values   = ["${local.subject}:${local.ci.plan.event}", "${local.subject}:environment:${local.ci.environment}"]
     }
   }
 }
