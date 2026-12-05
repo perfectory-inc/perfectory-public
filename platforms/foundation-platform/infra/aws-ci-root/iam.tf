@@ -1,7 +1,8 @@
 # The IAM pipeline role (root ADR-0640; contract ci.iam): aws-apply's ci job assumes it in GitHub environment
 # aws-ci-iam, which only main may enter, with no reviewer (the merge queue is the approval), and applies
 # infra/aws-ci with it. It writes the CI roles' policies under ci.path, each role only while it carries the ceiling,
-# and that stack's state; nothing else (the ceiling lets no other role write them: OnlyTheIamPipelineChangesTheCi). It is this layer's, so nothing it applies reaches it: whatever a merged change
+# and that stack's state, and tells the alarm topic when its job fails; nothing else (the ceiling lets no other role
+# write them: OnlyTheIamPipelineChangesTheCi). It is this layer's, so nothing it applies reaches it: whatever a merged change
 # does to the CI roles, the role that applies the fix is untouched. Its environment is its own, so a token the
 # other jobs can mint (the apply jobs run third-party providers and modules for hours) is not one it trusts.
 
@@ -85,6 +86,12 @@ data "aws_iam_policy_document" "iam" {
     sid       = "KeepTheCiPolicies"
     actions   = ["iam:CreatePolicy", "iam:CreatePolicyVersion", "iam:DeletePolicy", "iam:DeletePolicyVersion", "iam:SetDefaultPolicyVersion", "iam:TagPolicy", "iam:UntagPolicy"]
     resources = [local.ci_policies]
+  }
+  # A failed job of aws-apply tells the platform's alarm topic (scripts/deploy/aws-stack.py notify), as every job there does.
+  statement {
+    sid       = "TellTheAlarmTopic"
+    actions   = ["sns:Publish"]
+    resources = ["arn:aws:sns:${local.region}:${local.account}:${local.contract.alarms.topic}"]
   }
   # What a CI role holds is the CI's own policies, all in infra/aws-ci: no AWS managed policy, no stack's.
   statement {

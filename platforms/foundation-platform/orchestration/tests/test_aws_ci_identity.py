@@ -402,6 +402,9 @@ class TheIamPipelineRole(unittest.TestCase):
                 continue
             if all(action.startswith("iam:") for action in writes):
                 self.assertIn(statement["resources"], (["${local.ci_roles}"], ["${local.ci_policies}"]), sid)
+            elif writes == ["sns:Publish"]:
+                # Its job's failure, to the platform's alarm topic only (aws-stack.py notify).
+                self.assertEqual(statement["resources"], ["arn:aws:sns:${local.region}:${local.account}:${local.contract.alarms.topic}"], sid)
             else:
                 self.assertEqual((sorted(writes), statement["resources"]), (["s3:DeleteObject", "s3:PutObject"], [state]), sid)
         self.assertEqual(resolve(body("local.ci_roles", ROOT_STACK), ROOT_STACK),
