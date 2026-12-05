@@ -121,15 +121,23 @@ def input_pins(spark, table, plan, now):
     """The snapshots of this table its consumers recorded as their inputs, kept from the expiry that follows (root
     ADR-0624 P4, revision 2026-12-05): a lane may only read its inputs, so this job, which already rewrites and
     expires them, makes or moves each consumer's input tag to the snapshot that consumer recorded, and drops an input
-    tag no consumer's commit names any more. A tag carries no RETAIN: it stays while a consumer records it."""
-    kept = {}
+    tag no consumer's commit names any more. A tag carries no RETAIN: it stays while a consumer records it (a pin outlives
+    the retention window by design, root ADR-0338). A recorded snapshot the table does not hold is reported, not
+    tagged, so one consumer's record neither fails this table's expiry nor names a snapshot it never had."""
+    existing = {int(row["snapshot_id"]) for row in rows(spark, f"SELECT snapshot_id FROM {quoted(table)}.snapshots")}
+    kept, done = {}, []
     for consumer in plan["pins"].get(table, []):
         snapshot = recorded_pin(spark, consumer, table)
-        if snapshot is not None:
-            kept[INPUT_TAG_PREFIX + consumer.replace(".", "-")] = snapshot
+        if snapshot is None:
+            continue
+        if snapshot not in existing:
+            done.append({"consumer": consumer, "snapshot_id": snapshot, "not_held": True})
+            emit(table=table, step="input_pins", ok=False, consumer=consumer, snapshot_id=snapshot,
+                 error="the consumer records a snapshot this table does not hold")
+            continue
+        kept[INPUT_TAG_PREFIX + consumer.replace(".", "-")] = snapshot
     held = {row["name"]: int(row["snapshot_id"])
             for row in rows(spark, f"SELECT name, snapshot_id FROM {quoted(table)}.refs WHERE type = 'TAG'")}
-    done = []
     for name, snapshot in sorted(kept.items()):
         if held.get(name) != snapshot:
             spark.sql(f"ALTER TABLE {quoted(table)} CREATE OR REPLACE TAG `{name}` AS OF VERSION {snapshot}")

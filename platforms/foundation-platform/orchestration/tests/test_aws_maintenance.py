@@ -204,12 +204,17 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
         stale = job.INPUT_TAG_PREFIX + "gold-synthetic_retired"
         session = Session({"SELECT s.summary FROM lk.gold.synthetic_versions": history,
                            "SELECT s.summary FROM lk.gold.synthetic_other": [{"summary": {"operation": "append"}}],
+                           "SELECT s.summary FROM lk.gold.synthetic_forged": [{"summary": {
+                               job.VERSION_SEQ_PROPERTY: "1", job.SOURCE_SNAPSHOTS_PROPERTY: json.dumps({TABLES[0]: "99"})}}],
+                           "SELECT snapshot_id FROM": [{"snapshot_id": 40}, {"snapshot_id": 41}],
                            "SELECT name, snapshot_id FROM": [{"name": stale, "snapshot_id": 7},
                                                              {"name": "2026-11", "snapshot_id": 8}]})
-        plan = {"pins": {TABLES[0]: ["gold.synthetic_other", "gold.synthetic_versions"]}}
+        plan = {"pins": {TABLES[0]: ["gold.synthetic_forged", "gold.synthetic_other", "gold.synthetic_versions"]}}
         done = job.input_pins(session, TABLES[0], plan, None)
         kept = job.INPUT_TAG_PREFIX + "gold-synthetic_versions"
-        self.assertEqual(done, [{"tag": kept, "snapshot_id": 41}, {"tag": stale, "dropped": True}])
+        # A recorded snapshot the table does not hold is reported, never tagged.
+        self.assertEqual(done, [{"consumer": "gold.synthetic_forged", "snapshot_id": 99, "not_held": True},
+                                {"tag": kept, "snapshot_id": 41}, {"tag": stale, "dropped": True}])
         changes = [text for text in session.statements if text.startswith("ALTER TABLE")]
         self.assertEqual(changes, [f"ALTER TABLE lk.{TABLES[0]} CREATE OR REPLACE TAG `{kept}` AS OF VERSION 41",
                                    f"ALTER TABLE lk.{TABLES[0]} DROP TAG IF EXISTS `{stale}`"],
