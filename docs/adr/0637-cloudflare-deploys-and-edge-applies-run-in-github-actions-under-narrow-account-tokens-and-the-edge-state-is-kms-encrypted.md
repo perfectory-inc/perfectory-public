@@ -110,3 +110,17 @@ AWS 스택은 이미 GitHub Actions 에서 OIDC 로 적용한다(ADR-0627). 호�
   호스트의 옛 `aws-cdn.env` 는 그 키와 함께 쓸모가 없어진다.
 - 토큰 권한 둘(Worker 업로드의 R2 읽기, 존 커스텀 규칙의 정확한 이름)은 검증하지 못했다. 첫 CI 실행의 403 이 빠진 묶음을
   알려 주면 사장이 그 하나를 더한다.
+
+## 2026-12-05 덧붙임: 신원 엣지 스택 `infra/identity-edge` (W130, 코디네이터 결정 D1·A)
+
+- 신원(Zitadel + identity-api)은 제 ECS 서비스다(사장 12-04: 공짱 회원도 로그인한다). 공개 발급자는 `https://id.perfectory.io`
+  (`identity-runtime-endpoints.contract.json` 의 `public_issuer`)이고, 신원 태스크의 cloudflared 곁 컨테이너가 원격 관리 터널로 잇는다.
+- 새 CI 엣지 스택이 터널, 그 경로 하나(발급자 → 태스크 안 Zitadel 8080, 마지막은 `http_status:404`), 서비스가 설 때만 DNS 이름
+  (계약 `identity.serving`), 요율 제한 규칙 하나(무료 플랜: 규칙 하나·10초·주소별·경로만, `/oauth/v2/`·`/ui/login`)를 만든다.
+- 터널 토큰은 이 스택이 만드는 Secrets Manager 비밀 `perfectory-platform/identity-tunnel` 에 쓰기 전용으로 넣는다. 역할
+  `perfectory-ci-cloudflare` 는 그 비밀 하나만 만들고 값을 넣을 수 있고 값을 읽지 않는다(aws-ci, SSO 적용).
+- 엣지 적용 토큰 `perfectory-ci-edge-apply` 에 계정 권한 "Cloudflare Tunnel: Edit" 을 더한다(사장 단계 하나; 터널 토큰 데이터 소스는
+  Tunnel Write 만 받는다). 같은 권한으로 콘솔 터널도 나중에 호스트를 떠날 수 있다.
+- 터널로는 계약 `identity.public_paths` 의 경로(로그인 V1·V2, OIDC·OAuth 와 그 키, 발견 문서, 로그인 자산, 외부 IdP 콜백)만 간다.
+  나머지 경로(관리·admin·system API, Zitadel 콘솔)는 가장자리에서 404 다(보안 검토). 그리고 cloudflared 는 원점으로 HTTP/2 를 강제하지 못하므로(Zitadel 문서) gRPC 관리 API 와
+  Zitadel Terraform 공급자는 SSM 포트 포워딩으로 간다.

@@ -617,7 +617,7 @@ class TheEdgeStacks(unittest.TestCase):
     def test_the_edge_stacks_are_the_contract_s_apart_from_the_aws_stacks_and_ci_applies_them(self) -> None:
         every = self.module.stacks(self.contract)
         edge = self.contract["ci"]["cloudflare"]["stacks"]
-        self.assertEqual(set(edge), {"shape-ledger", "lakehouse-bucket", "cdn"})
+        self.assertEqual(set(edge), {"identity-edge", "shape-ledger", "lakehouse-bucket", "cdn"})
         self.assertFalse(set(edge) & set(self.contract["ci"]["stacks"]), "a pull request plans ci.stacks with the plan role")
         for name in edge:
             self.assertTrue(every[name]["edge"])

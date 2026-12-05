@@ -14,5 +14,11 @@
     "container_port": 8080,
     "network_alias": "identity-api"
   },
-  "shared_network": "identity-shared"
+  "shared_network": "identity-shared",
+  "public_issuer": {
+    "$comment": "The issuer once identity runs as its own service on AWS (owner 2026-12-04: gongzzang members log in too; coordinator D1: the platform domain). Browsers and the relying parties reach it at this host through the identity task's Cloudflare tunnel (infra/identity-edge); the tunnel forwards to Zitadel's own port in the task. Zitadel's ExternalDomain, ExternalPort 443 and ExternalSecure true follow from it (Zitadel docs, custom domain). Its gRPC admin API is reached through SSM port forwarding, never the tunnel (cloudflared does not force HTTP/2 to the origin: Zitadel docs, Cloudflare tunnel).",
+    "scheme": "https",
+    "host": "id.perfectory.io",
+    "origin_port": 8080
+  }
 }
