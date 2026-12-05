@@ -721,7 +721,7 @@ fn a_land_contract_that_names_a_release_or_would_misload_is_refused() -> anyhow:
             Lane::LandUsePlan,
             Box::new(|v| {
                 v["silver_refresh"]["completeness"]["regions_from"] =
-                    "silver.administrative_boundaries".into()
+                    "silver.administrative_boundary".into()
             }),
         ),
         (

@@ -75,6 +75,8 @@ LANE_COMMANDS = {
     "run-parcel-boundaries-silver": {},
     # It reads its inputs through the catalog and commits there (B4 of the Basin move): no database work.
     "run-parcel-registry": {},
+    # The boundary round reads the source's Bronze objects from the ledger once, then works in DuckDB (B4c).
+    "run-administrative-boundary": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     # A Gold of row versions reads its inputs through the catalog and commits there (root ADR-0635, B5): no database work.
     "run-gold-versions": {},
     # A by-PNU bake reads its Gold through the catalog and writes serving objects (root ADR-0635, B5): no database work.

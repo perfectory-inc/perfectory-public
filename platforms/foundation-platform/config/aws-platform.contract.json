@@ -1774,6 +1774,25 @@
           "bronze/source=vworldkr__industrial_complex_profile/"
         ]
       },
+      "admin_boundary_release": {
+        "$comment": "B4c of the Basin move (root ADR-0635 addendum, W121g): steps 1-6 of the host's admin-boundary-release.sh (rounds.py, convert.sh, merge.py, the Spark handoff) as one publisher command, forward only: the newest 읍면동 boundary round the table does not hold, merged against the newest code list, ids across renumbering from the change table and the served parcel edition. Its place-id release is the place-id versions lane's and its tile fold the map-edit fold's.",
+        "paused": true,
+        "paused_reason": "Until silver.administrative_boundary is copied from Basin with its history (infra/aws-lakekeeper/probes/acceptance.py lake-migrate-history) and its T17 passes (coordinator 2026-12-04, A): its ids are served, and a round over a table the copy is still filling would take the wrong ids. The PR after the T17 removes this pause.",
+        "role": "silver-administrative-boundary",
+        "command": "run-administrative-boundary",
+        "env_prefix": "FOUNDATION_PLATFORM_ADMIN_BOUNDARY_RELEASE",
+        "started_by": "inputs",
+        "size": "medium",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": [
+          "bronze/source=vworldkr__boundary_emd/"
+        ]
+      },
       "parcel_registry": {
         "role": "silver-parcel-registry",
         "command": "run-parcel-registry",

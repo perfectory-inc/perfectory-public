@@ -343,7 +343,7 @@ pub(super) const SILVER_ADMINISTRATIVE_BOUNDARIES_COLUMNS: &[LakehouseColumn] = 
 /// Canonical Silver `GeoParquet` table for legal-dong administrative boundaries, one
 /// append-only snapshot per collected source (root ADR-0112).
 pub const SILVER_ADMINISTRATIVE_BOUNDARIES: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.administrative_boundaries",
+    table_name: "silver.administrative_boundary",
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::GeoParquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -460,7 +460,7 @@ pub const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED: LakehouseTableContract = Lakehous
         "origin is source or edit",
         "geometry_checksum_sha256 is 64 lowercase hex",
     ],
-    // silver.administrative_boundaries 와 silver.map_edit_ledger 에서 파생. 생산자가 overwrite 로 돌아 덮어쓴다.
+    // silver.administrative_boundary 와 silver.map_edit_ledger 에서 파생. 생산자가 overwrite 로 돌아 덮어쓴다.
     load: LakehouseLoadUnit::Derived,
 };
 
