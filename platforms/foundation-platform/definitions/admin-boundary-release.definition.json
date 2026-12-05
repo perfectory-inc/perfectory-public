@@ -86,6 +86,7 @@
         "limits": [],
         "deadline": null,
         "measured_run_seconds": null,
+        "unmeasured_reason": "Disabled before its first host run: its inputs silver.parcel_registry and silver.administrative_boundary moved to the Lakekeeper catalog (B4b, B4c of the Basin move); its AWS lane (W129, B5) measures it.",
         "first_run": {
           "estimate_seconds": 1500,
           "estimated_from": "computed, not measured: the first build reads silver.parcel_registry as of the served edition once (about 40 million rows: gold.place_id_registry held 39.9 million ids and gold.place_id_bridge 46.4 million rows on 2026-11-22, Trino) into a local spool, folds it into 17 regions and diffs each against an empty head, then the admin unit's few thousand ids; the same publisher's first parcel-nearby shadow read and committed 39,861,511 rows in 1,500 s (2026-11-19). About 1,500 s, inside the 3,240 s share of the 60-minute limit. Later runs rebuild only the unit whose inputs moved."
