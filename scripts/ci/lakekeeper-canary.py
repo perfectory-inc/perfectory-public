@@ -406,8 +406,10 @@ def logscan(state: dict) -> int:
         for role in ROLES:
             result = subprocess.run(["docker", "logs", state["names"][role]], capture_output=True, text=True,
                                     encoding="utf-8", errors="replace", check=False)
-            out.write(redact(result.stdout))
-            out.write(redact(result.stderr))
+            # The raw logs, on purpose: log-scan.sh searches them for the stack's credential values, and a redacted copy
+            # would hide the very leak T22 looks for. The file is the run's private work file; only the scan reads it.
+            out.write(result.stdout)  # nosemgrep: subprocess-output-is-redacted
+            out.write(result.stderr)  # nosemgrep: subprocess-output-is-redacted
     values = {**secret_values(state["secrets"]), "LINES_FILE": str(lines)}
     return subprocess.run(["bash", str(STACK / "probes" / "log-scan.sh")], env=with_env(values), check=False).returncode
 
