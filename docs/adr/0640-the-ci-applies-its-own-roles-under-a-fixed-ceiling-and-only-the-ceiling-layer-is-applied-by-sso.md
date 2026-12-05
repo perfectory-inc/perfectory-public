@@ -68,14 +68,15 @@ CI 역할 다섯과 IAM 파이프라인 역할이 천장을 경계로 단다. �
 - `OnlyTheIamPipelineChangesTheCi`: CI 의 정책과 1층 상태는 IAM 파이프라인 역할(`aws:PrincipalArn`)만 쓴다.
 - `CiRolesOnlyUnderTheCeiling`, `OtherRolesOnlyUnderTheWorkloadBoundary`: 역할의 정책은 그 역할이 제 경계를 단 동안만 바뀐다.
   CI 역할은 천장, 다른 역할은 일 경계다. 새로 만드는 것은 일 경계를 단 다른 역할뿐이다. 경계가 없는 요청은 그 키가 없어 `StringNotEquals` 가 참이 되므로 거부된다.
-- `IamWritesOnlyOnTheManagedNames`: IAM 쓰기는 CI 의 이름, 계약 `managed_names` 아래의 IAM, 서비스 연결 역할에서만 된다.
+- `IamWritesOnlyOnTheManagedNames`: IAM 쓰기는 CI 의 이름, 계약 `managed_names` 아래의 역할(`<이름>-…`, run 경로 `/<이름>/`)·정책·인스턴스 프로필, 서비스 연결 역할에서만 된다.
+  그 이름의 사용자·그룹·신원 공급자는 들지 않는다(두 번째 자동 보안 검토가 짚었다).
 - `NeverLiftABoundaryOrMakeAUserOrAKey`, `NeverATrustChangeOrTheOrganization`(`iam:UpdateAssumeRolePolicy`·`account:*`·`organizations:*`),
   `NeverTheStateBucketSettings`.
 - `NoSharing`(계약 `ci.sharing`, 일 경계와 같은 목록), `SecretPoliciesBlockPublicAccess`(`BoolIfExists`: 값이 없거나 false 면 거부),
   `NoKeyPolicyLockoutBypass`, `NoWorkloadData`(비밀 값과 태스크 안의 셸. 카나리아 칸만 예외이고, 그 칸의 정책이 카나리아 역할만 들인다).
 
 적용 역할이 따로 지니던 거부는 `NeverATrustOrAnAssume` 하나만 남고 모두 천장으로 올라간다. 그래서 1층의 어떤 병합도 그것들을 걷어 내지 못한다.
-천장은 렌더해서 5,162자(한도 6,144자의 84 %)이고, 계획마다 `oversized`(90 % 넘으면 멈춤)와 `ValidatePolicy` 가 다시 잰다.
+천장은 렌더해서 5,426자(한도 6,144자의 88 %)이고, 계획마다 `oversized`(90 % 넘으면 멈춤)와 `ValidatePolicy` 가 다시 잰다.
 
 **닿는 끝은 넓어지지 않는다.** 지금도 적용 역할은 일 경계 아래 역할로 태스크를 띄울 수 있다. 그래서 이미 "IAM·조직·상태·CI 신원 말고 전부" 에 닿는다(ADR-0627 §4 의 정직한 한계).
 천장은 그 끝에 이름을 붙여 고정한다.
@@ -142,9 +143,9 @@ PR 의 시험이 모든 신뢰를 이 저장소의 주체와 main 전용 환경�
 검증(2026-12-05, SSO 프로필로 읽기 전용):
 
 - 두 층의 `aws-stack.py plan --no-lock` 이 크기 한도와 `ValidatePolicy` 를 넘었다.
-- 렌더한 정책을 IAM `SimulateCustomPolicy` 로 72 경우 돌렸고 모두 예상대로였다.
+- 렌더한 정책을 IAM `SimulateCustomPolicy` 로 76 경우 돌렸고 모두 예상대로였다.
   - 그대로 되는 것: 적용 역할의 경계 단 역할 만들기, 서비스 연결 역할, PassRole, 상태 쓰기, 서비스 관리, 공개 차단이 달린 비밀 정책.
-  - 거부되는 것: 0층, CI 역할 만들기, 다른 역할의 CI 정책 쓰기, AWS 관리 정책 붙이기, 신뢰 바꾸기, 공유, 공개 비밀 정책, 잠금 우회, 비밀 값, 태스크 셸.
+  - 거부되는 것: 0층, CI 역할 만들기, 다른 역할의 CI 정책 쓰기, AWS 관리 정책 붙이기, 신뢰 바꾸기, 관리 이름의 신원 공급자·그룹, 공유, 공개 비밀 정책, 잠금 우회, 비밀 값, 태스크 셸.
 
 ## Consequences
 
@@ -154,7 +155,8 @@ PR 의 시험이 모든 신뢰를 이 저장소의 주체와 main 전용 환경�
   공개 저장소의 표준 러너도 무료다.
 - 정직하게 적는 한계:
   - 병합된 바뀜은 CI 역할에 천장 안의 무엇이든 줄 수 있다. 그것을 정하는 것은 병합(리뷰와 대기열)이다. 지금 적용 역할이 태스크로 닿는 끝과 같다.
-  - 천장은 하나의 관리형 정책이므로 6,144자 안에 들어야 한다. 거부를 더할 자리는 약 900자 남았다(90 % 관문까지는 약 370자).
+  - 천장은 하나의 관리형 정책이므로 6,144자 안에 들어야 한다. 거부를 더할 자리는 약 700자 남았다(`oversized` 의 90 % 관문까지는 약 100자).
+    더 필요하면 0층이 CI 역할마다 붙이는 고정 거부 정책으로 나누고, 천장은 그 정책의 떼기만 거부한다.
 - `ci-stack-policy-change-needs-sso-apply` 부류(#1906)는 둘째 PR 부터 닫힌다.
 
 | 구분 | 내용 |

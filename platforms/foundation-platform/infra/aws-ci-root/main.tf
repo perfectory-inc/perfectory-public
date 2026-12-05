@@ -32,10 +32,10 @@ locals {
   oidc_provider     = "arn:aws:iam::${local.account}:oidc-provider/${local.ci.oidc.issuer}"
   # The IAM pipeline role by its ARN, as aws:PrincipalArn names a session of it.
   iam_role = "arn:aws:iam::${local.account}:role${local.ci.root.path}${local.ci.iam.role}"
-  # The IAM the stacks CI applies may keep: every IAM kind (role, policy, instance profile) under the contract's
-  # managed names, which infra/aws-ci's apply role is held to kind by kind (its managed_roles, managed_policies and
-  # managed_instance_profiles). One pattern per name and form keeps the ceiling under IAM's 6,144 characters.
-  managed_iam = flatten([for name in local.ci.managed_names : ["arn:aws:iam::${local.account}:*/${name}-*", "arn:aws:iam::${local.account}:*/${name}/*"]])
+  # The IAM the stacks CI applies may keep, kind by kind under the contract's managed names, in the forms the stacks
+  # use: roles <name>-... and under the run path /<name>/, policies and instance profiles <name>-... (infra/aws-ci's
+  # apply role is held to the same names). Never a user, a group or an identity provider, whatever its name.
+  managed_iam = flatten([for name in local.ci.managed_names : [for form in ["role/${name}-*", "role/${name}/*", "policy/${name}-*", "instance-profile/${name}-*"] : "arn:aws:iam::${local.account}:${form}"]])
   # The roles AWS services make for themselves (iam:CreateServiceLinkedRole).
   service_linked_roles = "arn:aws:iam::${local.account}:role/aws-service-role/*"
 }

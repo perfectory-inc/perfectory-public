@@ -343,17 +343,22 @@ class TheFixedLayer(unittest.TestCase):
         self.assertEqual([resolve(body(f"local.{name}", ROOT_STACK), ROOT_STACK) for name in names[:3]],
                          [f"arn:aws:iam::{account}:role{ci()['path']}*", f"arn:aws:iam::{account}:policy{ci()['path']}*",
                           f"arn:aws:iam::{account}:role/aws-service-role/*"])
-        # The stacks' managed names, every IAM kind under each: the apply role's IAM grants (infra/aws-ci, kind by kind)
-        # all fall within them, and nothing else does (no CI path, no fixed layer's path).
+        # The stacks' managed names, kind by kind in the forms the stacks use, never a user, a group or an identity
+        # provider (the 2026-12-05 review: one pattern for every kind let those through under a managed name).
         managed = body("local.managed_iam", ROOT_STACK)
         self.assertIn("local.ci.managed_names", managed)
-        patterns = [f"arn:aws:iam::{account}:*/{name}{tail}" for name in ci()["managed_names"] for tail in ("-*", "/*")]
-        self.assertIn(":*/${name}-*", managed)
-        self.assertIn(":*/${name}/*", managed)
-        for kind in ("role", "policy", "instance-profile"):
-            for name in ci()["managed_names"]:
-                for tail in ("-x", "/run/x"):
-                    self.assertTrue(any(fnmatch.fnmatchcase(f"arn:aws:iam::{account}:{kind}/{name}{tail}", pattern) for pattern in patterns))
+        forms = re.findall(r'"((?:role|policy|instance-profile)/\$\{name\}[^"]*)"', managed)
+        self.assertEqual(forms, ["role/${name}-*", "role/${name}/*", "policy/${name}-*", "instance-profile/${name}-*"])
+        patterns = [f"arn:aws:iam::{account}:{form.replace('${name}', name)}" for name in ci()["managed_names"] for form in forms]
+        for name, stack in ci_stacks().items():
+            for type_, kind in (("aws_iam_role", "role"), ("aws_iam_policy", "policy")):
+                for address, block in aws_stack.stack(directory(stack))["resource"].get(type_, {}).items():
+                    path = resolve(block.get("path", "/"), directory(stack), stack.get("environment"))
+                    made = f"arn:aws:iam::{account}:{kind}{path}{resolve(block['name'], directory(stack), stack.get('environment'))}"
+                    self.assertTrue(any(fnmatch.fnmatchcase(made, pattern) for pattern in patterns), f"{name}: {type_}.{address} is {made}")
+        for name in ci()["managed_names"]:
+            for outside in (f"user/{name}-x", f"group/{name}-x", f"oidc-provider/{name}-x.example", f"saml-provider/{name}-x", f"server-certificate/{name}-x"):
+                self.assertFalse(any(fnmatch.fnmatchcase(f"arn:aws:iam::{account}:{outside}", pattern) for pattern in patterns), outside)
         for outside in (f"arn:aws:iam::{account}:role{ci()['root']['path']}{ci()['iam']['role']}", f"arn:aws:iam::{account}:role/OrganizationAccountAccessRole",
                         f"arn:aws:iam::{account}:policy{ci()['root']['path']}{ci()['ceiling']}"):
             self.assertFalse(any(fnmatch.fnmatchcase(outside, pattern) for pattern in patterns), outside)
