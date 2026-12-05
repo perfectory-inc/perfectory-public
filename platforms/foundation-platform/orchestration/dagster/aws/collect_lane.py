@@ -666,6 +666,16 @@ def attended_environment(lane, tags):
     return {f"{lane['env_prefix']}_FORCE_FULL_REASON": reason} if reason else {}
 
 
+# The one line of the publisher's DuckDB setup that says what each engine was given (its memory limit, read from the
+# ECS task metadata endpoint on Fargate, its threads and spill ceiling): the evidence of a run killed for memory (W129).
+ENGINE_LOG_FILTER = "foundation_publisher_silver::duckdb_parquet_stage=info"
+
+
+def engine_log_environment():
+    """The log filter that lets the DuckDB engine line reach the task's log."""
+    return {"RUST_LOG": ENGINE_LOG_FILTER}
+
+
 def reader_environment(reader, refresh):
     """The read-only keys of a lane with read prefixes (the RTMS lane's 법정동 table, a load's Bronze), with `refresh`,
     the command that renews them before they expire (credential_process(..., "reader")); a lane without read
