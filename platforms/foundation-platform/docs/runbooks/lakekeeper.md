@@ -325,7 +325,7 @@ micro 위에서 간헐 실패라(시험 기록의 T13) 카나리아는 T13 을 �
 
 1. 버리는 작업(`retired.drop_task`): 리그의 부트스트랩 태스크 정의로 `database-drop.sql`(`DROP DATABASE … WITH (FORCE)` 둘, `DROP ROLE` 둘)을 돌린다.
    SQL 은 덮어쓰기의 환경 값이고 명령 줄에는 없다.
-2. `retired.keep`(R2 토큰의 칸과 그 정책)을 상태에서 빼낸다: infra/aws-ci 가 그 칸을 카나리아의 것으로 넘겨받는다(SSO 로 적용).
+2. `retired.keep`(R2 토큰의 칸과 그 정책)을 상태에서 빼낸다: infra/aws-ci 가 그 칸을 카나리아의 것으로 넘겨받았다(SSO 로 적용). 루트 ADR-0640 부터는 CI 신원의 0층 `infra/aws-ci-root` 가 그 칸을 지닌다.
 3. 나머지의 파괴 계획을 세우고 적용한다. 상태가 비면 다음부터는 할 일이 없다.
 
 dev 버킷의 `tables/` 아래 리그의 파일은 남는다(dev 버킷, 서빙하지 않는다). 뒤 PR 이 그 항목·작업·`config/lakekeeper-dev.contract.json` 을 지운다.

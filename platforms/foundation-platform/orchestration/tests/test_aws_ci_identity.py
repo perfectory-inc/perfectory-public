@@ -1,9 +1,17 @@
-"""The CI identity of the AWS platform account (root ADR-0627, infra/aws-ci) against the stacks it applies.
+"""The CI identity of the AWS platform account (root ADR-0627, infra/aws-ci and its fixed layer infra/aws-ci-root,
+root ADR-0640) against the stacks it applies.
 
-infra/aws-ci and the stacks the contract's `ci.stacks` names, as the parser reads them (aws_stack.py):
+infra/aws-ci, infra/aws-ci-root and the stacks the contract's `ci.stacks` names, as the parser reads them (aws_stack.py):
 
-- each role trusts one subject, built from tools/github/repository-identity.json: the plan role a pull request,
-  the apply role main's environment, the one tools/github/environments.json lets only main deploy to;
+- the fixed layer (root ADR-0640): every CI role and the IAM pipeline role carry the ceiling, which refuses every
+  change to the fixed layer, a role without one of the two boundaries, IAM outside the CI's names and the managed
+  names, a user, a key, a trust change, the organization and the state bucket's settings; the IAM pipeline role
+  writes only the CI's roles (each with the ceiling) and policies and infra/aws-ci's state, and infra/aws-ci makes
+  nothing but IAM roles and policies, so it applies all of it and no merged change of infra/aws-ci reaches past the
+  ceiling;
+- each role trusts its subjects, built from tools/github/repository-identity.json: the plan role a pull request
+  (and the IAM pipeline's environment, for its self-check), the apply role main's environment, the IAM pipeline role
+  its own environment, each one tools/github/environments.json lets only main deploy to;
 - the plan role reads and changes nothing, and no call it may make returns a workload's data but the two a refresh
   needs, each a value its state holds too: the state objects and the stacks' SSM parameters, under the managed
   names (root ADR-0627's 2026-12-04 note);
@@ -41,6 +49,7 @@ from aws_stack import body, statements
 PLATFORM = aws_stack.PLATFORM
 ROOT = aws_stack.ROOT
 CI_STACK = PLATFORM / "infra" / "aws-ci"
+ROOT_STACK = PLATFORM / "infra" / "aws-ci-root"
 IDENTITY = json.loads((ROOT / "tools" / "github" / "repository-identity.json").read_text(encoding="utf-8"))
 ENVIRONMENTS = json.loads((ROOT / "tools" / "github" / "environments.json").read_text(encoding="utf-8"))
 
@@ -195,12 +204,200 @@ def service_of(type_: str) -> str | None:
     raise AssertionError(f"{type_}: no IAM service is mapped; map it in SERVICES and grant it in infra/aws-ci")
 
 
+def ceiling() -> dict[str, dict]:
+    """The ceiling's statements, by sid (infra/aws-ci-root boundaries.tf, root ADR-0640)."""
+    return statements("data.aws_iam_policy_document.ceiling", ROOT_STACK)
+
+
+def workload_boundary() -> str:
+    return f"arn:aws:iam::{contract()['account']['id']}:policy{ci()['path']}{ci()['boundary']}"
+
+
+def ceiling_arn() -> str:
+    return f"arn:aws:iam::{contract()['account']['id']}:policy{ci()['root']['path']}{ci()['ceiling']}"
+
+
+def iam_statements() -> dict[str, dict]:
+    """The IAM pipeline role's statements, by sid: its one managed policy, attached by the fixed layer."""
+    [attachment] = aws_stack.stack(ROOT_STACK)["resource"]["aws_iam_role_policy_attachment"].values()
+    assert (attachment["role"], attachment["policy_arn"]) == ("${aws_iam_role.iam.name}", "${aws_iam_policy.iam.arn}")
+    assert body("aws_iam_policy.iam", ROOT_STACK)["policy"] == "${data.aws_iam_policy_document.iam.json}"
+    assert "aws_iam_role_policy" not in aws_stack.stack(ROOT_STACK)["resource"], "the fixed layer's roles hold no inline policy"
+    return statements("data.aws_iam_policy_document.iam", ROOT_STACK)
+
+
+def arns(expression: str | list, stack_dir: pathlib.Path) -> list[str]:
+    """A resources value (a list of strings, or one local naming a list or a string) with every reference filled in."""
+    if isinstance(expression, str):
+        local = re.fullmatch(r"\$\{local\.([a-z_]+)\}", expression)
+        assert local, expression
+        found = aws_stack.stack(stack_dir)["locals"][local.group(1)]
+        return arns(found, stack_dir) if isinstance(found, list) else [resolve(found, stack_dir)]
+    return [entry for item in expression for entry in (arns(item, stack_dir) if re.fullmatch(r"\$\{local\.[a-z_]+\}", item) else [resolve(item, stack_dir)])]
+
+
+class TheFixedLayer(unittest.TestCase):
+    """Root ADR-0640: what CI can grant itself is the ceiling, which only the SSO profile changes."""
+
+    def test_every_ci_role_and_the_iam_pipeline_role_carry_the_ceiling(self) -> None:
+        made = body("aws_iam_policy.ceiling", ROOT_STACK)
+        self.assertEqual((made["name"], made["path"], made["policy"]),
+                         ("${local.ci.ceiling}", "${local.ci.root.path}", "${data.aws_iam_policy_document.ceiling.json}"))
+        self.assertEqual(resolve(body("local.ceiling", CI_STACK), CI_STACK), ceiling_arn())
+        self.assertEqual(resolve(body("local.ceiling", ROOT_STACK), ROOT_STACK), ceiling_arn())
+        roles = aws_stack.stack(CI_STACK)["resource"]["aws_iam_role"]
+        self.assertGreaterEqual(set(roles), {"plan", "apply", "cloudflare", "alarm", "canary"})
+        for address, role in roles.items():
+            self.assertEqual(role.get("permissions_boundary"), "${local.ceiling}", f"aws_iam_role.{address}")
+            self.assertEqual(role["path"], "${local.ci.path}", f"aws_iam_role.{address}")
+        for address, role in aws_stack.stack(ROOT_STACK)["resource"]["aws_iam_role"].items():
+            self.assertEqual(role.get("permissions_boundary"), "${aws_iam_policy.ceiling.arn}", f"aws_iam_role.{address}")
+
+    def test_infra_aws_ci_makes_only_iam_roles_and_policies(self) -> None:
+        # So the IAM pipeline role, which writes IAM alone, applies all of it, and the layer CI changes holds no data:
+        # a key, a secret or anything with a resource policy is the fixed layer's (root ADR-0640 D2).
+        self.assertLessEqual(set(aws_stack.stack(CI_STACK)["resource"]),
+                             {"aws_iam_role", "aws_iam_policy", "aws_iam_role_policy", "aws_iam_role_policy_attachment"})
+
+    def test_the_ceiling_refuses_every_change_to_the_fixed_layer(self) -> None:
+        cap = ceiling()
+        account = contract()["account"]["id"]
+        # Each kind the fixed layer makes, and the ceiling's statement that holds it.
+        holders = {"aws_iam_openid_connect_provider": "NeverTheRootsIdentity", "aws_iam_policy": "NeverTheRootsIdentity",
+                   "aws_iam_role": "NeverTheRootsIdentity", "aws_iam_role_policy_attachment": "NeverTheRootsIdentity",
+                   "aws_kms_key": "NeverTheRootsKey", "aws_kms_alias": "NeverTheRootsKey",
+                   "aws_secretsmanager_secret": "NeverTheRootsSlot", "aws_secretsmanager_secret_policy": "NeverTheRootsSlot"}
+        made = aws_stack.stack(ROOT_STACK)["resource"]
+        self.assertEqual(set(made) - set(holders), set(), "a new kind in the fixed layer: hold it in the ceiling")
+        # The roles and policies: under the fixed layer's path, but the workload boundary, which keeps its old name.
+        root_roles = resolve(body("local.root_roles", ROOT_STACK), ROOT_STACK)
+        root_policies = resolve(body("local.root_policies", ROOT_STACK), ROOT_STACK)
+        identity = arns(cap["NeverTheRootsIdentity"]["resources"], ROOT_STACK)
+        self.assertEqual(identity, [root_roles, root_policies, workload_boundary(),
+                                    f"arn:aws:iam::{account}:oidc-provider/{ci()['oidc']['issuer']}"])
+        for type_ in ("aws_iam_role", "aws_iam_policy"):
+            for address, block in made[type_].items():
+                if address == "workload_boundary":
+                    continue
+                self.assertEqual(block["path"], "${local.ci.root.path}", f"{type_}.{address}")
+        self.assertEqual(made["aws_iam_openid_connect_provider"]["github"]["url"], "https://${local.ci.oidc.issuer}")
+        self.assertEqual(cap["NeverTheRootsKey"]["resources"], ["${aws_kms_key.edge_state.arn}", "${aws_kms_alias.edge_state.arn}"])
+        self.assertEqual(set(made["aws_kms_key"]), {"edge_state"})
+        self.assertEqual(cap["NeverTheRootsSlot"]["resources"], ["${aws_secretsmanager_secret.canary_r2.arn}"])
+        self.assertEqual(set(made["aws_secretsmanager_secret"]), {"canary_r2"})
+        self.assertEqual(cap["NeverTheRootsState"]["resources"], ["${local.state_bucket}/${dirname(local.ci.root.state_key)}/*"])
+        self.assertEqual(ci()["root"]["state_key"].split("/")[0], "aws-ci-root")
+        # Each holder refuses everything but reading (and the uses the layer's things are for: the key's for the edge
+        # states, the slot's value for the canary role, whose own policy alone lets it read; a plan reads the state).
+        uses = {"kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey*", "secretsmanager:GetSecretValue", "s3:GetObject"}
+        for sid in ("NeverTheRootsIdentity", "NeverTheRootsKey", "NeverTheRootsSlot", "NeverTheRootsState"):
+            self.assertEqual(cap[sid]["effect"], "Deny", sid)
+            self.assertNotIn("actions", cap[sid], sid)
+            self.assertEqual([action for action in cap[sid]["not_actions"] if not READ_VERB.match(action) and action not in uses], [], sid)
+        # A grant on the CI's names never reaches the fixed layer's.
+        ci_roles = resolve(body("local.ci_roles", ROOT_STACK), ROOT_STACK)
+        iam_role = f"arn:aws:iam::{account}:role{ci()['root']['path']}{ci()['iam']['role']}"
+        self.assertTrue(fnmatch.fnmatchcase(iam_role, root_roles))
+        self.assertFalse(fnmatch.fnmatchcase(iam_role, ci_roles))
+        self.assertFalse(ci()["root"]["path"].startswith(ci()["path"]))
+
+    def test_a_role_is_made_only_under_a_boundary_and_iam_changes_only_the_named(self) -> None:
+        cap = ceiling()
+        under = cap["RolesOnlyUnderABoundary"]
+        self.assertEqual((under["effect"], under["resources"]), ("Deny", ["*"]))
+        self.assertLessEqual({"iam:AttachRolePolicy", "iam:CreateRole", "iam:PutRolePolicy", "iam:PutRolePermissionsBoundary"}, set(under["actions"]))
+        [condition] = under["condition"]
+        # StringNotEquals is true on a missing key: a role without a boundary is refused.
+        self.assertEqual((condition["test"], condition["variable"]), ("StringNotEquals", "iam:PermissionsBoundary"))
+        self.assertEqual([resolve(value, ROOT_STACK) for value in condition["values"]], [ceiling_arn(), workload_boundary()])
+        named = cap["IamWritesOnlyOnTheManagedNames"]
+        self.assertEqual((named["effect"], named["actions"]), ("Deny", "${local.identity_writes}"))
+        names = re.findall(r"local\.([a-z_]+)", named["not_resources"])
+        self.assertEqual(names, ["ci_roles", "ci_policies", "service_linked_roles", "managed_roles", "managed_policies", "managed_instance_profiles"])
+        account = contract()["account"]["id"]
+        self.assertEqual([resolve(body(f"local.{name}", ROOT_STACK), ROOT_STACK) for name in names[:3]],
+                         [f"arn:aws:iam::{account}:role{ci()['path']}*", f"arn:aws:iam::{account}:policy{ci()['path']}*",
+                          f"arn:aws:iam::{account}:role/aws-service-role/*"])
+        # The stacks' managed names, built as infra/aws-ci builds the apply role's (the same text, from the contract).
+        for name, kind in (("managed_roles", "role"), ("managed_policies", "policy"), ("managed_instance_profiles", "instance-profile")):
+            expression = body(f"local.{name}", ROOT_STACK)
+            self.assertEqual(expression, body(f"local.{name}", CI_STACK), name)
+            self.assertIn("local.ci.managed_names", expression)
+            self.assertIn(f":{kind}/${{name}}-*", expression)
+            self.assertIn(f":{kind}/${{name}}/*", expression)
+
+    def test_the_ceiling_refuses_lifting_a_boundary_a_user_a_key_a_trust_the_organization_and_the_state_settings(self) -> None:
+        cap = ceiling()
+        for call in ("iam:DeleteRolePermissionsBoundary", "iam:CreateUser", "iam:CreateAccessKey", "iam:CreateLoginProfile"):
+            self.assertIn(call, cap["NeverLiftABoundaryOrMakeAUserOrAKey"]["actions"], call)
+        self.assertEqual(cap["NeverATrustChangeOrTheOrganization"]["actions"], ["account:*", "iam:UpdateAssumeRolePolicy", "organizations:*"])
+        self.assertEqual(cap["NeverTheStateBucketSettings"]["resources"], ["${local.state_bucket}"])
+        for sid, statement in cap.items():
+            if sid != "TheRolesOwnPoliciesDecide":
+                self.assertEqual(statement["effect"], "Deny", sid)
+
+
+class TheIamPipelineRole(unittest.TestCase):
+    """Root ADR-0640: the role that applies infra/aws-ci writes the CI's IAM under the ceiling and that stack's state."""
+
+    def test_it_writes_only_the_ci_s_roles_and_policies_and_that_stack_s_state(self) -> None:
+        iam = iam_statements()
+        state = f"${{local.state_bucket}}/${{dirname(local.ci.state_key)}}/*"
+        for sid, statement in iam.items():
+            if statement.get("effect", "Allow") != "Allow":
+                continue
+            writes = [action for action in statement["actions"] if not READ_VERB.match(action) and action != "s3:ListBucket"]
+            if not writes:
+                continue
+            if all(action.startswith("iam:") for action in writes):
+                self.assertIn(statement["resources"], (["${local.ci_roles}"], ["${local.ci_policies}"]), sid)
+            else:
+                self.assertEqual((sorted(writes), statement["resources"]), (["s3:DeleteObject", "s3:PutObject"], [state]), sid)
+        self.assertEqual(resolve(body("local.ci_roles", ROOT_STACK), ROOT_STACK),
+                         f"arn:aws:iam::{contract()['account']['id']}:role{ci()['path']}*")
+
+    def test_a_ci_role_is_made_or_changed_only_with_the_ceiling(self) -> None:
+        iam = iam_statements()
+        made = iam["MakeTheCiRolesOnlyUnderTheCeiling"]
+        self.assertEqual(made["condition"], [{"test": "StringEquals", "variable": "iam:PermissionsBoundary", "values": ["${aws_iam_policy.ceiling.arn}"]}])
+        shaping = {"iam:AttachRolePolicy", "iam:CreateRole", "iam:DeleteRolePolicy", "iam:DetachRolePolicy", "iam:PutRolePermissionsBoundary", "iam:PutRolePolicy"}
+        self.assertEqual(set(made["actions"]), shaping)
+        for sid, statement in iam.items():
+            if sid != "MakeTheCiRolesOnlyUnderTheCeiling" and statement.get("effect", "Allow") == "Allow":
+                self.assertFalse(shaping & set(statement["actions"]), sid)
+        attach = iam["AttachOnlyTheCisOwnPolicies"]
+        self.assertEqual((attach["effect"], attach["condition"]),
+                         ("Deny", [{"test": "ArnNotLike", "variable": "iam:PolicyARN", "values": ["${local.ci_policies}"]}]))
+
+    def test_it_never_touches_the_fixed_layer_hands_a_role_on_or_assumes_one(self) -> None:
+        iam = iam_statements()
+        self.assertEqual(iam["NeverTheRoot"]["resources"], ceiling()["NeverTheRootsIdentity"]["resources"])
+        self.assertEqual(iam["NeverTheRoot"]["not_actions"], ["iam:Get*", "iam:List*"])
+        self.assertEqual(iam["NeverAHandOverATrustOrAnAssume"]["actions"],
+                         ["iam:PassRole", "iam:UpdateAssumeRolePolicy", "sts:AssumeRole", "sts:AssumeRoleWithWebIdentity"])
+
+    def test_it_reads_what_a_plan_of_either_layer_refreshes(self) -> None:
+        reads = {action for statement in iam_statements().values() if statement.get("effect", "Allow") == "Allow"
+                 for action in statement["actions"]}
+        for stack_dir in (CI_STACK, ROOT_STACK):
+            parsed = aws_stack.stack(stack_dir)
+            for kind in ("resource", "data"):
+                for type_ in parsed[kind]:
+                    service = service_of(type_)
+                    if service is not None:
+                        self.assertTrue(any(action.startswith(f"{service}:") and READ_VERB.match(action) for action in reads),
+                                        f"{stack_dir.name}: {kind} {type_} reads {service}")
+        self.assertLessEqual({"kms:ListAliases", "kms:DescribeKey", "access-analyzer:ValidatePolicy"}, reads)
+
+
 class EachRoleTrustsOneSubject(unittest.TestCase):
-    def trust(self, document: str) -> dict:
-        [statement] = statements(document, CI_STACK).values()
+    def trust(self, document: str, stack_dir: pathlib.Path = CI_STACK) -> dict:
+        [statement] = statements(document, stack_dir).values()
         self.assertEqual(statement["actions"], ["sts:AssumeRoleWithWebIdentity"])
-        self.assertEqual(statement["principals"], [{"identifiers": ["${aws_iam_openid_connect_provider.github.arn}"], "type": "Federated"}])
-        conditions = {resolve(condition["variable"], CI_STACK): (condition["test"], [resolve(v, CI_STACK) for v in condition["values"]])
+        # GitHub's provider, which the fixed layer makes (infra/aws-ci names it by its ARN).
+        provider = "${local.oidc_provider}" if stack_dir == CI_STACK else "${aws_iam_openid_connect_provider.github.arn}"
+        self.assertEqual(statement["principals"], [{"identifiers": [provider], "type": "Federated"}])
+        conditions = {resolve(condition["variable"], stack_dir): (condition["test"], [resolve(v, stack_dir) for v in condition["values"]])
                       for condition in statement["condition"]}
         self.assertEqual(conditions.pop("token.actions.githubusercontent.com:aud"), ("StringEquals", ["sts.amazonaws.com"]))
         [(variable, (test, values))] = conditions.items()
@@ -208,30 +405,42 @@ class EachRoleTrustsOneSubject(unittest.TestCase):
         return values
 
     def test_the_subject_is_the_repository_s_immutable_one(self) -> None:
-        self.assertEqual(resolve(body("local.subject", CI_STACK), CI_STACK), "repo:perfectory-inc@306911903/perfectory-public@1309434805")
-        self.assertEqual(resolve(body("local.subject", CI_STACK), CI_STACK), subject())
+        for stack_dir in (CI_STACK, ROOT_STACK):
+            self.assertEqual(resolve(body("local.subject", stack_dir), stack_dir), "repo:perfectory-inc@306911903/perfectory-public@1309434805")
+            self.assertEqual(resolve(body("local.subject", stack_dir), stack_dir), subject())
 
-    def test_the_plan_role_trusts_a_pull_request_only(self) -> None:
-        self.assertEqual(self.trust("data.aws_iam_policy_document.plan_trust"), [f"{subject()}:pull_request"])
+    def test_the_plan_role_trusts_a_pull_request_and_the_iam_pipeline_s_self_check(self) -> None:
+        # After an apply of infra/aws-ci, the IAM pipeline's job plans every stack as the plan role (root ADR-0640 D4).
+        self.assertEqual(self.trust("data.aws_iam_policy_document.plan_trust"),
+                         [f"{subject()}:pull_request", f"{subject()}:environment:{ci()['iam']['environment']}"])
 
     def test_the_apply_role_trusts_main_s_environment_only(self) -> None:
         self.assertEqual(self.trust("data.aws_iam_policy_document.apply_trust"), [f"{subject()}:environment:{ci()['environment']}"])
 
-    def test_only_main_deploys_to_that_environment(self) -> None:
-        environment = ENVIRONMENTS[ci()["environment"]]
-        settings = environment["settings"]
-        self.assertEqual(settings["deployment_branch_policy"], {"protected_branches": False, "custom_branch_policies": True})
-        self.assertEqual(environment["branch_policies"], [{"name": "main", "type": "branch"}])
-        self.assertFalse(settings["can_admins_bypass"])
-        # No reviewer and no wait: the merge queue is the approval (root ADR-0627 §2).
-        self.assertEqual((settings["reviewers"], settings["wait_timer"]), ([], 0))
+    def test_the_iam_pipeline_role_trusts_its_own_environment_only(self) -> None:
+        self.assertEqual(self.trust("data.aws_iam_policy_document.iam_trust", ROOT_STACK), [f"{subject()}:environment:{ci()['iam']['environment']}"])
+        self.assertNotEqual(ci()["iam"]["environment"], ci()["environment"], "the apply jobs' token would assume it")
 
-    def test_the_roles_sit_under_the_ci_path_and_their_sessions_are_the_contract_s(self) -> None:
+    def test_only_main_deploys_to_those_environments(self) -> None:
+        for name in (ci()["environment"], ci()["iam"]["environment"]):
+            environment = ENVIRONMENTS[name]
+            settings = environment["settings"]
+            self.assertEqual(settings["deployment_branch_policy"], {"protected_branches": False, "custom_branch_policies": True}, name)
+            self.assertEqual(environment["branch_policies"], [{"name": "main", "type": "branch"}], name)
+            self.assertFalse(settings["can_admins_bypass"], name)
+            # No reviewer and no wait: the merge queue is the approval (root ADR-0627 §2).
+            self.assertEqual((settings["reviewers"], settings["wait_timer"]), ([], 0), name)
+
+    def test_the_roles_sit_under_their_paths_and_their_sessions_are_the_contract_s(self) -> None:
         for role in ("plan", "apply"):
             role_body = body(f"aws_iam_role.{role}", CI_STACK)
             self.assertEqual((role_body["name"], role_body["path"]), (f"${{local.ci.{role}.role}}", "${local.ci.path}"))
             self.assertEqual(role_body["max_session_duration"], f"${{local.ci.{role}.session_minutes * 60}}")
             self.assertLessEqual(ci()[role]["session_minutes"], 720)
+        iam = body("aws_iam_role.iam", ROOT_STACK)
+        self.assertEqual((iam["name"], iam["path"], iam["max_session_duration"]),
+                         ("${local.ci.iam.role}", "${local.ci.root.path}", "${local.ci.iam.session_minutes * 60}"))
+        self.assertLessEqual(ci()["iam"]["session_minutes"], 60)
 
 
 class ThePlanRoleOnlyReads(unittest.TestCase):
@@ -241,7 +450,7 @@ class ThePlanRoleOnlyReads(unittest.TestCase):
     def test_no_plan_action_returns_a_workload_s_data(self) -> None:
         plan = statements("data.aws_iam_policy_document.plan", CI_STACK)
         state = plan["ReadTheStateObjects"]
-        self.assertEqual(state["resources"], '${[for key in concat(local.ci_state_keys, [local.ci.state_key]) : "${local.state_bucket}/${key}*"]}')
+        self.assertEqual(state["resources"], '${[for key in concat(local.ci_state_keys, [local.ci.state_key, local.ci.root.state_key]) : "${local.state_bucket}/${key}*"]}')
         # The two data calls a refresh makes, each returning what the states hold: the state objects, and an SSM
         # parameter's value, which the provider reads decrypted (6.72.0 internal/service/ssm/parameter.go), under the
         # managed names only. Its decryption is the parameters' key's to grant through SSM, so kms:Decrypt stays
@@ -411,14 +620,16 @@ class TheParametersAndTheirKey(unittest.TestCase):
         # provider 6.72.0 reads one; nothing else of a key is left, so its use stays denied.
         refresh = {"iam": ["iam:GetRole", "iam:GetRolePolicy", "iam:GetPolicy", "iam:GetPolicyVersion", "iam:ListRolePolicies",
                            "iam:ListAttachedRolePolicies", "iam:GetOpenIDConnectProvider"],
-                   "aws_kms_key": ["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"]}
+                   "aws_kms_key": ["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"],
+                   # The fixed layer's key, which this stack finds by its alias (provider 6.72.0 data source: ListAliases, DescribeKey).
+                   "aws_kms_alias": ["kms:DescribeKey"]}
         not_actions = role_statements("apply")["NeverTheCiIdentity"]["not_actions"]
 
         def left(call: str) -> bool:
             return any(fnmatch.fnmatchcase(call, action) for action in not_actions)
 
         identity = body("local.ci_identity", CI_STACK)
-        kinds = {"iam"} | {re.match(r"\$\{(aws_[a-z_]+)\.", entry).group(1) for entry in identity if entry.startswith("${aws_")}
+        kinds = {"iam"} | {re.match(r"\$\{(?:data\.)?(aws_[a-z_]+)\.", entry).group(1) for entry in identity if entry.startswith(("${aws_", "${data.aws_"))}
         for kind in kinds:
             self.assertIn(kind, refresh, f"{kind} is in local.ci_identity: name the reads its refresh makes")
             for call in refresh[kind]:
@@ -427,14 +638,20 @@ class TheParametersAndTheirKey(unittest.TestCase):
             self.assertFalse(left(call), f"NeverTheCiIdentity leaves {call}")
         self.assertFalse([action for action in not_actions if not READ_VERB.match(action)])
 
-    def test_this_stack_s_own_keys_are_never_the_apply_role_s(self) -> None:
-        # Every key this stack makes carries the project's tag (its default tags) like the keys the apply role keeps,
-        # so each is in local.ci_identity, which NeverTheCiIdentity denies the apply role.
+    def test_the_ci_identity_s_own_keys_are_never_the_apply_role_s(self) -> None:
+        # Every key of the CI identity carries the project's tag (its default tags) like the keys the apply role keeps,
+        # so each is in local.ci_identity, which NeverTheCiIdentity denies the apply role, and in the ceiling's
+        # NeverTheRootsKey. The keys are the fixed layer's (root ADR-0640); infra/aws-ci finds each by its alias.
         identity = body("local.ci_identity", CI_STACK)
-        keys = aws_stack.stack(CI_STACK)["resource"].get("aws_kms_key", {})
+        self.assertNotIn("aws_kms_key", aws_stack.stack(CI_STACK)["resource"])
+        keys = aws_stack.stack(ROOT_STACK)["resource"].get("aws_kms_key", {})
+        aliases = aws_stack.stack(ROOT_STACK)["resource"]["aws_kms_alias"]
+        found = aws_stack.stack(CI_STACK)["data"]["aws_kms_alias"]
         self.assertTrue(keys)
         for name in keys:
-            self.assertIn(f"${{aws_kms_key.{name}.arn}}", identity)
+            [alias] = [address for address, block in aliases.items() if block["target_key_id"] == f"${{aws_kms_key.{name}.key_id}}"]
+            [data] = [address for address, block in found.items() if resolve(block["name"], CI_STACK) == resolve(aliases[alias]["name"], ROOT_STACK)]
+            self.assertIn(f"${{data.aws_kms_alias.{data}.target_key_arn}}", identity)
 
 
 class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
@@ -479,12 +696,13 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         apply = role_statements("apply")
         never = apply["NeverTheCiIdentity"]
         self.assertEqual((never["effect"], never["resources"]), ("Deny", "${local.ci_identity}"))
-        self.assertIn("iam:DeleteRolePermissionsBoundary", apply["NeverLiftABoundaryOrMakeAUserOrAKey"]["actions"])
+        self.assertIn("iam:DeleteRolePermissionsBoundary", ceiling()["NeverLiftABoundaryOrMakeAUserOrAKey"]["actions"])
         trust = apply["NeverATrustOrAnAssume"]
         self.assertEqual((trust["effect"], trust["actions"]), ("Deny", ["iam:UpdateAssumeRolePolicy", "sts:AssumeRole", "sts:AssumeRoleWithWebIdentity"]))
         self.assertNotIn("iam:UpdateAssumeRolePolicy", role_allowed("apply"))
         made = apply["MakeRolesOnlyUnderTheBoundary"]
-        self.assertEqual(made["condition"], [{"test": "StringEquals", "values": ["${aws_iam_policy.workload_boundary.arn}"], "variable": "iam:PermissionsBoundary"}])
+        self.assertEqual(made["condition"], [{"test": "StringEquals", "values": ["${local.workload_boundary}"], "variable": "iam:PermissionsBoundary"}])
+        self.assertEqual(resolve(body("local.workload_boundary", CI_STACK), CI_STACK), workload_boundary())
         self.assertIn("iam:CreateRole", made["actions"])
         for sid, statement in apply.items():
             iam = [action for action in statement.get("actions", []) if action.startswith("iam:") and not READ_VERB.match(action)]
@@ -503,8 +721,9 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         self.assertIn("local.ci.managed_names", monitoring)
 
     def test_the_boundary_refuses_identity_writes_the_organization_and_the_states(self) -> None:
-        boundary = statements("data.aws_iam_policy_document.workload_boundary", CI_STACK)
-        writes = boundary["NoIdentityWrites"]["actions"]
+        boundary = statements("data.aws_iam_policy_document.workload_boundary", ROOT_STACK)
+        self.assertEqual(boundary["NoIdentityWrites"]["actions"], "${local.identity_writes}")
+        writes = body("local.identity_writes", ROOT_STACK)
         for action in ("iam:CreateRole", "iam:PutRolePolicy", "iam:AttachRolePolicy", "iam:UpdateAssumeRolePolicy", "iam:DeleteRolePermissionsBoundary", "iam:CreateAccessKey"):
             self.assertTrue(any(fnmatch.fnmatchcase(action, pattern) for pattern in writes), action)
         self.assertFalse(any(fnmatch.fnmatchcase("iam:PassRole", pattern) for pattern in writes))
@@ -512,9 +731,9 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         self.assertEqual(boundary["NoOrganizationOrAccount"]["actions"], ["account:*", "organizations:*"])
 
     def test_every_role_of_a_ci_stack_carries_the_boundary(self) -> None:
-        boundary = f"arn:aws:iam::{contract()['account']['id']}:policy{ci()['path']}{ci()['boundary']}"
-        self.assertEqual((body("aws_iam_policy.workload_boundary", CI_STACK)["name"], body("aws_iam_policy.workload_boundary", CI_STACK)["path"]),
-                         ("${local.ci.boundary}", "${local.ci.path}"))
+        boundary = workload_boundary()
+        made = body("aws_iam_policy.workload_boundary", ROOT_STACK)
+        self.assertEqual((made["name"], made["path"]), ("${local.ci.boundary}", "${local.ci.path}"))
         for name, stack in ci_stacks().items():
             stack_dir = directory(stack)
             self.assertEqual(resolve(body("local.workload_boundary", stack_dir), stack_dir, stack.get("environment")), boundary, name)
@@ -544,10 +763,10 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         for call in ("backup:StartCopyJob", "backup:StartBackupJob", "backup:StartRestoreJob", "backup:DeleteRecoveryPoint",
                      "backup:PutBackupVaultLockConfiguration", "backup:UpdateRecoveryPointLifecycle"):
             self.assertEqual([action for action in backups if fnmatch.fnmatchcase(call, action)], [], call)
-        sharing = body("local.sharing", CI_STACK)
+        sharing = ci()["sharing"]
         for call in ("backup:PutBackupVaultAccessPolicy", "backup:PutBackupVaultSharingPolicy", "backup:CreateRestoreAccessBackupVault"):
             self.assertIn(call, sharing)
-        boundary = statements("data.aws_iam_policy_document.workload_boundary", CI_STACK)
+        boundary = statements("data.aws_iam_policy_document.workload_boundary", ROOT_STACK)
         copy = boundary["NoBackupCopyOutOfTheAccount"]
         self.assertEqual((copy["effect"], copy["actions"]), ("Deny", ["backup:CopyFromBackupVault"]))
         self.assertEqual(copy["condition"], [{"test": "ForAnyValue:StringNotLike", "variable": "backup:CopyTargets",
@@ -564,13 +783,15 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
 
     def test_neither_the_apply_role_nor_a_bounded_role_shares_a_resource_or_the_state_bucket_s_settings(self) -> None:
         apply = role_statements("apply")
-        boundary = statements("data.aws_iam_policy_document.workload_boundary", CI_STACK)
-        self.assertEqual((apply["NoSharingWithAnotherAccount"]["effect"], apply["NoSharingWithAnotherAccount"]["actions"]), ("Deny", "${local.sharing}"))
-        self.assertTrue(boundary["NoSharing"]["actions"].startswith("${concat(local.sharing, "), boundary["NoSharing"]["actions"])
-        sharing = body("local.sharing", CI_STACK)
+        boundary = statements("data.aws_iam_policy_document.workload_boundary", ROOT_STACK)
+        # One list for both stacks, the contract's.
+        self.assertEqual((apply["NoSharingWithAnotherAccount"]["effect"], apply["NoSharingWithAnotherAccount"]["actions"]), ("Deny", "${local.ci.sharing}"))
+        self.assertTrue(boundary["NoSharing"]["actions"].startswith("${concat(local.ci.sharing, "), boundary["NoSharing"]["actions"])
+        sharing = ci()["sharing"]
         for call in ("lambda:AddPermission", "lambda:CreateFunctionUrlConfig", "rds:ModifyDBSnapshotAttribute", "events:PutPermission", "sns:AddPermission"):
             self.assertIn(call, sharing)
-        settings = apply["NeverTheStateBucketSettings"]
+        # The state bucket's settings: the ceiling refuses them to every CI role, the apply role among them.
+        settings = ceiling()["NeverTheStateBucketSettings"]
         self.assertEqual((settings["effect"], settings["resources"]), ("Deny", ["${local.state_bucket}"]))
         for call in ("s3:PutBucketPolicy", "s3:PutBucketPublicAccessBlock", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration", "s3:DeleteBucket"):
             self.assertIn(call, settings["actions"])
@@ -699,13 +920,19 @@ class TheLakekeeperCanary(unittest.TestCase):
         self.assertEqual(role["assume_role_policy"], "${data.aws_iam_policy_document.apply_trust.json}")
         [statement] = body("data.aws_iam_policy_document.canary", CI_STACK)["statement"]
         self.assertEqual((statement["actions"], statement["resources"]),
-                         (["secretsmanager:GetSecretValue"], ["${aws_secretsmanager_secret.canary_r2.arn}"]))
-        self.assertEqual(body("aws_secretsmanager_secret.canary_r2", CI_STACK)["name"], "${local.canary.secret}")
+                         (["secretsmanager:GetSecretValue"], ["${local.canary.secret_arn}"]))
+        # The slot is the fixed layer's (root ADR-0640 D2).
+        self.assertEqual(body("aws_secretsmanager_secret.canary_r2", ROOT_STACK)["name"], "${local.ci.canary.secret}")
+        self.assertNotIn("aws_secretsmanager_secret", aws_stack.stack(CI_STACK)["resource"])
 
     def test_the_slot_lets_no_one_but_the_canary_read_it(self) -> None:
-        [deny] = body("data.aws_iam_policy_document.canary_r2", CI_STACK)["statement"]
+        [deny] = body("data.aws_iam_policy_document.canary_r2", ROOT_STACK)["statement"]
         self.assertEqual((deny["effect"], deny["actions"]), ("Deny", ["secretsmanager:GetSecretValue"]))
-        self.assertEqual(deny["condition"], [{"test": "ArnNotEquals", "variable": "aws:PrincipalArn", "values": ["${aws_iam_role.canary.arn}"]}])
+        [condition] = deny["condition"]
+        self.assertEqual((condition["test"], condition["variable"]), ("ArnNotEquals", "aws:PrincipalArn"))
+        # The canary role by its ARN (infra/aws-ci canary.tf names it ci.canary.role under ci.path).
+        self.assertEqual([resolve(value, ROOT_STACK) for value in condition["values"]],
+                         [f"arn:aws:iam::{contract()['account']['id']}:role{ci()['path']}{ci()['canary']['role']}"])
 
     def test_the_slot_is_the_retired_rig_s_and_the_rig_keeps_it_out_of_its_destroy(self) -> None:
         canary = ci()["canary"]
@@ -744,7 +971,7 @@ class TheEdgeRoles(unittest.TestCase):
         self.assertTrue((PLATFORM / ci()["cloudflare"]["apply_policy"]).is_file())
         statements = {each["sid"]: each for each in body("data.aws_iam_policy_document.cloudflare", CI_STACK)["statement"]}
         self.assertEqual(statements["EncryptTheEdgeStacksState"]["actions"], ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"])
-        self.assertEqual(statements["EncryptTheEdgeStacksState"]["resources"], ["${aws_kms_key.edge_state.arn}"])
+        self.assertEqual(statements["EncryptTheEdgeStacksState"]["resources"], ["${data.aws_kms_alias.edge_state.target_key_arn}"])
         self.assertEqual((statements["AskTheVendorForTheSmokesReadGrant"]["actions"],
                           statements["AskTheVendorForTheSmokesReadGrant"]["resources"]),
                          (["lambda:InvokeFunction"], ["${local.vend_alias}"]))
@@ -786,12 +1013,12 @@ class TheEdgeRoles(unittest.TestCase):
         self.assertEqual((statement["actions"], statement["resources"]), (["sns:Publish"], ["${local.alarm_topic}"]))
 
     def test_the_state_key_rotates_and_both_ci_roles_can_read_it_to_plan(self) -> None:
-        key = body("aws_kms_key.edge_state", CI_STACK)
+        key = body("aws_kms_key.edge_state", ROOT_STACK)
         self.assertTrue(key["enable_key_rotation"])
         # AWS's default statement only (the account's IAM decides): the front door's IAM user that re-keyed the states
         # has no statement since the apply moved to CI (root ADR-0637).
         self.assertEqual(key["policy"], "${data.aws_iam_policy_document.edge_state_key.json}")
-        policy = body("data.aws_iam_policy_document.edge_state_key", CI_STACK)
+        policy = body("data.aws_iam_policy_document.edge_state_key", ROOT_STACK)
         [root] = policy["statement"]
         self.assertEqual((root["actions"], root["principals"]),
                          (["kms:*"], [{"type": "AWS", "identifiers": ["arn:aws:iam::${local.account}:root"]}]))

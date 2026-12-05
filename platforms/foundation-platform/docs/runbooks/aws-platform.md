@@ -25,7 +25,8 @@ last_reviewed: 2026-11-29
 | Bronze 원장의 자리(A1b): 같은 인스턴스의 데이터베이스 `foundation`. 데이터 호스트와 같은 스키마(같은 sqlx 마이그레이션), 빈 채로 | RDS. 마이그레이터 `foundation_migrator`(스키마의 주인)와 런타임 역할 `foundation_api`(줄만), 비밀은 각자 (`perfectory-platform/foundation-migrator`·`foundation-runtime`, 상태 파일에 없다) | 이 스택(`infra/aws/foundation-database.tf`). 스키마는 적용이 마이그레이션한다(아래 '배포 전 단계') |
 | 경보 `perfectory-platform-dagster-webserver-not-running`·`perfectory-platform-dagster-daemon-not-running`(계약 `alarms.not_running.window_minutes` 분 내내 그 서비스의 태스크가 없으면: 배포가 태스크 없이 두는 2 분 22 초보다 길다), 늘 켠 서비스마다 `perfectory-platform-<서비스>-{memory,cpu}-near-limit`(15 분 동안 태스크 크기의 계약 `alarms.near_limit` 몫을 넘으면: 잰 크기를 계약에서 올린다)·`perfectory-platform-database-storage-low`(디스크가 늘지 못하고 1 GiB 밑), Dagster 의 센서 둘(run 실패: job·run id, 신선도 FAIL: 자산 키; `orchestration/dagster/aws/alerts.py`) → SNS `perfectory-platform-alarms` → Slack 채널 하나. OK 는 경보 자신이 보내지 않고 EventBridge 규칙 `perfectory-platform-alarms-ok-after-alarm` 이 ALARM 에서 OK 로 갈 때만 보낸다(새 경보가 INSUFFICIENT_DATA 를 떠날 때는 보내지 않는다, 계약 `alarms.ok_reason`) | CloudWatch·SNS(ap-northeast-2). 채널 묶음 AWS Chatbot `perfectory-platform-alarms` 는 그 서비스의 제어 리전 us-east-2 | 이 스택(`infra/aws/chatbot.tf`). 저장하는 토큰은 없다. 사장이 Slack 작업 공간을 콘솔에서 한 번 허가한다(아래 'Slack 으로 잇기'). 작업 공간·채널 ID 는 적용 때 `TF_VAR_slack_team_id`·`TF_VAR_slack_channel_id` |
 | 예산 메일 주소 | 예산 자신(적용이 그 알림의 구독자에서 읽어 온다) | 계정의 첫 적용만 사람이 `TF_VAR_budget_alert_emails` 로 준다. 파일·저장소·로그에 적지 않는다(공개 저장소, 로그에서는 가린다) |
-| CI 의 신원(루트 ADR-0627): GitHub 의 OIDC 공급자, 역할 `perfectory-ci-plan`(PR 의 계획, 읽기만)·`perfectory-ci-apply`(main 의 환경 `aws-platform-prod`), 권한 경계 `perfectory-ci-workload-boundary`(CI 가 적용하는 스택의 모든 역할에 달린다) | IAM, 경로 `/perfectory-ci/`. GitHub 쪽 환경은 `tools/github/environments.json` | `infra/aws-ci`. **SSO 로만 적용한다**(아래 'CI 의 신원'). 상태 키 `aws-ci/terraform.tfstate` |
+| CI 의 신원(루트 ADR-0627, ADR-0640): 역할 `perfectory-ci-plan`(PR 의 계획, 읽기만)·`perfectory-ci-apply`(main 의 환경 `aws-platform-prod`)·엣지·경보·카나리아 역할과 그 정책 | IAM, 경로 `/perfectory-ci/`. GitHub 쪽 환경은 `tools/github/environments.json` | `infra/aws-ci`(1층). 모든 역할이 천장을 단다. 상태 키 `aws-ci/terraform.tfstate` |
+| CI 의 신원의 0층(루트 ADR-0640): GitHub 의 OIDC 공급자, 천장 `perfectory-ci-ceiling`, 권한 경계 `perfectory-ci-workload-boundary`(CI 가 적용하는 스택의 모든 역할에 달린다), IAM 파이프라인 역할 `perfectory-ci-iam`(환경 `aws-ci-iam`), edge state 키, 카나리아 칸 | IAM 경로 `/perfectory-ci-root/`(일 경계만 옛 이름), KMS, Secrets Manager | `infra/aws-ci-root`. **SSO 로만 적용한다**(아래 'CI 의 신원'). 상태 키 `aws-ci-root/terraform.tfstate` |
 | 프런트 도어의 CloudFront 전용 예산 `perfectory-cdn-free-tier` | AWS Budgets | `infra/cdn`(호스트의 엣지 적용, [엣지 설정](./edge-settings.md)) |
 
 ## CI 의 계획과 적용 (평소)
@@ -96,27 +97,34 @@ tofu plan -input=false -detailed-exitcode   # 0 = 바뀔 것 없음. 옮긴 상�
 rm -f "$TF_DATA_DIR/bootstrap.tfstate" "$TF_DATA_DIR/bootstrap.tfstate.backup"
 ```
 
-## CI 의 신원 (`infra/aws-ci`, SSO 로만)
+## CI 의 신원 (`infra/aws-ci-root` 는 SSO 로만, `infra/aws-ci` 는 천장 아래)
 
-루트 ADR-0627 §1·§9. GitHub 의 OIDC 공급자, 계획 역할·적용 역할, 그리고 CI 가 적용하는 스택의 모든 역할에 달리는 권한 경계다. 이름·경로·세션·
-CI 가 적용하는 스택은 계약 `ci` 다. 이 스택은 사람이 SSO 로만 적용한다: 적용 역할은 이 스택이 만든 것을 바꾸지 못하므로, 어떤 워크플로도 제 역할을
-넓히거나 경계를 걷어 내지 못한다. 바꾸는 일은 드물다: 스택이 새 서비스의 자원을 쓰기 시작할 때다(`orchestration/tests/test_aws_ci_identity.py` 가
-그 PR 에서 알려 준다: 형의 서비스를 두 역할에 더하라고).
+루트 ADR-0627, ADR-0640. CI 의 신원은 두 층이다. 이름·경로·세션·CI 가 적용하는 스택은 계약 `ci` 다(0층은 `ci.root`·`ci.ceiling`·`ci.iam`).
+
+- **0층 `infra/aws-ci-root`**: GitHub 의 OIDC 공급자, 천장, 일 경계, IAM 파이프라인 역할, edge state 키, 카나리아 칸이다. 사람이 SSO 로만 적용한다.
+  CI 의 어떤 역할도 이것을 바꾸지 못하므로(천장이 거부하고, IAM 파이프라인 역할의 정책이 다시 거부한다), CI 가 제게 줄 수 있는 최대는 여기서 정해진다.
+  바꾸는 일은 드물다: 천장이나 일 경계의 거부를 바꿀 때, 데이터를 품는 CI 의 자원(키·칸)을 새로 둘 때다.
+- **1층 `infra/aws-ci`**: CI 의 역할과 그 정책(IAM 만)이다. 모든 역할이 천장을 단다. 스택이 새 서비스의 자원을 쓰기 시작하면
+  `orchestration/tests/test_aws_ci_identity.py` 가 그 PR 에서 알려 준다(형의 서비스를 두 역할에 더하라고). ADR-0640 의 둘째 PR 전까지는 이 층도 SSO 로 적용한다.
 
 ```bash
 export AWS_PROFILE=perfectory-platform-prod-admin
-python3 scripts/deploy/aws-stack.py plan ci     # 이름만 보인다
-python3 scripts/deploy/aws-stack.py apply ci    # CI 안에서는 거부한다
+python3 scripts/deploy/aws-stack.py plan ci-root   # 이름만 보인다
+python3 scripts/deploy/aws-stack.py apply ci-root  # CI 안에서는 거부한다
+python3 scripts/deploy/aws-stack.py apply ci       # 0층 다음에(둘째 PR 전까지)
 ```
 
-- 계정에 이 발급자의 OIDC 공급자가 이미 있으면(계정당 발급자 하나) 만들기가 `EntityAlreadyExists` 로 실패한다. 그때는 그것을 들여온다:
-  `aws iam list-open-id-connect-providers` 로 ARN 을 보고, 스택 디렉터리에서 `tofu import aws_iam_openid_connect_provider.github <ARN>`.
-- GitHub 쪽 환경 `aws-platform-prod`(배포 가지는 main 하나, 검토자·대기 없음, 관리자도 우회 못 함)는 `tools/github/environments.json` 이고,
+- **ADR-0640 의 첫 적용(한 번, 순서가 중요하다)**: 그 첫째 PR 이 병합되면, 한 SSO 세션에서 `apply ci-root` → `apply ci` 를 한다.
+  - `ci-root` 의 `import` 가 공급자·일 경계·edge 키와 별칭·카나리아 칸과 그 정책을 그대로 데려오고, 천장과 IAM 파이프라인 역할을 만든다.
+  - `ci` 의 `removed` 가 그 여섯을 지우지 않고 상태에서 놓아주고, 모든 CI 역할에 천장을 단다. 그 사이에 바뀌는 것은 계획에 이름으로 보인다.
+  - 같은 때 저장소 관리자(작업자 gh)가 `bash scripts/github/configure-public-repository.sh environments` 로 환경 `aws-ci-iam` 을 만든다.
+- GitHub 쪽 환경 `aws-platform-prod`·`aws-ci-iam`(배포 가지는 main 하나, 검토자·대기 없음, 관리자도 우회 못 함)은 `tools/github/environments.json` 이고,
   `bash scripts/github/configure-public-repository.sh environments` 가 적용하고 읽어 본다(저장소 관리자).
-- 처음 한 번(W116): 환경을 만들고(2026-11-29 만들었다), 병합된 main 에서 한 SSO 세션으로 `ci` → `platform` → `lakekeeper-dev` → `lakekeeper-prod` 를
-  적용한다(`apply <스택> --commit <그 병합 커밋>`). 앞의 것이 경계를 만들고 뒤의 셋이 기존 역할 모두에 단다. 그 뒤로는 위의 'CI 의 계획과 적용' 이다.
-- 상태 버킷의 설정(정책, 공개 차단, 버전, 암호화, 수명)은 플랫폼 스택이 만들지만 CI 의 적용 역할은 바꾸지 못한다. 그것을 바꾸는 PR 은 병합 뒤 SSO 로
-  `apply platform` 한다(그 전에는 CI 의 적용이 권한 거부로 실패하고 알린다). 역할의 신뢰(`assume_role_policy`)를 바꾸는 PR 도 같다: CI 는 신뢰를 바꾸지 못한다.
+- 처음 한 번(W116, 2026-11-29): 병합된 main 에서 한 SSO 세션으로 `ci` → `platform` → `lakekeeper-dev` → `lakekeeper-prod` 를 적용했다. 앞의 것이 경계를
+  만들고 뒤의 셋이 기존 역할 모두에 달았다. 그 뒤로는 위의 'CI 의 계획과 적용' 이다.
+- 상태 버킷의 설정(정책, 공개 차단, 버전, 암호화, 수명)은 플랫폼 스택이 만들지만, 천장이 모든 CI 역할에 그것을 거부한다. 그것을 바꾸는 PR 은 병합 뒤 SSO 로
+  `apply platform` 한다(그 전에는 CI 의 적용이 권한 거부로 실패하고 알린다). 역할의 신뢰(`assume_role_policy`)를 바꾸는 PR 도 같다: 천장이 신뢰 바꾸기를
+  거부한다. 새 신뢰가 필요하면 새 이름의 역할을 만든다(만들 때 정하는 것은 된다).
 
 ## 배포 전 단계 (적용마다, 저절로)
 

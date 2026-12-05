@@ -2,13 +2,13 @@
 # CI applies (never this stack's), and create, change and delete what those stacks manage, by service.
 #
 # IAM is the one service where an apply could otherwise reach past the stacks: every role it creates or changes
-# must carry the workload boundary (boundary.tf; every role of the stacks has carried it since the bootstrap's SSO
-# apply, and no one may lift it), it may touch only the contract's managed names, and it may not touch the CI
-# identity itself (this stack) or make a user or a key. So the most a merged change can grant a workload, or the
-# apply role itself through a role it makes, is the boundary: everything but IAM's writes, the organization, the
-# states and sharing a resource with another account. Two things stay with the SSO profile: this stack, and the
-# state bucket's settings (its policy, public access block, versioning, encryption, lifecycle), so no apply can
-# open the states or shorten their history. An apply needs no secret value from Secrets Manager and no shell in a
+# must carry the workload boundary (infra/aws-ci-root boundaries.tf; every role of the stacks has carried it since the
+# bootstrap's SSO apply, and no one may lift it), it may touch only the contract's managed names, and it may not touch
+# the CI identity itself. So the most a merged change can grant a workload, or the apply role itself through a role it
+# makes, is the boundary: everything but IAM's writes, the organization, the states and sharing a resource with
+# another account. The apply role carries the ceiling (root ADR-0640), which refuses it the fixed layer, a role
+# without a boundary, a user or a key, a trust change, the organization and the state bucket's settings, so no apply
+# can open the states or shorten their history whatever the policies below say. An apply needs no secret value from Secrets Manager and no shell in a
 # task, and makes no resource policy that lets another account in, so it is refused those too. The values it
 # does write and read back are the stacks' SSM parameters (under the managed names), which its states hold
 # anyway; their key's policy, not this one, lets it encrypt and decrypt them, and only through SSM (root
@@ -18,21 +18,6 @@ locals {
   regional = ["ap-northeast-2"]
   # The account that publishes fck-nat's images (https://github.com/RaJiska/terraform-aws-fck-nat v1.6.1 ec2.tf).
   fck_nat_image_owner = "568608671756"
-  # The calls that open a resource to another principal by a policy on it. The apply role and every bounded role are refused them.
-  sharing = [
-    "backup:CreateRestoreAccessBackupVault",
-    "backup:PutBackupVaultAccessPolicy",
-    "backup:PutBackupVaultSharingPolicy",
-    "ecr:SetRepositoryPolicy",
-    "events:PutPermission",
-    "lambda:AddLayerVersionPermission",
-    "lambda:AddPermission",
-    "lambda:CreateFunctionUrlConfig",
-    "lambda:UpdateFunctionUrlConfig",
-    "rds:ModifyDBClusterSnapshotAttribute",
-    "rds:ModifyDBSnapshotAttribute",
-    "sns:AddPermission",
-  ]
 }
 
 # The services the stacks run on, and the states of the stacks CI applies (roles.tf attaches it to the apply role).
@@ -384,7 +369,7 @@ data "aws_iam_policy_document" "apply_identity" {
     condition {
       test     = "StringEquals"
       variable = "iam:PermissionsBoundary"
-      values   = [aws_iam_policy.workload_boundary.arn]
+      values   = [local.workload_boundary]
     }
   }
 
@@ -461,44 +446,12 @@ data "aws_iam_policy_document" "apply_guards" {
     resources = ["*"]
   }
 
-  statement {
-    sid       = "NeverLiftABoundaryOrMakeAUserOrAKey"
-    effect    = "Deny"
-    actions   = ["iam:CreateAccessKey", "iam:CreateLoginProfile", "iam:CreateServiceSpecificCredential", "iam:CreateUser", "iam:DeleteRolePermissionsBoundary", "iam:DeleteUserPermissionsBoundary"]
-    resources = ["*"]
-  }
-
-  statement {
-    sid       = "NeverTheOrganization"
-    effect    = "Deny"
-    actions   = ["account:*", "organizations:*"]
-    resources = ["*"]
-  }
-
-  # The state bucket's settings are the SSO profile's (infra/aws main.tf makes them; a change to them is an SSO apply).
-  statement {
-    sid    = "NeverTheStateBucketSettings"
-    effect = "Deny"
-    actions = [
-      "s3:DeleteBucket",
-      "s3:DeleteBucketPolicy",
-      "s3:PutBucketAcl",
-      "s3:PutBucketOwnershipControls",
-      "s3:PutBucketPolicy",
-      "s3:PutBucketPublicAccessBlock",
-      "s3:PutBucketVersioning",
-      "s3:PutEncryptionConfiguration",
-      "s3:PutLifecycleConfiguration",
-    ]
-    resources = [local.state_bucket]
-  }
-
   # A resource policy that lets another principal in: none of the stacks makes one but the secrets' own deny
   # policies, which must block public access.
   statement {
     sid       = "NoSharingWithAnotherAccount"
     effect    = "Deny"
-    actions   = local.sharing
+    actions   = local.ci.sharing
     resources = ["*"]
   }
 

@@ -269,11 +269,16 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
 
 
 class RefusalsAndTheNewestRelease(unittest.TestCase):
-    def test_ci_never_applies_the_stack_only_sso_applies(self) -> None:
+    def test_ci_never_applies_the_stacks_only_sso_applies(self) -> None:
+        # The CI identity's fixed layer (ci.root, root ADR-0640) and, until its own pipeline applies it, infra/aws-ci.
         module = load()
-        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), self.assertRaises(SystemExit) as raised:
-            module.main(["apply", "ci"])
-        self.assertIn("SSO", str(raised.exception))
+        sso = [name for name, stack in module.stacks(module.contract()).items() if stack["applied_by"] == "sso"]
+        self.assertIn("ci-root", sso)
+        self.assertEqual(module.stacks(module.contract())["ci-root"]["dir"], module.contract()["ci"]["root"]["dir"])
+        for name in sso:
+            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), self.assertRaises(SystemExit) as raised:
+                module.main(["apply", name])
+            self.assertIn("SSO", str(raised.exception), name)
 
     def test_an_apply_on_windows_ends_without_the_posix_memory_peak(self) -> None:
         # W123k: the laptop's SSO apply succeeded, then `import resource` (POSIX only) crashed it.

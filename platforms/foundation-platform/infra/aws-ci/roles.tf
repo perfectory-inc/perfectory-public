@@ -1,15 +1,17 @@
-# The two roles a workflow of this repository assumes with GitHub's token (root ADR-0627 §2). Each trusts one
-# subject only: the plan role a pull request's run, the apply role a job in main's environment, which GitHub
-# gives only to runs on main (its deployment branch policy, tools/github/environments.json). The plan workflow
-# asks for no token on a fork's pull request, and a fork's run waits for a maintainer's approval before it
-# starts at all (tools/github/fork-pr-approval.json).
+# The two roles a workflow of this repository assumes with GitHub's token (root ADR-0627 §2): the plan role a pull
+# request's run, the apply role a job in main's environment, which GitHub gives only to runs on main (its deployment
+# branch policy, tools/github/environments.json). The plan workflow asks for no token on a fork's pull request, and a
+# fork's run waits for a maintainer's approval before it starts at all (tools/github/fork-pr-approval.json). The plan
+# role also trusts the IAM pipeline's environment, also main's only: after it applies this stack, aws-apply's ci job
+# plans every stack as this role, so a merged change that left a pull request unable to plan is found and rolled back
+# at once (root ADR-0640 D4). It reads only, so that subject reaches nothing a pull request's does not.
 
 data "aws_iam_policy_document" "plan_trust" {
   statement {
     actions = ["sts:AssumeRoleWithWebIdentity"]
     principals {
       type        = "Federated"
-      identifiers = [aws_iam_openid_connect_provider.github.arn]
+      identifiers = [local.oidc_provider]
     }
     condition {
       test     = "StringEquals"
@@ -19,7 +21,7 @@ data "aws_iam_policy_document" "plan_trust" {
     condition {
       test     = "StringEquals"
       variable = "${local.ci.oidc.issuer}:sub"
-      values   = ["${local.subject}:${local.ci.plan.event}"]
+      values   = ["${local.subject}:${local.ci.plan.event}", "${local.subject}:environment:${local.ci.iam.environment}"]
     }
   }
 }
@@ -29,7 +31,7 @@ data "aws_iam_policy_document" "apply_trust" {
     actions = ["sts:AssumeRoleWithWebIdentity"]
     principals {
       type        = "Federated"
-      identifiers = [aws_iam_openid_connect_provider.github.arn]
+      identifiers = [local.oidc_provider]
     }
     condition {
       test     = "StringEquals"
@@ -50,6 +52,7 @@ resource "aws_iam_role" "plan" {
   description          = "Assumed by a pull request's workflow of ${local.repository.full_name}: reads what the AWS stacks manage, to plan them (root ADR-0627)."
   assume_role_policy   = data.aws_iam_policy_document.plan_trust.json
   max_session_duration = local.ci.plan.session_minutes * 60
+  permissions_boundary = local.ceiling
 }
 
 resource "aws_iam_role" "apply" {
@@ -58,6 +61,7 @@ resource "aws_iam_role" "apply" {
   description          = "Assumed by main's environment ${local.ci.environment} of ${local.repository.full_name}: applies the stacks CI applies (root ADR-0627)."
   assume_role_policy   = data.aws_iam_policy_document.apply_trust.json
   max_session_duration = local.ci.apply.session_minutes * 60
+  permissions_boundary = local.ceiling
 }
 
 # Their permissions are managed policies of this stack, under the CI path, which the apply role may not touch

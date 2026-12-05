@@ -1,11 +1,10 @@
-# The CI identity of the AWS platform account (root ADR-0627): GitHub's OIDC provider, the plan role a pull
-# request's workflow assumes, the apply role main's environment assumes, and the permissions boundary every
-# role of the stacks CI applies carries. Every name, the subject's parts and the stacks CI applies are the
-# contract's (config/aws-platform.contract.json `ci`).
+# The CI identity of the AWS platform account (root ADR-0627): the plan role a pull request's workflow assumes, the
+# apply role main's environment assumes, the edge and alarm roles and the canary's role, and their policies. Every
+# name, the subject's parts and the stacks CI applies are the contract's (config/aws-platform.contract.json `ci`).
 #
-# Applied only from the laptop with the SSO profile (docs/runbooks/aws-platform.md, "CI 의 신원"): CI plans this
-# stack and never applies it, and the apply role may not touch what it makes, so no workflow can widen its own
-# role or lift the boundary.
+# Its fixed layer is infra/aws-ci-root (root ADR-0640): GitHub's OIDC provider, the ceiling every role here carries,
+# the workload boundary, the IAM pipeline role, the edge states' key and the canary's slot. No role here may change
+# any of that, so whatever this stack's policies say, a role here holds at most the ceiling.
 
 locals {
   contract   = jsondecode(file("${path.module}/../../config/aws-platform.contract.json"))
@@ -38,14 +37,69 @@ locals {
   # The SSM parameters and the KMS key aliases the stacks keep, by the same names (/<name>-.../ or /<name>/...).
   managed_parameters = flatten([for name in local.ci.managed_names : ["arn:aws:ssm:${local.region}:${local.account}:parameter/${name}-*", "arn:aws:ssm:${local.region}:${local.account}:parameter/${name}/*"]])
   managed_aliases    = flatten([for name in local.ci.managed_names : ["arn:aws:kms:${local.region}:${local.account}:alias/${name}-*", "arn:aws:kms:${local.region}:${local.account}:alias/${name}/*"]])
-  # This stack's own: the roles, their policies, the issuer, and the edge states' key, which carries the project's
-  # tag like the keys the apply role keeps (apply.tf KeepTheProjectsKeys) and so is named here.
+  # The fixed layer's (infra/aws-ci-root), by the names it makes them under.
+  oidc_provider     = "arn:aws:iam::${local.account}:oidc-provider/${local.ci.oidc.issuer}"
+  ceiling           = "arn:aws:iam::${local.account}:policy${local.ci.root.path}${local.ci.ceiling}"
+  workload_boundary = "arn:aws:iam::${local.account}:policy${local.ci.path}${local.ci.boundary}"
+  # The CI identity, both layers: the roles, their policies, the issuer, and the edge states' key, which carries the
+  # project's tag like the keys the apply role keeps (apply.tf KeepTheProjectsKeys) and so is named here.
   ci_identity = [
     "arn:aws:iam::${local.account}:role${local.ci.path}*",
     "arn:aws:iam::${local.account}:policy${local.ci.path}*",
-    "arn:aws:iam::${local.account}:oidc-provider/${local.ci.oidc.issuer}",
-    aws_kms_key.edge_state.arn,
+    "arn:aws:iam::${local.account}:role${local.ci.root.path}*",
+    "arn:aws:iam::${local.account}:policy${local.ci.root.path}*",
+    local.oidc_provider,
+    data.aws_kms_alias.edge_state.target_key_arn,
   ]
+}
+
+# The edge states' key is the fixed layer's (infra/aws-ci-root slots.tf); the Cloudflare role uses it by its alias.
+data "aws_kms_alias" "edge_state" {
+  name = local.ci.cloudflare.state_key_alias
+}
+
+# What infra/aws-ci-root adopts (root ADR-0640): this stack lets each go from its state and keeps the object, which the
+# fixed layer's import takes as it is. The SSO profile applies infra/aws-ci-root first, then this stack.
+removed {
+  from = aws_iam_openid_connect_provider.github
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = aws_iam_policy.workload_boundary
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = aws_kms_key.edge_state
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = aws_kms_alias.edge_state
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = aws_secretsmanager_secret.canary_r2
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = aws_secretsmanager_secret_policy.canary_r2
+  lifecycle {
+    destroy = false
+  }
 }
 
 terraform {
@@ -75,21 +129,10 @@ provider "aws" {
   }
 }
 
-# GitHub's token issuer. AWS checks this issuer's certificate against its own trusted root CAs, so no
-# thumbprint is kept (the provider's documentation names GitHub among those issuers).
-resource "aws_iam_openid_connect_provider" "github" {
-  url            = "https://${local.ci.oidc.issuer}"
-  client_id_list = [local.ci.oidc.audience]
-}
-
 output "plan_role_arn" {
   value = aws_iam_role.plan.arn
 }
 
 output "apply_role_arn" {
   value = aws_iam_role.apply.arn
-}
-
-output "workload_boundary_arn" {
-  value = aws_iam_policy.workload_boundary.arn
 }
