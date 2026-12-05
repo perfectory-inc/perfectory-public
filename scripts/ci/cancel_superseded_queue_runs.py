@@ -24,6 +24,11 @@ import os
 import subprocess
 import sys
 from typing import Callable
+import pathlib
+
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
 
 QUEUE_BRANCH_PREFIX = "gh-readonly-queue/"
 ACTIVE = ("queued", "in_progress")
@@ -51,7 +56,7 @@ def gh(*args: str) -> subprocess.CompletedProcess:
 def gh_json(*args: str) -> dict:
     out = gh(*args)
     if out.returncode != 0:
-        raise RuntimeError(out.stderr.strip() or f"gh api {args[0]} failed")
+        raise RuntimeError(redact(out.stderr).strip() or f"gh api {args[0]} failed")
     return json.loads(out.stdout)
 
 
@@ -74,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
                 branches[branch] = False
             else:
                 # Unreadable is not "gone": leave the run alone.
-                raise RuntimeError(f"cannot read {branch}: {status or out.stderr.strip()}")
+                raise RuntimeError(f"cannot read {branch}: {status or redact(out.stderr).strip()}")
         return branches[branch]
 
     def on_main(sha: str) -> bool:

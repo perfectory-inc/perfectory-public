@@ -50,6 +50,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestration" / "dags"))
+from redact import redact  # noqa: E402
+
 AREA = Path(__file__).resolve().parents[2]
 CONTRACT = Path("config/runtime-secrets.contract.json")
 UNIT_DIR = Path("infra/systemd")
@@ -467,7 +471,7 @@ def credentials(repo: Path, area: Path = AREA) -> list[str]:
     own = (area / CONTRACT).resolve()
     listed = subprocess.run(["git", "-C", str(repo), "ls-files", "-z"], capture_output=True, check=False)
     if listed.returncode != 0:
-        raise ContractError(f"credentials: git cannot list {repo}: {listed.stderr.decode(errors='replace').strip()}")
+        raise ContractError(f"credentials: git cannot list {repo}: {redact(listed.stderr).strip()}")
     tracked = listed.stdout
     findings = []
     for relative in sorted(filter(None, tracked.decode("utf-8").split("\0"))):

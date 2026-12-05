@@ -30,6 +30,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
+
 CONTRACT = "tools/token-verification.contract.json"
 SOURCE_SUFFIXES = (".rs", ".ts", ".tsx", ".js", ".mjs", ".cjs")
 MARKERS = re.compile(
@@ -59,7 +63,7 @@ def application_text(path: str, text: str) -> str:
 def tracked_sources(root: Path) -> list[str]:
     result = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True, check=False)
     if result.returncode != 0:
-        raise SystemExit(f"git ls-files failed: {result.stderr.decode('utf-8', 'replace')}")
+        raise SystemExit(f"git ls-files failed: {redact(result.stderr)}")
     return [p for p in result.stdout.decode("utf-8").split("\0") if p.endswith(SOURCE_SUFFIXES)]
 
 

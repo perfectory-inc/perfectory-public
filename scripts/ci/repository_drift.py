@@ -55,6 +55,10 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / "tools" / "github"
 SETTINGS_READABLE = ("description", "has_discussions", "has_issues", "has_projects", "has_wiki")
@@ -163,7 +167,7 @@ def gh(*args: str) -> str:
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Unreadable(f"gh {' '.join(args[:2])}: {error}") from error
     if done.returncode != 0:
-        raise Unreadable(f"gh {' '.join(args[:2])}: {done.stderr.strip()}")
+        raise Unreadable(f"gh {' '.join(args[:2])}: {redact(done.stderr).strip()}")
     return done.stdout
 
 

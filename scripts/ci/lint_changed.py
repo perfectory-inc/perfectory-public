@@ -44,6 +44,10 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = ROOT / "tools" / "ci" / "lint-baseline.json"
 FETCHER = ROOT / "scripts" / "ci" / "fetch_pinned.py"
@@ -95,7 +99,7 @@ def pinned(tool: str, directory: Path) -> Path | None:
     if fetched.returncode != 0:
         if "is not pinned for" in fetched.stderr + fetched.stdout:
             return None
-        raise SystemExit(f"FAIL lint: fetching {tool}: {(fetched.stderr or fetched.stdout).strip()}")
+        raise SystemExit(f"FAIL lint: fetching {tool}: {redact(fetched.stderr or fetched.stdout).strip()}")
     names = (tool, f"{tool}.exe")
     target = directory / (names[1] if os.name == "nt" else names[0])
     if tool == "squawk":
@@ -131,7 +135,7 @@ def run_shellcheck(executable: Path, files: list[str]) -> dict[str, dict[str, in
         result = subprocess.run([str(executable), "--format=json1", *batch], cwd=ROOT, capture_output=True,
                                 text=True, encoding="utf-8", check=False)
         if result.returncode not in (0, 1):
-            raise SystemExit(f"FAIL lint: shellcheck exited {result.returncode}: {result.stderr.strip()}")
+            raise SystemExit(f"FAIL lint: shellcheck exited {result.returncode}: {redact(result.stderr).strip()}")
         found += [(comment["file"].replace("\\", "/"), f"SC{comment['code']}")
                   for comment in json.loads(result.stdout)["comments"]]
     return count(found)
@@ -144,7 +148,7 @@ def run_ruff(executable: Path, files: list[str]) -> dict[str, dict[str, int]]:
         result = subprocess.run([str(executable), "check", "--no-cache", "--force-exclude", "--output-format=json",
                                  *batch], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=False)
         if result.returncode not in (0, 1):
-            raise SystemExit(f"FAIL lint: ruff exited {result.returncode}: {result.stderr.strip()}")
+            raise SystemExit(f"FAIL lint: ruff exited {result.returncode}: {redact(result.stderr).strip()}")
         for item in json.loads(result.stdout):
             path = Path(item["filename"]).resolve().relative_to(ROOT).as_posix()
             # A file ruff cannot parse reports with no code.
@@ -160,7 +164,7 @@ def run_squawk(executable: Path, files: list[str]) -> dict[str, dict[str, int]]:
         result = subprocess.run([str(executable), "--config", ".squawk.toml", "--reporter", "json", *batch], cwd=ROOT,
                                 capture_output=True, text=True, encoding="utf-8", check=False)
         if result.returncode not in (0, 1):
-            raise SystemExit(f"FAIL lint: squawk exited {result.returncode}: {result.stderr.strip()}")
+            raise SystemExit(f"FAIL lint: squawk exited {result.returncode}: {redact(result.stderr).strip()}")
         found += [(item["file"].replace("\\", "/"), item["rule_name"]) for item in json.loads(result.stdout or "[]")]
     return count(found)
 
@@ -205,7 +209,7 @@ def base_baseline() -> dict | None:
     listed = subprocess.run(["git", "-C", str(ROOT), "ls-tree", "--name-only", base, "--", path],
                             capture_output=True, text=True, encoding="utf-8", check=False)
     if listed.returncode != 0:
-        raise SystemExit(f"FAIL lint: cannot read the base {base}: {listed.stderr.strip()}")
+        raise SystemExit(f"FAIL lint: cannot read the base {base}: {redact(listed.stderr).strip()}")
     if not listed.stdout.strip():
         return None
     data = json.loads(git("show", f"{base}:{path}"))

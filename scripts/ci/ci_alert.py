@@ -38,6 +38,10 @@ import sys
 import time
 from pathlib import Path
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "platforms/foundation-platform/config/aws-platform.contract.json"
 LOOKBACK = 10
@@ -56,7 +60,7 @@ def gh_api(*args: str, attempts: int = ATTEMPTS, wait=time.sleep) -> str:
         if result.returncode == 0:
             return result.stdout
         if "(HTTP 5" not in result.stderr or attempt == attempts - 1:
-            raise RuntimeError(f"gh api {args[-1].split('?')[0]}: {result.stderr.strip()[-300:]}")
+            raise RuntimeError(f"gh api {args[-1].split('?')[0]}: {redact(result.stderr).strip()[-300:]}")
         wait(2 ** (attempt + 1))
     raise AssertionError("unreachable")
 

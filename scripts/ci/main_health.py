@@ -41,6 +41,10 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 # The annotations scripts/ci/ci_alert.py reads. GitHub keeps 10 error annotations of a step: the count,
 # then at most RED_ANNOTATIONS jobs.
@@ -153,7 +157,7 @@ def gating_workflows(root: Path = ROOT) -> frozenset[str]:
 def gh(*args: str) -> str:
     out = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8")
     if out.returncode != 0:
-        raise GitHubUnreadable(f"gh {' '.join(args[:3])}: {out.stderr.strip()}")
+        raise GitHubUnreadable(f"gh {' '.join(args[:3])}: {redact(out.stderr).strip()}")
     return out.stdout
 
 

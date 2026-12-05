@@ -850,7 +850,8 @@ class TheWholeDeploy(unittest.TestCase):
         new = self.root / "commit/platforms/foundation-platform"
         steps = json.loads((PLATFORM / "config/deploy-steps.contract.json").read_text(encoding="utf-8"))
         # The migration's inputs, its contract and the programs that read them, in both releases.
-        shared = ("scripts/deploy/deploy_steps.py", "scripts/deploy/worker_autodeploy.py",
+        # The deploy scripts import the shared redaction (orchestration/dags/redact.py, W130), which every release carries.
+        shared = ("scripts/deploy/deploy_steps.py", "scripts/deploy/worker_autodeploy.py", "orchestration/dags/redact.py",
                   "config/deploy-steps.contract.json", *steps["steps"]["lakehouse-migrate"]["inputs"])
         for relative in ("scripts/deploy/release_changes.py", "orchestration/jobs.v1.json",
                          "docs/catalog/pipeline-graph.v1.json", *shared):

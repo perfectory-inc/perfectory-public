@@ -75,7 +75,11 @@ def main(argv: list[str]) -> int:
     def query(sql: str) -> list[str]:
         result = subprocess.run(psql, input=sql + "\n", capture_output=True, text=True, timeout=120, check=False)
         if result.returncode != 0:
-            raise RuntimeError(f"psql exited {result.returncode}: {result.stderr.strip()[-300:]}")
+            # Not redacted yet: the deploy's pre-flight extracts this file alone from the new commit (foundation-deploy.sh),
+            # by the list of the release that runs it, so an import of the shared redaction would fail the first deploy
+            # that brings it. The list carries orchestration/dags/redact.py from W130 on; once that release is live
+            # this goes through redact() (cleanup ledger).
+            raise RuntimeError(f"psql exited {result.returncode}: {result.stderr.strip()[-300:]}")  # nosemgrep: subprocess-output-is-redacted
         return [line.strip() for line in result.stdout.splitlines() if line.strip()]
 
     try:
