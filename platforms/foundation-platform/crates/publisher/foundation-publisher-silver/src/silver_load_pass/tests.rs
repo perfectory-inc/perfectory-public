@@ -143,16 +143,16 @@ fn a_text_truncate_partition_gets_one_file_set_per_value_and_a_bucket_is_refused
     // 2026-12-04) was refused here, and the committer reads a file's truncated value back from its bounds.
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(root.path())?;
-    let contract = &lakehouse_domain::SILVER_REAL_TRANSACTION;
-    let pass = PassRows::open(&stage, contract, None)?;
+    let real_transaction = &lakehouse_domain::SILVER_REAL_TRANSACTION;
+    let pass = PassRows::open(&stage, real_transaction, None)?;
     contract_table(
         stage.connection(),
-        contract,
+        real_transaction,
         "three_years",
         "SELECT * FROM (VALUES ('a', '209901'), ('a', '209912'), ('a', '209801'), ('b', '209901'))          AS v(dataset_slug, deal_ym)",
     )?;
     pass.add(&stage, "three_years")?;
-    let files = pass.write(&stage, &shape(contract)?, "pass")?;
+    let files = pass.write(&stage, &shape(real_transaction)?, "pass")?;
     let partitions = files
         .iter()
         .map(|file| -> anyhow::Result<Vec<(String, String)>> {
