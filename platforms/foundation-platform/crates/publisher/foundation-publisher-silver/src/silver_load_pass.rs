@@ -26,6 +26,36 @@ pub struct PassRows {
     current: String,
 }
 
+/// The `DuckDB` expression whose value is a row's partition under `field` of the contract: a column (identity), or
+/// `truncate(W, column)` of a text column, its first W characters, which the committer reads back from the file's
+/// bounds (`lakehouse_data_commit`). A pass writes one file per partition, so each must be one of these: the 실거래
+/// table is `truncate(4, deal_ym)` (W121g, 2026-12-04: its first pass of one commit refused it).
+///
+/// # Errors
+/// The field is another transform, or names no text column.
+fn partition_expression(contract: &LakehouseTableContract, field: &str) -> anyhow::Result<String> {
+    let column = |name: &str| contract.columns.iter().find(|column| column.name == name);
+    if column(field).is_some() {
+        return Ok(field.to_owned());
+    }
+    let truncated = field
+        .strip_prefix("truncate(")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .and_then(|args| args.split_once(','))
+        .and_then(|(width, name)| Some((width.trim().parse::<u32>().ok()?, name.trim())));
+    match truncated {
+        Some((width, name))
+            if width > 0 && column(name).is_some_and(|column| column.logical_type == "string") =>
+        {
+            Ok(format!("left({name}, {width})"))
+        }
+        _ => anyhow::bail!(
+            "{} is partitioned by {field}: a pass writes identity and text truncate partitions",
+            contract.table_name
+        ),
+    }
+}
+
 impl PassRows {
     /// Opens the pass of `contract`'s table in `stage`. `head` is the table at the snapshot the pass
     /// commits on (a pinned relation, `duckdb_parquet_stage::table_at`), read once here; `None` for a
@@ -62,11 +92,7 @@ impl PassRows {
         head: Option<(&str, bool)>,
     ) -> anyhow::Result<Self> {
         for field in contract.partition_spec {
-            anyhow::ensure!(
-                contract.columns.iter().any(|column| column.name == *field),
-                "{} is partitioned by {field}: a pass writes identity partitions only",
-                contract.table_name
-            );
+            partition_expression(contract, field)?;
         }
         let name = contract.table_name.replace('.', "_");
         let (head_rows, rows, current) = (
@@ -162,10 +188,14 @@ impl PassRows {
         }
         let parts = format!("{}_parts", self.rows);
         let connection = stage.connection();
+        let expressions = partition
+            .iter()
+            .map(|field| partition_expression(self.contract, field))
+            .collect::<anyhow::Result<Vec<_>>>()?;
         connection.execute_batch(&format!(
             "CREATE OR REPLACE TABLE {parts} AS SELECT *, \
              dense_rank() OVER (ORDER BY {}) AS pass_part FROM {}",
-            partition.join(", "),
+            expressions.join(", "),
             self.rows
         ))?;
         let count: i64 = connection.query_row(
