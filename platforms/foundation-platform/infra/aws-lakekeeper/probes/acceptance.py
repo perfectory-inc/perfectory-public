@@ -433,7 +433,7 @@ def step_lake_migrate_history(target):
     emit(note="T17 migrated sides", basin_rows=basin_side[0], copy_rows=copied[0], states=len(states))
     check("T17 equal row counts", basin_side[0], copied[0])
     check("T17 equal hash of every row", basin_side[1], copied[1])
-    check("T17 equal id sets", basin_side[2:4], copied[2:4])
+    same("T17 equal id sets", basin_side[2:4], copied[2:4])
     check("T17 every key has its id", basin_side[4], copied[4])
     differ = [name for index, name in enumerate(names) if basin_side[5 + index] != copied[5 + index]]
     check("T17 equal count and hash per column", 0, len(differ), differ=differ, columns=len(names))
