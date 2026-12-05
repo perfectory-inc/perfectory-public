@@ -650,8 +650,11 @@ class TheLaneAsDeclared(unittest.TestCase):
         xlarge = platform["collect"]["size_classes"]["xlarge"]
         self.assertEqual((tags["ecs/cpu"], tags["ecs/memory"], tags["ecs/ephemeral_storage"]),
                          (str(xlarge["cpu"]), str(xlarge["memory"]), str(xlarge["ephemeral_storage_gib"])))
-        # Fargate ARM: 4 vCPU takes 8 to 30 GB, and a task's disk is 21 to 200 GiB.
-        self.assertTrue(8192 <= xlarge["memory"] <= 30720 and 21 <= xlarge["ephemeral_storage_gib"] <= 200)
+        # Fargate ARM: 4 vCPU takes 8 to 30 GB, and a task's disk is 21 to 200 GiB; every 4 vCPU size holds to it.
+        for name, size in platform["collect"]["size_classes"].items():
+            if size["cpu"] == 4096:
+                self.assertTrue(8192 <= size["memory"] <= 30720, name)
+                self.assertTrue(21 <= size.get("ephemeral_storage_gib", 21) <= 200, name)
 
     def test_a_load_starts_on_the_lanes_that_produce_its_inputs_and_has_no_beat(self):
         # ADR-0623 section 1-2: Silver and Gold are eager(); the producers are read from the graph, never listed.
