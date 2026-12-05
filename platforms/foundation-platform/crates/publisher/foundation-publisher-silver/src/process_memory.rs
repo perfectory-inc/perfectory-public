@@ -67,11 +67,39 @@ pub fn cgroup_peak_bytes_from(read: &dyn Fn(&Path) -> Option<String>) -> Option<
     read(&file)?.trim().parse::<u64>().ok()
 }
 
-/// The bytes this process may still allocate: the smallest headroom of its cgroup chain and the
-/// host's available memory. `None` when the platform publishes neither (not Linux).
+/// The environment variable an AWS lane's task sets to its size class's memory, in bytes
+/// (`orchestration/dagster/aws/collect_lane.py` `memory_environment`). A container on ECS Fargate
+/// sees neither its task's cgroup limit (the task's cgroup is above the container's, which sets
+/// none) nor its task's memory in `/proc/meminfo` (the microVM's), so without it a `DuckDB` would
+/// plan for memory the task does not have and be killed instead of spilling (W129, 2026-12-05).
+pub const TASK_MEMORY_ENV: &str = "FOUNDATION_PLATFORM_TASK_MEMORY_BYTES";
+
+/// The bytes this process may still allocate: the smallest headroom of its cgroup chain, the
+/// host's available memory and its task's declared memory ([`TASK_MEMORY_ENV`]). `None` when the
+/// platform publishes none of them (not Linux).
 #[must_use]
 pub fn available_bytes() -> Option<u64> {
-    available_bytes_from(&|path| std::fs::read_to_string(path).ok())
+    within_task(
+        available_bytes_from(&|path| std::fs::read_to_string(path).ok()),
+        task_memory_bytes(),
+    )
+}
+
+/// The task's declared memory ([`TASK_MEMORY_ENV`]), when the environment sets one.
+#[must_use]
+pub fn task_memory_bytes() -> Option<u64> {
+    std::env::var(TASK_MEMORY_ENV)
+        .ok()
+        .and_then(|text| text.trim().parse::<u64>().ok())
+}
+
+/// `available` held to the task's declared memory.
+#[must_use]
+pub fn within_task(available: Option<u64>, task: Option<u64>) -> Option<u64> {
+    match (available, task) {
+        (Some(available), Some(task)) => Some(available.min(task)),
+        (one, other) => one.or(other),
+    }
 }
 
 /// [`available_bytes`] over an injected file reader, so the parsing is tested without a kernel.
@@ -256,6 +284,39 @@ mod tests {
             ("/proc/meminfo", "MemAvailable:   104857600 kB\n".to_owned()),
         ]);
         assert_eq!(available_bytes_from(&read), Some(13 * GIB));
+    }
+
+    #[test]
+    fn a_task_s_declared_memory_bounds_what_the_kernel_shows() {
+        // ECS Fargate: the container's cgroup sets no limit and /proc/meminfo is the microVM's.
+        let read = files(&[
+            (
+                "/proc/self/cgroup",
+                "0::/
+"
+                .to_owned(),
+            ),
+            (
+                "/sys/fs/cgroup/memory.max",
+                "max
+"
+                .to_owned(),
+            ),
+            (
+                "/proc/meminfo",
+                "MemAvailable:   33554432 kB
+"
+                .to_owned(),
+            ),
+        ]);
+        assert_eq!(available_bytes_from(&read), Some(32 * GIB));
+        assert_eq!(
+            within_task(available_bytes_from(&read), Some(16 * GIB)),
+            Some(16 * GIB)
+        );
+        assert_eq!(within_task(Some(4 * GIB), Some(16 * GIB)), Some(4 * GIB));
+        assert_eq!(within_task(None, Some(16 * GIB)), Some(16 * GIB));
+        assert_eq!(within_task(Some(4 * GIB), None), Some(4 * GIB));
     }
 
     #[test]

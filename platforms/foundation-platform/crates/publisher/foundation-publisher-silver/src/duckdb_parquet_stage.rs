@@ -75,8 +75,9 @@ pub fn open_engine(database: Option<&Path>, spill: Option<&Path>) -> anyhow::Res
         Some(database) => Connection::open_with_flags(database, config)?,
         None => Connection::open_in_memory_with_flags(config)?,
     };
+    let memory_limit = line_parts::reported_memory_limit(&connection)?;
     let threads = held_threads(
-        line_parts::reported_memory_limit(&connection)?,
+        memory_limit,
         connection.query_row("SELECT current_setting('threads')::BIGINT", [], |row| {
             row.get(0)
         })?,
@@ -86,6 +87,15 @@ pub fn open_engine(database: Option<&Path>, spill: Option<&Path>) -> anyhow::Res
     if let Some(bytes) = ceiling {
         connection.execute("SET max_temp_directory_size = ?", [format!("{bytes}B")])?;
     }
+    // What the engine was given and from what, once per engine: the evidence of a run that is
+    // killed for memory (W129: no line said what `DuckDB` had planned for).
+    tracing::info!(
+        memory_limit_bytes = memory_limit,
+        threads,
+        spill_ceiling_bytes = ?ceiling,
+        task_memory_bytes = ?crate::process_memory::task_memory_bytes(),
+        "duckdb engine opened"
+    );
     if let (Some(spill), Some(ceiling)) = (spill, ceiling) {
         require_declared_room(spill, ceiling)?;
     }

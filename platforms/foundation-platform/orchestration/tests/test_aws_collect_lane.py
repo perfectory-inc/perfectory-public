@@ -622,6 +622,9 @@ class TheLaneAsDeclared(unittest.TestCase):
             tags = collect_lane.run_tags(CONTRACT, job_id, lane)
             size = CONTRACT["collect"]["size_classes"][lane["size"]]
             self.assertEqual((tags["ecs/cpu"], tags["ecs/memory"]), (str(size["cpu"]), str(size["memory"])))
+            # The command's DuckDB plans from the same memory the task is given (W129: Fargate shows it no limit).
+            self.assertEqual(collect_lane.memory_environment(CONTRACT, lane)[collect_lane.TASK_MEMORY_ENV],
+                             str(size["memory"] * 2**20), job_id)
             self.assertEqual(tags.get("ecs/ephemeral_storage"),
                              str(size["ephemeral_storage_gib"]) if "ephemeral_storage_gib" in size else None)
             role = json.loads(tags["ecs/task_overrides"])["taskRoleArn"]

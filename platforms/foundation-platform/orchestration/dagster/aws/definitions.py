@@ -370,10 +370,12 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         run_id = context.run.run_id
         launch = pipes_launcher(context, platform, key, done)
         try:
-            # An attended plan run's limit of the files its task takes (task_lane.MAX_TASK_FILES_TAG), and an attended
-            # bake's reason for a full generation (collect_lane.FULL_BAKE_REASON_TAG).
+            # An attended plan run's limit of the files its task takes (task_lane.MAX_TASK_FILES_TAG), an attended
+            # bake's reason for a full generation (collect_lane.FULL_BAKE_REASON_TAG), and the task's memory that the
+            # publisher's DuckDB plans from (collect_lane.memory_environment).
             extra = {**task_lane.plan_environment(lane, context.run.tags),
-                     **collect_lane.attended_environment(lane, context.run.tags)}
+                     **collect_lane.attended_environment(lane, context.run.tags),
+                     **collect_lane.memory_environment(platform, lane)}
             result = collect_lane.collect(job_id, run_id, secrets, parameters, vendor, context.log.info,
                                           lambda argv, env: launch(argv, {**env, **extra}))
         except collect_lane.NotReady as waiting:
