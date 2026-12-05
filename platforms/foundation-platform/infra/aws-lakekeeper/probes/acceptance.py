@@ -16,9 +16,11 @@ downloaded at run time (root ADR-0559 section 6). Its execution role is the reco
 the warehouse credential (coordinator 2026-11-28, option b); T17 reads Basin READ_ONLY with that credential's token.
 """
 
+import datetime
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import time
@@ -462,6 +464,149 @@ def scope_filter(columns, sido):
     return f"no 시도 column among {[column for column, _ in SCOPE_COLUMNS]}"
 
 
+# A versions build writes these, not its inputs: the row's version and state, the digest of the bytes it wrote (root
+# ADR-0099, which two engines need not write alike) and the commit's stamps. Every `*_snapshot_id` names a snapshot of
+# the catalog the build read, never the same id in two catalogs; the compare reports them as evidence of the inputs.
+BUILD_WRITTEN = ("version_seq", "row_state", "row_digest", "published_at_utc")
+RFC3339 = re.compile(r"(\d{4}-\d{2}-\d{2})[Tt ](\d{2}:\d{2}:\d{2})(?:\.(\d+))?([Zz]|[+-]\d{2}:\d{2})")
+EXACT_INTEGER = 2.0 ** 53
+
+
+def json_canonical(text):
+    """A `*_json` cell as the value it says (foundation_publisher_core::json_values, the takeover verdict's reading): a
+    null member absent, a whole number its integer, an instant its UTC time with as many fraction digits as it needs,
+    members sorted. Two engines' writings of one value are one text; a cell that is not JSON stays its text."""
+    if text is None:
+        return None
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return ("not json", text)
+
+    def canonical(item):
+        if isinstance(item, dict):
+            return {name: canonical(field) for name, field in item.items() if field is not None}
+        if isinstance(item, list):
+            return [canonical(field) for field in item]
+        if isinstance(item, float) and item.is_integer() and abs(item) <= EXACT_INTEGER:
+            return int(item)
+        if isinstance(item, str):
+            return instant(item)
+        return item
+
+    return json.dumps(canonical(value), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def instant(text):
+    """An RFC 3339 instant in UTC as chrono's AutoSi writes it; any other text as it is."""
+    match = RFC3339.fullmatch(text)
+    if match is None:
+        return text
+    day, clock, fraction, offset = match.groups()
+    try:
+        at = datetime.datetime.fromisoformat(f"{day}T{clock}{'+00:00' if offset in 'Zz' else offset}")
+    except ValueError:
+        return text
+    at = at.astimezone(datetime.timezone.utc)
+    nanos = int((fraction or "0")[:9].ljust(9, "0"))
+    digits = "" if nanos == 0 else f".{nanos // 1_000_000:03}" if nanos % 1_000_000 == 0 else \
+        f".{nanos // 1000:06}" if nanos % 1000 == 0 else f".{nanos:09}"
+    return at.strftime("%Y-%m-%dT%H:%M:%S") + digits + "Z"
+
+
+def current_rows(contract, table, columns, where):
+    """The table's current rows by its contract's one SQL rule (current_rows_sql, root ADR-0564 §4) when it holds
+    versions, else the table."""
+    if "version_seq" not in columns:
+        return f"(SELECT * FROM {table} {where or ''})"
+    condition = where[len("WHERE "):] if where else "TRUE"
+    return "(" + contract["current_rows_sql"].format(columns="*", source=table, filter=condition) + ")"
+
+
+def step_lake_takeover(old, new, contract, sido, run):
+    """T17 of a versions table moved by rebuilding it from its inputs (coordinator, W129): the old catalog's served
+    rows (Basin, frozen at the switch: the Spark Gold the versions table replaces, or the versions table that already
+    replaced it) against the rebuilt versions table's current rows, compared as values on the columns both hold but
+    the build's own (BUILD_WRITTEN and every `*_snapshot_id`), each `*_json` cell by json_canonical.
+
+    - result checks on the whole of both sides, by aggregates: current rows, unique keys and the key hash sum equal;
+    - the 시도's rows by key, a 시군구 (the scope column's first five characters) at a time: every key on both sides
+      and every compared value equal. The differing keys are counted per column, never printed (they are parcels)."""
+    key = contract["current_row_latest"]["key"]
+    status, described = run(f"DESCRIBE basin.{old}")
+    if not check(f"columns of basin.{old}", 200, status):
+        return
+    old_columns = [row[0] for row in described]
+    new_columns = [column["name"] for column in contract["columns"]]
+    compared = [column for column in new_columns if column in old_columns and column not in key
+                and column not in BUILD_WRITTEN and not column.endswith("snapshot_id")]
+    where = scope_filter(new_columns, sido)
+    if where is not None and not where.startswith("WHERE "):
+        check("T17 scope", "a 시도 column", where)
+        return
+    whole = {"old": current_rows(contract, f"basin.{old}", old_columns, None),
+             "new": current_rows(contract, f"lk.{new}", new_columns, None)}
+    totals = {}
+    for side, relation in whole.items():
+        inputs = "max(source_snapshot_id)" if "source_snapshot_id" in (old_columns if side == "old" else new_columns) else "NULL"
+        status, rows = run(f"SELECT count(*), count(DISTINCT ({', '.join(key)})), sum(hash({', '.join(key)}))::VARCHAR, "
+                           f"{inputs} FROM {relation} s")
+        if not check(f"aggregates of the {side} side", 200, status):
+            return
+        totals[side] = rows[0]
+    emit(note="T17 takeover sides", old=old, new=new, scope=where, key=key, compared=compared,
+         old_rows=totals["old"][0], new_rows=totals["new"][0], old_inputs=totals["old"][3], new_inputs=totals["new"][3])
+    check("T17 result: equal current rows, whole table", totals["old"][0], totals["new"][0])
+    check("T17 result: keys unique on the old side", totals["old"][0], totals["old"][1])
+    check("T17 result: keys unique on the new side", totals["new"][0], totals["new"][1])
+    check("T17 result: equal key hash sum, whole table", totals["old"][2], totals["new"][2])
+    part = next(column for column, _ in SCOPE_COLUMNS if column in new_columns) if where else key[0]
+
+    def scoped(code):
+        """Both sides' current rows of the 시도, of one part when `code` is given (the part's filter goes below the
+        current-row rule, so a part reads only its own rows)."""
+        condition = where or ""
+        if code is not None:
+            condition = f"{condition} AND " if condition else "WHERE "
+            condition += f"substr({part}, 1, 5) = '{code}'"
+        return {"old": current_rows(contract, f"basin.{old}", old_columns, condition or None),
+                "new": current_rows(contract, f"lk.{new}", new_columns, condition or None)}
+
+    status, parts = run(" UNION ".join(f"SELECT DISTINCT substr({part}, 1, 5) FROM {relation} s"
+                                       for relation in scoped(None).values()))
+    if not check("T17 parts of the 시도", 200, status):
+        return
+    selected = ", ".join([*key, *compared])
+    found = {"keys_old_only": 0, "keys_new_only": 0, "rows_equal": 0, "rows_differ": 0}
+    differ = {column: 0 for column in compared}
+    for (code,) in sorted(parts, key=lambda row: row[0] or ""):
+        sides = {}
+        if code is None:
+            check("T17 every row of the 시도 has its part", "a code", code)
+            return
+        for side, relation in scoped(code).items():
+            status, rows = run(f"SELECT {selected} FROM {relation} s")
+            if not check(f"rows of the {side} side in a part", 200, status, part=code):
+                return
+            sides[side] = {tuple(row[:len(key)]): tuple(json_canonical(value) if column.endswith("_json") else value
+                                                        for column, value in zip(compared, row[len(key):], strict=True))
+                           for row in rows}
+        old_rows, new_rows = sides["old"], sides["new"]
+        found["keys_old_only"] += len(old_rows.keys() - new_rows.keys())
+        found["keys_new_only"] += len(new_rows.keys() - old_rows.keys())
+        for item in old_rows.keys() & new_rows.keys():
+            if old_rows[item] == new_rows[item]:
+                found["rows_equal"] += 1
+                continue
+            found["rows_differ"] += 1
+            for column, before, after in zip(compared, old_rows[item], new_rows[item], strict=True):
+                differ[column] += before != after
+    emit(note="T17 takeover, the 시도 by key", parts=len(parts), **found,
+         differ={column: count for column, count in differ.items() if count})
+    check("T17 every key of the 시도 on both sides", 0, found["keys_old_only"] + found["keys_new_only"])
+    check("T17 every value of the 시도 equal", 0, found["rows_differ"], rows_equal=found["rows_equal"])
+
+
 def step_lake_compare(old, new, sido=None):
     """T17 for a component rebuilt from Bronze by its own load (coordinator 2026-11-28, W109e), not copied: the old
     catalog's table (Basin, frozen at the switch) against the rebuilt one, both at their heads, in one DuckDB; with
@@ -478,10 +623,20 @@ def step_lake_compare(old, new, sido=None):
       equal counts, equal hash of every row, equal count and hash per column;
     - keys: the contract's key and newest_first unique on each side, when the contract states one;
     - columns: count and hash of every column but the load's own, equal when the new side holds no newer object;
-    - ingested_at_utc by presence: every row of the new side has one, when the table has the column."""
+    - ingested_at_utc by presence: every row of the new side has one, when the table has the column.
+
+    A versions table that replaces a served Gold (its contract's row_versions names it) is compared as a takeover
+    instead (step_lake_takeover): it is rebuilt from its inputs, not loaded from Bronze objects."""
     with open(TABLE_CONTRACTS, encoding="utf-8") as file:
         contracts = json.load(file)["contracts"]
     contract = contracts[new]
+    if (contract.get("row_versions") or {}).get("replaces"):
+        con = duckdb_connect()
+        os.environ["SHOW_ERROR_MESSAGES"] = "true"
+        ok, run = attach_both(con)
+        if ok:
+            step_lake_takeover(old, new, contract, sido, run)
+        return
     latest = contract.get("current_row_latest") or {}
     key = [*latest.get("key", []), *latest.get("newest_first", [])]
     columns = [column["name"] for column in contract["columns"]]
