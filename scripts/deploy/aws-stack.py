@@ -71,6 +71,7 @@ import argparse
 import concurrent.futures
 import datetime
 import importlib.util
+import io
 import json
 import os
 import hashlib
@@ -79,6 +80,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import urllib.error
 import urllib.request
 from typing import Callable
