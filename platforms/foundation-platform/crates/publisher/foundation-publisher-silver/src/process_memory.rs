@@ -67,16 +67,18 @@ pub fn cgroup_peak_bytes_from(read: &dyn Fn(&Path) -> Option<String>) -> Option<
     read(&file)?.trim().parse::<u64>().ok()
 }
 
-/// The environment variable an AWS lane's task sets to its size class's memory, in bytes
-/// (`orchestration/dagster/aws/collect_lane.py` `memory_environment`). A container on ECS Fargate
+/// The environment variable an AWS lane's task sets to its size class's memory, in bytes.
+///
+/// Set by `orchestration/dagster/aws/collect_lane.py` `memory_environment`. A container on ECS Fargate
 /// sees neither its task's cgroup limit (the task's cgroup is above the container's, which sets
 /// none) nor its task's memory in `/proc/meminfo` (the microVM's), so without it a `DuckDB` would
 /// plan for memory the task does not have and be killed instead of spilling (W129, 2026-12-05).
 pub const TASK_MEMORY_ENV: &str = "FOUNDATION_PLATFORM_TASK_MEMORY_BYTES";
 
-/// The bytes this process may still allocate: the smallest headroom of its cgroup chain, the
-/// host's available memory and its task's declared memory ([`TASK_MEMORY_ENV`]). `None` when the
-/// platform publishes none of them (not Linux).
+/// The bytes this process may still allocate.
+///
+/// The smallest headroom of its cgroup chain, the host's available memory and its task's declared
+/// memory ([`TASK_MEMORY_ENV`]). `None` when the platform publishes none of them (not Linux).
 #[must_use]
 pub fn available_bytes() -> Option<u64> {
     within_task(
