@@ -166,7 +166,8 @@ git --git-dir="${mirror}" merge-base --is-ancestor "${sha}" refs/heads/main
 preflight="$(mktemp -d /var/lib/perfectory/preflight-XXXXXX)"
 git --git-dir="${mirror}" archive "${sha}" scripts/guard/migration-approval-gates.py \
   tools/ci/migration-approval-gates.contract.json platforms/foundation-platform/migrations \
-  platforms/foundation-platform/scripts/deploy/migration-approval-preflight.py | tar -x -C "${preflight}"
+  platforms/foundation-platform/scripts/deploy/migration-approval-preflight.py \
+  platforms/foundation-platform/orchestration/dags/redact.py | tar -x -C "${preflight}"
 preflight_status=0
 python3 -I -B "${preflight}/platforms/foundation-platform/scripts/deploy/migration-approval-preflight.py" "${preflight}" -- \
   "${release_root}/current/scripts/deploy/foundation-runtime.sh" exec -T postgres \
