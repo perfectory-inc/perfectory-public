@@ -205,7 +205,8 @@ def main(argv: list[str]) -> int:
                      json.loads(DECLARATION.read_text(encoding="utf-8")))
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     for table in tables:
-        output = run(["bash", str(HERE / "probe.sh"), "operator", "lake-rebuild-drop", table],
+        # The bash on PATH: on Windows a bare "bash" is System32's WSL launcher, not the shell the operator runs.
+        output = run([shutil.which("bash") or "bash", str(HERE / "probe.sh"), "operator", "lake-rebuild-drop", table],
                      env={**os.environ, "LAKEKEEPER_ENVIRONMENT": "prod"}, cwd=HERE)
         evidence = drop_evidence(output)
         print(json.dumps({"step": "drop", "table": table, "snapshot_id": evidence.get("snapshot_id")}), flush=True)
