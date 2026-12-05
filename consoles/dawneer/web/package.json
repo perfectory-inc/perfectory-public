@@ -22,11 +22,11 @@
     "@xyflow/react": "^12.12.0",
     "elkjs": "0.12.2",
     "es-toolkit": "^1.52.0",
-    "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.12",
+    "@biomejs/biome": "2.6.10",
     "@tailwindcss/vite": "4.3.5",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
@@ -34,7 +34,7 @@
     "openapi-typescript": "^7.13.0",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
-    "vite": "8.3.4",
-    "vitest": "5.0.5"
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
   }
 }
