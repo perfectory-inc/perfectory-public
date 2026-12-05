@@ -48,7 +48,7 @@ python3 -I -B "$(dirname "${BASH_SOURCE[0]}")/serving_freshness_metrics.py" "${r
 # next run copies what this one could not.
 GATE_SAMPLE_PREFIX="control/by-pnu-gate-sample/${LANE}/"
 # The pinned reference tools/technology-versions.contract.json lists.
-GATE_SAMPLE_AWS_IMAGE="amazon/aws-cli:2.17.0@sha256:643507c10ada7964ca6157b3d799f030b90577643da9955d319a77399ed80d73"
+GATE_SAMPLE_AWS_IMAGE="amazon/aws-cli:2.43.3@sha256:60216609894490414bd7b7e59738bd5fccbc885d131dd2d862c704766307c25d"
 gate_sample_s3() {
   # --memory 512m: amazon/aws-cli 2.17.0 measured on ai-server 2026-10-18 (cgroup v2): anonymous memory peaked at 133 MiB over `s3 cp` of 1 GiB up and down (file and stdin/stdout).
   # No bind mount: the unit's /tmp is private (PrivateTmp=), so the body goes through stdin, and the

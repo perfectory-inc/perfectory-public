@@ -3,7 +3,7 @@
 # (warehouse.tf); its task role may read this log group and nothing else. It runs as probe.sh logscan <minutes>.
 
 locals {
-  logscan_image = replace("public.ecr.aws/aws-cli/aws-cli:2.34.39@sha256:9718d8901c16f636fe9d135c52fd5e88d7788f25afee1f95049b15a8e458b474", "/:[^:/@]+@/", "@")
+  logscan_image = replace("public.ecr.aws/aws-cli/aws-cli:2.43.3@sha256:60216609894490414bd7b7e59738bd5fccbc885d131dd2d862c704766307c25d", "/:[^:/@]+@/", "@")
   logscan_secrets = merge(
     {
       SECRET_CATALOG_DATABASE = "${aws_secretsmanager_secret.database["catalog"].arn}:password::"
