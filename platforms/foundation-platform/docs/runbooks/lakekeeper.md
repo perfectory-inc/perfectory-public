@@ -198,6 +198,12 @@ Cognito 클라이언트와 SSM 매개변수(`/perfectory-lakekeeper-prod/princip
    않는다), 다시 지은 쪽에만 있는 객체는 Basin 의 마지막 적재보다 새것이어야 한다. 키 유일, `ingested_at_utc` 는 있음만 본다.
 6. 조정기를 다시 돌려(위의 `-replace='terraform_data.reconcile[0]'`) 드리프트 0 을 본다. 그다음 수집 레인이 매일 박자에 돈다.
 
+판 표(Gold 의 `row_versions` 가 갈음하는 Gold 를 이름하는 표)를 입력에서 다시 지어 옮긴 때(W129, Basin 이사 B5)는 같은 `lake-compare <Basin 의 옛 표> <새 표> 41`
+이 넘겨받기 비교를 한다: Basin 쪽(Spark 가 쓴 옛 Gold, 또는 이미 그것을 갈음한 `_versions` 판 표)의 현재 행과 다시 지은 판 표의 현재 행을, 계약의
+`current_rows_sql` 하나로 고른다. 결과 검사는 표 전체의 집계(현재 행 수·키 유일·키 해시 합)이고, 비교는 그 시도를 시군구씩 키로 짝지어 두 쪽이 함께 가진
+열(빌드가 쓰는 `version_seq`·`row_state`·`row_digest`·`published_at_utc` 와 모든 `*_snapshot_id` 빼고)의 값을 맞춘다. `*_json` 칸은 값으로 읽는다
+(`json_values` 의 읽기: null 멤버 없음, 정수인 수는 정수, 시각은 UTC). 다른 키는 세기만 하고 찍지 않는다(필지다).
+
 **한 번 띄우기(사람의 시작, 한 요청; 다시 돌려야 할 때만, 첫 시작은 스스로 선다).** 노트북에 Session Manager 플러그인이 없으면 aws-cli 컨테이너 안에서 플러그인을 깔고 SSM 포트
 포워딩으로 웹서버의 GraphQL 에 `launchRun` 을 한 번 보낸다. 자산은 그 레인의 것(`collect/<레인>` 또는 적재의 `iceberg/<ns>/<표>`),
 검사 둘(`ready` 와 `collected`·`loaded`)을 함께 고르고, 태그는 레인 센서가 붙이는 것(`collect_lane.run_tags`: 레인 역할의
