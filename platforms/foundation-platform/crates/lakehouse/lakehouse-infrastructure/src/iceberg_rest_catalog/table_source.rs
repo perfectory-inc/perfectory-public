@@ -60,6 +60,14 @@ impl IcebergRestCatalog {
         Ok(catalog)
     }
 
+    /// Whether table loads come from a table source (the Lakekeeper catalog). There a run holds only
+    /// its lane's grants: it may read its inputs, not move their references, so the maintenance job
+    /// keeps the input snapshots a build records (root ADR-0624 P4, revision 2026-12-05).
+    #[must_use]
+    pub const fn has_table_source(&self) -> bool {
+        self.source.is_some()
+    }
+
     /// `request` with the catalog's headers. Every call this client makes itself goes through here:
     /// its authorization is the table source's session (the Lakekeeper catalog's own) or else the
     /// configured token.

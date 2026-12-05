@@ -369,3 +369,20 @@ CI 역할은 수가 정해져 있어 그대로 키 정책이 이름한다(CI 역
 지운 비밀은 회복 창(`secret_recovery_days`, 7일) 동안 남고 요금은 없다("There is no charge for secrets that you have marked for deletion.",
 https://docs.aws.amazon.com/secretsmanager/latest/userguide/manage_delete-secret.html). 시험 `NoSecretHoldsAPrincipal` 이 principal 의 클라이언트가
 비밀로 다시 생기지 않게 한다.
+
+## 덧붙임 (2026-12-05, W129: 고정은 정비 작업이 쥔 쪽을 위해 지키는 태그다)
+
+P4 "모든 고정을 그 쥔 쪽이 만드는 태그로" 를 고친다: **고정은 정비 작업이 그 쥔 쪽을 위해 지키는 태그다**(코디네이터 2026-12-05 (c)).
+
+- 왜: Lakekeeper 의 OpenFGA 에는 태그만 옮기는 관계가 없다(§1: `write` 가 태그까지 다 바꾼다). 판 빌드가 입력에 태그를 달려면 그 입력에
+  `write` 가 있어야 하는데, 레인의 권한은 입력에 `select` 뿐이다(최소 권한). AWS 의 첫 판 빌드(`gold.parcel_ownership`, 2026-12-05 00:28Z)가
+  `silver.land_ownership` 에 태그를 달다 403 으로 거절되었다.
+- 무엇: 판 빌드는 자기 커밋에 입력 스냅숏을 적고(`foundation.source-iceberg-snapshots`, ADR-0564 §3-8, 지금처럼) Lakekeeper 에서는 입력에
+  태그를 달지 않는다(자기 표의 `foundation-gold-build` 태그는 그대로). 이미 스냅숏을 다시 쓰고 만료하는 단 하나의 특권 자리, 정비 작업
+  (ADR-0632)이 만료 앞의 걸음 `input_pins` 에서 표마다 소비자(선언에서 그 표를 `select` 하는 레인의 `write` 표)의 기록을 읽는다: 소비자의
+  다음 빌드가 계획하는 커밋(`main` 계보에서 `foundation.version-seq` 를 적은 가장 새 것)이 적은 스냅숏에 `foundation-gold-input-<소비자>`
+  태그를 만들거나 옮기고, 어느 소비자의 커밋도 적지 않은 입력 태그는 지운다. 태그에 RETAIN 은 없다: 소비자가 적는 동안 남는다.
+- 시험: `infra/lakehouse/spark/tests/test_maintenance_input_pins_iceberg.py`(고정 Iceberg 에서 기록된 고정은 만료를 견디고, 적히지 않은
+  스냅숏은 지워진다), `orchestration/tests/test_aws_maintenance.py`(걸음의 순서·소비자 계획).
+- 호스트(Basin)의 판 빌드는 이 덧붙임 전처럼 스스로 태그를 단다(쓰기 키). 공간 고정(`PlacePins`)처럼 다른 이름의 고정은 그 레인이
+  AWS 로 옮길 때 같은 길을 따른다.
