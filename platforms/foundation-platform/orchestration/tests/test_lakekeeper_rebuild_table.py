@@ -30,6 +30,15 @@ class RebuildTable(unittest.TestCase):
         self.assertEqual(rebuild_table.writer_lane("silver.legal_dong_code", declaration),
                          "legal_dong_code_snapshot_silver")
 
+    def test_several_tables_name_each_writing_lane_once(self) -> None:
+        # The HUB family lane writes twenty-two tables: one re-execution for all of them (W121g, 2026-12-05).
+        declaration = {"lanes": {"family": {"write": ["silver.a", "silver.b"]}, "single": {"write": ["silver.c"]}}}
+        contract = {"migrated_state": {"tables": {"silver.kept": {}}}}
+        self.assertEqual(rebuild_table.lanes_of(["silver.a", "silver.c", "silver.b"], contract, declaration),
+                         ["family", "single"])
+        with self.assertRaises(SystemExit):
+            rebuild_table.lanes_of(["silver.a", "silver.kept"], contract, declaration)
+
     def test_a_migrated_state_table_is_refused(self) -> None:
         # Coordinator 2026-12-04: the parcel registry and the administrative boundaries carry the served ids.
         contract = json.loads(rebuild_table.PROD_CONTRACT.read_text(encoding="utf-8"))
