@@ -204,12 +204,13 @@ Cognito 클라이언트와 SSM 매개변수(`/perfectory-lakekeeper-prod/princip
 열(빌드가 쓰는 `version_seq`·`row_state`·`row_digest`·`published_at_utc` 와 모든 `*_snapshot_id` 빼고)의 값을 맞춘다. `*_json` 칸은 값으로 읽는다
 (`json_values` 의 읽기: null 멤버 없음, 정수인 수는 정수, 시각은 UTC). 다른 키는 세기만 하고 찍지 않는다(필지다).
 
-**한 번 띄우기(사람의 시작, 한 요청; 다시 돌려야 할 때만, 첫 시작은 스스로 선다).** 노트북에 Session Manager 플러그인이 없으면 aws-cli 컨테이너 안에서 플러그인을 깔고 SSM 포트
+**한 번 띄우기(사람의 시작, 한 요청; 다시 돌려야 할 때만, 첫 시작은 스스로 선다).** `aws-platform.md` 의 "Dagster 의 UI 열기" 대로 노트북의 Session Manager 플러그인으로 SSM 포트
 포워딩으로 웹서버의 GraphQL 에 `launchRun` 을 한 번 보낸다. 자산은 그 레인의 것(`collect/<레인>` 또는 적재의 `iceberg/<ns>/<표>`),
 검사 둘(`ready` 와 `collected`·`loaded`)을 함께 고르고, 태그는 레인 센서가 붙이는 것(`collect_lane.run_tags`: 레인 역할의
 `ecs/task_overrides`, 크기, 종류·레인 태그)을 그대로 준다 — 빠지면 run 이 정책 없는 기본 역할로 돌아 창구가 거절한다. 웹서버가 새 코드 위치를
-아직 모르면 먼저 `reloadRepositoryLocation(repositoryLocationName: "foundation-aws")`. 자격은 `aws configure export-credentials` 를 0600
-임시 파일로 컨테이너에 넘기고 곧 지운다(값을 찍지 않는다).
+아직 모르면 먼저 `reloadRepositoryLocation(repositoryLocationName: "foundation-aws")`. 자격은 운영자의 SSO 프로필 그대로 AWS CLI 가 쥔다: 자격을 파일·환경 파일·컨테이너로 넘기지 않는다
+(2026-12-05 W129: 컨테이너에 넘긴 임시 자격의 줄 끝 CR 을 컨테이너의 AWS CLI 가 거절하며 그 값을 오류에 되풀이했다;
+`tools/semgrep/rules/aws-credentials-stay-in-the-cli.yml` 이 그 길을 막는다).
 
 호스트의 미디어 대조기는 이 카탈로그에 닿지 않는다: 전환한 색인 표의 적재가 커밋 전에 그 행의 키를 `control/media_index/<ns>/<표>/` 에 쓰고, 대조기의
 `media-index-delta` 가 그것을 Basin 의 나머지 색인과 합친다(코디네이터 2026-11-28). 마지막 색인이 옮기면 대조기가 통째로 AWS 로 간다.
