@@ -495,7 +495,7 @@ class AdministrativeBoundariesFirstLoadTest(unittest.TestCase):
             self.assertEqual(job.main(["--input", str(source), "--source-snapshot-id", "vworldkr__boundary_emd-99999",
                                        "--source-record-id", "bronze/first.zip", "--iceberg-catalog-name", "proof",
                                        "--allow-non-smoke-write"]), 0)
-        table = "`proof`.`silver`.`administrative_boundaries`"
+        table = "`proof`.`silver`.`administrative_boundary`"
         self.assertEqual(self.spark.table(table).count(), 1)
         self.assertEqual(len(main_snapshots(self.spark, table)), 1, "the first snapshot is one commit")
 

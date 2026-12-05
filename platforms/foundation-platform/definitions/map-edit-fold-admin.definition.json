@@ -11,7 +11,7 @@
       "commits": "as_it_goes",
       "description": "Fold staff polygon edits into the administrative boundary tiles (root ADR-0112).",
       "systemd_service": "foundation-map-edit-fold@admin.service",
-      "systemd_timer": "foundation-map-edit-fold-admin.timer",
+      "systemd_timer": null,
       "state_paths": [
         "/var/lib/foundation-platform/map-edit-fold"
       ],
@@ -51,7 +51,6 @@
       "enabled": false,
       "enabled_since": null,
       "dagster_stage": "airflow",
-      "started_once_after_deploy": true,
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when an operator edits the map (root ADR-0112): `unchanged` is its normal outcome. That it keeps finishing is the done bound."
