@@ -41,3 +41,30 @@ locals {
 data "aws_kms_alias" "edge_state" {
   name = local.ci.cloudflare.state_key_alias
 }
+
+terraform {
+  required_version = "1.13.10"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "6.72.0"
+    }
+  }
+  # The platform's state bucket, under a key of its own that the apply role may read but never write.
+  backend "s3" {
+    bucket              = local.contract.state.bucket
+    key                 = local.contract.ci.state_key
+    region              = local.contract.region
+    allowed_account_ids = [local.contract.account.id]
+    use_lockfile        = true
+    encrypt             = true
+  }
+}
+
+provider "aws" {
+  region              = local.region
+  allowed_account_ids = [local.account]
+  default_tags {
+    tags = local.contract.tags
+  }
+}

@@ -823,6 +823,31 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
             self.assertEqual({t for t in types if t.startswith(("aws_iam_user", "aws_iam_access_key", "aws_iam_group"))}, set(), name)
 
 
+class EveryAwsStackKeepsItsStateAndItsAccount(unittest.TestCase):
+    """2026-12-05 (W132, before the second pull request was pushed): a cleanup cut infra/aws-ci's terraform and provider
+    blocks with the one-off blocks around them; tofu validate and every test passed (the parser did not read those
+    blocks), and only a plan failed ("Unsetting the previously set backend"). An apply would have written a new, empty
+    state on the runner and made every CI role again."""
+
+    def test_every_aws_stack_keeps_its_state_in_the_contract_s_bucket_under_its_key_and_pins_the_account(self) -> None:
+        expected = {name: (stack, ci()["state_key"] if stack["dir"] == "infra/aws-ci" else
+                           lakekeeper(stack["environment"])["state_key"] if "environment" in stack else contract()["state"]["key"])
+                    for name, stack in ci()["stacks"].items()}
+        expected["ci-root"] = ({"dir": ci()["root"]["dir"]}, ci()["root"]["state_key"])
+        for name, (stack, key) in expected.items():
+            stack_dir, environment = directory(stack), stack.get("environment")
+            parsed = aws_stack.stack(stack_dir)
+            [backend] = [block["backend"]["s3"] for block in parsed["terraform"] if "backend" in block]
+            [s3] = backend
+            self.assertEqual(resolve(s3["bucket"], stack_dir, environment), contract()["state"]["bucket"], name)
+            self.assertEqual(resolve(s3["key"], stack_dir, environment), key, name)
+            self.assertEqual([resolve(value, stack_dir, environment) for value in s3["allowed_account_ids"]], [contract()["account"]["id"]], name)
+            self.assertEqual((s3["use_lockfile"], s3["encrypt"]), (True, True), name)
+            [aws] = parsed["provider"]["aws"]
+            self.assertEqual([resolve(value, stack_dir, environment) for value in aws["allowed_account_ids"]], [contract()["account"]["id"]], name)
+        self.assertEqual(len({key for _, key in expected.values()}), len(expected), "two stacks share a state key")
+
+
 class TheApplyGivesEveryVariable(unittest.TestCase):
     def test_the_contract_lists_every_variable_without_a_default_and_only_declared_ones(self) -> None:
         for name, stack in ci()["stacks"].items():
