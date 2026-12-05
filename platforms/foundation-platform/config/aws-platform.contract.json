@@ -592,7 +592,9 @@
         ],
         "write_prefixes": [],
         "read_prefixes": [
-          "bronze/source=hubgokr__building_register_exclusive_unit/"
+          "bronze/source=hubgokr__building_register_basis_outline/",
+          "bronze/source=hubgokr__building_register_exclusive_unit/",
+          "bronze/source=hubgokr__building_register_main/"
         ]
       },
       "silver_refresh_building_register_unit_areas": {
