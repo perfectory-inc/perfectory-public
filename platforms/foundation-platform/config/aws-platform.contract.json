@@ -30,7 +30,7 @@
     "reason": "The state of an AWS stack lives in its own account: the SSO role that applies it reads and writes it, so no second credential (the R2 keys the host's stacks use) reaches the laptop. Versioned so an apply that went wrong can be rolled back to the earlier state; old versions leave after 90 days. Locked by the S3 backend's own lock file (use_lockfile). The state holds no secret: the master password is RDS's own (manage_master_user_password) and the Dagster role's is written write-only (secret_string_wo); the state holds only the secrets' ARNs."
   },
   "ci": {
-    "$comment": "Root ADR-0627. Who applies the stacks of this account: GitHub Actions, through GitHub's OIDC provider, with no stored key. A pull request's workflow assumes the plan role (read-only; it reads the state without taking its lock). Main's environment assumes the apply role once the release build of a commit has finished, and applies every stack applied_by ci whose plan is not empty, with that commit's verified images, each stack after the one it names (the catalog stacks first, then platform: its after_reason). infra/aws-ci makes the provider, the two roles and the permissions boundary every role of the ci stacks carries; it is applied only with the SSO profile and CI only plans it, so no workflow can widen its own role. A token's subject is GitHub's immutable form, built from tools/github/repository-identity.json (the repository's OIDC subject setting use_immutable_subject, read 2026-11-29).",
+    "$comment": "Root ADR-0627. Who applies the stacks of this account: GitHub Actions, through GitHub's OIDC provider, with no stored key. A pull request's workflow assumes the plan role (read-only; it reads the state without taking its lock). Main's environment assumes the apply role once the release build of a commit has finished, and applies every stack applied_by ci whose plan is not empty, with that commit's verified images, each stack after the one it names (the catalog stacks first, then platform: its after_reason). infra/aws-ci makes the CI's roles and their policies; infra/aws-ci-root (ci.root, root ADR-0640) makes the provider, the ceiling those roles carry, the permissions boundary every role of the ci stacks carries and the IAM pipeline role (ci.iam), and only the SSO profile applies it, so no workflow can widen what CI may grant itself past the ceiling. A token's subject is GitHub's immutable form, built from tools/github/repository-identity.json (the repository's OIDC subject setting use_immutable_subject, read 2026-11-29).",
     "state_key": "aws-ci/terraform.tfstate",
     "oidc": {
       "issuer": "token.actions.githubusercontent.com",
@@ -51,6 +51,34 @@
     },
     "managed_names": ["perfectory-platform", "perfectory-lakekeeper"],
     "managed_names_reason": "Every IAM role and managed policy a ci stack makes is named <name>-... or sits under the path /<name>/ (the platform's run path). The apply role may create and change only those, and only with the boundary on them; a test holds every role of the ci stacks to the names. The CI identity sits under its own path, which no managed name covers.",
+    "root": {
+      "dir": "infra/aws-ci-root",
+      "state_key": "aws-ci-root/terraform.tfstate",
+      "path": "/perfectory-ci-root/",
+      "reason": "Root ADR-0640. The CI identity's fixed layer, the one stack only the SSO profile applies: GitHub's OIDC provider, the IAM pipeline role (ci.iam), the ceiling (ci.ceiling) every role under ci.path carries, the workload boundary (ci.boundary) every role of the ci stacks carries, and the two things that hold data, the edge states' key and the canary's slot. No role under ci.path may change any of it (the ceiling refuses it, and the IAM pipeline role's own policy refuses it again), so what CI can grant itself is fixed here. Its path is not under ci.path: a grant on role/perfectory-ci/* never matches role/perfectory-ci-root/..."
+    },
+    "ceiling": "perfectory-ci-ceiling",
+    "sharing": [
+      "backup:CreateRestoreAccessBackupVault",
+      "backup:PutBackupVaultAccessPolicy",
+      "backup:PutBackupVaultSharingPolicy",
+      "ecr:SetRepositoryPolicy",
+      "events:PutPermission",
+      "lambda:AddLayerVersionPermission",
+      "lambda:AddPermission",
+      "lambda:CreateFunctionUrlConfig",
+      "lambda:UpdateFunctionUrlConfig",
+      "rds:ModifyDBClusterSnapshotAttribute",
+      "rds:ModifyDBSnapshotAttribute",
+      "sns:AddPermission"
+    ],
+    "sharing_reason": "The calls that open a resource to another principal by a policy on it (root ADR-0627 §4). The apply role is refused them (infra/aws-ci apply.tf NoSharingWithAnotherAccount) and so is every role under the workload boundary (infra/aws-ci-root boundaries.tf NoSharing): one list for both stacks.",
+    "iam": {
+      "role": "perfectory-ci-iam",
+      "environment": "aws-ci-iam",
+      "session_minutes": 60,
+      "reason": "Root ADR-0640. The role that applies infra/aws-ci, assumed only by GitHub environment aws-ci-iam (main only, no reviewer): it writes IAM roles and policies under ci.path, each role only with the ceiling on it, and that stack's state, and nothing else. It is a layer-0 role, so no change the pipeline applies reaches it, and a separate environment, so no other job's token (the apply jobs run third-party providers and modules) is one it trusts."
+    },
     "canary": {
       "role": "perfectory-ci-lakekeeper-canary",
       "session_minutes": 60,

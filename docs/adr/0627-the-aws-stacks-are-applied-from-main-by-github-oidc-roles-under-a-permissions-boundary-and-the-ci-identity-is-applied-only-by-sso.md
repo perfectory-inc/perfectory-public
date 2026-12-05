@@ -1,6 +1,6 @@
 # ADR 0627: AWS 계정의 스택은 main 의 CI 가 GitHub OIDC 역할로 적용한다 — PR 은 읽기 역할로 계획하고, 적용 역할이 만드는 모든 역할에는 권한 경계가 달리며, CI 의 신원은 SSO 로만 적용한다
 
-- Status: Accepted (코디네이터 결정 2026-11-29, W116 의 물음 Q1~Q6 에 모두 "예")
+- Status: Accepted (코디네이터 결정 2026-11-29, W116 의 물음 Q1~Q6 에 모두 "예") — §1 과 기각한 대안 "CI 가 제 신원 스택도 적용" 은 [ADR-0640](./0640-the-ci-applies-its-own-roles-under-a-fixed-ceiling-and-only-the-ceiling-layer-is-applied-by-sso.md) 이 대체
 - Date: 2026-11-29
 - 고치는 곳: [ADR-0619](./0619-the-aws-platform-account-is-one-opentofu-stack-pinned-to-its-account-with-its-budget-first-and-images-from-ghcr.md) §3
   (적용은 노트북의 SSO 역할로). 그 ADR 의 기각한 대안 "CI(GitHub OIDC)가 main 에서 적용" 이 남긴 범위(역할의 권한, 환경 보호, 누가 승인하나)를
@@ -276,3 +276,10 @@ ready 검사를 실패로 남긴 채 기다리며, 그 검사가 실패해 있�
 - **KMS 키 정책 크기**: 손으로 렌더하던 시험을 지운다. 레인 수만큼 자라지 않게 하는 구조 시험이 남고, 문서를 아는 계획은 모두 크기를 잰다.
 - 남는 것: CI 신원의 거부가 새로고침 읽기를 남기는지(#2012 시험, ValidatePolicy 로는 역할 사이의 포함을 볼 수 없다), 카나리아(실제 R2 비밀이
   있어야 돌아 공개 PR CI 에 넣을 수 없다).
+
+## 덧붙임 (2026-12-05, W132): §1 은 ADR-0640 이 대체한다
+
+`infra/aws-ci` 를 바꾸는 병합마다 SSO 적용을 기다리느라 12-04·05 에 배포가 여섯 번 넘게 멈췄다. ADR-0640 이 CI 의 신원을 두 층으로 나눈다.
+0층 `infra/aws-ci-root` 에는 OIDC 공급자, CI 역할과 그 신뢰, 천장, 일 경계, IAM 파이프라인 역할, edge 키, 카나리아 칸이 들고, SSO 만 적용한다.
+1층 `infra/aws-ci` 에는 CI 역할의 정책만 들고, CI 가 천장 아래에서 적용한다. 그래서 §1 의 "적용 역할은 이 스택이 만든 것에 읽기 말고는 아무것도 못 한다" 는
+0층에 대해서만 참이다. 1층은 IAM 파이프라인 역할만 쓰고, 그 끝은 천장이다. 나머지 결정(§2~§9)은 그대로다.

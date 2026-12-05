@@ -1,0 +1,290 @@
+# The two permissions boundaries (AWS's pattern for delegating role creation: the creator may make a role only with
+# a boundary on it, and may never edit or lift the boundary; IAM user guide, "Permissions boundaries for IAM
+# entities", DelegatedUserBoundary's CreateOrChangeOnlyWithBoundary, NoBoundaryPolicyEdit and NoBoundaryUserDelete).
+#
+# - The ceiling (root ADR-0640): every role under ci.path carries it, and so does the IAM pipeline role. It is what CI
+#   can ever grant itself: a merged change of infra/aws-ci may rewrite the CI roles' own policies, never past it. Every
+#   deny a CI role must keep whatever its policies say is here (the fixed layer, the CI's roles themselves, the
+#   boundaries, users and keys, trusts, the organization, the state bucket's settings, sharing, public secret policies,
+#   a key's lockout check, workload data), not in infra/aws-ci, which the pipeline changes.
+# - The workload boundary (root ADR-0627 §4): every role of the stacks CI applies carries it. Nothing in IAM but
+#   reading and handing a role to a service, nothing of the organization or the account, nothing of the states, never
+#   a CI role, and no resource policy that opens a resource to another principal. No workload of the stacks needs
+#   more: none writes IAM (the Dagster role passes run roles, which iam:PassRole does), none reads a state, none
+#   writes a resource policy.
+#
+# Both are this layer's, so no role under either may change either (the ceiling's NeverTheRootsIdentity).
+
+locals {
+  # Every IAM action that changes something. Reading IAM, iam:PassRole and simulating stay with the roles' own policies.
+  identity_writes = [
+    "iam:Add*",
+    "iam:Attach*",
+    "iam:Change*",
+    "iam:Create*",
+    "iam:Deactivate*",
+    "iam:Delete*",
+    "iam:Detach*",
+    "iam:Enable*",
+    "iam:Put*",
+    "iam:Remove*",
+    "iam:Reset*",
+    "iam:Resync*",
+    "iam:Set*",
+    "iam:Tag*",
+    "iam:Untag*",
+    "iam:Update*",
+    "iam:Upload*",
+  ]
+}
+
+data "aws_iam_policy_document" "ceiling" {
+  statement {
+    sid       = "TheRolesOwnPoliciesDecide"
+    actions   = ["*"]
+    resources = ["*"]
+  }
+  # This layer: its roles, its policies, the workload boundary, GitHub's provider, the edge states' key, the canary's
+  # slot and its state. Read, and used as they are for (the Cloudflare role encrypts the edge states with the key, the
+  # canary role reads the slot, whose own policy lets no one else; a plan reads the state), never changed, handed on
+  # or assumed (AWS's NoBoundaryPolicyEdit, widened to the whole layer).
+  statement {
+    sid    = "NeverTheRoot"
+    effect = "Deny"
+    not_actions = [
+      "iam:Get*",
+      "iam:List*",
+      "kms:Decrypt",
+      "kms:Describe*",
+      "kms:Encrypt",
+      "kms:GenerateDataKey*",
+      "kms:Get*",
+      "kms:List*",
+      "s3:GetObject",
+      "secretsmanager:DescribeSecret",
+      "secretsmanager:GetResourcePolicy",
+      "secretsmanager:GetSecretValue",
+      "secretsmanager:ListSecretVersionIds",
+    ]
+    resources = [
+      local.root_roles,
+      local.root_policies,
+      local.workload_boundary,
+      local.oidc_provider,
+      aws_kms_key.edge_state.arn,
+      aws_kms_alias.edge_state.arn,
+      aws_secretsmanager_secret.canary_r2.arn,
+      "${local.state_bucket}/${dirname(local.ci.root.state_key)}/*",
+    ]
+  }
+  # The CI's roles are this layer's too (roles.tf): who may assume one, its session and its boundary are never a CI
+  # role's to change, only its policies (2026-12-05 review: a role the pipeline could make would trust anything).
+  statement {
+    sid       = "NeverTheCiRolesThemselves"
+    effect    = "Deny"
+    actions   = ["iam:CreateRole", "iam:DeleteRole", "iam:PassRole", "iam:PutRolePermissionsBoundary", "iam:TagRole", "iam:UntagRole", "iam:UpdateRole", "iam:UpdateRoleDescription"]
+    resources = [local.ci_roles]
+  }
+  # The CI's policies and infra/aws-ci's state: only the IAM pipeline role writes them.
+  statement {
+    sid       = "OnlyTheIamPipelineChangesTheCi"
+    effect    = "Deny"
+    actions   = ["iam:Attach*", "iam:Create*", "iam:Delete*", "iam:Detach*", "iam:Put*", "iam:Set*", "iam:Tag*", "iam:Untag*", "iam:Update*", "s3:DeleteObject", "s3:PutObject"]
+    resources = [local.ci_roles, local.ci_policies, "${local.state_bucket}/${dirname(local.ci.state_key)}/*"]
+    condition {
+      test     = "ArnNotEquals"
+      variable = "aws:PrincipalArn"
+      values   = [local.iam_role]
+    }
+  }
+  # A role's policies change only with its boundary on it: a CI role's the ceiling, any other role's the workload
+  # boundary, and only another role is made (with the workload boundary). Fails closed: a request without a boundary
+  # has no iam:PermissionsBoundary, and StringNotEquals is true on a missing key.
+  statement {
+    sid       = "CiRolesOnlyUnderTheCeiling"
+    effect    = "Deny"
+    actions   = ["iam:AttachRolePolicy", "iam:DeleteRolePolicy", "iam:DetachRolePolicy", "iam:PutRolePolicy"]
+    resources = [local.ci_roles]
+    condition {
+      test     = "StringNotEquals"
+      variable = "iam:PermissionsBoundary"
+      values   = [local.ceiling]
+    }
+  }
+  statement {
+    sid           = "OtherRolesOnlyUnderTheWorkloadBoundary"
+    effect        = "Deny"
+    actions       = ["iam:AttachRolePolicy", "iam:CreateRole", "iam:DeleteRolePolicy", "iam:DetachRolePolicy", "iam:PutRolePermissionsBoundary", "iam:PutRolePolicy"]
+    not_resources = [local.ci_roles]
+    condition {
+      test     = "StringNotEquals"
+      variable = "iam:PermissionsBoundary"
+      values   = [local.workload_boundary]
+    }
+  }
+  # IAM changes only the CI's own roles and policies, the stacks' managed names and the services' own roles.
+  statement {
+    sid           = "IamWritesOnlyOnTheManagedNames"
+    effect        = "Deny"
+    actions       = local.identity_writes
+    not_resources = concat([local.ci_roles, local.ci_policies, local.service_linked_roles], local.managed_iam)
+  }
+  statement {
+    sid       = "NeverLiftABoundaryOrMakeAUserOrAKey"
+    effect    = "Deny"
+    actions   = ["iam:CreateAccessKey", "iam:CreateLoginProfile", "iam:CreateServiceSpecificCredential", "iam:CreateUser", "iam:DeleteRolePermissionsBoundary", "iam:DeleteUserPermissionsBoundary"]
+    resources = ["*"]
+  }
+  # A role's trust is set when it is made (root ADR-0627 §4, root ADR-0640 D5): orchestration/tests/test_aws_ci_identity.py
+  # holds every trust in the pull request, and a change of one is the SSO profile's.
+  statement {
+    sid       = "NeverATrustChangeOrTheOrganization"
+    effect    = "Deny"
+    actions   = ["account:*", "iam:UpdateAssumeRolePolicy", "organizations:*"]
+    resources = ["*"]
+  }
+  # The state bucket's settings are the SSO profile's (infra/aws main.tf makes them; a change to them is an SSO apply),
+  # so no apply can open the states or shorten their history.
+  statement {
+    sid    = "NeverTheStateBucketSettings"
+    effect = "Deny"
+    actions = [
+      "s3:DeleteBucket",
+      "s3:DeleteBucketPolicy",
+      "s3:PutBucketAcl",
+      "s3:PutBucketOwnershipControls",
+      "s3:PutBucketPolicy",
+      "s3:PutBucketPublicAccessBlock",
+      "s3:PutBucketVersioning",
+      "s3:PutEncryptionConfiguration",
+      "s3:PutLifecycleConfiguration",
+    ]
+    resources = [local.state_bucket]
+  }
+  # A resource policy that lets another principal in (root ADR-0627 §4): none of the stacks makes one but the secrets'
+  # own deny policies, which must block public access (BoolIfExists is true on a missing key: a policy that does not
+  # say it blocks public access is refused too).
+  statement {
+    sid       = "NoSharing"
+    effect    = "Deny"
+    actions   = local.ci.sharing
+    resources = ["*"]
+  }
+  statement {
+    sid       = "SecretPoliciesBlockPublicAccess"
+    effect    = "Deny"
+    actions   = ["secretsmanager:PutResourcePolicy"]
+    resources = ["*"]
+    condition {
+      test     = "BoolIfExists"
+      variable = "secretsmanager:BlockPublicPolicy"
+      values   = ["false"]
+    }
+  }
+  # A key's policy is written by the stack that makes it and held to this account by the pull request's test
+  # (test_every_key_policy_of_a_ci_stack_lets_only_this_account_in); KMS's lockout check stays on.
+  statement {
+    sid       = "NoKeyPolicyLockoutBypass"
+    effect    = "Deny"
+    actions   = ["kms:CreateKey", "kms:PutKeyPolicy"]
+    resources = ["*"]
+    condition {
+      test     = "Bool"
+      variable = "kms:BypassPolicyLockoutSafetyCheck"
+      values   = ["true"]
+    }
+  }
+  # No CI role reads a workload's secret or opens a shell in a task: the canary role reads its one slot, nothing else.
+  statement {
+    sid           = "NoWorkloadData"
+    effect        = "Deny"
+    actions       = ["ecs:ExecuteCommand", "secretsmanager:BatchGetSecretValue", "secretsmanager:GetSecretValue"]
+    not_resources = [aws_secretsmanager_secret.canary_r2.arn]
+  }
+}
+
+resource "aws_iam_policy" "ceiling" {
+  name        = local.ci.ceiling
+  path        = local.ci.root.path
+  description = "The permissions boundary of every CI role: the most CI can grant itself (root ADR-0640)."
+  policy      = data.aws_iam_policy_document.ceiling.json
+}
+
+data "aws_iam_policy_document" "workload_boundary" {
+  statement {
+    sid       = "TheRolesOwnPoliciesDecide"
+    actions   = ["*"]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "NoIdentityWrites"
+    effect    = "Deny"
+    actions   = local.identity_writes
+    resources = ["*"]
+  }
+  statement {
+    sid       = "NoOrganizationOrAccount"
+    effect    = "Deny"
+    actions   = ["account:*", "organizations:*"]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "NoState"
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = [local.state_bucket, "${local.state_bucket}/*"]
+  }
+  statement {
+    sid       = "NoSharing"
+    effect    = "Deny"
+    actions   = concat(local.ci.sharing, ["secretsmanager:DeleteResourcePolicy", "secretsmanager:PutResourcePolicy", "s3:PutBucketAcl", "s3:PutBucketPolicy"])
+    resources = ["*"]
+  }
+  # A backup copy leaves only for a vault of this account (W130 security review: a plan's copy_action names any vault,
+  # so the role AWS Backup copies with is held here, whatever a plan says). backup:CopyTargets: the destination vaults
+  # of CopyFromBackupVault (Service Authorization Reference, AWS Backup condition keys).
+  statement {
+    sid       = "NoBackupCopyOutOfTheAccount"
+    effect    = "Deny"
+    actions   = ["backup:CopyFromBackupVault"]
+    resources = ["*"]
+    condition {
+      test     = "ForAnyValue:StringNotLike"
+      variable = "backup:CopyTargets"
+      values   = ["arn:aws:backup:*:${local.account}:backup-vault:*"]
+    }
+  }
+  # Fail closed: a copy whose request carries no destination is refused too (ForAnyValue is false on a missing key).
+  # Every role AWS Backup can be given carries this boundary: the apply passes only the managed roles, made only with
+  # it (infra/aws-ci apply.tf MakeRolesOnlyUnderTheBoundary, HandTheManagedRolesToTheirServices).
+  statement {
+    sid       = "NoBackupCopyWithoutADestination"
+    effect    = "Deny"
+    actions   = ["backup:CopyFromBackupVault"]
+    resources = ["*"]
+    condition {
+      test     = "Null"
+      variable = "backup:CopyTargets"
+      values   = ["true"]
+    }
+  }
+  statement {
+    sid       = "NoCiRole"
+    effect    = "Deny"
+    actions   = ["sts:AssumeRole", "sts:AssumeRoleWithWebIdentity", "sts:TagSession"]
+    resources = [local.ci_roles, local.root_roles]
+  }
+}
+
+# Made by infra/aws-ci until root ADR-0640, under the same name and path.
+import {
+  to = aws_iam_policy.workload_boundary
+  id = local.workload_boundary
+}
+
+resource "aws_iam_policy" "workload_boundary" {
+  name        = local.ci.boundary
+  path        = local.ci.path
+  description = "The permissions boundary of every role the stacks CI applies make (root ADR-0627)."
+  policy      = data.aws_iam_policy_document.workload_boundary.json
+}

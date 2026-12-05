@@ -16,11 +16,11 @@ data "aws_iam_policy_document" "plan" {
     actions   = ["s3:ListBucket"]
     resources = [local.state_bucket]
   }
-  # Each stack's own state key and its lock, nothing else in the bucket.
+  # Each stack's own state key and its lock (the CI identity's two layers included), nothing else in the bucket.
   statement {
     sid       = "ReadTheStateObjects"
     actions   = ["s3:GetObject"]
-    resources = [for key in concat(local.ci_state_keys, [local.ci.state_key]) : "${local.state_bucket}/${key}*"]
+    resources = [for key in concat(local.ci_state_keys, [local.ci.state_key, local.ci.root.state_key]) : "${local.state_bucket}/${key}*"]
   }
   statement {
     sid       = "ReadTheStateBucket"

@@ -2,13 +2,13 @@
 # CI applies (never this stack's), and create, change and delete what those stacks manage, by service.
 #
 # IAM is the one service where an apply could otherwise reach past the stacks: every role it creates or changes
-# must carry the workload boundary (boundary.tf; every role of the stacks has carried it since the bootstrap's SSO
-# apply, and no one may lift it), it may touch only the contract's managed names, and it may not touch the CI
-# identity itself (this stack) or make a user or a key. So the most a merged change can grant a workload, or the
-# apply role itself through a role it makes, is the boundary: everything but IAM's writes, the organization, the
-# states and sharing a resource with another account. Two things stay with the SSO profile: this stack, and the
-# state bucket's settings (its policy, public access block, versioning, encryption, lifecycle), so no apply can
-# open the states or shorten their history. An apply needs no secret value from Secrets Manager and no shell in a
+# must carry the workload boundary (infra/aws-ci-root boundaries.tf; every role of the stacks has carried it since the
+# bootstrap's SSO apply, and no one may lift it), it may touch only the contract's managed names, and it may not touch
+# the CI identity itself. So the most a merged change can grant a workload, or the apply role itself through a role it
+# makes, is the boundary: everything but IAM's writes, the organization, the states and sharing a resource with
+# another account. The apply role carries the ceiling (root ADR-0640), which refuses it the fixed layer, a role
+# without a boundary, a user or a key, a trust change, the organization and the state bucket's settings, so no apply
+# can open the states or shorten their history whatever the policies below say. An apply needs no secret value from Secrets Manager and no shell in a
 # task, and makes no resource policy that lets another account in, so it is refused those too. The values it
 # does write and read back are the stacks' SSM parameters (under the managed names), which its states hold
 # anyway; their key's policy, not this one, lets it encrypt and decrypt them, and only through SSM (root
@@ -18,21 +18,6 @@ locals {
   regional = ["ap-northeast-2"]
   # The account that publishes fck-nat's images (https://github.com/RaJiska/terraform-aws-fck-nat v1.6.1 ec2.tf).
   fck_nat_image_owner = "568608671756"
-  # The calls that open a resource to another principal by a policy on it. The apply role and every bounded role are refused them.
-  sharing = [
-    "backup:CreateRestoreAccessBackupVault",
-    "backup:PutBackupVaultAccessPolicy",
-    "backup:PutBackupVaultSharingPolicy",
-    "ecr:SetRepositoryPolicy",
-    "events:PutPermission",
-    "lambda:AddLayerVersionPermission",
-    "lambda:AddPermission",
-    "lambda:CreateFunctionUrlConfig",
-    "lambda:UpdateFunctionUrlConfig",
-    "rds:ModifyDBClusterSnapshotAttribute",
-    "rds:ModifyDBSnapshotAttribute",
-    "sns:AddPermission",
-  ]
 }
 
 # The services the stacks run on, and the states of the stacks CI applies (roles.tf attaches it to the apply role).
@@ -221,8 +206,8 @@ data "aws_iam_policy_document" "apply_keys" {
 
   # The customer managed keys the stacks make (the parameters' key): made only with the project's tag, kept only
   # while they carry it, and named only under the managed names. Their use is each key's own policy: no
-  # cryptographic action is granted here. This stack's own key carries the tag too and is denied by
-  # NeverTheCiIdentity (local.ci_identity).
+  # cryptographic action is granted here. The CI identity's own key (the edge states') carries the tag too and is
+  # denied by the ceiling (infra/aws-ci-root boundaries.tf NeverTheRootsKey).
   statement {
     sid       = "MakeKeysOnlyWithTheProjectsTag"
     actions   = ["kms:CreateKey", "kms:TagResource"]
@@ -384,7 +369,7 @@ data "aws_iam_policy_document" "apply_identity" {
     condition {
       test     = "StringEquals"
       variable = "iam:PermissionsBoundary"
-      values   = [aws_iam_policy.workload_boundary.arn]
+      values   = [local.workload_boundary]
     }
   }
 
@@ -440,111 +425,16 @@ data "aws_iam_policy_document" "apply_identity" {
   }
 }
 
-# What the apply role may never do, whatever its other policies allow (an explicit deny wins in any policy of the role).
+# What the apply role may never do beyond the ceiling's denies (infra/aws-ci-root boundaries.tf, which every CI role
+# carries and no merged change can lift: the fixed layer, the CI's roles and policies, users and keys, trusts, the
+# organization, the state bucket's settings, sharing, public secret policies, a key's lockout check, workload data).
 data "aws_iam_policy_document" "apply_guards" {
-  statement {
-    sid    = "NeverTheCiIdentity"
-    effect = "Deny"
-    # But its reads: a plan of this stack (aws-apply's ci-identity job, as this role) refreshes it. The edge states' key
-    # is read as provider 6.72.0 reads a key (internal/service/kms/key.go: DescribeKey, GetKeyPolicy,
-    # GetKeyRotationStatus, and its tags), never used (2026-12-04: without these the job failed and every deploy stopped).
-    not_actions = ["iam:Get*", "iam:List*", "kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"]
-    resources   = local.ci_identity
-  }
-
   # A role's trust is set when it is made (each trusts one AWS service; orchestration/tests/test_aws_ci_identity.py
   # holds that in the pull request) and changed only with the SSO profile; the apply role takes on no role.
   statement {
     sid       = "NeverATrustOrAnAssume"
     effect    = "Deny"
     actions   = ["iam:UpdateAssumeRolePolicy", "sts:AssumeRole", "sts:AssumeRoleWithWebIdentity"]
-    resources = ["*"]
-  }
-
-  statement {
-    sid       = "NeverLiftABoundaryOrMakeAUserOrAKey"
-    effect    = "Deny"
-    actions   = ["iam:CreateAccessKey", "iam:CreateLoginProfile", "iam:CreateServiceSpecificCredential", "iam:CreateUser", "iam:DeleteRolePermissionsBoundary", "iam:DeleteUserPermissionsBoundary"]
-    resources = ["*"]
-  }
-
-  statement {
-    sid       = "NeverTheOrganization"
-    effect    = "Deny"
-    actions   = ["account:*", "organizations:*"]
-    resources = ["*"]
-  }
-
-  # The state bucket's settings are the SSO profile's (infra/aws main.tf makes them; a change to them is an SSO apply).
-  statement {
-    sid    = "NeverTheStateBucketSettings"
-    effect = "Deny"
-    actions = [
-      "s3:DeleteBucket",
-      "s3:DeleteBucketPolicy",
-      "s3:PutBucketAcl",
-      "s3:PutBucketOwnershipControls",
-      "s3:PutBucketPolicy",
-      "s3:PutBucketPublicAccessBlock",
-      "s3:PutBucketVersioning",
-      "s3:PutEncryptionConfiguration",
-      "s3:PutLifecycleConfiguration",
-    ]
-    resources = [local.state_bucket]
-  }
-
-  # A resource policy that lets another principal in: none of the stacks makes one but the secrets' own deny
-  # policies, which must block public access.
-  statement {
-    sid       = "NoSharingWithAnotherAccount"
-    effect    = "Deny"
-    actions   = local.sharing
-    resources = ["*"]
-  }
-
-  statement {
-    sid       = "SecretPoliciesBlockPublicAccess"
-    effect    = "Deny"
-    actions   = ["secretsmanager:PutResourcePolicy"]
-    resources = ["*"]
-    condition {
-      test     = "Bool"
-      variable = "secretsmanager:BlockPublicPolicy"
-      values   = ["false"]
-    }
-  }
-
-  statement {
-    sid       = "SecretPoliciesSayTheyBlockPublicAccess"
-    effect    = "Deny"
-    actions   = ["secretsmanager:PutResourcePolicy"]
-    resources = ["*"]
-    condition {
-      test     = "Null"
-      variable = "secretsmanager:BlockPublicPolicy"
-      values   = ["true"]
-    }
-  }
-
-  # A key's policy is written by the stack that makes it (CreateKey's policy, PutKeyPolicy) and held to this account
-  # by the pull request's test (test_aws_ci_identity.py test_every_key_policy_of_a_ci_stack_lets_only_this_account_in);
-  # KMS's lockout check stays on, so no apply can leave a key that the account cannot manage.
-  statement {
-    sid       = "NoKeyPolicyLockoutBypass"
-    effect    = "Deny"
-    actions   = ["kms:CreateKey", "kms:PutKeyPolicy"]
-    resources = ["*"]
-    condition {
-      test     = "Bool"
-      variable = "kms:BypassPolicyLockoutSafetyCheck"
-      values   = ["true"]
-    }
-  }
-
-  statement {
-    sid       = "NoWorkloadData"
-    effect    = "Deny"
-    actions   = ["ecs:ExecuteCommand", "secretsmanager:BatchGetSecretValue", "secretsmanager:GetSecretValue"]
     resources = ["*"]
   }
 }

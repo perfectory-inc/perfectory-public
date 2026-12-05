@@ -109,10 +109,12 @@ def contract() -> dict:
 
 
 def stacks(c: dict) -> dict[str, dict]:
-    """Every stack this script plans or applies: the AWS stacks (`ci.stacks`) and the edge stacks
-    (`ci.cloudflare.stacks`, marked `edge`), which CI applies with the role perfectory-ci-cloudflare."""
+    """Every stack this script plans or applies: the AWS stacks (`ci.stacks`), the CI identity's fixed layer
+    (`ci.root`, ci-root: only the SSO profile applies it, root ADR-0640) and the edge stacks (`ci.cloudflare.stacks`,
+    marked `edge`), which CI applies with the role perfectory-ci-cloudflare."""
+    root = {"ci-root": {"dir": c["ci"]["root"]["dir"], "applied_by": "sso", "variables": []}}
     edge = {name: {**stack, "edge": True, "applied_by": "ci"} for name, stack in c["ci"]["cloudflare"]["stacks"].items()}
-    return {**c["ci"]["stacks"], **edge}
+    return {**c["ci"]["stacks"], **root, **edge}
 
 
 def fail(message: str) -> SystemExit:

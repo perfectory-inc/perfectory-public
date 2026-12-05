@@ -1,64 +1,6 @@
-# The two roles a workflow of this repository assumes with GitHub's token (root ADR-0627 §2). Each trusts one
-# subject only: the plan role a pull request's run, the apply role a job in main's environment, which GitHub
-# gives only to runs on main (its deployment branch policy, tools/github/environments.json). The plan workflow
-# asks for no token on a fork's pull request, and a fork's run waits for a maintainer's approval before it
-# starts at all (tools/github/fork-pr-approval.json).
-
-data "aws_iam_policy_document" "plan_trust" {
-  statement {
-    actions = ["sts:AssumeRoleWithWebIdentity"]
-    principals {
-      type        = "Federated"
-      identifiers = [aws_iam_openid_connect_provider.github.arn]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "${local.ci.oidc.issuer}:aud"
-      values   = [local.ci.oidc.audience]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "${local.ci.oidc.issuer}:sub"
-      values   = ["${local.subject}:${local.ci.plan.event}"]
-    }
-  }
-}
-
-data "aws_iam_policy_document" "apply_trust" {
-  statement {
-    actions = ["sts:AssumeRoleWithWebIdentity"]
-    principals {
-      type        = "Federated"
-      identifiers = [aws_iam_openid_connect_provider.github.arn]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "${local.ci.oidc.issuer}:aud"
-      values   = [local.ci.oidc.audience]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "${local.ci.oidc.issuer}:sub"
-      values   = ["${local.subject}:environment:${local.ci.environment}"]
-    }
-  }
-}
-
-resource "aws_iam_role" "plan" {
-  name                 = local.ci.plan.role
-  path                 = local.ci.path
-  description          = "Assumed by a pull request's workflow of ${local.repository.full_name}: reads what the AWS stacks manage, to plan them (root ADR-0627)."
-  assume_role_policy   = data.aws_iam_policy_document.plan_trust.json
-  max_session_duration = local.ci.plan.session_minutes * 60
-}
-
-resource "aws_iam_role" "apply" {
-  name                 = local.ci.apply.role
-  path                 = local.ci.path
-  description          = "Assumed by main's environment ${local.ci.environment} of ${local.repository.full_name}: applies the stacks CI applies (root ADR-0627)."
-  assume_role_policy   = data.aws_iam_policy_document.apply_trust.json
-  max_session_duration = local.ci.apply.session_minutes * 60
-}
+# What the CI's roles may do (root ADR-0627 §2, ADR-0640): the roles themselves, their trust and their boundary (the
+# ceiling) are the fixed layer's (infra/aws-ci-root roles.tf); this stack holds their policies, which the IAM pipeline
+# role applies, by each role's name.
 
 # Their permissions are managed policies of this stack, under the CI path, which the apply role may not touch
 # (NeverTheCiIdentity), split by concern: IAM holds a role's inline policies to 10,240 characters all told, and the
@@ -76,13 +18,13 @@ locals {
   }
   # Each role's policies: the plan role reads, the apply role reads and applies.
   ci_attachments = {
-    plan-read      = { role = aws_iam_role.plan.name, policy = "read" }
-    apply-read     = { role = aws_iam_role.apply.name, policy = "read" }
-    apply-services = { role = aws_iam_role.apply.name, policy = "services" }
-    apply-keys     = { role = aws_iam_role.apply.name, policy = "keys" }
-    apply-nat      = { role = aws_iam_role.apply.name, policy = "nat" }
-    apply-identity = { role = aws_iam_role.apply.name, policy = "identity" }
-    apply-guards   = { role = aws_iam_role.apply.name, policy = "guards" }
+    plan-read      = { role = local.ci.plan.role, policy = "read" }
+    apply-read     = { role = local.ci.apply.role, policy = "read" }
+    apply-services = { role = local.ci.apply.role, policy = "services" }
+    apply-keys     = { role = local.ci.apply.role, policy = "keys" }
+    apply-nat      = { role = local.ci.apply.role, policy = "nat" }
+    apply-identity = { role = local.ci.apply.role, policy = "identity" }
+    apply-guards   = { role = local.ci.apply.role, policy = "guards" }
   }
 }
 

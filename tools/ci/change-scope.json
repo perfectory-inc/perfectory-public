@@ -200,10 +200,11 @@
       ]
     },
     "aws-plan.yml": {
-      "$comment": "Root ADR-0627 §5: the AWS plan. Its inputs are the three AWS stacks, the edge stacks it validates (root ADR-0637: infra/cdn, infra/shape-ledger, infra/lakehouse-bucket, infra/identity-edge and the front door, lifecycle and identity endpoint contracts they read), and every file they read with file() (the contracts, the SQL the platform runs once, the Lakekeeper declaration), the version contract whose OpenTofu it installs, the repository identity the CI roles' subject is built from, and the release-image check its script runs. A code change that only changes the images is not one: a pull request plans with main's newest release.",
+      "$comment": "Root ADR-0627 §5: the AWS plan. Its inputs are the AWS stacks (the CI identity's two layers among them, root ADR-0640), the edge stacks it validates (root ADR-0637: infra/cdn, infra/shape-ledger, infra/lakehouse-bucket, infra/identity-edge and the front door, lifecycle and identity endpoint contracts they read), and every file they read with file() (the contracts, the SQL the platform runs once, the Lakekeeper declaration), the version contract whose OpenTofu it installs, the repository identity the CI roles' subject is built from, and the release-image check its script runs. A code change that only changes the images is not one: a pull request plans with main's newest release.",
       "paths": [
         "platforms/foundation-platform/infra/aws/**",
         "platforms/foundation-platform/infra/aws-ci/**",
+        "platforms/foundation-platform/infra/aws-ci-root/**",
         "platforms/foundation-platform/infra/aws-lakekeeper/**",
         "platforms/foundation-platform/infra/cdn/**",
         "platforms/foundation-platform/infra/shape-ledger/**",
