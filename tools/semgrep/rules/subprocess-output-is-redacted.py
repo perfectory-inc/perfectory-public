@@ -9,7 +9,7 @@ from redact import redact
 
 
 def run():
-    return subprocess.run(["aws", "sts", "get-session-token"], capture_output=True, text=True)
+    return subprocess.run(["aws", "sts", "get-session-token"], capture_output=True, text=True, check=False)
 
 
 def the_incident():
@@ -72,8 +72,7 @@ def streamed_to_a_logger():
     process = subprocess.Popen(["publisher"], stdout=subprocess.PIPE, text=True)
     for line in process.stdout:
         # ruleid: subprocess-output-lines-are-redacted
-        logging.getLogger(__name__).info(line.rstrip("
-"))
+        logging.getLogger(__name__).info(line.rstrip())
 
 
 def streamed_redacted(log):
