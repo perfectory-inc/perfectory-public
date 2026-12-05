@@ -883,9 +883,9 @@ def before_the_last_change(c: dict, stack: dict, commit: str) -> str:
                           capture_output=True, text=True, check=False)
     if last.returncode != 0 or not last.stdout.strip():
         raise fail(f"git found no change to {', '.join(inputs)} up to {commit}")
-    before = subprocess.run(["git", "-C", str(ROOT), "rev-parse", f"{last.stdout.strip()}^1"], capture_output=True, text=True, check=False)
+    before = subprocess.run(["git", "-C", str(ROOT), "rev-parse", last.stdout.strip() + "^1"], capture_output=True, text=True, check=False)
     if before.returncode != 0:
-        raise fail(f"{last.stdout.strip()} has no parent to roll back to")
+        raise fail(f"{redact(last.stdout).strip()} has no parent to roll back to")
     return before.stdout.strip()
 
 
@@ -904,7 +904,7 @@ def rollback(name: str, commit: str) -> int:
     paths = [PLATFORM.relative_to(ROOT).as_posix() + part for part in ("/infra", "/config")]
     archive = subprocess.run(["git", "-C", str(ROOT), "archive", "--format=tar", before, "--", *paths], capture_output=True, check=False)
     if archive.returncode != 0:
-        raise fail(f"git archive {before} failed: {archive.stderr.decode(errors='replace').strip()[-300:]}")
+        raise fail(f"git archive {before} failed: {redact(archive.stderr).strip()[-300:]}")
     with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as taken:
         taken.extractall(tree, filter="data")
     print(f"aws-stack: rolling {name} back to {before}, before its last change", flush=True)
