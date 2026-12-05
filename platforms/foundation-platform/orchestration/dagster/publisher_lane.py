@@ -23,10 +23,15 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 
 import observe_assets
 import systemd_pipes
+
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "dags"))
+from redact import redact  # noqa: E402
 
 job_specs = observe_assets.job_specs
 
@@ -56,10 +61,11 @@ def publisher(command, env, log):
     for line in process.stdout:
         lines.append(line.rstrip("\n"))
         if systemd_pipes.pipes_message(line) is None:
-            log.info(line.rstrip("\n"))
+            log.info(redact(line.rstrip("\n")))
     status = process.wait()
     if status != 0:
-        raise Failure(f"the publisher's {command} exited {status}", metadata={"last_line": lines[-1] if lines else ""})
+        raise Failure(f"the publisher's {command} exited {status}",
+                      metadata={"last_line": redact(lines[-1]) if lines else ""})
     return lines
 
 

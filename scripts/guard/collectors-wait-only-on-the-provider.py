@@ -31,6 +31,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
+
 BASELINE = "tools/ci/fixed-provider-spacing.baseline.json"
 PUBLISHER = "platforms/foundation-platform/services/foundation-outbox-publisher/src"
 COLLECTION_PUBLISHER = "platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src"
@@ -78,7 +82,7 @@ def tracked(root: Path) -> list[str]:
                              PUBLISHER, COLLECTION_PUBLISHER, COLLECTION_CRATES, CONTRACTS],
                             capture_output=True, check=False)
     if result.returncode != 0:
-        raise SystemExit(f"git ls-files failed: {result.stderr.decode('utf-8', 'replace')}")
+        raise SystemExit(f"git ls-files failed: {redact(result.stderr)}")
     paths = [p for p in result.stdout.decode("utf-8").split("\0") if p]
     return [p for p in paths
             if (RUST_SCOPE.match(p) and not TEST_FILE.search(p)) or CONTRACT_SCOPE.match(p)]

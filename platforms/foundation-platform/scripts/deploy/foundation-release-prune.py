@@ -7,6 +7,10 @@ it keeps, refuses and how it exits. Run from the control checkout, never from a 
 import contextlib, importlib.machinery, importlib.util, json, os, re, shutil, stat, subprocess, sys
 from pathlib import Path
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestration" / "dags"))
+from redact import redact  # noqa: E402
+
 SHA = re.compile(r"[0-9a-f]{40}")
 contract_path, release_root, control_releases, admission_path = map(Path, sys.argv[1:5])
 IMAGES = ("foundation-outbox-publisher", "foundation-tippecanoe")
@@ -108,7 +112,7 @@ def image(reference):
         return None
     fields = found.stdout.split()
     if len(fields) != 2 or not fields[1].isdigit():
-        raise Unanswered(f"docker image inspect {reference} answered {found.stdout.strip()[:200]!r}")
+        raise Unanswered(f"docker image inspect {reference} answered {redact(found.stdout).strip()[:200]!r}")
     return fields[0], int(fields[1])
 
 
@@ -166,14 +170,14 @@ def process_references():
 def container_references():
     running = docker("ps", "-q", "--no-trunc")
     if running.returncode != 0:
-        refuse(f"docker cannot list running containers: {running.stderr.strip()}")
+        refuse(f"docker cannot list running containers: {redact(running.stderr).strip()}")
     ids = running.stdout.split()
     if not ids:
         return []
     found = docker("inspect", "--format",
                    "{{.Name}} {{.Image}} {{.Config.Image}}{{range .Mounts}} {{.Source}}{{end}}", *ids)
     if found.returncode != 0:
-        refuse(f"docker cannot inspect running containers: {found.stderr.strip()}")
+        refuse(f"docker cannot inspect running containers: {redact(found.stderr).strip()}")
     held = []
     for line in found.stdout.splitlines():
         fields = line.split()
@@ -222,13 +226,13 @@ def registry_leftovers():
         raise Unanswered(f"the release registry is unknown: {error!r}") from error
     listed = docker("image", "ls", "--no-trunc", "--format", "{{.ID}}", repository)
     if listed.returncode != 0:
-        raise Unanswered(f"docker image ls {repository} answered {listed.stderr.strip()[:200]!r}")
+        raise Unanswered(f"docker image ls {repository} answered {redact(listed.stderr).strip()[:200]!r}")
     leftovers = {}
     for image_id in sorted(set(listed.stdout.split()) - recorded):
         found = docker("image", "inspect", "--format",
                        "{{range .RepoTags}}{{println .}}{{end}}{{range .RepoDigests}}{{println .}}{{end}}", image_id)
         if found.returncode != 0:
-            raise Unanswered(f"docker image inspect {image_id} answered {found.stderr.strip()[:200]!r}")
+            raise Unanswered(f"docker image inspect {image_id} answered {redact(found.stderr).strip()[:200]!r}")
         leftovers[image_id] = sorted({value for value in found.stdout.split() if value.startswith(f"{repository}@")})
     return leftovers
 
@@ -302,7 +306,7 @@ for release_id in sorted(present):
             continue
         gone = docker("image", "rm", tag)
         if gone.returncode != 0:
-            print(f"prune kept image {tag}: {gone.stderr.strip()}", file=sys.stderr)
+            print(f"prune kept image {tag}: {redact(gone.stderr).strip()}", file=sys.stderr)
         elif image_or_none(found[0]) is None:
             sizes["images"] += found[1]
     freed += sum(sizes.values())
@@ -320,7 +324,7 @@ for image_id, references in leftovers.items():
     for reference in references:
         gone = docker("image", "rm", reference)
         if gone.returncode != 0:
-            print(f"prune kept image {reference}: {gone.stderr.strip()}", file=sys.stderr)
+            print(f"prune kept image {reference}: {redact(gone.stderr).strip()}", file=sys.stderr)
     if found and image_or_none(image_id) is None:
         freed += found[1]
         print(f"prune removed image {image_id} images={found[1]}")

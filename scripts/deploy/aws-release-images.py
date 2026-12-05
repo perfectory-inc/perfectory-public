@@ -37,6 +37,10 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "platforms" / "foundation-platform" / "config" / "aws-platform.contract.json"
 SCHEMA = "foundation-platform.aws_images.v1"
@@ -97,7 +101,7 @@ def verify(images: dict, commit: str, target: str) -> None:
         capture_output=True, text=True, encoding="utf-8", check=False)
     if result.returncode != 0:
         raise SystemExit(f"FAIL aws-release-images: {target} is not attested by {images['signer_workflow']} of "
-                         f"{repository} at {images['source_ref']} for {commit}:\n{(result.stderr or result.stdout).strip()[-800:]}")
+                         f"{repository} at {images['source_ref']} for {commit}:\n{redact(result.stderr or result.stdout).strip()[-800:]}")
     print(f"aws-release-images: verified {target}", flush=True)
 
 

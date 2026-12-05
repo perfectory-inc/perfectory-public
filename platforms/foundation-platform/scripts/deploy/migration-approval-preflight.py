@@ -25,6 +25,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestration" / "dags"))
+from redact import redact  # noqa: E402
+
 FOUNDATION_MIGRATIONS = "platforms/foundation-platform/migrations/"
 SETTING_NAME = re.compile(r"[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*")
 
@@ -75,7 +79,7 @@ def main(argv: list[str]) -> int:
     def query(sql: str) -> list[str]:
         result = subprocess.run(psql, input=sql + "\n", capture_output=True, text=True, timeout=120, check=False)
         if result.returncode != 0:
-            raise RuntimeError(f"psql exited {result.returncode}: {result.stderr.strip()[-300:]}")
+            raise RuntimeError(f"psql exited {result.returncode}: {redact(result.stderr).strip()[-300:]}")
         return [line.strip() for line in result.stdout.splitlines() if line.strip()]
 
     try:

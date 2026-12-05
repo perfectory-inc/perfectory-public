@@ -31,6 +31,11 @@ import json
 import os
 import subprocess
 import sys
+import pathlib
+
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
 
 FRONT_LABELS = ("hotfix:main-red", "hotfix:deploy-stop")
 
@@ -88,7 +93,7 @@ def graphql(query: str, **variables: str | int | bool) -> dict:
             command += ["-f", f"{key}={value}"]
     out = subprocess.run(command, capture_output=True, text=True, encoding="utf-8")
     if out.returncode != 0:
-        raise SystemExit(f"merge-queue-enqueue: {out.stderr.strip() or out.stdout.strip()}")
+        raise SystemExit(f"merge-queue-enqueue: {redact(out.stderr).strip() or redact(out.stdout).strip()}")
     return json.loads(out.stdout)["data"]
 
 

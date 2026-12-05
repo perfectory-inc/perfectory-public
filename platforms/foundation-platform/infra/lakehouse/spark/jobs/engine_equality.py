@@ -43,6 +43,10 @@ from typing import Any, Iterable, Sequence
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gold_fingerprint  # noqa: E402
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "orchestration" / "dags"))
+from redact import redact  # noqa: E402
+
 REPORT_SCHEMA_VERSION = 1
 SAMPLE_LIMIT = 20
 # The fingerprint's digest part (`gold_fingerprint.HEX_DIGITS` hex digits of `row_digest` as a
@@ -282,7 +286,7 @@ def command_runner(command: str) -> Any:
     def run(sql: str) -> list[dict[str, Any]]:
         done = subprocess.run(shlex.split(command), input=sql, capture_output=True, text=True, check=False)
         if done.returncode:
-            raise RuntimeError(f"the runner command exited {done.returncode}: {done.stderr.strip()[-2000:]}")
+            raise RuntimeError(f"the runner command exited {done.returncode}: {redact(done.stderr).strip()[-2000:]}")
         lines = [line for line in done.stdout.splitlines() if line.strip()]
         if not lines:
             raise RuntimeError("the runner command printed no rows")

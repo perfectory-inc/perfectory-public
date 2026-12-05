@@ -85,6 +85,10 @@ import urllib.error
 import urllib.request
 from typing import Callable
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
 CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
@@ -146,7 +150,7 @@ def aws(*args: str) -> str:
     result = subprocess.run(["aws", *args, "--output", "json"], capture_output=True, text=True, encoding="utf-8", check=False,
                             env=env)
     if result.returncode != 0:
-        raise fail(f"aws {' '.join(args[:2])} failed: {result.stderr.strip()[-600:]}")
+        raise fail(f"aws {' '.join(args[:2])} failed: {redact(result.stderr).strip()[-600:]}")
     return result.stdout
 
 
@@ -543,7 +547,7 @@ def run(arguments: argparse.Namespace) -> int:
         shown = subprocess.run(tofu_args("show", "-json", str(plan_file), inputs=inputs), cwd=stack_dir,
                                env=env, capture_output=True, text=True, encoding="utf-8", check=False)
         if shown.returncode != 0:
-            raise fail(f"tofu show of {arguments.stack}'s plan failed: {shown.stderr.strip()}")
+            raise fail(f"tofu show of {arguments.stack}'s plan failed: {redact(shown.stderr).strip()}")
         plan = json.loads(shown.stdout)
         too_big = oversized(plan)
         if too_big:
@@ -587,7 +591,7 @@ def tofu_plan(stack_dir: pathlib.Path, env: dict, work: pathlib.Path, command: l
     with (work / "plan.log").open("w", encoding="utf-8") as log:
         result = subprocess.run(command, cwd=stack_dir, env=env, stdout=log, stderr=subprocess.PIPE,
                                 text=True, encoding="utf-8", check=False)
-    sys.stderr.write(result.stderr)
+    sys.stderr.write(redact(result.stderr))
     sys.stderr.flush()
     return result.returncode, result.stderr
 
@@ -637,11 +641,11 @@ def apply(stack_dir: pathlib.Path, env: dict, plan_file: pathlib.Path, work: pat
     showing = True
     with (work / "apply.log").open("w", encoding="utf-8") as log:
         for line in process.stdout:
-            log.write(line)
+            log.write(redact(line))
             if line.strip() == "Outputs:":
                 showing = False
             if showing:
-                print(line, end="", flush=True)
+                print(redact(line), end="", flush=True)
     code = process.wait()
     memory_peak(name)
     killed(code, f"tofu apply of {name}")
@@ -662,7 +666,7 @@ def in_state(stack_dir: pathlib.Path, env: dict, inputs: pathlib.Path) -> list[s
     listed = subprocess.run(tofu_args("state list", inputs=inputs), cwd=stack_dir, env=env,
                             capture_output=True, text=True, encoding="utf-8", check=False)
     if listed.returncode != 0:
-        raise fail(f"tofu state list failed: {listed.stderr.strip()}")
+        raise fail(f"tofu state list failed: {redact(listed.stderr).strip()}")
     return listed.stdout.split()
 
 
@@ -781,7 +785,7 @@ def gh(*args: str, payload: dict | None = None) -> str:
                             input=json.dumps(payload) if payload is not None else None,
                             capture_output=True, text=True, encoding="utf-8", check=False)
     if result.returncode != 0:
-        raise fail(f"gh api {args[0]} failed: {result.stderr.strip()[-400:]}")
+        raise fail(f"gh api {args[0]} failed: {redact(result.stderr).strip()[-400:]}")
     return result.stdout
 
 

@@ -77,6 +77,10 @@ import time
 import urllib.error
 from pathlib import Path
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 PLATFORM_TREE = ROOT / "platforms" / "foundation-platform"
 
@@ -390,6 +394,7 @@ RAON_CHECK = """
 import os, subprocess, sys
 sys.path.insert(0, "/opt/foundation-platform/current/orchestration/dagster/aws")
 import boto3, dagster_pipes, collect_lane, task_lane
+
 for job_id, lane in task_lane.task_lanes(collect_lane.contract()).items():
     assert lane["files"]["task"]["python"] == sys.executable, (job_id, sys.executable)
     entry = lane["files"]["task"]["environment"]["BATCH_ENTRYPOINT"]
@@ -438,7 +443,7 @@ def raon_agent_runs_apart(config: str) -> None:
         subprocess.run(["docker", "rm", "--volumes", name], check=False, capture_output=True)
     if not ready:
         raise SystemExit(f"FAIL aws-images: the RAON agent's container did not say it listens within "
-                         f"{AGENT_BOOT_SECONDS} s: {(logs.stdout + logs.stderr).strip()[-600:]}")
+                         f"{AGENT_BOOT_SECONDS} s: {redact(logs.stdout + logs.stderr).strip()[-600:]}")
     if status != "0":
         raise SystemExit(f"FAIL aws-images: the RAON agent's container ended {status} on a stop, not 0")
     print("aws-images: the RAON agent runs apart, as", agent["user"], "with no environment, and stops with 0")
@@ -533,7 +538,7 @@ def attested_commit(digest: str) -> str:
         cwd=PLATFORM_TREE, capture_output=True, text=True, encoding="utf-8", check=False)
     if result.returncode != 0:
         raise SystemExit(f"FAIL aws-images: {digest} under the Dagster image's tag is not signed by this workflow: "
-                         f"{(result.stderr or result.stdout).strip()[-400:]}")
+                         f"{redact(result.stderr or result.stdout).strip()[-400:]}")
     commits = sorted({entry["verificationResult"]["signature"]["certificate"]["sourceRepositoryDigest"]
                       for entry in json.loads(result.stdout)})
     if not commits or not all(re.fullmatch(r"[0-9a-f]{40}", commit) for commit in commits):
@@ -562,7 +567,7 @@ def service_starts(name: str, archive: Path, config: str) -> None:
                             text=True, capture_output=True, check=False)
     if result.returncode == 0 or expected not in result.stderr + result.stdout:
         raise SystemExit(f"FAIL aws-images: the {name} image's {entrypoint} did not start as expected "
-                         f"(exit {result.returncode}): {(result.stderr + result.stdout).strip()[-400:]}")
+                         f"(exit {result.returncode}): {redact(result.stderr + result.stdout).strip()[-400:]}")
     print(f"aws-images: {name} {entrypoint} starts on linux/arm64", flush=True)
 
 
@@ -577,7 +582,7 @@ def migrator_starts(archive: Path, config: str) -> None:
                             capture_output=True, check=False)
     if result.returncode == 0 or "FOUNDATION_MIGRATOR_DATABASE_URL is required" not in result.stderr + result.stdout:
         raise SystemExit(f"FAIL aws-images: the runtime's migrator did not start as expected "
-                         f"(exit {result.returncode}): {(result.stderr + result.stdout).strip()[-400:]}")
+                         f"(exit {result.returncode}): {redact(result.stderr + result.stdout).strip()[-400:]}")
     print("aws-images: runtime foundation-migrate starts on linux/arm64", flush=True)
 
 
