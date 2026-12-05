@@ -77,7 +77,7 @@
       "role": "perfectory-ci-iam",
       "environment": "aws-ci-iam",
       "session_minutes": 60,
-      "reason": "Root ADR-0640. The role that applies infra/aws-ci, assumed only by GitHub environment aws-ci-iam (main only, no reviewer): it writes IAM roles and policies under ci.path, each role only with the ceiling on it, and that stack's state, and nothing else. It is a layer-0 role, so no change the pipeline applies reaches it, and a separate environment, so no other job's token (the apply jobs run third-party providers and modules) is one it trusts."
+      "reason": "Root ADR-0640. The role that applies infra/aws-ci, assumed only by GitHub environment aws-ci-iam (main only, no reviewer): it writes IAM roles and policies under ci.path, each role only with the ceiling on it, and that stack's state, and nothing else. It is a layer-0 role, so no change the pipeline applies reaches it, and a separate environment, so no other job's token (the apply jobs run third-party providers and modules) is one it trusts. A stack applied_by iam (infra/aws-ci) is applied by aws-apply's ci job with this role, first, and after an apply that changed it the job plans every stack as the plan role and, if one fails, applies the stack from before its last change (root ADR-0640 D4)."
     },
     "canary": {
       "role": "perfectory-ci-lakekeeper-canary",
@@ -164,7 +164,7 @@
       },
       "ci": {
         "dir": "infra/aws-ci",
-        "applied_by": "sso",
+        "applied_by": "iam",
         "variables": []
       }
     },

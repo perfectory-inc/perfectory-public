@@ -100,6 +100,9 @@ EDGE_SECRETS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PERFECTORY_CI_
                 "PERFECTORY_CI_TOFU_STATE_TOKEN")
 CLOUDFLARE_API = "https://api.cloudflare.com/client/v4"
 EDGE_WORKFLOW = ".github/workflows/cloudflare-apply.yml"
+# Who applies a stack in CI: `ci` the apply role, `iam` the IAM pipeline role (infra/aws-ci, root ADR-0640). `sso` is the
+# laptop's only (infra/aws-ci-root).
+APPLIED_IN_CI = ("ci", "iam")
 # OpenTofu names a lock's holder `<user>@<hostname>`; a GitHub-hosted runner's user is `runner`.
 LOCK_INFO = re.compile(r"Lock Info:\s*\n\s*ID:\s+(\S+).*?\n\s*Who:\s+([^@\s]+)@(\S+)", re.DOTALL)
 
@@ -486,8 +489,8 @@ def run(arguments: argparse.Namespace) -> int:
     if arguments.stack not in every:
         raise fail(f"no stack {arguments.stack} in ci.stacks or ci.cloudflare.stacks ({', '.join(every)})")
     stack = every[arguments.stack]
-    if arguments.command == "apply" and stack["applied_by"] != "ci" and in_actions():
-        raise fail(f"{arguments.stack} is applied only with the SSO profile (root ADR-0627); CI plans it")
+    if arguments.command == "apply" and stack["applied_by"] not in APPLIED_IN_CI and in_actions():
+        raise fail(f"{arguments.stack} is applied only with the SSO profile (root ADR-0627, ADR-0640); CI plans it")
     account_is_the_contract_s(c)
     commit = newest(arguments.ref) if arguments.commit == "newest" else arguments.commit
 
@@ -496,7 +499,8 @@ def run(arguments: argparse.Namespace) -> int:
     env = dict(os.environ, TF_DATA_DIR=str(work / "data"), TF_IN_AUTOMATION="1", TF_INPUT="0",
                TF_PLUGIN_CACHE_DIR=str(work_root() / "plugins"))
     pathlib.Path(env["TF_PLUGIN_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
-    stack_dir = PLATFORM / stack["dir"]
+    # A rollback applies the stack as an earlier commit had it (`--tree`, the files `rollback` took from that commit).
+    stack_dir = (pathlib.Path(arguments.tree) if arguments.tree else ROOT) / PLATFORM.relative_to(ROOT) / stack["dir"]
     inputs, plan_file, backend = work / "inputs.tfvars.json", work / "plan", work / "backend.hcl"
     try:
         inputs.write_text(json.dumps(variables(c, stack, commit, arguments.runtime_commit, work)), encoding="utf-8")
@@ -558,7 +562,7 @@ def run(arguments: argparse.Namespace) -> int:
                 handle.write(f"changed={json.dumps([change['address'] for change in found])}\n")
         if arguments.command == "plan":
             if arguments.require_no_changes and planned == 2:
-                if stack["applied_by"] == "ci":
+                if stack["applied_by"] in APPLIED_IN_CI:
                     print(f"FAIL aws-stack: {arguments.stack} differs from what main applies: a hand edit (drift) or an "
                           f"apply that has not converged (root ADR-0637)", file=sys.stderr)
                 else:
@@ -733,13 +737,13 @@ MARKER = "<!-- aws-plan -->"
 BOT = "github-actions[bot]"
 
 
-def plan_every_stack(ref: str) -> tuple[str, bool]:
-    """Every stack planned without the lock: (the Markdown of their names, whether every plan succeeded)."""
-    commit = newest(ref)
+def plan_every_stack(commit: str) -> tuple[str, bool]:
+    """Every AWS stack (`ci.stacks` and the CI identity's fixed layer) planned without the lock with the images of
+    release `commit`: (the Markdown of their names, whether every plan succeeded)."""
     parts = [f"Images of `{commit[:12]}`, the newest release on main. Names only: the full plan is the laptop's "
              "(`docs/runbooks/aws-platform.md`).", ""]
     ok = True
-    for name in contract()["ci"]["stacks"]:
+    for name in [name for name, stack in stacks(contract()).items() if not stack.get("edge")]:
         summary = work_root() / f"{name}.summary.md"
         summary.parent.mkdir(parents=True, exist_ok=True)
         summary.unlink(missing_ok=True)
@@ -799,7 +803,7 @@ def pull_request(ref: str) -> int:
         return 0 if validate_every_stack() else 1
     if not os.environ.get("AWS_ACCESS_KEY_ID"):
         raise fail("no plan role: a fork's pull request is not planned; a maintainer reopens it from a branch of this repository")
-    body, ok = plan_every_stack(ref)
+    body, ok = plan_every_stack(newest(ref))
     # The edge stacks are not planned on a pull request: their plan needs the edge tokens, which only main's
     # environment holds (root ADR-0637); they are validated, and the daily plan tells their drift.
     ok = validate_every_stack(edge_only=True) and ok
@@ -864,6 +868,46 @@ def target(ref: str, workflow: str) -> str | None:
     return commit
 
 
+def before_the_last_change(c: dict, stack: dict, commit: str) -> str:
+    """The first parent of the newest first-parent commit up to `commit` that changed the stack's own files (its
+    directory and the front door's apply policy it reads): the stack as it was applied before that change. A change
+    that came only through a contract is not found here; the self-check after the rollback then still fails and says so."""
+    inputs = [(PLATFORM / stack["dir"]).relative_to(ROOT).as_posix(), (PLATFORM / c["ci"]["cloudflare"]["apply_policy"]).relative_to(ROOT).as_posix()]
+    last = subprocess.run(["git", "-C", str(ROOT), "log", "--first-parent", "-1", "--format=%H", commit, "--", *inputs],
+                          capture_output=True, text=True, check=False)
+    if last.returncode != 0 or not last.stdout.strip():
+        raise fail(f"git found no change to {', '.join(inputs)} up to {commit}")
+    before = subprocess.run(["git", "-C", str(ROOT), "rev-parse", f"{last.stdout.strip()}^1"], capture_output=True, text=True, check=False)
+    if before.returncode != 0:
+        raise fail(f"{last.stdout.strip()} has no parent to roll back to")
+    return before.stdout.strip()
+
+
+def rollback(name: str, commit: str) -> int:
+    """Apply stack `name` as it was before its last change (root ADR-0640 D4): the self-check after an apply of it found
+    a stack the plan role can no longer plan, which would block every pull request's plan, the fix's included. The
+    files the stack reads come from that commit (git archive); the stack's state is the same."""
+    c = contract()
+    stack = stacks(c)[name]
+    if stack["applied_by"] != "iam":
+        raise fail(f"{name}: only a stack the IAM pipeline role applies is rolled back this way")
+    before = before_the_last_change(c, stack, commit)
+    tree = work_root() / "rollback" / before
+    shutil.rmtree(tree, ignore_errors=True)
+    tree.mkdir(parents=True)
+    paths = [PLATFORM.relative_to(ROOT).as_posix() + part for part in ("/infra", "/config")]
+    archive = subprocess.run(["git", "-C", str(ROOT), "archive", "--format=tar", before, "--", *paths], capture_output=True, check=False)
+    if archive.returncode != 0:
+        raise fail(f"git archive {before} failed: {archive.stderr.decode(errors='replace').strip()[-300:]}")
+    with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as taken:
+        taken.extractall(tree, filter="data")
+    print(f"aws-stack: rolling {name} back to {before}, before its last change", flush=True)
+    try:
+        return main(["apply", name, "--tree", str(tree)])
+    finally:
+        shutil.rmtree(tree, ignore_errors=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -877,6 +921,7 @@ def main(argv: list[str] | None = None) -> int:
         each.add_argument("--no-lock", action="store_true", help="plan without taking the state's lock (read-only)")
         each.add_argument("--require-no-changes", action="store_true", help="exit 3 when the plan is not empty")
         each.add_argument("--github-output", action="store_true", help="write changes=true|false and changed=<addresses> to GITHUB_OUTPUT")
+        each.add_argument("--tree", help=argparse.SUPPRESS)
     latest = sub.add_parser("newest")
     latest.add_argument("--ref", default="origin/main")
     chosen = sub.add_parser("target")
@@ -884,6 +929,12 @@ def main(argv: list[str] | None = None) -> int:
     chosen.add_argument("--workflow", required=True, help="the running workflow's path")
     pr = sub.add_parser("pull-request")
     pr.add_argument("--ref", default="origin/main")
+    check = sub.add_parser("check-plans", help="plan every AWS stack without the lock (the self-check after an apply of infra/aws-ci)")
+    check.add_argument("--commit", required=True, help="the release whose images the stacks run")
+    check.add_argument("--summary", help="append the plans' names to this Markdown file")
+    back = sub.add_parser("rollback", help="apply a stack as it was before its last change (root ADR-0640 D4)")
+    back.add_argument("stack")
+    back.add_argument("--commit", required=True, help="the release that was applied")
     alarm = sub.add_parser("notify")
     alarm.add_argument("stack")
     alarm.add_argument("--commit", required=True)
@@ -899,6 +950,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if arguments.command == "pull-request":
         return pull_request(arguments.ref)
+    if arguments.command == "check-plans":
+        body, ok = plan_every_stack(arguments.commit)
+        if arguments.summary:
+            with open(arguments.summary, "a", encoding="utf-8") as handle:
+                handle.write(f"### The plan role plans every stack (root ADR-0640 D4)\n\n{body}\n")
+        print(f"aws-stack: {'every stack plans' if ok else 'a stack does NOT plan'} as this role", flush=True)
+        return 0 if ok else 1
+    if arguments.command == "rollback":
+        return rollback(arguments.stack, arguments.commit)
     if arguments.command == "notify":
         return notify(arguments.stack, arguments.commit, arguments.run)
     if arguments.command == "apply" and arguments.no_lock:
