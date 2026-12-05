@@ -30,7 +30,7 @@
     "reason": "The state of an AWS stack lives in its own account: the SSO role that applies it reads and writes it, so no second credential (the R2 keys the host's stacks use) reaches the laptop. Versioned so an apply that went wrong can be rolled back to the earlier state; old versions leave after 90 days. Locked by the S3 backend's own lock file (use_lockfile). The state holds no secret: the master password is RDS's own (manage_master_user_password) and the Dagster role's is written write-only (secret_string_wo); the state holds only the secrets' ARNs."
   },
   "ci": {
-    "$comment": "Root ADR-0627. Who applies the stacks of this account: GitHub Actions, through GitHub's OIDC provider, with no stored key. A pull request's workflow assumes the plan role (read-only; it reads the state without taking its lock). Main's environment assumes the apply role once the release build of a commit has finished, and applies every stack applied_by ci whose plan is not empty, with that commit's verified images, each stack after the one it names (the catalog stacks first, then platform: its after_reason). infra/aws-ci makes the CI's roles and their policies; infra/aws-ci-root (ci.root, root ADR-0640) makes the provider, the ceiling those roles carry, the permissions boundary every role of the ci stacks carries and the IAM pipeline role (ci.iam), and only the SSO profile applies it, so no workflow can widen what CI may grant itself past the ceiling. A token's subject is GitHub's immutable form, built from tools/github/repository-identity.json (the repository's OIDC subject setting use_immutable_subject, read 2026-11-29).",
+    "$comment": "Root ADR-0627. Who applies the stacks of this account: GitHub Actions, through GitHub's OIDC provider, with no stored key. A pull request's workflow assumes the plan role (read-only; it reads the state without taking its lock). Main's environment assumes the apply role once the release build of a commit has finished, and applies every stack applied_by ci whose plan is not empty, with that commit's verified images, each stack after the one it names (the catalog stacks first, then platform: its after_reason). infra/aws-ci holds what the CI's roles may do, their policies, which the IAM pipeline role (ci.iam) applies; infra/aws-ci-root (ci.root, root ADR-0640) makes the provider, the roles themselves and their trust, the ceiling they carry, the permissions boundary every role of the ci stacks carries and the IAM pipeline role, and only the SSO profile applies it, so no workflow can widen what CI may grant itself past the ceiling or let anyone else assume a CI role. A token's subject is GitHub's immutable form, built from tools/github/repository-identity.json (the repository's OIDC subject setting use_immutable_subject, read 2026-11-29).",
     "state_key": "aws-ci/terraform.tfstate",
     "oidc": {
       "issuer": "token.actions.githubusercontent.com",
@@ -55,7 +55,7 @@
       "dir": "infra/aws-ci-root",
       "state_key": "aws-ci-root/terraform.tfstate",
       "path": "/perfectory-ci-root/",
-      "reason": "Root ADR-0640. The CI identity's fixed layer, the one stack only the SSO profile applies: GitHub's OIDC provider, the IAM pipeline role (ci.iam), the ceiling (ci.ceiling) every role under ci.path carries, the workload boundary (ci.boundary) every role of the ci stacks carries, and the two things that hold data, the edge states' key and the canary's slot. No role under ci.path may change any of it (the ceiling refuses it, and the IAM pipeline role's own policy refuses it again), so what CI can grant itself is fixed here. Its path is not under ci.path: a grant on role/perfectory-ci/* never matches role/perfectory-ci-root/..."
+      "reason": "Root ADR-0640. The CI identity's fixed layer, the one stack only the SSO profile applies: GitHub's OIDC provider, the CI's roles and their trust (who may assume each; infra/aws-ci holds what each may do), the IAM pipeline role (ci.iam), the ceiling (ci.ceiling) every role under ci.path carries, the workload boundary (ci.boundary) every role of the ci stacks carries, and the two things that hold data, the edge states' key and the canary's slot. No role under ci.path may change any of it (the ceiling refuses it, and the IAM pipeline role's own policy refuses it again), so what CI can grant itself is fixed here. Its path is not under ci.path: a grant on role/perfectory-ci/* never matches role/perfectory-ci-root/..."
     },
     "ceiling": "perfectory-ci-ceiling",
     "sharing": [
@@ -77,7 +77,7 @@
       "role": "perfectory-ci-iam",
       "environment": "aws-ci-iam",
       "session_minutes": 60,
-      "reason": "Root ADR-0640. The role that applies infra/aws-ci, assumed only by GitHub environment aws-ci-iam (main only, no reviewer): it writes IAM roles and policies under ci.path, each role only with the ceiling on it, and that stack's state, and nothing else. It is a layer-0 role, so no change the pipeline applies reaches it, and a separate environment, so no other job's token (the apply jobs run third-party providers and modules) is one it trusts."
+      "reason": "Root ADR-0640. The role that applies infra/aws-ci, assumed only by GitHub environment aws-ci-iam (main only, no reviewer): it writes the policies of the roles under ci.path, each only while the role carries the ceiling, and that stack's state, and tells the alarm topic when its job fails; it makes no role. It is a layer-0 role, so no change the pipeline applies reaches it, and a separate environment, so no other job's token (the apply jobs run third-party providers and modules) is one it trusts. A stack applied_by iam (infra/aws-ci) is applied by aws-apply's ci job with this role, first; after an apply that changed it, a job of ci.environment plans every stack as the plan role, and if one fails a fresh job of this environment applies the stack from before its last change (root ADR-0640 D4). Every stack's plan runs outside this environment: its third-party providers never hold a token this role trusts."
     },
     "canary": {
       "role": "perfectory-ci-lakekeeper-canary",
@@ -164,7 +164,7 @@
       },
       "ci": {
         "dir": "infra/aws-ci",
-        "applied_by": "sso",
+        "applied_by": "iam",
         "variables": []
       }
     },

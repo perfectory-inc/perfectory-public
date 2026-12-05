@@ -49,8 +49,9 @@ def _parse(parser: str, paths: list[pathlib.Path]) -> list[dict]:
 def stack(directory: pathlib.Path = STACK) -> dict:
     """Every block of a stack's files by kind (the platform stack's unless another directory is given):
     resource, data and ephemeral as {type: {name: body}}, variable, output and module as {name: body}, locals as
-    {name: value}."""
-    merged: dict = {"resource": {}, "data": {}, "ephemeral": {}, "variable": {}, "output": {}, "module": {}, "locals": {}}
+    {name: value}, terraform as its blocks and provider as {name: [body]}."""
+    merged: dict = {"resource": {}, "data": {}, "ephemeral": {}, "variable": {}, "output": {}, "module": {}, "locals": {},
+                    "terraform": [], "provider": {}}
     for entry in _parse("hcl2", sorted(directory.glob("*.tf"))):
         contents = entry["contents"]
         for kind in ("resource", "data", "ephemeral"):
@@ -64,6 +65,9 @@ def stack(directory: pathlib.Path = STACK) -> dict:
                 merged[kind][name] = body
         for block in contents.get("locals", []):
             merged["locals"].update(block)
+        merged["terraform"].extend(contents.get("terraform", []))
+        for name, bodies in contents.get("provider", {}).items():
+            merged["provider"].setdefault(name, []).extend(bodies)
     return merged
 
 

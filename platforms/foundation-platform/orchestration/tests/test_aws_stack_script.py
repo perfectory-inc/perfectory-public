@@ -268,12 +268,89 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
         self.assertIn("something_new", str(raised.exception))
 
 
+class TheCiAppliesItsOwnPermissions(unittest.TestCase):
+    """Root ADR-0640: infra/aws-ci is applied in CI by the IAM pipeline role; after an apply that changed it the plan role
+    plans every AWS stack, and if one fails the stack is applied as it was before its last change (D4)."""
+
+    def setUp(self) -> None:
+        self.module = load()
+
+    def test_ci_applies_the_ci_stack_with_the_iam_pipeline_role(self) -> None:
+        self.assertEqual(self.module.APPLIED_IN_CI, ("ci", "iam"))
+        self.assertEqual(self.module.contract()["ci"]["stacks"]["ci"]["applied_by"], "iam")
+        self.assertEqual([name for name, stack in self.module.stacks(self.module.contract()).items() if stack["applied_by"] == "iam"], ["ci"])
+
+    def test_every_aws_stack_is_planned_the_fixed_layer_included_and_no_edge_stack(self) -> None:
+        planned = []
+
+        def plan(argv: list[str]) -> int:
+            planned.append(argv[1])
+            pathlib.Path(argv[argv.index("--summary") + 1]).write_text(f"#### `{argv[1]}`\n", encoding="utf-8")
+            return 0
+
+        work = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work, True)
+        with mock.patch.object(self.module, "main", side_effect=plan), mock.patch.object(self.module, "work_root", return_value=work):
+            body, ok = self.module.plan_every_stack("1" * 40)
+        contract = self.module.contract()
+        self.assertTrue(ok)
+        self.assertEqual(planned, [*contract["ci"]["stacks"], "ci-root"])
+        self.assertFalse(set(planned) & set(contract["ci"]["cloudflare"]["stacks"]))
+        self.assertIn("#### `ci-root`", body)
+
+    def test_the_self_check_fails_when_a_stack_does_not_plan(self) -> None:
+        for ok, code in ((True, 0), (False, 1)):
+            with mock.patch.object(self.module, "plan_every_stack", return_value=("names", ok)), redirect_stdout(io.StringIO()):
+                self.assertEqual(self.module.main(["check-plans", "--commit", "1" * 40]), code)
+
+    def test_only_a_stack_the_iam_pipeline_applies_is_rolled_back(self) -> None:
+        for name in ("platform", "ci-root"):
+            with self.assertRaises(SystemExit) as raised:
+                self.module.rollback(name, "1" * 40)
+            self.assertIn("only a stack the IAM pipeline role applies", str(raised.exception), name)
+
+    def test_the_rollback_applies_the_stack_as_it_was_before_its_last_change(self) -> None:
+        work = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work, True)
+        git = ["git", "-C", str(work), "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid"]
+        subprocess.run([*git[:3], "init", "-q"], check=True)
+        stack = work / "platforms" / "foundation-platform" / "infra" / "aws-ci" / "main.tf"
+        policy = work / "platforms" / "foundation-platform" / "infra" / "cdn" / "apply-policy.json"
+        other = work / "platforms" / "foundation-platform" / "config" / "other.json"
+        for path in (stack, policy, other):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        commits = []
+        for change in (("stack", "one"), ("other", "a"), ("stack", "two"), ("other", "b")):
+            {"stack": stack, "other": other}[change[0]].write_text(change[1], encoding="utf-8")
+            policy.write_text("{}", encoding="utf-8")
+            subprocess.run([*git, "add", "-A"], check=True)
+            subprocess.run([*git, "commit", "-q", "-m", "-".join(change)], check=True)
+            commits.append(subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip())
+        applied = {}
+
+        def apply(argv: list[str]) -> int:
+            tree = pathlib.Path(argv[argv.index("--tree") + 1])
+            applied["argv"] = argv[:2]
+            applied["stack"] = (tree / "platforms" / "foundation-platform" / "infra" / "aws-ci" / "main.tf").read_text(encoding="utf-8")
+            return 0
+
+        with mock.patch.object(self.module, "ROOT", work), mock.patch.object(self.module, "PLATFORM", work / "platforms" / "foundation-platform"), \
+                mock.patch.object(self.module, "work_root", return_value=work / "work"), mock.patch.object(self.module, "main", side_effect=apply), \
+                redirect_stdout(io.StringIO()):
+            # The newest change to the stack's own files is the third commit: its parent, the second, is what was applied
+            # before it (a later change elsewhere moves nothing).
+            self.assertEqual(self.module.before_the_last_change(self.module.contract(), {"dir": "infra/aws-ci"}, commits[3]), commits[1])
+            self.assertEqual(self.module.rollback("ci", commits[3]), 0)
+        self.assertEqual(applied, {"argv": ["apply", "ci"], "stack": "one"})
+        self.assertFalse((work / "work" / "rollback" / commits[1]).exists(), "the earlier files are removed after the apply")
+
+
 class RefusalsAndTheNewestRelease(unittest.TestCase):
     def test_ci_never_applies_the_stacks_only_sso_applies(self) -> None:
-        # The CI identity's fixed layer (ci.root, root ADR-0640) and, until its own pipeline applies it, infra/aws-ci.
+        # The CI identity's fixed layer (ci.root, root ADR-0640) alone.
         module = load()
         sso = [name for name, stack in module.stacks(module.contract()).items() if stack["applied_by"] == "sso"]
-        self.assertIn("ci-root", sso)
+        self.assertEqual(sso, ["ci-root"])
         self.assertEqual(module.stacks(module.contract())["ci-root"]["dir"], module.contract()["ci"]["root"]["dir"])
         for name in sso:
             with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), self.assertRaises(SystemExit) as raised:

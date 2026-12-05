@@ -176,3 +176,25 @@ PR 의 시험이 모든 신뢰를 이 저장소의 주체와 main 전용 환경�
 - **환경에 사람 검토자.** 사장의 단계가 다시 생긴다. 승인은 병합 대기열이다.
 - **edge 키와 카나리아 칸을 1층에.** IAM 파이프라인 역할이 키 정책(자원 정책)을 쓰게 된다(D2).
 - **서비스 허용 목록의 천장.** 새 서비스마다 SSO 가 된다(12건 중 4건: ssm·autoscaling·backup·access-analyzer). 지금 닿는 끝보다 좁히는 것도 아니다.
+
+## 덧붙임 (2026-12-05, W132 둘째 PR)
+
+첫째 PR 의 SSO 적용(2faa01dbf, 코디네이터)이 끝났다: `ci-root` 는 가져오기 11·만들기 4·바꾸기 9, `ci` 는 놓아주기 11·바꾸기 2, 다시 계획하면 둘 다 바뀜이 없다.
+둘째 PR 이 §4·§5 의 흐름을 연다. 계약 `ci.stacks.ci.applied_by` 는 `iam` 이다. aws-apply 의 잡은 넷이다.
+
+- `ci`(aws-ci-iam): `infra/aws-ci` 를 적용한다.
+- `ci-check`(aws-platform-prod, 바뀐 run 에서만): 계획 역할로 모든 스택을 계획한다.
+- `ci-rollback`(aws-ci-iam, 확인이 실패하면): 마지막 바뀜 전의 `infra/aws-ci` 를 적용하고 실패로 알린다.
+- `ci-root`(aws-ci-iam): 0층을 계획만 한다.
+
+나머지 스택 잡은 `ci` 뒤에 `!cancelled()` 로 돈다. PR 의 계획은 0층도 계획한다. 일회성 `import`·`removed` 블록은 지운다(위 표의 "임시" 는 이제 없다).
+
+같은 PR 을 만들다 생긴 일, 같은 종류를 닫는 것:
+
+- `removed` 블록을 지우다 그 뒤의 `terraform`(백엔드)·`provider` 블록까지 잘랐다. `tofu validate` 와 모든 시험이 통과했고, 읽기 전용 계획만 "Unsetting the previously set backend" 로 멈췄다.
+  시험의 파서가 그 두 블록을 읽지 않았기 때문이다. 그대로 적용됐다면 러너에 빈 상태를 새로 쓰고 CI 역할을 모두 다시 만들려 했다.
+- 파서(`orchestration/tests/aws_stack.py`)가 이제 `terraform`·`provider` 를 읽는다. `EveryAwsStackKeepsItsStateAndItsAccount` 가 모든 AWS 스택(0층 포함)에 대해 아래를 지킨다.
+  - 상태를 계약의 버킷과 제 키에 두고, 잠금 파일과 암호화를 쓴다.
+  - 백엔드와 공급자가 계약의 계정에 묶여 있다.
+  - 두 스택이 한 키를 나눠 쓰지 않는다.
+- 되돌리기가 같은 run 의 `ci` 적용 뒤에 다른 run 의 적용과 엇갈리지 않는 것은 워크플로 단위 동시성(main 에서 한 번에 한 run)이 지킨다. 시험이 그것을 고정한다.

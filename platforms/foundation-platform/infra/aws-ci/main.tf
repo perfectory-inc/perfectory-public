@@ -42,50 +42,6 @@ data "aws_kms_alias" "edge_state" {
   name = local.ci.cloudflare.state_key_alias
 }
 
-# What infra/aws-ci-root adopts (root ADR-0640): this stack lets each go from its state and keeps the object, which the
-# fixed layer's import takes as it is. The SSO profile applies infra/aws-ci-root first, then this stack.
-removed {
-  from = aws_iam_openid_connect_provider.github
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = aws_iam_policy.workload_boundary
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = aws_kms_key.edge_state
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = aws_kms_alias.edge_state
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = aws_secretsmanager_secret.canary_r2
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = aws_secretsmanager_secret_policy.canary_r2
-  lifecycle {
-    destroy = false
-  }
-}
-
 terraform {
   required_version = "1.13.10"
   required_providers {
@@ -110,40 +66,5 @@ provider "aws" {
   allowed_account_ids = [local.account]
   default_tags {
     tags = local.contract.tags
-  }
-}
-
-removed {
-  from = aws_iam_role.plan
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = aws_iam_role.apply
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = aws_iam_role.canary
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = aws_iam_role.cloudflare
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = aws_iam_role.alarm
-  lifecycle {
-    destroy = false
   }
 }
