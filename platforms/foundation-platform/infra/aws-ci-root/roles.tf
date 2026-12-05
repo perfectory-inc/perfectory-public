@@ -9,7 +9,7 @@
 # and never the IAM pipeline's environment, whose job runs no third-party provider), the apply and canary roles main's
 # environment, the Cloudflare and alarm roles their own environments on main (tools/github/environments.json). The plan workflow asks for no token on a fork's pull request,
 # and a fork's run waits for a maintainer's approval before it starts (tools/github/fork-pr-approval.json).
-# Made by infra/aws-ci until root ADR-0640: each is imported by its name, as it is.
+# Made by infra/aws-ci until root ADR-0640, and adopted as they were.
 
 data "aws_iam_policy_document" "plan_trust" {
   statement {
@@ -72,11 +72,6 @@ data "aws_iam_policy_document" "environment_trust" {
   }
 }
 
-import {
-  to = aws_iam_role.plan
-  id = local.ci.plan.role
-}
-
 resource "aws_iam_role" "plan" {
   name                 = local.ci.plan.role
   path                 = local.ci.path
@@ -84,11 +79,6 @@ resource "aws_iam_role" "plan" {
   assume_role_policy   = data.aws_iam_policy_document.plan_trust.json
   max_session_duration = local.ci.plan.session_minutes * 60
   permissions_boundary = aws_iam_policy.ceiling.arn
-}
-
-import {
-  to = aws_iam_role.apply
-  id = local.ci.apply.role
 }
 
 resource "aws_iam_role" "apply" {
@@ -100,11 +90,6 @@ resource "aws_iam_role" "apply" {
   permissions_boundary = aws_iam_policy.ceiling.arn
 }
 
-import {
-  to = aws_iam_role.canary
-  id = local.ci.canary.role
-}
-
 resource "aws_iam_role" "canary" {
   name                 = local.ci.canary.role
   path                 = local.ci.path
@@ -114,11 +99,6 @@ resource "aws_iam_role" "canary" {
   permissions_boundary = aws_iam_policy.ceiling.arn
 }
 
-import {
-  to = aws_iam_role.cloudflare
-  id = local.ci.cloudflare.role
-}
-
 resource "aws_iam_role" "cloudflare" {
   name                 = local.ci.cloudflare.role
   path                 = local.ci.path
@@ -126,11 +106,6 @@ resource "aws_iam_role" "cloudflare" {
   assume_role_policy   = data.aws_iam_policy_document.environment_trust[local.ci.cloudflare.environment].json
   max_session_duration = local.ci.cloudflare.session_minutes * 60
   permissions_boundary = aws_iam_policy.ceiling.arn
-}
-
-import {
-  to = aws_iam_role.alarm
-  id = local.ci.alarm.role
 }
 
 resource "aws_iam_role" "alarm" {

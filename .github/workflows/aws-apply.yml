@@ -8,8 +8,9 @@ name: aws-apply
 # under this workflow; the commit that changed this file has its own release, tools/ci/change-scope.json). Each job
 # checks out that commit, so code and images are one commit, assumes its role, plans its stack and applies a plan that
 # is not empty. First the CI's own permissions (infra/aws-ci, root ADR-0640) with the IAM pipeline role, in environment
-# aws-ci-iam: when they changed, the job plans every stack as the plan role and, if one fails, applies infra/aws-ci as
-# it was before its last change, so a merged change cannot leave every pull request unable to plan. Then, as the apply
+# aws-ci-iam: when they changed, a job of aws-platform-prod plans every stack as the plan role and, if one fails, a fresh
+# aws-ci-iam job applies infra/aws-ci as it was before its last change, so a merged change cannot leave every pull
+# request unable to plan. Then, as the apply
 # role (it trusts only environment aws-platform-prod; both environments let only main in), whatever the CI's apply
 # gave: the Lakekeeper canary (root ADR-0633: a job, not a stack; it runs only when prod's plan changes its inputs,
 # terraform_data.canary_inputs), then Lakekeeper prod (a manual snapshot of its database first), then platform (after
@@ -322,9 +323,10 @@ jobs:
 
   ci:
     # Root ADR-0640: the CI's own permissions, first. The IAM pipeline role writes only the CI roles' policies, each under
-    # the ceiling of the fixed layer (infra/aws-ci-root), which no change here reaches. When the apply changed them, the
-    # plan role (it trusts this environment too) plans every stack; if one fails, the stack is applied as it was before its
-    # last change and the job fails, which the alarm tells.
+    # the ceiling of the fixed layer (infra/aws-ci-root), which no change here reaches. This job runs this commit's own
+    # scripts and infra/aws-ci alone (its one provider pinned by its lock file): every other stack's plan, with
+    # third-party providers and modules, runs in another environment, so no token they can mint is one the IAM pipeline
+    # role trusts.
     needs: [target]
     if: ${{ needs.target.outputs.commit != '' }}
     name: Apply the CI's own permissions
@@ -337,14 +339,13 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    outputs:
+      changes: ${{ steps.apply.outputs.changes }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
           ref: ${{ needs.target.outputs.commit }}
-          # The rollback reads the stack as an earlier commit had it.
-          fetch-depth: 0
-          filter: blob:none
       - name: Generate the declared artifacts (root ADR-0418)
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
@@ -362,31 +363,88 @@ jobs:
         env:
           COMMIT: ${{ needs.target.outputs.commit }}
         run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply ci --commit "$COMMIT" --github-output --summary "$GITHUB_STEP_SUMMARY"
+      - name: Tell the alarm channel the apply failed
+        if: ${{ failure() }}
+        env:
+          COMMIT: ${{ needs.target.outputs.commit }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/deploy/aws-stack.py notify ci --commit "$COMMIT" --run "$RUN_URL"
+
+  ci-check:
+    # Root ADR-0640 D4: when the CI's permissions changed, the plan role (it trusts this environment, and reads only what
+    # the apply role here reads already) plans every stack, so a merged change that left pull requests unable to plan
+    # is found at once. Its failure is told by the rollback below (the plan role publishes nothing).
+    needs: [target, ci]
+    if: ${{ needs.ci.outputs.changes == 'true' }}
+    name: Plan every stack as the plan role
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    environment: aws-platform-prod
+    concurrency:
+      group: aws-apply-ci-check
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.target.outputs.commit }}
+      - name: Generate the declared artifacts (root ADR-0418)
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Install OpenTofu
+        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
       - name: Assume the plan role
-        if: ${{ steps.apply.outputs.changes == 'true' }}
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-plan
           aws-region: ap-northeast-2
           role-session-name: aws-apply-ci-check-${{ github.run_id }}
           role-duration-seconds: 3600
-      - name: Plan every stack as the plan role
-        id: check
-        if: ${{ steps.apply.outputs.changes == 'true' }}
-        continue-on-error: true
+      - name: Plan every stack
         env:
           COMMIT: ${{ needs.target.outputs.commit }}
         run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py check-plans --commit "$COMMIT" --summary "$GITHUB_STEP_SUMMARY"
-      - name: Assume the IAM pipeline role to roll back
-        if: ${{ steps.check.outcome == 'failure' }}
+
+  ci-rollback:
+    # Root ADR-0640 D4: the plan role could not plan every stack after the CI's permissions changed. A fresh job of the
+    # IAM pipeline's environment applies infra/aws-ci as it was before its last change (that commit's files, the same
+    # state) and fails, which the alarm tells: revert or fix that change, which pull requests can plan again.
+    needs: [target, ci-check]
+    if: ${{ !cancelled() && needs.ci-check.result == 'failure' }}
+    name: Roll the CI's own permissions back
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    environment: aws-ci-iam
+    concurrency:
+      group: aws-apply-ci
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.target.outputs.commit }}
+          # The rollback reads infra/aws-ci as an earlier commit had it.
+          fetch-depth: 0
+          filter: blob:none
+      - name: Generate the declared artifacts (root ADR-0418)
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Install OpenTofu
+        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Assume the IAM pipeline role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci-root/perfectory-ci-iam
           aws-region: ap-northeast-2
           role-session-name: aws-apply-ci-rollback-${{ github.run_id }}
           role-duration-seconds: 3600
-      - name: Roll the CI's permissions back
-        if: ${{ steps.check.outcome == 'failure' }}
+      - name: Apply infra/aws-ci as it was before its last change
         env:
           COMMIT: ${{ needs.target.outputs.commit }}
         run: |
@@ -418,6 +476,9 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ needs.target.outputs.commit }}
+      - name: Generate the declared artifacts (root ADR-0418)
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
       - name: Assume the IAM pipeline role
@@ -429,7 +490,7 @@ jobs:
           role-duration-seconds: 3600
       - name: Plan the fixed layer, which only SSO applies
         run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py plan ci-root --no-lock --require-no-changes --summary "$GITHUB_STEP_SUMMARY"
-      - name: Tell the alarm channel the check failed
+      - name: Tell the alarm channel the apply failed
         if: ${{ failure() }}
         env:
           COMMIT: ${{ needs.target.outputs.commit }}

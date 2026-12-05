@@ -276,12 +276,7 @@ data "aws_iam_policy_document" "workload_boundary" {
   }
 }
 
-# Made by infra/aws-ci until root ADR-0640, under the same name and path.
-import {
-  to = aws_iam_policy.workload_boundary
-  id = local.workload_boundary
-}
-
+# Made by infra/aws-ci until root ADR-0640, under the same name and path, and adopted as it was.
 resource "aws_iam_policy" "workload_boundary" {
   name        = local.ci.boundary
   path        = local.ci.path

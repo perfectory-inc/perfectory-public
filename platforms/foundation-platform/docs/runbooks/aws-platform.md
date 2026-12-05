@@ -42,16 +42,19 @@ last_reviewed: 2026-11-29
 
 - 실패하면 그 잡이 플랫폼의 경보 주제로 알리고 Slack 에 뜬다(스택·커밋·run 주소만). OIDC 자체가 실패하면 알릴 자격이 없다: GitHub 의 실패 메일과
   `main-health` 가 본다.
-- `ci` 잡의 실패는 "SSO 적용이 필요하다" 는 뜻이다(아래 'CI 의 신원').
+- CI 의 권한(`infra/aws-ci`, 루트 ADR-0640)이 맨 먼저다. `ci` 잡이 IAM 파이프라인 역할로 적용하고(환경 `aws-ci-iam`), 바뀐 run 에서는
+  `ci-check` 가 계획 역할로 모든 스택을 계획한다. 하나라도 계획되지 않으면 `ci-rollback` 이 `infra/aws-ci` 를 그 마지막 바뀜 전 커밋의 것으로
+  다시 적용하고 실패로 알린다: 그 바뀜을 되돌리거나 고치는 PR 을 낸다(PR 의 계획은 되돌린 권한으로 돈다). 나머지 스택은 `ci` 의 결과와 상관없이
+  그 뒤에 돈다. `ci-root` 잡의 실패는 "0층에 SSO 적용이 필요하다" 는 뜻이다(아래 'CI 의 신원'). 아무것도 막지 않는다.
 - 상태 버킷의 설정이나 역할의 신뢰를 바꾸는 PR 은 CI 의 적용이 권한 거부로 실패한다. 병합 뒤 아래 '비상 적용' 으로 그 스택을 SSO 로 적용한다.
 - 잠금: 스택마다 잡 하나와 동시성 묶음 하나다. 노트북의 비상 적용도 같은 S3 잠금을 잡는다. 잡이 시한(세션보다 짧다)에 죽어 잠금이 남으면
   비상 적용에서 `tofu force-unlock <ID>` 로 푼다(그 ID 는 다음 계획의 오류에 나온다).
 
 ## 비상 적용 (노트북)
 
-CI 가 멈췄을 때, CI 가 바꾸지 못하는 것(`aws-ci`, 상태 버킷의 설정, 역할의 신뢰)을 바꿀 때, 남은 잠금을 풀 때만 한다.
+CI 가 멈췄을 때, CI 가 바꾸지 못하는 것(0층 `aws-ci-root`, 상태 버킷의 설정, 역할의 신뢰)을 바꿀 때, 남은 잠금을 풀 때만 한다.
 적용은 CI 와 같은 스크립트 하나로 한다: `scripts/deploy/aws-stack.py <plan|apply> <스택>`. 스택은 계약 `ci.stacks` 의 이름이다(`platform`, `lakekeeper-dev`,
-`lakekeeper-prod`, `ci`). 그 스크립트가 순서대로:
+`lakekeeper-prod`, `ci`)와 0층 `ci-root` 다. 그 스크립트가 순서대로:
 
 1. 자격의 계정이 계약의 `account.id` 인지 본다(공급자의 `allowed_account_ids` 가 같은 것을 다시 막는다).
 2. 스택의 변수(계약의 `variables`)를 만든다. 사람이 치지 않는다: 예산 메일 주소는 예산의 알림 구독자에서, VPC 의 주소 블록은 VPC 에서, 경보 채널의
@@ -106,13 +109,12 @@ rm -f "$TF_DATA_DIR/bootstrap.tfstate" "$TF_DATA_DIR/bootstrap.tfstate.backup"
   CI 의 어떤 역할도 이것을 바꾸지 못하므로(천장이 거부하고, IAM 파이프라인 역할의 정책이 다시 거부한다), CI 가 제게 줄 수 있는 최대는 여기서 정해진다.
   바꾸는 일은 드물다: 천장이나 일 경계의 거부를 바꿀 때, CI 역할이나 데이터를 품는 CI 의 자원(키·칸)을 새로 둘 때, 신뢰를 바꿀 때다.
 - **1층 `infra/aws-ci`**: CI 역할이 무엇을 하나, 곧 그 정책만이다. 모든 역할이 천장을 달고, 그 정책은 IAM 파이프라인 역할만 쓴다. 스택이 새 서비스의 자원을 쓰기 시작하면
-  `orchestration/tests/test_aws_ci_identity.py` 가 그 PR 에서 알려 준다(형의 서비스를 두 역할에 더하라고). ADR-0640 의 둘째 PR 전까지는 이 층도 SSO 로 적용한다.
+  `orchestration/tests/test_aws_ci_identity.py` 가 그 PR 에서 알려 준다(형의 서비스를 두 역할에 더하라고). 병합되면 aws-apply 의 `ci` 잡이 적용한다.
 
 ```bash
 export AWS_PROFILE=perfectory-platform-prod-admin
 python3 scripts/deploy/aws-stack.py plan ci-root   # 이름만 보인다
 python3 scripts/deploy/aws-stack.py apply ci-root  # CI 안에서는 거부한다
-python3 scripts/deploy/aws-stack.py apply ci       # 0층 다음에(둘째 PR 전까지)
 ```
 
 - **ADR-0640 의 첫 적용(한 번, 순서가 중요하다)**: 그 첫째 PR 이 병합되면, 한 SSO 세션에서 `apply ci-root` → `apply ci` 를 한다.

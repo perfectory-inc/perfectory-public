@@ -865,7 +865,7 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
 
     def test_each_stack_ci_applies_has_its_own_job_in_the_environment(self) -> None:
         jobs = workflow("aws-apply.yml")["jobs"]
-        expected = {name: f"apply {name}" for name in ci_stacks()} | {"ci-identity": "plan ci"}
+        expected = {name: f"apply {name}" for name in ci_stacks()}
         for job_id in expected:
             job = jobs[job_id]
             [apply] = assumed(job)
@@ -876,7 +876,8 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
             self.assertLessEqual(int(apply["role-duration-seconds"]), ci()["apply"]["session_minutes"] * 60, job_id)
             runs = " ".join(str(step.get("run", "")) for step in job["steps"])
             self.assertIn(f"aws-stack.py {expected[job_id]}", runs, job_id)
-        self.assertEqual({job_id for job_id, job in jobs.items() if assumed(job)}, set(expected) | {"lakekeeper-canary", "lakekeeper-dev-files"})
+        self.assertEqual({job_id for job_id, job in jobs.items() if assumed(job)},
+                         set(expected) | {"lakekeeper-canary", "lakekeeper-dev-files", "ci", "ci-check", "ci-rollback", "ci-root"})
 
     def test_a_stack_runs_after_the_one_it_names(self) -> None:
         jobs = workflow("aws-apply.yml")["jobs"]
@@ -887,6 +888,80 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
                 # The order only: a failed earlier stack does not skip this one (W131).
                 self.assertIn(stack["after"], needs, name)
                 self.assertIn("!cancelled()", jobs[name]["if"], name)
+
+    def test_every_stack_runs_after_the_ci_s_own_permissions_whatever_their_result(self) -> None:
+        # Root ADR-0640 D3: the CI's permissions first, so a stack that needs a new grant gets it in the same run; the
+        # order only, so a failed apply of them skips nothing.
+        jobs = workflow("aws-apply.yml")["jobs"]
+        for job_id, job in jobs.items():
+            if job_id in ("target", "ci", "ci-check", "ci-rollback", "ci-root"):
+                continue
+            ancestors, queue = set(), list(job["needs"])
+            while queue:
+                need = queue.pop()
+                if need not in ancestors:
+                    ancestors.add(need)
+                    queue.extend(jobs[need].get("needs", []))
+            self.assertIn("ci", ancestors, job_id)
+            if "ci" in job["needs"]:
+                self.assertIn("!cancelled()", job["if"], job_id)
+
+
+def iam_role_arn() -> str:
+    return f"arn:aws:iam::{contract()['account']['id']}:role{ci()['root']['path']}{ci()['iam']['role']}"
+
+
+class TheCiPipelineJobs(unittest.TestCase):
+    """Root ADR-0640: the jobs of the IAM pipeline's environment run infra/aws-ci and the fixed layer's plan alone (no
+    other stack's third-party providers hold a token that role trusts); the self-check runs in main's apply environment
+    as the plan role, and its failure rolls the CI's permissions back in a fresh job."""
+
+    def jobs(self) -> dict:
+        return workflow("aws-apply.yml")["jobs"]
+
+    def runs(self, job: dict) -> str:
+        return " ".join(str(step.get("run", "")) for step in job["steps"])
+
+    def test_the_iam_pipeline_s_jobs_assume_its_role_and_run_nothing_else(self) -> None:
+        commands = {"ci": ["aws-stack.py apply ci --commit", "aws-stack.py notify ci "],
+                    "ci-rollback": ["aws-stack.py rollback ci --commit", "aws-stack.py notify ci "],
+                    "ci-root": ["aws-stack.py plan ci-root --no-lock --require-no-changes", "aws-stack.py notify ci-root "]}
+        jobs = self.jobs()
+        self.assertEqual({job_id for job_id, job in jobs.items() if job.get("environment") == ci()["iam"]["environment"]}, set(commands))
+        for job_id, wanted in commands.items():
+            job = jobs[job_id]
+            self.assertEqual([step["role-to-assume"] for step in assumed(job)], [iam_role_arn()], job_id)
+            self.assertLessEqual(int(assumed(job)[0]["role-duration-seconds"]), ci()["iam"]["session_minutes"] * 60, job_id)
+            self.assertLess(job["timeout-minutes"], ci()["iam"]["session_minutes"], job_id)
+            stack_calls = [step["run"] for step in job["steps"] if "aws-stack.py" in str(step.get("run", ""))]
+            for call in stack_calls:
+                self.assertTrue(any(command in call for command in wanted), f"{job_id}: {call}")
+            for command in wanted:
+                self.assertIn(command, self.runs(job), job_id)
+            # Nothing but this commit's own scripts (the declared artifacts, root ADR-0418) and those stacks: no other
+            # stack's providers or modules.
+            others = [step.get("uses") for step in job["steps"] if step.get("uses") and not str(step["uses"]).startswith(("actions/checkout@", CONFIGURE))]
+            self.assertEqual(others, [], job_id)
+        self.assertEqual(jobs["ci"]["outputs"], {"changes": "${{ steps.apply.outputs.changes }}"})
+        self.assertIn("--github-output", self.runs(jobs["ci"]))
+        self.assertEqual(jobs["ci"]["concurrency"], jobs["ci-rollback"]["concurrency"])
+
+    def test_the_self_check_plans_every_stack_as_the_plan_role_in_main_s_apply_environment(self) -> None:
+        job = self.jobs()["ci-check"]
+        self.assertEqual(job["environment"], ci()["environment"])
+        self.assertEqual(job["needs"], ["target", "ci"])
+        self.assertEqual(job["if"], "${{ needs.ci.outputs.changes == 'true' }}")
+        self.assertEqual([step["role-to-assume"] for step in assumed(job)], [role_arn("plan")])
+        self.assertIn("aws-stack.py check-plans --commit", self.runs(job))
+
+    def test_a_failed_self_check_rolls_the_ci_s_permissions_back_and_fails(self) -> None:
+        job = self.jobs()["ci-rollback"]
+        self.assertEqual(job["needs"], ["target", "ci-check"])
+        self.assertEqual(job["if"], "${{ !cancelled() && needs.ci-check.result == 'failure' }}")
+        [checkout] = [step for step in job["steps"] if str(step.get("uses", "")).startswith("actions/checkout@")]
+        self.assertEqual(checkout["with"]["fetch-depth"], 0, "the rollback reads an earlier commit")
+        [rollback] = [step for step in job["steps"] if "aws-stack.py rollback ci" in str(step.get("run", ""))]
+        self.assertTrue(rollback["run"].rstrip().endswith("exit 1"), "the rolled-back run fails, which the alarm tells")
 
 
 

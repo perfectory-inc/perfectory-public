@@ -69,11 +69,6 @@ provider "aws" {
 
 # GitHub's token issuer. AWS checks this issuer's certificate against its own trusted root CAs, so no thumbprint is
 # kept (the provider's documentation names GitHub among those issuers). Made by infra/aws-ci until root ADR-0640.
-import {
-  to = aws_iam_openid_connect_provider.github
-  id = local.oidc_provider
-}
-
 resource "aws_iam_openid_connect_provider" "github" {
   url            = "https://${local.ci.oidc.issuer}"
   client_id_list = [local.ci.oidc.audience]
