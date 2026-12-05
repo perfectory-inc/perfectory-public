@@ -67,51 +67,139 @@ pub fn cgroup_peak_bytes_from(read: &dyn Fn(&Path) -> Option<String>) -> Option<
     read(&file)?.trim().parse::<u64>().ok()
 }
 
-/// The environment variable an AWS lane's task sets to its size class's memory, in bytes.
+/// The variable the ECS agent sets in every container of a task: the base URI of the task metadata
+/// endpoint version 4.
 ///
-/// Set by `orchestration/dagster/aws/collect_lane.py` `memory_environment`. A container on ECS Fargate
-/// sees neither its task's cgroup limit (the task's cgroup is above the container's, which sets
-/// none) nor its task's memory in `/proc/meminfo` (the microVM's), so without it a `DuckDB` would
-/// plan for memory the task does not have and be killed instead of spilling (W129, 2026-12-05).
-pub const TASK_MEMORY_ENV: &str = "FOUNDATION_PLATFORM_TASK_MEMORY_BYTES";
+/// `${ECS_CONTAINER_METADATA_URI_V4}/task` answers the task's `Limits` ("The resource limits
+/// specified at the task levels such as CPU (expressed in vCPUs) and memory", in MiB) and
+/// `${...}/task/stats` each container's Docker stats, `memory_stats.usage` among them
+/// (<https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-metadata-endpoint-v4-fargate.html>).
+/// A container on ECS Fargate sees no limit of its own in its cgroup (the task's is on the cgroup
+/// above it) and the micro VM's memory in `/proc/meminfo`, so the endpoint is where its real limit
+/// is, as a JVM's container support reads it (W129, 2026-12-05).
+pub const ECS_METADATA_ENV: &str = "ECS_CONTAINER_METADATA_URI_V4";
+
+/// How long a metadata request may take: the agent answers on the task's own link-local address.
+const ECS_METADATA_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+const MIB: u64 = 1024 * 1024;
 
 /// The bytes this process may still allocate.
 ///
-/// The smallest headroom of its cgroup chain, the host's available memory and its task's declared
-/// memory ([`TASK_MEMORY_ENV`]). `None` when the platform publishes none of them (not Linux).
+/// Its cgroup chain's smallest headroom where the cgroup shows a limit, else its ECS task's (the
+/// task's memory limit minus what its containers use, [`ECS_METADATA_ENV`]), each held to the
+/// host's `MemAvailable`, which alone bounds it last. `None` when the platform publishes none of
+/// them (not Linux).
 #[must_use]
 pub fn available_bytes() -> Option<u64> {
-    within_task(
-        available_bytes_from(&|path| std::fs::read_to_string(path).ok()),
-        task_memory_bytes(),
+    available_bytes_with(
+        &|path| std::fs::read_to_string(path).ok(),
+        &ecs_task_headroom,
     )
 }
 
-/// The task's declared memory ([`TASK_MEMORY_ENV`]), when the environment sets one.
-#[must_use]
-pub fn task_memory_bytes() -> Option<u64> {
-    std::env::var(TASK_MEMORY_ENV)
-        .ok()
-        .and_then(|text| text.trim().parse::<u64>().ok())
-}
-
-/// `available` held to the task's declared memory.
-#[must_use]
-pub fn within_task(available: Option<u64>, task: Option<u64>) -> Option<u64> {
-    match (available, task) {
-        (Some(available), Some(task)) => Some(available.min(task)),
-        (one, other) => one.or(other),
-    }
-}
-
-/// [`available_bytes`] over an injected file reader, so the parsing is tested without a kernel.
+/// [`available_bytes`] off ECS: the cgroup and the host only.
 pub fn available_bytes_from(read: &dyn Fn(&Path) -> Option<String>) -> Option<u64> {
-    let cgroup = read(Path::new("/proc/self/cgroup")).and_then(|text| cgroup_headroom(&text, read));
+    available_bytes_with(read, &|| None)
+}
+
+/// [`available_bytes`] over an injected file reader and ECS task headroom.
+pub fn available_bytes_with(
+    read: &dyn Fn(&Path) -> Option<String>,
+    ecs_task: &dyn Fn() -> Option<u64>,
+) -> Option<u64> {
+    let cgroup = read(Path::new("/proc/self/cgroup"))
+        .and_then(|text| cgroup_headroom(&text, read))
+        .or_else(ecs_task);
     let host = read(Path::new("/proc/meminfo")).and_then(|text| mem_available(&text));
     match (cgroup, host) {
         (Some(cgroup), Some(host)) => Some(cgroup.min(host)),
         (one, other) => one.or(other),
     }
+}
+
+/// The ECS task's memory limit minus what its containers use now; `None` off ECS, or when the
+/// endpoint states no task limit. A task whose stats cannot be read counts as using nothing.
+#[must_use]
+pub fn ecs_task_headroom() -> Option<u64> {
+    let base = std::env::var(ECS_METADATA_ENV).ok()?;
+    let limit = task_limit_bytes(&ecs_get(&base, "/task")?)?;
+    let used = ecs_get(&base, "/task/stats")
+        .and_then(|stats| task_usage_bytes(&stats))
+        .unwrap_or(0);
+    Some(limit.saturating_sub(used))
+}
+
+/// `Limits.Memory` (MiB) of a task metadata answer, in bytes.
+fn task_limit_bytes(task: &str) -> Option<u64> {
+    let value: serde_json::Value = serde_json::from_str(task).ok()?;
+    value
+        .get("Limits")?
+        .get("Memory")?
+        .as_f64()
+        .filter(|mib| mib.is_finite() && *mib > 0.0)
+        .map(|mib| {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let whole = mib as u64;
+            whole.saturating_mul(MIB)
+        })
+}
+
+/// The sum of every container's `memory_stats.usage` of a task stats answer.
+fn task_usage_bytes(stats: &str) -> Option<u64> {
+    let value: serde_json::Value = serde_json::from_str(stats).ok()?;
+    let containers = value.as_object()?;
+    Some(
+        containers
+            .values()
+            .filter_map(|container| container.get("memory_stats")?.get("usage")?.as_u64())
+            .sum(),
+    )
+}
+
+/// The body of `GET <base><path>` on the metadata endpoint, a plain-HTTP link-local address; `None`
+/// on any failure or a status other than 200.
+fn ecs_get(base: &str, path: &str) -> Option<String> {
+    use std::io::{Read as _, Write as _};
+
+    let (authority, prefix) = split_http_uri(base)?;
+    let address = std::net::ToSocketAddrs::to_socket_addrs(&authority)
+        .ok()?
+        .next()?;
+    let mut stream = std::net::TcpStream::connect_timeout(&address, ECS_METADATA_TIMEOUT).ok()?;
+    stream.set_read_timeout(Some(ECS_METADATA_TIMEOUT)).ok()?;
+    stream.set_write_timeout(Some(ECS_METADATA_TIMEOUT)).ok()?;
+    write!(
+        stream,
+        "GET {prefix}{path} HTTP/1.0\r\nHost: {authority}\r\nConnection: close\r\n\r\n"
+    )
+    .ok()?;
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).ok()?;
+    http_body(&answer).map(str::to_owned)
+}
+
+/// The authority (`host:port`, port 80 when none) and the path of a plain `http://` URI.
+fn split_http_uri(uri: &str) -> Option<(String, String)> {
+    let rest = uri.strip_prefix("http://")?;
+    let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
+    if authority.is_empty() {
+        return None;
+    }
+    let authority = if authority.contains(':') {
+        authority.to_owned()
+    } else {
+        format!("{authority}:80")
+    };
+    let path = format!("/{}", path.trim_end_matches('/'));
+    Some((authority, if path == "/" { String::new() } else { path }))
+}
+
+/// The body of an HTTP answer whose status is 200.
+fn http_body(answer: &str) -> Option<&str> {
+    let (head, body) = answer.split_once("\r\n\r\n")?;
+    let status = head.lines().next()?.split_whitespace().nth(1)?;
+    (status == "200").then_some(body)
 }
 
 /// The smallest `limit − usage` over the process's cgroup and its ancestors; `None` when no level
@@ -289,36 +377,49 @@ mod tests {
     }
 
     #[test]
-    fn a_task_s_declared_memory_bounds_what_the_kernel_shows() {
-        // ECS Fargate: the container's cgroup sets no limit and /proc/meminfo is the microVM's.
+    fn on_ecs_the_task_s_limit_is_read_where_the_cgroup_shows_none() {
+        // ECS Fargate: the container's cgroup sets no limit and /proc/meminfo is the micro VM's.
         let read = files(&[
-            (
-                "/proc/self/cgroup",
-                "0::/
-"
-                .to_owned(),
-            ),
-            (
-                "/sys/fs/cgroup/memory.max",
-                "max
-"
-                .to_owned(),
-            ),
-            (
-                "/proc/meminfo",
-                "MemAvailable:   33554432 kB
-"
-                .to_owned(),
-            ),
+            ("/proc/self/cgroup", "0::/\n".to_owned()),
+            ("/sys/fs/cgroup/memory.max", "max\n".to_owned()),
+            ("/proc/meminfo", "MemAvailable:   33554432 kB\n".to_owned()),
         ]);
         assert_eq!(available_bytes_from(&read), Some(32 * GIB));
         assert_eq!(
-            within_task(available_bytes_from(&read), Some(16 * GIB)),
-            Some(16 * GIB)
+            available_bytes_with(&read, &|| Some(15 * GIB)),
+            Some(15 * GIB)
         );
-        assert_eq!(within_task(Some(4 * GIB), Some(16 * GIB)), Some(4 * GIB));
-        assert_eq!(within_task(None, Some(16 * GIB)), Some(16 * GIB));
-        assert_eq!(within_task(Some(4 * GIB), None), Some(4 * GIB));
+        // A cgroup that shows a limit is the process's own and wins over the task's.
+        let capped = files(&[
+            ("/proc/self/cgroup", "0::/\n".to_owned()),
+            ("/sys/fs/cgroup/memory.max", format!("{}", 4 * GIB)),
+            ("/proc/meminfo", "MemAvailable:   33554432 kB\n".to_owned()),
+        ]);
+        assert_eq!(
+            available_bytes_with(&capped, &|| Some(15 * GIB)),
+            Some(4 * GIB)
+        );
+    }
+
+    #[test]
+    fn the_task_metadata_answers_are_read_as_aws_documents_them() {
+        // The shape of the v4 Fargate examples: Limits in vCPU and MiB, stats keyed by container.
+        let task = r#"{"Cluster":"synthetic","Limits":{"CPU":4,"Memory":16384},"Containers":[]}"#;
+        assert_eq!(task_limit_bytes(task), Some(16 * GIB));
+        assert_eq!(task_limit_bytes(r#"{"Cluster":"synthetic"}"#), None);
+        let stats = r#"{"a1":{"memory_stats":{"usage":1073741824}},"b2":{"memory_stats":{"usage":536870912}},"c3":null}"#;
+        assert_eq!(task_usage_bytes(stats), Some(GIB + GIB / 2));
+        assert_eq!(
+            split_http_uri("http://169.254.170.2/v4/synthetic-id"),
+            Some(("169.254.170.2:80".to_owned(), "/v4/synthetic-id".to_owned()))
+        );
+        assert_eq!(
+            split_http_uri("http://127.0.0.1:51678/v4/x/"),
+            Some(("127.0.0.1:51678".to_owned(), "/v4/x".to_owned()))
+        );
+        assert_eq!(split_http_uri("https://169.254.170.2/v4/x"), None);
+        assert_eq!(http_body("HTTP/1.1 200 OK\r\nA: b\r\n\r\n{}"), Some("{}"));
+        assert_eq!(http_body("HTTP/1.1 404 Not Found\r\n\r\n{}"), None);
     }
 
     #[test]

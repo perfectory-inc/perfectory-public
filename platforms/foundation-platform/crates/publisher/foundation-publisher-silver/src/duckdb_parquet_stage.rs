@@ -93,7 +93,7 @@ pub fn open_engine(database: Option<&Path>, spill: Option<&Path>) -> anyhow::Res
         memory_limit_bytes = memory_limit,
         threads,
         spill_ceiling_bytes = ?ceiling,
-        task_memory_bytes = ?crate::process_memory::task_memory_bytes(),
+        ecs_task_headroom_bytes = ?crate::process_memory::ecs_task_headroom(),
         "duckdb engine opened"
     );
     if let (Some(spill), Some(ceiling)) = (spill, ceiling) {

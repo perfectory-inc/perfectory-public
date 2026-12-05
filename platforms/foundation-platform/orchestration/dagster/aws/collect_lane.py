@@ -666,18 +666,14 @@ def attended_environment(lane, tags):
     return {f"{lane['env_prefix']}_FORCE_FULL_REASON": reason} if reason else {}
 
 
-# The publisher's DuckDB setup reads the task's memory from here (foundation-publisher-silver process_memory
-# TASK_MEMORY_ENV): on ECS Fargate the container sees neither its task's cgroup limit nor its task's memory in
-# /proc/meminfo, so without it DuckDB plans for the microVM's memory and the task is killed instead of spilling (W129,
-# 2026-12-05). The log filter lets the one line saying what DuckDB was given reach the task's log.
-TASK_MEMORY_ENV = "FOUNDATION_PLATFORM_TASK_MEMORY_BYTES"
+# The one line of the publisher's DuckDB setup that says what each engine was given (its memory limit, read from the
+# ECS task metadata endpoint on Fargate, its threads and spill ceiling): the evidence of a run killed for memory (W129).
 ENGINE_LOG_FILTER = "foundation_publisher_silver::duckdb_parquet_stage=info"
 
 
-def memory_environment(platform, lane):
-    """The lane's task memory (its size class's, in bytes) and the DuckDB engine line's log filter."""
-    memory = platform["collect"]["size_classes"][lane["size"]]["memory"]
-    return {TASK_MEMORY_ENV: str(int(memory) * 2**20), "RUST_LOG": ENGINE_LOG_FILTER}
+def engine_log_environment():
+    """The log filter that lets the DuckDB engine line reach the task's log."""
+    return {"RUST_LOG": ENGINE_LOG_FILTER}
 
 
 def reader_environment(reader, refresh):
