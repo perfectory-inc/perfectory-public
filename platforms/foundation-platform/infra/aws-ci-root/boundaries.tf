@@ -3,7 +3,10 @@
 # entities", DelegatedUserBoundary's CreateOrChangeOnlyWithBoundary, NoBoundaryPolicyEdit and NoBoundaryUserDelete).
 #
 # - The ceiling (root ADR-0640): every role under ci.path carries it, and so does the IAM pipeline role. It is what CI
-#   can ever grant itself: a merged change of infra/aws-ci may rewrite the CI roles' own policies, never past it.
+#   can ever grant itself: a merged change of infra/aws-ci may rewrite the CI roles' own policies, never past it. Every
+#   deny a CI role must keep whatever its policies say is here (the fixed layer, the CI's roles themselves, the
+#   boundaries, users and keys, trusts, the organization, the state bucket's settings, sharing, public secret policies,
+#   a key's lockout check, workload data), not in infra/aws-ci, which the pipeline changes.
 # - The workload boundary (root ADR-0627 §4): every role of the stacks CI applies carries it. Nothing in IAM but
 #   reading and handing a role to a service, nothing of the organization or the account, nothing of the states, never
 #   a CI role, and no resource policy that opens a resource to another principal. No workload of the stacks needs
@@ -41,46 +44,82 @@ data "aws_iam_policy_document" "ceiling" {
     actions   = ["*"]
     resources = ["*"]
   }
-  # This layer's roles, its policies, the workload boundary and GitHub's provider: read, never changed, handed on or
-  # assumed (AWS's NoBoundaryPolicyEdit, widened to the whole layer).
+  # This layer: its roles, its policies, the workload boundary, GitHub's provider, the edge states' key, the canary's
+  # slot and its state. Read, and used as they are for (the Cloudflare role encrypts the edge states with the key, the
+  # canary role reads the slot, whose own policy lets no one else; a plan reads the state), never changed, handed on
+  # or assumed (AWS's NoBoundaryPolicyEdit, widened to the whole layer).
   statement {
-    sid         = "NeverTheRootsIdentity"
-    effect      = "Deny"
-    not_actions = ["iam:Get*", "iam:List*"]
-    resources   = [local.root_roles, local.root_policies, local.workload_boundary, local.oidc_provider]
+    sid    = "NeverTheRoot"
+    effect = "Deny"
+    not_actions = [
+      "iam:Get*",
+      "iam:List*",
+      "kms:Decrypt",
+      "kms:Describe*",
+      "kms:Encrypt",
+      "kms:GenerateDataKey*",
+      "kms:Get*",
+      "kms:List*",
+      "s3:GetObject",
+      "secretsmanager:DescribeSecret",
+      "secretsmanager:GetResourcePolicy",
+      "secretsmanager:GetSecretValue",
+      "secretsmanager:ListSecretVersionIds",
+    ]
+    resources = [
+      local.root_roles,
+      local.root_policies,
+      local.workload_boundary,
+      local.oidc_provider,
+      aws_kms_key.edge_state.arn,
+      aws_kms_alias.edge_state.arn,
+      aws_secretsmanager_secret.canary_r2.arn,
+      "${local.state_bucket}/${dirname(local.ci.root.state_key)}/*",
+    ]
   }
-  # The edge states' key: read and used (the Cloudflare role encrypts the edge states with it), never managed.
+  # The CI's roles are this layer's too (roles.tf): who may assume one, its session and its boundary are never a CI
+  # role's to change, only its policies (2026-12-05 review: a role the pipeline could make would trust anything).
   statement {
-    sid         = "NeverTheRootsKey"
-    effect      = "Deny"
-    not_actions = ["kms:Decrypt", "kms:Describe*", "kms:Encrypt", "kms:GenerateDataKey*", "kms:Get*", "kms:List*"]
-    resources   = [aws_kms_key.edge_state.arn, aws_kms_alias.edge_state.arn]
-  }
-  # The canary's slot: read (the slot's own policy lets only the canary role read its value), never written.
-  statement {
-    sid         = "NeverTheRootsSlot"
-    effect      = "Deny"
-    not_actions = ["secretsmanager:DescribeSecret", "secretsmanager:GetResourcePolicy", "secretsmanager:GetSecretValue", "secretsmanager:ListSecretVersionIds"]
-    resources   = [aws_secretsmanager_secret.canary_r2.arn]
-  }
-  # This layer's state: a plan reads it, only the SSO profile writes it.
-  statement {
-    sid         = "NeverTheRootsState"
-    effect      = "Deny"
-    not_actions = ["s3:GetObject"]
-    resources   = ["${local.state_bucket}/${dirname(local.ci.root.state_key)}/*"]
-  }
-  # A role is made, and its policies change, only with one of the two boundaries on it (fails closed: a request
-  # without a boundary has no iam:PermissionsBoundary, and StringNotEquals is true on a missing key).
-  statement {
-    sid       = "RolesOnlyUnderABoundary"
+    sid       = "NeverTheCiRolesThemselves"
     effect    = "Deny"
-    actions   = ["iam:AttachRolePolicy", "iam:CreateRole", "iam:DeleteRolePolicy", "iam:DetachRolePolicy", "iam:PutRolePermissionsBoundary", "iam:PutRolePolicy"]
-    resources = ["*"]
+    actions   = ["iam:CreateRole", "iam:DeleteRole", "iam:PassRole", "iam:PutRolePermissionsBoundary", "iam:TagRole", "iam:UntagRole", "iam:UpdateRole", "iam:UpdateRoleDescription"]
+    resources = [local.ci_roles]
+  }
+  # The CI's policies and infra/aws-ci's state: only the IAM pipeline role writes them.
+  statement {
+    sid       = "OnlyTheIamPipelineChangesTheCi"
+    effect    = "Deny"
+    actions   = ["iam:Attach*", "iam:Create*", "iam:Delete*", "iam:Detach*", "iam:Put*", "iam:Set*", "iam:Tag*", "iam:Untag*", "iam:Update*", "s3:DeleteObject", "s3:PutObject"]
+    resources = [local.ci_roles, local.ci_policies, "${local.state_bucket}/${dirname(local.ci.state_key)}/*"]
+    condition {
+      test     = "ArnNotEquals"
+      variable = "aws:PrincipalArn"
+      values   = [local.iam_role]
+    }
+  }
+  # A role's policies change only with its boundary on it: a CI role's the ceiling, any other role's the workload
+  # boundary, and only another role is made (with the workload boundary). Fails closed: a request without a boundary
+  # has no iam:PermissionsBoundary, and StringNotEquals is true on a missing key.
+  statement {
+    sid       = "CiRolesOnlyUnderTheCeiling"
+    effect    = "Deny"
+    actions   = ["iam:AttachRolePolicy", "iam:DeleteRolePolicy", "iam:DetachRolePolicy", "iam:PutRolePolicy"]
+    resources = [local.ci_roles]
     condition {
       test     = "StringNotEquals"
       variable = "iam:PermissionsBoundary"
-      values   = [local.ceiling, local.workload_boundary]
+      values   = [local.ceiling]
+    }
+  }
+  statement {
+    sid           = "OtherRolesOnlyUnderTheWorkloadBoundary"
+    effect        = "Deny"
+    actions       = ["iam:AttachRolePolicy", "iam:CreateRole", "iam:DeleteRolePolicy", "iam:DetachRolePolicy", "iam:PutRolePermissionsBoundary", "iam:PutRolePolicy"]
+    not_resources = [local.ci_roles]
+    condition {
+      test     = "StringNotEquals"
+      variable = "iam:PermissionsBoundary"
+      values   = [local.workload_boundary]
     }
   }
   # IAM changes only the CI's own roles and policies, the stacks' managed names and the services' own roles.
@@ -88,7 +127,7 @@ data "aws_iam_policy_document" "ceiling" {
     sid           = "IamWritesOnlyOnTheManagedNames"
     effect        = "Deny"
     actions       = local.identity_writes
-    not_resources = concat([local.ci_roles, local.ci_policies, local.service_linked_roles], local.managed_roles, local.managed_policies, local.managed_instance_profiles)
+    not_resources = concat([local.ci_roles, local.ci_policies, local.service_linked_roles], local.managed_iam)
   }
   statement {
     sid       = "NeverLiftABoundaryOrMakeAUserOrAKey"
@@ -121,6 +160,46 @@ data "aws_iam_policy_document" "ceiling" {
       "s3:PutLifecycleConfiguration",
     ]
     resources = [local.state_bucket]
+  }
+  # A resource policy that lets another principal in (root ADR-0627 §4): none of the stacks makes one but the secrets'
+  # own deny policies, which must block public access (BoolIfExists is true on a missing key: a policy that does not
+  # say it blocks public access is refused too).
+  statement {
+    sid       = "NoSharing"
+    effect    = "Deny"
+    actions   = local.ci.sharing
+    resources = ["*"]
+  }
+  statement {
+    sid       = "SecretPoliciesBlockPublicAccess"
+    effect    = "Deny"
+    actions   = ["secretsmanager:PutResourcePolicy"]
+    resources = ["*"]
+    condition {
+      test     = "BoolIfExists"
+      variable = "secretsmanager:BlockPublicPolicy"
+      values   = ["false"]
+    }
+  }
+  # A key's policy is written by the stack that makes it and held to this account by the pull request's test
+  # (test_every_key_policy_of_a_ci_stack_lets_only_this_account_in); KMS's lockout check stays on.
+  statement {
+    sid       = "NoKeyPolicyLockoutBypass"
+    effect    = "Deny"
+    actions   = ["kms:CreateKey", "kms:PutKeyPolicy"]
+    resources = ["*"]
+    condition {
+      test     = "Bool"
+      variable = "kms:BypassPolicyLockoutSafetyCheck"
+      values   = ["true"]
+    }
+  }
+  # No CI role reads a workload's secret or opens a shell in a task: the canary role reads its one slot, nothing else.
+  statement {
+    sid           = "NoWorkloadData"
+    effect        = "Deny"
+    actions       = ["ecs:ExecuteCommand", "secretsmanager:BatchGetSecretValue", "secretsmanager:GetSecretValue"]
+    not_resources = [aws_secretsmanager_secret.canary_r2.arn]
   }
 }
 

@@ -1,0 +1,163 @@
+# The CI's roles (root ADR-0627 §2, ADR-0640): who may assume each is this layer's, what each may do is infra/aws-ci's.
+# A role, its trust, its session and its boundary are set here with the SSO profile; the IAM pipeline role writes only
+# their policies (iam.tf), under the ceiling every one of them carries. So no merged change can make a CI role, or
+# make one trust anything but this repository's subject on main or a pull request (2026-12-05 review of PR-1: a role
+# the pipeline could make would take whatever trust the change gave it).
+#
+# Each trusts GitHub's token for one subject: the plan role a pull request's run (and the IAM pipeline's environment,
+# for its self-check after an apply of infra/aws-ci, root ADR-0640 D4; it reads only, so that subject reaches nothing a
+# pull request's does not), the apply and canary roles main's environment, the Cloudflare and alarm roles their own
+# environments on main (tools/github/environments.json). The plan workflow asks for no token on a fork's pull request,
+# and a fork's run waits for a maintainer's approval before it starts (tools/github/fork-pr-approval.json).
+# Made by infra/aws-ci until root ADR-0640: each is imported by its name, as it is.
+
+data "aws_iam_policy_document" "plan_trust" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.ci.oidc.issuer}:aud"
+      values   = [local.ci.oidc.audience]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.ci.oidc.issuer}:sub"
+      values   = ["${local.subject}:${local.ci.plan.event}", "${local.subject}:environment:${local.ci.iam.environment}"]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "apply_trust" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.ci.oidc.issuer}:aud"
+      values   = [local.ci.oidc.audience]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.ci.oidc.issuer}:sub"
+      values   = ["${local.subject}:environment:${local.ci.environment}"]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "environment_trust" {
+  for_each = toset([local.ci.cloudflare.environment, local.ci.alarm.environment])
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.ci.oidc.issuer}:aud"
+      values   = [local.ci.oidc.audience]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.ci.oidc.issuer}:sub"
+      values   = ["${local.subject}:environment:${each.key}"]
+    }
+  }
+}
+
+import {
+  to = aws_iam_role.plan
+  id = local.ci.plan.role
+}
+
+resource "aws_iam_role" "plan" {
+  name                 = local.ci.plan.role
+  path                 = local.ci.path
+  description          = "Assumed by a pull request's workflow of ${local.repository.full_name}: reads what the AWS stacks manage, to plan them (root ADR-0627)."
+  assume_role_policy   = data.aws_iam_policy_document.plan_trust.json
+  max_session_duration = local.ci.plan.session_minutes * 60
+  permissions_boundary = aws_iam_policy.ceiling.arn
+}
+
+import {
+  to = aws_iam_role.apply
+  id = local.ci.apply.role
+}
+
+resource "aws_iam_role" "apply" {
+  name                 = local.ci.apply.role
+  path                 = local.ci.path
+  description          = "Assumed by main's environment ${local.ci.environment} of ${local.repository.full_name}: applies the stacks CI applies (root ADR-0627)."
+  assume_role_policy   = data.aws_iam_policy_document.apply_trust.json
+  max_session_duration = local.ci.apply.session_minutes * 60
+  permissions_boundary = aws_iam_policy.ceiling.arn
+}
+
+import {
+  to = aws_iam_role.canary
+  id = local.ci.canary.role
+}
+
+resource "aws_iam_role" "canary" {
+  name                 = local.ci.canary.role
+  path                 = local.ci.path
+  description          = "Assumed by main's environment ${local.ci.environment} of ${local.repository.full_name}: reads the Lakekeeper canary's R2 credential (root ADR-0633)."
+  assume_role_policy   = data.aws_iam_policy_document.apply_trust.json
+  max_session_duration = local.ci.canary.session_minutes * 60
+  permissions_boundary = aws_iam_policy.ceiling.arn
+}
+
+import {
+  to = aws_iam_role.cloudflare
+  id = local.ci.cloudflare.role
+}
+
+resource "aws_iam_role" "cloudflare" {
+  name                 = local.ci.cloudflare.role
+  path                 = local.ci.path
+  description          = "Assumed by main's environment ${local.ci.cloudflare.environment} of ${local.repository.full_name}: applies the edge stacks and the front door (W123)."
+  assume_role_policy   = data.aws_iam_policy_document.environment_trust[local.ci.cloudflare.environment].json
+  max_session_duration = local.ci.cloudflare.session_minutes * 60
+  permissions_boundary = aws_iam_policy.ceiling.arn
+}
+
+import {
+  to = aws_iam_role.alarm
+  id = local.ci.alarm.role
+}
+
+resource "aws_iam_role" "alarm" {
+  name                 = local.ci.alarm.role
+  path                 = local.ci.path
+  description          = "Assumed by main's environment ${local.ci.alarm.environment} of ${local.repository.full_name}: tells the platform's alarm topic (W123)."
+  assume_role_policy   = data.aws_iam_policy_document.environment_trust[local.ci.alarm.environment].json
+  max_session_duration = local.ci.alarm.session_minutes * 60
+  permissions_boundary = aws_iam_policy.ceiling.arn
+}
+
+output "plan_role_arn" {
+  value = aws_iam_role.plan.arn
+}
+
+output "apply_role_arn" {
+  value = aws_iam_role.apply.arn
+}
+
+output "canary_role_arn" {
+  value = aws_iam_role.canary.arn
+}
+
+output "cloudflare_role_arn" {
+  value = aws_iam_role.cloudflare.arn
+}
+
+output "alarm_role_arn" {
+  value = aws_iam_role.alarm.arn
+}

@@ -13,7 +13,9 @@ locals {
   account    = local.contract.account.id
   region     = local.contract.region
   repository = jsondecode(file("${path.module}/../../../../tools/github/repository-identity.json"))
-  # GitHub's immutable subject, as infra/aws-ci builds it (orchestration/tests/test_aws_ci_identity.py holds the two equal).
+  # GitHub's immutable subject: the owner and the repository each with its id (the repository's OIDC subject setting
+  # use_immutable_subject; GitHub's answer on 2026-11-29 was this very prefix). A renamed or re-created repository is
+  # not this one.
   subject = "repo:${local.repository.owner.login}@${local.repository.owner.id}/${split("/", local.repository.full_name)[1]}@${local.repository.repository_id}"
 
   state_bucket = "arn:aws:s3:::${local.contract.state.bucket}"
@@ -28,10 +30,12 @@ locals {
   workload_boundary = "arn:aws:iam::${local.account}:policy${local.ci.path}${local.ci.boundary}"
   ceiling           = "arn:aws:iam::${local.account}:policy${local.ci.root.path}${local.ci.ceiling}"
   oidc_provider     = "arn:aws:iam::${local.account}:oidc-provider/${local.ci.oidc.issuer}"
-  # What the apply role may create and change (infra/aws-ci main.tf builds the same from the contract's names).
-  managed_roles             = flatten([for name in local.ci.managed_names : ["arn:aws:iam::${local.account}:role/${name}-*", "arn:aws:iam::${local.account}:role/${name}/*"]])
-  managed_policies          = flatten([for name in local.ci.managed_names : ["arn:aws:iam::${local.account}:policy/${name}-*", "arn:aws:iam::${local.account}:policy/${name}/*"]])
-  managed_instance_profiles = flatten([for name in local.ci.managed_names : ["arn:aws:iam::${local.account}:instance-profile/${name}-*", "arn:aws:iam::${local.account}:instance-profile/${name}/*"]])
+  # The IAM pipeline role by its ARN, as aws:PrincipalArn names a session of it.
+  iam_role = "arn:aws:iam::${local.account}:role${local.ci.root.path}${local.ci.iam.role}"
+  # The IAM the stacks CI applies may keep: every IAM kind (role, policy, instance profile) under the contract's
+  # managed names, which infra/aws-ci's apply role is held to kind by kind (its managed_roles, managed_policies and
+  # managed_instance_profiles). One pattern per name and form keeps the ceiling under IAM's 6,144 characters.
+  managed_iam = flatten([for name in local.ci.managed_names : ["arn:aws:iam::${local.account}:*/${name}-*", "arn:aws:iam::${local.account}:*/${name}/*"]])
   # The roles AWS services make for themselves (iam:CreateServiceLinkedRole).
   service_linked_roles = "arn:aws:iam::${local.account}:role/aws-service-role/*"
 }

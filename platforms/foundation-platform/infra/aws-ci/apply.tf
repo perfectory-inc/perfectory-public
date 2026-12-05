@@ -206,8 +206,8 @@ data "aws_iam_policy_document" "apply_keys" {
 
   # The customer managed keys the stacks make (the parameters' key): made only with the project's tag, kept only
   # while they carry it, and named only under the managed names. Their use is each key's own policy: no
-  # cryptographic action is granted here. This stack's own key carries the tag too and is denied by
-  # NeverTheCiIdentity (local.ci_identity).
+  # cryptographic action is granted here. The CI identity's own key (the edge states') carries the tag too and is
+  # denied by the ceiling (infra/aws-ci-root boundaries.tf NeverTheRootsKey).
   statement {
     sid       = "MakeKeysOnlyWithTheProjectsTag"
     actions   = ["kms:CreateKey", "kms:TagResource"]
@@ -425,79 +425,16 @@ data "aws_iam_policy_document" "apply_identity" {
   }
 }
 
-# What the apply role may never do, whatever its other policies allow (an explicit deny wins in any policy of the role).
+# What the apply role may never do beyond the ceiling's denies (infra/aws-ci-root boundaries.tf, which every CI role
+# carries and no merged change can lift: the fixed layer, the CI's roles and policies, users and keys, trusts, the
+# organization, the state bucket's settings, sharing, public secret policies, a key's lockout check, workload data).
 data "aws_iam_policy_document" "apply_guards" {
-  statement {
-    sid    = "NeverTheCiIdentity"
-    effect = "Deny"
-    # But its reads: a plan of this stack (aws-apply's ci-identity job, as this role) refreshes it. The edge states' key
-    # is read as provider 6.72.0 reads a key (internal/service/kms/key.go: DescribeKey, GetKeyPolicy,
-    # GetKeyRotationStatus, and its tags), never used (2026-12-04: without these the job failed and every deploy stopped).
-    not_actions = ["iam:Get*", "iam:List*", "kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"]
-    resources   = local.ci_identity
-  }
-
   # A role's trust is set when it is made (each trusts one AWS service; orchestration/tests/test_aws_ci_identity.py
   # holds that in the pull request) and changed only with the SSO profile; the apply role takes on no role.
   statement {
     sid       = "NeverATrustOrAnAssume"
     effect    = "Deny"
     actions   = ["iam:UpdateAssumeRolePolicy", "sts:AssumeRole", "sts:AssumeRoleWithWebIdentity"]
-    resources = ["*"]
-  }
-
-  # A resource policy that lets another principal in: none of the stacks makes one but the secrets' own deny
-  # policies, which must block public access.
-  statement {
-    sid       = "NoSharingWithAnotherAccount"
-    effect    = "Deny"
-    actions   = local.ci.sharing
-    resources = ["*"]
-  }
-
-  statement {
-    sid       = "SecretPoliciesBlockPublicAccess"
-    effect    = "Deny"
-    actions   = ["secretsmanager:PutResourcePolicy"]
-    resources = ["*"]
-    condition {
-      test     = "Bool"
-      variable = "secretsmanager:BlockPublicPolicy"
-      values   = ["false"]
-    }
-  }
-
-  statement {
-    sid       = "SecretPoliciesSayTheyBlockPublicAccess"
-    effect    = "Deny"
-    actions   = ["secretsmanager:PutResourcePolicy"]
-    resources = ["*"]
-    condition {
-      test     = "Null"
-      variable = "secretsmanager:BlockPublicPolicy"
-      values   = ["true"]
-    }
-  }
-
-  # A key's policy is written by the stack that makes it (CreateKey's policy, PutKeyPolicy) and held to this account
-  # by the pull request's test (test_aws_ci_identity.py test_every_key_policy_of_a_ci_stack_lets_only_this_account_in);
-  # KMS's lockout check stays on, so no apply can leave a key that the account cannot manage.
-  statement {
-    sid       = "NoKeyPolicyLockoutBypass"
-    effect    = "Deny"
-    actions   = ["kms:CreateKey", "kms:PutKeyPolicy"]
-    resources = ["*"]
-    condition {
-      test     = "Bool"
-      variable = "kms:BypassPolicyLockoutSafetyCheck"
-      values   = ["true"]
-    }
-  }
-
-  statement {
-    sid       = "NoWorkloadData"
-    effect    = "Deny"
-    actions   = ["ecs:ExecuteCommand", "secretsmanager:BatchGetSecretValue", "secretsmanager:GetSecretValue"]
     resources = ["*"]
   }
 }

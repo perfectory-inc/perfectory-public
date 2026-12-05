@@ -1,21 +1,17 @@
-# The CI identity of the AWS platform account (root ADR-0627): the plan role a pull request's workflow assumes, the
-# apply role main's environment assumes, the edge and alarm roles and the canary's role, and their policies. Every
-# name, the subject's parts and the stacks CI applies are the contract's (config/aws-platform.contract.json `ci`).
+# What the CI identity of the AWS platform account may do (root ADR-0627, ADR-0640): the policies of the plan role a
+# pull request's workflow assumes, the apply role main's environment assumes, the edge and alarm roles and the
+# canary's role. Every name and the stacks CI applies are the contract's (config/aws-platform.contract.json `ci`).
 #
-# Its fixed layer is infra/aws-ci-root (root ADR-0640): GitHub's OIDC provider, the ceiling every role here carries,
-# the workload boundary, the IAM pipeline role, the edge states' key and the canary's slot. No role here may change
-# any of that, so whatever this stack's policies say, a role here holds at most the ceiling.
+# The roles themselves are its fixed layer's, infra/aws-ci-root (root ADR-0640), with GitHub's OIDC provider, the
+# ceiling every one of them carries, the workload boundary, the IAM pipeline role, the edge states' key and the
+# canary's slot. No role may change any of that, so whatever this stack's policies say, a CI role holds at most the
+# ceiling, and only this repository's subjects may assume one.
 
 locals {
-  contract   = jsondecode(file("${path.module}/../../config/aws-platform.contract.json"))
-  ci         = local.contract.ci
-  account    = local.contract.account.id
-  region     = local.contract.region
-  repository = jsondecode(file("${path.module}/../../../../tools/github/repository-identity.json"))
-  # GitHub's immutable subject: the owner and the repository each with its id (the repository's OIDC subject
-  # setting use_immutable_subject; GitHub's answer on 2026-11-29 was this very prefix). A renamed or re-created
-  # repository is not this one.
-  subject = "repo:${local.repository.owner.login}@${local.repository.owner.id}/${split("/", local.repository.full_name)[1]}@${local.repository.repository_id}"
+  contract = jsondecode(file("${path.module}/../../config/aws-platform.contract.json"))
+  ci       = local.contract.ci
+  account  = local.contract.account.id
+  region   = local.contract.region
 
   # The stacks CI applies, and the directory of each one's state key in the state bucket.
   ci_stacks = { for name, stack in local.ci.stacks : name => stack if stack.applied_by == "ci" }
@@ -37,20 +33,8 @@ locals {
   # The SSM parameters and the KMS key aliases the stacks keep, by the same names (/<name>-.../ or /<name>/...).
   managed_parameters = flatten([for name in local.ci.managed_names : ["arn:aws:ssm:${local.region}:${local.account}:parameter/${name}-*", "arn:aws:ssm:${local.region}:${local.account}:parameter/${name}/*"]])
   managed_aliases    = flatten([for name in local.ci.managed_names : ["arn:aws:kms:${local.region}:${local.account}:alias/${name}-*", "arn:aws:kms:${local.region}:${local.account}:alias/${name}/*"]])
-  # The fixed layer's (infra/aws-ci-root), by the names it makes them under.
-  oidc_provider     = "arn:aws:iam::${local.account}:oidc-provider/${local.ci.oidc.issuer}"
-  ceiling           = "arn:aws:iam::${local.account}:policy${local.ci.root.path}${local.ci.ceiling}"
+  # The workload boundary, the fixed layer's (infra/aws-ci-root), by the name it keeps.
   workload_boundary = "arn:aws:iam::${local.account}:policy${local.ci.path}${local.ci.boundary}"
-  # The CI identity, both layers: the roles, their policies, the issuer, and the edge states' key, which carries the
-  # project's tag like the keys the apply role keeps (apply.tf KeepTheProjectsKeys) and so is named here.
-  ci_identity = [
-    "arn:aws:iam::${local.account}:role${local.ci.path}*",
-    "arn:aws:iam::${local.account}:policy${local.ci.path}*",
-    "arn:aws:iam::${local.account}:role${local.ci.root.path}*",
-    "arn:aws:iam::${local.account}:policy${local.ci.root.path}*",
-    local.oidc_provider,
-    data.aws_kms_alias.edge_state.target_key_arn,
-  ]
 }
 
 # The edge states' key is the fixed layer's (infra/aws-ci-root slots.tf); the Cloudflare role uses it by its alias.
@@ -129,10 +113,37 @@ provider "aws" {
   }
 }
 
-output "plan_role_arn" {
-  value = aws_iam_role.plan.arn
+removed {
+  from = aws_iam_role.plan
+  lifecycle {
+    destroy = false
+  }
 }
 
-output "apply_role_arn" {
-  value = aws_iam_role.apply.arn
+removed {
+  from = aws_iam_role.apply
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = aws_iam_role.canary
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = aws_iam_role.cloudflare
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = aws_iam_role.alarm
+  lifecycle {
+    destroy = false
+  }
 }

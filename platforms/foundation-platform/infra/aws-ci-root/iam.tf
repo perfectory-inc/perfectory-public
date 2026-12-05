@@ -1,7 +1,7 @@
 # The IAM pipeline role (root ADR-0640; contract ci.iam): aws-apply's ci job assumes it in GitHub environment
 # aws-ci-iam, which only main may enter, with no reviewer (the merge queue is the approval), and applies
-# infra/aws-ci with it. It writes the CI's roles and policies under ci.path, each role only with the ceiling on it,
-# and that stack's state; nothing else. It is this layer's, so nothing it applies reaches it: whatever a merged change
+# infra/aws-ci with it. It writes the CI roles' policies under ci.path, each role only while it carries the ceiling,
+# and that stack's state; nothing else (the ceiling lets no other role write them: OnlyTheIamPipelineChangesTheCi). It is this layer's, so nothing it applies reaches it: whatever a merged change
 # does to the CI roles, the role that applies the fix is untouched. Its environment is its own, so a token the
 # other jobs can mint (the apply jobs run third-party providers and modules for hours) is not one it trusts.
 
@@ -28,7 +28,7 @@ data "aws_iam_policy_document" "iam_trust" {
 resource "aws_iam_role" "iam" {
   name                 = local.ci.iam.role
   path                 = local.ci.root.path
-  description          = "Assumed by main's environment ${local.ci.iam.environment} of ${local.repository.full_name}: applies the CI's roles and policies (infra/aws-ci) under the ceiling (root ADR-0640)."
+  description          = "Assumed by main's environment ${local.ci.iam.environment} of ${local.repository.full_name}: applies the CI roles' policies (infra/aws-ci) under the ceiling (root ADR-0640)."
   assume_role_policy   = data.aws_iam_policy_document.iam_trust.json
   max_session_duration = local.ci.iam.session_minutes * 60
   permissions_boundary = aws_iam_policy.ceiling.arn
@@ -69,21 +69,17 @@ data "aws_iam_policy_document" "iam" {
     actions   = ["s3:DeleteObject", "s3:PutObject"]
     resources = ["${local.state_bucket}/${dirname(local.ci.state_key)}/*"]
   }
-  # A CI role is made, and its policies change, only with the ceiling on it (AWS's CreateOrChangeOnlyWithBoundary).
+  # A CI role's policies change only while it carries the ceiling (AWS's CreateOrChangeOnlyWithBoundary). The roles
+  # themselves, their trust and their boundary are this layer's (roles.tf): it makes, deletes or retags none.
   statement {
-    sid       = "MakeTheCiRolesOnlyUnderTheCeiling"
-    actions   = ["iam:AttachRolePolicy", "iam:CreateRole", "iam:DeleteRolePolicy", "iam:DetachRolePolicy", "iam:PutRolePermissionsBoundary", "iam:PutRolePolicy"]
+    sid       = "ChangeTheCiRolesPoliciesUnderTheCeiling"
+    actions   = ["iam:AttachRolePolicy", "iam:DeleteRolePolicy", "iam:DetachRolePolicy", "iam:PutRolePolicy"]
     resources = [local.ci_roles]
     condition {
       test     = "StringEquals"
       variable = "iam:PermissionsBoundary"
       values   = [aws_iam_policy.ceiling.arn]
     }
-  }
-  statement {
-    sid       = "ChangeTheCiRoles"
-    actions   = ["iam:DeleteRole", "iam:TagRole", "iam:UntagRole", "iam:UpdateRole", "iam:UpdateRoleDescription"]
-    resources = [local.ci_roles]
   }
   statement {
     sid       = "KeepTheCiPolicies"
@@ -102,7 +98,7 @@ data "aws_iam_policy_document" "iam" {
       values   = [local.ci_policies]
     }
   }
-  # This layer, again in the role's own policy (the ceiling says it too): read, never changed.
+  # This layer's IAM, again in the role's own policy (the ceiling's NeverTheRoot says it too): read, never changed.
   statement {
     sid         = "NeverTheRoot"
     effect      = "Deny"
@@ -120,7 +116,7 @@ data "aws_iam_policy_document" "iam" {
 resource "aws_iam_policy" "iam" {
   name        = local.ci.iam.role
   path        = local.ci.root.path
-  description = "What the IAM pipeline role may do: the CI's roles and policies under the ceiling, and their state (root ADR-0640)."
+  description = "What the IAM pipeline role may do: the CI roles' policies under the ceiling, and their state (root ADR-0640)."
   policy      = data.aws_iam_policy_document.iam.json
 }
 

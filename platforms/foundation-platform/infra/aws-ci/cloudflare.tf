@@ -15,40 +15,10 @@ locals {
   vend_alias  = "arn:aws:lambda:${local.region}:${local.account}:function:${local.contract.tags.project}-r2-vend:${local.cloudflare.vend_alias}"
 }
 
-data "aws_iam_policy_document" "environment_trust" {
-  for_each = toset([local.cloudflare.environment, local.alarm.environment])
-  statement {
-    actions = ["sts:AssumeRoleWithWebIdentity"]
-    principals {
-      type        = "Federated"
-      identifiers = [local.oidc_provider]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "${local.ci.oidc.issuer}:aud"
-      values   = [local.ci.oidc.audience]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "${local.ci.oidc.issuer}:sub"
-      values   = ["${local.subject}:environment:${each.key}"]
-    }
-  }
-}
-
-resource "aws_iam_role" "cloudflare" {
-  name                 = local.cloudflare.role
-  path                 = local.ci.path
-  description          = "Assumed by main's environment ${local.cloudflare.environment} of ${local.repository.full_name}: applies the edge stacks and the front door (W123)."
-  assume_role_policy   = data.aws_iam_policy_document.environment_trust[local.cloudflare.environment].json
-  max_session_duration = local.cloudflare.session_minutes * 60
-  permissions_boundary = local.ceiling
-}
-
 # The front door's apply policy, as the IAM user had it.
 resource "aws_iam_role_policy" "cloudflare_front_door" {
   name   = "front-door"
-  role   = aws_iam_role.cloudflare.id
+  role   = local.cloudflare.role
   policy = file("${path.module}/../../${local.cloudflare.apply_policy}")
 }
 
@@ -96,17 +66,8 @@ data "aws_iam_policy_document" "cloudflare" {
 
 resource "aws_iam_role_policy" "cloudflare" {
   name   = "edge"
-  role   = aws_iam_role.cloudflare.id
+  role   = local.cloudflare.role
   policy = data.aws_iam_policy_document.cloudflare.json
-}
-
-resource "aws_iam_role" "alarm" {
-  name                 = local.alarm.role
-  path                 = local.ci.path
-  description          = "Assumed by main's environment ${local.alarm.environment} of ${local.repository.full_name}: tells the platform's alarm topic (W123)."
-  assume_role_policy   = data.aws_iam_policy_document.environment_trust[local.alarm.environment].json
-  max_session_duration = local.alarm.session_minutes * 60
-  permissions_boundary = local.ceiling
 }
 
 data "aws_iam_policy_document" "alarm" {
@@ -119,14 +80,6 @@ data "aws_iam_policy_document" "alarm" {
 
 resource "aws_iam_role_policy" "alarm" {
   name   = "alarm"
-  role   = aws_iam_role.alarm.id
+  role   = local.alarm.role
   policy = data.aws_iam_policy_document.alarm.json
-}
-
-output "cloudflare_role_arn" {
-  value = aws_iam_role.cloudflare.arn
-}
-
-output "alarm_role_arn" {
-  value = aws_iam_role.alarm.arn
 }
