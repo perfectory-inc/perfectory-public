@@ -16,7 +16,7 @@ source "${script_dir}/identity-backup-lib.sh"
 # The pinned references tools/technology-versions.contract.json lists; the drill refuses to run when
 # a live database or Zitadel runs another one (a dump restores into the version it came from).
 PG_IMAGE="postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73"
-SOCAT_IMAGE="alpine/socat:1.8.1.3@sha256:c95c67c1b4860a195bb2ea1351cb8388e1ec1bf4636633ccac7e0d19661ed5fe"
+SOCAT_IMAGE="alpine/socat:1.8.1.3@sha256:0e7fa20211dba39c1759e602901c4b0121a17ab626cdce7f2c001ad73a5f6771"
 ZITADEL_IMAGE="ghcr.io/zitadel/zitadel:v2.65.1@sha256:013d23b69aa681f03d36a7fd61e4837a7b049a7e22bd7215eb3e98e9dbf5543c"
 drill="identity-restore-drill-$(date -u +%Y%m%d%H%M%S)"
 # Tries one second apart; a loaded host makes each `docker exec` slower, so the bound is generous.

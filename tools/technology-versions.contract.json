@@ -36,7 +36,7 @@
     "acryldata/datahub-gms:v1.7.0.1": "sha256:74e15e982b94d0e147de41d05133ef3df48f74a1004a9c997805e0aa7e010173",
     "acryldata/datahub-ingestion:v1.7.0.1": "sha256:8845102fd495f2589e1ffc00dbd85cee3cbb700abc20d62fac1929ce95535620",
     "acryldata/datahub-upgrade:v1.7.0.1": "sha256:c3db54d8fb94bc761be611c014c5ede3fd02daac1f15c8c177d69eceee79a24c",
-    "alpine/socat:1.8.1.3": "sha256:c95c67c1b4860a195bb2ea1351cb8388e1ec1bf4636633ccac7e0d19661ed5fe",
+    "alpine/socat:1.8.1.3": "sha256:0e7fa20211dba39c1759e602901c4b0121a17ab626cdce7f2c001ad73a5f6771",
     "cloudflare/cloudflared:2026.10.7": "sha256:4955524aeaa379e154023d5a027c250f7b35041a2e7e950cf13f144bc9b9c5ba",
     "alpine:3.19": "sha256:6baf43584bcb78f2e5847d1de515f23499913ac9f12bdf834811a3145eb11ca1",
     "amazon/aws-cli:2.17.0": "sha256:643507c10ada7964ca6157b3d799f030b90577643da9955d319a77399ed80d73",
@@ -50,7 +50,7 @@
     "ghcr.io/google/osv-scanner-action:v2.7.1": "sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243",
     "ghcr.io/navikt/mock-oauth2-server:7.0.2": "sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202",
     "ghcr.io/openfga/openfga:v1.14.2": "sha256:38857bdc425316ebe6dabd1cde52e05c48e6e8bff781713b7c36da8d5ed68205",
-    "ghcr.io/opentofu/opentofu:1.13.10": "sha256:f89e790760542e8ca6c168301e7ab7fb0885ea9a4856fb810e75ee02b40ae727",
+    "ghcr.io/opentofu/opentofu:1.13.11": "sha256:5223c0208298aa2af371ed072cb2401b60823c5508e56060d0b89d60c19a691f",
     "ghcr.io/osgeo/gdal:ubuntu-small-3.10.2": "sha256:a2af3ef63be13b35790ce7a508ff395c409ef7a0b8ddc5ab9685dd4518af9779",
     "ghcr.io/zitadel/zitadel:v2.65.1": "sha256:013d23b69aa681f03d36a7fd61e4837a7b049a7e22bd7215eb3e98e9dbf5543c",
     "moby/buildkit:v0.33.0": "sha256:6c2fa84a6b61ccd72899dde4239f8d5717f05f9a8ca6f3cad185fb1a95a94de3",
@@ -66,11 +66,11 @@
     "public.ecr.aws/aws-cli/aws-cli:2.34.39": "sha256:9718d8901c16f636fe9d135c52fd5e88d7788f25afee1f95049b15a8e458b474",
     "public.ecr.aws/docker/library/python:3.14.10-slim-trixie": "sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604",
     "quay.io/lakekeeper/catalog:v0.15.1": "sha256:22dcb6044c106a962c242b70051bd226bd50c9134c763121d8713c37fe9a70ec",
-    "python:3.11-bookworm": "sha256:9884c17ef6d305098e3111a7d285941b247fadbd5e0292563b32f8c04bb8ebe0",
+    "python:3.11-bookworm": "sha256:44a0a52367a650db49c0a09d2ecf3abf3940061538a3ec6ae456ba251bd3b149",
     "python:3.14.10-slim-trixie": "sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604",
     "rust:1.99.1-bookworm": "sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c434daa3dfba888d63e",
     "trinodb/trino:481": "sha256:5b5e0a97f599a30a2e23c7c7061e4e4d546a914b4fad2a2a002998140ceb4006",
-    "ubuntu:24.04": "sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b",
-    "valkey/valkey:8-alpine": "sha256:9971099af41c36e887aabdfe22b80c0fe45df949163dfc9cb434febc57cfc3fc"
+    "ubuntu:24.04": "sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391",
+    "valkey/valkey:8-alpine": "sha256:c3b7a10e8080c9de0c61791a78c791b293fa440e791d7b67bcd2be968f3446a7"
   }
 }

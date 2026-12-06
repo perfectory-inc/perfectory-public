@@ -1,4 +1,4 @@
-FROM python:3.11-bookworm@sha256:9884c17ef6d305098e3111a7d285941b247fadbd5e0292563b32f8c04bb8ebe0
+FROM python:3.11-bookworm@sha256:44a0a52367a650db49c0a09d2ecf3abf3940061538a3ec6ae456ba251bd3b149
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
