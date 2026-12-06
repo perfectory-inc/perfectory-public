@@ -126,7 +126,7 @@ services:
   # ADR-0081); inside the API server's network namespace this forwards that port to Zitadel.
   airflow-zitadel-loopback:
     logging: *log-cap
-    image: "alpine/socat:1.8.1.3@sha256:c95c67c1b4860a195bb2ea1351cb8388e1ec1bf4636633ccac7e0d19661ed5fe"
+    image: "alpine/socat:1.8.1.3@sha256:0e7fa20211dba39c1759e602901c4b0121a17ab626cdce7f2c001ad73a5f6771"
     mem_limit: 64m
     oom_score_adj: -900
     restart: unless-stopped
