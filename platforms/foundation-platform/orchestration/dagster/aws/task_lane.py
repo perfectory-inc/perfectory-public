@@ -48,8 +48,9 @@ MESSAGES_ENV = "DAGSTER_PIPES_MESSAGES"
 
 
 def task_lanes(platform):
-    """{job id: lane} of the contract's lanes whose files have a task of their own."""
-    return {job_id: lane for job_id, lane in platform["collect"]["lanes"].items() if "task" in lane.get("files", {})}
+    """{job id: lane} of the contract's lanes with a task of their own: their files' or their whole run's
+    (collect_lane.task_of)."""
+    return {job_id: lane for job_id, lane in platform["collect"]["lanes"].items() if collect_lane.task_of(lane)}
 
 
 def plan_environment(lane, tags):
@@ -102,6 +103,17 @@ def task_params(platform, lane, job_id, run_id, network, releases, endpoints=Non
         command.append(",".join(endpoints))
     return {**network, "taskDefinition": task["family"],
             "overrides": {"containerOverrides": [{"name": task["container"], "command": command}]}}
+
+
+def lane_task_params(lane, job_id, run_id, network, environment):
+    """run_task's parameters for a lane whose whole run is its task's (`task`, W135): the lane's command runs there,
+    with `environment` (the run's tags read as the collector reads them: an attended bake's reason, the engine's
+    log filter), none of it secret; the lane's keys are vended in the task."""
+    task = lane["task"]
+    override = {"name": task["container"], "command": [task["python"], str(PROGRAM), job_id, run_id]}
+    if environment:
+        override["environment"] = [{"name": name, "value": value} for name, value in sorted(environment.items())]
+    return {**network, "taskDefinition": task["family"], "overrides": {"containerOverrides": [override]}}
 
 
 def answer(job_id, messages):
@@ -163,6 +175,22 @@ def collect(context, job_id, lane, platform, releases, endpoints=None):
     return merged(answers, lane["files"]["task"]["key_prefix"])
 
 
+def run(context, job_id, lane, platform, environment):
+    """A run of lane `job_id` whose whole command runs in its task (`task`, W135): starts that task through Dagster
+    Pipes in the run's cluster and network, waits for it, and answers as collect_lane.collect answers."""
+    import boto3
+    from dagster_aws.pipes import PipesCloudWatchMessageReader, PipesECSClient
+
+    region = platform["region"]
+    ecs = boto3.client("ecs", region_name=region)
+    network = collect_lane.child_task_kwargs(platform, ecs, boto3.resource("ec2", region_name=region))
+    client = PipesECSClient(client=ecs, message_reader=PipesCloudWatchMessageReader(
+        client=boto3.client("logs", region_name=region)))
+    invocation = client.run(context=context, extras={}, pipes_container_name=lane["task"]["container"],
+                            run_task_params=lane_task_params(lane, job_id, context.run.run_id, network, environment))
+    return answer(job_id, invocation.get_custom_messages())
+
+
 def encoded(value):
     """A Pipes bootstrap parameter: base64 of zlib-compressed JSON."""
     return base64.b64encode(zlib.compress(json.dumps(value).encode("utf-8"))).decode("ascii")
@@ -210,12 +238,13 @@ def session_launch(argv, env, asset_keys, run=subprocess.run):
 
 
 def main(argv):
-    if len(argv) not in (4, 5):
-        sys.exit(f"usage: {argv[0]} <job id> <run id> <releases> [<listing endpoints>]")
+    if len(argv) not in (3, 4, 5):
+        sys.exit(f"usage: {argv[0]} <job id> <run id> [<releases> [<listing endpoints>]]")
     import boto3
     from dagster_pipes import open_dagster_pipes
 
-    job_id, run_id, releases = argv[1], argv[2], argv[3].split(",")
+    # Without releases the task is its lane's whole run (`task`, W135); with them, its files' (`files.task`).
+    job_id, run_id, releases = argv[1], argv[2], argv[3].split(",") if len(argv) > 3 else None
     platform = collect_lane.contract()
     listing = listing_environment(platform["collect"]["lanes"][job_id], argv[4].split(",") if len(argv) == 5 else None)
     region = platform["region"]

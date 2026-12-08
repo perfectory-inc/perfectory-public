@@ -5,7 +5,8 @@ Every AWS task and run is Graviton (root ADR-0619 section 7): the release builds
 (ADR-0620), so a task definition on another architecture runs an image built for it or fails at its first start with
 "exec format error". The V-World sweep's RAON archives' task is the one exception (the vendor's agent is amd64 only), a
 step of that lane and not a lane (coordinator 2026-12-03 option B), named in the contract with its reason; a second one
-needs its own entry and its own image, and this test refuses it until then.
+needs its own entry and its own image, and this test refuses it until then. A lane's whole run goes to a task of its
+own (`task`) only on the tiles image (W135, coordinator 2026-12-09: the map tile bakes' GDAL and tippecanoe).
 """
 from __future__ import annotations
 
@@ -48,7 +49,7 @@ class OnlyTheNamedLaneLeavesGraviton(unittest.TestCase):
         self.assertTrue(found)
         for name, value in found:
             with self.subTest(file=name):
-                if value == "each.value.cpu_architecture":
+                if value in ("each.value.cpu_architecture", "task.cpu_architecture"):
                     self.assertEqual(name, "task-lanes.tf", "only the task lanes read their architecture")
                 else:
                     self.assertEqual(value, '"ARM64"')
@@ -60,22 +61,29 @@ class OnlyTheNamedLaneLeavesGraviton(unittest.TestCase):
 
     def test_the_contract_names_each_exception_with_its_reason(self):
         lanes = task_lane.task_lanes(CONTRACT)
-        off = {job_id: lane["files"]["task"]["cpu_architecture"] for job_id, lane in lanes.items()
-               if lane["files"]["task"]["cpu_architecture"] != "ARM64"}
+        off = {job_id: collect_lane.task_of(lane)["cpu_architecture"] for job_id, lane in lanes.items()
+               if collect_lane.task_of(lane)["cpu_architecture"] != "ARM64"}
         self.assertEqual(off, EXCEPTIONS)
         for job_id, lane in lanes.items():
             with self.subTest(lane=job_id):
-                self.assertIn(lane["files"]["task"]["cpu_architecture"], ("ARM64", "X86_64"))
-                self.assertGreater(len(lane["files"]["task"]["architecture_reason"]), 80)
-        self.assertFalse([job_id for job_id, lane in CONTRACT["collect"]["lanes"].items() if "task" in lane],
-                         "a task is a step of a lane's files, never a lane of its own")
+                self.assertIn(collect_lane.task_of(lane)["cpu_architecture"], ("ARM64", "X86_64"))
+                self.assertGreater(len(collect_lane.task_of(lane)["architecture_reason"]), 80)
+
+    def test_a_lane_s_own_task_is_the_tiles_image_s_on_graviton(self):
+        # W135 (coordinator 2026-12-09): a lane's whole run goes to a task of its own only for tools no lane image may
+        # carry, the map tile bakes' GDAL and tippecanoe; its files' task stays the one step off Graviton.
+        for job_id, lane in CONTRACT["collect"]["lanes"].items():
+            if "task" in lane:
+                with self.subTest(lane=job_id):
+                    self.assertEqual((lane["task"]["image"], lane["task"]["cpu_architecture"]), ("tiles", "ARM64"))
+                    self.assertNotIn("task", lane.get("files", {}), "one task a lane")
 
     def test_each_task_lane_s_image_is_a_release_variable_of_the_stack(self):
         release = (ROOT / "scripts" / "deploy" / "aws-release-images.py").read_text(encoding="utf-8")
         stack = (PLATFORM / "infra" / "aws" / "task-lanes.tf").read_text(encoding="utf-8")
         variables = CONTRACT["ci"]["stacks"]["platform"]["variables"]
         for job_id, lane in task_lane.task_lanes(CONTRACT).items():
-            image = lane["files"]["task"]["image"]
+            image = collect_lane.task_of(lane)["image"]
             with self.subTest(lane=job_id):
                 self.assertIn(f'"{image}_image": "{image}"', release)
                 self.assertIn(f"{image} = var.{image}_image", stack)
@@ -152,7 +160,7 @@ class PipesFindsItsTasksLog(unittest.TestCase):
 
 class TheTaskRunnersPythonIsTheLocations(unittest.TestCase):
     def test_every_shared_pin_is_the_aws_lock_s(self):
-        lane = pins(DAGSTER / "requirements-raon-lane.txt")
+        lane = pins(DAGSTER / "requirements-task-lane.txt")
         aws = pins(DAGSTER / "requirements-aws.txt")
         self.assertIn("boto3", lane)
         self.assertIn("dagster-pipes", lane)
@@ -319,17 +327,17 @@ class TheAgentRunsApart(unittest.TestCase):
 
     def test_the_task_definition_keeps_the_agent_apart(self):
         stack = (PLATFORM / "infra" / "aws" / "task-lanes.tf").read_text(encoding="utf-8")
-        agent = stack[stack.index("name                   = each.value.agent.container"):]
-        agent = agent[:agent.index("}])")]
-        for line in ("essential              = false", "user                   = each.value.agent.user",
-                     "entryPoint             = each.value.agent.entry_point"):
+        agent = stack[stack.index("name                   = agent.container"):]
+        agent = agent[:agent.index("} if agent != null]))")]
+        for line in ("essential              = false", "user                   = agent.user",
+                     "entryPoint             = agent.entry_point"):
             self.assertIn(line, agent)
         # A health check runs with the container's environment, the credential URI with it, beside the agent; a shared
         # PID namespace would undo the split.
         for word in ("environment", "healthCheck", "pidMode", "secrets"):
             self.assertNotIn(word, agent)
         self.assertNotIn("pidMode", stack)
-        self.assertIn('dependsOn              = [{ containerName = each.value.agent.container, condition = "START" }]', stack)
+        self.assertIn('dependsOn   = [{ containerName = agent.container, condition = "START" }]', stack)
 
     def test_the_one_shared_directory_is_the_ready_file_s(self):
         ready = pathlib.PurePosixPath(self.AGENT["ready_file"])
@@ -371,3 +379,38 @@ class TheAgentRunsApart(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# A tile bake lane as the contract declares one (W135): its whole run in the tiles task.
+TILES_LANE = {"command": "run-synthetic-tile-bake", "env_prefix": "FOUNDATION_PLATFORM_SYNTHETIC_TILES",
+              "task": {"family": "perfectory-platform-synthetic-tiles", "container": "tiles", "image": "tiles",
+                       "python": "/usr/bin/python3", "cpu_architecture": "ARM64", "cpu": 4096, "memory": 16384,
+                       "ephemeral_storage_gib": 60, "environment": {"UNIT": "synthetic"}}}
+
+
+class ALanesWholeRunInItsTask(unittest.TestCase):
+    """W135: a tile bake lane's command runs in the tiles task, started by its run through Pipes as the RAON files'
+    task is; the task runs collect_lane.collect on the lane's own command with the task's environment."""
+
+    def test_the_run_starts_the_lane_s_family_with_the_runner_and_no_releases(self):
+        params = task_lane.lane_task_params(TILES_LANE, "synthetic_tile_bake", "run-1", {"cluster": "c"},
+                                            {"FOUNDATION_PLATFORM_SYNTHETIC_TILES_FORCE_FULL_REASON": "first"})
+        self.assertEqual((params["cluster"], params["taskDefinition"]), ("c", "perfectory-platform-synthetic-tiles"))
+        [override] = params["overrides"]["containerOverrides"]
+        self.assertEqual(override["name"], "tiles")
+        self.assertEqual(override["command"][0], "/usr/bin/python3")
+        self.assertTrue(override["command"][1].endswith("task_lane.py"))
+        self.assertEqual(override["command"][2:], ["synthetic_tile_bake", "run-1"])
+        self.assertEqual(override["environment"],
+                         [{"name": "FOUNDATION_PLATFORM_SYNTHETIC_TILES_FORCE_FULL_REASON", "value": "first"}])
+        [plain] = task_lane.lane_task_params(TILES_LANE, "j", "r", {}, {})["overrides"]["containerOverrides"]
+        self.assertNotIn("environment", plain)
+
+    def test_the_task_runs_the_lane_s_own_command_with_the_task_s_environment(self):
+        self.assertIs(collect_lane.task_of(TILES_LANE), TILES_LANE["task"])
+        self.assertIs(collect_lane.task_of(SWEEP), SWEEP["files"]["task"])
+        self.assertIsNone(collect_lane.task_of(CONTRACT["collect"]["lanes"]["building_register_titles_collect"]))
+        self.assertEqual(collect_lane.command(TILES_LANE, "publisher", None, task=True),
+                         ["publisher", "run-synthetic-tile-bake"])
+        self.assertEqual(task_lane.task_lanes({"collect": {"lanes": {"t": TILES_LANE, "s": SWEEP, "h": {}}}}),
+                         {"t": TILES_LANE, "s": SWEEP})

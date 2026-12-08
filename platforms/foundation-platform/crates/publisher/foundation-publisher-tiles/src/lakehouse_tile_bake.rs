@@ -58,11 +58,10 @@ use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use sqlx::{PgPool, Row as _};
-use tokio::process::Command;
 use uuid::Uuid;
 
 use crate::boundary_static_release_publish::{
-    bounded_failure_reason, create_only_upload_and_rehash, ensure_tool_success,
+    bounded_failure_reason, create_only_upload_and_rehash,
 };
 use crate::public_data_control_support::{optional_env_value, required_env_value};
 use crate::static_release_url::public_tiles_base_url;
@@ -91,6 +90,8 @@ mod partitions;
 pub mod patch;
 #[path = "lakehouse_tile_patch_run.rs"]
 mod patch_run;
+#[path = "lakehouse_tile_bake_tools.rs"]
+mod tools;
 #[path = "lakehouse_tile_bake_upload.rs"]
 mod upload;
 #[path = "lakehouse_tile_bake_work.rs"]
@@ -106,6 +107,9 @@ pub use partitions::{
     PartitionedCsv, Warmed,
 };
 use tile_equivalence::{ActiveOrigin, SampleCollector, SampleContract};
+pub(crate) use tools::container_project;
+use tools::run_tool;
+pub use tools::{ensure_banner, run_args, tool_command, tool_place, Tool, ToolPlace};
 use upload::{bake_and_upload, compared_with, ensure_comparable, rehearse, Upload};
 pub use work::{ensure_work_disk, free_bytes, WorkDisk};
 use work::{lock_unit, remove_stale_work};
@@ -674,6 +678,9 @@ struct Config {
     /// The Compose project of the job that runs the bake: GDAL and tippecanoe carry its labels so
     /// the unit's ExecStopPost removes them after a timeout, with the job's Spark container.
     container_project: Option<String>,
+    /// Where GDAL and tippecanoe run (`{PREFIX}_TOOLS`, W135): the host's pinned containers, or the
+    /// AWS tiles task, whose image holds both tools.
+    tools: ToolPlace,
     /// ADR-0253: bake and gate only; nothing is recorded, uploaded or promoted.
     rehearsal: bool,
     /// ADR-0262: the contract's maxzoom detail for this unit, if it sets one.
@@ -753,6 +760,7 @@ impl Config {
             container_project: container_project(optional_env_value(&format!(
                 "{PREFIX}_CONTAINER_PROJECT"
             ))?)?,
+            tools: tool_place(optional_env_value(&format!("{PREFIX}_TOOLS"))?)?,
             rehearsal: rehearsal_flag(optional_env_value(&format!("{PREFIX}_REHEARSAL"))?)?,
             maxzoom_detail: None,
             partition_prefix: None,
@@ -861,82 +869,6 @@ async fn read_active_static(pool: &PgPool, config: &Config) -> anyhow::Result<Ac
             properties,
         },
     })
-}
-
-async fn docker(
-    args: Vec<OsString>,
-    timeout: Duration,
-    label: &str,
-) -> anyhow::Result<std::process::Output> {
-    let output = tokio::time::timeout(
-        timeout,
-        Command::new("docker")
-            .args(args)
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await
-    .with_context(|| format!("{label} exceeded its time bound"))?
-    .with_context(|| format!("failed to start {label}"))?;
-    ensure_tool_success(label, &output)?;
-    Ok(output)
-}
-
-/// A Compose project name: lowercase letters, digits, `_` and `-`, starting with a letter or digit.
-pub(crate) fn container_project(value: Option<String>) -> anyhow::Result<Option<String>> {
-    if let Some(project) = &value {
-        ensure!(
-            project
-                .bytes()
-                .next()
-                .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-                && project.bytes().all(|b| b.is_ascii_lowercase()
-                    || b.is_ascii_digit()
-                    || b == b'_'
-                    || b == b'-'),
-            "CONTAINER_PROJECT {project:?} is not a Compose project name"
-        );
-    }
-    Ok(value)
-}
-
-/// `docker run` for one pinned tool: no network, the contract's memory cap with no swap beyond
-/// it, the work directory at `/w`. With a job's Compose project, the container carries the labels
-/// the job's cleanup removes by (`invocation_cleanup`): killing the bake leaves the tool running,
-/// and the timeout must not leave it holding its memory.
-pub fn run_args(work: &Path, image: &Image, project: Option<&str>) -> Vec<OsString> {
-    let mut args: Vec<OsString> = vec![
-        "run".into(),
-        "--rm".into(),
-        "--network".into(),
-        "none".into(),
-        "--memory".into(),
-        image.memory_limit.clone().into(),
-        "--memory-swap".into(),
-        image.memory_limit.clone().into(),
-    ];
-    if let Some(project) = project {
-        use foundation_publisher_core::compose_labels::{ONEOFF_LABEL, PROJECT_LABEL};
-        args.extend([
-            "--label".into(),
-            format!("{PROJECT_LABEL}={project}").into(),
-            "--label".into(),
-            ONEOFF_LABEL.into(),
-        ]);
-    }
-    // Run as the owner of the work directory, so the tools' outputs stay removable afterwards.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt as _;
-        if let Ok(meta) = std::fs::metadata(work) {
-            args.push("-u".into());
-            args.push(format!("{}:{}", meta.uid(), meta.gid()).into());
-        }
-    }
-    args.push("-v".into());
-    args.push(format!("{}:/w", work.display()).into());
-    args.push(image.image.clone().into());
-    args
 }
 
 /// tippecanoe's arguments after the image: the flags measured on the Seoul pilot (root ADR-0133),
@@ -1106,66 +1038,76 @@ async fn bake_unit(
     ensure_maxzoom_detail_reaches_render_max_zoom(layer, config.maxzoom_detail)?;
     let source_srs = format!("EPSG:{srid}");
     let project = config.container_project.as_deref();
-    let mut gdal = run_args(work, &images.gdal, project);
-    gdal.extend(
-        [
-            "ogr2ogr",
-            "-f",
-            "GeoJSONSeq",
-            "/w/served.geojsons",
-            "/w/served.csv",
-            "-oo",
-            "GEOM_POSSIBLE_NAMES=geometry",
-            "-oo",
-            "KEEP_GEOM_COLUMNS=NO",
-            "-s_srs",
-            source_srs.as_str(),
-            "-t_srs",
-            "EPSG:4326",
-            "-makevalid",
-            "-nlt",
-            "PROMOTE_TO_MULTI",
-            "-lco",
-            "RS=NO",
-            "-lco",
-            "COORDINATE_PRECISION=7",
-        ]
-        .map(OsString::from),
-    );
-    docker(gdal, config.tool_timeout, "ogr2ogr").await?;
+    let tool = |tool: Tool, args: &[OsString]| {
+        let image = match tool {
+            Tool::Ogr2ogr => &images.gdal,
+            Tool::Tippecanoe => &images.tippecanoe,
+        };
+        tool_command(config.tools, tool, work, image, project, args)
+    };
+    let gdal_banner = run_tool(
+        tool(Tool::Ogr2ogr, &["--version".into()]),
+        config.tool_timeout,
+        "ogr2ogr --version",
+    )
+    .await?;
+    ensure_banner(
+        "ogr2ogr",
+        &gdal_banner,
+        images.gdal.version_banner.as_deref(),
+    )?;
+    let gdal: Vec<OsString> = [
+        "-f",
+        "GeoJSONSeq",
+        "/w/served.geojsons",
+        "/w/served.csv",
+        "-oo",
+        "GEOM_POSSIBLE_NAMES=geometry",
+        "-oo",
+        "KEEP_GEOM_COLUMNS=NO",
+        "-s_srs",
+        source_srs.as_str(),
+        "-t_srs",
+        "EPSG:4326",
+        "-makevalid",
+        "-nlt",
+        "PROMOTE_TO_MULTI",
+        "-lco",
+        "RS=NO",
+        "-lco",
+        "COORDINATE_PRECISION=7",
+    ]
+    .map(OsString::from)
+    .into();
+    run_tool(tool(Tool::Ogr2ogr, &gdal), config.tool_timeout, "ogr2ogr").await?;
     // The GDAL input is no longer needed and is as large as the handoff.
     std::fs::remove_file(work.join("served.csv"))?;
 
-    let banner = docker(
-        run_args(work, &images.tippecanoe, project)
-            .into_iter()
-            .chain(["--version".into()])
-            .collect(),
+    let banner = run_tool(
+        tool(Tool::Tippecanoe, &["--version".into()]),
         config.tool_timeout,
         "tippecanoe --version",
     )
     .await?;
-    let reported = String::from_utf8_lossy(&banner.stderr).trim().to_owned()
-        + String::from_utf8_lossy(&banner.stdout).trim();
-    let expected = images
-        .tippecanoe
-        .version_banner
-        .as_deref()
-        .context("tippecanoe version_banner")?;
-    ensure!(
-        reported.contains(expected),
-        "tippecanoe reports {reported:?}, the contract pins {expected:?}"
-    );
+    ensure_banner(
+        "tippecanoe",
+        &banner,
+        images.tippecanoe.version_banner.as_deref(),
+    )?;
 
-    let mut tippecanoe = run_args(work, &images.tippecanoe, project);
-    tippecanoe.extend(tippecanoe_args(
+    let tippecanoe = tippecanoe_args(
         layer,
         columns,
         config.maxzoom_detail,
         config.feature_min_zoom.as_ref(),
         config.low_zoom_generalization.as_ref(),
-    ));
-    docker(tippecanoe, config.tool_timeout, "tippecanoe").await?;
+    );
+    run_tool(
+        tool(Tool::Tippecanoe, &tippecanoe),
+        config.tool_timeout,
+        "tippecanoe",
+    )
+    .await?;
     // The GeoJSON sequence is the largest file in the work directory; the gate reads the archive.
     std::fs::remove_file(work.join("served.geojsons"))?;
     Ok(())
