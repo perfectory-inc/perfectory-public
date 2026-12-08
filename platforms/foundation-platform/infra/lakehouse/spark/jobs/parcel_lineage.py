@@ -117,6 +117,25 @@ def parse_code_list(text: str) -> dict[str, tuple[str, str]]:
     return rows
 
 
+OFFICIAL_PARCEL_HISTORY = "official:parcel-history"
+SAME_LOT_UNRECORDED_DONG = "same_lot_unrecorded_dong"
+
+
+def late_official_pairs(changes: Iterable[Mapping[str, object]], codes: set[str], from_date: str) -> dict[str, str]:
+    """{old: new} for the `codes` the official parcel history renumbered to one new code before
+    `from_date`: the provider kept their lots under the old number after the change took effect
+    (root ADR-0145 §2's 2026-12-08 addendum; 2026-11: 4119010100, renumbered 2024-01-01)."""
+
+    before = from_date.replace("-", "")
+    found: dict[str, set[str]] = {}
+    for pair in views.pair_rows(changes):
+        day = pair["effective_date"].replace("-", "")
+        if (pair["level"] in views.LEAF_LEVELS and pair["old_code"] != pair["new_code"] and pair["old_code"] in codes
+                and pair["source"] == OFFICIAL_PARCEL_HISTORY and day and day < before):
+            found.setdefault(pair["old_code"], set()).add(pair["new_code"])
+    return {old: next(iter(news)) for old, news in sorted(found.items()) if len(news) == 1}
+
+
 def dong_pairing_from_changes(
     changes: Iterable[Mapping[str, object]],
     lots_before: Mapping[str, set[str]],
@@ -132,10 +151,13 @@ def dong_pairing_from_changes(
     A code the table does not move keeps its number, so it is not listed. An old code the table
     sends to two new codes was split and is `unpaired`: its lots go on to the evidence rules one by
     one. A code that held lots before and none after while the table records no pair for it is
-    `unpaired` and `unrecorded`, which the caller refuses. Lot overlap is recorded for every pair so
-    a split the table missed shows up as a low share.
+    `unpaired` and `unrecorded`, whose lots the caller quarantines, unless the official parcel history
+    renumbered it before the window: then its one official pair carries them (root ADR-0145 §2's
+    2026-12-08 addendum). Lot overlap is recorded for every pair so a split the table missed shows up
+    as a low share.
     """
 
+    changes = list(changes)
     pairing = DongPairing()
     for old, news in sorted(views.leaf_pairs(changes, from_date, to_date).items()):
         if len(news) != 1:
@@ -143,9 +165,13 @@ def dong_pairing_from_changes(
             continue
         (new, source), = news.items()
         pairing.pairs[old], pairing.how[old] = new, source
-    pairing.unrecorded = sorted(
+    lingering = sorted(
         code for code in lots_before if code not in lots_after and code not in pairing.pairs and code not in pairing.unpaired
     )
+    late = late_official_pairs(changes, set(lingering), from_date) if from_date else {}
+    for old, new in late.items():
+        pairing.pairs[old], pairing.how[old] = new, OFFICIAL_PARCEL_HISTORY
+    pairing.unrecorded = [code for code in lingering if code not in late]
     pairing.unpaired = sorted(pairing.unpaired + pairing.unrecorded)
     for c, n in pairing.pairs.items():
         before = lots_before.get(c, set())
@@ -604,13 +630,27 @@ def sql_prefixes(csv: str) -> str:
 # --- one derivation ---------------------------------------------------------------------------
 
 
-class UnrecordedDongCodes(ValueError):
-    """동 codes that held parcels before and none after, which the code change table does not pair
-    in the window: the derivation refuses (ADR-0145 §2). `codes` names them all, for the alert."""
+def quarantine_links(
+    unrecorded: Sequence[str], vanished: set[str], appeared: set[str], explained: Sequence[Link]
+) -> tuple[list[Link], list[str]]:
+    """The lots of the `unrecorded` codes no other link explains, quarantined one by one instead of
+    refusing the derivation (root ADR-0145 §2's 2026-12-08 addendum): a lot whose one candidate is the
+    parcel that appeared with the same lot number in the same 시군구 is a `needs_review` link the
+    steward queue shows; the others are returned by number, for the run to name."""
 
-    def __init__(self, message: str, codes: list[str]):
-        super().__init__(message)
-        self.codes = codes
+    codes = set(unrecorded)
+    linked = {link.predecessor_pnu for link in explained}
+    reached = {link.successor_pnu for link in explained if link.grade != "pending"}
+    free = sorted(p for p in appeared if p not in reached)
+    links: list[Link] = []
+    without: list[str] = []
+    for pnu in sorted(p for p in vanished if p[:10] in codes and p not in linked):
+        candidates = [q for q in free if q[:5] == pnu[:5] and q[10:] == pnu[10:]]
+        if len(candidates) == 1:
+            links.append(Link(pnu, candidates[0], "code_change", "needs_review", SAME_LOT_UNRECORDED_DONG, ""))
+        else:
+            without.append(pnu)
+    return links, without
 
 
 def derive(
@@ -637,14 +677,6 @@ def derive(
     after, bad_after = partition_valid(after_raw)
     lots_before, lots_after = lots_by_dong(before), lots_by_dong(after)
     pairing = dong_pairing_from_changes(changes, lots_before, lots_after, from_date, to_date)
-    if pairing.unrecorded:
-        # Writing on would carry none of their lots by code and still report a run (ADR-0145 §2).
-        raise UnrecordedDongCodes(
-            f"{len(pairing.unrecorded)} legal dong codes held parcels at {from_date} and none at {to_date}, and the "
-            f"code change table records no pair for them effective in that window: {pairing.unrecorded[:10]}. "
-            "Record the change (legal_dong_code_change_pairs.py) before deriving the lineage.",
-            sorted(pairing.unrecorded),
-        )
     code_links, vanished, appeared = carry_over(before, after, pairing)
     history = history_links(events, from_date, to_date, pairing)
     moved_in = transferred_in(events, from_date, to_date) & appeared
@@ -698,7 +730,9 @@ def derive(
         old_facts,
         "jurisdiction_transfer",
     )
-    links = code_links + history + building + attribute + ordered
+    explained = history + building + attribute + ordered
+    quarantine, without_candidate = quarantine_links(pairing.unrecorded, vanished, appeared, explained)
+    links = code_links + explained + quarantine
     best, conflicts = effective_links(links)
     rec = reconcile(before, after, vanished, appeared, links)
     summary = {
@@ -714,5 +748,10 @@ def derive(
             {"successor": a.successor_pnu, "kept": [a.predecessor_pnu, a.grade], "other": [b.predecessor_pnu, b.grade]} for a, b in conflicts[:50]
         ],
         "identity_conflict_count": len(conflicts),
+        "quarantined": {
+            "codes": pairing.unrecorded,
+            "lots": len(quarantine) + len(without_candidate),
+            "without_candidate": without_candidate,
+        },
     }
     return links, summary

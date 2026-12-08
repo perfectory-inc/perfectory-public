@@ -26,22 +26,44 @@ WHERE level IN ('eupmyeondong', 'ri') AND old_code <> new_code
   AND replace(effective_date, '-', '') >= '{from_day}' AND replace(effective_date, '-', '') <= '{to_day}'
 GROUP BY old_code, new_code;
 
-CREATE OR REPLACE TEMP TABLE dong_pairs AS
+CREATE OR REPLACE TEMP TABLE window_pairs AS
 SELECT old_code, any_value(new_code) AS new_code, any_value(source) AS how
 FROM leaf_pairs GROUP BY old_code HAVING count(*) = 1;
 
 CREATE OR REPLACE TEMP TABLE dong_split AS
 SELECT old_code FROM leaf_pairs GROUP BY old_code HAVING count(*) <> 1;
 
+-- Codes that held parcels before and none after, which no pair of the window names.
+CREATE OR REPLACE TEMP TABLE dong_lingering AS
+SELECT DISTINCT substr(b.pnu, 1, 10) AS code FROM before_pnus b
+WHERE substr(b.pnu, 1, 10) NOT IN (SELECT substr(pnu, 1, 10) FROM after_pnus)
+  AND substr(b.pnu, 1, 10) NOT IN (SELECT old_code FROM window_pairs)
+  AND substr(b.pnu, 1, 10) NOT IN (SELECT old_code FROM dong_split);
+
+-- Root ADR-0145 §2 (2026-12-08 addendum): the provider kept a code's lots under the old number after
+-- the official parcel history renumbered it, before the window. Its one official pair carries them.
+CREATE OR REPLACE TEMP TABLE late_pairs AS
+SELECT old_code, any_value(new_code) AS new_code, any_value(source) AS how
+FROM (
+  SELECT DISTINCT old_code, new_code, source FROM pair_rows
+  WHERE level IN ('eupmyeondong', 'ri') AND old_code <> new_code AND source = 'official:parcel-history'
+    AND replace(effective_date, '-', '') <> '' AND replace(effective_date, '-', '') < '{from_day}'
+    AND old_code IN (SELECT code FROM dong_lingering)
+)
+GROUP BY old_code HAVING count(DISTINCT new_code) = 1;
+
+CREATE OR REPLACE TEMP TABLE dong_pairs AS
+SELECT old_code, new_code, how FROM window_pairs
+UNION ALL
+SELECT old_code, new_code, how FROM late_pairs;
+
 -- The number the same lot had at the earlier snapshot: the last old code, in code order, a new code came from.
 CREATE OR REPLACE TEMP TABLE dong_reverse AS
 SELECT new_code, max(old_code) AS old_code FROM dong_pairs GROUP BY new_code;
 
+-- The lingering codes no pair carries: their lots are quarantined one by one below.
 CREATE OR REPLACE TEMP TABLE dong_unrecorded AS
-SELECT DISTINCT substr(b.pnu, 1, 10) AS code FROM before_pnus b
-WHERE substr(b.pnu, 1, 10) NOT IN (SELECT substr(pnu, 1, 10) FROM after_pnus)
-  AND substr(b.pnu, 1, 10) NOT IN (SELECT old_code FROM dong_pairs)
-  AND substr(b.pnu, 1, 10) NOT IN (SELECT old_code FROM dong_split);
+SELECT code FROM dong_lingering WHERE code NOT IN (SELECT old_code FROM late_pairs);
 
 -- carry_over: a lot that survives under the paired dong.
 CREATE OR REPLACE TEMP TABLE carried AS
@@ -173,6 +195,29 @@ SELECT predecessor_pnu, successor_pnu, 'evidence_weak' AS grade, 'area+category'
 UNION ALL
 SELECT '', pnu, 'pending', 'no unique attribute match' FROM moved_in WHERE pnu NOT IN (SELECT successor_pnu FROM paired);
 
+-- Root ADR-0145 §2 (2026-12-08 addendum): a lot of an unrecorded code that no other rule links is
+-- quarantined, not its group refused. Its candidate is the one parcel that appeared with the same lot
+-- number in the same 시군구: a `needs_review` link, so a steward decides it on the queue. A lot with no
+-- candidate, or several, is named in the summary.
+CREATE OR REPLACE TEMP TABLE quarantined AS
+SELECT pnu FROM vanished
+WHERE substr(pnu, 1, 10) IN (SELECT code FROM dong_unrecorded)
+  AND pnu NOT IN (SELECT predecessor_pnu FROM history_links)
+  AND pnu NOT IN (SELECT predecessor_pnu FROM number_change_links)
+  AND pnu NOT IN (SELECT predecessor_pnu FROM attribute_links);
+
+CREATE OR REPLACE TEMP TABLE quarantine_links AS
+WITH unexplained AS (
+  SELECT pnu FROM appeared
+  WHERE pnu NOT IN (SELECT successor_pnu FROM history_links)
+    AND pnu NOT IN (SELECT successor_pnu FROM number_change_links)
+    AND pnu NOT IN (SELECT successor_pnu FROM attribute_links WHERE grade <> 'pending')
+)
+SELECT q.pnu AS predecessor_pnu, any_value(a.pnu) AS successor_pnu
+FROM quarantined q JOIN unexplained a
+  ON substr(a.pnu, 1, 5) = substr(q.pnu, 1, 5) AND substr(a.pnu, 11) = substr(q.pnu, 11)
+GROUP BY q.pnu HAVING count(*) = 1;
+
 CREATE OR REPLACE TEMP TABLE links AS
 SELECT before_pnu AS predecessor_pnu, after_pnu AS successor_pnu, 'code_change' AS relation, 'code_derived' AS grade,
        'same_lot_paired_dong' AS evidence_kind, how AS evidence_ref, '' AS effective_date
@@ -183,7 +228,10 @@ UNION ALL
 SELECT predecessor_pnu, successor_pnu, 'other', 'official', 'number_change_history', evidence_ref, effective_date
 FROM number_change_links
 UNION ALL
-SELECT predecessor_pnu, successor_pnu, 'jurisdiction_transfer', grade, evidence_kind, '', '' FROM attribute_links;
+SELECT predecessor_pnu, successor_pnu, 'jurisdiction_transfer', grade, evidence_kind, '', '' FROM attribute_links
+UNION ALL
+SELECT predecessor_pnu, successor_pnu, 'code_change', 'needs_review', 'same_lot_unrecorded_dong', '', ''
+FROM quarantine_links;
 
 -- The rows, in the table's column order; cardinality counts links, not distinct pairs.
 CREATE OR REPLACE TEMP TABLE lineage_rows AS

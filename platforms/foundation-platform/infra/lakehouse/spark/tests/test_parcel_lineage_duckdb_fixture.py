@@ -39,7 +39,8 @@ def after(text: str, first: str, then: str) -> bool:
     return first in text and then in text.split(first, 1)[1]
 
 
-def derived() -> tuple[list[str], dict]:
+def derive_fixture(drop_after: str | None = None) -> tuple[list[pl.Link], dict]:
+    """The rules on the fixture, as `derive.sql` reads it; `drop_after` leaves one later parcel out."""
     inputs = json.loads((FIXTURES / "inputs.json").read_text(encoding="utf-8"))
     history, since, until = inputs["history"], inputs["from_date"], inputs["to_date"]
     # The window's events the rules read, as `derive.sql` selects them.
@@ -52,8 +53,12 @@ def derived() -> tuple[list[str], dict]:
         return [event(row) for row in sorted(history, key=lambda row: row["transfer_history_seq"])
                 if row["pnu"] in pool and row["moved_at"] < since]
 
-    links, summary = pl.derive(set(inputs["before"]), set(inputs["after"]), inputs["code_changes"], window, since, until,
-                               facts_before, {}, {}, {}, {})
+    return pl.derive(set(inputs["before"]), set(inputs["after"]) - {drop_after}, inputs["code_changes"], window, since,
+                     until, facts_before, {}, {}, {}, {})
+
+
+def derived() -> tuple[list[str], dict]:
+    links, summary = derive_fixture()
     cards = pl.cardinality(links)
     lines = sorted("|".join([
         link.predecessor_pnu or "NULL", link.successor_pnu, link.relation,
@@ -77,14 +82,26 @@ class TheKernelsDeriveTheFixtureTheSqlIsHeldTo(unittest.TestCase):
         self.assertTrue(any("|N:1|" in line for line in lines), "a successor two links reach")
         self.assertTrue(all(line.split("|")[1].startswith("99") for line in lines), "synthetic parcels only")
 
-    def test_a_vanished_dong_code_the_table_does_not_pair_is_refused_with_its_codes(self):
-        inputs = json.loads((FIXTURES / "inputs.json").read_text(encoding="utf-8"))
-        kept = set(inputs["after"]) - {"9999950100100010000"}
-        with self.assertRaises(pl.UnrecordedDongCodes) as refused:
-            pl.derive(set(inputs["before"]), kept, inputs["code_changes"], set(), inputs["from_date"], inputs["to_date"],
-                      lambda pool: [], {}, {}, {}, {})
-        self.assertEqual(refused.exception.codes, ["9999950100"])
+    def test_a_lot_of_a_code_no_pair_carries_is_quarantined_and_the_derivation_goes_on(self):
+        # Root ADR-0145 §2 (2026-12-08 addendum): no derivation is refused for one lingering parcel.
+        links, summary = derive_fixture("9999950100100010000")
+        self.assertEqual(summary["quarantined"], {"codes": ["9999950100"], "lots": 3,
+                                                  "without_candidate": ["9999950100100120000", "9999950100100130000"]})
+        self.assertIn(pl.Link("9999950100100010000", "9999930500100010000", "code_change", "needs_review",
+                              pl.SAME_LOT_UNRECORDED_DONG, ""), links)
 
+    def test_an_official_pair_in_force_before_the_window_carries_the_lots_left_under_the_old_code(self):
+        before = {"9999960100100010000", "9999960100100020000", "9999960300100010000"}
+        after = {"9999960200100010000", "9999960200100020000", "9999960300100010000"}
+        for source, grade in (("official:parcel-history", "code_derived"), ("derived:children", "needs_review")):
+            changes = [{"kind": "pair", "old_code": "9999960100", "new_code": "9999960200", "level": "eupmyeondong",
+                        "effective_date": "2099-01-01", "source": source}]
+            links, summary = pl.derive(before, after, changes, set(), "2099-06-01", "2099-09-01",
+                                       lambda pool: [], {}, {}, {}, {})
+            with self.subTest(source=source):
+                self.assertEqual(sorted((link.predecessor_pnu[-9:], link.grade) for link in links),
+                                 [("100010000", grade), ("100020000", grade)])
+                self.assertEqual(summary["quarantined"]["codes"], [] if grade == "code_derived" else ["9999960100"])
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--write"]:
