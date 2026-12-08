@@ -694,6 +694,8 @@ locals {
     [aws_cloudwatch_metric_alarm.database_storage_low.arn],
     [for alarm in aws_cloudwatch_metric_alarm.database : alarm.arn],
     [aws_cloudwatch_metric_alarm.nat_saturated.arn],
+    aws_cloudwatch_metric_alarm.ai_node_silent[*].arn,
+    aws_cloudwatch_metric_alarm.ai_node_root_disk[*].arn,
   )
 }
 

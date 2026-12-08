@@ -700,7 +700,10 @@ class TheAiNode(unittest.TestCase):
 
     def test_the_apply_role_only_registers_the_node_and_associates_its_document(self) -> None:
         node = statements("data.aws_iam_policy_document.apply_node", CI_STACK)
-        self.assertEqual(set(node), {"AssociateOnlyTheAiNodesDocument", "RegisterTheAiNode", "HandTheNodeRoleToSystemsManager"})
+        self.assertEqual(set(node), {"AssociateOnlyTheAiNodesDocument", "RegisterTheAiNode", "HandTheNodeRoleToSystemsManager",
+                                     "TagTheAiNodesActivationAndAssociation", "UntagTheAiNodesAssociation"})
+        tag = node["TagTheAiNodesActivationAndAssociation"]
+        self.assertEqual((tag["actions"], tag["condition"][0]["variable"]), (["ssm:AddTagsToResource"], "aws:RequestTag/project"))
         self.assertEqual(node["AssociateOnlyTheAiNodesDocument"]["resources"][0], "${local.ai_node_document}")
         self.assertEqual(node["HandTheNodeRoleToSystemsManager"]["condition"],
                          [{"test": "StringEquals", "variable": "iam:PassedToService", "values": ["ssm.amazonaws.com"]}])

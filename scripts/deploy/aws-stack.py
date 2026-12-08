@@ -162,6 +162,8 @@ def release_images() -> object:
 # The release variables aws-release-images.py writes (its VARIABLES, the one list); code_location_image is a
 # Lakekeeper stack's name for one.
 RELEASE_VARIABLES = frozenset(release_images().VARIABLES)
+# The release's commit itself, for a stack that runs it (infra/aws ai-node.tf's association, root ADR-0643).
+COMMIT_VARIABLE = "release_commit"
 
 
 # --- the variables --------------------------------------------------------------------------------------
@@ -276,6 +278,11 @@ def variables(c: dict, stack: dict, commit: str | None, runtime_commit: str | No
         values |= {name: release[name] for name in wanted if name in RELEASE_VARIABLES}
         if "code_location_image" in wanted:
             values["code_location_image"] = release["dagster_image"]
+    # The release's own commit (the AI node's association runs its playbook, infra/aws ai-node.tf, root ADR-0643).
+    if COMMIT_VARIABLE in wanted:
+        if not commit:
+            raise fail("this stack runs the release's commit: give --commit")
+        values[COMMIT_VARIABLE] = commit
     for name in wanted:
         if name in values:
             continue
