@@ -29,6 +29,21 @@
     "noncurrent_days": 90,
     "reason": "The state of an AWS stack lives in its own account: the SSO role that applies it reads and writes it, so no second credential (the R2 keys the host's stacks use) reaches the laptop. Versioned so an apply that went wrong can be rolled back to the earlier state; old versions leave after 90 days. Locked by the S3 backend's own lock file (use_lockfile). The state holds no secret: the master password is RDS's own (manage_master_user_password) and the Dagster role's is written write-only (secret_string_wo); the state holds only the secrets' ARNs."
   },
+  "ai_node": {
+    "$comment": "What infra/aws keeps of the AI node (root ADR-0643; its role and document are ci.ai_node's, the fixed layer's; what runs on it is platforms/intelligence-platform/config/ai-node.contract.json). registration_open_until: while it is in the future, the stack holds one activation (limit 1, expiring then) and its id and code in the SecureString parameter activation_parameter, in the host group's NAME=value form, which the coordinator pipes to foundation-release.sh env-set ai-node-activation unseen; the deploy's one-off step register-ai-node registers the node and deletes the group file. Set it to null once registered; the plan then deletes both. registered: the node reports, so its alarms are armed (false before, or every alarm would fire). host: the node's hostname, the CloudWatch agent's host dimension. tag: what the activation gives the node and the association targets. The association runs the release's commit at every release and once a day.",
+    "registration_open_until": "2026-12-16T00:00:00Z",
+    "registered": false,
+    "host": "ai-server",
+    "tag": {"key": "role", "value": "ai-node"},
+    "activation_parameter": "activation",
+    "schedule": "rate(1 day)",
+    "log_retention_days": 30,
+    "log_groups": ["syslog", "ssm-agent"],
+    "alarms": {
+      "silent_minutes": 15,
+      "root_disk_percent": 92
+    }
+  },
   "ci": {
     "$comment": "Root ADR-0627. Who applies the stacks of this account: GitHub Actions, through GitHub's OIDC provider, with no stored key. A pull request's workflow assumes the plan role (read-only; it reads the state without taking its lock). Main's environment assumes the apply role once the release build of a commit has finished, and applies every stack applied_by ci whose plan is not empty, with that commit's verified images, each stack after the one it names (the catalog stacks first, then platform: its after_reason). infra/aws-ci holds what the CI's roles may do, their policies, which the IAM pipeline role (ci.iam) applies; infra/aws-ci-root (ci.root, root ADR-0640) makes the provider, the roles themselves and their trust, the ceiling they carry, the permissions boundary every role of the ci stacks carries and the IAM pipeline role, and only the SSO profile applies it, so no workflow can widen what CI may grant itself past the ceiling or let anyone else assume a CI role. A token's subject is GitHub's immutable form, built from tools/github/repository-identity.json (the repository's OIDC subject setting use_immutable_subject, read 2026-11-29).",
     "state_key": "aws-ci/terraform.tfstate",
@@ -171,7 +186,7 @@
         "applied_by": "ci",
         "after": "lakekeeper-prod",
         "after_reason": "The catalog first, as the switch runbook orders it (docs/runbooks/lakekeeper.md, 구성 요소 전환): a lane's catalog slot, client and grants exist before the code location that starts the lane. 2026-12-01 21:24Z platform went first, ILIS's new load lane started on its first evaluation, found its slot empty (written 21:26Z) and, being started only by its inputs, never ran again until a person started it (W109g). The order only, not a gate (W131, coordinator 2026-12-05): the platform's job runs after the catalog's whatever its result, since on 2026-12-04 five of six failed applies were the catalog's and each skipped the platform; a load lane that meets its slot not yet written waits for it (collect.waiting_load_cron) instead of failing. The catalog stacks read only what the platform already holds (its VPC and security groups), and a slot's policy names the lane's run role by ARN in a condition, so a role the platform adds later is no obstacle.",
-        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "maintenance_image", "runtime_image", "raon_image", "console_image", "identity_image", "tiles_image"]
+        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "maintenance_image", "runtime_image", "raon_image", "console_image", "identity_image", "tiles_image", "release_commit"]
       },
       "ci": {
         "dir": "infra/aws-ci",

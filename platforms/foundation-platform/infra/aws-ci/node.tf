@@ -26,6 +26,23 @@ data "aws_iam_policy_document" "apply_node" {
       values   = local.regional
     }
   }
+  # The provider's default tags on both (Service Authorization Reference: CreateActivation and CreateAssociation call
+  # ssm:AddTagsToResource). An activation has no ARN to name, so a tagging request carries the project's tag.
+  statement {
+    sid       = "TagTheAiNodesActivationAndAssociation"
+    actions   = ["ssm:AddTagsToResource"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/project"
+      values   = [local.contract.tags.project]
+    }
+  }
+  statement {
+    sid       = "UntagTheAiNodesAssociation"
+    actions   = ["ssm:RemoveTagsFromResource"]
+    resources = ["arn:aws:ssm:${local.region}:${local.account}:association/*"]
+  }
   statement {
     sid       = "HandTheNodeRoleToSystemsManager"
     actions   = ["iam:PassRole"]

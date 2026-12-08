@@ -1,0 +1,78 @@
+# The AI node's playbook (root ADR-0643): Systems Manager runs it as root on ai-server, at a commit of main, through
+# the fixed layer's document perfectory-ai-node-converge (infra/aws-ci-root ai-node.tf); infra/aws ai-node.tf's
+# association gives it the release's commit at every release and once a day. Everything it installs is pinned in
+# platforms/intelligence-platform/config/ai-node.contract.json. It never touches the contract's foreign_data.
+- name: The AI node
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  vars:
+    contract: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../config/ai-node.contract.json') | from_json }}"
+    cache: /var/cache/perfectory-ai-node
+    cloudwatch: /opt/aws/amazon-cloudwatch-agent
+  handlers:
+    - name: Load the CloudWatch agent's configuration
+      ansible.builtin.command:
+        argv: ["{{ cloudwatch }}/bin/amazon-cloudwatch-agent-ctl", -a, fetch-config, -m, onPremise, -s, -c, "file:{{ cloudwatch }}/etc/amazon-cloudwatch-agent.json"]
+      changed_when: true
+  tasks:
+    - name: The node runs the contract's system
+      ansible.builtin.assert:
+        that:
+          - ansible_distribution | lower == contract.host.os.id
+          - ansible_distribution_version == contract.host.os.version
+          - ansible_hostname == contract.host.hostname
+
+    - name: A place for the agents' packages
+      ansible.builtin.file:
+        path: "{{ cache }}"
+        state: directory
+        mode: "0700"
+
+    - name: The agents' packages, by the contract's sha256
+      ansible.builtin.get_url:
+        url: "{{ item.value.url }}"
+        dest: "{{ cache }}/{{ item.key }}-{{ item.value.version }}.deb"
+        checksum: "sha256:{{ item.value.sha256 }}"
+        mode: "0600"
+      loop: "{{ contract.agents | dict2items }}"
+      loop_control:
+        label: "{{ item.key }} {{ item.value.version }}"
+
+    - name: The CloudWatch agent
+      ansible.builtin.apt:
+        deb: "{{ cache }}/amazon-cloudwatch-agent-{{ contract.agents['amazon-cloudwatch-agent'].version }}.deb"
+      notify: Load the CloudWatch agent's configuration
+
+    # The SSM agent runs this playbook, so a new one is installed a minute after the run ends, not inside it.
+    - name: The SSM agent's version
+      ansible.builtin.command:
+        argv: [dpkg-query, -W, "-f=${Version}", amazon-ssm-agent]
+      register: ssm_agent
+      changed_when: false
+      failed_when: false
+
+    - name: The pinned SSM agent, once this run has ended
+      ansible.builtin.command:
+        argv: [systemd-run, --unit=perfectory-ai-node-ssm-agent-upgrade, --on-active=60, --,
+               apt-get, install, -y, -q, "{{ cache }}/amazon-ssm-agent-{{ contract.agents['amazon-ssm-agent'].version }}.deb"]
+      when: not ssm_agent.stdout.startswith(contract.agents['amazon-ssm-agent'].version)
+      changed_when: true
+
+    - name: The CloudWatch agent reads the SSM agent's credentials
+      ansible.builtin.copy:
+        dest: "{{ cloudwatch }}/etc/common-config.toml"
+        mode: "0644"
+        content: |
+          # The SSM agent shares its credentials here on a hybrid node (root ADR-0643).
+          [credentials]
+            shared_credential_profile = "default"
+            shared_credential_file = "/root/.aws/credentials"
+      notify: Load the CloudWatch agent's configuration
+
+    - name: What the CloudWatch agent sends
+      ansible.builtin.template:
+        src: amazon-cloudwatch-agent.json.j2
+        dest: "{{ cloudwatch }}/etc/amazon-cloudwatch-agent.json"
+        mode: "0644"
+      notify: Load the CloudWatch agent's configuration
