@@ -383,3 +383,9 @@ B5a(1)의 다섯 종류 표를 굽는 작업(`by_pnu_parcel_{building_permits,de
 - 큐의 칸은 도메인 상수(`GOLD_LINEAGE_REVIEW_QUEUE`)에서 읽는다: 그 이름으로 찾으면 이제 판 표의 계약이 나온다.
 - 상태는 옮기지 않는다: 큐는 계보와 스튜어드 결정에서 다시 셈하는 파생 표다(식별 표가 아니다, 코디네이터 결정 A 의 범위 밖). 첫
   AWS 빌드가 빈 표에 지금의 항목을 한 판으로 붙인다. Basin 의 옛 판 이력은 동결된 Basin 에 그대로 있다.
+
+## 2026-12-08 덧붙임: 읍면동 경계를 이력째 옮겼다 — 경계 레인 멈춤 해제 (W121g, 코디네이터 결정 A)
+
+읍면동 경계를 Basin 에서 이력째 옮겼다(`lake-migrate-history silver.administrative_boundary`, acceptance 태스크
+fc559a46): 세 상태(10,134·5,067·5,067 행)를 차례로 붙여 각 상태가 Basin 의 그 상태와 같고, 머리의 T17 이 같다(20,268 행, 모든 행의 해시,
+id 집합, 키마다 그 id, 열마다 개수·해시). 그래서 `admin_boundary_release` 의 멈춤을 푼다: 레인은 이 표에서 앞으로만 간다.
