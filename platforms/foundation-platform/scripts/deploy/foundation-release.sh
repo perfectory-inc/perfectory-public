@@ -1203,6 +1203,27 @@ retire_hand_started_martin() {
   fi
 }
 
+# one-off: scripts/ops/confine-hand-installed-litellm.sh says when it ends; this goes with it. The LiteLLM gateway
+# installed by hand listened on 0.0.0.0:4000 with no key (W133, 2026-12-09); a drop-in binds it to loopback and
+# the service is restarted. Recorded only once it says confined or gone, so a deploy that kept or waited asks
+# again; it never stops a deploy.
+confine_hand_installed_litellm() {
+  local steps="${release_root}/current/scripts/deploy/deploy_steps.py" gate=0 report
+  local script="${release_root}/current/scripts/ops/confine-hand-installed-litellm.sh"
+  [[ -f "${script}" && -f "${steps}" ]] || return 0
+  prepare_deploy_steps_state
+  python3 -I -B "${steps}" should-run "${release_root}/current" confine-hand-installed-litellm || gate=$?
+  [[ "${gate}" != 3 ]] || return 0
+  if report="$(bash "${script}")"; then
+    printf '%s\n' "${report}" >&2
+    if grep -q -E ': (confined|gone)' <<<"${report}"; then
+      python3 -I -B "${steps}" ran "${release_root}/current" confine-hand-installed-litellm || true
+    fi
+  else
+    printf 'confine-hand-installed-litellm failed; the next deploy runs it again\n' >&2
+  fi
+}
+
 # The data catalog's containers follow the release (root ADR-0117 §7): DataHub is its own Compose
 # project, run by datahub-runtime.sh from secrets only root reads, so a merged change to
 # infra/datahub/compose.yml used to wait for someone with sudo (2026-10-16, #628). This recreates
@@ -1390,6 +1411,7 @@ for job in json.load(open(sys.argv[1]))["jobs"]:
     install_host_retention
     redact_logged_credentials
     retire_hand_started_martin
+    confine_hand_installed_litellm
     # The daily readiness report's table (root ADR-0442). Its unit names the path in ReadWritePaths.
     install -d -o foundation-platform -g foundation-platform -m 0755 /var/lib/foundation-platform/readiness
     systemctl daemon-reload
