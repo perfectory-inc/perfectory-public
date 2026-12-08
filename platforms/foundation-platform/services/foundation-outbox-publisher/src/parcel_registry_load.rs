@@ -24,8 +24,8 @@ use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     parcel_registry_stage::{
-        advance_regions, build_step, missing_regions, snapshot_ids_through, Pins, StepRequest,
-        BOUNDARY_TABLE, LINEAGE_TABLE, TABLE,
+        advance_regions, build_step, ledger_unready, missing_regions, snapshot_ids_through, Pins,
+        StepRequest, BOUNDARY_TABLE, LINEAGE_TABLE, TABLE,
     },
     process_memory,
     vworld_parcel_editions::valid_from_utc,
@@ -194,7 +194,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         .context("the served edition has no name")?;
     let to_date = valid_from_utc(&edition)?.format("%Y-%m-%d").to_string();
     let through = snapshot_ids_through(PARCEL_SOURCE, &snapshot)?;
-    let (missing, waiting) = {
+    let (missing, waiting, unready) = {
         let opened = open(&stage_dir).await?;
         if opened.pins.registry.is_none() {
             println!("parcel-registry-waiting the registry holds no snapshot: it is migrated from Basin, not built here");
@@ -203,9 +203,23 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         }
         let table_contract = contract(TABLE)?;
         let stage = &*locked(&opened.stage)?;
+        let waiting = advance_regions(stage, table_contract, opened.pins, &snapshot, &through)?;
+        // An advance reads the land and forest ledger for the parcels the edition lacks (root
+        // ADR-0113 2026-12-09 addendum): until one dated on or after the edition is in, every
+        // advance waits, and the not-ready check brings the lane back.
+        let regions = waiting
+            .iter()
+            .flat_map(|region| sido(&region.to_sido))
+            .collect::<Vec<_>>();
+        let unready = if regions.is_empty() {
+            None
+        } else {
+            ledger_unready(stage, opened.pins, &to_date, &regions)?
+        };
         (
             missing_regions(stage, table_contract, opened.pins, &snapshot, &through)?,
-            advance_regions(stage, table_contract, opened.pins, &snapshot, &through)?,
+            waiting,
+            unready,
         )
     };
     println!(
@@ -223,6 +237,12 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
             bootstrap: true,
         };
         changed |= step(&stage_dir, &request, None).await?;
+    }
+    if let Some(why) = unready {
+        println!("parcel-registry-waiting {why}");
+        foundation_publisher_core::pipes::not_ready(&why);
+        foundation_publisher_core::pipes::outcome("waiting", None);
+        return Ok(());
     }
     for region in waiting {
         let request = StepRequest {

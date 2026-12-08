@@ -869,16 +869,54 @@ fn read_inputs(
     })
 }
 
+/// Why an advance to an edition of `to_date` in `to_sido` cannot read the land and forest ledger
+/// yet, or `None` when it can: the table has no snapshot, or its newest day in those 시도 is
+/// before the edition's (an older ledger cannot tell a closed parcel from a missing one; the table
+/// is also empty while it is rebuilt). The lane waits on it (root ADR-0113 2026-12-09 addendum).
+///
+/// # Errors
+/// A value is not what a 시도 prefix is, or `DuckDB` fails a read.
+pub fn ledger_unready(
+    stage: &DuckDbParquetStage,
+    pins: Pins,
+    to_date: &str,
+    to_sido: &[String],
+) -> anyhow::Result<Option<String>> {
+    let table = SILVER_LAND_FOREST_LEDGER.table_name;
+    let Some(pin) = pins.ledger else {
+        return Ok(Some(format!("{table} has no snapshot")));
+    };
+    let newest: Option<String> = stage
+        .connection()
+        .query_row(
+            &format!(
+                "SELECT max(data_reference_date) FROM {} WHERE {}",
+                crate::duckdb_parquet_stage::table_at(table, pin)?,
+                crate::parcel_lineage_stage::in_sido("pnu", to_sido)?
+            ),
+            [],
+            |row| row.get(0),
+        )
+        .context("DuckDB failed to read the ledger's day")?;
+    Ok(match newest {
+        Some(day) if day.as_str() >= to_date => None,
+        Some(day) => Some(format!(
+            "{table} is dated {day}, before the edition's {to_date}"
+        )),
+        None => Some(format!("{table} holds nothing for {}", to_sido.join(","))),
+    })
+}
+
 /// `registry_on_ledger`: the PNUs the registry holds current and the edition lacks that the land and
 /// forest ledger still holds, among its current rows (its contract's `current_row_latest`). A parcel
-/// the ledger no longer holds is closed (root ADR-0113 2026-12-09 addendum); the advance waits for a
-/// ledger dated on or after the edition, since an older one cannot tell.
+/// the ledger no longer holds is closed (root ADR-0113 2026-12-09 addendum); an advance refuses a
+/// ledger [`ledger_unready`] names, which the lane waits on before it asks.
 fn on_ledger(stage: &DuckDbParquetStage, pins: Pins, request: &StepRequest) -> anyhow::Result<()> {
+    if let Some(why) = ledger_unready(stage, pins, &request.to_date, &request.to_sido)? {
+        bail!("an advance cannot tell a closed parcel from a missing one: {why}");
+    }
     let Some(pin) = pins.ledger else {
-        bail!(
-            "{} has no snapshot: an advance cannot tell a closed parcel from a missing one",
-            SILVER_LAND_FOREST_LEDGER.table_name
-        );
+        bail!("{} has no snapshot", SILVER_LAND_FOREST_LEDGER.table_name);
     };
     let connection = stage.connection();
     let source = with_contract_columns(
@@ -886,19 +924,6 @@ fn on_ledger(stage: &DuckDbParquetStage, pins: Pins, request: &StepRequest) -> a
         &SILVER_LAND_FOREST_LEDGER,
         &crate::duckdb_parquet_stage::table_at(SILVER_LAND_FOREST_LEDGER.table_name, pin)?,
     )?;
-    let region = crate::parcel_lineage_stage::in_sido("pnu", &request.to_sido)?;
-    let newest: Option<String> = connection
-        .query_row(
-            &format!("SELECT max(data_reference_date) FROM {source} WHERE {region}"),
-            [],
-            |row| row.get(0),
-        )
-        .context("DuckDB failed to read the ledger's day")?;
-    ensure!(
-        newest.as_deref().is_some_and(|day| day >= request.to_date.as_str()),
-        "the land and forest ledger is dated {newest:?}, before the edition's {}: an advance waits for a newer one",
-        request.to_date
-    );
     let current = SILVER_LAND_FOREST_LEDGER
         .current_rows_sql_template()
         .context("the land and forest ledger keeps versions per key")?
