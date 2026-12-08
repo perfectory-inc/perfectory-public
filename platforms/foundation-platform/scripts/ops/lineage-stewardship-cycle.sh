@@ -148,7 +148,7 @@ if [ "$(json_field "${work}/fold.json" '["row_count"]')" != 0 ]; then
 fi
 
 # 2–3. 목록과 적재 (root ADR-0564 §6-9, 넘겨받은 큐). 발행기 안의 DuckDB 가 두 unit(계보의 parcel, 해석기가 못
-# 놓은 원천 행의 place_reference)을 입력의 머리에서 다시 셈하고 바뀐 항목만 gold.lineage_review_queue_versions 에
+# 놓은 원천 행의 place_reference)을 입력의 머리에서 다시 셈하고 바뀐 항목만 gold.lineage_review_queue 에
 # 붙인다(접기 뒤라 오늘 정한 결정이 빠진다). 그 표의 현재 행에서 unit 마다 넘김 파일을 쓴다. 표가 그대로이고 DB 가
 # 그 목록을 이미 받았으면 적재를 건너뛴다. 받은 기록은 두 unit 의 적재가 성공한 뒤에만 남는다 — 그래야 더니어 검토
 # 화면이 같은 목록을 본다. 계보 표가 아직 없으면(9월 필지 적재 전) 기다린다고 남기고 끝낸다.

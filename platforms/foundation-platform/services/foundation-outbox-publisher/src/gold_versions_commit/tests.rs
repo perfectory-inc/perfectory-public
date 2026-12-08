@@ -191,7 +191,7 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
 fn a_table_outside_the_lanes_appends_by_its_digest_and_its_whole_key() -> anyhow::Result<()> {
     let versions = industrial_complex_lakehouse_contracts()
         .iter()
-        .find(|contract| contract.table_name == "gold.lineage_review_queue_versions")
+        .find(|contract| contract.table_name == "gold.lineage_review_queue")
         .context("the steward queue's versions table")?;
     let content: Vec<&'static str> = versions
         .columns
@@ -244,7 +244,7 @@ fn a_table_outside_the_lanes_appends_by_its_digest_and_its_whole_key() -> anyhow
         ),
     ))?;
     let commit = Commit {
-        table: "gold.lineage_review_queue_versions",
+        table: "gold.lineage_review_queue",
         versions,
         content_columns: content,
         head: Some(1),

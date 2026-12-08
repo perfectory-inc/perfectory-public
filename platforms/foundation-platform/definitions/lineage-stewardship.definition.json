@@ -9,7 +9,7 @@
       "scope": "skip-if-unchanged",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "Parcel lineage stewardship cycle: fold steward decisions, then build the review queue (root ADR-0115) as gold.lineage_review_queue_versions with the publisher's DuckDB (build-lineage-review-queue-versions at its inputs' heads: only the items that changed are appended) and load the steward database from the handoff it writes, one per unit, from the table's current rows, when the queue changed or the database never took it (root ADR-0564 §6-9, the queue's takeover; the Spark jobs lineage_review_queue_to_gold and place_reference_queue_to_gold are gone). First it loads any pending 필지고유번호변동연혁 handoff into silver.parcel_number_change_history (root ADR-0144 §4), then loads and pairs any pending legal-dong code handoff (root ADR-0143), reading the official links of the pairing window once that table holds rows: the snapshot into silver.legal_dong_code, the changes into silver.legal_dong_code_change (the one record of region code changes, root ADR-0145), and the crosswalk projection the hub exports read, a view of that table; a failure there fails the run before lineage starts. Then it derives silver.parcel_lineage (root ADR-0113 §1): for each consecutive pair of the parcel editions the source contract holds, once per sido group (parcel_lineage_scheduled.py), skipping groups already held and starting none after FOUNDATION_LINEAGE_DERIVE_DEADLINE_MINUTES (60), so a backlog spreads over the next runs.",
+      "description": "Parcel lineage stewardship cycle: fold steward decisions, then build the review queue (root ADR-0115) as gold.lineage_review_queue with the publisher's DuckDB (build-lineage-review-queue-versions at its inputs' heads: only the items that changed are appended) and load the steward database from the handoff it writes, one per unit, from the table's current rows, when the queue changed or the database never took it (root ADR-0564 §6-9, the queue's takeover; the Spark jobs lineage_review_queue_to_gold and place_reference_queue_to_gold are gone). First it loads any pending 필지고유번호변동연혁 handoff into silver.parcel_number_change_history (root ADR-0144 §4), then loads and pairs any pending legal-dong code handoff (root ADR-0143), reading the official links of the pairing window once that table holds rows: the snapshot into silver.legal_dong_code, the changes into silver.legal_dong_code_change (the one record of region code changes, root ADR-0145), and the crosswalk projection the hub exports read, a view of that table; a failure there fails the run before lineage starts. Then it derives silver.parcel_lineage (root ADR-0113 §1): for each consecutive pair of the parcel editions the source contract holds, once per sido group (parcel_lineage_scheduled.py), skipping groups already held and starting none after FOUNDATION_LINEAGE_DERIVE_DEADLINE_MINUTES (60), so a backlog spreads over the next runs.",
       "systemd_service": "foundation-lineage-stewardship.service",
       "systemd_timer": null,
       "state_paths": [
@@ -179,12 +179,14 @@
     {
       "id": "gold-lineage-review-queue",
       "type": "gold_table",
-      "title": "필지 계보 검토 목록",
-      "description": "계보의 최선 등급이 needs_review·pending 이고 스튜어드 결정이 없는 필지만 모은다. 결정은 이 표가 아니라 계보 행으로 쌓인다(루트 ADR-0113 10항). 넘겨받기(루트 ADR-0564 §6-9) 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 스튜어드 순환은 gold.lineage_review_queue_versions 를 짓고 싣는다.",
+      "title": "스튜어드 검토 큐(판을 쌓는 표)",
+      "description": "루트 ADR-0113 §10·ADR-0483 §5 의 스튜어드 검토 큐를 판을 쌓는 표로(루트 ADR-0564 §1·§2): 은퇴한 Spark 큐 표의 칸에 version_seq·row_state 를 더해 바뀐 항목의 행만 덧붙인다. 현재 행은 (unit, subject_code) 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 항목은 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 넘겨받기(루트 ADR-0564 §6-9) 뒤로 스튜어드 순환이 접기 다음에 이 표를 짓고, 그 현재 행에서 unit 마다 쓴 넘김 파일로 스튜어드 DB 를 채운다. 계보 레인과 함께 Lakekeeper 로 옮기며 은퇴한 큐 표의 이름을 받았다(루트 ADR-0626 규칙 7, ADR-0635 2026-12-03 덧붙임, W121g).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs",
+        "platforms/foundation-platform/scripts/ops/lineage-stewardship-cycle.sh",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_review_queue_versions_build.rs"
       ],
       "table_name": "gold.lineage_review_queue",
       "runtime_bindings": [
@@ -193,27 +195,7 @@
           "value": "gold.lineage_review_queue"
         }
       ],
-      "unscheduled": "replaced"
-    },
-    {
-      "id": "gold-lineage-review-queue-versions",
-      "type": "gold_table",
-      "title": "스튜어드 검토 큐(판을 쌓는 표)",
-      "description": "루트 ADR-0113 §10·ADR-0483 §5 의 스튜어드 검토 큐를 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.lineage_review_queue 의 칸에 version_seq·row_state 를 더해 바뀐 항목의 행만 덧붙인다. 현재 행은 (unit, subject_code) 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 항목은 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 넘겨받기(루트 ADR-0564 §6-9) 뒤로 스튜어드 순환이 접기 다음에 이 표를 짓고, 그 현재 행에서 unit 마다 쓴 넘김 파일로 스튜어드 DB 를 채운다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs",
-        "platforms/foundation-platform/scripts/ops/lineage-stewardship-cycle.sh",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_review_queue_versions_build.rs"
-      ],
-      "table_name": "gold.lineage_review_queue_versions",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.lineage_review_queue_versions"
-        }
-      ]
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
@@ -387,7 +369,7 @@
     },
     {
       "from": "silver-parcel-lineage",
-      "to": "gold-lineage-review-queue-versions",
+      "to": "gold-lineage-review-queue",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -397,7 +379,7 @@
     },
     {
       "from": "silver-airport",
-      "to": "gold-lineage-review-queue-versions",
+      "to": "gold-lineage-review-queue",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -407,7 +389,7 @@
     },
     {
       "from": "silver-commercial-district",
-      "to": "gold-lineage-review-queue-versions",
+      "to": "gold-lineage-review-queue",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -417,7 +399,7 @@
     },
     {
       "from": "silver-court-auction-item",
-      "to": "gold-lineage-review-queue-versions",
+      "to": "gold-lineage-review-queue",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -427,7 +409,7 @@
     },
     {
       "from": "silver-court-auction-sale-result",
-      "to": "gold-lineage-review-queue-versions",
+      "to": "gold-lineage-review-queue",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -437,7 +419,7 @@
     },
     {
       "from": "silver-port",
-      "to": "gold-lineage-review-queue-versions",
+      "to": "gold-lineage-review-queue",
       "relation": "feeds",
       "status": "planned",
       "via": [
@@ -447,7 +429,7 @@
     },
     {
       "from": "silver-railway-station",
-      "to": "gold-lineage-review-queue-versions",
+      "to": "gold-lineage-review-queue",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -457,7 +439,7 @@
     },
     {
       "from": "silver-real-transaction",
-      "to": "gold-lineage-review-queue-versions",
+      "to": "gold-lineage-review-queue",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -467,7 +449,7 @@
     },
     {
       "from": "silver-registered-factory",
-      "to": "gold-lineage-review-queue-versions",
+      "to": "gold-lineage-review-queue",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -477,7 +459,7 @@
     },
     {
       "from": "silver-school-location",
-      "to": "gold-lineage-review-queue-versions",
+      "to": "gold-lineage-review-queue",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -487,7 +469,7 @@
     },
     {
       "from": "silver-subway-station",
-      "to": "gold-lineage-review-queue-versions",
+      "to": "gold-lineage-review-queue",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -497,7 +479,7 @@
     },
     {
       "from": "silver-university",
-      "to": "gold-lineage-review-queue-versions",
+      "to": "gold-lineage-review-queue",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -507,7 +489,7 @@
     },
     {
       "from": "silver-onbid-real-estate-item",
-      "to": "gold-lineage-review-queue-versions",
+      "to": "gold-lineage-review-queue",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -516,7 +498,7 @@
       "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB, 루트 ADR-0483 §5). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
     },
     {
-      "from": "gold-lineage-review-queue-versions",
+      "from": "gold-lineage-review-queue",
       "to": "serving-lineage-stewardship",
       "relation": "feeds",
       "status": "implemented",
@@ -539,27 +521,27 @@
     {
       "id": "lineage_derive",
       "dagster_group": "silver",
-      "description": "The parcel lineage on AWS (root ADR-0635, coordinator 2026-12-03): the publisher's run-lineage-stewardship with STEPS=lineage derives silver.parcel_lineage per sido group within its deadline, folds the steward decisions into it, and builds gold.lineage_review_queue_versions, loading the steward database when the queue took a commit. Split from lineage_stewardship because the derive reads silver.land_transfer_history and the queue silver.real_transaction, tables of later switches: one lane reads one catalog. Paused until those switches.",
+      "description": "The parcel lineage on AWS (root ADR-0635, coordinator 2026-12-03): the publisher's run-lineage-stewardship with STEPS=lineage derives silver.parcel_lineage per sido group within its deadline, folds the steward decisions into it, and builds gold.lineage_review_queue, loading the steward database when the queue took a commit. Split from lineage_stewardship because the derive reads silver.land_transfer_history and the queue silver.real_transaction, tables of later switches: one lane reads one catalog. Paused until those switches.",
       "pipeline_graph_edges": [
         "silver-parcel-boundaries-to-silver-parcel-lineage",
         "reference-legal-dong-code-change-to-silver-parcel-lineage",
         "silver-land-transfer-history-to-silver-parcel-lineage",
         "silver-parcel-number-change-history-to-silver-parcel-lineage",
         "serving-lineage-stewardship-to-silver-parcel-lineage",
-        "silver-parcel-lineage-to-gold-lineage-review-queue-versions",
-        "gold-lineage-review-queue-versions-to-serving-lineage-stewardship",
-        "silver-airport-to-gold-lineage-review-queue-versions",
-        "silver-commercial-district-to-gold-lineage-review-queue-versions",
-        "silver-court-auction-item-to-gold-lineage-review-queue-versions",
-        "silver-court-auction-sale-result-to-gold-lineage-review-queue-versions",
-        "silver-port-to-gold-lineage-review-queue-versions",
-        "silver-railway-station-to-gold-lineage-review-queue-versions",
-        "silver-real-transaction-to-gold-lineage-review-queue-versions",
-        "silver-registered-factory-to-gold-lineage-review-queue-versions",
-        "silver-school-location-to-gold-lineage-review-queue-versions",
-        "silver-subway-station-to-gold-lineage-review-queue-versions",
-        "silver-university-to-gold-lineage-review-queue-versions",
-        "silver-onbid-real-estate-item-to-gold-lineage-review-queue-versions"
+        "silver-parcel-lineage-to-gold-lineage-review-queue",
+        "gold-lineage-review-queue-to-serving-lineage-stewardship",
+        "silver-airport-to-gold-lineage-review-queue",
+        "silver-commercial-district-to-gold-lineage-review-queue",
+        "silver-court-auction-item-to-gold-lineage-review-queue",
+        "silver-court-auction-sale-result-to-gold-lineage-review-queue",
+        "silver-port-to-gold-lineage-review-queue",
+        "silver-railway-station-to-gold-lineage-review-queue",
+        "silver-real-transaction-to-gold-lineage-review-queue",
+        "silver-registered-factory-to-gold-lineage-review-queue",
+        "silver-school-location-to-gold-lineage-review-queue",
+        "silver-subway-station-to-gold-lineage-review-queue",
+        "silver-university-to-gold-lineage-review-queue",
+        "silver-onbid-real-estate-item-to-gold-lineage-review-queue"
       ],
       "expected_outcome": {
         "changes_within_hours": null,

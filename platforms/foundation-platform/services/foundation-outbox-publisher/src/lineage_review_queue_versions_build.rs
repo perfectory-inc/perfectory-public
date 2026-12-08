@@ -48,7 +48,9 @@ use foundation_publisher_silver::{
     parcel_nearby_stage::{NearbyPins, Source},
     process_memory,
 };
-use lakehouse_domain::{GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN};
+use lakehouse_domain::{
+    GOLD_LINEAGE_REVIEW_QUEUE, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
+};
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 use stewardship_domain::handoff::{
@@ -65,9 +67,10 @@ use crate::{
     public_data_control_support::required_env_value,
 };
 
-const TABLE: &str = "gold.lineage_review_queue_versions";
-/// The table the Spark jobs wrote: its columns are the queue's (the versions table adds its own).
-const REPLACED: &str = "gold.lineage_review_queue";
+/// The versions table, under the name of the queue table the Spark jobs wrote, whose columns are the
+/// queue's (the versions table adds its own): root ADR-0626 rule 7, since the queue moved to
+/// Lakekeeper with the lineage lane (W121g).
+const TABLE: &str = "gold.lineage_review_queue";
 const JOB: &str = "build-lineage-review-queue-versions";
 const SUMMARY_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_SUMMARY";
 /// Where the handoff files go, one per unit; unset, none is written.
@@ -253,7 +256,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .map(|column| column.name)
         .filter(|name| ![GOLD_VERSION_SEQ_COLUMN, GOLD_VERSIONS_REMOVAL_COLUMN].contains(name))
         .collect();
-    let queue_columns: Vec<&'static str> = contract(REPLACED)?
+    let queue_columns: Vec<&'static str> = GOLD_LINEAGE_REVIEW_QUEUE
         .columns
         .iter()
         .map(|column| column.name)

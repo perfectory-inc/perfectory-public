@@ -355,3 +355,15 @@ B5a(1)의 다섯 종류 표를 굽는 작업(`by_pnu_parcel_{building_permits,de
 - `industrial_complex_canonical_load` 는 서빙 Postgres 에 쓰므로 서비스 이전(W130)과 함께 간다(코디네이터 12-04 (a)).
 - 막는 것: opengrep 규칙 `a-run-opens-its-catalog-from-its-settings` 가 `IcebergRestCatalog::new` 의 새 호출을 거부한다(지금
   호스트 호출처는 줄기만 하는 목록).
+
+## 2026-12-08 덧붙임: 검토 큐가 계보 레인과 함께 Lakekeeper 로, 판 표가 옛 큐의 이름을 갖는다 (W121g)
+
+2026-12-03 덧붙임(결정 B)이 남겨 둔 일이다. `lineage_derive` 의 멈춤을 푼 뒤(B4b) 그 run 은 12번 모두 검토 큐를 만들다 멈췄다:
+`gold.lineage_review_queue_versions` 가 Lakekeeper 에 선언되지 않아 레인의 권한 밖이었다(`NamespaceNotFound`).
+
+- 판 표는 은퇴한 Spark 큐의 이름 `gold.lineage_review_queue` 를 갖는다(ADR-0626 규칙 7: 도메인의 `twin`, B5b 와 같은 모양). 옛
+  Spark 큐의 계약(`not_recreated`)과 자산은 지우고, 이름 바꾸기 목록에서 뺀다. 정의의 자산은 `catalog: lakekeeper` 이고 쓰는 레인은
+  `lineage_derive` 하나다.
+- 큐의 칸은 도메인 상수(`GOLD_LINEAGE_REVIEW_QUEUE`)에서 읽는다: 그 이름으로 찾으면 이제 판 표의 계약이 나온다.
+- 상태는 옮기지 않는다: 큐는 계보와 스튜어드 결정에서 다시 셈하는 파생 표다(식별 표가 아니다, 코디네이터 결정 A 의 범위 밖). 첫
+  AWS 빌드가 빈 표에 지금의 항목을 한 판으로 붙인다. Basin 의 옛 판 이력은 동결된 Basin 에 그대로 있다.

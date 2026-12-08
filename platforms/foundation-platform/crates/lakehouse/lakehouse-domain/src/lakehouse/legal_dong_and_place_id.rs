@@ -745,7 +745,9 @@ pub const GOLD_LINEAGE_REVIEW_QUEUE: LakehouseTableContract = LakehouseTableCont
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["unit", "subject_code"]),
-        twin: None,
+        // Root ADR-0626 rule 7: its versions table since the queue moved to Lakekeeper with the
+        // lineage lane (root ADR-0635's 2026-12-03 addendum, W121g).
+        twin: Some("gold.lineage_review_queue"),
     },
     columns: GOLD_LINEAGE_REVIEW_QUEUE_COLUMNS,
     partition_spec: &["unit"],

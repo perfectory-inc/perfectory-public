@@ -1612,7 +1612,6 @@
           "gold.complex_spatial_locator": "gold.industrial_complex_spatial_locator",
           "gold.industrial_complex_boundary_served": "gold.industrial_complex_boundary",
           "gold.land_use_zone_area_by_tile": "gold.regulation_zone_tile_index",
-          "gold.lineage_review_queue_versions": "gold.lineage_review_queue",
           "gold.map_edit_stale": "gold.stale_map_edit",
           "gold.parcel_boundary_served_versions": "gold.parcel_boundary",
           "gold.parcel_characteristics": "gold.parcel_characteristic",
@@ -1648,7 +1647,6 @@
         },
         "not_recreated": [
           "gold.complex_catalog",
-          "gold.lineage_review_queue",
           "gold.parcel_boundary_served",
           "gold.parcel_building_permits",
           "gold.parcel_court_auction",
@@ -2096,7 +2094,7 @@
       "reference-legal-dong-code-snapshot-to-serving-lineage-stewardship",
       "serving-lineage-stewardship-to-reference-legal-dong-code-change",
       "serving-lineage-stewardship-to-silver-parcel-lineage",
-      "gold-lineage-review-queue-versions-to-steward-review-surface",
+      "gold-lineage-review-queue-to-steward-review-surface",
       "silver-land-use-zone-area-to-zoning-overlay-tiles",
       "silver-parcel-registry-to-gold-parcel-panel"
     ],
