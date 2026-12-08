@@ -218,3 +218,17 @@ REQUESTED 라, 기다리면 아무도 폭을 되돌리지 않는다(백필 spgrl
 지웠다). 백필의 run 은 첫 반복들에 모두 만들어지므로(files 의 상류인 계획이 이미 구체화됨, run 18개가 1분 안에) 레인의 마지막 run 이
 되돌리는 W123n 규칙 그대로 맞다. 같은 백필의 실측: 96개 중 83개가 1시간 43분에(Fargate Spot 회수로 run 4개가 끊김, W128), 13개짜리
 작업 하나가 9.23 GB 를 1,342 s 에(작업당 약 6.9 MB/s) 받았다. 시작·정지는 줄었고 이제 V-World 의 스트림당 속도가 병목이다.
+
+## 2026-12-08 덧붙임: 시간 한도에서 멈춘 run 의 남은 일은 Dagster 상태다 (W121g, 코디네이터 결정)
+
+HUB 가족 레인은 구성원을 이름순으로 돌다 시간 한도에 닿으면 멈추고 "다음 run 이 거기서 이어 간다" 였는데, 다음 run 은 입력이
+바뀔 때만 와서 12-05 의 가족 run 뒤 표 8 개가 Lakekeeper 에서 비어 있었다. 우리 이어 가기 규칙을 만들지 않고 Dagster 상태로 둔다.
+
+- 적재 레인의 표는 저마다 자산이고(`can_subset`), run 은 Dagster 가 고른 표만 받는다(`<env_prefix>_SELECTED_TABLES`).
+- 명령이 끝낸 표를 outcome 요약의 `tables` 로 대면, 그 표만 materialize 되고 고른 다른 표는 검사 `within_time_limit` 이 실패로
+  남는다. 기다리는 적재와 실패한 run 은 그 검사를 통과로 남긴다(잘린 것이 아니다: 대기 cron 과 run 재시도가 그들의 몫).
+- 레인 조건은 그 검사가 새로 실패한 표만, 그 표의 run 이 돌지 않을 때 한 번 요청한다(`cut_off`). 레인의 첫 표(ready 검사를 가진
+  표)에는 붙이지 않는다: 검사 연산자가 그 옆에 있으면 대기 cron 의 tick 이 요청하지 않았고(Dagster 1.13.27, 시험으로 확인), 가족은
+  구성원을 이름순으로 돌아 첫 표를 먼저 끝낸다.
+- 시간 한도에 닿을 수 있는 모든 적재 레인이 쓰는 한 부품이다(`definitions.py`: `WITHIN_TIME_LIMIT`, `cut_off`, `finished_keys`,
+  `selected_tables_environment`, `in_selection`).

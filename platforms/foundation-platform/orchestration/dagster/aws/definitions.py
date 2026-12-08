@@ -97,6 +97,24 @@ UNFETCHED = "unfetched"
 # Dagster's documented way to start what was missing before the condition saw it (docs: customizing on_missing).
 HANDLED = (AutomationCondition.newly_requested() | AutomationCondition.newly_updated()).with_label("handled")
 
+# A load's table that a run did not reach before its time limit (coordinator 2026-12-08, W121g). Each table is its own
+# asset; a run that stops at its time limit (the HUB family: "the next run starts there") names the tables it finished,
+# and every other selected table records this check failed and no materialization. The next tick asks for exactly the
+# tables whose check newly failed, so the rest of the work is Dagster state, not a resume rule of ours; a waiting load
+# and a failed run record it passed (they were not cut off: the waiting cron and the run's retries are theirs). One part
+# for every load lane.
+WITHIN_TIME_LIMIT = "within_time_limit"
+
+
+def cut_off(key):
+    """The table's within-time-limit check newly failed, and no run of it is in progress. Not on a lane's first table,
+    which holds its ready check (waiting(): a check operand beside it kept the waiting cron's tick from asking,
+    Dagster 1.13.27, probed) and which a family run reaches first (its members run in name order)."""
+    return (AutomationCondition.any_checks_match(
+        AutomationCondition.check_failed() & AutomationCondition.newly_updated())
+            .allow(AssetSelection.checks(AssetCheckKey(key, WITHIN_TIME_LIMIT)))
+            & ~AutomationCondition.in_progress()).with_label("cut_off")
+
 
 # What starts a load: an input whose data version changed, not any materialization of it (ADR-0623 §1-2, 2026-12-02
 # addendum). Every lane run materializes (ADR-0616 §6 addendum), and eager()'s newly_updated() counts a materialization
@@ -124,7 +142,7 @@ def waiting(key):
             ).with_label("waiting")
 
 
-def start_condition(lane, key=None):
+def start_condition(lane, key=None, table=None):
     """Every lane's one condition: eager() (ADR-0623 §1-2) without its wait for missing inputs, since a collector that
     has not run yet must not stop the load of the others' objects; a new or missing asset starts on its own (HANDLED).
     A load's trigger is its inputs' data version change or its own code version change (LOGIC_CHANGED), or, while it
@@ -133,7 +151,8 @@ def start_condition(lane, key=None):
     trigger is its source's beat instead: at the beat, kept until it is handled, only when no run of the lane is in
     progress; its code version starts nothing, since each source is collected once a day (owner 2026-11-26)."""
     if collect_lane.started_by_inputs(lane):
-        return inputs_changed(LOGIC_CHANGED if key is None else (LOGIC_CHANGED | waiting(key)))
+        started = inputs_changed(LOGIC_CHANGED if key is None else (LOGIC_CHANGED | waiting(key)))
+        return started if table is None else (started | cut_off(table)).with_label("inputs_changed_or_cut_off")
     condition = AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
     cron, timezone = collect_lane.beat(lane)
     return condition.replace("any_deps_updated", AutomationCondition.cron_tick_passed(cron, cron_timezone=timezone)
@@ -145,6 +164,38 @@ def inputs_changed(trigger=INPUTS_CHANGED):
     relay's (outbox.py: its inputs' change)."""
     return (AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
             .replace("any_deps_updated", trigger).with_label("inputs_changed"))
+
+
+def selected_tables_environment(lane, keys, selected):
+    """`<env_prefix>_SELECTED_TABLES` when Dagster asked for some of a load's tables: the command runs only what writes
+    them (the HUB family's members, W121g). Nothing when it asked for all of them, or for a lane that is no load."""
+    chosen = [each for each in keys if each in selected]
+    if not collect_lane.started_by_inputs(lane) or len(chosen) == len(keys):
+        return {}
+    return {f"{lane['env_prefix']}_SELECTED_TABLES": ",".join(".".join(each.path[1:]) for each in chosen
+                                                            if each.path[0] == "iceberg")}
+
+
+def finished_keys(keys, selected, report):
+    """The tables a run materializes: those Dagster selected, and of them the ones the command says it finished when it
+    names them (`tables` in its outcome's summary: a family run stopped at its time limit, W121g)."""
+    chosen = [each for each in keys if each in selected]
+    tables = None if report is None else (report.summary or {}).get("tables")
+    if tables is None:
+        return chosen
+    done = {table_key(table) for table in tables}
+    return [each for each in chosen if each in done]
+
+
+def in_selection(results, context):
+    """The step's results Dagster can take: a subset run (can_subset) records only its selected assets and checks."""
+    assets, checks = context.selected_asset_keys, context.selected_asset_check_keys
+    for result in results:
+        if isinstance(result, AssetCheckResult):
+            if AssetCheckKey(result.asset_key, result.check_name) in checks:
+                yield result
+        elif result.asset_key in assets:
+            yield result
 
 
 def freshness_policy(lane):
@@ -340,16 +391,28 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         f"Bronze holds every file the lane lists within {unfetched_hours} hours of its provider date (root ADR-0514 "
         "§3): a failure fails the run, which the run failure alarm reports."))] if unfetched_hours else []
 
+    # Every table of a load: whether its run reached it before its time limit (WITHIN_TIME_LIMIT, cut_off).
+    time_limit_specs = [AssetCheckSpec(WITHIN_TIME_LIMIT, asset=each, description=(
+        "The run reached this table before its time limit; a table it did not reach is asked for again "
+        "(the HUB family's members, W121g).")) for each in keys] if load else []
+
+    def reached(finished, why):
+        """WITHIN_TIME_LIMIT of every table: failed for the ones a run that names its finished tables did not reach;
+        passed otherwise (a waiting load, a failed run: not cut off)."""
+        return [AssetCheckResult(check_name=WITHIN_TIME_LIMIT, asset_key=each, passed=finished is None or each in finished,
+                                 severity=AssetCheckSeverity.WARN, metadata=why) for each in keys] if load else []
+
     def not_checked(why):
         """The check UNFETCHED of a run whose plan did not run to its end: not judged (WARN), as `done` is."""
         return [AssetCheckResult(check_name=UNFETCHED, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
                                  metadata=why)] if unfetched_hours else []
 
-    @multi_asset(name=job_id, pool=collect_lane.pool(job_id, lane, platform),
+    @multi_asset(name=job_id, pool=collect_lane.pool(job_id, lane, platform), can_subset=True,
                  specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps,
                                   description=collect_lane.description(job_id, lane, job_list),
                                   kinds={"iceberg"} if each.path[0] == "iceberg" else {"serving"} if load else {"bronze"},
-                                  automation_condition=start_condition(lane, key if each == key else None),
+                                  automation_condition=start_condition(lane, key if each == key else None,
+                                                                       each if load and each != key else None),
                                   code_version=collect_lane.code_version(lane),
                                   freshness_policy=freshness_policy(lane),
                                   metadata={"handover": lane["handover"], "command": lane["command"]})
@@ -360,7 +423,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                               AssetCheckSpec(done, asset=key, description=(
                                   "The run loaded what its inputs owed (changed or unchanged)." if load else
                                   "The run read its source to the end (changed or unchanged) and saved its state.")),
-                              *unfetched_specs])
+                              *unfetched_specs, *time_limit_specs])
     def collector(context):
         import boto3
 
@@ -375,7 +438,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             # publisher's DuckDB engine line (collect_lane.engine_log_environment).
             extra = {**task_lane.plan_environment(lane, context.run.tags),
                      **collect_lane.attended_environment(lane, context.run.tags),
-                     **collect_lane.engine_log_environment()}
+                     **collect_lane.engine_log_environment(),
+                     **selected_tables_environment(lane, keys, context.selected_asset_keys)}
             if "task" in lane:
                 # The lane's whole command runs in its own task (W135: the tile bakes' tools are only in the tiles
                 # image), which reports back to this run through Pipes (task_lane.py).
@@ -394,15 +458,16 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 return data_version(context.instance, each, False, run_id)
 
             # Dagster wants every declared check of the step: this run read nothing, which the readiness says.
-            yield from step_results(waiting.report, [
+            yield from in_selection(step_results(waiting.report, [
                 AssetCheckResult(check_name=READY, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
                                  metadata={"waits for": str(waiting)}),
                 AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
                                  metadata={"not run": str(waiting)}),
                 *not_checked({"not run": str(waiting)}),
                 *(MaterializeResult(asset_key=each, metadata={"outcome": "waiting", "waits for": str(waiting)},
-                                    data_version=unchanged(each)) for each in keys if materializes)],
-                {}, unchanged if materializes else None)
+                                    data_version=unchanged(each)) for each in keys if materializes),
+                *reached(None, {"not run": str(waiting)})],
+                {}, unchanged if materializes else None), context)
             # A load waits too: its failed ready check starts it again at the waiting cron's tick (start_condition,
             # contract collect.waiting_load_cron_reason); a collector waits for its beat.
             return
@@ -413,11 +478,11 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 # instance/methods/event_methods.py), so this tag set now holds.
                 context.instance.add_run_tags(context.run_id, {collect_lane.RETRY_ON_STEP_FAILURE_TAG: "false"})
                 context.log.info(f"{job_id}: stopped by a rule; this run is not retried")
-            yield from step_results(error.report, [
+            yield from in_selection(step_results(error.report, [
                 AssetCheckResult(check_name=READY, asset_key=key, passed=True),
                 AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
                                  metadata={"failed": str(error)}),
-                *not_checked({"not run": str(error)})], {})
+                *not_checked({"not run": str(error)}), *reached(None, {"failed": str(error)})], {}), context)
             raise Failure(str(error)) from None
         word = result["outcome"]
         if result["report"].outcome is None:
@@ -454,12 +519,15 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         def version(each):
             return data_version(context.instance, each, wrote, run_id)
 
-        yield from step_results(result["report"], [
+        finished = finished_keys(keys, context.selected_asset_keys, result["report"])
+
+        yield from in_selection(step_results(result["report"], [
             AssetCheckResult(check_name=READY, asset_key=key, passed=True),
             AssetCheckResult(check_name=done, asset_key=key, passed=word in source_read_checks.READ
                              or word in ("waiting", "skipped"), metadata=metadata),
-            *(MaterializeResult(asset_key=each, metadata=metadata, data_version=version(each)) for each in keys),
-            *unfetched], facts, version)
+            *(MaterializeResult(asset_key=each, metadata=metadata, data_version=version(each)) for each in finished),
+            *reached(set(finished), {"outcome": word}),
+            *unfetched], facts, version), context)
         context.log.info(f"{job_id}: {word}")
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)

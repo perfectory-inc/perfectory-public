@@ -59,6 +59,9 @@ const STATE_ROOT_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_OUTPUT_DIR";
 const RELEASE_ROOT_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_RELEASE_ROOT";
 /// `silver-refresh.sh <lane> --plan`: decide, report, and do nothing else.
 const PLAN_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_PLAN";
+/// The tables Dagster selected for this run (comma-separated), set when it asks for some of a lane's tables:
+/// the family runs only the members that write them (orchestration/dagster/aws/definitions.py, W121g).
+const SELECTED_TABLES_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_SELECTED_TABLES";
 /// `TimeoutStartSec` of `infra/systemd/foundation-silver-refresh@.service` (a test reads the unit).
 pub(super) const UNIT_TIME_LIMIT_MINUTES: i64 = 150;
 /// No compare bucket starts later than this into a run (root ADR-0318). The largest bucket of the
@@ -104,14 +107,16 @@ pub(super) async fn run() -> anyhow::Result<()> {
     let line = run_lane(Lane::parse(&instance)?, &mut lookup, plan)
         .await?
         .0;
-    finish(&line, plan);
+    finish(&line, plan, None);
     Ok(())
 }
 
 /// Prints the run's line. A run's outcome (not a plan's) is also the job's, reported as every lane reports it
 /// (`pipes::outcome`): the host's `foundation-job-outcome` line, and under a Dagster Pipes session the lane's done check
 /// and its tables' materializations (root ADR-0635, W101d).
-fn finish(line: &str, plan: bool) {
+/// `tables`, when given, are the tables the run finished: a family run that stopped at its time limit names only the
+/// members it ran, so Dagster materializes those and asks for the others again (definitions.py, W121g).
+fn finish(line: &str, plan: bool, tables: Option<&[String]>) {
     if plan {
         println!("{}", as_plan(line));
         return;
@@ -122,7 +127,23 @@ fn finish(line: &str, plan: bool) {
     } else {
         "unchanged"
     };
-    foundation_publisher_core::pipes::outcome(word, Some(&serde_json::json!({ "line": line })));
+    let summary = match tables {
+        Some(tables) => serde_json::json!({ "line": line, "tables": tables }),
+        None => serde_json::json!({ "line": line }),
+    };
+    foundation_publisher_core::pipes::outcome(word, Some(&summary));
+}
+
+/// The family lanes of `selected` (comma-separated tables), all of them when nothing is selected.
+fn selected_members(lanes: Vec<Lane>, selected: Option<&str>) -> Vec<Lane> {
+    let Some(selected) = selected.filter(|text| !text.trim().is_empty()) else {
+        return lanes;
+    };
+    let tables: std::collections::BTreeSet<&str> = selected.split(',').map(str::trim).collect();
+    lanes
+        .into_iter()
+        .filter(|lane| tables.contains(lane.table().as_str()))
+        .collect()
 }
 
 /// Every family lane in name order, each read from its own ledger and table record: one whose
@@ -133,12 +154,16 @@ async fn run_family(
     plan: bool,
     started: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<()> {
-    let lanes = Lane::all()
-        .into_iter()
-        .filter(|lane| matches!(lane, Lane::Family(_)))
-        .collect::<Vec<_>>();
+    let lanes = selected_members(
+        Lane::all()
+            .into_iter()
+            .filter(|lane| matches!(lane, Lane::Family(_)))
+            .collect::<Vec<_>>(),
+        lookup(SELECTED_TABLES_ENV).as_deref(),
+    );
     ensure!(!lanes.is_empty(), "the HUB lane family has no lanes");
     let mut changed = Vec::new();
+    let mut finished = Vec::new();
     let mut resumes = None;
     for lane in lanes {
         // A lane that would start too late to end inside the unit waits for the next run: a
@@ -159,6 +184,7 @@ async fn run_family(
             Decision::Unchanged(_) => {}
             Decision::ExportAndLoad | Decision::LoadOnly => changed.push(lane.id()),
         }
+        finished.push(lane.table());
     }
     let outcome = if changed.is_empty() {
         "unchanged"
@@ -170,7 +196,7 @@ async fn run_family(
         if changed.is_empty() { "-".to_owned() } else { changed.join(",") },
         resumes.unwrap_or("-")
     );
-    finish(&line, plan);
+    finish(&line, plan, Some(&finished));
     Ok(())
 }
 
