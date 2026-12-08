@@ -326,10 +326,10 @@ pub(crate) const NEARBY_BUILD: KindBuild = KindBuild {
 /// The served parcel boundaries (root ADR-0133 §2, ADR-0602): one edition as the source holds it
 /// (parcel geometry takes no edits, root ADR-0621 §1), read a 시도 at a time by its key ranges (the
 /// stage's ranged read). A 시도 is its own commit: the tile bake's inputs are each 시도's state (root
-/// ADR-0618). The tile bake reads the replaced table until its switch names this one.
+/// ADR-0618). The tile bake reads this table (root ADR-0618 §10): the build is no shadow.
 pub(crate) const BOUNDARY_SERVED_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_boundary_served_versions",
-    lane: Serves::Table(lakehouse_domain::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED.table_name),
+    table: "gold.parcel_boundary",
+    lane: Serves::Table("gold.parcel_boundary"),
     replaced: lakehouse_domain::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED.table_name,
     job: "build-parcel-boundary-served-versions",
     partitioning: Partitioning::Sido {

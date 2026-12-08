@@ -1613,7 +1613,6 @@
           "gold.industrial_complex_boundary_served": "gold.industrial_complex_boundary",
           "gold.land_use_zone_area_by_tile": "gold.regulation_zone_tile_index",
           "gold.map_edit_stale": "gold.stale_map_edit",
-          "gold.parcel_boundary_served_versions": "gold.parcel_boundary",
           "gold.parcel_characteristics": "gold.parcel_characteristic",
           "gold.parcel_court_auction_versions": "gold.parcel_court_auction",
           "gold.parcel_factories_versions": "gold.parcel_factory",

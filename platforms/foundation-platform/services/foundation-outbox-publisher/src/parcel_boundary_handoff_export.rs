@@ -1,7 +1,7 @@
 //! `export-parcel-boundary-handoff`: the v2 handoff the ai-server parcel tile bake reads
 //! (`served_gold_common`, "The v2 handoff": create-only JSONL parts and a summary), written from
 //! what the served boundaries' build left: the current rows of a committed snapshot of
-//! `gold.parcel_boundary_served_versions` (its head by default), or a rehearsal's files (root
+//! `gold.parcel_boundary` (its head by default), or a rehearsal's files (root
 //! ADR-0618 §9). It was the last step of `build-parcel-boundary-served`, which also wrote a fold's
 //! partial handoff; nothing reads that one (the bake reads a fold as the served table's change
 //! between two snapshots, root ADR-0618), and it is gone.

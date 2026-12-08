@@ -36,7 +36,8 @@
         "first_run": {
           "estimate_seconds": 5400,
           "estimated_from": "computed from the job's own steps measured on 2026-10-13 under contention (runbook parcel-tile-bake.md §4): the matching gate 13.5 minutes and the served Gold 59 minutes (Spark 41 minutes and the part hash check) over the 202606 edition's 39,861,511 parcels, 4,350 s; 202609 holds 39,876,546 (the 2026-10-15 handoff), so 5,400 s leaves a quarter more"
-        }
+        },
+        "unmeasured_reason": "switched off for good when the served boundaries moved to AWS (root ADR-0618 addendum 3, W135): nothing reads the Spark served Gold."
       },
       "pool": "spark",
       "priority_weight": 31,
@@ -45,13 +46,14 @@
         "silver-parcel-boundaries-to-gold-parcel-boundary-served",
         "silver-parcel-registry-to-gold-parcel-boundary-served"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-11T00:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      }
+      },
+      "disabled_reason": "Off for good since the served boundaries moved to AWS (root ADR-0618 addendum 3, W135): the parcel tile bake reads gold.parcel_boundary, the table of appended row versions its AWS lane gold_parcel_boundary_served_versions_build builds in the Lakekeeper catalog, so the Spark served Gold has no reader; its input silver.parcel_boundary lives in that catalog, which the host cannot reach. Its rows stay where they are (append-only)."
     },
     {
       "id": "gold_parcel_boundary_served_versions_build",
@@ -59,7 +61,7 @@
       "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "The served parcel boundaries as a table of appended row versions (root ADR-0602, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-boundary-served → publisher build-parcel-boundary-served-versions): gold.parcel_boundary_served_versions, the edition as the source holds it (parcel geometry takes no edits, root ADR-0621 §1), computed by DuckDB inside the publisher on the shared Gold versions driver (kind_versions_build BOUNDARY_SERVED_BUILD, root ADR-0615 §7: the edition's rows read a 시도 at a time by its key ranges and never spooled, each 시군구 built from them) and appended as the parcels whose row_digest (PNU, geometry checksum, CRS, origin) changed, each 시도 its own commit (the head records every 시도's state, which the tile bake's inputs read, root ADR-0618). Every commit records foundation.build-scope full or partial. A rehearsal (FOUNDATION_PLATFORM_GOLD_VERSIONS_REHEARSAL_EDITION and _DIR, root ADR-0618 §9) builds a candidate edition, writes every built row a 시도 to Parquet with its rows and SHA-256 in the summary, and commits nothing. The ai-server bake's v2 handoff is written from a committed snapshot or a rehearsal's files by export-parcel-boundary-handoff until the bake reads the served table (root ADR-0618 §10). While the parcel tile bake reads gold.parcel_boundary_served it is that table's shadow: the Spark job tags no build, so it follows that table's newest commit that is not a compaction, reads each input as of that commit and the edition its rows carry, and hands nothing to the bake; the takeover verdict (gold-takeover-verdict.sh, the check takeover_equal on 시도 41) compares the two engines over one set of inputs. Nothing to do when the base commit was built from the same pins, edition and code. Nothing reads it until the switch, in which the bake's gold half builds it instead of the Spark job.",
+      "description": "The served parcel boundaries as a table of appended row versions (root ADR-0602, ADR-0564 §6; publisher build-parcel-boundary-served-versions through the AWS lane command run-gold-versions): gold.parcel_boundary, the edition as the source holds it (parcel geometry takes no edits, root ADR-0621 §1), computed by DuckDB inside the publisher on the shared Gold versions driver (kind_versions_build BOUNDARY_SERVED_BUILD, root ADR-0615 §7: the edition's rows read a 시도 at a time by its key ranges and never spooled, each 시군구 built from them) and appended as the parcels whose row_digest (PNU, geometry checksum, CRS, origin) changed, each 시도 its own commit (the head records every 시도's state, which the parcel tile bake's inputs read, root ADR-0618 §2). Every commit records foundation.build-scope full or partial. A rehearsal (FOUNDATION_PLATFORM_GOLD_VERSIONS_REHEARSAL_EDITION and _DIR, root ADR-0618 §9) builds a candidate edition, writes every built row a 시도 to Parquet with its rows and SHA-256 in the summary, and commits nothing. Its reader is the parcel tile bake (root ADR-0618 §10), so the build is no shadow: it reads its inputs' heads. Nothing to do when the base commit was built from the same pins, edition and code.",
       "systemd_service": "foundation-gold-versions@parcel-boundary-served.service",
       "systemd_timer": null,
       "state_paths": [],
@@ -82,7 +84,8 @@
         "first_run": {
           "estimate_seconds": 1800,
           "estimated_from": "computed, not measured: the first shadow build holds every parcel, so it reads the replaced build's edition (39,876,546 parcels of 202609, about 7.5 GB of silver.parcel_boundary in one partition ordered by PNU) once, 시도 by 시도, and stages about 6 GB of Parquet (the served table's 58 files hold 6,053,964,102 bytes, 2026-11-22). W86's first DuckDB port diffed the same parcels in 4,277 s at 2 threads and 2 GiB; this unit gives DuckDB 3/5 of up to 8 GiB and every core, so about 1,800 s, inside the 60-minute limit with the takeover verdict after it. Later runs do nothing until that table's build moves, and then append the parcels whose content changed."
-        }
+        },
+        "unmeasured_reason": "switched off on the host when the served boundaries moved to AWS (root ADR-0618 addendum 3, W135): its runs are its AWS lane's, and the host measures nothing of them."
       },
       "pool": "duckdb",
       "memory_claim": {
@@ -94,15 +97,16 @@
       "retries": 0,
       "pipeline_graph_edges": [
         "silver-parcel-boundaries-to-gold-parcel-boundary-served-versions",
-        "gold-parcel-boundary-served-to-gold-parcel-boundary-served-versions"
+        "reference-legal-dong-code-change-to-gold-parcel-boundary-served-versions"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-22T12:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when the replaced table's build moved, which the Spark job does at most once a day (parcel_served_gold at 07:30); a start for an hourly edit of the ledger finds the base commit built from the same pins and commits nothing. A change bound here would report a bake that published nothing."
-      }
+        "no_change_bound_reason": "Changes only when its inputs moved (a new edition of silver.parcel_boundary, or a code change pair). That it is not behind them is the asset reconciler's lag (root ADR-0333); a change bound here would report a source that published nothing."
+      },
+      "disabled_reason": "On AWS since the served boundaries moved (root ADR-0618 addendum 3, W135): its table lives in the Lakekeeper catalog under its final name gold.parcel_boundary and its build runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-gold-versions, handover none); the host has no route to that catalog."
     }
   ],
   "assets": [
@@ -128,7 +132,7 @@
       "id": "gold-parcel-boundary-served-versions",
       "type": "gold_table",
       "title": "필지 서빙본 (판을 쌓는 표)",
-      "description": "필지 경계 Silver 한 판을 원천 그대로 판을 쌓는 표로(필지 도형은 편집하지 않는다, 루트 ADR-0621 §1)(루트 ADR-0602, ADR-0564 §1·§2): gold.parcel_boundary_served 의 칸에 row_digest·version_seq·row_state 를 더해 내용(PNU·기하 체크섬·좌표계·출처)이 바뀐 필지의 행만 덧붙인다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 필지 타일 굽기가 옛 표를 읽는 동안은 그 표의 그림자다(옛 표의 가장 새 빌드와 그 시각의 입력으로 짓는다).",
+      "description": "필지 경계 Silver 한 판을 원천 그대로 판을 쌓는 표로(필지 도형은 편집하지 않는다, 루트 ADR-0621 §1)(루트 ADR-0602, ADR-0564 §1·§2): 옛 gold.parcel_boundary_served 의 칸에 row_digest·version_seq·row_state 를 더해 내용(PNU·기하 체크섬·좌표계·출처)이 바뀐 필지의 행만 덧붙인다. 발행기 안의 DuckDB 가 시도마다 계산하고 시도마다 커밋한다. 필지 타일 굽기가 이 표를 읽는다(루트 ADR-0618 §10).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -136,13 +140,14 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_boundary_served_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "table_name": "gold.parcel_boundary_served_versions",
+      "table_name": "gold.parcel_boundary",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "gold.parcel_boundary_served_versions"
+          "value": "gold.parcel_boundary"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
@@ -173,17 +178,17 @@
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "description": "옛 표의 빌드가 읽은 판(그 커밋 시각의 Silver)을 시도마다 한 번 읽는다(PNU 순 정렬, 시도 밖 파일은 건너뛴다)."
+      "description": "판을 시도마다 한 번 읽는다(PNU 순 정렬, 시도 밖 파일은 건너뛴다). 판이 바뀌면 모든 필지를 다시 짓는다."
     },
     {
-      "from": "gold-parcel-boundary-served",
+      "from": "reference-legal-dong-code-change",
       "to": "gold-parcel-boundary-served-versions",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_boundary_served_stage.rs"
       ],
-      "description": "그림자인 동안 옛 표의 압축이 아닌 가장 새 커밋을 따른다(루트 ADR-0564 §6): 그 커밋 시각의 입력과 그 행이 가진 판으로 짓는다. 옛 표의 데이터는 판 이름만 읽는다."
+      "description": "빌드가 입력으로 고정해 읽는다(판의 PNU 는 이미 현재 코드라 경계는 움직이지 않는다). 레인의 표 목록에 들어야 카탈로그가 읽기를 허락한다(루트 ADR-0624 A1)."
     },
     {
       "from": "gold-parcel-boundary-served-versions",
@@ -193,7 +198,7 @@
       "via": [
         "docs/adr/0602-the-served-parcel-boundaries-are-built-in-duckdb-inside-the-publisher-one-sido-at-a-time-and-kept-as-row-versions.md"
       ],
-      "description": "전환 PR 이 굽기의 Gold 쪽 3단계를 이 표의 생산자로 바꾸면(넘겨받기 판정 takeover_equal 통과 뒤, 루트 ADR-0602 §8) 굽기가 이 표가 쓴 인계를 굽는다. 그때까지 아무도 읽지 않는 그림자다."
+      "description": "AWS 타일 레인(루트 ADR-0618 §2 의 자산 넷)이 접두(시도)마다 이 표의 그 시도 범위를 발행기의 DuckDB 로 읽어 굽는다(§10). 그 레인이 켜질 때까지 아무도 읽지 않는다."
     }
   ],
   "host_memory": {
@@ -203,16 +208,5 @@
         "service": "spark"
       }
     ]
-  },
-  "asset_checks": [
-    {
-      "asset": "gold-parcel-boundary-served-versions",
-      "check": "takeover_equal",
-      "blocking": true,
-      "sido": "41",
-      "reads": [
-        "gold-parcel-boundary-served"
-      ]
-    }
-  ]
+  }
 }

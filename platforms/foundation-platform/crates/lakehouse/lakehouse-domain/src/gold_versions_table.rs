@@ -421,7 +421,7 @@ mod tests {
         let tables = gold_versions_tables_outside_the_lanes();
         let table = tables
             .iter()
-            .find(|table| table.table_name == "gold.parcel_boundary_served_versions")
+            .find(|table| table.table_name == "gold.parcel_boundary")
             .ok_or("the served parcel boundaries have no versions table")?;
         let replaced = crate::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED.columns;
         assert!(

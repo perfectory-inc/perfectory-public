@@ -522,7 +522,8 @@ pub const GOLD_PARCEL_BOUNDARY_SERVED: LakehouseTableContract = LakehouseTableCo
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu"]),
-        twin: None,
+        // Root ADR-0626 rule 7: its versions table since it moved to AWS (root ADR-0618 addendum 3).
+        twin: Some("gold.parcel_boundary"),
     },
     columns: GOLD_PARCEL_BOUNDARY_SERVED_COLUMNS,
     // No partitions, for the reason silver.parcel_boundary has none: every reader takes the
