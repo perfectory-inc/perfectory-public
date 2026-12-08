@@ -53,7 +53,7 @@ class RebuildTable(unittest.TestCase):
                               .read_text(encoding="utf-8"))["contracts"]
         for table, spec in tables.items():
             self.assertEqual(set(spec), {"basin", "id", "key"}, table)
-            names = {column["name"] for column in declared.get(table, declared[spec["basin"]])["columns"]}
+            names = {column["name"] for column in declared[table]["columns"]}
             self.assertLessEqual({spec["id"], *spec["key"]}, names, table)
 
     def test_a_failed_check_or_a_missing_evidence_line_stops_the_rebuild(self) -> None:

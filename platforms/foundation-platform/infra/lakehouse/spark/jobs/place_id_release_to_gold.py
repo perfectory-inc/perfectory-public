@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Publish a release's id registry, bridge file and changelog to Gold (root ADR-0113 §8).
 
-  --unit admin   reads the snapshots of `silver.administrative_boundaries` (scope `national`);
+  --unit admin   reads the snapshots of `silver.administrative_boundary` (scope `national`);
   --unit parcel  reads `silver.parcel_registry` for one region (`--sido`, the scope), in Spark
                  (`parcel_place_id_release`, root ADR-0481); with `--probe-stale` it prints the regions
                  whose inputs moved since their last release and writes nothing.

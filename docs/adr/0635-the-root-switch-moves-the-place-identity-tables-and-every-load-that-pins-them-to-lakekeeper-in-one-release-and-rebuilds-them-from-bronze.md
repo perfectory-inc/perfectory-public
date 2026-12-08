@@ -326,6 +326,22 @@ B5a(1)의 다섯 종류 표를 굽는 작업(`by_pnu_parcel_{building_permits,de
   판을 제공한 뒤 따라간다(판은 대략 한 달에 한 번 바뀐다). 그 작업은 필지 판 승격 제어기(승격 원장, by-PNU 굽기 기록, 타일 굽기
   일지, 콘솔의 승격 요청)라 그 입력이 AWS 로 간 뒤(W129 의 굽기 레인, W130 의 직원 평면) 통째로 옮기고, 그때 앞당기기를 되살린다.
   다리는 놓지 않는다(코디네이터 12-04, 정리 장부).
+
+### B4c — 읍면동 경계 (`silver.administrative_boundary`, W121g)
+
+- 이름: `silver.administrative_boundaries` 를 규칙 7 의 단수 `silver.administrative_boundary` 로 바꾼다(이름 작업 목록에서
+  지운다). Basin 의 원본은 옛 이름 그대로이고 `migrated_state` 의 `basin` 이 그것을 이름한다.
+- 옮긴 상태다(코디네이터 12-04, A): 표는 Basin 에서 이력째 옮기고(`lake-migrate-history`, 세 상태), 레인은 앞으로만 간다.
+- 적재는 같은 id 의 AWS 레인 `admin_boundary_release`(`run-administrative-boundary`, medium)다. 호스트 `admin-boundary-release.sh`
+  의 1-6 단계(`rounds.py`, `convert.sh`, `merge.py`, Spark 인계)를 출판기 하나로 옮겼다: 원장에서 원천의 ZIP 을 읽어 구성원 이름의
+  가장 새 회차를 고르고, 표가 가진 회차면 끝, 시도 ZIP 은 공유 shapefile 읽개(EPSG:4326, `.cst` 인코딩을 읽게 고침)로 읽어 가장 새
+  코드 목록에 맞춰 합치고(빠진 시도가 있으면 기다림), id 는 표의 가장 새 회차·변경표의 짝과 정정·제공 판의 지번 수로 잇는다.
+  기하는 DuckDB 공간(GEOS `MakeValid` 뒤 다각형만 다중 다각형으로)이 만든다: `ogr2ogr -makevalid -nlt PROMOTE_TO_MULTI` 와
+  서울 202611 의 467 동에서 꼭짓점 수가 모두 같고 면적 차는 5e-12 다(2026-12-04, 로컬에서 Basin 만 읽어).
+- 레인은 복사의 T17 까지 멈춰 둔다. 호스트 작업 셋은 꺼진다(`enabled: false`): `admin_boundary_release`(새 회차는 이 레인),
+  `map_edit_fold_admin`(행정 경계 편집 접기, B4 의 남은 이식), `gold_place_id_versions_build`(W129 의 AWS 레인). 그사이의 틈은
+  정리 장부의 행이다(다리 없음, 사장 12-04). 호스트 코드는 AWS 레인의 첫 회차가 맞은 뒤 지운다.
+
 - 호스트 작업이 꺼지면서 그 끝의 Spark `place_id_release_to_gold.py`(옛 `gold.place_id_*`)도 멈춘다: `*_versions` 쌍둥이가
   이어받는다(W129, B5).
 - 작업의 간선에 `silver.parcel_lineage` 읽기를 넣었다(적재가 그 머리를 읽는데 빠져 있었다): 생성기가 그 select 권한을 준다.

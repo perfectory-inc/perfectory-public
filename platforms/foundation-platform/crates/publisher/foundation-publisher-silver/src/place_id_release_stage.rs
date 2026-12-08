@@ -26,7 +26,7 @@ use crate::parcel_nearby_stage::Source;
 /// The parcel id registry.
 pub const REGISTRY_SOURCE: &str = "silver.parcel_registry";
 /// The administrative boundaries, one edition per snapshot.
-pub const ADMIN_SOURCE: &str = "silver.administrative_boundaries";
+pub const ADMIN_SOURCE: &str = "silver.administrative_boundary";
 /// The code change record the crosswalk is read from.
 pub const CODE_CHANGE_SOURCE: &str = "silver.legal_dong_code_change";
 /// The unit of the parcel ids.

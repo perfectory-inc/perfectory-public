@@ -4384,8 +4384,8 @@
         "object_suffix_separator": null
       }
     },
-    "silver.administrative_boundaries": {
-      "table_name": "silver.administrative_boundaries",
+    "silver.administrative_boundary": {
+      "table_name": "silver.administrative_boundary",
       "physical_format": "GeoParquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,

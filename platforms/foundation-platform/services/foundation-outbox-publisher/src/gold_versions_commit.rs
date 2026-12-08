@@ -1065,7 +1065,7 @@ const UNTAGGED_BUILDS: &[(&str, &[&str])] = &[
 /// code change record both cross with.
 const PLACE_ID_RELEASE_INPUTS: &[&str] = &[
     "silver.parcel_registry",
-    "silver.administrative_boundaries",
+    "silver.administrative_boundary",
     "silver.legal_dong_code_change",
 ];
 

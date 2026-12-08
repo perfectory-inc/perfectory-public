@@ -65,7 +65,7 @@ CROSSWALK_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/d
                         "a_crosswalk_build_is_the_first_append_into_the_empty_table")
 # A table whose job writes it its own way: the test that loads its empty table, as module.Class.method.
 OWN_WRITERS = {
-    "silver.administrative_boundaries": "test_silver_first_load_iceberg.AdministrativeBoundariesFirstLoadTest."
+    "silver.administrative_boundary": "test_silver_first_load_iceberg.AdministrativeBoundariesFirstLoadTest."
                                         "test_the_first_snapshot_into_an_empty_table_is_one_commit",
     "silver.map_edit_ledger": "test_silver_first_load_iceberg.MapEditLedgerFirstLoadTest."
                               "test_the_first_edits_into_an_empty_ledger_are_appended_once",
@@ -495,7 +495,7 @@ class AdministrativeBoundariesFirstLoadTest(unittest.TestCase):
             self.assertEqual(job.main(["--input", str(source), "--source-snapshot-id", "vworldkr__boundary_emd-99999",
                                        "--source-record-id", "bronze/first.zip", "--iceberg-catalog-name", "proof",
                                        "--allow-non-smoke-write"]), 0)
-        table = "`proof`.`silver`.`administrative_boundaries`"
+        table = "`proof`.`silver`.`administrative_boundary`"
         self.assertEqual(self.spark.table(table).count(), 1)
         self.assertEqual(len(main_snapshots(self.spark, table)), 1, "the first snapshot is one commit")
 

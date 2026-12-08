@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Load the merged legal-dong boundary GeoJSON into `silver.administrative_boundaries`.
+"""Load the merged legal-dong boundary GeoJSON into `silver.administrative_boundary`.
 
 Root ADR-0112: the administrative boundary layer bakes from the lakehouse, so its geometry and its
 identity live here first. The id belongs to the place, not to its code (root ADR-0113 §9, ADR-0103
@@ -48,7 +48,7 @@ from platform_contracts import (
 
 JOB_NAME = "administrative_boundaries_handoff_to_silver"
 SUMMARY_SCHEMA_VERSION = "foundation-platform.administrative_boundaries_silver.v1"
-CONTRACT = load_lakehouse_contract("silver.administrative_boundaries")
+CONTRACT = load_lakehouse_contract("silver.administrative_boundary")
 COLUMNS: tuple[str, ...] = column_names(CONTRACT)
 GEOMETRY_SRID: int = declared_geometry_srid(CONTRACT)
 SCOPE_KIND = "legal_dong"
@@ -210,7 +210,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--summary-output")
     parser.add_argument("--iceberg-catalog-name", default="lakehouse")
     parser.add_argument("--iceberg-namespace", default="silver")
-    parser.add_argument("--iceberg-table", default="administrative_boundaries")
+    parser.add_argument("--iceberg-table", default="administrative_boundary")
     parser.add_argument("--allow-non-smoke-write", action="store_true")
     parser.add_argument("--validate-only", action="store_true", help="Check the input and stop before Spark.")
     parser.add_argument(

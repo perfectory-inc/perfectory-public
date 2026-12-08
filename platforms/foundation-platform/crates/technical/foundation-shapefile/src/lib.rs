@@ -24,7 +24,10 @@ const SUPPORTED_CENTRAL_MERIDIANS: [f64; 4] = [125.0, 127.0, 129.0, 131.0]; // p
                                                                             // public-repository-safety: reviewed-runtime-coordinate — the one national grid the 주소정보 전자지도
                                                                             // is drawn in (GRS80 UTM-K, EPSG:5179: tmerc, k 0.9996, x_0 1,000,000, y_0 2,000,000).
 const UTM_K_CENTRAL_MERIDIAN: f64 = 127.5; // public-repository-safety: reviewed-runtime-coordinate
-const REQUIRED_MEMBER_EXTENSIONS: [&str; 5] = ["shp", "shx", "dbf", "prj", "cpg"];
+const REQUIRED_MEMBER_EXTENSIONS: [&str; 4] = ["shp", "shx", "dbf", "prj"];
+/// The member naming the DBF encoding: `.cpg`, or else `.cst`, which the 국가공간정보 files carry instead
+/// (the 읍면동 boundary ZIPs of dataset 30603 hold `EUC-KR` in a `.cst` and no `.cpg`).
+const ENCODING_MEMBER_EXTENSIONS: [&str; 2] = ["cpg", "cst"];
 
 type InMemoryShapefileReader = shapefile::Reader<Cursor<Vec<u8>>, Cursor<Vec<u8>>>;
 
@@ -283,7 +286,7 @@ impl ZipShapefileReader {
         let shx = read_member(&mut archive, members.index("shx")?)?;
         let dbf = read_member(&mut archive, members.index("dbf")?)?;
         let prj = read_text_member(&mut archive, members.index("prj")?, "PRJ")?;
-        let cpg_label = read_text_member(&mut archive, members.index("cpg")?, "CPG")?;
+        let cpg_label = read_text_member(&mut archive, members.encoding_index()?, "CPG")?;
         let encoding = encoding_from_cpg(&cpg_label)?;
         let projection = SourceProjection::from_prj(&prj)?;
 
@@ -448,6 +451,11 @@ impl ArchiveMembers {
             .copied()
             .with_context(|| format!("shapefile ZIP is missing .{extension} member"))
     }
+
+    /// The encoding member: `.cpg` when the dataset has one, else its `.cst`.
+    fn encoding_index(&self) -> anyhow::Result<usize> {
+        self.index("cpg").or_else(|_| self.index("cst"))
+    }
 }
 
 fn discover_members<R>(archive: &mut ZipArchive<R>) -> anyhow::Result<ArchiveMembers>
@@ -469,7 +477,9 @@ where
             continue;
         };
         let extension = extension.to_ascii_lowercase();
-        if !REQUIRED_MEMBER_EXTENSIONS.contains(&extension.as_str()) {
+        if !REQUIRED_MEMBER_EXTENSIONS.contains(&extension.as_str())
+            && !ENCODING_MEMBER_EXTENSIONS.contains(&extension.as_str())
+        {
             continue;
         }
         let entries = datasets.entry(base.to_owned()).or_default();
@@ -486,11 +496,14 @@ where
             REQUIRED_MEMBER_EXTENSIONS
                 .iter()
                 .all(|extension| members.contains_key(*extension))
+                && ENCODING_MEMBER_EXTENSIONS
+                    .iter()
+                    .any(|extension| members.contains_key(*extension))
         })
         .collect::<Vec<_>>();
     if complete.len() != 1 {
         bail!(
-            "shapefile ZIP must contain exactly one complete .shp/.shx/.dbf/.prj/.cpg dataset; found {}",
+            "shapefile ZIP must contain exactly one complete .shp/.shx/.dbf/.prj/.cpg (or .cst) dataset; found {}",
             complete.len()
         );
     }
@@ -1093,8 +1106,28 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn a_cst_member_names_the_encoding_when_there_is_no_cpg() -> anyhow::Result<()> {
+        // The 읍면동 boundary ZIPs (dataset 30603) carry `EUC-KR` in a `.cst` and no `.cpg`.
+        let bytes = fixture_zip_with("cst", "EUC-KR", KOREA_CENTRAL_BELT_2010)?;
+        let mut reader = ZipShapefileReader::new(Cursor::new(bytes))?;
+        assert_eq!(reader.metadata().cpg_label, "EUC-KR");
+        let mut jibun = Vec::new();
+        reader.for_each_feature(|feature| {
+            jibun.push(feature.required_text("JIBUN")?.to_owned());
+            Ok(())
+        })?;
+        assert_eq!(jibun, ["산 580-1", "581"]);
+        Ok(())
+    }
+
     fn fixture_zip(cpg: &str, prj: &str) -> anyhow::Result<Vec<u8>> {
+        fixture_zip_with("cpg", cpg, prj)
+    }
+
+    fn fixture_zip_with(encoding_member: &str, cpg: &str, prj: &str) -> anyhow::Result<Vec<u8>> {
         let (shp, shx, dbf) = fixture_members()?;
+        let encoding_name = format!("parcel.{encoding_member}");
 
         let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
@@ -1103,7 +1136,7 @@ mod tests {
             ("parcel.shx", shx),
             ("parcel.dbf", dbf),
             ("parcel.prj", prj.as_bytes().to_vec()),
-            ("parcel.cpg", cpg.as_bytes().to_vec()),
+            (encoding_name.as_str(), cpg.as_bytes().to_vec()),
         ] {
             zip.start_file(name, options)?;
             zip.write_all(&bytes)?;
