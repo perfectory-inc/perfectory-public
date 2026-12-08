@@ -184,6 +184,13 @@ fn a_parcel_id_is_the_uuid5_python_makes() -> anyhow::Result<()> {
 #[test]
 fn an_advance_appends_the_rows_parcel_identity_appends() -> anyhow::Result<()> {
     let answers = answers()?;
+    // Python closed every vanished PNU; the two no lineage link names are missing, not closed
+    // (root ADR-0113 2026-12-09 addendum): they write nothing and keep their ids.
+    let missing = ["9999910100100060000", "9999930100100010000"];
+    let expected_rows = registry_rows(&answers["advance"]["rows"])?
+        .into_iter()
+        .filter(|row| !missing.contains(&row.1.as_str()))
+        .collect::<BTreeSet<_>>();
     let (_directory, stage) = stage()?;
     put_registry(&stage, &registry_rows(&answers["registry"])?)?;
     put_after(&stage, &answers["after"])?;
@@ -191,12 +198,9 @@ fn an_advance_appends_the_rows_parcel_identity_appends() -> anyhow::Result<()> {
     carry(&stage, "2099-09-01")?;
     run_step(&stage, "current", "2099-09-01")?;
     run_step(&stage, "advance", "2099-09-01")?;
-    assert_eq!(
-        staged_rows(&stage, "registry_rows")?,
-        registry_rows(&answers["advance"]["rows"])?
-    );
+    assert_eq!(staged_rows(&stage, "registry_rows")?, expected_rows);
     let counts: Vec<i64> = stage.connection().query_row(
-        "SELECT kept, carried, issued, retired, redirected FROM registry_counts",
+        "SELECT kept, carried, issued, retired, missing, redirected FROM registry_counts",
         [],
         |row| {
             Ok(vec![
@@ -205,14 +209,19 @@ fn an_advance_appends_the_rows_parcel_identity_appends() -> anyhow::Result<()> {
                 row.get(2)?,
                 row.get(3)?,
                 row.get(4)?,
+                row.get(5)?,
             ])
         },
     )?;
-    let expected = list(&answers["advance"]["counts"], "counts")?
-        .iter()
-        .map(|count| count.as_i64().unwrap_or(-1))
-        .collect::<Vec<_>>();
-    assert_eq!(counts, expected);
+    // Python's (kept, carried, issued, retired, redirected) was (1, 3, 4, 4, 0).
+    assert_eq!(
+        list(&answers["advance"]["counts"], "counts")?
+            .iter()
+            .map(|count| count.as_i64().unwrap_or(-1))
+            .collect::<Vec<_>>(),
+        vec![1, 3, 4, 4, 0]
+    );
+    assert_eq!(counts, vec![1, 3, 4, 2, 2, 0]);
     run_step(&stage, "check", "2099-09-01")?;
     let problems: i64 =
         stage
@@ -221,6 +230,87 @@ fn an_advance_appends_the_rows_parcel_identity_appends() -> anyhow::Result<()> {
                 row.get(0)
             })?;
     assert_eq!(problems, 0);
+    Ok(())
+}
+
+/// The edition-gap incident: 202610 lacked 92,336 parcels of 48 that 202609 and 202611 hold. A
+/// PNU an edition lacks with no lineage link at evidence_weak or stronger (none, or only one a
+/// steward has yet to decide) keeps its id, and the edition that holds it again keeps the same id.
+#[test]
+fn a_parcel_an_edition_lacks_without_evidence_keeps_its_id_and_returns_with_it(
+) -> anyhow::Result<()> {
+    let registry: BTreeSet<RegistryRow> = [
+        "9999910100100010000",
+        "9999910100100020000",
+        "9999910100100030000",
+    ]
+    .iter()
+    .map(|pnu| {
+        (
+            format!("id-{pnu}"),
+            (*pnu).to_owned(),
+            "current".to_owned(),
+            Some("2099-06-01".to_owned()),
+            None,
+            None,
+        )
+    })
+    .collect();
+    let (_directory, stage) = stage()?;
+    put_registry(&stage, &registry)?;
+    put_after(&stage, &serde_json::json!(["9999910100100010000"]))?;
+    put_links(
+        &stage,
+        &serde_json::json!([[
+            "9999910100100030000",
+            "9999910100100040000",
+            "code_change",
+            "needs_review",
+            "same_lot_unrecorded_dong"
+        ]]),
+    )?;
+    carry(&stage, "2099-09-01")?;
+    run_step(&stage, "current", "2099-09-01")?;
+    run_step(&stage, "advance", "2099-09-01")?;
+    let gap_rows = staged_rows(&stage, "registry_rows")?;
+    assert!(
+        gap_rows
+            .iter()
+            .all(|row| row.1 != "9999910100100020000" && row.1 != "9999910100100030000"),
+        "{gap_rows:?}"
+    );
+    let (retired, missing): (i64, i64) = stage.connection().query_row(
+        "SELECT retired, missing FROM registry_counts",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!((retired, missing), (0, 2));
+
+    let (_returned, stage) = self::stage()?;
+    let mut held = registry.clone();
+    held.extend(gap_rows);
+    put_registry(&stage, &held)?;
+    put_after(
+        &stage,
+        &serde_json::json!(["9999910100100010000", "9999910100100020000"]),
+    )?;
+    carry(&stage, "2099-10-01")?;
+    run_step(&stage, "current", "2099-10-01")?;
+    run_step(&stage, "advance", "2099-10-01")?;
+    assert!(staged_rows(&stage, "registry_rows")?
+        .iter()
+        .all(|row| row.1 != "9999910100100020000"));
+    run_step(&stage, "check", "2099-10-01")?;
+    assert_eq!(
+        pairs(
+            &stage,
+            "SELECT pnu, parcel_id FROM registry_final WHERE pnu = '9999910100100020000'"
+        )?,
+        vec![vec![
+            "9999910100100020000".to_owned(),
+            "id-9999910100100020000".to_owned()
+        ]]
+    );
     Ok(())
 }
 
