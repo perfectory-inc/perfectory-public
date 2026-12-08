@@ -29,6 +29,31 @@ data "aws_iam_policy_document" "apply_services" {
     resources = [for key in local.ci_state_keys : "${local.state_bucket}/${dirname(key)}/*"]
   }
 
+  # The audit chain's bucket (infra/aws audit.tf, root ADR-0642), made and kept by its name. No bucket policy: the
+  # ceiling refuses one (NoSharing), and none is needed (only IAM policies of this account name the bucket).
+  statement {
+    sid       = "KeepTheAuditBucket"
+    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration"]
+    resources = [local.audit_bucket]
+  }
+  # The GitHub events the workflow audit-events writes as this role (root ADR-0642 §2): it lists what is there under
+  # the prefix and adds what is not. Nothing else in the bucket, and no delete.
+  statement {
+    sid       = "ListTheAuditGithubEvents"
+    actions   = ["s3:ListBucket"]
+    resources = [local.audit_bucket]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["${local.contract.audit.github_prefix}*"]
+    }
+  }
+  statement {
+    sid       = "WriteTheAuditGithubEvents"
+    actions   = ["s3:PutObject"]
+    resources = ["${local.audit_bucket}/${local.contract.audit.github_prefix}*"]
+  }
+
   # The network: the VPC, its subnets, routes, gateways, addresses and security groups (infra/aws main.tf, egress.tf).
   statement {
     sid = "ManageTheNetwork"

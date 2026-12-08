@@ -174,6 +174,10 @@ aws_oidc_jobs(path) := {"plan"} if {
 	file_name(path) == "dependency-advisories.yml"
 } else := {"alert"} if {
 	file_name(path) == "security-alerts.yml"
+} else := {"write"} if {
+	# Root ADR-0642 §2: the audit events' writer assumes the apply role (environment aws-platform-prod, main only)
+	# to add GitHub's merged pull requests and applies to the audit bucket.
+	file_name(path) == "audit-events.yml"
 } else := set()
 
 aws_oidc_file(path) if count(aws_oidc_jobs(path)) > 0
@@ -225,6 +229,11 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 	# and their alert takes the alarm role's token (aws_oidc_jobs).
 	file_name(path) == "security-alerts.yml"
 	after_release_trigger(document)
+} else := {"id-token", "pull-requests", "actions"} if {
+	# Root ADR-0642 §2: the audit events' writer reads merged pull requests and aws-apply's runs (only `read`) and
+	# takes the apply role's token (aws_oidc_jobs), on its daily schedule or by hand.
+	file_name(path) == "audit-events.yml"
+	schedule_only(document)
 } else := {"id-token", "pull-requests"} if {
 	file_name(path) == "aws-plan.yml"
 	"pull_request" in trigger_names(document)

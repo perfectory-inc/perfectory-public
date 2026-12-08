@@ -309,6 +309,20 @@ test_no_workflow_writes_issues if {
 	refused(array.concat(one(valid), named("other.yml", advisory)))
 }
 
+audit_events := {
+	"true": {"schedule": [{"cron": "40 23 * * *"}], "workflow_dispatch": {"inputs": {"full": {"type": "boolean"}}}},
+	"permissions": {"contents": "read"},
+	"jobs": {"write": {"name": "Write", "runs-on": "ubuntu-24.04", "environment": "aws-platform-prod", "permissions": {"contents": "read", "pull-requests": "read", "actions": "read", "id-token": "write"}, "steps": [{"run": "echo"}]}},
+}
+
+# Root ADR-0642 §2: the audit events' writer takes the apply role's token in its one job, on its schedule only.
+test_the_audit_events_writer_takes_the_token_in_its_one_job_on_its_schedule if {
+	accepted(array.concat(one(valid), named("audit-events.yml", audit_events)))
+	refused(array.concat(one(valid), named("other.yml", audit_events)))
+	refused(array.concat(one(valid), named("audit-events.yml", json.patch(audit_events, [{"op": "add", "path": "/jobs/second", "value": audit_events.jobs.write}]))))
+	refused(array.concat(one(valid), named("audit-events.yml", json.patch(audit_events, [{"op": "add", "path": "/true/push", "value": {"branches": ["main"]}}]))))
+}
+
 release := {
 	"true": {"push": {"branches": ["main"]}, "workflow_dispatch": null},
 	"permissions": {"contents": "read"},
