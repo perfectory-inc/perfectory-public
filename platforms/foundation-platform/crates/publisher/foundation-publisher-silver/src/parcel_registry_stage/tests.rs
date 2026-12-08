@@ -373,7 +373,8 @@ fn upgrade_from_a_missing_parcel(
 #[test]
 fn a_steward_decision_from_a_missing_parcel_joins_the_two_ids() -> anyhow::Result<()> {
     let (old, new) = ("9999910100100030000", "9999920100100030000");
-    let case = &list(&answers()?["steward"], "steward cases")?[0];
+    let answers = answers()?;
+    let case = &list(&answers["steward"], "steward cases")?[0];
     let (_directory, stage) = upgrade_from_a_missing_parcel(&case["rows"])?;
     let day = Some("2099-10-01".to_owned());
     assert_eq!(
