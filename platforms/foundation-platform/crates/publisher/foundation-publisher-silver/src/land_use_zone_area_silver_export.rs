@@ -29,11 +29,8 @@ use regex::Regex;
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
-use crate::silver_handoff_io::{
-    already_exported, bronze_reader, one_of_path_or_key, open_sink, open_source, optional_env,
-    refuse_existing_outputs, required_env, HandoffSink, InputSource, OutputSink, PathOrKey,
-    SeekableSource, GZIP_LEVEL,
-};
+use crate::silver_handoff_io::{already_exported, bronze_reader, one_of_path_or_key, open_sink, open_source, refuse_existing_outputs, HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource, GZIP_LEVEL};
+use foundation_shared_kernel::settings::{self, setting};
 
 /// The environment names the Silver refresh sets for one object (`land::export_environment`).
 pub const ENV_PREFIX: &str = "FOUNDATION_PLATFORM_LAND_USE_ZONE_AREA";
@@ -86,25 +83,21 @@ struct ExportConfig {
 
 impl ExportConfig {
     fn from_env() -> anyhow::Result<Self> {
-        let input = match one_of_path_or_key(
-            &format!("{ENV_PREFIX}_INPUT_PATH"),
-            &format!("{ENV_PREFIX}_INPUT_OBJECT_KEY"),
-        )? {
+        let name = |suffix: &str| format!("{ENV_PREFIX}_{suffix}");
+        let given = settings::load_args(["INPUT_PATH", "INPUT_OBJECT_KEY", "OUTPUT_PATH", "OUTPUT_OBJECT_KEY", "SOURCE_SNAPSHOT_ID", "SUMMARY_PATH"].map(|suffix| setting(&name(suffix))))?;
+        let input = match one_of_path_or_key(&given, &name("INPUT_PATH"), &name("INPUT_OBJECT_KEY"))? {
             PathOrKey::Path(path) => InputSource::LocalPath(path),
             PathOrKey::Key(key) => InputSource::R2Object(key),
         };
-        let output = match one_of_path_or_key(
-            &format!("{ENV_PREFIX}_OUTPUT_PATH"),
-            &format!("{ENV_PREFIX}_OUTPUT_OBJECT_KEY"),
-        )? {
+        let output = match one_of_path_or_key(&given, &name("OUTPUT_PATH"), &name("OUTPUT_OBJECT_KEY"))? {
             PathOrKey::Path(path) => OutputSink::LocalPath(path),
             PathOrKey::Key(key) => OutputSink::R2Object(key),
         };
         Ok(Self {
             input,
             output,
-            summary_path: optional_env(&format!("{ENV_PREFIX}_SUMMARY_PATH"))?.map(PathBuf::from),
-            source_snapshot_id: required_env(&format!("{ENV_PREFIX}_SOURCE_SNAPSHOT_ID"))?,
+            summary_path: given.optional(&name("SUMMARY_PATH")).map(PathBuf::from),
+            source_snapshot_id: given.required(&name("SOURCE_SNAPSHOT_ID"))?,
         })
     }
 

@@ -24,11 +24,8 @@ use lakehouse_application::{
 };
 use serde_json::json;
 
-use crate::silver_handoff_io::{
-    already_exported, one_of_path_or_key, open_sink, open_source, optional_env, parse_utc_env,
-    refuse_existing_outputs, required_env, HandoffSink, InputSource, OutputSink, PathOrKey,
-    PendingOutput, SeekableSource, GZIP_LEVEL,
-};
+use crate::silver_handoff_io::{already_exported, one_of_path_or_key, open_sink, open_source, utc_setting, refuse_existing_outputs, HandoffSink, InputSource, OutputSink, PathOrKey, PendingOutput, SeekableSource, GZIP_LEVEL};
+use foundation_shared_kernel::settings::{self, setting};
 
 const INPUT_PATH_ENV: &str = "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SHAPEFILE_INPUT_PATH";
 const OUTPUT_PATH_ENV: &str = "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SHAPEFILE_OUTPUT_PATH";
@@ -175,20 +172,32 @@ pub struct RowLineage {
 
 impl ExportConfig {
     fn from_env() -> anyhow::Result<Self> {
-        let input = match one_of_path_or_key(INPUT_PATH_ENV, INPUT_OBJECT_KEY_ENV)? {
+        let given = settings::load_args(
+            [
+                INPUT_PATH_ENV,
+                INPUT_OBJECT_KEY_ENV,
+                OUTPUT_PATH_ENV,
+                OUTPUT_OBJECT_KEY_ENV,
+                SUMMARY_PATH_ENV,
+                SOURCE_SNAPSHOT_ID_ENV,
+                VALID_FROM_UTC_ENV,
+            ]
+            .map(setting),
+        )?;
+        let input = match one_of_path_or_key(&given, INPUT_PATH_ENV, INPUT_OBJECT_KEY_ENV)? {
             PathOrKey::Path(path) => InputSource::LocalPath(path),
             PathOrKey::Key(key) => InputSource::R2Object(key),
         };
-        let output = match one_of_path_or_key(OUTPUT_PATH_ENV, OUTPUT_OBJECT_KEY_ENV)? {
+        let output = match one_of_path_or_key(&given, OUTPUT_PATH_ENV, OUTPUT_OBJECT_KEY_ENV)? {
             PathOrKey::Path(path) => OutputSink::LocalPath(path),
             PathOrKey::Key(key) => OutputSink::R2Object(key),
         };
         Ok(Self {
             input,
             output,
-            summary_path: optional_env(SUMMARY_PATH_ENV)?.map(PathBuf::from),
-            source_snapshot_id: required_env(SOURCE_SNAPSHOT_ID_ENV)?,
-            valid_from_utc: parse_utc_env(VALID_FROM_UTC_ENV)?,
+            summary_path: given.optional(SUMMARY_PATH_ENV).map(PathBuf::from),
+            source_snapshot_id: given.required(SOURCE_SNAPSHOT_ID_ENV)?,
+            valid_from_utc: utc_setting(&given, VALID_FROM_UTC_ENV)?,
         })
     }
 
