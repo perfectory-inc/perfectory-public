@@ -176,11 +176,7 @@ fn resolve_on_path(filename: &str) -> anyhow::Result<PathBuf> {
         "contracted executable filename must be a basename"
     );
     let given = settings::load_args([setting("PATH").required(true)])?;
-    let path = OsString::from(
-        given
-            .get_one::<String>("PATH")
-            .context("PATH is unavailable")?,
-    );
+    let path = OsString::from(given.required("PATH")?);
     let current_dir = env::current_dir().context("current directory is unavailable")?;
     resolve_on_search_path(filename, &path, &current_dir)
 }

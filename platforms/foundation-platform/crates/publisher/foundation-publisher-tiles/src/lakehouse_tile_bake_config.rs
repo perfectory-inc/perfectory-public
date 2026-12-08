@@ -16,9 +16,7 @@ use crate::static_release_url::public_tiles_base_url;
 /// The release's tippecanoe image, when the unit names one.
 pub(super) fn tippecanoe_image() -> anyhow::Result<Option<String>> {
     let name = format!("{PREFIX}_TIPPECANOE_IMAGE");
-    Ok(settings::load_args([setting(&name)])?
-        .get_one::<String>(&name)
-        .cloned())
+    Ok(settings::load_args([setting(&name)])?.optional(&name))
 }
 
 impl Config {
@@ -46,11 +44,7 @@ impl Config {
         ]
         .map(|full| setting(&full));
         let given = settings::load_args(required.into_iter().chain(optional))?;
-        let optional = |full: &str| given.get_one::<String>(full).cloned();
-        let var = |suffix: &str| {
-            let full = name(suffix);
-            optional(&full).with_context(|| format!("{full} is required"))
-        };
+        let var = |suffix: &str| given.required(&name(suffix));
         let confirm = name("CONFIRM");
         ensure!(
             var("CONFIRM")? == "1",
@@ -64,8 +58,8 @@ impl Config {
             "TOOL_TIMEOUT_SECONDS must be in 1..=43200"
         );
         let edit_store = match (
-            optional(MAP_EDIT_GATEWAY_BASE_URL_ENV),
-            optional(MAP_EDIT_WRITE_TOKEN_ENV),
+            given.optional(MAP_EDIT_GATEWAY_BASE_URL_ENV),
+            given.optional(MAP_EDIT_WRITE_TOKEN_ENV),
         ) {
             (Some(url), Some(token)) => Some((url, token)),
             (None, None) => None,
@@ -94,9 +88,9 @@ impl Config {
             promote_idempotency_key: var("PROMOTE_IDEMPOTENCY_KEY")?,
             tool_timeout: Duration::from_secs(timeout),
             edit_store,
-            container_project: container_project(optional(&name("CONTAINER_PROJECT")))?,
-            tools: tool_place(optional(&name("TOOLS")))?,
-            rehearsal: rehearsal_flag(optional(&name("REHEARSAL")))?,
+            container_project: container_project(given.optional(&name("CONTAINER_PROJECT")))?,
+            tools: tool_place(given.optional(&name("TOOLS")))?,
+            rehearsal: rehearsal_flag(given.optional(&name("REHEARSAL")))?,
             maxzoom_detail: None,
             partition_prefix: None,
             feature_min_zoom: None,

@@ -270,11 +270,10 @@ impl Config {
             "DATABASE_URL",
         ];
         let given = settings::load_args(names.into_iter().chain(ledger_env).map(setting))?;
-        let optional = |name: &str| given.get_one::<String>(name).cloned();
-        let required = |name: &str| optional(name).with_context(|| format!("{name} is required"));
         let confirm = unit.env.confirm;
         if !matches!(
-            optional(confirm)
+            given
+                .optional(confirm)
                 .unwrap_or_default()
                 .to_ascii_lowercase()
                 .as_str(),
@@ -283,10 +282,11 @@ impl Config {
             bail!("{confirm}=1 is required before runtime promotion");
         }
         let parse_uuid = |name: &str| -> anyhow::Result<Uuid> {
-            Uuid::parse_str(&required(name)?).with_context(|| format!("{name} must be a UUID"))
+            Uuid::parse_str(&given.required(name)?)
+                .with_context(|| format!("{name} must be a UUID"))
         };
         let canonical_snapshot_env = unit.env.canonical_snapshot;
-        let canonical_snapshot_id = required(canonical_snapshot_env)?;
+        let canonical_snapshot_id = given.required(canonical_snapshot_env)?;
         if canonical_snapshot_id.is_empty()
             || canonical_snapshot_id == "0"
             || !canonical_snapshot_id
@@ -296,7 +296,7 @@ impl Config {
             bail!("{canonical_snapshot_env} must be a positive decimal snapshot id");
         }
         let tiles_url_env = unit.env.tiles_url;
-        let tiles_url_template = required(tiles_url_env)?;
+        let tiles_url_template = given.required(tiles_url_env)?;
         // The same shape `vector_tile_release_route_check` enforces in SQL, stated here so the
         // operator is told which segment is wrong rather than reading a constraint name.
         let route_suffix = format!("/{}/{{z}}/{{x}}/{{y}}", unit.unit_key);
@@ -305,7 +305,7 @@ impl Config {
         }
         let expected_manifest_env = unit.env.expected_manifest;
         Ok(Self {
-            database_url: required("DATABASE_URL")?,
+            database_url: given.required("DATABASE_URL")?,
             data_revision: parse_uuid(unit.env.data_revision)?,
             canonical_snapshot_id,
             source_record_id: parse_uuid(unit.env.source_record)?,
@@ -320,7 +320,8 @@ impl Config {
                 RevisionLedger::AdministrativeBoundary
                 | RevisionLedger::PublicationRevisionOnBronzeObject(_) => None,
             },
-            expected_manifest_id: optional(expected_manifest_env)
+            expected_manifest_id: given
+                .optional(expected_manifest_env)
                 .map(|value| {
                     Uuid::parse_str(&value)
                         .with_context(|| format!("{expected_manifest_env} must be a UUID"))

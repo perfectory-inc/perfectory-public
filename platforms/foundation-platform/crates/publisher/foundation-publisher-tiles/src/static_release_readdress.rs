@@ -153,7 +153,7 @@ pub async fn run() -> anyhow::Result<()> {
         ]
         .map(setting),
     )?;
-    let config = Config::from_lookup(|name| given.get_one::<String>(name).cloned())?;
+    let config = Config::from_lookup(|name| given.optional(name))?;
     let storage = TileDerivativeR2Config::from_env()?;
     let database_url = settings::load::<Database>()?.url;
     let pool = control(config.control_timeout, async {

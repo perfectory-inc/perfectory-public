@@ -84,16 +84,44 @@ pub fn setting(name: &str) -> clap::Arg {
         .hide_env_values(true)
 }
 
-/// [`setting`]s from the process environment alone, refused as [`load`] refuses; a value is the
-/// matches' under its name (`given.get_one::<String>(NAME)`, `get_one::<bool>` for a [`switch`]).
+/// [`setting`]s from the process environment alone, refused as [`load`] refuses.
 ///
 /// # Errors
 /// Returns the refusal when a setting is missing or unusable.
-pub fn load_args(args: impl IntoIterator<Item = clap::Arg>) -> Result<clap::ArgMatches, Refused> {
+pub fn load_args(args: impl IntoIterator<Item = clap::Arg>) -> Result<Given, Refused> {
     named(Command::new("settings").args(args))
         .no_binary_name(true)
         .try_get_matches_from(std::iter::empty::<String>())
+        .map(Given)
         .map_err(|error| Refused(refusal(&error)))
+}
+
+/// What [`load_args`] read, each value under its setting's name.
+#[derive(Clone, Debug)]
+pub struct Given(clap::ArgMatches);
+
+impl Given {
+    /// The value of `name`, when it is set.
+    #[must_use]
+    pub fn optional(&self, name: &str) -> Option<String> {
+        self.0.try_get_one::<String>(name).ok().flatten().cloned()
+    }
+
+    /// The value of `name`. A setting declared `.required(true)` is refused by [`load_args`] already; one
+    /// that is required only on some path is refused here, by name.
+    ///
+    /// # Errors
+    /// Returns the refusal when `name` is not set.
+    pub fn required(&self, name: &str) -> Result<String, Refused> {
+        self.optional(name)
+            .ok_or_else(|| Refused(format!("missing required setting: {name}")))
+    }
+
+    /// The value of a [`switch`] setting, when it is set.
+    #[must_use]
+    pub fn switch(&self, name: &str) -> Option<bool> {
+        self.0.try_get_one::<bool>(name).ok().flatten().copied()
+    }
 }
 
 /// The PostgreSQL address a command connects to, under the name sqlx and every unit give it.
@@ -341,7 +369,7 @@ mod tests {
     #[test]
     fn a_setting_named_at_run_time_is_read_and_a_missing_one_refused_by_name() {
         let given = load_args([setting("PATH").required(true)]);
-        assert!(given.is_ok_and(|given| given.get_one::<String>("PATH").is_some()));
+        assert!(given.is_ok_and(|given| given.required("PATH").is_ok()));
         let missing = "FOUNDATION_PLATFORM_SYNTHETIC_99999_UNSET";
         let refused = load_args([setting(missing).required(true)]);
         assert!(refused.is_err_and(|Refused(reason)| reason.contains(missing)));

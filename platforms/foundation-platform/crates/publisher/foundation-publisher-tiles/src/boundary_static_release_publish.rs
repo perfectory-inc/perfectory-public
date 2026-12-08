@@ -42,7 +42,7 @@ use foundation_outbox::object_storage::{
 use foundation_shared_kernel::ids::{
     FileAssetId, StaffId, VectorTileBuildJobId, VectorTileDataRevisionId, VectorTileReleaseId,
 };
-use foundation_shared_kernel::settings::{self, setting, switch};
+use foundation_shared_kernel::settings::{self, setting, switch, Database};
 use reqwest::Client;
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
@@ -125,17 +125,12 @@ impl Config {
             setting(&tool_timeout_env).required(true),
             setting(&concurrency_env),
         ])?;
-        let value = |name: &str| {
-            given
-                .get_one::<String>(name)
-                .cloned()
-                .with_context(|| format!("{name} is required"))
-        };
         ensure!(
-            given.get_one::<bool>(&confirm_env) == Some(&true),
+            given.switch(&confirm_env) == Some(true),
             "{confirm_env}=1 is required; static publication moves the serving pointer"
         );
-        let timeout_seconds = value(&tool_timeout_env)?
+        let timeout_seconds = given
+            .required(&tool_timeout_env)?
             .parse::<u64>()
             .with_context(|| format!("{tool_timeout_env} must be an integer"))?;
         // The bound on one external tool run (martin-cp, mbtiles, pmtiles). The national parcel
@@ -146,11 +141,11 @@ impl Config {
             (1..=43_200).contains(&timeout_seconds),
             "{tool_timeout_env} must be in 1..=43200"
         );
-        let operator = Uuid::parse_str(&value(&operator_env)?)
+        let operator = Uuid::parse_str(&given.required(&operator_env)?)
             .with_context(|| format!("{operator_env} must be a UUID"))?;
         // martin-cp parallelism. Optional; 2 is what the complex and admin bakes proved. Raising it
         // does not shorten the parcel bake, which is bound by tile writes, not by rendering.
-        let martin_cp_concurrency = match given.get_one::<String>(&concurrency_env) {
+        let martin_cp_concurrency = match given.optional(&concurrency_env) {
             Some(value) => value
                 .parse::<u16>()
                 .with_context(|| format!("{concurrency_env} must be an integer"))?,
@@ -164,15 +159,15 @@ impl Config {
             unit_key: spec.unit_key.to_owned(),
             display_label: spec.display_label.to_owned(),
             serving_current_table: spec.serving_current_table.to_owned(),
-            dynamic_martin_base_url: base_url(&value(&dynamic_martin_env)?)?,
-            static_martin_base_url: base_url(&value(&static_martin_env)?)?,
-            public_tiles_base_url: public_tiles_base_url(&value(&public_tiles_env)?)
+            dynamic_martin_base_url: base_url(&given.required(&dynamic_martin_env)?)?,
+            static_martin_base_url: base_url(&given.required(&static_martin_env)?)?,
+            public_tiles_base_url: public_tiles_base_url(&given.required(&public_tiles_env)?)
                 .with_context(|| format!("{public_tiles_env} is not a public tile address"))?,
-            martin_config_path: PathBuf::from(value(&martin_config_env)?),
-            work_root: PathBuf::from(value(&work_root_env)?),
+            martin_config_path: PathBuf::from(given.required(&martin_config_env)?),
+            work_root: PathBuf::from(given.required(&work_root_env)?),
             operator_staff_id: StaffId::new(operator),
-            build_idempotency_key: value(&build_key_env)?,
-            promote_idempotency_key: value(&promote_key_env)?,
+            build_idempotency_key: given.required(&build_key_env)?,
+            promote_idempotency_key: given.required(&promote_key_env)?,
             tool_timeout: Duration::from_secs(timeout_seconds),
             control_timeout: Duration::from_secs(timeout_seconds).min(CONTROL_TIMEOUT_CAP),
             martin_cp_concurrency,
@@ -213,11 +208,8 @@ struct RepresentativeTile {
 /// Runs the production static-release publisher for one publication unit.
 pub async fn run(spec: &UnitStaticReleaseSpec) -> anyhow::Result<()> {
     let config = Config::from_env(spec)?;
-    let given = settings::load_args([setting("DATABASE_URL").required(true)])?;
-    let database_url = given
-        .get_one::<String>("DATABASE_URL")
-        .context("DATABASE_URL is required")?;
-    let pool = PgPool::connect(database_url)
+    let database_url = settings::load::<Database>()?.url;
+    let pool = PgPool::connect(&database_url)
         .await
         .context("failed to connect to DATABASE_URL for static tile publication")?;
     let http = Client::builder()
@@ -341,7 +333,7 @@ pub async fn run_local_mutation_guard_proof(spec: &UnitStaticReleaseSpec) -> any
     let confirm = format!("{}_LOCAL_PROOF_CONFIRM", spec.env_prefix);
     let given = settings::load_args([setting(&confirm).required(true).value_parser(switch)])?;
     ensure!(
-        given.get_one::<bool>(&confirm) == Some(&true),
+        given.switch(&confirm) == Some(true),
         "{confirm}=1 is required for the destructive local-store proof"
     );
     let root = std::env::temp_dir().join(format!(

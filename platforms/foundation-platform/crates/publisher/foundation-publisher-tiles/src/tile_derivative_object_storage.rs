@@ -56,7 +56,7 @@ impl TileDerivativeR2Config {
             ]
             .map(setting),
         )?;
-        Self::from_lookup(|name| given.get_one::<String>(name).cloned())
+        Self::from_lookup(|name| given.optional(name))
     }
 
     fn from_lookup(mut lookup: impl FnMut(&str) -> Option<String>) -> anyhow::Result<Self> {

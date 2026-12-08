@@ -24,10 +24,10 @@ pub fn silver_source(
         return Ok(None);
     };
     let given = settings::load_args([setting(MATCHING_VERDICT_ENV)])?;
-    let path = given.get_one::<String>(MATCHING_VERDICT_ENV).with_context(|| {
+    let path = given.optional(MATCHING_VERDICT_ENV).with_context(|| {
         format!("the served summary names Silver snapshot {snapshot}; {MATCHING_VERDICT_ENV} must name its matching verdict")
     })?;
-    let bytes = std::fs::read(path).with_context(|| format!("matching verdict {path}"))?;
+    let bytes = std::fs::read(&path).with_context(|| format!("matching verdict {path}"))?;
     Ok(Some(verdict_source(snapshot, &bytes)?))
 }
 
