@@ -685,13 +685,19 @@ class TheAiNode(unittest.TestCase):
         for sid, statement in granted.items():
             for action in statement["actions"]:
                 self.assertFalse(action.startswith(("iam:", "sts:", "kms:")), f"{sid}: {action}")
-                if action.startswith("ssm:") and "Parameter" in action:
+                if action.startswith("ssm:") and "Parameter" in action and statement.get("effect", "Allow") == "Allow":
                     self.assertNotEqual(statement["resources"], ["*"], f"{sid}: {action} on every parameter")
         self.assertEqual(granted["WriteTheGatewayKeys"]["resources"], ["${local.ai_node_params}/keys/*"])
         # It writes the keys and never reads one back.
         never = granted["NeverReadTheGatewayKeys"]
         self.assertEqual((never["effect"], never["resources"]), ("Deny", ["${local.ai_node_params}/keys", "${local.ai_node_params}/keys/*"]))
         self.assertIn("ssm:GetParametersByPath", never["actions"])
+        # A by-path read is checked against the path asked for, so a recursive one of its own path would return the
+        # keys past that deny: the node reads by name only, and never by path.
+        self.assertEqual(granted["ReadItsOwnParameters"]["actions"], ["ssm:GetParameter", "ssm:GetParameters"])
+        self.assertEqual(granted["ReadItsOwnParameters"]["resources"], ["${local.ai_node_params}/*"])
+        self.assertEqual((granted["NoParametersByPath"]["effect"], granted["NoParametersByPath"]["actions"],
+                          granted["NoParametersByPath"]["resources"]), ("Deny", ["ssm:GetParametersByPath"], ["*"]))
         self.assertEqual(granted["PutTheAgentsMetrics"]["condition"],
                          [{"test": "StringEquals", "variable": "cloudwatch:namespace", "values": ["CWAgent"]}])
 

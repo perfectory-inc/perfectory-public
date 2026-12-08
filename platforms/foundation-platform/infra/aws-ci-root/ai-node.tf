@@ -67,10 +67,19 @@ data "aws_iam_policy_document" "ai_node" {
     ]
     resources = ["*"]
   }
+  # By name only: IAM checks GetParametersByPath against the path asked for, not each parameter it returns, so a
+  # recursive read of the node's own path would return the gateway keys past NeverReadTheGatewayKeys (W137's review of
+  # main, 2026-12-09). No role reads parameters by path (the CI roles' guard: NoParametersByPath).
   statement {
     sid       = "ReadItsOwnParameters"
-    actions   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"]
-    resources = [local.ai_node_params, "${local.ai_node_params}/*"]
+    actions   = ["ssm:GetParameter", "ssm:GetParameters"]
+    resources = ["${local.ai_node_params}/*"]
+  }
+  statement {
+    sid       = "NoParametersByPath"
+    effect    = "Deny"
+    actions   = ["ssm:GetParametersByPath"]
+    resources = ["*"]
   }
   # The gateway's caller keys: the playbook makes them on the node and leaves each value for its caller here. It
   # never reads one back (the gateway holds them), so a machine registered with this role reads none.
