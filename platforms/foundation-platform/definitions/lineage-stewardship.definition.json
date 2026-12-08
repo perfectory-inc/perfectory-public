@@ -324,7 +324,7 @@
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py",
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py"
       ],
-      "description": "짝 맞추기 기간(계약의 floor_date 이후) 안의 공식 짝이 날짜·이름 규칙 다음, 지번 단계보다 먼저 정한다: 동 단위 행이 새 코드 하나를 가리키거나, 필지 행이 옛 동의 필지를 모두 새 동 하나로 옮길 때. 공식 짝과 지번 근거가 다르게 정하면 아무것도 쓰지 않고 멈춘다. 표가 행을 가질 때만 켜진다."
+      "description": "날짜를 읽을 수 있는 모든 해의 공식 짝이(바닥 날짜 없음, 루트 ADR-0150 2026-12-09 덧붙임) 날짜·이름 규칙 다음, 지번 단계보다 먼저 정한다: 동 단위 행이 새 코드 하나를 가리키거나, 필지 행이 옛 동의 필지를 모두 새 동 하나로 옮길 때. 공식 짝과 지번 근거가 다르게 정하면 아무것도 쓰지 않고 멈춘다. 표가 행을 가질 때만 켜진다."
     },
     {
       "from": "reference-legal-dong-code-snapshot",

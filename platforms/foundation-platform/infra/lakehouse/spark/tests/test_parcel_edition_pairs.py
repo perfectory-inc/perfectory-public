@@ -107,8 +107,8 @@ def table_holding(*loaded: str):
 
 def pair_with(source: dict, *loaded: str):
     rows = two_changes()
-    jibun = pairs_job.edition_evidence(rows, CONTRACT["pairing"]["floor_date"], source, table_holding(*loaded))
-    return cg.pair_changes(rows, CONTRACT["pairing"]["floor_date"], jibun=jibun, min_share=MIN_SHARE), jibun
+    jibun = pairs_job.edition_evidence(rows, source, table_holding(*loaded))
+    return cg.pair_changes(rows, jibun=jibun, min_share=MIN_SHARE), jibun
 
 
 class EditionContractTest(unittest.TestCase):
@@ -320,7 +320,6 @@ class EachChangeReadsItsOwnEditionsTest(unittest.TestCase):
         # 그 거름이 결과를 바꾸면 안 된다: 거르지 않은 표와 같은 짝, 같은 목록이어야 한다.
         rows = two_changes() + as_rows(table_html([
             row("9811010400", "합성도 나구 딴동", parent="9811000000", created=AUTUMN)]))
-        floor = CONTRACT["pairing"]["floor_date"]
         source = contract("209902", "209906", "209910")
         extra = {"209910": PARCELS["209910"] + [pnu("9811010400", n) for n in (101, 102, 900, 901)]}
         filtered_reads: list[set[str] | None] = []
@@ -332,8 +331,8 @@ class EachChangeReadsItsOwnEditionsTest(unittest.TestCase):
 
         results = []
         for honour in (True, False):
-            jibun = pairs_job.edition_evidence(rows, floor, source, lambda n, c, lots=None: table(n, c, lots, honour))
-            results.append(cg.pair_changes(rows, floor, jibun=jibun, min_share=MIN_SHARE))
+            jibun = pairs_job.edition_evidence(rows, source, lambda n, c, lots=None: table(n, c, lots, honour))
+            results.append(cg.pair_changes(rows, jibun=jibun, min_share=MIN_SHARE))
         self.assertEqual(results[0].pairs, results[1].pairs)
         self.assertEqual(results[0].review, results[1].review)
         self.assertTrue([lots for lots in filtered_reads if lots], "the later edition must have been read through the filter")
@@ -341,11 +340,10 @@ class EachChangeReadsItsOwnEditionsTest(unittest.TestCase):
     def test_one_pair_for_both_changes_would_have_missed_one(self):
         # 지금까지의 방식: 한 쌍(봄 전 → 봄 뒤)으로 둘 다 판단하면 가을 변경은 볼 것이 없다.
         rows = two_changes()
-        floor = CONTRACT["pairing"]["floor_date"]
-        before, after = pairs_job.evidence_codes(rows, floor)
+        before, after = pairs_job.evidence_codes(rows)
         one = cg.JibunEvidence(cg.land_sets(map(land, PARCELS["209902"]), before),
                                cg.land_sets(map(land, PARCELS["209906"]), after), "one")
-        result = cg.pair_changes(rows, floor, jibun=one, min_share=MIN_SHARE)
+        result = cg.pair_changes(rows, jibun=one, min_share=MIN_SHARE)
         self.assertNotIn("9811010100", {p["old_code"] for p in result.pairs})
 
     def test_a_change_whose_edition_the_contract_lacks_waits_and_names_it(self):
@@ -375,9 +373,8 @@ class EachChangeReadsItsOwnEditionsTest(unittest.TestCase):
             row("9812000000", "합성도 옛구", "폐지", "9800000000", abolished=AUTUMN),
             row("9812010100", "합성도 옛구 정동", "폐지", "9812000000", abolished=AUTUMN),
         ]))
-        floor = CONTRACT["pairing"]["floor_date"]
-        jibun = pairs_job.edition_evidence(rows, floor, contract("209902", "209906"), table_holding("209902", "209906"))
-        review = {i["old_code"]: (i["status"], i["jibun"]) for i in cg.pair_changes(rows, floor, jibun=jibun, min_share=MIN_SHARE).review}
+        jibun = pairs_job.edition_evidence(rows, contract("209902", "209906"), table_holding("209902", "209906"))
+        review = {i["old_code"]: (i["status"], i["jibun"]) for i in cg.pair_changes(rows, jibun=jibun, min_share=MIN_SHARE).review}
         self.assertEqual(review["9812000000"][0], "awaiting_data")
         self.assertTrue(review["9812000000"][1].startswith("1 codes below wait: needs a parcel edition extracted after"))
 
@@ -474,9 +471,8 @@ class TheJobReadsEditionsFromTheContractTest(unittest.TestCase):
         rows = two_changes() + as_rows(table_html([
             row("9812000000", "합성도 옛구", "폐지", "9800000000", abolished=AUTUMN),
             row("9812010100", "합성도 옛구 정동", "폐지", "9812000000", abolished=AUTUMN)]))
-        floor = CONTRACT["pairing"]["floor_date"]
-        jibun = pairs_job.edition_evidence(rows, floor, contract("209902", "209906"), table_holding("209902", "209906"))
-        items = {i["old_code"]: i for i in cg.pair_changes(rows, floor, jibun=jibun, min_share=MIN_SHARE).review}
+        jibun = pairs_job.edition_evidence(rows, contract("209902", "209906"), table_holding("209902", "209906"))
+        items = {i["old_code"]: i for i in cg.pair_changes(rows, jibun=jibun, min_share=MIN_SHARE).review}
         self.assertEqual(items["9812000000"]["waiting_for"], items["9812010100"]["waiting_for"])
         self.assertTrue(items["9812000000"]["jibun"].startswith("1 codes below wait"))
 
@@ -543,12 +539,10 @@ class TheRulesReadThePublishersExportTest(unittest.TestCase):
     """Root ADR-0559: no Spark. The publisher's DuckDB writes the lakehouse rows into the run's folder and the
     rules read them there; what they pair must be what they paired reading the table themselves."""
 
-    FLOOR = CONTRACT["pairing"]["floor_date"]
-
     def evidence(self, directory: Path, source: dict, skipped: dict[str, int] | None = None):
         lenient = acceptance_gates.Bound(pairs_job.POLYGON_GATE, "non_polygon_share", "mustBeLessOrEqualTo", 0.5)
         read = functools.partial(pairs_job.exported_parcels, directory, lenient, {} if skipped is None else skipped)
-        return pairs_job.edition_evidence(two_changes(), self.FLOOR, source, read)
+        return pairs_job.edition_evidence(two_changes(), source, read)
 
     def test_the_exported_parcels_pair_what_the_table_read_paired(self):
         source = contract("209902", "209906", "209910")
@@ -562,7 +556,7 @@ class TheRulesReadThePublishersExportTest(unittest.TestCase):
             skipped: dict[str, int] = {}
             jibun = self.evidence(Path(tmp), source, skipped)
         expected, direct = pair_with(source, "209902", "209906", "209910")
-        got = cg.pair_changes(two_changes(), self.FLOOR, jibun=jibun, min_share=MIN_SHARE)
+        got = cg.pair_changes(two_changes(), jibun=jibun, min_share=MIN_SHARE)
         self.assertEqual(got.pairs, expected.pairs)
         self.assertEqual(got.review, expected.review)
         self.assertEqual(skipped, {"209906": 1})
