@@ -19,9 +19,10 @@
 #   which runs the tunnel infra/identity-edge made and reads its token from that stack's secret. Only the public paths
 #   reach the task (identity-edge's ingress); staff administer Zitadel through ECS Exec port forwarding.
 #
-# Not yet here: identity-api (its audience is the project the Zitadel configuration makes, the next step), the
-# Terraform zitadel configuration, the identity ledger's move from the host and the staff subject's re-link, and the
-# issuer's DNS (contract identity.serving).
+# - the identity config task (identity-config.tf): Zitadel's own configuration, infra/identity-zitadel.
+#
+# Not yet here: identity-api (its audience is the project the Zitadel configuration makes), the identity ledger's move
+# from the host and the staff subject's re-link, and the issuer's DNS (contract identity.serving).
 #
 # Everything that runs waits for the release's identity image (var.identity_image): the record of that release also
 # mirrored Zitadel's, Login V2's, cloudflared's and the AWS CLI's images (images.mirrors), so a plan before it makes
@@ -173,12 +174,13 @@ locals {
     setup   = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_owner.arn]
     migrate = [aws_db_instance.platform.master_user_secret[0].secret_arn, aws_secretsmanager_secret.identity_database.arn]
     service = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, data.aws_secretsmanager_secret.identity_tunnel.arn]
+    config  = [aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_config.arn]
   }
 }
 
 resource "aws_iam_role" "identity_execution" {
   # The tasks by name only: a role reaches no secret but through its policy below.
-  for_each             = toset(local.identity_runs ? ["setup", "migrate", "service"] : [])
+  for_each             = toset(local.identity_runs ? ["setup", "migrate", "service", "config"] : [])
   name                 = "perfectory-platform-identity-${each.key}-execution"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
@@ -518,8 +520,12 @@ resource "aws_ecs_service" "identity" {
   }
   network_configuration {
     subnets          = [for subnet in aws_subnet.private : subnet.id]
-    security_groups  = [aws_security_group.tasks.id]
+    security_groups  = [aws_security_group.tasks.id, aws_security_group.identity.id]
     assign_public_ip = false
+  }
+  # The identity config task reaches Zitadel by this name (identity-config.tf).
+  service_registries {
+    registry_arn = aws_service_discovery_service.identity.arn
   }
   # A green apply means the new task runs (see the Dagster services).
   wait_for_steady_state = true

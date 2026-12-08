@@ -14,7 +14,7 @@
     "signer_workflow": ".github/workflows/foundation-release-build.yml",
     "source_ref": "refs/heads/main",
     "record_tag": "<commit>-aws-images",
-    "mirrors": ["postgres:17-alpine", "ghcr.io/zitadel/zitadel:v4.21.0", "ghcr.io/zitadel/zitadel-login:v4.21.0", "cloudflare/cloudflared:2026.10.7", "public.ecr.aws/aws-cli/aws-cli:2.34.39"],
+    "mirrors": ["postgres:17-alpine", "ghcr.io/zitadel/zitadel:v4.21.0", "ghcr.io/zitadel/zitadel-login:v4.21.0", "cloudflare/cloudflared:2026.10.7", "public.ecr.aws/aws-cli/aws-cli:2.34.39", "ghcr.io/opentofu/opentofu:1.13.11"],
     "mirror_tag": "mirror-<repository>-<tag>",
     "reason": "Where the images AWS runs come from (root ADR-0619 §7, ADR-0620, ADR-0616 §2-4): the release package on GHCR, by digest. The release workflow's aws-images job writes one record per commit (aws-images.json: every image's digest), attests it with the images and publishes it under record_tag. An apply takes one commit: scripts/deploy/aws-release-images.py reads its record and verifies the record and every image it names against this repository, this workflow, this ref and that commit (gh attestation verify) before it writes a digest; infra/aws refuses an image outside this repository. mirrors: images of the version contract (tools/technology-versions.contract.json container_images) that AWS runs although we do not build them, psql's postgres; the same job copies each by its pinned digest into this repository (skopeo --all --preserve-digests, under mirror_tag), so a task pulls it from here by the same digest and never from Docker Hub (root ADR-0619 §7)."
   },
@@ -366,10 +366,10 @@
   "identity": {
     "tunnel_secret": "perfectory-platform/identity-tunnel",
     "service": {"name": "perfectory-platform-identity", "size": {"cpu": 256, "memory": 512}, "discovery_name": "identity", "api_port": 18082, "login_port": 3000, "login_path": "/ui/v2/login", "zitadel_port": 8080, "log_prefix": "identity"},
-    "zitadel": {"database": "zitadel", "username": "zitadel", "org": "Perfectory", "owner_username": "owner", "machine_username": "terraform", "login_client_username": "login-client", "admin_token_expires": "2027-12-31T00:00:00Z", "login_token_expires": "2099-12-31T00:00:00Z"},
+    "zitadel": {"database": "zitadel", "username": "zitadel", "org": "Perfectory", "owner_username": "owner", "machine_username": "terraform", "login_client_username": "login-client", "admin_token_expires": "2027-12-31T00:00:00Z", "login_token_expires": "2099-12-31T00:00:00Z", "project": "perfectory", "config_database": "zitadel_config", "config_username": "zitadel_config"},
     "database": {"name": "identity", "migrator": "identity_migrator", "api": "identity_api", "policy_worker": "identity_policy_worker", "provisioner": "identity_provisioner"},
-    "secrets": {"masterkey": "perfectory-platform/identity-masterkey", "database": "perfectory-platform/identity-database", "owner": "perfectory-platform/identity-owner", "tokens": "perfectory-platform/identity-tokens"},
-    "sidecar_images": {"cloudflared": "cloudflare/cloudflared:2026.10.7", "aws_cli": "public.ecr.aws/aws-cli/aws-cli:2.34.39"},
+    "secrets": {"masterkey": "perfectory-platform/identity-masterkey", "database": "perfectory-platform/identity-database", "owner": "perfectory-platform/identity-owner", "tokens": "perfectory-platform/identity-tokens", "config": "perfectory-platform/identity-config", "results": "perfectory-platform/identity-zitadel"},
+    "sidecar_images": {"cloudflared": "cloudflare/cloudflared:2026.10.7", "aws_cli": "public.ecr.aws/aws-cli/aws-cli:2.34.39", "opentofu": "ghcr.io/opentofu/opentofu:1.13.11"},
     "serving": false,
     "public_paths": ["/oauth/v2/", "/oidc/v1/", "/.well-known/", "/ui/login", "/ui/v2/login", "/assets/v1/", "/idps/"],
     "rate_limit": {"paths": ["/oauth/v2/", "/ui/login"], "requests_per_period": 30, "period_seconds": 10, "mitigation_timeout_seconds": 10},

@@ -1,0 +1,210 @@
+# Zitadel's own configuration on AWS (W130, owner D2 2026-12-08: a fresh Zitadel v4 configured with the Terraform
+# zitadel provider). What configure-zitadel.sh does to the data host's Zitadel, as resources: the project, the
+# principal_kind claim action on the access token, one machine user per workload principal, the staff consoles'
+# OIDC applications and the organization's login policy.
+#
+# It does not run from a laptop or a GitHub runner: Zitadel's management API is not on the edge (infra/identity-edge
+# routes only the public paths). The platform stack (infra/aws identity-config.tf) runs it as a one-off task in the
+# VPC that reaches the identity task by its private name, and hands every input in as a TF_VAR_.
+#
+# The state is in Postgres (OpenTofu's pg backend; PG_CONN_STR from the task): the database `zitadel_config` on the
+# platform instance, beside Zitadel's own, so the instance's backups hold Zitadel and its configuration's state at the
+# same point in time. The workload roles may not touch the platform's state bucket (the workload boundary's NoState)
+# and the CI key policies hand a key's use out only through a service, so neither S3 nor a KMS key provider. OpenTofu
+# encrypts the state with a passphrase of the identity config secret: it holds a console's client secret.
+#
+# What the identity runtime and the consoles need from it is the output `results`; the task's last container stores
+# it in its secret: the project id (identity-api's audience), each console's client, and the workload principals'
+# subjects (the provisioner's bindings, as configure-zitadel.sh --emit-bindings writes them).
+
+terraform {
+  required_version = "~> 1.13.0"
+  required_providers {
+    zitadel = {
+      source  = "zitadel/zitadel"
+      version = "3.8.8"
+    }
+  }
+  backend "pg" {}
+  # The key provider and method names stay: a renamed one cannot read what it wrote.
+  encryption {
+    key_provider "pbkdf2" "config" {
+      passphrase = var.state_passphrase
+    }
+    method "aes_gcm" "config" {
+      keys = key_provider.pbkdf2.config
+    }
+    state {
+      method   = method.aes_gcm.config
+      enforced = true
+    }
+    plan {
+      method   = method.aes_gcm.config
+      enforced = true
+    }
+  }
+}
+
+variable "state_passphrase" {
+  description = "The identity config secret's state passphrase."
+  type        = string
+  sensitive   = true
+}
+
+variable "zitadel_host" {
+  description = "The identity task's private name (Cloud Map) the management API answers on, plain HTTP inside the VPC."
+  type        = string
+}
+
+variable "zitadel_port" {
+  type = string
+}
+
+variable "issuer_host" {
+  description = "The instance's external domain: Zitadel picks the instance by this name, not by the private one."
+  type        = string
+}
+
+variable "admin_token" {
+  description = "The Terraform machine user's token from the setup task (identity.secrets.tokens, key admin)."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "org_name" {
+  type = string
+}
+
+variable "project_name" {
+  type = string
+}
+
+variable "console_applications" {
+  description = "platforms/identity-platform/config/staff-console-applications.v1.json, as read."
+  type        = string
+}
+
+variable "login_policy" {
+  description = "platforms/identity-platform/config/staff-login-policy.v1.json, as read."
+  type        = string
+}
+
+variable "principal_policy" {
+  description = "platforms/identity-platform/config/workload-principal-policy.v1.json, as read."
+  type        = string
+}
+
+variable "principal_kind_action" {
+  description = "platforms/identity-platform/infra/zitadel/actions/principal-kind.js, as read."
+  type        = string
+}
+
+provider "zitadel" {
+  domain            = var.zitadel_host
+  port              = var.zitadel_port
+  insecure          = true
+  transport_headers = { "x-zitadel-instance-host" = var.issuer_host }
+  access_token      = var.admin_token
+}
+
+locals {
+  # Only the consoles served at an https origin: a loopback one (dev_mode) is a data host's SSH-tunnel console.
+  consoles   = { for app in jsondecode(var.console_applications).applications : app.name => app if !app.dev_mode }
+  login      = jsondecode(var.login_policy)
+  principals = { for principal in jsondecode(var.principal_policy).principals : principal.service_slug => principal }
+}
+
+data "zitadel_orgs" "staff" {
+  name        = var.org_name
+  name_method = "TEXT_QUERY_METHOD_EQUALS"
+}
+
+locals {
+  org_id = one(data.zitadel_orgs.staff.ids)
+}
+
+resource "zitadel_project" "platform" {
+  org_id = local.org_id
+  name   = var.project_name
+}
+
+resource "zitadel_action" "principal_kind" {
+  org_id          = local.org_id
+  name            = "principalKind"
+  script          = var.principal_kind_action
+  timeout         = "10s"
+  allowed_to_fail = false
+}
+
+resource "zitadel_trigger_actions" "principal_kind" {
+  org_id       = local.org_id
+  flow_type    = "FLOW_TYPE_CUSTOMISE_TOKEN"
+  trigger_type = "TRIGGER_TYPE_PRE_ACCESS_TOKEN_CREATION"
+  action_ids   = [zitadel_action.principal_kind.id]
+}
+
+resource "zitadel_machine_user" "principal" {
+  for_each          = local.principals
+  org_id            = local.org_id
+  user_name         = each.key
+  name              = replace(each.value.display_name, " ", "")
+  access_token_type = "ACCESS_TOKEN_TYPE_JWT"
+}
+
+resource "zitadel_application_oidc" "console" {
+  for_each                  = local.consoles
+  org_id                    = local.org_id
+  project_id                = zitadel_project.platform.id
+  name                      = each.key
+  redirect_uris             = each.value.redirect_uris
+  post_logout_redirect_uris = each.value.post_logout_redirect_uris
+  response_types            = ["OIDC_RESPONSE_TYPE_CODE"]
+  grant_types               = ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_REFRESH_TOKEN"]
+  app_type                  = "OIDC_APP_TYPE_WEB"
+  auth_method_type          = "OIDC_AUTH_METHOD_TYPE_BASIC"
+  access_token_type         = "OIDC_TOKEN_TYPE_JWT"
+  dev_mode                  = false
+}
+
+# The five decisions are the policy file's; every other field is the v4.21.0 instance default as its admin API
+# answered it (2026-12-09, a fresh instance): the resource takes no partial policy.
+resource "zitadel_login_policy" "staff" {
+  org_id                        = local.org_id
+  user_login                    = local.login.allow_username_password
+  allow_register                = local.login.allow_register
+  allow_external_idp            = local.login.allow_external_idp
+  ignore_unknown_usernames      = local.login.ignore_unknown_usernames
+  force_mfa                     = local.login.force_mfa
+  force_mfa_local_only          = false
+  passwordless_type             = "PASSWORDLESS_TYPE_ALLOWED"
+  hide_password_reset           = false
+  default_redirect_uri          = ""
+  allow_domain_discovery        = true
+  password_check_lifetime       = "240h0m0s" # gitleaks:allow (a duration, not a password)
+  external_login_check_lifetime = "240h0m0s"
+  mfa_init_skip_lifetime        = "720h0m0s"
+  second_factor_check_lifetime  = "18h0m0s"
+  multi_factor_check_lifetime   = "12h0m0s"
+  second_factors                = ["SECOND_FACTOR_TYPE_OTP", "SECOND_FACTOR_TYPE_U2F"]
+  multi_factors                 = ["MULTI_FACTOR_TYPE_U2F_WITH_VERIFICATION"]
+}
+
+output "results" {
+  sensitive = true
+  value = {
+    project_id = zitadel_project.platform.id
+    consoles = { for name, app in zitadel_application_oidc.console : name => {
+      client_id     = app.client_id
+      client_secret = app.client_secret
+    } }
+    # The provisioner's bindings document, as configure-zitadel.sh --emit-bindings writes it.
+    bindings = {
+      schema_version = "identity.workload-principal-bindings.v1"
+      bindings = [for slug in sort(keys(zitadel_machine_user.principal)) : {
+        service_slug    = slug
+        zitadel_subject = zitadel_machine_user.principal[slug].id
+      }]
+    }
+  }
+}

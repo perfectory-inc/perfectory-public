@@ -149,6 +149,7 @@ locals {
       aws_secretsmanager_secret.foundation_publisher.arn,
       aws_secretsmanager_secret.foundation_audit_importer.arn,
       aws_secretsmanager_secret.identity_database.arn,
+      aws_secretsmanager_secret.identity_config.arn,
     ]
     migrate = [
       aws_db_instance.platform.master_user_secret[0].secret_arn,
@@ -229,6 +230,8 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       { name = "AUDIT_IMPORTER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_audit_importer.arn}:password::" },
       ], [
       for key, name in local.identity_database_passwords : { name = name, valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:${key}::" }
+      ], [
+      { name = "ZITADEL_CONFIG_PASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_config.arn}:database::" },
     ])
     logConfiguration = merge(local.one_off_logs, {
       options = merge(local.one_off_logs.options, { awslogs-stream-prefix = "database-bootstrap" })
@@ -241,6 +244,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     aws_secretsmanager_secret_version.foundation_publisher,
     aws_secretsmanager_secret_version.foundation_audit_importer,
     aws_secretsmanager_secret_version.identity_database,
+    aws_secretsmanager_secret_version.identity_config,
   ]
 }
 
@@ -326,6 +330,7 @@ resource "terraform_data" "database_bootstrap" {
     publisher_password = aws_secretsmanager_secret_version.foundation_publisher.secret_string_wo_version
     audit_password     = aws_secretsmanager_secret_version.foundation_audit_importer.secret_string_wo_version
     identity_password  = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
+    config_password    = aws_secretsmanager_secret_version.identity_config.secret_string_wo_version
   }
   provisioner "local-exec" {
     interpreter = ["bash"]

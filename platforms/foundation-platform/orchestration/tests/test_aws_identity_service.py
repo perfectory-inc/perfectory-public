@@ -10,7 +10,8 @@ from aws_stack import blocks, body, reaching, references, statements
 
 RUNNING = ("aws_ecs_task_definition.identity_setup", "aws_ecs_task_definition.identity_migrate",
            "aws_ecs_task_definition.identity", "aws_ecs_service.identity", "terraform_data.identity_setup",
-           "terraform_data.identity_migrate", "aws_iam_role.identity_setup", "aws_iam_role.identity_service")
+           "terraform_data.identity_migrate", "aws_iam_role.identity_setup", "aws_iam_role.identity_service",
+           "aws_ecs_task_definition.identity_config", "terraform_data.identity_config", "aws_iam_role.identity_config")
 
 
 def text(address: str) -> str:
@@ -23,13 +24,31 @@ class IdentityOnAws(unittest.TestCase):
         for address in ("aws_ecs_service.identity", "terraform_data.identity_setup", "terraform_data.database_bootstrap"):
             self.assertFalse([name for name in references(body(address)) if "identity_masterkey" in name], address)
 
-    def test_only_the_setup_task_writes_a_secret_and_only_the_tokens(self) -> None:
+    def test_two_tasks_write_a_secret_each_and_nothing_else(self) -> None:
         self.assertEqual(statements("data.aws_iam_policy_document.identity_setup"), {"StoreTheFirstTokens": {
             "sid": "StoreTheFirstTokens", "actions": ["secretsmanager:PutSecretValue"],
             "resources": ["${aws_secretsmanager_secret.identity_tokens.arn}"]}})
-        writers = [address for address, value in blocks() if "secretsmanager:PutSecretValue" in json.dumps(value)]
-        self.assertEqual(writers, ["data.aws_iam_policy_document.identity_setup"])
-        self.assertNotIn("aws_secretsmanager_secret_version.identity_tokens", dict(blocks()))
+        self.assertEqual(statements("data.aws_iam_policy_document.identity_config"), {"StoreTheResults": {
+            "sid": "StoreTheResults", "actions": ["secretsmanager:PutSecretValue"],
+            "resources": ["${aws_secretsmanager_secret.identity_results.arn}"]}})
+        writers = sorted(address for address, value in blocks() if "secretsmanager:PutSecretValue" in json.dumps(value))
+        self.assertEqual(writers, ["data.aws_iam_policy_document.identity_config", "data.aws_iam_policy_document.identity_setup"])
+        for written in ("identity_tokens", "identity_results"):
+            self.assertNotIn(f"aws_secretsmanager_secret_version.{written}", dict(blocks()))
+
+    def test_the_config_state_passphrase_is_written_once(self) -> None:
+        # A new passphrase cannot read the state the old one encrypted.
+        self.assertEqual(body("aws_secretsmanager_secret_version.identity_config")["secret_string_wo_version"], 1)
+
+    def test_only_the_config_task_reaches_zitadel_s_port(self) -> None:
+        rule = body("aws_vpc_security_group_ingress_rule.identity_from_config")
+        self.assertEqual(rule["security_group_id"], "${aws_security_group.identity.id}")
+        self.assertEqual(rule["referenced_security_group_id"], "${aws_security_group.identity_config.id}")
+        ingress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
+                   and "aws_security_group.identity.id" in json.dumps(value)]
+        self.assertEqual(ingress, ["aws_vpc_security_group_ingress_rule.identity_from_config"])
+        self.assertIn("${aws_service_discovery_service.identity.arn}", text("aws_ecs_service.identity"))
+        self.assertIn("identity_tokens.arn}:admin::", text("aws_ecs_task_definition.identity_config"))
 
     def test_the_service_never_carries_the_first_password_or_the_admin_token(self) -> None:
         self.assertNotIn("aws_ecs_task_definition.identity", reaching("aws_secretsmanager_secret.identity_owner"))
@@ -73,6 +92,8 @@ class IdentityOnAws(unittest.TestCase):
             self.assertIn(step, depends)
         for step in ("terraform_data.identity_setup", "terraform_data.identity_migrate"):
             self.assertIn("${terraform_data.database_bootstrap}", body(step)["depends_on"])
+        # The configuration needs Zitadel serving: it runs after the service is steady.
+        self.assertIn("${aws_ecs_service.identity}", body("terraform_data.identity_config")["depends_on"])
         self.assertEqual([step["name"] for step in body("local.identity_migrate_steps")], ["open", "migrate", "grants", "finalize"])
 
 

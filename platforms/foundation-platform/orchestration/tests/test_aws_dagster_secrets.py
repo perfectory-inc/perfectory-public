@@ -150,7 +150,8 @@ class TheRolloutMovesTheServiceLast(unittest.TestCase):
             "aws_secretsmanager_secret_version.foundation_runtime.secret_string_wo_version",
             "aws_secretsmanager_secret_version.foundation_publisher.secret_string_wo_version",
             "aws_secretsmanager_secret_version.foundation_audit_importer.secret_string_wo_version",
-            "aws_secretsmanager_secret_version.identity_database.secret_string_wo_version"]))
+            "aws_secretsmanager_secret_version.identity_database.secret_string_wo_version",
+            "aws_secretsmanager_secret_version.identity_config.secret_string_wo_version"]))
         self.assertEqual(references(body("terraform_data.database_migrate")["triggers_replace"]),
                          ["aws_ecs_task_definition.database_migrate.revision"])
         self.assertNotIn("var.runtime_image", references(body("aws_ecs_task_definition.database_bootstrap")))
