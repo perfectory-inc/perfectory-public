@@ -55,20 +55,23 @@ if [[ "${current}" != "${body}" ]]; then
 fi
 systemctl daemon-reload
 
-# Sets \`listening\` (every address on :PORT, one per line) and \`wide\` (those that are not loopback).
+# Sets \`listening\` (every address on :PORT, one per line), \`wide\` (those that are not loopback) and \`open\`
+# (the processes still running the open command: one that has not bound yet would otherwise read as confined).
 read_listeners() {
   listening="$(ss -Hltn "( sport = :${PORT} )" | awk '{print $4}')"
   wide="$(grep -v -x -F "127.0.0.1:${PORT}" <<<"${listening}" || true)"
+  open="$(pgrep -f -- "${MEASURED#/opt/litellm/venv/bin/}" || true)"
 }
 
 read_listeners
-# Nothing on the port: the service is not running, and it starts with the drop-in when it does (try-restart
-# below starts nothing either; whether a unit runs is not this script's question, test_job_units).
-if [[ -z "${listening}" ]]; then
+# Nothing on the port and no process of the open command: the service is not running, and it starts with the
+# drop-in when it does (try-restart below starts nothing either; whether a unit runs is not this script's
+# question, test_job_units).
+if [[ -z "${listening}" && -z "${open}" ]]; then
   say "confined (the drop-in is in place; nothing listens on :${PORT})"
   exit 0
 fi
-if [[ -z "${wide}" ]]; then
+if [[ -z "${wide}" && -z "${open}" ]]; then
   say "confined (listens on 127.0.0.1:${PORT} only)"
   exit 0
 fi
@@ -88,6 +91,10 @@ done
 read_listeners
 if [[ -n "${wide}" ]]; then
   say "failed, it still listens on ${wide//$'\n'/ }" >&2
+  exit 1
+fi
+if [[ -n "${open}" ]]; then
+  say "failed, a process still runs the open command: ${open//$'\n'/ }" >&2
   exit 1
 fi
 if [[ -z "${listening}" ]]; then

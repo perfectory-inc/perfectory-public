@@ -21,9 +21,13 @@ MEASURED = "/opt/litellm/venv/bin/litellm --config /etc/litellm/config.yaml --ho
 CONFINED = MEASURED.replace("--host 0.0.0.0", "--host 127.0.0.1")
 
 SYSTEMCTL = """#!/usr/bin/env bash
-# A stub systemctl: a restart moves the listener to $STUB/after-restart.
+# A stub systemctl: a restart moves the listener to $STUB/after-restart and ends the process of $STUB/open
+# unless $STUB/open-survives says it stays.
 echo "$*" >> "$STUB/systemctl"
-if [[ "$1" == try-restart ]]; then cp "$STUB/after-restart" "$STUB/listeners"; fi
+if [[ "$1" == try-restart ]]; then
+  cp "$STUB/after-restart" "$STUB/listeners"
+  [[ -f "$STUB/open-survives" ]] || rm -f "$STUB/open"
+fi
 exit 0
 """
 
@@ -32,6 +36,12 @@ SS = """#!/usr/bin/env bash
 # $STUB/connections.
 if [[ "$1" == -Hltn ]]; then cat "$STUB/listeners" 2>/dev/null; else cat "$STUB/connections" 2>/dev/null; fi
 exit 0
+"""
+
+PGREP = """#!/usr/bin/env bash
+# A stub pgrep: $STUB/open holds the pids running the asked command line (its last argument is recorded).
+echo "${@: -1}" > "$STUB/pgrep"
+[[ -f "$STUB/open" ]] && cat "$STUB/open"
 """
 
 
@@ -45,7 +55,7 @@ class ConfineHandInstalledLitellm(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.stub = pathlib.Path(self.tmp.name)
         (self.stub / "bin").mkdir()
-        for name, text in (("systemctl", SYSTEMCTL), ("ss", SS)):
+        for name, text in (("systemctl", SYSTEMCTL), ("ss", SS), ("pgrep", PGREP)):
             path = self.stub / "bin" / name
             path.write_text(text, encoding="utf-8")
             path.chmod(path.stat().st_mode | stat.S_IEXEC)
@@ -55,6 +65,7 @@ class ConfineHandInstalledLitellm(unittest.TestCase):
         self.dropin = self.stub / "litellm.service.d" / "10-loopback.conf"
         self.write("listeners", listen("0.0.0.0:4000"))
         self.write("after-restart", listen("127.0.0.1:4000"))
+        self.write("open", "4242\n")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -80,6 +91,8 @@ class ConfineHandInstalledLitellm(unittest.TestCase):
                          ["[Service]", "ExecStart=", f"ExecStart={CONFINED}"])
         self.assertEqual(self.unit.read_text(encoding="utf-8"), self.unit_text)
         self.assertEqual(self.calls(), ["daemon-reload", "try-restart litellm.service"])
+        self.assertEqual((self.stub / "pgrep").read_text(encoding="utf-8").strip(),
+                         MEASURED.removeprefix("/opt/litellm/venv/bin/"))
         # Run again: already on loopback, so nothing is restarted.
         result = self.run_script()
         self.assertIn("confined (listens on 127.0.0.1:4000 only)", result.stdout)
@@ -104,8 +117,17 @@ class ConfineHandInstalledLitellm(unittest.TestCase):
         self.assertTrue(self.dropin.exists())
         self.assertNotIn("try-restart litellm.service", self.calls())
 
+    def test_a_process_of_the_open_command_not_yet_listening_is_restarted(self):
+        # A snapshot of the port alone read a gateway that had not bound yet as confined (security review).
+        self.write("listeners", "")
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("confined (restarted, listens on 127.0.0.1:4000 only)", result.stdout)
+        self.assertIn("try-restart litellm.service", self.calls())
+
     def test_a_stopped_service_gets_the_drop_in_and_is_not_started(self):
         self.write("listeners", "")
+        (self.stub / "open").unlink()
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("confined (the drop-in is in place; nothing listens on :4000)", result.stdout)
@@ -123,6 +145,14 @@ class ConfineHandInstalledLitellm(unittest.TestCase):
         result = self.run_script()
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("failed, nothing listens on :4000 2 s after the restart", result.stderr)
+
+        self.write("listeners", listen("0.0.0.0:4000"))
+        self.write("after-restart", listen("127.0.0.1:4000"))
+        self.write("open", "4242\n")
+        (self.stub / "open-survives").touch()
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("failed, a process still runs the open command: 4242", result.stderr)
 
 
 if __name__ == "__main__":
