@@ -698,8 +698,10 @@ fn the_head_says_what_every_sido_was_built_from() -> anyhow::Result<()> {
 fn a_table_is_finished_only_when_every_sido_owed_stands_at_the_version() -> anyhow::Result<()> {
     let from = built_from(11, "c");
     let version = data_version(&from, None);
-    let mut states = PartitionStates::default();
-    states.owed = ["11", "41", "50"].map(str::to_owned).into();
+    let mut states = PartitionStates {
+        owed: ["11", "41", "50"].map(str::to_owned).into(),
+        ..PartitionStates::default()
+    };
     // A run that died after its first 시도: the others are owed still.
     states.record("11", &version, &from, 5, None);
     assert!(
