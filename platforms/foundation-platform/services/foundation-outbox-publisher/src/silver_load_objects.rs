@@ -40,7 +40,8 @@ use serde::Serialize;
 use serde_json::{json, Value as JsonValue};
 
 use crate::bronze_ledger_objects::{ledger_from_env, objects_of, LedgerObject};
-use crate::public_data_control_support::{required_env_value, write_json_file};
+use crate::public_data_control_support::write_json_file;
+use foundation_shared_kernel::settings;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_SILVER_LOAD";
 const MAINTENANCE_CONTRACT: &str =
@@ -188,23 +189,23 @@ pub(crate) struct Planned {
 /// Returns an error when the configuration is invalid, the window is not shorter than the
 /// snapshot retention, the ledger, R2 or the catalog cannot be read, or a file cannot be written.
 pub async fn run() -> anyhow::Result<()> {
-    let table = required_env_value(&format!("{PREFIX}_TABLE"))?;
-    let slugs = required_env_value(&format!("{PREFIX}_SOURCE_SLUGS"))?
+    let table = settings::required(&format!("{PREFIX}_TABLE"))?;
+    let slugs = settings::required(&format!("{PREFIX}_SOURCE_SLUGS"))?
         .split(',')
         .map(str::trim)
         .filter(|slug| !slug.is_empty())
         .map(str::to_owned)
         .collect::<Vec<_>>();
     ensure!(!slugs.is_empty(), "{PREFIX}_SOURCE_SLUGS names no source");
-    let window_days: i64 = required_env_value(&format!("{PREFIX}_WINDOW_DAYS"))?
+    let window_days: i64 = settings::required(&format!("{PREFIX}_WINDOW_DAYS"))?
         .trim()
         .parse()
         .with_context(|| format!("{PREFIX}_WINDOW_DAYS must be a whole number of days"))?;
-    let max_objects: usize = required_env_value(&format!("{PREFIX}_MAX_OBJECTS"))?
+    let max_objects: usize = settings::required(&format!("{PREFIX}_MAX_OBJECTS"))?
         .trim()
         .parse()
         .with_context(|| format!("{PREFIX}_MAX_OBJECTS must be a whole number"))?;
-    let output_dir = PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?);
+    let output_dir = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?);
     plan(&PlanRequest {
         table: &table,
         slugs: &slugs,

@@ -30,10 +30,10 @@ const DIGEST_TEXT: &str = "audit.digest_text(digest_no, from_snapshot, to_snapsh
                                              rows_sha256, previous_digest_sha256)";
 
 fn run_directory() -> anyhow::Result<PathBuf> {
-    match std::env::var("RUNTIME_DIRECTORY") {
+    match settings::one("RUNTIME_DIRECTORY")? {
         // systemd may name several, separated by colons; the unit names one.
-        Ok(dirs) if !dirs.trim().is_empty() => Ok(PathBuf::from(dirs.split(':').next().unwrap_or(&dirs))),
-        _ => bail!("RUNTIME_DIRECTORY is not set: the digest steps run inside foundation-audit-digest.service"),
+        Some(dirs) => Ok(PathBuf::from(dirs.split(':').next().unwrap_or(&dirs))),
+        None => bail!("RUNTIME_DIRECTORY is not set: the digest steps run inside foundation-audit-digest.service"),
     }
 }
 
@@ -49,7 +49,7 @@ pub(crate) fn digest_no_of(path: &Path, suffix: &str) -> Option<i64> {
 
 pub async fn prepare() -> anyhow::Result<()> {
     let dir = run_directory()?;
-    let weekly = std::env::var("FOUNDATION_AUDIT_VERIFY_ALL").is_ok_and(|value| value == "1");
+    let weekly = settings::one_switch("FOUNDATION_AUDIT_VERIFY_ALL")?.unwrap_or(false);
     let mut conn = importer_connection().await?;
     if weekly {
         let problems: Vec<String> = sqlx::query_scalar("SELECT * FROM audit.verify_all()")

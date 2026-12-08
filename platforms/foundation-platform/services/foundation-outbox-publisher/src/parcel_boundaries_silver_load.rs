@@ -52,9 +52,9 @@ use serde_json::{json, Value};
 
 use crate::courtauction_silver_load::TableChecks;
 use crate::onbid_silver_load::{contract, locked, seconds};
-use crate::public_data_control_support::required_env_value;
 use crate::silver_load_lane::{head, TablePass};
 use crate::vworld_parcel_edition_collect::accepted_editions;
+use foundation_shared_kernel::settings;
 
 /// The lane's work directory on AWS (collect_lane.py gives `<env_prefix>_OUTPUT_DIR`); the stage
 /// lives there.
@@ -113,7 +113,7 @@ fn owed<'a>(
 /// rows are refused, or a commit is refused.
 pub(crate) async fn run() -> anyhow::Result<()> {
     let started = Instant::now();
-    let work = PathBuf::from(required_env_value(WORK_ENV)?);
+    let work = PathBuf::from(settings::required(WORK_ENV)?);
     std::fs::create_dir_all(&work)
         .with_context(|| format!("failed to create {}", work.display()))?;
     // The collected ZIPs and the accepted editions are only read: the read-only pair (root ADR-0152).

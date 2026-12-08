@@ -9,6 +9,7 @@
 //! and a complex the resolution does not cover fails the whole run rather than being written with
 //! a blank location. See root ADR-0033.
 
+use foundation_shared_kernel::settings;
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -218,18 +219,18 @@ fn export_bronze_raw_jsonl(
 impl BronzeRawJsonlExportConfig {
     fn from_env() -> anyhow::Result<Self> {
         Ok(Self {
-            bronze_local_object_root: PathBuf::from(required_env(BRONZE_ROOT_ENV)?),
-            source_slug: optional_env(SOURCE_SLUG_ENV)?
+            bronze_local_object_root: PathBuf::from(settings::required(BRONZE_ROOT_ENV)?),
+            source_slug: settings::one(SOURCE_SLUG_ENV)?
                 .unwrap_or_else(|| DEFAULT_SOURCE_SLUG.to_owned()),
-            source_object: optional_env(SOURCE_OBJECT_ENV)?,
-            sheet_name: optional_env(SHEET_NAME_ENV)?,
-            address_source_path: PathBuf::from(required_env(ADDRESS_SOURCE_PATH_ENV).context(
+            source_object: settings::one(SOURCE_OBJECT_ENV)?,
+            sheet_name: settings::one(SHEET_NAME_ENV)?,
+            address_source_path: PathBuf::from(settings::required(ADDRESS_SOURCE_PATH_ENV).context(
                 "an industrial complex without a sourced address is not representable, so this \
                  export refuses to run without an address resolution",
             )?),
-            output_path: PathBuf::from(required_env(OUTPUT_PATH_ENV)?),
-            summary_path: optional_env(SUMMARY_PATH_ENV)?.map(PathBuf::from),
-            max_rows: optional_usize_env(MAX_ROWS_ENV)?,
+            output_path: PathBuf::from(settings::required(OUTPUT_PATH_ENV)?),
+            summary_path: settings::one(SUMMARY_PATH_ENV)?.map(PathBuf::from),
+            max_rows: settings::one_parsed::<usize>(MAX_ROWS_ENV)?,
         })
     }
 }
@@ -588,30 +589,6 @@ fn bronze_object_key(root: &Path, object_path: &Path) -> anyhow::Result<String> 
         )
     })?;
     Ok(relative.to_string_lossy().replace('\\', "/"))
-}
-
-fn required_env(name: &str) -> anyhow::Result<String> {
-    optional_env(name)?.with_context(|| format!("{name} is required"))
-}
-
-fn optional_env(name: &str) -> anyhow::Result<Option<String>> {
-    match env::var(name) {
-        Ok(value) if value.trim().is_empty() => Ok(None),
-        Ok(value) => Ok(Some(value)),
-        Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => Err(error).with_context(|| format!("failed to read {name}")),
-    }
-}
-
-fn optional_usize_env(name: &str) -> anyhow::Result<Option<usize>> {
-    match optional_env(name)? {
-        Some(value) => {
-            Ok(Some(value.trim().parse::<usize>().with_context(|| {
-                format!("{name} must be a non-negative integer")
-            })?))
-        }
-        None => Ok(None),
-    }
 }
 
 #[cfg(test)]

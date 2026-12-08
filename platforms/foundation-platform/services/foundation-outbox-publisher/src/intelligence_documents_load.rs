@@ -28,10 +28,8 @@ use foundation_publisher_silver::{
 use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::{json, Map, Value};
 
-use crate::{
-    onbid_silver_load::{contract, head, locked, seconds},
-    public_data_control_support::required_env_value,
-};
+use crate::onbid_silver_load::{contract, head, locked, seconds};
+use foundation_shared_kernel::settings;
 
 const STEP_ENV: &str = "FOUNDATION_PLATFORM_INTELLIGENCE_DOCUMENTS_STEP";
 /// The intelligence contract the image carries (`document-extraction.contract.json`).
@@ -181,9 +179,9 @@ impl Lakehouse {
 /// Runs the step `FOUNDATION_PLATFORM_INTELLIGENCE_DOCUMENTS_STEP` names and prints its summary.
 pub(crate) async fn run() -> anyhow::Result<()> {
     let started = std::time::Instant::now();
-    let step = required_env_value(STEP_ENV)?;
-    let directory = PathBuf::from(required_env_value(DIR_ENV)?);
-    let extraction_path = required_env_value(EXTRACTION_ENV)?;
+    let step = settings::required(STEP_ENV)?;
+    let directory = PathBuf::from(settings::required(DIR_ENV)?);
+    let extraction_path = settings::required(EXTRACTION_ENV)?;
     let extraction: Value = serde_json::from_slice(
         &std::fs::read(&extraction_path)
             .with_context(|| format!("cannot read {extraction_path}"))?,
@@ -192,7 +190,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let mut summary = match step.as_str() {
         "plan-text" => {
             let lakehouse = Lakehouse::open(&directory, &TABLES).await?;
-            let prefix = media_prefix(Path::new(&required_env_value(PLATFORM_ENV)?), &extraction)?;
+            let prefix = media_prefix(Path::new(&settings::required(PLATFORM_ENV)?), &extraction)?;
             // Its Silver load creates the attachment index with its first object: until then
             // nothing is owed.
             if lakehouse
@@ -225,7 +223,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         }
         "plan-facts" => {
             let lakehouse = Lakehouse::open(&directory, &TABLES).await?;
-            let prefix = media_prefix(Path::new(&required_env_value(PLATFORM_ENV)?), &extraction)?;
+            let prefix = media_prefix(Path::new(&settings::required(PLATFORM_ENV)?), &extraction)?;
             let text_outcomes = lakehouse.at_head(TEXT_OUTCOME).await?;
             let fact_outcomes = lakehouse.at_head(FACT_OUTCOME).await?;
             let pages = lakehouse.at_head(TEXT_PAGE).await?;
@@ -246,7 +244,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         // document is done, so a run stopped between the two leaves the document owed.
         "append-text" | "append-facts" => {
             let lakehouse = Lakehouse::open(&directory, &TABLES).await?;
-            let run_id = required_env_value(RUN_ID_ENV)?;
+            let run_id = settings::required(RUN_ID_ENV)?;
             let out = directory.join("out");
             let outputs = if step == "append-text" {
                 [
@@ -274,12 +272,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         }
         "fold-export" => {
             let lakehouse = Lakehouse::open(&directory, &[COMPLEX_FACTS]).await?;
-            let run_id = required_env_value(RUN_ID_ENV)?;
-            let all = match std::env::var(ALL_ENV).as_deref() {
-                Ok("1") => true,
-                Ok("0") | Err(_) => false,
-                Ok(other) => bail!("{ALL_ENV} is 1 or 0, not {other:?}"),
-            };
+            let run_id = settings::required(RUN_ID_ENV)?;
+            let all = settings::one_switch(ALL_ENV)?.unwrap_or(false);
             let gate_path = directory.join(GATE_FILE);
             let gate_json = std::fs::read_to_string(&gate_path)
                 .with_context(|| format!("cannot read {}", gate_path.display()))?;
@@ -326,7 +320,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         }
         "fold-append" => {
             let lakehouse = Lakehouse::open(&directory, &[COMPLEX_FACTS]).await?;
-            let run_id = required_env_value(RUN_ID_ENV)?;
+            let run_id = settings::required(RUN_ID_ENV)?;
             let outputs = [(COMPLEX_FACTS, "", directory.join(FOLD_APPEND_FILE))];
             let tables = lakehouse.append_run(None, &outputs, &run_id).await?;
             let folded = &tables[COMPLEX_FACTS];

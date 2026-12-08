@@ -15,7 +15,7 @@ use sqlx::{Connection, PgConnection};
 
 use crate::handoff_object_support::copy_text_escape;
 use crate::lakehouse_reader::{source, LakehouseReader};
-use crate::public_data_control_support::{optional_bool_env, required_env_value};
+use foundation_shared_kernel::settings;
 
 #[path = "unit_official_price_publication.rs"]
 mod publication;
@@ -38,20 +38,20 @@ struct Config {
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
         let confirm = format!("{PREFIX}PROJECTION_LOAD_CONFIRM");
-        if !optional_bool_env(&confirm)?.unwrap_or(false) {
+        if !settings::one_switch(&confirm)?.unwrap_or(false) {
             bail!("{confirm}=true is required: this command appends and publishes a catalog.unit_official_price batch");
         }
-        let iceberg_snapshot = required_env_value(&format!("{PREFIX}ICEBERG_SNAPSHOT_ID"))?
+        let iceberg_snapshot = settings::required(&format!("{PREFIX}ICEBERG_SNAPSHOT_ID"))?
             .parse::<i64>()
             .context("ICEBERG_SNAPSHOT_ID must be a positive integer")?;
         if iceberg_snapshot <= 0 {
             bail!("ICEBERG_SNAPSHOT_ID must be positive");
         }
         Ok(Self {
-            database_url: required_env_value("DATABASE_URL")?,
-            work: required_env_value(&format!("{PREFIX}WORK"))?,
+            database_url: settings::required("DATABASE_URL")?,
+            work: settings::required(&format!("{PREFIX}WORK"))?,
             iceberg_snapshot,
-            source_snapshot: required_env_value(&format!("{PREFIX}SOURCE_SNAPSHOT_ID"))?,
+            source_snapshot: settings::required(&format!("{PREFIX}SOURCE_SNAPSHOT_ID"))?,
         })
     }
 

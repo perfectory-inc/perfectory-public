@@ -17,7 +17,8 @@ use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::public_data_control_support::{env_path, optional_env_value, write_json_file};
+use crate::public_data_control_support::write_json_file;
+use foundation_shared_kernel::settings;
 
 /// Seeds the required service-owned production lakehouse namespaces.
 pub async fn seed() -> anyhow::Result<()> {
@@ -56,7 +57,7 @@ pub async fn verify() -> anyhow::Result<()> {
     // The fmt/guardrail CI job runs without a database. An absent DATABASE_URL means this
     // environment cannot inspect the registry at all, so report skipped instead of failing,
     // matching the other environment-dependent checkers (e.g. administrative spatial scope).
-    if optional_env_value("DATABASE_URL")?.is_none() {
+    if settings::one("DATABASE_URL")?.is_none() {
         let report = RegistryVerifyReport {
             schema_version: "foundation-platform.lakehouse_registry_verify.v1",
             status: "skipped",
@@ -155,7 +156,7 @@ struct NamespaceReport {
 }
 
 async fn connect_pool() -> anyhow::Result<PgPool> {
-    let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL is required")?;
+    let database_url = settings::required("DATABASE_URL")?;
     PgPool::connect(&database_url)
         .await
         .context("failed to connect to database")
@@ -163,11 +164,12 @@ async fn connect_pool() -> anyhow::Result<PgPool> {
 
 fn write_registry_verify_report(report: &RegistryVerifyReport) -> anyhow::Result<()> {
     let Some(raw_path) =
-        optional_env_value("FOUNDATION_PLATFORM_LAKEHOUSE_REGISTRY_VERIFY_OUTPUT_PATH")?
+        settings::one("FOUNDATION_PLATFORM_LAKEHOUSE_REGISTRY_VERIFY_OUTPUT_PATH")?
     else {
         return Ok(());
     };
-    let root = env_path("FOUNDATION_PLATFORM_REPO_ROOT", ".")?;
+    let root = settings::one("FOUNDATION_PLATFORM_REPO_ROOT")?
+        .map_or_else(|| PathBuf::from("."), PathBuf::from);
     let root = fs::canonicalize(&root)
         .with_context(|| format!("failed to resolve repo root {}", root.display()))?;
     let output_path = resolve_output_path(&root, Path::new(&raw_path), "registry verify output")?;
@@ -239,20 +241,15 @@ fn namespace_report(namespace: &LakehouseStorageNamespace) -> NamespaceReport {
 }
 
 fn verify_foundation_platform_r2_bucket_env(blockers: &mut Vec<String>) {
-    match std::env::var("FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET") {
-        Ok(value)
-            if value.trim()
-                == LakehouseOwnerService::FoundationPlatform.production_r2_bucket_name() => {}
-        Ok(value) => blockers.push(format!(
+    match settings::one("FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET") {
+        Ok(Some(value))
+            if value == LakehouseOwnerService::FoundationPlatform.production_r2_bucket_name() => {}
+        Ok(Some(value)) => blockers.push(format!(
             "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET must be {}, got {}",
             LakehouseOwnerService::FoundationPlatform.production_r2_bucket_name(),
             value.trim()
         )),
-        Err(std::env::VarError::NotPresent) => {
-            blockers.push("FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET is missing".to_owned())
-        }
-        Err(error) => blockers.push(format!(
-            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET is invalid: {error}"
-        )),
+        Ok(None) => blockers.push("FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET is missing".to_owned()),
+        Err(error) => blockers.push(error.to_string()),
     }
 }

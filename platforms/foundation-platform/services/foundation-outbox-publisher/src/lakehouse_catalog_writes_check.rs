@@ -16,7 +16,6 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    env,
     fs::File,
     path::Path,
     sync::Arc,
@@ -31,6 +30,7 @@ use foundation_publisher_core::{
     lakehouse_data_commit::{AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile},
     lakehouse_rest_catalog,
 };
+use foundation_shared_kernel::settings;
 use lakehouse_domain::{
     LakehouseColumn, LakehouseLayer, LakehouseLoadUnit, LakehousePhysicalFormat,
     LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract, LakehouseWriteDistribution,
@@ -40,8 +40,6 @@ use lakehouse_infrastructure::{
 };
 use parquet::arrow::{ArrowWriter, PARQUET_FIELD_ID_META_KEY};
 use serde_json::{json, Value};
-
-use crate::public_data_control_support::required_env_value;
 
 const CATALOG_URI_ENV: &str = "LAKEHOUSE_CHECK_CATALOG_URI";
 const WAREHOUSE_ENV: &str = "LAKEHOUSE_CHECK_WAREHOUSE";
@@ -120,18 +118,18 @@ struct Settings {
 
 impl Settings {
     fn from_env() -> anyhow::Result<Self> {
-        let table = required_env_value(TABLE_ENV)?;
+        let table = settings::required(TABLE_ENV)?;
         ensure!(
             table.ends_with("_smoke") && table.split('.').count() == 2,
             "{TABLE_ENV} must be namespace.<name>_smoke: this check writes synthetic rows only to a smoke table"
         );
         Ok(Self {
-            catalog_uri: required_env_value(CATALOG_URI_ENV)?,
-            warehouse: required_env_value(WAREHOUSE_ENV)?,
-            token_uri: required_env_value(TOKEN_URI_ENV)?,
-            scope: required_env_value(SCOPE_ENV)?,
-            client_id: required_env_value(CLIENT_ID_ENV)?,
-            client_secret: required_env_value(CLIENT_SECRET_ENV)?,
+            catalog_uri: settings::required(CATALOG_URI_ENV)?,
+            warehouse: settings::required(WAREHOUSE_ENV)?,
+            token_uri: settings::required(TOKEN_URI_ENV)?,
+            scope: settings::required(SCOPE_ENV)?,
+            client_id: settings::required(CLIENT_ID_ENV)?,
+            client_secret: settings::required(CLIENT_SECRET_ENV)?,
             table,
         })
     }
@@ -187,7 +185,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let held: Vec<&str> = STATIC_KEYS
         .iter()
         .copied()
-        .filter(|name| env::var_os(name).is_some())
+        .filter(|name| !matches!(settings::one(name), Ok(None)))
         .collect();
     ensure!(
         held.is_empty(),
@@ -249,7 +247,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             token_uri: settings.token_uri.clone(),
             scope: settings.scope.clone(),
         }),
-        |name| env::var_os(name).is_some(),
+        |name| !matches!(settings::one(name), Ok(None)),
     )?
     .rest_catalog()
     .await?;

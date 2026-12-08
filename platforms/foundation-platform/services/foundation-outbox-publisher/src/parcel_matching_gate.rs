@@ -20,10 +20,9 @@ use foundation_publisher_silver::{
     },
     vworld_parcel_source_contract,
 };
+use foundation_shared_kernel::settings;
 use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::Value;
-
-use crate::public_data_control_support::required_env_value;
 
 const SNAPSHOT_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_MATCHING_GATE_SNAPSHOT_ID";
 const SIDO_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_MATCHING_GATE_SIDO";
@@ -36,8 +35,8 @@ const NO_REGISTRY_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_MATCHING_GATE_NO_REGIS
 const PARCEL_SOURCE_CONTRACT: &str =
     include_str!("../../../infra/lakehouse/contracts/vworld-parcel-source-objects.json");
 
-fn flag(name: &str) -> bool {
-    std::env::var(name).is_ok_and(|value| value == "1")
+fn flag(name: &str) -> anyhow::Result<bool> {
+    Ok(settings::one_switch(name)?.unwrap_or(false))
 }
 
 /// The edition's snapshot id, and the snapshot ids of it and every earlier edition (oldest first),
@@ -108,16 +107,12 @@ fn write(path: Option<&str>, verdict: &Value) -> anyhow::Result<()> {
 
 /// Runs the gate and writes its verdict.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    let sido = required_env_value(SIDO_ENV)?;
-    let summary = std::env::var(SUMMARY_ENV)
-        .ok()
-        .filter(|path| !path.is_empty());
-    let given = std::env::var(SNAPSHOT_ENV)
-        .ok()
-        .filter(|value| !value.is_empty());
-    let (snapshot, through) = edition(given.as_deref(), flag(ALLOW_OTHER_EDITION_ENV))?;
+    let sido = settings::required(SIDO_ENV)?;
+    let summary = settings::one(SUMMARY_ENV)?;
+    let given = settings::one(SNAPSHOT_ENV)?;
+    let (snapshot, through) = edition(given.as_deref(), flag(ALLOW_OTHER_EDITION_ENV)?)?;
     let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
-    let registry = if flag(NO_REGISTRY_ENV) {
+    let registry = if flag(NO_REGISTRY_ENV)? {
         Registry::Skipped
     } else if head_of(&catalog, REGISTRY_TABLE).await?.is_some() {
         Registry::Checked

@@ -9,9 +9,10 @@ use anyhow::{bail, Context};
 use serde::{Deserialize, Serialize};
 
 use crate::r2_command_support::{
-    canonical_path, env_bool, env_path, normalize_windows_verbatim_path, read_json, resolve_path,
-    utc_now, write_json_file,
+    canonical_path, normalize_windows_verbatim_path, read_json, resolve_path, utc_now,
+    write_json_file,
 };
+use foundation_shared_kernel::settings;
 
 const AUDIT_SCHEMA_VERSION: &str = "foundation-platform.r2_inventory_audit.v1";
 const DELETE_PLAN_SCHEMA_VERSION: &str = "foundation-platform.r2_delete_plan.v1";
@@ -90,31 +91,27 @@ struct CleanupVerification {
 
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
-        let root = env_path("FOUNDATION_PLATFORM_REPO_ROOT", ".")?;
+        let root = settings::one("FOUNDATION_PLATFORM_REPO_ROOT")?
+            .map_or_else(|| PathBuf::from("."), PathBuf::from);
         let root = normalize_windows_verbatim_path(
             fs::canonicalize(&root)
                 .with_context(|| format!("failed to resolve repo root {}", root.display()))?,
         );
-        let before_audit_path = env_path(
-            &format!("{PREFIX}_BEFORE_AUDIT_PATH"),
-            DEFAULT_BEFORE_AUDIT_PATH,
-        )?;
-        let after_audit_path = env_path(
-            &format!("{PREFIX}_AFTER_AUDIT_PATH"),
-            DEFAULT_AFTER_AUDIT_PATH,
-        )?;
-        let delete_plan_path = env_path(
-            &format!("{PREFIX}_DELETE_PLAN_PATH"),
-            DEFAULT_DELETE_PLAN_PATH,
-        )?;
-        let output_dir = env_path(&format!("{PREFIX}_OUTPUT_DIR"), DEFAULT_OUTPUT_DIR)?;
+        let before_audit_path = settings::one(&format!("{PREFIX}_BEFORE_AUDIT_PATH"))?
+            .map_or_else(|| PathBuf::from(DEFAULT_BEFORE_AUDIT_PATH), PathBuf::from);
+        let after_audit_path = settings::one(&format!("{PREFIX}_AFTER_AUDIT_PATH"))?
+            .map_or_else(|| PathBuf::from(DEFAULT_AFTER_AUDIT_PATH), PathBuf::from);
+        let delete_plan_path = settings::one(&format!("{PREFIX}_DELETE_PLAN_PATH"))?
+            .map_or_else(|| PathBuf::from(DEFAULT_DELETE_PLAN_PATH), PathBuf::from);
+        let output_dir = settings::one(&format!("{PREFIX}_OUTPUT_DIR"))?
+            .map_or_else(|| PathBuf::from(DEFAULT_OUTPUT_DIR), PathBuf::from);
 
         Ok(Self {
             before_audit_path: resolve_path(&root, &before_audit_path),
             after_audit_path: resolve_path(&root, &after_audit_path),
             delete_plan_path: resolve_path(&root, &delete_plan_path),
             output_dir: resolve_path(&root, &output_dir),
-            quiet: env_bool(&format!("{PREFIX}_QUIET"), false)?,
+            quiet: settings::one_switch(&format!("{PREFIX}_QUIET"))?.unwrap_or(false),
         })
     }
 }

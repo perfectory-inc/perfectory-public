@@ -48,7 +48,8 @@ use uuid::Uuid;
 use crate::bronze_object_storage::live_write_bronze_object_storage_from_env;
 use crate::bronze_schema_profile::CandidateKeyOverride;
 use crate::page_collector::{collect_planned_pages, CollectablePage, PageCollectorLane};
-use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
+use crate::public_data_control_support::write_json_file;
+use foundation_shared_kernel::settings;
 
 /// Catalog-native provider label. `provider_id` derives `industrylandorkr` from it (root ADR-0032).
 const PROVIDER: &str = "industryland.or.kr";
@@ -285,7 +286,7 @@ impl LiveTarget {
     async fn open() -> anyhow::Result<Self> {
         crate::bronze_object_storage::live_write_target_preflight()
             .context("ILIS industrial-complex address-source live-write target preflight failed")?;
-        let database_url = required_env_value("DATABASE_URL")?;
+        let database_url = settings::required("DATABASE_URL")?;
         let pool = foundation_publisher_core::ledger_pool::connect(&database_url)
             .await
             .context("failed to connect to database for ILIS address-source Bronze collection")?;
@@ -667,26 +668,26 @@ impl PageCollectorLane for IlisLane {
 
 impl AddressSourceCollectConfig {
     fn from_env() -> anyhow::Result<Self> {
-        let max_requests = optional_env_value(&format!("{PREFIX}_MAX_REQUESTS"))?
+        let max_requests = settings::one(&format!("{PREFIX}_MAX_REQUESTS"))?
             .map(|value| value.trim().parse::<usize>())
             .transpose()
             .with_context(|| format!("{PREFIX}_MAX_REQUESTS must be a whole number"))?
             .unwrap_or(DEFAULT_MAX_REQUESTS);
         Ok(Self {
-            base_uri: optional_env_value(&format!("{PREFIX}_BASE_URI"))?
+            base_uri: settings::one(&format!("{PREFIX}_BASE_URI"))?
                 .unwrap_or_else(|| DEFAULT_BASE_URI.to_owned()),
-            user_agent: optional_env_value(&format!("{PREFIX}_USER_AGENT"))?
+            user_agent: settings::one(&format!("{PREFIX}_USER_AGENT"))?
                 .unwrap_or_else(|| DEFAULT_USER_AGENT.to_owned()),
             max_requests,
             live_write: live_write_enabled(
-                optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?.as_deref(),
+                settings::one(&format!("{PREFIX}_LIVE_WRITE"))?.as_deref(),
             ),
-            summary_path: optional_env_value(&format!("{PREFIX}_SUMMARY_PATH"))?.map(PathBuf::from),
+            summary_path: settings::one(&format!("{PREFIX}_SUMMARY_PATH"))?.map(PathBuf::from),
             detail_complex_codes: detail_complex_codes(
-                optional_env_value(&format!("{PREFIX}_DETAIL_COMPLEX_CODES"))?.as_deref(),
+                settings::one(&format!("{PREFIX}_DETAIL_COMPLEX_CODES"))?.as_deref(),
             )?,
             collect_bulk_datasets: !matches!(
-                optional_env_value(&format!("{PREFIX}_COLLECT_BULK_DATASETS"))?
+                settings::one(&format!("{PREFIX}_COLLECT_BULK_DATASETS"))?
                     .map(|value| value.trim().to_ascii_lowercase())
                     .as_deref(),
                 Some("0" | "false" | "no")

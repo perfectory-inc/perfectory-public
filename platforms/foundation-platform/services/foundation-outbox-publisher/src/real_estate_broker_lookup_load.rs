@@ -27,7 +27,7 @@ use sqlx::{Connection, PgConnection, Row};
 
 use crate::handoff_object_support::copy_text_escape;
 use crate::lakehouse_reader::{self, LakehouseReader};
-use crate::public_data_control_support::required_env_value;
+use foundation_shared_kernel::settings;
 
 /// Where the `DuckDB` the load reads with keeps its database and spill (the job's state root).
 const WORK_ENV: &str = "FOUNDATION_PLATFORM_REAL_ESTATE_BROKER_LOOKUP_WORK";
@@ -272,8 +272,8 @@ async fn copy_rows(conn: &mut PgConnection, sql: &str, lines: &[String]) -> anyh
 /// Refuses missing configuration, a Silver table without a snapshot, failed reads, and a failed
 /// write; a failed run writes nothing and the next one reads from the same watermark.
 pub async fn run() -> anyhow::Result<()> {
-    let reader = LakehouseReader::open(Path::new(&required_env_value(WORK_ENV)?)).await?;
-    let mut conn = PgConnection::connect(&required_env_value("DATABASE_URL")?).await?;
+    let reader = LakehouseReader::open(Path::new(&settings::required(WORK_ENV)?)).await?;
+    let mut conn = PgConnection::connect(&settings::required("DATABASE_URL")?).await?;
     let completed = sqlx::query(
         "SELECT id, office_watermark, member_watermark FROM catalog.real_estate_broker_lookup_load
          WHERE completes_load ORDER BY id DESC LIMIT 1",

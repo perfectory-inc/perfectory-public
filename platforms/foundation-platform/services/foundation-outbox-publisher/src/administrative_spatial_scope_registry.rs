@@ -1,6 +1,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -11,8 +11,9 @@ use serde_json::Value as JsonValue;
 use sha2::{Digest, Sha256};
 
 use crate::public_data_control_support::{
-    env_path, git_head, repo_relative_path, resolve_repo_path, utc_now, write_json_file,
+    git_head, repo_relative_path, resolve_repo_path, utc_now, write_json_file,
 };
+use foundation_shared_kernel::settings;
 
 const SOURCE_ROW_SCHEMA_VERSION: &str =
     "foundation-platform.official_administrative_scope_source_row.v1";
@@ -52,17 +53,18 @@ struct WriteConfig {
 
 impl WriteConfig {
     fn from_env() -> anyhow::Result<Self> {
-        if !env_bool(
+        if !settings::one_switch(
             "FOUNDATION_PLATFORM_ADMINISTRATIVE_SPATIAL_SCOPE_REGISTRY_CONFIRM",
-            false,
-        )? {
+        )?
+        .unwrap_or(false)
+        {
             bail!(
                 "ConfirmAdministrativeScopeRegistryWrite is required before writing administrative spatial scope registry"
             );
         }
-        let source_snapshot_id = env::var(
+        let source_snapshot_id = settings::one(
             "FOUNDATION_PLATFORM_ADMINISTRATIVE_SPATIAL_SCOPE_REGISTRY_SOURCE_SNAPSHOT_ID",
-        )
+        )?
         .unwrap_or_default();
         if source_snapshot_id.trim().is_empty() {
             bail!("SourceSnapshotId is required");
@@ -71,26 +73,26 @@ impl WriteConfig {
         Ok(Self {
             source_path: resolve_repo_path(
                 &root,
-                &env_path(
+                &settings::one(
                     "FOUNDATION_PLATFORM_ADMINISTRATIVE_SPATIAL_SCOPE_REGISTRY_SOURCE_PATH",
-                    DEFAULT_SOURCE_PATH,
-                )?,
+                )?
+                .map_or_else(|| PathBuf::from(DEFAULT_SOURCE_PATH), PathBuf::from),
                 "SourcePath",
             )?,
             output_path: resolve_repo_path(
                 &root,
-                &env_path(
+                &settings::one(
                     "FOUNDATION_PLATFORM_ADMINISTRATIVE_SPATIAL_SCOPE_REGISTRY_OUTPUT_PATH",
-                    DEFAULT_REGISTRY_PATH,
-                )?,
+                )?
+                .map_or_else(|| PathBuf::from(DEFAULT_REGISTRY_PATH), PathBuf::from),
                 "OutputPath",
             )?,
             evidence_path: resolve_repo_path(
                 &root,
-                &env_path(
+                &settings::one(
                     "FOUNDATION_PLATFORM_ADMINISTRATIVE_SPATIAL_SCOPE_REGISTRY_EVIDENCE_PATH",
-                    DEFAULT_EVIDENCE_PATH,
-                )?,
+                )?
+                .map_or_else(|| PathBuf::from(DEFAULT_EVIDENCE_PATH), PathBuf::from),
                 "EvidencePath",
             )?,
             source_snapshot_id,
@@ -1004,21 +1006,9 @@ fn add_if(blockers: &mut Vec<String>, condition: bool, message: &str) {
     }
 }
 
-fn env_bool(name: &str, default: bool) -> anyhow::Result<bool> {
-    match env::var(name) {
-        Ok(value) if value.trim().is_empty() => Ok(default),
-        Ok(value) => match value.trim().to_ascii_lowercase().as_str() {
-            "1" | "true" | "yes" => Ok(true),
-            "0" | "false" | "no" => Ok(false),
-            _ => bail!("{name} must be a boolean"),
-        },
-        Err(env::VarError::NotPresent) => Ok(default),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    }
-}
-
 fn repo_root() -> anyhow::Result<PathBuf> {
-    let root = env_path("FOUNDATION_PLATFORM_REPO_ROOT", ".")?;
+    let root = settings::one("FOUNDATION_PLATFORM_REPO_ROOT")?
+        .map_or_else(|| PathBuf::from("."), PathBuf::from);
     let root = fs::canonicalize(&root)
         .with_context(|| format!("failed to resolve repo root {}", root.display()))?;
     Ok(normalize_windows_verbatim_path(root))

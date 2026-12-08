@@ -47,9 +47,9 @@ use serde_json::{json, Value};
 
 use crate::{
     onbid_silver_load::{seconds, served_snapshot_id},
-    public_data_control_support::required_env_value,
     silver_load_lane::{contract, locked, LanePlan, PlanSource, TablePass},
 };
+use foundation_shared_kernel::settings;
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_PLAN_ROOT";
 /// The lane's work directory on AWS (collect_lane.py gives `<env_prefix>_OUTPUT_DIR`).
@@ -219,7 +219,7 @@ impl Run {
 
 /// Loads the plans under `PLAN_ROOT` (the host's cycle) and prints the summary line.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    load(Path::new(&required_env_value(PLAN_ROOT_ENV)?))
+    load(Path::new(&settings::required(PLAN_ROOT_ENV)?))
         .await
         .map(|_| ())
 }
@@ -246,7 +246,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let lane = LanePlan {
         name: "data-go-kr-file-data-silver",
         sources,
-        work: Path::new(&required_env_value(LANE_OUTPUT_ENV)?).join("plans"),
+        work: Path::new(&settings::required(LANE_OUTPUT_ENV)?).join("plans"),
         always_load: true,
     };
     crate::silver_load_lane::run_passes(&lane, |plan_root| async move { load(&plan_root).await })

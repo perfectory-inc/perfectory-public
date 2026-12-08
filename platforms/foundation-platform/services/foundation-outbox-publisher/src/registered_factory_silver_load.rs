@@ -44,9 +44,9 @@ use serde_json::{json, Value};
 
 use crate::{
     onbid_silver_load::{seconds, served_snapshot_id},
-    public_data_control_support::required_env_value,
     silver_load_lane::{contract, locked, LanePlan, PlanSource, TablePass},
 };
+use foundation_shared_kernel::settings;
 
 /// The relation an edition's or a follow's rows are added from.
 const STAGED: &str = "factory_staged";
@@ -228,7 +228,7 @@ impl Run {
 
 /// Loads the plans under `PLAN_ROOT` (the host's cycle) and prints the summary line.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    let plan_root = PathBuf::from(required_env_value(PLAN_ROOT_ENV)?);
+    let plan_root = PathBuf::from(settings::required(PLAN_ROOT_ENV)?);
     load(&plan_dirs(&plan_root)?, &plan_root).await.map(|_| ())
 }
 
@@ -246,7 +246,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
             window_days,
             max_objects,
         }],
-        work: Path::new(&required_env_value(LANE_OUTPUT_ENV)?).join("plan"),
+        work: Path::new(&settings::required(LANE_OUTPUT_ENV)?).join("plan"),
         always_load: false,
     };
     crate::silver_load_lane::run_passes(&lane, |plan_dir| async move {

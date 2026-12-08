@@ -12,13 +12,14 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
 use crate::r2_command_support::{
-    canonical_path, env_bool, env_path, normalize_windows_verbatim_path, optional_env,
-    r2_config_from_env_file, read_json, resolve_path, utc_now, write_json_file,
+    canonical_path, normalize_windows_verbatim_path, r2_config_from_env_file, read_json,
+    resolve_path, utc_now, write_json_file,
 };
 use crate::r2_layout::{
     is_bronze_catalog_recovery_evidence_key, PARCEL_MARKER_ANCHOR_ARTIFACT_ROOT,
     VECTOR_TILE_ARTIFACT_ROOT, VECTOR_TILE_MANIFEST_ROOT,
 };
+use foundation_shared_kernel::settings;
 
 const AUDIT_SCHEMA_VERSION: &str = "foundation-platform.r2_inventory_audit.v1";
 const DELETE_CANDIDATES_SCHEMA_VERSION: &str = "foundation-platform.r2_delete_candidates.v1";
@@ -147,16 +148,19 @@ struct BronzeOrphanEvidence {
 
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
-        let root = env_path("FOUNDATION_PLATFORM_REPO_ROOT", ".")?;
+        let root = settings::one("FOUNDATION_PLATFORM_REPO_ROOT")?
+            .map_or_else(|| PathBuf::from("."), PathBuf::from);
         let root = normalize_windows_verbatim_path(
             fs::canonicalize(&root)
                 .with_context(|| format!("failed to resolve repo root {}", root.display()))?,
         );
         let input_json = optional_env_path(&format!("{PREFIX}_INPUT_JSON"))?;
-        let output_dir = env_path(&format!("{PREFIX}_OUTPUT_DIR"), DEFAULT_OUTPUT_DIR)?;
-        let env_file = env_path(&format!("{PREFIX}_ENV_FILE"), DEFAULT_ENV_FILE)?;
-        let prefix = optional_env(&format!("{PREFIX}_PREFIX"))?;
-        let max_keys = optional_env(&format!("{PREFIX}_MAX_KEYS"))?
+        let output_dir = settings::one(&format!("{PREFIX}_OUTPUT_DIR"))?
+            .map_or_else(|| PathBuf::from(DEFAULT_OUTPUT_DIR), PathBuf::from);
+        let env_file = settings::one(&format!("{PREFIX}_ENV_FILE"))?
+            .map_or_else(|| PathBuf::from(DEFAULT_ENV_FILE), PathBuf::from);
+        let prefix = settings::one(&format!("{PREFIX}_PREFIX"))?;
+        let max_keys = settings::one(&format!("{PREFIX}_MAX_KEYS"))?
             .map(|raw| parse_i32(&raw, "MaxKeys"))
             .transpose()?
             .unwrap_or(1000);
@@ -169,16 +173,16 @@ impl Config {
             max_keys,
             usage_metrics_path: optional_env_path(&format!("{PREFIX}_USAGE_METRICS_PATH"))?
                 .map(|path| resolve_path(&root, &path)),
-            estimated_list_request_unit_cost_usd: optional_env(&format!(
+            estimated_list_request_unit_cost_usd: settings::one(&format!(
                 "{PREFIX}_ESTIMATED_LIST_REQUEST_UNIT_COST_USD"
             ))?,
-            bronze_orphan_min_age_hours: optional_env(&format!(
+            bronze_orphan_min_age_hours: settings::one(&format!(
                 "{PREFIX}_BRONZE_ORPHAN_MIN_AGE_HOURS"
             ))?
             .map(|raw| parse_u64(&raw, "BronzeOrphanMinAgeHours"))
             .transpose()?
             .unwrap_or(24),
-            quiet: env_bool(&format!("{PREFIX}_QUIET"), false)?,
+            quiet: settings::one_switch(&format!("{PREFIX}_QUIET"))?.unwrap_or(false),
         })
     }
 }
@@ -364,8 +368,8 @@ async fn load_bronze_orphan_evidence(config: &Config) -> anyhow::Result<BronzeOr
 fn bronze_orphan_database_url(config: &Config) -> anyhow::Result<String> {
     let env_file_values = read_env_file_values(&config.env_file)?;
     bronze_orphan_database_url_from_values(
-        optional_env(&format!("{PREFIX}_DATABASE_URL"))?,
-        optional_env("DATABASE_URL")?,
+        settings::one(&format!("{PREFIX}_DATABASE_URL"))?,
+        settings::one("DATABASE_URL")?,
         env_file_values
             .get(&format!("{PREFIX}_DATABASE_URL"))
             .cloned(),
@@ -945,7 +949,7 @@ fn unquote_env_value(value: &str) -> String {
 }
 
 fn optional_env_path(name: &str) -> anyhow::Result<Option<PathBuf>> {
-    optional_env(name).map(|value| value.map(PathBuf::from))
+    settings::one(name).map(|value| value.map(PathBuf::from))
 }
 
 /// The keys of both by-PNU serving lanes (root ADR-0096, ADR-0100, ADR-0141): the manifest, the

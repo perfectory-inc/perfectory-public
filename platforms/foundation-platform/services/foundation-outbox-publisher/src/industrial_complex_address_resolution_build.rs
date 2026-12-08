@@ -18,9 +18,10 @@
 //! The output is append-only for the same reason the producer's is: a rerun that quietly replaced
 //! it would destroy the record of what an earlier export was built from.
 
+use foundation_shared_kernel::settings;
 use std::{
     collections::BTreeSet,
-    env, fs,
+    fs,
     io::Write as _,
     path::{Path, PathBuf},
 };
@@ -564,36 +565,23 @@ fn bronze_object_key(root: &Path, object_path: &Path) -> anyhow::Result<String> 
 impl AddressResolutionBuildConfig {
     fn from_env() -> anyhow::Result<Self> {
         Ok(Self {
-            bronze_local_object_root: PathBuf::from(required_env(&format!(
+            bronze_local_object_root: PathBuf::from(settings::required(&format!(
                 "{PREFIX}_BRONZE_ROOT"
             ))?),
-            profile_source_slug: optional_env(&format!("{PREFIX}_PROFILE_SOURCE_SLUG"))?
+            profile_source_slug: settings::one(&format!("{PREFIX}_PROFILE_SOURCE_SLUG"))?
                 .unwrap_or_else(|| DEFAULT_PROFILE_SOURCE_SLUG.to_owned()),
-            profile_object: optional_env(&format!("{PREFIX}_PROFILE_OBJECT"))?,
-            profile_sheet_name: optional_env(&format!("{PREFIX}_PROFILE_SHEET_NAME"))?,
-            complex_list_object: optional_env(&format!("{PREFIX}_COMPLEX_LIST_OBJECT"))?,
-            notice_object: optional_env(&format!("{PREFIX}_NOTICE_OBJECT"))?,
+            profile_object: settings::one(&format!("{PREFIX}_PROFILE_OBJECT"))?,
+            profile_sheet_name: settings::one(&format!("{PREFIX}_PROFILE_SHEET_NAME"))?,
+            complex_list_object: settings::one(&format!("{PREFIX}_COMPLEX_LIST_OBJECT"))?,
+            notice_object: settings::one(&format!("{PREFIX}_NOTICE_OBJECT"))?,
             sigungu_authority_path: PathBuf::from(
-                required_env(&format!("{PREFIX}_SIGUNGU_AUTHORITY_PATH")).context(
+                settings::required(&format!("{PREFIX}_SIGUNGU_AUTHORITY_PATH")).context(
                     "the district authority is what makes an administrative code checkable; \
                      without it every resolution would be an unverified copy of the source",
                 )?,
             ),
-            output_path: PathBuf::from(required_env(&format!("{PREFIX}_OUTPUT_PATH"))?),
-            summary_path: optional_env(&format!("{PREFIX}_SUMMARY_PATH"))?.map(PathBuf::from),
+            output_path: PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_PATH"))?),
+            summary_path: settings::one(&format!("{PREFIX}_SUMMARY_PATH"))?.map(PathBuf::from),
         })
-    }
-}
-
-fn required_env(name: &str) -> anyhow::Result<String> {
-    optional_env(name)?.with_context(|| format!("{name} is required"))
-}
-
-fn optional_env(name: &str) -> anyhow::Result<Option<String>> {
-    match env::var(name) {
-        Ok(value) if value.trim().is_empty() => Ok(None),
-        Ok(value) => Ok(Some(value)),
-        Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => Err(error).with_context(|| format!("failed to read {name}")),
     }
 }

@@ -43,7 +43,7 @@ use crate::bronze_object_storage::{
     live_write_target_preflight,
 };
 use crate::media_store::{spool_response, store_spooled, MediaStore, Spooled, Stored};
-use crate::public_data_control_support::{optional_env_value, required_env_value};
+use foundation_shared_kernel::settings;
 
 /// `infra/lakehouse/contracts/industryland-or-kr.contract.json`, as compiled in.
 pub(crate) const CONTRACT_JSON: &str =
@@ -619,15 +619,15 @@ struct Config {
 impl Config {
     fn from_env(contract: &SourceContract) -> anyhow::Result<Self> {
         Ok(Self {
-            base_uri: optional_env_value(&format!("{PREFIX}_BASE_URI"))?
+            base_uri: settings::one(&format!("{PREFIX}_BASE_URI"))?
                 .unwrap_or_else(|| contract.base_url.clone()),
             live_write: matches!(
-                optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?
+                settings::one(&format!("{PREFIX}_LIVE_WRITE"))?
                     .map(|value| value.trim().to_ascii_lowercase())
                     .as_deref(),
                 Some("1" | "true" | "yes")
             ),
-            output_dir: PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?),
+            output_dir: PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?),
         })
     }
 }
@@ -673,7 +673,7 @@ contract.notice_detail.read_from
     let live: Live = if config.live_write {
         live_write_target_preflight()
             .context("ILIS notice collection live-write target preflight failed")?;
-        let pool = ledger_pool::connect(&required_env_value("DATABASE_URL")?)
+        let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?)
             .await
             .context("failed to connect to the database for the ILIS notice collection")?;
         let storage = live_write_bronze_object_storage_from_env()

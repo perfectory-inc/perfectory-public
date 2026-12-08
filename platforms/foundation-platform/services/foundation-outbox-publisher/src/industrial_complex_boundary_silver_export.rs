@@ -44,9 +44,9 @@ use zip::ZipArchive;
 use crate::{
     dbase_table::DbaseTable,
     industrial_complex_bronze_raw_jsonl_export::locate_single_bronze_object,
-    public_data_control_support::{optional_env_value, required_env_value},
     shapefile_polygon_reader::read_shapefile_polygons,
 };
+use foundation_shared_kernel::settings;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_BOUNDARY_SILVER_HANDOFF";
 const DEFAULT_SOURCE_SLUG: &str = "vworldkr__industrial_complex_boundary";
@@ -204,16 +204,16 @@ fn export_boundary_handoff(
 impl BoundarySilverExportConfig {
     fn from_env() -> anyhow::Result<Self> {
         Ok(Self {
-            bronze_local_object_root: PathBuf::from(required_env_value(&format!(
+            bronze_local_object_root: PathBuf::from(settings::required(&format!(
                 "{PREFIX}_BRONZE_ROOT"
             ))?),
-            source_slug: optional_env_value(&format!("{PREFIX}_SOURCE_SLUG"))?
+            source_slug: settings::one(&format!("{PREFIX}_SOURCE_SLUG"))?
                 .unwrap_or_else(|| DEFAULT_SOURCE_SLUG.to_owned()),
-            source_object: optional_env_value(&format!("{PREFIX}_SOURCE_OBJECT"))?,
-            output_path: PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_PATH"))?),
-            summary_path: optional_env_value(&format!("{PREFIX}_SUMMARY_PATH"))?.map(PathBuf::from),
-            source_snapshot_id: optional_env_value(&format!("{PREFIX}_SOURCE_SNAPSHOT_ID"))?,
-            valid_from_utc: optional_env_value(&format!("{PREFIX}_VALID_FROM_UTC"))?
+            source_object: settings::one(&format!("{PREFIX}_SOURCE_OBJECT"))?,
+            output_path: PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_PATH"))?),
+            summary_path: settings::one(&format!("{PREFIX}_SUMMARY_PATH"))?.map(PathBuf::from),
+            source_snapshot_id: settings::one(&format!("{PREFIX}_SOURCE_SNAPSHOT_ID"))?,
+            valid_from_utc: settings::one(&format!("{PREFIX}_VALID_FROM_UTC"))?
                 .map(|raw| parse_utc(&format!("{PREFIX}_VALID_FROM_UTC"), raw.as_str()))
                 .transpose()?,
         })

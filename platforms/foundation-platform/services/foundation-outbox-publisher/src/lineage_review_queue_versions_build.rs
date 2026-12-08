@@ -64,8 +64,8 @@ use crate::{
         VERSION_SEQ_PROPERTY,
     },
     gold_versions_support::{contract, write_summary},
-    public_data_control_support::required_env_value,
 };
+use foundation_shared_kernel::settings;
 
 /// The versions table, under the name of the queue table the Spark jobs wrote, whose columns are the
 /// queue's (the versions table adds its own): root ADR-0626 rule 7, since the queue moved to
@@ -246,7 +246,7 @@ fn insert(
 #[allow(clippy::too_many_lines)]
 pub(crate) async fn run() -> anyhow::Result<()> {
     let started = Instant::now();
-    let summary_path = required_env_value(SUMMARY_ENV)?;
+    let summary_path = settings::required(SUMMARY_ENV)?;
     let published_at_utc = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let versions_contract = contract(TABLE)?;
     // The replaced table's columns, then the `row_digest` the versions table adds.
@@ -274,7 +274,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .with_context(|| format!("{TABLE} does not exist after its creation"))?;
     let base = versions::base(&history)?;
     let head = history.first().map(|snapshot| snapshot.snapshot_id);
-    let handoff_dir = std::env::var_os(HANDOFF_DIR_ENV).map(PathBuf::from);
+    let handoff_dir = settings::one(HANDOFF_DIR_ENV)?.map(PathBuf::from);
     let Some(pins) = input_heads(&catalog).await? else {
         write_summary(
             &summary_path,

@@ -35,11 +35,11 @@ use foundation_publisher_collection::vworld_dataset_file_ingest::{
 use serde_json::{json, Map, Value};
 use sqlx::PgPool;
 
-use crate::public_data_control_support::{optional_env_value, required_env_value};
 use crate::vworld_dataset_sweep_collect::{
     ledger_checksums, read_json, release_results, releases_by_file, run_files_with, Ingest, Sweep,
     PREFIX,
 };
+use foundation_shared_kernel::settings;
 
 const SUMMARY: &str = "vworld-raon-archives-json";
 /// What the download path's held check reports of an archive Bronze lacks.
@@ -151,7 +151,7 @@ pub(crate) async fn plan_archives(
     database_url: &str,
 ) -> anyhow::Result<ArchivePlan> {
     let block = &sweep.catalog["daily_collections"][&sweep.collection];
-    let attended = optional_env_value(&format!("{PREFIX}_MAX_TASK_FILES"))?;
+    let attended = settings::one(&format!("{PREFIX}_MAX_TASK_FILES"))?;
     let limits = limits(block, attended.as_deref())?;
     let lacked = selection_archives_bronze_lacks(inventory, database_url).await?;
     let listed = read_json(inventory)?;
@@ -326,7 +326,11 @@ async fn run_batch(
     let mut batch = tokio::process::Command::new(entrypoint);
     batch
         .env_clear()
-        .envs(batch_environment(std::env::vars_os())?)
+        .envs(batch_environment(
+            batch_environment_names()?
+                .into_iter()
+                .filter_map(|name| Some((name.into(), settings::one(name).ok()??.into()))),
+        )?)
         .env("BATCH_ID", batch_id)
         .env("PROVIDER_ACQUISITION_SELECTION_JSON", plan)
         .env("PROVIDER_ACQUISITION_OUTPUT_ROOT", output_root);
@@ -379,7 +383,7 @@ pub(crate) async fn ingest_archives(
     } else {
         std::fs::write(&plan_path, serde_json::to_vec(&plan)?)
             .with_context(|| format!("failed to write {}", plan_path.display()))?;
-        let entrypoint = required_env_value(&format!("{PREFIX}_BATCH_ENTRYPOINT"))?;
+        let entrypoint = settings::required(&format!("{PREFIX}_BATCH_ENTRYPOINT"))?;
         let batch_id = format!("raon-{}", chrono::Utc::now().format("%Y%m%dT%H%M%SZ"));
         let exit = run_batch(Path::new(&entrypoint), &plan_path, &output_root, &batch_id).await?;
         (

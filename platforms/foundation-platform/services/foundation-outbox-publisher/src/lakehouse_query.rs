@@ -24,7 +24,7 @@ use anyhow::{bail, Context};
 use serde::{Deserialize, Serialize};
 
 use crate::lakehouse_reader::{source, LakehouseReader};
-use crate::public_data_control_support::required_env_value;
+use foundation_shared_kernel::settings;
 
 const WORK_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK";
 const SOURCE: &str = "{source}";
@@ -91,7 +91,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let line = line.context("failed to read the queries from stdin")?;
         queries.extend(query(&line)?);
     }
-    let reader = LakehouseReader::open(Path::new(&required_env_value(WORK_ENV)?)).await?;
+    let reader = LakehouseReader::open(Path::new(&settings::required(WORK_ENV)?)).await?;
     for asked in queries {
         let mut answer = Answer {
             table: asked.table.clone(),

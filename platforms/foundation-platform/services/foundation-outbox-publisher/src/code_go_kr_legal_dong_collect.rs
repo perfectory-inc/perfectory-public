@@ -64,7 +64,8 @@ use crate::bronze_object_storage::{
     live_write_bronze_object_storage_from_env, live_write_target_preflight,
     BronzeObjectStorageWriter,
 };
-use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
+use crate::public_data_control_support::write_json_file;
+use foundation_shared_kernel::settings;
 use outbound_http_infrastructure::{slow_down_of_transport, ProviderRate};
 
 /// Catalog-native provider label. `provider_id` derives `codegokr` from it (root ADR-0032).
@@ -177,7 +178,7 @@ async fn land(
     }
     live_write_target_preflight()
         .context("code.go.kr legal-dong collection live-write target preflight failed")?;
-    let pool = ledger_pool::connect(&required_env_value("DATABASE_URL")?)
+    let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?)
         .await
         .context("failed to connect to the database for code.go.kr collection")?;
     let uow = PgBronzeIngestUnitOfWork::new(pool);
@@ -209,23 +210,23 @@ fn write_manifest(
 impl CollectConfig {
     fn from_env(contract: &SourceContract) -> anyhow::Result<Self> {
         Ok(Self {
-            base_uri: optional_env_value(&format!("{PREFIX}_BASE_URI"))?
+            base_uri: settings::one(&format!("{PREFIX}_BASE_URI"))?
                 .unwrap_or_else(|| contract.base_url.clone())
                 .trim_end_matches('/')
                 .to_owned(),
             rate: ProviderRate::new("code.go.kr"),
             live_write: matches!(
-                optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?
+                settings::one(&format!("{PREFIX}_LIVE_WRITE"))?
                     .map(|value| value.trim().to_ascii_lowercase())
                     .as_deref(),
                 Some("1" | "true" | "yes")
             ),
-            output_dir: PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?),
-            changed_since: optional_env_value(&format!("{PREFIX}_CHANGED_SINCE"))?
+            output_dir: PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?),
+            changed_since: settings::one(&format!("{PREFIX}_CHANGED_SINCE"))?
                 .map(|value| NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d"))
                 .transpose()
                 .with_context(|| format!("{PREFIX}_CHANGED_SINCE must be a YYYY-MM-DD day"))?,
-            state_dir: optional_env_value(&format!("{PREFIX}_STATE_DIR"))?
+            state_dir: settings::one(&format!("{PREFIX}_STATE_DIR"))?
                 .map(|value| PathBuf::from(value.trim())),
         })
         .and_then(|config| {

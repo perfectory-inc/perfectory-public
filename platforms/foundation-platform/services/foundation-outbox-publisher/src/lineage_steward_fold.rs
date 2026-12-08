@@ -24,13 +24,12 @@ use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     lineage_steward_fold_stage::{stage_fold, LINEAGE_TABLE},
 };
+use foundation_shared_kernel::settings;
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
 use serde::Deserialize;
 use stewardship_domain::fold::{lineage_row, FoldHandoff, FOLD_HANDOFF_SCHEMA_VERSION};
 use stewardship_infrastructure::PgLineageStewardshipStore;
 use uuid::Uuid;
-
-use crate::public_data_control_support::required_env_value;
 
 const OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_LINEAGE_STEWARD_FOLD_OUTPUT";
 const LEGAL_DONG_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_STEWARD_DECISIONS_OUTPUT";
@@ -38,14 +37,14 @@ const SUMMARY_ENV: &str = "FOUNDATION_PLATFORM_LINEAGE_STEWARD_FOLD_SUMMARY";
 
 async fn store() -> anyhow::Result<PgLineageStewardshipStore> {
     let pool =
-        foundation_publisher_core::ledger_pool::connect(&required_env_value("DATABASE_URL")?)
+        foundation_publisher_core::ledger_pool::connect(&settings::required("DATABASE_URL")?)
             .await
             .context("cannot connect to the Foundation database")?;
     Ok(PgLineageStewardshipStore::new(pool))
 }
 
 pub(crate) async fn export() -> anyhow::Result<()> {
-    let path = required_env_value(OUTPUT_ENV)?;
+    let path = settings::required(OUTPUT_ENV)?;
     let decisions = store().await?.foldable_decisions().await?;
     let rows = decisions
         .iter()
@@ -67,7 +66,7 @@ pub(crate) async fn export() -> anyhow::Result<()> {
 }
 
 pub(crate) async fn export_legal_dong() -> anyhow::Result<()> {
-    let path = required_env_value(LEGAL_DONG_OUTPUT_ENV)?;
+    let path = settings::required(LEGAL_DONG_OUTPUT_ENV)?;
     let export = store().await?.legal_dong_decisions().await?;
     std::fs::write(&path, serde_json::to_vec(&export)?)
         .with_context(|| format!("cannot write {path}"))?;
@@ -86,8 +85,8 @@ pub(crate) async fn export_legal_dong() -> anyhow::Result<()> {
 /// that `main` already records the run. Reads the export's file and writes the summary `record`
 /// reads; the last stdout line is `lineage-steward-fold-json {json}`.
 pub(crate) async fn append() -> anyhow::Result<()> {
-    let input = required_env_value(OUTPUT_ENV)?;
-    let summary_path = required_env_value(SUMMARY_ENV)?;
+    let input = settings::required(OUTPUT_ENV)?;
+    let summary_path = settings::required(SUMMARY_ENV)?;
     let exported: FoldHandoff = serde_json::from_slice(
         &std::fs::read(&input).with_context(|| format!("cannot read {input}"))?,
     )
@@ -159,7 +158,7 @@ struct FoldSummary {
 }
 
 pub(crate) async fn record() -> anyhow::Result<()> {
-    let path = required_env_value(SUMMARY_ENV)?;
+    let path = settings::required(SUMMARY_ENV)?;
     let text = std::fs::read_to_string(&path).with_context(|| format!("cannot read {path}"))?;
     let summary: FoldSummary =
         serde_json::from_str(&text).with_context(|| format!("{path} is not a fold summary"))?;

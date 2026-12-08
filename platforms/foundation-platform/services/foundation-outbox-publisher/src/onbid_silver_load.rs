@@ -40,8 +40,8 @@ use lakehouse_domain::{
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
-use crate::public_data_control_support::required_env_value;
 use crate::silver_load_lane::{LanePlan, PlanSource, TablePass};
+use foundation_shared_kernel::settings;
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_ONBID_PLAN_ROOT";
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_ONBID_PUBLIC_AUCTION_SILVER_OUTPUT_DIR";
@@ -190,7 +190,7 @@ impl Run {
 
 /// Loads the plans under `PLAN_ROOT` (the host's run) and prints the summary line.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    load(Path::new(&required_env_value(PLAN_ROOT_ENV)?))
+    load(Path::new(&settings::required(PLAN_ROOT_ENV)?))
         .await
         .map(|_| ())
 }
@@ -219,7 +219,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let lane = LanePlan {
         name: "onbid-public-auction-silver",
         sources,
-        work: Path::new(&required_env_value(LANE_OUTPUT_ENV)?).join("plans"),
+        work: Path::new(&settings::required(LANE_OUTPUT_ENV)?).join("plans"),
         always_load: false,
     };
     // A pass that loaded objects changed the tables (their commits record them).

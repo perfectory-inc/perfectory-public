@@ -12,12 +12,9 @@
 use std::path::PathBuf;
 
 use anyhow::{bail, Context};
+use foundation_shared_kernel::settings;
 use sqlx::{Connection, PgConnection, Row};
 use uuid::Uuid;
-
-use crate::public_data_control_support::{
-    optional_bool_env, optional_env_value, required_env_value,
-};
 
 const ENV_PREFIX: &str = "FOUNDATION_PLATFORM_SERVING_SOURCE_LINEAGE";
 
@@ -43,33 +40,32 @@ struct Config {
 
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
-        let confirmed = optional_bool_env(&format!("{ENV_PREFIX}_CONFIRM"))?.unwrap_or(false);
+        let confirmed = settings::one_switch(&format!("{ENV_PREFIX}_CONFIRM"))?.unwrap_or(false);
         if !confirmed {
             bail!("{ENV_PREFIX}_CONFIRM=true is required: this command writes catalog lineage");
         }
         let config = Self {
-            source: required_env_value(&format!("{ENV_PREFIX}_SOURCE"))?,
-            external_id: required_env_value(&format!("{ENV_PREFIX}_EXTERNAL_ID"))?,
-            source_checksum_sha256: required_env_value(&format!(
+            source: settings::required(&format!("{ENV_PREFIX}_SOURCE"))?,
+            external_id: settings::required(&format!("{ENV_PREFIX}_EXTERNAL_ID"))?,
+            source_checksum_sha256: settings::required(&format!(
                 "{ENV_PREFIX}_SOURCE_CHECKSUM_SHA256"
             ))?,
-            raw_object_key: required_env_value(&format!("{ENV_PREFIX}_RAW_OBJECT_KEY"))?,
-            file_object_key: required_env_value(&format!("{ENV_PREFIX}_FILE_OBJECT_KEY"))?,
-            file_mime_type: required_env_value(&format!("{ENV_PREFIX}_FILE_MIME_TYPE"))?,
-            file_size_bytes: required_env_value(&format!("{ENV_PREFIX}_FILE_SIZE_BYTES"))?
+            raw_object_key: settings::required(&format!("{ENV_PREFIX}_RAW_OBJECT_KEY"))?,
+            file_object_key: settings::required(&format!("{ENV_PREFIX}_FILE_OBJECT_KEY"))?,
+            file_mime_type: settings::required(&format!("{ENV_PREFIX}_FILE_MIME_TYPE"))?,
+            file_size_bytes: settings::required(&format!("{ENV_PREFIX}_FILE_SIZE_BYTES"))?
                 .parse::<i64>()
                 .context("file size must be an integer byte count")?,
-            file_checksum_sha256: required_env_value(&format!(
+            file_checksum_sha256: settings::required(&format!(
                 "{ENV_PREFIX}_FILE_CHECKSUM_SHA256"
             ))?,
-            revision_lane: optional_env_value(&format!("{ENV_PREFIX}_REVISION_LANE"))?,
-            canonical_iceberg_snapshot_id: optional_env_value(&format!(
+            revision_lane: settings::one(&format!("{ENV_PREFIX}_REVISION_LANE"))?,
+            canonical_iceberg_snapshot_id: settings::one(&format!(
                 "{ENV_PREFIX}_CANONICAL_ICEBERG_SNAPSHOT_ID"
             ))?,
-            source_snapshot_id: optional_env_value(&format!("{ENV_PREFIX}_SOURCE_SNAPSHOT_ID"))?,
-            summary_path: optional_env_value(&format!("{ENV_PREFIX}_SUMMARY_PATH"))?
-                .map(PathBuf::from),
-            database_url: required_env_value("DATABASE_URL")?,
+            source_snapshot_id: settings::one(&format!("{ENV_PREFIX}_SOURCE_SNAPSHOT_ID"))?,
+            summary_path: settings::one(&format!("{ENV_PREFIX}_SUMMARY_PATH"))?.map(PathBuf::from),
+            database_url: settings::required("DATABASE_URL")?,
         };
         validate(&config)?;
         Ok(config)

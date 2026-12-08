@@ -33,8 +33,8 @@ use foundation_publisher_silver::{
 };
 use serde_json::{json, Value};
 
-use crate::public_data_control_support::required_env_value;
 use crate::silver_load_lane::{contract, index_delta_store, locked, TablePass};
+use foundation_shared_kernel::settings;
 
 const PLAN_DIR_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_LAND_SALE_NOTICE_PLAN_DIR";
 /// The lane's work directory on AWS (collect_lane.py gives `<env_prefix>_OUTPUT_DIR`).
@@ -42,7 +42,7 @@ const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_LAND_SALE_NOTICE_S
 
 /// Loads every planned object of the plan in `PLAN_DIR` and prints the summary line.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    load(Path::new(&required_env_value(PLAN_DIR_ENV)?)).await
+    load(Path::new(&settings::required(PLAN_DIR_ENV)?)).await
 }
 
 /// The lane's command (`silver_load_lane::run_passes`): plan, load, late check, outcome line, in passes of the
@@ -64,7 +64,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
             window_days,
             max_objects,
         }],
-        work: Path::new(&required_env_value(LANE_OUTPUT_ENV)?).join("details"),
+        work: Path::new(&settings::required(LANE_OUTPUT_ENV)?).join("details"),
         always_load: false,
     };
     // A pass that loaded objects changed the tables (their commits record them).

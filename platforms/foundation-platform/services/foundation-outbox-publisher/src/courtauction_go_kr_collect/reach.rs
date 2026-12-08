@@ -20,7 +20,7 @@ use serde_json::{json, Value as JsonValue};
 use tokio::time::Instant;
 
 use super::{asked_condition, list_request, session_pool, source_contract, SourceContract, PREFIX};
-use crate::public_data_control_support::optional_env_value;
+use foundation_shared_kernel::settings;
 
 const KST_HOURS: i64 = 9;
 
@@ -30,8 +30,8 @@ const KST_HOURS: i64 = 9;
 /// Returns an error when the contract is invalid or names no condition to ask.
 pub async fn run() -> anyhow::Result<()> {
     let contract = source_contract()?;
-    let base = optional_env_value(&format!("{PREFIX}_BASE_URI"))?
-        .unwrap_or_else(|| contract.base_url.clone());
+    let base =
+        settings::one(&format!("{PREFIX}_BASE_URI"))?.unwrap_or_else(|| contract.base_url.clone());
     let report = reach(&contract, &base).await?;
     println!("courtauction-go-kr-reach-json {report}");
     Ok(())

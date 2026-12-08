@@ -14,10 +14,9 @@ use crate::{
     lakehouse_snapshot_scan::{
         scan_snapshot_inventory, LakehouseObjectReader, ScannedSnapshotInventory,
     },
-    r2_command_support::{
-        env_path, lakehouse_catalog_config_from_env_file, r2_reader_config_from_env_file,
-    },
+    r2_command_support::{lakehouse_catalog_config_from_env_file, r2_reader_config_from_env_file},
 };
+use foundation_shared_kernel::settings;
 
 const SCHEMA_VERSION: &str = "foundation-platform.lakehouse_inventory.v1";
 const ENV_FILE_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_INVENTORY_ENV_FILE";
@@ -234,7 +233,8 @@ async fn collect_inventory(
 
 /// Prints the current state of every contract-declared lakehouse table as JSON.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    let env_file = env_path(ENV_FILE_ENV, ".env.local")?;
+    let env_file =
+        settings::one(ENV_FILE_ENV)?.map_or_else(|| PathBuf::from(".env.local"), PathBuf::from);
     run_with_env_file(env_file).await
 }
 

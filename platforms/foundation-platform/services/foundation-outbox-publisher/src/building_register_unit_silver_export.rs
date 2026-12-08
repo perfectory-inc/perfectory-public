@@ -1,5 +1,6 @@
 //! Building-register unit Bronze-to-Silver normalization export command.
 
+use foundation_shared_kernel::settings;
 use std::{
     collections::BTreeMap,
     env,
@@ -97,10 +98,10 @@ pub async fn run() -> anyhow::Result<()> {
 
 async fn load_active_unit_overrides_from_env(
 ) -> anyhow::Result<Vec<BuildingRegisterUnitSilverOverride>> {
-    if !optional_bool_env(APPLY_APPROVED_OVERRIDES_ENV)?.unwrap_or(true) {
+    if !settings::one_switch(APPLY_APPROVED_OVERRIDES_ENV)?.unwrap_or(true) {
         return Ok(Vec::new());
     }
-    let database_url = required_env("DATABASE_URL").with_context(|| {
+    let database_url = settings::required("DATABASE_URL").with_context(|| {
         format!("DATABASE_URL is required unless {APPLY_APPROVED_OVERRIDES_ENV}=0")
     })?;
     let pool = PgPool::connect(database_url.as_str())
@@ -248,49 +249,49 @@ fn export_handoff_via(
 impl UnitExportConfig {
     fn from_env() -> anyhow::Result<Self> {
         Ok(Self {
-            bronze_local_object_root: required_path_env(
+            bronze_local_object_root: PathBuf::from(settings::required(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_BRONZE_ROOT",
-            )?,
-            source_slug: optional_env(
+            )?),
+            source_slug: settings::one(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_SOURCE_SLUG",
             )?
             .unwrap_or_else(|| DEFAULT_SOURCE_SLUG.to_owned()),
-            source_object: optional_env(
+            source_object: settings::one(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_SOURCE_OBJECT",
             )?,
-            title_source_slug: match optional_env(
+            title_source_slug: match settings::one(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_TITLE_SOURCE_SLUG",
             )? {
                 Some(value) if value == "none" => None,
                 Some(value) => Some(value),
                 None => Some(DEFAULT_TITLE_SOURCE_SLUG.to_owned()),
             },
-            title_source_object: optional_env(
+            title_source_object: settings::one(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_TITLE_SOURCE_OBJECT",
             )?,
-            basis_source_slug: optional_env(
+            basis_source_slug: settings::one(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_BASIS_SOURCE_SLUG",
             )?
             .unwrap_or_else(|| DEFAULT_BASIS_SOURCE_SLUG.to_owned()),
-            basis_source_object: optional_env(
+            basis_source_object: settings::one(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_BASIS_SOURCE_OBJECT",
             )?,
-            output_path: required_path_env(
+            output_path: PathBuf::from(settings::required(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_OUTPUT_PATH",
-            )?,
-            summary_path: optional_env(
+            )?),
+            summary_path: settings::one(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_SUMMARY_PATH",
             )?
             .map(PathBuf::from),
-            source_snapshot_id: required_env(
+            source_snapshot_id: settings::required(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_SOURCE_SNAPSHOT_ID",
             )?,
             valid_from_utc: parse_valid_from_env()?,
-            max_rows: optional_usize_env(
+            max_rows: settings::one_parsed::<usize>(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_MAX_ROWS",
             )?,
             output_format: OutputFormat::from_env()?,
-            chunk_rows: optional_usize_env(
+            chunk_rows: settings::one_parsed::<usize>(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_CHUNK_ROWS",
             )?,
             active_overrides: Vec::new(),
@@ -300,7 +301,7 @@ impl UnitExportConfig {
 
 impl OutputFormat {
     fn from_env() -> anyhow::Result<Self> {
-        let Some(raw) = optional_env(
+        let Some(raw) = settings::one(
             "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_OUTPUT_FORMAT",
         )?
         else {
@@ -544,50 +545,12 @@ fn write_file(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
 }
 
 fn parse_valid_from_env() -> anyhow::Result<DateTime<Utc>> {
-    let raw =
-        required_env("FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_VALID_FROM_UTC")?;
+    let raw = settings::required(
+        "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_VALID_FROM_UTC",
+    )?;
     Ok(DateTime::parse_from_rfc3339(&raw)
         .with_context(|| format!("invalid valid_from_utc: {raw}"))?
         .to_utc())
-}
-
-fn required_env(name: &str) -> anyhow::Result<String> {
-    optional_env(name)?.with_context(|| format!("{name} is required"))
-}
-
-fn optional_env(name: &str) -> anyhow::Result<Option<String>> {
-    match env::var(name) {
-        Ok(value) if value.trim().is_empty() => Ok(None),
-        Ok(value) => Ok(Some(value)),
-        Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => Err(error).with_context(|| format!("failed to read {name}")),
-    }
-}
-
-fn required_path_env(name: &str) -> anyhow::Result<PathBuf> {
-    Ok(PathBuf::from(required_env(name)?))
-}
-
-fn optional_usize_env(name: &str) -> anyhow::Result<Option<usize>> {
-    match optional_env(name)? {
-        Some(value) => {
-            Ok(Some(value.trim().parse::<usize>().with_context(|| {
-                format!("{name} must be a non-negative integer")
-            })?))
-        }
-        None => Ok(None),
-    }
-}
-
-fn optional_bool_env(name: &str) -> anyhow::Result<Option<bool>> {
-    let Some(value) = optional_env(name)? else {
-        return Ok(None);
-    };
-    match value.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" => Ok(Some(true)),
-        "0" | "false" => Ok(Some(false)),
-        _ => bail!("{name} must be one of 1, 0, true, false"),
-    }
 }
 
 enum SilverRowWriter {
