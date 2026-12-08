@@ -389,3 +389,17 @@ B5a(1)의 다섯 종류 표를 굽는 작업(`by_pnu_parcel_{building_permits,de
 읍면동 경계를 Basin 에서 이력째 옮겼다(`lake-migrate-history silver.administrative_boundary`, acceptance 태스크
 fc559a46): 세 상태(10,134·5,067·5,067 행)를 차례로 붙여 각 상태가 Basin 의 그 상태와 같고, 머리의 T17 이 같다(20,268 행, 모든 행의 해시,
 id 집합, 키마다 그 id, 열마다 개수·해시). 그래서 `admin_boundary_release` 의 멈춤을 푼다: 레인은 이 표에서 앞으로만 간다.
+
+## 2026-12-09 덧붙임: Basin 이사 B5 — place_id 판 빌드를 AWS 레인으로, 판 표가 옛 Gold 의 이름을 갖는다 (W129)
+
+입력 셋(`silver.parcel_registry`, `silver.administrative_boundary`, `silver.legal_dong_code_change`)이 모두 Lakekeeper 에 있다
+(B4b, B4c). `gold_place_id_versions_build` 는 B5b 의 꼴로 넘겨받는다.
+
+- 판 표 둘이 옛 Gold 의 이름을 갖는다(`gold.place_id_registry`, `gold.place_id_bridge`). 그래프에서는 옛 노드 id 가 판 표의 것이 되고
+  (소비자 간선 그대로), `_versions` 노드와 Spark 릴리스의 간선은 빠진다.
+- 빌드는 그림자가 아니다: 입력을 그 머리에서 읽는다(`planned_inputs`). 입력에 판이 아직 없으면 run 은 기다린다고 요약에 적는다.
+  Spark 릴리스는 B4 에서 이미 꺼졌다 — Basin 의 옛 place_id 표는 그때의 판에 머물고, 호스트에 남은 Spark Gold 셋(경매·공매·실거래)은
+  저마다 옮겨질 때까지 그것을 읽는다.
+- 변경 기록(`gold.place_id_changelog`)은 옮기지 않는다: 읽는 것은 그 Spark Gold 의 `place_id_join.py` 뿐이고, 그들과 함께 은퇴한다.
+- 크기는 xlarge(16 GB): 호스트 유닛의 8 GiB 한도가 잰 값이 아니어서(호스트 run 없음) ADR-0574 의 1.5 배로 잡았다. 첫 run 이
+  최대 메모리를 잰다.

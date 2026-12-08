@@ -13,12 +13,13 @@
 //! reads its registry whole: an id's region is the 시도 of its first row, whichever 시도 its later
 //! rows are in (the Spark job read it whole once a region). A region no registry row names is not
 //! diffed, so its rows stay, as the Spark job never rewrites a region it does not read. The
-//! changelog stays with the Spark job until the switch: an event table is not shadowed twice.
+//! changelog stays with the Spark job: only the Spark Golds' `place_id_join.py` reads it, and they
+//! retire with their versions tables' moves.
 //!
-//! While the Spark job still writes the replaced tables and every kind row's `place_id` is read from
-//! them, these tables are their shadow (root ADR-0564 §6): they read the inputs the replaced
-//! registry's newest build read, as of its commit (`gold_versions_commit::UNTAGGED_BUILDS`: the
-//! Spark job records no pins). Nothing reads them until the takeover verdict is equal.
+//! The tables took the replaced Golds' names in the Lakekeeper catalog (root ADR-0626 rule 7, B5 of
+//! the Basin move, root ADR-0635 addendum): the build is no shadow and reads its inputs at their
+//! heads (`gold_versions_commit::planned_inputs`), through the catalog its environment names (on
+//! AWS the lane's Lakekeeper client). An input with no snapshot yet makes the run wait.
 //!
 //! Of root ADR-0564 §3-4's checks it keeps one row per key (the diff) and the registry's statuses;
 //! it has no floor on lost rows, as an id is never removed from the registry and the Spark job had
@@ -31,7 +32,9 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
+use foundation_publisher_core::{
+    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
+};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     kind_versions_stage::ensure_no_commit_tables,
@@ -45,7 +48,6 @@ use foundation_publisher_silver::{
 use lakehouse_domain::{
     LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::{json, Value};
 
 use crate::{
@@ -59,9 +61,8 @@ use crate::{
     public_data_control_support::required_env_value,
 };
 
-const REGISTRY: &str = "gold.place_id_registry_versions";
-const BRIDGE: &str = "gold.place_id_bridge_versions";
-const REGISTRY_REPLACED: &str = "gold.place_id_registry";
+const REGISTRY: &str = "gold.place_id_registry";
+const BRIDGE: &str = "gold.place_id_bridge";
 const JOB: &str = "build-place-id-versions";
 const SUMMARY_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_SUMMARY";
 // The summary's `table` is the registry (the takeover check reads one table a run,
@@ -151,26 +152,47 @@ fn units_to_rebuild(
     units
 }
 
-/// Builds and appends the changed rows of the registry and the bridge.
-#[allow(clippy::too_many_lines)]
+/// Builds and appends the changed rows of the registry and the bridge; an input with no snapshot
+/// yet makes the run wait, says which in its summary, and its lane reports it not ready
+/// (`gold_versions_lane`).
 pub(crate) async fn run() -> anyhow::Result<()> {
+    match build().await {
+        Err(error) => match error.downcast_ref::<versions::InputNotReady>() {
+            Some(waiting) => {
+                write_summary(
+                    &required_env_value(SUMMARY_ENV)?,
+                    &json!({"job": JOB, "table": REGISTRY, "outcome": "waiting",
+                            "waiting_for": waiting.0}),
+                )?;
+                println!("gold-versions {REGISTRY} waiting: {waiting}");
+                Ok(())
+            }
+            None => Err(error),
+        },
+        built => built,
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+async fn build() -> anyhow::Result<()> {
     let started = Instant::now();
     let summary_path = required_env_value(SUMMARY_ENV)?;
     let published_at_utc = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    // The catalog as the run's environment names it: on AWS the lane's Lakekeeper client, whose
+    // grants decide what it reads and writes (root ADR-0624 P6).
+    let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let committer = LakehouseDataCommitter::from_env().await?;
 
-    // Plan.
-    let shadow = versions::shadow_of(&catalog, REGISTRY, REGISTRY_REPLACED)
-        .await?
-        .with_context(|| format!("{REGISTRY} is not a shadow of {REGISTRY_REPLACED}"))?;
-    let pins = shadow.pins.clone();
-    ensure!(
-        pins.contains_key(CODE_CHANGE_SOURCE),
-        "{REGISTRY_REPLACED} build {} read no {CODE_CHANGE_SOURCE}: there is no crosswalk to read",
-        shadow.build
-    );
+    // Plan: the inputs at their heads.
     let served = served_snapshot_id()?;
+    let versions::Planned { pins, .. } = versions::planned_inputs(
+        &catalog,
+        REGISTRY,
+        REGISTRY,
+        &[REGISTRY_SOURCE, ADMIN_SOURCE, CODE_CHANGE_SOURCE],
+        served.clone(),
+    )
+    .await?;
     let code = release::code_version();
     let mut tables = Vec::new();
     let mut created = Vec::new();
@@ -210,21 +232,13 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             files: Vec::new(),
         });
     }
-    // An input the replaced build had no snapshot of yet: its unit is not built.
-    if !pins.contains_key(REGISTRY_SOURCE) {
-        units.remove(PARCEL_UNIT);
-    }
-    if !pins.contains_key(ADMIN_SOURCE) {
-        units.remove(ADMIN_UNIT);
-    }
-    let shadow_of = json!({"table": shadow.replaced, "build": shadow.build});
     if units.is_empty() {
         write_summary(
             &summary_path,
             &json!({
                 "job": JOB, "engine": "duckdb", "table": REGISTRY, "tables": [REGISTRY, BRIDGE],
                 "outcome": "unchanged",
-                "pins": pins, "served_edition": served, "shadow_of": shadow_of,
+                "pins": pins, "served_edition": served,
                 "seconds": started.elapsed().as_secs_f64(),
             }),
         )?;
@@ -385,7 +399,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         &json!({
             "job": JOB, "engine": "duckdb", "table": REGISTRY, "tables": [REGISTRY, BRIDGE],
             "outcome": "committed", "created_tables": created,
-            "units": units, "pins": pins, "served_edition": served, "shadow_of": shadow_of,
+            "units": units, "pins": pins, "served_edition": served,
             "code_version": code, "code_pairs": remap.len(), "code_pairs_ambiguous": ambiguous.len(),
             "regions": regions, "admin_snapshots": snapshots_read, "built": built,
             "committed": committed, "duckdb_memory_limit_bytes": memory_limit,
