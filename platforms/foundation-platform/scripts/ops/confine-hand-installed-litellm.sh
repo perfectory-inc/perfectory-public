@@ -61,12 +61,14 @@ read_listeners() {
   wide="$(grep -v -x -F "127.0.0.1:${PORT}" <<<"${listening}" || true)"
 }
 
-if ! systemctl is-active --quiet "${UNIT}"; then
-  say "confined (the drop-in is in place; the service is not running)"
+read_listeners
+# Nothing on the port: the service is not running, and it starts with the drop-in when it does (try-restart
+# below starts nothing either; whether a unit runs is not this script's question, test_job_units).
+if [[ -z "${listening}" ]]; then
+  say "confined (the drop-in is in place; nothing listens on :${PORT})"
   exit 0
 fi
-read_listeners
-if [[ -z "${wide}" && -n "${listening}" ]]; then
+if [[ -z "${wide}" ]]; then
   say "confined (listens on 127.0.0.1:${PORT} only)"
   exit 0
 fi

@@ -21,13 +21,10 @@ MEASURED = "/opt/litellm/venv/bin/litellm --config /etc/litellm/config.yaml --ho
 CONFINED = MEASURED.replace("--host 0.0.0.0", "--host 127.0.0.1")
 
 SYSTEMCTL = """#!/usr/bin/env bash
-# A stub systemctl: $STUB/active says the unit runs; a restart moves the listener to $STUB/after-restart.
+# A stub systemctl: a restart moves the listener to $STUB/after-restart.
 echo "$*" >> "$STUB/systemctl"
-case "$1" in
-  is-active) [[ -f "$STUB/active" ]] ;;
-  try-restart) cp "$STUB/after-restart" "$STUB/listeners" ;;
-  *) exit 0 ;;
-esac
+if [[ "$1" == try-restart ]]; then cp "$STUB/after-restart" "$STUB/listeners"; fi
+exit 0
 """
 
 SS = """#!/usr/bin/env bash
@@ -56,7 +53,6 @@ class ConfineHandInstalledLitellm(unittest.TestCase):
         self.unit_text = f"[Service]\nUser=perfectory\nExecStart={MEASURED}\n"
         self.unit.write_text(self.unit_text, encoding="utf-8")
         self.dropin = self.stub / "litellm.service.d" / "10-loopback.conf"
-        (self.stub / "active").touch()
         self.write("listeners", listen("0.0.0.0:4000"))
         self.write("after-restart", listen("127.0.0.1:4000"))
 
@@ -83,8 +79,7 @@ class ConfineHandInstalledLitellm(unittest.TestCase):
         self.assertEqual(self.dropin.read_text(encoding="utf-8").splitlines()[1:],
                          ["[Service]", "ExecStart=", f"ExecStart={CONFINED}"])
         self.assertEqual(self.unit.read_text(encoding="utf-8"), self.unit_text)
-        self.assertEqual(self.calls(), ["daemon-reload", "is-active --quiet litellm.service",
-                                        "try-restart litellm.service"])
+        self.assertEqual(self.calls(), ["daemon-reload", "try-restart litellm.service"])
         # Run again: already on loopback, so nothing is restarted.
         result = self.run_script()
         self.assertIn("confined (listens on 127.0.0.1:4000 only)", result.stdout)
@@ -110,10 +105,10 @@ class ConfineHandInstalledLitellm(unittest.TestCase):
         self.assertNotIn("try-restart litellm.service", self.calls())
 
     def test_a_stopped_service_gets_the_drop_in_and_is_not_started(self):
-        (self.stub / "active").unlink()
+        self.write("listeners", "")
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("confined (the drop-in is in place; the service is not running)", result.stdout)
+        self.assertIn("confined (the drop-in is in place; nothing listens on :4000)", result.stdout)
         self.assertTrue(self.dropin.exists())
         self.assertNotIn("try-restart litellm.service", self.calls())
 
