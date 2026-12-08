@@ -31,7 +31,7 @@ import observe_assets
 
 job_specs = observe_assets.job_specs
 
-# The same transport Airflow's provider is given (compose.orchestration.yml, one YAML anchor for both).
+# Unset since DataHub, its only receiver, was removed (root ADR-0609 §4 PR 4, W137): no events are sent.
 TRANSPORT_ENV = "FOUNDATION_OPENLINEAGE_TRANSPORT"
 NAMESPACE = "perfectory"
 ENGINE = "Dagster"
