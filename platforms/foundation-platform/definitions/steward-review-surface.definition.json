@@ -17,7 +17,7 @@
   ],
   "dependencies": [
     {
-      "from": "gold-lineage-review-queue-versions",
+      "from": "gold-lineage-review-queue",
       "to": "steward-review-surface",
       "relation": "feeds",
       "status": "planned",

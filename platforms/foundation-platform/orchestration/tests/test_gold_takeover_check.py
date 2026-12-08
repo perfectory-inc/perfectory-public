@@ -99,7 +99,7 @@ class Declared(unittest.TestCase):
         for table in ("gold.parcel_energy_use", "gold.parcel_register_master",
                       "gold.parcel_demolition", "gold.parcel_factories_versions",
                       "gold.parcel_sub_parcel", "gold.parcel_building_permit",
-                      "gold.lineage_review_queue_versions", "gold.industrial_complex_profile"):
+                      "gold.lineage_review_queue", "gold.industrial_complex_profile"):
             with self.subTest(taken_over=table):
                 self.assertEqual(check.declared(run(table=table, shadow_of=None), definitions, {}), [])
                 self.assertEqual(check.declared(run(table=table), definitions, {}), [])
