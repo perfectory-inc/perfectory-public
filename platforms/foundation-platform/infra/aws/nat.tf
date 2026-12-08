@@ -37,3 +37,33 @@ module "nat" {
 output "nat_public_ip" {
   value = aws_eip.nat.public_ip
 }
+
+# The way out near its ceiling (contract alarms.nat_saturated, coordinator 2026-12-08): the instance's NetworkOut, by
+# its Auto Scaling group so a replaced instance keeps the alarm, at or above the share of its type's baseline bandwidth
+# (EC2's own figure, Gbps) in every 5-minute period of the window. On 2026-12-05 the first size sat at its baseline
+# for an hour and a load's upload failed before anything told.
+data "aws_ec2_instance_type" "nat" {
+  instance_type = local.egress.nat.instance_type
+}
+
+locals {
+  nat_saturated = local.contract.alarms.nat_saturated
+  # Bytes in one 5-minute period at the baseline: Gbps x 1e9 / 8 bits x 300 s.
+  nat_baseline_bytes_per_period = data.aws_ec2_instance_type.nat.network_cards[0].baseline_bandwidth * 1e9 / 8 * 300
+}
+
+resource "aws_cloudwatch_metric_alarm" "nat_saturated" {
+  alarm_name          = "perfectory-platform-nat-saturated"
+  alarm_description   = "The NAT instance (${local.egress.nat.instance_type}) has sent over ${local.nat_saturated.percent} % of its baseline bandwidth for ${local.nat_saturated.window_minutes} minutes: loads' uploads to R2 slow and may fail; measure it and raise network.egress.nat.instance_type in the contract."
+  namespace           = "AWS/EC2"
+  metric_name         = "NetworkOut"
+  dimensions          = { AutoScalingGroupName = module.nat.name }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = local.nat_saturated.window_minutes / 5
+  datapoints_to_alarm = local.nat_saturated.window_minutes / 5
+  threshold           = local.nat_baseline_bytes_per_period * local.nat_saturated.percent / 100
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+}

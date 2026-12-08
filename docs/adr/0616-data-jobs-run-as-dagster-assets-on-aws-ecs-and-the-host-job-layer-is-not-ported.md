@@ -802,3 +802,18 @@ L1(Spot) 뒤 첫 RAON 백필(spgrlvvq, `vworld_dataset_sweep` 파일 run 22개, 
 - **비용(계산, 서울·오사카, 월 USD):** 복원 시험 고정 1.65(가격 API 실측) + 복원 인스턴스 1시간 0.05, 서울 월 스냅숏 보관
   약 0.4~1.4(0.095/GB-월, 첫 3.5 GB 에 증분이 쌓임), 오사카 사본 전송 약 0.08~0.3 + 보관 약 0.4~1.4, 35일 자동 백업은 무료 몫
   (프로비전 20 GB) 안으로 봄(실측 아님). 합 약 2.6~4.8.
+
+## 2026-12-08 덧붙임 (W121g): NAT 는 c6gn.medium, 그 길이 찼을 때 경보
+
+W128 L3 의 "옮긴 뒤 NetworkOut 과 크레딧을 보고 크기를 정한다" 의 측정이다. t4g.micro 의 NetworkOut 은 크레딧이 바닥나면 정확히 8.0 MB/s(기본 0.064 Gbps)에
+붙었다: 2026-12-04..08 에 2.7 시간, 최고 56 MB/s. 2026-12-05 02:45Z 그 첫 시간에 동별 적재(run 3dc588dd)가 R2 로 올리는 8 MiB 조각을 opendal 의 10 초 안에
+못 써 실패했고, 아무 경보도 없었다.
+
+- 크기는 c6gn.medium 이다(코디네이터 2026-12-08, 비용 승인): 크레딧이 아닌 기본 1.6 Gbps(EC2 DescribeInstanceTypes), fck-nat AMI 가 원하는 arm64,
+  서울 시간당 0.04875 USD(t4g.micro 0.0104, 월 약 28 USD 더). 계약 `network.egress.nat.instance_type` 한 곳이다.
+- 경보 `perfectory-platform-nat-saturated`: NAT 의 NetworkOut(Auto Scaling 그룹 기준이라 갈아 끼운 인스턴스에도 남는다)이 5 분마다 그 유형의 기본 대역폭
+  (스택이 `aws_ec2_instance_type` 으로 EC2 에서 읽음)의 `alarms.nat_saturated.percent` 이상으로 `window_minutes` 동안 이어지면 알람 주제로 간다. 끝은
+  다른 경보처럼 경보 뒤의 OK 규칙(`local.alarm_arns`)이 알린다.
+- 모듈의 `auto_rollout` 은 꺼 둔 채다: 켜면 적용이 시작 템플릿을 바꿀 때마다 그 순간 인스턴스를 갈아 끼워(min_healthy 0) 모든 태스크의 길이 몇 분 끊긴다.
+  적용은 템플릿과 그룹의 유형만 바꾸고, 도는 인스턴스는 적재가 없는 때 instance refresh 한 번으로 바꾼다(W121g, 2026-12-08).
+- 조각 쓰기 제한은 따로 고친다: 10 초 실패가 아니라 공용 R2 클라이언트 설정의 제한과 재시도(같은 결정).
