@@ -19,6 +19,9 @@ fresh() {
   cp -R "$root/platforms/foundation-platform/scripts/ops" "$root/platforms/foundation-platform/scripts/recovery" \
     "$root/platforms/foundation-platform/scripts/deploy" "$area/scripts/"
   cp -R "$root/platforms/foundation-platform/docs/runbooks" "$area/docs/runbooks"
+  # runtime_secrets.py imports the shared redaction (orchestration/dags/redact.py, #2058).
+  mkdir -p "$area/orchestration/dags"
+  cp "$root/platforms/foundation-platform/orchestration/dags/redact.py" "$area/orchestration/dags/"
 }
 
 expect_pass() {

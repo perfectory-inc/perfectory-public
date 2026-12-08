@@ -33,7 +33,6 @@ COPY definitions /opt/foundation-platform/current/definitions
 COPY contracts /opt/foundation-platform/current/contracts
 COPY infra/lakehouse/contracts /opt/foundation-platform/current/infra/lakehouse/contracts
 COPY docs/catalog /opt/foundation-platform/current/docs/catalog
-COPY infra/datahub/dataset_names.py /opt/foundation-platform/current/infra/datahub/dataset_names.py
 
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin lane
 
