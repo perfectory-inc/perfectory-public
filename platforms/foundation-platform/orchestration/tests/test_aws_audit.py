@@ -57,6 +57,17 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
         self.assertEqual(policy["ReadTheGithubEvents"]["resources"],
                          ["${aws_s3_bucket.audit.arn}/${local.contract.audit.github_prefix}*"])
 
+    def test_the_apply_role_only_adds_events_and_never_rewrites_or_deletes_one(self):
+        # The apply role writes the deploy events of its own runs: create-only (If-None-Match), no delete, no lifecycle.
+        apply = aws_stack.statements("data.aws_iam_policy_document.apply_services", PLATFORM / "infra" / "aws-ci")
+        write = apply["WriteTheAuditGithubEvents"]
+        self.assertEqual(write["actions"], ["s3:PutObject"])
+        self.assertEqual(write["condition"], [{"test": "Null", "variable": "s3:if-none-match", "values": ["false"]}])
+        granted = [action for statement in apply.values() for action in statement.get("actions", [])
+                   if "${local.audit_bucket}" in str(statement.get("resources"))]
+        self.assertFalse([action for action in granted if action in {"s3:DeleteObject", "s3:DeleteObjectVersion",
+                                                                     "s3:PutLifecycleConfiguration", "s3:PutBucketPolicy"}])
+
     def test_the_writer_writes_where_the_importer_reads(self):
         workflow = (ROOT / ".github" / "workflows" / "audit-events.yml").read_text(encoding="utf-8")
         self.assertIn("scripts/ci/audit_github_events.py", workflow)

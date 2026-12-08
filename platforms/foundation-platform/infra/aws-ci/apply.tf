@@ -48,10 +48,17 @@ data "aws_iam_policy_document" "apply_services" {
       values   = ["${local.contract.audit.github_prefix}*"]
     }
   }
+  # Create-only: a write without If-None-Match is refused, so no apply rewrites an event it is the subject of (S3
+  # User Guide, "Enforce conditional writes": the s3:if-none-match condition key).
   statement {
     sid       = "WriteTheAuditGithubEvents"
     actions   = ["s3:PutObject"]
     resources = ["${local.audit_bucket}/${local.contract.audit.github_prefix}*"]
+    condition {
+      test     = "Null"
+      variable = "s3:if-none-match"
+      values   = ["false"]
+    }
   }
 
   # The network: the VPC, its subnets, routes, gateways, addresses and security groups (infra/aws main.tf, egress.tf).
