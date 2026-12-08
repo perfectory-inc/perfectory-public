@@ -8,7 +8,8 @@ name: aws-apply
 # under this workflow; the commit that changed this file has its own release, tools/ci/change-scope.json). Each job
 # checks out that commit, so code and images are one commit, assumes its role, plans its stack and applies a plan that
 # is not empty. First the CI's own permissions (infra/aws-ci, root ADR-0640) with the IAM pipeline role, in environment
-# aws-ci-iam: when they changed, a job of aws-platform-prod plans every stack as the plan role and, if one fails, a fresh
+# aws-ci-iam, from main's HEAD rather than the release (they run no image; W133: an older release undid a newer fix),
+# never older than the commit its state recorded: when they changed, a job of aws-platform-prod plans every stack as the plan role and, if one fails, a fresh
 # aws-ci-iam job applies infra/aws-ci as it was before its last change, so a merged change cannot leave every pull
 # request unable to plan. Then, as the apply
 # role (it trusts only environment aws-platform-prod; both environments let only main in), whatever the CI's apply
@@ -322,7 +323,10 @@ jobs:
         run: python3 scripts/deploy/aws-stack.py notify lakekeeper-prod --commit "$COMMIT" --run "$RUN_URL"
 
   ci:
-    # Root ADR-0640: the CI's own permissions, first. The IAM pipeline role writes only the CI roles' policies, each under
+    # Root ADR-0640: the CI's own permissions, first. From main's HEAD, never the release: they run no image, and a release
+    # older than an applied fix put the older permissions back (W133, 2026-12-09, run 48180917992). The stack's state
+    # records the commit it was applied from, and an older checkout applies nothing (aws-stack.py source_verdict);
+    # `previous` is that record before this apply, which the rollback returns to. The IAM pipeline role writes only the CI roles' policies, each under
     # the ceiling of the fixed layer (infra/aws-ci-root), which no change here reaches. This job runs this commit's own
     # scripts and infra/aws-ci alone (its one provider pinned by its lock file): every other stack's plan, with
     # third-party providers and modules, runs in another environment, so no token they can mint is one the IAM pipeline
@@ -341,11 +345,15 @@ jobs:
       id-token: write
     outputs:
       changes: ${{ steps.apply.outputs.changes }}
+      previous: ${{ steps.apply.outputs.previous }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-          ref: ${{ needs.target.outputs.commit }}
+          # main's HEAD (this run's commit), with its history: which commit last changed infra/aws-ci, and whether the
+          # one the state recorded is older.
+          fetch-depth: 0
+          filter: blob:none
       - name: Generate the declared artifacts (root ADR-0418)
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
@@ -410,11 +418,12 @@ jobs:
 
   ci-rollback:
     # Root ADR-0640 D4: the plan role could not plan every stack after the CI's permissions changed. A fresh job of the
-    # IAM pipeline's environment applies infra/aws-ci as it was before its last change (that commit's files, the same
+    # IAM pipeline's environment applies infra/aws-ci as it was last applied (the commit its state recorded before this
+    # run's apply; before its last change when none was recorded) (that commit's files, the same
     # state) and fails, which the alarm tells: revert or fix that change, which pull requests can plan again. No newer
     # apply of infra/aws-ci runs between this run's ci job and this one: the workflow's concurrency group runs one run at
     # a time on main (test_aws_ci_identity.py holds it).
-    needs: [target, ci-check]
+    needs: [target, ci, ci-check]
     if: ${{ !cancelled() && needs.ci-check.result == 'failure' }}
     name: Roll the CI's own permissions back
     runs-on: ubuntu-24.04
@@ -430,8 +439,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-          ref: ${{ needs.target.outputs.commit }}
-          # The rollback reads infra/aws-ci as an earlier commit had it.
+          # main's HEAD, as the ci job; the rollback reads infra/aws-ci as an earlier commit had it.
           fetch-depth: 0
           filter: blob:none
       - name: Generate the declared artifacts (root ADR-0418)
@@ -446,11 +454,11 @@ jobs:
           aws-region: ap-northeast-2
           role-session-name: aws-apply-ci-rollback-${{ github.run_id }}
           role-duration-seconds: 3600
-      - name: Apply infra/aws-ci as it was before its last change
+      - name: Apply infra/aws-ci as it was last applied
         env:
-          COMMIT: ${{ needs.target.outputs.commit }}
+          PREVIOUS: ${{ needs.ci.outputs.previous }}
         run: |
-          TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py rollback ci --commit "$COMMIT"
+          TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py rollback ci --commit "$GITHUB_SHA" --to "$PREVIOUS"
           echo "FAIL aws-apply: the plan role could not plan every stack after infra/aws-ci changed; infra/aws-ci was rolled back to before its last change. Revert or fix that change." >&2
           exit 1
       - name: Tell the alarm channel the apply failed
