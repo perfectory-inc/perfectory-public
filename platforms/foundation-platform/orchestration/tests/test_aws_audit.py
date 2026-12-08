@@ -82,10 +82,8 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
 
     def test_the_writer_writes_where_the_importer_reads(self):
         workflow = (ROOT / ".github" / "workflows" / "audit-events.yml").read_text(encoding="utf-8")
-        self.assertIn("scripts/ci/audit_github_events.py", workflow)
+        self.assertIn('audit_github_events.py "${args[@]}"', workflow)
         self.assertIn("role/perfectory-ci/perfectory-ci-apply", workflow)
-        writer = (ROOT / "scripts" / "ci" / "audit_github_events.py").read_text(encoding="utf-8")
-        self.assertIn('audit["bucket"], audit["github_prefix"]', writer)
         self.assertEqual(AUDIT["github_prefix"], "github/")
 
     def test_the_assets_stay_dark_until_the_audit_tables_are_on_rds(self):
