@@ -1,0 +1,358 @@
+"""The audit chain on AWS (root ADR-0642), in this code location: two assets, defined only while the contract's
+`audit.enabled` is true (the switch PR turns it on with the host's audit_import and audit_digest off).
+
+- `audit/import`, daily (`audit.import.cron`, UTC): reads CloudTrail's event history (LookupEvents) in each of
+  `audit.cloudtrail.regions` for write events by people and CI (§2), and the GitHub events the audit-events workflow
+  wrote under the bucket's `audit.github_prefix` (merged pull requests, aws-apply runs), from the last run's end less
+  the overlap (90 days the first time), and hands them to the publisher's import-audit-events as one events file
+  (FOUNDATION_AUDIT_EVENTS_FILE); the importer appends them through audit.append, each row once.
+- `audit/digest`, hourly (`audit.digest.cron`, UTC, as root ADR-0584): prepare-audit-digest, then the pinned cosign
+  signs each pending digest with the KMS witness key (`awskms:///<alias>`, the key never leaves KMS) into the public
+  Rekor log, then record-audit-digest keeps each bundle; the first run of each week also verifies every kept bundle
+  against a declared key (the KMS key, or a retired one under config/audit-witness-keys).
+
+Each run carries its own role (infra/aws audit.tf) under the run path and reads the audit writer's database secret,
+which logs in as foundation_audit_importer (§4).
+"""
+
+import datetime
+import json
+import os
+import pathlib
+import re
+import subprocess
+import tempfile
+
+import collect_lane
+
+KIND = "audit"
+COSIGN = "/usr/local/bin/cosign"
+RETIRED_KEYS = collect_lane.PLATFORM_ROOT / "config" / "audit-witness-keys"
+EVENTS_CONTRACT = collect_lane.PLATFORM_ROOT / "config" / "audit-events.contract.json"
+CREATE = ("Create", "Run", "Allocate", "Register", "Import", "Issue", "Request", "Copy", "Add")
+REMOVE = ("Delete", "Remove", "Terminate", "Deregister", "Release", "Detach", "Revoke", "Disassociate", "Disable",
+          "ScheduleKeyDeletion")
+
+
+# ---------------------------------------------------------------- what an event becomes
+
+
+def name(text):
+    """A name in the characters the chain's actor shapes allow (the migration's CHECK), 2 to 64 of them."""
+    cleaned = re.sub(r"[^A-Za-z0-9+=,.@_-]", "_", str(text or "unknown"))[:64]
+    return cleaned if len(cleaned) >= 2 else cleaned + "_"
+
+
+def actor(identity, ci_paths, quiet_roles=lambda path, role: False):
+    """(actor_external, actor_kind) of a CloudTrail userIdentity the chain keeps (§2), or None for what it leaves out:
+    AWS services (their own identity, or a service-linked role) and the platform's own workload roles (`quiet_roles`),
+    whose work Dagster's run records hold. Any other role session is kept, as unlinked: a role nobody declared is
+    exactly what the chain should show (fail closed)."""
+    kind = identity.get("type")
+    if kind == "Root":
+        return f"aws-root:{identity['accountId']}", "unlinked"
+    if kind == "IAMUser":
+        return f"aws-user:{name(identity['userName'])}", "unlinked"
+    if kind != "AssumedRole":
+        # Another account's principal, a web or SAML identity: kept under its kind (fail closed).
+        return None if kind == "AWSService" else (f"aws-role:{name(kind)}/{name(identity.get('principalId'))}", "unlinked")
+    issuer = identity.get("sessionContext", {}).get("sessionIssuer", {})
+    role_arn = issuer.get("arn", "")
+    session = identity.get("arn", "").rsplit("/", 1)[-1]
+    tail = role_arn.split(":role/", 1)[-1]
+    path = "/" + tail.rsplit("/", 1)[0] + "/" if "/" in tail else "/"
+    role = issuer.get("userName", "")
+    if path.startswith("/aws-reserved/sso.amazonaws.com/"):
+        person = identity.get("onBehalfOf", {}).get("userId")
+        return (f"aws-sso:{person}", "unlinked") if person else (f"aws-role:{name(role)}/{name(session)}", "unlinked")
+    if role == "OrganizationAccountAccessRole" and path == "/":
+        return f"aws-role:{name(role)}/{name(session)}", "unlinked"
+    if path in ci_paths:
+        return f"aws-role:{name(role)}/{name(session)}", "service"
+    if path.startswith("/aws-service-role/") or quiet_roles(path, role):
+        return None
+    return f"aws-role:{name(role)}/{name(session)}", "unlinked"
+
+
+def operation(name):
+    if name.startswith(CREATE):
+        return "create"
+    if name.startswith(REMOVE):
+        return "remove"
+    return "modify"
+
+
+def workload_roles(platform):
+    """The platform's own workload roles, left out (§2): the run roles under the run path and the stack's service roles
+    (`<project>-*` at the root path), which only the CI apply makes (and that is recorded)."""
+    run_path, prefix = platform["ecs"]["run_role_path"], f"{platform['tags']['project']}-"
+    return lambda path, role: path == run_path or (path == "/" and role.startswith(prefix))
+
+
+def cloudtrail_event(record, resources, ci_paths, access_events, quiet_roles=lambda path, role: False):
+    """The chain's event for one CloudTrail record (its CloudTrailEvent, parsed) or None (§2). Only what names the
+    change is kept: the service, the call, the region, the resources CloudTrail lists and an error code; never the
+    request's parameters, which can carry a value nobody should keep."""
+    if record.get("readOnly") or record.get("eventName") in access_events:
+        return None
+    who = actor(record.get("userIdentity", {}), ci_paths, quiet_roles)
+    if who is None:
+        return None
+    error = record.get("errorCode")
+    refused = bool(error) and ("AccessDenied" in error or "Unauthorized" in error)
+    names = [entry.get("ResourceName") for entry in resources or [] if entry.get("ResourceName")]
+    return {
+        "source": "aws",
+        "source_event_id": f"cloudtrail:{record['eventID']}",
+        "occurred_at": record["eventTime"],
+        "action": "aws.change",
+        "actor_kind": who[1],
+        "actor_external": who[0],
+        "object_type": "aws_resource",
+        "object_id": (names[0] if names else f"{record['eventSource']}:{record['eventName']}")[:300],
+        "after": {"event_source": record["eventSource"], "event_name": record["eventName"],
+                  "operation": operation(record["eventName"]), "region": record.get("awsRegion"),
+                  "resources": names[:20]},
+        "applied_via_kind": "api",
+        "applied_via_ref": f"{record['eventSource']}:{record['eventName']}"[:200],
+        "result": "refused" if refused else "failed" if error else "succeeded",
+        # The code only: an error message can echo a request's value, and the chain cannot forget.
+        "error": error[:200] if error else None,
+        "pull_request": None,
+    }
+
+
+def github_events(key, body):
+    """The chain's events for one object the audit-events workflow wrote (§2): a merged pull request is one `github`
+    event; an aws-apply run is one `deploy` event and one more for each pull request it shipped."""
+    if body.get("kind") == "pull_request":
+        merger = body.get("merged_by")  # who merged it, or nobody named: never its author in its place
+        return [{
+            "source": "github",
+            "source_event_id": f"pr:{body['number']}:merged",
+            "occurred_at": body["merged_at"],
+            "action": "github.pull_request_merged",
+            "actor_kind": "unlinked",
+            "actor_external": f"github:{merger['id']}" if merger else None,
+            "object_type": "pull_request",
+            "object_id": str(body["number"]),
+            "after": {"commit": body.get("merge_commit_sha"), "base": body.get("base")},
+            "applied_via_kind": "pull_request",
+            "applied_via_ref": str(body["number"]),
+            "result": "succeeded",
+            "error": None,
+            "pull_request": body["number"],
+        }]
+    if body.get("kind") != "deploy":
+        raise ValueError(f"{key} is neither a pull request nor a deploy")
+    run = f"aws-apply:{body['run_id']}-{body['run_attempt']}"
+    result = {"success": "succeeded", "failure": "failed"}.get(body.get("conclusion"), "refused")
+    action = {"succeeded": "deploy.succeeded", "failed": "deploy.failed"}.get(result, "deploy.refused")
+    who = body.get("actor")
+    common = {"source": "deploy", "occurred_at": body["finished_at"], "action": action, "actor_kind": "system", "actor_external": f"github:{who['id']}" if who else None,
+              "applied_via_kind": "deploy", "applied_via_ref": body["head_sha"], "result": result}
+    events = [{**common, "source_event_id": run, "object_type": "commit", "object_id": body["head_sha"],
+               "after": {"run": body["url"], "since": body.get("since_sha")},
+               "error": None if result == "succeeded" else f"aws-apply concluded {body.get('conclusion')}",
+               "pull_request": None}]
+    for number in body.get("shipped") or []:
+        events.append({**common, "source_event_id": f"{run}:pr:{number}", "object_type": "pull_request",
+                       "object_id": str(number), "after": {"commit": body["head_sha"]}, "error": None,
+                       "pull_request": number})
+    return events
+
+
+# ---------------------------------------------------------------- reading the sources
+
+
+def window(last_until, now, cloudtrail):
+    """The span a run reads, ending the overlap before now: an event can reach the history some minutes after its call,
+    so a run never claims the last minutes, and the next starts from this end less the overlap again (a row read twice
+    is one row). The history's first days the first time."""
+    lag = datetime.timedelta(minutes=cloudtrail["overlap_minutes"])
+    until = now - lag
+    if last_until is None:
+        return now - datetime.timedelta(days=cloudtrail["first_days"]), until
+    return datetime.datetime.fromisoformat(last_until) - lag, until
+
+
+def read_cloudtrail(session, audit, ci_paths, quiet_roles, since, until):
+    events = []
+    cloudtrail = audit["cloudtrail"]
+    from botocore.config import Config
+
+    for region in cloudtrail["regions"]:
+        # LookupEvents allows two calls a second per region: the adaptive mode waits when AWS says so.
+        client = session.client("cloudtrail", region_name=region, config=Config(retries={"mode": "adaptive"}))
+        pages = client.get_paginator("lookup_events").paginate(
+            LookupAttributes=[{"AttributeKey": "ReadOnly", "AttributeValue": "false"}], StartTime=since, EndTime=until)
+        for page in pages:
+            for entry in page["Events"]:
+                event = cloudtrail_event(json.loads(entry["CloudTrailEvent"]), entry.get("Resources"),
+                                         ci_paths, set(cloudtrail["access_events"]), quiet_roles)
+                if event is not None:
+                    events.append(event)
+    return events
+
+
+def read_github(session, audit, since):
+    """Every object written since `since` (all of them the first time), as the chain's events."""
+    s3 = session.client("s3")
+    events = []
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=audit["bucket"], Prefix=audit["github_prefix"]):
+        for entry in page.get("Contents", []):
+            if since is not None and entry["LastModified"] < since:
+                continue
+            body = json.loads(s3.get_object(Bucket=audit["bucket"], Key=entry["Key"])["Body"].read())
+            events.extend(github_events(entry["Key"], body))
+    return events
+
+
+# ---------------------------------------------------------------- the runs
+
+
+def role_arn(platform, which):
+    return (f"arn:aws:iam::{platform['account']['id']}:role{platform['ecs']['run_role_path']}"
+            f"{platform['tags']['project']}-{platform['audit'][which]['role']}")
+
+
+def run_tags(platform, which):
+    size = platform["collect"]["size_classes"][platform["audit"][which]["size"]]
+    return {
+        "ecs/task_overrides": json.dumps({"taskRoleArn": role_arn(platform, which)}),
+        "ecs/cpu": str(size["cpu"]),
+        "ecs/memory": str(size["memory"]),
+        collect_lane.KIND_TAG: KIND,
+    }
+
+
+def database_url(client, platform):
+    """The foundation database as the audit writer, which logs in as itself on RDS (§4), over TLS."""
+    import urllib.parse
+
+    secret = json.loads(client.get_secret_value(
+        SecretId=platform["database"]["foundation"]["audit_importer_secret"])["SecretString"])
+    return "postgres://{}:{}@{}:{}/{}?sslmode=require".format(
+        urllib.parse.quote(secret["username"], safe=""), urllib.parse.quote(secret["password"], safe=""),
+        secret["host"], secret["port"], secret["dbname"])
+
+
+def environment(url, **extra):
+    return {"FOUNDATION_PLATFORM_RUNTIME_ENV": "production", "FOUNDATION_PLATFORM_EXECUTION_CONTEXT": "service",
+            "FOUNDATION_AUDIT_EVENTS_CONTRACT": str(EVENTS_CONTRACT), "DATABASE_URL": url, **extra}
+
+
+def publisher(command, env, log):
+    program = os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", collect_lane.PUBLISHER)
+    done = subprocess.run([program, command], env={**os.environ, **env}, capture_output=True, text=True, check=False)
+    for line in (done.stdout + done.stderr).splitlines():
+        log(collect_lane.redact(line))
+    if done.returncode != 0:
+        raise RuntimeError(f"{command} exited {done.returncode}")
+    return done.stdout
+
+
+def declared_keys(platform):
+    """Every key a kept bundle may verify against: the KMS witness key, then each retired one (§3)."""
+    retired = sorted(str(path) for path in RETIRED_KEYS.glob("*.pub")) if RETIRED_KEYS.is_dir() else []
+    return [f"awskms:///{platform['audit']['witness_key_alias']}", *retired]
+
+
+def witness(directory, platform, log, cosign=COSIGN, run=subprocess.run):
+    """Signs each pending digest, oldest first, into Rekor; stops at the first that fails (it stays pending for the next
+    run, as the host's audit-witness.sh). On the weekly check every kept bundle must verify against a declared key."""
+    key = f"awskms:///{platform['audit']['witness_key_alias']}"
+    verify = directory / "verify"
+    checked = 0
+    for text in sorted(verify.glob("*.txt")) if verify.is_dir() else []:
+        bundle = text.with_suffix(".bundle.json")
+        if not any(run([cosign, "verify-blob", "--key", each, "--bundle", str(bundle), str(text)],
+                       capture_output=True, check=False).returncode == 0 for each in declared_keys(platform)):
+            raise RuntimeError(f"digest {text.stem} does not verify against Rekor with any declared key")
+        checked += 1
+    witnessed = 0
+    pending = directory / "pending"
+    numbers = sorted(int(path.stem) for path in pending.glob("*.txt") if path.stem.isdigit()) if pending.is_dir() else []
+    for number in numbers:
+        bundle = pending / f"{number}.bundle.json"
+        done = run([cosign, "sign-blob", "--yes", "--key", key, "--bundle", str(bundle), str(pending / f"{number}.txt")],
+                   capture_output=True, check=False)
+        if done.returncode != 0:
+            bundle.unlink(missing_ok=True)
+            log(f"digest {number} was not witnessed; it stays pending for the next run")
+            break
+        witnessed += 1
+    return {"verified": checked, "witnessed": witnessed, "pending": len(numbers)}
+
+
+def weekly(now):
+    """The week's first digest run (Monday, the hour after midnight UTC) also verifies every kept bundle."""
+    return now.weekday() == 0 and now.hour == 0
+
+
+def definitions(platform=None):
+    """The two audit assets and their automation sensor, or nothing while `audit.enabled` is false."""
+    from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, DefaultSensorStatus,
+                         Definitions, MaterializeResult, asset)
+
+    platform = platform or collect_lane.contract()
+    audit = platform.get("audit") or {}
+    if not audit.get("enabled"):
+        return Definitions()
+    ci_paths = {platform["ci"]["path"], platform["ci"]["root"]["path"]}
+    import_key, digest_key = AssetKey(["audit", "import"]), AssetKey(["audit", "digest"])
+
+    @asset(key=import_key, group_name=KIND, kinds={"postgres"},
+           automation_condition=AutomationCondition.on_cron(audit["import"]["cron"], cron_timezone="UTC"),
+           description="CloudTrail's changes and GitHub's merged pull requests and deploys, into the audit chain "
+                       "(root ADR-0642 §2).")
+    def audit_import(context):
+        import boto3
+
+        event = context.instance.get_latest_materialization_event(import_key)
+        metadata = event.asset_materialization.metadata if event is not None and event.asset_materialization else {}
+        last = getattr(metadata.get("read_until"), "value", None)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        since, until = window(last, now, audit["cloudtrail"])
+        session = boto3.Session(region_name=platform["region"])
+        events = read_cloudtrail(session, audit, ci_paths, workload_roles(platform), since, until)
+        events += read_github(session, audit, None if last is None else since)
+        mark = until.isoformat()
+        with tempfile.TemporaryDirectory() as scratch:
+            path = pathlib.Path(scratch) / "events.json"
+            path.write_text(json.dumps({"events": events, "cursors": {"aws": mark, "github": mark, "deploy": mark}}),
+                            encoding="utf-8")
+            url = database_url(session.client("secretsmanager"), platform)
+            publisher("import-audit-events", environment(url, FOUNDATION_AUDIT_EVENTS_FILE=str(path)), context.log.info)
+        counts = {source: sum(1 for each in events if each["source"] == source) for source in ("aws", "github", "deploy")}
+        return MaterializeResult(metadata={"read_until": mark, "read_since": since.isoformat(), **counts})
+
+    @asset(key=digest_key, group_name=KIND, kinds={"postgres"},
+           automation_condition=AutomationCondition.on_cron(audit["digest"]["cron"], cron_timezone="UTC"),
+           description="The hourly digest of the audit chain, witnessed in Rekor with the KMS key (root ADR-0642 §3).")
+    def audit_digest(context):
+        import boto3
+
+        session = boto3.Session(region_name=platform["region"])
+        url = database_url(session.client("secretsmanager"), platform)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = pathlib.Path(scratch)
+            extra = {"RUNTIME_DIRECTORY": scratch, **({"FOUNDATION_AUDIT_VERIFY_ALL": "1"} if weekly(now) else {})}
+            publisher("prepare-audit-digest", environment(url, **extra), context.log.info)
+            os.environ.setdefault("AWS_REGION", platform["region"])
+            os.environ["HOME"] = scratch  # cosign keeps Sigstore's trust root under $HOME/.sigstore
+            outcome = witness(directory, platform, context.log.info)
+            if outcome["witnessed"]:
+                publisher("record-audit-digest", environment(url, RUNTIME_DIRECTORY=scratch), context.log.info)
+        if outcome["witnessed"] < outcome["pending"]:
+            raise RuntimeError(f"{outcome['pending'] - outcome['witnessed']} digest(s) stay pending for the next run")
+        return MaterializeResult(metadata=outcome)
+
+    sensors = [AutomationConditionSensorDefinition(
+        f"audit_{which}_automation", target=[key], run_tags=run_tags(platform, which),
+        default_status=DefaultSensorStatus.RUNNING,
+        minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
+        description=f"Starts audit/{which} on its cron (root ADR-0642) with its run's role and size.")
+        for which, key in (("import", import_key), ("digest", digest_key))]
+    return Definitions(assets=[audit_import, audit_digest], sensors=sensors)

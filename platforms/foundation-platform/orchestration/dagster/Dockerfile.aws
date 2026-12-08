@@ -9,6 +9,8 @@
 #   foundation-outbox-publisher:local  the publisher image of this commit for the target platform
 #   foundation-engine-extensions:local the extension files duckdb-extensions.contract.json pins for that
 #                                      platform, fetched by scripts/ci/fetch_pinned.py
+#   foundation-cosign:local            the cosign tools/cosign.env pins for that platform, which the audit digest
+#                                      signs with (root ADR-0642 §3), fetched by scripts/ci/fetch_pinned.py
 FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -28,6 +30,7 @@ RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requ
 COPY --from=foundation-outbox-publisher:local /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-publisher /opt/foundation-platform/release/foundation-outbox-publisher
 COPY --from=foundation-engine-extensions:local / /opt/foundation-platform/release/duckdb-extensions/
+COPY --from=foundation-cosign:local --chmod=0755 /cosign /usr/local/bin/cosign
 
 # What the code location reads at run time, at its paths in the platform tree (the generated
 # artifacts of root ADR-0418 are made before the build, as the release's are).
