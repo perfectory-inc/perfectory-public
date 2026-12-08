@@ -142,6 +142,28 @@ data "aws_iam_policy_document" "ceiling" {
       values   = ["ssm.amazonaws.com"]
     }
   }
+  # And Systems Manager gets no other role: an activation registers a machine with the role it is handed, so a role a
+  # CI role could make (under the managed names, any trust) never becomes a node's.
+  statement {
+    sid           = "SystemsManagerGetsOnlyTheAiNodeRole"
+    effect        = "Deny"
+    actions       = ["iam:PassRole"]
+    not_resources = [local.ai_node_role]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ssm.amazonaws.com"]
+    }
+  }
+  # The gateway's caller keys, which the node writes (ai-node.tf WriteTheGatewayKeys): no CI role reads, writes or
+  # deletes one. They sit under a managed name (perfectory-platform/ai-node/keys/), whose parameters a plan reads.
+  # The callers' task roles (the workload boundary, not this ceiling) read their own.
+  statement {
+    sid       = "NeverTheGatewayKeys"
+    effect    = "Deny"
+    actions   = ["ssm:DeleteParameter", "ssm:DeleteParameters", "ssm:GetParameter", "ssm:GetParameterHistory", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:LabelParameterVersion", "ssm:PutParameter"]
+    resources = ["${local.ai_node_params}/keys", "${local.ai_node_params}/keys/*"]
+  }
   # No shell on any node or task by Systems Manager, and no document written: what runs on the AI node is the fixed
   # document alone, with a commit of main.
   statement {

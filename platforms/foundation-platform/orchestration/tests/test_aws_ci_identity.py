@@ -649,6 +649,14 @@ class TheAiNode(unittest.TestCase):
         passed = cap["TheAiNodeRoleGoesOnlyToSystemsManager"]
         self.assertEqual((passed["actions"], passed["resources"]), (["iam:PassRole"], ["${local.ai_node_role}"]))
         self.assertEqual(passed["condition"], [{"test": "StringNotEquals", "variable": "iam:PassedToService", "values": ["ssm.amazonaws.com"]}])
+        keys = cap["NeverTheGatewayKeys"]
+        self.assertEqual((keys["effect"], keys["resources"]), ("Deny", ["${local.ai_node_params}/keys", "${local.ai_node_params}/keys/*"]))
+        for call in ("ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:GetParameterHistory", "ssm:PutParameter"):
+            self.assertIn(call, keys["actions"])
+        # And the other way round: no other role goes to Systems Manager, so no activation registers a machine with one.
+        only_node = cap["SystemsManagerGetsOnlyTheAiNodeRole"]
+        self.assertEqual((only_node["effect"], only_node["actions"], only_node["not_resources"]), ("Deny", ["iam:PassRole"], ["${local.ai_node_role}"]))
+        self.assertEqual(only_node["condition"], [{"test": "StringEquals", "variable": "iam:PassedToService", "values": ["ssm.amazonaws.com"]}])
         # Both layers name the role and the document by the same expression over the contract's ci.ai_node.
         for name in ("local.ai_node", "local.ai_node_role", "local.ai_node_document"):
             self.assertEqual(body(name, ROOT_STACK), body(name, CI_STACK), name)
