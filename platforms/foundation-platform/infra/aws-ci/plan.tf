@@ -25,7 +25,7 @@ data "aws_iam_policy_document" "plan" {
   statement {
     sid       = "ReadTheStateBucket"
     actions   = ["s3:GetBucket*", "s3:Get*Configuration"]
-    resources = [local.state_bucket]
+    resources = [local.state_bucket, local.audit_bucket]
   }
   # The account-wide reads a refresh makes. Each is configuration, which the code in this public repository
   # already shows; Resource "*" because these calls take no resource or list across one.

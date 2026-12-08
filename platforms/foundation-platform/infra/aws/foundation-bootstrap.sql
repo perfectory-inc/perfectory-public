@@ -12,6 +12,7 @@
 \getenv migrator_password MIGRATOR_PASSWORD
 \getenv runtime_password RUNTIME_PASSWORD
 \getenv publisher_password PUBLISHER_PASSWORD
+\getenv audit_importer_password AUDIT_IMPORTER_PASSWORD
 
 SELECT format('CREATE DATABASE %I', :'db_name')
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db_name') \gexec
@@ -33,10 +34,12 @@ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_publisher') \
 ALTER ROLE foundation_publisher WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'publisher_password';
 GRANT foundation_api TO foundation_publisher WITH INHERIT TRUE, SET FALSE;
 
--- Named by the audit migration and the grants; it cannot log in (root ADR-0569 §6).
+-- The audit chain's writer, named by the audit migration and the grants. Here it logs in as itself (root
+-- ADR-0642 §5): audit.append checks session_user, and the master may not SET SESSION AUTHORIZATION as the
+-- data host's owner does (root ADR-0569 §6), being no superuser.
 SELECT 'CREATE ROLE foundation_audit_importer'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_audit_importer') \gexec
-ALTER ROLE foundation_audit_importer WITH NOLOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+ALTER ROLE foundation_audit_importer WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'audit_importer_password';
 
 -- Making a schema the migrator owns needs the master to be able to act as it (PostgreSQL 16+).
 GRANT foundation_migrator TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;

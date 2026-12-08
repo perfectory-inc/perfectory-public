@@ -549,6 +549,8 @@ SSM_CALLS = {"ssm:AddTagsToResource", "ssm:DeleteParameter", "ssm:DescribeParame
 # A key's cryptography: who may do these is the key's own policy, never the CI roles' IAM.
 KEY_CRYPTOGRAPHY = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey", "kms:GenerateDataKeyWithoutPlaintext",
                     "kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:CreateGrant"]
+# What a signing key's one role may do with it (sigstore pkg/signature/kms/aws v1.10.8 client.go, root ADR-0642).
+SIGNING = {"kms:DescribeKey", "kms:GetPublicKey", "kms:Sign"}
 
 
 # The services the apply role holds whole (`<service>:*`), each in the account's Region only: the stacks own every
@@ -775,6 +777,11 @@ class TheParametersAndTheirKey(unittest.TestCase):
                     self.assertEqual(who["test"], "ArnEquals", where)
                     for value in who["values"]:
                         self.assertRegex(value, account, where)
+                    if key.get("key_usage") == "SIGN_VERIFY" and set(statement["actions"]) <= SIGNING:
+                        # A signing key (root ADR-0642: the audit witness) is used by its one role directly; no service
+                        # stands between cosign and KMS. Only signing and its public half, never decryption.
+                        self.assertEqual(len(who["values"]), 1, where)
+                        continue
                     self.assertEqual(conditions["kms:ViaService"]["test"], "StringEquals", where)
 
 
@@ -921,8 +928,12 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         self.assertEqual((settings["effect"], settings["resources"]), ("Deny", ["${local.state_bucket}"]))
         for call in ("s3:PutBucketPolicy", "s3:PutBucketPublicAccessBlock", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration", "s3:DeleteBucket"):
             self.assertIn(call, settings["actions"])
-        writes = [action for statement in apply.values() if statement.get("effect", "Allow") == "Allow" for action in statement.get("actions", [])]
-        self.assertFalse([action for action in writes if action.startswith("s3:PutBucket")], "the apply role keeps the state bucket's settings")
+        # Bucket settings only on the stacks' own bucket by its name (root ADR-0642: the audit bucket), never a wildcard
+        # that would reach the state bucket's (which the ceiling refuses besides).
+        settings_statements = [statement for statement in apply.values() if statement.get("effect", "Allow") == "Allow"
+                               and any(action.startswith("s3:PutBucket") for action in statement.get("actions", []))]
+        self.assertEqual([statement["resources"] for statement in settings_statements], [["${local.audit_bucket}"]],
+                         "the apply role keeps the state bucket's settings")
 
     def test_no_aws_stack_makes_a_user_or_a_key(self) -> None:
         for name, stack in ci()["stacks"].items():

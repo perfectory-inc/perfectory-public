@@ -1,0 +1,56 @@
+name: audit-events
+# Root ADR-0642 §2: GitHub's record of merged pull requests and AWS applies, written where the audit chain's importer on
+# AWS (audit/import) reads it: one object per event under the contract's audit.github_prefix of audit.bucket
+# (platforms/foundation-platform/config/aws-platform.contract.json), each create-only, only what the bucket lacks
+# (scripts/ci/audit_github_events.py). It reads with this run's own token and writes as the apply role through GitHub's
+# OIDC, so the importer holds no GitHub credential and none is stored. Once a day, before the daily import (contract
+# audit.import.cron), and by hand; a day it missed is caught by the next, which writes whatever the bucket lacks. The
+# first run, finding no deploy object, reads everything; workflow_dispatch with full reads everything again.
+on:
+  schedule:
+    - cron: "40 23 * * *"
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Read every merged pull request and every aws-apply run
+        type: boolean
+        default: false
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  write:
+    name: Write the audit events GitHub holds
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: aws-platform-prod
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Assume the apply role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-apply
+          aws-region: ap-northeast-2
+          role-session-name: audit-events-${{ github.run_id }}
+          role-duration-seconds: 900
+      - name: Write what the bucket lacks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          FULL: ${{ inputs.full }}
+        run: |
+          args=(--repository "$REPOSITORY" --scratch "$RUNNER_TEMP/audit-events")
+          if [ "$FULL" = "true" ]; then args+=(--full); fi
+          python3 scripts/ci/audit_github_events.py "${args[@]}"
