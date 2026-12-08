@@ -179,8 +179,7 @@ def role_documents(role: str) -> list[str]:
         if attachment["role"] == f"${{local.ci.{role}.role}}":
             [document] = re.fullmatch(r"\$\{(data\.aws_iam_policy_document\.[a-z_]+)\.json\}", policies[attachment["policy"]]["document"]).groups()
             documents.append(document)
-    # The plan role reads through the fixed layer's ReadOnlyAccess and floor alone (ThePlanRoleOnlyReads).
-    assert documents or role == "plan", f"no policy is attached to {role}"
+    assert documents, f"no policy is attached to {role}"
     return documents
 
 
@@ -223,7 +222,7 @@ def iam_statements() -> dict[str, dict]:
     """The IAM pipeline role's statements, by sid: its one managed policy, attached by the fixed layer."""
     attachments = aws_stack.stack(ROOT_STACK)["resource"]["aws_iam_role_policy_attachment"]
     # The other attachment is the AI node's own policy on its role (TheAiNode).
-    # And the reads: ReadOnlyAccess and its floor on the plan and apply roles (ThePlanRoleOnlyReads).
+    # And the reads: ReadOnlyAccess and its floor on the plan and apply roles (TheReadsUnderReadOnlyAccess).
     assert set(attachments) == {"iam", "ai_node", "ai_node_guard", "reads"}, set(attachments)
     attachment = attachments["iam"]
     assert (attachment["role"], attachment["policy_arn"]) == ("${aws_iam_role.iam.name}", "${aws_iam_policy.iam.arn}")
@@ -513,9 +512,38 @@ class EachRoleTrustsOneSubject(unittest.TestCase):
 
 
 class ThePlanRoleOnlyReads(unittest.TestCase):
+    def test_every_plan_action_is_a_read(self) -> None:
+        self.assertEqual([action for action in allowed("data.aws_iam_policy_document.plan") if not READ_VERB.match(action)], [])
+
+    def test_no_plan_action_returns_a_workload_s_data(self) -> None:
+        plan = statements("data.aws_iam_policy_document.plan", CI_STACK)
+        state = plan["ReadTheStateObjects"]
+        self.assertEqual(state["resources"], '${[for key in concat(local.ci_state_keys, [local.ci.state_key, local.ci.root.state_key]) : "${local.state_bucket}/${key}*"]}')
+        # The two data calls a refresh makes, each returning what the states hold: the state objects, and an SSM
+        # parameter's value, which the provider reads decrypted (6.72.0 internal/service/ssm/parameter.go), under the
+        # managed names only. Its decryption is the parameters' key's to grant through SSM, so kms:Decrypt stays
+        # out of every statement (root ADR-0627's 2026-12-04 note).
+        parameters = plan["ReadTheStacksParameters"]
+        self.assertEqual((parameters["actions"], parameters["resources"]),
+                         (["ssm:GetParameter", "ssm:ListTagsForResource"], "${local.managed_parameters}"))
+        managed = body("local.managed_parameters", CI_STACK)
+        self.assertIn("local.ci.managed_names", managed)
+        self.assertIn(":parameter/${name}-*", managed)
+        exceptions = {("s3:GetObject", "ReadTheStateObjects"), ("ssm:GetParameter", "ReadTheStacksParameters")}
+        for sid, statement in plan.items():
+            if statement.get("effect", "Allow") != "Allow":
+                continue
+            for call in DATA_CALLS:
+                matching = [action for action in statement.get("actions", [])
+                            if fnmatch.fnmatchcase(call, action) and (call, sid) not in exceptions]
+                self.assertEqual(matching, [], f"{sid}: the plan role may call {call}")
+
+
+class TheReadsUnderReadOnlyAccess(unittest.TestCase):
     """What the plan and apply roles read is the fixed layer's (infra/aws-ci-root reads.tf, coordinator 2026-12-09,
     W133): AWS's ReadOnlyAccess, so a new resource type never breaks every plan for want of a hand-listed read, under a
-    floor that refuses a workload's data. The plan role holds nothing of infra/aws-ci."""
+    floor that refuses a workload's data. infra/aws-ci's hand list (plan.tf) goes in the next pull request, once this
+    layer is applied."""
 
     def test_the_plan_and_apply_roles_read_through_read_only_access_and_the_floor(self) -> None:
         self.assertEqual(ci()["read_only"]["policy"], "arn:aws:iam::aws:policy/ReadOnlyAccess")
@@ -526,7 +554,6 @@ class ThePlanRoleOnlyReads(unittest.TestCase):
             self.assertIn(policy, attachment["for_each"])
         # The floor's policy sits under the fixed layer's path, which the IAM pipeline never detaches.
         self.assertEqual(body("aws_iam_policy.reads", ROOT_STACK)["path"], "${local.ci.root.path}")
-        self.assertEqual(role_documents("plan"), [])
 
     def test_every_call_beyond_read_only_access_is_a_read(self) -> None:
         [beyond] = [s for s in statements("data.aws_iam_policy_document.reads", ROOT_STACK).values()
@@ -581,6 +608,8 @@ SSM_CALLS = {"ssm:AddTagsToResource", "ssm:DeleteParameter", "ssm:DescribeParame
              "ssm:ListTagsForResource", "ssm:PutParameter", "ssm:RemoveTagsFromResource",
              # The AI node's registration and association (root ADR-0643, TheAiNode): reads, and the apply role's writes.
              "ssm:DescribeActivations", "ssm:DescribeAssociation", "ssm:DescribeDocument",
+             # A refresh of that document reads its content and sharing too (the plan role).
+             "ssm:DescribeDocumentPermission", "ssm:GetDocument",
              "ssm:CreateActivation", "ssm:DeleteActivation", "ssm:CreateAssociation", "ssm:DeleteAssociation",
              "ssm:UpdateAssociation"}
 # A key's cryptography: who may do these is the key's own policy, never the CI roles' IAM.
@@ -837,8 +866,8 @@ class TheParametersAndTheirKey(unittest.TestCase):
 
 
 class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
-    def test_every_type_s_service_is_written_by_the_apply(self) -> None:
-        # Reading is ReadOnlyAccess's, every service's (ThePlanRoleOnlyReads).
+    def test_every_type_s_service_is_read_by_the_plan_and_written_by_the_apply(self) -> None:
+        reads = {action.split(":")[0] for action in allowed("data.aws_iam_policy_document.plan")}
         writes = {action.split(":")[0] for action in role_allowed("apply")}
         for name, stack in ci()["stacks"].items():
             parsed = aws_stack.stack(directory(stack))
@@ -849,6 +878,7 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
                     service = service_of(type_)
                     if service is None:
                         continue
+                    self.assertIn(service, reads, f"{name}: {kind} {type_} reads {service}, which the plan role does not")
                     if kind == "resource":
                         self.assertIn(service, writes, f"{name}: resource {type_} writes {service}, which the apply role does not")
 
@@ -1327,6 +1357,10 @@ class TheEdgeRoles(unittest.TestCase):
                          (["kms:*"], [{"type": "AWS", "identifiers": ["arn:aws:iam::${local.account}:root"]}]))
         self.assertNotIn("dynamic", policy)
         self.assertNotIn("temporary_key_users", ci()["cloudflare"])
+        [read] = [each for each in body("data.aws_iam_policy_document.plan", CI_STACK)["statement"]
+                  if each.get("sid") == "ReadWhatTheStacksManage"]
+        self.assertLessEqual({"kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListAliases",
+                              "kms:ListResourceTags"}, set(read["actions"]))
 
 if __name__ == "__main__":
     unittest.main()
