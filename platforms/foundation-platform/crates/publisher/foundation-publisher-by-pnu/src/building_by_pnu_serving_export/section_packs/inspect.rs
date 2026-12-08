@@ -8,20 +8,21 @@
 use anyhow::Context;
 use serde_json::{json, Value as JsonValue};
 
-use super::super::optional_env;
 use super::read::{self, Found, PackView, Resolved};
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_serving_manifest::ServedManifest;
 use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
 use crate::r2_layout::{by_pnu, by_pnu_packs};
+use foundation_shared_kernel::settings;
 
 /// Runs the inspection.
 ///
 /// # Errors
 /// Returns an error when the PNU is malformed or a pack cannot be read.
 pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
-    let env = |name: &str| optional_env(&lane.env(name));
+    let env =
+        |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&lane.env(name))?) };
     let pnu =
         env("INSPECT_PNU")?.with_context(|| format!("{} is required", lane.env("INSPECT_PNU")))?;
     let output = ProfileStoreConfig::parse(

@@ -754,9 +754,8 @@ pub(super) mod tests {
 
     #[test]
     fn spark_fixture_matches_catalog_identity_and_public_dtos() -> anyhow::Result<()> {
-        let manifest_dir =
-            std::env::var("CARGO_MANIFEST_DIR").context("Cargo test manifest directory")?;
-        let path = std::path::Path::new(&manifest_dir)
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+        let path = std::path::Path::new(manifest_dir)
             .join("../../../infra/lakehouse/spark/tests/fixtures/building_panel_gold_row.json");
         let row: JsonMap<String, JsonValue> = serde_json::from_slice(&std::fs::read(path)?)?;
         let artifact = build(&provenance(), &row)?;

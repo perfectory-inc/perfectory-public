@@ -17,6 +17,7 @@
 pub mod building_document;
 pub mod section_packs;
 
+use foundation_shared_kernel::settings;
 use std::{
     collections::{hash_map::DefaultHasher, BTreeSet, HashSet},
     env,
@@ -200,13 +201,13 @@ struct ServingExportEntry {
 impl ServingExportConfig {
     fn from_env() -> anyhow::Result<Self> {
         refuse_removed_switches(LANE, &["ALLOW_OVERWRITE", "ALLOW_REPOINT"])?;
-        let confirm = optional_env(CONFIRM_ENV)?.unwrap_or_default();
+        let confirm = settings::one(CONFIRM_ENV)?.unwrap_or_default();
         ensure!(
             confirm.eq_ignore_ascii_case("true"),
             "{CONFIRM_ENV} must be true"
         );
 
-        let target_generation = optional_env(TARGET_GENERATION_ENV)?
+        let target_generation = settings::one(TARGET_GENERATION_ENV)?
             .with_context(|| format!("{TARGET_GENERATION_ENV} is required"))?
             .parse::<u64>()
             .with_context(|| format!("{TARGET_GENERATION_ENV} must be a positive integer"))?;
@@ -215,8 +216,8 @@ impl ServingExportConfig {
             "{TARGET_GENERATION_ENV} must be at least 1"
         );
 
-        let patch = patch_export::from_env(LANE, optional_env)?;
-        let pnu_allowlist = optional_env(PNU_ALLOWLIST_PATH_ENV)?
+        let patch = patch_export::from_env(LANE, |name| Ok(settings::one(name)?))?;
+        let pnu_allowlist = settings::one(PNU_ALLOWLIST_PATH_ENV)?
             .map(|raw| {
                 let path = Path::new(raw.as_str());
                 // A patch's change set may hold only deletes; a rehearsal allowlist names someone.
@@ -234,30 +235,30 @@ impl ServingExportConfig {
 
         Ok(Self {
             output: ProfileStoreConfig::parse(
-                optional_env(OUTPUT_STORAGE_DRIVER_ENV)?
+                settings::one(OUTPUT_STORAGE_DRIVER_ENV)?
                     .unwrap_or_else(|| "local".to_owned())
                     .as_str(),
-                local_root(optional_env(OUTPUT_ROOT_ENV)?),
+                local_root(settings::one(OUTPUT_ROOT_ENV)?),
             )
             .with_context(|| format!("{OUTPUT_STORAGE_DRIVER_ENV}/{OUTPUT_ROOT_ENV}"))?,
             target_generation,
-            expected_row_count: optional_env(EXPECTED_ROW_COUNT_ENV)?
+            expected_row_count: settings::one(EXPECTED_ROW_COUNT_ENV)?
                 .map(|value| parse_positive_u64(value.as_str(), EXPECTED_ROW_COUNT_ENV))
                 .transpose()?,
-            max_concurrency: optional_env(MAX_CONCURRENCY_ENV)?
+            max_concurrency: settings::one(MAX_CONCURRENCY_ENV)?
                 .map(|value| parse_max_concurrency(value.as_str()))
                 .transpose()?
                 .unwrap_or(DEFAULT_MAX_CONCURRENCY),
-            summary_path: optional_env(SUMMARY_PATH_ENV)?.map(PathBuf::from),
+            summary_path: settings::one(SUMMARY_PATH_ENV)?.map(PathBuf::from),
             pnu_allowlist,
             patch,
             // On by default: the bucket is the record (root ADR-0062), so a re-run skips
             // every object one paged listing says is already there instead of paying a
             // conditional put and a read-back per object. Off means every object is
             // byte-verified against the store again.
-            resume_from_listing: optional_env(RESUME_FROM_LISTING_ENV)?
+            resume_from_listing: settings::one(RESUME_FROM_LISTING_ENV)?
                 .is_none_or(|value| value.eq_ignore_ascii_case("true")),
-            pnu_prefix: optional_env(PNU_PREFIX_ENV)?
+            pnu_prefix: settings::one(PNU_PREFIX_ENV)?
                 .map(|raw| {
                     ensure!(
                         (1..=10).contains(&raw.len())
@@ -267,10 +268,10 @@ impl ServingExportConfig {
                     Ok(raw)
                 })
                 .transpose()?,
-            expected_gold_snapshot: optional_env(EXPECTED_GOLD_SNAPSHOT_ENV)?,
-            fresh_generation: optional_env(FRESH_GENERATION_ENV)?
+            expected_gold_snapshot: settings::one(EXPECTED_GOLD_SNAPSHOT_ENV)?,
+            fresh_generation: settings::one(FRESH_GENERATION_ENV)?
                 .is_some_and(|value| value.eq_ignore_ascii_case("true")),
-            fresh_check_marker: optional_env(FRESH_CHECK_MARKER_ENV)?.map(PathBuf::from),
+            fresh_check_marker: settings::one(FRESH_CHECK_MARKER_ENV)?.map(PathBuf::from),
         })
     }
 }
@@ -647,14 +648,6 @@ fn write_summary(path: &Path, summary: &impl Serialize) -> anyhow::Result<()> {
         .context("failed to serialize the serving export summary")?;
     std::fs::write(path, payload)
         .with_context(|| format!("failed to write the summary {}", path.display()))
-}
-
-fn optional_env(name: &str) -> anyhow::Result<Option<String>> {
-    match env::var(name) {
-        Ok(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
-        Ok(_) | Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    }
 }
 
 fn parse_positive_u64(value: &str, name: &str) -> anyhow::Result<u64> {

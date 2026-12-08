@@ -25,13 +25,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context};
 
-use super::super::optional_env;
 use super::bake::{summary_schema_version, PackExportSummary};
 use super::gate::{self, EqualityEvidence};
 use super::publish;
 use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
 use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
+use foundation_shared_kernel::settings;
 
 #[derive(Clone, Debug)]
 pub struct EqualityConfig {
@@ -46,11 +46,11 @@ pub struct EqualityConfig {
 impl EqualityConfig {
     async fn from_env(lane: ByPnuLane) -> anyhow::Result<Self> {
         let required = |name: &str| -> anyhow::Result<String> {
-            optional_env(&lane.env(name))?
+            settings::one(&lane.env(name))?
                 .with_context(|| format!("{} is required", lane.env(name)))
         };
         let summary_dir = PathBuf::from(required("PACK_SUMMARY_DIR")?);
-        let stated = optional_env(&lane.env("PACK_EXPECTED_DOCUMENT_COUNT"))?
+        let stated = settings::one(&lane.env("PACK_EXPECTED_DOCUMENT_COUNT"))?
             .map(|raw| raw.parse::<u64>())
             .transpose()
             .context("the expected document count must be a number")?;
@@ -115,7 +115,8 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
         config.generation,
         config.evidence_path.display()
     );
-    let env = |name: &str| optional_env(&lane.env(name));
+    let env =
+        |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&lane.env(name))?) };
     let output = ProfileStoreConfig::parse(
         env("OUTPUT_STORAGE_DRIVER")?
             .unwrap_or_else(|| "local".to_owned())

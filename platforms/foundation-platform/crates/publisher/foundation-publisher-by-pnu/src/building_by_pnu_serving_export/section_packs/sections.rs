@@ -300,8 +300,8 @@ mod tests {
     };
 
     pub fn fixture_document() -> anyhow::Result<BuildingByPnuDocument> {
-        let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")?;
-        let path = std::path::Path::new(&manifest_dir)
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+        let path = std::path::Path::new(manifest_dir)
             .join("../../../infra/lakehouse/spark/tests/fixtures/building_panel_gold_row.json");
         let row = serde_json::from_slice(&std::fs::read(path)?)?;
         let provenance = super::super::super::building_document::GoldSnapshotProvenance {
