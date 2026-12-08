@@ -680,6 +680,18 @@ class TheAiNode(unittest.TestCase):
         for name in ("local.ai_node", "local.ai_node_role", "local.ai_node_document"):
             self.assertEqual(body(name, ROOT_STACK), body(name, CI_STACK), name)
 
+    def test_no_role_the_stacks_make_steps_around_the_guard(self) -> None:
+        # A role the apply makes carries the workload boundary, not the guard: the boundary refuses it the same shell,
+        # documents, associations, activations and the node's role.
+        boundary = statements("data.aws_iam_policy_document.workload_boundary", ROOT_STACK)
+        shell = boundary["NoSystemsManagerShellOrNodeChange"]
+        self.assertEqual((shell["effect"], shell["resources"]), ("Deny", ["*"]))
+        guard = statements("data.aws_iam_policy_document.ai_node_guard", ROOT_STACK)
+        self.assertLessEqual(set(guard["NoShellAndNoDocumentWrites"]["actions"]), set(shell["actions"]))
+        self.assertLessEqual(set(guard["AnAssociationRunsOnlyTheAiNodesDocument"]["actions"]) | {"ssm:CreateActivation"}, set(shell["actions"]))
+        role = boundary["NoAiNodeRole"]
+        self.assertEqual((role["effect"], role["actions"], role["resources"]), ("Deny", ["iam:PassRole"], ["${local.ai_node_role}"]))
+
     def test_the_apply_role_only_registers_the_node_and_associates_its_document(self) -> None:
         node = statements("data.aws_iam_policy_document.apply_node", CI_STACK)
         self.assertEqual(set(node), {"AssociateOnlyTheAiNodesDocument", "RegisterTheAiNode", "HandTheNodeRoleToSystemsManager"})

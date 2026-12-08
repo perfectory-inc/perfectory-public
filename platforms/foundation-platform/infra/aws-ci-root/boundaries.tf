@@ -274,6 +274,36 @@ data "aws_iam_policy_document" "workload_boundary" {
     actions   = ["sts:AssumeRole", "sts:AssumeRoleWithWebIdentity", "sts:TagSession"]
     resources = [local.ci_roles, local.root_roles]
   }
+  # The AI node (root ADR-0643): a role the stacks make gets no shell by Systems Manager, writes no document, makes no
+  # association or activation and never holds the node's role, so none steps around the guard the CI roles carry
+  # (ai-node.tf ai_node_guard). The node's own role carries this boundary too and needs none of it.
+  statement {
+    sid    = "NoSystemsManagerShellOrNodeChange"
+    effect = "Deny"
+    actions = [
+      "ssm:CreateActivation",
+      "ssm:CreateAssociation",
+      "ssm:CreateAssociationBatch",
+      "ssm:CreateDocument",
+      "ssm:DeleteDocument",
+      "ssm:ModifyDocumentPermission",
+      "ssm:ResumeSession",
+      "ssm:SendCommand",
+      "ssm:StartAutomationExecution",
+      "ssm:StartSession",
+      "ssm:UpdateAssociation",
+      "ssm:UpdateDocument",
+      "ssm:UpdateDocumentDefaultVersion",
+      "ssm:UpdateDocumentMetadata",
+    ]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "NoAiNodeRole"
+    effect    = "Deny"
+    actions   = ["iam:PassRole"]
+    resources = [local.ai_node_role]
+  }
 }
 
 # Made by infra/aws-ci until root ADR-0640, under the same name and path, and adopted as it was.
