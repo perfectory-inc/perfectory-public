@@ -3,11 +3,13 @@ use super::{
     input_evidence::FileEvidence, source_inputs::ExactInputs, ExportConfig, HistoryWitness,
     SourceSelector,
 };
+use crate::silver_handoff_io::utc_setting;
 use anyhow::{ensure, Context};
 use chrono::{DateTime, NaiveDate, Utc};
 use collection_application::ports::{BronzeIngestRepository, BronzeIngestUnitOfWork};
 use collection_domain::{BronzeObject, SnapshotBasis, SnapshotGranularity};
 use collection_infrastructure::{PgBronzeIngestRepository, PgBronzeIngestUnitOfWork};
+use foundation_shared_kernel::settings::{self, setting, Database};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -80,16 +82,19 @@ pub struct CommittedInputs {
 pub(super) async fn from_env(
     exact: Option<&ExactInputs>,
 ) -> anyhow::Result<Option<CommittedInputs>> {
-    match std::env::var(VERIFY_ENV) {
-        Err(std::env::VarError::NotPresent) => return Ok(None),
-        Ok(value) if value == "1" => {}
-        _ => anyhow::bail!("{VERIFY_ENV} must be 1 when supplied"),
+    match settings::one(VERIFY_ENV)?.as_deref() {
+        None => return Ok(None),
+        Some("1") => {}
+        Some(_) => anyhow::bail!("{VERIFY_ENV} must be 1 when supplied"),
     }
     let exact = exact.context("committed FLOOR export requires exact floor/title inputs")?;
-    let history = HistoryWitness::from_lookup(&mut |key| std::env::var(key).ok(), true)?;
+    let history = HistoryWitness::from_lookup(&mut |key| settings::one(key).ok().flatten(), true)?;
     // A retry may not silently choose a different time. The scheduler owns the retained time.
-    super::parse_utc_env(RETAINED_TIME_ENV)?;
-    let pool = PgPool::connect(&super::required_env("DATABASE_URL")?)
+    utc_setting(
+        &settings::load_args([setting(RETAINED_TIME_ENV).required(true)])?,
+        RETAINED_TIME_ENV,
+    )?;
+    let pool = PgPool::connect(&settings::load::<Database>()?.url)
         .await
         .context("cannot read Foundation Bronze ledger")?;
     let floor = load(&pool, SourceRole::Floor, &exact.floor).await?;

@@ -1,10 +1,8 @@
 //! Inputs-only, authenticated receipt for the remote Iceberg preflight.
-use std::{
-    env::VarError,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context};
+use foundation_shared_kernel::settings;
 use serde::Serialize;
 
 use super::{
@@ -13,16 +11,15 @@ use super::{
 };
 
 pub(super) fn path_from_env() -> anyhow::Result<Option<PathBuf>> {
-    parse_path(std::env::var(
+    parse_path(settings::one(
         "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SOURCE_INSPECTION_PATH",
-    ))
+    )?)
 }
 
-fn parse_path(value: Result<String, VarError>) -> anyhow::Result<Option<PathBuf>> {
+fn parse_path(value: Option<String>) -> anyhow::Result<Option<PathBuf>> {
     match value {
-        Err(VarError::NotPresent) => Ok(None),
-        Err(error) => Err(error).context("invalid source inspection path"),
-        Ok(path) => {
+        None => Ok(None),
+        Some(path) => {
             ensure!(
                 !path.trim().is_empty() && !path.contains('\0'),
                 "source inspection path must not be blank or contain NUL"
@@ -123,20 +120,14 @@ mod tests {
 
     #[test]
     fn supplied_inspection_path_never_falls_back_to_export() -> anyhow::Result<()> {
-        assert_eq!(parse_path(Err(VarError::NotPresent))?, None);
+        assert_eq!(parse_path(None)?, None);
         assert_eq!(
-            parse_path(Ok("receipt.json".to_owned()))?,
+            parse_path(Some("receipt.json".to_owned()))?,
             Some(PathBuf::from("receipt.json"))
         );
         for value in ["", "   ", "\t\n", "bad\0path"] {
-            assert!(parse_path(Ok(value.to_owned())).is_err());
+            assert!(parse_path(Some(value.to_owned())).is_err());
         }
-        assert!(
-            parse_path(Err(VarError::NotUnicode(std::ffi::OsString::from(
-                "invalid"
-            ))))
-            .is_err()
-        );
         Ok(())
     }
 

@@ -31,10 +31,10 @@ use serde_json::{json, Value as JsonValue};
 use sha2::{Digest as _, Sha256};
 
 use crate::silver_handoff_io::{
-    already_exported, one_of_path_or_key, open_sink, open_source, optional_env,
-    refuse_existing_outputs, required_env, HandoffSink, InputSource, OutputSink, PathOrKey,
-    SeekableSource, GZIP_LEVEL,
+    already_exported, one_of_path_or_key, open_sink, open_source, refuse_existing_outputs,
+    HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource, GZIP_LEVEL,
 };
+use foundation_shared_kernel::settings::{self, setting};
 
 /// The source contract, embedded once: the collector lands the base by the same bytes.
 pub const CONTRACT_JSON: &str =
@@ -175,21 +175,31 @@ struct ExportConfig {
 
 impl ExportConfig {
     fn from_env() -> anyhow::Result<Self> {
-        let input = match one_of_path_or_key(
-            &format!("{ENV_PREFIX}_INPUT_PATH"),
-            &format!("{ENV_PREFIX}_INPUT_OBJECT_KEY"),
-        )? {
-            PathOrKey::Path(path) => InputSource::LocalPath(path),
-            PathOrKey::Key(key) => InputSource::R2Object(key),
-        };
-        let output = match one_of_path_or_key(
-            &format!("{ENV_PREFIX}_OUTPUT_PATH"),
-            &format!("{ENV_PREFIX}_OUTPUT_OBJECT_KEY"),
-        )? {
-            PathOrKey::Path(path) => OutputSink::LocalPath(path),
-            PathOrKey::Key(key) => OutputSink::R2Object(key),
-        };
-        let base_month = required_env(&format!("{ENV_PREFIX}_BASE_MONTH"))?;
+        let name = |suffix: &str| format!("{ENV_PREFIX}_{suffix}");
+        let given = settings::load_args(
+            [
+                "INPUT_PATH",
+                "INPUT_OBJECT_KEY",
+                "OUTPUT_PATH",
+                "OUTPUT_OBJECT_KEY",
+                "BASE_MONTH",
+                "SOURCE_SNAPSHOT_ID",
+                "KIND",
+                "SUMMARY_PATH",
+            ]
+            .map(|suffix| setting(&name(suffix))),
+        )?;
+        let input =
+            match one_of_path_or_key(&given, &name("INPUT_PATH"), &name("INPUT_OBJECT_KEY"))? {
+                PathOrKey::Path(path) => InputSource::LocalPath(path),
+                PathOrKey::Key(key) => InputSource::R2Object(key),
+            };
+        let output =
+            match one_of_path_or_key(&given, &name("OUTPUT_PATH"), &name("OUTPUT_OBJECT_KEY"))? {
+                PathOrKey::Path(path) => OutputSink::LocalPath(path),
+                PathOrKey::Key(key) => OutputSink::R2Object(key),
+            };
+        let base_month = given.required(&name("BASE_MONTH"))?;
         ensure!(
             base_month.len() == 6 && base_month.bytes().all(|b| b.is_ascii_digit()),
             "{ENV_PREFIX}_BASE_MONTH must be YYYYMM"
@@ -197,10 +207,10 @@ impl ExportConfig {
         Ok(Self {
             input,
             output,
-            summary_path: optional_env(&format!("{ENV_PREFIX}_SUMMARY_PATH"))?.map(PathBuf::from),
-            source_snapshot_id: required_env(&format!("{ENV_PREFIX}_SOURCE_SNAPSHOT_ID"))?,
+            summary_path: given.optional(&name("SUMMARY_PATH")).map(PathBuf::from),
+            source_snapshot_id: given.required(&name("SOURCE_SNAPSHOT_ID"))?,
             base_month,
-            layout: KindLayout::of(&required_env(&format!("{ENV_PREFIX}_KIND"))?)?,
+            layout: KindLayout::of(&given.required(&name("KIND"))?)?,
         })
     }
 

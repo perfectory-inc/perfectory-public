@@ -8,6 +8,7 @@
 //! (cgroup v2), or `memory.limit_in_bytes` (v1) on the cgroup `/proc/self/cgroup` names, and on every ancestor,
 //! since a slice's cap bounds everything under it. A limit is a share of the whole cgroup, so what
 //! is left is the limit minus the cgroup's current usage. The host's `MemAvailable` bounds it too.
+use foundation_shared_kernel::settings;
 use std::path::{Path, PathBuf};
 
 const CGROUP_V2_ROOT: &str = "/sys/fs/cgroup";
@@ -122,7 +123,7 @@ pub fn available_bytes_with(
 /// endpoint states no task limit. A task whose stats cannot be read counts as using nothing.
 #[must_use]
 pub fn ecs_task_headroom() -> Option<u64> {
-    let base = std::env::var(ECS_METADATA_ENV).ok()?;
+    let base = settings::one(ECS_METADATA_ENV).ok().flatten()?;
     let limit = task_limit_bytes(&ecs_get(&base, "/task")?)?;
     let used = ecs_get(&base, "/task/stats")
         .and_then(|stats| task_usage_bytes(&stats))

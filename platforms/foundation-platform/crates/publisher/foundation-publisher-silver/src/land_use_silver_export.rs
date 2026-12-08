@@ -40,10 +40,11 @@ use serde_json::json;
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 use crate::provider_csv;
 use crate::silver_handoff_io::{
-    already_exported, bronze_reader, one_of_path_or_key, open_sink, open_source, optional_env,
-    refuse_existing_outputs, required_env, HandoffSink, InputSource, OutputSink, PathOrKey,
-    SeekableSource, GZIP_LEVEL,
+    already_exported, bronze_reader, one_of_path_or_key, open_sink, open_source,
+    refuse_existing_outputs, HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource,
+    GZIP_LEVEL,
 };
+use foundation_shared_kernel::settings::{self, setting};
 
 /// The gzip level of the member's UTF-8 copy `DuckDB` reads: the fastest, since the copy lives for
 /// one run (`GZIP_LEVEL` is the handoff's, which is kept).
@@ -654,14 +655,20 @@ struct ExportConfig {
 impl ExportConfig {
     fn from_env(lane: &Lane) -> anyhow::Result<Self> {
         let prefix = lane.env_prefix;
-        let input = one_of_path_or_key(
-            &format!("{prefix}_INPUT_PATH"),
-            &format!("{prefix}_INPUT_OBJECT_KEY"),
+        let name = |suffix: &str| format!("{prefix}_{suffix}");
+        let given = settings::load_args(
+            [
+                "INPUT_PATH",
+                "INPUT_OBJECT_KEY",
+                "OUTPUT_PATH",
+                "OUTPUT_OBJECT_KEY",
+                "SOURCE_SNAPSHOT_ID",
+                "SUMMARY_PATH",
+            ]
+            .map(|suffix| setting(&name(suffix))),
         )?;
-        let output = one_of_path_or_key(
-            &format!("{prefix}_OUTPUT_PATH"),
-            &format!("{prefix}_OUTPUT_OBJECT_KEY"),
-        )?;
+        let input = one_of_path_or_key(&given, &name("INPUT_PATH"), &name("INPUT_OBJECT_KEY"))?;
+        let output = one_of_path_or_key(&given, &name("OUTPUT_PATH"), &name("OUTPUT_OBJECT_KEY"))?;
         Ok(Self {
             input: match input {
                 PathOrKey::Path(path) => InputSource::LocalPath(path),
@@ -671,8 +678,8 @@ impl ExportConfig {
                 PathOrKey::Path(path) => OutputSink::LocalPath(path),
                 PathOrKey::Key(key) => OutputSink::R2Object(key),
             },
-            summary_path: optional_env(&format!("{prefix}_SUMMARY_PATH"))?.map(PathBuf::from),
-            source_snapshot_id: required_env(&format!("{prefix}_SOURCE_SNAPSHOT_ID"))?,
+            summary_path: given.optional(&name("SUMMARY_PATH")).map(PathBuf::from),
+            source_snapshot_id: given.required(&name("SOURCE_SNAPSHOT_ID"))?,
         })
     }
 

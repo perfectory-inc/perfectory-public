@@ -14,6 +14,7 @@
 //! promotions ledger where the host keeps one (root ADR-0490 §5, `host_promotions_ledger`): the
 //! readiness judgement appends a granted promotion there, and it is served with no pull request.
 
+use foundation_shared_kernel::settings;
 use std::path::Path;
 
 use anyhow::{bail, ensure, Context};
@@ -67,16 +68,15 @@ fn parse(contract_json: &str) -> anyhow::Result<Value> {
 /// promotion yet; no such directory is not the host.
 fn host_ledger(contract: &Value) -> anyhow::Result<Option<String>> {
     let declared = contract.get("host_promotions_ledger");
-    let path = match std::env::var(LEDGER_ENV) {
-        Ok(path) if !path.is_empty() => Some(path),
-        _ => ["path", "container_path"].iter().find_map(|key| {
+    let path = settings::one(LEDGER_ENV)?.or_else(|| {
+        ["path", "container_path"].iter().find_map(|key| {
             declared
                 .and_then(|declared| declared.get(key))
                 .and_then(Value::as_str)
                 .filter(|path| Path::new(path).parent().is_some_and(Path::is_dir))
                 .map(str::to_owned)
-        }),
-    };
+        })
+    });
     match path {
         Some(path) if Path::new(&path).is_file() => std::fs::read_to_string(&path)
             .map(Some)

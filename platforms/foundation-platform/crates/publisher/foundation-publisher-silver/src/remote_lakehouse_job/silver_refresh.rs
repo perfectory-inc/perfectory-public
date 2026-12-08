@@ -21,6 +21,7 @@
 //! vintage whose objects, read by their ZIP member names, cover the contract's regions
 //! (`land.rs`). Steps 2 and 3 are the same: the table's own record, the lane's existing export,
 //! the same load.
+use foundation_shared_kernel::settings;
 use std::collections::BTreeSet;
 
 use anyhow::{ensure, Context};
@@ -97,7 +98,7 @@ pub(super) fn stop() -> anyhow::Result<()> {
 pub(super) const FAMILY_INSTANCE: &str = "hub-lane-family";
 
 pub(super) async fn run() -> anyhow::Result<()> {
-    let mut lookup = |name: &str| std::env::var(name).ok();
+    let mut lookup = |name: &str| settings::one(name).ok().flatten();
     let instance = super::required_lookup(&mut lookup, LANE_ENV)?;
     let plan = super::optional_bool_lookup(&mut lookup, PLAN_ENV)?.unwrap_or(false);
     let started = chrono::Utc::now();
@@ -688,7 +689,7 @@ async fn refresh_parts(
     }
     let manifest = manifest.context("a part load has a manifest")?;
     let bucket = super::required_lookup(
-        &mut |name: &str| std::env::var(name).ok(),
+        &mut |name: &str| settings::one(name).ok().flatten(),
         "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
     )?;
     let evidence_name = release.run_identity(contract.lane.id());
