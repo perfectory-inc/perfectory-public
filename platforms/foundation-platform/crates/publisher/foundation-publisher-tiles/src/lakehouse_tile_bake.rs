@@ -54,6 +54,7 @@ use foundation_outbox::object_storage::R2ObjectStorage;
 use foundation_shared_kernel::ids::{
     FileAssetId, StaffId, VectorTileBuildJobId, VectorTileReleaseId,
 };
+use foundation_shared_kernel::settings::{self, setting, Database};
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
@@ -63,7 +64,6 @@ use uuid::Uuid;
 use crate::boundary_static_release_publish::{
     bounded_failure_reason, create_only_upload_and_rehash,
 };
-use crate::public_data_control_support::{optional_env_value, required_env_value};
 use crate::static_release_url::public_tiles_base_url;
 use crate::tile_derivative_object_storage::TileDerivativeR2Config;
 
@@ -711,14 +711,49 @@ fn rehearsal_flag(value: Option<String>) -> anyhow::Result<bool> {
     }
 }
 
+/// The release's tippecanoe image, when the unit names one.
+fn tippecanoe_image() -> anyhow::Result<Option<String>> {
+    let name = format!("{PREFIX}_TIPPECANOE_IMAGE");
+    Ok(settings::load_args([setting(&name)])?
+        .get_one::<String>(&name)
+        .cloned())
+}
+
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
-        let confirm = format!("{PREFIX}_CONFIRM");
+        let name = |suffix: &str| format!("{PREFIX}_{suffix}");
+        let required = [
+            "CONFIRM",
+            "TOOL_TIMEOUT_SECONDS",
+            "UNIT",
+            "SERVED_HANDOFF",
+            "SERVED_SUMMARY",
+            "WORK_ROOT",
+            "PUBLIC_TILES_BASE_URL",
+            "OPERATOR_STAFF_ID",
+            "BUILD_IDEMPOTENCY_KEY",
+            "PROMOTE_IDEMPOTENCY_KEY",
+        ]
+        .map(|suffix| setting(&name(suffix)).required(true));
+        let optional = [
+            name("CONTAINER_PROJECT"),
+            name("TOOLS"),
+            name("REHEARSAL"),
+            MAP_EDIT_GATEWAY_BASE_URL_ENV.to_owned(),
+            MAP_EDIT_WRITE_TOKEN_ENV.to_owned(),
+        ]
+        .map(|full| setting(&full));
+        let given = settings::load_args(required.into_iter().chain(optional))?;
+        let optional = |full: &str| given.get_one::<String>(full).cloned();
+        let var = |suffix: &str| {
+            let full = name(suffix);
+            optional(&full).with_context(|| format!("{full} is required"))
+        };
+        let confirm = name("CONFIRM");
         ensure!(
-            required_env_value(&confirm)? == "1",
+            var("CONFIRM")? == "1",
             "{confirm}=1 is required; a lakehouse bake moves the serving pointer"
         );
-        let var = |suffix: &str| required_env_value(&format!("{PREFIX}_{suffix}"));
         let timeout: u64 = var("TOOL_TIMEOUT_SECONDS")?
             .parse()
             .context("TOOL_TIMEOUT_SECONDS")?;
@@ -727,8 +762,8 @@ impl Config {
             "TOOL_TIMEOUT_SECONDS must be in 1..=43200"
         );
         let edit_store = match (
-            optional_env_value(MAP_EDIT_GATEWAY_BASE_URL_ENV)?,
-            optional_env_value(MAP_EDIT_WRITE_TOKEN_ENV)?,
+            optional(MAP_EDIT_GATEWAY_BASE_URL_ENV),
+            optional(MAP_EDIT_WRITE_TOKEN_ENV),
         ) {
             (Some(url), Some(token)) => Some((url, token)),
             (None, None) => None,
@@ -757,11 +792,9 @@ impl Config {
             promote_idempotency_key: var("PROMOTE_IDEMPOTENCY_KEY")?,
             tool_timeout: Duration::from_secs(timeout),
             edit_store,
-            container_project: container_project(optional_env_value(&format!(
-                "{PREFIX}_CONTAINER_PROJECT"
-            ))?)?,
-            tools: tool_place(optional_env_value(&format!("{PREFIX}_TOOLS"))?)?,
-            rehearsal: rehearsal_flag(optional_env_value(&format!("{PREFIX}_REHEARSAL"))?)?,
+            container_project: container_project(optional(&name("CONTAINER_PROJECT")))?,
+            tools: tool_place(optional(&name("TOOLS")))?,
+            rehearsal: rehearsal_flag(optional(&name("REHEARSAL")))?,
             maxzoom_detail: None,
             partition_prefix: None,
             feature_min_zoom: None,
@@ -1148,8 +1181,8 @@ async fn record_fold(
 /// after promotion (the tiles are already correct, and re-running the fold call is safe).
 pub async fn run() -> anyhow::Result<()> {
     let mut config = Config::from_env()?;
-    let contract = BakeContract::parse(CONTRACT_JSON)?
-        .with_release_tippecanoe(optional_env_value(&format!("{PREFIX}_TIPPECANOE_IMAGE"))?)?;
+    let contract =
+        BakeContract::parse(CONTRACT_JSON)?.with_release_tippecanoe(tippecanoe_image()?)?;
     config.maxzoom_detail = contract.maxzoom_detail.get(&config.unit_key).copied();
     config.partition_prefix = contract
         .partition_by_feature_id_prefix
@@ -1211,7 +1244,7 @@ async fn bake_in(
     work: &Path,
 ) -> anyhow::Result<()> {
     let summary = Arc::new(summary);
-    let pool = PgPool::connect(&required_env_value("DATABASE_URL")?).await?;
+    let pool = PgPool::connect(&settings::load::<Database>()?.url).await?;
     // Root ADR-0374: a unit the contract lists and Catalog does not hold yet is born from this bake.
     let newborn = if unit_exists(&pool, &config.unit_key).await? {
         None

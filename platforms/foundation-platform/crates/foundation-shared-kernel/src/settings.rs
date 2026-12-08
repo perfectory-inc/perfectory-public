@@ -65,6 +65,44 @@ pub fn load<T: Args + FromArgMatches>() -> Result<T, Refused> {
     from_env().map_err(|error| Refused(refusal(&error)))
 }
 
+/// One setting whose name is made at run time, declared as a derived one is: the name is its id and its
+/// environment name, its long name the name without `FOUNDATION_PLATFORM_` in kebab case, its value
+/// [`non_blank`]. A unit's or a lane's prefix and a shared suffix (`<PREFIX>_WORK_ROOT`) is a name a
+/// derive cannot spell; add `.required(true)` or `.value_parser(switch)` as a derived one would.
+#[must_use]
+pub fn setting(name: &str) -> clap::Arg {
+    let long = name
+        .strip_prefix("FOUNDATION_PLATFORM_")
+        .unwrap_or(name)
+        .to_ascii_lowercase()
+        .replace('_', "-");
+    clap::Arg::new(name.to_owned())
+        .long(long)
+        .env(name.to_owned())
+        .value_parser(non_blank)
+        .action(clap::ArgAction::Set)
+        .hide_env_values(true)
+}
+
+/// [`setting`]s from the process environment alone, refused as [`load`] refuses; a value is the
+/// matches' under its name (`given.get_one::<String>(NAME)`, `get_one::<bool>` for a [`switch`]).
+///
+/// # Errors
+/// Returns the refusal when a setting is missing or unusable.
+pub fn load_args(args: impl IntoIterator<Item = clap::Arg>) -> Result<clap::ArgMatches, Refused> {
+    named(Command::new("settings").args(args))
+        .no_binary_name(true)
+        .try_get_matches_from(std::iter::empty::<String>())
+        .map_err(|error| Refused(refusal(&error)))
+}
+
+/// The PostgreSQL address a command connects to, under the name sqlx and every unit give it.
+#[derive(Args, Clone, Debug)]
+pub struct Database {
+    #[arg(long = "database-url", env = "DATABASE_URL", value_parser = non_blank, hide_env_values = true)]
+    pub url: String,
+}
+
 /// Settings clap refused, in one line that names them and never a value.
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 #[error("{0}")]
@@ -299,5 +337,13 @@ mod tests {
             ),
         );
         assert_eq!(unusable(&command), ["PATH: refused"]);
+    }
+    #[test]
+    fn a_setting_named_at_run_time_is_read_and_a_missing_one_refused_by_name() {
+        let given = load_args([setting("PATH").required(true)]);
+        assert!(given.is_ok_and(|given| given.get_one::<String>("PATH").is_some()));
+        let missing = "FOUNDATION_PLATFORM_SYNTHETIC_99999_UNSET";
+        let refused = load_args([setting(missing).required(true)]);
+        assert!(refused.is_err_and(|Refused(reason)| reason.contains(missing)));
     }
 }

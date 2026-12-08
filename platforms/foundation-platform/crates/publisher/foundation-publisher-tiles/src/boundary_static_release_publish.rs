@@ -42,6 +42,7 @@ use foundation_outbox::object_storage::{
 use foundation_shared_kernel::ids::{
     FileAssetId, StaffId, VectorTileBuildJobId, VectorTileDataRevisionId, VectorTileReleaseId,
 };
+use foundation_shared_kernel::settings::{self, setting, switch};
 use reqwest::Client;
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
@@ -109,12 +110,32 @@ impl Config {
         let build_key_env = format!("{}_BUILD_IDEMPOTENCY_KEY", spec.env_prefix);
         let promote_key_env = format!("{}_PROMOTE_IDEMPOTENCY_KEY", spec.env_prefix);
         let tool_timeout_env = format!("{}_TOOL_TIMEOUT_SECONDS", spec.env_prefix);
+        let concurrency_env = format!("{}_MARTIN_CP_CONCURRENCY", spec.env_prefix);
 
+        let given = settings::load_args([
+            setting(&confirm_env).required(true).value_parser(switch),
+            setting(&dynamic_martin_env).required(true),
+            setting(&static_martin_env).required(true),
+            setting(&public_tiles_env).required(true),
+            setting(&martin_config_env).required(true),
+            setting(&work_root_env).required(true),
+            setting(&operator_env).required(true),
+            setting(&build_key_env).required(true),
+            setting(&promote_key_env).required(true),
+            setting(&tool_timeout_env).required(true),
+            setting(&concurrency_env),
+        ])?;
+        let value = |name: &str| {
+            given
+                .get_one::<String>(name)
+                .cloned()
+                .with_context(|| format!("{name} is required"))
+        };
         ensure!(
-            required_env(&confirm_env)? == "1",
+            given.get_one::<bool>(&confirm_env) == Some(&true),
             "{confirm_env}=1 is required; static publication moves the serving pointer"
         );
-        let timeout_seconds = required_env(&tool_timeout_env)?
+        let timeout_seconds = value(&tool_timeout_env)?
             .parse::<u64>()
             .with_context(|| format!("{tool_timeout_env} must be an integer"))?;
         // The bound on one external tool run (martin-cp, mbtiles, pmtiles). The national parcel
@@ -125,12 +146,11 @@ impl Config {
             (1..=43_200).contains(&timeout_seconds),
             "{tool_timeout_env} must be in 1..=43200"
         );
-        let operator = Uuid::parse_str(&required_env(&operator_env)?)
+        let operator = Uuid::parse_str(&value(&operator_env)?)
             .with_context(|| format!("{operator_env} must be a UUID"))?;
         // martin-cp parallelism. Optional; 2 is what the complex and admin bakes proved. Raising it
         // does not shorten the parcel bake, which is bound by tile writes, not by rendering.
-        let concurrency_env = format!("{}_MARTIN_CP_CONCURRENCY", spec.env_prefix);
-        let martin_cp_concurrency = match optional_env(&concurrency_env)? {
+        let martin_cp_concurrency = match given.get_one::<String>(&concurrency_env) {
             Some(value) => value
                 .parse::<u16>()
                 .with_context(|| format!("{concurrency_env} must be an integer"))?,
@@ -144,15 +164,15 @@ impl Config {
             unit_key: spec.unit_key.to_owned(),
             display_label: spec.display_label.to_owned(),
             serving_current_table: spec.serving_current_table.to_owned(),
-            dynamic_martin_base_url: base_url(&required_env(&dynamic_martin_env)?)?,
-            static_martin_base_url: base_url(&required_env(&static_martin_env)?)?,
-            public_tiles_base_url: public_tiles_base_url(&required_env(&public_tiles_env)?)
+            dynamic_martin_base_url: base_url(&value(&dynamic_martin_env)?)?,
+            static_martin_base_url: base_url(&value(&static_martin_env)?)?,
+            public_tiles_base_url: public_tiles_base_url(&value(&public_tiles_env)?)
                 .with_context(|| format!("{public_tiles_env} is not a public tile address"))?,
-            martin_config_path: PathBuf::from(required_env(&martin_config_env)?),
-            work_root: PathBuf::from(required_env(&work_root_env)?),
+            martin_config_path: PathBuf::from(value(&martin_config_env)?),
+            work_root: PathBuf::from(value(&work_root_env)?),
             operator_staff_id: StaffId::new(operator),
-            build_idempotency_key: required_env(&build_key_env)?,
-            promote_idempotency_key: required_env(&promote_key_env)?,
+            build_idempotency_key: value(&build_key_env)?,
+            promote_idempotency_key: value(&promote_key_env)?,
             tool_timeout: Duration::from_secs(timeout_seconds),
             control_timeout: Duration::from_secs(timeout_seconds).min(CONTROL_TIMEOUT_CAP),
             martin_cp_concurrency,
@@ -193,8 +213,11 @@ struct RepresentativeTile {
 /// Runs the production static-release publisher for one publication unit.
 pub async fn run(spec: &UnitStaticReleaseSpec) -> anyhow::Result<()> {
     let config = Config::from_env(spec)?;
-    let database_url = required_env("DATABASE_URL")?;
-    let pool = PgPool::connect(&database_url)
+    let given = settings::load_args([setting("DATABASE_URL").required(true)])?;
+    let database_url = given
+        .get_one::<String>("DATABASE_URL")
+        .context("DATABASE_URL is required")?;
+    let pool = PgPool::connect(database_url)
         .await
         .context("failed to connect to DATABASE_URL for static tile publication")?;
     let http = Client::builder()
@@ -316,8 +339,9 @@ pub async fn run(spec: &UnitStaticReleaseSpec) -> anyhow::Result<()> {
 /// command supplies only the environment prefix that gates the destructive confirmation.
 pub async fn run_local_mutation_guard_proof(spec: &UnitStaticReleaseSpec) -> anyhow::Result<()> {
     let confirm = format!("{}_LOCAL_PROOF_CONFIRM", spec.env_prefix);
+    let given = settings::load_args([setting(&confirm).required(true).value_parser(switch)])?;
     ensure!(
-        required_env(&confirm)? == "1",
+        given.get_one::<bool>(&confirm) == Some(&true),
         "{confirm}=1 is required for the destructive local-store proof"
     );
     let root = std::env::temp_dir().join(format!(
@@ -1113,27 +1137,6 @@ pub fn ensure_tool_success(tool: &str, output: &Output) -> anyhow::Result<()> {
         output.status,
         String::from_utf8_lossy(&output.stderr).trim()
     )
-}
-
-fn required_env(name: &str) -> anyhow::Result<String> {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
-        .with_context(|| format!("missing required environment variable {name}"))
-}
-
-/// Reads an optional variable with the same trimming as [`required_env`]: unset or blank is
-/// `None`, and a value that is not valid UTF-8 is an error rather than a silent default.
-fn optional_env(name: &str) -> anyhow::Result<Option<String>> {
-    match std::env::var(name) {
-        Ok(value) => {
-            let value = value.trim();
-            Ok((!value.is_empty()).then(|| value.to_owned()))
-        }
-        Err(std::env::VarError::NotPresent) => Ok(None),
-        Err(std::env::VarError::NotUnicode(_)) => bail!("{name} is not valid UTF-8"),
-    }
 }
 
 pub fn bounded_failure_reason(error: &anyhow::Error) -> String {

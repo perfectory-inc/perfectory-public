@@ -22,7 +22,7 @@ use serde_json::{Map, Value};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
-use crate::public_data_control_support::{optional_env_value, required_env_value};
+use foundation_shared_kernel::settings::{self, setting};
 
 /// The environment variables one unit's promotion reads.
 ///
@@ -251,11 +251,31 @@ struct Config {
 
 impl Config {
     fn from_env(unit: &UnitPromotion) -> anyhow::Result<Self> {
+        let ledger_env = match unit.revision_ledger {
+            RevisionLedger::PublicationRevisionOnBronzeObject(env)
+            | RevisionLedger::PublicationRevisionOnSourceRecord(env) => Some(env),
+            RevisionLedger::AdministrativeBoundary => None,
+        };
+        let names = [
+            unit.env.confirm,
+            unit.env.data_revision,
+            unit.env.canonical_snapshot,
+            unit.env.source_record,
+            unit.env.source_file_asset,
+            unit.env.expected_manifest,
+            unit.env.release_id,
+            unit.env.manifest_id,
+            unit.env.tiles_url,
+            unit.env.projection_load,
+            "DATABASE_URL",
+        ];
+        let given = settings::load_args(names.into_iter().chain(ledger_env).map(setting))?;
+        let optional = |name: &str| given.get_one::<String>(name).cloned();
+        let required = |name: &str| optional(name).with_context(|| format!("{name} is required"));
         let confirm = unit.env.confirm;
         if !matches!(
-            std::env::var(confirm)
+            optional(confirm)
                 .unwrap_or_default()
-                .trim()
                 .to_ascii_lowercase()
                 .as_str(),
             "1" | "true" | "yes"
@@ -263,11 +283,10 @@ impl Config {
             bail!("{confirm}=1 is required before runtime promotion");
         }
         let parse_uuid = |name: &str| -> anyhow::Result<Uuid> {
-            Uuid::parse_str(&required_env_value(name)?)
-                .with_context(|| format!("{name} must be a UUID"))
+            Uuid::parse_str(&required(name)?).with_context(|| format!("{name} must be a UUID"))
         };
         let canonical_snapshot_env = unit.env.canonical_snapshot;
-        let canonical_snapshot_id = required_env_value(canonical_snapshot_env)?;
+        let canonical_snapshot_id = required(canonical_snapshot_env)?;
         if canonical_snapshot_id.is_empty()
             || canonical_snapshot_id == "0"
             || !canonical_snapshot_id
@@ -277,7 +296,7 @@ impl Config {
             bail!("{canonical_snapshot_env} must be a positive decimal snapshot id");
         }
         let tiles_url_env = unit.env.tiles_url;
-        let tiles_url_template = required_env_value(tiles_url_env)?;
+        let tiles_url_template = required(tiles_url_env)?;
         // The same shape `vector_tile_release_route_check` enforces in SQL, stated here so the
         // operator is told which segment is wrong rather than reading a constraint name.
         let route_suffix = format!("/{}/{{z}}/{{x}}/{{y}}", unit.unit_key);
@@ -286,7 +305,7 @@ impl Config {
         }
         let expected_manifest_env = unit.env.expected_manifest;
         Ok(Self {
-            database_url: required_env_value("DATABASE_URL")?,
+            database_url: required("DATABASE_URL")?,
             data_revision: parse_uuid(unit.env.data_revision)?,
             canonical_snapshot_id,
             source_record_id: parse_uuid(unit.env.source_record)?,
@@ -301,7 +320,7 @@ impl Config {
                 RevisionLedger::AdministrativeBoundary
                 | RevisionLedger::PublicationRevisionOnBronzeObject(_) => None,
             },
-            expected_manifest_id: optional_env_value(expected_manifest_env)?
+            expected_manifest_id: optional(expected_manifest_env)
                 .map(|value| {
                     Uuid::parse_str(&value)
                         .with_context(|| format!("{expected_manifest_env} must be a UUID"))
@@ -673,47 +692,4 @@ async fn insert_release(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn carried_legacy_releases_do_not_block_a_new_selection() {
-        const CHILD: &str = "CARRIED_RELEASE_GUARD_TEST_CHILD";
-        if std::env::var_os(CHILD).is_none() {
-            let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "vector_tile_runtime_promote::tests::carried_legacy_releases_do_not_block_a_new_selection", "--nocapture"])
-                .env(CHILD, "1")
-                .env("FOUNDATION_PLATFORM_RUNTIME_ENV", "production")
-                .output().unwrap();
-            assert!(
-                output.status.success(),
-                "{}{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            );
-            return;
-        }
-        let promoted = Uuid::from_u128(1);
-        let loopback = "http://127.0.0.1:3111/legacy/{z}/{x}/{y}";
-        for carried in 2..=4 {
-            guard_selected_release_url(
-                Uuid::from_u128(carried),
-                promoted,
-                "static_pmtiles",
-                loopback,
-            )
-            .unwrap();
-        }
-        assert!(
-            guard_selected_release_url(promoted, promoted, "static_pmtiles", loopback).is_err()
-        );
-        guard_selected_release_url(
-            promoted,
-            promoted,
-            "static_pmtiles",
-            "https://tiles.example.com/new/{z}/{x}/{y}",
-        )
-        .unwrap();
-        guard_selected_release_url(promoted, promoted, "dynamic_postgis", loopback).unwrap();
-    }
-}
+mod tests;

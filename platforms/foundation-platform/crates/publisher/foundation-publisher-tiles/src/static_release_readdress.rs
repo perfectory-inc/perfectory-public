@@ -21,6 +21,7 @@ use foundation_outbox::object_storage::{
     StreamingObjectRehash, SINGLE_COPY_MAX_BYTES,
 };
 use foundation_shared_kernel::ids::{StaffId, VectorTileBuildJobId, VectorTileReleaseId};
+use foundation_shared_kernel::settings::{self, setting, Database};
 use reqwest::Client;
 use sha2::{Digest as _, Sha256};
 use sqlx::{pool::PoolConnection, PgPool, Postgres, Row as _};
@@ -136,9 +137,25 @@ async fn control<T>(
 }
 
 pub async fn run() -> anyhow::Result<()> {
-    let config = Config::from_lookup(|name| std::env::var(name).ok())?;
+    let given = settings::load_args(
+        [
+            CONFIRM,
+            UNIT,
+            INPUT,
+            PUBLIC,
+            VERIFY,
+            SOURCE,
+            TILE,
+            OPERATOR,
+            KEY,
+            PROMOTE_KEY,
+            TIMEOUT,
+        ]
+        .map(setting),
+    )?;
+    let config = Config::from_lookup(|name| given.get_one::<String>(name).cloned())?;
     let storage = TileDerivativeR2Config::from_env()?;
-    let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL is required")?;
+    let database_url = settings::load::<Database>()?.url;
     let pool = control(config.control_timeout, async {
         Ok(PgPool::connect(&database_url).await?)
     })

@@ -7,7 +7,10 @@
 # answers from it, and `check-settings` holds the host's files to it before a deploy switches.
 #
 # Scope: the directories already converted, one line each (W126f stages the rest by crate group; a directory joins
-# when its last read is converted). Their loaders call `settings::from_env`, which parses through clap.
+# when its last read is converted). Their loaders call `settings::load`, which parses through clap; a name made at run
+# time (a unit's prefix and a shared suffix) is a `settings::setting` read with `settings::load_args`. Test files
+# (`tests.rs`, `tests/`, `*_tests.rs`) are left out as a class; an inline `#[cfg(test)]` module is held to the
+# rule (the engine cannot exclude it), so a test that reads the environment lives in its sibling test file.
 rules:
   - id: settings-go-through-clap
     languages: [rust]
@@ -23,7 +26,12 @@ rules:
         - /platforms/foundation-platform/crates/foundation-outbox/src/
         - /platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/src/
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/
         - /tools/semgrep/rules/settings-go-through-clap.rs
+      exclude:
+        - "**/tests.rs"
+        - "**/tests/**"
+        - "**/*_tests.rs"
     pattern-either:
       - patterns:
           - pattern-either:

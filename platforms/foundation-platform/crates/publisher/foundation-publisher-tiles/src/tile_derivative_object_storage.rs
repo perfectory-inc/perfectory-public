@@ -9,6 +9,8 @@ use foundation_outbox::object_storage::{
     R2KeyNamespace, R2ObjectStorageConfig, RUNTIME_ENVIRONMENT_ENV, STAGING_MULTIPART_THRESHOLD_ENV,
 };
 
+use foundation_shared_kernel::settings::{self, setting};
+
 use crate::r2_layout::vector_tile_release_key;
 
 const ACCOUNT_ID: &str = "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_ACCOUNT_ID";
@@ -38,7 +40,23 @@ pub struct TileDerivativeR2Config {
 impl TileDerivativeR2Config {
     /// Loads and validates the dedicated derivative environment.
     pub fn from_env() -> anyhow::Result<Self> {
-        Self::from_lookup(|name| std::env::var(name).ok())
+        let given = settings::load_args(
+            [
+                ACCOUNT_ID,
+                ENDPOINT,
+                BUCKET,
+                WRITE_ACCESS_KEY,
+                WRITE_SECRET_KEY,
+                READ_ACCESS_KEY,
+                READ_SECRET_KEY,
+                PREFIX,
+                REGION,
+                RUNTIME_ENVIRONMENT_ENV,
+                STAGING_MULTIPART_THRESHOLD_ENV,
+            ]
+            .map(setting),
+        )?;
+        Self::from_lookup(|name| given.get_one::<String>(name).cloned())
     }
 
     fn from_lookup(mut lookup: impl FnMut(&str) -> Option<String>) -> anyhow::Result<Self> {
