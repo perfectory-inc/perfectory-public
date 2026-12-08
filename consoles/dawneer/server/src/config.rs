@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use anyhow::{bail, Context};
+use clap::Parser;
 use url::Url;
 
 /// Server settings. Every value comes from the environment.
@@ -33,41 +34,65 @@ pub struct Config {
     pub database_url: Option<String>,
 }
 
+/// Each setting declared once as a clap argument the environment gives (root ADR-0410 R1): clap
+/// refuses the start without a required one and names it.
+#[derive(Debug, Parser)]
+#[command(name = "dawneer-server", no_binary_name = true)]
+struct Settings {
+    #[arg(long = "bind", env = "DAWNEER_BIND", default_value = "127.0.0.1:3120")]
+    bind: SocketAddr,
+    #[arg(
+        long = "public-base-url",
+        env = "DAWNEER_PUBLIC_BASE_URL",
+        default_value = "http://127.0.0.1:3120"
+    )]
+    public_base: Url,
+    #[arg(long = "zitadel-issuer-url", env = "DAWNEER_ZITADEL_ISSUER_URL")]
+    issuer: Url,
+    #[arg(long = "zitadel-project-id", env = "DAWNEER_ZITADEL_PROJECT_ID")]
+    project_id: String,
+    #[arg(long = "oidc-client-id", env = "OIDC_CLIENT_ID")]
+    client_id: String,
+    #[arg(
+        long = "oidc-client-secret",
+        env = "OIDC_CLIENT_SECRET",
+        hide_env_values = true
+    )]
+    client_secret: String,
+    #[arg(
+        long = "foundation-api-base-url",
+        env = "DAWNEER_FOUNDATION_API_BASE_URL",
+        default_value = "http://127.0.0.1:18080"
+    )]
+    foundation_base: Url,
+    #[arg(long = "web-dir", env = "DAWNEER_WEB_DIR", default_value = "web/dist")]
+    web_dir: PathBuf,
+    #[arg(
+        long = "database-url",
+        env = "DAWNEER_DATABASE_URL",
+        hide_env_values = true
+    )]
+    database_url: Option<String>,
+}
+
 impl Config {
-    /// Reads the settings from the environment.
+    /// Reads the settings from the environment, as [`Settings`] declares them.
     ///
     /// # Errors
     /// Returns an error naming the missing or malformed setting.
     pub fn from_env() -> anyhow::Result<Self> {
-        let var = |name: &str| std::env::var(name).with_context(|| format!("{name} is required"));
-        let or =
-            |name: &str, default: &str| std::env::var(name).unwrap_or_else(|_| default.to_owned());
-        let url = |name: &str, value: String| {
-            Url::parse(&value).with_context(|| format!("{name} is not a URL"))
-        };
+        let given = Settings::try_parse_from(std::iter::empty::<String>())
+            .context("the Dawneer server's settings")?;
         let config = Self {
-            bind: or("DAWNEER_BIND", "127.0.0.1:3120")
-                .parse()
-                .context("DAWNEER_BIND is not an address")?,
-            public_base: url(
-                "DAWNEER_PUBLIC_BASE_URL",
-                or("DAWNEER_PUBLIC_BASE_URL", "http://127.0.0.1:3120"),
-            )?,
-            issuer: url(
-                "DAWNEER_ZITADEL_ISSUER_URL",
-                var("DAWNEER_ZITADEL_ISSUER_URL")?,
-            )?,
-            project_id: var("DAWNEER_ZITADEL_PROJECT_ID")?,
-            client_id: var("OIDC_CLIENT_ID")?,
-            client_secret: var("OIDC_CLIENT_SECRET")?,
-            foundation_base: url(
-                "DAWNEER_FOUNDATION_API_BASE_URL",
-                or("DAWNEER_FOUNDATION_API_BASE_URL", "http://127.0.0.1:18080"),
-            )?,
-            web_dir: PathBuf::from(or("DAWNEER_WEB_DIR", "web/dist")),
-            database_url: std::env::var("DAWNEER_DATABASE_URL")
-                .ok()
-                .filter(|url| !url.trim().is_empty()),
+            bind: given.bind,
+            public_base: given.public_base,
+            issuer: given.issuer,
+            project_id: given.project_id,
+            client_id: given.client_id,
+            client_secret: given.client_secret,
+            foundation_base: given.foundation_base,
+            web_dir: given.web_dir,
+            database_url: given.database_url.filter(|url| !url.trim().is_empty()),
         };
         if !config.project_id.bytes().all(|b| b.is_ascii_digit()) || config.project_id.is_empty() {
             bail!("DAWNEER_ZITADEL_PROJECT_ID is a Zitadel project id (digits)");
