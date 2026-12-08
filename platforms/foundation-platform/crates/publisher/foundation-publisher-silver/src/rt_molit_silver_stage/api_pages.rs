@@ -114,7 +114,10 @@ impl ApiFieldMap {
 
     /// The headers an item of `kind` fills, in order: the row number, the address, the mapped
     /// fields, the rent kind where it is derived, then the month and the day.
-    fn headers(&self, kind: &str) -> anyhow::Result<Vec<String>> {
+    ///
+    /// # Errors
+    /// The contract maps no fields of `kind`.
+    pub fn headers(&self, kind: &str) -> anyhow::Result<Vec<String>> {
         let mapped = self
             .fields
             .get(kind)

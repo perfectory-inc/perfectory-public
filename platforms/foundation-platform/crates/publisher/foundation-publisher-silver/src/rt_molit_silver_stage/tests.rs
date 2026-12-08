@@ -2,7 +2,8 @@
 //! `synthetic`) against what main's Spark job functions made of the same bytes
 //! (`fixtures/spark_rows.jsonl`: `rows_of`, then `legal_dong_code`, `lot_of` and `candidate_pnu` per
 //! row; `fixtures/spark_rejected.json`; a row's `row_key` is written there as `name_and_rank`, a
-//! field name the secret scan does not read as a credential). The export holds the cases a day's data may not: a quoted
+//! field name the secret scan does not read as a credential; since the identity rule, root ADR-0349 addendum, a row
+//! is named by the headers both sources carry, no longer as the Spark job named it, and every other column is its). The export holds the cases a day's data may not: a quoted
 //! field with a comma, a quote and a line end, rows of one name ranked by their cancellation, a
 //! short record, another export's row, another month's row, an empty line, and each kind of lot.
 
@@ -148,7 +149,12 @@ fn the_rows_are_the_rows_the_spark_job_named() -> anyhow::Result<()> {
         let spark = spark.as_object().context("a fixture row is an object")?;
         let row = row.as_object().context("a staged row is an object")?;
         let line = spark["source_line_number"].as_i64().context("a line")?;
-        for (name, value) in spark.iter().filter(|(name, _)| !name.starts_with('_')) {
+        // A row's name is no longer the Spark job's: it names a transaction by the headers both sources carry (root
+        // ADR-0349 addendum; api_pages/tests.rs). Every other column is.
+        for (name, value) in spark
+            .iter()
+            .filter(|(name, _)| !name.starts_with('_') && name.as_str() != NAME_AND_RANK)
+        {
             let ours = row
                 .get(if name == NAME_AND_RANK {
                     "row_key"
@@ -394,7 +400,7 @@ fn each_row_names_its_legal_dong_and_its_lot_as_the_spark_job_did() -> anyhow::R
     assert_eq!(staged.quarantined, None);
     let ours = texts(
         &stage,
-        "SELECT CAST(source_line_number AS VARCHAR), row_key, rt_reason, pnu, rt_current_code, \
+        "SELECT CAST(source_line_number AS VARCHAR), rt_reason, pnu, rt_current_code, \
                 CAST(deal_date AS VARCHAR), CAST(land_area_m2 AS VARCHAR), CAST(deal_amount_10k_krw AS VARCHAR), \
                 provider_fields_json \
          FROM rt_deals_0 ORDER BY source_line_number",
@@ -411,7 +417,6 @@ fn each_row_names_its_legal_dong_and_its_lot_as_the_spark_job_did() -> anyhow::R
                 row["source_line_number"]
                     .as_i64()
                     .map(|line| duckdb_line(line).to_string()),
-                text(&row[NAME_AND_RANK]),
                 text(&row["_reason"]),
                 text(&row["_source_pnu"]),
                 text(&row["_legal_dong_code"]),
@@ -450,7 +455,7 @@ fn a_lot_is_placed_on_a_served_parcel_and_the_month_is_compared_with_itself() ->
         "served",
         "edition-a",
         contract(crate::place_identity_stage::PARCEL_TABLE)?,
-        1,
+        &[0],
     )?;
     assert_eq!(read.held, 2);
     // Seven distinct lots have a source PNU; no code changed, so each is asked under itself.

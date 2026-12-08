@@ -23,6 +23,17 @@ CREATE OR REPLACE MACRO rt_decimal(v) AS TRY_CAST(replace(coalesce(rt_text(v), '
 -- `day`: `20261028`, `26.10.28`, `2026.10.28` or `2026-10-28`, else nothing.
 CREATE OR REPLACE MACRO rt_day(v) AS
   CAST(try_strptime(coalesce(rt_text(v), ''), ['%Y%m%d', '%y.%m.%d', '%Y.%m.%d', '%Y-%m-%d']) AS DATE);
+-- A value as a transaction's identity reads it (root ADR-0349 addendum): the bulk export and the RTMS API write one
+-- value differently (`30.00` and `30`, `-` and a blank, `20240628` and `24.06.28`). A blank or `-` is ''; a YY.MM.DD
+-- day is YYYYMMDD; a number, its thousands commas gone, is its value; anything else is its stripped text.
+CREATE OR REPLACE MACRO rt_canonical(v) AS
+  CASE
+    WHEN rt_text(v) IS NULL THEN ''
+    WHEN regexp_full_match(rt_text(v), '[0-9]{2}\.[0-9]{2}\.[0-9]{2}') THEN '20' || replace(rt_text(v), '.', '')
+    WHEN regexp_full_match(replace(rt_text(v), ',', ''), '-?[0-9]+(\.[0-9]+)?')
+      THEN CAST(CAST(replace(rt_text(v), ',', '') AS DECIMAL(38, 6)) AS VARCHAR)
+    ELSE rt_text(v)
+  END;
 -- A text as `json.dumps(..., ensure_ascii=False)` writes it. DuckDB's writer differs only in the case of
 -- the hex digits of nine control characters (measured over U+0000..U+001F, U+007F and the separators).
 CREATE OR REPLACE MACRO rt_json_text(v) AS

@@ -175,7 +175,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             (&source, ingested, &output),
         )?);
     }
-    read_parcels(&stage, &pins, contract(PARCEL_TABLE)?, sides.len())?;
+    read_parcels(
+        &stage,
+        &pins,
+        contract(PARCEL_TABLE)?,
+        &(0..sides.len()).collect::<Vec<_>>(),
+    )?;
     let connection = stage.connection();
     connection.execute_batch(
         "CREATE OR REPLACE TABLE cmp_rows (side VARCHAR, dataset_slug VARCHAR, deal_ym VARCHAR, deal_date DATE,

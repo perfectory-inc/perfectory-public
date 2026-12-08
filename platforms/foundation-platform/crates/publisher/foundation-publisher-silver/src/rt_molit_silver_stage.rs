@@ -46,13 +46,15 @@ pub const TABLE: &str = "silver.real_transaction";
 /// The lines an export carried that are not loaded, each with its Bronze reference (root ADR-0364).
 pub const REJECTED_TABLE: &str = "silver.real_transaction_rejected";
 use crate::silver_load_plan::PLAN_SCHEMA;
-const SOURCE_PREFIX: &str = "rtmolitgokr__";
+/// The Bronze source prefix of the rt.molit.go.kr bulk exports.
+pub const SOURCE_PREFIX: &str = "rtmolitgokr__";
 const SOURCE_CONTRACT: &str =
     include_str!("../../../../infra/lakehouse/contracts/rt-molit-real-transaction.contract.json");
 const LOTS_SQL: &str = include_str!("rt_molit_silver_stage/lots.sql");
 const COLUMNS_SQL: &str = include_str!("rt_molit_silver_stage/columns.sql");
 const RECORDS_SQL: &str = include_str!("rt_molit_silver_stage/records.sql");
 const NAMES_SQL: &str = include_str!("rt_molit_silver_stage/names.sql");
+const MERGE_SQL: &str = include_str!("rt_molit_silver_stage/merge.sql");
 /// The fewest unmasked lots whose share is read (2026-11-05..08: 토지 매매 exports of about 45,000
 /// rows, all but 2 lots masked, both without a 법정동, failed every run at a share of 1.0).
 pub const MIN_UNMASKED_LOTS: u64 = 50;
@@ -82,6 +84,10 @@ pub struct RtMolitSource {
     pub run_time_budget_seconds: f64,
     /// How the RTMS API's items take the export's headers (`data-go-kr-rtms.contract.json` `silver`).
     pub api_fields: ApiFieldMap,
+    /// The headers that name a transaction where both sources carry them (the contract's `identity`).
+    pub identity_headers: Vec<String>,
+    /// The sources' slug prefixes in the order their attributes win (the contract's `identity`).
+    pub attribute_precedence: Vec<String>,
 }
 
 impl RtMolitSource {
@@ -102,6 +108,19 @@ impl RtMolitSource {
             contract["silver_load"][name]
                 .as_f64()
                 .with_context(|| format!("the 실거래 contract has no silver_load.{name}"))
+        };
+        let texts = |name: &str| -> anyhow::Result<Vec<String>> {
+            contract["identity"][name]
+                .as_array()
+                .with_context(|| format!("the 실거래 contract has no identity.{name}"))?
+                .iter()
+                .map(|value| {
+                    value
+                        .as_str()
+                        .map(str::to_owned)
+                        .with_context(|| format!("identity.{name} holds a value that is not text"))
+                })
+                .collect()
         };
         let by_dataset = contract["silver_load"]["max_unmasked_unresolved_share_by_dataset"]
             .as_object()
@@ -133,7 +152,24 @@ impl RtMolitSource {
             max_unmasked_unresolved_share_by_dataset: by_dataset,
             run_time_budget_seconds: number("run_time_budget_seconds")?,
             api_fields: ApiFieldMap::compiled()?,
+            identity_headers: texts("headers")?,
+            attribute_precedence: texts("attribute_precedence")?,
         })
+    }
+
+    /// The headers that name a transaction of `dataset`: the contract's identity headers the RTMS API's items of
+    /// the kind fill as well, so both sources name one transaction alike (root ADR-0349 addendum).
+    ///
+    /// # Errors
+    /// The RTMS contract maps no fields of `dataset`.
+    pub fn identity_for(&self, dataset: &str) -> anyhow::Result<Vec<String>> {
+        let carried = self.api_fields.headers(dataset)?;
+        Ok(self
+            .identity_headers
+            .iter()
+            .filter(|header| carried.contains(header))
+            .cloned()
+            .collect())
     }
 
     /// The Bronze source slugs the load plans, comma-separated: what the load script asks for.
@@ -214,6 +250,33 @@ fn month_of(object_key: &str) -> anyhow::Result<String> {
     Ok(month.replace('-', ""))
 }
 
+/// The dataset and the format of an object of `slug`, when it is a 실거래 source this load reads.
+#[must_use]
+pub fn source_of_slug<'a>(
+    source: &RtMolitSource,
+    slug: &'a str,
+) -> Option<(&'a str, ObjectFormat)> {
+    slug.strip_prefix(SOURCE_PREFIX)
+        .filter(|dataset| source.datasets.contains(*dataset))
+        .map(|dataset| (dataset, ObjectFormat::ExportCsv))
+        .or_else(|| {
+            slug.strip_prefix(API_SOURCE_PREFIX)
+                .filter(|dataset| source.api_fields.kinds().contains(dataset))
+                .map(|dataset| (dataset, ObjectFormat::ApiPages))
+        })
+}
+
+/// The 계약 달 (`YYYYMM`) an object of `format` names in its key.
+///
+/// # Errors
+/// The key names no month in the form of its source.
+pub fn object_month(object_key: &str, format: ObjectFormat) -> anyhow::Result<String> {
+    match format {
+        ObjectFormat::ExportCsv => month_of(object_key),
+        ObjectFormat::ApiPages => api_month_of(object_key),
+    }
+}
+
 /// The objects of the plans in `plan_dirs`, oldest landing first.
 ///
 /// # Errors
@@ -248,15 +311,7 @@ pub fn planned_objects(
                 .as_str()
                 .context("a planned object has no key")?;
             let slug = entry["source_slug"].as_str().unwrap_or_default();
-            let (dataset, format) = slug
-                .strip_prefix(SOURCE_PREFIX)
-                .filter(|dataset| source.datasets.contains(*dataset))
-                .map(|dataset| (dataset, ObjectFormat::ExportCsv))
-                .or_else(|| {
-                    slug.strip_prefix(API_SOURCE_PREFIX)
-                        .filter(|dataset| source.api_fields.kinds().contains(dataset))
-                        .map(|dataset| (dataset, ObjectFormat::ApiPages))
-                })
+            let (dataset, format) = source_of_slug(source, slug)
                 .with_context(|| format!("{key}: {slug} is not a 실거래 source this load reads"))?;
             // When the export landed: its ledger row's creation (root ADR-0348 §5; a key that names
             // its bytes names no run).
@@ -271,10 +326,7 @@ pub fn planned_objects(
             objects.push(PlannedObject {
                 object_key: key.to_owned(),
                 dataset: dataset.to_owned(),
-                month: match format {
-                    ObjectFormat::ExportCsv => month_of(key)?,
-                    ObjectFormat::ApiPages => api_month_of(key)?,
-                },
+                month: object_month(key, format)?,
                 source_snapshot_id: landed.format("%Y%m%dT%H%M%SZ").to_string(),
                 path: plan_dir.join(local),
                 format,
@@ -678,7 +730,15 @@ fn names_sql(
         .chain(mutable.iter().copied())
         .collect();
     plain(&source.row_number_column, "the row number column")?;
+    let identity = source.identity_for(&object.dataset)?;
+    let identity: Vec<&str> = identity.iter().map(String::as_str).collect();
+    ensure!(
+        !identity.is_empty(),
+        "the 실거래 contract names no identity header {} carries",
+        object.dataset
+    );
     Ok(NAMES_SQL
+        .replace("{identity}", &list(&identity)?)
         .replace("{drop}", &list(&drop)?)
         .replace("{mutable}", &list(&mutable)?)
         .replace("{row_number_column}", &source.row_number_column)
@@ -899,14 +959,14 @@ pub fn read_parcels(
     stage: &DuckDbParquetStage,
     pins: &Pins,
     parcel_contract: &LakehouseTableContract,
-    objects: usize,
+    deals: &[usize],
 ) -> anyhow::Result<ParcelsRead> {
     read_parcels_from(
         stage,
         &table_at(PARCEL_TABLE, pins.parcels)?,
         &pins.served_snapshot_id,
         parcel_contract,
-        objects,
+        deals,
     )
 }
 
@@ -916,17 +976,18 @@ pub(crate) fn read_parcels_from(
     parcels: &str,
     served_snapshot_id: &str,
     parcel_contract: &LakehouseTableContract,
-    objects: usize,
+    deals: &[usize],
 ) -> anyhow::Result<ParcelsRead> {
     plain(served_snapshot_id, "the served edition's snapshot id")?;
     let predicate = parcel_contract
         .current_row_predicate
         .context("silver.parcel_boundary names its current rows by a predicate")?;
-    let sources = if objects == 0 {
+    let sources = if deals.is_empty() {
         "SELECT NULL::VARCHAR AS pnu WHERE false".to_owned()
     } else {
-        (0..objects)
-            .map(|index| format!("SELECT pnu FROM {}", table_name("rt_deals", index)))
+        deals
+            .iter()
+            .map(|index| format!("SELECT pnu FROM {}", table_name("rt_deals", *index)))
             .collect::<Vec<_>>()
             .join(" UNION ALL ")
     };
@@ -1117,6 +1178,100 @@ pub fn month_changes(
             ingested_at_epoch_seconds,
         ),
     )
+}
+
+/// How a month's two sources named its transactions (root ADR-0349 addendum): held by both, by the source whose
+/// attributes win only, by the other only.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Matched {
+    /// Transactions both sources hold.
+    pub both: u64,
+    /// Held by the source whose attributes win only.
+    pub first_only: u64,
+    /// Held by the other source only.
+    pub second_only: u64,
+}
+
+/// One source's newest object of a month, staged by [`stage_export`] at `index`, and whether it was collected
+/// after the other source's (`collected_last`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MonthSource {
+    /// The index [`stage_export`] staged it at.
+    pub index: usize,
+    /// Whether the provider was asked for it after the month's other source.
+    pub collected_last: bool,
+}
+
+/// Merges a month's sources into `rt_deals_<out>` (`merge.sql`, root ADR-0349 addendum): `first`, the newest object
+/// of the source whose attributes win, and `second`, the other source's; either may be missing, not both. The
+/// result depends on those two objects only, so the same Bronze landed in any order gives the same rows.
+///
+/// # Errors
+/// Both sources are missing, or `DuckDB` fails.
+// `{first}` and the other names in braces are placeholders of the SQL text, not format arguments.
+#[allow(clippy::literal_string_with_formatting_args)]
+pub fn merge_month(
+    stage: &DuckDbParquetStage,
+    source: &RtMolitSource,
+    (first, second): (Option<MonthSource>, Option<MonthSource>),
+    out: usize,
+) -> anyhow::Result<Matched> {
+    let deals = |side: Option<MonthSource>, other: Option<MonthSource>| -> anyhow::Result<String> {
+        match (side, other) {
+            (Some(side), _) => Ok(table_name("rt_deals", side.index)),
+            (None, Some(other)) => Ok(format!(
+                "(SELECT * FROM {} WHERE false)",
+                table_name("rt_deals", other.index)
+            )),
+            (None, None) => bail!("a month to merge has no source"),
+        }
+    };
+    let (first_rows, second_rows) = (deals(first, second)?, deals(second, first)?);
+    for name in &source.mutable_columns {
+        plain(name, "a mutable column")?;
+    }
+    let mutable_fields = format!(
+        "json_object({})",
+        source
+            .mutable_columns
+            .iter()
+            .map(|name| format!("'{name}', json_extract(foundation_later_fields, '$.\"{name}\"')"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let connection = stage.connection();
+    connection
+        .execute_batch(
+            &MERGE_SQL
+                .replace("{out}", &table_name("rt_deals", out))
+                .replace("{first}", &first_rows)
+                .replace("{second}", &second_rows)
+                .replace(
+                    "{second_later}",
+                    if second.is_some_and(|side| side.collected_last) {
+                        "true"
+                    } else {
+                        "false"
+                    },
+                )
+                .replace("{mutable_fields}", &mutable_fields),
+        )
+        .context("DuckDB failed to merge a month's sources")?;
+    let (both, first_only, second_only): (i64, i64, i64) = connection.query_row(
+        &format!(
+            "SELECT count(*) FILTER (WHERE f AND s), count(*) FILTER (WHERE f AND NOT s), count(*) FILTER (WHERE s AND NOT f)
+             FROM (SELECT row_key, bool_or(side = 1) AS f, bool_or(side = 2) AS s
+                   FROM (SELECT row_key, 1 AS side FROM {first_rows} UNION ALL SELECT row_key, 2 FROM {second_rows})
+                   GROUP BY row_key)"
+        ),
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    Ok(Matched {
+        both: u64::try_from(both)?,
+        first_only: u64::try_from(first_only)?,
+        second_only: u64::try_from(second_only)?,
+    })
 }
 
 #[cfg(test)]

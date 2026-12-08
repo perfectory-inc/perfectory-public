@@ -5,9 +5,13 @@
 -- walk refused. A record is a row when it is not blank, not refused and names its export's month in
 -- `계약년월` (a record without that column does). Its fields are the header's names with its cells
 -- (a name the header repeats takes its last cell). Its name is the sha256 (first 32 hex) of
--- `{dataset}|{month}|` and the JSON of its fields less {drop}, keys sorted, as `json.dumps(…,
--- ensure_ascii=False, sort_keys=True, separators=(",", ":"))` writes it; rows of one name are ranked by
--- the cells of {mutable} (a missing one is ''), then by their order in the export.
+-- `{dataset}|{month}|` and the JSON of its {identity} fields, each `rt_canonical`, keys sorted, as
+-- `json.dumps(…, ensure_ascii=False, sort_keys=True, separators=(",", ":"))` writes it: the headers the bulk
+-- export and the RTMS API both carry, so both name one transaction alike (root ADR-0349 addendum, W121g
+-- 2026-12-08; it was every field less {drop}, and the two sources never named one transaction alike). Rows of
+-- one name are told apart by count: ranked by the days of {mutable} (a missing one is none), then by the JSON
+-- of their fields less {drop}, then by their order in the export, so a re-export in another order names them
+-- alike.
 --
 -- `rt_parsed_{i}`: the rows in the Silver columns the export fills. `rt_rejected_lines_{i}`
 -- (source_line_number, raw_line, reason): the records not loaded.
@@ -46,24 +50,30 @@ provider AS (
   FROM rt_kept_{i} WHERE name <> '{row_number_column}' GROUP BY record
 ),
 mutable AS (
-  SELECT r.record, list(coalesce(f.value, '') ORDER BY m.position) AS cells
+  SELECT r.record, list(rt_day(f.value) ORDER BY m.position) AS days
   FROM rows r
   CROSS JOIN (SELECT unnest({mutable}) AS name, generate_subscripts({mutable}, 1) AS position) m
   LEFT JOIN rt_kept_{i} f ON f.record = r.record AND f.name = m.name
   GROUP BY r.record
 ),
+identity AS (
+  SELECT record, '{' || string_agg(rt_json_text(name) || ':' || rt_json_text(rt_canonical(value)), ',' ORDER BY name) || '}' AS fields
+  FROM rt_kept_{i} WHERE name IN (SELECT unnest({identity})) GROUP BY record
+),
 named AS (
   SELECT r.record,
-         substr(sha256('{dataset}|{month}|' || coalesce(s.fields, '{}')), 1, 32) AS name,
+         substr(sha256('{dataset}|{month}|' || coalesce(n.fields, '{}')), 1, 32) AS name,
          coalesce(p.fields, '{}') AS provider_fields_json,
-         m.cells AS mutable_cells
+         m.days AS mutable_days,
+         coalesce(s.fields, '{}') AS stable_fields
   FROM rows r
+  LEFT JOIN identity n USING (record)
   LEFT JOIN stable s USING (record)
   LEFT JOIN provider p USING (record)
   LEFT JOIN mutable m USING (record)
 )
 SELECT record, provider_fields_json,
-       name || '-' || row_number() OVER (PARTITION BY name ORDER BY mutable_cells, record) AS row_key
+       name || '-' || row_number() OVER (PARTITION BY name ORDER BY mutable_days, stable_fields, record) AS row_key
 FROM named;
 
 -- Each Silver column from the last header that fills it.
