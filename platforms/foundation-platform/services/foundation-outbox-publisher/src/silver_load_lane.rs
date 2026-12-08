@@ -310,13 +310,43 @@ pub(crate) struct LanePlan<'a> {
     pub(crate) always_load: bool,
 }
 
+/// A pass that loaded and committed its objects and found what a person must see (root ADR-0349 §6: an export
+/// whose unmasked lots link below the contract's bound): the run goes on with its next passes and fails after the
+/// last, as a late object does. W121g, 2026-12-08: the 실거래 catch-up stopped at the first such pass and left
+/// 4,720 objects owed until its inputs next changed.
+#[derive(Debug)]
+pub(crate) struct LoadedButSeen(pub(crate) String);
+
+impl std::fmt::Display for LoadedButSeen {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for LoadedButSeen {}
+
+/// A pass's answer, folded into the run: whether it changed a table, a [`LoadedButSeen`] kept for the run to fail
+/// with after its last pass (its objects are committed, so it changed one), any other error the run's.
+fn fold_pass(answer: anyhow::Result<bool>, seen: &mut Vec<String>) -> anyhow::Result<bool> {
+    match answer {
+        Ok(changed) => Ok(changed),
+        Err(error) => match error.downcast::<LoadedButSeen>() {
+            Ok(found) => {
+                seen.push(found.0);
+                Ok(true)
+            }
+            Err(error) => Err(error),
+        },
+    }
+}
+
 /// The lane's command: `load(work)` after each plan, in passes until nothing is owed, then the late check and the
 /// outcome line (`<name>-passes`, `foundation-job-outcome`). The load answers whether it changed a table.
 ///
 /// # Errors
 /// As the plan and the load; a pass whose plan owes the very objects the pass before loaded (their commits did not
 /// record them); and after loading them, the objects that waited longer than their window fail the run, so a gap
-/// is seen (the host scripts' rule).
+/// is seen (the host scripts' rule), as do the passes that loaded and asked to be seen ([`LoadedButSeen`]).
 pub(crate) async fn run_passes<F, Fut>(lane: &LanePlan<'_>, mut load: F) -> anyhow::Result<()>
 where
     F: FnMut(PathBuf) -> Fut,
@@ -324,6 +354,7 @@ where
 {
     let (mut passes, mut loaded, mut late, mut changed) = (0_usize, 0_usize, 0_usize, false);
     let mut previous: Option<Vec<String>> = None;
+    let mut seen = Vec::new();
     loop {
         clear(&lane.work)?;
         let (mut owed, mut keys) = (0_usize, Vec::new());
@@ -348,7 +379,7 @@ where
         }
         if owed == 0 {
             if passes == 0 && lane.always_load {
-                changed |= load(lane.work.clone()).await?;
+                changed |= fold_pass(load(lane.work.clone()).await, &mut seen)?;
             }
             break;
         }
@@ -356,7 +387,7 @@ where
             previous.as_ref() != Some(&keys),
             "the plan owes the {owed} object(s) the pass before loaded: their commits did not record them, so this run stops instead of loading them again"
         );
-        changed |= load(lane.work.clone()).await?;
+        changed |= fold_pass(load(lane.work.clone()).await, &mut seen)?;
         passes += 1;
         loaded += owed;
         previous = Some(keys);
@@ -373,6 +404,7 @@ where
         late == 0,
         "{late} Bronze object(s) waited more than their window unloaded while the table was there; they are loaded now, and this run fails so the gap is seen"
     );
+    anyhow::ensure!(seen.is_empty(), "{}", seen.join("; "));
     foundation_publisher_core::pipes::outcome("changed", None);
     Ok(())
 }

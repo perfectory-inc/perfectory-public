@@ -358,12 +358,15 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
             quarantined.join(", ")
         );
     }
-    anyhow::ensure!(
-        below_bound.is_empty(),
-        "{} object(s) linked fewer unmasked lots than the contract's bound; loaded, failing so it is seen: {}",
-        below_bound.len(),
-        below_bound.join(", ")
-    );
+    if !below_bound.is_empty() {
+        // Committed: the run's next passes go on, and it fails after the last (silver_load_lane::run_passes).
+        return Err(crate::silver_load_lane::LoadedButSeen(format!(
+            "{} object(s) linked fewer unmasked lots than the contract's bound; loaded, failing so it is seen: {}",
+            below_bound.len(),
+            below_bound.join(", ")
+        ))
+        .into());
+    }
     Ok(!loaded.is_empty())
 }
 
