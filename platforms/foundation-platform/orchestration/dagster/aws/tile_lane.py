@@ -1,0 +1,225 @@
+"""The map tile bakes as the four assets of root ADR-0618 §2, each a run of the unit's tile lane (W135): the contract's
+`collect.lanes.<id>` with a `tiles` block, whose command (`run-tile-step`) does the step its run names
+(FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP, services/foundation-outbox-publisher/src/tile_assets.rs).
+
+- `tiles/<unit>/inputs`, an observable source asset partitioned by the unit's prefixes (a dynamic partition per
+  시도, added as the served table's head holds them): each prefix's input version, the rows and digest sum its 시도
+  has at the served table's head. Observed at the lane's `tiles.inputs_cron`, in the run's own task (the step reads
+  catalog metadata only).
+- `tiles/<unit>/partitions`, partitioned the same way: one prefix's archive, baked in the lane's tiles task (GDAL and
+  tippecanoe, task_lane.run) unless R2 holds the archive of its rows; started when its input version moves
+  (eager), or again at the cron's tick after a failed run (§4).
+- `tiles/<unit>/merged`, of every prefix (AllPartitionMapping): the archives merged and gated in the tiles task, for
+  the served head as it is then; its blocking check `gated` is the gates' verdict, a prefix behind the head
+  included, so a refusal fails the run and the release in it does not run (§2).
+- `tiles/<unit>/release`: the gated merge published (the build, its result, the promotion, the fold of its edits),
+  in the tiles task; the step reads the merge's evidence itself and publishes nothing that did not pass.
+
+The lane's one automation sensor carries the lane's run tags (its role) to every run of the four. Only `merged` and
+`release` are in the lane's pool (one at a time: they write the unit's one release); the prefixes bake at once.
+"""
+
+import json
+import os
+import subprocess
+
+from dagster import (AllPartitionMapping, AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetDep, AssetKey,
+                     AssetRecordsFilter, AutomationCondition, AutomationConditionSensorDefinition, DataVersion,
+                     DataVersionsByPartition, DefaultSensorStatus, DynamicPartitionsDefinition, Failure,
+                     MaterializeResult, asset, define_asset_job, observable_source_asset)
+
+import collect_lane
+import task_lane
+
+INPUTS, PARTITIONS, MERGED, RELEASE = "inputs", "partitions", "merged", "release"
+# The merge's blocking check: every gate of a release passed, every prefix at the head's version (§2).
+GATED = "gated"
+# What the inputs step prints its versions on (tile_assets.rs).
+INPUTS_LINE = "tile-inputs-json "
+OUTCOME_LINE = "foundation-job-outcome "
+GROUP = "tiles"
+
+
+def tile_lanes(lanes):
+    """{job id: lane} of the tile lanes among `lanes`."""
+    return {job_id: lane for job_id, lane in lanes.items() if "tiles" in lane}
+
+
+def unit(lane):
+    return lane["tiles"]["unit"]
+
+
+def key(lane, part):
+    return AssetKey(["tiles", unit(lane), part])
+
+
+def keys(lane):
+    """The lane's four assets, in their order (definitions.lane_keys)."""
+    return [key(lane, part) for part in (INPUTS, PARTITIONS, MERGED, RELEASE)]
+
+
+def prefixes(job_id):
+    """The unit's prefixes: one dynamic partition per 시도 the served head holds (only added, ADR-0618 §2)."""
+    return DynamicPartitionsDefinition(name=f"{job_id}_prefixes")
+
+
+def step_environment(lane, step, run_id, **settings):
+    """The step's settings, under the lane's prefix: none secret (the task's RunTask overrides carry them)."""
+    prefix = lane["env_prefix"]
+    env = {f"{prefix}_STEP": step, f"{prefix}_STEP_RUN_ID": run_id}
+    env.update({f"{prefix}_STEP_{name.upper()}": value for name, value in settings.items()})
+    return env
+
+
+def plain_launch(log, extra):
+    """collect_lane.collect's launcher for the inputs step: the command as a plain subprocess, its versions read from
+    its line. Under no Pipes session the command reports nothing to Dagster; the observation is this step's."""
+    def launch(argv, env):
+        done = subprocess.run(argv, env={**os.environ, **env, **extra}, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", check=False)
+        summary, word = None, None
+        for line in done.stdout.splitlines():
+            log(collect_lane.redact(line))
+            if line.startswith(INPUTS_LINE):
+                summary = json.loads(line[len(INPUTS_LINE):])
+            elif line.startswith(OUTCOME_LINE):
+                word = line[len(OUTCOME_LINE):].strip()
+        failed = None if done.returncode == 0 else f"the command exited {done.returncode}"
+        return collect_lane.Report(outcome=word, waiting=None, failed=failed, summary=summary)
+    return launch
+
+
+def versions(summary):
+    """{prefix: input version} the inputs step reported; a step that reported none failed."""
+    held = (summary or {}).get("prefixes")
+    if not isinstance(held, dict) or not held:
+        raise Failure("the inputs step reported no prefix version")
+    return {str(prefix): str(version) for prefix, version in held.items()}
+
+
+def latest_partitions(instance, lane, wanted):
+    """The partition each prefix of `wanted` last materialized (its `partition` metadata), or a Failure naming the
+    ones without one: a merge waits for every prefix (eager() requests it only then, §2)."""
+    found, missing = [], []
+    for prefix in sorted(wanted):
+        records = instance.fetch_materializations(
+            AssetRecordsFilter(asset_key=key(lane, PARTITIONS), asset_partitions=[prefix]), limit=1).records
+        entry = records[0].asset_materialization.metadata.get("partition") if records else None
+        if entry is None:
+            missing.append(prefix)
+        else:
+            found.append(entry.value)
+    if missing:
+        raise Failure(f"no archive yet of {', '.join(missing)}")
+    return found
+
+
+def compact(value):
+    return json.dumps(value, separators=(",", ":"), sort_keys=True)
+
+
+def partition_condition(lane):
+    """A prefix bakes when its input version moves (eager), and again at the lane's cron tick after a run of it
+    failed (§4: else a prefix out of retries stays failed until its input moves, and every merge refuses)."""
+    retry = (AutomationCondition.execution_failed()
+             & AutomationCondition.cron_tick_passed(lane["tiles"]["inputs_cron"], cron_timezone="UTC")
+             & ~AutomationCondition.in_progress()).with_label("failed_and_cron_ticked")
+    return (AutomationCondition.eager() | retry).with_label("eager_or_failed_retry")
+
+
+def definitions(job_id, lane, platform, job_list):
+    """The four assets of tile lane `job_id`, its automation sensor and its job: [assets], sensor, job."""
+    partitions_def = prefixes(job_id)
+    inputs_key, partitions_key, merged_key, release_key = keys(lane)
+    description = collect_lane.description(job_id, lane, job_list)
+
+    def run_task(context, step, **settings):
+        """The step in the lane's tiles task (task_lane.run), its report's summary; a Failure when it failed."""
+        environment = {**collect_lane.engine_log_environment(),
+                       **step_environment(lane, step, context.run.run_id, **settings)}
+        try:
+            answer = task_lane.run(context, job_id, lane, platform, environment)
+        except (collect_lane.NotReady, collect_lane.RunFailed) as error:
+            raise Failure(f"{job_id} {step}: {error}") from None
+        return answer["outcome"], answer["report"].summary or {}
+
+    @observable_source_asset(key=inputs_key, partitions_def=partitions_def, group_name=GROUP,
+                             description=f"Each prefix's input version at the served head ({description}).",
+                             automation_condition=AutomationCondition.cron_tick_passed(
+                                 lane["tiles"]["inputs_cron"], cron_timezone="UTC").with_label("inputs_cron"))
+    def inputs(context):
+        import boto3
+
+        region = platform["region"]
+        try:
+            answer = collect_lane.collect(
+                job_id, context.run.run_id, boto3.client("secretsmanager", region_name=region),
+                boto3.client("ssm", region_name=region), boto3.client("lambda", region_name=region), context.log.info,
+                plain_launch(context.log.info, step_environment(lane, INPUTS, context.run.run_id)))
+        except (collect_lane.NotReady, collect_lane.RunFailed) as error:
+            raise Failure(f"{job_id} inputs: {error}") from None
+        held = versions(answer["report"].summary)
+        known = set(context.instance.get_dynamic_partitions(partitions_def.name))
+        added = [prefix for prefix in sorted(held) if prefix not in known]
+        if added:
+            context.instance.add_dynamic_partitions(partitions_def.name, added)
+            context.log.info(f"{job_id}: new prefixes {added}")
+        return DataVersionsByPartition(held)
+
+    @asset(key=partitions_key, partitions_def=partitions_def, group_name=GROUP, deps=[inputs_key],
+           kinds={"pmtiles"}, automation_condition=partition_condition(lane),
+           description="One prefix's archive, cached on R2 by its rows and the recipe (root ADR-0618 §3).")
+    def partitions(context):
+        outcome, partition = run_task(context, "partition", prefix=context.partition_key)
+        if partition.get("prefix") != context.partition_key or not partition.get("key"):
+            raise Failure(f"{job_id}: the partition step reported {partition!r}")
+        # Every bake materializes (§2: eager() asks a merge only once every prefix has); the archive's name is its
+        # content, so the same rows are the same version.
+        return MaterializeResult(data_version=DataVersion(partition["key"]),
+                                 metadata={"partition": partition, "outcome": outcome})
+
+    @asset(key=merged_key, group_name=GROUP, pool=collect_lane.pool(job_id, lane, platform), kinds={"pmtiles"},
+           deps=[AssetDep(partitions_key, partition_mapping=AllPartitionMapping())],
+           automation_condition=AutomationCondition.eager(),
+           check_specs=[AssetCheckSpec(GATED, asset=merged_key, blocking=True, description=(
+               "Every gate of a release passed over the merge, and every prefix was baked at the served head's "
+               "version (root ADR-0618 §2)."))],
+           description="The prefixes' archives merged and gated for the served head (root ADR-0618 §2).")
+    def merged(context):
+        wanted = context.instance.get_dynamic_partitions(partitions_def.name)
+        listed = latest_partitions(context.instance, lane, wanted)
+        _, evidence = run_task(context, "merge", partitions=compact(listed))
+        if not evidence.get("evidence_key"):
+            raise Failure(f"{job_id}: the merge step reported no evidence")
+        metadata = {name: evidence[name] for name in ("evidence_key", "snapshot", "merged_key", "partitions",
+                                                      "subpixel") if evidence.get(name) is not None}
+        refusal = evidence.get("refusal")
+        yield MaterializeResult(data_version=DataVersion(evidence["evidence_key"]),
+                                metadata={**metadata, "passed": bool(evidence.get("passed"))},
+                                check_results=[AssetCheckResult(
+                                    check_name=GATED, passed=bool(evidence.get("passed")),
+                                    severity=AssetCheckSeverity.ERROR,
+                                    metadata={"refusal": refusal} if refusal else {})])
+
+    @asset(key=release_key, group_name=GROUP, pool=collect_lane.pool(job_id, lane, platform), deps=[merged_key],
+           kinds={"pmtiles"}, automation_condition=AutomationCondition.eager(),
+           description="The gated merge published as the unit's release (root ADR-0618 §2).")
+    def release(context):
+        records = context.instance.fetch_materializations(merged_key, limit=1).records
+        metadata = records[0].asset_materialization.metadata if records else {}
+        if "evidence_key" not in metadata:
+            raise Failure(f"{job_id}: no merge to release")
+        # The step reads the evidence and refuses one that did not pass (§2 (나)): a release run alone, or one the
+        # blocking check did not hold, publishes nothing ungated.
+        outcome, _ = run_task(context, "release", evidence_key=metadata["evidence_key"].value)
+        return MaterializeResult(metadata={"outcome": outcome, "evidence_key": metadata["evidence_key"].value})
+
+    tags = collect_lane.run_tags(platform, job_id, lane, job_list)
+    sensor = AutomationConditionSensorDefinition(
+        f"{job_id}_automation", target=keys(lane), run_tags=tags, default_status=DefaultSensorStatus.RUNNING,
+        minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
+        description=f"Observes, bakes, merges and releases {unit(lane)} with the lane's run tags.")
+    # Named as every lane's job (definitions.lane_job_name).
+    job = define_asset_job(f"{job_id}_job", selection=[merged_key, release_key], run_tags=tags,
+                           description=f"Merges and releases {unit(lane)} by hand with the lane's run tags.")
+    return [inputs, partitions, merged, release], sensor, job

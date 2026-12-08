@@ -164,6 +164,8 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
             self.assertEqual(sensors[f"{job_id}_automation"].run_tags, tags)
             job = repository.get_job(module.lane_job_name(job_id))
             self.assertEqual(job.run_tags, tags, job_id)
+            if "tiles" in lane:
+                continue  # its ops are its assets' (test_dagster_aws_tile_lane.py holds their pools)
             self.assertEqual({node.definition.pool for node in job.graph.node_dict.values()
                               if node.definition.name == job_id}, {collect_lane.pool(job_id, lane)}, job_id)
 
@@ -448,6 +450,8 @@ class TheConditionStartsIt(unittest.TestCase):
         lanes = switched(collect_lane, collect_lane.contract()["collect"]["lanes"])
         declaration = collect_lane.lakekeeper_declaration()
         for job_id, lane in lanes.items():
+            if "tiles" in lane:
+                continue  # the four assets' own conditions (test_dagster_aws_tile_lane.py)
             for key in module.lane_keys(job_id, lane, declaration):
                 condition = graph.get(key).automation_condition
                 self.assertIn("handled", repr(condition), job_id)

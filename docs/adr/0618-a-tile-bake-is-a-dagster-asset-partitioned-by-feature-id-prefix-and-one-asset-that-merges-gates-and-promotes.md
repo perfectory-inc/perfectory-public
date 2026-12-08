@@ -530,3 +530,36 @@
   그것을 허락해야 카탈로그가 읽는다.
 - **비용(계산).** Fargate xlarge(4 vCPU·16 GB, arm64) 약 0.21 USD/시간. 새 판(평월 한 번) 때 전체 빌드 약 1,800 초(호스트 계산값)라
   한 번에 약 0.1 USD, 달에 0.1~0.2 USD. 판이 그대로인 날은 계획만 하고 끝난다.
+
+## 2026-12-09 덧붙임 4: 필지 타일 레인은 자산 넷이고, 켜기는 다각형 편집 접기 전환 뒤다 (W135 T4c, 코디네이터 결정)
+
+§2 의 자산 넷을 AWS 코드 위치에 올린다. 코디네이터 결정(2026-12-09 option 1)대로 공통 부품을 먼저 두고, 필지 레인은 **멈춘 채**
+들인다. 필지 판이 접는 편집의 장부를 다각형 편집 접기 전환이 옮긴 뒤에 켠다.
+
+- **레인 하나가 자산 넷.** `config/aws-platform.contract.json` `collect.lanes.parcel_tile_bake`(호스트 작업과 같은 id, `handover: none`)에
+  `tiles` 칸(`unit`, `inputs_cron`)이 있으면 `orchestration/dagster/aws/tile_lane.py` 가 그 레인을 자산 넷과 센서 하나, 작업 하나로 만든다.
+  - `tiles/parcels/inputs`: 관찰 자산. 시도마다 동적 파티션(`parcel_tile_bake_prefixes`, 머리가 가진 시도를 더하기만). 6 시간마다
+    run 의 제 태스크에서 머리의 메타데이터만 읽는다(`run-tile-step` STEP=inputs).
+  - `tiles/parcels/partitions`: 시도 하나의 굽기. 입력 버전이 바뀌면(eager), 실패한 시도는 다음 cron 에 다시. 타일 태스크(§4 덧붙임)에서.
+  - `tiles/parcels/merged`: 모든 시도(AllPartitionMapping). 막는 검사 `gated` 가 관문의 판정이다. 머리보다 뒤진 시도가 있으면 거부.
+  - `tiles/parcels/release`: 합친 것의 근거를 스스로 읽고 발행. `merged` 와 함께 레인의 풀(하나씩)에 든다.
+- **DB 역할.** 레인의 `database: publisher` 로 run 과 태스크가 덧붙임 2 의 발행자 역할로 접속한다(IAM 은 `local.lane_database_secret`).
+  명령의 풀은 다른 레인과 같은 `ledger_pool::connect` 다(ADR-0630 §5).
+- **카탈로그.** 작업의 간선을 `gold-parcel-boundary-served-versions-to-parcel-tiles` 로 옮겨, 선언이 `gold.parcel_boundary` 의 select
+  를 준다. 태스크 역할도 레인의 카탈로그 클라이언트를 읽는다(명령이 태스크 안에서 표를 읽으므로).
+- **켜기 전에 남은 둘**(켜는 PR 이 확인):
+  1. 타일 파생물 버킷의 짧은 열쇠. 판 아카이브와 접두 캐시는 레이크하우스 버킷이 아닌 `foundation-platform-tile-derivatives-prod` 에
+     있다. 판매기(`infra/aws/r2-vend`)가 그 버킷의 열쇠도 레인의 접두로 좁혀 내준다. 정적 열쇠는 두지 않는다.
+  2. 슬롯 `perfectory-platform/source/tile-bake` 의 값: 편집 관문 주소·쓰기 토큰, 판에 박히는 공개 타일 주소, 기록하는 운영자 id.
+     호스트의 `map-edit-fold.env` 와 같은 값이다.
+- **켜는 PR** 은 `paused` 를 지우고 모든 시도를 한 번 백필한다(§7). 첫 AWS 굽기는 전부 다시 굽는다.
+- **비용(계산).** 단가는 덧붙임 3 과 같다(4 vCPU·16 GB arm64 약 0.21 USD/시간, 60 GiB 임시 저장소의 무료 20 GiB 를 넘는 40 GiB 는 시간당
+  약 0.004 USD).
+
+| 항목 | 양 | 금액 |
+|---|---|---|
+| 첫 전체 굽기(승인 상한 2.9 USD) | 시도 굽기 합 약 2.8 시간(호스트 실측 GDAL 60분·tippecanoe 109분) + 태스크 17개 시작 약 0.9 시간 + 합치기·관문 약 1 시간 | 약 1.0 USD, 한 번 |
+| 평소 | 판이 바뀐 시도만 굽고 합친다 | 바뀐 시도 하나에 약 0.1~0.3 USD |
+| 관찰 | 하루 4번, 가장 작은 run 태스크 약 1분 | 월 약 0.03 USD |
+| 슬롯 `tile-bake` | Secrets Manager 비밀 하나 | 월 0.40 USD |
+| 멈춰 있는 동안 | 태스크 정의·역할·슬롯만 | 슬롯 값 월 0.40 USD 뿐 |

@@ -85,6 +85,7 @@ import maintenance  # noqa: E402
 import outbox  # noqa: E402
 import source_read_checks  # noqa: E402
 import task_lane  # noqa: E402
+import tile_lane  # noqa: E402
 
 GROUP = "collect"
 READY = "ready"
@@ -251,7 +252,9 @@ def table_key(table):
 def lane_keys(job_id, lane, declaration):
     """The lane's assets: a collector's own key; a load's tables (its write grants in the Lakekeeper declaration); a lane
     started by its inputs that reads the catalog and writes serving objects, no table (a by-PNU bake, the profile
-    export, W129), its own key."""
+    export, W129), its own key; a tile lane, its four (tile_lane.py, root ADR-0618 §2)."""
+    if "tiles" in lane:
+        return tile_lane.keys(lane)
     if not collect_lane.started_by_inputs(lane):
         return [asset_key(job_id)]
     grants = declaration["lanes"].get(job_id, {})
@@ -808,6 +811,13 @@ def definitions():
                          "table at a pinned snapshot, and its lane says so in pinned_reads (config/aws-platform.contract.json)")
     assets, sensors, jobs, checks = [], [], [], []
     for job_id, lane in sorted(lanes.items()):
+        if job_id in tile_lane.tile_lanes(lanes):
+            # A tile lane is the four assets of root ADR-0618 §2 (tile_lane.py), not one lane asset.
+            tile_assets, tile_sensor, tile_job = tile_lane.definitions(job_id, lane, platform, job_list)
+            assets.extend(tile_assets)
+            sensors.append(tile_sensor)
+            jobs.append(tile_job)
+            continue
         asset, sensor, job = lane_definitions(job_id, lane, platform, job_list, declaration)
         assets.append(asset)
         sensors.append(sensor)

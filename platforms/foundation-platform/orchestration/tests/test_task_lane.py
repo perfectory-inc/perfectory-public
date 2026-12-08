@@ -112,7 +112,10 @@ class TheTaskRunsAsItsOwnLeastRole(unittest.TestCase):
 
     def test_the_task_role_neither_starts_tasks_nor_passes_roles(self) -> None:
         actions = [action for statement in self.statements() for action in statement["actions"]]
-        self.assertEqual(sorted(set(actions)), ["lambda:InvokeFunction", "secretsmanager:GetSecretValue"])
+        # The catalog client's two (W135: the tile steps read the served table in the task), only for a lane the
+        # Lakekeeper declaration grants and only its own parameters (test_its_keys_are_its_lanes_alone).
+        self.assertEqual(sorted(set(actions)), ["kms:Decrypt", "lambda:InvokeFunction", "secretsmanager:GetSecretValue",
+                                                "ssm:GetParameters"])
         self.assertFalse([action for action in actions if action.split(":")[0] in {"ecs", "iam", "s3", "sts"}])
         self.assertFalse([statement for statement in self.statements() if statement.get("effect") == "Deny"
                           or "not_actions" in statement or "not_resources" in statement])
@@ -120,13 +123,23 @@ class TheTaskRunsAsItsOwnLeastRole(unittest.TestCase):
     def test_its_keys_are_its_lanes_alone(self) -> None:
         resources = {statement["sid"]: statement["resources"] for statement in self.statements()}
         self.assertEqual(resources["AskTheVendorForThisLane"], ["${aws_lambda_alias.lane[each.key].arn}"])
-        self.assertEqual(resources["ReadTheDatabaseRole"], ["${aws_secretsmanager_secret.foundation_runtime.arn}"])
+        self.assertEqual(resources["ReadTheDatabaseRole"], ["${local.lane_database_secret[each.key]}"])
         self.assertEqual(resources["ReadItsSourceKeys"],
                          "${[for name in statement.value : aws_secretsmanager_secret.source[name].arn]}")
         dynamic = aws_stack.body(self.POLICY)["dynamic"]["statement"]
         self.assertEqual([block["for_each"] for block in dynamic],
                          ["${length(local.collect.lanes[each.key].secrets) > 0 ? "
-                          "[local.collect.lanes[each.key].secrets] : []}"])
+                          "[local.collect.lanes[each.key].secrets] : []}",
+                          "${contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []}",
+                          "${contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []}"])
+        # Its catalog client is the lane's own (the run role's statements, collect.tf): its client's parameters and the
+        # decryption of its own client secret alone.
+        lane = {block["content"][0]["sid"]: block["content"][0] for block in aws_stack.body("data.aws_iam_policy_document.lane")["dynamic"]["statement"]}
+        for sid in ("ReadItsCatalogClient", "DecryptItsClientSecret"):
+            self.assertEqual(resources[sid], lane[sid]["resources"], sid)
+        self.assertEqual(resources["ReadItsCatalogClient"],
+                         "${concat([for field in [\"client_id\", \"client_secret\"] : "
+                         "\"${local.lakekeeper_parameters}/principal/${statement.value}/${field}\"], local.lakekeeper_catalog)}")
         # The source slots admit the task's role, or its command could not read its keys.
         deny = aws_stack.statements("data.aws_iam_policy_document.source_secret")["OnlyItsLanesRead"]
         self.assertIn("aws_iam_role.task_lane", aws_stack.references(deny["condition"]))

@@ -412,8 +412,12 @@ def maintenance_loads(archive: Path, config: str) -> None:
 # The tiles task in its image, with no network: both tools answer with the banners the tile-bake contract pins (the bake
 # checks them again before each run), the publisher starts, and the lane runner's Python has its packages.
 TILES_CHECK = """
-import json, subprocess
-import boto3, dagster_pipes
+import json, subprocess, sys
+sys.path.insert(0, "/opt/foundation-platform/current/orchestration/dagster/aws")
+import boto3, dagster_pipes, collect_lane, task_lane
+for job_id, lane in task_lane.task_lanes(collect_lane.contract()).items():
+    if "task" in lane:
+        assert lane["task"]["python"] == sys.executable, (job_id, sys.executable)
 images = json.load(open("/opt/foundation-platform/current/config/tile-bake-containers.contract.json"))["images"]
 for program, image in (("ogr2ogr", "gdal"), ("tippecanoe", "tippecanoe")):
     said = subprocess.run([program, "--version"], capture_output=True, text=True, check=True)
@@ -453,7 +457,10 @@ import os, subprocess, sys
 sys.path.insert(0, "/opt/foundation-platform/current/orchestration/dagster/aws")
 import boto3, dagster_pipes, collect_lane, task_lane
 
+# The RAON task is a files task; a lane whose whole run is a task (the tile bakes) runs in the tiles image (TILES_CHECK).
 for job_id, lane in task_lane.task_lanes(collect_lane.contract()).items():
+    if "task" not in lane.get("files", {}):
+        continue
     assert lane["files"]["task"]["python"] == sys.executable, (job_id, sys.executable)
     entry = lane["files"]["task"]["environment"]["BATCH_ENTRYPOINT"]
     assert os.access(entry, os.X_OK), entry

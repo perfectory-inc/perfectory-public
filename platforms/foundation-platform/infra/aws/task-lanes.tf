@@ -157,10 +157,11 @@ data "aws_iam_policy_document" "task_lane" {
     actions   = ["lambda:InvokeFunction"]
     resources = [aws_lambda_alias.lane[each.key].arn]
   }
+  # The lane's database role (collect.tf), which its command connects as in the task.
   statement {
     sid       = "ReadTheDatabaseRole"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_runtime.arn]
+    resources = [local.lane_database_secret[each.key]]
   }
   dynamic "statement" {
     for_each = length(local.collect.lanes[each.key].secrets) > 0 ? [local.collect.lanes[each.key].secrets] : []
@@ -168,6 +169,34 @@ data "aws_iam_policy_document" "task_lane" {
       sid       = "ReadItsSourceKeys"
       actions   = ["secretsmanager:GetSecretValue"]
       resources = [for name in statement.value : aws_secretsmanager_secret.source[name].arn]
+    }
+  }
+  # The lane's catalog client, as its run role reads it (collect.tf): the task's command reads the catalog (W135: the
+  # tile steps read the served table through it).
+  dynamic "statement" {
+    for_each = contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []
+    content {
+      sid       = "ReadItsCatalogClient"
+      actions   = ["ssm:GetParameters"]
+      resources = concat([for field in ["client_id", "client_secret"] : "${local.lakekeeper_parameters}/principal/${statement.value}/${field}"], local.lakekeeper_catalog)
+    }
+  }
+  dynamic "statement" {
+    for_each = contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []
+    content {
+      sid       = "DecryptItsClientSecret"
+      actions   = ["kms:Decrypt"]
+      resources = ["arn:aws:kms:${local.contract.region}:${local.contract.account.id}:key/*"]
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["ssm.${local.contract.region}.amazonaws.com"]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "kms:EncryptionContext:PARAMETER_ARN"
+        values   = ["${local.lakekeeper_parameters}/principal/${statement.value}/client_secret"]
+      }
     }
   }
 }

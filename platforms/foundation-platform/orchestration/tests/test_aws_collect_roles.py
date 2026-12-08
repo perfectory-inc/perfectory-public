@@ -82,7 +82,7 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
         lane = statements("data.aws_iam_policy_document.lane")
         self.assertEqual({sid: (statement["actions"], statement["resources"]) for sid, statement in lane.items()}, {
             "AskTheVendorForThisLane": (["lambda:InvokeFunction"], ["${aws_lambda_alias.lane[each.key].arn}"]),
-            "ReadTheDatabaseRole": (["secretsmanager:GetSecretValue"], ["${aws_secretsmanager_secret.foundation_runtime.arn}"]),
+            "ReadTheDatabaseRole": (["secretsmanager:GetSecretValue"], ["${local.lane_database_secret[each.key]}"]),
         })
         dynamic = body("data.aws_iam_policy_document.lane")["dynamic"]["statement"][0]
         self.assertIn("each.value.secrets", references(dynamic["for_each"]))
@@ -92,6 +92,18 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
         self.assertIn("statement.value", references(content["resources"]))
         self.assertNotIn("aws_lambda_function.r2_vend.arn", references(body("data.aws_iam_policy_document.lane")),
                          "the unqualified function would serve any lane")
+
+    def test_a_lane_reads_one_database_role_the_runtime_s_unless_it_publishes(self) -> None:
+        # Root ADR-0618 2026-12-09 addendum 2 (W135): the tile lanes connect as the publisher, which alone may write the
+        # publication revisions; every other lane as the runtime role. The choice is the contract's lane `database`.
+        chosen = aws_stack.stack()["locals"]["lane_database_secret"]
+        self.assertIn('try(lane.database, "runtime") == "publisher"', chosen)
+        self.assertEqual(sorted(re.findall(r"aws_secretsmanager_secret\.(\w+)\.arn", chosen)),
+                         ["foundation_publisher", "foundation_runtime"])
+        lanes = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["collect"]["lanes"]
+        self.assertEqual({lane.get("database", "runtime") for lane in lanes.values()} - {"runtime", "publisher"}, set())
+        self.assertEqual({job_id for job_id, lane in lanes.items() if lane.get("database") == "publisher"},
+                         {job_id for job_id, lane in lanes.items() if "tiles" in lane})
 
     def test_a_source_key_s_slot_refuses_every_reader_but_the_lanes_that_name_it(self) -> None:
         deny = body("data.aws_iam_policy_document.source_secret")["statement"][0]

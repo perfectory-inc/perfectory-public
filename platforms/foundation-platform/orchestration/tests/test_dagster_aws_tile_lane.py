@@ -1,0 +1,131 @@
+"""The map tile bakes as the four assets of root ADR-0618 §2 (orchestration/dagster/aws/tile_lane.py, W135 T4c).
+
+A tile lane (config/aws-platform.contract.json collect.lanes.<id> with a `tiles` block) is four assets of the AWS code
+location, every run of them the lane's: `tiles/<unit>/inputs` observed at the lane's cron, `partitions` one prefix
+each (a dynamic partition per 시도 the served head holds), `merged` of every prefix with its blocking check `gated`,
+and `release`. Only the merge and the release are in the lane's pool: they write the unit's one release.
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+import unittest
+from unittest import mock
+
+try:
+    import dagster
+except ImportError:  # pragma: no cover - the CI image has it
+    dagster = None
+
+PLATFORM = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PLATFORM / "orchestration" / "tests"))
+sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
+
+CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+JOB_ID = "parcel_tile_bake"
+
+
+@unittest.skipIf(dagster is None, "Dagster is not installed here")
+class TheFourAssets(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from test_dagster_aws_collectors import load
+
+        cls.module, cls.collect_lane = load(hosted=set())
+        import tile_lane
+
+        cls.tile_lane = tile_lane
+        cls.lane = cls.collect_lane.contract()["collect"]["lanes"][JOB_ID]
+        cls.repository = cls.module.defs.get_repository_def()
+        cls.graph = cls.repository.asset_graph
+
+    def key(self, part):
+        return dagster.AssetKey(["tiles", "parcels", part])
+
+    def test_the_parcel_lane_is_a_tile_lane_of_the_publisher(self):
+        lane = CONTRACT["collect"]["lanes"][JOB_ID]
+        self.assertEqual((lane["command"], lane["tiles"]["unit"], lane["database"]), ("run-tile-step", "parcels", "publisher"))
+        self.assertEqual(lane["environment"]["UNIT"], lane["tiles"]["unit"])
+        self.assertEqual(lane["env_prefix"], "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE")
+        self.assertEqual((lane["task"]["image"], lane["task"]["cpu_architecture"]), ("tiles", "ARM64"))
+
+    def test_its_assets_are_the_four_and_no_lane_asset(self):
+        keys = {key.to_user_string() for key in self.graph.get_all_asset_keys()}
+        self.assertTrue({f"tiles/parcels/{part}" for part in ("inputs", "partitions", "merged", "release")} <= keys)
+        self.assertNotIn(f"collect/{JOB_ID}", keys)
+        self.assertEqual(self.module.lane_keys(JOB_ID, self.lane, {"lanes": {}}), self.tile_lane.keys(self.lane))
+
+    def test_the_inputs_and_the_prefixes_share_one_dynamic_partitioning(self):
+        inputs, partitions = self.graph.get(self.key("inputs")), self.graph.get(self.key("partitions"))
+        self.assertTrue(inputs.is_observable)
+        for node in (inputs, partitions):
+            self.assertIsInstance(node.partitions_def, dagster.DynamicPartitionsDefinition)
+            self.assertEqual(node.partitions_def.name, f"{JOB_ID}_prefixes")
+        self.assertIsNone(self.graph.get(self.key("merged")).partitions_def)
+        self.assertEqual(inputs.automation_condition.get_label(), "inputs_cron")
+        self.assertEqual(partitions.automation_condition.get_label(), "eager_or_failed_retry")
+
+    def test_the_merge_takes_every_prefix_and_its_gate_blocks_the_release(self):
+        merged = self.graph.get(self.key("merged"))
+        self.assertEqual(set(merged.parent_keys), {self.key("partitions")})
+        mapping = self.graph.get_partition_mapping(self.key("merged"), self.key("partitions"))
+        self.assertIsInstance(mapping, dagster.AllPartitionMapping)
+        [check_key] = self.graph.get_check_keys_for_assets({self.key("merged")})
+        check = self.graph.get_check_spec(check_key)
+        self.assertEqual((check.name, check.blocking), ("gated", True))
+        self.assertEqual(set(self.graph.get(self.key("release")).parent_keys), {self.key("merged")})
+
+    def test_only_the_merge_and_the_release_are_in_the_lane_s_pool(self):
+        pool = self.collect_lane.pool(JOB_ID, self.lane)
+        pools = {part: self.graph.get(self.key(part)).pools for part in ("partitions", "merged", "release")}
+        self.assertEqual(pools, {"partitions": set(), "merged": {pool}, "release": {pool}})
+
+    def test_every_run_carries_the_lane_s_tags(self):
+        tags = self.collect_lane.run_tags(self.collect_lane.contract(), JOB_ID, self.lane)
+        sensors = {sensor.name: sensor for sensor in self.repository.sensor_defs}
+        self.assertEqual(sensors[f"{JOB_ID}_automation"].run_tags, tags)
+        job = self.repository.get_job(self.module.lane_job_name(JOB_ID))
+        self.assertEqual(job.run_tags, tags)
+
+
+class TheStepsAreTheCommand(unittest.TestCase):
+    def setUp(self):
+        import collect_lane
+        import tile_lane
+
+        self.collect_lane, self.tile_lane = collect_lane, tile_lane
+        self.lane = CONTRACT["collect"]["lanes"][JOB_ID]
+
+    def test_a_step_s_settings_are_under_the_lane_s_prefix(self):
+        env = self.tile_lane.step_environment(self.lane, "partition", "run-1", prefix="11")
+        self.assertEqual(env, {"FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP": "partition",
+                               "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP_RUN_ID": "run-1",
+                               "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP_PREFIX": "11"})
+
+    def test_the_inputs_step_s_versions_are_read_from_its_line(self):
+        printed = "\n".join(["starting", 'tile-inputs-json {"table":"gold.parcel_boundary","snapshot":"9",'
+                              '"prefixes":{"11":"rows:3;digest_sum:7","26":"rows:1;digest_sum:2"}}',
+                              "foundation-job-outcome unchanged"])
+        done = mock.Mock(returncode=0, stdout=printed)
+        logged = []
+        with mock.patch.object(self.tile_lane.subprocess, "run", return_value=done):
+            report = self.tile_lane.plain_launch(logged.append, {})(["publisher", "run-tile-step"], {})
+        self.assertEqual((report.outcome, report.failed), ("unchanged", None))
+        self.assertEqual(self.tile_lane.versions(report.summary), {"11": "rows:3;digest_sum:7", "26": "rows:1;digest_sum:2"})
+        self.assertEqual(len(logged), 3)
+
+    def test_an_inputs_step_that_reported_no_prefix_fails(self):
+        for summary in (None, {}, {"prefixes": {}}, {"prefixes": []}):
+            with self.subTest(summary=summary), self.assertRaises(Exception):
+                self.tile_lane.versions(summary)
+
+    def test_a_failed_command_is_a_failed_report(self):
+        done = mock.Mock(returncode=3, stdout="")
+        with mock.patch.object(self.tile_lane.subprocess, "run", return_value=done):
+            report = self.tile_lane.plain_launch(lambda _: None, {})(["publisher"], {})
+        self.assertEqual(report.failed, "the command exited 3")
+
+
+if __name__ == "__main__":
+    unittest.main()
