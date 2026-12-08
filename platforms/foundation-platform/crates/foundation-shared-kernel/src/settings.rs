@@ -65,9 +65,10 @@ pub fn load<T: Args + FromArgMatches>() -> Result<T, Refused> {
     from_env().map_err(|error| Refused(refusal(&error)))
 }
 
-/// One setting whose name is made at run time, declared as a derived one is: the name is its id and its
-/// environment name, its long name the name without `FOUNDATION_PLATFORM_` in kebab case, its value
-/// [`non_blank`]. A unit's or a lane's prefix and a shared suffix (`<PREFIX>_WORK_ROOT`) is a name a
+/// One setting whose name is made at run time, declared as a derived one is.
+///
+/// The name is its id and its environment name, its long name the name without `FOUNDATION_PLATFORM_` in
+/// kebab case, its value [`non_blank`]. A unit's or a lane's prefix and a shared suffix (`<PREFIX>_WORK_ROOT`) is a name a
 /// derive cannot spell; add `.required(true)` or `.value_parser(switch)` as a derived one would.
 #[must_use]
 pub fn setting(name: &str) -> clap::Arg {

@@ -29,7 +29,6 @@
 //! this crate depends on `foundation-publisher-core` and on no other lane.
 
 // The shared modules keep their `crate::` paths in this lane.
-use foundation_publisher_core::public_data_control_support;
 use foundation_publisher_core::r2_layout;
 use foundation_publisher_core::runtime_environment;
 
