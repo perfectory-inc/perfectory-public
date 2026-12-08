@@ -382,8 +382,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     # A load depends on what its producers write that it reads: a load producer's tables it selects, else the
     # producer's own asset (a collector's, its files', a bake's).
     granted = declaration or {"lanes": {}}
-    reads = {table_key(table) for table in granted["lanes"].get(job_id, {}).get("select", [])}
-    deps = [key for other in collect_lane.producers(job_id, platform, job_list)
+    reads = {table_key(table) for table in collect_lane.input_tables(job_id, lane, granted)}
+    deps = [key for other in collect_lane.producers(job_id, platform, job_list, granted)
             for key in output_keys(other, lanes[other], granted)
             if key.path[0] != "iceberg" or key in reads] if load else []
     done = LOADED if load else COLLECTED
@@ -800,6 +800,12 @@ def definitions():
     job_list = collect_lane.jobs()
     lanes = collect_lane.lanes_here(platform, job_list)
     declaration = collect_lane.lakekeeper_declaration()
+    # A load starts after the loads it reads (collect_lane.producers); a cycle of them is a contract error, named here
+    # before Dagster refuses the ops' cycle without naming the lanes (W135, coordinator 2026-12-09).
+    cycle = collect_lane.load_cycle(platform, job_list, declaration)
+    if cycle:
+        raise ValueError(f"the lanes {' -> '.join(cycle)} each read the one before as an input: one of them reads that "
+                         "table at a pinned snapshot, and its lane says so in pinned_reads (config/aws-platform.contract.json)")
     assets, sensors, jobs, checks = [], [], [], []
     for job_id, lane in sorted(lanes.items()):
         asset, sensor, job = lane_definitions(job_id, lane, platform, job_list, declaration)
