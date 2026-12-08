@@ -218,15 +218,22 @@ data "aws_iam_policy_document" "ai_node_guard" {
     effect = "Deny"
     actions = [
       "ssm:CreateDocument",
+      "ssm:CreateMaintenanceWindow",
       "ssm:DeleteDocument",
       "ssm:ModifyDocumentPermission",
+      "ssm:RegisterTargetWithMaintenanceWindow",
+      "ssm:RegisterTaskWithMaintenanceWindow",
       "ssm:ResumeSession",
       "ssm:SendCommand",
       "ssm:StartAutomationExecution",
+      "ssm:StartChangeRequestExecution",
       "ssm:StartSession",
       "ssm:UpdateDocument",
       "ssm:UpdateDocumentDefaultVersion",
       "ssm:UpdateDocumentMetadata",
+      "ssm:UpdateMaintenanceWindow",
+      "ssm:UpdateMaintenanceWindowTarget",
+      "ssm:UpdateMaintenanceWindowTask",
     ]
     resources = ["*"]
   }

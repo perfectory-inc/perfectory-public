@@ -285,16 +285,23 @@ data "aws_iam_policy_document" "workload_boundary" {
       "ssm:CreateAssociation",
       "ssm:CreateAssociationBatch",
       "ssm:CreateDocument",
+      "ssm:CreateMaintenanceWindow",
       "ssm:DeleteDocument",
       "ssm:ModifyDocumentPermission",
+      "ssm:RegisterTargetWithMaintenanceWindow",
+      "ssm:RegisterTaskWithMaintenanceWindow",
       "ssm:ResumeSession",
       "ssm:SendCommand",
       "ssm:StartAutomationExecution",
+      "ssm:StartChangeRequestExecution",
       "ssm:StartSession",
       "ssm:UpdateAssociation",
       "ssm:UpdateDocument",
       "ssm:UpdateDocumentDefaultVersion",
       "ssm:UpdateDocumentMetadata",
+      "ssm:UpdateMaintenanceWindow",
+      "ssm:UpdateMaintenanceWindowTarget",
+      "ssm:UpdateMaintenanceWindowTask",
     ]
     resources = ["*"]
   }
