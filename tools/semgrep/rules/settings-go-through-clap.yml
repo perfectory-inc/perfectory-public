@@ -25,6 +25,7 @@ rules:
         - /platforms/foundation-platform/crates/foundation-shared-kernel/src/
         - /platforms/foundation-platform/crates/foundation-outbox/src/
         - /platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/src/
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/

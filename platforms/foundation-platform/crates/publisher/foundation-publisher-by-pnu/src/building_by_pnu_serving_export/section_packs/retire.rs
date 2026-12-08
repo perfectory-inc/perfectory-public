@@ -15,11 +15,11 @@ use chrono::{DateTime, Duration, Utc};
 use futures_util::{stream, StreamExt};
 use serde::{Deserialize, Serialize};
 
-use super::super::optional_env;
 use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
 use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
 use crate::r2_layout::{by_pnu, by_pnu_packs};
+use foundation_shared_kernel::settings;
 
 const DELETE_CONCURRENCY: usize = 32;
 
@@ -72,7 +72,8 @@ pub struct Superseded {
 /// Refuses an unreadable manifest or history, a key under a retired generation that is not one of
 /// its packs, and a delete the store rejects.
 pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
-    let env = |name: &str| optional_env(&lane.env(name));
+    let env =
+        |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&lane.env(name))?) };
     let output = ProfileStoreConfig::parse(
         env("OUTPUT_STORAGE_DRIVER")?
             .unwrap_or_else(|| "local".to_owned())

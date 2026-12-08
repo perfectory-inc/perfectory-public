@@ -40,13 +40,13 @@ use anyhow::{ensure, Context};
 use chrono::{Duration as ChronoDuration, Utc};
 use serde::Serialize;
 
-use super::super::optional_env;
 use super::analytics::{self, AnalyticsConfig, Invocations};
 use super::equality::write_evidence;
 use super::gate::{self, EqualityEvidence, LoadEvidence, WorkerCpu, EXCEEDED_RESOURCES};
 use super::latency::REQUEST_TIMEOUT;
 use super::load::{self, LoadPlan};
 use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane, CanaryPolicy};
+use foundation_shared_kernel::settings;
 
 /// The header Cloudflare reads to pin a request to one version of a gradual deployment.
 pub const VERSION_OVERRIDE_HEADER: &str = "Cloudflare-Workers-Version-Overrides";
@@ -99,7 +99,7 @@ fn canary(lane: ByPnuLane) -> anyhow::Result<&'static CanaryPolicy> {
 /// Refuses, naming the variable and the file, when it is not set.
 pub fn required_zone() -> anyhow::Result<String> {
     let names = &section_pack_policy()?.cloudflare_analytics;
-    optional_env(&names.zone_id_env)?.with_context(|| {
+    settings::one(&names.zone_id_env)?.with_context(|| {
         format!(
             "refused: a canary step counts the live hostname's 5xx from zone analytics and {} is \
              not set; add it to {} beside the token (scoped {})",
@@ -117,7 +117,8 @@ pub fn required_zone() -> anyhow::Result<String> {
 /// # Errors
 /// Returns an error when analytics cannot be read, or any check fails.
 pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
-    let env = |name: &str| optional_env(&lane.env(name));
+    let env =
+        |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&lane.env(name))?) };
     let required = |name: &str| -> anyhow::Result<String> {
         env(name)?.with_context(|| format!("{} is required", lane.env(name)))
     };

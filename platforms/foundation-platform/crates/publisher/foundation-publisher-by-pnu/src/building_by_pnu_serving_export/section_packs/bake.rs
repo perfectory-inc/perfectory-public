@@ -25,6 +25,7 @@
 //! Dongs are written as they pass, so a run that fails on a later dong leaves the passing dongs'
 //! packs behind: unpublished, never served, and reused byte for byte by a re-run.
 
+use foundation_shared_kernel::settings;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -37,8 +38,7 @@ use serde_json::{Map as JsonMap, Value as JsonValue};
 use sha2::{Digest, Sha256};
 
 use super::super::{
-    optional_env, parse_max_concurrency, read_pnu_allowlist, select_rows_by, write_summary,
-    MAX_ROWS_PER_RUN,
+    parse_max_concurrency, read_pnu_allowlist, select_rows_by, write_summary, MAX_ROWS_PER_RUN,
 };
 use super::expansion::{self, ExpansionProbe, Probe};
 use super::sections::{self, PackDocument, PackProvenance, Renderer};
@@ -93,7 +93,8 @@ use super::dong_records::{read_dong_record, write_dong_record, DongIdentity, Don
 
 impl BakeConfig {
     fn from_env(lane: ByPnuLane) -> anyhow::Result<Self> {
-        let env = |name: &str| optional_env(&lane.env(name));
+        let env =
+            |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&lane.env(name))?) };
         ensure!(
             env("CONFIRM_PACK_EXPORT")?.is_some_and(|value| value.eq_ignore_ascii_case("true")),
             "{} must be true",
@@ -124,7 +125,7 @@ impl BakeConfig {
             "{} names sections outside the contract's {contract:?}",
             lane.env("PACK_SECTIONS")
         );
-        let patch = patch_export::from_env(lane, optional_env)?;
+        let patch = patch_export::from_env(lane, |name| Ok(settings::one(name)?))?;
         ensure!(
             patch.is_some() != generation.is_some(),
             "a base names its generation as {}; a patch names none, each section's patch goes \
@@ -355,7 +356,7 @@ pub async fn plan_shards(lane: ByPnuLane) -> anyhow::Result<()> {
             .map(|shard| serde_json::json!({"prefix": shard.prefix, "estimated_rows": shard.estimated_rows}))
             .collect::<Vec<_>>(),
     });
-    let path = optional_env(&lane.env("PACK_SHARD_PLAN_PATH"))?
+    let path = settings::one(&lane.env("PACK_SHARD_PLAN_PATH"))?
         .with_context(|| format!("{} is required", lane.env("PACK_SHARD_PLAN_PATH")))?;
     std::fs::write(
         &path,

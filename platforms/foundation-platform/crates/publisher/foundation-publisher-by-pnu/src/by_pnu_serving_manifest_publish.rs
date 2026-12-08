@@ -23,6 +23,7 @@
 //! that read the same manifest cannot both move it, and the one that loses is refused, naming
 //! the conflict, with nothing written.
 
+use foundation_shared_kernel::settings;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -179,7 +180,8 @@ pub struct PatchInput {
 impl PublishConfig {
     fn from_env(lane: ByPnuLane) -> anyhow::Result<Self> {
         refuse_removed_switches(lane, &["ALLOW_REPOINT", "ALLOW_OVERWRITE"])?;
-        let env = |name: &str| optional_env(&lane.env(name));
+        let env =
+            |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&lane.env(name))?) };
         let flag = |name: &str| -> anyhow::Result<bool> {
             Ok(env(name)?.is_some_and(|value| value.eq_ignore_ascii_case("true")))
         };
@@ -1417,14 +1419,6 @@ async fn gateway_capabilities(
 
 pub fn now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
-}
-
-fn optional_env(name: &str) -> anyhow::Result<Option<String>> {
-    match std::env::var(name) {
-        Ok(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
-        Ok(_) | Err(std::env::VarError::NotPresent) => Ok(None),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    }
 }
 
 pub mod previous_generation;
