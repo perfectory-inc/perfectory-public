@@ -1,5 +1,5 @@
 {
-  "$comment": "The catalog tables whose writer moved to AWS, by group (root ADR-0635 and its 2026-12-04 addendum, W130). Each group's rows go once from the host's Bronze ledger export (control/evidence/ledger_move/<date>-<name>.jsonl.gz, the publisher's table_move.rs) to the AWS ledger's import (infra/aws/ledger-import.tf, collect_lane.import_ledger), and the host takes foundation-api's write on them away (infra/compose/moved-tables-read-only-here.sql, which names exactly these tables: orchestration/tests/test_table_move.py). The import runs when this file changes and fails while a group has no export yet, so the next apply imports it (the gap of 2026-12-04: a group exported after the apply that added it was never imported). `tables` are [table, key] in the order an import writes them; `self_reference` names a table whose rows reference rows of the same table, written each after the one it references.",
+  "$comment": "The catalog tables whose writer moved to AWS, by group (root ADR-0635 and its 2026-12-04 addendum, W130). Each group's rows go once from the host's Bronze ledger export (control/evidence/ledger_move/<date>-<name>.jsonl.gz, the publisher's table_move.rs) to the AWS ledger's import (infra/aws/ledger-import.tf, collect_lane.import_ledger), and the host takes foundation-api's write on them away (infra/compose/moved-tables-read-only-here.sql, which names exactly these tables: orchestration/tests/test_table_move.py). The import runs when this file changes and fails while a group has no export yet, so the next apply imports it (the gap of 2026-12-04: a group exported after the apply that added it was never imported). `tables` are [table, key] in the order an import writes them; `self_reference` names a table whose rows reference rows of the same table, written each after the one it references. Optional (W135, the tile publication ledger): `copied` tables are referenced rows copied with the group whose write the host keeps; `rows` selects a table's rows by a predicate on its row `t`, `{set}` standing for the subquery `sets.set`; `deferred` columns (a reference cycle) are written after every row; `once` imports the group only into a ledger holding none of that table's rows (one holding the export's rows is left as it is, one holding only its own is refused); `session` settings the import's transaction takes first, as the tables' own writers do.",
   "schema_version": 1,
   "moves": [
     {
@@ -24,6 +24,53 @@
         ["industrial_complex_retired_id", "retired_id"]
       ],
       "self_reference": null
+    },
+    {
+      "name": "vector-tile-publication",
+      "schema": "foundation-platform.vector_tile_publication_rows.v1",
+      "decision": "root ADR-0618 2026-12-09 addendum (W135, coordinator)",
+      "tables": [
+        ["source_record", "id"],
+        ["file_asset", "id"],
+        ["vector_tile_publication_unit", "id"],
+        ["publication_revision", "id"],
+        ["vector_tile_release", "id"],
+        ["vector_tile_release_layer", "release_id"],
+        ["vector_tile_release_source_file_asset", "release_id"],
+        ["vector_tile_runtime_manifest", "id"],
+        ["vector_tile_runtime_manifest_unit", "manifest_id"],
+        ["vector_tile_runtime_manifest_pointer", "singleton"]
+      ],
+      "self_reference": {"table": "vector_tile_release", "key": "id", "column": "readdressed_from_release_id"},
+      "copied": ["source_record", "file_asset"],
+      "sets": {
+        "releases": "WITH RECURSIVE moved(id) AS (SELECT active_release_id FROM catalog.vector_tile_publication_unit WHERE active_release_id IS NOT NULL UNION SELECT fallback_release_id FROM catalog.vector_tile_publication_unit WHERE fallback_release_id IS NOT NULL UNION SELECT unit.release_id FROM catalog.vector_tile_runtime_manifest_unit AS unit JOIN catalog.vector_tile_runtime_manifest_pointer AS pointer ON pointer.manifest_id = unit.manifest_id UNION SELECT release.readdressed_from_release_id FROM catalog.vector_tile_release AS release JOIN moved ON moved.id = release.id WHERE release.readdressed_from_release_id IS NOT NULL) SELECT id FROM moved",
+        "manifest": "SELECT manifest_id FROM catalog.vector_tile_runtime_manifest_pointer",
+        "file_assets": "SELECT pmtiles_file_asset_id FROM catalog.vector_tile_release WHERE id IN {releases} AND pmtiles_file_asset_id IS NOT NULL UNION SELECT unnest(source_file_asset_ids) FROM catalog.vector_tile_release WHERE id IN {releases} UNION SELECT manifest_file_asset_id FROM catalog.vector_tile_runtime_manifest WHERE id IN {manifest} AND manifest_file_asset_id IS NOT NULL"
+      },
+      "rows": {
+        "source_record": "t.id IN (SELECT source_record_id FROM catalog.vector_tile_release WHERE id IN {releases} UNION SELECT revision.source_record_id FROM catalog.publication_revision AS revision JOIN catalog.vector_tile_release AS release ON release.data_revision = revision.id WHERE release.id IN {releases} UNION SELECT source_record_id FROM catalog.file_asset WHERE id IN {file_assets} AND source_record_id IS NOT NULL)",
+        "file_asset": "t.id IN {file_assets}",
+        "publication_revision": "t.id IN (SELECT data_revision FROM catalog.vector_tile_release WHERE id IN {releases})",
+        "vector_tile_release": "t.id IN {releases}",
+        "vector_tile_release_layer": "t.release_id IN {releases}",
+        "vector_tile_release_source_file_asset": "t.release_id IN {releases}",
+        "vector_tile_runtime_manifest": "t.id IN {manifest}",
+        "vector_tile_runtime_manifest_unit": "t.manifest_id IN {manifest}"
+      },
+      "deferred": {
+        "table": "vector_tile_publication_unit",
+        "columns": [
+          "active_release_id",
+          "active_data_revision",
+          "fallback_release_id",
+          "fallback_data_revision"
+        ]
+      },
+      "once": "vector_tile_publication_unit",
+      "session": {
+        "foundation.temporal_publisher": "on"
+      }
     }
   ]
 }

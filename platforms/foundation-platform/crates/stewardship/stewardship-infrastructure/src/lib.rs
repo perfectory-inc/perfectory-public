@@ -38,9 +38,13 @@ impl PgLineageStewardshipStore {
         Self { pool }
     }
 
-    /// Decisions the lakehouse has not received yet (ADR-0115 §9): lineage-writing, standing
-    /// (not superseded), in effect (no second person needed, or approved), not folded, and on an
-    /// item whose snapshots are known. Oldest first, so a correction folds after what it corrects.
+    /// Every standing decision that writes lineage (ADR-0115 §9): lineage-writing, standing (not
+    /// superseded), in effect (no second person needed, or approved), and on an item whose
+    /// snapshots are known. Oldest first, so a correction folds after what it corrects.
+    ///
+    /// A fold record is not read: a table rebuilt from Bronze lost every row an earlier fold put in
+    /// it, so the decisions come back from here and the append leaves out those the table holds
+    /// (coordinator 2026-12-08, W121g).
     ///
     /// # Errors
     /// Returns a persistence failure.
@@ -54,8 +58,6 @@ impl PgLineageStewardshipStore {
              LEFT JOIN catalog.lineage_steward_approval a USING (decision_id)
              WHERE d.unit = 'parcel' AND d.outcome IN ('link', 'not_a_link')
                AND (NOT d.requires_approval OR a.verdict = 'approved')
-               AND NOT EXISTS (SELECT 1 FROM catalog.lineage_steward_fold f
-                               WHERE f.decision_id = d.decision_id)
                AND NOT EXISTS (SELECT 1 FROM catalog.lineage_steward_decision s
                                WHERE s.supersedes_decision_id = d.decision_id)
                AND i.from_snapshot_id IS NOT NULL AND i.to_snapshot_id IS NOT NULL
@@ -89,10 +91,14 @@ impl PgLineageStewardshipStore {
             .collect()
     }
 
-    /// The 법정동 pairs the pairing run has not recorded yet (root ADR-0263): approvals (`link`) that
-    /// stand — not superseded, the latest lineage-writing decision of their item, on the item's
-    /// current evidence — and are not folded. A decision whose item left the list (the change was
-    /// paired since) or whose evidence changed has lapsed and is not exported. Oldest first.
+    /// The 법정동 pairs a steward approved (root ADR-0263): approvals (`link`) that stand — not
+    /// superseded, the latest lineage-writing decision of their item, on the item's current evidence.
+    /// A decision whose item left the list (the change was paired since) or whose evidence changed has
+    /// lapsed and is not exported. Oldest first.
+    ///
+    /// A fold record is not read: the change table rebuilt from Bronze lost the steward rows earlier
+    /// runs appended, and the pairing leaves out every `change_key` the table holds, so exporting
+    /// them again is idempotent (coordinator 2026-12-08, W121g: 4 such rows of 인천).
     ///
     /// # Errors
     /// Returns a persistence failure.
@@ -112,8 +118,6 @@ impl PgLineageStewardshipStore {
              WHERE d.unit = 'legal_dong' AND d.outcome = 'link'
                AND (NOT d.requires_approval OR a.verdict = 'approved')
                AND d.evidence_etag = i.evidence_etag
-               AND NOT EXISTS (SELECT 1 FROM catalog.lineage_steward_fold f
-                               WHERE f.decision_id = d.decision_id)
                AND NOT EXISTS (SELECT 1 FROM catalog.lineage_steward_decision s
                                WHERE s.supersedes_decision_id = d.decision_id)
                AND NOT EXISTS (SELECT 1 FROM catalog.lineage_steward_decision l

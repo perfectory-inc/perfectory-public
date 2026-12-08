@@ -1,5 +1,6 @@
 # The lanes whose files run partly in an ECS task of their own (orchestration/dagster/aws/task_lane.py; root ADR-0170,
-# 2026-12-03 W123h note): the contract's collect.lanes.<id>.files.task. The one there is the V-World sweep's, whose
+# 2026-12-03 W123h note): the contract's collect.lanes.<id>.files.task; and the lanes whose whole run does (the contract's
+# collect.lanes.<id>.task, W135: the map tile bakes, whose GDAL and tippecanoe only the tiles image holds, root ADR-0618 §4). The one there is the V-World sweep's, whose
 # RAON archives run on X86_64 because the vendor's RAON K agent is amd64 only (coordinator 2026-12-03 option B: a step
 # of the lane, not a lane); the contract names that exception with its reason, and orchestration/tests/test_task_lane.py
 # allows no other architecture but ARM64 in these stacks. The lane's files run (its role, collect.tf) starts the task
@@ -17,11 +18,33 @@ variable "raon_image" {
   }
 }
 
+variable "tiles_image" {
+  description = "The release's tiles task image by digest (orchestration/dagster/Dockerfile.aws-tiles, linux/arm64: GDAL, tippecanoe, the publisher and the lane runner), from the commit's verified record; null: the record is of a release before that image, and there is no task definition yet."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.tiles_image == null || (startswith(coalesce(var.tiles_image, "-"), "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(coalesce(var.tiles_image, "-"), "${local.contract.images.repository}@"))))
+    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+  }
+}
+
 locals {
-  # Each lane whose files have a task of their own, to that task with the lane's role.
-  task_lanes = { for id, lane in local.collect.lanes : id => merge(lane.files.task, { role = lane.role }) if try(lane.files.task, null) != null }
+  # Each lane with a task of its own (its whole run's, `task`, or its files', `files.task`), to that task in one shape:
+  # the lane's role, and its agent and its disk beyond Fargate's default, or null.
+  task_lane_declared = { for id, lane in local.collect.lanes : id => merge(try(lane.task, lane.files.task), { role = lane.role }) if try(lane.task, lane.files.task, null) != null }
+  task_lanes = { for id, task in local.task_lane_declared : id => {
+    family                = task.family
+    container             = task.container
+    image                 = task.image
+    cpu                   = task.cpu
+    memory                = task.memory
+    cpu_architecture      = task.cpu_architecture
+    role                  = task.role
+    ephemeral_storage_gib = try(task.ephemeral_storage_gib, null)
+    agent                 = try(task.agent, null)
+  } }
   # Each task's image, by the name the release's record gives it (the task's image).
-  task_lane_images = { raon = var.raon_image }
+  task_lane_images = { raon = var.raon_image, tiles = var.tiles_image }
   # Each task's containers log to the platform's group, under the lane's prefix (the execution role's one grant).
   task_lane_logs = { for id, task in local.task_lanes : id => {
     logDriver = "awslogs"
@@ -72,33 +95,45 @@ resource "aws_ecs_task_definition" "task_lane" {
     cpu_architecture        = each.value.cpu_architecture
     operating_system_family = "LINUX"
   }
+  # The task's disk past Fargate's default 20 GiB (the contract's task.ephemeral_storage_gib, W135: a tile bake holds its
+  # handoff, the GDAL sequence, tippecanoe's spill and the archive).
+  dynamic "ephemeral_storage" {
+    for_each = each.value.ephemeral_storage_gib == null ? [] : [each.value.ephemeral_storage_gib]
+    content {
+      size_in_gib = ephemeral_storage.value
+    }
+  }
   # The task's agent (the contract's files.task.agent, W123o): a container of its own beside the task's, with its own
   # user and Fargate's default private PID and mount namespaces; the one directory they share is ready_file's.
-  volume {
-    name = each.value.agent.container
+  dynamic "volume" {
+    for_each = each.value.agent == null ? [] : [each.value.agent.container]
+    content {
+      name = volume.value
+    }
   }
-  container_definitions = jsonencode([{
+  container_definitions = jsonencode(concat([merge({
     name                   = each.value.container
     image                  = local.task_lane_images[each.value.image]
     essential              = true
     readonlyRootFilesystem = false
     linuxParameters        = { initProcessEnabled = true }
-    dependsOn              = [{ containerName = each.value.agent.container, condition = "START" }]
-    mountPoints            = [{ sourceVolume = each.value.agent.container, containerPath = dirname(each.value.agent.ready_file), readOnly = true }]
     logConfiguration       = local.task_lane_logs[each.key]
-    }, {
+    }, [for agent in [each.value.agent] : {
+      dependsOn   = [{ containerName = agent.container, condition = "START" }]
+      mountPoints = [{ sourceVolume = agent.container, containerPath = dirname(agent.ready_file), readOnly = true }]
+    } if agent != null]...)], [for agent in [each.value.agent] : {
     # No environment of its own and no health check: ECS gives every container the task role's credential URI, so the
     # agent starts under env -i (entry_point) and nothing ECS runs with that environment stays beside it. Not essential:
     # the task ends with the task's container, and the agent ends with status 0 on the stop signal.
-    name                   = each.value.agent.container
+    name                   = agent.container
     image                  = local.task_lane_images[each.value.image]
     essential              = false
-    user                   = each.value.agent.user
-    entryPoint             = each.value.agent.entry_point
+    user                   = agent.user
+    entryPoint             = agent.entry_point
     readonlyRootFilesystem = false
-    mountPoints            = [{ sourceVolume = each.value.agent.container, containerPath = dirname(each.value.agent.ready_file), readOnly = false }]
+    mountPoints            = [{ sourceVolume = agent.container, containerPath = dirname(agent.ready_file), readOnly = false }]
     logConfiguration       = local.task_lane_logs[each.key]
-  }])
+  } if agent != null]))
 }
 
 # The task's own role (W123m, a security review of #1935/#1950: the task ran as the lane's role, whose files step may

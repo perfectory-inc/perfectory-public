@@ -400,7 +400,9 @@ async fn only_standing_decisions_in_effect_fold_and_each_folds_once() -> TestRes
         let ids = [foldable[0].decision_id];
         assert_eq!(store.record_folds(&ids, "steward-fold-test").await?, 1);
         assert_eq!(store.record_folds(&ids, "steward-fold-test").await?, 0, "recording twice changes nothing");
-        assert!(store.foldable_decisions().await?.is_empty());
+        // A fold record does not withhold it: a table rebuilt from Bronze lost the rows earlier folds put
+        // in it, so the decision comes back, and the append leaves out the ones the table holds (W121g).
+        assert_eq!(store.foldable_decisions().await?.iter().map(|d| d.decision_id).collect::<Vec<_>>(), ids);
         Ok(())
     })
     .await
@@ -532,7 +534,9 @@ async fn legal_dong_pairs_are_decided_on_the_same_tables_and_exported_for_the_pa
         assert!(store.foldable_decisions().await?.is_empty(), "a 법정동 decision never folds into parcel lineage");
 
         assert_eq!(store.record_folds(&[decision.decision_id], "legal-dong-pairing-test").await?, 1);
-        assert_eq!(store.legal_dong_decisions().await?.decision_count, 0, "a recorded pair is exported once");
+        // Exported again: the pairing leaves out every change_key the table holds, and a table rebuilt
+        // from Bronze gets the pair back (W121g, 2026-12-08: four 인천 steward rows).
+        assert_eq!(store.legal_dong_decisions().await?.decision_count, 1, "a recorded pair is still exported");
 
         let wrong_unit = sqlx::query(
             "INSERT INTO catalog.lineage_review_item (item_id, unit, subject_code, status, candidates_json, evidence_etag, queue_published_at)

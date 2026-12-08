@@ -574,9 +574,10 @@ def catalog_client(parameters, job_id, declaration=None, catalog=None):
     }
 
 
-def database_url(client, platform):
-    """The foundation database as its runtime role, over TLS."""
-    secret = json.loads(client.get_secret_value(SecretId=platform["database"]["foundation"]["runtime_secret"])["SecretString"])
+def database_url(client, platform, role="runtime"):
+    """The foundation database as one of its roles (`runtime`, or `publisher`: the runtime role's rights and the
+    publication revisions' INSERT, root ADR-0618 2026-12-09 addendum 2), over TLS."""
+    secret = json.loads(client.get_secret_value(SecretId=platform["database"]["foundation"][f"{role}_secret"])["SecretString"])
     return "postgres://{}:{}@{}:{}/{}?sslmode=require".format(
         urllib.parse.quote(secret["username"], safe=""), urllib.parse.quote(secret["password"], safe=""),
         secret["host"], secret["port"], secret["dbname"])
@@ -727,6 +728,12 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
     return env
 
 
+def task_of(lane):
+    """The ECS task a lane's work runs in, or None: its whole run's (`task`, W135: the map tile bakes, whose tools only
+    the tiles image holds) or its files' (`files.task`, root ADR-0170: the RAON archives)."""
+    return lane.get("task") or lane.get("files", {}).get("task")
+
+
 def command(lane, program=None, files=None, task=False):
     """The argv of the lane's command, of its files' command when `files` are given, or of its files' task's command
     (`files.task.command`, task_lane.py) with `task`."""
@@ -773,7 +780,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
                 env[f"{lane['env_prefix']}_FILE_IDS"] = ",".join(files)
             if task:
                 env.update({f"{lane['env_prefix']}_{name}": value
-                            for name, value in lane["files"]["task"]["environment"].items()})
+                            for name, value in task_of(lane).get("environment", {}).items()})
             report = launch(command(lane, program, files, task), unblank(env))
         finally:
             written = None
@@ -900,7 +907,8 @@ def import_ledger(run_id, secrets_client, lambda_client, log, program=None, stor
         "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET": credentials["bucket"],
         "FOUNDATION_PLATFORM_R2_LAKEHOUSE_REGION": "auto",
         **reader_environment(reader, credential_process(LEDGER_IMPORT, run_id, "reader")),
-        "DATABASE_URL": database_url(secrets_client, platform),
+        # The publisher: the tile publication ledger's move writes publication revisions (W135).
+        "DATABASE_URL": database_url(secrets_client, platform, "publisher"),
     }
     for key in exports:
         log(f"{LEDGER_IMPORT}: {key}")

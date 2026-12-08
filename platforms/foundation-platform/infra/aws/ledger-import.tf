@@ -6,7 +6,9 @@
 # object key, timestamps as they were), so it imports each row once and a later run imports nothing. A load on AWS
 # plans from this ledger (plan-silver-load-objects), so its first run after the switch sees the history.
 #
-# Its role reads the foundation database's runtime secret and invokes only its own alias of the credential vendor,
+# Its role reads the foundation database's publisher secret (the runtime role's rights and the publication revisions'
+# INSERT, which the tile publication ledger's move needs: root ADR-0618 2026-12-09 addendum 2) and invokes only its
+# own alias of the credential vendor,
 # whose grant is read-only on the exports (collect.tf vendor_lanes). It runs the code location's image.
 
 locals {
@@ -34,7 +36,7 @@ data "aws_iam_policy_document" "ledger_import" {
   statement {
     sid       = "ReadTheDatabaseRole"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_runtime.arn]
+    resources = [aws_secretsmanager_secret.foundation_publisher.arn]
   }
 }
 

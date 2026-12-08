@@ -1,0 +1,10 @@
+# The Python of a lane's own ECS task (aws/task_lane.py): the RAON archives' task (root ADR-0170, 2026-12-03 W123h
+# note) and the tiles task (W135, Dockerfile.aws-tiles). The lane runner (aws/collect_lane.py, run by aws/task_lane.py
+# in the task) needs the AWS SDK for the lane's vended keys and source keys, and Dagster Pipes'
+# external half for its one report to the run that started the task. It is a venv of its own (/opt/lane) beside the
+# worker's Python (Dockerfile.raon-batch, python 3.11), whose lock pins another urllib3. The versions are the AWS code
+# location's (requirements-aws.txt; orchestration/tests/test_task_lane.py holds every shared pin equal).
+# requirements-task-lane.txt is the lock with hashes, compiled from this file with the AWS lock as its constraint:
+#   uv pip compile requirements-task-lane.in -c requirements-aws.txt --universal --generate-hashes --python-version 3.11 -o requirements-task-lane.txt
+boto3==1.44.10
+dagster-pipes==1.13.27

@@ -120,8 +120,10 @@ class Secrets:
 
 
 def secrets_for(*placed):
-    runtime = CONTRACT["database"]["foundation"]["runtime_secret"]
-    values = {runtime: json.dumps({"username": "u", "password": "p@ss", "host": "h", "port": 5432, "dbname": "foundation"})}
+    foundation = CONTRACT["database"]["foundation"]
+    values = {foundation[f"{role}_secret"]: json.dumps({"username": role, "password": "p@ss", "host": "h", "port": 5432,
+                                                        "dbname": "foundation"})
+              for role in ("runtime", "publisher")}
     for name in placed:
         values[f"{CONTRACT['tags']['project']}/source/{CONTRACT['collect']['source_secrets'][name]}"] = "a-key"
     return Secrets(values)
@@ -499,7 +501,7 @@ class ATableGroupIsDueAsASourceIs(unittest.TestCase):
                                        declaration={"ledger_sources": {"lane": ["a__b"]}}, moves=["industrial-complex"])
 
     def test_the_contract_names_the_groups(self):
-        self.assertEqual(collect_lane.table_moves(), ["lineage-stewardship", "industrial-complex"])
+        self.assertEqual(collect_lane.table_moves(), ["lineage-stewardship", "industrial-complex", "vector-tile-publication"])
 
 
 class WhatBronzeLacks(unittest.TestCase):

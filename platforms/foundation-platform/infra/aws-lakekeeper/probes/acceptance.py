@@ -449,7 +449,10 @@ LOAD_WRITTEN = ("source_record_id", "ingested_at_utc")
 # nature): the first of these columns the table has, the 시도 code equal or the code's first two digits.
 SCOPE_COLUMNS = (("sido_code", "{column} = '{sido}'"), ("pnu", "{column} LIKE '{sido}%'"),
                  ("new_pnu", "{column} LIKE '{sido}%'"), ("legal_dong_code", "{column} LIKE '{sido}%'"),
-                 ("region_cd", "{column} LIKE '{sido}%'"))
+                 ("region_cd", "{column} LIKE '{sido}%'"),
+                 # The place-id release's region: the 시도 of a parcel id's first row (place_id_release_stage); the
+                 # admin unit's rows name no 시도 and fall outside every 시도.
+                 ("scope", "{column} = '{sido}'"))
 
 
 def scope_filter(columns, sido):

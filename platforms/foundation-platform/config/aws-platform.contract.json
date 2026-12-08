@@ -160,7 +160,7 @@
         "applied_by": "ci",
         "after": "lakekeeper-prod",
         "after_reason": "The catalog first, as the switch runbook orders it (docs/runbooks/lakekeeper.md, 구성 요소 전환): a lane's catalog slot, client and grants exist before the code location that starts the lane. 2026-12-01 21:24Z platform went first, ILIS's new load lane started on its first evaluation, found its slot empty (written 21:26Z) and, being started only by its inputs, never ran again until a person started it (W109g). The order only, not a gate (W131, coordinator 2026-12-05): the platform's job runs after the catalog's whatever its result, since on 2026-12-04 five of six failed applies were the catalog's and each skipped the platform; a load lane that meets its slot not yet written waits for it (collect.waiting_load_cron) instead of failing. The catalog stacks read only what the platform already holds (its VPC and security groups), and a slot's policy names the lane's run role by ARN in a condition, so a role the platform adds later is no obstacle.",
-        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "maintenance_image", "runtime_image", "raon_image", "console_image", "identity_image"]
+        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "maintenance_image", "runtime_image", "raon_image", "console_image", "identity_image", "tiles_image"]
       },
       "ci": {
         "dir": "infra/aws-ci",
@@ -281,6 +281,9 @@
       "runtime_username": "foundation_api",
       "migrator_secret": "perfectory-platform/foundation-migrator",
       "runtime_secret": "perfectory-platform/foundation-runtime",
+      "publisher_username": "foundation_publisher",
+      "publisher_secret": "perfectory-platform/foundation-publisher",
+      "publisher_reason": "Root ADR-0618 2026-12-09 addendum 2 (W135, coordinator): the publication revisions (catalog.publication_revision) take no write from the runtime role, which every run and, once the staff plane moves, foundation-api connect as (infra/compose/grant-foundation-runtime.sql). The publisher role has the runtime role's rights (a member of it, inheriting) and, alone, INSERT on the revisions (infra/aws/foundation-runtime-grants-aws.sql); the revisions' trigger still refuses every UPDATE and DELETE. The tile lanes' runs and the ledger import connect as it. Its secret: 0.40 USD a month.",
       "audit_importer_username": "foundation_audit_importer",
       "audit_importer_secret": "perfectory-platform/foundation-audit-importer",
       "audit_importer_reason": "The audit chain's writer logs in as itself (root ADR-0642 §5): audit.append checks session_user, and on the data host the owner took the role with SET SESSION AUTHORIZATION, which RDS's master may not (it is no superuser). Its own secret, read only by the audit runs' roles (infra/aws/audit.tf); 0.40 USD a month (coordinator 2026-12-08).",

@@ -17,6 +17,10 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
   with Iceberg's runtime, Dagster Pipes' external half and the procedure program, which the AWS location's
   maintenance runs start through Pipes) is built for linux/arm64 only: <commit>-aws-maintenance. Before anything
   is pushed its jars, program and Pipes are there and spark-submit answers, with no network;
+- the tiles task (orchestration/dagster/Dockerfile.aws-tiles, W135: the map tile bakes' lanes run their command in it,
+  root ADR-0618 §4) is built for linux/arm64 only on the pinned GDAL image, with tippecanoe built for this platform
+  from infra/tiles/tippecanoe/Dockerfile and the publisher of this run: <commit>-aws-tiles. Before anything is
+  pushed both tools answer with the tile-bake contract's banners, with no network;
 - the Dagster image (orchestration/dagster/Dockerfile.aws-dagster: the webserver and the daemon, no
   location's code) is tagged aws-dagster-<hash of its inputs> and built only when that tag is not in the
   package yet, so its digest, and the Dagster service, stay put across code releases (root ADR-0616 §2-2).
@@ -101,6 +105,13 @@ CODE_LOCATION_DOCKERFILE = "orchestration/dagster/Dockerfile.aws"
 MAINTENANCE_DOCKERFILE = "orchestration/dagster/Dockerfile.maintenance"
 RAON_BATCH_DOCKERFILE = "services/foundation-provider-acquisition-worker/Dockerfile.raon-batch"
 RAON_DOCKERFILE = "orchestration/dagster/Dockerfile.aws-raon"
+# The tiles task (W135, config/aws-platform.contract.json collect.lanes.<id>.task): GDAL, tippecanoe and the publisher, on
+# tippecanoe built for this platform from its own Dockerfile (the pinned source commit), as the release builds it for
+# the host (foundation-release-admission.py), with the release build contract's make_jobs.
+TILES_DOCKERFILE = "orchestration/dagster/Dockerfile.aws-tiles"
+TIPPECANOE_DOCKERFILE, TIPPECANOE_CONTEXT = "infra/tiles/tippecanoe/Dockerfile", "infra/tiles/tippecanoe"
+TILE_BAKE_CONTRACT = PLATFORM_TREE / "config" / "tile-bake-containers.contract.json"
+RELEASE_BUILD_CONTRACT = ROOT / "tools" / "release-build.contract.json"
 # The one AWS image off Graviton (config/aws-platform.contract.json collect.lanes.vworld_dataset_sweep.files.task).
 RAON_TARGET = "linux/amd64"
 AGENT_PACKAGES = PLATFORM_TREE / "config" / "provider-agent-packages.contract.json"
@@ -226,7 +237,10 @@ def image_inputs(publisher: tuple, runtime: tuple, services: dict | None = None)
             **{name: dockerfile_inputs(entry[1], entry[2]) for name, entry in (services or {}).items()},
             "code-location": [*dockerfile_inputs(CODE_LOCATION_DOCKERFILE, "."),
                               EXTENSIONS_CONTRACT.relative_to(ROOT).as_posix()],
-            "maintenance": dockerfile_inputs(MAINTENANCE_DOCKERFILE, ".")}
+            "maintenance": dockerfile_inputs(MAINTENANCE_DOCKERFILE, "."),
+            "tiles": [*dockerfile_inputs(TILES_DOCKERFILE, "."),
+                      *dockerfile_inputs(TIPPECANOE_DOCKERFILE, TIPPECANOE_CONTEXT),
+                      EXTENSIONS_CONTRACT.relative_to(ROOT).as_posix(), RELEASE_BUILD_CONTRACT.relative_to(ROOT).as_posix()]}
 
 
 def newest_record(base: str, work: Path, verified: bool) -> dict | None:
@@ -258,8 +272,8 @@ def newest_record(base: str, work: Path, verified: bool) -> dict | None:
 
 def reusable(base: str | None, inputs: dict[str, list[str]], work: Path, verified: bool = False) -> dict[str, dict]:
     """name -> the entry of the newest release record on `base`'s line, for each image whose inputs nothing touched
-    since that release; each entry keeps the commit it was signed for. The code location is taken only with the
-    publisher it carries."""
+    since that release; each entry keeps the commit it was signed for. The code location and the tiles task are taken only
+    with the publisher they carry."""
     if not base:
         return {}
     record = newest_record(base, work, verified)
@@ -271,6 +285,7 @@ def reusable(base: str | None, inputs: dict[str, list[str]], work: Path, verifie
     untouched = {name for name, paths in inputs.items() if name in record["images"] and not touches(changed, paths)}
     if "publisher" not in untouched:
         untouched.discard("code-location")
+        untouched.discard("tiles")
     if untouched:
         print(f"aws-images: nothing touched {', '.join(sorted(untouched))} since release "
               f"{record['source_commit'][:12]}; taking them from it", flush=True)
@@ -378,6 +393,35 @@ def maintenance_loads(archive: Path, config: str) -> None:
     if (match.group(1) if match else None) != config:
         raise SystemExit(f"FAIL aws-images: the loaded maintenance image is not {config}: {loaded.strip()}")
     run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "python3", config, "-c", MAINTENANCE_CHECK)
+
+
+# The tiles task in its image, with no network: both tools answer with the banners the tile-bake contract pins (the bake
+# checks them again before each run), the publisher starts, and the lane runner's Python has its packages.
+TILES_CHECK = """
+import json, subprocess
+import boto3, dagster_pipes
+images = json.load(open("/opt/foundation-platform/current/config/tile-bake-containers.contract.json"))["images"]
+for program, image in (("ogr2ogr", "gdal"), ("tippecanoe", "tippecanoe")):
+    said = subprocess.run([program, "--version"], capture_output=True, text=True, check=True)
+    assert images[image]["version_banner"] in said.stdout + said.stderr, (program, said.stdout + said.stderr)
+subprocess.run(["foundation-outbox-publisher", "--help"], capture_output=True, check=True)
+print("aws-images: the tiles task holds GDAL, tippecanoe, the publisher and the lane runner", boto3.__version__)
+"""
+
+
+def tiles_loads(archive: Path, config: str) -> None:
+    """The tiles task's image holds what the bake runs installed, at the contract's versions."""
+    loaded = run("docker", "load", "--input", str(archive), capture=True)
+    match = re.search(r"Loaded image ID: (sha256:[0-9a-f]{64})", loaded)
+    if (match.group(1) if match else None) != config:
+        raise SystemExit(f"FAIL aws-images: the loaded tiles image is not {config}: {loaded.strip()}")
+    run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "/usr/bin/python3", config, "-c", TILES_CHECK)
+
+
+def tippecanoe_build_args() -> dict[str, str]:
+    """tippecanoe's make jobs, the release build contract's (nproc inside a CPU-quota builder counts every core)."""
+    builders = json.loads(RELEASE_BUILD_CONTRACT.read_text(encoding="utf-8"))["builders"]
+    return {"MAKE_JOBS": str(builders["tippecanoe"]["make_jobs"])}
 
 
 def raon_build_args() -> dict[str, str]:
@@ -647,6 +691,15 @@ def main() -> int:
                 release, "code-location-arm64", CODE_LOCATION_DOCKERFILE, ".", {}, work, blobs, platform=TARGET,
                 contexts={"foundation-outbox-publisher:local": publisher_context,
                           "foundation-engine-extensions:local": str(extensions)})
+        if "tiles" not in reused:
+            tippecanoe, measured["tippecanoe-arm64"] = build.build_image(
+                release, "tippecanoe-arm64", TIPPECANOE_DOCKERFILE, TIPPECANOE_CONTEXT, tippecanoe_build_args(), work,
+                blobs, repository, cache_read_only, platform=TARGET, cache_subjects=out / "buildcache.sha256")
+            images["tiles-arm64"], measured["tiles-arm64"] = build.build_image(
+                release, "tiles-arm64", TILES_DOCKERFILE, ".", {}, work, blobs, platform=TARGET,
+                contexts={"foundation-outbox-publisher:local": publisher_context,
+                          "foundation-engine-extensions:local": str(extensions),
+                          "foundation-tippecanoe:local": f"oci-layout://{work / 'tippecanoe-arm64.oci'}@{tippecanoe['oci_manifest']}"})
         # Its own BuildKit cache in the release package: the Iceberg jars' layers are keyed by their checksums, so a
         # release that built them once takes them from there, not from Maven Central (which refused the runners on
         # 2026-11-19, scripts/ci/spark-packages.sh).
@@ -685,6 +738,8 @@ def main() -> int:
                   f"blob_bytes={entry['blob_bytes']}", flush=True)
         if "code-location-arm64" in images:
             loads_offline(work / "code-location-arm64.oci.tar", images["code-location-arm64"]["config"])
+        if "tiles-arm64" in images:
+            tiles_loads(work / "tiles-arm64.oci.tar", images["tiles-arm64"]["config"])
         if "maintenance-arm64" in images:
             maintenance_loads(work / "maintenance-arm64.oci.tar", images["maintenance-arm64"]["config"])
         if "runtime-arm64" in images:
@@ -708,7 +763,7 @@ def main() -> int:
     for name, image in images.items():
         push(out, name, image["oci_manifest"], f"{repository}:{commit}-aws-{name}")
     entries = {name: entry for name, entry in reused.items() if name != "publisher"}
-    for name in ("code-location", "maintenance", "runtime", *SERVICE_IMAGES):
+    for name in ("code-location", "maintenance", "tiles", "runtime", *SERVICE_IMAGES):
         if name not in reused:
             tag = f"{repository}:{commit}-aws-{name}"
             run("docker", "buildx", "imagetools", "create", "--tag", tag,

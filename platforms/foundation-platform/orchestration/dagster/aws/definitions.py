@@ -376,8 +376,13 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             extra = {**task_lane.plan_environment(lane, context.run.tags),
                      **collect_lane.attended_environment(lane, context.run.tags),
                      **collect_lane.engine_log_environment()}
-            result = collect_lane.collect(job_id, run_id, secrets, parameters, vendor, context.log.info,
-                                          lambda argv, env: launch(argv, {**env, **extra}))
+            if "task" in lane:
+                # The lane's whole command runs in its own task (W135: the tile bakes' tools are only in the tiles
+                # image), which reports back to this run through Pipes (task_lane.py).
+                result = task_lane.run(context, job_id, lane, platform, extra)
+            else:
+                result = collect_lane.collect(job_id, run_id, secrets, parameters, vendor, context.log.info,
+                                              lambda argv, env: launch(argv, {**env, **extra}))
         except collect_lane.NotReady as waiting:
             context.log.warning(f"{job_id}: not ready: {waiting}")
             # A collector whose command ran and wrote nothing is materialized at its unchanged version, as every run
