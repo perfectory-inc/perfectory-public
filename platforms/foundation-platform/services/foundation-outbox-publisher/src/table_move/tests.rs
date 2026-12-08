@@ -147,7 +147,7 @@ fn a_decision_superseding_one_the_export_lacks_is_refused() {
 #[test]
 fn the_tile_ledger_exports_the_serving_state_and_keeps_the_copied_tables_writable(
 ) -> anyhow::Result<()> {
-    let moved = group("vector-tile-publication")?;
+    let moved = group("vector-tile-ledger")?;
     // The host keeps its write on the rows the move only copies; it takes it on the rest.
     let kept: Vec<&str> = moved
         .table_names()
@@ -168,29 +168,50 @@ fn the_tile_ledger_exports_the_serving_state_and_keeps_the_copied_tables_writabl
 }
 
 #[test]
-fn the_projection_loads_the_releases_name_are_copied_from_their_own_schema_before_the_tile_ledger(
+fn the_tile_ledger_moves_static_releases_and_leaves_an_unmoved_fallback_empty_for_aws(
 ) -> anyhow::Result<()> {
-    let loads = group("vector-tile-projection-load")?;
-    assert_eq!(loads.namespace, "serving_postgis");
-    assert!(
-        loads.moved_tables().is_empty(),
-        "the host's PostGIS loads keep their write"
+    let moved = group("vector-tile-ledger")?;
+    assert!(moved
+        .predicate("vector_tile_release")?
+        .contains("WHERE release.source_kind = 'static_pmtiles'"));
+    // The unit's row as the export writes it: its fallback emptied when it names a release not moved; every other
+    // table's row is the row itself.
+    let unit = moved.exported_as("vector_tile_publication_unit")?;
+    assert!(unit.starts_with("to_jsonb(t) || CASE WHEN t.fallback_release_id IS NULL OR t.fallback_release_id IN (WITH RECURSIVE"));
+    assert!(unit.contains(
+        "jsonb_build_object('fallback_release_id', NULL, 'fallback_data_revision', NULL)"
+    ));
+    assert_eq!(moved.exported_as("vector_tile_release")?, "to_jsonb(t)");
+    // The references the moved rows leave empty, which the export refuses to see filled.
+    let unused: Vec<(&str, &str)> = moved
+        .unused_references
+        .iter()
+        .flat_map(|(table, references)| {
+            references
+                .iter()
+                .map(move |reference| (table.as_str(), reference.references.as_str()))
+        })
+        .collect();
+    assert_eq!(
+        unused,
+        [
+            (
+                "publication_revision",
+                "catalog.administrative_boundary_revision"
+            ),
+            (
+                "vector_tile_release",
+                "serving_postgis.spatial_projection_load"
+            )
+        ]
     );
-    assert!(loads
-        .predicate("spatial_projection_load")?
-        .contains("SELECT postgis_projection_revision FROM catalog.vector_tile_release"));
-    // Every other group is in the catalog, and the import takes the loads first (collect_lane.import_ledger).
-    let names: Vec<&str> = moves()?.iter().map(|moved| moved.name.as_str()).collect();
-    let position = |name: &str| names.iter().position(|found| *found == name);
-    assert!(position("vector-tile-projection-load") < position("vector-tile-publication"));
-    assert_eq!(group("vector-tile-publication")?.namespace, "catalog");
     Ok(())
 }
 
 #[test]
 fn a_unit_is_written_without_its_releases_first_and_a_release_after_the_one_it_readdresses(
 ) -> anyhow::Result<()> {
-    let moved = group("vector-tile-publication")?;
+    let moved = group("vector-tile-ledger")?;
     let unit = json!({"id": "u", "unit_key": "zoning", "active_release_id": "r2",
         "active_data_revision": "v", "fallback_release_id": "r1", "fallback_data_revision": "v"});
     let first = moved.first_write("vector_tile_publication_unit", unit.clone());

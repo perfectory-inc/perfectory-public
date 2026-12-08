@@ -10,7 +10,3 @@
 --
 -- AWS only: the migrate task's grants step runs it after the shared file; the host never does.
 GRANT INSERT ON TABLE catalog.publication_revision TO foundation_publisher;
-
--- The ledger import copies the PostGIS projection loads the tile releases name (config/table-moves.contract.json
--- vector-tile-projection-load, W135): the shared file takes that table's write from the runtime role too.
-GRANT INSERT ON TABLE serving_postgis.spatial_projection_load TO foundation_publisher;

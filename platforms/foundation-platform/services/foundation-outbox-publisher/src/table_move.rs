@@ -21,7 +21,8 @@
 //!
 //! - `lineage-stewardship`: the five steward tables. The fold reads a decision with its review item, and the
 //!   run's next load replaces the items whole anyway, so all five move, not only the people's records.
-//! - `vector-tile-publication`: the map tile publication ledger (root ADR-0618 2026-12-09 addendum, W135): the
+//! - `vector-tile-ledger` (v2 of `vector-tile-publication`, whose export the AWS ledger refused on a PostGIS-era
+//!   release, 2026-12-09): the map tile publication ledger (root ADR-0618 2026-12-09 addendum, W135): the
 //!   four tile units, the releases they serve or fall back to (and the releases those were readdressed from),
 //!   their revisions, layers and source assets, and the runtime manifest the pointer names, with the
 //!   `source_record` and `file_asset` rows they reference (copied: other writers keep writing those on the host).
@@ -29,9 +30,6 @@
 //!   read-only copy. A unit names its active release and a release its unit, so the unit's release columns are
 //!   written after the releases (`deferred`). The import connects as the AWS ledger's publisher role, the one role
 //!   that may insert publication revisions (infra/aws/foundation-runtime-grants-aws.sql).
-//! - `vector-tile-projection-load`: the PostGIS projection loads (`serving_postgis.spatial_projection_load`) the
-//!   tile releases of the dynamic PostGIS era name (`postgis_projection_revision`), copied before the tile ledger
-//!   that references them: the AWS ledger refused that ledger's first import without them (2026-12-09).
 //! - `industrial-complex`: the canonical complexes and the ledger of the ids they retired (root ADR-0250). The
 //!   load that writes them (`industrial_complex_canonical_load`) runs on AWS; the host's copy is the one the
 //!   AWS load continues, so it keeps each row's `created_at` and `version` and emits no event for a complex the
@@ -61,9 +59,6 @@ pub(crate) struct TableMove {
     pub(crate) name: String,
     schema: String,
     decision: String,
-    /// The schema its tables are in (W135: `serving_postgis` for the projection loads the tile releases reference).
-    #[serde(default = "catalog_namespace")]
-    namespace: String,
     /// Its tables and their keys, in the order an import writes them.
     tables: Vec<(String, String)>,
     /// A table whose rows reference rows of the same table: each row is written after the one it references.
@@ -78,6 +73,16 @@ pub(crate) struct TableMove {
     rows: BTreeMap<String, String>,
     #[serde(default)]
     sets: BTreeMap<String, String>,
+    /// A table's exported row as an expression of its row `t` in place of `to_jsonb(t)`, its sets written out as
+    /// in `rows` (W135 v2: a unit's fallback naming a release not moved is left empty for AWS; the host's row is
+    /// untouched).
+    #[serde(default)]
+    exported_as: BTreeMap<String, String>,
+    /// A table's foreign keys the moved rows leave empty, each with its reason: the export refuses a row that fills
+    /// one (orchestration/tests/test_table_move.py fails on a foreign key into a table no group moves before it,
+    /// unless it is declared here).
+    #[serde(default)]
+    unused_references: BTreeMap<String, Vec<UnusedReference>>,
     /// Columns that reference rows written later (a cycle, which no table order breaks): the import writes
     /// them empty and sets them once every row is in.
     #[serde(default)]
@@ -93,8 +98,11 @@ pub(crate) struct TableMove {
     session: BTreeMap<String, String>,
 }
 
-fn catalog_namespace() -> String {
-    "catalog".to_owned()
+#[derive(Debug, Deserialize)]
+struct UnusedReference {
+    columns: Vec<String>,
+    references: String,
+    reason: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -113,6 +121,10 @@ struct SelfReference {
 #[derive(Deserialize)]
 struct Contract {
     moves: Vec<TableMove>,
+    /// Exports a later group replaces, by name, with the reason: the import passes them by (collect_lane
+    /// import_ledger) and they stay where they are.
+    #[serde(default, rename = "superseded")]
+    _superseded: BTreeMap<String, String>,
 }
 
 static MOVES: LazyLock<Result<Vec<TableMove>, String>> = LazyLock::new(|| {
@@ -169,10 +181,23 @@ impl TableMove {
 
     /// The predicate the export selects `table`'s rows by, every set it names written out.
     pub(crate) fn predicate(&self, table: &str) -> anyhow::Result<String> {
-        let Some(predicate) = self.rows.get(table) else {
-            return Ok("true".to_owned());
-        };
-        let mut text = predicate.clone();
+        match self.rows.get(table) {
+            Some(predicate) => self.expand(predicate, table),
+            None => Ok("true".to_owned()),
+        }
+    }
+
+    /// The expression the export writes `table`'s row as, every set it names written out.
+    pub(crate) fn exported_as(&self, table: &str) -> anyhow::Result<String> {
+        match self.exported_as.get(table) {
+            Some(expression) => self.expand(expression, table),
+            None => Ok("to_jsonb(t)".to_owned()),
+        }
+    }
+
+    /// `text` with every set it names written out.
+    fn expand(&self, text: &str, table: &str) -> anyhow::Result<String> {
+        let mut text = text.to_owned();
         // A set names only sets before it, so as many passes as there are sets write every one out.
         for _ in 0..=self.sets.len() {
             for (name, query) in &self.sets {
@@ -210,18 +235,43 @@ pub(crate) async fn export(
     now: DateTime<Utc>,
     moved: &TableMove,
 ) -> anyhow::Result<Option<String>> {
-    let namespace = moved.namespace.as_str();
+    for (table, unused) in &moved.unused_references {
+        let predicate = moved.predicate(table)?;
+        for reference in unused {
+            let filled = reference
+                .columns
+                .iter()
+                .map(|column| format!("t.{column} IS NOT NULL"))
+                .collect::<Vec<_>>()
+                .join(" OR ");
+            let count: i64 = sqlx::query_scalar(&format!(
+                "SELECT count(*) FROM catalog.{table} t WHERE ({predicate}) AND ({filled})"
+            ))
+            .fetch_one(pool)
+            .await
+            .with_context(|| format!("failed to read catalog.{table}"))?;
+            ensure!(
+                count == 0,
+                "{count} moved catalog.{table} rows fill {:?}, a reference into {} the {} move leaves empty ({}): \
+                 nothing is exported",
+                reference.columns,
+                reference.references,
+                moved.name,
+                reference.reason
+            );
+        }
+    }
     for table in moved.moved_tables() {
         // Constants of this file, written as the documentation's literals so the role resolves as a name.
         let writable: bool = sqlx::query_scalar(&format!(
-            "SELECT has_table_privilege('{API_ROLE}', '{namespace}.{table}', 'INSERT, UPDATE, DELETE, TRUNCATE')"
+            "SELECT has_table_privilege('{API_ROLE}', 'catalog.{table}', 'INSERT, UPDATE, DELETE, TRUNCATE')"
         ))
         .fetch_one(pool)
         .await
-        .with_context(|| format!("failed to read the privileges on {namespace}.{table}"))?;
+        .with_context(|| format!("failed to read the privileges on catalog.{table}"))?;
         ensure!(
             !writable,
-            "{API_ROLE} can still write {namespace}.{table}: the host did not take the {} tables read-only \
+            "{API_ROLE} can still write catalog.{table}: the host did not take the {} tables read-only \
              (infra/compose/moved-tables-read-only-here.sql), so nothing is exported",
             moved.name
         );
@@ -230,12 +280,13 @@ pub(crate) async fn export(
     let mut lines = Vec::new();
     for (table, key) in &moved.tables {
         let predicate = moved.predicate(table)?;
+        let row = moved.exported_as(table)?;
         let read: Vec<JsonValue> = sqlx::query_scalar(&format!(
-            "SELECT to_jsonb(t) FROM {namespace}.{table} t WHERE {predicate} ORDER BY t.{key}"
+            "SELECT {row} FROM catalog.{table} t WHERE {predicate} ORDER BY t.{key}"
         ))
         .fetch_all(pool)
         .await
-        .with_context(|| format!("failed to read {namespace}.{table}"))?;
+        .with_context(|| format!("failed to read catalog.{table}"))?;
         rows.insert(table.as_str(), u64::try_from(read.len())?);
         lines.extend(
             read.into_iter()
@@ -275,7 +326,6 @@ pub(crate) async fn import(
     bytes: &[u8],
     moved: &TableMove,
 ) -> anyhow::Result<()> {
-    let namespace = moved.namespace.as_str();
     let (header, rows) = parse_rows(bytes, &moved.schema, &moved.table_names())?;
     let mut inserted = BTreeMap::<&str, u64>::new();
     let mut tx = pool.begin().await?;
@@ -289,12 +339,11 @@ pub(crate) async fn import(
     }
     if let Some(table) = &moved.once {
         let column = moved.key_of(table)?;
-        let held: Vec<String> = sqlx::query_scalar(&format!(
-            "SELECT t.{column}::text FROM {namespace}.{table} t"
-        ))
-        .fetch_all(&mut *tx)
-        .await
-        .with_context(|| format!("failed to read {namespace}.{table}"))?;
+        let held: Vec<String> =
+            sqlx::query_scalar(&format!("SELECT t.{column}::text FROM catalog.{table} t"))
+                .fetch_all(&mut *tx)
+                .await
+                .with_context(|| format!("failed to read catalog.{table}"))?;
         if !held.is_empty() {
             let exported: BTreeSet<&str> = rows
                 .iter()
@@ -303,7 +352,7 @@ pub(crate) async fn import(
                 .collect();
             ensure!(
                 held.iter().any(|id| exported.contains(id.as_str())),
-                "{namespace}.{table} holds {} rows and none is the {} export's: this ledger began its own, so \
+                "catalog.{table} holds {} rows and none is the {} export's: this ledger began its own, so \
                  nothing is imported",
                 held.len(),
                 moved.name
@@ -322,13 +371,13 @@ pub(crate) async fn import(
             later.push((table, row));
         }
         let done = sqlx::query(&format!(
-            "INSERT INTO {namespace}.{table} SELECT * FROM jsonb_populate_record(NULL::{namespace}.{table}, $1) \
+            "INSERT INTO catalog.{table} SELECT * FROM jsonb_populate_record(NULL::catalog.{table}, $1) \
              ON CONFLICT DO NOTHING"
         ))
         .bind(&first)
         .execute(&mut *tx)
         .await
-        .with_context(|| format!("failed to insert a {namespace}.{table} row"))?;
+        .with_context(|| format!("failed to insert a catalog.{table} row"))?;
         *inserted.entry(table).or_default() += done.rows_affected();
     }
     if let Some(deferred) = &moved.deferred {
@@ -336,15 +385,15 @@ pub(crate) async fn import(
         let columns = deferred.columns.join(", ");
         for (table, row) in later {
             sqlx::query(&format!(
-                "UPDATE {namespace}.{table} AS t SET ({columns}) = \
-                 (SELECT {columns} FROM jsonb_populate_record(NULL::{namespace}.{table}, $1)) \
-                 WHERE t.{id} = (jsonb_populate_record(NULL::{namespace}.{table}, $1)).{id}"
+                "UPDATE catalog.{table} AS t SET ({columns}) = \
+                 (SELECT {columns} FROM jsonb_populate_record(NULL::catalog.{table}, $1)) \
+                 WHERE t.{id} = (jsonb_populate_record(NULL::catalog.{table}, $1)).{id}"
             ))
             .bind(&row)
             .execute(&mut *tx)
             .await
             .with_context(|| {
-                format!("failed to set the deferred columns of a {namespace}.{table} row")
+                format!("failed to set the deferred columns of a catalog.{table} row")
             })?;
         }
     }

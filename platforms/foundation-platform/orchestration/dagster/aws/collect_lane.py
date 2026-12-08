@@ -873,8 +873,14 @@ def table_moves():
     return [move["name"] for move in json.loads(TABLE_MOVES.read_text(encoding="utf-8"))["moves"]]
 
 
+def superseded_moves():
+    """The exports a later group replaces (config/table-moves.contract.json `superseded`): the import passes them by,
+    and they stay where they are (W135: the tile ledger's first export, refused on a PostGIS-era release)."""
+    return set(json.loads(TABLE_MOVES.read_text(encoding="utf-8")).get("superseded", {}))
+
+
 def import_ledger(run_id, secrets_client, lambda_client, log, program=None, store_factory=object_store, declaration=None,
-                  moves=None):
+                  moves=None, superseded=None):
     """The rollout's one-off (root ADR-0616 A4): every host ledger export into the AWS ledger, through the
     publisher's `import-bronze-ledger-rows`, which keeps every row already there (so a second run imports
     nothing). Returns the export keys; RunFailed on the first that does not import, and before any import while a
@@ -888,7 +894,9 @@ def import_ledger(run_id, secrets_client, lambda_client, log, program=None, stor
     if not reader:
         raise RunFailed(f"the vendor gave {LEDGER_IMPORT} no read credential on {LEDGER_EXPORTS}")
     store = store_factory({**credentials, "writer": reader})
-    exports = ledger_exports(store, credentials["bucket"])
+    passed_by = superseded_moves() if superseded is None else set(superseded)
+    exports = [key for key in ledger_exports(store, credentials["bucket"])
+               if key[len(LEDGER_EXPORTS) + 11:-len(".jsonl.gz")] not in passed_by]
     declared = {source for sources in (declaration or lakekeeper_declaration())["ledger_sources"].values() for source in sources}
     # The table groups that move once (config/table-moves.contract.json, W130): their exports are due as a source's.
     declared |= set(table_moves() if moves is None else moves)
@@ -911,8 +919,8 @@ def import_ledger(run_id, secrets_client, lambda_client, log, program=None, stor
         "DATABASE_URL": database_url(secrets_client, platform, "publisher"),
     }
     # The sources' exports first, then the table groups in the contract's order (config/table-moves.contract.json): a
-    # group whose rows another's reference comes before it (W135: the projection loads the tile releases name, whose
-    # missing rows refused the tile ledger's first import on 2026-12-09).
+    # group whose rows another's reference comes before it (orchestration/tests/test_table_move.py; W135: a reference
+    # refused the tile ledger's first import on 2026-12-09, a group a later one could need).
     groups = table_moves() if moves is None else moves
     exports.sort(key=lambda key: (groups.index(group) + 1 if (group := key[len(LEDGER_EXPORTS) + 11:-len(".jsonl.gz")])
                                   in groups else 0, key))

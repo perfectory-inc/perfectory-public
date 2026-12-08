@@ -49,6 +49,96 @@ def migration_tables(pattern):
     return names
 
 
+QUALIFIED = r"([a-z_]+\.[a-z_0-9]+)"
+
+
+def foreign_keys():
+    """{(table, constraint): (columns, referenced table)} of the schema the migrations build, in their order: a
+    constraint a later migration drops (or whose table it drops) is gone. Column-level REFERENCES take PostgreSQL's
+    default name, <table>_<column>_fkey."""
+    found = {}
+    for path in sorted((PLATFORM / "migrations").glob("*.sql")):
+        text = re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8"))
+        for statement in re.split(r";\s*\n", text):
+            created = re.match(r"\s*CREATE TABLE (?:IF NOT EXISTS )?" + QUALIFIED + r"\s*\((.*)\)\s*$", statement, re.S)
+            if created:
+                table = created.group(1)
+                for part in re.split(r",\s*\n", created.group(2)):
+                    referenced = re.search(r"REFERENCES\s+" + QUALIFIED, part)
+                    if not referenced:
+                        continue
+                    named = re.match(r"\s*CONSTRAINT\s+(\w+)", part)
+                    listed = re.search(r"FOREIGN KEY\s*\(([^)]*)\)", part)
+                    columns = [column.strip() for column in (listed.group(1) if listed else part.split()[0]).split(",")]
+                    name = named.group(1) if named else f"{table.split('.')[1]}_{columns[0]}_fkey"
+                    found[(table, name)] = (columns, referenced.group(1))
+                continue
+            altered = re.match(r"\s*ALTER TABLE (?:IF EXISTS )?(?:ONLY )?" + QUALIFIED + r"\s+(.*)$", statement, re.S)
+            if altered:
+                table = altered.group(1)
+                for name in re.findall(r"DROP CONSTRAINT (?:IF EXISTS )?(\w+)", altered.group(2)):
+                    found.pop((table, name), None)
+                for name, columns, referenced in re.findall(
+                        r"ADD CONSTRAINT (\w+)\s+FOREIGN KEY\s*\(([^)]*)\)\s*REFERENCES\s+" + QUALIFIED, altered.group(2)):
+                    found[(table, name)] = ([column.strip() for column in columns.split(",")], referenced)
+            dropped = re.match(r"\s*DROP TABLE (?:IF EXISTS )?" + QUALIFIED, statement)
+            if dropped:
+                for key in [key for key in found if key[0] == dropped.group(1)]:
+                    found.pop(key)
+    return found
+
+
+class EveryReferenceIsMovedFirst(unittest.TestCase):
+    """The class of 2026-12-09 (apply 48160191237): the tile ledger's import was refused by a foreign key into a table
+    no group moved. Every foreign key of a moved table, read from the migrations, points at a table a group writes
+    before it (an earlier group, or earlier in its own), at its own table through the group's self_reference, at a row
+    the group writes later through its deferred columns, or is declared unused with a reason (the export refuses a row
+    that fills it)."""
+
+    def test_every_foreign_key_of_a_moved_table_is_satisfied_by_the_order_or_declared_unused(self):
+        moves = json.loads(MOVES.read_text(encoding="utf-8"))["moves"]
+        position = {f"catalog.{table}": (index, order, move)
+                    for index, move in enumerate(moves) for order, (table, _) in enumerate(move["tables"])}
+        problems, declared_used = [], set()
+        for (table, name), (columns, referenced) in sorted(foreign_keys().items()):
+            if table not in position:
+                continue
+            index, order, move = position[table]
+            short = table.split(".", 1)[1]
+            unused = [entry for entry in move.get("unused_references", {}).get(short, [])
+                      if entry["references"] == referenced and set(entry["columns"]) <= set(columns)]
+            if unused:
+                declared_used.add((short, referenced))
+                continue
+            self_reference = move.get("self_reference") or {}
+            deferred = move.get("deferred") or {}
+            if referenced == table and self_reference.get("table") == short and self_reference.get("column") in columns:
+                continue
+            if deferred.get("table") == short and set(deferred["columns"]) & set(columns) and referenced in position \
+                    and position[referenced][0] == index:
+                continue
+            if referenced not in position:
+                problems.append(f"{name}: {table} references {referenced}, which no group moves")
+            elif position[referenced][:2] >= (index, order):
+                problems.append(f"{name}: {table} is written before {referenced}, which it references")
+        self.assertEqual(problems, [])
+        # A declaration names a foreign key that exists.
+        for move in moves:
+            for short, entries in move.get("unused_references", {}).items():
+                for entry in entries:
+                    with self.subTest(table=short, references=entry["references"]):
+                        self.assertIn((short, entry["references"]), declared_used)
+                        self.assertTrue(entry["reason"])
+
+    def test_the_reader_sees_the_constraint_that_refused_the_import(self):
+        keys = foreign_keys()
+        self.assertEqual(keys[("catalog.vector_tile_release", "vector_tile_release_projection_load_fkey")],
+                         (["postgis_projection_revision"], "serving_postgis.spatial_projection_load"))
+        # Dropped by a later migration: the release's revision reference moved to the publication revisions.
+        self.assertEqual(keys[("catalog.vector_tile_release", "vector_tile_release_data_revision_fkey")][1],
+                         "catalog.publication_revision")
+
+
 class TableMoveTest(unittest.TestCase):
     def test_the_host_grant_takes_the_writes_of_exactly_the_tables_that_move(self):
         revoked = re.search(r"REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE(.*?)FROM foundation_api;",
@@ -61,27 +151,26 @@ class TableMoveTest(unittest.TestCase):
     def test_a_new_table_of_a_moved_group_moves_too(self):
         # A new steward or canonical-complex table moves too, or a row written on it stays behind on the host.
         groups = moved_tables()
-        self.assertEqual(set(groups), {"lineage-stewardship", "industrial-complex", "vector-tile-projection-load",
-                                       "vector-tile-publication"})
-        # The projection loads are only copied: the host's PostGIS loads keep writing them.
-        self.assertEqual(groups["vector-tile-projection-load"], [])
+        self.assertEqual(set(groups), {"lineage-stewardship", "industrial-complex", "vector-tile-ledger"})
         self.assertEqual(set(groups["lineage-stewardship"]), migration_tables(r"lineage_(?:review|steward)_\w+"))
         self.assertEqual(set(groups["industrial-complex"]),
                          migration_tables(r"industrial_complex(?:_retired_id)?"))
         # A new tile table either moves with the publication ledger or is named as left on the host.
-        self.assertEqual(set(groups["vector-tile-publication"]),
+        self.assertEqual(set(groups["vector-tile-ledger"]),
                          (migration_tables(r"vector_tile_\w+") - TILE_TABLES_LEFT) | {"publication_revision"})
 
     def test_a_group_s_selections_name_its_own_tables_and_declared_sets(self):
         contract = json.loads(MOVES.read_text(encoding="utf-8"))
         for move in contract["moves"]:
             tables = {table for table, _ in move["tables"]}
-            self.assertLessEqual(set(move.get("copied", [])) | set(move.get("rows", {})), tables, move["name"])
+            self.assertLessEqual(set(move.get("copied", [])) | set(move.get("rows", {})) | set(move.get("exported_as", {}))
+                                 | set(move.get("unused_references", {})), tables, move["name"])
             if move.get("deferred"):
                 self.assertIn(move["deferred"]["table"], tables)
             if move.get("once"):
                 self.assertIn(move["once"], tables)
-            for text in [*move.get("rows", {}).values(), *move.get("sets", {}).values()]:
+            for text in [*move.get("rows", {}).values(), *move.get("sets", {}).values(),
+                         *move.get("exported_as", {}).values()]:
                 self.assertLessEqual(set(re.findall(r"\{(\w+)\}", text)), set(move.get("sets", {})), text)
 
     def test_the_host_runs_it_after_the_blanket_grant(self):
@@ -112,13 +201,6 @@ class TableMoveTest(unittest.TestCase):
                 continue
             self.assertNotIn(f"catalog.{table}", grants,
                              "the shared grants file runs on the AWS ledger too; the host-only narrowing has its own file")
-        # A copied table outside the catalog that the shared file narrows (the projection loads) is given back too.
-        for move in json.loads(MOVES.read_text(encoding="utf-8"))["moves"]:
-            namespace = move.get("namespace", "catalog")
-            for table in move.get("copied", []):
-                if f"{namespace}.{table}" in grants and namespace != "catalog":
-                    self.assertIn(f"GRANT INSERT ON TABLE {namespace}.{table} TO foundation_publisher;",
-                                  AWS_GRANTS.read_text(encoding="utf-8"))
         self.assertIn('file("${path.module}/foundation-runtime-grants-aws.sql")',
                       (AWS / "foundation-database.tf").read_text(encoding="utf-8"))
         # The runtime role gets nothing back: foundation-api connects as it once the staff plane moves.
