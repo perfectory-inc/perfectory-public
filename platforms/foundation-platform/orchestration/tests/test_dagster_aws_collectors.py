@@ -116,7 +116,9 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
             node = graph.get(dagster.AssetKey(["iceberg", "silver", table]))
             self.assertEqual({key.to_user_string() for key in node.parent_keys},
                              {f"collect/industrial_land_sale_notice_{source}_collect" for source in ("factoryon", "ilis", "kicox")})
-            self.assertEqual(node.automation_condition.get_label(), "inputs_changed")
+            # The lane's first table holds its ready check; every other one is also asked for when a run did not reach
+            # it before its time limit (cut_off, W121g).
+            self.assertIn(node.automation_condition.get_label(), {"inputs_changed", "inputs_changed_or_cut_off"})
         sensors = {sensor.name: sensor for sensor in module.defs.get_repository_def().sensor_defs}
         self.assertEqual(sensors["industrial_land_sale_notice_silver_automation"].run_tags[collect_lane.KIND_TAG], "silver")
         node = graph.get(dagster.AssetKey(["iceberg", "silver", "industrial_land_sale_notice_attachment"]))
@@ -231,6 +233,41 @@ class WhatARunReports(unittest.TestCase):
     def materialized(self, result):
         return {event.asset_key.to_user_string() for event in result.get_asset_materialization_events()}
 
+    def test_a_family_run_cut_off_materializes_only_the_tables_it_finished(self):
+        # W121g, 2026-12-08: the run names the tables it finished (its outcome summary's `tables`); the others are not
+        # materialized and fail their within-time-limit check, so the lane's condition asks for them again (cut_off).
+        module, collect_lane = load(hosted=set())
+        job = "silver_refresh_hub_lane_family"
+        keys = module.lane_keys(job, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())
+        finished = [".".join(key.path[1:]) for key in keys[:3]]
+        asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
+                     and definition.node_def.name == job)
+        report = collect_lane.Report(outcome="changed", summary={"line": "x", "tables": finished})
+        seen = {}
+
+        def collect(*args, **kwargs):
+            seen["env"] = kwargs
+            return {"outcome": "changed", "state_read": None, "state_written": None, "seconds": 1.0, "report": report}
+
+        with mock.patch.object(collect_lane, "collect", collect), mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+            result = dagster.materialize([asset], raise_on_error=False)
+        self.assertTrue(result.success)
+        self.assertEqual(self.materialized(result), {key.to_user_string() for key in keys[:3]})
+        reached = {event.asset_check_evaluation_data.asset_key: event.asset_check_evaluation_data.passed
+                   for event in result.all_events
+                   if event.event_type_value == "ASSET_CHECK_EVALUATION"
+                   and event.asset_check_evaluation_data.check_name == module.WITHIN_TIME_LIMIT}
+        self.assertEqual(reached, {key: key in keys[:3] for key in keys})
+
+    def test_a_subset_run_tells_the_command_its_tables(self):
+        module, collect_lane = load(hosted=set())
+        keys = module.lane_keys("silver_refresh_hub_lane_family", {"started_by": "inputs"},
+                                collect_lane.lakekeeper_declaration())
+        lane = collect_lane.contract()["collect"]["lanes"]["silver_refresh_hub_lane_family"]
+        self.assertEqual(module.selected_tables_environment(lane, keys, set(keys)), {})
+        self.assertEqual(module.selected_tables_environment(lane, keys, set(keys[1:3])),
+                         {f"{lane['env_prefix']}_SELECTED_TABLES": ",".join(".".join(key.path[1:]) for key in keys[1:3])})
+
     def test_a_run_that_wrote_materializes_and_passes_both_checks(self):
         result, _ = self.run_lane(lambda *a, **k: ran("changed", state_read="s", state_written="w"))
         self.assertTrue(result.success)
@@ -289,7 +326,8 @@ class WhatARunReports(unittest.TestCase):
         self.JOB = "industrial_land_sale_notice_silver"
         result, _ = self.run_lane(not_ready)
         self.assertTrue(result.success)
-        self.assertEqual(self.checks(result), {"ready": False, "loaded": False})
+        # Not cut off by a time limit: a waiting load is asked again by the waiting cron, not by cut_off (W121g).
+        self.assertEqual(self.checks(result), {"ready": False, "loaded": False, "within_time_limit": True})
         self.assertEqual(self.materialized(result), set())
 
     def test_a_failed_run_records_collected_failed_and_fails(self):
@@ -373,6 +411,36 @@ class TheConditionStartsIt(unittest.TestCase):
 
         # 00:01 new; 00:06 and 00:11 wait for the tick; 00:17 the 00:15 tick; ready from 00:21: none again.
         self.assertEqual(self.requests(module, key, times, slot), [1, 0, 0, 1, 0, 0, 0, 0])
+
+    def test_a_family_run_stopped_at_its_time_limit_is_asked_again_for_only_the_tables_it_did_not_reach(self):
+        # W121g, 2026-12-08: the HUB family's run ends at its time limit ("the next run starts there"), and no next run
+        # came until its inputs changed. Each table is its own asset; the run materializes what it finished and records
+        # the others' within-time-limit check failed, and the next tick asks for exactly those, once. A run that waited
+        # or failed records the check passed: it asks for nothing.
+        module, collect_lane = load(hosted=set())
+        keys = module.lane_keys("silver_refresh_hub_lane_family", {"started_by": "inputs"},
+                                collect_lane.lakekeeper_declaration())
+        self.assertGreater(len(keys), 3)
+        instance, cursor, asked = dagster.DagsterInstance.ephemeral(), None, []
+        reached, rest = keys[:2], keys[2:]
+        for index in range(4):
+            if index == 1:
+                for each in keys:
+                    if each in reached:
+                        instance.report_runless_asset_event(dagster.AssetMaterialization(asset_key=each))
+                    instance.report_runless_asset_event(dagster.AssetCheckEvaluation(
+                        asset_key=each, check_name=module.WITHIN_TIME_LIMIT, passed=each in reached))
+            if index == 3:
+                for each in keys:
+                    instance.report_runless_asset_event(dagster.AssetCheckEvaluation(
+                        asset_key=each, check_name=module.WITHIN_TIME_LIMIT, passed=True))
+            # At the clock's own time: the check evaluations reported between ticks are stamped now.
+            result = dagster.evaluate_automation_conditions(
+                defs=module.defs, instance=instance, cursor=cursor, asset_selection=dagster.AssetSelection.assets(*keys))
+            cursor = result.cursor
+            asked.append({each for each in keys if result.get_num_requested(each)})
+        # New tables start at once; then only what the run did not reach; then nothing; a waiting or failed run: nothing.
+        self.assertEqual(asked, [set(keys), set(rest), set(), set()])
 
     def test_every_lane_has_the_one_condition(self):
         module, collect_lane = load(hosted=set())

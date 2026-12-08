@@ -938,3 +938,28 @@ fn every_aws_lane_may_read_the_bronze_of_every_source_it_reads() -> anyhow::Resu
     assert!(checked > 10, "the lanes of the platform contract were read");
     Ok(())
 }
+
+/// W121g, 2026-12-08: a family run that stopped at its time limit left the rest of the family until its inputs
+/// changed. Dagster now asks again for the tables the run did not finish (each member its own asset), and the run
+/// takes only the members that write them; with nothing selected it takes the whole family.
+#[test]
+fn a_family_run_takes_only_the_members_dagster_selected() {
+    let family = Lane::all()
+        .into_iter()
+        .filter(|lane| matches!(lane, Lane::Family(_)))
+        .collect::<Vec<_>>();
+    assert!(family.len() > 2);
+    let (first, last) = (family[0], family[family.len() - 1]);
+    let selected = format!("{}, {}", last.table(), first.table());
+    let taken = selected_members(family.clone(), Some(&selected));
+    assert_eq!(
+        taken.iter().map(|lane| lane.table()).collect::<Vec<_>>(),
+        [first.table(), last.table()],
+        "in the family's own order"
+    );
+    assert_eq!(selected_members(family.clone(), None).len(), family.len());
+    assert_eq!(
+        selected_members(family.clone(), Some(" ")).len(),
+        family.len()
+    );
+}
