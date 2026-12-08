@@ -6,13 +6,13 @@
 #   foundation-raon-batch:local        the worker's image (services/foundation-provider-acquisition-worker/
 #                                      Dockerfile.raon-batch: the agent, Xvfb, the browser and the worker, all pinned)
 #   foundation-outbox-publisher:local  the release's own linux/amd64 publisher (bookworm, as the worker's image is)
-# It adds the publisher where the worker's batch calls it, the lane runner's own Python (requirements-raon-lane.txt,
+# It adds the publisher where the worker's batch calls it, the lane runner's own Python (requirements-task-lane.txt,
 # a venv beside the worker's), and the part of the platform tree the lane runner reads, at the code location's paths.
 FROM foundation-raon-batch:local
 
 USER root
 
-COPY orchestration/dagster/requirements-raon-lane.txt /tmp/requirements.txt
+COPY orchestration/dagster/requirements-task-lane.txt /tmp/requirements.txt
 RUN python -m venv /opt/lane \
     && /opt/lane/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt

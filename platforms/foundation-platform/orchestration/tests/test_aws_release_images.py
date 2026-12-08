@@ -39,7 +39,7 @@ def digest(text):
 def record(commit):
     return {"schema_version": "foundation-platform.aws_images.v1", "source_commit": commit, "images": {
         name: {"digest": digest(f"{commit}-{name}"), "tag": f"x:{commit}-aws-{name}"}
-        for name in ("publisher", "code-location", "runtime", "dagster", "maintenance", "raon")}}
+        for name in ("publisher", "code-location", "runtime", "dagster", "maintenance", "raon", "tiles")}}
 
 
 def layer(payload):
@@ -105,11 +105,12 @@ class AnApplyTakesOnlyVerifiedImages(unittest.TestCase):
                                    "maintenance_image": f"{self.images['repository']}@{digest(f'{COMMIT}-maintenance')}",
                                    "runtime_image": f"{self.images['repository']}@{digest(f'{COMMIT}-runtime')}",
                                    "raon_image": f"{self.images['repository']}@{digest(f'{COMMIT}-raon')}",
+                                   "tiles_image": f"{self.images['repository']}@{digest(f'{COMMIT}-tiles')}",
                                    # W130: a record before the service images names neither; the stack defines nothing then.
                                    "console_image": None, "identity_image": None})
         targets = [call[3] for call in gh.calls]
         self.assertTrue(targets[0].endswith("aws-images.json"), "the record is verified first")
-        self.assertEqual(len(targets), 7, "the record and its six images")
+        self.assertEqual(len(targets), 8, "the record and its seven images")
         for call in gh.calls:
             self.assertEqual(call[call.index("--source-digest") + 1], COMMIT)
             self.assertEqual(call[call.index("--source-ref") + 1], self.images["source_ref"])
@@ -142,11 +143,12 @@ class AnApplyTakesOnlyVerifiedImages(unittest.TestCase):
 
     def test_a_record_before_the_maintenance_and_raon_images_leaves_them_null(self):
         older = record(COMMIT)
-        del older["images"]["maintenance"], older["images"]["raon"]
+        del older["images"]["maintenance"], older["images"]["raon"], older["images"]["tiles"]
         self.run_script(Registry({COMMIT: older}), Gh(), COMMIT)
         written = json.loads(self.out.read_text(encoding="utf-8"))
         self.assertIsNone(written["maintenance_image"])
         self.assertIsNone(written["raon_image"])
+        self.assertIsNone(written["tiles_image"])
         self.assertTrue(written["dagster_image"].endswith(digest(f"{COMMIT}-code-location")))
 
     def test_a_record_without_an_image_every_release_has_is_refused(self):
