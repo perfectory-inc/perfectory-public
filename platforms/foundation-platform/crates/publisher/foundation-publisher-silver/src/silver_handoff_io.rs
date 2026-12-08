@@ -8,7 +8,7 @@
 //! behavior (the copies were the third named SSOT debt of 2026-09-06).
 
 use std::{
-    env, fs,
+    fs,
     io::{self, BufReader, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
@@ -19,6 +19,7 @@ use foundation_outbox::{
     object_storage::{R2MultipartUploadWriter, R2ObjectStorageConfig, R2SeekableObjectReader},
     R2ObjectStorage,
 };
+use foundation_shared_kernel::settings::Given;
 use uuid::Uuid;
 
 /// How much of an R2 object one ranged request fetches.
@@ -132,7 +133,7 @@ pub enum PathOrKey {
     Key(String),
 }
 
-/// Reads exactly one of a path variable and a key variable.
+/// Exactly one of a path setting and a key setting, as `given` read them.
 ///
 /// Both set is refused rather than resolved by precedence: a run configured with two sources
 /// is a run whose operator believed something about it that is not true, and silently
@@ -140,8 +141,12 @@ pub enum PathOrKey {
 ///
 /// # Errors
 /// Returns an error when both or neither variable is set.
-pub fn one_of_path_or_key(path_env: &str, key_env: &str) -> anyhow::Result<PathOrKey> {
-    match (optional_env(path_env)?, optional_env(key_env)?) {
+pub fn one_of_path_or_key(
+    given: &Given,
+    path_env: &str,
+    key_env: &str,
+) -> anyhow::Result<PathOrKey> {
+    match (given.optional(path_env), given.optional(key_env)) {
         (Some(path), None) => Ok(PathOrKey::Path(PathBuf::from(path))),
         (None, Some(key)) => Ok(PathOrKey::Key(key)),
         (Some(_), Some(_)) => bail!("set {path_env} or {key_env}, not both"),
@@ -431,37 +436,12 @@ impl Drop for PendingOutput {
     }
 }
 
-/// Reads a required, non-blank environment variable.
+/// A required RFC3339 timestamp setting, as `given` read it.
 ///
 /// # Errors
-/// Returns an error when the variable is absent or blank.
-pub fn required_env(name: &str) -> anyhow::Result<String> {
-    let value = env::var(name).with_context(|| format!("{name} is required"))?;
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        bail!("{name} must not be empty");
-    }
-    Ok(trimmed.to_owned())
-}
-
-/// Reads an optional environment variable, treating blank as absent.
-///
-/// # Errors
-/// Returns an error when the variable holds non-Unicode data.
-pub fn optional_env(name: &str) -> anyhow::Result<Option<String>> {
-    match env::var(name) {
-        Ok(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
-        Ok(_) | Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    }
-}
-
-/// Reads a required RFC3339 timestamp environment variable.
-///
-/// # Errors
-/// Returns an error when the variable is absent, blank, or not RFC3339.
-pub fn parse_utc_env(name: &str) -> anyhow::Result<DateTime<Utc>> {
-    let raw = required_env(name)?;
+/// Returns an error when the setting is not set or not RFC3339.
+pub fn utc_setting(given: &Given, name: &str) -> anyhow::Result<DateTime<Utc>> {
+    let raw = given.required(name)?;
     Ok(DateTime::parse_from_rfc3339(&raw)
         .with_context(|| format!("{name} must be an RFC3339 timestamp"))?
         .with_timezone(&Utc))

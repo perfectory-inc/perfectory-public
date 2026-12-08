@@ -1,4 +1,5 @@
 //! Authenticated reuse of one published FLOOR handoff. The ready summary is the sole authority.
+use foundation_shared_kernel::settings;
 use std::{
     fs,
     fs::File,
@@ -25,10 +26,10 @@ const EVIDENCE_SCHEMA: &str = "foundation-platform.floor_completed_handoff.v1";
 
 pub(super) fn reuse_flag() -> anyhow::Result<bool> {
     const NAME: &str = "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_REUSE_COMPLETED_HANDOFF";
-    match std::env::var(NAME) {
-        Err(std::env::VarError::NotPresent) => Ok(false),
-        Ok(value) if value == "1" => Ok(true),
-        _ => bail!("{NAME} must be 1 when supplied"),
+    match settings::one(NAME)?.as_deref() {
+        None => Ok(false),
+        Some("1") => Ok(true),
+        Some(_) => bail!("{NAME} must be 1 when supplied"),
     }
 }
 

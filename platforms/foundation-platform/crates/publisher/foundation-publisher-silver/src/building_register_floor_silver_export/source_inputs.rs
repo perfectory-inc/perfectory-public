@@ -1,12 +1,13 @@
 //! Full floor exports consume exactly two named ZIPs, never a source-directory walk.
-use super::{optional_env, ExportConfig, OutputFormat, SourceSelector, DEFAULT_TITLE_SOURCE_SLUG};
+use super::{ExportConfig, OutputFormat, SourceSelector, DEFAULT_TITLE_SOURCE_SLUG};
 use anyhow::{bail, ensure, Context};
+use foundation_shared_kernel::settings;
 use std::path::PathBuf;
 
 /// An empty or `none` value disables the building-title witness.
 pub(super) fn title_source_slug_from_env() -> anyhow::Result<Option<String>> {
     Ok(
-        match optional_env(
+        match settings::one(
             "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_TITLE_SOURCE_SLUG",
         )? {
             Some(value) if value.trim().is_empty() || value == "none" => None,
@@ -23,10 +24,10 @@ pub(super) struct ExactInputs {
 }
 impl ExactInputs {
     pub fn from_env() -> anyhow::Result<Option<Self>> {
-        let floor = optional_env(
+        let floor = settings::one(
             "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SOURCE_OBJECT",
         )?;
-        let title = optional_env(
+        let title = settings::one(
             "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_TITLE_SOURCE_OBJECT",
         )?;
         match (floor, title) {
@@ -83,9 +84,10 @@ impl ExactInputs {
 
 impl SourceSelector {
     pub(super) fn from_env() -> anyhow::Result<Self> {
-        let source_slug =
-            optional_env("FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SOURCE_SLUG")?;
-        let source_slug_prefix = optional_env(
+        let source_slug = settings::one(
+            "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SOURCE_SLUG",
+        )?;
+        let source_slug_prefix = settings::one(
             "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SOURCE_SLUG_PREFIX",
         )?;
         match (source_slug, source_slug_prefix) {
@@ -114,7 +116,7 @@ impl SourceSelector {
 
 impl OutputFormat {
     pub(super) fn from_env() -> anyhow::Result<Self> {
-        let Some(raw) = optional_env(
+        let Some(raw) = settings::one(
             "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_OUTPUT_FORMAT",
         )?
         else {

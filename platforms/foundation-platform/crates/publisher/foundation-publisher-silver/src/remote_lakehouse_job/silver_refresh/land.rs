@@ -18,6 +18,7 @@
 //! loaded in batches, the first overwriting and the rest appending. The table's ingest record
 //! names each Bronze object (`source_record_id`), so a run that stopped part way resumes at the
 //! first batch it does not hold, and a run of a loaded release writes nothing.
+use foundation_shared_kernel::settings;
 use std::{
     collections::{btree_map::Entry, BTreeMap, BTreeSet},
     path::Path,
@@ -889,7 +890,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
         };
     let handoffs = export_side_by_side(&release.objects, lane, export_region)?;
     let bucket = super::super::required_lookup(
-        &mut |name: &str| std::env::var(name).ok(),
+        &mut |name: &str| settings::one(name).ok().flatten(),
         "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
     )?;
     let evidence_name = format!("{lane}-{}", release.vintage);
