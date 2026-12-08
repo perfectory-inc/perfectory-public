@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+foundation-shared-kernel = { workspace = true }
 sqlx = { workspace = true }
 tokio = { workspace = true }
 uuid = { workspace = true }

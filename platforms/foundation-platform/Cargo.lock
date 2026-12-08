@@ -2668,6 +2668,7 @@ dependencies = [
 name = "foundation-disposable-database"
 version = "0.1.0"
 dependencies = [
+ "foundation-shared-kernel",
  "foundation-workspace-hack",
  "sqlx",
  "tokio",
