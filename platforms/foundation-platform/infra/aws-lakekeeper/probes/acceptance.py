@@ -754,6 +754,36 @@ def step_lake_probe_drop():
         emit(note="task", **{key: task.get(key) for key in ("queue-name", "status", "entity-name", "scheduled-for")})
 
 
+def step_lake_diff_rows(old, new, columns, limit="20"):
+    """T17's explanation, row by row (W121g, 2026-12-08): where step_lake_compare finds a count or a hash unequal,
+    the rows only one side holds on `columns` (comma-separated, plain names; EXCEPT ALL, so a repeated row counts),
+    each side's count and up to `limit` of them, in order. Both tables at their heads, read only."""
+    names = [name.strip() for name in columns.split(",") if name.strip()]
+    if not names or not all(re.fullmatch(r"[a-z_][a-z0-9_]*", name) for name in names):
+        check("the columns to compare are plain names", "plain names", columns)
+        return
+    if not limit.isdigit():
+        check("the limit is a number", "digits", limit)
+        return
+    con = duckdb_connect()
+    os.environ["SHOW_ERROR_MESSAGES"] = "true"
+    ok, run = attach_both(con)
+    if not ok:
+        return
+    listed = ", ".join(names)
+    for side, (one, other) in {"old_only": (f"basin.{old}", f"lk.{new}"),
+                               "new_only": (f"lk.{new}", f"basin.{old}")}.items():
+        only = f"(SELECT {listed} FROM {one} EXCEPT ALL SELECT {listed} FROM {other})"
+        status, counted = run(f"SELECT count(*) FROM {only}")
+        if not check(f"T17 rows {side}: counted", 200, status):
+            return
+        status, rows = run(f"SELECT {listed} FROM {only} ORDER BY ALL LIMIT {int(limit)}")
+        if not check(f"T17 rows {side}: listed", 200, status):
+            return
+        emit(note=f"T17 rows {side}", columns=names, count=counted[0][0],
+             rows=[[None if value is None else str(value) for value in row] for row in rows])
+
+
 def step_lake_rebuild_drop(table):
     """As the operator, rebuild-table.sh's first step: the table's place and head as evidence, then a drop without purge
     (upstream concepts, v0.15.1: soft deletion keeps the table and its files until the warehouse's expiry, restorable),
@@ -787,6 +817,7 @@ STEPS = {
     "lake-migrate": lambda source: step_lake_migrate(source),
     "lake-migrate-history": lambda target: step_lake_migrate_history(target),
     "lake-compare": lambda old, new, sido=None: step_lake_compare(old, new, sido),
+    "lake-diff-rows": lambda old, new, columns, limit="20": step_lake_diff_rows(old, new, columns, limit),
     "lake-rebuild-drop": lambda table: step_lake_rebuild_drop(table),
     "lake-probe-drop": lambda: step_lake_probe_drop(),
 }
