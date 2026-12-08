@@ -96,6 +96,15 @@ pub fn load_args(args: impl IntoIterator<Item = clap::Arg>) -> Result<Given, Ref
         .map_err(|error| Refused(refusal(&error)))
 }
 
+/// One setting read alone, as [`load_args`] reads it: for a function that reads one name and has no
+/// command or settings struct to declare it on.
+///
+/// # Errors
+/// Returns the refusal when the value is unusable (blank, not UTF-8).
+pub fn one(name: &str) -> Result<Option<String>, Refused> {
+    Ok(load_args([setting(name)])?.optional(name))
+}
+
 /// What [`load_args`] read, each value under its setting's name.
 #[derive(Clone, Debug)]
 pub struct Given(clap::ArgMatches);
@@ -373,5 +382,6 @@ mod tests {
         let missing = "FOUNDATION_PLATFORM_SYNTHETIC_99999_UNSET";
         let refused = load_args([setting(missing).required(true)]);
         assert!(refused.is_err_and(|Refused(reason)| reason.contains(missing)));
+        assert_eq!(one(missing), Ok(None));
     }
 }
