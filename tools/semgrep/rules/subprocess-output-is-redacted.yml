@@ -1,0 +1,97 @@
+# What a subprocess printed reaches a message, a log line or an exception only through the shared redaction
+# (platforms/foundation-platform/orchestration/dags/redact.py, W130).
+#
+# Prevents: a credential in a command's output carried into a run's log or error. Incident: W129 run 3f50b0f7, a
+# subprocess's stderr echoed an AWS session token into the message the run printed; 51 sites in 23 files put a
+# command's stdout or stderr into a message, an exception or a log line as it was. A message built first in an f-string and
+# raised later is held where it is built.
+#
+# Parsing a command's output (json.loads, splitlines, a digest of its bytes) is no sink and stays as it is; tests are
+# left out (they hold synthetic output).
+rules:
+  - id: subprocess-output-is-redacted
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A subprocess's stdout or stderr reaches a message, log line or exception as it was. Pass it through
+      redact() (platforms/foundation-platform/orchestration/dags/redact.py) first: a command's output may echo a
+      credential (W129 run 3f50b0f7, an AWS session token).
+    paths:
+      include:
+        - "*.py"
+      exclude:
+        - "/**/tests/**"
+        - "test_*.py"
+        - "*_test.py"
+        - /platforms/foundation-platform/orchestration/dags/redact.py
+    # Search, not taint: the engine does not carry taint through a slice (`result.stderr[-400:]`, the commonest
+    # shape here). A message is built in an f-string or handed straight to its sink, so the output's attribute inside
+    # either is the finding, unless it is inside redact().
+    patterns:
+      - pattern-either:
+          - pattern: $X.stderr
+          - pattern: $X.stdout
+      - pattern-not: sys.stderr
+      - pattern-not: sys.stdout
+      - pattern-either:
+          - pattern-inside: f"..."
+          - pattern-inside: print(...)
+          - pattern-inside: $W.write(...)
+          - patterns:
+              - pattern-inside: $L.$LEVEL(...)
+              - metavariable-regex:
+                  metavariable: $LEVEL
+                  regex: ^(log|debug|info|warning|warn|error|exception|critical)$
+          - patterns:
+              - pattern-inside: $LEVEL(...)
+              - metavariable-regex:
+                  metavariable: $LEVEL
+                  regex: ^(log|debug|info|warning|warn|error|exception|critical)$
+          - patterns:
+              - pattern-inside: $E(...)
+              - metavariable-regex:
+                  metavariable: $E
+                  regex: (?i)^[A-Za-z_]*(error|exception|exit|failed|fail|refuse|unanswered|unreadable)$
+      - pattern-not-inside: redact(...)
+      - pattern-not-inside: $M.redact(...)
+      # A digest of the bytes says nothing of them.
+      - pattern-not-inside: hashlib.$H(...)
+
+  # The same output read line by line and each line handed to a log, a print or a write.
+  - id: subprocess-output-lines-are-redacted
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A line of a subprocess's stdout or stderr goes to a log, a print or a write as it was. Pass it through redact()
+      (platforms/foundation-platform/orchestration/dags/redact.py) first.
+    paths:
+      include:
+        - "*.py"
+      exclude:
+        - "/**/tests/**"
+        - "test_*.py"
+        - "*_test.py"
+        - /platforms/foundation-platform/orchestration/dags/redact.py
+    patterns:
+      - pattern-inside: |
+          for $LINE in <... $X.$OUT ...>:
+              ...
+      - metavariable-regex:
+          metavariable: $OUT
+          regex: ^(stdout|stderr)$
+      - pattern: $LINE
+      - pattern-either:
+          - pattern-inside: print(...)
+          - pattern-inside: $W.write(...)
+          - patterns:
+              - pattern-inside: $L.$LEVEL(...)
+              - metavariable-regex:
+                  metavariable: $LEVEL
+                  regex: ^(log|debug|info|warning|warn|error|exception|critical)$
+          - patterns:
+              - pattern-inside: $LEVEL(...)
+              - metavariable-regex:
+                  metavariable: $LEVEL
+                  regex: ^(log|debug|info|warning|warn|error|exception|critical)$
+      - pattern-not-inside: redact(...)
+      - pattern-not-inside: $M.redact(...)

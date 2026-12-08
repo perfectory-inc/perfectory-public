@@ -894,6 +894,7 @@
           "platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/**",
           "platforms/foundation-platform/crates/collection/**",
           "platforms/foundation-platform/infra/lakehouse/contracts/**",
+          "platforms/foundation-platform/orchestration/dags/**",
           "tools/ci/fixed-provider-spacing.baseline.json"
         ]
       },

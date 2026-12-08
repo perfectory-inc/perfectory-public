@@ -53,6 +53,10 @@ import urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import runtime_secrets  # noqa: E402
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration" / "dags"))
+from redact import redact  # noqa: E402
+
 PLATFORM = "platforms/foundation-platform"
 MODULE = "infra/edge"
 # What the module reads and what applies it, under the repository root: a change to the first applies
@@ -190,9 +194,9 @@ def tofu(host: Host, tree: pathlib.Path, env: dict[str, str], *args: str, module
         log(f"{module} apply: memory peak {int(peak[-1]) // 2**20} MiB of its {memory} limit")
     if result.returncode == 137:
         raise RuntimeError(f"tofu {args[0]} was killed (exit 137), most likely out of its {memory} memory limit "
-                           f"(config/worker-deploys.contract.json containers.edge_settings): {result.stderr[-1500:]}")
+                           f"(config/worker-deploys.contract.json containers.edge_settings): {redact(result.stderr)[-1500:]}")
     if result.returncode != 0:
-        raise RuntimeError(f"tofu {args[0]} exited {result.returncode}: {result.stderr[-2000:]}")
+        raise RuntimeError(f"tofu {args[0]} exited {result.returncode}: {redact(result.stderr)[-2000:]}")
     return result.stdout
 
 

@@ -165,6 +165,9 @@ build_source() {
   # it, and the fake host below (`secrets_root`) is built from it.
   mkdir -p "${dir}/config"
   cp "${repo_root}/scripts/deploy/runtime_secrets.py" "${dir}/scripts/deploy/"
+  # runtime_secrets.py imports the shared redaction of a subprocess's output (W130); every release carries it.
+  mkdir -p "${dir}/orchestration/dags"
+  cp "${repo_root}/orchestration/dags/redact.py" "${dir}/orchestration/dags/"
   cp "${repo_root}/config/r2-connections.contract.json" "${dir}/config/"
   # A group may hold the names another contract owns (`@config/...#/pointer`, root ADR-0550 §5).
   cp "${repo_root}/config/environment-variable-naming.contract.json" "${dir}/config/"
@@ -1189,53 +1192,9 @@ mutate() {
     exit 1
   fi
 }
-# The prune is its own program (foundation-release-prune.py): its mutations go there, and the
-# installer copy runs pointed at the mutated program.
-mutate_prune() {
-  local name="$1" expression="$2"
-  sed "${expression}" "${prune_program}" >"${test_root}/${name}.py"
-  if cmp -s "${prune_program}" "${test_root}/${name}.py"; then
-    printf 'mutation %s changed nothing; its expression no longer matches the prune program\n' "${name}" >&2
-    exit 1
-  fi
-  sed "s|^prune_program=.*|prune_program=\"${test_root}/${name}.py\"|" "${release_script}" >"${test_root}/${name}.sh"
-  chmod +x "${test_root}/${name}.sh"
-}
-mutate_prune shared-image-holds 's/(own - kept_images) | set(tags)/own | set(tags)/'
-mutate_prune shared-image-removed 's/found\[0\] in kept_images and found\[0\] not in kept_tagged/False/'
-for name in shared-image-holds shared-image-removed; do
-  if prune_shared_image_rehearsal "${test_root}/${name}.sh" 2>/dev/null; then
-    printf 'prune shared-image rehearsal passed with mutation %s\n' "${name}" >&2
-    exit 1
-  fi
-  printf 'prune-%s-mutation=refused\n' "${name}"
-done
-mutate_prune without-unseal 's/        admission.set_immutable(path, False)/        pass/'
-# The registry's images: one a release here records stays, and none goes while an admission pulls.
-mutate_prune registry-takes-recorded 's/ - recorded)/)/'
-mutate_prune registry-during-pull 's/^    if pulling:/    if False:/'
-for name in without-unseal registry-takes-recorded registry-during-pull; do
-  if prune_rehearsal "${test_root}/${name}.sh" 2>/dev/null; then
-    printf 'prune rehearsal passed with mutation %s\n' "${name}" >&2
-    exit 1
-  fi
-  printf 'prune-%s-mutation=refused\n' "${name}"
-done
-mutate_prune without-build-lock 's/build_lock.enter_context(admission.release_build_lock())/pass/'
-if prune_rehearsal "${test_root}/without-build-lock.sh" 2>/dev/null; then
-  printf 'prune rehearsal passed without taking the release build lock\n' >&2
-  exit 1
-fi
-grep -q '^prune-ok ' "${test_root}/prune.log"
-printf 'prune-without-build-lock-mutation=refused\n'
-
-# The emergency rule is what keeps the oldest release here: without it this rehearsal must fail.
-mutate_prune without-emergency '/retention rule: the emergency return/d'
-if prune_rehearsal "${test_root}/without-emergency.sh" 2>/dev/null; then
-  printf 'prune rehearsal passed with the emergency-keep rule removed\n' >&2
-  exit 1
-fi
-printf 'prune-emergency-rule-mutation=refused\n'
+# shellcheck source=foundation-release-test-prune-mutations.sh
+source "${repo_root}/scripts/deploy/foundation-release-test-prune-mutations.sh"
+rehearse_prune_mutations "${test_root}" "${repo_root}" "${release_script}" "${prune_program}"
 
 # The emergency release is named in the contract and nowhere else: a copy would be a second list
 # that the next change to the contract leaves behind.

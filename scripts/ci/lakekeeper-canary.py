@@ -29,6 +29,10 @@ import time
 import urllib.error
 import urllib.request
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
 CONTRACT = PLATFORM / "config" / "lakekeeper-canary.contract.json"
@@ -66,7 +70,7 @@ def docker(*args: str, stdin: str | None = None, env: dict | None = None, quiet:
     if result.returncode != 0:
         # Docker's own error names the command and the container, never an environment value we passed.
         raise fail(f"docker {args[0]} {args[1] if len(args) > 1 else ''} failed ({result.returncode})"
-                   + ("" if quiet else f": {result.stderr.strip()[:400]}"))
+                   + ("" if quiet else f": {redact(result.stderr).strip()[:400]}"))
     return result.stdout
 
 
@@ -402,8 +406,10 @@ def logscan(state: dict) -> int:
         for role in ROLES:
             result = subprocess.run(["docker", "logs", state["names"][role]], capture_output=True, text=True,
                                     encoding="utf-8", errors="replace", check=False)
-            out.write(result.stdout)
-            out.write(result.stderr)
+            # The raw logs, on purpose: log-scan.sh searches them for the stack's credential values, and a redacted copy
+            # would hide the very leak T22 looks for. The file is the run's private work file; only the scan reads it.
+            out.write(result.stdout)  # nosemgrep: subprocess-output-is-redacted
+            out.write(result.stderr)  # nosemgrep: subprocess-output-is-redacted
     values = {**secret_values(state["secrets"]), "LINES_FILE": str(lines)}
     return subprocess.run(["bash", str(STACK / "probes" / "log-scan.sh")], env=with_env(values), check=False).returncode
 

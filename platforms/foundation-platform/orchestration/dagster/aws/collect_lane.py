@@ -70,6 +70,10 @@ import tempfile
 import typing
 import urllib.parse
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "dags"))
+from redact import redact  # noqa: E402
+
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[3]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
 JOBS = PLATFORM_ROOT / "orchestration" / "jobs.v1.json"
@@ -904,7 +908,7 @@ def import_ledger(run_id, secrets_client, lambda_client, log, program=None, stor
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                               errors="replace", check=False)
         for line in done.stdout.splitlines():
-            log(line)
+            log(redact(line))
         if done.returncode != 0:
             raise RunFailed(f"{command} exited {done.returncode} on {key}")
     return exports

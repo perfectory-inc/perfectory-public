@@ -27,6 +27,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
+
 BASELINE = "tools/ci/hardcoded-sido-codes.baseline.json"
 SUFFIXES = (".py", ".rs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".json", ".sql", ".sh", ".toml", ".yaml", ".yml")
 MIN_CODES = 8
@@ -62,7 +66,7 @@ def tracked(root: Path) -> list[str]:
     result = subprocess.run(["git", "-C", str(root), "grep", "--cached", "-l", "-z", "-I", "-E", CANDIDATE],
                             capture_output=True, check=False)
     if result.returncode not in (0, 1):
-        raise SystemExit(f"git grep failed: {result.stderr.decode('utf-8', 'replace')}")
+        raise SystemExit(f"git grep failed: {redact(result.stderr)}")
     return [p for p in result.stdout.decode("utf-8").split("\0") if p.endswith(SUFFIXES)]
 
 

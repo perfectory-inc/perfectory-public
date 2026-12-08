@@ -37,6 +37,10 @@ import subprocess
 import sys
 from typing import Any
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "orchestration" / "dags"))
+from redact import redact  # noqa: E402
+
 PLATFORM = pathlib.Path(__file__).resolve().parents[1]
 REGISTRY = pathlib.Path("contracts/schema-registry")
 COMPATIBILITY_MODES = ("FULL_TRANSITIVE",)
@@ -364,7 +368,7 @@ def wire_strings_by_hand(root: pathlib.Path, registry: dict[str, Any]) -> list[s
         result = subprocess.run(["git", "-C", str(root), "grep", "-l", "-F", needle, "--", ".", *WIRE_STRING_ALLOWED],
                                 capture_output=True, text=True, check=False)
         if result.returncode not in (0, 1):
-            out.append(f"cannot search the tree for {needle}: {result.stderr.strip()}")
+            out.append(f"cannot search the tree for {needle}: {redact(result.stderr).strip()}")
         out += [f"{path}: spells {needle}<n> by hand; read the subject's major from the registry (root ADR-0336)"
                 for path in result.stdout.split()]
     return out

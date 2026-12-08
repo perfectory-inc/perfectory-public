@@ -26,6 +26,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
+
 AREA = Path(__file__).resolve().parents[2] / "platforms/foundation-platform"
 MIGRATIONS = AREA / "migrations"
 SHAPE = AREA / "config/postgres-production-shape.json"
@@ -67,7 +71,7 @@ class Database:
     def rows(self, sql: str) -> list:
         result = self.run(sql)
         if result.returncode != 0:
-            raise RuntimeError(result.stderr.strip())
+            raise RuntimeError(redact(result.stderr).strip())
         text = result.stdout.strip()
         return json.loads(text) if text else []
 
@@ -242,7 +246,7 @@ def seed(db: Database, tables: list[str], hints: dict, settings: dict, made_by: 
             if result.returncode == 0 and db.rows(f"select coalesce(json_agg(1), '[]') from {table}"):
                 seeded.add(table)
             else:
-                failures.append(f"{table}: {(result.stderr.strip() or 'its function made no row').splitlines()[0]}")
+                failures.append(f"{table}: {(redact(result.stderr).strip() or 'its function made no row').splitlines()[0]}")
             continue
         schema, name = table.split(".", 1)
         table_checks = [check for check in checks if f"{check['schema']}.{check['table']}" == table]
@@ -326,7 +330,7 @@ def seed_problems(failures: list[str], not_yet_seeded: dict[str, str], tables: l
 def apply(db: Database, path: Path, what: str) -> bool:
     result = db.run(path.read_text(encoding="utf-8"), single_transaction=True)
     if result.returncode != 0:
-        print(f"postgres-production-shape: {path.name} {what}:\n{result.stderr.strip()}", file=sys.stderr)
+        print(f"postgres-production-shape: {path.name} {what}:\n{redact(result.stderr).strip()}", file=sys.stderr)
         return False
     return True
 

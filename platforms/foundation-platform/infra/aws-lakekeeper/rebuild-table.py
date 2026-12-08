@@ -28,6 +28,10 @@ import sys
 import time
 import urllib.request
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration" / "dags"))
+from redact import redact  # noqa: E402
+
 HERE = pathlib.Path(__file__).resolve().parent
 PLATFORM = HERE.parents[1]
 DECLARATION = PLATFORM / "config" / "lakekeeper-declaration.v1.json"
@@ -106,7 +110,7 @@ def run(command: list[str], **kwargs) -> str:
     done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
                           **kwargs)
     if done.returncode != 0:
-        raise SystemExit(f"{command[0]} {command[1] if len(command) > 1 else ''} failed: {done.stderr.strip()[-400:]}")
+        raise SystemExit(f"{command[0]} {command[1] if len(command) > 1 else ''} failed: {redact(done.stderr).strip()[-400:]}")
     return done.stdout
 
 

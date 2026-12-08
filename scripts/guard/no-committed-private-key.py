@@ -19,6 +19,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
+
 KEY_BODY = re.compile(
     r"MII[A-Za-z0-9+/]{3}IBADANBgkqhkiG9w0BAQEFAASC"
     r"|MII[A-Za-z0-9+/]{3}IBAAKC[A-Za-z0-9+/]"
@@ -34,7 +38,7 @@ def main(argv: list[str]) -> int:
         ["git", "-C", str(root), "grep", "--cached", "-n", "-I", "-E", "-e", KEY_BODY.pattern],
         capture_output=True, check=False)
     if result.returncode not in (0, 1):
-        raise SystemExit(f"git grep failed: {result.stderr.decode('utf-8', 'replace')}")
+        raise SystemExit(f"git grep failed: {redact(result.stderr)}")
     hits = []
     for line in result.stdout.decode("utf-8", "replace").splitlines():
         path, number, _ = line.split(":", 2)
