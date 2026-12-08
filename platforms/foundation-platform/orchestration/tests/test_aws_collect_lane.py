@@ -488,6 +488,29 @@ class TheLedgerImport(unittest.TestCase):
         self.assertEqual(vendor.calls[0][0].rsplit(":", 1)[1], collect_lane.LEDGER_IMPORT)
 
 
+    def test_the_sources_go_first_then_the_groups_in_the_contract_s_order(self):
+        # W135, 2026-12-09: the tile ledger's releases reference the projection loads, exported a day later.
+        exports = {f"{collect_lane.LEDGER_EXPORTS}{name}.jsonl.gz": b"x" for name in (
+            "2026-12-08-vector-tile-publication", "2026-12-09-vector-tile-projection-load", "2026-12-09-a__b")}
+        vendor = Vendor({**Vendor().answer, "reader": {"access_key_id": "rk", "secret_access_key": "rs", "session_token": "rt"}})
+        with tempfile.TemporaryDirectory() as scratch:
+            seen = pathlib.Path(scratch) / "seen.txt"
+            fake = pathlib.Path(scratch) / "fake.py"
+            fake.write_text(FAKE_IMPORT.replace("SEEN", repr(str(seen))), encoding="utf-8")
+            imported = collect_lane.import_ledger("run-1", secrets_for(), vendor, [].append,
+                                                  program=[sys.executable, str(fake)],
+                                                  store_factory=lambda credentials: Store(exports),
+                                                  declaration={"ledger_sources": {"lane": ["a__b"]}},
+                                                  moves=["vector-tile-projection-load", "vector-tile-publication"])
+        self.assertEqual([key.removeprefix(collect_lane.LEDGER_EXPORTS) for key in imported],
+                         ["2026-12-09-a__b.jsonl.gz", "2026-12-09-vector-tile-projection-load.jsonl.gz",
+                          "2026-12-08-vector-tile-publication.jsonl.gz"])
+
+    def test_the_contract_puts_the_projection_loads_before_the_tile_ledger(self):
+        groups = collect_lane.table_moves()
+        self.assertLess(groups.index("vector-tile-projection-load"), groups.index("vector-tile-publication"))
+
+
 class ATableGroupIsDueAsASourceIs(unittest.TestCase):
     """W130: a table group of config/table-moves.contract.json with no export yet fails the import, as a declared
     source does, so the step stays tainted and the next apply imports it (the gap of 2026-12-04)."""
@@ -501,7 +524,8 @@ class ATableGroupIsDueAsASourceIs(unittest.TestCase):
                                        declaration={"ledger_sources": {"lane": ["a__b"]}}, moves=["industrial-complex"])
 
     def test_the_contract_names_the_groups(self):
-        self.assertEqual(collect_lane.table_moves(), ["lineage-stewardship", "industrial-complex", "vector-tile-publication"])
+        self.assertEqual(collect_lane.table_moves(), ["lineage-stewardship", "industrial-complex",
+                                                      "vector-tile-projection-load", "vector-tile-publication"])
 
 
 class WhatBronzeLacks(unittest.TestCase):

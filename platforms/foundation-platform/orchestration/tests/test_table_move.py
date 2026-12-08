@@ -61,7 +61,10 @@ class TableMoveTest(unittest.TestCase):
     def test_a_new_table_of_a_moved_group_moves_too(self):
         # A new steward or canonical-complex table moves too, or a row written on it stays behind on the host.
         groups = moved_tables()
-        self.assertEqual(set(groups), {"lineage-stewardship", "industrial-complex", "vector-tile-publication"})
+        self.assertEqual(set(groups), {"lineage-stewardship", "industrial-complex", "vector-tile-projection-load",
+                                       "vector-tile-publication"})
+        # The projection loads are only copied: the host's PostGIS loads keep writing them.
+        self.assertEqual(groups["vector-tile-projection-load"], [])
         self.assertEqual(set(groups["lineage-stewardship"]), migration_tables(r"lineage_(?:review|steward)_\w+"))
         self.assertEqual(set(groups["industrial-complex"]),
                          migration_tables(r"industrial_complex(?:_retired_id)?"))
@@ -109,6 +112,13 @@ class TableMoveTest(unittest.TestCase):
                 continue
             self.assertNotIn(f"catalog.{table}", grants,
                              "the shared grants file runs on the AWS ledger too; the host-only narrowing has its own file")
+        # A copied table outside the catalog that the shared file narrows (the projection loads) is given back too.
+        for move in json.loads(MOVES.read_text(encoding="utf-8"))["moves"]:
+            namespace = move.get("namespace", "catalog")
+            for table in move.get("copied", []):
+                if f"{namespace}.{table}" in grants and namespace != "catalog":
+                    self.assertIn(f"GRANT INSERT ON TABLE {namespace}.{table} TO foundation_publisher;",
+                                  AWS_GRANTS.read_text(encoding="utf-8"))
         self.assertIn('file("${path.module}/foundation-runtime-grants-aws.sql")',
                       (AWS / "foundation-database.tf").read_text(encoding="utf-8"))
         # The runtime role gets nothing back: foundation-api connects as it once the staff plane moves.

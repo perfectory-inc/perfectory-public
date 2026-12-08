@@ -910,6 +910,12 @@ def import_ledger(run_id, secrets_client, lambda_client, log, program=None, stor
         # The publisher: the tile publication ledger's move writes publication revisions (W135).
         "DATABASE_URL": database_url(secrets_client, platform, "publisher"),
     }
+    # The sources' exports first, then the table groups in the contract's order (config/table-moves.contract.json): a
+    # group whose rows another's reference comes before it (W135: the projection loads the tile releases name, whose
+    # missing rows refused the tile ledger's first import on 2026-12-09).
+    groups = table_moves() if moves is None else moves
+    exports.sort(key=lambda key: (groups.index(group) + 1 if (group := key[len(LEDGER_EXPORTS) + 11:-len(".jsonl.gz")])
+                                  in groups else 0, key))
     for key in exports:
         log(f"{LEDGER_IMPORT}: {key}")
         done = subprocess.run(argv, env={**os.environ, **base, "FOUNDATION_PLATFORM_LEDGER_IMPORT_OBJECT": key},

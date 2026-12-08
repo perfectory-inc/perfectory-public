@@ -168,6 +168,26 @@ fn the_tile_ledger_exports_the_serving_state_and_keeps_the_copied_tables_writabl
 }
 
 #[test]
+fn the_projection_loads_the_releases_name_are_copied_from_their_own_schema_before_the_tile_ledger(
+) -> anyhow::Result<()> {
+    let loads = group("vector-tile-projection-load")?;
+    assert_eq!(loads.namespace, "serving_postgis");
+    assert!(
+        loads.moved_tables().is_empty(),
+        "the host's PostGIS loads keep their write"
+    );
+    assert!(loads
+        .predicate("spatial_projection_load")?
+        .contains("SELECT postgis_projection_revision FROM catalog.vector_tile_release"));
+    // Every other group is in the catalog, and the import takes the loads first (collect_lane.import_ledger).
+    let names: Vec<&str> = moves()?.iter().map(|moved| moved.name.as_str()).collect();
+    let position = |name: &str| names.iter().position(|found| *found == name);
+    assert!(position("vector-tile-projection-load") < position("vector-tile-publication"));
+    assert_eq!(group("vector-tile-publication")?.namespace, "catalog");
+    Ok(())
+}
+
+#[test]
 fn a_unit_is_written_without_its_releases_first_and_a_release_after_the_one_it_readdresses(
 ) -> anyhow::Result<()> {
     let moved = group("vector-tile-publication")?;

@@ -29,6 +29,9 @@
 //!   read-only copy. A unit names its active release and a release its unit, so the unit's release columns are
 //!   written after the releases (`deferred`). The import connects as the AWS ledger's publisher role, the one role
 //!   that may insert publication revisions (infra/aws/foundation-runtime-grants-aws.sql).
+//! - `vector-tile-projection-load`: the PostGIS projection loads (`serving_postgis.spatial_projection_load`) the
+//!   tile releases of the dynamic PostGIS era name (`postgis_projection_revision`), copied before the tile ledger
+//!   that references them: the AWS ledger refused that ledger's first import without them (2026-12-09).
 //! - `industrial-complex`: the canonical complexes and the ledger of the ids they retired (root ADR-0250). The
 //!   load that writes them (`industrial_complex_canonical_load`) runs on AWS; the host's copy is the one the
 //!   AWS load continues, so it keeps each row's `created_at` and `version` and emits no event for a complex the
@@ -58,6 +61,9 @@ pub(crate) struct TableMove {
     pub(crate) name: String,
     schema: String,
     decision: String,
+    /// The schema its tables are in (W135: `serving_postgis` for the projection loads the tile releases reference).
+    #[serde(default = "catalog_namespace")]
+    namespace: String,
     /// Its tables and their keys, in the order an import writes them.
     tables: Vec<(String, String)>,
     /// A table whose rows reference rows of the same table: each row is written after the one it references.
@@ -85,6 +91,10 @@ pub(crate) struct TableMove {
     /// writers take them: the publication revisions admit a row only under the publisher's capability.
     #[serde(default)]
     session: BTreeMap<String, String>,
+}
+
+fn catalog_namespace() -> String {
+    "catalog".to_owned()
 }
 
 #[derive(Debug, Deserialize)]
@@ -200,17 +210,18 @@ pub(crate) async fn export(
     now: DateTime<Utc>,
     moved: &TableMove,
 ) -> anyhow::Result<Option<String>> {
+    let namespace = moved.namespace.as_str();
     for table in moved.moved_tables() {
         // Constants of this file, written as the documentation's literals so the role resolves as a name.
         let writable: bool = sqlx::query_scalar(&format!(
-            "SELECT has_table_privilege('{API_ROLE}', 'catalog.{table}', 'INSERT, UPDATE, DELETE, TRUNCATE')"
+            "SELECT has_table_privilege('{API_ROLE}', '{namespace}.{table}', 'INSERT, UPDATE, DELETE, TRUNCATE')"
         ))
         .fetch_one(pool)
         .await
-        .with_context(|| format!("failed to read the privileges on catalog.{table}"))?;
+        .with_context(|| format!("failed to read the privileges on {namespace}.{table}"))?;
         ensure!(
             !writable,
-            "{API_ROLE} can still write catalog.{table}: the host did not take the {} tables read-only \
+            "{API_ROLE} can still write {namespace}.{table}: the host did not take the {} tables read-only \
              (infra/compose/moved-tables-read-only-here.sql), so nothing is exported",
             moved.name
         );
@@ -220,11 +231,11 @@ pub(crate) async fn export(
     for (table, key) in &moved.tables {
         let predicate = moved.predicate(table)?;
         let read: Vec<JsonValue> = sqlx::query_scalar(&format!(
-            "SELECT to_jsonb(t) FROM catalog.{table} t WHERE {predicate} ORDER BY t.{key}"
+            "SELECT to_jsonb(t) FROM {namespace}.{table} t WHERE {predicate} ORDER BY t.{key}"
         ))
         .fetch_all(pool)
         .await
-        .with_context(|| format!("failed to read catalog.{table}"))?;
+        .with_context(|| format!("failed to read {namespace}.{table}"))?;
         rows.insert(table.as_str(), u64::try_from(read.len())?);
         lines.extend(
             read.into_iter()
@@ -264,6 +275,7 @@ pub(crate) async fn import(
     bytes: &[u8],
     moved: &TableMove,
 ) -> anyhow::Result<()> {
+    let namespace = moved.namespace.as_str();
     let (header, rows) = parse_rows(bytes, &moved.schema, &moved.table_names())?;
     let mut inserted = BTreeMap::<&str, u64>::new();
     let mut tx = pool.begin().await?;
@@ -277,11 +289,12 @@ pub(crate) async fn import(
     }
     if let Some(table) = &moved.once {
         let column = moved.key_of(table)?;
-        let held: Vec<String> =
-            sqlx::query_scalar(&format!("SELECT t.{column}::text FROM catalog.{table} t"))
-                .fetch_all(&mut *tx)
-                .await
-                .with_context(|| format!("failed to read catalog.{table}"))?;
+        let held: Vec<String> = sqlx::query_scalar(&format!(
+            "SELECT t.{column}::text FROM {namespace}.{table} t"
+        ))
+        .fetch_all(&mut *tx)
+        .await
+        .with_context(|| format!("failed to read {namespace}.{table}"))?;
         if !held.is_empty() {
             let exported: BTreeSet<&str> = rows
                 .iter()
@@ -290,7 +303,7 @@ pub(crate) async fn import(
                 .collect();
             ensure!(
                 held.iter().any(|id| exported.contains(id.as_str())),
-                "catalog.{table} holds {} rows and none is the {} export's: this ledger began its own, so \
+                "{namespace}.{table} holds {} rows and none is the {} export's: this ledger began its own, so \
                  nothing is imported",
                 held.len(),
                 moved.name
@@ -309,13 +322,13 @@ pub(crate) async fn import(
             later.push((table, row));
         }
         let done = sqlx::query(&format!(
-            "INSERT INTO catalog.{table} SELECT * FROM jsonb_populate_record(NULL::catalog.{table}, $1) \
+            "INSERT INTO {namespace}.{table} SELECT * FROM jsonb_populate_record(NULL::{namespace}.{table}, $1) \
              ON CONFLICT DO NOTHING"
         ))
         .bind(&first)
         .execute(&mut *tx)
         .await
-        .with_context(|| format!("failed to insert a catalog.{table} row"))?;
+        .with_context(|| format!("failed to insert a {namespace}.{table} row"))?;
         *inserted.entry(table).or_default() += done.rows_affected();
     }
     if let Some(deferred) = &moved.deferred {
@@ -323,15 +336,15 @@ pub(crate) async fn import(
         let columns = deferred.columns.join(", ");
         for (table, row) in later {
             sqlx::query(&format!(
-                "UPDATE catalog.{table} AS t SET ({columns}) = \
-                 (SELECT {columns} FROM jsonb_populate_record(NULL::catalog.{table}, $1)) \
-                 WHERE t.{id} = (jsonb_populate_record(NULL::catalog.{table}, $1)).{id}"
+                "UPDATE {namespace}.{table} AS t SET ({columns}) = \
+                 (SELECT {columns} FROM jsonb_populate_record(NULL::{namespace}.{table}, $1)) \
+                 WHERE t.{id} = (jsonb_populate_record(NULL::{namespace}.{table}, $1)).{id}"
             ))
             .bind(&row)
             .execute(&mut *tx)
             .await
             .with_context(|| {
-                format!("failed to set the deferred columns of a catalog.{table} row")
+                format!("failed to set the deferred columns of a {namespace}.{table} row")
             })?;
         }
     }

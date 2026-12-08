@@ -1,5 +1,5 @@
 {
-  "$comment": "The catalog tables whose writer moved to AWS, by group (root ADR-0635 and its 2026-12-04 addendum, W130). Each group's rows go once from the host's Bronze ledger export (control/evidence/ledger_move/<date>-<name>.jsonl.gz, the publisher's table_move.rs) to the AWS ledger's import (infra/aws/ledger-import.tf, collect_lane.import_ledger), and the host takes foundation-api's write on them away (infra/compose/moved-tables-read-only-here.sql, which names exactly these tables: orchestration/tests/test_table_move.py). The import runs when this file changes and fails while a group has no export yet, so the next apply imports it (the gap of 2026-12-04: a group exported after the apply that added it was never imported). `tables` are [table, key] in the order an import writes them; `self_reference` names a table whose rows reference rows of the same table, written each after the one it references. Optional (W135, the tile publication ledger): `copied` tables are referenced rows copied with the group whose write the host keeps; `rows` selects a table's rows by a predicate on its row `t`, `{set}` standing for the subquery `sets.set`; `deferred` columns (a reference cycle) are written after every row; `once` imports the group only into a ledger holding none of that table's rows (one holding the export's rows is left as it is, one holding only its own is refused); `session` settings the import's transaction takes first, as the tables' own writers do.",
+  "$comment": "The catalog tables whose writer moved to AWS, by group (root ADR-0635 and its 2026-12-04 addendum, W130). Each group's rows go once from the host's Bronze ledger export (control/evidence/ledger_move/<date>-<name>.jsonl.gz, the publisher's table_move.rs) to the AWS ledger's import (infra/aws/ledger-import.tf, collect_lane.import_ledger), and the host takes foundation-api's write on them away (infra/compose/moved-tables-read-only-here.sql, which names exactly these tables: orchestration/tests/test_table_move.py). The import runs when this file changes and fails while a group has no export yet, so the next apply imports it (the gap of 2026-12-04: a group exported after the apply that added it was never imported). `tables` are [table, key] in the order an import writes them; `self_reference` names a table whose rows reference rows of the same table, written each after the one it references. Optional (W135, the tile publication ledger): `copied` tables are referenced rows copied with the group whose write the host keeps; `rows` selects a table's rows by a predicate on its row `t`, `{set}` standing for the subquery `sets.set`; `deferred` columns (a reference cycle) are written after every row; `once` imports the group only into a ledger holding none of that table's rows (one holding the export's rows is left as it is, one holding only its own is refused); `session` settings the import's transaction takes first, as the tables' own writers do. `namespace` is the schema of a group's tables, `catalog` when absent (W135: the PostGIS projection loads the tile releases reference). The import takes the groups in this order, each after the sources' Bronze ledger exports, so a group whose rows another group's reference comes before it.",
   "schema_version": 1,
   "moves": [
     {
@@ -24,6 +24,19 @@
         ["industrial_complex_retired_id", "retired_id"]
       ],
       "self_reference": null
+    },
+    {
+      "name": "vector-tile-projection-load",
+      "schema": "foundation-platform.spatial_projection_load_rows.v1",
+      "decision": "root ADR-0618 2026-12-09 addendum (W135): the tile releases of the dynamic PostGIS era name the projection load they were cut from (catalog.vector_tile_release.postgis_projection_revision, a reference into serving_postgis.spatial_projection_load); the AWS ledger's first import of vector-tile-publication was refused by that reference on 2026-12-09 (apply 48160191237)",
+      "namespace": "serving_postgis",
+      "tables": [
+        ["spatial_projection_load", "id"]
+      ],
+      "copied": ["spatial_projection_load"],
+      "rows": {
+        "spatial_projection_load": "t.id IN (SELECT postgis_projection_revision FROM catalog.vector_tile_release WHERE postgis_projection_revision IS NOT NULL)"
+      }
     },
     {
       "name": "vector-tile-publication",
