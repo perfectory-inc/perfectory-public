@@ -19,6 +19,7 @@ use catalog_application::ports::CatalogRepository as _;
 use catalog_infrastructure::PgCatalogRepository;
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::ids::ComplexId;
+use foundation_shared_kernel::settings;
 use lakehouse_application::PublishIndustrialComplexGoldPointer;
 use lakehouse_infrastructure::PgLakehousePublicationUnitOfWork;
 use sqlx::PgPool;

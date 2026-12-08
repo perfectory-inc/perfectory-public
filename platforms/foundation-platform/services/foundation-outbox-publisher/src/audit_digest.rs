@@ -21,6 +21,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context};
+use foundation_shared_kernel::settings;
 use serde_json::Value;
 use sqlx::Row;
 

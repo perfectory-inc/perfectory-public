@@ -19,7 +19,6 @@
 
 use std::{
     collections::BTreeMap,
-    env,
     fs::{self, File},
     io::{BufWriter, Write as _},
     path::{Path, PathBuf},

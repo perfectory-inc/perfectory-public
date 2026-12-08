@@ -3,7 +3,6 @@
 use foundation_shared_kernel::settings;
 use std::{
     collections::BTreeMap,
-    env,
     fs::{self, File},
     io::{BufRead, BufReader, BufWriter, Write as _},
     path::{Path, PathBuf},

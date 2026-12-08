@@ -12,7 +12,7 @@
 use foundation_shared_kernel::settings;
 use std::{
     collections::BTreeMap,
-    env, fs,
+    fs,
     io::{Read as _, Write as _},
     path::{Path, PathBuf},
 };

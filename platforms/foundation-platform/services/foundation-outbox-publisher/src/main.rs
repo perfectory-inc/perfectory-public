@@ -202,8 +202,6 @@ use foundation_publisher_collection::vworld_dataset_file_ingest;
 use foundation_publisher_collection::vworld_dataset_file_inventory;
 use foundation_publisher_tiles::vector_tile_runtime_promote;
 
-use crate::public_data_control_support::{optional_env_value, required_env_value};
-
 const TOKIO_WORKER_STACK_BYTES: usize = 16 * 1024 * 1024;
 /// `1` makes the command end with its `foundation-run-usage` line (`run_usage_line`). Opt-in: a command that
 /// succeeds otherwise writes nothing to stderr, and callers may hold it to that. The lane runners set it on

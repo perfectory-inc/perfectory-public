@@ -949,7 +949,7 @@ fn unquote_env_value(value: &str) -> String {
 }
 
 fn optional_env_path(name: &str) -> anyhow::Result<Option<PathBuf>> {
-    settings::one(name).map(|value| value.map(PathBuf::from))
+    Ok(settings::one(name)?.map(PathBuf::from))
 }
 
 /// The keys of both by-PNU serving lanes (root ADR-0096, ADR-0100, ADR-0141): the manifest, the
