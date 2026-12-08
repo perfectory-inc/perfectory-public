@@ -16,7 +16,7 @@ One run reads one code.go.kr full-table snapshot (`silver.legal_dong_code`, load
 `load-legal-dong-code-snapshot`) and the changes already recorded
 (`silver.legal_dong_code_change`), optionally two parcel snapshots, then:
 
-1. pairs every change on or after the contract's floor from data only
+1. pairs every change the code table holds, of every year, from data only
    (`code_go_kr_legal_dong.pair_changes`): what the change table already records, the date + name
    rule, the 지번 sets of the parcel editions that bracket each change (`--jibun-evidence
    editions`: per abolished 동, the latest edition the source contract holds extracted before its
@@ -24,7 +24,7 @@ One run reads one code.go.kr full-table snapshot (`silver.legal_dong_code`, load
    the contract does not hold, or the table does not, waits for them by name), and a roll-up of
    동 pairs to the 시군구 and 시도 above them. The official parcel-number history (필지고유번호변동연혁,
    VWorld 30527) is read from `silver.parcel_number_change_history` (`--official-history-table`): the
-   links dated on or after the contract's floor, decided before the 지번 step (root ADR-0150). Off
+   links of every date, decided before the 지번 step (root ADR-0150). Off
    without the option, and what only it could settle is reported `awaiting_data` (ADR-0144 §4).
    The parcel lineage is not evidence here: it reads its 동 pairs from this table (ADR-0145 §2);
 2. appends the changes not yet recorded to `silver.legal_dong_code_change`, the only table it
@@ -217,7 +217,7 @@ def plan_derivation(
     pairing = contract["pairing"]
     # Official evidence of the same change supersedes a recorded inference (root ADR-0329): the
     # official pair and the supersession row are appended together, in one load.
-    result = cg.pair_changes(rows, pairing["floor_date"], decided_pairs(recorded), jibun, official_links,
+    result = cg.pair_changes(rows, decided_pairs(recorded), jibun, official_links,
                              float(pairing["jibun_overlap_min_share"]), cg.land_match_tolerance(contract))
     known = {row["change_key"] for row in recorded}
     fresh: list[dict[str, Any]] = []
@@ -508,13 +508,13 @@ def review_handoff(
 # --- inputs -----------------------------------------------------------------------------------
 
 
-def evidence_codes(rows: Sequence[Mapping[str, str]], floor: str) -> tuple[set[str], set[str]]:
-    """The 동·리 whose 지번 the pairing can use: (abolished on or after the floor, current ones
-    created on or after it). Only these are read from the parcel snapshots."""
+def evidence_codes(rows: Sequence[Mapping[str, str]]) -> tuple[set[str], set[str]]:
+    """The 동·리 whose 지번 the pairing can use: (the abolished ones with a
+    폐지일, the current ones with a 생성일). Only these are read from the parcel snapshots."""
 
-    before = {row["region_cd"] for row in rows if row["status"] == cg.ABOLISHED and row.get("abolished_date", "") >= floor
+    before = {row["region_cd"] for row in rows if row["status"] == cg.ABOLISHED and row.get("abolished_date", "")
               and cg.code_level(row["region_cd"]) in cg.LEAF_LEVELS}
-    after = {row["region_cd"] for row in rows if row["status"] == cg.EXISTS and row.get("created_date", "") >= floor
+    after = {row["region_cd"] for row in rows if row["status"] == cg.EXISTS and row.get("created_date", "")
              and cg.code_level(row["region_cd"]) in cg.LEAF_LEVELS}
     return before, after
 
@@ -525,7 +525,6 @@ Parcel = tuple[str, str, float]
 
 def edition_evidence(
     rows: Sequence[Mapping[str, str]],
-    floor: str,
     parcel_source: Mapping[str, Any],
     parcels_of: Callable[[str, set[str], set[str] | None], list[Parcel] | None],
 ) -> cg.EditionEvidence:
@@ -539,12 +538,12 @@ def edition_evidence(
     the parcel table. The 지목 and area let the step count a lot only where it is the same land in
     both (`code_go_kr_legal_dong.same_land`). The later edition is read for the 지번 the abolished
     동 held only: a 지번 none of them held cannot count toward any overlap, and the codes created
-    since the floor hold whole provinces (2026-07's 전남광주 is 6.3 million parcels) where the
+    hold whole provinces (2026-07's 전남광주 is 6.3 million parcels) where the
     abolished 동 hold thousands. Either way a missing edition is not read as "no parcels": the code
     waits, and its reason names the edition it needs (ADR-0144 §4).
     """
 
-    before_codes, after_codes = evidence_codes(rows, floor)
+    before_codes, after_codes = evidence_codes(rows)
     abolished_on = {row["region_cd"]: row["abolished_date"] for row in rows if row["region_cd"] in before_codes}
     by_pair: dict[tuple[str, str], set[str]] = {}
     awaiting: dict[str, str] = {}
@@ -661,7 +660,7 @@ def _request_key(edition: str, codes: set[str], lots: set[str] | None) -> list[A
     return [edition, hashlib.sha256("\n".join(sorted(codes)).encode()).hexdigest(), lots is not None]
 
 
-def parcel_requests(rows: Sequence[Mapping[str, str]], floor: str, parcel_source: Mapping[str, Any]) -> list[dict[str, Any]]:
+def parcel_requests(rows: Sequence[Mapping[str, str]], parcel_source: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The parcel reads `edition_evidence` will ask for, in its order (`parcel-requests.json`): the
     edition, its snapshot id, the 동 codes, and for a later edition the request whose 지번 bound it
     (`lots_of`). The publisher answers each with the parcels under those codes (a superset of the 지번
@@ -674,7 +673,7 @@ def parcel_requests(rows: Sequence[Mapping[str, str]], floor: str, parcel_source
                          "key": _request_key(name, codes, lots), "lots_of": None if lots is None else len(requests) - 1})
         return []
 
-    edition_evidence(rows, floor, parcel_source, record)
+    edition_evidence(rows, parcel_source, record)
     return requests
 
 
@@ -806,12 +805,11 @@ def main(argv: list[str] | None = None) -> int:
         inputs = Path(argv[1])
         snapshot = [{name: (row.get(name) or "") for name in SNAPSHOT_COLUMNS} for row in _load(inputs / SNAPSHOT_FILE)]
         _write_json(str(inputs / REQUESTS_FILE),
-                    parcel_requests(snapshot, cg.load_source_contract()["pairing"]["floor_date"], editions.load()))
+                    parcel_requests(snapshot, editions.load()))
         return 0
     args = parse_args(argv)
     now = datetime.now(timezone.utc).replace(microsecond=0)
     contract = cg.load_source_contract()
-    floor = contract["pairing"]["floor_date"]
     parcel_source = editions.load()
     cadastral = cadastral_sido(parcel_source)
     run_id = pairing_run_id(args.table_source_record_id, now)
@@ -823,7 +821,7 @@ def main(argv: list[str] | None = None) -> int:
         jibun = None
         if args.jibun_evidence == "editions":
             files = args.edition_pnu_files
-            jibun = edition_evidence(rows, floor, parcel_source,
+            jibun = edition_evidence(rows, parcel_source,
                                      lambda name, codes, lots: _local_parcels(files, name, codes, lots))
         official = _read_link_file(args.official_links) if args.official_links else None
         plan = plan_derivation(rows, recorded, contract, cadastral, run_id, now, jibun, official)
@@ -842,7 +840,7 @@ def main(argv: list[str] | None = None) -> int:
     skipped: dict[str, int] = {}
     if args.jibun_evidence == "editions":
         max_share = float(contract["pairing"]["land_match"]["max_non_polygon_share"])
-        jibun = edition_evidence(rows, floor, parcel_source, functools.partial(exported_parcels, inputs, max_share, skipped))
+        jibun = edition_evidence(rows, parcel_source, functools.partial(exported_parcels, inputs, max_share, skipped))
     official = _read_link_file(str(inputs / LINKS_FILE)) if args.official_history_table else None
     recorded = _load(inputs / RECORDED_FILE)
     plan = plan_derivation(rows, recorded, contract, cadastral, run_id, now, jibun, official)

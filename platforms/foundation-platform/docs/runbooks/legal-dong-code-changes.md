@@ -70,7 +70,7 @@ lineage_stewardship (06:50, spark 3자리)
 | --- | --- | --- |
 | 0 | 변경 표에 이미 기록된 짝, 스튜어드 짝(`steward:<id>`) | 그대로 둔다. 원장은 덮어쓰지 않는다 |
 | 1 | 날짜·이름 (`derived:code-go-kr:date+name:<날>`) | 같은 날(또는 폐지일 = 생성일 − 1) 생성된 같은 단계 코드 중, 상위 단위가 이어지고 시도를 뺀 이름이 같은 것이 하나 |
-| 2 | 필지 번호 공식 이력 (`official:parcel-history`) | 짝 맞추기 기간(계약의 `floor_date` 이후, 날짜를 읽을 수 없는 행 제외) 안의 필지고유번호변동연혁 짝이 정한다: 동 단위 행(대장구분 0, 본번·부번 0000; `detail` = `dong_level`)이 새 코드 하나를 가리키거나, 필지 행이 모두 한 새 동으로 가면서 앞 판의 옛 동 필지를 `jibun_overlap_min_share` 이상 잇는다(`parcel_level`). 그보다 적으면 `awaiting_data`(`official partial`). 표가 비었으면 꺼져 있다 |
+| 2 | 필지 번호 공식 이력 (`official:parcel-history`) | 모든 해의 필지고유번호변동연혁 짝이(날짜를 읽을 수 없는 행 제외, 바닥 날짜 없음) 정한다: 동 단위 행(대장구분 0, 본번·부번 0000; `detail` = `dong_level`)이 새 코드 하나를 가리키거나, 필지 행이 모두 한 새 동으로 가면서 앞 판의 옛 동 필지를 `jibun_overlap_min_share` 이상 잇는다(`parcel_level`). 그보다 적으면 `awaiting_data`(`official partial`). 표가 비었으면 꺼져 있다 |
 | 3 | 지번 겹침 (`derived:parcel-jibun:<판 쌍>`) | 폐지를 감싸는 두 판에서, 같은 시도·변경일에 새로 생겨 필지를 가진 동 중 옛 동의 같은 땅(지목·면적 일치)을 가장 많이 가진 하나가 계약의 `jibun_overlap_min_share` 이상(ADR-0113 §5, ADR-0148) |
 | 4 | 상위 단위 묶기 (`derived:children`) | 2·3 으로 짝지어진 동들의 지번이 하한 이상 한 시군구(시도)로 갔다 |
 

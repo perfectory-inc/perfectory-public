@@ -412,14 +412,14 @@ class PairingResult:
 
 def pair_changes(
     rows: Sequence[Mapping[str, str]],
-    floor_date: str,
     decided: Sequence[Mapping[str, str]] = (),
     jibun: JibunEvidence | EditionEvidence | None = None,
     official_links: Iterable[tuple[str, str, str]] | None = None,
     min_share: float = pl.SPLIT_SIGNAL_OVERLAP,
     land_tolerance: tuple[float, float] | None = None,
 ) -> PairingResult:
-    """Old code → new code for every code abolished on or after `floor_date`, from data only.
+    """Old code → new code for every code the table has abolished, of every year it holds, from data only
+    (root ADR-0150 2026-12-09 addendum: no floor).
 
     The order is the evidence's strength for what it can see (ADR-0144):
 
@@ -479,7 +479,7 @@ def pair_changes(
     alive ={code for code, row in by_code.items() if row["status"] == EXISTS}
     created: dict[str, list[Mapping[str, str]]] = {}
     for row in rows:
-        if row.get("created_date", "") >= floor_date:
+        if row.get("created_date", ""):
             created.setdefault(row["created_date"], []).append(row)
     decided_by_old: dict[str, list[Mapping[str, str]]] = {}
     for pair in decided:
@@ -502,7 +502,7 @@ def pair_changes(
             linked_lots.setdefault(old_pnu[:10], set()).add(old_pnu[10:])
 
     abolished = {
-        row["region_cd"] for row in rows if row["status"] == ABOLISHED and row.get("abolished_date", "") >= floor_date
+        row["region_cd"] for row in rows if row["status"] == ABOLISHED and row.get("abolished_date", "")
     }
     olds = abolished | set(decided_by_old)
     order = lambda code: (LEVELS.index(code_level(code)), code)  # noqa: E731

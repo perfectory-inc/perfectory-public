@@ -21,8 +21,8 @@ use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     legal_dong_pairing_stage::{
         at_head, export_changes, export_official_links, export_parcels, export_snapshot,
-        pairing_floor, stage_append, stage_unit, AppendUnit, APPENDED_FILE, CHANGE_TABLE,
-        HELD_FILE, HISTORY_TABLE, PARCEL_TABLE, RECORDED_FILE, SNAPSHOT_TABLE,
+        stage_append, stage_unit, AppendUnit, APPENDED_FILE, CHANGE_TABLE, HELD_FILE,
+        HISTORY_TABLE, PARCEL_TABLE, RECORDED_FILE, SNAPSHOT_TABLE,
     },
     process_memory,
 };
@@ -99,7 +99,7 @@ pub(crate) async fn export() -> anyhow::Result<()> {
             let links = history_head
                 .map(|head| {
                     let source = at_head(&stage, contract(HISTORY_TABLE)?, head)?;
-                    export_official_links(&stage, &source, pairing_floor()?, &directory)
+                    export_official_links(&stage, &source, &directory)
                 })
                 .transpose()?;
             json!({"snapshot_rows": rows, "recorded_changes": recorded, "official_links": links})
