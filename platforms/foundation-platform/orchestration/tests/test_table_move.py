@@ -100,8 +100,9 @@ class TableMoveTest(unittest.TestCase):
             if path.is_file() and path.suffix in {".tf", ".sh", ".sql", ".json"}:
                 self.assertNotIn("moved-tables-read-only-here", path.read_text(encoding="utf-8"), path)
         grants = GRANTS.read_text(encoding="utf-8")
-        # A table the shared file narrows for its own reason (the revision ledgers) gets the write back on AWS.
-        given_back = set(re.findall(r"GRANT INSERT ON TABLE catalog\.(\w+) TO foundation_api;",
+        # A table the shared file narrows for its own reason (the revision ledgers) gets the write on AWS, to the
+        # publisher role alone, which the ledger import connects as.
+        given_back = set(re.findall(r"GRANT INSERT ON TABLE catalog\.(\w+) TO foundation_publisher;",
                                     AWS_GRANTS.read_text(encoding="utf-8")))
         for table in [table for tables in moved_tables().values() for table in tables]:
             if table in given_back:
@@ -110,6 +111,9 @@ class TableMoveTest(unittest.TestCase):
                              "the shared grants file runs on the AWS ledger too; the host-only narrowing has its own file")
         self.assertIn('file("${path.module}/foundation-runtime-grants-aws.sql")',
                       (AWS / "foundation-database.tf").read_text(encoding="utf-8"))
+        # The runtime role gets nothing back: foundation-api connects as it once the staff plane moves.
+        self.assertNotIn("TO foundation_api", AWS_GRANTS.read_text(encoding="utf-8"))
+        self.assertIn("aws_secretsmanager_secret.foundation_publisher.arn", IMPORT.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

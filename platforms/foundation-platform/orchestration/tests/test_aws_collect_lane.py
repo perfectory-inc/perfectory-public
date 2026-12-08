@@ -120,8 +120,10 @@ class Secrets:
 
 
 def secrets_for(*placed):
-    runtime = CONTRACT["database"]["foundation"]["runtime_secret"]
-    values = {runtime: json.dumps({"username": "u", "password": "p@ss", "host": "h", "port": 5432, "dbname": "foundation"})}
+    foundation = CONTRACT["database"]["foundation"]
+    values = {foundation[f"{role}_secret"]: json.dumps({"username": role, "password": "p@ss", "host": "h", "port": 5432,
+                                                        "dbname": "foundation"})
+              for role in ("runtime", "publisher")}
     for name in placed:
         values[f"{CONTRACT['tags']['project']}/source/{CONTRACT['collect']['source_secrets'][name]}"] = "a-key"
     return Secrets(values)

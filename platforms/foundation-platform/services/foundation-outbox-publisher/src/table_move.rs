@@ -27,7 +27,8 @@
 //!   `source_record` and `file_asset` rows they reference (copied: other writers keep writing those on the host).
 //!   The tile bakes run on AWS and write the next release there. The history before stays in the host's
 //!   read-only copy. A unit names its active release and a release its unit, so the unit's release columns are
-//!   written after the releases (`deferred`).
+//!   written after the releases (`deferred`). The import connects as the AWS ledger's publisher role, the one role
+//!   that may insert publication revisions (infra/aws/foundation-runtime-grants-aws.sql).
 //! - `industrial-complex`: the canonical complexes and the ledger of the ids they retired (root ADR-0250). The
 //!   load that writes them (`industrial_complex_canonical_load`) runs on AWS; the host's copy is the one the
 //!   AWS load continues, so it keeps each row's `created_at` and `version` and emits no event for a complex the

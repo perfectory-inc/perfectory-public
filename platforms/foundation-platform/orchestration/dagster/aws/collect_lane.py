@@ -574,9 +574,10 @@ def catalog_client(parameters, job_id, declaration=None, catalog=None):
     }
 
 
-def database_url(client, platform):
-    """The foundation database as its runtime role, over TLS."""
-    secret = json.loads(client.get_secret_value(SecretId=platform["database"]["foundation"]["runtime_secret"])["SecretString"])
+def database_url(client, platform, role="runtime"):
+    """The foundation database as one of its roles (`runtime`, or `publisher`: the runtime role's rights and the
+    publication revisions' INSERT, root ADR-0618 2026-12-09 addendum 2), over TLS."""
+    secret = json.loads(client.get_secret_value(SecretId=platform["database"]["foundation"][f"{role}_secret"])["SecretString"])
     return "postgres://{}:{}@{}:{}/{}?sslmode=require".format(
         urllib.parse.quote(secret["username"], safe=""), urllib.parse.quote(secret["password"], safe=""),
         secret["host"], secret["port"], secret["dbname"])
@@ -900,7 +901,8 @@ def import_ledger(run_id, secrets_client, lambda_client, log, program=None, stor
         "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET": credentials["bucket"],
         "FOUNDATION_PLATFORM_R2_LAKEHOUSE_REGION": "auto",
         **reader_environment(reader, credential_process(LEDGER_IMPORT, run_id, "reader")),
-        "DATABASE_URL": database_url(secrets_client, platform),
+        # The publisher: the tile publication ledger's move writes publication revisions (W135).
+        "DATABASE_URL": database_url(secrets_client, platform, "publisher"),
     }
     for key in exports:
         log(f"{LEDGER_IMPORT}: {key}")
