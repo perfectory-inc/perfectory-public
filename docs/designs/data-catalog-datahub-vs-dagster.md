@@ -7,6 +7,8 @@ last_reviewed: 2026-11-23
 
 # 데이터 카탈로그: DataHub 를 둘 것인가, Dagster + Iceberg REST + ODCS 로 바꿀 것인가
 
+> 2026-12-09: 선택지 B 대로 DataHub 를 걷어 냈다(루트 ADR-0609 §4 덧붙임, W137). "(지움)" 이 붙은 경로는 git 기록에 있다.
+
 상태: 소유자의 결정을 위한 설계 비교다. ADR 이 아니다. 2026-11-19 에 로컬 `main` 의 `d28af46c`(#1459)와
 같은 날 ai-server 에서 읽기 전용으로 잰 값을 기준으로 썼다.
 
@@ -72,7 +74,7 @@ foundation-api 는 상한 512 MiB 중 504 MiB 였다.
 | 용어집 용어, 도메인, 데이터 제품, 태그 | 0, 0, 0, 0 | ADR-0117 §5 가 용어집을 약속했지만 쓰인 적이 없다 |
 
 그래서 iceberg 엔터티 153개 중 108개는 계보 이벤트가 만든, 칸 없는 이름뿐인 껍데기다.
-레시피 `infra/datahub/recipes/lakehouse-iceberg.yml` 과 `data-contracts.yml` 은 손으로만 돌린다
+레시피 infra/datahub/recipes/lakehouse-iceberg.yml(지움) 과 `data-contracts.yml` 은 손으로만 돌린다
 (`scripts/deploy/datahub-runtime.sh ingest`, 94번째 줄). ADR-0117 §3 은 "CI 가 병합 때 계약을 등록한다",
 "Iceberg 수집기가 매일 돈다" 고 말하지만, 어떤 작업·타이머·CI 단계도 이 레시피를 돌리지 않는다.
 
@@ -120,13 +122,13 @@ DataHub 를 읽거나 쓰는 모든 곳과, 각 곳이 DataHub 에서 실제로 
 | 12 | `consoles/dawneer/web/src/components/FlowDetails.tsx:78,301`, `lib/dataFlow.ts:537` | 링크 | DataHub 의 계보 페이지로 가는 "DataHub 계보" 링크 | 링크만 |
 | 13 | `compose.orchestration.yml:35-37` | 쓰기 | 모든 Airflow 실행의 **OpenLineage 끝점** | 예, 하루 ~700회 실행 |
 | 14 | PR #1432(열림, draft) `orchestration/dagster/lineage.py` | 쓰기 | Dagster 가 정하는 작업에 대한 같은 OpenLineage 보고 | 병합 안 됨 |
-| 15 | `infra/datahub/seed_declared_lineage.py` | 쓰기 | 선언된 파이프라인 그래프를 데이터셋 + "build" 작업으로 쓴다; 스스로를 임시 시드라 부른다(3번째 줄) | 손으로 |
-| 16 | `infra/datahub/recipes/data-contracts.yml` | 쓰기 | ODCS → 논리 데이터셋, 소유자, assertion | 손으로, 마지막 10-01 |
-| 17 | `infra/datahub/recipes/lakehouse-iceberg.yml` | 쓰기 | Iceberg 표 → 스키마, 스냅샷 | 손으로, 마지막 10-01 |
-| 18 | `infra/datahub/dataset_names.py` | 이름 짓기만 | URN 규칙; `orchestration/dags/job_specs.py:123-124,924` 와 `orchestration/dagster/observe_assets.py:32-33` 이 가져다 쓴다 | 예(이름 짓기, DataHub 호출 아님) |
-| 19 | `infra/datahub/compose.yml` | 실행 | 서비스 7개, 상한 2g/1.5g/1g/1g/1g/512m/64m | 예 |
-| 20 | `scripts/deploy/datahub-runtime.sh` (init 40, compose 63, verify 77, ingest 94, provision 125) | 실행 | 비밀, Zitadel 로그인과 함께 up/verify, 수집, 사용자 프로비저닝 | 배포 때와 손으로 |
-| 21 | `scripts/deploy/datahub_changes.py`, `datahub_state.py` | 배포 | 다시 만들 서비스를 정한다; 상태 디렉터리는 `config/host-layout.contract.json:17-20` 에서 온다 | 배포마다 |
+| 15 | infra/datahub/seed_declared_lineage.py(지움) | 쓰기 | 선언된 파이프라인 그래프를 데이터셋 + "build" 작업으로 쓴다; 스스로를 임시 시드라 부른다(3번째 줄) | 손으로 |
+| 16 | infra/datahub/recipes/data-contracts.yml(지움) | 쓰기 | ODCS → 논리 데이터셋, 소유자, assertion | 손으로, 마지막 10-01 |
+| 17 | infra/datahub/recipes/lakehouse-iceberg.yml(지움) | 쓰기 | Iceberg 표 → 스키마, 스냅샷 | 손으로, 마지막 10-01 |
+| 18 | `orchestration/dataset_names.py` | 이름 짓기만 | URN 규칙; `orchestration/dags/job_specs.py:123-124,924` 와 `orchestration/dagster/observe_assets.py:32-33` 이 가져다 쓴다 | 예(이름 짓기, DataHub 호출 아님) |
+| 19 | infra/datahub/compose.yml(지움) | 실행 | 서비스 7개, 상한 2g/1.5g/1g/1g/1g/512m/64m | 예 |
+| 20 | scripts/deploy/datahub-runtime.sh(지움) (init 40, compose 63, verify 77, ingest 94, provision 125) | 실행 | 비밀, Zitadel 로그인과 함께 up/verify, 수집, 사용자 프로비저닝 | 배포 때와 손으로 |
+| 21 | scripts/deploy/datahub_changes.py(지움), `datahub_state.py` | 배포 | 다시 만들 서비스를 정한다; 상태 디렉터리는 `config/host-layout.contract.json:17-20` 에서 온다 | 배포마다 |
 | 22 | `scripts/deploy/foundation-release.sh:1134-1160,1246-1248` `apply_datahub`; `foundation-deploy.sh:429-432` 9단계 | 배포 | 바뀐 DataHub 서비스를 다시 만든다; DataHub 가 실패하면 배포가 실패한다 | 배포마다 |
 | 23 | `compose.metadata-bridge.yml:2-11` | 네트워크 | `FOUNDATION_PLATFORM_DATAHUB_GMS_URL` 과 함께 `metadata-shared` 에 붙은 foundation-api | 예 |
 | 24 | `config/runtime-secrets.contract.json:143,150`, `config/host-layout.contract.json:36` | 설정 | UI URL 비밀, 건강 검사 | 예 |
@@ -185,7 +187,7 @@ Airflow 와 함께 걷어 낸다. 그때까지 3.8 GiB 가 든다.
    확인한다(26번째 줄의 제약).
 2. **선언된 계보는 파이프라인 그래프로 남는다.** `docs/catalog/pipeline-graph.v1.json` 과
    `orchestration/jobs.v1.json` 은 계속 `definitions/*.definition.json` 에서 생성한다.
-   `infra/datahub/dataset_names.py` 는 남긴다(`orchestration/` 으로 옮기고 URN 규칙은 지킨다). 이것은 Airflow
+   `orchestration/dataset_names.py` 는 남긴다(`orchestration/` 으로 옮기고 URN 규칙은 지킨다). 이것은 Airflow
    자산, Dagster 자산 키, DataHub URN 이 함께 쓰는 이름 규칙이다(`observe_assets.py:36-42`).
 3. **스키마는 Iceberg REST 카탈로그에 남는다.** 다시 들일 때: `ingest lakehouse-iceberg`(레시피는 남겨 둔다).
 4. **실행 기록은 오케스트레이터에 남는다.** Postgres 에 있는 Dagster 의 run·event-log 저장소다(Airflow 가
