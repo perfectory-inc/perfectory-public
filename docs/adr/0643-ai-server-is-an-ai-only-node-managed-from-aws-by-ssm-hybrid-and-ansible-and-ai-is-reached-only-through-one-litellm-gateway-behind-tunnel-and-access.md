@@ -32,8 +32,9 @@
    고정층(`infra/aws-ci-root/ai-node.tf`, SSO 적용)에 있다. 문서는 이 저장소의 main 을 가져와 매개변수 `commit`(40자리 16진수)이 main 의 조상인지 확인한 뒤,
    그 커밋의 `platforms/intelligence-platform/infra/ai-node/site.yml` 만 Ansible 로 돌린다. 역할은 계약 `ci.ai_node` 의 자기 경로에 있어 어떤 CI 역할도 쓰지 못하고,
    그 정책은 AmazonSSMManagedInstanceCore 에서 모든 매개변수 읽기를 뺀 것 + CloudWatch 에이전트(`CWAgent` 지표, 자기 로그 그룹) + 자기 매개변수다.
-3. **천장(ADR-0640)이 모든 CI 역할에게 거절한다:** `ssm:SendCommand`·`StartSession`·`ResumeSession`·`StartAutomationExecution`, 모든 문서 쓰기,
-   그 문서가 아닌 문서와의 association, 그리고 노드 역할을 Systems Manager 가 아닌 서비스에 넘기기. apply 역할은 노드의 활성화와 그 문서의 association 만 만들고 바꾼다
+3. **고정층의 지킴 정책(`ai_node_guard`)이 모든 CI 역할에게 거절한다:** `ssm:SendCommand`·`StartSession`·`ResumeSession`·`StartAutomationExecution`, 모든 문서 쓰기,
+   그 문서가 아닌 문서와의 association, 노드 역할을 Systems Manager 가 아닌 서비스에 넘기기, 다른 역할을 Systems Manager 에 넘기기, 관문 키 읽기·쓰기, 경로로 매개변수 읽기.
+   천장(ADR-0640)에 넣지 않는다: 경계는 6,144자 정책 하나이고 이미 5,426자다. 고정층이 이 정책을 CI 역할마다 붙이고, 붙임을 바꾸는 유일한 역할(IAM 파이프라인)은 고정층의 정책을 떼지 못한다. apply 역할은 노드의 활성화와 그 문서의 association 만 만들고 바꾼다
    (`infra/aws-ci/node.tf`). 그래서 노드에서 도는 것은 main 에 병합된 코드뿐이다(지금 자동배포와 같은 신뢰, 셸 없음).
 4. **배포·패치·감시는 AWS 가 한다.** `infra/aws` 가 association 의 `commit` 을 병합마다 바꾸고(하루 한 번 다시 적용), Patch Manager 가 주 1 회 패치하며(계약이 핀한 패키지는 거부 목록),
    CloudWatch 에이전트가 CPU·메모리·디스크·GPU 와 로그를 보내고, 경보는 기존 알람 주제 → Chatbot → Slack 으로 간다. 호스트 자동배포는 비AI 서비스가 떠난 뒤(W130) 은퇴한다.
@@ -50,5 +51,5 @@
 - 고정층의 역할·문서를 바꾸려면 SSO 적용이 필요하다(드물다). 플레이북은 main 의 커밋마다 바뀐다.
 - 문서가 GitHub 에서 저장소를 가져오므로 GitHub 이 멈추면 배포도 멈춘다(돌고 있는 서비스는 그대로).
 - 새 월 비용은 약 5.7 USD(계산; 설계 §7).
-- 가드: `orchestration/tests/test_aws_ci_identity.py` 의 `TheAiNode`(역할의 신뢰·경로, 자기 매개변수만, main 의 커밋만, 천장의 셸·다른 문서·역할 넘기기 거절, apply 역할의 범위)가
+- 가드: `orchestration/tests/test_aws_ci_identity.py` 의 `TheAiNode`(역할의 신뢰·경로, 자기 매개변수만, main 의 커밋만, 모든 CI 역할에 붙은 지킴 정책과 떼기 거절, 그 정책의 셸·다른 문서·역할 넘기기 거절, apply 역할의 범위)가
   이 결정이 막는 부류(병합 하나가 노드에서 아무 명령이나 돌리거나 노드의 권한을 넓히는 것)를 지킨다.

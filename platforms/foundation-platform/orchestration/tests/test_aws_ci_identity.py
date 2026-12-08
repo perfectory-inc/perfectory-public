@@ -222,7 +222,7 @@ def iam_statements() -> dict[str, dict]:
     """The IAM pipeline role's statements, by sid: its one managed policy, attached by the fixed layer."""
     attachments = aws_stack.stack(ROOT_STACK)["resource"]["aws_iam_role_policy_attachment"]
     # The other attachment is the AI node's own policy on its role (TheAiNode).
-    assert set(attachments) == {"iam", "ai_node"}, set(attachments)
+    assert set(attachments) == {"iam", "ai_node", "ai_node_guard"}, set(attachments)
     attachment = attachments["iam"]
     assert (attachment["role"], attachment["policy_arn"]) == ("${aws_iam_role.iam.name}", "${aws_iam_policy.iam.arn}")
     assert body("aws_iam_policy.iam", ROOT_STACK)["policy"] == "${data.aws_iam_policy_document.iam.json}"
@@ -286,8 +286,8 @@ class TheFixedLayer(unittest.TestCase):
                    "aws_secretsmanager_secret": ["${aws_secretsmanager_secret.canary_r2.arn}"],
                    "aws_secretsmanager_secret_policy": ["${aws_secretsmanager_secret.canary_r2.arn}"]}
         made = aws_stack.stack(ROOT_STACK)["resource"]
-        # The AI node's document is held by the ceiling's NoShellAndNoDocumentWrites (no document is ever written) and
-        # its role, policy and attachment by IamWritesOnlyOnTheManagedNames (its path is outside them): TheAiNode.
+        # The AI node's document is held by the guard every CI role carries (no document is ever written) and its role,
+        # policy and attachment by IamWritesOnlyOnTheManagedNames (its path is outside them): TheAiNode.
         holders["aws_ssm_document"] = []
         self.assertEqual(set(made) - set(holders), set(), "a new kind in the fixed layer: hold it in the ceiling")
         for type_, names in holders.items():
@@ -300,7 +300,7 @@ class TheFixedLayer(unittest.TestCase):
         self.assertEqual(arns(held[:4], ROOT_STACK), [root_roles, root_policies, workload_boundary(),
                                                       f"arn:aws:iam::{account}:oidc-provider/{ci()['oidc']['issuer']}"])
         for address, block in made["aws_iam_policy"].items():
-            if address not in ("workload_boundary", "ai_node"):
+            if address not in ("workload_boundary", "ai_node"):  # ai_node_guard sits under the root path
                 self.assertEqual(block["path"], "${local.ci.root.path}", f"aws_iam_policy.{address}")
         themselves = cap["NeverTheCiRolesThemselves"]
         self.assertEqual(themselves["resources"], ["${local.ci_roles}"])
@@ -641,8 +641,22 @@ class TheAiNode(unittest.TestCase):
         # Only the template's three names are filled in; the script's own variables are never ${...}.
         self.assertEqual(set(re.findall(r"\$\{(\w+)\}", script)), {"repository", "sparse", "playbook"})
 
-    def test_the_ceiling_refuses_every_shell_every_other_document_and_the_role_to_anyone_but_ssm(self) -> None:
-        cap = ceiling()
+    def test_every_ci_role_carries_the_guard_and_none_can_take_it_off(self) -> None:
+        # Not in the ceiling (a boundary is one policy of 6,144 characters, and it is nearly full): this layer attaches
+        # the guard to every CI role, and the IAM pipeline role, which changes their attachments, never detaches it.
+        guard = body("aws_iam_policy.ai_node_guard", ROOT_STACK)
+        self.assertEqual((guard["path"], guard["policy"]), ("${local.ci.root.path}", "${data.aws_iam_policy_document.ai_node_guard.json}"))
+        attached = body("aws_iam_role_policy_attachment.ai_node_guard", ROOT_STACK)
+        self.assertEqual(attached["for_each"], {role: f"${{aws_iam_role.{role}.name}}" for role in TheFixedLayer.CI_ROLES})
+        self.assertEqual(attached["policy_arn"], "${aws_iam_policy.ai_node_guard.arn}")
+        detach = iam_statements()["NeverDetachTheFixedLayersPolicies"]
+        self.assertEqual((detach["effect"], detach["actions"], detach["resources"]), ("Deny", ["iam:DetachRolePolicy"], ["*"]))
+        self.assertEqual(detach["condition"], [{"test": "ArnLike", "variable": "iam:PolicyARN", "values": ["${local.root_policies}"]}])
+        for sid in ("NeverTheRoot", "NeverTheCiRolesThemselves"):
+            self.assertEqual(ceiling()[sid]["effect"], "Deny", sid)
+
+    def test_the_guard_refuses_every_shell_every_other_document_and_the_role_to_anyone_but_ssm(self) -> None:
+        cap = statements("data.aws_iam_policy_document.ai_node_guard", ROOT_STACK)
         shell = cap["NoShellAndNoDocumentWrites"]
         self.assertEqual((shell["effect"], shell["resources"]), ("Deny", ["*"]))
         for call in ("ssm:SendCommand", "ssm:StartSession", "ssm:StartAutomationExecution", "ssm:UpdateDocument", "ssm:CreateDocument"):

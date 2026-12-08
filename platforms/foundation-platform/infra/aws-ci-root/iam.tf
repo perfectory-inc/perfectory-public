@@ -117,6 +117,18 @@ data "aws_iam_policy_document" "iam" {
     not_actions = ["iam:Get*", "iam:List*"]
     resources   = [local.root_roles, local.root_policies, local.workload_boundary, local.oidc_provider]
   }
+  # The guards this layer attaches to the CI roles (ai-node.tf ai_node_guard) stay on them.
+  statement {
+    sid       = "NeverDetachTheFixedLayersPolicies"
+    effect    = "Deny"
+    actions   = ["iam:DetachRolePolicy"]
+    resources = ["*"]
+    condition {
+      test     = "ArnLike"
+      variable = "iam:PolicyARN"
+      values   = [local.root_policies]
+    }
+  }
   statement {
     sid       = "NeverAHandOverATrustOrAnAssume"
     effect    = "Deny"

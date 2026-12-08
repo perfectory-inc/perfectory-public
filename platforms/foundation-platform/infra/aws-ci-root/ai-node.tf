@@ -1,8 +1,8 @@
 # The AI node (ai-server) as a Systems Manager hybrid node (root ADR-0643, contract ci.ai_node): its service role and
 # the one Command document that may run on it. Both are this fixed layer's, applied by SSO only, so a merged change
 # can neither widen what the node may do nor change what runs on it. infra/aws makes the activations and the
-# association (the apply role may only do that, infra/aws-ci); the ceiling (boundaries.tf) refuses every other
-# document, every shell (SendCommand, StartSession, automation) and every document write to every CI role.
+# association (the apply role may only do that, infra/aws-ci); the guard below refuses every other document, every
+# shell (SendCommand, StartSession, automation) and every document write to every CI role.
 
 locals {
   ai_node          = local.ci.ai_node
@@ -159,6 +159,96 @@ resource "aws_ssm_document" "ai_node_converge" {
       }
     }]
   })
+}
+
+# What no CI role may do to the AI node, held by this layer (root ADR-0643). Not in the ceiling: a boundary is one
+# managed policy of at most 6,144 characters, and the ceiling was at 5,426 (2026-12-09). So this layer attaches it to
+# every CI role itself, and the IAM pipeline role, the one role that changes their attachments, may never detach a
+# policy of this layer (iam.tf NeverDetachTheFixedLayersPolicies); every other CI role touches no CI role
+# (the ceiling's NeverTheCiRolesThemselves) and no policy of this layer (NeverTheRoot).
+data "aws_iam_policy_document" "ai_node_guard" {
+  # Its role goes to Systems Manager alone (an activation), never to a service a CI role could make run something;
+  # IamWritesOnlyOnTheManagedNames already keeps its writes off.
+  statement {
+    sid       = "TheAiNodeRoleGoesOnlyToSystemsManager"
+    effect    = "Deny"
+    actions   = ["iam:PassRole"]
+    resources = [local.ai_node_role]
+    condition {
+      test     = "StringNotEquals"
+      variable = "iam:PassedToService"
+      values   = ["ssm.amazonaws.com"]
+    }
+  }
+  # And Systems Manager gets no other role: an activation registers a machine with the role it is handed, so a role a
+  # CI role could make (under the managed names, any trust) never becomes a node's.
+  statement {
+    sid           = "SystemsManagerGetsOnlyTheAiNodeRole"
+    effect        = "Deny"
+    actions       = ["iam:PassRole"]
+    not_resources = [local.ai_node_role]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ssm.amazonaws.com"]
+    }
+  }
+  # The gateway's caller keys, which the node writes (ai-node.tf WriteTheGatewayKeys): no CI role reads, writes or
+  # deletes one. They sit under a managed name (perfectory-platform/ai-node/keys/), whose parameters a plan reads.
+  # The callers' task roles (the workload boundary, not this ceiling) read their own.
+  statement {
+    sid       = "NeverTheGatewayKeys"
+    effect    = "Deny"
+    actions   = ["ssm:DeleteParameter", "ssm:DeleteParameters", "ssm:GetParameter", "ssm:GetParameterHistory", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:LabelParameterVersion", "ssm:PutParameter"]
+    resources = ["${local.ai_node_params}/keys", "${local.ai_node_params}/keys/*"]
+  }
+  # No CI role reads parameters by path: a recursive read is authorized on the path asked for, not on each parameter
+  # it returns, so it would step around NeverTheGatewayKeys from an ancestor. No stack reads by path (a refresh
+  # reads each parameter by name).
+  statement {
+    sid       = "NoParametersByPath"
+    effect    = "Deny"
+    actions   = ["ssm:GetParametersByPath"]
+    resources = ["*"]
+  }
+  # No shell on any node or task by Systems Manager, and no document written: what runs on the AI node is the fixed
+  # document alone, with a commit of main.
+  statement {
+    sid    = "NoShellAndNoDocumentWrites"
+    effect = "Deny"
+    actions = [
+      "ssm:CreateDocument",
+      "ssm:DeleteDocument",
+      "ssm:ModifyDocumentPermission",
+      "ssm:ResumeSession",
+      "ssm:SendCommand",
+      "ssm:StartAutomationExecution",
+      "ssm:StartSession",
+      "ssm:UpdateDocument",
+      "ssm:UpdateDocumentDefaultVersion",
+      "ssm:UpdateDocumentMetadata",
+    ]
+    resources = ["*"]
+  }
+  statement {
+    sid           = "AnAssociationRunsOnlyTheAiNodesDocument"
+    effect        = "Deny"
+    actions       = ["ssm:CreateAssociation", "ssm:CreateAssociationBatch", "ssm:UpdateAssociation"]
+    not_resources = [local.ai_node_document, "arn:aws:ssm:${local.region}:${local.account}:managed-instance/*", "arn:aws:ssm:${local.region}:${local.account}:association/*"]
+  }
+}
+
+resource "aws_iam_policy" "ai_node_guard" {
+  name        = "${trim(local.ci.root.path, "/")}-ai-node-guard"
+  path        = local.ci.root.path
+  description = "What no CI role may do to the AI node: no shell, no other document, its role to Systems Manager alone, never its gateway keys (root ADR-0643)."
+  policy      = data.aws_iam_policy_document.ai_node_guard.json
+}
+
+resource "aws_iam_role_policy_attachment" "ai_node_guard" {
+  for_each   = { plan = aws_iam_role.plan.name, apply = aws_iam_role.apply.name, canary = aws_iam_role.canary.name, cloudflare = aws_iam_role.cloudflare.name, alarm = aws_iam_role.alarm.name }
+  role       = each.value
+  policy_arn = aws_iam_policy.ai_node_guard.arn
 }
 
 output "ai_node_role_arn" {
