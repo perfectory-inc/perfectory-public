@@ -8,10 +8,12 @@
 //! Iceberg commit per group (root ADR-0560). It was the Spark jobs `parcel_lineage_scheduled.py`
 //! and `parcel_lineage_to_silver.py`.
 //!
-//! No group starts after the deadline; the next run continues where this one stopped. A group the
-//! rules refuse (a vanished 동 code the code change table does not pair) is recorded with its
-//! codes and the others go on; the run says so (`refused`) and the stewardship unit then fails
-//! loudly. The summary file and the last stdout lines are the ones the Spark job wrote.
+//! No group starts after the deadline; the next run continues where this one stopped. A vanished
+//! 동 code the code change table does not pair refuses no group any more (root ADR-0145 §2's
+//! 2026-12-08 addendum): its lots are quarantined, each with one candidate a `needs_review` link
+//! the steward queue shows, and the run names every quarantined lot (`quarantined`, and the
+//! `parcel-lineage-quarantined` lines). The summary file and the last stdout lines are the ones the
+//! Spark job wrote.
 
 use std::{
     collections::BTreeSet,
@@ -32,8 +34,7 @@ use foundation_publisher_silver::{
         NUMBER_CHANGE_TABLE,
     },
     parcel_lineage_stage::{
-        load_inputs, stage_group, LineageGroup, LineagePins, UnrecordedDongCodes, LINEAGE_TABLE,
-        RULES_VERSION,
+        load_inputs, stage_group, LineageGroup, LineagePins, LINEAGE_TABLE, RULES_VERSION,
     },
 };
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
@@ -126,10 +127,11 @@ async fn derive_one(
         "links_by_grade": staged.summary.links_by_grade,
         "reconciliation": staged.summary.reconciliation,
         "same_day_facts": staged.summary.same_day_facts,
+        "quarantined": staged.summary.quarantined,
     }))
 }
 
-/// One pair's groups: held ones skipped, none started after `deadline`, a refusal recorded.
+/// One pair's groups: held ones skipped, none started after `deadline`.
 async fn run_pair(
     run: &Run<'_>,
     from: &Edition,
@@ -153,7 +155,7 @@ async fn run_pair(
             json!({"from": from.name, "to": to.name, "waiting": "not loaded into silver.parcel_boundary"}),
         );
     }
-    let (mut derived, mut held, mut deferred, mut refused) = (vec![], vec![], vec![], vec![]);
+    let (mut derived, mut held, mut deferred) = (vec![], vec![], vec![]);
     for (from_sido, to_sido) in sido_groups(&before, &after)? {
         let group = LineageGroup {
             from_snapshot_id: from.snapshot_id.clone(),
@@ -177,22 +179,12 @@ async fn run_pair(
         } else if Instant::now() >= deadline {
             deferred.push(Value::Object(entry));
         } else {
-            match derive_one(run, &group, pins).await {
-                Ok(Value::Object(outcome)) => {
+            match derive_one(run, &group, pins).await? {
+                Value::Object(outcome) => {
                     entry.extend(outcome);
                     derived.push(Value::Object(entry));
                 }
-                Ok(other) => bail!("a derivation's outcome is not an object: {other}"),
-                Err(error) => {
-                    // Only the rules' own refusal is recorded; anything else stops the run.
-                    let Some(codes) = error.downcast_ref::<UnrecordedDongCodes>() else {
-                        return Err(error);
-                    };
-                    let reason = codes.to_string().chars().take(2000).collect::<String>();
-                    entry.insert("reason".to_owned(), json!(reason));
-                    entry.insert("unpaired_codes".to_owned(), json!(codes.codes));
-                    refused.push(Value::Object(entry));
-                }
+                other => bail!("a derivation's outcome is not an object: {other}"),
             }
         }
     }
@@ -205,8 +197,28 @@ async fn run_pair(
             "history": {"table": HISTORY_TABLE, "snapshot_id": pins.history},
             "number_changes": {"table": NUMBER_CHANGE_TABLE, "snapshot_id": pins.number_changes},
         },
-        "derived": derived, "held": held, "deferred": deferred, "refused": refused,
+        "derived": derived, "held": held, "deferred": deferred,
     }))
+}
+
+/// The quarantined lots of every derived group: `lots` counts them, `without_candidate` counts the
+/// ones no queue item names.
+fn quarantined(pairs: &[Value], field: &str) -> u64 {
+    pairs
+        .iter()
+        .flat_map(|pair| pair["derived"].as_array().into_iter().flatten())
+        .map(|group| {
+            let value = &group["quarantined"][field];
+            value
+                .as_u64()
+                .or_else(|| {
+                    value
+                        .as_array()
+                        .and_then(|list| u64::try_from(list.len()).ok())
+                })
+                .unwrap_or(0)
+        })
+        .sum()
 }
 
 fn count(pairs: &[Value], key: &str) -> usize {
@@ -278,7 +290,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let totals = json!({
         "derived": count(&pairs, "derived"),
         "deferred": count(&pairs, "deferred"),
-        "refused": count(&pairs, "refused"),
+        "quarantined": quarantined(&pairs, "lots"),
+        "quarantined_without_candidate": quarantined(&pairs, "without_candidate"),
         "waiting": waiting,
         "rules_version": RULES_VERSION,
     });
@@ -290,19 +303,20 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .with_context(|| format!("cannot write {summary_path}"))?;
     println!("parcel-lineage-scheduled-json {totals}");
     for pair in summary["pairs"].as_array().into_iter().flatten() {
-        for group in pair["refused"].as_array().into_iter().flatten() {
+        for group in pair["derived"].as_array().into_iter().flatten() {
+            let quarantine = &group["quarantined"];
+            if quarantine["lots"].as_u64().unwrap_or(0) == 0 {
+                continue;
+            }
             println!(
-                "parcel-lineage-refused {}->{} {}->{}: {}",
+                "parcel-lineage-quarantined {}->{} {}->{}: {} lot(s) of {}, without a candidate: {}",
                 pair["from"].as_str().unwrap_or_default(),
                 pair["to"].as_str().unwrap_or_default(),
                 group["from_sido"].as_str().unwrap_or_default(),
                 group["to_sido"].as_str().unwrap_or_default(),
-                group["reason"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .chars()
-                    .take(300)
-                    .collect::<String>()
+                quarantine["lots"],
+                quarantine["codes"],
+                quarantine["without_candidate"]
             );
         }
     }

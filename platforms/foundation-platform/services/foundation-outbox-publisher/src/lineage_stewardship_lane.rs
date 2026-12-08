@@ -23,7 +23,8 @@
 //! - steward decision files staged on the host (`steward/pending`) have no AWS form: the steward
 //!   database's decisions are read as on the host;
 //! - the daily summary is the outcome's; a steward pair the official record contradicts warns the
-//!   run; a refused lineage group fails it after every step, as on the host.
+//!   run; so do the lots of a 동 code no pair carries, which the derive quarantines instead of
+//!   refusing their group (root ADR-0145 §2's 2026-12-08 addendum; the host failed the run).
 
 use std::{
     ffi::OsString,
@@ -71,7 +72,7 @@ fn lane_env(name: &str) -> anyhow::Result<String> {
 /// One run of the lane's steps: the pairing, or the lineage.
 ///
 /// # Errors
-/// A step fails, or a lineage group was refused (after every step, as on the host).
+/// A step fails.
 pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let work = PathBuf::from(lane_env("OUTPUT_DIR")?);
     match lane_env("STEPS")?.as_str() {
@@ -269,7 +270,12 @@ fn lineage(work: &Path) -> anyhow::Result<()> {
             .with_context(|| format!("{name} names no {field}"))
     };
     let derived = count(&derive, "derive-summary.json", "derived")?;
-    let refused = count(&derive, "derive-summary.json", "refused")?;
+    let quarantined = count(&derive, "derive-summary.json", "quarantined")?;
+    let without_candidate = count(
+        &derive,
+        "derive-summary.json",
+        "quarantined_without_candidate",
+    )?;
 
     // The steward fold: the decisions made since, appended once.
     let fold = work.join("fold.json");
@@ -330,7 +336,8 @@ fn lineage(work: &Path) -> anyhow::Result<()> {
     }
 
     let summary = json!({
-        "derive": {"derived": derived, "deferred": derive["deferred"], "refused": refused,
+        "derive": {"derived": derived, "deferred": derive["deferred"], "quarantined": quarantined,
+                   "quarantined_without_candidate": without_candidate,
                    "waiting": derive.get("waiting")},
         "folded": folded,
         "queue": {"outcome": queue_outcome, "summary": queue["queue"]},
@@ -341,13 +348,22 @@ fn lineage(work: &Path) -> anyhow::Result<()> {
         pipes::outcome("waiting", Some(&summary));
         return Ok(());
     }
-    if refused != 0 {
-        // What a person acts on (which group, which 동 codes the change table does not pair) is in
-        // the derive's `parcel-lineage-refused` lines above.
-        bail!("{refused} lineage group(s) refused: the code change table does not pair their 동 codes");
-    }
     let wrote = derived != 0 || folded != 0 || queue_loaded;
-    pipes::outcome(if wrote { "changed" } else { "unchanged" }, Some(&summary));
+    let word = if wrote { "changed" } else { "unchanged" };
+    if quarantined == 0 {
+        pipes::outcome(word, Some(&summary));
+    } else {
+        // Which lots, of which 동 codes, are in the derive's `parcel-lineage-quarantined` lines above;
+        // those with a candidate are on the steward queue.
+        pipes::outcome_warned(
+            word,
+            Some(&summary),
+            Some(&format!(
+                "{quarantined} parcel(s) of 동 codes the code change table does not pair are quarantined, \
+                 {without_candidate} of them without a candidate on the steward queue"
+            )),
+        );
+    }
     Ok(())
 }
 

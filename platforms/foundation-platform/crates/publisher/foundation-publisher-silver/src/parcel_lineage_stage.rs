@@ -27,7 +27,9 @@ use crate::duckdb_parquet_stage::DuckDbParquetStage;
 /// The table the derivation appends to.
 pub const LINEAGE_TABLE: &str = "silver.parcel_lineage";
 /// The rules a row was derived under; a group is derived once per pair, group and rules version.
-/// v2 (2026-11-25): the `VWorld` 30527 records are official links (root ADR-0113 §4).
+/// v2 (2026-11-25): the `VWorld` 30527 records are official links (root ADR-0113 §4). The quarantine
+/// of a 동 code no pair carries (2026-12-08, root ADR-0145 §2) stays v2: it changes only the groups
+/// v2 refused, which hold no row, so no group already derived is derived again.
 pub const RULES_VERSION: &str = "parcel-lineage.v2";
 /// The catalog name the Spark job's provenance spelled its inputs under; part of the run id.
 const PROVENANCE_CATALOG: &str = "lakehouse";
@@ -68,32 +70,20 @@ pub struct LineagePins {
     pub number_changes: i64,
 }
 
-/// A group whose code change table is behind: 동 codes that held parcels before and none after,
-/// with no pair recorded in the window (root ADR-0145 §2). Nothing is derived for it.
-#[derive(Debug)]
-pub struct UnrecordedDongCodes {
+/// The lots of 동 codes that held parcels before and none after with no pair to carry them, in the
+/// window or (official) before it: quarantined one by one instead of refusing their group (root
+/// ADR-0145 §2's 2026-12-08 addendum, coordinator W121g). Each lot with one candidate is a
+/// `needs_review` link the steward queue shows.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+pub struct Quarantine {
     /// Every such code, sorted.
     pub codes: Vec<String>,
-    from_date: String,
-    to_date: String,
+    /// Their lots no other rule links.
+    pub lots: u64,
+    /// Of those, the ones with no single candidate (no parcel, or several, appeared with the same
+    /// lot number in the same 시군구), sorted: no queue item names them, so the run does.
+    pub without_candidate: Vec<String>,
 }
-
-impl std::fmt::Display for UnrecordedDongCodes {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "{} legal dong codes held parcels at {} and none at {}, and the code change table records no pair \
-             for them effective in that window: {:?}. Record the change (legal_dong_code_change_pairs.py) \
-             before deriving the lineage.",
-            self.codes.len(),
-            self.from_date,
-            self.to_date,
-            self.codes.iter().take(10).collect::<Vec<_>>()
-        )
-    }
-}
-
-impl std::error::Error for UnrecordedDongCodes {}
 
 /// What one derivation found, for the run's summary and the Slack line.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -107,6 +97,8 @@ pub struct LineageSummary {
     /// Parcels whose last day before the window, or in it, holds more than one set of facts; the
     /// history's own sequence orders them.
     pub same_day_facts: u64,
+    /// The lots of codes no pair carries.
+    pub quarantined: Quarantine,
 }
 
 /// The count reconciliation of one derivation (`parcel_lineage.reconcile`).
@@ -369,6 +361,13 @@ fn summarize(connection: &duckdb::Connection) -> anyhow::Result<LineageSummary> 
             })
             .collect()
     };
+    let listed = |sql: &str| -> anyhow::Result<Vec<String>> {
+        connection
+            .prepare(sql)?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    };
     let (before, after, vanished, appeared) = (
         count("SELECT count(*) FROM before_pnus")?,
         count("SELECT count(*) FROM after_pnus")?,
@@ -396,6 +395,13 @@ fn summarize(connection: &duckdb::Connection) -> anyhow::Result<LineageSummary> 
         same_day_facts: count(
             "SELECT (SELECT count(*) FROM old_facts WHERE ties > 1) + (SELECT count(*) FROM new_facts WHERE ties > 1)",
         )?,
+        quarantined: Quarantine {
+            codes: listed("SELECT code FROM dong_unrecorded ORDER BY code")?,
+            lots: count("SELECT count(*) FROM quarantined")?,
+            without_candidate: listed(
+                "SELECT pnu FROM quarantined WHERE pnu NOT IN (SELECT predecessor_pnu FROM quarantine_links) ORDER BY pnu",
+            )?,
+        },
     })
 }
 
@@ -403,8 +409,8 @@ fn summarize(connection: &duckdb::Connection) -> anyhow::Result<LineageSummary> 
 /// stages its rows, each stamped `derived_at` (whole seconds).
 ///
 /// # Errors
-/// [`UnrecordedDongCodes`] when the code change table is behind for the group; otherwise an error
-/// when a date is not `YYYY-MM-DD`, one side holds no parcel, or `DuckDB` fails.
+/// An error when a date is not `YYYY-MM-DD`, one side holds no parcel, or `DuckDB` fails. A 동 code
+/// the code change table does not pair is no error: its lots are quarantined ([`Quarantine`]).
 pub fn stage_group(
     stage: &DuckDbParquetStage,
     shape: &TableShape,
@@ -446,18 +452,6 @@ pub fn stage_group(
     connection
         .execute_batch(&sql)
         .context("DuckDB failed to derive the lineage")?;
-    let codes = connection
-        .prepare("SELECT code FROM dong_unrecorded ORDER BY code")?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    if !codes.is_empty() {
-        return Err(UnrecordedDongCodes {
-            codes,
-            from_date: group.from_date.clone(),
-            to_date: group.to_date.clone(),
-        }
-        .into());
-    }
     let summary = summarize(connection)?;
     let rows = count("SELECT count(*) FROM lineage_rows")?;
     let file = if rows == 0 {

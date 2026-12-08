@@ -21,7 +21,7 @@ use lakehouse_domain::industrial_complex_lakehouse_contracts;
 use serde_json::Value;
 
 use super::{
-    derivation_run_id, in_sido, stage_group, LineageGroup, LineagePins, UnrecordedDongCodes,
+    derivation_run_id, in_sido, stage_group, LineageGroup, LineagePins, Quarantine, StagedLineage,
     LINEAGE_TABLE, RULES_VERSION,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
@@ -176,24 +176,129 @@ fn the_staged_rows_are_the_rows_the_spark_kernels_derived() -> anyhow::Result<()
     Ok(())
 }
 
+/// The staged file's rows, as `LINE` spells them, sorted.
+fn staged_lines(stage: &DuckDbParquetStage, staged: &StagedLineage) -> anyhow::Result<Vec<String>> {
+    let file = staged.file.as_ref().context("a staged file")?;
+    let path = file
+        .local_path
+        .to_str()
+        .context("UTF-8")?
+        .replace('\\', "/");
+    Ok(stage
+        .connection()
+        .prepare(&format!(
+            "SELECT {LINE} FROM read_parquet('{path}') ORDER BY 1"
+        ))?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?)
+}
+
+/// Root ADR-0145 §2 (2026-12-08 addendum): a 동 code that held parcels before and none after with no
+/// pair to carry it no longer refuses its group (one lingering parcel stopped a whole 시도). Each of
+/// its lots no other rule links is quarantined: one with a single candidate, the parcel that appeared
+/// with the same lot number in the same 시군구, is a `needs_review` link the steward queue shows; the
+/// others are named in the summary.
 #[test]
-fn a_group_whose_code_change_table_is_behind_is_refused_with_its_codes() -> anyhow::Result<()> {
+fn a_lot_of_a_code_no_pair_carries_is_quarantined_and_its_group_goes_on() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(root.path())?;
     // The 동 the transferred lots left keeps one lot; without it the code held parcels before and
     // none after, and no pair of the window names it.
     let group = fixture(&stage, Some("9999950100100010000"))?;
-    let Err(refused) = stage_group(&stage, &shape()?, &group, PINS, derived_at()?) else {
-        anyhow::bail!("a vanished 동 code the table does not pair must be refused");
-    };
-    let codes = refused
-        .downcast_ref::<UnrecordedDongCodes>()
-        .context("the refusal names its codes")?;
-    assert_eq!(codes.codes, ["9999950100"]);
-    assert!(
-        refused.to_string().contains("Record the change"),
-        "{refused}"
+    let staged = stage_group(&stage, &shape()?, &group, PINS, derived_at()?)?;
+    assert_eq!(
+        staged.summary.quarantined,
+        Quarantine {
+            codes: vec!["9999950100".to_owned()],
+            lots: 3,
+            without_candidate: vec![
+                "9999950100100120000".to_owned(),
+                "9999950100100130000".to_owned()
+            ],
+        }
     );
+    assert_eq!(staged.summary.links_by_grade.get("needs_review"), Some(&1));
+    let lines = staged_lines(&stage, &staged)?;
+    let quarantined = concat!(
+        "9999950100100010000|9999930500100010000|code_change|1:1|NULL|",
+        "needs_review|same_lot_unrecorded_dong|NULL"
+    );
+    assert!(lines.iter().any(|line| line == quarantined), "{lines:?}");
+    // The lots the attribute rule links keep their links.
+    assert!(lines
+        .iter()
+        .any(|line| line
+            .starts_with("9999950100100110000|9999940100100010000|jurisdiction_transfer|")));
+    Ok(())
+}
+
+/// Root ADR-0145 §2 (2026-12-08 addendum): the provider kept a 동 code's lots under the old number
+/// after the official parcel history renumbered it, before the window (2026-11, 4119010100 of
+/// 2024-01-01). The one official pair carries them as any pair of the window does; a pair of any other
+/// source does not, and the lots are quarantined with their candidates.
+#[test]
+fn an_official_pair_in_force_before_the_window_carries_the_lots_left_under_the_old_code(
+) -> anyhow::Result<()> {
+    let lot = |code: &str, main: &str| format!("{code}1{main}0000");
+    let (old, new, kept) = ("9999960100", "9999960200", "9999960300");
+    let values = |pnus: &[String]| {
+        pnus.iter()
+            .map(|pnu| format!("('{pnu}')"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let before = values(&[lot(old, "0001"), lot(old, "0002"), lot(kept, "0001")]);
+    let after = values(&[lot(new, "0001"), lot(new, "0002"), lot(kept, "0001")]);
+    let group = LineageGroup {
+        from_snapshot_id: "synthetic__parcel-209906".to_owned(),
+        to_snapshot_id: "synthetic__parcel-209909".to_owned(),
+        from_date: "2099-06-01".to_owned(),
+        to_date: "2099-09-01".to_owned(),
+        from_sido: vec!["99".to_owned()],
+        to_sido: vec!["99".to_owned()],
+    };
+    for (source, grade, evidence, reference, codes) in [
+        (
+            "official:parcel-history",
+            "code_derived",
+            "same_lot_paired_dong",
+            "official:parcel-history",
+            vec![],
+        ),
+        (
+            "derived:children",
+            "needs_review",
+            "same_lot_unrecorded_dong",
+            "NULL",
+            vec![old.to_owned()],
+        ),
+    ] {
+        let root = tempfile::tempdir()?;
+        let stage = DuckDbParquetStage::open(root.path())?;
+        stage.connection().execute_batch(&format!(
+            "CREATE TABLE before_raw (pnu VARCHAR); INSERT INTO before_raw VALUES {before}; \
+             CREATE TABLE after_raw (pnu VARCHAR); INSERT INTO after_raw VALUES {after}; \
+             CREATE TABLE code_changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, level VARCHAR, \
+             effective_date VARCHAR, source VARCHAR); \
+             INSERT INTO code_changes VALUES ('pair', '{old}', '{new}', 'eupmyeondong', '2099-01-01', '{source}'); \
+             CREATE TABLE history (pnu VARCHAR, reason_code VARCHAR, reason VARCHAR, moved_at VARCHAR, \
+             erased_at VARCHAR, land_category_code VARCHAR, area_m2 DOUBLE, transfer_history_seq BIGINT); \
+             CREATE TABLE number_changes (old_pnu VARCHAR, new_pnu VARCHAR, is_dong_level BOOLEAN, \
+             reason_code VARCHAR, changed_on DATE, quarantine_reason VARCHAR)"
+        ))?;
+        let staged = stage_group(&stage, &shape()?, &group, PINS, derived_at()?)?;
+        assert_eq!(
+            staged_lines(&stage, &staged)?,
+            ["0001", "0002"].map(|main| format!(
+                "{}|{}|code_change|1:1|NULL|{grade}|{evidence}|{reference}",
+                lot(old, main),
+                lot(new, main)
+            )),
+            "{source}"
+        );
+        assert_eq!(staged.summary.quarantined.codes, codes, "{source}");
+        assert!(staged.summary.quarantined.without_candidate.is_empty());
+    }
     Ok(())
 }
 
