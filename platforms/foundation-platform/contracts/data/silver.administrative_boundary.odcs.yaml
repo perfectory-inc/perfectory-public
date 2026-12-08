@@ -96,5 +96,7 @@ customProperties:
       - "canonical_code"
   - property: "upstreamDatasets"
     value:
+      - "silver.legal_dong_code"
       - "silver.legal_dong_code_change"
+      - "silver.parcel_boundary"
       - "source-vworld-dataset"
