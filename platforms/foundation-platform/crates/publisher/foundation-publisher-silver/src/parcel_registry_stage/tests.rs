@@ -314,44 +314,67 @@ fn a_parcel_an_edition_lacks_without_evidence_keeps_its_id_and_returns_with_it(
     Ok(())
 }
 
-/// W121g's review of the edition-gap rule: a lot of a 동 code no pair carries is quarantined with a
-/// `needs_review` link, so the advance leaves it missing and its candidate gets a fresh id. When the
-/// link becomes strong (a steward decides it), the upgrade joins the two ids: the candidate takes the
-/// missing parcel's id back and the missing PNU closes, so no two ids stay current for one parcel.
-#[test]
-fn a_stronger_link_from_a_missing_parcel_joins_the_two_ids() -> anyhow::Result<()> {
+/// Lineage rows as the steward cases write them: (predecessor, successor, relation, grade, evidence
+/// kind, evidence ref, from snapshot, to snapshot).
+fn put_lineage(stage: &DuckDbParquetStage, rows: &Value) -> anyhow::Result<()> {
+    let mut appender = stage.connection().appender("lineage_pair")?;
+    for row in lineage(rows)? {
+        appender.append_row(duckdb::params![
+            row.predecessor_pnu,
+            row.successor_pnu,
+            row.relation,
+            row.grade,
+            row.evidence_kind,
+            row.evidence_ref,
+            Option::<String>::None,
+            row.from_snapshot_id,
+            row.to_snapshot_id
+        ])?;
+    }
+    appender.flush()?;
+    Ok(())
+}
+
+/// A registered edition where 9999910100100030000 is missing (current, the edition lacks it) and
+/// its candidate 9999920100100030000 took a fresh id, upgraded over `links`.
+fn upgrade_from_a_missing_parcel(
+    links: &Value,
+) -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
     let (old, new) = ("9999910100100030000", "9999920100100030000");
-    let registry: BTreeSet<RegistryRow> = [
-        (
-            "id-old".to_owned(),
-            old.to_owned(),
-            "current".to_owned(),
-            Some("2099-06-01".to_owned()),
-            None,
-            None,
-        ),
-        (
-            "id-new".to_owned(),
-            new.to_owned(),
-            "current".to_owned(),
-            Some("2099-09-01".to_owned()),
-            None,
-            None,
-        ),
-    ]
-    .into_iter()
-    .collect();
-    let (_directory, stage) = stage()?;
+    let registry: BTreeSet<RegistryRow> =
+        [("id-old", old, "2099-06-01"), ("id-new", new, "2099-09-01")]
+            .into_iter()
+            .map(|(id, pnu, day)| {
+                (
+                    id.to_owned(),
+                    pnu.to_owned(),
+                    "current".to_owned(),
+                    Some(day.to_owned()),
+                    None,
+                    None,
+                )
+            })
+            .collect();
+    let (directory, stage) = stage()?;
     put_registry(&stage, &registry)?;
     put_after(&stage, &serde_json::json!([new]))?;
-    put_links(
-        &stage,
-        &serde_json::json!([[old, new, "code_change", "official", "history_text"]]),
-    )?;
+    put_lineage(&stage, links)?;
     carry(&stage, "2099-10-01")?;
     run_step(&stage, "current", "2099-10-01")?;
     run_step(&stage, "closed", "2099-10-01")?;
     run_step(&stage, "upgrade", "2099-10-01")?;
+    Ok((directory, stage))
+}
+
+/// W121g's review of the edition-gap rule: a lot of a 동 code no pair carries is quarantined with a
+/// `needs_review` link, so the advance leaves it missing and its candidate gets a fresh id. When a
+/// steward decides the link, the upgrade joins the two ids: the candidate takes the missing
+/// parcel's id back and the missing PNU closes, so no two ids stay current for one parcel.
+#[test]
+fn a_steward_decision_from_a_missing_parcel_joins_the_two_ids() -> anyhow::Result<()> {
+    let (old, new) = ("9999910100100030000", "9999920100100030000");
+    let case = &list(&answers()?["steward"], "steward cases")?[0];
+    let (_directory, stage) = upgrade_from_a_missing_parcel(&case["rows"])?;
     let day = Some("2099-10-01".to_owned());
     assert_eq!(
         staged_rows(&stage, "registry_rows")?,
@@ -395,8 +418,29 @@ fn a_stronger_link_from_a_missing_parcel_joins_the_two_ids() -> anyhow::Result<(
     Ok(())
 }
 
+/// Coordinator D2: a registered edition's ids are published. A derivation that finds stronger
+/// evidence after (lineage rules v3, a late official record) adds lineage but moves no id; only a
+/// steward's decision does.
 #[test]
-fn the_fold_is_parcel_identitys_and_a_stronger_link_redirects_the_interim_id() -> anyhow::Result<()>
+fn stronger_derived_evidence_on_a_registered_edition_moves_no_published_id() -> anyhow::Result<()> {
+    let (_directory, stage) = upgrade_from_a_missing_parcel(&serde_json::json!([[
+        "9999910100100030000",
+        "9999920100100030000",
+        "code_change",
+        "official",
+        "history_text",
+        null,
+        "s1",
+        "s2"
+    ]]))?;
+    assert!(staged_rows(&stage, "registry_rows")?.is_empty());
+    Ok(())
+}
+
+/// Python's upgrade redirected the interim id over the stronger derived links; since coordinator D2
+/// (root ADR-0113 2026-12-09 addendum) only a steward's decision moves a registered edition's id.
+#[test]
+fn the_fold_is_parcel_identitys_and_stronger_derived_links_redirect_nothing() -> anyhow::Result<()>
 {
     let answers = answers()?;
     let (_directory, stage) = stage()?;
@@ -422,17 +466,15 @@ fn the_fold_is_parcel_identitys_and_a_stronger_link_redirects_the_interim_id() -
         expected_pairs(&answers["advanced_fold"]["closed"])?
     );
     run_step(&stage, "upgrade", "2099-10-01")?;
-    assert_eq!(
-        staged_rows(&stage, "registry_rows")?,
-        registry_rows(&answers["upgrade"]["rows"])?
-    );
+    assert_eq!(answers["upgrade"]["redirected"].as_i64(), Some(1));
+    assert!(staged_rows(&stage, "registry_rows")?.is_empty());
     let redirected: i64 =
         stage
             .connection()
             .query_row("SELECT redirected FROM registry_counts", [], |row| {
                 row.get(0)
             })?;
-    assert_eq!(Some(redirected), answers["upgrade"]["redirected"].as_i64());
+    assert_eq!(redirected, 0);
     Ok(())
 }
 

@@ -184,9 +184,12 @@ SELECT (SELECT count(*) FROM registry_after WHERE pnu IN (SELECT pnu FROM regist
 
 -- step: upgrade
 -- `parcel_identity.upgrade`: a current parcel whose carrying link now points at a closed PNU takes
--- that PNU's id back, its interim id redirected (never deleted). A predecessor the edition lacks
--- that is still current (missing, the advance's rule) is read as closed here and closes with it:
--- a steward who decides its link joins the two ids instead of leaving both current.
+-- that PNU's id back, its interim id redirected (never deleted). Only a steward's decision does
+-- this (root ADR-0113 2026-12-09 addendum, coordinator D2): a registered edition's ids are
+-- published, and a derivation that found stronger evidence after (a new rules version, a late
+-- official record) adds lineage but moves no id. A predecessor the edition lacks that is still
+-- current (missing, the advance's rule) is read as closed here and closes with it: the steward's
+-- decision joins the two ids instead of leaving both current.
 CREATE OR REPLACE TEMP TABLE registry_absent AS
 SELECT pnu, parcel_id FROM registry_current WHERE pnu NOT IN (SELECT pnu FROM registry_after);
 CREATE OR REPLACE TEMP TABLE registry_pairs AS
@@ -195,7 +198,8 @@ FROM registry_carry c
 JOIN registry_current cur ON cur.pnu = c.successor_pnu
 JOIN (SELECT pnu, parcel_id, false AS missing FROM registry_closed
       UNION ALL SELECT pnu, parcel_id, true FROM registry_absent) gone ON gone.pnu = c.predecessor_pnu
-WHERE cur.parcel_id <> gone.parcel_id;
+WHERE cur.parcel_id <> gone.parcel_id
+  AND c.successor_pnu IN (SELECT successor_pnu FROM lineage_resolved WHERE evidence_kind = 'steward');
 CREATE OR REPLACE TEMP TABLE registry_rows AS
 SELECT interim AS parcel_id, pnu, 'redirected' AS status, '{to_date}' AS valid_from, NULL::VARCHAR AS valid_to,
        original AS redirect_to FROM registry_pairs
