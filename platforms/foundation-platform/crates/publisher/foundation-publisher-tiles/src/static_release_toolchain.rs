@@ -1,7 +1,7 @@
 use std::{
     collections::BTreeMap,
     env,
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     fs::File,
     io::Read as _,
     path::{Path, PathBuf},
@@ -10,6 +10,7 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context as _};
+use foundation_shared_kernel::settings::{self, setting};
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use tokio::{process::Command, time};
@@ -174,7 +175,8 @@ fn resolve_on_path(filename: &str) -> anyhow::Result<PathBuf> {
         Path::new(filename).file_name() == Some(OsStr::new(filename)),
         "contracted executable filename must be a basename"
     );
-    let path = env::var_os("PATH").context("PATH is unavailable")?;
+    let given = settings::load_args([setting("PATH").required(true)])?;
+    let path = OsString::from(given.required("PATH")?);
     let current_dir = env::current_dir().context("current directory is unavailable")?;
     resolve_on_search_path(filename, &path, &current_dir)
 }

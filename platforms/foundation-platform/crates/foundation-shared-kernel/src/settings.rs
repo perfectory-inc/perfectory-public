@@ -65,6 +65,83 @@ pub fn load<T: Args + FromArgMatches>() -> Result<T, Refused> {
     from_env().map_err(|error| Refused(refusal(&error)))
 }
 
+/// One setting whose name is made at run time, declared as a derived one is.
+///
+/// The name is its id and its environment name, its long name the name without `FOUNDATION_PLATFORM_` in
+/// kebab case, its value [`non_blank`]. A unit's or a lane's prefix and a shared suffix (`<PREFIX>_WORK_ROOT`) is a name a
+/// derive cannot spell; add `.required(true)` or `.value_parser(switch)` as a derived one would.
+#[must_use]
+pub fn setting(name: &str) -> clap::Arg {
+    let long = name
+        .strip_prefix("FOUNDATION_PLATFORM_")
+        .unwrap_or(name)
+        .to_ascii_lowercase()
+        .replace('_', "-");
+    clap::Arg::new(name.to_owned())
+        .long(long)
+        .env(name.to_owned())
+        .value_parser(non_blank)
+        .action(clap::ArgAction::Set)
+        .hide_env_values(true)
+}
+
+/// [`setting`]s from the process environment alone, refused as [`load`] refuses.
+///
+/// # Errors
+/// Returns the refusal when a setting is missing or unusable.
+pub fn load_args(args: impl IntoIterator<Item = clap::Arg>) -> Result<Given, Refused> {
+    named(Command::new("settings").args(args))
+        .no_binary_name(true)
+        .try_get_matches_from(std::iter::empty::<String>())
+        .map(Given)
+        .map_err(|error| Refused(refusal(&error)))
+}
+
+/// One setting read alone, as [`load_args`] reads it: for a function that reads one name and has no
+/// command or settings struct to declare it on.
+///
+/// # Errors
+/// Returns the refusal when the value is unusable (blank, not UTF-8).
+pub fn one(name: &str) -> Result<Option<String>, Refused> {
+    Ok(load_args([setting(name)])?.optional(name))
+}
+
+/// What [`load_args`] read, each value under its setting's name.
+#[derive(Clone, Debug)]
+pub struct Given(clap::ArgMatches);
+
+impl Given {
+    /// The value of `name`, when it is set.
+    #[must_use]
+    pub fn optional(&self, name: &str) -> Option<String> {
+        self.0.try_get_one::<String>(name).ok().flatten().cloned()
+    }
+
+    /// The value of `name`. A setting declared `.required(true)` is refused by [`load_args`] already; one
+    /// that is required only on some path is refused here, by name.
+    ///
+    /// # Errors
+    /// Returns the refusal when `name` is not set.
+    pub fn required(&self, name: &str) -> Result<String, Refused> {
+        self.optional(name)
+            .ok_or_else(|| Refused(format!("missing required setting: {name}")))
+    }
+
+    /// The value of a [`switch`] setting, when it is set.
+    #[must_use]
+    pub fn switch(&self, name: &str) -> Option<bool> {
+        self.0.try_get_one::<bool>(name).ok().flatten().copied()
+    }
+}
+
+/// The PostgreSQL address a command connects to, under the name sqlx and every unit give it.
+#[derive(Args, Clone, Debug)]
+pub struct Database {
+    /// The connection string, never printed.
+    #[arg(long = "database-url", env = "DATABASE_URL", value_parser = non_blank, hide_env_values = true)]
+    pub url: String,
+}
+
 /// Settings clap refused, in one line that names them and never a value.
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 #[error("{0}")]
@@ -299,5 +376,14 @@ mod tests {
             ),
         );
         assert_eq!(unusable(&command), ["PATH: refused"]);
+    }
+    #[test]
+    fn a_setting_named_at_run_time_is_read_and_a_missing_one_refused_by_name() {
+        let given = load_args([setting("PATH").required(true)]);
+        assert!(given.is_ok_and(|given| given.required("PATH").is_ok()));
+        let missing = "FOUNDATION_PLATFORM_SYNTHETIC_99999_UNSET";
+        let refused = load_args([setting(missing).required(true)]);
+        assert!(refused.is_err_and(|Refused(reason)| reason.contains(missing)));
+        assert_eq!(one(missing), Ok(None));
     }
 }

@@ -20,9 +20,10 @@ use super::patch::{self, Manifest, PatchObject, PatchPolicy};
 use super::pmtiles_feature_ids;
 use super::{
     bake_inputs, bake_unit, create_only_upload_and_rehash, gate::classify_missing, prepare_handoff,
-    read_active_static, recipe_digest, record_fold, required_env_value, unchanged, ActiveStatic,
-    BakeContract, Config, ServedIds, ServedSummary, TileDerivativeR2Config,
+    read_active_static, recipe_digest, record_fold, unchanged, ActiveStatic, BakeContract, Config,
+    ServedIds, ServedSummary, TileDerivativeR2Config,
 };
+use foundation_shared_kernel::settings::{self, Database};
 
 /// Range reads of a base or patch archive: a directory or a few tiles per request.
 const READ_CHUNK_BYTES: usize = 256 * 1024;
@@ -119,7 +120,7 @@ pub async fn try_patch(
     indexed: &mut Indexed,
 ) -> anyhow::Result<bool> {
     let unit = config.unit_key.as_str();
-    let pool = PgPool::connect(&required_env_value("DATABASE_URL")?).await?;
+    let pool = PgPool::connect(&settings::load::<Database>()?.url).await?;
     let active = read_active_static(&pool, config).await?;
     let cut = (active.layer.tile_min_zoom, active.layer.tile_max_zoom);
     if cut != active.served_tile_zoom {

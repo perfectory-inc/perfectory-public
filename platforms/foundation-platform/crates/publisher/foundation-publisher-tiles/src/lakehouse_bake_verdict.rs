@@ -8,6 +8,7 @@
 
 use anyhow::{bail, ensure, Context as _};
 use catalog_application::ports::LakehouseBakeSilverSource;
+use foundation_shared_kernel::settings::{self, setting};
 use sha2::{Digest as _, Sha256};
 
 /// Path of the verdict JSON for the snapshot a v2 summary names.
@@ -22,11 +23,11 @@ pub fn silver_source(
     let Some(snapshot) = source_snapshot_id else {
         return Ok(None);
     };
-    let path = std::env::var_os(MATCHING_VERDICT_ENV).with_context(|| {
+    let given = settings::load_args([setting(MATCHING_VERDICT_ENV)])?;
+    let path = given.optional(MATCHING_VERDICT_ENV).with_context(|| {
         format!("the served summary names Silver snapshot {snapshot}; {MATCHING_VERDICT_ENV} must name its matching verdict")
     })?;
-    let bytes = std::fs::read(&path)
-        .with_context(|| format!("matching verdict {}", path.to_string_lossy()))?;
+    let bytes = std::fs::read(&path).with_context(|| format!("matching verdict {path}"))?;
     Ok(Some(verdict_source(snapshot, &bytes)?))
 }
 

@@ -54,6 +54,7 @@ use foundation_outbox::object_storage::R2ObjectStorage;
 use foundation_shared_kernel::ids::{
     FileAssetId, StaffId, VectorTileBuildJobId, VectorTileReleaseId,
 };
+use foundation_shared_kernel::settings::{self, Database};
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
@@ -63,8 +64,6 @@ use uuid::Uuid;
 use crate::boundary_static_release_publish::{
     bounded_failure_reason, create_only_upload_and_rehash,
 };
-use crate::public_data_control_support::{optional_env_value, required_env_value};
-use crate::static_release_url::public_tiles_base_url;
 use crate::tile_derivative_object_storage::TileDerivativeR2Config;
 
 #[path = "pmtiles_feature_ids.rs"]
@@ -76,6 +75,8 @@ pub mod subpixel;
 #[path = "tile_equivalence.rs"]
 pub mod tile_equivalence;
 
+#[path = "lakehouse_tile_bake_config.rs"]
+mod bake_settings;
 #[path = "lakehouse_tile_bake_birth.rs"]
 mod birth;
 #[path = "lakehouse_tile_bake_gate.rs"]
@@ -711,69 +712,6 @@ fn rehearsal_flag(value: Option<String>) -> anyhow::Result<bool> {
     }
 }
 
-impl Config {
-    fn from_env() -> anyhow::Result<Self> {
-        let confirm = format!("{PREFIX}_CONFIRM");
-        ensure!(
-            required_env_value(&confirm)? == "1",
-            "{confirm}=1 is required; a lakehouse bake moves the serving pointer"
-        );
-        let var = |suffix: &str| required_env_value(&format!("{PREFIX}_{suffix}"));
-        let timeout: u64 = var("TOOL_TIMEOUT_SECONDS")?
-            .parse()
-            .context("TOOL_TIMEOUT_SECONDS")?;
-        ensure!(
-            (1..=43_200).contains(&timeout),
-            "TOOL_TIMEOUT_SECONDS must be in 1..=43200"
-        );
-        let edit_store = match (
-            optional_env_value(MAP_EDIT_GATEWAY_BASE_URL_ENV)?,
-            optional_env_value(MAP_EDIT_WRITE_TOKEN_ENV)?,
-        ) {
-            (Some(url), Some(token)) => Some((url, token)),
-            (None, None) => None,
-            _ => {
-                bail!("{MAP_EDIT_GATEWAY_BASE_URL_ENV} and {MAP_EDIT_WRITE_TOKEN_ENV} go together")
-            }
-        };
-        let unit_key = var("UNIT")?;
-        ensure!(
-            unit_key
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
-            "UNIT {unit_key:?} names the work directory and may hold only letters, digits, _ and -"
-        );
-        Ok(Self {
-            unit_key,
-            served_handoff: PathBuf::from(var("SERVED_HANDOFF")?),
-            served_summary: PathBuf::from(var("SERVED_SUMMARY")?),
-            work_root: PathBuf::from(var("WORK_ROOT")?),
-            public_tiles_base_url: public_tiles_base_url(&var("PUBLIC_TILES_BASE_URL")?)
-                .context("PUBLIC_TILES_BASE_URL is not a public tile address")?,
-            operator_staff_id: StaffId::new(
-                Uuid::parse_str(&var("OPERATOR_STAFF_ID")?).context("OPERATOR_STAFF_ID")?,
-            ),
-            build_idempotency_key: var("BUILD_IDEMPOTENCY_KEY")?,
-            promote_idempotency_key: var("PROMOTE_IDEMPOTENCY_KEY")?,
-            tool_timeout: Duration::from_secs(timeout),
-            edit_store,
-            container_project: container_project(optional_env_value(&format!(
-                "{PREFIX}_CONTAINER_PROJECT"
-            ))?)?,
-            tools: tool_place(optional_env_value(&format!("{PREFIX}_TOOLS"))?)?,
-            rehearsal: rehearsal_flag(optional_env_value(&format!("{PREFIX}_REHEARSAL"))?)?,
-            maxzoom_detail: None,
-            partition_prefix: None,
-            feature_min_zoom: None,
-            low_zoom_generalization: None,
-            tile_bytes_budget: None,
-            tile_max_zoom: None,
-            partition_deadline: None,
-            join_deadline: None,
-        })
-    }
-}
-
 struct ActiveStatic {
     release_id: VectorTileReleaseId,
     /// The tile zooms the active release is cut at; `layer` carries the ones this bake cuts.
@@ -1149,7 +1087,7 @@ async fn record_fold(
 pub async fn run() -> anyhow::Result<()> {
     let mut config = Config::from_env()?;
     let contract = BakeContract::parse(CONTRACT_JSON)?
-        .with_release_tippecanoe(optional_env_value(&format!("{PREFIX}_TIPPECANOE_IMAGE"))?)?;
+        .with_release_tippecanoe(bake_settings::tippecanoe_image()?)?;
     config.maxzoom_detail = contract.maxzoom_detail.get(&config.unit_key).copied();
     config.partition_prefix = contract
         .partition_by_feature_id_prefix
@@ -1211,7 +1149,7 @@ async fn bake_in(
     work: &Path,
 ) -> anyhow::Result<()> {
     let summary = Arc::new(summary);
-    let pool = PgPool::connect(&required_env_value("DATABASE_URL")?).await?;
+    let pool = PgPool::connect(&settings::load::<Database>()?.url).await?;
     // Root ADR-0374: a unit the contract lists and Catalog does not hold yet is born from this bake.
     let newborn = if unit_exists(&pool, &config.unit_key).await? {
         None
