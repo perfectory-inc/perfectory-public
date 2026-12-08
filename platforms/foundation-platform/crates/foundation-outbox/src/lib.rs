@@ -12,8 +12,6 @@ pub mod broadcaster;
 pub mod config;
 /// Error types returned by publisher adapters and workers.
 pub mod errors;
-/// Lakehouse lineage event HTTP publisher.
-pub mod lineage;
 /// Object storage adapters used by Catalog runtime artifact publishing.
 pub mod object_storage;
 /// Static vector tile manifest pointer publishing.
@@ -26,7 +24,6 @@ pub mod worker;
 pub use broadcaster::{EventBroadcaster, EventEnvelope, LoggingBroadcaster};
 pub use config::PublisherConfig;
 pub use errors::PublishError;
-pub use lineage::LakehouseLineagePublisher;
 pub use object_storage::{
     EvidenceByteReader, FileObjectStorage, LoggingObjectStorage, ObjectStorageService,
     ObjectStorageStreamingService, R2ObjectStorage,

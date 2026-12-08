@@ -159,7 +159,6 @@ use foundation_publisher_collection::provider_acquisition_import;
 use foundation_publisher_collection::provider_acquisition_plan;
 use foundation_publisher_collection::public_data_bronze_lane_orchestrator;
 use foundation_publisher_core::public_data_control_support;
-mod publish_lakehouse_lineage_event;
 mod publisher_runtime;
 #[cfg(test)]
 use publisher_runtime::{parse_webhook_endpoint_specs, write_r2_smoke_metrics};
@@ -552,8 +551,6 @@ enum Command {
     PublishIndustrialComplexGoldPointer,
     #[command(name = "publish-industrial-complex-gold-pointers")]
     PublishIndustrialComplexGoldPointers,
-    #[command(name = "publish-lakehouse-lineage-event")]
-    PublishLakehouseLineageEvent,
     #[command(name = "publish-parcel-by-pnu-serving-manifest")]
     PublishParcelByPnuServingManifest,
     #[command(name = "publish-building-by-pnu-serving-manifest")]
@@ -1174,7 +1171,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::PublishIndustrialComplexGoldPointers => {
             Box::pin(industrial_complex_gold_pointer_publish::run_from_export_summary())
         }
-        Command::PublishLakehouseLineageEvent => Box::pin(publish_lakehouse_lineage_event::run()),
         Command::PublishOutboxOnce => Box::pin(run_publisher_once()),
         Command::R2BillingUsageMetrics => Box::pin(async { r2_billing_usage_metrics::run() }),
         Command::IngestVWorldDatasetFiles => Box::pin(vworld_dataset_file_ingest::run()),

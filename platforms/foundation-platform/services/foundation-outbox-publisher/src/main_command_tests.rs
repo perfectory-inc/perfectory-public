@@ -908,18 +908,6 @@ fn r2_billing_usage_metrics_command_is_explicit() -> anyhow::Result<()> {
 }
 
 #[test]
-fn publish_lakehouse_lineage_event_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "publish-lakehouse-lineage-event"
-        ])?,
-        Command::PublishLakehouseLineageEvent
-    );
-    Ok(())
-}
-
-#[test]
 fn remaining_commands_are_explicit() -> anyhow::Result<()> {
     let cases = [
         (

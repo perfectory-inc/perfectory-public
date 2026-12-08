@@ -56,7 +56,6 @@ mod unit_price_panel;
 pub mod lakehouse;
 
 /// Provider-neutral Lakehouse lineage event contract.
-pub mod lakehouse_lineage_event;
 
 /// Provider-neutral Lakehouse quality-rule contract and evaluator.
 pub mod lakehouse_quality;
@@ -161,10 +160,6 @@ pub use lakehouse::{
     SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO, SILVER_PARCEL_BOUNDARIES, SILVER_PARCEL_LINEAGE,
     SILVER_PARCEL_NUMBER_CHANGE_HISTORY, SILVER_PARCEL_REGISTRY, SILVER_REAL_TRANSACTION,
     SILVER_REAL_TRANSACTION_REJECTED, SILVER_REGISTERED_FACTORY, SILVER_SIGUNGU_CROSSWALK,
-};
-pub use lakehouse_lineage_event::{
-    validate_lakehouse_lineage_event, LakehouseLineageEventError,
-    LAKEHOUSE_LINEAGE_EVENT_SCHEMA_VERSION, LAKEHOUSE_LINEAGE_EVENT_TYPE,
 };
 pub use lakehouse_quality::{
     evaluate_lakehouse_quality_rules, LakehouseQualityError, LakehouseQualityEvaluation,
