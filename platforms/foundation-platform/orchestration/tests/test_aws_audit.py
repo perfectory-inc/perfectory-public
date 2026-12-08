@@ -57,6 +57,18 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
         self.assertEqual(policy["ReadTheGithubEvents"]["resources"],
                          ["${aws_s3_bucket.audit.arn}/${local.contract.audit.github_prefix}*"])
 
+    def test_both_runs_read_the_audit_writers_secret_and_not_the_runtime_roles(self):
+        # audit.append checks session_user; RDS's master cannot SET SESSION AUTHORIZATION (root ADR-0642 §4).
+        for document in ("audit_import", "audit_digest"):
+            policy = aws_stack.statements(f"data.aws_iam_policy_document.{document}")
+            self.assertEqual(policy["ReadTheDatabaseRole"]["resources"],
+                             ["${aws_secretsmanager_secret.foundation_audit_importer.arn}"], document)
+        foundation = CONTRACT["database"]["foundation"]
+        self.assertEqual(foundation["audit_importer_username"], "foundation_audit_importer")
+        bootstrap = (PLATFORM / "infra" / "aws" / "foundation-bootstrap.sql").read_text(encoding="utf-8")
+        self.assertIn("ALTER ROLE foundation_audit_importer WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE "
+                      "PASSWORD :'audit_importer_password';", bootstrap)
+
     def test_the_apply_role_only_adds_events_and_never_rewrites_or_deletes_one(self):
         # The apply role writes the deploy events of its own runs: create-only (If-None-Match), no delete, no lifecycle.
         apply = aws_stack.statements("data.aws_iam_policy_document.apply_services", PLATFORM / "infra" / "aws-ci")

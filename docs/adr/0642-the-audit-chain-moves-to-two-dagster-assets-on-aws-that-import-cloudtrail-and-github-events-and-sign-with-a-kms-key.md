@@ -69,10 +69,18 @@ GitHub App(ADR-0569 §8)은 만들지 않는다: 장기 비밀 하나가 생긴�
 `Sign`). 비대칭 키는 자동 회전이 없다(KMS 는 대칭 암호화 키만 자동 회전한다). 키를 바꾸면 새 키에 별칭을 옮기고, 옛 공개키는
 그것이 서명한 번들을 확인하도록 선언에 남긴다. 호스트 키(`cosign.pub`)도 그렇게 남는다.
 
-### 4. 비용(계산, 서울, 월)
+### 4. 감사 기록자는 자기 이름으로 접속한다
 
-KMS 키 1.00 + 서명 약 720회 0.01 미만, 버킷 0.01 미만(KB 객체, PUT·LIST 수백 회), Fargate digest 720 run × 약 1분 × 0.25 vCPU/0.5 GB
-약 0.10, import 30 run 약 0.01, LookupEvents 무료. 합 약 1.12 USD(코디네이터 승인 2026-12-08).
+`audit.append` 는 `session_user` 를 본다. 데이터 호스트에서는 소유자 자격으로 접속해 `SET SESSION AUTHORIZATION
+foundation_audit_importer` 로 그 역할이 되었지만(ADR-0569 §6), RDS 의 master 는 superuser 가 아니라 그럴 수 없다. 그래서 AWS 에서
+`foundation_audit_importer` 는 LOGIN 역할이고 자기 비밀(`database.foundation.audit_importer_secret`, foundation_runtime 과 같은 꼴,
+쓰기 전용 암호)을 갖는다. 그 비밀을 읽는 것은 감사 run 의 역할 둘과 부트스트랩 작업뿐이다. 발행기는 접속한 역할이 이미 기록자면
+역할을 바꾸지 않는다(코드 PR).
+
+### 5. 비용(계산, 서울, 월)
+
+KMS 키 1.00 + DB 비밀 하나 0.40 + 서명 약 720회 0.01 미만, 버킷 0.01 미만(KB 객체, PUT·LIST 수백 회), Fargate digest 720 run × 약 1분 × 0.25 vCPU/0.5 GB
+약 0.10, import 30 run 약 0.01, LookupEvents 무료. 합 약 1.52 USD(코디네이터 승인 2026-12-08: 1.12 + 비밀 0.40).
 
 ## Consequences
 

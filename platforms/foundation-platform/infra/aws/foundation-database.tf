@@ -53,6 +53,29 @@ ephemeral "aws_secretsmanager_random_password" "foundation_runtime" {
   exclude_punctuation = true
 }
 
+resource "aws_secretsmanager_secret" "foundation_audit_importer" {
+  name        = local.foundation.audit_importer_secret
+  description = "The foundation database's audit writer (root ADR-0642 section 5): audit.append only."
+}
+
+ephemeral "aws_secretsmanager_random_password" "foundation_audit_importer" {
+  password_length     = 40
+  exclude_punctuation = true
+}
+
+resource "aws_secretsmanager_secret_version" "foundation_audit_importer" {
+  secret_id = aws_secretsmanager_secret.foundation_audit_importer.id
+  secret_string_wo = jsonencode({
+    engine   = "postgres"
+    host     = aws_db_instance.platform.address
+    port     = aws_db_instance.platform.port
+    dbname   = local.foundation.name
+    username = local.foundation.audit_importer_username
+    password = ephemeral.aws_secretsmanager_random_password.foundation_audit_importer.random_password
+  })
+  secret_string_wo_version = 1
+}
+
 resource "aws_secretsmanager_secret_version" "foundation_runtime" {
   secret_id = aws_secretsmanager_secret.foundation_runtime.id
   secret_string_wo = jsonencode({
@@ -98,6 +121,7 @@ locals {
       aws_secretsmanager_secret.dagster_database.arn,
       aws_secretsmanager_secret.foundation_migrator.arn,
       aws_secretsmanager_secret.foundation_runtime.arn,
+      aws_secretsmanager_secret.foundation_audit_importer.arn,
       aws_secretsmanager_secret.identity_database.arn,
     ]
     migrate = [
@@ -175,6 +199,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       { name = "APP_PASSWORD", valueFrom = "${aws_secretsmanager_secret.dagster_database.arn}:password::" },
       { name = "MIGRATOR_PASSWORD", valueFrom = local.migrator_password },
       { name = "RUNTIME_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_runtime.arn}:password::" },
+      { name = "AUDIT_IMPORTER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_audit_importer.arn}:password::" },
       ], [
       for key, name in local.identity_database_passwords : { name = name, valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:${key}::" }
     ])
@@ -186,6 +211,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     aws_secretsmanager_secret_version.dagster_database,
     aws_secretsmanager_secret_version.foundation_migrator,
     aws_secretsmanager_secret_version.foundation_runtime,
+    aws_secretsmanager_secret_version.foundation_audit_importer,
     aws_secretsmanager_secret_version.identity_database,
   ]
 }
@@ -265,6 +291,7 @@ resource "terraform_data" "database_bootstrap" {
     dagster_password  = aws_secretsmanager_secret_version.dagster_database.secret_string_wo_version
     migrator_password = aws_secretsmanager_secret_version.foundation_migrator.secret_string_wo_version
     runtime_password  = aws_secretsmanager_secret_version.foundation_runtime.secret_string_wo_version
+    audit_password    = aws_secretsmanager_secret_version.foundation_audit_importer.secret_string_wo_version
     identity_password = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
   }
   provisioner "local-exec" {

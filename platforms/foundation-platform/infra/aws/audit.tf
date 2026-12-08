@@ -116,7 +116,7 @@ data "aws_iam_policy_document" "audit_import" {
   statement {
     sid       = "ReadTheDatabaseRole"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_runtime.arn]
+    resources = [aws_secretsmanager_secret.foundation_audit_importer.arn]
   }
   # CloudTrail's event history has no resource-level permission (Service Authorization Reference, AWS CloudTrail).
   statement {
@@ -158,7 +158,7 @@ data "aws_iam_policy_document" "audit_digest" {
   statement {
     sid       = "ReadTheDatabaseRole"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_runtime.arn]
+    resources = [aws_secretsmanager_secret.foundation_audit_importer.arn]
   }
   statement {
     sid       = "SignWithTheWitnessKey"
