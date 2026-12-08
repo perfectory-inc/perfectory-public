@@ -213,8 +213,20 @@
   - 시험: `parcel_registry_stage/tests.rs` 의 `a_parcel_an_edition_lacks_without_evidence_keeps_its_id_and_returns_with_it`,
     `a_steward_decision_from_a_missing_parcel_joins_the_two_ids`, `stronger_derived_evidence_on_a_registered_edition_moves_no_published_id`,
     `the_fold_is_parcel_identitys_and_stronger_derived_links_redirect_nothing`, 그리고
-    Python 답의 전진에서 근거 없는 두 PNU 가 닫히지 않는 것(`an_advance_appends_the_rows_parcel_identity_appends`).
+    Python 답의 전진(`an_advance_appends_the_rows_parcel_identity_appends`; 아래 대장 개정 뒤로는 대장이 빈 픽스처에서 Python 과 같다).
   - 설계·실측: `w134-lineage-design.md` (202610→202611 사라진 필지 10,765, 공식 54.0%, 도형 40.2%).
+
+- 2026-12-09 (W134, 코디네이터 결정 — 위 D3 의 근거 하나 더): 토지·임야대장에 없는 것도 공식 종료 근거다.
+  - **실측.** 202610→202611 에서 사라진 필지와 `silver.land_forest_ledger`(토지·임야대장 전국, 3,992만 행, 기준일 2026-11-04)를
+    맞대어 봤다. 공식 링크가 닫은 필지는 5,813 중 6 만 대장에 남아 있다. 그 대상 필지는 99.8%, 새로 생긴 필지는 94,946 중 99.96% 가
+    대장에 있다. 공식 링크가 없는 4,953 가운데 4,510 은 대장에 없다(사업 완료·재조사 종료가 이력보다 먼저 대장에 반영된 것이다).
+    대장에 있는 것은 443 이다(판 결함 또는 이력 지연).
+  - **규칙.** 전진에서 사라진 PNU 는 계보 링크(`evidence_weak` 이상)가 이름을 대거나 **판 날짜 이후 기준일의 대장이 그 PNU 를 갖지 않으면**
+    닫는다(`retired`). 대장이 아직 갖고 있고 링크도 없으면 `missing` 이다. 대장은 계약의 `current_row_latest` 로 읽는다. 대장의 가장 늦은
+    기준일이 판 날짜보다 이르면 전진은 기다린다(옛 대장으로는 가릴 수 없다).
+  - 계보는 "어디로 갔나"만 맡는다. `successor_pnu` 계약은 바꾸지 않는다(후속 없는 종료 행을 만들지 않는다).
+  - 시험: `a_vanished_parcel_closes_on_a_link_or_the_ledger_and_is_missing_otherwise`(링크로 닫힘·대장 부재로 닫힘·missing 세 결과).
+    대장이 빈 픽스처의 전진은 Python 답과 같아진다(`an_advance_appends_the_rows_parcel_identity_appends`).
 
 ## 남은 부채
 

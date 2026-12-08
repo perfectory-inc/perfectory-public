@@ -66,6 +66,7 @@ fn stage() -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
         "CREATE TEMP TABLE registry_region (parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, valid_from VARCHAR, \
          valid_to VARCHAR, redirect_to VARCHAR, to_snapshot_id VARCHAR);
          CREATE TEMP TABLE registry_after (pnu VARCHAR);
+         CREATE TEMP TABLE registry_on_ledger (pnu VARCHAR);
          CREATE TEMP TABLE lineage_pair (predecessor_pnu VARCHAR, successor_pnu VARCHAR, relation VARCHAR, grade VARCHAR, \
          evidence_kind VARCHAR, evidence_ref VARCHAR, derived_at_utc TIMESTAMPTZ, from_snapshot_id VARCHAR, \
          to_snapshot_id VARCHAR);",
@@ -184,13 +185,9 @@ fn a_parcel_id_is_the_uuid5_python_makes() -> anyhow::Result<()> {
 #[test]
 fn an_advance_appends_the_rows_parcel_identity_appends() -> anyhow::Result<()> {
     let answers = answers()?;
-    // Python closed every vanished PNU; the two no lineage link names are missing, not closed
-    // (root ADR-0113 2026-12-09 addendum): they write nothing and keep their ids.
-    let missing = ["9999910100100060000", "9999930100100010000"];
-    let expected_rows = registry_rows(&answers["advance"]["rows"])?
-        .into_iter()
-        .filter(|row| !missing.contains(&row.1.as_str()))
-        .collect::<BTreeSet<_>>();
+    // Python closed every vanished PNU. The two no lineage link names close because the land and
+    // forest ledger no longer holds them (root ADR-0113 2026-12-09 addendum: the ledger is empty).
+    let expected_rows = registry_rows(&answers["advance"]["rows"])?;
     let (_directory, stage) = stage()?;
     put_registry(&stage, &registry_rows(&answers["registry"])?)?;
     put_after(&stage, &answers["after"])?;
@@ -221,7 +218,7 @@ fn an_advance_appends_the_rows_parcel_identity_appends() -> anyhow::Result<()> {
             .collect::<Vec<_>>(),
         vec![1, 3, 4, 4, 0]
     );
-    assert_eq!(counts, vec![1, 3, 4, 2, 2, 0]);
+    assert_eq!(counts, vec![1, 3, 4, 4, 0, 0]);
     run_step(&stage, "check", "2099-09-01")?;
     let problems: i64 =
         stage
@@ -259,6 +256,7 @@ fn a_parcel_an_edition_lacks_without_evidence_keeps_its_id_and_returns_with_it(
     let (_directory, stage) = stage()?;
     put_registry(&stage, &registry)?;
     put_after(&stage, &serde_json::json!(["9999910100100010000"]))?;
+    put_on_ledger(&stage, &["9999910100100020000", "9999910100100030000"])?;
     put_links(
         &stage,
         &serde_json::json!([[
@@ -311,6 +309,86 @@ fn a_parcel_an_edition_lacks_without_evidence_keeps_its_id_and_returns_with_it(
             "id-9999910100100020000".to_owned()
         ]]
     );
+    Ok(())
+}
+
+/// Parcels the land and forest ledger dated on or after the edition still holds.
+fn put_on_ledger(stage: &DuckDbParquetStage, pnus: &[&str]) -> anyhow::Result<()> {
+    let mut appender = stage.connection().appender("registry_on_ledger")?;
+    for pnu in pnus {
+        appender.append_row(duckdb::params![pnu])?;
+    }
+    appender.flush()?;
+    Ok(())
+}
+
+/// The three ends of a parcel an edition lacks (root ADR-0113 2026-12-09 addendum): a lineage link
+/// at evidence_weak or stronger closes it, the land and forest ledger's not holding it closes it,
+/// and one the ledger holds that no such link names is missing and keeps its id.
+#[test]
+fn a_vanished_parcel_closes_on_a_link_or_the_ledger_and_is_missing_otherwise() -> anyhow::Result<()>
+{
+    let (linked, closed, held) = (
+        "9999910100100020000",
+        "9999910100100030000",
+        "9999910100100040000",
+    );
+    let registry: BTreeSet<RegistryRow> = ["9999910100100010000", linked, closed, held]
+        .iter()
+        .map(|pnu| {
+            (
+                format!("id-{pnu}"),
+                (*pnu).to_owned(),
+                "current".to_owned(),
+                Some("2099-06-01".to_owned()),
+                None,
+                None,
+            )
+        })
+        .collect();
+    let (_directory, stage) = stage()?;
+    put_registry(&stage, &registry)?;
+    put_after(
+        &stage,
+        &serde_json::json!(["9999910100100010000", "9999910100100050000"]),
+    )?;
+    // The linked parcel merged into the kept one; the ledger still holds it and the held one.
+    put_links(
+        &stage,
+        &serde_json::json!([[
+            linked,
+            "9999910100100010000",
+            "merge",
+            "official",
+            "history_text"
+        ]]),
+    )?;
+    put_on_ledger(&stage, &[linked, held])?;
+    carry(&stage, "2099-09-01")?;
+    run_step(&stage, "current", "2099-09-01")?;
+    run_step(&stage, "advance", "2099-09-01")?;
+    let closing = pairs(
+        &stage,
+        "SELECT pnu, status FROM registry_rows WHERE status = 'historic' ORDER BY pnu",
+    )?;
+    assert_eq!(
+        closing,
+        vec![
+            vec![linked.to_owned(), "historic".to_owned()],
+            vec![closed.to_owned(), "historic".to_owned()],
+        ]
+    );
+    assert_eq!(
+        pairs(&stage, "SELECT pnu, parcel_id FROM registry_missing")?,
+        vec![vec![held.to_owned(), format!("id-{held}")]]
+    );
+    let (retired, missing): (i64, i64) = stage.connection().query_row(
+        "SELECT retired, missing FROM registry_counts",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!((retired, missing), (2, 1));
+    run_step(&stage, "check", "2099-09-01")?;
     Ok(())
 }
 

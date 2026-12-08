@@ -103,6 +103,11 @@ async fn open(stage_dir: &Path) -> anyhow::Result<Opened> {
         registry: head(&catalog, TABLE).await?,
         boundaries: pinned(&catalog, BOUNDARY_TABLE).await?,
         lineage: head(&catalog, LINEAGE_TABLE).await?,
+        ledger: head(
+            &catalog,
+            lakehouse_domain::SILVER_LAND_FOREST_LEDGER.table_name,
+        )
+        .await?,
     };
     Ok(Opened {
         committer,
