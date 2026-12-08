@@ -892,5 +892,54 @@ class ProducersByBronze(unittest.TestCase):
                 self.assertEqual(collect_lane.producers("zoning_load", platform, job_list), ["sweep"])
 
 
+
+class LoadsAfterLoads(unittest.TestCase):
+    """W135, coordinator 2026-12-09: a load lane starts after the load lanes that write the tables it reads, from the
+    declaration's write grants (each table's one owner), not beside them on their collectors' change; a cycle of them
+    is a contract error that names the lanes, unless one side reads at a pinned snapshot (`pinned_reads`)."""
+
+    @staticmethod
+    def world(pinned=None):
+        job_list = {"jobs": [], "aws_jobs": [{"id": job_id, "dagster_group": "silver", "pipeline_graph_edges": []}
+                                             for job_id in ("a_load", "b_load", "c_load")]}
+        lanes = {job_id: {"handover": "none", "started_by": "inputs"} for job_id in ("a_load", "b_load", "c_load")}
+        if pinned:
+            lanes["a_load"]["pinned_reads"] = pinned
+        declaration = {"lanes": {"a_load": {"select": ["gold.c"], "write": ["silver.a"]},
+                                 "b_load": {"select": ["silver.a"], "write": ["gold.b"]},
+                                 "c_load": {"select": ["gold.b", "silver.a"], "write": ["gold.c"]}}}
+        return {"collect": {"lanes": lanes}}, job_list, declaration
+
+    def producers(self, job_id, world):
+        platform, job_list, declaration = world
+        with tempfile.TemporaryDirectory() as scratch:
+            path = pathlib.Path(scratch) / "graph.json"
+            path.write_text(json.dumps({"nodes": [], "edges": []}), encoding="utf-8")
+            with mock.patch.object(collect_lane, "GRAPH", path):
+                return (collect_lane.producers(job_id, platform, job_list, declaration),
+                        collect_lane.load_cycle(platform, job_list, declaration))
+
+    def test_a_load_follows_the_loads_it_reads_and_a_cycle_is_named(self):
+        self.assertEqual(self.producers("c_load", self.world()), (["a_load", "b_load"], ["a_load", "c_load", "a_load"]))
+
+    def test_a_pinned_read_is_not_an_input_and_breaks_the_cycle(self):
+        pinned = {"gold.c": "reads the snapshot its rows were made over"}
+        self.assertEqual(self.producers("a_load", self.world(pinned)), ([], None))
+        self.assertEqual(self.producers("c_load", self.world(pinned))[0], ["a_load", "b_load"])
+
+    def test_the_real_lanes_have_no_cycle_and_a_gold_build_follows_its_silver_loads(self):
+        self.assertIsNone(collect_lane.load_cycle())
+        self.assertLessEqual({"silver_refresh_land_ownership", "parcel_boundaries_silver"},
+                             set(collect_lane.producers("gold_parcel_ownership_versions_build")))
+
+    def test_a_pinned_read_is_a_select_grant_with_a_reason(self):
+        declaration = collect_lane.lakekeeper_declaration()
+        for job_id, lane in LANES.items():
+            for table, reason in lane.get("pinned_reads", {}).items():
+                with self.subTest(lane=job_id, table=table):
+                    self.assertIn(table, declaration["lanes"].get(job_id, {}).get("select", []))
+                    self.assertTrue(reason.strip())
+
+
 if __name__ == "__main__":
     unittest.main()

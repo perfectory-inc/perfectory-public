@@ -228,10 +228,12 @@ def unblank(env):
     return env
 
 
-def producers(job_id, platform=None, job_list=None):
-    """The lanes here whose jobs produce an input of lane `job_id`: the jobs whose edges end at a node one of its
-    edges starts from (job_specs.producers, the host's own answer for `started_by: inputs`), at a source group only
-    where the Bronze slugs their edges name meet (job_specs.feeds_through)."""
+def producers(job_id, platform=None, job_list=None, declaration=None):
+    """The lanes here whose runs produce an input of lane `job_id`: the collectors whose jobs' edges end at a node one
+    of its edges starts from (job_specs.producers, the host's own answer for `started_by: inputs`), at a source group
+    only where the Bronze slugs their edges name meet (job_specs.feeds_through); and the loads here that write a table
+    it reads as an input (input_tables; the declaration's write grants are each table's one owner), so a load starts
+    after the load it reads, not beside it (W135, coordinator 2026-12-09)."""
     platform = platform or contract()
     job_list = job_list or jobs()
     graph = json.loads(GRAPH.read_text(encoding="utf-8"))
@@ -245,8 +247,60 @@ def producers(job_id, platform=None, job_list=None):
         shared = {edges[e]["to"] for e in by_id[other]["pipeline_graph_edges"] if e in edges} & inputs
         return bool(shared) and _job_specs().feeds_through(by_id[other], by_id[job_id], edges, kinds, shared)
 
-    return sorted(other for other in here if other != job_id and other in by_id and not started_by_inputs(here[other])
-                  and feeds(other))
+    collectors = {other for other in here if other != job_id and other in by_id and not started_by_inputs(here[other])
+                  and feeds(other)}
+    if job_id not in here:
+        return sorted(collectors)
+    declaration = declaration or lakekeeper_declaration()
+    owners = table_owners(here, declaration)
+    loads = {owners[table] for table in input_tables(job_id, here[job_id], declaration)
+             if owners.get(table, job_id) != job_id}
+    return sorted(collectors | loads)
+
+
+def table_owners(here, declaration):
+    """{table: load lane} of the tables the loads in `here` write (the declaration's write grants: one writer each)."""
+    return {table: job_id for job_id, grants in declaration["lanes"].items()
+            if job_id in here and started_by_inputs(here[job_id]) for table in grants.get("write", [])}
+
+
+def input_tables(job_id, lane, declaration):
+    """The tables lane `job_id` reads as inputs: its select grants but those it reads only at a pinned snapshot
+    (contract `pinned_reads`: the snapshot an earlier step recorded, never the head, so the table's change is not
+    its input; W135, coordinator 2026-12-09)."""
+    pinned = set(lane.get("pinned_reads", {}))
+    return sorted(set(declaration["lanes"].get(job_id, {}).get("select", [])) - pinned)
+
+
+def load_cycle(platform=None, job_list=None, declaration=None):
+    """A cycle of lanes here, each a producer of the next (producers), as [a, b, ..., a]; None without one. Dagster
+    refuses a cycle among the lanes' ops (their asset job), so a real one is a contract error: one side reads the
+    other's table at a pinned snapshot and says so in its `pinned_reads`."""
+    platform = platform or contract()
+    job_list = job_list or jobs()
+    declaration = declaration or lakekeeper_declaration()
+    here = lanes_here(platform, job_list)
+    ids = {entry["id"] for entry in all_jobs(job_list)}
+    after = {job_id: producers(job_id, platform, job_list, declaration)
+             for job_id, lane in here.items() if started_by_inputs(lane) and job_id in ids}
+    state, trail = {}, []
+
+    def visit(job_id):
+        state[job_id] = "open"
+        trail.append(job_id)
+        for producer in after.get(job_id, []):
+            if state.get(producer) == "open":
+                return [*trail[trail.index(producer):], producer][::-1]
+            if producer not in state and (found := visit(producer)):
+                return found
+        trail.pop()
+        state[job_id] = "done"
+        return None
+
+    for job_id in sorted(after):
+        if job_id not in state and (found := visit(job_id)):
+            return found
+    return None
 
 
 def beat(lane):

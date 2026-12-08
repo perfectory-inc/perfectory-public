@@ -232,3 +232,19 @@ HUB 가족 레인은 구성원을 이름순으로 돌다 시간 한도에 닿으
   구성원을 이름순으로 돌아 첫 표를 먼저 끝낸다.
 - 시간 한도에 닿을 수 있는 모든 적재 레인이 쓰는 한 부품이다(`definitions.py`: `WITHIN_TIME_LIMIT`, `cut_off`, `finished_keys`,
   `selected_tables_environment`, `in_selection`).
+
+## 2026-12-09 덧붙임: 적재는 제가 읽는 표를 쓰는 적재 뒤에 시작한다 (W135, 코디네이터 결정)
+
+적재 레인(`started_by: inputs`)의 생산자는 수집기뿐이었다(`collect_lane.producers` 가 적재를 뺐다). 그래서 다른 적재가 쓴 표를
+읽는 적재는 그 표가 바뀌어도 시작하지 않고, 같은 수집기의 변화에 나란히 시작해 앞 적재가 커밋하기 전의 머리를 읽었다
+(예: `gold_parcel_ownership_versions_build` 는 `vworld_parcel_edition` 만 따라가고 `silver_refresh_land_ownership` 을 기다리지 않았다).
+
+- 적재의 생산자에 **그 레인이 입력으로 읽는 표를 쓰는 적재 레인**을 더한다. 표의 주인은 Lakekeeper 선언의 write 권한(표마다 쓰는 이
+  하나)에서 유도하고, 손 목록은 없다. 시작 조건은 그대로다(입력의 data_version 이 바뀌면, `INPUTS_CHANGED`).
+- 입력은 select 권한에서 **`pinned_reads`** 를 뺀 것이다. 앞 단계가 기록한 스냅숏(머리가 아님)으로만 읽는 표는 그 레인의 계약에
+  표 → 이유로 적는다. 그 표의 변화는 입력이 아니다.
+- 적재들이 서로를 입력으로 읽어 고리를 이루면 정의를 싣지 않는다. 오류가 그 레인들을 이름한다(`collect_lane.load_cycle`). Dagster 는
+  op 의 고리를 레인 이름 없이 거부하므로 먼저 이름한다. 진짜 고리면 계약이 틀린 것이고, 한쪽이 고정 스냅숏을 읽는다고 적어야 한다.
+- 시험: 실제 레인에 고리가 없고, Gold 판 빌드가 제 Silver 적재를 따른다(`test_aws_collect_lane.LoadsAfterLoads`).
+- 영향: 적재 레인 다수가 생산자를 더 얻는다(예: `legal_dong_code_snapshot_silver`·`lineage_stewardship` 를 읽는 Silver 새로 고침들).
+  그 표가 새 data_version 을 낼 때마다 그 독자들이 한 번씩 더 돈다. 글자 그대로의 '입력이 바뀌면 다시 계산'이다.
