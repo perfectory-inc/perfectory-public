@@ -129,6 +129,44 @@ data "aws_iam_policy_document" "ceiling" {
     actions       = local.identity_writes
     not_resources = concat([local.ci_roles, local.ci_policies, local.service_linked_roles], local.managed_iam)
   }
+  # The AI node (ai-node.tf, root ADR-0643): its role goes to Systems Manager alone (an activation), never to a
+  # service a CI role could make run something; IamWritesOnlyOnTheManagedNames already keeps its writes off.
+  statement {
+    sid       = "TheAiNodeRoleGoesOnlyToSystemsManager"
+    effect    = "Deny"
+    actions   = ["iam:PassRole"]
+    resources = [local.ai_node_role]
+    condition {
+      test     = "StringNotEquals"
+      variable = "iam:PassedToService"
+      values   = ["ssm.amazonaws.com"]
+    }
+  }
+  # No shell on any node or task by Systems Manager, and no document written: what runs on the AI node is the fixed
+  # document alone, with a commit of main.
+  statement {
+    sid    = "NoShellAndNoDocumentWrites"
+    effect = "Deny"
+    actions = [
+      "ssm:CreateDocument",
+      "ssm:DeleteDocument",
+      "ssm:ModifyDocumentPermission",
+      "ssm:ResumeSession",
+      "ssm:SendCommand",
+      "ssm:StartAutomationExecution",
+      "ssm:StartSession",
+      "ssm:UpdateDocument",
+      "ssm:UpdateDocumentDefaultVersion",
+      "ssm:UpdateDocumentMetadata",
+    ]
+    resources = ["*"]
+  }
+  statement {
+    sid           = "AnAssociationRunsOnlyTheAiNodesDocument"
+    effect        = "Deny"
+    actions       = ["ssm:CreateAssociation", "ssm:CreateAssociationBatch", "ssm:UpdateAssociation"]
+    not_resources = [local.ai_node_document, "arn:aws:ssm:${local.region}:${local.account}:managed-instance/*", "arn:aws:ssm:${local.region}:${local.account}:association/*"]
+  }
   statement {
     sid       = "NeverLiftABoundaryOrMakeAUserOrAKey"
     effect    = "Deny"

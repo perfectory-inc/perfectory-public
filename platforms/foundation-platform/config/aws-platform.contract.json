@@ -49,6 +49,17 @@
       "session_minutes": 240,
       "session_reason": "An apply may wait for three one-off tasks in a row (the database bootstrap, the migrate task, the ledger import), each up to database.one_off_wait_minutes, and then for the services to settle. Four hours covers that with room; the apply job's timeout stays below it, so the credentials never run out inside an apply."
     },
+    "ai_node": {
+      "role": "perfectory-ai-node",
+      "path": "/perfectory-ai-node/",
+      "document": "perfectory-ai-node-converge",
+      "playbook": "platforms/intelligence-platform/infra/ai-node/site.yml",
+      "sparse": ["platforms/intelligence-platform/infra/ai-node/", "platforms/intelligence-platform/config/"],
+      "parameters": "perfectory-platform/ai-node",
+      "log_group_prefix": "/perfectory-platform/ai-node",
+      "timeout_seconds": 3600,
+      "reason": "ai-server as an AI-only node managed from AWS (root ADR-0643, orca W133; coordinator 2026-12-09): a Systems Manager hybrid node whose service role and whose one Command document are this fixed layer's, so a merged change can never widen what the node may do or what runs on it. The role sits under its own path, outside the managed names, so no CI role may write it (IamWritesOnlyOnTheManagedNames) and the ceiling lets it be handed to Systems Manager alone (activations). Its policy is AmazonSSMManagedInstanceCore without ssm:GetParameter(s) on every parameter, plus the CloudWatch agent's metrics (namespace CWAgent) and logs under log_group_prefix, and the node's own parameters under parameters (read; keys/ written by the node). The document is the only thing an association may run (the ceiling refuses any other document and every shell: SendCommand, StartSession, automation, document writes): it fetches main of this repository, refuses a commit that is not an ancestor of main, and runs that commit's playbook with the sparse paths checked out. The apply role may only create, change and delete associations of it and the node's activations."
+    },
     "managed_names": ["perfectory-platform", "perfectory-lakekeeper"],
     "managed_names_reason": "Every IAM role and managed policy a ci stack makes is named <name>-... or sits under the path /<name>/ (the platform's run path). The apply role may create and change only those, and only with the boundary on them; a test holds every role of the ci stacks to the names. The CI identity sits under its own path, which no managed name covers.",
     "root": {

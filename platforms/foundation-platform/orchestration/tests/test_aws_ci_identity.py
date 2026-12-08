@@ -220,7 +220,10 @@ def ceiling_arn() -> str:
 
 def iam_statements() -> dict[str, dict]:
     """The IAM pipeline role's statements, by sid: its one managed policy, attached by the fixed layer."""
-    [attachment] = aws_stack.stack(ROOT_STACK)["resource"]["aws_iam_role_policy_attachment"].values()
+    attachments = aws_stack.stack(ROOT_STACK)["resource"]["aws_iam_role_policy_attachment"]
+    # The other attachment is the AI node's own policy on its role (TheAiNode).
+    assert set(attachments) == {"iam", "ai_node"}, set(attachments)
+    attachment = attachments["iam"]
     assert (attachment["role"], attachment["policy_arn"]) == ("${aws_iam_role.iam.name}", "${aws_iam_policy.iam.arn}")
     assert body("aws_iam_policy.iam", ROOT_STACK)["policy"] == "${data.aws_iam_policy_document.iam.json}"
     assert "aws_iam_role_policy" not in aws_stack.stack(ROOT_STACK)["resource"], "the fixed layer's roles hold no inline policy"
@@ -248,7 +251,9 @@ class TheFixedLayer(unittest.TestCase):
         self.assertEqual((made["name"], made["path"], made["policy"]),
                          ("${local.ci.ceiling}", "${local.ci.root.path}", "${data.aws_iam_policy_document.ceiling.json}"))
         self.assertEqual(resolve(body("local.ceiling", ROOT_STACK), ROOT_STACK), ceiling_arn())
-        roles = aws_stack.stack(ROOT_STACK)["resource"]["aws_iam_role"]
+        roles = dict(aws_stack.stack(ROOT_STACK)["resource"]["aws_iam_role"])
+        # The AI node's role carries the workload boundary under its own path (TheAiNode).
+        self.assertEqual(roles.pop("ai_node")["permissions_boundary"], "${aws_iam_policy.workload_boundary.arn}")
         self.assertEqual(set(roles), self.CI_ROLES | {"iam"})
         for address, role in roles.items():
             self.assertEqual(role.get("permissions_boundary"), "${aws_iam_policy.ceiling.arn}", f"aws_iam_role.{address}")
@@ -281,6 +286,9 @@ class TheFixedLayer(unittest.TestCase):
                    "aws_secretsmanager_secret": ["${aws_secretsmanager_secret.canary_r2.arn}"],
                    "aws_secretsmanager_secret_policy": ["${aws_secretsmanager_secret.canary_r2.arn}"]}
         made = aws_stack.stack(ROOT_STACK)["resource"]
+        # The AI node's document is held by the ceiling's NoShellAndNoDocumentWrites (no document is ever written) and
+        # its role, policy and attachment by IamWritesOnlyOnTheManagedNames (its path is outside them): TheAiNode.
+        holders["aws_ssm_document"] = []
         self.assertEqual(set(made) - set(holders), set(), "a new kind in the fixed layer: hold it in the ceiling")
         for type_, names in holders.items():
             self.assertLessEqual(set(names), set(held), type_)
@@ -292,7 +300,7 @@ class TheFixedLayer(unittest.TestCase):
         self.assertEqual(arns(held[:4], ROOT_STACK), [root_roles, root_policies, workload_boundary(),
                                                       f"arn:aws:iam::{account}:oidc-provider/{ci()['oidc']['issuer']}"])
         for address, block in made["aws_iam_policy"].items():
-            if address != "workload_boundary":
+            if address not in ("workload_boundary", "ai_node"):
                 self.assertEqual(block["path"], "${local.ci.root.path}", f"aws_iam_policy.{address}")
         themselves = cap["NeverTheCiRolesThemselves"]
         self.assertEqual(themselves["resources"], ["${local.ci_roles}"])
@@ -533,7 +541,11 @@ class ThePlanRoleOnlyReads(unittest.TestCase):
 # Every SSM call either role may make: the parameters' reads and writes. Anything else of the service is a shell
 # in an instance or a task (SendCommand, StartSession) or a document that runs one.
 SSM_CALLS = {"ssm:AddTagsToResource", "ssm:DeleteParameter", "ssm:DescribeParameters", "ssm:GetParameter",
-             "ssm:ListTagsForResource", "ssm:PutParameter", "ssm:RemoveTagsFromResource"}
+             "ssm:ListTagsForResource", "ssm:PutParameter", "ssm:RemoveTagsFromResource",
+             # The AI node's registration and association (root ADR-0643, TheAiNode): reads, and the apply role's writes.
+             "ssm:DescribeActivations", "ssm:DescribeAssociation", "ssm:DescribeDocument",
+             "ssm:CreateActivation", "ssm:DeleteActivation", "ssm:CreateAssociation", "ssm:DeleteAssociation",
+             "ssm:UpdateAssociation"}
 # A key's cryptography: who may do these is the key's own policy, never the CI roles' IAM.
 KEY_CRYPTOGRAPHY = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey", "kms:GenerateDataKeyWithoutPlaintext",
                     "kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:CreateGrant"]
@@ -580,6 +592,73 @@ class TheNatInstanceIsHeldToTheProject(unittest.TestCase):
                     [{"test": "StringEquals", "variable": "aws:ResourceTag/project", "values": ["${local.contract.tags.project}"]}],
                 ), sid)
 
+
+class TheAiNode(unittest.TestCase):
+    """Root ADR-0643: the AI node's role and its one document are the fixed layer's; CI may only register the node and
+    associate that document with a commit of main, never run a command or open a session on it."""
+
+    def test_the_role_is_the_hybrid_service_role_outside_every_name_ci_may_write(self) -> None:
+        node = ci()["ai_node"]
+        role = body("aws_iam_role.ai_node", ROOT_STACK)
+        self.assertEqual((role["name"], role["path"]), ("${local.ai_node.role}", "${local.ai_node.path}"))
+        for taken in (ci()["path"], ci()["root"]["path"]):
+            self.assertFalse(node["path"].startswith(taken), taken)
+        for name in ci()["managed_names"]:
+            self.assertFalse(node["role"].startswith(f"{name}-"), name)
+            self.assertNotEqual(node["path"].strip("/"), name)
+        [statement] = statements("data.aws_iam_policy_document.ai_node_trust", ROOT_STACK).values()
+        self.assertEqual(statement["principals"], [{"identifiers": ["ssm.amazonaws.com"], "type": "Service"}])
+        conditions = {condition["variable"]: (condition["test"], condition["values"]) for condition in statement["condition"]}
+        self.assertEqual(conditions, {"aws:SourceAccount": ("StringEquals", ["${local.account}"]),
+                                      "aws:SourceArn": ("ArnEquals", ["arn:aws:ssm:${local.region}:${local.account}:*"])})
+
+    def test_the_node_reads_only_its_own_parameters_and_writes_nothing_of_iam(self) -> None:
+        granted = statements("data.aws_iam_policy_document.ai_node", ROOT_STACK)
+        for sid, statement in granted.items():
+            for action in statement["actions"]:
+                self.assertFalse(action.startswith(("iam:", "sts:", "kms:")), f"{sid}: {action}")
+                if action.startswith("ssm:") and "Parameter" in action:
+                    self.assertNotEqual(statement["resources"], ["*"], f"{sid}: {action} on every parameter")
+        self.assertEqual(granted["WriteTheGatewayKeys"]["resources"], ["${local.ai_node_params}/keys/*"])
+        self.assertEqual(granted["PutTheAgentsMetrics"]["condition"],
+                         [{"test": "StringEquals", "variable": "cloudwatch:namespace", "values": ["CWAgent"]}])
+
+    def test_the_document_runs_only_a_commit_of_main(self) -> None:
+        document = body("aws_ssm_document.ai_node_converge", ROOT_STACK)
+        self.assertEqual((document["name"], document["document_type"]), ("${local.ai_node.document}", "Command"))
+        script = (ROOT_STACK / "ai-node-converge.sh.tftpl").read_text(encoding="utf-8")
+        self.assertIn("allowedPattern", str(document["content"]))
+        self.assertIn("^[0-9a-f]{40}$", str(document["content"]))
+        self.assertIn("commit='{{ commit }}'", script)
+        self.assertIn("'+refs/heads/main:refs/remotes/origin/main'", script)
+        self.assertIn('merge-base --is-ancestor "$commit" refs/remotes/origin/main', script)
+        # The one way out of the check is exit 1, before any checkout.
+        self.assertLess(script.index("merge-base --is-ancestor"), script.index("checkout -q --force"))
+        # Only the template's three names are filled in; the script's own variables are never ${...}.
+        self.assertEqual(set(re.findall(r"\$\{(\w+)\}", script)), {"repository", "sparse", "playbook"})
+
+    def test_the_ceiling_refuses_every_shell_every_other_document_and_the_role_to_anyone_but_ssm(self) -> None:
+        cap = ceiling()
+        shell = cap["NoShellAndNoDocumentWrites"]
+        self.assertEqual((shell["effect"], shell["resources"]), ("Deny", ["*"]))
+        for call in ("ssm:SendCommand", "ssm:StartSession", "ssm:StartAutomationExecution", "ssm:UpdateDocument", "ssm:CreateDocument"):
+            self.assertIn(call, shell["actions"])
+        only = cap["AnAssociationRunsOnlyTheAiNodesDocument"]
+        self.assertEqual(only["not_resources"][0], "${local.ai_node_document}")
+        self.assertEqual({resource.rsplit(":", 1)[1] for resource in only["not_resources"][1:]}, {"managed-instance/*", "association/*"})
+        passed = cap["TheAiNodeRoleGoesOnlyToSystemsManager"]
+        self.assertEqual((passed["actions"], passed["resources"]), (["iam:PassRole"], ["${local.ai_node_role}"]))
+        self.assertEqual(passed["condition"], [{"test": "StringNotEquals", "variable": "iam:PassedToService", "values": ["ssm.amazonaws.com"]}])
+        # Both layers name the role and the document by the same expression over the contract's ci.ai_node.
+        for name in ("local.ai_node", "local.ai_node_role", "local.ai_node_document"):
+            self.assertEqual(body(name, ROOT_STACK), body(name, CI_STACK), name)
+
+    def test_the_apply_role_only_registers_the_node_and_associates_its_document(self) -> None:
+        node = statements("data.aws_iam_policy_document.apply_node", CI_STACK)
+        self.assertEqual(set(node), {"AssociateOnlyTheAiNodesDocument", "RegisterTheAiNode", "HandTheNodeRoleToSystemsManager"})
+        self.assertEqual(node["AssociateOnlyTheAiNodesDocument"]["resources"][0], "${local.ai_node_document}")
+        self.assertEqual(node["HandTheNodeRoleToSystemsManager"]["condition"],
+                         [{"test": "StringEquals", "variable": "iam:PassedToService", "values": ["ssm.amazonaws.com"]}])
 
 class TheParametersAndTheirKey(unittest.TestCase):
     def test_the_roles_ssm_calls_are_the_parameters_alone(self) -> None:
@@ -728,7 +807,7 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
             iam = [action for action in statement.get("actions", []) if action.startswith("iam:") and not READ_VERB.match(action)]
             if statement.get("effect", "Allow") == "Allow" and iam:
                 self.assertIn(statement["resources"], ("${local.managed_roles}", "${local.managed_policies}", "${local.rds_monitoring_roles}",
-                                                       "${local.managed_instance_profiles}", ["*"]), sid)
+                                                       "${local.managed_instance_profiles}", ["*"], ["${local.ai_node_role}"]), sid)
         # An instance's profile (the NAT instance's, W128 L3) is held to the managed names like the roles.
         profiles = body("local.managed_instance_profiles", CI_STACK)
         self.assertIn("local.ci.managed_names", profiles)

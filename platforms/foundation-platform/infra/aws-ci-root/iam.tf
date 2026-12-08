@@ -52,6 +52,11 @@ data "aws_iam_policy_document" "iam" {
       "secretsmanager:DescribeSecret",
       "secretsmanager:GetResourcePolicy",
       "secretsmanager:ListSecretVersionIds",
+      # The AI node's document (ai-node.tf): its content, sharing and tags, as a refresh reads them.
+      "ssm:DescribeDocument",
+      "ssm:DescribeDocumentPermission",
+      "ssm:GetDocument",
+      "ssm:ListTagsForResource",
     ]
     resources = ["*"]
   }
