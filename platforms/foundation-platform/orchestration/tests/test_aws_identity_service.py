@@ -39,11 +39,19 @@ class IdentityOnAws(unittest.TestCase):
         self.assertNotIn("ZITADEL_FIRSTINSTANCE", service)
         self.assertIn("ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED", text("aws_ecs_task_definition.identity_setup"))
 
-    def test_login_v2_listens_where_its_health_check_asks(self) -> None:
-        # Fargate's HOSTNAME is the task's name; Login V2 (Next.js) listens on HOSTNAME, its check asks localhost.
+    def test_every_listener_in_the_task_names_where_it_listens(self) -> None:
+        # 2026-12-08: Fargate's HOSTNAME (the task's name) became Login V2's listen address, its localhost health check
+        # was refused and the task never left PENDING. Each container that listens names its address or port itself.
         definitions = body("aws_ecs_task_definition.identity")["container_definitions"]
-        login = definitions[definitions.index('"login"'):definitions.index('"cloudflared"')]
-        self.assertRegex(login, r'\{ name = "HOSTNAME", value = "::" \}')
+
+        def container(name: str, following: str | None) -> str:
+            start = definitions.index(f'"{name}"')
+            return definitions[start:definitions.index(f'"{following}"', start)] if following else definitions[start:]
+
+        self.assertIn("local.zitadel_environment", container("zitadel", "login"))
+        self.assertIn("ZITADEL_PORT", json.dumps(body("local.zitadel_environment")))
+        self.assertRegex(container("login", "cloudflared"), r'\{ name = "HOSTNAME", value = "::" \}')
+        self.assertRegex(container("cloudflared", None), r'\{ name = "TUNNEL_METRICS", value = "127\.0\.0\.1:\d+" \}')
 
     def test_the_tunnel_token_is_the_edge_stacks_secret(self) -> None:
         self.assertEqual(body("data.aws_secretsmanager_secret.identity_tunnel")["name"], "${local.identity.tunnel_secret}")
