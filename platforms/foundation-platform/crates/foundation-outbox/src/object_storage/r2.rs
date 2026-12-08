@@ -690,37 +690,6 @@ impl R2ObjectStorage {
         Ok(())
     }
 
-    /// Copies one legacy date-partitioned Bronze object to its canonical key.
-    ///
-    /// # Errors
-    ///
-    /// Returns `PublishError` when either key is unsafe, the source is not a legacy
-    /// `ingest_date` Bronze key, the target is not the canonical Bronze key shape, or R2 rejects
-    /// the copy request.
-    pub async fn copy_legacy_date_partitioned_bronze_object(
-        &self,
-        old_key: &str,
-        new_key: &str,
-    ) -> Result<(), PublishError> {
-        validate_r2_bronze_key_migration_pair(old_key, new_key)?;
-        let copy_source = format!("{}/{}", self.bucket_name, old_key);
-        self.client
-            .copy_object()
-            .bucket(&self.bucket_name)
-            .copy_source(copy_source)
-            .key(new_key)
-            .customize()
-            .config_override(body_request_timeouts())
-            .send()
-            .await
-            .map_err(|error| {
-                PublishError::Broadcaster(format!(
-                    "failed to copy R2 Bronze object {old_key} to {new_key}: {error}"
-                ))
-            })?;
-        Ok(())
-    }
-
     /// Streams one oversized object to R2 as an atomic multipart upload.
     ///
     /// A single `PutObject` above the R2 cap is refused at header time with `EntityTooLarge`,
@@ -1175,47 +1144,6 @@ pub fn validate_r2_smoke_object_key(key: &str) -> Result<(), PublishError> {
 
 fn r2_smoke_key_error(reason: &str) -> PublishError {
     PublishError::Infrastructure(format!("R2 smoke object key {reason}"))
-}
-
-/// Validates one legacy Bronze key migration pair.
-///
-/// # Errors
-///
-/// Returns `PublishError` when either key is unsafe, source and target do not match the supported
-/// legacy-to-canonical transform, or the target still contains an `ingest_date` path segment.
-pub fn validate_r2_bronze_key_migration_pair(
-    old_key: &str,
-    new_key: &str,
-) -> Result<(), PublishError> {
-    validate_relative_r2_object_key(old_key, "old_key")?;
-    validate_relative_r2_object_key(new_key, "new_key")?;
-    let Some((source, tail)) = legacy_date_partitioned_bronze_tail(old_key) else {
-        return Err(PublishError::Infrastructure(
-            "R2 Bronze migration old_key must be bronze/source=<source>/ingest_date=<date>/run_id=<run_id>/partition=<partition>".to_owned(),
-        ));
-    };
-    let expected_new_key = format!("bronze/source={source}/{tail}");
-    if new_key != expected_new_key {
-        return Err(PublishError::Infrastructure(format!(
-            "R2 Bronze migration new_key must equal canonical key {expected_new_key}"
-        )));
-    }
-    if new_key.contains("/ingest_date=") {
-        return Err(PublishError::Infrastructure(
-            "R2 Bronze migration new_key must not contain ingest_date".to_owned(),
-        ));
-    }
-    Ok(())
-}
-
-fn legacy_date_partitioned_bronze_tail(key: &str) -> Option<(&str, &str)> {
-    let rest = key.strip_prefix("bronze/source=")?;
-    let (source, rest) = rest.split_once("/ingest_date=")?;
-    let (_date, tail) = rest.split_once('/')?;
-    if !tail.starts_with("run_id=") || !tail.contains("/partition=") {
-        return None;
-    }
-    Some((source, tail))
 }
 
 fn validate_relative_r2_object_key(key: &str, field: &str) -> Result<(), PublishError> {

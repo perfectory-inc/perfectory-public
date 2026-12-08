@@ -604,30 +604,6 @@ fn smoke_r2_command_is_explicit() -> anyhow::Result<()> {
 }
 
 #[test]
-fn seal_parcel_publication_evidence_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "seal-parcel-publication-evidence",
-        ])?,
-        Command::SealParcelPublicationEvidence
-    );
-    Ok(())
-}
-
-#[test]
-fn write_parcel_publication_evidence_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "write-parcel-publication-evidence",
-        ])?,
-        Command::WriteParcelPublicationEvidence
-    );
-    Ok(())
-}
-
-#[test]
 fn lakehouse_file_shapes_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command(["foundation-outbox-publisher", "lakehouse-file-shapes"])?,
@@ -719,10 +695,6 @@ fn administrative_spatial_scope_registry_commands_are_explicit() -> anyhow::Resu
             Command::PromoteIndustrialComplexBoundaryRuntime,
         ),
         (
-            "rebuild-postgis-parcel-boundary-mirror",
-            Command::RebuildPostgisParcelBoundaryMirror,
-        ),
-        (
             "evaluate-lakehouse-quality-rules",
             Command::EvaluateLakehouseQualityRules,
         ),
@@ -733,30 +705,6 @@ fn administrative_spatial_scope_registry_commands_are_explicit() -> anyhow::Resu
             expected
         );
     }
-    Ok(())
-}
-
-#[test]
-fn write_r2_bronze_key_migration_plan_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "write-r2-bronze-key-migration-plan"
-        ])?,
-        Command::WriteR2BronzeKeyMigrationPlan
-    );
-    Ok(())
-}
-
-#[test]
-fn write_r2_bronze_key_cleanup_candidates_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "write-r2-bronze-key-cleanup-candidates"
-        ])?,
-        Command::WriteR2BronzeKeyCleanupCandidates
-    );
     Ok(())
 }
 
@@ -1003,10 +951,6 @@ fn remaining_commands_are_explicit() -> anyhow::Result<()> {
             Command::IngestVWorldDatasetFiles,
         ),
         (
-            "export-industrial-complex-silver-handoff",
-            Command::ExportIndustrialComplexSilverHandoff,
-        ),
-        (
             "export-building-register-floor-silver-handoff",
             Command::ExportBuildingRegisterFloorSilverHandoff,
         ),
@@ -1022,16 +966,11 @@ fn remaining_commands_are_explicit() -> anyhow::Result<()> {
             "load-industrial-complex-canonical",
             Command::LoadIndustrialComplexCanonical,
         ),
-        ("migrate-r2-bronze-keys", Command::MigrateR2BronzeKeys),
         (
             "publish-industrial-complex-gold-pointer",
             Command::PublishIndustrialComplexGoldPointer,
         ),
         ("publish-outbox-once", Command::PublishOutboxOnce),
-        (
-            "rebuild-postgis-parcel-boundary-mirror-national",
-            Command::RebuildPostgisParcelBoundaryMirrorNational,
-        ),
     ];
 
     for (command_name, expected) in cases {

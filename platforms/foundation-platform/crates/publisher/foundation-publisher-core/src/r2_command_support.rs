@@ -93,16 +93,6 @@ pub fn r2_reader_config_from_env_file(path: &Path) -> anyhow::Result<R2ObjectSto
     )
 }
 
-pub fn parcel_publication_evidence_writer_config_from_env_file(
-    path: &Path,
-) -> anyhow::Result<R2ObjectStorageConfig> {
-    r2_config_from_env_file_with_credentials(
-        path,
-        "FOUNDATION_PLATFORM_PARCEL_PUBLICATION_EVIDENCE_WRITER_ACCESS_KEY_ID",
-        "FOUNDATION_PLATFORM_PARCEL_PUBLICATION_EVIDENCE_WRITER_SECRET_ACCESS_KEY",
-    )
-}
-
 fn r2_config_from_env_file_with_credentials(
     path: &Path,
     access_key_env: &str,

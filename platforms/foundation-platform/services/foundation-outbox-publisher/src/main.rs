@@ -98,7 +98,6 @@ mod vworld_parcel_edition_collect;
 mod vworld_parcel_number_change_collect;
 mod vworld_raon_archives_collect;
 use foundation_publisher_core::industrial_complex_gold_profile_store;
-mod industrial_complex_silver_export;
 mod lakehouse_catalog_reconcile;
 mod lakehouse_catalog_writes_check;
 mod lakehouse_file_shapes;
@@ -160,11 +159,7 @@ mod parcel_boundary_static_release_publish;
 use foundation_publisher_by_pnu::parcel_by_pnu_serving_export;
 mod parcel_projection_digest;
 mod parcel_publication_contract;
-mod parcel_publication_evidence_sealer;
-mod parcel_publication_evidence_writer;
 mod place_id_versions_build;
-mod postgis_parcel_boundary_mirror_national_rebuild;
-mod postgis_parcel_boundary_mirror_rebuild;
 use foundation_publisher_collection::provider_acquisition_import;
 use foundation_publisher_collection::provider_acquisition_plan;
 use foundation_publisher_collection::public_data_bronze_lane_orchestrator;
@@ -176,9 +171,6 @@ use publisher_runtime::{parse_webhook_endpoint_specs, write_r2_smoke_metrics};
 use publisher_runtime::{run_publisher, run_publisher_once, run_r2_smoke};
 mod r2_billing_export_collect;
 mod r2_billing_usage_metrics;
-mod r2_bronze_key_cleanup_candidates;
-mod r2_bronze_key_migration;
-mod r2_bronze_key_migration_plan;
 mod r2_cleanup_verify;
 use foundation_publisher_core::r2_command_support;
 mod r2_delete_candidates;
@@ -377,8 +369,6 @@ enum Command {
     ExportIndustrialComplexBronzeRawJsonl,
     #[command(name = "export-industrial-complex-gold-profiles")]
     ExportIndustrialComplexGoldProfiles,
-    #[command(name = "export-industrial-complex-silver-handoff")]
-    ExportIndustrialComplexSilverHandoff,
     #[command(name = "export-parcel-by-pnu-serving")]
     ExportParcelByPnuServing,
     #[command(name = "export-building-by-pnu-serving")]
@@ -538,10 +528,6 @@ enum Command {
     ExportLegalDongStewardDecisions,
     #[command(name = "record-lineage-steward-folds")]
     RecordLineageStewardFolds,
-    #[command(name = "seal-parcel-publication-evidence")]
-    SealParcelPublicationEvidence,
-    #[command(name = "write-parcel-publication-evidence")]
-    WriteParcelPublicationEvidence,
     #[command(name = "promote-administrative-boundary-runtime")]
     PromoteAdministrativeBoundaryRuntime,
     #[command(name = "promote-industrial-complex-boundary-runtime")]
@@ -558,10 +544,6 @@ enum Command {
     WriteOfficialAdministrativeBoundarySourceSnapshot,
     #[command(name = "write-canonical-release-proof")]
     WriteCanonicalReleaseProof,
-    #[command(name = "write-r2-bronze-key-cleanup-candidates")]
-    WriteR2BronzeKeyCleanupCandidates,
-    #[command(name = "write-r2-bronze-key-migration-plan")]
-    WriteR2BronzeKeyMigrationPlan,
     #[command(name = "import-provider-acquisition-landing")]
     ImportProviderAcquisitionLanding,
     #[command(name = "load-industrial-complex-canonical")]
@@ -590,12 +572,6 @@ enum Command {
     PublishOutboxOnce,
     #[command(name = "r2-billing-usage-metrics")]
     R2BillingUsageMetrics,
-    #[command(name = "rebuild-postgis-parcel-boundary-mirror")]
-    RebuildPostgisParcelBoundaryMirror,
-    #[command(name = "rebuild-postgis-parcel-boundary-mirror-national")]
-    RebuildPostgisParcelBoundaryMirrorNational,
-    #[command(name = "rebuild-postgis-parcel-boundary-mirror-national-from-contract")]
-    RebuildPostgisParcelBoundaryMirrorNationalFromContract,
     #[command(name = "register-serving-source-lineage")]
     RegisterServingSourceLineage,
     #[command(name = "run")]
@@ -608,8 +584,6 @@ enum Command {
     LakehousePartitions,
     #[command(name = "lakehouse-query")]
     LakehouseQuery,
-    #[command(name = "migrate-r2-bronze-keys")]
-    MigrateR2BronzeKeys,
     #[command(name = "seed-lakehouse-registry")]
     SeedLakehouseRegistry,
     #[command(name = "smoke-r2")]
@@ -916,9 +890,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportIndustrialComplexGoldProfiles => {
             Box::pin(industrial_complex_gold_profile_export::run())
         }
-        Command::ExportIndustrialComplexSilverHandoff => {
-            Box::pin(industrial_complex_silver_export::run())
-        }
         Command::ExportBuildingByPnuServing => Box::pin(building_by_pnu_serving_export::run()),
         Command::SectionPacks(Table(command)) => Box::pin(command.run()),
         Command::ExportParcelByPnuServing => Box::pin(parcel_by_pnu_serving_export::run()),
@@ -1174,12 +1145,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(lineage_steward_fold::export_legal_dong())
         }
         Command::RecordLineageStewardFolds => Box::pin(lineage_steward_fold::record()),
-        Command::SealParcelPublicationEvidence => {
-            Box::pin(parcel_publication_evidence_sealer::run())
-        }
-        Command::WriteParcelPublicationEvidence => {
-            Box::pin(parcel_publication_evidence_writer::run())
-        }
         Command::PromoteAdministrativeBoundaryRuntime => {
             Box::pin(administrative_boundary_runtime_promote::run())
         }
@@ -1216,15 +1181,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::PublishLakehouseLineageEvent => Box::pin(publish_lakehouse_lineage_event::run()),
         Command::PublishOutboxOnce => Box::pin(run_publisher_once()),
         Command::R2BillingUsageMetrics => Box::pin(async { r2_billing_usage_metrics::run() }),
-        Command::RebuildPostgisParcelBoundaryMirror => {
-            Box::pin(async { postgis_parcel_boundary_mirror_rebuild::run() })
-        }
-        Command::RebuildPostgisParcelBoundaryMirrorNational => {
-            Box::pin(postgis_parcel_boundary_mirror_national_rebuild::run())
-        }
-        Command::RebuildPostgisParcelBoundaryMirrorNationalFromContract => {
-            Box::pin(postgis_parcel_boundary_mirror_national_rebuild::run_from_contract())
-        }
         Command::IngestVWorldDatasetFiles => Box::pin(vworld_dataset_file_ingest::run()),
         Command::InventoryVWorldDatasetFiles => Box::pin(vworld_dataset_file_inventory::run()),
         Command::RegisterServingSourceLineage => Box::pin(serving_source_lineage_register::run()),
@@ -1234,13 +1190,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::LakehouseFileShapes => Box::pin(lakehouse_file_shapes::run()),
         Command::LakehousePartitions => Box::pin(lakehouse_partitions::run()),
         Command::LakehouseQuery => Box::pin(lakehouse_query::run()),
-        Command::MigrateR2BronzeKeys => Box::pin(r2_bronze_key_migration::run()),
-        Command::WriteR2BronzeKeyCleanupCandidates => {
-            Box::pin(async { r2_bronze_key_cleanup_candidates::run() })
-        }
-        Command::WriteR2BronzeKeyMigrationPlan => {
-            Box::pin(async { r2_bronze_key_migration_plan::run() })
-        }
         Command::SeedLakehouseRegistry => Box::pin(lakehouse_registry_control::seed()),
         Command::SmokeR2 => Box::pin(run_r2_smoke()),
         Command::VerifyStaticReleaseToolchain => Box::pin(async {
