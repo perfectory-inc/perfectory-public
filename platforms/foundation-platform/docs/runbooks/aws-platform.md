@@ -115,7 +115,12 @@ rm -f "$TF_DATA_DIR/bootstrap.tfstate" "$TF_DATA_DIR/bootstrap.tfstate.backup"
 export AWS_PROFILE=perfectory-platform-prod-admin
 python3 scripts/deploy/aws-stack.py plan ci-root   # 이름만 보인다
 python3 scripts/deploy/aws-stack.py apply ci-root  # CI 안에서는 거부한다
+python3 scripts/deploy/aws-stack.py apply ci       # 같은 세션에서 곧바로(아래)
 ```
+
+- **0층을 적용하면 같은 SSO 세션에서 곧바로 `apply ci` 를 한다.** 0층을 바꾸는 PR 은 그것을 읽거나 쓰는 1층 권한을 함께 가져오고(예: plan 역할이 새 SSM 문서를
+  읽는 권한), 그 1층은 aws-apply 의 `ci` 잡이 적용한다. 그 실행이 대기하거나 취소되면 그동안 `ci-root` 의 모든 plan 이 거부된다(2026-12-09, W133).
+  `apply ci-root` 가 끝에 이 다음 단계를 출력한다. 1층에 바뀔 것이 없으면 `apply ci` 는 "nothing to apply" 로 끝난다.
 
 - **ADR-0640 의 첫 적용(한 번, 순서가 중요하다)**: 그 첫째 PR 이 병합되면, 한 SSO 세션에서 `apply ci-root` → `apply ci` 를 한다.
   - `ci-root` 의 `import` 가 공급자·일 경계·edge 키와 별칭·카나리아 칸과 그 정책·CI 역할 다섯을 그대로 데려오고, 천장과 IAM 파이프라인 역할을 만들고,
