@@ -239,7 +239,7 @@ pub const BRONZE_FORCE_REFETCH_ENV: &str = "FOUNDATION_PLATFORM_BRONZE_FORCE_REF
 /// # Errors
 /// Bails when the variable is present but is not one of the accepted boolean tokens.
 pub fn bronze_force_refetch_enabled() -> anyhow::Result<bool> {
-    Ok(optional_bool_env(BRONZE_FORCE_REFETCH_ENV)?.unwrap_or(false))
+    Ok(foundation_shared_kernel::settings::one_switch(BRONZE_FORCE_REFETCH_ENV)?.unwrap_or(false))
 }
 
 pub fn resolve_repo_path(root: &Path, path: &Path, label: &str) -> anyhow::Result<PathBuf> {
@@ -258,37 +258,6 @@ pub fn resolve_repo_path(root: &Path, path: &Path, label: &str) -> anyhow::Resul
         bail!("{label} must stay within repo root");
     }
     Ok(resolved)
-}
-
-pub fn resolve_cargo_exe(explicit: Option<PathBuf>) -> anyhow::Result<PathBuf> {
-    if let Some(path) = explicit {
-        return Ok(path);
-    }
-    if let Some(path) = env::var_os("PATH") {
-        for dir in env::split_paths(&path) {
-            for candidate in ["cargo.exe", "cargo"] {
-                let path = dir.join(candidate);
-                if path.is_file() {
-                    return Ok(path);
-                }
-            }
-        }
-    }
-    for profile_root in [env::var_os("USERPROFILE"), env::var_os("HOME")]
-        .into_iter()
-        .flatten()
-    {
-        for candidate in ["cargo.exe", "cargo"] {
-            let path = PathBuf::from(&profile_root)
-                .join(".cargo")
-                .join("bin")
-                .join(candidate);
-            if path.is_file() {
-                return Ok(path);
-            }
-        }
-    }
-    Ok(PathBuf::from("cargo"))
 }
 
 fn path_is_within_root(root: &Path, candidate: &Path) -> bool {
@@ -460,7 +429,9 @@ mod env_helper_tests {
     #[test]
     fn bronze_force_refetch_defaults_off_and_honors_the_flag() -> anyhow::Result<()> {
         // Fixed env name (no other test reads it), saved/restored so the suite stays clean.
-        let saved = std::env::var(BRONZE_FORCE_REFETCH_ENV).ok();
+        let saved = foundation_shared_kernel::settings::one(BRONZE_FORCE_REFETCH_ENV)
+            .ok()
+            .flatten();
 
         std::env::remove_var(BRONZE_FORCE_REFETCH_ENV);
         assert!(
