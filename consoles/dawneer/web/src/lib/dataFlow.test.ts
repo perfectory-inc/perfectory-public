@@ -54,7 +54,6 @@ function dataset(id: string): ScheduledJobDataset {
   const node = graph.nodes.find((candidate) => candidate.id === id);
   return {
     dataset: `synthetic://${id}`,
-    catalog_urn: `urn:li:dataset:(urn:li:dataPlatform:synthetic,${id},PROD)`,
     node_id: id, title: node?.title ?? id, kind: node?.type ?? "", surface_kind: node?.surface_kind ?? null };
 }
 
@@ -338,7 +337,7 @@ describe("problems (root ADR-0195)", () => {
   });
 
   it("links to the scheduler's run log and the catalog's lineage only when their addresses are known", () => {
-    const links = { scheduler_url: "https://scheduler.example/", catalog_url: "https://catalog.example" };
+    const links = { scheduler_url: "https://scheduler.example/" };
     expect(schedulerUrl(links, "synthetic_load_b", "scheduled__2026-01-02T10:00:00+00:00")).toBe(
       "https://scheduler.example/dags/synthetic_load_b/runs/scheduled__2026-01-02T10%3A00%3A00%2B00%3A00/tasks/run",
     );

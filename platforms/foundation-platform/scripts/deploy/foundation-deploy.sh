@@ -488,9 +488,8 @@ log "8. the monitoring containers follow the release (only those whose files cha
 deploy_metric_phase observability
 if passed 8; then echo "done by an earlier attempt"; else "${release}" observability; mark 8; fi
 
-log "9. the data catalog's containers follow the release (only services whose config changed)"
-# After the DAGs are back: a catalog that fails to come up fails the deploy and alerts, and no job
-# waits on it.
+log "9. the removed data catalog's containers and networks are taken down (root ADR-0609 §4)"
+# After the runtime and the orchestration left the shared metadata network; volumes stay 30 days.
 deploy_metric_phase datahub
 if passed 9; then echo "done by an earlier attempt"; else "${release}" datahub; mark 9; fi
 

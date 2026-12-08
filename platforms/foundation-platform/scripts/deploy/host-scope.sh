@@ -78,17 +78,3 @@ for lane in json.load(open(sys.argv[1], encoding="utf-8"))["lanes"]:
   printf 'foundation-release: host_scope %s: the by-PNU controller, probes and serving monitors are off (root ADR-0625)\n' \
     "${scope}"
 }
-
-# DataHub: true when the host_scope runs no derived compute and its running containers were stopped.
-# Nothing reads the catalog any more (root ADR-0609), and a host that runs no derived compute keeps no
-# catalog of it (root ADR-0625): its containers are stopped, never removed; removing them is ADR-0609's.
-datahub_stopped_by_scope() {
-  local scope ids
-  scope="$(host_scope_of_release)"
-  [[ "${scope}" != all ]] || return 1
-  ids="$(docker ps -q --filter label=com.docker.compose.project=datahub)"
-  # shellcheck disable=SC2086 # one container id per word
-  [[ -z "${ids}" ]] || docker stop ${ids} >/dev/null
-  printf 'datahub: host_scope %s: running containers stopped, none removed (root ADR-0625)\n' "${scope}"
-  return 0
-}

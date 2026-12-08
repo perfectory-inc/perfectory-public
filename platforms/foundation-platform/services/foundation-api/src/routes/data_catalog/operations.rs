@@ -41,7 +41,6 @@ const DEPENDENCIES_PATH_ENV: &str = "FOUNDATION_PLATFORM_JOB_DEPENDENCIES_PATH";
 const DEFAULT_DEPENDENCIES_PATH: &str = "orchestration/job-dependencies.v1.json";
 const DEPENDENCIES_SCHEMA: &str = "foundation-platform.orchestration_job_dependencies.v1";
 const SCHEDULER_UI_URL_ENV: &str = "FOUNDATION_PLATFORM_AIRFLOW_UI_URL";
-const CATALOG_UI_URL_ENV: &str = "FOUNDATION_PLATFORM_DATAHUB_UI_URL";
 const DAGSTER_UI_URL_ENV: &str = "FOUNDATION_PLATFORM_DAGSTER_UI_URL";
 /// The runs read of each job: the ones its typical duration is the median of, and the recent runs
 /// it shows.
@@ -235,8 +234,8 @@ pub(super) fn read_registry() -> Result<(Arc<JobList>, Arc<Vec<JobDependencies>>
     Ok((Arc::new(list), Arc::new(dependencies)))
 }
 
-/// Where staff open the scheduler's and the data catalog's own screens: the runtime names them
-/// (`compose.orchestration-bridge.yml`, `compose.metadata-bridge.yml`), nothing here does.
+/// Where staff open the schedulers' own screens: the runtime names them
+/// (`compose.orchestration-bridge.yml`), nothing here does.
 fn links() -> OperationsLinks {
     let value = |name: &str| {
         std::env::var(name)
@@ -245,7 +244,6 @@ fn links() -> OperationsLinks {
     };
     OperationsLinks {
         scheduler_url: value(SCHEDULER_UI_URL_ENV),
-        catalog_url: value(CATALOG_UI_URL_ENV),
         dagster_url: value(DAGSTER_UI_URL_ENV),
     }
 }

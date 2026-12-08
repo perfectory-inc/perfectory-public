@@ -125,8 +125,6 @@ compose() {
   [[ -r "${oidc_file}" ]] || fail "missing ${oidc_file}; run identity-platform configure-zitadel.sh"
   docker network inspect identity-shared >/dev/null 2>&1 ||
     fail "the identity-shared network is missing; start identity-platform first"
-  docker network inspect metadata-shared >/dev/null 2>&1 ||
-    docker network create metadata-shared >/dev/null
   ensure_dagster_secrets
   if grep -q "image: ${airflow_image}" "${compose_file}" && ! docker image inspect "${airflow_image}" >/dev/null 2>&1; then
     fail "the release carries no ${airflow_image}; release admission tags it from the signed release"

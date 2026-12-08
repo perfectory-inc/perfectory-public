@@ -1,6 +1,6 @@
 """The one bounded retry the host's daily jobs use for the services they call (root ADR-0102's shape).
 
-A daily job that asks DataHub GMS or the lakehouse one question and stops on the first `503` turns a
+A daily job that asks Dagster or the lakehouse one question and stops on the first `503` turns a
 blip into a failed day: foundation-data-quality.service failed on 2026-10-15 at 18:06 on one
 `HTTP Error 503` while both services were healthy minutes later. Every such call goes through
 here instead of growing a retry of its own:

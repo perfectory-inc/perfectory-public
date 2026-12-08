@@ -25,8 +25,8 @@ class ParserReadiness(unittest.TestCase):
             shutil.copytree(PLATFORM / "orchestration/dags", root / "orchestration/dags")
             (root / "docs/catalog").mkdir(parents=True)
             shutil.copyfile(PLATFORM / "docs/catalog/pipeline-graph.v1.json", root / "docs/catalog/pipeline-graph.v1.json")
-            (root / "infra/datahub").mkdir(parents=True)
-            shutil.copyfile(PLATFORM / "infra/datahub/dataset_names.py", root / "infra/datahub/dataset_names.py")
+            (root / "orchestration").mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(PLATFORM / "orchestration/dataset_names.py", root / "orchestration/dataset_names.py")
             shutil.copytree(PLATFORM / "contracts/data", root / "contracts/data")
             # The DAG ids job_specs.py builds; the wrapper must wait for exactly these.
             # A job Dagster decides has none (root ADR-0565), and the list holds such jobs (the Gold group, ADR-0583).

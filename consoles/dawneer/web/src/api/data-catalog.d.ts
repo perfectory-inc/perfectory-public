@@ -448,10 +448,8 @@ export interface components {
             /** @description Stable opaque diagnostic. */
             error: string;
         };
-        /** @description Where staff open the scheduler's and the data catalog's own screens, when configured. */
+        /** @description Where staff open the schedulers' own screens, when configured. */
         OperationsLinks: {
-            /** @description The data catalog's (`DataHub`'s) web address. */
-            catalog_url?: string | null;
             /** @description Dagster's web address, where the runs of a job Dagster decides are opened (root ADR-0565 §8). */
             dagster_url?: string | null;
             /** @description The scheduler's (Airflow's) web address. */
@@ -635,8 +633,6 @@ export interface components {
          *     carries out.
          */
         ScheduledJobDataset: {
-            /** @description Its entity in the data catalog (`GET /data-catalog/v1/entity?urn=`). */
-            catalog_urn: string;
             /** @description The dataset as the scheduler and the data catalog name it (`<platform>://<name>`). */
             dataset: string;
             /**

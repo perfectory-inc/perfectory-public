@@ -27,7 +27,7 @@ COPY definitions /opt/foundation-platform/current/definitions
 COPY contracts /opt/foundation-platform/current/contracts
 COPY infra/lakehouse/contracts /opt/foundation-platform/current/infra/lakehouse/contracts
 COPY docs/catalog /opt/foundation-platform/current/docs/catalog
-COPY infra/datahub/dataset_names.py /opt/foundation-platform/current/infra/datahub/dataset_names.py
+COPY orchestration/dataset_names.py /opt/foundation-platform/current/orchestration/dataset_names.py
 
 # The vendor's agent runs as its own user in a container of its own in the same task (the contract's files.task.agent,
 # W123o): its entry point, root's and not its user's to change, and the one directory it shares with the task's

@@ -22,9 +22,7 @@ and the read-only key pair, root ADR-0565), each table read at its `main` snapsh
 Each result is one Dagster Pipes `report_asset_check` line on stdout, the unit's journal; the op that
 ran the unit logs it as the evaluation of the check contract_checks.py declares from the same file
 (orchestration/dagster/run_jobs.py). Dagster's event log keeps every evaluation: that is the
-append-only record of what was checked. The results went to DataHub's assertions until 2026-11-23, and
-DataHub held 35 of the contracts, so the others' results were only printed
-(docs/designs/data-catalog-datahub-vs-dagster.md).
+append-only record of what was checked (root ADR-0609).
 
 A contract checked for the first time is report-only for REPORT_ONLY_DAYS: its failures are reported at
 WARN, printed as `warned`, and do not fail the run, so a rule nobody ran before does not page on its
@@ -73,8 +71,6 @@ JOBS = RELEASE / "orchestration" / "jobs.v1.json"
 # at the switch; judging it would report a table nobody writes as current (W109e). Their checks run where their
 # load runs, on AWS.
 LAKEKEEPER = RELEASE / "config" / "lakekeeper-declaration.v1.json"
-# Only to learn once which contracts DataHub had judged before (root ADR-0609 §2; removed with DataHub).
-GMS = os.environ.get("FOUNDATION_DATA_QUALITY_GMS_URL", "http://127.0.0.1:18095")
 # The admitted release's publisher (admitted-writer-runtime.sh), and where its DuckDB keeps its
 # database and spill: the unit's StateDirectory. Its DuckDB takes the one share of what the unit has
 # left when it opens (duckdb_parquet_stage::open_engine), so this script keeps its room in the 512M.
@@ -97,11 +93,11 @@ PIPES_VERSION = "0.1"
 # (orchestration/dagster/takeover_checks.py RESTATED_FROM), never published again as this run's.
 RESTATED_FROM = "restated_from_run"
 # A lakehouse table's Dagster key is on the `iceberg` platform, any other on `perfectory`
-# (infra/datahub/dataset_names.py, observe_assets.asset_key).
+# (orchestration/dataset_names.py, observe_assets.asset_key).
 LAKEHOUSE_NAMESPACES = ("silver.", "gold.", "reference.")
 
 
-def graphql(url, query, variables=None, describe="the data catalog"):
+def graphql(url, query, variables=None, describe="Dagster"):
     body = json.dumps({"query": query, "variables": variables or {}}).encode()
     request = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
     answer = internal_http.open_json(request, timeout=60)
@@ -150,19 +146,6 @@ def last_evaluations(wanted, ask=None):
             found[item] = (evaluation["success"], {entry["label"]: entry.get("text", entry.get("intValue"))
                                                    for entry in evaluation.get("metadataEntries") or []})
     return found
-
-
-def checked_in_datahub(contract_id):
-    """Whether DataHub holds a result of the contract (it judged it before 2026-11-23). Asked once per
-    contract missing from first-checked.json, so the contracts it enforced stay enforced; removed with
-    DataHub (root ADR-0609 §2, PR 4)."""
-    urn = f"urn:li:dataset:(urn:li:dataPlatform:odcs,{contract_id},PROD)"
-    data = graphql(f"{GMS}/api/graphql",
-                   """query($urn: String!) { dataset(urn: $urn) { assertions(start: 0, count: 200) {
-                        assertions { runEvents(limit: 1) { runEvents { timestampMillis } } } } } }""", {"urn": urn})
-    dataset = data.get("dataset")
-    return dataset is not None and any((assertion.get("runEvents") or {}).get("runEvents")
-                                       for assertion in dataset["assertions"]["assertions"])
 
 
 def run_publisher(lines):
@@ -336,19 +319,10 @@ def new_totals():
             "with_rules": [], "checked": [], "checks": []}
 
 
-def enforced(contract_id, first_checked, now, judged_before=checked_in_datahub):
+def enforced(contract_id, first_checked, now):
     """Whether a failure of this contract fails the run: its first check here is REPORT_ONLY_DAYS old.
-    Records the first check of one never checked; one DataHub had judged is recorded as checked long
-    ago (0). DataHub is asked only for a contract the file does not hold; when it does not answer,
-    nothing is recorded and the contract only reports this run, so it is asked again on the next."""
-    if contract_id not in first_checked:
-        try:
-            judged = judged_before(contract_id)
-        except (OSError, RuntimeError, ValueError) as error:
-            print(f"data-quality: DataHub did not say whether it judged {contract_id} before "
-                  f"({type(error).__name__}); it only reports this run", file=sys.stderr)
-            return False
-        first_checked[contract_id] = 0 if judged else int(now)
+    Records the first check of one never checked."""
+    first_checked.setdefault(contract_id, int(now))
     return now - first_checked[contract_id] >= REPORT_ONLY_DAYS * 86400
 
 
@@ -364,7 +338,7 @@ def severity_of(enforce):
 
 
 def check_contracts(paths, totals, read=lakehouse, first_checked=None, now=None, latest=last_evaluations,
-                    judged_before=checked_in_datahub, publish=report):
+                    publish=report):
     """Every contract in `paths` with a machine rule in its file: described in one read, its changed
     allowed-values rules counted in a second, each result published as its check's evaluation."""
     first_checked = {} if first_checked is None else first_checked
@@ -398,7 +372,7 @@ def check_contracts(paths, totals, read=lakehouse, first_checked=None, now=None,
         if answer.get("error"):
             raise RuntimeError(f"{physical} could not be described: {answer['error']}")
         totals["checked"].append(contract["id"])
-        enforce = enforced(contract["id"], first_checked, now, judged_before)
+        enforce = enforced(contract["id"], first_checked, now)
         present = {row["column_name"] for row in answer["rows"]}
         snapshot = answer["snapshot_id"]
         # The results record the snapshot as text.

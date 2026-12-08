@@ -166,8 +166,8 @@ class GoldPanelRebuild(unittest.TestCase):
             (release / "orchestration/dags" / name).write_bytes((ORCHESTRATION / "dags" / name).read_bytes())
         (release / "docs/catalog").mkdir(parents=True)
         (release / "docs/catalog/pipeline-graph.v1.json").write_bytes(job_specs.GRAPH.read_bytes())
-        (release / "infra/datahub").mkdir(parents=True)
-        (release / "infra/datahub/dataset_names.py").write_bytes((PLATFORM / "infra/datahub/dataset_names.py").read_bytes())
+        (release / "orchestration").mkdir(parents=True, exist_ok=True)
+        (release / "orchestration/dataset_names.py").write_bytes((PLATFORM / "orchestration/dataset_names.py").read_bytes())
         (base / "current").symlink_to(pathlib.Path("releases") / RELEASE_ID)
         artifacts = base / "artifacts" / RELEASE_ID
         artifacts.mkdir(parents=True)

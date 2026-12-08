@@ -37,26 +37,19 @@ COLUMNS = ("gold.example", "contract_columns_present")
 
 
 class Run:
-    """One check_contracts run against fakes of the lakehouse (`lakehouse-query`), Dagster and DataHub."""
+    """One check_contracts run against fakes of the lakehouse (`lakehouse-query`) and Dagster."""
 
-    def __init__(self, job, snapshot, last=None, absent=False, judged=False, first_checked=None, now=1_800_000_000,
-                 dagster_down=False, datahub_down=False):
-        self.queries, self.reports, self.asked = [], [], []
-        self.dagster_down, self.datahub_down = dagster_down, datahub_down
+    def __init__(self, job, snapshot, last=None, absent=False, first_checked=None, now=1_800_000_000,
+                 dagster_down=False):
+        self.queries, self.reports = [], []
+        self.dagster_down = dagster_down
         self.totals = job.new_totals()
         self.first_checked = {} if first_checked is None else first_checked
         job.yaml = SimpleNamespace(safe_load=lambda _text: CONTRACT)
         self.snapshot, self.absent, self.last = snapshot, absent, last
         job.check_contracts([SimpleNamespace(read_text=lambda encoding: "")], self.totals, read=self.read,
                             first_checked=self.first_checked, now=now, latest=self.latest,
-                            judged_before=lambda contract: self.judged(contract, judged),
                             publish=lambda *report: self.reports.append(report))
-
-    def judged(self, contract, judged):
-        self.asked.append(contract)
-        if self.datahub_down:
-            raise OSError("GMS did not answer")
-        return judged
 
     def latest(self, wanted):
         assert wanted == [STATUS], wanted
@@ -145,7 +138,7 @@ class SkipsUnchangedTables(unittest.TestCase):
     def test_a_table_the_catalog_does_not_hold_is_named_absent_and_not_counted(self):
         run = Run(self.job, None, absent=True)
         self.assertFalse(run.counted())
-        self.assertEqual((run.totals["absent"], run.reports, run.asked), (["gold.example"], [], []))
+        self.assertEqual((run.totals["absent"], run.reports), (["gold.example"], []))
 
     def test_the_count_reads_the_fields_allowed_values_at_the_table_s_snapshot(self):
         run = Run(self.job, 41)
@@ -159,7 +152,7 @@ class SkipsUnchangedTables(unittest.TestCase):
 
 
 class Enforcement(unittest.TestCase):
-    """A contract checked for the first time warns for a week; one DataHub had judged stays enforced."""
+    """A contract checked for the first time warns for a week, then fails."""
 
     @classmethod
     def setUpClass(cls):
@@ -174,7 +167,6 @@ class Enforcement(unittest.TestCase):
         six_days = Run(self.job, 41, first_checked=first_checked, now=1_800_000_000 + 6 * 86400)
         self.assertEqual(six_days.totals["failed"], [])
         self.assertEqual(first_checked, {"gold.example": 1_800_000_000}, "the first check is kept, not moved")
-        self.assertEqual(six_days.asked, [], "DataHub is asked once, for a contract the file does not hold")
         a_week = Run(self.job, 41, first_checked=first_checked, now=1_800_000_000 + 7 * 86400)
         self.assertEqual(a_week.totals["failed"], ["gold.example.status invalid=2"])
         self.assertEqual(a_week.reported(STATUS[1])[:2], (False, "ERROR"))
@@ -182,21 +174,6 @@ class Enforcement(unittest.TestCase):
     def test_an_enforced_contract_s_passing_rule_says_error_too(self):
         run = Run(self.job, 41, first_checked={"gold.example": 0})
         self.assertEqual(run.reported(COLUMNS[1])[:2], (True, "ERROR"))
-
-    def test_datahub_not_answering_reports_only_this_run_and_records_nothing(self):
-        first_checked = {}
-        run = Run(self.job, 41, datahub_down=True, first_checked=first_checked)
-        self.assertEqual((run.totals["failed"], run.totals["warned"]), ([], ["gold.example.status invalid=2"]))
-        self.assertEqual(first_checked, {}, "asked again on the next run")
-        self.assertEqual(run.reported(STATUS[1])[:2], (False, "WARN"))
-
-    def test_a_contract_datahub_had_judged_is_enforced_at_once_and_recorded(self):
-        first_checked = {}
-        run = Run(self.job, 42, judged=True, first_checked=first_checked)
-        self.assertEqual((run.totals["failed"], run.totals["warned"]), (["gold.example.status invalid=2"], []))
-        self.assertEqual(run.asked, ["gold.example"])
-        self.assertEqual(first_checked, {"gold.example": 0})
-        self.assertEqual(run.reported(STATUS[1])[:2], (False, "ERROR"))
 
 
 class TheReports(unittest.TestCase):

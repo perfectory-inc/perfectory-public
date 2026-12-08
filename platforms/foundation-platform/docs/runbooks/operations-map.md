@@ -28,13 +28,12 @@ Airflow 자격, 카탈로그 토큰과 화면 주소를 이 파일 하나가 갖
 | 누가 읽나 | `compose.orchestration-bridge.yml` 이 `foundation-api` 에만 싣는다 |
 | 배포 검사 | `foundation-release.sh` 의 `verify_runtime_secrets` 가 파일이 있으면 아래 이름이 전부 있는지 본다(이름만) |
 
-담을 키는 정확히 아래 아홉 개다(계약의 `holds` 와 같은 순서).
+담을 키는 정확히 아래 여덟 개다(계약의 `holds` 와 같은 순서).
 
 ```text
 FOUNDATION_PLATFORM_AIRFLOW_API_USERNAME=        # ~/airflow-state/operations-map-reader.env 의 Viewer 계정(이미 있음)
 FOUNDATION_PLATFORM_AIRFLOW_API_PASSWORD=        # 같은 파일. 다시 만들 땐 airflow-runtime.sh api-reader
 FOUNDATION_PLATFORM_AIRFLOW_UI_URL=              # 직원이 여는 Airflow 웹 주소
-FOUNDATION_PLATFORM_DATAHUB_UI_URL=              # 직원이 여는 DataHub 웹 주소
 FOUNDATION_PLATFORM_DAWNEER_UI_URL=              # 직원이 여는 더니어 주소(경로 없이). Slack 알림의 링크가 <이 주소>/#/flow?node=<노드> 가 된다
 FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI=       # Spark 작업이 쓰는 값과 같다
 FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE=         # Spark 작업이 쓰는 값과 같다

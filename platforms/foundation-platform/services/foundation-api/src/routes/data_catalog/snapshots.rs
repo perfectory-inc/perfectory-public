@@ -197,7 +197,6 @@ mod tests {
     fn dataset(table: &str) -> ScheduledJobDataset {
         ScheduledJobDataset {
             dataset: format!("iceberg://{table}"),
-            catalog_urn: String::new(),
             node_id: format!("node-{table}"),
             title: String::new(),
             kind: String::new(),

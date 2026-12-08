@@ -1,7 +1,7 @@
 //! Wire contract of the staff data catalog (root ADR-0117, ADR-0119).
 //!
-//! Staff read the data catalog through Foundation; the catalog's own store (`DataHub`) is behind
-//! this API and never reached by a browser. The staff console (Dawneer) uses these types by path.
+//! Staff read the data catalog through Foundation; its facts live in files and APIs we own (root
+//! ADR-0609), never reached by a browser. The staff console (Dawneer) uses these types by path.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -187,15 +187,13 @@ pub enum ScheduledJobProblem {
     },
 }
 
-/// Where staff open the scheduler's and the data catalog's own screens, when configured.
+/// Where staff open the schedulers' own screens, when configured.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
 pub struct OperationsLinks {
     /// The scheduler's (Airflow's) web address.
     pub scheduler_url: Option<String>,
     /// Dagster's web address, where the runs of a job Dagster decides are opened (root ADR-0565 §8).
     pub dagster_url: Option<String>,
-    /// The data catalog's (`DataHub`'s) web address.
-    pub catalog_url: Option<String>,
 }
 
 /// One table snapshot another snapshot read or was read by.
@@ -279,8 +277,6 @@ pub enum ScheduledJobScheduler {
 pub struct ScheduledJobDataset {
     /// The dataset as the scheduler and the data catalog name it (`<platform>://<name>`).
     pub dataset: String,
-    /// Its entity in the data catalog (`GET /data-catalog/v1/entity?urn=`).
-    pub catalog_urn: String,
     /// Its node in the pipeline graph (`GET /catalog/v1/pipeline-graph`).
     pub node_id: String,
     /// The node's title there, in Korean.

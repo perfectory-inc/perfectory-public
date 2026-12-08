@@ -15,7 +15,7 @@ inputs=(
   "scripts/catalog/pipeline_graph.py"
   "platforms/foundation-platform/orchestration/dags/job_specs.py"
   "platforms/foundation-platform/orchestration/dags/dagster_writes.py"
-  "platforms/foundation-platform/infra/datahub/dataset_names.py"
+  "platforms/foundation-platform/orchestration/dataset_names.py"
   "platforms/foundation-platform/docs/catalog/public-source-endpoint-catalog.v1.json"
   # The naming registry's consumers G1 holds to its areas (root ADR-0626 §1).
   "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-onbid.contract.json"

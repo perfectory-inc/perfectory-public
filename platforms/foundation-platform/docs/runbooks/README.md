@@ -38,7 +38,7 @@ last_reviewed: 2026-07-29
 - [Silver 레인 새로 고침 — 건축HUB 레인의 감독 실행](./silver-refresh.md)
 - [건축물대장 층별 정보(FLOOR) 주기 — 이력 검사·내보내기·DuckDB 적재](./building-register-floor-cycle.md)
 - [필지 ID 원장 첫 등록 — 예약 작업](./parcel-registry.md)
-- [데이터 카탈로그(DataHub) — 설치·로그인·확인](./data-catalog.md)
+- [데이터 카탈로그 — 사실의 자리와 품질 검사](./data-catalog.md)
 - [데이터 흐름 지도 — 읽기 전용 자격 파일·Slack 알림·확인](./operations-map.md)
 - [ai-server 메모리 예산 — 컨테이너 상한과 실측](./host-memory-budget.md)
 - [호스트 디스크 배치 — OS 는 시스템 디스크, Docker·containerd 는 데이터 디스크](./host-layout.md)

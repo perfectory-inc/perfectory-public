@@ -11,14 +11,6 @@
       "dev_mode_reason": "The console is served from the data host at its https origin behind Cloudflare Access (root ADR-0434); the laptop loopback origin of root ADR-0116 §5 is retired with it."
     },
     {
-      "name": "datahub",
-      "display": "DataHub metadata catalog (trial)",
-      "redirect_uris": ["http://127.0.0.1:19002/callback/oidc"],
-      "post_logout_redirect_uris": ["http://127.0.0.1:19002/"],
-      "dev_mode": true,
-      "dev_mode_reason": "The trial catalog is reached from a staff laptop over an SSH tunnel on the loopback; a public https origin turns this off."
-    },
-    {
       "name": "airflow",
       "display": "Airflow data-job scheduler",
       "redirect_uris": ["http://127.0.0.1:19080/auth/oauth-authorized/zitadel"],

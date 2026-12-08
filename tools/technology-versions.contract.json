@@ -31,11 +31,6 @@
     "@tailwindcss/postcss": "4.3.5"
   },
   "container_images": {
-    "acryldata/datahub-actions:v1.7.0.1-slim": "sha256:e55fbb8938b7b33791d554c3eb10c79fde0e88720d7a4d010f88bdd68b062bd3",
-    "acryldata/datahub-frontend-react:v1.7.0.1": "sha256:99513cc1c45e4cc053ceb0f9aeb04a3263a8a747907bb0e85cac2eb03461310d",
-    "acryldata/datahub-gms:v1.7.0.1": "sha256:74e15e982b94d0e147de41d05133ef3df48f74a1004a9c997805e0aa7e010173",
-    "acryldata/datahub-ingestion:v1.7.0.1": "sha256:8845102fd495f2589e1ffc00dbd85cee3cbb700abc20d62fac1929ce95535620",
-    "acryldata/datahub-upgrade:v1.7.0.1": "sha256:c3db54d8fb94bc761be611c014c5ede3fd02daac1f15c8c177d69eceee79a24c",
     "alpine/socat:1.8.1.3": "sha256:0e7fa20211dba39c1759e602901c4b0121a17ab626cdce7f2c001ad73a5f6771",
     "cloudflare/cloudflared:2026.10.7": "sha256:4955524aeaa379e154023d5a027c250f7b35041a2e7e950cf13f144bc9b9c5ba",
     "alpine:3.19": "sha256:6baf43584bcb78f2e5847d1de515f23499913ac9f12bdf834811a3145eb11ca1",
