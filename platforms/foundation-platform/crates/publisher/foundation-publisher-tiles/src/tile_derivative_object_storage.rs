@@ -32,6 +32,24 @@ const READ_SESSION_TOKEN: &str = "FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_SE
 const READ_CREDENTIAL_PROCESS: &str =
     "FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_CREDENTIAL_PROCESS";
 const DEFAULT_PREFIX: &str = "gold/vector-tiles/releases";
+/// Every name the derivative configuration reads; clap is asked for these and no other.
+const SETTINGS: [&str; 15] = [
+    ACCOUNT_ID,
+    ENDPOINT,
+    BUCKET,
+    WRITE_ACCESS_KEY,
+    WRITE_SECRET_KEY,
+    READ_ACCESS_KEY,
+    READ_SECRET_KEY,
+    WRITE_SESSION_TOKEN,
+    WRITE_CREDENTIAL_PROCESS,
+    READ_SESSION_TOKEN,
+    READ_CREDENTIAL_PROCESS,
+    PREFIX,
+    REGION,
+    RUNTIME_ENVIRONMENT_ENV,
+    STAGING_MULTIPART_THRESHOLD_ENV,
+];
 
 /// Dedicated R2 configuration for PMTiles derivative publication.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -53,22 +71,7 @@ pub struct TileDerivativeR2Config {
 impl TileDerivativeR2Config {
     /// Loads and validates the dedicated derivative environment.
     pub fn from_env() -> anyhow::Result<Self> {
-        let given = settings::load_args(
-            [
-                ACCOUNT_ID,
-                ENDPOINT,
-                BUCKET,
-                WRITE_ACCESS_KEY,
-                WRITE_SECRET_KEY,
-                READ_ACCESS_KEY,
-                READ_SECRET_KEY,
-                PREFIX,
-                REGION,
-                RUNTIME_ENVIRONMENT_ENV,
-                STAGING_MULTIPART_THRESHOLD_ENV,
-            ]
-            .map(setting),
-        )?;
+        let given = settings::load_args(SETTINGS.map(setting))?;
         Self::from_lookup(|name| given.optional(name))
     }
 
@@ -201,7 +204,10 @@ fn validate_bucket(bucket: &str) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{TileDerivativeR2Config, DEFAULT_PREFIX};
+    use super::{
+        TileDerivativeR2Config, DEFAULT_PREFIX, READ_CREDENTIAL_PROCESS, READ_SESSION_TOKEN,
+        SETTINGS, WRITE_CREDENTIAL_PROCESS, WRITE_SESSION_TOKEN,
+    };
     use std::collections::BTreeMap;
 
     fn valid() -> BTreeMap<&'static str, String> {
@@ -252,6 +258,18 @@ mod tests {
                 .unwrap(),
             "gold/vector-tiles/releases/parcels-018f0000-0000-7000-8000-000000000001.pmtiles"
         );
+    }
+
+    #[test]
+    fn the_short_pairs_names_are_settings_clap_reads() {
+        for name in [
+            WRITE_SESSION_TOKEN,
+            WRITE_CREDENTIAL_PROCESS,
+            READ_SESSION_TOKEN,
+            READ_CREDENTIAL_PROCESS,
+        ] {
+            assert!(SETTINGS.contains(&name), "{name} is not read");
+        }
     }
 
     #[test]
