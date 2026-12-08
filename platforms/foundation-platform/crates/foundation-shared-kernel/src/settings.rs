@@ -136,6 +136,7 @@ impl Given {
 /// The PostgreSQL address a command connects to, under the name sqlx and every unit give it.
 #[derive(Args, Clone, Debug)]
 pub struct Database {
+    /// The connection string, never printed.
     #[arg(long = "database-url", env = "DATABASE_URL", value_parser = non_blank, hide_env_values = true)]
     pub url: String,
 }
