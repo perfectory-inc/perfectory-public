@@ -44,7 +44,10 @@ AWS 코드 위치에 `audit/import` 와 `audit/digest` 두 자산을 둔다. 모
 ### 2. 원천: CloudTrail 과 GitHub Actions. 새 장기 자격은 없다
 
 - **`aws`(새 원천, 주체를 검증함):** CloudTrail 의 이벤트 기록(LookupEvents, 리전마다 최근 90일, trail 없이)에서 쓰기 사건만,
-  그리고 사람(SSO 역할, 조직 접근 역할, IAM 사용자, root)과 CI(`ci.path`·`ci.root.path` 아래 역할)가 한 것만 들인다.
+  그리고 AWS 서비스(서비스 자신, 서비스 연결 역할)와 플랫폼 자신의 작업 역할(실행 경로 아래 역할, 루트 경로의 `<project>-*`;
+  CI 의 apply 만 만들고 그것은 기록된다)이 한 것을 뺀 나머지를 들인다. 빼는 것만 적고 나머지는 들이므로(닫힌 쪽 실패) 아무도 선언하지
+  않은 역할로 한 변경도 남는다. 사람은 SSO(identity store 사용자 id), 조직 접근 역할, IAM 사용자, root 로, CI(`ci.path`·
+  `ci.root.path` 아래 역할)는 역할과 세션으로 이름을 남긴다. 행위자 검증 값은 가져오기가 늘 거짓으로 넘긴다.
   로그인(`ConsoleLogin`·`GetSigninToken`)은 변경이 아니라 접근이다(ADR-0569 §6). 리전은 서울·us-east-1(IAM 등 전역 서비스)·
   오사카(백업 사본). `source_event_id` 는 `cloudtrail:<EventId>`, 커서는 마지막 사건 시각이고 15분 겹쳐 읽는다(사건은 호출 몇 분 뒤에
   기록에 나타난다). 첫 run 은 90일 전부다.
