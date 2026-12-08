@@ -8870,7 +8870,8 @@
         "kind": "replaced",
         "key": [
           "pnu"
-        ]
+        ],
+        "twin": "gold.parcel_boundary"
       },
       "columns": [
         {
@@ -8934,8 +8935,8 @@
         "unit": "derived"
       }
     },
-    "gold.parcel_boundary_served_versions": {
-      "table_name": "gold.parcel_boundary_served_versions",
+    "gold.parcel_boundary": {
+      "table_name": "gold.parcel_boundary",
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,

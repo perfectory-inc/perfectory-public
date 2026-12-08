@@ -505,3 +505,20 @@
 - **순서.** 병합 → 호스트 배포가 쓰기를 거둔다 → 호스트 `bronze_ledger_export` 가 묶음을 한 번 내보낸다 → AWS 적용의 `ledger-import` 가
   들인다(내보내기가 없으면 실패해 다음 적용에 다시 한다, #2026 과 같음). 그 사이 호스트 API 의 `manifest:promote`/`rollback` 은
   거부되고 매니페스트 읽기는 얼린 사본에서 답한다. API 가 옮길 때 RDS 를 본다(W130).
+
+## 2026-12-09 덧붙임 3: 서빙 필지 경계 판 표는 AWS 레인이 짓고 이름은 `gold.parcel_boundary` 다 (W135, 코디네이터 결정)
+
+§10 이 접두 하나의 입력으로 정한 서빙 표를 AWS 로 옮긴다. 코디네이터가 T2~T4 의 순서와 모양을 정했다(2026-12-09): 접두 자산 넷을
+공통 부품으로 먼저 짓고 필지를 첫 유닛으로 한다. 그 입력이 이 표다.
+
+- **레인.** `gold_parcel_boundary_served_versions_build` 가 같은 id 의 AWS 레인(`run-gold-versions`, BUILD
+  `build-parcel-boundary-served-versions`, xlarge, `handover: none`, `state: table`)이 된다. ADR-0635 덧붙임 B5(W129 #2021)와 같은 꼴이다.
+  호스트 작업은 끈다.
+- **이름.** 규칙 7(ADR-0626)의 최종 이름 `gold.parcel_boundary` 로 Lakekeeper 에 둔다(옛 Gold 계약의 `twin`, `renames` 줄 지움).
+- **그림자가 아니다.** 이 표를 읽는 것은 §2 의 타일 자산이므로 `Serves::Table("gold.parcel_boundary")` 다. 입력은 머리에서 읽는다.
+  Spark 서빙 Gold(`parcel_served_gold`)는 읽는 이가 없어 영구히 끈다. 그 표의 빌드를 따르던 `UNTAGGED_BUILDS`·`untagged_shadow` 와
+  넘겨받기 검사 `takeover_equal` 선언도 지운다. 옛 표의 행은 그대로 둔다(덧붙이기만).
+- **입력 목록.** 빌드가 고정해 읽는 `silver.legal_dong_code_change` 를 그래프의 간선으로 더했다. 레인의 표 목록(ADR-0624 A1)이
+  그것을 허락해야 카탈로그가 읽는다.
+- **비용(계산).** Fargate xlarge(4 vCPU·16 GB, arm64) 약 0.21 USD/시간. 새 판(평월 한 번) 때 전체 빌드 약 1,800 초(호스트 계산값)라
+  한 번에 약 0.1 USD, 달에 0.1~0.2 USD. 판이 그대로인 날은 계획만 하고 끝난다.

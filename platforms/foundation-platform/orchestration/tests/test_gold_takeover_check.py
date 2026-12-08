@@ -91,7 +91,7 @@ class Declared(unittest.TestCase):
     def test_the_repository_s_shadow_lanes_declare_the_check(self):
         definitions = [json.loads(path.read_text(encoding="utf-8"))
                        for path in sorted((PLATFORM / "definitions").glob("*.definition.json"))]
-        for table in ("gold.parcel_boundary_served_versions", "gold.parcel_panel_versions", "gold.unit_price_versions",
+        for table in ("gold.parcel_panel_versions", "gold.unit_price_versions",
                       "silver.unit_official_price_versions"):
             with self.subTest(table=table):
                 self.assertEqual(check.declared(run(table=table), definitions, {}), [(table, "41")])
@@ -99,7 +99,7 @@ class Declared(unittest.TestCase):
         for table in ("gold.parcel_energy_use", "gold.parcel_register_master",
                       "gold.parcel_demolition", "gold.parcel_factories_versions",
                       "gold.parcel_sub_parcel", "gold.parcel_building_permit",
-                      "gold.lineage_review_queue", "gold.industrial_complex_profile"):
+                      "gold.lineage_review_queue", "gold.industrial_complex_profile", "gold.parcel_boundary"):
             with self.subTest(taken_over=table):
                 self.assertEqual(check.declared(run(table=table, shadow_of=None), definitions, {}), [])
                 self.assertEqual(check.declared(run(table=table), definitions, {}), [])

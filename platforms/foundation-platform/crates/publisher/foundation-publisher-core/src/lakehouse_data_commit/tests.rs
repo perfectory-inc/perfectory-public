@@ -108,7 +108,7 @@ fn a_decimal_column_holds_only_its_own_precision_and_scale() -> anyhow::Result<(
     Ok(())
 }
 
-/// `gold.parcel_boundary_served_versions` keeps each parcel's geometry as WKB bytes
+/// `gold.parcel_boundary` keeps each parcel's geometry as WKB bytes
 /// (`binary`): the table is created with an Iceberg binary column, a staged `DuckDB` BLOB
 /// (bytes with no annotation) holds it and a text column does not, and no bound is recorded.
 #[test]
@@ -138,7 +138,7 @@ fn a_binary_column_is_bytes_with_no_annotation_and_records_no_bounds() -> anyhow
     // The creation the first shadow build refused (2026-11-22 18:11Z).
     let served = lakehouse_domain::industrial_complex_lakehouse_contracts()
         .iter()
-        .find(|contract| contract.table_name == "gold.parcel_boundary_served_versions")
+        .find(|contract| contract.table_name == "gold.parcel_boundary")
         .context("the served parcel boundaries' versions contract")?;
     let (schema, _, _) = contract_layout(served)?;
     let geometry = schema

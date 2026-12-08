@@ -604,7 +604,7 @@ mod tests {
     ) -> anyhow::Result<()> {
         let columns = compared_columns(
             contract("gold.parcel_boundary_served")?,
-            contract("gold.parcel_boundary_served_versions")?,
+            contract("gold.parcel_boundary")?,
         );
         assert_eq!(
             columns,
