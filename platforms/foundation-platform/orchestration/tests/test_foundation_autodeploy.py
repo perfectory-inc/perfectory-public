@@ -1343,7 +1343,7 @@ class TheWholeDeploy(unittest.TestCase):
         self.assertNotIn("dags trigger", (self.root / "airflow.log").read_text())
 
     def test_a_catalog_that_does_not_come_up_fails_the_deploy_after_the_dags_are_back(self):
-        # The release applies infra/datahub itself (2026-10-16: #628 merged and waited for sudo).
+        # The release takes the removed data catalog's containers down itself (root ADR-0609 §4).
         # It runs last, so a catalog that fails alerts without holding any job.
         result = self.deploy(FIXTURE_FAIL_AT="datahub")
         self.assertNotEqual(result.returncode, 0)

@@ -5,7 +5,7 @@ Pure Python with no Airflow import, so the code the DAGs run is the code the tes
 - the job list:        orchestration/jobs.v1.json
 - how a job runs:      its systemd service in infra/systemd (only checked to exist here)
 - inputs and outputs:  the endpoints of the pipeline-graph edges a job names
-                       (docs/catalog/pipeline-graph.v1.json), named by infra/datahub/dataset_names.py
+                       (docs/catalog/pipeline-graph.v1.json), named by orchestration/dataset_names.py
 - what starts a job:   its `started_by` (root ADR-0171): its schedule, or an event on one of its
                        inputs that another job's run changed, with the schedule as the fallback.
                        Which job feeds which is read from the same inputs and outputs, so there is
@@ -129,8 +129,8 @@ OUTCOME_TAIL_BYTES = 64 * 1024
 # a key of the input versions it owes. The DAG starts the job once per key.
 OWED_LINE = re.compile(r"^foundation-asset-owed ([a-z][a-z0-9_]*) ([0-9a-f]{16})\r?$", re.MULTILINE)
 
-sys.path.insert(0, str(PLATFORM_ROOT / "infra" / "datahub"))
-from dataset_names import name_of, platform_of, urn_of  # noqa: E402
+sys.path.insert(0, str(PLATFORM_ROOT / "orchestration"))
+from dataset_names import name_of, platform_of  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -1100,7 +1100,6 @@ def dependency_document(jobs=None, graph=None):
         return [
             {
                 "dataset": asset_uri((platform_of(nodes[node_id]), name_of(nodes[node_id]))),
-                "catalog_urn": urn_of(platform_of(nodes[node_id]), name_of(nodes[node_id])),
                 "node_id": node_id,
                 "title": nodes[node_id]["title"],
                 "kind": nodes[node_id]["type"],

@@ -287,7 +287,7 @@ class ByPnuServingBake(unittest.TestCase):
         for relative in ("infra/lakehouse/spark/jobs/by_pnu_kinds.py", "infra/lakehouse/spark/jobs/platform_contracts.py",
                          "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
                          "orchestration/dags/job_specs.py", "orchestration/dags/dagster_writes.py",
-                         "orchestration/jobs.v1.json", "docs/catalog/pipeline-graph.v1.json", "infra/datahub/dataset_names.py",
+                         "orchestration/jobs.v1.json", "docs/catalog/pipeline-graph.v1.json", "orchestration/dataset_names.py",
                          "scripts/ops/lane_follow_gate.py", "scripts/ops/iceberg_metadata.py"):
             (release / relative).parent.mkdir(parents=True, exist_ok=True)
             (release / relative).write_bytes((job_specs.PLATFORM_ROOT / relative).read_bytes())

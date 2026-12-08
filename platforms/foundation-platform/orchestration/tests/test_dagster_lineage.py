@@ -112,11 +112,6 @@ class ARunDagsterDecidesReportsItself(unittest.TestCase):
         self.assertEqual(lineage.try_run_id(run_id, 0), lineage.try_run_id(run_id, 0))
         self.assertNotEqual(lineage.try_run_id(run_id, 0), lineage.try_run_id(run_id, 1))
 
-    def test_the_code_server_reports_where_airflow_does(self):
-        compose = (PLATFORM / "compose.orchestration.yml").read_text(encoding="utf-8")
-        self.assertIn("AIRFLOW__OPENLINEAGE__TRANSPORT: *openlineage-transport", compose)
-        self.assertIn("FOUNDATION_OPENLINEAGE_TRANSPORT: *openlineage-transport", compose)
-
 
 if __name__ == "__main__":
     unittest.main()

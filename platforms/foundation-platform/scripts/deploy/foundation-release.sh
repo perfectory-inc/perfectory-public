@@ -1205,36 +1205,23 @@ run_one_off_step() {
   fi
 }
 
-# The data catalog's containers follow the release (root ADR-0117 §7): DataHub is its own Compose
-# project, run by datahub-runtime.sh from secrets only root reads, so a merged change to
-# infra/datahub/compose.yml used to wait for someone with sudo (2026-10-16, #628). This recreates
-# the services whose rendered config differs from their container's (the hash Compose itself
-# compares). Compose keeps the order it owns: a changed GMS brings its system-update one-shot
-# first, as DataHub's own `up` does (the-deploy-does-not-restate-the-compose-chain). Nothing
-# changed: nothing is touched. datahub-runtime.sh waits until the UI and GMS answer.
-apply_datahub() {
-  assert_current_release
-  local runtime="${release_root}/current/scripts/deploy/datahub-runtime.sh" work changed
-  # Under host_scope collection it is stopped, not removed (host-scope.sh, root ADR-0625).
-  host_scope_functions
-  if datahub_stopped_by_scope; then return 0; fi
-  # The state is the contract's datahub.state_dir; a host installed elsewhere is adopted once.
-  python3 -I -B "${release_root}/current/scripts/deploy/datahub_state.py" adopt
-  work="$(mktemp -d)"
-  "${runtime}" config --hash '*' >"${work}/config"
-  docker ps -a --filter label=com.docker.compose.project=datahub     --format '{{.Label "com.docker.compose.service"}} {{.Label "com.docker.compose.config-hash"}}' >"${work}/running"
-  changed="$(python3 -I -B "${release_root}/current/scripts/deploy/datahub_changes.py" "${work}/config" "${work}/running")"
-  rm -rf "${work}"
-  if [[ -z "${changed}" ]]; then
-    printf 'datahub: every service already runs its rendered config
-'
-    return 0
+# The data catalog is gone (root ADR-0609 §4): the deploy removes the `datahub` Compose project's
+# containers and networks itself, no hand step, and the shared metadata network nothing joins any more.
+# Its volumes stay 30 days; removing them is another PR (the one step that cannot be undone). Nothing
+# left: nothing is touched.
+remove_datahub() {
+  local ids network
+  ids="$(docker ps -aq --filter label=com.docker.compose.project=datahub)"
+  if [[ -n "${ids}" ]]; then
+    # shellcheck disable=SC2086 # one container id per word
+    docker rm -f ${ids} >/dev/null
+    printf 'datahub: removed its containers, volumes kept (root ADR-0609 §4)\n'
   fi
-  printf 'datahub: recreating %s
-' "$(tr '
-' ' ' <<<"${changed}")"
-  # shellcheck disable=SC2086 # one service name per word
-  "${runtime}" up -d ${changed}
+  for network in $(docker network ls -q --filter label=com.docker.compose.project=datahub) metadata-shared; do
+    docker network inspect "${network}" >/dev/null 2>&1 || continue
+    docker network rm "${network}" >/dev/null 2>&1 \
+      || printf 'datahub: network %s still has members; the next deploy removes it\n' "${network}"
+  done
 }
 
 # The staging smoke (root ADR-0177): the installed, not yet current, release runs a few real inputs
@@ -1322,7 +1309,7 @@ case "${command}" in
     ;;
   datahub)
     [[ "$#" == 1 ]] || usage
-    apply_datahub
+    remove_datahub
     ;;
   observability)
     [[ "$#" == 1 ]] || usage

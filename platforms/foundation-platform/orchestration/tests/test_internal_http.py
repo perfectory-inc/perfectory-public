@@ -109,9 +109,9 @@ class DataQualityJobTests(unittest.TestCase):
         quiet.start()
         self.addCleanup(quiet.stop)
 
-    def test_one_gms_503_does_not_fail_the_day(self):
-        # The one question the job still asks DataHub, once per contract (root ADR-0609 §2).
-        answers = [http_error(503), FakeResponse(b'{"data": {"dataset": null}}')]
+    def test_one_dagster_503_does_not_fail_the_day(self):
+        # The question the job asks Dagster's read-only web server (root ADR-0609 §2).
+        answers = [http_error(503), FakeResponse(b'{"data": {"assetNodes": []}}')]
 
         def urlopen(request, timeout):
             answer = answers.pop(0)
@@ -120,7 +120,7 @@ class DataQualityJobTests(unittest.TestCase):
             return answer
 
         with mock.patch.object(urllib.request, "urlopen", urlopen):
-            self.assertFalse(self.job.checked_in_datahub("contract"))
+            self.assertEqual(self.job.graphql("http://dagster/graphql", "{ assetNodes { id } }"), {"assetNodes": []})
         self.assertEqual(self.sleep.call_count, 1)
 
     def publisher_answers(self, *exits):

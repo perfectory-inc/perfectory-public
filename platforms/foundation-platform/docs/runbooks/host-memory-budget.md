@@ -49,7 +49,6 @@ Spark는 `compose run --rm`으로 작업할 때만 실행한다. 기본 명령�
 |---|---|---|
 | Trino | 16g (힙 상한 12.8GB, 하한 1.6GB, 질의당 8GB) | 보관된 질의 100개 중 가장 큰 것이 7.0GB(2026-09-25). 질의 한도는 `infra/lakehouse/trino/config.properties`, 힙은 `infra/lakehouse/trino/jvm.config`. 하한이 상한과 같던 때는 쉬는 동안에도 12.9GiB 를 잡고 있었다(2026-10-29, [ADR-0343](../../../../docs/adr/0343-an-always-on-service-holds-only-what-it-is-using.md) §2) |
 | Spark | 20g (드라이버 힙 16g) | 아래 "Spark 측정" |
-| DataHub 7개 | 합계 7.1g (+ 업그레이드 작업 1g) | 실측 약 4.5GB. actions 는 137MB 를 써서 512m |
 | Airflow 5개 | 합계 2.8g (+ DB 이전 작업 1g) | 2026-10-01 실측 합계 약 0.75GB |
 | Foundation PostgreSQL | 4g | `shared_buffers` 160MB, 실측 165MB. 대량 적재 때의 작업 메모리와 페이지 캐시를 위한 여유 |
 

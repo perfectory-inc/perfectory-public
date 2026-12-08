@@ -266,7 +266,6 @@ mod tests {
             reads: Vec::new(),
             writes: vec![ScheduledJobDataset {
                 dataset: format!("iceberg://silver.{id}"),
-                catalog_urn: String::new(),
                 node_id: format!("node-{id}"),
                 title: String::new(),
                 kind: "silver_table".to_owned(),

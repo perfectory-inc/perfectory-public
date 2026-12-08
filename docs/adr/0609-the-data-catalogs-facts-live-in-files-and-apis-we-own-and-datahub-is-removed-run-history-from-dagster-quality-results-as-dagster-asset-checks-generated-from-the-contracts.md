@@ -180,3 +180,19 @@ ADR-0145)에 짝이 없는 코드 아래의 행을 센다. 하나라도 있으�
 `check_contracts`)을 레인의 카탈로그 클라이언트와 발행기의 `lakehouse-query`(Lakekeeper 모드)로 돌리고, 첫 실행부터 ERROR 다(이 계약들은
 전환 전에 호스트에서 판정되었다). 실패하면 run 이 실패하고 `alerts.py` 의 run 실패 경보가 알린다. 지역 규칙(`contract_region_codes_paired`)은
 그것이 읽는 법정동 코드 표가 카탈로그에 올 때까지 AWS 에서 선언되지 않는다(그 전환이 레인에 그 표의 `select` 를 더한다).
+
+## 덧붙임 2026-12-09 (W137): PR 4 를 이렇게 했다
+
+- 배포 9단계(`foundation-release.sh datahub`)가 `datahub` compose 프로젝트의 컨테이너와 네트워크, 아무도 붙지 않는 `metadata-shared`
+  네트워크를 지운다. 사람 단계는 없다. 볼륨은 남긴다(§4, 30일 뒤 다른 PR). 남은 것이 없으면 아무것도 하지 않는다.
+- 지운 것: `apply_datahub`·`datahub-runtime.sh`·`datahub_changes.py`·`datahub_state.py`·호스트 범위의 `datahub_stopped_by_scope`,
+  `compose.metadata-bridge.yml`, 호스트 배치의 `datahub`·준비 주소, 런타임 비밀의 `FOUNDATION_PLATFORM_DATAHUB_UI_URL`, 플랫폼 정의의
+  compose 프로젝트·메모리 등급, Zitadel 앱 목록의 `datahub`, 이미지 핀 다섯, 응답의 `links.catalog_url`·`datasets[].catalog_urn`.
+- **보관 폴더는 두지 않는다.** 남겨 둔 compose 파일은 compose 지킴이와 이미지 핀 규칙 아래에 계속 있게 된다. 레시피 둘과 compose 파일의
+  보관본은 git 기록이다(이 덧붙임의 커밋 바로 앞의 `platforms/foundation-platform/infra/datahub/`). §5 의 길은 그대로다.
+- OpenLineage 송신처를 지웠다: Airflow 공급자의 `transport`·`namespace` 와 Dagster op 의 `FOUNDATION_OPENLINEAGE_TRANSPORT`.
+  `lineage.py` 는 §4 대로 송신처 없음으로 남는다(그 값이 없으면 보내지 않는다).
+- 품질 작업이 DataHub 에 묻던 "전에 판정됨"(§2, 한시)을 지웠다. 호스트의 `first-checked.json` 을 읽기 전용으로 보는 단계는 하지 못했다
+  (호스트 범위 `collection` 이라 호스트의 품질 작업은 꺼져 있다, ADR-0625). 그래서 파일에 없는 계약은 처음 판정되는 계약처럼 7일 WARN 이다.
+- Zitadel 에 이미 만든 `datahub` 앱은 `configure-zitadel.sh` 가 지우지 않는다(목록에 있는 것을 만들기만 한다). 남은 앱은 로그인할 곳이
+  없는 등록이다. 호스트 env 파일에 남은 `FOUNDATION_PLATFORM_DATAHUB_UI_URL` 줄은 아무도 읽지 않는다.

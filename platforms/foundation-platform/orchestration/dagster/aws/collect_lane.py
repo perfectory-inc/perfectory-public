@@ -845,7 +845,7 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None):
 
         totals = module.new_totals()
         module.check_contracts(paths, totals, read=read, first_checked=first_checked, latest=latest,
-                               judged_before=lambda _contract: True, publish=publish)
+                               publish=publish)
         if region_rule_here():
             module.check_region_codes(paths, totals, read=read, first_checked=first_checked, latest=latest,
                                       publish=publish)

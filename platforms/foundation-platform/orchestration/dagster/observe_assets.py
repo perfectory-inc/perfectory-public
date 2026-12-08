@@ -29,7 +29,7 @@ if str(DAGS) not in sys.path:
     sys.path.insert(0, str(DAGS))
 
 import job_code_version  # noqa: E402
-import job_specs  # noqa: E402  (beside foundation_jobs.py; it adds infra/datahub to the path)
+import job_specs  # noqa: E402  (beside foundation_jobs.py; it adds orchestration/ to the path)
 from dataset_names import name_of, platform_of  # noqa: E402
 
 
