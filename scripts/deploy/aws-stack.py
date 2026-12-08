@@ -95,7 +95,8 @@ CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
 RELEASE_IMAGES = ROOT / "scripts" / "deploy" / "aws-release-images.py"
 SEARCH_DEPTH = 100
 # The release variables aws-release-images.py writes; code_location_image is a Lakekeeper stack's name for one.
-RELEASE_VARIABLES = {"dagster_image", "dagster_service_image", "maintenance_image", "runtime_image", "raon_image"}
+RELEASE_VARIABLES = {"dagster_image", "dagster_service_image", "maintenance_image", "runtime_image", "raon_image",
+                     "tiles_image"}
 # The one-off task runner the stacks share (infra/aws/pre-deploy.sh), and the SQL a retired Lakekeeper stack's drop
 # task runs on the database instance it shared (root ADR-0633).
 ONE_OFF = PLATFORM / "infra" / "aws" / "pre-deploy.sh"

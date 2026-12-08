@@ -160,7 +160,7 @@
         "applied_by": "ci",
         "after": "lakekeeper-prod",
         "after_reason": "The catalog first, as the switch runbook orders it (docs/runbooks/lakekeeper.md, 구성 요소 전환): a lane's catalog slot, client and grants exist before the code location that starts the lane. 2026-12-01 21:24Z platform went first, ILIS's new load lane started on its first evaluation, found its slot empty (written 21:26Z) and, being started only by its inputs, never ran again until a person started it (W109g). The order only, not a gate (W131, coordinator 2026-12-05): the platform's job runs after the catalog's whatever its result, since on 2026-12-04 five of six failed applies were the catalog's and each skipped the platform; a load lane that meets its slot not yet written waits for it (collect.waiting_load_cron) instead of failing. The catalog stacks read only what the platform already holds (its VPC and security groups), and a slot's policy names the lane's run role by ARN in a condition, so a role the platform adds later is no obstacle.",
-        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "maintenance_image", "runtime_image", "raon_image"]
+        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "maintenance_image", "runtime_image", "raon_image", "tiles_image"]
       },
       "ci": {
         "dir": "infra/aws-ci",

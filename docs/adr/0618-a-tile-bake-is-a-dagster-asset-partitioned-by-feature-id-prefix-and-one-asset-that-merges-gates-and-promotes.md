@@ -440,3 +440,31 @@
 (`platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/pmtiles_merge.rs`, #1685)와 입력의 버전이 찾는 통째 빌드의
 표시(`foundation.build-scope`, `platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_commit.rs`).
 없는 것: §2 의 자산(§11 의 패치 자산까지)과 그 job 의 Dagster 정의, 열린 질문 4~8 의 답.
+
+
+## 2026-12-09 덧붙임: 타일 도구는 레인의 run 이 띄우는 제 태스크에서 돈다 (W135, 코디네이터 결정)
+
+§4 의 "run 태스크가 굽는다 — 타일만의 코드 위치" 를 바꾼다. 코디네이터 결정(2026-12-09, W135 의 물음 Q2)은 늘 켠 코드 서버를
+하나 더 두는 것(월 약 12.5 USD, ADR-0616 §10)도, 모든 레인 이미지에 GDAL·tippecanoe 를 넣는 것(이미지마다 약 350 MB)도 아니다.
+**타일 굽기 레인의 run 이 Dagster Pipes 로 띄우는 제 ECS 태스크**에서 레인의 명령 전체가 돈다. RAON 묶음 태스크와 같은 길이다
+(ADR-0170 의 2026-12-03 W123h 주석, `orchestration/dagster/aws/task_lane.py`).
+
+- **계약.** `collect.lanes.<id>.task`: 그 레인의 run 전체가 도는 태스크(계열·컨테이너·이미지 `tiles`·크기·`ephemeral_storage_gib`).
+  `files.task`(파일 단계만)와 함께 `collect_lane.task_of` 하나로 읽는다. 레인 하나에 태스크는 하나다.
+- **§4 가 Pipes 태스크를 버린 까닭 둘에 대한 답.** (1) 크기: 디스크·메모리·vCPU 는 run 태그가 아니라 **태스크 정의 자신**이
+  계약에서 갖는다(`infra/aws/task-lanes.tf`, 20 GiB 를 넘는 임시 디스크는 `ephemeral_storage`). 그래서 run 태그가 둘째 태스크에 닿지
+  않는 문제가 없다. (2) 곁에 서 있는 run 태스크: 레인의 run 태스크는 기다리기만 한다. 그 값은 가장 작은 크기
+  (0.25 vCPU / 1 GB ARM)에서 시간당 약 0.013 USD 다(계산, ADR-0616 §10 의 단가). 필지 전량 굽기 한 번(태스크 합 약 4 시간,
+  §8 의 가정)에 약 0.05 USD 다.
+- **이미지.** `orchestration/dagster/Dockerfile.aws-tiles`(linux/arm64). 바탕은 `config/tile-bake-containers.contract.json` 이
+  고정한 GDAL 이미지(다중 플랫폼 색인의 digest, 그 판의 arm64)다. tippecanoe 는 같은 원천 커밋(`infra/tiles/tippecanoe/Dockerfile`)을
+  이 플랫폼으로 짓는다. 여기에 같은 run 의 발행기와 DuckDB 확장 파일, 레인 실행기(`requirements-task-lane.txt`, RAON 과 같은 잠금)를
+  더한다. 릴리스의 `aws-images` 작업이 짓는다. 올리기 전에 네트워크 없이 두 도구가 계약의 배너로 답하는지 본다.
+- **발행기.** `FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_TOOLS=installed`(이미지가 정한다)이면 `docker run` 대신 PATH 의 `ogr2ogr`·`tippecanoe` 를
+  부르고, 인자의 `/w/…` 는 작업 폴더의 경로다. 굽기 레시피(`bake_inputs`)는 이미지 이름과 `/w` 인자 그대로라 바뀌지 않는다.
+  호스트에서도 AWS 에서도 같은 접두는 같은 타일 파일 이름이다. 두 도구 모두 돌리기 전에 `--version` 배너를 확인한다
+  (GDAL 은 계약에 `GDAL 3.10.2` 를 더했다). 도구마다의 메모리 상한은 태스크의 크기가 대신한다.
+- **ADR-0170 W123h 주석의 "레인 자체의 `task` 를 거부한다" 를 바꾼다.** 레인 자체의 태스크는 `tiles` 이미지·ARM64 만 허용한다
+  (`orchestration/tests/test_task_lane.py`). Graviton 밖은 여전히 RAON 의 파일 단계 하나뿐이다.
+- **이 덧붙임의 PR 은 어느 레인에도 태스크를 선언하지 않는다.** 그래서 태스크 정의가 생기지 않고 AWS 비용은 0 이다(이미지는 GHCR
+  공개 패키지, ADR-0619 §7). 첫 레인은 다음 PR 이 선언하고, 그 PR 이 크기와 금액을 적는다.

@@ -727,6 +727,12 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
     return env
 
 
+def task_of(lane):
+    """The ECS task a lane's work runs in, or None: its whole run's (`task`, W135: the map tile bakes, whose tools only
+    the tiles image holds) or its files' (`files.task`, root ADR-0170: the RAON archives)."""
+    return lane.get("task") or lane.get("files", {}).get("task")
+
+
 def command(lane, program=None, files=None, task=False):
     """The argv of the lane's command, of its files' command when `files` are given, or of its files' task's command
     (`files.task.command`, task_lane.py) with `task`."""
@@ -773,7 +779,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
                 env[f"{lane['env_prefix']}_FILE_IDS"] = ",".join(files)
             if task:
                 env.update({f"{lane['env_prefix']}_{name}": value
-                            for name, value in lane["files"]["task"]["environment"].items()})
+                            for name, value in task_of(lane).get("environment", {}).items()})
             report = launch(command(lane, program, files, task), unblank(env))
         finally:
             written = None

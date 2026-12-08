@@ -5,6 +5,7 @@
     "gdal": {
       "image": "ghcr.io/osgeo/gdal:ubuntu-small-3.10.2@sha256:a2af3ef63be13b35790ce7a508ff395c409ef7a0b8ddc5ab9685dd4518af9779",
       "reason": "ubuntu-small carries GEOS, which -makevalid needs; alpine-small does not.",
+      "version_banner": "GDAL 3.10.2",
       "memory_limit": "4g",
       "memory_reason": "ogr2ogr streams the CSV row by row into the GeoJSON sequence; 4g is headroom over the Seoul pilot, not a measurement. The first national bake re-measures it (root ADR-0133 §7)."
     },

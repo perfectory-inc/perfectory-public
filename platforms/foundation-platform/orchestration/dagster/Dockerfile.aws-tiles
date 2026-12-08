@@ -1,0 +1,50 @@
+# The tiles task image (W135; root ADR-0618 §4 as the coordinator decided it on 2026-12-09): the map tile bakes run in an
+# ECS task of their own that their lane's run starts through Dagster Pipes (orchestration/dagster/aws/task_lane.py, as
+# the RAON archives' task), so no code server stays on for GDAL and tippecanoe and no other lane's image carries them.
+# The task holds the lane's whole command (the contract's collect.lanes.<id>.task): the publisher, its DuckDB extension
+# files, GDAL and tippecanoe, which the bake runs installed (FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_TOOLS=installed, not
+# docker run), and the lane runner's Python. linux/arm64 only (root ADR-0620), built on the arm64 runner by
+# scripts/deploy/aws-images-build.py on three named build contexts of the same run:
+#   foundation-outbox-publisher:local   the publisher image of this commit for the target platform
+#   foundation-engine-extensions:local  the extension files duckdb-extensions.contract.json pins for that platform
+#   foundation-tippecanoe:local         infra/tiles/tippecanoe/Dockerfile for that platform: the pinned source commit
+# Its base is the GDAL image config/tile-bake-containers.contract.json pins, by the digest of its multi-platform index,
+# so the GDAL here is that release for arm64; the bake checks both tools' version banners before it runs them.
+
+# The lane runner's packages (requirements-task-lane.txt, every wheel pure Python and checked by hash), installed for the
+# base's Python 3.12 by the code location's own pinned Python image: the GDAL image carries python3 but no pip or venv.
+FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS lane
+COPY orchestration/dagster/requirements-task-lane.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --disable-pip-version-check --require-hashes --only-binary=:all: \
+        --python-version 3.12 --target /opt/lane -r /tmp/requirements.txt
+
+FROM ghcr.io/osgeo/gdal:ubuntu-small-3.10.2@sha256:a2af3ef63be13b35790ce7a508ff395c409ef7a0b8ddc5ab9685dd4518af9779
+
+COPY --from=lane /opt/lane /opt/lane
+COPY --from=foundation-tippecanoe:local /usr/local/bin/tippecanoe /usr/local/bin/tippecanoe
+COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-publisher /opt/foundation-platform/release/foundation-outbox-publisher
+COPY --from=foundation-engine-extensions:local / /opt/foundation-platform/release/duckdb-extensions/
+
+# What the lane runner reads at run time, at its paths in the platform tree, as the code location image has them
+# (Dockerfile.aws; the generated artifacts of root ADR-0418 are made before the build).
+COPY orchestration /opt/foundation-platform/current/orchestration
+COPY config /opt/foundation-platform/current/config
+COPY definitions /opt/foundation-platform/current/definitions
+COPY contracts /opt/foundation-platform/current/contracts
+COPY infra/lakehouse/contracts /opt/foundation-platform/current/infra/lakehouse/contracts
+COPY docs/catalog /opt/foundation-platform/current/docs/catalog
+COPY infra/datahub/dataset_names.py /opt/foundation-platform/current/infra/datahub/dataset_names.py
+
+RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin lane
+
+# The bake runs the tools this image holds, not docker run (lakehouse_tile_bake.rs ToolPlace).
+ENV FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_TOOLS=installed \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/opt/lane \
+    PATH="/opt/foundation-platform/release:${PATH}"
+USER lane
+WORKDIR /opt/foundation-platform/current
+# The run gives the task its command (task_lane.lane_task_params).
+ENTRYPOINT []
+CMD ["/usr/bin/python3", "/opt/foundation-platform/current/orchestration/dagster/aws/task_lane.py"]

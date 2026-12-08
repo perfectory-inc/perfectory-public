@@ -674,6 +674,9 @@ struct Config {
     /// The Compose project of the job that runs the bake: GDAL and tippecanoe carry its labels so
     /// the unit's ExecStopPost removes them after a timeout, with the job's Spark container.
     container_project: Option<String>,
+    /// Where GDAL and tippecanoe run (`{PREFIX}_TOOLS`, W135): the host's pinned containers, or the
+    /// AWS tiles task, whose image holds both tools.
+    tools: ToolPlace,
     /// ADR-0253: bake and gate only; nothing is recorded, uploaded or promoted.
     rehearsal: bool,
     /// ADR-0262: the contract's maxzoom detail for this unit, if it sets one.
@@ -753,6 +756,7 @@ impl Config {
             container_project: container_project(optional_env_value(&format!(
                 "{PREFIX}_CONTAINER_PROJECT"
             ))?)?,
+            tools: tool_place(optional_env_value(&format!("{PREFIX}_TOOLS"))?)?,
             rehearsal: rehearsal_flag(optional_env_value(&format!("{PREFIX}_REHEARSAL"))?)?,
             maxzoom_detail: None,
             partition_prefix: None,
@@ -863,17 +867,85 @@ async fn read_active_static(pool: &PgPool, config: &Config) -> anyhow::Result<Ac
     })
 }
 
-async fn docker(
-    args: Vec<OsString>,
+/// Where GDAL and tippecanoe run (W135, root ADR-0618 §4). `container` (unset too) is the host's:
+/// `docker run` of the contract's pinned images under their memory caps (`run_args`). `installed` is
+/// the AWS tiles task (Fargate runs no Docker): its image is built on the same pinned GDAL image and
+/// the same tippecanoe source commit and holds both on its PATH; the task's memory is the cap. The
+/// recipe (`bake_inputs`) names the images and the `/w` arguments either way, so a partition baked
+/// in one place is the same archive name in the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolPlace {
+    Container,
+    Installed,
+}
+
+/// `{PREFIX}_TOOLS`: unset or `container`, or `installed`; anything else is refused.
+pub fn tool_place(value: Option<String>) -> anyhow::Result<ToolPlace> {
+    match value.as_deref() {
+        None | Some("container") => Ok(ToolPlace::Container),
+        Some("installed") => Ok(ToolPlace::Installed),
+        Some(other) => bail!("{PREFIX}_TOOLS is {other:?}; it is container or installed"),
+    }
+}
+
+/// The two pinned tools.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    Ogr2ogr,
+    Tippecanoe,
+}
+
+impl Tool {
+    fn program(self) -> &'static str {
+        match self {
+            Self::Ogr2ogr => "ogr2ogr",
+            Self::Tippecanoe => "tippecanoe",
+        }
+    }
+}
+
+/// The program and argv of one tool run. `args` name the work directory as `/w` (the container's
+/// mount); installed, those paths are the work directory's own. GDAL's image takes the program as
+/// its command; tippecanoe's image runs it as its entry point.
+pub fn tool_command(
+    place: ToolPlace,
+    tool: Tool,
+    work: &Path,
+    image: &Image,
+    project: Option<&str>,
+    args: &[OsString],
+) -> (OsString, Vec<OsString>) {
+    match place {
+        ToolPlace::Container => {
+            let mut argv = run_args(work, image, project);
+            if tool == Tool::Ogr2ogr {
+                argv.push(tool.program().into());
+            }
+            argv.extend(args.iter().cloned());
+            ("docker".into(), argv)
+        }
+        ToolPlace::Installed => (
+            tool.program().into(),
+            args.iter()
+                .map(
+                    |arg| match arg.to_str().and_then(|text| text.strip_prefix("/w/")) {
+                        Some(rest) => work.join(rest).into_os_string(),
+                        None => arg.clone(),
+                    },
+                )
+                .collect(),
+        ),
+    }
+}
+
+async fn run_tool(
+    (program, args): (OsString, Vec<OsString>),
     timeout: Duration,
     label: &str,
 ) -> anyhow::Result<std::process::Output> {
     let output = tokio::time::timeout(
         timeout,
-        Command::new("docker")
-            .args(args)
-            .kill_on_drop(true)
-            .output(),
+        Command::new(program).args(args).kill_on_drop(true).output(),
     )
     .await
     .with_context(|| format!("{label} exceeded its time bound"))?
@@ -1106,68 +1178,95 @@ async fn bake_unit(
     ensure_maxzoom_detail_reaches_render_max_zoom(layer, config.maxzoom_detail)?;
     let source_srs = format!("EPSG:{srid}");
     let project = config.container_project.as_deref();
-    let mut gdal = run_args(work, &images.gdal, project);
-    gdal.extend(
-        [
-            "ogr2ogr",
-            "-f",
-            "GeoJSONSeq",
-            "/w/served.geojsons",
-            "/w/served.csv",
-            "-oo",
-            "GEOM_POSSIBLE_NAMES=geometry",
-            "-oo",
-            "KEEP_GEOM_COLUMNS=NO",
-            "-s_srs",
-            source_srs.as_str(),
-            "-t_srs",
-            "EPSG:4326",
-            "-makevalid",
-            "-nlt",
-            "PROMOTE_TO_MULTI",
-            "-lco",
-            "RS=NO",
-            "-lco",
-            "COORDINATE_PRECISION=7",
-        ]
-        .map(OsString::from),
-    );
-    docker(gdal, config.tool_timeout, "ogr2ogr").await?;
+    let tool = |tool: Tool, args: &[OsString]| {
+        let image = match tool {
+            Tool::Ogr2ogr => &images.gdal,
+            Tool::Tippecanoe => &images.tippecanoe,
+        };
+        tool_command(config.tools, tool, work, image, project, args)
+    };
+    let gdal_banner = run_tool(
+        tool(Tool::Ogr2ogr, &["--version".into()]),
+        config.tool_timeout,
+        "ogr2ogr --version",
+    )
+    .await?;
+    ensure_banner(
+        "ogr2ogr",
+        &gdal_banner,
+        images.gdal.version_banner.as_deref(),
+    )?;
+    let gdal: Vec<OsString> = [
+        "-f",
+        "GeoJSONSeq",
+        "/w/served.geojsons",
+        "/w/served.csv",
+        "-oo",
+        "GEOM_POSSIBLE_NAMES=geometry",
+        "-oo",
+        "KEEP_GEOM_COLUMNS=NO",
+        "-s_srs",
+        source_srs.as_str(),
+        "-t_srs",
+        "EPSG:4326",
+        "-makevalid",
+        "-nlt",
+        "PROMOTE_TO_MULTI",
+        "-lco",
+        "RS=NO",
+        "-lco",
+        "COORDINATE_PRECISION=7",
+    ]
+    .map(OsString::from)
+    .into();
+    run_tool(tool(Tool::Ogr2ogr, &gdal), config.tool_timeout, "ogr2ogr").await?;
     // The GDAL input is no longer needed and is as large as the handoff.
     std::fs::remove_file(work.join("served.csv"))?;
 
-    let banner = docker(
-        run_args(work, &images.tippecanoe, project)
-            .into_iter()
-            .chain(["--version".into()])
-            .collect(),
+    let banner = run_tool(
+        tool(Tool::Tippecanoe, &["--version".into()]),
         config.tool_timeout,
         "tippecanoe --version",
     )
     .await?;
-    let reported = String::from_utf8_lossy(&banner.stderr).trim().to_owned()
-        + String::from_utf8_lossy(&banner.stdout).trim();
-    let expected = images
-        .tippecanoe
-        .version_banner
-        .as_deref()
-        .context("tippecanoe version_banner")?;
-    ensure!(
-        reported.contains(expected),
-        "tippecanoe reports {reported:?}, the contract pins {expected:?}"
-    );
+    ensure_banner(
+        "tippecanoe",
+        &banner,
+        images.tippecanoe.version_banner.as_deref(),
+    )?;
 
-    let mut tippecanoe = run_args(work, &images.tippecanoe, project);
-    tippecanoe.extend(tippecanoe_args(
+    let tippecanoe = tippecanoe_args(
         layer,
         columns,
         config.maxzoom_detail,
         config.feature_min_zoom.as_ref(),
         config.low_zoom_generalization.as_ref(),
-    ));
-    docker(tippecanoe, config.tool_timeout, "tippecanoe").await?;
+    );
+    run_tool(
+        tool(Tool::Tippecanoe, &tippecanoe),
+        config.tool_timeout,
+        "tippecanoe",
+    )
+    .await?;
     // The GeoJSON sequence is the largest file in the work directory; the gate reads the archive.
     std::fs::remove_file(work.join("served.geojsons"))?;
+    Ok(())
+}
+
+/// A tool's `--version` output holds the contract's banner (W135: installed tools are pinned by the
+/// image build, so the bake checks what it runs, as it always did for tippecanoe).
+pub fn ensure_banner(
+    name: &str,
+    output: &std::process::Output,
+    expected: Option<&str>,
+) -> anyhow::Result<()> {
+    let expected = expected.with_context(|| format!("{name} version_banner"))?;
+    let reported = String::from_utf8_lossy(&output.stderr).trim().to_owned()
+        + String::from_utf8_lossy(&output.stdout).trim();
+    ensure!(
+        reported.contains(expected),
+        "{name} reports {reported:?}, the contract pins {expected:?}"
+    );
     Ok(())
 }
 
