@@ -560,7 +560,7 @@ async fn run_by_sido(
                 && base.as_of == as_of
         })
     } else {
-        states.sidos.values().all(|state| state.version == wanted)
+        states.finished_at(&wanted)
     };
     if unchanged && rehearsal.is_none() {
         write_summary(
@@ -702,6 +702,9 @@ async fn run_by_sido(
     // keys get removal markers.
     if let Some(head) = head {
         sidos.extend(head_sidos(connection, table, head)?);
+    }
+    if per_sido_commits {
+        states.owed.clone_from(&sidos);
     }
     // Every row's `source_snapshot_id`: the served parcels' pin, or a batch read's, whose rows they
     // are.
