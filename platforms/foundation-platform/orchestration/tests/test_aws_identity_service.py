@@ -39,6 +39,12 @@ class IdentityOnAws(unittest.TestCase):
         self.assertNotIn("ZITADEL_FIRSTINSTANCE", service)
         self.assertIn("ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED", text("aws_ecs_task_definition.identity_setup"))
 
+    def test_login_v2_listens_where_its_health_check_asks(self) -> None:
+        # Fargate's HOSTNAME is the task's name; Login V2 (Next.js) listens on HOSTNAME, its check asks localhost.
+        definitions = body("aws_ecs_task_definition.identity")["container_definitions"]
+        login = definitions[definitions.index('"login"'):definitions.index('"cloudflared"')]
+        self.assertRegex(login, r'\{ name = "HOSTNAME", value = "::" \}')
+
     def test_the_tunnel_token_is_the_edge_stacks_secret(self) -> None:
         self.assertEqual(body("data.aws_secretsmanager_secret.identity_tunnel")["name"], "${local.identity.tunnel_secret}")
         self.assertIn("data.aws_secretsmanager_secret.identity_tunnel.arn", references(body("aws_ecs_task_definition.identity")))

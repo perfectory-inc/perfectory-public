@@ -472,6 +472,10 @@ resource "aws_ecs_task_definition" "identity" {
         { name = "ZITADEL_API_URL", value = "http://localhost:${local.identity_service.zitadel_port}" },
         { name = "NEXT_PUBLIC_BASE_PATH", value = local.identity_service.login_path },
         { name = "PORT", value = tostring(local.identity_service.login_port) },
+        # The image's own listen address (all interfaces, IPv6 and IPv4). Fargate sets HOSTNAME to the task's name, and
+        # Next.js then listens on that address only: the health check's localhost was refused and the task never left
+        # PENDING (first apply, 2026-12-08).
+        { name = "HOSTNAME", value = "::" },
         { name = "CUSTOM_REQUEST_HEADERS", value = "Host:${local.identity_issuer.host},X-Forwarded-Proto:https" },
       ]
       secrets          = [{ name = "ZITADEL_SERVICE_USER_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:login::" }]
