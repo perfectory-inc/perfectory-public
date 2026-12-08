@@ -103,9 +103,10 @@ class Declared(unittest.TestCase):
             with self.subTest(taken_over=table):
                 self.assertEqual(check.declared(run(table=table, shadow_of=None), definitions, {}), [])
                 self.assertEqual(check.declared(run(table=table), definitions, {}), [])
-        place_ids = ["gold.place_id_registry_versions", "gold.place_id_bridge_versions"]
-        self.assertEqual(check.declared(run(table=place_ids[0], tables=place_ids), definitions, {}),
-                         [(table, "41") for table in place_ids])
+        # The place-id release took its two tables over in one run.
+        place_ids = ["gold.place_id_registry", "gold.place_id_bridge"]
+        self.assertEqual(check.declared(run(table=place_ids[0], tables=place_ids, shadow_of=None), definitions, {}),
+                         [])
 
     def test_a_commit_clears_the_last_head_s_record(self):
         with tempfile.TemporaryDirectory() as work:

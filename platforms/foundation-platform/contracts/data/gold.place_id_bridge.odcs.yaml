@@ -3,12 +3,12 @@
 apiVersion: "v3.1.0"
 kind: "DataContract"
 id: "gold.place_id_bridge"
-name: "ID↔코드 연결표"
+name: "ID↔코드 연결표(판을 쌓는 표)"
 version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "ID 와 PNU·법정동 코드가 언제부터 언제까지 짝이었는지 낸다. 옛 코드를 가진 쪽이 오늘의 땅을 찾는 길이다(루트 ADR-0113 8항)."
+  purpose: "루트 ADR-0113 §8 의 ID↔코드 연결표를 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.place_id_bridge 의 칸에 row_digest·version_seq·row_state 를 더해 바뀐 키의 행만 덧붙인다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. Spark 발행이 옛 표를 쓰고 모든 종류 행의 place_id 가 거기서 읽히는 동안은 그 그림자다."
 team:
   name: "foundation-platform"
 servers:
@@ -57,11 +57,29 @@ schema:
         physicalType: "timestamp"
         logicalType: "timestamp"
         required: true
+      - name: "row_digest"
+        physicalType: "string"
+        logicalType: "string"
+        required: true
+      - name: "version_seq"
+        physicalType: "long"
+        logicalType: "integer"
+        required: true
+      - name: "row_state"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
     quality:
       - type: "text"
-        description: "a code maps to one place_id at any time"
+        description: "append_only"
       - type: "text"
-        description: "valid_to is empty only for the open period"
+        description: "(unit, scope, place_id, code, valid_from, version_seq) unique"
+      - type: "text"
+        description: "of the current rows: a code maps to one place_id at any time"
+      - type: "text"
+        description: "of the current rows: valid_to is empty only for the open period"
+      - type: "text"
+        description: "of the current rows: row_digest contains content only"
 customProperties:
   - property: "pipelineGraphNode"
     value: "gold-place-id-bridge"
@@ -77,4 +95,5 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "silver.administrative_boundary"
+      - "silver.legal_dong_code_change"
       - "silver.parcel_registry"

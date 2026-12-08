@@ -44,8 +44,6 @@
       "pipeline_graph_edges": [
         "silver-parcel-boundaries-to-silver-parcel-registry",
         "silver-parcel-lineage-to-silver-parcel-registry",
-        "silver-parcel-registry-to-gold-place-id-registry",
-        "silver-parcel-registry-to-gold-place-id-bridge",
         "silver-parcel-registry-to-gold-place-id-changelog"
       ],
       "enabled": false,
@@ -96,28 +94,6 @@
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage.rs"
-      ]
-    },
-    {
-      "from": "silver-parcel-registry",
-      "to": "gold-place-id-registry",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/scripts/ops/parcel-registry-cycle.sh",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_id_release_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_place_id_release.py"
-      ]
-    },
-    {
-      "from": "silver-parcel-registry",
-      "to": "gold-place-id-bridge",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/scripts/ops/parcel-registry-cycle.sh",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_id_release_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_place_id_release.py"
       ]
     },
     {

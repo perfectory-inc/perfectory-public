@@ -47,8 +47,6 @@
         "reference-legal-dong-code-change-to-silver-administrative-boundary",
         "reference-legal-dong-code-snapshot-to-silver-administrative-boundary",
         "silver-parcel-boundaries-to-silver-administrative-boundary",
-        "silver-administrative-boundary-to-gold-place-id-registry",
-        "silver-administrative-boundary-to-gold-place-id-bridge",
         "silver-administrative-boundary-to-gold-place-id-changelog"
       ],
       "enabled": false,
@@ -66,7 +64,7 @@
       "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "The place-id release as two tables of appended row versions (root ADR-0113 §8, ADR-0481, ADR-0564 §6-9; scripts/ops/gold-versions-build.sh place-id → publisher build-place-id-versions): gold.place_id_registry_versions and gold.place_id_bridge_versions, the parcel unit from silver.parcel_registry as of the served edition (read once, each region in turn: an id's region is the 시도 of its first row) and the admin unit from the snapshots of silver.administrative_boundary, both with the legal-dong code crosswalk, computed by DuckDB inside the publisher and appended as the keys whose digest changed, one commit a table. A unit is rebuilt when one of its inputs, the served edition (parcel) or the code moved; nothing to do otherwise. While the Spark release writes gold.place_id_registry and gold.place_id_bridge it is their shadow: it reads the inputs as of the replaced registry's newest commit (the Spark release records no pins). The changelog stays with the Spark release until the switch. It starts no Spark session, so it queues in the duckdb pool on its own unit's memory_claim. Nothing reads it until the takeover PR moves place_id_join. After a commit (and on later runs until one verdict of each table's head has run to its end) the same unit runs the takeover verdict in 시도 41 (takeover_equal, gold-takeover-verdict.sh), one table a run inside its hour, starting after the table judged last, so each has its turn even when every run commits.",
+      "description": "The place-id release as two tables of appended row versions (root ADR-0113 §8, ADR-0481, ADR-0564 §6-9; scripts/ops/gold-versions-build.sh place-id → publisher build-place-id-versions): gold.place_id_registry and gold.place_id_bridge, the parcel unit from silver.parcel_registry as of the served edition (read once, each region in turn: an id's region is the 시도 of its first row) and the admin unit from the snapshots of silver.administrative_boundary, both with the legal-dong code crosswalk, computed by DuckDB inside the publisher and appended as the keys whose digest changed, one commit a table. A unit is rebuilt when one of its inputs, the served edition (parcel) or the code moved; nothing to do otherwise. The tables took the replaced Golds' names, gold.place_id_registry and gold.place_id_bridge, in the Lakekeeper catalog (root ADR-0626 rule 7): the build is no shadow and reads its inputs at their heads; an input with no snapshot yet makes the run wait. The changelog stays with the Spark release: only the Spark Golds' place_id_join.py reads it, and they retire with their versions tables' moves.",
       "systemd_service": "foundation-gold-versions@place-id.service",
       "systemd_timer": null,
       "state_paths": [],
@@ -101,14 +99,12 @@
       "priority_weight": 20,
       "retries": 0,
       "pipeline_graph_edges": [
-        "silver-parcel-registry-to-gold-place-id-registry-versions",
-        "silver-administrative-boundary-to-gold-place-id-registry-versions",
-        "reference-legal-dong-code-change-to-gold-place-id-registry-versions",
-        "silver-parcel-registry-to-gold-place-id-bridge-versions",
-        "silver-administrative-boundary-to-gold-place-id-bridge-versions",
-        "reference-legal-dong-code-change-to-gold-place-id-bridge-versions",
-        "gold-place-id-registry-to-gold-place-id-registry-versions",
-        "gold-place-id-bridge-to-gold-place-id-bridge-versions"
+        "silver-parcel-registry-to-gold-place-id-registry",
+        "silver-administrative-boundary-to-gold-place-id-registry",
+        "reference-legal-dong-code-change-to-gold-place-id-registry",
+        "silver-parcel-registry-to-gold-place-id-bridge",
+        "silver-administrative-boundary-to-gold-place-id-bridge",
+        "reference-legal-dong-code-change-to-gold-place-id-bridge"
       ],
       "enabled": false,
       "enabled_since": null,
@@ -117,7 +113,7 @@
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333); a change bound here would report a source that published nothing."
       },
-      "disabled_reason": "Its inputs silver.parcel_registry and silver.administrative_boundary moved to the Lakekeeper catalog (B4b, B4c of the Basin move, root ADR-0635 addendum) and the host has no route to that catalog. Its AWS lane (W129, B5) takes over; until then the place-id versions hold their last snapshot. No bridge (owner 2026-12-04): the gap is a row of the cleanup ledger."
+      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W129): its tables live in the Lakekeeper catalog and its build runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-gold-versions, handover none); the host has no route to that catalog."
     }
   ],
   "assets": [
@@ -141,42 +137,6 @@
       "catalog": "lakekeeper"
     },
     {
-      "id": "gold-place-id-registry",
-      "type": "gold_table",
-      "title": "발행 ID 목록",
-      "description": "발행마다 필지·읍면동이 가진 모든 ID 와 지금 상태(현재·과거·넘겨줌)를 낸다(루트 ADR-0113 8항).",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-      ],
-      "table_name": "gold.place_id_registry",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.place_id_registry"
-        }
-      ]
-    },
-    {
-      "id": "gold-place-id-bridge",
-      "type": "gold_table",
-      "title": "ID↔코드 연결표",
-      "description": "ID 와 PNU·법정동 코드가 언제부터 언제까지 짝이었는지 낸다. 옛 코드를 가진 쪽이 오늘의 땅을 찾는 길이다(루트 ADR-0113 8항).",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-      ],
-      "table_name": "gold.place_id_bridge",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.place_id_bridge"
-        }
-      ]
-    },
-    {
       "id": "gold-place-id-changelog",
       "type": "gold_table",
       "title": "ID 변경 내역",
@@ -195,7 +155,7 @@
       ]
     },
     {
-      "id": "gold-place-id-registry-versions",
+      "id": "gold-place-id-registry",
       "type": "gold_table",
       "title": "발행 ID 목록(판을 쌓는 표)",
       "description": "루트 ADR-0113 §8 의 발행 ID 목록를 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.place_id_registry 의 칸에 row_digest·version_seq·row_state 를 더해 바뀐 키의 행만 덧붙인다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. Spark 발행이 옛 표를 쓰고 모든 종류 행의 place_id 가 거기서 읽히는 동안은 그 그림자다.",
@@ -205,16 +165,17 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/place_id_versions_build.rs"
       ],
-      "table_name": "gold.place_id_registry_versions",
+      "table_name": "gold.place_id_registry",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "gold.place_id_registry_versions"
+          "value": "gold.place_id_registry"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
-      "id": "gold-place-id-bridge-versions",
+      "id": "gold-place-id-bridge",
       "type": "gold_table",
       "title": "ID↔코드 연결표(판을 쌓는 표)",
       "description": "루트 ADR-0113 §8 의 ID↔코드 연결표를 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.place_id_bridge 의 칸에 row_digest·version_seq·row_state 를 더해 바뀐 키의 행만 덧붙인다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. Spark 발행이 옛 표를 쓰고 모든 종류 행의 place_id 가 거기서 읽히는 동안은 그 그림자다.",
@@ -224,13 +185,14 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/place_id_versions_build.rs"
       ],
-      "table_name": "gold.place_id_bridge_versions",
+      "table_name": "gold.place_id_bridge",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "gold.place_id_bridge_versions"
+          "value": "gold.place_id_bridge"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
@@ -279,24 +241,6 @@
     },
     {
       "from": "silver-administrative-boundary",
-      "to": "gold-place-id-registry",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_id_release_to_gold.py"
-      ]
-    },
-    {
-      "from": "silver-administrative-boundary",
-      "to": "gold-place-id-bridge",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_id_release_to_gold.py"
-      ]
-    },
-    {
-      "from": "silver-administrative-boundary",
       "to": "gold-place-id-changelog",
       "relation": "feeds",
       "status": "implemented",
@@ -306,7 +250,7 @@
     },
     {
       "from": "silver-parcel-registry",
-      "to": "gold-place-id-registry-versions",
+      "to": "gold-place-id-registry",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -316,7 +260,7 @@
     },
     {
       "from": "silver-administrative-boundary",
-      "to": "gold-place-id-registry-versions",
+      "to": "gold-place-id-registry",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -326,7 +270,7 @@
     },
     {
       "from": "reference-legal-dong-code-change",
-      "to": "gold-place-id-registry-versions",
+      "to": "gold-place-id-registry",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -336,7 +280,7 @@
     },
     {
       "from": "silver-parcel-registry",
-      "to": "gold-place-id-bridge-versions",
+      "to": "gold-place-id-bridge",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -346,7 +290,7 @@
     },
     {
       "from": "silver-administrative-boundary",
-      "to": "gold-place-id-bridge-versions",
+      "to": "gold-place-id-bridge",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -356,53 +300,13 @@
     },
     {
       "from": "reference-legal-dong-code-change",
-      "to": "gold-place-id-bridge-versions",
+      "to": "gold-place-id-bridge",
       "relation": "feeds",
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
       ],
       "description": "변경표의 짝으로 옛 코드를 오늘의 코드에 잇는다(루트 ADR-0288 §3, place_identity_stage 의 crosswalk). 이 표가 바뀌면 두 unit 을 모두 다시 짓는다."
-    },
-    {
-      "from": "gold-place-id-registry",
-      "to": "gold-place-id-registry-versions",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/place_id_versions_build.rs"
-      ],
-      "description": "그림자인 동안 옛 표의 가장 새 발행 커밋 시각의 입력으로 짓는다(루트 ADR-0564 §6, UNTAGGED_BUILDS: Spark 발행은 핀을 적지 않는다): 옛 표의 데이터가 아니라 그 발행이 읽은 입력을 읽는다."
-    },
-    {
-      "from": "gold-place-id-bridge",
-      "to": "gold-place-id-bridge-versions",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/place_id_versions_build.rs"
-      ],
-      "description": "그림자인 동안 옛 표의 가장 새 발행 커밋 시각의 입력으로 짓는다(루트 ADR-0564 §6). 옛 표의 데이터는 읽지 않는다."
-    },
-    {
-      "from": "gold-place-id-registry-versions",
-      "to": "gongzzang-panel",
-      "relation": "feeds",
-      "status": "planned",
-      "via": [
-        "docs/adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md"
-      ],
-      "description": "전환 뒤 저장해 둔 필지·링크가 옛 코드를 들고 와도 이 표의 현재 행과 넘겨줌을 따라 오늘의 땅을 연다(루트 ADR-0113 8항). 그때까지 아무도 읽지 않는 그림자다."
-    },
-    {
-      "from": "gold-place-id-bridge-versions",
-      "to": "gongzzang-panel",
-      "relation": "feeds",
-      "status": "planned",
-      "via": [
-        "docs/adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md"
-      ],
-      "description": "전환 뒤 저장해 둔 필지·링크가 옛 코드를 들고 와도 이 표의 현재 행과 넘겨줌을 따라 오늘의 땅을 연다(루트 ADR-0113 8항). 그때까지 아무도 읽지 않는 그림자다."
     }
   ],
   "host_memory": {
@@ -418,25 +322,5 @@
         ]
       }
     ]
-  },
-  "asset_checks": [
-    {
-      "asset": "gold-place-id-registry-versions",
-      "check": "takeover_equal",
-      "blocking": true,
-      "sido": "41",
-      "reads": [
-        "gold-place-id-registry"
-      ]
-    },
-    {
-      "asset": "gold-place-id-bridge-versions",
-      "check": "takeover_equal",
-      "blocking": true,
-      "sido": "41",
-      "reads": [
-        "gold-place-id-bridge"
-      ]
-    }
-  ]
+  }
 }
