@@ -959,6 +959,32 @@ pub(crate) fn read_parcels_from(
     })
 }
 
+/// Whether a staged row is an unmasked lot (root ADR-0349 §6): a lot the provider did not mask, so the row could name
+/// its parcel. Its reason is no "not a lot" one, and its 지번 carries no `*`: a row whose 법정동 was not found keeps
+/// that reason before its lot's own, and its masked 지번 is still no lot (W121g, 2026-12-08: the 단독·다가구 전월세
+/// exports' 51 to 100 rows of a month with a 법정동 not found, all masked, read as unmasked lots that linked none,
+/// and every such export failed the link bound).
+fn lot_predicate() -> String {
+    let not_a_lot = NOT_A_LOT
+        .iter()
+        .map(|reason| format!("'{reason}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("coalesce(pnu_unresolved_reason NOT IN ({not_a_lot}), true) AND NOT coalesce(jibun_masked, false)")
+}
+
+/// Per reason: rows, rows on a parcel, rows with a 법정동 and no parcel, unmasked lots and those without a parcel.
+fn link_counts_sql(table: &str) -> String {
+    let lot = lot_predicate();
+    format!(
+        "SELECT pnu_unresolved_reason, count(*), count(pnu),
+                count(*) FILTER (WHERE pnu IS NULL AND legal_dong_code IS NOT NULL),
+                count(*) FILTER (WHERE {lot}),
+                count(*) FILTER (WHERE {lot} AND pnu IS NULL)
+         FROM {table} GROUP BY 1 ORDER BY 1"
+    )
+}
+
 /// How one export's rows linked.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Linked {
@@ -1025,18 +1051,7 @@ pub fn place_export(
             resolve = placement::RESOLVE_SQL,
         ))
         .with_context(|| format!("DuckDB failed to place {}", object.object_key))?;
-    let not_a_lot = NOT_A_LOT
-        .iter()
-        .map(|reason| format!("'{reason}'"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let mut grouped = connection.prepare(&format!(
-        "SELECT pnu_unresolved_reason, count(*), count(pnu),
-                count(*) FILTER (WHERE pnu IS NULL AND legal_dong_code IS NOT NULL),
-                count(*) FILTER (WHERE coalesce(pnu_unresolved_reason NOT IN ({not_a_lot}), true)),
-                count(*) FILTER (WHERE coalesce(pnu_unresolved_reason NOT IN ({not_a_lot}), true) AND pnu IS NULL)
-         FROM rt_staged GROUP BY 1 ORDER BY 1"
-    ))?;
+    let mut grouped = connection.prepare(&link_counts_sql("rt_staged"))?;
     let mut linked = Linked {
         rows: 0,
         pnu: 0,

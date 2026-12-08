@@ -219,6 +219,13 @@ class LinksPlaces(unittest.TestCase):
                "pnu_unresolved_reason": None}
         block = {**lot, "pnu": None, "pnu_unresolved_reason": "block_lot"}
         self.assertFalse(job.below_link_bound([lot] * 60 + [block] * 400, 0.25))
+        # A masked 지번 whose 법정동 was not found is no lot (W121g, 2026-12-08: 단독·다가구 전월세, 51-100 such rows a
+        # month read as unmasked lots that linked none).
+        unfound = {**lot, "pnu": None, "legal_dong_code": None, "pnu_unresolved_reason": "legal_dong_not_found",
+                   "jibun_masked": True}
+        self.assertEqual(job.unmasked_lots([unfound] * 60), [])
+        self.assertFalse(job.below_link_bound([unfound] * 60, 0.5))
+        self.assertTrue(job.below_link_bound([{**unfound, "jibun_masked": False}] * 60, 0.5))
 
     def test_a_dataset_the_contract_measured_has_its_own_bound(self):
         silver_load = job.load_source_contract()["silver_load"]
@@ -344,19 +351,23 @@ class LoadsInSpark(unittest.TestCase):
         from pyspark.sql import functions as F
 
         rows = [{"dataset_slug": DATASET, "pnu": "9999933021100120003", "legal_dong_code": "9999933021",
-                 "pnu_unresolved_reason": None},
+                 "pnu_unresolved_reason": None, "jibun_masked": False},
                 {"dataset_slug": DATASET, "pnu": None, "legal_dong_code": "9999933021",
-                 "pnu_unresolved_reason": "parcel_absent"},
+                 "pnu_unresolved_reason": "parcel_absent", "jibun_masked": False},
                 {"dataset_slug": DATASET, "pnu": None, "legal_dong_code": "9999933021",
-                 "pnu_unresolved_reason": "jibun_masked"},
+                 "pnu_unresolved_reason": "jibun_masked", "jibun_masked": True},
                 {"dataset_slug": DATASET, "pnu": None, "legal_dong_code": None,
-                 "pnu_unresolved_reason": "legal_dong_not_found"}]
+                 "pnu_unresolved_reason": "legal_dong_not_found", "jibun_masked": False},
+                # A masked 지번 whose 법정동 was not found is no lot (W121g, 2026-12-08).
+                {"dataset_slug": DATASET, "pnu": None, "legal_dong_code": None,
+                 "pnu_unresolved_reason": "legal_dong_not_found", "jibun_masked": True}]
         frame = self.spark.createDataFrame(rows, "dataset_slug string, pnu string, legal_dong_code string, "
-                                                 "pnu_unresolved_reason string")
+                                                 "pnu_unresolved_reason string, jibun_masked boolean")
         report, lots, unresolved = job.link_counts(frame, F)
         self.assertEqual(report, job.link_report(rows))
         self.assertEqual((lots, unresolved), (len(job.unmasked_lots(rows)),
                                               sum(1 for r in job.unmasked_lots(rows) if not r["pnu"])))
+        self.assertEqual((lots, unresolved), (3, 2))
 
 
 class ReadsPlans(unittest.TestCase):
