@@ -91,3 +91,14 @@
   다시 검토 목록에 오른다.
 
 - 2026-10-17 개정 주석: 결정의 이유 코드와 메모는 선택이 되었다 — [ADR-0268](./0268-a-steward-decisions-reason-and-note-are-optional.md).
+
+## 2026-12-08 덧붙임: 접기 기록은 내보내기를 막지 않는다 — 다시 지은 표는 결정에서 행을 되찾는다 (W121g, 코디네이터 결정)
+
+§9 의 접기 기록(`catalog.lineage_steward_fold`)은 "이 결정을 표에 접었다" 를 적을 뿐, 표가 그 행을 지금도 갖는다는 뜻이 아니다.
+Lakekeeper 로 옮기며 Bronze 에서 다시 지은 `silver.legal_dong_code_change` 에는 Basin 에 접혔던 인천 스튜어드 짝 둘(4 행)이 없었고,
+결정과 접기 기록은 2026-12-02 이사로 AWS 에 왔으므로 내보내기가 그 결정을 "이미 접힘" 으로 빼서 영영 돌아오지 않았다.
+
+- 원칙: 나중에 Bronze 에서 다시 지어질 수 있는 표에 접힌 것은 그 정본(결정)에서 돌아온다, 접기 기록에서가 아니다.
+- 내보내기(`legal_dong_decisions`, `foldable_decisions`)는 접기 기록을 보지 않고 서 있는 결정을 모두 낸다.
+- 붙이는 쪽이 표가 이미 가진 것을 뺀다: 법정동 짝은 표의 `change_key`(짝 규칙의 기존 거름), 필지 계보는 표 머리의 스튜어드 행
+  `evidence_ref.decision_id`(`lineage_steward_fold.rs` `without_held`). 그대로인 표에는 아무것도 붙지 않는다.
