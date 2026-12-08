@@ -1,43 +1,38 @@
 #!/usr/bin/env python3
-"""Say when AWS's ReadOnlyAccess grows a data read the CI's floor does not refuse (root ADR-0627 §3, W133).
+"""Say when AWS's ReadOnlyAccess grants a data read the CI's floor does not refuse (root ADR-0627 §3, W133).
 
-  read_only_drift.py check     (AWS credentials that may read the policy: the alarm role)
+  read_only_drift.py check     (AWS credentials that may read the policy: the alarm role; the internet)
 
 The plan and apply roles read through AWS's managed ReadOnlyAccess under the fixed layer's floor
-(infra/aws-ci-root reads.tf), which refuses the calls the contract's ci.read_only names: data_reads, and objects
-and parameters outside the stacks' own. AWS updates ReadOnlyAccess often, so no plan checks its version (that would
-fail every pull request at each update, the class the change closed). This nightly check does: it reads the live
-default version and the contract's, and for every entry the live one adds asks whether it can grant a call the
-floor does not refuse that returns data: an exact action matching data_read_patterns, or a wildcard entry
-(`svc:Get*`, `svc:*`) whose verb could be one of data_read_verbs, so a new service's `Get*` is named and its
-`Describe*` and `List*` are not. The floor covers exact actions only. Such entries fail the job, one `read-only-access-data-read` annotation each and a
-`read-only-access-data-read-count` one, which aws-plan.yml's alert job carries to Slack #alerts once per change
-(scripts/ci/ci_alert.py). A new version that adds none is a notice: bumping the contract's version (and data_reads)
-stays a reviewed pull request. A run that cannot read the policy fails without those annotations: no verdict.
+(infra/aws-ci-root reads.tf), which refuses the contract's ci.read_only.data_reads everywhere, objects outside the
+state bucket and parameters outside the managed names. AWS changes what ReadOnlyAccess grants in two ways: a new
+version of the policy, and new actions under a wildcard it already holds (`logs:Get*`). No plan checks either (that
+would fail every pull request at each update, the class the change closed). This nightly check does: it reads the
+live default version, expands its wildcards through AWS's service reference (servicereference.us-east-1.amazonaws.com,
+every service's actions), and names every granted action that matches data_read_patterns and that neither the floor
+refuses nor reviewed_not_data names. A wildcard of a service the reference does not list is named when its verb
+could be one of data_read_verbs (`svc:Get*`, `svc:*`). Named actions fail the job, one `read-only-access-data-read`
+annotation each and a `read-only-access-data-read-count` one, which aws-plan.yml's alert job carries to Slack
+#alerts once per change (scripts/ci/ci_alert.py); adding them to data_reads or reviewed_not_data is a reviewed pull
+request. A version other than the contract's with nothing named is a notice. A run that cannot read the policy or
+the reference fails without those annotations: no verdict.
 """
 
 from __future__ import annotations
 
+import concurrent.futures
 import fnmatch
 import json
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "platforms/foundation-platform/config/aws-platform.contract.json"
+REFERENCE = "https://servicereference.us-east-1.amazonaws.com/"
 ITEM = "read-only-access-data-read"
 COUNT = "read-only-access-data-read-count"
-
-
-def data_read(entry: str, read_only: dict) -> bool:
-    """Whether an entry of ReadOnlyAccess can grant a call returning data (case-insensitive, as IAM matches)."""
-
-    service, _, action = entry.lower().partition(":")
-    if "*" not in action and "?" not in action:
-        return any(fnmatch.fnmatchcase(entry.lower(), pattern.lower()) for pattern in read_only["data_read_patterns"])
-    prefix = action.replace("?", "*").split("*")[0]
-    return any(verb.lower().startswith(prefix) or prefix.startswith(verb.lower()) for verb in read_only["data_read_verbs"])
 
 
 def entries(document: dict) -> set[str]:
@@ -45,12 +40,36 @@ def entries(document: dict) -> set[str]:
             for action in ([statement["Action"]] if isinstance(statement["Action"], str) else statement["Action"])}
 
 
-def uncovered(added: set[str], read_only: dict) -> list[str]:
-    """The added entries that can grant a data read the floor does not refuse."""
+def expand(granted: set[str], actions: dict[str, list[str]]) -> set[str]:
+    """Each entry as the actions it grants, `service:Action`; an entry of a service `actions` lacks stays itself."""
 
-    floor = {action.lower() for action in read_only["data_reads"] + read_only["objects"] + read_only["parameters"]}
-    return sorted(entry for entry in added
-                  if data_read(entry, read_only) and entry.lower() not in floor)
+    found = set()
+    for entry in granted:
+        service, _, pattern = entry.partition(":")
+        known = actions.get(service.lower())
+        if known is None:
+            found.add(entry)
+            continue
+        found |= {f"{service.lower()}:{name}" for name in known if fnmatch.fnmatchcase(name.lower(), pattern.lower())}
+    return found
+
+
+def data_read(action: str, read_only: dict) -> bool:
+    """Whether an action (or an unexpanded wildcard) can return data (case-insensitive, as IAM matches)."""
+
+    verb = action.lower().partition(":")[2]
+    if "*" not in verb and "?" not in verb:
+        return any(fnmatch.fnmatchcase(action.lower(), pattern.lower()) for pattern in read_only["data_read_patterns"])
+    prefix = verb.replace("?", "*").split("*")[0]
+    return any(v.lower().startswith(prefix) or prefix.startswith(v.lower()) for v in read_only["data_read_verbs"])
+
+
+def uncovered(granted: set[str], read_only: dict) -> list[str]:
+    """The granted actions that can return data and that the floor neither refuses nor the review set aside."""
+
+    known = {action.lower() for key in ("data_reads", "objects", "parameters", "reviewed_not_data")
+             for action in read_only[key]}
+    return sorted(action for action in granted if data_read(action, read_only) and action.lower() not in known)
 
 
 def aws(*args: str) -> object:
@@ -60,8 +79,19 @@ def aws(*args: str) -> object:
     return json.loads(result.stdout)
 
 
-def document(policy: str, version: str) -> dict:
-    return aws("get-policy-version", "--policy-arn", policy, "--version-id", version)["PolicyVersion"]["Document"]
+def fetch(url: str) -> object:
+    with urllib.request.urlopen(url, timeout=60) as response:
+        return json.load(response)
+
+
+def reference(services: set[str]) -> dict[str, list[str]]:
+    """Each listed service's action names, from AWS's service reference."""
+
+    index = {each["service"]: each["url"] for each in fetch(REFERENCE)}
+    wanted = sorted(service for service in services if service in index)
+    with concurrent.futures.ThreadPoolExecutor(16) as pool:
+        documents = pool.map(lambda service: fetch(index[service]), wanted)
+        return {service: [action["Name"] for action in document["Actions"]] for service, document in zip(wanted, documents)}
 
 
 def check() -> int:
@@ -69,22 +99,24 @@ def check() -> int:
     policy, pinned = read_only["policy"], read_only["version"]
     try:
         live = aws("get-policy", "--policy-arn", policy)["Policy"]["DefaultVersionId"]
-        if live == pinned:
-            print(f"read-only-drift: {policy} is still {pinned}")
-            return 0
-        added = entries(document(policy, live)) - entries(document(policy, pinned))
-    except (RuntimeError, KeyError, json.JSONDecodeError) as error:
+        document = aws("get-policy-version", "--policy-arn", policy, "--version-id", live)["PolicyVersion"]["Document"]
+        granted = entries(document)
+        actions = reference({entry.partition(":")[0].lower() for entry in granted})
+    except (OSError, RuntimeError, KeyError, ValueError) as error:
         print(f"read-only-drift: no verdict: {error}", file=sys.stderr)
         return 2
-    found = uncovered(added, read_only)
+    found = uncovered(expand(granted, actions), read_only)
     if not found:
-        print(f"::notice title=read-only-access-version::ReadOnlyAccess is {live}, the contract {pinned}; "
-              f"its {len(added)} added entries hold no data read the floor misses. Bump ci.read_only.version.")
+        if live != pinned:
+            print(f"::notice title=read-only-access-version::ReadOnlyAccess is {live}, the contract {pinned}; it grants "
+                  "no data read the floor misses. Bump ci.read_only.version.")
+        else:
+            print(f"read-only-drift: {policy} {live} grants no data read the floor misses")
         return 0
-    for entry in found:
-        print(f"::error title={ITEM}::{entry}")
-    print(f"::error title={COUNT}::ReadOnlyAccess {live} (contract {pinned}) adds {len(found)} possible data "
-          f"read(s) the floor does not refuse: add each to ci.read_only.data_reads, or show it is no data, then bump the version.")
+    for action in found:
+        print(f"::error title={ITEM}::{action}")
+    print(f"::error title={COUNT}::ReadOnlyAccess {live} (contract {pinned}) grants {len(found)} possible data read(s) "
+          "the floor does not refuse: add each to ci.read_only.data_reads, or to reviewed_not_data when it is none.")
     return 1
 
 

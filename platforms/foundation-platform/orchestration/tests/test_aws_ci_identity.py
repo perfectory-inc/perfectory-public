@@ -555,12 +555,20 @@ class ThePlanRoleOnlyReads(unittest.TestCase):
         # ReadOnlyAccess grants no shell in a task (the ceiling refuses it too), no key's cryptography and no
         # invocation; every other data call is refused.
         self.assertEqual(sorted(set(DATA_CALLS) - refused), ["ecs:ExecuteCommand", "kms:Decrypt", "lambda:InvokeFunction"])
-        self.assertLessEqual({"s3:GetObject", "s3:GetObjectVersion"}, set(read_only["objects"]))
+        # The states' current objects only: an earlier version of a state may hold what the current one dropped.
+        self.assertEqual(read_only["objects"], ["s3:GetObject", "s3:GetObjectAttributes"])
+        self.assertLessEqual({"s3:GetObjectVersion", "s3:GetObjectVersionAttributes", "s3:GetObjectVersionTorrent",
+                              "s3:GetObjectTorrent"}, set(read_only["data_reads"]))
+        # What the review set aside matches a pattern (else it needs no place) and is refused nowhere.
+        self.assertEqual(set(read_only["reviewed_not_data"]) & refused, set())
+        self.assertIn("ssm:GetDocument", read_only["reviewed_not_data"], "a plan of the AI node's document reads it")
         self.assertLessEqual({"ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath",
                               "ssm:GetParameterHistory"}, set(read_only["parameters"]))
-        for action in read_only["data_reads"]:
-            self.assertTrue(any(fnmatch.fnmatchcase(action.lower(), pattern.lower()) for pattern in read_only["data_read_patterns"]),
-                            f"{action} is refused but the drift check's patterns would not name it")
+        for action in read_only["data_reads"] + read_only["reviewed_not_data"]:
+            verb = action.partition(":")[2].lower()
+            named = (any(verb.startswith(v.lower()) for v in read_only["data_read_verbs"]) if "*" in verb else
+                     any(fnmatch.fnmatchcase(action.lower(), pattern.lower()) for pattern in read_only["data_read_patterns"]))
+            self.assertTrue(named, f"{action} is listed but the drift check would never name it")
 
     def test_no_shell_rides_on_the_reads(self) -> None:
         for shell in ("ssm:SendCommand", "ssm:StartSession", "ssm:StartAutomationExecution", "ecs:ExecuteCommand"):

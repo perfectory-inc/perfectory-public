@@ -1,13 +1,15 @@
 # What a plan reads (root ADR-0627 §3, contract ci.read_only; coordinator 2026-12-09, W133): AWS's ReadOnlyAccess,
 # so a new resource type never breaks every plan for want of a hand-listed read, and this layer's floor under it. The
-# floor refuses every call that returns a workload's data (ci.read_only.data_reads) and every object and parameter read
-# but the two a refresh makes, each returning what the states hold: the state objects, and an SSM parameter's value
+# floor refuses every call that returns a workload's data (ci.read_only.data_reads: every action ReadOnlyAccess grants,
+# its wildcards expanded through AWS's service reference, that can, an earlier version of an object among them) and
+# every object and parameter read but the two a refresh makes, each returning what the states hold: the states'
+# current objects (the state bucket holds nothing else), and an SSM parameter's value
 # under the managed names, which the provider reads decrypted (6.72.0 internal/service/ssm/parameter.go); its decryption
 # is the parameters' key's to grant through SSM, never IAM (root ADR-0627's 2026-12-04 note). Cognito's
 # DescribeUserPoolClient returns a client secret the Lakekeeper state holds too (root ADR-0619's 2026-11-27 note).
 # Both are attached here, to the plan and apply roles: the IAM pipeline attaches only the CI's own policies
 # (iam.tf AttachOnlyTheCisOwnPolicies) and never detaches this layer's (NeverDetachTheFixedLayersPolicies). AWS updates
-# ReadOnlyAccess; scripts/ci/read_only_drift.py compares its version with the contract's on a schedule.
+# ReadOnlyAccess and the actions under its wildcards; scripts/ci/read_only_drift.py expands it again every night.
 
 locals {
   read_only          = local.ci.read_only
