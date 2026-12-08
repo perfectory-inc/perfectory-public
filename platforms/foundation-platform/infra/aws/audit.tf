@@ -1,4 +1,4 @@
-# The audit chain on AWS (root ADR-0643): the bucket the GitHub events wait in, the witness key, and the two run roles,
+# The audit chain on AWS (root ADR-0642): the bucket the GitHub events wait in, the witness key, and the two run roles,
 # under the run path Dagster may pass (dagster.tf), as the outbox relay's (outbox.tf). Made dark: no asset runs until
 # the contract's audit.enabled (the audit tables come to RDS in W130's staff-plane window).
 
@@ -44,7 +44,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "audit" {
   }
 }
 
-# The witness key (root ADR-0643 §3, replacing root's key file on the host, root ADR-0584 §2): an asymmetric P-256
+# The witness key (root ADR-0642 §3, replacing root's key file on the host, root ADR-0584 §2): an asymmetric P-256
 # signing key whose private half never leaves KMS. cosign signs with it through its awskms:// provider. An asymmetric
 # key has no automatic rotation (KMS supports it only for symmetric encryption keys); a new key is a new alias target,
 # and the old public key stays declared for the bundles it signed.
@@ -92,7 +92,7 @@ data "aws_iam_policy_document" "audit_witness_key" {
 }
 
 resource "aws_kms_key" "audit_witness" {
-  description              = "The audit chain's witness key: signs each hourly digest's hash for the public Rekor log (root ADR-0643)."
+  description              = "The audit chain's witness key: signs each hourly digest's hash for the public Rekor log (root ADR-0642)."
   key_usage                = "SIGN_VERIFY"
   customer_master_key_spec = local.contract.audit.witness_key_spec
   enable_key_rotation      = false

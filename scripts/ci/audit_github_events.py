@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write GitHub's record of merged pull requests and AWS applies for the audit chain (root ADR-0643 §2).
+"""Write GitHub's record of merged pull requests and AWS applies for the audit chain (root ADR-0642 §2).
 
 The audit chain's importer runs on AWS (audit/import, orchestration/dagster/aws/audit.py) and holds no GitHub
 credential. This runs in GitHub Actions (.github/workflows/audit-events.yml), reads with the workflow's own token and
@@ -25,6 +25,10 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "platforms/foundation-platform/config/aws-platform.contract.json"
@@ -122,7 +126,7 @@ def put(bucket: str, key: str, body: dict, scratch: Path) -> bool:
         return True
     if "PreconditionFailed" in result.stderr:
         return False
-    raise SystemExit(f"audit-github-events: writing {key} failed: {result.stderr.strip()[-500:]}")
+    raise SystemExit(f"audit-github-events: writing {key} failed: {redact(result.stderr).strip()[-500:]}")
 
 
 def main(argv: list[str] | None = None) -> int:

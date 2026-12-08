@@ -1,5 +1,5 @@
 name: audit-events
-# Root ADR-0643 §2: GitHub's record of merged pull requests and AWS applies, written where the audit chain's importer on
+# Root ADR-0642 §2: GitHub's record of merged pull requests and AWS applies, written where the audit chain's importer on
 # AWS (audit/import) reads it: one object per event under the contract's audit.github_prefix of audit.bucket
 # (platforms/foundation-platform/config/aws-platform.contract.json), each create-only, only what the bucket lacks
 # (scripts/ci/audit_github_events.py). It reads with this run's own token and writes as the apply role through GitHub's
@@ -20,7 +20,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   write:

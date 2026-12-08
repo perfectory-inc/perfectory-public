@@ -1,9 +1,9 @@
-"""The audit chain's AWS parts are made dark and hold only what root ADR-0643 gives them (infra/aws audit.tf, the
+"""The audit chain's AWS parts are made dark and hold only what root ADR-0642 gives them (infra/aws audit.tf, the
 contract's audit block, .github/workflows/audit-events.yml).
 
 What failing this prevents (root ADR-0001): a witness key any role of the account could sign with (a forged witness of
 a rewritten chain), an import role that reads more of the audit bucket than GitHub's events, and a writer that writes
-where the importer does not read. The assets themselves come with the code PR (root ADR-0643, Consequences).
+where the importer does not read. The assets themselves come with the code PR (root ADR-0642, Consequences).
 """
 
 import json
@@ -58,7 +58,7 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
                          ["${aws_s3_bucket.audit.arn}/${local.contract.audit.github_prefix}*"])
 
     def test_both_runs_read_the_audit_writers_secret_and_not_the_runtime_roles(self):
-        # audit.append checks session_user; RDS's master cannot SET SESSION AUTHORIZATION (root ADR-0643 §4).
+        # audit.append checks session_user; RDS's master cannot SET SESSION AUTHORIZATION (root ADR-0642 §4).
         for document in ("audit_import", "audit_digest"):
             policy = aws_stack.statements(f"data.aws_iam_policy_document.{document}")
             self.assertEqual(policy["ReadTheDatabaseRole"]["resources"],

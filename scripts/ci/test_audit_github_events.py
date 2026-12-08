@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The GitHub events the audit chain imports on AWS are written once each, with what every deploy shipped (root
-ADR-0643 §2)."""
+ADR-0642 §2)."""
 
 from __future__ import annotations
 

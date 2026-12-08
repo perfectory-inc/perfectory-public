@@ -55,7 +55,7 @@ ephemeral "aws_secretsmanager_random_password" "foundation_runtime" {
 
 resource "aws_secretsmanager_secret" "foundation_audit_importer" {
   name        = local.foundation.audit_importer_secret
-  description = "The foundation database's audit writer (root ADR-0643 section 5): audit.append only."
+  description = "The foundation database's audit writer (root ADR-0642 section 5): audit.append only."
 }
 
 ephemeral "aws_secretsmanager_random_password" "foundation_audit_importer" {

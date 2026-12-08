@@ -121,6 +121,9 @@ jobs:
       # The daily repository drift and Renovate pulse check of dependency-advisories (root ADR-0570).
       - name: Repository drift tests
         run: python3 scripts/ci/test_repository_drift.py -v
+      # The daily writer of the audit chain's GitHub events (audit-events.yml, root ADR-0642).
+      - name: Audit GitHub events tests
+        run: python3 scripts/ci/test_audit_github_events.py -v
       # The hourly open security alerts on main, by source and severity (security-alerts.yml, W123o).
       - name: Security alerts tests
         run: python3 scripts/ci/test_security_alerts.py -v
