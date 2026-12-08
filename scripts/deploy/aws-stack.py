@@ -590,10 +590,23 @@ def run(arguments: argparse.Namespace) -> int:
             return 0
         if stack.get("snapshot_before_apply"):
             snapshot(c, stack, commit)
-        return apply(stack_dir, env, plan_file, work, arguments.stack, inputs)
+        code = apply(stack_dir, env, plan_file, work, arguments.stack, inputs)
+        if after_apply(arguments.stack):
+            print(after_apply(arguments.stack), flush=True)
+        return code
     finally:
         for path in (inputs, plan_file, backend, work / "release.tfvars.json"):
             path.unlink(missing_ok=True)
+
+
+def after_apply(name: str) -> str | None:
+    """What the same SSO session applies next. Layer 0 (ci-root) comes with the layer-1 grants that read or use it, and
+    CI's ci job applies those only when its aws-apply run is neither queued nor cancelled: until then every plan of
+    ci-root is refused (2026-12-09, W133: the plan role could not read the new SSM document)."""
+    if name == "ci-root":
+        return ("aws-stack: next, in this same SSO session: python3 scripts/deploy/aws-stack.py apply ci "
+                "(layer 1's grants for what layer 0 just made; docs/runbooks/aws-platform.md)")
+    return None
 
 
 def tofu_plan(stack_dir: pathlib.Path, env: dict, work: pathlib.Path, command: list[str]) -> tuple[int, str]:

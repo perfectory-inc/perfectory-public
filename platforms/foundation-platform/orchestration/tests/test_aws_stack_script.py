@@ -275,6 +275,12 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
         self.assertEqual(sorted(declared & self.module.RELEASE_VARIABLES - listed), [])
         self.assertEqual(self.module.RELEASE_VARIABLES, set(self.module.release_images().VARIABLES))
 
+    def test_an_sso_apply_of_layer_zero_names_layer_one_next(self) -> None:
+        # 2026-12-09 (W133): ci-root applied, the ci job's run was queued, and every plan of ci-root was refused.
+        self.assertIn("apply ci ", self.module.after_apply("ci-root"))
+        self.assertIsNone(self.module.after_apply("ci"))
+        self.assertIsNone(self.module.after_apply("platform"))
+
     def test_a_variable_nothing_produces_stops_the_run(self) -> None:
         stack = {"variables": ["something_new"]}
         with self.assertRaises(SystemExit) as raised:
