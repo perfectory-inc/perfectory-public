@@ -22,6 +22,8 @@ rules:
       flattens it).
     paths:
       include:
+        - /platforms/intelligence-platform/services/intelligence-api/src/
+        - /platforms/intelligence-platform/services/intelligence-worker/src/
         - /platforms/foundation-platform/crates/foundation-shared-kernel/src/
         - /platforms/foundation-platform/crates/foundation-outbox/src/
         - /platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/src/

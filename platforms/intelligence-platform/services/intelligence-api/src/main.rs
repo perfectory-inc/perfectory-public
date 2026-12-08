@@ -17,7 +17,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Fail-closed guard runs before any socket is opened.
     let runtime = api_runtime_config_from_env()?;
-    let admission = admission::admission_config_from_lookup(|key| std::env::var(key).ok())
+    let admission = admission::admission_config_from_lookup(intelligence_api::environment::lookup)
         .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
 
     // Warn when INTELLIGENCE_REQUEST_TIMEOUT_SECONDS >= ROUTE_LEASE: a request

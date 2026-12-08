@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::env;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -141,7 +140,7 @@ impl AppState {
         let mut state = Self::default();
 
         // Task 9: wire Postgres adapter when DATABASE_URL is present.
-        if let Some(config) = postgres_workflow_config_from_lookup(|key| env::var(key).ok())? {
+        if let Some(config) = postgres_workflow_config_from_lookup(crate::environment::lookup)? {
             let pg = PostgresWorkflowState::connect(config).await.map_err(|e| {
                 FoundationSubmissionError::InvalidResponse {
                     message: format!(
@@ -179,7 +178,7 @@ impl AppState {
         }
 
         let Some(foundation_platform_config) =
-            foundation_platform_config_from_lookup(|key| env::var(key).ok())?
+            foundation_platform_config_from_lookup(crate::environment::lookup)?
         else {
             return Ok(state);
         };
@@ -379,7 +378,7 @@ fn postgres_workflow_config_from_lookup(
 
 async fn rate_limiter_from_env() -> Result<Option<ConfiguredRateLimiter>, FoundationSubmissionError>
 {
-    rate_limiter_from_lookup(|key| env::var(key).ok()).await
+    rate_limiter_from_lookup(crate::environment::lookup).await
 }
 
 pub async fn rate_limiter_from_lookup(
@@ -622,7 +621,7 @@ fn foundation_platform_workload_token_provider_from_lookup(
 type ModelGatewayEnv = (Arc<dyn ModelGateway>, ModelRuntimeEnvConfig);
 
 fn model_gateway_from_env() -> Result<Option<ModelGatewayEnv>, FoundationSubmissionError> {
-    let Some(config) = model_runtime_config_from_lookup(|key| env::var(key).ok())? else {
+    let Some(config) = model_runtime_config_from_lookup(crate::environment::lookup)? else {
         return Ok(None);
     };
 
@@ -757,7 +756,7 @@ pub struct ApiRuntimeConfig {
 }
 
 pub fn api_runtime_config_from_env() -> Result<ApiRuntimeConfig, FoundationSubmissionError> {
-    api_runtime_config_from_lookup(|key| env::var(key).ok())
+    api_runtime_config_from_lookup(crate::environment::lookup)
 }
 
 pub fn api_runtime_config_from_lookup(
@@ -808,6 +807,27 @@ mod tests {
         model_runtime_config_from_lookup, postgres_workflow_config_from_lookup,
         rate_limiter_from_lookup, FoundationSubmissionError, ModelRuntimeEnvConfig,
     };
+
+    /// Every name a builder asks for is declared in `environment.rs`, the program's only path to the
+    /// environment (W137b): an undeclared one would read nothing in production.
+    #[test]
+    fn every_name_the_builders_read_is_declared() {
+        let declared = |key: &str| -> Option<String> {
+            assert!(
+                crate::environment::NAMES.contains(&key),
+                "{key} is read but not declared in environment.rs"
+            );
+            None
+        };
+        let _ = api_bind_address_from_lookup(declared);
+        let _ = super::api_runtime_config_from_lookup(declared);
+        let _ = postgres_workflow_config_from_lookup(declared);
+        let _ = foundation_platform_config_from_lookup(declared);
+        let _ = model_runtime_config_from_lookup(declared);
+        let _ = super::rate_limit_policy_from_lookup(&declared);
+        let _ = crate::admission::admission_config_from_lookup(declared);
+        let _ = crate::auth::inbound_auth_config_from_lookup(declared);
+    }
 
     #[test]
     fn model_runtime_env_names_take_precedence_over_legacy_gateway_names() {

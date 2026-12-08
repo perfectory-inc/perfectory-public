@@ -39,7 +39,7 @@ struct BuildingRegisterFloorRequestBatch {
 
 impl BuildingRegisterFloorProposalJobConfig {
     pub fn from_env() -> Result<Self, String> {
-        Self::from_lookup(|key| std::env::var(key).ok())
+        Self::from_lookup(crate::environment::lookup)
     }
 
     fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
@@ -74,7 +74,7 @@ impl BuildingRegisterFloorProposalJobConfig {
 
 pub fn proposal_generator_from_env(
 ) -> Result<Option<Arc<dyn NormalizationProposalGenerator>>, FoundationSubmissionError> {
-    let Some(config) = model_runtime_config_from_lookup(|key| std::env::var(key).ok())? else {
+    let Some(config) = model_runtime_config_from_lookup(crate::environment::lookup)? else {
         return Ok(None);
     };
 
@@ -211,7 +211,7 @@ fn env_value(
 }
 
 pub fn building_register_floor_proposal_dry_run_enabled_from_env() -> Result<bool, String> {
-    building_register_floor_proposal_dry_run_enabled_from_lookup(|key| std::env::var(key).ok())
+    building_register_floor_proposal_dry_run_enabled_from_lookup(crate::environment::lookup)
 }
 
 fn building_register_floor_proposal_dry_run_enabled_from_lookup(

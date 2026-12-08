@@ -1,5 +1,6 @@
 pub mod admission;
 pub mod auth;
+pub mod environment;
 pub mod health_routes;
 pub mod observability;
 pub mod rate_limit_middleware;
