@@ -1181,46 +1181,27 @@ redact_logged_credentials() {
   fi
 }
 
-# one-off: scripts/ops/retire-hand-started-martin.sh says when it ends; this goes with it. The two Martin
-# containers an operator started by hand in September 2026 (root ADR-0112 §10, ADR-0343 §5) are removed
-# while they are still those: no Compose label, the Martin image, no connection on their port; then
-# martin-static's hand-made config with the plain-text R2 key. Recorded only when nothing was kept, so a
-# deploy that kept one asks again; it never stops a deploy.
-retire_hand_started_martin() {
-  local steps="${release_root}/current/scripts/deploy/deploy_steps.py" gate=0 report
-  local script="${release_root}/current/scripts/ops/retire-hand-started-martin.sh"
+# A one-off host step: scripts/ops/<step>.sh, listed in config/deploy-steps.contract.json, says when it ends and
+# goes with its script. It runs until it has run here with its current script; a report with a line that says
+# `kept` or `waiting` is not recorded, so the next deploy asks again. It never stops a deploy.
+#   retire-hand-started-martin: the two Martin containers started by hand in September 2026 and martin-static's
+#     hand-made config with the plain-text R2 key (root ADR-0112 §10, ADR-0343 §5).
+#   confine-hand-installed-litellm: the LiteLLM gateway installed by hand listened on 0.0.0.0:4000 with no key
+#     (W133, 2026-12-09); a drop-in binds it to loopback.
+run_one_off_step() {
+  local step="$1" steps="${release_root}/current/scripts/deploy/deploy_steps.py" gate=0 report
+  local script="${release_root}/current/scripts/ops/${step}.sh"
   [[ -f "${script}" && -f "${steps}" ]] || return 0
   prepare_deploy_steps_state
-  python3 -I -B "${steps}" should-run "${release_root}/current" retire-hand-started-martin || gate=$?
+  python3 -I -B "${steps}" should-run "${release_root}/current" "${step}" || gate=$?
   [[ "${gate}" != 3 ]] || return 0
   if report="$(bash "${script}")"; then
     printf '%s\n' "${report}" >&2
-    if ! grep -q ': kept' <<<"${report}"; then
-      python3 -I -B "${steps}" ran "${release_root}/current" retire-hand-started-martin || true
+    if ! grep -q -E ': (kept|waiting)' <<<"${report}"; then
+      python3 -I -B "${steps}" ran "${release_root}/current" "${step}" || true
     fi
   else
-    printf 'retire-hand-started-martin failed; the next deploy runs it again\n' >&2
-  fi
-}
-
-# one-off: scripts/ops/confine-hand-installed-litellm.sh says when it ends; this goes with it. The LiteLLM gateway
-# installed by hand listened on 0.0.0.0:4000 with no key (W133, 2026-12-09); a drop-in binds it to loopback and
-# the service is restarted. Recorded only once it says confined or gone, so a deploy that kept or waited asks
-# again; it never stops a deploy.
-confine_hand_installed_litellm() {
-  local steps="${release_root}/current/scripts/deploy/deploy_steps.py" gate=0 report
-  local script="${release_root}/current/scripts/ops/confine-hand-installed-litellm.sh"
-  [[ -f "${script}" && -f "${steps}" ]] || return 0
-  prepare_deploy_steps_state
-  python3 -I -B "${steps}" should-run "${release_root}/current" confine-hand-installed-litellm || gate=$?
-  [[ "${gate}" != 3 ]] || return 0
-  if report="$(bash "${script}")"; then
-    printf '%s\n' "${report}" >&2
-    if grep -q -E ': (confined|gone)' <<<"${report}"; then
-      python3 -I -B "${steps}" ran "${release_root}/current" confine-hand-installed-litellm || true
-    fi
-  else
-    printf 'confine-hand-installed-litellm failed; the next deploy runs it again\n' >&2
+    printf '%s failed; the next deploy runs it again\n' "${step}" >&2
   fi
 }
 
@@ -1410,8 +1391,8 @@ for job in json.load(open(sys.argv[1]))["jobs"]:
     prepare_spark_tmp
     install_host_retention
     redact_logged_credentials
-    retire_hand_started_martin
-    confine_hand_installed_litellm
+    run_one_off_step "retire-hand-started-martin"
+    run_one_off_step "confine-hand-installed-litellm"
     # The daily readiness report's table (root ADR-0442). Its unit names the path in ReadWritePaths.
     install -d -o foundation-platform -g foundation-platform -m 0755 /var/lib/foundation-platform/readiness
     systemctl daemon-reload
