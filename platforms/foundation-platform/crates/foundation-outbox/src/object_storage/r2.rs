@@ -914,9 +914,14 @@ impl ObjectStorageService for R2ObjectStorage {
             Ok(output) => output,
             Err(error) if is_r2_not_found(&error) => return Ok(None),
             Err(error) => {
+                // An SdkError displays as the words "service error", and a HEAD answer has no body: the
+                // status tells a denial (403) from a fault (W121g, 2026-12-08: the court documents'
+                // HEADs failed seven runs in a row as "service error" and nothing said why).
+                let status = error.raw_response().map(R2HttpStatus::status_code);
                 return Err(PublishError::Broadcaster(format!(
-                    "failed to head R2 object for checksum {key}: {error}"
-                )))
+                    "failed to head R2 object for checksum {key}: {} (http_status={status:?})",
+                    aws_sdk_s3::error::DisplayErrorContext(&error)
+                )));
             }
         };
         // R2 returns user metadata with the `x-amz-meta-` prefix already stripped by the SDK, so the
