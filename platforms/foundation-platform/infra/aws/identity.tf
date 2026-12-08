@@ -1,0 +1,523 @@
+# Identity on AWS (owner 2026-12-04: its own service, its databases on the platform instance; coordinator D1, D3:
+# https://id.perfectory.io, one task of 0.25 vCPU / 0.5 GB ARM; owner 2026-12-08, D2: a FRESH Zitadel v4, configured
+# by the Terraform zitadel provider, the one staff account re-enrolls, no master key moves). The contract's `identity`
+# block names everything; nothing is named here.
+#
+# What runs:
+# - the bootstrap task (foundation-database.tf) makes the `zitadel` and `identity` databases and their roles
+#   (identity-bootstrap.sql), with the passwords of the secret `identity.secrets.database`;
+# - the Zitadel setup task (`zitadel init`, then `zitadel setup`, every time Zitadel's image changes; Zitadel's docs,
+#   CLI: init once per lifecycle, setup for every version). On the first run setup creates the instance: the
+#   organization, the owner's account (username identity.zitadel.owner_username, the generated first password of
+#   `identity.secrets.owner`, changed at the first sign-in, where the login also enrolls the second factor), the
+#   machine user the Terraform zitadel provider signs in as, and Login V2's client. It writes the two users' tokens to
+#   the task's own volume, and the last container stores them in `identity.secrets.tokens`; later runs find the
+#   instance there and write none;
+# - the identity migrate task: the identity ledger's access list, its migrations (the identity image's migrator), the
+#   runtime grants and the role check, the host's steps (platforms/identity-platform/docker-compose.yml);
+# - the service: one task of Zitadel (`zitadel start`, plain HTTP: TLS ends at Cloudflare), Login V2 and cloudflared,
+#   which runs the tunnel infra/identity-edge made and reads its token from that stack's secret. Only the public paths
+#   reach the task (identity-edge's ingress); staff administer Zitadel through ECS Exec port forwarding.
+#
+# Not yet here: identity-api (its audience is the project the Zitadel configuration makes, the next step), the
+# Terraform zitadel configuration, the identity ledger's move from the host and the staff subject's re-link, and the
+# issuer's DNS (contract identity.serving).
+#
+# Everything that runs waits for the release's identity image (var.identity_image): the record of that release also
+# mirrored Zitadel's, Login V2's, cloudflared's and the AWS CLI's images (images.mirrors), so a plan before it makes
+# the databases and secrets only.
+
+locals {
+  identity          = local.contract.identity
+  identity_service  = local.identity.service
+  zitadel           = local.identity.zitadel
+  identity_runs     = var.identity_image != null
+  identity_issuer   = jsondecode(file("${path.module}/../../../identity-platform/config/identity-runtime-endpoints.contract.json")).public_issuer
+  identity_platform = "${path.module}/../../../identity-platform"
+  # The bootstrap task's environment names for the database secret's keys (identity-bootstrap.sql reads them).
+  identity_database_passwords = {
+    zitadel       = "ZITADEL_PASSWORD"
+    migrator      = "IDENTITY_MIGRATOR_PASSWORD"
+    api           = "IDENTITY_API_PASSWORD"
+    policy_worker = "IDENTITY_POLICY_WORKER_PASSWORD"
+    provisioner   = "IDENTITY_PROVISIONER_PASSWORD"
+  }
+  # Zitadel and Login V2, one version (Zitadel's releases: the login is released with the core). Pinned here by digest
+  # (tools/technology-versions.contract.json keeps it equal); run from their mirror in the release package (images.mirrors).
+  zitadel_pins = {
+    zitadel = "ghcr.io/zitadel/zitadel:v4.21.0@sha256:07029b6b0690a089f4f518f6c0ef8a9b9ec30045a2514af139de4170e7b933c4"
+    login   = "ghcr.io/zitadel/zitadel-login:v4.21.0@sha256:1a549d603810df9086c54b95c30f2d1a9e38f7e85a8dc30aa650f18eb5dcf24c"
+  }
+  identity_images = merge(
+    { for name, pin in local.zitadel_pins : name => "${local.contract.images.repository}@${split("@", pin)[1]}" },
+    { for name, reference in local.identity.sidecar_images : name => "${local.contract.images.repository}@${local.versions.container_images[reference]}" },
+  )
+  identity_logs = {
+    logDriver = "awslogs"
+    options = {
+      awslogs-group         = aws_cloudwatch_log_group.identity.name
+      awslogs-region        = local.contract.region
+      awslogs-stream-prefix = local.identity_service.log_prefix
+    }
+  }
+  # Zitadel's settings, the same for setup and start (Zitadel's docs, Configure, Custom domain, TLS modes): the issuer
+  # is the public name on 443 over HTTPS, Zitadel itself serves plain HTTP; its database login owns its database.
+  zitadel_environment = [
+    { name = "ZITADEL_PORT", value = tostring(local.identity_service.zitadel_port) },
+    { name = "ZITADEL_EXTERNALDOMAIN", value = local.identity_issuer.host },
+    { name = "ZITADEL_EXTERNALPORT", value = "443" },
+    { name = "ZITADEL_EXTERNALSECURE", value = "true" },
+    { name = "ZITADEL_TLS_ENABLED", value = "false" },
+    { name = "ZITADEL_DATABASE_POSTGRES_HOST", value = aws_db_instance.platform.address },
+    { name = "ZITADEL_DATABASE_POSTGRES_PORT", value = tostring(aws_db_instance.platform.port) },
+    { name = "ZITADEL_DATABASE_POSTGRES_DATABASE", value = local.zitadel.database },
+    { name = "ZITADEL_DATABASE_POSTGRES_USER_USERNAME", value = local.zitadel.username },
+    { name = "ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE", value = "require" },
+    # `init` runs as the same login on the database the bootstrap made (Zitadel's docs, Database: an existing database).
+    { name = "ZITADEL_DATABASE_POSTGRES_ADMIN_USERNAME", value = local.zitadel.username },
+    { name = "ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE", value = "require" },
+    { name = "ZITADEL_DATABASE_POSTGRES_ADMIN_EXISTINGDATABASE", value = local.zitadel.database },
+    # Login V2 (its own container, below) is the login (upstream deploy/compose/docker-compose.yml).
+    { name = "ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED", value = "true" },
+    { name = "ZITADEL_OIDC_DEFAULTLOGINURLV2", value = "${local.identity_service.login_path}/login?authRequest=" },
+    { name = "ZITADEL_OIDC_DEFAULTLOGOUTURLV2", value = "${local.identity_service.login_path}/logout?post_logout_redirect=" },
+    { name = "ZITADEL_SAML_DEFAULTLOGINURLV2", value = "${local.identity_service.login_path}/login?samlRequest=" },
+  ]
+  zitadel_secrets = [
+    { name = "ZITADEL_MASTERKEY", valueFrom = "${aws_secretsmanager_secret.identity_masterkey.arn}:masterkey::" },
+    { name = "ZITADEL_DATABASE_POSTGRES_USER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:zitadel::" },
+    { name = "ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:zitadel::" },
+  ]
+}
+
+resource "aws_cloudwatch_log_group" "identity" {
+  name              = "/perfectory-platform/identity"
+  retention_in_days = 30
+}
+
+# The master key encrypts Zitadel's secrets in its database; it can never change once the instance exists (Zitadel's
+# docs, Configure). Its version stays 1: a new one would make the database unreadable. A copy outside AWS is the owner's
+# later step (key escrow).
+resource "aws_secretsmanager_secret" "identity_masterkey" {
+  name        = local.identity.secrets.masterkey
+  description = "Zitadel's master key (32 characters). Never re-versioned: the instance's data is encrypted with it."
+}
+
+ephemeral "aws_secretsmanager_random_password" "identity_masterkey" {
+  password_length     = 32
+  exclude_punctuation = true
+}
+
+resource "aws_secretsmanager_secret_version" "identity_masterkey" {
+  secret_id                = aws_secretsmanager_secret.identity_masterkey.id
+  secret_string_wo         = jsonencode({ masterkey = ephemeral.aws_secretsmanager_random_password.identity_masterkey.random_password })
+  secret_string_wo_version = 1
+}
+
+# Every identity database login's password, one key each (local.identity_database_passwords). A new set: raise the
+# version and apply; the bootstrap sets them and the service starts again.
+resource "aws_secretsmanager_secret" "identity_database" {
+  name        = local.identity.secrets.database
+  description = "The passwords of Zitadel's database login and the identity ledger's logins (not the RDS master user)."
+}
+
+ephemeral "aws_secretsmanager_random_password" "identity_database" {
+  for_each            = local.identity_database_passwords
+  password_length     = 40
+  exclude_punctuation = true
+}
+
+resource "aws_secretsmanager_secret_version" "identity_database" {
+  secret_id = aws_secretsmanager_secret.identity_database.id
+  secret_string_wo = jsonencode({
+    for key, _ in local.identity_database_passwords : key => ephemeral.aws_secretsmanager_random_password.identity_database[key].random_password
+  })
+  secret_string_wo_version = 1
+}
+
+# The owner's first password: setup gives it to the instance's first human user once, and the first sign-in replaces
+# it (PASSWORDCHANGEREQUIRED). Every kind of character, as Zitadel's default password policy asks.
+resource "aws_secretsmanager_secret" "identity_owner" {
+  name        = local.identity.secrets.owner
+  description = "The first password of Zitadel's owner account (${local.zitadel.owner_username}); replaced at the first sign-in."
+}
+
+ephemeral "aws_secretsmanager_random_password" "identity_owner" {
+  password_length            = 24
+  require_each_included_type = true
+  exclude_characters         = "\"'\\`$"
+}
+
+resource "aws_secretsmanager_secret_version" "identity_owner" {
+  secret_id                = aws_secretsmanager_secret.identity_owner.id
+  secret_string_wo         = jsonencode({ username = local.zitadel.owner_username, password = ephemeral.aws_secretsmanager_random_password.identity_owner.random_password })
+  secret_string_wo_version = 1
+}
+
+# The tokens setup writes on the instance's first run: `admin` (the Terraform zitadel provider's machine user) and
+# `login` (Login V2's client). Only the setup task writes it; this stack keeps no value of it.
+resource "aws_secretsmanager_secret" "identity_tokens" {
+  name        = local.identity.secrets.tokens
+  description = "Zitadel's first tokens (admin: the Terraform provider's machine user; login: Login V2's client), written by the identity setup task."
+}
+
+# The tunnel's token: infra/identity-edge owns the secret and writes it.
+data "aws_secretsmanager_secret" "identity_tunnel" {
+  name = local.identity.tunnel_secret
+}
+
+# The roles of the identity tasks. Execution: pull, write their logs, inject their secrets. The setup task's own role
+# stores the first tokens; the service's own role opens ECS Exec (staff reach Zitadel's console and APIs through it).
+locals {
+  identity_execution_secrets = {
+    setup   = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_owner.arn]
+    migrate = [aws_db_instance.platform.master_user_secret[0].secret_arn, aws_secretsmanager_secret.identity_database.arn]
+    service = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, data.aws_secretsmanager_secret.identity_tunnel.arn]
+  }
+}
+
+resource "aws_iam_role" "identity_execution" {
+  # The tasks by name only: a role reaches no secret but through its policy below.
+  for_each             = toset(local.identity_runs ? ["setup", "migrate", "service"] : [])
+  name                 = "perfectory-platform-identity-${each.key}-execution"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+resource "aws_iam_role_policy_attachment" "identity_execution" {
+  for_each   = aws_iam_role.identity_execution
+  role       = each.value.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+}
+
+data "aws_iam_policy_document" "identity_execution" {
+  for_each = local.identity_runs ? local.identity_execution_secrets : {}
+  statement {
+    sid       = "InjectItsSecrets"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = each.value
+  }
+}
+
+resource "aws_iam_role_policy" "identity_execution" {
+  for_each = aws_iam_role.identity_execution
+  name     = "identity-${each.key}"
+  role     = each.value.id
+  policy   = data.aws_iam_policy_document.identity_execution[each.key].json
+}
+
+resource "aws_iam_role" "identity_setup" {
+  count                = local.identity_runs ? 1 : 0
+  name                 = "perfectory-platform-identity-setup"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+data "aws_iam_policy_document" "identity_setup" {
+  statement {
+    sid       = "StoreTheFirstTokens"
+    actions   = ["secretsmanager:PutSecretValue"]
+    resources = [aws_secretsmanager_secret.identity_tokens.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "identity_setup" {
+  count  = local.identity_runs ? 1 : 0
+  name   = "identity-setup"
+  role   = aws_iam_role.identity_setup[0].id
+  policy = data.aws_iam_policy_document.identity_setup.json
+}
+
+resource "aws_iam_role" "identity_service" {
+  count                = local.identity_runs ? 1 : 0
+  name                 = "perfectory-platform-identity"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+data "aws_iam_policy_document" "identity_service" {
+  statement {
+    sid = "EcsExec"
+    actions = [
+      "ssmmessages:CreateControlChannel",
+      "ssmmessages:CreateDataChannel",
+      "ssmmessages:OpenControlChannel",
+      "ssmmessages:OpenDataChannel",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "identity_service" {
+  count  = local.identity_runs ? 1 : 0
+  name   = "identity"
+  role   = aws_iam_role.identity_service[0].id
+  policy = data.aws_iam_policy_document.identity_service.json
+}
+
+# Zitadel's setup (see the top): init, setup, then the first tokens into their secret. Each step after the one before
+# exited 0; only the last is essential (ECS: SUCCESS cannot be the condition on an essential container).
+resource "aws_ecs_task_definition" "identity_setup" {
+  count                    = local.identity_runs ? 1 : 0
+  family                   = "perfectory-platform-identity-setup"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = local.identity_service.size.cpu
+  memory                   = local.identity_service.size.memory
+  execution_role_arn       = aws_iam_role.identity_execution["setup"].arn
+  task_role_arn            = aws_iam_role.identity_setup[0].arn
+  runtime_platform {
+    cpu_architecture        = "ARM64"
+    operating_system_family = "LINUX"
+  }
+  volume {
+    name = "tokens"
+  }
+  container_definitions = jsonencode([
+    {
+      name             = "init"
+      image            = local.identity_images.zitadel
+      essential        = false
+      command          = ["init"]
+      environment      = local.zitadel_environment
+      secrets          = local.zitadel_secrets
+      logConfiguration = local.identity_logs
+    },
+    {
+      name      = "setup"
+      image     = local.identity_images.zitadel
+      essential = false
+      # The task's volume belongs to root; setup writes the tokens there.
+      user      = "0"
+      command   = ["setup", "--masterkeyFromEnv", "--tlsMode", "external", "--init-projections=true"]
+      dependsOn = [{ containerName = "init", condition = "SUCCESS" }]
+      environment = concat(local.zitadel_environment, [
+        { name = "ZITADEL_FIRSTINSTANCE_ORG_NAME", value = local.zitadel.org },
+        { name = "ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME", value = local.zitadel.owner_username },
+        { name = "ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED", value = "true" },
+        { name = "ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_USERNAME", value = local.zitadel.machine_username },
+        { name = "ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_NAME", value = local.zitadel.machine_username },
+        { name = "ZITADEL_FIRSTINSTANCE_ORG_MACHINE_PAT_EXPIRATIONDATE", value = local.zitadel.admin_token_expires },
+        { name = "ZITADEL_FIRSTINSTANCE_PATPATH", value = "/tokens/admin" },
+        { name = "ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_USERNAME", value = local.zitadel.login_client_username },
+        { name = "ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_NAME", value = local.zitadel.login_client_username },
+        { name = "ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_PAT_EXPIRATIONDATE", value = local.zitadel.login_token_expires },
+        { name = "ZITADEL_FIRSTINSTANCE_LOGINCLIENTPATPATH", value = "/tokens/login" },
+      ])
+      secrets = concat(local.zitadel_secrets, [
+        { name = "ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_owner.arn}:password::" },
+      ])
+      mountPoints      = [{ sourceVolume = "tokens", containerPath = "/tokens" }]
+      logConfiguration = local.identity_logs
+    },
+    {
+      # Both tokens or neither: setup writes them only when it created the instance. The value never reaches a log or
+      # a command line (the JSON is built in a file the secret is read from).
+      name       = "store"
+      image      = local.identity_images.aws_cli
+      essential  = true
+      entryPoint = ["/bin/sh", "-c"]
+      command = [join(" ", [
+        "set -eu; cd /tokens;",
+        "if [ ! -e admin ] && [ ! -e login ]; then echo 'identity setup: the instance existed, no new tokens'; exit 0; fi;",
+        "if [ ! -s admin ] || [ ! -s login ]; then echo 'identity setup: one token is missing' >&2; exit 1; fi;",
+        "printf '{\"admin\":\"%s\",\"login\":\"%s\"}' \"$(tr -d '\\n' < admin)\" \"$(tr -d '\\n' < login)\" > tokens.json;",
+        "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$TOKENS_SECRET\" --secret-string file:///tokens/tokens.json --query VersionId --output text > /dev/null;",
+        "rm -f admin login tokens.json; echo 'identity setup: stored the first tokens'",
+      ])]
+      environment = [
+        { name = "REGION", value = local.contract.region },
+        { name = "TOKENS_SECRET", value = aws_secretsmanager_secret.identity_tokens.arn },
+      ]
+      dependsOn        = [{ containerName = "setup", condition = "SUCCESS" }]
+      mountPoints      = [{ sourceVolume = "tokens", containerPath = "/tokens" }]
+      logConfiguration = local.identity_logs
+    },
+  ])
+  depends_on = [
+    aws_secretsmanager_secret_version.identity_masterkey,
+    aws_secretsmanager_secret_version.identity_database,
+    aws_secretsmanager_secret_version.identity_owner,
+  ]
+}
+
+locals {
+  # The identity migrate task's steps in order, the host's (platforms/identity-platform/docker-compose.yml): the
+  # access list (as the master), the migrations and the runtime grants (as the migrator), the role check (as the
+  # master). `migrate` is the identity image's migrator.
+  identity_migrate_steps = [
+    {
+      name = "open"
+      user = local.database.master_username
+      sql  = join("\n", [file("${path.module}/identity-migrate-open.sql"), file("${local.identity_platform}/infra/compose/normalize-identity-database-acl.sql")])
+      args = ""
+    },
+    { name = "migrate", user = local.identity.database.migrator, sql = null, args = "" },
+    {
+      name = "grants"
+      user = local.identity.database.migrator
+      sql  = file("${local.identity_platform}/infra/compose/grant-identity-runtime-access.sql")
+      args = "--set identity_api_role=${local.identity.database.api} --set identity_policy_worker_role=${local.identity.database.policy_worker} --set identity_provisioner_role=${local.identity.database.provisioner}"
+    },
+    {
+      name = "finalize"
+      user = local.database.master_username
+      sql  = file("${local.identity_platform}/infra/compose/finalize-identity.sql")
+      args = ""
+    },
+  ]
+}
+
+resource "aws_ecs_task_definition" "identity_migrate" {
+  count                    = local.identity_runs ? 1 : 0
+  family                   = "perfectory-platform-identity-migrate"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = 256
+  memory                   = 512
+  execution_role_arn       = aws_iam_role.identity_execution["migrate"].arn
+  runtime_platform {
+    cpu_architecture        = "ARM64"
+    operating_system_family = "LINUX"
+  }
+  container_definitions = jsonencode([for index, step in local.identity_migrate_steps : merge({
+    name       = step.name
+    image      = step.sql == null ? var.identity_image : local.postgres_image
+    essential  = index == length(local.identity_migrate_steps) - 1
+    entryPoint = ["/bin/sh", "-c"]
+    # The migrator reads one database URL (platforms/identity-platform/tools/identity-database-migrator); its password
+    # is alphanumeric, so it stands in the URL as it is.
+    command = [step.sql == null
+      ? "export IDENTITY_MIGRATOR_DATABASE_URL=\"postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE?sslmode=require\" && exec /usr/local/bin/identity-database-migrator"
+    : "printf '%s' \"$STEP_SQL\" | psql --no-psqlrc --set ON_ERROR_STOP=1 ${step.args} --file -"]
+    environment = concat(local.database_address, [
+      { name = "PGUSER", value = step.user },
+      { name = "PGDATABASE", value = local.identity.database.name },
+    ], step.sql == null ? [] : [{ name = "STEP_SQL", value = step.sql }])
+    secrets = [
+      { name = "PGPASSWORD", valueFrom = step.user == local.database.master_username ? local.master_password : "${aws_secretsmanager_secret.identity_database.arn}:migrator::" },
+    ]
+    logConfiguration = local.identity_logs
+  }, index == 0 ? {} : { dependsOn = [{ containerName = local.identity_migrate_steps[index - 1].name, condition = "SUCCESS" }] })])
+  depends_on = [aws_secretsmanager_secret_version.identity_database]
+}
+
+resource "terraform_data" "identity_setup" {
+  count = local.identity_runs ? 1 : 0
+  triggers_replace = {
+    definition = aws_ecs_task_definition.identity_setup[0].revision
+  }
+  provisioner "local-exec" {
+    interpreter = ["bash"]
+    command     = "${path.module}/pre-deploy.sh"
+    environment = merge(local.identity_run_environment, { TASK_DEFINITION = "${aws_ecs_task_definition.identity_setup[0].family}:${aws_ecs_task_definition.identity_setup[0].revision}" })
+  }
+  depends_on = [terraform_data.database_bootstrap, aws_iam_role_policy.identity_setup, aws_iam_role_policy.identity_execution]
+}
+
+resource "terraform_data" "identity_migrate" {
+  count = local.identity_runs ? 1 : 0
+  triggers_replace = {
+    definition = aws_ecs_task_definition.identity_migrate[0].revision
+  }
+  provisioner "local-exec" {
+    interpreter = ["bash"]
+    command     = "${path.module}/pre-deploy.sh"
+    environment = merge(local.identity_run_environment, { TASK_DEFINITION = "${aws_ecs_task_definition.identity_migrate[0].family}:${aws_ecs_task_definition.identity_migrate[0].revision}" })
+  }
+  depends_on = [terraform_data.database_bootstrap, aws_iam_role_policy.identity_execution]
+}
+
+locals {
+  identity_run_environment = {
+    REGION         = local.contract.region
+    CLUSTER        = aws_ecs_cluster.platform.name
+    SUBNETS        = join(",", [for subnet in aws_subnet.private : subnet.id])
+    SECURITY_GROUP = aws_security_group.tasks.id
+    WAIT_MINUTES   = tostring(local.database.one_off_wait_minutes)
+  }
+}
+
+# The service's task: Zitadel, Login V2 (which calls Zitadel in the task under the issuer's name) and cloudflared.
+resource "aws_ecs_task_definition" "identity" {
+  count                    = local.identity_runs ? 1 : 0
+  family                   = local.identity_service.name
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = local.identity_service.size.cpu
+  memory                   = local.identity_service.size.memory
+  execution_role_arn       = aws_iam_role.identity_execution["service"].arn
+  task_role_arn            = aws_iam_role.identity_service[0].arn
+  runtime_platform {
+    cpu_architecture        = "ARM64"
+    operating_system_family = "LINUX"
+  }
+  container_definitions = jsonencode([
+    {
+      name             = "zitadel"
+      image            = local.identity_images.zitadel
+      essential        = true
+      command          = ["start", "--masterkeyFromEnv", "--tlsMode", "external"]
+      environment      = local.zitadel_environment
+      secrets          = local.zitadel_secrets
+      linuxParameters  = { initProcessEnabled = true }
+      healthCheck      = { command = ["CMD", "/app/zitadel", "ready"], interval = 15, timeout = 5, retries = 4, startPeriod = 60 }
+      logConfiguration = local.identity_logs
+    },
+    {
+      name      = "login"
+      image     = local.identity_images.login
+      essential = true
+      environment = [
+        { name = "ZITADEL_API_URL", value = "http://localhost:${local.identity_service.zitadel_port}" },
+        { name = "NEXT_PUBLIC_BASE_PATH", value = local.identity_service.login_path },
+        { name = "PORT", value = tostring(local.identity_service.login_port) },
+        { name = "CUSTOM_REQUEST_HEADERS", value = "Host:${local.identity_issuer.host},X-Forwarded-Proto:https" },
+      ]
+      secrets          = [{ name = "ZITADEL_SERVICE_USER_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:login::" }]
+      dependsOn        = [{ containerName = "zitadel", condition = "HEALTHY" }]
+      linuxParameters  = { initProcessEnabled = true }
+      healthCheck      = { command = ["CMD", "/usr/local/bin/node", "/app/healthcheck.mjs", "${local.identity_service.login_path}/ready"], interval = 15, timeout = 5, retries = 4, startPeriod = 30 }
+      logConfiguration = local.identity_logs
+    },
+    {
+      name             = "cloudflared"
+      image            = local.identity_images.cloudflared
+      essential        = true
+      command          = ["tunnel", "--no-autoupdate", "run"]
+      secrets          = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.identity_tunnel.arn }]
+      dependsOn        = [{ containerName = "login", condition = "HEALTHY" }]
+      logConfiguration = local.identity_logs
+    },
+  ])
+}
+
+resource "aws_ecs_service" "identity" {
+  count                              = local.identity_runs ? 1 : 0
+  name                               = local.identity_service.name
+  cluster                            = aws_ecs_cluster.platform.id
+  task_definition                    = aws_ecs_task_definition.identity[0].arn
+  desired_count                      = 1
+  launch_type                        = "FARGATE"
+  platform_version                   = "LATEST"
+  enable_execute_command             = true
+  propagate_tags                     = "SERVICE"
+  deployment_minimum_healthy_percent = 100
+  deployment_maximum_percent         = 200
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+  network_configuration {
+    subnets          = [for subnet in aws_subnet.private : subnet.id]
+    security_groups  = [aws_security_group.tasks.id]
+    assign_public_ip = false
+  }
+  # A green apply means the new task runs (see the Dagster services).
+  wait_for_steady_state = true
+  force_new_deployment  = true
+  triggers = {
+    database_password = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
+  }
+  depends_on = [terraform_data.identity_setup, terraform_data.identity_migrate, aws_iam_role_policy.identity_service]
+}

@@ -83,7 +83,10 @@ locals {
   # cloudflared matches an ingress rule's path as a regular expression (Go RE2) on the request path (contract
   # identity.public_paths). After a prefix no `..`, `%` or backslash may follow (RE2 has no lookahead: a dot is
   # followed by a non-dot), so no dot segment or encoded slash reaches past the prefix (W130 security review).
-  public_path = "^(?:${join("|", [for path in local.identity.public_paths : replace(path, ".", "\\.")])})(?:[^.%\\\\]|\\.[^.%\\\\])*\\.?$"
+  safe_rest   = "(?:[^.%\\\\]|\\.[^.%\\\\])*\\.?$"
+  public_path = "^(?:${join("|", [for path in local.identity.public_paths : replace(path, ".", "\\.")])})${local.safe_rest}"
+  # Zitadel's Login V2 is its own container in the task (infra/aws identity.tf): its paths go to it, the rest to Zitadel.
+  login_path = "^${replace(local.identity.service.login_path, ".", "\\.")}${local.safe_rest}"
 }
 
 provider "cloudflare" {}
@@ -116,6 +119,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "identity" {
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.identity.id
   config = {
     ingress = [
+      { hostname = local.hostname, path = local.login_path, service = "http://localhost:${local.identity.service.login_port}" },
       { hostname = local.hostname, path = local.public_path, service = "http://localhost:${local.issuer.origin_port}" },
       { service = "http_status:404" },
     ]
