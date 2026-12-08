@@ -210,7 +210,11 @@ locals {
       name  = "grants"
       image = local.postgres_image
       user  = local.foundation.migrator_username
-      sql   = file("${path.module}/../compose/grant-foundation-runtime.sql")
+      # The shared grants, then what the runs here write beyond them (the host's jobs write as the admin).
+      sql = join("\n", [
+        file("${path.module}/../compose/grant-foundation-runtime.sql"),
+        file("${path.module}/foundation-runtime-grants-aws.sql"),
+      ])
     },
     {
       name  = "finalize"

@@ -1,0 +1,12 @@
+-- What the AWS ledger's runtime role writes beyond the shared grants (root ADR-0618 2026-12-09 addendum, W135).
+--
+-- On the host every job writes as foundation_admin and only foundation-api writes as foundation_api, so the shared
+-- grants file (infra/compose/grant-foundation-runtime.sql) takes the revision ledgers' writes from foundation_api.
+-- On AWS foundation_api is the role every run and the ledger import write as (infra/aws/foundation-database.tf),
+-- so the tile bakes that moved there (and the import of the tile publication ledger, table_move.rs) insert their
+-- publication revisions as it. The revision ledger stays a capability boundary: its trigger
+-- (publication_revision_publisher_only) admits a row only in a transaction that took the publisher's capability,
+-- and refuses every UPDATE and DELETE whatever the grant.
+--
+-- AWS only: the migrate task's grants step runs it after the shared file; the host never does.
+GRANT INSERT ON TABLE catalog.publication_revision TO foundation_api;

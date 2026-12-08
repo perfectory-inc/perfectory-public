@@ -499,7 +499,7 @@ class ATableGroupIsDueAsASourceIs(unittest.TestCase):
                                        declaration={"ledger_sources": {"lane": ["a__b"]}}, moves=["industrial-complex"])
 
     def test_the_contract_names_the_groups(self):
-        self.assertEqual(collect_lane.table_moves(), ["lineage-stewardship", "industrial-complex"])
+        self.assertEqual(collect_lane.table_moves(), ["lineage-stewardship", "industrial-complex", "vector-tile-publication"])
 
 
 class WhatBronzeLacks(unittest.TestCase):

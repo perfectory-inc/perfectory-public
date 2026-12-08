@@ -143,3 +143,74 @@ fn a_decision_superseding_one_the_export_lacks_is_refused() {
     let rows = vec![json!({"decision_id": "d2", "supersedes_decision_id": "gone"})];
     assert!(referenced_first(rows, "decision_id", "supersedes_decision_id").is_err());
 }
+
+#[test]
+fn the_tile_ledger_exports_the_serving_state_and_keeps_the_copied_tables_writable(
+) -> anyhow::Result<()> {
+    let moved = group("vector-tile-publication")?;
+    // The host keeps its write on the rows the move only copies; it takes it on the rest.
+    let kept: Vec<&str> = moved
+        .table_names()
+        .into_iter()
+        .filter(|table| !moved.moved_tables().contains(table))
+        .collect();
+    assert_eq!(kept, ["source_record", "file_asset"]);
+    // Every selection is plain SQL once its sets are written out, and the releases it starts from are the units'.
+    for table in moved.table_names() {
+        let predicate = moved.predicate(table)?;
+        assert!(!predicate.contains('{'), "{table}: {predicate}");
+    }
+    assert!(moved
+        .predicate("vector_tile_release")?
+        .contains("SELECT active_release_id FROM catalog.vector_tile_publication_unit"));
+    assert_eq!(moved.predicate("vector_tile_publication_unit")?, "true");
+    Ok(())
+}
+
+#[test]
+fn a_unit_is_written_without_its_releases_first_and_a_release_after_the_one_it_readdresses(
+) -> anyhow::Result<()> {
+    let moved = group("vector-tile-publication")?;
+    let unit = json!({"id": "u", "unit_key": "zoning", "active_release_id": "r2",
+        "active_data_revision": "v", "fallback_release_id": "r1", "fallback_data_revision": "v"});
+    let first = moved.first_write("vector_tile_publication_unit", unit.clone());
+    assert_eq!(first["unit_key"], "zoning");
+    for column in [
+        "active_release_id",
+        "active_data_revision",
+        "fallback_release_id",
+        "fallback_data_revision",
+    ] {
+        assert!(first[column].is_null(), "{column}");
+    }
+    // Only the unit's release columns wait; a release is written as it was.
+    let release = json!({"id": "r2", "readdressed_from_release_id": "r1"});
+    assert_eq!(
+        moved.first_write("vector_tile_release", release.clone()),
+        release
+    );
+    let rows = vec![
+        ("vector_tile_release".to_owned(), release),
+        (
+            "vector_tile_release".to_owned(),
+            json!({"id": "r1", "readdressed_from_release_id": null}),
+        ),
+        ("vector_tile_publication_unit".to_owned(), unit),
+        ("source_record".to_owned(), json!({"id": "s"})),
+    ];
+    let ordered: Vec<(&str, String)> = in_import_order(moved, rows)?
+        .into_iter()
+        .map(|(table, row)| (table, row["id"].as_str().unwrap_or_default().to_owned()))
+        .collect();
+    assert_eq!(
+        ordered,
+        [
+            ("source_record", "s"),
+            ("vector_tile_publication_unit", "u"),
+            ("vector_tile_release", "r1"),
+            ("vector_tile_release", "r2"),
+        ]
+        .map(|(table, id)| (table, id.to_owned()))
+    );
+    Ok(())
+}
