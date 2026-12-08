@@ -544,6 +544,8 @@ SSM_CALLS = {"ssm:AddTagsToResource", "ssm:DeleteParameter", "ssm:DescribeParame
              "ssm:ListTagsForResource", "ssm:PutParameter", "ssm:RemoveTagsFromResource",
              # The AI node's registration and association (root ADR-0643, TheAiNode): reads, and the apply role's writes.
              "ssm:DescribeActivations", "ssm:DescribeAssociation", "ssm:DescribeDocument",
+             # A refresh of that document reads its content and sharing too (the plan role).
+             "ssm:DescribeDocumentPermission", "ssm:GetDocument",
              "ssm:CreateActivation", "ssm:DeleteActivation", "ssm:CreateAssociation", "ssm:DeleteAssociation",
              "ssm:UpdateAssociation"}
 # A key's cryptography: who may do these is the key's own policy, never the CI roles' IAM.

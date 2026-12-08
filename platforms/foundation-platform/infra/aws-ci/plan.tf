@@ -84,7 +84,11 @@ data "aws_iam_policy_document" "plan" {
       "ssm:DescribeActivations",
       "ssm:DescribeAssociation",
       "ssm:DescribeDocument",
+      # The AI node's document (infra/aws-ci-root/ai-node.tf): a refresh reads its content, sharing and tags too.
+      "ssm:DescribeDocumentPermission",
       "ssm:DescribeParameters",
+      "ssm:GetDocument",
+      "ssm:ListTagsForResource",
     ]
     resources = ["*"]
   }
