@@ -115,7 +115,7 @@ pub struct ApprovedBuildingLinks {
 impl ApprovedBuildingLinks {
     pub async fn load_current() -> anyhow::Result<Self> {
         Self::load(
-            &std::env::var("DATABASE_URL").context(
+            &foundation_shared_kernel::settings::required("DATABASE_URL").context(
                 "DATABASE_URL is required to verify current building links before serving",
             )?,
         )

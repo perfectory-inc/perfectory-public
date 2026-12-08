@@ -47,8 +47,10 @@ impl LakehouseObjectReader {
     /// With the read-only key pair when the process holds one (a run on AWS mints it scoped to
     /// reading, root ADR-0616 A2); otherwise with the writer pair, as a host unit holds it.
     pub fn from_env() -> anyhow::Result<Self> {
-        let read_only = std::env::var("FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID")
-            .is_ok_and(|value| !value.trim().is_empty());
+        let read_only = foundation_shared_kernel::settings::one(
+            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID",
+        )
+        .is_ok_and(|value| value.is_some());
         let config = if read_only {
             R2ObjectStorageConfig::lakehouse_reader_from_env()
         } else {

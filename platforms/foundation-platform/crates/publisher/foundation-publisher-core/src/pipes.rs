@@ -29,6 +29,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use base64::Engine as _;
+use foundation_shared_kernel::settings;
 use serde_json::{json, Map, Value};
 
 /// The protocol version the lines say.
@@ -156,10 +157,11 @@ fn decode_param(raw: &str) -> Option<Value> {
 impl Session {
     /// The session the process was started in; none without the bootstrap variables.
     fn from_environment() -> Option<Self> {
-        let messages = decode_param(&std::env::var(MESSAGES_ENV).ok()?)?;
+        let messages = decode_param(&settings::one(MESSAGES_ENV).ok()??)?;
         let path = PathBuf::from(messages.get("path")?.as_str()?);
-        let context = std::env::var(CONTEXT_ENV)
+        let context = settings::one(CONTEXT_ENV)
             .ok()
+            .flatten()
             .and_then(|raw| decode_param(&raw))
             .and_then(|params| match params.get("path").and_then(Value::as_str) {
                 Some(file) => serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok(),
