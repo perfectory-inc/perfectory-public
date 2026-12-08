@@ -433,7 +433,7 @@
    "SC2312": 85
   },
   "platforms/foundation-platform/scripts/deploy/foundation-release.sh": {
-   "SC2312": 31
+   "SC2312": 30
   },
   "platforms/foundation-platform/scripts/deploy/foundation-runtime.sh": {
    "SC2312": 1
