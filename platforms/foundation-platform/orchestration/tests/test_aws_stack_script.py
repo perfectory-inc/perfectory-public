@@ -251,7 +251,8 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
                                                                        "identity_image": "z", "tiles_image": "t"}):
             values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["platform"], "1" * 40, None, pathlib.Path("."))
         self.assertEqual(sorted(values), ["console_image", "dagster_image", "dagster_service_image", "identity_image",
-                                          "maintenance_image", "raon_image", "runtime_image", "tiles_image"])
+                                          "maintenance_image", "raon_image", "release_commit", "runtime_image", "tiles_image"])
+        self.assertEqual(values["release_commit"], "1" * 40)
 
     def test_a_stack_that_runs_release_images_needs_a_commit(self) -> None:
         with self.assertRaises(SystemExit) as raised:
@@ -261,7 +262,8 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
     def test_every_variable_the_contract_lists_has_a_producer(self) -> None:
         for name, stack in self.module.stacks(self.contract).items():
             for variable in stack["variables"]:
-                self.assertTrue(variable in self.module.PRODUCERS or variable in self.module.RELEASE_VARIABLES or variable == "code_location_image",
+                self.assertTrue(variable in self.module.PRODUCERS or variable in self.module.RELEASE_VARIABLES
+                                or variable in ("code_location_image", self.module.COMMIT_VARIABLE),
                                 f"{name}: nothing produces {variable}")
 
     def test_the_platform_stack_takes_every_release_image_it_declares(self) -> None:
