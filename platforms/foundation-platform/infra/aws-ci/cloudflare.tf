@@ -76,6 +76,13 @@ data "aws_iam_policy_document" "alarm" {
     actions   = ["sns:Publish"]
     resources = [local.alarm_topic]
   }
+  # aws-plan.yml's nightly ReadOnlyAccess check (scripts/ci/read_only_drift.py, W133) reads the AWS managed policy the
+  # plan and apply roles read through, and nothing else of IAM.
+  statement {
+    sid       = "ReadTheReadOnlyPolicy"
+    actions   = ["iam:GetPolicy", "iam:GetPolicyVersion"]
+    resources = [local.ci.read_only.policy]
+  }
 }
 
 resource "aws_iam_role_policy" "alarm" {
