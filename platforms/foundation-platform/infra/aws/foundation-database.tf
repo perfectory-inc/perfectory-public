@@ -98,6 +98,7 @@ locals {
       aws_secretsmanager_secret.dagster_database.arn,
       aws_secretsmanager_secret.foundation_migrator.arn,
       aws_secretsmanager_secret.foundation_runtime.arn,
+      aws_secretsmanager_secret.identity_database.arn,
     ]
     migrate = [
       aws_db_instance.platform.master_user_secret[0].secret_arn,
@@ -158,7 +159,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     image      = local.postgres_image
     essential  = true
     entryPoint = ["sh", "-c"]
-    command    = ["printf '%s' \"$BOOTSTRAP_SQL\" | psql --no-psqlrc --set app_user=\"$APP_USER\" --set db_name=\"$DB_NAME\" --file - && printf '%s' \"$FOUNDATION_BOOTSTRAP_SQL\" | psql --no-psqlrc --set db_name=\"$FOUNDATION_DB\" --file -"]
+    command    = ["printf '%s' \"$BOOTSTRAP_SQL\" | psql --no-psqlrc --set app_user=\"$APP_USER\" --set db_name=\"$DB_NAME\" --file - && printf '%s' \"$FOUNDATION_BOOTSTRAP_SQL\" | psql --no-psqlrc --set db_name=\"$FOUNDATION_DB\" --file - && printf '%s' \"$IDENTITY_BOOTSTRAP_SQL\" | psql --no-psqlrc --file -"]
     environment = concat(local.database_address, [
       { name = "PGUSER", value = local.database.master_username },
       { name = "PGDATABASE", value = "postgres" },
@@ -167,13 +168,16 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       { name = "BOOTSTRAP_SQL", value = file("${path.module}/database-bootstrap.sql") },
       { name = "FOUNDATION_DB", value = local.foundation.name },
       { name = "FOUNDATION_BOOTSTRAP_SQL", value = file("${path.module}/foundation-bootstrap.sql") },
+      { name = "IDENTITY_BOOTSTRAP_SQL", value = file("${path.module}/identity-bootstrap.sql") },
     ])
-    secrets = [
+    secrets = concat([
       { name = "PGPASSWORD", valueFrom = local.master_password },
       { name = "APP_PASSWORD", valueFrom = "${aws_secretsmanager_secret.dagster_database.arn}:password::" },
       { name = "MIGRATOR_PASSWORD", valueFrom = local.migrator_password },
       { name = "RUNTIME_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_runtime.arn}:password::" },
-    ]
+      ], [
+      for key, name in local.identity_database_passwords : { name = name, valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:${key}::" }
+    ])
     logConfiguration = merge(local.one_off_logs, {
       options = merge(local.one_off_logs.options, { awslogs-stream-prefix = "database-bootstrap" })
     })
@@ -182,6 +186,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     aws_secretsmanager_secret_version.dagster_database,
     aws_secretsmanager_secret_version.foundation_migrator,
     aws_secretsmanager_secret_version.foundation_runtime,
+    aws_secretsmanager_secret_version.identity_database,
   ]
 }
 
@@ -260,6 +265,7 @@ resource "terraform_data" "database_bootstrap" {
     dagster_password  = aws_secretsmanager_secret_version.dagster_database.secret_string_wo_version
     migrator_password = aws_secretsmanager_secret_version.foundation_migrator.secret_string_wo_version
     runtime_password  = aws_secretsmanager_secret_version.foundation_runtime.secret_string_wo_version
+    identity_password = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
   }
   provisioner "local-exec" {
     interpreter = ["bash"]

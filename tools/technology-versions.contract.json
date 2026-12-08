@@ -53,6 +53,8 @@
     "ghcr.io/opentofu/opentofu:1.13.11": "sha256:5223c0208298aa2af371ed072cb2401b60823c5508e56060d0b89d60c19a691f",
     "ghcr.io/osgeo/gdal:ubuntu-small-3.10.2": "sha256:a2af3ef63be13b35790ce7a508ff395c409ef7a0b8ddc5ab9685dd4518af9779",
     "ghcr.io/zitadel/zitadel:v2.65.1": "sha256:013d23b69aa681f03d36a7fd61e4837a7b049a7e22bd7215eb3e98e9dbf5543c",
+    "ghcr.io/zitadel/zitadel:v4.21.0": "sha256:07029b6b0690a089f4f518f6c0ef8a9b9ec30045a2514af139de4170e7b933c4",
+    "ghcr.io/zitadel/zitadel-login:v4.21.0": "sha256:1a549d603810df9086c54b95c30f2d1a9e38f7e85a8dc30aa650f18eb5dcf24c",
     "moby/buildkit:v0.33.0": "sha256:6c2fa84a6b61ccd72899dde4239f8d5717f05f9a8ca6f3cad185fb1a95a94de3",
     "mysql:8.2": "sha256:212fe73edca5df6ff14826d5eb975c914bfb91f82a2e923f9050568f99525da1",
     "node:24.20.0-bookworm": "sha256:be23f54a88d34e8824c741b19b91064094f92c1c97b194144bfc8b50d67258e2",

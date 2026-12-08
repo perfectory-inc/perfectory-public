@@ -34,7 +34,10 @@ MIGRATOR = "aws_secretsmanager_secret.foundation_migrator"
 ONE_OFF = ("aws_ecs_task_definition.database_bootstrap", "aws_ecs_task_definition.database_migrate",
            "data.aws_iam_policy_document.one_off_execution", "aws_iam_role.one_off_execution",
            "aws_iam_role_policy.one_off_execution", "local.one_off_secrets", "local.master_password",
-           "local.migrator_password")
+           "local.migrator_password",
+           # identity's migrate task (identity.tf) opens and finalizes its database as the master, as foundation's does.
+           "aws_ecs_task_definition.identity_migrate", "data.aws_iam_policy_document.identity_execution",
+           "aws_iam_role_policy.identity_execution", "local.identity_execution_secrets")
 # dagster-aws 0.29.27 EcsRunLauncher.__init__: "Task definition prefix must be no more than 16 characters".
 # The release's image check builds the launcher from dagster.yaml with the library itself (aws-images-build.py).
 LAUNCHER_PREFIX_LIMIT = 16
@@ -144,7 +147,8 @@ class TheRolloutMovesTheServiceLast(unittest.TestCase):
             "aws_ecs_task_definition.database_bootstrap.revision",
             "aws_secretsmanager_secret_version.dagster_database.secret_string_wo_version",
             "aws_secretsmanager_secret_version.foundation_migrator.secret_string_wo_version",
-            "aws_secretsmanager_secret_version.foundation_runtime.secret_string_wo_version"]))
+            "aws_secretsmanager_secret_version.foundation_runtime.secret_string_wo_version",
+            "aws_secretsmanager_secret_version.identity_database.secret_string_wo_version"]))
         self.assertEqual(references(body("terraform_data.database_migrate")["triggers_replace"]),
                          ["aws_ecs_task_definition.database_migrate.revision"])
         self.assertNotIn("var.runtime_image", references(body("aws_ecs_task_definition.database_bootstrap")))

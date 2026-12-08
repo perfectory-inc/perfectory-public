@@ -30,9 +30,14 @@ class TheTunnelOpensOnlyThePublicPaths(unittest.TestCase):
         config = body("cloudflare_zero_trust_tunnel_cloudflared_config.identity", EDGE)["config"]
         ingress = config["ingress"]
         self.assertEqual(ingress[-1], {"service": "http_status:404"})
-        for rule in ingress[:-1]:
-            self.assertEqual(rule.get("path"), "${local.public_path}", rule)
-        self.assertIn("local.identity.public_paths", (EDGE / "main.tf").read_text(encoding="utf-8"))
+        # Login V2's paths first, to its own container; then every public path to Zitadel.
+        self.assertEqual([rule.get("path") for rule in ingress[:-1]], ["${local.login_path}", "${local.public_path}"])
+        self.assertIn("local.identity.service.login_port", ingress[0]["service"])
+        self.assertIn(self.identity["service"]["login_path"], self.identity["public_paths"])
+        rendered = (EDGE / "main.tf").read_text(encoding="utf-8")
+        self.assertIn("local.identity.public_paths", rendered)
+        self.assertIn("login_path = \"^${replace(local.identity.service.login_path, \".\", \"\\\\.\")}${local.safe_rest}\"",
+                      rendered)
 
     def test_no_administrative_prefix_is_public(self) -> None:
         paths = self.identity["public_paths"]
