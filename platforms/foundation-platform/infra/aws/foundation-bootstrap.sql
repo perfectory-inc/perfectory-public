@@ -11,6 +11,7 @@
 \set ON_ERROR_STOP on
 \getenv migrator_password MIGRATOR_PASSWORD
 \getenv runtime_password RUNTIME_PASSWORD
+\getenv publisher_password PUBLISHER_PASSWORD
 
 SELECT format('CREATE DATABASE %I', :'db_name')
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db_name') \gexec
@@ -23,6 +24,14 @@ ALTER ROLE foundation_migrator WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASS
 SELECT 'CREATE ROLE foundation_api'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_api') \gexec
 ALTER ROLE foundation_api WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'runtime_password';
+
+-- The publisher role (root ADR-0618 2026-12-09 addendum 2, W135): AWS only. The runtime role's rights through its
+-- membership (inheriting: the grant's own option, the role itself stays NOINHERIT as finalize checks), and alone
+-- the publication revisions' INSERT (foundation-runtime-grants-aws.sql, the migrate task's grants step).
+SELECT 'CREATE ROLE foundation_publisher'
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_publisher') \gexec
+ALTER ROLE foundation_publisher WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'publisher_password';
+GRANT foundation_api TO foundation_publisher WITH INHERIT TRUE, SET FALSE;
 
 -- Named by the audit migration and the grants; it cannot log in (root ADR-0569 §6).
 SELECT 'CREATE ROLE foundation_audit_importer'
@@ -37,7 +46,8 @@ GRANT foundation_migrator TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 -- The three roles get what PUBLIC has on the data host, where only CONNECT is revoked from PUBLIC:
 -- migrations and the runtime make temporary tables (20261015090000 does), so TEMPORARY too.
 REVOKE CONNECT, TEMPORARY ON DATABASE :"db_name" FROM PUBLIC;
-GRANT CONNECT, TEMPORARY ON DATABASE :"db_name" TO foundation_migrator, foundation_api, foundation_audit_importer;
+GRANT CONNECT, TEMPORARY ON DATABASE :"db_name" TO foundation_migrator, foundation_api, foundation_audit_importer,
+    foundation_publisher;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO foundation_migrator;
 -- PostGIS is not a trusted extension: it is made here, as on the data host, and the migration's

@@ -468,3 +468,40 @@
   (`orchestration/tests/test_task_lane.py`). Graviton 밖은 여전히 RAON 의 파일 단계 하나뿐이다.
 - **이 덧붙임의 PR 은 어느 레인에도 태스크를 선언하지 않는다.** 그래서 태스크 정의가 생기지 않고 AWS 비용은 0 이다(이미지는 GHCR
   공개 패키지, ADR-0619 §7). 첫 레인은 다음 PR 이 선언하고, 그 PR 이 크기와 금액을 적는다.
+
+
+## 2026-12-09 덧붙임 2: 타일 발행 장부는 AWS 원장(RDS)으로 한 번 옮기고 호스트 사본은 읽기 전용 (W135, 코디네이터 결정)
+
+굽기(`bake-lakehouse-tiles`)는 발행 장부(`catalog.vector_tile_publication_unit`·`vector_tile_release`·…·`vector_tile_runtime_manifest_pointer`,
+`publication_revision`)에서 활성 판·serving_generation 을 읽고 새 판을 승격한다. 그 정본은 호스트 Postgres 였고, AWS 원장(RDS
+`foundation`)으로는 Bronze 원장만 들어왔다. 코디네이터 결정(2026-12-09, W135 의 물음): ADR-0635 덧붙임(W130 #2026)의 표 이사와
+**같은 꼴**로 한 번 옮긴다. 장부의 정본은 RDS 가 되고, 타일 레인이 ADR-0636 §3 의 런타임 매니페스트 자산을 갖는다.
+
+- **묶음 `vector-tile-publication`**(`config/table-moves.contract.json`, `table_move.rs`). 옮기는 것은 **지금 서빙하는 상태**다.
+  - 유닛 넷 전부, 그 유닛이 서빙하거나 대체로 둔 판, 그 판이 주소를 바꿔 온 판(재귀), 그 판의 개정·층·원천 자산 줄,
+    포인터가 가리키는 런타임 매니페스트와 그 유닛 줄이다.
+  - 그 줄이 가리키는 `source_record`·`file_asset` 줄은 **복사**(`copied`)한다. 호스트의 다른 작성자가 여전히 쓰는 표라서
+    호스트의 쓰기는 거두지 않는다.
+  - 2026-12-09 호스트 읽기 전용 실측: 유닛 4, 판 6, 개정 4, 층 6, 원천 자산 줄 6, 매니페스트 1(유닛 줄 4)·포인터 1,
+    file_asset 10, source_record 4.
+  - 판 17·매니페스트 17·빌드 작업 18 의 이력은 호스트의 읽기 전용 사본에 남는다(덧붙이기만, 지우지 않음). 빌드 작업·갱신 관측·
+    PostGIS 시대의 옛 매니페스트·산출물 표는 옮기지 않는다(`orchestration/tests/test_table_move.py` TILE_TABLES_LEFT). 새 타일 표는
+    둘 중 하나로 이름이 붙어야 시험을 지난다.
+- **`table_move` 의 선택 항목**(기존 두 묶음은 그대로):
+  - `rows`/`sets`: 줄을 고르는 조건.
+  - `deferred`: 유닛과 판이 서로 가리키는 순환이라, 유닛의 판 칸 넷을 비운 채 쓰고 모든 줄 뒤에 채운다.
+  - `once`: 유닛이 하나도 없는 원장에만 들인다. 내보낸 유닛을 이미 가진 원장은 그대로 두고, 제 유닛만 가진 원장은 거부한다
+    (AWS 가 먼저 제 유닛을 낳았으면 갈라지므로).
+  - `session`: 개정 표의 발행자 capability(`foundation.temporal_publisher`).
+- **AWS 원장의 발행자 역할 `foundation_publisher`**(코디네이터 결정 B, 2026-12-09).
+  - 호스트 작업은 `foundation_admin` 으로 쓰지만, AWS 에서는 모든 run 이 런타임 역할 `foundation_api` 로 쓴다. 스태프 평면이 옮기면
+    foundation-api 도 그 역할로 쓴다. 공유 권한 파일은 개정 원장의 INSERT 를 그 역할에게서 거둔다(API 가 근거 없는 개정을
+    만들지 못하게). 트리거의 capability(GUC)는 아무 세션이나 켤 수 있어서, 이것만으로는 경계가 되지 못한다.
+  - 그래서 AWS 원장에 전용 역할을 둔다(`infra/aws/foundation-bootstrap.sql`, 비밀 `perfectory-platform/foundation-publisher`,
+    월 0.40 USD). 런타임 역할의 구성원으로 그 권리를 물려받고(역할 자신은 NOINHERIT, finalize 가 확인), **혼자** 개정 INSERT 를
+    갖는다(`infra/aws/foundation-runtime-grants-aws.sql`, 마이그레이트 태스크의 grants 단계가 공유 파일 뒤에 돌린다).
+  - 타일 레인의 run 과 ledger-import 가 이 역할로 접속한다(`collect_lane.database_url(..., "publisher")`).
+    `foundation_api` 는 아무것도 돌려받지 않는다(`orchestration/tests/test_table_move.py`).
+- **순서.** 병합 → 호스트 배포가 쓰기를 거둔다 → 호스트 `bronze_ledger_export` 가 묶음을 한 번 내보낸다 → AWS 적용의 `ledger-import` 가
+  들인다(내보내기가 없으면 실패해 다음 적용에 다시 한다, #2026 과 같음). 그 사이 호스트 API 의 `manifest:promote`/`rollback` 은
+  거부되고 매니페스트 읽기는 얼린 사본에서 답한다. API 가 옮길 때 RDS 를 본다(W130).

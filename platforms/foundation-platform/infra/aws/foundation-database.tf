@@ -66,6 +66,31 @@ resource "aws_secretsmanager_secret_version" "foundation_runtime" {
   secret_string_wo_version = 1
 }
 
+# The publisher role (root ADR-0618 2026-12-09 addendum 2, W135): the runtime role's rights and, alone, the
+# publication revisions' INSERT (foundation-runtime-grants-aws.sql). The tile lanes and the ledger import connect as it.
+resource "aws_secretsmanager_secret" "foundation_publisher" {
+  name        = local.foundation.publisher_secret
+  description = "The foundation database's publisher role (the runtime role's rows and the publication revisions)."
+}
+
+ephemeral "aws_secretsmanager_random_password" "foundation_publisher" {
+  password_length     = 40
+  exclude_punctuation = true
+}
+
+resource "aws_secretsmanager_secret_version" "foundation_publisher" {
+  secret_id = aws_secretsmanager_secret.foundation_publisher.id
+  secret_string_wo = jsonencode({
+    engine   = "postgres"
+    host     = aws_db_instance.platform.address
+    port     = aws_db_instance.platform.port
+    dbname   = local.foundation.name
+    username = local.foundation.publisher_username
+    password = ephemeral.aws_secretsmanager_random_password.foundation_publisher.random_password
+  })
+  secret_string_wo_version = 1
+}
+
 # The one-off tasks (root ADR-0616 §2-4, coordinator 2026-11-26): two, each a task of its own outside the
 # service, started by the rollout before the service moves, never by Dagster.
 #
@@ -98,6 +123,7 @@ locals {
       aws_secretsmanager_secret.dagster_database.arn,
       aws_secretsmanager_secret.foundation_migrator.arn,
       aws_secretsmanager_secret.foundation_runtime.arn,
+      aws_secretsmanager_secret.foundation_publisher.arn,
       aws_secretsmanager_secret.identity_database.arn,
     ]
     migrate = [
@@ -175,6 +201,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       { name = "APP_PASSWORD", valueFrom = "${aws_secretsmanager_secret.dagster_database.arn}:password::" },
       { name = "MIGRATOR_PASSWORD", valueFrom = local.migrator_password },
       { name = "RUNTIME_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_runtime.arn}:password::" },
+      { name = "PUBLISHER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_publisher.arn}:password::" },
       ], [
       for key, name in local.identity_database_passwords : { name = name, valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:${key}::" }
     ])
@@ -186,6 +213,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     aws_secretsmanager_secret_version.dagster_database,
     aws_secretsmanager_secret_version.foundation_migrator,
     aws_secretsmanager_secret_version.foundation_runtime,
+    aws_secretsmanager_secret_version.foundation_publisher,
     aws_secretsmanager_secret_version.identity_database,
   ]
 }
@@ -210,7 +238,11 @@ locals {
       name  = "grants"
       image = local.postgres_image
       user  = local.foundation.migrator_username
-      sql   = file("${path.module}/../compose/grant-foundation-runtime.sql")
+      # The shared grants, then what the runs here write beyond them (the host's jobs write as the admin).
+      sql = join("\n", [
+        file("${path.module}/../compose/grant-foundation-runtime.sql"),
+        file("${path.module}/foundation-runtime-grants-aws.sql"),
+      ])
     },
     {
       name  = "finalize"
@@ -261,11 +293,12 @@ resource "aws_ecs_task_definition" "database_migrate" {
 # service depends on both, so a step that fails leaves the service where it was and fails the apply.
 resource "terraform_data" "database_bootstrap" {
   triggers_replace = {
-    definition        = aws_ecs_task_definition.database_bootstrap.revision
-    dagster_password  = aws_secretsmanager_secret_version.dagster_database.secret_string_wo_version
-    migrator_password = aws_secretsmanager_secret_version.foundation_migrator.secret_string_wo_version
-    runtime_password  = aws_secretsmanager_secret_version.foundation_runtime.secret_string_wo_version
-    identity_password = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
+    definition         = aws_ecs_task_definition.database_bootstrap.revision
+    dagster_password   = aws_secretsmanager_secret_version.dagster_database.secret_string_wo_version
+    migrator_password  = aws_secretsmanager_secret_version.foundation_migrator.secret_string_wo_version
+    runtime_password   = aws_secretsmanager_secret_version.foundation_runtime.secret_string_wo_version
+    publisher_password = aws_secretsmanager_secret_version.foundation_publisher.secret_string_wo_version
+    identity_password  = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
   }
   provisioner "local-exec" {
     interpreter = ["bash"]
