@@ -202,9 +202,13 @@
     그대로 현재다. 뒤 판이 그 PNU 를 다시 가지면 두 판이 함께 가진 PNU 이므로 같은 ID 가 이어진다. 장소 ID 판은 최신 행이 `current` 인
     ID 를 서빙하므로 그 ID 는 판 사이에도 서빙된다.
   - **보고.** 전진의 변경 수에 `missing` 을 더한다(`kept`·`carried`·`issued`·`retired`·`missing`·`redirected`).
+  - **두 ID 잇기(W121g 검토).** 짝 없는 동 코드의 필지는 `needs_review` 링크로 격리되므로(ADR-0145 2026-12-08 덧붙임) 전진에서 `missing` 이
+    되고, 후보 쪽 새 PNU 는 새 ID 를 받는다. 스튜어드가 그 링크를 정해 링크가 강해지면 `upgrade` 가 판에 없는 현재 PNU 를 닫힌 것처럼 읽는다.
+    후보는 옛 ID 를 되찾고(임시 ID 는 redirect), 옛 PNU 는 그 날짜로 닫힌다. 한 필지에 두 ID 가 현재로 남지 않는다.
   - **남는 것.** `missing` 인 ID 를 닫는 것은 다음에 그 PNU 를 옛 쪽으로 이름 대는 계보다. W134 의 계보 v3(공식 말소 사건, 도형 겹침,
     스튜어드)가 그 근거를 낸다. 이미 등록한 판 쌍의 ID 는 다시 정하지 않는다(D2).
-  - 시험: `parcel_registry_stage/tests.rs` 의 `a_parcel_an_edition_lacks_without_evidence_keeps_its_id_and_returns_with_it`, 그리고
+  - 시험: `parcel_registry_stage/tests.rs` 의 `a_parcel_an_edition_lacks_without_evidence_keeps_its_id_and_returns_with_it`,
+    `a_stronger_link_from_a_missing_parcel_joins_the_two_ids`, 그리고
     Python 답의 전진에서 근거 없는 두 PNU 가 닫히지 않는 것(`an_advance_appends_the_rows_parcel_identity_appends`).
   - 설계·실측: `w134-lineage-design.md` (202610→202611 사라진 필지 10,765, 공식 54.0%, 도형 40.2%).
 

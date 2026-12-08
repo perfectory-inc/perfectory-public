@@ -314,6 +314,87 @@ fn a_parcel_an_edition_lacks_without_evidence_keeps_its_id_and_returns_with_it(
     Ok(())
 }
 
+/// W121g's review of the edition-gap rule: a lot of a 동 code no pair carries is quarantined with a
+/// `needs_review` link, so the advance leaves it missing and its candidate gets a fresh id. When the
+/// link becomes strong (a steward decides it), the upgrade joins the two ids: the candidate takes the
+/// missing parcel's id back and the missing PNU closes, so no two ids stay current for one parcel.
+#[test]
+fn a_stronger_link_from_a_missing_parcel_joins_the_two_ids() -> anyhow::Result<()> {
+    let (old, new) = ("9999910100100030000", "9999920100100030000");
+    let registry: BTreeSet<RegistryRow> = [
+        (
+            "id-old".to_owned(),
+            old.to_owned(),
+            "current".to_owned(),
+            Some("2099-06-01".to_owned()),
+            None,
+            None,
+        ),
+        (
+            "id-new".to_owned(),
+            new.to_owned(),
+            "current".to_owned(),
+            Some("2099-09-01".to_owned()),
+            None,
+            None,
+        ),
+    ]
+    .into_iter()
+    .collect();
+    let (_directory, stage) = stage()?;
+    put_registry(&stage, &registry)?;
+    put_after(&stage, &serde_json::json!([new]))?;
+    put_links(
+        &stage,
+        &serde_json::json!([[old, new, "code_change", "official", "history_text"]]),
+    )?;
+    carry(&stage, "2099-10-01")?;
+    run_step(&stage, "current", "2099-10-01")?;
+    run_step(&stage, "closed", "2099-10-01")?;
+    run_step(&stage, "upgrade", "2099-10-01")?;
+    let day = Some("2099-10-01".to_owned());
+    assert_eq!(
+        staged_rows(&stage, "registry_rows")?,
+        [
+            (
+                "id-new".to_owned(),
+                new.to_owned(),
+                "redirected".to_owned(),
+                day.clone(),
+                None,
+                Some("id-old".to_owned()),
+            ),
+            (
+                "id-old".to_owned(),
+                new.to_owned(),
+                "current".to_owned(),
+                day.clone(),
+                None,
+                None,
+            ),
+            (
+                "id-old".to_owned(),
+                old.to_owned(),
+                "historic".to_owned(),
+                None,
+                day,
+                None,
+            ),
+        ]
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+    );
+    run_step(&stage, "check", "2099-10-01")?;
+    assert_eq!(
+        pairs(
+            &stage,
+            "SELECT pnu, parcel_id FROM registry_final ORDER BY 1"
+        )?,
+        vec![vec![new.to_owned(), "id-old".to_owned()]]
+    );
+    Ok(())
+}
+
 #[test]
 fn the_fold_is_parcel_identitys_and_a_stronger_link_redirects_the_interim_id() -> anyhow::Result<()>
 {
