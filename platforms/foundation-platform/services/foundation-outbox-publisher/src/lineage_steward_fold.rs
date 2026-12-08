@@ -14,14 +14,14 @@
 //!
 //! The row shape is `stewardship_domain::fold::lineage_row`; this module only moves files.
 
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
 use anyhow::{bail, Context};
 use foundation_publisher_core::lakehouse_data_commit::{
     AppendOutcome, DataAppend, LakehouseDataCommitter,
 };
 use foundation_publisher_silver::{
-    duckdb_parquet_stage::DuckDbParquetStage,
+    duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     lineage_steward_fold_stage::{stage_fold, LINEAGE_TABLE},
 };
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
@@ -88,7 +88,7 @@ pub(crate) async fn export_legal_dong() -> anyhow::Result<()> {
 pub(crate) async fn append() -> anyhow::Result<()> {
     let input = required_env_value(OUTPUT_ENV)?;
     let summary_path = required_env_value(SUMMARY_ENV)?;
-    let handoff: FoldHandoff = serde_json::from_slice(
+    let exported: FoldHandoff = serde_json::from_slice(
         &std::fs::read(&input).with_context(|| format!("cannot read {input}"))?,
     )
     .with_context(|| format!("{input} is not a fold handoff"))?;
@@ -98,18 +98,23 @@ pub(crate) async fn append() -> anyhow::Result<()> {
         .with_context(|| format!("no contract for {LINEAGE_TABLE}"))?;
     let committer = LakehouseDataCommitter::from_env().await?;
     let shape = committer.table_shape(LINEAGE_TABLE).await?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+        .rest_catalog()
+        .await?;
     // The re-run guard, read the way every load reads it (root ADR-0069).
-    let already_ingested =
-        foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
-            .rest_catalog()
-            .await?
-            .load_ingested_batch_objects(LINEAGE_TABLE)
-            .await?
-            .with_context(|| format!("{LINEAGE_TABLE} does not exist"))?;
+    let already_ingested = catalog
+        .load_ingested_batch_objects(LINEAGE_TABLE)
+        .await?
+        .with_context(|| format!("{LINEAGE_TABLE} does not exist"))?;
     let work = Path::new(&summary_path)
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
+    let head = catalog
+        .load_main_snapshot_history(LINEAGE_TABLE)
+        .await?
+        .and_then(|history| history.first().map(|snapshot| snapshot.snapshot_id));
+    let handoff = without_held(exported, &held_decisions(work, head)?);
     let stage = DuckDbParquetStage::open(work)?;
     let staged = stage_fold(&stage, &shape, &handoff, chrono::Utc::now())?;
     let (appended, snapshot_id) = match &staged.file {
@@ -174,4 +179,86 @@ pub(crate) async fn record() -> anyhow::Result<()> {
         })
     );
     Ok(())
+}
+
+/// The decisions whose steward rows `silver.parcel_lineage` holds at `head` (their `evidence_ref`'s
+/// `decision_id`); none before the table's first snapshot.
+fn held_decisions(work: &Path, head: Option<i64>) -> anyhow::Result<BTreeSet<String>> {
+    let Some(head) = head else {
+        return Ok(BTreeSet::new());
+    };
+    let stage = DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
+    let rows = stage
+        .connection()
+        .prepare(&format!(
+            "SELECT DISTINCT json_extract_string(evidence_ref, '$.decision_id') FROM {} \
+             WHERE evidence_kind = 'steward' AND evidence_ref IS NOT NULL",
+            table_at(LINEAGE_TABLE, head)?
+        ))?
+        .query_map([], |row| row.get::<_, Option<String>>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows.into_iter().flatten().collect())
+}
+
+/// The export without the decisions the table already holds.
+///
+/// A fold record says a decision was folded, not that the table still holds it: a table rebuilt
+/// from Bronze lost every row an earlier fold put in it, so every standing decision is exported
+/// and only the rows the table holds are left out (coordinator 2026-12-08, W121g).
+fn without_held(mut handoff: FoldHandoff, held: &BTreeSet<String>) -> FoldHandoff {
+    handoff.rows.retain(|row| !held.contains(&row.decision_id));
+    handoff.row_count = handoff.rows.len();
+    handoff
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use stewardship_domain::fold::{FoldHandoff, StewardLineageRow, FOLD_HANDOFF_SCHEMA_VERSION};
+
+    use super::without_held;
+
+    fn row(decision_id: &str) -> StewardLineageRow {
+        StewardLineageRow {
+            decision_id: decision_id.to_owned(),
+            predecessor_pnu: Some("9999910100100010000".to_owned()),
+            successor_pnu: "9999920100100010000".to_owned(),
+            relation: "code_change".to_owned(),
+            grade: "official".to_owned(),
+            evidence_kind: "steward".to_owned(),
+            evidence_ref: format!("{{\"decision_id\":\"{decision_id}\"}}"),
+            from_snapshot_id: "s1".to_owned(),
+            to_snapshot_id: "s2".to_owned(),
+            effective_date: "2099-01-01".to_owned(),
+        }
+    }
+
+    /// W121g, 2026-12-08: a table rebuilt from Bronze regains the steward rows earlier folds put in
+    /// it, and a table that holds them gets nothing new.
+    #[test]
+    fn a_rebuilt_table_regains_the_steward_rows_and_an_unchanged_one_gets_none() {
+        let exported = FoldHandoff {
+            schema_version: FOLD_HANDOFF_SCHEMA_VERSION.to_owned(),
+            row_count: 2,
+            rows: vec![row("a"), row("b")],
+        };
+        let rebuilt = without_held(exported.clone(), &BTreeSet::new());
+        assert_eq!(rebuilt, exported);
+        let unchanged = without_held(
+            exported.clone(),
+            &BTreeSet::from(["a".to_owned(), "b".to_owned()]),
+        );
+        assert_eq!((unchanged.row_count, unchanged.rows.len()), (0, 0));
+        let one_new = without_held(exported, &BTreeSet::from(["a".to_owned()]));
+        assert_eq!(
+            one_new
+                .rows
+                .iter()
+                .map(|row| row.decision_id.as_str())
+                .collect::<Vec<_>>(),
+            ["b"]
+        );
+        assert_eq!(one_new.row_count, 1);
+    }
 }
