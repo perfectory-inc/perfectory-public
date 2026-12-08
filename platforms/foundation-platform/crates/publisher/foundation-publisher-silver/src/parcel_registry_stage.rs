@@ -710,7 +710,7 @@ fn resolve_stewarded(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
     }
     connection
         .execute_batch(
-            "INSERT INTO lineage_resolved SELECT predecessor_pnu, successor_pnu, relation, grade, evidence_kind,              evidence_ref, make_timestamptz(derived_at_micros), from_snapshot_id, to_snapshot_id FROM lineage_decided",
+            "INSERT INTO lineage_resolved SELECT predecessor_pnu, successor_pnu, relation, grade, evidence_kind,              evidence_ref, CAST(make_timestamp(derived_at_micros) AS TIMESTAMPTZ), from_snapshot_id, to_snapshot_id FROM lineage_decided",
         )
         .context("DuckDB failed to add the stewards' rows")
 }
