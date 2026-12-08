@@ -487,10 +487,10 @@ resource "aws_ecs_task_definition" "identity" {
       logConfiguration = local.identity_logs
     },
     {
-      name             = "cloudflared"
-      image            = local.identity_images.cloudflared
-      essential        = true
-      command          = ["tunnel", "--no-autoupdate", "run"]
+      name      = "cloudflared"
+      image     = local.identity_images.cloudflared
+      essential = true
+      command   = ["tunnel", "--no-autoupdate", "run"]
       # Its metrics listener: the loopback, named (its default is 0.0.0.0:20241 on the task's interface).
       environment      = [{ name = "TUNNEL_METRICS", value = "127.0.0.1:20241" }]
       secrets          = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.identity_tunnel.arn }]
