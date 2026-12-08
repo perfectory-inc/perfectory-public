@@ -27,6 +27,7 @@ use crate::duckdb_parquet_stage::DuckDbParquetStage;
 /// The table the derivation appends to.
 pub const LINEAGE_TABLE: &str = "silver.parcel_lineage";
 /// The rules a row was derived under; a group is derived once per pair, group and rules version.
+///
 /// v2 (2026-11-25): the `VWorld` 30527 records are official links (root ADR-0113 §4). The quarantine
 /// of a 동 code no pair carries (2026-12-08, root ADR-0145 §2) stays v2: it changes only the groups
 /// v2 refused, which hold no row, so no group already derived is derived again.
@@ -70,10 +71,11 @@ pub struct LineagePins {
     pub number_changes: i64,
 }
 
-/// The lots of 동 codes that held parcels before and none after with no pair to carry them, in the
-/// window or (official) before it: quarantined one by one instead of refusing their group (root
-/// ADR-0145 §2's 2026-12-08 addendum, coordinator W121g). Each lot with one candidate is a
-/// `needs_review` link the steward queue shows.
+/// The lots of 동 codes no pair carries, quarantined one by one instead of refusing their group.
+///
+/// Codes that held parcels before and none after with no pair to carry them, in the window or
+/// (official) before it (root ADR-0145 §2's 2026-12-08 addendum, coordinator W121g). Each lot with
+/// one candidate is a `needs_review` link the steward queue shows.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct Quarantine {
     /// Every such code, sorted.
