@@ -2162,6 +2162,7 @@
           "bronze/source=courtauctiongokr__sale_result/",
           "bronze/source=courtauctiongokr__sale_specification/",
           "media/display/",
+          "media/document/",
           "media/received/"
         ]
       }

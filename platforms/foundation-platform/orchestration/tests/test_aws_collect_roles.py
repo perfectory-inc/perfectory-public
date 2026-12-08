@@ -26,7 +26,10 @@ TOKEN = "aws_secretsmanager_secret.r2_mint_token"
 VENDOR = ["aws_lambda_function.r2_vend", "aws_secretsmanager_secret_policy.r2_mint_token",
           "data.aws_iam_policy_document.r2_vend"]
 BRONZE = re.compile(r"^bronze/source=[a-z0-9]+__[a-z0-9_]+/$")
-MEDIA = ("media/display/", "media/received/")
+# The content-addressed media forms (config/naming.contract.json areas.media.forms): the prefixes a collector stores into.
+MEDIA = tuple(sorted(form.split("sha256/")[0] for form in json.loads(
+    (PLATFORM / "config" / "naming.contract.json").read_text(encoding="utf-8"))["areas"]["media"]["forms"].values()
+    if "/sha256/" in form))
 
 
 def handoff_prefixes():
@@ -212,6 +215,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             if name == "court_auction_collect":
                 self.assertEqual((lane["handover"], lane["state"]), ("handoff", "table"))
                 self.assertTrue(all(scope.startswith(("bronze/source=courtauctiongokr__", "media/")) for scope in scopes))
+                # The collector stores photos and their sources, and the sale specifications as documents
+                # (courtauction_go_kr_collect/specs.rs): every form (2026-12-07: six runs failed on the first PDF).
+                self.assertEqual(sorted(p for p in lane["write_prefixes"] if p.startswith("media/")), list(MEDIA))
                 continue
             if name == "court_auction_silver":
                 # Its load (root ADR-0635 §2) only reads what the collector wrote.
