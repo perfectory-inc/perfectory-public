@@ -454,6 +454,8 @@ resource "aws_ecs_task_definition" "identity" {
   }
   container_definitions = jsonencode([
     {
+      # Listens on every interface at ZITADEL_PORT: v4 has no listen address setting (`zitadel start --help`: --port
+      # only), so the port is what is named.
       name             = "zitadel"
       image            = local.identity_images.zitadel
       essential        = true
@@ -489,6 +491,8 @@ resource "aws_ecs_task_definition" "identity" {
       image            = local.identity_images.cloudflared
       essential        = true
       command          = ["tunnel", "--no-autoupdate", "run"]
+      # Its metrics listener: the loopback, named (its default is 0.0.0.0:20241 on the task's interface).
+      environment      = [{ name = "TUNNEL_METRICS", value = "127.0.0.1:20241" }]
       secrets          = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.identity_tunnel.arn }]
       dependsOn        = [{ containerName = "login", condition = "HEALTHY" }]
       logConfiguration = local.identity_logs
