@@ -693,6 +693,7 @@ locals {
     [for alarm in aws_cloudwatch_metric_alarm.near_limit : alarm.arn],
     [aws_cloudwatch_metric_alarm.database_storage_low.arn],
     [for alarm in aws_cloudwatch_metric_alarm.database : alarm.arn],
+    [aws_cloudwatch_metric_alarm.nat_saturated.arn],
   )
 }
 

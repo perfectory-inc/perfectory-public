@@ -194,7 +194,7 @@
     "egress": {
       "nat": {
         "zone": "ap-northeast-2a",
-        "instance_type": "t4g.micro"
+        "instance_type": "c6gn.medium"
       },
       "address": "3.36.211.182",
       "address_reason": "The platform's one outbound address: the NAT instance's Elastic IP (infra/aws nat.tf), which every task in the private subnets goes out through. Written here from the stack's output nat_public_ip once the first apply has made it, so this is the one place a provider that allowlists is told the address.",
@@ -204,7 +204,7 @@
         "ca.kapanet.or.kr": "Drops 43.200-43.202 (W101c probe 2026-11-28: 43.202.14.36 timed out). No AWS lane asks it: the court lane's appraisal phase is off on AWS (root ADR-0635 section 7, owner 2026-12-02 (d)).",
         "rt.molit.go.kr": "Admits only 43.201-43.202 (W101c probe 2026-11-28: 43.202.14.36 got 200). No AWS lane asks it: the rt.molit collector is off (owner 2026-12-03, root ADR-0635's 2026-12-03 addendum)."
       },
-      "reason": "W128 L3 (owner-approved cost lever, coordinator decisions 2026-12-04): the public IPv4 addresses the tasks held (about 9.75 at a time, 35.6 USD a month) give way to one NAT instance, fck-nat's official module (RaJiska/fck-nat/aws 1.6.1): an Auto Scaling group of one t4g.micro in nat.zone's public subnet with one Elastic IP, about 12 USD a month. A NAT gateway would cost more than the addresses it replaced (its hourly charge and 0.059 USD a GB through it, R2 and GHCR being on the internet). Its baseline is 64 Mbps and it bursts to 5 Gbps on credits: NetworkOut and the credits are watched after the switch and the size follows the measurement."
+      "reason": "W128 L3 (owner-approved cost lever, coordinator decisions 2026-12-04): the public IPv4 addresses the tasks held (about 9.75 at a time, 35.6 USD a month) give way to one NAT instance, fck-nat's official module (RaJiska/fck-nat/aws 1.6.1): an Auto Scaling group of one instance (nat.instance_type) in nat.zone's public subnet with one Elastic IP. A NAT gateway would cost more than the addresses it replaced (its hourly charge and 0.059 USD a GB through it, R2 and GHCR being on the internet). The first size, t4g.micro (about 12 USD a month), has a 0.064 Gbps baseline and bursts on credits: measured, its NetworkOut sat at exactly 8.0 MB/s (the baseline) for 2.7 hours of 2026-12-04..08 once the credits ran out under the big loads, peaked at 56 MB/s, and the units load failed at 2026-12-05 02:45:58Z in the first such hour (an 8 MiB part not written within opendal's 10 s, run 3dc588dd). So the size is c6gn.medium (coordinator 2026-12-08, W121g): a 1.6 Gbps baseline, not burst credits (EC2 DescribeInstanceTypes), arm64 as fck-nat's AMI wants, 0.04875 USD an hour in Seoul against t4g.micro's 0.0104 (about 28 USD a month more). Its saturation alarms (alarms.nat_saturated) before a load fails."
     },
     "address_reason": "The VPC's own address block is given at apply time (TF_VAR_vpc_cidr), not written here: this repository is public and holds no private network addressing (scripts/guard/public-repository-safety.sh). This file decides the shape: a /16 cut into /20 subnets, each subnet the netnum its zone has in public_subnets or private_subnets (cidrsubnet). Once the VPC exists the runbook reads its block back from AWS, and the VPC and its subnets refuse to be destroyed (prevent_destroy), so a wrong block stops the plan instead of replacing the network.",
     "reason": "No NAT gateway and no load balancer (root ADR-0616 §1, §10). The private subnets go out through the NAT instance (egress, W128 L3) and hold the database (RDS needs subnets in two zones); the tasks move there from the public subnets, where they held a public IPv4 address each and no inbound rule. Two zones, because RDS requires them; 2a and 2c because every Fargate and RDS class is offered there. The account's default VPC is left as it is and used by nothing here."
@@ -304,6 +304,11 @@
       "memory_percent": 90,
       "cpu_percent": 80,
       "reason": "Root ADR-0574 §5 on AWS (coordinator 2026-11-27): a service near its task size is named before it dies or starves. Every always-on service (dagster.services and every code location) has two alarms on the ECS service metrics, which are free and, with one container per task, that container's own: memory (MemoryUtilization, the minute's maximum, which leaves out reclaimable cache) above memory_percent of the task's memory, and CPU (CPUUtilization, average) above cpu_percent of its vCPU, each for 15 minutes. Memory is the host's FoundationContainerMemoryNearCap (90 % for 15 minutes): on ai-server foundation-api sat at its cap for two weeks and was killed 69 times (root ADR-0573), and the daemon's working set stood at 379 of its 384 MiB on 2026-11-19. CPU is lower because Fargate throttles at the task's vCPU instead of killing: a daemon past it runs its ticks late and nothing fails, so 80 % sustained is the warning. On 2026-11-27 the daemon used 34 % of its 0.25 vCPU and its memory peaked at 52 % (264 of 512 MiB). The fix is a measured size in this contract (dagster.services, dagster.code_locations)."
+    },
+    "nat_saturated": {
+      "percent": 80,
+      "window_minutes": 15,
+      "reason": "The way out near its ceiling (coordinator 2026-12-08, W121g): the NAT instance's NetworkOut (AWS/EC2 by its Auto Scaling group, so a replaced instance keeps the alarm) at or above percent of its instance type's baseline bandwidth (read from EC2 by the stack, aws_ec2_instance_type, not written here) in every 5-minute period of window_minutes, the same 15 minutes as near_limit. On 2026-12-05 the t4g.micro sat at its baseline for an hour before a load failed and nothing told. percent is near_limit's cpu_percent, a share of the ceiling, not a measured rate."
     },
     "chatbot": {
       "configuration_name": "perfectory-platform-alarms",

@@ -66,6 +66,7 @@ SERVICES = {
     "aws_cognito_": "cognito-idp",
     "aws_db_": "rds",
     "aws_default_security_group": "ec2",
+    "aws_ec2_instance_type": "ec2",
     "aws_ecs_": "ecs",
     "aws_eip": "ec2",
     "aws_iam_policy_document": None,
