@@ -121,6 +121,9 @@ jobs:
       # The daily repository drift and Renovate pulse check of dependency-advisories (root ADR-0570).
       - name: Repository drift tests
         run: python3 scripts/ci/test_repository_drift.py -v
+      # A job that checks out part of the repository checks out what its scripts import (W133).
+      - name: Sparse checkout closure tests
+        run: python3 scripts/ci/test_workflow_sparse_checkouts.py -v
       # The daily writer of the audit chain's GitHub events (audit-events.yml, root ADR-0642).
       - name: Audit GitHub events tests
         run: python3 scripts/ci/test_audit_github_events.py -v
