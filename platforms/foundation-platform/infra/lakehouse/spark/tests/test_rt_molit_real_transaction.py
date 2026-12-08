@@ -219,6 +219,13 @@ class LinksPlaces(unittest.TestCase):
                "pnu_unresolved_reason": None}
         block = {**lot, "pnu": None, "pnu_unresolved_reason": "block_lot"}
         self.assertFalse(job.below_link_bound([lot] * 60 + [block] * 400, 0.25))
+        # A masked 지번 whose 법정동 was not found is no lot (W121g, 2026-12-08: 단독·다가구 전월세, 51-100 such rows a
+        # month read as unmasked lots that linked none).
+        unfound = {**lot, "pnu": None, "legal_dong_code": None, "pnu_unresolved_reason": "legal_dong_not_found",
+                   "jibun_masked": True}
+        self.assertEqual(job.unmasked_lots([unfound] * 60), [])
+        self.assertFalse(job.below_link_bound([unfound] * 60, 0.5))
+        self.assertTrue(job.below_link_bound([{**unfound, "jibun_masked": False}] * 60, 0.5))
 
     def test_a_dataset_the_contract_measured_has_its_own_bound(self):
         silver_load = job.load_source_contract()["silver_load"]

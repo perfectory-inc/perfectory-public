@@ -423,7 +423,9 @@ def link_counts(staged: Any, F: Any) -> tuple[dict[str, Any], int, int]:
 
     report: dict[str, dict[str, Any]] = {}
     lots = unresolved = 0
-    is_lot = ~F.coalesce(F.col("pnu_unresolved_reason").isin(*NOT_A_LOT), F.lit(False))
+    # A masked 지번 is no lot, also when the 법정동 was not found first (W121g, 2026-12-08: the 단독·다가구 전월세 exports).
+    is_lot = (~F.coalesce(F.col("pnu_unresolved_reason").isin(*NOT_A_LOT), F.lit(False))
+              & ~F.coalesce(F.col("jibun_masked"), F.lit(False)))
     grouped = (staged.groupBy("dataset_slug", "pnu_unresolved_reason")
                .agg(F.count("*").alias("rows"), F.count("pnu").alias("pnu"),
                     F.sum(F.when(F.col("pnu").isNull() & F.col("legal_dong_code").isNotNull(), 1).otherwise(0))
@@ -442,7 +444,7 @@ def link_counts(staged: Any, F: Any) -> tuple[dict[str, Any], int, int]:
 
 
 def unmasked_lots(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    return [r for r in rows if r.get("pnu_unresolved_reason") not in NOT_A_LOT]
+    return [r for r in rows if r.get("pnu_unresolved_reason") not in NOT_A_LOT and not r.get("jibun_masked")]
 
 
 def unmasked_unresolved_share(rows: Sequence[Mapping[str, Any]]) -> float:

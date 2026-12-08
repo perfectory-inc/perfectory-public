@@ -631,3 +631,27 @@ fn a_file_the_csv_reader_refuses_is_refused_whole() -> anyhow::Result<()> {
     assert!(reason.starts_with("the CSV reader refused it"), "{reason}");
     Ok(())
 }
+
+/// Root ADR-0349 §6's link bound counts the lots the provider did not mask. A row whose 법정동 was not found keeps
+/// that reason before its lot's own; its masked 지번 is still no lot (W121g, 2026-12-08: the 단독·다가구 전월세
+/// exports' masked rows with a 법정동 not found read as 51 to 100 unmasked lots that linked none, and failed the bound).
+#[test]
+fn a_masked_lot_whose_legal_dong_was_not_found_is_no_unmasked_lot() -> anyhow::Result<()> {
+    let connection = duckdb::Connection::open_in_memory()?;
+    connection.execute_batch(
+        "CREATE TABLE staged (pnu_unresolved_reason VARCHAR, jibun_masked BOOLEAN, pnu VARCHAR, legal_dong_code VARCHAR); \
+         INSERT INTO staged VALUES ('legal_dong_not_found', true, NULL, NULL), ('legal_dong_not_found', false, NULL, NULL), \
+           ('jibun_masked', true, NULL, '9999933021'), ('parcel_absent', false, NULL, '9999933021'), \
+           (NULL, false, '9999933021100120003', '9999933021'), (NULL, NULL, '9999933021100120004', '9999933021')",
+    )?;
+    let (mut lots, mut unresolved) = (0_i64, 0_i64);
+    let mut statement = connection.prepare(&link_counts_sql("staged"))?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        lots += row.get::<_, i64>(4)?;
+        unresolved += row.get::<_, i64>(5)?;
+    }
+    // The unmasked one whose 법정동 was not found, the absent parcel and the two on a parcel.
+    assert_eq!((lots, unresolved), (4, 2));
+    Ok(())
+}
