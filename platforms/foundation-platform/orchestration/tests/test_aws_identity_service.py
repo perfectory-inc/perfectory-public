@@ -50,6 +50,19 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("${aws_service_discovery_service.identity.arn}", text("aws_ecs_service.identity"))
         self.assertIn("identity_tokens.arn}:admin::", text("aws_ecs_task_definition.identity_config"))
 
+    def test_the_tunnel_reaches_cloudflare_s_edge_from_the_identity_task_alone(self) -> None:
+        # 2026-12-08: the tasks' group lets out 443 only; cloudflared's edge port is 7844 (QUIC, then HTTP/2) and the
+        # first identity task's tunnel never connected.
+        rule = body("aws_vpc_security_group_egress_rule.identity_tunnel")
+        self.assertEqual(sorted(rule["for_each"].removeprefix("${toset(").removesuffix(")}").strip("[]").replace('"', "").split(", ")),
+                         ["tcp", "udp"])
+        self.assertEqual((rule["security_group_id"], rule["from_port"], rule["to_port"]),
+                         ("${aws_security_group.identity.id}", 7844, 7844))
+        self.assertIn("aws_security_group.identity.id", text("aws_ecs_service.identity"))
+        tunnel = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_egress_rule.")
+                  and "7844" in json.dumps(value)]
+        self.assertEqual(tunnel, ["aws_vpc_security_group_egress_rule.identity_tunnel"])
+
     def test_the_service_never_carries_the_first_password_or_the_admin_token(self) -> None:
         self.assertNotIn("aws_ecs_task_definition.identity", reaching("aws_secretsmanager_secret.identity_owner"))
         service = text("aws_ecs_task_definition.identity")

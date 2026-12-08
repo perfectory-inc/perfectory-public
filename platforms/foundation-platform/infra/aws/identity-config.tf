@@ -55,8 +55,21 @@ resource "aws_service_discovery_service" "identity" {
 
 resource "aws_security_group" "identity" {
   name        = "perfectory-platform-identity"
-  description = "The identity task: Zitadel's port from the identity config task only"
+  description = "The identity task: Zitadel's port from the identity config task only; out to Cloudflare's tunnel edge"
   vpc_id      = aws_vpc.platform.id
+}
+
+# cloudflared's connections to Cloudflare's edge (region1/region2.v2.argotunnel.com) are on port 7844, QUIC (UDP) first
+# and HTTP/2 (TCP) after (https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnel/tunnel-with-firewall/);
+# the tasks' group lets out 443 only, so the first identity task's tunnel never connected (precheck "Allow outbound
+# TCP on port 7844", 2026-12-08). The edge's addresses are Cloudflare's to change, so the port is the bound.
+resource "aws_vpc_security_group_egress_rule" "identity_tunnel" {
+  for_each          = toset(["tcp", "udp"])
+  security_group_id = aws_security_group.identity.id
+  ip_protocol       = each.key
+  from_port         = 7844
+  to_port           = 7844
+  cidr_ipv4         = "0.0.0.0/0"
 }
 
 resource "aws_security_group" "identity_config" {
