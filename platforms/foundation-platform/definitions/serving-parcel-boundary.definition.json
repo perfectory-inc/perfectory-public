@@ -25,7 +25,6 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "rebuild-postgis-parcel-boundary-mirror-national-from-contract",
         "publish-parcel-boundary-postgis"
       ]
     }

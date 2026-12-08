@@ -22,7 +22,7 @@ last_reviewed: 2026-11-05
 - **진짜 "사람이 보는 보기"는 Silver·Gold 에서** 깨끗한 표 이름·업무 파티션으로 만든다.
 - **물리 키 정리가 꼭 필요하면** 한 번, 일찍, 계획된 마이그레이션으로 하고 포맷을 계약으로
   동결한다(이미 `ingest_date`를 키에서 제거하는 마이그레이션을 한 차례 수행한 선례 있음:
-  `services/foundation-outbox-publisher/src/r2_bronze_key_migration.rs`).
+  일회성 명령 `migrate-r2-bronze-keys`, 끝난 뒤 W137 에서 지움 — git 기록에 남음).
 
 ## 2. 현재 레이아웃 (코드로 확정)
 

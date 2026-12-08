@@ -3,10 +3,9 @@ use std::fs;
 use aws_sdk_s3::primitives::ByteStream;
 
 use super::{
-    r2_range_header, r2_range_windows, sha256_hex, validate_r2_bronze_key_migration_pair,
-    validate_r2_rehash_identity_stable, FileObjectStorage, ObjectStorageService,
-    ObjectStorageStreamingService, ObjectWriteMode, PutObjectRequest, R2ObjectVersionFingerprint,
-    R2RangeHasher, StreamingPutObjectRequest,
+    r2_range_header, r2_range_windows, sha256_hex, validate_r2_rehash_identity_stable,
+    FileObjectStorage, ObjectStorageService, ObjectStorageStreamingService, ObjectWriteMode,
+    PutObjectRequest, R2ObjectVersionFingerprint, R2RangeHasher, StreamingPutObjectRequest,
 };
 use crate::errors::PublishError;
 
@@ -418,17 +417,5 @@ fn r2_rehash_rejects_object_identity_change_between_head_reads() -> TestResult {
         };
         assert!(error.to_string().contains("changed during bounded rehash"));
     }
-    Ok(())
-}
-
-#[test]
-fn r2_bronze_key_migration_pair_accepts_only_legacy_to_canonical_shape() -> TestResult {
-    let old_key = "bronze/source=molit-building-register/ingest_date=2026-05-18/run_id=018f0000-0000-7000-8000-000000000001/partition=operation=getBrTitleInfo/page=000001/part-000001.json";
-    let new_key = "bronze/source=molit-building-register/run_id=018f0000-0000-7000-8000-000000000001/partition=operation=getBrTitleInfo/page=000001/part-000001.json";
-
-    validate_r2_bronze_key_migration_pair(old_key, new_key)?;
-    assert!(validate_r2_bronze_key_migration_pair(new_key, new_key).is_err());
-    assert!(validate_r2_bronze_key_migration_pair(old_key, old_key).is_err());
-    assert!(validate_r2_bronze_key_migration_pair(old_key, "../gold/manifest.json").is_err());
     Ok(())
 }

@@ -68,7 +68,7 @@ prefix 를 `gold/` 처럼 넓게 쓰지 않으며, `gold/v*/` 정리는 그 키�
 확인한 뒤 그 prefix 하나로만 dry-run 을 검토하고 실행한다.
 
 레거시 날짜 분할 Bronze 키는 현재 계약 객체로 보호되지는 않지만 정리 작업에서 직접 삭제하지
-않는다. 먼저 `write-r2-bronze-key-migration-plan`과 `migrate-r2-bronze-keys`를 사용한다.
+않는다. 키 이관은 한 차례 끝났고 그 일회성 명령(`migrate-r2-bronze-keys` 등)은 W137 에서 지웠다(git 기록에 남음).
 
 ## 검증
 
