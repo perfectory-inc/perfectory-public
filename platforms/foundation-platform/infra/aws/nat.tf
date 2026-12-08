@@ -48,8 +48,8 @@ data "aws_ec2_instance_type" "nat" {
 
 locals {
   nat_saturated = local.contract.alarms.nat_saturated
-  # Bytes in one 5-minute period at the baseline: Gbps x 1e9 / 8 bits x 300 s.
-  nat_baseline_bytes_per_period = data.aws_ec2_instance_type.nat.network_cards[0].baseline_bandwidth * 1e9 / 8 * 300
+  # Bytes in one 5-minute period at the baseline: Gbps x 1e9 / 8 bits x 300 s. A set of one card (one()).
+  nat_baseline_bytes_per_period = one(data.aws_ec2_instance_type.nat.network_cards).baseline_bandwidth * 1e9 / 8 * 300
 }
 
 resource "aws_cloudwatch_metric_alarm" "nat_saturated" {
