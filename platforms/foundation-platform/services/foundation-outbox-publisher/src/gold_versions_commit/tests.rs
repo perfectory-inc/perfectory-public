@@ -695,6 +695,41 @@ fn the_head_says_what_every_sido_was_built_from() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_table_is_finished_only_when_every_sido_owed_stands_at_the_version() -> anyhow::Result<()> {
+    let from = built_from(11, "c");
+    let version = data_version(&from, None);
+    let mut states = PartitionStates::default();
+    states.owed = ["11", "41", "50"].map(str::to_owned).into();
+    // A run that died after its first 시도: the others are owed still.
+    states.record("11", &version, &from, 5, None);
+    assert!(
+        !states.finished_at(&version),
+        "a run that stopped part way was taken for done"
+    );
+    states.record("41", &version, &from, 7, None);
+    states.record("50", &version, &from, 3, None);
+    assert!(states.finished_at(&version));
+    assert!(!states.finished_at(&data_version(&built_from(12, "c"), None)));
+    // The owed 시도 are kept with the states.
+    let text = states.property()?;
+    let history = [snapshot(
+        2,
+        &[
+            (VERSION_SEQ_PROPERTY, "2"),
+            (PARTITION_STATE_PROPERTY, text.as_str()),
+        ],
+    )];
+    assert_eq!(PartitionStates::of(&history)?, states);
+
+    // States written before the owed 시도 were kept name none: only reading the inputs tells.
+    let mut older = states.clone();
+    older.owed.clear();
+    assert!(!older.property()?.contains("owed"));
+    assert!(!older.finished_at(&version));
+    Ok(())
+}
+
+#[test]
 fn a_version_moves_with_a_pin_the_code_the_edition_or_the_instant() {
     let from = built_from(11, "c");
     let version = data_version(&from, None);

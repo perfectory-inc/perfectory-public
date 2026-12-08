@@ -215,9 +215,26 @@ impl SidoState {
 pub(crate) struct PartitionStates {
     pub versions: BTreeMap<String, BuiltFrom>,
     pub sidos: BTreeMap<String, SidoState>,
+    /// The 시도 the run that recorded these states set out to build: every 시도 of its inputs and
+    /// of the table's head. A run that stopped part way leaves some of them unrecorded; states
+    /// written before this was kept name none.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub owed: BTreeSet<String>,
 }
 
 impl PartitionStates {
+    /// Whether every 시도 the recording run set out to build stands at `version`, so a run at
+    /// `version` has nothing to do without reading its inputs. Not when the states name no 시도
+    /// owed: what a run that died left behind is found only by reading the inputs.
+    pub(crate) fn finished_at(&self, version: &str) -> bool {
+        !self.owed.is_empty()
+            && self.owed.iter().all(|sido| {
+                self.sidos
+                    .get(sido)
+                    .is_some_and(|state| state.version == version)
+            })
+    }
+
     /// The states the base commit of `history` (`main`'s lineage, newest first) records; none for a
     /// table with no commit, or one whose commits were all of the whole table.
     ///
