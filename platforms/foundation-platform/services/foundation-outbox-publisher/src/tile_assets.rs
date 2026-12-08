@@ -1,0 +1,212 @@
+//! `run-tile-step`: the tile bake's asset steps on AWS (root ADR-0618 §2), the one command of a
+//! tile lane, the step its run names (`STEP`): the prefixes' input versions, one prefix's archive,
+//! the merge and its gates, the release. Each reads through the lane's catalog client; the unit and
+//! its settings are the bake's (`FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_*`), what the step works on
+//! is `{ENV}*`.
+//!
+//! - `inputs`: each 시도's input version at the served table's head (root ADR-0618 §2 "입력의 버전"):
+//!   its current rows and digest sum as the head's partition states record them, or its build
+//!   version where they record no sum; reported with the head's snapshot.
+//! - `partition`: exports the prefix's served rows (`STEP_PREFIX`, a 시도) at the served table's head
+//!   and bakes them, unless R2 holds their archive; reports the partition with its input version.
+//! - `merge`: merges the partitions `STEP_PARTITIONS` lists (a JSON array of the partitions the
+//!   `partition` runs reported) for the head as it is then, and gates the result; a prefix behind
+//!   the head is a refusal, as a gate's is (root ADR-0618 §2 "한 스냅숏"); reports its evidence.
+//! - `release`: publishes the merge whose evidence `STEP_EVIDENCE_KEY` names.
+//!
+//! Each reports its outcome as every lane command does (`pipes::outcome`): `changed` with what it
+//! made, `unchanged` when the cache or the active release already held it.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use anyhow::{ensure, Context as _};
+use foundation_publisher_core::pipes;
+use foundation_publisher_tiles::lakehouse_tile_bake::assets::{self, Head, Partition};
+use uuid::Uuid;
+
+use crate::gold_versions_commit::PartitionStates;
+use crate::kind_versions_build::BOUNDARY_SERVED_BUILD;
+use crate::parcel_boundary_handoff_export::{self, Request};
+use crate::public_data_control_support::required_env_value;
+
+/// The bake's own settings' prefix (`lakehouse_tile_bake`): a tile lane's `env_prefix`, so its
+/// contract environment sets the bake's settings and the step's alike.
+const ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_";
+/// The parts one prefix's handoff is cut into.
+const PREFIX_PARTS: u64 = 8;
+
+fn setting(name: &str) -> anyhow::Result<String> {
+    required_env_value(&format!("{ENV}{name}"))
+}
+
+/// The partitions `STEP_PARTITIONS` lists: a few hundred bytes each, so a unit's fit RunTask's
+/// overrides (8,192 characters) with room to spare.
+fn partitions() -> anyhow::Result<Vec<Partition>> {
+    let partitions: Vec<Partition> = serde_json::from_str(&setting("STEP_PARTITIONS")?)
+        .with_context(|| format!("{ENV}STEP_PARTITIONS is not a list of partitions"))?;
+    ensure!(
+        !partitions.is_empty(),
+        "{ENV}STEP_PARTITIONS lists no partition"
+    );
+    Ok(partitions)
+}
+
+/// `run-tile-step`.
+pub(crate) async fn run_step() -> anyhow::Result<()> {
+    match setting("STEP")?.as_str() {
+        "inputs" => inputs().await,
+        "partition" => bake_partition().await,
+        "merge" => merge_partitions().await,
+        "release" => release().await,
+        other => anyhow::bail!("{ENV}STEP {other:?} is not a tile step"),
+    }
+}
+
+/// Each 시도's input version from `states`: what moves only when its rows do.
+fn input_versions(states: &PartitionStates) -> BTreeMap<String, String> {
+    states
+        .sidos
+        .iter()
+        .map(|(sido, state)| {
+            let version = match &state.digest_sum {
+                Some(sum) => format!("rows:{};digest_sum:{sum}", state.current_records),
+                // A 시도 appended before the table kept its sum: its build version, which moves
+                // with every build of it (root ADR-0618 §2).
+                None => format!("version:{}", state.version),
+            };
+            (sido.clone(), version)
+        })
+        .collect()
+}
+
+/// The served table's head: its snapshot and each 시도's input version there.
+async fn head() -> anyhow::Result<Head> {
+    let table = BOUNDARY_SERVED_BUILD.table;
+    let history = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+        .await?
+        .load_main_snapshot_history(table)
+        .await?
+        .with_context(|| format!("{table} is not in the catalog"))?;
+    let snapshot = history
+        .first()
+        .with_context(|| format!("{table} holds no snapshot"))?
+        .snapshot_id;
+    let versions = input_versions(&PartitionStates::of(&history)?);
+    ensure!(
+        !versions.is_empty(),
+        "{table} records no 시도 state at its head"
+    );
+    Ok(Head {
+        snapshot: snapshot.to_string(),
+        versions,
+    })
+}
+
+/// The `inputs` step.
+async fn inputs() -> anyhow::Result<()> {
+    let head = head().await?;
+    let summary = serde_json::json!({
+        "table": BOUNDARY_SERVED_BUILD.table,
+        "snapshot": head.snapshot,
+        "prefixes": head.versions,
+    });
+    println!("tile-inputs-json {summary}");
+    pipes::outcome("unchanged", Some(&summary));
+    Ok(())
+}
+
+/// The `partition` step: the prefix's rows at the head, with its input version there.
+async fn bake_partition() -> anyhow::Result<()> {
+    let prefix = setting("STEP_PREFIX")?;
+    let run_id = setting("STEP_RUN_ID")?;
+    let head = head().await?;
+    let version = head
+        .versions
+        .get(&prefix)
+        .with_context(|| format!("the head {} holds no row of {prefix}", head.snapshot))?;
+    let work =
+        PathBuf::from(setting("WORK_ROOT")?).join(format!("handoff-{prefix}-{}", Uuid::now_v7()));
+    std::fs::create_dir_all(&work)?;
+    let (output, summary) = (work.join("parts"), work.join("summary.json"));
+    parcel_boundary_handoff_export::export(Request {
+        output: output.clone(),
+        summary: Some(summary.clone()),
+        parts_wanted: PREFIX_PARTS,
+        rehearsal: None,
+        snapshot: Some(head.snapshot.parse()?),
+        sido: Some(prefix.clone()),
+    })
+    .await?;
+    let baked = assets::bake_partition((&prefix, version), (output, summary), &run_id).await;
+    if let Err(error) = std::fs::remove_dir_all(&work) {
+        tracing::warn!(path = %work.display(), error = %error, "failed to remove the prefix handoff");
+    }
+    let partition = baked?;
+    pipes::outcome(
+        if partition.baked {
+            "changed"
+        } else {
+            "unchanged"
+        },
+        Some(&serde_json::to_value(&partition)?),
+    );
+    Ok(())
+}
+
+/// The `merge` step: the partitions `STEP_PARTITIONS` lists, for the head as it is now.
+async fn merge_partitions() -> anyhow::Result<()> {
+    let head = head().await?;
+    let evidence = assets::merge_partitions(partitions()?, &head, &setting("STEP_RUN_ID")?).await?;
+    // A refusal is the merge's outcome, not a failed run: its evidence says why, and the release,
+    // which reads it, publishes nothing. The whole evidence is on R2; Dagster gets what it acts on
+    // (a run's message is one log event, at most 256 KiB, and the sub-pixel ids may be many).
+    let summary = serde_json::json!({
+        "passed": evidence.passed,
+        "refusal": evidence.refusal,
+        "evidence_key": evidence.evidence_key,
+        "snapshot": evidence.snapshot,
+        "merged_key": evidence.merged_key,
+        "partitions": evidence.partitions.len(),
+        "subpixel": evidence.subpixel.len(),
+    });
+    pipes::outcome("changed", Some(&summary));
+    Ok(())
+}
+
+/// The `release` step: the merge whose evidence `STEP_EVIDENCE_KEY` names.
+async fn release() -> anyhow::Result<()> {
+    let released =
+        assets::release(&setting("STEP_EVIDENCE_KEY")?, &setting("STEP_RUN_ID")?).await?;
+    pipes::outcome(if released { "changed" } else { "unchanged" }, None);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gold_versions_commit::SidoState;
+
+    #[test]
+    fn a_sido_s_input_version_is_its_rows_and_sum_or_its_build_version() {
+        let state = |sum: Option<&str>| SidoState {
+            version: "v7".to_owned(),
+            current_records: 3,
+            digest_sum: sum.map(str::to_owned),
+        };
+        let states = PartitionStates {
+            sidos: BTreeMap::from([
+                ("98".to_owned(), state(Some("12"))),
+                ("99".to_owned(), state(None)),
+            ]),
+            ..PartitionStates::default()
+        };
+        assert_eq!(
+            input_versions(&states),
+            BTreeMap::from([
+                ("98".to_owned(), "rows:3;digest_sum:12".to_owned()),
+                ("99".to_owned(), "version:v7".to_owned()),
+            ])
+        );
+    }
+}

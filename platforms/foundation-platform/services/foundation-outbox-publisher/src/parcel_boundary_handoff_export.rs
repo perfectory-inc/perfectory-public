@@ -1,12 +1,10 @@
-//! `export-parcel-boundary-handoff`: the v2 handoff the ai-server parcel tile bake reads
+//! `export-parcel-boundary-handoff`: the v2 handoff a parcel tile bake reads
 //! (`served_gold_common`, "The v2 handoff": create-only JSONL parts and a summary), written from
 //! what the served boundaries' build left: the current rows of a committed snapshot of
 //! `gold.parcel_boundary` (its head by default), or a rehearsal's files (root
-//! ADR-0618 §9). It was the last step of `build-parcel-boundary-served`, which also wrote a fold's
-//! partial handoff; nothing reads that one (the bake reads a fold as the served table's change
-//! between two snapshots, root ADR-0618), and it is gone.
-// one-off: until the parcel tile bake reads the 시도 partitions of the served table directly (root
-// ADR-0618 §10): this command goes with the bake's move.
+//! ADR-0618 §9). Read through the lane's catalog client (Lakekeeper on AWS). The tile assets
+//! (`tile_assets`, root ADR-0618 §2) export one 시도 at a time (`SIDO`, §10): each prefix's archive
+//! is baked from its own handoff.
 
 use std::{
     collections::BTreeMap,
@@ -21,7 +19,6 @@ use foundation_publisher_silver::{
     parcel_boundary_served_stage::{handoff_line, GEOMETRY_SRID, UNIT},
     parcel_nearby_stage::{NearbyPins, Source},
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
@@ -112,30 +109,75 @@ fn write_parts(
     close(&mut open, parts)
 }
 
-/// Writes the handoff of the served rows.
-#[allow(clippy::too_many_lines)]
+/// What one export writes.
+pub(crate) struct Request {
+    /// The parts directory; it must not exist yet.
+    pub output: PathBuf,
+    /// Where the summary is written, besides the log line.
+    pub summary: Option<PathBuf>,
+    /// The parts wanted; a part holds at most the rows over this.
+    pub parts_wanted: u64,
+    /// A rehearsal's `sido=NN.parquet` files in place of a committed snapshot.
+    pub rehearsal: Option<PathBuf>,
+    /// The committed snapshot read; its head when `None`.
+    pub snapshot: Option<i64>,
+    /// The one 시도 exported; every 시도 when `None`.
+    pub sido: Option<String>,
+}
+
+impl Request {
+    /// The request the `{ENV}` settings make.
+    pub(crate) fn from_env() -> anyhow::Result<Self> {
+        Ok(Self {
+            output: PathBuf::from(required_env_value(&format!("{ENV}OUTPUT_DIR"))?),
+            summary: env("SUMMARY")?.map(PathBuf::from),
+            parts_wanted: env("PARTS")?
+                .map(|value| value.parse::<u64>())
+                .transpose()?
+                .unwrap_or(DEFAULT_PARTS),
+            rehearsal: env("REHEARSAL_DIR")?.map(PathBuf::from),
+            snapshot: env("SNAPSHOT")?
+                .map(|value| value.parse::<i64>())
+                .transpose()?,
+            sido: env("SIDO")?,
+        })
+    }
+}
+
+/// Writes the handoff of the served rows the `{ENV}` settings name.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    let output = PathBuf::from(required_env_value(&format!("{ENV}OUTPUT_DIR"))?);
-    let parts_wanted = env("PARTS")?
-        .map(|value| value.parse::<u64>())
-        .transpose()?
-        .unwrap_or(DEFAULT_PARTS);
+    export(Request::from_env()?).await.map(|_| ())
+}
+
+/// Writes the handoff of the served rows `request` names; returns its summary.
+#[allow(clippy::too_many_lines)]
+pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value> {
+    let Request {
+        output,
+        summary: summary_path,
+        parts_wanted,
+        rehearsal,
+        snapshot: snapshot_asked,
+        sido: only,
+    } = request;
     ensure!(parts_wanted > 0, "a handoff needs at least one part");
-    let rehearsal = env("REHEARSAL_DIR")?.map(PathBuf::from);
-    let snapshot_asked = env("SNAPSHOT")?
-        .map(|value| value.parse::<i64>())
-        .transpose()?;
     ensure!(
         rehearsal.is_none() || snapshot_asked.is_none(),
         "a handoff is of a committed snapshot or of a rehearsal, not both"
     );
+    if let Some(sido) = &only {
+        ensure!(
+            sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()),
+            "{sido:?} is not a 시도 code"
+        );
+    }
     let table = BOUNDARY_SERVED_BUILD.table;
-    let catalog_config = LakehouseCatalogConfig::reader_from_env()?;
     let snapshot = match (&rehearsal, snapshot_asked) {
         (Some(_), _) => None,
         (None, Some(snapshot)) => Some(snapshot),
         (None, None) => Some(
-            IcebergRestCatalog::new(catalog_config.clone())?
+            foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+                .await?
                 .load_main_snapshot_history(table)
                 .await?
                 .and_then(|history| history.first().map(|snapshot| snapshot.snapshot_id))
@@ -159,10 +201,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let stage = DuckDbParquetStage::open_reading_lakehouse(
-        work,
-        &LakehouseRead::with_catalog(&catalog_config)?,
-    )?;
+    let stage = DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
     let connection = stage.connection();
     let columns = COLUMNS.join(", ");
     // The served rows of one 시도, as a relation: the rehearsal's file, or the snapshot's current rows.
@@ -221,6 +260,13 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             ))?
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<Result<_, _>>()?,
+    };
+    let sidos: Vec<String> = match &only {
+        Some(sido) => {
+            ensure!(sidos.contains(sido), "{table} serves no row in 시도 {sido}");
+            vec![sido.clone()]
+        }
+        None => sidos,
     };
     let mut total = 0_u64;
     let (mut editions, mut through, mut silver) = (
@@ -295,9 +341,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         "handoff_parts": parts,
         "handoff_scope": "full",
         "table": table,
+        "sido": only,
         "rehearsal_dir": rehearsal.as_ref().map(|dir| dir.display().to_string()),
     });
-    if let Some(path) = env("SUMMARY")?.map(PathBuf::from) {
+    if let Some(path) = summary_path {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -309,5 +356,5 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         "parcel-boundary-served-gold-summary-json {}",
         serde_json::to_string(&summary)?
     );
-    Ok(())
+    Ok(summary)
 }
