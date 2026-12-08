@@ -121,7 +121,7 @@ def put(bucket: str, key: str, body: dict, scratch: Path) -> bool:
     path.write_text(json.dumps(body, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
     result = subprocess.run(["aws", "s3api", "put-object", "--bucket", bucket, "--key", key, "--body", str(path),
                              "--content-type", "application/json", "--if-none-match", "*"],
-                            capture_output=True, text=True, encoding="utf-8")
+                            capture_output=True, text=True, encoding="utf-8", check=False)
     if result.returncode == 0:
         return True
     if "PreconditionFailed" in result.stderr:
