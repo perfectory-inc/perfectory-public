@@ -165,6 +165,9 @@ build_source() {
   # it, and the fake host below (`secrets_root`) is built from it.
   mkdir -p "${dir}/config"
   cp "${repo_root}/scripts/deploy/runtime_secrets.py" "${dir}/scripts/deploy/"
+  # runtime_secrets.py imports the shared redaction of a subprocess's output (W130); every release carries it.
+  mkdir -p "${dir}/orchestration/dags"
+  cp "${repo_root}/orchestration/dags/redact.py" "${dir}/orchestration/dags/"
   cp "${repo_root}/config/r2-connections.contract.json" "${dir}/config/"
   # A group may hold the names another contract owns (`@config/...#/pointer`, root ADR-0550 §5).
   cp "${repo_root}/config/environment-variable-naming.contract.json" "${dir}/config/"
@@ -1190,15 +1193,20 @@ mutate() {
   fi
 }
 # The prune is its own program (foundation-release-prune.py): its mutations go there, and the
-# installer copy runs pointed at the mutated program.
+# installer copy runs pointed at the mutated program. The copy sits in a tree of the release's shape, so it
+# imports the shared redaction (orchestration/dags/redact.py) as the program does and fails only by its mutation.
 mutate_prune() {
   local name="$1" expression="$2"
-  sed "${expression}" "${prune_program}" >"${test_root}/${name}.py"
-  if cmp -s "${prune_program}" "${test_root}/${name}.py"; then
+  local tree="${test_root}/mutated-${name}"
+  local program="${tree}/scripts/deploy/foundation-release-prune.py"
+  mkdir -p "${tree}/scripts/deploy" "${tree}/orchestration/dags"
+  cp "${repo_root}/orchestration/dags/redact.py" "${tree}/orchestration/dags/redact.py"
+  sed "${expression}" "${prune_program}" >"${program}"
+  if cmp -s "${prune_program}" "${program}"; then
     printf 'mutation %s changed nothing; its expression no longer matches the prune program\n' "${name}" >&2
     exit 1
   fi
-  sed "s|^prune_program=.*|prune_program=\"${test_root}/${name}.py\"|" "${release_script}" >"${test_root}/${name}.sh"
+  sed "s|^prune_program=.*|prune_program=\"${program}\"|" "${release_script}" >"${test_root}/${name}.sh"
   chmod +x "${test_root}/${name}.sh"
 }
 mutate_prune shared-image-holds 's/(own - kept_images) | set(tags)/own | set(tags)/'
