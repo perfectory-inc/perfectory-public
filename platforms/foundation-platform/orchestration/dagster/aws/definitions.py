@@ -78,6 +78,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 import alerts  # noqa: E402
+import audit  # noqa: E402
 import collect_lane  # noqa: E402
 import contract_rules  # noqa: E402
 import maintenance  # noqa: E402
@@ -819,7 +820,9 @@ def definitions():
     # Root ADR-0636: the catalog outbox is delivered after a collector here wrote (its orphan_candidate.displaced rows).
     relay = outbox.definitions([asset_key(job_id) for job_id, lane in sorted(lanes.items())
                                 if not collect_lane.started_by_inputs(lane)], inputs_changed(), platform)
-    return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables), relay)
+    # Root ADR-0642: the audit chain's import and witness, defined once the contract's audit.enabled is on.
+    return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables), relay,
+                             audit.definitions(platform))
 
 
 defs = definitions()

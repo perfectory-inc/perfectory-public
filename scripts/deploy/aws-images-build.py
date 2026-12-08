@@ -236,7 +236,7 @@ def image_inputs(publisher: tuple, runtime: tuple, services: dict | None = None)
             "runtime": dockerfile_inputs(runtime[1], runtime[2]),
             **{name: dockerfile_inputs(entry[1], entry[2]) for name, entry in (services or {}).items()},
             "code-location": [*dockerfile_inputs(CODE_LOCATION_DOCKERFILE, "."),
-                              EXTENSIONS_CONTRACT.relative_to(ROOT).as_posix()],
+                              EXTENSIONS_CONTRACT.relative_to(ROOT).as_posix(), *COSIGN_PINS],
             "maintenance": dockerfile_inputs(MAINTENANCE_DOCKERFILE, "."),
             "tiles": [*dockerfile_inputs(TILES_DOCKERFILE, "."),
                       *dockerfile_inputs(TIPPECANOE_DOCKERFILE, TIPPECANOE_CONTEXT),
@@ -306,6 +306,20 @@ def run(*args: str, capture: bool = False) -> str:
     result = subprocess.run(args, cwd=PLATFORM_TREE, check=True, text=True,
                             stdout=subprocess.PIPE if capture else None)
     return result.stdout if capture else ""
+
+
+# The pinned cosign the audit digest signs with (root ADR-0642 §3): the one pinned fetcher, for the runner's own
+# platform, which the build checks is TARGET's.
+COSIGN_PINS = ("tools/cosign.env", "tools/pinned-artifacts.json")
+
+
+def fetch_cosign(output: Path) -> None:
+    """The pinned cosign for TARGET into `output`/cosign (the context foundation-cosign:local)."""
+    machine = platform.machine().lower()
+    if {"arm64": "aarch64"}.get(machine, machine) != TARGET_KEY.split("-", 1)[1]:
+        raise SystemExit(f"FAIL aws-images: cosign is fetched for this runner ({machine}), not {TARGET_KEY}")
+    subprocess.run([sys.executable, "-I", "-B", str(ROOT / "scripts/ci/fetch_pinned.py"), "tool", "cosign",
+                    "--output", str(output / "cosign")], check=True)
 
 
 def fetch_extensions(output: Path) -> list[str]:
@@ -676,6 +690,9 @@ def main() -> int:
         extensions = work / "engine-extensions"
         extensions.mkdir()
         fetch_extensions(extensions)
+        cosign = work / "cosign"
+        cosign.mkdir()
+        fetch_cosign(cosign)
         images, measured = {}, {}
         reused = reusable(arguments.base, image_inputs(publisher, runtime, services), work, verified=not check_only)
         if "publisher" in reused:
@@ -690,7 +707,8 @@ def main() -> int:
             images["code-location-arm64"], measured["code-location-arm64"] = build.build_image(
                 release, "code-location-arm64", CODE_LOCATION_DOCKERFILE, ".", {}, work, blobs, platform=TARGET,
                 contexts={"foundation-outbox-publisher:local": publisher_context,
-                          "foundation-engine-extensions:local": str(extensions)})
+                          "foundation-engine-extensions:local": str(extensions),
+                          "foundation-cosign:local": str(cosign)})
         if "tiles" not in reused:
             tippecanoe, measured["tippecanoe-arm64"] = build.build_image(
                 release, "tippecanoe-arm64", TIPPECANOE_DOCKERFILE, TIPPECANOE_CONTEXT, tippecanoe_build_args(), work,

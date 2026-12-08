@@ -53,9 +53,13 @@ rules:
       # verify. Its evidence lands in control/evidence/r2_move/. The Lakekeeper table rebuild
       # (infra/aws-lakekeeper/rebuild-table.py, root ADR-0624 2026-12-04) is one too: it reads the dropped table's one
       # metadata file and writes it with its evidence line, create-only, under control/evidence/lakekeeper_rebuild/.
+      # The audit import (orchestration/dagster/aws/audit.py, root ADR-0642 §2) reads no R2 at all: it lists and
+      # gets the GitHub events the audit-events workflow wrote to the platform's AWS S3 audit bucket (github/ only,
+      # its run role's one grant) and hands them to the publisher.
       exclude:
         - /platforms/foundation-platform/infra/aws-lakekeeper/probes/
         - /platforms/foundation-platform/orchestration/dagster/aws/collect_lane.py
+        - /platforms/foundation-platform/orchestration/dagster/aws/audit.py
         - /platforms/foundation-platform/scripts/ops/r2_move.py
         - /platforms/foundation-platform/infra/aws-lakekeeper/rebuild-table.py
     pattern-either:
