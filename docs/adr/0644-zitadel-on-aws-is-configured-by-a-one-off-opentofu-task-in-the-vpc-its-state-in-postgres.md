@@ -1,4 +1,4 @@
-# ADR 0642: AWS 의 Zitadel 은 VPC 안의 일회성 OpenTofu 작업이 구성한다 — 상태는 Postgres, 암호문으로
+# ADR 0644: AWS 의 Zitadel 은 VPC 안의 일회성 OpenTofu 작업이 구성한다 — 상태는 Postgres, 암호문으로
 
 - Status: Accepted
 - Date: 2026-12-09
