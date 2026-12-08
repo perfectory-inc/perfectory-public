@@ -28,6 +28,11 @@ on:
 permissions:
   contents: read
 
+# gh (attestation verify, run lookups) in any step reads the job's token from here, once: a step that calls gh
+# without it failed the apply and rolled the CI layer back (run 48170334175, 2026-12-08).
+env:
+  GH_TOKEN: ${{ github.token }}
+
 # One run of this workflow at a time on main; a newer run that waits replaces an older one that waits (both apply
 # the newest release). Never cancelled while it runs (root ADR-0202). Each
 # stack's job also keeps its own group below.
@@ -90,7 +95,6 @@ jobs:
           role-duration-seconds: 14400
       - name: Plan and apply
         env:
-          GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.target.outputs.commit }}
         run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply platform --commit "$COMMIT" --summary "$GITHUB_STEP_SUMMARY"
       - name: Tell the alarm channel the apply failed
@@ -132,7 +136,6 @@ jobs:
           role-duration-seconds: 14400
       - name: Plan and apply
         env:
-          GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.target.outputs.commit }}
           # A dispatch runs the Lakekeeper reconciler (reconciler.tf): rebuild-table.py dispatches after a drop.
           TF_VAR_rebuild_request: ${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
@@ -188,7 +191,6 @@ jobs:
       - name: Does Lakekeeper prod change?
         id: prod
         env:
-          GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.target.outputs.commit }}
           # A dispatch runs the Lakekeeper reconciler (reconciler.tf): rebuild-table.py dispatches after a drop.
           TF_VAR_rebuild_request: ${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
@@ -204,7 +206,6 @@ jobs:
       - name: Run the canary
         if: ${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}
         env:
-          GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.target.outputs.commit }}
           RUN: ${{ github.run_id }}-${{ github.run_attempt }}
           LAKEKEEPER_CANARY_WORK: ${{ runner.temp }}/lakekeeper-canary
@@ -309,7 +310,6 @@ jobs:
       - name: Plan and apply when prod's plan changes
         if: ${{ needs.lakekeeper-canary.outputs.prod_changes == 'true' }}
         env:
-          GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.target.outputs.commit }}
           # A dispatch runs the Lakekeeper reconciler (reconciler.tf): rebuild-table.py dispatches after a drop.
           TF_VAR_rebuild_request: ${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
