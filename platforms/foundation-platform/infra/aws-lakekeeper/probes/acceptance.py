@@ -787,6 +787,47 @@ def step_lake_diff_rows(old, new, columns, limit="20"):
              rows=[[None if value is None else str(value) for value in row] for row in rows])
 
 
+def step_lake_diff_current(old, new, columns, upto, limit="20"):
+    """T17 of a table of row versions loaded release by release (W121g, 2026-12-08): each side's current rows (the
+    contract's current_rows_sql: the newest version of each key, removals left out) of the versions up to `upto`
+    (a value of the contract's first newest_first column, e.g. the old side's newest release), compared on `columns`
+    as step_lake_diff_rows compares. Two sides that began at different releases keep different first versions of
+    the same rows, so their versions differ where the state they make does not."""
+    names = [name.strip() for name in columns.split(",") if name.strip()]
+    if not names or not all(re.fullmatch(r"[a-z_][a-z0-9_]*", name) for name in names):
+        check("the columns to compare are plain names", "plain names", columns)
+        return
+    if not re.fullmatch(r"[0-9A-Za-z_:.-]+", upto) or not limit.isdigit():
+        check("upto is a plain value and limit a number", "plain", [upto, limit])
+        return
+    with open(TABLE_CONTRACTS, encoding="utf-8") as file:
+        contract = json.load(file)["contracts"][new]
+    template, newest = contract.get("current_rows_sql"), (contract.get("current_row_latest") or {}).get("newest_first")
+    if not template or not newest:
+        check(f"{new} keeps versions per key", "current_rows_sql", template)
+        return
+    con = duckdb_connect()
+    os.environ["SHOW_ERROR_MESSAGES"] = "true"
+    ok, run = attach_both(con)
+    if not ok:
+        return
+    listed = ", ".join(names)
+    current = {side: template.replace("{columns}", listed).replace("{source}", table)
+               .replace("{filter}", f"{newest[0]} <= '{upto}'")
+               for side, table in (("old", f"basin.{old}"), ("new", f"lk.{new}"))}
+    for side, (one, other) in {"old_only": (current["old"], current["new"]),
+                               "new_only": (current["new"], current["old"])}.items():
+        only = f"(SELECT * FROM ({one}) EXCEPT ALL SELECT * FROM ({other}))"
+        status, counted = run(f"SELECT count(*) FROM {only}")
+        if not check(f"T17 current rows {side}: counted", 200, status):
+            return
+        status, rows = run(f"SELECT * FROM {only} ORDER BY ALL LIMIT {int(limit)}")
+        if not check(f"T17 current rows {side}: listed", 200, status):
+            return
+        emit(note=f"T17 current rows {side}", columns=names, upto=upto, count=counted[0][0],
+             rows=[[None if value is None else str(value) for value in row] for row in rows])
+
+
 def step_lake_rebuild_drop(table):
     """As the operator, rebuild-table.sh's first step: the table's place and head as evidence, then a drop without purge
     (upstream concepts, v0.15.1: soft deletion keeps the table and its files until the warehouse's expiry, restorable),
@@ -821,6 +862,8 @@ STEPS = {
     "lake-migrate-history": lambda target: step_lake_migrate_history(target),
     "lake-compare": lambda old, new, sido=None: step_lake_compare(old, new, sido),
     "lake-diff-rows": lambda old, new, columns, limit="20": step_lake_diff_rows(old, new, columns, limit),
+    "lake-diff-current": lambda old, new, columns, upto, limit="20": step_lake_diff_current(old, new, columns, upto,
+                                                                                          limit),
     "lake-rebuild-drop": lambda table: step_lake_rebuild_drop(table),
     "lake-probe-drop": lambda: step_lake_probe_drop(),
 }
