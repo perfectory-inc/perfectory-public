@@ -273,7 +273,7 @@ def check_region_codes(paths, totals, read=lakehouse, first_checked=None, now=No
             continue
         if answer.get("error"):
             raise RuntimeError(f"{physical} could not be described: {answer['error']}")
-        enforce = enforced(region_first_checked_key(contract["id"]), first_checked, now, lambda _key: False)
+        enforce = enforced(region_first_checked_key(contract["id"]), first_checked, now)
         snapshot = answer["snapshot_id"]
         previous = previous_of.get((physical, REGION_CODES_PAIRED))
         if (snapshot is not None and previous is not None and previous[1].get("snapshot_id") == str(snapshot)
