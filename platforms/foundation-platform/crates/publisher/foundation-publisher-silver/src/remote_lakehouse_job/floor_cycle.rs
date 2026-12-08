@@ -4,6 +4,7 @@
 //! the history gate and the `DuckDB` load run here, where the release's `DuckDB` extensions are
 //! (root ADR-0599). Their work directory is on the system disk (`DUCKDB_ROOT_ENV`), never on the
 //! data disk the handoff is on.
+use foundation_shared_kernel::settings;
 use std::{
     fs::File,
     io::Read as _,
@@ -133,7 +134,7 @@ pub(super) fn stop() -> anyhow::Result<()> {
 }
 
 pub(super) async fn run() -> anyhow::Result<()> {
-    invocation_cleanup::project_id(Job::Floor, &mut |key| std::env::var(key).ok())?;
+    invocation_cleanup::project_id(Job::Floor, &mut |key| settings::one(key).ok().flatten())?;
     let result = run_inner().await;
     let stopped = stop();
     match (result, stopped) {
@@ -165,7 +166,7 @@ async fn run_inner() -> anyhow::Result<()> {
         cfg!(target_os = "linux"),
         "scheduled FLOOR execution requires the Linux data server"
     );
-    let mut lookup = |name: &str| std::env::var(name).ok();
+    let mut lookup = |name: &str| settings::one(name).ok().flatten();
     for key in [
         "FOUNDATION_PLATFORM_REMOTE_LAKEHOUSE_BUILDING_REGISTER_FLOOR_SOURCE_OBJECT",
         "FOUNDATION_PLATFORM_REMOTE_LAKEHOUSE_BUILDING_REGISTER_TITLE_SOURCE_OBJECT",

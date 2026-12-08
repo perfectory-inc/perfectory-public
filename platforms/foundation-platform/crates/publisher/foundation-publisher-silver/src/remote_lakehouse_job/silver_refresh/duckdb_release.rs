@@ -12,6 +12,7 @@
 //! `silver_release_compare.py` (the compare onto a changes branch) for a lane whose contract says
 //! `engine: duckdb`.
 
+use foundation_shared_kernel::settings;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -96,9 +97,7 @@ const DUCKDB_ROOT_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_DUCKDB_ROOT";
 
 /// This lane's directory under [`DUCKDB_ROOT_ENV`].
 fn duckdb_root(contract: &LaneContract) -> anyhow::Result<PathBuf> {
-    let root = std::env::var(DUCKDB_ROOT_ENV)
-        .ok()
-        .filter(|root| !root.trim().is_empty())
+    let root = settings::one(DUCKDB_ROOT_ENV)?
         .with_context(|| format!("{DUCKDB_ROOT_ENV} names where a DuckDB lane works"))?;
     Ok(PathBuf::from(root).join(contract.lane.id()))
 }

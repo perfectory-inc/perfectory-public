@@ -5,6 +5,7 @@
 //! ADR-0128), so the unit's `ExecStopPost` removes that project's one-off containers and networks.
 //! Nothing outside the project is listed, so another job's or another invocation's containers are
 //! never touched.
+use foundation_shared_kernel::settings;
 use std::{
     io::Read as _,
     path::Path,
@@ -64,7 +65,7 @@ pub(super) fn project_id(
 }
 
 pub(super) fn run(job: Job) -> anyhow::Result<()> {
-    let project = project_id(job, &mut |name| std::env::var(name).ok())?;
+    let project = project_id(job, &mut |name| settings::one(name).ok().flatten())?;
     cleanup_with(Path::new("docker"), &project, REMOVAL_WAIT)
 }
 

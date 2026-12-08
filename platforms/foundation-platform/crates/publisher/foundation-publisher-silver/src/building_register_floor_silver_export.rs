@@ -1,7 +1,7 @@
 //! Building-register floor Bronze-to-Silver handoff export command.
 
 use std::{
-    env, fs,
+    fs,
     fs::File,
     io::{BufWriter, Write as _},
     path::{Path, PathBuf},
@@ -31,10 +31,12 @@ mod staging;
 #[cfg(test)]
 mod title_counts_loader;
 
+use crate::silver_handoff_io::utc_setting;
 use anyhow::{bail, Context};
 use chrono::{DateTime, Utc};
 pub use committed_inputs::CommittedInputs;
 use floor_scratch::FloorScratch;
+use foundation_shared_kernel::settings::{self, setting, Given};
 pub use history_witness::{
     source_identity_from_semantic, HistoryWitness, HISTORY_CONTAINER_PATH, HISTORY_PATH_ENV,
     HISTORY_SHA256_ENV,
@@ -137,42 +139,60 @@ enum OutputFormat {
 
 impl ExportConfig {
     async fn from_env() -> anyhow::Result<Self> {
+        let given = settings::load_args(
+            [
+                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_BRONZE_ROOT",
+                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_OUTPUT_PATH",
+                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_NORMALIZATION_PROPOSAL_INPUT_PATH",
+                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SUMMARY_PATH",
+                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SOURCE_SNAPSHOT_ID",
+                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_VALID_FROM_UTC",
+                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_MAX_ROWS",
+                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_CHUNK_ROWS",
+            ]
+            .map(setting),
+        )?;
         let exact_inputs = source_inputs::ExactInputs::from_env()?;
         let committed_inputs = committed_inputs::from_env(exact_inputs.as_ref()).await?;
         let mut config = Self {
             ingested_at_utc: crate::building_register_snapshot::ingested_at_utc()?,
-            bronze_local_object_root: required_path_env(
+            bronze_local_object_root: PathBuf::from(given.required(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_BRONZE_ROOT",
-            )?,
+            )?),
             source_selector: SourceSelector::from_env()?,
             exact_inputs,
             committed_inputs: committed_inputs.clone(),
             reuse_completed: completed_handoff::reuse_flag()?,
-            output_path: required_path_env(
+            output_path: PathBuf::from(given.required(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_OUTPUT_PATH",
-            )?,
-            proposal_input_path: optional_path_env(
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_NORMALIZATION_PROPOSAL_INPUT_PATH",
-            )?,
-            summary_path: optional_path_env(
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SUMMARY_PATH",
-            )?,
+            )?),
+            proposal_input_path: given
+                .optional(
+                    "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_NORMALIZATION_PROPOSAL_INPUT_PATH",
+                )
+                .map(PathBuf::from),
+            summary_path: given
+                .optional("FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SUMMARY_PATH")
+                .map(PathBuf::from),
             source_snapshot_id: match &committed_inputs {
                 Some(inputs) => inputs.source_snapshot_id()?,
-                None => required_env(
+                None => given.required(
                     "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SOURCE_SNAPSHOT_ID",
                 )?,
             },
             valid_from_utc: match &committed_inputs {
                 Some(inputs) => inputs.valid_from_utc()?,
-                None => parse_utc_env(
+                None => utc_setting(
+                    &given,
                     "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_VALID_FROM_UTC",
                 )?,
             },
-            max_rows: optional_usize_env(
+            max_rows: positive_usize(
+                &given,
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_MAX_ROWS",
             )?,
-            chunk_rows: optional_usize_env(
+            chunk_rows: positive_usize(
+                &given,
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_CHUNK_ROWS",
             )?,
             output_format: OutputFormat::from_env()?,
@@ -793,37 +813,9 @@ fn write_file_create_new(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn required_env(name: &str) -> anyhow::Result<String> {
-    let value = env::var(name).with_context(|| format!("{name} is required"))?;
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        bail!("{name} must not be empty");
-    }
-    Ok(trimmed.to_owned())
-}
-
-fn optional_env(name: &str) -> anyhow::Result<Option<String>> {
-    match env::var(name) {
-        Ok(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
-        Ok(_) | Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    }
-}
-
-fn required_path_env(name: &str) -> anyhow::Result<PathBuf> {
-    Ok(PathBuf::from(required_env(name)?))
-}
-
-fn optional_path_env(name: &str) -> anyhow::Result<Option<PathBuf>> {
-    match env::var(name) {
-        Ok(value) if !value.trim().is_empty() => Ok(Some(PathBuf::from(value.trim()))),
-        Ok(_) | Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    }
-}
-
-fn optional_usize_env(name: &str) -> anyhow::Result<Option<usize>> {
-    let Some(raw) = optional_env(name)? else {
+/// A positive count setting, when it is set.
+fn positive_usize(given: &Given, name: &str) -> anyhow::Result<Option<usize>> {
+    let Some(raw) = given.optional(name) else {
         return Ok(None);
     };
     let value = raw
@@ -833,13 +825,6 @@ fn optional_usize_env(name: &str) -> anyhow::Result<Option<usize>> {
         bail!("{name} must be greater than zero");
     }
     Ok(Some(value))
-}
-
-fn parse_utc_env(name: &str) -> anyhow::Result<DateTime<Utc>> {
-    let raw = required_env(name)?;
-    Ok(DateTime::parse_from_rfc3339(raw.trim())
-        .with_context(|| format!("{name} must be an RFC3339 UTC timestamp"))?
-        .with_timezone(&Utc))
 }
 
 #[cfg(test)]

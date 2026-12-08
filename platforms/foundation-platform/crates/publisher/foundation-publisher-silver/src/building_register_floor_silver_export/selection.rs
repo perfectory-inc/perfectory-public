@@ -1,4 +1,5 @@
 //! Latest complete monthly pair, with ambiguity refused before any downstream work.
+use foundation_shared_kernel::settings::{self, Database};
 use std::io::Write as _;
 
 use anyhow::{ensure, Context};
@@ -36,8 +37,8 @@ pub struct FloorInputSelection {
 /// # Errors
 /// Returns an error for unavailable storage metadata, missing pairs, ambiguity or invalid evidence.
 pub async fn select_inputs() -> anyhow::Result<FloorInputSelection> {
-    let history = HistoryWitness::from_lookup(&mut |key| std::env::var(key).ok(), false)?;
-    let pool = PgPool::connect(&super::required_env("DATABASE_URL")?).await?;
+    let history = HistoryWitness::from_lookup(&mut |key| settings::one(key).ok().flatten(), false)?;
+    let pool = PgPool::connect(&settings::load::<Database>()?.url).await?;
     let result = PgBronzeIngestRepository::new(pool.clone())
         .latest_complete_bronze_month_candidates(SourceRole::Floor.slug(), SourceRole::Title.slug())
         .await;

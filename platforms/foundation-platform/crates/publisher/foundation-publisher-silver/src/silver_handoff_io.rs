@@ -15,11 +15,11 @@ use std::{
 
 use anyhow::{bail, Context};
 use chrono::{DateTime, Utc};
-use foundation_shared_kernel::settings::Given;
 use foundation_outbox::{
     object_storage::{R2MultipartUploadWriter, R2ObjectStorageConfig, R2SeekableObjectReader},
     R2ObjectStorage,
 };
+use foundation_shared_kernel::settings::Given;
 use uuid::Uuid;
 
 /// How much of an R2 object one ranged request fetches.
@@ -141,7 +141,11 @@ pub enum PathOrKey {
 ///
 /// # Errors
 /// Returns an error when both or neither variable is set.
-pub fn one_of_path_or_key(given: &Given, path_env: &str, key_env: &str) -> anyhow::Result<PathOrKey> {
+pub fn one_of_path_or_key(
+    given: &Given,
+    path_env: &str,
+    key_env: &str,
+) -> anyhow::Result<PathOrKey> {
     match (given.optional(path_env), given.optional(key_env)) {
         (Some(path), None) => Ok(PathOrKey::Path(PathBuf::from(path))),
         (None, Some(key)) => Ok(PathOrKey::Key(key)),

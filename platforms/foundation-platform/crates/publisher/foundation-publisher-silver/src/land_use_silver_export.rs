@@ -39,7 +39,11 @@ use serde_json::json;
 
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 use crate::provider_csv;
-use crate::silver_handoff_io::{already_exported, bronze_reader, one_of_path_or_key, open_sink, open_source, refuse_existing_outputs, HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource, GZIP_LEVEL};
+use crate::silver_handoff_io::{
+    already_exported, bronze_reader, one_of_path_or_key, open_sink, open_source,
+    refuse_existing_outputs, HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource,
+    GZIP_LEVEL,
+};
 use foundation_shared_kernel::settings::{self, setting};
 
 /// The gzip level of the member's UTF-8 copy `DuckDB` reads: the fastest, since the copy lives for
@@ -652,7 +656,17 @@ impl ExportConfig {
     fn from_env(lane: &Lane) -> anyhow::Result<Self> {
         let prefix = lane.env_prefix;
         let name = |suffix: &str| format!("{prefix}_{suffix}");
-        let given = settings::load_args(["INPUT_PATH", "INPUT_OBJECT_KEY", "OUTPUT_PATH", "OUTPUT_OBJECT_KEY", "SOURCE_SNAPSHOT_ID", "SUMMARY_PATH"].map(|suffix| setting(&name(suffix))))?;
+        let given = settings::load_args(
+            [
+                "INPUT_PATH",
+                "INPUT_OBJECT_KEY",
+                "OUTPUT_PATH",
+                "OUTPUT_OBJECT_KEY",
+                "SOURCE_SNAPSHOT_ID",
+                "SUMMARY_PATH",
+            ]
+            .map(|suffix| setting(&name(suffix))),
+        )?;
         let input = one_of_path_or_key(&given, &name("INPUT_PATH"), &name("INPUT_OBJECT_KEY"))?;
         let output = one_of_path_or_key(&given, &name("OUTPUT_PATH"), &name("OUTPUT_OBJECT_KEY"))?;
         Ok(Self {

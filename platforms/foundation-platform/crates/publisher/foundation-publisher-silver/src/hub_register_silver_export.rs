@@ -57,7 +57,10 @@ use serde_json::{json, Value};
 use sha2::Digest;
 use uuid::Uuid;
 
-use crate::silver_handoff_io::{bronze_reader, open_sink, open_source, refuse_existing_outputs, HandoffSink, InputSource, OutputSink, PendingOutput, SeekableSource, GZIP_LEVEL};
+use crate::silver_handoff_io::{
+    bronze_reader, open_sink, open_source, refuse_existing_outputs, HandoffSink, InputSource,
+    OutputSink, PendingOutput, SeekableSource, GZIP_LEVEL,
+};
 use foundation_shared_kernel::settings::{self, setting};
 pub use layout::Layout;
 
@@ -213,11 +216,21 @@ const fn is_zero(value: &u64) -> bool {
 /// # Errors
 /// Fails on invalid configuration, changed source layout/integrity or publication errors.
 pub async fn run(env: &str, layout: Layout) -> anyhow::Result<()> {
-        let name = |suffix: &str| format!("{env}_{suffix}");
-        let given = settings::load_args(["INPUT_OBJECT_KEY", "INPUT_OBJECT_BYTES", "OUTPUT_OBJECT_PREFIX", "SOURCE_SNAPSHOT_ID", "SUMMARY_PATH"].map(|suffix| setting(&name(suffix))))?;
+    let name = |suffix: &str| format!("{env}_{suffix}");
+    let given = settings::load_args(
+        [
+            "INPUT_OBJECT_KEY",
+            "INPUT_OBJECT_BYTES",
+            "OUTPUT_OBJECT_PREFIX",
+            "SOURCE_SNAPSHOT_ID",
+            "SUMMARY_PATH",
+        ]
+        .map(|suffix| setting(&name(suffix))),
+    )?;
     let key = given.required(&name("INPUT_OBJECT_KEY"))?;
     let vintage = layout.vintage_of(&key)?;
-    let expected_bytes: u64 = given.required(&name("INPUT_OBJECT_BYTES"))?
+    let expected_bytes: u64 = given
+        .required(&name("INPUT_OBJECT_BYTES"))?
         .parse()
         .with_context(|| format!("{env}_INPUT_OBJECT_BYTES must be the ledger's byte count"))?;
     ensure!(

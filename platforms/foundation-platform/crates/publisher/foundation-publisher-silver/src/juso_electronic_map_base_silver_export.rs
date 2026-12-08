@@ -30,7 +30,10 @@ use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest as _, Sha256};
 
-use crate::silver_handoff_io::{already_exported, one_of_path_or_key, open_sink, open_source, refuse_existing_outputs, HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource, GZIP_LEVEL};
+use crate::silver_handoff_io::{
+    already_exported, one_of_path_or_key, open_sink, open_source, refuse_existing_outputs,
+    HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource, GZIP_LEVEL,
+};
 use foundation_shared_kernel::settings::{self, setting};
 
 /// The source contract, embedded once: the collector lands the base by the same bytes.
@@ -173,15 +176,29 @@ struct ExportConfig {
 impl ExportConfig {
     fn from_env() -> anyhow::Result<Self> {
         let name = |suffix: &str| format!("{ENV_PREFIX}_{suffix}");
-        let given = settings::load_args(["INPUT_PATH", "INPUT_OBJECT_KEY", "OUTPUT_PATH", "OUTPUT_OBJECT_KEY", "BASE_MONTH", "SOURCE_SNAPSHOT_ID", "KIND", "SUMMARY_PATH"].map(|suffix| setting(&name(suffix))))?;
-        let input = match one_of_path_or_key(&given, &name("INPUT_PATH"), &name("INPUT_OBJECT_KEY"))? {
-            PathOrKey::Path(path) => InputSource::LocalPath(path),
-            PathOrKey::Key(key) => InputSource::R2Object(key),
-        };
-        let output = match one_of_path_or_key(&given, &name("OUTPUT_PATH"), &name("OUTPUT_OBJECT_KEY"))? {
-            PathOrKey::Path(path) => OutputSink::LocalPath(path),
-            PathOrKey::Key(key) => OutputSink::R2Object(key),
-        };
+        let given = settings::load_args(
+            [
+                "INPUT_PATH",
+                "INPUT_OBJECT_KEY",
+                "OUTPUT_PATH",
+                "OUTPUT_OBJECT_KEY",
+                "BASE_MONTH",
+                "SOURCE_SNAPSHOT_ID",
+                "KIND",
+                "SUMMARY_PATH",
+            ]
+            .map(|suffix| setting(&name(suffix))),
+        )?;
+        let input =
+            match one_of_path_or_key(&given, &name("INPUT_PATH"), &name("INPUT_OBJECT_KEY"))? {
+                PathOrKey::Path(path) => InputSource::LocalPath(path),
+                PathOrKey::Key(key) => InputSource::R2Object(key),
+            };
+        let output =
+            match one_of_path_or_key(&given, &name("OUTPUT_PATH"), &name("OUTPUT_OBJECT_KEY"))? {
+                PathOrKey::Path(path) => OutputSink::LocalPath(path),
+                PathOrKey::Key(key) => OutputSink::R2Object(key),
+            };
         let base_month = given.required(&name("BASE_MONTH"))?;
         ensure!(
             base_month.len() == 6 && base_month.bytes().all(|b| b.is_ascii_digit()),

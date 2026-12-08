@@ -15,6 +15,7 @@
 //! or loaded at run time. A stage that does not read the lakehouse also reads and writes no file
 //! outside its directory.
 
+use foundation_shared_kernel::settings;
 use std::path::Path;
 
 use anyhow::{bail, ensure, Context};
@@ -113,12 +114,12 @@ pub const DISK_MAX_ENV: &str = "FOUNDATION_PLATFORM_DUCKDB_DISK_MAX_BYTES";
 /// job declares it holds (`DISK_MAX_ENV`). Nothing is checked where no job declares it (a test, a
 /// command run by hand): every job's unit does (`declared_definitions.py` refuses a job without it).
 fn require_declared_room(spill: &Path, ceiling: u64) -> anyhow::Result<()> {
-    let Some(declared) = std::env::var_os(DISK_MAX_ENV) else {
+    let Some(declared) = settings::one(DISK_MAX_ENV)? else {
         return Ok(());
     };
     let declared: u64 = declared
-        .to_str()
-        .and_then(|text| text.parse().ok())
+        .parse()
+        .ok()
         .with_context(|| format!("{DISK_MAX_ENV} is not a byte count"))?;
     let measured = existing_ancestor(spill)?;
     let free = foundation_publisher_core::free_space::free_bytes(measured)?;
@@ -556,7 +557,7 @@ impl LakehouseRead {
 pub fn read_catalog_config() -> anyhow::Result<lakehouse_infrastructure::LakehouseCatalogConfig> {
     use lakehouse_infrastructure::LakehouseCatalogConfig;
     Ok(
-        if std::env::var_os(LakehouseCatalogConfig::READER_TOKEN_ENV).is_some() {
+        if settings::one(LakehouseCatalogConfig::READER_TOKEN_ENV)?.is_some() {
             LakehouseCatalogConfig::reader_from_env()?
         } else {
             LakehouseCatalogConfig::from_env()?

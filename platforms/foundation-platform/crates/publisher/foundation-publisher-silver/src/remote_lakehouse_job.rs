@@ -7,7 +7,8 @@
 //! (`building_register_floor_silver_export::floor_load`) read the `DuckDB` extensions beside this
 //! release's publisher, as the Silver refresh lanes' loads do (root ADR-0599).
 
-use std::{env, sync::Arc};
+use foundation_shared_kernel::settings::{self, Database};
+use std::sync::Arc;
 
 use anyhow::{bail, Context};
 use foundation_shared_kernel::ids::StaffId;
@@ -279,9 +280,8 @@ async fn record_lakehouse_batch_run_if_enabled(
         return Ok(false);
     };
 
-    let database_url = env::var("DATABASE_URL").context(
-        "DATABASE_URL is required when FOUNDATION_PLATFORM_REMOTE_LAKEHOUSE_RECORD_AUDIT=1",
-    )?;
+    // DATABASE_URL is required when FOUNDATION_PLATFORM_REMOTE_LAKEHOUSE_RECORD_AUDIT=1.
+    let database_url = settings::load::<Database>()?.url;
     let pool = PgPool::connect(&database_url)
         .await
         .context("failed to connect to Postgres for lakehouse batch audit")?;
