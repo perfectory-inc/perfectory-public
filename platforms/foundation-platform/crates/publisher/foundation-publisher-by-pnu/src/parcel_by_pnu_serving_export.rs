@@ -19,12 +19,11 @@ pub mod parcel_document;
 use foundation_shared_kernel::settings;
 use std::{
     collections::{hash_map::DefaultHasher, BTreeSet, HashSet},
-    env,
     hash::{Hash as _, Hasher as _},
     path::{Path, PathBuf},
 };
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{ensure, Context};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use lakehouse_domain::GOLD_PARCEL_PANEL;
 use lakehouse_infrastructure::{
