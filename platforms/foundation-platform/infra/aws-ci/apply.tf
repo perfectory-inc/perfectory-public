@@ -29,14 +29,14 @@ data "aws_iam_policy_document" "apply_services" {
     resources = [for key in local.ci_state_keys : "${local.state_bucket}/${dirname(key)}/*"]
   }
 
-  # The audit chain's bucket (infra/aws audit.tf, root ADR-0642), made and kept by its name. No bucket policy: the
+  # The audit chain's bucket (infra/aws audit.tf, root ADR-0643), made and kept by its name. No bucket policy: the
   # ceiling refuses one (NoSharing), and none is needed (only IAM policies of this account name the bucket).
   statement {
     sid       = "KeepTheAuditBucket"
     actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration"]
     resources = [local.audit_bucket]
   }
-  # The GitHub events the workflow audit-events writes as this role (root ADR-0642 §2): it lists what is there under
+  # The GitHub events the workflow audit-events writes as this role (root ADR-0643 §2): it lists what is there under
   # the prefix and adds what is not. Nothing else in the bucket, and no delete.
   statement {
     sid       = "ListTheAuditGithubEvents"

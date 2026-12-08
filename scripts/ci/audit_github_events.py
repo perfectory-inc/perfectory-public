@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write GitHub's record of merged pull requests and AWS applies for the audit chain (root ADR-0642 §2).
+"""Write GitHub's record of merged pull requests and AWS applies for the audit chain (root ADR-0643 §2).
 
 The audit chain's importer runs on AWS (audit/import, orchestration/dagster/aws/audit.py) and holds no GitHub
 credential. This runs in GitHub Actions (.github/workflows/audit-events.yml), reads with the workflow's own token and

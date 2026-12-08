@@ -1,4 +1,4 @@
-# ADR 0642: 감사 기록 사슬은 AWS 의 Dagster 자산 둘로 옮긴다 — 원천은 CloudTrail 과 GitHub Actions, 증인 열쇠는 KMS
+# ADR 0643: 감사 기록 사슬은 AWS 의 Dagster 자산 둘로 옮긴다 — 원천은 CloudTrail 과 GitHub Actions, 증인 열쇠는 KMS
 
 - Status: Accepted
 - Date: 2026-12-08

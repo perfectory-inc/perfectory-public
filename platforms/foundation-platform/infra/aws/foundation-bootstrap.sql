@@ -26,7 +26,7 @@ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_api') \gexec
 ALTER ROLE foundation_api WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'runtime_password';
 
 -- The audit chain's writer, named by the audit migration and the grants. Here it logs in as itself (root
--- ADR-0642 §5): audit.append checks session_user, and the master may not SET SESSION AUTHORIZATION as the
+-- ADR-0643 §5): audit.append checks session_user, and the master may not SET SESSION AUTHORIZATION as the
 -- data host's owner does (root ADR-0569 §6), being no superuser.
 SELECT 'CREATE ROLE foundation_audit_importer'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_audit_importer') \gexec

@@ -315,7 +315,7 @@ audit_events := {
 	"jobs": {"write": {"name": "Write", "runs-on": "ubuntu-24.04", "environment": "aws-platform-prod", "permissions": {"contents": "read", "pull-requests": "read", "actions": "read", "id-token": "write"}, "steps": [{"run": "echo"}]}},
 }
 
-# Root ADR-0642 §2: the audit events' writer takes the apply role's token in its one job, on its schedule only.
+# Root ADR-0643 §2: the audit events' writer takes the apply role's token in its one job, on its schedule only.
 test_the_audit_events_writer_takes_the_token_in_its_one_job_on_its_schedule if {
 	accepted(array.concat(one(valid), named("audit-events.yml", audit_events)))
 	refused(array.concat(one(valid), named("other.yml", audit_events)))
