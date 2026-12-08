@@ -22,6 +22,15 @@ const WRITE_SECRET_KEY: &str = "FOUNDATION_PLATFORM_TILE_DERIVATIVES_WRITER_SECR
 const READ_ACCESS_KEY: &str = "FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_ACCESS_KEY_ID";
 const READ_SECRET_KEY: &str = "FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_SECRET_ACCESS_KEY";
 const PREFIX: &str = "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX";
+// A pair's session token and the command that renews it: on AWS both pairs are the credential
+// vendor's short keys on the lane's prefixes (root ADR-0623 §2, ADR-0618 2026-12-09 addendum 5),
+// asked again before they expire; on the host they are unset (API token key pairs).
+const WRITE_SESSION_TOKEN: &str = "FOUNDATION_PLATFORM_TILE_DERIVATIVES_WRITER_SESSION_TOKEN";
+const WRITE_CREDENTIAL_PROCESS: &str =
+    "FOUNDATION_PLATFORM_TILE_DERIVATIVES_WRITER_CREDENTIAL_PROCESS";
+const READ_SESSION_TOKEN: &str = "FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_SESSION_TOKEN";
+const READ_CREDENTIAL_PROCESS: &str =
+    "FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_CREDENTIAL_PROCESS";
 const DEFAULT_PREFIX: &str = "gold/vector-tiles/releases";
 
 /// Dedicated R2 configuration for PMTiles derivative publication.
@@ -33,6 +42,10 @@ pub struct TileDerivativeR2Config {
     pub martin_read_access_key_id: String,
     /// Read-only secret configured on the Martin deployment.
     pub martin_read_secret_access_key: String,
+    /// The read pair's session token, when it is a short credential.
+    pub martin_read_session_token: Option<String>,
+    /// The command that renews the read pair, when it is a short credential.
+    pub martin_read_credential_process: Option<String>,
     /// Immutable object-key prefix.
     pub object_prefix: String,
 }
@@ -87,8 +100,8 @@ impl TileDerivativeR2Config {
                 region: lookup(REGION).unwrap_or_else(|| "auto".to_owned()),
                 access_key_id: writer_access_key,
                 secret_access_key: writer_secret_key,
-                session_token: None,
-                credential_process: None,
+                session_token: lookup(WRITE_SESSION_TOKEN),
+                credential_process: lookup(WRITE_CREDENTIAL_PROCESS),
                 namespace: R2KeyNamespace::from_settings(
                     lookup(RUNTIME_ENVIRONMENT_ENV).as_deref(),
                     lookup(STAGING_MULTIPART_THRESHOLD_ENV).as_deref(),
@@ -96,6 +109,8 @@ impl TileDerivativeR2Config {
             },
             martin_read_access_key_id,
             martin_read_secret_access_key,
+            martin_read_session_token: lookup(READ_SESSION_TOKEN),
+            martin_read_credential_process: lookup(READ_CREDENTIAL_PROCESS),
             object_prefix,
         })
     }
@@ -114,8 +129,8 @@ impl TileDerivativeR2Config {
             region: self.writer.region.clone(),
             access_key_id: self.martin_read_access_key_id.clone(),
             secret_access_key: self.martin_read_secret_access_key.clone(),
-            session_token: None,
-            credential_process: None,
+            session_token: self.martin_read_session_token.clone(),
+            credential_process: self.martin_read_credential_process.clone(),
             namespace: self.writer.namespace,
         }
     }
@@ -236,6 +251,43 @@ mod tests {
                 .release_key("parcels", "018f0000-0000-7000-8000-000000000001")
                 .unwrap(),
             "gold/vector-tiles/releases/parcels-018f0000-0000-7000-8000-000000000001.pmtiles"
+        );
+    }
+
+    #[test]
+    fn short_pairs_carry_their_session_tokens_and_renewing_commands() {
+        let mut values = valid();
+        for (name, value) in [
+            (WRITE_SESSION_TOKEN, "writer-session"),
+            (WRITE_CREDENTIAL_PROCESS, "renew writer"),
+            (READ_SESSION_TOKEN, "reader-session"),
+            (READ_CREDENTIAL_PROCESS, "renew reader"),
+        ] {
+            values.insert(name, value.to_owned());
+        }
+        let config = TileDerivativeR2Config::from_lookup(|name| values.get(name).cloned())
+            .expect("valid derivative config");
+        assert_eq!(
+            (
+                config.writer.session_token.as_deref(),
+                config.writer.credential_process.as_deref()
+            ),
+            (Some("writer-session"), Some("renew writer"))
+        );
+        let reader = config.reader_config();
+        assert_eq!(
+            (
+                reader.session_token.as_deref(),
+                reader.credential_process.as_deref()
+            ),
+            (Some("reader-session"), Some("renew reader"))
+        );
+        let plain = valid();
+        let config = TileDerivativeR2Config::from_lookup(|name| plain.get(name).cloned())
+            .expect("valid derivative config");
+        assert!(
+            config.writer.session_token.is_none()
+                && config.reader_config().credential_process.is_none()
         );
     }
 

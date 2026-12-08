@@ -110,7 +110,12 @@ CREDENTIAL_PROCESS_ENV = "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_CREDENTIAL_PROCES
 # its next read (2026-12-02 00:23Z, the ILIS rebuild's fifth pass). The publisher refuses one without it
 # (lakehouse_catalog::refuse_static_keys).
 READER_CREDENTIAL_PROCESS_ENV = "FOUNDATION_PLATFORM_LAKEHOUSE_READER_CREDENTIAL_PROCESS"
-CREDENTIAL_ROLES = ("writer", "reader")
+CREDENTIAL_ROLES = ("writer", "reader", "tile_writer", "tile_reader")
+# A tile lane's pairs on the tile derivatives bucket (the vendor's `tile_derivatives`, root ADR-0618 2026-12-09 addendum 5)
+# and the names the publisher reads them by (tile_derivative_object_storage.rs).
+TILE_ROLES = {"tile_writer": "writer", "tile_reader": "reader"}
+TILE_RELEASE_ROOT = "gold/vector-tiles/releases"
+R2_CONNECTIONS = PLATFORM_ROOT / "config" / "r2-connections.contract.json"
 # A lane started by its inputs (a Silver or Gold load): eager() on the lanes that produce them (ADR-0623 §1-2).
 INPUTS = "inputs"
 # A lane whose state is its table in the catalog: no state object is restored or saved.
@@ -539,7 +544,7 @@ def credential_process(job_id, run_id, role="writer"):
 
 def credential_process_answer(credentials, role="writer"):
     """The vendor's `role` keys in credential_process's JSON (Version 1, with the time they expire)."""
-    pair = credentials[role]
+    pair = credentials["tile_derivatives"][TILE_ROLES[role]] if role in TILE_ROLES else credentials[role]
     return {"Version": 1, "AccessKeyId": pair["access_key_id"], "SecretAccessKey": pair["secret_access_key"],
             "SessionToken": pair["session_token"], "Expiration": pair["expiration"]}
 
@@ -747,6 +752,33 @@ def reader_environment(reader, refresh):
             READER_CREDENTIAL_PROCESS_ENV: refresh}
 
 
+def tile_environment(lane, credentials, refresh):
+    """A tile lane's settings beyond its prefix's: its pairs on the tile derivatives bucket with the commands that renew
+    them (`refresh`: {tile role: command}), the addresses the contracts give the tile and map edit gateways (a
+    release names the public one for good), and the lane actor it records (contract collect.tile_lane_actor_id).
+    None for any other lane."""
+    if "tiles" not in lane:
+        return {}
+    held = credentials.get("tile_derivatives")
+    if not held:
+        raise RunFailed("the vendor gave the tile lane no tile derivatives pair")
+    gateways = json.loads(R2_CONNECTIONS.read_text(encoding="utf-8"))
+    prefix = lane["env_prefix"]
+    env = {"FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_ACCOUNT_ID": credentials["account_id"],
+           "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_ENDPOINT": endpoint(credentials),
+           "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET": held["bucket"],
+           "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_REGION": "auto",
+           "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX": TILE_RELEASE_ROOT,
+           "FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL": f"https://{gateways['map_edit_gateway']['public_hostname']}",
+           f"{prefix}_PUBLIC_TILES_BASE_URL": f"https://{gateways['vector_tile_gateway']['public_hostname']}",
+           f"{prefix}_OPERATOR_STAFF_ID": contract()["collect"]["tile_lane_actor_id"]}
+    for role, pair_name in TILE_ROLES.items():
+        pair, name = held[pair_name], f"FOUNDATION_PLATFORM_TILE_DERIVATIVES_{pair_name.upper()}"
+        env.update({f"{name}_ACCESS_KEY_ID": pair["access_key_id"], f"{name}_SECRET_ACCESS_KEY": pair["secret_access_key"],
+                    f"{name}_SESSION_TOKEN": pair["session_token"], f"{name}_CREDENTIAL_PROCESS": refresh[role]})
+    return env
+
+
 def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None):
     """The publisher's environment for one run; `refresh` and `reader_refresh` are the credential_process commands of
     its writer and reader pairs."""
@@ -829,6 +861,8 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
         try:
             env = {**environment(lane, credentials, url, keys, work, credential_process(job_id, run_id),
                                  credential_process(job_id, run_id, "reader")),
+                   **tile_environment(lane, credentials,
+                                      {role: credential_process(job_id, run_id, role) for role in TILE_ROLES}),
                    ALLOWED_TABLES_ENV: tables_setting(job_id)}
             if files is not None:
                 env[f"{lane['env_prefix']}_FILE_IDS"] = ",".join(files)
@@ -1002,8 +1036,8 @@ if __name__ == "__main__":
         print(f"{LEDGER_IMPORT}: {len(_imported)} export(s) imported or already there")
         sys.exit(0)
     # credential-process <job id> <run id> [writer|reader]: the lane's role asks the vendor through its own alias.
-    if len(sys.argv) not in (4, 5) or sys.argv[1] != CREDENTIAL_PROCESS or sys.argv[4:5] not in ([], ["writer"], ["reader"]):
-        sys.exit(f"usage: {sys.argv[0]} {CREDENTIAL_PROCESS} <job id> <run id> [writer|reader] | import-ledger")
+    if len(sys.argv) not in (4, 5) or sys.argv[1] != CREDENTIAL_PROCESS or sys.argv[4:5] not in ([], *([r] for r in CREDENTIAL_ROLES)):
+        sys.exit(f"usage: {sys.argv[0]} {CREDENTIAL_PROCESS} <job id> <run id> [{'|'.join(CREDENTIAL_ROLES)}] | import-ledger")
     _answer = vended(boto3.client("lambda", region_name=_platform["region"]), vendor_function(_platform), sys.argv[2],
                      sys.argv[3])
     print(json.dumps(credential_process_answer(_answer, sys.argv[4] if len(sys.argv) == 5 else "writer")))
