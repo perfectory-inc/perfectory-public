@@ -15,6 +15,7 @@ locals {
     nat      = { document = data.aws_iam_policy_document.apply_nat.json, purpose = "the NAT instance, held to the project's tag" }
     identity = { document = data.aws_iam_policy_document.apply_identity.json, purpose = "the stacks' roles and policies, under the boundary" }
     guards   = { document = data.aws_iam_policy_document.apply_guards.json, purpose = "what an apply may never do" }
+    node     = { document = data.aws_iam_policy_document.apply_node.json, purpose = "the AI node's activation and association" }
   }
   # Each role's policies: the plan role reads, the apply role reads and applies.
   ci_attachments = {
@@ -25,6 +26,7 @@ locals {
     apply-nat      = { role = local.ci.apply.role, policy = "nat" }
     apply-identity = { role = local.ci.apply.role, policy = "identity" }
     apply-guards   = { role = local.ci.apply.role, policy = "guards" }
+    apply-node     = { role = local.ci.apply.role, policy = "node" }
   }
 }
 

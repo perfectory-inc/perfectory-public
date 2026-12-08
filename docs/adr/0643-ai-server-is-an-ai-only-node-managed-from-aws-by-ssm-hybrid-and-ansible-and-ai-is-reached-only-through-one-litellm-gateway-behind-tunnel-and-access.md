@@ -1,0 +1,55 @@
+# ADR 0643: ai-server 는 SSM 하이브리드·Ansible 로 AWS 가 관리하는 AI 전용 노드이고, AI 는 Tunnel+Access 뒤 LiteLLM 관문 하나로만 닿는다
+
+- Status: Accepted
+- Date: 2026-12-09
+
+## Context
+
+- 사장(2026-12-04, W127 계획 §10): "ai-server에 뭐가 남는지도 완전 갈아엎어서 깔끔하게 대기업식으로". 비AI 서비스는 AWS 로 옮긴다(W130·W121f).
+  AI 도구는 AWS 작업과 앞으로의 AI 기능이 **막히지 않고 안전하게** 쓴다(NV-3, 12-03). 문서 추출은 인텔리전스 플랫폼의 몫이고 로컬 모델로 한다(11-09).
+- 실측(2026-12-09, 읽기 전용): Ubuntu 24.04.4, 커널 6.8, RTX 3060 8 GiB(드라이버 595.71.05), RAM 62 GiB, 루트 SATA 240 GB 86 %, `/data` HDD 91 %.
+  손으로 깐 LiteLLM(venv 1.89.4)이 0.0.0.0:4000 에서 키 없이 들었다(배포 단계 `confine-hand-installed-litellm` 이 루프백으로 묶음, #2077).
+  `/data/icity-*` 는 사장의 다른 프로젝트다(12-09 답): 보존한다.
+- 지금 호스트를 바꾸는 길은 자동배포(ADR-0159) 하나이고, 그것은 sudoers 의 NOPASSWD 줄로 root 가 된다.
+- 설계와 비용: `orca-coord/w133-ai-node-design.md`. 코디네이터가 D1–D8 을 권장대로, 보안 경계 셋을 12-09 에 정했다.
+- 상류 문서(2026-12-09 읽음):
+  - Systems Manager 요금: 2026-06-30 Advanced 등급 폐지, 하이브리드 노드 등록·노드당 요금 없음. 2026-09-30 부터 하이브리드의 Run Command 0.002 USD/회, Session Manager 0.05 USD/세션
+    (https://aws.amazon.com/systems-manager/pricing/ , https://docs.aws.amazon.com/systems-manager/latest/userguide/fleet-manager-configure-instance-tiers.html).
+  - 하이브리드 서비스 역할의 신뢰(ssm.amazonaws.com, `aws:SourceAccount`·`aws:SourceArn`): https://docs.aws.amazon.com/systems-manager/latest/userguide/hybrid-multicloud-service-role.html
+  - 하이브리드 노드의 SSM 에이전트는 도는 자격을 `/root/.aws/credentials` 에 둔다(`ShareCreds` 기본 true):
+    https://docs.aws.amazon.com/systems-manager/latest/userguide/ssm-agent-technical-details.html , https://github.com/aws/amazon-ssm-agent/blob/mainline/amazon-ssm-agent.json.template
+  - AmazonSSMManagedInstanceCore v2 는 `ssm:GetParameter(s)` 를 모든 매개변수에 준다(IAM 에서 읽음).
+  - CloudWatch 에이전트의 NVIDIA GPU 지표: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Agent-NVIDIA-GPU.html
+  - LiteLLM 가상 키는 Postgres 가 필요하다: https://docs.litellm.ai/docs/proxy/virtual_keys
+  - Cloudflare Access 서비스 토큰: https://developers.cloudflare.com/cloudflare-one/identity/service-tokens/
+
+## Decision
+
+1. **노드에는 모델 런타임, LiteLLM 관문 하나, cloudflared 만 남는다.** 문서 추출의 코드는 AWS 의 Dagster 작업(ECS)으로 돌고 모델이 필요한 부분만 관문을 부른다(ADR-0616 과 같은 자리).
+   런타임은 `platforms/intelligence-platform/config/model-runtime.contract.json` 의 `serving` 이고 항상 켜 둔다(노드가 AI 전용이라 ADR-0563 의 메모리 claim 이 필요 없다).
+   관문·cloudflared 는 공식 이미지를 digest 로 핀한다. 노드 위의 판 핀은 새 계약 `platforms/intelligence-platform/config/ai-node.contract.json` 하나다.
+2. **노드는 Systems Manager 하이브리드 노드다.** 그 서비스 역할 `perfectory-ai-node` 와 노드에서 도는 유일한 Command 문서 `perfectory-ai-node-converge` 는
+   고정층(`infra/aws-ci-root/ai-node.tf`, SSO 적용)에 있다. 문서는 이 저장소의 main 을 가져와 매개변수 `commit`(40자리 16진수)이 main 의 조상인지 확인한 뒤,
+   그 커밋의 `platforms/intelligence-platform/infra/ai-node/site.yml` 만 Ansible 로 돌린다. 역할은 계약 `ci.ai_node` 의 자기 경로에 있어 어떤 CI 역할도 쓰지 못하고,
+   그 정책은 AmazonSSMManagedInstanceCore 에서 모든 매개변수 읽기를 뺀 것 + CloudWatch 에이전트(`CWAgent` 지표, 자기 로그 그룹) + 자기 매개변수다.
+3. **고정층의 지킴 정책(`ai_node_guard`)이 모든 CI 역할에게 거절한다:** `ssm:SendCommand`·`StartSession`·`ResumeSession`·`StartAutomationExecution`, 모든 문서 쓰기,
+   그 문서가 아닌 문서와의 association, 노드 역할을 Systems Manager 가 아닌 서비스에 넘기기, 다른 역할을 Systems Manager 에 넘기기, 관문 키 읽기·쓰기, 경로로 매개변수 읽기.
+   천장(ADR-0640)에 넣지 않는다: 경계는 6,144자 정책 하나이고 이미 5,426자다. 고정층이 이 정책을 CI 역할마다 붙이고, 붙임을 바꾸는 유일한 역할(IAM 파이프라인)은 고정층의 정책을 떼지 못한다. apply 역할은 노드의 활성화와 그 문서의 association 만 만들고 바꾼다
+   (`infra/aws-ci/node.tf`). 그래서 노드에서 도는 것은 main 에 병합된 코드뿐이다(지금 자동배포와 같은 신뢰, 셸 없음).
+4. **배포·패치·감시는 AWS 가 한다.** `infra/aws` 가 association 의 `commit` 을 병합마다 바꾸고(하루 한 번 다시 적용), Patch Manager 가 주 1 회 패치하며(계약이 핀한 패키지는 거부 목록),
+   CloudWatch 에이전트가 CPU·메모리·디스크·GPU 와 로그를 보내고, 경보는 기존 알람 주제 → Chatbot → Slack 으로 간다. 호스트 자동배포는 비AI 서비스가 떠난 뒤(W130) 은퇴한다.
+5. **AI 에 닿는 길은 Cloudflare Tunnel + Access 서비스 토큰(호출자마다) + LiteLLM 가상 키(호출자마다, 상한)다.** 노드에 들어오는 포트는 없다.
+   경로는 추론 경로만 열고, 키 관리·UI 경로는 엣지에서 404 다. cloudflared 는 Access JWT 를 다시 검사한다. 공짱 사용자는 관문을 직접 부르지 않고, AWS 의 intelligence-api 가 자기 키로 부른다(ADR-0216).
+6. **첫 등록:** `infra/aws` 가 활성화(한도 1, 짧은 만료)를 만들어 SSM SecureString 에 두고, 코디네이터가 그 값을 화면에 띄우지 않고 `foundation-release.sh env-set ai-node-activation` 으로 넣는다.
+   일회성 배포 단계가 판 핀한 SSM 에이전트를 깔고 등록한 뒤 그 비밀 묶음을 지운다.
+7. **다시 세우기는 코드로 한다.** OS 설치는 autoinstall, 나머지는 위의 문서·플레이북이다. 관문 DB 는 백업하지 않는다(키는 계약대로 다시 만들어 SSM 에 쓴다). 모델 가중치는 HF 리비전+sha256 으로 다시 받고,
+   서빙 중인 것 하나만 R2 에 사본을 둔다. `/data/icity-*` 는 계약의 보존 대상이다.
+
+## Consequences
+
+- 노드 쪽 변경은 PR 로만 들어가고, 실행 기록은 Systems Manager 와 CloudTrail 에 남는다. 사람의 셸은 Session Manager(세션 0.05 USD)이고, 작업자의 SSH 키는 은퇴한다.
+- 고정층의 역할·문서를 바꾸려면 SSO 적용이 필요하다(드물다). 플레이북은 main 의 커밋마다 바뀐다.
+- 문서가 GitHub 에서 저장소를 가져오므로 GitHub 이 멈추면 배포도 멈춘다(돌고 있는 서비스는 그대로).
+- 새 월 비용은 약 5.7 USD(계산; 설계 §7).
+- 가드: `orchestration/tests/test_aws_ci_identity.py` 의 `TheAiNode`(역할의 신뢰·경로, 자기 매개변수만, main 의 커밋만, 모든 CI 역할에 붙은 지킴 정책과 떼기 거절, 그 정책의 셸·다른 문서·역할 넘기기 거절, apply 역할의 범위)가
+  이 결정이 막는 부류(병합 하나가 노드에서 아무 명령이나 돌리거나 노드의 권한을 넓히는 것)를 지킨다.

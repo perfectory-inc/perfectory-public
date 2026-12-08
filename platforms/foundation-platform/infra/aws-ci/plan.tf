@@ -81,6 +81,9 @@ data "aws_iam_policy_document" "plan" {
       "sns:ListSubscriptionsByTopic",
       "sns:ListTagsForResource",
       "sns:ListTopics",
+      "ssm:DescribeActivations",
+      "ssm:DescribeAssociation",
+      "ssm:DescribeDocument",
       "ssm:DescribeParameters",
     ]
     resources = ["*"]

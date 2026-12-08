@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# The one thing Systems Manager runs on the AI node (root ADR-0643): the playbook of a commit of main. The fixed layer's
+# document perfectory-ai-node-converge carries this script; its one parameter, commit, is 40 hex digits (the
+# document's allowedPattern), and Systems Manager writes it in below. Runs as root on the node. A template
+# (templatefile): $${...} is OpenTofu's, so the script's own variables are written $name, never braced.
+set -Eeuo pipefail
+commit='{{ commit }}'
+repository='https://github.com/${repository}.git'
+checkout=/var/lib/perfectory-ai-node/checkout
+export DEBIAN_FRONTEND=noninteractive
+# git and Ansible from the Ubuntu archive (signed); the playbook pins everything else.
+if ! command -v git >/dev/null || ! command -v ansible-playbook >/dev/null; then
+  apt-get update -q
+  apt-get install -y -q --no-install-recommends git ansible-core
+fi
+install -d -m 0700 /var/lib/perfectory-ai-node
+if [[ ! -d "$checkout/.git" ]]; then
+  git init -q "$checkout"
+  git -C "$checkout" remote add origin "$repository"
+fi
+git -C "$checkout" remote set-url origin "$repository"
+# Every commit of main, no file contents until checkout asks for them (a partial clone).
+git -C "$checkout" fetch -q --filter=blob:none origin '+refs/heads/main:refs/remotes/origin/main'
+if ! git -C "$checkout" merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
+  echo "perfectory-ai-node-converge: $commit is not a commit of main; nothing runs" >&2
+  exit 1
+fi
+git -C "$checkout" sparse-checkout set --no-cone ${sparse}
+git -C "$checkout" -c advice.detachedHead=false checkout -q --force "$commit"
+exec ansible-playbook --inventory localhost, --connection local "$checkout/${playbook}"
