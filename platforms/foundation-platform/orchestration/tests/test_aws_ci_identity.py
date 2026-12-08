@@ -620,6 +620,10 @@ class TheAiNode(unittest.TestCase):
                 if action.startswith("ssm:") and "Parameter" in action:
                     self.assertNotEqual(statement["resources"], ["*"], f"{sid}: {action} on every parameter")
         self.assertEqual(granted["WriteTheGatewayKeys"]["resources"], ["${local.ai_node_params}/keys/*"])
+        # It writes the keys and never reads one back.
+        never = granted["NeverReadTheGatewayKeys"]
+        self.assertEqual((never["effect"], never["resources"]), ("Deny", ["${local.ai_node_params}/keys", "${local.ai_node_params}/keys/*"]))
+        self.assertIn("ssm:GetParametersByPath", never["actions"])
         self.assertEqual(granted["PutTheAgentsMetrics"]["condition"],
                          [{"test": "StringEquals", "variable": "cloudwatch:namespace", "values": ["CWAgent"]}])
 
@@ -649,6 +653,7 @@ class TheAiNode(unittest.TestCase):
         passed = cap["TheAiNodeRoleGoesOnlyToSystemsManager"]
         self.assertEqual((passed["actions"], passed["resources"]), (["iam:PassRole"], ["${local.ai_node_role}"]))
         self.assertEqual(passed["condition"], [{"test": "StringNotEquals", "variable": "iam:PassedToService", "values": ["ssm.amazonaws.com"]}])
+        self.assertEqual((cap["NoParametersByPath"]["actions"], cap["NoParametersByPath"]["resources"]), (["ssm:GetParametersByPath"], ["*"]))
         keys = cap["NeverTheGatewayKeys"]
         self.assertEqual((keys["effect"], keys["resources"]), ("Deny", ["${local.ai_node_params}/keys", "${local.ai_node_params}/keys/*"]))
         for call in ("ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:GetParameterHistory", "ssm:PutParameter"):

@@ -72,11 +72,18 @@ data "aws_iam_policy_document" "ai_node" {
     actions   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"]
     resources = [local.ai_node_params, "${local.ai_node_params}/*"]
   }
-  # The gateway's caller keys: the playbook makes them on the node and leaves each value for its caller here.
+  # The gateway's caller keys: the playbook makes them on the node and leaves each value for its caller here. It
+  # never reads one back (the gateway holds them), so a machine registered with this role reads none.
   statement {
     sid       = "WriteTheGatewayKeys"
     actions   = ["ssm:PutParameter"]
     resources = ["${local.ai_node_params}/keys/*"]
+  }
+  statement {
+    sid       = "NeverReadTheGatewayKeys"
+    effect    = "Deny"
+    actions   = ["ssm:GetParameter", "ssm:GetParameterHistory", "ssm:GetParameters", "ssm:GetParametersByPath"]
+    resources = ["${local.ai_node_params}/keys", "${local.ai_node_params}/keys/*"]
   }
   statement {
     sid       = "PutTheAgentsMetrics"

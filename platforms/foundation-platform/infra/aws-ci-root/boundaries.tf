@@ -164,6 +164,15 @@ data "aws_iam_policy_document" "ceiling" {
     actions   = ["ssm:DeleteParameter", "ssm:DeleteParameters", "ssm:GetParameter", "ssm:GetParameterHistory", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:LabelParameterVersion", "ssm:PutParameter"]
     resources = ["${local.ai_node_params}/keys", "${local.ai_node_params}/keys/*"]
   }
+  # No CI role reads parameters by path: a recursive read is authorized on the path asked for, not on each parameter
+  # it returns, so it would step around NeverTheGatewayKeys from an ancestor. No stack reads by path (a refresh
+  # reads each parameter by name).
+  statement {
+    sid       = "NoParametersByPath"
+    effect    = "Deny"
+    actions   = ["ssm:GetParametersByPath"]
+    resources = ["*"]
+  }
   # No shell on any node or task by Systems Manager, and no document written: what runs on the AI node is the fixed
   # document alone, with a commit of main.
   statement {
