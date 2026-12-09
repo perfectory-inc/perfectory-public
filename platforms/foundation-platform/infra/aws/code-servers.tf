@@ -69,6 +69,19 @@ data "aws_iam_policy_document" "code_server" {
     actions   = ["sns:Publish"]
     resources = [aws_sns_topic.alarms.arn]
   }
+  # The observed sources' tokens (contract collect.observed_sources, W135): a sensor reads the store's head with it.
+  dynamic "statement" {
+    for_each = length(local.observer_slots) > 0 ? [1] : []
+    content {
+      sid       = "ReadTheObservedSourcesTokens"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = local.observer_slots
+    }
+  }
+}
+
+locals {
+  observer_slots = [for name, secret in local.source_secrets : aws_secretsmanager_secret.source[name].arn if secret.code_server]
 }
 
 resource "aws_iam_role_policy" "code_server" {

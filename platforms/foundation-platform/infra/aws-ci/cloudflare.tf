@@ -13,6 +13,10 @@ locals {
   alarm       = local.ci.alarm
   alarm_topic = "arn:aws:sns:${local.region}:${local.account}:${local.contract.alarms.topic}"
   vend_alias  = "arn:aws:lambda:${local.region}:${local.account}:function:${local.contract.tags.project}-r2-vend:${local.cloudflare.vend_alias}"
+  # The source slots the Workers deploy mints (contract collect.minted_source_secrets).
+  minted_slots = [for name, minted in try(local.contract.collect.minted_source_secrets, {}) :
+    "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.tags.project}/source/${local.contract.collect.source_secrets[name]}-*"
+  ]
 }
 
 # The front door's apply policy, as the IAM user had it.
@@ -55,6 +59,15 @@ data "aws_iam_policy_document" "cloudflare" {
       "secretsmanager:UpdateSecretVersionStage",
     ]
     resources = ["arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.identity.tunnel_secret}-*"]
+  }
+  # The source slots the Workers job mints (contract collect.minted_source_secrets; W135: the map-edit gateway's lane
+  # writer token): it makes a value, puts it there and sets it on the Worker that checks it, and after that reads only
+  # the slot's current version id (DescribeSecret), never a value. The ceiling's NoWorkloadData forbids that read
+  # anyway, as for the identity tunnel secret above.
+  statement {
+    sid       = "MintTheSlotsItSets"
+    actions   = ["secretsmanager:DescribeSecret", "secretsmanager:PutSecretValue"]
+    resources = local.minted_slots
   }
   # The edge stacks' plans validate their policy documents as every plan does (the plan role through ReadOnlyAccess).
   statement {

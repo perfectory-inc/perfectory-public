@@ -144,9 +144,14 @@ pub mod industrial_land_sale_notice_stage;
 /// ADR-0564 §3): one build of it in the executable.
 pub use duckdb;
 
+pub mod administrative_boundary_served_stage;
+pub mod industrial_complex_boundary_served_stage;
+pub mod industrial_complex_boundary_stage;
 /// The code change table's views a `DuckDB` stage reads (root ADR-0145, ADR-0329).
 pub mod legal_dong_code_change_stage;
 pub mod legal_dong_code_snapshot_stage;
+/// What every polygon unit's served edition shares: the judgment of the ledgered edits (root ADR-0621).
+pub mod map_edit_fold_stage;
 
 /// The building energy kind's Gold in `DuckDB` (root ADR-0398).
 pub mod building_energy_stage;

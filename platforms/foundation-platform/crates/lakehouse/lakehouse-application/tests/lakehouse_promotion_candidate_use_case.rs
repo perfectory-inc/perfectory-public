@@ -245,7 +245,7 @@ async fn rejects_repository_candidate_when_stored_summary_no_longer_matches_cont
 ) -> Result<(), Box<dyn std::error::Error>> {
     let repository = Arc::new(RecordingRepository::default());
     let mut summary = valid_summary()?;
-    summary.contract = "silver.industrial_complex_boundaries".to_owned();
+    summary.contract = "silver.industrial_complex_boundary".to_owned();
     let record = promotion_record(summary)?;
     *repository
         .candidate

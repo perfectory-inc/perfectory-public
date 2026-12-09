@@ -575,3 +575,42 @@
   다각형 편집 접기 전환 PR 에서 바꾼다. 그래서 겹치는 기간의 장치가 필요 없다.
 - **비용.** 추가 없음(판매기 호출이 run 마다 하나 늘 뿐이다).
 
+
+## 2026-12-09 덧붙임 6: 다각형 편집 접기는 AWS 의 레인 둘과 판 빌드 둘, 다각형 타일 레인 둘이다 (W135, 코디네이터 결정)
+
+관리 경계(admin)·산단 경계(complex)의 편집 접기를 호스트(`map-edit-fold.sh`, Spark 서빙 Gold, 제 굽기)에서 AWS 로 옮긴다. 전환은
+PR 하나다. 레인은 멈춘 채 병합하고, 바로 다음에 작은 켜기 PR 을 낸다(옮길 이력이 없었다, 아래 '이력'). 손 단계는 없다.
+
+| 무엇 | 어떻게 |
+|---|---|
+| 원장 `silver.map_edit_ledger` | 레인 `map_edit_ledger`(발행기 `run-map-edit-fold`, `STEP=ledger`, 두 단위). 게이트웨이의 접히지 않은 편집 중 원장에 없는 것을 편집이 얹힌 원천 상태에 고정해 한 번씩 덧붙인다(ADR-0621 §3). **시작:** 관측 자산 `observed/map_edit_store` 의 data_version 이 바뀔 때. 코드 서버의 센서가 2분마다 `GET /head/<unit>`(단위의 가장 새 change_seq, 편집 내용 없음)을 읽고, 바뀌었을 때만 관측을 남긴다(`orchestration/dagster/aws/observed.py`, 계약 `collect.observed_sources`). 박자(beat)는 없다: 접기는 수집이 아니다 |
+| stale `gold.map_edit_stale` | 레인 `map_edit_stale`(`STEP=stale`). 단위마다 서빙 판 머리의 편집을 그 머리가 지어진 고정값으로 판정해, 결과가 바뀐 편집마다 한 행(ADR-0621 §5). **시작:** 판 빌드 둘의 data_version 이 바뀔 때(적재→적재 사슬, ADR-0623 2026-12-09 덧붙임). 새 stale 수는 요약 검사 `newly_stale` → 공용 검사 경보 |
+| 표마다 쓰는 이 하나 | 호스트의 두 접기는 같은 두 표를 써서 30분 떨어뜨려 돌렸다. AWS 는 표마다 레인 하나라 커밋이 겨루지 않고, 각 표가 그 레인의 자산이다(계약 검사·유지보수가 붙는다) |
+| 고정 스냅숏 읽기 | 원장 레인은 서빙 판과 Silver 를 편집의 판이 지어진 스냅숏으로만 읽는다. stale 레인은 원장·Silver 를 머리가 기록한 스냅숏으로만 읽는다. 둘 다 계약 `pinned_reads` 에 적어서 입력이 아니다. 그래서 원장 → 판 빌드 → 원장의 고리가 없다 |
+| 판 빌드 | `gold_administrative_boundary_versions_build`(large)·`gold_industrial_complex_boundary_versions_build`(medium), `run-gold-versions`. 원장과 경계 적재 뒤에 시작한다 |
+| 산단 경계 Silver | `complex_boundary_release` 가 Bronze 의 기록 안 된 ZIP 마다 한 판을 짓는다 |
+| 타일 | `admin_tile_bake`·`complex_tile_bake`(필지 레인과 같은 자산 넷, 2 vCPU / 8 GiB / 21 GiB). 입력 관측 cron 은 매시 50분·20분이다 |
+| 이력 | 두 표는 `config/lakekeeper-prod.contract.json` migrated_state 에 남아 다시 짓기(`rebuild-table.py`)를 거부하지만, 옮길 것이 없다(`basin_history`). 실측(12-09): Basin 의 `silver.map_edit_ledger` 는 메타데이터 36판(09-29~11-25) 모두 스냅숏 0, `gold.map_edit_stale` 은 Basin 에 없다(404). 게이트웨이는 기록된 접기가 덮은 편집만 지우는데, 편집을 덮은 접기는 없었다(그런 접기는 원장에 먼저 덧붙인다; 호스트 접기 817회, 2026-11-03~11-27 모두 `pending=0`). 그래서 둘 다 빈 표로 시작하고, 첫 원장 run 이 저장된 모든 편집을 가져간다. T17 은 돌지 않는다 |
+
+### 게이트웨이 토큰 넷: 부르는 이마다 제 것
+
+| 토큰(바인딩) | 누가 | 할 수 있는 것 |
+|---|---|---|
+| `write_token_binding` | 호스트 foundation-api(스태프 저장) | 편집 저장·읽기·접기 기록. foundation-api 가 AWS 로 옮기면 그때 제 발급 토큰을 받는다(W130) |
+| `lane_write_token_binding` | AWS 타일 레인(셋) | 편집 읽기·접기 기록. 편집 저장은 403 |
+| `lane_read_token_binding` | AWS 원장 레인(`map_edit_ledger`) | `GET /edits/<unit>` 만. 접기 기록·편집 저장은 403(원장 레인은 접기를 기록하지 않으므로 그 권한을 갖지 않는다) |
+| `lane_observe_token_binding` | Dagster 코드 서버의 관측 센서 | `GET /head/<unit>` 만. 나머지는 403 |
+
+뒤의 셋은 CI 의 Workers 배포가 만든다(`worker_autodeploy.py`). 값을 만들어 Worker 비밀로 넣고, 원천 칸에 넣는다. 다시 읽지는 않는다:
+CI 의 천장(`NoWorkloadData`)이 비밀 읽기를 막는다. 배포한 판에는 칸 버전의 해시를 적어 두고, 다르면 다시 만든다. 각 칸은 그 칸을 이름하는
+역할만 읽는다(쓰기 칸은 타일 레인, 읽기 칸은 원장 레인, 관측 칸은 코드 서버).
+
+### 새 비용(항목별, 근사)
+
+| 항목 | 월 |
+|---|---|
+| Secrets Manager 칸 셋(레인 쓰기·원장 읽기·관측 토큰, 칸당 0.40) | 1.20 USD |
+| 관측 센서 틱 | 0(코드 서버 안, run 없음). 게이트웨이 D1 읽기 2회/2분은 Workers Paid 포함량 안이다 |
+| 원장·stale 레인 run | 편집이 있을 때만. small 태스크 약 1분이고 run 당 0.001 USD 미만 |
+| 판 빌드·다각형 타일 run | 입력이 바뀔 때만. 타일 레인의 매시 입력 관측은 small 태스크 약 1분 × 2레인 × 720회로 약 0.3 USD |
+| 호스트 접기 | 꺼짐(호스트 비용 없음) |

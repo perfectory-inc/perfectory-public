@@ -4249,8 +4249,8 @@
         "object_suffix_separator": "#"
       }
     },
-    "silver.industrial_complex_boundaries": {
-      "table_name": "silver.industrial_complex_boundaries",
+    "silver.industrial_complex_boundary": {
+      "table_name": "silver.industrial_complex_boundary",
       "physical_format": "GeoParquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -8810,7 +8810,8 @@
         "kind": "replaced",
         "key": [
           "complex_id"
-        ]
+        ],
+        "twin": "gold.industrial_complex_boundary"
       },
       "columns": [
         {
@@ -8879,6 +8880,111 @@
         "unit": "derived"
       }
     },
+    "gold.industrial_complex_boundary": {
+      "table_name": "gold.industrial_complex_boundary",
+      "physical_format": "Parquet",
+      "serving_role": "Projection",
+      "current_row_predicate": null,
+      "current_row_latest": {
+        "key": [
+          "complex_id"
+        ],
+        "newest_first": [
+          "version_seq"
+        ],
+        "removal_column": "row_state",
+        "keep_ties": false
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY complex_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "row_versions": {
+        "kind": "latest_per_key",
+        "replaces": "gold.industrial_complex_boundary_served"
+      },
+      "columns": [
+        {
+          "name": "complex_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "official_complex_code",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "geometry_wkb",
+          "logical_type": "binary",
+          "required": true
+        },
+        {
+          "name": "geometry_srid",
+          "logical_type": "int",
+          "required": true
+        },
+        {
+          "name": "geometry_checksum_sha256",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "origin",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "source_snapshot_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "silver_iceberg_snapshot_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "edits_through_change_seq",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "published_at_utc",
+          "logical_type": "timestamp",
+          "required": true
+        },
+        {
+          "name": "row_digest",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "version_seq",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "row_state",
+          "logical_type": "string",
+          "required": false
+        }
+      ],
+      "partition_spec": [],
+      "sort_order": [
+        "complex_id"
+      ],
+      "write_distribution": "hash",
+      "quality_gates": [
+        "append_only",
+        "(complex_id, version_seq) unique",
+        "of the current rows: geometry_srid = 5186",
+        "of the current rows: one row per complex_id",
+        "of the current rows: origin is source or edit",
+        "of the current rows: geometry_checksum_sha256 is 64 lowercase hex",
+        "of the current rows: row_digest contains content only"
+      ],
+      "load": {
+        "unit": "derived"
+      }
+    },
     "gold.administrative_boundary_served": {
       "table_name": "gold.administrative_boundary_served",
       "physical_format": "Parquet",
@@ -8890,7 +8996,8 @@
         "kind": "replaced",
         "key": [
           "administrative_unit_id"
-        ]
+        ],
+        "twin": "gold.administrative_boundary"
       },
       "columns": [
         {
@@ -8965,6 +9072,122 @@
         "(scope_kind, canonical_code) unique",
         "origin is source or edit",
         "geometry_checksum_sha256 is 64 lowercase hex"
+      ],
+      "load": {
+        "unit": "derived"
+      }
+    },
+    "gold.administrative_boundary": {
+      "table_name": "gold.administrative_boundary",
+      "physical_format": "Parquet",
+      "serving_role": "Projection",
+      "current_row_predicate": null,
+      "current_row_latest": {
+        "key": [
+          "administrative_unit_id"
+        ],
+        "newest_first": [
+          "version_seq"
+        ],
+        "removal_column": "row_state",
+        "keep_ties": false
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY administrative_unit_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "row_versions": {
+        "kind": "latest_per_key",
+        "replaces": "gold.administrative_boundary_served"
+      },
+      "columns": [
+        {
+          "name": "administrative_unit_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "scope_kind",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "canonical_code",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "display_name",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "geometry_wkb",
+          "logical_type": "binary",
+          "required": true
+        },
+        {
+          "name": "geometry_srid",
+          "logical_type": "int",
+          "required": true
+        },
+        {
+          "name": "geometry_checksum_sha256",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "origin",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "source_snapshot_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "silver_iceberg_snapshot_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "edits_through_change_seq",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "published_at_utc",
+          "logical_type": "timestamp",
+          "required": true
+        },
+        {
+          "name": "row_digest",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "version_seq",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "row_state",
+          "logical_type": "string",
+          "required": false
+        }
+      ],
+      "partition_spec": [],
+      "sort_order": [
+        "administrative_unit_id"
+      ],
+      "write_distribution": "hash",
+      "quality_gates": [
+        "append_only",
+        "(administrative_unit_id, version_seq) unique",
+        "of the current rows: geometry_srid = 4326",
+        "of the current rows: one row per administrative_unit_id",
+        "of the current rows: (scope_kind, canonical_code) unique",
+        "of the current rows: origin is source or edit",
+        "of the current rows: geometry_checksum_sha256 is 64 lowercase hex",
+        "of the current rows: row_digest contains content only"
       ],
       "load": {
         "unit": "derived"

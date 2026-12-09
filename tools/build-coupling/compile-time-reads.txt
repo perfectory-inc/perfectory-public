@@ -44,6 +44,7 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/led
 platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/profile_gateway_contract.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/schema_registry.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/test_support.rs:1
+platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_energy_monthly_silver_export.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_energy_stage/tests.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_maintenance_regular_inspection_history_silver_export.rs:1
@@ -77,6 +78,7 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/d
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/factory_kind_stage/tests.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/housing_permit_basis_outline_silver_export.rs:1
+platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_complex_boundary_served_stage.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_complex_notice_stage.rs:3
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_complex_notice_stage/tests.rs:4
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_complex_silver_stage.rs:3
@@ -93,6 +95,7 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/l
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage/tests.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_steward_fold_stage.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_steward_fold_stage/tests.rs:2
+platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/map_edit_fold_stage.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_kind_stage.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs:5
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage/tests.rs:1

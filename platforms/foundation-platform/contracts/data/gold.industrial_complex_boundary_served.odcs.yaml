@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "현재 공식 경계에 원장의 편집을 모두 적용한 모습이다. 타일은 이 스냅숏에서 굽는다."
+  purpose: "최신 산업단지 경계 판에 원장의 편집을 모두 적용한 모습이었다(호스트 Spark). 다각형 편집 접기 전환(W135) 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 타일과 접기는 gold.industrial_complex_boundary 의 현재 행을 읽는다."
 team:
   name: "foundation-platform"
 servers:
@@ -83,5 +83,5 @@ customProperties:
       - "complex_id"
   - property: "upstreamDatasets"
     value:
-      - "silver.industrial_complex_boundaries"
+      - "silver.industrial_complex_boundary"
       - "silver.map_edit_ledger"

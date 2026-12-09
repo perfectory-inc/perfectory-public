@@ -9,7 +9,7 @@ last_reviewed: 2026-10-14
 
 [루트 ADR-0240](../../../../docs/adr/0240-the-complex-boundary-file-is-loaded-by-a-scheduled-job.md) 의 운영 절차다.
 산단 경계 원천(`vworldkr__industrial_complex_boundary`, 파일 하나)은 매일 수집이 받고, 예약 작업 `complex_boundary_release` 가
-새 파일을 `silver.industrial_complex_boundaries` 에 덧붙이고 산단 타일을 다시 굽는다.
+새 파일을 `silver.industrial_complex_boundary` 에 덧붙이고 산단 타일을 다시 굽는다.
 
 | 무엇 | 정본 |
 | --- | --- |

@@ -320,7 +320,7 @@
       "worker_connections": 2,
       "maintenance_connections": 2,
       "concurrent_lanes": { "vworld_parcel_edition": 4, "building_register_titles_collect": 8, "building_hub_bulk_sweep": 8, "parcel_number_change_history": 4, "vworld_dataset_sweep": 8 },
-      "ledgerless_lanes": ["by_pnu_parcel_building_permits_bake", "by_pnu_parcel_demolitions_bake", "by_pnu_parcel_energy_bake", "by_pnu_parcel_ownership_bake", "by_pnu_parcel_register_masters_bake", "by_pnu_parcel_sub_parcels_bake", "gold_complex_catalog_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_building_permits_versions_build", "gold_parcel_demolitions_versions_build", "gold_parcel_energy_versions_build", "gold_parcel_ownership_versions_build", "gold_parcel_register_masters_versions_build", "gold_parcel_sub_parcels_versions_build", "gold_place_id_versions_build", "gold_place_link_versions_build", "industrial_complex_edge_export", "parcel_boundaries_silver", "parcel_registry"],
+      "ledgerless_lanes": ["by_pnu_parcel_building_permits_bake", "by_pnu_parcel_demolitions_bake", "by_pnu_parcel_energy_bake", "by_pnu_parcel_ownership_bake", "by_pnu_parcel_register_masters_bake", "by_pnu_parcel_sub_parcels_bake", "gold_administrative_boundary_versions_build", "gold_complex_catalog_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_building_permits_versions_build", "gold_parcel_demolitions_versions_build", "gold_parcel_energy_versions_build", "gold_parcel_ownership_versions_build", "gold_parcel_register_masters_versions_build", "gold_parcel_sub_parcels_versions_build", "gold_place_id_versions_build", "gold_place_link_versions_build", "industrial_complex_edge_export", "parcel_boundaries_silver", "parcel_registry"],
       "reason": "What every lane's run at once holds of the database (root ADR-0630 §4-§5 and its 2026-12-02 W120 note): each run of a lane, one at a time by its pool, holds its Dagster worker's worker_connections (dagster-postgres 0.29.27, NullPool: one or two at a time) and its command's pool, sized by config/ledger-database.contract.json: publisher_pool.sequential, or for a lane named in concurrent_lanes its width plus one up to publisher_pool.concurrent_max (a vworld file ingest, 4 at a time; a member measurement, 8: the building-hub lanes and the vworld sweep), or none for a lane named in ledgerless_lanes (its command opens no ledger pool). What each lane's command opens is what its code calls (orchestration/tests/test_publisher_pool.py holds each declaration to the code). The lakehouse maintenance run (root ADR-0632) holds maintenance_connections (its Spark task talks to the catalog, not to this database). service_connections is what Dagster's services held with no run (CloudWatch, 2026-12-02 10:56-11:19Z after the dev rig went: at most 3) with room for the webserver's queries, as before 7. max_concurrent_runs in orchestration/dagster/aws/dagster.yaml is the most runs whose worst case (the costliest lanes' runs, the maintenance among them) fits, with database.reserved_connections and service_connections, under alarms.database.connections_percent of database.max_connections; a further run waits in the queue (root ADR-0630, 2026-12-03 note: 32 lanes after the root switch, 20 runs at once). orchestration/tests/test_dagster_aws_collectors.py derives the number from these declarations and fails when dagster.yaml says another."
     },
     "reason": "Owner approval 2026-11-25 (root ADR-0616 A1): Dagster always on, on Fargate ARM; first the webserver and the daemon in one task of 0.5 vCPU and 2 GB, since 2026-11-27 each its own service (services). Their image is the release's Dagster image by digest (root ADR-0620), given at apply time; the workspace is the AWS code locations, which hold no job until A2 moves collectors one at a time. Runs are tasks of their own (EcsRunLauncher), sized per run. No inbound rule and no public address of its own beyond the task's IPv4 for egress; the UI is reached by SSM port forwarding (ECS Exec). EcsRunLauncher registers every run's task definition in the family <run_task_definition_prefix>_<hashes> (dagster-aws get_task_definition_family; dagster-aws 0.29.27 refuses a prefix over 16 characters when it builds the launcher), and Dagster's role may start only that family: never the database bootstrap, which carries the master user's secret."
@@ -450,7 +450,38 @@
     "source_secrets": {
       "DATA_GO_KR_SERVICE_KEY": "data-go-kr-service-key",
       "FOUNDATION_PLATFORM_JUSO_APP_KEY": "juso-app-key",
+      "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN": "map-edit-lane-write-token",
+      "FOUNDATION_PLATFORM_MAP_EDIT_READ_TOKEN": "map-edit-lane-read-token",
+      "FOUNDATION_PLATFORM_MAP_EDIT_OBSERVE_TOKEN": "map-edit-lane-observe-token",
       "VWORLD_LOGIN": "vworld-dataset-login"
+    },
+    "minted_source_secrets": {
+      "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN": {
+        "length": 48,
+        "gateway": "map_edit_gateway",
+        "binding": "lane_write_token_binding"
+      },
+      "FOUNDATION_PLATFORM_MAP_EDIT_READ_TOKEN": {
+        "length": 48,
+        "gateway": "map_edit_gateway",
+        "binding": "lane_read_token_binding"
+      },
+      "FOUNDATION_PLATFORM_MAP_EDIT_OBSERVE_TOKEN": {
+        "length": 48,
+        "gateway": "map_edit_gateway",
+        "binding": "lane_observe_token_binding"
+      }
+    },
+    "minted_source_secrets_reason": "A source slot whose value we make, not a provider's (W135, coordinator 2026-12-09), for a Worker that checks it: the Workers deploy (scripts/deploy/worker_autodeploy.py ci, as ci.cloudflare.role) makes a value of length characters, puts it in the slot and sets it as the Worker secret the gateway block's binding field names, before it uploads the version that carries it, and marks that version with the slot's version id. A later deploy reads only that id (DescribeSecret) and mints again when the slot has none or the serving version's mark differs; no CI role reads a value (the ceiling's NoWorkloadData), as the identity tunnel secret is written and never read back. Read by the lanes that name it (secrets). Nobody places it.",
+    "observed_sources": {
+      "map_edit_store": {
+        "$comment": "The map-edit gateway's store (W135, coordinator 2026-12-09): a sensor in the code server reads GET /head/<unit> of each unit (its newest change_seq, no edit) every interval_seconds with the token in token_secret, and records an observation of asset observed/map_edit_store whose data version is the units' heads, only when they moved. A lane that observes it starts on that change (definitions.py INPUTS_CHANGED), never on a clock. The tick is the code server's, no run: it costs nothing while nobody edits.",
+        "gateway": "map_edit_gateway",
+        "path": "/head",
+        "token_secret": "FOUNDATION_PLATFORM_MAP_EDIT_OBSERVE_TOKEN",
+        "interval_seconds": 120,
+        "interval_reason": "A staff edit reaches the ledger within minutes, the served build and its tiles after it; a tick is two small authenticated reads of a D1 index."
+      }
     },
     "source_secret_fields": {
       "VWORLD_LOGIN": {
@@ -523,7 +554,7 @@
         "handover": "none",
         "state": "table",
         "database": "publisher",
-        "secrets": [],
+        "secrets": ["FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN"],
         "environment": {
           "CONFIRM": "1",
           "UNIT": "parcels",
@@ -552,6 +583,220 @@
           "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them (root ADR-0618 2026-12-09 addendum 5): its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
           "inputs_cron": "40 */6 * * *",
           "inputs_cron_reason": "Every six hours: the served table changes with an edition or a fold, and an observation reads only its head's metadata (one run task of the smallest class for about a minute); a 시도 whose version did not move starts nothing."
+        }
+      },
+      "map_edit_ledger": {
+        "$comment": "The store's new edits of both polygon units into silver.map_edit_ledger (W135, root ADR-0618 addendum 6; map_edit_fold_lane.rs, step ledger): the gateway's unfolded edits the ledger does not hold, each pinned to the source state it was made over, appended once. It starts when the store's head moves (observes map_edit_store: a sensor tick, no run), so a staff edit is in the ledger within minutes and nothing runs without one. Its runs connect as the publisher, which reads the publication ledger for the release each edit was saved over. Its one writer of the ledger, as map_edit_stale is of the stale table.",
+        "role": "map-edit-ledger",
+        "command": "run-map-edit-fold",
+        "env_prefix": "FOUNDATION_PLATFORM_MAP_EDIT_FOLD",
+        "started_by": "inputs",
+        "observes": [
+          "map_edit_store"
+        ],
+        "pinned_reads": {
+          "gold.administrative_boundary": "An edit is pinned to the served snapshot its release was built from, read from the table's snapshot history (root ADR-0621 §3), never its head: the build reads the ledger, so the head's change is not this lane's input.",
+          "gold.industrial_complex_boundary": "As gold.administrative_boundary: the snapshot the edit's release was built from.",
+          "silver.administrative_boundary": "Read at the Silver snapshot the pinned build recorded, for the target's checksum there (root ADR-0621 §3), never at its head.",
+          "silver.industrial_complex_boundary": "As silver.administrative_boundary.",
+          "silver.industrial_complex": "As silver.administrative_boundary.",
+          "silver.legal_dong_code": "As silver.administrative_boundary: the code snapshot the pinned admin build recorded."
+        },
+        "size": "small",
+        "handover": "none",
+        "state": "table",
+        "database": "publisher",
+        "secrets": [
+          "FOUNDATION_PLATFORM_MAP_EDIT_READ_TOKEN"
+        ],
+        "environment": {
+          "STEP": "ledger"
+        },
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": [],
+        "paused": true,
+        "paused_reason": "Paused until the switch-on PR, which follows this one with nothing to wait for (coordinator 2026-12-09): Basin held no history of silver.map_edit_ledger or gold.map_edit_stale (measured, config/lakekeeper-prod.contract.json migrated_state basin_history), so both start empty in the Lakekeeper catalog and the ledger's first run takes every edit the gateway holds. Until then the host's last served tiles stay."
+      },
+      "map_edit_stale": {
+        "$comment": "The served heads' outcomes of both polygon units into gold.map_edit_stale (W135, root ADR-0618 addendum 6; map_edit_fold_lane.rs, step stale): each unit's served versions table at its head, judged as that head was built (the pins its commit records, root ADR-0621 §5); an edit whose outcome changed gets one row. It starts after a versions build it reads moved (collect_lane.producers: the loads that write its inputs). The newly stale edits are its summary check newly_stale, which the shared check alarm sends (alerts.py).",
+        "role": "map-edit-stale",
+        "command": "run-map-edit-fold",
+        "env_prefix": "FOUNDATION_PLATFORM_MAP_EDIT_FOLD",
+        "started_by": "inputs",
+        "pinned_reads": {
+          "silver.map_edit_ledger": "Judged as the served head was built: read at the ledger snapshot that build recorded (root ADR-0621 §5), never at its head; a new edit moves an outcome only through the build that folds it.",
+          "silver.administrative_boundary": "As silver.map_edit_ledger: the snapshot the served head recorded.",
+          "silver.industrial_complex_boundary": "As silver.map_edit_ledger.",
+          "silver.industrial_complex": "As silver.map_edit_ledger.",
+          "silver.legal_dong_code": "As silver.map_edit_ledger."
+        },
+        "size": "small",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "STEP": "stale"
+        },
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": [],
+        "summary_checks": {
+          "newly_stale": {
+            "field": "newly_stale",
+            "description": "No edit of either unit became stale in this run: an edit whose source state moved is served as the official polygon, so staff redraw it from gold.map_edit_stale (root ADR-0621 §5). A failure reaches the alarm channel once through the shared check route (alerts.py)."
+          }
+        },
+        "paused": true,
+        "paused_reason": "Paused with map_edit_ledger, until the switch-on PR (coordinator 2026-12-09)."
+      },
+      "gold_administrative_boundary_versions_build": {
+        "role": "gold-administrative-boundary-versions",
+        "command": "run-gold-versions",
+        "env_prefix": "FOUNDATION_PLATFORM_GOLD_VERSIONS",
+        "started_by": "inputs",
+        "size": "large",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "BUILD": "build-administrative-boundary-versions"
+        },
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": [],
+        "paused": true,
+        "paused_reason": "Paused until the switch-on PR, which follows this one with nothing to wait for (coordinator 2026-12-09): Basin held no history of silver.map_edit_ledger or gold.map_edit_stale (measured, config/lakekeeper-prod.contract.json migrated_state basin_history), so both start empty in the Lakekeeper catalog and the ledger's first run takes every edit the gateway holds. Until then the host's last served tiles stay."
+      },
+      "gold_industrial_complex_boundary_versions_build": {
+        "role": "gold-industrial-complex-boundary-versions",
+        "command": "run-gold-versions",
+        "env_prefix": "FOUNDATION_PLATFORM_GOLD_VERSIONS",
+        "started_by": "inputs",
+        "size": "medium",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "BUILD": "build-industrial-complex-boundary-versions"
+        },
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": [],
+        "paused": true,
+        "paused_reason": "Paused until the switch-on PR, which follows this one with nothing to wait for (coordinator 2026-12-09): Basin held no history of silver.map_edit_ledger or gold.map_edit_stale (measured, config/lakekeeper-prod.contract.json migrated_state basin_history), so both start empty in the Lakekeeper catalog and the ledger's first run takes every edit the gateway holds. Until then the host's last served tiles stay."
+      },
+      "complex_boundary_release": {
+        "$comment": "W135 (root ADR-0240, ADR-0618 addendum 6): the host's complex-boundary-release.sh up to its Spark load as one publisher command, run-complex-boundary-release: every boundary ZIP of the Bronze ledger silver.industrial_complex_boundary does not record, oldest first, joined to the complexes' current rows and appended as its own edition. Not paused: Bronze holds the one ZIP the table was loaded from, so its first run, at this release, builds the table again from Bronze (coordinator 2026-12-09).",
+        "role": "silver-industrial-complex-boundary",
+        "command": "run-complex-boundary-release",
+        "env_prefix": "FOUNDATION_PLATFORM_COMPLEX_BOUNDARY_RELEASE",
+        "started_by": "inputs",
+        "size": "medium",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": [
+          "bronze/source=vworldkr__industrial_complex_boundary/"
+        ]
+      },
+      "admin_tile_bake": {
+        "$comment": "Root ADR-0618 addendum 6 (W135): the admin boundary tiles as the four tile assets of §2 (orchestration/dagster/aws/tile_lane.py), one prefix (all) whose input version is the served versions table's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export.rs), the merge gates it and the release publishes it and records the fold in the map-edit gateway with the lanes' writer token.",
+        "role": "admin-tiles",
+        "command": "run-tile-step",
+        "env_prefix": "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE",
+        "started_by": "inputs",
+        "size": "small",
+        "handover": "none",
+        "state": "table",
+        "database": "publisher",
+        "secrets": [
+          "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN"
+        ],
+        "environment": {
+          "CONFIRM": "1",
+          "UNIT": "admin",
+          "TOOL_TIMEOUT_SECONDS": "3600"
+        },
+        "work_dirs": [
+          "WORK_ROOT"
+        ],
+        "write_prefixes": [],
+        "read_prefixes": [],
+        "paused": true,
+        "paused_reason": "Paused until the switch-on PR, which follows this one with nothing to wait for (coordinator 2026-12-09): Basin held no history of silver.map_edit_ledger or gold.map_edit_stale (measured, config/lakekeeper-prod.contract.json migrated_state basin_history), so both start empty in the Lakekeeper catalog and the ledger's first run takes every edit the gateway holds. Until then the host's last served tiles stay.",
+        "task": {
+          "family": "perfectory-platform-admin-tiles",
+          "container": "tiles",
+          "image": "tiles",
+          "python": "/usr/bin/python3",
+          "cpu_architecture": "ARM64",
+          "architecture_reason": "Graviton, as every AWS task (root ADR-0619 §7): the tiles image is built for linux/arm64 (Dockerfile.aws-tiles, GDAL and tippecanoe from source), and nothing in the bake needs another architecture.",
+          "cpu": 2048,
+          "cpu_reason": "2 vCPU and 8 GiB: one prefix of a few thousand polygons (about 5,000 읍면동), against the parcels' 39.9M; tippecanoe and the merge's gates hold a thousandth of the parcels'. 21 GiB of task storage (Fargate's least above its 20 GiB default) holds the handoff, GDAL's sequence, tippecanoe's spill and the archive.",
+          "memory": 8192,
+          "ephemeral_storage_gib": 21
+        },
+        "tiles": {
+          "unit": "admin",
+          "r2_prefixes": [
+            "gold/vector-tiles/releases/admin-",
+            "tiles/admin/"
+          ],
+          "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them (root ADR-0618 2026-12-09 addendum 5): its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
+          "inputs_cron": "50 * * * *",
+          "inputs_cron_reason": "Hourly, at 50 past: an edit reaches the ledger within minutes (map_edit_ledger observes the store) and the admin versions build, the larger, eagerly after it, so an edit is on the map within the hour, as the host's hourly fold did. An observation reads only the head's metadata (one run task of the smallest class for about a minute); an unchanged fingerprint starts nothing."
+        }
+      },
+      "complex_tile_bake": {
+        "$comment": "Root ADR-0618 addendum 6 (W135): the complex boundary tiles as the four tile assets of §2 (orchestration/dagster/aws/tile_lane.py), one prefix (all) whose input version is the served versions table's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export.rs), the merge gates it and the release publishes it and records the fold in the map-edit gateway with the lanes' writer token.",
+        "role": "complex-tiles",
+        "command": "run-tile-step",
+        "env_prefix": "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE",
+        "started_by": "inputs",
+        "size": "small",
+        "handover": "none",
+        "state": "table",
+        "database": "publisher",
+        "secrets": [
+          "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN"
+        ],
+        "environment": {
+          "CONFIRM": "1",
+          "UNIT": "complex",
+          "TOOL_TIMEOUT_SECONDS": "3600"
+        },
+        "work_dirs": [
+          "WORK_ROOT"
+        ],
+        "write_prefixes": [],
+        "read_prefixes": [],
+        "paused": true,
+        "paused_reason": "Paused until the switch-on PR, which follows this one with nothing to wait for (coordinator 2026-12-09): Basin held no history of silver.map_edit_ledger or gold.map_edit_stale (measured, config/lakekeeper-prod.contract.json migrated_state basin_history), so both start empty in the Lakekeeper catalog and the ledger's first run takes every edit the gateway holds. Until then the host's last served tiles stay.",
+        "task": {
+          "family": "perfectory-platform-complex-tiles",
+          "container": "tiles",
+          "image": "tiles",
+          "python": "/usr/bin/python3",
+          "cpu_architecture": "ARM64",
+          "architecture_reason": "Graviton, as every AWS task (root ADR-0619 §7): the tiles image is built for linux/arm64 (Dockerfile.aws-tiles, GDAL and tippecanoe from source), and nothing in the bake needs another architecture.",
+          "cpu": 2048,
+          "cpu_reason": "2 vCPU and 8 GiB: one prefix of a few thousand polygons (about 1,400 complexes), against the parcels' 39.9M; tippecanoe and the merge's gates hold a thousandth of the parcels'. 21 GiB of task storage (Fargate's least above its 20 GiB default) holds the handoff, GDAL's sequence, tippecanoe's spill and the archive.",
+          "memory": 8192,
+          "ephemeral_storage_gib": 21
+        },
+        "tiles": {
+          "unit": "complex",
+          "r2_prefixes": [
+            "gold/vector-tiles/releases/complex-",
+            "tiles/complex/"
+          ],
+          "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them (root ADR-0618 2026-12-09 addendum 5): its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
+          "inputs_cron": "20 * * * *",
+          "inputs_cron_reason": "Hourly, at 20 past: an edit reaches the ledger within minutes (map_edit_ledger observes the store) and its versions build eagerly after it, so an edit saved before 5 past is on the map within the hour, as the host's hourly fold did. An observation reads only the head's metadata; an unchanged fingerprint starts nothing."
         }
       },
       "gold_parcel_boundary_served_versions_build": {

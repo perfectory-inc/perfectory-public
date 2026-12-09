@@ -68,7 +68,7 @@ pub struct IndustrialComplexBoundarySilverRowsInput<'a> {
     pub ingested_at_utc: DateTime<Utc>,
 }
 
-/// Silver `silver.industrial_complex_boundaries` row prepared from one provider boundary.
+/// Silver `silver.industrial_complex_boundary` row prepared from one provider boundary.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IndustrialComplexBoundarySilverRow {
     /// Stable boundary identity.
@@ -101,7 +101,7 @@ pub struct IndustrialComplexBoundarySilverRow {
     pub ingested_at_utc: DateTime<Utc>,
 }
 
-/// Writer-neutral JSONL handoff for `silver.industrial_complex_boundaries`.
+/// Writer-neutral JSONL handoff for `silver.industrial_complex_boundary`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IndustrialComplexBoundarySilverHandoff {
     /// Static lakehouse contract table name.

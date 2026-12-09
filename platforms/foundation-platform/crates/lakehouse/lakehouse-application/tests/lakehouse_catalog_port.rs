@@ -151,7 +151,7 @@ async fn port_names_iceberg_snapshot_without_cloudflare_specific_fields(
             LakehouseError::Persistence("test catalog returned no snapshot".to_owned())
         })?;
 
-    assert_eq!(snapshot.table_name, "silver.industrial_complex_boundaries");
+    assert_eq!(snapshot.table_name, "silver.industrial_complex_boundary");
     assert!(!snapshot.metadata_location.contains("cloudflare"));
     Ok(())
 }

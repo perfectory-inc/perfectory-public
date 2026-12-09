@@ -771,6 +771,10 @@ fn the_ledger_move_and_the_sale_notice_lane_commands_are_explicit() -> anyhow::R
             "run-administrative-boundary",
             Command::RunAdministrativeBoundary,
         ),
+        (
+            "run-complex-boundary-release",
+            Command::RunComplexBoundaryRelease,
+        ),
         ("run-lineage-stewardship", Command::RunLineageStewardship),
         ("run-gold-versions", Command::RunGoldVersions),
         ("run-by-pnu-bake", Command::RunByPnuBake),
@@ -1070,7 +1074,7 @@ fn export_industrial_complex_bronze_raw_jsonl_command_is_explicit() -> anyhow::R
     Ok(())
 }
 
-/// The reading half of the `silver.industrial_complex_boundaries` producer.
+/// The reading half of the `silver.industrial_complex_boundary` producer.
 #[test]
 fn export_industrial_complex_boundary_silver_handoff_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(

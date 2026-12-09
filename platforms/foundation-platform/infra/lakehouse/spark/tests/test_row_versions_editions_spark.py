@@ -164,7 +164,7 @@ class MovedReadersPickTheOldRuleRowsTest(unittest.TestCase):
 
         # (table, the column ordering its editions): the complex boundaries' handoff and served Gold,
         # the administrative boundaries' served Gold and handoff, the building panel's floors.
-        for table, order in (("silver.industrial_complex_boundaries", "valid_from_utc"),
+        for table, order in (("silver.industrial_complex_boundary", "valid_from_utc"),
                              ("silver.administrative_boundary", "ingested_at_utc"),
                              ("silver.building_register_floors", "ingested_at_utc")):
             contract = load_lakehouse_contract(table)

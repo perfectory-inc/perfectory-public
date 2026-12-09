@@ -42,9 +42,9 @@ submit = args[args.index("spark-submit"):]
 script = next(a for a in submit if a.endswith(".py"))
 log.write(json.dumps({"tool": "spark", "job": pathlib.Path(script).name, "args": submit[submit.index(script) + 1:]}) + "\n")
 if os.environ["FAKE_HELD"] == "true":
-    print("silver-industrial-complex-boundaries-iceberg-already-ingested rows=3 token=t snapshot=1 objects=1")
+    print("silver-industrial-complex-boundary-iceberg-already-ingested rows=3 token=t snapshot=1 objects=1")
 elif os.environ["FAKE_HELD"] == "false":
-    print("silver-industrial-complex-boundaries-iceberg-write-ok rows=3 table=silver.industrial_complex_boundaries")
+    print("silver-industrial-complex-boundary-iceberg-write-ok rows=3 table=silver.industrial_complex_boundary")
 '''
 
 FAKE_PUBLISHER = '''#!/bin/sh

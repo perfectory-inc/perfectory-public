@@ -320,9 +320,10 @@ def baked_surfaces_without_a_job(jobs=None, graph=None):
     jobs = jobs if jobs is not None else json.loads(JOBS.read_text(encoding="utf-8"))
     graph = graph if graph is not None else json.loads(GRAPH.read_text(encoding="utf-8"))
     edges = {edge["id"]: edge for edge in graph["edges"]}
+    # An AWS lane's job produces as a host job does (W135: the admin and complex tiles are AWS tile lanes').
     produced = {
         edges[edge]["to"]: job["id"]
-        for job in jobs["jobs"]
+        for job in [*jobs["jobs"], *jobs.get("aws_jobs", [])]
         for edge in job["pipeline_graph_edges"]
         if edge in edges
     }

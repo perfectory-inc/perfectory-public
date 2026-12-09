@@ -2,7 +2,7 @@
 status: current
 owner: foundation-platform
 doc_type: runbook
-last_reviewed: 2026-11-25
+last_reviewed: 2026-12-09
 ---
 
 # 지도 편집 접기 — 설치·운영·확인 런북
@@ -11,7 +11,20 @@ last_reviewed: 2026-11-25
 의 운영 절차다. 관리자 폴리곤 편집은 편집 저장소(D1, `foundation-map-edit-gateway`)에 쌓이고
 손님 지도는 오버레이로 즉시 본다. 이 런북은 그 편집을 타일에 접는 매시간 작업을 다룬다.
 
-## 흐름
+## AWS (전환 뒤, 루트 ADR-0618 덧붙임 6)
+
+| 레인 | 하는 일 | 언제 시작 |
+|---|---|---|
+| `map_edit_ledger` | 게이트웨이의 새 편집(두 단위) → `silver.map_edit_ledger` | 관측 자산 `observed/map_edit_store`(센서 `map_edit_store_observer`, 2분마다 `GET /head/<unit>`)이 바뀔 때 |
+| `gold_administrative_boundary_versions_build`·`gold_industrial_complex_boundary_versions_build` | 서빙 판 | 원장이나 경계 Silver 가 바뀔 때 |
+| `map_edit_stale` | 서빙 판 머리의 판정 → `gold.map_edit_stale`, 새 stale 은 검사 `newly_stale` 경보 | 판 빌드가 바뀔 때 |
+| `admin_tile_bake`·`complex_tile_bake` | 타일 굽기·발행·접기 기록 | 매시 50분·20분의 입력 관측에서 판이 바뀌었을 때 |
+
+- 확인: Dagster UI(`docs/runbooks/aws-platform.md` 'Dagster 의 UI 열기')의 센서 `map_edit_store_observer` 틱과 `observed/map_edit_store` 의 관측 버전(`admin:N,complex:M`)을 본다.
+- 관측 센서가 실패하면(토큰 칸이 빔, 게이트웨이 401) 원장 레인이 시작하지 않는다. 토큰은 다음 Workers 배포가 다시 만든다(칸에 값이 없으면 만든다).
+- 아래의 호스트 흐름은 전환 전의 기록이다. 호스트 작업 둘은 `enabled: false` 다.
+
+## 흐름 (호스트, 전환 전)
 
 유닛마다 Airflow 작업이 하나다(루트 ADR-0122, `orchestration/jobs.v1.json`). 둘 다 자원 묶음 `spark`(자리 하나)에 있어 한 호스트에서 Spark·굽기가 겹치지 않는다.
 

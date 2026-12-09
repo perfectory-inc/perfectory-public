@@ -122,6 +122,18 @@ elif action == "versions upload":
     worker["latest"] = version
     worker.setdefault("messages", {})[version] = option("--message")
     print(f"Uploaded {name}\nWorker Version ID: {version}")
+elif action == "versions secret":
+    # Wrangler 4.86.0's `versions secret put KEY`: the latest version again with the secret, read from stdin, serving
+    # nothing. The fixture keeps the value beside the version so a test can compare it with the slot's.
+    value = sys.stdin.read()
+    assert value and value not in " ".join(args), "the value went into an argument"
+    version = str(uuid.uuid4())
+    worker["versions"][version] = [b for b in worker["versions"][worker["latest"]] if b["name"] != w[3]] + [
+        {"type": "secret_text", "name": w[3]}]
+    worker.setdefault("secret_values", {})[w[3]] = value
+    worker["latest"] = version
+    worker.setdefault("messages", {})[version] = option("--message")
+    print(f"Created version {version} with secret {w[3]}.")
 elif action == "versions deploy":
     version = w[2].removesuffix("@100%")
     assert version in worker["versions"], version
@@ -785,7 +797,8 @@ FAKE_AWS = r'''#!/usr/bin/env python3
 import json, os, pathlib, sys
 args = sys.argv[1:]
 root = pathlib.Path(os.environ["FIXTURE_ROOT"])
-with open(root / "aws.log", "a") as out:
+# The slots' calls (CiDeploy.mint) apart: aws.log holds the vendor's and R2's, which the by-PNU tests read.
+with open(root / ("secrets.log" if args[:1] == ["secretsmanager"] else "aws.log"), "a") as out:
     out.write(json.dumps({"args": args, "key": os.environ.get("AWS_ACCESS_KEY_ID")}) + "\n")
 if args[:2] == ["lambda", "invoke"]:
     pathlib.Path(args[-1]).write_text(json.dumps({"account_id": "acc", "bucket": "lakehouse", "writer": None, "reader": {
@@ -794,6 +807,21 @@ elif "list-objects-v2" in args:
     print(json.dumps(json.loads(os.environ["FIXTURE_GATE_SAMPLES"]) or None))
 elif "get-object" in args:
     pathlib.Path(args[-1]).write_text(json.dumps({"sample": [args[args.index("--key") + 1]]}))
+elif args[:2] == ["secretsmanager", "describe-secret"]:
+    # The slot's metadata: its current version id, never its value (slots.json: {slot: {"current", "value"}}).
+    slots = json.loads((root / "slots.json").read_text()) if (root / "slots.json").exists() else {}
+    slot = slots.get(args[args.index("--secret-id") + 1])
+    print(json.dumps({"VersionIdsToStages": {slot["current"]: ["AWSCURRENT"]} if slot else {}}))
+elif args[:2] == ["secretsmanager", "put-secret-value"]:
+    assert args[args.index("--cli-input-json") + 1] == "file:///dev/stdin", args
+    request = json.loads(sys.stdin.read())
+    slots = json.loads((root / "slots.json").read_text()) if (root / "slots.json").exists() else {}
+    import uuid
+    slots[request["SecretId"]] = {"current": str(uuid.uuid4()), "value": request["SecretString"]}
+    (root / "slots.json").write_text(json.dumps(slots))
+    print(json.dumps({"VersionId": slots[request["SecretId"]]["current"]}))
+elif args[:1] == ["secretsmanager"]:
+    sys.exit(f"no CI role reads a workload secret: {args[:2]}")
 '''
 # The edge probe of the checkout: logs its hostname and the samples it was given; FIXTURE_PROBE_FAILS hostnames fail.
 FAKE_PROBE = r'''import json, os, pathlib, sys
@@ -859,8 +887,10 @@ class TheWorkersDeployFromCi(unittest.TestCase):
         listed = {name for names in self.names.values() for name in names}
         self.assertEqual(set(self.acted_on("versions deploy")), listed)
         cloud = self.cloud()
-        for name in listed:
+        minting = GATEWAYS["map_edit_gateway"]["worker_name"]
+        for name in listed - {minting}:
             self.assertEqual(cloud[name]["messages"][cloud[name]["serving"]], f"autodeploy {head}", name)
+        self.assertRegex(cloud[minting]["messages"][cloud[minting]["serving"]], rf"^autodeploy {head} minted [0-9a-f]{{12}}$")
         self.assertEqual(cloud[UNLISTED]["serving"], OLD.format(999))
         self.assertIn({"action": "install --frozen-lockfile", "dir": "foundation-tile-gateway"}, self.calls())
         self.assertFalse((self.root / "monitor.log").exists(), "the serving monitor stays on the host")
@@ -939,6 +969,53 @@ class TheWorkersDeployFromCi(unittest.TestCase):
         cloud = self.cloud()
         self.assertTrue(cloud[preview]["serving"].startswith("00000000-"), "the preview is rolled back")
         self.assertTrue(cloud[production]["serving"].startswith("00000000-"), "production is never reached")
+
+    def test_the_map_edit_gateway_gets_the_lanes_minted_token_and_a_later_slot_version_again(self):
+        gateway = GATEWAYS["map_edit_gateway"]
+        name = gateway["worker_name"]
+        aws = json.loads((PLATFORM / "config/aws-platform.contract.json").read_text(encoding="utf-8"))
+        # Every slot minted for this gateway (the tile lanes', the ledger lane's and the observer's tokens), by binding.
+        minted = {gateway[entry["binding"]]: (f"{aws['tags']['project']}/source/{aws['collect']['source_secrets'][slot]}",
+                                             entry["length"])
+                  for slot, entry in aws["collect"]["minted_source_secrets"].items() if entry["gateway"] == "map_edit_gateway"}
+        self.assertIn(gateway["lane_write_token_binding"], minted)
+        self.assertEqual(self.ci(), 0, self.output.getvalue())
+        slots, cloud = json.loads((self.root / "slots.json").read_text()), self.cloud()
+        serving = cloud[name]["serving"]
+        for binding, (slot, length) in minted.items():
+            with self.subTest(binding=binding):
+                self.assertEqual(len(slots[slot]["value"]), length)
+                self.assertEqual(cloud[name]["secret_values"][binding], slots[slot]["value"],
+                                 "the Worker checks what the lanes present")
+                self.assertIn({"type": "secret_text", "name": binding}, cloud[name]["versions"][serving])
+        self.assertTrue(cloud[name]["messages"][serving].endswith(
+            "minted " + autodeploy.minted_mark({binding: slots[slot]["current"] for binding, (slot, _) in minted.items()})))
+        logs = "".join((self.root / log).read_text() for log in ("calls.log", "aws.log", "secrets.log")
+                       if (self.root / log).exists()) + self.output.getvalue()
+        for slot, _ in minted.values():
+            self.assertNotIn(slots[slot]["value"], logs, "the value is never in an argument or a log")
+        # Nothing changed: nothing is minted or uploaded.
+        (self.root / "calls.log").unlink()
+        self.assertEqual(self.ci(), 0, self.output.getvalue())
+        self.assertEqual(self.acted_on("versions upload"), [])
+        # A slot version the serving version does not carry (a deploy that minted, then failed): every one minted again.
+        binding = gateway["lane_write_token_binding"]
+        slot = minted[binding][0]
+        value = slots[slot]["value"]
+        slots[slot]["current"] = "99999999-9999-4999-8999-999999999999"
+        (self.root / "slots.json").write_text(json.dumps(slots))
+        self.assertEqual(self.ci(), 0, self.output.getvalue())
+        self.assertEqual(self.acted_on("versions secret"), [name] * len(minted))
+        self.assertEqual(self.acted_on("versions deploy"), [name])
+        renewed = json.loads((self.root / "slots.json").read_text())[slot]
+        self.assertEqual(self.cloud()[name]["secret_values"][binding], renewed["value"])
+        self.assertNotEqual(renewed["value"], value)
+
+    def test_an_upload_without_the_minted_secret_is_not_deployed(self):
+        name = GATEWAYS["map_edit_gateway"]["worker_name"]
+        self.assertEqual(self.ci(FIXTURE_DROP=GATEWAYS["map_edit_gateway"]["lane_write_token_binding"]), 1)
+        self.assertNotIn(name, self.acted_on("versions deploy"))
+        self.assertIn("lacks the minted secrets", self.output.getvalue())
 
     def test_the_host_unit_is_off(self):
         output = io.StringIO()

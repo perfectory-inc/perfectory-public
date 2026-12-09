@@ -36,8 +36,14 @@ pub const GOLD_VERSIONS_PNU_PARTITION: &str = "truncate(2, pnu)";
 const PER_COMMIT_PARTITION: &str = "source_snapshot_id";
 /// The replaced Golds whose versions table has no partition: not keyed by PNU, partitioned per
 /// commit only, and small enough that every reader reads them whole and a build commits them in one
-/// pass. The industrial-complex catalog: 1,442 rows, about 0.6 MB (2026-11-22).
-const UNPARTITIONED: &[&str] = &["gold.complex_catalog"];
+/// pass. The industrial-complex catalog: 1,442 rows, about 0.6 MB (2026-11-22). The served
+/// administrative boundaries: one row per 읍면동, about 3,600 (root ADR-0618 addendum 4). The served
+/// complex boundaries: one row per complex, about 1,300 (addendum 6).
+const UNPARTITIONED: &[&str] = &[
+    "gold.complex_catalog",
+    "gold.administrative_boundary_served",
+    "gold.industrial_complex_boundary_served",
+];
 /// The digest of a row's content a commit diffs by: a key is appended when it moved (root ADR-0564
 /// §3, ADR-0099).
 pub const GOLD_VERSIONS_DIGEST_COLUMN: &str = "row_digest";
@@ -233,6 +239,8 @@ pub fn replaced_of(versions: &str) -> Option<&'static str> {
 /// industrial-complex catalog is read whole by the canonical load and the profile and edge exports.
 /// The place links and the first Gold keyed by place id are root ADR-0646's: keyed by source row
 /// and by place id, never by PNU.
+/// The served administrative and complex boundaries are read by their tile bakes and the map-edit
+/// fold lane (root ADR-0618 addenda 4 and 6).
 const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::real_transaction_region_stats::GOLD_REAL_TRANSACTION_REGION_STATS,
     &crate::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED,
@@ -244,6 +252,8 @@ const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_COMPLEX_CATALOG,
     &crate::place_link::GOLD_PLACE_LINK,
     &crate::place_link::GOLD_PLACE_BUILDING_PANEL,
+    &crate::lakehouse::GOLD_ADMINISTRATIVE_BOUNDARY_SERVED,
+    &crate::lakehouse::GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED,
 ];
 
 /// The versions tables of the Golds outside the by-PNU lanes; empty when one cannot be derived

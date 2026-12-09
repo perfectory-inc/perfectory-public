@@ -33,7 +33,7 @@ PoC 가 증명해야 하는 것은 네 가지다.
 ### 포함
 
 - `silver.industrial_complex`
-- `silver.industrial_complex_boundaries`
+- `silver.industrial_complex_boundary`
 - `silver.complex_parcel_memberships`
 - `gold.complex_catalog`
 - `gold.complex_spatial_locator`
@@ -76,7 +76,7 @@ deterministic 하게 생성한다. 방식은 **RFC 4122 version-5 UUID, namespac
 identity resolution 정책을 별도 문서화한다.
 
 `boundary_id` 는 읽을 수 있는 urn 이다. `silver.parcel_boundary` 가 먼저 그렇게 했고
-(`vworld-cadastral:parcel-boundary:pnu:{pnu}`), `silver.industrial_complex_boundaries` 는
+(`vworld-cadastral:parcel-boundary:pnu:{pnu}`), `silver.industrial_complex_boundary` 는
 `vworldkr-sandan-boundary:complex-boundary:official:{official_complex_code}` 를 쓴다. 원천을 읽는
 단계는 `complex_id` 를 아직 모른다 — 그것은 `silver.industrial_complex` 를 조인해야 나오고,
 정의는 그 표를 쓰는 job 한 곳에만 있다. `complex_id` 로 id 를 만들려면 그 정의를 한 벌 더
@@ -175,7 +175,7 @@ Quality gate:
 - `official_area_sqm > 0` when present
 - active rows for the same `complex_id` do not overlap in validity period
 
-### 4.2 `silver.industrial_complex_boundaries`
+### 4.2 `silver.industrial_complex_boundary`
 
 산업단지 경계의 canonical spatial table 이다. 지도 runtime 산출물과 PostGIS mirror 는 이 table 에서
 파생된다.

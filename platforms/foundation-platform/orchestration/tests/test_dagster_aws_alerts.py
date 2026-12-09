@@ -1,4 +1,5 @@
-"""A failed run and an asset that went stale reach the alarm topic as names and ids only (root ADR-0616 §6).
+"""A failed run, an asset that went stale and a failed check reach the alarm topic as names and ids only (root
+ADR-0616 §6).
 
 orchestration/dagster/aws/alerts.py against a real Dagster instance (in memory): a job that fails, a freshness
 state change to FAIL and one to PASS. The topic is stood in for; what would be published is read back. The
@@ -129,9 +130,53 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.tick(repository, cursor)
         self.assertEqual(len(self.topic.messages), 1, "a state already looked at is not sent again")
 
-    def test_the_location_loads_both_sensors(self):
+    def test_a_failed_check_is_sent_once_and_a_blocking_or_unjudged_one_is_not(self):
+        # Coordinator 2026-12-09 (W135): the one route of every lane's checks. A blocking check fails its run, which
+        # the run failure alarm sends; a check the run did not get to says so and is no finding.
+        from dagster import (AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, Definitions, MaterializeResult,
+                             asset, materialize)
+
+        verdicts = {"newly_stale": (False, {"newly_stale": 2})}
+
+        @asset(check_specs=[AssetCheckSpec("newly_stale", asset="fold", blocking=False),
+                            AssetCheckSpec("gated", asset="fold", blocking=True)])
+        def fold():
+            passed, metadata = verdicts["newly_stale"]
+            yield MaterializeResult()
+            yield AssetCheckResult(check_name="newly_stale", passed=passed, severity=AssetCheckSeverity.WARN,
+                                   metadata=metadata)
+            yield AssetCheckResult(check_name="gated", passed=True)
+
+        repository = Definitions(assets=[fold], sensors=[self.alerts.alarm_on_check_failure]).get_repository_def()
+
+        def tick(cursor=None):
+            from dagster import build_sensor_context
+
+            context = build_sensor_context(instance=self.instance, cursor=cursor, repository_def=repository)
+            self.alerts.alarm_on_check_failure(context)
+            return context.cursor
+
+        self.assertEqual([key.name for key in self.alerts.alarmed_checks(repository.asset_graph)], ["newly_stale"])
+        materialize([fold], instance=self.instance)
+        cursor = tick()
+        [(_, message)] = self.topic.messages
+        self.assertIn("fold", message["content"]["description"])
+        self.assertIn("newly_stale", message["content"]["description"])
+        self.assertNotIn("2", json.dumps(message["content"]["keywords"]), "names only, never a count or a row")
+        cursor = tick(cursor)
+        self.assertEqual(len(self.topic.messages), 1, "an evaluation already looked at is not sent again")
+        verdicts["newly_stale"] = (False, {self.alerts.NOT_JUDGED: "waits for an input"})
+        materialize([fold], instance=self.instance)
+        cursor = tick(cursor)
+        self.assertEqual(len(self.topic.messages), 1, "a check that judged nothing is no finding")
+        verdicts["newly_stale"] = (True, {"newly_stale": 0})
+        materialize([fold], instance=self.instance)
+        tick(cursor)
+        self.assertEqual(len(self.topic.messages), 1)
+
+    def test_the_location_loads_the_three_sensors(self):
         names = {sensor.name for sensor in self.alerts.definitions().sensors}
-        self.assertEqual(names, {"alarm_on_run_failure", "alarm_on_freshness_failure"})
+        self.assertEqual(names, {"alarm_on_run_failure", "alarm_on_freshness_failure", "alarm_on_check_failure"})
 
 
 if __name__ == "__main__":

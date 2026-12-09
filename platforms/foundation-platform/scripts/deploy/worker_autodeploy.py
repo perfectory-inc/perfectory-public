@@ -46,8 +46,10 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import shutil
 import stat
+import string
 import subprocess
 import sys
 import tempfile
@@ -150,6 +152,37 @@ class Worker:
     # The registered subjects (root ADR-0336) the lanes this Worker serves own, with the majors this
     # tree's registry lists: what the new version reads (it bundles the same file).
     document_schemas: dict[str, list[int]] = dataclasses.field(default_factory=dict)
+    # The secrets the CI deploy mints for this Worker, by binding (CiDeploy.mint).
+    minted: dict[str, Minted] = dataclasses.field(default_factory=dict)
+
+
+@dataclasses.dataclass(frozen=True)
+class Minted:
+    """A source slot the Workers deploy mints and sets as one of a Worker's secrets (config/aws-platform.contract.json
+    collect.minted_source_secrets, W135): the lanes that name the slot present the value to that Worker."""
+
+    binding: str
+    slot: str
+    length: int
+    region: str
+
+
+def minted_secrets(platform: pathlib.Path, gateway_id: str, block: dict[str, Any]) -> dict[str, Minted]:
+    """The minted slots whose gateway is `gateway_id`, by the binding its block's field names."""
+
+    contract = json.loads((platform / "config/aws-platform.contract.json").read_text(encoding="utf-8"))
+    collect = contract["collect"]
+    minted = {}
+    for name, entry in sorted(collect.get("minted_source_secrets", {}).items()):
+        if entry["gateway"] != gateway_id:
+            continue
+        binding = block.get(entry["binding"])
+        if not binding:
+            raise Refused(65, f"{gateway_id}: the minted slot {name} names the binding field {entry['binding']!r}, "
+                              f"which the gateway block lacks")
+        minted[binding] = Minted(binding=binding, slot=f"{contract['tags']['project']}/source/{collect['source_secrets'][name]}",
+                                 length=int(entry["length"]), region=contract["region"])
+    return minted
 
 
 def schema_registry_module():
@@ -203,8 +236,9 @@ def front_door_origins(platform: pathlib.Path) -> dict[str, str]:
     return {door["gateway"]: door["origin_hostname"] for door in doors.values() if "gateway" in door}
 
 
-def load_workers(tree: pathlib.Path) -> tuple[list[Worker], int]:
-    """The listed Workers, each checked against its gateway block and its Wrangler config."""
+def load_workers(tree: pathlib.Path, minting: bool = False) -> tuple[list[Worker], int]:
+    """The listed Workers, each checked against its gateway block and its Wrangler config; with `minting` (the CI
+    deploy, the one that mints), each with its minted secrets."""
 
     platform = tree / PLATFORM
     contract = json.loads((platform / "config/worker-deploys.contract.json").read_text(encoding="utf-8"))
@@ -256,7 +290,8 @@ def load_workers(tree: pathlib.Path) -> tuple[list[Worker], int]:
                               and block.get("pack_only") is True,
                               latency_ratio=float(contract["monitor_latency"]["ratio_to_compared_hostname"]),
                               document_schemas=served_document_schemas(platform, gateways, entry["gateway"])
-                              if entry["smoke"]["kind"] == "by-pnu" else {}))
+                              if entry["smoke"]["kind"] == "by-pnu" else {},
+                              minted=minted_secrets(platform, entry["gateway"], block) if minting else {}))
     return workers, int(contract["attempts_per_change"])
 
 
@@ -359,8 +394,9 @@ def breach(report: dict[str, Any]) -> str:
 
 
 def command(args: list[str], check: bool = True, cwd: pathlib.Path | None = None,
-            env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(args, capture_output=True, text=True, check=False, cwd=cwd, env=env)
+            env: dict[str, str] | None = None, input: str | None = None) -> subprocess.CompletedProcess[str]:
+    # `input` goes to the command's stdin and never into a message: a minted value travels there (CiDeploy.mint).
+    result = subprocess.run(args, capture_output=True, text=True, check=False, cwd=cwd, env=env, input=input)
     if check and result.returncode != 0:
         tail = (result.stdout + result.stderr).strip().splitlines()[-20:]
         raise Failed(f"{' '.join(args[:6])}... exited {result.returncode}:\n  " + "\n  ".join(tail))
@@ -475,8 +511,8 @@ class Deploy:
             raise Failed(f"{target.name}: the uploaded version {after} does not keep what {before} serves with "
                          f"({'; '.join(problems)}); it was not deployed")
 
-    def upload(self, target: Target) -> str:
-        out = self.wrangler("versions", "upload", "--message", f"autodeploy {self.commit}",
+    def upload(self, target: Target, message: str | None = None) -> str:
+        out = self.wrangler("versions", "upload", "--message", message or f"autodeploy {self.commit}",
                             "--tag", self.commit[:12], target=target)
         found = VERSION_ID.findall(out.stdout + out.stderr)
         if not found:
@@ -827,6 +863,16 @@ def run_locked(host: Host, tree: pathlib.Path, credential: pathlib.Path) -> int:
 
 # A version this deployer uploaded names the commit it was made from (Deploy.upload's message): what serves is the record.
 DEPLOYED_COMMIT = re.compile(r"^autodeploy ([0-9a-f]{40})\b")
+# ... and, for a Worker with minted secrets, the digest of the slot versions it carries (CiDeploy.upload). A digest, not
+# the version ids: a version's message holds at most 100 characters.
+MINTED_MARK = re.compile(r"\bminted ([0-9a-f]{12})\b")
+MINTED_ALPHABET = string.ascii_letters + string.digits
+
+
+def minted_mark(versions: dict[str, str]) -> str:
+    """The digest of {binding: slot version id} a version carries."""
+
+    return hashlib.sha256("\n".join(f"{b}={v}" for b, v in sorted(versions.items())).encode()).hexdigest()[:12]
 # Where the host's serving monitors copy each lane's gate sample (scripts/ops/by-pnu-serving-monitor.sh), newest by name.
 GATE_SAMPLE_PREFIX = "control/by-pnu-gate-sample/"
 
@@ -840,9 +886,10 @@ class CiDeploy(Deploy):
     def __init__(self, worker: Worker, commit: str, tree: pathlib.Path):
         super().__init__(Host(), worker, commit, tree, release=tree / PLATFORM)
         self.installed = False
+        self.message: str | None = None
 
-    def pnpm(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-        return command(["corepack", "pnpm", *args], check=check, cwd=self.workspace / self.service)
+    def pnpm(self, *args: str, check: bool = True, input: str | None = None) -> subprocess.CompletedProcess[str]:
+        return command(["corepack", "pnpm", *args], check=check, cwd=self.workspace / self.service, input=input)
 
     def install(self) -> None:
         if not self.installed:
@@ -850,9 +897,10 @@ class CiDeploy(Deploy):
             self.pnpm("run", "config:check")
             self.installed = True
 
-    def wrangler(self, *args: str, target: Target | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
+    def wrangler(self, *args: str, target: Target | None = None, check: bool = True,
+                 input: str | None = None) -> subprocess.CompletedProcess[str]:
         env = ["--env", target.env] if target is not None and target.env else []
-        return self.pnpm("exec", "wrangler", *args, "--config", self.config, *env, check=check)
+        return self.pnpm("exec", "wrangler", *args, "--config", self.config, *env, check=check, input=input)
 
     def probe_command(self, lane: str, target: Target) -> list[str]:
         return [sys.executable, "-I", str(self.release / "scripts/ops/by-pnu-edge-probe.py"),
@@ -861,21 +909,82 @@ class CiDeploy(Deploy):
     def held_to_monitor(self, lane: str, target: Target) -> None:
         """The serving monitor reads the host's served documents; it stays there (root ADR-0637)."""
 
+    def serving_message(self) -> str:
+        """The message of production's serving version, read once; empty when the account lacks the Worker."""
+
+        if self.message is None:
+            production = self.worker.targets[-1]
+            version = self.serving(production)
+            out = "{}" if version is None else self.wrangler(
+                "versions", "view", version, "--name", production.name, "--json", target=production).stdout
+            try:
+                self.message = (json.loads(out[out.index("{"):]).get("annotations") or {}).get("workers/message") or ""
+            except ValueError as error:
+                raise Failed(f"{production.name}: cannot read the message of {version}: {error}") from error
+        return self.message
+
     def deployed_commit(self) -> str | None:
         """The commit production's serving version was uploaded from; None when the account lacks the Worker or a
         hand made that version."""
 
-        production = self.worker.targets[-1]
-        version = self.serving(production)
-        if version is None:
-            return None
-        out = self.wrangler("versions", "view", version, "--name", production.name, "--json", target=production).stdout
-        try:
-            message = (json.loads(out[out.index("{"):]).get("annotations") or {}).get("workers/message") or ""
-        except ValueError as error:
-            raise Failed(f"{production.name}: cannot read the message of {version}: {error}") from error
-        match = DEPLOYED_COMMIT.match(message)
+        match = DEPLOYED_COMMIT.match(self.serving_message())
         return match.group(1) if match else None
+
+    def slot_versions(self) -> dict[str, str | None]:
+        """{binding: the current version id of its slot, None while it has none}: the slot's metadata, never its
+        value (no CI role may read one, the ceiling's NoWorkloadData)."""
+
+        versions = {}
+        for binding, minted in sorted(self.worker.minted.items()):
+            described = json.loads(command(["aws", "secretsmanager", "describe-secret", "--region", minted.region,
+                                            "--secret-id", minted.slot, "--output", "json"]).stdout)
+            current = [v for v, stages in (described.get("VersionIdsToStages") or {}).items() if "AWSCURRENT" in stages]
+            versions[binding] = current[0] if current else None
+        return versions
+
+    def minted_behind(self) -> bool:
+        """Whether production must be given its minted secrets again: a slot has no value yet, or the serving version
+        does not carry the slot versions there are (a deploy that minted and then failed, or a slot put by other
+        means). False for a Worker with none."""
+
+        if not self.worker.minted:
+            return False
+        versions = self.slot_versions()
+        found = MINTED_MARK.search(self.serving_message())
+        return None in versions.values() or found is None or found.group(1) != minted_mark(versions)
+
+    def mint(self, target: Target, minted: Minted) -> str:
+        """A new value for `minted`: set on the newest version of `target` as its secret (a version that serves nothing
+        yet, which the upload after it inherits), then put in its slot, whose new version id it returns. In that order a
+        failure leaves the serving version and the lanes' value as they were. The value goes only to the two commands'
+        stdin, never into an argument or a log."""
+
+        value = "".join(secrets.choice(MINTED_ALPHABET) for _ in range(minted.length))
+        self.wrangler("versions", "secret", "put", minted.binding, "--name", target.name,
+                      "--message", f"autodeploy {self.commit} minting {minted.binding}"[:100], target=target, input=value)
+        put = command(["aws", "secretsmanager", "put-secret-value", "--region", minted.region,
+                       "--cli-input-json", "file:///dev/stdin", "--output", "json"],
+                      input=json.dumps({"SecretId": minted.slot, "SecretString": value}))
+        log(f"{self.worker.id}: minted {minted.binding} into {minted.slot}")
+        return json.loads(put.stdout)["VersionId"]
+
+    def upload(self, target: Target, message: str | None = None) -> str:
+        """Production of a Worker with minted secrets: minted first when it is behind (minted_behind), and the
+        version marked with the slot versions it carries, then checked to carry each as a secret."""
+
+        if target.label != "production" or not self.worker.minted:
+            return super().upload(target, message)
+        if self.minted_behind():
+            versions = {binding: self.mint(target, minted) for binding, minted in sorted(self.worker.minted.items())}
+        else:
+            versions = self.slot_versions()
+        new = super().upload(target, f"autodeploy {self.commit} minted {minted_mark(versions)}")
+        carried = self.bindings(target, new)
+        missing = [binding for binding in sorted(self.worker.minted) if carried.get(binding, ("",))[0] != "secret_text"]
+        if missing:
+            raise Failed(f"{target.name}: the uploaded version {new} lacks the minted secrets {', '.join(missing)}; "
+                         f"it was not deployed")
+        return new
 
 
 def changed(tree: pathlib.Path, deployed: str | None, inputs: list[str]) -> bool:
@@ -939,7 +1048,7 @@ def run_ci(tree: pathlib.Path) -> int:
 
     commit = command(["git", "-C", str(tree), "rev-parse", "HEAD"]).stdout.strip()
     try:
-        workers, _ = load_workers(tree)
+        workers, _ = load_workers(tree, minting=True)
     except Refused as refusal:
         log(f"refused: {refusal}")
         return refusal.status
@@ -951,7 +1060,9 @@ def run_ci(tree: pathlib.Path) -> int:
                 deploy.install()
                 deploy.resolve_d1_ids()  # Wrangler reads the config's D1 ids on every call
                 deployed = deploy.deployed_commit()
-                if not changed(tree, deployed, worker.inputs):
+                if deploy.minted_behind():
+                    log(f"{worker.id}: production does not carry its minted secrets' slot versions; deploying it")
+                elif not changed(tree, deployed, worker.inputs):
                     log(f"{worker.id}: serves {deployed}; its inputs are the same at {commit}")
                     continue
                 if worker.smoke["kind"] == "by-pnu":

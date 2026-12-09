@@ -2,7 +2,7 @@
 # pipeline graph (root ADR-0123). Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "silver.industrial_complex_boundaries"
+id: "silver.industrial_complex_boundary"
 name: "산업단지 경계"
 version: "1.0.0"
 status: "active"
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "silver.industrial_complex_boundaries"
-    physicalName: "silver.industrial_complex_boundaries"
+  - name: "silver.industrial_complex_boundary"
+    physicalName: "silver.industrial_complex_boundary"
     logicalType: "object"
     physicalType: "table"
     properties:
@@ -111,7 +111,7 @@ schema:
         description: "geometry_checksum_sha256 is 64 lowercase hex"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "silver-industrial-complex-boundaries"
+    value: "silver-industrial-complex-boundary"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"

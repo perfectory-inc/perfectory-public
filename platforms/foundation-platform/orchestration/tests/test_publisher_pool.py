@@ -77,6 +77,9 @@ LANE_COMMANDS = {
     "run-parcel-registry": {},
     # The boundary round reads the source's Bronze objects from the ledger once, then works in DuckDB (B4c).
     "run-administrative-boundary": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    "run-complex-boundary-release": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    # The edits' served releases are read from the publication ledger, one step at a time (W135).
+    "run-map-edit-fold": {f"{SERVICE}/map_edit_handoff_export.rs": {"connect"}},
     # A Gold of row versions reads its inputs through the catalog and commits there (root ADR-0635, B5): no database work.
     "run-gold-versions": {},
     # A by-PNU bake reads its Gold through the catalog and writes serving objects (root ADR-0635, B5): no database work.

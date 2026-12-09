@@ -49,6 +49,10 @@ locals {
   source_secrets = { for name, slot in local.collect.source_secrets : name => {
     slot  = slot
     lanes = [for id, lane in local.collect.lanes : id if contains(lane.secrets, name)]
+    # A slot the Workers deploy mints (contract collect.minted_source_secrets): nobody places it.
+    minted = contains(keys(try(local.collect.minted_source_secrets, {})), name)
+    # An observed source's token (contract collect.observed_sources, W135): the code server's sensor reads it.
+    code_server = contains([for entry in values(try(local.collect.observed_sources, {})) : entry.token_secret], name)
   } }
 }
 
@@ -86,13 +90,14 @@ resource "aws_secretsmanager_secret_policy" "r2_mint_token" {
   block_public_policy = true
 }
 
-# A source's key (contract collect.source_secrets): put once by the owner (docs/runbooks/aws-platform.md), read only by
-# the roles of the lanes whose commands read it (and of their files' tasks, task-lanes.tf); the slot's own policy
-# refuses every other reader, the applier included. Until it holds a value those lanes ask their source nothing.
+# A source's key (contract collect.source_secrets): put once by the owner (docs/runbooks/aws-platform.md), or minted by
+# the Workers deploy (collect.minted_source_secrets), read only by the roles of the lanes whose commands read it (and of
+# their files' tasks, task-lanes.tf); the slot's own policy refuses every other reader, the applier and the minter
+# included. Until it holds a value those lanes ask their source nothing.
 resource "aws_secretsmanager_secret" "source" {
   for_each    = local.source_secrets
   name        = "${local.project}/source/${each.value.slot}"
-  description = "${each.key} of the lanes ${join(", ", each.value.lanes)}. Put by the owner; read only by those lanes' roles."
+  description = "${each.key} of ${join(", ", concat([for id in each.value.lanes : "lane ${id}"], each.value.code_server ? ["the Dagster code server's observer"] : []))}. ${each.value.minted ? "Minted by the Workers deploy" : "Put by the owner"}; read only by those roles."
 }
 
 data "aws_iam_policy_document" "source_secret" {
@@ -112,6 +117,7 @@ data "aws_iam_policy_document" "source_secret" {
       values = concat(
         [for id in each.value.lanes : aws_iam_role.lane[id].arn],
         [for id in each.value.lanes : aws_iam_role.task_lane[id].arn if contains(keys(local.task_lanes), id)],
+        each.value.code_server ? [aws_iam_role.code_server.arn] : [],
       )
     }
   }

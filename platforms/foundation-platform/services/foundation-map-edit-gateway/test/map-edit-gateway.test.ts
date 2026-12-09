@@ -136,6 +136,53 @@ describe("appending edits", () => {
     expect((await upsert(featureA, "k1")).status).toBe(500);
   });
 
+  it("takes the lanes' second token to read the edits and record folds, never to save an edit (W135)", async () => {
+    const laneToken = "synthetic-lane-writer-token-0123456789abcdef";
+    const lane = { Authorization: `Bearer ${laneToken}` };
+    const body = { feature_id: featureA, op: "delete", editor: "synthetic-staff", idempotency_key: "k2" };
+    expect((await call("/edits/complex?after=0", { headers: lane })).status).toBe(401);
+    env[policy.lane_write_token_binding] = laneToken;
+    expect((await call("/edits/complex?after=0", { headers: lane })).status).toBe(200);
+    expect([401, 403]).not.toContain((await write("/folds/complex", { folded_through_change_seq: 0 }, lane)).status);
+    expect((await write("/edits/complex", body, lane)).status).toBe(403);
+    expect((await upsert(featureA, "k3")).status).toBe(201);
+    env[policy.lane_write_token_binding] = "short";
+    expect((await upsert(featureA, "k4")).status).toBe(500);
+  });
+
+  it("takes the code server's third token to read a unit's head and nothing else (W135)", async () => {
+    const observerToken = "synthetic-observer-token-0123456789abcdefghij";
+    const observer = { Authorization: `Bearer ${observerToken}` };
+    expect((await call("/head/complex", { headers: observer })).status).toBe(401);
+    env[policy.lane_observe_token_binding] = observerToken;
+    const empty = await call("/head/complex", { headers: observer });
+    expect(empty.status).toBe(200);
+    expect(await empty.json()).toEqual({ unit: "complex", change_seq: 0 });
+    expect((await upsert(featureA, "k1")).status).toBe(201);
+    const moved = await (await call("/head/complex", { headers: observer })).json() as { change_seq: number };
+    expect(moved.change_seq).toBeGreaterThan(0);
+    expect((await call("/head/complex?after=0", { headers: observer })).status).toBe(400);
+    expect((await call("/edits/complex?after=0", { headers: observer })).status).toBe(403);
+    expect((await write("/folds/complex", { folded_through_change_seq: 0 }, observer)).status).toBe(403);
+    expect((await write("/head/complex", {}, observer)).status).toBe(405);
+    env[policy.lane_observe_token_binding] = "short";
+    expect((await call("/head/complex", { headers: observer })).status).toBe(500);
+  });
+
+  it("takes the ledger lane's own token to read the edits and nothing else (W135)", async () => {
+    const readerToken = "synthetic-ledger-reader-token-0123456789abcdef";
+    const reader = { Authorization: `Bearer ${readerToken}` };
+    expect((await call("/edits/complex?after=0", { headers: reader })).status).toBe(401);
+    env[policy.lane_read_token_binding] = readerToken;
+    expect((await upsert(featureA, "k1")).status).toBe(201);
+    const listed = await call("/edits/complex?after=0", { headers: reader });
+    expect(listed.status).toBe(200);
+    expect((await write("/folds/complex", { folded_through_change_seq: 0 }, reader)).status).toBe(403);
+    expect((await write("/edits/complex", { feature_id: featureA }, reader)).status).toBe(403);
+    env[policy.lane_read_token_binding] = "short";
+    expect((await call("/edits/complex?after=0", { headers: reader })).status).toBe(500);
+  });
+
   it("replays an idempotency key and refuses its reuse for a different edit", async () => {
     const first = await upsert(featureA, "k1");
     const replay = await upsert(featureA, "k1");

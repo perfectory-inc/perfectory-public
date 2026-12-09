@@ -261,7 +261,8 @@ pub const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED: LakehouseTableContract =
         current_row_predicate: None,
         row_versions: LakehouseRowVersions::Replaced {
             key: LakehouseRowKey::Columns(&["complex_id"]),
-            twin: None,
+            // Root ADR-0626 rule 7: its versions table since it moved to AWS (root ADR-0618 addendum 6).
+            twin: Some("gold.industrial_complex_boundary"),
         },
         columns: GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED_COLUMNS,
         partition_spec: &[],
@@ -273,7 +274,7 @@ pub const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED: LakehouseTableContract =
             "origin is source or edit",
             "geometry_checksum_sha256 is 64 lowercase hex",
         ],
-        // silver.industrial_complex_boundaries 와 silver.map_edit_ledger 에서 파생. 생산자가 overwrite 로 돌아 덮어쓴다.
+        // silver.industrial_complex_boundary 와 silver.map_edit_ledger 에서 파생. 생산자가 overwrite 로 돌아 덮어쓴다.
         load: LakehouseLoadUnit::Derived,
     };
 
@@ -447,7 +448,8 @@ pub const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED: LakehouseTableContract = Lakehous
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["administrative_unit_id"]),
-        twin: None,
+        // Root ADR-0626 rule 7: its versions table since it moved to AWS (root ADR-0618 addendum 4).
+        twin: Some("gold.administrative_boundary"),
     },
     columns: GOLD_ADMINISTRATIVE_BOUNDARY_SERVED_COLUMNS,
     partition_spec: &[],

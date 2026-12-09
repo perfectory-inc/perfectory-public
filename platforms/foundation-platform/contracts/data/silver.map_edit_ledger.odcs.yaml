@@ -110,4 +110,10 @@ customProperties:
       - "change_seq"
   - property: "upstreamDatasets"
     value:
+      - "gold.administrative_boundary"
+      - "gold.industrial_complex_boundary"
       - "map-edit-store"
+      - "silver.administrative_boundary"
+      - "silver.industrial_complex"
+      - "silver.industrial_complex_boundary"
+      - "silver.legal_dong_code"

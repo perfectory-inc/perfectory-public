@@ -110,6 +110,8 @@
           "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs"
         ],
         "tables": [
+          "gold.administrative_boundary",
+          "gold.industrial_complex_boundary",
           "gold.industrial_complex_profile",
           "gold.parcel_boundary",
           "gold.parcel_building_permit",
@@ -240,6 +242,8 @@
           "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs"
         ],
         "tables": [
+          "gold.administrative_boundary",
+          "gold.industrial_complex_boundary",
           "gold.industrial_complex_profile",
           "gold.parcel_boundary",
           "gold.parcel_building_permit",

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export `silver.industrial_complex_boundaries` as the JSONL the PostGIS publisher reads.
+"""Export `silver.industrial_complex_boundary` as the JSONL the PostGIS publisher reads.
 
 `publish-industrial-complex-boundary-postgis` takes a file, like every other publisher in this
 repository. This job is the only thing that can produce it:
@@ -48,7 +48,7 @@ IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 JOB_NAME = "industrial_complex_boundaries_silver_to_postgis_handoff"
 SUMMARY_SCHEMA_VERSION = "foundation-platform.industrial_complex_boundary_postgis_handoff.v1"
 
-BOUNDARIES_CONTRACT_NAME = "silver.industrial_complex_boundaries"
+BOUNDARIES_CONTRACT_NAME = "silver.industrial_complex_boundary"
 COMPLEXES_CONTRACT_NAME = "silver.industrial_complex"
 BOUNDARIES_CONTRACT = load_lakehouse_contract(BOUNDARIES_CONTRACT_NAME)
 COMPLEXES_CONTRACT = load_lakehouse_contract(COMPLEXES_CONTRACT_NAME)
@@ -106,7 +106,7 @@ DEFAULT_MAX_ROWS = 100_000
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Export silver.industrial_complex_boundaries as the JSONL "
+            "Export silver.industrial_complex_boundary as the JSONL "
             "publish-industrial-complex-boundary-postgis reads."
         )
     )
@@ -368,7 +368,7 @@ def current_official_boundaries(boundaries: Any, F: Any) -> Any:
 def project(current_boundaries: Any, complexes: Any, F: Any) -> Any:
     """Joins each boundary to its complex for the code, and shapes the export columns.
 
-    The join is inner and `silver.industrial_complex_boundaries.complex_id` is a required column the
+    The join is inner and `silver.industrial_complex_boundary.complex_id` is a required column the
     Silver writer fills from this same join, so it should drop nothing. `main` compares the counts
     rather than trusting that: a boundary that quietly vanished here would be a complex missing from
     the map with nothing anywhere saying which one.

@@ -100,11 +100,11 @@ lakehouse_spark_run foundation-platform-compute \
   --input "${container_work}/handoff.jsonl" --write-mode iceberg --iceberg-catalog-name lakehouse \
   --summary-output "${container_work}/silver-summary.json" >> "${run_log}" 2>&1
 rm -f "${work}/handoff.jsonl"
-if grep -q "^silver-industrial-complex-boundaries-iceberg-already-ingested" "${run_log}"; then
+if grep -q "^silver-industrial-complex-boundary-iceberg-already-ingested" "${run_log}"; then
   finish unchanged "reason=already_loaded object=${key}"
   exit 0
 fi
-grep -q "^silver-industrial-complex-boundaries-iceberg-write-ok" "${run_log}"
+grep -q "^silver-industrial-complex-boundary-iceberg-write-ok" "${run_log}"
 
 # 5. 타일: 편집이 없어도 새 Silver 로 굽는다.
 FOUNDATION_MAP_EDIT_FOLD_FORCE=1 "${RELEASE_ROOT}/scripts/ops/map-edit-fold.sh" complex >> "${run_log}" 2>&1
