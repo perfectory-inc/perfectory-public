@@ -255,12 +255,24 @@ def source_commit(c: dict, stack: dict) -> str:
 
 
 def source_verdict(recorded: str | None, candidate: str) -> str:
-    """`apply` when the files to apply are those the state recorded or newer; `skip` when they are older, or on
-    another line of history (an apply of them would undo a newer one)."""
+    """What the state's record (`recorded`, the source_commit of what is applied) says of this checkout's files
+    (`candidate`, the newest change to them at or below HEAD): `apply` when the record is none, the same or older (a
+    rollback by another run leaves an older one, W133 2026-12-09); `skip` only when it is newer, which an apply would
+    undo. A record outside this history (neither older nor newer: a hand apply of another line, or a commit this
+    checkout has not fetched) fails, naming it, rather than skipping every run after it."""
     if not recorded or recorded == candidate:
         return "apply"
-    ancestor = subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", recorded, candidate], check=False)
-    return "apply" if ancestor.returncode == 0 else "skip"
+
+    def ancestor(older: str, newer: str) -> bool:
+        return subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", older, newer], capture_output=True,
+                              check=False).returncode == 0
+
+    if ancestor(recorded, candidate):
+        return "apply"
+    if ancestor(candidate, recorded):
+        return "skip"
+    raise fail(f"the state records {recorded}, which is neither older nor newer than {candidate} in main's history: "
+               "apply infra/aws-ci from a commit of main (docs/runbooks/aws-platform.md) and the next run compares again")
 
 
 def recorded_source(stack_dir: pathlib.Path, env: dict, inputs: pathlib.Path) -> str | None:
@@ -1020,7 +1032,8 @@ def main(argv: list[str] | None = None) -> int:
     pr = sub.add_parser("pull-request")
     pr.add_argument("--ref", default="origin/main")
     check = sub.add_parser("check-plans", help="plan every AWS stack without the lock (the self-check after an apply of infra/aws-ci)")
-    check.add_argument("--commit", required=True, help="the release whose images the stacks run")
+    check.add_argument("--commit", required=True, help="the release whose images the stacks run (40 hex), or `newest`: "
+                       "the newest release of HEAD, as a pull request's plan has")
     check.add_argument("--summary", help="append the plans' names to this Markdown file")
     back = sub.add_parser("rollback", help="apply a stack as it was before its last change (root ADR-0640 D4)")
     back.add_argument("stack")
@@ -1042,7 +1055,7 @@ def main(argv: list[str] | None = None) -> int:
     if arguments.command == "pull-request":
         return pull_request(arguments.ref)
     if arguments.command == "check-plans":
-        body, ok = plan_every_stack(arguments.commit)
+        body, ok = plan_every_stack(newest("HEAD") if arguments.commit == "newest" else arguments.commit)
         if arguments.summary:
             with open(arguments.summary, "a", encoding="utf-8") as handle:
                 handle.write(f"### The plan role plans every stack (root ADR-0640 D4)\n\n{body}\n")

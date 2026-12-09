@@ -8,18 +8,20 @@ name: aws-apply
 # under this workflow; the commit that changed this file has its own release, tools/ci/change-scope.json). Each job
 # checks out that commit, so code and images are one commit, assumes its role, plans its stack and applies a plan that
 # is not empty. First the CI's own permissions (infra/aws-ci, root ADR-0640) with the IAM pipeline role, in environment
-# aws-ci-iam, from main's HEAD rather than the release (they run no image; W133: an older release undid a newer fix),
-# never older than the commit its state recorded: when they changed, a job of aws-platform-prod plans every stack as the plan role and, if one fails, a fresh
-# aws-ci-iam job applies infra/aws-ci as it was before its last change, so a merged change cannot leave every pull
-# request unable to plan. Then, as the apply
-# role (it trusts only environment aws-platform-prod; both environments let only main in), whatever the CI's apply
-# gave: the Lakekeeper canary (root ADR-0633: a job, not a stack; it runs only when prod's plan changes its inputs,
+# aws-ci-iam, from main's HEAD rather than the release and on every run whether or not a release applies (they run no
+# image; W133: an older release undid a newer fix, and runs that chose no release left a rollback applied), never older
+# than the commit its state recorded: when they changed, a job of aws-platform-prod plans every stack at main's HEAD
+# with the newest release's images as the plan role and, if one fails, a fresh aws-ci-iam job applies infra/aws-ci as
+# it was last applied, so a merged change cannot leave every pull request unable to plan. Then, as the apply role (it
+# trusts only environment aws-platform-prod; both environments let only main in), whatever the CI's apply gave: the
+# Lakekeeper canary (root ADR-0633: a job, not a stack; it runs only when prod's plan changes its inputs,
 # terraform_data.canary_inputs), then Lakekeeper prod (a manual snapshot of its database first), then platform (after
 # the catalog, whatever its result: W109g, W131). Each runs after the CI's job whatever its result: the order only.
 # Lakekeeper dev is retired: its job destroys it (the contract's ci.stacks.lakekeeper-dev.retired) and then has nothing
-# to do. The CI identity's fixed layer (infra/aws-ci-root) only SSO applies; its job fails while that stack has changes,
-# and stops nothing. One job per stack and one concurrency group per stack. A failed job tells the platform's alarm
-# topic, which AWS Chatbot carries to Slack. workflow_dispatch applies main's newest release again.
+# to do. The CI identity's fixed layer (infra/aws-ci-root) only SSO applies; its job plans main's HEAD on every run,
+# fails while that stack has changes, and stops nothing. One job per stack and one concurrency group per stack. A
+# failed job tells the platform's alarm topic, which AWS Chatbot carries to Slack. workflow_dispatch applies main's
+# newest release again.
 on:
   workflow_run:
     workflows: [foundation-release-build]
@@ -331,8 +333,10 @@ jobs:
     # scripts and infra/aws-ci alone (its one provider pinned by its lock file): every other stack's plan, with
     # third-party providers and modules, runs in another environment, so no token they can mint is one the IAM pipeline
     # role trusts.
-    needs: [target]
-    if: ${{ needs.target.outputs.commit != '' }}
+    # Every run of main, whether or not the target job chose a release: they need no image. Gated on the release, runs
+    # 48203570093, 48203587351 and 48205438275 (2026-12-09) chose none (the newest predated this workflow) and skipped
+    # this job, which left an earlier run's rollback applied (W133).
+    if: ${{ github.ref == 'refs/heads/main' }}
     name: Apply the CI's own permissions
     runs-on: ubuntu-24.04
     timeout-minutes: 50
@@ -368,21 +372,19 @@ jobs:
           role-duration-seconds: 3600
       - name: Plan and apply
         id: apply
-        env:
-          COMMIT: ${{ needs.target.outputs.commit }}
-        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply ci --commit "$COMMIT" --github-output --summary "$GITHUB_STEP_SUMMARY"
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply ci --github-output --summary "$GITHUB_STEP_SUMMARY"
       - name: Tell the alarm channel the apply failed
         if: ${{ failure() }}
         env:
-          COMMIT: ${{ needs.target.outputs.commit }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 scripts/deploy/aws-stack.py notify ci --commit "$COMMIT" --run "$RUN_URL"
+        run: python3 scripts/deploy/aws-stack.py notify ci --commit "$GITHUB_SHA" --run "$RUN_URL"
 
   ci-check:
     # Root ADR-0640 D4: when the CI's permissions changed, the plan role (it trusts this environment, and reads only what
     # the apply role here reads already) plans every stack, so a merged change that left pull requests unable to plan
-    # is found at once. Its failure is told by the rollback below (the plan role publishes nothing).
-    needs: [target, ci]
+    # is found at once. Its failure is told by the rollback below (the plan role publishes nothing). It plans main's HEAD
+    # with the newest release's images, as a pull request's plan does (W133: not the release, which may be none).
+    needs: [ci]
     if: ${{ needs.ci.outputs.changes == 'true' }}
     name: Plan every stack as the plan role
     runs-on: ubuntu-24.04
@@ -398,7 +400,9 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-          ref: ${{ needs.target.outputs.commit }}
+          # The history the newest release is found in.
+          fetch-depth: 0
+          filter: blob:none
       - name: Generate the declared artifacts (root ADR-0418)
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
@@ -412,9 +416,7 @@ jobs:
           role-session-name: aws-apply-ci-check-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Plan every stack
-        env:
-          COMMIT: ${{ needs.target.outputs.commit }}
-        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py check-plans --commit "$COMMIT" --summary "$GITHUB_STEP_SUMMARY"
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py check-plans --commit newest --summary "$GITHUB_STEP_SUMMARY"
 
   ci-rollback:
     # Root ADR-0640 D4: the plan role could not plan every stack after the CI's permissions changed. A fresh job of the
@@ -423,7 +425,7 @@ jobs:
     # state) and fails, which the alarm tells: revert or fix that change, which pull requests can plan again. No newer
     # apply of infra/aws-ci runs between this run's ci job and this one: the workflow's concurrency group runs one run at
     # a time on main (test_aws_ci_identity.py holds it).
-    needs: [target, ci, ci-check]
+    needs: [ci, ci-check]
     if: ${{ !cancelled() && needs.ci-check.result == 'failure' }}
     name: Roll the CI's own permissions back
     runs-on: ubuntu-24.04
@@ -464,13 +466,13 @@ jobs:
       - name: Tell the alarm channel the apply failed
         if: ${{ failure() }}
         env:
-          COMMIT: ${{ needs.target.outputs.commit }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 scripts/deploy/aws-stack.py notify ci --commit "$COMMIT" --run "$RUN_URL"
+        run: python3 scripts/deploy/aws-stack.py notify ci --commit "$GITHUB_SHA" --run "$RUN_URL"
 
   ci-root:
-    needs: [target]
-    if: ${{ needs.target.outputs.commit != '' }}
+    # main's HEAD on every run, as the ci job: the fixed layer runs no image, and the SSO apply is of a merged commit, not
+    # a release (W133).
+    if: ${{ github.ref == 'refs/heads/main' }}
     name: Check the CI identity's fixed layer needs no SSO apply
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -485,7 +487,6 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-          ref: ${{ needs.target.outputs.commit }}
       - name: Generate the declared artifacts (root ADR-0418)
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
@@ -503,6 +504,5 @@ jobs:
       - name: Tell the alarm channel the apply failed
         if: ${{ failure() }}
         env:
-          COMMIT: ${{ needs.target.outputs.commit }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 scripts/deploy/aws-stack.py notify ci-root --commit "$COMMIT" --run "$RUN_URL"
+        run: python3 scripts/deploy/aws-stack.py notify ci-root --commit "$GITHUB_SHA" --run "$RUN_URL"
