@@ -35,8 +35,8 @@ fn command() -> clap::Command {
 /// nothing.
 #[must_use]
 pub fn lookup(name: &str) -> Option<String> {
-    debug_assert!(NAMES.contains(&name), "undeclared setting {name}");
     static GIVEN: OnceLock<Option<clap::ArgMatches>> = OnceLock::new();
+    debug_assert!(NAMES.contains(&name), "undeclared setting {name}");
     GIVEN
         .get_or_init(|| {
             command()
