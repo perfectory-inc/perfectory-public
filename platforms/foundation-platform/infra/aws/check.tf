@@ -245,7 +245,6 @@ resource "aws_sfn_state_machine" "check" {
           Cluster                  = aws_ecs_cluster.platform.arn
           TaskDefinition           = aws_ecs_task_definition.check.arn
           CapacityProviderStrategy = [for each in local.contract.ecs.run_capacity_provider_strategy : { CapacityProvider = each.capacityProvider, Weight = each.weight }]
-          StartedBy                = "{% $substring($states.context.Execution.Name, 0, 36) %}"
           NetworkConfiguration = {
             AwsvpcConfiguration = {
               Subnets        = [for subnet in aws_subnet.private : subnet.id]
