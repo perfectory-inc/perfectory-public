@@ -20,7 +20,7 @@ use stewardship_domain::fold::{FoldHandoff, StewardEvidence, FOLD_HANDOFF_SCHEMA
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
 /// The table the fold appends to.
-pub const LINEAGE_TABLE: &str = "silver.parcel_lineage";
+pub const LINEAGE_TABLE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
 
 const REFUSALS_SQL: &str = include_str!("lineage_steward_fold_stage/refusals.sql");
 const ROWS_SQL: &str = include_str!("lineage_steward_fold_stage/rows.sql");

@@ -46,7 +46,7 @@ pub const PHOTO_SOURCE: &str = "silver.court_auction_item_photo";
 /// The site's 공통코드.
 pub const CODE_SOURCE: &str = "silver.court_auction_code";
 /// The parcel lineage an item on a retired PNU is carried by.
-pub const LINEAGE_SOURCE: &str = "silver.parcel_lineage";
+pub const LINEAGE_SOURCE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
 /// What the rules are; part of the build's code version.
 pub const RULES_VERSION: &str = "parcel-court-auction-duckdb-v1";
 /// The registry's current revision of the document.
@@ -740,7 +740,7 @@ impl KindVersionsStage for CourtAuctionKind {
              CREATE OR REPLACE TEMP TABLE carry_sources AS SELECT DISTINCT source_pnu AS pnu FROM located \
                WHERE source_pnu IS NOT NULL AND source_pnu NOT IN ( \
                  SELECT pnu FROM read_parquet('{dir_text}/served{suffix}/*/*.parquet'));",
-            lineage = source.of(LINEAGE_SOURCE)?
+            lineage = crate::parcel_lineage_stage::current_lineage(&source.of(LINEAGE_SOURCE)?)
         ))?;
         read_millis.insert(LINEAGE_SOURCE.to_owned(), elapsed(at));
         crate::lineage_carry_stage::carry_tables(connection)?;
