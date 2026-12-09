@@ -9,7 +9,7 @@
 //! the table records already, and a new history or new rules is a build. The lineage lane runs it
 //! (`run-lineage-stewardship`, `STEPS=lineage`), before the derive that reads it.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt::Write as _};
 
 use anyhow::{ensure, Context};
 use lakehouse_domain::{SILVER_LAND_TRANSFER_HISTORY, SILVER_LAND_TRANSFER_RELATION};
@@ -41,10 +41,10 @@ pub const APPENDED: &str = "land_transfer_relation_appended";
 #[must_use]
 pub fn code_version() -> String {
     let digest = Sha256::digest(RELATIONS_SQL.as_bytes());
-    digest[..8]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    digest[..8].iter().fold(String::new(), |mut hex, byte| {
+        let _ = write!(hex, "{byte:02x}");
+        hex
+    })
 }
 
 /// The id of the build of the history at `history_snapshot` by these rules: what the table records.
@@ -71,9 +71,10 @@ pub struct RelationBuild {
     pub parse: BTreeMap<String, BTreeMap<String, u64>>,
 }
 
-/// Builds the lines of the history read at `history` (its pinned relation,
-/// `duckdb_parquet_stage::table_at`) into [`APPENDED`], compared with `current`: the table's rows
-/// the build compares with (`silver_load_pass::PassRows::current`).
+/// Builds the lines of the history read at `history` into [`APPENDED`].
+///
+/// `history` is its pinned relation (`duckdb_parquet_stage::table_at`); `current` is the table's
+/// rows the build compares with (`silver_load_pass::PassRows::current`).
 ///
 /// # Errors
 /// A build id holding a quote, or a `DuckDB` failure.
