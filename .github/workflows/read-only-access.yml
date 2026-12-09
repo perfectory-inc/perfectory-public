@@ -34,6 +34,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/ci/read_only_drift.py
+            platforms/foundation-platform/orchestration/dags/redact.py
             platforms/foundation-platform/config/aws-platform.contract.json
           sparse-checkout-cone-mode: false
       - name: Assume the alarm role

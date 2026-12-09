@@ -29,6 +29,10 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(ROOT / "platforms/foundation-platform/orchestration/dags"))
+from redact import redact  # noqa: E402
+
 CONTRACT = ROOT / "platforms/foundation-platform/config/aws-platform.contract.json"
 REFERENCE = "https://servicereference.us-east-1.amazonaws.com/"
 ITEM = "read-only-access-data-read"
@@ -75,7 +79,7 @@ def uncovered(granted: set[str], read_only: dict) -> list[str]:
 def aws(*args: str) -> object:
     result = subprocess.run(["aws", "iam", *args, "--output", "json"], capture_output=True, text=True, check=False)
     if result.returncode != 0:
-        raise RuntimeError(f"aws iam {args[0]}: {result.stderr.strip()[-300:]}")
+        raise RuntimeError(f"aws iam {args[0]}: {redact(result.stderr).strip()[-300:]}")
     return json.loads(result.stdout)
 
 
