@@ -13,9 +13,8 @@
 //!   listed file whatever the limits (`unfetched`: files, bytes, the oldest provider date and each file,
 //!   `unfetched_by_source`),
 //!   which the lane's Dagster check holds to the contract's bound (root ADR-0514 §3, the host's "listed but not in
-//!   Bronze" page). Until the ledger holds the host's rows of the listed sources it
-//!   collects it says it waits for their import (`ledger_pool::awaiting_import`): it listed, and it neither reads the
-//!   ledger's objects nor plans a file.
+//!   Bronze" page). It no longer waits for the host ledger's import (`ledger_pool::awaiting_import`): every host
+//!   export is imported (root ADR-0616 A4, note 2026-12-09), so a source the host never collected starts from nothing.
 //! - `collect-vworld-dataset-files`, the run of the partitions Dagster starts once they are added: the listing
 //!   again, cut to the releases `..._FILE_IDS` names (comma separated), collected into Bronze by
 //!   `ingest-vworld-dataset-files` (content-addressed keys, a release Bronze holds skipped), then the members of the
@@ -210,25 +209,6 @@ fn job_sources(catalog: &Value, collection: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The sources of the inventory's jobs that list a file this lane collects (not a RAON selection archive, root
-/// ADR-0170): the ones whose host ledger rows the lane waits for. A dataset whose files are all archives has no row
-/// the host's sweep wrote, so the lane does not wait for it; the archives of the other sources ride their wait.
-fn collected_sources(inventory: &Value) -> BTreeSet<String> {
-    inventory["jobs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|job| {
-            job["files"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|file| file["download_kind"] != "selection_archive")
-        })
-        .filter_map(|job| job["source_slug"].as_str().map(str::to_owned))
-        .collect()
-}
-
 pub(crate) fn read_json(path: &Path) -> anyhow::Result<Value> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("failed to read {}", path.display()))?;
@@ -250,16 +230,6 @@ pub async fn run() -> anyhow::Result<()> {
     sweep.sources()?;
     let inventory = sweep.inventory().await?;
     let database_url = settings::required("DATABASE_URL")?;
-    let pool = ledger_pool::connect(&database_url)
-        .await
-        .context("cannot connect to the Foundation database")?;
-    let outstanding =
-        ledger_pool::awaiting_import(&pool, &collected_sources(&read_json(&inventory)?)).await;
-    pool.close().await;
-    if let Some(outstanding) = outstanding? {
-        waiting(&outstanding);
-        return Ok(());
-    }
     let lacked = files_bronze_lacks(&inventory, sweep.max_new_bytes()?, &database_url).await?;
     let archives =
         crate::vworld_raon_archives_collect::plan_archives(&sweep, &inventory, &database_url)

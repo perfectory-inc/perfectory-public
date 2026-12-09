@@ -118,22 +118,6 @@ fn each_release_reports_its_object_and_the_ledgers_checksum() -> anyhow::Result<
 }
 
 #[test]
-fn the_lane_waits_only_for_sources_it_collects_a_file_of() -> anyhow::Result<()> {
-    let mut archive = file("3", "2026-09-11");
-    archive["download_kind"] = json!("selection_archive");
-    let listed = json!({"jobs": [
-        {"source_slug": "vworldkr__synthetic", "files": [file("1", "2026-09-11"), archive.clone()]},
-        {"source_slug": "vworldkr__archives_only", "files": [archive]},
-        {"source_slug": "vworldkr__empty", "files": []}
-    ]});
-    assert_eq!(
-        collected_sources(&listed),
-        BTreeSet::from(["vworldkr__synthetic".to_owned()])
-    );
-    Ok(())
-}
-
-#[test]
 fn the_plan_names_each_release_s_endpoint_and_a_files_run_lists_only_those() {
     // W123n: every RAON file's run listed every endpoint (108 s of its 270 s, 2026-12-03); its plan now names the
     // endpoint of each release it gives, and the files run keeps the collection plan's jobs of those endpoints.
