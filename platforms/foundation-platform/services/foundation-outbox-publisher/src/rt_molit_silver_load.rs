@@ -2,8 +2,7 @@
 //! ADR-0559).
 //!
 //! The lane's Dagster multi-asset runs it over the plan directories of `silver.real_transaction`
-//! (`orchestration/dagster/rt_molit_lane.py`, root ADR-0616 §8; until the lane moves to AWS the Spark
-//! job keeps loading on the data host). `DuckDB` inside the publisher reads every planned export once
+//! (root ADR-0616 §8). `DuckDB` inside the publisher reads every planned RTMS API object once
 //! (`foundation_publisher_silver::rt_molit_silver_stage`), reads the served parcels their lots can
 //! ask about once, and then, oldest landing first, adds each object to the pass of each table it
 //! writes (`silver_load_lane::TablePass`): the lines not loaded to `silver.real_transaction_rejected`
@@ -15,8 +14,9 @@
 //! pass's. A quarantined export is recorded with no row. An object not started before the contract's
 //! run time budget is left unrecorded, so the next run's plan owes it again.
 //! It was `rt_molit_real_transaction.py load` (Spark). `run-rt-molit-real-transaction-silver` is the AWS lane's one
-//! command (`silver_load_lane::run_passes`, root ADR-0635 §2, B3): the same `load` over one plan of both sources, the
-//! rt.molit bulk exports and the data.go.kr RTMS API pages (`api_pages`).
+//! command (`silver_load_lane::run_passes`, root ADR-0635 §2, B3): the same `load` over one plan of the data.go.kr
+//! RTMS API objects (`api_pages`); the rt.molit bulk exports stay in Bronze and are no input (root ADR-0348 addendum
+//! 2026-12-09).
 //!
 //! Before the summary, one Dagster Pipes `report_asset_check` line per table and result check
 //! (orchestration/dagster/load_checks.py): every object's rows were committed whole, repeat no key
@@ -42,7 +42,7 @@ use foundation_publisher_silver::{
     rt_molit_silver_stage::{
         link_bound_breached, load_reference, month_changes, place_export, planned_objects,
         read_parcels, rejected_share, stage_export, Pins, PlannedObject, RtMolitSource, Staged,
-        API_SOURCE_PREFIX, REJECTED_TABLE, TABLE,
+        REJECTED_TABLE, TABLE,
     },
     silver_changes::{result_checks, ResultChecks},
 };
@@ -186,32 +186,9 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         "rt-molit-real-transaction.contract.json",
     )?;
     let source = RtMolitSource::compiled()?;
-    // The rt.molit bulk exports (the host collector's, history only once it is off) and the RTMS API pages.
-    let mut slugs: Vec<String> = source
-        .source_slugs()
-        .split(',')
-        .map(str::to_owned)
-        .collect();
-    // The bulk history comes once through the host export and the AWS import (root ADR-0616 A4): the API months
-    // loaded before it would be replaced by the older bulk exports loaded after, so nothing loads until it is in.
-    let ledger = crate::bronze_ledger_objects::ledger_from_env().await?;
-    let outstanding = foundation_publisher_core::ledger_pool::awaiting_import(
-        &ledger,
-        &slugs.iter().cloned().collect::<BTreeSet<_>>(),
-    )
-    .await?;
-    ledger.close().await;
-    if let Some(outstanding) = outstanding {
-        foundation_publisher_core::pipes::not_ready(&outstanding);
-        foundation_publisher_core::pipes::outcome("waiting", None);
-        return Ok(());
-    }
-    slugs.extend(
-        source
-            .datasets
-            .iter()
-            .map(|dataset| format!("{API_SOURCE_PREFIX}{dataset}")),
-    );
+    // Root ADR-0348 addendum 2026-12-09 (owner): the RTMS API objects only. The rt.molit bulk exports stay in Bronze,
+    // never deleted, and are no input of Silver; nothing waits for their history import any more.
+    let slugs = source.source_slugs();
     let lane = LanePlan {
         name: "rt-molit-real-transaction-silver",
         sources: vec![PlanSource {
@@ -276,7 +253,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
                 contract(TABLE)?,
                 object,
                 index,
-                (&run.source, run.ingested_at_epoch_seconds, plan_root),
+                (&run.source, run.ingested_at_epoch_seconds),
             )?);
         }
         let read = read_parcels(stage, &pins, contract(PARCEL_TABLE)?, objects.len())?;
