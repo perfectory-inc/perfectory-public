@@ -28,7 +28,7 @@ impl Default for TrafficConfig {
 impl TrafficConfig {
     /// Reads the traffic budget from process environment variables.
     pub fn from_env() -> anyhow::Result<Self> {
-        Self::from_vars(|key| std::env::var(key).ok())
+        Self::from_vars(crate::environment::lookup)
     }
 
     fn from_vars(lookup: impl Fn(&str) -> Option<String>) -> anyhow::Result<Self> {

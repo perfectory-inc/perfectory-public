@@ -129,8 +129,7 @@ fn credential(which: &str) -> anyhow::Result<Option<String>> {
         .as_array()
         .map_or(&[][..], Vec::as_slice);
     let read = |name: &str| {
-        std::env::var(name)
-            .ok()
+        crate::environment::lookup(name)
             .map(|value| value.trim().to_owned())
             .filter(|value| !value.is_empty())
     };
@@ -235,6 +234,27 @@ mod tests {
              "brkrAsortCodeNm": "공인중개사", "ofcpsSeCodeNm": "대표", "bsnmCmpnm": "합성중개"},
             {"brkrNm": " 홍길동 ", "crqfcNo": "99999-0002", "jurirno": "99999-2026-00002"}
         ], "totalCount": "2", "pageNo": "1", "numOfRows": "1000"}})
+    }
+
+    /// Every name `credential` reads is one the server declares (`environment::NAMES`).
+    #[test]
+    fn every_credential_name_the_contract_gives_is_declared() -> Result<(), serde_json::Error> {
+        let contract: Value = serde_json::from_str(NAMING_CONTRACT)?;
+        for which in ["api_key", "domain"] {
+            let names = &contract["compatibility_migrations"]["foundation-vworld-credentials"]
+                ["credentials"][which];
+            let aliases = names["deprecated_aliases"]
+                .as_array()
+                .map_or(&[][..], Vec::as_slice);
+            for name in std::iter::once(&names["canonical"]).chain(aliases) {
+                let name = name.as_str().unwrap_or_default();
+                assert!(
+                    crate::environment::NAMES.contains(&name),
+                    "the {which} name {name:?} is not declared in environment.rs"
+                );
+            }
+        }
+        Ok(())
     }
 
     #[test]

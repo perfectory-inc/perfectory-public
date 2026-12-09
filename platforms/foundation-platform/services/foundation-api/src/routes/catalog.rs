@@ -938,7 +938,7 @@ fn parse_marker_tile_y_pbf(raw: &str) -> Result<u32, ApiError> {
 
 /// HTTP 응답으로 매핑되는 공용 에러.
 fn db_reference_marker_tile_enabled() -> bool {
-    db_reference_marker_tile_enabled_from_vars(|key| std::env::var(key).ok())
+    db_reference_marker_tile_enabled_from_vars(crate::environment::lookup)
 }
 
 fn db_reference_marker_tile_enabled_from_vars(lookup: impl Fn(&str) -> Option<String>) -> bool {

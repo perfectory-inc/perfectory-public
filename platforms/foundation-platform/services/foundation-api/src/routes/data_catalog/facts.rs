@@ -619,11 +619,8 @@ struct Scheduler {
 
 impl Scheduler {
     fn from_env() -> Option<Self> {
-        let value = |name: &str| {
-            std::env::var(name)
-                .ok()
-                .filter(|value| !value.trim().is_empty())
-        };
+        let value =
+            |name: &str| crate::environment::lookup(name).filter(|value| !value.trim().is_empty());
         Some(Self {
             api: value(SCHEDULER_API_URL_ENV)?
                 .trim_end_matches('/')

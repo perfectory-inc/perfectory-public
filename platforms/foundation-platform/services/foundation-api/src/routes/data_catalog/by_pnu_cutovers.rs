@@ -32,10 +32,10 @@ const SHOWN: usize = 20;
     )
 )]
 pub(super) async fn by_pnu_cutovers(State(_state): State<Arc<AppState>>) -> Json<ByPnuCutovers> {
-    let Some(switches) = std::env::var_os(SWITCHES_ENV) else {
+    let Some(switches) = crate::environment::lookup(SWITCHES_ENV) else {
         return Json(unread(format!("{SWITCHES_ENV} is not set on this host")));
     };
-    let progress = std::env::var_os(PROGRESS_ENV);
+    let progress = crate::environment::lookup(PROGRESS_ENV);
     Json(read(
         &Path::new(&switches).join("cutover.d"),
         progress.as_deref().map(Path::new),

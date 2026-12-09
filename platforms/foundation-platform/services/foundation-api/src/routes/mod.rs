@@ -946,8 +946,8 @@ fn cors_layer_from_env() -> CorsLayer {
 }
 
 fn cors_allowed_origins_from_env() -> Vec<HeaderValue> {
-    let raw = std::env::var("FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS").ok();
-    let runtime_env = std::env::var(FOUNDATION_PLATFORM_RUNTIME_ENV).ok();
+    let raw = crate::environment::lookup("FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS");
+    let runtime_env = crate::environment::lookup(FOUNDATION_PLATFORM_RUNTIME_ENV);
     cors_allowed_origins_from(raw.as_deref(), runtime_env.as_deref())
 }
 

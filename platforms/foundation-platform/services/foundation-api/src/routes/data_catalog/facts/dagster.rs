@@ -68,8 +68,7 @@ pub(in crate::routes::data_catalog) struct Dagster {
 
 impl Dagster {
     pub(in crate::routes::data_catalog) fn from_env() -> Option<Self> {
-        std::env::var(API_URL_ENV)
-            .ok()
+        crate::environment::lookup(API_URL_ENV)
             .map(|value| value.trim().trim_end_matches('/').to_owned())
             .filter(|value| !value.is_empty())
             .map(|api| Self { api })
