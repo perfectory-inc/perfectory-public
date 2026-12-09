@@ -31,10 +31,12 @@ use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableCon
 use lakehouse_infrastructure::IcebergSnapshotManifestList;
 
 use super::DuckDbParquetStage;
+use first_load::{empty_table, first_append, short_name, synthetic_row};
 
 mod checkpoint;
 mod complex_boundary_first_load;
 mod engine_config;
+mod first_load;
 mod kept_records;
 mod legal_dong_first_load;
 mod lineage_run_first_load;
@@ -138,6 +140,7 @@ async fn catalog_partitioned(
             "date" => PrimitiveType::Date,
             "boolean" => PrimitiveType::Boolean,
             "timestamp" => PrimitiveType::Timestamptz,
+            "binary" => PrimitiveType::Binary,
             decimal if decimal.starts_with("decimal(") => {
                 let (precision, scale) = decimal
                     .trim_start_matches("decimal(")
@@ -703,96 +706,6 @@ fn a_stage_opens_only_where_its_jobs_declared_disk_fits() {
     assert!(!super::leaves_room(54 * GIB, ceiling, 40 * GIB));
     // A disk already under the spill ceiling fits nothing more.
     assert!(!super::leaves_room(10 * GIB, 18 * GIB, 1));
-}
-
-/// One synthetic row of `contract` (PNU under the synthetic 99999 code, 2099 times), every column
-/// filled by its type.
-fn synthetic_row(contract: &LakehouseTableContract) -> anyhow::Result<String> {
-    let columns = contract
-        .columns
-        .iter()
-        .map(|column| {
-            let value = match (column.name, column.logical_type) {
-                ("pnu", _) => "'9999900000000000000'",
-                (_, "string") => "'synthetic'",
-                (_, "long") => "CAST(99001 AS BIGINT)",
-                (_, "int") => "CAST(1 AS INTEGER)",
-                (_, "double") => "CAST(1.5 AS DOUBLE)",
-                (_, "decimal(18,2)") => "CAST(1.5 AS DECIMAL(18,2))",
-                (_, "binary") => "CAST('synthetic' AS BLOB)",
-                (_, "date") => "DATE '2099-01-01'",
-                (_, "boolean") => "true",
-                (_, "timestamp") => "to_timestamp(4071006245)",
-                (_, other) => anyhow::bail!("this test has no value for {other}"),
-            };
-            Ok(format!("{value} AS {}", column.name))
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    Ok(format!("SELECT {}", columns.join(", ")))
-}
-
-/// `file` appended as `object` into `table` while it is empty, as a publisher Silver load appends
-/// it: a commit that records the object, pinned on the head the rows were compared against (none
-/// yet). Returns the commit's parent and its added rows.
-async fn first_append(
-    catalog: &Arc<dyn Catalog>,
-    table: &'static LakehouseTableContract,
-    file: StagedFile,
-    object: &str,
-) -> anyhow::Result<(Option<i64>, u64)> {
-    let short = short_name(table)?;
-    let object = object.to_owned();
-    let (snapshot, parent, added) = appended(
-        LakehouseDataCommitter::new(Arc::clone(catalog))
-            .append_at_head(
-                DataAppend {
-                    table_name: table.table_name,
-                    contract: table,
-                    files: std::slice::from_ref(&file),
-                    batch: std::slice::from_ref(&object),
-                    already_ingested: &BTreeSet::new(),
-                    summary: BTreeMap::new(),
-                },
-                None,
-            )
-            .await?,
-    )?;
-    // The table's own record of the commit: the publisher's snapshot scan reads no `double`
-    // column, and some of these tables hold one.
-    let loaded = catalog
-        .load_table(&TableIdent::from_strs(["silver", short])?)
-        .await?;
-    let current = loaded
-        .metadata()
-        .current_snapshot()
-        .context("a current snapshot")?;
-    assert_eq!(current.snapshot_id(), snapshot.snapshot_id, "{short}");
-    let recorded = &current.summary().additional_properties;
-    assert_eq!(
-        recorded["foundation.ingest-batch-objects"], object,
-        "{short}"
-    );
-    Ok((parent, added))
-}
-
-fn short_name(table: &LakehouseTableContract) -> anyhow::Result<&'static str> {
-    Ok(table
-        .table_name
-        .split_once('.')
-        .context("namespace.table")?
-        .1)
-}
-
-/// `table` created empty under `root`, and its write shape.
-async fn empty_table(
-    root: &Path,
-    table: &'static LakehouseTableContract,
-) -> anyhow::Result<(Arc<dyn Catalog>, TableShape)> {
-    let catalog = catalog_with(&root.join(short_name(table)?), table).await?;
-    let shape = LakehouseDataCommitter::new(Arc::clone(&catalog))
-        .table_shape(table.table_name)
-        .await?;
-    Ok((catalog, shape))
 }
 
 /// The 차세대 온비드 Silver load's first object into each of its eight empty tables (root
