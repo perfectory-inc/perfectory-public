@@ -74,7 +74,7 @@ fn the_snapshot_and_the_recorded_changes_are_written_as_the_rules_read_them() ->
 /// Root ADR-0318 §8: the history is events. A load appends only the events the table does not hold,
 /// so a link an earlier file appended is read like one the newest file did; a quarantined or earlier
 /// one never, and a repeated one once.
-/// Every dated, unquarantined link, of every year (root ADR-0150 2026-12-09 addendum: no floor).
+/// Every dated, unquarantined link, of every year (root ADR-0645 §4(a): no floor).
 #[test]
 fn the_official_links_are_every_files_dated_links() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;

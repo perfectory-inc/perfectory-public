@@ -345,7 +345,59 @@ Land = tuple[str, float]
 
 # A pair from these sources is an inference, so official evidence of the same change supersedes it
 # (`official_contradiction`, root ADR-0329); a steward's pair is a person's and is only reported.
-DERIVED_SOURCES = ("derived:parcel-jibun:", "derived:code-go-kr:date+name:")
+DERIVED_SOURCES = ("derived:parcel-jibun:", "derived:code-go-kr:date+name:", "derived:code-go-kr:name-key:")
+# The end of a 읍·면·동 name that a promotion or a new parent changes while the place stays (구지면 → 구지읍).
+UNIT_SUFFIX = re.compile(r"(읍|면|동)$")
+
+
+def name_key(row: Mapping[str, str]) -> tuple[str, ...] | None:
+    """The name rule 4 matches a 동·리 on (root ADR-0645 §4(b)): a 읍면동 by its name without the
+    읍·면·동 at its end, a 리 by that stem of its 읍면 and its own name. None for a 시도 or 시군구."""
+
+    level = code_level(row["region_cd"])
+    parts = row["full_name"].split()
+    if level == "eupmyeondong" and parts:
+        return (level, UNIT_SUFFIX.sub("", parts[-1]))
+    if level == "ri" and len(parts) >= 2:
+        return (level, UNIT_SUFFIX.sub("", parts[-2]), parts[-1])
+    return None
+
+
+def name_key_candidates(rows: Sequence[Mapping[str, str]]) -> dict[str, set[str]]:
+    """{abolished 동·리: the codes of its level and name key (`name_key`) created on its 폐지일 or the
+    day after and not abolished that same day}: rule 4's candidates, read from the code table alone."""
+
+    created: dict[tuple[str, tuple[str, ...]], set[str]] = {}
+    for row in rows:
+        key = name_key(row)
+        born, ended = row.get("created_date") or "", row.get("abolished_date") or ""
+        # A row abolished the day it was created (the 직할시 rows of 1995-01-01) names no place to move to.
+        if key is not None and born and not (ended and ended <= born):
+            created.setdefault((born, key), set()).add(row["region_cd"])
+    candidates: dict[str, set[str]] = {}
+    for row in rows:
+        key = name_key(row)
+        day = row.get("abolished_date") or ""
+        if key is None or row["status"] != ABOLISHED or not day:
+            continue
+        found = (created.get((day, key), set()) | created.get((_next_day(day), key), set())) - {row["region_cd"]}
+        if found:
+            candidates.setdefault(row["region_cd"], set()).update(found)
+    return candidates
+
+
+def one_to_one(candidates: Mapping[str, set[str]]) -> dict[str, str]:
+    """{old: new} where the old code has one candidate and that candidate is no other code's."""
+
+    claimed: dict[str, int] = {}
+    for news in candidates.values():
+        for new in news:
+            claimed[new] = claimed.get(new, 0) + 1
+    return {
+        old: new
+        for old, news in candidates.items()
+        if len(news) == 1 and claimed[(new := next(iter(news)))] == 1
+    }
 
 BELOW_WAIT = re.compile(r"^\d+ codes below wait: ")
 OFFICIAL_HISTORY_MISSING = "the official parcel-number history (필지고유번호변동연혁), not collected"
@@ -427,7 +479,7 @@ def pair_changes(
     land_tolerance: tuple[float, float] | None = None,
 ) -> PairingResult:
     """Old code → new code for every code the table has abolished, of every year it holds, from data only
-    (root ADR-0150 2026-12-09 addendum: no floor).
+    (root ADR-0645 §4(a): no floor).
 
     The order is the evidence's strength for what it can see (ADR-0144):
 
@@ -485,10 +537,13 @@ def pair_changes(
     tolerance = land_tolerance or land_match_tolerance(load_source_contract())
     by_code = {row["region_cd"]: row for row in rows}
     alive ={code for code, row in by_code.items() if row["status"] == EXISTS}
-    created: dict[str, list[Mapping[str, str]]] = {}
+    # {(생성일, level, name below the 시도): the rows}: the date + name rule's candidates, without reading
+    # every code a day created (the table's first day created most of them).
+    created: dict[tuple[str, str, tuple[str, ...]], list[Mapping[str, str]]] = {}
     for row in rows:
         if row.get("created_date", ""):
-            created.setdefault(row["created_date"], []).append(row)
+            key = (row["created_date"], code_level(row["region_cd"]), name_below_sido(row["full_name"]))
+            created.setdefault(key, []).append(row)
     decided_by_old: dict[str, list[Mapping[str, str]]] = {}
     for pair in decided:
         decided_by_old.setdefault(pair["old_code"], []).append(pair)
@@ -514,6 +569,15 @@ def pair_changes(
     }
     olds = abolished | set(decided_by_old)
     order = lambda code: (LEVELS.index(code_level(code)), code)  # noqa: E731
+    # {시도 or 시군구 code: the abolished 동·리 below it}: the roll-up reads a parent's own leaves without
+    # scanning every abolished code of every year.
+    leaves_under: dict[str, list[str]] = {}
+    for code in sorted(abolished):
+        if code_level(code) in LEAF_LEVELS:
+            leaves_under.setdefault(code[:2] + "00000000", []).append(code)
+            leaves_under.setdefault(code[:5] + "00000", []).append(code)
+    by_name_key = name_key_candidates(rows)
+    named_once = one_to_one(by_name_key)
     successors: dict[str, set[str]] = {}
     result = PairingResult()
     weight: dict[str, int] = {}
@@ -534,15 +598,13 @@ def pair_changes(
         parent = parent_code(row)
         parents = successors.get(parent, set()) | {parent}
         leaf = name_below_sido(row["full_name"])
+        level = code_level(old)
         return sorted(
             {
                 new["region_cd"]
                 for when in _change_days(day)
-                for new in created.get(when, [])
-                if new["region_cd"] != old
-                and code_level(new["region_cd"]) == code_level(old)
-                and parent_code(new) in parents
-                and name_below_sido(new["full_name"]) == leaf
+                for new in created.get((when, level, leaf), [])
+                if new["region_cd"] != old and parent_code(new) in parents
             }
         )
 
@@ -772,12 +834,38 @@ def pair_changes(
         went to two or more codes it is a split, the data's to record (ADR-0144 §4), not a steward's."""
 
         level = code_level(old)
-        leaves = [code for code in abolished if code_level(code) in LEAF_LEVELS and _under(code, old)]
+        leaves = leaves_under.get(old, [])
         received: dict[str, int] = {}
         for code in leaves:
             for new in successors.get(code, ()):
                 received[_parent_at(new, level)] = received.get(_parent_at(new, level), 0) + leaf_weight(code)
         return received, sum(leaf_weight(code) for code in leaves)
+
+    # The codes the date + name rule gave one answer, accepted or given way to official evidence: rule 4
+    # is for the codes it could not answer.
+    named_by_date: set[str] = set()
+
+    def name_key_answers() -> dict[str, tuple[str, str]]:
+        """Rule 4 (root ADR-0645 §4(b)) for the 동·리 the rules before it left: {old: (new, detail)}. A
+        pair whose two ends name each other alone (`named_once`); else, among the candidates whose 시군구
+        move those pairs and the pairs so far show (old 시군구 → new 시군구), one that is again the only
+        one both ways."""
+
+        moves = {(old[:5], new[:5]) for old, news in successors.items() for new in news}
+        moves |= {(old[:5], new[:5]) for old, new in named_once.items()}
+        taken = set(named_once.values())
+        narrowed = {
+            old: {new for new in news if (old[:5], new[:5]) in moves and new not in taken}
+            for old, news in by_name_key.items()
+            if old not in named_once
+        }
+        answers = {old: (new, "name_key") for old, new in named_once.items()}
+        answers.update({old: (new, "name_key_sigungu_move") for old, new in one_to_one(narrowed).items()})
+        return {
+            old: answer
+            for old, answer in answers.items()
+            if old in olds and old not in successors and old not in named_by_date
+        }
 
     while True:
         before_round = len(result.pairs)
@@ -805,12 +893,20 @@ def pair_changes(
                 continue
             candidates = rule_candidates(old)
             if len(candidates) == 1:
+                named_by_date.add(old)
                 source = f"derived:code-go-kr:date+name:{by_code[old]['abolished_date']}"
                 against = official_contradiction(old, candidates[0])
                 if against:
                     overrule(old, candidates[0], source, against)
                 else:
                     accept(old, candidates[0], source, "rule")
+        for old, (new, detail) in sorted(name_key_answers().items()):  # 1b, rule 4
+            source = f"derived:code-go-kr:name-key:{by_code[old]['abolished_date']}"
+            against = official_contradiction(old, new)
+            if against:
+                overrule(old, new, source, against)
+            else:
+                accept(old, new, source, "rule", detail)
         for old in sorted((old for old in olds if old not in successors), key=order, reverse=True):
             level = code_level(old)
             if level in LEAF_LEVELS:
