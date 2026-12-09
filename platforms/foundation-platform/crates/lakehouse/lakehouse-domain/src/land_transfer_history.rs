@@ -231,10 +231,12 @@ const SILVER_LAND_TRANSFER_RELATION_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-/// The relation lines of the land movement history (root ADR-0645 §2): one row per current event
-/// whose reason sentence names the other parcel of an official link (등록전환 10·11, 지번변경 43),
-/// read from its fixed form. The lineage lane builds it from the history's current rows when the
-/// history or the rules moved, and appends only the lines that changed and a marker per line gone.
+/// The relation lines of the land movement history (root ADR-0645 §2).
+///
+/// One row per current event whose reason sentence names the other parcel of an official link
+/// (등록전환 10·11, 지번변경 43), read from its fixed form. The lineage lane builds it from the
+/// history's current rows when the history or the rules moved, and appends only the lines that
+/// changed and a marker per line gone.
 pub const SILVER_LAND_TRANSFER_RELATION: LakehouseTableContract = LakehouseTableContract {
     table_name: "silver.land_transfer_relation",
     layer: LakehouseLayer::Silver,
