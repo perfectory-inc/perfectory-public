@@ -48,13 +48,15 @@
 
    30527 은 받은 그대로 계속 모으지만, 무엇도 그것에서 도출하지 않는다. 30588 은 측정용으로만 모은다(#2125).
    연속지적도 판은 지도에 쓰고, 계보의 근거로는 쓰지 않는다.
-2. **Silver 적재가 NA/13 의 사유 문장을 열로 푼다.** `silver.land_transfer_history` 는 받은 행을 그대로 두고 다음 열을 더한다.
-   - `relation_kind`: 등록전환 출처·등록전환 말소·지번변경·분할·합병, 그 밖은 비움.
-   - `related_jibun`: 산 여부·본번·부번.
-   - `related_pnu`: 같은 법정동 + 그 지번.
-   - `parse_status`.
+2. **Silver 적재가 링크를 만드는 사유 문장(10·11·43)을 열로 푼다.** `silver.land_transfer_history` 는 받은 행을 그대로 두고 다음 열을 더한다.
+   - `relation_kind`: `registration_conversion_from`(10), `registration_conversion_to`(11), `jibun_change_from`(43). 그 밖의 사유는 비움.
+   - `related_jibun`: 산 여부·본번·부번(`산12-3` 꼴).
+   - `related_pnu`: 같은 법정동 + 그 지번. 산이면 토지구분 2, 아니면 1.
+   - `parse_status`: 세 사유의 줄은 `parsed` 또는 `unparsed`, 그 밖은 비움.
 
-   적재마다 정해진 꼴에 맞지 않는 줄을 사유 코드별로 센다. 그 수는 실행 요약과 지표에 남는다. 손으로 쓴 예외 표는 두지 않는다.
+   적재마다 정해진 꼴에 맞지 않는 줄을 사유 코드별로 센다. 그 수는 실행 요약에 남는다. 손으로 쓴 예외 표는 두지 않는다.
+   분할·합병 문장은 받은 그대로 둔다. 그 지번으로 잇는 일은 선반에 있다(§8).
+   비교 열에 더하므로, 첫 적재가 세 사유의 줄(전국 약 205만 행, 전체 1억 3,218만 행 중)을 한 번 더 붙인다.
 3. **계보 행은 세 가지 공식 짝에서만 나온다.** 규칙 버전은 `parcel-lineage.v3` 이다. 필지 단위 정본은 그대로
    `silver.parcel_lineage` 하나다([ADR-0145](./0145-one-source-of-truth-for-region-code-changes.md) §2). 한 행은 `old_pnu, new_pnu, reason, event_date, source, source_object` 다.
 
