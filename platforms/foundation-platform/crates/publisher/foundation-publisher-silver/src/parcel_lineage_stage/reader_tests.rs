@@ -19,8 +19,8 @@ fn a_reader_takes_each_groups_newest_rules_and_the_stewards_rows() -> anyhow::Re
            ('9999910100100010000', '9999920100100010000', 'code_pair', 'a', 'b', 'parcel-lineage.v2'),
            ('9999910100100010000', '9999920100100020000', 'code_pair', 'a', 'b', 'parcel-lineage.v3'),
            ('9999910100100030000', '9999920100100030000', 'steward', 'a', 'b', 'steward-v1'),
-           -- 98 has not been reached by v3 yet: its v2 row is read
-           ('9899910100100010000', '9899920100100010000', 'code_pair', 'a', 'b', 'parcel-lineage.v2'),
+           -- the pair a → d has not been reached by v3 yet: its v2 row is read
+           ('9999910100100040000', '9999940100100040000', 'code_pair', 'a', 'd', 'parcel-lineage.v2'),
            -- another pair of 99 is its own group
            ('9999920100100010000', '9999930100100010000', 'code_pair', 'b', 'c', 'parcel-lineage.v10'),
            ('9999920100100020000', '9999930100100020000', 'code_pair', 'b', 'c', 'parcel-lineage.v9');",
@@ -35,10 +35,10 @@ fn a_reader_takes_each_groups_newest_rules_and_the_stewards_rows() -> anyhow::Re
     assert_eq!(
         read,
         [
-            "9899920100100010000",
             "9999920100100020000",
             "9999920100100030000",
             "9999930100100010000",
+            "9999940100100040000",
         ]
     );
     Ok(())
