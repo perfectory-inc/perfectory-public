@@ -354,8 +354,7 @@ pub struct StartLakehouseBakeCommand {
     pub idempotency_key: String,
     /// Staff operator requesting this publication.
     pub operator_staff_id: StaffId,
-    /// The Silver snapshot a v2 served summary names, with the matching verdict that passed it.
-    /// `None` for a v1 summary (complex, admin).
+    /// The Silver snapshot a v2 served summary names. `None` for a v1 summary (complex, admin).
     pub silver_source: Option<LakehouseBakeSilverSource>,
     /// Lowercase hex SHA-256 of the recipe that bakes the archive (images, tippecanoe version,
     /// SRID, arguments; root ADR-0316). Recorded on the release it promotes, so a recipe change
@@ -366,20 +365,17 @@ pub struct StartLakehouseBakeCommand {
     pub tile_max_zoom: Option<u8>,
 }
 
-/// The Silver snapshot a lakehouse bake read and the ADR-0113 §7 verdict that let it be baked.
+/// The Silver snapshot a lakehouse bake read (ADR-0133 §5). The ADR-0113 §7 matching verdict that
+/// had to pass it is shelved (root ADR-0645 §8); build rows from before keep theirs.
 #[derive(Clone, Debug)]
 pub struct LakehouseBakeSilverSource {
     /// `silver.parcel_boundary` `source_snapshot_id` the served Gold was built from.
     pub source_snapshot_id: String,
-    /// The verdict JSON the matching gate (`run-parcel-matching-gate`) wrote, verbatim.
-    pub matching_verdict: serde_json::Value,
-    /// Lowercase hex SHA-256 of the verdict file's bytes.
-    pub matching_verdict_sha256: String,
 }
 
 impl StartLakehouseBakeCommand {
-    /// Digests the replaced release, the baked snapshot, the Silver source and its verdict, and
-    /// the actor, independently of other builds.
+    /// Digests the replaced release, the baked snapshot, the Silver source and the actor,
+    /// independently of other builds.
     #[must_use]
     pub fn request_fingerprint(&self) -> RequestFingerprint {
         let builder = RequestFingerprintBuilder::new(CatalogMutationKind::StartLakehouseBake)
@@ -389,9 +385,7 @@ impl StartLakehouseBakeCommand {
             .displayed(&self.operator_staff_id);
         // Appended only when present, so a v1 bake keeps the fingerprint it had before.
         let builder = match &self.silver_source {
-            Some(source) => builder
-                .text(&source.source_snapshot_id)
-                .text(&source.matching_verdict_sha256),
+            Some(source) => builder.text(&source.source_snapshot_id),
             None => builder,
         };
         let builder = match &self.bake_inputs_sha256 {

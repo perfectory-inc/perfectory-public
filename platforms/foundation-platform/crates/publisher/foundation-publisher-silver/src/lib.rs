@@ -197,8 +197,6 @@ pub mod onbid_silver_stage;
 pub mod silver_load_pass;
 pub mod silver_load_plan;
 
-/// The parcel matching gate (root ADR-0113 §7) before a cadastral edition is baked.
-pub mod parcel_matching_gate_stage;
 /// What a Silver load that left Spark appends of a newest-per-key table: its changed keys (root
 /// ADR-0311, ADR-0559).
 pub mod silver_changes;

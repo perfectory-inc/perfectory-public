@@ -99,7 +99,6 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/o
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage.rs:3
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage/reader_tests.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage/tests.rs:3
-platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_matching_gate_stage.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage/tests.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_number_change_history_stage.rs:1
@@ -165,7 +164,6 @@ platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse
 platforms/foundation-platform/services/foundation-outbox-publisher/src/media_index_delta.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/media_store.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/onbid_silver_load.rs:1
-platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_matching_gate.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/r2_inventory_audit.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/silver_load_objects.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/table_move.rs:1

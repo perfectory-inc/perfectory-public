@@ -347,28 +347,13 @@ async fn direct_sql_cannot_rebind_a_lakehouse_bake_to_another_source_or_change_i
 /// The Silver snapshot a v2 served summary names (synthetic; root ADR-0133 §5).
 const SILVER_SNAPSHOT: &str = "synthetic-silver-2";
 
-fn verdict(snapshot: &str, passed: bool, checked: u64) -> serde_json::Value {
-    serde_json::json!({
-        "schema_version": "foundation-platform.parcel_matching_verdict.v1",
-        "job": "parcel_matching_gate",
-        "snapshot_id": snapshot,
-        "passed": passed,
-        "snapshot_parcel_count": 3,
-        "parcels": {"passed": passed, "checked": checked, "violations": {}, "allowed": {}},
-        "attributes": {},
-    })
-}
-
 fn silver_bake_command(
     input_release_id: VectorTileReleaseId,
     key: &str,
-    matching_verdict: serde_json::Value,
 ) -> TestResult<StartLakehouseBakeCommand> {
     Ok(StartLakehouseBakeCommand {
         silver_source: Some(LakehouseBakeSilverSource {
             source_snapshot_id: SILVER_SNAPSHOT.to_owned(),
-            matching_verdict,
-            matching_verdict_sha256: "c".repeat(64),
         }),
         ..bake_command(input_release_id, GOLD_SNAPSHOT, key)?
     })
@@ -384,11 +369,7 @@ async fn a_bake_of_a_silver_snapshot_anchors_its_revision_to_that_snapshot() -> 
         let input_row = release_json(&pool, input.active_release_id).await?;
         let uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
         let lifecycle = VectorTileBuildLifecycle::new(uow.clone());
-        let command = silver_bake_command(
-            input.active_release_id,
-            "silver-1",
-            verdict(SILVER_SNAPSHOT, true, 3),
-        )?;
+        let command = silver_bake_command(input.active_release_id, "silver-1")?;
         let build_job_id = lifecycle.start_lakehouse_bake(command.clone()).await?;
         assert_eq!(lifecycle.start_lakehouse_bake(command).await?, build_job_id);
 
@@ -397,7 +378,7 @@ async fn a_bake_of_a_silver_snapshot_anchors_its_revision_to_that_snapshot() -> 
             String,
             Option<Uuid>,
             Option<Uuid>,
-            serde_json::Value,
+            Option<serde_json::Value>,
         ) = sqlx::query_as(
             "SELECT record.source, record.external_id, output.bronze_object_id,
                     input.source_record_id, build.matching_verdict
@@ -420,8 +401,8 @@ async fn a_bake_of_a_silver_snapshot_anchors_its_revision_to_that_snapshot() -> 
             "the seeded input names its own record"
         );
         assert_eq!(
-            recorded["passed"], true,
-            "the verdict is kept as build evidence"
+            recorded, None,
+            "the matching gate is shelved (root ADR-0645 §8); a bake records no verdict"
         );
 
         lifecycle
@@ -462,71 +443,25 @@ async fn a_bake_of_a_silver_snapshot_anchors_its_revision_to_that_snapshot() -> 
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_bake_of_a_silver_snapshot_without_a_passing_verdict_for_it_does_not_start() -> TestResult
-{
+async fn a_silver_bake_without_its_record_or_over_the_inputs_source_is_refused() -> TestResult {
     run_in_disposable_database("tile_lakehouse_bake_silver_refusals", |pool| async move {
         MIGRATOR.run(&pool).await?;
         let (_dynamic, original) = seed_static_release(&pool).await?;
         let input = published_unit(&original, "complex")?;
         let lifecycle =
             VectorTileBuildLifecycle::new(Arc::new(PgCatalogUnitOfWork::new(pool.clone())));
-        let counts = ledger_counts(&pool).await?;
-        for (key, planted, refusal) in [
-            (
-                "refused",
-                verdict(SILVER_SNAPSHOT, false, 3),
-                "needs a passing matching verdict",
-            ),
-            (
-                "other",
-                verdict("synthetic-silver-1", true, 3),
-                "needs a passing matching verdict",
-            ),
-            (
-                "partial",
-                verdict(SILVER_SNAPSHOT, true, 2),
-                "did not check every parcel",
-            ),
-            (
-                "no-verdict",
-                serde_json::json!({}),
-                "needs a passing matching verdict",
-            ),
-        ] {
-            let error = lifecycle
-                .start_lakehouse_bake(silver_bake_command(
-                    input.active_release_id,
-                    key,
-                    planted,
-                )?)
-                .await
-                .expect_err("the build must not start");
-            assert!(error.to_string().contains(refusal), "{key}: {error}");
-        }
-        assert_eq!(
-            ledger_counts(&pool).await?,
-            counts,
-            "a refused start writes nothing"
-        );
-        let records: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM catalog.source_record
-             WHERE source = 'lakehouse:silver.parcel_boundary'",
-        )
-        .fetch_one(&pool)
-        .await?;
-        assert_eq!(records, 0, "a refused start leaves no source record behind");
-
-        // Direct SQL: a v2 row without its evidence, and one whose revision keeps the old source.
         let v1 = lifecycle
             .start_lakehouse_bake(bake_command(input.active_release_id, GOLD_SNAPSHOT, "v1")?)
             .await?;
+
+        // Direct SQL: a v2 row without the record of its snapshot.
         let error = sqlx::query(
             "INSERT INTO catalog.vector_tile_build_job
              (id, publication_unit_id, input_release_id, input_data_revision, frozen_source_snapshot_id,
               status, idempotency_key, kind, input_serving_generation, output_data_revision,
               source_snapshot_id)
              SELECT $1, publication_unit_id, input_release_id, input_data_revision,
-                    frozen_source_snapshot_id, 'running', 'no-evidence', 'lakehouse_bake',
+                    frozen_source_snapshot_id, 'running', 'no-record', 'lakehouse_bake',
                     input_serving_generation, output_data_revision, $2
              FROM catalog.vector_tile_build_job WHERE id = $3",
         )
@@ -535,11 +470,35 @@ async fn a_bake_of_a_silver_snapshot_without_a_passing_verdict_for_it_does_not_s
         .bind(v1.as_uuid())
         .execute(&pool)
         .await
-        .expect_err("a Silver snapshot without its verdict is refused");
+        .expect_err("a Silver snapshot without its source record is refused");
         assert_database_error(&error, "23514", None);
         assert!(
-            error.to_string().contains("needs a passing matching verdict"),
+            error
+                .to_string()
+                .contains("does not describe Silver snapshot"),
             "{error}"
+        );
+        // A verdict without a snapshot: only rows from before the gate was shelved carry one, and
+        // each of them names its snapshot.
+        let error = sqlx::query(
+            "INSERT INTO catalog.vector_tile_build_job
+             (id, publication_unit_id, input_release_id, input_data_revision, frozen_source_snapshot_id,
+              status, idempotency_key, kind, input_serving_generation, output_data_revision,
+              matching_verdict, matching_verdict_sha256)
+             SELECT $1, publication_unit_id, input_release_id, input_data_revision,
+                    frozen_source_snapshot_id, 'running', 'verdict-alone', 'lakehouse_bake',
+                    input_serving_generation, output_data_revision, '{}'::jsonb, repeat('c', 64)
+             FROM catalog.vector_tile_build_job WHERE id = $2",
+        )
+        .bind(Uuid::now_v7())
+        .bind(v1.as_uuid())
+        .execute(&pool)
+        .await
+        .expect_err("a verdict without a snapshot is refused");
+        assert_database_error(
+            &error,
+            "23514",
+            Some("vector_tile_build_job_silver_source_check"),
         );
         let error = sqlx::query(
             "UPDATE catalog.vector_tile_build_job SET source_snapshot_id = $2 WHERE id = $1",
@@ -563,15 +522,14 @@ async fn a_bake_of_a_silver_snapshot_without_a_passing_verdict_for_it_does_not_s
             "INSERT INTO catalog.vector_tile_build_job
              (id, publication_unit_id, input_release_id, input_data_revision, frozen_source_snapshot_id,
               status, idempotency_key, kind, input_serving_generation, output_data_revision,
-              source_snapshot_id, matching_verdict, matching_verdict_sha256, bound_source_record_id)
+              source_snapshot_id, bound_source_record_id)
              SELECT $1, publication_unit_id, input_release_id, input_data_revision,
                     frozen_source_snapshot_id, 'running', 'kept-old-source', 'lakehouse_bake',
-                    input_serving_generation, output_data_revision, $2, $3, repeat('c', 64), $4
-             FROM catalog.vector_tile_build_job WHERE id = $5",
+                    input_serving_generation, output_data_revision, $2, $3
+             FROM catalog.vector_tile_build_job WHERE id = $4",
         )
         .bind(Uuid::now_v7())
         .bind(SILVER_SNAPSHOT)
-        .bind(verdict(SILVER_SNAPSHOT, true, 3))
         .bind(record)
         .bind(v1.as_uuid())
         .execute(&pool)

@@ -44,7 +44,6 @@ rules:
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_inventory.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/media_index_delta.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_boundary_handoff_export.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_matching_gate.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_registry_load.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/place_id_versions_build.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/unit_official_price_versions_build.rs
