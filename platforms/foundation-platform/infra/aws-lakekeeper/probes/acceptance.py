@@ -1063,7 +1063,9 @@ def step_lake_parcel_coverage():
     individual land price (NA/6), the land characteristics (NA/4), the land use plan (NA/14) and the building register
     (its title part's PNUs), each a count of PNUs on both sides, on the polygons only and on the source only, by 시도
     (the PNU's first two digits), the one-side PNUs by cause (COVERAGE_CAUSE) and by cause and the land register's
-    land category (a source that values only some land leaves the rest on the polygons); each side's edition dates;
+    land category (a source that values only some land leaves the rest on the polygons); the source-only PNUs no
+    history names, by whether the land register holds them, a current polygon shares their main lot (법정동, 산, 본번)
+    and an earlier polygon edition held them; each side's edition dates;
     and two examples of every cause as their 시군구, editions and change, never a PNU. Each table is read on this
     catalog when it has rows here, else on Basin.
 
@@ -1093,13 +1095,14 @@ def step_lake_parcel_coverage():
             ("the polygons' editions", f"CREATE TEMP TABLE poly_edition AS SELECT sido_code, max(valid_from_utc) AS "
                                        f"edition FROM {polygons} GROUP BY sido_code"),
             ("the 시도 left out", "CREATE TEMP TABLE poly_retired AS SELECT sido_code, CAST(edition AS DATE)::VARCHAR "
-                                 "AS edition FROM poly_edition WHERE sido_code NOT IN (SELECT substr(code, 1, 2) FROM "
-                                 "official WHERE in_force AND substr(code, 3) = '00000000')"),
+                                 "AS edition FROM poly_edition WHERE sido_code NOT IN (SELECT DISTINCT substr(code, 1, 2) "
+                                 "FROM official WHERE in_force)"),
             ("the 시도 in force", "DELETE FROM poly_edition WHERE sido_code IN (SELECT sido_code FROM poly_retired)"),
             ("the current polygons", f"CREATE TEMP TABLE poly AS SELECT DISTINCT p.pnu, CAST(e.edition AS DATE) AS "
                                      f"edition FROM {polygons} p JOIN poly_edition e ON p.sido_code = e.sido_code "
                                      f"AND p.valid_from_utc = e.edition WHERE p.pnu IS NOT NULL"),
-            ("the polygons' 시군구", "CREATE TEMP TABLE poly_area AS SELECT DISTINCT substr(pnu, 1, 5) AS sigungu FROM poly")):
+            ("the polygons' 시군구", "CREATE TEMP TABLE poly_area AS SELECT DISTINCT substr(pnu, 1, 5) AS sigungu FROM poly"),
+            ("the polygons' main lots", "CREATE TEMP TABLE poly_lot AS SELECT DISTINCT substr(pnu, 1, 15) AS lot FROM poly")):
         if step(label, sql) is None:
             return
     rows = step("the polygons' editions, listed", "SELECT sido_code, CAST(edition AS DATE)::VARCHAR, "
@@ -1154,7 +1157,15 @@ def step_lake_parcel_coverage():
         categories = step(f"{name}: one side by land category", "SELECT c.side, c.cause, coalesce(g.category, "
                           f"'{NOT_IN_REGISTER}'), count(*) FROM caused c LEFT JOIN category g ON g.pnu = c.pnu "
                           "GROUP BY ALL ORDER BY 4 DESC")
-        if None in (both, one, editions, examples, categories):
+        diagnosed = None
+        if step(f"{name}: the unrecorded on an earlier polygon", "CREATE OR REPLACE TEMP TABLE seen AS SELECT DISTINCT "
+                f"pnu FROM {polygons} WHERE pnu IN (SELECT pnu FROM caused WHERE side = 'source_only' AND cause = "
+                "'no_history')") is not None:
+            diagnosed = step(f"{name}: the unrecorded, diagnosed", "SELECT g.pnu IS NOT NULL, m.lot IS NOT NULL, "
+                             "e.pnu IS NOT NULL, count(*) FROM caused c LEFT JOIN category g ON g.pnu = c.pnu LEFT JOIN "
+                             "poly_lot m ON m.lot = substr(c.pnu, 1, 15) LEFT JOIN seen e ON e.pnu = c.pnu WHERE "
+                             "c.side = 'source_only' AND c.cause = 'no_history' GROUP BY ALL ORDER BY 4 DESC")
+        if None in (both, one, editions, examples, categories, diagnosed):
             return
         codes = coverage_codes(name, source, dated, step)
         if codes is None:
@@ -1169,6 +1180,8 @@ def step_lake_parcel_coverage():
             by_category.setdefault(side, {}).setdefault(cause, {})[category] = count
         emit(note=f"coverage: {name}", table=source, by_sido=dict(sorted(by_sido.items(), key=lambda item: item[0] or "")),
              by_category=by_category,
+             no_history_source_only=[{"in_land_register": registered, "main_lot_today": lot, "on_earlier_polygon": seen,
+                                      "pnus": count} for registered, lot, seen, count in diagnosed],
              editions={sido: {"min": low, "max": high, "most": most, "sigungu": count}
                        for sido, low, high, most, count in editions},
              examples=[dict(zip(("side", "cause", "sigungu", "polygon_edition", "source_edition", "row_edition",
