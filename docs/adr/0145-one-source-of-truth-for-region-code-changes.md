@@ -1,6 +1,6 @@
 # ADR 0145: 지역 코드 변경의 정본은 하나다 — 코드 변경표와 필지 계보, 나머지는 거기서 파생한다
 
-- Status: Accepted
+- Status: Accepted — 2026-12-08 덧붙임(30527 짝·격리 후보 검토)은 [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md)가 대체(Superseded in part by ADR-0645)
 - Date: 2026-10-04
 - Supersedes:
   - [ADR-0103](./0103-place-identity-outlives-administrative-code-changes.md) ②③ (시간 사전 `reference.legal_dong_code` 와 seed 부트스트랩)

@@ -1,6 +1,6 @@
 # ADR 0263: 법정동 코드 짝은 필지 계보와 같은 스튜어드 입구에서 결정한다 — 결정은 파일이 아니라 DB 행이다
 
-- Status: Accepted
+- Status: Superseded by ADR-0645 (2026-12-09: 필지 계보는 공식 짝만 싣고, 추정·등급·스튜어드 큐·굽기 관문은 선반에 — [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md))
 - Date: 2026-10-16
 - Builds on: [ADR-0115](./0115-stewards-decide-lineage-items-through-one-api-and-decisions-fold-into-the-lakehouse.md)(스튜어드 API 하나),
   [ADR-0114](./0114-dawneer-is-the-staff-console-built-new-in-the-monorepo.md)(화면은 더니어),

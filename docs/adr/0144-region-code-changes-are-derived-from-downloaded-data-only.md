@@ -1,6 +1,6 @@
 # ADR 0144: 지역 코드 변경은 내려받은 데이터만으로 판단한다 — 게시판은 쓰지 않는다
 
-- Status: Accepted
+- Status: Accepted — §2·§3 의 2~4단계(지번 집합·30527·사람 확인)는 [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md)가 대체(Superseded in part by ADR-0645)
 - Date: 2026-10-04
 - Supersedes: [ADR-0143](./0143-legal-dong-code-changes-come-from-code-go-kr.md) §3 (코드변경안내 첨부를 짝의 1순위로 둔 결정)
 - Related: [ADR-0113](./0113-parcel-lineage-absorbs-reorganizations-and-gates-every-map-bake.md) (필지 계보), [ADR-0142](./0142-hub-register-pnu-loss-is-refused-at-derivation-and-at-load.md)

@@ -1,6 +1,6 @@
 # ADR 0103: 장소의 정체성은 행정코드 변경보다 오래 산다
 
-- Status: Accepted
+- Status: Accepted — §4 스튜어드 검수 큐는 [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md)가 대체(Superseded in part by ADR-0645)
 - Date: 2026-09-12
 - 관련: [ADR-0034 행정구역 코드는 자기 정밀도를 싣고 다닌다](./0034-an-administrative-code-carries-its-own-granularity.md), [ADR-0086 파이프라인 그래프는 모든 데이터셋을 명명한다](./0086-the-pipeline-graph-names-every-dataset-once.md), [ADR-0100 건물·층·호는 사전 구운 R2 객체로 서빙한다](./0100-buildings-floors-and-units-are-served-from-pre-baked-r2-objects.md)
 

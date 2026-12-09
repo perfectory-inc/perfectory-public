@@ -1,6 +1,6 @@
 # ADR 0115: 스튜어드는 API 하나로 필지 계보를 결정하고, 결정은 레이크하우스 계보 행으로 접힌다
 
-- Status: Accepted
+- Status: Superseded by ADR-0645 (2026-12-09: 필지 계보는 공식 짝만 싣고, 추정·등급·스튜어드 큐·굽기 관문은 선반에 — [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md))
 - Date: 2026-09-30
 - Builds on: [ADR-0113](./0113-parcel-lineage-absorbs-reorganizations-and-gates-every-map-bake.md) §4·§10(등급, 사람은
   needs_review·pending 만), [ADR-0103](./0103-place-identity-outlives-administrative-code-changes.md) §4(결정은

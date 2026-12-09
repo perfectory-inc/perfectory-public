@@ -1,6 +1,6 @@
 # ADR 0156: 파생 짝을 반박하는 것은 같은 변경의 결정적인 공식 근거뿐이다
 
-- Status: Accepted
+- Status: Superseded by ADR-0645 (2026-12-09: 필지 계보는 공식 짝만 싣고, 추정·등급·스튜어드 큐·굽기 관문은 선반에 — [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md))
 - Date: 2026-10-06
 - Amends: [ADR-0150](./0150-the-official-parcel-number-history-decides-before-the-jibun-sets.md) §2 (파생 짝을 공식 이력에 맞춰 보는 범위)
 - Related: [ADR-0144](./0144-region-code-changes-are-derived-from-downloaded-data-only.md), [ADR-0145](./0145-one-source-of-truth-for-region-code-changes.md) (정본 하나), [ADR-0113](./0113-parcel-lineage-absorbs-reorganizations-and-gates-every-map-bake.md) (필지 계보)

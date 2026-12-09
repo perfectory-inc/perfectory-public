@@ -1,6 +1,6 @@
 # ADR 0265: 대조 관문은 자기가 읽는 필지 ID 원장이 생길 때까지 기다린다
 
-- Status: Accepted
+- Status: Superseded by ADR-0645 (2026-12-09: 필지 계보는 공식 짝만 싣고, 추정·등급·스튜어드 큐·굽기 관문은 선반에 — [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md))
 - Date: 2026-10-16
 - Amends: [ADR-0253](./0253-the-parcel-tile-bake-runs-in-two-halves-and-is-rehearsed-before-an-edition-is-served.md) (Gold 반쪽과 예행)
 - Builds on: [ADR-0113](./0113-parcel-lineage-absorbs-reorganizations-and-gates-every-map-bake.md) §7,
