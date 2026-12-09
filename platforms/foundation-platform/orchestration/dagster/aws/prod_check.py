@@ -19,19 +19,31 @@ artifact, where a worker reads them with gh.
   contain a text (`log_group`, `contains`, `stream`: a text the line's stream name contains, `minutes` 1-1440,
   `limit` 1-1000), by this file's own Logs Insights query: a caller's query could reshape a secret past redact
   (replace, substr, concat), so none is taken.
+- lake-snapshot: one declared table's metadata from the Lakekeeper catalog (`table`, one of the generated declaration's,
+  `limit` 1-100 snapshots, `property`: only the snapshots whose summary has it), read as the check task's reader
+  principal (contract checks.catalog_principal), which selects every declared table and writes none: the table's
+  current snapshot and schema, then its snapshots newest first with their summaries. Nothing reads a row.
 """
 
+import base64
+import datetime
 import json
 import os
 import pathlib
 import re
 import sys
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 
 # The shared redaction (orchestration/dags/redact.py, W130).
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "dags"))
 from redact import redact  # noqa: E402
+
+# The lanes' Lakekeeper client names (parameters, the declaration), the same text the catalog's stack writes.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import collect_lane  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[3]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -172,11 +184,73 @@ def logs_query(args, context):
         yield {field["field"]: field["value"] for field in row if field["field"] != "@ptr"}
 
 
+def fetch(context, request, what):
+    """The JSON answer of one HTTP call, or Unfinished with its status: the call's headers and body are never printed."""
+    try:
+        with context.urlopen(request, timeout=60) as response:
+            return json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        raise Unfinished(f"{what} answered {error.code}") from None
+    except OSError as error:
+        raise Unfinished(f"{what} did not answer: {type(error).__name__}") from None
+
+
+def catalog_token(context):
+    """(catalog URI, warehouse, an access token) of the check task's reader principal (contract checks.catalog_principal),
+    whose client the task role reads (infra/aws check.tf check_catalog)."""
+    catalog = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))
+    names = collect_lane.client_parameters(catalog["name"], context.contract["checks"]["catalog_principal"])
+    answer = context.client("ssm").get_parameters(Names=list(names.values()), WithDecryption=True)
+    found = {parameter["Name"]: parameter["Value"] for parameter in answer["Parameters"]}
+    held = {field: found.get(name, "").strip() for field, name in names.items()}
+    missing = sorted(field for field, value in held.items() if not value)
+    if missing:
+        raise Unfinished(f"the reader's catalog client lacks {missing} (applied by infra/aws-lakekeeper)")
+    basic = base64.b64encode(f"{held['client_id']}:{held['client_secret']}".encode()).decode()
+    request = urllib.request.Request(held["token_uri"], method="POST", data=urllib.parse.urlencode(
+        {"grant_type": "client_credentials", "scope": held["scope"]}).encode(), headers={
+        "Authorization": f"Basic {basic}", "Content-Type": "application/x-www-form-urlencoded"})
+    return held["catalog_uri"], held["warehouse"], fetch(context, request, "the token endpoint")["access_token"]
+
+
+def catalog_get(context, token, url, what):
+    return fetch(context, urllib.request.Request(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/json"}), what)
+
+
+def moment(milliseconds):
+    return datetime.datetime.fromtimestamp(milliseconds / 1000, tz=datetime.UTC).isoformat()
+
+
+def lake_snapshot(args, context):
+    table = args.get("table")
+    if table not in collect_lane.lakekeeper_declaration()["tables"]:
+        raise Refused("table is one of the catalog's declared tables (config/lakekeeper-declaration.v1.json)")
+    limit = bounded(args, "limit", 1, 100, 10)
+    wanted = named(args, "property")
+    uri, warehouse, token = catalog_token(context)
+    config = catalog_get(context, token, f"{uri}/v1/config?{urllib.parse.urlencode({'warehouse': warehouse})}", "the catalog's config")
+    prefix = (config.get("overrides") or {}).get("prefix") or (config.get("defaults") or {}).get("prefix")
+    namespace, name = table.split(".", 1)
+    path = "/".join(urllib.parse.quote(part, safe="") for part in filter(None, (prefix, "namespaces", namespace, "tables", name)))
+    metadata = catalog_get(context, token, f"{uri}/v1/{path}", f"the catalog's {table}")["metadata"]
+    current = metadata.get("current-snapshot-id")
+    schema = next((schema for schema in metadata.get("schemas", []) if schema.get("schema-id") == metadata.get("current-schema-id")), {})
+    snapshots = sorted(metadata.get("snapshots", []), key=lambda snapshot: snapshot["timestamp-ms"], reverse=True)
+    yield {"table": table, "uuid": metadata.get("table-uuid"), "format_version": metadata.get("format-version"),
+           "current_snapshot": current, "snapshots": len(snapshots), "schema_fields": len(schema.get("fields", [])),
+           "updated": moment(metadata["last-updated-ms"]) if "last-updated-ms" in metadata else None}
+    shown = [snapshot for snapshot in snapshots if wanted is None or wanted in (snapshot.get("summary") or {})][:limit]
+    for snapshot in shown:
+        yield {"snapshot": snapshot["snapshot-id"], "parent": snapshot.get("parent-snapshot-id"), "current": snapshot["snapshot-id"] == current,
+               "committed_at": moment(snapshot["timestamp-ms"]), "summary": snapshot.get("summary") or {}}
+
+
 # The arguments each check takes; a key outside them is refused.
 CHECKS = {
     "aws-describe": (aws_describe, ()),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
+    "lake-snapshot": (lake_snapshot, ("table", "limit", "property")),
 }
 
 

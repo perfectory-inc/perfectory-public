@@ -36,6 +36,8 @@ locals {
       role = "/${aws_iam_role.probe_execution[name].name}", principals = [probe.principal]
     } if probe.client },
     { for role in aws_iam_role.logscan_execution : "logscan" => { role = "/${role.name}", principals = keys(local.principals) } },
+    # The platform's readers (identity.tf), each its own client alone; the roles are the platform stack's, named here.
+    { for name, role in local.readers : "reader-${name}" => { role = "/${role}", principals = [name] } },
   )
   via_ssm = "ssm.${local.region}.amazonaws.com"
 }

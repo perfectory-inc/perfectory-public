@@ -34,6 +34,8 @@ locals {
       # The maintenance principal writes every declared table: compaction, expiry and orphan removal are commits and
       # deletes in the table's own location (root ADR-0632).
       { for name in keys(local.maintenance_principals) : local.user_id[name] => { write = local.declared.tables } },
+      # A reader selects every declared table and writes none (root ADR-0648 decision 6; identity.tf readers).
+      { for name in keys(local.readers) : local.user_id[name] => { select = local.declared.tables } },
     )
     operator = local.user_id[local.operator]
     drift    = local.reconciler.drift

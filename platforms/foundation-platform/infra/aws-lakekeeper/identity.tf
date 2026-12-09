@@ -25,7 +25,19 @@ locals {
     scopes               = [local.env.identity.scope]
     access_token_minutes = local.env.identity.lane_access_token_minutes
   } }
-  principals = merge(local.env.identity.principals, local.lane_principals, local.maintenance_principals)
+  # The platform's readers (root ADR-0648 decision 6), where the catalog declares tables (prod): one principal per
+  # reader, each with `select` on every declared table (reconciler.tf) and nothing else, its client decrypted by that
+  # reader's role alone (parameters.tf). {principal: the role that reads its client}: the check task's now (infra/aws
+  # check.tf); the Dawneer server's joins here the same way.
+  readers = length(local.declared.tables) == 0 ? {} : {
+    (local.platform.checks.catalog_principal) = local.platform.ci.check.task.role
+  }
+  reader_principals = { for name in keys(local.readers) : name => {
+    declared             = true
+    scopes               = [local.env.identity.scope]
+    access_token_minutes = local.env.identity.lane_access_token_minutes
+  } }
+  principals = merge(local.env.identity.principals, local.lane_principals, local.maintenance_principals, local.reader_principals)
   # A lane's run role name, the same text as infra/aws collect.tf's (IAM's 64 cap, incident: B2 plan).
   project          = local.platform.tags.project
   collect          = local.platform.collect
