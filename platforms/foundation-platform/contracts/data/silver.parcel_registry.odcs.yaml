@@ -90,3 +90,4 @@ customProperties:
       - "silver.land_forest_ledger"
       - "silver.parcel_boundary"
       - "silver.parcel_lineage"
+      - "silver.parcel_lineage_run"

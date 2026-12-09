@@ -6,9 +6,9 @@
 //!
 //! A prefix both editions hold is its own group; the prefixes only one edition holds (a sido
 //! renumbered or merged, 29+46 -> 12) form one group, because their parcels pair only with each
-//! other. A group is held when `silver.parcel_lineage` has a row of that pair and rules version
-//! whose successor lies in it, unless official evidence changed after that row was derived: a 동
-//! pair of the group was withdrawn, or the number change history gained a record dated in its
+//! other. A group is held when the latest run marker of its later sido (`silver.parcel_lineage_run`,
+//! written after the run's rows) names the rules version, unless official evidence changed after
+//! that run: a 동 pair of the group was withdrawn, or the number change history gained a record dated in its
 //! window (root ADR-0329 §3 and its revision 2026-11-25). Then that group alone is derived again.
 //!
 //! A group is derived with the link methods that reach it ([`methods_reaching`]), and its rows name
@@ -23,7 +23,7 @@ use duckdb::types::{TimeUnit, ValueRef};
 
 use crate::{
     duckdb_parquet_stage::{DuckDbParquetStage, LAKEHOUSE_CATALOG},
-    parcel_lineage_stage::{in_sido, LineageGroup, LineagePins, LinkMethod, LINEAGE_TABLE},
+    parcel_lineage_stage::{in_sido, LineageGroup, LineagePins, LinkMethod, LINEAGE_RUN_TABLE},
 };
 
 /// The tables a pair's inputs are pinned on, as the pins name them.
@@ -404,9 +404,10 @@ fn newest(
 
 /// Whether `silver.parcel_lineage` already holds the group under `rules`.
 ///
-/// That is a row of its pair and rules version (`parcel_lineage_stage::rules_version` of the methods
-/// that reach it, [`methods_reaching`]) whose successor lies in it, derived at or after `since` when
-/// a pair of it was withdrawn.
+/// That is: the latest run marker of each sido of its later edition (`parcel_lineage_run`, written
+/// after the run's rows) names `rules`, the rules version of the methods that reach it
+/// ([`methods_reaching`]), and was written at or after `since` when official evidence of the
+/// group changed. A group never derived holds nothing.
 ///
 /// # Errors
 /// Returns an error when the table cannot be read or `rules` is not a rules version.
@@ -431,27 +432,31 @@ pub fn is_held(
         );
     }
     let after = since.map_or_else(String::new, |since| {
-        format!("AND derived_at_utc >= to_timestamp({}) ", since.timestamp())
+        format!("AND at >= to_timestamp({}) ", since.timestamp())
     });
-    let found: i64 = stage.connection().query_row(
+    let sidos = group.to_sido.iter().collect::<BTreeSet<_>>().len();
+    let current: i64 = stage.connection().query_row(
         &format!(
-            "SELECT count(*) FROM (SELECT 1 FROM {LAKEHOUSE_CATALOG}.{LINEAGE_TABLE} \
-             WHERE from_snapshot_id = '{}' AND to_snapshot_id = '{}' AND rules_version = '{rules}' {after}\
-             AND {} LIMIT 1)",
+            "SELECT count(*) FROM (SELECT sido, arg_max(rules_version, derived_at_utc) AS rules, \
+               max(derived_at_utc) AS at FROM {LAKEHOUSE_CATALOG}.{LINEAGE_RUN_TABLE} \
+             WHERE from_snapshot_id = '{}' AND to_snapshot_id = '{}' AND {} GROUP BY sido) \
+             WHERE rules = '{rules}' {after}",
             group.from_snapshot_id,
             group.to_snapshot_id,
-            in_sido("successor_pnu", &group.to_sido)?
+            in_sido("sido", &group.to_sido)?
         ),
         [],
         |row| row.get(0),
     )?;
-    Ok(found > 0)
+    Ok(usize::try_from(current)? == sidos)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parcel_lineage_stage::{rules_version, MethodKind};
+    use std::collections::BTreeMap;
+
+    use crate::parcel_lineage_stage::{rules_version, run_markers, MethodKind};
 
     fn set(prefixes: &[&str]) -> BTreeSet<String> {
         prefixes.iter().map(|&prefix| prefix.to_owned()).collect()
@@ -504,9 +509,9 @@ mod tests {
              CREATE TABLE number_changes (old_pnu VARCHAR, is_dong_level BOOLEAN, quarantine_reason VARCHAR, \
                                           changed_on DATE); \
              ATTACH ':memory:' AS lakehouse; CREATE SCHEMA lakehouse.silver; \
-             CREATE TABLE lakehouse.silver.parcel_lineage (from_snapshot_id VARCHAR, to_snapshot_id VARCHAR, \
-                                                           successor_pnu VARCHAR, rules_version VARCHAR, \
-                                                           derived_at_utc TIMESTAMPTZ);",
+             CREATE TABLE lakehouse.silver.parcel_lineage_run (from_snapshot_id VARCHAR, to_snapshot_id VARCHAR, \
+               sido VARCHAR, rules_version VARCHAR, derivation_run_id VARCHAR, row_count BIGINT, \
+               derived_at_utc TIMESTAMPTZ, marker_id VARCHAR);",
         )?;
         let sources = MethodSources {
             code_changes: "code_changes",
@@ -526,15 +531,24 @@ mod tests {
                 methods,
             )?))
         };
+        // A derivation's marker, as the lane writes it after the run's rows.
+        let start = Utc::now();
+        let mark =
+            |group: &LineageGroup, rules: &str, rows: u64, minute: i64| -> anyhow::Result<()> {
+                let (_, query) = run_markers(
+                    group,
+                    "parcel-lineage-synthetic",
+                    rules,
+                    start + chrono::Duration::minutes(minute),
+                    &BTreeMap::from([("99".to_owned(), rows)]),
+                )?;
+                stage.connection().execute_batch(&format!(
+                    "INSERT INTO lakehouse.silver.parcel_lineage_run {query}"
+                ))?;
+                Ok(())
+            };
         for group in &groups {
-            stage.connection().execute(
-                "INSERT INTO lakehouse.silver.parcel_lineage VALUES (?, ?, '9999920100100020000', ?, now())",
-                duckdb::params![
-                    group.from_snapshot_id,
-                    group.to_snapshot_id,
-                    rules(group, &every_method())?
-                ],
-            )?;
+            mark(group, &rules(group, &every_method())?, 1, 0)?;
         }
         assert_eq!(
             [
@@ -576,6 +590,12 @@ mod tests {
         let mut newer = every_method();
         newer[1].version = 2;
         assert_eq!(derived_again(&newer)?, [false, true]);
+        // The only method of the later group off: it is marked with no row, and then held.
+        let off = without("registration_conversion");
+        assert_eq!(rules(&groups[1], &off)?, "parcel-lineage.v3");
+        mark(&groups[1], &rules(&groups[1], &off)?, 0, 1)?;
+        assert_eq!(derived_again(&off)?, [false, false]);
+        assert_eq!(derived_again(&every_method())?, [false, true]);
         Ok(())
     }
 

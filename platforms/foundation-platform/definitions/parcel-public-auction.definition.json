@@ -114,6 +114,7 @@
         "silver-onbid-announcement-detail-to-gold-parcel-public-auction-versions",
         "silver-parcel-boundaries-to-gold-parcel-public-auction-versions",
         "silver-parcel-lineage-to-gold-parcel-public-auction-versions",
+        "silver-parcel-lineage-run-to-gold-parcel-public-auction-versions",
         "reference-legal-dong-code-change-to-gold-parcel-public-auction-versions",
         "gold-place-id-bridge-to-gold-parcel-public-auction-versions",
         "gold-parcel-public-auction-to-gold-parcel-public-auction-versions"
@@ -428,6 +429,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_kind_stage.rs"
       ],
       "description": "폐쇄된 PNU 의 회차를 현재 후속 필지와 병합된 필지로 옮긴다(lineage_carry_stage, 루트 ADR-0113 §6); 길이 없으면 세되 싣지 않는다."
+    },
+    {
+      "from": "silver-parcel-lineage-run",
+      "to": "gold-parcel-public-auction-versions",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_kind_stage.rs"
+      ],
+      "description": "계보의 도출 실행 표지: 묶음마다 가장 새 표지의 실행이 내놓은 행만 읽는다(parcel_lineage_stage::current_lineage, 루트 ADR-0645 2026-12-09 덧붙임)."
     },
     {
       "from": "reference-legal-dong-code-change",

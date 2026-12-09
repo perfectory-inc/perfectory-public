@@ -26,6 +26,9 @@ use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
 /// The table the derivation appends to.
 pub const LINEAGE_TABLE: &str = "silver.parcel_lineage";
+/// The marker each derivation leaves per bundle: which run its readers read (root ADR-0645,
+/// 2026-12-09 addendum).
+pub const LINEAGE_RUN_TABLE: &str = "silver.parcel_lineage_run";
 /// The rules a row was derived under; a group is derived once per pair, group and rules version.
 ///
 /// v2 (2026-11-25): the `VWorld` 30527 records are official links (root ADR-0113 §4).
@@ -279,6 +282,8 @@ pub struct StagedLineage {
     pub rows: u64,
     /// The rows, as one Parquet file; `None` when the derivation made none.
     pub file: Option<StagedFile>,
+    /// The rows it made under each sido of the later edition, 0 included: its run marker's counts.
+    pub rows_by_sido: std::collections::BTreeMap<String, u64>,
     /// What it found.
     pub summary: LineageSummary,
 }
@@ -635,6 +640,19 @@ pub fn stage_group(
         .context("DuckDB failed to derive the lineage")?;
     let summary = summarize(connection)?;
     let rows = count("SELECT count(*) FROM lineage_rows")?;
+    let rows_by_sido = group
+        .to_sido
+        .iter()
+        .map(|sido| {
+            ensure!(is_sido(sido), "{sido:?} is not a sido prefix");
+            Ok((
+                sido.clone(),
+                count(&format!(
+                    "SELECT count(*) FROM lineage_rows WHERE substr(successor_pnu, 1, 2) = '{sido}'"
+                ))?,
+            ))
+        })
+        .collect::<anyhow::Result<std::collections::BTreeMap<_, _>>>()?;
     let file = if rows == 0 {
         None
     } else {
@@ -657,8 +675,68 @@ pub fn stage_group(
         derivation_run_id,
         rows,
         file,
+        rows_by_sido,
         summary,
     })
+}
+
+/// The run marker of one derivation of the group, as the query its rows are staged from, and the
+/// marker's identity.
+///
+/// One row per sido of the later edition with the rows the run made there (`rows_by_sido`, 0
+/// included), appended to [`LINEAGE_RUN_TABLE`] after the rows: the readers of a bundle read the
+/// run of its latest marker (`current_lineage`), so a run that made no link leaves the bundle with
+/// none (root ADR-0645, 2026-12-09 addendum). The identity is the run id and the moment, so a run
+/// chosen again later (a method turned off, then on) marks again.
+///
+/// # Errors
+/// Refuses a value that is not what the job's parser admitted, or a sido of the group with no count.
+pub fn run_markers(
+    group: &LineageGroup,
+    derivation_run_id: &str,
+    rules: &str,
+    derived_at: DateTime<Utc>,
+    rows_by_sido: &std::collections::BTreeMap<String, u64>,
+) -> anyhow::Result<(String, String)> {
+    ensure!(
+        is_plain(&group.from_snapshot_id)
+            && is_plain(&group.to_snapshot_id)
+            && is_plain(derivation_run_id),
+        "a snapshot id or the run id has characters it does not use"
+    );
+    ensure!(
+        rules.starts_with(RULES_VERSION)
+            && rules.bytes().all(|byte| byte.is_ascii_alphanumeric()
+                || matches!(byte, b'.' | b'_' | b'-' | b'+' | b',')),
+        "{rules:?} is not a rules version"
+    );
+    let at = derived_at.timestamp();
+    let marker_id = format!("{derivation_run_id}-{at}");
+    let values = group
+        .to_sido
+        .iter()
+        .map(|sido| {
+            ensure!(is_sido(sido), "{sido:?} is not a sido prefix");
+            let rows = rows_by_sido
+                .get(sido)
+                .with_context(|| format!("no count for sido {sido}"))?;
+            Ok(format!("('{sido}', {rows})"))
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    ensure!(
+        !values.is_empty(),
+        "the group names no sido of the later edition"
+    );
+    let query = format!(
+        "SELECT '{}' AS from_snapshot_id, '{}' AS to_snapshot_id, sido, '{rules}' AS rules_version, \
+         '{derivation_run_id}' AS derivation_run_id, CAST(row_count AS BIGINT) AS row_count, \
+         to_timestamp({at}) AS derived_at_utc, '{marker_id}' AS marker_id \
+         FROM (VALUES {}) AS marker(sido, row_count)",
+        group.from_snapshot_id,
+        group.to_snapshot_id,
+        values.join(", ")
+    );
+    Ok((marker_id, query))
 }
 
 #[cfg(test)]

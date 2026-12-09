@@ -51,6 +51,7 @@
         "silver-building-register-titles-to-gold-parcel-real-transaction",
         "silver-land-ownership-to-gold-parcel-real-transaction",
         "silver-parcel-lineage-to-gold-parcel-real-transaction",
+        "silver-parcel-lineage-run-to-gold-parcel-real-transaction",
         "silver-real-transaction-to-gold-real-transaction-region-stats",
         "reference-legal-dong-code-change-to-gold-real-transaction-region-stats",
         "gold-real-transaction-region-stats-to-gold-parcel-real-transaction",
@@ -111,6 +112,7 @@
         "silver-building-register-titles-to-gold-parcel-real-transaction-versions",
         "silver-land-ownership-to-gold-parcel-real-transaction-versions",
         "silver-parcel-lineage-to-gold-parcel-real-transaction-versions",
+        "silver-parcel-lineage-run-to-gold-parcel-real-transaction-versions",
         "reference-legal-dong-code-change-to-gold-parcel-real-transaction-versions",
         "reference-legal-dong-code-snapshot-to-gold-parcel-real-transaction-versions",
         "gold-place-id-bridge-to-gold-parcel-real-transaction-versions",
@@ -353,6 +355,17 @@
       "description": "계약 뒤 분할·합병된 필지의 거래를 계보로 현재 필지에 옮긴다(공매와 같은 placed)."
     },
     {
+      "from": "silver-parcel-lineage-run",
+      "to": "gold-parcel-real-transaction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py",
+        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_identity_resolver.py"
+      ],
+      "description": "계보의 도출 실행 표지: 묶음마다 가장 새 표지의 실행이 내놓은 행만 읽는다(parcel_lineage_stage::current_lineage, 루트 ADR-0645 2026-12-09 덧붙임)."
+    },
+    {
       "from": "gold-parcel-real-transaction",
       "to": "parcel-real-transaction-by-pnu-section-packs",
       "relation": "feeds",
@@ -479,6 +492,17 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "description": "a deal on a retired parcel follows the lineage to its current successors"
+    },
+    {
+      "from": "silver-parcel-lineage-run",
+      "to": "gold-parcel-real-transaction-versions",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "description": "계보의 도출 실행 표지: 묶음마다 가장 새 표지의 실행이 내놓은 행만 읽는다(parcel_lineage_stage::current_lineage, 루트 ADR-0645 2026-12-09 덧붙임)."
     },
     {
       "from": "reference-legal-dong-code-change",

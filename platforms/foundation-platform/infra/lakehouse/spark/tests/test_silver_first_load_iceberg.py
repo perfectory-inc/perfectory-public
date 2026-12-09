@@ -125,6 +125,9 @@ OWN_WRITERS = {
     # The lineage lane's relation lines of the land movement history (root ADR-0645 §2).
     "silver.land_transfer_relation": ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                                       "a_relation_build_is_the_first_append_into_the_empty_table"),
+    # The lineage lane's run markers, one per bundle and derivation (root ADR-0645, 2026-12-09 addendum).
+    "silver.parcel_lineage_run": ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
+                                  "a_lineage_run_marker_is_the_first_append_into_the_empty_table"),
     # The 법정동 code tables, Silver since the root switch (root ADR-0635): the snapshot load and the pairing.
     "silver.legal_dong_code": ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests/"
                                "legal_dong_first_load.rs::a_legal_dong_code_table_is_the_first_append_into_the_empty_table"),

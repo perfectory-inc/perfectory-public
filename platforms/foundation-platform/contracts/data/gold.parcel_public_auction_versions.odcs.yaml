@@ -99,3 +99,4 @@ customProperties:
       - "silver.onbid_real_estate_item_photo"
       - "silver.parcel_boundary"
       - "silver.parcel_lineage"
+      - "silver.parcel_lineage_run"
