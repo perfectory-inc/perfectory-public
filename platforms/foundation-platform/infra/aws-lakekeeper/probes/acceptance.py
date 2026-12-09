@@ -828,18 +828,24 @@ def step_lake_diff_rows(old, new, columns, limit="20"):
              rows=[[None if value is None else str(value) for value in row] for row in rows])
 
 
-def step_lake_diff_current(old, new, columns, upto, limit="20"):
+def step_lake_diff_current(old, new, columns, upto, limit="20", part="0"):
     """T17 of a table of row versions loaded release by release (W121g, 2026-12-08): each side's current rows (the
     contract's current_rows_sql: the newest version of each key, removals left out) of the versions up to `upto`
     (a value of the contract's first newest_first column, e.g. the old side's newest release), compared on `columns`
     as step_lake_diff_rows compares. Two sides that began at different releases keep different first versions of
-    the same rows, so their versions differ where the state they make does not."""
+    the same rows, so their versions differ where the state they make does not.
+
+    With `part` above 0, a part at a time: the rows whose key's first column begins with the same `part` characters
+    (2: a PNU's 시도). A key's versions share its first column, so the current-row rule still sees them all, and a
+    part's filter is a range on that column, so a side sorted by it reads only the row groups the part holds. In one
+    piece, silver.land_use_plan (402,659,127 rows on Basin) filled the task's 16.9 GiB spill disk, as did
+    land_ownership (123,103,469) and land_transfer_history (131,850,695); land_characteristic (48,123,950) passed."""
     names = [name.strip() for name in columns.split(",") if name.strip()]
     if not names or not all(re.fullmatch(r"[a-z_][a-z0-9_]*", name) for name in names):
         check("the columns to compare are plain names", "plain names", columns)
         return
-    if not re.fullmatch(r"[0-9A-Za-z_:.-]+", upto) or not limit.isdigit():
-        check("upto is a plain value and limit a number", "plain", [upto, limit])
+    if not re.fullmatch(r"[0-9A-Za-z_:.-]+", upto) or not limit.isdigit() or not part.isdigit():
+        check("upto is a plain value, limit and part numbers", "plain", [upto, limit, part])
         return
     with open(TABLE_CONTRACTS, encoding="utf-8") as file:
         contract = json.load(file)["contracts"][new]
@@ -864,20 +870,47 @@ def step_lake_diff_current(old, new, columns, upto, limit="20"):
     listed = ", ".join([*key, "foundation_row_hash"] if slim else names)
     source = (lambda table: f"(SELECT {', '.join(kept)}, {row_hash} AS foundation_row_hash FROM {table})") if slim \
         else (lambda table: table)
-    current = {side: template.replace("{columns}", listed).replace("{source}", source(table))
-               .replace("{filter}", f"{newest[0]} <= '{upto}'")
-               for side, table in (("old", f"basin.{old}"), ("new", f"lk.{new}"))}
-    for side, (one, other) in {"old_only": (current["old"], current["new"]),
-                               "new_only": (current["new"], current["old"])}.items():
-        only = f"(SELECT * FROM ({one}) EXCEPT ALL SELECT * FROM ({other}))"
-        status, counted = run(f"SELECT count(*) FROM {only}")
-        if not check(f"T17 current rows {side}: counted", 200, status):
+    first, width = (key or names)[0], int(part)
+    prefixes = [None]
+    if width:
+        status, found = run(f"SELECT DISTINCT left({first}, {width}) FROM basin.{old} "
+                            f"UNION SELECT DISTINCT left({first}, {width}) FROM lk.{new}")
+        if not check("T17 parts of the key's first column", 200, status):
             return
-        status, rows = run(f"SELECT * FROM {only} ORDER BY ALL LIMIT {int(limit)}")
-        if not check(f"T17 current rows {side}: listed", 200, status):
-            return
-        emit(note=f"T17 current rows {side}", columns=names, listed=listed, upto=upto, count=counted[0][0],
-             rows=[[None if value is None else str(value) for value in row] for row in rows])
+        prefixes = sorted((row[0] for row in found), key=lambda value: (value is None, value or ""))
+
+    def bounded(begins):
+        """The filter of one part: every row in one piece; the rows without a first key column; or a range on that
+        column, which Parquet's row-group bounds can skip by, with the prefix itself, which is exact."""
+        if not width:
+            return ""
+        if begins is None:
+            return f" AND {first} IS NULL"
+        low = begins.replace("'", "''")
+        high = (begins[:-1] + chr(ord(begins[-1]) + 1)).replace("'", "''")
+        return f" AND {first} >= '{low}' AND {first} < '{high}' AND left({first}, {width}) = '{low}'"
+
+    found = {"old_only": [0, []], "new_only": [0, []]}
+    for begins in prefixes:
+        current = {side: template.replace("{columns}", listed).replace("{source}", source(table))
+                   .replace("{filter}", f"{newest[0]} <= '{upto}'{bounded(begins)}")
+                   for side, table in (("old", f"basin.{old}"), ("new", f"lk.{new}"))}
+        for side, (one, other) in {"old_only": (current["old"], current["new"]),
+                                   "new_only": (current["new"], current["old"])}.items():
+            only = f"(SELECT * FROM ({one}) EXCEPT ALL SELECT * FROM ({other}))"
+            status, counted = run(f"SELECT count(*) FROM {only}")
+            if not check(f"T17 current rows {side}: counted", 200, status, part=begins):
+                return
+            found[side][0] += counted[0][0]
+            wanted = int(limit) - len(found[side][1])
+            if counted[0][0] and wanted > 0:
+                status, rows = run(f"SELECT * FROM {only} ORDER BY ALL LIMIT {wanted}")
+                if not check(f"T17 current rows {side}: listed", 200, status, part=begins):
+                    return
+                found[side][1] += [[None if value is None else str(value) for value in row] for row in rows]
+    for side, (count, rows) in found.items():
+        emit(note=f"T17 current rows {side}", columns=names, listed=listed, upto=upto, parts=len(prefixes),
+             count=count, rows=rows)
 
 
 def step_lake_rebuild_drop(table):
@@ -1136,8 +1169,8 @@ STEPS = {
     "lake-migrate-history": lambda target: step_lake_migrate_history(target),
     "lake-compare": lambda old, new, sido=None: step_lake_compare(old, new, sido),
     "lake-diff-rows": lambda old, new, columns, limit="20": step_lake_diff_rows(old, new, columns, limit),
-    "lake-diff-current": lambda old, new, columns, upto, limit="20": step_lake_diff_current(old, new, columns, upto,
-                                                                                          limit),
+    "lake-diff-current": lambda old, new, columns, upto, limit="20", part="0": step_lake_diff_current(
+        old, new, columns, upto, limit, part),
     "lake-rebuild-drop": lambda table: step_lake_rebuild_drop(table),
     "lake-probe-drop": lambda: step_lake_probe_drop(),
 }
