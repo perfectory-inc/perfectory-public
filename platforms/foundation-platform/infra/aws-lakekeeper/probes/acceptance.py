@@ -912,6 +912,8 @@ def step_lake_rebuild_drop(table):
 # first day, vworld_parcel_editions.rs); a source's current rows are its contract's current_rows_sql, each row dated
 # by its edition column. Report name: (table, the SQL that dates a row).
 COVERAGE_POLYGONS = "silver.parcel_boundary"
+# A one-side PNU's land category is the land register's (its current row); one the register does not hold reads so.
+NOT_IN_REGISTER = "(not in the land register)"
 DATED_STRING = "coalesce(try_cast({column} AS DATE), try_strptime({column}, '%Y%m%d')::DATE)"
 # The last element says whether the date is an edition's: a building title's valid_from is when its row last changed,
 # so an older one is not a stale edition.
@@ -1059,9 +1061,10 @@ def step_lake_parcel_coverage():
     """How complete today's parcels are, read only: the current polygons against the land register (NA/29), the
     individual land price (NA/6), the land characteristics (NA/4), the land use plan (NA/14) and the building register
     (its title part's PNUs), each a count of PNUs on both sides, on the polygons only and on the source only, by 시도
-    (the PNU's first two digits), the one-side PNUs by cause (COVERAGE_CAUSE); each side's edition dates; and two
-    examples of every cause as their 시군구, editions and change, never a PNU. Each table is read on this catalog when
-    it has rows here, else on Basin.
+    (the PNU's first two digits), the one-side PNUs by cause (COVERAGE_CAUSE) and by cause and the land register's
+    land category (a source that values only some land leaves the rest on the polygons); each side's edition dates;
+    and two examples of every cause as their 시군구, editions and change, never a PNU. Each table is read on this
+    catalog when it has rows here, else on Basin.
 
     These sources are not normalised (their pnu_resolution exemption: the PNU is used as given; coordinator
     2026-12-09), so each also counts its rows whose PNU's 법정동 code is not in force in the latest code list
@@ -1074,9 +1077,15 @@ def step_lake_parcel_coverage():
     contracts, relation, step = session
     polygons = relation(COVERAGE_POLYGONS)
     official = relation("silver.legal_dong_code")
-    if not polygons or not official or not recorded_history(relation, step):
+    register_table = COVERAGE_SOURCES["land_register"][0]
+    register = relation(register_table)
+    if not polygons or not official or not register or not recorded_history(relation, step):
         return
+    register_rows = (contracts[register_table]["current_rows_sql"].replace("{columns}", "pnu, land_category")
+                     .replace("{source}", register).replace("{filter}", "TRUE"))
     for label, sql in (
+            ("the land register's categories", "CREATE TEMP TABLE category AS SELECT pnu, any_value(land_category) AS "
+                                               f"category FROM ({register_rows}) WHERE pnu IS NOT NULL GROUP BY pnu"),
             ("the codes in force", f"CREATE TEMP TABLE official AS SELECT region_cd AS code, status = '{IN_FORCE}' AS "
                                    f"in_force FROM {official} WHERE snapshot_date = (SELECT max(snapshot_date) FROM "
                                    f"{official})"),
@@ -1141,7 +1150,10 @@ def step_lake_parcel_coverage():
                         "source_edition::VARCHAR, row_edition::VARCHAR, changed::VARCHAR, why FROM (SELECT *, "
                         "row_number() OVER (PARTITION BY side, cause ORDER BY hash(pnu)) AS n FROM caused) "
                         "WHERE n <= 2 ORDER BY side, cause")
-        if None in (both, one, editions, examples):
+        categories = step(f"{name}: one side by land category", "SELECT c.side, c.cause, coalesce(g.category, "
+                          f"'{NOT_IN_REGISTER}'), count(*) FROM caused c LEFT JOIN category g ON g.pnu = c.pnu "
+                          "GROUP BY ALL ORDER BY 4 DESC")
+        if None in (both, one, editions, examples, categories):
             return
         codes = coverage_codes(name, source, dated, step)
         if codes is None:
@@ -1151,7 +1163,11 @@ def step_lake_parcel_coverage():
             by_sido.setdefault(sido, {})["both"] = count
         for sido, side, cause, count in one:
             by_sido.setdefault(sido, {}).setdefault(side, {})[cause] = count
+        by_category = {}
+        for side, cause, category, count in categories:
+            by_category.setdefault(side, {}).setdefault(cause, {})[category] = count
         emit(note=f"coverage: {name}", table=source, by_sido=dict(sorted(by_sido.items(), key=lambda item: item[0] or "")),
+             by_category=by_category,
              editions={sido: {"min": low, "max": high, "most": most, "sigungu": count}
                        for sido, low, high, most, count in editions},
              examples=[dict(zip(("side", "cause", "sigungu", "polygon_edition", "source_edition", "row_edition",
