@@ -60,6 +60,23 @@ resource "aws_iam_role" "check" {
   permissions_boundary = local.workload_boundary
 }
 
+# The check task's own catalog identity (root ADR-0648 decision 6): its reader principal's client and the catalog's
+# address. The key's policy lets this role decrypt that one client secret, through SSM only (infra/aws-lakekeeper
+# parameters.tf secret_readers), so no kms grant is here.
+data "aws_iam_policy_document" "check_catalog" {
+  statement {
+    sid       = "ReadItsCatalogClient"
+    actions   = ["ssm:GetParameters"]
+    resources = concat([for field in ["client_id", "client_secret"] : "${local.lakekeeper_parameters}/principal/${local.contract.checks.catalog_principal}/${field}"], local.lakekeeper_catalog)
+  }
+}
+
+resource "aws_iam_role_policy" "check_catalog" {
+  name   = "catalog-client"
+  role   = aws_iam_role.check.id
+  policy = data.aws_iam_policy_document.check_catalog.json
+}
+
 resource "aws_iam_role_policy_attachment" "check_reader" {
   role       = aws_iam_role.check.name
   policy_arn = aws_iam_policy.reader.arn
@@ -88,7 +105,7 @@ resource "aws_iam_role_policy" "check_execution" {
 
 # Out: AWS's APIs over TLS (through the NAT), and the Dagster webserver's GraphQL. Nothing comes in.
 resource "aws_security_group" "check" {
-  name        = "${local.project}-check"
+  name        = local.contract.ci.check.task.security_group
   description = "Production checks: no inbound"
   vpc_id      = aws_vpc.platform.id
 }

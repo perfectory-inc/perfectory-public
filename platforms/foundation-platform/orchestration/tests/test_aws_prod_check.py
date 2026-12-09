@@ -6,8 +6,11 @@ read-only check of production runs as the check task, which only the launcher st
   is the runner, and every declared check is one of the runner's and the other way round;
 - the runner refuses a name or an argument it does not take, prints one redacted JSON line per row and a verdict, and
   sends the webserver one GraphQL text, a query;
-- the reader policy only reads, and the check task's role holds it and nothing else; the role CI's private repository
-  assumes holds exactly what its fixed layer's guard leaves it.
+- the reader policy only reads, and the check task's role holds it and, of its own, only its catalog client; the role
+  CI's private repository assumes holds exactly what its fixed layer's guard leaves it;
+- lake-snapshot reads a declared table's metadata as the reader principal, which the catalog's stack makes where the
+  catalog declares tables, gives `select` on every declared table and nothing else, lets the check task's role alone
+  decrypt, and admits from the checks' security group.
 """
 
 import io
@@ -27,6 +30,7 @@ CHECKS = CONTRACT["checks"]
 STACK = PLATFORM / "infra" / "aws"
 CI_STACK = PLATFORM / "infra" / "aws-ci"
 ROOT_STACK = PLATFORM / "infra" / "aws-ci-root"
+LAKEKEEPER = PLATFORM / "infra" / "aws-lakekeeper"
 ENV = {"AWS_REGION": "ap-northeast-2", "CHECK_CLUSTER": "cluster", "CHECK_WEBSERVER_SERVICE": "dagster-webserver", "CHECK_WEBSERVER_PORT": "3000"}
 
 
@@ -75,6 +79,19 @@ class Logs:
 
     def stop_query(self, queryId):
         self.stopped = True
+
+
+class Ssm:
+    def __init__(self, values):
+        self.values, self.asked = values, None
+
+    def get_parameters(self, Names, WithDecryption):
+        self.asked = (Names, WithDecryption)
+        return {"Parameters": [{"Name": name, "Value": self.values[name.rsplit("/", 1)[1]]} for name in Names if name.rsplit("/", 1)[1] in self.values]}
+
+
+CLIENT = {"client_id": "id-1", "client_secret": "s3cr3t-value", "token_uri": "https://auth.example/oauth2/token", "scope": "catalog/use",
+          "catalog_uri": "http://catalog.example:8181/catalog", "warehouse": "wh"}
 
 
 class Answer(io.BytesIO):
@@ -172,6 +189,89 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual((code, lines[-1]["unfinished"]), (prod_check.FAILED, "the query ended Failed"))
 
 
+class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
+    TABLE = sorted(prod_check.collect_lane.lakekeeper_declaration()["tables"])[0]
+
+    def catalog(self, seen):
+        namespace, name = self.TABLE.split(".", 1)
+        metadata = {"table-uuid": "u", "format-version": 2, "current-snapshot-id": 2, "current-schema-id": 0, "last-updated-ms": 2000,
+                    "schemas": [{"schema-id": 0, "fields": [{"id": 1}, {"id": 2}]}],
+                    "snapshots": [{"snapshot-id": 1, "timestamp-ms": 1000, "summary": {"operation": "append", "foundation.build-source-sha256": "{}"}},
+                                  {"snapshot-id": 2, "parent-snapshot-id": 1, "timestamp-ms": 2000, "summary": {"operation": "overwrite"}}]}
+
+        def urlopen(request, timeout):
+            seen.append(request)
+            if request.full_url == CLIENT["token_uri"]:
+                return Answer(json.dumps({"access_token": "tok-123"}).encode())
+            if request.full_url == f"{CLIENT['catalog_uri']}/v1/config?warehouse=wh":
+                return Answer(json.dumps({"overrides": {"prefix": "wh-id"}}).encode())
+            if request.full_url == f"{CLIENT['catalog_uri']}/v1/wh-id/namespaces/{namespace}/tables/{name}":
+                return Answer(json.dumps({"metadata": metadata}).encode())
+            raise AssertionError(request.full_url)
+
+        return urlopen
+
+    def test_it_prints_the_table_and_its_snapshots_newest_first_and_never_its_client(self):
+        seen, ssm = [], Ssm(CLIENT)
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE})], clients={"ssm": ssm}, urlopen=self.catalog(seen))
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(lines[0], {"table": self.TABLE, "uuid": "u", "format_version": 2, "current_snapshot": 2, "snapshots": 2,
+                                    "schema_fields": 2, "updated": "1970-01-01T00:00:02+00:00"})
+        self.assertEqual([(line["snapshot"], line["current"]) for line in lines[1:3]], [(2, True), (1, False)])
+        self.assertEqual(lines[-1], {"check": "lake-snapshot", "ok": True, "rows": 3})
+        # As the contract's reader principal, by the names the catalog's stack writes.
+        names, decrypted = ssm.asked
+        self.assertTrue(decrypted)
+        self.assertIn(f"/perfectory-lakekeeper-prod/principal/{CHECKS['catalog_principal']}/client_secret", names)
+        token, config, table = seen
+        self.assertEqual(token.get_method(), "POST")
+        self.assertEqual((config.get_method(), table.get_method()), ("GET", "GET"))
+        self.assertEqual(table.get_header("Authorization"), "Bearer tok-123")
+        printed = json.dumps(lines)
+        for secret in ("s3cr3t-value", "tok-123"):
+            self.assertNotIn(secret, printed)
+
+    def test_property_keeps_the_snapshots_that_carry_it(self):
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE, "property": "foundation.build-source-sha256", "limit": 5})],
+                          clients={"ssm": Ssm(CLIENT)}, urlopen=self.catalog([]))
+        self.assertEqual(code, 0)
+        self.assertEqual([line["snapshot"] for line in lines[1:-1]], [1])
+
+    def test_a_table_it_does_not_declare_or_a_client_not_yet_there(self):
+        code, lines = run(["lake-snapshot", '{"table": "gold.not_declared_here"}'], clients={"ssm": Ssm(CLIENT)})
+        self.assertEqual((code, "refused" in lines[-1]), (prod_check.REFUSED, True))
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE})], clients={"ssm": Ssm({})})
+        self.assertEqual(code, prod_check.FAILED)
+        self.assertIn("client_secret", lines[-1]["unfinished"])
+
+
+class TheCatalogKnowsTheReader(unittest.TestCase):
+    def test_a_reader_selects_every_declared_table_and_nothing_else(self):
+        readers = body("local.readers", LAKEKEEPER)
+        self.assertEqual(readers, "${length(local.declared.tables) == 0 ? {} : {\n    (local.platform.checks.catalog_principal) = local.platform.ci.check.task.role\n  }}")
+        self.assertIn("local.reader_principals", body("local.principals", LAKEKEEPER))
+        lanes = body("local.reconciler_declaration", LAKEKEEPER)["lanes"]
+        self.assertIn("{ for name in keys(local.readers) : local.user_id[name] => { select = local.declared.tables } }", lanes)
+
+    def test_only_the_reader_s_own_role_decrypts_its_client(self):
+        self.assertIn('{ for name, role in local.readers : "reader-${name}" => { role = "/${role}", principals = [name] } }',
+                      body("local.secret_readers", LAKEKEEPER))
+        role = statements("data.aws_iam_policy_document.check_catalog", STACK)
+        self.assertEqual(list(role), ["ReadItsCatalogClient"])
+        self.assertEqual(role["ReadItsCatalogClient"]["actions"], ["ssm:GetParameters"])
+        self.assertEqual(role["ReadItsCatalogClient"]["resources"],
+                         '${concat([for field in ["client_id", "client_secret"] : "${local.lakekeeper_parameters}/principal/${local.contract.checks.catalog_principal}/${field}"], local.lakekeeper_catalog)}')
+
+    def test_the_catalog_admits_the_checks_group(self):
+        group = body("data.aws_security_group.platform_checks", LAKEKEEPER)
+        self.assertEqual((group["count"], group["name"]), ("${length(local.readers) > 0 ? 1 : 0}", "${local.platform.ci.check.task.security_group}"))
+        self.assertEqual(body("aws_security_group.check", STACK)["name"], "${local.contract.ci.check.task.security_group}")
+        self.assertIn('{ for group in data.aws_security_group.platform_checks : "checks" => group.id }',
+                      body("aws_vpc_security_group_ingress_rule.catalog", LAKEKEEPER)["for_each"])
+        egress = body("aws_vpc_security_group_egress_rule.checks_to_catalog", LAKEKEEPER)
+        self.assertEqual((egress["from_port"], egress["referenced_security_group_id"]), ("${local.catalog.port}", "${aws_security_group.catalog.id}"))
+
+
 class TheLauncherFixesWhatRuns(unittest.TestCase):
     def test_it_admits_the_declared_checks_and_puts_in_only_the_name_and_the_arguments(self):
         machine = body("aws_sfn_state_machine.check", STACK)
@@ -226,7 +326,8 @@ class TheReadsAreOneSet(unittest.TestCase):
         attached = body("aws_iam_role_policy_attachment.check_reader", STACK)
         self.assertEqual((attached["role"], attached["policy_arn"]), ("${aws_iam_role.check.name}", "${aws_iam_policy.reader.arn}"))
         made = aws_stack.stack(STACK)["resource"]
-        self.assertNotIn("check", made.get("aws_iam_role_policy", {}), "the check task's role holds the reader policy alone")
+        own = sorted(name for name, policy in made.get("aws_iam_role_policy", {}).items() if policy["role"] in ("${aws_iam_role.check.id}", "${aws_iam_role.check.name}"))
+        self.assertEqual(own, ["check_catalog"], "the check task's role holds the reader policy and, of its own, its catalog client alone")
 
     def test_the_private_repository_s_role_holds_what_its_guard_leaves_it(self):
         allowed = {action for statement in statements("data.aws_iam_policy_document.check", CI_STACK).values() for action in statement["actions"]}

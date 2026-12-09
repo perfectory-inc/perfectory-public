@@ -108,11 +108,20 @@ data "aws_security_group" "platform_tasks" {
   name   = "perfectory-platform-tasks"
 }
 
+# The platform's production checks (infra/aws check.tf), whose lake checks call the catalog as a reader: only while
+# the catalog has readers (identity.tf).
+data "aws_security_group" "platform_checks" {
+  count  = length(local.readers) > 0 ? 1 : 0
+  vpc_id = data.aws_vpc.platform.id
+  name   = local.platform.ci.check.task.security_group
+}
+
 resource "aws_vpc_security_group_ingress_rule" "catalog" {
   for_each = merge(
     { reconciler = aws_security_group.reconciler.id },
     { for group in aws_security_group.probe : "probes" => group.id },
     { for group in data.aws_security_group.platform_tasks : "lanes" => group.id },
+    { for group in data.aws_security_group.platform_checks : "checks" => group.id },
   )
   security_group_id            = aws_security_group.catalog.id
   ip_protocol                  = "tcp"
@@ -125,6 +134,16 @@ resource "aws_vpc_security_group_ingress_rule" "catalog" {
 resource "aws_vpc_security_group_egress_rule" "lanes_to_catalog" {
   count                        = length(data.aws_security_group.platform_tasks)
   security_group_id            = data.aws_security_group.platform_tasks[0].id
+  ip_protocol                  = "tcp"
+  from_port                    = local.catalog.port
+  to_port                      = local.catalog.port
+  referenced_security_group_id = aws_security_group.catalog.id
+}
+
+# Out of the checks to the catalog's port: that group allows only TLS and the Dagster webserver otherwise.
+resource "aws_vpc_security_group_egress_rule" "checks_to_catalog" {
+  count                        = length(data.aws_security_group.platform_checks)
+  security_group_id            = data.aws_security_group.platform_checks[0].id
   ip_protocol                  = "tcp"
   from_port                    = local.catalog.port
   to_port                      = local.catalog.port

@@ -185,6 +185,7 @@
         "family": "perfectory-platform-check",
         "role": "perfectory-platform-check",
         "execution_role": "perfectory-platform-check-execution",
+        "security_group": "perfectory-platform-check",
         "log_group": "/perfectory-platform/check"
       },
       "reason": "Root ADR-0648: a worker's read-only check of production runs in AWS as the check task, started by the private repository perfectory-ops (workflow_dispatch on main; its run summaries and artifacts are private, so they may carry row-level results), never by a laptop's SSO session. The repository is in the organization of tools/github/repository-identity.json (its OIDC subject is immutable, as this one's). GitHub Free gives a private repository neither an environment nor a branch rule, so the role trusts main's ref subject, which GitHub's token carries only for a run of main, and what the role can ever do is held by the fixed layer (infra/aws-ci-root check.tf, check_guard): start the launcher, the Step Functions state machine of that name (infra/aws), and read its runs and the check's log group; infra/aws-ci grants it that. The role never calls RunTask, whose caller may override a container's command, environment and roles with no IAM condition on it: the launcher fixes the task definition (task.family, its entry point the check runner), the private subnets, the check's security group and the capacity, admits only a declared check, and puts nothing into the task but that check's name and its arguments. What a check reads is bounded by the check task's own role (task.role), which carries the platform's one read-only reader policy."
@@ -2593,19 +2594,21 @@
   "reader": {
     "policy": "perfectory-platform-reader",
     "log_groups": ["/perfectory-platform/dagster", "/perfectory-lakekeeper-prod"],
-    "reason": "Root ADR-0648 decision 6 (coordinator 2026-12-10): what a read-only reader of the platform may read, defined once as one customer managed policy (infra/aws check.tf), which every reader's role attaches and none copies: the check task's role (ci.check.task.role) now, the Dawneer server's role later. Explicit allows only, never ReadOnlyAccess (no state, no secret value, no object): the events and Logs Insights queries of the platform's log groups named in log_groups, each by its exact name (Dagster's runs and services, the Lakekeeper catalog's; not the identity service's, whose lines may name a person), the ECS control plane's descriptions and lists, the CloudWatch alarms and metrics, and Cost Explorer's costs. The catalog half (a Lakekeeper reader principal list with select on every declared table) and an R2 read-only vend alias join it with the catalog checks."
+    "reason": "Root ADR-0648 decision 6 (coordinator 2026-12-10): what a read-only reader of the platform may read, defined once as one customer managed policy (infra/aws check.tf), which every reader's role attaches and none copies: the check task's role (ci.check.task.role) now, the Dawneer server's role later. Explicit allows only, never ReadOnlyAccess (no state, no secret value, no object): the events and Logs Insights queries of the platform's log groups named in log_groups, each by its exact name (Dagster's runs and services, the Lakekeeper catalog's; not the identity service's, whose lines may name a person), the ECS control plane's descriptions and lists, the CloudWatch alarms and metrics, and Cost Explorer's costs. Its catalog half is infra/aws-lakekeeper's readers: one Lakekeeper principal per reader, each with select on every declared table (reconciler.tf), its client read by that reader's role alone (parameters.tf); the check task's is checks.catalog_principal. An R2 read-only vend alias joins it with the checks that read rows."
   },
   "checks": {
     "names": {
       "aws-describe": { "cpu": 256, "memory": 512 },
       "dagster-runs": { "cpu": 256, "memory": 512 },
-      "logs-query": { "cpu": 256, "memory": 512 }
+      "logs-query": { "cpu": 256, "memory": 512 },
+      "lake-snapshot": { "cpu": 256, "memory": 512 }
     },
+    "catalog_principal": "checker",
     "container": "check",
     "entry_point": ["python", "orchestration/dagster/aws/prod_check.py"],
     "log_retention_days": 7,
     "webserver_port": 3000,
-    "reason": "Root ADR-0648: the declared production checks, each with its task size. The launcher (infra/aws check.tf, ci.check.launcher) admits these names alone and puts into the task nothing but the name and its arguments (one JSON object as a string), at this size; the task's entry point is the check runner (orchestration/dagster/aws/prod_check.py), which RunTask cannot override and which checks the name and the arguments again. A check prints JSON lines to its log group, kept log_retention_days (a check's output may carry row-level values; the private repository's run that collects it keeps its artifact for a short while too). dagster-runs asks the Dagster webserver's GraphQL with the runner's own query texts (no mutation exists in the runner) on webserver_port, the port infra/aws dagster.tf's webserver command listens on. A new check is a pull request here: its name and size, and its function and test in the runner."
+    "reason": "Root ADR-0648: the declared production checks, each with its task size. The launcher (infra/aws check.tf, ci.check.launcher) admits these names alone and puts into the task nothing but the name and its arguments (one JSON object as a string), at this size; the task's entry point is the check runner (orchestration/dagster/aws/prod_check.py), which RunTask cannot override and which checks the name and the arguments again. A check prints JSON lines to its log group, kept log_retention_days (a check's output may carry row-level values; the private repository's run that collects it keeps its artifact for a short while too). dagster-runs asks the Dagster webserver's GraphQL with the runner's own query texts (no mutation exists in the runner) on webserver_port, the port infra/aws dagster.tf's webserver command listens on. lake-snapshot reads a declared table's metadata (its snapshots and their summaries) from Lakekeeper as catalog_principal, a reader with select on every declared table (infra/aws-lakekeeper identity.tf). A new check is a pull request here: its name and size, and its function and test in the runner."
   },
   "audit": {
     "enabled": false,
