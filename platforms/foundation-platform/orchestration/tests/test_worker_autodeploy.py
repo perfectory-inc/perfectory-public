@@ -797,7 +797,8 @@ FAKE_AWS = r'''#!/usr/bin/env python3
 import json, os, pathlib, sys
 args = sys.argv[1:]
 root = pathlib.Path(os.environ["FIXTURE_ROOT"])
-with open(root / "aws.log", "a") as out:
+# The slots' calls (CiDeploy.mint) apart: aws.log holds the vendor's and R2's, which the by-PNU tests read.
+with open(root / ("secrets.log" if args[:1] == ["secretsmanager"] else "aws.log"), "a") as out:
     out.write(json.dumps({"args": args, "key": os.environ.get("AWS_ACCESS_KEY_ID")}) + "\n")
 if args[:2] == ["lambda", "invoke"]:
     pathlib.Path(args[-1]).write_text(json.dumps({"account_id": "acc", "bucket": "lakehouse", "writer": None, "reader": {
@@ -970,30 +971,41 @@ class TheWorkersDeployFromCi(unittest.TestCase):
         self.assertTrue(cloud[production]["serving"].startswith("00000000-"), "production is never reached")
 
     def test_the_map_edit_gateway_gets_the_lanes_minted_token_and_a_later_slot_version_again(self):
-        binding = GATEWAYS["map_edit_gateway"]["lane_write_token_binding"]
-        name = GATEWAYS["map_edit_gateway"]["worker_name"]
+        gateway = GATEWAYS["map_edit_gateway"]
+        name = gateway["worker_name"]
         aws = json.loads((PLATFORM / "config/aws-platform.contract.json").read_text(encoding="utf-8"))
-        slot = f"{aws['tags']['project']}/source/{aws['collect']['source_secrets']['FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN']}"
+        # Every slot minted for this gateway (the tile lanes', the ledger lane's and the observer's tokens), by binding.
+        minted = {gateway[entry["binding"]]: (f"{aws['tags']['project']}/source/{aws['collect']['source_secrets'][slot]}",
+                                             entry["length"])
+                  for slot, entry in aws["collect"]["minted_source_secrets"].items() if entry["gateway"] == "map_edit_gateway"}
+        self.assertIn(gateway["lane_write_token_binding"], minted)
         self.assertEqual(self.ci(), 0, self.output.getvalue())
         slots, cloud = json.loads((self.root / "slots.json").read_text()), self.cloud()
-        value = slots[slot]["value"]
-        self.assertEqual(len(value), aws["collect"]["minted_source_secrets"]["FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN"]["length"])
-        self.assertEqual(cloud[name]["secret_values"][binding], value, "the Worker checks what the lanes present")
         serving = cloud[name]["serving"]
-        self.assertIn({"type": "secret_text", "name": binding}, cloud[name]["versions"][serving])
+        for binding, (slot, length) in minted.items():
+            with self.subTest(binding=binding):
+                self.assertEqual(len(slots[slot]["value"]), length)
+                self.assertEqual(cloud[name]["secret_values"][binding], slots[slot]["value"],
+                                 "the Worker checks what the lanes present")
+                self.assertIn({"type": "secret_text", "name": binding}, cloud[name]["versions"][serving])
         self.assertTrue(cloud[name]["messages"][serving].endswith(
-            "minted " + autodeploy.minted_mark({binding: slots[slot]["current"]})))
-        logs = "".join((self.root / log).read_text() for log in ("calls.log", "aws.log")) + self.output.getvalue()
-        self.assertNotIn(value, logs, "the value is never in an argument or a log")
+            "minted " + autodeploy.minted_mark({binding: slots[slot]["current"] for binding, (slot, _) in minted.items()})))
+        logs = "".join((self.root / log).read_text() for log in ("calls.log", "aws.log", "secrets.log")
+                       if (self.root / log).exists()) + self.output.getvalue()
+        for slot, _ in minted.values():
+            self.assertNotIn(slots[slot]["value"], logs, "the value is never in an argument or a log")
         # Nothing changed: nothing is minted or uploaded.
         (self.root / "calls.log").unlink()
         self.assertEqual(self.ci(), 0, self.output.getvalue())
         self.assertEqual(self.acted_on("versions upload"), [])
-        # A slot version the serving version does not carry (a deploy that minted, then failed): minted again.
+        # A slot version the serving version does not carry (a deploy that minted, then failed): every one minted again.
+        binding = gateway["lane_write_token_binding"]
+        slot = minted[binding][0]
+        value = slots[slot]["value"]
         slots[slot]["current"] = "99999999-9999-4999-8999-999999999999"
         (self.root / "slots.json").write_text(json.dumps(slots))
         self.assertEqual(self.ci(), 0, self.output.getvalue())
-        self.assertEqual(self.acted_on("versions secret"), [name])
+        self.assertEqual(self.acted_on("versions secret"), [name] * len(minted))
         self.assertEqual(self.acted_on("versions deploy"), [name])
         renewed = json.loads((self.root / "slots.json").read_text())[slot]
         self.assertEqual(self.cloud()[name]["secret_values"][binding], renewed["value"])
