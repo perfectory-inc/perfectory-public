@@ -303,6 +303,30 @@ class NameKeyRuleTest(unittest.TestCase):
         )
         self.assertEqual(got, {"9731031000": ("9731025000", "name_key"), "9731031021": ("9731025021", "name_key")})
 
+    def test_a_code_a_recorded_jibun_pair_holds_is_answered_by_the_rule_too(self):
+        # 2026-07-01: 인천 중구·동구·서구 동 codes held only by an earlier run's 지번 pair, which the
+        # parcel lineage does not read (root ADR-0645 §3). Rule 4 records its own pair to the same code.
+        table = as_rows(table_html([
+            row("9700000000", "합성시", parent="0000000000", created="20000101"),
+            row("9731000000", "합성시 가군", parent="9700000000", created="20000101"),
+            row("9731010100", "합성시 가군 갑동", "폐지", "9731000000", created="20000101", abolished=DAY),
+            row("9731010200", "합성시 가군 을동", "폐지", "9731000000", created="20000101", abolished=DAY),
+            row("9732000000", "합성시 나구", parent="9700000000", created=DAY),
+            row("9732010100", "합성시 나구 갑동", parent="9732000000", created=DAY),
+            row("9732010200", "합성시 나구 을동", parent="9732000000", created=DAY),
+        ]))
+        recorded = [
+            {"old_code": "9731010100", "new_code": "9732010100", "source": "derived:parcel-jibun:a->b"},
+            # Another code than the rule's: no second successor.
+            {"old_code": "9731010200", "new_code": "9732010100", "source": "derived:parcel-jibun:a->b"},
+        ]
+        got = sorted((p["old_code"], p["new_code"], p["source"].split(":")[1]) for p in cg.pair_changes(table, recorded).pairs)
+        self.assertEqual(got, [
+            ("9731010100", "9732010100", "code-go-kr"),
+            ("9731010100", "9732010100", "parcel-jibun"),
+            ("9731010200", "9732010100", "parcel-jibun"),
+        ])
+
     def test_a_dong_moved_into_a_gu_set_up_the_next_day(self):
         got = self.pairs(
             row("9731010100", "합성시 가군 갑동", "폐지", "9731000000", created="20000101", abolished=DAY),

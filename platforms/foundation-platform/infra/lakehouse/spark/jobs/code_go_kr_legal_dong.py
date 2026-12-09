@@ -346,6 +346,10 @@ Land = tuple[str, float]
 # A pair from these sources is an inference, so official evidence of the same change supersedes it
 # (`official_contradiction`, root ADR-0329); a steward's pair is a person's and is only reported.
 DERIVED_SOURCES = ("derived:parcel-jibun:", "derived:code-go-kr:date+name:", "derived:code-go-kr:name-key:")
+# The sources the parcel lineage reads a 동 pair from (root ADR-0645 §3·§4): the official records and the
+# code table's own rules. A code only another source holds (지번 sets, a steward, a roll-up) is still
+# open to rule 4.
+OFFICIAL_PAIR_SOURCES = ("official:", "derived:code-go-kr:")
 # The end of a 읍·면·동 name that a promotion or a new parent changes while the place stays (구지면 → 구지읍).
 UNIT_SUFFIX = re.compile(r"(읍|면|동)$")
 
@@ -579,11 +583,15 @@ def pair_changes(
     by_name_key = name_key_candidates(rows)
     named_once = one_to_one(by_name_key)
     successors: dict[str, set[str]] = {}
+    # The codes a pair from `OFFICIAL_PAIR_SOURCES` holds.
+    officially_held: set[str] = set()
     result = PairingResult()
     weight: dict[str, int] = {}
 
     def accept(old: str, new: str, source: str, verdict: str, detail: str = "") -> None:
         successors.setdefault(old, set()).add(new)
+        if source.startswith(OFFICIAL_PAIR_SOURCES):
+            officially_held.add(old)
         result.pairs.append(
             {"old_code": old, "new_code": new, "level": code_level(old),
              "effective_date": by_code.get(new, {}).get("created_date", ""), "source": source,
@@ -849,7 +857,8 @@ def pair_changes(
         """Rule 4 (root ADR-0645 §4(b)) for the 동·리 the rules before it left: {old: (new, detail)}. A
         pair whose two ends name each other alone (`named_once`); else, among the candidates whose 시군구
         move those pairs and the pairs so far show (old 시군구 → new 시군구), one that is again the only
-        one both ways."""
+        one both ways. A code only a recorded pair of another source holds (지번 sets, a steward) is
+        answered too: the lineage reads no such pair (root ADR-0645 §3)."""
 
         moves = {(old[:5], new[:5]) for old, news in successors.items() for new in news}
         moves |= {(old[:5], new[:5]) for old, new in named_once.items()}
@@ -864,7 +873,7 @@ def pair_changes(
         return {
             old: answer
             for old, answer in answers.items()
-            if old in olds and old not in successors and old not in named_by_date
+            if old in olds and old not in officially_held and old not in named_by_date
         }
 
     while True:
@@ -902,6 +911,12 @@ def pair_changes(
                     accept(old, candidates[0], source, "rule")
         for old, (new, detail) in sorted(name_key_answers().items()):  # 1b, rule 4
             source = f"derived:code-go-kr:name-key:{by_code[old]['abolished_date']}"
+            held = successors.get(old, set())
+            if held and new not in held:
+                # A recorded pair of another source names another code: rule 4 adds no second
+                # successor (a split the table never saw). The lineage reads neither and names the
+                # code among its unpaired ones (root ADR-0645 §4(e)).
+                continue
             against = official_contradiction(old, new)
             if against:
                 overrule(old, new, source, against)
