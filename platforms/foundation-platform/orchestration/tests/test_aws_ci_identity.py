@@ -244,7 +244,7 @@ class TheFixedLayer(unittest.TestCase):
     """Root ADR-0640: what CI can grant itself is the ceiling, which only the SSO profile changes; who may assume a CI
     role is the fixed layer's too, and infra/aws-ci holds only what the roles may do."""
 
-    CI_ROLES = {"plan", "apply", "cloudflare", "alarm", "canary"}
+    CI_ROLES = {"plan", "apply", "cloudflare", "alarm", "canary", "audit"}
 
     def test_every_ci_role_and_the_iam_pipeline_role_carry_the_ceiling(self) -> None:
         made = body("aws_iam_policy.ceiling", ROOT_STACK)
@@ -263,7 +263,7 @@ class TheFixedLayer(unittest.TestCase):
         # So the IAM pipeline role, which writes those policies alone, applies all of it; a role (who may assume it),
         # a key, a secret or anything with a resource policy is the fixed layer's (root ADR-0640 D2, the 2026-12-05 review).
         self.assertLessEqual(set(aws_stack.stack(CI_STACK)["resource"]), {"aws_iam_policy", "aws_iam_role_policy", "aws_iam_role_policy_attachment"})
-        names = {f"${{local.ci.{role}.role}}" for role in ("plan", "apply")} | {f"${{local.{role}.role}}" for role in ("cloudflare", "alarm", "canary")}
+        names = {f"${{local.ci.{role}.role}}" for role in ("plan", "apply", "audit")} | {f"${{local.{role}.role}}" for role in ("cloudflare", "alarm", "canary")}
         for address, block in aws_stack.blocks(CI_STACK):
             if address.startswith("aws_iam_role_policy."):
                 self.assertIn(block["role"], names, address)
@@ -1261,12 +1261,12 @@ class TheEdgeRoles(unittest.TestCase):
 
     def test_each_role_trusts_its_own_environment_on_main_only(self) -> None:
         trust = body("data.aws_iam_policy_document.environment_trust", ROOT_STACK)
-        self.assertEqual(trust["for_each"], "${toset([local.ci.cloudflare.environment, local.ci.alarm.environment])}")
+        self.assertEqual(trust["for_each"], "${toset([local.ci.cloudflare.environment, local.ci.alarm.environment, local.ci.audit.environment])}")
         [statement] = trust["statement"]
         subjects = [condition for condition in statement["condition"] if condition["variable"].endswith(":sub")]
         self.assertEqual(subjects, [{"test": "StringEquals", "variable": "${local.ci.oidc.issuer}:sub",
                                      "values": ["${local.subject}:environment:${each.key}"]}])
-        for address, key in (("aws_iam_role.cloudflare", "cloudflare"), ("aws_iam_role.alarm", "alarm")):
+        for address, key in (("aws_iam_role.cloudflare", "cloudflare"), ("aws_iam_role.alarm", "alarm"), ("aws_iam_role.audit", "audit")):
             role = body(address, ROOT_STACK)
             self.assertEqual((role["name"], role["path"]), (f"${{local.ci.{key}.role}}", "${local.ci.path}"))
             self.assertEqual(role["assume_role_policy"],

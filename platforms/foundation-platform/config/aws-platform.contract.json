@@ -153,6 +153,12 @@
       "session_minutes": 60,
       "reason": "The scheduled CI-health workflows (main-health.yml, dependency-advisories.yml; W123; security-alerts.yml, W123o) of GitHub environment ci-alarm (main only) tell the platform's alarm topic, which AWS Chatbot carries to Slack, and nothing else."
     },
+    "audit": {
+      "role": "perfectory-ci-audit",
+      "environment": "audit-events",
+      "session_minutes": 60,
+      "reason": "Root ADR-0642 (2026-12-09 addendum): the GitHub events' writer (.github/workflows/audit-events.yml, GitHub environment audit-events, main only) lists the audit bucket's github/ prefix and adds what it lacks, create-only, and nothing else. Its own role, not the apply role: the role the audit watches neither writes its own audit inputs nor assumes or changes this one (the role and its trust are the fixed layer's, its policy the IAM pipeline's)."
+    },
     "stacks": {
       "lakekeeper-dev": {
         "dir": "infra/aws-lakekeeper",
