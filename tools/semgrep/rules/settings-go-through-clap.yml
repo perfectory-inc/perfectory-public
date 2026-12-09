@@ -37,7 +37,6 @@ rules:
         # Still read by hand (root ADR-0410 R1); each line goes with its conversion.
         - /platforms/foundation-platform/services/foundation-api/src/
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/r2_command_support.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/public_data_control_support.rs
         - /platforms/identity-platform/
     pattern-either:
