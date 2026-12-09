@@ -1,0 +1,22 @@
+{# unattended-upgrades' settings (contract patching), after the package's 50unattended-upgrades: its lists are cleared
+   and replaced. Strings are apt.conf's, so a pattern holds no quote or backslash (the test sees to it). #}
+{% set p = contract.patching %}
+// Written by the AI node's playbook (root ADR-0643, platforms/intelligence-platform/config/ai-node.contract.json).
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+#clear Unattended-Upgrade::Allowed-Origins;
+Unattended-Upgrade::Allowed-Origins {
+{% for origin in p.origins %}
+  "{{ origin }}";
+{% endfor %}
+};
+#clear Unattended-Upgrade::Package-Blacklist;
+Unattended-Upgrade::Package-Blacklist {
+{% for pattern in p.held %}
+  "{{ pattern }}";
+{% endfor %}
+{% for name in contract.agents %}
+  "{{ name }}$";
+{% endfor %}
+};
+Unattended-Upgrade::Automatic-Reboot "{{ 'true' if p.automatic_reboot else 'false' }}";

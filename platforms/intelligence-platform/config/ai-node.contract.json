@@ -42,13 +42,33 @@
     }
   },
   "gpu_unit": {
-    "$comment": "The kernel and the NVIDIA driver are one unit (measured 2026-12-09): Ubuntu's prebuilt module for a kernel (modules, then the kernel release) is built against one driver version, and a new driver removes the old kernels' modules. kernel is the one GRUB boots: the host deploy's one-off step ai-node-boot-kernel (platforms/foundation-platform/scripts/ops/ai-node-boot-kernel.sh, which carries a copy a test holds equal) keeps GRUB's saved entry on it while it has the installed driver's module, else on the newest kernel that has it, and apt runs it again after every package change. driver is the package and version installed. The unit moves (to kernel 6.8.0-155 with driver 595.112.07) only after W130's P3 has moved the foundation services off the node, as one playbook step with its reboot and checks (coordinator, 2026-12-09).",
+    "$comment": "The kernel and the NVIDIA driver are one unit (measured 2026-12-09): Ubuntu's prebuilt module for a kernel (modules, then the kernel release) is built against one driver version, and a new driver removes the old kernels' modules. kernel is the one GRUB boots: ai-node-boot-kernel.sh (the host deploy's one-off step until the playbook runs; the playbook's files/ holds a copy a test holds equal) keeps GRUB's saved entry on it while it has the installed driver's module, else on the newest kernel that has it, and apt runs it again after every package change. driver is the package and version installed; fallback_kernel stays in GRUB with the same driver's module, to go back to. Moving the unit is changing driver, kernel and fallback_kernel in one change, merged only after W130's P3 has moved the foundation services off the node (coordinator, 2026-12-09): the playbook installs them, refuses unless both kernels have the new driver's module, boots the new kernel once (grub-reboot; GRUB's saved entry stays fallback_kernel) and reboots; at that boot perfectory-ai-node-gpu-check commits the new kernel only when nvidia-smi reads the driver's version, then checks services (not failed) and every container (none unhealthy or restarting). A new kernel that hangs or fails the GPU check comes back on fallback_kernel, and the move is refused until the contract changes.",
     "driver": {
       "package": "nvidia-driver-595-open",
       "version": "595.71.05-0ubuntu0.24.04.1"
     },
     "modules": "linux-modules-nvidia-595-open",
-    "kernel": "6.8.0-124-generic"
+    "kernel": "6.8.0-124-generic",
+    "fallback_kernel": "6.8.0-136-generic",
+    "services": [
+      "litellm.service",
+      "ollama.service"
+    ]
+  },
+  "patching": {
+    "$comment": "Ubuntu's unattended-upgrades, installed with the system, patches the node every day from the archive's security pockets (root ADR-0643, 2026-12-09 addendum: no Patch Manager). The playbook writes its settings (templates/52perfectory-patching.j2, read after the package's 50unattended-upgrades, whose lists it clears). held are Python regular expressions matched at the start of a package name (unattended-upgrade's Package-Blacklist); the playbook adds every agent's name. The kernel and the NVIDIA driver are one held unit (gpu_unit): the prebuilt modules for a new kernel need the new driver, and the new driver removes the old kernels' modules, which unattended-upgrades never does. Measured 2026-12-09: it had installed kernel 6.8.0-151 while the driver and its modules stayed back, so the next boot comes up with no NVIDIA module. The unit moves only by its own change (gpu_unit), with a reboot right after it (the driver's libraries must match the loaded module). No automatic reboot: unattended-upgrades reboots whenever /var/run/reboot-required exists, whoever wrote it.",
+    "origins": [
+      "${distro_id}:${distro_codename}-security",
+      "${distro_id}ESMApps:${distro_codename}-apps-security",
+      "${distro_id}ESM:${distro_codename}-infra-security"
+    ],
+    "held": [
+      "linux-",
+      "nvidia-",
+      "libnvidia-",
+      "xserver-xorg-video-nvidia-"
+    ],
+    "automatic_reboot": false
   },
   "foreign_data": [
     {

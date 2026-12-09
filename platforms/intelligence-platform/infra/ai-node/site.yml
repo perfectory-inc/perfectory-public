@@ -10,6 +10,8 @@
     contract: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../config/ai-node.contract.json') | from_json }}"
     cache: /var/cache/perfectory-ai-node
     cloudwatch: /opt/aws/amazon-cloudwatch-agent
+    unit: "{{ contract.gpu_unit }}"
+    tool: /usr/local/sbin/perfectory-ai-node-boot-kernel
   handlers:
     - name: Load the CloudWatch agent's configuration
       ansible.builtin.command:
@@ -70,9 +72,124 @@
             shared_credential_file = "/root/.aws/credentials"
       notify: Load the CloudWatch agent's configuration
 
+    # Patching is Ubuntu's unattended-upgrades (root ADR-0643, 2026-12-09 addendum), which comes with the system.
+    - name: What is installed
+      ansible.builtin.package_facts:
+
+    - name: The node has unattended-upgrades
+      ansible.builtin.assert:
+        that:
+          - "'unattended-upgrades' in ansible_facts.packages"
+
+    - name: What unattended-upgrades patches and what it holds for its own change (contract patching)
+      ansible.builtin.template:
+        src: 52perfectory-patching.j2
+        dest: /etc/apt/apt.conf.d/52perfectory-patching
+        mode: "0644"
+        validate: apt-config -c %s dump
+
     - name: What the CloudWatch agent sends
       ansible.builtin.template:
         src: amazon-cloudwatch-agent.json.j2
         dest: "{{ cloudwatch }}/etc/amazon-cloudwatch-agent.json"
         mode: "0644"
       notify: Load the CloudWatch agent's configuration
+
+    # The GPU unit (contract gpu_unit): the kernel and the NVIDIA driver, one unit. GRUB boots only a kernel that has
+    # the installed driver's module (files/ai-node-boot-kernel.sh, which also keeps an apt hook). Last in the play:
+    # a move ends it with a reboot.
+    - name: The check at the boot after a move
+      ansible.builtin.copy:
+        src: files/ai-node-gpu-check.sh
+        dest: /usr/local/sbin/perfectory-ai-node-gpu-check
+        mode: "0755"
+
+    - name: The check's unit
+      ansible.builtin.copy:
+        src: files/perfectory-ai-node-gpu-check.service
+        dest: /etc/systemd/system/perfectory-ai-node-gpu-check.service
+        mode: "0644"
+      register: gpu_check_unit
+
+    - name: The check runs at boot
+      ansible.builtin.systemd_service:
+        name: perfectory-ai-node-gpu-check.service
+        enabled: true
+        daemon_reload: "{{ gpu_check_unit.changed }}"
+
+    - name: The installed NVIDIA driver
+      ansible.builtin.command:
+        argv: [dpkg-query, -W, "-f=${Version}", "{{ unit.driver.package }}"]
+      register: installed_driver
+      changed_when: false
+      failed_when: false
+
+    - name: Whether the unit moves
+      ansible.builtin.set_fact:
+        gpu_unit_moves: "{{ ansible_kernel != unit.kernel or installed_driver.stdout != unit.driver.version }}"
+        gpu_unit_driver: "{{ unit.driver.version.split('-') | first }}"
+
+    - name: GRUB boots the contract's kernel while it has the driver's module
+      ansible.builtin.command:
+        argv: [bash, "{{ playbook_dir }}/files/ai-node-boot-kernel.sh", install, "{{ unit.kernel }}"]
+      when: not (gpu_unit_moves | bool)
+      changed_when: false
+
+    # The move (coordinator, 2026-12-09): one change sets driver, kernel and fallback_kernel, merged after W130's P3.
+    # Rollback: GRUB's saved entry stays the fallback kernel until the new one passes the check at its first boot, so
+    # a hang or a failed GPU check comes back on it; at the console, Advanced options lists every installed kernel.
+    - name: The GPU unit moves
+      when: gpu_unit_moves | bool
+      block:
+        - name: Where a failed move is recorded
+          ansible.builtin.stat:
+            path: "/var/lib/perfectory-ai-node/gpu-unit-refused-{{ unit.kernel }}-{{ gpu_unit_driver }}"
+          register: gpu_unit_refused
+
+        - name: A failed move is not tried again until the contract changes
+          ansible.builtin.fail:
+            msg: >-
+              The move to {{ unit.kernel }} with NVIDIA {{ gpu_unit_driver }} failed its check at boot
+              ({{ gpu_unit_refused.stat.path }}, and the journal of perfectory-ai-node-gpu-check); this node runs
+              {{ ansible_kernel }}. Change gpu_unit in the contract.
+          when: gpu_unit_refused.stat.exists
+
+        - name: Until the move passes, GRUB's saved entry is the fallback kernel
+          ansible.builtin.command:
+            argv: [bash, "{{ playbook_dir }}/files/ai-node-boot-kernel.sh", install, "{{ unit.fallback_kernel }}"]
+          changed_when: true
+
+        - name: The unit's packages (apt removes the old kernels' modules the new driver replaces)
+          ansible.builtin.apt:
+            name:
+              - "{{ unit.driver.package }}={{ unit.driver.version }}"
+              - "linux-image-{{ unit.kernel }}"
+              - "{{ unit.modules }}-{{ unit.kernel }}"
+              - "{{ unit.modules }}-{{ unit.fallback_kernel }}"
+            update_cache: true
+
+        - name: No reboot unless both kernels have the driver's module
+          ansible.builtin.command:
+            argv: ["{{ tool }}", check, "{{ item }}"]
+          loop: ["{{ unit.kernel }}", "{{ unit.fallback_kernel }}"]
+          changed_when: false
+
+        - name: The new kernel boots once; GRUB's saved entry stays the fallback kernel
+          ansible.builtin.command:
+            argv: ["{{ tool }}", try, "{{ unit.kernel }}"]
+          changed_when: true
+
+        - name: What the check at that boot reads
+          ansible.builtin.copy:
+            dest: /var/lib/perfectory-ai-node/gpu-unit-trying
+            mode: "0600"
+            content: |
+              {{ unit.kernel }} {{ gpu_unit_driver }} {{ unit.fallback_kernel }}
+              {% for service in unit.services %}
+              {{ service }}
+              {% endfor %}
+
+        - name: The reboot, once this run has ended
+          ansible.builtin.command:
+            argv: [systemd-run, --unit=perfectory-ai-node-gpu-unit-reboot, --on-active=120, --, systemctl, reboot]
+          changed_when: true

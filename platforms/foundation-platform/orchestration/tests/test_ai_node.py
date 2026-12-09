@@ -5,9 +5,16 @@ that registers it."""
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
+import shutil
+import stat
+import subprocess
+import tempfile
 import unittest
+
+import jinja2
 
 ROOT = pathlib.Path(__file__).resolve().parents[4]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
@@ -79,6 +86,212 @@ class TheRegistrationStep(unittest.TestCase):
                 self.assertNotIn("code}", line)
         self.assertIn('-code "${code}" -region "${region}" >/dev/null 2>&1', text)
         self.assertIn('rm -f -- "${env_file}"', text)
+
+
+class ThePatching(unittest.TestCase):
+    TEMPLATE = INTELLIGENCE / "infra" / "ai-node" / "templates" / "52perfectory-patching.j2"
+
+    def rendered(self) -> str:
+        return jinja2.Template(self.TEMPLATE.read_text(encoding="utf-8"), trim_blocks=True).render(contract=NODE)
+
+    def listed(self, name: str) -> list[str]:
+        block = re.search(r"^" + re.escape(name) + r" \{\n(.*?)^\};", self.rendered(), re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(block, name)
+        return re.findall(r'^  "([^"]*)";$', block.group(1), re.MULTILINE)
+
+    def held(self, package: str) -> bool:
+        # unattended-upgrade's is_pkgname_in_blacklist: re.match of each pattern on the package name.
+        return any(re.match(pattern, package) for pattern in self.listed("Unattended-Upgrade::Package-Blacklist"))
+
+    def test_the_playbook_writes_it_after_the_package_s_own_and_apt_reads_it(self) -> None:
+        playbook = (ROOT / FIXED["playbook"]).read_text(encoding="utf-8")
+        self.assertIn("src: 52perfectory-patching.j2", playbook)
+        self.assertIn("dest: /etc/apt/apt.conf.d/52perfectory-patching", playbook)
+        self.assertIn("validate: apt-config -c %s dump", playbook)
+        self.assertGreater("52perfectory-patching", "50unattended-upgrades")
+        rendered = self.rendered()
+        for name in ("Unattended-Upgrade::Allowed-Origins", "Unattended-Upgrade::Package-Blacklist"):
+            self.assertLess(rendered.index(f"#clear {name};"), rendered.index(f"{name} {{"))
+
+    def test_only_the_security_pockets(self) -> None:
+        origins = self.listed("Unattended-Upgrade::Allowed-Origins")
+        self.assertEqual(origins, NODE["patching"]["origins"])
+        self.assertTrue(origins)
+        self.assertFalse([origin for origin in origins if not origin.endswith("security")])
+
+    def test_the_kernel_and_the_nvidia_driver_are_held_as_one_unit(self) -> None:
+        # The packages of the unit as the node had them (2026-12-09), and what the driver's next version brings.
+        unit = ["linux-generic", "linux-image-generic", "linux-image-6.8.0-155-generic", "linux-modules-6.8.0-155-generic",
+                "linux-modules-nvidia-595-open-generic", "linux-modules-nvidia-595-open-6.8.0-155-generic",
+                "nvidia-driver-595-open", "nvidia-kernel-common-595", "nvidia-firmware-595-595.112.07",
+                "nvidia-utils-595", "libnvidia-compute-595", "libnvidia-gl-595", "xserver-xorg-video-nvidia-595"]
+        self.assertEqual([package for package in unit if not self.held(package)], [])
+        # Everything else in the security pockets is patched.
+        self.assertEqual([package for package in ("openssl", "libc6", "openssh-server", "sudo", "systemd", "libssl3t64")
+                          if self.held(package)], [])
+
+    def test_every_pinned_agent_is_held(self) -> None:
+        self.assertTrue(NODE["agents"])
+        for name in NODE["agents"]:
+            self.assertTrue(self.held(name), name)
+            self.assertFalse(self.held(name + "-extra"), name)
+
+    def test_nothing_reboots_the_node_on_its_own(self) -> None:
+        self.assertIs(NODE["patching"]["automatic_reboot"], False)
+        self.assertIn('Unattended-Upgrade::Automatic-Reboot "false";', self.rendered())
+
+    def test_a_pattern_is_a_plain_apt_string(self) -> None:
+        for value in NODE["patching"]["held"] + NODE["patching"]["origins"]:
+            self.assertNotRegex(value, r'["\\;]', value)
+
+
+FILES = INTELLIGENCE / "infra" / "ai-node" / "files"
+UNIT = NODE["gpu_unit"]
+
+
+class TheGpuUnit(unittest.TestCase):
+    def playbook(self) -> str:
+        return (ROOT / FIXED["playbook"]).read_text(encoding="utf-8")
+
+    def test_the_playbook_runs_the_deploy_s_boot_kernel_tool(self) -> None:
+        self.assertEqual((FILES / "ai-node-boot-kernel.sh").read_bytes(),
+                         (PLATFORM / "scripts" / "ops" / "ai-node-boot-kernel.sh").read_bytes())
+        self.assertTrue(any(FIXED["playbook"].rsplit("/", 1)[0] + "/" == path for path in FIXED["sparse"]))
+
+    def test_the_unit_names_two_kernels_and_one_driver(self) -> None:
+        release = r"^\d+\.\d+\.\d+-\d+-[a-z0-9]+$"
+        self.assertRegex(UNIT["kernel"], release)
+        self.assertRegex(UNIT["fallback_kernel"], release)
+        self.assertNotEqual(UNIT["kernel"], UNIT["fallback_kernel"])
+        self.assertRegex(UNIT["driver"]["version"], r"^\d+\.\d+\.\d+-")
+        self.assertTrue(UNIT["driver"]["package"].startswith("nvidia-driver-"))
+        self.assertTrue(UNIT["modules"].startswith("linux-modules-nvidia-"))
+        self.assertTrue(UNIT["services"])
+        self.assertFalse([service for service in UNIT["services"] if not service.endswith(".service")])
+
+    def test_the_unit_is_what_unattended_upgrades_holds(self) -> None:
+        held = NODE["patching"]["held"]
+        for package in (UNIT["driver"]["package"], f"{UNIT['modules']}-{UNIT['kernel']}",
+                        f"linux-image-{UNIT['kernel']}"):
+            self.assertTrue(any(re.match(pattern, package) for pattern in held), package)
+
+    def test_the_steady_state_and_the_move_are_exclusive(self) -> None:
+        playbook = self.playbook()
+        self.assertIn("when: not (gpu_unit_moves | bool)", playbook)
+        self.assertIn("when: gpu_unit_moves | bool", playbook)
+        self.assertIn("ansible_kernel != unit.kernel or installed_driver.stdout != unit.driver.version", playbook)
+
+    def test_the_move_refuses_installs_checks_tries_once_and_reboots_last(self) -> None:
+        playbook = self.playbook()
+        steps = ["gpu-unit-refused-{{ unit.kernel }}-{{ gpu_unit_driver }}",
+                 'install, "{{ unit.fallback_kernel }}"',
+                 '"{{ unit.driver.package }}={{ unit.driver.version }}"',
+                 '"{{ unit.modules }}-{{ unit.fallback_kernel }}"',
+                 'argv: ["{{ tool }}", check, "{{ item }}"]',
+                 'argv: ["{{ tool }}", try, "{{ unit.kernel }}"]',
+                 "dest: /var/lib/perfectory-ai-node/gpu-unit-trying",
+                 "--on-active=120, --, systemctl, reboot"]
+        at = [playbook.index(step) for step in steps]
+        self.assertEqual(at, sorted(at))
+        # Nothing runs after the reboot is set: the move is the play's last task.
+        self.assertEqual([line.strip() for line in playbook.rstrip().splitlines()[-2:]],
+                         ["argv: [systemd-run, --unit=perfectory-ai-node-gpu-unit-reboot, --on-active=120, --, "
+                          "systemctl, reboot]", "changed_when: true"])
+
+    def test_the_check_runs_at_boot_only_after_a_move(self) -> None:
+        unit = (FILES / "perfectory-ai-node-gpu-check.service").read_text(encoding="utf-8")
+        self.assertIn("ConditionPathExists=/var/lib/perfectory-ai-node/gpu-unit-trying", unit)
+        self.assertIn("ExecStart=/usr/local/sbin/perfectory-ai-node-gpu-check", unit)
+        self.assertIn("WantedBy=multi-user.target", unit)
+        self.assertIn("dest: /usr/local/sbin/perfectory-ai-node-gpu-check", self.playbook())
+
+
+CHECK_STUBS = {
+    "uname": 'cat "$STUB/uname"\n',
+    "nvidia-smi": 'cat "$STUB/gpu" 2>/dev/null\n',
+    # is-failed: true for a unit listed in $STUB/failed.
+    "systemctl": 'echo "systemctl $*" >> "$STUB/calls"\n'
+                 'if [[ "$1" == is-failed ]]; then grep -q -x -F "$3" "$STUB/failed" 2>/dev/null; else exit 0; fi\n',
+    "docker": 'if [[ "$*" == *status=restarting* ]]; then cat "$STUB/restarting"; else cat "$STUB/unhealthy"; fi 2>/dev/null\n'
+              'true\n',
+    "boot-kernel": 'echo "boot-kernel $*" >> "$STUB/calls"\n',
+}
+
+
+@unittest.skipUnless(shutil.which("bash") and os.name == "posix", "the check is bash on the node")
+class TheCheckAfterAMove(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.stub = pathlib.Path(self.tmp.name) / "stub"
+        self.root = pathlib.Path(self.tmp.name) / "root"
+        (self.stub / "bin").mkdir(parents=True)
+        for name, body in CHECK_STUBS.items():
+            path = self.stub / "bin" / name
+            path.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
+            path.chmod(path.stat().st_mode | stat.S_IEXEC)
+        self.state = self.root / "var/lib/perfectory-ai-node"
+        self.state.mkdir(parents=True)
+        (self.state / "gpu-unit-trying").write_text(
+            "6.8.0-155-generic 595.112.07 6.8.0-151-generic\nlitellm.service\n\nollama.service\n", encoding="utf-8")
+        self.write("uname", "6.8.0-155-generic\n")
+        self.write("gpu", "595.112.07\n")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def write(self, name: str, text: str) -> None:
+        (self.stub / name).write_text(text, encoding="utf-8")
+
+    def run_check(self) -> subprocess.CompletedProcess:
+        env = dict(os.environ, STUB=str(self.stub), AI_NODE_GPU_CHECK_ROOT=str(self.root),
+                   AI_NODE_GPU_CHECK_TRIES="1", AI_NODE_GPU_CHECK_WAIT_SECONDS="0",
+                   AI_NODE_GPU_CHECK_BOOT_KERNEL=str(self.stub / "bin" / "boot-kernel"),
+                   PATH=f"{self.stub / 'bin'}:{os.environ['PATH']}")
+        return subprocess.run(["bash", str(FILES / "ai-node-gpu-check.sh")], capture_output=True, text=True, env=env,
+                              check=False)
+
+    def calls(self) -> list[str]:
+        path = self.stub / "calls"
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+    def refusals(self) -> list[str]:
+        return sorted(path.name for path in self.state.glob("gpu-unit-refused-*"))
+
+    def test_a_working_gpu_commits_the_new_kernel_once(self) -> None:
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("boot-kernel want 6.8.0-155-generic", self.calls())
+        self.assertNotIn("systemctl reboot", self.calls())
+        self.assertEqual(self.refusals(), [])
+        self.assertFalse((self.state / "gpu-unit-trying").exists())
+        self.assertEqual(self.run_check().stdout.strip(), "ai-node-gpu-check: nothing to check")
+
+    def test_a_gpu_that_does_not_read_the_driver_refuses_the_move_and_boots_the_fallback(self) -> None:
+        self.write("gpu", "")
+        result = self.run_check()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.refusals(), ["gpu-unit-refused-6.8.0-155-generic-595.112.07"])
+        self.assertIn("systemctl reboot", self.calls())
+        self.assertFalse([call for call in self.calls() if call.startswith("boot-kernel")])
+        self.assertFalse((self.state / "gpu-unit-trying").exists())
+
+    def test_a_boot_that_is_not_the_new_kernel_refuses_the_move_and_does_not_reboot(self) -> None:
+        self.write("uname", "6.8.0-151-generic\n")
+        result = self.run_check()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.refusals(), ["gpu-unit-refused-6.8.0-155-generic-595.112.07"])
+        self.assertEqual(self.calls(), [])
+
+    def test_a_failed_service_or_unhealthy_container_fails_the_check_but_keeps_the_kernel(self) -> None:
+        self.write("failed", "ollama.service\n")
+        self.write("unhealthy", "foundation-api-1\n")
+        result = self.run_check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("ollama.service failed", result.stderr)
+        self.assertIn("container foundation-api-1 not healthy", result.stderr)
+        self.assertIn("boot-kernel want 6.8.0-155-generic", self.calls())
+        self.assertNotIn("systemctl reboot", self.calls())
+        self.assertEqual(self.refusals(), [])
 
 
 if __name__ == "__main__":
