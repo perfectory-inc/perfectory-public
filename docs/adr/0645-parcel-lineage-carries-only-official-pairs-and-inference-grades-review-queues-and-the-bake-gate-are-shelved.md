@@ -196,10 +196,10 @@ LADM 의 출처 원칙은 그대로다. 공식 링크는 원천 객체를, 추�
 
    | 순서 | 방법 | 종류 | reason | 규칙 | 전국 짝 |
    |---:|---|---|---|---|---:|
-   | 1 | `parcel_number_change` | 공식 | `parcel_number_change` | 30527 의 필지 기록(동 단위 행이 아닌 것) 옛 PNU → 새 PNU, 양쪽 모두 1:1 | 도출 v3 PR 이 잰다 |
+   | 1 | `code_change_official` | 공식 | `code_change` | 30527 이 정한 동 짝(§4(b)) + 같은 지번 | 30527 동 단위 행 507 |
    | 2 | `registration_conversion` | 공식 | `registration_conversion` | 새 필지 줄(10)이 X 를, X 의 줄(11)이 그 새 필지를 서로 가리키고, 양쪽 모두 1:1 | 662,265 |
    | 3 | `jibun_change` | 공식 | `jibun_change` | 새 필지 줄(43)이 같은 동의 옛 지번을 가리키고, 양쪽 모두 1:1 | 148,923 |
-   | 4 | `code_change_official` | 공식 | `code_change` | 30527 이 정한 동 짝(§4(b)) + 같은 지번 | 30527 동 단위 행 507 |
+   | 4 | `parcel_number_change` | 공식 | `parcel_number_change` | 30527 의 필지 기록(동 단위 행이 아닌 것) 옛 PNU → 새 PNU, 양쪽 모두 1:1 | 도출 v3 PR 이 잰다 |
    | 5 | `code_change_by_name` | 추정 | `code_change` | 추정 A 가 정한 동 짝(§4(a)) + 같은 지번 | 추정 A 8,132 가운데 30527 동 행이 없는 7,981 |
 
    - 목록은 계약 하나(`parcel-lineage.contract.json` 의 `link_methods`, 한 줄에 방법 하나: 이름, 종류, 판; 순서는 줄 순서)에 있다. 방법의 종류는 그 방법의 성질이라, 계약이 이름 규칙을 공식으로 적으면 도출이 거절한다. 선택기도 하나다. 공식 링크가 닿는 PNU(옛 쪽이든 새 쪽이든)에는 추정 링크를 싣지
