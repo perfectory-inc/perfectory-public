@@ -592,6 +592,34 @@ fn summarize(connection: &duckdb::Connection) -> anyhow::Result<LineageSummary> 
     })
 }
 
+/// Holds the link methods in force, in their order, as the temp table `link_methods` that
+/// `derive.sql` reads; a method whose kind is not its declared one is refused.
+fn hold_methods(connection: &duckdb::Connection, methods: &[LinkMethod]) -> anyhow::Result<()> {
+    let mut in_force = Vec::with_capacity(methods.len());
+    for (order, method) in methods.iter().enumerate() {
+        ensure!(
+            method_kind(&method.name)? == method.kind,
+            "{} is not {}",
+            method.name,
+            method.kind.as_str()
+        );
+        in_force.push(format!(
+            "('{}', '{}', {})",
+            method.name,
+            method.kind.as_str(),
+            order + 1
+        ));
+    }
+    ensure!(!in_force.is_empty(), "no link method is in force");
+    connection
+        .execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE link_methods (method VARCHAR, kind VARCHAR, ord INTEGER); \
+             INSERT INTO link_methods VALUES {};",
+            in_force.join(", ")
+        ))
+        .context("DuckDB failed to hold the link methods")
+}
+
 /// Derives the group from the inputs `stage` holds with the link `methods` in force, and stages it.
 ///
 /// The inputs are `load_inputs`'s or a test's own tables, the methods [`link_methods`]'s, and each
@@ -641,29 +669,7 @@ pub fn stage_group(
             "{from_start}",
             if group.from_start { "TRUE" } else { "FALSE" },
         );
-    let mut in_force = Vec::with_capacity(methods.len());
-    for (order, method) in methods.iter().enumerate() {
-        ensure!(
-            method_kind(&method.name)? == method.kind,
-            "{} is not {}",
-            method.name,
-            method.kind.as_str()
-        );
-        in_force.push(format!(
-            "('{}', '{}', {})",
-            method.name,
-            method.kind.as_str(),
-            order + 1
-        ));
-    }
-    ensure!(!in_force.is_empty(), "no link method is in force");
-    connection
-        .execute_batch(&format!(
-            "CREATE OR REPLACE TEMP TABLE link_methods (method VARCHAR, kind VARCHAR, ord INTEGER); \
-             INSERT INTO link_methods VALUES {};",
-            in_force.join(", ")
-        ))
-        .context("DuckDB failed to hold the link methods")?;
+    hold_methods(connection, methods)?;
     connection
         .execute_batch(crate::legal_dong_code_change_stage::PAIR_ROWS_SQL)
         .context("DuckDB failed to read the code change pairs in force")?;
