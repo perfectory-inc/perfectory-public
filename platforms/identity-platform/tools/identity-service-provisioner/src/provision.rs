@@ -3,12 +3,12 @@
 use crate::{compiled_policy, parse_bindings, resolve_manifest, ManifestError, ValidatedManifest};
 use authorization_domain::Permission;
 use chrono::{DateTime, Utc};
+use clap::Parser as _;
 use identity_contracts::{IdentityEventV1, ServiceCapabilityChangedV1};
 use serde::Serialize;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Postgres, Transaction};
 use std::collections::BTreeSet;
-use std::env;
 use std::fmt;
 use std::fs;
 use std::path::PathBuf;
@@ -40,21 +40,34 @@ impl ProvisionConfig {
     /// # Errors
     /// Returns [`ProvisionError::Configuration`] when either value is missing or blank.
     pub fn from_env() -> Result<Self, ProvisionError> {
-        let database_url = required_env(DATABASE_URL_ENV)?;
-        let bindings_path = PathBuf::from(required_env(BINDINGS_PATH_ENV)?);
+        let settings = Settings::try_parse_from(["identity-service-provisioner"])
+            .map_err(|_| ProvisionError::Configuration)?;
         Ok(Self {
-            database_url,
-            bindings_path,
+            database_url: settings.database_url,
+            bindings_path: PathBuf::from(settings.bindings_path),
         })
     }
 }
 
-fn required_env(name: &str) -> Result<String, ProvisionError> {
-    let value = env::var(name).map_err(|_| ProvisionError::Configuration)?;
+/// The provisioner's settings, from the environment alone (root ADR-0410 R1).
+#[derive(clap::Parser)]
+#[command(name = "identity-service-provisioner")]
+struct Settings {
+    /// The database the principals are reconciled in, never printed.
+    #[arg(long = "provisioner-database-url", env = DATABASE_URL_ENV, hide_env_values = true, value_parser = non_blank)]
+    database_url: String,
+    /// The workload principal bindings file.
+    #[arg(long = "workload-principal-bindings", env = BINDINGS_PATH_ENV, hide_env_values = true, value_parser = non_blank)]
+    bindings_path: String,
+}
+
+/// A value that is not empty or only whitespace, as given.
+fn non_blank(value: &str) -> Result<String, String> {
     if value.trim().is_empty() {
-        return Err(ProvisionError::Configuration);
+        Err("is blank".to_owned())
+    } else {
+        Ok(value.to_owned())
     }
-    Ok(value)
 }
 
 /// Safe provisioning result containing counts only.

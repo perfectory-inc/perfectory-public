@@ -8,6 +8,7 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
+clap.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 identity-workspace-hack.workspace = true

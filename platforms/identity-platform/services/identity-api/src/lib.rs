@@ -1,5 +1,6 @@
 //! Identity Platform HTTP deployable composition.
 
+pub mod environment;
 mod error;
 mod openapi;
 mod routes;

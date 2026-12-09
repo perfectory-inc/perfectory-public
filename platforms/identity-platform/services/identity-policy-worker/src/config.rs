@@ -1,6 +1,5 @@
 //! Environment configuration for the bounded worker process.
 
-use std::env;
 use std::time::Duration;
 
 use thiserror::Error;
@@ -55,7 +54,7 @@ impl WorkerConfig {
     /// # Errors
     /// Returns a bounded error naming only the invalid setting.
     pub fn from_env() -> Result<Self, ConfigError> {
-        Self::from_lookup(|name| env::var(name).ok())
+        Self::from_lookup(crate::environment::lookup)
     }
 
     fn from_lookup<F>(lookup: F) -> Result<Self, ConfigError>

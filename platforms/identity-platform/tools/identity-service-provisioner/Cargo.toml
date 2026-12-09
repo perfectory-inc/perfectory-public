@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 authorization-domain.workspace = true
 chrono.workspace = true
+clap.workspace = true
 identity-contracts.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -75,8 +75,8 @@ fn probe_readiness(address: SocketAddr, path: &str) -> anyhow::Result<()> {
 }
 
 fn bind_address() -> anyhow::Result<SocketAddr> {
-    std::env::var("IDENTITY_API_BIND_ADDR")
-        .unwrap_or_else(|_| "0.0.0.0:8080".to_owned())
+    identity_api::environment::lookup("IDENTITY_API_BIND_ADDR")
+        .unwrap_or_else(|| "0.0.0.0:8080".to_owned())
         .parse()
         .map_err(|_| anyhow::anyhow!("IDENTITY_API_BIND_ADDR is invalid"))
 }

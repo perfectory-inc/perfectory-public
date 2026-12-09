@@ -1119,6 +1119,7 @@ dependencies = [
 name = "identity-database-migrator"
 version = "0.1.0"
 dependencies = [
+ "clap",
  "identity-workspace-hack",
  "sqlx",
  "tokio",
@@ -1167,6 +1168,7 @@ version = "0.1.0"
 dependencies = [
  "authorization-domain",
  "chrono",
+ "clap",
  "identity-contracts",
  "identity-workspace-hack",
  "serde",
