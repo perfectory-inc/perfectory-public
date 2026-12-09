@@ -1093,13 +1093,16 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
         self.assertEqual((plan["role-to-assume"], plan["aws-region"]), (role_arn("plan"), contract()["region"]))
         self.assertLessEqual(int(plan["role-duration-seconds"]), ci()["plan"]["session_minutes"] * 60)
         self.assertLess(jobs["plan"]["timeout-minutes"], ci()["plan"]["session_minutes"])
-        # The nightly ReadOnlyAccess check and its alert assume the alarm role, on main in its environment (W133).
-        alarm = f"arn:aws:iam::{contract()['account']['id']}:role{ci()['path']}{ci()['alarm']['role']}"
-        for job_id in ("read-only-access", "read-only-access-alert"):
+        self.assertEqual([job_id for job_id, job in jobs.items() if job_id != "plan" and assumed(job)], [])
+
+    def test_the_nightly_read_only_access_check_and_its_alert_assume_the_alarm_role(self) -> None:
+        # Its own scheduled workflow, not aws-plan.yml, whose terminal job gates pull requests (W133).
+        jobs = workflow("read-only-access.yml")["jobs"]
+        alarm = role_arn("alarm")
+        for job_id in ("check", "alert"):
             self.assertEqual([step["role-to-assume"] for step in assumed(jobs[job_id])], [alarm])
             self.assertEqual(jobs[job_id]["environment"], "ci-alarm")
-        self.assertEqual([job_id for job_id, job in jobs.items()
-                          if job_id not in ("plan", "read-only-access", "read-only-access-alert") and assumed(job)], [])
+        self.assertEqual([job_id for job_id, job in jobs.items() if job_id not in ("check", "alert") and assumed(job)], [])
 
     def test_each_stack_ci_applies_has_its_own_job_in_the_environment(self) -> None:
         jobs = workflow("aws-apply.yml")["jobs"]
