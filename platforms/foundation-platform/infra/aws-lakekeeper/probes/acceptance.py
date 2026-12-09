@@ -912,6 +912,8 @@ def step_lake_rebuild_drop(table):
 # first day, vworld_parcel_editions.rs); a source's current rows are its contract's current_rows_sql, each row dated
 # by its edition column. Report name: (table, the SQL that dates a row).
 COVERAGE_POLYGONS = "silver.parcel_boundary"
+# A one-side PNU's land category is the land register's (its current row); one the register does not hold reads so.
+NOT_IN_REGISTER = "(not in the land register)"
 DATED_STRING = "coalesce(try_cast({column} AS DATE), try_strptime({column}, '%Y%m%d')::DATE)"
 # The last element says whether the date is an edition's: a building title's valid_from is when its row last changed,
 # so an older one is not a stale edition.
@@ -1029,22 +1031,23 @@ def lake_session():
 
 
 def recorded_history(relation, step):
-    """The temp tables `hist` (pnu, changed, why: either end of a recorded number change, quarantined ones left out,
-    and of a lineage link) and `code_change` (old_code, new_code: the recorded 법정동 code changes), each empty when
+    """The temp tables `hist` (pnu, changed, why, kind: either end of a recorded number change, quarantined ones left
+    out, kind `number_change`, and of a lineage link, kind `lineage`) and `code_change` (old_code, new_code: the recorded 법정동 code changes), each empty when
     its table has no rows; False when a statement fails."""
     changes = relation("silver.parcel_number_change_history", required=False)
     lineage = relation("silver.parcel_lineage", required=False)
     code_changes = relation("silver.legal_dong_code_change", required=False)
     lineage_date = DATED_STRING.format(column="effective_date")
-    recorded = [*([f"SELECT old_pnu AS pnu, changed_on AS changed, reason_code AS why FROM {changes} "
+    recorded = [*([f"SELECT old_pnu AS pnu, changed_on AS changed, reason_code AS why, 'number_change' FROM {changes} "
                    "WHERE quarantine_reason IS NULL AND old_pnu IS NOT NULL",
-                   f"SELECT new_pnu, changed_on, reason_code FROM {changes} "
+                   f"SELECT new_pnu, changed_on, reason_code, 'number_change' FROM {changes} "
                    "WHERE quarantine_reason IS NULL AND new_pnu IS NOT NULL"] if changes else []),
-                *([f"SELECT predecessor_pnu, {lineage_date}, relation FROM {lineage} WHERE predecessor_pnu IS NOT NULL",
-                   f"SELECT successor_pnu, {lineage_date}, relation FROM {lineage} WHERE successor_pnu IS NOT NULL"]
-                  if lineage else [])]
+                *([f"SELECT predecessor_pnu, {lineage_date}, relation, 'lineage' FROM {lineage} "
+                   "WHERE predecessor_pnu IS NOT NULL",
+                   f"SELECT successor_pnu, {lineage_date}, relation, 'lineage' FROM {lineage} "
+                   "WHERE successor_pnu IS NOT NULL"] if lineage else [])]
     for label, sql in (
-            ("the recorded changes", "CREATE TEMP TABLE hist (pnu VARCHAR, changed DATE, why VARCHAR)"),
+            ("the recorded changes", "CREATE TEMP TABLE hist (pnu VARCHAR, changed DATE, why VARCHAR, kind VARCHAR)"),
             *((("the recorded changes, read", f"INSERT INTO hist {select}") for select in recorded)),
             ("the code changes", "CREATE TEMP TABLE code_change (old_code VARCHAR, new_code VARCHAR)"),
             *((("the code changes, read", f"INSERT INTO code_change SELECT DISTINCT old_code, new_code FROM "
@@ -1059,9 +1062,12 @@ def step_lake_parcel_coverage():
     """How complete today's parcels are, read only: the current polygons against the land register (NA/29), the
     individual land price (NA/6), the land characteristics (NA/4), the land use plan (NA/14) and the building register
     (its title part's PNUs), each a count of PNUs on both sides, on the polygons only and on the source only, by 시도
-    (the PNU's first two digits), the one-side PNUs by cause (COVERAGE_CAUSE); each side's edition dates; and two
-    examples of every cause as their 시군구, editions and change, never a PNU. Each table is read on this catalog when
-    it has rows here, else on Basin.
+    (the PNU's first two digits), the one-side PNUs by cause (COVERAGE_CAUSE) and by cause and the land register's
+    land category (a source that values only some land leaves the rest on the polygons); the source-only PNUs no
+    history names, by whether the land register holds them, a current polygon shares their main lot (법정동, 산, 본번)
+    and an earlier polygon edition held them; each side's edition dates;
+    and two examples of every cause as their 시군구, editions and change, never a PNU. Each table is read on this
+    catalog when it has rows here, else on Basin.
 
     These sources are not normalised (their pnu_resolution exemption: the PNU is used as given; coordinator
     2026-12-09), so each also counts its rows whose PNU's 법정동 code is not in force in the latest code list
@@ -1074,22 +1080,29 @@ def step_lake_parcel_coverage():
     contracts, relation, step = session
     polygons = relation(COVERAGE_POLYGONS)
     official = relation("silver.legal_dong_code")
-    if not polygons or not official or not recorded_history(relation, step):
+    register_table = COVERAGE_SOURCES["land_register"][0]
+    register = relation(register_table)
+    if not polygons or not official or not register or not recorded_history(relation, step):
         return
+    register_rows = (contracts[register_table]["current_rows_sql"].replace("{columns}", "pnu, land_category")
+                     .replace("{source}", register).replace("{filter}", "TRUE"))
     for label, sql in (
+            ("the land register's categories", "CREATE TEMP TABLE category AS SELECT pnu, any_value(land_category) AS "
+                                               f"category FROM ({register_rows}) WHERE pnu IS NOT NULL GROUP BY pnu"),
             ("the codes in force", f"CREATE TEMP TABLE official AS SELECT region_cd AS code, status = '{IN_FORCE}' AS "
                                    f"in_force FROM {official} WHERE snapshot_date = (SELECT max(snapshot_date) FROM "
                                    f"{official})"),
             ("the polygons' editions", f"CREATE TEMP TABLE poly_edition AS SELECT sido_code, max(valid_from_utc) AS "
                                        f"edition FROM {polygons} GROUP BY sido_code"),
             ("the 시도 left out", "CREATE TEMP TABLE poly_retired AS SELECT sido_code, CAST(edition AS DATE)::VARCHAR "
-                                 "AS edition FROM poly_edition WHERE sido_code NOT IN (SELECT substr(code, 1, 2) FROM "
-                                 "official WHERE in_force AND substr(code, 3) = '00000000')"),
+                                 "AS edition FROM poly_edition WHERE sido_code NOT IN (SELECT DISTINCT substr(code, 1, 2) "
+                                 "FROM official WHERE in_force)"),
             ("the 시도 in force", "DELETE FROM poly_edition WHERE sido_code IN (SELECT sido_code FROM poly_retired)"),
             ("the current polygons", f"CREATE TEMP TABLE poly AS SELECT DISTINCT p.pnu, CAST(e.edition AS DATE) AS "
                                      f"edition FROM {polygons} p JOIN poly_edition e ON p.sido_code = e.sido_code "
                                      f"AND p.valid_from_utc = e.edition WHERE p.pnu IS NOT NULL"),
-            ("the polygons' 시군구", "CREATE TEMP TABLE poly_area AS SELECT DISTINCT substr(pnu, 1, 5) AS sigungu FROM poly")):
+            ("the polygons' 시군구", "CREATE TEMP TABLE poly_area AS SELECT DISTINCT substr(pnu, 1, 5) AS sigungu FROM poly"),
+            ("the polygons' main lots", "CREATE TEMP TABLE poly_lot AS SELECT DISTINCT substr(pnu, 1, 15) AS lot FROM poly")):
         if step(label, sql) is None:
             return
     rows = step("the polygons' editions, listed", "SELECT sido_code, CAST(edition AS DATE)::VARCHAR, "
@@ -1141,7 +1154,18 @@ def step_lake_parcel_coverage():
                         "source_edition::VARCHAR, row_edition::VARCHAR, changed::VARCHAR, why FROM (SELECT *, "
                         "row_number() OVER (PARTITION BY side, cause ORDER BY hash(pnu)) AS n FROM caused) "
                         "WHERE n <= 2 ORDER BY side, cause")
-        if None in (both, one, editions, examples):
+        categories = step(f"{name}: one side by land category", "SELECT c.side, c.cause, coalesce(g.category, "
+                          f"'{NOT_IN_REGISTER}'), count(*) FROM caused c LEFT JOIN category g ON g.pnu = c.pnu "
+                          "GROUP BY ALL ORDER BY 4 DESC")
+        diagnosed = None
+        if step(f"{name}: the unrecorded on an earlier polygon", "CREATE OR REPLACE TEMP TABLE seen AS SELECT DISTINCT "
+                f"pnu FROM {polygons} WHERE pnu IN (SELECT pnu FROM caused WHERE side = 'source_only' AND cause = "
+                "'no_history')") is not None:
+            diagnosed = step(f"{name}: the unrecorded, diagnosed", "SELECT g.pnu IS NOT NULL, m.lot IS NOT NULL, "
+                             "e.pnu IS NOT NULL, count(*) FROM caused c LEFT JOIN category g ON g.pnu = c.pnu LEFT JOIN "
+                             "poly_lot m ON m.lot = substr(c.pnu, 1, 15) LEFT JOIN seen e ON e.pnu = c.pnu WHERE "
+                             "c.side = 'source_only' AND c.cause = 'no_history' GROUP BY ALL ORDER BY 4 DESC")
+        if None in (both, one, editions, examples, categories, diagnosed):
             return
         codes = coverage_codes(name, source, dated, step)
         if codes is None:
@@ -1151,7 +1175,13 @@ def step_lake_parcel_coverage():
             by_sido.setdefault(sido, {})["both"] = count
         for sido, side, cause, count in one:
             by_sido.setdefault(sido, {}).setdefault(side, {})[cause] = count
+        by_category = {}
+        for side, cause, category, count in categories:
+            by_category.setdefault(side, {}).setdefault(cause, {})[category] = count
         emit(note=f"coverage: {name}", table=source, by_sido=dict(sorted(by_sido.items(), key=lambda item: item[0] or "")),
+             by_category=by_category,
+             no_history_source_only=[{"in_land_register": registered, "main_lot_today": lot, "on_earlier_polygon": seen,
+                                      "pnus": count} for registered, lot, seen, count in diagnosed],
              editions={sido: {"min": low, "max": high, "most": most, "sigungu": count}
                        for sido, low, high, most, count in editions},
              examples=[dict(zip(("side", "cause", "sigungu", "polygon_edition", "source_edition", "row_edition",
@@ -1162,10 +1192,16 @@ def step_lake_parcel_coverage():
 # remainder's volume and variety call for one). Nothing here places a row, and no PNU is written out.
 #
 # Inference B: a parcel gone from one polygon edition to the next, and one new in it, neither named by a recorded change
-# nor under a changed 법정동 code, matched on the same 시군구, land category and area (each PNU's latest
-# silver.land_characteristic row): the gone parcels by how many new ones match them, and whether that one match is
-# matched by nothing else.
+# nor under a changed 법정동 code, matched on the same 시군구, land category and area (INFERENCE_TRAIT): the gone
+# parcels by how many new ones match them, and whether that one match is matched by nothing else. A parcel gone and back
+# in a later edition (or new and there in an earlier one) is an edition's gap, not a change: it is counted apart.
 INFERENCE_TRAITS = "silver.land_characteristic"
+# A PNU's traits from one table, its latest row: the land register holds this month's parcels (a new one's traits), the
+# land characteristics hold January's (a gone one's); the register's are taken first.
+INFERENCE_TRAIT = ("SELECT pnu, arg_max(lpad(trim(land_category_code), 2, '0'), source_snapshot_id) AS category, "
+                   "arg_max(round(area_m2, 1), source_snapshot_id) AS area{extra} FROM {table} WHERE (row_state IS NULL "
+                   "OR row_state <> 'removed') AND pnu IN (SELECT pnu FROM loose) GROUP BY pnu")
+OWNERSHIP = ", arg_max(ownership_kind_code, source_snapshot_id) AS ownership"
 INFERENCE_B_SHAPE = """CASE
     WHEN k.category IS NULL OR k.area IS NULL THEN 'no_traits'
     WHEN c.matches IS NULL THEN 'no_match'
@@ -1223,20 +1259,20 @@ BUILDING_NAMES = {
 
 def name_keys(dong, unit):
     """A building name's exact and loose keys (NAME_SHAPE): its 동 key and digits; for a unit, its 동 and 호 keys
-    together and its 호 key alone."""
+    together and its 호 key alone, a floor before it dropped (a court item writes 5층502 where the register has 502)."""
     exact = NAME_KEY.format(name=dong, suffix="동")
     if unit is None:
         return exact, NAME_DIGITS.format(name=dong)
     unit_key = NAME_KEY.format(name=unit, suffix="호")
-    return f"{exact} || '|' || {unit_key}", unit_key
+    return f"{exact} || '|' || {unit_key}", f"regexp_replace({unit_key}, '^(지하|B)?[0-9]+층', '')"
 
 
-def inference_b(polygons, traits, step):
+def inference_b(polygons, register, traits, step):
     """Inference B's volume and shape (INFERENCE_B_SHAPE) by 시도 and polygon edition pair, emitted; False when a
     statement fails."""
     sidos = step("the polygons' 시도", f"SELECT DISTINCT sido_code FROM {polygons} WHERE sido_code IS NOT NULL ORDER BY 1")
     if sidos is None or step("the parcels gone or new", "CREATE TEMP TABLE moved (sido VARCHAR, a DATE, b DATE, "
-                             "side VARCHAR, pnu VARCHAR)") is None:
+                             "side VARCHAR, pnu VARCHAR, returned BOOLEAN)") is None:
         return False
     for (sido,) in sidos:
         for label, sql in (
@@ -1244,9 +1280,11 @@ def inference_b(polygons, traits, step):
                                       f"AS edition, pnu FROM {polygons} WHERE sido_code = '{sido}' AND pnu IS NOT NULL"),
                 (f"{sido}: edition pairs", "CREATE OR REPLACE TEMP TABLE pairs AS SELECT a, b FROM (SELECT edition AS a, "
                  "lead(edition) OVER (ORDER BY edition) AS b FROM (SELECT DISTINCT edition FROM ed)) WHERE b IS NOT NULL"),
-                (f"{sido}: parcels gone or new", f"INSERT INTO moved SELECT '{sido}', p.a, p.b, 'gone', x.pnu FROM pairs p "
-                 "JOIN ed x ON x.edition = p.a WHERE NOT EXISTS (SELECT 1 FROM ed y WHERE y.edition = p.b AND y.pnu = x.pnu) "
-                 f"UNION ALL SELECT '{sido}', p.a, p.b, 'new', y.pnu FROM pairs p JOIN ed y ON y.edition = p.b "
+                (f"{sido}: parcels gone or new", f"INSERT INTO moved SELECT '{sido}', p.a, p.b, 'gone', x.pnu, EXISTS "
+                 "(SELECT 1 FROM ed z WHERE z.edition > p.b AND z.pnu = x.pnu) FROM pairs p JOIN ed x ON x.edition = p.a "
+                 "WHERE NOT EXISTS (SELECT 1 FROM ed y WHERE y.edition = p.b AND y.pnu = x.pnu) "
+                 f"UNION ALL SELECT '{sido}', p.a, p.b, 'new', y.pnu, EXISTS (SELECT 1 FROM ed z WHERE z.edition < p.a "
+                 "AND z.pnu = y.pnu) FROM pairs p JOIN ed y ON y.edition = p.b "
                  "WHERE NOT EXISTS (SELECT 1 FROM ed x WHERE x.edition = p.a AND x.pnu = y.pnu)")):
             if step(label, sql) is None:
                 return False
@@ -1254,14 +1292,19 @@ def inference_b(polygons, traits, step):
             ("the changed codes they are under", "CREATE TEMP TABLE recoded AS SELECT DISTINCT m.code, m.side FROM "
              "(SELECT DISTINCT substr(pnu, 1, 10) AS code, side FROM moved) m JOIN code_change c ON starts_with(m.code, "
              "CASE m.side WHEN 'gone' THEN c.old_code ELSE c.new_code END)"),
-            ("the unexplained", "CREATE TEMP TABLE loose AS SELECT m.* FROM moved m WHERE NOT EXISTS (SELECT 1 FROM hist h "
-             "WHERE h.pnu = m.pnu) AND NOT EXISTS (SELECT 1 FROM recoded r WHERE r.code = substr(m.pnu, 1, 10) "
-             "AND r.side = m.side)"),
-            ("their traits", "CREATE TEMP TABLE trait AS SELECT pnu, arg_max(land_category_code, source_snapshot_id) AS "
-             f"category, arg_max(round(area_m2, 1), source_snapshot_id) AS area FROM {traits} WHERE (row_state IS NULL "
-             "OR row_state <> 'removed') AND pnu IN (SELECT pnu FROM loose) GROUP BY pnu"),
-            ("keyed", "CREATE TEMP TABLE keyed AS SELECT l.*, substr(l.pnu, 1, 5) AS sigungu, t.category, t.area "
-                      "FROM loose l LEFT JOIN trait t ON t.pnu = l.pnu"),
+            ("why they moved", "CREATE TEMP TABLE moved_why AS SELECT m.*, CASE WHEN m.returned THEN 'returned' "
+             "WHEN h.kind IS NOT NULL THEN h.kind WHEN r.code IS NOT NULL THEN 'recoded' ELSE 'unexplained' END AS reason "
+             "FROM moved m LEFT JOIN (SELECT pnu, CASE WHEN bool_or(kind = 'number_change') THEN 'number_change' ELSE "
+             "'lineage' END AS kind FROM hist GROUP BY pnu) h ON h.pnu = m.pnu LEFT JOIN recoded r ON r.code = "
+             "substr(m.pnu, 1, 10) AND r.side = m.side"),
+            ("the unexplained", "CREATE TEMP TABLE loose AS SELECT sido, a, b, side, pnu FROM moved_why "
+             "WHERE reason = 'unexplained'"),
+            ("their traits", "CREATE TEMP TABLE trait AS SELECT coalesce(r.pnu, c.pnu) AS pnu, coalesce(r.category, "
+             "c.category) AS category, coalesce(r.area, c.area) AS area, r.ownership, CASE WHEN r.pnu IS NULL THEN "
+             f"'characteristic' ELSE 'register' END AS source FROM ({INFERENCE_TRAIT.format(table=register, extra=OWNERSHIP)}) "
+             f"r FULL JOIN ({INFERENCE_TRAIT.format(table=traits, extra='')}) c ON c.pnu = r.pnu"),
+            ("keyed", "CREATE TEMP TABLE keyed AS SELECT l.*, substr(l.pnu, 1, 5) AS sigungu, t.category, t.area, "
+                      "t.ownership, t.source FROM loose l LEFT JOIN trait t ON t.pnu = l.pnu"),
             ("matched", "CREATE TEMP TABLE matched AS SELECT g.a, g.pnu AS gone, n.pnu AS new, substr(g.pnu, 1, 10) = "
              "substr(n.pnu, 1, 10) AS same_dong FROM keyed g JOIN keyed n ON n.side = 'new' AND n.sido = g.sido AND "
              "n.a = g.a AND n.sigungu = g.sigungu AND n.category = g.category AND n.area = g.area WHERE g.side = 'gone'"),
@@ -1271,21 +1314,23 @@ def inference_b(polygons, traits, step):
              "matched) GROUP BY ALL) c ON c.gone = k.pnu AND c.a = k.a WHERE k.side = 'gone'")):
         if step(label, sql) is None:
             return False
-    totals = step("gone or new, counted", "SELECT m.sido, m.a::VARCHAR, m.b::VARCHAR, m.side, count(*), count(l.pnu) "
-                  "FROM moved m LEFT JOIN loose l ON l.sido = m.sido AND l.a = m.a AND l.side = m.side AND l.pnu = m.pnu "
+    totals = step("gone or new, by why", "SELECT sido, a::VARCHAR, b::VARCHAR, side, reason, count(*) FROM moved_why "
                   "GROUP BY ALL")
+    sourced = step("the unexplained, by where their traits come from", "SELECT side, coalesce(source, 'none'), "
+                   "count(*), count(ownership) FROM keyed GROUP BY ALL ORDER BY ALL")
     shapes = step("the unexplained gone, by match", "SELECT sido, a::VARCHAR, shape, count(*) FROM shaped GROUP BY ALL")
     examples = step("the unexplained gone, examples", "SELECT shape, sigungu, a::VARCHAR, b::VARCHAR FROM (SELECT *, "
                     "row_number() OVER (PARTITION BY shape ORDER BY hash(pnu)) AS n FROM shaped) WHERE n <= 2 ORDER BY 1")
-    if None in (totals, shapes, examples):
+    if None in (totals, sourced, shapes, examples):
         return False
     by_sido = {}
-    for sido, a, b, side, moved, unexplained in totals:
-        pair = by_sido.setdefault(sido, {}).setdefault(a, {"to": b})
-        pair[side], pair[f"{side}_unexplained"] = moved, unexplained
+    for sido, a, b, side, reason, count in totals:
+        by_sido.setdefault(sido, {}).setdefault(a, {"to": b}).setdefault(side, {})[reason] = count
     for sido, a, shape, count in shapes:
         by_sido[sido][a].setdefault("gone_unexplained_by_match", {})[shape] = count
-    emit(note="inference: B", traits=traits, by_sido=dict(sorted(by_sido.items())),
+    emit(note="inference: B", traits=[register, traits], by_sido=dict(sorted(by_sido.items())),
+         traits_from={f"{side} {source}": {"parcels": count, "with_ownership": owned}
+                      for side, source, count, owned in sourced},
          examples=[dict(zip(("shape", "sigungu", "from", "to"), row, strict=True)) for row in examples])
     return True
 
@@ -1301,8 +1346,10 @@ def step_lake_place_inference_shape():
         return
     contracts, relation, step = session
     polygons = relation(COVERAGE_POLYGONS)
+    register = relation(COVERAGE_SOURCES["land_register"][0])
     traits = relation(INFERENCE_TRAITS)
-    if not polygons or not traits or not recorded_history(relation, step) or not inference_b(polygons, traits, step):
+    if not polygons or not register or not traits or not recorded_history(relation, step) or \
+            not inference_b(polygons, register, traits, step):
         return
 
     def current(table, condition="TRUE"):
