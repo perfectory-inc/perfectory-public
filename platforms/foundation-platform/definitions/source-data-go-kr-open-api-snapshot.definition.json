@@ -1,0 +1,26 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "source-data-go-kr-open-api-snapshot",
+  "assets": [
+    {
+      "id": "source-data-go-kr-open-api-snapshot",
+      "type": "source_group",
+      "title": "data.go.kr OpenAPI 스냅숏",
+      "description": "통째로 읽는 data.go.kr OpenAPI 를 한 수집기가 받는다: KRX 상장종목(기준일 하나씩), 도시침수 침수심 통계(한 달마다 통째). 도시침수·하천범람 WMS 는 홍수위험지도 SHP 가 덮고, 워크넷 강소기업은 사장이 미뤘다(고용24 기업회원 열쇠). 이용조건은 카탈로그에 기록만 한다. Bronze 만 받고 Silver 는 아직 없다(juso 전자지도처럼 planned). 루트 ADR-0646.",
+      "status": "planned",
+      "owner": "foundation-platform",
+      "evidence_refs": [],
+      "endpoint_catalog_group": "data_go_kr_open_api_snapshot",
+      "unmapped_status": "collected_only"
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "data_go_kr_open_api_snapshot_collect",
+      "dagster_group": "collect",
+      "description": "The data.go.kr OpenAPIs read whole (root ADR-0646, W137b; owner 2026-12-09: every source is collected and its licence only recorded): KRX 상장종목 (15094775) one 기준일 a Bronze object, from 2020 to yesterday, and the urban inundation depth statistics (15141716) whole, again each month. A unit lands only when every page answered and the rows equal the provider's count; each API asks at its own adaptive rate and its quota answer parks it for the KST day (root ADR-0629).",
+      "pipeline_graph_edges": []
+    }
+  ]
+}

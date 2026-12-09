@@ -37,6 +37,8 @@ COLLECTION_VERDICTS = {
     "api_duplicate_of_bulk": "deliberate",
     "file_covers_the_api": "deliberate",
     "provider_does_not_publish": "deliberate",
+    # Root ADR-0646: the owner put off the step a source needs (워크넷 강소기업: a 고용24 enterprise sign-up).
+    "deferred_by_owner": "deliberate",
     "waiting_on_owner_application": "waiting",
 }
 # Lanes whose endpoints exist only to be refused: each must name its verdict and decision.

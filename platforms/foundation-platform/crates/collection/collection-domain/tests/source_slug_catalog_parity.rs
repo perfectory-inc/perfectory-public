@@ -11,8 +11,8 @@ use std::{error::Error, path::Path, path::PathBuf};
 
 use collection_domain::{
     building_register_dataset_slug, file_data_dataset_slug, lh_land_notice_dataset_slug,
-    onbid_dataset_slug, provider_id, real_transaction_dataset_slug, source_slug,
-    standard_code_dataset_slug, vworld_ned_dataset_slug,
+    onbid_dataset_slug, open_api_snapshot_dataset_slug, provider_id, real_transaction_dataset_slug,
+    source_slug, standard_code_dataset_slug, vworld_ned_dataset_slug,
 };
 use serde_json::Value;
 
@@ -85,7 +85,7 @@ fn catalog_source_slug_is_derived_from_generator() -> TestResult {
         checked += 1;
     }
 
-    // Guardrail: the in-scope / out-of-scope split must stay as authored (184 in-scope).
+    // Guardrail: the in-scope / out-of-scope split must stay as authored (189 in-scope).
     // The three ILIS entries joined when the industrial-complex address source got a collector;
     // the 124th is the data.go.kr getStanReginCdList 법정동코드 endpoint (ADR-0103 Wave 1); the
     // 125th is the code.go.kr 법정동 full table (root ADR-0143; ADR-0144 dropped the notice board); the
@@ -118,8 +118,11 @@ fn catalog_source_slug_is_derived_from_generator() -> TestResult {
     // detail, the kicox.or.kr board post, the factoryon.go.kr 분양 및 처분신청 공고 (the owner's decision,
     // §8), and the three data.go.kr LH land notice services; the 182nd–183rd are the two workplace
     // registers the data.go.kr file collector lands with every earlier edition (root ADR-0604); the 184th is
-    // VWorld 토지이동정리전/후 (MK/30588), the before and after of each land movement, Bronze only (W134).
-    assert_eq!(checked, 184, "expected 184 in-scope catalog entries");
+    // VWorld 토지이동정리전/후 (MK/30588), the before and after of each land movement, Bronze only (W134); the
+    // 185th–189th are the data.go.kr OpenAPI snapshot group (root ADR-0646): KRX 상장종목 and the urban
+    // inundation depth statistics the snapshot collector reads; the two flood-map WMS services and 워크넷 강소기업
+    // it records and never asks.
+    assert_eq!(checked, 189, "expected 189 in-scope catalog entries");
     assert_eq!(
         skipped, 0,
         "expected no skipped mixed_public_source entries"
@@ -186,6 +189,7 @@ fn operation_dataset_slug_maps_match_catalog() -> TestResult {
     let mut standard_code_checked = 0_usize;
     let mut onbid_checked = 0_usize;
     let mut lh_land_notice_checked = 0_usize;
+    let mut open_api_snapshot_checked = 0_usize;
     let mut file_data_checked = 0_usize;
     for entry in endpoints {
         let provider = entry["provider"]
@@ -231,6 +235,12 @@ fn operation_dataset_slug_maps_match_catalog() -> TestResult {
                 "LH land notice operation->dataset_slug map drifted from catalog for {operation:?}"
             );
             lh_land_notice_checked += 1;
+        } else if let Some(code_slug) = open_api_snapshot_dataset_slug(operation) {
+            assert_eq!(
+                code_slug, dataset_slug,
+                "OpenAPI snapshot operation->dataset_slug map drifted from catalog for {operation:?}"
+            );
+            open_api_snapshot_checked += 1;
         } else if let Some(code_slug) = file_data_dataset_slug(operation) {
             assert_eq!(
                 code_slug, dataset_slug,
@@ -264,6 +274,10 @@ fn operation_dataset_slug_maps_match_catalog() -> TestResult {
     assert_eq!(
         lh_land_notice_checked, 3,
         "expected the 3 LH land notice operations to match the catalog (root ADR-0603)"
+    );
+    assert_eq!(
+        open_api_snapshot_checked, 5,
+        "expected the 5 OpenAPI snapshot operations to match the catalog (root ADR-0646)"
     );
     // The registered factory, the nine other public bulk endpoints (root ADR-0401: the railway
     // station and station-line endpoints are one file), the three 표준데이터 (root ADR-0453) and

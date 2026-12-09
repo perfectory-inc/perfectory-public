@@ -71,6 +71,7 @@ mod courtauction_silver_load;
 mod data_go_kr_file_data_collect;
 mod data_go_kr_file_data_silver_load;
 mod data_go_kr_onbid_collect;
+mod data_go_kr_open_api_snapshot_collect;
 mod data_go_kr_rtms_collect;
 mod dbase_table;
 mod describe_checks;
@@ -226,6 +227,8 @@ enum Command {
     CollectCodeGoKrLegalDong,
     #[command(name = "collect-data-go-kr-onbid")]
     CollectDataGoKrOnbid,
+    #[command(name = "collect-data-go-kr-open-api-snapshots")]
+    CollectDataGoKrOpenApiSnapshots,
     #[command(name = "collect-data-go-kr-rtms")]
     CollectDataGoKrRtms,
     #[command(name = "compare-real-transaction-sources")]
@@ -805,6 +808,9 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::CollectCodeGoKrLegalDong => Box::pin(code_go_kr_legal_dong_collect::run()),
         Command::CollectDataGoKrOnbid => Box::pin(data_go_kr_onbid_collect::run()),
+        Command::CollectDataGoKrOpenApiSnapshots => {
+            Box::pin(data_go_kr_open_api_snapshot_collect::run())
+        }
         Command::CollectDataGoKrRtms => Box::pin(data_go_kr_rtms_collect::run()),
         Command::CompareRealTransactionSources => Box::pin(compare_real_transaction_sources::run()),
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),

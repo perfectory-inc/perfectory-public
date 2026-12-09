@@ -1770,6 +1770,24 @@
         ],
         "read_prefixes": ["bronze/source=codegokr__legal_dong_code/"]
       },
+      "data_go_kr_open_api_snapshot_collect": {
+        "role": "collect-data-go-kr-open-api-snapshots",
+        "command": "collect-data-go-kr-open-api-snapshots",
+        "env_prefix": "FOUNDATION_PLATFORM_DATA_GO_KR_OPEN_API_SNAPSHOT",
+        "beat": "data-go-kr-open-api-snapshot.contract.json#/beat",
+        "size": "small",
+        "handover": "none",
+        "secrets": [
+          "DATA_GO_KR_SERVICE_KEY"
+        ],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [
+          "bronze/source=datagokr__krx_listed_item/",
+          "bronze/source=datagokr__urban_flood_depth_area_statistics/"
+        ],
+        "reason": "The data.go.kr OpenAPIs read whole (root ADR-0646, W137b): a source with no host copy, AWS only from empty state (handover none, as the RTMS lane). small: a unit is held in memory until it lands, and the largest, a KRX 기준일, is about 2,800 items (a few MB)."
+      },
       "industrial_land_sale_notice_factoryon_collect": {
         "role": "collect-sale-notice-factoryon",
         "command": "collect-industrial-land-sale-notices",

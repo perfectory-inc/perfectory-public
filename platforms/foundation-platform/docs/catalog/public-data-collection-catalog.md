@@ -22,10 +22,10 @@ last_reviewed: 2026-07-30
 
 ## 현재 카탈로그 규모
 
-- 엔드포인트 정의: **184개**
-- 고유 dataset slug: **157개**
-- 고유 Bronze source slug: **182개**
-- 국가 수집 허용 endpoint: **146개**
+- 엔드포인트 정의: **189개**
+- 고유 dataset slug: **162개**
+- 고유 Bronze source slug: **187개**
+- 국가 수집 허용 endpoint: **151개**
 - 기본 실행 레인에 포함되는 endpoint: **84개**
 
 ## 제공기관별 정리
@@ -34,7 +34,7 @@ last_reviewed: 2026-07-30
 |---|---:|---:|---:|---|
 | code.go.kr | 1 | 1 | 0 | 전용 커맨드 1 |
 | courtauction.go.kr | 13 | 13 | 0 | 전용 커맨드 13 |
-| data.go.kr | 51 | 28 | 0 | API 예정 11, 전용 커맨드 18, 중복 API 비활성 22 |
+| data.go.kr | 56 | 33 | 0 | API 예정 16, 전용 커맨드 18, 중복 API 비활성 22 |
 | factoryon.go.kr | 1 | 1 | 0 | 전용 커맨드 1 |
 | hub.go.kr | 59 | 57 | 57 | 기본 실행 57, 제공기관 목록 없음 2 |
 | industryland.or.kr | 6 | 5 | 0 | 전용 커맨드 6 |
@@ -59,6 +59,7 @@ last_reviewed: 2026-07-30
 | `code_go_kr` | 1 | code.go.kr 법정동 전체 표 (법정동 코드 변경 출처, root ADR-0143) |
 | `court_auction` | 13 | courtauction.go.kr 법원경매 물건·매각결과 목록 (root ADR-0280, ADR-0281) |
 | `data_go_kr_file_data` | 18 | data.go.kr 파일 데이터: 한국산업단지공단 전국등록공장현황 (root ADR-0280) |
+| `data_go_kr_open_api_snapshot` | 5 | 설명 필요 |
 | `ilis` | 1 | industryland.or.kr 산업단지 고시 상세·첨부 (root ADR-0484) |
 | `ilis_address` | 3 | industryland.or.kr 산업단지 목록·고시 목록·상세 (주소 해소 출처) |
 | `industrial_land_sale_notice` | 7 | 산업용지 분양공고: ILIS 분양공고·한국산업단지공단 게시판·LH 토지 공고와 그 첨부 (root ADR-0603) |
@@ -138,6 +139,11 @@ last_reviewed: 2026-07-30
 | data.go.kr | 등록공장 | 표준지공시지가 | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |
 | data.go.kr | 등록공장 | 도시철도역 | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |
 | data.go.kr | 등록공장 | 대학교 | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |
+| data.go.kr | data_go_kr_open_api_snapshot | 금융위원회 KRX 상장종목정보 | 공개 API | true | API 예정 |
+| data.go.kr | data_go_kr_open_api_snapshot | 한강홍수통제소 권역별 빈도별 국가하천 하천범람지도(WMS) | 공개 API | true | API 예정 |
+| data.go.kr | data_go_kr_open_api_snapshot | 한강홍수통제소 권역별 빈도별 도시침수 지도 침수심 통계 | 공개 API | true | API 예정 |
+| data.go.kr | data_go_kr_open_api_snapshot | 한강홍수통제소 행정구역별 빈도별 도시침수지도(WMS) | 공개 API | true | API 예정 |
+| data.go.kr | data_go_kr_open_api_snapshot | 한국고용정보원 워크넷 강소기업 검색 | 공개 API | true | API 예정 |
 | data.go.kr | 산업용지 분양공고 | LH 토지 분양임대공고 상세·첨부 | 공개 API | true | API 예정 |
 | data.go.kr | 산업용지 분양공고 | LH 토지 분양임대공고 공급정보(필지) | 공개 API | true | API 예정 |
 | data.go.kr | 산업용지 분양공고 | LH 토지 분양임대공고 목록 | 공개 API | true | API 예정 |

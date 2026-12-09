@@ -128,6 +128,25 @@ pub fn lh_land_notice_dataset_slug(operation: &str) -> Option<&'static str> {
     }
 }
 
+/// Resolves a data.go.kr `OpenAPI` of the snapshot group (root ADR-0646) to its `dataset_slug`: the two the
+/// snapshot collector reads whole (KRX 상장종목 `getItemInfo_V2`, 도시침수 침수심 통계 `get-list`), and three it
+/// records and never asks, whose operation is their slug: the two flood-map WMS services the flood risk map files
+/// cover, and 워크넷 강소기업, deferred by the owner (its key is a 고용24 one).
+///
+/// Returns `None` for any other operation; callers must treat `None` as a hard error rather than inventing a
+/// slug.
+#[must_use]
+pub fn open_api_snapshot_dataset_slug(operation: &str) -> Option<&'static str> {
+    match operation {
+        "getItemInfo_V2" => Some("krx_listed_item"),
+        "get-list" => Some("urban_flood_depth_area_statistics"),
+        "urban_flood_map_wms" => Some("urban_flood_map_wms"),
+        "river_flood_map_wms" => Some("river_flood_map_wms"),
+        "worknet_small_giant_company" => Some("worknet_small_giant_company"),
+        _ => None,
+    }
+}
+
 /// Resolves a data.go.kr file-data `operation` (`fileData<공공데이터 번호>`, or `stdData<공공데이터 번호>`
 /// for a 표준데이터) to its canonical
 /// `dataset_slug` (root ADR-0280).
@@ -205,6 +224,7 @@ pub fn vworld_ned_dataset_slug(operation: &str) -> Option<&'static str> {
 /// - the data.go.kr real-transaction map ([`real_transaction_dataset_slug`]);
 /// - the data.go.kr 행정표준코드 map ([`standard_code_dataset_slug`]);
 /// - the data.go.kr 온비드 map ([`onbid_dataset_slug`]);
+/// - the data.go.kr `OpenAPI` snapshot map ([`open_api_snapshot_dataset_slug`]);
 /// - the data.go.kr file-data map ([`file_data_dataset_slug`]);
 /// - the V-World NED attribute map ([`vworld_ned_dataset_slug`]).
 ///
@@ -230,6 +250,7 @@ fn resolve_collapsible_dataset_slug(operation: &str) -> Option<&'static str> {
         .or_else(|| standard_code_dataset_slug(operation))
         .or_else(|| onbid_dataset_slug(operation))
         .or_else(|| lh_land_notice_dataset_slug(operation))
+        .or_else(|| open_api_snapshot_dataset_slug(operation))
         .or_else(|| file_data_dataset_slug(operation))
         .or_else(|| vworld_ned_dataset_slug(operation))
 }

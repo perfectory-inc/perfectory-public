@@ -1,0 +1,53 @@
+{
+  "$comment": "Root ADR-0646 (W137b, owner 2026-12-09: every source is collected and its licence only recorded): the data.go.kr OpenAPIs that are read whole, one Bronze object per unit. Read by collect-data-go-kr-open-api-snapshots (services/foundation-outbox-publisher/src/data_go_kr_open_api_snapshot_collect.rs, compiled in). Each API is keyed by its dataset slug (the endpoint catalog's dataset_slug, group data_go_kr_open_api_snapshot). A unit is one 기준일 (`day`) or the API's whole answer (`whole`); it lands only when every page answered and the rows on the pages equal the provider's count, and a unit with no rows only marks the lane's state. Each API asks at its own adaptive rate and uses the provider's whole quota (root ADR-0629): no spacing and no daily number of our own. Values the first live call confirms (the key's registration for each service is not yet seen, coordinator 2026-12-09): result_codes and the JSON answer's shape; until then they are the services' documented values (the data.go.kr pages' Swagger, read 2026-12-09).",
+  "version": 1,
+  "beat": {
+    "cron": "0 5 * * *",
+    "timezone": "UTC",
+    "reason": "Once a day on AWS (root ADR-0623 §1), at 14:00 KST: 금융위원회 publishes a trading day's KRX listing the next business day after 13:00 KST, so the run finds yesterday's day there; each API's daily traffic counts a KST day, and one run a day stays inside it."
+  },
+  "base_url": "https://apis.data.go.kr",
+  "user_agent": "foundation-platform-data-go-kr-open-api-snapshot/1.0 (+https://github.com/perfectory)",
+  "request_timeout_seconds": 120,
+  "apis": {
+    "krx_listed_item": {
+      "$comment": "금융위원회_KRX상장종목정보 (data.go.kr 15094775, REST, 공공누리 제4유형 and third-party rights, recorded in the endpoint catalog): every listed item of a 기준일 (basDt), with its short code, ISIN, market, name and 법인등록번호. The provider publishes a trading day the next business day after 13:00 KST. history_from is the first trading day of 2020: the provider's first 기준일 is not measured, and a day before it answers no rows once (one call) and settles.",
+      "service": "1160100/GetKrxListedInfoService_V2",
+      "operation": "getItemInfo_V2",
+      "format": {
+        "param": "resultType",
+        "value": "json"
+      },
+      "page_size": 1000,
+      "result_codes": {
+        "ok": "00",
+        "no_data": "03"
+      },
+      "unit": {
+        "kind": "day",
+        "param": "basDt",
+        "history_from": "2020-01-02",
+        "weekdays_only": true,
+        "settle_days": 7
+      }
+    },
+    "urban_flood_depth_area_statistics": {
+      "$comment": "기후에너지환경부 한강홍수통제소_권역별 빈도별 도시침수 지도 침수심 통계 조회 서비스 (data.go.kr 15141716, REST, 공공누리 제4유형): the inundated area (km²) by depth class of each 권역 (sareaCd) and return period (fldlvFreq); asked with neither, it answers every pair. The service says it changes rarely (the flood risk maps are redrawn by plan), so the whole answer is read again once a month.",
+      "service": "1480964/InquireSaCtyFLService",
+      "operation": "get-list",
+      "format": {
+        "param": "type",
+        "value": "JSON"
+      },
+      "page_size": 1000,
+      "result_codes": {
+        "ok": "00",
+        "no_data": "03"
+      },
+      "unit": {
+        "kind": "whole",
+        "refresh_days": 30
+      }
+    }
+  }
+}
