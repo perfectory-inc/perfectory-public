@@ -773,15 +773,17 @@ def tile_environment(lane, credentials, refresh):
     return env
 
 
-# The map edit gateway's writer token as a lane names it (contract collect.source_secrets): a lane that holds it talks
-# to the gateway (a fold lane reads its unfolded edits, a tile release records its fold).
+# The map edit gateway's writer token as a lane names it (contract collect.source_secrets): a tile release that holds
+# it records its fold.
 MAP_EDIT_WRITE_TOKEN = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN"
 
 
 def map_edit_environment(lane):
-    """The map edit gateway's address the contract gives (r2-connections map_edit_gateway), for a lane that holds its
-    writer token; nothing for any other lane."""
-    if MAP_EDIT_WRITE_TOKEN not in lane.get("secrets", []):
+    """The map edit gateway's address the contract gives (r2-connections map_edit_gateway), for a lane that holds a
+    token the gateway mints (collect.minted_source_secrets: the tile releases' writer, the ledger lane's reader);
+    nothing for any other lane."""
+    minted = json.loads(CONTRACT.read_text(encoding="utf-8"))["collect"].get("minted_source_secrets", {})
+    if not any(minted.get(name, {}).get("gateway") == "map_edit_gateway" for name in lane.get("secrets", [])):
         return {}
     gateway = json.loads(R2_CONNECTIONS.read_text(encoding="utf-8"))["map_edit_gateway"]
     return {"FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL": f"https://{gateway['public_hostname']}"}

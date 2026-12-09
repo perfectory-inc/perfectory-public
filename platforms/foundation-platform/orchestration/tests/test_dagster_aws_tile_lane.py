@@ -140,6 +140,11 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
         self.assertEqual(self.collect_lane.map_edit_environment(self.lane)["FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL"],
                          f"https://{gateways['map_edit_gateway']['public_hostname']}")
         self.assertEqual(self.collect_lane.map_edit_environment({"secrets": []}), {})
+        # The ledger lane holds the gateway's reader token, not its writer, and reads the edits there too.
+        lanes = CONTRACT["collect"]["lanes"]
+        self.assertEqual(self.collect_lane.map_edit_environment(lanes["map_edit_ledger"]),
+                         {"FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL": f"https://{gateways['map_edit_gateway']['public_hostname']}"})
+        self.assertEqual(self.collect_lane.map_edit_environment(lanes["map_edit_stale"]), {})
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_OPERATOR_STAFF_ID"],
                          CONTRACT["collect"]["tile_lane_actor_id"])
         self.assertEqual(self.collect_lane.tile_environment({"env_prefix": "X"}, self.CREDENTIALS, refresh), {})
