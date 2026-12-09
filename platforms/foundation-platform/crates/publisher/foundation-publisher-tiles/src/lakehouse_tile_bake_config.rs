@@ -22,17 +22,43 @@ pub(super) fn tippecanoe_image() -> anyhow::Result<Option<String>> {
 impl Config {
     pub(super) fn from_env() -> anyhow::Result<Self> {
         let name = |suffix: &str| format!("{PREFIX}_{suffix}");
+        let given = settings::load_args(
+            [
+                "SERVED_HANDOFF",
+                "SERVED_SUMMARY",
+                "BUILD_IDEMPOTENCY_KEY",
+                "PROMOTE_IDEMPOTENCY_KEY",
+            ]
+            .map(|suffix| setting(&name(suffix)).required(true)),
+        )?;
+        let var = |suffix: &str| given.required(&name(suffix));
+        Self::from_env_parts(
+            (
+                PathBuf::from(var("SERVED_HANDOFF")?),
+                PathBuf::from(var("SERVED_SUMMARY")?),
+            ),
+            (
+                var("BUILD_IDEMPOTENCY_KEY")?,
+                var("PROMOTE_IDEMPOTENCY_KEY")?,
+            ),
+        )
+    }
+
+    /// The settings every bake reads, with the handoff it reads and the idempotency keys of its
+    /// build and promotion given (root ADR-0618 §2: a tile asset's step names them from its own
+    /// inputs).
+    pub(super) fn from_env_parts(
+        (served_handoff, served_summary): (PathBuf, PathBuf),
+        (build_idempotency_key, promote_idempotency_key): (String, String),
+    ) -> anyhow::Result<Self> {
+        let name = |suffix: &str| format!("{PREFIX}_{suffix}");
         let required = [
             "CONFIRM",
             "TOOL_TIMEOUT_SECONDS",
             "UNIT",
-            "SERVED_HANDOFF",
-            "SERVED_SUMMARY",
             "WORK_ROOT",
             "PUBLIC_TILES_BASE_URL",
             "OPERATOR_STAFF_ID",
-            "BUILD_IDEMPOTENCY_KEY",
-            "PROMOTE_IDEMPOTENCY_KEY",
         ]
         .map(|suffix| setting(&name(suffix)).required(true));
         let optional = [
@@ -76,16 +102,16 @@ impl Config {
         );
         Ok(Self {
             unit_key,
-            served_handoff: PathBuf::from(var("SERVED_HANDOFF")?),
-            served_summary: PathBuf::from(var("SERVED_SUMMARY")?),
+            served_handoff,
+            served_summary,
             work_root: PathBuf::from(var("WORK_ROOT")?),
             public_tiles_base_url: public_tiles_base_url(&var("PUBLIC_TILES_BASE_URL")?)
                 .context("PUBLIC_TILES_BASE_URL is not a public tile address")?,
             operator_staff_id: StaffId::new(
                 Uuid::parse_str(&var("OPERATOR_STAFF_ID")?).context("OPERATOR_STAFF_ID")?,
             ),
-            build_idempotency_key: var("BUILD_IDEMPOTENCY_KEY")?,
-            promote_idempotency_key: var("PROMOTE_IDEMPOTENCY_KEY")?,
+            build_idempotency_key,
+            promote_idempotency_key,
             tool_timeout: Duration::from_secs(timeout),
             edit_store,
             container_project: container_project(given.optional(&name("CONTAINER_PROJECT")))?,

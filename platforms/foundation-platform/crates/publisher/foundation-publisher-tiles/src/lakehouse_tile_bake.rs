@@ -75,6 +75,8 @@ pub mod subpixel;
 #[path = "tile_equivalence.rs"]
 pub mod tile_equivalence;
 
+#[path = "lakehouse_tile_bake_assets.rs"]
+pub mod assets;
 #[path = "lakehouse_tile_bake_config.rs"]
 mod bake_settings;
 #[path = "lakehouse_tile_bake_birth.rs"]
@@ -111,7 +113,7 @@ use tile_equivalence::{ActiveOrigin, SampleCollector, SampleContract};
 pub(crate) use tools::container_project;
 use tools::run_tool;
 pub use tools::{ensure_banner, run_args, tool_command, tool_place, Tool, ToolPlace};
-use upload::{bake_and_upload, compared_with, ensure_comparable, rehearse, Upload};
+use upload::{bake_and_upload, compared_with, ensure_comparable, publish, rehearse, Upload};
 pub use work::{ensure_work_disk, free_bytes, WorkDisk};
 use work::{lock_unit, remove_stale_work};
 
@@ -1085,21 +1087,7 @@ async fn record_fold(
 /// failure after it started and before promotion; returns an error if the fold cannot be recorded
 /// after promotion (the tiles are already correct, and re-running the fold call is safe).
 pub async fn run() -> anyhow::Result<()> {
-    let mut config = Config::from_env()?;
-    let contract = BakeContract::parse(CONTRACT_JSON)?
-        .with_release_tippecanoe(bake_settings::tippecanoe_image()?)?;
-    config.maxzoom_detail = contract.maxzoom_detail.get(&config.unit_key).copied();
-    config.partition_prefix = contract
-        .partition_by_feature_id_prefix
-        .get(&config.unit_key)
-        .copied();
-    config.feature_min_zoom = contract.feature_min_zoom.get(&config.unit_key).cloned();
-    config.low_zoom_generalization = contract
-        .low_zoom_generalization
-        .get(&config.unit_key)
-        .cloned();
-    config.tile_bytes_budget = contract.tile_bytes_budget.get(&config.unit_key).copied();
-    config.tile_max_zoom = contract.tile_max_zoom.get(&config.unit_key).copied();
+    let (mut config, contract) = with_contract(Config::from_env()?)?;
     // The budget counts from the run's start: reading the handoff is part of the run.
     config.partition_deadline = contract
         .partition_run_budget_seconds
@@ -1114,6 +1102,35 @@ pub async fn run() -> anyhow::Result<()> {
         serde_json::from_str(&std::fs::read_to_string(&config.served_summary)?)
             .context("served summary")?;
     summary.validate(&config.unit_key)?;
+    run_bake(config, contract, samples, summary).await
+}
+
+/// The contract's settings for the configured unit (its pinned images and what it says of the unit).
+fn with_contract(mut config: Config) -> anyhow::Result<(Config, BakeContract)> {
+    let contract = BakeContract::parse(CONTRACT_JSON)?
+        .with_release_tippecanoe(bake_settings::tippecanoe_image()?)?;
+    config.maxzoom_detail = contract.maxzoom_detail.get(&config.unit_key).copied();
+    config.partition_prefix = contract
+        .partition_by_feature_id_prefix
+        .get(&config.unit_key)
+        .copied();
+    config.feature_min_zoom = contract.feature_min_zoom.get(&config.unit_key).cloned();
+    config.low_zoom_generalization = contract
+        .low_zoom_generalization
+        .get(&config.unit_key)
+        .cloned();
+    config.tile_bytes_budget = contract.tile_bytes_budget.get(&config.unit_key).copied();
+    config.tile_max_zoom = contract.tile_max_zoom.get(&config.unit_key).copied();
+    Ok((config, contract))
+}
+
+/// The host's bake of one handoff, under the unit's lock in its work root.
+async fn run_bake(
+    config: Config,
+    contract: BakeContract,
+    samples: SampleContract,
+    summary: ServedSummary,
+) -> anyhow::Result<()> {
     let input_bytes = handoff_bytes(&summary, &config.served_handoff)?;
     std::fs::create_dir_all(&config.work_root)
         .with_context(|| format!("work root {}", config.work_root.display()))?;
@@ -1264,97 +1281,42 @@ async fn bake_in(
         )
         .await;
     }
-    let uow = Arc::new(
-        PgCatalogUnitOfWork::new(pool.clone())
-            .with_runtime_manifest_publication(RuntimeManifestPublicationCapability::enabled()),
-    );
-    let lifecycle = VectorTileBuildLifecycle::new(uow.clone());
-    let build_job_id = lifecycle
-        .start_lakehouse_bake(StartLakehouseBakeCommand {
-            unit_key: config.unit_key.clone(),
-            input_release_id: active.release_id,
-            canonical_iceberg_snapshot_id: CanonicalIcebergSnapshotId::new(
-                summary.canonical_iceberg_snapshot_id.clone(),
-            )
-            .map_err(anyhow::Error::msg)?,
-            idempotency_key: config.build_idempotency_key.clone(),
-            operator_staff_id: config.operator_staff_id,
-            silver_source: crate::lakehouse_bake_verdict::silver_source(
-                summary.bound_silver_snapshot(),
-            )?,
-            bake_inputs_sha256: Some(recipe),
-            tile_max_zoom: (active.layer.tile_max_zoom != active.served_tile_zoom.1)
-                .then_some(active.layer.tile_max_zoom),
-        })
-        .await?;
-
-    let built = bake_and_upload(
+    let (images, layer, compare_with) = (&contract.images, &active.layer, compared_with(&active));
+    let skipped = tile_equivalence::skipped(active.origin).unwrap_or_default();
+    let shared = summary.clone();
+    publish(
         config,
-        &contract.images,
-        Upload {
-            label: build_job_id.to_string(),
-            release_id: static_release_id_for_build(build_job_id),
-            file_asset_id: static_file_asset_id_for_build(build_job_id),
-            kind: "lakehouse_bake",
-            build_job_id: Some(build_job_id),
-            layer: &active.layer,
-            compare_with: compared_with(&active),
-            skipped: tile_equivalence::skipped(active.origin).unwrap_or_default(),
+        &pool,
+        &active,
+        &summary,
+        recipe,
+        |build_job_id| async move {
+            bake_and_upload(
+                config,
+                images,
+                Upload {
+                    label: build_job_id.to_string(),
+                    release_id: static_release_id_for_build(build_job_id),
+                    file_asset_id: static_file_asset_id_for_build(build_job_id),
+                    kind: "lakehouse_bake",
+                    build_job_id: Some(build_job_id),
+                    layer,
+                    compare_with,
+                    skipped,
+                },
+                work,
+                prepared,
+                samples,
+                shared,
+            )
+            .await
         },
-        work,
-        prepared,
-        samples,
-        summary.clone(),
     )
-    .await;
-    let artifact = match built {
-        Ok(artifact) => artifact,
-        Err(error) => {
-            lifecycle
-                .record_result(RecordVectorTileBuildResultCommand {
-                    build_job_id,
-                    outcome: VectorTileBuildOutcome::Failed(bounded_failure_reason(&error)),
-                    operator_staff_id: config.operator_staff_id,
-                })
-                .await
-                .context("the lakehouse bake failed and its failure could not be recorded")?;
-            return Err(error);
-        }
-    };
-    let release_id = artifact.1.release_id;
-    lifecycle
-        .record_result(RecordVectorTileBuildResultCommand {
-            build_job_id,
-            outcome: VectorTileBuildOutcome::Validated {
-                evidence: artifact.0,
-                artifact: artifact.1,
-            },
-            operator_staff_id: config.operator_staff_id,
-        })
-        .await?;
-    let manifest = PromoteTileLayerStatic::new(uow)
-        .execute(PromoteTileLayerStaticCommand {
-            unit_key: config.unit_key.clone(),
-            build_job_id,
-            expected_active_release_id: active.release_id,
-            expected_serving_generation: active.serving_generation,
-            idempotency_key: config.promote_idempotency_key.clone(),
-            operator_staff_id: config.operator_staff_id,
-        })
-        .await?;
-    // Only after the tiles that contain the edits are served may the overlay forget them.
-    record_fold(config, summary.edits_through_change_seq, release_id).await?;
+    .await?;
     // The new base's index: the next bake of this unit can patch it (ADR-0323).
     if let Some(indexed) = &indexed {
         indexed.keep(config, &summary.canonical_iceberg_snapshot_id, &inputs)?;
     }
-    println!(
-        "lakehouse-tile-bake-ok unit={} build_job_id={build_job_id} release_id={release_id} manifest_generation={} gold_snapshot={} folded_through_change_seq={}",
-        config.unit_key,
-        manifest.manifest_generation.value(),
-        summary.canonical_iceberg_snapshot_id,
-        summary.edits_through_change_seq
-    );
     Ok(())
 }
 
