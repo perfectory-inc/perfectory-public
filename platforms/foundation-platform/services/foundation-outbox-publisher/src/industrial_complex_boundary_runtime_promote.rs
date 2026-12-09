@@ -90,7 +90,7 @@ fn unit() -> UnitPromotion {
         // revision names the Bronze object the polygons were decoded from, so this promotion is
         // checked against the same object rather than against a record of one (root ADR-0046).
         revision_ledger: RevisionLedger::PublicationRevisionOnBronzeObject(BRONZE_OBJECT_ENV),
-        // The lakehouse id, which is what `silver.industrial_complex_boundaries` and every Gold
+        // The lakehouse id, which is what `silver.industrial_complex_boundary` and every Gold
         // artifact key on, and the column `serving_postgis.industrial_complex_boundary_current`
         // exposes for exactly this. It is the feature's own identity, not a claim about anything
         // else (ADR-0024).

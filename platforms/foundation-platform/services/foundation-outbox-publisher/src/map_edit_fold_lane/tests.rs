@@ -71,12 +71,12 @@ fn a_served_snapshot_pins_what_its_build_read_and_an_unknown_one_pins_nothing() 
     // Newest first: a compaction (30) over the build (20) over an older build (10).
     let history = [
         snapshot(30, None),
-        snapshot(20, Some(r#"{"silver.industrial_complex_boundaries":"7"}"#)),
-        snapshot(10, Some(r#"{"silver.industrial_complex_boundaries":"5"}"#)),
+        snapshot(20, Some(r#"{"silver.industrial_complex_boundary":"7"}"#)),
+        snapshot(10, Some(r#"{"silver.industrial_complex_boundary":"5"}"#)),
     ];
     let pins_of = |snapshot| -> anyhow::Result<Option<i64>> {
         Ok(built_from(&history, snapshot)?
-            .and_then(|pins| pins.get("silver.industrial_complex_boundaries").copied()))
+            .and_then(|pins| pins.get("silver.industrial_complex_boundary").copied()))
     };
     assert_eq!(pins_of(30)?, Some(7));
     assert_eq!(pins_of(10)?, Some(5));

@@ -274,7 +274,7 @@ pub const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED: LakehouseTableContract =
             "origin is source or edit",
             "geometry_checksum_sha256 is 64 lowercase hex",
         ],
-        // silver.industrial_complex_boundaries 와 silver.map_edit_ledger 에서 파생. 생산자가 overwrite 로 돌아 덮어쓴다.
+        // silver.industrial_complex_boundary 와 silver.map_edit_ledger 에서 파생. 생산자가 overwrite 로 돌아 덮어쓴다.
         load: LakehouseLoadUnit::Derived,
     };
 

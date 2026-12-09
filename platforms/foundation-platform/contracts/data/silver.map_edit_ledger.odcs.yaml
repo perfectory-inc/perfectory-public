@@ -115,5 +115,5 @@ customProperties:
       - "map-edit-store"
       - "silver.administrative_boundary"
       - "silver.industrial_complex"
-      - "silver.industrial_complex_boundaries"
+      - "silver.industrial_complex_boundary"
       - "silver.legal_dong_code"

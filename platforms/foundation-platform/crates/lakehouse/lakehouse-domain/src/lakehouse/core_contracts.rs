@@ -63,7 +63,7 @@ pub const SILVER_INDUSTRIAL_COMPLEXES: LakehouseTableContract = LakehouseTableCo
 
 /// Canonical Silver `GeoParquet` table for industrial complex boundaries.
 pub const SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.industrial_complex_boundaries",
+    table_name: "silver.industrial_complex_boundary",
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::GeoParquet,
     serving_role: LakehouseServingRole::Canonical,

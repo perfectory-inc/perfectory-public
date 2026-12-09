@@ -206,7 +206,7 @@ class RunSummaryTest(unittest.TestCase):
             },
         )
 
-        self.assertEqual(summary["contract"], "silver.industrial_complex_boundaries")
+        self.assertEqual(summary["contract"], "silver.industrial_complex_boundary")
         self.assertEqual(summary["geometry_srid"], 5186)
         self.assertEqual(summary["row_count"], 1344)
         self.assertEqual(summary["quality_metrics"]["orphan_boundary_count"], 19)

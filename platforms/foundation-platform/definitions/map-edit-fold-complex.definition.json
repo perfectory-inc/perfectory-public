@@ -46,7 +46,7 @@
         "silver-map-edit-ledger-to-gold-map-edit-stale",
         "gold-map-edit-stale-to-map-edit-stale-alert",
         "gold-industrial-complex-boundary-served-versions-to-gold-map-edit-stale",
-        "silver-industrial-complex-boundaries-to-gold-map-edit-stale",
+        "silver-industrial-complex-boundary-to-gold-map-edit-stale",
         "silver-industrial-complexes-to-gold-map-edit-stale"
       ],
       "enabled": false,
@@ -137,7 +137,7 @@
       "description": "호스트 Spark 서빙 Gold 의 입력이었다. 전환(W135) 뒤로는 gold.industrial_complex_boundary 가 짓는다."
     },
     {
-      "from": "silver-industrial-complex-boundaries",
+      "from": "silver-industrial-complex-boundary",
       "to": "gold-industrial-complex-boundary-served",
       "relation": "feeds",
       "status": "disabled",
@@ -158,7 +158,7 @@
       "description": "호스트 접기 스크립트의 굽기 입력이었다. 전환(W135) 뒤로는 AWS 타일 레인이 gold.industrial_complex_boundary 를 굽는다."
     },
     {
-      "from": "silver-industrial-complex-boundaries",
+      "from": "silver-industrial-complex-boundary",
       "to": "gold-industrial-complex-boundary-served-versions",
       "relation": "feeds",
       "status": "implemented",
@@ -211,7 +211,7 @@
       "description": "접기 레인이 머리와 그 커밋이 기록한 고정값을 읽어 편집의 결과를 손님이 보는 대로 판정한다."
     },
     {
-      "from": "silver-industrial-complex-boundaries",
+      "from": "silver-industrial-complex-boundary",
       "to": "gold-map-edit-stale",
       "relation": "feeds",
       "status": "implemented",
@@ -243,7 +243,7 @@
       "description": "원장 레인이 편집을 고정할 때 이 표를 편집의 판이 지어진 고정 스냅숏으로 읽는다(루트 ADR-0621 §3). 머리가 아니라서 그 변화는 레인의 입력이 아니다(계약 pinned_reads)."
     },
     {
-      "from": "silver-industrial-complex-boundaries",
+      "from": "silver-industrial-complex-boundary",
       "to": "silver-map-edit-ledger",
       "relation": "feeds",
       "status": "implemented",
@@ -283,7 +283,7 @@
       "dagster_group": "gold",
       "description": "The served industrial-complex boundaries as a table of appended row versions (W135, root ADR-0618 addendum 6, ADR-0564 §1-§2; publisher build-industrial-complex-boundary-versions through run-gold-versions): gold.industrial_complex_boundary, the newest edition's current official boundaries joined to their complexes' codes with every applied complex edit of silver.map_edit_ledger (map_edit_fold_stage, root ADR-0621), computed whole by DuckDB inside the publisher and appended as the complexes whose row_digest changed, its commit recording its pins; no code is served twice (its blocking check). Its readers are the complex tile lane and the fold lane's judgment.",
       "pipeline_graph_edges": [
-        "silver-industrial-complex-boundaries-to-gold-industrial-complex-boundary-served-versions",
+        "silver-industrial-complex-boundary-to-gold-industrial-complex-boundary-served-versions",
         "silver-industrial-complexes-to-gold-industrial-complex-boundary-served-versions",
         "silver-map-edit-ledger-to-gold-industrial-complex-boundary-served-versions"
       ],

@@ -47,10 +47,10 @@ from platform_contracts import (
 )
 
 JOB_NAME = "industrial_complex_boundaries_handoff_to_silver"
-RUN_SUMMARY_CONTRACT = "silver.industrial_complex_boundaries"
+RUN_SUMMARY_CONTRACT = "silver.industrial_complex_boundary"
 COMPLEXES_CONTRACT_NAME = "silver.industrial_complex"
 RUN_SUMMARY_INPUT_KIND = "silver_handoff_jsonl"
-LABELS = shared.HandoffLabels("silver-industrial-complex-boundaries")
+LABELS = shared.HandoffLabels("silver-industrial-complex-boundary")
 
 TABLE_CONTRACT = load_lakehouse_contract(RUN_SUMMARY_CONTRACT)
 COMPLEXES_CONTRACT = load_lakehouse_contract(COMPLEXES_CONTRACT_NAME)
@@ -120,7 +120,7 @@ def load_pyspark() -> None:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Build silver.industrial_complex_boundaries from the boundary handoff JSONL, joined to "
+            "Build silver.industrial_complex_boundary from the boundary handoff JSONL, joined to "
             "silver.industrial_complex for complex_id and sido_code."
         )
     )

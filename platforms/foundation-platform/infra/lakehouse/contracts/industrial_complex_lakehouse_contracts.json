@@ -4249,8 +4249,8 @@
         "object_suffix_separator": "#"
       }
     },
-    "silver.industrial_complex_boundaries": {
-      "table_name": "silver.industrial_complex_boundaries",
+    "silver.industrial_complex_boundary": {
+      "table_name": "silver.industrial_complex_boundary",
       "physical_format": "GeoParquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,

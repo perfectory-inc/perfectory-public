@@ -205,7 +205,7 @@ last_reviewed: 2026-11-07
 | 사용자 가치 | Silver 표 | by-PNU 레인 | 타일 | 공짱 화면 |
 | --- | --- | --- | --- | --- |
 | 공장·산업단지 | 산업단지 기본 정보 (`silver.industrial_complex`) | — | `admin-tiles`<br>`complex-tiles` | 화면 |
-| 공장·산업단지 | 산업단지 경계 (`silver.industrial_complex_boundaries`) | — | `admin-tiles`<br>`complex-tiles` | 화면 |
+| 공장·산업단지 | 산업단지 경계 (`silver.industrial_complex_boundary`) | — | `admin-tiles`<br>`complex-tiles` | 화면 |
 | 공장·산업단지 | 산업단지 고시 첨부 (`silver.industrial_complex_notice_attachment`) | — | — | 화면 |
 | 공장·산업단지 | 산업단지 고시 읽은 기록 (`silver.industrial_complex_notice_detail`) | — | — | 화면 |
 | 공장·산업단지 | 전국 등록공장 (`silver.registered_factory`) | `parcel-factories` | `zoning-overlay-tiles` | 화면 |

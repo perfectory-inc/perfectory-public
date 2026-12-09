@@ -1,4 +1,4 @@
-//! Materialises `silver.industrial_complex_boundaries` into the append-only PostGIS serving
+//! Materialises `silver.industrial_complex_boundary` into the append-only PostGIS serving
 //! projection for the `complex` publication unit.
 //!
 //! The lakehouse stays canonical. This command only projects one Iceberg snapshot of the Silver

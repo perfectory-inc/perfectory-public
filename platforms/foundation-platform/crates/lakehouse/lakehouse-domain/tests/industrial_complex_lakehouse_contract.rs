@@ -178,7 +178,7 @@ fn boundary_contract_is_geoparquet_with_geometry_pruning_columns() {
 fn a_table_that_fits_in_one_file_declares_no_partitions() -> TestResult {
     // Measured 2026-08-29 from `.files` on the live tables.
     const MEASURED_BYTES: [(&str, u64); 2] = [
-        ("silver.industrial_complex_boundaries", 8_000_000),
+        ("silver.industrial_complex_boundary", 8_000_000),
         ("silver.industrial_complex", 360_000),
     ];
     const TARGET_FILE_BYTES: u64 = 512 * 1024 * 1024;

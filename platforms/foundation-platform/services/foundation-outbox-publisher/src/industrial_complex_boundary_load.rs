@@ -2,7 +2,7 @@
 //! It was the host's `complex-boundary-release.sh` up to its Spark load; the tile fold (its step 5) is the
 //! complex boundaries' versions build and tile lane, which this lane's change starts.
 //!
-//! Every boundary ZIP of the Bronze ledger that `silver.industrial_complex_boundaries` does not record,
+//! Every boundary ZIP of the Bronze ledger that `silver.industrial_complex_boundary` does not record,
 //! oldest first, is read by the export's shapefile reader (`boundary_handoff`), joined to the complexes'
 //! current rows (`industrial_complex_boundary_stage`) and appended as its own edition (`source_snapshot_id`
 //! named from the object, `valid_from_utc` when it was collected), all in one commit that records the ZIPs.

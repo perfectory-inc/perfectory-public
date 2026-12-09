@@ -32,7 +32,7 @@ const WRITE_TOKEN_ENV: &str = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN";
 /// The AWS map-edit ledger lane's own token, which reads the edits and nothing else (W135); the host's
 /// fold reads with the write token until it is removed after the first AWS round.
 const READ_TOKEN_ENV: &str = "FOUNDATION_PLATFORM_MAP_EDIT_READ_TOKEN";
-/// The industrial complex Silver CRS (`silver.industrial_complex_boundaries`: `geometry_srid = 5186`).
+/// The industrial complex Silver CRS (`silver.industrial_complex_boundary`: `geometry_srid = 5186`).
 pub(crate) const SILVER_SRID: i32 = 5186;
 /// The CRS edits are saved in, and the Silver CRS of the units that keep it.
 const EPSG_4326: i32 = 4326;

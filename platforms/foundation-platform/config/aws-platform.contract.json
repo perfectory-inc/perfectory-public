@@ -598,7 +598,7 @@
           "gold.administrative_boundary": "An edit is pinned to the served snapshot its release was built from, read from the table's snapshot history (root ADR-0621 §3), never its head: the build reads the ledger, so the head's change is not this lane's input.",
           "gold.industrial_complex_boundary": "As gold.administrative_boundary: the snapshot the edit's release was built from.",
           "silver.administrative_boundary": "Read at the Silver snapshot the pinned build recorded, for the target's checksum there (root ADR-0621 §3), never at its head.",
-          "silver.industrial_complex_boundaries": "As silver.administrative_boundary.",
+          "silver.industrial_complex_boundary": "As silver.administrative_boundary.",
           "silver.industrial_complex": "As silver.administrative_boundary.",
           "silver.legal_dong_code": "As silver.administrative_boundary: the code snapshot the pinned admin build recorded."
         },
@@ -627,7 +627,7 @@
         "pinned_reads": {
           "silver.map_edit_ledger": "Judged as the served head was built: read at the ledger snapshot that build recorded (root ADR-0621 §5), never at its head; a new edit moves an outcome only through the build that folds it.",
           "silver.administrative_boundary": "As silver.map_edit_ledger: the snapshot the served head recorded.",
-          "silver.industrial_complex_boundaries": "As silver.map_edit_ledger.",
+          "silver.industrial_complex_boundary": "As silver.map_edit_ledger.",
           "silver.industrial_complex": "As silver.map_edit_ledger.",
           "silver.legal_dong_code": "As silver.map_edit_ledger."
         },
@@ -687,8 +687,8 @@
         "paused_reason": "Paused until the switch-on PR, which follows this one with nothing to wait for (coordinator 2026-12-09): Basin held no history of silver.map_edit_ledger or gold.map_edit_stale (measured, config/lakekeeper-prod.contract.json migrated_state basin_history), so both start empty in the Lakekeeper catalog and the ledger's first run takes every edit the gateway holds. Until then the host's last served tiles stay."
       },
       "complex_boundary_release": {
-        "$comment": "W135 (root ADR-0240, ADR-0618 addendum 6): the host's complex-boundary-release.sh up to its Spark load as one publisher command, run-complex-boundary-release: every boundary ZIP of the Bronze ledger silver.industrial_complex_boundaries does not record, oldest first, joined to the complexes' current rows and appended as its own edition. Not paused: Bronze holds the one ZIP the table was loaded from, so its first run, at this release, builds the table again from Bronze (coordinator 2026-12-09).",
-        "role": "silver-industrial-complex-boundaries",
+        "$comment": "W135 (root ADR-0240, ADR-0618 addendum 6): the host's complex-boundary-release.sh up to its Spark load as one publisher command, run-complex-boundary-release: every boundary ZIP of the Bronze ledger silver.industrial_complex_boundary does not record, oldest first, joined to the complexes' current rows and appended as its own edition. Not paused: Bronze holds the one ZIP the table was loaded from, so its first run, at this release, builds the table again from Bronze (coordinator 2026-12-09).",
+        "role": "silver-industrial-complex-boundary",
         "command": "run-complex-boundary-release",
         "env_prefix": "FOUNDATION_PLATFORM_COMPLEX_BOUNDARY_RELEASE",
         "started_by": "inputs",

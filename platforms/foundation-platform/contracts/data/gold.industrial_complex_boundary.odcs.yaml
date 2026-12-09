@@ -102,5 +102,5 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "silver.industrial_complex"
-      - "silver.industrial_complex_boundaries"
+      - "silver.industrial_complex_boundary"
       - "silver.map_edit_ledger"

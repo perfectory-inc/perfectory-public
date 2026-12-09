@@ -370,7 +370,7 @@
         "silver-administrative-boundary-to-silver-map-edit-ledger",
         "reference-legal-dong-code-snapshot-to-silver-map-edit-ledger",
         "gold-industrial-complex-boundary-served-versions-to-silver-map-edit-ledger",
-        "silver-industrial-complex-boundaries-to-silver-map-edit-ledger",
+        "silver-industrial-complex-boundary-to-silver-map-edit-ledger",
         "silver-industrial-complexes-to-silver-map-edit-ledger"
       ],
       "expected_outcome": {
@@ -389,7 +389,7 @@
         "silver-administrative-boundary-to-gold-map-edit-stale",
         "reference-legal-dong-code-snapshot-to-gold-map-edit-stale",
         "gold-industrial-complex-boundary-served-versions-to-gold-map-edit-stale",
-        "silver-industrial-complex-boundaries-to-gold-map-edit-stale",
+        "silver-industrial-complex-boundary-to-gold-map-edit-stale",
         "silver-industrial-complexes-to-gold-map-edit-stale"
       ],
       "expected_outcome": {

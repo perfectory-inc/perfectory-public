@@ -553,7 +553,7 @@ class CurrentRowRuleTest(unittest.TestCase):
             "shared.py":"def read(frame, contract):\n    return current_rows(frame, contract)\n",
             "via_shared.py": 'from shared import read\nTABLE = "industrial_complex"\n',
             "attribute.py": 'import platform_contracts as pc\nrows = pc.current_rows(spark.table("silver.industrial_complex"), c)\n',
-            "prose.py": '"""Reads silver.industrial_complex."""\nTABLE = "silver.industrial_complex_boundaries"\n',
+            "prose.py": '"""Reads silver.industrial_complex."""\nTABLE = "silver.industrial_complex_boundary"\n',
             "help_text.py": 'parser.add_argument("--table", help="Logical table, e.g. silver.industrial_complex")\n',
             "message.py": 'raise ValueError("silver.industrial_complex holds no row of this edition")\n',
         }
@@ -854,7 +854,7 @@ class DeclaredGeometrySridTest(unittest.TestCase):
     def test_each_geometry_table_declares_its_own_srid(self) -> None:
         self.assertEqual(
             declared_geometry_srid(
-                load_lakehouse_contract("silver.industrial_complex_boundaries")
+                load_lakehouse_contract("silver.industrial_complex_boundary")
             ),
             5186,
         )
@@ -932,7 +932,7 @@ class LoadUnitTest(unittest.TestCase):
         key = "bronze/source=vworldkr__industrial_complex_boundary/20991231DS99992-1.zip"
 
         self.assertEqual(
-            load_identity_from_value("silver.industrial_complex_boundaries", key), key
+            load_identity_from_value("silver.industrial_complex_boundary", key), key
         )
 
     def test_a_table_with_no_declaration_is_refused(self) -> None:

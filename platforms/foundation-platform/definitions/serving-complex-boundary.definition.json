@@ -18,7 +18,7 @@
   ],
   "dependencies": [
     {
-      "from": "silver-industrial-complex-boundaries",
+      "from": "silver-industrial-complex-boundary",
       "to": "serving-complex-boundary",
       "relation": "feeds",
       "status": "implemented",

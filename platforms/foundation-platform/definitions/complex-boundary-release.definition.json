@@ -9,7 +9,7 @@
       "scope": "skip-if-unchanged",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "The newest industrial-complex boundary files into silver.industrial_complex_boundaries as the AWS lane of this id (W135, root ADR-0240, ADR-0618 addendum 6; publisher run-complex-boundary-release): every boundary ZIP of the Bronze ledger the table does not record, oldest first, read by the export's shapefile reader, joined to the complexes' current rows (complex_id and 시도) and appended as its own edition in one commit; the readers take the newest edition. A table rebuilt from Bronze is the same editions again. Its tile fold is the complex boundaries' versions build and tile lane.",
+      "description": "The newest industrial-complex boundary files into silver.industrial_complex_boundary as the AWS lane of this id (W135, root ADR-0240, ADR-0618 addendum 6; publisher run-complex-boundary-release): every boundary ZIP of the Bronze ledger the table does not record, oldest first, read by the export's shapefile reader, joined to the complexes' current rows (complex_id and 시도) and appended as its own edition in one commit; the readers take the newest edition. A table rebuilt from Bronze is the same editions again. Its tile fold is the complex boundaries' versions build and tile lane.",
       "systemd_service": "foundation-complex-boundary-release.service",
       "systemd_timer": null,
       "state_paths": [
@@ -43,20 +43,20 @@
       "priority_weight": 20,
       "retries": 0,
       "pipeline_graph_edges": [
-        "source-vworld-dataset-to-silver-industrial-complex-boundaries",
-        "silver-industrial-complexes-to-silver-industrial-complex-boundaries"
+        "source-vworld-dataset-to-silver-industrial-complex-boundary",
+        "silver-industrial-complexes-to-silver-industrial-complex-boundary"
       ],
       "enabled": false,
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Its provider publishes on no fixed day (expected_cadence `irregular` in docs/catalog/public-source-endpoint-catalog.v1.json), so a run that finds nothing new is healthy. That it keeps finishing is the done bound."
       },
-      "disabled_reason": "On AWS since the polygon edit-folding switch (W135, root ADR-0618 addendum 6): silver.industrial_complex_boundaries lives in the Lakekeeper catalog and its load runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-complex-boundary-release, handover none); the host has no route to that catalog."
+      "disabled_reason": "On AWS since the polygon edit-folding switch (W135, root ADR-0618 addendum 6): silver.industrial_complex_boundary lives in the Lakekeeper catalog and its load runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-complex-boundary-release, handover none); the host has no route to that catalog."
     }
   ],
   "assets": [
     {
-      "id": "silver-industrial-complex-boundaries",
+      "id": "silver-industrial-complex-boundary",
       "type": "silver_table",
       "title": "산업단지 경계",
       "description": "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다.",
@@ -65,11 +65,11 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ],
-      "table_name": "silver.industrial_complex_boundaries",
+      "table_name": "silver.industrial_complex_boundary",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "silver.industrial_complex_boundaries"
+          "value": "silver.industrial_complex_boundary"
         }
       ],
       "catalog": "lakekeeper"
@@ -78,7 +78,7 @@
   "dependencies": [
     {
       "from": "source-vworld-dataset",
-      "to": "silver-industrial-complex-boundaries",
+      "to": "silver-industrial-complex-boundary",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -91,7 +91,7 @@
     },
     {
       "from": "silver-industrial-complexes",
-      "to": "silver-industrial-complex-boundaries",
+      "to": "silver-industrial-complex-boundary",
       "relation": "joins",
       "status": "implemented",
       "via": [

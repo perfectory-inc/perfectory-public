@@ -2,7 +2,7 @@
 //! ADR-0618 addendum 6), on the shared Gold versions driver as a whole-table lane (root ADR-0615).
 //!
 //! It was the Spark job `industrial_complex_boundary_served_gold.py`: the current official boundaries of
-//! the newest edition of `silver.industrial_complex_boundaries`, each joined to its complex's code in
+//! the newest edition of `silver.industrial_complex_boundary`, each joined to its complex's code in
 //! `silver.industrial_complex`, with every applied `complex` edit of `silver.map_edit_ledger` (the
 //! judgment is [`crate::map_edit_fold_stage`]'s, shared with the fold lane). No two complexes are
 //! served under one code: the build's blocking check.
@@ -25,7 +25,7 @@ use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 /// The unit the tiles serve the complex boundaries as, and its edits' unit.
 pub const UNIT: &str = "complex";
 /// The complex boundaries, one edition per provider file.
-pub const SILVER: &str = "silver.industrial_complex_boundaries";
+pub const SILVER: &str = "silver.industrial_complex_boundary";
 /// The complexes, whose current rows give each boundary its official code.
 pub const COMPLEXES: &str = "silver.industrial_complex";
 /// The table this versions table replaces (root ADR-0626 rule 7: its twin).

@@ -1,4 +1,4 @@
-//! One industrial-complex boundary file's rows of `silver.industrial_complex_boundaries`.
+//! One industrial-complex boundary file's rows of `silver.industrial_complex_boundary`.
 //!
 //! Built in `DuckDB` inside the publisher (root ADR-0240), for the AWS lane `complex_boundary_release`
 //! (root ADR-0618 addendum 6). It was the Spark job `industrial_complex_boundaries_handoff_to_silver.py`: the export's
@@ -19,7 +19,7 @@ use lakehouse_domain::{
 use crate::duckdb_parquet_stage::{create_contract_table, sql_path};
 
 /// The table this stage's rows go to.
-pub const TABLE: &str = "silver.industrial_complex_boundaries";
+pub const TABLE: &str = "silver.industrial_complex_boundary";
 /// The complexes whose current rows give each boundary its id and 시도.
 pub const COMPLEXES: &str = "silver.industrial_complex";
 /// The Bronze source of the boundary files.
