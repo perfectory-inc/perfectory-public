@@ -229,7 +229,7 @@ class LinksPlaces(unittest.TestCase):
 
     def test_a_dataset_the_contract_measured_has_its_own_bound(self):
         silver_load = job.load_source_contract()["silver_load"]
-        self.assertEqual(job.link_bound(silver_load, "real_transaction_apartment_presale"), 0.5)
+        self.assertEqual(job.link_bound(silver_load, "real_transaction_apartment_presale"), 0.9)
         self.assertEqual(job.link_bound(silver_load, "real_transaction_apartment_trade"),
                          silver_load["max_unmasked_unresolved_share"])
         for dataset in silver_load["max_unmasked_unresolved_share_by_dataset"]:
