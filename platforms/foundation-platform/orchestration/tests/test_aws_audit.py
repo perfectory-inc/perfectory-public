@@ -69,16 +69,31 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
         self.assertIn("ALTER ROLE foundation_audit_importer WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE "
                       "PASSWORD :'audit_importer_password';", bootstrap)
 
-    def test_the_apply_role_only_adds_events_and_never_rewrites_or_deletes_one(self):
-        # The apply role writes the deploy events of its own runs: create-only (If-None-Match), no delete, no lifecycle.
+    def test_the_writer_is_its_own_role_and_only_adds_events(self):
+        # Root ADR-0642's 2026-12-09 addendum: the GitHub events are written by perfectory-ci-audit, which only its own
+        # environment on main assumes; create-only (If-None-Match), no delete, no lifecycle, no bucket setting.
+        ci_stack = PLATFORM / "infra" / "aws-ci"
+        writer = aws_stack.statements("data.aws_iam_policy_document.audit", ci_stack)
+        self.assertEqual({sid: each["actions"] for sid, each in writer.items()},
+                         {"ListTheGithubEvents": ["s3:ListBucket"], "AddTheGithubEvents": ["s3:PutObject"]})
+        self.assertEqual(writer["AddTheGithubEvents"]["condition"],
+                         [{"test": "Null", "variable": "s3:if-none-match", "values": ["false"]}])
+        self.assertEqual(writer["AddTheGithubEvents"]["resources"],
+                         ["${local.audit_bucket}/${local.contract.audit.github_prefix}*"])
+        self.assertEqual(aws_stack.body("aws_iam_role_policy.audit", ci_stack)["role"], "${local.ci.audit.role}")
+        role = aws_stack.body("aws_iam_role.audit", PLATFORM / "infra" / "aws-ci-root")
+        self.assertEqual(role["assume_role_policy"],
+                         "${data.aws_iam_policy_document.environment_trust[local.ci.audit.environment].json}")
+        self.assertEqual(role["permissions_boundary"], "${aws_iam_policy.ceiling.arn}")
+        self.assertNotEqual(CONTRACT["ci"]["audit"]["environment"], CONTRACT["ci"]["environment"])
+
+    def test_the_audited_apply_role_writes_no_audit_input_and_cannot_take_the_writers_role(self):
         apply = aws_stack.statements("data.aws_iam_policy_document.apply_services", PLATFORM / "infra" / "aws-ci")
-        write = apply["WriteTheAuditGithubEvents"]
-        self.assertEqual(write["actions"], ["s3:PutObject"])
-        self.assertEqual(write["condition"], [{"test": "Null", "variable": "s3:if-none-match", "values": ["false"]}])
-        granted = [action for statement in apply.values() for action in statement.get("actions", [])
-                   if "${local.audit_bucket}" in str(statement.get("resources"))]
-        self.assertFalse([action for action in granted if action in {"s3:DeleteObject", "s3:DeleteObjectVersion",
-                                                                     "s3:PutLifecycleConfiguration", "s3:PutBucketPolicy"}])
+        objects = [sid for sid, statement in apply.items() if "${local.audit_bucket}/" in str(statement.get("resources"))]
+        self.assertEqual(objects, [], "the apply role touches no object of the audit bucket")
+        guards = aws_stack.statements("data.aws_iam_policy_document.apply_guards", PLATFORM / "infra" / "aws-ci")
+        self.assertEqual(guards["NeverATrustOrAnAssume"]["effect"], "Deny")
+        self.assertIn("sts:AssumeRoleWithWebIdentity", guards["NeverATrustOrAnAssume"]["actions"])
 
     def test_both_ci_roles_find_the_bucket_so_a_refresh_does_not_read_it_as_gone(self):
         # The provider finds a bucket by HeadBucket, which needs s3:ListBucket on it with no prefix; without it the
@@ -94,7 +109,9 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
     def test_the_writer_writes_where_the_importer_reads(self):
         workflow = (ROOT / ".github" / "workflows" / "audit-events.yml").read_text(encoding="utf-8")
         self.assertIn('audit_github_events.py "${args[@]}"', workflow)
-        self.assertIn("role/perfectory-ci/perfectory-ci-apply", workflow)
+        self.assertIn(f"role/perfectory-ci/{CONTRACT['ci']['audit']['role']}", workflow)
+        self.assertIn(f"environment: {CONTRACT['ci']['audit']['environment']}", workflow)
+        self.assertNotIn("perfectory-ci-apply", workflow)
         self.assertEqual(AUDIT["github_prefix"], "github/")
 
     def test_the_assets_stay_dark_until_the_audit_tables_are_on_rds(self):

@@ -312,10 +312,10 @@ test_no_workflow_writes_issues if {
 audit_events := {
 	"true": {"schedule": [{"cron": "40 23 * * *"}], "workflow_dispatch": {"inputs": {"full": {"type": "boolean"}}}},
 	"permissions": {"contents": "read"},
-	"jobs": {"write": {"name": "Write", "runs-on": "ubuntu-24.04", "environment": "aws-platform-prod", "permissions": {"contents": "read", "pull-requests": "read", "actions": "read", "id-token": "write"}, "steps": [{"run": "echo"}]}},
+	"jobs": {"write": {"name": "Write", "runs-on": "ubuntu-24.04", "environment": "audit-events", "permissions": {"contents": "read", "pull-requests": "read", "actions": "read", "id-token": "write"}, "steps": [{"run": "echo"}]}},
 }
 
-# Root ADR-0642 §2: the audit events' writer takes the apply role's token in its one job, on its schedule only.
+# Root ADR-0642 §2: the audit events' writer takes its own role's token in its one job, on its schedule only.
 test_the_audit_events_writer_takes_the_token_in_its_one_job_on_its_schedule if {
 	accepted(array.concat(one(valid), named("audit-events.yml", audit_events)))
 	refused(array.concat(one(valid), named("other.yml", audit_events)))

@@ -2,8 +2,9 @@ name: audit-events
 # Root ADR-0642 §2: GitHub's record of merged pull requests and AWS applies, written where the audit chain's importer on
 # AWS (audit/import) reads it: one object per event under the contract's audit.github_prefix of audit.bucket
 # (platforms/foundation-platform/config/aws-platform.contract.json), each create-only, only what the bucket lacks
-# (scripts/ci/audit_github_events.py). It reads with this run's own token and writes as the apply role through GitHub's
-# OIDC, so the importer holds no GitHub credential and none is stored. Once a day, before the daily import (contract
+# (scripts/ci/audit_github_events.py). It reads with this run's own token and writes as its own role, perfectory-ci-audit
+# of GitHub environment audit-events (main only), through GitHub's OIDC, so the importer holds no GitHub credential and
+# none is stored, and the apply role, whose runs it records, writes none of them (root ADR-0642's 2026-12-09 addendum). Once a day, before the daily import (contract
 # audit.import.cron), and by hand; a day it missed is caught by the next, which writes whatever the bucket lacks. The
 # first run, finding no deploy object, reads everything; workflow_dispatch with full reads everything again.
 on:
@@ -28,7 +29,7 @@ jobs:
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    environment: aws-platform-prod
+    environment: audit-events
     permissions:
       contents: read
       pull-requests: read
@@ -38,10 +39,10 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Assume the apply role
+      - name: Assume the audit events' writer role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-apply
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-audit
           aws-region: ap-northeast-2
           role-session-name: audit-events-${{ github.run_id }}
           role-duration-seconds: 900
