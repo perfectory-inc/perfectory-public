@@ -159,10 +159,14 @@
             argv: [bash, "{{ playbook_dir }}/files/ai-node-boot-kernel.sh", install, "{{ unit.fallback_kernel }}"]
           changed_when: true
 
+        # With the driver, the kernel flavour's module meta package (coordinator, 2026-12-09): a kernel apt brings in
+        # outside the contract (a hand apt upgrade; unattended-upgrades holds linux-*) brings its NVIDIA module with it.
+        # An archive already past the contract's driver leaves it unsatisfiable, and the move stops here, before any reboot.
         - name: The unit's packages (apt removes the old kernels' modules the new driver replaces)
           ansible.builtin.apt:
             name:
               - "{{ unit.driver.package }}={{ unit.driver.version }}"
+              - "{{ unit.modules }}-{{ unit.kernel.split('-') | last }}"
               - "linux-image-{{ unit.kernel }}"
               - "{{ unit.modules }}-{{ unit.kernel }}"
               - "{{ unit.modules }}-{{ unit.fallback_kernel }}"
