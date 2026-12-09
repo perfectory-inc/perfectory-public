@@ -658,16 +658,9 @@ class TheLaneAsDeclared(unittest.TestCase):
             expected = {"silver", "gold"} if collect_lane.started_by_inputs(lane) else {"collect"}
             self.assertIn(tags[collect_lane.KIND_TAG], expected, job_id)
             self.assertFalse([tag for tag in tags if "runtime" in tag or "timeout" in tag], job_id)
-            # W109g: a load, which no beat starts again, carries Dagster's own run retries; since 2026-12-03 a
-            # collector does too, once (collect.collector_run_retries_reason: a run the platform cut).
-            retries = {tag: tags[tag] for tag in (collect_lane.MAX_RETRIES_TAG, collect_lane.RETRY_ON_STEP_FAILURE_TAG)
-                       if tag in tags}
-            if collect_lane.started_by_inputs(lane):
-                self.assertEqual(retries, {collect_lane.MAX_RETRIES_TAG: str(CONTRACT["collect"]["load_run_retries"]),
-                                           collect_lane.RETRY_ON_STEP_FAILURE_TAG: "true"}, job_id)
-            else:
-                self.assertEqual(retries, {collect_lane.MAX_RETRIES_TAG: str(CONTRACT["collect"]["collector_run_retries"]),
-                                           collect_lane.RETRY_ON_STEP_FAILURE_TAG: "true"}, job_id)
+            # Root ADR-0623 2026-12-09 addendum: no lane carries retry tags. Its failed step is retried in the run by
+            # the lanes' one RetryPolicy (collect.step_retry), and Dagster's run retries take only a dead worker.
+            self.assertFalse([tag for tag in tags if "retr" in tag], job_id)
 
     def test_a_size_with_its_own_disk_asks_the_launcher_for_it(self):
         # Root ADR-0635 P5: the parcel boundary load stages one sido (about 2.4 GB) and four ZIPs at a time.

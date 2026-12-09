@@ -54,9 +54,20 @@ def switched(collect_lane, lanes):
             or granted.get(job_id, {}).get("select")}
 
 
-def load(hosted=None, contract=None):
-    """aws/definitions.py loaded afresh; `hosted` replaces the host's job set when given, and `contract` the AWS
-    contract (by default the real one with every lane's pause cleared)."""
+# A failing step here runs once: the lanes' retry waits minutes (collect.step_retry); a test of the retry asks for it.
+ONE_ATTEMPT = {"max_retries": 0, "delay_seconds": 0, "backoff": "EXPONENTIAL", "jitter": "PLUS_MINUS"}
+RETRY_AT_ONCE = {"max_retries": 1, "delay_seconds": 0, "backoff": "EXPONENTIAL", "jitter": "PLUS_MINUS"}
+
+
+def attempts(result):
+    """How many times the lane's step started in its run (a retry restarts it)."""
+    return sum(event.event_type_value in ("STEP_START", "STEP_RESTARTED") for event in result.all_events)
+
+
+def load(hosted=None, contract=None, step_retry=ONE_ATTEMPT):
+    """aws/definitions.py loaded afresh; `hosted` replaces the host's job set when given, `contract` the AWS
+    contract (by default the real one with every lane's pause cleared), and `step_retry` its lanes' one step retry
+    (collect.step_retry; by default one attempt, so a failing run here waits no minutes)."""
     sys.path.insert(0, str(AWS))
     sys.path.insert(0, str(AWS.parent))
     import collect_lane
@@ -68,6 +79,8 @@ def load(hosted=None, contract=None):
         for lane in switched(collect_lane, platform["collect"]["lanes"]).values():
             lane.pop("paused", None)
             lane.pop("paused_reason", None)
+        if step_retry is not None:
+            platform["collect"]["step_retry"] = step_retry
         return platform
 
     patches = [mock.patch.object(collect_lane, "contract", contract or unpaused)]
@@ -660,10 +673,10 @@ class UnderPipes(unittest.TestCase):
 
     JOB = "onbid_public_auction_collect"
 
-    def run_lane(self, word, exit_code=0, instance=None, store=None):
+    def run_lane(self, word, exit_code=0, instance=None, store=None, step_retry=None):
         import test_aws_collect_lane as plain
 
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load(hosted=set(), step_retry=step_retry or ONE_ATTEMPT)
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                      and definition.node_def.name == self.JOB)
         lane = collect_lane.contract()["collect"]["lanes"][self.JOB]
@@ -741,34 +754,55 @@ class UnderPipes(unittest.TestCase):
         self.assertEqual(self.materializations(result), {}, "a failed run materializes nothing")
         self.assertEqual(len(store.puts), 1)
 
-    def retried(self, result, instance):
-        """Whether Dagster's run retries would start the failed run again (1.13.27 execution/retries.py), with the
-        collector lane's run tags (dagster.materialize gives none) and what the step added."""
+    def test_a_cut_step_is_retried_in_its_run_and_a_stopped_one_is_not(self):
+        # Root ADR-0623 2026-12-09 addendum: a step the platform cut (a catalog 503, a table not made yet; here the
+        # command exits 1) starts again in the same run after the lanes' one retry's wait (here none), from the state
+        # the cut attempt saved. One a rule stopped (a provider's block, every planned API parked) reports `stopped`
+        # and raises a Failure that allows no retry: a retry would only meet the stop again.
+        cut, cut_store = self.run_lane("changed", exit_code=1, step_retry=RETRY_AT_ONCE)
+        self.assertFalse(cut.success)
+        self.assertEqual(attempts(cut), 2)
+        self.assertEqual(len(cut_store.puts), 1, "the cut attempt saved its state; the retry starts from it "
+                         "(test_a_retry_reads_the_state_the_failed_run_saved)")
+        stopped, _ = self.run_lane("stopped", step_retry=RETRY_AT_ONCE)
+        self.assertFalse(stopped.success)
+        self.assertEqual(attempts(stopped), 1)
+
+    def test_only_a_run_whose_worker_died_is_started_again(self):
+        # dagster.yaml run_retries: a run whose worker died (a Spot reclaim, a lost task) starts again once; a run whose
+        # step failed does not, its step had the retry's attempts, and no lane's run tags say otherwise.
+        import yaml
         from dagster._core.events import RunFailureReason
         from dagster._core.execution.retries import auto_reexecution_should_retry_run
+        from dagster._core.test_utils import instance_for_test
 
+        settings = yaml.safe_load((AWS / "dagster.yaml").read_text(encoding="utf-8"))["run_retries"]
         _, collect_lane = load(hosted=set())
         platform = collect_lane.contract()
-        lane_tags = collect_lane.run_tags(platform, self.JOB, platform["collect"]["lanes"][self.JOB])
-        run = instance.get_run_by_id(result.run_id)
-        run = run.with_tags({**lane_tags, **{key: value for key, value in run.tags.items()
-                                             if key == collect_lane.RETRY_ON_STEP_FAILURE_TAG}})
-        return auto_reexecution_should_retry_run(instance, run, RunFailureReason.STEP_FAILURE)
+        tags = collect_lane.run_tags(platform, self.JOB, platform["collect"]["lanes"][self.JOB])
+        with instance_for_test(overrides={"run_retries": settings}) as instance:
+            cut, _ = self.run_lane("changed", exit_code=1, instance=instance)
+            run = instance.get_run_by_id(cut.run_id).with_tags(tags)
+            self.assertFalse(auto_reexecution_should_retry_run(instance, run, RunFailureReason.STEP_FAILURE))
+            self.assertTrue(auto_reexecution_should_retry_run(instance, run, RunFailureReason.UNEXPECTED_TERMINATION))
 
-    def test_a_run_cut_by_the_platform_is_retried_and_a_stopped_one_is_not(self):
-        # Contract collect.collector_run_retries_reason (2026-12-03, #1872's database restart): a collector's
-        # command that failed (its database connection lost) is retried once; one a rule stopped (a provider's
-        # block, every planned API parked) reports `stopped`, and the step marks its run not to be retried.
-        instance = dagster.DagsterInstance.ephemeral()
-        cut, cut_store = self.run_lane("changed", exit_code=1, instance=instance)
-        self.assertFalse(cut.success)
-        self.assertTrue(self.retried(cut, instance))
-        self.assertEqual(len(cut_store.puts), 1, "its state was saved: the retry resumes from it")
-        stopped, _ = self.run_lane("stopped", instance=instance)
-        self.assertFalse(stopped.success)
-        self.assertEqual(instance.get_run_by_id(stopped.run_id).tags.get("dagster/retry_on_asset_or_op_failure"),
-                         "false")
-        self.assertFalse(self.retried(stopped, instance))
+    def test_every_lane_step_carries_the_lanes_one_retry(self):
+        # One RetryPolicy, declared once in the contract (collect.step_retry) and given by the lane factory to every
+        # lane's step and its files' step: waits growing exponentially with jitter, about 1, 3, 7 and 15 minutes.
+        _, collect_lane = load(hosted=set())
+        platform = collect_lane.contract()
+        retry = platform["collect"]["step_retry"]
+        module, _ = load(hosted=set(), step_retry=retry)
+        want = dagster.RetryPolicy(max_retries=retry["max_retries"], delay=retry["delay_seconds"],
+                                   backoff=dagster.Backoff[retry["backoff"]], jitter=dagster.Jitter[retry["jitter"]])
+        names = {*platform["collect"]["lanes"], *(f"{job}_files" for job in platform["collect"]["lanes"])}
+        steps = {definition.node_def.name: definition.node_def.retry_policy for definition in module.defs.assets
+                 if getattr(definition, "node_def", None) and definition.node_def.name in names}
+        self.assertIn(self.JOB, steps)
+        self.assertEqual(steps, dict.fromkeys(steps, want))
+        plain = dagster.RetryPolicy(max_retries=want.max_retries, delay=want.delay, backoff=want.backoff)
+        self.assertEqual([plain.calculate_delay(n) for n in range(1, want.max_retries + 1)], [60, 180, 420, 900],
+                         "about 26 minutes in all, before jitter")
 
     def test_a_retry_reads_the_state_the_failed_run_saved(self):
         # The retry resumes, it does not redo what landed: it starts from the state object the cut run saved.
@@ -850,8 +884,7 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
         repository = module.defs.get_repository_def()
         sensor = next(sensor for sensor in repository.sensor_defs if sensor.name == f"{self.JOB}_files_automation")
         self.assertEqual(sensor.run_tags, collect_lane.files_run_tags(platform, self.JOB, lane))
-        self.assertEqual(sensor.run_tags[collect_lane.MAX_RETRIES_TAG], "1")
-        self.assertEqual(sensor.run_tags[collect_lane.RETRY_ON_STEP_FAILURE_TAG], "true")
+        self.assertFalse([tag for tag in sensor.run_tags if "retr" in tag], "its step has the lanes' one retry")
         # No backfill: one run per new file (dagster 1.13.27 automation_tick_evaluation_context.build_run_requests:
         # without backfills a run request is made per partition, the backfill policy unread), with the lane's tags.
         self.assertFalse(sensor.emit_backfills)
@@ -996,8 +1029,8 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
         return next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                     and definition.node_def.name == self.JOB)
 
-    def plan(self, summary, known=(), tags=None, instance=None):
-        module, collect_lane = load(hosted=set())
+    def plan(self, summary, known=(), tags=None, instance=None, step_retry=ONE_ATTEMPT):
+        module, collect_lane = load(hosted=set(), step_retry=step_retry)
         asset = self.asset(module)
         instance = instance or dagster.DagsterInstance.ephemeral()
         instance.add_dynamic_partitions(f"{self.JOB}_files", list(known))
@@ -1107,12 +1140,12 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
         result, instance, checks, module = self.plan({"files": ["R1"], "task_files": [], "unfetched": {
             "vworldkr__x": self.source(("R2", self.days_ago(10), 10, False), ("R3", self.days_ago(9), 10, False),
                                        ("R4", self.days_ago(2), 10, False)),
-            "vworldkr__y": self.source(("R5", self.days_ago(1), 5, False))}})
+            "vworldkr__y": self.source(("R5", self.days_ago(1), 5, False))}}, step_retry=RETRY_AT_ONCE)
         self.assertFalse(result.success, "the run fails, so the run failure alarm reports it")
         self.assertFalse(checks["unfetched"].passed)
         self.assertEqual(checks["unfetched"].severity, dagster.AssetCheckSeverity.ERROR)
-        self.assertEqual(instance.get_run_by_id(result.run_id).tags.get("dagster/retry_on_asset_or_op_failure"),
-                         "false", "a retry would find the same files lacking: one failure, one alarm (W123n)")
+        self.assertEqual(attempts(result), 1, "a retry would find the same files lacking: one failure, one alarm "
+                         "(W123n); Dagster retries no failed check, whatever the step's retry")
         self.assertEqual(checks["unfetched"].metadata["files lacking"].value, 4)
         self.assertEqual(set(checks["unfetched"].metadata["late"].value), {"vworldkr__x"})
         self.assertEqual(instance.get_dynamic_partitions(f"{self.JOB}_files"), ["R1"])

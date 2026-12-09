@@ -71,10 +71,10 @@ import sys
 from dagster import (AssetCheckKey, AssetCheckResult, AssetSelection, AssetCheckSeverity, AssetCheckSpec, AssetKey, MetadataValue,
                      AssetMaterialization, AssetPartitionStatus, AssetSpec, AutomationCondition,
                      AutomationConditionSensorDefinition,
-                     BackfillPolicy, DagsterExecutionInterruptedError, DagsterRunStatus, DataVersion, DefaultSensorStatus,
-                     Definitions, DynamicPartitionsDefinition, Failure, FreshnessPolicy, MaterializeResult,
-                     PipesTempFileContextInjector, PipesTempFileMessageReader, RunsFilter, define_asset_job, multi_asset,
-                     multi_asset_check, open_pipes_session)
+                     Backoff, BackfillPolicy, DagsterExecutionInterruptedError, DagsterRunStatus, DataVersion,
+                     DefaultSensorStatus, Definitions, DynamicPartitionsDefinition, Failure, FreshnessPolicy, Jitter,
+                     MaterializeResult, PipesTempFileContextInjector, PipesTempFileMessageReader, RetryPolicy, RunsFilter,
+                     define_asset_job, multi_asset, multi_asset_check, open_pipes_session)
 # The tag a materialization carries its data version in; every materialization has one (dagster 1.13.27 exports the
 # name from no public module).
 from dagster._core.definitions.data_version import DATA_VERSION_TAG
@@ -258,6 +258,16 @@ def reported_summary(invocation):
 def table_key(table):
     namespace, name = table.split(".", 1)
     return AssetKey(["iceberg", namespace, name])
+
+
+
+def step_retry_policy(platform):
+    """The one retry of every lane's step (contract collect.step_retry, root ADR-0623 2026-12-09 addendum): a failed
+    step runs again in the same run after waits growing exponentially with jitter. A step that would only meet the
+    same stop raises a Failure that allows no retry; Dagster's run retries take only a run whose worker died."""
+    retry = collect_lane.step_retry(platform)
+    return RetryPolicy(max_retries=retry["max_retries"], delay=retry["delay"], backoff=Backoff[retry["backoff"]],
+                       jitter=Jitter[retry["jitter"]])
 
 
 def lane_keys(job_id, lane, declaration):
@@ -462,6 +472,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                  metadata=why)] if unfetched_hours else []
 
     @multi_asset(name=job_id, pool=collect_lane.pool(job_id, lane, platform), can_subset=True,
+                 retry_policy=step_retry_policy(platform),
                  specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps,
                                   description=collect_lane.description(job_id, lane, job_list),
                                   kinds={"iceberg"} if each.path[0] == "iceberg" else {"serving"} if load else {"bronze"},
@@ -526,18 +537,17 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             # contract collect.waiting_load_cron_reason); a collector waits for its beat.
             return
         except collect_lane.RunFailed as error:
-            if error.report is not None and error.report.outcome == collect_lane.STOPPED:
-                # A rule ended the run (contract collect.collector_run_retries_reason): a retry would only meet it
-                # again. Dagster reads the run's tags afresh when it decides on a retry (1.13.27,
-                # instance/methods/event_methods.py), so this tag set now holds.
-                context.instance.add_run_tags(context.run_id, {collect_lane.RETRY_ON_STEP_FAILURE_TAG: "false"})
-                context.log.info(f"{job_id}: stopped by a rule; this run is not retried")
+            stopped = error.report is not None and error.report.outcome == collect_lane.STOPPED
+            if stopped:
+                # A rule ended the run (contract collect.step_retry_reason): a retry would only meet it again.
+                context.log.info(f"{job_id}: stopped by a rule; this step is not retried")
             yield from in_selection(step_results(error.report, [
                 AssetCheckResult(check_name=READY, asset_key=key, passed=True),
                 AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
                                  metadata={"failed": str(error)}),
                 *not_checked({"not run": str(error)}), *reached(None, {"failed": str(error)})], {}, decided=True), context)
-            raise Failure(str(error)) from None
+            # Dagster's RetryPolicy passes over a Failure that allows no retry (1.13.27 plan/utils.py).
+            raise Failure(str(error), allow_retries=not stopped) from None
         word = result["outcome"]
         if result["report"].outcome is None:
             context.log.warning(f"{job_id}: the command reported no outcome; it counts as {word}, as on the host")
@@ -566,9 +576,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             lane["files"].get("task", {}).get("key_prefix", ""))] if unfetched_hours else []
         if any(not check.passed for check in unfetched):
             # What Bronze lacks is the same on a retry minutes later: the plan's verdict, not a cut by the platform.
-            # Not retried, so the run failure alarm reports it once (W123n), as a stopped run above.
-            context.instance.add_run_tags(context.run_id, {collect_lane.RETRY_ON_STEP_FAILURE_TAG: "false"})
-            context.log.info(f"{job_id}: files lacking past the bound; this run is not retried")
+            # Its blocking check fails the step, and Dagster retries no check failure (1.13.27 plan/utils.py: a
+            # DagsterError passes the RetryPolicy by), so the run failure alarm reports it once (W123n).
+            context.log.info(f"{job_id}: files lacking past the bound; this step is not retried")
 
         def version(each):
             return data_version(context.instance, each, wrote, run_id)
@@ -707,6 +717,7 @@ def files_definitions(job_id, lane, platform, job_list):
     per_run = task_lane.files_per_run(lane)
 
     @multi_asset(name=f"{job_id}_files", pool=collect_lane.pool(job_id, lane, platform), partitions_def=files_partitions(job_id),
+                 retry_policy=step_retry_policy(platform),
                  backfill_policy=(BackfillPolicy.single_run() if per_run is None
                                   else BackfillPolicy.multi_run(max_partitions_per_run=per_run)),
                  specs=[AssetSpec(key, group_name=collect_lane.kind(job_id, lane, job_list), skippable=True,
