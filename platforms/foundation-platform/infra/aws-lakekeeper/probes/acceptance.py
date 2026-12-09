@@ -913,17 +913,19 @@ def step_lake_rebuild_drop(table):
 # by its edition column. Report name: (table, the SQL that dates a row).
 COVERAGE_POLYGONS = "silver.parcel_boundary"
 DATED_STRING = "coalesce(try_cast({column} AS DATE), try_strptime({column}, '%Y%m%d')::DATE)"
+# The last element says whether the date is an edition's: a building title's valid_from is when its row last changed,
+# so an older one is not a stale edition.
 COVERAGE_SOURCES = {
-    "land_register": ("silver.land_forest_ledger", DATED_STRING.format(column="data_reference_date")),
-    "land_price": ("silver.land_individual_price", DATED_STRING.format(column="data_reference_date")),
-    "land_characteristic": ("silver.land_characteristic", DATED_STRING.format(column="data_reference_date")),
-    "land_use_plan": ("silver.land_use_plan", DATED_STRING.format(column="data_reference_date")),
-    "building_register": ("silver.building_register_title", "CAST(valid_from_utc AS DATE)"),
+    "land_register": ("silver.land_forest_ledger", DATED_STRING.format(column="data_reference_date"), True),
+    "land_price": ("silver.land_individual_price", DATED_STRING.format(column="data_reference_date"), True),
+    "land_characteristic": ("silver.land_characteristic", DATED_STRING.format(column="data_reference_date"), True),
+    "land_use_plan": ("silver.land_use_plan", DATED_STRING.format(column="data_reference_date"), True),
+    "building_register": ("silver.building_register_title", "CAST(valid_from_utc AS DATE)", False),
 }
 # Why a PNU is on one side only, the first that holds:
 # - area_missing: the other side has no row in its 시군구 at all (a collection gap, not a parcel's);
 # - stale_row: the source's row is of an older edition than the source's latest in its 시군구 (a PNU the newer edition
-#   no longer has, still current because no removal came);
+#   no longer has, still current because no removal came), for a source whose date is an edition's;
 # - edition_window: a recorded change of the PNU (parcel_number_change_history, parcel_lineage) falls between the two
 #   sides' editions, so one side is before it and the other after;
 # - reorganized_one_side: the PNU has a recorded change, outside that window: both editions should show it alike;
@@ -931,7 +933,7 @@ COVERAGE_SOURCES = {
 COVERAGE_CAUSE = """CASE
     WHEN u.side = 'polygon_only' AND NOT u.source_area THEN 'area_missing'
     WHEN u.side = 'source_only' AND NOT u.polygon_area THEN 'area_missing'
-    WHEN u.side = 'source_only' AND u.row_edition < u.source_edition THEN 'stale_row'
+    WHEN u.side = 'source_only' AND {editioned} AND u.row_edition < u.source_edition THEN 'stale_row'
     WHEN h.in_window THEN 'edition_window'
     WHEN h.pnu IS NOT NULL THEN 'reorganized_one_side'
     ELSE 'no_history' END"""
@@ -1075,24 +1077,32 @@ def step_lake_parcel_coverage():
     if not polygons or not official or not recorded_history(relation, step):
         return
     for label, sql in (
+            ("the codes in force", f"CREATE TEMP TABLE official AS SELECT region_cd AS code, status = '{IN_FORCE}' AS "
+                                   f"in_force FROM {official} WHERE snapshot_date = (SELECT max(snapshot_date) FROM "
+                                   f"{official})"),
             ("the polygons' editions", f"CREATE TEMP TABLE poly_edition AS SELECT sido_code, max(valid_from_utc) AS "
                                        f"edition FROM {polygons} GROUP BY sido_code"),
+            ("the 시도 left out", "CREATE TEMP TABLE poly_retired AS SELECT sido_code, CAST(edition AS DATE)::VARCHAR "
+                                 "AS edition FROM poly_edition WHERE sido_code NOT IN (SELECT substr(code, 1, 2) FROM "
+                                 "official WHERE in_force AND substr(code, 3) = '00000000')"),
+            ("the 시도 in force", "DELETE FROM poly_edition WHERE sido_code IN (SELECT sido_code FROM poly_retired)"),
             ("the current polygons", f"CREATE TEMP TABLE poly AS SELECT DISTINCT p.pnu, CAST(e.edition AS DATE) AS "
                                      f"edition FROM {polygons} p JOIN poly_edition e ON p.sido_code = e.sido_code "
                                      f"AND p.valid_from_utc = e.edition WHERE p.pnu IS NOT NULL"),
-            ("the polygons' 시군구", "CREATE TEMP TABLE poly_area AS SELECT DISTINCT substr(pnu, 1, 5) AS sigungu FROM poly"),
-            ("the codes in force", f"CREATE TEMP TABLE official AS SELECT region_cd AS code, status = '{IN_FORCE}' AS "
-                                   f"in_force FROM {official} WHERE snapshot_date = (SELECT max(snapshot_date) FROM "
-                                   f"{official})")):
+            ("the polygons' 시군구", "CREATE TEMP TABLE poly_area AS SELECT DISTINCT substr(pnu, 1, 5) AS sigungu FROM poly")):
         if step(label, sql) is None:
             return
     rows = step("the polygons' editions, listed", "SELECT sido_code, CAST(edition AS DATE)::VARCHAR, "
                 "(SELECT count(*) FROM poly WHERE substr(pnu, 1, 2) = e.sido_code) FROM poly_edition e ORDER BY 1")
-    if rows is None:
+    retired = step("the 시도 left out, listed", "SELECT sido_code, edition FROM poly_retired ORDER BY 1")
+    if rows is None or retired is None:
         return
+    # A 시도 whose code is no longer in force (광주 29 and 전남 46 became 12 on 2026-07-01) keeps its last edition in
+    # the table; that edition is not today's parcels.
     emit(note="coverage: polygons", table=polygons, by_sido={sido: {"edition": edition, "parcels": parcels}
-                                                             for sido, edition, parcels in rows})
-    for name, (table, dated) in COVERAGE_SOURCES.items():
+                                                             for sido, edition, parcels in rows},
+         retired_sido=dict(retired))
+    for name, (table, dated, editioned) in COVERAGE_SOURCES.items():
         source = relation(table)
         template = contracts[table].get("current_rows_sql")
         if source is None or not check(f"{table} has a current-row rule", True, bool(template)):
@@ -1114,7 +1124,7 @@ def step_lake_parcel_coverage():
                  "LEFT JOIN poly_edition pe ON pe.sido_code = substr(j.pnu, 1, 2) "
                  "LEFT JOIN poly_area pa ON pa.sigungu = substr(j.pnu, 1, 5) "
                  "LEFT JOIN src_area sa ON sa.sigungu = substr(j.pnu, 1, 5)"),
-                (f"{name}: causes", "CREATE OR REPLACE TEMP TABLE caused AS SELECT u.*, " + COVERAGE_CAUSE + " AS cause, "
+                (f"{name}: causes", "CREATE OR REPLACE TEMP TABLE caused AS SELECT u.*, " + COVERAGE_CAUSE.format(editioned=editioned) + " AS cause, "
                  "h.changed, h.why FROM unmatched u LEFT JOIN (SELECT u2.pnu, bool_or(h2.changed > "
                  "least(u2.polygon_edition, u2.source_edition) AND h2.changed <= greatest(u2.polygon_edition, "
                  "u2.source_edition)) AS in_window, max(h2.changed) AS changed, arg_max(h2.why, h2.changed) AS why "
