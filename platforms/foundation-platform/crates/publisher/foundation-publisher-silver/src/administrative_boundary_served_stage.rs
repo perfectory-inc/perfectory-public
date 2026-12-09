@@ -153,9 +153,10 @@ fn check(name: &'static str, sql: &str, samples_sql: &str) -> ResultCheck {
     }
 }
 
-/// The matching gate of the administrative layer (root ADR-0113 §7, `check_admin_units`): every code
-/// is one the official list holds in force, no id and no code is served twice, every 시도 in force has
-/// a unit, and no id the head serves is gone but one an applied edit deleted.
+/// The matching gate of the administrative layer (root ADR-0113 §7, `check_admin_units`).
+///
+/// Every code is one the official list holds in force, no id and no code is served twice, every 시도
+/// in force has a unit, and no id the head serves is gone but one an applied edit deleted.
 #[must_use]
 pub fn matching_checks() -> Vec<ResultCheck> {
     let unofficial = format!(

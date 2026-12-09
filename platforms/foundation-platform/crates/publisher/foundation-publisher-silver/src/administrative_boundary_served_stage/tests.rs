@@ -8,7 +8,7 @@ use super::*;
 
 /// (id, code, name, checksum) of the newest round.
 type Unit<'a> = (&'a str, &'a str, &'a str, &'a str);
-/// (change_seq, feature_id, op, properties, checksum, base checksum).
+/// (`change_seq`, `feature_id`, op, properties, checksum, base checksum).
 type Edit<'a> = (i64, &'a str, &'a str, &'a str, &'a str, &'a str);
 
 const WKB: &str = "'\\x01'::BLOB";

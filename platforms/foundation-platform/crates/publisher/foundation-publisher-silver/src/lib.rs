@@ -144,9 +144,7 @@ pub mod industrial_land_sale_notice_stage;
 /// ADR-0564 §3): one build of it in the executable.
 pub use duckdb;
 
-/// The served administrative boundaries in `DuckDB` (root ADR-0112 §7·§9, ADR-0618 addendum 4).
 pub mod administrative_boundary_served_stage;
-/// The served industrial-complex boundaries in `DuckDB` (root ADR-0112 §7·§9, ADR-0618 addendum 6).
 pub mod industrial_complex_boundary_served_stage;
 pub mod industrial_complex_boundary_stage;
 /// The code change table's views a `DuckDB` stage reads (root ADR-0145, ADR-0329).

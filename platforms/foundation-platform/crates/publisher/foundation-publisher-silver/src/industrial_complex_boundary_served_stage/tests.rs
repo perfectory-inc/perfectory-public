@@ -7,7 +7,7 @@ use super::*;
 
 /// (id, code, checksum) of the current official boundaries.
 type Complex<'a> = (&'a str, &'a str, &'a str);
-/// (change_seq, feature_id, op, properties, checksum, base checksum).
+/// (`change_seq`, `feature_id`, op, properties, checksum, base checksum).
 type Edit<'a> = (i64, &'a str, &'a str, &'a str, &'a str, &'a str);
 
 const WKB: &str = "'\\x01'::BLOB";

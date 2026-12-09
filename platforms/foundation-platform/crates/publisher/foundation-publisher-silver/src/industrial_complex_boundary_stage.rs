@@ -1,6 +1,7 @@
-//! One industrial-complex boundary file's rows of `silver.industrial_complex_boundaries` in `DuckDB`
-//! inside the publisher (root ADR-0240), for the AWS lane `complex_boundary_release` (root ADR-0618
-//! addendum 6). It was the Spark job `industrial_complex_boundaries_handoff_to_silver.py`: the export's
+//! One industrial-complex boundary file's rows of `silver.industrial_complex_boundaries`.
+//!
+//! Built in `DuckDB` inside the publisher (root ADR-0240), for the AWS lane `complex_boundary_release`
+//! (root ADR-0618 addendum 6). It was the Spark job `industrial_complex_boundaries_handoff_to_silver.py`: the export's
 //! rows (`complex_id` and `sido_code` left null) joined by `official_complex_code` to the current rows
 //! of `silver.industrial_complex`, which give both. The join's drops are counted, not hidden: a boundary
 //! whose code names no complex (`orphans`), and one whose complex states no 시도 (`without_sido`): the

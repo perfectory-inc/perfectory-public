@@ -478,7 +478,7 @@ async fn fold(
         0
     } else {
         let (shape, recorded) = target(catalog, committer, LEDGER_TABLE).await?;
-        let pinned = pins(stage.connection(), &unit, &history, &new)?;
+        let pinned = pins(stage.connection(), unit, &history, &new)?;
         stage_ledger_rows(stage.connection(), &new, &pinned, &batch, now)?;
         let file = stage.write(
             &shape,

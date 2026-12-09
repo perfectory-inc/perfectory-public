@@ -4,7 +4,7 @@ use duckdb::Connection;
 
 use super::*;
 
-/// (change_seq, feature_id, op, base_source_snapshot_id, base checksum) as SQL literals.
+/// (`change_seq`, `feature_id`, op, `base_source_snapshot_id`, base checksum) as SQL literals.
 type Edit<'a> = (i64, &'a str, &'a str, &'a str, &'a str);
 
 fn judged(edits: &[Edit<'_>], source: &[(&str, &str)]) -> anyhow::Result<Connection> {
@@ -107,11 +107,10 @@ fn through_of(connection: &Connection) -> anyhow::Result<i64> {
 }
 
 #[test]
-fn a_source_that_serves_one_feature_twice_is_refused() -> anyhow::Result<()> {
+fn a_source_that_serves_one_feature_twice_is_refused() {
     assert!(judged(
         &[(1, "a", "delete", "'7'", "'aa'")],
         &[("a", "aa"), ("a", "ab")]
     )
     .is_err());
-    Ok(())
 }
