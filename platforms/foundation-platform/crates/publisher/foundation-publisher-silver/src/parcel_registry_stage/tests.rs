@@ -726,9 +726,8 @@ fn a_reader_takes_this_chain_once_it_has_caught_up() -> anyhow::Result<()> {
         "CREATE TEMP TABLE chains (pnu VARCHAR, to_snapshot_id VARCHAR, id_rules_version VARCHAR);
          INSERT INTO chains VALUES
            ('9999910100100010000', 'synthetic__parcel-209906', '{EARLIER_ID_RULES_VERSION}'),
-           ('9899910100100010000', 'synthetic__parcel-209909', '{EARLIER_ID_RULES_VERSION}'),
-           ('9999910100100010000', 'synthetic__parcel-209906', '{ID_RULES_VERSION}'),
-           ('9899910100100010000', 'synthetic__parcel-209906', '{ID_RULES_VERSION}');"
+           ('9999910100100010000', 'synthetic__parcel-209909', '{EARLIER_ID_RULES_VERSION}'),
+           ('9999910100100010000', 'synthetic__parcel-209906', '{ID_RULES_VERSION}');"
     ))?;
     let through = [
         "synthetic__parcel-209906".to_owned(),
@@ -744,7 +743,7 @@ fn a_reader_takes_this_chain_once_it_has_caught_up() -> anyhow::Result<()> {
         ID_RULES_VERSION
     );
     connection.execute_batch(&format!(
-        "INSERT INTO chains VALUES ('9899910100100010000', 'synthetic__parcel-209909', '{ID_RULES_VERSION}')"
+        "INSERT INTO chains VALUES ('9999910100100010000', 'synthetic__parcel-209909', '{ID_RULES_VERSION}')"
     ))?;
     assert_eq!(
         read_rules_version(connection, "chains", &through)?,
