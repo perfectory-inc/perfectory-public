@@ -143,6 +143,28 @@ build "$repo"
 sed -i 's/FLOOR = acceptance_gates.argument(GATE, "floor")/FLOOR = acceptance_gates.argument(GATE, FLOOR_NAME)/' "$repo/$code"
 expect "$repo" fail 'no evaluatedBy file reads its argument "floor"'
 
+# Rule 4: a file that reads a serving SLO by its name is held to the same rule; a concurrency is no bound.
+serving() {
+  local repo="$1"
+  mkdir -p "$repo/$area/definitions" "$repo/$area/crates/serving/src"
+  printf '{"artifacts": {"platforms/foundation-platform/config/r2-connections.contract.json": {"by_pnu_lane_rule": {"latency_p95_max_ms": 700}, "section_packs": {"cutover_gate": {"load_test": {"max_in_flight": 64}}}}}}\n' \
+    >"$repo/$area/definitions/platform.definition.json"
+}
+
+repo="$test_root/serving-constant"
+build "$repo"
+serving "$repo"
+printf 'pub const MAX_LATENCY_MS: u64 = 700;\nfn bound(rule: &Rule) -> u64 { rule.latency_p95_max_ms }\n' \
+  >"$repo/$area/crates/serving/src/lib.rs"
+expect "$repo" fail "MAX_LATENCY_MS = 700 is a bound written as a number; declare it in the platform definition"
+
+repo="$test_root/serving-not-a-bound"
+build "$repo"
+serving "$repo"
+printf 'pub const MAX_IN_FLIGHT: usize = 64;\nfn cap(test: &Load) -> usize { test.max_in_flight }\n' \
+  >"$repo/$area/crates/serving/src/lib.rs"
+expect "$repo" pass
+
 bound='{"measure": "m", "mustBeLessOrEqualTo": 0.5, "unit": "share", "reason": "synthetic"}'
 repo="$test_root/keyed"
 build "$repo"

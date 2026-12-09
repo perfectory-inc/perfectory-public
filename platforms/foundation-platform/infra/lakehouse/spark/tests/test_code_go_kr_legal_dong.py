@@ -16,11 +16,13 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 from xml.sax.saxutils import escape
 
 SPARK_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SPARK_DIR / "jobs"))
 
+import acceptance_gates  # noqa: E402
 import code_go_kr_legal_dong as cg  # noqa: E402
 import lakehouse_ingest  # noqa: E402
 import legal_dong_code_change_pairs as pairs_job  # noqa: E402
@@ -131,16 +133,16 @@ class FullTableTest(unittest.TestCase):
         with self.assertRaisesRegex(cg.SourceFormatError, "1 cells"):
             as_rows(empty.replace(CONTRACT["full_table"]["empty_result"]["text"], "점검 중입니다."))
         with self.assertRaises(cg.TableShrunk):
-            cg.check_table_size(len(as_rows(empty)), None, CONTRACT)  # an empty full table is still refused
+            cg.check_table_size(len(as_rows(empty)), None)  # an empty full table is still refused
 
     def test_a_table_thirty_percent_smaller_is_refused(self):
-        bounds = CONTRACT["full_table"]["bounds"]
-        previous = bounds["min_rows"] * 2
-        cg.check_table_size(previous, previous, CONTRACT)
+        floor, _ = cg.table_size_bounds()
+        previous = int(floor.value) * 2
+        cg.check_table_size(previous, previous)
         with self.assertRaisesRegex(cg.TableShrunk, "fewer than the previous"):
-            cg.check_table_size(int(previous * 0.7), previous, CONTRACT)
+            cg.check_table_size(int(previous * 0.7), previous)
         with self.assertRaisesRegex(cg.TableShrunk, "below the floor"):
-            cg.check_table_size(bounds["min_rows"] - 1, None, CONTRACT)
+            cg.check_table_size(int(floor.value) - 1, None)
 
 
 
@@ -664,7 +666,7 @@ class OfficialParcelHistoryTest(unittest.TestCase):
 
         point = struct.pack("<BIdd", 1, 1, 127.1231, 36.1231)
         self.assertIsNone(parcel_land.polygon_area_m2(point))
-        bound = CONTRACT["pairing"]["land_match"]["max_non_polygon_share"]
+        bound = acceptance_gates.threshold(pairs_job.POLYGON_GATE, "non_polygon_share")
         read = [(pnu("9999910100", n), "대", 100.0) for n in range(1, 2001)] + [(pnu("9999910100", 3000), "대", None)]
         skipped: dict[str, int] = {}
         kept = pairs_job.drop_non_polygons(read, "209906", bound, skipped)
@@ -872,9 +874,13 @@ class HandoffTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.state = self.root / "state"
-        # The floor is the contract's business (FullTableTest); here a small one keeps the tables small.
+        # The floor is the acceptance gate's business (FullTableTest); here a small one keeps the tables small.
         self.contract = json.loads(json.dumps(CONTRACT))
-        self.contract["full_table"]["bounds"]["min_rows"] = 10
+        _, shrink = cg.table_size_bounds()
+        small = acceptance_gates.Bound(cg.SIZE_GATE, "rows", "mustBeGreaterOrEqualTo", 10)
+        floor = mock.patch.object(cg, "table_size_bounds", return_value=(small, shrink))
+        floor.start()
+        self.addCleanup(floor.stop)
         self.rows = merged_table(n_extra=40)
 
     def tearDown(self):

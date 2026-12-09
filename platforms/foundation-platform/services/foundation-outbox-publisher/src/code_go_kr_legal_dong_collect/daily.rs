@@ -9,7 +9,7 @@
 //! 2. When the last full run anchored this same window, the site lists the same rows for it, and no
 //!    full reconcile is owed (`full_reconcile_days`), record the confirmation and stop: `unchanged`.
 //! 3. Otherwise fetch the full table in the same session, refuse a changed shape or a table that
-//!    shrank past the contract's bounds, and compare its rows with the accepted table's. The same rows
+//!    shrank past the acceptance gate's bound, and compare its rows with the accepted table's. The same rows
 //!    record the confirmation and anchor this probe: `unchanged`. Other rows go to Bronze with their
 //!    ledger row, and become the accepted table: `changed`.
 //!
@@ -65,7 +65,7 @@ impl Outcome {
 ///
 /// # Errors
 /// A request fails, a response is not the table the contract describes, the table shrank past the
-/// contract's bounds, the landing fails, or the state cannot be read or written.
+/// acceptance gate's bound, the landing fails, or the state cannot be read or written.
 pub(super) async fn run<Land, Landed>(
     contract: &SourceContract,
     config: &CollectConfig,

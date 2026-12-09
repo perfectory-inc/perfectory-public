@@ -21,6 +21,11 @@ with its unit and reason. This checker holds three things:
    - no comparison is made with a fractional literal other than 0.0 and 1.0 (`share > 0.25`).
    A number that is no gate's (a sample size of a failure message, a grammar's largest lot number) carries
    `acceptance-gates: <why>` on its line or the line above.
+4. The serving SLOs hold the same rule in their own home (root ADR-0647, addendum 2026-12-09). A serving bound (a
+   by-PNU lane's cutover gate, a canary step's and a monitor's bounds, the bound every lane is held to) lives in
+   `definitions/platform.definition.json` (its gateway artifact, `config/r2-connections.contract.json`) and
+   nowhere else: every file outside tests that reads one of those bounds by its name is held to rule 3, so a new
+   SLO number written in code fails.
 
 What failing this prevents: on 2026-12-09 the gates' numbers were written in 6 files and declared in 5 other
 places, and the 실거래 load's minimum sample of unmasked lots was written twice, once in the Python load and once
@@ -33,6 +38,7 @@ in the other, and no one could say from one place what the data was held to or w
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 import sys
@@ -43,6 +49,14 @@ SCHEMA_VERSION = "foundation-platform.acceptance_gates.v1"
 CHECK_MODULES = f"{AREA}/orchestration/dagster"
 TABLES = f"{AREA}/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
 MARKER = "acceptance-gates:"
+# The serving SLOs' home (rule 4): the platform definition's gateway artifact, the sections of it that hold
+# serving bounds, and the directories no source file is in.
+DEFINITION = f"{AREA}/definitions/platform.definition.json"
+SERVING_ARTIFACT = f"{AREA}/config/r2-connections.contract.json"
+SERVING_SECTIONS = frozenset({"cutover_gate", "canary", "monitor", "by_pnu_lane_rule"})
+NOT_SOURCE = frozenset({"target", "node_modules", "__pycache__", ".venv", ".git"})
+# What ADR-0647 §5 says is no gate though named like a bound: concurrency, request counts, retries.
+NOT_A_BOUND = re.compile(r"(?:^|_)(?:in_flight|concurrency|requests|retries|attempts)(?:_|$)")
 # ODCS v3.1.0 DataQuality: the keys a quality entry may hold, the dimensions it names, the operators that compare
 # a measured number with one bound (odcs-json-schema-v3.1.0.json, DataQuality and DataQualityOperators).
 QUALITY_KEYS = {"id", "name", "description", "dimension", "severity", "businessImpact", "authoritativeDefinitions",
@@ -53,6 +67,7 @@ OPERATORS = ("mustBeLessThan", "mustBeLessOrEqualTo", "mustBeGreaterThan", "must
 GATE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
 BOUND_WORD = r"(?:MAX|MIN|LIMIT|FLOOR|CEILING|BOUND|THRESHOLD|SIGMAS|TOLERANCE|SHARE|FRACTION)"
 BOUND_NAME = re.compile(rf"(?:^|_){BOUND_WORD}(?:_|$)")
+BOUND_KEY = re.compile(rf"(?:^|_){BOUND_WORD}(?:_|$)", re.IGNORECASE)
 NUMBER = r"-?(?:\d[\d_]*)?\.?\d[\d_]*(?:[eE][-+]?\d+)?(?:_?(?:f32|f64|u\d+|i\d+|usize|isize))?"
 PY_CONSTANT = re.compile(rf"^([A-Z][A-Z0-9_]*)\s*(?::\s*[^=]+)?=\s*({NUMBER})\s*$")
 RS_CONSTANT = re.compile(rf"^(?:pub(?:\([^)]*\))?\s+)?(?:const|static)\s+([A-Z][A-Z0-9_]*)\s*:[^=]+=\s*({NUMBER})\s*;$")
@@ -162,8 +177,57 @@ def gate_code(root: pathlib.Path, declared: dict) -> list[pathlib.Path]:
                   and not TEST_PATH.search(path.relative_to(root).as_posix()))
 
 
-def written_numbers(path: pathlib.Path, relative: str) -> list[str]:
-    """The bounds `path` writes as numbers (rule 3)."""
+def serving_names(root: pathlib.Path) -> set[str]:
+    """The names of the serving SLOs' bounds (rule 4): every key named like a bound (and not a concurrency, a
+    request count or a retry, ADR-0647 §5) that holds a number, or an object of numbers, inside a serving section
+    of the platform definition's gateway artifact."""
+    path = root / DEFINITION
+    if not path.is_file():
+        return set()
+    artifact = json.loads(path.read_text(encoding="utf-8")).get("artifacts", {}).get(SERVING_ARTIFACT, {})
+    names = set()
+
+    def numeric(value):
+        if isinstance(value, dict):
+            return bool(value) and all(numeric(inner) for inner in value.values())
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+    def walk(value, inside):
+        if isinstance(value, dict):
+            for key, inner in value.items():
+                within = inside or key in SERVING_SECTIONS
+                if within and BOUND_KEY.search(key) and not NOT_A_BOUND.search(key) and numeric(inner):
+                    names.add(key)
+                walk(inner, within)
+        elif isinstance(value, list):
+            for inner in value:
+                walk(inner, inside)
+
+    walk(artifact, False)
+    return names
+
+
+def serving_code(root: pathlib.Path, names: set[str], skip: set[pathlib.Path]) -> list[pathlib.Path]:
+    """The files outside tests that read a serving bound by its name (rule 4), but those in `skip`."""
+    if not names:
+        return []
+    reads = re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, names))) + r")\b")
+    found = []
+    for directory, subdirectories, files in os.walk(root / AREA):
+        subdirectories[:] = [name for name in subdirectories if name not in NOT_SOURCE]
+        for name in files:
+            path = pathlib.Path(directory, name)
+            if path.suffix not in (".rs", ".py") or path in skip:
+                continue
+            if TEST_PATH.search(path.relative_to(root).as_posix()):
+                continue
+            if reads.search(path.read_text(encoding="utf-8", errors="replace")):
+                found.append(path)
+    return sorted(found)
+
+
+def written_numbers(path: pathlib.Path, relative: str, home: str = "the acceptance-gate list") -> list[str]:
+    """The bounds `path` writes as numbers (rule 3); `home` is where they belong."""
     errors = []
     rust = path.suffix == ".rs"
     lines = path.read_text(encoding="utf-8").splitlines()
@@ -181,13 +245,13 @@ def written_numbers(path: pathlib.Path, relative: str) -> list[str]:
         constant = (RS_CONSTANT if rust else PY_CONSTANT).match(code.strip() if rust else code)
         if constant and BOUND_NAME.search(constant.group(1)):
             errors.append(f"{relative}:{number}: {constant.group(1)} = {constant.group(2)} is a bound written as "
-                          "a number; declare it in the acceptance-gate list and read it from there")
+                          f"a number; declare it in {home} and read it from there")
             continue
         for match in COMPARED.finditer(code):
             literal = match.group(1) or match.group(2)
             if float(literal) not in (0.0, 1.0):
                 errors.append(f"{relative}:{number}: a comparison with {literal} is a bound written as a number; "
-                              "declare it in the acceptance-gate list and read it from there")
+                              f"declare it in {home} and read it from there")
     return errors
 
 
@@ -207,8 +271,12 @@ def main(argv: list[str]) -> int:
     declared = json.loads(path.read_text(encoding="utf-8"))
     errors = [f"{LIST}: {error}" for error in shape(declared)]
     errors += [f"{LIST}: {error}" for error in agreement(root, declared)]
-    for file in gate_code(root, declared):
+    gates = gate_code(root, declared)
+    for file in gates:
         errors += written_numbers(file, file.relative_to(root).as_posix())
+    for file in serving_code(root, serving_names(root), set(gates)):
+        errors += written_numbers(file, file.relative_to(root).as_posix(),
+                                  f"the platform definition's serving SLOs ({DEFINITION})")
     for error in errors:
         print(f"FAIL acceptance-gates-come-from-the-list: {error}", file=sys.stderr)
     return 1 if errors else 0

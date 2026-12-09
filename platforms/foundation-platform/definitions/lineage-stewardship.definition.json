@@ -313,7 +313,7 @@
       "source_slugs": [
         "vworldkr__parcel_number_change_history"
       ],
-      "description": "제공자 갱신일이 바뀐 시도 파일만 Bronze 에 받고, 읽기 키로 되읽어 계약의 형식·격리·줄어듦 한계로 검사한 뒤 넘김을 쓴다. 계보 관리 단위가 그 넘김을 쌓는다. 감독 실행 전까지 수집 작업은 꺼져 있다."
+      "description": "제공자 갱신일이 바뀐 시도 파일만 Bronze 에 받고, 읽기 키로 되읽어 계약의 형식과 받아들임 관문 parcel_number_change_history_file(격리·줄어듦 한계, 루트 ADR-0647)로 검사한 뒤 넘김을 쓴다. 계보 관리 단위가 그 넘김을 쌓는다. 감독 실행 전까지 수집 작업은 꺼져 있다."
     },
     {
       "from": "silver-parcel-number-change-history",

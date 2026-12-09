@@ -23,6 +23,7 @@ use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
 pub const EQUALITY_KIND: &str = "local_full_equality";
 pub const LATENCY_KIND: &str = "live_sample_and_latency";
 /// How many failing PNUs an evidence file names.
+// acceptance-gates: not a bound, how many examples a failure shows (root ADR-0647 §5).
 pub const MAX_EXAMPLES: usize = 20;
 
 /// Gate (가): every document of a pack generation, read back from its pack, against the object

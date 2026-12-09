@@ -19,6 +19,7 @@ use std::{collections::HashMap, io::Read as _, path::Path};
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
+use foundation_publisher_core::acceptance_gates::{self, Bound};
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -61,6 +62,9 @@ const EVENT_COLUMNS: [&str; 9] = [
     "source_region_code",
 ];
 
+/// The acceptance gate a province file is judged by (`acceptance-gates.contract.json`, root ADR-0647).
+pub const FILE_GATE: &str = "parcel_number_change_history_file";
+
 /// The source contract's parts this load reads.
 #[derive(Clone, Debug)]
 pub struct HistorySource {
@@ -72,9 +76,9 @@ pub struct HistorySource {
     old_parts: Vec<String>,
     new_parts: Vec<String>,
     widths: Vec<usize>,
-    max_quarantined_rows: u64,
-    max_quarantined_share: f64,
-    min_rows: u64,
+    quarantined_rows_floor: u64,
+    quarantined_share: Bound,
+    rows_per_file: Bound,
     key: regex::Regex,
 }
 
@@ -144,15 +148,9 @@ impl HistorySource {
             old_parts,
             new_parts,
             widths,
-            max_quarantined_rows: contract["quarantine"]["max_rows_any_file"]
-                .as_u64()
-                .context("the contract has no quarantine.max_rows_any_file")?,
-            max_quarantined_share: contract["quarantine"]["max_share"]
-                .as_f64()
-                .context("the contract has no quarantine.max_share")?,
-            min_rows: contract["bounds"]["min_rows_per_file"]
-                .as_u64()
-                .context("the contract has no bounds.min_rows_per_file")?,
+            quarantined_rows_floor: acceptance_gates::count(FILE_GATE, "quarantined_rows_floor")?,
+            quarantined_share: acceptance_gates::threshold(FILE_GATE, "quarantined_share")?,
+            rows_per_file: acceptance_gates::threshold(FILE_GATE, "rows_per_file")?,
             key: regex::Regex::new(&text(
                 &contract["bronze_objects"]["key_pattern"],
                 "bronze_objects.key_pattern",
@@ -349,27 +347,31 @@ impl HistorySource {
         Ok(rows)
     }
 
-    /// Refuses a file below the floor or with more quarantined rows than the contract allows: then
-    /// the layout moved, not a few rows.
+    /// Refuses a file below the floor or with more quarantined rows than the acceptance gate
+    /// [`FILE_GATE`] admits: then the layout moved, not a few rows.
     ///
     /// # Errors
     /// The file is out of its bounds.
+    #[allow(clippy::cast_precision_loss)] // row counts far below 2^52
     pub fn check_rows(&self, rows: &[HistoryRow], member: &str) -> anyhow::Result<()> {
         let total = u64::try_from(rows.len())?;
         ensure!(
-            total >= self.min_rows,
-            "{member}: {total} rows, below the contract's floor"
+            self.rows_per_file.admits(total as f64),
+            "{member}: {total} rows, below the floor (the acceptance gate {FILE_GATE} admits {})",
+            self.rows_per_file
         );
         let quarantined = u64::try_from(
             rows.iter()
                 .filter(|row| row.quarantine_reason.is_some())
                 .count(),
         )?;
-        #[allow(clippy::cast_precision_loss)]
-        let over_share = quarantined as f64 / total as f64 > self.max_quarantined_share;
+        let over_share = !self
+            .quarantined_share
+            .admits(quarantined as f64 / total as f64);
         ensure!(
-            !(quarantined > self.max_quarantined_rows && over_share),
-            "{member}: {quarantined} of {total} rows are quarantined (no date or a malformed PNU), above the contract's share; the layout moved"
+            !(quarantined > self.quarantined_rows_floor && over_share),
+            "{member}: {quarantined} of {total} rows are quarantined (no date or a malformed PNU); the acceptance gate {FILE_GATE} admits {}: the layout moved",
+            self.quarantined_share
         );
         Ok(())
     }

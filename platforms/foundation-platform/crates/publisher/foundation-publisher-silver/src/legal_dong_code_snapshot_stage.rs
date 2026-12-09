@@ -5,13 +5,14 @@
 //! `code_go_kr_legal_dong.py`. The daily collector lands the code.go.kr 전체 표 response in Bronze;
 //! this reads the one table whose header row is the contract's, a row per code, and refuses any
 //! other shape: a reordered or renamed column, a malformed row, a repeated code, a table under the
-//! contract's floor or shrunk from the previous code.go.kr snapshot the table holds. Nothing is
+//! acceptance gate's floor or shrunk past it from the previous code.go.kr snapshot the table holds. Nothing is
 //! skipped: a dropped code later reads as an abolished one.
 //!
 //! The stage's table: `legal_dong_snapshot` (the snapshot as the table's columns).
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, NaiveDate, Utc};
+use foundation_publisher_core::acceptance_gates::{self, Bound};
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
 
@@ -333,14 +334,18 @@ fn real_day(text: &str) -> bool {
     text.len() == 8 && digits(text) && NaiveDate::parse_from_str(text, "%Y%m%d").is_ok()
 }
 
-/// The source contract's full-table part: its headers, status words, empty-result text and bounds.
+/// The acceptance gate the full table's size is judged by (`acceptance-gates.contract.json`, root ADR-0647).
+pub const SIZE_GATE: &str = "legal_dong_full_table_size";
+
+/// The source contract's full-table part: its headers, status words and empty-result text, and the
+/// acceptance gate's bounds on its size.
 #[derive(Clone, Debug)]
 pub struct FullTableContract {
     headers: Vec<String>,
     status_words: serde_json::Map<String, Value>,
     empty_text: String,
-    min_rows: u64,
-    max_shrink_share: f64,
+    rows: Bound,
+    shrink: Bound,
 }
 
 impl FullTableContract {
@@ -371,12 +376,8 @@ impl FullTableContract {
                 .as_str()
                 .context("the contract has no full_table.empty_result.text")?
                 .to_owned(),
-            min_rows: spec["bounds"]["min_rows"]
-                .as_u64()
-                .context("the contract has no full_table.bounds.min_rows")?,
-            max_shrink_share: spec["bounds"]["max_shrink_share"]
-                .as_f64()
-                .context("the contract has no full_table.bounds.max_shrink_share")?,
+            rows: acceptance_gates::threshold(SIZE_GATE, "rows")?,
+            shrink: acceptance_gates::threshold(SIZE_GATE, "shrink_share")?,
         })
     }
 
@@ -475,26 +476,27 @@ impl FullTableContract {
         Ok(rows)
     }
 
-    /// Refuses a full table below the contract's floor, or shrunk from the previous one.
+    /// Refuses a full table below the gate's floor, or shrunk from the previous one past it.
     ///
     /// The table lists abolished codes too, so it only grows: a smaller one is a broken response.
     ///
     /// # Errors
     /// The table is out of its bounds.
+    #[allow(clippy::cast_precision_loss)] // row counts far below 2^52
     pub fn check_table_size(&self, rows: u64, previous: Option<u64>) -> anyhow::Result<()> {
         ensure!(
-            rows >= self.min_rows,
-            "the full table has {rows} rows, below the floor of {}",
-            self.min_rows
+            self.rows.admits(rows as f64),
+            "the full table has {rows} rows, below the floor (the acceptance gate {SIZE_GATE} admits {})",
+            self.rows
         );
         if let Some(previous) = previous.filter(|previous| *previous > 0) {
-            #[allow(clippy::cast_precision_loss)]
-            let shrunk = (rows as f64) < (previous as f64) * (1.0 - self.max_shrink_share);
+            let shrunk = (previous as f64 - rows as f64) / previous as f64;
             ensure!(
-                !shrunk,
-                "the full table has {rows} rows, {} fewer than the previous {previous} (max shrink share {})",
+                self.shrink.admits(shrunk),
+                "the full table has {rows} rows, {} fewer than the previous {previous} (the acceptance gate \
+                 {SIZE_GATE} admits a shrink {})",
                 previous.saturating_sub(rows),
-                self.max_shrink_share
+                self.shrink
             );
         }
         Ok(())

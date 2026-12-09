@@ -68,6 +68,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
+import acceptance_gates
 import code_go_kr_legal_dong as cg
 import legal_dong_code_change_views as views
 import lineage_review_queue as review_queue
@@ -584,19 +585,23 @@ def evidence_label(jibun: cg.JibunEvidence | cg.EditionEvidence | None) -> str:
     return f"editions[{', '.join(pairs) or 'none'}] awaiting={len(jibun.awaiting)}"
 
 
-def drop_non_polygons(parcels: Sequence[tuple[str, str, float | None]], edition: str, max_share: float,
+POLYGON_GATE = "legal_dong_pairing_land_polygons"
+
+
+def drop_non_polygons(parcels: Sequence[tuple[str, str, float | None]], edition: str, bound: acceptance_gates.Bound,
                       skipped: dict[str, int]) -> list[Parcel]:
     """The parcels with an area; those whose boundary is not a polygon (area None) are skipped and
-    counted in `skipped[edition]`: they cannot count as the same land. More than `max_share` of the
-    edition's rows read refuses the run, since then the column, not a few rows, is wrong."""
+    counted in `skipped[edition]`: they cannot count as the same land. A share of the edition's rows
+    read past `bound` (the acceptance gate legal_dong_pairing_land_polygons) refuses the run, since then
+    the column, not a few rows, is wrong."""
 
     kept = [(pnu, jimok, area) for pnu, jimok, area in parcels if area is not None]
     dropped = len(parcels) - len(kept)
     if dropped:
         skipped[edition] = skipped.get(edition, 0) + dropped
-        if dropped / len(parcels) > max_share:
-            raise ValueError(f"{edition}: {dropped} of {len(parcels)} parcel boundaries read are not polygons, above "
-                             f"the contract's pairing.land_match.max_non_polygon_share {max_share}")
+        if not bound.admits(dropped / len(parcels)):
+            raise ValueError(f"{edition}: {dropped} of {len(parcels)} parcel boundaries read are not polygons; the "
+                             f"acceptance gate {POLYGON_GATE} admits {bound}")
     return kept
 
 
@@ -653,7 +658,7 @@ def exported_snapshot(inputs: Path, snapshot_date: str, record: str, contract: M
     rows = [{name: (row.get(name) or "") for name in SNAPSHOT_COLUMNS} for row in _load(inputs / SNAPSHOT_FILE)]
     if not rows:
         raise ValueError(f"{SNAPSHOT_CONTRACT} holds no rows of {record} on {snapshot_date}")
-    cg.check_table_size(len(rows), None, contract)
+    cg.check_table_size(len(rows), None)
     return rows
 
 
@@ -678,7 +683,7 @@ def parcel_requests(rows: Sequence[Mapping[str, str]], floor: str, parcel_source
     return requests
 
 
-def exported_parcels(inputs: Path, max_share: float, skipped: dict[str, int],
+def exported_parcels(inputs: Path, bound: acceptance_gates.Bound, skipped: dict[str, int],
                      name: str, codes: set[str], lots: set[str] | None) -> list[Parcel] | None:
     """One edition's parcels as `edition_evidence` asks for them, from the publisher's answer to the
     request of the same edition and codes: None when the parcel table holds no row of that edition (an
@@ -705,7 +710,7 @@ def exported_parcels(inputs: Path, max_share: float, skipped: dict[str, int],
             if pnu[:10] in codes and (lots is None or (cg.pl.PNU_PATTERN.fullmatch(pnu) and cg.pl.lot(pnu) in lots)):
                 read.append((pnu, sys.intern(parcel_land.jimok_of(row["jibun"])),
                              parcel_land.polygon_area_m2(base64.b64decode(row["wkb"]))))
-    return drop_non_polygons(read, name, max_share, skipped)
+    return drop_non_polygons(read, name, bound, skipped)
 
 
 def append_lines(steward: Sequence[Mapping[str, Any]], changes: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -841,8 +846,8 @@ def main(argv: list[str] | None = None) -> int:
     jibun = None
     skipped: dict[str, int] = {}
     if args.jibun_evidence == "editions":
-        max_share = float(contract["pairing"]["land_match"]["max_non_polygon_share"])
-        jibun = edition_evidence(rows, floor, parcel_source, functools.partial(exported_parcels, inputs, max_share, skipped))
+        bound = acceptance_gates.threshold(POLYGON_GATE, "non_polygon_share")
+        jibun = edition_evidence(rows, floor, parcel_source, functools.partial(exported_parcels, inputs, bound, skipped))
     official = _read_link_file(str(inputs / LINKS_FILE)) if args.official_history_table else None
     recorded = _load(inputs / RECORDED_FILE)
     plan = plan_derivation(rows, recorded, contract, cadastral, run_id, now, jibun, official)

@@ -26,6 +26,7 @@ SPARK_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SPARK_DIR / "jobs"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import acceptance_gates  # noqa: E402
 import code_go_kr_legal_dong as cg  # noqa: E402
 import legal_dong_code_change_pairs as pairs_job  # noqa: E402
 import vworld_parcel_editions as editions  # noqa: E402
@@ -545,7 +546,8 @@ class TheRulesReadThePublishersExportTest(unittest.TestCase):
     FLOOR = CONTRACT["pairing"]["floor_date"]
 
     def evidence(self, directory: Path, source: dict, skipped: dict[str, int] | None = None):
-        read = functools.partial(pairs_job.exported_parcels, directory, 0.5, {} if skipped is None else skipped)
+        lenient = acceptance_gates.Bound(pairs_job.POLYGON_GATE, "non_polygon_share", "mustBeLessOrEqualTo", 0.5)
+        read = functools.partial(pairs_job.exported_parcels, directory, lenient, {} if skipped is None else skipped)
         return pairs_job.edition_evidence(two_changes(), self.FLOOR, source, read)
 
     def test_the_exported_parcels_pair_what_the_table_read_paired(self):
@@ -583,7 +585,8 @@ class TheRulesReadThePublishersExportTest(unittest.TestCase):
             publisher_export(Path(tmp), two_changes(), source, ("209902", "209906", "209910"))
             # 심은 위반: 다른 스냅숏의 요청으로 내보낸 필지를 읽는다.
             with self.assertRaisesRegex(ValueError, "exported no parcels"):
-                pairs_job.exported_parcels(Path(tmp), 0.5, {}, "209902", {"9711010100", "9799999999"}, None)
+                pairs_job.exported_parcels(Path(tmp), acceptance_gates.threshold(pairs_job.POLYGON_GATE, "non_polygon_share"),
+                                           {}, "209902", {"9711010100", "9799999999"}, None)
 
     def test_a_run_plans_then_writes_what_the_table_holds_after_the_append(self):
         rows = two_changes()
