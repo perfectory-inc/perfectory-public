@@ -614,7 +614,8 @@ pub struct Step {
     pub rows: u64,
     /// The edition's parcels in the region.
     pub snapshot_parcels: u64,
-    /// The changelog counts of the step (`kept`, `carried`, `issued`, `retired`, `redirected`).
+    /// The changelog counts of the step (`kept`, `carried`, `issued`, `retired`, `missing`,
+    /// `redirected`).
     pub counts: BTreeMap<String, u64>,
     /// The run's id: the same inputs give the same id.
     pub derivation_run_id: String,
@@ -709,7 +710,7 @@ fn resolve_stewarded(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
     }
     connection
         .execute_batch(
-            "INSERT INTO lineage_resolved SELECT predecessor_pnu, successor_pnu, relation, grade, evidence_kind,              evidence_ref, make_timestamptz(derived_at_micros), from_snapshot_id, to_snapshot_id FROM lineage_decided",
+            "INSERT INTO lineage_resolved SELECT predecessor_pnu, successor_pnu, relation, grade, evidence_kind,              evidence_ref, CAST(make_timestamp(derived_at_micros) AS TIMESTAMPTZ), from_snapshot_id, to_snapshot_id FROM lineage_decided",
         )
         .context("DuckDB failed to add the stewards' rows")
 }
@@ -924,7 +925,14 @@ fn carried_step(
     run_step(stage, "current", &request.to_date)?;
     let names: &[&str] = if mode == Mode::Advance {
         run_step(stage, "advance", &request.to_date)?;
-        &["kept", "carried", "issued", "retired", "redirected"]
+        &[
+            "kept",
+            "carried",
+            "issued",
+            "retired",
+            "missing",
+            "redirected",
+        ]
     } else {
         run_step(stage, "closed", &request.to_date)?;
         run_step(stage, "upgrade", &request.to_date)?;

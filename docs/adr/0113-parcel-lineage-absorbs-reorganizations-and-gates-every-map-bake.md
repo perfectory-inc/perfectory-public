@@ -193,6 +193,29 @@
   - 규칙 판이 `parcel-lineage.v2` 가 되어 모든 판 쌍이 한 번 다시 도출된다. 늦게 온 기록은 [ADR-0329](./0329-official-evidence-supersedes-a-recorded-inference-automatically.md)
     의 2026-11-25 개정대로 그 묶음만 다시 도출한다. 시험: `parcel_lineage_stage/tests.rs` 의 코드 변경 없는 재번호(합성 99999).
 
+- 2026-12-09 (W134, 코디네이터 결정 D3): §2·§3 의 전진(`advance`)에서 사라진 PNU 는 근거가 있을 때만 닫는다. 결정 본문은 고치지 않았다.
+  - **사고.** 경남(48)의 92,336필지가 202610 판에서만 빠졌다(202609·202611 판에는 있다, 운영 `silver.parcel_boundary` 실측). 옛 규칙은
+    잇지 못한 사라진 PNU 를 모두 닫았다. 레지스트리가 202610 으로 전진하면 그 ID 들이 닫히고 202611 에서 새 ID 가 발급된다. 서빙 ID 가
+    바뀌는 것이다. 이 사고 때문에 레지스트리 전진을 202609 에 멈춰 두었다.
+  - **규칙.** 판 쌍의 계보에서 `evidence_weak` 이상 링크가 옛 쪽으로 이름을 댄 PNU 만 닫는다(`retired`). 그런 링크가 없으면(링크가 없거나
+    스튜어드가 아직 정하지 않은 `needs_review`·`pending` 뿐이면) 판에서 빠진(`missing`) 것이다. 아무 행도 쓰지 않으므로 지금의 ID 가
+    그대로 현재다. 뒤 판이 그 PNU 를 다시 가지면 두 판이 함께 가진 PNU 이므로 같은 ID 가 이어진다. 장소 ID 판은 최신 행이 `current` 인
+    ID 를 서빙하므로 그 ID 는 판 사이에도 서빙된다.
+  - **보고.** 전진의 변경 수에 `missing` 을 더한다(`kept`·`carried`·`issued`·`retired`·`missing`·`redirected`).
+  - **두 ID 잇기(W121g 검토).** 짝 없는 동 코드의 필지는 `needs_review` 링크로 격리되므로(ADR-0145 2026-12-08 덧붙임) 전진에서 `missing` 이
+    되고, 후보 쪽 새 PNU 는 새 ID 를 받는다. 스튜어드가 그 링크를 정해 링크가 강해지면 `upgrade` 가 판에 없는 현재 PNU 를 닫힌 것처럼 읽는다.
+    후보는 옛 ID 를 되찾고(임시 ID 는 redirect), 옛 PNU 는 그 날짜로 닫힌다. 한 필지에 두 ID 가 현재로 남지 않는다.
+  - **등록된 판의 ID 는 스튜어드만 옮긴다(코디네이터 D2).** 판을 등록하면 그 ID 들은 발행된 것이다. 그 뒤에 파생이 더 강한 근거를 찾아도
+    (계보 규칙 v3 로 다시 파생, 늦게 온 공식 기록) 계보 행만 늘고 `upgrade` 는 ID 를 옮기지 않는다. `upgrade` 의 짝은 스튜어드가 정한
+    후계(`evidence_kind = steward`)뿐이다. 이전 규칙(Python `parcel_identity.upgrade`)은 더 강한 파생 링크로도 임시 ID 를 redirect 했다.
+  - **남는 것.** `missing` 인 ID 를 닫는 것은 공식 사건뿐이다(root ADR-0645 §6: 코드 변경, NA/13 말소 줄, 30527 기록, 대장의 종료).
+    이미 등록한 판 쌍의 ID 는 다시 정하지 않는다(D2).
+  - 시험: `parcel_registry_stage/tests.rs` 의 `a_parcel_an_edition_lacks_without_evidence_keeps_its_id_and_returns_with_it`,
+    `a_steward_decision_from_a_missing_parcel_joins_the_two_ids`, `stronger_derived_evidence_on_a_registered_edition_moves_no_published_id`,
+    `the_fold_is_parcel_identitys_and_stronger_derived_links_redirect_nothing`, 그리고
+    Python 답의 전진에서 근거 없는 두 PNU 가 닫히지 않는 것(`an_advance_appends_the_rows_parcel_identity_appends`).
+  - 설계·실측: `w134-lineage-design.md` (202610→202611 사라진 필지 10,765, 공식 54.0%, 도형 40.2%).
+
 ## 남은 부채
 
 1. **필지고유번호변동연혁의 사유 코드를 관계로 옮기지 않았다.** 그 기록의 계보 행은 `relation` 이 `other` 이고 원천의

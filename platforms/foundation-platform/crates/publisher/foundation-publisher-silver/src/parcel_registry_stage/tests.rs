@@ -184,6 +184,13 @@ fn a_parcel_id_is_the_uuid5_python_makes() -> anyhow::Result<()> {
 #[test]
 fn an_advance_appends_the_rows_parcel_identity_appends() -> anyhow::Result<()> {
     let answers = answers()?;
+    // Python closed every vanished PNU; the two no lineage link names are missing, not closed
+    // (root ADR-0113 2026-12-09 addendum): they write nothing and keep their ids.
+    let missing = ["9999910100100060000", "9999930100100010000"];
+    let expected_rows = registry_rows(&answers["advance"]["rows"])?
+        .into_iter()
+        .filter(|row| !missing.contains(&row.1.as_str()))
+        .collect::<BTreeSet<_>>();
     let (_directory, stage) = stage()?;
     put_registry(&stage, &registry_rows(&answers["registry"])?)?;
     put_after(&stage, &answers["after"])?;
@@ -191,12 +198,9 @@ fn an_advance_appends_the_rows_parcel_identity_appends() -> anyhow::Result<()> {
     carry(&stage, "2099-09-01")?;
     run_step(&stage, "current", "2099-09-01")?;
     run_step(&stage, "advance", "2099-09-01")?;
-    assert_eq!(
-        staged_rows(&stage, "registry_rows")?,
-        registry_rows(&answers["advance"]["rows"])?
-    );
+    assert_eq!(staged_rows(&stage, "registry_rows")?, expected_rows);
     let counts: Vec<i64> = stage.connection().query_row(
-        "SELECT kept, carried, issued, retired, redirected FROM registry_counts",
+        "SELECT kept, carried, issued, retired, missing, redirected FROM registry_counts",
         [],
         |row| {
             Ok(vec![
@@ -205,14 +209,19 @@ fn an_advance_appends_the_rows_parcel_identity_appends() -> anyhow::Result<()> {
                 row.get(2)?,
                 row.get(3)?,
                 row.get(4)?,
+                row.get(5)?,
             ])
         },
     )?;
-    let expected = list(&answers["advance"]["counts"], "counts")?
-        .iter()
-        .map(|count| count.as_i64().unwrap_or(-1))
-        .collect::<Vec<_>>();
-    assert_eq!(counts, expected);
+    // Python's (kept, carried, issued, retired, redirected) was (1, 3, 4, 4, 0).
+    assert_eq!(
+        list(&answers["advance"]["counts"], "counts")?
+            .iter()
+            .map(|count| count.as_i64().unwrap_or(-1))
+            .collect::<Vec<_>>(),
+        vec![1, 3, 4, 4, 0]
+    );
+    assert_eq!(counts, vec![1, 3, 4, 2, 2, 0]);
     run_step(&stage, "check", "2099-09-01")?;
     let problems: i64 =
         stage
@@ -224,8 +233,215 @@ fn an_advance_appends_the_rows_parcel_identity_appends() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The edition-gap incident: 202610 lacked 92,336 parcels of 48 that 202609 and 202611 hold. A
+/// PNU an edition lacks with no lineage link at `evidence_weak` or stronger (none, or only one a
+/// steward has yet to decide) keeps its id, and the edition that holds it again keeps the same id.
 #[test]
-fn the_fold_is_parcel_identitys_and_a_stronger_link_redirects_the_interim_id() -> anyhow::Result<()>
+fn a_parcel_an_edition_lacks_without_evidence_keeps_its_id_and_returns_with_it(
+) -> anyhow::Result<()> {
+    let registry: BTreeSet<RegistryRow> = [
+        "9999910100100010000",
+        "9999910100100020000",
+        "9999910100100030000",
+    ]
+    .iter()
+    .map(|pnu| {
+        (
+            format!("id-{pnu}"),
+            (*pnu).to_owned(),
+            "current".to_owned(),
+            Some("2099-06-01".to_owned()),
+            None,
+            None,
+        )
+    })
+    .collect();
+    let (_directory, stage) = stage()?;
+    put_registry(&stage, &registry)?;
+    put_after(&stage, &serde_json::json!(["9999910100100010000"]))?;
+    put_links(
+        &stage,
+        &serde_json::json!([[
+            "9999910100100030000",
+            "9999910100100040000",
+            "code_change",
+            "needs_review",
+            "same_lot_unrecorded_dong"
+        ]]),
+    )?;
+    carry(&stage, "2099-09-01")?;
+    run_step(&stage, "current", "2099-09-01")?;
+    run_step(&stage, "advance", "2099-09-01")?;
+    let gap_rows = staged_rows(&stage, "registry_rows")?;
+    assert!(
+        gap_rows
+            .iter()
+            .all(|row| row.1 != "9999910100100020000" && row.1 != "9999910100100030000"),
+        "{gap_rows:?}"
+    );
+    let (retired, missing): (i64, i64) = stage.connection().query_row(
+        "SELECT retired, missing FROM registry_counts",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!((retired, missing), (0, 2));
+
+    let (_returned, stage) = self::stage()?;
+    let mut held = registry;
+    held.extend(gap_rows);
+    put_registry(&stage, &held)?;
+    put_after(
+        &stage,
+        &serde_json::json!(["9999910100100010000", "9999910100100020000"]),
+    )?;
+    carry(&stage, "2099-10-01")?;
+    run_step(&stage, "current", "2099-10-01")?;
+    run_step(&stage, "advance", "2099-10-01")?;
+    assert!(staged_rows(&stage, "registry_rows")?
+        .iter()
+        .all(|row| row.1 != "9999910100100020000"));
+    run_step(&stage, "check", "2099-10-01")?;
+    assert_eq!(
+        pairs(
+            &stage,
+            "SELECT pnu, parcel_id FROM registry_final WHERE pnu = '9999910100100020000'"
+        )?,
+        vec![vec![
+            "9999910100100020000".to_owned(),
+            "id-9999910100100020000".to_owned()
+        ]]
+    );
+    Ok(())
+}
+
+/// Lineage rows as the steward cases write them: (predecessor, successor, relation, grade, evidence
+/// kind, evidence ref, from snapshot, to snapshot).
+fn put_lineage(stage: &DuckDbParquetStage, rows: &Value) -> anyhow::Result<()> {
+    let mut appender = stage.connection().appender("lineage_pair")?;
+    for row in lineage(rows)? {
+        appender.append_row(duckdb::params![
+            row.predecessor_pnu,
+            row.successor_pnu,
+            row.relation,
+            row.grade,
+            row.evidence_kind,
+            row.evidence_ref,
+            Option::<String>::None,
+            row.from_snapshot_id,
+            row.to_snapshot_id
+        ])?;
+    }
+    appender.flush()?;
+    Ok(())
+}
+
+/// A registered edition where 9999910100100030000 is missing (current, the edition lacks it) and
+/// its candidate 9999920100100030000 took a fresh id, upgraded over `links`.
+fn upgrade_from_a_missing_parcel(
+    links: &Value,
+) -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
+    let (old, new) = ("9999910100100030000", "9999920100100030000");
+    let registry: BTreeSet<RegistryRow> =
+        [("id-old", old, "2099-06-01"), ("id-new", new, "2099-09-01")]
+            .into_iter()
+            .map(|(id, pnu, day)| {
+                (
+                    id.to_owned(),
+                    pnu.to_owned(),
+                    "current".to_owned(),
+                    Some(day.to_owned()),
+                    None,
+                    None,
+                )
+            })
+            .collect();
+    let (directory, stage) = stage()?;
+    put_registry(&stage, &registry)?;
+    put_after(&stage, &serde_json::json!([new]))?;
+    put_lineage(&stage, links)?;
+    carry(&stage, "2099-10-01")?;
+    run_step(&stage, "current", "2099-10-01")?;
+    run_step(&stage, "closed", "2099-10-01")?;
+    run_step(&stage, "upgrade", "2099-10-01")?;
+    Ok((directory, stage))
+}
+
+/// W121g's review of the edition-gap rule: a lot of a 동 code no pair carries is quarantined with a
+/// `needs_review` link, so the advance leaves it missing and its candidate gets a fresh id. When a
+/// steward decides the link, the upgrade joins the two ids: the candidate takes the missing
+/// parcel's id back and the missing PNU closes, so no two ids stay current for one parcel.
+#[test]
+fn a_steward_decision_from_a_missing_parcel_joins_the_two_ids() -> anyhow::Result<()> {
+    let (old, new) = ("9999910100100030000", "9999920100100030000");
+    let answers = answers()?;
+    let case = &list(&answers["steward"], "steward cases")?[0];
+    let (_directory, stage) = upgrade_from_a_missing_parcel(&case["rows"])?;
+    let day = Some("2099-10-01".to_owned());
+    assert_eq!(
+        staged_rows(&stage, "registry_rows")?,
+        [
+            (
+                "id-new".to_owned(),
+                new.to_owned(),
+                "redirected".to_owned(),
+                day.clone(),
+                None,
+                Some("id-old".to_owned()),
+            ),
+            (
+                "id-old".to_owned(),
+                new.to_owned(),
+                "current".to_owned(),
+                day.clone(),
+                None,
+                None,
+            ),
+            (
+                "id-old".to_owned(),
+                old.to_owned(),
+                "historic".to_owned(),
+                None,
+                day,
+                None,
+            ),
+        ]
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+    );
+    run_step(&stage, "check", "2099-10-01")?;
+    assert_eq!(
+        pairs(
+            &stage,
+            "SELECT pnu, parcel_id FROM registry_final ORDER BY 1"
+        )?,
+        vec![vec![new.to_owned(), "id-old".to_owned()]]
+    );
+    Ok(())
+}
+
+/// Coordinator D2: a registered edition's ids are published. A derivation that finds stronger
+/// evidence after (lineage rules v3, a late official record) adds lineage but moves no id; only a
+/// steward's decision does.
+#[test]
+fn stronger_derived_evidence_on_a_registered_edition_moves_no_published_id() -> anyhow::Result<()> {
+    let (_directory, stage) = upgrade_from_a_missing_parcel(&serde_json::json!([[
+        "9999910100100030000",
+        "9999920100100030000",
+        "code_change",
+        "official",
+        "history_text",
+        null,
+        "s1",
+        "s2"
+    ]]))?;
+    assert!(staged_rows(&stage, "registry_rows")?.is_empty());
+    Ok(())
+}
+
+/// Python's upgrade redirected the interim id over the stronger derived links; since coordinator D2
+/// (root ADR-0113 2026-12-09 addendum) only a steward's decision moves a registered edition's id.
+#[test]
+fn the_fold_is_parcel_identitys_and_stronger_derived_links_redirect_nothing() -> anyhow::Result<()>
 {
     let answers = answers()?;
     let (_directory, stage) = stage()?;
@@ -251,17 +467,15 @@ fn the_fold_is_parcel_identitys_and_a_stronger_link_redirects_the_interim_id() -
         expected_pairs(&answers["advanced_fold"]["closed"])?
     );
     run_step(&stage, "upgrade", "2099-10-01")?;
-    assert_eq!(
-        staged_rows(&stage, "registry_rows")?,
-        registry_rows(&answers["upgrade"]["rows"])?
-    );
+    assert_eq!(answers["upgrade"]["redirected"].as_i64(), Some(1));
+    assert!(staged_rows(&stage, "registry_rows")?.is_empty());
     let redirected: i64 =
         stage
             .connection()
             .query_row("SELECT redirected FROM registry_counts", [], |row| {
                 row.get(0)
             })?;
-    assert_eq!(Some(redirected), answers["upgrade"]["redirected"].as_i64());
+    assert_eq!(redirected, 0);
     Ok(())
 }
 
