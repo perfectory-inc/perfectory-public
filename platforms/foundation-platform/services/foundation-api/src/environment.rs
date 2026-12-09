@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 /// The environment names the Foundation API reads, each a clap argument of the same id and
 /// environment name. The `VWorld` credential names are the naming contract's (canonical first, then
 /// deprecated aliases); a test holds the two together.
-pub(crate) const NAMES: &[&str] = &[
+pub const NAMES: &[&str] = &[
     "DATABASE_URL",
     "FOUNDATION_PLATFORM_AIRFLOW_API_PASSWORD",
     "FOUNDATION_PLATFORM_AIRFLOW_API_URL",
@@ -67,9 +67,9 @@ fn command() -> clap::Command {
 /// life of the process, and the marker tiles ask on every request. A name not in [`NAMES`] is a
 /// programming error: a debug build stops on it, a release build reads nothing.
 #[must_use]
-pub(crate) fn lookup(name: &str) -> Option<String> {
-    debug_assert!(NAMES.contains(&name), "undeclared setting {name}");
+pub fn lookup(name: &str) -> Option<String> {
     static GIVEN: OnceLock<Option<clap::ArgMatches>> = OnceLock::new();
+    debug_assert!(NAMES.contains(&name), "undeclared setting {name}");
     GIVEN
         .get_or_init(|| {
             command()
