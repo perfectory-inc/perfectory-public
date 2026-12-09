@@ -32,6 +32,7 @@ use foundation_publisher_silver::{
     duckdb::Connection,
     duckdb_parquet_stage::{open_engine, with_contract_columns, DuckDbParquetStage, LakehouseRead},
 };
+use foundation_shared_kernel::settings;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::json;
@@ -42,7 +43,6 @@ use crate::{
     gold_documents_check::{DocumentCheck, DocumentRules},
     gold_versions_commit::{shadow_of, Shadow, PER_COMMIT_STAMPS, SOURCE_SNAPSHOTS_PROPERTY},
     kind_versions_build::{Partitioning, KIND_BUILDS},
-    public_data_control_support::{optional_env_value, required_env_value},
 };
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_GOLD_TAKEOVER_";
@@ -303,10 +303,9 @@ async fn shadow_commit(
 /// national aggregate, or a document of the 시도), so the 시도's comparison is still made.
 #[allow(clippy::too_many_lines)]
 pub(crate) async fn export() -> anyhow::Result<()> {
-    let table = required_env_value(&format!("{PREFIX}TABLE"))?;
-    let work = required_env_value(&format!("{PREFIX}WORK_DIR"))?;
-    let sido =
-        optional_env_value(&format!("{PREFIX}SIDO"))?.unwrap_or_else(|| DEFAULT_SIDO.to_owned());
+    let table = settings::required(&format!("{PREFIX}TABLE"))?;
+    let work = settings::required(&format!("{PREFIX}WORK_DIR"))?;
+    let sido = settings::one(&format!("{PREFIX}SIDO"))?.unwrap_or_else(|| DEFAULT_SIDO.to_owned());
     let replaced_name = lakehouse_domain::replaced_of(&table)
         .with_context(|| format!("{table} is no versions table the contracts pair with a Gold"))?;
     let (versions, replaced) = (contract(&table)?, contract(replaced_name)?);
@@ -523,7 +522,7 @@ pub(crate) async fn export() -> anyhow::Result<()> {
 /// replaced build's pins (the replaced table built again after the shadow's last build: stop its
 /// job, build the shadow and run the verdict again before the switch).
 pub(crate) async fn switch() -> anyhow::Result<()> {
-    let table = required_env_value(&format!("{PREFIX}TABLE"))?;
+    let table = settings::required(&format!("{PREFIX}TABLE"))?;
     let replaced_name = lakehouse_domain::replaced_of(&table)
         .with_context(|| format!("{table} is no versions table the contracts pair with a Gold"))?;
     let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
@@ -557,14 +556,14 @@ fn json_array(connection: &Connection, sql: &str) -> anyhow::Result<String> {
 /// Runs the SQL statement on stdin over the views `reference` and `candidate` of the work
 /// directory's two files and prints its rows as the last stdout line.
 pub(crate) fn query() -> anyhow::Result<()> {
-    let work = required_env_value(&format!("{PREFIX}WORK_DIR"))?;
+    let work = settings::required(&format!("{PREFIX}WORK_DIR"))?;
     let mut sql = String::new();
     std::io::stdin()
         .read_to_string(&mut sql)
         .context("cannot read the SQL statement from stdin")?;
     let sql = sql.trim().trim_end_matches(';');
     ensure!(!sql.is_empty(), "no SQL statement on stdin");
-    let spill = optional_env_value(&format!("{PREFIX}TEMP_DIRECTORY"))?;
+    let spill = settings::one(&format!("{PREFIX}TEMP_DIRECTORY"))?;
     let connection = open_engine(None, spill.as_deref().map(Path::new))?;
     for name in ["reference", "candidate"] {
         let path = sql_path(&Path::new(&work).join(format!("{name}.parquet")))?;
