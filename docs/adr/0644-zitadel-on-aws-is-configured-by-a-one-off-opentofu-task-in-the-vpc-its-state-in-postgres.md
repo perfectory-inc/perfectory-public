@@ -47,3 +47,39 @@
 - 데이터 호스트의 `configure-zitadel.sh` 는 호스트 Zitadel 이 은퇴할 때 함께 없어진다(W127 계획 §2.4).
 - 다음 단계는 identity-api 다. 감사(audience)는 이 결과의 `project_id` 이고, 바인딩은 `bindings` 다.
 - 구성 작업이 실패하면 apply 가 실패한다(`pre-deploy.sh`). 그러면 같은 개정이 다음 apply 에서 다시 돈다. 로그는 `/perfectory-platform/identity` 에 남는다. 계획 출력에서 비밀 값은 sensitive 로 가려진다.
+
+## 2026-12-09 덧붙임: identity 원장은 덤프·복원으로 옮기고, 직원 한 명을 새 Zitadel 에 다시 잇는다 (W130, 사장 D2)
+
+- **결론:** 호스트 identity DB 의 원장 표 다섯 개를 한 번 `pg_dump` 로 떠서 R2 에 둔다. AWS 의 일회성 태스크가 직원 콘솔 창에서 그것을 복원한다.
+  같은 트랜잭션에서 직원 한 명의 Zitadel subject 를 새 Zitadel 의 소유자로 바꾸고, 표마다 호스트가 센 개수와 AWS 개수를 맞춰 본다.
+- **실측(2026-12-09, 호스트 identity DB, 읽기만):** 마이그레이션 5개 중 3개가 적용돼 있다.
+  `staff` 1, `staff_role` 1, `service_principal` 4, `service_capability_grant_record` 4, `outbox_event` 1, `staff_session` 21, `revoked_jti` 0.
+- **옮기는 것:** 위의 앞 다섯 표다. `staff_session`·`revoked_jti` 는 옛 Zitadel 토큰의 것이라 남긴다(사장 D2: 소유자는 다시 가입한다).
+- **호스트 쪽:** 호스트 작업 `bronze_ledger_export` 가 표 묶음 내보내기 다음에 `scripts/ops/identity-ledger-export.sh` 를 돈다.
+  - 내보내는 것은 `pg_dump --data-only --format=custom` 와 표마다 센 개수다. 덤프 앞뒤로 세어 다르면 아무것도 쓰지 않고 실패한다.
+  - 위치는 `control/evidence/ledger_move/<날짜>-identity-ledger.dump` 와 `.counts.json` 이다. 만들기만 한다(`If-None-Match: *`). 개수 파일이 있으면 다시 쓰지 않는다.
+- **AWS 쪽:** `infra/aws/identity-ledger.tf` 의 태스크 `perfectory-platform-identity-ledger` 다.
+  `identity_ledger_export`(내보내기 이름)와 `identity_ledger_sha256`(덤프의 sha256)이 둘 다 있을 때만, 그 값이 바뀔 때만 돈다. 직원 콘솔 창 전에는 둘 다 null 이다.
+  - **덤프는 고정한 바이트만 복원한다.** 복원은 덤프에 든 것을 표 소유자로 실행한다. 그런데 내보내기 자리는 다른 호스트 작업도 가진 레이크하우스 쓰기 키로 쓸 수 있다.
+    그래서 창의 변경이 덤프를 읽어 보고 그 sha256 을 이름 옆에 적는다. `fetch` 는 그 값과 다른 바이트를 넘기지 않는다.
+    개수 파일은 고정하지 않는다. 개수가 바뀌면 복원의 비교가 실패할 뿐이다.
+  1. `fetch` 는 코드 위치 이미지로 돈다. 원장 들이기의 발급자 별칭(내보내기 읽기만)으로 R2 에서 가져온다(`identity_ledger.py`).
+  2. `restore` 는 Postgres 이미지에서 identity 이전자(표 소유자)로 돈다. `identity-ledger-restore.sql` 이 한 트랜잭션에서 다음을 한다.
+     비어 있으면 복원하고 다시 잇고, 주체마다 첫 기록(`baseline_backfill`, 마이그레이션 20261016130000 과 같다)을 남긴다.
+     어느 쪽이든 표마다 개수가 내보내기와 같고 직원이 소유자 subject 에 이어져 있어야 한다. 아니면 되돌리고 실패한다.
+     같은 복원 위에서 다시 돌면 통과한다.
+- **다시 잇기:** 새 subject 는 구성 결과의 `owner_subject` 다. identity-zitadel 의 `zitadel_human_users`(설정 작업이 만든 소유자 사용자 이름, EQUALS)에서 온다.
+  `identity.staff.zitadel_subject` 를 바꾸고 `version` 을 올린다. 옛 subject 는 R2 의 만들기만 한 덤프에 남는다.
+  내보내기의 직원이 한 명이 아니면 가져오기부터 실패한다(어느 직원을 이을지는 사람이 정한다).
+- **암호화:** 덤프는 R2 저장 암호화뿐이다. 담긴 것은 직원 한 명의 이메일·이름, 주체 id, 권한·이벤트 기록이다. 비밀·토큰·세션은 없다.
+  표 묶음 내보내기와 같은 자리, 같은 권한이다. 야간 identity 백업(gpg)은 쓸 수 없다. 그 암호는 호스트에만 있다.
+- **새 월 비용(서울, 계산값):**
+
+  | 항목 | 월 USD |
+  |---|---|
+  | IAM 역할 2개·정책, 태스크 정의(무료) | 0 |
+  | 일회성 태스크(0.25 vCPU·1 GB, 한 번 몇 분) | 0.01 이하 |
+  | R2 객체 2개(수 KB) | 0 |
+  | **합계** | **약 0** |
+
+- **정리:** 호스트 단계는 정리 장부에 있다. 지우는 조건은 둘이다: AWS 복원의 개수가 맞았다는 것을 확인하고, 호스트 identity 가 은퇴한다.

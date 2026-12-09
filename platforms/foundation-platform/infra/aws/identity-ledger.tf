@@ -1,0 +1,118 @@
+# The identity ledger's move to AWS (owner D2 2026-12-08: a fresh Zitadel v4, the owner re-enrols, the identity ledger
+# moves by dump and restore with its rows counted before and after, and the one staff member is re-linked to the new
+# Zitadel; root ADR-0644 2026-12-09 addendum, W130).
+#
+# The host job bronze_ledger_export writes the identity database's ledger once (scripts/ops/identity-ledger-export.sh):
+# a data-only pg_dump and its counts under control/evidence/ledger_move/. This one-off restores the export
+# `identity_ledger_export` names into the AWS identity database, after the migrations (the tables are there) and the
+# identity configuration (its results hold the owner's new subject):
+#
+# 1. `fetch` (the code location's image; the task's role invokes only the ledger import's alias of the credential
+#    vendor, read-only on the exports) copies the export into the task's volume (orchestration/dagster/aws/identity_ledger.py);
+# 2. `restore` (Postgres's image, as the identity migrator, which owns the tables) restores it in one transaction,
+#    re-links the staff member to the owner's subject and compares every table's rows with the export's counts
+#    (identity-ledger-restore.sql). Run again over its own restore it passes; over anything else it fails and rolls back.
+#
+# The restore runs what the dump holds as the tables' owner, and the exports' prefix is written with the host's lakehouse
+# writer key, which other host jobs hold too. So the window's change pins the dump's sha256 beside its name, read from
+# the export and reviewed there, and `fetch` passes no other bytes.
+#
+# It runs when the name or digest changes, not on a new image or definition: after the restore identity-api writes the
+# ledger, so a later run would find more rows than the export. Until the staff console's window (the staff plane's move)
+# both are null and nothing runs; the task's definition is there from the start, so the window's apply only runs it.
+locals {
+  # The host export to restore, `<date>-identity-ledger`, and its dump's sha256; set in the staff console's window.
+  identity_ledger_export = null
+  identity_ledger_sha256 = null
+  identity_ledger_volume = "move"
+}
+
+resource "aws_iam_role" "identity_ledger" {
+  count                = local.identity_runs ? 1 : 0
+  name                 = "perfectory-platform-identity-ledger"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+data "aws_iam_policy_document" "identity_ledger" {
+  statement {
+    sid       = "AskTheVendorForTheExports"
+    actions   = ["lambda:InvokeFunction"]
+    resources = [aws_lambda_alias.ledger_import.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "identity_ledger" {
+  count  = local.identity_runs ? 1 : 0
+  name   = "identity-ledger"
+  role   = aws_iam_role.identity_ledger[0].id
+  policy = data.aws_iam_policy_document.identity_ledger.json
+}
+
+resource "aws_ecs_task_definition" "identity_ledger" {
+  count                    = local.identity_runs ? 1 : 0
+  family                   = "perfectory-platform-identity-ledger"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = 256
+  memory                   = 1024
+  task_role_arn            = aws_iam_role.identity_ledger[0].arn
+  execution_role_arn       = aws_iam_role.identity_execution["ledger"].arn
+  runtime_platform {
+    cpu_architecture        = "ARM64"
+    operating_system_family = "LINUX"
+  }
+  volume {
+    name = local.identity_ledger_volume
+  }
+  container_definitions = jsonencode([
+    {
+      name      = "fetch"
+      image     = var.dagster_image
+      essential = false
+      # The task's volume belongs to root.
+      user             = "0"
+      command          = ["python", "orchestration/dagster/aws/identity_ledger.py", "fetch", coalesce(local.identity_ledger_export, "unset"), coalesce(local.identity_ledger_sha256, "unset"), "/move"]
+      environment      = [{ name = "AWS_REGION", value = local.contract.region }]
+      mountPoints      = [{ sourceVolume = local.identity_ledger_volume, containerPath = "/move" }]
+      logConfiguration = local.identity_logs
+    },
+    {
+      name       = "restore"
+      image      = local.postgres_image
+      essential  = true
+      dependsOn  = [{ containerName = "fetch", condition = "SUCCESS" }]
+      entryPoint = ["/bin/sh", "-c"]
+      command = [join(" && ", [
+        "pg_restore --data-only --file=/move/restore.sql /move/identity-ledger.dump",
+        "printf '%s' \"$RESTORE_SQL\" > /move/restore-ledger.sql",
+        "exec psql --no-psqlrc --single-transaction --set ON_ERROR_STOP=1 --set counts=\"$(cat /move/counts.json)\" --set owner_subject=\"$OWNER_SUBJECT\" --file /move/restore-ledger.sql",
+      ])]
+      environment = concat(local.database_address, [
+        { name = "PGUSER", value = local.identity.database.migrator },
+        { name = "PGDATABASE", value = local.identity.database.name },
+        { name = "RESTORE_SQL", value = file("${path.module}/identity-ledger-restore.sql") },
+      ])
+      secrets = [
+        { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:migrator::" },
+        { name = "OWNER_SUBJECT", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:owner_subject::" },
+      ]
+      mountPoints      = [{ sourceVolume = local.identity_ledger_volume, containerPath = "/move" }]
+      logConfiguration = local.identity_logs
+    },
+  ])
+}
+
+resource "terraform_data" "identity_ledger" {
+  count = local.identity_runs && local.identity_ledger_export != null && local.identity_ledger_sha256 != null ? 1 : 0
+  triggers_replace = {
+    export = local.identity_ledger_export
+    sha256 = local.identity_ledger_sha256
+  }
+  provisioner "local-exec" {
+    interpreter = ["bash"]
+    command     = "${path.module}/pre-deploy.sh"
+    environment = merge(local.identity_run_environment, { TASK_DEFINITION = "${aws_ecs_task_definition.identity_ledger[0].family}:${aws_ecs_task_definition.identity_ledger[0].revision}" })
+  }
+  depends_on = [terraform_data.identity_migrate, terraform_data.identity_config, aws_iam_role_policy.identity_ledger, aws_iam_role_policy.identity_execution]
+}

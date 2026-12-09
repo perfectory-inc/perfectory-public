@@ -22,11 +22,14 @@ print(",".join(sorted({source for sources in declaration["ledger_sources"].value
 if [ -z "${sources}" ]; then
   echo "bronze-ledger-export: no lane on AWS holds a Lakekeeper table; nothing to export"
   printf 'foundation-job-outcome unchanged\n'
-  exit 0
+else
+  out="$(mktemp)"
+  trap 'rm -f "${out}"' EXIT
+  FOUNDATION_PLATFORM_LEDGER_EXPORT_SOURCES="${sources}" "${PUBLISHER_BIN}" export-bronze-ledger-rows 2>&1 | tee "${out}"
+  grep -qE '^foundation-job-outcome (changed|unchanged)$' "${out}" \
+    || { echo "bronze-ledger-export: the export printed no outcome" >&2; exit 1; }
 fi
 
-out="$(mktemp)"
-trap 'rm -f "${out}"' EXIT
-FOUNDATION_PLATFORM_LEDGER_EXPORT_SOURCES="${sources}" "${PUBLISHER_BIN}" export-bronze-ledger-rows 2>&1 | tee "${out}"
-grep -qE '^foundation-job-outcome (changed|unchanged)$' "${out}" \
-  || { echo "bronze-ledger-export: the export printed no outcome" >&2; exit 1; }
+# The identity database's ledger moves the same way, once, after the table groups (W130, owner D2 2026-12-08; root
+# ADR-0644 2026-12-09 addendum): a dump with its counts, which the AWS rollout restores in the staff console's window.
+"$(dirname "${BASH_SOURCE[0]}")/identity-ledger-export.sh"
