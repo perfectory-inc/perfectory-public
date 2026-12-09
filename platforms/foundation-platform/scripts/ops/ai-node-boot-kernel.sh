@@ -31,6 +31,7 @@ hook_file="${root}/etc/apt/apt.conf.d/99perfectory-ai-node-boot-kernel"
 grub_dropin="${root}/etc/default/grub.d/99-perfectory-ai-node-boot-kernel.cfg"
 boot="${root}/boot"
 grub_cfg="${boot}/grub/grub.cfg"
+# shellcheck disable=SC2016 # GRUB's own variable, which grub.cfg names literally
 saved_line='set default="${saved_entry}"'
 
 say() { printf 'ai-node-boot-kernel: %s\n' "$*"; }
@@ -40,8 +41,11 @@ valid() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-[a-z0-9]+$ ]] || fail "not a
 
 # Writes the body to the path when it differs; true when it wrote.
 put() {
-  local path="$1" body="$2" tmp
-  if [[ -f "${path}" && "$(cat "${path}")" == "${body}" ]]; then
+  local path="$1" body="$2" tmp current=""
+  if [[ -f "${path}" ]]; then
+    current="$(cat "${path}")"
+  fi
+  if [[ -f "${path}" && "${current}" == "${body}" ]]; then
     return 1
   fi
   mkdir -p "$(dirname "${path}")"
@@ -80,12 +84,19 @@ entry_of() {
 has_module() {
   local version
   [[ -e "${boot}/vmlinuz-$1" ]] || return 1
-  version="$({ modinfo -k "$1" -F version nvidia 2>/dev/null || true; } | head -n 1)"
+  version="$({ modinfo -k "$1" -F version nvidia 2>/dev/null || true; } | sed -n 1p)"
   [[ "${version}" == "$2" ]] && entry_of "$1" >/dev/null
 }
 
+# GRUB's environment block names one, or none before anything set it.
+grubenv() {
+  local listed
+  listed="$(grub-editenv "${boot}/grub/grubenv" list 2>/dev/null)" || listed=""
+  sed -n "s/^$1=//p" <<<"${listed}"
+}
+
 saved_entry() {
-  grub-editenv "${boot}/grub/grubenv" list | sed -n 's/^saved_entry=//p'
+  grubenv saved_entry
 }
 
 # GRUB boots its saved entry: a drop-in Ubuntu's grub-mkconfig reads after /etc/default/grub.
@@ -101,26 +112,29 @@ saved_default() {
 }
 
 apply() {
-  local driver want chosen="" kernel entry
+  local driver want chosen="" kernel kernels entry current
   driver="$(driver_version)" || fail "no single NVIDIA driver is installed; GRUB is left as it is"
   want="$(cat "${wanted_file}" 2>/dev/null || true)"
   if [[ -n "${want}" ]] && has_module "${want}" "${driver}"; then
     chosen="${want}"
   else
+    kernels="$(kernels_newest_first)"
     while read -r kernel; do
       if has_module "${kernel}" "${driver}"; then
         chosen="${kernel}"
         break
       fi
-    done < <(kernels_newest_first)
+    done <<<"${kernels}"
   fi
   [[ -n "${chosen}" ]] || fail "no installed kernel has the NVIDIA ${driver} module; GRUB is left as it is"
   saved_default
   entry="$(entry_of "${chosen}")"
-  if [[ "$(saved_entry)" != "${entry}" ]]; then
+  current="$(saved_entry)"
+  if [[ "${current}" != "${entry}" ]]; then
     grub-set-default --boot-directory="${boot}" "${entry}"
+    current="$(saved_entry)"
   fi
-  [[ "$(saved_entry)" == "${entry}" ]] || fail "GRUB's saved entry does not read back as ${entry}"
+  [[ "${current}" == "${entry}" ]] || fail "GRUB's saved entry does not read back as ${entry}"
   if [[ "${chosen}" == "${want}" ]]; then
     say "boots ${chosen} (NVIDIA ${driver}; saved_entry=${entry}, grub.cfg boots the saved entry)"
   else
