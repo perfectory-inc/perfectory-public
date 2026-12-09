@@ -228,6 +228,30 @@
   - 시험: `a_vanished_parcel_closes_on_a_link_or_the_ledger_and_is_missing_otherwise`(링크로 닫힘·대장 부재로 닫힘·missing 세 결과).
     대장이 빈 픽스처의 전진은 Python 답과 같아진다(`an_advance_appends_the_rows_parcel_identity_appends`).
 
+- 2026-12-09 (W134, 코디네이터 승인 — 장소 ID 다시 세우기): 등록부에 두 번째 ID 사슬 `parcel-identity.v2` 를 둔다. 결정 본문은 고치지 않았다.
+  - **왜.** v1 사슬의 202609 행(16 시도, 현재 6,517,338)은 옛 계보 규칙(`parcel-lineage.v2`, 추정 링크 포함)으로 옮긴 ID 다.
+    root ADR-0645 는 공식 자료로만 잇는다. 쓴 행은 지우지 않으므로 새 규칙의 ID 는 같은 표에 새 사슬로 쌓는다.
+  - **사슬.** 모든 행이 `id_rules_version` 을 갖는다. 등록부 단계는 자기 사슬(`ID_RULES_VERSION`)의 행만 읽고 쓴다. v2 는 서빙 판(202606)에서
+    시도마다 bootstrap 하고, 현재 계보(`parcel_lineage_stage::current_lineage`)의 행과 스튜어드 행으로 전진한다. missing·대장 규칙은 위
+    두 덧붙임 그대로다.
+  - **같은 ID.** ID 는 PNU 와 처음 본 날의 uuid5 다. 202606 의 v1 ID 39,861,511 개가 모두 `parcel_id_for(pnu, '2026-06-01')` 이므로(운영
+    실측) v2 의 bootstrap 은 같은 ID 를 낸다. 같은 PNU·날짜로 새로 발급하는 ID 도 같다.
+  - **잇는 관계.** ID 를 옮기는 관계는 root ADR-0645 의 공식 네 관계다: `code_change`, `registration_conversion`, `jibun_change`,
+    `parcel_number_change`. `jurisdiction_transfer`(면적·지목 추정)는 새 계보에 없다.
+  - **옛 사슬의 ID 는 모두 v2 의 ID 하나에 닿는다.** v2 가 한 판을 등록할 때, v1 이 현재로 둔 ID 가운데 v2 도 현재로 둔 것은 그대로 둔다
+    (같은 uuid5). 나머지는 v2 가 같은 PNU 에 준 ID 로 redirect 한다(`step.sql` 의 `earlier`, 변경 수 `earlier_kept`·`earlier_redirected`).
+    v1 만 발급한 ID, 그리고 v1 이 공식 계보에 없는 연결(추정)로 옮겼고 v2 가 닫은 ID 가 그렇다. ID 는 바꾸지도 다시 쓰지도 않는다(root
+    ADR-0645 §6 덧붙임). 이미 redirect 한 ID 는 다시 쓰지 않는다. 판의 PNU 위 v1 현재 ID 가 v2 의 어느 ID 에도 닿지 않으면 등록을 거절한다
+    (`check`). 202609 는 서빙된 적이 없지만(승격 기록은 202606 뿐), v2 사슬만 읽어도 v1 의 모든 ID 가 풀린다.
+  - **읽는 쪽.** 장소 ID 판(`place_id_release_stage`)과 필지 매칭 게이트는 한 사슬만 읽는다(`read_rules_version`). v1 이 가진 모든 시도에서
+    v2 가 같은 판이나 더 뒤 판을 등록했으면 읽는 사슬(`READ_ID_RULES_VERSION`), 그 전에는 v1 이다. 두 사슬을 섞어 최신 행을 고르면 v1 이 닫은 ID 와 v2 가 이은 ID 가 함께
+    현재가 될 수 있다.
+    전환은 상수 하나다(`READ_ID_RULES_VERSION`, 처음은 v1). v2 첫 실행의 시도별 `earlier_kept`·`earlier_redirected` 와 종류별 예(공식/추정
+    출처)를 본 뒤 그 한 줄을 v2 로 바꾼다(root ADR-0645 §6 덧붙임). 등록부 단계는 v1 을 더 전진시키지 않으므로, 다음 판을 서빙하기 전에 바꾼다.
+  - 시험: `every_id_the_earlier_chain_holds_current_ends_at_one_id_of_this_chain`, `a_reader_takes_this_chain_once_it_has_caught_up_and_readers_take_it`.
+    Python 답 픽스처는 `jurisdiction_transfer` 를 `parcel_number_change` 로 읽고(옛 규칙에서 그것이 잇는 관계였듯 새 규칙에서 잇는 관계),
+    run id 는 같은 방법으로 새 규칙 이름에서 다시 냈다.
+
 ## 남은 부채
 
 1. **필지고유번호변동연혁의 사유 코드를 관계로 옮기지 않았다.** 그 기록의 계보 행은 `relation` 이 `other` 이고 원천의

@@ -14,6 +14,10 @@
 //! The joins are `parcel_registry_stage/step.sql`. What is not a set rule is here: the
 //! lineage rows of the parcels a steward decided (`steward_resolved`), the run's id, and which
 //! regions a run takes (`missing_regions`, `advance_groups`).
+//!
+//! Every row names the rules of its chain of ids (`id_rules_version`): the stage reads and writes
+//! only [`ID_RULES_VERSION`]'s rows, and a reader of the registry takes one chain
+//! ([`read_rules_version`]), never both.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -36,8 +40,15 @@ pub const BOUNDARY_TABLE: &str = "silver.parcel_boundary";
 pub const LINEAGE_TABLE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
 /// The lineage's run markers, read with it (`current_lineage`).
 pub const LINEAGE_RUN_TABLE: &str = crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
-/// `parcel_identity.ID_RULES_VERSION`.
-pub const ID_RULES_VERSION: &str = "parcel-identity.v1";
+/// The rules of the chain of ids this stage reads and writes (`id_rules_version`).
+///
+/// Root ADR-0113 2026-12-09 addendum: `v2` carries an id over the current lineage
+/// ([`crate::parcel_lineage_stage::current_lineage`]) and its stewards' decisions alone, along the four
+/// official relations of root ADR-0645 (`step.sql`'s `carry`). A chain reads only its own rows.
+pub const ID_RULES_VERSION: &str = "parcel-identity.v2";
+/// The chain before [`ID_RULES_VERSION`]: readers take it until the new chain has caught up
+/// ([`read_rules_version`]), and an id only it registered is redirected (`step.sql`'s `earlier`).
+pub const EARLIER_ID_RULES_VERSION: &str = "parcel-identity.v1";
 
 const STEP_SQL: &str = include_str!("parcel_registry_stage/step.sql");
 const LINEAGE_COLUMNS: &str =
@@ -131,12 +142,13 @@ pub fn snapshot_ids_through(contract_json: &str, snapshot: &str) -> anyhow::Resu
         .collect())
 }
 
-/// The registry at `head`, as a relation of the contract's columns; an empty one when the table
-/// has no snapshot yet.
+/// The rows of the chain `rules` in the registry at `head`, as a relation of the contract's columns;
+/// an empty one when the table has no snapshot yet.
 fn registry_source(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
     head: Option<i64>,
+    rules: &str,
 ) -> anyhow::Result<String> {
     let Some(head) = head else {
         let typed = contract
@@ -155,7 +167,69 @@ fn registry_source(
         return Ok(format!("(SELECT {typed} WHERE false)"));
     };
     let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name, head)?;
-    with_contract_columns(stage.connection(), contract, &pinned)
+    Ok(format!(
+        "(SELECT * FROM {} WHERE id_rules_version = {})",
+        with_contract_columns(stage.connection(), contract, &pinned)?,
+        literal(rules)
+    ))
+}
+
+/// The chain readers take once [`ID_RULES_VERSION`] has caught up (root ADR-0645 §6, 2026-12-09
+/// addendum).
+///
+/// [`EARLIER_ID_RULES_VERSION`] until the first run's counts per 시도 (`earlier_kept`,
+/// `earlier_redirected`) and examples of each kind are reviewed; then [`ID_RULES_VERSION`], this line,
+/// before the next edition is served (this stage no longer advances the earlier chain).
+pub const READ_ID_RULES_VERSION: &str = EARLIER_ID_RULES_VERSION;
+
+/// The chain a reader of the registry as of an edition takes.
+///
+/// Root ADR-0113 2026-12-09 addendum: [`READ_ID_RULES_VERSION`] once [`ID_RULES_VERSION`] has caught
+/// up ([`caught_up`]); the earlier chain until then, so a reader never mixes the two. `registry` is the table as a relation, `through`
+/// the edition's snapshot id and the ones before it.
+///
+/// # Errors
+/// `DuckDB` fails the read.
+pub fn read_rules_version(
+    connection: &duckdb::Connection,
+    registry: &str,
+    through: &[String],
+) -> anyhow::Result<&'static str> {
+    Ok(if caught_up(connection, registry, through)? {
+        READ_ID_RULES_VERSION
+    } else {
+        EARLIER_ID_RULES_VERSION
+    })
+}
+
+/// Whether [`ID_RULES_VERSION`] has registered, in every 시도 [`EARLIER_ID_RULES_VERSION`] holds, the
+/// same edition or a later one, among `through`.
+fn caught_up(
+    connection: &duckdb::Connection,
+    registry: &str,
+    through: &[String],
+) -> anyhow::Result<bool> {
+    let through = through
+        .iter()
+        .map(|id| literal(id))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let (now, earlier) = (literal(ID_RULES_VERSION), literal(EARLIER_ID_RULES_VERSION));
+    let (held, behind): (i64, i64) = connection
+        .query_row(
+            &format!(
+                "WITH newest AS (SELECT id_rules_version AS rules, substr(pnu, 1, 2) AS sido, \
+                   max(to_snapshot_id) AS newest FROM {registry} \
+                   WHERE to_snapshot_id IN ({through}) AND id_rules_version IN ({now}, {earlier}) GROUP BY 1, 2) \
+                 SELECT count(*) FILTER (WHERE o.rules = {now}), \
+                        count(*) FILTER (WHERE o.rules = {earlier} AND (n.newest IS NULL OR n.newest < o.newest)) \
+                 FROM newest o LEFT JOIN newest n ON n.rules = {now} AND n.sido = o.sido"
+            ),
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .context("DuckDB failed to read which chain of the registry has caught up")?;
+    Ok(held > 0 && behind == 0)
 }
 
 /// The edition's parcels at `pin` (`silver.parcel_boundary`).
@@ -222,7 +296,7 @@ pub fn missing_regions(
     snapshot: &str,
     through: &[String],
 ) -> anyhow::Result<Vec<(String, i64)>> {
-    let registry = registry_source(stage, contract, pins.registry)?;
+    let registry = registry_source(stage, contract, pins.registry, ID_RULES_VERSION)?;
     let through = through
         .iter()
         .map(|id| literal(id))
@@ -334,7 +408,7 @@ pub fn advance_regions(
     let Some(lineage_pin) = pins.lineage else {
         return Ok(Vec::new());
     };
-    let registry = registry_source(stage, contract, pins.registry)?;
+    let registry = registry_source(stage, contract, pins.registry, ID_RULES_VERSION)?;
     let through_list = through
         .iter()
         .map(|id| literal(id))
@@ -635,7 +709,8 @@ pub struct Step {
     /// The edition's parcels in the region.
     pub snapshot_parcels: u64,
     /// The changelog counts of the step (`kept`, `carried`, `issued`, `retired`, `missing`,
-    /// `redirected`).
+    /// `redirected`), and `earlier_kept` and `earlier_redirected`: the ids the earlier chain holds
+    /// current that this chain holds too, and the others, redirected (step `earlier`).
     pub counts: BTreeMap<String, u64>,
     /// The run's id: the same inputs give the same id.
     pub derivation_run_id: String,
@@ -787,12 +862,21 @@ pub fn build_step(
         );
         Mode::Advance
     };
-    let (lineage_runs, counts) = if mode == Mode::Bootstrap {
+    let (lineage_runs, mut counts) = if mode == Mode::Bootstrap {
         run_step(stage, "bootstrap", &request.to_date)?;
         (Vec::new(), BTreeMap::new())
     } else {
         carried_step(stage, pins, request, mode)?
     };
+    run_step(stage, "earlier", &request.to_date)?;
+    counts.insert(
+        "earlier_redirected".to_owned(),
+        count(stage, "registry_earlier_redirects")?,
+    );
+    counts.insert(
+        "earlier_kept".to_owned(),
+        count(stage, "registry_earlier_kept")?,
+    );
     run_step(stage, "check", &request.to_date)?;
     let problems = text_rows(
         stage,
@@ -836,7 +920,8 @@ struct RegionRead {
     holds_snapshot: bool,
 }
 
-/// `registry_region` and `registry_after` of the request's region.
+/// `registry_region`, `registry_earlier` (the earlier chain's rows) and `registry_after` of the
+/// request's region.
 fn read_inputs(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
@@ -857,13 +942,16 @@ fn read_inputs(
     connection
         .execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE registry_region AS SELECT {REGISTRY_ROW}, to_snapshot_id FROM {} \
-             WHERE to_snapshot_id IN ({through_list}) AND substr(pnu, 1, 2) IN ({});
+             WHERE to_snapshot_id IN ({through_list}) AND substr(pnu, 1, 2) IN ({region});
+             CREATE OR REPLACE TEMP TABLE registry_earlier AS SELECT {REGISTRY_ROW} FROM {} \
+             WHERE to_snapshot_id IN ({through_list}) AND substr(pnu, 1, 2) IN ({region});
              CREATE OR REPLACE TEMP TABLE registry_after AS SELECT DISTINCT pnu FROM {} \
              WHERE substr(pnu, 1, 2) IN ({});",
-            registry_source(stage, contract, pins.registry)?,
-            sido_list(region)?,
+            registry_source(stage, contract, pins.registry, ID_RULES_VERSION)?,
+            registry_source(stage, contract, pins.registry, EARLIER_ID_RULES_VERSION)?,
             boundaries(pins.boundaries, &request.to_snapshot)?,
             sido_list(&request.to_sido)?,
+            region = sido_list(region)?,
         ))
         .context("DuckDB failed to read the registry and the edition's parcels")?;
     let snapshot_parcels = count(stage, "registry_after")?;

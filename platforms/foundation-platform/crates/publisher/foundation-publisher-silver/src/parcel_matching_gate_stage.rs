@@ -163,8 +163,8 @@ pub fn verdict(
         "the 시도 are comma-separated two-digit prefixes, got {:?}",
         run.sido
     );
-    let registry = registry_read(sources, run)?;
     let connection = stage.connection();
+    let registry = registry_read(connection, sources, run)?;
     load_references(connection, sources)?;
     let edition = format!(
         "SELECT pnu FROM {parcels} WHERE source_snapshot_id = {snapshot} AND valid_to_utc IS NULL",
@@ -200,8 +200,13 @@ pub fn verdict(
     }))
 }
 
-/// The registry rows as of the edition (check (b)), or an empty typed read when check (b) is skipped.
-fn registry_read(sources: &GateSources, run: &GateRun<'_>) -> anyhow::Result<String> {
+/// The registry rows as of the edition (check (b)), of the chain a reader takes
+/// (`parcel_registry_stage::read_rules_version`), or an empty typed read when check (b) is skipped.
+fn registry_read(
+    connection: &Connection,
+    sources: &GateSources,
+    run: &GateRun<'_>,
+) -> anyhow::Result<String> {
     Ok(match (&sources.registry, run.registry) {
         (Some(table), Registry::Checked) => {
             let through = run
@@ -210,10 +215,16 @@ fn registry_read(sources: &GateSources, run: &GateRun<'_>) -> anyhow::Result<Str
                 .map(|id| quoted(id))
                 .collect::<anyhow::Result<Vec<_>>>()?;
             ensure!(!through.is_empty(), "the registry is read as of no edition");
+            let rules = crate::parcel_registry_stage::read_rules_version(
+                connection,
+                table,
+                run.registry_through,
+            )?;
             format!(
                 "SELECT pnu, parcel_id, status, valid_from, valid_to FROM {table} \
-                 WHERE to_snapshot_id IN ({})",
-                through.join(", ")
+                 WHERE to_snapshot_id IN ({}) AND id_rules_version = {}",
+                through.join(", "),
+                quoted(rules)?
             )
         }
         (_, Registry::Checked) => anyhow::bail!("check (b) runs with no registry table"),

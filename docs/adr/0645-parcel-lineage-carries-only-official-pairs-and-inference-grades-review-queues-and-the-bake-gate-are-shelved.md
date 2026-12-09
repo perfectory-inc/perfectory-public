@@ -253,7 +253,11 @@ LADM 의 출처 원칙은 그대로다. 공식 링크는 원천 객체를, 추�
 ### §6 에 더한다: place_id 는 바꾸지도 다시 쓰지도 않는다
 
 - 공식 근거가 추정을 바꾸면 바뀌는 것은 `superseded_by` 와 변경 기록뿐이다([ADR-0103](./0103-place-identity-outlives-administrative-code-changes.md)). place_id 를 바꾸거나 다시 쓰지 않는다.
-- Bronze 에서 다시 짓기도 같다. 다시 짓기 PR 은 옛 판의 id 마다 새 판의 id 하나에 닿는지 세어 적는다.
+- Bronze 에서 다시 짓기도 같다. 옛 사슬의 현재 id 는 모두 새 사슬의 id 하나에 닿는다. 새 사슬도 현재로 둔 id 는 그대로 두고, 나머지는 같은 PNU 의 새 id 로 redirect 한다. 닿지 않는 id 가 있으면 등록을 거절한다(`step.sql` 의 `earlier`·`check`).
+- **측정은 다시 짓기의 첫 실행에서 한다.** 위 §6 의 "다시 짓기 PR 전에 운영 표에서 잰다"를 이렇게 고친다.
+  - 측정은 첫 실행이 시도마다 내는 `earlier_kept`(그대로 둔 id)와 `earlier_redirected`(redirect 한 id)다. 끊김은 구조상 0 이다.
+  - 읽는 쪽이 새 사슬로 바뀌기 전에 이 수와 종류별 예(옛 사슬이 이은 연결이 공식인지 추정인지)를 본다.
+  - 그 전까지는 옛 사슬을 읽는다. 바꾸는 일은 상수 한 줄이다(`READ_ID_RULES_VERSION`, [ADR-0113](./0113-parcel-lineage-absorbs-reorganizations-and-gates-every-map-bake.md) 2026-12-09 덧붙임).
 
 ### §7 에 더한다
 

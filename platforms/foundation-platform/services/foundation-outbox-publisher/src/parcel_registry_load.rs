@@ -183,8 +183,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 /// The AWS lane's command (B4 of the Basin move, root ADR-0635 addendum), forward only: the registry is
 /// migrated state (its ids are what is served), copied from Basin with its history, never built here from an
 /// empty table: until it holds a snapshot the lane waits. On a registry that holds one it does what
-/// `parcel-registry-cycle.sh` did for the served edition: a bootstrap step for each 시도 the registry holds
-/// nothing for, then an advance step for each region that has not reached the served edition (over the
+/// `parcel-registry-cycle.sh` did for the served edition: a bootstrap step for each 시도 the stage's chain
+/// (`ID_RULES_VERSION`) holds nothing for, whose ids are the earlier chain's (an id is the uuid5 of its PNU
+/// and first day; root ADR-0113 2026-12-09 addendum), then an advance step for each region that has not reached the served edition (over the
 /// lineage pairs, `advance_regions`). The candidate edition's advance waits for the parcel-edition promotion
 /// controller's move to AWS.
 pub(crate) async fn run_lane() -> anyhow::Result<()> {
