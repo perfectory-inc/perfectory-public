@@ -448,9 +448,9 @@ def pair_changes(
        scope that has one (`name_scopes`): under a related parent (the same parent, or one the pairs
        already carry it to), where one such code is the pair even when another old code names it too
        (a merger); else, for a 시군구 or a 읍면동, in its 시도 or one a 시도 pair carries it onto, where
-       the match must be unique both ways (`detail` `sido`), and where it is not, the candidates in
-       the 시군구 the pairs already move its 시군구 to (`sido_sigungu_move`). A 리 matches under its
-       parent only. It runs top-down, so a 시군구 paired here relates the 읍면동 under it. A code only a
+       the match must be unique both ways (`detail` `sido`); then, in two fixed steps
+       (`date_name_answers`), a code step 1 left is matched inside the 시군구 → 시군구 mapping the
+       pairs and step 1 show (`sigungu_mapping`). A 리 matches under its parent only. It runs top-down, so a 시군구 paired here relates the 읍면동 under it. A code only a
        pair of a source the parcel lineage does not read holds (지번 sets, a steward) is answered too:
        the same code is a second pair, another code none (root ADR-0645 §3).
     2. **Official parcel-number history** (`official:parcel-history`, root ADR-0150): the
@@ -828,40 +828,44 @@ def pair_changes(
     answered_by_name: set[str] = set()
 
     def date_name_answers(level: str) -> dict[str, tuple[str, str]]:
-        """The date + name rule (root ADR-0645 §4(b)) for the codes of `level` no official or code-table
-        pair holds: {old: (new, detail)}, scope by scope (`name_scopes`). Under the parent one candidate
-        is the pair. Wider, the old code's one candidate must be no other code's, and the codes the
-        narrower scope took are no longer candidates; where two remain, the ones in a 시군구 the pairs
-        already move the old 시군구 to (old 시군구 → new 시군구) are kept, and one both ways is the pair.
-        The only case that needs this today: 2026-07-01 인천 동구 금곡동 and 서구 금곡동, with a 금곡동
-        created that day in both 제물포구 and 검단구."""
+        """Inference A, the date + name rule (root ADR-0645 §4(b)), for the codes of `level` no official
+        or code-table pair holds: {old: (new, detail)}. One rule in two fixed steps; a candidate is a
+        code of the same level and own name created on the old code's 폐지일 (`name_candidates`).
+
+        1. The unique matches. Under the old code's parent (or a code the pairs carry it to) its one
+           candidate is the pair (detail ""), mergers included. Else, for a 시군구 or a 읍면동, in its
+           시도 its one candidate that is no other code's and not taken above (detail "sido").
+        2. Inside the mapping. The pairs and step 1 give a 시군구 → 시군구 mapping (old 시군구, new
+           시군구). A 시군구 or 읍면동 step 1 left is matched when, among its 시도 candidates in a 시군구
+           the mapping gives for its own, one is its and no other's (detail "sigungu_mapping"). Today
+           one case needs it: 2026-07-01 인천 동구 금곡동 and 서구 금곡동, with a 금곡동 created that
+           day in both 제물포구 and 검단구."""
 
         pending = [
             old for old in sorted(olds)
             if code_level(old) == level and old not in officially_held and old not in answered_by_name and named(old)
         ]
-        answers: dict[str, tuple[str, str]] = {}
-        taken: set[str] = set()
-        for index in range(2 if level in ("sigungu", "eupmyeondong") else 1):
-            candidates: dict[str, set[str]] = {}
-            for old in pending:
-                if old not in answers and (found := name_candidates(old, name_scopes(old)[index][1]) - taken):
-                    candidates[old] = found
-            if index == 0:
-                picked = {old: next(iter(news)) for old, news in candidates.items() if len(news) == 1}
-                answers.update({old: (new, "") for old, new in picked.items()})
-            else:
-                picked = one_to_one(candidates)
-                answers.update({old: (new, "sido") for old, new in picked.items()})
-                moves = {(old[:5], new[:5]) for old, news in successors.items() for new in news}
-                moves |= {(old[:5], new[:5]) for old, (new, _) in answers.items()}
-                left = {
-                    old: {new for new in news if (old[:5], new[:5]) in moves and new not in picked.values()}
-                    for old, news in candidates.items()
-                    if old not in picked
-                }
-                answers.update({old: (new, "sido_sigungu_move") for old, new in one_to_one(left).items()})
-            taken = {new for new, _ in answers.values()}
+        # Step 1: the unique matches.
+        under_parent = {old: found for old in pending if (found := name_candidates(old, name_scopes(old)[0][1]))}
+        answers = {old: (next(iter(news)), "") for old, news in under_parent.items() if len(news) == 1}
+        if level not in ("sigungu", "eupmyeondong"):
+            return answers
+        taken = {new for new, _ in answers.values()}
+        in_sido = {
+            old: found for old in pending
+            if old not in answers and (found := name_candidates(old, name_scopes(old)[1][1]) - taken)
+        }
+        answers.update({old: (new, "sido") for old, new in one_to_one(in_sido).items()})
+        # Step 2: inside the 시군구 mapping.
+        mapping = {(old[:5], new[:5]) for old, news in successors.items() for new in news}
+        mapping |= {(old[:5], new[:5]) for old, (new, _) in answers.items()}
+        taken = {new for new, _ in answers.values()}
+        inside = {
+            old: {new for new in news if (old[:5], new[:5]) in mapping and new not in taken}
+            for old, news in in_sido.items()
+            if old not in answers
+        }
+        answers.update({old: (new, "sigungu_mapping") for old, new in one_to_one(inside).items()})
         return answers
 
     while True:

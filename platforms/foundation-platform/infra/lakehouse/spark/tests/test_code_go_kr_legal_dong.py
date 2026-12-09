@@ -345,9 +345,9 @@ class DateNameScopeTest(unittest.TestCase):
         )
         self.assertEqual(got, {})
 
-    def test_of_two_candidates_the_one_in_the_sigungu_the_pairs_move_it_to(self):
-        # 정동 alone names 바구's 정동, so 가구 → 바구 is a move the pairs show; of 병동's two
-        # candidates it keeps the one in 바구.
+    def test_step_two_keeps_the_candidate_inside_the_sigungu_mapping(self):
+        # Step 1: 정동 alone names 바구's 정동, so the mapping holds 가구 → 바구. Step 2: of 병동's two
+        # candidates only the one in 바구 is inside it.
         rows = merged_table() + [
             row("9811010300", "합성도 가구 병동", "폐지", "9811000000", abolished=DAY),
             row("9811010400", "합성도 가구 정동", "폐지", "9811000000", abolished=DAY),
@@ -359,7 +359,7 @@ class DateNameScopeTest(unittest.TestCase):
         ]
         got = {p["old_code"]: (p["new_code"], p["detail"]) for p in cg.pair_changes(as_rows(table_html(rows))).pairs}
         self.assertEqual(got["9811010400"], ("9913010400", "sido"))
-        self.assertEqual(got["9811010300"], ("9913010300", "sido_sigungu_move"))
+        self.assertEqual(got["9811010300"], ("9913010300", "sigungu_mapping"))
 
     def test_two_sido_merged_into_one_both_pair_to_it(self):
         # 광주·전남 → 전남광주 (2026-07-01): under the parent one candidate is the pair even when the
