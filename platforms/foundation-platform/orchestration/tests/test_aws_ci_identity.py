@@ -1104,7 +1104,14 @@ class TheCiPipelineJobs(unittest.TestCase):
             # stack's providers or modules.
             others = [step.get("uses") for step in job["steps"] if step.get("uses") and not str(step["uses"]).startswith(("actions/checkout@", CONFIGURE))]
             self.assertEqual(others, [], job_id)
-        self.assertEqual(jobs["ci"]["outputs"], {"changes": "${{ steps.apply.outputs.changes }}"})
+        self.assertEqual(jobs["ci"]["outputs"], {"changes": "${{ steps.apply.outputs.changes }}",
+                                                 "previous": "${{ steps.apply.outputs.previous }}"})
+        # The CI's own permissions come from main's HEAD, never the release (W133, 2026-12-09: a release older than an
+        # applied fix put the older permissions back): no ref, and the history the record is compared against.
+        for job_id in ("ci", "ci-rollback"):
+            [checkout] = [step for step in jobs[job_id]["steps"] if str(step.get("uses", "")).startswith("actions/checkout@")]
+            self.assertNotIn("ref", checkout["with"], job_id)
+            self.assertEqual(checkout["with"]["fetch-depth"], 0, job_id)
         self.assertIn("--github-output", self.runs(jobs["ci"]))
         self.assertEqual(jobs["ci"]["concurrency"], jobs["ci-rollback"]["concurrency"])
 
@@ -1118,7 +1125,11 @@ class TheCiPipelineJobs(unittest.TestCase):
 
     def test_a_failed_self_check_rolls_the_ci_s_permissions_back_and_fails(self) -> None:
         job = self.jobs()["ci-rollback"]
-        self.assertEqual(job["needs"], ["target", "ci-check"])
+        self.assertEqual(job["needs"], ["target", "ci", "ci-check"])
+        # Back to what was last applied, which the ci job read from the state before its apply.
+        [back] = [step for step in job["steps"] if "aws-stack.py rollback ci" in str(step.get("run", ""))]
+        self.assertIn('--to "$PREVIOUS"', back["run"])
+        self.assertEqual(back["env"]["PREVIOUS"], "${{ needs.ci.outputs.previous }}")
         self.assertEqual(job["if"], "${{ !cancelled() && needs.ci-check.result == 'failure' }}")
         [checkout] = [step for step in job["steps"] if str(step.get("uses", "")).startswith("actions/checkout@")]
         self.assertEqual(checkout["with"]["fetch-depth"], 0, "the rollback reads an earlier commit")

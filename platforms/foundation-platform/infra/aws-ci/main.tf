@@ -70,3 +70,19 @@ provider "aws" {
     tags = local.contract.tags
   }
 }
+
+# The commit whose files this stack was applied from (scripts/deploy/aws-stack.py source_commit: the newest change to
+# them up to main's HEAD). Its state keeps it, so no run applies older files over newer ones (W133, 2026-12-09: an
+# aws-apply run applied its release's infra/aws-ci over the coordinator's newer apply and every plan failed), and a
+# rollback returns to it.
+variable "source_commit" {
+  type = string
+  validation {
+    condition     = can(regex("^[0-9a-f]{40}$", var.source_commit))
+    error_message = "source_commit is a 40-hex commit."
+  }
+}
+
+output "source_commit" {
+  value = var.source_commit
+}

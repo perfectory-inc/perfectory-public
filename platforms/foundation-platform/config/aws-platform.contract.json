@@ -191,7 +191,7 @@
       "ci": {
         "dir": "infra/aws-ci",
         "applied_by": "iam",
-        "variables": []
+        "variables": ["source_commit"]
       }
     },
     "stacks_reason": "variables: what the apply gives the stack, each one produced by scripts/deploy/aws-stack.py (read back from AWS, or taken from the release's verified images): every variable the stack declares without a default, and code_location_image, which is null only for a Lakekeeper that runs no release code (a test holds the list to the stack). after: the stack reads by name what the named one makes (the platform's network and alarm topic), and lakekeeper prod moves only after dev took the same commit (dev is the canary, root ADR-0624)."
