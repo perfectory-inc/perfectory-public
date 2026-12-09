@@ -200,25 +200,23 @@ class PairingTest(unittest.TestCase):
         })
         self.assertEqual(result.review, [])
 
-    def test_abolished_the_day_before_counts_as_the_same_day(self):
+    def test_abolished_the_day_before_is_not_the_same_change_its_dongs_roll_it_up(self):
         rows = merged_table()
         rows[2] = row("9811000000", "합성도 가구", "폐지", "9800000000", abolished="20990630")
         result = cg.pair_changes(as_rows(table_html(rows)))
-        self.assertIn(("9811000000", "9911000000"), {(p["old_code"], p["new_code"]) for p in result.pairs})
+        got = {p["old_code"]: (p["new_code"], p["source"]) for p in result.pairs}
+        self.assertEqual(got["9811000000"], ("9911000000", "derived:children"))
 
-    def test_created_the_day_before_the_abolition_counts_as_the_same_day(self):
-        # The incident (강원, 2023-06): the new 시도 and everything under it is dated the day before the
-        # old one's 폐지일. The rule read the 폐지일 and the day after, and paired none of them.
+    def test_created_the_day_before_the_abolition_is_not_the_same_change(self):
+        # 강원 51 (2023-06): the table dates the new codes the day before the old ones' 폐지일. The rule
+        # read that day too until 2026-12-09; the 30527 동 rows carry those 1,485 pairs, and leaving them
+        # to it lost no PNU (root ADR-0645 §4, measured 2026-12-09).
         rows = merged_table()
         for cells in rows:
             if cells[2] == "폐지":
                 cells[6] = cg._next_day(DAY)
         result = cg.pair_changes(as_rows(table_html(rows)))
-        self.assertEqual({(p["old_code"], p["new_code"]) for p in result.pairs}, {
-            ("9800000000", "9900000000"), ("9811000000", "9911000000"),
-            ("9811010100", "9911010100"), ("9811010200", "9911010200"),
-        })
-        self.assertEqual(result.review, [])
+        self.assertEqual(result.pairs, [])
 
     def test_two_days_apart_is_not_the_same_change(self):
         rows = merged_table()
@@ -283,7 +281,7 @@ class PairingTest(unittest.TestCase):
 
 
 class NameKeyRuleTest(unittest.TestCase):
-    """Rule 4 (root ADR-0645 §4(b)): the 동·리 the date + name rule leaves, by name without its 읍·면·동."""
+    """Rule 4 (root ADR-0645 §4(b)): the 읍면동 the date + name rule leaves, by its own name alone."""
 
     @staticmethod
     def pairs(*extra):
@@ -294,14 +292,16 @@ class NameKeyRuleTest(unittest.TestCase):
         ]))
         return {p["old_code"]: (p["new_code"], p["detail"]) for p in cg.pair_changes(table).pairs}
 
-    def test_a_myeon_promoted_to_an_eup_and_its_ri_keep_their_place(self):
+    def test_a_myeon_promoted_to_an_eup_is_left_to_the_official_record(self):
+        # 가면 → 가읍 is another name: the code table alone does not say it is the same place. The 30527
+        # 동 rows do (달성 구지면 → 구지읍, 2026-09-30, 15 of 15 codes).
         got = self.pairs(
             row("9731031000", "합성시 가군 가면", "폐지", "9731000000", created="20000101", abolished=DAY),
             row("9731025000", "합성시 가군 가읍", parent="9731000000", created=DAY),
             row("9731031021", "합성시 가군 가면 갑리", "폐지", "9731031000", created="20000101", abolished=DAY),
             row("9731025021", "합성시 가군 가읍 갑리", parent="9731025000", created=DAY),
         )
-        self.assertEqual(got, {"9731031000": ("9731025000", "name_key"), "9731031021": ("9731025021", "name_key")})
+        self.assertEqual(got, {})
 
     def test_a_code_a_recorded_jibun_pair_holds_is_answered_by_the_rule_too(self):
         # 2026-07-01: 인천 중구·동구·서구 동 codes held only by an earlier run's 지번 pair, which the
@@ -327,32 +327,38 @@ class NameKeyRuleTest(unittest.TestCase):
             ("9731010200", "9732010100", "parcel-jibun"),
         ])
 
-    def test_a_dong_moved_into_a_gu_set_up_the_next_day(self):
+    def test_a_dong_moved_into_a_gu_set_up_the_same_day(self):
+        got = self.pairs(
+            row("9731010100", "합성시 가군 갑동", "폐지", "9731000000", created="20000101", abolished=DAY),
+            row("9732000000", "합성시 나구", parent="9700000000", created=DAY),
+            row("9732010100", "합성시 나구 갑동", parent="9732000000", created=DAY),
+        )
+        self.assertEqual(got, {"9731010100": ("9732010100", "name_key")})
+
+    def test_a_gu_set_up_the_next_day_is_not_the_same_change(self):
+        # 화성 일반구 (2026-02-01, the day after the 폐지일): the 30527 동 rows carry it.
         got = self.pairs(
             row("9731010100", "합성시 가군 갑동", "폐지", "9731000000", created="20000101", abolished=DAY),
             row("9732000000", "합성시 나구", parent="9700000000", created=cg._next_day(DAY)),
             row("9732010100", "합성시 나구 갑동", parent="9732000000", created=cg._next_day(DAY)),
         )
-        self.assertEqual(got, {"9731010100": ("9732010100", "name_key")})
-
-    def test_a_row_abolished_the_day_it_was_created_is_not_a_place_to_move_to(self):
-        # The 직할시 rows of 1995-01-01: created and abolished the same day, in every 구 of the city.
-        got = self.pairs(
-            row("9731010100", "합성시 가군 갑동", "폐지", "9731000000", created="20000101", abolished=DAY),
-            row("9733000000", "합성시 다구", parent="9700000000", created=DAY),
-            row("9733010100", "합성시 다구 갑동", "폐지", "9733000000", created=DAY, abolished=DAY),
-        )
         self.assertEqual(got, {})
 
     def test_of_two_candidates_the_one_in_the_sigungu_the_pairs_move_it_to(self):
+        # 정동 alone names 바구's 정동, so 가구 → 바구 is a move the pairs show; of 병동's two
+        # candidates it keeps the one in 바구.
         rows = merged_table() + [
-            row("9811031000", "합성도 가구 병면", "폐지", "9811000000", abolished=DAY),
-            row("9911025000", "합성특별시 가구 병읍", parent="9911000000", created=DAY),
+            row("9811010300", "합성도 가구 병동", "폐지", "9811000000", abolished=DAY),
+            row("9811010400", "합성도 가구 정동", "폐지", "9811000000", abolished=DAY),
+            row("9913000000", "합성특별시 바구", parent="9900000000", created=DAY),
+            row("9913010300", "합성특별시 바구 병동", parent="9913000000", created=DAY),
+            row("9913010400", "합성특별시 바구 정동", parent="9913000000", created=DAY),
             row("9912000000", "합성특별시 나구", parent="9900000000", created=DAY),
-            row("9912025000", "합성특별시 나구 병읍", parent="9912000000", created=DAY),
+            row("9912010300", "합성특별시 나구 병동", parent="9912000000", created=DAY),
         ]
         got = {p["old_code"]: (p["new_code"], p["detail"]) for p in cg.pair_changes(as_rows(table_html(rows))).pairs}
-        self.assertEqual(got["9811031000"], ("9911025000", "name_key_sigungu_move"))
+        self.assertEqual(got["9811010400"], ("9913010400", "name_key"))
+        self.assertEqual(got["9811010300"], ("9913010300", "name_key_sigungu_move"))
 
     def test_a_renamed_sigungu_whose_dongs_keep_their_names_rolls_up_from_them(self):
         rows = merged_table()

@@ -314,18 +314,6 @@ def _next_day(value: str) -> str:
     return (datetime.strptime(value, "%Y%m%d") + timedelta(days=1)).strftime("%Y%m%d")
 
 
-def _previous_day(value: str) -> str:
-    return (datetime.strptime(value, "%Y%m%d") - timedelta(days=1)).strftime("%Y%m%d")
-
-
-def _change_days(abolished_on: str) -> tuple[str, str, str]:
-    """The days a code's successor may be dated on: its 폐지일, the day after (폐지일 = 생성일 − 1) and
-    the day before. The table dates one change either way round: 강원 51 was created 2023-06-11 and
-    42 abolished 2023-06-12, and the rule that read the day after alone paired none of its 1,473
-    codes (measured 2026-11-25)."""
-    return abolished_on, _next_day(abolished_on), _previous_day(abolished_on)
-
-
 def _under(code: str, ancestor: str) -> bool:
     """Whether `code` lies below `ancestor` in the code's own digits."""
 
@@ -350,33 +338,24 @@ DERIVED_SOURCES = ("derived:parcel-jibun:", "derived:code-go-kr:date+name:", "de
 # code table's own rules. A code only another source holds (지번 sets, a steward, a roll-up) is still
 # open to rule 4.
 OFFICIAL_PAIR_SOURCES = ("official:", "derived:code-go-kr:")
-# The end of a 읍·면·동 name that a promotion or a new parent changes while the place stays (구지면 → 구지읍).
-UNIT_SUFFIX = re.compile(r"(읍|면|동)$")
+def name_key(row: Mapping[str, str]) -> str | None:
+    """The name rule 4 matches a 읍면동 on (root ADR-0645 §4(b)): its own name, the last part of its full
+    name. None for every other level: a 리 or a 시군구 is paired by the date + name rule, the roll-up or
+    the official record."""
 
-
-def name_key(row: Mapping[str, str]) -> tuple[str, ...] | None:
-    """The name rule 4 matches a 동·리 on (root ADR-0645 §4(b)): a 읍면동 by its name without the
-    읍·면·동 at its end, a 리 by that stem of its 읍면 and its own name. None for a 시도 or 시군구."""
-
-    level = code_level(row["region_cd"])
     parts = row["full_name"].split()
-    if level == "eupmyeondong" and parts:
-        return (level, UNIT_SUFFIX.sub("", parts[-1]))
-    if level == "ri" and len(parts) >= 2:
-        return (level, UNIT_SUFFIX.sub("", parts[-2]), parts[-1])
-    return None
+    return parts[-1] if code_level(row["region_cd"]) == "eupmyeondong" and parts else None
 
 
 def name_key_candidates(rows: Sequence[Mapping[str, str]]) -> dict[str, set[str]]:
-    """{abolished 동·리: the codes of its level and name key (`name_key`) created on its 폐지일 or the
-    day after and not abolished that same day}: rule 4's candidates, read from the code table alone."""
+    """{abolished 읍면동: the 읍면동 codes of its name (`name_key`) created on its 폐지일}: rule 4's
+    candidates, read from the code table alone."""
 
-    created: dict[tuple[str, tuple[str, ...]], set[str]] = {}
+    created: dict[tuple[str, str], set[str]] = {}
     for row in rows:
         key = name_key(row)
-        born, ended = row.get("created_date") or "", row.get("abolished_date") or ""
-        # A row abolished the day it was created (the 직할시 rows of 1995-01-01) names no place to move to.
-        if key is not None and born and not (ended and ended <= born):
+        born = row.get("created_date") or ""
+        if key is not None and born:
             created.setdefault((born, key), set()).add(row["region_cd"])
     candidates: dict[str, set[str]] = {}
     for row in rows:
@@ -384,7 +363,7 @@ def name_key_candidates(rows: Sequence[Mapping[str, str]]) -> dict[str, set[str]
         day = row.get("abolished_date") or ""
         if key is None or row["status"] != ABOLISHED or not day:
             continue
-        found = (created.get((day, key), set()) | created.get((_next_day(day), key), set())) - {row["region_cd"]}
+        found = created.get((day, key), set()) - {row["region_cd"]}
         if found:
             candidates.setdefault(row["region_cd"], set()).update(found)
     return candidates
@@ -490,8 +469,7 @@ def pair_changes(
     0. A pair the change table already records (`decided`: a steward's `steward:<who>`, or an
        earlier run's) stands: the ledger is append-only, so what one run recorded is not undone by
        a later run that lacks its evidence.
-    1. **Date + name** (`derived:code-go-kr:date+name:<day>`): a code created the same day (or the
-       day after or before: the table dates one change either way round, `_change_days`), at the same level, under a related
+    1. **Date + name** (`derived:code-go-kr:date+name:<day>`): a code created the same day, at the same level, under a related
        parent (the same parent, or one the pairs already carry to it), whose name below the 시도 is
        the same. Exactly one such code is a pair. It runs top-down, so a 시군구 paired here relates
        the 읍면동 under it.
@@ -610,8 +588,7 @@ def pair_changes(
         return sorted(
             {
                 new["region_cd"]
-                for when in _change_days(day)
-                for new in created.get((when, level, leaf), [])
+                for new in created.get((day, level, leaf), [])
                 if new["region_cd"] != old and parent_code(new) in parents
             }
         )
@@ -655,9 +632,9 @@ def pair_changes(
 
     def change_window(old: str) -> set[str]:
         """The days `old`'s own change is dated on: its 폐지일 and the day after (폐지일 = 생성일 − 1
-        is the same change), or none when the table gives no 폐지일. The name rule also reads the
-        day before (`_change_days`); the official and 지번 evidence keep this window, so no recorded
-        pair is judged against evidence it was not judged against before."""
+        is the same change), or none when the table gives no 폐지일. The name rules read the 폐지일
+        alone; the official and 지번 evidence keep this window, so no recorded pair is judged against
+        evidence it was not judged against before."""
 
         row = by_code.get(old)
         day = row.get("abolished_date", "") if row else ""
