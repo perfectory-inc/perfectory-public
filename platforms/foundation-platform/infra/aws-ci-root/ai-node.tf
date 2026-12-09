@@ -253,7 +253,7 @@ resource "aws_iam_policy" "ai_node_guard" {
 }
 
 resource "aws_iam_role_policy_attachment" "ai_node_guard" {
-  for_each   = { plan = aws_iam_role.plan.name, apply = aws_iam_role.apply.name, canary = aws_iam_role.canary.name, cloudflare = aws_iam_role.cloudflare.name, alarm = aws_iam_role.alarm.name }
+  for_each   = { plan = aws_iam_role.plan.name, apply = aws_iam_role.apply.name, canary = aws_iam_role.canary.name, cloudflare = aws_iam_role.cloudflare.name, alarm = aws_iam_role.alarm.name, audit = aws_iam_role.audit.name }
   role       = each.value
   policy_arn = aws_iam_policy.ai_node_guard.arn
 }

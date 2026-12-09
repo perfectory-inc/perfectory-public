@@ -7,7 +7,7 @@
 # Each trusts GitHub's token for one subject: the plan role a pull request's run (and main's apply environment, for the
 # self-check after an apply of infra/aws-ci, root ADR-0640 D4: it reads only what the apply role there reads already,
 # and never the IAM pipeline's environment, whose job runs no third-party provider), the apply and canary roles main's
-# environment, the Cloudflare and alarm roles their own environments on main (tools/github/environments.json). The plan workflow asks for no token on a fork's pull request,
+# environment, the Cloudflare, alarm and audit writer roles their own environments on main (tools/github/environments.json). The plan workflow asks for no token on a fork's pull request,
 # and a fork's run waits for a maintainer's approval before it starts (tools/github/fork-pr-approval.json).
 # Made by infra/aws-ci until root ADR-0640, and adopted as they were.
 
@@ -52,7 +52,7 @@ data "aws_iam_policy_document" "apply_trust" {
 }
 
 data "aws_iam_policy_document" "environment_trust" {
-  for_each = toset([local.ci.cloudflare.environment, local.ci.alarm.environment])
+  for_each = toset([local.ci.cloudflare.environment, local.ci.alarm.environment, local.ci.audit.environment])
   statement {
     actions = ["sts:AssumeRoleWithWebIdentity"]
     principals {
@@ -117,6 +117,18 @@ resource "aws_iam_role" "alarm" {
   permissions_boundary = aws_iam_policy.ceiling.arn
 }
 
+# The audit chain's GitHub events are written by a role of their own (root ADR-0642's 2026-12-09 addendum): the apply
+# role, which the chain watches, writes none of its own inputs, and cannot assume this one (its guards refuse every
+# assume) nor change it (this layer's, as every CI role).
+resource "aws_iam_role" "audit" {
+  name                 = local.ci.audit.role
+  path                 = local.ci.path
+  description          = "Assumed by main's environment ${local.ci.audit.environment} of ${local.repository.full_name}: adds GitHub's events to the audit bucket, create-only (root ADR-0642)."
+  assume_role_policy   = data.aws_iam_policy_document.environment_trust[local.ci.audit.environment].json
+  max_session_duration = local.ci.audit.session_minutes * 60
+  permissions_boundary = aws_iam_policy.ceiling.arn
+}
+
 output "plan_role_arn" {
   value = aws_iam_role.plan.arn
 }
@@ -135,4 +147,8 @@ output "cloudflare_role_arn" {
 
 output "alarm_role_arn" {
   value = aws_iam_role.alarm.arn
+}
+
+output "audit_role_arn" {
+  value = aws_iam_role.audit.arn
 }
