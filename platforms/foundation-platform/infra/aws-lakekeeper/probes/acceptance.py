@@ -60,6 +60,19 @@ LAKEKEEPER_CONTRACT = "/opt/foundation-platform/current/config/lakekeeper-prod.c
 REQUIREMENTS = "duckdb==2.0.0 --hash=sha256:e38daf0acbad9de7ce892d402b68409519291ee16af3c2cba85ace3b085c7eaa\n"
 
 
+def container_memory_bytes():
+    """The task's memory limit (cgroup v2, then v1), or None outside a container."""
+    for path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            with open(path, encoding="utf-8") as file:
+                text = file.read().strip()
+        except OSError:
+            continue
+        if text.isdigit() and int(text) < 1 << 50:
+            return int(text)
+    return None
+
+
 def duckdb_connect():
     """A DuckDB connection with httpfs, avro and iceberg loaded from the image's files, automatic install and load off,
     each held to its contract's build."""
@@ -77,6 +90,11 @@ def duckdb_connect():
     os.makedirs(f"{WORK}/duckdb_tmp", exist_ok=True)
     con.execute(f"SET home_directory='{WORK}'; SET temp_directory='{WORK}/duckdb_tmp'; SET enable_progress_bar=false; "
                 "SET autoinstall_known_extensions=false; SET autoload_known_extensions=false")
+    # Under the task's memory, so a large T17 spills to temp_directory instead of being killed: lake-diff-current of an
+    # 887,188-row table ended in exit 137 at DuckDB's default limit (W121g, 2026-12-09).
+    limit = container_memory_bytes()
+    if limit:
+        con.execute(f"SET memory_limit='{int(limit * 0.6) >> 20}MiB'; SET preserve_insertion_order=false")
     with open(EXTENSIONS_CONTRACT, encoding="utf-8") as file:
         contract = json.load(file)
     library = con.execute("SELECT library_version FROM pragma_version()").fetchall()[0][0]
@@ -802,7 +820,8 @@ def step_lake_diff_current(old, new, columns, upto, limit="20"):
         return
     with open(TABLE_CONTRACTS, encoding="utf-8") as file:
         contract = json.load(file)["contracts"][new]
-    template, newest = contract.get("current_rows_sql"), (contract.get("current_row_latest") or {}).get("newest_first")
+    latest = contract.get("current_row_latest") or {}
+    template, newest = contract.get("current_rows_sql"), latest.get("newest_first")
     if not template or not newest:
         check(f"{new} keeps versions per key", "current_rows_sql", template)
         return
@@ -811,8 +830,18 @@ def step_lake_diff_current(old, new, columns, upto, limit="20"):
     ok, run = attach_both(con)
     if not ok:
         return
-    listed = ", ".join(names)
-    current = {side: template.replace("{columns}", listed).replace("{source}", table)
+    # Each row as its key and one hash of `columns` (W121g, 2026-12-09): the newest-version window then holds the key,
+    # the version and removal columns and the hash, not every compared column (an 887,188-row table with its
+    # geometry ran the task out of memory). A table whose current rows also need a predicate is read whole.
+    key = latest.get("key") or []
+    kept = list(dict.fromkeys([*key, *newest, *([latest["removal_column"]] if latest.get("removal_column") else [])]))
+    row_hash = "md5(concat_ws(chr(31), " + ", ".join(
+        f"coalesce(CAST({name} AS VARCHAR), chr(30))" for name in names) + "))"
+    slim = not contract.get("current_row_predicate") and bool(key)
+    listed = ", ".join([*key, "foundation_row_hash"] if slim else names)
+    source = (lambda table: f"(SELECT {', '.join(kept)}, {row_hash} AS foundation_row_hash FROM {table})") if slim \
+        else (lambda table: table)
+    current = {side: template.replace("{columns}", listed).replace("{source}", source(table))
                .replace("{filter}", f"{newest[0]} <= '{upto}'")
                for side, table in (("old", f"basin.{old}"), ("new", f"lk.{new}"))}
     for side, (one, other) in {"old_only": (current["old"], current["new"]),
@@ -824,7 +853,7 @@ def step_lake_diff_current(old, new, columns, upto, limit="20"):
         status, rows = run(f"SELECT * FROM {only} ORDER BY ALL LIMIT {int(limit)}")
         if not check(f"T17 current rows {side}: listed", 200, status):
             return
-        emit(note=f"T17 current rows {side}", columns=names, upto=upto, count=counted[0][0],
+        emit(note=f"T17 current rows {side}", columns=names, listed=listed, upto=upto, count=counted[0][0],
              rows=[[None if value is None else str(value) for value in row] for row in rows])
 
 
