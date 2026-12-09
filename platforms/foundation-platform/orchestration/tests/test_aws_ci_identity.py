@@ -224,7 +224,8 @@ def iam_statements() -> dict[str, dict]:
     attachments = aws_stack.stack(ROOT_STACK)["resource"]["aws_iam_role_policy_attachment"]
     # The other attachment is the AI node's own policy on its role (TheAiNode).
     # And the reads: ReadOnlyAccess and its floor on the plan and apply roles (TheReadsUnderReadOnlyAccess).
-    assert set(attachments) == {"iam", "ai_node", "ai_node_guard", "reads"}, set(attachments)
+    # And the production checks' guard on their role (TheCheckRole).
+    assert set(attachments) == {"iam", "ai_node", "ai_node_guard", "reads", "check_guard"}, set(attachments)
     attachment = attachments["iam"]
     assert (attachment["role"], attachment["policy_arn"]) == ("${aws_iam_role.iam.name}", "${aws_iam_policy.iam.arn}")
     assert body("aws_iam_policy.iam", ROOT_STACK)["policy"] == "${data.aws_iam_policy_document.iam.json}"
@@ -246,7 +247,7 @@ class TheFixedLayer(unittest.TestCase):
     """Root ADR-0640: what CI can grant itself is the ceiling, which only the SSO profile changes; who may assume a CI
     role is the fixed layer's too, and infra/aws-ci holds only what the roles may do."""
 
-    CI_ROLES = {"plan", "apply", "cloudflare", "alarm", "canary", "audit"}
+    CI_ROLES = {"plan", "apply", "cloudflare", "alarm", "canary", "audit", "check"}
 
     def test_every_ci_role_and_the_iam_pipeline_role_carry_the_ceiling(self) -> None:
         made = body("aws_iam_policy.ceiling", ROOT_STACK)
@@ -302,7 +303,7 @@ class TheFixedLayer(unittest.TestCase):
         self.assertEqual(arns(held[:4], ROOT_STACK), [root_roles, root_policies, workload_boundary(),
                                                       f"arn:aws:iam::{account}:oidc-provider/{ci()['oidc']['issuer']}"])
         for address, block in made["aws_iam_policy"].items():
-            if address not in ("workload_boundary", "ai_node"):  # ai_node_guard sits under the root path
+            if address not in ("workload_boundary", "ai_node"):  # ai_node_guard and check_guard sit under the root path
                 self.assertEqual(block["path"], "${local.ci.root.path}", f"aws_iam_policy.{address}")
         themselves = cap["NeverTheCiRolesThemselves"]
         self.assertEqual(themselves["resources"], ["${local.ci_roles}"])
@@ -1391,6 +1392,57 @@ class TheEdgeRoles(unittest.TestCase):
                          (["kms:*"], [{"type": "AWS", "identifiers": ["arn:aws:iam::${local.account}:root"]}]))
         self.assertNotIn("dynamic", policy)
         self.assertNotIn("temporary_key_users", ci()["cloudflare"])
+
+
+class TheCheckRole(unittest.TestCase):
+    """Root ADR-0648: the production checks' role, which main of the private operations repository assumes, can ever
+    only start the check task with its own roles in the platform's cluster and read its log (infra/aws-ci-root
+    check.tf). That repository has no environment and no branch rule on GitHub Free, so this is held by the fixed
+    layer, never by a merged change of infra/aws-ci."""
+
+    def test_it_trusts_a_run_of_main_of_the_operations_repository_and_nothing_else(self) -> None:
+        check, owner = ci()["check"], IDENTITY["owner"]
+        values = EachRoleTrustsOneSubject.trust(self, "data.aws_iam_policy_document.check_trust")
+        self.assertEqual(values, [f"repo:{owner['login']}@{owner['id']}/perfectory-ops@1421644466:ref:refs/heads/main"])
+        # The same organization as this repository, by its id (the subject is the immutable one, as this repository's).
+        self.assertEqual(check["repository"]["full_name"], f"{owner['login']}/{check['repository']['name']}")
+        role = body("aws_iam_role.check", ROOT_STACK)
+        self.assertEqual((role["name"], role["path"], role["assume_role_policy"]),
+                         ("${local.ci.check.role}", "${local.ci.path}", "${data.aws_iam_policy_document.check_trust.json}"))
+
+    def test_its_guard_holds_it_to_starting_the_check_task_and_reading_its_log(self) -> None:
+        guard = statements("data.aws_iam_policy_document.check_guard", ROOT_STACK)
+        account, region, check = contract()["account"]["id"], contract()["region"], ci()["check"]
+        self.assertEqual({sid: each["effect"] for sid, each in guard.items()}, dict.fromkeys(guard, "Deny"))
+        only = guard["OnlyStartTheCheckAndReadItsLog"]
+        self.assertEqual(only["resources"], ["*"])
+        # Reads, and the three calls that start the task: run it, hand it its roles, tag it as it starts.
+        self.assertEqual([action for action in only["not_actions"] if not READ_VERB.match(action)], ["ecs:RunTask", "ecs:TagResource", "iam:PassRole"])
+        self.assertEqual(arns(guard["OnlyTheCheckTask"]["not_resources"], ROOT_STACK),
+                         [f"arn:aws:ecs:{region}:{account}:task-definition/{check['task']['family']}:*"])
+        self.assertEqual(arns(guard["OnlyThePlatformsTasks"]["not_resources"], ROOT_STACK),
+                         [f"arn:aws:ecs:{region}:{account}:task/{contract()['ecs']['cluster']}/*"])
+        # An override of the task's roles is a PassRole too: the check runs as its own two roles or not at all.
+        self.assertEqual(arns(guard["OnlyTheCheckTasksRoles"]["not_resources"], ROOT_STACK),
+                         [f"arn:aws:iam::{account}:role/{check['task'][role]}" for role in ("role", "execution_role")])
+        self.assertEqual(arns(guard["OnlyTheChecksLog"]["not_resources"], ROOT_STACK),
+                         [f"arn:aws:logs:{region}:{account}:log-group:{check['task']['log_group']}:log-stream:*"])
+        [cluster] = guard["OnlyInThePlatformsCluster"]["condition"]
+        self.assertEqual((cluster["test"], cluster["variable"], arns(cluster["values"], ROOT_STACK)),
+                         ("ArnNotEquals", "ecs:cluster", [f"arn:aws:ecs:{region}:{account}:cluster/{contract()['ecs']['cluster']}"]))
+        self.assertEqual(guard["OnlyToTheTasks"]["condition"],
+                         [{"test": "StringNotEquals", "variable": "iam:PassedToService", "values": ["ecs-tasks.amazonaws.com"]}])
+        self.assertEqual(guard["TagsOnlyAsTheCheckStarts"]["condition"],
+                         [{"test": "StringNotEquals", "variable": "ecs:CreateAction", "values": ["RunTask"]}])
+        # The guard stays on: this layer's policy on this layer's attachment, which the IAM pipeline role never detaches.
+        policy = body("aws_iam_policy.check_guard", ROOT_STACK)
+        self.assertEqual((policy["path"], policy["policy"]), ("${local.ci.root.path}", "${data.aws_iam_policy_document.check_guard.json}"))
+        attached = body("aws_iam_role_policy_attachment.check_guard", ROOT_STACK)
+        self.assertEqual((attached["role"], attached["policy_arn"]), ("${aws_iam_role.check.name}", "${aws_iam_policy.check_guard.arn}"))
+        # The task's roles are under the managed names, the only ones the apply role may make (infra/aws makes them).
+        for name in (check["task"]["role"], check["task"]["execution_role"]):
+            self.assertTrue(any(name.startswith(f"{prefix}-") for prefix in ci()["managed_names"]), name)
+
 
 if __name__ == "__main__":
     unittest.main()

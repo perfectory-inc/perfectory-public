@@ -171,6 +171,23 @@
       "session_minutes": 60,
       "reason": "Root ADR-0642 (2026-12-09 addendum): the GitHub events' writer (.github/workflows/audit-events.yml, GitHub environment audit-events, main only) lists the audit bucket's github/ prefix and adds what it lacks, create-only, and nothing else. Its own role, not the apply role: the role the audit watches neither writes its own audit inputs nor assumes or changes this one (the role and its trust are the fixed layer's, its policy the IAM pipeline's)."
     },
+    "check": {
+      "role": "perfectory-ci-check",
+      "repository": {
+        "full_name": "perfectory-inc/perfectory-ops",
+        "name": "perfectory-ops",
+        "id": 1421644466
+      },
+      "ref": "refs/heads/main",
+      "session_minutes": 60,
+      "task": {
+        "family": "perfectory-platform-check",
+        "role": "perfectory-platform-check",
+        "execution_role": "perfectory-platform-check-execution",
+        "log_group": "/perfectory-platform/check"
+      },
+      "reason": "Root ADR-0648: a worker's read-only check of production runs in AWS as the check task, started by the private repository perfectory-ops (workflow_dispatch on main; its run summaries and artifacts are private, so they may carry row-level results), never by a laptop's SSO session. The repository is in the organization of tools/github/repository-identity.json (its OIDC subject is immutable, as this one's). GitHub Free gives a private repository neither an environment nor a branch rule, so the role trusts main's ref subject, which GitHub's token carries only for a run of main, and what the role can ever do is held by the fixed layer (infra/aws-ci-root check.tf, check_guard): start the check task (task.family) with its two roles in the platform's cluster, find the subnets and security group to start it in, and read its log group; infra/aws-ci grants it that. The check's command is an override IAM cannot condition, so what a check reads is bounded by the check task's own role (infra/aws), which carries the platform's one read-only reader policy."
+    },
     "stacks": {
       "lakekeeper-dev": {
         "dir": "infra/aws-lakekeeper",
