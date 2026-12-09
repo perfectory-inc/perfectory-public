@@ -1,6 +1,6 @@
 # ADR 0288: 모든 필지 원천은 하나의 place-identity 해석기로 수렴하고, 모든 개편 종류를 흡수하며, 조용히 실패하지 않는다
 
-- Status: Accepted — §4(신뢰도 점수·스튜어드 큐)는 [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md)가 대체(Superseded in part by ADR-0645)
+- Status: Accepted — §4(신뢰도 점수·스튜어드 큐)는 [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md)가 대체(Superseded in part by ADR-0645); §1("적재 입구에서" 한 번 정한다)은 [ADR-0646](./0646-every-parcel-source-reaches-a-place-in-three-steps-a-pnu-as-of-its-own-date-one-bridge-to-place-id-and-joins-on-place-id-only.md)이 대체(매 빌드 다시 놓는다, Superseded in part by ADR-0646)
 - Date: 2026-10-20
 - Builds on: [ADR-0103](./0103-place-identity-outlives-administrative-code-changes.md)(안정 ID·시간 사전·적재 입구 해석기·스튜어드),
   [ADR-0113](./0113-parcel-lineage-absorbs-reorganizations-and-gates-every-map-bake.md)(필지 계보가 개편을 흡수),

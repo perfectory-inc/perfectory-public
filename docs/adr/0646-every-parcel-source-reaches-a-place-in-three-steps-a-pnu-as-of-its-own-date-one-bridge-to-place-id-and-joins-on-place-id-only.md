@@ -1,11 +1,11 @@
 # ADR 0646: 모든 필지 원천은 세 단계로 장소에 닿는다 — 원천 날짜의 PNU, 다리 하나로 place_id, place_id 로만 잇는다
 
-- Status: Proposed — EGM 설계 검토(2026-12-10: 세 단계의 꼴은 받아들임, 코드 전 필수 9)를 반영했다. 사장 승인 전에는 코드를 쓰지 않는다.
+- Status: Accepted — 사장 승인 2026-12-10("일단 시작해"). 코드는 워킹 스켈레톤으로 간다: 건축물대장 한 조각을 1·2·3단계 끝까지 만들어 실데이터로 그림자 실행하고, 나머지 원천은 같은 뼈대에 하나씩 붙인다.
 - Date: 2026-12-09
 - Supersedes in part: [ADR-0288](./0288-every-parcel-source-converges-on-one-place-identity.md) §1("적재 입구에서" 한 번 정한다), [ADR-0482](./0482-a-parcel-source-is-placed-on-the-served-editions-form-of-its-code-and-a-codeless-public-sale-by-its-address.md) §1(`served_forms` 는 다리 읽기 하나로 접힌다), [ADR-0483](./0483-every-parcel-source-gold-row-carries-its-parcels-place-id-and-unresolved-rows-share-one-steward-queue.md) §2(다리에서 고르는 기간)·§4(가드의 범위)·§6(기준 아래 묶음 연결 스위치)
 - Builds on: [ADR-0103](./0103-place-identity-outlives-administrative-code-changes.md)(안정 ID), [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md)(공식 우선·방법 목록 하나), [ADR-0329](./0329-official-evidence-supersedes-a-recorded-inference-automatically.md)(공식이 추정을 바꾸는 모양만; 결정은 ADR-0645 가 대체), [ADR-0481](./0481-the-parcel-place-id-release-runs-region-by-region-inside-the-parcel-registry-cycle-for-the-regions-whose-inputs-moved.md)(place_id 릴리스), [ADR-0405](./0405-a-masked-deal-links-to-its-main-lot-group-when-one-parcel-is-not-measured-enough.md)(가린 거래), [ADR-0147](./0147-by-pnu-documents-are-served-from-section-packs.md)(묶음 파일)
 
-2026-12-10: Proposed 유지 — EGM 필수 9 를 반영했다. 빠진 것은 사장 승인과 측정 둘(#2180: 실거래 행 수가 달라진 까닭, 경매 면적 글의 전용면적)이다. 지금 이 ADR 을 인용하는 코드는 측정 프로브(`probes/acceptance.py`·`probes/measure.py`)뿐이다.
+2026-12-10: EGM 설계 검토(세 단계의 꼴은 받아들임, 코드 전 필수 9)를 반영한 뒤 사장이 승인했다.
 
 ## Context
 
@@ -73,7 +73,7 @@
 
 - 추정 B 의 "속성"은 지목과 면적이다. 사라진 필지의 속성은 대부분 토지특성에서 온다(19,349). 소유 구분은 토지대장 판에 남은 946 에만 있다. 그래서 소유는 짝 찾기 열쇠가 될 수 없다.
 - 실거래의 "지난 PNU" 875,843 은 추정 대상이 아니다. 실거래의 기준 날짜는 거래일이라(§0), 2단계(다리)가 그날로 놓는다.
-- 실거래 숫자는 12-09 측정이다. 12-10 재측정은 행 수가 크게 달랐다(⟨측정 #2180⟩).
+- 실거래 숫자는 12-09 측정이다. 12-10 재측정은 행 수가 크게 달랐다. 어느 카탈로그(Lakekeeper·Basin)를 읽었는지가 기록되지 않았고, 그 기록은 #2180 이 더한다.
 
 ## Decision
 
@@ -194,7 +194,7 @@
    - **추정 B(판 사이에 기록 없이 사라진 필지 33,579):** 규칙을 두지 않는다. ADR-0645 가 짝찾기를 선반에 올렸다. 모두 `retired_without_history` 로 남고, 공식 기록이 오면 놓인다.
    - **경매·공매 주소 글 나머지(380·1,419 행):** 엔진을 쓰지 않는다. 대부분 정보가 없는 갈래다(블록·롯트, 원천 코드 없음, 필지 없음). 이유 칸이 갈래를 적는다.
    - **실거래 동 이름:** 정확히 하나는 "이름 일치"(추정)다. 건물이 하나뿐이고 이름이 다르면 "필지의 유일한 건물"(추정)이다. 안 맞음과 대장 행 없음은 이유로 남는다.
-   - **경매 동·호:** 정확히 하나와 층 접두를 뺀 하나는 "호 이름 일치"(추정)다. 층 접두 빼기는 그 규칙의 선언된 정규화다. 여럿은 둘째 선언 열쇠(전용면적 일치)로 가른다(⟨측정 #2180⟩). 안 맞음과 대장 행 없음은 이유로 남는다.
+   - **경매 동·호:** 정확히 하나와 층 접두를 뺀 하나는 "호 이름 일치"(추정)다. 층 접두 빼기는 그 규칙의 선언된 정규화다. 여럿은 둘째 선언 열쇠(전용면적 일치)로 가른다. 경매의 면적 글이 전용면적인지는 경매 PR 이 실데이터로 확인한다. 안 맞음과 대장 행 없음은 이유로 남는다.
 3. **Splink 4 는 들이지 않는다.** 잰 나머지는 모두 작거나, 정보가 없어 어떤 매처도 풀 수 없는 갈래다. 흐린 나머지가 크고 다양한 원천이 생기면 그때 잰다. Splink 는 Python 이라 사장의 Rust 우선과 어긋난다.
 
 ### 9. "출처 이력 없음" 진단
