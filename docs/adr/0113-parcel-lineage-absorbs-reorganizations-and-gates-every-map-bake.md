@@ -208,8 +208,8 @@
   - **등록된 판의 ID 는 스튜어드만 옮긴다(코디네이터 D2).** 판을 등록하면 그 ID 들은 발행된 것이다. 그 뒤에 파생이 더 강한 근거를 찾아도
     (계보 규칙 v3 로 다시 파생, 늦게 온 공식 기록) 계보 행만 늘고 `upgrade` 는 ID 를 옮기지 않는다. `upgrade` 의 짝은 스튜어드가 정한
     후계(`evidence_kind = steward`)뿐이다. 이전 규칙(Python `parcel_identity.upgrade`)은 더 강한 파생 링크로도 임시 ID 를 redirect 했다.
-  - **남는 것.** `missing` 인 ID 를 닫는 것은 다음에 그 PNU 를 옛 쪽으로 이름 대는 계보다. W134 의 계보 v3(공식 말소 사건, 도형 겹침,
-    스튜어드)가 그 근거를 낸다. 이미 등록한 판 쌍의 ID 는 다시 정하지 않는다(D2).
+  - **남는 것.** `missing` 인 ID 를 닫는 것은 공식 사건뿐이다(root ADR-0645 §6: 코드 변경, NA/13 말소 줄, 30527 기록, 대장의 종료).
+    이미 등록한 판 쌍의 ID 는 다시 정하지 않는다(D2).
   - 시험: `parcel_registry_stage/tests.rs` 의 `a_parcel_an_edition_lacks_without_evidence_keeps_its_id_and_returns_with_it`,
     `a_steward_decision_from_a_missing_parcel_joins_the_two_ids`, `stronger_derived_evidence_on_a_registered_edition_moves_no_published_id`,
     `the_fold_is_parcel_identitys_and_stronger_derived_links_redirect_nothing`, 그리고

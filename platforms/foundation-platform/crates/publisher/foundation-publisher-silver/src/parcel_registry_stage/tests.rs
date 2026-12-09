@@ -234,7 +234,7 @@ fn an_advance_appends_the_rows_parcel_identity_appends() -> anyhow::Result<()> {
 }
 
 /// The edition-gap incident: 202610 lacked 92,336 parcels of 48 that 202609 and 202611 hold. A
-/// PNU an edition lacks with no lineage link at evidence_weak or stronger (none, or only one a
+/// PNU an edition lacks with no lineage link at `evidence_weak` or stronger (none, or only one a
 /// steward has yet to decide) keeps its id, and the edition that holds it again keeps the same id.
 #[test]
 fn a_parcel_an_edition_lacks_without_evidence_keeps_its_id_and_returns_with_it(
@@ -287,7 +287,7 @@ fn a_parcel_an_edition_lacks_without_evidence_keeps_its_id_and_returns_with_it(
     assert_eq!((retired, missing), (0, 2));
 
     let (_returned, stage) = self::stage()?;
-    let mut held = registry.clone();
+    let mut held = registry;
     held.extend(gap_rows);
     put_registry(&stage, &held)?;
     put_after(
