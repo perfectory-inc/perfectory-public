@@ -42,8 +42,8 @@ pub const LINEAGE_TABLE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
 pub const LINEAGE_RUN_TABLE: &str = crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// The rules of the chain of ids this stage reads and writes (`id_rules_version`).
 ///
-/// Root ADR-0113 2026-12-09 addendum: `v2` carries an id over the lineage of the current lineage rules
-/// ([`crate::parcel_lineage_stage::RULES_VERSION`]) and its stewards' decisions alone, along the four
+/// Root ADR-0113 2026-12-09 addendum: `v2` carries an id over the current lineage
+/// ([`crate::parcel_lineage_stage::current_lineage`]) and its stewards' decisions alone, along the four
 /// official relations of root ADR-0645 (`step.sql`'s `carry`). A chain reads only its own rows.
 pub const ID_RULES_VERSION: &str = "parcel-identity.v2";
 /// The chain before [`ID_RULES_VERSION`]: readers take it until the new chain has caught up
@@ -397,7 +397,6 @@ pub fn advance_regions(
         .collect::<Vec<_>>()
         .join(", ");
     let to = literal(snapshot);
-    let rules = literal(crate::parcel_lineage_stage::RULES_VERSION);
     let to_counts = text_rows(
         stage,
         &format!(
@@ -429,14 +428,14 @@ pub fn advance_regions(
         .collect::<BTreeSet<_>>();
     let lineage = current_lineage_at(lineage_pin, pins)?;
     let mut pairs = connection.prepare(&format!(
-        "SELECT DISTINCT from_snapshot_id FROM {lineage} WHERE to_snapshot_id = {to} AND rules_version = {rules}"
+        "SELECT DISTINCT from_snapshot_id FROM {lineage} WHERE to_snapshot_id = {to}"
     ))?;
     let pairs = pairs
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<BTreeSet<_>, _>>()?;
     let mut sides = connection.prepare(&format!(
         "SELECT DISTINCT from_snapshot_id, substr(predecessor_pnu, 1, 2), substr(successor_pnu, 1, 2) FROM {lineage} \
-         WHERE to_snapshot_id = {to} AND rules_version = {rules} AND coalesce(predecessor_pnu, '') <> '' \
+         WHERE to_snapshot_id = {to} AND coalesce(predecessor_pnu, '') <> '' \
            AND substr(predecessor_pnu, 1, 2) <> substr(successor_pnu, 1, 2)"
     ))?;
     let sides = sides
