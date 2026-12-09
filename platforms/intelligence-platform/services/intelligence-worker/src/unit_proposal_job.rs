@@ -34,7 +34,7 @@ struct BuildingRegisterUnitRequestBatch {
 
 impl BuildingRegisterUnitProposalJobConfig {
     pub fn from_env() -> Result<Self, String> {
-        Self::from_lookup(|key| std::env::var(key).ok())
+        Self::from_lookup(crate::environment::lookup)
     }
 
     fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
@@ -68,7 +68,7 @@ impl BuildingRegisterUnitProposalJobConfig {
 }
 
 pub fn building_register_unit_proposal_dry_run_enabled_from_env() -> Result<bool, String> {
-    building_register_unit_proposal_dry_run_enabled_from_lookup(|key| std::env::var(key).ok())
+    building_register_unit_proposal_dry_run_enabled_from_lookup(crate::environment::lookup)
 }
 
 fn building_register_unit_proposal_dry_run_enabled_from_lookup(

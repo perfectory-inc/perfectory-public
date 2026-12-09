@@ -158,10 +158,10 @@ pub fn inbound_auth_config_from_lookup(
 
     let principal = if required {
         Some(InboundPrincipalConfig::new(
-            required_env(&lookup, "INTELLIGENCE_INBOUND_SERVICE_SUBJECT_ID")?,
-            required_env(&lookup, "INTELLIGENCE_INBOUND_SERVICE_TENANT_ID")?,
-            required_env(&lookup, "INTELLIGENCE_INBOUND_SERVICE_PRODUCT_ID")?,
-            parse_actions(&required_env(
+            required_setting(&lookup, "INTELLIGENCE_INBOUND_SERVICE_SUBJECT_ID")?,
+            required_setting(&lookup, "INTELLIGENCE_INBOUND_SERVICE_TENANT_ID")?,
+            required_setting(&lookup, "INTELLIGENCE_INBOUND_SERVICE_PRODUCT_ID")?,
+            parse_actions(&required_setting(
                 &lookup,
                 "INTELLIGENCE_INBOUND_SERVICE_ACTIONS",
             )?)?,
@@ -179,7 +179,7 @@ pub fn inbound_auth_config_from_lookup(
     })
 }
 
-fn required_env(
+fn required_setting(
     lookup: &impl Fn(&str) -> Option<String>,
     key: &str,
 ) -> Result<String, RuntimeSecurityError> {

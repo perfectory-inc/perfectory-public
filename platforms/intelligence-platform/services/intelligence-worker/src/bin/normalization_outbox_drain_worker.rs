@@ -16,7 +16,6 @@
 //! See [`intelligence_worker::outbox_worker::DrainConfig`] for optional tuning
 //! variables (`NORMALIZATION_OUTBOX_DRAIN_BATCH_SIZE`, etc.).
 
-use std::env;
 use std::io;
 
 use intelligence_worker::outbox_worker::{
@@ -36,7 +35,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Guard: the drain worker requires a durable outbox store.  An in-memory
     // outbox cannot be drained across processes — records would be invisible to
     // any other process and lost on restart.
-    if env::var("DATABASE_URL")
+    if intelligence_worker::environment::lookup("DATABASE_URL")
         .unwrap_or_default()
         .trim()
         .is_empty()
@@ -60,14 +59,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
 
     // Parse drain worker configuration from environment.
-    let config = drain_config_from_lookup(|key| env::var(key).ok())
+    let config = drain_config_from_lookup(intelligence_worker::environment::lookup)
         .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
 
     // Lease-vs-batch invariant check.
     // Foundation submit timeout shares the same default (10) as the
     // foundation submitter's HTTP client timeout.
     let foundation_submit_timeout_secs =
-        foundation_submit_timeout_seconds_from_lookup(|key| env::var(key).ok());
+        foundation_submit_timeout_seconds_from_lookup(intelligence_worker::environment::lookup);
     let lease_secs = config.lease.as_secs();
     if config.batch_size as u64 * foundation_submit_timeout_secs >= lease_secs {
         tracing::warn!(

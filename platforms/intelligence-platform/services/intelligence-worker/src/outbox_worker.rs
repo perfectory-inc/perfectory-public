@@ -33,7 +33,7 @@ impl Default for DrainConfig {
 
 pub fn foundation_submitter_from_env(
 ) -> Result<Option<Arc<dyn FoundationNormalizationSubmitter>>, FoundationSubmissionError> {
-    let lookup = |key: &str| std::env::var(key).ok();
+    let lookup = crate::environment::lookup;
     let Some(base_url) = lookup("FOUNDATION_PLATFORM_BASE_URL") else {
         return Ok(None);
     };
@@ -60,7 +60,7 @@ pub fn foundation_submitter_from_env(
 
 pub async fn durable_outbox_from_env(
 ) -> Result<Arc<dyn NormalizationOutboxPort>, FoundationSubmissionError> {
-    let lookup = |key: &str| std::env::var(key).ok();
+    let lookup = crate::environment::lookup;
     let database_url = lookup("DATABASE_URL").unwrap_or_default();
     let timeout_seconds = lookup("DATABASE_TIMEOUT_SECONDS")
         .map(|value| {
@@ -354,6 +354,21 @@ mod tests {
         drain_config_from_lookup, foundation_platform_workload_token_provider_from_lookup,
         foundation_submit_timeout_seconds_from_lookup, DrainConfig,
     };
+
+    /// Every name the drain builders ask for is declared in `environment.rs`, the worker's only path
+    /// to the environment (W137b).
+    #[test]
+    fn every_name_the_drain_builders_read_is_declared() {
+        let declared = |key: &str| -> Option<String> {
+            assert!(
+                crate::environment::NAMES.contains(&key),
+                "{key} is read but not declared in environment.rs"
+            );
+            None
+        };
+        let _ = drain_config_from_lookup(declared);
+        let _ = foundation_submit_timeout_seconds_from_lookup(declared);
+    }
 
     #[test]
     fn drain_config_defaults_when_no_env_vars() {
