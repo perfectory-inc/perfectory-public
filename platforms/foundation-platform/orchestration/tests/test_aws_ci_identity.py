@@ -631,6 +631,29 @@ class TheAiNode(unittest.TestCase):
         self.assertEqual(granted["PutTheAgentsMetrics"]["condition"],
                          [{"test": "StringEquals", "variable": "cloudwatch:namespace", "values": ["CWAgent"]}])
 
+    def test_whoever_asks_nothing_reaches_the_node_but_an_association_of_its_document(self) -> None:
+        # Root ADR-0643, 2026-12-09 addendum: closed on the node's side, so it holds for every principal of the account
+        # (a stack's role, a Lambda's, a user, an administrator), not for a list of them. Run Command, sessions, an
+        # automation's runCommand step and a maintenance window's task reach the agent only over the message channels;
+        # the agent fetches an association's document with the node's own credentials.
+        granted = statements("data.aws_iam_policy_document.ai_node", ROOT_STACK)
+        allowed = [action for statement in granted.values() if statement.get("effect", "Allow") == "Allow"
+                   for action in statement["actions"]]
+        for channel in ("ec2messages", "ssmmessages"):
+            self.assertEqual([action for action in allowed if fnmatch.fnmatchcase(channel, action.split(":")[0])], [], channel)
+        channel = granted["NoMessageChannel"]
+        self.assertEqual((channel["effect"], channel["actions"], channel["resources"]),
+                         ("Deny", ["ec2messages:*", "ssmmessages:*"], ["*"]))
+        other = granted["NoOtherDocument"]
+        self.assertEqual((other["effect"], other["actions"], other["not_resources"]),
+                         ("Deny", ["ssm:GetDocument"], ["${local.ai_node_document}"]))
+        for sid, statement in granted.items():
+            if statement.get("effect", "Allow") == "Allow" and any(fnmatch.fnmatchcase("ssm:GetDocument", action) for action in statement["actions"]):
+                self.assertEqual(statement["resources"], ["${local.ai_node_document}"], sid)
+        # The association path stands without the channels: list, fetch, report, heartbeat.
+        self.assertLessEqual({"ssm:ListInstanceAssociations", "ssm:GetDocument", "ssm:UpdateInstanceAssociationStatus",
+                              "ssm:UpdateInstanceInformation"}, set(allowed))
+
     def test_the_document_runs_only_a_commit_of_main(self) -> None:
         document = body("aws_ssm_document.ai_node_converge", ROOT_STACK)
         self.assertEqual((document["name"], document["document_type"]), ("${local.ai_node.document}", "Command"))
