@@ -8,7 +8,7 @@
       "version": "24.04"
     },
     "hostname": "ai-server",
-    "$comment": "Measured 2026-12-09: Ubuntu 24.04.4, kernel 6.8, RTX 3060 8 GiB with nvidia-driver-595-server (595.71.05), 62 GiB, / on SATA (240 GB) and /data on HDD (1.8 TB), both ext4."
+    "$comment": "Measured 2026-12-09: Ubuntu 24.04.4, kernel 6.8, RTX 3060 8 GiB with nvidia-driver-595-open (595.71.05) and Ubuntu's prebuilt modules linux-modules-nvidia-595-open-<kernel>, 62 GiB, / on SATA (240 GB) and /data on HDD (1.8 TB), both ext4."
   },
   "agents": {
     "amazon-ssm-agent": {
@@ -40,6 +40,15 @@
       "syslog": "/var/log/syslog",
       "ssm-agent": "/var/log/amazon/ssm/amazon-ssm-agent.log"
     }
+  },
+  "gpu_unit": {
+    "$comment": "The kernel and the NVIDIA driver are one unit (measured 2026-12-09): Ubuntu's prebuilt module for a kernel (modules, then the kernel release) is built against one driver version, and a new driver removes the old kernels' modules. kernel is the one GRUB boots: the host deploy's one-off step ai-node-boot-kernel (platforms/foundation-platform/scripts/ops/ai-node-boot-kernel.sh, which carries a copy a test holds equal) keeps GRUB's saved entry on it while it has the installed driver's module, else on the newest kernel that has it, and apt runs it again after every package change. driver is the package and version installed. The unit moves (to kernel 6.8.0-155 with driver 595.112.07) only after W130's P3 has moved the foundation services off the node, as one playbook step with its reboot and checks (coordinator, 2026-12-09).",
+    "driver": {
+      "package": "nvidia-driver-595-open",
+      "version": "595.71.05-0ubuntu0.24.04.1"
+    },
+    "modules": "linux-modules-nvidia-595-open",
+    "kernel": "6.8.0-124-generic"
   },
   "foreign_data": [
     {

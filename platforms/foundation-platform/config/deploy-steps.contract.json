@@ -45,6 +45,10 @@
       "$comment": "one-off: scripts/ops/confine-hand-installed-litellm.sh says when it ends. Runs once per host (and again only if the script changes, or while it kept the unit or waited for a connection): the LiteLLM gateway installed by hand listened on 0.0.0.0:4000 with no master key (measured 2026-12-09, W133; every request in its journal came from 127.0.0.1), so a root drop-in binds it to 127.0.0.1 without editing the hand unit, the running service is restarted when no connection is open, and a listener left beyond loopback fails the step. The managed gateway behind the tunnel (orca W133 B2) replaces it.",
       "inputs": ["scripts/ops/confine-hand-installed-litellm.sh"]
     },
+    "ai-node-boot-kernel": {
+      "$comment": "one-off: scripts/ops/ai-node-boot-kernel.sh says when it ends. The AI node boots only a kernel that has the installed NVIDIA driver's module (root ADR-0643, W133): measured read-only 2026-12-09, unattended-upgrades had installed kernel 6.8.0-151 while the driver and its prebuilt modules stayed back, and GRUB booted the newest kernel, so the next reboot would have come up with no NVIDIA module. The step makes GRUB boot its saved entry, sets it to the node contract's gpu_unit.kernel while that kernel has the module (else the newest kernel that has it; none: nothing changes and it fails) and reads it back, and installs the script with an apt hook that sets it again after every package change. The node's playbook takes it over once Systems Manager runs it.",
+      "inputs": ["scripts/ops/ai-node-boot-kernel.sh"]
+    },
     "register-ai-node": {
       "$comment": "one-off: scripts/ops/register-ai-node.sh says when it ends. Registers the host as the AI node (root ADR-0643, W133 B1): waits (and runs again at the next deploy) until the coordinator has set the activation (runtime-secrets group ai-node-activation), then installs the pinned SSM agent, registers, restarts the agent and deletes the activation file. A host already registered only deletes a leftover file. Goes once the node is registered (cleanup ledger).",
       "inputs": ["scripts/ops/register-ai-node.sh"]
