@@ -12,6 +12,10 @@ deploys' smoke in CI, root ADR-0637) gets no writer.
 Only the object half is here (coordinator 2026-11-27): no lane reads a table, so there is no `pin` and no catalog
 token. Which tables a lane may read, and at which snapshot, waits for the catalog decision (root ADR-0624).
 
+A tile lane (root ADR-0618 2026-12-09 addendum 5) also gets a pair on the tile derivatives bucket (TILE_DERIVATIVES_BUCKET):
+read-write and read-only, each on its `tile_prefixes` alone (its unit's releases and its prefix cache), as
+`tile_derivatives`. Two pairs, because the publisher holds the release's reader apart from its writer.
+
 A scope that is empty is refused, never widened to the bucket (§2-3). Before the owner has placed the token the
 answer is `{"inert": "<secret>"}`. Each call writes one log line, the lane, the run, the call and the expiry,
 never a value (§2-7).
@@ -31,7 +35,7 @@ LANES_FILE = pathlib.Path(__file__).with_name("lanes.json")
 
 
 def lanes_of(path=LANES_FILE):
-    """{lane: {write_prefixes, read_prefixes}} as the package holds them."""
+    """{lane: {write_prefixes, read_prefixes, tile_prefixes}} as the package holds them."""
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -68,7 +72,7 @@ def minting(mint_value):
     return (account, token), None
 
 
-def vend(lane_name, call_name, lanes, bucket, ttl_seconds, mint_value, now=None, call=None):
+def vend(lane_name, call_name, lanes, bucket, ttl_seconds, mint_value, now=None, call=None, tile_bucket=None):
     """The answer for one call of lane `lane_name`."""
     if call_name not in CALLS:
         raise Refused(f"no call {call_name!r}: this vendor serves objects only (root ADR-0624 decides tables)")
@@ -90,9 +94,18 @@ def vend(lane_name, call_name, lanes, bucket, ttl_seconds, mint_value, now=None,
               if write_prefixes else None)
     reader = (r2_credentials.mint(token, account, bucket, "object-read-only", read_prefixes, ttl_seconds, call, parent)
               if read_prefixes else None)
-    return {"account_id": account, "bucket": bucket, "expiration": expiration,
-            "writer": None if writer is None else {**writer, "expiration": expiration},
-            "reader": None if reader is None else {**reader, "expiration": expiration}}
+    answer = {"account_id": account, "bucket": bucket, "expiration": expiration,
+              "writer": None if writer is None else {**writer, "expiration": expiration},
+              "reader": None if reader is None else {**reader, "expiration": expiration}}
+    tile_prefixes = lane.get("tile_prefixes") or []
+    if tile_prefixes:
+        if not tile_bucket:
+            raise Refused(f"{lane_name} names tile prefixes and this function has no tile derivatives bucket")
+        answer["tile_derivatives"] = {"bucket": tile_bucket, **{
+            role: {**r2_credentials.mint(token, account, tile_bucket, permission, tile_prefixes, ttl_seconds, call, parent),
+                   "expiration": expiration}
+            for role, permission in (("writer", "object-read-write"), ("reader", "object-read-only"))}}
+    return answer
 
 
 def handler(event, context):
@@ -108,7 +121,7 @@ def handler(event, context):
             raise Refused("no run id")
         client = boto3.client("secretsmanager")
         answer = vend(lane, call_name, lanes, os.environ["BUCKET"], int(os.environ["CREDENTIAL_TTL_SECONDS"]),
-                      secret(client, os.environ["MINT_SECRET"]))
+                      secret(client, os.environ["MINT_SECRET"]), tile_bucket=os.environ.get("TILE_DERIVATIVES_BUCKET"))
         record.update({key: answer[key] for key in ("inert", "expiration") if key in answer})
         return answer
     except (Refused, r2_credentials.MintError) as error:

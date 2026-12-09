@@ -547,11 +547,8 @@
   명령의 풀은 다른 레인과 같은 `ledger_pool::connect` 다(ADR-0630 §5).
 - **카탈로그.** 작업의 간선을 `gold-parcel-boundary-served-versions-to-parcel-tiles` 로 옮겨, 선언이 `gold.parcel_boundary` 의 select
   를 준다. 태스크 역할도 레인의 카탈로그 클라이언트를 읽는다(명령이 태스크 안에서 표를 읽으므로).
-- **켜기 전에 남은 둘**(켜는 PR 이 확인):
-  1. 타일 파생물 버킷의 짧은 열쇠. 판 아카이브와 접두 캐시는 레이크하우스 버킷이 아닌 `foundation-platform-tile-derivatives-prod` 에
-     있다. 판매기(`infra/aws/r2-vend`)가 그 버킷의 열쇠도 레인의 접두로 좁혀 내준다. 정적 열쇠는 두지 않는다.
-  2. 슬롯 `perfectory-platform/source/tile-bake` 의 값: 편집 관문 주소·쓰기 토큰, 판에 박히는 공개 타일 주소, 기록하는 운영자 id.
-     호스트의 `map-edit-fold.env` 와 같은 값이다.
+- **켜기 전에 남은 것:** 타일 파생물 버킷의 열쇠와 레인의 설정(덧붙임 5), 편집 관문의 쓰기 토큰(다각형 편집 접기 전환이 AWS 에서
+  민팅한 것으로 바꾼다).
 - **켜는 PR** 은 `paused` 를 지우고 모든 시도를 한 번 백필한다(§7). 첫 AWS 굽기는 전부 다시 굽는다.
 - **비용(계산).** 단가는 덧붙임 3 과 같다(4 vCPU·16 GB arm64 약 0.21 USD/시간, 60 GiB 임시 저장소의 무료 20 GiB 를 넘는 40 GiB 는 시간당
   약 0.004 USD).
@@ -561,5 +558,20 @@
 | 첫 전체 굽기(승인 상한 2.9 USD) | 시도 굽기 합 약 2.8 시간(호스트 실측 GDAL 60분·tippecanoe 109분) + 태스크 17개 시작 약 0.9 시간 + 합치기·관문 약 1 시간 | 약 1.0 USD, 한 번 |
 | 평소 | 판이 바뀐 시도만 굽고 합친다 | 바뀐 시도 하나에 약 0.1~0.3 USD |
 | 관찰 | 하루 4번, 가장 작은 run 태스크 약 1분 | 월 약 0.03 USD |
-| 슬롯 `tile-bake` | Secrets Manager 비밀 하나 | 월 0.40 USD |
-| 멈춰 있는 동안 | 태스크 정의·역할·슬롯만 | 슬롯 값 월 0.40 USD 뿐 |
+| 멈춰 있는 동안 | 태스크 정의·역할만 | 0 |
+
+## 2026-12-09 덧붙임 5: 타일 레인의 열쇠와 설정은 손으로 넣지 않는다 (W135 T4d, 코디네이터 결정)
+
+사장 규칙(손 단계 없음)대로 타일 레인에는 사람이 넣는 슬롯이 없다.
+
+- **R2 열쇠.** 판 아카이브와 접두 캐시는 `foundation-platform-tile-derivatives-prod` 에 있다. 판매기(`infra/aws/r2-vend`, ADR-0623 §2)가
+  타일 레인에게 그 버킷의 짧은 열쇠 둘(읽기·쓰기, 읽기 전용)을 레인의 `tiles.r2_prefixes` 로만 좁혀 내준다. 레인의 유닛 판
+  (`gold/vector-tiles/releases/<unit>-`)과 캐시(`tiles/<unit>/`)뿐이다. 발행기는 두 열쇠를 `credential_process` 로 갱신한다
+  (`FOUNDATION_PLATFORM_TILE_DERIVATIVES_{WRITER,READER}_{SESSION_TOKEN,CREDENTIAL_PROCESS}`). 호스트처럼 정적 열쇠를 두지 않는다.
+- **주소.** 공개 타일 주소와 편집 관문 주소는 `config/r2-connections.contract.json` 의 `vector_tile_gateway`·`map_edit_gateway`
+  `public_hostname` 에서 레인이 만든다. 복사하지 않는다.
+- **행위자.** 레인은 사람이 아니다. 빌드와 승격이 기록하는 id 는 계약 `collect.tile_lane_actor_id` 하나다.
+- **쓰기 토큰.** 편집 관문의 토큰은 IaC 가 민팅하고, 관문을 배포하는 CI 가 AWS 에서 읽어 Worker 비밀로 넣는다. 호스트 접기를 끄는
+  다각형 편집 접기 전환 PR 에서 바꾼다. 그래서 겹치는 기간의 장치가 필요 없다.
+- **비용.** 추가 없음(판매기 호출이 run 마다 하나 늘 뿐이다).
+

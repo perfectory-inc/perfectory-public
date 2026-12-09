@@ -13,12 +13,16 @@ locals {
   # infra/aws-lakekeeper; collect_lane.lane_role_name.
   lane_role_suffix = { for id, lane in local.collect.lanes : id => length("${local.project}-${lane.role}") <= 64 ? lane.role : "${substr(lane.role, 0, 54 - length(local.project))}-${substr(sha256("${local.project}-${lane.role}"), 0, 8)}" }
   lakehouse_bucket = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.lakehouse.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET
+  tile_bucket      = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.tile_derivatives.expected_values.FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET
   # A lane's own state prefix is generated from its id, beside the prefixes it declares (contract collect.state_reason).
   # The rollout's ledger import (ledger-import.tf) is one more alias: read-only on the host's ledger exports. The Worker
   # deploys' smoke in CI is another, read-only on the serving monitors' gate samples and nothing else (root ADR-0637).
+  # A tile lane's tile prefixes (its unit's releases and prefix cache) are on the tile derivatives bucket (root ADR-0618
+  # 2026-12-09 addendum 5); every other lane has none.
   vendor_lanes = merge({ for id, lane in local.collect.lanes : id => {
     write_prefixes = concat(lane.write_prefixes, ["${local.collect.state_prefix}${id}/"])
     read_prefixes  = try(lane.read_prefixes, [])
+    tile_prefixes  = try(lane.tiles.r2_prefixes, [])
     } }, {
     (local.ledger_import) = {
       write_prefixes = ["${local.collect.state_prefix}${local.ledger_import}/"]
@@ -199,9 +203,10 @@ resource "aws_lambda_function" "r2_vend" {
   memory_size      = 128
   environment {
     variables = {
-      MINT_SECRET            = aws_secretsmanager_secret.r2_mint_token.name
-      BUCKET                 = local.lakehouse_bucket
-      CREDENTIAL_TTL_SECONDS = tostring(local.collect.credential_ttl_seconds)
+      MINT_SECRET             = aws_secretsmanager_secret.r2_mint_token.name
+      BUCKET                  = local.lakehouse_bucket
+      TILE_DERIVATIVES_BUCKET = local.tile_bucket
+      CREDENTIAL_TTL_SECONDS  = tostring(local.collect.credential_ttl_seconds)
     }
   }
   logging_config {

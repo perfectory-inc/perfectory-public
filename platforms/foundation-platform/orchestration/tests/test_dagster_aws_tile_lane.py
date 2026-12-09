@@ -89,6 +89,68 @@ class TheFourAssets(unittest.TestCase):
         self.assertEqual(job.run_tags, tags)
 
 
+class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
+    """Root ADR-0618 2026-12-09 addendum 5: the vendor's short pairs on the tile derivatives bucket, scoped to the unit's
+    releases and cache; the gateways' addresses from their contract; the lane actor from this contract. No slot."""
+
+    CREDENTIALS = {"account_id": "acct", "bucket": "foundation-platform-lakehouse-prod",
+                   "tile_derivatives": {"bucket": "foundation-platform-tile-derivatives-prod",
+                                        "writer": {"access_key_id": "w", "secret_access_key": "ws", "session_token": "wt",
+                                                   "expiration": "2026-12-09T00:00:00Z"},
+                                        "reader": {"access_key_id": "r", "secret_access_key": "rs", "session_token": "rt",
+                                                   "expiration": "2026-12-09T00:00:00Z"}}}
+
+    def setUp(self):
+        import collect_lane
+
+        self.collect_lane = collect_lane
+        self.lane = CONTRACT["collect"]["lanes"][JOB_ID]
+
+    def test_the_prefixes_are_the_unit_s_releases_and_cache_as_the_publisher_names_them(self):
+        domain = (PLATFORM / "crates/catalog/catalog-domain/src/serving_publication.rs").read_text(encoding="utf-8")
+        assets = (PLATFORM / "crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs").read_text(
+            encoding="utf-8")
+        self.assertIn(f'pub const STATIC_RELEASE_OBJECT_ROOT: &str = "{self.collect_lane.TILE_RELEASE_ROOT}";', domain)
+        self.assertIn('format!("{}-{release_id}", unit_key.trim())', domain)
+        self.assertIn('const CACHE_ROOT: &str = "tiles";', assets)
+        for job_id, lane in CONTRACT["collect"]["lanes"].items():
+            if "tiles" in lane:
+                unit = lane["tiles"]["unit"]
+                with self.subTest(lane=job_id):
+                    self.assertEqual(lane["tiles"]["r2_prefixes"],
+                                     [f"{self.collect_lane.TILE_RELEASE_ROOT}/{unit}-", f"tiles/{unit}/"])
+                    self.assertEqual(lane["secrets"], [], "nothing a person places")
+
+    def test_the_run_gets_both_pairs_with_their_renewal_the_gateways_and_the_actor(self):
+        refresh = {role: f"renew {role}" for role in self.collect_lane.TILE_ROLES}
+        env = self.collect_lane.tile_environment(self.lane, self.CREDENTIALS, refresh)
+        gateways = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
+        self.assertEqual(env["FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET"], "foundation-platform-tile-derivatives-prod")
+        self.assertEqual(env["FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX"], "gold/vector-tiles/releases")
+        self.assertEqual(env["FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_ENDPOINT"], "https://acct.r2.cloudflarestorage.com")
+        self.assertEqual((env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_WRITER_ACCESS_KEY_ID"],
+                          env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_WRITER_SESSION_TOKEN"],
+                          env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_WRITER_CREDENTIAL_PROCESS"]), ("w", "wt", "renew tile_writer"))
+        self.assertEqual((env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_ACCESS_KEY_ID"],
+                          env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_CREDENTIAL_PROCESS"]), ("r", "renew tile_reader"))
+        self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_PUBLIC_TILES_BASE_URL"],
+                         f"https://{gateways['vector_tile_gateway']['public_hostname']}")
+        self.assertEqual(env["FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL"],
+                         f"https://{gateways['map_edit_gateway']['public_hostname']}")
+        self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_OPERATOR_STAFF_ID"],
+                         CONTRACT["collect"]["tile_lane_actor_id"])
+        self.assertEqual(self.collect_lane.tile_environment({"env_prefix": "X"}, self.CREDENTIALS, refresh), {})
+        with self.assertRaises(self.collect_lane.RunFailed):
+            self.collect_lane.tile_environment(self.lane, {"account_id": "acct"}, refresh)
+
+    def test_the_renewal_answers_each_tile_pair(self):
+        for role, pair in (("tile_writer", "writer"), ("tile_reader", "reader")):
+            answer = self.collect_lane.credential_process_answer(self.CREDENTIALS, role)
+            held = self.CREDENTIALS["tile_derivatives"][pair]
+            self.assertEqual((answer["AccessKeyId"], answer["SessionToken"]), (held["access_key_id"], held["session_token"]))
+        self.assertIn("tile_reader", self.collect_lane.credential_process("j", "r", "tile_reader"))
+
+
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class TheStepsAreTheCommand(unittest.TestCase):
     def setUp(self):
