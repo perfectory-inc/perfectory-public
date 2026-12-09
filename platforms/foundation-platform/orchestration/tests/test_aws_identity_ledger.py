@@ -1,0 +1,175 @@
+"""The identity ledger's move to AWS (owner D2 2026-12-08; root ADR-0644 2026-12-09 addendum): the host dumps the ledger
+once with its counts (scripts/ops/identity-ledger-export.sh), the AWS one-off fetches the export it names
+(identity_ledger.py) and restores it, re-linking the owner and comparing the counts (infra/aws/identity-ledger.tf,
+identity-ledger-restore.sql). Nothing runs before the staff console's window names an export."""
+
+import io
+import json
+import pathlib
+import re
+import sys
+import tempfile
+import unittest
+
+import aws_stack
+from aws_stack import body, references, statements
+
+PLATFORM = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
+import collect_lane  # noqa: E402
+import identity_ledger  # noqa: E402
+
+EXPORT_SCRIPT = PLATFORM / "scripts" / "ops" / "identity-ledger-export.sh"
+RESTORE_SQL = PLATFORM / "infra" / "aws" / "identity-ledger-restore.sql"
+MIGRATIONS = PLATFORM.parent / "identity-platform" / "migrations"
+NAME = "2026-12-09-identity-ledger"
+COUNTS = {"staff": 1, "staff_role": 1, "service_principal": 4, "service_capability_grant_record": 4, "outbox_event": 1}
+
+
+class NoSuchKey(Exception):
+    pass
+
+
+class Store:
+    def __init__(self, objects):
+        self.objects = objects
+        self.read = []
+
+    def get_object(self, Bucket, Key):  # noqa: N803
+        self.read.append((Bucket, Key))
+        if Key not in self.objects:
+            raise NoSuchKey(Key)
+        return {"Body": io.BytesIO(self.objects[Key])}
+
+
+class Vendor:
+    def __init__(self):
+        self.calls = []
+
+    def invoke(self, FunctionName, InvocationType, Payload):  # noqa: N803
+        self.calls.append(FunctionName)
+        answer = {"bucket": "lakehouse", "account_id": "a", "reader": {"access_key_id": "rk", "secret_access_key": "rs",
+                                                                         "session_token": "rt"}}
+        return {"Payload": io.BytesIO(json.dumps(answer).encode())}
+
+
+def export(counts=None, dump=b"PGDMP\x01\x0e"):
+    prefix = collect_lane.LEDGER_EXPORTS
+    return {f"{prefix}{NAME}.counts.json": json.dumps({"schema": "foundation-platform.identity-ledger-export.v1",
+                                                       "tables": counts or COUNTS}).encode(),
+            f"{prefix}{NAME}.dump": dump}
+
+
+class TheFetch(unittest.TestCase):
+    def fetch(self, objects, name=NAME):
+        store, vendor = Store(objects), Vendor()
+        seen = []
+
+        def store_factory(credentials):
+            seen.append(credentials["writer"])
+            return store
+
+        with tempfile.TemporaryDirectory() as into:
+            counts = identity_ledger.fetch(name, into, vendor, "run-1", store_factory=store_factory)
+            files = {path.name: path.read_bytes() for path in pathlib.Path(into).iterdir()}
+        return counts, files, store, vendor, seen
+
+    def test_the_export_lands_in_the_volume_with_its_counts_through_the_ledger_import_s_reader(self):
+        counts, files, store, vendor, seen = self.fetch(export())
+        self.assertEqual(counts, COUNTS)
+        self.assertEqual(json.loads(files["counts.json"]), COUNTS)
+        self.assertEqual(files["identity-ledger.dump"], b"PGDMP\x01\x0e")
+        self.assertEqual(vendor.calls, [f"{collect_lane.vendor_function(collect_lane.contract())}:{collect_lane.LEDGER_IMPORT}"])
+        self.assertEqual(seen, [{"access_key_id": "rk", "secret_access_key": "rs", "session_token": "rt"}])
+        # The counts first: the host writes them last, so they mark a whole export.
+        self.assertEqual([key for _, key in store.read],
+                         [f"{collect_lane.LEDGER_EXPORTS}{NAME}.counts.json", f"{collect_lane.LEDGER_EXPORTS}{NAME}.dump"])
+
+    def test_an_export_not_there_yet_fails_and_names_the_host_job(self):
+        with self.assertRaises(collect_lane.RunFailed) as raised:
+            self.fetch({})
+        self.assertIn("bronze_ledger_export", str(raised.exception))
+
+    def test_a_malformed_export_fails(self):
+        for counts, dump in (({**COUNTS, "staff": 2}, b"PGDMP"), ({**COUNTS, "staff": 0}, b"PGDMP"),
+                             ({k: v for k, v in COUNTS.items() if k != "outbox_event"}, b"PGDMP"),
+                             ({**COUNTS, "staff_session": 21}, b"PGDMP"), ({**COUNTS, "staff_role": "1"}, b"PGDMP"),
+                             (COUNTS, b"-- plain SQL")):
+            with self.subTest(counts=counts, dump=dump), self.assertRaises(collect_lane.RunFailed):
+                self.fetch(export(counts, dump))
+
+    def test_a_name_that_is_not_an_export_s_asks_nothing(self):
+        for name in ("unset", "2026-12-09-industrial-complex", "../2026-12-09-identity-ledger", f"{NAME}.dump"):
+            with self.subTest(name=name), self.assertRaises(collect_lane.RunFailed):
+                identity_ledger.fetch(name, ".", None, "run-1", store_factory=None)
+
+
+class OneListOfTables(unittest.TestCase):
+    def test_the_host_the_fetch_and_the_restore_name_the_same_tables_and_leave_the_old_tokens(self):
+        script = EXPORT_SCRIPT.read_text(encoding="utf-8")
+        host = tuple(re.search(r"^tables=\(([^)]*)\)$", script, re.MULTILINE).group(1).split())
+        sql = RESTORE_SQL.read_text(encoding="utf-8")
+        restore = tuple(re.findall(r"'([a-z_]+)'", re.search(r"ARRAY\[([^\]]*)\]", sql).group(1)))
+        self.assertEqual(host, identity_ledger.TABLES)
+        self.assertEqual(restore, identity_ledger.TABLES)
+        # Every table the restore checks empty is one it restores.
+        self.assertEqual(tuple(re.findall(r"NOT EXISTS \(SELECT 1 FROM identity\.([a-z_]+)\)", sql)), identity_ledger.TABLES)
+        created = set(re.findall(r"CREATE TABLE identity\.([a-z_]+)", "".join(
+            path.read_text(encoding="utf-8") for path in MIGRATIONS.glob("*.sql"))))
+        self.assertLessEqual(set(identity_ledger.TABLES), created)
+        # Sessions and revoked token ids name the old Zitadel's tokens: they stay behind.
+        for old in ("staff_session", "revoked_jti"):
+            self.assertNotIn(old, identity_ledger.TABLES)
+
+    def test_the_host_writes_create_only_and_the_counts_last(self):
+        script = EXPORT_SCRIPT.read_text(encoding="utf-8")
+        puts = re.findall(r"put-object .*?--key \"\$\{prefix\}\$\{name\}(\.[a-z.]+)\"(.*?)--body", script, re.DOTALL)
+        self.assertEqual([suffix for suffix, _ in puts], [".dump", ".counts.json"])
+        for _, options in puts:
+            self.assertIn("--if-none-match '*'", options)
+        self.assertIn("--data-only --format=custom", script)
+        image = re.search(r'^aws_image="([^"@]+)@([^"]+)"$', script, re.MULTILINE)
+        versions = json.loads((PLATFORM.parent.parent / "tools" / "technology-versions.contract.json").read_text(encoding="utf-8"))
+        self.assertEqual(versions["container_images"][image.group(1)], image.group(2))
+
+
+class TheRestoreOnAws(unittest.TestCase):
+    def test_nothing_runs_until_the_window_names_an_export_and_then_only_when_the_name_changes(self):
+        self.assertIsNone(body("local.identity_ledger_export"))
+        run = body("terraform_data.identity_ledger")
+        self.assertEqual(run["count"], "${local.identity_runs && local.identity_ledger_export != null ? 1 : 0}")
+        self.assertEqual(run["triggers_replace"], {"export": "${local.identity_ledger_export}"})
+        for address in ("aws_ecs_task_definition.identity_ledger", "aws_iam_role.identity_ledger"):
+            self.assertIn("local.identity_runs", references(body(address)), address)
+
+    def test_it_runs_after_the_migrations_and_the_configuration_that_holds_the_owner(self):
+        depends = body("terraform_data.identity_ledger")["depends_on"]
+        for step in ("${terraform_data.identity_migrate}", "${terraform_data.identity_config}"):
+            self.assertIn(step, depends)
+
+    def test_its_role_reads_the_exports_alone_and_the_restore_runs_as_the_migrator(self):
+        self.assertEqual(statements("data.aws_iam_policy_document.identity_ledger"), {"AskTheVendorForTheExports": {
+            "sid": "AskTheVendorForTheExports", "actions": ["lambda:InvokeFunction"],
+            "resources": ["${aws_lambda_alias.ledger_import.arn}"]}})
+        self.assertEqual(body("local.identity_execution_secrets")["ledger"],
+                         ["${aws_secretsmanager_secret.identity_database.arn}", "${aws_secretsmanager_secret.identity_results.arn}"])
+        definitions = body("aws_ecs_task_definition.identity_ledger")["container_definitions"]
+        self.assertIn('{ name = "PGUSER", value = local.identity.database.migrator }', definitions)
+        self.assertIn('identity_database.arn}:migrator::', definitions)
+        self.assertIn('identity_results.arn}:owner_subject::', definitions)
+        self.assertIn('{ containerName = "fetch", condition = "SUCCESS" }', definitions)
+        self.assertIn("--single-transaction --set ON_ERROR_STOP=1", definitions)
+        self.assertIn('"orchestration/dagster/aws/identity_ledger.py", "fetch"', definitions)
+
+    def test_the_configuration_names_the_owner_it_re_links_to(self):
+        zitadel = aws_stack.stack(PLATFORM / "infra" / "identity-zitadel")
+        owner = zitadel["data"]["zitadel_human_users"]["owner"]
+        self.assertEqual(owner["user_name"], "${var.owner_username}")
+        self.assertEqual(owner["user_name_method"], "TEXT_QUERY_METHOD_EQUALS")
+        self.assertEqual(zitadel["output"]["results"]["value"]["owner_subject"], "${one(data.zitadel_human_users.owner.user_ids)}")
+        self.assertIn('{ name = "TF_VAR_owner_username", value = local.zitadel.owner_username }',
+                      body("aws_ecs_task_definition.identity_config")["container_definitions"])
+
+
+if __name__ == "__main__":
+    unittest.main()

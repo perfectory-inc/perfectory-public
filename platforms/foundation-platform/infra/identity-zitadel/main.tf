@@ -4,8 +4,8 @@
 # OIDC applications and the organization's login policy.
 #
 # It does not run from a laptop or a GitHub runner: Zitadel's management API is not on the edge (infra/identity-edge
-# routes only the public paths). The platform stack (infra/aws identity-config.tf) runs it as a one-off task in the
-# VPC that reaches the identity task by its private name, and hands every input in as a TF_VAR_.
+# routes only the public paths). The platform stack (infra/aws identity-config.tf) runs it as a one-off task that
+# starts its own Zitadel on the identity database and reaches it on localhost, and hands every input in as a TF_VAR_.
 #
 # The state is in Postgres (OpenTofu's pg backend; PG_CONN_STR from the task): the database `zitadel_config` on the
 # platform instance, beside Zitadel's own, so the instance's backups hold Zitadel and its configuration's state at the
@@ -14,8 +14,9 @@
 # encrypts the state with a passphrase of the identity config secret: it holds a console's client secret.
 #
 # What the identity runtime and the consoles need from it is the output `results`; the task's last container stores
-# it in its secret: the project id (identity-api's audience), each console's client, and the workload principals'
-# subjects (the provisioner's bindings, as configure-zitadel.sh --emit-bindings writes them).
+# it in its secret: the project id (identity-api's audience), each console's client, the workload principals'
+# subjects (the provisioner's bindings, as configure-zitadel.sh --emit-bindings writes them) and the owner's subject
+# (the staff member the identity ledger's move re-links, infra/aws identity-ledger.tf).
 
 terraform {
   required_version = "1.13.11"
@@ -80,6 +81,11 @@ variable "project_name" {
   type = string
 }
 
+variable "owner_username" {
+  description = "The first instance's human user, the owner (ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME of the setup task)."
+  type        = string
+}
+
 variable "console_applications" {
   description = "platforms/identity-platform/config/staff-console-applications.v1.json, as read."
   type        = string
@@ -122,6 +128,13 @@ data "zitadel_orgs" "staff" {
 
 locals {
   org_id = one(data.zitadel_orgs.staff.ids)
+}
+
+# The owner the setup task made; `one` fails the plan when the name matches none or several.
+data "zitadel_human_users" "owner" {
+  org_id           = local.org_id
+  user_name        = var.owner_username
+  user_name_method = "TEXT_QUERY_METHOD_EQUALS"
 }
 
 resource "zitadel_project" "platform" {
@@ -193,7 +206,8 @@ resource "zitadel_login_policy" "staff" {
 output "results" {
   sensitive = true
   value = {
-    project_id = zitadel_project.platform.id
+    project_id    = zitadel_project.platform.id
+    owner_subject = one(data.zitadel_human_users.owner.user_ids)
     consoles = { for name, app in zitadel_application_oidc.console : name => {
       client_id     = app.client_id
       client_secret = app.client_secret

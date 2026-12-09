@@ -136,6 +136,7 @@ resource "aws_ecs_task_definition" "identity_config" {
         { name = "TF_VAR_issuer_host", value = local.identity_issuer.host },
         { name = "TF_VAR_org_name", value = local.zitadel.org },
         { name = "TF_VAR_project_name", value = local.zitadel.project },
+        { name = "TF_VAR_owner_username", value = local.zitadel.owner_username },
         { name = "TF_VAR_console_applications", value = file("${local.identity_platform}/config/staff-console-applications.v1.json") },
         { name = "TF_VAR_login_policy", value = file("${local.identity_platform}/config/staff-login-policy.v1.json") },
         { name = "TF_VAR_principal_policy", value = file("${local.identity_platform}/config/workload-principal-policy.v1.json") },
