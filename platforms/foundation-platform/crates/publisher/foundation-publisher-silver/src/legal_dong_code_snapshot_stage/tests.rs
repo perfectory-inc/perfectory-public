@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use super::{
     html_tables, previous_row_count_in, rows_digest, same_day_table_in, stage_snapshot, unescape,
-    CodeRow, FullTableContract, TABLE,
+    CodeRow, FullTableContract, SIZE_GATE, TABLE,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -169,7 +169,7 @@ fn a_reference_is_read_as_html_unescape_reads_it() -> anyhow::Result<()> {
 #[test]
 fn a_table_under_the_floor_or_shrunk_is_refused() -> anyhow::Result<()> {
     let contract = FullTableContract::compiled()?;
-    let floor = contract.min_rows;
+    let floor = foundation_publisher_core::acceptance_gates::threshold_count(SIZE_GATE, "rows")?;
     contract.check_table_size(floor, None)?;
     assert!(contract.check_table_size(floor - 1, None).is_err());
     contract.check_table_size(floor * 2, Some(floor * 2))?;
