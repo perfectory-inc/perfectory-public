@@ -10,6 +10,7 @@ import json
 import pathlib
 import sys
 import unittest
+from unittest import mock
 
 try:
     import dagster
@@ -62,6 +63,17 @@ class TheStoreIsObservedByItsHead(unittest.TestCase):
                                                      "https://map-edits.perfectory.io/head/complex"])
         self.assertEqual({bearer for _, bearer in asked}, {"synthetic-observer-token"})
         self.assertEqual(slots, [f"perfectory-platform/source/{CONTRACT['collect']['source_secrets'][ENTRY['token_secret']]}"] * 1)
+
+    def test_the_head_is_read_under_a_name_the_edge_admits(self):
+        urlopen = mock.MagicMock()
+        urlopen.return_value.__enter__.return_value.read.return_value = b'{"unit": "admin", "change_seq": 7}'
+        with mock.patch.object(self.observed.urllib.request, "urlopen", urlopen):
+            answer = self.observed.read("https://map-edits.perfectory.io/head/admin", "synthetic-observer-token")
+        request = urlopen.call_args.args[0]
+        self.assertEqual(answer, {"unit": "admin", "change_seq": 7})
+        self.assertEqual(request.get_header("Authorization"), "Bearer synthetic-observer-token")
+        self.assertEqual(request.get_header("User-agent"), self.observed.USER_AGENT)
+        self.assertFalse(self.observed.USER_AGENT.startswith("Python-urllib"))
 
     def test_an_answer_that_is_not_a_head_is_refused(self):
         with self.assertRaises(ValueError):

@@ -22,6 +22,9 @@ import collect_lane
 
 # The gateway's answer, at most (a head is one small object).
 READ_TIMEOUT_SECONDS = 20
+# A name of our own: the edge in front of the gateway bans urllib's default (`Python-urllib/3.x`, Cloudflare error 1010,
+# a 403 the Worker never sees), and the observer's every tick failed so.
+USER_AGENT = "perfectory-platform-observer"
 
 
 def key(name):
@@ -59,7 +62,8 @@ def head(platform, entry, secrets, fetch=None):
 
 def read(url, bearer):
     """GET `url` with the bearer token; the JSON answer."""
-    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {bearer}", "Accept": "application/json"})
+    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {bearer}", "Accept": "application/json",
+                                                   "User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=READ_TIMEOUT_SECONDS) as response:  # noqa: S310 (the contract's https)
         return json.loads(response.read())
 
