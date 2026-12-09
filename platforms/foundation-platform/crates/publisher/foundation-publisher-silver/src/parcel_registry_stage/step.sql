@@ -143,8 +143,9 @@ FROM registry_after;
 -- step: advance
 -- `parcel_identity.advance`: the PNUs both editions hold write nothing; a new PNU a carrying link
 -- joins to a vanished one takes its id (the old row closes, the new opens), every other new PNU
--- gets a fresh id, every other vanished PNU closes when the lineage names it and is missing (keeps
--- its id) when it does not.
+-- gets a fresh id, every other vanished PNU closes on official evidence and is missing (keeps its id)
+-- without it. `registry_on_ledger`: the vanished PNUs the land and forest ledger dated on or after
+-- the edition still holds (the stage reads it before this step).
 CREATE OR REPLACE TEMP TABLE registry_new AS
 SELECT pnu FROM registry_after WHERE pnu NOT IN (SELECT pnu FROM registry_current);
 CREATE OR REPLACE TEMP TABLE registry_gone AS
@@ -156,18 +157,21 @@ WHERE c.successor_pnu IN (SELECT pnu FROM registry_new);
 CREATE OR REPLACE TEMP TABLE registry_issued AS
 SELECT pnu, parcel_id_for(pnu, '{to_date}') AS parcel_id FROM registry_new
 WHERE pnu NOT IN (SELECT successor_pnu FROM registry_carried);
--- A vanished PNU closes only on evidence: a lineage link at evidence_weak or stronger that names it
--- as a predecessor (root ADR-0113 2026-12-09 addendum). One no such link names is missing from the
--- edition, not ended: it writes nothing and keeps its current id, so a later edition that holds the
--- PNU again holds the same parcel (202610 lacked 92,336 parcels of 48 that 202609 and 202611 hold).
+-- A vanished PNU closes only on evidence (root ADR-0113 2026-12-09 addendum): a lineage link at
+-- evidence_weak or stronger that names it as a predecessor, or its absence from the land and forest
+-- ledger (`silver.land_forest_ledger`), the official register a closed parcel leaves (202610 ->
+-- 202611: 6 of the 5,813 parcels an official link closed are still in it, 99.8% of the lots they went
+-- to are). One the ledger still holds and no such link names is missing from the edition, not
+-- ended: it writes nothing and keeps its current id, so a later edition that holds the PNU again
+-- holds the same parcel (202610 lacked 92,336 parcels of 48 that 202609 and 202611 hold).
 CREATE OR REPLACE TEMP TABLE registry_evidenced AS
 SELECT DISTINCT predecessor_pnu AS pnu FROM lineage_ranked WHERE predecessor_pnu <> '' AND grade_rank <= 3;
 CREATE OR REPLACE TEMP TABLE registry_retired AS
 SELECT pnu, parcel_id FROM registry_gone WHERE pnu NOT IN (SELECT predecessor_pnu FROM registry_carried)
-  AND pnu IN (SELECT pnu FROM registry_evidenced);
+  AND (pnu IN (SELECT pnu FROM registry_evidenced) OR pnu NOT IN (SELECT pnu FROM registry_on_ledger));
 CREATE OR REPLACE TEMP TABLE registry_missing AS
 SELECT pnu, parcel_id FROM registry_gone WHERE pnu NOT IN (SELECT predecessor_pnu FROM registry_carried)
-  AND pnu NOT IN (SELECT pnu FROM registry_evidenced);
+  AND pnu NOT IN (SELECT pnu FROM registry_evidenced) AND pnu IN (SELECT pnu FROM registry_on_ledger);
 CREATE OR REPLACE TEMP TABLE registry_rows AS
 SELECT parcel_id, predecessor_pnu AS pnu, 'historic' AS status, NULL::VARCHAR AS valid_from,
        '{to_date}' AS valid_to, NULL::VARCHAR AS redirect_to FROM registry_carried

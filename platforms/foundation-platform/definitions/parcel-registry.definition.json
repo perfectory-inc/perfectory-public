@@ -44,6 +44,7 @@
       "pipeline_graph_edges": [
         "silver-parcel-boundaries-to-silver-parcel-registry",
         "silver-parcel-lineage-to-silver-parcel-registry",
+        "silver-land-forest-ledger-to-silver-parcel-registry",
         "silver-parcel-registry-to-gold-place-id-changelog"
       ],
       "enabled": false,
@@ -95,6 +96,16 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage.rs"
       ]
+    },
+    {
+      "from": "silver-land-forest-ledger",
+      "to": "silver-parcel-registry",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage.rs"
+      ],
+      "description": "판에서 사라진 필지가 판 날짜 이후의 토지·임야대장에 없으면 공식 종료(retired), 있으면 missing 이다. 그 날짜의 대장이 들어오기 전 전진은 기다린다(루트 ADR-0113 2026-12-09 덧붙임)."
     },
     {
       "from": "silver-parcel-registry",

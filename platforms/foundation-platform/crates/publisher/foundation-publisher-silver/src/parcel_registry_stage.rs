@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
-use lakehouse_domain::LakehouseTableContract;
+use lakehouse_domain::{LakehouseTableContract, SILVER_LAND_FOREST_LEDGER};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -184,6 +184,9 @@ pub struct Pins {
     pub boundaries: i64,
     /// `silver.parcel_lineage`; none while the table has no snapshot.
     pub lineage: Option<i64>,
+    /// `silver.land_forest_ledger`, which an advance reads for the parcels the edition lacks; none
+    /// while the table has no snapshot.
+    pub ledger: Option<i64>,
 }
 
 // --- which regions -------------------------------------------------------------------------------
@@ -868,6 +871,81 @@ fn read_inputs(
     })
 }
 
+/// Why an advance to an edition of `to_date` in `to_sido` cannot read the land and forest ledger
+/// yet, or `None` when it can.
+///
+/// The table has no snapshot, or its newest day in those 시도 is before the edition's (an older
+/// ledger cannot tell a closed parcel from a missing one; the table is also empty while it is
+/// rebuilt). The lane waits on it (root ADR-0113 2026-12-09 addendum).
+///
+/// # Errors
+/// A value is not what a 시도 prefix is, or `DuckDB` fails a read.
+pub fn ledger_unready(
+    stage: &DuckDbParquetStage,
+    pins: Pins,
+    to_date: &str,
+    to_sido: &[String],
+) -> anyhow::Result<Option<String>> {
+    let table = SILVER_LAND_FOREST_LEDGER.table_name;
+    let Some(pin) = pins.ledger else {
+        return Ok(Some(format!("{table} has no snapshot")));
+    };
+    let newest: Option<String> = stage
+        .connection()
+        .query_row(
+            &format!(
+                "SELECT max(data_reference_date) FROM {} WHERE {}",
+                crate::duckdb_parquet_stage::table_at(table, pin)?,
+                crate::parcel_lineage_stage::in_sido("pnu", to_sido)?
+            ),
+            [],
+            |row| row.get(0),
+        )
+        .context("DuckDB failed to read the ledger's day")?;
+    Ok(match newest {
+        Some(day) if day.as_str() >= to_date => None,
+        Some(day) => Some(format!(
+            "{table} is dated {day}, before the edition's {to_date}"
+        )),
+        None => Some(format!("{table} holds nothing for {}", to_sido.join(","))),
+    })
+}
+
+/// `registry_on_ledger`: the PNUs the registry holds current and the edition lacks that the land and
+/// forest ledger still holds, among its current rows (its contract's `current_row_latest`). A parcel
+/// the ledger no longer holds is closed (root ADR-0113 2026-12-09 addendum); an advance refuses a
+/// ledger [`ledger_unready`] names, which the lane waits on before it asks.
+// `{source}` is a placeholder of the SQL text, not a format argument.
+#[allow(clippy::literal_string_with_formatting_args)]
+fn on_ledger(stage: &DuckDbParquetStage, pins: Pins, request: &StepRequest) -> anyhow::Result<()> {
+    if let Some(why) = ledger_unready(stage, pins, &request.to_date, &request.to_sido)? {
+        bail!("an advance cannot tell a closed parcel from a missing one: {why}");
+    }
+    let Some(pin) = pins.ledger else {
+        bail!("{} has no snapshot", SILVER_LAND_FOREST_LEDGER.table_name);
+    };
+    let connection = stage.connection();
+    let source = with_contract_columns(
+        connection,
+        &SILVER_LAND_FOREST_LEDGER,
+        &crate::duckdb_parquet_stage::table_at(SILVER_LAND_FOREST_LEDGER.table_name, pin)?,
+    )?;
+    let current = SILVER_LAND_FOREST_LEDGER
+        .current_rows_sql_template()
+        .context("the land and forest ledger keeps versions per key")?
+        .replace("{columns}", "pnu")
+        .replace("{source}", &source)
+        .replace(
+            "{filter}",
+            "pnu IN (SELECT pnu FROM registry_current WHERE pnu NOT IN (SELECT pnu FROM registry_after))",
+        );
+    connection
+        .execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE registry_on_ledger AS SELECT DISTINCT pnu FROM ({current});"
+        ))
+        .context("DuckDB failed to read the ledger")
+}
+
 /// An advance or an upgrade: `registry_rows` from the lineage pair. Returns the pair's derivation
 /// runs and the step's changelog counts.
 fn carried_step(
@@ -928,6 +1006,7 @@ fn carried_step(
     }
     run_step(stage, "current", &request.to_date)?;
     let names: &[&str] = if mode == Mode::Advance {
+        on_ledger(stage, pins, request)?;
         run_step(stage, "advance", &request.to_date)?;
         &[
             "kept",
