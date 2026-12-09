@@ -56,7 +56,7 @@ data "aws_iam_policy_document" "cloudflare" {
     ]
     resources = ["arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.identity.tunnel_secret}-*"]
   }
-  # The edge stacks' plans validate their policy documents as every plan does (plan.tf ValidateThePlansPolicies).
+  # The edge stacks' plans validate their policy documents as every plan does (the plan role through ReadOnlyAccess).
   statement {
     sid       = "ValidateThePlansPolicies"
     actions   = ["access-analyzer:ValidatePolicy"]

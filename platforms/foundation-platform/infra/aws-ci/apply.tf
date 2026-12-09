@@ -207,7 +207,8 @@ data "aws_iam_policy_document" "apply_services" {
 
 # The stacks' SSM parameters and the customer managed keys they make (root ADR-0627's 2026-12-04 notes).
 data "aws_iam_policy_document" "apply_keys" {
-  # The stacks' SSM parameters (plan.tf ReadTheStacksParameters reads them back), by the managed names.
+  # The stacks' SSM parameters (ReadOnlyAccess reads them back under the managed names alone, infra/aws-ci-root
+  # reads.tf OnlyTheStacksParameters), by the managed names.
   statement {
     sid       = "WriteTheStacksParameters"
     actions   = ["ssm:AddTagsToResource", "ssm:DeleteParameter", "ssm:PutParameter", "ssm:RemoveTagsFromResource"]

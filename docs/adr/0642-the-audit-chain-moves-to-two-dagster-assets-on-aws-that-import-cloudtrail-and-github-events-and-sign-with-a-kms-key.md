@@ -132,7 +132,7 @@ KMS 키 1.00 + DB 비밀 하나 0.40 + 서명 약 720회 0.01 미만, 버킷 0.0
 |---|---|---|
 | 역할과 신뢰: GitHub 환경 `audit-events`(main 만, 관리자 우회 없음)의 토큰만 | `infra/aws-ci-root/roles.tf`(0층) | SSO 뿐 |
 | 정책: `github/` 접두만 나열하고 만들기만 쓴다(`s3:if-none-match`). 지우기·수명 주기·버킷 설정은 없다 | `infra/aws-ci/audit.tf`(1층) | IAM 파이프라인 역할뿐(천장 `OnlyTheIamPipelineChangesTheCi`) |
-| apply 역할: 감사 버킷의 객체 권한 없음. 버킷을 만들고 설정을 지키며, HeadBucket 용 `s3:ListBucket` 은 읽기 정책에 있다 | `infra/aws-ci/apply.tf`, `plan.tf` | — |
+| apply 역할: 감사 버킷의 객체 권한 없음. 버킷을 만들고 설정을 지키며, HeadBucket 용 `s3:ListBucket` 은 `ReadOnlyAccess` 에 있다(바닥이 막지 않는다) | `infra/aws-ci/apply.tf`, `infra/aws-ci-root/reads.tf` | — |
 
 apply 역할은 이 역할을 맡을 수 없다(`apply_guards` 의 `NeverATrustOrAnAssume` 가 `sts:AssumeRole*` 를 거부). 바꿀 수도 없다
 (천장의 `NeverTheCiRolesThemselves`·`OnlyTheIamPipelineChangesTheCi`).
