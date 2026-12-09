@@ -313,12 +313,12 @@ pub(crate) fn check_edition_size(slug: &str, rows: u64, previous: u64) -> anyhow
         "{slug}: {rows} rows is under the floor (the acceptance gate {ROWS_GATE} admits {floor})"
     );
     if previous > 0 {
-        let shrink = acceptance_gates::threshold(SHRINK_GATE, "shrink_share")?;
+        let bound = acceptance_gates::threshold(SHRINK_GATE, "shrink_share")?;
         let shrunk = (previous as f64 - rows as f64) / previous as f64;
         ensure!(
-            shrink.admits(shrunk),
+            bound.admits(shrunk),
             "{slug}: {rows} rows shrank past the {previous} rows before it (the acceptance gate \
-             {SHRINK_GATE} admits a shrink {shrink})"
+             {SHRINK_GATE} admits a shrink {bound})"
         );
     }
     Ok(())
