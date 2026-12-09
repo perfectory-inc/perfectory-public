@@ -1,6 +1,6 @@
 # ADR 0482: 필지 원천은 서빙 지적판이 가진 코드 형태로 놓이고, 코드 없는 공매는 물건명의 주소로 놓인다
 
-- Status: Accepted
+- Status: Accepted — §1(`served_forms`)은 [ADR-0646](./0646-every-parcel-source-reaches-a-place-in-three-steps-a-pnu-as-of-its-own-date-one-bridge-to-place-id-and-joins-on-place-id-only.md)이 대체(다리 읽기 하나로 접힌다, Superseded in part by ADR-0646)
 - Date: 2026-11-11
 - Builds on: [ADR-0288](./0288-every-parcel-source-converges-on-one-place-identity.md)(하나의 해석기),
   [ADR-0291](./0291-the-served-cadastral-edition-is-operator-chosen-and-readiness-gated.md)(서빙 지적판),

@@ -1,6 +1,6 @@
 # ADR 0483: 모든 필지 원천의 Gold 행은 그 필지의 place_id 를 싣고, 못 놓인 행은 원천을 가리지 않고 하나의 스튜어드 큐에 선다
 
-- Status: Accepted — §5(하나의 스튜어드 큐)는 [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md)가 대체(Superseded in part by ADR-0645)
+- Status: Accepted — §5(하나의 스튜어드 큐)는 [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md)가 대체(Superseded in part by ADR-0645); §2(다리에서 고르는 기간)·§4(가드의 범위)·§6(기준 아래 묶음 연결 스위치)는 [ADR-0646](./0646-every-parcel-source-reaches-a-place-in-three-steps-a-pnu-as-of-its-own-date-one-bridge-to-place-id-and-joins-on-place-id-only.md)이 대체(Superseded in part by ADR-0646)
 - Date: 2026-11-11
 - Builds on: [ADR-0288](./0288-every-parcel-source-converges-on-one-place-identity.md) §4·§5(신뢰도 등급·스튜어드 큐, place_id 가 조인 열쇠),
   [ADR-0405](./0405-a-masked-deal-links-to-its-main-lot-group-when-one-parcel-is-not-measured-enough.md)(가린 거래는 본번 묶음에),
