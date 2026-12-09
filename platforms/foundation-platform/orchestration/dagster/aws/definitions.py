@@ -26,11 +26,15 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
   source to the end also reports the check `collected` passed; a lane that asked nothing because it is not ready
   (vendor inert, a source key not placed, no state to start from, or its command said so) reports `ready` failed
   and names what it waits for (ADR-0623 §4);
-- the command runs under Dagster Pipes (PipesSubprocessClient, W119c): it reports those checks and its
-  materializations itself, with its run summary as their metadata (foundation_publisher_core::pipes); the step adds
-  the run's own facts (the state read and written, the seconds) and the data version, and reports what the command
-  did not; a stopped run forwards the stop to the command, so the step still saves the lane's state (contract
-  dagster.pipes);
+- the command runs under a Dagster Pipes session (W119c; Dagster's open_pipes_session, launched as its
+  PipesSubprocessClient launches): it reports those checks and its materializations itself, with its run summary as
+  their metadata (foundation_publisher_core::pipes); the step adds the run's own facts (the state read and written,
+  the seconds) and the data version, and reports what the command did not; what a command that failed reported
+  stands beside the step's own verdict (root ADR-0647, addendum 2026-12-09 on stage 5); a stopped run forwards the
+  stop to the command, so the step still saves the lane's state (contract dagster.pipes);
+- a load's tables carry the checks of the acceptance gates the gate list names them for (root ADR-0647, its
+  addendum on stage 5), blocking when the gate's severity is an error: the command reports each verdict where it
+  judges it, so a refused gate is a failed check of the table and its run fails;
 - a collector of a source that drops what ended is held to its reads (root ADR-0614): the same `source_read/<job>`
   asset and bound as on the host (source_read_checks), here with a FreshnessPolicy the daemon evaluates, so no
   schedule starts a task to check it; alerts.py reports a FAIL;
@@ -58,20 +62,22 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
 import datetime
 import hashlib
 import json
+import os
 import pathlib
+import signal
+import subprocess
 import sys
 
 from dagster import (AssetCheckKey, AssetCheckResult, AssetSelection, AssetCheckSeverity, AssetCheckSpec, AssetKey, MetadataValue,
                      AssetMaterialization, AssetPartitionStatus, AssetSpec, AutomationCondition,
                      AutomationConditionSensorDefinition,
-                     BackfillPolicy, DagsterRunStatus, DataVersion, DefaultSensorStatus, Definitions,
-                     DynamicPartitionsDefinition, Failure, FreshnessPolicy, MaterializeResult, PipesSubprocessClient,
-                     RunsFilter, define_asset_job, multi_asset, multi_asset_check)
+                     BackfillPolicy, DagsterExecutionInterruptedError, DagsterRunStatus, DataVersion, DefaultSensorStatus,
+                     Definitions, DynamicPartitionsDefinition, Failure, FreshnessPolicy, MaterializeResult,
+                     PipesTempFileContextInjector, PipesTempFileMessageReader, RunsFilter, define_asset_job, multi_asset,
+                     multi_asset_check, open_pipes_session)
 # The tag a materialization carries its data version in; every materialization has one (dagster 1.13.27 exports the
 # name from no public module).
 from dagster._core.definitions.data_version import DATA_VERSION_TAG
-# PipesSubprocessClient.run raises it for a command that exits non-zero; dagster 1.13.27 exports it nowhere public.
-from dagster._core.errors import DagsterPipesExecutionError
 from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -86,6 +92,11 @@ import outbox  # noqa: E402
 import source_read_checks  # noqa: E402
 import task_lane  # noqa: E402
 import tile_lane  # noqa: E402
+
+# The acceptance gates' list reader (root ADR-0647), beside the contracts it reads; appended, so no module of the jobs
+# directory shadows one of this location's.
+sys.path.append(str(HERE.parents[2] / "infra" / "lakehouse" / "spark" / "jobs"))
+import acceptance_gates  # noqa: E402
 
 GROUP = "collect"
 READY = "ready"
@@ -266,6 +277,18 @@ def lane_keys(job_id, lane, declaration):
                      "(lakekeeper-declaration)")
 
 
+def gate_specs(keys):
+    """The acceptance gates' checks of a lane's tables (root ADR-0647, addendum 2026-12-09 on stage 5): each gate the
+    gate list names one of `keys`' tables for, on that table, blocking when the gate's severity is an error, with the
+    gate's numbers and their reasons as metadata. The command reports each verdict where it judges the gate
+    (foundation_publisher_core::pipes::gate_verdict); none is written here."""
+    return [AssetCheckSpec(gate, asset=key, blocking=acceptance_gates.blocking(gate),
+                           description=acceptance_gates.gate(gate)["description"],
+                           metadata=acceptance_gates.check_metadata(gate))
+            for key in keys if key.path[0] == "iceberg"
+            for gate in acceptance_gates.on_table(".".join(key.path[1:]))]
+
+
 def data_version(instance, key, wrote, run_id):
     """The data version a run whose command ran gives asset `key` (ADR-0616 §6, 2026-12-02 addendum): the run's id when
     it wrote something new or the asset has none yet; otherwise the asset's previous one, so nothing downstream starts.
@@ -289,24 +312,46 @@ def reported_text(result, name):
     return None if value is None else str(value.value)
 
 
-def pipes_launcher(context, platform, key, done, checks=True):
-    """The launcher collect_lane.collect runs a lane's command with: Dagster's PipesSubprocessClient (W119c).
+def run_under_pipes(context, argv, env, extras, termination_timeout):
+    """Runs command `argv` in a Dagster Pipes session of its own; answers the session and the command's exit code.
 
-    The command's output goes to the run's log stream as it is (the client forwards it; ECS keeps it); what it reports
+    The launch is Dagster's PipesSubprocessClient's (1.13.27 _core/pipes/subprocess.py): its default context injector
+    and message reader, the environment os.environ, then `env`, then the session's bootstrap variables, the command's
+    output forwarded, and a stopped run's interruption forwarded as SIGINT and waited for at most
+    `termination_timeout` seconds. The session is Dagster's own open_pipes_session, documented for a launch of one's
+    own: the client raises on a non-zero exit inside its session and never hands the session back, so what a command
+    reported before it failed (a refused acceptance gate's check) was lost; the session keeps it (root ADR-0647,
+    addendum 2026-12-09 on stage 5)."""
+    with open_pipes_session(context=context, context_injector=PipesTempFileContextInjector(),
+                            message_reader=PipesTempFileMessageReader(), extras=extras) as session:
+        process = subprocess.Popen(argv, env={**os.environ, **env, **session.get_bootstrap_env_vars()})
+        try:
+            process.wait()
+        except DagsterExecutionInterruptedError:
+            context.log.info("[pipes] execution interrupted, sending SIGINT to subprocess.")
+            process.send_signal(signal.SIGINT)
+            process.wait(timeout=termination_timeout)
+            raise
+    return session, process.returncode
+
+
+def pipes_launcher(context, platform, key, done, checks=True):
+    """The launcher collect_lane.collect runs a lane's command with: a Dagster Pipes session (W119c, run_under_pipes).
+
+    The command's output goes to the run's log stream as it is (the launch forwards it; ECS keeps it); what it reports
     comes back as Pipes messages, read here into collect_lane's Report. The extras name the checks the command reports
     (foundation_publisher_core::pipes). A stopped run sends the command SIGINT and waits for it at most the contract's
-    dagster.pipes.termination_timeout_seconds, then collect_lane saves the state before the step ends."""
-    client = PipesSubprocessClient(
-        forward_termination=True,
-        termination_timeout_seconds=platform["dagster"]["pipes"]["termination_timeout_seconds"])
+    dagster.pipes.termination_timeout_seconds, then collect_lane saves the state before the step ends. A command that
+    exits non-zero failed, whatever it said; the Report keeps the session, so what it reported stands beside the step's
+    own verdict (step_results)."""
+    termination_timeout = platform["dagster"]["pipes"]["termination_timeout_seconds"]
     # A step without checks (a lane's files) names none, so the command reports none.
     extras = {"check_asset_key": key.to_escaped_user_string(), "ready_check": READY, "done_check": done} if checks else {}
 
     def launch(argv, env):
-        try:
-            invocation = client.run(context=context, command=argv, env=env, extras=extras)
-        except DagsterPipesExecutionError as error:
-            return collect_lane.Report(failed=str(error))
+        invocation, code = run_under_pipes(context, argv, env, extras, termination_timeout)
+        if code != 0:
+            return collect_lane.Report(failed=f"External execution process failed with code {code}", record=invocation)
         results = invocation.get_results(implicit_materializations=False)
         checks = {result.check_name: result for result in results if isinstance(result, AssetCheckResult)}
         ready = checks.get(READY)
@@ -321,12 +366,14 @@ def pipes_launcher(context, platform, key, done, checks=True):
     return launch
 
 
-def step_results(report, defaults, facts, version=None):
+def step_results(report, defaults, facts, version=None, decided=False):
     """The step's results: what the command reported through Pipes, each with the run's own `facts` added, then each
     of `defaults` (a declared check, a materialization) that the command did not report.
 
     A materialization is at `version(key)` (data_version); without `version` the run materializes nothing (it failed,
-    or a load that is not ready fails), and what the command reported of it is dropped."""
+    or a load that is not ready fails), and what the command reported of it is dropped. With `decided` (a run that
+    failed) the step's own verdict on each of `defaults` stands over what the command reported of it, and what else the
+    command reported stands beside it: a refused acceptance gate's check (root ADR-0647, addendum on stage 5)."""
     invocation = None if report is None else report.record
 
     def with_facts(result):
@@ -343,6 +390,9 @@ def step_results(report, defaults, facts, version=None):
     def identity(result):
         return type(result).__name__, result.asset_key, getattr(result, "check_name", None)
 
+    if decided:
+        own = {identity(result) for result in defaults}
+        return [*(result for result in reported if identity(result) not in own), *defaults]
     said = {identity(result) for result in reported}
     return [*reported, *(result for result in defaults if identity(result) not in said)]
 
@@ -427,7 +477,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                               AssetCheckSpec(done, asset=key, description=(
                                   "The run loaded what its inputs owed (changed or unchanged)." if load else
                                   "The run read its source to the end (changed or unchanged) and saved its state.")),
-                              *unfetched_specs, *time_limit_specs])
+                              *unfetched_specs, *time_limit_specs, *gate_specs(keys)])
     def collector(context):
         import boto3
 
@@ -486,7 +536,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 AssetCheckResult(check_name=READY, asset_key=key, passed=True),
                 AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
                                  metadata={"failed": str(error)}),
-                *not_checked({"not run": str(error)}), *reached(None, {"failed": str(error)})], {}), context)
+                *not_checked({"not run": str(error)}), *reached(None, {"failed": str(error)})], {}, decided=True), context)
             raise Failure(str(error)) from None
         word = result["outcome"]
         if result["report"].outcome is None:

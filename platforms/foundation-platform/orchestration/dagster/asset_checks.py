@@ -15,13 +15,18 @@ with severity WARN only.
 A kind that is an acceptance gate names it (`Kind.gate`): its numbers are the gate's in
 contracts/acceptance-gates.contract.json (root ADR-0647), and each of its checks carries that entry's
 numbers and their reasons as the check's metadata, so the asset's page shows what it is held to and why.
+Where such a check is, and whether it blocks, is the list's too (the tables the gate names, its severity;
+root ADR-0647, addendum 2026-12-09 on stage 5): no definition declares a gate's check.
 """
 
 from dataclasses import dataclass
 
-from dagster import AssetCheckExecutionContext, AssetCheckSeverity, MetadataValue, asset_check
+from dagster import AssetCheckExecutionContext, AssetCheckSeverity, asset_check
 
 import observe_assets
+
+# The group the acceptance gates' checks are declared under: the gate list's, no definition's.
+GATES_GROUP = "acceptance-gates"
 
 
 @dataclass(frozen=True)
@@ -83,6 +88,8 @@ def declared(graph, declarations=None):
                 raise observe_assets.job_specs.JobListError(f"{group}: asset check {check['check']} names nodes {missing} the pipeline graph has not")
             if check["check"] not in known:
                 raise observe_assets.job_specs.JobListError(f"{group}: asset check {check['check']} is not one the code location implements: {sorted(known)}")
+            if known[check["check"]].gate:
+                raise observe_assets.job_specs.JobListError(f"{group}: asset check {check['check']} is an acceptance gate's; the gate list names the tables it is on (implementation.tables, root ADR-0647)")
             if check["check"].startswith(contract_checks.PREFIX):
                 raise observe_assets.job_specs.JobListError(f"{group}: asset check {check['check']} is a contract's; contract_checks.py declares those from the contract files")
             found.append(Declared(group, check["check"], nodes[check["asset"]],
@@ -90,6 +97,22 @@ def declared(graph, declarations=None):
                                   check["blocking"], keys))
     if contracts:
         found += contract_checks.declared(graph, keys)
+        found += gate_checks(nodes, keys, known)
+    return found
+
+
+def gate_checks(nodes, keys, known):
+    """The checks of the acceptance gates this code location evaluates (a kind that is one, `Kind.gate`): one on each
+    table the gate list names (`implementation.tables`), blocking when the gate's severity is an error. A table no
+    pipeline-graph node is is refused, as a contract's is."""
+    gates = _gates()
+    by_table = {node["table_name"]: node for node in nodes.values() if node.get("table_name")}
+    found = []
+    for name, kind in sorted(known.items()):
+        for table in gates.tables(kind.gate) if kind.gate else ():
+            if table not in by_table:
+                raise observe_assets.job_specs.JobListError(f"acceptance gate {kind.gate}: the gate list names {table}, which no pipeline-graph node is")
+            found.append(Declared(GATES_GROUP, name, by_table[table], (), gates.blocking(kind.gate), keys))
     return found
 
 
@@ -102,21 +125,18 @@ def build(graph, declarations=None):
         checks.append(asset_check(
             asset=item.key(), name=item.check, blocking=item.blocking, description=kind.description,
             additional_deps=[item.key(node["id"]) for node in item.reads],
-            metadata=gate_metadata(kind.gate) if kind.gate else None,
+            metadata=_gates().check_metadata(kind.gate) if kind.gate else None,
         )(_evaluator(kind, item)))
     return checks
 
 
-def gate_metadata(gate_id):
-    """The acceptance gate's numbers and their reasons, as a check's metadata (the list's entry, root ADR-0647)."""
+def _gates():
+    """The gate list's reader (root ADR-0647)."""
     # Here, not at import: the Spark jobs directory is on the path only once publish_checks has run, and a
     # first import of place_identity_checks reaches this module's end before it has.
     import acceptance_gates  # noqa: PLC0415
 
-    implementation = acceptance_gates.gate(gate_id)["implementation"]
-    return {"acceptance_gate": gate_id,
-            **{f"acceptance_gate_{section}": MetadataValue.json(implementation[section])
-               for section in ("thresholds", "arguments") if section in implementation}}
+    return acceptance_gates
 
 
 def _evaluator(kind, item):

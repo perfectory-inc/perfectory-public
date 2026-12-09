@@ -1,6 +1,8 @@
 use serde_json::json;
 
-use super::{asset_check, asset_key, decode_param, done_check, materialization, Severity};
+use super::{
+    asset_check, asset_key, decode_param, done_check, gate_check, materialization, Severity,
+};
 
 #[test]
 fn a_check_is_the_protocols_envelope_on_the_tables_asset_with_its_severity() {
@@ -25,6 +27,32 @@ fn a_check_is_the_protocols_envelope_on_the_tables_asset_with_its_severity() {
             },
         })
     );
+}
+
+#[test]
+fn a_gate_verdict_is_its_check_with_the_gate_s_severity() -> anyhow::Result<()> {
+    let refused = gate_check(
+        "data_go_kr_file_rows",
+        "silver.port",
+        false,
+        [("rows".to_owned(), json!(1))],
+    )?;
+    assert_eq!(refused["params"]["asset_key"], "iceberg/silver/port");
+    assert_eq!(refused["params"]["check_name"], "data_go_kr_file_rows");
+    assert_eq!(refused["params"]["passed"], false);
+    assert_eq!(refused["params"]["severity"], "ERROR");
+    let shown = gate_check(
+        "parcel_source_resolution",
+        "silver.real_transaction",
+        true,
+        [],
+    )?;
+    assert_eq!(shown["params"]["severity"], "WARN");
+    assert!(
+        gate_check("data_go_kr_file_rows", "silver.legal_dong_code", true, []).is_err(),
+        "a table the list does not name for the gate"
+    );
+    Ok(())
 }
 
 #[test]

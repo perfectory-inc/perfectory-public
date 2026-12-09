@@ -122,6 +122,60 @@ pub fn done_check(
     asset_check(asset_key, check, passed, severity, entries)
 }
 
+/// The check message of an acceptance gate's verdict on `table` (root ADR-0647, addendum 2026-12-09
+/// on stage 5): the check named by the gate's id on the table's asset, passed or not, with
+/// `entries` (what was measured, the bound) as its metadata and the gate's severity: ERROR for a
+/// gate that refuses, WARN for one that only shows.
+///
+/// # Errors
+/// Returns an error when the list does not declare `gate`, or does not name `table` for it: the
+/// code locations declare a gate's check only on the tables the list names, so a verdict on another
+/// would show nowhere.
+pub fn gate_check(
+    gate: &str,
+    table: &str,
+    passed: bool,
+    entries: impl IntoIterator<Item = (String, Value)>,
+) -> anyhow::Result<Value> {
+    anyhow::ensure!(
+        crate::acceptance_gates::judges(gate, table)?,
+        "the acceptance gate {gate} judged {table}, which the gate list does not name for it \
+         (implementation.tables)"
+    );
+    let severity = if crate::acceptance_gates::refuses(gate)? {
+        Severity::Error
+    } else {
+        Severity::Warn
+    };
+    Ok(asset_check(
+        &asset_key(table),
+        gate,
+        passed,
+        severity,
+        entries,
+    ))
+}
+
+/// Reports an acceptance gate's verdict on `table` ([`gate_check`]) where the gate is judged,
+/// passed or refused, before the refusal ends the run: under a session the code location shows it
+/// as the table's check, and a refusal fails that check. Without a session (the host) nothing is
+/// written, and the refusal's error names the gate.
+///
+/// # Errors
+/// As [`gate_check`].
+pub fn gate_verdict(
+    gate: &str,
+    table: &str,
+    passed: bool,
+    entries: impl IntoIterator<Item = (String, Value)>,
+) -> anyhow::Result<()> {
+    let message = gate_check(gate, table, passed, entries)?;
+    if let Some(session) = session() {
+        session.write(&message);
+    }
+    Ok(())
+}
+
 /// The `report_asset_materialization` message of the asset `asset_key`, with `metadata`.
 pub fn materialization(
     asset_key: &str,

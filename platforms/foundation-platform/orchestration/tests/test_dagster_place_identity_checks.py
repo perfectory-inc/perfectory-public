@@ -23,7 +23,7 @@ NEEDS_DAGSTER = "requires dagster (the CI dagster-observe lane runs it)"
 
 @unittest.skipUnless(HAS_DAGSTER, NEEDS_DAGSTER)
 class PlaceIdentityChecksTest(unittest.TestCase):
-    def test_every_parcel_source_check_reports_and_never_blocks(self):
+    def test_every_parcel_source_check_is_on_a_table_the_gate_names_and_never_blocks(self):
         import asset_checks
         import observe_assets
         import place_identity_checks
@@ -39,8 +39,9 @@ class PlaceIdentityChecksTest(unittest.TestCase):
         for spec in specs:
             gate = spec.metadata["acceptance_gate"]
             self.assertEqual(getattr(gate, "value", gate), place_identity_checks.GATE)
-            thresholds = spec.metadata["acceptance_gate_thresholds"].value
-            self.assertIn("reason", thresholds["resolved_share_drop"])
+            thresholds = spec.metadata["acceptance_gate_thresholds"]
+            self.assertIn("reason", getattr(thresholds, "value", thresholds)["resolved_share_drop"])
+        # On the tables the gate list names (root ADR-0647, addendum on stage 5), not a definition's lines.
         self.assertEqual({spec.asset_key for spec in specs},
                          {keys[node] for node in ("silver-court-auction-item", "silver-court-auction-sale-result",
                                                   "silver-onbid-real-estate-item", "silver-real-transaction")})

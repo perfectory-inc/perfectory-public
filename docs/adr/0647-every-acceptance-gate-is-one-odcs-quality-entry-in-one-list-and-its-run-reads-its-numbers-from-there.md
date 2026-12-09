@@ -105,3 +105,40 @@
   숫자 `pairing.jibun_overlap_min_share` 는 짝을 정하는 행 규칙이라 관문이 아니다. 실거래(4)와 연속지적도 판(5)의
   숫자는 Gold 의 code version 이 읽는 계약 칸이다. 그래서 계산에 들지 않는 칸 규칙(#2163)이 배포되고 해당 Gold 가 한 번
   커밋된 뒤에 따로 옮긴다.
+
+## 덧붙임 (2026-12-09, W137b 5단계): 관문 검사는 목록이 정한 표에 생긴다 (결정 3 변경)
+
+- **결정 3 을 바꾼다.** "어느 자산이 어느 검사를 지는지는 definitions 의 `asset_checks` 가 정한다"를 버린다. 관문마다
+  목록이 판정하는 표를 적고(`implementation.tables`), 두 코드 위치가 모두 목록에서 검사를 만든다. definitions 에
+  관문 검사를 손으로 적는 줄은 없다. 지킴이 규칙 2 와 호스트의 `asset_checks.declared` 가 그런 줄을 거부한다.
+
+  | 위치 | 검사를 만드는 곳 | 판정 |
+  |---|---|---|
+  | AWS | `aws/definitions.py` `gate_specs`: 레인이 쓰는 표 가운데 목록이 이름 댄 표마다, 관문 id 를 이름으로 | 명령이 판정하는 자리에서 Pipes 로 보고한다(`foundation_publisher_core::pipes::gate_verdict`) |
+  | 호스트(물러날 때까지) | `asset_checks.gate_checks`: 관문인 검사 종류(`Kind.gate`)만, 같은 목록의 표마다 | Dagster 검사가 직접 잰다(`parcel_source_resolution`) |
+
+- **blocking 은 목록의 severity 다.** `error` 면 blocking 검사(ERROR)이고, `warning` 이면 보여 주기만 한다(WARN).
+- **`tables` 의 뜻.** 표를 쓰는 실행이 그 관문을 판정하고 보고하는 표다. Gold versions 관문은 빌드가 쓰는 표
+  (`KindBuild.table`)에 생긴다. 문턱의 키는 전처럼 빌드가 대체하는 표다. 커밋이 끝난 뒤 카탈로그 전체를 보는 두
+  관문(`write_amplification`, `region_read_share`)은 쓰는 실행이 판정하지 않는다. 그래서 표를 적지 않고 검사도 없다.
+  두 관문이 실패하면 모양 장부 검사 작업의 실패 메시지에 관문 id 가 남는다.
+- **조사한 것(Dagster 1.13.27 소스, dagster-expert 참고).**
+  1. blocking 검사가 ERROR 로 실패하면 Dagster 가 단계의 이벤트를 남긴 뒤 단계를 실패시킨다(`execute_step`,
+     `DagsterAssetCheckFailedError`). 레인의 multi_asset 은 `can_subset=True` 라 출력이 필수가 아니다. 그래서 물질화
+     없이 실패한 검사만 남겨도 된다. `output_required` 를 바꿀 일은 없다.
+  2. `PipesSubprocessClient.run` 은 명령이 0 이 아닌 값으로 끝나면 세션 안에서 예외를 낸다. 세션은 돌려주지 않으므로
+     명령이 그 전에 보고한 검사가 사라진다. 공개 API `open_pipes_session` 은 클라이언트 대신 직접 띄울 때 쓰라고
+     문서화되어 있고, 세션을 남긴다. 그래서 레인 실행을 `open_pipes_session` 과 `Popen` 으로 바꿨다
+     (`run_under_pipes`). 환경, SIGINT 전달, 종료 대기는 클라이언트와 같다. 실패한 실행에서도 명령이 보고한 관문
+     검사는 남는다. `ready` 와 끝남 검사는 단계 자신의 판정이 이긴다(`step_results` 의 `decided`).
+  3. Dagster 1.13.27 은 검사 명세의 metadata 를 화면으로 보내지 않는다(`AssetCheckNodeSnap` 에 그 칸이 없다).
+     표의 화면에 보이는 숫자는 판정 결과의 metadata 다. 그래서 판정마다 잰 값과 문턱을 싣는다(5b).
+- **나눔.** 5a 는 이 틀이다: 목록의 `tables`, 두 위치의 생성, Pipes 실행, Rust 보고 함수, 지킴이. 5b 는 판정하는
+  자리마다 `gate_verdict` 를 부른다. Rust 판정 자리는 공공데이터 파일, 등록공장, 법정동 전체 표, 지번 변경 이력,
+  실거래 Silver, by-PNU versions 빌드(행 손실, 바뀐 키 몫, 구역 범위, 단가 이력)다. 법정동 짝짓기의 다각형 몫은
+  lineage stewardship 레인의 Python 단계가 판정한다. 그 단계는 세션 변수를 받지 않으므로, 그 판정을 누가 보고할지도
+  5b 에서 정한다.
+- `parcel_source_resolution` 은 호스트의 Trino 검사로만 판정된다. 그래서 AWS 의 네 표에서는 판정 결과 없는 검사로
+  보인다. 호스트가 물러날 때(W136) 이 판정도 AWS 로 옮겨야 한다.
+- 지킴이: 규칙 1 은 `tables` 가 겹침 없이 정렬된 목록인지 본다. 규칙 2 는 그 표가 레이크하우스 계약에 있는지,
+  definitions 가 관문 검사를 적지 않았는지 본다.
