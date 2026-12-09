@@ -3,8 +3,8 @@
 # 2026-12-04 note): #1872's class change restarted perfectory-platform while RDS still had its new parameter group
 # to apply, which then stayed pending-reboot, so the contract's max_connections was not in effect.
 # terraform_data.database_reboot in dagster.tf runs this when the group's values change. It reboots only when RDS
-# says the group waits for one, and waits until the instance is available again. A collector's run the restart cuts
-# starts again once (contract collect.collector_run_retries), a load's by its own retries.
+# says the group waits for one, and waits until the instance is available again. A step the restart cuts, a
+# collector's or a load's, runs again in its run after the lanes' one step retry's wait (contract collect.step_retry).
 #
 # Environment (from dagster.tf): REGION, DB_INSTANCE. AWS_PROFILE is the applier's.
 set -euo pipefail

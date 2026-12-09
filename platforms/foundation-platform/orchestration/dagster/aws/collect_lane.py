@@ -403,12 +403,8 @@ def kind(job_id, lane, job_list=None):
     return job(job_id, job_list)["dagster_group"]
 
 
-# Dagster OSS run retries (dagster.yaml run_retries): how many times a failed run starts again, and whether a step
-# failure counts (the instance default is no; a load says yes).
-MAX_RETRIES_TAG = "dagster/max_retries"
 # dagster-aws's per-run RunTask kwargs, laid over the launcher's own (0.29.27 ecs/launcher.py run_task_kwargs.update).
 RUN_TASK_KWARGS_TAG = "ecs/run_task_kwargs"
-RETRY_ON_STEP_FAILURE_TAG = "dagster/retry_on_asset_or_op_failure"
 # Dagster's run priority (QueuedRunCoordinator: the higher dequeues first; default 0).
 PRIORITY_TAG = "dagster/priority"
 # What makes a source key a login: its slot holds an account's name and password (collect.source_secret_fields).
@@ -450,35 +446,34 @@ def run_tags(platform, job_id, lane, job_list=None):
         # The task's own disk beyond Fargate's 20 GiB default (dagster-aws EcsRunLauncher reads this tag).
         tags["ecs/ephemeral_storage"] = str(size["ephemeral_storage_gib"])
     if started_by_inputs(lane):
-        # A load is started only by its inputs: Dagster's own run retries start a failed one again (contract
-        # collect.load_run_retries_reason); one not ready waits instead (contract collect.waiting_load_cron).
-        tags[MAX_RETRIES_TAG] = str(platform["collect"]["load_run_retries"])
         # A load commits once at its end and cannot resume mid-way, so it runs on demand (contract
         # ecs.long_run_capacity_reason): a Spot reclaim spends a retry and repeats the whole load (2026-12-04: two
         # land loads cut about 50 minutes in). A collector saves its state and resumes, so it stays on Spot.
         tags[RUN_TASK_KWARGS_TAG] = json.dumps(
             {"capacityProviderStrategy": platform["ecs"]["long_run_capacity_provider_strategy"]})
-    else:
-        # A collector's run cut by the platform starts again once, not at its next beat (contract
-        # collect.collector_run_retries_reason); a stopped one is not retried (definitions.py).
-        tags[MAX_RETRIES_TAG] = str(platform["collect"]["collector_run_retries"])
-    tags[RETRY_ON_STEP_FAILURE_TAG] = "true"
     return tags
 
 
 def files_run_tags(platform, job_id, lane, job_list=None):
-    """The tags of a run of the lane's file partitions: the lane's, and Dagster's run retries (the lane's
-    `files.run_retries`): a retry skips the files Bronze holds (root ADR-0623, 2026-12-03 W101e note). Its priority is
-    one below the lane's own runs: a plan of its pool that waits goes before the next file, so a backlog of files
-    (the V-World sweep's RAON archives, one run per file) delays a daily plan by one file at most (W123n)."""
-    tags = {**run_tags(platform, job_id, lane, job_list),
-            MAX_RETRIES_TAG: str(lane["files"]["run_retries"]), RETRY_ON_STEP_FAILURE_TAG: "true",
-            PRIORITY_TAG: "-1"}
+    """The tags of a run of the lane's file partitions: the lane's, one priority below its own runs: a plan of its pool
+    that waits goes before the next file, so a backlog of files (the V-World sweep's RAON archives, one run per file)
+    delays a daily plan by one file at most (W123n). A failed file's step is retried by the lanes' one step retry
+    (`step_retry`), which skips the files Bronze holds (root ADR-0623, 2026-12-03 W101e note)."""
+    tags = {**run_tags(platform, job_id, lane, job_list), PRIORITY_TAG: "-1"}
     if lane["files"].get("task"):
         # A file run that waits on its own long task runs on demand, and its task with it (contract
-        # ecs.long_run_capacity_reason): a Spot reclaim would spend its one retry.
+        # ecs.long_run_capacity_reason): a Spot reclaim would cut the task under it.
         tags[RUN_TASK_KWARGS_TAG] = json.dumps({"capacityProviderStrategy": platform["ecs"]["long_run_capacity_provider_strategy"]})
     return tags
+
+
+def step_retry(platform):
+    """The one retry of every lane's step (contract `collect.step_retry`, root ADR-0623 2026-12-09 addendum), as
+    Dagster's RetryPolicy arguments: the attempts, the base wait in seconds, and the names of its Backoff and Jitter.
+    Dagster's run retries take only a run whose worker died (dagster.yaml run_retries); no lane carries retry tags."""
+    retry = platform["collect"]["step_retry"]
+    return {"max_retries": retry["max_retries"], "delay": retry["delay_seconds"], "backoff": retry["backoff"],
+            "jitter": retry["jitter"]}
 
 
 def state_prefix(platform, job_id):

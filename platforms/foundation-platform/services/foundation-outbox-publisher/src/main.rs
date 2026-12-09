@@ -686,8 +686,8 @@ fn main() -> anyhow::Result<()> {
 }
 
 /// Under Dagster a run a rule ended (`provider_outcome::is_stop`) reports the outcome `stopped` and exits 0, so its
-/// step reads the word and marks the run not to be retried (`config/aws-platform.contract.json`
-/// `collect.collector_run_retries_reason`). The provider's outcome line is printed as before. On the host (no
+/// step reads the word and fails without a retry (`config/aws-platform.contract.json`
+/// `collect.step_retry_reason`). The provider's outcome line is printed as before. On the host (no
 /// session) the error goes on to the exits below.
 fn exit_if_stopped(error: anyhow::Error) -> anyhow::Error {
     use foundation_publisher_core::{pipes, provider_outcome};

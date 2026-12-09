@@ -21,8 +21,8 @@ pub const PROVIDER_UNAVAILABLE_EXIT_CODE: i32 = 75;
 /// `EX_NOPERM` of sysexits(3): the provider refuses the account until its owner acts.
 pub const PROVIDER_ACCOUNT_ACTION_EXIT_CODE: i32 = 77;
 
-/// The outcome word of a run a rule ended ([`is_stop`]): under Dagster, the step marks such a run not to be
-/// retried (`config/aws-platform.contract.json` `collect.collector_run_retries_reason`).
+/// The outcome word of a run a rule ended ([`is_stop`]): under Dagster, the step fails without a retry
+/// (`config/aws-platform.contract.json` `collect.step_retry_reason`).
 pub const STOPPED: &str = "stopped";
 
 /// A rule ended the run: asking again soon would only meet it again (root ADR-0630, 2026-12-03 note). Every API

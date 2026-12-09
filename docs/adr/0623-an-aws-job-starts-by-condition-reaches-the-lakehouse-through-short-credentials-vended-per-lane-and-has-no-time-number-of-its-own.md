@@ -248,3 +248,29 @@ HUB 가족 레인은 구성원을 이름순으로 돌다 시간 한도에 닿으
 - 시험: 실제 레인에 고리가 없고, Gold 판 빌드가 제 Silver 적재를 따른다(`test_aws_collect_lane.LoadsAfterLoads`).
 - 영향: 적재 레인 다수가 생산자를 더 얻는다(예: `legal_dong_code_snapshot_silver`·`lineage_stewardship` 를 읽는 Silver 새로 고침들).
   그 표가 새 data_version 을 낼 때마다 그 독자들이 한 번씩 더 돈다. 글자 그대로의 '입력이 바뀌면 다시 계산'이다.
+
+
+## 2026-12-09 덧붙임: 레인의 실패한 단계는 run 안에서 한 재시도 정책으로 다시 돈다 (W134, 코디네이터 승인)
+
+2026-12-09 계보 도출(`lineage_derive`)이 일시 실패 뒤 멈췄다. 카탈로그 권한 백엔드가 14분 동안 503 을 냈고, 그다음에는
+reconciler 가 아직 만들지 않은 표와 아직 반영되지 않은 권한이 도출을 거절했다. 적재의 run 재시도 3번(`dagster/max_retries`)은
+기다림 없이 바로 떠서 4분 안에 다 쓰였다(15:44·15:45·15:46·15:47). 그 뒤 레인 조건은 입력이 다시 바뀔 때까지 run 을 요청하지 않았다.
+Dagster 1.13.27 의 run 재시도에는 기다림 설정이 없다(`run_retries`: `enabled`, `max_retries`, `retry_on_asset_or_op_failure` 뿐).
+
+- **재시도 정책은 하나다.** 계약 `collect.step_retry` 에 한 번 적는다(시도 4, 기다림 60초, `EXPONENTIAL`, `PLUS_MINUS`).
+  레인 공장(`definitions.py` `step_retry_policy`)이 모든 레인 단계와 그 파일 단계에 같은 Dagster `RetryPolicy` 를 준다.
+  - 기다림은 `(2^n - 1) × 60`초, 곧 약 1·3·7·15분이고 합해 약 26분이다. 지터가 그 둘레로 흩뜨린다.
+  - 같은 run 안에서 다시 돈다. 그동안 그 ECS 작업은 켜져 있다. 일시 실패 한 번에 최대 약 26분이며, 코디네이터가 받아들였다.
+  - 수집기의 재시도는 실패한 시도가 저장한 상태에서 다시 시작한다. 적재의 단계는 멱등이라 두 번 더하지 않는다.
+- **다시 해도 같은 결과인 멈춤은 재시도하지 않는다.**
+  - 규칙이 끝낸 run(결과 `stopped`: 제공자 차단·계정 거절, 계획한 API 가 모두 할당량 초기화까지 쉼)은 `Failure(allow_retries=False)` 를 올린다.
+    Dagster 의 재시도 정책은 이것을 건너뛴다(1.13.27 `plan/utils.py`).
+  - 막는 검사의 실패(한도를 넘긴 못 받은 파일)는 Dagster 가 재시도하지 않는다(`DagsterError` 는 재시도 정책을 지나친다).
+- **run 재시도는 일꾼이 죽은 run 만 다룬다.** `dagster.yaml` `run_retries`(한 번, `retry_on_asset_or_op_failure: false`)이 Spot 회수나
+  잃은 작업만 다시 띄운다. 레인의 재시도 태그(`dagster/max_retries`, `dagster/retry_on_asset_or_op_failure`)와 계약의
+  `collector_run_retries`·`load_run_retries`·`files.run_retries` 는 없앤다.
+- 시험(`test_dagster_aws_collectors`):
+  - `test_a_cut_step_is_retried_in_its_run_and_a_stopped_one_is_not`: 잘린 단계는 run 안에서 다시 돌고, `stopped` 는 한 번만 돈다.
+  - `test_a_file_lacking_past_the_bound_fails_the_run_after_the_plan_added_its_files`: 재시도 정책이 있어도 못 받은 파일 검사의 실패는 한 번만 돈다.
+  - `test_only_a_run_whose_worker_died_is_started_again`: 단계 실패의 run 은 다시 뜨지 않고, 일꾼이 죽은 run 은 다시 뜬다.
+  - `test_every_lane_step_carries_the_lanes_one_retry`: 모든 레인 단계가 계약의 정책 하나를 가진다.
