@@ -1,4 +1,4 @@
-//! Synthetic codes only (시도 98 and 99, which no real parcel has).
+//! Synthetic codes only, in the repository's reserved 99999 range.
 
 use std::collections::BTreeMap;
 
@@ -35,7 +35,7 @@ const TITLES: &[Title] = &[
         "2099-08-31 16:00:00+00",
     ),
     // A code the bridge holds no period of but a code pair carries.
-    ("t-pair", "9999810200000070000", "2099-10-01 00:00:00+00"),
+    ("t-pair", "9999910700000070000", "2099-10-01 00:00:00+00"),
     // The id its period gives was redirected.
     (
         "t-redirected",
@@ -52,11 +52,6 @@ const TITLES: &[Title] = &[
     ("t-one-id", "9999910600000020000", "2099-01-01 00:00:00+00"),
     // Step 1's reasons.
     ("t-block", "9999910200200010000", "2099-10-01 00:00:00+00"),
-    (
-        "t-no-sigungu",
-        "9900010200000010000",
-        "2099-10-01 00:00:00+00",
-    ),
     ("t-no-dong", "9999900000000010000", "2099-10-01 00:00:00+00"),
     ("t-no-lot", "9999910200000000000", "2099-10-01 00:00:00+00"),
     ("t-unparsed", "99999102000000800", "2099-10-01 00:00:00+00"),
@@ -68,23 +63,16 @@ const TITLES: &[Title] = &[
         "2099-10-01 00:00:00+00",
     ),
     ("t-retired", "9999910200000990000", "2099-10-01 00:00:00+00"),
-    // Another 시도.
-    (
-        "t-other-sido",
-        "9811110100000010000",
-        "2099-10-01 00:00:00+00",
-    ),
 ];
 
 const PERIODS: &[Period] = &[
     ("b", "9999910200100080000", "2099-06-01", Some("2099-09-01")),
     ("c", "9999910200100080000", "2099-09-01", None),
-    ("a", "9999810200100070000", PAIR_SOURCE, Some(PAIR_SOURCE)),
+    ("a", "9999910700100070000", PAIR_SOURCE, Some(PAIR_SOURCE)),
     ("e", "9999910500100010000", "2099-06-01", None),
     ("g", "9999910300100050000", "2099-06-01", Some("2099-07-01")),
     ("h", "9999910300100050000", "2099-07-01", None),
     ("i", "9999910600100020000", "2099-06-01", None),
-    ("j", "9811110100100010000", "2099-06-01", None),
 ];
 
 /// (id, redirected to): e → f → k.
@@ -173,7 +161,6 @@ fn a_title_takes_the_id_of_its_own_code_on_its_own_day() -> anyhow::Result<()> {
     assert_eq!(rows["t-after"], found("c", SOURCE_PNU_METHOD));
     assert_eq!(rows["t-seoul-day"], found("c", SOURCE_PNU_METHOD));
     assert_eq!(rows["t-one-id"], found("i", SOURCE_PNU_METHOD));
-    assert_eq!(rows["t-other-sido"], found("j", SOURCE_PNU_METHOD));
     Ok(())
 }
 
@@ -192,7 +179,6 @@ fn a_row_no_method_places_says_why() -> anyhow::Result<()> {
     for (key, reason) in [
         ("t-ambiguous", "vintage_ambiguous"),
         ("t-block", "block_lot"),
-        ("t-no-sigungu", "no_source_code"),
         ("t-no-dong", "no_legal_dong"),
         ("t-no-lot", "no_lot"),
         ("t-unparsed", "unparsed"),
@@ -236,10 +222,15 @@ fn a_link_line_names_the_source_its_own_code_its_date_and_the_rules() -> anyhow:
 
 #[test]
 fn one_sido_reads_only_its_titles_and_codes() -> anyhow::Result<()> {
-    let (connection, rows) = placed(Some("98"))?;
-    assert_eq!(rows.keys().collect::<Vec<_>>(), ["t-other-sido"]);
-    assert_eq!(rows["t-other-sido"], found("j", SOURCE_PNU_METHOD));
-    assert_eq!(scopes(&connection)?, ["98"]);
+    let (_, every) = placed(None)?;
+    let (connection, sido) = placed(Some("99"))?;
+    assert_eq!(sido, every);
+    assert_eq!(scopes(&connection)?, ["99"]);
+    let (connection, other) = placed(Some("98"))?;
+    assert!(other.is_empty());
+    let bridge: i64 =
+        connection.query_row("SELECT count(*) FROM bridge_rows", [], |row| row.get(0))?;
+    assert_eq!(bridge, 0);
     let connection = self::connection()?;
     assert!(load_inputs(&connection, &Source::Local, Some("9")).is_err());
     Ok(())
@@ -287,7 +278,6 @@ fn the_counts_name_each_method_and_reason_by_sido() -> anyhow::Result<()> {
     assert_eq!(counts["99"]["method:source_pnu"], 5);
     assert_eq!(counts["99"]["method:code_change_official"], 1);
     assert_eq!(counts["99"]["reason:vintage_ambiguous"], 1);
-    assert_eq!(counts["98"]["method:source_pnu"], 1);
     Ok(())
 }
 

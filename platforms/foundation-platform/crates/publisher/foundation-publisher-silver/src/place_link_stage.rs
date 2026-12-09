@@ -3,7 +3,7 @@
 //! 1. **The source's PNU** (§1): the hub's own codes (`register_parcel_key`: 시군구, 법정동,
 //!    대지구분, 본번, 부번) composed into the standard PNU as they are. No crosswalk rewrites them
 //!    toward the served edition: that is the bridge's work alone (§1.6). A key that composes no PNU
-//!    states why (`block_lot`, `no_source_code`, `unparsed`).
+//!    states why (`block_lot`, `no_legal_dong`, `no_lot`, `unparsed`).
 //! 2. **(PNU, date) → place id** (§2): the bridge read as of the row's date (§0: a title has no date
 //!    of its own, so the day its Bronze was extracted). The period that covers the date gives the id;
 //!    with none, the code's one id; a code only a code pair carries gives the pair's id (method
@@ -161,9 +161,7 @@ pub struct Loaded {
 /// titles whose own code lies in that 시도 and the bridge codes of it (a title's PNU lies in its
 /// code's 시도).
 ///
-/// A title's date (§0) is the Seoul day of `ingested_at_utc`, the extraction of its Bronze. A
-/// 시군구 code that names a whole 시도 (`..000`, the hub's "no 시군구") composes no PNU, nor does a
-/// 법정동 of zeros.
+/// A title's date (§0) is the Seoul day of `ingested_at_utc`, the extraction of its Bronze.
 ///
 /// # Errors
 /// An input cannot be read, `sido` is not two digits, or `DuckDB` refuses a statement.
@@ -258,7 +256,6 @@ const STEP_ONE_SQL: &str = "CREATE OR REPLACE TABLE step_one AS \
       reason \
     FROM (SELECT row_key, scope, vintage_date, register_parcel_key AS k, \
       CASE WHEN NOT regexp_full_match(coalesce(register_parcel_key, ''), '[0-9]{19}') THEN 'unparsed' \
-        WHEN substr(register_parcel_key, 3, 3) = '000' THEN 'no_source_code' \
         WHEN substr(register_parcel_key, 6, 5) = '00000' THEN 'no_legal_dong' \
         WHEN substr(register_parcel_key, 11, 1) = '2' THEN 'block_lot' \
         WHEN substr(register_parcel_key, 11, 1) NOT IN ('0', '1') THEN 'unparsed' \
