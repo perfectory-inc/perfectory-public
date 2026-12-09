@@ -85,7 +85,7 @@ fn catalog_source_slug_is_derived_from_generator() -> TestResult {
         checked += 1;
     }
 
-    // Guardrail: the in-scope / out-of-scope split must stay as authored (183 in-scope).
+    // Guardrail: the in-scope / out-of-scope split must stay as authored (184 in-scope).
     // The three ILIS entries joined when the industrial-complex address source got a collector;
     // the 124th is the data.go.kr getStanReginCdList 법정동코드 endpoint (ADR-0103 Wave 1); the
     // 125th is the code.go.kr 법정동 full table (root ADR-0143; ADR-0144 dropped the notice board); the
@@ -117,8 +117,9 @@ fn catalog_source_slug_is_derived_from_generator() -> TestResult {
     // 175th–181st are the industrial land sale notices (root ADR-0603): the ILIS 분양공고 list and
     // detail, the kicox.or.kr board post, the factoryon.go.kr 분양 및 처분신청 공고 (the owner's decision,
     // §8), and the three data.go.kr LH land notice services; the 182nd–183rd are the two workplace
-    // registers the data.go.kr file collector lands with every earlier edition (root ADR-0604).
-    assert_eq!(checked, 183, "expected 183 in-scope catalog entries");
+    // registers the data.go.kr file collector lands with every earlier edition (root ADR-0604); the 184th is
+    // VWorld 토지이동정리전/후 (MK/30588), the before and after of each land movement, Bronze only (W134).
+    assert_eq!(checked, 184, "expected 184 in-scope catalog entries");
     assert_eq!(
         skipped, 0,
         "expected no skipped mixed_public_source entries"

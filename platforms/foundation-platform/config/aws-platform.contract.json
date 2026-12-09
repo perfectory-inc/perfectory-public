@@ -2092,6 +2092,7 @@
           "bronze/source=vworldkr__land_individual_price/",
           "bronze/source=vworldkr__land_ownership/",
           "bronze/source=vworldkr__land_right_registration/",
+          "bronze/source=vworldkr__land_transfer_before_after/",
           "bronze/source=vworldkr__land_transfer_history/",
           "bronze/source=vworldkr__land_use_plan/",
           "bronze/source=vworldkr__land_use_zone/",
