@@ -119,3 +119,39 @@ KMS 키 1.00 + DB 비밀 하나 0.40 + 서명 약 720회 0.01 미만, 버킷 0.0
 - KMS 키 회전(비대칭 키 제외): https://docs.aws.amazon.com/kms/latest/developerguide/rotate-keys.html
 - S3 조건부 쓰기(If-None-Match): https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html
 - KMS 가격: https://aws.amazon.com/kms/pricing/
+
+## 2026-12-09 덧붙임: GitHub 사건의 기록자는 자기 역할이다 — 감사받는 apply 역할은 제 입력을 쓰지 않는다 (W136, W130 의 검토)
+
+**왜.** 원래 설계(§2, Consequences)에서는 apply 역할이 GitHub 사건을 썼다. 그 쓰기는 만들기만 되어 고쳐 쓰기는 막혔지만, 먼저 쓰기는
+막지 못했다. apply 역할이 `github/deploy/<run>.json` 을 꾸민 내용으로 먼저 쓰면, 만들기만 되는 규칙 때문에 진짜 기록자가 그 키에
+쓰지 못한다. 감사받는 쪽이 자기 기록의 입력을 쥔 셈이다.
+
+**결정.** 워크플로 `audit-events` 는 자기 역할 `perfectory-ci-audit`(계약 `ci.audit`)로 쓴다.
+
+| 무엇 | 어디 | 누가 바꾸나 |
+|---|---|---|
+| 역할과 신뢰: GitHub 환경 `audit-events`(main 만, 관리자 우회 없음)의 토큰만 | `infra/aws-ci-root/roles.tf`(0층) | SSO 뿐 |
+| 정책: `github/` 접두만 나열하고 만들기만 쓴다(`s3:if-none-match`). 지우기·수명 주기·버킷 설정은 없다 | `infra/aws-ci/audit.tf`(1층) | IAM 파이프라인 역할뿐(천장 `OnlyTheIamPipelineChangesTheCi`) |
+| apply 역할: 감사 버킷의 객체 권한 없음. 버킷을 만들고 설정을 지키며, HeadBucket 용 `s3:ListBucket` 은 읽기 정책에 있다 | `infra/aws-ci/apply.tf`, `plan.tf` | — |
+
+apply 역할은 이 역할을 맡을 수 없다(`apply_guards` 의 `NeverATrustOrAnAssume` 가 `sts:AssumeRole*` 를 거부). 바꿀 수도 없다
+(천장의 `NeverTheCiRolesThemselves`·`OnlyTheIamPipelineChangesTheCi`).
+
+**증인은 여전히 성립한다.** 증인(ADR-0584, §3)은 `audit.event` 행의 digest 를 KMS 키로 서명해 Rekor 에 남긴다. 한 번 증언된 행을
+고치면 주간 확인에서 드러난다. 그 행이 오는 두 원천은 이제 apply 역할의 손 밖이다.
+
+- **CloudTrail(`aws`):** AWS 가 쥔 기록이다. 어떤 역할도 고치지 못한다.
+- **GitHub 사건(`github`):** 위 역할만 만들기만으로 쓴다.
+
+그래서 apply 역할은 자기 배포의 기록을 꾸미지도, 먼저 써서 막지도 못한다.
+
+**남는 신뢰(바뀌지 않음, Consequences 그대로).**
+- apply 역할은 증인 키의 정책을 바꿀 수 있다. 바꾸면 그 호출이 CloudTrail 로 사슬에 들어오고, Rekor 의 기록 시각이 늦은 서명을
+  드러낸다.
+- IAM 파이프라인 역할은 기록자의 정책을 바꿀 수 있다. 다만 main 에 병합된 변경으로만 바꾸며, 그 병합도 GitHub 사건으로 남는다.
+
+**비용:** IAM 역할과 GitHub 환경은 무료라 0 USD 다.
+
+**같은 날의 일.** #2085 의 첫 적용이 버킷을 만들었지만 HeadBucket 대기가 거부되어 상태에 남지 않았다. 그래서 그 뒤의 platform
+적용이 409 로 멈췄다. 두 CI 역할의 읽기 정책에 감사 버킷의 `s3:ListBucket` 을 더하고(#2131), `import` 블록으로 버킷을 상태에
+들였다(#2140).

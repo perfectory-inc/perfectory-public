@@ -36,20 +36,8 @@ data "aws_iam_policy_document" "apply_services" {
     actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration"]
     resources = [local.audit_bucket]
   }
-  # The GitHub events the workflow audit-events writes as this role (root ADR-0642 §2): it lists what is there under
-  # the prefix (the read policy's ReadTheStates, plan.tf) and adds what is not. Nothing else in the bucket, and no
-  # delete. Create-only: a write without If-None-Match is refused, so no apply rewrites an event it is the subject of
-  # (S3 User Guide, "Enforce conditional writes": the s3:if-none-match condition key).
-  statement {
-    sid       = "WriteTheAuditGithubEvents"
-    actions   = ["s3:PutObject"]
-    resources = ["${local.audit_bucket}/${local.contract.audit.github_prefix}*"]
-    condition {
-      test     = "Null"
-      variable = "s3:if-none-match"
-      values   = ["false"]
-    }
-  }
+  # No object in it: the GitHub events are written by their own role (audit.tf, root ADR-0642's 2026-12-09 addendum),
+  # so the role the audit chain watches writes none of its own inputs.
 
   # The network: the VPC, its subnets, routes, gateways, addresses and security groups (infra/aws main.tf, egress.tf).
   statement {

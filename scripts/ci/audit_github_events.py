@@ -3,8 +3,8 @@
 
 The audit chain's importer runs on AWS (audit/import, orchestration/dagster/aws/audit.py) and holds no GitHub
 credential. This runs in GitHub Actions (.github/workflows/audit-events.yml), reads with the workflow's own token and
-writes as the apply role through GitHub's OIDC (no stored key), one object per event under the contract's
-audit.github_prefix of audit.bucket (config/aws-platform.contract.json):
+writes as its own role (perfectory-ci-audit, not the apply role whose runs it records) through GitHub's OIDC (no stored
+key), one object per event under the contract's audit.github_prefix of audit.bucket (config/aws-platform.contract.json):
 
 - github/pull_request/<number>.json: a merged pull request, who merged it and its merge commit;
 - github/deploy/<run id>-<attempt>.json: a completed aws-apply run (the platform's deploy, root ADR-0627 §5), its
