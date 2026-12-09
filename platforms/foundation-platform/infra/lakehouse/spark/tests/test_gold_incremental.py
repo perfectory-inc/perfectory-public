@@ -338,7 +338,7 @@ class UndeclaredFull(unittest.TestCase):
         def full(raw):
             raw["tables"]["gold.parcel_panel"].pop("incremental")
             raw["tables"]["gold.parcel_panel"]["full_reason"] = "fixture: whole on purpose"
-            raw["kind_tables"]["overrides"]["parcel-public-auction"]["full_reason"] = "fixture: kind whole"
+            raw["kind_tables"]["overrides"].setdefault("parcel-public-auction", {})["full_reason"] = "fixture: kind whole"
         tables = self.load(full)["tables"]
         self.assertNotIn("incremental", tables["gold.parcel_public_auction"])
         entry = {**ENTRY, "full_reason": "fixture: whole on purpose"}

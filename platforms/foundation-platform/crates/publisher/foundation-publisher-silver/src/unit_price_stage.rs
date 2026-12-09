@@ -573,7 +573,7 @@ impl KindVersionsStage for UnitPrice {
                     ],
                 ),
                 count_sql: SHRINK_COUNT_SQL.to_owned(),
-                bound: Some("max_price_history_shrink_fraction"),
+                bound: Some("gold_unit_price_history_shrink"),
                 why:
                     "a price vintage keeps every reference date it ever published (root ADR-0185), \
                       so a vintage that lost records must not replace one that has them",

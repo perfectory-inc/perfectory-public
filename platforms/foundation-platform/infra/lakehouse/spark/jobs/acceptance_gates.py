@@ -69,6 +69,20 @@ def threshold(gate_id: str, name: str) -> Bound:
     return Bound(gate_id, name, compared[0], entry[compared[0]])
 
 
+def thresholds(gate_id: str) -> dict[str, Bound]:
+    """Every threshold of `gate_id` by its name (a gate keyed by table names one per table)."""
+    return {name: threshold(gate_id, name) for name in gate(gate_id)["implementation"].get("thresholds", {})}
+
+
+def threshold_for(gate_id: str, key: str) -> Bound:
+    """The threshold of `key` in a gate keyed by it (`implementation.keyedBy`), else the gate's `default`."""
+    implementation = gate(gate_id)["implementation"]
+    name = key if key in implementation.get("thresholds", {}) else implementation.get("default")
+    if name is None:
+        raise KeyError(f"{PATH.name}: acceptance gate {gate_id!r} declares no threshold for {key!r} and no default")
+    return threshold(gate_id, name)
+
+
 def argument(gate_id: str, name: str) -> float:
     """The argument `name` of `gate_id`: a parameter of the measure (a floor, a minimum sample)."""
     return _named(gate_id, "arguments", name)["value"]

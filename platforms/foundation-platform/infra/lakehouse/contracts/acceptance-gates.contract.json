@@ -184,6 +184,148 @@
           }
         }
       }
+    },
+    {
+      "id": "gold_row_loss",
+      "name": "A Gold rebuild keeps its rows",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "completeness",
+      "severity": "error",
+      "description": "A rebuild of a Gold table (a by-PNU panel, the unit price panel, a data kind's table, and the table of appended row versions that replaces one) may hold at most this share fewer current rows than the served Gold. The Spark planner turns it into the producer's minimum row count (gold_rebuild.load_contract, minimum_row_count); the publisher's versions builds refuse a commit below it.",
+      "businessImpact": "A rebuild past it is refused before it writes, and the served Gold stays: an input that lost a region or a broken join never reaches the bake.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0139-panel-gold-is-rebuilt-when-a-silver-input-changes.md"
+        },
+        {
+          "type": "decision",
+          "url": "docs/adr/0193-each-data-kind-is-its-own-gold-table-and-by-pnu-lane.md"
+        },
+        {
+          "type": "decision",
+          "url": "docs/adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/infra/lakehouse/spark/jobs/gold_rebuild.py",
+          "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs"
+        ],
+        "keyedBy": "table",
+        "default": "by_pnu_kind",
+        "thresholds": {
+          "gold.parcel_panel": {
+            "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
+            "mustBeLessOrEqualTo": 0.01,
+            "unit": "share",
+            "reason": "One row per current parcel. A monthly national parcel refresh moves the count by far less than 1% (parcels split, merge or retire a few thousand at a time out of about 40 million); losing more means an input lost a region or a join broke, which must not reach the bake."
+          },
+          "gold.building_panel": {
+            "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
+            "mustBeLessOrEqualTo": 0.01,
+            "unit": "share",
+            "reason": "One row per PNU that has a building title or unit. Building registers grow; a monthly refresh moves the count by far less than 1% of about 6 million. Losing more means an input lost a region or a join broke, which must not reach the bake."
+          },
+          "gold.unit_price": {
+            "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
+            "mustBeLessOrEqualTo": 0.01,
+            "unit": "share",
+            "reason": "One row per PNU with a priced unit (root ADR-0190). A price vintage keeps every reference date it ever published and units are rarely removed, so a monthly refresh moves the count by far less than 1%; losing more means a vintage lost a region or the unit join broke, which must not reach the bake."
+          },
+          "by_pnu_kind": {
+            "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
+            "mustBeLessOrEqualTo": 0.01,
+            "unit": "share",
+            "reason": "One row per PNU that has the kind's section, a subset of its host panel's rows. A monthly vintage moves those PNUs by far less than 1%; losing more means an input lost a region or a join broke, which must not reach the bake."
+          },
+          "gold.parcel_public_auction": {
+            "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
+            "mustBeLessOrEqualTo": 0.5,
+            "unit": "share",
+            "reason": "The 공매 kind's rows are the parcels with an OPEN Onbid auction as of the build (root ADR-0287 §7), which open and close every day — unlike the slowly-growing registers the 1% default is for, this count swings widely day to day (a batch of rounds closing drops those PNUs). The bound here catches a catastrophic loss (an input lost a region, a join broke, or, as on 2026-10-21, a producer change that drops real sales) rather than normal daily variation; tighten it once the daily open-auction volatility is measured against a clean baseline."
+          },
+          "gold.parcel_court_auction": {
+            "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
+            "mustBeLessOrEqualTo": 0.5,
+            "unit": "share",
+            "reason": "The 경매 kind's rows are the parcels with a court auction item in progress as of the build (root ADR-0353), which leave as their sale dates pass and arrive as cases are listed: like the 공매 kind, the count swings day to day, unlike the slowly-growing registers the 1% default is for. The bound catches a catastrophic loss (the item Silver lost a region, a join broke, a night's pass loaded only in part) rather than daily variation; tighten it once a month of daily counts is measured."
+          }
+        }
+      }
+    },
+    {
+      "id": "gold_unit_price_history_shrink",
+      "name": "No unit loses its price history",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "completeness",
+      "severity": "error",
+      "description": "The share of the current unit price Gold's units that a build would leave with fewer price records than they hold, or none. The Spark producer (unit_price_panel_silver_to_gold.shrink_verdict, its bound from the planner) and the publisher's unit price versions build (unit_price_stage, the national check) refuse a build past it before it writes.",
+      "businessImpact": "A price vintage loaded in part never replaces one that has the records.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0185-a-unit-price-batch-is-its-snapshots-and-the-panel-reads-the-last-one-of-a-vintage.md"
+        },
+        {
+          "type": "decision",
+          "url": "docs/adr/0190-unit-prices-are-their-own-gold-panel-and-by-pnu-lane.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/infra/lakehouse/spark/jobs/gold_rebuild.py",
+          "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_price_stage.rs"
+        ],
+        "keyedBy": "table",
+        "thresholds": {
+          "gold.unit_price": {
+            "measure": "the share of the current Gold's units that would keep fewer price records",
+            "mustBeLessOrEqualTo": 0.001,
+            "unit": "share",
+            "reason": "A price vintage keeps every reference date it ever published (root ADR-0185), so a unit's price history only grows; a unit loses records only when its register is retired, a few at a time. On 2026-10-11 a vintage loaded in part made a Gold in which 47,153 units had lost about 65% of their records (not served only because that day's bake failed). The producer refuses, before it writes, a Gold in which more than 0.1% of the current Gold's units keep fewer records or none."
+          }
+        }
+      }
+    },
+    {
+      "id": "served_section_coverage",
+      "name": "A served section keeps its regions",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "coverage",
+      "severity": "error",
+      "description": "Every table that carries served sections (the host panel of a by-PNU kind line, and each kind's table): per section and per 시도 (the PNU's first two digits), and over the whole table, a panel's share of PNUs whose section is non-empty, or a kind table's count of them, may fall by at most this share of what the served snapshot has. A 시도 whose served count is below min_region_pnus is judged only inside the whole table; 시도 codes a pair in silver.legal_dong_code_change joins are compared as one region. The Spark producers (section_coverage.py, its numbers passed by the planner) and the publisher's versions commits (gold_versions_commit) refuse a build past it before it writes.",
+      "businessImpact": "A build that lost a region of a section (every parcel still has its row, so the row bound sees nothing) is refused, and the served Gold stays.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0272-a-served-section-may-not-silently-lose-a-region.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/infra/lakehouse/spark/jobs/gold_rebuild.py",
+          "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_commit.rs"
+        ],
+        "thresholds": {
+          "section_share_drop": {
+            "measure": "how far a section's share (a panel) or count (a kind table) of PNUs fell, as a share of the served snapshot's",
+            "mustBeLessOrEqualTo": 0.05,
+            "unit": "share",
+            "reason": "Measured 2026-10-17 on gold.parcel_panel (Trino, read-only): between the served snapshots of 10-14 and today no section of any 시도 fell by more than 1.3% (land rights of 시도 28; the transfer history of 시도 41 grew 11% as the 10-14 build had missed it). The 10-16 morning snapshot, rows unchanged at 39,861,511, had the forest ledger, transfer history and land rights of 시도 29 and 46 at 0 and lost 21-22% of 시도 28's forest ledger and land rights; 5% leaves four times the measured drift and refuses every one of those. Below 1,000 PNUs (land rights of 시도 36: 865) one refresh can move a share by more than 5%, so such a 시도 counts only in the whole table."
+          }
+        },
+        "arguments": {
+          "min_region_pnus": {
+            "value": 1000,
+            "unit": "PNUs",
+            "reason": "Measured 2026-10-17 on gold.parcel_panel: below 1,000 PNUs (land rights of 시도 36: 865) one refresh can move a share by more than 5%, so such a 시도 counts only in the whole table."
+          }
+        }
+      }
     }
   ]
 }

@@ -8,8 +8,8 @@ loss is a loss of coverage, not of rows, and it is regional.
 So a rebuild measures, for every served section (a kind line of `config/r2-connections.contract.json`
 names the section and its columns, `by_pnu_kinds`), how many PNUs of each 시도 have it non-empty, and
 compares that with the Gold snapshot being served (the plan's previous Gold head). The bound is
-`section_coverage` in `contracts/gold-panel-rebuild.contract.json`, declared once for every table that
-carries sections:
+the acceptance gate `served_section_coverage` (`contracts/acceptance-gates.contract.json`, root ADR-0647),
+which the planner hands every table that carries sections:
 
 - a panel compares the share of its PNUs whose section is non-empty; a kind table, whose rows are
   exactly those PNUs, compares their count;
@@ -46,17 +46,6 @@ class Bound:
     min_region_pnus: int
     # True: compare the share of PNUs with the section (a panel); False: their count (a kind table).
     shares: bool
-
-
-def bound_from_contract(declared: Mapping[str, Any], shares: bool) -> Bound:
-    drop, minimum = declared.get("max_share_drop_fraction"), declared.get("min_region_pnus")
-    if type(drop) not in (int, float) or not 0 <= drop < 1:
-        raise ValueError("section_coverage.max_share_drop_fraction must be a number from 0 up to 1")
-    if type(minimum) is not int or minimum < 0:
-        raise ValueError("section_coverage.min_region_pnus must be a non-negative integer")
-    if not str(declared.get("reason", "")).strip():
-        raise ValueError("section_coverage needs its reason")
-    return Bound(float(drop), minimum, shares)
 
 
 def merged_regions(served: Iterable[str], built: Iterable[str], pairs: Iterable[tuple[str, str]]) -> dict[str, str]:
@@ -131,7 +120,8 @@ def assert_coverage(table: str, served: Counts, built: Counts, pairs: Iterable[t
     if found:
         raise ValueError(
             f"{table}: section coverage fell by more than {bound.max_drop_fraction:.0%} against the served "
-            f"snapshot (contracts/gold-panel-rebuild.contract.json section_coverage): " + "; ".join(found)
+            f"snapshot (the acceptance gate served_section_coverage, contracts/acceptance-gates.contract.json): "
+            + "; ".join(found)
             + "; nothing was written")
 
 

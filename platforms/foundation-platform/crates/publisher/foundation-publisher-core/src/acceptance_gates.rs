@@ -104,6 +104,32 @@ pub fn threshold(gate: &str, name: &str) -> anyhow::Result<Bound> {
     }
 }
 
+/// The threshold of `key` in a gate keyed by it (`implementation.keyedBy`, a table), else the gate's
+/// `implementation.default`.
+///
+/// # Errors
+/// The list declares no threshold for `key` and no default, or the one it names is malformed.
+pub fn threshold_for(gate: &str, key: &str) -> anyhow::Result<Bound> {
+    let implementation = &entry(gate)?["implementation"];
+    if !implementation["thresholds"][key].is_null() {
+        return threshold(gate, key);
+    }
+    let default = implementation["default"].as_str().with_context(|| {
+        format!("acceptance-gates.contract.json: acceptance gate {gate} declares no threshold for {key} and no default")
+    })?;
+    threshold(gate, default)
+}
+
+/// The argument `name` of the gate `gate` as a count: a whole, non-negative number (a minimum sample).
+///
+/// # Errors
+/// The list does not declare the gate or the argument, or its value is not a whole non-negative number.
+pub fn count(gate: &str, name: &str) -> anyhow::Result<u64> {
+    named(gate, "arguments", name)?["value"]
+        .as_u64()
+        .with_context(|| format!("acceptance-gates.contract.json: {gate}.{name} is not a count"))
+}
+
 /// The argument `name` of the gate `gate`: a parameter of its measure (a floor, a minimum sample).
 ///
 /// # Errors
@@ -117,19 +143,24 @@ pub fn argument(gate: &str, name: &str) -> anyhow::Result<f64> {
 }
 
 fn named(gate: &str, section: &str, name: &str) -> anyhow::Result<&'static Value> {
-    let entry = list()?["gates"]
+    let declared = &entry(gate)?["implementation"][section][name];
+    if declared.is_null() {
+        bail!(
+            "acceptance-gates.contract.json: acceptance gate {gate} declares no {section} entry {name}"
+        );
+    }
+    Ok(declared)
+}
+
+fn entry(gate: &str) -> anyhow::Result<&'static Value> {
+    list()?["gates"]
         .as_array()
         .context("acceptance-gates.contract.json holds no gates")?
         .iter()
-        .find(|entry| entry["id"] == gate)
+        .find(|declared| declared["id"] == gate)
         .with_context(|| {
             format!("acceptance-gates.contract.json declares no acceptance gate {gate}")
-        })?;
-    let declared = &entry["implementation"][section][name];
-    if declared.is_null() {
-        bail!("acceptance-gates.contract.json: acceptance gate {gate} declares no {section} entry {name}");
-    }
-    Ok(declared)
+        })
 }
 
 /// The list, parsed once per process (it changes only with a release).
@@ -186,6 +217,24 @@ mod tests {
                 argument(gate, name)?;
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_gate_keyed_by_table_falls_back_to_its_default() -> anyhow::Result<()> {
+        let default = entry("gold_row_loss")?["implementation"]["default"]
+            .as_str()
+            .context("gold_row_loss declares no default")?;
+        assert_eq!(
+            threshold_for("gold_row_loss", "gold.parcel_panel")?,
+            threshold("gold_row_loss", "gold.parcel_panel")?
+        );
+        assert_eq!(
+            threshold_for("gold_row_loss", "gold.no_such_kind")?,
+            threshold("gold_row_loss", default)?
+        );
+        assert!(threshold_for("gold_unit_price_history_shrink", "gold.no_such_table").is_err());
+        assert!(count("served_section_coverage", "min_region_pnus")? > 0);
         Ok(())
     }
 

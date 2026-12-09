@@ -24,6 +24,14 @@ class AcceptanceGatesTest(unittest.TestCase):
     def test_an_argument_is_its_value(self) -> None:
         self.assertEqual(acceptance_gates.argument("real_transaction_unmasked_lot_link", "min_unmasked_lots"), 50)
 
+    def test_a_gate_keyed_by_table_falls_back_to_its_default(self) -> None:
+        declared = acceptance_gates.thresholds("gold_row_loss")
+        default = acceptance_gates.gate("gold_row_loss")["implementation"]["default"]
+        self.assertEqual(acceptance_gates.threshold_for("gold_row_loss", "gold.parcel_panel"), declared["gold.parcel_panel"])
+        self.assertEqual(acceptance_gates.threshold_for("gold_row_loss", "gold.no_such_kind"), declared[default])
+        with self.assertRaisesRegex(KeyError, "no default"):
+            acceptance_gates.threshold_for("gold_unit_price_history_shrink", "gold.no_such_table")
+
     def test_an_undeclared_gate_or_number_is_an_error_not_a_default(self) -> None:
         with self.assertRaisesRegex(KeyError, "no acceptance gate 'no_such_gate'"):
             acceptance_gates.gate("no_such_gate")

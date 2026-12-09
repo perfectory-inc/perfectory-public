@@ -46,6 +46,21 @@ PY
   printf 'def check():
     return "ok"  # 0.25 in a comment is no bound
 ' >"$repo/$area/orchestration/dagster/synthetic_checks.py"
+  printf '{"contracts": {"gold.synthetic_panel": {}, "gold.synthetic_kind": {}}}\n' \
+    >"$repo/$area/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+}
+
+# Makes the fixture's gate one keyed by table, its thresholds named $2 (a JSON object body) and its default $3.
+keyed() {
+  local repo="$1" thresholds="$2" default="$3"
+  python3 - "$repo/$list" "$thresholds" "$default" <<'PY'
+import json, sys
+path, thresholds, default = sys.argv[1], json.loads("{" + sys.argv[2] + "}"), sys.argv[3]
+declared = json.load(open(path, encoding="utf-8"))
+implementation = declared["gates"][0]["implementation"]
+implementation.update(keyedBy="table", default=default, thresholds=thresholds)
+json.dump(declared, open(path, "w", encoding="utf-8"))
+PY
 }
 
 # Runs the guard on $1 and expects $2 (pass|fail); a refusal must say $3.
@@ -127,5 +142,21 @@ repo="$test_root/dead-number"
 build "$repo"
 sed -i 's/FLOOR = acceptance_gates.argument(GATE, "floor")/FLOOR = acceptance_gates.argument(GATE, FLOOR_NAME)/' "$repo/$code"
 expect "$repo" fail 'no evaluatedBy file reads its argument "floor"'
+
+bound='{"measure": "m", "mustBeLessOrEqualTo": 0.5, "unit": "share", "reason": "synthetic"}'
+repo="$test_root/keyed"
+build "$repo"
+keyed "$repo" "\"gold.synthetic_panel\": $bound, \"share\": $bound" share
+expect "$repo" pass
+
+repo="$test_root/keyed-not-a-table"
+build "$repo"
+keyed "$repo" "\"gold.no_such_table\": $bound, \"share\": $bound" share
+expect "$repo" fail "threshold 'gold.no_such_table' is no table"
+
+repo="$test_root/keyed-default-missing"
+build "$repo"
+keyed "$repo" "\"gold.synthetic_panel\": $bound" share
+expect "$repo" fail "default 'share' names no threshold"
 
 echo "acceptance-gates-come-from-the-list-self-test: ok"

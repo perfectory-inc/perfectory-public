@@ -171,7 +171,8 @@ pub(super) fn explaining(
 
 /// Judges the kind's checks of the whole build over what its 시도 gathered, reports each
 /// ([`report`]) and adds it to `results`; a blocking one past its bound refuses the
-/// build, before anything is appended. A bound is the replaced table's entry in the rebuild contract.
+/// build, before anything is appended. A bound is the acceptance gate the check names, at its threshold
+/// for the replaced table (`acceptance-gates.contract.json`, root ADR-0647).
 ///
 /// # Errors
 /// Returns the refusals, or an error when a check does not run or names a bound the contract lacks.
@@ -185,8 +186,6 @@ pub(super) fn run_national_checks(
     if national.is_empty() {
         return Ok(());
     }
-    let contract: Value = serde_json::from_str(REBUILD_CONTRACT)?;
-    let entry = &contract["tables"][replaced];
     let mut refusals = Vec::new();
     for check in national {
         let (breaches, of): (i64, i64) = connection
@@ -195,10 +194,9 @@ pub(super) fn run_national_checks(
         let (breaches, of) = (u64::try_from(breaches)?, u64::try_from(of)?);
         let bound = check
             .bound
-            .map(|key| {
-                entry[key].as_f64().with_context(|| {
-                    format!("gold-panel-rebuild.contract.json names no {key} of {replaced}")
-                })
+            .map(|gate| {
+                foundation_publisher_core::acceptance_gates::threshold_for(gate, replaced)
+                    .map(|bound| bound.value)
             })
             .transpose()?;
         let refused = national_verdict(check, breaches, of, bound);
