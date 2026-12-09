@@ -61,7 +61,9 @@ REQUIREMENTS = "duckdb==2.0.0 --hash=sha256:e38daf0acbad9de7ce892d402b6840951929
 
 
 def container_memory_bytes():
-    """The task's memory limit (cgroup v2, then v1), or None outside a container."""
+    """The task's memory limit (cgroup v2, then v1, then the ECS task metadata endpoint's `Limits.Memory`), or None
+    outside a container. A Fargate container's own cgroup states no limit (the task's is on the cgroup above it), so
+    there the endpoint is where the limit is, as the lanes read it (process_memory.rs, W129 2026-12-05)."""
     for path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
         try:
             with open(path, encoding="utf-8") as file:
@@ -70,7 +72,15 @@ def container_memory_bytes():
             continue
         if text.isdigit() and int(text) < 1 << 50:
             return int(text)
-    return None
+    base = os.environ.get("ECS_CONTAINER_METADATA_URI_V4")
+    if not base:
+        return None
+    try:
+        with urllib.request.urlopen(f"{base}/task", timeout=2) as response:
+            memory = (json.load(response).get("Limits") or {}).get("Memory")
+    except (OSError, ValueError):
+        return None
+    return int(memory) << 20 if memory else None
 
 
 def duckdb_connect():
@@ -488,7 +498,11 @@ def scope_filter(columns, sido):
 # A versions build writes these, not its inputs: the row's version and state, the digest of the bytes it wrote (root
 # ADR-0099, which two engines need not write alike) and the commit's stamps. Every `*_snapshot_id` names a snapshot of
 # the catalog the build read, never the same id in two catalogs; the compare reports them as evidence of the inputs.
-BUILD_WRITTEN = ("version_seq", "row_state", "row_digest", "published_at_utc")
+# The place-id release's release_id is the run's stamp too (`<unit>-versions-<seq>`, place_id_versions_build.rs).
+BUILD_WRITTEN = ("version_seq", "row_state", "row_digest", "published_at_utc", "release_id")
+# The most rows of one side a compare holds at once in the task's 8 GB: a part above it is read in key-hash buckets
+# (the place-id tables' scope is the 시도 itself, one part of 5 million rows).
+PART_ROWS = 1_000_000
 RFC3339 = re.compile(r"(\d{4}-\d{2}-\d{2})[Tt ](\d{2}:\d{2}:\d{2})(?:\.(\d+))?([Zz]|[+-]\d{2}:\d{2})")
 EXACT_INTEGER = 2.0 ** 53
 
@@ -551,8 +565,9 @@ def step_lake_takeover(old, new, contract, sido, run):
     the build's own (BUILD_WRITTEN and every `*_snapshot_id`), each `*_json` cell by json_canonical.
 
     - result checks on the whole of both sides, by aggregates: current rows, unique keys and the key hash sum equal;
-    - the 시도's rows by key, a 시군구 (the scope column's first five characters) at a time: every key on both sides
-      and every compared value equal. The differing keys are counted per column, never printed (they are parcels)."""
+    - the 시도's rows by key, a 시군구 (the scope column's first five characters) at a time, a part above PART_ROWS in
+      buckets of its key's hash: every key on both sides and every compared value equal. The differing keys are
+      counted per column, never printed (they are parcels)."""
     key = contract["current_row_latest"]["key"]
     status, described = run(f"DESCRIBE basin.{old}")
     if not check(f"columns of basin.{old}", 200, status):
@@ -583,45 +598,53 @@ def step_lake_takeover(old, new, contract, sido, run):
     check("T17 result: equal key hash sum, whole table", totals["old"][2], totals["new"][2])
     part = next(column for column, _ in SCOPE_COLUMNS if column in new_columns) if where else key[0]
 
-    def scoped(code):
-        """Both sides' current rows of the 시도, of one part when `code` is given (the part's filter goes below the
-        current-row rule, so a part reads only its own rows)."""
+    def scoped(code, bucket=0, buckets=1):
+        """Both sides' current rows of the 시도, of one part when `code` is given and of one bucket of its key's hash
+        when there are several (the filters go below the current-row rule, so a part reads only its own rows; a key's
+        versions share its hash, so the rule still sees them all)."""
         condition = where or ""
         if code is not None:
             condition = f"{condition} AND " if condition else "WHERE "
             condition += f"substr({part}, 1, 5) = '{code}'"
+        if buckets > 1:
+            condition += f" AND hash({', '.join(key)}) % {buckets} = {bucket}"
         return {"old": current_rows(contract, f"basin.{old}", old_columns, condition or None),
                 "new": current_rows(contract, f"lk.{new}", new_columns, condition or None)}
 
-    status, parts = run(" UNION ".join(f"SELECT DISTINCT substr({part}, 1, 5) FROM {relation} s"
-                                       for relation in scoped(None).values()))
+    status, parts = run("SELECT code, max(n) FROM ("
+                        + " UNION ALL ".join(f"SELECT substr({part}, 1, 5) AS code, count(*) AS n FROM {relation} s GROUP BY 1"
+                                             for relation in scoped(None).values())
+                        + ") GROUP BY code")
     if not check("T17 parts of the 시도", 200, status):
         return
     selected = ", ".join([*key, *compared])
     found = {"keys_old_only": 0, "keys_new_only": 0, "rows_equal": 0, "rows_differ": 0}
     differ = {column: 0 for column in compared}
-    for (code,) in sorted(parts, key=lambda row: row[0] or ""):
-        sides = {}
+    for code, rows_in_part in sorted(parts, key=lambda row: row[0] or ""):
         if code is None:
             check("T17 every row of the 시도 has its part", "a code", code)
             return
-        for side, relation in scoped(code).items():
-            status, rows = run(f"SELECT {selected} FROM {relation} s")
-            if not check(f"rows of the {side} side in a part", 200, status, part=code):
-                return
-            sides[side] = {tuple(row[:len(key)]): tuple(json_canonical(value) if column.endswith("_json") else value
-                                                        for column, value in zip(compared, row[len(key):], strict=True))
-                           for row in rows}
-        old_rows, new_rows = sides["old"], sides["new"]
-        found["keys_old_only"] += len(old_rows.keys() - new_rows.keys())
-        found["keys_new_only"] += len(new_rows.keys() - old_rows.keys())
-        for item in old_rows.keys() & new_rows.keys():
-            if old_rows[item] == new_rows[item]:
-                found["rows_equal"] += 1
-                continue
-            found["rows_differ"] += 1
-            for column, before, after in zip(compared, old_rows[item], new_rows[item], strict=True):
-                differ[column] += before != after
+        buckets = max(1, -(-int(rows_in_part) // PART_ROWS))
+        for bucket in range(buckets):
+            sides = {}
+            for side, relation in scoped(code, bucket, buckets).items():
+                status, rows = run(f"SELECT {selected} FROM {relation} s")
+                if not check(f"rows of the {side} side in a part", 200, status, part=code, bucket=bucket):
+                    return
+                sides[side] = {tuple(row[:len(key)]): tuple(json_canonical(value) if column.endswith("_json") else value
+                                                            for column, value in zip(compared, row[len(key):], strict=True))
+                               for row in rows}
+                del rows
+            old_rows, new_rows = sides["old"], sides["new"]
+            found["keys_old_only"] += len(old_rows.keys() - new_rows.keys())
+            found["keys_new_only"] += len(new_rows.keys() - old_rows.keys())
+            for item in old_rows.keys() & new_rows.keys():
+                if old_rows[item] == new_rows[item]:
+                    found["rows_equal"] += 1
+                    continue
+                found["rows_differ"] += 1
+                for column, before, after in zip(compared, old_rows[item], new_rows[item], strict=True):
+                    differ[column] += before != after
     emit(note="T17 takeover, the 시도 by key", parts=len(parts), **found,
          differ={column: count for column, count in differ.items() if count})
     check("T17 every key of the 시도 on both sides", 0, found["keys_old_only"] + found["keys_new_only"])
