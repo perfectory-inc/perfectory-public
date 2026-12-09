@@ -1,0 +1,15 @@
+# The check at the first boot after the AI node's GPU unit moved (files/ai-node-gpu-check.sh, contract gpu_unit).
+# Installed by the node's playbook; it runs only while the playbook's move left something to check.
+[Unit]
+Description=The AI node's check after its GPU unit moved
+ConditionPathExists=/var/lib/perfectory-ai-node/gpu-unit-trying
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/perfectory-ai-node-gpu-check
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=multi-user.target

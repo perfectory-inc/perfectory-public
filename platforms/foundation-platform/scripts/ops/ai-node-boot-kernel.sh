@@ -15,8 +15,10 @@
 #   ai-node-boot-kernel.sh want KERNEL      the kernel to boot, then apply
 #   ai-node-boot-kernel.sh apply            set GRUB's saved entry as above and read it back
 #   ai-node-boot-kernel.sh check KERNEL     exit 0 only when KERNEL is installed, in GRUB's menu, with the module
+#   ai-node-boot-kernel.sh try KERNEL       check KERNEL, then boot it once (grub-reboot); the saved entry stays
 #
-# The node's playbook takes it over once Systems Manager runs it (W133); the copy it runs is held equal by a test.
+# The node's playbook takes it over once Systems Manager runs it (W133); its copy,
+# platforms/intelligence-platform/infra/ai-node/files/ai-node-boot-kernel.sh, is held equal by a test.
 # Prints one line; a test points the paths at its own tree (AI_NODE_BOOT_ROOT) and its own commands (PATH).
 set -Eeuo pipefail
 
@@ -36,7 +38,7 @@ saved_line='set default="${saved_entry}"'
 
 say() { printf 'ai-node-boot-kernel: %s\n' "$*"; }
 fail() { say "$*" >&2; exit 1; }
-usage() { fail "usage: ai-node-boot-kernel.sh [install KERNEL | want KERNEL | apply | check KERNEL]"; }
+usage() { fail "usage: ai-node-boot-kernel.sh [install KERNEL | want KERNEL | apply | check KERNEL | try KERNEL]"; }
 valid() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-[a-z0-9]+$ ]] || fail "not a kernel release: $1"; }
 
 # Writes the body to the path when it differs; true when it wrote.
@@ -172,11 +174,25 @@ check() {
   say "$1 has the NVIDIA ${driver} module"
 }
 
+# The next boot only (grub-reboot), so a kernel that hangs or fails its check comes back on GRUB's saved entry.
+try_once() {
+  local entry next saved
+  check "$1" >/dev/null
+  saved_default
+  entry="$(entry_of "$1")"
+  grub-reboot --boot-directory="${boot}" "${entry}"
+  next="$(grub-editenv "${boot}/grub/grubenv" list | sed -n 's/^next_entry=//p')"
+  [[ "${next}" == "${entry}" ]] || fail "GRUB's next entry does not read back as ${entry}"
+  saved="$(saved_entry)"
+  say "boots $1 once (next_entry=${entry}), then the saved entry ${saved}"
+}
+
 case "${1:-}" in
   "") [[ $# == 0 ]] || usage; install_tool "${contract_kernel}" ;;
   install) [[ $# == 2 ]] || usage; install_tool "$2" ;;
   want) [[ $# == 2 ]] || usage; want "$2" ;;
   apply) [[ $# == 1 ]] || usage; apply ;;
   check) [[ $# == 2 ]] || usage; check "$2" ;;
+  try) [[ $# == 2 ]] || usage; try_once "$2" ;;
   *) usage ;;
 esac

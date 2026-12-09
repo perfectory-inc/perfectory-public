@@ -36,6 +36,8 @@ STUBS = {
     "grub-editenv": 'cat "$1" 2>/dev/null\n',
     "grub-set-default": 'echo "grub-set-default $*" >> "$STUB/calls"\n'
                         'printf "saved_entry=%s\\n" "$2" > "${1#--boot-directory=}/grub/grubenv"\n',
+    "grub-reboot": 'echo "grub-reboot $*" >> "$STUB/calls"\n'
+                   'printf "next_entry=%s\\n" "$2" >> "${1#--boot-directory=}/grub/grubenv"\n',
     "apt-config": 'echo "apt-config $*" >> "$STUB/calls"\n',
     "logger": 'echo "logger $*" >> "$STUB/calls"\n',
 }
@@ -180,6 +182,17 @@ class TheBootKernel(unittest.TestCase):
         self.assertEqual(refused.returncode, 1)
         self.assertIn("6.8.0-151-generic lacks the NVIDIA 595.71.05 module", refused.stderr)
         self.assertEqual(self.saved(), "")
+
+    def test_a_try_boots_a_kernel_with_the_module_once_and_keeps_the_saved_entry(self):
+        self.assertEqual(self.run_script("want", "6.8.0-136-generic").returncode, 0)
+        refused = self.run_script("try", "6.8.0-151-generic")
+        self.assertEqual(refused.returncode, 1)
+        self.assertFalse([call for call in self.calls() if call.startswith("grub-reboot")])
+        result = self.run_script("try", "6.8.0-124-generic")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.saved().splitlines(), [f"saved_entry={entry('6.8.0-136-generic')}",
+                                                     f"next_entry={entry('6.8.0-124-generic')}"])
+        self.assertIn(f"then the saved entry {entry('6.8.0-136-generic')}", result.stdout)
 
     def test_only_a_kernel_release_is_taken(self):
         for argument in ("../../etc/passwd", "6.8.0-124-generic; reboot", ""):
