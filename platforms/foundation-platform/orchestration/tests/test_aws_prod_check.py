@@ -53,7 +53,7 @@ class Ecs:
         return {"taskArns": ["arn:task/1"] if self.webserver else []}
 
     def describe_tasks(self, cluster, tasks):
-        return {"tasks": [{"attachments": [{"details": [{"name": "subnetId", "value": "s"}, {"name": "privateIPv4Address", "value": "10.0.8.9"}]}]}]}
+        return {"tasks": [{"attachments": [{"details": [{"name": "subnetId", "value": "s"}, {"name": "privateIPv4Address", "value": "192.0.2.9"}]}]}]}
 
 
 class Cloudwatch:
@@ -136,7 +136,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         code, lines = run(["dagster-runs", '{"lane": "l", "statuses": ["SUCCESS"], "hours": 2}'], clients={"ecs": Ecs()}, urlopen=urlopen)
         self.assertEqual(code, 0)
         [request] = sent
-        self.assertEqual(request.full_url, "http://10.0.8.9:3000/graphql")
+        self.assertEqual(request.full_url, "http://192.0.2.9:3000/graphql")
         payload = json.loads(request.data)
         self.assertEqual(payload["query"], prod_check.RUNS_QUERY)
         self.assertEqual(payload["variables"], {"limit": 20, "filter": {
