@@ -217,24 +217,33 @@ CREATE OR REPLACE TEMP TABLE registry_counts AS
 SELECT (SELECT count(*) FROM registry_pairs) AS redirected;
 
 -- step: earlier
--- The ids only the earlier chain registered (root ADR-0113 2026-12-09 addendum): one current there
--- on a PNU this chain holds under another id is redirected to that id, so a reader of this chain
--- resolves every id either chain registered. An id both chains hold needs nothing: an id is the
--- uuid5 of its PNU and its first day in both (the 39,861,511 ids of 202606 are the same).
+-- Every id the earlier chain holds current ends at exactly one current id of this chain (root
+-- ADR-0113 and ADR-0645 §6, 2026-12-09 addenda): none is rewritten or reused. An id this chain holds
+-- current is kept: an id is the uuid5 of its PNU and its first day in both (the 39,861,511 ids of
+-- 202606 are the same). Any other is redirected to this chain's id of the same PNU: an id only the
+-- earlier chain registered, and one it carried on a link the official lineage does not make, which
+-- this chain closed. An id this chain redirected before is not redirected again.
 CREATE OR REPLACE TEMP TABLE registry_chain AS
 SELECT parcel_id, pnu, status, valid_from, valid_to, redirect_to FROM registry_region
 UNION ALL SELECT parcel_id, pnu, status, valid_from, valid_to, redirect_to FROM registry_rows;
+CREATE OR REPLACE TEMP TABLE registry_chain_current AS SELECT * FROM registry_current_ids('registry_chain');
+CREATE OR REPLACE TEMP TABLE registry_earlier_current AS SELECT * FROM registry_current_ids('registry_earlier');
+CREATE OR REPLACE TEMP TABLE registry_earlier_kept AS
+SELECT parcel_id FROM registry_earlier_current
+WHERE parcel_id IN (SELECT parcel_id FROM registry_chain_current);
 CREATE OR REPLACE TEMP TABLE registry_earlier_redirects AS
 SELECT e.parcel_id, e.pnu, 'redirected' AS status, '{to_date}' AS valid_from, NULL::VARCHAR AS valid_to,
        c.parcel_id AS redirect_to
-FROM registry_current_ids('registry_earlier') e
-JOIN registry_current_ids('registry_chain') c ON c.pnu = e.pnu
-WHERE e.parcel_id NOT IN (SELECT parcel_id FROM registry_chain);
+FROM registry_earlier_current e
+JOIN registry_chain_current c ON c.pnu = e.pnu
+WHERE e.parcel_id NOT IN (SELECT parcel_id FROM registry_chain_current)
+  AND e.parcel_id NOT IN (SELECT parcel_id FROM registry_chain WHERE status = 'redirected');
 INSERT INTO registry_rows SELECT * FROM registry_earlier_redirects;
 
 -- step: check
 -- `check_every_parcel_has_one_current_id` over the registry with the rows appended: every parcel
--- of the edition must carry exactly one current id. At most twenty of each problem.
+-- of the edition must carry exactly one current id, and every id the earlier chain holds current on
+-- one of them must end at one of this chain (step `earlier`). At most twenty of each problem.
 CREATE OR REPLACE TEMP TABLE registry_folded AS
 SELECT parcel_id, pnu, status, valid_from, valid_to, redirect_to FROM registry_region
 UNION ALL SELECT parcel_id, pnu, status, valid_from, valid_to, redirect_to FROM registry_rows;
@@ -244,4 +253,11 @@ CREATE OR REPLACE TEMP TABLE registry_problems AS
  WHERE pnu NOT IN (SELECT pnu FROM registry_final) ORDER BY pnu LIMIT 20)
 UNION ALL
 (SELECT 'id on two current PNUs: ' || parcel_id, 1, parcel_id FROM registry_final
- WHERE pnu IN (SELECT pnu FROM registry_after) GROUP BY parcel_id HAVING count(*) > 1 ORDER BY parcel_id LIMIT 20);
+ WHERE pnu IN (SELECT pnu FROM registry_after) GROUP BY parcel_id HAVING count(*) > 1 ORDER BY parcel_id LIMIT 20)
+UNION ALL
+(SELECT 'an earlier id ends at no id of this chain: ' || parcel_id, 2, parcel_id
+ FROM registry_current_ids('registry_earlier')
+ WHERE pnu IN (SELECT pnu FROM registry_after)
+   AND parcel_id NOT IN (SELECT parcel_id FROM registry_final)
+   AND parcel_id NOT IN (SELECT parcel_id FROM registry_folded WHERE status = 'redirected')
+ ORDER BY parcel_id LIMIT 20);

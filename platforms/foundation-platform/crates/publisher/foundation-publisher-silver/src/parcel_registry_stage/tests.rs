@@ -677,42 +677,61 @@ fn a_read_as_of_an_edition_holds_it_and_the_ones_before() -> anyhow::Result<()> 
     Ok(())
 }
 
-/// An id only the earlier chain registered (it issued one where this chain carried an older one)
-/// is redirected to this chain's id of the same PNU; an id both chains hold, or one on a PNU this
-/// chain holds no id for, writes nothing.
+/// Every id the earlier chain holds current ends at one id of this chain. One this chain holds
+/// current is kept. The others are redirected to this chain's id of the same PNU: one only the
+/// earlier chain registered (it issued one where this chain carried an older one), and one it carried
+/// on a link this chain does not make, which this chain closed. One this chain redirected before, or
+/// one on a PNU this chain holds no id for, writes nothing.
 #[test]
-fn an_id_only_the_earlier_chain_registered_is_redirected_to_this_chains_id() -> anyhow::Result<()> {
+fn every_id_the_earlier_chain_holds_current_ends_at_one_id_of_this_chain() -> anyhow::Result<()> {
     let (_directory, stage) = stage()?;
     stage.connection().execute_batch(
         "INSERT INTO registry_region VALUES
            ('A', '9999910100100010000', 'current', '2099-06-01', NULL, NULL, 'synthetic__parcel-209906'),
-           ('C', '9999910100100030000', 'current', '2099-06-01', NULL, NULL, 'synthetic__parcel-209906');
+           ('C', '9999910100100030000', 'current', '2099-06-01', NULL, NULL, 'synthetic__parcel-209906'),
+           ('E', '9999910100100050000', 'current', '2099-06-01', NULL, NULL, 'synthetic__parcel-209906'),
+           ('H', '9999920100100060000', 'current', '2099-06-01', NULL, NULL, 'synthetic__parcel-209906'),
+           ('G', '9999920100100060000', 'redirected', '2099-06-01', NULL, 'H', 'synthetic__parcel-209906');
          INSERT INTO registry_earlier VALUES
            ('A', '9999910100100010000', 'current', '2099-06-01', NULL, NULL),
            ('A', '9999910100100010000', 'historic', NULL, '2099-09-01', NULL),
            ('B', '9999920100100010000', 'current', '2099-09-01', NULL, NULL),
            ('C', '9999910100100030000', 'current', '2099-06-01', NULL, NULL),
-           ('D', '9999910100100040000', 'current', '2099-09-01', NULL, NULL);
-         -- this chain's advance carried A from its old number to the new one
+           ('D', '9999910100100040000', 'current', '2099-09-01', NULL, NULL),
+           ('E', '9999910100100050000', 'current', '2099-06-01', NULL, NULL),
+           ('E', '9999910100100050000', 'historic', NULL, '2099-09-01', NULL),
+           ('E', '9999920100100050000', 'current', '2099-09-01', NULL, NULL),
+           ('G', '9999920100100060000', 'current', '2099-06-01', NULL, NULL);
+         -- this chain's advance carried A from its old number to the new one, and closed E, whose
+         -- new number takes a fresh id F
          CREATE TEMP TABLE registry_rows (parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, valid_from VARCHAR, \
          valid_to VARCHAR, redirect_to VARCHAR);
          INSERT INTO registry_rows VALUES
            ('A', '9999910100100010000', 'historic', NULL, '2099-09-01', NULL),
-           ('A', '9999920100100010000', 'current', '2099-09-01', NULL, NULL);",
+           ('A', '9999920100100010000', 'current', '2099-09-01', NULL, NULL),
+           ('E', '9999910100100050000', 'historic', NULL, '2099-09-01', NULL),
+           ('F', '9999920100100050000', 'current', '2099-09-01', NULL, NULL);",
     )?;
     run_step(&stage, "earlier", "2099-09-01")?;
-    assert_eq!(
-        staged_rows(&stage, "registry_earlier_redirects")?,
-        BTreeSet::from([(
-            "B".to_owned(),
-            "9999920100100010000".to_owned(),
+    let redirect = |id: &str, pnu: &str, to: &str| {
+        (
+            id.to_owned(),
+            pnu.to_owned(),
             "redirected".to_owned(),
             Some("2099-09-01".to_owned()),
             None,
-            Some("A".to_owned()),
-        )])
+            Some(to.to_owned()),
+        )
+    };
+    assert_eq!(
+        staged_rows(&stage, "registry_earlier_redirects")?,
+        BTreeSet::from([
+            redirect("B", "9999920100100010000", "A"),
+            redirect("E", "9999920100100050000", "F"),
+        ])
     );
-    assert_eq!(count(&stage, "registry_rows")?, 3);
+    assert_eq!(count(&stage, "registry_earlier_kept")?, 1);
+    assert_eq!(count(&stage, "registry_rows")?, 6);
     Ok(())
 }
 

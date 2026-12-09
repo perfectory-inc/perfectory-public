@@ -691,7 +691,8 @@ pub struct Step {
     /// The edition's parcels in the region.
     pub snapshot_parcels: u64,
     /// The changelog counts of the step (`kept`, `carried`, `issued`, `retired`, `missing`,
-    /// `redirected`) and `earlier_redirected`, the ids only the earlier chain registered.
+    /// `redirected`), and `earlier_kept` and `earlier_redirected`: the ids the earlier chain holds
+    /// current that this chain holds too, and the others, redirected (step `earlier`).
     pub counts: BTreeMap<String, u64>,
     /// The run's id: the same inputs give the same id.
     pub derivation_run_id: String,
@@ -853,6 +854,10 @@ pub fn build_step(
     counts.insert(
         "earlier_redirected".to_owned(),
         count(stage, "registry_earlier_redirects")?,
+    );
+    counts.insert(
+        "earlier_kept".to_owned(),
+        count(stage, "registry_earlier_kept")?,
     );
     run_step(stage, "check", &request.to_date)?;
     let problems = text_rows(
