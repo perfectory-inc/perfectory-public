@@ -19,9 +19,9 @@ use anyhow::{bail, Context};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{json, Value as JsonValue};
 
-use super::super::optional_env;
 use super::gate::WorkerCpu;
 use crate::by_pnu_gateway_contract::section_pack_policy;
+use foundation_shared_kernel::settings;
 
 const ENDPOINT: &str = "https://api.cloudflare.com/client/v4/graphql";
 /// Analytics lags the requests by a minute or two; a reader waits this long at most for it to
@@ -51,8 +51,8 @@ impl AnalyticsConfig {
     pub fn from_env() -> anyhow::Result<Option<Self>> {
         let names = &section_pack_policy()?.cloudflare_analytics;
         match (
-            optional_env(&names.account_id_env)?,
-            optional_env(&names.api_token_env)?,
+            settings::one(&names.account_id_env)?,
+            settings::one(&names.api_token_env)?,
         ) {
             (Some(account_id), Some(api_token)) => Ok(Some(Self {
                 endpoint: ENDPOINT.to_owned(),

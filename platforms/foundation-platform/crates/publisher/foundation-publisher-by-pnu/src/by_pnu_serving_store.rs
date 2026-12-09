@@ -12,6 +12,7 @@
 //! of each replaced manifest (root ADR-0141). There is no overwrite path. The manifest is the one
 //! mutable object, and it is replaced only over the version the publish read (compare-and-swap).
 
+use foundation_shared_kernel::settings;
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -807,7 +808,9 @@ pub fn local_root(raw: Option<String>) -> Option<PathBuf> {
 /// # Errors
 /// Returns an error naming the first removed switch that is set.
 pub fn refuse_removed_switches(lane: ByPnuLane, names: &[&str]) -> anyhow::Result<()> {
-    refuse_removed_switches_in(lane, names, |variable| std::env::var_os(variable).is_some())
+    refuse_removed_switches_in(lane, names, |variable| {
+        !matches!(settings::one(variable), Ok(None))
+    })
 }
 
 /// [`refuse_removed_switches`] over a caller-supplied environment.

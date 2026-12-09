@@ -51,7 +51,6 @@ use futures_util::{stream, StreamExt as _};
 use serde_json::Value as JsonValue;
 use sha2::{Digest, Sha256};
 
-use super::super::optional_env;
 use super::analytics::{self, AnalyticsConfig, Invocations};
 use super::equality::write_evidence;
 use super::gate::{
@@ -60,6 +59,7 @@ use super::gate::{
 use super::load::{self, LoadPlan};
 use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
 use crate::r2_layout::by_pnu_packs;
+use foundation_shared_kernel::settings;
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -117,7 +117,8 @@ pub struct Baseline {
 
 impl LatencyConfig {
     fn from_env(lane: ByPnuLane) -> anyhow::Result<Self> {
-        let env = |name: &str| optional_env(&lane.env(name));
+        let env =
+            |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&lane.env(name))?) };
         let required = |name: &str| -> anyhow::Result<String> {
             env(name)?.with_context(|| format!("{} is required", lane.env(name)))
         };
@@ -289,7 +290,8 @@ pub async fn expected_documents(
     pnus: &[String],
     concurrency: usize,
 ) -> anyhow::Result<HashMap<String, [u8; 32]>> {
-    let env = |name: &str| optional_env(&lane.env(name));
+    let env =
+        |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&lane.env(name))?) };
     let output = crate::industrial_complex_gold_profile_store::ProfileStoreConfig::parse(
         env("OUTPUT_STORAGE_DRIVER")?
             .unwrap_or_else(|| "local".to_owned())
@@ -461,7 +463,8 @@ pub fn cold_reads(pnus: &[String], units: &[String]) -> anyhow::Result<Vec<bool>
 /// # Errors
 /// Returns an error when the manifest cannot be read or names no pack generation.
 pub async fn served_generation(lane: ByPnuLane, baseline: ByPnuLane) -> anyhow::Result<u64> {
-    let env = |name: &str| optional_env(&lane.env(name));
+    let env =
+        |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&lane.env(name))?) };
     let output = crate::industrial_complex_gold_profile_store::ProfileStoreConfig::parse(
         env("OUTPUT_STORAGE_DRIVER")?
             .unwrap_or_else(|| "local".to_owned())

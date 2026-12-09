@@ -1,0 +1,50 @@
+{
+  "$comment": "What runs on the AI node (ai-server) and what it must leave alone (root ADR-0643). The node's playbook (platforms/intelligence-platform/infra/ai-node/site.yml) reads it at the commit Systems Manager runs (the fixed layer's document perfectory-ai-node-converge); the host deploy's one-off step register-ai-node carries the SSM agent's pin as a copy a test holds equal (it runs before the playbook can). Pins are versions with the sha256 of the exact download, read 2026-12-09.",
+  "schema_version": 1,
+  "decision": "root ADR-0643",
+  "host": {
+    "os": {
+      "id": "ubuntu",
+      "version": "24.04"
+    },
+    "hostname": "ai-server",
+    "$comment": "Measured 2026-12-09: Ubuntu 24.04.4, kernel 6.8, RTX 3060 8 GiB with nvidia-driver-595-server (595.71.05), 62 GiB, / on SATA (240 GB) and /data on HDD (1.8 TB), both ext4."
+  },
+  "agents": {
+    "amazon-ssm-agent": {
+      "version": "3.3.5828.0",
+      "url": "https://s3.ap-northeast-2.amazonaws.com/amazon-ssm-ap-northeast-2/3.3.5828.0/debian_amd64/amazon-ssm-agent.deb",
+      "sha256": "7894f86a1d19dda791394ebc651daaa51d3d2c36a9d53a20f98adaf1b386d92f"
+    },
+    "amazon-cloudwatch-agent": {
+      "version": "1.300075.0b2061",
+      "url": "https://amazoncloudwatch-agent-ap-northeast-2.s3.ap-northeast-2.amazonaws.com/ubuntu/amd64/1.300075.0b2061/amazon-cloudwatch-agent.deb",
+      "sha256": "7b22430a255ebdeae68398f83b1e36d10194c5dc8824526c0d4f26ce3b6ea696"
+    }
+  },
+  "monitoring": {
+    "$comment": "The CloudWatch agent's metrics (namespace CWAgent, host dimension = host.hostname; infra/aws ai-node.tf alarms on them) and the files it sends to the log groups infra/aws makes under /perfectory-platform/ai-node/. The credentials are the SSM agent's (it shares them in /root/.aws/credentials on a hybrid node).",
+    "region": "ap-northeast-2",
+    "log_group_prefix": "/perfectory-platform/ai-node",
+    "interval_seconds": 60,
+    "disks": [
+      "/",
+      "/data"
+    ],
+    "gpu": [
+      "utilization_gpu",
+      "memory_used",
+      "temperature_gpu"
+    ],
+    "logs": {
+      "syslog": "/var/log/syslog",
+      "ssm-agent": "/var/log/amazon/ssm/amazon-ssm-agent.log"
+    }
+  },
+  "foreign_data": [
+    {
+      "path": "/data/icity-*",
+      "$comment": "The owner's other project (owner, 2026-12-09). Preserved: no cleanup, reinstall wipe or retention touches it, and the disk alarm's accounting of what is ours leaves it out."
+    }
+  ]
+}

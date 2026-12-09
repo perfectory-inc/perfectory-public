@@ -28,7 +28,6 @@ use anyhow::{bail, ensure, Context};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use super::super::optional_env;
 use super::bake::{summary_schema_version, PackEntry, PackExportSummary};
 use super::{equality, gate};
 use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
@@ -43,6 +42,7 @@ use crate::by_pnu_serving_pins::{self as pins, SnapshotPins};
 use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
 use crate::r2_layout::by_pnu_packs;
+use foundation_shared_kernel::settings;
 
 /// Packs re-read per section before a publish.
 const SAMPLES_PER_SECTION: usize = 16;
@@ -75,7 +75,8 @@ pub struct ChangeSetPaths {
 
 impl PublishConfig {
     fn from_env(lane: ByPnuLane) -> anyhow::Result<Self> {
-        let env = |name: &str| optional_env(&lane.env(name));
+        let env =
+            |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&lane.env(name))?) };
         let required = |name: &str| -> anyhow::Result<String> {
             env(name)?.with_context(|| format!("{} is required", lane.env(name)))
         };
@@ -120,7 +121,7 @@ impl PublishConfig {
 pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     super::sections::check_contract_sections(lane)?;
     let mut config = PublishConfig::from_env(lane)?;
-    let stated = optional_env(&lane.env("PACK_EXPECTED_DOCUMENT_COUNT"))?
+    let stated = settings::one(&lane.env("PACK_EXPECTED_DOCUMENT_COUNT"))?
         .map(|raw| raw.parse::<u64>())
         .transpose()
         .context("the expected document count must be a number")?;

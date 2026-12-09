@@ -1393,6 +1393,7 @@ for job in json.load(open(sys.argv[1]))["jobs"]:
     redact_logged_credentials
     run_one_off_step "retire-hand-started-martin"
     run_one_off_step "confine-hand-installed-litellm"
+    run_one_off_step "register-ai-node"
     # The daily readiness report's table (root ADR-0442). Its unit names the path in ReadWritePaths.
     install -d -o foundation-platform -g foundation-platform -m 0755 /var/lib/foundation-platform/readiness
     systemctl daemon-reload

@@ -84,6 +84,12 @@ pub struct CatalogSettings {
     pub client: Option<LakehouseCatalogClient>,
 }
 
+/// Whether the process holds `name`, blank or not: a static key given beside Lakekeeper mode is refused
+/// even when it is unusable.
+fn is_set(name: &str) -> bool {
+    !matches!(foundation_shared_kernel::settings::one(name), Ok(None))
+}
+
 impl CatalogSettings {
     /// Reads the writer's settings (`LakehouseCatalogConfig::from_env`) and the lane's client.
     ///
@@ -94,7 +100,7 @@ impl CatalogSettings {
         Self::checked(
             LakehouseCatalogConfig::from_env()?,
             LakehouseCatalogClient::from_env()?,
-            |name| std::env::var_os(name).is_some(),
+            is_set,
         )
     }
 
@@ -107,7 +113,7 @@ impl CatalogSettings {
         Self::checked(
             LakehouseCatalogConfig::reader_from_env()?,
             LakehouseCatalogClient::from_env()?,
-            |name| std::env::var_os(name).is_some(),
+            is_set,
         )
     }
 

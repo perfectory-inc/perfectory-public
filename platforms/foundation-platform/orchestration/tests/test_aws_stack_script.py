@@ -251,7 +251,8 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
                                                                        "identity_image": "z", "tiles_image": "t"}):
             values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["platform"], "1" * 40, None, pathlib.Path("."))
         self.assertEqual(sorted(values), ["console_image", "dagster_image", "dagster_service_image", "identity_image",
-                                          "maintenance_image", "raon_image", "runtime_image", "tiles_image"])
+                                          "maintenance_image", "raon_image", "release_commit", "runtime_image", "tiles_image"])
+        self.assertEqual(values["release_commit"], "1" * 40)
 
     def test_a_stack_that_runs_release_images_needs_a_commit(self) -> None:
         with self.assertRaises(SystemExit) as raised:
@@ -261,7 +262,8 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
     def test_every_variable_the_contract_lists_has_a_producer(self) -> None:
         for name, stack in self.module.stacks(self.contract).items():
             for variable in stack["variables"]:
-                self.assertTrue(variable in self.module.PRODUCERS or variable in self.module.RELEASE_VARIABLES or variable == "code_location_image",
+                self.assertTrue(variable in self.module.PRODUCERS or variable in self.module.RELEASE_VARIABLES
+                                or variable in ("code_location_image", self.module.COMMIT_VARIABLE),
                                 f"{name}: nothing produces {variable}")
 
     def test_the_platform_stack_takes_every_release_image_it_declares(self) -> None:
@@ -272,6 +274,12 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
         listed = set(self.contract["ci"]["stacks"]["platform"]["variables"])
         self.assertEqual(sorted(declared & self.module.RELEASE_VARIABLES - listed), [])
         self.assertEqual(self.module.RELEASE_VARIABLES, set(self.module.release_images().VARIABLES))
+
+    def test_an_sso_apply_of_layer_zero_names_layer_one_next(self) -> None:
+        # 2026-12-09 (W133): ci-root applied, the ci job's run was queued, and every plan of ci-root was refused.
+        self.assertIn("apply ci ", self.module.after_apply("ci-root"))
+        self.assertIsNone(self.module.after_apply("ci"))
+        self.assertIsNone(self.module.after_apply("platform"))
 
     def test_a_variable_nothing_produces_stops_the_run(self) -> None:
         stack = {"variables": ["something_new"]}
@@ -355,6 +363,76 @@ class TheCiAppliesItsOwnPermissions(unittest.TestCase):
             self.assertEqual(self.module.rollback("ci", commits[3]), 0)
         self.assertEqual(applied, {"argv": ["apply", "ci"], "stack": "one"})
         self.assertFalse((work / "work" / "rollback" / commits[1]).exists(), "the earlier files are removed after the apply")
+
+    def history(self) -> tuple[pathlib.Path, list[str]]:
+        """A repository whose infra/aws-ci changes in its first and third commits."""
+        work = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work, True)
+        git = ["git", "-C", str(work), "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid"]
+        subprocess.run([*git[:3], "init", "-q"], check=True)
+        stack = work / "platforms" / "foundation-platform" / "infra" / "aws-ci" / "main.tf"
+        policy = work / "platforms" / "foundation-platform" / "infra" / "cdn" / "apply-policy.json"
+        other = work / "platforms" / "foundation-platform" / "config" / "other.json"
+        for path in (stack, policy, other):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        commits = []
+        for change in (("stack", "one"), ("other", "a"), ("stack", "two"), ("other", "b")):
+            {"stack": stack, "other": other}[change[0]].write_text(change[1], encoding="utf-8")
+            policy.write_text("{}", encoding="utf-8")
+            subprocess.run([*git, "add", "-A"], check=True)
+            subprocess.run([*git, "commit", "-q", "-m", "-".join(change)], check=True)
+            commits.append(subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip())
+        return work, commits
+
+    def test_a_release_older_than_the_applied_ci_stack_leaves_it_untouched(self) -> None:
+        work, commits = self.history()
+        with mock.patch.object(self.module, "ROOT", work), mock.patch.object(self.module, "PLATFORM", work / "platforms" / "foundation-platform"):
+            # W133, 2026-12-09: the state recorded the newer files (the third commit); a run whose files are the first
+            # applies nothing, and newer or the same files apply.
+            self.assertEqual(self.module.source_verdict(commits[2], commits[0]), "skip")
+            self.assertEqual(self.module.source_verdict(commits[0], commits[2]), "apply")
+            self.assertEqual(self.module.source_verdict(commits[2], commits[2]), "apply")
+            self.assertEqual(self.module.source_verdict(None, commits[0]), "apply")
+            # What the stack records: the newest change to its files up to HEAD, not HEAD.
+            self.assertEqual(self.module.source_commit(self.module.contract(), {"dir": "infra/aws-ci"}), commits[2])
+
+    def test_the_guard_skips_the_apply_and_says_nothing_changed(self) -> None:
+        work = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work, True)
+        output = work / "github-output"
+        output.write_text("", encoding="utf-8")
+        planned = []
+        with mock.patch.object(self.module, "recorded_source", return_value="a" * 40), \
+                mock.patch.object(self.module, "source_commit", return_value="b" * 40), \
+                mock.patch.object(self.module, "source_verdict", return_value="skip"), \
+                mock.patch.object(self.module, "tofu", return_value=0), \
+                mock.patch.object(self.module, "tofu_plan", side_effect=lambda *args: planned.append(args) or (0, "")), \
+                mock.patch.object(self.module, "account_is_the_contract_s"), mock.patch.object(self.module, "work_root", return_value=work), \
+                mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}), redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(self.module.main(["apply", "ci", "--github-output"]), 0)
+        self.assertEqual(planned, [], "nothing is planned or applied")
+        self.assertIn("older, so nothing is applied", said.getvalue())
+        self.assertEqual(output.read_text(encoding="utf-8"), f"previous={'a' * 40}\nchanges=false\nchanged=[]\n")
+
+    def test_the_rollback_returns_to_what_was_last_applied(self) -> None:
+        work, commits = self.history()
+        applied = {}
+
+        def apply(argv: list[str]) -> int:
+            tree = pathlib.Path(argv[argv.index("--tree") + 1])
+            applied["argv"] = argv[:2] + argv[-1:]
+            applied["stack"] = (tree / "platforms" / "foundation-platform" / "infra" / "aws-ci" / "main.tf").read_text(encoding="utf-8")
+            applied["source"] = os.environ.get("TF_VAR_source_commit")
+            return 0
+
+        with mock.patch.object(self.module, "ROOT", work), mock.patch.object(self.module, "PLATFORM", work / "platforms" / "foundation-platform"), \
+                mock.patch.object(self.module, "work_root", return_value=work / "work"), mock.patch.object(self.module, "main", side_effect=apply), \
+                mock.patch.dict(os.environ, {}, clear=False), redirect_stdout(io.StringIO()):
+            os.environ.pop("TF_VAR_source_commit", None)
+            self.assertEqual(self.module.rollback("ci", commits[3], to=commits[1]), 0)
+            self.assertNotIn("TF_VAR_source_commit", os.environ, "the record is set for the rollback's apply alone")
+        # The guard stands aside (--rollback) and the state records the commit it returned to.
+        self.assertEqual(applied, {"argv": ["apply", "ci", "--rollback"], "stack": "one", "source": commits[1]})
 
 
 class RefusalsAndTheNewestRelease(unittest.TestCase):

@@ -27,12 +27,13 @@
 #[cfg(test)]
 mod tests;
 
+use foundation_shared_kernel::settings;
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{ensure, Context};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use lakehouse_domain::GOLD_PARCEL_PANEL;
 use lakehouse_infrastructure::{
@@ -86,7 +87,8 @@ pub struct VerifyConfig {
 
 impl VerifyConfig {
     fn from_env() -> anyhow::Result<(Self, ProfileStoreConfig)> {
-        let env = |name: &str| optional_env(&LANE.env(name));
+        let env =
+            |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&LANE.env(name))?) };
         let required = |name: &str| -> anyhow::Result<String> {
             env(name)?.with_context(|| format!("{} is required", LANE.env(name)))
         };
@@ -987,12 +989,4 @@ fn write_atomic(path: &Path, body: &[u8]) -> anyhow::Result<()> {
         .with_context(|| format!("failed to write {}", partial.display()))?;
     std::fs::rename(&partial, path)
         .with_context(|| format!("failed to move {} into place", path.display()))
-}
-
-fn optional_env(name: &str) -> anyhow::Result<Option<String>> {
-    match std::env::var(name) {
-        Ok(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
-        Ok(_) | Err(std::env::VarError::NotPresent) => Ok(None),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    }
 }

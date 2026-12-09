@@ -162,6 +162,8 @@ def release_images() -> object:
 # The release variables aws-release-images.py writes (its VARIABLES, the one list); code_location_image is a
 # Lakekeeper stack's name for one.
 RELEASE_VARIABLES = frozenset(release_images().VARIABLES)
+# The release's commit itself, for a stack that runs it (infra/aws ai-node.tf's association, root ADR-0643).
+COMMIT_VARIABLE = "release_commit"
 
 
 # --- the variables --------------------------------------------------------------------------------------
@@ -242,7 +244,40 @@ def workers_subdomain(c: dict, stack: dict) -> str:
     return value
 
 
+# The IAM pipeline's stack records the commit whose files it applied (its newest change, last_change), so no run applies
+# an older one over it (W133, 2026-12-09: aws-apply applied its release's infra/aws-ci, older than #2104's, which the
+# coordinator had applied, and every plan failed). Applied from the checkout's HEAD: main, never the release.
+SOURCE_VARIABLE = "source_commit"
+
+
+def source_commit(c: dict, stack: dict) -> str:
+    return last_change(c, stack, "HEAD")
+
+
+def source_verdict(recorded: str | None, candidate: str) -> str:
+    """`apply` when the files to apply are those the state recorded or newer; `skip` when they are older, or on
+    another line of history (an apply of them would undo a newer one)."""
+    if not recorded or recorded == candidate:
+        return "apply"
+    ancestor = subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", recorded, candidate], check=False)
+    return "apply" if ancestor.returncode == 0 else "skip"
+
+
+def recorded_source(stack_dir: pathlib.Path, env: dict, inputs: pathlib.Path) -> str | None:
+    """The source_commit the stack's state holds, or None when it holds none (a state from before the output). Any
+    other failure to read it fails: an unread record must not let older files through."""
+    shown = subprocess.run(tofu_args("output", "-no-color", "-raw", SOURCE_VARIABLE, inputs=inputs), cwd=stack_dir,
+                           env=env, capture_output=True, text=True, encoding="utf-8", check=False)
+    value = shown.stdout.strip()
+    if shown.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", value):
+        return value
+    if re.search(r"not found|no outputs", shown.stdout + shown.stderr, re.IGNORECASE):
+        return None
+    raise fail(f"could not read the commit the state recorded: {redact(shown.stderr).strip()[-300:]}")
+
+
 PRODUCERS: dict[str, Callable[[dict, dict], object]] = {
+    SOURCE_VARIABLE: source_commit,
     "budget_alert_emails": budget_alert_emails,
     "vpc_cidr": vpc_cidr,
     "slack_team_id": slack("SlackTeamId"),
@@ -276,6 +311,11 @@ def variables(c: dict, stack: dict, commit: str | None, runtime_commit: str | No
         values |= {name: release[name] for name in wanted if name in RELEASE_VARIABLES}
         if "code_location_image" in wanted:
             values["code_location_image"] = release["dagster_image"]
+    # The release's own commit (the AI node's association runs its playbook, infra/aws ai-node.tf, root ADR-0643).
+    if COMMIT_VARIABLE in wanted:
+        if not commit:
+            raise fail("this stack runs the release's commit: give --commit")
+        values[COMMIT_VARIABLE] = commit
     for name in wanted:
         if name in values:
             continue
@@ -522,6 +562,19 @@ def run(arguments: argparse.Namespace) -> int:
             if tofu(stack_dir, env, "init", "-no-color", "-input=false", "-lockfile=readonly", "-reconfigure",
                     *backend_config, inputs=inputs, stdout=log) != 0:
                 raise fail(f"tofu init of {arguments.stack} failed (its errors are above)")
+        if arguments.command == "apply" and SOURCE_VARIABLE in stack["variables"]:
+            recorded = recorded_source(stack_dir, env, inputs)
+            candidate = json.loads(inputs.read_text(encoding="utf-8")).get(SOURCE_VARIABLE) or os.environ.get(f"TF_VAR_{SOURCE_VARIABLE}")
+            if arguments.github_output:
+                with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+                    handle.write(f"previous={recorded or ''}\n")
+            if not arguments.rollback and source_verdict(recorded, candidate) == "skip":
+                print(f"aws-stack: {arguments.stack} stays as applied from {recorded}: this checkout's files ({candidate}) "
+                      f"are older, so nothing is applied", flush=True)
+                if arguments.github_output:
+                    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+                        handle.write("changes=false\nchanged=[]\n")
+                return 0
         lock = [] if not arguments.no_lock else ["-lock=false"]
         retired = stack.get("retired")
         if retired and arguments.command == "apply":
@@ -583,10 +636,23 @@ def run(arguments: argparse.Namespace) -> int:
             return 0
         if stack.get("snapshot_before_apply"):
             snapshot(c, stack, commit)
-        return apply(stack_dir, env, plan_file, work, arguments.stack, inputs)
+        code = apply(stack_dir, env, plan_file, work, arguments.stack, inputs)
+        if after_apply(arguments.stack):
+            print(after_apply(arguments.stack), flush=True)
+        return code
     finally:
         for path in (inputs, plan_file, backend, work / "release.tfvars.json"):
             path.unlink(missing_ok=True)
+
+
+def after_apply(name: str) -> str | None:
+    """What the same SSO session applies next. Layer 0 (ci-root) comes with the layer-1 grants that read or use it, and
+    CI's ci job applies those only when its aws-apply run is neither queued nor cancelled: until then every plan of
+    ci-root is refused (2026-12-09, W133: the plan role could not read the new SSM document)."""
+    if name == "ci-root":
+        return ("aws-stack: next, in this same SSO session: python3 scripts/deploy/aws-stack.py apply ci "
+                "(layer 1's grants for what layer 0 just made; docs/runbooks/aws-platform.md)")
+    return None
 
 
 def tofu_plan(stack_dir: pathlib.Path, env: dict, work: pathlib.Path, command: list[str]) -> tuple[int, str]:
@@ -877,30 +943,38 @@ def target(ref: str, workflow: str) -> str | None:
     return commit
 
 
-def before_the_last_change(c: dict, stack: dict, commit: str) -> str:
-    """The first parent of the newest first-parent commit up to `commit` that changed the stack's own files (its
-    directory and the front door's apply policy it reads): the stack as it was applied before that change. A change
-    that came only through a contract is not found here; the self-check after the rollback then still fails and says so."""
+def last_change(c: dict, stack: dict, commit: str) -> str:
+    """The newest first-parent commit up to `commit` that changed the stack's own files (its directory and the front
+    door's apply policy it reads)."""
     inputs = [(PLATFORM / stack["dir"]).relative_to(ROOT).as_posix(), (PLATFORM / c["ci"]["cloudflare"]["apply_policy"]).relative_to(ROOT).as_posix()]
     last = subprocess.run(["git", "-C", str(ROOT), "log", "--first-parent", "-1", "--format=%H", commit, "--", *inputs],
                           capture_output=True, text=True, check=False)
     if last.returncode != 0 or not last.stdout.strip():
         raise fail(f"git found no change to {', '.join(inputs)} up to {commit}")
-    before = subprocess.run(["git", "-C", str(ROOT), "rev-parse", last.stdout.strip() + "^1"], capture_output=True, text=True, check=False)
+    return last.stdout.strip()
+
+
+def before_the_last_change(c: dict, stack: dict, commit: str) -> str:
+    """The first parent of last_change: the stack as it was applied before that change. A change that came only
+    through a contract is not found here; the self-check after the rollback then still fails and says so."""
+    last = last_change(c, stack, commit)
+    before = subprocess.run(["git", "-C", str(ROOT), "rev-parse", last + "^1"], capture_output=True, text=True, check=False)
     if before.returncode != 0:
-        raise fail(f"{redact(last.stdout).strip()} has no parent to roll back to")
+        raise fail(f"{last} has no parent to roll back to")
     return before.stdout.strip()
 
 
-def rollback(name: str, commit: str) -> int:
-    """Apply stack `name` as it was before its last change (root ADR-0640 D4): the self-check after an apply of it found
-    a stack the plan role can no longer plan, which would block every pull request's plan, the fix's included. The
-    files the stack reads come from that commit (git archive); the stack's state is the same."""
+def rollback(name: str, commit: str, to: str | None = None) -> int:
+    """Apply stack `name` as it was last applied (`to`, the source_commit its state recorded before this run's apply),
+    or, when the state recorded none, as it was before its last change up to `commit` (root ADR-0640 D4): the
+    self-check after an apply of it found a stack the plan role can no longer plan, which would block every pull
+    request's plan, the fix's included. The files the stack reads come from that commit (git archive); the stack's
+    state is the same, and records that commit again."""
     c = contract()
     stack = stacks(c)[name]
     if stack["applied_by"] != "iam":
         raise fail(f"{name}: only a stack the IAM pipeline role applies is rolled back this way")
-    before = before_the_last_change(c, stack, commit)
+    before = to or before_the_last_change(c, stack, commit)
     tree = work_root() / "rollback" / before
     shutil.rmtree(tree, ignore_errors=True)
     tree.mkdir(parents=True)
@@ -910,11 +984,17 @@ def rollback(name: str, commit: str) -> int:
         raise fail(f"git archive {before} failed: {redact(archive.stderr).strip()[-300:]}")
     with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as taken:
         taken.extractall(tree, filter="data")
-    print(f"aws-stack: rolling {name} back to {before}, before its last change", flush=True)
+    print(f"aws-stack: rolling {name} back to {before}, {'as it was last applied' if to else 'before its last change'}", flush=True)
+    recorded = os.environ.get(f"TF_VAR_{SOURCE_VARIABLE}")
+    os.environ[f"TF_VAR_{SOURCE_VARIABLE}"] = before
     try:
-        return main(["apply", name, "--tree", str(tree)])
+        return main(["apply", name, "--tree", str(tree), "--rollback"])
     finally:
         shutil.rmtree(tree, ignore_errors=True)
+        if recorded is None:
+            os.environ.pop(f"TF_VAR_{SOURCE_VARIABLE}", None)
+        else:
+            os.environ[f"TF_VAR_{SOURCE_VARIABLE}"] = recorded
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -931,6 +1011,7 @@ def main(argv: list[str] | None = None) -> int:
         each.add_argument("--require-no-changes", action="store_true", help="exit 3 when the plan is not empty")
         each.add_argument("--github-output", action="store_true", help="write changes=true|false and changed=<addresses> to GITHUB_OUTPUT")
         each.add_argument("--tree", help=argparse.SUPPRESS)
+        each.add_argument("--rollback", action="store_true", help=argparse.SUPPRESS)
     latest = sub.add_parser("newest")
     latest.add_argument("--ref", default="origin/main")
     chosen = sub.add_parser("target")
@@ -943,7 +1024,8 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--summary", help="append the plans' names to this Markdown file")
     back = sub.add_parser("rollback", help="apply a stack as it was before its last change (root ADR-0640 D4)")
     back.add_argument("stack")
-    back.add_argument("--commit", required=True, help="the release that was applied")
+    back.add_argument("--commit", required=True, help="the commit whose infra/aws-ci was applied")
+    back.add_argument("--to", help="the source_commit the stack's state recorded before that apply (the ci job's output previous)")
     alarm = sub.add_parser("notify")
     alarm.add_argument("stack")
     alarm.add_argument("--commit", required=True)
@@ -967,7 +1049,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"aws-stack: {'every stack plans' if ok else 'a stack does NOT plan'} as this role", flush=True)
         return 0 if ok else 1
     if arguments.command == "rollback":
-        return rollback(arguments.stack, arguments.commit)
+        return rollback(arguments.stack, arguments.commit, arguments.to or None)
     if arguments.command == "notify":
         return notify(arguments.stack, arguments.commit, arguments.run)
     if arguments.command == "apply" and arguments.no_lock:

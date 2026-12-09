@@ -33,10 +33,10 @@ pub struct PatchTarget {
 /// line.
 pub fn from_env(
     lane: ByPnuLane,
-    optional_env: impl Fn(&str) -> anyhow::Result<Option<String>>,
+    lookup: impl Fn(&str) -> anyhow::Result<Option<String>>,
 ) -> anyhow::Result<Option<PatchTarget>> {
-    let patch = optional_env(&lane.env("TARGET_PATCH"))?;
-    let deletes = optional_env(&lane.env("DELETE_LIST_PATH"))?;
+    let patch = lookup(&lane.env("TARGET_PATCH"))?;
+    let deletes = lookup(&lane.env("DELETE_LIST_PATH"))?;
     match (patch, deletes) {
         (None, None) => Ok(None),
         (Some(patch), Some(deletes)) => {

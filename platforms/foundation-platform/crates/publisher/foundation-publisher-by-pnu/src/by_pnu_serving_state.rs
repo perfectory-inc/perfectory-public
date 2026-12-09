@@ -36,8 +36,8 @@ use crate::by_pnu_serving_manifest_publish::{
 };
 use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
-use crate::public_data_control_support::{optional_env_value, required_env_value};
 use crate::r2_layout::by_pnu;
+use foundation_shared_kernel::settings;
 
 const STATE_SCHEMA_VERSION: &str = "foundation-platform.by_pnu_serving_state.v2";
 const STATE_PATH_ENV: &str = "FOUNDATION_PLATFORM_BY_PNU_SERVING_STATE_PATH";
@@ -160,9 +160,8 @@ pub async fn run_building() -> anyhow::Result<()> {
 /// Refuses when the manifest or the catalog cannot be read, or the state file cannot be written.
 pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     let output = ProfileStoreConfig::parse(
-        &optional_env_value(&lane.env("OUTPUT_STORAGE_DRIVER"))?
-            .unwrap_or_else(|| "local".to_owned()),
-        local_root(optional_env_value(&lane.env("OUTPUT_ROOT"))?),
+        &settings::one(&lane.env("OUTPUT_STORAGE_DRIVER"))?.unwrap_or_else(|| "local".to_owned()),
+        local_root(settings::one(&lane.env("OUTPUT_ROOT"))?),
     )?;
     let store = ByPnuServingStore::open(lane, &output)?;
     if lane.pack_lane().is_some() && !store.exists(by_pnu::manifest_key(lane)?).await? {
@@ -185,7 +184,9 @@ struct NotCutOver {
 }
 
 fn write_json(value: &impl Serialize) -> anyhow::Result<()> {
-    let path = PathBuf::from(required_env_value(STATE_PATH_ENV)?);
+    let path = PathBuf::from(
+        settings::one(STATE_PATH_ENV)?.with_context(|| format!("{STATE_PATH_ENV} is required"))?,
+    );
     if !path.is_absolute() {
         bail!("{STATE_PATH_ENV} must be an absolute path");
     }

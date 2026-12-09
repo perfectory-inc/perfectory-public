@@ -1,0 +1,30 @@
+{# What the CloudWatch agent sends (contract monitoring): metrics under CWAgent with the host dimension, the files to
+   the log groups infra/aws makes (one stream per host). #}
+{% set m = contract.monitoring %}
+{
+  "agent": {
+    "metrics_collection_interval": {{ m.interval_seconds | int }},
+    "region": {{ m.region | to_json }},
+    "run_as_user": "root"
+  },
+  "metrics": {
+    "namespace": "CWAgent",
+    "metrics_collected": {
+      "cpu": {"measurement": ["usage_active"], "totalcpu": true},
+      "mem": {"measurement": ["used_percent"]},
+      "disk": {"measurement": ["used_percent"], "resources": {{ m.disks | to_json }}, "drop_device": true},
+      "nvidia_gpu": {"measurement": {{ m.gpu | to_json }}}
+    }
+  },
+  "logs": {
+    "logs_collected": {
+      "files": {
+        "collect_list": [
+{% for name, path in m.logs.items() %}
+          {"file_path": {{ path | to_json }}, "log_group_name": {{ (m.log_group_prefix ~ '/' ~ name) | to_json }}, "log_stream_name": "{hostname}"}{{ "," if not loop.last else "" }}
+{% endfor %}
+        ]
+      }
+    }
+  }
+}

@@ -1,6 +1,9 @@
 {
-  "$comment": "The catalog tables whose writer moved to AWS, by group (root ADR-0635 and its 2026-12-04 addendum, W130). Each group's rows go once from the host's Bronze ledger export (control/evidence/ledger_move/<date>-<name>.jsonl.gz, the publisher's table_move.rs) to the AWS ledger's import (infra/aws/ledger-import.tf, collect_lane.import_ledger), and the host takes foundation-api's write on them away (infra/compose/moved-tables-read-only-here.sql, which names exactly these tables: orchestration/tests/test_table_move.py). The import runs when this file changes and fails while a group has no export yet, so the next apply imports it (the gap of 2026-12-04: a group exported after the apply that added it was never imported). `tables` are [table, key] in the order an import writes them; `self_reference` names a table whose rows reference rows of the same table, written each after the one it references. Optional (W135, the tile publication ledger): `copied` tables are referenced rows copied with the group whose write the host keeps; `rows` selects a table's rows by a predicate on its row `t`, `{set}` standing for the subquery `sets.set`; `deferred` columns (a reference cycle) are written after every row; `once` imports the group only into a ledger holding none of that table's rows (one holding the export's rows is left as it is, one holding only its own is refused); `session` settings the import's transaction takes first, as the tables' own writers do.",
+  "$comment": "The catalog tables whose writer moved to AWS, by group (root ADR-0635 and its 2026-12-04 addendum, W130). Each group's rows go once from the host's Bronze ledger export (control/evidence/ledger_move/<date>-<name>.jsonl.gz, the publisher's table_move.rs) to the AWS ledger's import (infra/aws/ledger-import.tf, collect_lane.import_ledger), and the host takes foundation-api's write on them away (infra/compose/moved-tables-read-only-here.sql, which names exactly these tables: orchestration/tests/test_table_move.py). The import runs when this file changes and fails while a group has no export yet, so the next apply imports it (the gap of 2026-12-04: a group exported after the apply that added it was never imported). `tables` are [table, key] in the order an import writes them; `self_reference` names a table whose rows reference rows of the same table, written each after the one it references. Optional (W135, the tile publication ledger): `copied` tables are referenced rows copied with the group whose write the host keeps; `rows` selects a table's rows by a predicate on its row `t`, `{set}` standing for the subquery `sets.set`; `deferred` columns (a reference cycle) are written after every row; `once` imports the group only into a ledger holding none of that table's rows (one holding the export's rows is left as it is, one holding only its own is refused); `session` settings the import's transaction takes first, as the tables' own writers do. `exported_as` is a table's exported row as an expression of `t` in place of the row itself (W135 v2: a unit's fallback that names a release not moved is left empty in what the export writes for AWS; the host's row is untouched); `unused_references` are a table's foreign keys the moved rows leave empty, each with its reason, and the export refuses a row that fills one (orchestration/tests/test_table_move.py derives every foreign key from the migrations and fails on one into a table no group moves before it, unless declared here). `superseded` names exports a later group replaces; the import passes them by and they stay where they are. The import takes the groups in this order, each after the sources' Bronze ledger exports.",
   "schema_version": 1,
+  "superseded": {
+    "vector-tile-publication": "The tile ledger's first export (2026-12-08) held the parcels' PostGIS-era fallback release, whose projection load the AWS ledger refused (apply 48160191237): vector-tile-ledger v2 replaces it. The object stays where it is (append-only); the import passes it by."
+  },
   "moves": [
     {
       "name": "lineage-stewardship",
@@ -26,25 +29,62 @@
       "self_reference": null
     },
     {
-      "name": "vector-tile-publication",
-      "schema": "foundation-platform.vector_tile_publication_rows.v1",
-      "decision": "root ADR-0618 2026-12-09 addendum (W135, coordinator)",
+      "name": "vector-tile-ledger",
+      "schema": "foundation-platform.vector_tile_publication_rows.v2",
+      "decision": "root ADR-0618 2026-12-09 addendum (W135, coordinator); v2 2026-12-09 (coordinator): the static releases only, after the AWS ledger refused v1 on a PostGIS-era release",
       "tables": [
-        ["source_record", "id"],
-        ["file_asset", "id"],
-        ["vector_tile_publication_unit", "id"],
-        ["publication_revision", "id"],
-        ["vector_tile_release", "id"],
-        ["vector_tile_release_layer", "release_id"],
-        ["vector_tile_release_source_file_asset", "release_id"],
-        ["vector_tile_runtime_manifest", "id"],
-        ["vector_tile_runtime_manifest_unit", "manifest_id"],
-        ["vector_tile_runtime_manifest_pointer", "singleton"]
+        [
+          "source_record",
+          "id"
+        ],
+        [
+          "file_asset",
+          "id"
+        ],
+        [
+          "vector_tile_publication_unit",
+          "id"
+        ],
+        [
+          "publication_revision",
+          "id"
+        ],
+        [
+          "vector_tile_release",
+          "id"
+        ],
+        [
+          "vector_tile_release_layer",
+          "release_id"
+        ],
+        [
+          "vector_tile_release_source_file_asset",
+          "release_id"
+        ],
+        [
+          "vector_tile_runtime_manifest",
+          "id"
+        ],
+        [
+          "vector_tile_runtime_manifest_unit",
+          "manifest_id"
+        ],
+        [
+          "vector_tile_runtime_manifest_pointer",
+          "singleton"
+        ]
       ],
-      "self_reference": {"table": "vector_tile_release", "key": "id", "column": "readdressed_from_release_id"},
-      "copied": ["source_record", "file_asset"],
+      "self_reference": {
+        "table": "vector_tile_release",
+        "key": "id",
+        "column": "readdressed_from_release_id"
+      },
+      "copied": [
+        "source_record",
+        "file_asset"
+      ],
       "sets": {
-        "releases": "WITH RECURSIVE moved(id) AS (SELECT active_release_id FROM catalog.vector_tile_publication_unit WHERE active_release_id IS NOT NULL UNION SELECT fallback_release_id FROM catalog.vector_tile_publication_unit WHERE fallback_release_id IS NOT NULL UNION SELECT unit.release_id FROM catalog.vector_tile_runtime_manifest_unit AS unit JOIN catalog.vector_tile_runtime_manifest_pointer AS pointer ON pointer.manifest_id = unit.manifest_id UNION SELECT release.readdressed_from_release_id FROM catalog.vector_tile_release AS release JOIN moved ON moved.id = release.id WHERE release.readdressed_from_release_id IS NOT NULL) SELECT id FROM moved",
+        "releases": "WITH RECURSIVE moved(id) AS (SELECT active_release_id FROM catalog.vector_tile_publication_unit WHERE active_release_id IS NOT NULL UNION SELECT fallback_release_id FROM catalog.vector_tile_publication_unit WHERE fallback_release_id IS NOT NULL UNION SELECT unit.release_id FROM catalog.vector_tile_runtime_manifest_unit AS unit JOIN catalog.vector_tile_runtime_manifest_pointer AS pointer ON pointer.manifest_id = unit.manifest_id UNION SELECT release.readdressed_from_release_id FROM catalog.vector_tile_release AS release JOIN moved ON moved.id = release.id WHERE release.readdressed_from_release_id IS NOT NULL) SELECT moved.id FROM moved JOIN catalog.vector_tile_release AS release ON release.id = moved.id WHERE release.source_kind = 'static_pmtiles'",
         "manifest": "SELECT manifest_id FROM catalog.vector_tile_runtime_manifest_pointer",
         "file_assets": "SELECT pmtiles_file_asset_id FROM catalog.vector_tile_release WHERE id IN {releases} AND pmtiles_file_asset_id IS NOT NULL UNION SELECT unnest(source_file_asset_ids) FROM catalog.vector_tile_release WHERE id IN {releases} UNION SELECT manifest_file_asset_id FROM catalog.vector_tile_runtime_manifest WHERE id IN {manifest} AND manifest_file_asset_id IS NOT NULL"
       },
@@ -57,6 +97,29 @@
         "vector_tile_release_source_file_asset": "t.release_id IN {releases}",
         "vector_tile_runtime_manifest": "t.id IN {manifest}",
         "vector_tile_runtime_manifest_unit": "t.manifest_id IN {manifest}"
+      },
+      "exported_as": {
+        "vector_tile_publication_unit": "to_jsonb(t) || CASE WHEN t.fallback_release_id IS NULL OR t.fallback_release_id IN {releases} THEN jsonb_build_object() ELSE jsonb_build_object('fallback_release_id', NULL, 'fallback_data_revision', NULL) END"
+      },
+      "unused_references": {
+        "vector_tile_release": [
+          {
+            "columns": [
+              "postgis_projection_revision"
+            ],
+            "references": "serving_postgis.spatial_projection_load",
+            "reason": "A dynamic PostGIS release names the projection load it was cut from, whose evidence the PostGIS parcel mirror itself proves; neither moves, and the AWS ledger serves static PMTiles only. The moved releases are the static ones (sets.releases), so none names a load."
+          }
+        ],
+        "publication_revision": [
+          {
+            "columns": [
+              "derived_from_administrative_revision"
+            ],
+            "references": "catalog.administrative_boundary_revision",
+            "reason": "The administrative boundary revisions of the PostGIS era stay on the host; the moved revisions derive from none (all four of the 2026-12-08 export left it empty), and the AWS tile bakes write their own."
+          }
+        ]
       },
       "deferred": {
         "table": "vector_tile_publication_unit",

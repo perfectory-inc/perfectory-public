@@ -41,7 +41,6 @@ use anyhow::{ensure, Context};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
-use super::super::optional_env;
 use super::equality::write_evidence;
 use super::gate::{self, EqualityEvidence, Timings};
 use super::inspect;
@@ -52,6 +51,7 @@ use crate::by_pnu_serving_manifest::ServedManifest;
 use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
 use crate::r2_layout::{by_pnu, by_pnu_packs};
+use foundation_shared_kernel::settings;
 
 /// One run's report, written beside the unit's journal.
 #[derive(Debug, Serialize)]
@@ -83,7 +83,8 @@ pub struct MonitorReport {
 /// # Errors
 /// Returns an error when the inputs cannot be read, or any check fails.
 pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
-    let env = |name: &str| optional_env(&lane.env(name));
+    let env =
+        |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&lane.env(name))?) };
     let required = |name: &str| -> anyhow::Result<String> {
         env(name)?.with_context(|| format!("{} is required", lane.env(name)))
     };

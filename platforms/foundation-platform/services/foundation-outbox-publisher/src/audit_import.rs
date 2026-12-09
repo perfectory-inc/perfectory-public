@@ -20,6 +20,11 @@
 //!
 //! The sources that need the GitHub App (`github`, `merge_queue`, `repo_settings`) are marked
 //! `waiting_for_credential` once, so the console says why they are empty.
+//!
+//! On AWS (root ADR-0642) the host's files are not there: the import asset reads CloudTrail and the
+//! GitHub events the audit-events workflow wrote and hands them over as one file
+//! (`FOUNDATION_AUDIT_EVENTS_FILE`, audit_import_file.rs); the importer appends that file instead
+//! of reading the host. It logs in as `foundation_audit_importer` there, so it takes no role.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -39,6 +44,7 @@ const CONTRACT_ENV: &str = "FOUNDATION_AUDIT_EVENTS_CONTRACT";
 const JOURNALCTL_ENV: &str = "FOUNDATION_AUDIT_JOURNALCTL";
 const PASSWD_ENV: &str = "FOUNDATION_AUDIT_PASSWD";
 const HOST_ENV: &str = "FOUNDATION_AUDIT_HOST";
+const EVENTS_FILE_ENV: &str = "FOUNDATION_AUDIT_EVENTS_FILE";
 
 const DEFAULT_DEPLOY_STATE: &str = "/var/lib/perfectory/autodeploy";
 const DEFAULT_GIT_MIRROR: &str = "/var/lib/perfectory/control-source.git";
@@ -440,7 +446,7 @@ async fn append_batch(
     Ok(appended)
 }
 
-async fn append_all(
+pub(crate) async fn append_all(
     conn: &mut PgConnection,
     events: &[Imported],
     cursor: Option<(&str, &str, &str)>,
@@ -470,7 +476,7 @@ struct ContractAction {
     action: String,
 }
 
-fn listed_actions(path: &Path) -> anyhow::Result<BTreeSet<String>> {
+pub(crate) fn listed_actions(path: &Path) -> anyhow::Result<BTreeSet<String>> {
     let contract: Contract = serde_json::from_str(
         &std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?,
     )?;
@@ -481,14 +487,21 @@ fn listed_actions(path: &Path) -> anyhow::Result<BTreeSet<String>> {
         .collect())
 }
 
-/// A connection that writes as the importer. The host's credential is the database owner's; the
-/// chain is written as `foundation_audit_importer`, so the database refuses what the importer may
-/// not write (ADR-0569 §3). That role cannot log in by itself.
+/// A connection that writes as the importer, so the database refuses what the importer may not
+/// write (ADR-0569 §3). On the data host the credential is the database owner's and the chain is
+/// written as `foundation_audit_importer` by `SET SESSION AUTHORIZATION` (that role cannot log in
+/// there). On RDS the master is no superuser, so the importer logs in as itself (root ADR-0642 §4)
+/// and takes no role.
 pub(crate) async fn importer_connection() -> anyhow::Result<PgConnection> {
     let mut conn = PgConnection::connect(&required_env_value("DATABASE_URL")?).await?;
-    sqlx::query(&format!("SET SESSION AUTHORIZATION {IMPORTER_ROLE}"))
-        .execute(&mut conn)
+    let session: String = sqlx::query_scalar("SELECT session_user::text")
+        .fetch_one(&mut conn)
         .await?;
+    if session != IMPORTER_ROLE {
+        sqlx::query(&format!("SET SESSION AUTHORIZATION {IMPORTER_ROLE}"))
+            .execute(&mut conn)
+            .await?;
+    }
     Ok(conn)
 }
 
@@ -509,6 +522,11 @@ pub async fn run() -> anyhow::Result<()> {
     let actions = listed_actions(&contract)?;
 
     let mut conn = importer_connection().await?;
+    if let Some(path) = optional_env_value(EVENTS_FILE_ENV)? {
+        let appended =
+            crate::audit_import_file::append_file(&mut conn, Path::new(&path), &actions).await?;
+        return finish(&mut conn, appended).await;
+    }
     let cursors: BTreeMap<String, (String, String)> = sqlx::query(
         "SELECT DISTINCT ON (source) source, cursor, state FROM audit.import_cursor
          ORDER BY source, advanced_at DESC",
@@ -628,6 +646,11 @@ pub async fn run() -> anyhow::Result<()> {
         }
     }
 
+    finish(&mut conn, appended).await
+}
+
+/// The check every import ends with, and its one line.
+async fn finish(conn: &mut PgConnection, appended: u64) -> anyhow::Result<()> {
     // A row no witnessed digest has covered for two hours: the hourly witness stopped (ADR-0569 §4,
     // ADR-0584 §2). This job says so, because the stopped job cannot. Only rows the newest witnessed
     // snapshot may not see are read (`txid >= xmin`, on the txid index), never the whole record.
@@ -639,10 +662,10 @@ pub async fn run() -> anyhow::Result<()> {
                                    AND NOT pg_visible_in_snapshot(e.txid, w.snap)))
            AND e.recorded_at < now() - interval '2 hours'",
     )
-    .fetch_one(&mut conn)
+    .fetch_one(&mut *conn)
     .await?;
     if unwitnessed > 0 {
-        bail!("{unwitnessed} audit rows have waited more than two hours for a witnessed digest; see foundation-audit-digest.service");
+        bail!("{unwitnessed} audit rows have waited more than two hours for a witnessed digest; see the digest (audit/digest on AWS, foundation-audit-digest.service on the host)");
     }
 
     if appended > 0 {

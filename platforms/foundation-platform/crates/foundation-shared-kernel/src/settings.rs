@@ -106,6 +106,41 @@ pub fn one(name: &str) -> Result<Option<String>, Refused> {
     Ok(load_args([setting(name)])?.optional(name))
 }
 
+/// One required setting read alone, refused by name when unset.
+///
+/// # Errors
+/// Returns the refusal when the value is missing or unusable (blank, not UTF-8).
+pub fn required(name: &str) -> Result<String, Refused> {
+    load_args([setting(name).required(true)])?.required(name)
+}
+
+/// One yes-or-no setting ([`switch`]) read alone, when it is set.
+///
+/// # Errors
+/// Returns the refusal when the value is not one [`switch`] takes.
+pub fn one_switch(name: &str) -> Result<Option<bool>, Refused> {
+    Ok(load_args([setting(name).value_parser(switch)])?.switch(name))
+}
+
+/// One setting read alone and parsed as `T` (a count, a size, an id), when it is set.
+///
+/// # Errors
+/// Returns the refusal, naming the setting and never its value, when the value is unusable or `T`
+/// refuses it.
+pub fn one_parsed<T>(name: &str) -> Result<Option<T>, Refused>
+where
+    T: std::str::FromStr,
+    T::Err: std::fmt::Display,
+{
+    one(name)?
+        .map(|value| {
+            value
+                .parse()
+                .map_err(|error| Refused(format!("invalid value for {name}: {error}")))
+        })
+        .transpose()
+}
+
 /// What [`load_args`] read, each value under its setting's name.
 #[derive(Clone, Debug)]
 pub struct Given(clap::ArgMatches);
@@ -385,5 +420,9 @@ mod tests {
         let refused = load_args([setting(missing).required(true)]);
         assert!(refused.is_err_and(|Refused(reason)| reason.contains(missing)));
         assert_eq!(one(missing), Ok(None));
+        assert!(required(missing).is_err_and(|Refused(reason)| reason.contains(missing)));
+        assert_eq!(one_switch(missing), Ok(None));
+        assert_eq!(one_parsed::<u64>(missing), Ok(None));
+        assert!(one_parsed::<u64>("PATH").is_err_and(|Refused(reason)| reason.contains("PATH")));
     }
 }

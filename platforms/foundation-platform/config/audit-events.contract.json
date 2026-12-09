@@ -10,7 +10,8 @@
     { "source": "deploy", "writer_role": "foundation_audit_importer", "verifies_actor": false },
     { "source": "host_command", "writer_role": "foundation_audit_importer", "verifies_actor": false },
     { "source": "repo_settings", "writer_role": "foundation_audit_importer", "verifies_actor": true },
-    { "source": "identity", "writer_role": "foundation_audit_importer", "verifies_actor": true }
+    { "source": "identity", "writer_role": "foundation_audit_importer", "verifies_actor": true },
+    { "source": "aws", "writer_role": "foundation_audit_importer", "verifies_actor": true }
   ],
   "operations": ["create", "modify", "remove", "execute", "access"],
   "actor_kinds": ["staff", "service", "system", "unlinked"],
@@ -31,6 +32,8 @@
     { "action": "map_edit.delete", "source": "dawneer" },
     { "action": "audit.exported", "source": "audit" },
     { "action": "audit.import_gap", "source": "audit" },
+    { "action": "github.pull_request_merged", "source": "github" },
+    { "action": "aws.change", "source": "aws" },
     { "action": "deploy.succeeded", "source": "deploy" },
     { "action": "deploy.failed", "source": "deploy" },
     { "action": "deploy.refused", "source": "deploy" },
