@@ -43,7 +43,7 @@ resource "aws_secretsmanager_secret" "identity_results" {
 
 resource "aws_security_group" "identity" {
   name        = "perfectory-platform-identity"
-  description = "The identity task: no inbound; out to Cloudflare's tunnel edge"
+  description = "The identity task: no inbound; out to the Cloudflare tunnel edge"
   vpc_id      = aws_vpc.platform.id
 }
 
