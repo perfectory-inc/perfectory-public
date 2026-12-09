@@ -26,6 +26,9 @@ use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
 /// The table the derivation appends to.
 pub const LINEAGE_TABLE: &str = "silver.parcel_lineage";
+/// The marker each derivation leaves per bundle: which run its readers read (root ADR-0645,
+/// 2026-12-09 addendum).
+pub const LINEAGE_RUN_TABLE: &str = "silver.parcel_lineage_run";
 /// The rules a row was derived under; a group is derived once per pair, group and rules version.
 ///
 /// v2 (2026-11-25): the `VWorld` 30527 records are official links (root ADR-0113 §4).
@@ -35,28 +38,60 @@ pub const LINEAGE_TABLE: &str = "silver.parcel_lineage";
 /// ([`rules_version`]).
 pub const RULES_VERSION: &str = "parcel-lineage.v3";
 
-/// The rows of [`LINEAGE_TABLE`] every reader takes, as a relation over `raw` (the table as
-/// `Source::of` or `table_at` names it; root ADR-0145 2026-12-09 addendum).
+/// The rows of [`LINEAGE_TABLE`] every reader takes, as a relation (root ADR-0145 and ADR-0645,
+/// 2026-12-09 addenda).
 ///
-/// The table keeps every derivation: a group derived again holds the rows of each. Per edition pair
-/// and successor 시도 this is the rows of the newest derivation of the newest rules that derived it
-/// (`rules_version` is `parcel-lineage.v<N>`, after v3 with `+` and the link methods it ran;
-/// root ADR-0645 2026-12-09 addendum), so a reader never mixes two derivations, a link a later
-/// derivation dropped is not read, and a group the new rules have not reached yet is read under the
-/// old ones. The stewards' rows are read beside them. No reader reads the table any other way
-/// (`reader_tests.rs`'s guard).
+/// `raw` is the table as `Source::of` or `table_at` names it, `runs` its run markers
+/// ([`LINEAGE_RUN_TABLE`]) the same way, none while that table holds no snapshot.
+///
+/// The table keeps every derivation. A bundle (edition pair and successor 시도) is read as the run
+/// its latest marker names, of the markers whose rows `raw` holds in full: a run that made no row
+/// leaves the bundle none (its one method switched off), and a marker written after `raw` was pinned
+/// is passed over until the rows are read with it. A bundle no marker names yet is read as before
+/// markers: the newest derivation of the newest rules (`parcel-lineage.v<N>`, after v3 with `+` and
+/// its link methods). The stewards' rows are read beside them. No reader reads the table any other
+/// way (`reader_tests.rs`'s guard).
 #[must_use]
-pub fn current_lineage(raw: &str) -> String {
+pub fn current_lineage(raw: &str, runs: Option<&str>) -> String {
+    let latest = runs.map_or_else(
+        || {
+            "(SELECT NULL::VARCHAR AS from_snapshot_id, NULL::VARCHAR AS to_snapshot_id, \
+               NULL::VARCHAR AS sido, NULL::VARCHAR AS run_id WHERE false)"
+                .to_owned()
+        },
+        |runs| {
+            format!(
+                "(SELECT marker.from_snapshot_id, marker.to_snapshot_id, marker.sido, \
+                   marker.derivation_run_id AS run_id \
+                 FROM {runs} AS marker LEFT JOIN (\
+                   SELECT from_snapshot_id, to_snapshot_id, substr(successor_pnu, 1, 2) AS sido, \
+                     derivation_run_id, count(*) AS held_rows FROM {raw} GROUP BY ALL) AS held \
+                   ON held.from_snapshot_id = marker.from_snapshot_id \
+                     AND held.to_snapshot_id = marker.to_snapshot_id AND held.sido = marker.sido \
+                     AND held.derivation_run_id = marker.derivation_run_id \
+                 WHERE coalesce(held.held_rows, 0) >= marker.row_count \
+                 QUALIFY row_number() OVER (PARTITION BY marker.from_snapshot_id, \
+                   marker.to_snapshot_id, marker.sido \
+                   ORDER BY marker.derived_at_utc DESC, marker.marker_id DESC) = 1)"
+            )
+        },
+    );
     format!(
-        "(SELECT * EXCLUDE (rules_rank, newest_rank, newest_at) FROM (\
+        "(SELECT * EXCLUDE (rules_rank, newest_rank, newest_at, marked_run) FROM (\
            SELECT *, max(CASE WHEN rules_rank = newest_rank THEN derived_at_utc END) OVER (\
              PARTITION BY from_snapshot_id, to_snapshot_id, substr(successor_pnu, 1, 2)) AS newest_at \
            FROM (SELECT *, max(rules_rank) OVER (PARTITION BY from_snapshot_id, to_snapshot_id, \
              substr(successor_pnu, 1, 2)) AS newest_rank \
-           FROM (SELECT *, CASE WHEN coalesce(evidence_kind, '') = 'steward' THEN NULL \
-                   ELSE TRY_CAST(regexp_extract(rules_version, '^parcel-lineage[.]v([0-9]+)([+].*)?$', 1) AS INTEGER) \
-                 END AS rules_rank FROM {raw}))) \
-         WHERE coalesce(evidence_kind, '') = 'steward' OR (rules_rank = newest_rank AND derived_at_utc = newest_at))"
+           FROM (SELECT lineage.*, latest.run_id AS marked_run, \
+                   CASE WHEN coalesce(lineage.evidence_kind, '') = 'steward' THEN NULL \
+                   ELSE TRY_CAST(regexp_extract(lineage.rules_version, '^parcel-lineage[.]v([0-9]+)([+].*)?$', 1) AS INTEGER) \
+                   END AS rules_rank \
+                 FROM {raw} AS lineage LEFT JOIN {latest} AS latest \
+                   ON latest.from_snapshot_id = lineage.from_snapshot_id \
+                     AND latest.to_snapshot_id = lineage.to_snapshot_id \
+                     AND latest.sido = substr(lineage.successor_pnu, 1, 2)))) \
+         WHERE coalesce(evidence_kind, '') = 'steward' OR derivation_run_id = marked_run \
+           OR (marked_run IS NULL AND rules_rank = newest_rank AND derived_at_utc = newest_at))"
     )
 }
 /// The catalog name the Spark job's provenance spelled its inputs under; part of the run id.
@@ -279,6 +314,8 @@ pub struct StagedLineage {
     pub rows: u64,
     /// The rows, as one Parquet file; `None` when the derivation made none.
     pub file: Option<StagedFile>,
+    /// The rows it made under each sido of the later edition, 0 included: its run marker's counts.
+    pub rows_by_sido: std::collections::BTreeMap<String, u64>,
     /// What it found.
     pub summary: LineageSummary,
 }
@@ -349,7 +386,7 @@ pub fn derivation_run_id(
     Ok(format!("parcel-lineage-{}", &digest[..24]))
 }
 
-fn is_plain(text: &str) -> bool {
+pub(crate) fn is_plain(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= 200
         && text
@@ -555,6 +592,34 @@ fn summarize(connection: &duckdb::Connection) -> anyhow::Result<LineageSummary> 
     })
 }
 
+/// Holds the link methods in force, in their order, as the temp table `link_methods` that
+/// `derive.sql` reads; a method whose kind is not its declared one is refused.
+fn hold_methods(connection: &duckdb::Connection, methods: &[LinkMethod]) -> anyhow::Result<()> {
+    let mut in_force = Vec::with_capacity(methods.len());
+    for (order, method) in methods.iter().enumerate() {
+        ensure!(
+            method_kind(&method.name)? == method.kind,
+            "{} is not {}",
+            method.name,
+            method.kind.as_str()
+        );
+        in_force.push(format!(
+            "('{}', '{}', {})",
+            method.name,
+            method.kind.as_str(),
+            order + 1
+        ));
+    }
+    ensure!(!in_force.is_empty(), "no link method is in force");
+    connection
+        .execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE link_methods (method VARCHAR, kind VARCHAR, ord INTEGER); \
+             INSERT INTO link_methods VALUES {};",
+            in_force.join(", ")
+        ))
+        .context("DuckDB failed to hold the link methods")
+}
+
 /// Derives the group from the inputs `stage` holds with the link `methods` in force, and stages it.
 ///
 /// The inputs are `load_inputs`'s or a test's own tables, the methods [`link_methods`]'s, and each
@@ -604,29 +669,7 @@ pub fn stage_group(
             "{from_start}",
             if group.from_start { "TRUE" } else { "FALSE" },
         );
-    let mut in_force = Vec::with_capacity(methods.len());
-    for (order, method) in methods.iter().enumerate() {
-        ensure!(
-            method_kind(&method.name)? == method.kind,
-            "{} is not {}",
-            method.name,
-            method.kind.as_str()
-        );
-        in_force.push(format!(
-            "('{}', '{}', {})",
-            method.name,
-            method.kind.as_str(),
-            order + 1
-        ));
-    }
-    ensure!(!in_force.is_empty(), "no link method is in force");
-    connection
-        .execute_batch(&format!(
-            "CREATE OR REPLACE TEMP TABLE link_methods (method VARCHAR, kind VARCHAR, ord INTEGER); \
-             INSERT INTO link_methods VALUES {};",
-            in_force.join(", ")
-        ))
-        .context("DuckDB failed to hold the link methods")?;
+    hold_methods(connection, methods)?;
     connection
         .execute_batch(crate::legal_dong_code_change_stage::PAIR_ROWS_SQL)
         .context("DuckDB failed to read the code change pairs in force")?;
@@ -635,6 +678,19 @@ pub fn stage_group(
         .context("DuckDB failed to derive the lineage")?;
     let summary = summarize(connection)?;
     let rows = count("SELECT count(*) FROM lineage_rows")?;
+    let rows_by_sido = group
+        .to_sido
+        .iter()
+        .map(|sido| {
+            ensure!(is_sido(sido), "{sido:?} is not a sido prefix");
+            Ok((
+                sido.clone(),
+                count(&format!(
+                    "SELECT count(*) FROM lineage_rows WHERE substr(successor_pnu, 1, 2) = '{sido}'"
+                ))?,
+            ))
+        })
+        .collect::<anyhow::Result<std::collections::BTreeMap<_, _>>>()?;
     let file = if rows == 0 {
         None
     } else {
@@ -657,8 +713,68 @@ pub fn stage_group(
         derivation_run_id,
         rows,
         file,
+        rows_by_sido,
         summary,
     })
+}
+
+/// The run marker of one derivation of the group, as the query its rows are staged from, and the
+/// marker's identity.
+///
+/// One row per sido of the later edition with the rows the run made there (`rows_by_sido`, 0
+/// included), appended to [`LINEAGE_RUN_TABLE`] after the rows: the readers of a bundle read the
+/// run of its latest marker (`current_lineage`), so a run that made no link leaves the bundle with
+/// none (root ADR-0645, 2026-12-09 addendum). The identity is the run id and the moment, so a run
+/// chosen again later (a method turned off, then on) marks again.
+///
+/// # Errors
+/// Refuses a value that is not what the job's parser admitted, or a sido of the group with no count.
+pub fn run_markers(
+    group: &LineageGroup,
+    derivation_run_id: &str,
+    rules: &str,
+    derived_at: DateTime<Utc>,
+    rows_by_sido: &std::collections::BTreeMap<String, u64>,
+) -> anyhow::Result<(String, String)> {
+    ensure!(
+        is_plain(&group.from_snapshot_id)
+            && is_plain(&group.to_snapshot_id)
+            && is_plain(derivation_run_id),
+        "a snapshot id or the run id has characters it does not use"
+    );
+    ensure!(
+        rules.starts_with(RULES_VERSION)
+            && rules.bytes().all(|byte| byte.is_ascii_alphanumeric()
+                || matches!(byte, b'.' | b'_' | b'-' | b'+' | b',')),
+        "{rules:?} is not a rules version"
+    );
+    let at = derived_at.timestamp();
+    let marker_id = format!("{derivation_run_id}-{at}");
+    let values = group
+        .to_sido
+        .iter()
+        .map(|sido| {
+            ensure!(is_sido(sido), "{sido:?} is not a sido prefix");
+            let rows = rows_by_sido
+                .get(sido)
+                .with_context(|| format!("no count for sido {sido}"))?;
+            Ok(format!("('{sido}', {rows})"))
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    ensure!(
+        !values.is_empty(),
+        "the group names no sido of the later edition"
+    );
+    let query = format!(
+        "SELECT '{}' AS from_snapshot_id, '{}' AS to_snapshot_id, sido, '{rules}' AS rules_version, \
+         '{derivation_run_id}' AS derivation_run_id, CAST(row_count AS BIGINT) AS row_count, \
+         to_timestamp({at}) AS derived_at_utc, '{marker_id}' AS marker_id \
+         FROM (VALUES {}) AS marker(sido, row_count)",
+        group.from_snapshot_id,
+        group.to_snapshot_id,
+        values.join(", ")
+    );
+    Ok((marker_id, query))
 }
 
 #[cfg(test)]

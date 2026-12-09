@@ -93,6 +93,9 @@
 - **한 읽기.** `parcel_lineage_stage::current_lineage` 가 판 쌍과 후계 시도마다 그것을 도출한 가장 새 규칙의 행을 낸다. 스튜어드 행은 함께
   낸다. 새 규칙이 아직 닿지 않은 묶음은 옛 규칙으로 읽힌다. 그래서 새 규칙이 묶음을 차례로 다시 도출하는 동안에도 읽는 쪽에 빈 묶음이 생기지
   않는다.
+- **실행 표지(같은 날, root ADR-0645 덧붙임).** 도출은 한 번마다 묶음에 표지 한 줄을 `silver.parcel_lineage_run` 에 쓴다(0 행 포함).
+  `current_lineage` 는 표지를 함께 읽어, 묶음마다 계보가 행을 다 가진 표지 가운데 가장 새 것의 실행 행만 낸다. 위의 "가장 새 규칙" 읽기는
+  표지가 아직 없는 묶음에만 쓴다. 그래서 유일한 방법을 끈 묶음은 링크가 없다.
 - **읽는 곳.** 법원경매·공매 배치(`court_kind_stage`, `onbid_kind_stage`), 실거래 배치(`real_transaction_versions_stage`), 필지 ID
   등록부(`parcel_registry_stage`). 표 이름은 `parcel_lineage_stage::LINEAGE_TABLE` 하나이고, 나머지 상수는 그것을 가리킨다. by-PNU 패널은
   계보를 읽지 않는다(`lineage_json` 은 비어 있다).

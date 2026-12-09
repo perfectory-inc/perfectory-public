@@ -198,6 +198,25 @@
       "catalog": "lakekeeper"
     },
     {
+      "id": "silver-parcel-lineage-run",
+      "type": "silver_table",
+      "title": "필지 계보 도출 실행 표지",
+      "description": "계보 도출 한 번이 묶음(판 쌍 × 나중 판의 시도)마다 남기는 표지: 규칙 판, 실행 ID, 시각, 행 수(0 포함). 행을 쌓은 뒤에 쓴다. 읽는 쪽은 묶음마다 가장 새 표지 가운데 그 행이 계보에 다 있는 것의 실행이 내놓은 행만 읽고, 그 실행이 0행이면 그 묶음에는 링크가 없다(parcel_lineage_stage::current_lineage, 루트 ADR-0645 2026-12-09 덧붙임). 스케줄은 가장 새 표지의 규칙 판으로 묶음을 쥔다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+      ],
+      "table_name": "silver.parcel_lineage_run",
+      "runtime_bindings": [
+        {
+          "kind": "lakehouse_contract",
+          "value": "silver.parcel_lineage_run"
+        }
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
       "id": "gold-lineage-review-queue",
       "type": "gold_table",
       "title": "스튜어드 검토 큐(판을 쌓는 표)",
@@ -220,6 +239,17 @@
     }
   ],
   "dependencies": [
+    {
+      "from": "silver-parcel-lineage",
+      "to": "silver-parcel-lineage-run",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_lineage_derive.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage.rs"
+      ],
+      "description": "계보 도출이 묶음마다 행을 쌓은 뒤 그 실행의 표지를 쓴다. 행이 0이어도 쓴다."
+    },
     {
       "from": "reference-legal-dong-code-change",
       "to": "silver-sigungu-crosswalk",
@@ -562,6 +592,7 @@
         "silver-land-transfer-relation-to-silver-parcel-lineage",
         "silver-parcel-number-change-history-to-silver-parcel-lineage",
         "serving-lineage-stewardship-to-silver-parcel-lineage",
+        "silver-parcel-lineage-to-silver-parcel-lineage-run",
         "silver-parcel-lineage-to-gold-lineage-review-queue",
         "gold-lineage-review-queue-to-serving-lineage-stewardship",
         "silver-airport-to-gold-lineage-review-queue",

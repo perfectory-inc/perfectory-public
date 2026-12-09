@@ -28,12 +28,12 @@ use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     parcel_lineage_schedule::{
         awaits_load, edition_pairs, is_held, methods_reaching, number_changes_since,
-        relations_since, sido_groups, sido_of_edition, superseded_since, Edition, BOUNDARIES_TABLE,
-        CODE_CHANGE_TABLE, NUMBER_CHANGE_TABLE, RELATION_TABLE,
+        relations_since, seed_markers, sido_groups, sido_of_edition, superseded_since, Edition,
+        BOUNDARIES_TABLE, CODE_CHANGE_TABLE, NUMBER_CHANGE_TABLE, RELATION_TABLE,
     },
     parcel_lineage_stage::{
-        link_methods, load_inputs, rules_version, stage_group, LineageGroup, LineagePins,
-        LinkMethod, LINEAGE_TABLE,
+        derivation_run_id, link_methods, load_inputs, rules_version, run_markers, stage_group,
+        LineageGroup, LineagePins, LinkMethod, LINEAGE_RUN_TABLE, LINEAGE_TABLE,
     },
 };
 use foundation_shared_kernel::settings;
@@ -54,6 +54,9 @@ struct Run<'a> {
     catalog: &'a IcebergRestCatalog,
     contract: &'a LakehouseTableContract,
     shape: &'a TableShape,
+    /// The run markers' table (`silver.parcel_lineage_run`).
+    run_contract: &'a LakehouseTableContract,
+    run_shape: &'a TableShape,
     /// The link methods in force (`parcel-lineage.contract.json`).
     methods: &'a [LinkMethod],
 }
@@ -84,52 +87,122 @@ fn group_json(from_sido: &[String], to_sido: &[String]) -> serde_json::Map<Strin
     group
 }
 
-/// Derives one group and appends it once; what the summary keeps of it.
+/// Appends `file` to `table` once, as batch `batch`: whether it was appended now.
+async fn append_once(
+    run: &Run<'_>,
+    table: &str,
+    contract: &LakehouseTableContract,
+    file: &foundation_publisher_core::lakehouse_data_commit::StagedFile,
+    batch: &str,
+) -> anyhow::Result<bool> {
+    // The re-run guard, read the way every load reads it (root ADR-0069), now: an earlier group of
+    // this run has moved `main` since the run began.
+    let already_ingested = run
+        .catalog
+        .load_ingested_batch_objects(table)
+        .await?
+        .with_context(|| format!("{table} does not exist"))?;
+    let outcome = run
+        .committer
+        .append(DataAppend {
+            table_name: table,
+            contract,
+            files: std::slice::from_ref(file),
+            batch: &[batch.to_owned()],
+            already_ingested: &already_ingested,
+            summary: std::collections::BTreeMap::new(),
+        })
+        .await?;
+    Ok(matches!(outcome, AppendOutcome::Appended { .. }))
+}
+
+/// Derives one group with `methods` and appends it once, then its run marker; what the summary
+/// keeps of it.
+///
+/// With no method there is nothing to read or link: the run is only marked, with no row, so the
+/// group's readers stop reading the rows an earlier run made (root ADR-0645, 2026-12-09 addendum).
 async fn derive_one(
     run: &Run<'_>,
     group: &LineageGroup,
     pins: LineagePins,
     methods: &[LinkMethod],
 ) -> anyhow::Result<Value> {
-    let staged = {
+    let derived_at = chrono::Utc::now();
+    let rules = rules_version(methods);
+    let (staged, marker) = {
         let stage = run.stage()?;
-        load_inputs(&stage, LAKEHOUSE_CATALOG, group, pins)?;
-        stage_group(&stage, run.shape, group, pins, methods, chrono::Utc::now())?
+        let staged = if methods.is_empty() {
+            None
+        } else {
+            load_inputs(&stage, LAKEHOUSE_CATALOG, group, pins)?;
+            Some(stage_group(
+                &stage, run.shape, group, pins, methods, derived_at,
+            )?)
+        };
+        let (run_id, rows_by_sido) = match &staged {
+            Some(staged) => (
+                staged.derivation_run_id.clone(),
+                staged.rows_by_sido.clone(),
+            ),
+            None => (
+                derivation_run_id(group, pins, &rules)?,
+                group.to_sido.iter().map(|sido| (sido.clone(), 0)).collect(),
+            ),
+        };
+        let (marker_id, query) = run_markers(group, &run_id, &rules, derived_at, &rows_by_sido)?;
+        let file = stage.write(run.run_shape, &query, &marker_id)?;
+        (staged, (run_id, marker_id, file))
     };
-    let appended = match &staged.file {
+    let (run_id, marker_id, marker_file) = marker;
+    let appended = match staged.as_ref().and_then(|staged| staged.file.as_ref()) {
         None => false,
-        Some(file) => {
-            // The re-run guard, read the way every load reads it (root ADR-0069), now: an earlier
-            // group of this run has moved `main` since the run began.
-            let already_ingested = run
-                .catalog
-                .load_ingested_batch_objects(LINEAGE_TABLE)
-                .await?
-                .with_context(|| format!("{LINEAGE_TABLE} does not exist"))?;
-            let outcome = run
-                .committer
-                .append(DataAppend {
-                    table_name: LINEAGE_TABLE,
-                    contract: run.contract,
-                    files: std::slice::from_ref(file),
-                    batch: std::slice::from_ref(&staged.derivation_run_id),
-                    already_ingested: &already_ingested,
-                    summary: std::collections::BTreeMap::new(),
-                })
-                .await?;
-            matches!(outcome, AppendOutcome::Appended { .. })
-        }
+        Some(file) => append_once(run, LINEAGE_TABLE, run.contract, file, &run_id).await?,
+    };
+    // After the rows: a marker names a run whose rows the table holds.
+    let marked = append_once(
+        run,
+        LINEAGE_RUN_TABLE,
+        run.run_contract,
+        &marker_file,
+        &marker_id,
+    )
+    .await?;
+    let Some(staged) = staged else {
+        return Ok(
+            json!({"derivation_run_id": run_id, "rows": 0, "appended": false, "marked": marked}),
+        );
     };
     Ok(json!({
         "derivation_run_id": staged.derivation_run_id,
         "rows": staged.rows,
         "appended": appended,
+        "marked": marked,
         "links_by_relation": staged.summary.links_by_relation,
         "links_by_method": staged.summary.links_by_method,
         "not_linked": staged.summary.not_linked,
         "reconciliation": staged.summary.reconciliation,
         "unpaired": staged.summary.unpaired,
     }))
+}
+
+/// Marks a group derived before run markers were kept with its newest run under `rules`
+/// ([`seed_markers`]), so the group is held rather than derived again: the marker's id, or none
+/// when the group is to be derived.
+async fn seed(
+    run: &Run<'_>,
+    group: &LineageGroup,
+    rules: &str,
+    since: Option<chrono::DateTime<chrono::Utc>>,
+) -> anyhow::Result<Option<String>> {
+    let (file, marker_id) = {
+        let stage = run.stage()?;
+        let Some((marker_id, query)) = seed_markers(&stage, group, rules, since)? else {
+            return Ok(None);
+        };
+        (stage.write(run.run_shape, &query, &marker_id)?, marker_id)
+    };
+    append_once(run, LINEAGE_RUN_TABLE, run.run_contract, &file, &marker_id).await?;
+    Ok(Some(marker_id))
 }
 
 /// One pair's groups: held ones skipped, none started after `deadline`.
@@ -169,7 +242,7 @@ async fn run_pair(
             from_start,
         };
         let mut entry = group_json(&group.from_sido, &group.to_sido);
-        let (reaching, is_held) = {
+        let (reaching, rules, since, is_held) = {
             let stage = run.stage()?;
             // The methods the group's rows depend on: a change to another one leaves it as it is.
             let reaching = methods_reaching(&stage, pins, &group, run.methods)?;
@@ -181,11 +254,18 @@ async fn run_pair(
             let since = superseded_since(&stage, pins, &group.from_sido)?
                 .max(number_changes_since(&stage, pins, &group)?)
                 .max(relations_since(&stage, pins, &group)?);
-            // No method reaches the group: nothing to derive.
-            let held = reaching.is_empty() || is_held(&stage, &group, &rules, since)?;
-            (reaching, held)
+            let held = is_held(&stage, &group, &rules, since)?;
+            (reaching, rules, since, held)
         };
-        if is_held {
+        let seeded = if is_held {
+            None
+        } else {
+            seed(run, &group, &rules, since).await?
+        };
+        if let Some(marker_id) = &seeded {
+            entry.insert("seeded".to_owned(), json!(marker_id));
+        }
+        if is_held || seeded.is_some() {
             held.push(Value::Object(entry));
         } else if Instant::now() >= deadline {
             deferred.push(Value::Object(entry));
@@ -221,6 +301,15 @@ fn unpaired_lots(pairs: &[Value]) -> u64 {
         .sum()
 }
 
+/// The held groups this run marked with their run from before markers were kept.
+fn seeded(pairs: &[Value]) -> usize {
+    pairs
+        .iter()
+        .flat_map(|pair| pair["held"].as_array().into_iter().flatten())
+        .filter(|group| group.get("seeded").is_some())
+        .count()
+}
+
 fn count(pairs: &[Value], key: &str) -> usize {
     pairs
         .iter()
@@ -244,6 +333,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .with_context(|| format!("no contract for {LINEAGE_TABLE}"))?;
     let committer = LakehouseDataCommitter::from_env().await?;
     let shape = committer.table_shape(LINEAGE_TABLE).await?;
+    let run_contract = industrial_complex_lakehouse_contracts()
+        .iter()
+        .find(|contract| contract.table_name == LINEAGE_RUN_TABLE)
+        .with_context(|| format!("no contract for {LINEAGE_RUN_TABLE}"))?;
+    committer.create_table_if_absent(run_contract).await?;
+    let run_shape = committer.table_shape(LINEAGE_RUN_TABLE).await?;
     let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
@@ -262,6 +357,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         catalog: &catalog,
         contract,
         shape: &shape,
+        run_contract,
+        run_shape: &run_shape,
         methods: &methods,
     };
     // The editions the collector accepted count as the contract's own (root ADR-0635).
@@ -292,6 +389,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let totals = json!({
         "derived": count(&pairs, "derived"),
         "deferred": count(&pairs, "deferred"),
+        "seeded": seeded(&pairs),
         "unpaired": unpaired_lots(&pairs),
         "waiting": waiting,
         "link_methods": rules_version(&methods),

@@ -15051,6 +15051,75 @@
         "column": "derivation_run_id"
       }
     },
+    "silver.parcel_lineage_run": {
+      "table_name": "silver.parcel_lineage_run",
+      "physical_format": "Parquet",
+      "serving_role": "Canonical",
+      "current_row_predicate": null,
+      "current_row_latest": null,
+      "current_rows_sql": null,
+      "row_versions": {
+        "kind": "events",
+        "canonical_reader": null
+      },
+      "columns": [
+        {
+          "name": "from_snapshot_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "to_snapshot_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "sido",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "rules_version",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "derivation_run_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "row_count",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "derived_at_utc",
+          "logical_type": "timestamp",
+          "required": true
+        },
+        {
+          "name": "marker_id",
+          "logical_type": "string",
+          "required": true
+        }
+      ],
+      "partition_spec": [],
+      "sort_order": [
+        "to_snapshot_id",
+        "sido"
+      ],
+      "write_distribution": "hash",
+      "quality_gates": [
+        "append_only",
+        "one marker per bundle (an edition pair and one sido of the later edition) and derivation, written after its rows, a row_count of 0 included",
+        "a bundle's readers read the rows of its latest marker whose rows the lineage holds in full (parcel_lineage_stage::current_lineage, root ADR-0645 2026-12-09 addendum)"
+      ],
+      "load": {
+        "unit": "run",
+        "column": "marker_id"
+      }
+    },
     "silver.parcel_registry": {
       "table_name": "silver.parcel_registry",
       "physical_format": "Parquet",

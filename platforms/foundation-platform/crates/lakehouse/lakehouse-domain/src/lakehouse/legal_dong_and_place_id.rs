@@ -395,6 +395,79 @@ pub const SILVER_PARCEL_LINEAGE: LakehouseTableContract = LakehouseTableContract
     },
 };
 
+pub(super) const SILVER_PARCEL_LINEAGE_RUN_COLUMNS: &[LakehouseColumn] = &[
+    LakehouseColumn {
+        name: "from_snapshot_id",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "to_snapshot_id",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "sido",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "rules_version",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "derivation_run_id",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "row_count",
+        logical_type: "long",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "derived_at_utc",
+        logical_type: "timestamp",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "marker_id",
+        logical_type: "string",
+        required: true,
+    },
+];
+
+/// One derivation of one bundle of `silver.parcel_lineage`, an edition pair and one sido of the later
+/// edition: which run its readers read.
+///
+/// Written after the run's rows, also when it made none: the readers of a bundle read the rows of its
+/// latest marker, so a run that made no link leaves the bundle with none (root ADR-0645, 2026-12-09
+/// addendum). Append-only.
+pub const SILVER_PARCEL_LINEAGE_RUN: LakehouseTableContract = LakehouseTableContract {
+    table_name: "silver.parcel_lineage_run",
+    layer: LakehouseLayer::Silver,
+    physical_format: LakehousePhysicalFormat::Parquet,
+    serving_role: LakehouseServingRole::Canonical,
+    current_row_predicate: None,
+    row_versions: LakehouseRowVersions::Events {
+        canonical_reader: None,
+    },
+    columns: SILVER_PARCEL_LINEAGE_RUN_COLUMNS,
+    partition_spec: &[],
+    sort_order: &["to_snapshot_id", "sido"],
+    write_distribution: LakehouseWriteDistribution::Hash,
+    quality_gates: &[
+        "append_only",
+        "one marker per bundle (an edition pair and one sido of the later edition) and derivation, written after its rows, a row_count of 0 included",
+        "a bundle's readers read the rows of its latest marker whose rows the lineage holds in full (parcel_lineage_stage::current_lineage, root ADR-0645 2026-12-09 addendum)",
+    ],
+    // 묶음의 도출 한 번이 표지 한 번이다. 같은 실행을 다시 고르면(방법을 껐다 켬) 새 표지가 선다.
+    load: LakehouseLoadUnit::Run {
+        column: "marker_id",
+    },
+};
+
 pub(super) const SILVER_PARCEL_REGISTRY_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "parcel_id",

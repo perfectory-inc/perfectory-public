@@ -36,6 +36,7 @@ mod checkpoint;
 mod engine_config;
 mod kept_records;
 mod legal_dong_first_load;
+mod lineage_run_first_load;
 mod object_secret;
 mod pinned_head;
 mod r2_read;

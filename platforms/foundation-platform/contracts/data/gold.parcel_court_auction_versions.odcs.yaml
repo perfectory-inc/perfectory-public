@@ -113,3 +113,4 @@ customProperties:
       - "silver.legal_dong_code_change"
       - "silver.parcel_boundary"
       - "silver.parcel_lineage"
+      - "silver.parcel_lineage_run"

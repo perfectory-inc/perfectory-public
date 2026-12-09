@@ -2080,6 +2080,8 @@
       "silver-parcel-lineage-to-gold-parcel-panel",
       "silver-parcel-boundaries-to-silver-parcel-registry",
       "silver-parcel-lineage-to-silver-parcel-registry",
+      "silver-parcel-lineage-to-silver-parcel-lineage-run",
+      "silver-parcel-lineage-run-to-silver-parcel-registry",
       "silver-parcel-registry-to-gold-place-id-registry",
       "silver-administrative-boundary-to-gold-place-id-registry",
       "silver-parcel-registry-to-gold-place-id-bridge",

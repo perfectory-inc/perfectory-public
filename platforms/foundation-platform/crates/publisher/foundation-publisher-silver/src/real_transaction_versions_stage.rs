@@ -356,6 +356,7 @@ impl KindVersionsStage for RealTransactionKind {
             placement::TITLE_SOURCE,
             placement::OWNERSHIP_SOURCE,
             placement::LINEAGE_SOURCE,
+            placement::LINEAGE_RUN_SOURCE,
             placement::CODE_CHANGE_SOURCE,
             placement::LEGAL_DONG_SOURCE,
             BRIDGE_SOURCE,
@@ -425,7 +426,10 @@ impl KindVersionsStage for RealTransactionKind {
         connection.execute_batch(&format!(
             "CREATE OR REPLACE TABLE {LINEAGE_READ} AS \
              SELECT predecessor_pnu, successor_pnu, relation, grade, evidence_kind, evidence_ref FROM {};",
-            crate::parcel_lineage_stage::current_lineage(&source.of(placement::LINEAGE_SOURCE)?)
+            crate::parcel_lineage_stage::current_lineage(
+                &source.of(placement::LINEAGE_SOURCE)?,
+                Some(&source.of(placement::LINEAGE_RUN_SOURCE)?)
+            )
         ))?;
         self.links(connection)?;
         let mut unkeyed = BTreeMap::new();
