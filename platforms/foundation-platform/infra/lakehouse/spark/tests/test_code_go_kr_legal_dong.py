@@ -33,7 +33,6 @@ CONTRACT = cg.load_source_contract()
 SEED = json.loads((SPARK_DIR.parent / "contracts" / "sigungu-crosswalk-baseline.json").read_text(encoding="utf-8"))
 CADASTRAL = pairs_job.cadastral_sido(editions.load())
 NOW = datetime(2099, 1, 2, tzinfo=timezone.utc)
-FLOOR = CONTRACT["pairing"]["floor_date"]
 DAY = "20990701"
 
 
@@ -67,7 +66,7 @@ def as_rows(page):
 
 
 def merged_table(n_extra=0):
-    """시도 98 merges into 99 on DAY: one 시군구, two dongs, and filler rows to pass the floor."""
+    """시도 98 merges into 99 on DAY: one 시군구, two dongs, and filler rows to pass the table's row bound."""
 
     base = [
         row("9800000000", "합성도", "폐지", "0000000000", abolished=DAY),
@@ -193,7 +192,7 @@ NO_PARCELS_BEFORE = cg.JibunEvidence({}, {"9911010100": lots(901)}, "b->a")
 
 class PairingTest(unittest.TestCase):
     def test_the_rule_pairs_a_merger_top_down(self):
-        result = cg.pair_changes(as_rows(table_html(merged_table())), FLOOR)
+        result = cg.pair_changes(as_rows(table_html(merged_table())))
         got = {(p["old_code"], p["new_code"], p["source"].split(":")[0]) for p in result.pairs}
         self.assertEqual(got, {
             ("9800000000", "9900000000", "derived"), ("9811000000", "9911000000", "derived"),
@@ -201,41 +200,39 @@ class PairingTest(unittest.TestCase):
         })
         self.assertEqual(result.review, [])
 
-    def test_abolished_the_day_before_counts_as_the_same_day(self):
+    def test_abolished_the_day_before_is_not_the_same_change_its_dongs_roll_it_up(self):
         rows = merged_table()
         rows[2] = row("9811000000", "합성도 가구", "폐지", "9800000000", abolished="20990630")
-        result = cg.pair_changes(as_rows(table_html(rows)), FLOOR)
-        self.assertIn(("9811000000", "9911000000"), {(p["old_code"], p["new_code"]) for p in result.pairs})
+        result = cg.pair_changes(as_rows(table_html(rows)))
+        got = {p["old_code"]: (p["new_code"], p["source"]) for p in result.pairs}
+        self.assertEqual(got["9811000000"], ("9911000000", "derived:children"))
 
-    def test_created_the_day_before_the_abolition_counts_as_the_same_day(self):
-        # The incident (강원, 2023-06): the new 시도 and everything under it is dated the day before the
-        # old one's 폐지일. The rule read the 폐지일 and the day after, and paired none of them.
+    def test_created_the_day_before_the_abolition_is_not_the_same_change(self):
+        # 강원 51 (2023-06): the table dates the new codes the day before the old ones' 폐지일. The rule
+        # read that day too until 2026-12-09; the 30527 동 rows carry those 1,485 pairs, and leaving them
+        # to it lost no PNU (root ADR-0645 §4, measured 2026-12-09).
         rows = merged_table()
         for cells in rows:
             if cells[2] == "폐지":
                 cells[6] = cg._next_day(DAY)
-        result = cg.pair_changes(as_rows(table_html(rows)), FLOOR)
-        self.assertEqual({(p["old_code"], p["new_code"]) for p in result.pairs}, {
-            ("9800000000", "9900000000"), ("9811000000", "9911000000"),
-            ("9811010100", "9911010100"), ("9811010200", "9911010200"),
-        })
-        self.assertEqual(result.review, [])
+        result = cg.pair_changes(as_rows(table_html(rows)))
+        self.assertEqual(result.pairs, [])
 
     def test_two_days_apart_is_not_the_same_change(self):
         rows = merged_table()
         rows[2] = row("9811000000", "합성도 가구", "폐지", "9800000000", abolished=cg._next_day(cg._next_day(DAY)))
-        result = cg.pair_changes(as_rows(table_html(rows)), FLOOR)
-        self.assertNotIn("9811000000", {p["old_code"] for p in result.pairs})
+        result = cg.pair_changes(as_rows(table_html(rows)))
+        # Its 동 are paired by name in the 시도 and it by the roll-up, never by name at its own level.
+        self.assertFalse([p for p in result.pairs if p["old_code"] == "9811000000" and "date+name" in p["source"]])
 
     def test_a_split_goes_to_the_steward(self):
         rows = merged_table()
-        # 심은 분리: 갑동이 같은 이름의 두 동(가구·나구 아래)으로 나뉘었다.
-        rows += [row("9912000000", "합성특별시 나구", parent="9900000000", created=DAY),
-                 row("9912010100", "합성특별시 가구 갑동", parent="9911000000", created=DAY)]
-        result = cg.pair_changes(as_rows(table_html(rows)), FLOOR)
+        # 심은 분리: 갑동이 같은 가구 아래 같은 이름의 두 동으로 나뉘었다. 시도 범위에서도 둘 사이를 고르지 않는다.
+        rows += [row("9911010300", "합성특별시 가구 갑동", parent="9911000000", created=DAY)]
+        result = cg.pair_changes(as_rows(table_html(rows)))
         review = {item["old_code"]: item for item in result.review}
         self.assertEqual(review["9811010100"]["reason"], "ambiguous_name_match")
-        self.assertEqual(review["9811010100"]["candidates"], ["9911010100", "9912010100"])
+        self.assertEqual(review["9811010100"]["candidates"], ["9911010100", "9911010300"])
         # 시군구 단위 분리: 옛 시군구 하나가 새 시군구 둘로 → 크로스워크 한 칸이 될 수 없다.
         split = [{"old_code": "9800000000", "new_code": "9900000000", "level": "sido", "effective_date": DAY, "source": "s"},
                  {"old_code": "9811000000", "new_code": "9911000000", "level": "sigungu", "effective_date": DAY, "source": "s"},
@@ -248,12 +245,12 @@ class PairingTest(unittest.TestCase):
     def test_without_the_data_a_code_awaits_it_and_no_steward_may_decide_it(self):
         # ADR-0144 §4: 연속지적 두 판이 없으면 2단계는 돌지 않고, 이름 규칙으로 추정하지도 않는다.
         parsed = renamed_table()
-        [item] = cg.pair_changes(parsed, FLOOR).review
+        [item] = cg.pair_changes(parsed).review
         self.assertEqual((item["old_code"], item["status"], item["jibun"]), ("9811010100", "awaiting_data", "jibun evidence off"))
         # 지번이 모두 떠났는데 변동연혁이 적재되지 않았다: 역시 데이터를 기다린다.
-        [item] = cg.pair_changes(parsed, FLOOR, jibun=RENUMBERED).review
+        [item] = cg.pair_changes(parsed, jibun=RENUMBERED).review
         self.assertEqual(item["status"], "awaiting_data")
-        [item] = cg.pair_changes(parsed, FLOOR, jibun=RENUMBERED, official_links=[]).review
+        [item] = cg.pair_changes(parsed, jibun=RENUMBERED, official_links=[]).review
         self.assertEqual(item["status"], "steward")
         plan = pairs_job.plan_derivation(parsed, [], CONTRACT, CADASTRAL, "run", NOW)
         self.assertEqual(plan["counts"]["review_by_status"], {"awaiting_data": 1})
@@ -283,6 +280,134 @@ class PairingTest(unittest.TestCase):
         self.assertIn("steward", next_day["counts"]["pairs_by_evidence"])
 
 
+class DateNameScopeTest(unittest.TestCase):
+    """The date + name rule's scopes (root ADR-0645 §4(b)): the same day, the same own name, unique at
+    the narrowest scope that has one — under the parent, then in the 시도."""
+
+    @staticmethod
+    def pairs(*extra):
+        table = as_rows(table_html([
+            row("9700000000", "합성시", parent="0000000000", created="20000101"),
+            row("9731000000", "합성시 가군", parent="9700000000", created="20000101"),
+            *extra,
+        ]))
+        return {p["old_code"]: (p["new_code"], p["detail"]) for p in cg.pair_changes(table).pairs}
+
+    def test_a_myeon_promoted_to_an_eup_is_left_to_the_official_record(self):
+        # 가면 → 가읍 is another name: the code table alone does not say it is the same place. The 30527
+        # 동 rows do (달성 구지면 → 구지읍, 2026-09-30, 15 of 15 codes).
+        got = self.pairs(
+            row("9731031000", "합성시 가군 가면", "폐지", "9731000000", created="20000101", abolished=DAY),
+            row("9731025000", "합성시 가군 가읍", parent="9731000000", created=DAY),
+            row("9731031021", "합성시 가군 가면 갑리", "폐지", "9731031000", created="20000101", abolished=DAY),
+            row("9731025021", "합성시 가군 가읍 갑리", parent="9731025000", created=DAY),
+        )
+        self.assertEqual(got, {})
+
+    def test_a_code_a_recorded_jibun_pair_holds_is_answered_by_the_rule_too(self):
+        # 2026-07-01: 인천 중구·동구·서구 동 codes held only by an earlier run's 지번 pair, which the
+        # parcel lineage does not read (root ADR-0645 §3). The rule records its own pair to the same code.
+        table = as_rows(table_html([
+            row("9700000000", "합성시", parent="0000000000", created="20000101"),
+            row("9731000000", "합성시 가군", parent="9700000000", created="20000101"),
+            row("9731010100", "합성시 가군 갑동", "폐지", "9731000000", created="20000101", abolished=DAY),
+            row("9731010200", "합성시 가군 을동", "폐지", "9731000000", created="20000101", abolished=DAY),
+            row("9732000000", "합성시 나구", parent="9700000000", created=DAY),
+            row("9732010100", "합성시 나구 갑동", parent="9732000000", created=DAY),
+            row("9732010200", "합성시 나구 을동", parent="9732000000", created=DAY),
+        ]))
+        recorded = [
+            {"old_code": "9731010100", "new_code": "9732010100", "source": "derived:parcel-jibun:a->b"},
+            # Another code than the rule's: no second successor.
+            {"old_code": "9731010200", "new_code": "9732010100", "source": "derived:parcel-jibun:a->b"},
+        ]
+        got = sorted((p["old_code"], p["new_code"], p["source"].split(":")[1]) for p in cg.pair_changes(table, recorded).pairs)
+        self.assertEqual(got, [
+            ("9731010100", "9732010100", "code-go-kr"),
+            ("9731010100", "9732010100", "parcel-jibun"),
+            ("9731010200", "9732010100", "parcel-jibun"),
+        ])
+
+    def test_a_dong_moved_into_a_gu_set_up_the_same_day(self):
+        got = self.pairs(
+            row("9731010100", "합성시 가군 갑동", "폐지", "9731000000", created="20000101", abolished=DAY),
+            row("9732000000", "합성시 나구", parent="9700000000", created=DAY),
+            row("9732010100", "합성시 나구 갑동", parent="9732000000", created=DAY),
+        )
+        self.assertEqual(got, {"9731010100": ("9732010100", "sido")})
+
+    def test_a_gu_set_up_the_next_day_is_not_the_same_change(self):
+        # 화성 일반구 (2026-02-01, the day after the 폐지일): the 30527 동 rows carry it.
+        got = self.pairs(
+            row("9731010100", "합성시 가군 갑동", "폐지", "9731000000", created="20000101", abolished=DAY),
+            row("9732000000", "합성시 나구", parent="9700000000", created=cg._next_day(DAY)),
+            row("9732010100", "합성시 나구 갑동", parent="9732000000", created=cg._next_day(DAY)),
+        )
+        self.assertEqual(got, {})
+
+    def test_step_two_keeps_the_candidate_inside_the_sigungu_mapping(self):
+        # Step 1: 정동 alone names 바구's 정동, so the mapping holds 가구 → 바구. Step 2: of 병동's two
+        # candidates only the one in 바구 is inside it.
+        rows = merged_table() + [
+            row("9811010300", "합성도 가구 병동", "폐지", "9811000000", abolished=DAY),
+            row("9811010400", "합성도 가구 정동", "폐지", "9811000000", abolished=DAY),
+            row("9913000000", "합성특별시 바구", parent="9900000000", created=DAY),
+            row("9913010300", "합성특별시 바구 병동", parent="9913000000", created=DAY),
+            row("9913010400", "합성특별시 바구 정동", parent="9913000000", created=DAY),
+            row("9912000000", "합성특별시 나구", parent="9900000000", created=DAY),
+            row("9912010300", "합성특별시 나구 병동", parent="9912000000", created=DAY),
+        ]
+        got = {p["old_code"]: (p["new_code"], p["detail"]) for p in cg.pair_changes(as_rows(table_html(rows))).pairs}
+        self.assertEqual(got["9811010400"], ("9913010400", "sido"))
+        self.assertEqual(got["9811010300"], ("9913010300", "sigungu_mapping"))
+
+    def test_two_sido_merged_into_one_both_pair_to_it(self):
+        # 광주·전남 → 전남광주 (2026-07-01): under the parent one candidate is the pair even when the
+        # other old 시도 names it too. Unique both ways would lose the merger and every code below it.
+        table = as_rows(table_html([
+            row("9700000000", "합성시", "폐지", "0000000000", abolished=DAY),
+            row("9800000000", "합성도", "폐지", "0000000000", abolished=DAY),
+            row("9900000000", "합성통합시", parent="0000000000", created=DAY),
+        ]))
+        got = {p["old_code"]: (p["new_code"], p["detail"]) for p in cg.pair_changes(table).pairs}
+        self.assertEqual(got, {"9700000000": ("9900000000", ""), "9800000000": ("9900000000", "")})
+
+    def test_the_scope_stops_at_the_sido(self):
+        # 1988-04-23: the table abolished 서울 동대문구 용두1동 the day it created 대전 중구 용두1동.
+        got = self.pairs(
+            row("9731010100", "합성시 가군 갑동", "폐지", "9731000000", created="20000101", abolished=DAY),
+            row("9800000000", "합성도", parent="0000000000", created="20000101"),
+            row("9811000000", "합성도 가구", parent="9800000000", created="20000101"),
+            row("9811010100", "합성도 가구 갑동", parent="9811000000", created=DAY),
+        )
+        self.assertEqual(got, {})
+
+    def test_a_ri_matches_under_its_parent_only(self):
+        # 나군 갑리 is another 리 of the same name, not where 가군 가면 갑리 went. Once 가면 is paired into
+        # 다구, its 갑리 pairs under it.
+        got = self.pairs(
+            row("9731031000", "합성시 가군 가면", "폐지", "9731000000", created="20000101", abolished=DAY),
+            row("9731031021", "합성시 가군 가면 갑리", "폐지", "9731031000", created="20000101", abolished=DAY),
+            row("9731031022", "합성시 가군 가면 을리", "폐지", "9731031000", created="20000101", abolished=DAY),
+            row("9732000000", "합성시 나군", parent="9700000000", created="20000101"),
+            row("9732031000", "합성시 나군 나면", parent="9732000000", created="20000101"),
+            row("9732031022", "합성시 나군 나면 을리", parent="9732031000", created=DAY),
+            row("9733000000", "합성시 다구", parent="9700000000", created=DAY),
+            row("9733031000", "합성시 다구 가면", parent="9733000000", created=DAY),
+            row("9733031021", "합성시 다구 가면 갑리", parent="9733031000", created=DAY),
+        )
+        self.assertEqual(got, {"9731031000": ("9733031000", "sido"), "9731031021": ("9733031021", "")})
+
+    def test_a_renamed_sigungu_whose_dongs_keep_their_names_rolls_up_from_them(self):
+        rows = merged_table()
+        rows[3] = row("9911000000", "합성특별시 마구", parent="9900000000", created=DAY)
+        result = cg.pair_changes(as_rows(table_html(rows)))
+        got = {p["old_code"]: (p["new_code"], p["rule_verdict"]) for p in result.pairs}
+        self.assertEqual(got["9811010100"], ("9911010100", "rule"))
+        self.assertEqual(got["9811000000"], ("9911000000", "rollup"))
+        self.assertEqual(result.review, [])
+
+
 class JibunEvidenceTest(unittest.TestCase):
     """ADR-0113 §5's 지번 overlap, the second step (ADR-0144). Polygons are never read."""
 
@@ -293,7 +418,7 @@ class JibunEvidenceTest(unittest.TestCase):
         table = renamed_table()
         # 새갑동이 옛 갑동의 지번 20개를 모두 갖는다. 날짜·이름 규칙은 이름이 달라 못 정한다.
         jibun = self.evidence({"9811010100": lots(*range(1, 21))}, {"9911010100": lots(*range(1, 21)), "9911010200": lots(500)})
-        result = cg.pair_changes(table, FLOOR, jibun=jibun, min_share=MIN_SHARE)
+        result = cg.pair_changes(table, jibun=jibun, min_share=MIN_SHARE)
         pair = {p["old_code"]: p for p in result.pairs}["9811010100"]
         self.assertEqual((pair["new_code"], pair["source"], pair["rule_verdict"]),
                          ("9911010100", "derived:parcel-jibun:before->after", "jibun"))
@@ -303,7 +428,7 @@ class JibunEvidenceTest(unittest.TestCase):
     def test_a_share_below_the_contract_line_is_not_a_pair(self):
         # 심은 분리: 옛 갑동 지번 20개 중 18개(90%)만 새갑동에 있다. 계약의 하한(95%) 아래는 짝이 아니다.
         jibun = self.evidence({"9811010100": lots(*range(1, 21))}, {"9911010100": lots(*range(1, 19))})
-        result = cg.pair_changes(renamed_table(), FLOOR, jibun=jibun, min_share=MIN_SHARE)
+        result = cg.pair_changes(renamed_table(), jibun=jibun, min_share=MIN_SHARE)
         self.assertNotIn("9811010100", {p["old_code"] for p in result.pairs})
         [item] = result.review
         self.assertEqual((item["old_code"], item["jibun"], item["candidates"]),
@@ -317,7 +442,7 @@ class JibunEvidenceTest(unittest.TestCase):
         rows.append(row("9911010300", "합성특별시 가구 다른동", parent="9911000000", created=DAY))
         jibun = self.evidence({"9811010100": lots(*range(1, 11))},
                               {"9911010100": lots(*range(1, 7)), "9911010300": lots(*range(7, 11))})
-        result = cg.pair_changes(as_rows(table_html(rows)), FLOOR, jibun=jibun, min_share=MIN_SHARE)
+        result = cg.pair_changes(as_rows(table_html(rows)), jibun=jibun, min_share=MIN_SHARE)
         [item] = result.review
         self.assertEqual((item["status"], item["split_into"]), ("split", {"9911010100": 6, "9911010300": 4}))
         plan = pairs_job.plan_derivation(as_rows(table_html(rows)), [], CONTRACT, CADASTRAL, "run", NOW, jibun)
@@ -329,21 +454,23 @@ class JibunEvidenceTest(unittest.TestCase):
         rows[5] = row("9911010100", "합성특별시 가구 새갑동", parent="9911000000", created=DAY)
         rows.append(row("9911010300", "합성특별시 가구 다른동", parent="9911000000", created=DAY))
         jibun = self.evidence({"9811010100": lots(1, 2)}, {"9911010100": lots(1, 2), "9911010300": lots(1, 2)})
-        result = cg.pair_changes(as_rows(table_html(rows)), FLOOR, jibun=jibun, min_share=MIN_SHARE)
+        result = cg.pair_changes(as_rows(table_html(rows)), jibun=jibun, min_share=MIN_SHARE)
         self.assertNotIn("9811010100", {p["old_code"] for p in result.pairs})
         self.assertIn("(tied)", result.review[0]["jibun"])
 
     def test_a_renamed_sigungu_rolls_up_from_its_dongs(self):
-        # 심은 개편: 시군구 가구가 마구로 이름을 바꿨다(시도 통합과 같은 날). 동 이름은 그대로지만 상위가
-        # 이어지지 않아 날짜·이름 규칙은 아무것도 못 정한다. 지번이 동을, 동이 시군구를 잇는다.
+        # 심은 개편: 시군구 가구가 마구로, 그 동들도 새 이름으로 바뀌었다(시도 통합과 같은 날). 상위가
+        # 이어지지 않고 이름도 달라 날짜·이름 규칙이 어느 범위에서도 못 정한다. 지번이 동을, 동이 시군구를 잇는다.
         rows = merged_table()
         rows[3] = row("9911000000", "합성특별시 마구", parent="9900000000", created=DAY)
+        rows[5] = row("9911010100", "합성특별시 마구 새갑동", parent="9911000000", created=DAY)
+        rows[7] = row("9911010200", "합성특별시 마구 새을동", parent="9911000000", created=DAY)
         table = as_rows(table_html(rows))
-        self.assertEqual({i["old_code"] for i in cg.pair_changes(table, FLOOR).review},
+        self.assertEqual({i["old_code"] for i in cg.pair_changes(table).review},
                          {"9811000000", "9811010100", "9811010200"})
         jibun = self.evidence({"9811010100": lots(1, 2, 3), "9811010200": lots(7)},
                               {"9911010100": lots(1, 2, 3), "9911010200": lots(7)})
-        result = cg.pair_changes(table, FLOOR, jibun=jibun, min_share=MIN_SHARE)
+        result = cg.pair_changes(table, jibun=jibun, min_share=MIN_SHARE)
         got = {p["old_code"]: (p["new_code"], p["rule_verdict"]) for p in result.pairs}
         self.assertEqual(got["9811000000"], ("9911000000", "rollup"))
         self.assertEqual(got["9811010100"], ("9911010100", "jibun"))
@@ -373,7 +500,7 @@ class JibunEvidenceTest(unittest.TestCase):
         jibun = self.evidence({"9731025021": lots(*range(1, 11))},
                               {"9731025023": lots(*range(1, 7)), "9731025024": lots(*range(7, 11)),
                                "9831025021": lots(*range(1, 2001))})
-        result = cg.pair_changes(self.far_away_table(self.FAR_RI), FLOOR, jibun=jibun, min_share=MIN_SHARE)
+        result = cg.pair_changes(self.far_away_table(self.FAR_RI), jibun=jibun, min_share=MIN_SHARE)
         self.assertNotIn("9831025021", {p["new_code"] for p in result.pairs})
         # 분할은 분할로 남는다: 먼 리는 후보도, 나뉜 곳도 아니다.
         [item] = result.review
@@ -383,7 +510,7 @@ class JibunEvidenceTest(unittest.TestCase):
     def test_the_same_sido_successor_wins_over_a_far_away_superset(self):
         jibun = self.evidence({"9731025021": lots(*range(1, 11))},
                               {"9731025023": lots(*range(1, 11)), "9831025021": lots(*range(1, 2001))})
-        result = cg.pair_changes(self.far_away_table(self.FAR_RI), FLOOR, jibun=jibun, min_share=MIN_SHARE)
+        result = cg.pair_changes(self.far_away_table(self.FAR_RI), jibun=jibun, min_share=MIN_SHARE)
         self.assertEqual([(p["old_code"], p["new_code"], p["rule_verdict"]) for p in result.pairs],
                          [("9731025021", "9731025023", "jibun")])
         self.assertEqual(result.review, [])
@@ -393,7 +520,7 @@ class JibunEvidenceTest(unittest.TestCase):
         later = row("9731025029", "합성시 가군 가면 늦은리", parent="9731025000", created="20991001")
         jibun = self.evidence({"9731025021": lots(*range(1, 11))},
                               {"9731025023": lots(*range(1, 11)), "9731025029": lots(*range(1, 2001))})
-        result = cg.pair_changes(self.far_away_table(later), FLOOR, jibun=jibun, min_share=MIN_SHARE)
+        result = cg.pair_changes(self.far_away_table(later), jibun=jibun, min_share=MIN_SHARE)
         self.assertEqual([(p["old_code"], p["new_code"]) for p in result.pairs], [("9731025021", "9731025023")])
 
     def test_the_land_sets_come_from_parcels_and_skip_malformed_ones(self):
@@ -412,7 +539,7 @@ class JibunEvidenceTest(unittest.TestCase):
                             ("another area", lots(*range(1, 21), area=100.0 * (1 + 3 * tolerance[0]) + tolerance[1]))):
             with self.subTest(what):
                 jibun = self.evidence({"9811010100": lots(*range(1, 21))}, {"9911010100": after})
-                result = cg.pair_changes(renamed_table(), FLOOR, jibun=jibun, min_share=MIN_SHARE)
+                result = cg.pair_changes(renamed_table(), jibun=jibun, min_share=MIN_SHARE)
                 self.assertNotIn("9811010100", {p["old_code"] for p in result.pairs})
                 self.assertEqual(result.review[0]["jibun"], "no 지번 in any new code")
 
@@ -421,7 +548,7 @@ class JibunEvidenceTest(unittest.TestCase):
         relative, absolute = cg.land_match_tolerance(CONTRACT)
         moved = {lot: ("대", 100.0 + max(relative * 100.0, absolute) * 0.9) for lot in lots(*range(1, 21))}
         jibun = self.evidence({"9811010100": lots(*range(1, 21))}, {"9911010100": moved})
-        result = cg.pair_changes(renamed_table(), FLOOR, jibun=jibun, min_share=MIN_SHARE)
+        result = cg.pair_changes(renamed_table(), jibun=jibun, min_share=MIN_SHARE)
         self.assertEqual({p["old_code"]: p["new_code"] for p in result.pairs}["9811010100"], "9911010100")
         # 작은 필지는 절대 허용치(m²)가, 큰 필지는 비율이 넓다.
         self.assertTrue(cg.same_land(("대", 10.0), ("대", 10.0 + absolute), (relative, absolute)))
@@ -468,9 +595,9 @@ class OfficialParcelHistoryTest(unittest.TestCase):
         # 심은 재지번: 새갑동의 지번은 옛 갑동과 하나도 겹치지 않는다. 공식 이력만이 잇는다.
         jibun = cg.JibunEvidence({"9811010100": lots(1, 2)}, {"9911010100": lots(901, 902)}, "b->a")
         links = dated([(pnu("9811010100", 1), pnu("9911010100", 901)), (pnu("9811010100", 2), pnu("9911010100", 902))])
-        without = cg.pair_changes(renamed_table(), FLOOR, jibun=jibun, min_share=MIN_SHARE)
+        without = cg.pair_changes(renamed_table(), jibun=jibun, min_share=MIN_SHARE)
         self.assertEqual([i["old_code"] for i in without.review], ["9811010100"])
-        result = cg.pair_changes(renamed_table(), FLOOR, jibun=jibun, official_links=links, min_share=MIN_SHARE)
+        result = cg.pair_changes(renamed_table(), jibun=jibun, official_links=links, min_share=MIN_SHARE)
         pair = {p["old_code"]: p for p in result.pairs}["9811010100"]
         self.assertEqual((pair["new_code"], pair["source"]), ("9911010100", "official:parcel-history"))
 
@@ -482,13 +609,13 @@ class OfficialParcelHistoryTest(unittest.TestCase):
         jibun = cg.JibunEvidence({"9811010100": lots(1, 2)}, {"9911010100": lots(1, 2)}, "b->a")
         # The official parcel rows decide only when they link (the contract's share of) the old 동's parcels.
         agree = dated([(pnu("9811010100", 1), pnu("9911010100", 1)), (pnu("9811010100", 2), pnu("9911010100", 2))])
-        pair = {p["old_code"]: p for p in cg.pair_changes(table, FLOOR, jibun=jibun, official_links=agree,
+        pair = {p["old_code"]: p for p in cg.pair_changes(table, jibun=jibun, official_links=agree,
                                                          min_share=MIN_SHARE).pairs}["9811010100"]
         self.assertEqual((pair["new_code"], pair["source"]), ("9911010100", "official:parcel-history"))
         # 심은 불일치: 공식 이력은 다른동, 지번은 새갑동. 공식 이력이 이긴다(root ADR-0329); 지번 추정은
         # 기록되지 않고 감사 기록(`official_overruled_inferences`)에 남는다.
         disagree = dated([(pnu("9811010100", 1), pnu("9911010300", 9)), (pnu("9811010100", 2), pnu("9911010300", 10))])
-        result = cg.pair_changes(table, FLOOR, jibun=jibun, official_links=disagree, min_share=MIN_SHARE)
+        result = cg.pair_changes(table, jibun=jibun, official_links=disagree, min_share=MIN_SHARE)
         self.assertEqual({p["old_code"]: (p["new_code"], p["source"]) for p in result.pairs}["9811010100"],
                          ("9911010300", "official:parcel-history"))
         plan = pairs_job.plan_derivation(table, [], CONTRACT, CADASTRAL, "run", NOW, jibun, disagree)
@@ -502,14 +629,14 @@ class OfficialParcelHistoryTest(unittest.TestCase):
         rows[5] = row("9911010100", "합성특별시 가구 새갑동", parent="9911000000", created=DAY)
         rows.append(row("9911010300", "합성특별시 가구 다른동", parent="9911000000", created=DAY))
         links = dated([(pnu("9811010100", 1), pnu("9911010100", 901)), (pnu("9811010100", 2), pnu("9911010300", 902))])
-        result = cg.pair_changes(as_rows(table_html(rows)), FLOOR, official_links=links, min_share=MIN_SHARE)
+        result = cg.pair_changes(as_rows(table_html(rows)), official_links=links, min_share=MIN_SHARE)
         self.assertNotIn("9811010100", {p["old_code"] for p in result.pairs})
         # Not one pair: the official rows split it, and the review says where they went.
         [item] = [i for i in result.review if i["old_code"] == "9811010100"]
         self.assertEqual((item["status"], item["split_into"]), ("split", {"9911010100": 1, "9911010300": 1}))
         # The same when the provider's 동-level rows name two new 동 (measured: one 화성 동 in 2026-02).
         dong_links = dated([(dong_row("9811010100"), dong_row("9911010100")), (dong_row("9811010100"), dong_row("9911010300"))])
-        result = cg.pair_changes(as_rows(table_html(rows)), FLOOR, official_links=dong_links, min_share=MIN_SHARE)
+        result = cg.pair_changes(as_rows(table_html(rows)), official_links=dong_links, min_share=MIN_SHARE)
         [item] = [i for i in result.review if i["old_code"] == "9811010100"]
         self.assertEqual((item["status"], sorted(item["split_into"])), ("split", ["9911010100", "9911010300"]))
 
@@ -569,17 +696,17 @@ class OfficialParcelHistoryTest(unittest.TestCase):
         # 동 went. It waits, and says why.
         jibun = cg.JibunEvidence({"9811010100": lots(*range(1, 41))}, {"9911010100": lots(901)}, "b->a")
         stray = dated([(pnu("9811010100", 7), pnu("9911010100", 901))])
-        result = cg.pair_changes(renamed_table(), FLOOR, jibun=jibun, official_links=stray, min_share=MIN_SHARE)
+        result = cg.pair_changes(renamed_table(), jibun=jibun, official_links=stray, min_share=MIN_SHARE)
         self.assertNotIn("9811010100", {p["old_code"] for p in result.pairs})
         [item] = [i for i in result.review if i["old_code"] == "9811010100"]
         self.assertEqual((item["status"], item["waiting_for"]), ("awaiting_data", "official partial: 1 of 40 parcels linked"))
         # Linking the contract's share of them decides it.
         enough = dated([(pnu("9811010100", n), pnu("9911010100", 900 + n)) for n in range(1, 41)])
-        result = cg.pair_changes(renamed_table(), FLOOR, jibun=jibun, official_links=enough, min_share=MIN_SHARE)
+        result = cg.pair_changes(renamed_table(), jibun=jibun, official_links=enough, min_share=MIN_SHARE)
         pair = {p["old_code"]: p for p in result.pairs}["9811010100"]
         self.assertEqual((pair["new_code"], pair["detail"]), ("9911010100", "parcel_level"))
         # Without an edition saying what the 동 held, parcel rows cannot be weighed: it waits too.
-        result = cg.pair_changes(renamed_table(), FLOOR, official_links=enough, min_share=MIN_SHARE)
+        result = cg.pair_changes(renamed_table(), official_links=enough, min_share=MIN_SHARE)
         [item] = [i for i in result.review if i["old_code"] == "9811010100"]
         self.assertIn("official partial", item["waiting_for"])
 
@@ -587,13 +714,13 @@ class OfficialParcelHistoryTest(unittest.TestCase):
         # 갑동 → 합성특별시 가구 갑동 by the name rule; 심은 공식 이력은 을동으로 옮겼다고 한다. The rule's
         # pair is never recorded; the official one is.
         disagree = dated([(dong_row("9811010100"), dong_row("9911010200"))])
-        result = cg.pair_changes(as_rows(table_html(merged_table())), FLOOR, official_links=disagree, min_share=MIN_SHARE)
+        result = cg.pair_changes(as_rows(table_html(merged_table())), official_links=disagree, min_share=MIN_SHARE)
         self.assertEqual({p["old_code"]: (p["new_code"], p["source"]) for p in result.pairs}["9811010100"],
                          ("9911010200", "official:parcel-history"))
         self.assertEqual([(i["new_code"], i["source"]) for i in result.overruled],
                          [("9911010100", f"derived:code-go-kr:date+name:{DAY}")])
         agree = dated([(dong_row("9811010100"), dong_row("9911010100"))])
-        result = cg.pair_changes(as_rows(table_html(merged_table())), FLOOR, official_links=agree, min_share=MIN_SHARE)
+        result = cg.pair_changes(as_rows(table_html(merged_table())), official_links=agree, min_share=MIN_SHARE)
         self.assertEqual(result.overruled, [])
 
     # --- only decisive evidence of the same change contradicts a pair (root ADR-0156) -------------
@@ -680,7 +807,7 @@ class OfficialParcelHistoryTest(unittest.TestCase):
         links = dated([(dong_row("9811010100"), dong_row("9911010100"))])
         self.assertTrue(cg.is_dong_level_link(links[0][0]))
         self.assertFalse(cg.is_dong_level_link(pnu("9811010100", 1)))
-        result = cg.pair_changes(renamed_table(), FLOOR, official_links=links, min_share=MIN_SHARE)
+        result = cg.pair_changes(renamed_table(), official_links=links, min_share=MIN_SHARE)
         pair = {p["old_code"]: p for p in result.pairs}["9811010100"]
         self.assertEqual((pair["new_code"], pair["source"], pair["detail"]),
                          ("9911010100", "official:parcel-history", "dong_level"))
@@ -691,14 +818,14 @@ class OfficialParcelHistoryTest(unittest.TestCase):
         # decides it first, and the 지번 step never sees it.
         jibun = cg.JibunEvidence({"9811010100": lots(*range(1, 21))}, {"9911010100": lots(*range(1, 19))}, "b->a")
         links = dated([(dong_row("9811010100"), dong_row("9911010100"))])
-        result = cg.pair_changes(renamed_table(), FLOOR, jibun=jibun, official_links=links, min_share=MIN_SHARE)
+        result = cg.pair_changes(renamed_table(), jibun=jibun, official_links=links, min_share=MIN_SHARE)
         pair = {p["old_code"]: p for p in result.pairs}["9811010100"]
         self.assertEqual(pair["rule_verdict"], "official_parcel_history")
 
     def test_official_and_jibun_agreeing_is_one_official_pair(self):
         jibun = cg.JibunEvidence({"9811010100": lots(1, 2)}, {"9911010100": lots(1, 2)}, "b->a")
         links = dated([(dong_row("9811010100"), dong_row("9911010100"))])
-        result = cg.pair_changes(renamed_table(), FLOOR, jibun=jibun, official_links=links, min_share=MIN_SHARE)
+        result = cg.pair_changes(renamed_table(), jibun=jibun, official_links=links, min_share=MIN_SHARE)
         self.assertEqual([p["rule_verdict"] for p in result.pairs if p["old_code"] == "9811010100"],
                          ["official_parcel_history"])
 
@@ -1025,7 +1152,7 @@ class StrayLotTest(unittest.TestCase):
         rows[5] = row("9911010100", "합성특별시 가구 새갑동", parent="9911000000", created=DAY)
         rows.append(row("9911010300", "합성특별시 가구 병동", parent="9911000000", created=DAY))
         evidence = cg.JibunEvidence({"9811010100": lots(*range(1, 101))}, after, "b->a")
-        return cg.pair_changes(as_rows(table_html(rows)), FLOOR, jibun=evidence, min_share=MIN_SHARE)
+        return cg.pair_changes(as_rows(table_html(rows)), jibun=evidence, min_share=MIN_SHARE)
 
     def item(self, result):
         return next(i for i in result.review if i["old_code"] == "9811010100")
@@ -1094,6 +1221,10 @@ class StewardOnlyRerunTest(unittest.TestCase):
         # 다시 도는 다음 실행이 동의 짝을 새로 얻는다. 그 행들이 적재 단위가 겹쳐 조용히 버려지면 안 된다.
         rows = merged_table()
         rows[3] = row("9911000000", "합성특별시 새가구", parent="9900000000", created=DAY)
+        # The same 동 names under another new 시군구 the same day: the rule cannot choose in the 시도.
+        rows += [row("9912000000", "합성특별시 나구", parent="9900000000", created=DAY),
+                 row("9912010100", "합성특별시 나구 갑동", parent="9912000000", created=DAY),
+                 row("9912010200", "합성특별시 나구 을동", parent="9912000000", created=DAY)]
         table = as_rows(table_html(rows))
         codes = {r["region_cd"] for r in table}
         registry, held = set(), []
@@ -1169,7 +1300,7 @@ class SeedReproductionTest(unittest.TestCase):
             rows.append(row(pair["old_code"] + "00000", f"합성옛시도 {name}", "폐지", pair["old_code"][:2] + "00000000", abolished=DAY))
         parsed = as_rows(table_html(rows))
         expected = {(p["old_code"], p["new_code"]) for p in SEED["sigungu"]}
-        result = cg.pair_changes(parsed, FLOOR)
+        result = cg.pair_changes(parsed)
         crosswalk, review = cg.sigungu_crosswalk(result.pairs, CADASTRAL)
         self.assertEqual({(e["old_code"], e["new_code"]) for e in crosswalk["sigungu"]}, expected)
         self.assertEqual(crosswalk["sido"], [{"new_code": merged["new_code"], "old_codes": sorted(merged["old_codes"]),

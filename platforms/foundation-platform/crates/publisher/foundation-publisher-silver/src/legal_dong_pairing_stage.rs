@@ -59,22 +59,6 @@ pub const HELD_FILE: &str = "held.json";
 /// `appended.json`: what the append did and the snapshot it left.
 pub const APPENDED_FILE: &str = "appended.json";
 
-const SOURCE_CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/code-go-kr-legal-dong.contract.json");
-
-/// The pairing window's first day (`pairing.floor_date`, `YYYYMMDD`) of the source contract.
-///
-/// # Errors
-/// The contract names no such day.
-pub fn pairing_floor() -> anyhow::Result<NaiveDate> {
-    let contract: Value = serde_json::from_str(SOURCE_CONTRACT)?;
-    let floor = contract["pairing"]["floor_date"]
-        .as_str()
-        .context("the code.go.kr contract has no pairing.floor_date")?;
-    NaiveDate::parse_from_str(floor, "%Y%m%d")
-        .with_context(|| format!("pairing.floor_date {floor:?} is not YYYYMMDD"))
-}
-
 /// `contract`'s table at the snapshot `head`, with every contract column: the relation the
 /// exports read.
 ///
@@ -196,7 +180,8 @@ pub fn export_changes(
 
 /// `official-links.txt`: one `OLD_PNU NEW_PNU YYYYMMDD` line per link; returns the line count.
 ///
-/// The distinct links of every row of the history dated on or after `floor` and not quarantined:
+/// The distinct links of every row of the history not quarantined, of every date (root ADR-0150
+/// 2026-12-09 addendum: no floor):
 /// the fold of `vworld_parcel_number_change_history.official_links`, the table's one reader. The
 /// table is events (root ADR-0318 §8): a load appends only the events it does not hold, so no
 /// file is the whole history and none is picked.
@@ -206,7 +191,6 @@ pub fn export_changes(
 pub fn export_official_links(
     stage: &DuckDbParquetStage,
     source: &str,
-    floor: NaiveDate,
     directory: &Path,
 ) -> anyhow::Result<u64> {
     let path = directory.join(LINKS_FILE);
@@ -217,8 +201,7 @@ pub fn export_official_links(
     stage.each_json_row(
         &format!(
             "SELECT DISTINCT old_pnu || ' ' || new_pnu || ' ' || strftime(changed_on, '%Y%m%d') AS link \
-             FROM {source} WHERE changed_on >= DATE '{floor}' AND coalesce(quarantine_reason, '') = '' ORDER BY 1",
-            floor = floor.format("%Y-%m-%d"),
+             FROM {source} WHERE changed_on IS NOT NULL AND coalesce(quarantine_reason, '') = '' ORDER BY 1"
         ),
         |row| {
             let row: Value = serde_json::from_str(&row)?;

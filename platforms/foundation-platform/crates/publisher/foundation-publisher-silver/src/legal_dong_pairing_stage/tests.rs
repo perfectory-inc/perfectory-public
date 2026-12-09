@@ -8,9 +8,8 @@ use serde_json::{json, Value};
 
 use super::{
     export_changes, export_official_links, export_parcels, export_snapshot, newest_snapshot,
-    pairing_floor, stage_append, stage_crosswalk, stage_unit, AppendUnit, APPEND_FILE,
-    CHANGE_TABLE, CROSSWALK_TABLE, LINKS_FILE, PARCELS_FILE, RECORDED_FILE, REQUESTS_FILE,
-    SNAPSHOT_FILE,
+    stage_append, stage_crosswalk, stage_unit, AppendUnit, APPEND_FILE, CHANGE_TABLE,
+    CROSSWALK_TABLE, LINKS_FILE, PARCELS_FILE, RECORDED_FILE, REQUESTS_FILE, SNAPSHOT_FILE,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -21,12 +20,6 @@ fn contract(table: &str) -> anyhow::Result<&'static lakehouse_domain::LakehouseT
 
 fn read(path: &std::path::Path) -> anyhow::Result<Value> {
     Ok(serde_json::from_slice(&std::fs::read(path)?)?)
-}
-
-#[test]
-fn the_floor_is_the_source_contracts() -> anyhow::Result<()> {
-    assert!(pairing_floor()? >= NaiveDate::from_ymd_opt(2023, 1, 1).context("day")?);
-    Ok(())
 }
 
 #[test]
@@ -81,8 +74,9 @@ fn the_snapshot_and_the_recorded_changes_are_written_as_the_rules_read_them() ->
 /// Root ADR-0318 §8: the history is events. A load appends only the events the table does not hold,
 /// so a link an earlier file appended is read like one the newest file did; a quarantined or earlier
 /// one never, and a repeated one once.
+/// Every dated, unquarantined link, of every year (root ADR-0645 §4(a): no floor).
 #[test]
-fn the_official_links_are_every_files_dated_in_the_window() -> anyhow::Result<()> {
+fn the_official_links_are_every_files_dated_links() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
     stage.connection().execute_batch(
@@ -94,15 +88,15 @@ fn the_official_links_are_every_files_dated_in_the_window() -> anyhow::Result<()
            ('9999910100100040000', '9999910200100040000', DATE '2099-02-02', NULL, '99', 'f-1@2099-03-01')
          ) t(old_pnu, new_pnu, changed_on, quarantine_reason, source_region_code, source_snapshot_id);",
     )?;
-    let floor = NaiveDate::from_ymd_opt(2099, 1, 1).context("day")?;
     assert_eq!(
-        export_official_links(&stage, "history", floor, directory.path())?,
-        2
+        export_official_links(&stage, "history", directory.path())?,
+        3
     );
-    // The link the first file appended and the one the next month's file added: both.
+    // The link the first file appended, the older one and the one the next month's file added.
     assert_eq!(
         std::fs::read_to_string(directory.path().join(LINKS_FILE))?,
         "9999910100100010000 9999910200100010000 20990201
+9999910100100020000 9999910200100020000 20981231
 9999910100100040000 9999910200100040000 20990202
 "
     );
