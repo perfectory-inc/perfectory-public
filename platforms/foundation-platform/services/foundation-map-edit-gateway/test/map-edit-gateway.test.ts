@@ -145,7 +145,7 @@ describe("appending edits", () => {
     expect((await call("/edits/complex?after=0", { headers: lane })).status).toBe(200);
     expect([401, 403]).not.toContain((await write("/folds/complex", { folded_through_change_seq: 0 }, lane)).status);
     expect((await write("/edits/complex", body, lane)).status).toBe(403);
-    expect((await upsert(featureA, "k3")).status).toBe(200);
+    expect((await upsert(featureA, "k3")).status).toBe(201);
     env[policy.lane_write_token_binding] = "short";
     expect((await upsert(featureA, "k4")).status).toBe(500);
   });
@@ -158,7 +158,7 @@ describe("appending edits", () => {
     const empty = await call("/head/complex", { headers: observer });
     expect(empty.status).toBe(200);
     expect(await empty.json()).toEqual({ unit: "complex", change_seq: 0 });
-    expect((await upsert(featureA, "k1")).status).toBe(200);
+    expect((await upsert(featureA, "k1")).status).toBe(201);
     const moved = await (await call("/head/complex", { headers: observer })).json() as { change_seq: number };
     expect(moved.change_seq).toBeGreaterThan(0);
     expect((await call("/head/complex?after=0", { headers: observer })).status).toBe(400);
@@ -174,7 +174,7 @@ describe("appending edits", () => {
     const reader = { Authorization: `Bearer ${readerToken}` };
     expect((await call("/edits/complex?after=0", { headers: reader })).status).toBe(401);
     env[policy.lane_read_token_binding] = readerToken;
-    expect((await upsert(featureA, "k1")).status).toBe(200);
+    expect((await upsert(featureA, "k1")).status).toBe(201);
     const listed = await call("/edits/complex?after=0", { headers: reader });
     expect(listed.status).toBe(200);
     expect((await write("/folds/complex", { folded_through_change_seq: 0 }, reader)).status).toBe(403);
