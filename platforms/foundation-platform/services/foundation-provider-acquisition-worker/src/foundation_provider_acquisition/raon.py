@@ -362,6 +362,7 @@ def build_private_replay_request(
 ) -> RaonPrivateReplayRequest:
     if not landing_object_key.startswith("landing/"):
         raise ValueError("landing_object_key must start with landing/")
+    _require_vworld_url(candidate.url)
     return RaonPrivateReplayRequest(
         landing_object_key=landing_object_key,
         replay_url=candidate.url,
@@ -516,6 +517,7 @@ def _replay_zip_prefix(
 ) -> dict[str, object]:
     import requests
 
+    _require_vworld_url(candidate.url)
     method = candidate.method.upper()
     headers = {"referer": referer_url}
     if method == "POST":
@@ -600,7 +602,11 @@ def probe_raon_page(
             headless=headless,
             disable_resources=False,
             network_idle=True,
-            extra_headers=_extra_headers(cookie_header, user_agent),
+            # The session cookie goes to VWorld only: an extra header is sent on every request the
+            # browser context makes, to any host (scrapling 0.4.11 hands extra_headers to
+            # new_context(extra_http_headers=...) and page.set_extra_http_headers; W125 NV-7).
+            cookies=_cookies_from_cookie_header(cookie_header),
+            extra_headers=_extra_headers(user_agent),
         ) as session:
             page = session.fetch(page_url, load_dom=True)
     except Exception as exc:  # pragma: no cover - live browser/provider dependent
@@ -796,7 +802,11 @@ def acquire_raon_replay(
             headless=headless,
             disable_resources=False,
             network_idle=True,
-            extra_headers=_extra_headers(cookie_header, user_agent),
+            # The session cookie goes to VWorld only: an extra header is sent on every request the
+            # browser context makes, to any host (scrapling 0.4.11 hands extra_headers to
+            # new_context(extra_http_headers=...) and page.set_extra_http_headers; W125 NV-7).
+            cookies=_cookies_from_cookie_header(cookie_header),
+            extra_headers=_extra_headers(user_agent),
             timeout=60_000,
         ) as session:
             session.fetch(
@@ -1041,13 +1051,21 @@ def fetch_vworld_cookie_header(
     return "; ".join(f"{cookie.name}={cookie.value}" for cookie in response.cookies)
 
 
-def _extra_headers(cookie_header: str | None, user_agent: str | None) -> dict[str, str] | None:
-    headers: dict[str, str] = {}
-    if cookie_header:
-        headers["Cookie"] = cookie_header
-    if user_agent:
-        headers["User-Agent"] = user_agent
-    return headers or None
+def _extra_headers(user_agent: str | None) -> dict[str, str] | None:
+    # Never the cookie: these go to every host the page asks (see the sessions above).
+    return {"User-Agent": user_agent} if user_agent else None
+
+
+def _require_vworld_url(url: str) -> None:
+    """Refuses to send the VWorld session anywhere but VWorld over https (W125 NV-7).
+
+    The replay URL is whatever the RAON page asked for; the session cookie goes with it, here and in
+    the publisher that replays the private request.
+    """
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or not (host == "vworld.kr" or host.endswith(".vworld.kr")):
+        raise ValueError(f"refusing to replay the VWorld session to {parts.scheme}://{host}")
 
 
 def _response_url(response: object) -> str | None:
