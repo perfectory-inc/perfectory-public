@@ -1188,6 +1188,8 @@ redact_logged_credentials() {
 #     hand-made config with the plain-text R2 key (root ADR-0112 §10, ADR-0343 §5).
 #   confine-hand-installed-litellm: the LiteLLM gateway installed by hand listened on 0.0.0.0:4000 with no key
 #     (W133, 2026-12-09); a drop-in binds it to loopback.
+#   ai-node-boot-kernel: GRUB would have booted a kernel with no NVIDIA module (W133, 2026-12-09); it now boots a
+#     saved entry kept on a kernel that has the installed driver's module.
 run_one_off_step() {
   local step="$1" steps="${release_root}/current/scripts/deploy/deploy_steps.py" gate=0 report
   local script="${release_root}/current/scripts/ops/${step}.sh"
@@ -1393,6 +1395,7 @@ for job in json.load(open(sys.argv[1]))["jobs"]:
     redact_logged_credentials
     run_one_off_step "retire-hand-started-martin"
     run_one_off_step "confine-hand-installed-litellm"
+    run_one_off_step "ai-node-boot-kernel"
     run_one_off_step "register-ai-node"
     # The daily readiness report's table (root ADR-0442). Its unit names the path in ReadWritePaths.
     install -d -o foundation-platform -g foundation-platform -m 0755 /var/lib/foundation-platform/readiness

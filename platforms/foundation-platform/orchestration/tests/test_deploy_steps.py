@@ -30,6 +30,7 @@ CALLERS = {
     "retire-hand-started-martin": PLATFORM / "scripts/deploy/foundation-release.sh",
     "confine-hand-installed-litellm": PLATFORM / "scripts/deploy/foundation-release.sh",
 
+    "ai-node-boot-kernel": PLATFORM / "scripts/deploy/foundation-release.sh",
     "register-ai-node": PLATFORM / "scripts/deploy/foundation-release.sh",
 }
 START_ONCE = PLATFORM / "scripts/deploy/deploy-start-once.sh"
