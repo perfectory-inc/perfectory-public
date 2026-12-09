@@ -101,6 +101,8 @@ class NoSecretHoldsAPrincipal(unittest.TestCase):
 class EachRunRoleDecryptsItsOwnAlone(unittest.TestCase):
     OWN = {
         "data.aws_iam_policy_document.lane": "${local.lakekeeper_parameters}/principal/${statement.value}/client_secret",
+        # W135: a task lane's own task reads its lane's catalog client, as the lane's run role does.
+        "data.aws_iam_policy_document.task_lane": "${local.lakekeeper_parameters}/principal/${statement.value}/client_secret",
         "data.aws_iam_policy_document.maintenance_spark_execution": '${local.maintenance_client["client_secret"]}',
     }
 
@@ -126,6 +128,9 @@ class EachRunRoleDecryptsItsOwnAlone(unittest.TestCase):
         # The lane's grant is of the lane the policy is for: its for_each gives the lane's own id (each.key) alone.
         lane = body("data.aws_iam_policy_document.lane", STACK)
         [decrypt] = [each for each in lane["dynamic"]["statement"] if each["content"][0]["sid"] == "DecryptItsClientSecret"]
+        self.assertEqual(decrypt["for_each"], "${contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []}")
+        task = body("data.aws_iam_policy_document.task_lane", STACK)
+        [decrypt] = [each for each in task["dynamic"]["statement"] if each["content"][0]["sid"] == "DecryptItsClientSecret"]
         self.assertEqual(decrypt["for_each"], "${contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []}")
 
     def test_a_lane_reads_its_own_client_and_the_catalog_s_address(self) -> None:

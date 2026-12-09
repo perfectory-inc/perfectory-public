@@ -38,6 +38,9 @@ locals {
   lakekeeper_name       = jsondecode(file("${path.module}/../../config/lakekeeper-prod.contract.json")).name
   lakekeeper_parameters = "arn:aws:ssm:${local.contract.region}:${local.contract.account.id}:parameter/${local.lakekeeper_name}"
   lakekeeper_catalog    = [for field in ["token_uri", "scope", "catalog_uri", "warehouse"] : "${local.lakekeeper_parameters}/catalog/${field}"]
+  # The database role each lane's runs connect as (the contract's lane `database`, collect_lane.database_url): the
+  # runtime role, or the publisher for a lane that publishes tile releases (root ADR-0618 2026-12-09 addendum 2).
+  lane_database_secret = { for id, lane in local.collect.lanes : id => try(lane.database, "runtime") == "publisher" ? aws_secretsmanager_secret.foundation_publisher.arn : aws_secretsmanager_secret.foundation_runtime.arn }
   # Source key slots, each with the lanes whose commands read it (contract collect.source_secrets).
   source_secrets = { for name, slot in local.collect.source_secrets : name => {
     slot  = slot
@@ -242,7 +245,7 @@ data "aws_iam_policy_document" "lane" {
   statement {
     sid       = "ReadTheDatabaseRole"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_runtime.arn]
+    resources = [local.lane_database_secret[each.key]]
   }
   dynamic "statement" {
     for_each = length(each.value.secrets) > 0 ? [each.value.secrets] : []

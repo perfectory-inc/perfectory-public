@@ -414,9 +414,16 @@
     "source_secrets": {
       "DATA_GO_KR_SERVICE_KEY": "data-go-kr-service-key",
       "FOUNDATION_PLATFORM_JUSO_APP_KEY": "juso-app-key",
+      "TILE_BAKE": "tile-bake",
       "VWORLD_LOGIN": "vworld-dataset-login"
     },
     "source_secret_fields": {
+      "TILE_BAKE": {
+        "map_edit_gateway_base_url": "FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL",
+        "map_edit_write_token": "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN",
+        "public_tiles_base_url": "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_PUBLIC_TILES_BASE_URL",
+        "operator_staff_id": "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_OPERATOR_STAFF_ID"
+      },
       "VWORLD_LOGIN": {
         "username": "@config/environment-variable-naming.contract.json#/compatibility_migrations/foundation-vworld-credentials/credentials/username/canonical",
         "password": "@config/environment-variable-naming.contract.json#/compatibility_migrations/foundation-vworld-credentials/credentials/password/canonical"
@@ -476,6 +483,45 @@
         "work_dirs": [],
         "write_prefixes": [],
         "read_prefixes": []
+      },
+      "parcel_tile_bake": {
+        "$comment": "Root ADR-0618 §2 (W135 T4c): the parcel tile bake as four assets (orchestration/dagster/aws/tile_lane.py), every run of them this lane's: tiles/parcels/inputs observed in the run's own task (the served head's 시도 states, no data read), and each prefix's bake, the merge with its gates and the release in the lane's tiles task (GDAL and tippecanoe; task_lane.run). One command, run-tile-step, does the step its run names (FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP). Its runs connect as the publisher (the release writes publication revisions, root ADR-0618 addendum 2). Paused until the polygon edit-folding switch moves the map edits' ledger (coordinator 2026-12-09 option 1): the parcel release folds the edits it carries; its enabling PR unpauses it and backfills every prefix once (§4).",
+        "role": "parcel-tiles",
+        "command": "run-tile-step",
+        "env_prefix": "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE",
+        "started_by": "inputs",
+        "size": "small",
+        "handover": "none",
+        "state": "table",
+        "database": "publisher",
+        "secrets": ["TILE_BAKE"],
+        "environment": {
+          "CONFIRM": "1",
+          "UNIT": "parcels",
+          "TOOL_TIMEOUT_SECONDS": "10800"
+        },
+        "work_dirs": ["WORK_ROOT"],
+        "write_prefixes": [],
+        "read_prefixes": [],
+        "paused": true,
+        "paused_reason": "Coordinator 2026-12-09 option 1 (W135): the parcel tiles go after the polygon edit-folding switch, which moves the map edits' ledger the release folds; until then the host's last release keeps serving and nothing runs here. Two things come before its enabling PR: the vendor's short-lived keys on the tile-derivatives bucket (the release archives and the prefix cache live there, not in the lakehouse bucket the vendor serves now), and the values of its slot tile-bake (the map edits' gateway and write token, the release's public tiles address and the operator it records, as the host's map-edit-fold.env holds them).",
+        "task": {
+          "family": "perfectory-platform-parcel-tiles",
+          "container": "tiles",
+          "image": "tiles",
+          "python": "/usr/bin/python3",
+          "cpu_architecture": "ARM64",
+          "architecture_reason": "Graviton, as every AWS task (root ADR-0619 §7): the tiles image is built for linux/arm64 (Dockerfile.aws-tiles, GDAL and tippecanoe from source), and nothing in the bake needs another architecture.",
+          "cpu": 4096,
+          "cpu_reason": "4 vCPU and 16 GiB: tippecanoe uses every core while it tiles one prefix (the largest 시도, 경북, about 12% of 39.9M parcels), and the merge's gates hold the sorted id hashes of every parcel (16 bytes x 39.9M = 640 MB) beside tile-join's and the publisher's own (the host unit's measured 954M for the publisher alone, parcel_tile_bake memory_measured). 60 GiB of task storage holds one prefix's handoff, GDAL's sequence, tippecanoe's spill and the archives the merge joins (the national archive about 6 GB, its parts as much again).",
+          "memory": 16384,
+          "ephemeral_storage_gib": 60
+        },
+        "tiles": {
+          "unit": "parcels",
+          "inputs_cron": "40 */6 * * *",
+          "inputs_cron_reason": "Every six hours: the served table changes with an edition or a fold, and an observation reads only its head's metadata (one run task of the smallest class for about a minute); a 시도 whose version did not move starts nothing."
+        }
       },
       "gold_parcel_boundary_served_versions_build": {
         "role": "gold-parcel-boundary",

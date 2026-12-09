@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use std::io::{BufWriter, Write as _};
 
 use foundation_outbox::object_storage::R2ObjectStorage;
+use foundation_publisher_core::ledger_pool;
 use serde::{Deserialize, Serialize};
 
 use super::upload::{gate_built, upload_gated, Classify, Facts, Upload};
@@ -389,7 +390,7 @@ pub async fn bake_partition(
     let served: ServedSummary =
         serde_json::from_str(&std::fs::read_to_string(&summary)?).context("served summary")?;
     served.validate(&config.unit_key)?;
-    let pool = PgPool::connect(&settings::load::<Database>()?.url).await?;
+    let pool = ledger_pool::connect(&settings::load::<Database>()?.url).await?;
     let active = read_active_static(&pool, &config).await?;
     pool.close().await;
     let work = fresh_work(&config, prefix)?;
@@ -624,7 +625,7 @@ async fn gate_merge(
             std::fs::remove_file(archive)?;
         }
     }
-    let pool = PgPool::connect(&settings::load::<Database>()?.url).await?;
+    let pool = ledger_pool::connect(&settings::load::<Database>()?.url).await?;
     let active = read_active_static(&pool, config).await?;
     pool.close().await;
     let samples = SampleContract::parse(tile_equivalence::SAMPLE_CONTRACT_JSON)?;
@@ -715,7 +716,7 @@ pub async fn release(evidence_key: &str, run_id: &str) -> anyhow::Result<bool> {
         summaries(&reader, &evidence.partitions).await?,
         &evidence.snapshot,
     )?;
-    let pool = PgPool::connect(&settings::load::<Database>()?.url).await?;
+    let pool = ledger_pool::connect(&settings::load::<Database>()?.url).await?;
     let active = read_active_static(&pool, &config).await?;
     if active.shows(&served.canonical_iceberg_snapshot_id, &evidence.recipe) {
         unchanged(&config.unit_key, &active.snapshot);

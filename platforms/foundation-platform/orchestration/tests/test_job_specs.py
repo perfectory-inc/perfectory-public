@@ -1010,7 +1010,7 @@ class EveryBakedSurfaceHasAJob(unittest.TestCase):
         def unreasoned(jobs):
             # Every baked surface has a job now; take the parcel tile bake's edge away to need one.
             bake = next(job for job in jobs["jobs"] if job["id"] == "parcel_tile_bake")
-            bake["pipeline_graph_edges"].remove("gold-parcel-boundary-served-to-parcel-tiles")
+            bake["pipeline_graph_edges"].remove("gold-parcel-boundary-served-versions-to-parcel-tiles")
             jobs["serving_surfaces_without_a_job"].append({"surface": "parcel-tiles", "reason": ""})
         self.assertEqual(self.problems(mutate_jobs=unreasoned), ["exemption 'parcel-tiles' gives no reason"])
 

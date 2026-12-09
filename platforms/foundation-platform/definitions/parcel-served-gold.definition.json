@@ -194,11 +194,12 @@
       "from": "gold-parcel-boundary-served-versions",
       "to": "parcel-tiles",
       "relation": "feeds",
-      "status": "planned",
+      "status": "implemented",
       "via": [
-        "docs/adr/0602-the-served-parcel-boundaries-are-built-in-duckdb-inside-the-publisher-one-sido-at-a-time-and-kept-as-row-versions.md"
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/tile_assets.rs",
+        "platforms/foundation-platform/orchestration/dagster/aws/tile_lane.py"
       ],
-      "description": "AWS 타일 레인(루트 ADR-0618 §2 의 자산 넷)이 접두(시도)마다 이 표의 그 시도 범위를 발행기의 DuckDB 로 읽어 굽는다(§10). 그 레인이 켜질 때까지 아무도 읽지 않는다."
+      "description": "AWS 타일 레인 parcel_tile_bake(루트 ADR-0618 §2 의 자산 넷)가 접두(시도)마다 머리의 그 시도를 읽어 굽고, 시도마다 머리의 상태(행 수·digest 합)를 입력 버전으로 본다(§10). 레인이 멈춰 있는 동안(다각형 편집 접기 전환 전)은 아무도 읽지 않는다."
     }
   ],
   "host_memory": {

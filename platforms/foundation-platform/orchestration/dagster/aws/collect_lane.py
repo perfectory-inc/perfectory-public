@@ -810,7 +810,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
     lane = platform["collect"]["lanes"][job_id]
     credentials = vended(lambda_client, vendor_function(platform), job_id, run_id)
     keys = {**source_keys(secrets_client, platform, lane), **catalog_client(parameters_client, job_id)}
-    url = database_url(secrets_client, platform)
+    url = database_url(secrets_client, platform, lane.get("database", "runtime"))
     store, bucket, prefix = store_factory(credentials), credentials["bucket"], state_prefix(platform, job_id)
     keeps_state = lane.get("state") not in NO_STATE_OBJECT
     with tempfile.TemporaryDirectory(prefix=f"{job_id}-") as scratch:

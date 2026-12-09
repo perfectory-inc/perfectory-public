@@ -259,6 +259,19 @@ aws secretsmanager put-secret-value --profile perfectory-platform-prod-admin --r
 Remove-Variable value, password, user
 ```
 
+타일 레인(`parcel_tile_bake`, 루트 ADR-0618 덧붙임 4)의 슬롯 `perfectory-platform/source/tile-bake` 도 같은 꼴(JSON 객체 하나의
+base64)이다. 칸 넷은 호스트 `/etc/foundation-platform/map-edit-fold.env` 의 같은 값이다: `map_edit_gateway_base_url`,
+`map_edit_write_token`, `public_tiles_base_url`(판에 영구히 박히는 주소라 호스트와 한 글자도 다르면 안 된다), `operator_staff_id`.
+
+```powershell
+$token = Read-Host 'map edit write token' -AsSecureString
+$fields = @{ map_edit_gateway_base_url = (Read-Host 'map edit gateway base URL'); public_tiles_base_url = (Read-Host 'public tiles base URL');
+             operator_staff_id = (Read-Host 'operator staff id'); map_edit_write_token = [System.Net.NetworkCredential]::new('', $token).Password }
+$value = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($fields | ConvertTo-Json -Compress)))
+aws secretsmanager put-secret-value --profile perfectory-platform-prod-admin --region ap-northeast-2 --secret-id perfectory-platform/source/tile-bake --secret-string $value --query VersionId --output text
+Remove-Variable value, fields, token
+```
+
 넣기 전에는 창구가 `inert` 라고 답하고, 원천 키가 빈 레인은 원천에 묻지 않는다. 둘 다 그 레인의 검사 `ready` 가 실패로 보인다(무엇을 기다리는지
 이름을 단다). 바꿀 때도 같은 명령이다. 다음 부름부터 새 값을 쓴다.
 

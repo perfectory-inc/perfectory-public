@@ -83,6 +83,9 @@ LANE_COMMANDS = {
     "run-by-pnu-bake": {},
     # The industrial-complex profile export reads its Gold through the catalog and writes serving objects (W129).
     "export-industrial-complex-gold-profiles": {},
+    # A tile step (root ADR-0618 §2, W135): a prefix's bake and the merge read the active release, the release writes
+    # its build, result and promotion, each one step at a time.
+    "run-tile-step": {"crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs": {"connect"}},
 }
 
 
