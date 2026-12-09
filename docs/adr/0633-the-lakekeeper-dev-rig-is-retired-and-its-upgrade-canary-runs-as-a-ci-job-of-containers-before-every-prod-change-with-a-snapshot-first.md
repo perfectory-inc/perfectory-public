@@ -133,3 +133,22 @@ W128b 는 조정기·수용 태스크의 이미지를 카나리아 입력이 바
 - 고침: 조정기와 수용 태스크는 현재 릴리스 이미지(`var.code_location_image`)로 돈다. 비싼 카나리아만 제 입력
   (`terraform_data.canary_inputs`)이 바뀔 때 돈다. 그래서 릴리스마다 prod 적용이 돈다(스냅숏과 조정 실행, 약 6 분).
 - 막는 것: `test_lakekeeper_canary` 가 조정기가 현재 릴리스 이미지를 쓰고 이미지 고정 자원이 없음을 본다.
+
+## 2026-12-09 덧붙임: 스냅숏은 DB 에 하는 일 앞에서만, 개수는 설계로 묶고 지우기가 먼저 (W133)
+
+12-09 aws-apply 의 `Apply lakekeeper-prod` 가 `SnapshotQuotaExceeded`(지역당 수동 스냅숏 100 개)로 실패했다. 100 개 모두 이 단계가 12-02 부터
+만든 `perfectory-lakekeeper-prod-pre-apply-*` 였다(하루 11~32 개). 12-04 덧붙임으로 조정기·인수 태스크가 릴리스 이미지로 돌아 prod 계획은
+거의 모든 릴리스에서 비지 않고, 비지 않은 계획마다 스냅숏을 찍었다. 지우기는 나이(7 일)로만, 그것도 새 스냅숏을 만든 뒤에만 돌아서, 7 일이
+차기 전에 한도에 닿았고 그 뒤로는 만들기가 거부되어 지우기도 영영 돌지 않았다. 계획이 늘 바뀌는 드리프트는 아니었다.
+
+- 부류: 실행 빈도만큼 늘고 나이로만 줄어드는 것, 그리고 한도가 막는 단계 뒤에 둔 정리.
+- 고침:
+  - 스냅숏은 계획이 인스턴스를 바꾸거나 그 위에서 일을 돌릴 때만 찍는다(`snapshot_before_apply.database_work`: 인스턴스, 그리고 DB 가 받아 주는
+    보안 그룹으로 도는 일회성 태스크 `database_bootstrap`·`authz_migrate`·`catalog_migrate`). 목록은 손으로 지키지 않는다: 시험이 스택의 DB 수신
+    규칙에서 유도해 같은지 본다. 조정기는 카탈로그 API 에 닿을 뿐 DB 에 닿지 않는다. 그 밖의 적용은 자동 백업의 시점 복원(7 일)이 덮는다.
+  - 이 단계의 스냅숏은 최신 `keep`(5) 개, 7 일 넘은 것 없이. 지우기가 만들기보다 먼저 돈다(만들 때는 `keep - 1` 까지, 지운 것이 사라질 때까지
+    기다린다). 그래서 개수는 적용 빈도와 상관없이 `keep` 을 넘지 않고, 한도가 차 있어도 지우기가 막히지 않는다.
+  - 손으로 만든 스냅숏, 인스턴스의 `-final`, 만드는 중인 것은 건드리지 않는다.
+- 막는 것: `test_aws_stack_script.py` 의 `test_only_a_change_to_the_instance_or_work_on_it_is_snapshotted`,
+  `test_the_database_work_is_what_the_database_admits`, `test_only_the_snapshots_this_step_made_beyond_the_newest_or_past_the_retention_go`,
+  `test_a_full_quota_is_freed_before_the_snapshot_and_the_count_stays_bounded`.

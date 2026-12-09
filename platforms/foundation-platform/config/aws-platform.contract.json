@@ -178,7 +178,14 @@
         "variables": ["environment", "code_location_image"],
         "snapshot_before_apply": {
           "retention_days": 7,
-          "reason": "Root ADR-0633: a plan that is not empty is applied only after a manual RDS snapshot of the catalog's own instance (config/lakekeeper-prod.contract.json databases.instance) is available, so a bad Lakekeeper or OpenFGA migration, which the apply runs before the services move, rolls back from it (restore the snapshot to the instance's name). The snapshots this step made (named <instance>-pre-apply-<commit>-<time>) that are older than retention_days are deleted by the same step; seven days is as long as the instance's automated backups (backup_retention_days), whose point-in-time restore covers the rest. Its storage is free up to the database's size, like the automated backups'."
+          "keep": 5,
+          "database_work": [
+            "aws_db_instance.catalog",
+            "terraform_data.authz_migrate",
+            "terraform_data.catalog_migrate",
+            "terraform_data.database_bootstrap"
+          ],
+          "reason": "Root ADR-0633: a plan that changes the catalog's own instance (config/lakekeeper-prod.contract.json databases.instance) or runs work on it (database_work: the instance, and each one-off task whose security group the database admits, which a test derives from the stack) is applied only after a manual RDS snapshot of that instance is available, so a bad Lakekeeper or OpenFGA migration, which the apply runs before the services move, rolls back from it (restore the snapshot to the instance's name). Any other plan (a release's reconciler and acceptance images, every release) takes none: point-in-time restore of the automated backups covers it. The snapshots this step made (named <instance>-pre-apply-<commit>-<time>) are held to the newest keep and none older than retention_days, deleted by the same step before it makes one, so a full quota never stops the deleting (W133, 2026-12-09: 100 of them, one per release, stopped every apply); seven days is as long as the instance's automated backups (backup_retention_days). Its storage is free up to the database's size, like the automated backups'."
         }
       },
       "platform": {

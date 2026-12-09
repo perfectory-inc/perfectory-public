@@ -8,8 +8,8 @@ newest release is the newest first-parent commit whose AWS image record exists; 
 comment, edited in place; the merge queue validates without credentials; a fork's pull request is refused; and
 the alarm names the stack, the commit and the run, nothing else. A retired stack (root ADR-0633) runs its drop task,
 takes what it keeps out of its state, then plans and applies its destroy, and once its state is empty does nothing;
-a stack with snapshot_before_apply snapshots its own database instance before a plan that is not empty is applied,
-and deletes only the snapshots this step made that are past the retention.
+a stack with snapshot_before_apply snapshots its own database instance before a plan that changes it or runs work on
+it is applied, and holds the snapshots this step made, and only those, to the newest few, deleting first.
 """
 
 import hashlib
@@ -656,7 +656,7 @@ class ThePullRequestAndTheAlarm(unittest.TestCase):
 class ARetiredStackAndTheSnapshot(unittest.TestCase):
     """Root ADR-0633: the dev rig's retirement through the apply path, and the snapshot before a prod apply."""
 
-    def run_apply(self, module, stack, state):
+    def run_apply(self, module, stack, state, changes=()):
         calls = []
 
         def tofu(_, __, *args, inputs, stdout=None):
@@ -667,12 +667,14 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
             calls.append(tuple(command))
             return 2, ""
 
-        shown = mock.Mock(returncode=0, stdout=json.dumps({"resource_changes": [], "output_changes": {}}))
+        shown = mock.Mock(returncode=0, stdout=json.dumps({"resource_changes": [
+            {"address": address, "change": {"actions": ["delete", "create"], "before": {}, "after": {}}} for address in changes],
+            "output_changes": {}}))
         with mock.patch.object(module, "account_is_the_contract_s"), mock.patch.object(module, "variables", return_value={}), \
                 mock.patch.object(module, "tofu", side_effect=tofu), mock.patch.object(module, "tofu_plan", side_effect=tofu_plan), \
                 mock.patch.object(module, "in_state", return_value=state), \
                 mock.patch.object(module, "drop", side_effect=lambda *a: calls.append(("drop",))), \
-                mock.patch.object(module, "snapshot", side_effect=lambda *a: calls.append(("snapshot",))), \
+                mock.patch.object(module, "snapshot", side_effect=lambda *a: calls.append(("snapshot", *a[3:]))), \
                 mock.patch.object(module, "apply", side_effect=lambda *a: calls.append(("apply",)) or 0), \
                 mock.patch.object(module.subprocess, "run", side_effect=lambda command, **_: calls.append(("run", *command)) or shown),                 mock.patch.object(module, "tofu_binary", return_value="tofu"), redirect_stdout(io.StringIO()):
             self.assertEqual(module.main(["apply", stack, "--commit", "1" * 40]), 0)
@@ -753,18 +755,92 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
         self.assertEqual([call[0] for call in calls if call[0] in ("snapshot", "apply")], ["snapshot", "apply"])
         self.assertNotIn("-destroy", next(call for call in calls if call[:2] == ("tofu", "plan")))
 
-    def test_only_the_snapshots_this_step_made_past_the_retention_go(self) -> None:
+    def test_only_a_change_to_the_instance_or_work_on_it_is_snapshotted(self) -> None:
+        # W133, 2026-12-09: every release replaces the reconciler's and the acceptance task's definitions (they run the
+        # release's image, ADR-0633's 12-04 addendum), so a snapshot before any plan that is not empty was one per
+        # release: 100 in a week, RDS's quota. The migrations, the bootstrap and the instance itself are what it is for.
+        module = load()
+        stack = module.contract()["ci"]["stacks"]["lakekeeper-prod"]
+        release = [{"address": address, "actions": ["delete", "create"]} for address in
+                   ("aws_ecs_task_definition.reconciler[0]", "terraform_data.reconcile[0]", "aws_ecs_task_definition.acceptance[0]")]
+        self.assertEqual(module.database_work(stack, release), [])
+        migration = [*release, {"address": "terraform_data.catalog_migrate", "actions": ["delete", "create"]},
+                     {"address": "aws_db_instance.catalog[0]", "actions": ["update"]}]
+        self.assertEqual(module.database_work(stack, migration), ["aws_db_instance.catalog[0]", "terraform_data.catalog_migrate"])
+        # And the apply hands the snapshot step exactly that.
+        calls = self.run_apply(module, "lakekeeper-prod", ["aws_db_instance.catalog[0]"], [change["address"] for change in release])
+        self.assertIn(("snapshot", []), calls)
+        calls = self.run_apply(module, "lakekeeper-prod", ["aws_db_instance.catalog[0]"], ["terraform_data.reconcile[0]", "terraform_data.catalog_migrate"])
+        self.assertIn(("snapshot", ["terraform_data.catalog_migrate"]), calls)
+
+    def test_the_database_work_is_what_the_database_admits(self) -> None:
+        # Derived from the stack, never a list to keep by hand: the instance, and each one-off task (a terraform_data
+        # that runs a task definition) whose security group the database's ingress admits. The reconciler reaches the
+        # catalog's API, not the database, and is not one.
+        module = load()
+        stack = module.contract()["ci"]["stacks"]["lakekeeper-prod"]
+        text = "\n".join(path.read_text(encoding="utf-8") for path in (module.PLATFORM / stack["dir"]).glob("*.tf"))
+        blocks = {f"{kind}.{name}": body for kind, name, body in
+                  re.findall(r'^resource "([a-z_]+)" "([a-z_]+)" \{\n(.*?)^\}', text, re.MULTILINE | re.DOTALL)}
+        ingress = blocks["aws_vpc_security_group_ingress_rule.database"]
+        admitted = set(re.findall(r"= aws_security_group\.([a-z_]+)\.id", ingress.split("security_group_id")[0]))
+        self.assertTrue(admitted)
+        one_offs = {address for address, body in blocks.items() if address.startswith("terraform_data.")
+                    and "TASK_DEFINITION" in body
+                    and re.search(r"SECURITY_GROUP\s*=\s*aws_security_group\.([a-z_]+)\.id", body).group(1) in admitted}
+        instances = {address for address in blocks if address.startswith("aws_db_instance.")}
+        self.assertEqual(sorted(stack["snapshot_before_apply"]["database_work"]), sorted(one_offs | instances))
+        self.assertNotIn("terraform_data.reconcile", stack["snapshot_before_apply"]["database_work"])
+
+    def test_only_the_snapshots_this_step_made_beyond_the_newest_or_past_the_retention_go(self) -> None:
         module = load()
         now = module.datetime.datetime(2099, 1, 10, tzinfo=module.datetime.timezone.utc)
         made = module.snapshot_name("cat", "a" * 40, now)
         self.assertEqual(made, "cat-pre-apply-aaaaaaaaaaaa-209901100000")
-        snapshots = [
-            {"DBSnapshotIdentifier": "cat-pre-apply-old-209901010000", "SnapshotCreateTime": "2099-01-01T00:00:00+00:00"},
-            {"DBSnapshotIdentifier": "cat-pre-apply-new-209901090000", "SnapshotCreateTime": "2099-01-09T00:00:00+00:00"},
-            {"DBSnapshotIdentifier": "cat-by-hand", "SnapshotCreateTime": "2099-01-01T00:00:00+00:00"},
-            {"DBSnapshotIdentifier": made, "SnapshotCreateTime": "2098-01-01T00:00:00+00:00"},
-        ]
-        self.assertEqual(module.expired(snapshots, "cat", now, 7, made), ["cat-pre-apply-old-209901010000"])
+
+        def own(day: int, status: str = "available") -> dict:
+            return {"DBSnapshotIdentifier": f"cat-pre-apply-c-2099010{day}0000", "SnapshotCreateTime": f"2099-01-0{day}T00:00:00+00:00", "Status": status}
+
+        others = [{"DBSnapshotIdentifier": "cat-by-hand", "SnapshotCreateTime": "2099-01-01T00:00:00+00:00", "Status": "available"},
+                  {"DBSnapshotIdentifier": "cat-final", "SnapshotCreateTime": "2099-01-01T00:00:00+00:00", "Status": "available"}]
+        snapshots = [own(1), *[own(day) for day in range(4, 10)], *others]
+        # Past the retention (the 1st), and beyond the newest three of the rest (the 4th to 6th); never another's.
+        self.assertEqual(module.expired(snapshots, "cat", now, 7, 3),
+                         ["cat-pre-apply-c-209901010000", "cat-pre-apply-c-209901040000", "cat-pre-apply-c-209901050000",
+                          "cat-pre-apply-c-209901060000"])
+        # One being deleted is going and is not counted; one still being made is counted and never deleted.
+        self.assertEqual(module.expired([own(9, "deleting"), own(8), own(7, "creating"), own(6)], "cat", now, 7, 1),
+                         ["cat-pre-apply-c-209901060000"])
+
+    def test_a_full_quota_is_freed_before_the_snapshot_and_the_count_stays_bounded(self) -> None:
+        # W133, 2026-12-09: 100 of this step's snapshots, and its create refused (SnapshotQuotaExceeded) before its
+        # delete could run, so every later apply failed the same way. The delete comes first, down to keep - 1.
+        module = load()
+        stack = module.contract()["ci"]["stacks"]["lakekeeper-prod"]
+        keep = stack["snapshot_before_apply"]["keep"]
+        instance = module.lakekeeper_environment(stack)["databases"]["instance"]["identifier"]
+        now = module.datetime.datetime.now(module.datetime.timezone.utc)
+        listed = [{"DBSnapshotIdentifier": f"{instance}-pre-apply-{index:012d}-x", "Status": "available",
+                   "SnapshotCreateTime": (now - module.datetime.timedelta(minutes=index)).isoformat()} for index in range(100)]
+        listed.append({"DBSnapshotIdentifier": f"{instance}-final", "Status": "available", "SnapshotCreateTime": now.isoformat()})
+        calls = []
+
+        def aws(*args: str) -> str:
+            calls.append(args[:2])
+            return json.dumps(listed) if args[:2] == ("rds", "describe-db-snapshots") else ""
+
+        with mock.patch.object(module, "aws", side_effect=aws), redirect_stdout(io.StringIO()):
+            module.snapshot(module.contract(), stack, "a" * 40, ["terraform_data.catalog_migrate"])
+        order = [call[1] if call[1] != "wait" else "wait" for call in calls]
+        self.assertEqual(order.index("create-db-snapshot"), len(order) - 2, "the snapshot is made after every delete")
+        self.assertEqual(order.count("delete-db-snapshot"), 100 - (keep - 1))
+        self.assertLess(max(index for index, step in enumerate(order) if step == "delete-db-snapshot"), order.index("create-db-snapshot"))
+
+        calls.clear()
+        with mock.patch.object(module, "aws", side_effect=aws), redirect_stdout(io.StringIO()):
+            module.snapshot(module.contract(), stack, "a" * 40, [])
+        self.assertNotIn(("rds", "create-db-snapshot"), calls, "no work on the database, no snapshot")
+        self.assertEqual(sum(call == ("rds", "delete-db-snapshot") for call in calls), 100 - keep)
 
     def test_the_drop_sql_rides_in_the_environment_never_on_a_command_line(self) -> None:
         overrides = json.loads(load().drop_overrides("bootstrap", "DROP DATABASE x;"))["containerOverrides"][0]
@@ -811,6 +887,8 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
             if stack.get("snapshot_before_apply"):
                 self.assertIsNotNone(module.lakekeeper_environment(stack)["databases"]["instance"], name)
                 self.assertGreater(stack["snapshot_before_apply"]["retention_days"], 0)
+                # Far below RDS's 100 manual snapshots a region, which other snapshots share.
+                self.assertTrue(1 <= stack["snapshot_before_apply"]["keep"] <= 10, name)
 
 
 # What OpenTofu prints when a state's lock is held (a value-free copy of the 2026-11-23 front-door message).

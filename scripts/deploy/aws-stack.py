@@ -31,9 +31,10 @@ Analyzer ValidatePolicy, which stops the plan on an ERROR finding (invalid).
 A stack the contract names `retired` (root ADR-0633): its apply runs the stack's drop task when it has one, takes the
 resources it `keep`s out of its state (another stack adopts them), plans the destroy of the rest and applies it; once
 its state is empty there is nothing to do. Its plan is the destroy's plan.
-A stack with `snapshot_before_apply` (Lakekeeper prod): a plan that is not empty is applied only after a manual RDS
-snapshot of the environment's own database instance has become available, and the snapshots this step made that are
-older than `retention_days` are deleted (root ADR-0633), so a bad migration rolls back from the snapshot.
+A stack with `snapshot_before_apply` (Lakekeeper prod): a plan that changes the environment's own database instance or
+runs work on it (`database_work`) is applied only after a manual RDS snapshot of that instance has become available, so
+a bad migration rolls back from it; before anything else the snapshots this step made are held to the newest `keep`,
+none older than `retention_days` (root ADR-0633).
 `newest`: the newest first-parent commit of <ref> whose release published its AWS image record.
 `target` (the aws-apply workflow's first job): print the release this run applies, or nothing. Every run applies the
 newest release, whichever release build started it and however that build ended: the workflow keeps one waiting run
@@ -647,7 +648,7 @@ def run(arguments: argparse.Namespace) -> int:
             print(f"aws-stack: {arguments.stack} has nothing to apply", flush=True)
             return 0
         if stack.get("snapshot_before_apply"):
-            snapshot(c, stack, commit)
+            snapshot(c, stack, commit, database_work(stack, found))
         code = apply(stack_dir, env, plan_file, work, arguments.stack, inputs)
         if after_apply(arguments.stack):
             print(after_apply(arguments.stack), flush=True)
@@ -789,32 +790,57 @@ def snapshot_name(instance: str, commit: str, now: datetime.datetime) -> str:
     return f"{instance}{SNAPSHOT_MARK}{commit[:12]}-{now.strftime('%Y%m%d%H%M')}"
 
 
-def expired(snapshots: list[dict], instance: str, now: datetime.datetime, retention_days: int, made: str) -> list[str]:
-    """The snapshots this step made for `instance` (by name) that are older than the retention, never `made`."""
+def expired(snapshots: list[dict], instance: str, now: datetime.datetime, retention_days: int, keep: int) -> list[str]:
+    """The snapshots this step made for `instance` (by name) that go: all but the newest `keep`, and any older than the
+    retention. Never another (one made by hand, the instance's -final), one being deleted (it is going) or one still
+    being made (the next run takes it)."""
     limit = now - datetime.timedelta(days=retention_days)
-    return sorted(each["DBSnapshotIdentifier"] for each in snapshots
-                  if each["DBSnapshotIdentifier"].startswith(f"{instance}{SNAPSHOT_MARK}")
-                  and each["DBSnapshotIdentifier"] != made
-                  and datetime.datetime.fromisoformat(each["SnapshotCreateTime"]) < limit)
+
+    def made_at(each: dict) -> datetime.datetime:
+        return datetime.datetime.fromisoformat(each["SnapshotCreateTime"]) if each.get("SnapshotCreateTime") else now
+
+    own = sorted((each for each in snapshots if each["DBSnapshotIdentifier"].startswith(f"{instance}{SNAPSHOT_MARK}")
+                  and each.get("Status") != "deleting"), key=made_at, reverse=True)
+    return sorted(each["DBSnapshotIdentifier"] for index, each in enumerate(own)
+                  if (index >= keep or made_at(each) < limit) and each.get("Status") != "creating")
 
 
-def snapshot(c: dict, stack: dict, commit: str | None) -> None:
-    """A manual snapshot of the environment's own database instance, available before the apply goes on; then the
-    old ones this step made go."""
+def database_work(stack: dict, found: list[dict]) -> list[str]:
+    """The plan's changes to the stack's database instance or to a one-off task that runs on it (the contract's
+    `snapshot_before_apply.database_work`, an address with any index): only these are snapshotted first."""
+    named = set(stack["snapshot_before_apply"]["database_work"])
+    return sorted(change["address"] for change in found if re.sub(r"\[[^\]]*\]$", "", change["address"]) in named)
+
+
+def snapshot(c: dict, stack: dict, commit: str | None, work: list[str]) -> None:
+    """Root ADR-0633: first the snapshots this step made of the environment's own instance are held to the newest
+    `keep` (none older than `retention_days`), one fewer when one is to be made, so their count is bounded whatever the
+    rate of applies and a full quota never stops the deleting (W133, 2026-12-09: the step deleted only by age and only
+    after a snapshot it could no longer make; one per release reached RDS's 100 within the week). Then, when the plan
+    changes the instance or runs work on it (`work`), a manual snapshot, available before the apply goes on."""
+    rule = stack["snapshot_before_apply"]
     instance = lakekeeper_environment(stack)["databases"]["instance"]["identifier"]
     now = datetime.datetime.now(datetime.timezone.utc)
-    made = snapshot_name(instance, commit or "laptop", now)
     region = ["--region", c["region"]]
+    listed = json.loads(aws("rds", "describe-db-snapshots", *region, "--db-instance-identifier", instance,
+                            "--snapshot-type", "manual", "--query",
+                            "DBSnapshots[].{DBSnapshotIdentifier: DBSnapshotIdentifier, SnapshotCreateTime: SnapshotCreateTime, Status: Status}",
+                            "--output", "json"))
+    gone = expired(listed, instance, now, rule["retention_days"], rule["keep"] - 1 if work else rule["keep"])
+    for old in gone:
+        aws("rds", "delete-db-snapshot", *region, "--db-snapshot-identifier", old)
+        print(f"aws-stack: deleted snapshot {old}: beyond the newest {rule['keep']} or older than the retention", flush=True)
+    # A snapshot being deleted still counts against the quota; the one made next must not meet a full one.
+    for old in gone:
+        aws("rds", "wait", "db-snapshot-deleted", *region, "--db-snapshot-identifier", old)
+    if not work:
+        print(f"aws-stack: no snapshot of {instance}: the plan neither changes it nor runs work on it", flush=True)
+        return
+    made = snapshot_name(instance, commit or "laptop", now)
     aws("rds", "create-db-snapshot", *region, "--db-instance-identifier", instance, "--db-snapshot-identifier", made,
         "--tags", f"Key=perfectory-platform/pre-apply,Value={commit or 'laptop'}")
     aws("rds", "wait", "db-snapshot-available", *region, "--db-snapshot-identifier", made)
-    print(f"aws-stack: snapshot {made} of {instance} is available", flush=True)
-    listed = json.loads(aws("rds", "describe-db-snapshots", *region, "--db-instance-identifier", instance,
-                            "--snapshot-type", "manual", "--query", "DBSnapshots[].{DBSnapshotIdentifier: DBSnapshotIdentifier, SnapshotCreateTime: SnapshotCreateTime}",
-                            "--output", "json"))
-    for old in expired(listed, instance, now, stack["snapshot_before_apply"]["retention_days"], made):
-        aws("rds", "delete-db-snapshot", *region, "--db-snapshot-identifier", old)
-        print(f"aws-stack: deleted snapshot {old}, older than the retention", flush=True)
+    print(f"aws-stack: snapshot {made} of {instance} is available, before {', '.join(work)}", flush=True)
 
 
 # --- the pull request and the alarm -----------------------------------------------------------------------
