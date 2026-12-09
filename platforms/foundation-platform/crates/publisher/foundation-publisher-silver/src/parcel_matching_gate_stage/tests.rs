@@ -1,4 +1,5 @@
 use super::*;
+use crate::parcel_registry_stage::ID_RULES_VERSION;
 
 /// A stage holding the gate's inputs as plain tables (synthetic 99999 codes only).
 fn stage(extra: &str) -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
@@ -11,7 +12,8 @@ fn stage(extra: &str) -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)>
                               effective_date VARCHAR, source VARCHAR);
          CREATE TABLE admin(canonical_code VARCHAR);
          CREATE TABLE registry(parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, valid_from VARCHAR,
-                               valid_to VARCHAR, to_snapshot_id VARCHAR);
+                               valid_to VARCHAR, to_snapshot_id VARCHAR,
+                               id_rules_version VARCHAR DEFAULT '{ID_RULES_VERSION}');
          -- The newest list holds 10100 and 20200; an older one held 10200 too.
          INSERT INTO code_list VALUES ('9999910100', '존재', DATE '2099-02-01'),
            ('9999920200', '존재', DATE '2099-02-01'), ('9999930300', '폐지', DATE '2099-02-01'),
@@ -53,7 +55,7 @@ fn an_edition_whose_parcels_are_listed_bounded_and_registered_passes() -> anyhow
            ('9999910100100020000', 'edition-b', NULL), ('9999910100100020000', 'edition-b', NULL),
            ('9999910100100030000', 'edition-b', TIMESTAMP '2099-01-01'),
            ('9999910100100040000', 'edition-a', NULL);
-         INSERT INTO registry VALUES ('P1', '9999910100100010000', 'current', '2099-01-01', '', 'edition-a'),
+         INSERT INTO registry (parcel_id, pnu, status, valid_from, valid_to, to_snapshot_id) VALUES ('P1', '9999910100100010000', 'current', '2099-01-01', '', 'edition-a'),
            ('P2', '9999910100100020000', 'current', '2099-01-01', '', 'edition-b'),
            ('P9', '9999910100100020000', 'current', '2099-03-01', '', 'edition-c');",
     )?;
@@ -90,7 +92,7 @@ fn each_refusal_is_counted_and_sampled_and_a_renumbered_dong_is_checked_under_it
            ('9999910100100050000', 'edition-b', NULL),  -- shares P5
            ('9999910100100060000', 'edition-b', NULL),  -- shares P5
            (NULL, 'edition-b', NULL);
-         INSERT INTO registry VALUES
+         INSERT INTO registry (parcel_id, pnu, status, valid_from, valid_to, to_snapshot_id) VALUES
            ('P1', '9999910100100010000', 'current', '2099-01-01', '', 'edition-a'),
            ('P1', '9999910100100010000', 'historic', '', '2099-01-20', 'edition-b'),
            ('P2', '9999910200100020000', 'current', '2099-01-01', '', 'edition-a'),

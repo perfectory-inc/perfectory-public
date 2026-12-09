@@ -117,7 +117,7 @@
   [
    "9999910100100040000",
    "9999920100100040000",
-   "jurisdiction_transfer",
+   "parcel_number_change",
    "evidence_weak",
    "t"
   ],
@@ -329,7 +329,7 @@
   [
    "9999910100100040000",
    "9999920100100040000",
-   "jurisdiction_transfer",
+   "parcel_number_change",
    "official",
    "t"
   ],
@@ -414,7 +414,7 @@
     [
      "9999910100100030000",
      "9999920100100030000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "needs_review",
      "area+category, ownership differs",
      "a \"quoted\" ref\tand a tab",
@@ -424,7 +424,7 @@
     [
      "9999910100100050000",
      "9999920100100030000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "needs_review",
      "area+category, ownership differs",
      "",
@@ -434,7 +434,7 @@
     [
      "9999910100100030000",
      "9999920100100030000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "official",
      "steward",
      "{\"decision_id\": \"d-2099-10-01\", \"decided_at\": \"2099-10-01\", \"evidence_etag\": \"fdffb7f621ed2a15bdb9645b1c8fcb73b4ae30efbc37ee90d9e03372f249d1c4\"}",
@@ -446,7 +446,7 @@
     [
      "9999910100100030000",
      "9999920100100030000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "official",
      "steward",
      "{\"decision_id\": \"d-2099-10-01\", \"decided_at\": \"2099-10-01\", \"evidence_etag\": \"fdffb7f621ed2a15bdb9645b1c8fcb73b4ae30efbc37ee90d9e03372f249d1c4\"}",
@@ -461,7 +461,7 @@
     [
      "9999910100100030000",
      "9999920100100030000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "needs_review",
      "area+category, ownership differs",
      "a \"quoted\" ref\tand a tab",
@@ -471,7 +471,7 @@
     [
      "9999910100100050000",
      "9999920100100030000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "needs_review",
      "area+category, ownership differs",
      "",
@@ -481,7 +481,7 @@
     [
      "9999910100100030000",
      "9999920100100030000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "official",
      "steward",
      "{\"decision_id\": \"d-2099-10-01\", \"decided_at\": \"2099-10-01\", \"evidence_etag\": \"fdffb7f621ed2a15bdb9645b1c8fcb73b4ae30efbc37ee90d9e03372f249d1c4\"}",
@@ -491,7 +491,7 @@
     [
      "9999910100100050000",
      "9999920100100030000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "official",
      "steward",
      "{\"decision_id\": \"d-2099-10-02\", \"decided_at\": \"2099-10-02\", \"evidence_etag\": \"fdffb7f621ed2a15bdb9645b1c8fcb73b4ae30efbc37ee90d9e03372f249d1c4\"}",
@@ -503,7 +503,7 @@
     [
      "9999910100100050000",
      "9999920100100030000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "official",
      "steward",
      "{\"decision_id\": \"d-2099-10-02\", \"decided_at\": \"2099-10-02\", \"evidence_etag\": \"fdffb7f621ed2a15bdb9645b1c8fcb73b4ae30efbc37ee90d9e03372f249d1c4\"}",
@@ -518,7 +518,7 @@
     [
      null,
      "9999920100100040000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "pending",
      "no unique attribute match",
      "",
@@ -555,7 +555,7 @@
     [
      null,
      "9999920100100040000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "pending",
      "no unique attribute match",
      "",
@@ -565,7 +565,7 @@
     [
      "9999910100100040000",
      "9999920100100040000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "needs_review",
      "area+category, ownership differs",
      "",
@@ -587,7 +587,7 @@
     [
      "9999910100100040000",
      "9999920100100040000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "needs_review",
      "area+category, ownership differs",
      "",
@@ -597,7 +597,7 @@
     [
      null,
      "9999920100100040000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "pending",
      "no unique attribute match",
      "",
@@ -612,7 +612,7 @@
     [
      "9999910100100060000",
      "9999920100100060000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "evidence_strong",
      "area+category",
      "",
@@ -622,7 +622,7 @@
     [
      "9999910100100070000",
      "9999920100100060000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "needs_review",
      "area+category",
      "",
@@ -632,7 +632,7 @@
     [
      "9999910100100070000",
      "9999920100100060000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "official",
      "steward",
      "{\"decision_id\": \"d-2099-10-03\", \"decided_at\": \"2099-10-03\", \"evidence_etag\": \"18d4c13fde26e3c0e3793e7e1868b2dcbe6583cf53c13230fb48d2197abad27d\"}",
@@ -644,7 +644,7 @@
     [
      "9999910100100070000",
      "9999920100100060000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "official",
      "steward",
      "{\"decision_id\": \"d-2099-10-03\", \"decided_at\": \"2099-10-03\", \"evidence_etag\": \"18d4c13fde26e3c0e3793e7e1868b2dcbe6583cf53c13230fb48d2197abad27d\"}",
@@ -660,7 +660,7 @@
     [
      "9999910100100030000",
      "9999920100100030000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "needs_review",
      "area+category, ownership differs",
      "a \"quoted\" ref\tand a tab",
@@ -670,7 +670,7 @@
     [
      "9999910100100050000",
      "9999920100100030000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "needs_review",
      "area+category, ownership differs",
      "",
@@ -686,7 +686,7 @@
     [
      null,
      "9999920100100040000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "pending",
      "no unique attribute match",
      "",
@@ -702,7 +702,7 @@
     [
      "9999910100100040000",
      "9999920100100040000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "needs_review",
      "area+category, ownership differs",
      "",
@@ -718,7 +718,7 @@
     [
      "9999910100100060000",
      "9999920100100060000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "evidence_strong",
      "area+category",
      "",
@@ -728,7 +728,7 @@
     [
      "9999910100100070000",
      "9999920100100060000",
-     "jurisdiction_transfer",
+     "parcel_number_change",
      "needs_review",
      "area+category",
      "",
@@ -755,7 +755,7 @@
     "lineage-run-b"
    ],
    1234,
-   "parcel-registry-b70495091735fdec543e4147"
+   "parcel-registry-4f941cd2ee4c651a48f1c4d8"
   ],
   [
    "synthetic__parcel-209909",
@@ -766,7 +766,7 @@
    "bootstrap",
    [],
    0,
-   "parcel-registry-e193fbd7107c6456f78fa512"
+   "parcel-registry-5a988875d398330ee1ba162e"
   ]
  ]
 }

@@ -48,15 +48,16 @@ const BUILT_SQL: &str = "CREATE OR REPLACE TABLE built_registry (unit VARCHAR, s
     CREATE OR REPLACE TABLE built_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, code VARCHAR, \
     valid_from VARCHAR, valid_to VARCHAR);";
 
-/// `registry_rows`: the registry rows of the served edition and the editions before it, each with
-/// its id's region, spooled under `@dir@` so a region reads only its own rows (`ORDER BY scope`: the
+/// `registry_rows`: the registry rows of the served edition and the editions before it, of the
+/// chain a reader takes (`parcel_registry_stage::read_rules_version`), each with its id's region, spooled under `@dir@` so a region reads only its own rows (`ORDER BY scope`: the
 /// row groups a region skips). The lakehouse is read once. The region is the 시도 of the id's first
 /// row by (`valid_from` first, none last; then `recorded_at_utc`, then `pnu`), as
 /// `parcel_place_id_release.with_scope` orders them, an aggregate that spills rather than a sort of
 /// the 40M rows in memory.
 const REGISTRY_ROWS_SQL: &str = "\
 COPY (SELECT parcel_id, pnu, status, valid_from, valid_to, redirect_to, recorded_at_utc \
-  FROM @registry@ WHERE to_snapshot_id IN (@served@)) TO '@dir@/registry_read.parquet' (FORMAT parquet); \
+  FROM @registry@ WHERE to_snapshot_id IN (@served@) AND id_rules_version = '@rules@') \
+  TO '@dir@/registry_read.parquet' (FORMAT parquet); \
 COPY (WITH spooled AS (SELECT * FROM read_parquet('@dir@/registry_read.parquet')), \
   scoped AS ( \
     SELECT parcel_id, substr(arg_min(pnu, {'unknown': valid_from IS NULL, 'valid_from': coalesce(valid_from, ''), \
@@ -166,11 +167,15 @@ pub fn load_parcel_rows(
         .map(|id| format!("'{id}'"))
         .collect::<Vec<_>>()
         .join(", ");
+    let registry = source.of(REGISTRY_SOURCE)?;
+    let rules =
+        crate::parcel_registry_stage::read_rules_version(connection, &registry, served_snapshots)?;
     connection.execute_batch(&fill(
         REGISTRY_ROWS_SQL,
         &[
-            ("registry", &source.of(REGISTRY_SOURCE)?),
+            ("registry", &registry),
             ("served", &served),
+            ("rules", rules),
             ("dir", &dir_text),
         ],
     ))?;

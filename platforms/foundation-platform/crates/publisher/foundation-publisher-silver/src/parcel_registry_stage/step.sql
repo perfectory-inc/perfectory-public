@@ -5,6 +5,8 @@
 -- Inputs (temp tables the stage makes):
 --   registry_region(parcel_id, pnu, status, valid_from, valid_to, redirect_to, to_snapshot_id): the
 --     registry as of the edition (its rows and the ones before it), of the region's 시도;
+--   registry_earlier(parcel_id, pnu, status, valid_from, valid_to, redirect_to): the earlier chain's
+--     rows (`EARLIER_ID_RULES_VERSION`) as of the edition, of the region's 시도;
 --   registry_after(pnu): the edition's parcels of the region, distinct;
 --   lineage_pair(predecessor_pnu, successor_pnu, relation, grade, evidence_kind, evidence_ref,
 --     derived_at_utc, from_snapshot_id, to_snapshot_id): the lineage rows of the edition pair.
@@ -105,12 +107,14 @@ WHERE successor_pnu NOT IN (SELECT successor_pnu FROM lineage_stewarded WHERE su
 -- `parcel_identity.carrying_links` over `parcel_lineage.effective_links`: per successor its
 -- best-graded link (ties by relation, then predecessor) carries when it is an identity relation
 -- with a predecessor at evidence_strong or stronger; a predecessor two successors claim carries
--- neither. `lineage_conflicts`: the successors two identity predecessors claim.
+-- neither. `lineage_conflicts`: the successors two identity predecessors claim. The identity
+-- relations are the four official ones of root ADR-0645, each one parcel under another number: a
+-- 법정동 code change, a 등록전환, a 지번변경 and a 지번 renumbering (`parcel-identity.v2`).
 CREATE OR REPLACE TEMP TABLE lineage_ranked AS
 SELECT successor_pnu, relation, coalesce(predecessor_pnu, '') AS predecessor_pnu,
        CASE grade WHEN 'official' THEN 0 WHEN 'inferred' THEN 1 WHEN 'code_derived' THEN 1 WHEN 'evidence_strong' THEN 2
                   WHEN 'evidence_weak' THEN 3 WHEN 'needs_review' THEN 4 WHEN 'pending' THEN 5 ELSE 6 END AS grade_rank,
-       relation IN ('code_change', 'jurisdiction_transfer', 'registration_conversion')
+       relation IN ('code_change', 'registration_conversion', 'jibun_change', 'parcel_number_change')
          AND coalesce(predecessor_pnu, '') <> '' AS identity
 FROM lineage_resolved;
 
@@ -127,7 +131,7 @@ WITH best AS (
   FROM lineage_ranked GROUP BY successor_pnu
 ), candidates AS (
   SELECT successor_pnu, predecessor_pnu FROM best
-  WHERE relation IN ('code_change', 'jurisdiction_transfer', 'registration_conversion')
+  WHERE relation IN ('code_change', 'registration_conversion', 'jibun_change', 'parcel_number_change')
     AND predecessor_pnu <> '' AND grade_rank <= 2
 )
 SELECT successor_pnu, predecessor_pnu FROM candidates
@@ -211,6 +215,22 @@ UNION ALL SELECT original, pnu, 'current', '{to_date}', NULL, NULL FROM registry
 UNION ALL SELECT original, predecessor_pnu, 'historic', NULL, '{to_date}', NULL FROM registry_pairs WHERE missing;
 CREATE OR REPLACE TEMP TABLE registry_counts AS
 SELECT (SELECT count(*) FROM registry_pairs) AS redirected;
+
+-- step: earlier
+-- The ids only the earlier chain registered (root ADR-0113 2026-12-09 addendum): one current there
+-- on a PNU this chain holds under another id is redirected to that id, so a reader of this chain
+-- resolves every id either chain registered. An id both chains hold needs nothing: an id is the
+-- uuid5 of its PNU and its first day in both (the 39,861,511 ids of 202606 are the same).
+CREATE OR REPLACE TEMP TABLE registry_chain AS
+SELECT parcel_id, pnu, status, valid_from, valid_to, redirect_to FROM registry_region
+UNION ALL SELECT parcel_id, pnu, status, valid_from, valid_to, redirect_to FROM registry_rows;
+CREATE OR REPLACE TEMP TABLE registry_earlier_redirects AS
+SELECT e.parcel_id, e.pnu, 'redirected' AS status, '{to_date}' AS valid_from, NULL::VARCHAR AS valid_to,
+       c.parcel_id AS redirect_to
+FROM registry_current_ids('registry_earlier') e
+JOIN registry_current_ids('registry_chain') c ON c.pnu = e.pnu
+WHERE e.parcel_id NOT IN (SELECT parcel_id FROM registry_chain);
+INSERT INTO registry_rows SELECT * FROM registry_earlier_redirects;
 
 -- step: check
 -- `check_every_parcel_has_one_current_id` over the registry with the rows appended: every parcel

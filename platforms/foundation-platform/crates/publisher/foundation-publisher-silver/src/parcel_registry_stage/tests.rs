@@ -3,7 +3,10 @@
 //! `fixtures/python_answers.json` is what `parcel_identity` (the id, the fold, advance, upgrade),
 //! `parcel_registry_frames.advance_groups` and `lineage_review_queue` (a steward's fingerprint and
 //! resolution) made of the cases `test_parcel_registry_frames.py` and `test_lineage_review_queue.py`
-//! held, written before the job was removed. Reserved 99999 codes and 2099 dates only.
+//! held, written before the job was removed. Reserved 99999 codes and 2099 dates only. Under
+//! `parcel-identity.v2` (2026-12-09) its `jurisdiction_transfer` links read `parcel_number_change`,
+//! an identity relation of the new rules as the other was of the old, and its run ids are the same
+//! recipe over the new rules' name.
 
 use std::collections::BTreeSet;
 
@@ -11,8 +14,9 @@ use anyhow::Context as _;
 use serde_json::Value;
 
 use super::{
-    advance_groups, fingerprint, resolve_stewarded, run_id, run_step, snapshot_ids_through, step,
-    steward_resolved, LineageRow, Mode, StepRequest,
+    advance_groups, count, fingerprint, read_rules_version, resolve_stewarded, run_id, run_step,
+    snapshot_ids_through, step, steward_resolved, LineageRow, Mode, StepRequest,
+    EARLIER_ID_RULES_VERSION, ID_RULES_VERSION,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -65,6 +69,8 @@ fn stage() -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
     stage.connection().execute_batch(
         "CREATE TEMP TABLE registry_region (parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, valid_from VARCHAR, \
          valid_to VARCHAR, redirect_to VARCHAR, to_snapshot_id VARCHAR);
+         CREATE TEMP TABLE registry_earlier (parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, valid_from VARCHAR, \
+         valid_to VARCHAR, redirect_to VARCHAR);
          CREATE TEMP TABLE registry_after (pnu VARCHAR);
          CREATE TEMP TABLE registry_on_ledger (pnu VARCHAR);
          CREATE TEMP TABLE lineage_pair (predecessor_pnu VARCHAR, successor_pnu VARCHAR, relation VARCHAR, grade VARCHAR, \
@@ -562,8 +568,8 @@ fn two_identity_claims_on_one_successor_are_a_conflict() -> anyhow::Result<()> {
     let (_directory, stage) = stage()?;
     stage.connection().execute_batch(
         "INSERT INTO lineage_pair VALUES
-           ('9999910100100010000', '9999920100100010000', 'jurisdiction_transfer', 'official', 't', NULL, NULL, 'a', 'b'),
-           ('9999910100100020000', '9999920100100010000', 'jurisdiction_transfer', 'evidence_strong', 't', NULL, NULL, 'a', 'b')",
+           ('9999910100100010000', '9999920100100010000', 'parcel_number_change', 'official', 't', NULL, NULL, 'a', 'b'),
+           ('9999910100100020000', '9999920100100010000', 'jibun_change', 'official', 't', NULL, NULL, 'a', 'b')",
     )?;
     carry(&stage, "2099-09-01")?;
     let conflicts: Vec<String> = stage
@@ -605,7 +611,7 @@ fn only_the_newest_derivation_and_the_best_pair_source_are_read() -> anyhow::Res
         "INSERT INTO lineage_pair VALUES
            -- the first run linked 1 -> A; the second run withdrew it and linked 1 -> B
            ('9999910100100010000', '9999920100100010000', 'code_change', 'code_derived', 'same_lot_paired_dong', 'derived:children', to_timestamp(4070000000), 'a', 'b'),
-           ('9999910100100090000', '9999920100100010000', 'jurisdiction_transfer', 'pending', 'x', NULL, to_timestamp(4070000900), 'a', 'b'),
+           ('9999910100100090000', '9999920100100010000', 'parcel_number_change', 'pending', 'x', NULL, to_timestamp(4070000900), 'a', 'b'),
            ('9999910100100010000', '9999920100100020000', 'code_change', 'code_derived', 'same_lot_paired_dong', 'derived:children', to_timestamp(4070000900), 'a', 'b'),
            -- two pair sources for one predecessor: the official one stands
            ('9999910100100030000', '9999920100100030000', 'code_change', 'code_derived', 'same_lot_paired_dong', 'derived:parcel-jibun:x', to_timestamp(4070000900), 'a', 'b'),
@@ -668,6 +674,82 @@ fn a_read_as_of_an_edition_holds_it_and_the_ones_before() -> anyhow::Result<()> 
     );
     assert!(snapshot_ids_through(contract, "synthetic__parcel-209912").is_err());
     assert!(snapshot_ids_through(contract, "209909").is_err());
+    Ok(())
+}
+
+/// An id only the earlier chain registered (it issued one where this chain carried an older one)
+/// is redirected to this chain's id of the same PNU; an id both chains hold, or one on a PNU this
+/// chain holds no id for, writes nothing.
+#[test]
+fn an_id_only_the_earlier_chain_registered_is_redirected_to_this_chains_id() -> anyhow::Result<()> {
+    let (_directory, stage) = stage()?;
+    stage.connection().execute_batch(
+        "INSERT INTO registry_region VALUES
+           ('A', '9999910100100010000', 'current', '2099-06-01', NULL, NULL, 'synthetic__parcel-209906'),
+           ('C', '9999910100100030000', 'current', '2099-06-01', NULL, NULL, 'synthetic__parcel-209906');
+         INSERT INTO registry_earlier VALUES
+           ('A', '9999910100100010000', 'current', '2099-06-01', NULL, NULL),
+           ('A', '9999910100100010000', 'historic', NULL, '2099-09-01', NULL),
+           ('B', '9999920100100010000', 'current', '2099-09-01', NULL, NULL),
+           ('C', '9999910100100030000', 'current', '2099-06-01', NULL, NULL),
+           ('D', '9999910100100040000', 'current', '2099-09-01', NULL, NULL);
+         -- this chain's advance carried A from its old number to the new one
+         CREATE TEMP TABLE registry_rows (parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, valid_from VARCHAR, \
+         valid_to VARCHAR, redirect_to VARCHAR);
+         INSERT INTO registry_rows VALUES
+           ('A', '9999910100100010000', 'historic', NULL, '2099-09-01', NULL),
+           ('A', '9999920100100010000', 'current', '2099-09-01', NULL, NULL);",
+    )?;
+    run_step(&stage, "earlier", "2099-09-01")?;
+    assert_eq!(
+        staged_rows(&stage, "registry_earlier_redirects")?,
+        BTreeSet::from([(
+            "B".to_owned(),
+            "9999920100100010000".to_owned(),
+            "redirected".to_owned(),
+            Some("2099-09-01".to_owned()),
+            None,
+            Some("A".to_owned()),
+        )])
+    );
+    assert_eq!(count(&stage, "registry_rows")?, 3);
+    Ok(())
+}
+
+/// A reader takes this chain once it has registered, in every 시도 the earlier chain holds, the
+/// same edition or a later one, and the earlier chain until then.
+#[test]
+fn a_reader_takes_this_chain_once_it_has_caught_up() -> anyhow::Result<()> {
+    let (_directory, stage) = stage()?;
+    let connection = stage.connection();
+    connection.execute_batch(&format!(
+        "CREATE TEMP TABLE chains (pnu VARCHAR, to_snapshot_id VARCHAR, id_rules_version VARCHAR);
+         INSERT INTO chains VALUES
+           ('9999910100100010000', 'synthetic__parcel-209906', '{EARLIER_ID_RULES_VERSION}'),
+           ('9899910100100010000', 'synthetic__parcel-209909', '{EARLIER_ID_RULES_VERSION}'),
+           ('9999910100100010000', 'synthetic__parcel-209906', '{ID_RULES_VERSION}'),
+           ('9899910100100010000', 'synthetic__parcel-209906', '{ID_RULES_VERSION}');"
+    ))?;
+    let through = [
+        "synthetic__parcel-209906".to_owned(),
+        "synthetic__parcel-209909".to_owned(),
+    ];
+    assert_eq!(
+        read_rules_version(connection, "chains", &through)?,
+        EARLIER_ID_RULES_VERSION
+    );
+    // As of 209906 the earlier chain holds nothing this one lacks.
+    assert_eq!(
+        read_rules_version(connection, "chains", &through[..1])?,
+        ID_RULES_VERSION
+    );
+    connection.execute_batch(&format!(
+        "INSERT INTO chains VALUES ('9899910100100010000', 'synthetic__parcel-209909', '{ID_RULES_VERSION}')"
+    ))?;
+    assert_eq!(
+        read_rules_version(connection, "chains", &through)?,
+        ID_RULES_VERSION
+    );
     Ok(())
 }
 
