@@ -167,9 +167,11 @@ resource "aws_ecs_task_definition" "authz" {
       { name = "OPENFGA_AUTHN_PRESHARED_KEYS", valueFrom = "${aws_secretsmanager_secret.authz_key.arn}:key::" },
     ])
     readonlyRootFilesystem = true
-    # The image's own health probe (its Dockerfile's HEALTHCHECK); the gRPC health service needs no key.
+    # The image's own health probe (its Dockerfile's HEALTHCHECK); the gRPC health service needs no key. Its own
+    # timeouts are 5 s, not the probe's 1 s default: a busy server is not a dead one, and stopping it under load sends
+    # the load, with a cold cache, to its replacement (2026-12-09: eight replacements in a day; the contract's reason).
     healthCheck = {
-      command     = ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=127.0.0.1:${local.authz.grpc_port}"]
+      command     = ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=127.0.0.1:${local.authz.grpc_port}", "-connect-timeout=5s", "-rpc-timeout=5s"]
       interval    = 15
       timeout     = 10
       retries     = 3
