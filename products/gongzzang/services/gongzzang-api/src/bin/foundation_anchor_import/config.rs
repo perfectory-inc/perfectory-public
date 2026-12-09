@@ -1,15 +1,39 @@
-use std::env;
-
 use chrono::{DateTime, Utc};
+use clap::Parser;
 
 use super::error::AnchorImporterError;
 use super::util::parse_rfc3339_utc;
 use super::{
-    ANCHOR_SNAPSHOT_ID_ENV, BATCH_LIMIT_ENV, DEFAULT_BATCH_LIMIT, EVENT_ID_ENV, MANIFEST_PATH_ENV,
-    MAX_BATCH_LIMIT, OBJECT_PATHS_ENV, PUBLISHED_AT_ENV, SOURCE_GEOMETRY_VERSION_ENV,
+    ANCHOR_SNAPSHOT_ID_ENV, BATCH_LIMIT_ENV, DATABASE_URL_ENV, DEFAULT_BATCH_LIMIT, EVENT_ID_ENV,
+    MANIFEST_PATH_ENV, MAX_BATCH_LIMIT, OBJECT_PATHS_ENV, PUBLISHED_AT_ENV,
+    SOURCE_GEOMETRY_VERSION_ENV,
 };
 
+/// Every setting the importer reads, each a clap argument the environment gives (root ADR-0410
+/// R1, W137b). All optional here: [`ImporterConfig::from_env`] decides what a missing one means.
+#[derive(Debug, Parser)]
+#[command(name = "foundation-anchor-import", no_binary_name = true)]
+struct Settings {
+    #[arg(long, env = DATABASE_URL_ENV, hide_env_values = true)]
+    database_url: Option<String>,
+    #[arg(long, env = MANIFEST_PATH_ENV)]
+    manifest_path: Option<String>,
+    #[arg(long, env = OBJECT_PATHS_ENV)]
+    object_paths: Option<String>,
+    #[arg(long, env = ANCHOR_SNAPSHOT_ID_ENV)]
+    anchor_snapshot_id: Option<String>,
+    #[arg(long, env = SOURCE_GEOMETRY_VERSION_ENV)]
+    source_geometry_version: Option<String>,
+    #[arg(long, env = PUBLISHED_AT_ENV)]
+    published_at: Option<String>,
+    #[arg(long, env = EVENT_ID_ENV)]
+    event_id: Option<String>,
+    #[arg(long, env = BATCH_LIMIT_ENV)]
+    batch_limit: Option<String>,
+}
+
 pub struct ImporterConfig {
+    pub database_url: String,
     pub source: ImportSource,
     pub event_id: Option<String>,
 }
@@ -31,18 +55,26 @@ pub enum ImportSource {
 
 impl ImporterConfig {
     pub(super) fn from_env() -> Result<Self, AnchorImporterError> {
-        let event_id = optional_env(EVENT_ID_ENV);
+        let settings = Settings::parse_from(std::iter::empty::<String>());
+        let database_url = given(settings.database_url).ok_or(AnchorImporterError::MissingEnv {
+            name: DATABASE_URL_ENV,
+        })?;
+        let event_id = given(settings.event_id);
         let source = import_source_from_env_values(ImportSourceEnvValues {
-            manifest_path: optional_env(MANIFEST_PATH_ENV),
-            object_paths: optional_env(OBJECT_PATHS_ENV),
-            anchor_snapshot_id: optional_env(ANCHOR_SNAPSHOT_ID_ENV),
-            source_geometry_version: optional_env(SOURCE_GEOMETRY_VERSION_ENV),
-            published_at: optional_env(PUBLISHED_AT_ENV),
+            manifest_path: given(settings.manifest_path),
+            object_paths: given(settings.object_paths),
+            anchor_snapshot_id: given(settings.anchor_snapshot_id),
+            source_geometry_version: given(settings.source_geometry_version),
+            published_at: given(settings.published_at),
             event_id: event_id.clone(),
-            batch_limit: optional_env(BATCH_LIMIT_ENV),
+            batch_limit: given(settings.batch_limit),
         })?;
 
-        Ok(Self { source, event_id })
+        Ok(Self {
+            database_url,
+            source,
+            event_id,
+        })
     }
 }
 
@@ -121,18 +153,10 @@ fn parse_batch_limit(value: Option<&str>) -> Result<i64, AnchorImporterError> {
     Err(AnchorImporterError::InvalidBatchLimit)
 }
 
-pub fn required_env(name: &'static str) -> Result<String, AnchorImporterError> {
-    env::var(name)
+/// A setting's value trimmed, or `None` when it is missing or blank.
+fn given(value: Option<String>) -> Option<String> {
+    value
         .map(|value| value.trim().to_owned())
-        .ok()
-        .filter(|value| !value.is_empty())
-        .ok_or(AnchorImporterError::MissingEnv { name })
-}
-
-fn optional_env(name: &'static str) -> Option<String> {
-    env::var(name)
-        .map(|value| value.trim().to_owned())
-        .ok()
         .filter(|value| !value.is_empty())
 }
 

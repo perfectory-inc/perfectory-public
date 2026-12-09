@@ -17,6 +17,9 @@ use guards::migration_version_prefixes::check_migration_version_prefixes;
 struct Cli {
     #[command(subcommand)]
     guard: Guard,
+    /// `true` on GitHub Actions: findings are written as workflow annotations.
+    #[arg(long, env = "GITHUB_ACTIONS", global = true, hide = true)]
+    github_actions: Option<String>,
 }
 
 #[derive(Clone, Copy, Subcommand)]
@@ -41,7 +44,8 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    match Cli::parse().guard {
+    let cli = Cli::parse();
+    match cli.guard {
         Guard::CapabilityLayout => {
             let repo_root = resolve_repo_root()?;
             let report = check_capability_layout(&repo_root)?;
@@ -69,7 +73,7 @@ fn run() -> Result<(), String> {
             let root = env::current_dir()
                 .map_err(|error| format!("failed to resolve current directory: {error}"))?;
             let report = check_file_line_limit(&root)?;
-            let annotations = env::var("GITHUB_ACTIONS").is_ok_and(|value| value == "true");
+            let annotations = cli.github_actions.as_deref() == Some("true");
             let mut stderr = io::stderr();
             for (file, lines) in &report.warnings {
                 let line = if annotations {

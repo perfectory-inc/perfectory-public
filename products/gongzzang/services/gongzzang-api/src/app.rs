@@ -1,4 +1,3 @@
-use std::env;
 use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -21,11 +20,12 @@ use crate::backend_rate_limit::{
 };
 use crate::listing_marker_serving::ListingMarkerServingGateway;
 use crate::route_policy::RoutePolicies;
+use crate::settings::Settings;
 use crate::startup::{
     build_client_ip_source, build_complex_reader, build_foundation_webhook_secret,
     build_internal_auth_secret, build_parcel_lookup, build_photo_download_issuer,
     build_photo_upload_issuer, build_redis_pool_shared, build_verifier, connect_postgres,
-    is_production_env, required_env, StartupError,
+    is_production_env, required_setting, StartupError,
 };
 use crate::{http, routes, startup, traffic_auth_policy};
 
@@ -41,8 +41,9 @@ pub async fn run() -> ExitCode {
 
 #[allow(clippy::too_many_lines)]
 async fn async_main() -> Result<(), StartupError> {
-    let database_url = required_env("DATABASE_URL")?;
-    let dev_mode = env::var("AUTH_DEV_MODE").unwrap_or_default() == "true";
+    let settings = Settings::from_env();
+    let database_url = required_setting(settings.database_url, "DATABASE_URL")?;
+    let dev_mode = settings.auth_dev_mode.as_deref() == Some("true");
     let is_production = is_production_env();
 
     let pool = connect_postgres(&database_url).await?;
@@ -422,7 +423,9 @@ async fn async_main() -> Result<(), StartupError> {
         .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn(http::request_id::request_id_layer));
 
-    let addr = env::var("API_LISTEN_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".to_owned());
+    let addr = Settings::from_env()
+        .api_listen_addr
+        .unwrap_or_else(|| "0.0.0.0:8080".to_owned());
     tracing::info!("api listening on {addr}");
     let listener = tokio::net::TcpListener::bind(&addr)
         .await

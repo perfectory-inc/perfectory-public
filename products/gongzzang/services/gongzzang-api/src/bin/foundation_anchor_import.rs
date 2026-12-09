@@ -26,7 +26,7 @@ mod util;
 #[path = "../foundation_anchor_import.rs"]
 mod foundation_anchor_import;
 
-use config::{required_env, ImportSource, ImporterConfig};
+use config::{ImportSource, ImporterConfig};
 use error::AnchorImporterError;
 use foundation_anchor_import::{parse_anchor_manifest, parse_anchor_rows};
 use lock::acquire_optional_event_import_lock;
@@ -68,11 +68,10 @@ async fn main() -> ExitCode {
 }
 
 async fn run() -> Result<FoundationPlatformAnchorImportReport, AnchorImporterError> {
-    let database_url = required_env(DATABASE_URL_ENV)?;
     let config = ImporterConfig::from_env()?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
-        .connect(&database_url)
+        .connect(&config.database_url)
         .await?;
 
     if let ImportSource::PendingInboxBatch { batch_limit } = &config.source {

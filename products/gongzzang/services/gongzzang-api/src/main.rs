@@ -24,6 +24,7 @@ mod complex_reader;
 mod listing_marker_policy;
 mod listing_marker_serving;
 mod route_policy;
+mod settings;
 mod startup;
 mod traffic_auth_policy;
 
