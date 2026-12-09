@@ -328,10 +328,10 @@ Land = tuple[str, float]
 # A pair from these sources is an inference, so official evidence of the same change supersedes it
 # (`official_contradiction`, root ADR-0329); a steward's pair is a person's and is only reported.
 DERIVED_SOURCES = ("derived:parcel-jibun:", "derived:code-go-kr:date+name:")
-# The sources the parcel lineage reads a 동 pair from (root ADR-0645 §3·§4): the official records and the
-# code table's own rule. A code only another source holds (지번 sets, a steward, a roll-up) is still
-# open to the date + name rule.
-OFFICIAL_PAIR_SOURCES = ("official:", "derived:code-go-kr:")
+# The sources the parcel lineage reads a 동 pair from (root ADR-0645 §3·§4 and its 2026-12-09
+# addendum): the official records (공식) and the code table's date + name rule (inference A, 추정). A
+# code only another source holds (지번 sets, a steward, a roll-up) is still open to the date + name rule.
+LINEAGE_PAIR_SOURCES = ("official:", "derived:code-go-kr:")
 
 
 def own_name(row: Mapping[str, str]) -> str:
@@ -538,15 +538,15 @@ def pair_changes(
             leaves_under.setdefault(code[:2] + "00000000", []).append(code)
             leaves_under.setdefault(code[:5] + "00000", []).append(code)
     successors: dict[str, set[str]] = {}
-    # The codes a pair from `OFFICIAL_PAIR_SOURCES` holds.
-    officially_held: set[str] = set()
+    # The codes a pair from `LINEAGE_PAIR_SOURCES` holds.
+    lineage_held: set[str] = set()
     result = PairingResult()
     weight: dict[str, int] = {}
 
     def accept(old: str, new: str, source: str, verdict: str, detail: str = "") -> None:
         successors.setdefault(old, set()).add(new)
-        if source.startswith(OFFICIAL_PAIR_SOURCES):
-            officially_held.add(old)
+        if source.startswith(LINEAGE_PAIR_SOURCES):
+            lineage_held.add(old)
         result.pairs.append(
             {"old_code": old, "new_code": new, "level": code_level(old),
              "effective_date": by_code.get(new, {}).get("created_date", ""), "source": source,
@@ -843,7 +843,7 @@ def pair_changes(
 
         pending = [
             old for old in sorted(olds)
-            if code_level(old) == level and old not in officially_held and old not in answered_by_name and named(old)
+            if code_level(old) == level and old not in lineage_held and old not in answered_by_name and named(old)
         ]
         # Step 1: the unique matches.
         under_parent = {old: found for old in pending if (found := name_candidates(old, name_scopes(old)[0][1]))}
