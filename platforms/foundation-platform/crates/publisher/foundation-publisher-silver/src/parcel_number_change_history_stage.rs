@@ -371,7 +371,7 @@ impl HistorySource {
             quarantined as f64 / total as f64
         };
         let layout_held =
-            !(quarantined > self.quarantined_rows_floor && !self.quarantined_share.admits(share));
+            quarantined <= self.quarantined_rows_floor || self.quarantined_share.admits(share);
         pipes::gate_verdict(
             FILE_GATE,
             TABLE,

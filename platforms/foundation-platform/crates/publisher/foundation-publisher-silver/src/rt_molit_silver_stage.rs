@@ -266,9 +266,10 @@ pub const fn rejected_share(rows: u64, rejected: u64) -> f64 {
     }
 }
 
-/// Whether enough unmasked lots of the export `object_key` were read (the gate's `min_unmasked_lots`)
-/// and too many of them found no current parcel. A verdict read is reported as [`TABLE`]'s check of
-/// the gate (`pipes::gate_verdict`, root ADR-0647 addendum on stage 5); too few lots read none.
+/// Whether too many unmasked lots of the export `object_key` found no current parcel.
+///
+/// It is judged only once the gate's `min_unmasked_lots` were read; a verdict read is reported as
+/// [`TABLE`]'s check of the gate (`pipes::gate_verdict`, root ADR-0647 addendum on stage 5).
 ///
 /// # Errors
 /// The acceptance-gate list declares no minimum for the gate.
