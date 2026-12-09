@@ -52,6 +52,7 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
         ),
         ("build-unit-price-versions", Command::BuildUnitPriceVersions),
         ("build-place-id-versions", Command::BuildPlaceIdVersions),
+        ("build-place-link-versions", Command::BuildPlaceLinkVersions),
         (
             "build-unit-official-price-versions",
             Command::BuildUnitOfficialPriceVersions,

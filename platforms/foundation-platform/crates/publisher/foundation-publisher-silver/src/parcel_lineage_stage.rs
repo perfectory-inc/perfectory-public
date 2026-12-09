@@ -153,12 +153,20 @@ pub fn link_methods() -> anyhow::Result<Vec<LinkMethod>> {
     )
 }
 
-/// The methods a contract's `link_methods` puts in force, in its order.
+/// The stage of a method line the lineage derives with (root ADR-0646 §2.3).
+pub const LINK_STAGE: &str = "link";
+/// The stage of a method line that places a source row (`place_link_stage`).
+pub const PLACE_STAGE: &str = "place";
+
+/// The methods a contract's `link_methods` puts in force for the lineage, in its order.
+///
+/// They are its lines of stage [`LINK_STAGE`]. A line of stage [`PLACE_STAGE`] is the place links'
+/// (root ADR-0646 §2.3) and moves neither the lineage nor its rules version.
 ///
 /// # Errors
-/// A method `derive.sql` does not implement or one declared twice, a kind other than the method's
-/// own (an inference declared official would show a guess as an official record), a version that is
-/// not positive, or no method at all.
+/// A line of no known stage, a method `derive.sql` does not implement or one declared twice, a kind
+/// other than the method's own (an inference declared official would show a guess as an official
+/// record), a version that is not positive, or no method at all.
 pub fn parse_link_methods(contract: &serde_json::Value) -> anyhow::Result<Vec<LinkMethod>> {
     let listed = contract["link_methods"]
         .as_array()
@@ -168,6 +176,11 @@ pub fn parse_link_methods(contract: &serde_json::Value) -> anyhow::Result<Vec<Li
         let name = entry["method"]
             .as_str()
             .context("a link method without a name")?;
+        match entry["stage"].as_str() {
+            Some(LINK_STAGE) => {}
+            Some(PLACE_STAGE) => continue,
+            stage => anyhow::bail!("{name} has no stage {LINK_STAGE} or {PLACE_STAGE}: {stage:?}"),
+        }
         let kind = method_kind(name)?;
         ensure!(
             entry["kind"].as_str() == Some(kind.as_str()),

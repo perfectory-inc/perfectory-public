@@ -179,6 +179,8 @@ pub mod parcel_registry_stage;
 pub mod place_id_join;
 /// The place-id release's registry and bridge (root ADR-0113 §8, ADR-0481).
 pub mod place_id_release_stage;
+/// Each source row placed in the three steps of root ADR-0646, and the first Gold keyed by place id.
+pub mod place_link_stage;
 /// The register kinds' Gold in `DuckDB`: 총괄표제부, 철거·멸실 (root ADR-0450, ADR-0399).
 pub mod record_kind_stage;
 /// One vintage's unit prices in `DuckDB`, the Spark join they replace (root ADR-0317 §6).

@@ -1,0 +1,127 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "place-link",
+  "aws_jobs": [
+    {
+      "id": "gold_place_link_versions_build",
+      "dagster_group": "gold",
+      "description": "Root ADR-0646's first slice, the building register titles placed in its three steps (the publisher's build-place-link-versions through run-gold-versions): the hub's own PNU of each title (no crosswalk), the bridge read as of the title's own date with redirects followed, and the titles of each place id read through the links alone (no PNU column after step 2). DuckDB inside the publisher computes them; the publisher appends the keys whose digest changed to gold.place_link and gold.place_building_panel, one commit a table. A shadow no reader serves; its lane's SIDO narrows a run to one 시도 before the nation, and its summary reports the links of each 시도 by method and by reason.",
+      "pipeline_graph_edges": [
+        "silver-building-register-titles-to-gold-place-link",
+        "gold-place-id-bridge-to-gold-place-link",
+        "gold-place-id-registry-to-gold-place-link",
+        "silver-building-register-titles-to-gold-place-building-panel",
+        "gold-place-link-to-gold-place-building-panel"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333); a change bound here would report a source that published nothing."
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": "gold-place-link",
+      "type": "gold_table",
+      "title": "원천 행의 장소 연결(판을 쌓는 표)",
+      "description": "루트 ADR-0646 §2 의 2단계 결과 표: 원천 행마다 그 행의 날짜에 맞는 place_id 와 놓은 방법, 또는 못 놓은 이유를 한 줄씩 적는다. 열쇠는 (원천, 시도, 원천 행 열쇠)이고 PNU 는 내용 칸(source_pnu)일 뿐 열쇠가 아니다. 첫 조각은 건축물대장 표제부다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/place_link_versions_build.rs"
+      ],
+      "table_name": "gold.place_link",
+      "runtime_bindings": [
+        {
+          "kind": "lakehouse_contract",
+          "value": "gold.place_link"
+        }
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "gold-place-building-panel",
+      "type": "gold_table",
+      "title": "place_id 의 건물(판을 쌓는 표)",
+      "description": "루트 ADR-0646 §3 의 첫 Gold: place_id 마다 그 장소에 놓인 건축물대장 표제부를 모은다. 연결 표로만 읽고 PNU 칸이 없는 관계로만 잇는다(구조 가드). 아직 어떤 서빙도 읽지 않는 그림자다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/place_link_versions_build.rs"
+      ],
+      "table_name": "gold.place_building_panel",
+      "runtime_bindings": [
+        {
+          "kind": "lakehouse_contract",
+          "value": "gold.place_building_panel"
+        }
+      ],
+      "catalog": "lakekeeper"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "silver-building-register-titles",
+      "to": "gold-place-link",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "1단계: 표제부의 HUB 자체 코드(register_parcel_key)를 대응표 없이 표준 PNU 로 만들고, 기준 날짜는 Bronze 추출일(서울 날짜)이다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "gold-place-link",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "2단계: 기준 날짜를 덮는 기간의 id, 없으면 그 코드의 유일한 id, 코드쌍 줄만 있으면 code_change_official 로 놓는다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "gold-place-link",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "2단계: 넘겨진 id 는 redirect_to 를 끝까지 따라간다."
+    },
+    {
+      "from": "silver-building-register-titles",
+      "to": "gold-place-building-panel",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "3단계: 표제부 문서 칸(PNU 칸 없음)을 원천 행 열쇠로 연결 표에 잇는다."
+    },
+    {
+      "from": "gold-place-link",
+      "to": "gold-place-building-panel",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "3단계: place_id 로만 묶는다. 같은 실행이 만든 연결 행을 읽는다."
+    },
+    {
+      "from": "gold-place-building-panel",
+      "to": "building-by-pnu-section-packs",
+      "relation": "feeds",
+      "status": "planned",
+      "via": [
+        "docs/adr/0646-every-parcel-source-reaches-a-place-in-three-steps-a-pnu-as-of-its-own-date-one-bridge-to-place-id-and-joins-on-place-id-only.md"
+      ],
+      "description": "건물 패널 팩의 열쇠를 place_id 로 바꾸고 태어난 pnu10 으로 나눈다(루트 ADR-0646 §6.3, PR 6). 그때까지 이 표는 아무 서빙도 읽지 않는 그림자다."
+    }
+  ]
+}
