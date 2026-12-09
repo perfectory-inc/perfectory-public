@@ -157,8 +157,10 @@ impl RtMolitSource {
         })
     }
 
-    /// The headers that name a transaction of `dataset`: the contract's identity headers the RTMS API's items of
-    /// the kind fill as well, so both sources name one transaction alike (root ADR-0349 addendum).
+    /// The headers that name a transaction of `dataset` (root ADR-0349 addendum).
+    ///
+    /// The contract's identity headers the RTMS API's items of the kind fill as well, so both sources name one
+    /// transaction alike.
     ///
     /// # Errors
     /// The RTMS contract maps no fields of `dataset`.
@@ -1180,8 +1182,7 @@ pub fn month_changes(
     )
 }
 
-/// How a month's two sources named its transactions (root ADR-0349 addendum): held by both, by the source whose
-/// attributes win only, by the other only.
+/// How a month's two sources named its transactions (root ADR-0349 addendum).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Matched {
     /// Transactions both sources hold.
@@ -1192,8 +1193,7 @@ pub struct Matched {
     pub second_only: u64,
 }
 
-/// One source's newest object of a month, staged by [`stage_export`] at `index`, and whether it was collected
-/// after the other source's (`collected_last`).
+/// One source's newest object of a month, as [`stage_export`] staged it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MonthSource {
     /// The index [`stage_export`] staged it at.
@@ -1202,9 +1202,11 @@ pub struct MonthSource {
     pub collected_last: bool,
 }
 
-/// Merges a month's sources into `rt_deals_<out>` (`merge.sql`, root ADR-0349 addendum): `first`, the newest object
-/// of the source whose attributes win, and `second`, the other source's; either may be missing, not both. The
-/// result depends on those two objects only, so the same Bronze landed in any order gives the same rows.
+/// Merges a month's sources into `rt_deals_<out>` (`merge.sql`, root ADR-0349 addendum).
+///
+/// `first` is the newest object of the source whose attributes win, `second` the other source's; either may be
+/// missing, not both. The result depends on those two objects only, so the same Bronze landed in any order gives the
+/// same rows.
 ///
 /// # Errors
 /// Both sources are missing, or `DuckDB` fails.

@@ -71,10 +71,13 @@ struct Run {
 }
 
 impl Run {
-    /// Adds a month's owed objects to the passes: the lines its owed newest objects did not load to `rejected`, then
-    /// the month's merged rows (`rt_deals_<merged>`), new and changed names and the removal markers of the names
-    /// neither source holds any more, compared with the month's rows at the pass's head, to `pass`. Its summary line
-    /// and whether it linked fewer unmasked lots than the contract's bound.
+    /// Adds a month's owed objects to the passes. Its summary line and whether it linked fewer unmasked lots than the
+    /// contract's bound.
+    ///
+    /// To `rejected`, the lines its owed newest objects did not load; to `pass`, the month's merged rows
+    /// (`rt_deals_<merged>`): new and changed names and the removal markers of the names neither source holds any
+    /// more, compared with the month's rows at the pass's head.
+    #[allow(clippy::too_many_lines)] // the month in its order: rejected lines, the line, placement, comparison
     fn load(
         &self,
         stage: &Mutex<DuckDbParquetStage>,
@@ -198,8 +201,9 @@ impl Run {
     }
 }
 
-/// One source's newest object of a month, as the pass reads it: owed by this plan, or an earlier pass's, read again
-/// so the month merges both sources' newest objects (root ADR-0349 addendum).
+/// One source's newest object of a month, as the pass reads it (root ADR-0349 addendum).
+///
+/// Owed by this plan, or an earlier pass's read again, so the month merges both sources' newest objects.
 struct Side {
     object: PlannedObject,
     collected_at: DateTime<Utc>,
@@ -227,16 +231,18 @@ struct StagedSide {
     staged: Staged,
 }
 
-/// The newest object of each source of a (dataset, month), by `collected_at`, then key: what the month's rows are
-/// made of, whatever order its objects landed in (root ADR-0349 addendum).
+/// The newest object of each source of a (dataset, month), by `collected_at`, then key.
+///
+/// What the month's rows are made of, whatever order its objects landed in (root ADR-0349 addendum).
 #[derive(Default)]
 struct Newest<'a> {
     bulk: Option<&'a LedgerObject>,
     api: Option<&'a LedgerObject>,
 }
 
-/// [`Newest`] of every (dataset, month) of `listed`. An object of a slug this load does not read, or whose key names
-/// no month, is none of them.
+/// [`Newest`] of every (dataset, month) of `listed`.
+///
+/// An object of a slug this load does not read, or whose key names no month, is none of them.
 fn newest_by_month<'a>(
     source: &RtMolitSource,
     listed: &'a [LedgerObject],
@@ -372,9 +378,10 @@ async fn companion(
     })
 }
 
-/// Loads every month the plan under `plan_root` owes an object of and prints the summary line; whether it loaded
-/// one (a month the time budget left is the next pass's). `slugs`: the sources the plan read, whose ledger rows name
-/// each month's newest objects.
+/// Loads every month the plan under `plan_root` owes an object of and prints the summary line.
+///
+/// Whether it loaded one (a month the time budget left is the next pass's). `slugs`: the sources the plan read,
+/// whose ledger rows name each month's newest objects.
 #[allow(clippy::too_many_lines)] // the run in its order: group, fetch, stage and merge, read parcels, load, report
 async fn load(plan_root: &Path, slugs: &[String]) -> anyhow::Result<bool> {
     let started = Instant::now();
@@ -669,8 +676,7 @@ mod tests {
         })
     }
 
-    /// Root ADR-0349 addendum: a month is its newest object of each source by when the provider was asked, so the
-    /// same Bronze landed in any order merges the same two objects.
+    /// Root ADR-0349 addendum: a month is its newest object of each source by when the provider was asked.
     #[test]
     fn a_months_newest_objects_are_the_ones_asked_last_whatever_landed_last() -> anyhow::Result<()>
     {
