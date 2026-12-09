@@ -393,8 +393,56 @@ class TheCiAppliesItsOwnPermissions(unittest.TestCase):
             self.assertEqual(self.module.source_verdict(commits[0], commits[2]), "apply")
             self.assertEqual(self.module.source_verdict(commits[2], commits[2]), "apply")
             self.assertEqual(self.module.source_verdict(None, commits[0]), "apply")
+            # A record this history does not hold is neither: it fails and names it, rather than skipping every run.
+            with self.assertRaisesRegex(SystemExit, "f" * 40):
+                self.module.source_verdict("f" * 40, commits[2])
             # What the stack records: the newest change to its files up to HEAD, not HEAD.
             self.assertEqual(self.module.source_commit(self.module.contract(), {"dir": "infra/aws-ci"}), commits[2])
+
+    def test_a_rollback_by_another_run_leaves_an_older_record_and_the_next_run_applies(self) -> None:
+        # W133, 2026-12-09: run 48198058181 rolled infra/aws-ci back after a newer apply; the next runs must read the
+        # older record from the state and apply main's files again, not stand aside.
+        work, commits = self.history()
+        c = self.module.contract()
+        state = {}
+
+        def rolled_back(argv: list[str]) -> int:
+            state["source"] = os.environ["TF_VAR_source_commit"]
+            return 0
+
+        with mock.patch.object(self.module, "ROOT", work), mock.patch.object(self.module, "PLATFORM", work / "platforms" / "foundation-platform"), \
+                mock.patch.object(self.module, "work_root", return_value=work / "work"), mock.patch.object(self.module, "main", side_effect=rolled_back), \
+                mock.patch.dict(os.environ, {}, clear=False), redirect_stdout(io.StringIO()):
+            os.environ.pop("TF_VAR_source_commit", None)
+            self.module.rollback("ci", commits[3], to=commits[1])
+        self.assertEqual(state["source"], commits[1], "the rollback leaves the older record")
+
+        output = work / "github-output"
+        output.write_text("", encoding="utf-8")
+        planned = []
+        with mock.patch.object(self.module, "ROOT", work), mock.patch.object(self.module, "PLATFORM", work / "platforms" / "foundation-platform"), \
+                mock.patch.object(self.module, "contract", return_value=c), mock.patch.object(self.module, "work_root", return_value=work / "work"), \
+                mock.patch.object(self.module, "recorded_source", side_effect=lambda *args: state["source"]), \
+                mock.patch.object(self.module, "tofu", return_value=0), mock.patch.object(self.module, "account_is_the_contract_s"), \
+                mock.patch.object(self.module, "tofu_args", return_value=["tofu", "plan"]), \
+                mock.patch.object(self.module, "tofu_plan", side_effect=lambda *args: planned.append(args) or (1, "stopped here")), \
+                mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}, clear=False), redirect_stdout(io.StringIO()) as said:
+            os.environ.pop("TF_VAR_source_commit", None)
+            with self.assertRaisesRegex(SystemExit, "tofu plan of ci failed"):
+                self.module.main(["apply", "ci", "--github-output"])
+        # The next run (HEAD the fourth commit, its files last changed in the third) plans to apply, over the older record.
+        self.assertEqual(len(planned), 1, "the guard lets the apply through")
+        self.assertNotIn("nothing is applied", said.getvalue())
+        self.assertEqual(output.read_text(encoding="utf-8"), f"previous={commits[1]}\n")
+
+    def test_the_self_check_plans_the_newest_release_of_head_when_told_newest(self) -> None:
+        work = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work, True)
+        with mock.patch.object(self.module, "newest", return_value="9" * 40) as found, \
+                mock.patch.object(self.module, "plan_every_stack", return_value=("", True)) as planned, redirect_stdout(io.StringIO()):
+            self.assertEqual(self.module.main(["check-plans", "--commit", "newest"]), 0)
+        found.assert_called_once_with("HEAD")
+        planned.assert_called_once_with("9" * 40)
 
     def test_the_guard_skips_the_apply_and_says_nothing_changed(self) -> None:
         work = pathlib.Path(tempfile.mkdtemp())
