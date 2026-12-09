@@ -701,7 +701,7 @@ mod tests {
     }
 
     pub(super) fn temp_root(name: &str) -> PathBuf {
-        env::temp_dir().join(format!("{name}-{}", Uuid::new_v4()))
+        std::env::temp_dir().join(format!("{name}-{}", Uuid::new_v4()))
     }
 
     pub(super) fn unit_line(

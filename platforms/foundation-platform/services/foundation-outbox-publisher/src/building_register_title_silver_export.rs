@@ -304,7 +304,7 @@ mod tests {
         }
     }
     fn temp_root(label: &str) -> TempRoot {
-        let path = env::temp_dir().join(format!("{label}-{}", uuid::Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("{label}-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&path).unwrap_or_else(|error| panic!("temp root: {error}"));
         TempRoot(path)
     }
