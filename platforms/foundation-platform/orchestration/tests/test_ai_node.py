@@ -171,8 +171,9 @@ class TheGpuUnit(unittest.TestCase):
 
     def test_the_unit_is_what_unattended_upgrades_holds(self) -> None:
         held = NODE["patching"]["held"]
+        flavour = UNIT["kernel"].rsplit("-", 1)[1]
         for package in (UNIT["driver"]["package"], f"{UNIT['modules']}-{UNIT['kernel']}",
-                        f"linux-image-{UNIT['kernel']}"):
+                        f"{UNIT['modules']}-{flavour}", f"linux-image-{UNIT['kernel']}"):
             self.assertTrue(any(re.match(pattern, package) for pattern in held), package)
 
     def test_the_steady_state_and_the_move_are_exclusive(self) -> None:
@@ -186,6 +187,7 @@ class TheGpuUnit(unittest.TestCase):
         steps = ["gpu-unit-refused-{{ unit.kernel }}-{{ gpu_unit_driver }}",
                  'install, "{{ unit.fallback_kernel }}"',
                  '"{{ unit.driver.package }}={{ unit.driver.version }}"',
+                 "\"{{ unit.modules }}-{{ unit.kernel.split('-') | last }}\"",
                  '"{{ unit.modules }}-{{ unit.fallback_kernel }}"',
                  'argv: ["{{ tool }}", check, "{{ item }}"]',
                  'argv: ["{{ tool }}", try, "{{ unit.kernel }}"]',
