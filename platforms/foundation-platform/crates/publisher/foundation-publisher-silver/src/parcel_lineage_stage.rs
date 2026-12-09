@@ -47,9 +47,10 @@ pub const RULES_VERSION: &str = "parcel-lineage.v3";
 /// The table keeps every derivation. A bundle (edition pair and successor 시도) is read as the run
 /// its latest marker names, of the markers whose rows `raw` holds in full: a run that made no row
 /// leaves the bundle none (its one method switched off), and a marker written after `raw` was pinned
-/// is passed over until the rows are read with it. A bundle no marker names yet is read as before
-/// markers: the newest derivation of the newest rules (`parcel-lineage.v<N>`, after v3 with `+` and
-/// its link methods). The stewards' rows are read beside them. No reader reads the table any other
+/// is passed over until the rows are read with it. Every bundle holding rows has a marker since the
+/// v3 derivation's first run: a bundle with rows and no marker refuses the read, as it would show a
+/// link of an earlier derivation (its grades of more than two kinds, root ADR-0645 §8, 6d). The
+/// stewards' rows are not read (§8, the steward queue shelved). No reader reads the table any other
 /// way (`reader_tests.rs`'s guard).
 #[must_use]
 pub fn current_lineage(raw: &str, runs: Option<&str>) -> String {
@@ -77,23 +78,23 @@ pub fn current_lineage(raw: &str, runs: Option<&str>) -> String {
         },
     );
     format!(
-        "(SELECT * EXCLUDE (rules_rank, newest_rank, newest_at, marked_run) FROM (\
-           SELECT *, max(CASE WHEN rules_rank = newest_rank THEN derived_at_utc END) OVER (\
-             PARTITION BY from_snapshot_id, to_snapshot_id, substr(successor_pnu, 1, 2)) AS newest_at \
-           FROM (SELECT *, max(rules_rank) OVER (PARTITION BY from_snapshot_id, to_snapshot_id, \
-             substr(successor_pnu, 1, 2)) AS newest_rank \
-           FROM (SELECT lineage.*, latest.run_id AS marked_run, \
-                   CASE WHEN coalesce(lineage.evidence_kind, '') = 'steward' THEN NULL \
-                   ELSE TRY_CAST(regexp_extract(lineage.rules_version, '^parcel-lineage[.]v([0-9]+)([+].*)?$', 1) AS INTEGER) \
-                   END AS rules_rank \
-                 FROM {raw} AS lineage LEFT JOIN {latest} AS latest \
-                   ON latest.from_snapshot_id = lineage.from_snapshot_id \
-                     AND latest.to_snapshot_id = lineage.to_snapshot_id \
-                     AND latest.sido = substr(lineage.successor_pnu, 1, 2)))) \
-         WHERE coalesce(evidence_kind, '') = 'steward' OR derivation_run_id = marked_run \
-           OR (marked_run IS NULL AND rules_rank = newest_rank AND derived_at_utc = newest_at))"
+        "(SELECT * EXCLUDE (marked_run) FROM (\
+           SELECT lineage.*, latest.run_id AS marked_run \
+           FROM {raw} AS lineage LEFT JOIN {latest} AS latest \
+             ON latest.from_snapshot_id = lineage.from_snapshot_id \
+               AND latest.to_snapshot_id = lineage.to_snapshot_id \
+               AND latest.sido = substr(lineage.successor_pnu, 1, 2) \
+           WHERE coalesce(lineage.evidence_kind, '') <> 'steward') \
+         WHERE CASE WHEN marked_run IS NULL \
+           THEN error('{UNMARKED}: ' || from_snapshot_id || ' -> ' || to_snapshot_id || ' ' \
+             || substr(successor_pnu, 1, 2)) IS NULL \
+           ELSE derivation_run_id = marked_run END)"
     )
 }
+
+/// The refusal of a read of a bundle that holds rows and no marker ([`current_lineage`]).
+pub const UNMARKED: &str = "parcel lineage bundle without a run marker: the v3 derivation has not \
+                            reached it, so its rows would show an earlier derivation's grades";
 /// The catalog name the Spark job's provenance spelled its inputs under; part of the run id.
 const PROVENANCE_CATALOG: &str = "lakehouse";
 
