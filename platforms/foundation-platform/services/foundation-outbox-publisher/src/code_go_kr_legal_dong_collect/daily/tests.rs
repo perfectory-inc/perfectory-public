@@ -87,7 +87,7 @@ fn codes(first: usize, count: usize) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// A full table at the contract's floor, plus `extra` codes.
+/// A full table at the acceptance gate's floor, plus `extra` codes.
 fn table(extra: usize) -> anyhow::Result<String> {
     let floor = acceptance_gates::threshold_count(SIZE_GATE, "rows")?;
     page(&codes(0, usize::try_from(floor)? + extra))

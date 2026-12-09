@@ -5,7 +5,7 @@
 //! `code_go_kr_legal_dong.py`. The daily collector lands the code.go.kr 전체 표 response in Bronze;
 //! this reads the one table whose header row is the contract's, a row per code, and refuses any
 //! other shape: a reordered or renamed column, a malformed row, a repeated code, a table under the
-//! contract's floor or shrunk from the previous code.go.kr snapshot the table holds. Nothing is
+//! acceptance gate's floor or shrunk past it from the previous code.go.kr snapshot the table holds. Nothing is
 //! skipped: a dropped code later reads as an abolished one.
 //!
 //! The stage's table: `legal_dong_snapshot` (the snapshot as the table's columns).

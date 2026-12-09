@@ -1,5 +1,5 @@
 {
-  "$comment": "Root ADR-0143, ADR-0144. How the 법정동 전체 표 of 행정표준코드관리시스템 (code.go.kr) is fetched, what its response must look like, the bounds a fetched table must stay within before anything is loaded, and how changes are paired. Only downloaded data is a source: the site's 코드변경안내 notice board is not read (ADR-0144). The collector (`collect-code-go-kr-legal-dong` in services/foundation-outbox-publisher/src/code_go_kr_legal_dong_collect.rs), the parser and pairing (infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py), the parcel lineage (parcel_lineage.py), the hub exports' crosswalk check (crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs) and the tests read this file; nothing else restates these values.",
+  "$comment": "Root ADR-0143, ADR-0144. How the 법정동 전체 표 of 행정표준코드관리시스템 (code.go.kr) is fetched, what its response must look like, and how changes are paired; the bounds a fetched table must stay within before anything is loaded are the acceptance gate legal_dong_full_table_size (acceptance-gates.contract.json, root ADR-0647). Only downloaded data is a source: the site's 코드변경안내 notice board is not read (ADR-0144). The collector (`collect-code-go-kr-legal-dong` in services/foundation-outbox-publisher/src/code_go_kr_legal_dong_collect.rs), the parser and pairing (infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py), the parcel lineage (parcel_lineage.py), the hub exports' crosswalk check (crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs) and the tests read this file; nothing else restates these values.",
   "version": 1,
   "base_url": "https://www.code.go.kr",
   "request_timeout_seconds": 120,
@@ -47,7 +47,7 @@
       "법정동코드(지적)"
     ],
     "empty_result": {
-      "$comment": "What the site writes in place of rows when a query matches no code: one row, one cell, this text, with 총 0건 below the table. Measured 2026-11-07 from ai-server: the probe for stdate 2026-10-07 (no code created or abolished since) returned exactly that, and the parser refused it as a changed shape ('row 1: 1 cells, expected 11'), so every run failed from 2026-11-04, the first day the 31-day window held no change. It reads as zero rows; the full table still needs bounds.min_rows.",
+      "$comment": "What the site writes in place of rows when a query matches no code: one row, one cell, this text, with 총 0건 below the table. Measured 2026-11-07 from ai-server: the probe for stdate 2026-10-07 (no code created or abolished since) returned exactly that, and the parser refused it as a changed shape ('row 1: 1 cells, expected 11'), so every run failed from 2026-11-04, the first day the 31-day window held no change. It reads as zero rows; the full table still needs the floor of the acceptance gate legal_dong_full_table_size.",
       "text": "조회된 자료가 없습니다."
     },
     "status_words": {

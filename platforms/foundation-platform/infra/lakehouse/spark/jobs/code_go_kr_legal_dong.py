@@ -1086,7 +1086,7 @@ def stage_handoff(collect_dir: Path, state_dir: Path, contract: Mapping[str, Any
     """Validates a collection run without Spark and hands a changed table to the loader.
 
     Reads the collector manifest in `collect_dir`, refuses a full table whose shape changed
-    (`SourceFormatError`) or that shrank past the contract's bounds from the last staged one
+    (`SourceFormatError`) or that shrank past the acceptance gate's bound from the last staged one
     (`TableShrunk`). When the table's rows differ from the last staged table it writes
     `state_dir/pending/<table object>/`: the manifest, the object, and `handoff.json`. The directory
     appears in one rename and is never rewritten. An unchanged run hands nothing off and says so.
