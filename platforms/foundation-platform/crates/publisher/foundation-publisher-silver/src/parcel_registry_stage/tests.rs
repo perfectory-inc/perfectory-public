@@ -323,7 +323,7 @@ fn put_on_ledger(stage: &DuckDbParquetStage, pnus: &[&str]) -> anyhow::Result<()
 }
 
 /// The three ends of a parcel an edition lacks (root ADR-0113 2026-12-09 addendum): a lineage link
-/// at evidence_weak or stronger closes it, the land and forest ledger's not holding it closes it,
+/// at `evidence_weak` or stronger closes it, the land and forest ledger's not holding it closes it,
 /// and one the ledger holds that no such link names is missing and keeps its id.
 #[test]
 fn a_vanished_parcel_closes_on_a_link_or_the_ledger_and_is_missing_otherwise() -> anyhow::Result<()>

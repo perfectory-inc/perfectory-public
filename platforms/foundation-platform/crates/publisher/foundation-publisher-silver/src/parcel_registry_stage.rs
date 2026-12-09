@@ -870,9 +870,11 @@ fn read_inputs(
 }
 
 /// Why an advance to an edition of `to_date` in `to_sido` cannot read the land and forest ledger
-/// yet, or `None` when it can: the table has no snapshot, or its newest day in those 시도 is
-/// before the edition's (an older ledger cannot tell a closed parcel from a missing one; the table
-/// is also empty while it is rebuilt). The lane waits on it (root ADR-0113 2026-12-09 addendum).
+/// yet, or `None` when it can.
+///
+/// The table has no snapshot, or its newest day in those 시도 is before the edition's (an older
+/// ledger cannot tell a closed parcel from a missing one; the table is also empty while it is
+/// rebuilt). The lane waits on it (root ADR-0113 2026-12-09 addendum).
 ///
 /// # Errors
 /// A value is not what a 시도 prefix is, or `DuckDB` fails a read.
@@ -911,6 +913,8 @@ pub fn ledger_unready(
 /// forest ledger still holds, among its current rows (its contract's `current_row_latest`). A parcel
 /// the ledger no longer holds is closed (root ADR-0113 2026-12-09 addendum); an advance refuses a
 /// ledger [`ledger_unready`] names, which the lane waits on before it asks.
+// `{source}` is a placeholder of the SQL text, not a format argument.
+#[allow(clippy::literal_string_with_formatting_args)]
 fn on_ledger(stage: &DuckDbParquetStage, pins: Pins, request: &StepRequest) -> anyhow::Result<()> {
     if let Some(why) = ledger_unready(stage, pins, &request.to_date, &request.to_sido)? {
         bail!("an advance cannot tell a closed parcel from a missing one: {why}");
