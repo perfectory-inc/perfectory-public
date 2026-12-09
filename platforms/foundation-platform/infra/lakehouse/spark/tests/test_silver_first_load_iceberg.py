@@ -55,7 +55,8 @@ FILE_DATA_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/d
                         "a_file_data_edition_is_the_first_append_into_each_empty_table")
 FACTORY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                       "a_registered_factory_edition_is_the_first_append_into_the_empty_table")
-COMPLEX_BOUNDARY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
+COMPLEX_BOUNDARY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests/"
+                               "complex_boundary_first_load.rs::"
                                "a_complex_boundary_file_is_the_first_append_into_the_empty_table")
 REGISTRY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                        "a_parcel_registry_step_is_the_first_append_into_the_empty_table")

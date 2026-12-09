@@ -33,6 +33,7 @@ use lakehouse_infrastructure::IcebergSnapshotManifestList;
 use super::DuckDbParquetStage;
 
 mod checkpoint;
+mod complex_boundary_first_load;
 mod engine_config;
 mod kept_records;
 mod legal_dong_first_load;
@@ -942,21 +943,6 @@ async fn a_registered_factory_edition_is_the_first_append_into_the_empty_table(
     let (catalog, shape) = empty_table(root.path(), table).await?;
     let file = stage.write(&shape, &synthetic_row(table)?, "registered-factory-first")?;
     let object = "bronze/source=synthetic/factory-20990102t030405z.zip";
-    let first = first_append(&catalog, table, file, object).await?;
-    assert_eq!(first, (None, 1));
-    Ok(())
-}
-
-/// The industrial-complex boundary Silver load's first file into its empty table (root ADR-0389), as
-/// `run-complex-boundary-release` appends it on AWS (W135).
-#[tokio::test(flavor = "multi_thread")]
-async fn a_complex_boundary_file_is_the_first_append_into_the_empty_table() -> anyhow::Result<()> {
-    let table = contract("silver.industrial_complex_boundary")?;
-    let root = tempfile::tempdir()?;
-    let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
-    let (catalog, shape) = empty_table(root.path(), table).await?;
-    let file = stage.write(&shape, &synthetic_row(table)?, "complex-boundary-first")?;
-    let object = "bronze/source=synthetic/complex-boundary-20990102t030405z.zip";
     let first = first_append(&catalog, table, file, object).await?;
     assert_eq!(first, (None, 1));
     Ok(())
