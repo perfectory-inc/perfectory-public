@@ -374,6 +374,9 @@ pub struct Read {
     pub rows: u64,
     /// The lines not loaded.
     pub rejected: u64,
+    /// Of those, the deals rejected for an address the code list does not hold
+    /// (`api_pages::UNPLACED_REASONS`): not counted toward the export's quarantine.
+    pub unplaced: u64,
     /// The header's columns no Silver column carries, sorted.
     pub unrepresented: Vec<String>,
 }
@@ -466,10 +469,13 @@ pub fn stage_export(
         Ok(read) => (read.rows, read.unrepresented.clone(), None),
         Err(reason) => (0, Vec::new(), Some(reason.clone())),
     };
-    let rejected_lines = read.as_ref().map_or(0, |read| read.rejected);
+    let (rejected_lines, unplaced) = read
+        .as_ref()
+        .map_or((0, 0), |read| (read.rejected, read.unplaced));
+    // The share is of the export's lines; a deal whose address is not held is not a broken line.
     let quarantined = quarantine_reason(
-        rows,
-        rejected_lines,
+        rows + unplaced,
+        rejected_lines - unplaced,
         refused.is_some(),
         source.max_rejected_share,
     );

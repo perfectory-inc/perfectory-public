@@ -229,11 +229,14 @@ fn a_lot_is_placed_on_a_served_parcel_and_the_month_is_compared_with_itself() ->
 
 #[test]
 fn an_object_with_too_many_rejected_lines_stages_no_row_and_a_marker() -> anyhow::Result<()> {
-    // One item of three names a 리 the code list does not hold: a third of the lines, above the bound.
+    // One item of three is a deal of another month: a third of the lines broken, above the bound. (A deal
+    // whose 리 the code list does not hold is that deal's reject alone: api_pages' own tests.)
+    let mut foreign = item("5", "합성면 가상리");
+    foreign["dealMonth"] = json!(5);
     let items = [
         item("12-3", "합성면 가상리"),
         item("12-4", "합성면 가상리"),
-        item("5", "합성면 없는리"),
+        foreign,
     ];
     let (_directory, stage, staged, _) = staged_items(&items, 0.01)?;
     assert_eq!((staged.rows, staged.rejected), (0, 2));

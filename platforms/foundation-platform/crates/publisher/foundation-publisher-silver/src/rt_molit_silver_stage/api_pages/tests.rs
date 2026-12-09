@@ -42,10 +42,21 @@ fn land(jibun: &str, month: u32, sgg: &str, umd: &str) -> Value {
            "estateAgentSggNm": SIGUNGU_NAME, "sggNm": "합성시"})
 }
 
-/// A stage with the code tables of one 법정동 and the API object `pages` of `dataset` written into it.
+/// A stage with the code tables of one 법정동 and the API object `pages` of `dataset` written into it,
+/// with no quarantine bound (an object mostly rejected stages no row: its own tests below and the
+/// export's).
 fn stage_pages(
     dataset: &str,
     pages: &[Value],
+) -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage, Staged)> {
+    stage_pages_bounded(dataset, pages, 1.0)
+}
+
+/// `stage_pages` under the quarantine bound `max_rejected_share`.
+fn stage_pages_bounded(
+    dataset: &str,
+    pages: &[Value],
+    max_rejected_share: f64,
 ) -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage, Staged)> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
@@ -65,9 +76,8 @@ fn stage_pages(
         source_snapshot_id: "20990501T000000Z".to_owned(),
         path,
     };
-    // The quarantine bound (an object mostly rejected stages no row) has its own tests in the export's.
     let mut source = RtMolitSource::compiled()?;
-    source.max_rejected_share = 1.0;
+    source.max_rejected_share = max_rejected_share;
     let contract = industrial_complex_lakehouse_contract_by_table_name(TABLE)
         .context("the table's contract")?;
     let staged = stage_export(&stage, contract, &object, 0, (&source, INGESTED))?;
@@ -148,15 +158,60 @@ fn an_unresolved_name_or_a_foreign_month_is_rejected_with_its_reason() -> anyhow
             "sigungu_code_not_found"
         ]
     );
-    // The rejected table keeps each item as it came, with its page's line.
+    // The rejected table keeps each item as it came, with its place in the object: one page holds
+    // them all, and each is its own line of the table's key (source_record_id, source_line_number).
     let kept = rows(
         &stage,
         "SELECT raw_line, CAST(source_line_number AS VARCHAR) FROM rt_rejected_0 ORDER BY reason",
     )?;
-    assert!(kept.iter().all(
-        |row| row[0].as_deref().is_some_and(|raw| raw.starts_with('{'))
-            && row[1].as_deref() == Some("1")
-    ));
+    assert!(
+        kept.iter()
+            .all(|row| row[0].as_deref().is_some_and(|raw| raw.starts_with('{'))),
+        "{kept:?}"
+    );
+    let lines: Vec<Option<&str>> = kept.iter().map(|row| row[1].as_deref()).collect();
+    assert_eq!(lines, [Some("4"), Some("3"), Some("2")]);
+    Ok(())
+}
+
+#[test]
+fn a_deal_whose_address_is_not_held_is_its_own_reject_not_its_objects() -> anyhow::Result<()> {
+    // Under the contract's bound (one line in a thousand), one deal of four whose 법정동 name the code
+    // list does not hold stays that deal's reject; the other three load.
+    let share = RtMolitSource::compiled()?.max_rejected_share;
+    let unplaced = json!({"item": [
+        land("12-3", 4, "99999", "합성면 가상리"),
+        land("12-4", 4, "99999", "합성면 가상리"),
+        land("12-5", 4, "99999", "합성면 가상리"),
+        land("12-6", 4, "99999", "없는면 없는리"),
+    ]});
+    let (_directory, _stage, staged) = stage_pages_bounded(
+        "real_transaction_land_trade",
+        &[page("000", &unplaced)],
+        share,
+    )?;
+    assert_eq!(staged.quarantined, None, "{staged:?}");
+    assert_eq!((staged.rows, staged.rejected), (3, 1), "{staged:?}");
+    // A deal of another month is a broken line of the object: one of four quarantines it whole.
+    let foreign = json!({"item": [
+        land("12-3", 4, "99999", "합성면 가상리"),
+        land("12-4", 4, "99999", "합성면 가상리"),
+        land("12-5", 4, "99999", "합성면 가상리"),
+        land("12-6", 5, "99999", "합성면 가상리"),
+    ]});
+    let (_directory, _stage, staged) = stage_pages_bounded(
+        "real_transaction_land_trade",
+        &[page("000", &foreign)],
+        share,
+    )?;
+    assert!(
+        staged
+            .quarantined
+            .as_deref()
+            .is_some_and(|reason| reason.starts_with("export_quarantined")),
+        "{staged:?}"
+    );
+    assert_eq!(staged.rows, 0, "{staged:?}");
     Ok(())
 }
 

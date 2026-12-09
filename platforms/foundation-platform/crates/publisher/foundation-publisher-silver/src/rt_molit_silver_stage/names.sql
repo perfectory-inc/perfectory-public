@@ -1,8 +1,8 @@
 -- One export's rows with their names, and the lines not loaded (root ADR-0349 §2, ADR-0364): the rules of
 -- `rt_molit_real_transaction.py` `rows_of`, `identity` and `build_row`.
 --
--- Reads `records.sql`'s tables and `rt_line_rejects_{i}` (record, reason): the records the row-number
--- walk refused. A record is a row when it is not blank, not refused and names its export's month in
+-- Reads the API reader's tables (`api_pages.rs`) and `rt_line_rejects_{i}` (record, reason): the records it
+-- refused. A record is a row when it is not blank, not refused and names its export's month in
 -- `계약년월` (a record without that column does). Its fields are the header's names with its cells
 -- (a name the header repeats takes its last cell). Its name is the sha256 (first 32 hex) of
 -- `{dataset}|{month}|` and the JSON of its fields less {drop}, keys sorted, as `json.dumps(…,
