@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import acceptance_gates
 import parcel_lineage as pl
@@ -288,12 +288,6 @@ def code_level(code: str) -> str:
 LEVELS = ("sido", "sigungu", "eupmyeondong", "ri")
 
 
-def name_below_sido(full_name: str) -> tuple[str, ...]:
-    """The name without its 시도: a merger renames the 시도, never what lies under it (ADR-0113 §5)."""
-
-    return tuple(full_name.split()[1:])
-
-
 def parent_code(row: Mapping[str, str]) -> str:
     """The row's 상위지역코드, or the code above it by structure where the site leaves it blank."""
 
@@ -333,40 +327,19 @@ Land = tuple[str, float]
 
 # A pair from these sources is an inference, so official evidence of the same change supersedes it
 # (`official_contradiction`, root ADR-0329); a steward's pair is a person's and is only reported.
-DERIVED_SOURCES = ("derived:parcel-jibun:", "derived:code-go-kr:date+name:", "derived:code-go-kr:name-key:")
+DERIVED_SOURCES = ("derived:parcel-jibun:", "derived:code-go-kr:date+name:")
 # The sources the parcel lineage reads a 동 pair from (root ADR-0645 §3·§4): the official records and the
-# code table's own rules. A code only another source holds (지번 sets, a steward, a roll-up) is still
-# open to rule 4.
+# code table's own rule. A code only another source holds (지번 sets, a steward, a roll-up) is still
+# open to the date + name rule.
 OFFICIAL_PAIR_SOURCES = ("official:", "derived:code-go-kr:")
-def name_key(row: Mapping[str, str]) -> str | None:
-    """The name rule 4 matches a 읍면동 on (root ADR-0645 §4(b)): its own name, the last part of its full
-    name. None for every other level: a 리 or a 시군구 is paired by the date + name rule, the roll-up or
-    the official record."""
+
+
+def own_name(row: Mapping[str, str]) -> str:
+    """The name the date + name rule matches a code on (root ADR-0645 §4(b)): its own, the last part of
+    its full name. A 시도's is empty: a merger renames the 시도, never what lies under it (ADR-0113 §5)."""
 
     parts = row["full_name"].split()
-    return parts[-1] if code_level(row["region_cd"]) == "eupmyeondong" and parts else None
-
-
-def name_key_candidates(rows: Sequence[Mapping[str, str]]) -> dict[str, set[str]]:
-    """{abolished 읍면동: the 읍면동 codes of its name (`name_key`) created on its 폐지일}: rule 4's
-    candidates, read from the code table alone."""
-
-    created: dict[tuple[str, str], set[str]] = {}
-    for row in rows:
-        key = name_key(row)
-        born = row.get("created_date") or ""
-        if key is not None and born:
-            created.setdefault((born, key), set()).add(row["region_cd"])
-    candidates: dict[str, set[str]] = {}
-    for row in rows:
-        key = name_key(row)
-        day = row.get("abolished_date") or ""
-        if key is None or row["status"] != ABOLISHED or not day:
-            continue
-        found = created.get((day, key), set()) - {row["region_cd"]}
-        if found:
-            candidates.setdefault(row["region_cd"], set()).update(found)
-    return candidates
+    return "" if code_level(row["region_cd"]) == "sido" or not parts else parts[-1]
 
 
 def one_to_one(candidates: Mapping[str, set[str]]) -> dict[str, str]:
@@ -381,6 +354,7 @@ def one_to_one(candidates: Mapping[str, set[str]]) -> dict[str, str]:
         for old, news in candidates.items()
         if len(news) == 1 and claimed[(new := next(iter(news)))] == 1
     }
+
 
 BELOW_WAIT = re.compile(r"^\d+ codes below wait: ")
 OFFICIAL_HISTORY_MISSING = "the official parcel-number history (필지고유번호변동연혁), not collected"
@@ -469,10 +443,16 @@ def pair_changes(
     0. A pair the change table already records (`decided`: a steward's `steward:<who>`, or an
        earlier run's) stands: the ledger is append-only, so what one run recorded is not undone by
        a later run that lacks its evidence.
-    1. **Date + name** (`derived:code-go-kr:date+name:<day>`): a code created the same day, at the same level, under a related
-       parent (the same parent, or one the pairs already carry to it), whose name below the 시도 is
-       the same. Exactly one such code is a pair. It runs top-down, so a 시군구 paired here relates
-       the 읍면동 under it.
+    1. **Date + name** (`derived:code-go-kr:date+name:<day>`, root ADR-0645 §4(b)): a code created on
+       the 폐지일, at the same level, with the same own name (`own_name`), unique at the narrowest
+       scope that has one (`name_scopes`): under a related parent (the same parent, or one the pairs
+       already carry it to), where one such code is the pair even when another old code names it too
+       (a merger); else, for a 시군구 or a 읍면동, in its 시도 or one a 시도 pair carries it onto, where
+       the match must be unique both ways (`detail` `sido`), and where it is not, the candidates in
+       the 시군구 the pairs already move its 시군구 to (`sido_sigungu_move`). A 리 matches under its
+       parent only. It runs top-down, so a 시군구 paired here relates the 읍면동 under it. A code only a
+       pair of a source the parcel lineage does not read holds (지번 sets, a steward) is answered too:
+       the same code is a second pair, another code none (root ADR-0645 §3).
     2. **Official parcel-number history** (`official:parcel-history`, root ADR-0150): the
        필지고유번호변동연혁 links (`official_links`, (old PNU, new PNU, 토지이동일자 YYYYMMDD)). A
        동-level row (`is_dong_level_link`) naming exactly one current code settles it (`detail`
@@ -519,13 +499,12 @@ def pair_changes(
     tolerance = land_tolerance or land_match_tolerance(load_source_contract())
     by_code = {row["region_cd"]: row for row in rows}
     alive ={code for code, row in by_code.items() if row["status"] == EXISTS}
-    # {(생성일, level, name below the 시도): the rows}: the date + name rule's candidates, without reading
-    # every code a day created (the table's first day created most of them).
-    created: dict[tuple[str, str, tuple[str, ...]], list[Mapping[str, str]]] = {}
+    # {(생성일, level, own name): the codes}: the date + name rule's candidates, without reading every
+    # code a day created (the table's first day created most of them).
+    created: dict[tuple[str, str, str], list[str]] = {}
     for row in rows:
         if row.get("created_date", ""):
-            key = (row["created_date"], code_level(row["region_cd"]), name_below_sido(row["full_name"]))
-            created.setdefault(key, []).append(row)
+            created.setdefault((row["created_date"], code_level(row["region_cd"]), own_name(row)), []).append(row["region_cd"])
     decided_by_old: dict[str, list[Mapping[str, str]]] = {}
     for pair in decided:
         decided_by_old.setdefault(pair["old_code"], []).append(pair)
@@ -558,8 +537,6 @@ def pair_changes(
         if code_level(code) in LEAF_LEVELS:
             leaves_under.setdefault(code[:2] + "00000000", []).append(code)
             leaves_under.setdefault(code[:5] + "00000", []).append(code)
-    by_name_key = name_key_candidates(rows)
-    named_once = one_to_one(by_name_key)
     successors: dict[str, set[str]] = {}
     # The codes a pair from `OFFICIAL_PAIR_SOURCES` holds.
     officially_held: set[str] = set()
@@ -576,22 +553,43 @@ def pair_changes(
              "rule_verdict": verdict, "detail": detail}
         )
 
-    def rule_candidates(old: str) -> list[str]:
+    def named(old: str) -> bool:
         row = by_code.get(old)
-        if row is None or row["status"] != ABOLISHED or not row.get("abolished_date"):
+        return row is not None and row["status"] == ABOLISHED and bool(row.get("abolished_date"))
+
+    def name_scopes(old: str) -> list[tuple[str, Callable[[str], bool]]]:
+        """Where the date + name rule looks for `old`'s successor, narrowest first, each with the
+        `detail` it records: under its parent or a code the pairs carry the parent to (""); then, for
+        a 시군구 or a 읍면동, anywhere in its 시도 or one a 시도 pair carries it onto ("sido"). The scope
+        stops at the 시도: the table creates the same 동 name in two 시도 on one day (1988-04-23: 서울
+        동대문구 용두1동 and 대전 중구 용두1동). A 리 is matched under its parent only: its name repeats
+        across a 시도 (a 리 of 울산군 대현면 and one of 창원군 동면 share theirs)."""
+
+        parent = parent_code(by_code[old])
+        scopes: list[tuple[str, Callable[[str], bool]]] = [
+            ("", lambda new: parent_code(by_code[new]) in successors.get(parent, set()) | {parent})
+        ]
+        if code_level(old) in ("sigungu", "eupmyeondong"):
+            sidos = sido_scope(old)
+            scopes.append(("sido", lambda new: new[:2] in sidos))
+        return scopes
+
+    def name_candidates(old: str, inside: Callable[[str], bool]) -> set[str]:
+        row = by_code[old]
+        return {
+            new for new in created.get((row["abolished_date"], code_level(old), own_name(row)), [])
+            if new != old and inside(new)
+        }
+
+    def narrowest_candidates(old: str) -> list[str]:
+        """The candidates of the narrowest scope that has any: what the review lists for a person."""
+
+        if not named(old):
             return []
-        day = row["abolished_date"]
-        parent = parent_code(row)
-        parents = successors.get(parent, set()) | {parent}
-        leaf = name_below_sido(row["full_name"])
-        level = code_level(old)
-        return sorted(
-            {
-                new["region_cd"]
-                for new in created.get((day, level, leaf), [])
-                if new["region_cd"] != old and parent_code(new) in parents
-            }
-        )
+        for _, inside in name_scopes(old):
+            if found := name_candidates(old, inside):
+                return sorted(found)
+        return []
 
     no_parcels = JibunEvidence({}, {}, "")
     newly: dict[int, set[str]] = {}
@@ -826,32 +824,45 @@ def pair_changes(
                 received[_parent_at(new, level)] = received.get(_parent_at(new, level), 0) + leaf_weight(code)
         return received, sum(leaf_weight(code) for code in leaves)
 
-    # The codes the date + name rule gave one answer, accepted or given way to official evidence: rule 4
-    # is for the codes it could not answer.
-    named_by_date: set[str] = set()
+    # The codes the date + name rule answered, accepted or given way to official evidence.
+    answered_by_name: set[str] = set()
 
-    def name_key_answers() -> dict[str, tuple[str, str]]:
-        """Rule 4 (root ADR-0645 §4(b)) for the 동·리 the rules before it left: {old: (new, detail)}. A
-        pair whose two ends name each other alone (`named_once`); else, among the candidates whose 시군구
-        move those pairs and the pairs so far show (old 시군구 → new 시군구), one that is again the only
-        one both ways. A code only a recorded pair of another source holds (지번 sets, a steward) is
-        answered too: the lineage reads no such pair (root ADR-0645 §3)."""
+    def date_name_answers(level: str) -> dict[str, tuple[str, str]]:
+        """The date + name rule (root ADR-0645 §4(b)) for the codes of `level` no official or code-table
+        pair holds: {old: (new, detail)}, scope by scope (`name_scopes`). Under the parent one candidate
+        is the pair. Wider, the old code's one candidate must be no other code's, and the codes the
+        narrower scope took are no longer candidates; where two remain, the ones in a 시군구 the pairs
+        already move the old 시군구 to (old 시군구 → new 시군구) are kept, and one both ways is the pair.
+        The only case that needs this today: 2026-07-01 인천 동구 금곡동 and 서구 금곡동, with a 금곡동
+        created that day in both 제물포구 and 검단구."""
 
-        moves = {(old[:5], new[:5]) for old, news in successors.items() for new in news}
-        moves |= {(old[:5], new[:5]) for old, new in named_once.items()}
-        taken = set(named_once.values())
-        narrowed = {
-            old: {new for new in news if (old[:5], new[:5]) in moves and new not in taken}
-            for old, news in by_name_key.items()
-            if old not in named_once
-        }
-        answers = {old: (new, "name_key") for old, new in named_once.items()}
-        answers.update({old: (new, "name_key_sigungu_move") for old, new in one_to_one(narrowed).items()})
-        return {
-            old: answer
-            for old, answer in answers.items()
-            if old in olds and old not in officially_held and old not in named_by_date
-        }
+        pending = [
+            old for old in sorted(olds)
+            if code_level(old) == level and old not in officially_held and old not in answered_by_name and named(old)
+        ]
+        answers: dict[str, tuple[str, str]] = {}
+        taken: set[str] = set()
+        for index in range(2 if level in ("sigungu", "eupmyeondong") else 1):
+            candidates: dict[str, set[str]] = {}
+            for old in pending:
+                if old not in answers and (found := name_candidates(old, name_scopes(old)[index][1]) - taken):
+                    candidates[old] = found
+            if index == 0:
+                picked = {old: next(iter(news)) for old, news in candidates.items() if len(news) == 1}
+                answers.update({old: (new, "") for old, new in picked.items()})
+            else:
+                picked = one_to_one(candidates)
+                answers.update({old: (new, "sido") for old, new in picked.items()})
+                moves = {(old[:5], new[:5]) for old, news in successors.items() for new in news}
+                moves |= {(old[:5], new[:5]) for old, (new, _) in answers.items()}
+                left = {
+                    old: {new for new in news if (old[:5], new[:5]) in moves and new not in picked.values()}
+                    for old, news in candidates.items()
+                    if old not in picked
+                }
+                answers.update({old: (new, "sido_sigungu_move") for old, new in one_to_one(left).items()})
+            taken = {new for new, _ in answers.values()}
+        return answers
 
     while True:
         before_round = len(result.pairs)
@@ -877,28 +888,21 @@ def pair_changes(
                 for pair in standing:
                     accept(old, pair["new_code"], pair["source"], pair.get("rule_verdict") or "steward", pair.get("detail") or "")
                 continue
-            candidates = rule_candidates(old)
-            if len(candidates) == 1:
-                named_by_date.add(old)
+        for level in LEVELS:  # 1, top-down
+            for old, (new, detail) in sorted(date_name_answers(level).items()):
+                answered_by_name.add(old)
+                held = successors.get(old, set())
+                if held and new not in held:
+                    # A recorded pair of another source names another code: the rule adds no second
+                    # successor (a split the table never saw). The lineage reads neither and names the
+                    # code among its unpaired ones (root ADR-0645 §4(e)).
+                    continue
                 source = f"derived:code-go-kr:date+name:{by_code[old]['abolished_date']}"
-                against = official_contradiction(old, candidates[0])
+                against = official_contradiction(old, new)
                 if against:
-                    overrule(old, candidates[0], source, against)
+                    overrule(old, new, source, against)
                 else:
-                    accept(old, candidates[0], source, "rule")
-        for old, (new, detail) in sorted(name_key_answers().items()):  # 1b, rule 4
-            source = f"derived:code-go-kr:name-key:{by_code[old]['abolished_date']}"
-            held = successors.get(old, set())
-            if held and new not in held:
-                # A recorded pair of another source names another code: rule 4 adds no second
-                # successor (a split the table never saw). The lineage reads neither and names the
-                # code among its unpaired ones (root ADR-0645 §4(e)).
-                continue
-            against = official_contradiction(old, new)
-            if against:
-                overrule(old, new, source, against)
-            else:
-                accept(old, new, source, "rule", detail)
+                    accept(old, new, source, "rule", detail)
         for old in sorted((old for old in olds if old not in successors), key=order, reverse=True):
             level = code_level(old)
             if level in LEAF_LEVELS:
@@ -914,7 +918,7 @@ def pair_changes(
 
     for old in sorted((old for old in olds if old not in successors), key=order):
         row = by_code.get(old)
-        candidates = rule_candidates(old)
+        candidates = narrowest_candidates(old)
         best, share, unique = jibun_best(old)
         ev, waiting_for = evidence(old)
         before = ev.before.get(old, {}) if ev is not None else {}

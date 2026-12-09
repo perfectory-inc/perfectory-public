@@ -222,12 +222,12 @@ class PairingTest(unittest.TestCase):
         rows = merged_table()
         rows[2] = row("9811000000", "합성도 가구", "폐지", "9800000000", abolished=cg._next_day(cg._next_day(DAY)))
         result = cg.pair_changes(as_rows(table_html(rows)))
-        # Its 동 are paired by rule 4 and it by the roll-up, never by the date + name rule.
+        # Its 동 are paired by name in the 시도 and it by the roll-up, never by name at its own level.
         self.assertFalse([p for p in result.pairs if p["old_code"] == "9811000000" and "date+name" in p["source"]])
 
     def test_a_split_goes_to_the_steward(self):
         rows = merged_table()
-        # 심은 분리: 갑동이 같은 가구 아래 같은 이름의 두 동으로 나뉘었다. 규칙 4 도 둘 사이를 고르지 않는다.
+        # 심은 분리: 갑동이 같은 가구 아래 같은 이름의 두 동으로 나뉘었다. 시도 범위에서도 둘 사이를 고르지 않는다.
         rows += [row("9911010300", "합성특별시 가구 갑동", parent="9911000000", created=DAY)]
         result = cg.pair_changes(as_rows(table_html(rows)))
         review = {item["old_code"]: item for item in result.review}
@@ -280,8 +280,9 @@ class PairingTest(unittest.TestCase):
         self.assertIn("steward", next_day["counts"]["pairs_by_evidence"])
 
 
-class NameKeyRuleTest(unittest.TestCase):
-    """Rule 4 (root ADR-0645 §4(b)): the 읍면동 the date + name rule leaves, by its own name alone."""
+class DateNameScopeTest(unittest.TestCase):
+    """The date + name rule's scopes (root ADR-0645 §4(b)): the same day, the same own name, unique at
+    the narrowest scope that has one — under the parent, then in the 시도."""
 
     @staticmethod
     def pairs(*extra):
@@ -305,7 +306,7 @@ class NameKeyRuleTest(unittest.TestCase):
 
     def test_a_code_a_recorded_jibun_pair_holds_is_answered_by_the_rule_too(self):
         # 2026-07-01: 인천 중구·동구·서구 동 codes held only by an earlier run's 지번 pair, which the
-        # parcel lineage does not read (root ADR-0645 §3). Rule 4 records its own pair to the same code.
+        # parcel lineage does not read (root ADR-0645 §3). The rule records its own pair to the same code.
         table = as_rows(table_html([
             row("9700000000", "합성시", parent="0000000000", created="20000101"),
             row("9731000000", "합성시 가군", parent="9700000000", created="20000101"),
@@ -333,7 +334,7 @@ class NameKeyRuleTest(unittest.TestCase):
             row("9732000000", "합성시 나구", parent="9700000000", created=DAY),
             row("9732010100", "합성시 나구 갑동", parent="9732000000", created=DAY),
         )
-        self.assertEqual(got, {"9731010100": ("9732010100", "name_key")})
+        self.assertEqual(got, {"9731010100": ("9732010100", "sido")})
 
     def test_a_gu_set_up_the_next_day_is_not_the_same_change(self):
         # 화성 일반구 (2026-02-01, the day after the 폐지일): the 30527 동 rows carry it.
@@ -357,8 +358,45 @@ class NameKeyRuleTest(unittest.TestCase):
             row("9912010300", "합성특별시 나구 병동", parent="9912000000", created=DAY),
         ]
         got = {p["old_code"]: (p["new_code"], p["detail"]) for p in cg.pair_changes(as_rows(table_html(rows))).pairs}
-        self.assertEqual(got["9811010400"], ("9913010400", "name_key"))
-        self.assertEqual(got["9811010300"], ("9913010300", "name_key_sigungu_move"))
+        self.assertEqual(got["9811010400"], ("9913010400", "sido"))
+        self.assertEqual(got["9811010300"], ("9913010300", "sido_sigungu_move"))
+
+    def test_two_sido_merged_into_one_both_pair_to_it(self):
+        # 광주·전남 → 전남광주 (2026-07-01): under the parent one candidate is the pair even when the
+        # other old 시도 names it too. Unique both ways would lose the merger and every code below it.
+        table = as_rows(table_html([
+            row("9700000000", "합성시", "폐지", "0000000000", abolished=DAY),
+            row("9800000000", "합성도", "폐지", "0000000000", abolished=DAY),
+            row("9900000000", "합성통합시", parent="0000000000", created=DAY),
+        ]))
+        got = {p["old_code"]: (p["new_code"], p["detail"]) for p in cg.pair_changes(table).pairs}
+        self.assertEqual(got, {"9700000000": ("9900000000", ""), "9800000000": ("9900000000", "")})
+
+    def test_the_scope_stops_at_the_sido(self):
+        # 1988-04-23: the table abolished 서울 동대문구 용두1동 the day it created 대전 중구 용두1동.
+        got = self.pairs(
+            row("9731010100", "합성시 가군 갑동", "폐지", "9731000000", created="20000101", abolished=DAY),
+            row("9800000000", "합성도", parent="0000000000", created="20000101"),
+            row("9811000000", "합성도 가구", parent="9800000000", created="20000101"),
+            row("9811010100", "합성도 가구 갑동", parent="9811000000", created=DAY),
+        )
+        self.assertEqual(got, {})
+
+    def test_a_ri_matches_under_its_parent_only(self):
+        # 나군 갑리 is another 리 of the same name, not where 가군 가면 갑리 went. Once 가면 is paired into
+        # 다구, its 갑리 pairs under it.
+        got = self.pairs(
+            row("9731031000", "합성시 가군 가면", "폐지", "9731000000", created="20000101", abolished=DAY),
+            row("9731031021", "합성시 가군 가면 갑리", "폐지", "9731031000", created="20000101", abolished=DAY),
+            row("9731031022", "합성시 가군 가면 을리", "폐지", "9731031000", created="20000101", abolished=DAY),
+            row("9732000000", "합성시 나군", parent="9700000000", created="20000101"),
+            row("9732031000", "합성시 나군 나면", parent="9732000000", created="20000101"),
+            row("9732031022", "합성시 나군 나면 을리", parent="9732031000", created=DAY),
+            row("9733000000", "합성시 다구", parent="9700000000", created=DAY),
+            row("9733031000", "합성시 다구 가면", parent="9733000000", created=DAY),
+            row("9733031021", "합성시 다구 가면 갑리", parent="9733031000", created=DAY),
+        )
+        self.assertEqual(got, {"9731031000": ("9733031000", "sido"), "9731031021": ("9733031021", "")})
 
     def test_a_renamed_sigungu_whose_dongs_keep_their_names_rolls_up_from_them(self):
         rows = merged_table()
@@ -422,7 +460,7 @@ class JibunEvidenceTest(unittest.TestCase):
 
     def test_a_renamed_sigungu_rolls_up_from_its_dongs(self):
         # 심은 개편: 시군구 가구가 마구로, 그 동들도 새 이름으로 바뀌었다(시도 통합과 같은 날). 상위가
-        # 이어지지 않고 이름도 달라 날짜·이름 규칙도 규칙 4 도 못 정한다. 지번이 동을, 동이 시군구를 잇는다.
+        # 이어지지 않고 이름도 달라 날짜·이름 규칙이 어느 범위에서도 못 정한다. 지번이 동을, 동이 시군구를 잇는다.
         rows = merged_table()
         rows[3] = row("9911000000", "합성특별시 마구", parent="9900000000", created=DAY)
         rows[5] = row("9911010100", "합성특별시 마구 새갑동", parent="9911000000", created=DAY)
@@ -1183,7 +1221,7 @@ class StewardOnlyRerunTest(unittest.TestCase):
         # 다시 도는 다음 실행이 동의 짝을 새로 얻는다. 그 행들이 적재 단위가 겹쳐 조용히 버려지면 안 된다.
         rows = merged_table()
         rows[3] = row("9911000000", "합성특별시 새가구", parent="9900000000", created=DAY)
-        # The same 동 names under another new 시군구 the same day: rule 4 cannot choose either.
+        # The same 동 names under another new 시군구 the same day: the rule cannot choose in the 시도.
         rows += [row("9912000000", "합성특별시 나구", parent="9900000000", created=DAY),
                  row("9912010100", "합성특별시 나구 갑동", parent="9912000000", created=DAY),
                  row("9912010200", "합성특별시 나구 을동", parent="9912000000", created=DAY)]
