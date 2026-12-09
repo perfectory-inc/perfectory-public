@@ -3,6 +3,7 @@ once with its counts (scripts/ops/identity-ledger-export.sh), the AWS one-off fe
 (identity_ledger.py) and restores it, re-linking the owner and comparing the counts (infra/aws/identity-ledger.tf,
 identity-ledger-restore.sql). Nothing runs before the staff console's window names an export."""
 
+import hashlib
 import io
 import json
 import pathlib
@@ -23,6 +24,8 @@ EXPORT_SCRIPT = PLATFORM / "scripts" / "ops" / "identity-ledger-export.sh"
 RESTORE_SQL = PLATFORM / "infra" / "aws" / "identity-ledger-restore.sql"
 MIGRATIONS = PLATFORM.parent / "identity-platform" / "migrations"
 NAME = "2026-12-09-identity-ledger"
+DUMP = b"PGDMP\x01\x0e"
+DIGEST = hashlib.sha256(DUMP).hexdigest()
 COUNTS = {"staff": 1, "staff_role": 1, "service_principal": 4, "service_capability_grant_record": 4, "outbox_event": 1}
 
 
@@ -53,7 +56,7 @@ class Vendor:
         return {"Payload": io.BytesIO(json.dumps(answer).encode())}
 
 
-def export(counts=None, dump=b"PGDMP\x01\x0e"):
+def export(counts=None, dump=DUMP):
     prefix = collect_lane.LEDGER_EXPORTS
     return {f"{prefix}{NAME}.counts.json": json.dumps({"schema": "foundation-platform.identity-ledger-export.v1",
                                                        "tables": counts or COUNTS}).encode(),
@@ -61,7 +64,7 @@ def export(counts=None, dump=b"PGDMP\x01\x0e"):
 
 
 class TheFetch(unittest.TestCase):
-    def fetch(self, objects, name=NAME):
+    def fetch(self, objects, name=NAME, digest=None):
         store, vendor = Store(objects), Vendor()
         seen = []
 
@@ -70,7 +73,9 @@ class TheFetch(unittest.TestCase):
             return store
 
         with tempfile.TemporaryDirectory() as into:
-            counts = identity_ledger.fetch(name, into, vendor, "run-1", store_factory=store_factory)
+            dump = objects.get(f"{collect_lane.LEDGER_EXPORTS}{NAME}.dump", b"")
+            digest = digest or hashlib.sha256(dump).hexdigest()
+            counts = identity_ledger.fetch(name, digest, into, vendor, "run-1", store_factory=store_factory)
             files = {path.name: path.read_bytes() for path in pathlib.Path(into).iterdir()}
         return counts, files, store, vendor, seen
 
@@ -78,7 +83,7 @@ class TheFetch(unittest.TestCase):
         counts, files, store, vendor, seen = self.fetch(export())
         self.assertEqual(counts, COUNTS)
         self.assertEqual(json.loads(files["counts.json"]), COUNTS)
-        self.assertEqual(files["identity-ledger.dump"], b"PGDMP\x01\x0e")
+        self.assertEqual(files["identity-ledger.dump"], DUMP)
         self.assertEqual(vendor.calls, [f"{collect_lane.vendor_function(collect_lane.contract())}:{collect_lane.LEDGER_IMPORT}"])
         self.assertEqual(seen, [{"access_key_id": "rk", "secret_access_key": "rs", "session_token": "rt"}])
         # The counts first: the host writes them last, so they mark a whole export.
@@ -98,10 +103,23 @@ class TheFetch(unittest.TestCase):
             with self.subTest(counts=counts, dump=dump), self.assertRaises(collect_lane.RunFailed):
                 self.fetch(export(counts, dump))
 
-    def test_a_name_that_is_not_an_export_s_asks_nothing(self):
-        for name in ("unset", "2026-12-09-industrial-complex", "../2026-12-09-identity-ledger", f"{NAME}.dump"):
-            with self.subTest(name=name), self.assertRaises(collect_lane.RunFailed):
-                identity_ledger.fetch(name, ".", None, "run-1", store_factory=None)
+    def test_a_dump_that_is_not_the_pinned_one_is_never_restored(self):
+        # The restore runs the dump as the tables' owner and other host jobs hold the key that writes the exports'
+        # prefix: only the bytes the window's change pinned pass.
+        planted = b"PGDMP\x01\x0e" + b"GRANT"
+        with tempfile.TemporaryDirectory() as into:
+            with self.assertRaises(collect_lane.RunFailed) as raised:
+                identity_ledger.fetch(NAME, DIGEST, into, Vendor(), "run-1",
+                                      store_factory=lambda credentials: Store(export(dump=planted)))
+            self.assertEqual(list(pathlib.Path(into).iterdir()), [])
+        self.assertIn(DIGEST, str(raised.exception))
+
+    def test_a_name_or_digest_that_is_not_an_export_s_asks_nothing(self):
+        for name, digest in (("unset", DIGEST), ("2026-12-09-industrial-complex", DIGEST),
+                             ("../2026-12-09-identity-ledger", DIGEST), (f"{NAME}.dump", DIGEST), (NAME, "unset"),
+                             (NAME, DIGEST.upper()), (NAME, DIGEST[:63])):
+            with self.subTest(name=name, digest=digest), self.assertRaises(collect_lane.RunFailed):
+                identity_ledger.fetch(name, digest, ".", None, "run-1", store_factory=None)
 
 
 class OneListOfTables(unittest.TestCase):
@@ -134,11 +152,16 @@ class OneListOfTables(unittest.TestCase):
 
 
 class TheRestoreOnAws(unittest.TestCase):
-    def test_nothing_runs_until_the_window_names_an_export_and_then_only_when_the_name_changes(self):
+    def test_nothing_runs_until_the_window_pins_an_export_and_then_only_when_the_pin_changes(self):
         self.assertIsNone(body("local.identity_ledger_export"))
+        self.assertIsNone(body("local.identity_ledger_sha256"))
         run = body("terraform_data.identity_ledger")
-        self.assertEqual(run["count"], "${local.identity_runs && local.identity_ledger_export != null ? 1 : 0}")
-        self.assertEqual(run["triggers_replace"], {"export": "${local.identity_ledger_export}"})
+        self.assertEqual(run["count"], "${local.identity_runs && local.identity_ledger_export != null && "
+                                       "local.identity_ledger_sha256 != null ? 1 : 0}")
+        self.assertEqual(run["triggers_replace"], {"export": "${local.identity_ledger_export}",
+                                                   "sha256": "${local.identity_ledger_sha256}"})
+        self.assertIn('"fetch", coalesce(local.identity_ledger_export, "unset"), coalesce(local.identity_ledger_sha256, "unset")',
+                      body("aws_ecs_task_definition.identity_ledger")["container_definitions"])
         for address in ("aws_ecs_task_definition.identity_ledger", "aws_iam_role.identity_ledger"):
             self.assertIn("local.identity_runs", references(body(address)), address)
 

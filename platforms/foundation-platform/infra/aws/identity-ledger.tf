@@ -13,12 +13,17 @@
 #    re-links the staff member to the owner's subject and compares every table's rows with the export's counts
 #    (identity-ledger-restore.sql). Run again over its own restore it passes; over anything else it fails and rolls back.
 #
-# It runs when the name changes, not on a new image or definition: after the restore identity-api writes the ledger, so
-# a later run would find more rows than the export. Until the staff console's window (the staff plane's move) the name
-# is null and nothing runs; the task's definition is there from the start, so the window's apply only runs it.
+# The restore runs what the dump holds as the tables' owner, and the exports' prefix is written with the host's lakehouse
+# writer key, which other host jobs hold too. So the window's change pins the dump's sha256 beside its name, read from
+# the export and reviewed there, and `fetch` passes no other bytes.
+#
+# It runs when the name or digest changes, not on a new image or definition: after the restore identity-api writes the
+# ledger, so a later run would find more rows than the export. Until the staff console's window (the staff plane's move)
+# both are null and nothing runs; the task's definition is there from the start, so the window's apply only runs it.
 locals {
-  # The host export to restore, `<date>-identity-ledger`; set in the staff console's window, null until then.
+  # The host export to restore, `<date>-identity-ledger`, and its dump's sha256; set in the staff console's window.
   identity_ledger_export = null
+  identity_ledger_sha256 = null
   identity_ledger_volume = "move"
 }
 
@@ -67,7 +72,7 @@ resource "aws_ecs_task_definition" "identity_ledger" {
       essential = false
       # The task's volume belongs to root.
       user             = "0"
-      command          = ["python", "orchestration/dagster/aws/identity_ledger.py", "fetch", coalesce(local.identity_ledger_export, "unset"), "/move"]
+      command          = ["python", "orchestration/dagster/aws/identity_ledger.py", "fetch", coalesce(local.identity_ledger_export, "unset"), coalesce(local.identity_ledger_sha256, "unset"), "/move"]
       environment      = [{ name = "AWS_REGION", value = local.contract.region }]
       mountPoints      = [{ sourceVolume = local.identity_ledger_volume, containerPath = "/move" }]
       logConfiguration = local.identity_logs
@@ -99,9 +104,10 @@ resource "aws_ecs_task_definition" "identity_ledger" {
 }
 
 resource "terraform_data" "identity_ledger" {
-  count = local.identity_runs && local.identity_ledger_export != null ? 1 : 0
+  count = local.identity_runs && local.identity_ledger_export != null && local.identity_ledger_sha256 != null ? 1 : 0
   triggers_replace = {
     export = local.identity_ledger_export
+    sha256 = local.identity_ledger_sha256
   }
   provisioner "local-exec" {
     interpreter = ["bash"]

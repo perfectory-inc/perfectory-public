@@ -59,7 +59,10 @@
   - 내보내는 것은 `pg_dump --data-only --format=custom` 와 표마다 센 개수다. 덤프 앞뒤로 세어 다르면 아무것도 쓰지 않고 실패한다.
   - 위치는 `control/evidence/ledger_move/<날짜>-identity-ledger.dump` 와 `.counts.json` 이다. 만들기만 한다(`If-None-Match: *`). 개수 파일이 있으면 다시 쓰지 않는다.
 - **AWS 쪽:** `infra/aws/identity-ledger.tf` 의 태스크 `perfectory-platform-identity-ledger` 다.
-  `identity_ledger_export` 가 내보내기 이름을 가질 때만, 그 이름이 바뀔 때만 돈다. 직원 콘솔 창 전에는 null 이다.
+  `identity_ledger_export`(내보내기 이름)와 `identity_ledger_sha256`(덤프의 sha256)이 둘 다 있을 때만, 그 값이 바뀔 때만 돈다. 직원 콘솔 창 전에는 둘 다 null 이다.
+  - **덤프는 고정한 바이트만 복원한다.** 복원은 덤프에 든 것을 표 소유자로 실행한다. 그런데 내보내기 자리는 다른 호스트 작업도 가진 레이크하우스 쓰기 키로 쓸 수 있다.
+    그래서 창의 변경이 덤프를 읽어 보고 그 sha256 을 이름 옆에 적는다. `fetch` 는 그 값과 다른 바이트를 넘기지 않는다.
+    개수 파일은 고정하지 않는다. 개수가 바뀌면 복원의 비교가 실패할 뿐이다.
   1. `fetch` 는 코드 위치 이미지로 돈다. 원장 들이기의 발급자 별칭(내보내기 읽기만)으로 R2 에서 가져온다(`identity_ledger.py`).
   2. `restore` 는 Postgres 이미지에서 identity 이전자(표 소유자)로 돈다. `identity-ledger-restore.sql` 이 한 트랜잭션에서 다음을 한다.
      비어 있으면 복원하고 다시 잇고, 주체마다 첫 기록(`baseline_backfill`, 마이그레이션 20261016130000 과 같다)을 남긴다.
