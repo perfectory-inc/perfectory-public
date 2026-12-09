@@ -46,7 +46,8 @@ use crate::bronze_object_storage::{
     live_write_bronze_object_storage_from_env, live_write_bronze_streaming_object_storage_from_env,
     live_write_target_preflight,
 };
-use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
+use crate::public_data_control_support::write_json_file;
+use foundation_shared_kernel::settings;
 
 /// `infra/lakehouse/contracts/data-go-kr-onbid.contract.json`, as compiled in.
 pub(crate) const CONTRACT_JSON: &str =
@@ -627,29 +628,29 @@ struct Config {
 
 impl Config {
     fn from_env(contract: &SourceContract) -> anyhow::Result<Self> {
-        let service_key = required_env_value(SERVICE_KEY_ENV)?;
+        let service_key = settings::required(SERVICE_KEY_ENV)?;
         ensure!(
             !service_key.trim().is_empty(),
             "{SERVICE_KEY_ENV} must not be empty"
         );
         Ok(Self {
-            base_uri: optional_env_value(&format!("{PREFIX}_BASE_URI"))?
+            base_uri: settings::one(&format!("{PREFIX}_BASE_URI"))?
                 .unwrap_or_else(|| contract.base_url.clone())
                 .trim_end_matches('/')
                 .to_owned(),
             service_key: service_key.trim().to_owned(),
             live_write: matches!(
-                optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?
+                settings::one(&format!("{PREFIX}_LIVE_WRITE"))?
                     .map(|value| value.trim().to_ascii_lowercase())
                     .as_deref(),
                 Some("1" | "true" | "yes")
             ),
-            output_dir: PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?),
-            state_dir: PathBuf::from(required_env_value(&format!("{PREFIX}_STATE_DIR"))?),
-            metrics_dir: optional_env_value(&format!("{PREFIX}_METRICS_DIR"))?
+            output_dir: PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?),
+            state_dir: PathBuf::from(settings::required(&format!("{PREFIX}_STATE_DIR"))?),
+            metrics_dir: settings::one(&format!("{PREFIX}_METRICS_DIR"))?
                 .filter(|value| !value.trim().is_empty())
                 .map(PathBuf::from),
-            closed_owed_seed: optional_env_value(&format!("{PREFIX}_CLOSED_OWED_SEED"))?
+            closed_owed_seed: settings::one(&format!("{PREFIX}_CLOSED_OWED_SEED"))?
                 .filter(|value| !value.trim().is_empty())
                 .map(PathBuf::from),
         })
@@ -1235,7 +1236,7 @@ pub async fn run() -> anyhow::Result<()> {
     let mut announcement_media_report: Option<crate::onbid_media::MediaReport> = None;
     if config.live_write {
         live_write_target_preflight().context("Onbid collection live-write preflight failed")?;
-        let pool = ledger_pool::connect(&required_env_value("DATABASE_URL")?)
+        let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?)
             .await
             .context("failed to connect to the database for Onbid collection")?;
         let uow = PgBronzeIngestUnitOfWork::new(pool);

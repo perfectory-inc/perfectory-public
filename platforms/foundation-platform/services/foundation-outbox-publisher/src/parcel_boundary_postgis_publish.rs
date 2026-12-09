@@ -13,8 +13,8 @@ use uuid::Uuid;
 use crate::{
     parcel_projection_digest::{stream_projection_digest, ProjectionRows},
     parcel_publication_contract::{verify_quality_report, ParcelPublicationQuality},
-    public_data_control_support::{optional_bool_env, required_env_value},
 };
+use foundation_shared_kernel::settings;
 
 const CONFIRM_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_BOUNDARY_POSTGIS_PUBLISH_CONFIRM";
 const SOURCE_EVIDENCE_ENV: &str =
@@ -63,11 +63,11 @@ struct Config {
 
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
-        if optional_bool_env(CONFIRM_ENV)? != Some(true) {
+        if settings::one_switch(CONFIRM_ENV)? != Some(true) {
             bail!("{CONFIRM_ENV}=1 is required before writing parcel boundary PostGIS");
         }
         Ok(Self {
-            database_url: required_env_value("DATABASE_URL")?,
+            database_url: settings::required("DATABASE_URL")?,
             source_evidence_id: uuid_env(SOURCE_EVIDENCE_ENV)?,
         })
     }
@@ -715,5 +715,5 @@ async fn verify_final_load(
 }
 
 fn uuid_env(name: &str) -> anyhow::Result<Uuid> {
-    Uuid::parse_str(&required_env_value(name)?).with_context(|| format!("{name} must be a UUID"))
+    Uuid::parse_str(&settings::required(name)?).with_context(|| format!("{name} must be a UUID"))
 }

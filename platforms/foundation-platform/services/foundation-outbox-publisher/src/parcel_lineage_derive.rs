@@ -37,11 +37,10 @@ use foundation_publisher_silver::{
         load_inputs, stage_group, LineageGroup, LineagePins, LINEAGE_TABLE, RULES_VERSION,
     },
 };
+use foundation_shared_kernel::settings;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
-
-use crate::public_data_control_support::required_env_value;
 
 const SUMMARY_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_LINEAGE_SUMMARY";
 const DEADLINE_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_LINEAGE_DEADLINE_MINUTES";
@@ -230,8 +229,8 @@ fn count(pairs: &[Value], key: &str) -> usize {
 
 /// Derives every group of every edition pair the lineage does not hold yet and writes the summary.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    let summary_path = required_env_value(SUMMARY_ENV)?;
-    let minutes: f64 = required_env_value(DEADLINE_ENV)?
+    let summary_path = settings::required(SUMMARY_ENV)?;
+    let minutes: f64 = settings::required(DEADLINE_ENV)?
         .parse()
         .with_context(|| format!("{DEADLINE_ENV} must be a number of minutes"))?;
     if !(minutes.is_finite() && minutes > 0.0) {

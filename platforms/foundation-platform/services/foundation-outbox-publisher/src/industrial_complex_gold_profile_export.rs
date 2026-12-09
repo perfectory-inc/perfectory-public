@@ -23,11 +23,10 @@ mod profile_document;
 
 use std::{
     collections::{BTreeSet, HashMap},
-    env,
     path::{Path, PathBuf},
 };
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{ensure, Context};
 use chrono::{SecondsFormat, Utc};
 use foundation_shared_kernel::{ObjectKey, ObjectUrlTemplate};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
@@ -44,6 +43,7 @@ use crate::industrial_complex_gold_profile_store::{
 use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, TableReader};
 use complex_index::{IndexDocument, IndexEntry, IndexSource};
 use document_facts::DocumentFacts;
+use foundation_shared_kernel::settings;
 use profile_document::{GoldSnapshotProvenance, ProfileArtifact};
 
 const SUMMARY_SCHEMA_VERSION: &str =
@@ -187,13 +187,13 @@ struct ProfileExportEntry {
 
 impl ProfileExportConfig {
     fn from_env() -> anyhow::Result<Self> {
-        let confirm = optional_env(CONFIRM_ENV)?.unwrap_or_default();
+        let confirm = settings::one(CONFIRM_ENV)?.unwrap_or_default();
         ensure!(
             confirm.eq_ignore_ascii_case("true"),
             "{CONFIRM_ENV} must be true"
         );
 
-        let profile_url_template = optional_env(PROFILE_URL_TEMPLATE_ENV)?
+        let profile_url_template = settings::one(PROFILE_URL_TEMPLATE_ENV)?
             .map(|raw| {
                 ObjectUrlTemplate::parse(raw.as_str())
                     .map_err(|error| anyhow::anyhow!("{PROFILE_URL_TEMPLATE_ENV} {error}"))
@@ -202,21 +202,21 @@ impl ProfileExportConfig {
 
         Ok(Self {
             output: ProfileOutputConfig::parse(
-                optional_env(OUTPUT_STORAGE_DRIVER_ENV)?
+                settings::one(OUTPUT_STORAGE_DRIVER_ENV)?
                     .unwrap_or_else(|| "local".to_owned())
                     .as_str(),
-                local_root(optional_env(OUTPUT_ROOT_ENV)?),
+                local_root(settings::one(OUTPUT_ROOT_ENV)?),
             )
             .with_context(|| format!("{OUTPUT_STORAGE_DRIVER_ENV}/{OUTPUT_ROOT_ENV}"))?,
             profile_url_template,
-            expected_row_count: optional_env(EXPECTED_ROW_COUNT_ENV)?
+            expected_row_count: settings::one(EXPECTED_ROW_COUNT_ENV)?
                 .map(|value| parse_positive_u64(value.as_str(), EXPECTED_ROW_COUNT_ENV))
                 .transpose()?,
-            max_concurrency: optional_env(MAX_CONCURRENCY_ENV)?
+            max_concurrency: settings::one(MAX_CONCURRENCY_ENV)?
                 .map(|value| parse_max_concurrency(value.as_str()))
                 .transpose()?
                 .unwrap_or(DEFAULT_MAX_CONCURRENCY),
-            summary_path: optional_env(SUMMARY_PATH_ENV)?.map(PathBuf::from),
+            summary_path: settings::one(SUMMARY_PATH_ENV)?.map(PathBuf::from),
         })
     }
 }
@@ -499,14 +499,6 @@ fn write_summary(path: &Path, summary: &ProfileExportSummary) -> anyhow::Result<
         .context("failed to serialize the Gold profile export summary")?;
     std::fs::write(path, payload)
         .with_context(|| format!("failed to write the summary {}", path.display()))
-}
-
-fn optional_env(name: &str) -> anyhow::Result<Option<String>> {
-    match env::var(name) {
-        Ok(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
-        Ok(_) | Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    }
 }
 
 fn parse_positive_u64(value: &str, name: &str) -> anyhow::Result<u64> {

@@ -26,9 +26,9 @@
 //!   from a neighbouring row: a complex whose source states no completion date has no completion
 //!   date, and the canonical row says so.
 
-use std::{env, sync::Arc};
+use std::sync::Arc;
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{ensure, Context};
 use catalog_application::ports::{UpsertIndustrialComplexEffect, UpsertIndustrialComplexOutcome};
 use catalog_application::{
     IndustrialComplexCatalogRow, UpsertIndustrialComplexCatalogRows,
@@ -53,7 +53,7 @@ use uuid::Uuid;
 
 use crate::complex_catalog_current::{self, CATALOG_VERSIONS};
 use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
-use crate::public_data_control_support::required_env_value;
+use foundation_shared_kernel::settings;
 
 const SUMMARY_SCHEMA_VERSION: &str =
     "foundation-platform.industrial_complex_canonical_load_summary.v1";
@@ -165,17 +165,17 @@ struct CanonicalLoadConfig {
 
 impl CanonicalLoadConfig {
     fn from_env() -> anyhow::Result<Self> {
-        let confirm = optional_env(CONFIRM_ENV)?.unwrap_or_default();
+        let confirm = settings::one(CONFIRM_ENV)?.unwrap_or_default();
         ensure!(
             confirm.eq_ignore_ascii_case("true"),
             "{CONFIRM_ENV} must be true"
         );
         Ok(Self {
-            database_url: required_env_value(DATABASE_URL_ENV)?,
-            expected_row_count: optional_env(EXPECTED_ROW_COUNT_ENV)?
+            database_url: settings::required(DATABASE_URL_ENV)?,
+            expected_row_count: settings::one(EXPECTED_ROW_COUNT_ENV)?
                 .map(|value| parse_positive_u64(value.as_str(), EXPECTED_ROW_COUNT_ENV))
                 .transpose()?,
-            summary_path: optional_env(SUMMARY_PATH_ENV)?.map(PathBuf::from),
+            summary_path: settings::one(SUMMARY_PATH_ENV)?.map(PathBuf::from),
         })
     }
 }
@@ -492,14 +492,6 @@ fn write_summary(path: &Path, summary: &CanonicalLoadSummary) -> anyhow::Result<
         .context("failed to serialize the industrial-complex canonical load summary")?;
     std::fs::write(path, payload)
         .with_context(|| format!("failed to write the summary {}", path.display()))
-}
-
-fn optional_env(name: &str) -> anyhow::Result<Option<String>> {
-    match env::var(name) {
-        Ok(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
-        Ok(_) | Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    }
 }
 
 fn parse_positive_u64(value: &str, name: &str) -> anyhow::Result<u64> {

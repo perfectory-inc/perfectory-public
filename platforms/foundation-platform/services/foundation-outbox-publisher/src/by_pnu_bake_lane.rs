@@ -36,10 +36,8 @@ use foundation_publisher_core::{by_pnu_gateway_contract::ByPnuLane, pipes};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{
-    gold_versions_support::PARCEL_SOURCE_CONTRACT, lineage_stewardship_lane::read_json,
-    public_data_control_support::required_env_value,
-};
+use crate::{gold_versions_support::PARCEL_SOURCE_CONTRACT, lineage_stewardship_lane::read_json};
+use foundation_shared_kernel::settings;
 
 mod plan;
 
@@ -55,7 +53,7 @@ const PROGRESS: &str = "in-progress-packs.json";
 const SHARD_PLAN: &str = "shard-plan.txt";
 
 fn lane_env(name: &str) -> anyhow::Result<String> {
-    required_env_value(&format!("{PREFIX}_{name}"))
+    Ok(settings::required(&format!("{PREFIX}_{name}"))?)
 }
 
 /// One run of the lane's bake.
@@ -79,9 +77,7 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
         lane,
         work: PathBuf::from(lane_env("OUTPUT_DIR")?),
         state: PathBuf::from(lane_env("STATE_DIR")?),
-        forced: crate::public_data_control_support::optional_env_value(&format!(
-            "{PREFIX}_FORCE_FULL_REASON"
-        ))?,
+        forced: settings::one(&format!("{PREFIX}_FORCE_FULL_REASON"))?,
     };
     let word = bake.run()?;
     pipes::outcome(word, None);

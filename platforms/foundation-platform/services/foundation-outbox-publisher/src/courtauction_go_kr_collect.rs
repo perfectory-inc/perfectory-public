@@ -59,7 +59,8 @@ use crate::bronze_object_storage::{
     live_write_target_preflight,
 };
 use crate::media_store::MediaStore;
-use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
+use crate::public_data_control_support::write_json_file;
+use foundation_shared_kernel::settings;
 
 /// `infra/lakehouse/contracts/courtauction-go-kr.contract.json`, as compiled in.
 pub(crate) const CONTRACT_JSON: &str =
@@ -275,7 +276,10 @@ pub(crate) fn may_ask(switches: &Path, at: DateTime<Utc>) -> anyhow::Result<bool
 }
 
 fn switches_dir() -> PathBuf {
-    std::env::var_os(SWITCHES_DIR_ENV).map_or_else(|| PathBuf::from(SWITCHES_DIR), PathBuf::from)
+    settings::one(SWITCHES_DIR_ENV)
+        .ok()
+        .flatten()
+        .map_or_else(|| PathBuf::from(SWITCHES_DIR), PathBuf::from)
 }
 
 /// Why a run ended before every page was read, if it did.
@@ -673,17 +677,17 @@ fn appraisal_reports_on(raw: Option<&str>) -> anyhow::Result<bool> {
 impl Config {
     fn from_env(contract: &SourceContract) -> anyhow::Result<Self> {
         Ok(Self {
-            base_uri: optional_env_value(&format!("{PREFIX}_BASE_URI"))?
+            base_uri: settings::one(&format!("{PREFIX}_BASE_URI"))?
                 .unwrap_or_else(|| contract.base_url.clone()),
             live_write: matches!(
-                optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?
+                settings::one(&format!("{PREFIX}_LIVE_WRITE"))?
                     .map(|value| value.trim().to_ascii_lowercase())
                     .as_deref(),
                 Some("1" | "true" | "yes")
             ),
-            output_dir: PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?),
+            output_dir: PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?),
             appraisal_reports: appraisal_reports_on(
-                optional_env_value(&format!("{PREFIX}_APPRAISAL_REPORTS"))?.as_deref(),
+                settings::one(&format!("{PREFIX}_APPRAISAL_REPORTS"))?.as_deref(),
             )?,
         })
     }
@@ -988,7 +992,7 @@ pub async fn run() -> anyhow::Result<()> {
     let streaming;
     let (live, files) = if config.live_write {
         live_write_target_preflight().context("court auction live-write preflight failed")?;
-        let pool = ledger_pool::connect(&required_env_value("DATABASE_URL")?).await?;
+        let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?).await?;
         uow = PgBronzeIngestUnitOfWork::new(pool);
         storage = live_write_bronze_object_storage_from_env().await?;
         streaming = live_write_bronze_streaming_object_storage_from_env().await?;

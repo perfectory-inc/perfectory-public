@@ -48,10 +48,10 @@ use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::{
-    public_data_control_support::required_env_value,
     silver_load_lane::{contract, locked, TablePass},
     vworld_parcel_edition_collect::source_contract_read,
 };
+use foundation_shared_kernel::settings;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_LINEAGE_STEWARDSHIP";
 /// The variable the rules read the parcel source contract from (`vworld_parcel_editions.CONTRACT_ENV`).
@@ -66,7 +66,7 @@ const REVIEW_CONFIRM: &str = "FOUNDATION_PLATFORM_LINEAGE_REVIEW_LOAD_CONFIRM";
 const QUEUE_UNITS: [&str; 2] = ["parcel", "place_reference"];
 
 fn lane_env(name: &str) -> anyhow::Result<String> {
-    required_env_value(&format!("{PREFIX}_{name}"))
+    Ok(settings::required(&format!("{PREFIX}_{name}"))?)
 }
 
 /// One run of the lane's steps: the pairing, or the lineage.

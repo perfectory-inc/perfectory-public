@@ -39,9 +39,9 @@ use serde_json::json;
 
 use crate::{
     onbid_silver_load::{contract, locked, seconds},
-    public_data_control_support::required_env_value,
     silver_load_lane::{run_passes, silver_load_settings, LanePlan, PlanSource, TablePass},
 };
+use foundation_shared_kernel::settings;
 
 const HANDOFF_DIR_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_NUMBER_CHANGE_HANDOFF_DIR";
 const SUMMARY_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_NUMBER_CHANGE_SUMMARY_OUTPUT";
@@ -50,7 +50,7 @@ const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_NUMBER_CHANGE_HISTORY_
 
 /// Loads every file of the handoff and prints the summary line.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    let handoff_dir = PathBuf::from(required_env_value(HANDOFF_DIR_ENV)?);
+    let handoff_dir = PathBuf::from(settings::required(HANDOFF_DIR_ENV)?);
     let source = HistorySource::compiled()?;
     // Every file is read and checked before anything is opened: a changed shape reaches no catalog.
     let objects = read_handoff(&source, &handoff_dir)?;
@@ -77,7 +77,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
             window_days,
             max_objects,
         }],
-        work: Path::new(&required_env_value(LANE_OUTPUT_ENV)?).join("plan"),
+        work: Path::new(&settings::required(LANE_OUTPUT_ENV)?).join("plan"),
         always_load: false,
     };
     run_passes(&lane, |plan_dir| async move {
@@ -148,7 +148,7 @@ async fn load(
         // The unit's limit is set from this (root ADR-0455): the most its cgroup held this run.
         "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
     });
-    if let Ok(path) = std::env::var(SUMMARY_OUTPUT_ENV) {
+    if let Some(path) = settings::one(SUMMARY_OUTPUT_ENV)? {
         write_json(Path::new(&path), &serde_json::to_string_pretty(&summary)?)?;
     }
     println!("parcel-number-change-history-summary-json {summary}");

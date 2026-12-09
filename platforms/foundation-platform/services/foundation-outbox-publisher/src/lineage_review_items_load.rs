@@ -6,24 +6,23 @@
 //! back in time. This command only reads the file and reports what changed.
 
 use anyhow::{bail, Context};
+use foundation_shared_kernel::settings;
 use stewardship_domain::handoff::parse_handoff;
 use stewardship_infrastructure::PgLineageStewardshipStore;
-
-use crate::public_data_control_support::{optional_bool_env, required_env_value};
 
 const INPUT_ENV: &str = "FOUNDATION_PLATFORM_LINEAGE_REVIEW_HANDOFF_INPUT";
 const CONFIRM_ENV: &str = "FOUNDATION_PLATFORM_LINEAGE_REVIEW_LOAD_CONFIRM";
 
 pub(crate) async fn run() -> anyhow::Result<()> {
-    if !optional_bool_env(CONFIRM_ENV)?.unwrap_or(false) {
+    if !settings::one_switch(CONFIRM_ENV)?.unwrap_or(false) {
         bail!("{CONFIRM_ENV}=true is required: this command replaces catalog.lineage_review_item");
     }
-    let path = required_env_value(INPUT_ENV)?;
+    let path = settings::required(INPUT_ENV)?;
     let text = std::fs::read_to_string(&path).with_context(|| format!("cannot read {path}"))?;
     let handoff =
         parse_handoff(&text).with_context(|| format!("{path} is not a whole review queue"))?;
     let pool =
-        foundation_publisher_core::ledger_pool::connect(&required_env_value("DATABASE_URL")?)
+        foundation_publisher_core::ledger_pool::connect(&settings::required("DATABASE_URL")?)
             .await
             .context("cannot connect to the Foundation database")?;
     let verdict = PgLineageStewardshipStore::new(pool)

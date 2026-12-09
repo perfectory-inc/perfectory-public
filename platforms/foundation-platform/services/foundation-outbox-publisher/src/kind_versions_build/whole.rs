@@ -23,8 +23,8 @@ use super::{
 use crate::{
     gold_versions_commit::{self as versions, Commit, RECORDED_EXPLANATION_PROPERTY},
     gold_versions_support::{contract, max_row_loss_fraction_of, write_summary},
-    public_data_control_support::required_env_value,
 };
+use foundation_shared_kernel::settings;
 
 /// The label a whole-table lane's checks report as their part: the table is one.
 const WHOLE: &str = "national";
@@ -37,7 +37,7 @@ pub(super) async fn run(
 ) -> anyhow::Result<()> {
     let table = kind.table;
     let started = Instant::now();
-    let summary_path = required_env_value(super::SUMMARY_ENV)?;
+    let summary_path = settings::required(super::SUMMARY_ENV)?;
     let published_at_utc = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let versions_contract = contract(table)?;
     let content_columns = content_columns(versions_contract);

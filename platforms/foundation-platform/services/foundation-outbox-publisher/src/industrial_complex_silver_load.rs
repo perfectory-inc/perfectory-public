@@ -46,8 +46,9 @@ use lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES;
 use serde_json::{json, Value};
 
 use crate::bronze_ledger_objects::{ledger_from_env, objects_of, LedgerObject};
-use crate::public_data_control_support::{required_env_value, write_json_file};
+use crate::public_data_control_support::write_json_file;
 use crate::silver_load_lane::{locked, TablePass};
+use foundation_shared_kernel::settings;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_SILVER";
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_SILVER_OUTPUT_DIR";
@@ -163,7 +164,7 @@ fn mirror_path(root: &Path, key: &str) -> anyhow::Result<PathBuf> {
 /// The ledger, R2 or the catalog cannot be read, a source has no object, or a file cannot be
 /// written.
 pub(crate) async fn plan() -> anyhow::Result<()> {
-    plan_in(&PathBuf::from(required_env_value(&format!(
+    plan_in(&PathBuf::from(settings::required(&format!(
         "{PREFIX}_WORK_DIR"
     ))?))
     .await
@@ -273,9 +274,9 @@ pub(crate) fn planned_keys(plan: &Value) -> anyhow::Result<Vec<String>> {
 /// # Errors
 /// The plan or the export cannot be read, a gate refuses the export, or the commit fails.
 pub(crate) async fn load() -> anyhow::Result<()> {
-    let work = PathBuf::from(required_env_value(&format!("{PREFIX}_WORK_DIR"))?);
-    let export = PathBuf::from(required_env_value(&format!("{PREFIX}_EXPORT_PATH"))?);
-    let live = std::env::var(format!("{PREFIX}_LIVE_WRITE")).is_ok_and(|value| value.trim() == "1");
+    let work = PathBuf::from(settings::required(&format!("{PREFIX}_WORK_DIR"))?);
+    let export = PathBuf::from(settings::required(&format!("{PREFIX}_EXPORT_PATH"))?);
+    let live = settings::one_switch(&format!("{PREFIX}_LIVE_WRITE"))?.unwrap_or(false);
     load_from(&work, &export, live).await.map(|_| ())
 }
 
@@ -285,7 +286,7 @@ pub(crate) async fn load() -> anyhow::Result<()> {
 /// # Errors
 /// As the four steps.
 pub(crate) async fn run_lane() -> anyhow::Result<()> {
-    let work = PathBuf::from(required_env_value(LANE_OUTPUT_ENV)?).join("run");
+    let work = PathBuf::from(settings::required(LANE_OUTPUT_ENV)?).join("run");
     match std::fs::remove_dir_all(&work) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
             return Err(error).with_context(|| format!("failed to clear {}", work.display()));

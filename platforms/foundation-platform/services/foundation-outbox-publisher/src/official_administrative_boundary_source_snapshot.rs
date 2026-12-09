@@ -1,6 +1,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -10,8 +10,9 @@ use serde_json::Value as JsonValue;
 use sha2::{Digest, Sha256};
 
 use crate::public_data_control_support::{
-    env_path, git_head, read_json, repo_relative_path, resolve_repo_path, utc_now, write_json_file,
+    git_head, read_json, repo_relative_path, resolve_repo_path, utc_now, write_json_file,
 };
+use foundation_shared_kernel::settings;
 
 const SOURCE_ROW_SCHEMA_VERSION: &str =
     "foundation-platform.official_administrative_scope_source_row.v1";
@@ -55,18 +56,19 @@ struct WriteConfig {
 
 impl WriteConfig {
     fn from_env() -> anyhow::Result<Self> {
-        if !env_bool(
+        if !settings::one_switch(
             "FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_CONFIRM",
-            false,
-        )? {
+        )?
+        .unwrap_or(false)
+        {
             bail!(
                 "ConfirmOfficialAdministrativeBoundarySourceWrite is required before writing official administrative boundary source snapshot"
             );
         }
-        let source_snapshot_id = env_string(
+        let source_snapshot_id = settings::one(
             "FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_SNAPSHOT_ID",
-            "",
-        )?;
+        )?
+        .unwrap_or_default();
         if source_snapshot_id.trim().is_empty() {
             bail!("SourceSnapshotId is required");
         }
@@ -75,10 +77,10 @@ impl WriteConfig {
         {
             bail!("SourceSnapshotId must use the iceberg: lineage contract");
         }
-        let valid_from_raw = env_string(
+        let valid_from_raw = settings::one(
             "FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_VALID_FROM_UTC",
-            "",
-        )?;
+        )?
+        .unwrap_or_default();
         if valid_from_raw.trim().is_empty() {
             bail!("ValidFromUtc is required");
         }
@@ -90,22 +92,20 @@ impl WriteConfig {
         let valid_from_utc = parsed_valid_from
             .with_timezone(&chrono::Utc)
             .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-        let source_provider = env_string(
-            "FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_PROVIDER",
-            DEFAULT_SOURCE_PROVIDER,
-        )?;
+        let source_provider =
+            settings::one("FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_PROVIDER")?
+                .unwrap_or_else(|| DEFAULT_SOURCE_PROVIDER.to_owned());
         if source_provider.trim().is_empty() {
             bail!("SourceProvider is required");
         }
         if FORBIDDEN_SOURCE_PROVIDERS.contains(&source_provider.as_str()) {
             bail!("SourceProvider must not be provider parcel data");
         }
-        let source_srid = env_string(
-            "FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_SRID",
-            "4326",
-        )?
-        .parse::<i64>()
-        .context("SourceSrid must be an integer")?;
+        let source_srid =
+            settings::one("FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_SRID")?
+                .unwrap_or_else(|| "4326".to_owned())
+                .parse::<i64>()
+                .context("SourceSrid must be an integer")?;
         if source_srid != 4326 {
             bail!(
                 "SourceSrid must be 4326; transform official SHP/GeoPackage inputs to WGS84 GeoJSON before this writer"
@@ -116,46 +116,25 @@ impl WriteConfig {
         Ok(Self {
             input_geojson_path: resolve_repo_path(
                 &root,
-                &env_path(
-                    "FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_INPUT_GEOJSON_PATH",
-                    DEFAULT_INPUT_GEOJSON_PATH,
-                )?,
+                &settings::one("FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_INPUT_GEOJSON_PATH")?.map_or_else(|| PathBuf::from(DEFAULT_INPUT_GEOJSON_PATH), PathBuf::from),
                 "InputGeoJsonPath",
             )?,
             output_path: resolve_repo_path(
                 &root,
-                &env_path(
-                    "FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_OUTPUT_PATH",
-                    DEFAULT_OUTPUT_PATH,
-                )?,
+                &settings::one("FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_OUTPUT_PATH")?.map_or_else(|| PathBuf::from(DEFAULT_OUTPUT_PATH), PathBuf::from),
                 "OutputPath",
             )?,
             evidence_path: resolve_repo_path(
                 &root,
-                &env_path(
-                    "FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_EVIDENCE_PATH",
-                    DEFAULT_EVIDENCE_PATH,
-                )?,
+                &settings::one("FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_EVIDENCE_PATH")?.map_or_else(|| PathBuf::from(DEFAULT_EVIDENCE_PATH), PathBuf::from),
                 "EvidencePath",
             )?,
             source_snapshot_id,
             source_provider,
-            code_property: env_string(
-                "FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_CODE_PROPERTY",
-                DEFAULT_CODE_PROPERTY,
-            )?,
-            name_property: env_string(
-                "FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_NAME_PROPERTY",
-                DEFAULT_NAME_PROPERTY,
-            )?,
-            parent_code_property: env_string(
-                "FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_PARENT_CODE_PROPERTY",
-                DEFAULT_PARENT_CODE_PROPERTY,
-            )?,
-            parent_name_property: env_string(
-                "FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_PARENT_NAME_PROPERTY",
-                DEFAULT_PARENT_NAME_PROPERTY,
-            )?,
+            code_property: settings::one("FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_CODE_PROPERTY")?.unwrap_or_else(|| DEFAULT_CODE_PROPERTY.to_owned()),
+            name_property: settings::one("FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_NAME_PROPERTY")?.unwrap_or_else(|| DEFAULT_NAME_PROPERTY.to_owned()),
+            parent_code_property: settings::one("FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_PARENT_CODE_PROPERTY")?.unwrap_or_else(|| DEFAULT_PARENT_CODE_PROPERTY.to_owned()),
+            parent_name_property: settings::one("FOUNDATION_PLATFORM_OFFICIAL_ADMINISTRATIVE_BOUNDARY_SOURCE_PARENT_NAME_PROPERTY")?.unwrap_or_else(|| DEFAULT_PARENT_NAME_PROPERTY.to_owned()),
             source_srid,
             valid_from_utc,
             root,
@@ -468,29 +447,9 @@ fn json_sha256(value: &JsonValue) -> anyhow::Result<String> {
     ))
 }
 
-fn env_string(name: &str, default: &str) -> anyhow::Result<String> {
-    match env::var(name) {
-        Ok(value) if !value.trim().is_empty() => Ok(value),
-        Ok(_) | Err(env::VarError::NotPresent) => Ok(default.to_owned()),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    }
-}
-
-fn env_bool(name: &str, default: bool) -> anyhow::Result<bool> {
-    match env::var(name) {
-        Ok(value) if value.trim().is_empty() => Ok(default),
-        Ok(value) => match value.trim().to_ascii_lowercase().as_str() {
-            "1" | "true" | "yes" => Ok(true),
-            "0" | "false" | "no" => Ok(false),
-            _ => bail!("{name} must be a boolean"),
-        },
-        Err(env::VarError::NotPresent) => Ok(default),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    }
-}
-
 fn repo_root() -> anyhow::Result<PathBuf> {
-    let root = env_path("FOUNDATION_PLATFORM_REPO_ROOT", ".")?;
+    let root = settings::one("FOUNDATION_PLATFORM_REPO_ROOT")?
+        .map_or_else(|| PathBuf::from("."), PathBuf::from);
     let root = fs::canonicalize(&root)
         .with_context(|| format!("failed to resolve repo root {}", root.display()))?;
     Ok(normalize_windows_verbatim_path(root))

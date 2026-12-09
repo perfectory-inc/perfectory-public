@@ -58,8 +58,8 @@ use crate::{
     },
     gold_versions_support::{contract, write_summary},
     onbid_silver_load::{served_snapshot_id, PARCEL_SOURCE},
-    public_data_control_support::required_env_value,
 };
+use foundation_shared_kernel::settings;
 
 const REGISTRY: &str = "gold.place_id_registry";
 const BRIDGE: &str = "gold.place_id_bridge";
@@ -160,7 +160,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         Err(error) => match error.downcast_ref::<versions::InputNotReady>() {
             Some(waiting) => {
                 write_summary(
-                    &required_env_value(SUMMARY_ENV)?,
+                    &settings::required(SUMMARY_ENV)?,
                     &json!({"job": JOB, "table": REGISTRY, "outcome": "waiting",
                             "waiting_for": waiting.0}),
                 )?;
@@ -176,7 +176,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 #[allow(clippy::too_many_lines)]
 async fn build() -> anyhow::Result<()> {
     let started = Instant::now();
-    let summary_path = required_env_value(SUMMARY_ENV)?;
+    let summary_path = settings::required(SUMMARY_ENV)?;
     let published_at_utc = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
     // The catalog as the run's environment names it: on AWS the lane's Lakekeeper client, whose
     // grants decide what it reads and writes (root ADR-0624 P6).

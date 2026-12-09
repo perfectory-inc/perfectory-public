@@ -19,7 +19,6 @@
 
 use std::{
     collections::BTreeMap,
-    env,
     fs::{self, File},
     io::{BufWriter, Write as _},
     path::{Path, PathBuf},
@@ -39,6 +38,7 @@ use crate::building_register_unit_silver_export::{
     bronze_object_key, decode_zip_lines, locate_zip_object,
 };
 use crate::hub_provider_release::{ProviderMonth, ProviderRelease};
+use foundation_shared_kernel::settings;
 
 const DEFAULT_SOURCE_SLUG: &str = "hubgokr__building_register_main";
 const ENV_PREFIX: &str = "FOUNDATION_PLATFORM_BUILDING_REGISTER_TITLE_SILVER_HANDOFF";
@@ -58,15 +58,15 @@ struct TitleExportConfig {
 impl TitleExportConfig {
     fn from_env() -> anyhow::Result<Self> {
         Ok(Self {
-            bronze_local_object_root: PathBuf::from(required_env(&env_name("BRONZE_ROOT"))?),
-            source_slug: optional_env(&env_name("SOURCE_SLUG"))?
+            bronze_local_object_root: PathBuf::from(settings::required(&env_name("BRONZE_ROOT"))?),
+            source_slug: settings::one(&env_name("SOURCE_SLUG"))?
                 .unwrap_or_else(|| DEFAULT_SOURCE_SLUG.to_owned()),
-            source_object: optional_env(&env_name("SOURCE_OBJECT"))?,
-            output_path: PathBuf::from(required_env(&env_name("OUTPUT_PATH"))?),
-            summary_path: optional_env(&env_name("SUMMARY_PATH"))?.map(PathBuf::from),
-            source_snapshot_id: required_env(&env_name("SOURCE_SNAPSHOT_ID"))?,
+            source_object: settings::one(&env_name("SOURCE_OBJECT"))?,
+            output_path: PathBuf::from(settings::required(&env_name("OUTPUT_PATH"))?),
+            summary_path: settings::one(&env_name("SUMMARY_PATH"))?.map(PathBuf::from),
+            source_snapshot_id: settings::required(&env_name("SOURCE_SNAPSHOT_ID"))?,
             valid_from_utc: parse_valid_from_env()?,
-            max_rows: optional_usize_env(&env_name("MAX_ROWS"))?,
+            max_rows: settings::one_parsed::<usize>(&env_name("MAX_ROWS"))?,
         })
     }
 }
@@ -244,34 +244,10 @@ fn write_summary(
 }
 
 fn parse_valid_from_env() -> anyhow::Result<DateTime<Utc>> {
-    let raw = required_env(&env_name("VALID_FROM_UTC"))?;
+    let raw = settings::required(&env_name("VALID_FROM_UTC"))?;
     Ok(DateTime::parse_from_rfc3339(&raw)
         .with_context(|| format!("invalid valid_from_utc: {raw}"))?
         .to_utc())
-}
-
-fn required_env(name: &str) -> anyhow::Result<String> {
-    optional_env(name)?.with_context(|| format!("{name} is required"))
-}
-
-fn optional_env(name: &str) -> anyhow::Result<Option<String>> {
-    match env::var(name) {
-        Ok(value) if value.trim().is_empty() => Ok(None),
-        Ok(value) => Ok(Some(value)),
-        Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => Err(error).with_context(|| format!("failed to read {name}")),
-    }
-}
-
-fn optional_usize_env(name: &str) -> anyhow::Result<Option<usize>> {
-    match optional_env(name)? {
-        Some(value) => {
-            Ok(Some(value.trim().parse::<usize>().with_context(|| {
-                format!("{name} must be a non-negative integer")
-            })?))
-        }
-        None => Ok(None),
-    }
 }
 
 #[cfg(test)]
@@ -328,7 +304,7 @@ mod tests {
         }
     }
     fn temp_root(label: &str) -> TempRoot {
-        let path = env::temp_dir().join(format!("{label}-{}", uuid::Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("{label}-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&path).unwrap_or_else(|error| panic!("temp root: {error}"));
         TempRoot(path)
     }

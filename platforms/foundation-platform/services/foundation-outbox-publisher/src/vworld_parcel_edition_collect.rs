@@ -37,10 +37,9 @@ use foundation_publisher_silver::vworld_parcel_editions::{
     accepted_object, accepted_prefix, endpoint_catalog, held_reuploads, inventory_summary_csv,
     names, propose, provider_edition, select_inventory, with_accepted, Measured, CONTRACT_JSON,
 };
+use foundation_shared_kernel::settings;
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
-
-use crate::public_data_control_support::{optional_env_value, required_env_value};
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_VWORLD_PARCEL_EDITION";
 /// The exit status of an ingest whose provider refused the account (root ADR-0363).
@@ -108,11 +107,11 @@ impl Outcome {
 /// A provider step fails, a collected object cannot be measured, the proposal fails the
 /// contract's rule, or the lakehouse refuses a read or the acceptance.
 pub async fn run() -> anyhow::Result<()> {
-    let work = PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?);
+    let work = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?);
     std::fs::create_dir_all(&work)
         .with_context(|| format!("failed to create {}", work.display()))?;
     let live_write = matches!(
-        optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?
+        settings::one(&format!("{PREFIX}_LIVE_WRITE"))?
             .map(|value| value.trim().to_ascii_lowercase())
             .as_deref(),
         Some("1" | "true" | "yes")
@@ -123,7 +122,7 @@ pub async fn run() -> anyhow::Result<()> {
     let contract: Value = serde_json::from_str(CONTRACT_JSON)?;
     // The endpoint catalog, which the plan reads cut to the parcel dataset: the release's file (the
     // lane's platform_files), as the host's job passes it, so the binary does not compile it in.
-    let catalog_path = required_env_value(&format!("{PREFIX}_ENDPOINT_CATALOG"))?;
+    let catalog_path = settings::required(&format!("{PREFIX}_ENDPOINT_CATALOG"))?;
     let catalog: Value = serde_json::from_str(
         &std::fs::read_to_string(&catalog_path)
             .with_context(|| format!("failed to read the endpoint catalog {catalog_path}"))?,
@@ -295,7 +294,7 @@ async fn measure(ranges: &dyn ObjectRanges, key: String, size: u64) -> anyhow::R
 
 /// The publisher binary the provider steps run as.
 fn publisher_exe() -> anyhow::Result<PathBuf> {
-    if let Some(path) = optional_env_value("FOUNDATION_PLATFORM_OUTBOX_PUBLISHER_EXE")? {
+    if let Some(path) = settings::one("FOUNDATION_PLATFORM_OUTBOX_PUBLISHER_EXE")? {
         return Ok(PathBuf::from(path));
     }
     std::env::current_exe().context("failed to resolve the outbox publisher executable")

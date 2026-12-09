@@ -36,9 +36,9 @@ use serde_json::json;
 
 use crate::{
     onbid_silver_load::{contract, locked},
-    public_data_control_support::required_env_value,
     silver_load_lane::{run_passes, silver_load_settings, LanePlan, PlanSource, TablePass},
 };
+use foundation_shared_kernel::settings;
 
 const INPUT_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_SNAPSHOT_INPUT";
 const SNAPSHOT_DATE_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_SNAPSHOT_DATE";
@@ -57,9 +57,9 @@ fn write_json(path: &Path, text: &str) -> anyhow::Result<()> {
 
 /// Loads the table the handoff names and prints the summary line.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    let input = PathBuf::from(required_env_value(INPUT_ENV)?);
-    let day = required_env_value(SNAPSHOT_DATE_ENV)?;
-    let source_record_id = required_env_value(SOURCE_RECORD_ID_ENV)?;
+    let input = PathBuf::from(settings::required(INPUT_ENV)?);
+    let day = settings::required(SNAPSHOT_DATE_ENV)?;
+    let source_record_id = settings::required(SOURCE_RECORD_ID_ENV)?;
     load_table(&input, &day, &source_record_id).await?;
     Ok(())
 }
@@ -83,7 +83,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
             window_days,
             max_objects,
         }],
-        work: Path::new(&required_env_value(LANE_OUTPUT_ENV)?).join("plan"),
+        work: Path::new(&settings::required(LANE_OUTPUT_ENV)?).join("plan"),
         always_load: false,
     };
     run_passes(&lane, |plan_dir| async move { load_plan(&plan_dir).await }).await
@@ -192,7 +192,7 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
     )?;
     let appended = pass.commit(&committer, &stage, None).await?.appended;
     drop(stage);
-    if let Ok(path) = std::env::var(LATEST_MARKER_OUTPUT_ENV) {
+    if let Some(path) = settings::one(LATEST_MARKER_OUTPUT_ENV)? {
         // Which snapshot is now the latest: the hub exports refuse a crosswalk projection built
         // from an older one (root ADR-0143 §5).
         let marker = json!({
@@ -216,7 +216,7 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
         // The unit's limit is set from this (root ADR-0455): the most its cgroup held this run.
         "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
     });
-    if let Ok(path) = std::env::var(SUMMARY_OUTPUT_ENV) {
+    if let Some(path) = settings::one(SUMMARY_OUTPUT_ENV)? {
         write_json(Path::new(&path), &serde_json::to_string_pretty(&summary)?)?;
     }
     println!("legal-dong-code-snapshot-summary-json {summary}");

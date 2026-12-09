@@ -39,9 +39,10 @@ use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
 use crate::lakehouse_snapshot_scan::{scan_snapshot_rows_in_files, LakehouseObjectReader};
-use crate::public_data_control_support::{required_env_value, write_json_file};
+use crate::public_data_control_support::write_json_file;
 use foundation_outbox::object_storage::R2InventoryRequest;
 use foundation_outbox::R2ObjectStorage;
+use foundation_shared_kernel::settings;
 use sha2::{Digest as _, Sha256};
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_MEDIA_INDEX_DELTA";
@@ -199,10 +200,10 @@ fn media_key(row: &serde_json::Map<String, JsonValue>) -> Option<(String, String
 /// The contract does not parse, a table cannot be read or its scan does not account for every row,
 /// a row names no key, or the output cannot be written.
 pub async fn run() -> anyhow::Result<()> {
-    let state = load_state(&PathBuf::from(required_env_value(&format!(
+    let state = load_state(&PathBuf::from(settings::required(&format!(
         "{PREFIX}_STATE"
     ))?))?;
-    let output = PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT"))?);
+    let output = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT"))?);
     let configured = index_tables()?;
     let switched = lakekeeper_tables()?;
     let catalog = IcebergRestCatalog::new(

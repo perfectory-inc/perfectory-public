@@ -44,8 +44,8 @@ use foundation_publisher_core::{ledger_pool, pipes};
 use serde_json::{json, Map, Value};
 use sqlx::PgPool;
 
-use crate::public_data_control_support::{optional_env_value, required_env_value};
 use crate::vworld_parcel_edition_collect::{Subcommands, ACCOUNT_REFUSED};
+use foundation_shared_kernel::settings;
 
 /// The lane's environment prefix (the contract's `env_prefix`), its task's command's too.
 pub(crate) const PREFIX: &str = "FOUNDATION_PLATFORM_VWORLD_DATASET_SWEEP";
@@ -65,12 +65,12 @@ pub(crate) struct Sweep {
 
 impl Sweep {
     fn from_env() -> anyhow::Result<Self> {
-        let collection = required_env_value(&format!("{PREFIX}_DAILY_COLLECTION"))?;
-        let work = PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?);
+        let collection = settings::required(&format!("{PREFIX}_DAILY_COLLECTION"))?;
+        let work = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?);
         std::fs::create_dir_all(&work)
             .with_context(|| format!("failed to create {}", work.display()))?;
         let catalog_path =
-            PathBuf::from(required_env_value(&format!("{PREFIX}_ENDPOINT_CATALOG"))?);
+            PathBuf::from(settings::required(&format!("{PREFIX}_ENDPOINT_CATALOG"))?);
         let catalog = read_json(&catalog_path)?;
         Ok(Self {
             collection,
@@ -124,7 +124,7 @@ impl Sweep {
         if planned != 0 {
             bail!("plan-vworld-dataset-collection exited {planned}");
         }
-        if let Some(endpoints) = optional_env_value(&format!("{PREFIX}_FILE_ENDPOINTS"))? {
+        if let Some(endpoints) = settings::one(&format!("{PREFIX}_FILE_ENDPOINTS"))? {
             // A files run lists only its files' endpoints, which their plan named (W123n: every RAON file's run listed
             // every endpoint, 108 s of its 270 s).
             let named = endpoints.split(',').map(str::trim).collect::<BTreeSet<_>>();
@@ -249,7 +249,7 @@ pub async fn run() -> anyhow::Result<()> {
     let sweep = Sweep::from_env()?;
     sweep.sources()?;
     let inventory = sweep.inventory().await?;
-    let database_url = required_env_value("DATABASE_URL")?;
+    let database_url = settings::required("DATABASE_URL")?;
     let pool = ledger_pool::connect(&database_url)
         .await
         .context("cannot connect to the Foundation database")?;
@@ -481,8 +481,8 @@ pub async fn run_files() -> anyhow::Result<()> {
 /// or the lakehouse cannot be read. A release that failed is in the summary, not an error: the step fails the run.
 pub(crate) async fn run_files_with(ingest: Ingest) -> anyhow::Result<()> {
     let sweep = Sweep::from_env()?;
-    let wanted = release_ids(&required_env_value(&format!("{PREFIX}_FILE_IDS"))?)?;
-    if optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?.as_deref() != Some("1") {
+    let wanted = release_ids(&settings::required(&format!("{PREFIX}_FILE_IDS"))?)?;
+    if settings::one(&format!("{PREFIX}_LIVE_WRITE"))?.as_deref() != Some("1") {
         bail!("{PREFIX}_LIVE_WRITE=1 is required: the files run collects");
     }
     let inventory = read_json(&sweep.inventory().await?)?;
@@ -496,7 +496,7 @@ pub(crate) async fn run_files_with(ingest: Ingest) -> anyhow::Result<()> {
             )
         })
         .collect::<Map<_, _>>();
-    let database_url = required_env_value("DATABASE_URL")?;
+    let database_url = settings::required("DATABASE_URL")?;
     let pool = ledger_pool::connect(&database_url)
         .await
         .context("cannot connect to the Foundation database")?;

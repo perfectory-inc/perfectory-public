@@ -24,8 +24,8 @@ use anyhow::{bail, ensure, Context};
 use regex::Regex;
 use serde_json::{json, Value};
 
-use crate::public_data_control_support::{optional_env_value, required_env_value};
 use crate::vworld_parcel_edition_collect::{Ingested, Provider, Subcommands};
+use foundation_shared_kernel::settings;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_VWORLD_PARCEL_NUMBER_CHANGE";
 /// The line the run's summary starts with.
@@ -41,18 +41,18 @@ const CONTRACT_JSON: &str = include_str!(
 /// A provider step fails, the listing names a file the contract has not read, or a file failed
 /// to land (the next beat lists again).
 pub async fn run() -> anyhow::Result<()> {
-    let work = PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?);
+    let work = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?);
     std::fs::create_dir_all(&work)
         .with_context(|| format!("failed to create {}", work.display()))?;
     let live_write = matches!(
-        optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?
+        settings::one(&format!("{PREFIX}_LIVE_WRITE"))?
             .map(|value| value.trim().to_ascii_lowercase())
             .as_deref(),
         Some("1" | "true" | "yes")
     );
     let contract: Value = serde_json::from_str(CONTRACT_JSON)?;
     // The endpoint catalog of the release (the lane's platform_files), as the edition lane reads it.
-    let catalog_path = required_env_value(&format!("{PREFIX}_ENDPOINT_CATALOG"))?;
+    let catalog_path = settings::required(&format!("{PREFIX}_ENDPOINT_CATALOG"))?;
     let catalog: Value = serde_json::from_str(
         &std::fs::read_to_string(&catalog_path)
             .with_context(|| format!("failed to read the endpoint catalog {catalog_path}"))?,

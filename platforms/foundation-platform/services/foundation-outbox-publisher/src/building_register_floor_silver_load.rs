@@ -12,9 +12,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_silver::building_register_floor_silver_export::floor_load;
+use foundation_shared_kernel::settings;
 use serde_json::Value;
-
-use crate::public_data_control_support::{optional_env_value, required_env_value};
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_LOAD";
 const MAX_SUMMARY_BYTES: u64 = 4 * 1024 * 1024;
@@ -35,14 +34,14 @@ fn read_summary(path: &Path) -> anyhow::Result<Value> {
 /// gate retains a recorded edition before an export runs), a check refuses the rows, or the commit
 /// fails.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    let export_summary = PathBuf::from(required_env_value(&format!(
+    let export_summary = PathBuf::from(settings::required(&format!(
         "{PREFIX}_EXPORT_SUMMARY_PATH"
     ))?);
-    let output = PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_PATH"))?);
-    let work = PathBuf::from(required_env_value(&format!("{PREFIX}_WORK_DIR"))?);
-    let derivation = optional_env_value(&format!("{PREFIX}_DERIVATION"))?;
-    let live = optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?.as_deref() == Some("1");
-    let handoff = PathBuf::from(required_env_value(&format!("{PREFIX}_HANDOFF_PATH"))?);
+    let output = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_PATH"))?);
+    let work = PathBuf::from(settings::required(&format!("{PREFIX}_WORK_DIR"))?);
+    let derivation = settings::one(&format!("{PREFIX}_DERIVATION"))?;
+    let live = settings::one(&format!("{PREFIX}_LIVE_WRITE"))?.as_deref() == Some("1");
+    let handoff = PathBuf::from(settings::required(&format!("{PREFIX}_HANDOFF_PATH"))?);
     let edition = floor_load::ready_edition(&read_summary(&export_summary)?)?;
     let load = floor_load::load(
         &handoff,

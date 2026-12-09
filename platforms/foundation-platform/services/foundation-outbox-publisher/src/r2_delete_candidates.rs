@@ -10,10 +10,11 @@ use futures_util::{stream, StreamExt};
 use serde::{Deserialize, Serialize};
 
 use crate::r2_command_support::{
-    canonical_path, env_bool, env_path, normalize_windows_verbatim_path, optional_env,
-    r2_config_from_env_file, read_json, resolve_path, utc_now, write_json_file,
+    canonical_path, normalize_windows_verbatim_path, r2_config_from_env_file, read_json,
+    resolve_path, utc_now, write_json_file,
 };
 use crate::r2_inventory_audit::audit_keeps;
+use foundation_shared_kernel::settings;
 
 const MANIFEST_SCHEMA_VERSION: &str = "foundation-platform.r2_delete_candidates.v1";
 const PLAN_SCHEMA_VERSION: &str = "foundation-platform.r2_delete_plan.v1";
@@ -92,27 +93,31 @@ struct DeletePlanObject {
 
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
-        let root = env_path("FOUNDATION_PLATFORM_REPO_ROOT", ".")?;
+        let root = settings::one("FOUNDATION_PLATFORM_REPO_ROOT")?
+            .map_or_else(|| PathBuf::from("."), PathBuf::from);
         let root = normalize_windows_verbatim_path(
             fs::canonicalize(&root)
                 .with_context(|| format!("failed to resolve repo root {}", root.display()))?,
         );
-        let manifest_path = env_path(&format!("{PREFIX}_MANIFEST_PATH"), DEFAULT_MANIFEST_PATH)?;
-        let output_dir = env_path(&format!("{PREFIX}_OUTPUT_DIR"), DEFAULT_OUTPUT_DIR)?;
-        let env_file = env_path(&format!("{PREFIX}_ENV_FILE"), DEFAULT_ENV_FILE)?;
+        let manifest_path = settings::one(&format!("{PREFIX}_MANIFEST_PATH"))?
+            .map_or_else(|| PathBuf::from(DEFAULT_MANIFEST_PATH), PathBuf::from);
+        let output_dir = settings::one(&format!("{PREFIX}_OUTPUT_DIR"))?
+            .map_or_else(|| PathBuf::from(DEFAULT_OUTPUT_DIR), PathBuf::from);
+        let env_file = settings::one(&format!("{PREFIX}_ENV_FILE"))?
+            .map_or_else(|| PathBuf::from(DEFAULT_ENV_FILE), PathBuf::from);
         let allowed_prefixes = normalize_allowed_prefixes(
-            optional_env(&format!("{PREFIX}_ALLOWED_PREFIXES"))?
+            settings::one(&format!("{PREFIX}_ALLOWED_PREFIXES"))?
                 .as_deref()
                 .unwrap_or_default(),
         )?;
-        let execute = env_bool(&format!("{PREFIX}_EXECUTE"), false)?;
-        let concurrency = optional_env(&format!("{PREFIX}_CONCURRENCY"))?
+        let execute = settings::one_switch(&format!("{PREFIX}_EXECUTE"))?.unwrap_or(false);
+        let concurrency = settings::one(&format!("{PREFIX}_CONCURRENCY"))?
             .map(|value| parse_concurrency(&value))
             .transpose()?
             .unwrap_or(DEFAULT_DELETE_CONCURRENCY);
 
         if execute {
-            let phrase = optional_env(&format!("{PREFIX}_CONFIRM_PHRASE"))?.unwrap_or_default();
+            let phrase = settings::one(&format!("{PREFIX}_CONFIRM_PHRASE"))?.unwrap_or_default();
             if phrase != REQUIRED_CONFIRM_PHRASE {
                 bail!("ConfirmPhrase must exactly equal '{REQUIRED_CONFIRM_PHRASE}' when -Execute is used.");
             }
@@ -128,7 +133,7 @@ impl Config {
             allowed_prefixes,
             execute,
             concurrency,
-            quiet: env_bool(&format!("{PREFIX}_QUIET"), false)?,
+            quiet: settings::one_switch(&format!("{PREFIX}_QUIET"))?.unwrap_or(false),
         })
     }
 }

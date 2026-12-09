@@ -28,13 +28,11 @@ use lakehouse_domain::industrial_complex_lakehouse_contracts;
 use lakehouse_infrastructure::IcebergSnapshotSummary;
 use serde_json::json;
 
-use crate::{
-    gold_versions_commit::{
-        CODE_VERSION_PROPERTY, CURRENT_RECORDS_PROPERTY, KEYS_CHANGED_PROPERTY,
-        RECORDED_EXPLANATION_PROPERTY, VERSION_SEQ_PROPERTY,
-    },
-    public_data_control_support::required_env_value,
+use crate::gold_versions_commit::{
+    CODE_VERSION_PROPERTY, CURRENT_RECORDS_PROPERTY, KEYS_CHANGED_PROPERTY,
+    RECORDED_EXPLANATION_PROPERTY, VERSION_SEQ_PROPERTY,
 };
+use foundation_shared_kernel::settings;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_";
 /// The R2 contract: the explanation names it accepts.
@@ -45,7 +43,7 @@ pub(crate) const JOB_NAME: &str = "gold_versions_change_set";
 const SUMMARY_SCHEMA_VERSION: &str = "foundation-platform.spark_run_summary.v1";
 
 fn setting(name: &str) -> anyhow::Result<String> {
-    required_env_value(&format!("{PREFIX}{name}"))
+    Ok(settings::required(&format!("{PREFIX}{name}"))?)
 }
 
 /// The newest commit at or before `snapshot` in `main`'s lineage (`history`, newest first) that
@@ -175,7 +173,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         max_delta_fraction.is_finite() && max_delta_fraction > 0.0,
         "max_delta_fraction must be positive"
     );
-    let revision = std::env::var(format!("{PREFIX}DOCUMENT_SCHEMA_REVISION")).unwrap_or_default();
+    let revision = settings::one(&format!("{PREFIX}DOCUMENT_SCHEMA_REVISION"))?.unwrap_or_default();
     let (upserts_path, deletes_path, summary_path) = (
         setting("UPSERTS")?,
         setting("DELETES")?,
