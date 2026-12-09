@@ -1,5 +1,5 @@
 use super::*;
-use crate::parcel_registry_stage::ID_RULES_VERSION;
+use crate::parcel_registry_stage::READ_ID_RULES_VERSION;
 
 /// A stage holding the gate's inputs as plain tables (synthetic 99999 codes only).
 fn stage(extra: &str) -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
@@ -13,7 +13,7 @@ fn stage(extra: &str) -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)>
          CREATE TABLE admin(canonical_code VARCHAR);
          CREATE TABLE registry(parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, valid_from VARCHAR,
                                valid_to VARCHAR, to_snapshot_id VARCHAR,
-                               id_rules_version VARCHAR DEFAULT '{ID_RULES_VERSION}');
+                               id_rules_version VARCHAR DEFAULT '{READ_ID_RULES_VERSION}');
          -- The newest list holds 10100 and 20200; an older one held 10200 too.
          INSERT INTO code_list VALUES ('9999910100', '존재', DATE '2099-02-01'),
            ('9999920200', '존재', DATE '2099-02-01'), ('9999930300', '폐지', DATE '2099-02-01'),

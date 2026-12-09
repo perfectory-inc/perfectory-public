@@ -174,11 +174,19 @@ fn registry_source(
     ))
 }
 
+/// The chain readers take once [`ID_RULES_VERSION`] has caught up (root ADR-0645 §6, 2026-12-09
+/// addendum).
+///
+/// [`EARLIER_ID_RULES_VERSION`] until the first run's counts per 시도 (`earlier_kept`,
+/// `earlier_redirected`) and examples of each kind are reviewed; then [`ID_RULES_VERSION`], this line,
+/// before the next edition is served (this stage no longer advances the earlier chain).
+pub const READ_ID_RULES_VERSION: &str = EARLIER_ID_RULES_VERSION;
+
 /// The chain a reader of the registry as of an edition takes.
 ///
-/// Root ADR-0113 2026-12-09 addendum: [`ID_RULES_VERSION`] once it has registered, in every 시도 [`EARLIER_ID_RULES_VERSION`] holds, the
-/// same edition or a later one; the earlier chain until then, so a reader never mixes the two.
-/// `registry` is the table as a relation, `through` the edition's snapshot id and the ones before it.
+/// Root ADR-0113 2026-12-09 addendum: [`READ_ID_RULES_VERSION`] once [`ID_RULES_VERSION`] has caught
+/// up ([`caught_up`]); the earlier chain until then, so a reader never mixes the two. `registry` is the table as a relation, `through`
+/// the edition's snapshot id and the ones before it.
 ///
 /// # Errors
 /// `DuckDB` fails the read.
@@ -187,6 +195,20 @@ pub fn read_rules_version(
     registry: &str,
     through: &[String],
 ) -> anyhow::Result<&'static str> {
+    Ok(if caught_up(connection, registry, through)? {
+        READ_ID_RULES_VERSION
+    } else {
+        EARLIER_ID_RULES_VERSION
+    })
+}
+
+/// Whether [`ID_RULES_VERSION`] has registered, in every 시도 [`EARLIER_ID_RULES_VERSION`] holds, the
+/// same edition or a later one, among `through`.
+fn caught_up(
+    connection: &duckdb::Connection,
+    registry: &str,
+    through: &[String],
+) -> anyhow::Result<bool> {
     let through = through
         .iter()
         .map(|id| literal(id))
@@ -207,11 +229,7 @@ pub fn read_rules_version(
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .context("DuckDB failed to read which chain of the registry has caught up")?;
-    Ok(if held > 0 && behind == 0 {
-        ID_RULES_VERSION
-    } else {
-        EARLIER_ID_RULES_VERSION
-    })
+    Ok(held > 0 && behind == 0)
 }
 
 /// The edition's parcels at `pin` (`silver.parcel_boundary`).

@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use duckdb::Connection;
 
 use super::*;
-use crate::parcel_registry_stage::ID_RULES_VERSION;
+use crate::parcel_registry_stage::READ_ID_RULES_VERSION;
 
 const SERVED: &str = "synthetic__parcel-209906";
 const LATER: &str = "synthetic__parcel-209909";
@@ -202,7 +202,7 @@ fn connection(rows: &[RegistryRow], pairs: &[(&str, &str)]) -> anyhow::Result<Co
     for (id, pnu, status, from, to, redirect, recorded, snapshot) in rows {
         connection.execute_batch(&format!(
             "INSERT INTO silver_parcel_registry VALUES ('{id}', '{pnu}', '{status}', {}, {}, {}, \
-             '{snapshot}', '{ID_RULES_VERSION}', 'run', TIMESTAMPTZ '{recorded}');",
+             '{snapshot}', '{READ_ID_RULES_VERSION}', 'run', TIMESTAMPTZ '{recorded}');",
             text(*from),
             text(*to),
             text(*redirect)

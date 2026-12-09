@@ -14,9 +14,9 @@ use anyhow::Context as _;
 use serde_json::Value;
 
 use super::{
-    advance_groups, count, fingerprint, read_rules_version, resolve_stewarded, run_id, run_step,
-    snapshot_ids_through, step, steward_resolved, LineageRow, Mode, StepRequest,
-    EARLIER_ID_RULES_VERSION, ID_RULES_VERSION,
+    advance_groups, caught_up, count, fingerprint, read_rules_version, resolve_stewarded, run_id,
+    run_step, snapshot_ids_through, step, steward_resolved, LineageRow, Mode, StepRequest,
+    EARLIER_ID_RULES_VERSION, ID_RULES_VERSION, READ_ID_RULES_VERSION,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -735,10 +735,10 @@ fn every_id_the_earlier_chain_holds_current_ends_at_one_id_of_this_chain() -> an
     Ok(())
 }
 
-/// A reader takes this chain once it has registered, in every 시도 the earlier chain holds, the
-/// same edition or a later one, and the earlier chain until then.
+/// This chain has caught up once it has registered, in every 시도 the earlier chain holds, the same
+/// edition or a later one; a reader takes it then only once readers take it at all.
 #[test]
-fn a_reader_takes_this_chain_once_it_has_caught_up() -> anyhow::Result<()> {
+fn a_reader_takes_this_chain_once_it_has_caught_up_and_readers_take_it() -> anyhow::Result<()> {
     let (_directory, stage) = stage()?;
     let connection = stage.connection();
     connection.execute_batch(&format!(
@@ -752,21 +752,21 @@ fn a_reader_takes_this_chain_once_it_has_caught_up() -> anyhow::Result<()> {
         "synthetic__parcel-209906".to_owned(),
         "synthetic__parcel-209909".to_owned(),
     ];
-    assert_eq!(
-        read_rules_version(connection, "chains", &through)?,
-        EARLIER_ID_RULES_VERSION
-    );
+    assert!(!caught_up(connection, "chains", &through)?);
     // As of 209906 the earlier chain holds nothing this one lacks.
-    assert_eq!(
-        read_rules_version(connection, "chains", &through[..1])?,
-        ID_RULES_VERSION
-    );
+    assert!(caught_up(connection, "chains", &through[..1])?);
     connection.execute_batch(&format!(
         "INSERT INTO chains VALUES ('9999910100100010000', 'synthetic__parcel-209909', '{ID_RULES_VERSION}')"
     ))?;
+    assert!(caught_up(connection, "chains", &through)?);
+    // Caught up, a reader takes the chain readers take: the earlier one until the switch.
     assert_eq!(
         read_rules_version(connection, "chains", &through)?,
-        ID_RULES_VERSION
+        READ_ID_RULES_VERSION
+    );
+    assert_eq!(
+        read_rules_version(connection, "chains", &through[..1])?,
+        READ_ID_RULES_VERSION
     );
     Ok(())
 }

@@ -244,9 +244,11 @@
     ADR-0645 §6 덧붙임). 이미 redirect 한 ID 는 다시 쓰지 않는다. 판의 PNU 위 v1 현재 ID 가 v2 의 어느 ID 에도 닿지 않으면 등록을 거절한다
     (`check`). 202609 는 서빙된 적이 없지만(승격 기록은 202606 뿐), v2 사슬만 읽어도 v1 의 모든 ID 가 풀린다.
   - **읽는 쪽.** 장소 ID 판(`place_id_release_stage`)과 필지 매칭 게이트는 한 사슬만 읽는다(`read_rules_version`). v1 이 가진 모든 시도에서
-    v2 가 같은 판이나 더 뒤 판을 등록했으면 v2, 그 전에는 v1 이다. 두 사슬을 섞어 최신 행을 고르면 v1 이 닫은 ID 와 v2 가 이은 ID 가 함께
+    v2 가 같은 판이나 더 뒤 판을 등록했으면 읽는 사슬(`READ_ID_RULES_VERSION`), 그 전에는 v1 이다. 두 사슬을 섞어 최신 행을 고르면 v1 이 닫은 ID 와 v2 가 이은 ID 가 함께
     현재가 될 수 있다.
-  - 시험: `every_id_the_earlier_chain_holds_current_ends_at_one_id_of_this_chain`, `a_reader_takes_this_chain_once_it_has_caught_up`.
+    전환은 상수 하나다(`READ_ID_RULES_VERSION`, 처음은 v1). v2 첫 실행의 시도별 `earlier_kept`·`earlier_redirected` 와 종류별 예(공식/추정
+    출처)를 본 뒤 그 한 줄을 v2 로 바꾼다(root ADR-0645 §6 덧붙임). 등록부 단계는 v1 을 더 전진시키지 않으므로, 다음 판을 서빙하기 전에 바꾼다.
+  - 시험: `every_id_the_earlier_chain_holds_current_ends_at_one_id_of_this_chain`, `a_reader_takes_this_chain_once_it_has_caught_up_and_readers_take_it`.
     Python 답 픽스처는 `jurisdiction_transfer` 를 `parcel_number_change` 로 읽고(옛 규칙에서 그것이 잇는 관계였듯 새 규칙에서 잇는 관계),
     run id 는 같은 방법으로 새 규칙 이름에서 다시 냈다.
 
