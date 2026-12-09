@@ -158,6 +158,27 @@
       "catalog": "lakekeeper"
     },
     {
+      "id": "silver-land-transfer-relation",
+      "type": "silver_table",
+      "title": "토지이동 관계 줄",
+      "description": "토지이동연혁의 현재 행 가운데 사유 문장이 다른 필지를 가리키는 줄(등록전환 10·11, 지번변경 43)을 정해진 꼴로 읽어 그 지번과 PNU 를 단다(루트 ADR-0645 §2). 다른 꼴의 문장은 unparsed 로 남기고 사유 코드별로 센다. 계보 레인이 연혁이나 규칙이 바뀌었을 때만 짓고, 바뀐 줄과 사라진 줄의 삭제 표시만 덧붙인다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/land_transfer_history.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_transfer_relation_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_stewardship_lane.rs"
+      ],
+      "table_name": "silver.land_transfer_relation",
+      "runtime_bindings": [
+        {
+          "kind": "lakehouse_contract",
+          "value": "silver.land_transfer_relation"
+        }
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
       "id": "silver-parcel-lineage",
       "type": "silver_table",
       "title": "필지 계보",
@@ -304,6 +325,27 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage.rs"
       ]
+    },
+    {
+      "from": "silver-land-transfer-history",
+      "to": "silver-land-transfer-relation",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_transfer_relation_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_stewardship_lane.rs"
+      ],
+      "description": "연혁의 현재 행을 한 번 읽어 링크를 만드는 사유 문장만 푼다(루트 ADR-0645 §2). 분할·합병 문장은 읽지 않는다."
+    },
+    {
+      "from": "silver-land-transfer-relation",
+      "to": "silver-parcel-lineage",
+      "relation": "feeds",
+      "status": "planned",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage.rs"
+      ],
+      "description": "계보 도출 v3(루트 ADR-0645 §3)이 등록전환·지번변경 링크를 이 표의 parsed 줄에서 읽는다. 그 도출이 들어오는 PR 이 이 간선을 implemented 로 바꾼다."
     },
     {
       "from": "silver-land-transfer-history",
@@ -521,8 +563,9 @@
     {
       "id": "lineage_derive",
       "dagster_group": "silver",
-      "description": "The parcel lineage on AWS (root ADR-0635, coordinator 2026-12-03): the publisher's run-lineage-stewardship with STEPS=lineage derives silver.parcel_lineage per sido group within its deadline, folds the steward decisions into it, and builds gold.lineage_review_queue, loading the steward database when the queue took a commit. Split from lineage_stewardship because the derive reads silver.land_transfer_history and the queue silver.real_transaction, tables of later switches: one lane reads one catalog. Paused until those switches.",
+      "description": "The parcel lineage on AWS (root ADR-0635, coordinator 2026-12-03): the publisher's run-lineage-stewardship with STEPS=lineage builds silver.land_transfer_relation (the relation lines of the land transfer history, root ADR-0645 §2) when the history or its rules moved, derives silver.parcel_lineage per sido group within its deadline, folds the steward decisions into it, and builds gold.lineage_review_queue, loading the steward database when the queue took a commit. Split from lineage_stewardship because the derive reads silver.land_transfer_history and the queue silver.real_transaction, tables of later switches: one lane reads one catalog. Paused until those switches.",
       "pipeline_graph_edges": [
+        "silver-land-transfer-history-to-silver-land-transfer-relation",
         "silver-parcel-boundaries-to-silver-parcel-lineage",
         "reference-legal-dong-code-change-to-silver-parcel-lineage",
         "silver-land-transfer-history-to-silver-parcel-lineage",

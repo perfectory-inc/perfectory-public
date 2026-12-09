@@ -9,9 +9,10 @@
 //! Pipes bootstrap: only this command reports to Dagster.
 //!
 //! Two lanes run it, each its steps (`STEPS` in the lane's contract environment): `pairing` (the
-//! pairing, the crosswalk and the pairing's steward lists) and `lineage` (the derive, the steward
-//! fold and the review queue, which read tables of later switches: the real transactions and the
-//! land transfer history). Each table has one writer lane (a lane's tables are its assets).
+//! pairing, the crosswalk and the pairing's steward lists) and `lineage` (the relation lines of the
+//! land transfer history, root ADR-0645 §2, then the derive, the steward fold and the review queue,
+//! which read tables of later switches: the real transactions and the land transfer history). Each
+//! table has one writer lane (a lane's tables are its assets).
 //!
 //! Where AWS has no host file, the lane differs from the host:
 //! - the table to pair is the newest of `silver.legal_dong_code`, paired every time the
@@ -38,7 +39,8 @@ use foundation_publisher_core::{
     lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter, pipes,
 };
 use foundation_publisher_silver::{
-    duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
+    duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
+    land_transfer_relation_stage as relation,
     legal_dong_pairing_stage::{
         at_head, newest_snapshot, stage_crosswalk, APPENDED_FILE, CROSSWALK_TABLE, HISTORY_TABLE,
         SNAPSHOT_TABLE,
@@ -77,7 +79,10 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let work = PathBuf::from(lane_env("OUTPUT_DIR")?);
     match lane_env("STEPS")?.as_str() {
         "pairing" => pairing(&work).await,
-        "lineage" => lineage(&work),
+        "lineage" => {
+            let relations = relations(&work).await?;
+            lineage(&work, &relations)
+        }
         other => bail!("{PREFIX}_STEPS is {other:?}: neither pairing nor lineage"),
     }
 }
@@ -244,8 +249,54 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The lineage: the derive, the steward fold, the review queue.
-fn lineage(work: &Path) -> anyhow::Result<()> {
+/// The relation lines of the land transfer history (root ADR-0645 §2), built when the history or the
+/// rules moved since the build the table records: the build's id, its lines, what it appended and, per
+/// reason code, the lines read and not read. Before the history holds a snapshot, what it waits for.
+async fn relations(work: &Path) -> anyhow::Result<Value> {
+    let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
+    let table = contract(relation::RELATION_TABLE)?;
+    let committer = LakehouseDataCommitter::from_env().await?;
+    // A table is born on its first commit (root ADR-0564 §1); on Lakekeeper the reconciler made it.
+    committer.create_table_if_absent(table).await?;
+    let Some(history) = main_head(&catalog, relation::HISTORY_TABLE).await? else {
+        return Ok(json!({"waiting_for": relation::HISTORY_TABLE}));
+    };
+    let build_id = relation::build_id(history);
+    let recorded = catalog
+        .load_ingested_batch_objects(relation::RELATION_TABLE)
+        .await?
+        .with_context(|| format!("{} does not exist", relation::RELATION_TABLE))?;
+    if recorded.contains(&build_id) {
+        return Ok(json!({"build_id": build_id, "appended": false}));
+    }
+    let directory = made(work.join("relations"))?;
+    let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(
+        &directory,
+        &LakehouseRead::from_env()?,
+    )?);
+    let mut pass = TablePass::open(&catalog, &stage, table, true).await?;
+    let build = relation::stage_relations(
+        &*locked(&stage)?,
+        &table_at(relation::HISTORY_TABLE, history)?,
+        pass.current(),
+        history,
+        chrono::Utc::now().timestamp(),
+    )?;
+    pass.add(
+        &stage,
+        std::slice::from_ref(&build.build_id),
+        Some(relation::APPENDED),
+    )?;
+    let committed = pass.commit(&committer, &stage, None).await?;
+    Ok(json!({
+        "build_id": build.build_id, "lines": build.lines, "appended_rows": committed.rows,
+        "removed": build.removed, "parse": build.parse, "appended": committed.appended,
+    }))
+}
+
+/// The lineage: the derive, the steward fold, the review queue, reported with `relations`: what the
+/// relation build did.
+fn lineage(work: &Path, relations: &Value) -> anyhow::Result<()> {
     let deadline = lane_env("DERIVE_DEADLINE_MINUTES")?;
     // The lineage derive (root ADR-0113 §1): each group the lineage does not hold yet, within the
     // deadline; the groups left are the next run's.
@@ -336,6 +387,7 @@ fn lineage(work: &Path) -> anyhow::Result<()> {
     }
 
     let summary = json!({
+        "relations": relations,
         "derive": {"derived": derived, "deferred": derive["deferred"], "quarantined": quarantined,
                    "quarantined_without_candidate": without_candidate,
                    "waiting": derive.get("waiting")},
@@ -348,7 +400,7 @@ fn lineage(work: &Path) -> anyhow::Result<()> {
         pipes::outcome("waiting", Some(&summary));
         return Ok(());
     }
-    let wrote = derived != 0 || folded != 0 || queue_loaded;
+    let wrote = derived != 0 || folded != 0 || queue_loaded || relations["appended"] == true;
     let word = if wrote { "changed" } else { "unchanged" };
     if quarantined == 0 {
         pipes::outcome(word, Some(&summary));

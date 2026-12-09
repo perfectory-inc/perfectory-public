@@ -537,7 +537,9 @@ pub use crate::land_characteristic::SILVER_LAND_CHARACTERISTIC;
 pub use crate::land_forest_ledger::SILVER_LAND_FOREST_LEDGER;
 pub use crate::land_ownership::SILVER_LAND_OWNERSHIP;
 pub use crate::land_right_registration::SILVER_LAND_RIGHT_REGISTRATION;
-pub use crate::land_transfer_history::SILVER_LAND_TRANSFER_HISTORY;
+pub use crate::land_transfer_history::{
+    SILVER_LAND_TRANSFER_HISTORY, SILVER_LAND_TRANSFER_RELATION,
+};
 pub use crate::land_use_zone_area::{GOLD_LAND_USE_ZONE_AREA_BY_TILE, SILVER_LAND_USE_ZONE_AREA};
 pub use crate::onbid_public_auction::{
     SILVER_ONBID_ANNOUNCEMENT, SILVER_ONBID_ANNOUNCEMENT_BID_RESULT,

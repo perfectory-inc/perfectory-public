@@ -7509,6 +7509,117 @@
         "object_suffix_separator": null
       }
     },
+    "silver.land_transfer_relation": {
+      "table_name": "silver.land_transfer_relation",
+      "physical_format": "Parquet",
+      "serving_role": "Canonical",
+      "current_row_predicate": null,
+      "current_row_latest": {
+        "key": [
+          "pnu",
+          "transfer_history_seq"
+        ],
+        "newest_first": [
+          "ingested_at_utc"
+        ],
+        "removal_column": "row_state",
+        "keep_ties": false
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu, transfer_history_seq ORDER BY ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "row_versions": {
+        "kind": "latest_per_key"
+      },
+      "columns": [
+        {
+          "name": "pnu",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "transfer_history_seq",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "reason_code",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "relation_kind",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "related_jibun",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "related_pnu",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "parse_status",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "reason",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "moved_at",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "source_record_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "source_line_number",
+          "logical_type": "long",
+          "required": false
+        },
+        {
+          "name": "source_snapshot_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "ingested_at_utc",
+          "logical_type": "timestamp",
+          "required": true
+        },
+        {
+          "name": "row_state",
+          "logical_type": "string",
+          "required": false
+        }
+      ],
+      "partition_spec": [],
+      "sort_order": [
+        "pnu",
+        "transfer_history_seq"
+      ],
+      "write_distribution": "hash",
+      "quality_gates": [
+        "(pnu, transfer_history_seq) unique",
+        "relation_kind is registration_conversion_from, registration_conversion_to or jibun_change_from",
+        "parse_status is parsed or unparsed",
+        "related_pnu is present exactly when parse_status is parsed"
+      ],
+      "load": {
+        "unit": "object",
+        "column": "source_record_id",
+        "object_prefix": null,
+        "object_suffix_separator": null
+      }
+    },
     "silver.land_right_registration": {
       "table_name": "silver.land_right_registration",
       "physical_format": "Parquet",

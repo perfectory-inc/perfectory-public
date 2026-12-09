@@ -367,6 +367,7 @@ fn only_versioned_tables_define_a_current_row_rule() {
                 })
             );
         } else if contract.table_name == SILVER_LAND_TRANSFER_HISTORY.table_name
+            || contract.table_name == lakehouse_domain::SILVER_LAND_TRANSFER_RELATION.table_name
             || contract.table_name == SILVER_LAND_CHARACTERISTIC.table_name
             || contract.table_name == SILVER_LAND_FOREST_LEDGER.table_name
             || contract.table_name == SILVER_LAND_INDIVIDUAL_PRICE.table_name
