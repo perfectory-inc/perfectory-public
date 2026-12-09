@@ -186,9 +186,16 @@ fn page_items(body: &str) -> Result<Vec<Value>, String> {
     })
 }
 
+/// The reasons a deal is rejected for an address the code list does not hold: its 시군구 code, or its
+/// 법정동 name under that 시군구 (the source's own slips, such as a dong under the wrong 시군구, or a
+/// 리 written with its hanja). Each is that deal's reject, never its export's: an API object has no
+/// lines of its own to be broken, so they do not count toward `max_rejected_share` (root ADR-0364;
+/// one such deal quarantined whole months of 공장·창고 trades, W121g 2026-12-09).
+pub(super) const UNPLACED_REASONS: [&str; 2] =
+    ["sigungu_code_not_found", "legal_dong_name_not_found"];
+
 /// One item as the export's record: its cells, or why it is rejected.
 struct Item {
-    line: i32,
     raw: String,
     cells: Result<Vec<String>, String>,
 }
@@ -263,7 +270,6 @@ fn items_of(
         let body = page["body"]
             .as_str()
             .ok_or_else(|| format!("line {} holds no body", number + 1))?;
-        let line_number = i32::try_from(number + 1).map_err(|_| "too many pages".to_owned())?;
         for item in page_items(body)? {
             if let Value::Object(fields) = &item {
                 unread.extend(
@@ -279,11 +285,7 @@ fn items_of(
                 || Err(format!("sigungu_code_not_found: {sigungu}")),
                 |name| Ok(item_cells(&item, kind, map, &mapped, name, headers)),
             );
-            items.push(Item {
-                line: line_number,
-                raw,
-                cells,
-            });
+            items.push(Item { raw, cells });
         }
     }
     Ok(items)
@@ -364,8 +366,11 @@ pub(super) fn read_api_pages(
         for (position, item) in items.iter().enumerate() {
             let record = i64::try_from(position)? + 2;
             let number = (record - 1).to_string();
+            // An item's line is its place in the object, pages in their order: the rejected table's
+            // key with the object (one page holds up to 1,000 items, so the page's line is not one).
+            let line = i32::try_from(record - 1)?;
             records.append_row(duckdb::params![
-                record, width, number, false, item.raw, item.line
+                record, width, number, false, item.raw, line
             ])?;
             match &item.cells {
                 Ok(values) => {
@@ -402,19 +407,34 @@ pub(super) fn read_api_pages(
     connection
         .execute_batch(&names_sql(object, source, &suffix)?)
         .with_context(|| format!("DuckDB failed to name the rows of {}", object.object_key))?;
-    let count = |table: &str| -> anyhow::Result<u64> {
+    Ok(Ok(counted(connection, &suffix, unread)?))
+}
+
+/// The export's rows, its rejected lines and, of those, the deals whose address is not held.
+fn counted(
+    connection: &duckdb::Connection,
+    suffix: &str,
+    unread: BTreeSet<String>,
+) -> anyhow::Result<Read> {
+    let count = |table: &str, filter: &str| -> anyhow::Result<u64> {
         let rows: i64 = connection.query_row(
-            &format!("SELECT count(*) FROM {table}_{suffix}"),
+            &format!("SELECT count(*) FROM {table}_{suffix} WHERE {filter}"),
             [],
             |row| row.get(0),
         )?;
         Ok(u64::try_from(rows)?)
     };
-    Ok(Ok(Read {
-        rows: count("rt_parsed")?,
-        rejected: count("rt_rejected_lines")?,
+    let unplaced = UNPLACED_REASONS
+        .iter()
+        .map(|reason| format!("starts_with(reason, '{reason}')"))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    Ok(Read {
+        rows: count("rt_parsed", "true")?,
+        rejected: count("rt_rejected_lines", "true")?,
+        unplaced: count("rt_rejected_lines", &unplaced)?,
         unrepresented: unread.into_iter().collect(),
-    }))
+    })
 }
 
 #[cfg(test)]
