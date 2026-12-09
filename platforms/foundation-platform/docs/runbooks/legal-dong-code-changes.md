@@ -20,7 +20,8 @@ last_reviewed: 2026-10-05
 
 | 무엇 | 정본 |
 | --- | --- |
-| 요청 주소·양식·간격(15초 이상)·표 크기 한계·짝 맞추기 시작일·지번 겹침 하한·투영 나이 한계 | `infra/lakehouse/contracts/code-go-kr-legal-dong.contract.json` |
+| 요청 주소·양식·간격(15초 이상)·짝 맞추기 시작일·지번 겹침 하한·투영 나이 한계 | `infra/lakehouse/contracts/code-go-kr-legal-dong.contract.json` |
+| 표 크기 한계(`legal_dong_full_table_size`)·다각형 아닌 경계 몫(`legal_dong_pairing_land_polygons`) | 받아들임 관문 목록 `infra/lakehouse/contracts/acceptance-gates.contract.json` (루트 ADR-0647) |
 | 수집 작업 일정·풀·켜짐 | `orchestration/jobs.v1.json` 의 `legal_dong_code_changes`, `parcel_number_change_history` (둘 다 default_pool, Spark 없음) |
 | 수집 실행 | AWS 레인만(`aws_jobs`, 호스트 유닛 없음; root ADR-0623 덧붙임 2026-12-02): 레인 `legal_dong_code_changes`, 명령 `collect-code-go-kr-legal-dong`, 상태는 `collector-state/legal_dong_code_changes/aws/` |
 | 적재·짝 맞추기 | `lineage_stewardship` 단위의 첫 단계, `scripts/ops/legal-dong-code-load.sh` |
@@ -28,7 +29,7 @@ last_reviewed: 2026-10-05
 | 파서·짝 규칙 | `infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py` (지번 집합은 `parcel_lineage.py` 의 것을 쓴다) |
 | 표 | `silver.legal_dong_code`(원본), `silver.legal_dong_code_change`(정본, 유일하게 쓰는 표) |
 | 지번 근거 | `silver.parcel_boundary` 의 스냅숏 둘(개편 전·후). 필지 계보는 근거가 아니다(계보가 이 표를 읽는다) |
-| 필지 번호 공식 이력 | `silver.parcel_number_change_history` (VWorld 필지고유번호변동연혁 MK/30527). 형식·격리·줄어듦 한계는 `infra/lakehouse/contracts/vworld-parcel-number-change-history.contract.json`, 수집은 `parcel_number_change_history` 작업(`scripts/ops/parcel-number-change-collect.sh`), 상태는 `/var/lib/foundation-platform/parcel-number-change/` |
+| 필지 번호 공식 이력 | `silver.parcel_number_change_history` (VWorld 필지고유번호변동연혁 MK/30527). 형식·격리 규칙은 `infra/lakehouse/contracts/vworld-parcel-number-change-history.contract.json`, 격리·줄어듦 한계는 받아들임 관문 `parcel_number_change_history_file`(`acceptance-gates.contract.json`), 수집은 `parcel_number_change_history` 작업(`scripts/ops/parcel-number-change-collect.sh`), 상태는 `/var/lib/foundation-platform/parcel-number-change/` |
 | 저장하면 안 되는 곳 | `infra/lakehouse/contracts/region-code-holders.json` (폐기된 보관처, 짝 모양; `scripts/guard/region-code-pairs-have-one-home.sh` 가 지킨다) |
 | 내보내기가 읽는 대조 | 선언된 표 `silver.sigungu_crosswalk`(짝짓기 레인이 짝짓기마다 빌드 하나를 쓴다, 루트 ADR-0635). 호스트의 짝짓기가 쓰던 투영 파일은 내보내기가 더는 읽지 않는다 |
 | 스튜어드 목록 | `/var/lib/foundation-platform/legal-dong-code/steward-review.json` |
