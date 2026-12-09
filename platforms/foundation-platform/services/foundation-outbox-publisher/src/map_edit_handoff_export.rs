@@ -253,9 +253,10 @@ async fn served_snapshots(edits: &[StoredEdit]) -> anyhow::Result<BTreeMap<Strin
     if releases.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let pool = foundation_publisher_core::ledger_pool::connect(&settings::required("DATABASE_URL")?)
-        .await
-        .context("failed to connect to DATABASE_URL for the edits' base releases")?;
+    let pool =
+        foundation_publisher_core::ledger_pool::connect(&settings::required("DATABASE_URL")?)
+            .await
+            .context("failed to connect to DATABASE_URL for the edits' base releases")?;
     let rows: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT id, canonical_iceberg_snapshot_id FROM catalog.vector_tile_release WHERE id = ANY($1)",
     )

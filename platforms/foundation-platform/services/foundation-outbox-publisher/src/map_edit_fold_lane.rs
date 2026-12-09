@@ -33,6 +33,7 @@ use foundation_publisher_silver::{
     industrial_complex_boundary_served_stage,
     map_edit_fold_stage::{self, LEDGER_TABLE, STALE_TABLE},
 };
+use foundation_shared_kernel::settings;
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 use serde_json::json;
 use uuid::Uuid;
@@ -43,7 +44,6 @@ use crate::{
     kind_versions_build::{KindBuild, ADMINISTRATIVE_BOUNDARY_BUILD, COMPLEX_BOUNDARY_BUILD},
     map_edit_handoff_export::{self, EditHandoffRow},
     onbid_silver_load::{head, seconds},
-    public_data_control_support::required_env_value,
 };
 
 /// The lane's settings (its contract `env_prefix`).
@@ -377,8 +377,8 @@ fn step(name: &str) -> anyhow::Result<Step> {
 /// The store, the catalog or the stage cannot be read, an edit is refused, or a commit is refused.
 pub(crate) async fn run() -> anyhow::Result<()> {
     let started = Instant::now();
-    let step = step(&required_env_value(&format!("{ENV}_STEP"))?)?;
-    let work = PathBuf::from(required_env_value(&format!("{ENV}_OUTPUT_DIR"))?);
+    let step = step(&settings::required(&format!("{ENV}_STEP"))?)?;
+    let work = PathBuf::from(settings::required(&format!("{ENV}_OUTPUT_DIR"))?);
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     let committer = LakehouseDataCommitter::from_env().await?;
     let read = LakehouseRead::from_env()?;

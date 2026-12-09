@@ -20,6 +20,7 @@ use foundation_publisher_silver::{
         contract, stage_edition, Staged, COMPLEXES, EDITION_ROWS, SOURCE_SLUG, TABLE,
     },
 };
+use foundation_shared_kernel::settings;
 use serde_json::{json, Value};
 
 use crate::bronze_ledger_objects::{ledger_from_env, objects_of};
@@ -27,7 +28,6 @@ use crate::industrial_complex_boundary_silver_export::{
     boundary_handoff, default_source_snapshot_id,
 };
 use crate::onbid_silver_load::{locked, pinned, seconds};
-use crate::public_data_control_support::required_env_value;
 use crate::silver_load_lane::TablePass;
 
 /// The lane's work directory on AWS (collect_lane.py gives `<env_prefix>_OUTPUT_DIR`).
@@ -41,7 +41,7 @@ fn finish(outcome: &str, summary: &Value) {
 /// `run-complex-boundary-release`.
 pub(crate) async fn run() -> anyhow::Result<()> {
     let started = Instant::now();
-    let work = PathBuf::from(required_env_value(WORK_ENV)?);
+    let work = PathBuf::from(settings::required(WORK_ENV)?);
     let files = work.join(format!("bronze/source={SOURCE_SLUG}"));
     std::fs::create_dir_all(&files)
         .with_context(|| format!("failed to create {}", files.display()))?;
