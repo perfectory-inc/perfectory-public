@@ -85,3 +85,23 @@
 - 호스트가 `python3 -I` 로 돌리는 작업(실거래 적재의 `tables`)은 작업 폴더가 sys.path 에 없다. 그런 모듈은
   `acceptance_gates` 를 모듈 맨 위가 아니라 숫자가 필요한 함수 안에서 가져온다.
 - 계약 파일에 남은 문턱은 2~4단계가 옮긴다. 그때까지 지킴이는 코드의 숫자만 막는다.
+
+## 덧붙임 (2026-12-09, W137b 3단계): 서빙 SLO 는 이 목록에 넣지 않는다
+
+- 결정 6 의 3단계에 적은 "r2 컷오버(1)" 는 덜 센 것이다. 서빙 SLO 의 문턱은 16개다. by-PNU 레인 컷오버 관문이 11개(가용성
+  0.9995, 분석 범위 0.9, 지연 증가 6개, Worker CPU p99 10 ms 와 증가 4 ms, cold 읽기 중 R2 가 답하지 않은 몫 0.01)이고,
+  canary 분석 범위 2개, 모니터 p95 2개, 레인 p95 1개가 더 있다.
+- 이것들은 데이터의 받아들임이 아니라 서빙의 약속(지연, 가용성)이다. ODCS 에서는 DataQuality 가 아니라
+  slaProperties 의 몫이다. 16개 모두 `definitions/platform.definition.json`(그 게이트웨이 산출물
+  `config/r2-connections.contract.json`) 한 곳에 이유와 함께 있고, Rust 가 한 곳(`by_pnu_gateway_contract.rs`)에서
+  읽는다. 정본이 이미 하나이므로 나누지 않는다. cold 몫 하나만 옮기면 한 SLO 가 두 곳으로 갈라진다.
+- **경계.** 데이터의 받아들임 관문은 `acceptance-gates.contract.json`, 서빙 SLO 는 `platform.definition.json` 이다.
+  다른 곳은 어느 쪽도 갖지 않는다.
+- **지킴이 규칙 4.** 서빙 SLO 를 이름으로 읽는 파일(시험 밖)도 결정 4 의 셋째 규칙(코드에 숫자로 쓴 문턱이 없다)을
+  지킨다. 이름은 정의 파일에서 읽는다: 게이트웨이 산출물의 서빙 구역(`cutover_gate`, `canary`, `monitor`,
+  `by_pnu_lane_rule`)에서 문턱처럼 이름 붙은 숫자 칸이다. 결정 5 의 동시성, 요청 수, 재시도는 뺀다. 코드에 새 SLO
+  숫자를 쓰면 CI 가 실패한다.
+- 3단계가 옮긴 것: 법정동 3개(전체 표 행 바닥과 축소, 짝짓기의 다각형 아닌 경계 몫)와 지번 변경 이력 4개. 법정동의 넷째
+  숫자 `pairing.jibun_overlap_min_share` 는 짝을 정하는 행 규칙이라 관문이 아니다. 실거래(4)와 연속지적도 판(5)의
+  숫자는 Gold 의 code version 이 읽는 계약 칸이다. 그래서 계산에 들지 않는 칸 규칙(#2163)이 배포되고 해당 Gold 가 한 번
+  커밋된 뒤에 따로 옮긴다.
