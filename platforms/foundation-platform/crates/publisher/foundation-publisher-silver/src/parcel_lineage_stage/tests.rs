@@ -68,11 +68,11 @@ fn shape() -> anyhow::Result<TableShape> {
 /// when the contract turns one off.
 fn all_methods() -> anyhow::Result<Vec<LinkMethod>> {
     parse_link_methods(&serde_json::json!({"link_methods": [
-        {"method": "code_change_official", "kind": "official", "version": 1},
-        {"method": "registration_conversion", "kind": "official", "version": 1},
-        {"method": "jibun_change", "kind": "official", "version": 1},
-        {"method": "parcel_number_change", "kind": "official", "version": 1},
-        {"method": "code_change_by_name", "kind": "inferred", "version": 1},
+        {"method": "code_change_official", "kind": "official", "version": 1, "stage": "link"},
+        {"method": "registration_conversion", "kind": "official", "version": 1, "stage": "link"},
+        {"method": "jibun_change", "kind": "official", "version": 1, "stage": "link"},
+        {"method": "parcel_number_change", "kind": "official", "version": 1, "stage": "link"},
+        {"method": "code_change_by_name", "kind": "inferred", "version": 1, "stage": "link"},
     ]}))
 }
 
@@ -383,7 +383,12 @@ fn the_relation_read_is_its_contracts_current_rows_in_the_groups_sido() -> anyho
 fn the_contract_declares_known_methods_each_as_its_own_kind() -> anyhow::Result<()> {
     let methods = link_methods()?;
     assert!(!methods.is_empty());
-    assert!(rules_version(&methods).starts_with("parcel-lineage.v3+"));
+    // The place lines (root ADR-0646 §2.3) move neither the lineage's methods nor its rules version.
+    assert_eq!(
+        rules_version(&methods),
+        "parcel-lineage.v3+code_change_official.1,registration_conversion.1,jibun_change.1,\
+         parcel_number_change.1,code_change_by_name.1"
+    );
     assert_eq!(
         all_methods()?
             .iter()
@@ -393,14 +398,16 @@ fn the_contract_declares_known_methods_each_as_its_own_kind() -> anyhow::Result<
         ["code_change_by_name"]
     );
     for refused in [
-        serde_json::json!({"link_methods": [{"method": "boundary_overlap", "kind": "inferred", "version": 1}]}),
-        serde_json::json!({"link_methods": [{"method": "code_change_by_name", "kind": "official", "version": 1}]}),
+        serde_json::json!({"link_methods": [{"method": "boundary_overlap", "kind": "inferred", "version": 1, "stage": "link"}]}),
+        serde_json::json!({"link_methods": [{"method": "code_change_by_name", "kind": "official", "version": 1, "stage": "link"}]}),
         serde_json::json!({"link_methods": [
-            {"method": "jibun_change", "kind": "official", "version": 1},
-            {"method": "jibun_change", "kind": "official", "version": 2},
+            {"method": "jibun_change", "kind": "official", "version": 1, "stage": "link"},
+            {"method": "jibun_change", "kind": "official", "version": 2, "stage": "link"},
         ]}),
-        serde_json::json!({"link_methods": [{"method": "jibun_change", "kind": "official", "version": 0}]}),
+        serde_json::json!({"link_methods": [{"method": "jibun_change", "kind": "official", "version": 0, "stage": "link"}]}),
         serde_json::json!({"link_methods": []}),
+        serde_json::json!({"link_methods": [{"method": "jibun_change", "kind": "official", "version": 1}]}),
+        serde_json::json!({"link_methods": [{"method": "jibun_change", "kind": "official", "version": 1, "stage": "parcel"}]}),
     ] {
         assert!(parse_link_methods(&refused).is_err(), "{refused}");
     }

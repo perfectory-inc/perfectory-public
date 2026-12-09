@@ -153,6 +153,7 @@ use foundation_publisher_by_pnu::parcel_by_pnu_serving_export;
 mod parcel_projection_digest;
 mod parcel_publication_contract;
 mod place_id_versions_build;
+mod place_link_versions_build;
 use foundation_publisher_collection::provider_acquisition_import;
 use foundation_publisher_collection::provider_acquisition_plan;
 use foundation_publisher_collection::public_data_bronze_lane_orchestrator;
@@ -490,6 +491,8 @@ enum Command {
     BuildLineageReviewQueueVersions,
     #[command(name = "build-place-id-versions")]
     BuildPlaceIdVersions,
+    #[command(name = "build-place-link-versions")]
+    BuildPlaceLinkVersions,
     #[command(name = "build-parcel-panel-versions")]
     BuildParcelPanelVersions,
     #[command(name = "build-parcel-ownership-versions")]
@@ -1101,6 +1104,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(lineage_review_queue_versions_build::run())
         }
         Command::BuildPlaceIdVersions => Box::pin(place_id_versions_build::run()),
+        Command::BuildPlaceLinkVersions => Box::pin(place_link_versions_build::run()),
         Command::BuildParcelPanelVersions => Box::pin(kind_versions_build::run(
             &kind_versions_build::PARCEL_PANEL_BUILD,
         )),

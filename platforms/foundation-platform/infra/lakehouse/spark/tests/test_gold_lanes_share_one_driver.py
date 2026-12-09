@@ -48,6 +48,9 @@ DECLARED = {
     "services/foundation-outbox-publisher/src/place_id_versions_build.rs":
         "not a table by PNU: the place id tables are keyed and partitioned by (unit, scope); one read of "
         "the registry, then a region at a time",
+    "services/foundation-outbox-publisher/src/place_link_versions_build.rs":
+        "not a table by PNU: the place links are keyed by (source, scope, row key) and the place panel by "
+        "(scope, place id), root ADR-0646 §3; one read of the titles and the bridge, then a 시도 at a time",
 }
 
 

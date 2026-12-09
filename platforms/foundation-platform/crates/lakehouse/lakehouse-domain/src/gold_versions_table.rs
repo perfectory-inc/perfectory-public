@@ -231,6 +231,8 @@ pub fn replaced_of(versions: &str) -> Option<&'static str> {
 /// release's registry and bridge are keyed by (unit, scope, id): every kind row's `place_id` is read
 /// from the bridge (`place_id_join`), so they switch with that one reader (root ADR-0483). The
 /// industrial-complex catalog is read whole by the canonical load and the profile and edge exports.
+/// The place links and the first Gold keyed by place id are root ADR-0646's: keyed by source row
+/// and by place id, never by PNU.
 const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::real_transaction_region_stats::GOLD_REAL_TRANSACTION_REGION_STATS,
     &crate::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED,
@@ -240,6 +242,8 @@ const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_PLACE_ID_REGISTRY,
     &crate::lakehouse::GOLD_PLACE_ID_BRIDGE,
     &crate::lakehouse::GOLD_COMPLEX_CATALOG,
+    &crate::place_link::GOLD_PLACE_LINK,
+    &crate::place_link::GOLD_PLACE_BUILDING_PANEL,
 ];
 
 /// The versions tables of the Golds outside the by-PNU lanes; empty when one cannot be derived
