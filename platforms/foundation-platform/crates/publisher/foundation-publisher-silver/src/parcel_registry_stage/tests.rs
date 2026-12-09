@@ -15,8 +15,8 @@ use serde_json::Value;
 
 use super::{
     advance_groups, caught_up, count, fingerprint, read_rules_version, resolve_stewarded, run_id,
-    run_step, snapshot_ids_through, step, steward_resolved, LineageRow, Mode, StepRequest,
-    EARLIER_ID_RULES_VERSION, ID_RULES_VERSION, READ_ID_RULES_VERSION,
+    run_step, snapshot_ids_through, step, steward_resolved, text_rows, LineageRow, Mode,
+    StepRequest, EARLIER_ID_RULES_VERSION, ID_RULES_VERSION, PROBLEMS, READ_ID_RULES_VERSION,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -226,13 +226,8 @@ fn an_advance_appends_the_rows_parcel_identity_appends() -> anyhow::Result<()> {
     );
     assert_eq!(counts, vec![1, 3, 4, 4, 0, 0]);
     run_step(&stage, "check", "2099-09-01")?;
-    let problems: i64 =
-        stage
-            .connection()
-            .query_row("SELECT count(*) FROM registry_problems", [], |row| {
-                row.get(0)
-            })?;
-    assert_eq!(problems, 0);
+    // The step reads its problems with this query, so it must parse (a bare `at` did not, DuckDB 2.0).
+    assert_eq!(text_rows(&stage, PROBLEMS)?, Vec::new());
     Ok(())
 }
 

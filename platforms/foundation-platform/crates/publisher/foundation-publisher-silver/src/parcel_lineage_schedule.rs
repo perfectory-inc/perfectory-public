@@ -442,13 +442,13 @@ pub fn is_held(
 ) -> anyhow::Result<bool> {
     checked(group, rules)?;
     let after = since.map_or_else(String::new, |since| {
-        format!("AND at >= to_timestamp({}) ", since.timestamp())
+        format!("AND marked_at >= to_timestamp({}) ", since.timestamp())
     });
     let sidos = group.to_sido.iter().collect::<BTreeSet<_>>().len();
     let current: i64 = stage.connection().query_row(
         &format!(
             "SELECT count(*) FROM (SELECT sido, arg_max(rules_version, derived_at_utc) AS rules, \
-               max(derived_at_utc) AS at FROM {LAKEHOUSE_CATALOG}.{LINEAGE_RUN_TABLE} \
+               max(derived_at_utc) AS marked_at FROM {LAKEHOUSE_CATALOG}.{LINEAGE_RUN_TABLE} \
              WHERE from_snapshot_id = '{}' AND to_snapshot_id = '{}' AND {} GROUP BY sido) \
              WHERE rules = '{rules}' {after}",
             group.from_snapshot_id,
@@ -743,6 +743,19 @@ mod tests {
             ]
         );
         assert!(is_held(&stage, &group, rules, None)?);
+        // Held when the markers were written at or after official evidence changed, not before.
+        assert!(is_held(
+            &stage,
+            &group,
+            rules,
+            DateTime::from_timestamp(4_102_448_400, 0)
+        )?);
+        assert!(!is_held(
+            &stage,
+            &group,
+            rules,
+            DateTime::from_timestamp(4_102_448_401, 0)
+        )?);
         assert!(seed_markers(&stage, &group, rules, None)?.is_none());
         Ok(())
     }

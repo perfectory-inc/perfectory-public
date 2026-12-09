@@ -242,6 +242,9 @@ fn boundaries(pin: i64, snapshot: &str) -> anyhow::Result<String> {
     ))
 }
 
+/// The check step's problems, by kind and then by the PNU or id each names.
+const PROBLEMS: &str = "SELECT problem, kind FROM registry_problems ORDER BY kind, subject";
+
 fn text_rows(stage: &DuckDbParquetStage, query: &str) -> anyhow::Result<Vec<(String, i64)>> {
     let mut found = stage.connection().prepare(query)?;
     let rows = found
@@ -878,10 +881,7 @@ pub fn build_step(
         count(stage, "registry_earlier_kept")?,
     );
     run_step(stage, "check", &request.to_date)?;
-    let problems = text_rows(
-        stage,
-        "SELECT problem, kind FROM registry_problems ORDER BY kind, at",
-    )?;
+    let problems = text_rows(stage, PROBLEMS)?;
     if !problems.is_empty() {
         let first = problems
             .iter()
