@@ -37,6 +37,8 @@ foundation-outbox = { workspace = true }
 foundation-publisher-core = { workspace = true }
 foundation-shapefile = { workspace = true }
 foundation-shared-kernel = { workspace = true }
+geo = { workspace = true }
+geo-traits = { workspace = true }
 lakehouse-application = { workspace = true }
 lakehouse-domain = { workspace = true }
 lakehouse-infrastructure = { workspace = true }
@@ -53,6 +55,7 @@ tempfile = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
 tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4", "v5", "v7"] }
+wkb = { workspace = true }
 zip = { workspace = true }
 foundation-workspace-hack.workspace = true
 

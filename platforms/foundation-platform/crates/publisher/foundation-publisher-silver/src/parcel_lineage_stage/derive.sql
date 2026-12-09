@@ -1,9 +1,12 @@
--- Parcel lineage for one pair of editions and one group of sido prefixes (root ADR-0113 §1·§4·§5).
+-- Parcel lineage for one pair of editions and one group of sido prefixes (root ADR-0113 §1·§4·§5), the
+-- part before the geometry step: the publisher then measures `shape_overlaps` and runs `links.sql`.
 -- Inputs: before_raw(pnu), after_raw(pnu), code_changes(kind, old_code, new_code, level,
 -- effective_date, source), history(pnu, reason_code, reason, moved_at, erased_at,
 -- land_category_code, area_m2, transfer_history_seq): the current rows of the pinned land movement history,
 -- number_changes(old_pnu, new_pnu, is_dong_level, reason_code, changed_on, quarantine_reason): the
--- pinned VWorld 30527 records.
+-- pinned VWorld 30527 records; before_shapes, after_shapes(pnu, geometry_wkb, bbox_min_x, bbox_min_y,
+-- bbox_max_x, bbox_max_y): the two editions' parcels with their shapes, read only for the pnus asked;
+-- ledger_rows(pnu): the land and forest ledger's current parcels in the earlier edition's sido.
 -- Parameters: {from_date}, {to_date} (YYYY-MM-DD), {from_day}, {to_day} (YYYYMMDD), {ws}: the
 -- characters Python's str.strip() and \s take for white space, as a regular expression class body.
 
@@ -127,17 +130,63 @@ FROM spelled s
 LEFT JOIN dong_reverse r ON r.new_code = substr(s.predecessor, 1, 10)
 LEFT JOIN dong_pairs p ON p.old_code = substr(s.successor, 1, 10);
 
+-- closure_links (rules v3, root ADR-0113 2026-12-09 addendum): a vanished parcel's own closing text
+-- names the lot it went to ("N번과 합병되어 말소", "N번으로 등록전환되어 말소"), whatever its day: the
+-- provider can keep a closed parcel in its editions long after the history closed it (202610 -> 202611:
+-- 4,774 of 10,765 vanished parcels). Its latest closing row before the later edition's day decides, for
+-- a parcel the window's texts do not already link. When the lot it names is not in the later edition
+-- either, that lot's own latest closing text is followed, up to five lots, to the first one the later
+-- edition holds (the chain's texts in `evidence_ref`, joined by " > ").
+CREATE OR REPLACE TEMP TABLE closure_links AS
+WITH RECURSIVE closing AS (
+  SELECT pnu, moved_at, trim(reason, lineage_ws()) AS text,
+         row_number() OVER (PARTITION BY pnu ORDER BY moved_at DESC, transfer_history_seq DESC NULLS LAST, reason) AS n
+  FROM history
+  WHERE coalesce(moved_at, '') <> '' AND moved_at < '{to_date}'
+    AND (reason LIKE '%합병되어%말소%' OR reason LIKE '%등록전환되어%말소%')
+), parsed AS (
+  SELECT pnu, moved_at, text,
+    regexp_extract(text, '^(산[{ws}]*)?([0-9]{1,4})(?:-([0-9]{1,4}))?[{ws}]*번(과|으로)',
+                   ['mountain', 'main', 'sub', 'how']) AS lot
+  FROM closing WHERE n = 1
+), named AS (
+  SELECT pnu, moved_at, text,
+    CASE WHEN lot.how = '과' THEN 'merge' ELSE 'registration_conversion' END AS relation,
+    substr(pnu, 1, 10) || CASE WHEN lot.mountain <> '' THEN '2' ELSE '1' END
+      || lpad(CAST(TRY_CAST(lot.main AS INTEGER) AS VARCHAR), 4, '0')
+      || lpad(CAST(coalesce(TRY_CAST(nullif(lot.sub, '') AS INTEGER), 0) AS VARCHAR), 4, '0') AS target
+  FROM parsed WHERE lot.main <> ''
+), ends AS (
+  SELECT n.pnu, n.moved_at, n.text, n.relation,
+         coalesce(p.new_code, substr(n.target, 1, 10)) || substr(n.target, 11) AS target
+  FROM named n LEFT JOIN dong_pairs p ON p.old_code = substr(n.target, 1, 10)
+  WHERE n.target IS NOT NULL
+), chain AS (
+  SELECT e.pnu AS start, e.target AS reached, e.relation, e.text, e.moved_at, 1 AS hops
+  FROM ends e
+  WHERE e.pnu IN (SELECT pnu FROM vanished) AND e.pnu NOT IN (SELECT predecessor_pnu FROM history_links)
+  UNION ALL
+  SELECT c.start, e.target, c.relation, c.text || ' > ' || e.text, c.moved_at, c.hops + 1
+  FROM chain c JOIN ends e ON e.pnu = c.reached
+  WHERE c.hops < 5 AND c.reached NOT IN (SELECT pnu FROM after_pnus)
+)
+SELECT DISTINCT start AS predecessor_pnu, reached AS successor_pnu, relation, text AS evidence_ref,
+       moved_at AS effective_date
+FROM chain WHERE reached IN (SELECT pnu FROM after_pnus);
+
 -- number_change_links: the provider's official old -> new PNU record (VWorld 30527; root ADR-0113 §4,
 -- ADR-0144 §3.3), the one evidence of a lot renumbered with no code change. A record is a link when it
--- moves one lot (not a whole 동, which the code change table already pairs), its date is readable and in
--- the window, and both ends are in the editions. The codes of LAND_MOV_RSN_CD are not mapped to the
+-- moves one lot (not a whole 동, which the code change table already pairs), its date is readable and
+-- before the later edition's, and both ends are in the editions: in the window, or before it for a lot
+-- that vanished in it (rules v3: the provider can keep a renumbered lot in its editions for months). The codes of LAND_MOV_RSN_CD are not mapped to the
 -- relations yet: the relation is `other` and the raw code is the evidence.
 CREATE OR REPLACE TEMP TABLE number_change_links AS
 SELECT DISTINCT n.old_pnu AS predecessor_pnu, n.new_pnu AS successor_pnu, coalesce(n.reason_code, '') AS evidence_ref,
        strftime(n.changed_on, '%Y-%m-%d') AS effective_date
 FROM number_changes n
 WHERE NOT n.is_dong_level AND coalesce(n.quarantine_reason, '') = '' AND n.changed_on IS NOT NULL
-  AND n.changed_on >= DATE '{from_date}' AND n.changed_on < DATE '{to_date}'
+  AND n.changed_on < DATE '{to_date}'
+  AND (n.changed_on >= DATE '{from_date}' OR n.old_pnu IN (SELECT pnu FROM vanished))
   AND n.old_pnu <> n.new_pnu
   AND n.old_pnu IN (SELECT pnu FROM before_pnus) AND n.new_pnu IN (SELECT pnu FROM after_pnus);
 
@@ -150,6 +199,7 @@ SELECT DISTINCT e.pnu FROM window_events e WHERE e.reason_code = '52' AND e.pnu 
 -- The attribute-evidence pool: vanished parcels no official link accounts for.
 CREATE OR REPLACE TEMP TABLE pool AS
 SELECT pnu FROM vanished WHERE pnu NOT IN (SELECT predecessor_pnu FROM history_links)
+  AND pnu NOT IN (SELECT predecessor_pnu FROM closure_links)
   AND pnu NOT IN (SELECT predecessor_pnu FROM number_change_links);
 
 -- The pre-window events of the pool, spelled as the earlier snapshot numbers them.
@@ -195,51 +245,57 @@ SELECT predecessor_pnu, successor_pnu, 'evidence_weak' AS grade, 'area+category'
 UNION ALL
 SELECT '', pnu, 'pending', 'no unique attribute match' FROM moved_in WHERE pnu NOT IN (SELECT successor_pnu FROM paired);
 
--- Root ADR-0145 §2 (2026-12-08 addendum): a lot of an unrecorded code that no other rule links is
--- quarantined, not its group refused. Its candidate is the one parcel that appeared with the same lot
--- number in the same 시군구: a `needs_review` link, so a steward decides it on the queue. A lot with no
--- candidate, or several, is named in the summary.
-CREATE OR REPLACE TEMP TABLE quarantined AS
-SELECT pnu FROM vanished
-WHERE substr(pnu, 1, 10) IN (SELECT code FROM dong_unrecorded)
-  AND pnu NOT IN (SELECT predecessor_pnu FROM history_links)
-  AND pnu NOT IN (SELECT predecessor_pnu FROM number_change_links)
-  AND pnu NOT IN (SELECT predecessor_pnu FROM attribute_links);
 
-CREATE OR REPLACE TEMP TABLE quarantine_links AS
-WITH unexplained AS (
-  SELECT pnu FROM appeared
-  WHERE pnu NOT IN (SELECT successor_pnu FROM history_links)
-    AND pnu NOT IN (SELECT successor_pnu FROM number_change_links)
-    AND pnu NOT IN (SELECT successor_pnu FROM attribute_links WHERE grade <> 'pending')
+-- The official links: what the geometry step neither repeats nor contradicts, and what calibrates it.
+CREATE OR REPLACE TEMP TABLE official_links AS
+SELECT predecessor_pnu, successor_pnu FROM history_links
+UNION SELECT predecessor_pnu, successor_pnu FROM closure_links
+UNION SELECT predecessor_pnu, successor_pnu FROM number_change_links;
+
+-- The vanished parcels the land and forest ledger (dated on or after the later edition) still holds:
+-- officially alive, so missing from the edition, not ended. No geometry links or proposes them (root
+-- ADR-0113 2026-12-09 addendum): the registry keeps their ids, and a later edition or an official
+-- record decides.
+CREATE OR REPLACE TEMP TABLE ledger_held AS
+SELECT DISTINCT pnu FROM ledger_rows WHERE pnu IN (SELECT pnu FROM vanished);
+
+-- The vanished parcels whose land has no successor to find (root ADR-0113 2026-12-09 addendum, the
+-- owner's decision): the latest history row before the later edition's day is a development project
+-- (택지·산업단지·도시개발: the old lots are wiped and new ones drawn, nothing of them carries) or an
+-- erased registration (등록사항 말소). They are named in the summary; the registry retires them on
+-- the ledger, and geometry neither links nor proposes them.
+CREATE OR REPLACE TEMP TABLE ended_without_successor AS
+WITH latest AS (
+  SELECT pnu, reason_code, trim(reason, lineage_ws()) AS text,
+         row_number() OVER (PARTITION BY pnu ORDER BY moved_at DESC, transfer_history_seq DESC NULLS LAST, reason) AS n
+  FROM history
+  WHERE pnu IN (SELECT pnu FROM vanished) AND coalesce(moved_at, '') <> '' AND moved_at < '{to_date}'
 )
-SELECT q.pnu AS predecessor_pnu, any_value(a.pnu) AS successor_pnu
-FROM quarantined q JOIN unexplained a
-  ON substr(a.pnu, 1, 5) = substr(q.pnu, 1, 5) AND substr(a.pnu, 11) = substr(q.pnu, 11)
-GROUP BY q.pnu HAVING count(*) = 1;
+SELECT pnu,
+  CASE WHEN reason_code = '90' OR text LIKE '%등록사항%말소%' THEN 'erased' ELSE 'development_project' END AS why
+FROM latest
+WHERE n = 1 AND pnu NOT IN (SELECT pnu FROM ledger_held)
+  AND (reason_code IN ('60', '61', '74', '75', '90') OR text LIKE '%개발사업%' OR text LIKE '%구획정리%'
+       OR text LIKE '%등록사항%말소%');
 
-CREATE OR REPLACE TEMP TABLE links AS
-SELECT before_pnu AS predecessor_pnu, after_pnu AS successor_pnu, 'code_change' AS relation, 'code_derived' AS grade,
-       'same_lot_paired_dong' AS evidence_kind, how AS evidence_ref, '' AS effective_date
-FROM carried WHERE after_pnu <> before_pnu
-UNION ALL
-SELECT predecessor_pnu, successor_pnu, relation, 'official', 'history_text', evidence_ref, effective_date FROM history_links
-UNION ALL
-SELECT predecessor_pnu, successor_pnu, 'other', 'official', 'number_change_history', evidence_ref, effective_date
-FROM number_change_links
-UNION ALL
-SELECT predecessor_pnu, successor_pnu, 'jurisdiction_transfer', grade, evidence_kind, '', '' FROM attribute_links
-UNION ALL
-SELECT predecessor_pnu, successor_pnu, 'code_change', 'needs_review', 'same_lot_unrecorded_dong', '', ''
-FROM quarantine_links;
+-- The geometry step's inputs (rules v3, root ADR-0113 2026-12-09 addendum): the earlier shape of every
+-- vanished parcel the ledger no longer holds and that has a successor to find (the officially linked ones calibrate the step), and the
+-- later edition's parcels whose bounding box meets one. The publisher measures the shared area of each
+-- pair into `shape_overlaps`.
+CREATE OR REPLACE TEMP TABLE shape_old AS
+SELECT pnu, geometry_wkb AS wkb, bbox_min_x AS x0, bbox_min_y AS y0, bbox_max_x AS x1, bbox_max_y AS y1
+FROM before_shapes
+WHERE pnu IN (SELECT pnu FROM vanished) AND pnu NOT IN (SELECT pnu FROM ledger_held)
+  AND pnu NOT IN (SELECT pnu FROM ended_without_successor) AND geometry_wkb IS NOT NULL;
 
--- The rows, in the table's column order; cardinality counts links, not distinct pairs.
-CREATE OR REPLACE TEMP TABLE lineage_rows AS
-WITH real AS (SELECT * FROM links WHERE grade <> 'pending' AND predecessor_pnu <> ''),
-outs AS (SELECT predecessor_pnu, count(*) AS n FROM real GROUP BY 1),
-ins AS (SELECT successor_pnu, count(*) AS n FROM real GROUP BY 1)
-SELECT nullif(l.predecessor_pnu, '') AS predecessor_pnu, l.successor_pnu, l.relation,
-  CASE WHEN l.grade = 'pending' OR l.predecessor_pnu = '' THEN NULL
-       WHEN o.n > 1 AND i.n > 1 THEN 'N:M' WHEN o.n > 1 THEN '1:N' WHEN i.n > 1 THEN 'N:1' ELSE '1:1' END AS cardinality,
-  nullif(l.effective_date, '') AS effective_date, l.grade, l.evidence_kind, nullif(l.evidence_ref, '') AS evidence_ref
-FROM links l LEFT JOIN outs o ON o.predecessor_pnu = l.predecessor_pnu LEFT JOIN ins i ON i.successor_pnu = l.successor_pnu;
+CREATE OR REPLACE TEMP TABLE overlap_candidates AS
+SELECT DISTINCT o.pnu AS old_pnu, n.pnu AS new_pnu
+FROM shape_old o JOIN after_shapes n
+  ON n.bbox_min_x <= o.x1 AND n.bbox_max_x >= o.x0 AND n.bbox_min_y <= o.y1 AND n.bbox_max_y >= o.y0
+WHERE n.geometry_wkb IS NOT NULL;
+
+CREATE OR REPLACE TEMP TABLE shape_new AS
+SELECT pnu, geometry_wkb AS wkb FROM after_shapes
+WHERE pnu IN (SELECT new_pnu FROM overlap_candidates) AND geometry_wkb IS NOT NULL;
+
+CREATE OR REPLACE TABLE shape_overlaps (old_pnu VARCHAR, new_pnu VARCHAR, old_area DOUBLE, new_area DOUBLE, shared_area DOUBLE);

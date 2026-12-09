@@ -14,6 +14,10 @@
 //! the steward queue shows, and the run names every quarantined lot (`quarantined`, and the
 //! `parcel-lineage-quarantined` lines). The summary file and the last stdout lines are the ones the
 //! Spark job wrote.
+//!
+//! Rules v3 (root ADR-0113 2026-12-09 addendum) adds the geometry step, whose cut each pair
+//! calibrates once on the official links of all its groups before any group is derived: the pair's
+//! `geometry` names it, and a group derived alone later reads the same cut from the same pins.
 
 use std::{
     collections::BTreeSet,
@@ -34,7 +38,8 @@ use foundation_publisher_silver::{
         NUMBER_CHANGE_TABLE,
     },
     parcel_lineage_stage::{
-        load_inputs, stage_group, LineageGroup, LineagePins, LINEAGE_TABLE, RULES_VERSION,
+        add_calibration_group, begin_calibration, finish_calibration, load_inputs, stage_group,
+        GeometryCut, LineageGroup, LineagePins, LINEAGE_TABLE, RULES_VERSION,
     },
 };
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
@@ -89,11 +94,12 @@ async fn derive_one(
     run: &Run<'_>,
     group: &LineageGroup,
     pins: LineagePins,
+    cut: &GeometryCut,
 ) -> anyhow::Result<Value> {
     let staged = {
         let stage = run.stage()?;
         load_inputs(&stage, LAKEHOUSE_CATALOG, group, pins)?;
-        stage_group(&stage, run.shape, group, pins, chrono::Utc::now())?
+        stage_group(&stage, run.shape, group, pins, cut, chrono::Utc::now())?
     };
     let appended = match &staged.file {
         None => false,
@@ -128,6 +134,7 @@ async fn derive_one(
         "reconciliation": staged.summary.reconciliation,
         "same_day_facts": staged.summary.same_day_facts,
         "quarantined": staged.summary.quarantined,
+        "geometry": staged.summary.geometry,
     }))
 }
 
@@ -155,7 +162,7 @@ async fn run_pair(
             json!({"from": from.name, "to": to.name, "waiting": "not loaded into silver.parcel_boundary"}),
         );
     }
-    let (mut derived, mut held, mut deferred) = (vec![], vec![], vec![]);
+    let mut groups = Vec::new();
     for (from_sido, to_sido) in sido_groups(&before, &after)? {
         let group = LineageGroup {
             from_snapshot_id: from.snapshot_id.clone(),
@@ -165,7 +172,6 @@ async fn run_pair(
             from_sido,
             to_sido,
         };
-        let mut entry = group_json(&group.from_sido, &group.to_sido);
         let is_held = {
             let stage = run.stage()?;
             // Official evidence that changed after the group was derived: a withdrawn 동 pair, or a
@@ -174,18 +180,35 @@ async fn run_pair(
                 .max(number_changes_since(&stage, pins, &group)?);
             is_held(&stage, &group, since)?
         };
-        if is_held {
-            held.push(Value::Object(entry));
-        } else if Instant::now() >= deadline {
-            deferred.push(Value::Object(entry));
-        } else {
-            match derive_one(run, &group, pins).await? {
-                Value::Object(outcome) => {
-                    entry.extend(outcome);
-                    derived.push(Value::Object(entry));
+        groups.push((group, is_held));
+    }
+    // The geometry cut, from every group of the pair (held ones too), once some group is derived.
+    let cut = if groups.iter().any(|(_, is_held)| !is_held) && Instant::now() < deadline {
+        let stage = run.stage()?;
+        begin_calibration(&stage)?;
+        for (group, _) in &groups {
+            load_inputs(&stage, LAKEHOUSE_CATALOG, group, pins)?;
+            add_calibration_group(&stage, group)?;
+        }
+        Some(finish_calibration(&stage)?)
+    } else {
+        None
+    };
+    let (mut derived, mut held, mut deferred) = (vec![], vec![], vec![]);
+    for (group, is_held) in groups {
+        let mut entry = group_json(&group.from_sido, &group.to_sido);
+        match (&cut, is_held) {
+            (_, true) => held.push(Value::Object(entry)),
+            (Some(cut), false) if Instant::now() < deadline => {
+                match derive_one(run, &group, pins, cut).await? {
+                    Value::Object(outcome) => {
+                        entry.extend(outcome);
+                        derived.push(Value::Object(entry));
+                    }
+                    other => bail!("a derivation's outcome is not an object: {other}"),
                 }
-                other => bail!("a derivation's outcome is not an object: {other}"),
             }
+            _ => deferred.push(Value::Object(entry)),
         }
     }
     Ok(json!({
@@ -197,6 +220,7 @@ async fn run_pair(
             "history": {"table": HISTORY_TABLE, "snapshot_id": pins.history},
             "number_changes": {"table": NUMBER_CHANGE_TABLE, "snapshot_id": pins.number_changes},
         },
+        "geometry": cut,
         "derived": derived, "held": held, "deferred": deferred,
     }))
 }

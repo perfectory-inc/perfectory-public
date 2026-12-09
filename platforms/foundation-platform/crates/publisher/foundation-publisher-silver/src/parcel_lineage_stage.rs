@@ -18,7 +18,7 @@ use anyhow::{ensure, Context};
 use chrono::{DateTime, Utc};
 use duckdb::Connection;
 use foundation_publisher_core::lakehouse_data_commit::{StagedFile, TableShape};
-use lakehouse_domain::SILVER_LAND_TRANSFER_HISTORY;
+use lakehouse_domain::{LakehouseTableContract, SILVER_LAND_FOREST_LEDGER, SILVER_LAND_TRANSFER_HISTORY};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -31,12 +31,19 @@ pub const LINEAGE_TABLE: &str = "silver.parcel_lineage";
 /// v2 (2026-11-25): the `VWorld` 30527 records are official links (root ADR-0113 §4). The quarantine
 /// of a 동 code no pair carries (2026-12-08, root ADR-0145 §2) stays v2: it changes only the groups
 /// v2 refused, which hold no row, so no group already derived is derived again.
-pub const RULES_VERSION: &str = "parcel-lineage.v2";
+pub const RULES_VERSION: &str = "parcel-lineage.v3";
 /// The catalog name the Spark job's provenance spelled its inputs under; part of the run id.
 const PROVENANCE_CATALOG: &str = "lakehouse";
 
 const INPUTS_SQL: &str = include_str!("parcel_lineage_stage/inputs.sql");
 const DERIVE_SQL: &str = include_str!("parcel_lineage_stage/derive.sql");
+const LABELS_SQL: &str = include_str!("parcel_lineage_stage/labels.sql");
+const LINKS_SQL: &str = include_str!("parcel_lineage_stage/links.sql");
+const CALIBRATION_CUT_SQL: &str = include_str!("parcel_lineage_stage/calibration_cut.sql");
+
+/// The share of geometry links the official links must find right before geometry links on its own
+/// (coordinator D1, root ADR-0113 2026-12-09 addendum).
+pub const GEOMETRY_PRECISION: f64 = 0.99;
 /// What Python's `str.strip()` and `\s` take for white space, as a regular expression class body:
 /// the history texts were parsed with those, and RE2's `\s` is ASCII only.
 const WHITE_SPACE_CLASS: &str = r"\s\x{0B}\x{1C}-\x{1F}\x{85}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}";
@@ -69,6 +76,9 @@ pub struct LineagePins {
     pub history: i64,
     /// `silver.parcel_number_change_history`.
     pub number_changes: i64,
+    /// `silver.land_forest_ledger`: which vanished parcels are still on the official register
+    /// (rules v3).
+    pub ledger: i64,
 }
 
 /// The lots of 동 codes no pair carries, quarantined one by one instead of refusing their group.
@@ -87,8 +97,49 @@ pub struct Quarantine {
     pub without_candidate: Vec<String>,
 }
 
+/// The geometry step's cut for one edition pair, calibrated on the official links of all its groups
+/// ([`begin_calibration`], [`add_calibration_group`], [`finish_calibration`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct GeometryCut {
+    /// The smallest share of a vanished parcel one later parcel must cover for geometry to link them;
+    /// `None` when the pair has too few official links to calibrate one, and geometry only proposes.
+    pub cut: Option<f64>,
+    /// Vanished parcels an official link names whose shapes were measured.
+    pub labelled: u64,
+    /// Of the measured pairs at or above the cut, the share the official links find right.
+    pub precision: Option<f64>,
+    /// Of the labelled parcels, the share whose official successor covers the cut.
+    pub recall: Option<f64>,
+}
+
+/// What the geometry step did in one group.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct GeometrySummary {
+    /// The pair's cut the group was derived with.
+    pub cut: Option<f64>,
+    /// Vanished parcels an official link names that geometry would have linked elsewhere: the
+    /// official link stands (coordinator D4).
+    pub disagreements: u64,
+    /// Vanished parcels geometry links at `evidence_strong`.
+    pub linked: u64,
+    /// Vanished parcels geometry links at `evidence_weak` (a replot, N:M; coordinator D5).
+    pub replotted: u64,
+    /// Vanished parcels geometry proposes to the steward queue (`needs_review`).
+    pub proposed: u64,
+    /// Vanished parcels no link names and no later parcel overlaps: land whose later parcels are
+    /// not registered yet, or that the provider dropped.
+    pub without_overlap: u64,
+    /// Vanished parcels the land and forest ledger still holds: missing, not ended; geometry
+    /// neither links nor proposes them.
+    pub on_ledger: u64,
+    /// Vanished parcels a development project ended: no successor is sought.
+    pub development_project: u64,
+    /// Vanished parcels whose registration was erased: no successor is sought.
+    pub erased: u64,
+}
+
 /// What one derivation found, for the run's summary and the Slack line.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct LineageSummary {
     /// `before − vanished + appeared = after`, and how many changes a link explains.
     pub reconciliation: Reconciliation,
@@ -101,6 +152,8 @@ pub struct LineageSummary {
     pub same_day_facts: u64,
     /// The lots of codes no pair carries.
     pub quarantined: Quarantine,
+    /// The geometry step.
+    pub geometry: GeometrySummary,
 }
 
 /// The count reconciliation of one derivation (`parcel_lineage.reconcile`).
@@ -125,7 +178,7 @@ pub struct Reconciliation {
 }
 
 /// A derived group, staged.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct StagedLineage {
     /// The run every row carries: the append's batch identity (the table's load unit is the run).
     pub derivation_run_id: String,
@@ -141,8 +194,8 @@ pub struct StagedLineage {
 ///
 /// The text is the one `parcel_lineage_to_silver.derivation_run_id` hashed (`json.dumps(provenance,
 /// sort_keys=True, separators=(",", ":"))`), with the number change history among the Iceberg inputs
-/// since rules v2. A run without building-register or ownership inputs, the only kind the schedule
-/// ever made, has `null` for them.
+/// since rules v2 and the land and forest ledger since v3. A run without building-register or
+/// ownership inputs, the only kind the schedule ever made, has `null` for them.
 ///
 /// # Errors
 /// Refuses a value that is not what the job's parser admitted (a snapshot id, a date, a sido
@@ -178,7 +231,7 @@ pub fn derivation_run_id(group: &LineageGroup, pins: LineagePins) -> anyhow::Res
         key,
         "{{\"building_source_snapshot_ids\":{{\"from\":null,\"to\":null}},\"from_date\":\"{}\",\"from_sido\":[{}],\
          \"from_snapshot_id\":\"{}\",\"iceberg_inputs\":{{\"boundaries_from\":{},\"boundaries_to\":{},\
-         \"code_changes\":{},\"history\":{},\"number_changes\":{}}},\"ownership_sha256\":{{\"new\":null,\"old\":null}},\
+         \"code_changes\":{},\"history\":{},\"land_ledger\":{},\"number_changes\":{}}},\"ownership_sha256\":{{\"new\":null,\"old\":null}},\
          \"rules_version\":\"{RULES_VERSION}\",\"to_date\":\"{}\",\"to_sido\":[{}],\"to_snapshot_id\":\"{}\"}}",
         group.from_date,
         sido(&group.from_sido)?,
@@ -187,6 +240,7 @@ pub fn derivation_run_id(group: &LineageGroup, pins: LineagePins) -> anyhow::Res
         input("silver.parcel_boundary", pins.boundaries),
         input("silver.legal_dong_code_change", pins.code_changes),
         input("silver.land_transfer_history", pins.history),
+        input("silver.land_forest_ledger", pins.ledger),
         input("silver.parcel_number_change_history", pins.number_changes),
         group.to_date,
         sido(&group.to_sido)?,
@@ -256,14 +310,27 @@ pub fn load_inputs(
     let connection = stage.connection();
     let mut all_sido = group.from_sido.clone();
     all_sido.extend(group.to_sido.iter().cloned());
-    let current_history = history_rows(
+    let current_history = current_rows(
         connection,
+        &SILVER_LAND_TRANSFER_HISTORY,
         &crate::duckdb_parquet_stage::table_at_in(
             catalog,
             SILVER_LAND_TRANSFER_HISTORY.table_name,
             pins.history,
         )?,
+        &HISTORY_COLUMNS,
         &in_sido("pnu", &all_sido)?,
+    )?;
+    let current_ledger = current_rows(
+        connection,
+        &SILVER_LAND_FOREST_LEDGER,
+        &crate::duckdb_parquet_stage::table_at_in(
+            catalog,
+            SILVER_LAND_FOREST_LEDGER.table_name,
+            pins.ledger,
+        )?,
+        &["pnu"],
+        &in_sido("pnu", &group.from_sido)?,
     )?;
     let sql = INPUTS_SQL
         .replace(
@@ -291,6 +358,7 @@ pub fn load_inputs(
             )?,
         )
         .replace("{history}", &current_history)
+        .replace("{ledger}", &current_ledger)
         .replace(
             "{number_changes}",
             &crate::duckdb_parquet_stage::table_at_in(
@@ -321,32 +389,33 @@ const HISTORY_COLUMNS: [&str; 8] = [
     "transfer_history_seq",
 ];
 
-/// The query of the history's current rows in `table` (the table as the load names it at its pin)
+/// The query of `contract`'s current rows in `table` (the table as the load names it at its pin)
 /// among `filter` (a predicate on `pnu`), by its contract's `current_row_latest` (root ADR-0275,
-/// ADR-0564 §4): the newest rows per (`pnu`, `transfer_history_seq`), every tie, none for a key whose
-/// newest row is a removal marker. A snapshot from before a nullable column reads it as NULL
-/// (`with_contract_columns`).
+/// ADR-0564 §4): the newest rows per key, every tie, none for a key whose newest row is a removal
+/// marker. A snapshot from before a nullable column reads it as NULL (`with_contract_columns`).
 // `{name}` is a placeholder of the SQL text, not a format argument.
 #[allow(clippy::literal_string_with_formatting_args)]
-fn history_rows(connection: &Connection, table: &str, filter: &str) -> anyhow::Result<String> {
-    let template = SILVER_LAND_TRANSFER_HISTORY
+fn current_rows(
+    connection: &Connection,
+    contract: &LakehouseTableContract,
+    table: &str,
+    columns: &[&str],
+    filter: &str,
+) -> anyhow::Result<String> {
+    let template = contract
         .current_rows_sql_template()
-        .context("the land movement history keeps versions per key")?;
+        .with_context(|| format!("{} keeps versions per key", contract.table_name))?;
     Ok(template
-        .replace("{columns}", &HISTORY_COLUMNS.join(", "))
+        .replace("{columns}", &columns.join(", "))
         .replace(
             "{source}",
-            &crate::duckdb_parquet_stage::with_contract_columns(
-                connection,
-                &SILVER_LAND_TRANSFER_HISTORY,
-                table,
-            )?,
+            &crate::duckdb_parquet_stage::with_contract_columns(connection, contract, table)?,
         )
         .replace("{filter}", filter))
 }
 
 /// What the derivation `connection` just ran found.
-fn summarize(connection: &duckdb::Connection) -> anyhow::Result<LineageSummary> {
+fn summarize(connection: &duckdb::Connection, cut: Option<f64>) -> anyhow::Result<LineageSummary> {
     let count = |sql: &str| -> anyhow::Result<u64> {
         let value: i64 = connection.query_row(sql, [], |row| row.get(0))?;
         Ok(u64::try_from(value)?)
@@ -404,22 +473,44 @@ fn summarize(connection: &duckdb::Connection) -> anyhow::Result<LineageSummary> 
                 "SELECT pnu FROM quarantined WHERE pnu NOT IN (SELECT predecessor_pnu FROM quarantine_links) ORDER BY pnu",
             )?,
         },
+        geometry: GeometrySummary {
+            cut,
+            disagreements: count("SELECT count(*) FROM geometry_disagreements")?,
+            linked: count(
+                "SELECT count(DISTINCT predecessor_pnu) FROM geometry_links WHERE grade = 'evidence_strong'",
+            )?,
+            replotted: count(
+                "SELECT count(DISTINCT predecessor_pnu) FROM geometry_links WHERE grade = 'evidence_weak'",
+            )?,
+            proposed: count(
+                "SELECT count(*) FROM geometry_review WHERE predecessor_pnu NOT IN (SELECT predecessor_pnu FROM quarantine_links)",
+            )?,
+            without_overlap: count(
+                "SELECT count(*) FROM vanished WHERE pnu NOT IN (SELECT predecessor_pnu FROM links) \
+                 AND pnu NOT IN (SELECT old_pnu FROM shape_overlaps WHERE shared_area > 0) \
+                 AND pnu NOT IN (SELECT pnu FROM ledger_held) \
+                 AND pnu NOT IN (SELECT pnu FROM ended_without_successor)",
+            )?,
+            on_ledger: count("SELECT count(*) FROM ledger_held")?,
+            development_project: count(
+                "SELECT count(*) FROM ended_without_successor WHERE why = 'development_project' \
+                 AND pnu NOT IN (SELECT predecessor_pnu FROM links)",
+            )?,
+            erased: count(
+                "SELECT count(*) FROM ended_without_successor WHERE why = 'erased' \
+                 AND pnu NOT IN (SELECT predecessor_pnu FROM links)",
+            )?,
+        },
     })
 }
 
-/// Derives the group from the inputs `stage` holds (`load_inputs`, or a test's own tables) and
-/// stages its rows, each stamped `derived_at` (whole seconds).
-///
-/// # Errors
-/// An error when a date is not `YYYY-MM-DD`, one side holds no parcel, or `DuckDB` fails. A 동 code
-/// the code change table does not pair is no error: its lots are quarantined ([`Quarantine`]).
-pub fn stage_group(
+/// Runs the rules up to the geometry step on the inputs `stage` holds (`load_inputs`, or a test's own
+/// tables), measures the candidate pairs `which` names and labels the officially linked ones.
+fn prepare(
     stage: &DuckDbParquetStage,
-    shape: &TableShape,
     group: &LineageGroup,
-    pins: LineagePins,
-    derived_at: DateTime<Utc>,
-) -> anyhow::Result<StagedLineage> {
+    which: geometry::Measured,
+) -> anyhow::Result<()> {
     for date in [&group.from_date, &group.to_date] {
         chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
             .with_context(|| format!("{date:?} must be YYYY-MM-DD"))?;
@@ -428,7 +519,6 @@ pub fn stage_group(
         group.from_date < group.to_date,
         "the earlier edition's date must be before the later one's"
     );
-    let derivation_run_id = derivation_run_id(group, pins)?;
     let connection = stage.connection();
     let count = |sql: &str| -> anyhow::Result<u64> {
         let value: i64 = connection.query_row(sql, [], |row| row.get(0))?;
@@ -454,8 +544,93 @@ pub fn stage_group(
     connection
         .execute_batch(&sql)
         .context("DuckDB failed to derive the lineage")?;
-    let summary = summarize(connection)?;
-    let rows = count("SELECT count(*) FROM lineage_rows")?;
+    geometry::measure(connection, which).context("the parcels' shared areas")?;
+    connection
+        .execute_batch(LABELS_SQL)
+        .context("DuckDB failed to label the measured pairs")
+}
+
+/// Starts calibrating the geometry step's cut for one edition pair: every group of the pair, held or
+/// not, then adds its labels (root ADR-0113 2026-12-09 addendum), so a group derived alone later
+/// reads the same cut from the same pins.
+///
+/// # Errors
+/// When `DuckDB` fails.
+pub fn begin_calibration(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
+    stage
+        .connection()
+        .execute_batch(
+            "CREATE OR REPLACE TEMP TABLE geometry_calibration \
+             (old_pnu VARCHAR, new_pnu VARCHAR, cover DOUBLE, is_right BOOLEAN);",
+        )
+        .context("DuckDB failed to start the calibration")
+}
+
+/// Adds the labels of one group whose inputs `stage` holds to the pair's calibration.
+///
+/// # Errors
+/// As [`stage_group`].
+pub fn add_calibration_group(
+    stage: &DuckDbParquetStage,
+    group: &LineageGroup,
+) -> anyhow::Result<()> {
+    prepare(stage, group, geometry::Measured::OfficiallyLinked)?;
+    stage
+        .connection()
+        .execute_batch("INSERT INTO geometry_calibration SELECT old_pnu, new_pnu, cover, is_right FROM geometry_labelled;")
+        .context("DuckDB failed to keep the group's labels")
+}
+
+/// The pair's cut, from the labels its groups added.
+///
+/// # Errors
+/// When `DuckDB` fails.
+pub fn finish_calibration(stage: &DuckDbParquetStage) -> anyhow::Result<GeometryCut> {
+    let sql = CALIBRATION_CUT_SQL.replace("{precision}", &format!("{GEOMETRY_PRECISION:?}"));
+    let connection = stage.connection();
+    let cut = connection
+        .query_row(&sql, [], |row| {
+            Ok(GeometryCut {
+                cut: row.get(0)?,
+                labelled: u64::try_from(row.get::<_, i64>(1)?).unwrap_or_default(),
+                precision: row.get(2)?,
+                recall: row.get(3)?,
+            })
+        })
+        .context("DuckDB failed to calibrate the cut")?;
+    connection.execute_batch("DROP TABLE geometry_calibration;")?;
+    Ok(cut)
+}
+
+/// Derives the group from the inputs `stage` holds (`load_inputs`, or a test's own tables) with the
+/// pair's geometry cut, and stages its rows, each stamped `derived_at` (whole seconds).
+///
+/// # Errors
+/// An error when a date is not `YYYY-MM-DD`, one side holds no parcel, a shape is not a polygon, or
+/// `DuckDB` fails. A 동 code the code change table does not pair is no error: its lots are
+/// quarantined ([`Quarantine`]).
+pub fn stage_group(
+    stage: &DuckDbParquetStage,
+    shape: &TableShape,
+    group: &LineageGroup,
+    pins: LineagePins,
+    cut: &GeometryCut,
+    derived_at: DateTime<Utc>,
+) -> anyhow::Result<StagedLineage> {
+    let derivation_run_id = derivation_run_id(group, pins)?;
+    prepare(stage, group, geometry::Measured::All)?;
+    let connection = stage.connection();
+    let sql = LINKS_SQL.replace("{ws}", WHITE_SPACE_CLASS).replace(
+        "{cut}",
+        &cut.cut.map(|cut| format!("{cut:?}")).unwrap_or_default(),
+    );
+    connection
+        .execute_batch(&sql)
+        .context("DuckDB failed to link the lineage")?;
+    let summary = summarize(connection, cut.cut)?;
+    let rows: i64 =
+        connection.query_row("SELECT count(*) FROM lineage_rows", [], |row| row.get(0))?;
+    let rows = u64::try_from(rows)?;
     let file = if rows == 0 {
         None
     } else {
@@ -481,6 +656,8 @@ pub fn stage_group(
         summary,
     })
 }
+
+mod geometry;
 
 #[cfg(test)]
 mod tests;

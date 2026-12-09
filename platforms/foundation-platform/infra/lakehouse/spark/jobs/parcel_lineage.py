@@ -1,14 +1,13 @@
 """Parcel lineage kernels (root ADR-0113): which old parcel became which new parcel, and on what evidence.
 
 Everything here is pure Python over plain values so the lane that runs `infra/lakehouse/spark/tests`
-(no PySpark) exercises every rule. The scheduled derivation runs in DuckDB inside the publisher
-(`foundation-publisher-silver/src/parcel_lineage_stage/derive.sql`, root ADR-0559): the rules it applies
-(the 동 pairs, lots carried under a paired 동, the history texts, area and category) are written there, and
-`tests/test_parcel_lineage_duckdb_fixture.py` holds these kernels and that SQL to one fixture. The
-building-register, ownership and lot-order rules are only here: no scheduled run has fed them.
-
-Evidence is codes and official records only. Polygon overlap or containment is never evidence
-(ADR-0113 §4): a pair that only the geometry would suggest stays `pending`.
+(no PySpark) exercises every helper. The scheduled derivation runs in DuckDB inside the publisher
+(`foundation-publisher-silver/src/parcel_lineage_stage/`, root ADR-0559), and since rules v3 its SQL is
+the one source of the rules (root ADR-0113 2026-12-09 addendum, coordinator D6): the official closing
+texts of any day, the geometry step and its calibrated cut are written only there. These kernels stay
+for the readers that import their helpers (grades, relations, cardinality); they are not held to the
+derivation any more. The building-register, ownership and lot-order rules are only here: no scheduled
+run has fed them.
 """
 
 from __future__ import annotations

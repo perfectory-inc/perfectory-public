@@ -10,8 +10,10 @@
 //! `parcel_lineage.cardinality` returned for it before the job was removed, one line per row,
 //! sorted; `fixtures/summary.json` its reconciliation and counts. The engine-equality verdict the
 //! move was made on compared `derive.sql` with production's rows of sixteen groups; this keeps
-//! the binary on those rules. The fixture predates the `VWorld` 30527 records (rules v2): its
-//! number change table is empty, and the renumber test below holds what they add.
+//! the binary on those rules. The fixture predates the `VWorld` 30527 records (rules v2) and the
+//! geometry step (rules v3): its number change table and shapes are empty, and the tests below hold
+//! what they add. Since v3 the SQL is the one source of the rules (root ADR-0113 2026-12-09
+//! addendum): the Spark kernels are no longer held to it, and the files are this test's alone.
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
@@ -21,8 +23,9 @@ use lakehouse_domain::industrial_complex_lakehouse_contracts;
 use serde_json::Value;
 
 use super::{
-    derivation_run_id, in_sido, stage_group, LineageGroup, LineagePins, Quarantine, StagedLineage,
-    LINEAGE_TABLE, RULES_VERSION,
+    add_calibration_group, begin_calibration, derivation_run_id, finish_calibration, in_sido,
+    stage_group, GeometryCut, LineageGroup, LineagePins, Quarantine, StagedLineage, LINEAGE_TABLE,
+    RULES_VERSION,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -37,6 +40,7 @@ const PINS: LineagePins = LineagePins {
     code_changes: 12,
     history: 13,
     number_changes: 14,
+    ledger: 15,
 };
 
 fn shape() -> anyhow::Result<TableShape> {
@@ -68,6 +72,27 @@ fn derived_at() -> anyhow::Result<DateTime<Utc>> {
 
 fn text(row: &Value, name: &str) -> Option<String> {
     row[name].as_str().map(str::to_owned)
+}
+
+/// The shape views `inputs.sql` makes, empty: the Spark rules read no shape.
+const NO_SHAPES: &str =
+    "CREATE TABLE IF NOT EXISTS ledger_rows (pnu VARCHAR); \
+     CREATE TABLE IF NOT EXISTS before_shapes (pnu VARCHAR, geometry_wkb BLOB, \
+     bbox_min_x DOUBLE, bbox_min_y DOUBLE, bbox_max_x DOUBLE, bbox_max_y DOUBLE); \
+     CREATE TABLE IF NOT EXISTS after_shapes (pnu VARCHAR, geometry_wkb BLOB, \
+     bbox_min_x DOUBLE, bbox_min_y DOUBLE, bbox_max_x DOUBLE, bbox_max_y DOUBLE);";
+
+/// Derives `group` with no geometry cut, as a pair too small to calibrate does.
+fn derive(stage: &DuckDbParquetStage, group: &LineageGroup) -> anyhow::Result<StagedLineage> {
+    stage.connection().execute_batch(NO_SHAPES)?;
+    stage_group(
+        stage,
+        &shape()?,
+        group,
+        PINS,
+        &GeometryCut::default(),
+        derived_at()?,
+    )
 }
 
 /// The fixture's group, and its inputs loaded as `inputs.sql` leaves them; `drop_after` leaves one
@@ -133,7 +158,7 @@ fn the_staged_rows_are_the_rows_the_spark_kernels_derived() -> anyhow::Result<()
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(root.path())?;
     let group = fixture(&stage, None)?;
-    let staged = stage_group(&stage, &shape()?, &group, PINS, derived_at()?)?;
+    let staged = derive(&stage, &group)?;
 
     let expected = SPARK_ROWS.lines().collect::<Vec<_>>();
     assert_eq!(staged.rows, u64::try_from(expected.len())?);
@@ -205,7 +230,7 @@ fn a_lot_of_a_code_no_pair_carries_is_quarantined_and_its_group_goes_on() -> any
     // The 동 the transferred lots left keeps one lot; without it the code held parcels before and
     // none after, and no pair of the window names it.
     let group = fixture(&stage, Some("9999950100100010000"))?;
-    let staged = stage_group(&stage, &shape()?, &group, PINS, derived_at()?)?;
+    let staged = derive(&stage, &group)?;
     assert_eq!(
         staged.summary.quarantined,
         Quarantine {
@@ -286,7 +311,7 @@ fn an_official_pair_in_force_before_the_window_carries_the_lots_left_under_the_o
              CREATE TABLE number_changes (old_pnu VARCHAR, new_pnu VARCHAR, is_dong_level BOOLEAN, \
              reason_code VARCHAR, changed_on DATE, quarantine_reason VARCHAR)"
         ))?;
-        let staged = stage_group(&stage, &shape()?, &group, PINS, derived_at()?)?;
+        let staged = derive(&stage, &group)?;
         assert_eq!(
             staged_lines(&stage, &staged)?,
             ["0001", "0002"].map(|main| format!(
@@ -308,7 +333,8 @@ fn the_run_id_is_the_digest_of_the_pins_and_rules() -> anyhow::Result<()> {
     // Iceberg snapshots its inputs were pinned at; rules v1 gave it parcel-lineage-26a0f1dd6bff3742d25d1e90.
     // Rules v2 writes the same text with the number change history among the inputs. The root switch
     // gave two inputs their final names (root ADR-0635), so the text and its id changed with them; a
-    // table rebuilt on the Lakekeeper catalog pins other snapshots anyway.
+    // table rebuilt on the Lakekeeper catalog pins other snapshots anyway. Rules v2 gave it
+    // parcel-lineage-8d76bab93d7eefff4b32aa8d; v3 (the geometry step) re-derives every group.
     let group = LineageGroup {
         from_snapshot_id: "vworldkr__parcel-202606".to_owned(),
         to_snapshot_id: "vworldkr__parcel-202609".to_owned(),
@@ -322,10 +348,11 @@ fn the_run_id_is_the_digest_of_the_pins_and_rules() -> anyhow::Result<()> {
         code_changes: 4_923_715_983_584_928_762,
         history: 755_692_870_280_159_514,
         number_changes: 1_129_381_147_395_120_671,
+        ledger: 2_718_281_828_459_045_235,
     };
     assert_eq!(
         derivation_run_id(&group, pins)?,
-        "parcel-lineage-8d76bab93d7eefff4b32aa8d"
+        "parcel-lineage-673975f1986c9e049e5ddf65"
     );
     // The prefixes are a set: their order and repeats do not make another run.
     let renumbered = |from: &[&str]| LineageGroup {
@@ -388,7 +415,7 @@ fn a_renumber_the_provider_records_links_the_lots_without_a_code_change() -> any
         from_sido: vec!["99".to_owned()],
         to_sido: vec!["99".to_owned()],
     };
-    let staged = stage_group(&stage, &shape()?, &group, PINS, derived_at()?)?;
+    let staged = derive(&stage, &group)?;
     let file = staged.file.context("a staged file")?;
     let path = file
         .local_path
@@ -512,6 +539,286 @@ fn the_history_read_is_its_contracts_current_rows_in_the_groups_sido() -> anyhow
             &super::history_rows(stage.connection(), "history_before", &sido)?
         )?,
         before
+    );
+    Ok(())
+}
+
+/// A little-endian WKB polygon of the rectangle [x0, x1] × [y0, y1].
+fn rectangle(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<u8> {
+    let mut bytes = vec![1_u8];
+    bytes.extend(3_u32.to_le_bytes());
+    bytes.extend(1_u32.to_le_bytes());
+    bytes.extend(5_u32.to_le_bytes());
+    for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)] {
+        bytes.extend(x.to_le_bytes());
+        bytes.extend(y.to_le_bytes());
+    }
+    bytes
+}
+
+/// A synthetic lot of 동 `9999910100`.
+fn lot(main: u32) -> String {
+    format!("99999101001{main:04}0000")
+}
+
+/// The geometry group: 300 lots the provider renumbered (their 30527 records label the calibration;
+/// each later lot lies shifted by 0 to 4 hundredths of its width, so it covers 96 to 100% of the
+/// earlier one), and five vanished lots no record names: renumbered in place (1001 -> 2001), split
+/// in two (1002 -> 2002, 2003), merged into a lot twice its size (1003 -> 2004), replotted with its
+/// neighbour across the other axis (1004, 1005 -> 2005, 2006), and one no later lot overlaps (1006).
+fn geometry_group(stage: &DuckDbParquetStage) -> anyhow::Result<LineageGroup> {
+    let connection = stage.connection();
+    connection.execute_batch(
+        "CREATE TABLE before_raw (pnu VARCHAR); CREATE TABLE after_raw (pnu VARCHAR); \
+         CREATE TABLE code_changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, level VARCHAR, \
+         effective_date VARCHAR, source VARCHAR); \
+         CREATE TABLE history (pnu VARCHAR, reason_code VARCHAR, reason VARCHAR, moved_at VARCHAR, \
+         erased_at VARCHAR, land_category_code VARCHAR, area_m2 DOUBLE, transfer_history_seq BIGINT); \
+         CREATE TABLE number_changes (old_pnu VARCHAR, new_pnu VARCHAR, is_dong_level BOOLEAN, \
+         reason_code VARCHAR, changed_on DATE, quarantine_reason VARCHAR); \
+         CREATE TABLE ledger_rows (pnu VARCHAR); \
+         CREATE TABLE before_shapes (pnu VARCHAR, geometry_wkb BLOB, bbox_min_x DOUBLE, bbox_min_y DOUBLE, \
+         bbox_max_x DOUBLE, bbox_max_y DOUBLE); \
+         CREATE TABLE after_shapes (pnu VARCHAR, geometry_wkb BLOB, bbox_min_x DOUBLE, bbox_min_y DOUBLE, \
+         bbox_max_x DOUBLE, bbox_max_y DOUBLE);",
+    )?;
+    let mut before = connection.prepare("INSERT INTO before_raw VALUES (?)")?;
+    let mut after = connection.prepare("INSERT INTO after_raw VALUES (?)")?;
+    let mut before_shape =
+        connection.prepare("INSERT INTO before_shapes VALUES (?, ?, ?, ?, ?, ?)")?;
+    let mut after_shape =
+        connection.prepare("INSERT INTO after_shapes VALUES (?, ?, ?, ?, ?, ?)")?;
+    let mut record = connection.prepare(
+        "INSERT INTO number_changes VALUES (?, ?, false, '30', DATE '2099-07-01', NULL)",
+    )?;
+    let shaped = |statement: &mut duckdb::Statement<'_>,
+                  pnu: &str,
+                  (x0, y0, x1, y1): (f64, f64, f64, f64)| {
+        statement.execute(params![pnu, rectangle(x0, y0, x1, y1), x0, y0, x1, y1])
+    };
+    // A lot that stays, so each edition holds more than the changes.
+    for raw in [&mut before, &mut after] {
+        raw.execute(params![lot(9000)])?;
+    }
+    for index in 0..300_u32 {
+        let x = f64::from(index) * 10.0;
+        let shift = f64::from(index % 5) / 100.0;
+        let (old, new) = (lot(3000 + index), lot(6000 + index));
+        before.execute(params![old])?;
+        after.execute(params![new])?;
+        shaped(&mut before_shape, &old, (x, 0.0, x + 1.0, 1.0))?;
+        shaped(
+            &mut after_shape,
+            &new,
+            (x + shift, 0.0, x + 1.0 + shift, 1.0),
+        )?;
+        record.execute(params![old, new])?;
+    }
+    let y = 100.0;
+    let earlier = [
+        (1001, (0.0, y, 1.0, y + 1.0)),
+        (1002, (10.0, y, 11.0, y + 1.0)),
+        (1003, (20.0, y, 21.0, y + 1.0)),
+        (1004, (30.0, y, 31.0, y + 1.0)),
+        (1005, (31.0, y, 32.0, y + 1.0)),
+        (1006, (50.0, y, 51.0, y + 1.0)),
+    ];
+    let later = [
+        (2001, (0.0, y, 1.0, y + 1.0)),
+        (2002, (10.0, y, 10.5, y + 1.0)),
+        (2003, (10.5, y, 11.0, y + 1.0)),
+        (2004, (20.0, y, 22.0, y + 1.0)),
+        (2005, (30.0, y, 32.0, y + 0.5)),
+        (2006, (30.0, y + 0.5, 32.0, y + 1.0)),
+    ];
+    for (main, bounds) in earlier {
+        before.execute(params![lot(main)])?;
+        shaped(&mut before_shape, &lot(main), bounds)?;
+    }
+    for (main, bounds) in later {
+        after.execute(params![lot(main)])?;
+        shaped(&mut after_shape, &lot(main), bounds)?;
+    }
+    Ok(LineageGroup {
+        from_snapshot_id: "synthetic__parcel-209906".to_owned(),
+        to_snapshot_id: "synthetic__parcel-209909".to_owned(),
+        from_date: "2099-06-01".to_owned(),
+        to_date: "2099-09-01".to_owned(),
+        from_sido: vec!["99".to_owned()],
+        to_sido: vec!["99".to_owned()],
+    })
+}
+
+/// The geometry rows of a staged group (its own and `needs_review` proposals), as `LINE` spells
+/// them without the evidence, sorted.
+fn geometry_lines(stage: &DuckDbParquetStage) -> anyhow::Result<Vec<String>> {
+    stage
+        .connection()
+        .prepare(
+            "SELECT concat_ws('|', predecessor_pnu, successor_pnu, relation, grade) FROM lineage_rows \
+             WHERE evidence_kind = 'geometry_overlap' ORDER BY 1",
+        )?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(Into::into)
+}
+
+/// Rules v3 (root ADR-0113 2026-12-09 addendum): the pair's official links calibrate the cut (the
+/// smallest share covered at which they find 99% of geometry's pairs right, over at least 300), and
+/// at the cut geometry links what no official record names: the same lot renumbered, a split, a
+/// merge (`evidence_strong`), a replot (`evidence_weak`, coordinator D5); a lot nothing overlaps
+/// is named in the summary. Without a cut geometry only proposes, one `needs_review` per lot.
+#[test]
+fn the_official_links_calibrate_the_cut_and_geometry_links_the_rest_at_it() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(root.path())?;
+    let group = geometry_group(&stage)?;
+    begin_calibration(&stage)?;
+    add_calibration_group(&stage, &group)?;
+    let cut = finish_calibration(&stage)?;
+    assert_eq!(cut.labelled, 300);
+    let at = cut.cut.context("300 right pairs calibrate a cut")?;
+    assert!((at - 0.96).abs() < 1e-9, "{at}");
+    assert_eq!(cut.precision, Some(1.0));
+    assert_eq!(cut.recall, Some(1.0));
+
+    let staged = stage_group(&stage, &shape()?, &group, PINS, &cut, derived_at()?)?;
+    let geometry = |main: u32, to: u32, relation: &str, grade: &str| {
+        format!("{}|{}|{relation}|{grade}", lot(main), lot(to))
+    };
+    assert_eq!(
+        geometry_lines(&stage)?,
+        vec![
+            geometry(1001, 2001, "other", "evidence_strong"),
+            geometry(1002, 2002, "split", "evidence_strong"),
+            geometry(1002, 2003, "split", "evidence_strong"),
+            geometry(1003, 2004, "merge", "evidence_strong"),
+            geometry(1004, 2005, "other", "evidence_weak"),
+            geometry(1004, 2006, "other", "evidence_weak"),
+            geometry(1005, 2005, "other", "evidence_weak"),
+            geometry(1005, 2006, "other", "evidence_weak"),
+        ]
+    );
+    let summary = staged.summary.geometry;
+    assert_eq!(summary.cut, Some(at));
+    assert_eq!(
+        (
+            summary.linked,
+            summary.replotted,
+            summary.proposed,
+            summary.without_overlap,
+            summary.disagreements
+        ),
+        (3, 2, 0, 1, 0)
+    );
+    // The official records stay official; geometry repeats none of them.
+    assert_eq!(staged.summary.links_by_grade.get("official"), Some(&300));
+
+    // A pair too small to calibrate: geometry proposes each lot's best-covering later lot (of two
+    // that cover as much, the later PNU).
+    let staged = stage_group(
+        &stage,
+        &shape()?,
+        &group,
+        PINS,
+        &GeometryCut::default(),
+        derived_at()?,
+    )?;
+    assert_eq!(
+        geometry_lines(&stage)?,
+        vec![
+            geometry(1001, 2001, "other", "needs_review"),
+            geometry(1002, 2003, "other", "needs_review"),
+            geometry(1003, 2004, "other", "needs_review"),
+            geometry(1004, 2006, "other", "needs_review"),
+            geometry(1005, 2006, "other", "needs_review"),
+        ]
+    );
+    assert_eq!(
+        (
+            staged.summary.geometry.linked,
+            staged.summary.geometry.proposed,
+            staged.summary.geometry.without_overlap
+        ),
+        (0, 5, 1)
+    );
+    Ok(())
+}
+
+/// A vanished parcel's own closing text names the lot it went to whatever its day (rules v3): the
+/// provider can keep a closed parcel in its editions long after the history closed it.
+#[test]
+fn a_closing_text_before_the_window_links_a_parcel_that_vanishes_in_it() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(root.path())?;
+    let mut group = geometry_group(&stage)?;
+    group.from_date = "2099-08-01".to_owned();
+    stage.connection().execute_batch(&format!(
+        "INSERT INTO history VALUES ('{}', '40', '1003-1번과 합병되어 말소', '2099-03-02', NULL, NULL, NULL, 1), \
+         ('{}', '40', '2001번으로 등록전환되어 말소', '2099-09-02', NULL, NULL, NULL, 2), \
+         ('{}', '40', '2006번과 합병되어 말소', '2098-12-01', NULL, NULL, NULL, 3);",
+        lot(1006),
+        lot(1001),
+        lot(1004),
+    ))?;
+    // 1006 -> 1003-1, which the later edition lacks: no link. 1001's text is after the later edition.
+    // 1004 -> 2006, months before the window: an official merge geometry does not repeat.
+    let staged = derive(&stage, &group)?;
+    let official = stage
+        .connection()
+        .prepare(
+            "SELECT concat_ws('|', predecessor_pnu, successor_pnu, relation, evidence_kind) FROM lineage_rows \
+             WHERE grade = 'official' AND evidence_kind = 'history_text' ORDER BY 1",
+        )?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(
+        official,
+        vec![format!("{}|{}|merge|history_text", lot(1004), lot(2006))]
+    );
+    assert_eq!(staged.summary.links_by_grade.get("official"), Some(&301));
+    Ok(())
+}
+
+/// A vanished parcel the land and forest ledger still holds is missing, not ended: geometry neither
+/// links nor proposes it. One a development project ended has no successor to find, nor one whose
+/// registration was erased: the summary names them (root ADR-0113 2026-12-09 addendum).
+#[test]
+fn geometry_skips_a_parcel_on_the_ledger_and_one_that_ended_without_a_successor(
+) -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(root.path())?;
+    let group = geometry_group(&stage)?;
+    stage.connection().execute_batch(&format!(
+        "INSERT INTO ledger_rows VALUES ('{}'); \
+         INSERT INTO history VALUES ('{}', '74', '토지개발사업 시행신고', '2099-02-01', NULL, NULL, NULL, 1), \
+         ('{}', '90', '등록사항 말소 ( )', '2099-07-15', NULL, NULL, NULL, 2);",
+        lot(1001),
+        lot(1003),
+        lot(1006),
+    ))?;
+    begin_calibration(&stage)?;
+    add_calibration_group(&stage, &group)?;
+    let cut = finish_calibration(&stage)?;
+    let staged = stage_group(&stage, &shape()?, &group, PINS, &cut, derived_at()?)?;
+    let geometry = geometry_lines(&stage)?;
+    assert!(
+        geometry
+            .iter()
+            .all(|line| !line.starts_with(&lot(1001)) && !line.starts_with(&lot(1003))),
+        "{geometry:?}"
+    );
+    assert_eq!(geometry.len(), 6, "{geometry:?}");
+    let summary = staged.summary.geometry;
+    assert_eq!(
+        (
+            summary.on_ledger,
+            summary.development_project,
+            summary.erased,
+            summary.without_overlap,
+            summary.linked
+        ),
+        (1, 1, 1, 0, 1)
     );
     Ok(())
 }
