@@ -222,7 +222,8 @@ def iam_statements() -> dict[str, dict]:
     """The IAM pipeline role's statements, by sid: its one managed policy, attached by the fixed layer."""
     attachments = aws_stack.stack(ROOT_STACK)["resource"]["aws_iam_role_policy_attachment"]
     # The other attachment is the AI node's own policy on its role (TheAiNode).
-    assert set(attachments) == {"iam", "ai_node", "ai_node_guard"}, set(attachments)
+    # And the reads: ReadOnlyAccess and its floor on the plan and apply roles (TheReadsUnderReadOnlyAccess).
+    assert set(attachments) == {"iam", "ai_node", "ai_node_guard", "reads"}, set(attachments)
     attachment = attachments["iam"]
     assert (attachment["role"], attachment["policy_arn"]) == ("${aws_iam_role.iam.name}", "${aws_iam_policy.iam.arn}")
     assert body("aws_iam_policy.iam", ROOT_STACK)["policy"] == "${data.aws_iam_policy_document.iam.json}"
@@ -538,6 +539,69 @@ class ThePlanRoleOnlyReads(unittest.TestCase):
                 self.assertEqual(matching, [], f"{sid}: the plan role may call {call}")
 
 
+class TheReadsUnderReadOnlyAccess(unittest.TestCase):
+    """What the plan and apply roles read is the fixed layer's (infra/aws-ci-root reads.tf, coordinator 2026-12-09,
+    W133): AWS's ReadOnlyAccess, so a new resource type never breaks every plan for want of a hand-listed read, under a
+    floor that refuses a workload's data. infra/aws-ci's hand list (plan.tf) goes in the next pull request, once this
+    layer is applied."""
+
+    def test_the_plan_and_apply_roles_read_through_read_only_access_and_the_floor(self) -> None:
+        self.assertEqual(ci()["read_only"]["policy"], "arn:aws:iam::aws:policy/ReadOnlyAccess")
+        self.assertEqual(body("local.read_roles", ROOT_STACK),
+                         {"plan": "${aws_iam_role.plan.name}", "apply": "${aws_iam_role.apply.name}"})
+        attachment = body("aws_iam_role_policy_attachment.reads", ROOT_STACK)
+        for policy in ("local.read_only.policy", "aws_iam_policy.reads.arn"):
+            self.assertIn(policy, attachment["for_each"])
+        # The floor's policy sits under the fixed layer's path, which the IAM pipeline never detaches.
+        self.assertEqual(body("aws_iam_policy.reads", ROOT_STACK)["path"], "${local.ci.root.path}")
+
+    def test_every_call_beyond_read_only_access_is_a_read(self) -> None:
+        [beyond] = [s for s in statements("data.aws_iam_policy_document.reads", ROOT_STACK).values()
+                    if s.get("effect", "Allow") == "Allow"]
+        self.assertEqual(beyond["actions"], "${local.read_only.beyond}")
+        self.assertEqual([action for action in ci()["read_only"]["beyond"] if not READ_VERB.match(action)], [])
+
+    def test_the_floor_refuses_every_data_call_but_the_states_and_the_stacks_parameters(self) -> None:
+        read_only = ci()["read_only"]
+        floor = statements("data.aws_iam_policy_document.reads", ROOT_STACK)
+        data = floor["NoWorkloadData"]
+        self.assertEqual((data["effect"], data["actions"], data["resources"]), ("Deny", "${local.read_only.data_reads}", ["*"]))
+        # The two data calls a refresh makes, each returning what the states hold: the state objects, and an SSM
+        # parameter's value, which the provider reads decrypted (6.72.0 internal/service/ssm/parameter.go), under the
+        # managed names only. Its decryption is the parameters' key's to grant through SSM, so kms:Decrypt stays
+        # out of every statement (root ADR-0627's 2026-12-04 note).
+        objects, parameters = floor["OnlyTheStatesObjects"], floor["OnlyTheStacksParameters"]
+        self.assertEqual((objects["effect"], objects["actions"], objects["not_resources"]),
+                         ("Deny", "${local.read_only.objects}", ["${local.state_bucket}/*"]))
+        self.assertEqual((parameters["effect"], parameters["actions"], parameters["not_resources"]),
+                         ("Deny", "${local.read_only.parameters}", "${local.managed_parameters}"))
+        managed = body("local.managed_parameters", ROOT_STACK)
+        self.assertIn("local.ci.managed_names", managed)
+        self.assertIn(":parameter/${name}-*", managed)
+        refused = set(read_only["data_reads"]) | set(read_only["objects"]) | set(read_only["parameters"])
+        # ReadOnlyAccess grants no shell in a task (the ceiling refuses it too), no key's cryptography and no
+        # invocation; every other data call is refused.
+        self.assertEqual(sorted(set(DATA_CALLS) - refused), ["ecs:ExecuteCommand", "kms:Decrypt", "lambda:InvokeFunction"])
+        # The states' current objects only: an earlier version of a state may hold what the current one dropped.
+        self.assertEqual(read_only["objects"], ["s3:GetObject", "s3:GetObjectAttributes"])
+        self.assertLessEqual({"s3:GetObjectVersion", "s3:GetObjectVersionAttributes", "s3:GetObjectVersionTorrent",
+                              "s3:GetObjectTorrent"}, set(read_only["data_reads"]))
+        # What the review set aside matches a pattern (else it needs no place) and is refused nowhere.
+        self.assertEqual(set(read_only["reviewed_not_data"]) & refused, set())
+        self.assertIn("ssm:GetDocument", read_only["reviewed_not_data"], "a plan of the AI node's document reads it")
+        self.assertLessEqual({"ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath",
+                              "ssm:GetParameterHistory"}, set(read_only["parameters"]))
+        for action in read_only["data_reads"] + read_only["reviewed_not_data"]:
+            verb = action.partition(":")[2].lower()
+            named = (any(verb.startswith(v.lower()) for v in read_only["data_read_verbs"]) if "*" in verb else
+                     any(fnmatch.fnmatchcase(action.lower(), pattern.lower()) for pattern in read_only["data_read_patterns"]))
+            self.assertTrue(named, f"{action} is listed but the drift check would never name it")
+
+    def test_no_shell_rides_on_the_reads(self) -> None:
+        for shell in ("ssm:SendCommand", "ssm:StartSession", "ssm:StartAutomationExecution", "ecs:ExecuteCommand"):
+            self.assertFalse(any(fnmatch.fnmatchcase(shell, beyond) for beyond in ci()["read_only"]["beyond"]), shell)
+
+
 # Every SSM call either role may make: the parameters' reads and writes. Anything else of the service is a shell
 # in an instance or a task (SendCommand, StartSession) or a document that runs one.
 SSM_CALLS = {"ssm:AddTagsToResource", "ssm:DeleteParameter", "ssm:DescribeParameters", "ssm:GetParameter",
@@ -621,13 +685,19 @@ class TheAiNode(unittest.TestCase):
         for sid, statement in granted.items():
             for action in statement["actions"]:
                 self.assertFalse(action.startswith(("iam:", "sts:", "kms:")), f"{sid}: {action}")
-                if action.startswith("ssm:") and "Parameter" in action:
+                if action.startswith("ssm:") and "Parameter" in action and statement.get("effect", "Allow") == "Allow":
                     self.assertNotEqual(statement["resources"], ["*"], f"{sid}: {action} on every parameter")
         self.assertEqual(granted["WriteTheGatewayKeys"]["resources"], ["${local.ai_node_params}/keys/*"])
         # It writes the keys and never reads one back.
         never = granted["NeverReadTheGatewayKeys"]
         self.assertEqual((never["effect"], never["resources"]), ("Deny", ["${local.ai_node_params}/keys", "${local.ai_node_params}/keys/*"]))
         self.assertIn("ssm:GetParametersByPath", never["actions"])
+        # A by-path read is checked against the path asked for, so a recursive one of its own path would return the
+        # keys past that deny: the node reads by name only, and never by path.
+        self.assertEqual(granted["ReadItsOwnParameters"]["actions"], ["ssm:GetParameter", "ssm:GetParameters"])
+        self.assertEqual(granted["ReadItsOwnParameters"]["resources"], ["${local.ai_node_params}/*"])
+        self.assertEqual((granted["NoParametersByPath"]["effect"], granted["NoParametersByPath"]["actions"],
+                          granted["NoParametersByPath"]["resources"]), ("Deny", ["ssm:GetParametersByPath"], ["*"]))
         self.assertEqual(granted["PutTheAgentsMetrics"]["condition"],
                          [{"test": "StringEquals", "variable": "cloudwatch:namespace", "values": ["CWAgent"]}])
 
@@ -1046,7 +1116,16 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
         self.assertEqual((plan["role-to-assume"], plan["aws-region"]), (role_arn("plan"), contract()["region"]))
         self.assertLessEqual(int(plan["role-duration-seconds"]), ci()["plan"]["session_minutes"] * 60)
         self.assertLess(jobs["plan"]["timeout-minutes"], ci()["plan"]["session_minutes"])
-        self.assertEqual([job for job_id, job in jobs.items() if job_id != "plan" and assumed(job)], [])
+        self.assertEqual([job_id for job_id, job in jobs.items() if job_id != "plan" and assumed(job)], [])
+
+    def test_the_nightly_read_only_access_check_and_its_alert_assume_the_alarm_role(self) -> None:
+        # Its own scheduled workflow, not aws-plan.yml, whose terminal job gates pull requests (W133).
+        jobs = workflow("read-only-access.yml")["jobs"]
+        alarm = role_arn("alarm")
+        for job_id in ("check", "alert"):
+            self.assertEqual([step["role-to-assume"] for step in assumed(jobs[job_id])], [alarm])
+            self.assertEqual(jobs[job_id]["environment"], "ci-alarm")
+        self.assertEqual([job_id for job_id, job in jobs.items() if job_id not in ("check", "alert") and assumed(job)], [])
 
     def test_each_stack_ci_applies_has_its_own_job_in_the_environment(self) -> None:
         jobs = workflow("aws-apply.yml")["jobs"]
@@ -1322,9 +1401,11 @@ class TheEdgeRoles(unittest.TestCase):
         self.assertEqual((invalidation["triggers_replace"]["path"], run["environment"]["PATTERN"]),
                          ("${local.photo_path_pattern}",) * 2, "it invalidates the photo behaviour's own path")
 
-    def test_the_alarm_role_only_tells_the_alarm_topic(self) -> None:
-        [statement] = body("data.aws_iam_policy_document.alarm", CI_STACK)["statement"]
-        self.assertEqual((statement["actions"], statement["resources"]), (["sns:Publish"], ["${local.alarm_topic}"]))
+    def test_the_alarm_role_only_tells_the_alarm_topic_and_reads_read_only_access(self) -> None:
+        [tell, read] = body("data.aws_iam_policy_document.alarm", CI_STACK)["statement"]
+        self.assertEqual((tell["actions"], tell["resources"]), (["sns:Publish"], ["${local.alarm_topic}"]))
+        self.assertEqual((read["actions"], read["resources"]),
+                         (["iam:GetPolicy", "iam:GetPolicyVersion"], ["${local.ci.read_only.policy}"]))
 
     def test_the_state_key_rotates_and_both_ci_roles_can_read_it_to_plan(self) -> None:
         key = body("aws_kms_key.edge_state", ROOT_STACK)

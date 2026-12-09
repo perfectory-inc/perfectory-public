@@ -1,0 +1,106 @@
+name: read-only-access
+# AWS's ReadOnlyAccess against the contract (root ADR-0627 덧붙임 2026-12-09, W133). The plan and apply roles read
+# through ReadOnlyAccess under the fixed layer's floor (infra/aws-ci-root reads.tf). No plan checks its version: AWS
+# updates it often, and a pinned version would fail every pull request at each update. This nightly run does, and
+# fails, naming each entry, only when a new version adds a data read the floor does not refuse
+# (scripts/ci/read_only_drift.py). `alert` tells Slack #alerts once per change of that verdict through the platform's
+# alarm topic (scripts/ci/ci_alert.py, W123). A run that cannot read the policy or AWS's service reference is no
+# verdict. It gates no pull request and decides no deploy (scripts/deploy/release_checks.py: a schedule's run is a
+# report).
+on:
+  schedule:
+    - cron: "41 18 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: ReadOnlyAccess against the contract
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: ci-alarm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci/read_only_drift.py
+            platforms/foundation-platform/orchestration/dags/redact.py
+            platforms/foundation-platform/config/aws-platform.contract.json
+          sparse-checkout-cone-mode: false
+      - name: Assume the alarm role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-alarm
+          aws-region: ap-northeast-2
+          role-session-name: read-only-access-${{ github.run_id }}
+      - name: Compare the live ReadOnlyAccess with the contract's
+        run: python3 scripts/ci/read_only_drift.py check
+
+  # Once per change, not once per run: the same verdict the next night is not news (W123).
+  decide:
+    name: Has the ReadOnlyAccess verdict changed
+    needs: [check]
+    if: ${{ always() && github.ref == 'refs/heads/main' && needs.check.result != 'skipped' && needs.check.result != 'cancelled' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.decide.outputs.changed }}
+      title: ${{ steps.decide.outputs.title }}
+      description: ${{ steps.decide.outputs.description }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            platforms/foundation-platform/orchestration/dags/redact.py
+            scripts/ci/ci_alert.py
+          sparse-checkout-cone-mode: false
+      - name: Compare with the run before
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/ci_alert.py decide --workflow read-only-access.yml --job "ReadOnlyAccess against the contract" --count-title read-only-access-data-read-count --item-title read-only-access-data-read
+
+  alert:
+    name: Tell the alarm topic
+    needs: [decide]
+    # A status function, or GitHub adds success(), false once any earlier job failed (W123n).
+    if: ${{ !cancelled() && needs.decide.outputs.changed == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: ci-alarm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            platforms/foundation-platform/orchestration/dags/redact.py
+            scripts/ci/ci_alert.py
+            platforms/foundation-platform/config/aws-platform.contract.json
+          sparse-checkout-cone-mode: false
+      - name: Assume the alarm role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-alarm
+          aws-region: ap-northeast-2
+          role-session-name: read-only-access-alert-${{ github.run_id }}
+      - name: Publish
+        env:
+          TITLE: ${{ needs.decide.outputs.title }}
+          DESCRIPTION: ${{ needs.decide.outputs.description }}
+        run: python3 scripts/ci/ci_alert.py publish --title "$TITLE" --description "$DESCRIPTION"

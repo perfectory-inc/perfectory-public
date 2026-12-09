@@ -283,3 +283,12 @@ ready 검사를 실패로 남긴 채 기다리며, 그 검사가 실패해 있�
 0층 `infra/aws-ci-root` 에는 OIDC 공급자, CI 역할과 그 신뢰, 천장, 일 경계, IAM 파이프라인 역할, edge 키, 카나리아 칸이 들고, SSO 만 적용한다.
 1층 `infra/aws-ci` 에는 CI 역할의 정책만 들고, CI 가 천장 아래에서 적용한다. 그래서 §1 의 "적용 역할은 이 스택이 만든 것에 읽기 말고는 아무것도 못 한다" 는
 0층에 대해서만 참이다. 1층은 IAM 파이프라인 역할만 쓰고, 그 끝은 천장이다. 나머지 결정(§2~§9)은 그대로다.
+
+## 덧붙임 (2026-12-09, W133): 계획 역할의 읽기는 AWS ReadOnlyAccess 와 고정층의 바닥이다
+
+- **무슨 일**: 고정층(infra/aws-ci-root)이 AI 노드 문서를 만든 뒤, 계획 역할이 `ssm:DescribeDocument`·`GetDocument`·`DescribeDocumentPermission` 을 못 읽어 모든 ci-root 계획이 실패했다. 큐에 있던 aws-apply 가 옛 1층을 적용하고 자체 점검에서 같은 읽기로 실패해 `perfectory-ci-read` 를 12-05 판으로 되돌렸다(코디네이터 재적용, #2104). 원인 부류: 계획 역할의 읽기가 손으로 쓴 행동 목록이라, 새 자원 종류마다 모든 계획이 깨질 수 있다.
+- **결정**(코디네이터 2026-12-09): 계획·적용 역할은 AWS 관리형 `ReadOnlyAccess` 로 읽고, 고정층의 정책 `perfectory-ci-root-reads`(infra/aws-ci-root reads.tf)가 그 아래 바닥을 깐다. 바닥은 계약 `ci.read_only` 의 `data_reads` 를 어디서나 거부한다. `data_reads` 는 `ReadOnlyAccess` v192 가 주는 행동 전부(와일드카드는 AWS 서비스 참조 servicereference.us-east-1.amazonaws.com 로 펼친 7,313개) 가운데 `data_read_patterns` 에 걸리는 것에서 검토로 데이터 아님을 확인한 `reviewed_not_data` 를 뺀 123개다(코드커밋 `GitPull`·OpenSearch `ESHttpGet`·`kinesisvideo:GetMedia`·`iot:GetThingShadow`·`s3tables:GetTableData`·`ecr:GetAuthorizationToken`·`ec2messages:GetMessages`·객체의 옛 판 읽기 등). 객체 현재 판 읽기(`objects`)는 상태 버킷 밖에서, 파라미터 읽기(`parameters`)는 관리 이름 밖에서 거부한다. `ReadOnlyAccess` 에 없는 계획 호출(`beyond`: 임시 자원 `aws_secretsmanager_random_password` 의 `GetRandomPassword`)만 같은 정책이 허용한다. 1층의 손 목록(plan.tf, 정책 `perfectory-ci-read`)은 고정층이 SSO 로 적용된 뒤 다음 PR 에서 지운다(코디네이터: 병합 안 된 코드는 적용하지 않는다; 1층이 먼저 지우면 계획 역할이 읽기를 잃고 자체 점검이 되돌린다).
+- **왜 고정층인가**: IAM 파이프라인 역할은 CI 자신의 정책만 붙인다(AttachOnlyTheCisOwnPolicies). AWS 관리형 정책을 1층이 붙이게 열면 그 조건이 넓어진다. 바닥 정책은 고정층 경로라 IAM 파이프라인이 떼지 못한다(NeverDetachTheFixedLayersPolicies). 붙는 관리형 정책 수: 두 PR 사이 계획 4·적용 10(한도 10), 손 목록을 지운 뒤 계획 3·적용 9.
+- **판 바뀜**: AWS 는 `ReadOnlyAccess` 의 판을 올리고, 이미 있는 와일드카드(`logs:Get*`) 아래로 행동을 더한다. 계획은 어느 쪽도 보지 않는다(판 고정은 갱신마다 모든 PR 을 깨므로 닫으려는 부류 그 자체). 대신 야간 워크플로 read-only-access.yml 의 잡 `ReadOnlyAccess against the contract`(scripts/ci/read_only_drift.py, 경보 역할이 `iam:GetPolicy`·`GetPolicyVersion` 을 그 정책에만)가 살아 있는 기본 판을 같은 서비스 참조로 펼쳐, 패턴에 걸리는데 바닥도 검토 목록도 갖지 않은 행동이 있을 때만 실패하고 Slack #alerts 에 변화마다 한 번 알린다(ci_alert.py). 참조에 없는 서비스의 와일드카드는 동사가 `data_read_verbs` 일 수 있으면 이름을 댄다. 그 밖의 판 바뀜은 notice, 계약 고침은 검토 PR 이다.
+- **크기**: 바닥 정책 약 4,156자(한도 6,144·여유 90% 5,529). 넘치면 두 번째 바닥 정책으로 나눈다(적용 역할 9/10).
+- **남는 틈**: 패턴이 못 알아보는 이름의 데이터 읽기. 패턴은 검토로 넓힌다.
