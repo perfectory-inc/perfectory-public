@@ -15,8 +15,10 @@ artifact, where a worker reads them with gh.
   definition) and the CloudWatch alarms in ALARM. No arguments.
 - dagster-runs: the newest runs from the Dagster webserver's GraphQL (`limit` 1-100, `job`, `lane`, `statuses`,
   `hours` 1-720), with this file's one query text, which holds no mutation: it changes nothing.
-- logs-query: one Logs Insights query (`log_group`, one of the platform's, `query`, `minutes` 1-1440, `limit`
-  1-1000). Logs Insights only reads.
+- logs-query: the newest lines of one of the reader's log groups (contract reader.log_groups, by exact name) that
+  contain a text (`log_group`, `contains`, `stream`: a text the line's stream name contains, `minutes` 1-1440,
+  `limit` 1-1000), by this file's own Logs Insights query: a caller's query could reshape a secret past redact
+  (replace, substr, concat), so none is taken.
 """
 
 import json
@@ -36,6 +38,8 @@ CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
 REFUSED = 2
 FAILED = 1
 NAME = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+# A text a log line or its stream's name contains: no quote, backslash or line break, so it stays one string literal.
+LITERAL = re.compile(r'^[^"\\\r\n]{1,200}$')
 # Dagster 1.13's DagsterRunStatus.
 STATUSES = ("QUEUED", "NOT_STARTED", "MANAGED", "STARTING", "STARTED", "SUCCESS", "FAILURE", "CANCELING", "CANCELED")
 LANE_TAG = "perfectory-platform/lane"
@@ -133,17 +137,26 @@ def dagster_runs(args, context):
                "ended": run["endTime"], "tags": {tag["key"]: tag["value"] for tag in run["tags"]}}
 
 
+def logs_query_text(contains, stream, limit):
+    """The one query logs-query runs: lines that contain the text, newest first."""
+    match = f'@message like "{contains}"' + (f' and @logStream like "{stream}"' if stream else "")
+    return f"fields @timestamp, @logStream, @message | filter {match} | sort @timestamp desc | limit {limit}"
+
+
 def logs_query(args, context):
+    groups = context.contract["reader"]["log_groups"]
     group = args.get("log_group")
-    if not isinstance(group, str) or not any(group.startswith(prefix) for prefix in context.contract["reader"]["log_groups"]):
-        raise Refused(f"log_group is one of the platform's ({', '.join(context.contract['reader']['log_groups'])}...)")
-    query = args.get("query")
-    if not isinstance(query, str) or not 0 < len(query) <= 10000:
-        raise Refused("query is a Logs Insights query of at most 10,000 characters")
+    if group not in groups:
+        raise Refused(f"log_group is one of {', '.join(groups)}")
+    contains, stream = args.get("contains"), args.get("stream")
+    for key, value in (("contains", contains), ("stream", stream)):
+        if (value is not None or key == "contains") and (not isinstance(value, str) or not LITERAL.match(value)):
+            raise Refused(f'{key} is a text of 1 to 200 characters with no ", \\ or line break')
     minutes = bounded(args, "minutes", 1, 1440, 60)
     limit = bounded(args, "limit", 1, 1000, 100)
     logs, end = context.client("logs"), int(context.now())
-    started = logs.start_query(logGroupName=group, startTime=end - minutes * 60, endTime=end, queryString=query, limit=limit)
+    started = logs.start_query(logGroupName=group, startTime=end - minutes * 60, endTime=end,
+                               queryString=logs_query_text(contains, stream, limit), limit=limit)
     deadline = context.now() + QUERY_WAIT_SECONDS
     while True:
         result = logs.get_query_results(queryId=started["queryId"])
@@ -163,7 +176,7 @@ def logs_query(args, context):
 CHECKS = {
     "aws-describe": (aws_describe, ()),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
-    "logs-query": (logs_query, ("log_group", "query", "minutes", "limit")),
+    "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
 }
 
 

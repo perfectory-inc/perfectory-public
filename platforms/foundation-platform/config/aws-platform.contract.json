@@ -2349,8 +2349,8 @@
   },
   "reader": {
     "policy": "perfectory-platform-reader",
-    "log_groups": ["/perfectory-platform", "/perfectory-lakekeeper"],
-    "reason": "Root ADR-0648 decision 6 (coordinator 2026-12-10): what a read-only reader of the platform may read, defined once as one customer managed policy (infra/aws check.tf), which every reader's role attaches and none copies: the check task's role (ci.check.task.role) now, the Dawneer server's role later. Explicit allows only, never ReadOnlyAccess (no state, no secret value, no object): the events and Logs Insights queries of the platform's own log groups (those whose names begin with one of log_groups), the ECS control plane's descriptions and lists, the CloudWatch alarms and metrics, and Cost Explorer's costs. The catalog half (a Lakekeeper reader principal list with select on every declared table) and an R2 read-only vend alias join it with the catalog checks."
+    "log_groups": ["/perfectory-platform/dagster", "/perfectory-lakekeeper-prod"],
+    "reason": "Root ADR-0648 decision 6 (coordinator 2026-12-10): what a read-only reader of the platform may read, defined once as one customer managed policy (infra/aws check.tf), which every reader's role attaches and none copies: the check task's role (ci.check.task.role) now, the Dawneer server's role later. Explicit allows only, never ReadOnlyAccess (no state, no secret value, no object): the events and Logs Insights queries of the platform's log groups named in log_groups, each by its exact name (Dagster's runs and services, the Lakekeeper catalog's; not the identity service's, whose lines may name a person), the ECS control plane's descriptions and lists, the CloudWatch alarms and metrics, and Cost Explorer's costs. The catalog half (a Lakekeeper reader principal list with select on every declared table) and an R2 read-only vend alias join it with the catalog checks."
   },
   "checks": {
     "names": {

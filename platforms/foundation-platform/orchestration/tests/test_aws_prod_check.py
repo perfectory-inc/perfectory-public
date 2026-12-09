@@ -100,8 +100,13 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         for argv in ([], ["aws-describe"], ["shell", "{}"], ["aws-describe", "not json"], ["aws-describe", "[]"],
                      ["aws-describe", '{"x": 1}'], ["dagster-runs", '{"limit": 0}'], ["dagster-runs", '{"limit": true}'],
                      ["dagster-runs", '{"statuses": ["RUNNING!"]}'], ["dagster-runs", '{"job": "a b"}'],
-                     ["logs-query", '{"log_group": "/aws/lambda/other", "query": "fields @message"}'],
-                     ["logs-query", '{"log_group": "/perfectory-platform/dagster", "query": ""}']):
+                     ["logs-query", '{"log_group": "/aws/lambda/other", "contains": "x"}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/identity", "contains": "x"}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/dagster/x", "contains": "x"}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": ""}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "a\\" | replace(@message"}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "x", "query": "fields @message"}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "x", "stream": "a\\nb"}']):
             code, lines = run(argv, clients={"ecs": Ecs(), "logs": Logs(["Complete"])})
             self.assertEqual(code, prod_check.REFUSED, argv)
             self.assertEqual(len(lines), 1, argv)
@@ -153,14 +158,17 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
     def test_logs_query_reads_one_platform_group_and_redacts_what_it_prints(self):
         logs = Logs(["Running", "Complete"], [[{"field": "@timestamp", "value": "t"}, {"field": "@message", "value": "SecretAccessKey=abc123def"},
                                               {"field": "@ptr", "value": "p"}]])
-        code, lines = run(["logs-query", '{"log_group": "/perfectory-platform/dagster", "query": "fields @timestamp, @message", "minutes": 5}'],
+        code, lines = run(["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "run 3f50", "stream": "ledger", "minutes": 5}'],
                           clients={"logs": logs})
         self.assertEqual(code, 0)
         self.assertEqual(logs.started["logGroupName"], "/perfectory-platform/dagster")
+        # Its own query text, never a caller's: the caller gives the text to find and nothing of the query.
+        self.assertEqual(logs.started["queryString"], 'fields @timestamp, @logStream, @message | filter @message like "run 3f50" '
+                                                      'and @logStream like "ledger" | sort @timestamp desc | limit 100')
         self.assertEqual(logs.started["startTime"], 1_000_000 - 300)
         self.assertEqual(set(lines[0]), {"@timestamp", "@message"})
         self.assertNotIn("abc123def", lines[0]["@message"])
-        code, lines = run(["logs-query", '{"log_group": "/perfectory-platform/dagster", "query": "x"}'], clients={"logs": Logs(["Failed"])})
+        code, lines = run(["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "x"}'], clients={"logs": Logs(["Failed"])})
         self.assertEqual((code, lines[-1]["unfinished"]), (prod_check.FAILED, "the query ended Failed"))
 
 
@@ -212,6 +220,9 @@ class TheReadsAreOneSet(unittest.TestCase):
             for action in statement["actions"]:
                 self.assertTrue(action.split(":", 1)[1].startswith(reads), f"{sid}: {action}")
         self.assertEqual(body("aws_iam_policy.reader", STACK)["name"], "${local.contract.reader.policy}")
+        # Each log group by its exact name, and the identity service's is not one of them.
+        self.assertNotIn("/perfectory-platform/identity", CONTRACT["reader"]["log_groups"])
+        self.assertTrue(all(group.count("/") == 1 or group.startswith("/perfectory-platform/") for group in CONTRACT["reader"]["log_groups"]))
         attached = body("aws_iam_role_policy_attachment.check_reader", STACK)
         self.assertEqual((attached["role"], attached["policy_arn"]), ("${aws_iam_role.check.name}", "${aws_iam_policy.reader.arn}"))
         made = aws_stack.stack(STACK)["resource"]
