@@ -1,7 +1,7 @@
 //! Every setting the Foundation API reads from the environment, declared once as a clap argument the
 //! environment gives (root ADR-0410 R1, W137b). The `*_from_vars` builders, the handlers and the
-//! `VWorld` credential read only through [`lookup`], so [`NAMES`] is what the server reads; the
-//! builders' tests inject maps instead.
+//! `VWorld` credential read only through [`lookup`], so [`NAMES`] and the naming contract's `VWorld`
+//! credential names are what the server reads; the builders' tests inject maps instead.
 //!
 //! Two handlers still read by hand until they are converted: the alert links (`alerts.rs`) and the
 //! operations view (`operations.rs`).
@@ -9,8 +9,7 @@
 use std::sync::OnceLock;
 
 /// The environment names the Foundation API reads, each a clap argument of the same id and
-/// environment name. The `VWorld` credential names are the naming contract's (canonical first, then
-/// deprecated aliases); a test holds the two together.
+/// environment name, besides the `VWorld` credential names the naming contract decides ([`declared`]).
 pub const NAMES: &[&str] = &[
     "DATABASE_URL",
     "FOUNDATION_PLATFORM_AIRFLOW_API_PASSWORD",
@@ -38,23 +37,30 @@ pub const NAMES: &[&str] = &[
     "FOUNDATION_PLATFORM_RELEASE_PROGRESS_DIR",
     "FOUNDATION_PLATFORM_RUNTIME_ENV",
     "FOUNDATION_PLATFORM_SOURCE_ENDPOINT_CATALOG_PATH",
-    "FOUNDATION_PLATFORM_VWORLD_API_KEY",
-    "FOUNDATION_PLATFORM_VWORLD_DOMAIN",
     "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE",
     "FOUNDATION_TILE_RUNTIME_MANIFEST_V2_ENABLED",
     "IDENTITY_API_BASE_URL",
-    "VWORLD_API_KEY",
-    "VWORLD_DOMAIN",
     "ZITADEL_ISSUER_URL",
 ];
+
+/// Every name the server reads: [`NAMES`] and the `VWorld` credential names of the naming contract
+/// (canonical first, then deprecated aliases), which no file but the contract spells.
+fn declared() -> &'static [String] {
+    static ALL: OnceLock<Vec<String>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut all: Vec<String> = NAMES.iter().map(|name| (*name).to_owned()).collect();
+        all.extend(crate::vworld_broker_register::credential_names());
+        all
+    })
+}
 
 fn command() -> clap::Command {
     clap::Command::new("foundation-api")
         .no_binary_name(true)
-        .args(NAMES.iter().map(|declared| {
-            clap::Arg::new(*declared)
-                .long(*declared)
-                .env(*declared)
+        .args(declared().iter().map(|name| {
+            clap::Arg::new(name.clone())
+                .long(name.clone())
+                .env(name.clone())
                 .action(clap::ArgAction::Set)
                 .hide_env_values(true)
         }))
@@ -64,12 +70,15 @@ fn command() -> clap::Command {
 /// value is the builders' to refuse).
 ///
 /// The environment is read once, the first time a setting is asked for: it does not change for the
-/// life of the process, and the marker tiles ask on every request. A name not in [`NAMES`] is a
+/// life of the process, and the marker tiles ask on every request. A name not [`declared`] is a
 /// programming error: a debug build stops on it, a release build reads nothing.
 #[must_use]
 pub fn lookup(name: &str) -> Option<String> {
     static GIVEN: OnceLock<Option<clap::ArgMatches>> = OnceLock::new();
-    debug_assert!(NAMES.contains(&name), "undeclared setting {name}");
+    debug_assert!(
+        declared().iter().any(|declared| declared == name),
+        "undeclared setting {name}"
+    );
     GIVEN
         .get_or_init(|| {
             command()

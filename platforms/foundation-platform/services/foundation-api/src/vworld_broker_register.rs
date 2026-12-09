@@ -116,6 +116,32 @@ impl BrokerRegister for VworldBrokerRegister {
     }
 }
 
+/// The credentials the register reads.
+const CREDENTIALS: [&str; 2] = ["api_key", "domain"];
+
+/// Every name [`credential`] may read, canonical first, then deprecated aliases: the names the server
+/// declares besides its own (`environment`).
+pub fn credential_names() -> Vec<String> {
+    let Ok(contract) = serde_json::from_str::<Value>(NAMING_CONTRACT) else {
+        return Vec::new();
+    };
+    CREDENTIALS
+        .iter()
+        .flat_map(|which| {
+            let names = &contract["compatibility_migrations"]["foundation-vworld-credentials"]
+                ["credentials"][which];
+            let aliases = names["deprecated_aliases"]
+                .as_array()
+                .map_or(&[][..], Vec::as_slice);
+            std::iter::once(&names["canonical"])
+                .chain(aliases)
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// The value of one `VWorld` credential (`api_key`, `domain`) by the naming contract: its canonical
 /// name, else a deprecated alias, whose name (never its value) is warned about.
 fn credential(which: &str) -> anyhow::Result<Option<String>> {
@@ -236,25 +262,9 @@ mod tests {
         ], "totalCount": "2", "pageNo": "1", "numOfRows": "1000"}})
     }
 
-    /// Every name `credential` reads is one the server declares (`environment::NAMES`).
     #[test]
-    fn every_credential_name_the_contract_gives_is_declared() -> Result<(), serde_json::Error> {
-        let contract: Value = serde_json::from_str(NAMING_CONTRACT)?;
-        for which in ["api_key", "domain"] {
-            let names = &contract["compatibility_migrations"]["foundation-vworld-credentials"]
-                ["credentials"][which];
-            let aliases = names["deprecated_aliases"]
-                .as_array()
-                .map_or(&[][..], Vec::as_slice);
-            for name in std::iter::once(&names["canonical"]).chain(aliases) {
-                let name = name.as_str().unwrap_or_default();
-                assert!(
-                    crate::environment::NAMES.contains(&name),
-                    "the {which} name {name:?} is not declared in environment.rs"
-                );
-            }
-        }
-        Ok(())
+    fn the_contract_names_every_credential_the_register_reads() {
+        assert!(credential_names().len() >= CREDENTIALS.len());
     }
 
     #[test]
