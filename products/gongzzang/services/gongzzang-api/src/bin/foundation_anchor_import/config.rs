@@ -33,7 +33,6 @@ struct Settings {
 }
 
 pub struct ImporterConfig {
-    pub database_url: String,
     pub source: ImportSource,
     pub event_id: Option<String>,
 }
@@ -54,7 +53,8 @@ pub enum ImportSource {
 }
 
 impl ImporterConfig {
-    pub(super) fn from_env() -> Result<Self, AnchorImporterError> {
+    /// The database URL and the import the environment asks for.
+    pub(super) fn from_env() -> Result<(String, Self), AnchorImporterError> {
         let settings = Settings::parse_from(std::iter::empty::<String>());
         let database_url = given(settings.database_url).ok_or(AnchorImporterError::MissingEnv {
             name: DATABASE_URL_ENV,
@@ -70,11 +70,7 @@ impl ImporterConfig {
             batch_limit: given(settings.batch_limit),
         })?;
 
-        Ok(Self {
-            database_url,
-            source,
-            event_id,
-        })
+        Ok((database_url, Self { source, event_id }))
     }
 }
 

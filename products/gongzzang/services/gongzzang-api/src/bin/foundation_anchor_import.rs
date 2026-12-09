@@ -68,10 +68,10 @@ async fn main() -> ExitCode {
 }
 
 async fn run() -> Result<FoundationPlatformAnchorImportReport, AnchorImporterError> {
-    let config = ImporterConfig::from_env()?;
+    let (database_url, config) = ImporterConfig::from_env()?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
-        .connect(&config.database_url)
+        .connect(&database_url)
         .await?;
 
     if let ImportSource::PendingInboxBatch { batch_limit } = &config.source {
