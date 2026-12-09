@@ -55,6 +55,8 @@ FILE_DATA_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/d
                         "a_file_data_edition_is_the_first_append_into_each_empty_table")
 FACTORY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                       "a_registered_factory_edition_is_the_first_append_into_the_empty_table")
+COMPLEX_BOUNDARY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
+                               "a_complex_boundary_file_is_the_first_append_into_the_empty_table")
 REGISTRY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                        "a_parcel_registry_step_is_the_first_append_into_the_empty_table")
 HISTORY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
@@ -65,6 +67,7 @@ CROSSWALK_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/d
                         "a_crosswalk_build_is_the_first_append_into_the_empty_table")
 # A table whose job writes it its own way: the test that loads its empty table, as module.Class.method.
 OWN_WRITERS = {
+    "silver.industrial_complex_boundary": COMPLEX_BOUNDARY_FIRST_LOAD,
     "silver.administrative_boundary": "test_silver_first_load_iceberg.AdministrativeBoundariesFirstLoadTest."
                                         "test_the_first_snapshot_into_an_empty_table_is_one_commit",
     "silver.map_edit_ledger": "test_silver_first_load_iceberg.MapEditLedgerFirstLoadTest."

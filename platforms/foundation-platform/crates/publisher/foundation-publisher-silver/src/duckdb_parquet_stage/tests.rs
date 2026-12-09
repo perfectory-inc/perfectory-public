@@ -717,6 +717,8 @@ fn synthetic_row(contract: &LakehouseTableContract) -> anyhow::Result<String> {
                 (_, "long") => "CAST(99001 AS BIGINT)",
                 (_, "int") => "CAST(1 AS INTEGER)",
                 (_, "double") => "CAST(1.5 AS DOUBLE)",
+                (_, "decimal(18,2)") => "CAST(1.5 AS DECIMAL(18,2))",
+                (_, "binary") => "CAST('synthetic' AS BLOB)",
                 (_, "date") => "DATE '2099-01-01'",
                 (_, "boolean") => "true",
                 (_, "timestamp") => "to_timestamp(4071006245)",
@@ -940,6 +942,21 @@ async fn a_registered_factory_edition_is_the_first_append_into_the_empty_table(
     let (catalog, shape) = empty_table(root.path(), table).await?;
     let file = stage.write(&shape, &synthetic_row(table)?, "registered-factory-first")?;
     let object = "bronze/source=synthetic/factory-20990102t030405z.zip";
+    let first = first_append(&catalog, table, file, object).await?;
+    assert_eq!(first, (None, 1));
+    Ok(())
+}
+
+/// The industrial-complex boundary Silver load's first file into its empty table (root ADR-0389), as
+/// `run-complex-boundary-release` appends it on AWS (W135).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_complex_boundary_file_is_the_first_append_into_the_empty_table() -> anyhow::Result<()> {
+    let table = contract("silver.industrial_complex_boundary")?;
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
+    let (catalog, shape) = empty_table(root.path(), table).await?;
+    let file = stage.write(&shape, &synthetic_row(table)?, "complex-boundary-first")?;
+    let object = "bronze/source=synthetic/complex-boundary-20990102t030405z.zip";
     let first = first_append(&catalog, table, file, object).await?;
     assert_eq!(first, (None, 1));
     Ok(())
