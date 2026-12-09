@@ -90,6 +90,10 @@ pub fn stage_relations(
     let snapshot = history_snapshot.to_string();
     ensure!(!build_id.contains('\''), "a build id holds a quote");
     let connection = stage.connection();
+    let history_removal = silver_changes::removal_column(&SILVER_LAND_TRANSFER_HISTORY)
+        .context("the land movement history keeps removal markers")?;
+    let removal = silver_changes::removal_column(&SILVER_LAND_TRANSFER_RELATION)
+        .context("the relation lines keep removal markers")?;
     let history_current = SILVER_LAND_TRANSFER_HISTORY
         .current_rows_sql_template()
         .context("the land movement history keeps versions per key")?
@@ -100,6 +104,8 @@ pub fn stage_relations(
         .execute_batch(
             &RELATIONS_SQL
                 .replace("{history_current}", &history_current)
+                .replace("{history_removal}", history_removal)
+                .replace("{removal}", removal)
                 .replace(
                     "{history}",
                     &with_contract_columns(connection, &SILVER_LAND_TRANSFER_HISTORY, history)?,

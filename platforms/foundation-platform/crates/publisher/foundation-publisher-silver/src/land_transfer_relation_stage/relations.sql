@@ -8,7 +8,8 @@
 -- or a number past four digits, is `unparsed`: kept with its sentence, counted per reason code, never
 -- guessed. Split and merge sentences are not read (their links are shelved, root ADR-0645 §8).
 -- Parameters, each named in braces where it is used: history (the history at its pin, in its
--- contract's columns), history_current (the history contract's current-row query over
+-- contract's columns), history_removal and removal (the history's and this table's removal
+-- columns, each from its contract: silver_changes::removal_column), history_current (the history contract's current-row query over
 -- `relation_history_keys`), build (the build id), snapshot (the history snapshot read), ingested
 -- (the build's instant, epoch seconds).
 
@@ -16,7 +17,7 @@
 -- production run 46 minutes (2026-11-19, `parcel_nearby_stage::current_rows`).
 CREATE OR REPLACE TEMP TABLE relation_history AS
 SELECT pnu, transfer_history_seq, reason_code, reason, moved_at, source_snapshot_id,
-       ingested_at_utc, row_state
+       ingested_at_utc, {history_removal}
 FROM {history};
 
 -- Every version of each key that holds a line in any version: the newest row is chosen among all
@@ -68,5 +69,5 @@ SELECT pnu, transfer_history_seq, reason_code, relation_kind,
        CAST(NULL AS BIGINT) AS source_line_number,
        '{snapshot}' AS source_snapshot_id,
        to_timestamp({ingested}) AS ingested_at_utc,
-       CAST(NULL AS VARCHAR) AS row_state
+       CAST(NULL AS VARCHAR) AS {removal}
 FROM judged;
