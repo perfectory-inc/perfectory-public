@@ -8,6 +8,7 @@ Fixture modules are synthetic.
 """
 import hashlib
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -351,6 +352,88 @@ class Version(unittest.TestCase):
         self.assertTrue(code.same(written, code.value("parcel_panel_silver_to_gold",
                                                       code.settings(rebuild.load_contract()),
                                                       "gold.parcel_panel", PINS)))
+
+
+class RowNeutral(unittest.TestCase):
+    """Root ADR-0647: a gate's number, a description and a reason leave a contract without a rebuild."""
+
+    def test_a_contract_is_compared_without_its_row_neutral_fields_and_what_they_alone_filled(self):
+        rule = {"keys": {"$comment": "prose", "*_reason": "prose"}, "fields": {"c.json": {"gate.bound": "gate"}}}
+        document = {"gate": {"$comment": "why", "bound": 0.5, "bound_reason": "why"},
+                    "rule": {"limit": 3, "limit_reason": {"not": "prose"}}, "rows": [{"$comment": "x", "k": 1}]}
+        self.assertEqual(code.without_row_neutral(document, rule, "c.json"),
+                         {"rule": {"limit": 3, "limit_reason": {"not": "prose"}}, "rows": [{"k": 1}]})
+        # Another contract's declared path is not this one's.
+        self.assertIn("bound", code.without_row_neutral(document, rule, "other.json")["gate"])
+
+    def test_declaring_a_field_row_neutral_moves_no_current_gold_version(self):
+        # The proof the declaration is safe to deploy: every Gold's hash is the one it records now.
+        contract = rebuild.load_contract()
+        config = code.settings(contract)
+        self.assertTrue(config["row_neutral"]["fields"])
+        bare = {**config, "row_neutral": {}}
+        held = set()
+        for table, entry in contract["tables"].items():
+            declared = json.loads(code.value(entry["producer"], config, table, ["silver.x"]))
+            undeclared = json.loads(code.value(entry["producer"], bare, table, ["silver.x"]))
+            self.assertEqual((declared["sha256"], declared["parts"]), (undeclared["sha256"], undeclared["parts"]), table)
+            self.assertEqual(undeclared["row_parts"], {}, table)
+            held |= set(declared["row_parts"])
+        for name in config["row_neutral"]["fields"]:
+            self.assertIn(f"infra/lakehouse/contracts/{name}", held)
+
+    def test_removing_every_row_neutral_field_from_the_real_contracts_recomputes_no_gold(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            skip = shutil.ignore_patterns("__pycache__")
+            for part in ("infra/lakehouse/spark/jobs", "infra/lakehouse/contracts", "config"):
+                shutil.copytree(code.PLATFORM / part, root / part, ignore=skip)
+            paths = {"jobs": root / "infra/lakehouse/spark/jobs",
+                     "contract_dirs": (root / "infra/lakehouse/contracts", root / "config"), "root": root}
+            contract = rebuild.load_contract()
+            config = code.settings(contract, paths["jobs"], paths["contract_dirs"])
+            before = {table: code.value(entry["producer"], config, table, ["silver.x"], **paths)
+                      for table, entry in contract["tables"].items()}
+            for directory_ in paths["contract_dirs"]:
+                for path in directory_.glob("*.json"):
+                    document = json.loads(path.read_text(encoding="utf-8"))
+                    path.write_text(json.dumps(code.without_row_neutral(document, config["row_neutral"], path.name),
+                                               ensure_ascii=False, indent=1), encoding="utf-8")
+            # The fields leave with their declarations (settings refuses a declaration of a field gone).
+            with self.assertRaises(ValueError):
+                code.settings(contract, paths["jobs"], paths["contract_dirs"])
+            left = {**config, "row_neutral": {**config["row_neutral"], "fields": {}}}
+            moved = []
+            for table, entry in contract["tables"].items():
+                after = code.value(entry["producer"], left, table, ["silver.x"], **paths)
+                moved += [table] if json.loads(after)["sha256"] != json.loads(before[table])["sha256"] else []
+                self.assertTrue(code.same(before[table], after), (table, code.changed_parts(before[table], after)))
+                # A version recorded before row_parts compares the contract as hashed: the second step
+                # waits until every Gold has committed once with the declaration.
+                legacy = {k: v for k, v in json.loads(before[table]).items() if k != "row_parts"}
+                self.assertEqual(code.same(json.dumps(legacy), after), table not in moved, table)
+            self.assertIn("gold.parcel_real_transaction", moved)
+            self.assertIn("gold.parcel_panel", moved)
+            # A number a row is computed by is no gate: changing it is the table's code.
+            rt = paths["contract_dirs"][0] / "rt-molit-real-transaction.contract.json"
+            document = json.loads(rt.read_text(encoding="utf-8"))
+            document["place_inference"]["min_measured_rows"] += 1
+            rt.write_text(json.dumps(document), encoding="utf-8")
+            entry = contract["tables"]["gold.parcel_real_transaction"]
+            after = code.value(entry["producer"], left, "gold.parcel_real_transaction", ["silver.x"], **paths)
+            self.assertFalse(code.same(before["gold.parcel_real_transaction"], after))
+            self.assertEqual(code.changed_parts(before["gold.parcel_real_transaction"], after),
+                             ["infra/lakehouse/contracts/rt-molit-real-transaction.contract.json"])
+
+    def test_a_row_neutral_declaration_names_existing_fields_with_reasons(self):
+        rule = {"reason": "r", "keys": {"$comment": "prose"},
+                "fields": {"rt-molit-real-transaction.contract.json": {"silver_load.max_rejected_share": "a gate"}}}
+        self.assertTrue(code.settings({"code_version": {"row_neutral": rule}})["row_neutral"]["fields"])
+        for bad in ({**rule, "reason": " "}, {**rule, "keys": {"$comment": ""}},
+                    {**rule, "fields": {"no-such.contract.json": {"a": "why"}}},
+                    {**rule, "fields": {"rt-molit-real-transaction.contract.json": {"silver_load.no_such": "why"}}}):
+            with self.assertRaises(ValueError):
+                code.settings({"code_version": {"row_neutral": bad}})
 
 
 class Plan(unittest.TestCase):

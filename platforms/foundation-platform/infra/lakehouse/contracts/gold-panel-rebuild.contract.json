@@ -60,7 +60,7 @@
   },
   "code_version": {
     "decision": "docs/adr/0321-a-gold-commit-records-the-code-that-built-it.md",
-    "purpose": "Every producer commit records its code version (infra/lakehouse/spark/jobs/gold_code_version.py: the top-level symbols of spark/jobs the producer script's call graph reaches, at any depth, and the JSON contracts they name) beside its source pins. When that version changes, the planner recomputes every row and publishes the build by key: written to a shadow branch, compared with main by row_digest, and only the differing keys merged and recorded (root ADR-0321 §5). A module named under plumbing_modules cannot change a Gold row, and a symbol under plumbing_symbols never runs in a full build or only lands its rows unchanged, so nothing of either is followed, and a change to it rebuilds nothing.",
+    "purpose": "Every producer commit records its code version (infra/lakehouse/spark/jobs/gold_code_version.py: the top-level symbols of spark/jobs the producer script's call graph reaches, at any depth, and the JSON contracts they name) beside its source pins. When that version changes, the planner recomputes every row and publishes the build by key: written to a shadow branch, compared with main by row_digest, and only the differing keys merged and recorded (root ADR-0321 §5). A module named under plumbing_modules cannot change a Gold row, and a symbol under plumbing_symbols never runs in a full build or only lands its rows unchanged, so nothing of either is followed, and a change to it rebuilds nothing. A field under row_neutral (a gate's number, a description, a reason) cannot change a row either: the hash still covers it, and the planner compares a contract without it (root ADR-0647).",
     "plumbing_modules": {
       "gold_rebuild": "The planner and the commit writer: it decides whether to rebuild and writes the producer's frame unchanged with summary entries.",
       "gold_fingerprint": "Computes the summary fingerprint of rows already built; it does not build them.",
@@ -122,6 +122,31 @@
         "entries": {"by_pnu_lanes": "lanes"},
         "row_neutral_fields": {
           "versions_table": "Root ADR-0564 §6-1: it says the kind has a table of appended row versions beside the replaced one, which the publisher writes. The Spark producer builds the replaced table from the same Silver pins by the same code whether or not that other table exists; counting the field would recompute the whole replaced table the day the shadow table is declared (for gold.parcel_real_transaction that is the full build that was killed 26 times on 2026-11-11)."
+        }
+      }
+    },
+    "row_neutral": {
+      "reason": "Root ADR-0647: an acceptance gate's number, a description and a reason are read by a gate, a reviewer or a validation, never into a row, so an edit to one, or moving one out of a contract, must not recompute a Gold (owner rule: partial, never whole). The hash still covers them, so this declaration moves no recorded version; the planner compares a contract without them once both versions record it so (gold_code_version.row_parts). A field below leaves its contract only after every Gold that hashes the contract has committed once since its declaration, and its declaration leaves with it.",
+      "keys": {
+        "$comment": "Prose beside a value; nothing reads it.",
+        "reason": "Why a value is what it is; read only by validations that refuse an empty one and by readers.",
+        "*_reason": "The reason of the field it names (max_rejected_share_reason, full_reason); read only by validations and readers.",
+        "description": "A column's or an entry's description for readers and the catalog, never a row.",
+        "purpose": "A contract's purpose, for readers.",
+        "decision": "The ADR a contract or an entry follows, for readers (a string; a structured decision is hashed)."
+      },
+      "fields": {
+        "vworld-parcel-source-objects.json": {
+          "readiness.max_row_loss_fraction": "The readiness gate's row-loss bound (root ADR-0291 §2): parcel_edition_readiness.py, which no Gold producer reaches, refuses to promote an edition past it; validate_promotions only checks it is a share. Which edition is served is the contract's served entry, which is hashed.",
+          "readiness.max_report_age_hours": "How old a readiness report may be before it is measured again (root ADR-0379): read by parcel_edition_readiness.py only.",
+          "readiness.max_served_lag_days": "How long a new edition may wait unserved before an alert pages (root ADR-0490 §7): read by parcel_edition_readiness.py only.",
+          "new_edition_bounds.max_sido_set_difference": "How far a proposed edition's 시도 may differ before the proposal is refused (root ADR-0148 §6): read by vworld_parcel_editions.check_not_partial, which no Gold producer reaches.",
+          "new_edition_bounds.max_sigungu_count_change_share": "How far a proposed edition's 시군구 count may move before the proposal is refused (root ADR-0148 §6): read by vworld_parcel_editions.check_not_partial only."
+        },
+        "rt-molit-real-transaction.contract.json": {
+          "silver_load.max_rejected_share": "The Silver load's bound on rejected lines (root ADR-0364): the load refuses past it; gold.parcel_real_transaction's producer reaches only load_source_contract and dong_index of the job.",
+          "silver_load.max_unmasked_unresolved_share": "The Silver load's bound on unresolved unmasked lots (root ADR-0349 §6): the load refuses past it, never selects a row by it.",
+          "silver_load.max_unmasked_unresolved_share_by_dataset": "The same bound for a dataset whose lots are measured otherwise (root ADR-0469): the load refuses past it."
         }
       }
     }
