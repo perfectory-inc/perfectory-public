@@ -1,6 +1,7 @@
 //! A rehearsal of a candidate edition (root ADR-0618 §9).
 
 use super::*;
+use foundation_shared_kernel::settings;
 
 /// A rehearsal (root ADR-0618 §9): a candidate edition built, checked and staged, and nothing
 /// committed: no table created, no tag moved, no commit. Each 시도's built rows, every row of the
@@ -15,8 +16,8 @@ pub(super) struct Rehearsal {
 impl Rehearsal {
     pub(super) fn from_env() -> anyhow::Result<Option<Self>> {
         match (
-            optional_env_value(REHEARSAL_EDITION_ENV)?,
-            optional_env_value(REHEARSAL_DIR_ENV)?,
+            settings::one(REHEARSAL_EDITION_ENV)?,
+            settings::one(REHEARSAL_DIR_ENV)?,
         ) {
             (None, None) => Ok(None),
             (Some(edition), Some(dir)) => {

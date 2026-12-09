@@ -34,8 +34,8 @@ use serde_json::{json, Value};
 
 use crate::bronze_ledger_objects::{ledger_from_env, objects_of};
 use crate::onbid_silver_load::{contract, head, locked, pinned, seconds, served_snapshot_id};
-use crate::public_data_control_support::required_env_value;
 use crate::silver_load_lane::TablePass;
+use foundation_shared_kernel::settings;
 
 /// The lane's work directory on AWS (collect_lane.py gives `<env_prefix>_OUTPUT_DIR`); the stage lives there.
 const WORK_ENV: &str = "FOUNDATION_PLATFORM_ADMIN_BOUNDARY_RELEASE_OUTPUT_DIR";
@@ -191,7 +191,7 @@ fn lots_before(
 /// or the commit is refused.
 pub(crate) async fn run() -> anyhow::Result<()> {
     let started = Instant::now();
-    let work = PathBuf::from(required_env_value(WORK_ENV)?);
+    let work = PathBuf::from(settings::required(WORK_ENV)?);
     std::fs::create_dir_all(&work)
         .with_context(|| format!("failed to create {}", work.display()))?;
     let objects = objects_of(&ledger_from_env().await?, &[SOURCE_SLUG.to_owned()]).await?;

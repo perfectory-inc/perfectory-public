@@ -14,9 +14,8 @@ use std::collections::BTreeSet;
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::settings;
 use sqlx::{PgPool, Row as _};
-
-use crate::public_data_control_support::required_env_value;
 
 /// One Bronze object of the ledger.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -92,7 +91,7 @@ pub(crate) async fn objects_of(
 /// # Errors
 /// `DATABASE_URL` is unset or the database refuses the connection.
 pub(crate) async fn ledger_from_env() -> anyhow::Result<PgPool> {
-    foundation_publisher_core::ledger_pool::connect(&required_env_value("DATABASE_URL")?)
+    foundation_publisher_core::ledger_pool::connect(&settings::required("DATABASE_URL")?)
         .await
         .context("failed to connect to the Bronze ledger (DATABASE_URL)")
 }

@@ -79,6 +79,8 @@ fn loopback_client(endpoint: &str) -> aws_sdk_s3::Client {
     )
 }
 
+const CAP: u64 = 1 << 20;
+
 const FAST: ReadPolicy = ReadPolicy {
     max_attempts: 4,
     min_wait: Duration::from_millis(2),
@@ -102,6 +104,7 @@ async fn a_body_that_breaks_once_is_read_again_whole() -> TestResult {
         "bucket",
         "listings/1/photo.webp",
         &FAST,
+        CAP,
     )
     .await
     .map_err(|error| format!("{error:?}"))?;
@@ -119,6 +122,7 @@ async fn a_missing_object_is_not_asked_again() -> TestResult {
         "bucket",
         "listings/1/photo.webp",
         &FAST,
+        CAP,
     )
     .await;
     assert!(matches!(result, Err(ReadError::NotFound)), "{result:?}");
@@ -138,6 +142,7 @@ async fn a_server_error_is_asked_again_and_a_body_that_never_arrives_fails() -> 
         "bucket",
         "listings/1/photo.webp",
         &FAST,
+        CAP,
     )
     .await
     .map_err(|error| format!("{error:?}"))?;
@@ -149,9 +154,42 @@ async fn a_server_error_is_asked_again_and_a_body_that_never_arrives_fails() -> 
         "bucket",
         "listings/1/photo.webp",
         &FAST,
+        CAP,
     )
     .await;
     assert!(matches!(result, Err(ReadError::Failed(_))), "{result:?}");
     assert_eq!(requests.load(Ordering::SeqCst), FAST.max_attempts);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_body_over_the_callers_cap_is_refused_and_not_asked_again() -> TestResult {
+    // An unbounded read took the whole object into memory, whatever a presigned PUT had let in
+    // (W125 NV-15). The header says the size first; the read stops there.
+    let (endpoint, requests) = serve(vec![Answer::Whole]).await?;
+    let cap = u64::try_from(BODY.len() - 1)?;
+    let result = read_object(
+        &loopback_client(&endpoint),
+        "bucket",
+        "listings/1/photo.webp",
+        &FAST,
+        cap,
+    )
+    .await;
+    assert_eq!(result.err(), Some(ReadError::TooLarge { max_bytes: cap }));
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
+
+    let (endpoint, _) = serve(vec![Answer::Whole]).await?;
+    let exact = u64::try_from(BODY.len())?;
+    let object = read_object(
+        &loopback_client(&endpoint),
+        "bucket",
+        "listings/1/photo.webp",
+        &FAST,
+        exact,
+    )
+    .await
+    .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(object.bytes, BODY);
     Ok(())
 }

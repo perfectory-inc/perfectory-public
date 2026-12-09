@@ -33,7 +33,7 @@ use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::{json, Value};
 
 use crate::onbid_silver_load::{contract, pinned, seconds, served_snapshot_id};
-use crate::public_data_control_support::{optional_env_value, required_env_value};
+use foundation_shared_kernel::settings;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_RT_COMPARE";
 const BULK_SOURCE_PREFIX: &str = "rtmolitgokr__";
@@ -76,7 +76,7 @@ async fn newest(
 
 /// The check's settings: the months (`YYYYMM`) and the kinds, all the RTMS kinds unless named.
 fn asked(source: &RtMolitSource) -> anyhow::Result<(Vec<String>, Vec<String>)> {
-    let months = required_env_value(&format!("{PREFIX}_MONTHS"))?
+    let months = settings::required(&format!("{PREFIX}_MONTHS"))?
         .split(',')
         .map(|month| month.trim().to_owned())
         .filter(|month| !month.is_empty())
@@ -89,7 +89,7 @@ fn asked(source: &RtMolitSource) -> anyhow::Result<(Vec<String>, Vec<String>)> {
         "{PREFIX}_MONTHS must name months as YYYYMM, comma-separated"
     );
     let known = source.api_fields.kinds();
-    let kinds = match optional_env_value(&format!("{PREFIX}_DATASETS"))? {
+    let kinds = match settings::one(&format!("{PREFIX}_DATASETS"))? {
         Some(list) => list
             .split(',')
             .map(|kind| kind.trim().to_owned())
@@ -114,7 +114,7 @@ fn asked(source: &RtMolitSource) -> anyhow::Result<(Vec<String>, Vec<String>)> {
 #[allow(clippy::too_many_lines)] // the check in its order: pick, stage, place, compare, report
 pub(crate) async fn run() -> anyhow::Result<()> {
     let started = Instant::now();
-    let output = PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?);
+    let output = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?);
     std::fs::create_dir_all(&output)
         .with_context(|| format!("failed to create {}", output.display()))?;
     let source = RtMolitSource::compiled()?;

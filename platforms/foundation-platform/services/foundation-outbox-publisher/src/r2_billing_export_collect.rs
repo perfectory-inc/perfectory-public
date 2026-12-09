@@ -9,7 +9,8 @@ use anyhow::{bail, Context};
 use reqwest::Url;
 use serde::Serialize;
 
-use crate::r2_command_support::{optional_env, utc_now, write_json_file};
+use crate::r2_command_support::{utc_now, write_json_file};
+use foundation_shared_kernel::settings;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_R2_BILLING_EXPORT_COLLECT";
 const PLAN_SCHEMA_VERSION: &str = "foundation-platform.r2_billing_export_collection_plan.v1";
@@ -65,12 +66,12 @@ struct CollectionPlan {
 
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
-        let export_url = parse_export_url(&required_env("EXPORT_URL")?)?;
+        let export_url = parse_export_url(&settings::required(&key("EXPORT_URL"))?)?;
         let output_path = required_path("OUTPUT_PATH")?;
-        let plan_output_path = optional_env(&key("PLAN_OUTPUT_PATH"))?
+        let plan_output_path = settings::one(&key("PLAN_OUTPUT_PATH"))?
             .map(|raw| resolve_path(&raw, "PlanOutputPath"))
             .transpose()?;
-        let timeout_seconds = optional_env(&key("TIMEOUT_SECONDS"))?
+        let timeout_seconds = settings::one(&key("TIMEOUT_SECONDS"))?
             .map(|raw| parse_positive_u64(&raw, "TimeoutSeconds"))
             .transpose()?
             .unwrap_or(60);
@@ -78,13 +79,13 @@ impl Config {
             export_url,
             output_path,
             plan_output_path,
-            auth_token_env: optional_env(&key("AUTH_TOKEN_ENV"))?,
+            auth_token_env: settings::one(&key("AUTH_TOKEN_ENV"))?,
             timeout_seconds,
-            execute: env_bool("EXECUTE", false)?,
-            confirm_billing_export_collection: env_bool(
+            execute: settings::one_switch(&key("EXECUTE"))?.unwrap_or(false),
+            confirm_billing_export_collection: settings::one_switch(&key(
                 "CONFIRM_BILLING_EXPORT_COLLECTION",
-                false,
-            )?,
+            ))?
+            .unwrap_or(false),
         })
     }
 }
@@ -96,12 +97,7 @@ async fn download_export(config: &Config) -> anyhow::Result<Vec<u8>> {
         .context("failed to build R2 billing export HTTP client")?;
     let mut request = client.get(config.export_url.clone());
     if let Some(auth_token_env) = &config.auth_token_env {
-        let token = env::var(auth_token_env).with_context(|| {
-            format!("Auth token environment variable is empty: {auth_token_env}")
-        })?;
-        if token.trim().is_empty() {
-            bail!("Auth token environment variable is empty: {auth_token_env}");
-        }
+        let token = settings::required(auth_token_env)?;
         request = request.bearer_auth(token);
     }
 
@@ -211,12 +207,8 @@ fn replace_file(staged_path: &Path, path: &Path) -> anyhow::Result<()> {
     }
 }
 
-fn required_env(name: &str) -> anyhow::Result<String> {
-    optional_env(&key(name))?.map_or_else(|| bail!("{name} must not be blank"), Ok)
-}
-
 fn required_path(name: &str) -> anyhow::Result<PathBuf> {
-    resolve_path(&required_env(name)?, name)
+    resolve_path(&settings::required(&key(name))?, name)
 }
 
 fn resolve_path(raw: &str, label: &str) -> anyhow::Result<PathBuf> {
@@ -244,17 +236,6 @@ fn parse_positive_u64(raw: &str, label: &str) -> anyhow::Result<u64> {
         bail!("{label} must be a positive integer");
     }
     Ok(value)
-}
-
-fn env_bool(name: &str, default: bool) -> anyhow::Result<bool> {
-    let Some(raw) = optional_env(&key(name))? else {
-        return Ok(default);
-    };
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" | "yes" => Ok(true),
-        "0" | "false" | "no" => Ok(false),
-        _ => bail!("{name} must be a boolean"),
-    }
 }
 
 fn key(name: &str) -> String {

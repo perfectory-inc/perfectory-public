@@ -817,3 +817,20 @@ W128 L3 의 "옮긴 뒤 NetworkOut 과 크레딧을 보고 크기를 정한다" 
 - 모듈의 `auto_rollout` 은 꺼 둔 채다: 켜면 적용이 시작 템플릿을 바꿀 때마다 그 순간 인스턴스를 갈아 끼워(min_healthy 0) 모든 태스크의 길이 몇 분 끊긴다.
   적용은 템플릿과 그룹의 유형만 바꾸고, 도는 인스턴스는 적재가 없는 때 instance refresh 한 번으로 바꾼다(W121g, 2026-12-08).
 - 조각 쓰기 제한은 따로 고친다: 10 초 실패가 아니라 공용 R2 클라이언트 설정의 제한과 재시도(같은 결정).
+
+## 2026-12-09 덧붙임 (W137b): V-World 훑기는 호스트 원장 들이기를 기다리지 않는다
+
+넘기는 규칙의 "원장 줄은 끄는 PR 뒤에 옮긴다" 는 끝났다. AWS 레인은 그동안 제 원천마다 원장에 `catalog.source_catalog` 줄이 들어올
+때까지 기다렸다(`ledger_pool::awaiting_import`). 이 덧붙임은 V-World 훑기 레인(`vworld_dataset_sweep`)에서 그 기다림을 뺀다.
+
+- **증거(2026-12-09 실측).** 2026-12-09 00:54~01:10Z 의 들이기 run(CloudWatch `/perfectory-platform/dagster`,
+  `ledger-import/ledger-import/f60030c3…`)이 "157 export(s) imported or already there" 로 끝났다.
+  - `config/lakekeeper-declaration.v1.json` 의 `ledger_sources` 154개는 모두 내보내기가 있다.
+  - 원천 줄을 가진 139개는 모두 들이기가 AWS 원장에서 그 줄을 찾았거나 넣었다(`sources_matched` + `sources_inserted` = 1).
+  - 나머지 15개는 호스트가 받은 적 없는 원천의 빈 내보내기다: LH 상세, 건축HUB 연도별 에너지 2개, data.go.kr 실거래 API 12개.
+  - 훑기의 원천 24개는 모두 찾은 쪽에 있다.
+- **왜 빼나.** 호스트가 받은 적 없는 새 원천은 들일 줄이 없다. 기다림이 남으면 그런 원천 하나 때문에 훑기 전체(24개 데이터셋)가
+  "waiting" 으로 멈춘다. 30588(#2125)과 국토교통부 연속주제 계열이 그런 원천이다. 그런 원천은 빈 상태에서 시작한다(위
+  `none` 덧붙임과 같다).
+- **남은 기다림.** 건축HUB 훑기, ILIS 주소 원천, 실거래 Silver 적재의 기다림은 이 덧붙임이 건드리지 않는다. 같은 증거가 있으니
+  거기에 새 원천이 들어올 때 같은 방식으로 뺀다.

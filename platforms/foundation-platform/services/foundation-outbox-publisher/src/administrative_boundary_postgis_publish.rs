@@ -2,17 +2,16 @@
 //! serving projection. The source snapshot and registry remain the evidence SSOT; this command
 //! only creates a projection bound to one existing Catalog revision.
 
-use std::{env, fs, io::BufRead, io::BufReader, path::PathBuf};
+use std::{fs, io::BufRead, io::BufReader, path::PathBuf};
 
 use anyhow::{bail, Context};
 use chrono::DateTime;
+use foundation_shared_kernel::settings;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
-
-use crate::public_data_control_support::required_env_value;
 
 const CONFIRM_ENV: &str = "FOUNDATION_PLATFORM_ADMINISTRATIVE_BOUNDARY_POSTGIS_PUBLISH_CONFIRM";
 const SOURCE_PATH_ENV: &str =
@@ -185,34 +184,38 @@ struct Config {
 
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
-        if !bool_env(CONFIRM_ENV)? {
+        if settings::one_switch(CONFIRM_ENV)? != Some(true) {
             bail!("{CONFIRM_ENV}=1 is required before writing administrative boundary PostGIS");
         }
-        let data_revision = Uuid::parse_str(&required_env_value(DATA_REVISION_ENV)?)
+        let data_revision = Uuid::parse_str(&settings::required(DATA_REVISION_ENV)?)
             .context("data revision must be a UUID")?;
-        let source_record_id = Uuid::parse_str(&required_env_value(SOURCE_RECORD_ENV)?)
+        let source_record_id = Uuid::parse_str(&settings::required(SOURCE_RECORD_ENV)?)
             .context("source record id must be a UUID")?;
-        let canonical_snapshot_id = required_env_value(CANONICAL_SNAPSHOT_ENV)?;
+        let canonical_snapshot_id = settings::required(CANONICAL_SNAPSHOT_ENV)?;
         if !is_positive_digits(&canonical_snapshot_id) {
             bail!("{CANONICAL_SNAPSHOT_ENV} must be a positive decimal snapshot id");
         }
-        let source_snapshot_id = required_env_value(SOURCE_SNAPSHOT_ENV)?;
+        let source_snapshot_id = settings::required(SOURCE_SNAPSHOT_ENV)?;
         if !source_snapshot_id.starts_with("iceberg:") {
             bail!("{SOURCE_SNAPSHOT_ENV} must use the iceberg: source snapshot contract");
         }
-        let source_object_key = required_env_value(SOURCE_OBJECT_KEY_ENV)?;
+        let source_object_key = settings::required(SOURCE_OBJECT_KEY_ENV)?;
         if source_object_key.starts_with('/') || source_object_key.contains("..") {
             bail!("{SOURCE_OBJECT_KEY_ENV} must be a relative immutable object key");
         }
         Ok(Self {
-            database_url: required_env_value("DATABASE_URL")?,
-            source_path: PathBuf::from(env::var(SOURCE_PATH_ENV).unwrap_or_else(|_| {
-                "target/source/official-administrative-boundary-snapshot.jsonl".to_owned()
-            })),
-            registry_evidence_path: PathBuf::from(
-                env::var(REGISTRY_EVIDENCE_PATH_ENV).unwrap_or_else(|_| {
-                    "target/audit/administrative-spatial-scope-registry-evidence.json".to_owned()
-                }),
+            database_url: settings::required("DATABASE_URL")?,
+            source_path: settings::one(SOURCE_PATH_ENV)?.map_or_else(
+                || PathBuf::from("target/source/official-administrative-boundary-snapshot.jsonl"),
+                PathBuf::from,
+            ),
+            registry_evidence_path: settings::one(REGISTRY_EVIDENCE_PATH_ENV)?.map_or_else(
+                || {
+                    PathBuf::from(
+                        "target/audit/administrative-spatial-scope-registry-evidence.json",
+                    )
+                },
+                PathBuf::from,
             ),
             data_revision,
             canonical_snapshot_id,
@@ -602,16 +605,4 @@ fn scope_kind_slug(kind: &str) -> &str {
 
 fn is_positive_digits(value: &str) -> bool {
     !value.is_empty() && value != "0" && value.bytes().all(|byte| byte.is_ascii_digit())
-}
-
-fn bool_env(name: &str) -> anyhow::Result<bool> {
-    match env::var(name)
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "1" | "true" | "yes" => Ok(true),
-        _ => bail!("{name}=1 is required"),
-    }
 }

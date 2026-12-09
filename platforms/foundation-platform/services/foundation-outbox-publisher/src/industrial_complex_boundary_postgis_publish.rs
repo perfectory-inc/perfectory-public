@@ -43,13 +43,12 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
+use foundation_shared_kernel::settings;
 use lakehouse_application::{BOUNDARY_KIND_OFFICIAL, INDUSTRIAL_COMPLEX_BOUNDARY_SRID};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
-
-use crate::public_data_control_support::{optional_env_value, required_env_value};
 
 const CONFIRM_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_BOUNDARY_POSTGIS_PUBLISH_CONFIRM";
 const SOURCE_PATH_ENV: &str =
@@ -239,31 +238,30 @@ struct Config {
 
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
-        if !bool_env(CONFIRM_ENV)? {
+        if settings::one_switch(CONFIRM_ENV)? != Some(true) {
             bail!("{CONFIRM_ENV}=1 is required before writing industrial complex boundary PostGIS");
         }
-        let canonical_snapshot_id = required_env_value(CANONICAL_SNAPSHOT_ENV)?;
+        let canonical_snapshot_id = settings::required(CANONICAL_SNAPSHOT_ENV)?;
         ensure!(
             is_positive_digits(&canonical_snapshot_id),
             "{CANONICAL_SNAPSHOT_ENV} must be a positive decimal Iceberg snapshot id"
         );
-        let source_snapshot_id = required_env_value(SOURCE_SNAPSHOT_ENV)?;
-        let source_object_key = required_env_value(SOURCE_OBJECT_KEY_ENV)?;
+        let source_snapshot_id = settings::required(SOURCE_SNAPSHOT_ENV)?;
+        let source_object_key = settings::required(SOURCE_OBJECT_KEY_ENV)?;
         ensure!(
             !source_object_key.starts_with('/') && !source_object_key.contains(".."),
             "{SOURCE_OBJECT_KEY_ENV} must be a relative immutable object key"
         );
-        let source_object_checksum_sha256 = required_env_value(SOURCE_OBJECT_CHECKSUM_ENV)?;
+        let source_object_checksum_sha256 = settings::required(SOURCE_OBJECT_CHECKSUM_ENV)?;
         ensure!(
             is_sha256_hex(&source_object_checksum_sha256),
             "{SOURCE_OBJECT_CHECKSUM_ENV} must be 64 lowercase hex characters, as \
              `catalog.bronze_object.checksum_sha256` stores them"
         );
         Ok(Self {
-            database_url: required_env_value("DATABASE_URL")?,
+            database_url: settings::required("DATABASE_URL")?,
             source_path: PathBuf::from(
-                optional_env_value(SOURCE_PATH_ENV)?
-                    .unwrap_or_else(|| DEFAULT_SOURCE_PATH.to_owned()),
+                settings::one(SOURCE_PATH_ENV)?.unwrap_or_else(|| DEFAULT_SOURCE_PATH.to_owned()),
             ),
             canonical_snapshot_id,
             source_snapshot_id,
@@ -686,18 +684,6 @@ fn sha256_hex(bytes: &[u8]) -> String {
             let _ = write!(&mut checksum, "{byte:02x}");
             checksum
         })
-}
-
-fn bool_env(name: &str) -> anyhow::Result<bool> {
-    match std::env::var(name)
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "1" | "true" | "yes" => Ok(true),
-        _ => bail!("{name}=1 is required"),
-    }
 }
 
 #[cfg(test)]

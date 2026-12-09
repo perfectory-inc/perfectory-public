@@ -19,9 +19,8 @@ use std::path::PathBuf;
 use anyhow::{ensure, Context};
 use foundation_outbox::object_storage::{R2InventoryRequest, R2ObjectStorageConfig};
 use foundation_outbox::R2ObjectStorage;
+use foundation_shared_kernel::settings;
 use serde_json::json;
-
-use crate::public_data_control_support::required_env_value;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_OBJECT_LISTING";
 const RECOVERY_PREFIX: &str = "FOUNDATION_PLATFORM_RECOVERY_OBJECT_LISTING";
@@ -49,12 +48,12 @@ pub async fn run_recovery() -> anyhow::Result<()> {
 }
 
 async fn list(env: &str, config: R2ObjectStorageConfig) -> anyhow::Result<()> {
-    let prefix = required_env_value(&format!("{env}_PREFIX"))?;
+    let prefix = settings::required(&format!("{env}_PREFIX"))?;
     ensure!(
         prefix.ends_with('/') && prefix.len() > 1,
         "{env}_PREFIX must name a directory ending in '/', not the bucket root: {prefix}"
     );
-    let output = PathBuf::from(required_env_value(&format!("{env}_OUTPUT"))?);
+    let output = PathBuf::from(settings::required(&format!("{env}_OUTPUT"))?);
     let storage = R2ObjectStorage::from_config(config);
     let report = storage
         .inventory_audit(R2InventoryRequest::new(Some(&prefix), Some(LIST_PAGE))?)

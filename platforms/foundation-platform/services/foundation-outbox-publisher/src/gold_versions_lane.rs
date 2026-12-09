@@ -17,8 +17,8 @@ use serde_json::Value;
 use crate::{
     kind_versions_build::SUMMARY_ENV,
     lineage_stewardship_lane::{publisher, read_json},
-    public_data_control_support::required_env_value,
 };
+use foundation_shared_kernel::settings;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS";
 
@@ -27,12 +27,12 @@ const PREFIX: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS";
 /// # Errors
 /// The contract names no build command, the build fails, or its summary names no outcome.
 pub(crate) fn run_lane() -> anyhow::Result<()> {
-    let build = required_env_value(&format!("{PREFIX}_BUILD"))?;
+    let build = settings::required(&format!("{PREFIX}_BUILD"))?;
     ensure!(
         is_versions_build(&build),
         "{PREFIX}_BUILD is {build:?}: not a build-*-versions command"
     );
-    let work = PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?);
+    let work = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?);
     let summary_path = work.join("summary.json");
     publisher(&build, &[(SUMMARY_ENV, summary_path.clone().into())])?;
     let summary = read_json(&summary_path)?;

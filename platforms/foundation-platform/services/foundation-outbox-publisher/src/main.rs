@@ -178,6 +178,7 @@ mod serving_source_lineage_register;
 mod shapefile_polygon_reader;
 mod staging_namespace;
 mod table_move;
+mod tile_assets;
 use foundation_publisher_tiles::static_release_readdress;
 use foundation_publisher_tiles::static_release_toolchain;
 use foundation_publisher_tiles::tile_derivative_object_storage;
@@ -201,8 +202,6 @@ use foundation_publisher_collection::vworld_dataset_collection_plan;
 use foundation_publisher_collection::vworld_dataset_file_ingest;
 use foundation_publisher_collection::vworld_dataset_file_inventory;
 use foundation_publisher_tiles::vector_tile_runtime_promote;
-
-use crate::public_data_control_support::{optional_env_value, required_env_value};
 
 const TOKIO_WORKER_STACK_BYTES: usize = 16 * 1024 * 1024;
 /// `1` makes the command end with its `foundation-run-usage` line (`run_usage_line`). Opt-in: a command that
@@ -436,6 +435,9 @@ enum Command {
     ExportMapEditHandoff,
     #[command(name = "bake-lakehouse-tiles")]
     BakeLakehouseTiles,
+    /// Root ADR-0618 §2: a tile lane's asset step (`tile_assets`).
+    #[command(name = "run-tile-step")]
+    RunTileStep,
     #[command(name = "load-unit-official-price-projection")]
     LoadUnitOfficialPriceProjection,
     #[command(name = "load-real-estate-broker-lookup")]
@@ -1044,6 +1046,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ReaddressStaticRelease => Box::pin(static_release_readdress::run()),
         Command::ExportMapEditHandoff => Box::pin(map_edit_handoff_export::run()),
         Command::BakeLakehouseTiles => Box::pin(lakehouse_tile_bake::run()),
+        Command::RunTileStep => Box::pin(tile_assets::run_step()),
         Command::PublishParcelBoundaryStaticRelease => {
             Box::pin(parcel_boundary_static_release_publish::run())
         }

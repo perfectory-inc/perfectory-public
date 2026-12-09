@@ -129,7 +129,7 @@ CONSOLE_IMAGE = "dawneer-console"
 IDENTITY_COMPOSE = "../identity-platform/docker-compose.yml"
 IDENTITY_SERVICE = "identity-api"
 SERVICE_IMAGES = {
-    "console": ("/usr/local/bin/dawneer-server", "DAWNEER_ZITADEL_ISSUER_URL is required"),
+    "console": ("/usr/local/bin/dawneer-server", "--zitadel-issuer-url"),
     "identity": ("/usr/local/bin/identity-database-migrator", "IDENTITY_MIGRATOR_DATABASE_URL is required"),
 }
 # The contract's platform key for TARGET, as the publisher names its own (`<os>-<arch>` of the Rust target).

@@ -42,7 +42,7 @@ use uuid::Uuid;
 
 use crate::bronze_epoch::{put_create_only, refuse_while_active};
 use crate::bronze_ledger_objects::ledger_from_env;
-use crate::public_data_control_support::required_env_value;
+use foundation_shared_kernel::settings;
 
 /// Where the exports live (root ADR-0626 §6-2's evidence area).
 pub(crate) const EXPORT_PREFIX: &str = "control/evidence/ledger_move/";
@@ -247,7 +247,7 @@ async fn export_lines(pool: &PgPool, slug: &str) -> anyhow::Result<SourceExport>
 /// The configuration, the ledger or R2 cannot be read, a writer of a source is running, a source carries
 /// rows this move does not, foundation-api can still write a moved table, or an export cannot be written.
 pub async fn export() -> anyhow::Result<()> {
-    let slugs: BTreeSet<String> = required_env_value(SOURCES_ENV)?
+    let slugs: BTreeSet<String> = settings::required(SOURCES_ENV)?
         .split(',')
         .map(str::trim)
         .filter(|slug| !slug.is_empty())
@@ -478,7 +478,7 @@ async fn place_object(
 /// # Errors
 /// The export cannot be read or is not well formed, or a row cannot be placed; nothing is kept then.
 pub async fn import() -> anyhow::Result<()> {
-    let key = required_env_value(OBJECT_ENV)?;
+    let key = settings::required(OBJECT_ENV)?;
     ensure!(
         exported_source(&key).is_some(),
         "{key} is not a ledger export"

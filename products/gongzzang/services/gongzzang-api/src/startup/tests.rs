@@ -8,17 +8,25 @@ use crate::photo_upload::ListingPhotoUploadConfigError;
 use super::{
     build_parcel_lookup_from_edge_base_url, build_photo_download_issuer_from_config_result,
     build_photo_object_verifier_from_config_result, build_photo_upload_issuer_from_config_result,
-    build_verifier, client_ip_source_from, required_env, StartupError,
+    build_verifier, client_ip_source_from, foundation_webhook_secret_from, required_setting,
+    StartupError,
 };
 
 #[test]
-fn required_env_returns_typed_error_when_missing() {
-    const NAME: &str = "GONGZZANG_TEST_REQUIRED_ENV";
-    std::env::remove_var(NAME);
+fn required_setting_returns_typed_error_when_missing_or_blank() {
+    const NAME: &str = "GONGZZANG_TEST_REQUIRED_SETTING";
 
-    let result = required_env(NAME);
+    let missing = required_setting(None, NAME);
+    let blank = required_setting(Some("  ".to_owned()), NAME);
 
-    assert!(matches!(result, Err(StartupError::MissingEnv { name }) if name == NAME));
+    assert!(matches!(missing, Err(StartupError::MissingEnv { name }) if name == NAME));
+    assert!(matches!(blank, Err(StartupError::EmptyEnv { name }) if name == NAME));
+    assert_eq!(
+        required_setting(Some(" value ".to_owned()), NAME)
+            .ok()
+            .as_deref(),
+        Some("value")
+    );
 }
 
 #[test]
@@ -149,4 +157,21 @@ fn client_ip_source_names_the_front_door() {
 
     assert_eq!(source, ClientIpSource::CfConnectingIp);
     assert!(client_ip_source_from(false, Some("LeftmostXForwardedFor")).is_err());
+}
+
+#[test]
+fn the_foundation_webhook_secret_is_its_own_and_production_requires_it() {
+    // W125 NV-10: the receiver took the web BFF's INTERNAL_AUTH_SECRET.
+    let internal = "production-internal-auth-secret-32-valid";
+    assert!(foundation_webhook_secret_from(true, None, internal).is_err());
+    assert!(foundation_webhook_secret_from(true, Some(internal.to_owned()), internal).is_err());
+    assert!(foundation_webhook_secret_from(false, Some(internal.to_owned()), internal).is_err());
+    let own = foundation_webhook_secret_from(
+        true,
+        Some("synthetic-webhook-secret-0123456789".to_owned()),
+        internal,
+    )
+    .expect("its own secret starts");
+    assert_eq!(&*own, "synthetic-webhook-secret-0123456789");
+    assert!(foundation_webhook_secret_from(false, None, internal).is_ok());
 }

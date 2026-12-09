@@ -16,7 +16,7 @@ use super::{
     contract_date, Detail, DetailRead, Downloaded, FileRef, FileRequest, ListPage, Listed,
 };
 use crate::media_store::spool_response;
-use crate::public_data_control_support::optional_env_value;
+use foundation_shared_kernel::settings;
 
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct List {
@@ -199,7 +199,7 @@ impl Lh {
             .redirect(reqwest::redirect::Policy::limited(3))
             .build()
             .context("failed to build the LH HTTP client")?;
-        let service_key = optional_env_value(&rules.service_key_env)?
+        let service_key = settings::one(&rules.service_key_env)?
             .map(|key| key.trim().to_owned())
             .filter(|key| !key.is_empty());
         Ok(Self {

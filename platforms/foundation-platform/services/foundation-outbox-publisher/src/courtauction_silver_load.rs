@@ -47,8 +47,8 @@ use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::onbid_silver_load::{contract, locked, served_snapshot_id};
-use crate::public_data_control_support::required_env_value;
 use crate::silver_load_lane::{LanePlan, PlanSource, TablePass};
+use foundation_shared_kernel::settings;
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_COURT_AUCTION_PLAN_ROOT";
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_COURT_AUCTION_SILVER_OUTPUT_DIR";
@@ -399,7 +399,7 @@ impl Run {
 
 /// Loads the plans under `PLAN_ROOT` (the host's run) and prints the summary line.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    load(Path::new(&required_env_value(PLAN_ROOT_ENV)?))
+    load(Path::new(&settings::required(PLAN_ROOT_ENV)?))
         .await
         .map(|_| ())
 }
@@ -415,7 +415,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let lane = LanePlan {
         name: "court-auction-silver",
         sources: plan_sources(&CourtAuctionSource::compiled()?)?,
-        work: Path::new(&required_env_value(LANE_OUTPUT_ENV)?).join("plans"),
+        work: Path::new(&settings::required(LANE_OUTPUT_ENV)?).join("plans"),
         always_load: true,
     };
     crate::silver_load_lane::run_passes(&lane, |plan_root| async move { load(&plan_root).await })

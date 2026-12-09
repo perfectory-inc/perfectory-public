@@ -29,10 +29,8 @@ use lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name;
 use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde_json::json;
 
-use crate::{
-    gold_takeover_sides::sql_path, gold_versions_support::write_summary,
-    public_data_control_support::required_env_value,
-};
+use crate::{gold_takeover_sides::sql_path, gold_versions_support::write_summary};
+use foundation_shared_kernel::settings;
 
 const TABLE: &str = "silver.unit_official_price_versions";
 const JOB: &str = "build-unit-official-price-versions";
@@ -78,7 +76,7 @@ fn pins_record(pins: &BatchPins, head: i64) -> BTreeMap<&'static str, i64> {
 /// Names the batch the shadow follows; writes nothing to the lakehouse.
 pub(crate) async fn run() -> anyhow::Result<()> {
     let started = Instant::now();
-    let summary_path = required_env_value(SUMMARY_ENV)?;
+    let summary_path = settings::required(SUMMARY_ENV)?;
     let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
     let (pins, head) = newest_batch(&catalog).await?;
     let batch = pins.batch();
@@ -103,13 +101,13 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 /// `engine_equality.py`, in the verdict's work directory.
 #[allow(clippy::too_many_lines)]
 pub(crate) async fn export_sides() -> anyhow::Result<()> {
-    let table = required_env_value(&format!("{PREFIX}TABLE"))?;
+    let table = settings::required(&format!("{PREFIX}TABLE"))?;
     ensure!(
         table == TABLE,
         "export-unit-official-price-takeover-sides judges {TABLE}, not {table}"
     );
-    let work = required_env_value(&format!("{PREFIX}WORK_DIR"))?;
-    let sido = required_env_value(&format!("{PREFIX}SIDO"))?;
+    let work = settings::required(&format!("{PREFIX}WORK_DIR"))?;
+    let sido = settings::required(&format!("{PREFIX}SIDO"))?;
     // A 시도 that is not two digits, or the last code, is refused before anything is read.
     let scope = stage::sido_scope(&sido)?;
     let replaced = industrial_complex_lakehouse_contract_by_table_name(REPLACED)

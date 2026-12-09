@@ -51,7 +51,8 @@ use crate::bronze_object_storage::{
     live_write_target_preflight, BronzeObjectStorageWriter,
 };
 use crate::juso_electronic_map_base::{self as base_load, BaseContract};
-use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
+use crate::public_data_control_support::write_json_file;
+use foundation_shared_kernel::settings;
 use outbound_http_infrastructure::{slow_down_in_chain, ProviderRate};
 
 /// `infra/lakehouse/contracts/juso-electronic-map.contract.json`, as compiled in.
@@ -813,23 +814,23 @@ struct Config {
 impl Config {
     fn from_env(contract: &SourceContract, base: &BaseContract) -> anyhow::Result<Self> {
         Ok(Self {
-            base_uri: optional_env_value(&format!("{PREFIX}_BASE_URI"))?
+            base_uri: settings::one(&format!("{PREFIX}_BASE_URI"))?
                 .unwrap_or_else(|| contract.base_url.clone())
                 .trim_end_matches('/')
                 .to_owned(),
-            app_key: optional_env_value(&contract.app_key_env)?
+            app_key: settings::one(&contract.app_key_env)?
                 .map(|key| key.trim().to_owned())
                 .filter(|key| !key.is_empty()),
             rate: ProviderRate::new("business.juso.go.kr"),
             live_write: matches!(
-                optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?
+                settings::one(&format!("{PREFIX}_LIVE_WRITE"))?
                     .map(|value| value.trim().to_ascii_lowercase())
                     .as_deref(),
                 Some("1" | "true" | "yes")
             ),
-            output_dir: PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?),
-            state_dir: PathBuf::from(required_env_value(&format!("{PREFIX}_STATE_DIR"))?),
-            base_inbox: optional_env_value(&format!("{PREFIX}_BASE_INBOX"))?
+            output_dir: PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?),
+            state_dir: PathBuf::from(settings::required(&format!("{PREFIX}_STATE_DIR"))?),
+            base_inbox: settings::one(&format!("{PREFIX}_BASE_INBOX"))?
                 .map_or_else(|| base.inbox.clone(), PathBuf::from),
         })
     }
@@ -1064,7 +1065,7 @@ pub async fn run() -> anyhow::Result<()> {
     let live = if config.live_write {
         live_write_target_preflight()
             .context("juso electronic map collection live-write preflight failed")?;
-        let pool = ledger_pool::connect(&required_env_value("DATABASE_URL")?)
+        let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?)
             .await
             .context("failed to connect to the database for juso electronic map collection")?;
         Some(Live {

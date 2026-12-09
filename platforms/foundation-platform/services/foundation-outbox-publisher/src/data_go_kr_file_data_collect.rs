@@ -67,7 +67,8 @@ use crate::bronze_object_storage::{
     BronzeObjectStorageWriter,
 };
 use crate::data_go_kr_onbid_collect::{call_gateway, read_answer, Answer, ResultCodes};
-use crate::public_data_control_support::{optional_env_value, required_env_value, write_json_file};
+use crate::public_data_control_support::write_json_file;
+use foundation_shared_kernel::settings;
 
 /// `infra/lakehouse/contracts/data-go-kr-file-data.contract.json`, as compiled in.
 pub(crate) const CONTRACT_JSON: &str =
@@ -344,25 +345,25 @@ struct Config {
 impl Config {
     fn from_env(contract: &SourceContract) -> anyhow::Result<Self> {
         Ok(Self {
-            base_uri: optional_env_value(&format!("{PREFIX}_BASE_URI"))?
+            base_uri: settings::one(&format!("{PREFIX}_BASE_URI"))?
                 .unwrap_or_else(|| contract.base_url.clone())
                 .trim_end_matches('/')
                 .to_owned(),
-            openapi_base_uri: optional_env_value(&format!("{PREFIX}_OPENAPI_BASE_URI"))?
+            openapi_base_uri: settings::one(&format!("{PREFIX}_OPENAPI_BASE_URI"))?
                 .unwrap_or_else(|| contract.openapi.base_url.clone())
                 .trim_end_matches('/')
                 .to_owned(),
-            service_key: optional_env_value(SERVICE_KEY_ENV)?.filter(|key| !key.trim().is_empty()),
+            service_key: settings::one(SERVICE_KEY_ENV)?.filter(|key| !key.trim().is_empty()),
             rates: Rates::default(),
             live_write: matches!(
-                optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?
+                settings::one(&format!("{PREFIX}_LIVE_WRITE"))?
                     .map(|value| value.trim().to_ascii_lowercase())
                     .as_deref(),
                 Some("1" | "true" | "yes")
             ),
-            output_dir: PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?),
-            state_dir: PathBuf::from(required_env_value(&format!("{PREFIX}_STATE_DIR"))?),
-            datasets: required_env_value(&format!("{PREFIX}_DATASETS"))?,
+            output_dir: PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?),
+            state_dir: PathBuf::from(settings::required(&format!("{PREFIX}_STATE_DIR"))?),
+            datasets: settings::required(&format!("{PREFIX}_DATASETS"))?,
         })
     }
 }
@@ -1424,7 +1425,7 @@ pub async fn run() -> anyhow::Result<()> {
     let live = if config.live_write {
         live_write_target_preflight()
             .context("data.go.kr file collection live-write preflight failed")?;
-        let pool = ledger_pool::connect(&required_env_value("DATABASE_URL")?)
+        let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?)
             .await
             .context("failed to connect to the database for data.go.kr file collection")?;
         Some(Live {

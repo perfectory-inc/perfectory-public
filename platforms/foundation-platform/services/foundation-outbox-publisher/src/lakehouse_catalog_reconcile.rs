@@ -31,6 +31,7 @@ use foundation_publisher_core::{
     lakehouse_data_commit::{contract_layout, LakehouseDataCommitter},
     lakehouse_rest_catalog,
 };
+use foundation_shared_kernel::settings;
 use iceberg::{
     spec::Schema,
     transaction::{ApplyTransactionAction, Transaction},
@@ -41,8 +42,6 @@ use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableCon
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
-
-use crate::public_data_control_support::required_env_value;
 
 const CATALOG_URL_ENV: &str = "LAKEHOUSE_RECONCILE_CATALOG_URL";
 const TOKEN_URI_ENV: &str = "LAKEHOUSE_RECONCILE_TOKEN_URI";
@@ -354,12 +353,12 @@ struct Settings {
 impl Settings {
     fn from_env() -> anyhow::Result<Self> {
         Ok(Self {
-            catalog_url: required_env_value(CATALOG_URL_ENV)?,
-            token_uri: required_env_value(TOKEN_URI_ENV)?,
-            scope: required_env_value(SCOPE_ENV)?,
-            client_id: required_env_value(CLIENT_ID_ENV)?,
-            client_secret: required_env_value(CLIENT_SECRET_ENV)?,
-            declaration: required_env_value(DECLARATION_ENV)?,
+            catalog_url: settings::required(CATALOG_URL_ENV)?,
+            token_uri: settings::required(TOKEN_URI_ENV)?,
+            scope: settings::required(SCOPE_ENV)?,
+            client_id: settings::required(CLIENT_ID_ENV)?,
+            client_secret: settings::required(CLIENT_SECRET_ENV)?,
+            declaration: settings::required(DECLARATION_ENV)?,
         })
     }
 
@@ -461,7 +460,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         // unchanged (upstream storage-layout and update-storage-profile, v0.15.1). The update replaces
         // the profile and its credential at once, so it sends the credential it made the warehouse with.
         if !found.is_empty() && found.iter().all(|line| line.starts_with(LAYOUT_DRIFT)) {
-            let request = warehouse_request(warehouse, &required_env_value(R2_CREDENTIAL_ENV)?)?;
+            let request = warehouse_request(warehouse, &settings::required(R2_CREDENTIAL_ENV)?)?;
             api.call(
                 Method::POST,
                 &format!("/management/v1/warehouse/{id}/storage"),
@@ -481,7 +480,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         drift.extend(found);
         id
     } else {
-        let credential = required_env_value(R2_CREDENTIAL_ENV)?;
+        let credential = settings::required(R2_CREDENTIAL_ENV)?;
         let request = warehouse_request(warehouse, &credential)?;
         let made = api
             .call(

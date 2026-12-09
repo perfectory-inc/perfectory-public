@@ -2,7 +2,6 @@
 
 #![allow(clippy::module_name_repetitions)]
 
-use std::env;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,6 +11,8 @@ use gongzzang_outbox::{Sink, SinkError};
 use outbox_event_domain::entity::OutboxEvent;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
+
+use crate::settings::Settings;
 
 use crate::foundation_lakehouse_registry::FoundationPlatformLakehouseRegistryClient;
 pub(crate) use crate::foundation_lakehouse_registry::LakehouseObjectArtifactRegistration;
@@ -92,6 +93,8 @@ pub(crate) enum ObjectReadError {
     ContentTypeMismatch { expected: String, actual: String },
     #[error("listing photo object size mismatch: expected {expected}, got {actual}")]
     SizeMismatch { expected: u64, actual: u64 },
+    #[error("listing photo object is over the {max_bytes} byte photo cap")]
+    TooLarge { max_bytes: u64 },
 }
 
 #[derive(Debug, Clone, Error, PartialEq, Eq)]
@@ -134,11 +137,21 @@ pub(crate) enum ListingPhotoR2ReadConfigError {
 
 impl ListingPhotoR2ReadConfig {
     pub(crate) fn from_env() -> Result<Self, ListingPhotoR2ReadConfigError> {
+        let settings = Settings::from_env();
         Ok(Self {
-            account_id: require_env("LISTING_PHOTO_R2_ACCOUNT_ID")?,
-            access_key: require_env("LISTING_PHOTO_R2_ACCESS_KEY")?,
-            secret_key: require_env("LISTING_PHOTO_R2_SECRET_KEY")?,
-            bucket: require_env("LISTING_PHOTO_R2_BUCKET")?,
+            account_id: require_setting(
+                settings.listing_photo_r2_account_id,
+                "LISTING_PHOTO_R2_ACCOUNT_ID",
+            )?,
+            access_key: require_setting(
+                settings.listing_photo_r2_access_key,
+                "LISTING_PHOTO_R2_ACCESS_KEY",
+            )?,
+            secret_key: require_setting(
+                settings.listing_photo_r2_secret_key,
+                "LISTING_PHOTO_R2_SECRET_KEY",
+            )?,
+            bucket: require_setting(settings.listing_photo_r2_bucket, "LISTING_PHOTO_R2_BUCKET")?,
         })
     }
 
@@ -175,10 +188,14 @@ impl ListingPhotoObjectReader for R2ListingPhotoObjectReader {
             &self.bucket,
             object_key,
             &gongzzang_r2_object_storage::ReadPolicy::ADR_0102,
+            shared_kernel::media::LISTING_PHOTO_MAX_BYTES,
         )
         .await
         .map_err(|error| match error {
             gongzzang_r2_object_storage::ReadError::NotFound => ObjectReadError::NotFound,
+            gongzzang_r2_object_storage::ReadError::TooLarge { max_bytes } => {
+                ObjectReadError::TooLarge { max_bytes }
+            }
             gongzzang_r2_object_storage::ReadError::Failed(message) => {
                 ObjectReadError::Read(message)
             }
@@ -278,11 +295,16 @@ async fn build_registration(
     })
 }
 
-fn require_env(name: &'static str) -> Result<String, ListingPhotoR2ReadConfigError> {
-    match env::var(name) {
-        Ok(value) if value.trim().is_empty() => Err(ListingPhotoR2ReadConfigError::EmptyEnv(name)),
-        Ok(value) => Ok(value),
-        Err(_) => Err(ListingPhotoR2ReadConfigError::MissingEnv(name)),
+fn require_setting(
+    value: Option<String>,
+    name: &'static str,
+) -> Result<String, ListingPhotoR2ReadConfigError> {
+    match value {
+        Some(value) if value.trim().is_empty() => {
+            Err(ListingPhotoR2ReadConfigError::EmptyEnv(name))
+        }
+        Some(value) => Ok(value),
+        None => Err(ListingPhotoR2ReadConfigError::MissingEnv(name)),
     }
 }
 

@@ -29,6 +29,8 @@ rules:
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/
+        - /consoles/dawneer/server/src/
+        - /products/gongzzang/
         - /tools/semgrep/rules/settings-go-through-clap.rs
       exclude:
         - "**/tests.rs"

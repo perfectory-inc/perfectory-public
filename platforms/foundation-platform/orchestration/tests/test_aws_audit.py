@@ -80,6 +80,17 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
         self.assertFalse([action for action in granted if action in {"s3:DeleteObject", "s3:DeleteObjectVersion",
                                                                      "s3:PutLifecycleConfiguration", "s3:PutBucketPolicy"}])
 
+    def test_both_ci_roles_find_the_bucket_so_a_refresh_does_not_read_it_as_gone(self):
+        # The provider finds a bucket by HeadBucket, which needs s3:ListBucket on it with no prefix; without it the
+        # refresh read the bucket as gone and every apply after the first created it again (409, 2026-12-09).
+        read = aws_stack.statements("data.aws_iam_policy_document.plan", PLATFORM / "infra" / "aws-ci")
+        self.assertEqual(read["ReadTheStates"]["actions"], ["s3:ListBucket"])
+        self.assertIn("${local.audit_bucket}", read["ReadTheStates"]["resources"])
+        self.assertNotIn("condition", read["ReadTheStates"])
+        roles = (PLATFORM / "infra" / "aws-ci" / "roles.tf").read_text(encoding="utf-8")
+        for attachment in ("plan-read", "apply-read"):
+            self.assertRegex(roles, attachment + r'\s*=\s*\{ role = local\.ci\.\w+\.role, policy = "read" \}')
+
     def test_the_writer_writes_where_the_importer_reads(self):
         workflow = (ROOT / ".github" / "workflows" / "audit-events.yml").read_text(encoding="utf-8")
         self.assertIn('audit_github_events.py "${args[@]}"', workflow)

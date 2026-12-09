@@ -2,15 +2,15 @@
 //! settings they read. Moved out of `main.rs` unchanged.
 
 use super::{
-    bail, env, fs, optional_env_value, r2_smoke_object_key, required_env_value,
-    runtime_environment, tile_derivative_object_storage, watch, Arc, CatalogEventBroadcaster,
-    Context, EventBroadcaster, LoggingBroadcaster, LoggingObjectStorage, ObjectStorageService,
-    ObjectStorageSmokeReport, OutboxScope, OutboxWorker, Path, PgPool, PgVectorTileManifestReader,
-    PublisherConfig, R2ObjectStorage, WebhookBroadcaster,
+    bail, fs, r2_smoke_object_key, runtime_environment, tile_derivative_object_storage, watch, Arc,
+    CatalogEventBroadcaster, Context, EventBroadcaster, LoggingBroadcaster, LoggingObjectStorage,
+    ObjectStorageService, ObjectStorageSmokeReport, OutboxScope, OutboxWorker, Path, PgPool,
+    PgVectorTileManifestReader, PublisherConfig, R2ObjectStorage, WebhookBroadcaster,
 };
+use foundation_shared_kernel::settings;
 
 pub(super) async fn run_publisher() -> anyhow::Result<()> {
-    let database_url = env::var("DATABASE_URL").context("DATABASE_URL is required")?;
+    let database_url = settings::required("DATABASE_URL")?;
     let pool = PgPool::connect(&database_url)
         .await
         .context("failed to connect to database")?;
@@ -56,7 +56,7 @@ pub(super) async fn run_r2_smoke() -> anyhow::Result<()> {
         "R2 smoke round trip succeeded"
     );
 
-    if let Some(metrics_path) = optional_env_value("FOUNDATION_PLATFORM_R2_SMOKE_METRICS_PATH")? {
+    if let Some(metrics_path) = settings::one("FOUNDATION_PLATFORM_R2_SMOKE_METRICS_PATH")? {
         write_r2_smoke_metrics(Path::new(&metrics_path), &report)?;
     }
 
@@ -64,7 +64,7 @@ pub(super) async fn run_r2_smoke() -> anyhow::Result<()> {
 }
 
 pub(super) async fn run_publisher_once() -> anyhow::Result<()> {
-    let database_url = env::var("DATABASE_URL").context("DATABASE_URL is required")?;
+    let database_url = settings::required("DATABASE_URL")?;
     let pool = PgPool::connect(&database_url)
         .await
         .context("failed to connect to database")?;
@@ -188,12 +188,11 @@ pub(super) fn catalog_broadcaster(
 }
 
 pub(super) fn fallback_broadcaster() -> anyhow::Result<Arc<dyn EventBroadcaster>> {
-    let Some(raw_endpoint_specs) =
-        optional_env_value("FOUNDATION_PLATFORM_OUTBOX_WEBHOOK_ENDPOINTS")?
+    let Some(raw_endpoint_specs) = settings::one("FOUNDATION_PLATFORM_OUTBOX_WEBHOOK_ENDPOINTS")?
     else {
         return Ok(Arc::new(LoggingBroadcaster));
     };
-    let signature_secret = required_env_value("FOUNDATION_PLATFORM_OUTBOX_WEBHOOK_SECRET")?;
+    let signature_secret = settings::required("FOUNDATION_PLATFORM_OUTBOX_WEBHOOK_SECRET")?;
 
     let mut builder = WebhookBroadcaster::builder()
         .signature_secret(signature_secret.as_str())
@@ -259,13 +258,13 @@ pub(super) fn publisher_config() -> anyhow::Result<PublisherConfig> {
 
 pub(super) fn object_storage_driver() -> anyhow::Result<String> {
     let driver =
-        required_env_value("FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER")?.to_ascii_lowercase();
+        settings::required("FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER")?.to_ascii_lowercase();
     Ok(driver)
 }
 
 pub(super) fn validate_runtime_r2_bucket(
     runtime_environment: runtime_environment::RuntimeEnvironment,
 ) -> anyhow::Result<()> {
-    let bucket = required_env_value("FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET")?;
+    let bucket = settings::required("FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET")?;
     runtime_environment::validate_foundation_r2_bucket(runtime_environment, &bucket)
 }

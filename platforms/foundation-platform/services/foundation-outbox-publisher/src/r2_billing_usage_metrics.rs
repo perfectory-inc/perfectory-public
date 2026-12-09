@@ -9,7 +9,8 @@ use anyhow::{bail, Context};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::r2_command_support::{optional_env, read_json, utc_now, write_json_file};
+use crate::r2_command_support::{read_json, utc_now, write_json_file};
+use foundation_shared_kernel::settings;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_R2_BILLING_USAGE_METRICS";
 const REPORT_SCHEMA_VERSION: &str = "foundation-platform.r2_billing_usage.v1";
@@ -113,10 +114,10 @@ impl Serialize for DecimalAmount {
 
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
-        let input_csv = optional_env(&key("INPUT_CSV"))?
+        let input_csv = settings::one(&key("INPUT_CSV"))?
             .map(|raw| resolve_path(&raw, "InputCsv"))
             .transpose()?;
-        let input_json = optional_env(&key("INPUT_JSON"))?
+        let input_json = settings::one(&key("INPUT_JSON"))?
             .map(|raw| resolve_path(&raw, "InputJson"))
             .transpose()?;
         if input_csv.is_some() && input_json.is_some() {
@@ -126,7 +127,7 @@ impl Config {
             bail!("Specify -InputCsv or -InputJson.");
         }
 
-        let output_dir = match optional_env(&key("OUTPUT_DIR"))? {
+        let output_dir = match settings::one(&key("OUTPUT_DIR"))? {
             Some(raw) => resolve_path(&raw, "OutputDir")?,
             None => resolve_path(DEFAULT_OUTPUT_DIR, "OutputDir")?,
         };
@@ -135,11 +136,11 @@ impl Config {
             input_csv,
             input_json,
             output_dir,
-            metrics_path: optional_env(&key("METRICS_PATH"))?
+            metrics_path: settings::one(&key("METRICS_PATH"))?
                 .map(|raw| resolve_path(&raw, "MetricsPath"))
                 .transpose()?,
-            bucket_name: optional_env(&key("BUCKET_NAME"))?,
-            quiet: env_bool("QUIET", false)?,
+            bucket_name: settings::one(&key("BUCKET_NAME"))?,
+            quiet: settings::one_switch(&key("QUIET"))?.unwrap_or(false),
         })
     }
 }
@@ -457,17 +458,6 @@ fn resolve_path(raw: &str, label: &str) -> anyhow::Result<PathBuf> {
     Ok(env::current_dir()
         .context("failed to resolve current directory")?
         .join(path))
-}
-
-fn env_bool(name: &str, default: bool) -> anyhow::Result<bool> {
-    let Some(raw) = optional_env(&key(name))? else {
-        return Ok(default);
-    };
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" | "yes" => Ok(true),
-        "0" | "false" | "no" => Ok(false),
-        _ => bail!("{name} must be a boolean"),
-    }
 }
 
 fn key(name: &str) -> String {

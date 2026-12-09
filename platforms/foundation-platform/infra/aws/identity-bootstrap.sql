@@ -13,6 +13,7 @@
 \getenv api_password IDENTITY_API_PASSWORD
 \getenv policy_worker_password IDENTITY_POLICY_WORKER_PASSWORD
 \getenv provisioner_password IDENTITY_PROVISIONER_PASSWORD
+\getenv config_password ZITADEL_CONFIG_PASSWORD
 
 SELECT 'CREATE ROLE zitadel'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'zitadel') \gexec
@@ -34,6 +35,11 @@ SELECT 'CREATE ROLE identity_provisioner'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'identity_provisioner') \gexec
 ALTER ROLE identity_provisioner WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'provisioner_password';
 
+-- The Zitadel configuration's state login (identity-config.tf): its own database only.
+SELECT 'CREATE ROLE zitadel_config'
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'zitadel_config') \gexec
+ALTER ROLE zitadel_config WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'config_password';
+
 -- The two that cannot log in, as on the host (the recovery runbook's role keeps CREATEROLE there).
 SELECT 'CREATE ROLE identity_recovery'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'identity_recovery') \gexec
@@ -45,13 +51,17 @@ ALTER ROLE identity_operations_admin WITH NOLOGIN NOINHERIT NOCREATEDB NOCREATER
 
 -- Making a database another role owns needs the master to be able to act as it (PostgreSQL 16+).
 GRANT zitadel TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
+GRANT zitadel_config TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 
 SELECT 'CREATE DATABASE zitadel OWNER zitadel'
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'zitadel') \gexec
 SELECT 'CREATE DATABASE identity'
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'identity') \gexec
+SELECT 'CREATE DATABASE zitadel_config OWNER zitadel_config'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'zitadel_config') \gexec
 
 -- Only its owner reaches Zitadel's database.
 REVOKE CONNECT, TEMPORARY ON DATABASE zitadel FROM PUBLIC;
+REVOKE CONNECT, TEMPORARY ON DATABASE zitadel_config FROM PUBLIC;
 -- The identity ledger's first lock: identity-migrate-open.sql sets its access list before each migration.
 REVOKE CONNECT, TEMPORARY ON DATABASE identity FROM PUBLIC;

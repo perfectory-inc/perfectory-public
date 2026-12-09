@@ -62,7 +62,7 @@ use crate::industrial_complex_notice_collect::{
     media_prefix, store_attachment, AttachmentReport, StoreOutcome,
 };
 use crate::media_store::{MediaStore, Spooled};
-use crate::public_data_control_support::{optional_env_value, required_env_value};
+use foundation_shared_kernel::settings;
 
 /// `infra/lakehouse/contracts/industrial-land-sale-notice.contract.json`, as compiled in.
 pub(crate) const CONTRACT_JSON: &str =
@@ -885,14 +885,14 @@ struct Config {
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
         Ok(Self {
-            source: Source::parse(&required_env_value(&format!("{PREFIX}_SOURCE"))?)?,
+            source: Source::parse(&settings::required(&format!("{PREFIX}_SOURCE"))?)?,
             live_write: matches!(
-                optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?
+                settings::one(&format!("{PREFIX}_LIVE_WRITE"))?
                     .map(|value| value.trim().to_ascii_lowercase())
                     .as_deref(),
                 Some("1" | "true" | "yes")
             ),
-            output_dir: PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?),
+            output_dir: PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?),
         })
     }
 }
@@ -961,7 +961,7 @@ contract.read_from,
     let live: Live = if config.live_write {
         live_write_target_preflight()
             .context("sale notice collection live-write target preflight failed")?;
-        let pool = ledger_pool::connect(&required_env_value("DATABASE_URL")?)
+        let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?)
             .await
             .context("failed to connect to the database for the sale notice collection")?;
         let storage = live_write_bronze_object_storage_from_env()

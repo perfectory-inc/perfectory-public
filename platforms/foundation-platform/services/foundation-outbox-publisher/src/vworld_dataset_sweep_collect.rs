@@ -13,9 +13,8 @@
 //!   listed file whatever the limits (`unfetched`: files, bytes, the oldest provider date and each file,
 //!   `unfetched_by_source`),
 //!   which the lane's Dagster check holds to the contract's bound (root ADR-0514 §3, the host's "listed but not in
-//!   Bronze" page). Until the ledger holds the host's rows of the listed sources it
-//!   collects it says it waits for their import (`ledger_pool::awaiting_import`): it listed, and it neither reads the
-//!   ledger's objects nor plans a file.
+//!   Bronze" page). It no longer waits for the host ledger's import (`ledger_pool::awaiting_import`): every host
+//!   export is imported (root ADR-0616 A4, note 2026-12-09), so a source the host never collected starts from nothing.
 //! - `collect-vworld-dataset-files`, the run of the partitions Dagster starts once they are added: the listing
 //!   again, cut to the releases `..._FILE_IDS` names (comma separated), collected into Bronze by
 //!   `ingest-vworld-dataset-files` (content-addressed keys, a release Bronze holds skipped), then the members of the
@@ -44,8 +43,8 @@ use foundation_publisher_core::{ledger_pool, pipes};
 use serde_json::{json, Map, Value};
 use sqlx::PgPool;
 
-use crate::public_data_control_support::{optional_env_value, required_env_value};
 use crate::vworld_parcel_edition_collect::{Subcommands, ACCOUNT_REFUSED};
+use foundation_shared_kernel::settings;
 
 /// The lane's environment prefix (the contract's `env_prefix`), its task's command's too.
 pub(crate) const PREFIX: &str = "FOUNDATION_PLATFORM_VWORLD_DATASET_SWEEP";
@@ -65,12 +64,12 @@ pub(crate) struct Sweep {
 
 impl Sweep {
     fn from_env() -> anyhow::Result<Self> {
-        let collection = required_env_value(&format!("{PREFIX}_DAILY_COLLECTION"))?;
-        let work = PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT_DIR"))?);
+        let collection = settings::required(&format!("{PREFIX}_DAILY_COLLECTION"))?;
+        let work = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?);
         std::fs::create_dir_all(&work)
             .with_context(|| format!("failed to create {}", work.display()))?;
         let catalog_path =
-            PathBuf::from(required_env_value(&format!("{PREFIX}_ENDPOINT_CATALOG"))?);
+            PathBuf::from(settings::required(&format!("{PREFIX}_ENDPOINT_CATALOG"))?);
         let catalog = read_json(&catalog_path)?;
         Ok(Self {
             collection,
@@ -124,7 +123,7 @@ impl Sweep {
         if planned != 0 {
             bail!("plan-vworld-dataset-collection exited {planned}");
         }
-        if let Some(endpoints) = optional_env_value(&format!("{PREFIX}_FILE_ENDPOINTS"))? {
+        if let Some(endpoints) = settings::one(&format!("{PREFIX}_FILE_ENDPOINTS"))? {
             // A files run lists only its files' endpoints, which their plan named (W123n: every RAON file's run listed
             // every endpoint, 108 s of its 270 s).
             let named = endpoints.split(',').map(str::trim).collect::<BTreeSet<_>>();
@@ -210,25 +209,6 @@ fn job_sources(catalog: &Value, collection: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The sources of the inventory's jobs that list a file this lane collects (not a RAON selection archive, root
-/// ADR-0170): the ones whose host ledger rows the lane waits for. A dataset whose files are all archives has no row
-/// the host's sweep wrote, so the lane does not wait for it; the archives of the other sources ride their wait.
-fn collected_sources(inventory: &Value) -> BTreeSet<String> {
-    inventory["jobs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|job| {
-            job["files"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|file| file["download_kind"] != "selection_archive")
-        })
-        .filter_map(|job| job["source_slug"].as_str().map(str::to_owned))
-        .collect()
-}
-
 pub(crate) fn read_json(path: &Path) -> anyhow::Result<Value> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("failed to read {}", path.display()))?;
@@ -249,17 +229,7 @@ pub async fn run() -> anyhow::Result<()> {
     let sweep = Sweep::from_env()?;
     sweep.sources()?;
     let inventory = sweep.inventory().await?;
-    let database_url = required_env_value("DATABASE_URL")?;
-    let pool = ledger_pool::connect(&database_url)
-        .await
-        .context("cannot connect to the Foundation database")?;
-    let outstanding =
-        ledger_pool::awaiting_import(&pool, &collected_sources(&read_json(&inventory)?)).await;
-    pool.close().await;
-    if let Some(outstanding) = outstanding? {
-        waiting(&outstanding);
-        return Ok(());
-    }
+    let database_url = settings::required("DATABASE_URL")?;
     let lacked = files_bronze_lacks(&inventory, sweep.max_new_bytes()?, &database_url).await?;
     let archives =
         crate::vworld_raon_archives_collect::plan_archives(&sweep, &inventory, &database_url)
@@ -481,8 +451,8 @@ pub async fn run_files() -> anyhow::Result<()> {
 /// or the lakehouse cannot be read. A release that failed is in the summary, not an error: the step fails the run.
 pub(crate) async fn run_files_with(ingest: Ingest) -> anyhow::Result<()> {
     let sweep = Sweep::from_env()?;
-    let wanted = release_ids(&required_env_value(&format!("{PREFIX}_FILE_IDS"))?)?;
-    if optional_env_value(&format!("{PREFIX}_LIVE_WRITE"))?.as_deref() != Some("1") {
+    let wanted = release_ids(&settings::required(&format!("{PREFIX}_FILE_IDS"))?)?;
+    if settings::one(&format!("{PREFIX}_LIVE_WRITE"))?.as_deref() != Some("1") {
         bail!("{PREFIX}_LIVE_WRITE=1 is required: the files run collects");
     }
     let inventory = read_json(&sweep.inventory().await?)?;
@@ -496,7 +466,7 @@ pub(crate) async fn run_files_with(ingest: Ingest) -> anyhow::Result<()> {
             )
         })
         .collect::<Map<_, _>>();
-    let database_url = required_env_value("DATABASE_URL")?;
+    let database_url = settings::required("DATABASE_URL")?;
     let pool = ledger_pool::connect(&database_url)
         .await
         .context("cannot connect to the Foundation database")?;

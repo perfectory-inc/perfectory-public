@@ -11,7 +11,7 @@
 mod artifact_verification;
 mod from_export_summary;
 
-use std::{env, sync::Arc};
+use std::sync::Arc;
 
 use anyhow::{bail, Context};
 use async_trait::async_trait;
@@ -19,6 +19,7 @@ use catalog_application::ports::CatalogRepository as _;
 use catalog_infrastructure::PgCatalogRepository;
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::ids::ComplexId;
+use foundation_shared_kernel::settings;
 use lakehouse_application::PublishIndustrialComplexGoldPointer;
 use lakehouse_infrastructure::PgLakehousePublicationUnitOfWork;
 use sqlx::PgPool;
@@ -124,11 +125,7 @@ struct PublishIndustrialComplexGoldPointerConfig {
 
 impl PublishIndustrialComplexGoldPointerConfig {
     fn from_env(now: DateTime<Utc>) -> anyhow::Result<Self> {
-        Self::from_lookup(now, |name| match env::var(name) {
-            Ok(value) => Ok(Some(value)),
-            Err(env::VarError::NotPresent) => Ok(None),
-            Err(error) => bail!("invalid {name} environment variable: {error}"),
-        })
+        Self::from_lookup(now, |name| Ok(settings::one(name)?))
     }
 
     fn from_lookup<F>(now: DateTime<Utc>, mut lookup: F) -> anyhow::Result<Self>

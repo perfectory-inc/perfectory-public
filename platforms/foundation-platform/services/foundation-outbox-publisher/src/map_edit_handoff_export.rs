@@ -19,14 +19,13 @@ use std::time::Duration;
 
 use anyhow::{bail, ensure, Context as _};
 use catalog_domain::MapEditGeometry;
+use foundation_shared_kernel::settings;
 use proj4rs::{proj::Proj, transform::transform};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
-
-use crate::public_data_control_support::{optional_env_value, required_env_value};
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_MAP_EDIT_HANDOFF";
 const GATEWAY_BASE_URL_ENV: &str = "FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL";
@@ -252,7 +251,7 @@ async fn served_snapshots(edits: &[StoredEdit]) -> anyhow::Result<BTreeMap<Strin
     if releases.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let pool = PgPool::connect(&required_env_value("DATABASE_URL")?)
+    let pool = PgPool::connect(&settings::required("DATABASE_URL")?)
         .await
         .context("failed to connect to DATABASE_URL for the edits' base releases")?;
     let rows: Vec<(Uuid, String)> = sqlx::query_as(
@@ -323,11 +322,11 @@ async fn read_edits(
 /// # Errors
 /// Refuses missing configuration, an unreachable store, an invalid edit, or an existing output.
 pub async fn run() -> anyhow::Result<()> {
-    let unit = required_env_value(&format!("{PREFIX}_UNIT"))?;
-    let output = PathBuf::from(required_env_value(&format!("{PREFIX}_OUTPUT"))?);
-    let base_url = required_env_value(GATEWAY_BASE_URL_ENV)?;
-    let token = required_env_value(WRITE_TOKEN_ENV)?;
-    let timeout = optional_env_value(&format!("{PREFIX}_TIMEOUT_SECONDS"))?
+    let unit = settings::required(&format!("{PREFIX}_UNIT"))?;
+    let output = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT"))?);
+    let base_url = settings::required(GATEWAY_BASE_URL_ENV)?;
+    let token = settings::required(WRITE_TOKEN_ENV)?;
+    let timeout = settings::one(&format!("{PREFIX}_TIMEOUT_SECONDS"))?
         .map(|value| value.parse::<u64>())
         .transpose()
         .context("timeout must be an integer")?
@@ -337,7 +336,7 @@ pub async fn run() -> anyhow::Result<()> {
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
     let edits = read_edits(&client, &base_url, &token, &unit).await?;
-    let srid = optional_env_value(&format!("{PREFIX}_SRID"))?
+    let srid = settings::one(&format!("{PREFIX}_SRID"))?
         .map(|value| value.parse::<i32>())
         .transpose()
         .context("SRID must be an integer")?

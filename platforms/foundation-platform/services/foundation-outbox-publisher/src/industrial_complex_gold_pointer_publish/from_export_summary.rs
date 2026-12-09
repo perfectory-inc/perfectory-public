@@ -16,7 +16,6 @@
 //! concurrent publish is detected rather than overwritten.
 
 use std::{
-    env,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -44,6 +43,7 @@ use crate::industrial_complex_gold_profile_store::{
     local_root, ProfileObjectStore, ProfileStoreConfig,
 };
 use catalog_infrastructure::PgCatalogRepository;
+use foundation_shared_kernel::settings;
 
 const RUN_SCHEMA_VERSION: &str =
     "foundation-platform.industrial_complex_gold_pointer_publish_run.v1";
@@ -337,31 +337,31 @@ async fn publish_one(
 
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
-        let confirm = optional_env(CONFIRM_ENV)?.unwrap_or_default();
+        let confirm = settings::one(CONFIRM_ENV)?.unwrap_or_default();
         ensure!(
             confirm.eq_ignore_ascii_case("true"),
             "{CONFIRM_ENV} must be true"
         );
         Ok(Self {
-            database_url: required_env(DATABASE_URL_ENV)?,
-            export_summary_path: PathBuf::from(required_env(EXPORT_SUMMARY_PATH_ENV)?),
+            database_url: settings::required(DATABASE_URL_ENV)?,
+            export_summary_path: PathBuf::from(settings::required(EXPORT_SUMMARY_PATH_ENV)?),
             store: ProfileStoreConfig::parse(
-                required_env(PROFILE_STORAGE_DRIVER_ENV)?.as_str(),
-                local_root(optional_env(PROFILE_LOCAL_ROOT_ENV)?),
+                settings::required(PROFILE_STORAGE_DRIVER_ENV)?.as_str(),
+                local_root(settings::one(PROFILE_LOCAL_ROOT_ENV)?),
             )
             .with_context(|| format!("{PROFILE_STORAGE_DRIVER_ENV}/{PROFILE_LOCAL_ROOT_ENV}"))?,
-            profile_url_template_override: optional_env(PROFILE_URL_TEMPLATE_ENV)?,
-            source: required_env(SOURCE_ENV)?,
-            source_url: optional_env(SOURCE_URL_ENV)?,
-            source_external_id: optional_env(SOURCE_EXTERNAL_ID_ENV)?,
-            expected_artifact_count: optional_env(EXPECTED_ARTIFACT_COUNT_ENV)?
+            profile_url_template_override: settings::one(PROFILE_URL_TEMPLATE_ENV)?,
+            source: settings::required(SOURCE_ENV)?,
+            source_url: settings::one(SOURCE_URL_ENV)?,
+            source_external_id: settings::one(SOURCE_EXTERNAL_ID_ENV)?,
+            expected_artifact_count: settings::one(EXPECTED_ARTIFACT_COUNT_ENV)?
                 .map(|value| {
                     value.parse::<u64>().with_context(|| {
                         format!("{EXPECTED_ARTIFACT_COUNT_ENV} must be an unsigned integer")
                     })
                 })
                 .transpose()?,
-            run_summary_path: optional_env(RUN_SUMMARY_PATH_ENV)?.map(PathBuf::from),
+            run_summary_path: settings::one(RUN_SUMMARY_PATH_ENV)?.map(PathBuf::from),
         })
     }
 }
@@ -397,18 +397,6 @@ fn write_run_summary(path: &Path, summary: &PointerPublishRunSummary) -> anyhow:
         .context("failed to serialize the Gold pointer publish run summary")?;
     std::fs::write(path, payload)
         .with_context(|| format!("failed to write the run summary {}", path.display()))
-}
-
-fn required_env(name: &str) -> anyhow::Result<String> {
-    optional_env(name)?.with_context(|| format!("{name} is required"))
-}
-
-fn optional_env(name: &str) -> anyhow::Result<Option<String>> {
-    match env::var(name) {
-        Ok(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
-        Ok(_) | Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    }
 }
 
 #[cfg(test)]

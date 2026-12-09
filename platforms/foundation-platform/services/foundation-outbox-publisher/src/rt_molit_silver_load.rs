@@ -51,8 +51,8 @@ use serde_json::{json, Value};
 
 use crate::courtauction_silver_load::TableChecks;
 use crate::onbid_silver_load::{contract, locked, pinned, seconds, served_snapshot_id};
-use crate::public_data_control_support::required_env_value;
 use crate::silver_load_lane::{LanePlan, PlanSource, TablePass};
+use foundation_shared_kernel::settings;
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_RT_MOLIT_PLAN_ROOT";
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_RT_MOLIT_REAL_TRANSACTION_SILVER_OUTPUT_DIR";
@@ -171,7 +171,7 @@ impl Run {
 
 /// Loads the plans under `PLAN_ROOT` (the host's run) and prints the summary line.
 pub(crate) async fn run() -> anyhow::Result<()> {
-    load(&PathBuf::from(required_env_value(PLAN_ROOT_ENV)?))
+    load(&PathBuf::from(settings::required(PLAN_ROOT_ENV)?))
         .await
         .map(|_| ())
 }
@@ -220,7 +220,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
             window_days,
             max_objects,
         }],
-        work: Path::new(&required_env_value(LANE_OUTPUT_ENV)?).join("plans"),
+        work: Path::new(&settings::required(LANE_OUTPUT_ENV)?).join("plans"),
         always_load: false,
     };
     // A pass that loaded objects changed the table (their commits record them).

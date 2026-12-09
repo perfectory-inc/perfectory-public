@@ -1,8 +1,17 @@
-//! Internal receiver for Foundation Platform events forwarded by the Next.js public route.
+//! Receiver for the Foundation Platform outbox webhook
+//! (platforms/foundation-platform/docs/runbooks/outbox-webhook-fanout.md).
+//!
+//! The publisher signs `<x-foundation-platform-timestamp>.<raw body>` with HMAC-SHA256 and sends
+//! `x-foundation-platform-signature: v1=<hex>`. This receiver checks that signature with
+//! `FOUNDATION_PLATFORM_WEBHOOK_SECRET`, which only the publisher shares, and refuses a timestamp
+//! more than five minutes away. It used to take the web BFF's `INTERNAL_AUTH_SECRET` instead:
+//! whoever held the BFF's secret could inject anchor events, and the publisher, which never sends
+//! that header, could not deliver one (W125 NV-10).
 
 use std::sync::Arc;
 
 use axum::{
+    body::Bytes,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::IntoResponse,
@@ -11,12 +20,17 @@ use axum::{
 use gongzzang_persistence::foundation_anchor::{
     self, FoundationPlatformEventInboxInsert, FoundationPlatformEventInboxStatus,
 };
+use hmac::{Hmac, Mac as _};
 use serde::Deserialize;
 use serde_json::Value;
+use sha2::Sha256;
 use sqlx::PgPool;
 use subtle::ConstantTimeEq;
 
-const INTERNAL_AUTH_HEADER: &str = "x-internal-auth";
+const SIGNATURE_HEADER: &str = "x-foundation-platform-signature";
+const TIMESTAMP_HEADER: &str = "x-foundation-platform-timestamp";
+/// How far a signed timestamp may be from now; outside it a captured request is refused.
+const SIGNATURE_TOLERANCE_SECONDS: u64 = 300;
 const GOLD_POINTER_EVENT_TYPE: &str = "catalog.industrial_complex.gold_pointer.published.v1";
 const PARCEL_ANCHOR_SNAPSHOT_EVENT_TYPE: &str =
     "catalog.parcel_marker_anchor.snapshot.published.v1";
@@ -26,8 +40,8 @@ const PARCEL_ANCHOR_SNAPSHOT_EVENT_TYPE: &str =
 pub struct FoundationPlatformEventsState {
     /// Shared Postgres pool.
     pub pool: PgPool,
-    /// Shared internal auth secret.
-    pub internal_auth_secret: Arc<str>,
+    /// The secret the Foundation outbox publisher signs with (`FOUNDATION_PLATFORM_WEBHOOK_SECRET`).
+    pub webhook_secret: Arc<str>,
 }
 
 /// Foundation Platform event envelope forwarded by the public receiver.
@@ -44,9 +58,21 @@ pub struct FoundationPlatformEventEnvelope {
 pub async fn post_foundation_platform_event(
     State(state): State<FoundationPlatformEventsState>,
     headers: HeaderMap,
-    Json(event): Json<FoundationPlatformEventEnvelope>,
+    body: Bytes,
 ) -> impl IntoResponse {
-    handle_event(state, headers, event).await
+    if !signature_ok(&headers, &body, &state.webhook_secret, unix_now()) {
+        return json_response(
+            StatusCode::UNAUTHORIZED,
+            serde_json::json!({"status": "rejected", "reason": "unauthorized"}),
+        );
+    }
+    let Ok(event) = serde_json::from_slice::<FoundationPlatformEventEnvelope>(&body) else {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            serde_json::json!({"status": "rejected", "reason": "invalid_body"}),
+        );
+    };
+    handle_event(state, event).await
 }
 
 // ---------------------------------------------------------------------------
@@ -55,16 +81,8 @@ pub async fn post_foundation_platform_event(
 
 async fn handle_event(
     state: FoundationPlatformEventsState,
-    headers: HeaderMap,
     event: FoundationPlatformEventEnvelope,
 ) -> (StatusCode, Json<Value>) {
-    if !internal_auth_ok(&headers, &state.internal_auth_secret) {
-        return json_response(
-            StatusCode::UNAUTHORIZED,
-            serde_json::json!({"status": "rejected", "reason": "unauthorized"}),
-        );
-    }
-
     let Ok(row) = inbox_insert_from_event(&event) else {
         return json_response(
             StatusCode::BAD_REQUEST,
@@ -108,14 +126,38 @@ const fn json_response(status: StatusCode, body: Value) -> (StatusCode, Json<Val
     (status, Json(body))
 }
 
-fn internal_auth_ok(headers: &HeaderMap, expected: &str) -> bool {
-    let provided = headers
-        .get(INTERNAL_AUTH_HEADER)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("");
-    let actual = provided.as_bytes();
-    let expected = expected.as_bytes();
-    actual.len() == expected.len() && actual.ct_eq(expected).unwrap_u8() == 1
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+/// The publisher's `v1=` HMAC-SHA256 over `<timestamp>.<body>` (foundation-outbox `sign_webhook_body`),
+/// with a timestamp within [`SIGNATURE_TOLERANCE_SECONDS`] of `now`.
+fn signature_ok(headers: &HeaderMap, body: &[u8], secret: &str, now: u64) -> bool {
+    let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    let (Some(timestamp), Some(signature)) = (header(TIMESTAMP_HEADER), header(SIGNATURE_HEADER))
+    else {
+        return false;
+    };
+    let Ok(sent_at) = timestamp.parse::<u64>() else {
+        return false;
+    };
+    if now.abs_diff(sent_at) > SIGNATURE_TOLERANCE_SECONDS {
+        return false;
+    }
+    let Some(provided) = signature.strip_prefix("v1=") else {
+        return false;
+    };
+    let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(secret.as_bytes()) else {
+        return false;
+    };
+    mac.update(timestamp.as_bytes());
+    mac.update(b".");
+    mac.update(body);
+    let expected = format!("{:x}", mac.finalize().into_bytes());
+    expected.len() == provided.len()
+        && expected.as_bytes().ct_eq(provided.as_bytes()).unwrap_u8() == 1
 }
 
 fn inbox_insert_from_event(
@@ -173,6 +215,75 @@ fn inbox_insert_from_event(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SECRET: &str = "synthetic-webhook-secret-0123456789";
+    const NOW: u64 = 1_800_000_000;
+    const BODY: &[u8] =
+        br#"{"event_id":"e","event_type":"t","occurred_at":"o","scope":"catalog","payload":{}}"#;
+
+    fn signed(secret: &str, timestamp: u64, body: &[u8]) -> Result<HeaderMap, String> {
+        let mut mac =
+            Hmac::<Sha256>::new_from_slice(secret.as_bytes()).map_err(|e| e.to_string())?;
+        mac.update(format!("{timestamp}.").as_bytes());
+        mac.update(body);
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            TIMESTAMP_HEADER,
+            timestamp.to_string().parse().map_err(|_| "ts")?,
+        );
+        let signature = format!("v1={:x}", mac.finalize().into_bytes());
+        headers.insert(SIGNATURE_HEADER, signature.parse().map_err(|_| "sig")?);
+        Ok(headers)
+    }
+
+    #[test]
+    fn only_the_publishers_signature_on_these_bytes_within_five_minutes_is_accepted(
+    ) -> Result<(), String> {
+        assert!(signature_ok(&signed(SECRET, NOW, BODY)?, BODY, SECRET, NOW));
+        assert!(signature_ok(
+            &signed(SECRET, NOW - 300, BODY)?,
+            BODY,
+            SECRET,
+            NOW
+        ));
+        // Another body, another secret, a stale or future timestamp.
+        assert!(!signature_ok(
+            &signed(SECRET, NOW, BODY)?,
+            b"{}",
+            SECRET,
+            NOW
+        ));
+        assert!(!signature_ok(
+            &signed("another-secret-0123456789abcdef", NOW, BODY)?,
+            BODY,
+            SECRET,
+            NOW
+        ));
+        assert!(!signature_ok(
+            &signed(SECRET, NOW - 301, BODY)?,
+            BODY,
+            SECRET,
+            NOW
+        ));
+        assert!(!signature_ok(
+            &signed(SECRET, NOW + 301, BODY)?,
+            BODY,
+            SECRET,
+            NOW
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn the_web_bffs_internal_auth_header_is_no_longer_a_way_in() {
+        // W125 NV-10: the BFF's INTERNAL_AUTH_SECRET in x-internal-auth used to be enough.
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-internal-auth",
+            axum::http::HeaderValue::from_static(SECRET),
+        );
+        assert!(!signature_ok(&headers, BODY, SECRET, NOW));
+    }
 
     #[test]
     fn anchor_snapshot_event_maps_to_pending_import_inbox_row() -> Result<(), &'static str> {

@@ -20,14 +20,36 @@
 use std::process::ExitCode;
 use std::time::Duration;
 
+use clap::Parser;
+
 use sha2::{Digest as _, Sha256};
 use shared_kernel::media::{
-    content_addressed_key, MediaFormat, Sha256Hex, LISTING_PHOTO_MEDIA_PREFIX,
+    content_addressed_key, MediaFormat, Sha256Hex, LISTING_PHOTO_MAX_BYTES,
+    LISTING_PHOTO_MEDIA_PREFIX,
 };
 use sqlx::postgres::PgPoolOptions;
 use sqlx::Row as _;
 
 const BATCH_LIMIT_ENV: &str = "LISTING_PHOTO_BACKFILL_BATCH_LIMIT";
+
+/// Every setting the backfill reads, each a clap argument the environment gives (root ADR-0410
+/// R1, W137b).
+#[derive(Debug, Parser)]
+#[command(name = "listing-photo-content-address-backfill", no_binary_name = true)]
+struct Settings {
+    #[arg(long, env = BATCH_LIMIT_ENV)]
+    batch_limit: Option<String>,
+    #[arg(long, env = "DATABASE_URL", hide_env_values = true)]
+    database_url: Option<String>,
+    #[arg(long, env = "LISTING_PHOTO_R2_ACCOUNT_ID")]
+    listing_photo_r2_account_id: Option<String>,
+    #[arg(long, env = "LISTING_PHOTO_R2_ACCESS_KEY", hide_env_values = true)]
+    listing_photo_r2_access_key: Option<String>,
+    #[arg(long, env = "LISTING_PHOTO_R2_SECRET_KEY", hide_env_values = true)]
+    listing_photo_r2_secret_key: Option<String>,
+    #[arg(long, env = "LISTING_PHOTO_R2_BUCKET")]
+    listing_photo_r2_bucket: Option<String>,
+}
 const DEFAULT_BATCH_LIMIT: i64 = 200;
 const MAX_BATCH_LIMIT: i64 = 5_000;
 
@@ -66,9 +88,8 @@ async fn main() -> ExitCode {
     }
 }
 
-fn env(name: &str) -> Result<String, String> {
-    std::env::var(name)
-        .ok()
+fn required(value: Option<String>, name: &str) -> Result<String, String> {
+    value
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| format!("env {name} not set"))
 }
@@ -96,13 +117,23 @@ fn content_address(bytes: &[u8], declared_content_type: &str) -> Option<(Sha256H
 
 #[allow(clippy::too_many_lines)]
 async fn run() -> Result<Report, String> {
-    let limit = batch_limit(std::env::var(BATCH_LIMIT_ENV).ok().as_deref())?;
-    let bucket = env("LISTING_PHOTO_R2_BUCKET")?;
+    let settings = Settings::parse_from(std::iter::empty::<String>());
+    let limit = batch_limit(settings.batch_limit.as_deref())?;
+    let bucket = required(settings.listing_photo_r2_bucket, "LISTING_PHOTO_R2_BUCKET")?;
     let client = gongzzang_r2_object_storage::client(
         &gongzzang_r2_object_storage::R2Account {
-            account_id: env("LISTING_PHOTO_R2_ACCOUNT_ID")?,
-            access_key: env("LISTING_PHOTO_R2_ACCESS_KEY")?,
-            secret_key: env("LISTING_PHOTO_R2_SECRET_KEY")?,
+            account_id: required(
+                settings.listing_photo_r2_account_id,
+                "LISTING_PHOTO_R2_ACCOUNT_ID",
+            )?,
+            access_key: required(
+                settings.listing_photo_r2_access_key,
+                "LISTING_PHOTO_R2_ACCESS_KEY",
+            )?,
+            secret_key: required(
+                settings.listing_photo_r2_secret_key,
+                "LISTING_PHOTO_R2_SECRET_KEY",
+            )?,
         },
         gongzzang_r2_object_storage::ClientProfile {
             app_name: "listing-photo-content-address-backfill",
@@ -112,7 +143,7 @@ async fn run() -> Result<Report, String> {
     );
     let pool = PgPoolOptions::new()
         .max_connections(2)
-        .connect(&env("DATABASE_URL")?)
+        .connect(&required(settings.database_url, "DATABASE_URL")?)
         .await
         .map_err(|error| error.to_string())?;
 
@@ -137,6 +168,7 @@ async fn run() -> Result<Report, String> {
             &bucket,
             &legacy_key,
             &gongzzang_r2_object_storage::ReadPolicy::ADR_0102,
+            LISTING_PHOTO_MAX_BYTES,
         )
         .await
         {
@@ -149,6 +181,11 @@ async fn run() -> Result<Report, String> {
             Err(gongzzang_r2_object_storage::ReadError::Failed(error)) => {
                 report.failed += 1;
                 tracing::warn!(legacy_key, error, "listing photo read failed");
+                continue;
+            }
+            Err(gongzzang_r2_object_storage::ReadError::TooLarge { max_bytes }) => {
+                report.failed += 1;
+                tracing::warn!(legacy_key, max_bytes, "listing photo is over the photo cap");
                 continue;
             }
         };

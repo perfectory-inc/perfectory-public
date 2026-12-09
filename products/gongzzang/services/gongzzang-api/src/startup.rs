@@ -1,4 +1,3 @@
-use std::env;
 use std::sync::Arc;
 
 use axum_client_ip::ClientIpSource;
@@ -13,6 +12,7 @@ use crate::foundation_parcel_lookup;
 use crate::http::client_address::{parse_client_ip_source, CLIENT_IP_SOURCE_ENV};
 use crate::photo_upload;
 use crate::routes;
+use crate::settings::Settings;
 use foundation_platform_client::FoundationServiceAuth;
 
 /// Dev-only industrial-complex reader fallback.
@@ -100,8 +100,9 @@ pub enum StartupError {
     ProductionConfig { reason: String },
 }
 
-pub fn required_env(name: &'static str) -> Result<String, StartupError> {
-    let value = env::var(name).map_err(|_| StartupError::MissingEnv { name })?;
+/// `value` trimmed, or the error naming setting `name` when it is missing or blank.
+pub fn required_setting(value: Option<String>, name: &'static str) -> Result<String, StartupError> {
+    let value = value.ok_or(StartupError::MissingEnv { name })?;
     let value = value.trim().to_owned();
     if value.is_empty() {
         return Err(StartupError::EmptyEnv { name });
@@ -109,9 +110,8 @@ pub fn required_env(name: &'static str) -> Result<String, StartupError> {
     Ok(value)
 }
 
-fn optional_env(name: &'static str) -> Option<String> {
-    env::var(name)
-        .ok()
+fn optional_setting(value: Option<String>) -> Option<String> {
+    value
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
 }
@@ -148,14 +148,15 @@ pub async fn connect_postgres(database_url: &str) -> Result<sqlx::PgPool, Startu
 }
 
 pub fn is_production_env() -> bool {
-    std::env::var("APP_ENV").as_deref() == Ok("production")
-        || std::env::var("NODE_ENV").as_deref() == Ok("production")
+    let settings = Settings::from_env();
+    settings.app_env.as_deref() == Some("production")
+        || settings.node_env.as_deref() == Some("production")
 }
 
 pub fn build_parcel_lookup(is_production: bool) -> Result<Arc<dyn ParcelInfoLookup>, StartupError> {
     build_parcel_lookup_from_edge_base_url(
         is_production,
-        optional_env("FOUNDATION_PLATFORM_CATALOG_EDGE_BASE_URL"),
+        optional_setting(Settings::from_env().foundation_platform_catalog_edge_base_url),
     )
 }
 
@@ -317,8 +318,8 @@ pub fn build_verifier(dev_mode: bool, is_production: bool) -> Result<Arc<Verifie
         );
         return Ok(Arc::new(Verifier::Dev));
     }
-    let issuer = required_env("ZITADEL_ISSUER")?;
-    let audience = required_env("ZITADEL_AUDIENCE")?;
+    let issuer = required_setting(Settings::from_env().zitadel_issuer, "ZITADEL_ISSUER")?;
+    let audience = required_setting(Settings::from_env().zitadel_audience, "ZITADEL_AUDIENCE")?;
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()
@@ -335,7 +336,7 @@ pub fn build_verifier(dev_mode: bool, is_production: bool) -> Result<Arc<Verifie
 pub fn build_redis_pool_shared(
     is_production: bool,
 ) -> Result<Option<Arc<deadpool_redis::Pool>>, StartupError> {
-    let pool = optional_env("REDIS_URL")
+    let pool = optional_setting(Settings::from_env().redis_url)
         .map(create_redis_pool)
         .transpose()?;
     if pool.is_none() {
@@ -361,7 +362,10 @@ pub fn build_redis_pool_shared(
 ///
 /// Returns a startup error when production leaves `CLIENT_IP_SOURCE` unset or it names no source.
 pub fn build_client_ip_source(is_production: bool) -> Result<ClientIpSource, StartupError> {
-    client_ip_source_from(is_production, optional_env(CLIENT_IP_SOURCE_ENV).as_deref())
+    client_ip_source_from(
+        is_production,
+        optional_setting(Settings::from_env().client_ip_source).as_deref(),
+    )
 }
 
 fn client_ip_source_from(
@@ -378,8 +382,43 @@ fn client_ip_source_from(
     }
 }
 
+/// The secret the Foundation outbox publisher signs its webhook with, never the web BFF's
+/// `INTERNAL_AUTH_SECRET` (W125 NV-10).
+///
+/// # Errors
+///
+/// Production without `FOUNDATION_PLATFORM_WEBHOOK_SECRET`, or with the same value as the internal
+/// auth secret.
+pub fn build_foundation_webhook_secret(
+    is_production: bool,
+    internal_auth_secret: &str,
+) -> Result<Arc<str>, StartupError> {
+    foundation_webhook_secret_from(
+        is_production,
+        optional_setting(Settings::from_env().foundation_platform_webhook_secret),
+        internal_auth_secret,
+    )
+}
+
+fn foundation_webhook_secret_from(
+    is_production: bool,
+    configured: Option<String>,
+    internal_auth_secret: &str,
+) -> Result<Arc<str>, StartupError> {
+    match configured {
+        Some(secret) if secret == internal_auth_secret => Err(production_config_error(
+            "FOUNDATION_PLATFORM_WEBHOOK_SECRET 이 INTERNAL_AUTH_SECRET 과 같다 — 웹 BFF 의 비밀로 Foundation 이벤트를 넣을 수 있게 된다",
+        )),
+        Some(secret) => Ok(Arc::<str>::from(secret)),
+        None if is_production => Err(production_config_error(
+            "FOUNDATION_PLATFORM_WEBHOOK_SECRET 미설정 — Foundation 이벤트 서명을 확인할 수 없다",
+        )),
+        None => Ok(Arc::<str>::from(format!("dev-random-{}", ulid::Ulid::new()))),
+    }
+}
+
 pub fn build_internal_auth_secret(is_production: bool) -> Result<Arc<str>, StartupError> {
-    if let Some(secret) = optional_env("INTERNAL_AUTH_SECRET") {
+    if let Some(secret) = optional_setting(Settings::from_env().internal_auth_secret) {
         return Ok(Arc::<str>::from(secret));
     }
     if is_production {
@@ -408,8 +447,8 @@ pub fn build_complex_reader(
 ) -> Result<Arc<dyn routes::complexes::ComplexCatalogReader>, StartupError> {
     build_complex_reader_from_foundation_config(
         is_production,
-        optional_env("FOUNDATION_PLATFORM_API_BASE_URL"),
-        optional_env("FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE"),
+        optional_setting(Settings::from_env().foundation_platform_api_base_url),
+        optional_setting(Settings::from_env().foundation_platform_workload_identity_token_file),
     )
 }
 

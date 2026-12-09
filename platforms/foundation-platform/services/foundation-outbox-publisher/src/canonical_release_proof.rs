@@ -8,7 +8,8 @@ use std::{
 use anyhow::{bail, Context};
 use serde_json::{json, Value};
 
-use crate::public_data_control_support::{env_path, read_json, utc_now};
+use crate::public_data_control_support::{read_json, utc_now};
+use foundation_shared_kernel::settings;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_CANONICAL_RELEASE_PROOF";
 const DEFAULT_SILVER_SUMMARY_PATH: &str =
@@ -57,33 +58,29 @@ struct Config {
 
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
-        let root = env_path("FOUNDATION_PLATFORM_REPO_ROOT", ".")?;
+        let root = settings::one("FOUNDATION_PLATFORM_REPO_ROOT")?
+            .map_or_else(|| PathBuf::from("."), PathBuf::from);
         let root = fs::canonicalize(&root)
             .with_context(|| format!("failed to resolve repository root {}", root.display()))?;
         let silver_summary_path = resolve_input(
             &root,
-            env_path(
-                &format!("{PREFIX}_SILVER_SUMMARY_PATH"),
-                DEFAULT_SILVER_SUMMARY_PATH,
-            )?,
+            settings::one(&format!("{PREFIX}_SILVER_SUMMARY_PATH"))?
+                .map_or_else(|| PathBuf::from(DEFAULT_SILVER_SUMMARY_PATH), PathBuf::from),
         );
         let gold_summary_path = resolve_input(
             &root,
-            env_path(
-                &format!("{PREFIX}_GOLD_SUMMARY_PATH"),
-                DEFAULT_GOLD_SUMMARY_PATH,
-            )?,
+            settings::one(&format!("{PREFIX}_GOLD_SUMMARY_PATH"))?
+                .map_or_else(|| PathBuf::from(DEFAULT_GOLD_SUMMARY_PATH), PathBuf::from),
         );
         let tile_manifest_path = resolve_input(
             &root,
-            env_path(
-                &format!("{PREFIX}_TILE_MANIFEST_PATH"),
-                DEFAULT_TILE_MANIFEST_PATH,
-            )?,
+            settings::one(&format!("{PREFIX}_TILE_MANIFEST_PATH"))?
+                .map_or_else(|| PathBuf::from(DEFAULT_TILE_MANIFEST_PATH), PathBuf::from),
         );
         let output_path = resolve_output(
             &root,
-            env_path(&format!("{PREFIX}_OUTPUT_PATH"), DEFAULT_OUTPUT_PATH)?,
+            settings::one(&format!("{PREFIX}_OUTPUT_PATH"))?
+                .map_or_else(|| PathBuf::from(DEFAULT_OUTPUT_PATH), PathBuf::from),
         )?;
         Ok(Self {
             silver_summary_path,

@@ -1161,7 +1161,7 @@ class TheCiPipelineJobs(unittest.TestCase):
         return " ".join(str(step.get("run", "")) for step in job["steps"])
 
     def test_the_iam_pipeline_s_jobs_assume_its_role_and_run_nothing_else(self) -> None:
-        commands = {"ci": ["aws-stack.py apply ci --commit", "aws-stack.py notify ci "],
+        commands = {"ci": ["aws-stack.py apply ci --github-output", "aws-stack.py notify ci "],
                     "ci-rollback": ["aws-stack.py rollback ci --commit", "aws-stack.py notify ci "],
                     "ci-root": ["aws-stack.py plan ci-root --no-lock --require-no-changes", "aws-stack.py notify ci-root "]}
         jobs = self.jobs()
@@ -1191,17 +1191,33 @@ class TheCiPipelineJobs(unittest.TestCase):
         self.assertIn("--github-output", self.runs(jobs["ci"]))
         self.assertEqual(jobs["ci"]["concurrency"], jobs["ci-rollback"]["concurrency"])
 
+    def test_the_ci_s_own_jobs_run_on_every_run_of_main_whatever_release_applies(self) -> None:
+        # W133, 2026-12-09: runs 48203570093, 48203587351 and 48205438275 chose no release (the newest predated the
+        # workflow), so the CI's apply, gated on the release, was skipped, and an earlier run's rollback stayed applied.
+        # The CI's own permissions run no image: none of their jobs waits on the release or reads its commit.
+        jobs = self.jobs()
+        for job_id in ("ci", "ci-check", "ci-rollback", "ci-root"):
+            self.assertNotIn("target", jobs[job_id].get("needs", []), job_id)
+            self.assertNotIn("needs.target", json.dumps(jobs[job_id]), job_id)
+            [checkout] = [step for step in jobs[job_id]["steps"] if str(step.get("uses", "")).startswith("actions/checkout@")]
+            self.assertNotIn("ref", checkout["with"], f"{job_id} checks out main's HEAD")
+        for job_id in ("ci", "ci-root"):
+            self.assertEqual(jobs[job_id]["if"], "${{ github.ref == 'refs/heads/main' }}", job_id)
+        # The self-check plans HEAD with the newest release's images, as a pull request's plan does.
+        self.assertIn("aws-stack.py check-plans --commit newest", self.runs(jobs["ci-check"]))
+        self.assertEqual(jobs["ci-check"]["steps"][0]["with"]["fetch-depth"], 0)
+
     def test_the_self_check_plans_every_stack_as_the_plan_role_in_main_s_apply_environment(self) -> None:
         job = self.jobs()["ci-check"]
         self.assertEqual(job["environment"], ci()["environment"])
-        self.assertEqual(job["needs"], ["target", "ci"])
+        self.assertEqual(job["needs"], ["ci"])
         self.assertEqual(job["if"], "${{ needs.ci.outputs.changes == 'true' }}")
         self.assertEqual([step["role-to-assume"] for step in assumed(job)], [role_arn("plan")])
         self.assertIn("aws-stack.py check-plans --commit", self.runs(job))
 
     def test_a_failed_self_check_rolls_the_ci_s_permissions_back_and_fails(self) -> None:
         job = self.jobs()["ci-rollback"]
-        self.assertEqual(job["needs"], ["target", "ci", "ci-check"])
+        self.assertEqual(job["needs"], ["ci", "ci-check"])
         # Back to what was last applied, which the ci job read from the state before its apply.
         [back] = [step for step in job["steps"] if "aws-stack.py rollback ci" in str(step.get("run", ""))]
         self.assertIn('--to "$PREVIOUS"', back["run"])
