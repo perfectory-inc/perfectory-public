@@ -116,16 +116,23 @@ def _reaches(edges, start, goal):
     return False
 
 
+# The relations whose edge closes a loop without being a dependency (feedback_edges).
+FEEDBACK_RELATIONS = ("schedules", "anchors")
+
+
 def feedback_edges(graph):
     """The edges by which a dataset feeds back what it is made from: a serving surface's staff
-    decisions coming back (the lineage stewardship loop, root ADR-0118 §2), and a `schedules` edge by
+    decisions coming back (the lineage stewardship loop, root ADR-0118 §2), a `schedules` edge by
     which a collector reads its own ledger to plan its next run (the court auction 물건상세 frontier,
-    root ADR-0352, ADR-0384) — scheduling state, not data. An asset graph has no cycles, so these are
+    root ADR-0352, ADR-0384) — scheduling state, not data — and an `anchors` edge by which a load reads
+    a table only at a snapshot an earlier step recorded, never its head (the map-edit ledger pinning each
+    edit to the served build it was made over, root ADR-0621 §3; its lane's `pinned_reads`, W135) — the
+    table's past, not its change. An asset graph has no cycles, so these are
     the asset's metadata, not its deps; any other cycle is refused, so a new one is a decision, not a
     hang (dagster-airlift walks deps recursively and never returns on a cycle)."""
     types = {node["id"]: node["type"] for node in graph["nodes"]}
     feedback = {edge["id"] for edge in graph["edges"]
-                if (types[edge["from"]].startswith("serving") or edge.get("relation") == "schedules")
+                if (types[edge["from"]].startswith("serving") or edge.get("relation") in FEEDBACK_RELATIONS)
                 and _reaches(graph["edges"], edge["to"], edge["from"])}
     rest = [edge for edge in graph["edges"] if edge["id"] not in feedback]
     looping = sorted(edge["id"] for edge in rest if _reaches(rest, edge["to"], edge["from"]))

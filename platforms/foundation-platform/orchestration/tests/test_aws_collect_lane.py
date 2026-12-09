@@ -950,6 +950,19 @@ class LoadsAfterLoads(unittest.TestCase):
         self.assertLessEqual({"silver_refresh_land_ownership", "parcel_boundaries_silver"},
                              set(collect_lane.producers("gold_parcel_ownership_versions_build")))
 
+    def test_an_anchors_edge_is_a_pinned_read_of_the_lane_that_carries_it(self):
+        # An `anchors` edge is no dependency in the observer (observe_assets.feedback_edges): it is only true of a read
+        # its lane makes at a recorded snapshot, never at the head (W135).
+        graph = json.loads(collect_lane.GRAPH.read_text(encoding="utf-8"))
+        tables = {node["id"]: node.get("table_name") for node in graph["nodes"]}
+        anchors = {edge["id"]: edge for edge in graph["edges"] if edge.get("relation") == "anchors"}
+        carried = {edge_id: job["id"] for job in collect_lane.jobs().get("aws_jobs", [])
+                   for edge_id in job["pipeline_graph_edges"] if edge_id in anchors}
+        self.assertEqual(set(carried), set(anchors), "every anchors edge is an AWS lane's")
+        for edge_id, job_id in carried.items():
+            with self.subTest(edge=edge_id):
+                self.assertIn(tables[anchors[edge_id]["from"]], LANES[job_id].get("pinned_reads", {}))
+
     def test_a_pinned_read_is_a_select_grant_with_a_reason(self):
         declaration = collect_lane.lakekeeper_declaration()
         for job_id, lane in LANES.items():

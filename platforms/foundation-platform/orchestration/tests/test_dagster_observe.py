@@ -446,6 +446,15 @@ class CodeLocationTest(unittest.TestCase):
         with self.assertRaises(observe_assets.job_specs.JobListError):
             observe_assets.feedback_edges({"nodes": nodes, "edges": [feeds, {**back, "relation": "feeds"}]})
 
+    def test_a_table_read_only_at_a_recorded_snapshot_anchors_and_does_not_feed(self):
+        import observe_assets
+
+        # W135: the ledger pins each edit to the served build it was made over; the build folds the ledger.
+        nodes = [{"id": "ledger", "type": "silver_table"}, {"id": "served", "type": "gold_table"}]
+        folds = {"id": "ledger-to-served", "from": "ledger", "to": "served", "relation": "feeds"}
+        pins = {"id": "served-to-ledger", "from": "served", "to": "ledger", "relation": "anchors"}
+        self.assertEqual(observe_assets.feedback_edges({"nodes": nodes, "edges": [folds, pins]}), {"served-to-ledger"})
+
     def test_the_declared_checks_attach_and_the_unit_price_ones_only_report(self):
         import asset_checks
         import observe_assets

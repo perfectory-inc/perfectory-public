@@ -317,7 +317,7 @@
     {
       "from": "gold-administrative-boundary-served-versions",
       "to": "silver-map-edit-ledger",
-      "relation": "feeds",
+      "relation": "anchors",
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/map_edit_fold_lane.rs"

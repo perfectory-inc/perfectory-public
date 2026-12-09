@@ -69,9 +69,11 @@ def definitions(names, platform, secrets_factory=None):
     assets, sensors = [], []
 
     def client():
+        if secrets_factory is not None:
+            return secrets_factory()
         import boto3
 
-        return (secrets_factory or (lambda: boto3.client("secretsmanager", region_name=platform["region"])))()
+        return boto3.client("secretsmanager", region_name=platform["region"])
 
     for name in names:
         entry = platform["collect"]["observed_sources"][name]
