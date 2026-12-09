@@ -59,8 +59,8 @@ R2 Bronze 표본은 로그인이 아니라 `.env.local` 의 만료 없는 R2 읽
      - ECS·CloudWatch 경보와 지표의 제어면 읽기
      - Cost Explorer 읽기
      - vend 별칭 `reader`(R2 의 읽기 전용 자격) 호출
-   - Lakekeeper: 역할 `reader` 하나. 창고의 읽기 권한(describe·select)만 가진다.
-   - 신원은 읽는 쪽마다 따로 둔다. 각 쪽은 자기 AWS 역할에 같은 정책을 붙이고, 자기 Lakekeeper 주체(Cognito 앱 클라이언트)를 같은 Lakekeeper 역할에 배정한다. 점검은 작업 역할 `perfectory-platform-check` 와 주체 `checker` 를 쓴다. 더니어는 자기 서버 역할과 주체를 쓴다. 읽는 쪽마다 따로 두는 것은 자기 주체의 비밀을 읽는 문장 하나뿐이다.
+   - Lakekeeper: 읽기 주체 목록 하나(계약). 목록의 주체는 선언된 모든 표에 select 를 받는다. 관리 주체가 모든 표에 write 를 받는 것과 같은 꼴이다(`infra/aws-lakekeeper/reconciler.tf`). 표가 새로 선언되면 읽는 쪽 모두가 함께 받는다.
+   - 신원은 읽는 쪽마다 따로 둔다. 각 쪽은 자기 AWS 역할에 같은 정책을 붙이고, 자기 Lakekeeper 주체(Cognito 앱 클라이언트)를 읽기 주체 목록에 올린다. 점검은 작업 역할 `perfectory-platform-check` 와 주체 `checker` 를 쓴다. 더니어는 자기 서버 역할과 주체를 쓴다. 읽는 쪽마다 따로 두는 것은 자기 주체의 비밀을 읽는 문장 하나뿐이다.
 7. **점검 목록은 계약이다.** 각 점검은 이름·인자 꼴·출력 꼴을 계약에 적는다. 새 점검은 공개 저장소의 PR 로만 더한다. 첫 묶음은 다음과 같다.
    - `lake-compare`, `lake-diff-rows`(T17)
    - `lake-snapshot`
@@ -85,7 +85,7 @@ R2 Bronze 표본은 로그인이 아니라 `.env.local` 의 만료 없는 R2 읽
      - 점검 작업 정의·두 역할·로그 그룹(짧은 보존)·보안 그룹
      - 읽기 묶음 정책
      - vend 별칭 `reader`
-     - Lakekeeper 역할 `reader` 와 주체 `checker`
+     - Lakekeeper 읽기 주체 목록과 주체 `checker`
   3. 코드: 점검 실행기와 시험, probe 읽기 단계의 은퇴.
   4. perfectory-ops 의 워크플로.
 - **비용.**
