@@ -244,11 +244,24 @@ async fn build() -> anyhow::Result<()> {
         }
     }
     println!(
-        "gold-versions {LINK} {PANEL} placed {} titles of {} 시도 in {:.1}s (memory peak {:?} bytes)",
+        "gold-versions {LINK} {PANEL} placed {} titles of {} sido in {:.1}s (memory peak {:?} bytes)",
         loaded.titles,
         scopes.len(),
         started.elapsed().as_secs_f64(),
         process_memory::cgroup_peak_bytes()
+    );
+    // The counts by method and by reason, one line a 시도: the run's log is what a reader without
+    // the catalog sees (root ADR-0648's logs-query), and the summary file stays with the lane.
+    for (scope, by) in &counts {
+        let parts: Vec<String> = by.iter().map(|(name, n)| format!("{name}={n}")).collect();
+        println!(
+            "gold-versions {LINK} links sido={scope} {}",
+            parts.join(" ")
+        );
+    }
+    println!(
+        "gold-versions {LINK} loaded {}",
+        serde_json::to_string(&loaded)?
     );
     let report = json!({
         "sido": sido.as_deref().unwrap_or("all"), "loaded": loaded, "links_by_sido": counts,

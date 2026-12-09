@@ -828,8 +828,7 @@
         "state": "table",
         "secrets": [],
         "environment": {
-          "BUILD": "build-place-link-versions",
-          "SIDO": "12"
+          "BUILD": "build-place-link-versions"
         },
         "work_dirs": [],
         "write_prefixes": [],
