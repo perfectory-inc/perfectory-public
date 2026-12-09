@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "jobs"))
 import pyspark_import_stub  # noqa: F401,E402  Import-only PySpark stub.
+import acceptance_gates  # noqa: E402
 import gold_rebuild as rebuild  # noqa: E402
 import building_panel_silver_to_gold as building  # noqa: E402
 import parcel_panel_silver_to_gold as parcel  # noqa: E402
@@ -297,26 +298,33 @@ class PriceHistoryShrink(unittest.TestCase):
     """The unit price panel refuses a Gold that loses units' price records (2026-10-11: a partial
     vintage cost 47,153 units about 65% of theirs)."""
 
-    def test_shrinking_more_units_than_the_contract_allows_is_refused_and_growth_is_not(self):
+    def test_shrinking_more_units_than_the_gate_allows_is_refused_and_growth_is_not(self):
         bound = rebuild.load_contract()["tables"]["gold.unit_price"]["max_price_history_shrink_fraction"]
-        self.assertEqual(bound, 0.001)
+        self.assertEqual(bound, acceptance_gates.threshold(rebuild.SHRINK_GATE, "gold.unit_price").value)
+        allowed = int(1_000_000 * bound)
         self.assertIsNone(prices.shrink_verdict(0, 1_000_000, bound), "a vintage that only adds records")
-        self.assertIsNone(prices.shrink_verdict(1_000, 1_000_000, bound), "retired registers, a few at a time")
+        self.assertIsNone(prices.shrink_verdict(allowed, 1_000_000, bound), "retired registers, a few at a time")
         refused = prices.shrink_verdict(47_153, 1_000_000, bound)
         self.assertIn("47153 of the current Gold's 1000000 units would keep fewer price records", refused)
-        self.assertIsNotNone(prices.shrink_verdict(1_001, 1_000_000, bound))
+        self.assertIsNotNone(prices.shrink_verdict(allowed + 1, 1_000_000, bound))
 
-    def test_a_contract_bound_without_its_reason_or_out_of_range_is_refused(self):
+    def test_a_contract_that_declares_an_acceptance_gate_number_again_is_refused(self):
+        # Root ADR-0647: the bounds live in contracts/acceptance-gates.contract.json, nowhere else.
         import tempfile
         good = json.loads(rebuild.CONTRACT_PATH.read_text(encoding="utf-8"))
-        for field, value in (("max_price_history_shrink_fraction", 1), ("max_price_history_shrink_fraction", "0.001"),
-                             ("max_price_history_shrink_reason", "")):
+        for where, field in ((("tables", "gold.unit_price"), "max_price_history_shrink_fraction"),
+                             (("tables", "gold.parcel_panel"), "max_row_loss_fraction"),
+                             (("kind_tables",), "max_row_loss_reason"),
+                             (("kind_tables", "overrides", "parcel-real-transaction"), "max_row_loss_fraction")):
             bad = json.loads(json.dumps(good))
-            bad["tables"]["gold.unit_price"][field] = value
-            with self.subTest(field=field, value=value), tempfile.TemporaryDirectory() as directory:
+            block = bad
+            for key in where:
+                block = block[key]
+            block[field] = 0.5
+            with self.subTest(where=where, field=field), tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "c.json"
                 path.write_text(json.dumps(bad), encoding="utf-8")
-                with self.assertRaises(rebuild.PlanError):
+                with self.assertRaisesRegex(rebuild.PlanError, "acceptance-gate numbers"):
                     rebuild.load_contract(path)
 
 
@@ -446,8 +454,7 @@ class Contract(unittest.TestCase):
     def test_a_contract_without_a_tolerance_or_its_reason_is_refused(self):
         import tempfile
         good = json.loads(rebuild.CONTRACT_PATH.read_text(encoding="utf-8"))
-        for field, value in (("max_row_loss_fraction", 1), ("max_row_loss_fraction", "0.01"),
-                             ("max_row_loss_reason", ""), ("producer_arguments", ["x"]),
+        for field, value in (("producer_arguments", ["x"]),
                              ("unmeasured_inputs", {"silver.x": ""}), ("unmeasured_inputs", ["silver.x"]),
                              ("absent_inputs_accepted", {"silver.x": " "}), ("absent_inputs_accepted", ["silver.x"])):
             bad = json.loads(json.dumps(good))
@@ -498,19 +505,21 @@ class OwnProducerKind(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.kinds(bad)
 
-    def test_the_public_auction_kind_overrides_the_row_loss_bound_for_auction_volatility(self):
+    def test_the_public_auction_kind_has_its_own_row_loss_bound_for_auction_volatility(self):
         # Root ADR-0287: the 공매 kind's rows are the parcels with an OPEN auction, which open and
-        # close daily, so its count swings far more than the 1% stable-register default. Its
-        # kind_tables.overrides entry gives it a wider bound + reason; other kinds keep the default.
+        # close daily, so its count swings far more than the stable-register default. The acceptance gate
+        # gives its table a wider bound and its reason; other kinds keep the default (root ADR-0647).
         lines = {**self.LINES, "parcel-public-auction": {
             "host": "parcel_by_pnu_gateway", "kind": "public-auction", "section": "public_auction",
             "columns": ["public_auction_json"], "producer": "onbid_public_auction_silver_to_gold"}}
-        template = json.loads(rebuild.CONTRACT_PATH.read_text(encoding="utf-8"))["kind_tables"]
-        tables = rebuild.kind_tables(template, self.kinds(lines), {"gold.parcel_panel": {}})
+        tables = rebuild.load_contract(kinds=self.kinds(lines))["tables"]
         public_auction, zoning = tables["gold.parcel_public_auction"], tables["gold.parcel_zoning"]
-        self.assertEqual(public_auction["max_row_loss_fraction"], 0.5, "공매 uses its auction-volatility override")
-        self.assertIn("auction", public_auction["max_row_loss_reason"].lower())
-        self.assertEqual(zoning["max_row_loss_fraction"], 0.01, "a kind without an override keeps the stable default")
+        declared = acceptance_gates.thresholds(rebuild.ROW_LOSS_GATE)
+        self.assertEqual(public_auction["max_row_loss_fraction"], declared["gold.parcel_public_auction"].value)
+        self.assertIn("auction", acceptance_gates.gate(rebuild.ROW_LOSS_GATE)["implementation"]["thresholds"]
+                      ["gold.parcel_public_auction"]["reason"].lower())
+        self.assertEqual(zoning["max_row_loss_fraction"], declared["by_pnu_kind"].value, "the stable default")
+        self.assertGreater(public_auction["max_row_loss_fraction"], zoning["max_row_loss_fraction"])
 
 
 if __name__ == "__main__":

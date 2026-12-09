@@ -110,8 +110,8 @@ pub struct NationalCheck {
     /// One statement returning `(breaches, of)`: the rows that break the rule, and how many it was
     /// judged over.
     pub count_sql: String,
-    /// The key of the replaced table's entry in `gold-panel-rebuild.contract.json` that names the
-    /// share of `of` allowed to break; `None`: any breach is past the bound.
+    /// The acceptance gate (`acceptance-gates.contract.json`, root ADR-0647) whose threshold for the
+    /// replaced table is the share of `of` allowed to break; `None`: any breach is past the bound.
     pub bound: Option<&'static str>,
     /// Why the rule holds: what a refusal says beside the counts.
     pub why: &'static str,
@@ -133,7 +133,7 @@ pub fn national_verdict(
     }
     let allowed = bound.map_or_else(String::new, |share| {
         format!(
-            "; at most {:.4}% may, gold-panel-rebuild.contract.json {}",
+            "; at most {:.4}% may, the acceptance gate {}",
             100.0 * share,
             check.bound.unwrap_or("-")
         )

@@ -29,7 +29,7 @@ SOURCE_SNAPSHOTS_PROPERTY. That record is what this module plans from:
   refused like a missing one, so a Gold is never built without it unnoticed.
 - Nothing changed: nothing to do. Otherwise the plan pins every input to its current snapshot and
   states the fewest rows the new Gold may have: the current Gold's row count less the table's
-  `max_row_loss_fraction` (contracts/gold-panel-rebuild.contract.json). The producer refuses
+  row-loss bound (the acceptance gate `gold_row_loss`, contracts/acceptance-gates.contract.json). The producer refuses
   fewer before it writes, so a refused rebuild commits nothing.
 - A rebuild has a `mode` (root ADR-0180): `incremental` when the contract allows it, the current
   Gold head is a producer commit with pins (compactions may follow), every changed input's pinned
@@ -62,10 +62,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+import acceptance_gates
 import gold_code_version
 import gold_incremental
 import vworld_parcel_editions as parcel_editions
-import section_coverage
 from platform_contracts import admit_write
 from lakehouse_ingest import SNAPSHOT_PROPERTY_PREFIX
 
@@ -75,6 +75,14 @@ SOURCE_SNAPSHOTS_PROPERTY = "foundation.source-iceberg-snapshots"
 SERVED_EDITION_PROPERTY = "foundation.served-parcel-edition"
 PLAN_SCHEMA_VERSION = "foundation-platform.gold_rebuild_plan.v1"
 CONTRACT_PATH = Path(__file__).resolve().parents[2] / "contracts" / "gold-panel-rebuild.contract.json"
+# The acceptance gates a plan carries into its tables' entries (contracts/acceptance-gates.contract.json, root
+# ADR-0647): each table's row-loss bound, the unit price history bound, and the one section coverage bound.
+ROW_LOSS_GATE = "gold_row_loss"
+SHRINK_GATE = "gold_unit_price_history_shrink"
+COVERAGE_GATE = "served_section_coverage"
+# The fields that held those numbers here before the list; a contract that declares one again is refused.
+GATE_FIELDS = ("max_row_loss_fraction", "max_row_loss_reason", "max_price_history_shrink_fraction",
+               "max_price_history_shrink_reason", "max_share_drop_fraction", "min_region_pnus")
 # Summary counters of a commit that changes rows (Iceberg SnapshotSummary).
 ROW_CHANGE_COUNTERS = ("added-records", "deleted-records", "added-position-deletes",
                        "added-equality-deletes")
@@ -98,17 +106,11 @@ def kind_tables(template: dict[str, Any], kinds: dict[str, Any],
         entry = {
             "unit": lane, "lane": lane, "producer": kind.producer or template["producer"],
             "producer_arguments": ["--lane", lane],
-            **{k: template[k] for k in ("max_row_loss_fraction", "max_row_loss_reason", "spark") if k in template},
+            **{k: template[k] for k in ("spark",) if k in template},
             # The lineage is optional to every parcel kind: the host's leave to go without it.
             "absent_inputs_accepted": panels.get(kind.host_panel, {}).get("absent_inputs_accepted", {}),
         }
-        # A kind whose rows are not a slowly-growing register (e.g. open public-auction rounds that open
-        # and close daily) carries its own row-loss bound and reason under `overrides.<lane>`, instead
-        # of the stable-panel default; both must be given together (root ADR-0287).
         override = template.get("overrides", {}).get(lane, {})
-        for key in ("max_row_loss_fraction", "max_row_loss_reason"):
-            if key in override:
-                entry[key] = override[key]
         # Root ADR-0180: every kind merges only its changed PNUs, an own producer by its own key map
         # (root ADR-0312 §2); a kind that cannot says why under `overrides.<lane>.full_reason`.
         if "full_reason" in override:
@@ -146,6 +148,15 @@ def load_contract(path: Path = CONTRACT_PATH, kinds: dict[str, Any] | None = Non
     tables = contract.get("tables")
     if not isinstance(tables, dict) or not tables:
         raise PlanError("gold rebuild contract names no tables")
+    template = contract.get("kind_tables", {})
+    declared = [*(f"tables.{name}" for name, table in tables.items() if set(GATE_FIELDS) & set(table)),
+                *(["kind_tables"] if set(GATE_FIELDS) & set(template) else []),
+                *(f"kind_tables.overrides.{lane}" for lane, override in template.get("overrides", {}).items()
+                  if set(GATE_FIELDS) & set(override)),
+                *(["section_coverage"] if "section_coverage" in contract else [])]
+    if declared:
+        raise PlanError(f"{declared} declare acceptance-gate numbers; they live in "
+                        "contracts/acceptance-gates.contract.json (root ADR-0647)")
     if "kind_tables" in contract:
         import by_pnu_kinds
         found = by_pnu_kinds.kinds() if kinds is None else kinds
@@ -158,18 +169,19 @@ def load_contract(path: Path = CONTRACT_PATH, kinds: dict[str, Any] | None = Non
             raise PlanError(f"{clash} are kind tables: their line in the R2 connection contract is their entry")
         tables = contract["tables"] = {**tables, **derived}
         # Root ADR-0272: every table that carries served sections (a kind's host panel, and each kind)
-        # is held to the one section coverage bound.
+        # is held to the one section coverage bound, the acceptance gate's.
         carriers = {kind.host_panel for kind in found.values()} | set(derived)
-        coverage = contract.get("section_coverage")
-        if carriers and coverage is None:
-            raise PlanError(f"{sorted(carriers)} carry served sections and the contract declares no section_coverage")
-        if coverage is not None:
-            try:
-                section_coverage.bound_from_contract(coverage, shares=True)
-            except ValueError as error:
-                raise PlanError(str(error)) from None
-            for name in carriers & set(tables):
-                tables[name]["section_coverage"] = coverage
+        coverage = {"max_share_drop_fraction": acceptance_gates.threshold(COVERAGE_GATE, "section_share_drop").value,
+                    "min_region_pnus": acceptance_gates.argument(COVERAGE_GATE, "min_region_pnus")}
+        for name in carriers & set(tables):
+            tables[name]["section_coverage"] = coverage
+    # Each table's row-loss bound (its own, or the kinds' default) and the price history bound of the table
+    # the gate names, from the list.
+    histories = acceptance_gates.thresholds(SHRINK_GATE)
+    for name, table in tables.items():
+        table["max_row_loss_fraction"] = acceptance_gates.threshold_for(ROW_LOSS_GATE, name).value
+        if name in histories:
+            table["max_price_history_shrink_fraction"] = histories[name].value
     try:
         gold_code_version.settings(contract)
         gold_incremental.row_level_mode(contract)
@@ -179,8 +191,6 @@ def load_contract(path: Path = CONTRACT_PATH, kinds: dict[str, Any] | None = Non
         fraction = table.get("max_row_loss_fraction")
         if type(fraction) not in (int, float) or not 0 <= fraction < 1:
             raise PlanError(f"{name}: max_row_loss_fraction must be a number from 0 up to 1")
-        if not str(table.get("max_row_loss_reason", "")).strip():
-            raise PlanError(f"{name}: max_row_loss_fraction needs its reason")
         if not isinstance(table.get("producer"), str):
             raise PlanError(f"{name}: names no producer")
         args = table.get("producer_arguments", [])
@@ -211,9 +221,8 @@ def load_contract(path: Path = CONTRACT_PATH, kinds: dict[str, Any] | None = Non
             if not str(incremental.get("reason", "")).strip():
                 raise PlanError(f"{name}: incremental needs its reason")
         shrink = table.get("max_price_history_shrink_fraction")
-        if shrink is not None and (type(shrink) not in (int, float) or not 0 <= shrink < 1
-                                   or not str(table.get("max_price_history_shrink_reason", "")).strip()):
-            raise PlanError(f"{name}: max_price_history_shrink_fraction must be a number from 0 up to 1 with its reason")
+        if shrink is not None and (type(shrink) not in (int, float) or not 0 <= shrink < 1):
+            raise PlanError(f"{name}: max_price_history_shrink_fraction must be a number from 0 up to 1")
         follows = table.get("pins_from")
         if follows is not None:
             inputs = follows.get("inputs")
@@ -687,7 +696,7 @@ def assert_minimum_row_count(row_count: int, minimum: int | None) -> None:
     if minimum is not None and row_count < minimum:
         raise ValueError(
             f"Gold has {row_count} rows, fewer than the {minimum} the previous snapshot allows "
-            "(contracts/gold-panel-rebuild.contract.json max_row_loss_fraction); nothing was written"
+            "(the acceptance gate gold_row_loss, contracts/acceptance-gates.contract.json); nothing was written"
         )
 
 

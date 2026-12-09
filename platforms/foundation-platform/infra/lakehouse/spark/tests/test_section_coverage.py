@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "jobs"))
 import pyspark_import_stub  # noqa: F401,E402  Import-only PySpark stub.
 import section_coverage as coverage  # noqa: E402
 import legal_dong_code_change_views as views  # noqa: E402
+import acceptance_gates  # noqa: E402
 import gold_rebuild as rebuild  # noqa: E402
 import by_pnu_kinds  # noqa: E402
 
@@ -129,19 +130,17 @@ class Contract(unittest.TestCase):
 
     def test_the_bound_is_declared_once_and_reaches_the_host_panel_and_every_kind(self):
         tables = rebuild.load_contract(kinds=self.KINDS)["tables"]
-        declared = json.loads(rebuild.CONTRACT_PATH.read_text(encoding="utf-8"))["section_coverage"]
+        declared = {"max_share_drop_fraction": acceptance_gates.threshold(rebuild.COVERAGE_GATE, "section_share_drop").value,
+                    "min_region_pnus": acceptance_gates.argument(rebuild.COVERAGE_GATE, "min_region_pnus")}
         self.assertIs(tables["gold.parcel_panel"]["section_coverage"], tables["gold.parcel_land_rights"]["section_coverage"])
         self.assertEqual(tables["gold.parcel_panel"]["section_coverage"], declared)
         self.assertNotIn("section_coverage", tables["gold.building_panel"])
 
-    def test_a_contract_with_sections_and_no_bound_or_a_bound_without_its_reason_is_refused(self):
-        with self.assertRaises(rebuild.PlanError):
-            rebuild.load_contract(self.contract(section_coverage=None), kinds=self.KINDS)
-        declared = json.loads(rebuild.CONTRACT_PATH.read_text(encoding="utf-8"))["section_coverage"]
-        for broken in ({**declared, "reason": " "}, {**declared, "max_share_drop_fraction": 1},
-                       {**declared, "min_region_pnus": -1}):
-            with self.assertRaises(rebuild.PlanError):
-                rebuild.load_contract(self.contract(section_coverage=broken), kinds=self.KINDS)
+    def test_a_contract_that_declares_the_bound_again_is_refused(self):
+        # Root ADR-0647: the bound is the acceptance gate's, in contracts/acceptance-gates.contract.json only.
+        again = {"max_share_drop_fraction": 0.05, "min_region_pnus": 1000, "reason": "fixture"}
+        with self.assertRaisesRegex(rebuild.PlanError, "acceptance-gate numbers"):
+            rebuild.load_contract(self.contract(section_coverage=again), kinds=self.KINDS)
 
     def test_the_plan_hands_the_producer_the_served_snapshot_and_the_bound(self):
         entry = rebuild.load_contract(kinds=self.KINDS)["tables"]["gold.parcel_panel"]

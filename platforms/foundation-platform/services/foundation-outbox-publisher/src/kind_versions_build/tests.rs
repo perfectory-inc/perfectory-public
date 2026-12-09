@@ -95,10 +95,10 @@ fn an_explanation_is_judged_only_where_it_alone_can_explain() {
 }
 
 /// A check of the whole build and a batch read hold only for a table committed whole (the run
-/// refuses the rest at its start), and a check's bound is one the rebuild contract names.
+/// refuses the rest at its start), and a check's bound is an acceptance gate with a threshold for the
+/// replaced table (root ADR-0647).
 #[test]
 fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<()> {
-    let rebuild: Value = serde_json::from_str(REBUILD_CONTRACT)?;
     for kind in LANES {
         let Partitioning::Sido {
             stage,
@@ -124,10 +124,11 @@ fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<(
                 kind.table
             );
         }
-        for bound in national.iter().filter_map(|check| check.bound) {
+        for gate in national.iter().filter_map(|check| check.bound) {
             assert!(
-                rebuild["tables"][kind.replaced][bound].as_f64().is_some(),
-                "{} names {bound}, which the rebuild contract does not give {}",
+                foundation_publisher_core::acceptance_gates::threshold_for(gate, kind.replaced)
+                    .is_ok(),
+                "{} names the acceptance gate {gate}, which declares no threshold for {}",
                 kind.table,
                 kind.replaced
             );

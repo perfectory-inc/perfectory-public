@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, ensure, Context};
+use foundation_publisher_core::acceptance_gates;
 use foundation_publisher_core::lakehouse_data_commit::{
     AppendOutcome, DataAppend, HeadMoved, LakehouseDataCommitter, StagedFile,
 };
@@ -456,10 +457,9 @@ pub(crate) fn diff(
     })
 }
 
-/// `section_coverage` of `gold-panel-rebuild.contract.json` (root ADR-0272), the one bound for
-/// every table that carries served sections.
-const REBUILD_CONTRACT: &str =
-    include_str!("../../../infra/lakehouse/contracts/gold-panel-rebuild.contract.json");
+/// The acceptance gate of root ADR-0272 (`acceptance-gates.contract.json`, root ADR-0647), the one
+/// bound for every table that carries served sections.
+const COVERAGE_GATE: &str = "served_section_coverage";
 /// A section column holding one of these is empty (`section_coverage.EMPTY_VALUES`).
 const EMPTY_SECTION_VALUES: &str = "'[]', '{}', 'null', ''";
 /// The whole range, beside its 시도.
@@ -474,18 +474,9 @@ pub(crate) struct CoverageBound {
 }
 
 fn coverage_bound() -> anyhow::Result<CoverageBound> {
-    let contract: Value = serde_json::from_str(REBUILD_CONTRACT)?;
-    let declared = &contract["section_coverage"];
-    let max_drop_fraction = declared["max_share_drop_fraction"]
-        .as_f64()
-        .filter(|drop| (0.0..1.0).contains(drop))
-        .context("section_coverage.max_share_drop_fraction must be a number from 0 up to 1")?;
-    let min_region_pnus = declared["min_region_pnus"]
-        .as_u64()
-        .context("section_coverage.min_region_pnus must be a non-negative integer")?;
     Ok(CoverageBound {
-        max_drop_fraction,
-        min_region_pnus,
+        max_drop_fraction: acceptance_gates::threshold(COVERAGE_GATE, "section_share_drop")?.value,
+        min_region_pnus: acceptance_gates::count(COVERAGE_GATE, "min_region_pnus")?,
     })
 }
 
@@ -658,7 +649,7 @@ fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Resu
     ensure!(
         found.is_empty(),
         "{}: section coverage fell by more than {:.0}% against the head \
-         (contracts/gold-panel-rebuild.contract.json section_coverage): {}; nothing was appended",
+         (the acceptance gate served_section_coverage): {}; nothing was appended",
         commit.table,
         bound.max_drop_fraction * 100.0,
         found.join("; ")

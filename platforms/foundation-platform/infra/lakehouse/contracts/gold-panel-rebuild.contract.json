@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "decision": "docs/adr/0139-panel-gold-is-rebuilt-when-a-silver-input-changes.md",
-  "purpose": "The by-PNU panel Gold tables (and the unit price history, root ADR-0190) the scheduled job foundation-gold-panel-rebuild.service rebuilds (orchestration/jobs.v1.json gold_panel_rebuild), in the order it rebuilds them, with each table's producer, the producer flags the job passes, the Spark size it runs at, and how many rows a rebuild may lose against the current snapshot before it is refused. The Silver inputs are the producer's own constants (root ADR-0130), not listed here. infra/lakehouse/spark/jobs/gold_rebuild.py reads this file; scripts/ops/gold-panel-rebuild.sh reads the spark sizes. `incremental` (root ADR-0180) lets a rebuild recompute only the PNUs whose inputs changed and merge them, up to max_changed_key_fraction of the Gold, after a parity sample of parity_sample_keys unchanged PNUs agrees; past it, the rebuild is full. Every table declares `incremental` or a `full_reason` saying why it rebuilds whole (a kind under `kind_tables.overrides.<lane>.full_reason`), or gold_rebuild.load_contract refuses the contract (root ADR-0312). A producer's optional input (the parcel lineage) that does not exist or holds no rows refuses the plan, unless the table names it under `absent_inputs_accepted` with its reason; that entry is refused once the input exists.",
+  "purpose": "The by-PNU panel Gold tables (and the unit price history, root ADR-0190) the scheduled job foundation-gold-panel-rebuild.service rebuilds (orchestration/jobs.v1.json gold_panel_rebuild), in the order it rebuilds them, with each table's producer, the producer flags the job passes and the Spark size it runs at. How many rows a rebuild may lose against the current snapshot, how far a unit's price history may shrink and how far a served section may fall are acceptance gates (gold_row_loss, gold_unit_price_history_shrink, served_section_coverage in acceptance-gates.contract.json, root ADR-0647); gold_rebuild.load_contract puts their numbers in each table's plan entry and refuses a contract that declares one here. The Silver inputs are the producer's own constants (root ADR-0130), not listed here. infra/lakehouse/spark/jobs/gold_rebuild.py reads this file; scripts/ops/gold-panel-rebuild.sh reads the spark sizes. `incremental` (root ADR-0180) lets a rebuild recompute only the PNUs whose inputs changed and merge them, up to max_changed_key_fraction of the Gold, after a parity sample of parity_sample_keys unchanged PNUs agrees; past it, the rebuild is full. Every table declares `incremental` or a `full_reason` saying why it rebuilds whole (a kind under `kind_tables.overrides.<lane>.full_reason`), or gold_rebuild.load_contract refuses the contract (root ADR-0312). A producer's optional input (the parcel lineage) that does not exist or holds no rows refuses the plan, unless the table names it under `absent_inputs_accepted` with its reason; that entry is refused once the input exists.",
   "merge": {
     "mode": "merge-on-read",
     "decision": "docs/adr/0344-gold-merges-write-only-the-changed-rows-as-merge-on-read-deletes-that-compaction-folds.md",
@@ -12,8 +12,6 @@
       "unit": "parcel",
       "producer": "parcel_panel_silver_to_gold",
       "producer_arguments": [],
-      "max_row_loss_fraction": 0.01,
-      "max_row_loss_reason": "One row per current parcel. A monthly national parcel refresh moves the count by far less than 1% (parcels split, merge or retire a few thousand at a time out of about 40 million); losing more means an input lost a region or a join broke, which must not reach the bake.",
       "unmeasured_inputs": {
         "silver.parcel_lineage": "Absent from the catalog when the parcel rebuild was measured (2026-10-03) and still absent on 2026-10-04, so the 20g cap was shown only with --no-carry-lineage, where the run already peaked at 18.0GiB anon. Carrying the lineage adds a join; measure it before a run may read it (root ADR-0139)."
       },
@@ -28,8 +26,6 @@
       "unit": "building",
       "producer": "building_panel_silver_to_gold",
       "producer_arguments": [],
-      "max_row_loss_fraction": 0.01,
-      "max_row_loss_reason": "One row per PNU that has a building title or unit. Building registers grow; a monthly refresh moves the count by far less than 1% of about 6 million. Losing more means an input lost a region or a join broke, which must not reach the bake.",
       "incremental": {
         "max_changed_key_fraction": 0.3,
         "parity_sample_keys": 20000,
@@ -41,15 +37,11 @@
       "unit": "unit-price",
       "producer": "unit_price_panel_silver_to_gold",
       "producer_arguments": [],
-      "max_row_loss_fraction": 0.01,
-      "max_row_loss_reason": "One row per PNU with a priced unit (root ADR-0190). A price vintage keeps every reference date it ever published and units are rarely removed, so a monthly refresh moves the count by far less than 1%; losing more means a vintage lost a region or the unit join broke, which must not reach the bake.",
       "incremental": {
         "max_changed_key_fraction": 0.3,
         "parity_sample_keys": 20000,
         "reason": "Root ADR-0180, as for the building panel. A monthly vintage changes the prices of few units, so its PNUs are recomputed and merged; a new reference date a year changes most priced PNUs and runs the full rebuild, which is then the cheaper commit."
       },
-      "max_price_history_shrink_fraction": 0.001,
-      "max_price_history_shrink_reason": "A price vintage keeps every reference date it ever published (root ADR-0185), so a unit's price history only grows; a unit loses records only when its register is retired, a few at a time. On 2026-10-11 a vintage loaded in part made a Gold in which 47,153 units had lost about 65% of their records (not served only because that day's bake failed). The producer refuses, before it writes, a Gold in which more than 0.1% of the current Gold's units keep fewer records or none.",
       "pins_from": {
         "gold_table": "gold.building_panel",
         "inputs": ["silver.building_register_title", "silver.building_register_unit"],
@@ -151,28 +143,11 @@
       }
     }
   },
-  "section_coverage": {
-    "decision": "docs/adr/0272-a-served-section-may-not-silently-lose-a-region.md",
-    "purpose": "Every table that carries served sections (the host panel of a kind line in config/r2-connections.contract.json by_pnu_lanes, and each kind table) is held to this one bound before it writes (infra/lakehouse/spark/jobs/section_coverage.py). Per section and per 시도 (the PNU's first two digits), and over the whole table, a panel's share of PNUs whose section is non-empty, or a kind table's count of them, may fall by at most max_share_drop_fraction of what the served snapshot (the plan's previous Gold head) has. A 시도 whose served count is below min_region_pnus is judged only inside the whole table. 시도 codes a pair in silver.legal_dong_code_change joins, split between the served snapshot and the build, are compared as one region.",
-    "max_share_drop_fraction": 0.05,
-    "min_region_pnus": 1000,
-    "reason": "Measured 2026-10-17 on gold.parcel_panel (Trino, read-only): between the served snapshots of 10-14 and today no section of any 시도 fell by more than 1.3% (land rights of 시도 28; the transfer history of 시도 41 grew 11% as the 10-14 build had missed it). The 10-16 morning snapshot, rows unchanged at 39,861,511, had the forest ledger, transfer history and land rights of 시도 29 and 46 at 0 and lost 21-22% of 시도 28's forest ledger and land rights; 5% leaves four times the measured drift and refuses every one of those. Below 1,000 PNUs (land rights of 시도 36: 865) one refresh can move a share by more than 5%, so such a 시도 counts only in the whole table."
-  },
   "kind_tables": {
     "decision": "docs/adr/0193-each-data-kind-is-its-own-gold-table-and-by-pnu-lane.md",
     "purpose": "The rebuild of every by-PNU data kind (a config/r2-connections.contract.json by_pnu_lanes line that names a host, infra/lakehouse/spark/jobs/by_pnu_kinds.py). gold_rebuild.load_contract adds one table per kind line after the tables above, in the contract's lane order: gold.<lane with - as _>, unit <lane>, this producer run with --lane <lane>, these bounds, and every input pinned to the host panel's current Gold with a parity check against it. A kind is therefore rebuilt, checked and baked from its line alone.",
     "producer": "by_pnu_kind_silver_to_gold",
-    "max_row_loss_fraction": 0.01,
-    "max_row_loss_reason": "One row per PNU that has the kind's section, a subset of its host panel's rows. A monthly vintage moves those PNUs by far less than 1%; losing more means an input lost a region or a join broke, which must not reach the bake.",
     "overrides": {
-      "parcel-public-auction": {
-        "max_row_loss_fraction": 0.5,
-        "max_row_loss_reason": "The 공매 kind's rows are the parcels with an OPEN Onbid auction as of the build (root ADR-0287 §7), which open and close every day — unlike the slowly-growing registers the 1% default is for, this count swings widely day to day (a batch of rounds closing drops those PNUs). The bound here catches a catastrophic loss (an input lost a region, a join broke, or, as on 2026-10-21, a producer change that drops real sales) rather than normal daily variation; tighten it once the daily open-auction volatility is measured against a clean baseline."
-      },
-      "parcel-court-auction": {
-        "max_row_loss_fraction": 0.5,
-        "max_row_loss_reason": "The 경매 kind's rows are the parcels with a court auction item in progress as of the build (root ADR-0353), which leave as their sale dates pass and arrive as cases are listed: like the 공매 kind, the count swings day to day, unlike the slowly-growing registers the 1% default is for. The bound catches a catastrophic loss (the item Silver lost a region, a join broke, a night's pass loaded only in part) rather than daily variation; tighten it once a month of daily counts is measured."
-      },
       "parcel-real-transaction": {
         "incremental": {
           "max_changed_key_fraction": 0.3,
