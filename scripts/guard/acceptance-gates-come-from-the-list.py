@@ -11,8 +11,9 @@ with its unit and reason. This checker holds three things:
    numeric ODCS operator, a measure, a unit and a reason; on every argument a numeric value, a unit and a reason.
 2. The list and the code agree: every `evaluatedBy` file exists and names the gate's id, and every declared
    number's name is written in one of them (a number no code reads is a dead declaration). A gate whose
-   thresholds are one per table (`implementation.keyedBy: "table"`) is read by the table's name: each of its
-   threshold names is a table of the lakehouse contracts, or its `default` (the one for any other table).
+   thresholds are one per key (`implementation.keyedBy`) is read by the key: each of its threshold names is a key
+   of the list `KEY_SOURCES` names for that kind (`table`: a table of the lakehouse contracts; `data_go_kr_file`:
+   a file of the data.go.kr file data contract), or its `default` (the one for any other key).
 3. The gate code holds no number of its own. In a gate's code (every `evaluatedBy` file, and the Dagster check
    modules `orchestration/dagster/*_checks.py`), outside tests:
    - no upper-case constant named like a bound (`MAX`, `MIN`, `LIMIT`, `FLOOR`, `CEILING`, `BOUND`,
@@ -48,6 +49,12 @@ LIST = f"{AREA}/infra/lakehouse/contracts/acceptance-gates.contract.json"
 SCHEMA_VERSION = "foundation-platform.acceptance_gates.v1"
 CHECK_MODULES = f"{AREA}/orchestration/dagster"
 TABLES = f"{AREA}/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+# The keys a keyed gate's thresholds may be named by: the kind `implementation.keyedBy` says, and the declared
+# object whose keys they are (a file and its top-level field).
+KEY_SOURCES = {
+    "table": (TABLES, "contracts"),
+    "data_go_kr_file": (f"{AREA}/infra/lakehouse/contracts/data-go-kr-file-data.contract.json", "files"),
+}
 MARKER = "acceptance-gates:"
 # The serving SLOs' home (rule 4): the platform definition's gateway artifact, the sections of it that hold
 # serving bounds, and the directories no source file is in.
@@ -137,8 +144,9 @@ def _explained(where: str, what: str, entry: dict, keys: tuple[str, ...]) -> lis
 def agreement(root: pathlib.Path, declared: dict) -> list[str]:
     """Where the list and the code disagree (rule 2)."""
     errors = []
-    tables_path = root / TABLES
-    tables = set(json.loads(tables_path.read_text(encoding="utf-8")).get("contracts", {})) if tables_path.is_file() else set()
+    keys = {kind: set(json.loads((root / path).read_text(encoding="utf-8")).get(field, {}))
+                  if (root / path).is_file() else set()
+            for kind, (path, field) in KEY_SOURCES.items()}
     for entry in declared.get("gates", []):
         gate = entry.get("id")
         implementation = entry.get("implementation") or {}
@@ -154,15 +162,16 @@ def agreement(root: pathlib.Path, declared: dict) -> list[str]:
                 errors.append(f'gate {gate}: evaluatedBy {path} never names "{gate}"')
         keyed = implementation.get("keyedBy")
         default = implementation.get("default")
-        if keyed not in (None, "table"):
-            errors.append(f"gate {gate}: keyedBy {keyed!r} is not \"table\"")
+        if keyed is not None and keyed not in KEY_SOURCES:
+            errors.append(f"gate {gate}: keyedBy {keyed!r} is none of {sorted(KEY_SOURCES)}")
         if default is not None and (keyed is None or default not in implementation.get("thresholds", {})):
-            errors.append(f"gate {gate}: default {default!r} names no threshold of a gate keyed by table")
+            errors.append(f"gate {gate}: default {default!r} names no threshold of a keyed gate")
         for section in ("thresholds", "arguments"):
             for name in implementation.get(section, {}):
                 if keyed and section == "thresholds":
-                    if name != default and name not in tables:
-                        errors.append(f"gate {gate}: threshold {name!r} is no table of {TABLES} nor its default")
+                    if name != default and name not in keys.get(keyed, set()):
+                        source = KEY_SOURCES.get(keyed, ("?",))[0]
+                        errors.append(f"gate {gate}: threshold {name!r} is no {keyed} of {source} nor its default")
                 elif texts and not any(f'"{name}"' in text for text in texts):
                     errors.append(f'gate {gate}: no evaluatedBy file reads its {section[:-1]} "{name}"')
     return errors

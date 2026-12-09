@@ -48,17 +48,19 @@ PY
 ' >"$repo/$area/orchestration/dagster/synthetic_checks.py"
   printf '{"contracts": {"gold.synthetic_panel": {}, "gold.synthetic_kind": {}}}\n' \
     >"$repo/$area/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+  printf '{"files": {"synthetic_file": {}}}\n' >"$repo/$area/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
 }
 
-# Makes the fixture's gate one keyed by table, its thresholds named $2 (a JSON object body) and its default $3.
+# Makes the fixture's gate one keyed by $4 (table when not given), its thresholds named $2 (a JSON object body)
+# and its default $3 (none when empty).
 keyed() {
-  local repo="$1" thresholds="$2" default="$3"
-  python3 - "$repo/$list" "$thresholds" "$default" <<'PY'
+  local repo="$1" thresholds="$2" default="$3" kind="${4:-table}"
+  python3 - "$repo/$list" "$thresholds" "$default" "$kind" <<'PY'
 import json, sys
-path, thresholds, default = sys.argv[1], json.loads("{" + sys.argv[2] + "}"), sys.argv[3]
+path, thresholds, default, kind = sys.argv[1], json.loads("{" + sys.argv[2] + "}"), sys.argv[3], sys.argv[4]
 declared = json.load(open(path, encoding="utf-8"))
 implementation = declared["gates"][0]["implementation"]
-implementation.update(keyedBy="table", default=default, thresholds=thresholds)
+implementation.update(keyedBy=kind, thresholds=thresholds, **({"default": default} if default else {}))
 json.dump(declared, open(path, "w", encoding="utf-8"))
 PY
 }
@@ -180,5 +182,20 @@ repo="$test_root/keyed-default-missing"
 build "$repo"
 keyed "$repo" "\"gold.synthetic_panel\": $bound" share
 expect "$repo" fail "default 'share' names no threshold"
+
+repo="$test_root/keyed-by-file"
+build "$repo"
+keyed "$repo" "\"synthetic_file\": $bound, \"share\": $bound" share data_go_kr_file
+expect "$repo" pass
+
+repo="$test_root/keyed-by-file-not-a-file"
+build "$repo"
+keyed "$repo" "\"no_such_file\": $bound" "" data_go_kr_file
+expect "$repo" fail "threshold 'no_such_file' is no data_go_kr_file"
+
+repo="$test_root/keyed-by-unknown-kind"
+build "$repo"
+keyed "$repo" "\"synthetic_file\": $bound" "" region
+expect "$repo" fail "keyedBy 'region' is none of"
 
 echo "acceptance-gates-come-from-the-list-self-test: ok"

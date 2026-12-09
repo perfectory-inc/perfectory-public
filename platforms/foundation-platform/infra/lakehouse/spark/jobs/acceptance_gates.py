@@ -70,7 +70,7 @@ def threshold(gate_id: str, name: str) -> Bound:
 
 
 def thresholds(gate_id: str) -> dict[str, Bound]:
-    """Every threshold of `gate_id` by its name (a gate keyed by table names one per table)."""
+    """Every threshold of `gate_id` by its name (a keyed gate names one per key: a table, a file)."""
     return {name: threshold(gate_id, name) for name in gate(gate_id)["implementation"].get("thresholds", {})}
 
 

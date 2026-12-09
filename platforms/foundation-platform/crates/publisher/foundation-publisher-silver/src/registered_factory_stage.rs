@@ -41,15 +41,13 @@ const RESOLVED: [&str; 5] = [
     "legal_dong_code",
 ];
 
-/// The file's entry of the data.go.kr file data contract: its member's name pattern, encoding,
-/// header and bounds.
+/// The file's entry of the data.go.kr file data contract: its member's name pattern, encoding and
+/// header.
 #[derive(Clone, Debug)]
 pub struct FactorySource {
     pattern: regex::Regex,
     encoding: String,
     header: Vec<String>,
-    min_rows: u64,
-    max_shrink_share: f64,
 }
 
 /// The registered factory file's `silver_load` in the file data contract: (window days, the most objects one plan
@@ -87,35 +85,18 @@ impl FactorySource {
                 .iter()
                 .map(|cell| cell.as_str().map(str::to_owned).context("a header cell"))
                 .collect::<anyhow::Result<_>>()?,
-            min_rows: member["bounds"]["min_rows"]
-                .as_u64()
-                .context("the file data contract has no bounds.min_rows")?,
-            max_shrink_share: member["bounds"]["max_shrink_share"]
-                .as_f64()
-                .context("the file data contract has no bounds.max_shrink_share")?,
         })
     }
 
-    /// Refuses an edition under the row floor, or shrunk past its bound against the `previous`
-    /// rows of the newest edition the table holds (none while it holds none).
+    /// Refuses an edition under the file's floor of rows, or shrunk past the gate's share of the
+    /// `previous` rows of the newest edition the table holds (none while it holds none): the
+    /// acceptance gates every data.go.kr file is judged by
+    /// ([`crate::data_go_kr_file_data_stage::check_edition_size`]).
     ///
     /// # Errors
     /// The edition is out of its bounds.
     pub fn check_bounds(&self, rows: u64, previous: u64) -> anyhow::Result<()> {
-        ensure!(
-            rows >= self.min_rows,
-            "{rows} rows is under the floor of {}",
-            self.min_rows
-        );
-        #[allow(clippy::cast_precision_loss)]
-        let shrunk =
-            previous > 0 && (rows as f64) < (previous as f64) * (1.0 - self.max_shrink_share);
-        ensure!(
-            !shrunk,
-            "{rows} rows shrank past {:.0}% of the last loaded {previous}",
-            self.max_shrink_share * 100.0
-        );
-        Ok(())
+        crate::data_go_kr_file_data_stage::check_edition_size(DATASET_SLUG, rows, previous)
     }
 }
 

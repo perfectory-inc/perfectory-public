@@ -104,7 +104,7 @@ pub fn threshold(gate: &str, name: &str) -> anyhow::Result<Bound> {
     }
 }
 
-/// The threshold of `key` in a gate keyed by it (`implementation.keyedBy`, a table), else the gate's
+/// The threshold of `key` in a gate keyed by it (`implementation.keyedBy`: a table, a file), else the gate's
 /// `implementation.default`.
 ///
 /// # Errors
