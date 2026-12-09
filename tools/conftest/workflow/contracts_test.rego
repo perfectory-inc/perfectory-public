@@ -492,6 +492,9 @@ test_a_ci_health_alert_job_that_needs_another_runs_whatever_its_ancestors if {
 	accepted(array.concat(one(valid), named("main-health.yml", after_release(with_jobs({"decide": decide, "alert": gated})))))
 	refused(array.concat(one(valid), named("main-health.yml", after_release(with_jobs({"decide": decide, "alert": ungated})))))
 	refused(array.concat(one(valid), named("dependency-advisories.yml", with_jobs({"decide": decide, "repository-alert": alert}))))
+	# Root ADR-0627 덧붙임 2026-12-09 (W133): the nightly ReadOnlyAccess check's alert, on its schedule.
+	accepted(array.concat(one(valid), named("read-only-access.yml", with_jobs({"decide": decide, "alert": gated}))))
+	refused(array.concat(one(valid), named("read-only-access.yml", with_jobs({"decide": decide, "alert": ungated}))))
 }
 
 with_jobs(jobs) := json.patch(advisory, [{"op": "replace", "path": "/jobs", "value": jobs}])

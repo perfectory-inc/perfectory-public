@@ -121,7 +121,7 @@ jobs:
       # The daily repository drift and Renovate pulse check of dependency-advisories (root ADR-0570).
       - name: Repository drift tests
         run: python3 scripts/ci/test_repository_drift.py -v
-      # aws-plan's nightly ReadOnlyAccess check against the contract (root ADR-0627 덧붙임 2026-12-09, W133).
+      # read-only-access.yml's nightly ReadOnlyAccess check against the contract (root ADR-0627 덧붙임 2026-12-09, W133).
       - name: ReadOnlyAccess drift tests
         run: python3 scripts/ci/test_read_only_drift.py -v
       # A job that checks out part of the repository checks out what its scripts import (W133).

@@ -12,7 +12,7 @@ live default version, expands its wildcards through AWS's service reference (ser
 every service's actions), and names every granted action that matches data_read_patterns and that neither the floor
 refuses nor reviewed_not_data names. A wildcard of a service the reference does not list is named when its verb
 could be one of data_read_verbs (`svc:Get*`, `svc:*`). Named actions fail the job, one `read-only-access-data-read`
-annotation each and a `read-only-access-data-read-count` one, which aws-plan.yml's alert job carries to Slack
+annotation each and a `read-only-access-data-read-count` one, which read-only-access.yml's alert job carries to Slack
 #alerts once per change (scripts/ci/ci_alert.py); adding them to data_reads or reviewed_not_data is a reviewed pull
 request. A version other than the contract's with nothing named is a notice. A run that cannot read the policy or
 the reference fails without those annotations: no verdict.
@@ -91,7 +91,7 @@ def reference(services: set[str]) -> dict[str, list[str]]:
     wanted = sorted(service for service in services if service in index)
     with concurrent.futures.ThreadPoolExecutor(16) as pool:
         documents = pool.map(lambda service: fetch(index[service]), wanted)
-        return {service: [action["Name"] for action in document["Actions"]] for service, document in zip(wanted, documents)}
+        return {service: [action["Name"] for action in document["Actions"]] for service, document in zip(wanted, documents, strict=True)}
 
 
 def check() -> int:

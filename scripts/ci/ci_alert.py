@@ -5,7 +5,8 @@
   ci_alert.py publish --title TEXT --description TEXT
 
 main-health.yml (whether main is red, root ADR-0554), dependency-advisories.yml (repository drift,
-root ADR-0570) and security-alerts.yml (the open security alerts on main, root ADR-0278) decide by failing
+root ADR-0570), security-alerts.yml (the open security alerts on main, root ADR-0278) and read-only-access.yml
+(a data read AWS's ReadOnlyAccess adds that the floor does not refuse, root ADR-0627) decide by failing
 their run and naming each finding in annotations. Until 2026-12-02
 the data host polled those runs anonymously and carried them to Slack through foundation-api's
 /metrics, Prometheus and Alertmanager (the host's service checks, retired 2026-12-04); that host is retiring
