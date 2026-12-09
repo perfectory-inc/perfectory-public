@@ -31,7 +31,8 @@ pub const LINEAGE_TABLE: &str = "silver.parcel_lineage";
 /// v2 (2026-11-25): the `VWorld` 30527 records are official links (root ADR-0113 §4).
 /// v3 (2026-12-09, root ADR-0645 §3): only the links of the contract's methods, each one to one; no
 /// grade but `official` and `inferred`, no review item, and the earliest pair's window opens at the
-/// start of the history. A row's rules version is this, `+` and the methods in force ([`rules_version`]).
+/// start of the history. A row's rules version is this, `+` and the methods that reach its group
+/// ([`rules_version`]).
 pub const RULES_VERSION: &str = "parcel-lineage.v3";
 
 /// The rows of [`LINEAGE_TABLE`] every reader takes, as a relation over `raw` (the table as
@@ -102,7 +103,7 @@ pub struct LinkMethod {
     pub name: String,
     /// The `grade` of its links.
     pub kind: MethodKind,
-    /// Part of the rules version: a new one derives every group again.
+    /// Part of the rules version: a new one derives again the groups the method reaches.
     pub version: u32,
 }
 
@@ -168,10 +169,14 @@ fn method_kind(name: &str) -> anyhow::Result<MethodKind> {
 
 /// The rules version of a derivation under `methods`: [`RULES_VERSION`], `+`, each method's version.
 ///
-/// Another list is other rules: the schedule derives every group again, and the reader takes the
-/// newest derivation (`current_lineage`).
+/// The schedule derives a group with the methods that reach it and again when that list or a version
+/// in it changes (`parcel_lineage_schedule::methods_reaching`); the reader takes the newest
+/// derivation (`current_lineage`). With no method, [`RULES_VERSION`] alone.
 #[must_use]
 pub fn rules_version(methods: &[LinkMethod]) -> String {
+    if methods.is_empty() {
+        return RULES_VERSION.to_owned();
+    }
     let listed = methods
         .iter()
         .map(|method| format!("{}.{}", method.name, method.version))

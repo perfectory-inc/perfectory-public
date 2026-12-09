@@ -27,9 +27,9 @@ use foundation_publisher_core::lakehouse_data_commit::{
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     parcel_lineage_schedule::{
-        awaits_load, edition_pairs, is_held, number_changes_since, relations_since, sido_groups,
-        sido_of_edition, superseded_since, Edition, BOUNDARIES_TABLE, CODE_CHANGE_TABLE,
-        NUMBER_CHANGE_TABLE, RELATION_TABLE,
+        awaits_load, edition_pairs, is_held, methods_reaching, number_changes_since,
+        relations_since, sido_groups, sido_of_edition, superseded_since, Edition, BOUNDARIES_TABLE,
+        CODE_CHANGE_TABLE, NUMBER_CHANGE_TABLE, RELATION_TABLE,
     },
     parcel_lineage_stage::{
         link_methods, load_inputs, rules_version, stage_group, LineageGroup, LineagePins,
@@ -54,9 +54,8 @@ struct Run<'a> {
     catalog: &'a IcebergRestCatalog,
     contract: &'a LakehouseTableContract,
     shape: &'a TableShape,
-    /// The link methods in force (`parcel-lineage.contract.json`), and the rules version they make.
+    /// The link methods in force (`parcel-lineage.contract.json`).
     methods: &'a [LinkMethod],
-    rules: &'a str,
 }
 
 impl Run<'_> {
@@ -90,18 +89,12 @@ async fn derive_one(
     run: &Run<'_>,
     group: &LineageGroup,
     pins: LineagePins,
+    methods: &[LinkMethod],
 ) -> anyhow::Result<Value> {
     let staged = {
         let stage = run.stage()?;
         load_inputs(&stage, LAKEHOUSE_CATALOG, group, pins)?;
-        stage_group(
-            &stage,
-            run.shape,
-            group,
-            pins,
-            run.methods,
-            chrono::Utc::now(),
-        )?
+        stage_group(&stage, run.shape, group, pins, methods, chrono::Utc::now())?
     };
     let appended = match &staged.file {
         None => false,
@@ -176,22 +169,28 @@ async fn run_pair(
             from_start,
         };
         let mut entry = group_json(&group.from_sido, &group.to_sido);
-        let is_held = {
+        let (reaching, is_held) = {
             let stage = run.stage()?;
+            // The methods the group's rows depend on: a change to another one leaves it as it is.
+            let reaching = methods_reaching(&stage, pins, &group, run.methods)?;
+            let rules = rules_version(&reaching);
+            entry.insert("rules_version".to_owned(), json!(rules));
             // Official evidence that changed after the group was derived: a withdrawn 동 pair, a
             // renumber the provider published late (root ADR-0329 §3 and its 2026-11-25 revision), or
             // relation lines a new history edition changed.
             let since = superseded_since(&stage, pins, &group.from_sido)?
                 .max(number_changes_since(&stage, pins, &group)?)
                 .max(relations_since(&stage, pins, &group)?);
-            is_held(&stage, &group, run.rules, since)?
+            // No method reaches the group: nothing to derive.
+            let held = reaching.is_empty() || is_held(&stage, &group, &rules, since)?;
+            (reaching, held)
         };
         if is_held {
             held.push(Value::Object(entry));
         } else if Instant::now() >= deadline {
             deferred.push(Value::Object(entry));
         } else {
-            match derive_one(run, &group, pins).await? {
+            match derive_one(run, &group, pins, &reaching).await? {
                 Value::Object(outcome) => {
                     entry.extend(outcome);
                     derived.push(Value::Object(entry));
@@ -257,7 +256,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         &LakehouseRead::from_env()?,
     )?);
     let methods = link_methods()?;
-    let rules = rules_version(&methods);
     let run = Run {
         stage: &stage,
         committer: &committer,
@@ -265,7 +263,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         contract,
         shape: &shape,
         methods: &methods,
-        rules: &rules,
     };
     // The editions the collector accepted count as the contract's own (root ADR-0635).
     let source = crate::vworld_parcel_edition_collect::source_contract_read().await?;
@@ -297,7 +294,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         "deferred": count(&pairs, "deferred"),
         "unpaired": unpaired_lots(&pairs),
         "waiting": waiting,
-        "rules_version": rules,
+        "link_methods": rules_version(&methods),
     });
     let mut summary = json!({"job": "derive-parcel-lineage", "engine": "duckdb", "pairs": pairs});
     if let (Value::Object(summary), Value::Object(totals)) = (&mut summary, totals.clone()) {
