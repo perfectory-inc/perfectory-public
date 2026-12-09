@@ -994,6 +994,65 @@ def coverage_codes(name, source, dated, step):
     return codes
 
 
+def lake_session():
+    """A DuckDB session on both catalogs for a read-only measurement: (contracts, relation, step), or None when the
+    catalogs do not attach. `relation(table, required=True)` names the table on this catalog when it has rows here,
+    else on Basin, else None (a failed check when required); `step(label, sql)` runs a statement as a check and gives
+    its rows, or None when it fails."""
+    with open(TABLE_CONTRACTS, encoding="utf-8") as file:
+        contracts = json.load(file)["contracts"]
+    con = duckdb_connect()
+    con.execute("SET preserve_insertion_order=false")
+    os.environ["SHOW_ERROR_MESSAGES"] = "true"
+    ok, run = attach_both(con)
+    if not ok:
+        return None
+
+    def relation(table, required=True):
+        for catalog in ("lk", "basin"):
+            status, rows = run(f"SELECT count(*) FROM (SELECT 1 FROM {catalog}.{table} LIMIT 1)")
+            if status == 200 and rows[0][0]:
+                return f"{catalog}.{table}"
+        if required:
+            check(f"{table} has rows on a catalog", "lk or basin", None)
+        else:
+            emit(note=f"{table} has no rows on either catalog, it is left out")
+        return None
+
+    def step(label, sql):
+        status, rows = run(sql)
+        return rows if check(label, 200, status) else None
+
+    return contracts, relation, step
+
+
+def recorded_history(relation, step):
+    """The temp tables `hist` (pnu, changed, why: either end of a recorded number change, quarantined ones left out,
+    and of a lineage link) and `code_change` (old_code, new_code: the recorded 법정동 code changes), each empty when
+    its table has no rows; False when a statement fails."""
+    changes = relation("silver.parcel_number_change_history", required=False)
+    lineage = relation("silver.parcel_lineage", required=False)
+    code_changes = relation("silver.legal_dong_code_change", required=False)
+    lineage_date = DATED_STRING.format(column="effective_date")
+    recorded = [*([f"SELECT old_pnu AS pnu, changed_on AS changed, reason_code AS why FROM {changes} "
+                   "WHERE quarantine_reason IS NULL AND old_pnu IS NOT NULL",
+                   f"SELECT new_pnu, changed_on, reason_code FROM {changes} "
+                   "WHERE quarantine_reason IS NULL AND new_pnu IS NOT NULL"] if changes else []),
+                *([f"SELECT predecessor_pnu, {lineage_date}, relation FROM {lineage} WHERE predecessor_pnu IS NOT NULL",
+                   f"SELECT successor_pnu, {lineage_date}, relation FROM {lineage} WHERE successor_pnu IS NOT NULL"]
+                  if lineage else [])]
+    for label, sql in (
+            ("the recorded changes", "CREATE TEMP TABLE hist (pnu VARCHAR, changed DATE, why VARCHAR)"),
+            *((("the recorded changes, read", f"INSERT INTO hist {select}") for select in recorded)),
+            ("the code changes", "CREATE TEMP TABLE code_change (old_code VARCHAR, new_code VARCHAR)"),
+            *((("the code changes, read", f"INSERT INTO code_change SELECT DISTINCT old_code, new_code FROM "
+                                         f"{code_changes} WHERE old_code IS NOT NULL AND new_code IS NOT NULL "
+                                         "AND old_code <> new_code"),) if code_changes else ())):
+        if step(label, sql) is None:
+            return False
+    return True
+
+
 def step_lake_parcel_coverage():
     """How complete today's parcels are, read only: the current polygons against the land register (NA/29), the
     individual land price (NA/6), the land characteristics (NA/4), the land use plan (NA/14) and the building register
@@ -1007,47 +1066,14 @@ def step_lake_parcel_coverage():
     (COVERAGE_CODES), for its current rows (the latest edition) and its other rows (the past years, by the year of
     their edition), and of those how many reach a current polygon as they are and once the recorded code change
     (silver.legal_dong_code_change) rewrites their code."""
-    with open(TABLE_CONTRACTS, encoding="utf-8") as file:
-        contracts = json.load(file)["contracts"]
-    con = duckdb_connect()
-    con.execute("SET preserve_insertion_order=false")
-    os.environ["SHOW_ERROR_MESSAGES"] = "true"
-    ok, run = attach_both(con)
-    if not ok:
+    session = lake_session()
+    if session is None:
         return
-
-    def relation(table, required=True):
-        for catalog in ("lk", "basin"):
-            status, rows = run(f"SELECT count(*) FROM (SELECT 1 FROM {catalog}.{table} LIMIT 1)")
-            if status == 200 and rows[0][0]:
-                return f"{catalog}.{table}"
-        if required:
-            check(f"{table} has rows on a catalog", "lk or basin", None)
-        else:
-            emit(note=f"coverage: {table} has no rows on either catalog, its changes are left out")
-        return None
-
-    def step(label, sql):
-        status, rows = run(sql)
-        return rows if check(label, 200, status) else None
-
+    contracts, relation, step = session
     polygons = relation(COVERAGE_POLYGONS)
-    if not polygons:
-        return
-    changes = relation("silver.parcel_number_change_history", required=False)
-    lineage = relation("silver.parcel_lineage", required=False)
     official = relation("silver.legal_dong_code")
-    if not official:
+    if not polygons or not official or not recorded_history(relation, step):
         return
-    code_changes = relation("silver.legal_dong_code_change", required=False)
-    lineage_date = DATED_STRING.format(column="effective_date")
-    recorded = [*([f"SELECT old_pnu AS pnu, changed_on AS changed, reason_code AS why FROM {changes} "
-                   "WHERE quarantine_reason IS NULL AND old_pnu IS NOT NULL",
-                   f"SELECT new_pnu, changed_on, reason_code FROM {changes} "
-                   "WHERE quarantine_reason IS NULL AND new_pnu IS NOT NULL"] if changes else []),
-                *([f"SELECT predecessor_pnu, {lineage_date}, relation FROM {lineage} WHERE predecessor_pnu IS NOT NULL",
-                   f"SELECT successor_pnu, {lineage_date}, relation FROM {lineage} WHERE successor_pnu IS NOT NULL"]
-                  if lineage else [])]
     for label, sql in (
             ("the polygons' editions", f"CREATE TEMP TABLE poly_edition AS SELECT sido_code, max(valid_from_utc) AS "
                                        f"edition FROM {polygons} GROUP BY sido_code"),
@@ -1055,15 +1081,9 @@ def step_lake_parcel_coverage():
                                      f"edition FROM {polygons} p JOIN poly_edition e ON p.sido_code = e.sido_code "
                                      f"AND p.valid_from_utc = e.edition WHERE p.pnu IS NOT NULL"),
             ("the polygons' 시군구", "CREATE TEMP TABLE poly_area AS SELECT DISTINCT substr(pnu, 1, 5) AS sigungu FROM poly"),
-            ("the recorded changes", "CREATE TEMP TABLE hist (pnu VARCHAR, changed DATE, why VARCHAR)"),
-            *((("the recorded changes, read", f"INSERT INTO hist {select}") for select in recorded)),
             ("the codes in force", f"CREATE TEMP TABLE official AS SELECT region_cd AS code, status = '{IN_FORCE}' AS "
                                    f"in_force FROM {official} WHERE snapshot_date = (SELECT max(snapshot_date) FROM "
-                                   f"{official})"),
-            ("the code changes", "CREATE TEMP TABLE code_change (old_code VARCHAR, new_code VARCHAR)"),
-            *((("the code changes, read", f"INSERT INTO code_change SELECT DISTINCT old_code, new_code FROM "
-                                         f"{code_changes} WHERE old_code IS NOT NULL AND new_code IS NOT NULL "
-                                         "AND old_code <> new_code"),) if code_changes else ())):
+                                   f"{official})")):
         if step(label, sql) is None:
             return
     rows = step("the polygons' editions, listed", "SELECT sido_code, CAST(edition AS DATE)::VARCHAR, "
@@ -1127,10 +1147,222 @@ def step_lake_parcel_coverage():
              examples=[dict(zip(("side", "cause", "sigungu", "polygon_edition", "source_edition", "row_edition",
                                  "changed", "why"), row, strict=True)) for row in examples], codes=codes)
 
+# What the declared placing rules leave, measured before any matching engine is chosen for it (root ADR-0646,
+# coordinator 2026-12-09: an exact unique match on declared fields is a plain declared rule, an engine only where the
+# remainder's volume and variety call for one). Nothing here places a row, and no PNU is written out.
+#
+# Inference B: a parcel gone from one polygon edition to the next, and one new in it, neither named by a recorded change
+# nor under a changed 법정동 code, matched on the same 시군구, land category and area (each PNU's latest
+# silver.land_characteristic row): the gone parcels by how many new ones match them, and whether that one match is
+# matched by nothing else.
+INFERENCE_TRAITS = "silver.land_characteristic"
+INFERENCE_B_SHAPE = """CASE
+    WHEN k.category IS NULL OR k.area IS NULL THEN 'no_traits'
+    WHEN c.matches IS NULL THEN 'no_match'
+    WHEN c.matches = 1 AND c.sole AND c.same_dong THEN 'unique_both_ways_same_dong'
+    WHEN c.matches = 1 AND c.sole THEN 'unique_both_ways_other_dong'
+    WHEN c.matches = 1 THEN 'unique_one_way'
+    WHEN c.matches <= 5 THEN 'several_2_5'
+    ELSE 'several_6_plus' END"""
+# A lot or address text's class (the hidden-rules inventory's B4 classes), first match wins.
+TEXT_SHAPE = r"""CASE
+    WHEN {text} IS NULL OR trim({text}) = '' THEN 'empty'
+    WHEN regexp_matches({text}, '외\s*\d+\s*필지') THEN 'several_lots'
+    WHEN regexp_matches({text}, '\*') THEN 'masked'
+    WHEN regexp_matches({text}, '(?i)\d\s*(BL|블록|블럭|롯트|LOT)|(BL|블록|블럭)\s*\d') THEN 'block_lot'
+    WHEN regexp_matches({text}, '(^|\s)산\s*\d+(-\d+)?(번지)?(\s|,|$)') THEN 'mountain_lot'
+    WHEN regexp_matches({text}, '(^|\s)\d+(-\d+)?(번지)?(\s|,|$)') THEN 'plain_lot'
+    WHEN regexp_matches({text}, '(^|\s)[가-힣]\s*-\s*\d') THEN 'letter_lot'
+    ELSE 'no_lot' END"""
+# Each placing source: its table, its lot or address text, how a placed row was placed, its candidate count or None.
+PLACING_REMAINDERS = {
+    "court_auction": ("silver.court_auction_item", "representative_lot_raw", "pnu_basis", "pnu_candidate_count"),
+    "public_auction": ("silver.onbid_real_estate_item", "item_name", "pnu_basis", None),
+    "real_transaction": ("silver.real_transaction", "jibun_raw", "place_identity_grade", None),
+}
+CANDIDATES = ("CASE WHEN {count} IS NULL THEN NULL WHEN {count} <= 1 THEN {count}::VARCHAR WHEN {count} <= 5 THEN '2-5' "
+              "ELSE '6+' END")
+# A building or unit name as a key: spaces out, a 제 before a digit and the trailing 동 or 호 dropped, upper case.
+NAME_KEY = (r"upper(regexp_replace(regexp_replace(regexp_replace(coalesce({name}, ''), '\s', '', 'g'), '^제(\d)', '\1'), "
+            r"'{suffix}$', ''))")
+NAME_DIGITS = r"nullif(regexp_replace(coalesce({name}, ''), '\D', '', 'g'), '')"
+# A given name against the register's names on its PNU: the exact key, then the loose one (the 동's digits; for a unit,
+# its 호 alone).
+NAME_SHAPE = """CASE
+    WHEN m.names IS NULL THEN 'no_register_row'
+    WHEN m.exact = 1 THEN 'exact_unique'
+    WHEN m.exact > 1 THEN 'exact_several'
+    WHEN m.loose = 1 THEN 'loose_unique'
+    WHEN m.loose > 1 THEN 'loose_several'
+    WHEN m.names = 1 THEN 'sole_row_named_otherwise'
+    ELSE 'unmatched' END"""
+# The 동 and 호 a court auction item's printed address ends in.
+COURT_UNIT = r"(?:(\S+)동\s*)?(\S+)호(?:\s|,|\(|$)"
+# Each source of building names: its table, the rows that give one, its 동 text, its 호 text or None; the register's
+# table, its 동 column and its 호 column or None. A register row is read by the source's PNUs, so a building whose PNU
+# changed counts on its earlier PNU too.
+BUILDING_NAMES = {
+    "real_transaction_dong": ("silver.real_transaction", "apt_dong IS NOT NULL AND trim(apt_dong) <> ''", "apt_dong", None,
+                              "silver.building_register_title", "dong_name_raw", None),
+    "court_auction_unit": ("silver.court_auction_item", f"regexp_matches(print_address_raw, '{COURT_UNIT}')",
+                           f"regexp_extract(print_address_raw, '{COURT_UNIT}', 1)",
+                           f"regexp_extract(print_address_raw, '{COURT_UNIT}', 2)",
+                           "silver.building_register_exclusive_unit", "dong_name", "ho_name"),
+}
+
+
+def name_keys(dong, unit):
+    """A building name's exact and loose keys (NAME_SHAPE): its 동 key and digits; for a unit, its 동 and 호 keys
+    together and its 호 key alone."""
+    exact = NAME_KEY.format(name=dong, suffix="동")
+    if unit is None:
+        return exact, NAME_DIGITS.format(name=dong)
+    unit_key = NAME_KEY.format(name=unit, suffix="호")
+    return f"{exact} || '|' || {unit_key}", unit_key
+
+
+def inference_b(polygons, traits, step):
+    """Inference B's volume and shape (INFERENCE_B_SHAPE) by 시도 and polygon edition pair, emitted; False when a
+    statement fails."""
+    sidos = step("the polygons' 시도", f"SELECT DISTINCT sido_code FROM {polygons} WHERE sido_code IS NOT NULL ORDER BY 1")
+    if sidos is None or step("the parcels gone or new", "CREATE TEMP TABLE moved (sido VARCHAR, a DATE, b DATE, "
+                             "side VARCHAR, pnu VARCHAR)") is None:
+        return False
+    for (sido,) in sidos:
+        for label, sql in (
+                (f"{sido}: editions", "CREATE OR REPLACE TEMP TABLE ed AS SELECT DISTINCT CAST(valid_from_utc AS DATE) "
+                                      f"AS edition, pnu FROM {polygons} WHERE sido_code = '{sido}' AND pnu IS NOT NULL"),
+                (f"{sido}: edition pairs", "CREATE OR REPLACE TEMP TABLE pairs AS SELECT a, b FROM (SELECT edition AS a, "
+                 "lead(edition) OVER (ORDER BY edition) AS b FROM (SELECT DISTINCT edition FROM ed)) WHERE b IS NOT NULL"),
+                (f"{sido}: parcels gone or new", f"INSERT INTO moved SELECT '{sido}', p.a, p.b, 'gone', x.pnu FROM pairs p "
+                 "JOIN ed x ON x.edition = p.a WHERE NOT EXISTS (SELECT 1 FROM ed y WHERE y.edition = p.b AND y.pnu = x.pnu) "
+                 f"UNION ALL SELECT '{sido}', p.a, p.b, 'new', y.pnu FROM pairs p JOIN ed y ON y.edition = p.b "
+                 "WHERE NOT EXISTS (SELECT 1 FROM ed x WHERE x.edition = p.a AND x.pnu = y.pnu)")):
+            if step(label, sql) is None:
+                return False
+    for label, sql in (
+            ("the changed codes they are under", "CREATE TEMP TABLE recoded AS SELECT DISTINCT m.code, m.side FROM "
+             "(SELECT DISTINCT substr(pnu, 1, 10) AS code, side FROM moved) m JOIN code_change c ON starts_with(m.code, "
+             "CASE m.side WHEN 'gone' THEN c.old_code ELSE c.new_code END)"),
+            ("the unexplained", "CREATE TEMP TABLE loose AS SELECT m.* FROM moved m WHERE NOT EXISTS (SELECT 1 FROM hist h "
+             "WHERE h.pnu = m.pnu) AND NOT EXISTS (SELECT 1 FROM recoded r WHERE r.code = substr(m.pnu, 1, 10) "
+             "AND r.side = m.side)"),
+            ("their traits", "CREATE TEMP TABLE trait AS SELECT pnu, arg_max(land_category_code, source_snapshot_id) AS "
+             f"category, arg_max(round(area_m2, 1), source_snapshot_id) AS area FROM {traits} WHERE (row_state IS NULL "
+             "OR row_state <> 'removed') AND pnu IN (SELECT pnu FROM loose) GROUP BY pnu"),
+            ("keyed", "CREATE TEMP TABLE keyed AS SELECT l.*, substr(l.pnu, 1, 5) AS sigungu, t.category, t.area "
+                      "FROM loose l LEFT JOIN trait t ON t.pnu = l.pnu"),
+            ("matched", "CREATE TEMP TABLE matched AS SELECT g.a, g.pnu AS gone, n.pnu AS new, substr(g.pnu, 1, 10) = "
+             "substr(n.pnu, 1, 10) AS same_dong FROM keyed g JOIN keyed n ON n.side = 'new' AND n.sido = g.sido AND "
+             "n.a = g.a AND n.sigungu = g.sigungu AND n.category = g.category AND n.area = g.area WHERE g.side = 'gone'"),
+            ("shaped", "CREATE TEMP TABLE shaped AS SELECT k.sido, k.sigungu, k.a, k.b, k.pnu, " + INFERENCE_B_SHAPE +
+             " AS shape FROM keyed k LEFT JOIN (SELECT gone, a, count(*) AS matches, bool_and(per_new = 1) AS sole, "
+             "bool_and(same_dong) AS same_dong FROM (SELECT *, count(*) OVER (PARTITION BY a, new) AS per_new FROM "
+             "matched) GROUP BY ALL) c ON c.gone = k.pnu AND c.a = k.a WHERE k.side = 'gone'")):
+        if step(label, sql) is None:
+            return False
+    totals = step("gone or new, counted", "SELECT m.sido, m.a::VARCHAR, m.b::VARCHAR, m.side, count(*), count(l.pnu) "
+                  "FROM moved m LEFT JOIN loose l ON l.sido = m.sido AND l.a = m.a AND l.side = m.side AND l.pnu = m.pnu "
+                  "GROUP BY ALL")
+    shapes = step("the unexplained gone, by match", "SELECT sido, a::VARCHAR, shape, count(*) FROM shaped GROUP BY ALL")
+    examples = step("the unexplained gone, examples", "SELECT shape, sigungu, a::VARCHAR, b::VARCHAR FROM (SELECT *, "
+                    "row_number() OVER (PARTITION BY shape ORDER BY hash(pnu)) AS n FROM shaped) WHERE n <= 2 ORDER BY 1")
+    if None in (totals, shapes, examples):
+        return False
+    by_sido = {}
+    for sido, a, b, side, moved, unexplained in totals:
+        pair = by_sido.setdefault(sido, {}).setdefault(a, {"to": b})
+        pair[side], pair[f"{side}_unexplained"] = moved, unexplained
+    for sido, a, shape, count in shapes:
+        by_sido[sido][a].setdefault("gone_unexplained_by_match", {})[shape] = count
+    emit(note="inference: B", traits=traits, by_sido=dict(sorted(by_sido.items())),
+         examples=[dict(zip(("shape", "sigungu", "from", "to"), row, strict=True)) for row in examples])
+    return True
+
+
+def step_lake_place_inference_shape():
+    """The volume and shape of what the declared placing rules leave, read only, before any matching engine is chosen
+    (root ADR-0646): inference B by 시도 and polygon edition pair (inference_b); each placing source's rows by how they
+    were placed and, unplaced, by reason, text class (TEXT_SHAPE) and candidate count, with three digit-masked texts of
+    each class; and the building 동 and unit 호 names sources give against the register's (NAME_SHAPE), with five that
+    match none. Each table is read on this catalog when it has rows here, else on Basin."""
+    session = lake_session()
+    if session is None:
+        return
+    contracts, relation, step = session
+    polygons = relation(COVERAGE_POLYGONS)
+    traits = relation(INFERENCE_TRAITS)
+    if not polygons or not traits or not recorded_history(relation, step) or not inference_b(polygons, traits, step):
+        return
+
+    def current(table, condition="TRUE"):
+        source = relation(table)
+        if source is None:
+            return None
+        template = contracts[table].get("current_rows_sql")
+        if not check(f"{table} has a current-row rule", True, bool(template)):
+            return None
+        return template.replace("{columns}", "*").replace("{source}", source).replace("{filter}", condition)
+
+    for name, (table, text, basis, candidates) in PLACING_REMAINDERS.items():
+        rows = current(table)
+        shape = TEXT_SHAPE.format(text="text")
+        if rows is None or step(f"{name}: placing", f"CREATE OR REPLACE TEMP TABLE placings AS SELECT {basis} AS basis, "
+                                f"pnu_unresolved_reason AS reason, pnu IS NOT NULL AS placed, CASE WHEN pnu IS NULL THEN "
+                                f"{text} END AS text, CASE WHEN pnu IS NULL THEN "
+                                f"{CANDIDATES.format(count=candidates) if candidates else 'NULL'} END AS candidates, "
+                                f"count(*) AS n FROM ({rows}) GROUP BY ALL") is None:
+            continue
+        counts = step(f"{name}: placing, counted", f"SELECT basis, reason, placed, CASE WHEN NOT placed THEN {shape} END, "
+                      "candidates, sum(n) FROM placings GROUP BY ALL")
+        examples = step(f"{name}: unplaced, examples", f"SELECT shape, left(regexp_replace(text, '\\d', '9', 'g'), 60) "
+                        f"FROM (SELECT {shape} AS shape, text, row_number() OVER (PARTITION BY {shape} ORDER BY "
+                        "hash(text)) AS k FROM placings WHERE NOT placed) WHERE k <= 3 ORDER BY 1, 2")
+        if counts is None or examples is None:
+            continue
+        placed, unplaced = {}, {}
+        for how, reason, is_placed, text_shape, bucket, n in counts:
+            if is_placed:
+                placed[how or "unrecorded"] = placed.get(how or "unrecorded", 0) + n
+            else:
+                into = unplaced.setdefault(reason or "unrecorded", {}).setdefault(text_shape, {})
+                into[bucket or "-"] = into.get(bucket or "-", 0) + n
+        emit(note=f"inference: {name} placing", table=table, placed=placed, unplaced=unplaced,
+             examples=[{"shape": text_shape, "text": masked} for text_shape, masked in examples])
+
+    for name, (table, gives, dong, unit, register, register_dong, register_unit) in BUILDING_NAMES.items():
+        given = current(table, f"pnu IS NOT NULL AND {gives}")
+        if given is None:
+            continue
+        (exact, loose), (register_exact, register_loose) = name_keys(dong, unit), name_keys(register_dong, register_unit)
+        if step(f"{name}: names given", f"CREATE OR REPLACE TEMP TABLE named AS SELECT pnu, {exact} AS k, {loose} AS d, "
+                f"count(*) AS n FROM ({given}) GROUP BY ALL") is None:
+            continue
+        registered = current(register, "pnu IN (SELECT pnu FROM named)")
+        if registered is None or step(f"{name}: names registered", "CREATE OR REPLACE TEMP TABLE registered AS SELECT "
+                                      f"pnu, {register_exact} AS k, {register_loose} AS d FROM ({registered})") is None:
+            continue
+        if step(f"{name}: names matched", "CREATE OR REPLACE TEMP TABLE name_shape AS SELECT s.*, " + NAME_SHAPE +
+                " AS shape FROM named s LEFT JOIN (SELECT s2.pnu, s2.k, s2.d, count(*) AS names, count(*) FILTER "
+                "(WHERE r.k = s2.k) AS exact, count(*) FILTER (WHERE r.d = s2.d) AS loose FROM named s2 JOIN registered r "
+                "ON r.pnu = s2.pnu GROUP BY ALL) m ON m.pnu = s.pnu AND m.k = s.k AND m.d IS NOT DISTINCT FROM s.d") is None:
+            continue
+        counts = step(f"{name}: names, counted", "SELECT shape, count(*), sum(n) FROM name_shape GROUP BY 1 ORDER BY 1")
+        examples = step(f"{name}: names, examples", "SELECT s.k, s.d, (SELECT list_sort(list_distinct(list(r.k)))[1:5] "
+                        "FROM registered r WHERE r.pnu = s.pnu) FROM name_shape s WHERE shape IN ('unmatched', "
+                        "'sole_row_named_otherwise') ORDER BY hash(s.pnu, s.k) LIMIT 5")
+        if counts is None or examples is None:
+            continue
+        emit(note=f"inference: {name} names", table=table, register=register,
+             by_shape={shape: {"names": names, "rows": rows} for shape, names, rows in counts},
+             examples=[{"given": k, "loose": d, "registered": names} for k, d, names in examples])
+
+
 
 STEPS = {
     "health": lambda: step_health(),
     "lake-parcel-coverage": lambda: step_lake_parcel_coverage(),
+    "lake-place-inference-shape": lambda: step_lake_place_inference_shape(),
     "lake-mints": lambda count, workers="50", table="silver.w109_smoke": step_lake_mints(count, workers, table),
     "lake-migrate": lambda source: step_lake_migrate(source),
     "lake-migrate-history": lambda target: step_lake_migrate_history(target),
