@@ -52,7 +52,7 @@ identity-workspace-hack = { path = "crates/identity-workspace-hack" }
 anyhow = "1"
 async-trait = "0.1"
 # Every program's command line (root ADR-0410 R1).
-clap = { version = "4.6", features = ["derive"] }
+clap = { version = "4.6", features = ["derive", "env"] }
 axum = "0.8"
 aws-lc-rs = "1"
 base64 = "0.22"

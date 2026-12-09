@@ -1,6 +1,5 @@
 //! Identity API application state and production adapter composition.
 
-use std::env;
 use std::sync::Arc;
 
 use anyhow::{bail, Context};
@@ -264,7 +263,7 @@ impl ProductionConfig {
     /// # Errors
     /// Returns an error when required values are absent or the bootstrap tuple is incomplete.
     pub fn from_env() -> anyhow::Result<Self> {
-        Self::from_lookup(|name| env::var(name).ok())
+        Self::from_lookup(crate::environment::lookup)
     }
 
     fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> anyhow::Result<Self> {

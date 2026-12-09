@@ -1,6 +1,7 @@
 //! Leased, at-least-once publisher for Identity Platform outbox events.
 
 mod config;
+pub mod environment;
 mod http_publisher;
 mod postgres_outbox;
 mod shutdown;
