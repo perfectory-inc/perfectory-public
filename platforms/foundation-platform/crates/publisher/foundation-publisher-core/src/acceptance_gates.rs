@@ -120,6 +120,18 @@ pub fn threshold_for(gate: &str, key: &str) -> anyhow::Result<Bound> {
     threshold(gate, default)
 }
 
+/// The threshold `name` of the gate `gate` as a whole number, as declared: a bound on a count (rows).
+///
+/// # Errors
+/// The list does not declare the gate or the threshold, or its bound is not a whole non-negative number.
+pub fn threshold_count(gate: &str, name: &str) -> anyhow::Result<u64> {
+    let declared = named(gate, "thresholds", name)?;
+    Operator::ALL
+        .iter()
+        .find_map(|operator| declared[operator.key()].as_u64())
+        .with_context(|| format!("acceptance-gates.contract.json: {gate}.{name} is not a count"))
+}
+
 /// The argument `name` of the gate `gate` as a count: a whole, non-negative number (a minimum sample).
 ///
 /// # Errors
@@ -235,6 +247,8 @@ mod tests {
         );
         assert!(threshold_for("gold_unit_price_history_shrink", "gold.no_such_table").is_err());
         assert!(count("served_section_coverage", "min_region_pnus")? > 0);
+        assert!(threshold_count("legal_dong_full_table_size", "rows")? > 0);
+        assert!(threshold_count("legal_dong_full_table_size", "shrink_share").is_err());
         Ok(())
     }
 

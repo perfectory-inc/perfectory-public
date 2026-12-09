@@ -326,6 +326,124 @@
           }
         }
       }
+    },
+    {
+      "id": "legal_dong_full_table_size",
+      "name": "The 법정동 full table is whole",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "completeness",
+      "severity": "error",
+      "description": "The 법정동 전체 표 code.go.kr answers (every code, current and abolished): its row count, and how far it shrank from the last accepted table. The table lists abolished codes too, so it only grows; a smaller one is a broken response, not a real change. The collection refuses it before anything is staged.",
+      "businessImpact": "A broken response would retire every code it misses; refused, the accepted table stays.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0143-legal-dong-code-changes-come-from-code-go-kr.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py",
+          "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_code_snapshot_stage.rs"
+        ],
+        "thresholds": {
+          "rows": {
+            "measure": "the full table's rows",
+            "mustBeGreaterOrEqualTo": 50000,
+            "unit": "rows",
+            "reason": "The floor for the first run, when no previous table is accepted: 53,403 rows measured 2026-10-04, minus about 6%."
+          },
+          "shrink_share": {
+            "measure": "how many fewer rows than the last accepted table, as a share of it",
+            "mustBeLessOrEqualTo": 0.01,
+            "unit": "share",
+            "reason": "The table lists abolished codes too, so it only grows: a table smaller than the last accepted one by more than this share is a broken response, not a real change (the contract note of 2026-10-04, when the bound was set)."
+          }
+        }
+      }
+    },
+    {
+      "id": "legal_dong_pairing_land_polygons",
+      "name": "An edition's parcel boundaries are polygons",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "conformity",
+      "severity": "error",
+      "description": "The 지번 step of the legal-dong pairing reads each edition's parcels with their area from the boundary; a boundary that is not a polygon cannot be the same land, so the step skips and counts it (reported per edition). Of an edition's rows read, the share skipped this way.",
+      "businessImpact": "Past it the column is wrong, not a few rows, and pairs would be judged on missing land: the run is refused.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0144-region-code-changes-are-derived-from-downloaded-data-only.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py"
+        ],
+        "thresholds": {
+          "non_polygon_share": {
+            "measure": "an edition's parcels read whose boundary is not a polygon, as a share of them",
+            "mustBeLessOrEqualTo": 0.001,
+            "unit": "share",
+            "reason": "Review of PR #339: one point geometry failed the whole run; a handful are skipped and counted, and more than one in a thousand means the column, not a few rows, is wrong."
+          }
+        }
+      }
+    },
+    {
+      "id": "parcel_number_change_history_file",
+      "name": "A province's parcel number change file is whole",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "completeness",
+      "severity": "error",
+      "description": "Each province file of the vworld parcel number change history (토지이동이력): its rows, its quarantined rows (a blank or non-date LAND_MOV_YMD, malformed PNU parts, a date after the collection; kept with quarantine_reason, never evidence), and how far it shrank from the file it replaces. A file past a bound is refused whole before it is staged.",
+      "businessImpact": "A file whose layout moved would load its rows as evidence of parcel lineage; refused, the accepted file stays.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0113-parcel-lineage-absorbs-reorganizations-and-gates-every-map-bake.md"
+        },
+        {
+          "type": "decision",
+          "url": "docs/adr/0144-region-code-changes-are-derived-from-downloaded-data-only.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/infra/lakehouse/spark/jobs/vworld_parcel_number_change_history.py",
+          "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_number_change_history_stage.rs"
+        ],
+        "thresholds": {
+          "rows_per_file": {
+            "measure": "a province file's rows",
+            "mustBeGreaterOrEqualTo": 1,
+            "unit": "rows",
+            "reason": "제주 is the smallest real file (about 3 KiB); an empty file is no province."
+          },
+          "quarantined_share": {
+            "measure": "a file's quarantined rows, as a share of its rows",
+            "mustBeLessOrEqualTo": 0.005,
+            "unit": "share",
+            "reason": "Measured 2026-10-05 over all 19 시도 files: 0 to 1.46e-3 per file (경북 42 of 28,733; 충북 14 of 39,972; 경기 14 of 356,046); about three times the measured maximum. Judged only past quarantined_rows_floor."
+          },
+          "shrink_share": {
+            "measure": "how many fewer rows than the file it replaces, as a share of it",
+            "mustBeLessOrEqualTo": 0.01,
+            "unit": "share",
+            "reason": "The history only grows: a file with fewer rows than the one it replaces by more than this share is refused (the contract note of 2026-10-05, when the bound was set)."
+          }
+        },
+        "arguments": {
+          "quarantined_rows_floor": {
+            "value": 5,
+            "unit": "rows",
+            "reason": "A file is refused for its quarantined share only when more than this many rows are quarantined, so a few bad rows do not refuse a small 시도's file (제주 is about 3 KiB)."
+          }
+        }
+      }
     }
   ]
 }

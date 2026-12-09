@@ -30,6 +30,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
+import acceptance_gates
 import parcel_lineage as pl
 from parcel_land import jimok_of, wkb_area_m2  # noqa: F401 - the 지번 step reads both through this module
 from legal_dong_code_change_views import LEAF_LEVELS, STEWARD_SOURCE
@@ -244,22 +245,29 @@ def parse_full_table_html(text: str, contract: Mapping[str, Any]) -> list[dict[s
     return rows
 
 
-def check_table_size(row_count: int, previous_row_count: int | None, contract: Mapping[str, Any]) -> None:
-    """Refuses a full table below the contract's floor, or shrunk from the previous one.
+SIZE_GATE = "legal_dong_full_table_size"
+
+
+def table_size_bounds() -> tuple[acceptance_gates.Bound, acceptance_gates.Bound]:
+    """The full table's floor and the shrink it admits: the acceptance gate legal_dong_full_table_size."""
+    return acceptance_gates.threshold(SIZE_GATE, "rows"), acceptance_gates.threshold(SIZE_GATE, "shrink_share")
+
+
+def check_table_size(row_count: int, previous_row_count: int | None) -> None:
+    """Refuses a full table below the gate's floor, or shrunk from the previous one past it.
 
     The table lists abolished codes too, so it only grows. A smaller one is a broken response.
     """
 
-    bounds = contract["full_table"]["bounds"]
-    if row_count < bounds["min_rows"]:
-        raise TableShrunk(f"the full table has {row_count} rows, below the floor of {bounds['min_rows']}")
-    if previous_row_count:
-        allowed = previous_row_count * (1 - bounds["max_shrink_share"])
-        if row_count < allowed:
-            raise TableShrunk(
-                f"the full table has {row_count} rows, {previous_row_count - row_count} fewer than the "
-                f"previous {previous_row_count} (max shrink share {bounds['max_shrink_share']})"
-            )
+    floor, shrink = table_size_bounds()
+    if not floor.admits(row_count):
+        raise TableShrunk(f"the full table has {row_count} rows, below the floor (the acceptance gate {SIZE_GATE} "
+                          f"admits {floor})")
+    if previous_row_count and not shrink.admits((previous_row_count - row_count) / previous_row_count):
+        raise TableShrunk(
+            f"the full table has {row_count} rows, {previous_row_count - row_count} fewer than the "
+            f"previous {previous_row_count} (the acceptance gate {SIZE_GATE} admits a shrink {shrink})"
+        )
 
 
 # --- pairing ----------------------------------------------------------------------------------
@@ -1101,7 +1109,7 @@ def stage_handoff(collect_dir: Path, state_dir: Path, contract: Mapping[str, Any
     rows = parse_full_table_html(table_raw.decode("utf-8"), contract)
     accepted_path = state_dir / "accepted.json"
     accepted = json.loads(accepted_path.read_text(encoding="utf-8")) if accepted_path.exists() else None
-    check_table_size(len(rows), accepted["row_count"] if accepted else None, contract)
+    check_table_size(len(rows), accepted["row_count"] if accepted else None)
     digest = _rows_digest(rows)
     confirmed = {"checked_at_utc": now.isoformat(), "confirmed_by": "full", "full_checked_at_utc": now.isoformat()}
     if probe_dir is not None:

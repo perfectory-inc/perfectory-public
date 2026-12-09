@@ -71,14 +71,7 @@
     ]
   },
   "quarantine": {
-    "$comment": "Measured 2026-10-05 over all 19 시도 files: some rows carry a blank or non-date LAND_MOV_YMD (text in the date column, reasons 43/81), and one 서울 row of 41,450 has 3-digit 본번·부번. Per file the share is 0 to 1.46e-3 (경북 42 of 28,733; 충북 14 of 39,972; 경기 14 of 356,046). Such a row is kept with quarantine_reason set (unparseable_land_mov_ymd, malformed_pnu), never dropped and never used as evidence. A file with more than max_share (about three times the measured maximum) and more than max_rows_any_file quarantined rows is refused whole: then the layout moved, not a few rows. The row allowance keeps a few bad rows from refusing a small 시도's file (제주 is about 3 KiB). A date later than the day after the collection is quarantined too (implausible_land_mov_ymd): the provider cannot have recorded a change that has not happened.",
-    "max_share": 0.005,
-    "max_rows_any_file": 5
-  },
-  "bounds": {
-    "$comment": "A province file below min_rows_per_file is refused (제주 is the smallest real file: about 3 KiB). The history only grows; a file with fewer rows than the one it replaces by more than max_shrink_share is refused.",
-    "min_rows_per_file": 1,
-    "max_shrink_share": 0.01
+    "$comment": "Measured 2026-10-05 over all 19 시도 files: some rows carry a blank or non-date LAND_MOV_YMD (text in the date column, reasons 43/81), and one 서울 row of 41,450 has 3-digit 본번·부번. Such a row is kept with quarantine_reason set (unparseable_land_mov_ymd, malformed_pnu), never dropped and never used as evidence. A date later than the day after the collection is quarantined too (implausible_land_mov_ymd): the provider cannot have recorded a change that has not happened. How many quarantined rows refuse a file whole, its floor and its shrink are the acceptance gate parcel_number_change_history_file (contracts/acceptance-gates.contract.json, root ADR-0647)."
   },
   "silver_load": {
     "$comment": "The AWS lane run-parcel-number-change-history-silver (root ADR-0631, ADR-0626 §4; W121 2026-12-02): plan-silver-load-objects lists vworldkr__parcel_number_change_history in the ledger, leaves out the objects silver.parcel_number_change_history records, and fetches up to max_objects, oldest first: one release of the 시도 zips with the old-name files beside them fits one pass, compared one after another (root ADR-0318). The file key is the content-addressed key's and the provider's update day the ledger row's provider_updated_at. A file waiting past window_days unloaded fails the run after it is loaded: the load starts when its collector lands a release, and the window stays inside the horizon (lakehouse-maintenance.contract.json retain_days less 2, refused otherwise; W121e: 45 was refused at the first AWS run).",

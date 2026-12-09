@@ -48,7 +48,8 @@ COPY infra/datahub/dataset_names.py /opt/foundation-platform/current/infra/datah
 COPY scripts/ops/data-quality-check.py scripts/ops/internal_http.py /opt/foundation-platform/current/scripts/ops/
 # The lineage stewardship lane runs the legal-dong pairing rules as plain Python (no Spark; root ADR-0635):
 # the module and its whole import closure, at their place beside infra/lakehouse/contracts, which they read.
-COPY infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py \
+COPY infra/lakehouse/spark/jobs/acceptance_gates.py \
+     infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py \
      infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py \
      infra/lakehouse/spark/jobs/legal_dong_code_change_views.py \
      infra/lakehouse/spark/jobs/lineage_review_queue.py \

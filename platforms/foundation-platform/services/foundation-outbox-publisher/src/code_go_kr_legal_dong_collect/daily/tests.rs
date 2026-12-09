@@ -8,9 +8,10 @@ use std::{
 
 use anyhow::Context as _;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
+use foundation_publisher_core::acceptance_gates;
 use foundation_publisher_silver::{
     code_go_kr_legal_dong_contract::CONTRACT_JSON,
-    legal_dong_code_snapshot_stage::{rows_digest, FullTableContract},
+    legal_dong_code_snapshot_stage::{rows_digest, FullTableContract, SIZE_GATE},
 };
 use foundation_shared_kernel::ids::IngestionRunId;
 use serde_json::{json, Value as JsonValue};
@@ -88,10 +89,7 @@ fn codes(first: usize, count: usize) -> Vec<Vec<String>> {
 
 /// A full table at the contract's floor, plus `extra` codes.
 fn table(extra: usize) -> anyhow::Result<String> {
-    let contract: JsonValue = serde_json::from_str(CONTRACT_JSON)?;
-    let floor = contract["full_table"]["bounds"]["min_rows"]
-        .as_u64()
-        .context("min_rows")?;
+    let floor = acceptance_gates::threshold_count(SIZE_GATE, "rows")?;
     page(&codes(0, usize::try_from(floor)? + extra))
 }
 
