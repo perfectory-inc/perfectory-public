@@ -1,6 +1,7 @@
-//! Every setting the Identity API reads from the environment, declared once as a clap argument the environment
-//! gives (root ADR-0410 R1, W137b). The `from_lookup` builders are fed only through [`lookup`], so
-//! [`NAMES`] is what the program needs; their tests inject maps instead.
+//! Every setting the Identity API reads, declared once (root ADR-0410 R1, W137b).
+//!
+//! Each name is a clap argument the environment gives. The `from_lookup` builders are fed only through
+//! [`lookup`], so [`NAMES`] is what the program needs; their tests inject maps instead.
 
 use std::sync::OnceLock;
 
@@ -27,11 +28,10 @@ fn command() -> clap::Command {
         }))
 }
 
-/// The value of the declared setting `name`, when the environment holds it, as it holds it (a blank
-/// value is the builders' to refuse). The environment is read once: it does not change for the life
-/// of the process.
+/// The value of the declared setting `name`, when the environment holds it.
 ///
-/// A name not in [`NAMES`] is a programming error: a debug build stops on it, a release build reads
+/// The value is as the environment holds it (a blank value is the builders' to refuse). The environment
+/// is read once: it does not change for the life of the process. A name not in [`NAMES`] is a programming error: a debug build stops on it, a release build reads
 /// nothing.
 #[must_use]
 pub fn lookup(name: &str) -> Option<String> {
