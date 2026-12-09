@@ -19,13 +19,13 @@ use foundation_publisher_silver::{
     parcel_boundary_served_stage::{handoff_line, GEOMETRY_SRID, UNIT},
     parcel_nearby_stage::{NearbyPins, Source},
 };
+use foundation_shared_kernel::settings;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::{
     gold_versions_support::contract,
     kind_versions_build::{sido_range, BOUNDARY_SERVED_BUILD},
-    public_data_control_support::{optional_env_value, required_env_value},
 };
 
 const ENV: &str = "FOUNDATION_PLATFORM_PARCEL_BOUNDARY_HANDOFF_";
@@ -43,7 +43,15 @@ const COLUMNS: [&str; 6] = [
 ];
 
 fn env(name: &str) -> anyhow::Result<Option<String>> {
-    optional_env_value(&format!("{ENV}{name}"))
+    Ok(settings::one(&format!("{ENV}{name}"))?)
+}
+
+fn parsed<T>(name: &str) -> anyhow::Result<Option<T>>
+where
+    T: std::str::FromStr,
+    T::Err: std::fmt::Display,
+{
+    Ok(settings::one_parsed(&format!("{ENV}{name}"))?)
 }
 
 /// One part of the handoff, as the summary records it.
@@ -129,16 +137,11 @@ impl Request {
     /// The request the `{ENV}` settings make.
     pub(crate) fn from_env() -> anyhow::Result<Self> {
         Ok(Self {
-            output: PathBuf::from(required_env_value(&format!("{ENV}OUTPUT_DIR"))?),
+            output: PathBuf::from(settings::required(&format!("{ENV}OUTPUT_DIR"))?),
             summary: env("SUMMARY")?.map(PathBuf::from),
-            parts_wanted: env("PARTS")?
-                .map(|value| value.parse::<u64>())
-                .transpose()?
-                .unwrap_or(DEFAULT_PARTS),
+            parts_wanted: parsed::<u64>("PARTS")?.unwrap_or(DEFAULT_PARTS),
             rehearsal: env("REHEARSAL_DIR")?.map(PathBuf::from),
-            snapshot: env("SNAPSHOT")?
-                .map(|value| value.parse::<i64>())
-                .transpose()?,
+            snapshot: parsed::<i64>("SNAPSHOT")?,
             sido: env("SIDO")?,
         })
     }

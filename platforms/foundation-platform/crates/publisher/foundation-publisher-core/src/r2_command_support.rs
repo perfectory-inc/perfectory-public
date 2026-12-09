@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    env, fs,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -27,15 +27,6 @@ pub fn write_json_file<T: Serialize>(path: &Path, value: &T) -> anyhow::Result<(
     fs::write(path, bytes).with_context(|| format!("failed to write {}", path.display()))
 }
 
-pub fn env_path(name: &str, default: &str) -> anyhow::Result<PathBuf> {
-    let value = match env::var(name) {
-        Ok(raw) if !raw.trim().is_empty() => raw,
-        Ok(_) | Err(env::VarError::NotPresent) => default.to_owned(),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    };
-    Ok(PathBuf::from(value))
-}
-
 pub fn utc_now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true)
 }
@@ -52,28 +43,6 @@ pub fn resolve_path(root: &Path, path: &Path) -> PathBuf {
         path.to_path_buf()
     } else {
         root.join(path)
-    }
-}
-
-pub fn env_bool(name: &str, default: bool) -> anyhow::Result<bool> {
-    match env::var(name) {
-        Ok(value) if value.trim().is_empty() => Ok(default),
-        Ok(value) => match value.trim().to_ascii_lowercase().as_str() {
-            "true" => Ok(true),
-            "false" => Ok(false),
-            _ => bail!("invalid {name} environment variable"),
-        },
-        Err(env::VarError::NotPresent) => Ok(default),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    }
-}
-
-pub fn optional_env(name: &str) -> anyhow::Result<Option<String>> {
-    match env::var(name) {
-        Ok(value) if value.trim().is_empty() => Ok(None),
-        Ok(value) => Ok(Some(value.trim().to_owned())),
-        Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
     }
 }
 
@@ -222,7 +191,7 @@ fn value_from_dotenv_or_env(
     if let Some(value) = values.get(name).filter(|value| !value.trim().is_empty()) {
         return Ok(Some(value.trim().to_owned()));
     }
-    optional_env(name)
+    Ok(foundation_shared_kernel::settings::one(name)?)
 }
 
 fn required_value_from_dotenv_or_env(
