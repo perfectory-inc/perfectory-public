@@ -61,7 +61,9 @@ REQUIREMENTS = "duckdb==2.0.0 --hash=sha256:e38daf0acbad9de7ce892d402b6840951929
 
 
 def container_memory_bytes():
-    """The task's memory limit (cgroup v2, then v1), or None outside a container."""
+    """The task's memory limit (cgroup v2, then v1, then the ECS task metadata endpoint's `Limits.Memory`), or None
+    outside a container. A Fargate container's own cgroup states no limit (the task's is on the cgroup above it), so
+    there the endpoint is where the limit is, as the lanes read it (process_memory.rs, W129 2026-12-05)."""
     for path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
         try:
             with open(path, encoding="utf-8") as file:
@@ -70,7 +72,15 @@ def container_memory_bytes():
             continue
         if text.isdigit() and int(text) < 1 << 50:
             return int(text)
-    return None
+    base = os.environ.get("ECS_CONTAINER_METADATA_URI_V4")
+    if not base:
+        return None
+    try:
+        with urllib.request.urlopen(f"{base}/task", timeout=2) as response:
+            memory = (json.load(response).get("Limits") or {}).get("Memory")
+    except (OSError, ValueError):
+        return None
+    return int(memory) << 20 if memory else None
 
 
 def duckdb_connect():
