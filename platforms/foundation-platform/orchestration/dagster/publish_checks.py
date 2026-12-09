@@ -38,6 +38,7 @@ import onbid_public_auction_document as onbid_document  # noqa: E402
 import platform_contracts  # noqa: E402
 
 # The examples a failing check records, so the failure names what to fix without a second query.
+# acceptance-gates: not a gate — how many examples a failure shows, not what it accepts.
 SAMPLE_LIMIT = 5
 
 

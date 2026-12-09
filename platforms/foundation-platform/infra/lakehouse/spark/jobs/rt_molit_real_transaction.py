@@ -452,9 +452,17 @@ def unmasked_unresolved_share(rows: Sequence[Mapping[str, Any]]) -> float:
     return sum(1 for r in lots if not r.get("pnu")) / len(lots) if lots else 0.0
 
 
-# The fewest unmasked lots whose share is read: 2 of an export are no rate (2026-11-05..08: 토지 매매 exports of
-# ~45,000 rows, all but 2 lots masked, both legal_dong_not_found, failed every run at a share of 1.0).
-MIN_UNMASKED_LOTS = 50
+# The acceptance gate the link bound is: its minimum sample of unmasked lots, with that number's reason, is
+# the gate's in contracts/acceptance-gates.contract.json (root ADR-0647), which the Rust load reads too.
+LINK_GATE = "real_transaction_unmasked_lot_link"
+
+
+def min_unmasked_lots() -> int:
+    """The fewest unmasked lots whose share is read (the gate's `min_unmasked_lots`)."""
+    # Here, not at import: the host's `python3 -I <job> tables` leaves this directory off sys.path.
+    import acceptance_gates  # noqa: PLC0415
+
+    return acceptance_gates.argument(LINK_GATE, "min_unmasked_lots")
 
 
 def below_link_bound(rows: Sequence[Mapping[str, Any]], bound: float) -> bool:
@@ -465,7 +473,7 @@ def below_link_bound(rows: Sequence[Mapping[str, Any]], bound: float) -> bool:
 def link_bound_breached(lots: int, unresolved: int, bound: float) -> bool:
     """Whether enough unmasked lots were read and too many of them found no current parcel."""
 
-    return lots >= MIN_UNMASKED_LOTS and unresolved / lots > bound
+    return lots >= min_unmasked_lots() and unresolved / lots > bound
 
 
 def link_bound(silver_load: Mapping[str, Any], dataset: str) -> float:

@@ -137,20 +137,20 @@ def publish(files: dict[str, str], now: datetime, previous: dict | None) -> tupl
 # Layout and write amplification (root ADR-0314 §3, §4). A table its readers prune by key is one
 # whose contract writes it range-distributed by its sort order: the leading sort column is its
 # cluster key. The layout measure is the one lakehouse_maintenance re-sorts a table on (root
-# ADR-0344 §5), loaded from beside this script in the release tree.
+# ADR-0344 §5), loaded from beside this script in the release tree; both bounds are acceptance gates,
+# their numbers and reasons in contracts/acceptance-gates.contract.json (root ADR-0647).
 CONTRACTS = "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-_LAYOUT = importlib.util.spec_from_file_location(
-    "table_layout", Path(__file__).resolve().parents[2] / "infra/lakehouse/spark/jobs/table_layout.py")
-table_layout = importlib.util.module_from_spec(_LAYOUT)
-_LAYOUT.loader.exec_module(table_layout)
+sys.path.append(str(Path(__file__).resolve().parents[2] / "infra/lakehouse/spark/jobs"))
+import acceptance_gates  # noqa: E402
+import table_layout  # noqa: E402
+
 REGION_DIGITS = table_layout.REGION_DIGITS
-REGION_READ_SHARE_LIMIT = table_layout.REGION_READ_SHARE_LIMIT
+REGION_READ_SHARE = table_layout.REGION_READ_SHARE
 region_read_share = table_layout.region_read_share
-# A commit that changed a share of the keys may add at most this many times that share of the
-# table's bytes; the share is floored, so a small table or change is not judged on noise. On
-# 2026-10-26 a 0.12% change added 100% of gold.parcel_panel's bytes.
-AMPLIFICATION_LIMIT = 10
-KEY_SHARE_FLOOR = 0.01
+# A commit that changed a share of the keys may add at most a bounded multiple of that share of the
+# table's bytes; the share is floored, so a small table or change is not judged on noise.
+AMPLIFICATION = acceptance_gates.threshold("write_amplification", "bytes_per_key_share")
+KEY_SHARE_FLOOR = acceptance_gates.argument("write_amplification", "key_share_floor")
 # The commit's own count of the keys it changed, a snapshot summary property its writer sets
 # (root ADR-0314 §4); a commit that lacks it cannot be judged and is named instead.
 KEYS_CHANGED = "foundation.keys-changed"
@@ -192,15 +192,15 @@ def layout_findings(table: str, key: str, bounds: list[tuple[str, str]], summary
     if summary is not None:
         byte_share, key_share = amplification(summary)
         if key_share is None:
-            if byte_share > REGION_READ_SHARE_LIMIT:
+            if not REGION_READ_SHARE.admits(byte_share):
                 notes.append(f"{table}: its last commit added {byte_share:.0%} of its bytes and does not say "
                              f"how many keys it changed ({KEYS_CHANGED})")
         elif operation == "overwrite":
             notes.append(f"{table}: its last commit was a full rebuild that changed {key_share:.2%} of its keys "
                          f"and wrote {byte_share:.0%} of its bytes")
-        elif byte_share > AMPLIFICATION_LIMIT * max(key_share, KEY_SHARE_FLOOR):
+        elif not AMPLIFICATION.admits(byte_share / max(key_share, KEY_SHARE_FLOOR)):
             failures.append(f"{table}: its last commit changed {key_share:.2%} of its keys and added "
-                            f"{byte_share:.0%} of its bytes (limit {AMPLIFICATION_LIMIT}x the key share, "
+                            f"{byte_share:.0%} of its bytes (limit {AMPLIFICATION.value:g}x the key share, "
                             f"floored at {KEY_SHARE_FLOOR:.0%})")
     return failures, notes
 

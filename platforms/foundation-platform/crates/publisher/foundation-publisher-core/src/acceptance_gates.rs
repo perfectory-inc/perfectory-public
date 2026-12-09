@@ -1,0 +1,198 @@
+//! The acceptance gates' numbers, read from their one list (root ADR-0647).
+//!
+//! `infra/lakehouse/contracts/acceptance-gates.contract.json` declares every bound that accepts or
+//! refuses data as one ODCS v3.1.0 `DataQuality` entry: what the gate measures, its numbers, and each
+//! number's unit and reason. A gate's code asks this module for its numbers by the gate's id and
+//! never writes one itself (`scripts/guard/acceptance-gates-come-from-the-list.sh`); the Python
+//! reader is `infra/lakehouse/spark/jobs/acceptance_gates.py`, over the same list. The gate is still
+//! judged where it runs, before anything is written; only its numbers live in the list.
+
+use std::fmt;
+use std::sync::OnceLock;
+
+use anyhow::{anyhow, bail, Context};
+use serde_json::Value;
+
+const LIST: &str =
+    include_str!("../../../../infra/lakehouse/contracts/acceptance-gates.contract.json");
+const SCHEMA_VERSION: &str = "foundation-platform.acceptance_gates.v1";
+
+/// An ODCS v3.1.0 `DataQualityOperators` comparison of a measured number with one bound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operator {
+    /// `mustBeLessThan`.
+    LessThan,
+    /// `mustBeLessOrEqualTo`.
+    LessOrEqualTo,
+    /// `mustBeGreaterThan`.
+    GreaterThan,
+    /// `mustBeGreaterOrEqualTo`.
+    GreaterOrEqualTo,
+}
+
+impl Operator {
+    const ALL: [Self; 4] = [
+        Self::LessThan,
+        Self::LessOrEqualTo,
+        Self::GreaterThan,
+        Self::GreaterOrEqualTo,
+    ];
+
+    const fn key(self) -> &'static str {
+        match self {
+            Self::LessThan => "mustBeLessThan",
+            Self::LessOrEqualTo => "mustBeLessOrEqualTo",
+            Self::GreaterThan => "mustBeGreaterThan",
+            Self::GreaterOrEqualTo => "mustBeGreaterOrEqualTo",
+        }
+    }
+
+    const fn symbol(self) -> &'static str {
+        match self {
+            Self::LessThan => "<",
+            Self::LessOrEqualTo => "<=",
+            Self::GreaterThan => ">",
+            Self::GreaterOrEqualTo => ">=",
+        }
+    }
+}
+
+/// One threshold of a gate: a measured value passes when `measured <operator> value`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bound {
+    /// How the measured value is compared.
+    pub operator: Operator,
+    /// What it is compared with.
+    pub value: f64,
+}
+
+impl Bound {
+    /// Whether `measured` passes the bound.
+    #[must_use]
+    pub const fn admits(self, measured: f64) -> bool {
+        match self.operator {
+            Operator::LessThan => measured < self.value,
+            Operator::LessOrEqualTo => measured <= self.value,
+            Operator::GreaterThan => measured > self.value,
+            Operator::GreaterOrEqualTo => measured >= self.value,
+        }
+    }
+}
+
+impl fmt::Display for Bound {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{} {}", self.operator.symbol(), self.value)
+    }
+}
+
+/// The threshold `name` of the gate `gate`, with the one ODCS operator it is compared by.
+///
+/// # Errors
+/// The list does not declare the gate or the threshold, or the threshold has no single operator.
+pub fn threshold(gate: &str, name: &str) -> anyhow::Result<Bound> {
+    let declared = named(gate, "thresholds", name)?;
+    let mut compared = Operator::ALL.into_iter().filter_map(|operator| {
+        declared[operator.key()]
+            .as_f64()
+            .map(|value| Bound { operator, value })
+    });
+    match (compared.next(), compared.next()) {
+        (Some(bound), None) => Ok(bound),
+        _ => bail!(
+            "acceptance-gates.contract.json: {gate}.{name} needs exactly one numeric ODCS operator"
+        ),
+    }
+}
+
+/// The argument `name` of the gate `gate`: a parameter of its measure (a floor, a minimum sample).
+///
+/// # Errors
+/// The list does not declare the gate or the argument, or the argument's value is not a number.
+pub fn argument(gate: &str, name: &str) -> anyhow::Result<f64> {
+    named(gate, "arguments", name)?["value"]
+        .as_f64()
+        .with_context(|| {
+            format!("acceptance-gates.contract.json: {gate}.{name} has no numeric value")
+        })
+}
+
+fn named(gate: &str, section: &str, name: &str) -> anyhow::Result<&'static Value> {
+    let entry = list()?["gates"]
+        .as_array()
+        .context("acceptance-gates.contract.json holds no gates")?
+        .iter()
+        .find(|entry| entry["id"] == gate)
+        .with_context(|| {
+            format!("acceptance-gates.contract.json declares no acceptance gate {gate}")
+        })?;
+    let declared = &entry["implementation"][section][name];
+    if declared.is_null() {
+        bail!("acceptance-gates.contract.json: acceptance gate {gate} declares no {section} entry {name}");
+    }
+    Ok(declared)
+}
+
+/// The list, parsed once per process (it changes only with a release).
+fn list() -> anyhow::Result<&'static Value> {
+    static PARSED: OnceLock<Result<Value, String>> = OnceLock::new();
+    PARSED
+        .get_or_init(|| {
+            let list: Value = serde_json::from_str(LIST).map_err(|error| error.to_string())?;
+            if list["schema_version"] == SCHEMA_VERSION {
+                Ok(list)
+            } else {
+                Err(format!("schema_version is not {SCHEMA_VERSION}"))
+            }
+        })
+        .as_ref()
+        .map_err(|error| anyhow!("acceptance-gates.contract.json: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_threshold_compares_by_its_declared_operator() -> anyhow::Result<()> {
+        let bound = threshold("gold_versions_changed_key_share", "changed_key_share")?;
+        assert_eq!(bound.operator, Operator::LessOrEqualTo);
+        assert!(bound.admits(bound.value));
+        assert!(!bound.admits(bound.value + 0.01));
+        assert_eq!(bound.to_string(), format!("<= {}", bound.value));
+        let strict = threshold("parcel_source_resolution", "resolved_share_drop")?;
+        assert_eq!(strict.operator, Operator::LessThan);
+        assert!(!strict.admits(strict.value));
+        Ok(())
+    }
+
+    #[test]
+    fn every_declared_number_reads() -> anyhow::Result<()> {
+        let gates = list()?["gates"].as_array().context("no gates")?;
+        assert!(!gates.is_empty());
+        for entry in gates {
+            let gate = entry["id"].as_str().context("a gate without an id")?;
+            for name in entry["implementation"]["thresholds"]
+                .as_object()
+                .into_iter()
+                .flat_map(serde_json::Map::keys)
+            {
+                threshold(gate, name)?;
+            }
+            for name in entry["implementation"]["arguments"]
+                .as_object()
+                .into_iter()
+                .flat_map(serde_json::Map::keys)
+            {
+                argument(gate, name)?;
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_undeclared_gate_or_number_is_an_error_not_a_default() {
+        assert!(threshold("no_such_gate", "no_such_bound").is_err());
+        assert!(threshold("write_amplification", "no_such_bound").is_err());
+        assert!(argument("write_amplification", "no_such_argument").is_err());
+    }
+}

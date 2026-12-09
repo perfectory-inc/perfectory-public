@@ -1,0 +1,37 @@
+import sys
+import unittest
+from pathlib import Path
+
+JOBS_DIR = Path(__file__).resolve().parents[1] / "jobs"
+sys.path.insert(0, str(JOBS_DIR))
+
+import acceptance_gates  # noqa: E402
+
+
+class AcceptanceGatesTest(unittest.TestCase):
+    def test_a_threshold_compares_by_its_declared_operator(self) -> None:
+        bound = acceptance_gates.threshold("gold_versions_changed_key_share", "changed_key_share")
+        self.assertEqual(bound.operator, "mustBeLessOrEqualTo")
+        self.assertTrue(bound.admits(bound.value))
+        self.assertFalse(bound.admits(bound.value + 0.01))
+        self.assertEqual(str(bound), f"<= {bound.value:g}")
+
+    def test_a_strict_bound_refuses_its_own_value(self) -> None:
+        bound = acceptance_gates.threshold("parcel_source_resolution", "resolved_share_drop")
+        self.assertEqual(bound.operator, "mustBeLessThan")
+        self.assertFalse(bound.admits(bound.value))
+
+    def test_an_argument_is_its_value(self) -> None:
+        self.assertEqual(acceptance_gates.argument("real_transaction_unmasked_lot_link", "min_unmasked_lots"), 50)
+
+    def test_an_undeclared_gate_or_number_is_an_error_not_a_default(self) -> None:
+        with self.assertRaisesRegex(KeyError, "no acceptance gate 'no_such_gate'"):
+            acceptance_gates.gate("no_such_gate")
+        with self.assertRaisesRegex(KeyError, "declares no threshold 'no_such_bound'"):
+            acceptance_gates.threshold("write_amplification", "no_such_bound")
+        with self.assertRaisesRegex(KeyError, "declares no argument 'no_such_argument'"):
+            acceptance_gates.argument("write_amplification", "no_such_argument")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,87 @@
+# ADR 0647: 받아들임 관문은 목록 하나의 ODCS 품질 항목이고, 관문은 그 숫자를 읽어 쓰기 전에 판정한다
+
+- Status: Accepted
+- Date: 2026-12-09
+- Builds on: [ADR-0123](./0123-data-contracts-are-generated-odcs-from-the-two-sources-that-already-own-the-facts.md)(데이터 계약은 ODCS),
+  [ADR-0415](./0415-every-dataset-group-is-one-declared-definition-and-every-copy-is-generated-from-it.md)(definitions 가 자산 검사를 붙인다),
+  [ADR-0001](./0001-monorepo-governance-and-conventions.md)(지킴이 정책)
+
+## Context
+
+데이터를 받아들이거나 거절하는 문턱(받아들임 관문)이 흩어져 있다. 2026-12-09 origin/main 을 쟀다(숨은 규칙 목록 3번).
+
+1. **코드에 박힌 숫자 9개, 파일 6개.**
+
+   | 파일 | 숫자 | 무엇 |
+   |---|---|---|
+   | orchestration/dagster/place_identity_checks.py | 0.01, 50, 4 | 원천 행의 필지 해석률이 떨어진 폭, 최소 건수, 잡음 폭 |
+   | infra/lakehouse/spark/jobs/rt_molit_real_transaction.py | 50 | 실거래 미해석률을 읽는 최소 지번 수 |
+   | crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs | 50 | 같은 규칙의 Rust 사본(목록에 없던 것) |
+   | services/foundation-outbox-publisher/src/gold_versions_support.rs | 0.5 | Gold versions 한 커밋이 바꿀 수 있는 키 비율 |
+   | scripts/ops/shape-ledger-check.py | 10, 0.01 | 쓰기 증폭 배수와 키 비율 바닥 |
+   | infra/lakehouse/spark/jobs/table_layout.py | 0.5 | 한 지역 읽기가 여는 파일 비율(목록에 없던 것) |
+
+   실거래 최소 지번 수는 Python 적재와 Rust 적재에 따로 적혀 있었다. 둘을 같은 값으로 묶는 것이 없었다.
+2. **계약 파일에 선언된 문턱 약 57개, 파일 7개.** gold-panel-rebuild(9), 실거래 silver_load(4), 법정동(4),
+   지번 변경 이력(4), 연속지적도 판(5), r2 컷오버(1), 공공데이터 파일 bounds(30). 칸 이름이 파일마다 다르고
+   (`max_row_loss_fraction`, `max_shrink_share`, `max_share`…), 이유가 적히지 않은 것이 20개가 넘는다.
+3. **형식 후보.**
+
+   | 후보 | 주는 것 | 안 맞는 점 |
+   |---|---|---|
+   | Dagster asset check(1.13.27 소스 확인) | 실행, 심각도, blocking, Pipes `report_asset_check`, 검사 `metadata` | 문턱을 선언하는 형식이 없다. `build_metadata_bounds_checks`(beta)는 물질화가 끝난 뒤 메타데이터 한 값의 상하한만 보고, 이유 칸도 이전 평가와의 비교도 없다 |
+   | Soda Core(SodaCL) | 검사 선언과 SQL 스캔 | 쓰기 뒤 스캔뿐이라 쓰기 전에 막는 관문을 대신하지 못한다. 이전 값과의 비교는 Soda Cloud 몫이다. 엔진이 하나 더 생긴다 |
+   | ODCS v3.1.0 `DataQuality`(공식 JSON 스키마 확인) | id, 이름, 설명, dimension, 심각도, businessImpact, 근거 링크, 연산자 이름. 저장소의 계약 표준이다 | 우리 관문은 library 지표로 표현되지 않아 `type: custom` 이고, custom 에는 연산자 칸이 없다 |
+
+4. **판정 시점.** 쓰기는 append-only 다. 사후 검사가 실패해도 이미 붙은 버전은 지워지지 않고, blocking 검사는 아래 자산만
+   멈춘다. 지금 관문은 커밋 전에 실행을 멈추거나(Gold versions 바뀐 키), 다 쌓은 뒤 실패로 드러낸다(실거래 미해석률).
+
+## Decision
+
+1. **목록 하나.** `platforms/foundation-platform/infra/lakehouse/contracts/acceptance-gates.contract.json` 이 모든 받아들임
+   관문을 적는다. 관문 하나는 ODCS v3.1.0 `DataQuality` 항목 하나다(`type: custom`, `engine: foundation`).
+   - 무엇을 재는지는 `description`, 실패하면 생기는 일은 `businessImpact`, 결정은 `authoritativeDefinitions`(ADR)에 쓴다.
+   - 문턱은 `implementation.thresholds` 에 둔다. 하나마다 ODCS 연산자 이름 하나(`mustBeLessThan`,
+     `mustBeLessOrEqualTo`, `mustBeGreaterThan`, `mustBeGreaterOrEqualTo`)와 `measure`, `unit`, `reason` 을 쓴다.
+   - 재는 법의 숫자(바닥, 최소 표본)는 `implementation.arguments` 에 `value`, `unit`, `reason` 으로 쓴다.
+   - 잰 근거가 없는 숫자는 이유를 지어내지 않는다. 그 값을 넣은 커밋을 `reason` 에 적고 `measured: false` 로 둔다.
+   - 그 숫자를 읽는 파일은 `implementation.evaluatedBy` 에 적는다.
+2. **판정은 지금처럼 실행 안에서, 쓰기 전에 한다.** 숫자만 목록에서 읽는다.
+   - Python: `infra/lakehouse/spark/jobs/acceptance_gates.py`(표준 라이브러리만). `threshold(gate, name)` 은
+     `Bound`(`admits`), `argument(gate, name)` 은 값을 준다.
+   - Rust: `foundation_publisher_core::acceptance_gates`(`include_str!` 한 곳), 같은 두 함수.
+   - 목록에 없는 관문이나 숫자는 오류다. 기본값은 없다.
+3. **Dagster 에서 보인다.** asset_checks.py 의 검사 종류가 관문이면(`Kind.gate`) 그 검사의 metadata 에 관문의 문턱,
+   인자, 이유를 싣는다. 실행 안에서 판정하는 관문은 Pipes `report_asset_check` 로 결과를 보내고, 검사가 그것을 다시
+   보여 준다(load_checks·contract_checks 와 같은 길). 어느 자산이 어느 검사를 지는지는 계속 definitions 의
+   `asset_checks` 가 정한다(ADR-0415). 목록은 관문의 내용(측정, 문턱, 이유)만 맡는다.
+4. **지킴이.** `scripts/guard/acceptance-gates-come-from-the-list.sh` 가 세 가지를 지킨다.
+   - 목록의 모양: ODCS DataQuality 칸만, 고유한 id, ODCS dimension, 문턱마다 숫자 연산자 하나와 이유.
+   - 목록과 코드의 일치: `evaluatedBy` 파일이 있고 관문 id 를 쓰며, 선언된 숫자 이름을 그 파일 중 하나가 읽는다.
+   - 관문 코드(`evaluatedBy` 파일과 `orchestration/dagster/*_checks.py`, 시험 밖)에 숫자로 쓴 문턱이 없다:
+     문턱 이름(`MAX`·`MIN`·`LIMIT`·`FLOOR`·`SHARE`·`FRACTION` 등)의 상수에 숫자를 쓰지 않고, 0.0·1.0 이 아닌
+     소수와 비교하지 않는다. 관문이 아닌 숫자는 `acceptance-gates: <왜>` 표시를 단다.
+
+   실패가 막는 사고: 2026-12-09 관문의 숫자가 6개 파일에 박히고 5곳에 따로 선언되어, 실거래 최소 지번 수가
+   Python 과 Rust 에 두 번 적혔다. 한쪽만 바꾸면 다른 쪽은 옛 값을 지키고, 데이터가 무엇에 왜 묶였는지 한 곳에서 말할 수 없었다.
+5. **관문이 아닌 한도는 목록에 넣지 않는다.** 파일·행 크기, 실행당 개수, 재시도, 동시성, canary 요청 수, 증분과 전체를
+   가르는 비율(`max_changed_key_fraction`), 컴팩션 계기, 실패 메시지의 예시 수.
+6. **단계.** PR 하나씩, 값은 바꾸지 않는다.
+   1. 목록, 읽기 함수 둘, 코드의 숫자 9개, Dagster 검사 metadata, 지킴이(이 ADR 과 함께).
+   2. gold-panel-rebuild 의 9개.
+   3. 실거래, 법정동, 지번 변경 이력, 연속지적도 판, r2 컷오버의 18개.
+   4. 공공데이터 파일 bounds 의 30개(이유 출처 표시).
+   5. 실행 안 관문의 Pipes 보고, definitions 의 연결.
+
+   목록 말고 다른 곳에 문턱이 하나라도 남아 있으면 끝나지 않은 것이다.
+7. **범위 밖.** 표 계약의 `quality_gates` 는 숫자 없는 규칙 이름(unique, not null)이다. ODCS library 지표
+   (`duplicateValues`, `nullValues` mustBe 0)로 바꾸는 일은 따로 한다.
+
+## Consequences
+
+- 문턱을 바꾸는 것은 목록의 한 줄을 고치는 일이다. 이유가 그 옆에 있고, Python 과 Rust 가 같은 값을 읽는다.
+- Rust 는 목록을 컴파일 때 싣는다(`tools/build-coupling/compile-time-reads.txt` 한 줄). 목록이 바뀌면 그 크레이트를
+  다시 짓는다. 다른 계약 파일과 같다.
+- 호스트가 `python3 -I` 로 돌리는 작업(실거래 적재의 `tables`)은 작업 폴더가 sys.path 에 없다. 그런 모듈은
+  `acceptance_gates` 를 모듈 맨 위가 아니라 숫자가 필요한 함수 안에서 가져온다.
+- 계약 파일에 남은 문턱은 2~4단계가 옮긴다. 그때까지 지킴이는 코드의 숫자만 막는다.

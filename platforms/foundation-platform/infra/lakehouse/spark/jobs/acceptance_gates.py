@@ -1,0 +1,81 @@
+"""The acceptance gates' numbers, read from their one list (root ADR-0647).
+
+`contracts/acceptance-gates.contract.json` declares every bound that accepts or refuses data as one ODCS v3.1.0
+DataQuality entry: what the gate measures, its numbers, each number's unit and reason. A gate's code asks this
+module for its numbers by the gate's id and never writes one itself; scripts/guard/acceptance-gates-come-from-the-list.sh
+refuses a bound written as a number in a gate's code. The gate is still judged where it runs, before anything is
+written; only its numbers live in the list. No PySpark here: the shape-ledger check runs on the host without it.
+"""
+
+from __future__ import annotations
+
+import functools
+import json
+import operator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+SCHEMA_VERSION = "foundation-platform.acceptance_gates.v1"
+PATH = Path(__file__).resolve().parents[2] / "contracts" / "acceptance-gates.contract.json"
+# ODCS v3.1.0 DataQualityOperators, the ones that compare a measured number with one bound.
+OPERATORS = {
+    "mustBeLessThan": (operator.lt, "<"),
+    "mustBeLessOrEqualTo": (operator.le, "<="),
+    "mustBeGreaterThan": (operator.gt, ">"),
+    "mustBeGreaterOrEqualTo": (operator.ge, ">="),
+}
+
+
+@dataclass(frozen=True)
+class Bound:
+    """One threshold of a gate: a measured value passes when `measured <operator> value`."""
+
+    gate: str
+    name: str
+    operator: str
+    value: float
+
+    def admits(self, measured: float) -> bool:
+        return OPERATORS[self.operator][0](measured, self.value)
+
+    def __str__(self) -> str:
+        return f"{OPERATORS[self.operator][1]} {self.value:g}"
+
+
+@functools.cache
+def gates() -> dict[str, dict[str, Any]]:
+    """Gate id -> its entry, read once per process (the list changes only with a release)."""
+    declared = json.loads(PATH.read_text(encoding="utf-8"))
+    if declared.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError(f"{PATH.name}: schema_version {declared.get('schema_version')!r}, expected {SCHEMA_VERSION!r}")
+    return {entry["id"]: entry for entry in declared["gates"]}
+
+
+def gate(gate_id: str) -> dict[str, Any]:
+    """The entry of `gate_id`; a gate the list does not declare is an error, never a default."""
+    try:
+        return gates()[gate_id]
+    except KeyError:
+        raise KeyError(f"{PATH.name} declares no acceptance gate {gate_id!r}") from None
+
+
+def threshold(gate_id: str, name: str) -> Bound:
+    """The threshold `name` of `gate_id`, with the one ODCS operator it is compared by."""
+    entry = _named(gate_id, "thresholds", name)
+    compared = [key for key in OPERATORS if key in entry]
+    if len(compared) != 1:
+        raise ValueError(f"{PATH.name}: {gate_id}.{name} needs exactly one of {sorted(OPERATORS)}, has {compared}")
+    return Bound(gate_id, name, compared[0], entry[compared[0]])
+
+
+def argument(gate_id: str, name: str) -> float:
+    """The argument `name` of `gate_id`: a parameter of the measure (a floor, a minimum sample)."""
+    return _named(gate_id, "arguments", name)["value"]
+
+
+def _named(gate_id: str, section: str, name: str) -> dict[str, Any]:
+    try:
+        return gate(gate_id)["implementation"][section][name]
+    except KeyError:
+        raise KeyError(f"{PATH.name}: acceptance gate {gate_id!r} declares no {section[:-1]} {name!r}") from None

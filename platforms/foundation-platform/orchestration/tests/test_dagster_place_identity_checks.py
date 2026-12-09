@@ -35,6 +35,12 @@ class PlaceIdentityChecksTest(unittest.TestCase):
         Definitions(assets=observe_assets.observed_assets(jobs, graph), asset_checks=checks).resolve_asset_graph()
         specs = [spec for check in checks for spec in check.check_specs if spec.name in place_identity_checks.KINDS]
         self.assertTrue(specs and not any(spec.blocking for spec in specs), "showing resolved rows wins")
+        # Each carries its acceptance gate's numbers and their reasons (root ADR-0647), read from the list.
+        for spec in specs:
+            gate = spec.metadata["acceptance_gate"]
+            self.assertEqual(getattr(gate, "value", gate), place_identity_checks.GATE)
+            thresholds = spec.metadata["acceptance_gate_thresholds"].value
+            self.assertIn("reason", thresholds["resolved_share_drop"])
         self.assertEqual({spec.asset_key for spec in specs},
                          {keys[node] for node in ("silver-court-auction-item", "silver-court-auction-sale-result",
                                                   "silver-onbid-real-estate-item", "silver-real-transaction")})

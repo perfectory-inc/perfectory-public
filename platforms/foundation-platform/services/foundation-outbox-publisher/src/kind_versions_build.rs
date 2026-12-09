@@ -66,8 +66,8 @@ use crate::{
         VERSION_SEQ_PROPERTY,
     },
     gold_versions_support::{
-        contract, max_row_loss_fraction_of, served_edition, write_summary,
-        MAX_CHANGED_KEY_FRACTION, REBUILD_CONTRACT,
+        changed_key_share, contract, max_row_loss_fraction_of, served_edition, write_summary,
+        REBUILD_CONTRACT,
     },
 };
 
@@ -988,10 +988,11 @@ async fn run_by_sido(
             }
             #[allow(clippy::cast_precision_loss)]
             let fraction = sido_diff.keys() as f64 / rows_before as f64;
-            if explained.is_none() && fraction > MAX_CHANGED_KEY_FRACTION {
+            let bound = changed_key_share()?;
+            if explained.is_none() && !bound.admits(fraction) {
                 bail!(
-                    "{} of 시도 {sido}'s {rows_before} current rows of {table} changed ({fraction:.3}, over \
-                     {MAX_CHANGED_KEY_FRACTION}) with neither the code nor the served edition moved: \
+                    "{} of 시도 {sido}'s {rows_before} current rows of {table} changed ({fraction:.3}; the gate \
+                     admits {bound}) with neither the code nor the served edition moved: \
                      nothing of it was appended (root ADR-0564 §3.4)",
                     sido_diff.keys()
                 );

@@ -11,11 +11,15 @@ rules are checks too, declared from the contract files rather than a definition 
 A blocking check (`blocking: true`) fails with severity ERROR and, in a run that materializes its
 asset, stops everything downstream of it (Dagster's blocking asset checks); a non-blocking one reports
 with severity WARN only.
+
+A kind that is an acceptance gate names it (`Kind.gate`): its numbers are the gate's in
+contracts/acceptance-gates.contract.json (root ADR-0647), and each of its checks carries that entry's
+numbers and their reasons as the check's metadata, so the asset's page shows what it is held to and why.
 """
 
 from dataclasses import dataclass
 
-from dagster import AssetCheckExecutionContext, AssetCheckSeverity, asset_check
+from dagster import AssetCheckExecutionContext, AssetCheckSeverity, MetadataValue, asset_check
 
 import observe_assets
 
@@ -26,6 +30,8 @@ class Kind:
 
     description: str
     evaluate: object  # (context, Declared) -> AssetCheckResult
+    # The acceptance gate the kind is, by its id in the list (root ADR-0647); "" for a kind that is none.
+    gate: str = ""
 
 
 @dataclass(frozen=True)
@@ -96,8 +102,21 @@ def build(graph, declarations=None):
         checks.append(asset_check(
             asset=item.key(), name=item.check, blocking=item.blocking, description=kind.description,
             additional_deps=[item.key(node["id"]) for node in item.reads],
+            metadata=gate_metadata(kind.gate) if kind.gate else None,
         )(_evaluator(kind, item)))
     return checks
+
+
+def gate_metadata(gate_id):
+    """The acceptance gate's numbers and their reasons, as a check's metadata (the list's entry, root ADR-0647)."""
+    # Here, not at import: the Spark jobs directory is on the path only once publish_checks has run, and a
+    # first import of place_identity_checks reaches this module's end before it has.
+    import acceptance_gates  # noqa: PLC0415
+
+    implementation = acceptance_gates.gate(gate_id)["implementation"]
+    return {"acceptance_gate": gate_id,
+            **{f"acceptance_gate_{section}": MetadataValue.json(implementation[section])
+               for section in ("thresholds", "arguments") if section in implementation}}
 
 
 def _evaluator(kind, item):

@@ -4,6 +4,7 @@
 //! `place_id_versions_build` and `lineage_review_queue_versions_build`.
 
 use anyhow::Context;
+use foundation_publisher_core::acceptance_gates::{self, Bound};
 use foundation_publisher_silver::vworld_parcel_source_contract;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use serde_json::Value;
@@ -12,9 +13,12 @@ pub(crate) const PARCEL_SOURCE_CONTRACT: &str =
     include_str!("../../../infra/lakehouse/contracts/vworld-parcel-source-objects.json");
 pub(crate) const REBUILD_CONTRACT: &str =
     include_str!("../../../infra/lakehouse/contracts/gold-panel-rebuild.contract.json");
-/// Above this share of the current rows changed in one commit the run stops, unless the code or
-/// the served edition moved, which explains a change of any size (root ADR-0346, ADR-0564 §3-4).
-pub(crate) const MAX_CHANGED_KEY_FRACTION: f64 = 0.5;
+/// The share of the current rows one commit may change: past it the run stops, unless the code or
+/// the served edition moved, which explains a change of any size (root ADR-0346, ADR-0564 §3-4). The
+/// bound and its reason are the acceptance gate's (`acceptance-gates.contract.json`, root ADR-0647).
+pub(crate) fn changed_key_share() -> anyhow::Result<Bound> {
+    acceptance_gates::threshold("gold_versions_changed_key_share", "changed_key_share")
+}
 
 pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contracts()

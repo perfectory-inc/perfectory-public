@@ -188,9 +188,9 @@ fn a_lot_is_placed_on_a_served_parcel_and_the_month_is_compared_with_itself() ->
         linked.lots,
         linked.unresolved_lots,
         0.9
-    ));
-    assert!(!link_bound_breached(13, 13, 0.5));
-    assert!(link_bound_breached(50, 26, 0.5));
+    )?);
+    assert!(!link_bound_breached(13, 13, 0.5)?);
+    assert!(link_bound_breached(50, 26, 0.5)?);
     let placed = texts(
         &stage,
         "SELECT pnu, place_identity_grade, legal_dong_code, source_snapshot_id, row_state \

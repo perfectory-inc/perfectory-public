@@ -20,12 +20,12 @@ use super::{rehearsal::Rehearsal, Serves};
 use crate::{
     by_pnu_gateway_contract::ByPnuLane,
     gold_versions_commit as versions,
-    gold_versions_support::{contract, MAX_CHANGED_KEY_FRACTION},
+    gold_versions_support::{changed_key_share, contract},
 };
 
 /// The bounds of root ADR-0564 §3-4 on a commit of the whole table, against its base: it may not
 /// hold fewer current rows than `max_loss` allows, nor change more keys than
-/// [`MAX_CHANGED_KEY_FRACTION`] unless `explain` (asked only when there is a base) says why. Returns
+/// [`changed_key_share`] admits unless `explain` (asked only when there is a base) says why. Returns
 /// the explanation the commit records.
 ///
 /// # Errors
@@ -53,11 +53,12 @@ pub(super) fn whole_table_bounds(
     }
     #[allow(clippy::cast_precision_loss)]
     let fraction = keys_changed as f64 / (base.current_records.max(1)) as f64;
+    let bound = changed_key_share()?;
     match explain()? {
         Some(why) => Ok(Some(why)),
-        None if fraction > MAX_CHANGED_KEY_FRACTION => bail!(
-            "{keys_changed} of {table}'s {} current rows changed ({fraction:.3}, over \
-             {MAX_CHANGED_KEY_FRACTION}) with neither the code nor the served edition moved \
+        None if !bound.admits(fraction) => bail!(
+            "{keys_changed} of {table}'s {} current rows changed ({fraction:.3}; the gate admits \
+             {bound}) with neither the code nor the served edition moved \
              and nothing the kind declares explaining it: nothing was appended (root ADR-0564 \
              §3.4)",
             base.current_records

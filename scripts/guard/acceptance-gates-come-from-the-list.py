@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""An acceptance gate's numbers live in its one list and nowhere else (root ADR-0647).
+
+`platforms/foundation-platform/infra/lakehouse/contracts/acceptance-gates.contract.json` declares every bound
+that accepts or refuses data as one ODCS v3.1.0 DataQuality entry (`type: custom`, `engine: foundation`), its
+numbers in `implementation.thresholds` (one ODCS operator each) and `implementation.arguments`, every number
+with its unit and reason. This checker holds three things:
+
+1. The list's shape: only ODCS DataQuality keys, a unique snake_case id, a dimension ODCS names, an
+   `implementation` naming the files that read the gate (`evaluatedBy`), and on every threshold exactly one
+   numeric ODCS operator, a measure, a unit and a reason; on every argument a numeric value, a unit and a reason.
+2. The list and the code agree: every `evaluatedBy` file exists and names the gate's id, and every declared
+   number's name is written in one of them (a number no code reads is a dead declaration).
+3. The gate code holds no number of its own. In a gate's code (every `evaluatedBy` file, and the Dagster check
+   modules `orchestration/dagster/*_checks.py`), outside tests:
+   - no upper-case constant named like a bound (`MAX`, `MIN`, `LIMIT`, `FLOOR`, `CEILING`, `BOUND`,
+     `THRESHOLD`, `SIGMAS`, `TOLERANCE`, `SHARE`, `FRACTION` as a word of its name) is bound to a number
+     literal (Python `NAME = 0.5`, Rust `const NAME: f64 = 0.5;`);
+   - no comparison is made with a fractional literal other than 0.0 and 1.0 (`share > 0.25`).
+   A number that is no gate's (a sample size of a failure message, a grammar's largest lot number) carries
+   `acceptance-gates: <why>` on its line or the line above.
+
+What failing this prevents: on 2026-12-09 the gates' numbers were written in 6 files and declared in 5 other
+places, and the 실거래 load's minimum sample of unmasked lots was written twice, once in the Python load and once
+in the Rust load, with nothing holding the two to the same value; a bound changed in one place kept its old value
+in the other, and no one could say from one place what the data was held to or why.
+
+    acceptance-gates-come-from-the-list.py <repository root>
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import re
+import sys
+
+AREA = "platforms/foundation-platform"
+LIST = f"{AREA}/infra/lakehouse/contracts/acceptance-gates.contract.json"
+SCHEMA_VERSION = "foundation-platform.acceptance_gates.v1"
+CHECK_MODULES = f"{AREA}/orchestration/dagster"
+MARKER = "acceptance-gates:"
+# ODCS v3.1.0 DataQuality: the keys a quality entry may hold, the dimensions it names, the operators that compare
+# a measured number with one bound (odcs-json-schema-v3.1.0.json, DataQuality and DataQualityOperators).
+QUALITY_KEYS = {"id", "name", "description", "dimension", "severity", "businessImpact", "authoritativeDefinitions",
+                "customProperties", "tags", "type", "unit", "method", "schedule", "scheduler", "engine",
+                "implementation"}
+DIMENSIONS = {"accuracy", "completeness", "conformity", "consistency", "coverage", "timeliness", "uniqueness"}
+OPERATORS = ("mustBeLessThan", "mustBeLessOrEqualTo", "mustBeGreaterThan", "mustBeGreaterOrEqualTo")
+GATE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
+BOUND_WORD = r"(?:MAX|MIN|LIMIT|FLOOR|CEILING|BOUND|THRESHOLD|SIGMAS|TOLERANCE|SHARE|FRACTION)"
+BOUND_NAME = re.compile(rf"(?:^|_){BOUND_WORD}(?:_|$)")
+NUMBER = r"-?(?:\d[\d_]*)?\.?\d[\d_]*(?:[eE][-+]?\d+)?(?:_?(?:f32|f64|u\d+|i\d+|usize|isize))?"
+PY_CONSTANT = re.compile(rf"^([A-Z][A-Z0-9_]*)\s*(?::\s*[^=]+)?=\s*({NUMBER})\s*$")
+RS_CONSTANT = re.compile(rf"^(?:pub(?:\([^)]*\))?\s+)?(?:const|static)\s+([A-Z][A-Z0-9_]*)\s*:[^=]+=\s*({NUMBER})\s*;$")
+FRACTION = r"(?:\d+\.\d+|\.\d+)(?:[eE][-+]?\d+)?"
+COMPARED = re.compile(rf"(?:(?<![-=<>!])(?:<=?|>=?)(?![=>])\s*-?({FRACTION}))|(?:({FRACTION})\s*(?:<=?|>=?)(?![=>]))")
+STRING = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'')
+TEST_PATH = re.compile(r"(^|/)(tests?|fixtures?)/|(^|/)test_[^/]*\.py$|_test\.py$|(^|/|_)tests?\.rs$")
+
+
+def shape(declared: dict) -> list[str]:
+    """What is wrong with the list's shape (rule 1)."""
+    errors = []
+    if declared.get("schema_version") != SCHEMA_VERSION:
+        errors.append(f"schema_version is not {SCHEMA_VERSION}")
+    gates = declared.get("gates")
+    if not isinstance(gates, list) or not gates:
+        return [*errors, "it declares no gates"]
+    seen = set()
+    for entry in gates:
+        gate = entry.get("id", "<no id>")
+        where = f"gate {gate}"
+        if not isinstance(gate, str) or not GATE_ID.match(gate):
+            errors.append(f"{where}: an id is snake_case")
+        if gate in seen:
+            errors.append(f"{where}: declared twice")
+        seen.add(gate)
+        errors += [f"{where}: {key} is no ODCS DataQuality key" for key in sorted(set(entry) - QUALITY_KEYS)]
+        if entry.get("type") != "custom" or entry.get("engine") != "foundation":
+            errors.append(f"{where}: an acceptance gate is type custom, engine foundation")
+        if entry.get("dimension") not in DIMENSIONS:
+            errors.append(f"{where}: dimension {entry.get('dimension')!r} is none of ODCS's {sorted(DIMENSIONS)}")
+        for key in ("name", "description", "severity"):
+            if not isinstance(entry.get(key), str) or not entry[key].strip():
+                errors.append(f"{where}: no {key}")
+        implementation = entry.get("implementation")
+        if not isinstance(implementation, dict):
+            errors.append(f"{where}: no implementation")
+            continue
+        readers = implementation.get("evaluatedBy")
+        if not isinstance(readers, list) or not readers or not all(isinstance(path, str) for path in readers):
+            errors.append(f"{where}: implementation.evaluatedBy names no file")
+        thresholds = implementation.get("thresholds", {})
+        arguments = implementation.get("arguments", {})
+        if not thresholds and not arguments:
+            errors.append(f"{where}: it declares no number")
+        for name, bound in thresholds.items():
+            compared = [key for key in OPERATORS if key in bound]
+            if len(compared) != 1 or not _number(bound[compared[0]]):
+                errors.append(f"{where}: threshold {name} needs exactly one numeric ODCS operator of {OPERATORS}")
+            errors += _explained(where, f"threshold {name}", bound, ("measure", "unit", "reason"))
+        for name, argument in arguments.items():
+            if not _number(argument.get("value")):
+                errors.append(f"{where}: argument {name} has no numeric value")
+            errors += _explained(where, f"argument {name}", argument, ("unit", "reason"))
+    return errors
+
+
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _explained(where: str, what: str, entry: dict, keys: tuple[str, ...]) -> list[str]:
+    return [f"{where}: {what} has no {key}" for key in keys
+            if not isinstance(entry.get(key), str) or not entry[key].strip()]
+
+
+def agreement(root: pathlib.Path, declared: dict) -> list[str]:
+    """Where the list and the code disagree (rule 2)."""
+    errors = []
+    for entry in declared.get("gates", []):
+        gate = entry.get("id")
+        implementation = entry.get("implementation") or {}
+        texts = []
+        for path in implementation.get("evaluatedBy") or []:
+            file = root / path
+            if not file.is_file():
+                errors.append(f"gate {gate}: evaluatedBy {path} is no file")
+                continue
+            text = file.read_text(encoding="utf-8")
+            texts.append(text)
+            if f'"{gate}"' not in text:
+                errors.append(f'gate {gate}: evaluatedBy {path} never names "{gate}"')
+        for section in ("thresholds", "arguments"):
+            for name in implementation.get(section, {}):
+                if texts and not any(f'"{name}"' in text for text in texts):
+                    errors.append(f'gate {gate}: no evaluatedBy file reads its {section[:-1]} "{name}"')
+    return errors
+
+
+def gate_code(root: pathlib.Path, declared: dict) -> list[pathlib.Path]:
+    """The files a gate's numbers are read in: every evaluatedBy file and the Dagster check modules."""
+    paths = {root / path for entry in declared.get("gates", [])
+             for path in (entry.get("implementation") or {}).get("evaluatedBy") or []}
+    paths |= set((root / CHECK_MODULES).glob("*_checks.py"))
+    return sorted(path for path in paths if path.is_file()
+                  and not TEST_PATH.search(path.relative_to(root).as_posix()))
+
+
+def written_numbers(path: pathlib.Path, relative: str) -> list[str]:
+    """The bounds `path` writes as numbers (rule 3)."""
+    errors = []
+    rust = path.suffix == ".rs"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    in_tests = False
+    for number, line in enumerate(lines, 1):
+        if rust and re.match(r"^\s*#\[cfg\(test\)\]", line):
+            in_tests = True  # a Rust file's own tests module ends it
+        if in_tests:
+            break
+        if MARKER in line or (number > 1 and MARKER in lines[number - 2]):
+            continue
+        code = _code(line, rust)
+        if not code.strip():
+            continue
+        constant = (RS_CONSTANT if rust else PY_CONSTANT).match(code.strip() if rust else code)
+        if constant and BOUND_NAME.search(constant.group(1)):
+            errors.append(f"{relative}:{number}: {constant.group(1)} = {constant.group(2)} is a bound written as "
+                          "a number; declare it in the acceptance-gate list and read it from there")
+            continue
+        for match in COMPARED.finditer(code):
+            literal = match.group(1) or match.group(2)
+            if float(literal) not in (0.0, 1.0):
+                errors.append(f"{relative}:{number}: a comparison with {literal} is a bound written as a number; "
+                              "declare it in the acceptance-gate list and read it from there")
+    return errors
+
+
+def _code(line: str, rust: bool) -> str:
+    """The line without its string literals and its comment."""
+    stripped = STRING.sub('""', line)
+    comment = stripped.find("//" if rust else "#")
+    return stripped if comment < 0 else stripped[:comment]
+
+
+def main(argv: list[str]) -> int:
+    root = pathlib.Path(argv[1] if len(argv) > 1 else pathlib.Path(__file__).resolve().parents[2]).resolve()
+    path = root / LIST
+    if not path.is_file():
+        print(f"FAIL acceptance-gates-come-from-the-list: {LIST} is missing", file=sys.stderr)
+        return 1
+    declared = json.loads(path.read_text(encoding="utf-8"))
+    errors = [f"{LIST}: {error}" for error in shape(declared)]
+    errors += [f"{LIST}: {error}" for error in agreement(root, declared)]
+    for file in gate_code(root, declared):
+        errors += written_numbers(file, file.relative_to(root).as_posix())
+    for error in errors:
+        print(f"FAIL acceptance-gates-come-from-the-list: {error}", file=sys.stderr)
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

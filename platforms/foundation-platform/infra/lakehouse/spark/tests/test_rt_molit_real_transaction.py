@@ -241,7 +241,7 @@ class LinksPlaces(unittest.TestCase):
         absent = {**masked, "pnu_unresolved_reason": "legal_dong_not_found"}
         # 2026-11-08: a 토지 매매 month, every lot masked but two, both unresolved.
         self.assertFalse(job.below_link_bound([masked] * 1000 + [absent] * 2, 0.25))
-        self.assertTrue(job.below_link_bound([masked] * 1000 + [absent] * job.MIN_UNMASKED_LOTS, 0.25))
+        self.assertTrue(job.below_link_bound([masked] * 1000 + [absent] * job.min_unmasked_lots(), 0.25))
 
 
 class ParsesInTheWorker(unittest.TestCase):

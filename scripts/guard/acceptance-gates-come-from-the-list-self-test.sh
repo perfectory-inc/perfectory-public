@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Proves acceptance-gates-come-from-the-list.sh (root ADR-0647) passes a gate whose code reads its numbers from
+# the list, and refuses a bound written as a number in gate code, a list entry without its reason, a gate its
+# code never names, and a number no code reads.
+set -euo pipefail
+. "$(dirname "$0")/lib/fixture-repo.sh"
+
+guard="$(cd "$(dirname "$0")" && pwd)/acceptance-gates-come-from-the-list.sh"
+fixture_root
+test_root="$FIXTURE_ROOT"
+trap 'rm -rf -- "$test_root"' EXIT
+
+fail() {
+  echo "FAIL acceptance-gates-come-from-the-list-self-test: $*" >&2
+  exit 1
+}
+
+area=platforms/foundation-platform
+list=$area/infra/lakehouse/contracts/acceptance-gates.contract.json
+code=$area/src/synthetic_gate.py
+
+# A fixture tree in $1: one gate, its Python reader, and a Dagster check module.
+build() {
+  local repo="$1"
+  mkdir -p "$repo/$area/infra/lakehouse/contracts" "$repo/$area/src" "$repo/$area/orchestration/dagster"
+  cat >"$repo/$list" <<'JSON'
+{"schema_version": "foundation-platform.acceptance_gates.v1",
+ "gates": [{"id": "synthetic_share", "name": "Synthetic share", "type": "custom", "engine": "foundation",
+            "dimension": "completeness", "severity": "error", "description": "A synthetic gate.",
+            "implementation": {"evaluatedBy": ["platforms/foundation-platform/src/synthetic_gate.py"],
+                               "thresholds": {"share": {"measure": "a share", "mustBeLessOrEqualTo": 0.5,
+                                                        "unit": "share", "reason": "synthetic"}},
+                               "arguments": {"floor": {"value": 50, "unit": "rows", "reason": "synthetic"}}}}]}
+JSON
+  cat >"$repo/$code" <<'PY'
+import acceptance_gates
+
+GATE = "synthetic_share"
+SHARE = acceptance_gates.threshold(GATE, "share")
+FLOOR = acceptance_gates.argument(GATE, "floor")
+
+
+def judge(rows, share):
+    return rows >= FLOOR and SHARE.admits(share) and share > 0.0 and share <= 1.0
+PY
+  printf 'def check():
+    return "ok"  # 0.25 in a comment is no bound
+' >"$repo/$area/orchestration/dagster/synthetic_checks.py"
+}
+
+# Runs the guard on $1 and expects $2 (pass|fail); a refusal must say $3.
+expect() {
+  local repo="$1" verdict="$2" says="${3:-}" name refusal
+  name="${repo##*/}"
+  if bash "$guard" "$repo" >/dev/null 2>"$repo.err"; then
+    [ "$verdict" = pass ] || fail "accepted $name"
+  else
+    refusal="$(cat "$repo.err")"
+    [ "$verdict" = fail ] || fail "refused $name: $refusal"
+    grep -q -- "$says" "$repo.err" || fail "refused $name without saying '$says': $refusal"
+  fi
+}
+
+repo="$test_root/clean"
+build "$repo"
+expect "$repo" pass
+
+repo="$test_root/python-constant"
+build "$repo"
+printf 'MAX_SHARE = 0.5
+' >>"$repo/$code"
+expect "$repo" fail "MAX_SHARE = 0.5 is a bound written as a number"
+
+repo="$test_root/python-comparison"
+build "$repo"
+printf 'def other(share):
+    return share > 0.25
+' >>"$repo/$code"
+expect "$repo" fail "a comparison with 0.25"
+
+repo="$test_root/check-module-constant"
+build "$repo"
+printf 'ROW_LIMIT: int = 3
+' >>"$repo/$area/orchestration/dagster/synthetic_checks.py"
+expect "$repo" fail "ROW_LIMIT = 3 is a bound"
+
+repo="$test_root/rust-constant"
+build "$repo"
+mkdir -p "$repo/$area/crates/synthetic/src"
+printf '// "synthetic_share" reads "share" and "floor"
+pub const MIN_LOTS: u64 = 50;
+fn f(x: f64) -> f64 { x }
+' \
+  >"$repo/$area/crates/synthetic/src/lib.rs"
+sed -i 's#"evaluatedBy": \["platforms/foundation-platform/src/synthetic_gate.py"\]#"evaluatedBy": ["platforms/foundation-platform/src/synthetic_gate.py", "platforms/foundation-platform/crates/synthetic/src/lib.rs"]#' \
+  "$repo/$list"
+expect "$repo" fail "MIN_LOTS = 50 is a bound"
+
+repo="$test_root/marked"
+build "$repo"
+printf '# acceptance-gates: not a gate, how many examples a failure shows.
+SAMPLE_LIMIT = 5
+' >>"$repo/$code"
+expect "$repo" pass
+
+repo="$test_root/no-reason"
+build "$repo"
+sed -i 's/"unit": "rows", "reason": "synthetic"/"unit": "rows"/' "$repo/$list"
+expect "$repo" fail "argument floor has no reason"
+
+repo="$test_root/two-operators"
+build "$repo"
+sed -i 's/"mustBeLessOrEqualTo": 0.5,/"mustBeLessOrEqualTo": 0.5, "mustBeGreaterThan": 0.1,/' "$repo/$list"
+expect "$repo" fail "threshold share needs exactly one numeric ODCS operator"
+
+repo="$test_root/not-odcs"
+build "$repo"
+sed -i 's/"severity": "error",/"severity": "error", "threshold": 0.5,/' "$repo/$list"
+expect "$repo" fail "threshold is no ODCS DataQuality key"
+
+repo="$test_root/unnamed-gate"
+build "$repo"
+sed -i 's/GATE = "synthetic_share"/GATE = "synthetic_" + "share"/' "$repo/$code"
+expect "$repo" fail 'never names "synthetic_share"'
+
+repo="$test_root/dead-number"
+build "$repo"
+sed -i 's/FLOOR = acceptance_gates.argument(GATE, "floor")/FLOOR = acceptance_gates.argument(GATE, FLOOR_NAME)/' "$repo/$code"
+expect "$repo" fail 'no evaluatedBy file reads its argument "floor"'
+
+echo "acceptance-gates-come-from-the-list-self-test: ok"

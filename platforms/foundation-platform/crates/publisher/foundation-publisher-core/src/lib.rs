@@ -27,6 +27,7 @@
 //! snapshot scans, the Gold profile store and building link evidence. This crate depends on no lane;
 //! a module two lanes need comes down here.
 
+pub mod acceptance_gates;
 pub mod building_link_evidence;
 pub mod by_pnu_gateway_contract;
 pub mod compose_labels;
