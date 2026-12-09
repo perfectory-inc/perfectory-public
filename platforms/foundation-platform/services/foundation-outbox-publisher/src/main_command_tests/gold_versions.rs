@@ -74,6 +74,15 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
             Command::BuildParcelBoundaryServedVersions,
         ),
         ("run-tile-step", Command::RunTileStep),
+        (
+            "build-administrative-boundary-versions",
+            Command::BuildAdministrativeBoundaryVersions,
+        ),
+        (
+            "build-industrial-complex-boundary-versions",
+            Command::BuildIndustrialComplexBoundaryVersions,
+        ),
+        ("run-map-edit-fold", Command::RunMapEditFold),
     ] {
         assert_eq!(
             parse_command(["foundation-outbox-publisher", name])?,

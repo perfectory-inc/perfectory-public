@@ -9,7 +9,7 @@
       "scope": "skip-if-unchanged",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "Fold staff polygon edits into the administrative boundary tiles (root ADR-0112).",
+      "description": "The admin unit's map-edit fold, on AWS the first unit of the lanes map_edit_ledger and map_edit_stale (W135, root ADR-0618 addendum 6; publisher run-map-edit-fold, which folds admin then complex): each hour it judges the edits of gold.administrative_boundary at its head as that head was built (the pins its commit records, map_edit_fold_stage, root ADR-0621) and appends to gold.map_edit_stale each edit whose outcome changed; then it appends to silver.map_edit_ledger the gateway's unfolded edits the ledger does not hold, each pinned to the source state it was made over. Its newly stale edits are its lane's summary check newly_stale, which the shared check alarm sends (alerts.py). The served versions build follows the ledger and the admin tile lane the build; the tile release records the fold in the gateway. The host's script (map-edit-fold.sh admin, its Spark served Gold and its own bake) is gone with it.",
       "systemd_service": "foundation-map-edit-fold@admin.service",
       "systemd_timer": null,
       "state_paths": [
@@ -45,8 +45,9 @@
         "map-edit-store-to-silver-map-edit-ledger",
         "silver-map-edit-ledger-to-gold-map-edit-stale",
         "gold-map-edit-stale-to-map-edit-stale-alert",
-        "silver-map-edit-ledger-to-gold-administrative-boundary-served",
-        "gold-administrative-boundary-served-to-admin-tiles"
+        "gold-administrative-boundary-served-versions-to-gold-map-edit-stale",
+        "silver-administrative-boundary-to-gold-map-edit-stale",
+        "reference-legal-dong-code-snapshot-to-gold-map-edit-stale"
       ],
       "enabled": false,
       "enabled_since": null,
@@ -55,7 +56,7 @@
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when an operator edits the map (root ADR-0112): `unchanged` is its normal outcome. That it keeps finishing is the done bound."
       },
-      "disabled_reason": "Its input silver.administrative_boundary moved to the Lakekeeper catalog (B4c of the Basin move, root ADR-0635 addendum) and the host has no route to that catalog. Its AWS lane (B4, the map-edit fold) takes over; until then staff edits of an administrative boundary wait in silver.map_edit_ledger and the admin tiles keep their last fold. No bridge (owner 2026-12-04): the gap is a row of the cleanup ledger."
+      "disabled_reason": "On AWS since the polygon edit-folding switch (W135, root ADR-0618 addendum 6): its tables (silver.map_edit_ledger, gold.map_edit_stale, the served versions gold.administrative_boundary) live in the Lakekeeper catalog and its fold runs as the AWS lanes map_edit_ledger and map_edit_stale over both polygon units, one writer each of the ledger and the stale table (config/aws-platform.contract.json collect.lanes, run-map-edit-fold, handover none); the host has no route to that catalog."
     }
   ],
   "assets": [
@@ -70,7 +71,7 @@
       "surface_kind": "tiles",
       "publication_unit": {
         "key": "admin",
-        "snapshot_table": "gold.administrative_boundary_served"
+        "snapshot_table": "gold.administrative_boundary"
       }
     },
     {
@@ -89,7 +90,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.map_edit_ledger"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "gold-map-edit-stale",
@@ -107,17 +109,18 @@
           "kind": "lakehouse_contract",
           "value": "gold.map_edit_stale"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "map-edit-stale-alert",
       "type": "serving_surface",
       "title": "적용되지 않은 지도 편집 알림",
-      "description": "접기가 새로 stale 이 된 편집의 유닛과 건수를 Slack #alerts 에 한 줄로 알린다(루트 ADR-0621 §5). 직원은 gold.map_edit_stale 을 보고 편집 API 로 다시 그린다.",
+      "description": "접기 레인의 요약 검사 newly_stale 이 실패하면(새로 stale 이 된 편집이 있으면) 공용 '자산 검사 실패' 경보 길이 Slack 에 그 자산과 검사 이름을 한 번 알린다(루트 ADR-0621 §5, ADR-0616 §6; W135). 직원은 gold.map_edit_stale 을 보고 편집 API 로 다시 그린다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/scripts/ops/map-edit-fold.sh"
+        "platforms/foundation-platform/orchestration/dagster/aws/alerts.py"
       ],
       "surface_kind": "alert"
     },
@@ -125,7 +128,7 @@
       "id": "gold-administrative-boundary-served",
       "type": "gold_table",
       "title": "행정경계 서빙본",
-      "description": "최신 읍면동 경계 스냅숏에 원장의 편집을 모두 적용한 모습이다. 타일은 이 스냅숏에서 굽는다.",
+      "description": "최신 읍면동 경계 스냅숏에 원장의 편집을 모두 적용한 모습이었다(호스트 Spark). 다각형 편집 접기 전환(W135) 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 타일과 접기는 gold.administrative_boundary 의 현재 행을 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -137,7 +140,29 @@
           "kind": "lakehouse_contract",
           "value": "gold.administrative_boundary_served"
         }
-      ]
+      ],
+      "unscheduled": "replaced"
+    },
+    {
+      "id": "gold-administrative-boundary-served-versions",
+      "type": "gold_table",
+      "title": "행정경계 서빙본 (판을 쌓는 표)",
+      "description": "최신 읍면동 경계 판(silver.administrative_boundary)에 지도 편집 원장(silver.map_edit_ledger)의 적용되는 편집을 모두 얹은 서빙본을 판을 쌓는 표로(루트 ADR-0618 덧붙임 6, ADR-0564 §1·§2, ADR-0621): 옛 gold.administrative_boundary_served 의 칸에 row_digest·version_seq·row_state 를 더해 내용이 바뀐 행정구역만 덧붙인다. 발행기 안의 DuckDB 가 표 전체를 한 번에 짓는다. 행정경계 타일 레인과 접기 레인이 이 표의 머리를 읽는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "table_name": "gold.administrative_boundary",
+      "runtime_bindings": [
+        {
+          "kind": "lakehouse_contract",
+          "value": "gold.administrative_boundary"
+        }
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
@@ -156,37 +181,41 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "export-map-edit-handoff",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/industrial_complex_boundary_served_gold.py"
-      ]
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/map_edit_fold_lane.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/map_edit_handoff_export.rs"
+      ],
+      "description": "접기 레인이 게이트웨이의 접히지 않은 편집 중 원장에 없는 것을 편집이 얹힌 원천 상태에 고정해 한 번씩 덧붙인다(루트 ADR-0621 §3)."
     },
     {
       "from": "silver-administrative-boundary",
       "to": "gold-administrative-boundary-served",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "disabled",
       "via": [
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/administrative_boundary_served_gold.py"
-      ]
+      ],
+      "description": "호스트 Spark 서빙 Gold 의 입력이었다. 전환(W135) 뒤로는 gold.administrative_boundary 가 짓는다."
     },
     {
       "from": "silver-map-edit-ledger",
       "to": "gold-administrative-boundary-served",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "disabled",
       "via": [
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/administrative_boundary_served_gold.py"
-      ]
+      ],
+      "description": "호스트 Spark 서빙 Gold 의 입력이었다. 전환(W135) 뒤로는 gold.administrative_boundary 가 짓는다."
     },
     {
       "from": "gold-administrative-boundary-served",
       "to": "admin-tiles",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "disabled",
       "via": [
         "bake-lakehouse-tiles",
         "platforms/foundation-platform/scripts/ops/map-edit-fold.sh"
-      ]
+      ],
+      "description": "호스트 접기 스크립트의 굽기 입력이었다. 전환(W135) 뒤로는 AWS 타일 레인이 gold.administrative_boundary 를 굽는다."
     },
     {
       "from": "silver-map-edit-ledger",
@@ -194,9 +223,10 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/administrative_boundary_served_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/industrial_complex_boundary_served_gold.py"
-      ]
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/map_edit_fold_lane.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/map_edit_fold_stage.rs"
+      ],
+      "description": "접기 레인이 서빙 판 머리의 편집을 그 머리가 지어진 고정값으로 판정해, 결과가 바뀐 편집마다 한 행을 붙인다(루트 ADR-0621 §5)."
     },
     {
       "from": "gold-map-edit-stale",
@@ -204,8 +234,115 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/scripts/ops/map-edit-fold.sh"
-      ]
+        "platforms/foundation-platform/orchestration/dagster/aws/alerts.py",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/map_edit_fold_lane.rs"
+      ],
+      "description": "새로 stale 이 된 편집 수가 접기 레인의 요약 검사 newly_stale 이고, 실패하면 공용 검사 경보가 알린다."
+    },
+    {
+      "from": "silver-administrative-boundary",
+      "to": "gold-administrative-boundary-served-versions",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "description": "가장 새 읍면동 경계 판을 고정해 읽는다. 판이 바뀌면 표 전체를 다시 짓고 내용이 바뀐 행정구역만 덧붙인다."
+    },
+    {
+      "from": "silver-map-edit-ledger",
+      "to": "gold-administrative-boundary-served-versions",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/map_edit_fold_stage.rs"
+      ],
+      "description": "admin 편집을 읽어 그 편집이 얹힌 원천 상태가 그대로일 때만 적용한다(루트 ADR-0621)."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "gold-administrative-boundary-served-versions",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs"
+      ],
+      "description": "현재 효력 있는 법정동 코드만 서빙한다(편집의 코드도 그 목록으로 확인한다)."
+    },
+    {
+      "from": "gold-administrative-boundary-served-versions",
+      "to": "admin-tiles",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/tile_assets.rs",
+        "platforms/foundation-platform/orchestration/dagster/aws/tile_lane.py"
+      ],
+      "description": "AWS 타일 레인 admin_tile_bake 가 머리의 현재 행 전체를 한 접두(all)로 굽고, 머리의 내용 지문을 입력 버전으로 본다(루트 ADR-0618 덧붙임 6)."
+    },
+    {
+      "from": "gold-administrative-boundary-served-versions",
+      "to": "gold-map-edit-stale",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/map_edit_fold_lane.rs"
+      ],
+      "description": "접기 레인이 머리와 그 커밋이 기록한 고정값을 읽어 편집의 결과를 손님이 보는 대로 판정한다."
+    },
+    {
+      "from": "silver-administrative-boundary",
+      "to": "gold-map-edit-stale",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/map_edit_fold_lane.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs"
+      ],
+      "description": "판정은 머리가 지어진 판을 그 고정값으로 읽는다."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "gold-map-edit-stale",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/map_edit_fold_lane.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs"
+      ],
+      "description": "판정은 머리가 지어진 코드 목록을 그 고정값으로 읽는다."
+    },
+    {
+      "from": "gold-administrative-boundary-served-versions",
+      "to": "silver-map-edit-ledger",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/map_edit_fold_lane.rs"
+      ],
+      "description": "원장 레인이 편집을 고정할 때 이 표를 편집의 판이 지어진 고정 스냅숏으로 읽는다(루트 ADR-0621 §3). 머리가 아니라서 그 변화는 레인의 입력이 아니다(계약 pinned_reads)."
+    },
+    {
+      "from": "silver-administrative-boundary",
+      "to": "silver-map-edit-ledger",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/map_edit_fold_lane.rs"
+      ],
+      "description": "원장 레인이 편집을 고정할 때 이 표를 편집의 판이 지어진 고정 스냅숏으로 읽는다(루트 ADR-0621 §3). 머리가 아니라서 그 변화는 레인의 입력이 아니다(계약 pinned_reads)."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-map-edit-ledger",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/map_edit_fold_lane.rs"
+      ],
+      "description": "원장 레인이 편집을 고정할 때 이 표를 편집의 판이 지어진 고정 스냅숏으로 읽는다(루트 ADR-0621 §3). 머리가 아니라서 그 변화는 레인의 입력이 아니다(계약 pinned_reads)."
     }
   ],
   "host_memory": {
@@ -221,5 +358,70 @@
         ]
       }
     ]
-  }
+  },
+  "aws_jobs": [
+    {
+      "id": "map_edit_ledger",
+      "dagster_group": "silver",
+      "description": "The store's new edits of both polygon units into silver.map_edit_ledger as the AWS lane of this id (W135, root ADR-0618 addendum 6; publisher run-map-edit-fold, step ledger): the gateway's unfolded edits of each unit the ledger does not hold, each pinned to the source state it was made over (the served snapshot of the release it was saved over and the Silver snapshots that build recorded, read at those snapshots: the lane's pinned_reads), appended once. It starts when the store's head moves (observed source map_edit_store, a sensor tick in the code server), so nothing runs without a staff edit. The two served versions builds follow the ledger. One writer of the ledger, as map_edit_stale is of the stale table (the host's two folds, map_edit_fold_admin and map_edit_fold_complex, were kept half an hour apart for it).",
+      "pipeline_graph_edges": [
+        "map-edit-store-to-silver-map-edit-ledger",
+        "gold-administrative-boundary-served-versions-to-silver-map-edit-ledger",
+        "silver-administrative-boundary-to-silver-map-edit-ledger",
+        "reference-legal-dong-code-snapshot-to-silver-map-edit-ledger",
+        "gold-industrial-complex-boundary-served-versions-to-silver-map-edit-ledger",
+        "silver-industrial-complex-boundaries-to-silver-map-edit-ledger",
+        "silver-industrial-complexes-to-silver-map-edit-ledger"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when an operator edits the map (root ADR-0112): `unchanged` is its normal outcome. That it keeps finishing is the done bound."
+      }
+    },
+    {
+      "id": "map_edit_stale",
+      "dagster_group": "gold",
+      "description": "The served heads' outcomes of both polygon units into gold.map_edit_stale as the AWS lane of this id (W135, root ADR-0618 addendum 6; publisher run-map-edit-fold, step stale): each unit's served versions table at its head, judged as that head was built (the pins its commit records, map_edit_fold_stage, root ADR-0621 §5); an edit whose outcome changed gets one row. It starts after a served versions build moved. Its newly stale edits are its lane's summary check newly_stale, which the shared check alarm sends (alerts.py).",
+      "pipeline_graph_edges": [
+        "silver-map-edit-ledger-to-gold-map-edit-stale",
+        "gold-map-edit-stale-to-map-edit-stale-alert",
+        "gold-administrative-boundary-served-versions-to-gold-map-edit-stale",
+        "silver-administrative-boundary-to-gold-map-edit-stale",
+        "reference-legal-dong-code-snapshot-to-gold-map-edit-stale",
+        "gold-industrial-complex-boundary-served-versions-to-gold-map-edit-stale",
+        "silver-industrial-complex-boundaries-to-gold-map-edit-stale",
+        "silver-industrial-complexes-to-gold-map-edit-stale"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when a served build moved an edit's outcome: `unchanged` is its normal outcome."
+      }
+    },
+    {
+      "id": "gold_administrative_boundary_versions_build",
+      "dagster_group": "gold",
+      "description": "The served administrative boundaries as a table of appended row versions (W135, root ADR-0618 addendum 6, ADR-0564 §1-§2; publisher build-administrative-boundary-versions through run-gold-versions): gold.administrative_boundary, the newest 읍면동 boundary round with every applied admin edit of silver.map_edit_ledger (map_edit_fold_stage, root ADR-0621), computed whole by DuckDB inside the publisher on the shared Gold versions driver and appended as the units whose row_digest changed, its commit recording its pins. Its readers are the admin tile lane and the fold lane's judgment. Nothing to do when the base commit was built from the same pins and code.",
+      "pipeline_graph_edges": [
+        "silver-administrative-boundary-to-gold-administrative-boundary-served-versions",
+        "silver-map-edit-ledger-to-gold-administrative-boundary-served-versions",
+        "reference-legal-dong-code-snapshot-to-gold-administrative-boundary-served-versions"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved (a new round, an edit, a code list). That it is not behind them is the asset reconciler's lag (root ADR-0333)."
+      }
+    },
+    {
+      "id": "admin_tile_bake",
+      "dagster_group": "gold",
+      "description": "The admin boundary tiles as the four tile assets of root ADR-0618 §2 on AWS (W135, addendum 6; publisher run-tile-step, tiles unit admin): one prefix, all, whose input version is gold.administrative_boundary's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export), the merge gates it and the release publishes it and records the fold in the map-edit gateway, which retires the folded edits from the overlay.",
+      "pipeline_graph_edges": [
+        "gold-administrative-boundary-served-versions-to-admin-tiles"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when gold.administrative_boundary moved; its lane's behind-inputs bound (root ADR-0444) measures the lag."
+      }
+    }
+  ]
 }

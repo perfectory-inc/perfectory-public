@@ -4,6 +4,9 @@
 //! its settings are the bake's (`FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_*`), what the step works on
 //! is `{ENV}*`.
 //!
+//! A polygon unit (`admin`, `complex`, root ADR-0618 addendum 6) is one prefix, `all`: its input version is
+//! its served versions table's content fingerprint, its handoff the v1 file of that table's current rows.
+//!
 //! - `inputs`: each 시도's input version at the served table's head (root ADR-0618 §2 "입력의 버전"):
 //!   its current rows and digest sum as the head's partition states record them, or its build
 //!   version where they record no sum; reported with the head's snapshot.
@@ -25,9 +28,10 @@ use foundation_publisher_core::pipes;
 use foundation_publisher_tiles::lakehouse_tile_bake::assets::{self, Head, Partition};
 use uuid::Uuid;
 
-use crate::gold_versions_commit::PartitionStates;
+use crate::gold_versions_commit::{base, fingerprint_text, PartitionStates};
 use crate::kind_versions_build::BOUNDARY_SERVED_BUILD;
 use crate::parcel_boundary_handoff_export::{self, Request};
+use crate::polygon_handoff_export::{self, polygon_unit};
 use crate::public_data_control_support::required_env_value;
 
 /// The bake's own settings' prefix (`lakehouse_tile_bake`): a tile lane's `env_prefix`, so its
@@ -80,9 +84,21 @@ fn input_versions(states: &PartitionStates) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// The served table's head: its snapshot and each 시도's input version there.
+/// The one prefix of a polygon unit baked whole (root ADR-0618 addendum 6).
+const WHOLE_PREFIX: &str = "all";
+
+/// The served table the lane's unit bakes: the parcels' by 시도, a polygon unit's whole.
+fn served_table() -> anyhow::Result<&'static str> {
+    Ok(
+        polygon_unit(&setting("UNIT")?)
+            .map_or(BOUNDARY_SERVED_BUILD.table, |unit| unit.build.table),
+    )
+}
+
+/// The served table's head: its snapshot and each prefix's input version there: each 시도's for the
+/// parcels, the whole table's content fingerprint for a polygon unit (its one prefix).
 async fn head() -> anyhow::Result<Head> {
-    let table = BOUNDARY_SERVED_BUILD.table;
+    let table = served_table()?;
     let history = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
         .await?
         .load_main_snapshot_history(table)
@@ -92,7 +108,12 @@ async fn head() -> anyhow::Result<Head> {
         .first()
         .with_context(|| format!("{table} holds no snapshot"))?
         .snapshot_id;
-    let versions = input_versions(&PartitionStates::of(&history)?);
+    let versions = if polygon_unit(&setting("UNIT")?).is_some() {
+        let built = base(&history)?.with_context(|| format!("{table} records no build"))?;
+        BTreeMap::from([(WHOLE_PREFIX.to_owned(), fingerprint_text(built.fingerprint))])
+    } else {
+        input_versions(&PartitionStates::of(&history)?)
+    };
     ensure!(
         !versions.is_empty(),
         "{table} records no 시도 state at its head"
@@ -107,7 +128,7 @@ async fn head() -> anyhow::Result<Head> {
 async fn inputs() -> anyhow::Result<()> {
     let head = head().await?;
     let summary = serde_json::json!({
-        "table": BOUNDARY_SERVED_BUILD.table,
+        "table": served_table()?,
         "snapshot": head.snapshot,
         "prefixes": head.versions,
     });
@@ -128,16 +149,28 @@ async fn bake_partition() -> anyhow::Result<()> {
     let work =
         PathBuf::from(setting("WORK_ROOT")?).join(format!("handoff-{prefix}-{}", Uuid::now_v7()));
     std::fs::create_dir_all(&work)?;
-    let (output, summary) = (work.join("parts"), work.join("summary.json"));
-    parcel_boundary_handoff_export::export(Request {
-        output: output.clone(),
-        summary: Some(summary.clone()),
-        parts_wanted: PREFIX_PARTS,
-        rehearsal: None,
-        snapshot: Some(head.snapshot.parse()?),
-        sido: Some(prefix.clone()),
-    })
-    .await?;
+    let (output, summary) = if let Some(unit) = polygon_unit(&setting("UNIT")?) {
+        ensure!(
+            prefix == WHOLE_PREFIX,
+            "{} is baked whole, not by prefix {prefix}",
+            unit.unit
+        );
+        let (output, summary) = (work.join("served.jsonl"), work.join("summary.json"));
+        polygon_handoff_export::export(&unit, head.snapshot.parse()?, &output, &summary)?;
+        (output, summary)
+    } else {
+        let (output, summary) = (work.join("parts"), work.join("summary.json"));
+        parcel_boundary_handoff_export::export(Request {
+            output: output.clone(),
+            summary: Some(summary.clone()),
+            parts_wanted: PREFIX_PARTS,
+            rehearsal: None,
+            snapshot: Some(head.snapshot.parse()?),
+            sido: Some(prefix.clone()),
+        })
+        .await?;
+        (output, summary)
+    };
     let baked = assets::bake_partition((&prefix, version), (output, summary), &run_id).await;
     if let Err(error) = std::fs::remove_dir_all(&work) {
         tracing::warn!(path = %work.display(), error = %error, "failed to remove the prefix handoff");

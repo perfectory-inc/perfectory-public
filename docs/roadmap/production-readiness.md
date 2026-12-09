@@ -204,8 +204,8 @@ last_reviewed: 2026-11-07
 
 | 사용자 가치 | Silver 표 | by-PNU 레인 | 타일 | 공짱 화면 |
 | --- | --- | --- | --- | --- |
-| 공장·산업단지 | 산업단지 기본 정보 (`silver.industrial_complex`) | — | `complex-tiles` | 화면 |
-| 공장·산업단지 | 산업단지 경계 (`silver.industrial_complex_boundaries`) | — | `complex-tiles` | 화면 |
+| 공장·산업단지 | 산업단지 기본 정보 (`silver.industrial_complex`) | — | `admin-tiles`<br>`complex-tiles` | 화면 |
+| 공장·산업단지 | 산업단지 경계 (`silver.industrial_complex_boundaries`) | — | `admin-tiles`<br>`complex-tiles` | 화면 |
 | 공장·산업단지 | 산업단지 고시 첨부 (`silver.industrial_complex_notice_attachment`) | — | — | 화면 |
 | 공장·산업단지 | 산업단지 고시 읽은 기록 (`silver.industrial_complex_notice_detail`) | — | — | 화면 |
 | 공장·산업단지 | 전국 등록공장 (`silver.registered_factory`) | `parcel-factories` | `zoning-overlay-tiles` | 화면 |
@@ -222,7 +222,7 @@ last_reviewed: 2026-11-07
 | 토지 | 필지별 토지이용계획 (`silver.land_use_plan`) | `parcel` | — | 화면 |
 | 토지 | 용도지역지구 구역 (`silver.land_use_zone_area`) | `parcel-regulation-zones (꺼짐)` | `zoning-overlay-tiles` | 화면 |
 | 토지 | 용도지역 코드 사전 (`silver.land_use_zone_code`) | `parcel` | — | 화면 |
-| 토지 | 필지 경계 (`silver.parcel_boundary`) | `parcel`<br>`parcel-building-permits`<br>`parcel-court-auction`<br>`parcel-demolitions`<br>`parcel-energy`<br>`parcel-factories`<br>`parcel-nearby`<br>`parcel-ownership`<br>`parcel-public-auction`<br>`parcel-real-transaction`<br>`parcel-register-masters`<br>`parcel-regulation-zones (꺼짐)`<br>`parcel-sub-parcels` | `admin-tiles (꺼짐)`<br>`parcel-tiles`<br>`zoning-overlay-tiles` | 화면 |
+| 토지 | 필지 경계 (`silver.parcel_boundary`) | `parcel`<br>`parcel-building-permits`<br>`parcel-court-auction`<br>`parcel-demolitions`<br>`parcel-energy`<br>`parcel-factories`<br>`parcel-nearby`<br>`parcel-ownership`<br>`parcel-public-auction`<br>`parcel-real-transaction`<br>`parcel-register-masters`<br>`parcel-regulation-zones (꺼짐)`<br>`parcel-sub-parcels` | `admin-tiles`<br>`complex-tiles`<br>`parcel-tiles`<br>`zoning-overlay-tiles` | 화면 |
 | 토지 | 필지 계보 (`silver.parcel_lineage`) | `parcel`<br>`parcel-real-transaction` | `zoning-overlay-tiles` | 화면 |
 | 토지 | 필지 계보 도출 실행 표지 (`silver.parcel_lineage_run`) | `parcel-real-transaction` | — | 화면 |
 | 건물 | 건물 전기 사용량(월별) (`silver.building_energy_monthly_electricity`) | `parcel-energy` | — | 화면 |
@@ -316,12 +316,12 @@ last_reviewed: 2026-11-07
 | 주변 생활 | 초중등학교 위치 (`silver.school_location`) | `parcel-nearby` | `zoning-overlay-tiles` | 화면 |
 | 주변 생활 | 대학·전문대학 (`silver.university`) | `parcel-nearby` | `zoning-overlay-tiles` | 화면 |
 | 주변 생활 | 행정동 성별 연령별 인구 (`silver.administrative_dong_population`) | — | — | 없음 |
-| 행정·내부 | 법정동코드 스냅숏 (`silver.legal_dong_code`) | `building`<br>`parcel`<br>`parcel-building-permits`<br>`parcel-court-auction`<br>`parcel-demolitions`<br>`parcel-energy`<br>`parcel-factories`<br>`parcel-nearby`<br>`parcel-ownership`<br>`parcel-public-auction`<br>`parcel-real-transaction`<br>`parcel-register-masters`<br>`parcel-regulation-zones (꺼짐)`<br>`parcel-sub-parcels`<br>`unit-price` | `admin-tiles (꺼짐)`<br>`parcel-tiles`<br>`zoning-overlay-tiles` | 화면 |
-| 행정·내부 | 법정동 코드 변경 원장 (`silver.legal_dong_code_change`) | `building`<br>`parcel`<br>`parcel-building-permits`<br>`parcel-court-auction`<br>`parcel-demolitions`<br>`parcel-energy`<br>`parcel-factories`<br>`parcel-nearby`<br>`parcel-ownership`<br>`parcel-public-auction`<br>`parcel-real-transaction`<br>`parcel-register-masters`<br>`parcel-regulation-zones (꺼짐)`<br>`parcel-sub-parcels`<br>`unit-price` | `admin-tiles (꺼짐)`<br>`parcel-tiles`<br>`zoning-overlay-tiles` | 화면 |
-| 행정·내부 | 지도 편집 원장 (`silver.map_edit_ledger`) | — | `admin-tiles (꺼짐)`<br>`complex-tiles` | 화면 |
+| 행정·내부 | 행정경계(읍면동) (`silver.administrative_boundary`) | — | `admin-tiles`<br>`complex-tiles` | 화면 |
+| 행정·내부 | 법정동코드 스냅숏 (`silver.legal_dong_code`) | `building`<br>`parcel`<br>`parcel-building-permits`<br>`parcel-court-auction`<br>`parcel-demolitions`<br>`parcel-energy`<br>`parcel-factories`<br>`parcel-nearby`<br>`parcel-ownership`<br>`parcel-public-auction`<br>`parcel-real-transaction`<br>`parcel-register-masters`<br>`parcel-regulation-zones (꺼짐)`<br>`parcel-sub-parcels`<br>`unit-price` | `admin-tiles`<br>`complex-tiles`<br>`parcel-tiles`<br>`zoning-overlay-tiles` | 화면 |
+| 행정·내부 | 법정동 코드 변경 원장 (`silver.legal_dong_code_change`) | `building`<br>`parcel`<br>`parcel-building-permits`<br>`parcel-court-auction`<br>`parcel-demolitions`<br>`parcel-energy`<br>`parcel-factories`<br>`parcel-nearby`<br>`parcel-ownership`<br>`parcel-public-auction`<br>`parcel-real-transaction`<br>`parcel-register-masters`<br>`parcel-regulation-zones (꺼짐)`<br>`parcel-sub-parcels`<br>`unit-price` | `admin-tiles`<br>`complex-tiles`<br>`parcel-tiles`<br>`zoning-overlay-tiles` | 화면 |
+| 행정·내부 | 지도 편집 원장 (`silver.map_edit_ledger`) | — | `admin-tiles`<br>`complex-tiles` | 화면 |
 | 행정·내부 | 필지고유번호변동연혁 (`silver.parcel_number_change_history`) | `parcel`<br>`parcel-real-transaction` | `zoning-overlay-tiles` | 화면 |
 | 행정·내부 | 시군구 크로스워크 (`silver.sigungu_crosswalk`) | `building`<br>`parcel`<br>`parcel-building-permits`<br>`parcel-court-auction`<br>`parcel-demolitions`<br>`parcel-energy`<br>`parcel-factories`<br>`parcel-nearby`<br>`parcel-public-auction`<br>`parcel-real-transaction`<br>`parcel-register-masters`<br>`parcel-sub-parcels`<br>`unit-price` | `zoning-overlay-tiles` | 화면 |
-| 행정·내부 | 행정경계(읍면동) (`silver.administrative_boundary`) | — | `admin-tiles (꺼짐)` | 길 있음·꺼짐 |
 | 행정·내부 | 행정동 세대원수별 세대수 (`silver.administrative_dong_household`) | — | — | 없음 |
 | 행정·내부 | 법정동 연계정보 (`silver.administrative_dong_to_legal_dong`) | — | — | 없음 |
 | 행정·내부 | 건축물대장 공동주택가격 판 버전 (`silver.building_register_apartment_price_versions`) | — | — | 없음 |

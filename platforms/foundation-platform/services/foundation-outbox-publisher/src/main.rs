@@ -76,6 +76,7 @@ mod describe_checks;
 mod describe_requirements;
 mod industrial_complex_address_resolution_build;
 mod industrial_complex_address_source_collect;
+mod industrial_complex_boundary_load;
 mod industrial_complex_boundary_postgis_publish;
 mod industrial_complex_boundary_runtime_promote;
 mod industrial_complex_boundary_silver_export;
@@ -141,10 +142,12 @@ mod kind_versions_build;
 mod lineage_review_items_load;
 mod lineage_review_queue_versions_build;
 mod lineage_steward_fold;
+mod map_edit_fold_lane;
 mod map_edit_handoff_export;
 mod official_administrative_boundary_source_snapshot;
 mod parcel_boundary_handoff_export;
 mod parcel_lineage_derive;
+mod polygon_handoff_export;
 use foundation_publisher_collection::page_collector;
 mod parcel_boundary_postgis_publish;
 mod parcel_boundary_runtime_promote;
@@ -430,6 +433,8 @@ enum Command {
     ReaddressStaticRelease,
     #[command(name = "export-map-edit-handoff")]
     ExportMapEditHandoff,
+    #[command(name = "run-map-edit-fold")]
+    RunMapEditFold,
     #[command(name = "bake-lakehouse-tiles")]
     BakeLakehouseTiles,
     /// Root ADR-0618 §2: a tile lane's asset step (`tile_assets`).
@@ -501,6 +506,10 @@ enum Command {
     BuildParcelFactoriesVersions,
     #[command(name = "build-complex-catalog-versions")]
     BuildComplexCatalogVersions,
+    #[command(name = "build-administrative-boundary-versions")]
+    BuildAdministrativeBoundaryVersions,
+    #[command(name = "build-industrial-complex-boundary-versions")]
+    BuildIndustrialComplexBoundaryVersions,
     #[command(name = "build-parcel-public-auction-versions")]
     BuildParcelPublicAuctionVersions,
     #[command(name = "build-unit-price-versions")]
@@ -625,6 +634,8 @@ enum Command {
     /// The 읍면동 boundaries' AWS lane (B4c of the Basin move): the newest collection round the table does not hold.
     #[command(name = "run-administrative-boundary")]
     RunAdministrativeBoundary,
+    #[command(name = "run-complex-boundary-release")]
+    RunComplexBoundaryRelease,
     #[command(name = "run-lineage-stewardship")]
     RunLineageStewardship,
     /// A Gold of appended row versions as an AWS lane: the `build-*-versions` command its lane
@@ -1045,6 +1056,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::PublishParcelBoundaryPostgis => Box::pin(parcel_boundary_postgis_publish::run()),
         Command::ReaddressStaticRelease => Box::pin(static_release_readdress::run()),
         Command::ExportMapEditHandoff => Box::pin(map_edit_handoff_export::run()),
+        Command::RunMapEditFold => Box::pin(map_edit_fold_lane::run()),
         Command::BakeLakehouseTiles => Box::pin(lakehouse_tile_bake::run()),
         Command::RunTileStep => Box::pin(tile_assets::run_step()),
         Command::PublishParcelBoundaryStaticRelease => {
@@ -1118,6 +1130,12 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::BuildComplexCatalogVersions => {
             Box::pin(kind_versions_build::run(&kind_versions_build::COMPLEX_CATALOG_BUILD))
         }
+        Command::BuildAdministrativeBoundaryVersions => Box::pin(kind_versions_build::run(
+            &kind_versions_build::ADMINISTRATIVE_BOUNDARY_BUILD,
+        )),
+        Command::BuildIndustrialComplexBoundaryVersions => Box::pin(kind_versions_build::run(
+            &kind_versions_build::COMPLEX_BOUNDARY_BUILD,
+        )),
         Command::BuildParcelFactoriesVersions => {
             Box::pin(kind_versions_build::run(&kind_versions_build::FACTORIES_BUILD))
         }
@@ -1224,6 +1242,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunIndustrialComplexSilver => Box::pin(industrial_complex_silver_load::run_lane()),
         Command::RunParcelRegistry => Box::pin(parcel_registry_load::run_lane()),
         Command::RunAdministrativeBoundary => Box::pin(administrative_boundary_load::run()),
+        Command::RunComplexBoundaryRelease => Box::pin(industrial_complex_boundary_load::run()),
         Command::RunLineageStewardship => Box::pin(lineage_stewardship_lane::run_lane()),
         Command::RunGoldVersions => Box::pin(async { gold_versions_lane::run_lane() }),
         Command::RunByPnuBake => Box::pin(async { by_pnu_bake_lane::run_lane() }),

@@ -24,7 +24,6 @@ use proj4rs::{proj::Proj, transform::transform};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_MAP_EDIT_HANDOFF";
@@ -251,7 +250,7 @@ async fn served_snapshots(edits: &[StoredEdit]) -> anyhow::Result<BTreeMap<Strin
     if releases.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let pool = PgPool::connect(&settings::required("DATABASE_URL")?)
+    let pool = foundation_publisher_core::ledger_pool::connect(&settings::required("DATABASE_URL")?)
         .await
         .context("failed to connect to DATABASE_URL for the edits' base releases")?;
     let rows: Vec<(Uuid, String)> = sqlx::query_as(
@@ -317,13 +316,12 @@ async fn read_edits(
     }
 }
 
-/// Writes the unit's unfolded edits as JSONL and prints how far they reach.
+/// The unit's unfolded edits as handoff rows in `srid`, in change order, each with its base release's
+/// canonical snapshot (root ADR-0621 §3): what the host's export writes and the AWS fold lane ledgers.
 ///
 /// # Errors
-/// Refuses missing configuration, an unreachable store, an invalid edit, or an existing output.
-pub async fn run() -> anyhow::Result<()> {
-    let unit = settings::required(&format!("{PREFIX}_UNIT"))?;
-    let output = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT"))?);
+/// Refuses missing configuration, an unreachable store or an invalid edit.
+pub(crate) async fn unfolded(unit: &str, srid: i32) -> anyhow::Result<Vec<EditHandoffRow>> {
     let base_url = settings::required(GATEWAY_BASE_URL_ENV)?;
     let token = settings::required(WRITE_TOKEN_ENV)?;
     let timeout = settings::one(&format!("{PREFIX}_TIMEOUT_SECONDS"))?
@@ -335,48 +333,63 @@ pub async fn run() -> anyhow::Result<()> {
         .timeout(Duration::from_secs(timeout))
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
-    let edits = read_edits(&client, &base_url, &token, &unit).await?;
+    let edits = read_edits(&client, &base_url, &token, unit).await?;
+    let projection = SilverProjection::for_srid(srid)?;
+    let snapshots = served_snapshots(&edits).await?;
+    edits
+        .iter()
+        .map(|edit| {
+            handoff_row(
+                unit,
+                StoredEditView {
+                    change_seq: edit.change_seq,
+                    feature_id: &edit.feature_id,
+                    op: &edit.op,
+                    geometry: edit.geometry.as_ref(),
+                    properties: &edit.properties,
+                    editor: &edit.editor,
+                    edited_at: &edit.edited_at,
+                    base_release_id: edit.base_release_id.as_deref(),
+                    base_served_snapshot_id: edit
+                        .base_release_id
+                        .as_ref()
+                        .and_then(|release| snapshots.get(release))
+                        .map(String::as_str),
+                },
+                &projection,
+            )
+        })
+        .collect()
+}
+
+/// Writes the unit's unfolded edits as JSONL and prints how far they reach.
+///
+/// # Errors
+/// Refuses missing configuration, an unreachable store, an invalid edit, or an existing output.
+pub async fn run() -> anyhow::Result<()> {
+    let unit = settings::required(&format!("{PREFIX}_UNIT"))?;
+    let output = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT"))?);
     let srid = settings::one(&format!("{PREFIX}_SRID"))?
         .map(|value| value.parse::<i32>())
         .transpose()
         .context("SRID must be an integer")?
         .unwrap_or(SILVER_SRID);
-    let projection = SilverProjection::for_srid(srid)?;
-    let snapshots = served_snapshots(&edits).await?;
+    let rows = unfolded(&unit, srid).await?;
     // Never overwritten: a handoff is evidence of what one fold carried.
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&output)
         .with_context(|| format!("{} already exists or cannot be created", output.display()))?;
-    for edit in &edits {
-        let row = handoff_row(
-            &unit,
-            StoredEditView {
-                change_seq: edit.change_seq,
-                feature_id: &edit.feature_id,
-                op: &edit.op,
-                geometry: edit.geometry.as_ref(),
-                properties: &edit.properties,
-                editor: &edit.editor,
-                edited_at: &edit.edited_at,
-                base_release_id: edit.base_release_id.as_deref(),
-                base_served_snapshot_id: edit
-                    .base_release_id
-                    .as_ref()
-                    .and_then(|release| snapshots.get(release))
-                    .map(String::as_str),
-            },
-            &projection,
-        )?;
-        serde_json::to_writer(&mut file, &row)?;
+    for row in &rows {
+        serde_json::to_writer(&mut file, row)?;
         file.write_all(b"\n")?;
     }
     file.sync_all()?;
-    let latest = edits.last().map_or(0, |edit| edit.change_seq);
+    let latest = rows.last().map_or(0, |row| row.change_seq);
     println!(
         "map-edit-handoff-export-ok unit={unit} edits={} through_change_seq={latest} output={}",
-        edits.len(),
+        rows.len(),
         output.display()
     );
     Ok(())

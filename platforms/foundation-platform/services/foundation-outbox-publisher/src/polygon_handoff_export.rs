@@ -1,0 +1,215 @@
+//! The v1 handoff a polygon unit's tile bake reads (`served_gold_common`: one create-only JSONL file and
+//! a summary), written from the current rows of a committed snapshot of the unit's served versions table
+//! (root ADR-0618 addendum 6): `gold.administrative_boundary` for `admin`, `gold.industrial_complex_boundary`
+//! for `complex`. Read through the lane's catalog client. A v1 summary binds no Silver snapshot, so the
+//! bake asks no matching verdict of it (root ADR-0133 §5): the parcels' v2 handoff does.
+
+use std::{
+    io::Write as _,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{ensure, Context};
+use foundation_publisher_silver::{
+    administrative_boundary_served_stage,
+    duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
+    industrial_complex_boundary_served_stage,
+};
+use serde_json::{json, Map, Value};
+
+use crate::{
+    gold_versions_support::contract,
+    kind_versions_build::{KindBuild, ADMINISTRATIVE_BOUNDARY_BUILD, COMPLEX_BOUNDARY_BUILD},
+};
+
+const SUMMARY_SCHEMA: &str = "foundation-platform.polygon_served_gold.v1";
+
+/// A polygon unit baked whole, as one prefix.
+pub(crate) struct PolygonUnit {
+    pub unit: &'static str,
+    pub build: &'static KindBuild,
+    pub id_column: &'static str,
+    pub properties: &'static [&'static str],
+    pub srid: i32,
+}
+
+/// The polygon unit named `unit`; `None` for a unit baked by prefix (parcels).
+pub(crate) fn polygon_unit(unit: &str) -> Option<PolygonUnit> {
+    match unit {
+        administrative_boundary_served_stage::UNIT => Some(PolygonUnit {
+            unit: administrative_boundary_served_stage::UNIT,
+            build: &ADMINISTRATIVE_BOUNDARY_BUILD,
+            id_column: "administrative_unit_id",
+            properties: &administrative_boundary_served_stage::TILE_PROPERTIES,
+            srid: administrative_boundary_served_stage::GEOMETRY_SRID,
+        }),
+        industrial_complex_boundary_served_stage::UNIT => Some(PolygonUnit {
+            unit: industrial_complex_boundary_served_stage::UNIT,
+            build: &COMPLEX_BOUNDARY_BUILD,
+            id_column: "complex_id",
+            properties: &industrial_complex_boundary_served_stage::TILE_PROPERTIES,
+            srid: industrial_complex_boundary_served_stage::GEOMETRY_SRID,
+        }),
+        _ => None,
+    }
+}
+
+/// One handoff line (`served_gold_common.bake_handoff_line`): the id, the tile properties as text, the
+/// geometry, its CRS and its origin.
+pub(crate) fn handoff_line(
+    feature_id: &str,
+    properties: Map<String, Value>,
+    geometry_wkb: &[u8],
+    srid: i32,
+    origin: &str,
+) -> String {
+    let hex: String = geometry_wkb
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    json!({
+        "feature_id": feature_id,
+        "geometry_srid": srid,
+        "geometry_wkb_hex": hex,
+        "origin": origin,
+        "properties": properties,
+    })
+    .to_string()
+}
+
+/// Writes the handoff of `unit`'s current rows at `snapshot` to `output` (create-only) and its summary
+/// to `summary_path`; returns the summary.
+///
+/// # Errors
+/// The table cannot be read, the output exists, the rows carry more than one Silver edition, or the
+/// served set is empty.
+pub(crate) fn export(
+    unit: &PolygonUnit,
+    snapshot: i64,
+    output: &Path,
+    summary_path: &Path,
+) -> anyhow::Result<Value> {
+    let table = unit.build.table;
+    let work: PathBuf = output
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+    std::fs::create_dir_all(&work)?;
+    let stage = DuckDbParquetStage::open_reading_lakehouse(&work, &LakehouseRead::from_env()?)?;
+    let connection = stage.connection();
+    let mut columns = vec![unit.id_column];
+    columns.extend(unit.properties.iter().copied());
+    columns.extend([
+        "geometry_wkb",
+        "origin",
+        "source_snapshot_id",
+        "silver_iceberg_snapshot_id",
+        "edits_through_change_seq",
+    ]);
+    let rows = contract(table)?
+        .current_row_latest()
+        .with_context(|| format!("{table} keeps no versions per key"))?
+        .current_rows_sql(&table_at(table, snapshot)?, &columns, "TRUE");
+    let (count, editions, through, silver): (i64, i64, Option<i64>, Option<String>) = connection
+        .query_row(
+            &format!(
+                "SELECT count(*), count(DISTINCT source_snapshot_id) FILTER (WHERE origin = 'source'), \
+                        max(edits_through_change_seq), max(silver_iceberg_snapshot_id) FROM ({rows})"
+            ),
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )?;
+    ensure!(
+        count > 0,
+        "the served set is empty; a bake of nothing would erase the layer"
+    );
+    ensure!(
+        editions <= 1,
+        "{table}'s current rows carry {editions} Silver editions, not one"
+    );
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output)
+        .with_context(|| {
+            format!(
+                "served-boundary bake handoff already exists and is evidence: {}",
+                output.display()
+            )
+        })?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT * FROM ({rows}) ORDER BY {}",
+        unit.id_column
+    ))?;
+    let mut answers = statement.query([])?;
+    let mut written = 0_u64;
+    while let Some(row) = answers.next()? {
+        let feature_id: String = row.get(0)?;
+        let mut properties = Map::new();
+        for (index, name) in unit.properties.iter().enumerate() {
+            let value: Option<String> = row.get(index + 1)?;
+            properties.insert((*name).to_owned(), Value::from(value.unwrap_or_default()));
+        }
+        let at = unit.properties.len() + 1;
+        let wkb: Vec<u8> = row.get(at)?;
+        let origin: String = row.get(at + 1)?;
+        let mut line = handoff_line(&feature_id, properties, &wkb, unit.srid, &origin);
+        line.push('\n');
+        file.write_all(line.as_bytes())?;
+        written += 1;
+    }
+    file.sync_all()?;
+    ensure!(
+        i64::try_from(written)? == count,
+        "the handoff holds {written} rows, the served rows {count}"
+    );
+    let summary = json!({
+        "schema_version": SUMMARY_SCHEMA,
+        "job": unit.build.job,
+        "engine": "duckdb",
+        "generated_at_utc": chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        "status": "ready",
+        "unit": unit.unit,
+        "feature_id_property": unit.id_column,
+        "geometry_srid": unit.srid,
+        "canonical_iceberg_snapshot_id": snapshot.to_string(),
+        "edits_through_change_seq": through.unwrap_or(0),
+        "served_row_count": written,
+        "output_path": output.display().to_string(),
+        "silver_iceberg_snapshot_id": silver,
+        "handoff_scope": "full",
+        "table": table,
+    });
+    let mut text = serde_json::to_string_pretty(&summary)?;
+    text.push('\n');
+    std::fs::write(summary_path, text)
+        .with_context(|| format!("cannot write {}", summary_path.display()))?;
+    Ok(summary)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_carries_the_tile_properties_as_text_and_the_geometry_as_hex() -> anyhow::Result<()> {
+        let mut properties = Map::new();
+        properties.insert("official_complex_code".to_owned(), Value::from("K-1"));
+        let line: Value =
+            serde_json::from_str(&handoff_line("c1", properties, &[1, 171], 5186, "edit"))?;
+        assert_eq!(
+            line,
+            json!({"feature_id": "c1", "geometry_srid": 5186, "geometry_wkb_hex": "01ab",
+                   "origin": "edit", "properties": {"official_complex_code": "K-1"}})
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_polygon_units_are_admin_and_complex() {
+        assert!(polygon_unit("admin").is_some());
+        assert!(polygon_unit("complex").is_some());
+        assert!(polygon_unit("parcels").is_none());
+    }
+}

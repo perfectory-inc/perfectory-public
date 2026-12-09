@@ -1351,8 +1351,12 @@ class TheEdgeRoles(unittest.TestCase):
                          ["arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.identity.tunnel_secret}-*"])
         self.assertNotIn("secretsmanager:GetSecretValue", secret["actions"])
         self.assertTrue(all(action.startswith("secretsmanager:") and "*" not in action for action in secret["actions"]))
+        # W135: the source slots the Workers deploy mints, made and put, never read back (the ceiling's NoWorkloadData).
+        minted = statements["MintTheSlotsItSets"]
+        self.assertEqual(sorted(minted["actions"]), ["secretsmanager:DescribeSecret", "secretsmanager:PutSecretValue"])
+        self.assertEqual(minted["resources"], "${local.minted_slots}")
         self.assertEqual(set(statements), {"EncryptTheEdgeStacksState", "AskTheVendorForTheSmokesReadGrant", "TellTheAlarmTopic",
-                                           "KeepTheIdentityTunnelSecret", "ValidateThePlansPolicies"})
+                                           "KeepTheIdentityTunnelSecret", "ValidateThePlansPolicies", "MintTheSlotsItSets"})
 
     def test_every_aws_cli_call_of_the_front_door_s_provisioners_is_in_its_apply_policy(self) -> None:
         """W119: the photo path's invalidation (infra/cdn/photos.tf) runs the AWS CLI inside the apply; a call the

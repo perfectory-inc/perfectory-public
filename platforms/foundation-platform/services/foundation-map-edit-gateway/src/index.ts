@@ -116,17 +116,43 @@ async function sha256Hex(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function authorizedWriter(request: Request, env: Env): Promise<boolean> {
-  const expected = env[policy.write_token_binding];
-  if (typeof expected !== "string" || expected.length < minWriteTokenLength) throw new Rejected(500, "misconfigured");
-  const header = request.headers.get("Authorization") ?? "";
-  const presented = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
-  // Hash both sides so the comparison runs over equal lengths whatever was presented, then compare
-  // every character so the time taken does not reveal where the first difference is.
+// Hash both sides so the comparison runs over equal lengths whatever was presented, then compare
+// every character so the time taken does not reveal where the first difference is.
+async function sameToken(presented: string, expected: string): Promise<boolean> {
   const [a, b] = await Promise.all([sha256Hex(presented), sha256Hex(expected)]);
   let difference = 0;
   for (let index = 0; index < a.length; index += 1) difference |= a.charCodeAt(index) ^ b.charCodeAt(index);
   return difference === 0;
+}
+
+// Who presented a writer token: foundation-api's (the first, which saves staff edits) or the AWS lanes'
+// (the second, W135), or nobody.
+type Writer = "staff" | "lanes" | "observer" | null;
+
+// Two writer tokens, each caller its own (W135): the first (foundation-api's) must be set; the lanes'
+// second may be absent, and when set it is held to the same length. The lanes' token reads the edits
+// and records folds; only the first saves an edit (route).
+async function authorizedWriter(request: Request, env: Env): Promise<Writer> {
+  const expected = env[policy.write_token_binding];
+  if (typeof expected !== "string" || expected.length < minWriteTokenLength) throw new Rejected(500, "misconfigured");
+  const lane = optionalToken(env, policy.lane_write_token_binding);
+  const observer = optionalToken(env, policy.lane_observe_token_binding);
+  const header = request.headers.get("Authorization") ?? "";
+  const presented = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
+  const [first, second, third] = await Promise.all([
+    sameToken(presented, expected),
+    lane === null ? Promise.resolve(false) : sameToken(presented, lane),
+    observer === null ? Promise.resolve(false) : sameToken(presented, observer),
+  ]);
+  return first ? "staff" : second ? "lanes" : third ? "observer" : null;
+}
+
+/** A token binding that may be unset (its caller then has no way in), never set too short. */
+function optionalToken(env: Env, binding: string): string | null {
+  const value = env[binding];
+  if (value === undefined) return null;
+  if (typeof value !== "string" || value.length < minWriteTokenLength) throw new Rejected(500, "misconfigured");
+  return value;
 }
 
 function position(value: unknown, counter: { vertices: number }): Position {
@@ -247,6 +273,19 @@ async function appendEdit(request: Request, env: Env, unit: UnitKey): Promise<Re
   if (prior === null) throw new Rejected(409, "fold_required");
   if (prior.request_sha256 !== requestSha) throw new Rejected(409, "idempotency_key_reused");
   return json(200, { unit, change_seq: prior.change_seq });
+}
+
+/**
+ * The unit's head: its newest saved change_seq (0 with none), no edit. The AWS map-edit ledger lane starts when it moves
+ * (its observed source map_edit_store, root ADR-0618 addendum 6).
+ */
+async function head(url: URL, env: Env, unit: UnitKey): Promise<Response> {
+  if (url.search !== "") throw new Rejected(400, "invalid_query");
+  const row = await binding(env)
+    .prepare("SELECT COALESCE(MAX(change_seq), 0) AS change_seq FROM map_edit WHERE unit = ?1")
+    .bind(unit)
+    .first<{ change_seq: number }>();
+  return json(200, { unit, change_seq: row?.change_seq ?? 0 });
 }
 
 async function listEdits(url: URL, env: Env, unit: UnitKey): Promise<Response> {
@@ -440,16 +479,22 @@ async function route(request: Request, env: Env): Promise<Response> {
     return overlay(request, env, unit, headers);
   }
 
-  if (resource !== "edits" && resource !== "folds") return json(404, { error: "not_found" });
+  if (resource !== "edits" && resource !== "folds" && resource !== "head") return json(404, { error: "not_found" });
   // The write side is server-to-server only; a browser origin never reaches it.
   if (origin !== null) return new Response(null, { status: 403 });
-  const allowedMethods = resource === "edits" ? ["GET", "POST"] : ["POST"];
+  const allowedMethods = resource === "edits" ? ["GET", "POST"] : resource === "head" ? ["GET"] : ["POST"];
   if (!allowedMethods.includes(request.method)) {
     return new Response(null, { status: 405, headers: { Allow: allowedMethods.join(", ") } });
   }
-  if (!(await authorizedWriter(request, env))) return json(401, { error: "unauthorized" });
+  const writer = await authorizedWriter(request, env);
+  if (writer === null) return json(401, { error: "unauthorized" });
+  // The code server's observation token reads the unit's head and nothing else (W135, coordinator 2026-12-09).
+  if (resource === "head") return head(url, env, unit);
+  if (writer === "observer") return json(403, { error: "forbidden" });
   if (resource === "folds") return recordFold(request, env, unit);
   if (request.method === "GET") return listEdits(url, env, unit);
+  // A staff edit is saved by foundation-api alone: the lanes only read the edits and record their folds.
+  if (writer !== "staff") return json(403, { error: "forbidden" });
   if (url.href.includes("?")) return json(404, { error: "not_found" });
   return appendEdit(request, env, unit);
 }

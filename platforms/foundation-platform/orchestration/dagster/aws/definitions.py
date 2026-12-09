@@ -88,6 +88,7 @@ import audit  # noqa: E402
 import collect_lane  # noqa: E402
 import contract_rules  # noqa: E402
 import maintenance  # noqa: E402
+import observed  # noqa: E402
 import outbox  # noqa: E402
 import source_read_checks  # noqa: E402
 import task_lane  # noqa: E402
@@ -449,6 +450,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     deps = [key for other in collect_lane.producers(job_id, platform, job_list, granted)
             for key in output_keys(other, lanes[other], granted)
             if key.path[0] != "iceberg" or key in reads] if load else []
+    # An observed source it reads (observed.py: a sensor records the store's head when it moves, W135).
+    deps += [observed.key(name) for name in lane.get("observes", [])]
     done = LOADED if load else COLLECTED
     unfetched_hours = collect_lane.unfetched_within_hours(lane)
     unfetched_specs = [AssetCheckSpec(UNFETCHED, asset=key, blocking=True, description=(
@@ -466,10 +469,26 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         return [AssetCheckResult(check_name=WITHIN_TIME_LIMIT, asset_key=each, passed=finished is None or each in finished,
                                  severity=AssetCheckSeverity.WARN, metadata=why) for each in keys] if load else []
 
+    # The lane's own findings in its run's summary (contract collect.lanes.<id>.summary_checks): each check passes
+    # while its summary field is 0; a failure reaches the alarm channel through the shared check route (alerts.py).
+    summary_checks = lane.get("summary_checks", {})
+    summary_specs = [AssetCheckSpec(name, asset=key, blocking=False, description=check["description"])
+                     for name, check in summary_checks.items()]
+
     def not_checked(why):
-        """The check UNFETCHED of a run whose plan did not run to its end: not judged (WARN), as `done` is."""
+        """The check UNFETCHED and the summary checks of a run whose plan did not run to its end: not judged (WARN),
+        as `done` is."""
+        unjudged = [AssetCheckResult(check_name=name, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
+                                     metadata={alerts.NOT_JUDGED: next(iter(why.values()))}) for name in summary_checks]
         return [AssetCheckResult(check_name=UNFETCHED, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
-                                 metadata=why)] if unfetched_hours else []
+                                 metadata=why)] * bool(unfetched_hours) + unjudged
+
+    def summary_results(summary):
+        """Each summary check of a run that ran: its field's count, 0 to pass."""
+        return [AssetCheckResult(check_name=name, asset_key=key, passed=not (summary or {}).get(check["field"], 0),
+                                 severity=AssetCheckSeverity.WARN,
+                                 metadata={check["field"]: int((summary or {}).get(check["field"], 0))})
+                for name, check in summary_checks.items()]
 
     @multi_asset(name=job_id, pool=collect_lane.pool(job_id, lane, platform), can_subset=True,
                  retry_policy=step_retry_policy(platform),
@@ -488,7 +507,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                               AssetCheckSpec(done, asset=key, description=(
                                   "The run loaded what its inputs owed (changed or unchanged)." if load else
                                   "The run read its source to the end (changed or unchanged) and saved its state.")),
-                              *unfetched_specs, *time_limit_specs, *gate_specs(keys)])
+                              *unfetched_specs, *time_limit_specs, *summary_specs, *gate_specs(keys)])
     def collector(context):
         import boto3
 
@@ -591,7 +610,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                              or word in ("waiting", "skipped"), metadata=metadata),
             *(MaterializeResult(asset_key=each, metadata=metadata, data_version=version(each)) for each in finished),
             *reached(set(finished), {"outcome": word}),
-            *unfetched], facts, version), context)
+            *unfetched, *summary_results(result["report"].summary)], facts, version), context)
         context.log.info(f"{job_id}: {word}")
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
@@ -898,8 +917,9 @@ def definitions():
     relay = outbox.definitions([asset_key(job_id) for job_id, lane in sorted(lanes.items())
                                 if not collect_lane.started_by_inputs(lane)], inputs_changed(), platform)
     # Root ADR-0642: the audit chain's import and witness, defined once the contract's audit.enabled is on.
+    # W135: the stores outside the catalog that a lane observes (observed.py).
     return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables), relay,
-                             audit.definitions(platform))
+                             audit.definitions(platform), observed.definitions(observed.observed_by(lanes), platform))
 
 
 defs = definitions()

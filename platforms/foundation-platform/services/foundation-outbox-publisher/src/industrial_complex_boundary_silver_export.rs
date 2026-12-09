@@ -74,17 +74,17 @@ struct BoundarySilverExportConfig {
 }
 
 /// What one run read and what it could not turn into a row.
-struct BoundarySilverExportReport {
+pub(crate) struct BoundarySilverExportReport {
     bronze_object_key: String,
     source_snapshot_id: String,
-    shapefile_record_count: usize,
-    row_count: usize,
+    pub(crate) shapefile_record_count: usize,
+    pub(crate) row_count: usize,
     /// Records whose shape type is the shapefile null shape: present, but drawing nothing.
-    null_shape_count: usize,
+    pub(crate) null_shape_count: usize,
     /// Rings the reader dropped because their coordinates did not determine a winding.
     collapsed_ring_count: usize,
     /// Records that carry geometry this normalizer refused, with the reason.
-    skipped: Vec<(String, String)>,
+    pub(crate) skipped: Vec<(String, String)>,
     /// How many boundaries each `DANJI_TYPE` value accounts for.
     complex_type_counts: BTreeMap<String, u64>,
     /// Area in square metres, largest first, for the handful the summary quotes.
@@ -125,16 +125,45 @@ fn export_boundary_handoff(
     )
     .with_context(|| format!("set {PREFIX}_SOURCE_OBJECT to the exact object to export"))?;
     let bronze_object_key = bronze_object_key(&config.bronze_local_object_root, &object_path)?;
-    let shapefile = read_shapefile_from_bronze_zip(&object_path)?;
-    ensure_expected_projection(&shapefile.projection, &bronze_object_key)?;
-
-    let boundaries = join_geometry_to_attributes(&shapefile)?;
     let source_snapshot_id = config
         .source_snapshot_id
         .clone()
         .unwrap_or_else(|| default_source_snapshot_id(&object_path));
+    let (handoff, report) = boundary_handoff(
+        &object_path,
+        bronze_object_key,
+        source_snapshot_id,
+        config.valid_from_utc,
+    )?;
+    write_handoff(&config.output_path, handoff.jsonl.as_str())?;
+    if let Some(summary_path) = &config.summary_path {
+        write_summary(config, &handoff, &report, summary_path)?;
+    }
+    Ok(report)
+}
+
+/// The Silver handoff of the boundary ZIP at `object_path` (Bronze key `bronze_object_key`): its rows
+/// with `complex_id` and `sido_code` left for the writer's join, and what the read counted. The
+/// host's export and the AWS lane (`industrial_complex_boundary_load`) both read a ZIP through it.
+///
+/// # Errors
+/// The ZIP is not the expected shapefile, its CRS is not Korea 2000 Central Belt 2010, or no record
+/// becomes a row.
+pub(crate) fn boundary_handoff(
+    object_path: &Path,
+    bronze_object_key: String,
+    source_snapshot_id: String,
+    valid_from_utc: Option<DateTime<Utc>>,
+) -> anyhow::Result<(
+    lakehouse_application::IndustrialComplexBoundarySilverHandoff,
+    BoundarySilverExportReport,
+)> {
+    let shapefile = read_shapefile_from_bronze_zip(object_path)?;
+    ensure_expected_projection(&shapefile.projection, &bronze_object_key)?;
+
+    let boundaries = join_geometry_to_attributes(&shapefile)?;
     let now = Utc::now();
-    let valid_from_utc = config.valid_from_utc.unwrap_or(now);
+    let valid_from_utc = valid_from_utc.unwrap_or(now);
 
     let mut rows = Vec::with_capacity(boundaries.rows.len());
     let mut skipped = Vec::new();
@@ -171,8 +200,6 @@ fn export_boundary_handoff(
     let handoff = build_industrial_complex_boundary_silver_handoff(&rows)
         .context("failed to build the industrial-complex boundary Silver handoff")?;
 
-    write_handoff(&config.output_path, handoff.jsonl.as_str())?;
-
     let mut largest_areas = rows
         .iter()
         .map(|row| (row.official_complex_code.clone(), row.area_sqm_calculated))
@@ -195,10 +222,7 @@ fn export_boundary_handoff(
         complex_type_counts,
         largest_areas,
     };
-    if let Some(summary_path) = &config.summary_path {
-        write_summary(config, &handoff, &report, summary_path)?;
-    }
-    Ok(report)
+    Ok((handoff, report))
 }
 
 impl BoundarySilverExportConfig {
@@ -534,7 +558,7 @@ fn bronze_object_key(
     Ok(relative.to_string_lossy().replace('\\', "/"))
 }
 
-fn default_source_snapshot_id(object_path: &Path) -> String {
+pub(crate) fn default_source_snapshot_id(object_path: &Path) -> String {
     let stem = object_path.file_stem().map_or_else(
         || "unknown".to_owned(),
         |stem| stem.to_string_lossy().into_owned(),

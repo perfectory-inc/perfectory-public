@@ -749,8 +749,8 @@ def reader_environment(reader, refresh):
 
 def tile_environment(lane, credentials, refresh):
     """A tile lane's settings beyond its prefix's: its pairs on the tile derivatives bucket with the commands that renew
-    them (`refresh`: {tile role: command}), the addresses the contracts give the tile and map edit gateways (a
-    release names the public one for good), and the lane actor it records (contract collect.tile_lane_actor_id).
+    them (`refresh`: {tile role: command}), the address the contract gives the tile gateway (a release names the
+    public one for good), and the lane actor it records (contract collect.tile_lane_actor_id).
     None for any other lane."""
     if "tiles" not in lane:
         return {}
@@ -764,7 +764,6 @@ def tile_environment(lane, credentials, refresh):
            "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET": held["bucket"],
            "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_REGION": "auto",
            "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX": TILE_RELEASE_ROOT,
-           "FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL": f"https://{gateways['map_edit_gateway']['public_hostname']}",
            f"{prefix}_PUBLIC_TILES_BASE_URL": f"https://{gateways['vector_tile_gateway']['public_hostname']}",
            f"{prefix}_OPERATOR_STAFF_ID": contract()["collect"]["tile_lane_actor_id"]}
     for role, pair_name in TILE_ROLES.items():
@@ -772,6 +771,20 @@ def tile_environment(lane, credentials, refresh):
         env.update({f"{name}_ACCESS_KEY_ID": pair["access_key_id"], f"{name}_SECRET_ACCESS_KEY": pair["secret_access_key"],
                     f"{name}_SESSION_TOKEN": pair["session_token"], f"{name}_CREDENTIAL_PROCESS": refresh[role]})
     return env
+
+
+# The map edit gateway's writer token as a lane names it (contract collect.source_secrets): a lane that holds it talks
+# to the gateway (a fold lane reads its unfolded edits, a tile release records its fold).
+MAP_EDIT_WRITE_TOKEN = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN"
+
+
+def map_edit_environment(lane):
+    """The map edit gateway's address the contract gives (r2-connections map_edit_gateway), for a lane that holds its
+    writer token; nothing for any other lane."""
+    if MAP_EDIT_WRITE_TOKEN not in lane.get("secrets", []):
+        return {}
+    gateway = json.loads(R2_CONNECTIONS.read_text(encoding="utf-8"))["map_edit_gateway"]
+    return {"FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL": f"https://{gateway['public_hostname']}"}
 
 
 def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None):
@@ -858,6 +871,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
                                  credential_process(job_id, run_id, "reader")),
                    **tile_environment(lane, credentials,
                                       {role: credential_process(job_id, run_id, role) for role in TILE_ROLES}),
+                   **map_edit_environment(lane),
                    ALLOWED_TABLES_ENV: tables_setting(job_id)}
             if files is not None:
                 env[f"{lane['env_prefix']}_FILE_IDS"] = ",".join(files)

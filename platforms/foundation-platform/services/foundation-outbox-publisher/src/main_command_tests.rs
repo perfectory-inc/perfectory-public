@@ -771,6 +771,10 @@ fn the_ledger_move_and_the_sale_notice_lane_commands_are_explicit() -> anyhow::R
             "run-administrative-boundary",
             Command::RunAdministrativeBoundary,
         ),
+        (
+            "run-complex-boundary-release",
+            Command::RunComplexBoundaryRelease,
+        ),
         ("run-lineage-stewardship", Command::RunLineageStewardship),
         ("run-gold-versions", Command::RunGoldVersions),
         ("run-by-pnu-bake", Command::RunByPnuBake),

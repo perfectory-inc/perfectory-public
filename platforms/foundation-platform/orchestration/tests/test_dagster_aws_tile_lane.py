@@ -119,7 +119,9 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
                 with self.subTest(lane=job_id):
                     self.assertEqual(lane["tiles"]["r2_prefixes"],
                                      [f"{self.collect_lane.TILE_RELEASE_ROOT}/{unit}-", f"tiles/{unit}/"])
-                    self.assertEqual(lane["secrets"], [], "nothing a person places")
+                    # The gateway's lane token, minted by OpenTofu (collect.minted_source_secrets): nothing a person places.
+                    self.assertEqual(lane["secrets"], [self.collect_lane.MAP_EDIT_WRITE_TOKEN])
+                    self.assertIn(self.collect_lane.MAP_EDIT_WRITE_TOKEN, CONTRACT["collect"]["minted_source_secrets"])
 
     def test_the_run_gets_both_pairs_with_their_renewal_the_gateways_and_the_actor(self):
         refresh = {role: f"renew {role}" for role in self.collect_lane.TILE_ROLES}
@@ -135,8 +137,9 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
                           env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_CREDENTIAL_PROCESS"]), ("r", "renew tile_reader"))
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_PUBLIC_TILES_BASE_URL"],
                          f"https://{gateways['vector_tile_gateway']['public_hostname']}")
-        self.assertEqual(env["FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL"],
+        self.assertEqual(self.collect_lane.map_edit_environment(self.lane)["FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL"],
                          f"https://{gateways['map_edit_gateway']['public_hostname']}")
+        self.assertEqual(self.collect_lane.map_edit_environment({"secrets": []}), {})
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_OPERATOR_STAFF_ID"],
                          CONTRACT["collect"]["tile_lane_actor_id"])
         self.assertEqual(self.collect_lane.tile_environment({"env_prefix": "X"}, self.CREDENTIALS, refresh), {})

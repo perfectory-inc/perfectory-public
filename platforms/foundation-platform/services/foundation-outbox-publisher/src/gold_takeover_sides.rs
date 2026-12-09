@@ -89,7 +89,7 @@ fn sido_column(table: &str, keys: &[&str]) -> anyhow::Result<&'static str> {
         .iter()
         .find(|kind| kind.table == table)
         .and_then(|kind| match kind.partitioning {
-            Partitioning::Whole { sido_column, .. } => Some(sido_column),
+            Partitioning::Whole { sido_column, .. } => sido_column,
             Partitioning::Sido { .. } => None,
         })
         .with_context(|| {

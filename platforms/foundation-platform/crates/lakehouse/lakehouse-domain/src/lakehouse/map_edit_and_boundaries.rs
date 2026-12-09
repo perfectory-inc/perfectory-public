@@ -261,7 +261,8 @@ pub const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED: LakehouseTableContract =
         current_row_predicate: None,
         row_versions: LakehouseRowVersions::Replaced {
             key: LakehouseRowKey::Columns(&["complex_id"]),
-            twin: None,
+            // Root ADR-0626 rule 7: its versions table since it moved to AWS (root ADR-0618 addendum 6).
+            twin: Some("gold.industrial_complex_boundary"),
         },
         columns: GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED_COLUMNS,
         partition_spec: &[],
@@ -447,7 +448,8 @@ pub const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED: LakehouseTableContract = Lakehous
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["administrative_unit_id"]),
-        twin: None,
+        // Root ADR-0626 rule 7: its versions table since it moved to AWS (root ADR-0618 addendum 4).
+        twin: Some("gold.administrative_boundary"),
     },
     columns: GOLD_ADMINISTRATIVE_BOUNDARY_SERVED_COLUMNS,
     partition_spec: &[],
