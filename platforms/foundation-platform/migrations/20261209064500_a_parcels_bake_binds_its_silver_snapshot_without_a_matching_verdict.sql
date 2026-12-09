@@ -10,6 +10,9 @@
 -- The guard function is replaced whole: later migrations replace earlier bodies. It is
 -- 20261202234515's body without the verdict checks.
 
+-- A widening, not a contract step: the release before this one still writes all four columns, which
+-- the new CHECK admits.
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE catalog.vector_tile_build_job
     DROP CONSTRAINT vector_tile_build_job_silver_source_check,
     ADD CONSTRAINT vector_tile_build_job_silver_source_check CHECK (
