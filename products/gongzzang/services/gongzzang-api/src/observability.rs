@@ -3,7 +3,7 @@
 //! 모두 *env-driven*. 미설정 시 silent disabled (개발 환경 호환). Production
 //! 은 SP8 `IaC` 가 환경변수 주입.
 
-use std::env;
+use crate::settings::Settings;
 
 /// Sentry init — `SENTRY_DSN` 미설정 시 None (no-op).
 ///
@@ -16,16 +16,15 @@ use std::env;
 #[must_use]
 #[allow(clippy::cognitive_complexity)] // env 분기 + ClientOptions builder — 쪼개면 더 모호.
 pub fn init_sentry() -> Option<sentry::ClientInitGuard> {
-    let dsn = env::var("SENTRY_DSN")
-        .ok()
-        .filter(|s| !s.trim().is_empty())?;
+    let settings = Settings::from_env();
+    let dsn = settings.sentry_dsn.filter(|s| !s.trim().is_empty())?;
 
-    let release = env::var("GIT_SHA").map_or_else(
-        |_| format!("gongzzang-api@{}", env!("CARGO_PKG_VERSION")),
+    let release = settings.git_sha.map_or_else(
+        || format!("gongzzang-api@{}", env!("CARGO_PKG_VERSION")),
         |sha| format!("gongzzang-api@{sha}"),
     );
 
-    let env_label = env::var("APP_ENV").unwrap_or_else(|_| "dev".to_owned());
+    let env_label = settings.app_env.unwrap_or_else(|| "dev".to_owned());
 
     let guard = sentry::init(sentry::ClientOptions {
         dsn: dsn.parse().ok(),
@@ -56,21 +55,21 @@ mod tests {
         // env 격리 위해 unique key 사용 — Rust 테스트는 thread-shared env. 실제
         // SENTRY_DSN 설정 환경에서는 본 테스트 의미 없음 — CI 보장은 별도.
         // 본 테스트는 *helper 로직* 검증 (env 없을 때 path).
-        env::remove_var("SENTRY_DSN");
+        std::env::remove_var("SENTRY_DSN");
         assert!(init_sentry().is_none());
     }
 
     #[test]
     fn init_sentry_returns_none_when_dsn_empty() {
-        env::set_var("SENTRY_DSN", "");
+        std::env::set_var("SENTRY_DSN", "");
         assert!(init_sentry().is_none());
-        env::remove_var("SENTRY_DSN");
+        std::env::remove_var("SENTRY_DSN");
     }
 
     #[test]
     fn init_sentry_returns_none_when_dsn_whitespace_only() {
-        env::set_var("SENTRY_DSN", "   ");
+        std::env::set_var("SENTRY_DSN", "   ");
         assert!(init_sentry().is_none());
-        env::remove_var("SENTRY_DSN");
+        std::env::remove_var("SENTRY_DSN");
     }
 }

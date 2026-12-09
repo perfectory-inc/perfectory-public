@@ -12,6 +12,7 @@ name = "gongzzang-outbox-publisher"
 path = "src/main.rs"
 
 [dependencies]
+clap = { workspace = true }
 foundation-platform-client = { path = "../../crates/foundation-platform-client", version = "0.1.0" }
 circuit-breaker = { path = "../../crates/circuit-breaker", version = "0.1.0" }
 gongzzang-r2-object-storage = { path = "../../crates/gongzzang-r2-object-storage", version = "0.1.0" }

@@ -1,4 +1,3 @@
-use std::env;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -7,6 +6,8 @@ use aws_sdk_s3::Client as S3Client;
 use serde::Serialize;
 use shared_kernel::media::{MediaFormat, Sha256Hex, LISTING_PHOTO_MAX_BYTES};
 use thiserror::Error;
+
+use crate::settings::Settings;
 
 const LISTING_PHOTO_UPLOAD_EXPIRES: Duration = Duration::from_mins(15);
 
@@ -28,11 +29,21 @@ pub enum ListingPhotoUploadConfigError {
 
 impl ListingPhotoUploadConfig {
     pub fn from_env() -> Result<Self, ListingPhotoUploadConfigError> {
+        let settings = Settings::from_env();
         Ok(Self {
-            account_id: require_env("LISTING_PHOTO_R2_ACCOUNT_ID")?,
-            access_key: require_env("LISTING_PHOTO_R2_ACCESS_KEY")?,
-            secret_key: require_env("LISTING_PHOTO_R2_SECRET_KEY")?,
-            bucket: require_env("LISTING_PHOTO_R2_BUCKET")?,
+            account_id: require_setting(
+                settings.listing_photo_r2_account_id,
+                "LISTING_PHOTO_R2_ACCOUNT_ID",
+            )?,
+            access_key: require_setting(
+                settings.listing_photo_r2_access_key,
+                "LISTING_PHOTO_R2_ACCESS_KEY",
+            )?,
+            secret_key: require_setting(
+                settings.listing_photo_r2_secret_key,
+                "LISTING_PHOTO_R2_SECRET_KEY",
+            )?,
+            bucket: require_setting(settings.listing_photo_r2_bucket, "LISTING_PHOTO_R2_BUCKET")?,
         })
     }
 
@@ -53,11 +64,14 @@ impl ListingPhotoUploadConfig {
     }
 }
 
-fn require_env(name: &'static str) -> Result<String, ListingPhotoUploadConfigError> {
-    match env::var(name) {
-        Ok(v) if v.trim().is_empty() => Err(ListingPhotoUploadConfigError::EmptyEnv(name)),
-        Ok(v) => Ok(v),
-        Err(_) => Err(ListingPhotoUploadConfigError::MissingEnv(name)),
+fn require_setting(
+    value: Option<String>,
+    name: &'static str,
+) -> Result<String, ListingPhotoUploadConfigError> {
+    match value {
+        Some(v) if v.trim().is_empty() => Err(ListingPhotoUploadConfigError::EmptyEnv(name)),
+        Some(v) => Ok(v),
+        None => Err(ListingPhotoUploadConfigError::MissingEnv(name)),
     }
 }
 

@@ -1593,6 +1593,7 @@ dependencies = [
  "aws-sdk-s3",
  "chrono",
  "circuit-breaker",
+ "clap",
  "foundation-platform-client",
  "gongzzang-outbox",
  "gongzzang-persistence",
