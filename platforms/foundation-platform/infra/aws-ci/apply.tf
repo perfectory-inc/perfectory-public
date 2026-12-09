@@ -98,6 +98,24 @@ data "aws_iam_policy_document" "apply_services" {
     }
   }
 
+  # Step Functions by name, not whole (the W128 L3 review): the state machines the stacks make under the managed names
+  # (the production checks' launcher, infra/aws check.tf, root ADR-0648). Checking a definition has no resource.
+  statement {
+    sid       = "KeepTheStateMachines"
+    actions   = ["states:CreateStateMachine", "states:DeleteStateMachine", "states:DescribeStateMachine", "states:ListStateMachineVersions", "states:ListTagsForResource", "states:TagResource", "states:UntagResource", "states:UpdateStateMachine"]
+    resources = flatten([for name in local.ci.managed_names : "arn:aws:states:${local.region}:${local.account}:stateMachine:${name}-*"])
+  }
+  statement {
+    sid       = "CheckAStateMachinesDefinition"
+    actions   = ["states:ValidateStateMachineDefinition"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = local.regional
+    }
+  }
+
   # RDS, Secrets Manager and AWS Backup use the account's AWS managed keys for what they encrypt (a vault: AWS
   # Backup developer guide, "Access control", CreateBackupVault). The keys' own policies let the account's principals
   # encrypt and decrypt through those services, so only the grant is named here.
@@ -405,7 +423,7 @@ data "aws_iam_policy_document" "apply_identity" {
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
-      values   = ["backup.amazonaws.com", "chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com", "restore-testing.backup.amazonaws.com"]
+      values   = ["backup.amazonaws.com", "chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com", "restore-testing.backup.amazonaws.com", "states.amazonaws.com"]
     }
   }
   # An instance takes its role through an instance profile of the same managed names (the NAT instance's).

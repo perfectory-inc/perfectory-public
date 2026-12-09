@@ -82,6 +82,7 @@ SERVICES = {
     "aws_secretsmanager_": "secretsmanager",
     "aws_security_group": "ec2",
     "aws_service_discovery_": "servicediscovery",
+    "aws_sfn_": "states",
     "aws_sns_": "sns",
     "aws_ssm_": "ssm",
     "aws_subnet": "ec2",
@@ -89,7 +90,7 @@ SERVICES = {
 }
 # The services a role of the stacks may be assumed by (each role's assume_role_policy).
 TRUSTED_SERVICES = {"backup.amazonaws.com", "chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com",
-                    "lambda.amazonaws.com", "monitoring.rds.amazonaws.com", "restore-testing.backup.amazonaws.com"}
+                    "lambda.amazonaws.com", "monitoring.rds.amazonaws.com", "restore-testing.backup.amazonaws.com", "states.amazonaws.com"}
 # Calls that return a workload's data or run inside it: no plan action may match one.
 DATA_CALLS = [
     "secretsmanager:GetSecretValue", "secretsmanager:BatchGetSecretValue", "logs:GetLogEvents", "logs:FilterLogEvents",
@@ -266,7 +267,7 @@ class TheFixedLayer(unittest.TestCase):
         # So the IAM pipeline role, which writes those policies alone, applies all of it; a role (who may assume it),
         # a key, a secret or anything with a resource policy is the fixed layer's (root ADR-0640 D2, the 2026-12-05 review).
         self.assertLessEqual(set(aws_stack.stack(CI_STACK)["resource"]), {"aws_iam_policy", "aws_iam_role_policy", "aws_iam_role_policy_attachment"})
-        names = {f"${{local.ci.{role}.role}}" for role in ("plan", "apply", "audit")} | {f"${{local.{role}.role}}" for role in ("cloudflare", "alarm", "canary")}
+        names = {f"${{local.ci.{role}.role}}" for role in ("plan", "apply", "audit", "check")} | {f"${{local.{role}.role}}" for role in ("cloudflare", "alarm", "canary")}
         for address, block in aws_stack.blocks(CI_STACK):
             if address.startswith("aws_iam_role_policy."):
                 self.assertIn(block["role"], names, address)
