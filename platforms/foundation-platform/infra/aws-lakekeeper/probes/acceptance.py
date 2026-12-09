@@ -798,83 +798,10 @@ def step_lake_probe_drop():
         emit(note="task", **{key: task.get(key) for key in ("queue-name", "status", "entity-name", "scheduled-for")})
 
 
-def step_lake_diff_rows(old, new, columns, limit="20"):
-    """T17's explanation, row by row (W121g, 2026-12-08): where step_lake_compare finds a count or a hash unequal,
-    the rows only one side holds on `columns` (comma-separated, plain names; EXCEPT ALL, so a repeated row counts),
-    each side's count and up to `limit` of them, in order. Both tables at their heads, read only."""
-    names = [name.strip() for name in columns.split(",") if name.strip()]
-    if not names or not all(re.fullmatch(r"[a-z_][a-z0-9_]*", name) for name in names):
-        check("the columns to compare are plain names", "plain names", columns)
-        return
-    if not limit.isdigit():
-        check("the limit is a number", "digits", limit)
-        return
-    con = duckdb_connect()
-    os.environ["SHOW_ERROR_MESSAGES"] = "true"
-    ok, run = attach_both(con)
-    if not ok:
-        return
-    listed = ", ".join(names)
-    for side, (one, other) in {"old_only": (f"basin.{old}", f"lk.{new}"),
-                               "new_only": (f"lk.{new}", f"basin.{old}")}.items():
-        only = f"(SELECT {listed} FROM {one} EXCEPT ALL SELECT {listed} FROM {other})"
-        status, counted = run(f"SELECT count(*) FROM {only}")
-        if not check(f"T17 rows {side}: counted", 200, status):
-            return
-        status, rows = run(f"SELECT {listed} FROM {only} ORDER BY ALL LIMIT {int(limit)}")
-        if not check(f"T17 rows {side}: listed", 200, status):
-            return
-        emit(note=f"T17 rows {side}", columns=names, count=counted[0][0],
-             rows=[[None if value is None else str(value) for value in row] for row in rows])
-
-
-def step_lake_diff_current(old, new, columns, upto, limit="20"):
-    """T17 of a table of row versions loaded release by release (W121g, 2026-12-08): each side's current rows (the
-    contract's current_rows_sql: the newest version of each key, removals left out) of the versions up to `upto`
-    (a value of the contract's first newest_first column, e.g. the old side's newest release), compared on `columns`
-    as step_lake_diff_rows compares. Two sides that began at different releases keep different first versions of
-    the same rows, so their versions differ where the state they make does not."""
-    names = [name.strip() for name in columns.split(",") if name.strip()]
-    if not names or not all(re.fullmatch(r"[a-z_][a-z0-9_]*", name) for name in names):
-        check("the columns to compare are plain names", "plain names", columns)
-        return
-    if not re.fullmatch(r"[0-9A-Za-z_:.-]+", upto) or not limit.isdigit():
-        check("upto is a plain value and limit a number", "plain", [upto, limit])
-        return
-    with open(TABLE_CONTRACTS, encoding="utf-8") as file:
-        contract = json.load(file)["contracts"][new]
-    latest = contract.get("current_row_latest") or {}
-    template, newest = contract.get("current_rows_sql"), latest.get("newest_first")
-    if not template or not newest:
-        check(f"{new} keeps versions per key", "current_rows_sql", template)
-        return
-    con = duckdb_connect()
-    os.environ["SHOW_ERROR_MESSAGES"] = "true"
-    ok, run = attach_both(con)
-    if not ok:
-        return
-    current = {side: current_hashed(contract, table, names, f"{newest[0]} <= '{upto}'")[0]
-               for side, table in (("old", f"basin.{old}"), ("new", f"lk.{new}"))}
-    listed = current_hashed(contract, f"lk.{new}", names, "TRUE")[1]
-    for side, (one, other) in {"old_only": (current["old"], current["new"]),
-                               "new_only": (current["new"], current["old"])}.items():
-        only = f"(SELECT * FROM ({one}) EXCEPT ALL SELECT * FROM ({other}))"
-        status, counted = run(f"SELECT count(*) FROM {only}")
-        if not check(f"T17 current rows {side}: counted", 200, status):
-            return
-        status, rows = run(f"SELECT * FROM {only} ORDER BY ALL LIMIT {int(limit)}")
-        if not check(f"T17 current rows {side}: listed", 200, status):
-            return
-        emit(note=f"T17 current rows {side}", columns=names, listed=listed, upto=upto, count=counted[0][0],
-             rows=[[None if value is None else str(value) for value in row] for row in rows])
-
-
 def current_hashed(contract, table, names, condition):
-    """A table's current rows by its contract (current_rows_sql, with `condition` below the rule) as its key and one
-    hash of `names` (W121g, 2026-12-09): the newest-version window then holds the key, the version and removal
-    columns and the hash, not every compared column (an 887,188-row table with its geometry ran the task out of
-    memory). A table whose current rows also need a predicate is read whole, as `names`. A table without versions
-    is its rows. (sql, the columns it lists)."""
+    """A table's current rows by its contract (current_rows_sql, `condition` below the rule) as its key and one hash of
+    `names`, so the newest-version window holds no compared column (an 887,188-row table with its geometry ran the
+    task out of memory, W121g); read whole when its rule needs a predicate; its rows when it keeps no versions."""
     latest = contract.get("current_row_latest") or {}
     key, newest = latest.get("key") or [], latest.get("newest_first") or []
     template = contract.get("current_rows_sql")
@@ -893,19 +820,12 @@ def current_hashed(contract, table, names, condition):
 
 
 def lane_content_columns():
-    """Each table's content columns where its lane's contract states them (`compare.content_columns` beside the
-    lane's `table`): the columns whose change is a change of the row, without the release's own stamps (root
-    ADR-0275). A table no lane states them for is compared on every column both sides hold but its key, its
-    version and removal columns and the load's and the build's own."""
-    found = {}
-    for name in sorted(os.listdir(os.path.dirname(TABLE_CONTRACTS))):
-        if not name.endswith(".json"):
-            continue
-        try:
-            with open(os.path.join(os.path.dirname(TABLE_CONTRACTS), name), encoding="utf-8") as file:
-                stack = [json.load(file)]
-        except ValueError:
-            continue
+    """Each table's content columns where its lane's contract states them (`compare.content_columns` beside the lane's
+    `table`): a change of the row, not the release's own stamps (root ADR-0275)."""
+    found, directory = {}, os.path.dirname(TABLE_CONTRACTS)
+    for name in sorted(name for name in os.listdir(directory) if name.endswith(".json")):
+        with open(os.path.join(directory, name), encoding="utf-8") as file:
+            stack = [json.load(file)]
         while stack:
             item = stack.pop()
             if isinstance(item, dict):
@@ -922,85 +842,80 @@ T17_BATCH_COLUMNS = ("table", "upto", "old_rows", "new_rows", "keys_old_only", "
                      "rows_new_only", "shared_keys_hash_differs", "verdict")
 
 
-def t17_one(run, contract, table, declared):
-    """One row of the batch result: both sides' current rows at the newest release both hold, by key and row hash."""
-    row = dict.fromkeys(T17_BATCH_COLUMNS)
-    row["table"] = table
-    if contract is None:
-        row["verdict"] = "no contract"
-        return row
-    held = {}
-    for side, catalog in (("old", "basin"), ("new", "lk")):
-        status, described = run(f"DESCRIBE {catalog}.{table}")
-        if status != 200:
-            row["verdict"] = f"{side} side unreadable: {status}"
-            return row
-        held[side] = [item[0] for item in described]
-    latest = contract.get("current_row_latest") or {}
-    key, newest = latest.get("key") or [], latest.get("newest_first") or []
-    own = {*key, *newest, latest.get("removal_column"), *BUILD_WRITTEN, *LOAD_WRITTEN}
-    names = declared or [c for c in held["new"] if c in held["old"] and c not in own and not c.endswith("snapshot_id")]
-    missing = [c for c in [*key, *names] if c not in held["old"] or c not in held["new"]]
-    if missing:
-        row["verdict"] = f"columns not on both sides: {', '.join(missing)}"
-        return row
-    condition = "TRUE"
-    if contract.get("current_rows_sql") and newest and newest[0] not in BUILD_WRITTEN:
-        heads = []
-        for catalog in ("basin", "lk"):
-            status, rows = run(f"SELECT max({newest[0]})::VARCHAR FROM {catalog}.{table}")
-            if status != 200:
-                row["verdict"] = f"newest of {catalog}: {status}"
-                return row
-            heads.append(rows[0][0])
-        if None in heads:
-            row["verdict"] = "a side is empty"
-            return row
-        row["upto"] = min(heads)
-        condition = f"{newest[0]} <= '{row['upto'].replace(chr(39), chr(39) * 2)}'"
-    for side, catalog in (("old", "basin"), ("new", "lk")):
-        sql, listed = current_hashed(contract, f"{catalog}.{table}", names, condition)
-        status, _ = run(f"CREATE OR REPLACE TEMP TABLE t17_{side} AS SELECT {', '.join(listed)} FROM ({sql})")
-        if status != 200:
-            row["verdict"] = f"{side} side's current rows: {status}"
-            return row
-    counts = {"old_rows": "SELECT count(*) FROM t17_old", "new_rows": "SELECT count(*) FROM t17_new",
-              "rows_old_only": "SELECT count(*) FROM (SELECT * FROM t17_old EXCEPT ALL SELECT * FROM t17_new)",
-              "rows_new_only": "SELECT count(*) FROM (SELECT * FROM t17_new EXCEPT ALL SELECT * FROM t17_old)"}
-    if key and "foundation_row_hash" in listed:
-        k = ", ".join(key)
-        counts["keys_old_only"] = f"SELECT count(*) FROM (SELECT {k} FROM t17_old EXCEPT SELECT {k} FROM t17_new)"
-        counts["keys_new_only"] = f"SELECT count(*) FROM (SELECT {k} FROM t17_new EXCEPT SELECT {k} FROM t17_old)"
-        counts["shared_keys_hash_differs"] = (
-            f"SELECT count(*) FROM (SELECT DISTINCT {k} FROM (SELECT * FROM t17_old EXCEPT ALL SELECT * FROM t17_new) "
-            f"INTERSECT SELECT {k} FROM t17_new)")
-    for name, sql in counts.items():
+class T17Unreadable(Exception):
+    """What kept the batch from comparing a table: that table's verdict."""
+
+
+def t17_one(run, contract, table, declared, limit):
+    """One row of the batch result: both sides' current rows at the newest release both hold, by key and row hash
+    (the content columns: the lane's, else every column both hold but the key, version, removal and the load's and
+    the build's own), and up to `limit` keys of each side's rows the other does not hold."""
+    row = {**dict.fromkeys(T17_BATCH_COLUMNS), "table": table}
+
+    def ask(sql, what):
         status, rows = run(sql)
         if status != 200:
-            row["verdict"] = f"{name}: {status}"
-            return row
-        row[name] = rows[0][0]
-    run("DROP TABLE IF EXISTS t17_old; DROP TABLE IF EXISTS t17_new")
-    if row["rows_old_only"] == 0 and row["rows_new_only"] == 0:
-        row["verdict"] = "PASS"
-    elif row["upto"] is not None and 0 in (row["old_rows"], row["new_rows"]):
-        row["verdict"] = "no common release"
-    else:
-        row["verdict"] = "DIFF"
+            raise T17Unreadable(f"{what}: {status}")
+        return rows
+
+    try:
+        if contract is None:
+            raise T17Unreadable("no contract")
+        held = {side: [item[0] for item in ask(f"DESCRIBE {catalog}.{table}", f"{side} side unreadable")]
+                for side, catalog in (("old", "basin"), ("new", "lk"))}
+        latest = contract.get("current_row_latest") or {}
+        key, newest = latest.get("key") or [], latest.get("newest_first") or []
+        own = {*key, *newest, latest.get("removal_column"), *BUILD_WRITTEN, *LOAD_WRITTEN}
+        names = declared or [c for c in held["new"] if c in held["old"] and c not in own and not c.endswith("snapshot_id")]
+        missing = [c for c in [*key, *names] if c not in held["old"] or c not in held["new"]]
+        if missing:
+            raise T17Unreadable(f"columns not on both sides: {', '.join(missing)}")
+        condition = "TRUE"
+        if contract.get("current_rows_sql") and newest and newest[0] not in BUILD_WRITTEN:
+            heads = [ask(f"SELECT max({newest[0]})::VARCHAR FROM {catalog}.{table}", f"newest of {catalog}")[0][0]
+                     for catalog in ("basin", "lk")]
+            if None in heads:
+                raise T17Unreadable("a side is empty")
+            row["upto"] = min(heads)
+            condition = f"{newest[0]} <= '{row['upto'].replace(chr(39), chr(39) * 2)}'"
+        for side, catalog in (("old", "basin"), ("new", "lk")):
+            sql, listed = current_hashed(contract, f"{catalog}.{table}", names, condition)
+            ask(f"CREATE OR REPLACE TEMP TABLE t17_{side} AS SELECT {', '.join(listed)} FROM ({sql})", f"{side} side's current rows")
+        only = {"old_only": "(SELECT * FROM t17_old EXCEPT ALL SELECT * FROM t17_new)",
+                "new_only": "(SELECT * FROM t17_new EXCEPT ALL SELECT * FROM t17_old)"}
+        counts = {"old_rows": "t17_old", "new_rows": "t17_new", "rows_old_only": only["old_only"], "rows_new_only": only["new_only"]}
+        keyed = bool(key) and "foundation_row_hash" in listed
+        if keyed:
+            k = ", ".join(key)
+            counts.update(keys_old_only=f"(SELECT {k} FROM t17_old EXCEPT SELECT {k} FROM t17_new)",
+                          keys_new_only=f"(SELECT {k} FROM t17_new EXCEPT SELECT {k} FROM t17_old)",
+                          shared_keys_hash_differs=f"(SELECT DISTINCT {k} FROM {only['old_only']} INTERSECT SELECT {k} FROM t17_new)")
+        for name, relation in counts.items():
+            row[name] = ask(f"SELECT count(*) FROM {relation}", name)[0][0]
+        for side, relation in only.items():
+            if row[f"rows_{side}"]:
+                rows = ask(f"SELECT DISTINCT {k if keyed else '*'} FROM {relation} ORDER BY ALL LIMIT {int(limit)}", side)
+                row[f"sample_{side}"] = [[None if value is None else str(value) for value in item] for item in rows]
+    except T17Unreadable as stop:
+        row["verdict"] = str(stop)
+        return row
+    finally:
+        run("DROP TABLE IF EXISTS t17_old; DROP TABLE IF EXISTS t17_new")
+    no_common = row["upto"] is not None and 0 in (row["old_rows"], row["new_rows"])
+    row["verdict"] = "PASS" if not (row["rows_old_only"] or row["rows_new_only"]) else "no common release" if no_common else "DIFF"
     return row
 
 
-def step_lake_diff_batch(tables="moved", skip=""):
-    """T17 of every remaining moved table in one task (coordinator, 2026-12-10): `tables` is `moved` (every table
-    both catalogs hold) or a comma-separated list, less `skip`. Each table is compared as lake-diff-current compares
-    (t17_one): each side's current rows at the newest release both hold (the lesser of the two heads of the
-    contract's first newest_first column; at the heads for a table without versions or whose version is the
-    build's own), by key and one hash of the content columns, each side read once. One line per table as it ends,
-    then the result table: row counts, keys only one side holds, rows only one side holds, shared keys whose rows
-    differ, and the verdict."""
+def step_lake_diff_batch(tables="moved", skip="", limit="5"):
+    """T17 of every remaining moved table in one task (coordinator, 2026-12-10; lake-diff-rows and lake-diff-current
+    folded in): `tables` is `moved` (both catalogs hold it) or a comma-separated list, less `skip`, each compared by
+    t17_one at the lesser head of its first newest_first column. A line per table as it ends, then one result table."""
     if not all(re.fullmatch(r"[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*", name) for name in
                [*([] if tables == "moved" else tables.split(",")), *filter(None, skip.split(","))]):
         check("tables are namespace.table names", "plain names", [tables, skip])
+        return
+    if not limit.isdigit():
+        check("the limit is a number", "digits", limit)
         return
     with open(TABLE_CONTRACTS, encoding="utf-8") as file:
         contracts = json.load(file)["contracts"]
@@ -1010,27 +925,23 @@ def step_lake_diff_batch(tables="moved", skip=""):
     ok, run = attach_both(con)
     if not ok:
         return
+    names = tables.split(",")
     if tables == "moved":
-        held = {}
-        for catalog in ("basin", "lk"):
-            status, rows = run(f"SELECT table_schema || '.' || table_name FROM information_schema.tables "
-                               f"WHERE table_catalog = '{catalog}'")
-            if not check(f"tables of {catalog}", 200, status):
-                return
-            held[catalog] = {item[0] for item in rows}
-        names = sorted(held["basin"] & held["lk"])
-    else:
-        names = tables.split(",")
+        status, rows = run(" INTERSECT ".join(f"SELECT table_schema || '.' || table_name FROM information_schema.tables "
+                                              f"WHERE table_catalog = '{catalog}'" for catalog in ("basin", "lk")) + " ORDER BY 1")
+        if not check("tables both catalogs hold", 200, status):
+            return
+        names = [item[0] for item in rows]
     names = [name for name in names if name not in set(skip.split(","))]
     emit(note="T17 batch tables", count=len(names), tables=names)
     result = []
     for name in names:
         started = time.monotonic()
-        row = t17_one(run, contracts.get(name), name, declared.get(name))
+        row = t17_one(run, contracts.get(name), name, declared.get(name), limit)
         emit(note="T17 batch row", seconds=round(time.monotonic() - started), **row)
         result.append(row)
     emit(note="T17 batch result", columns=list(T17_BATCH_COLUMNS),
-         rows=[[row[column] for column in T17_BATCH_COLUMNS] for row in result])
+         rows=[[row.get(column) for column in T17_BATCH_COLUMNS] for row in result])
     failing = [row["table"] for row in result if row["verdict"] != "PASS"]
     check("T17 batch: every table PASS", 0, len(failing), failing=failing)
 
@@ -1579,10 +1490,7 @@ STEPS = {
     "lake-migrate": lambda source: step_lake_migrate(source),
     "lake-migrate-history": lambda target: step_lake_migrate_history(target),
     "lake-compare": lambda old, new, sido=None: step_lake_compare(old, new, sido),
-    "lake-diff-rows": lambda old, new, columns, limit="20": step_lake_diff_rows(old, new, columns, limit),
-    "lake-diff-current": lambda old, new, columns, upto, limit="20": step_lake_diff_current(old, new, columns, upto,
-                                                                                          limit),
-    "lake-diff-batch": lambda tables="moved", skip="": step_lake_diff_batch(tables, skip),
+    "lake-diff-batch": lambda tables="moved", skip="", limit="5": step_lake_diff_batch(tables, skip, limit),
     "lake-rebuild-drop": lambda table: step_lake_rebuild_drop(table),
     "lake-probe-drop": lambda: step_lake_probe_drop(),
 }
