@@ -94,7 +94,8 @@
       "real_transaction_silver_to_gold.affected_dongs": "As parcel_panel_silver_to_gold.affected_pnus.",
       "real_transaction_silver_to_gold.affected_pnus": "As parcel_panel_silver_to_gold.affected_pnus.",
       "real_transaction_silver_to_gold.restrict_inputs": "As parcel_panel_silver_to_gold.restrict_inputs.",
-      "real_transaction_silver_to_gold.under": "As parcel_panel_silver_to_gold.restrict_inputs: the 법정동 filter the restriction and the change map share."
+      "real_transaction_silver_to_gold.under": "As parcel_panel_silver_to_gold.restrict_inputs: the 법정동 filter the restriction and the change map share.",
+      "vworld_parcel_editions.validate_promotions": "Checks, before the served edition is read, that the promotions ledger leads to it and that the readiness numbers are there: it passes or refuses, never selects or writes a row (the served edition it checks is the contract's served_edition, hashed). Declared before those numbers move to the acceptance-gate list (root ADR-0647 3b): a Gold built since this declaration is not rebuilt when the check's body changes."
     },
     "scoped_contracts": {
       "industrial_complex_lakehouse_contracts.json": {

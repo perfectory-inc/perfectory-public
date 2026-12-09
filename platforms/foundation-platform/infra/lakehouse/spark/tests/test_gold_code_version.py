@@ -425,6 +425,25 @@ class RowNeutral(unittest.TestCase):
             self.assertEqual(code.changed_parts(before["gold.parcel_real_transaction"], after),
                              ["infra/lakehouse/contracts/rt-molit-real-transaction.contract.json"])
 
+    def test_declaring_the_promotions_check_decision_time_rebuilds_no_gold(self):
+        # Root ADR-0647 3b: the parcel source's readiness numbers leave its contract after the check that
+        # reads them (reached by every parcel Gold) is declared plumbing, and a Gold built since does not
+        # hash its body. The declaration itself is the rules measuring differently: every file is the one
+        # the recorded version read, so no Gold is rebuilt for it.
+        contract = rebuild.load_contract()
+        config = code.settings(contract)
+        symbol = "vworld_parcel_editions.validate_promotions"
+        self.assertIn(symbol, config["plumbing_symbols"])
+        undeclared = {**config, "plumbing_symbols": {k: v for k, v in config["plumbing_symbols"].items() if k != symbol}}
+        reached = []
+        for table, entry in contract["tables"].items():
+            before = code.value(entry["producer"], undeclared, table, ["silver.x"])
+            after = code.value(entry["producer"], config, table, ["silver.x"])
+            self.assertTrue(code.same(before, after), (table, code.changed_parts(before, after)))
+            self.assertFalse([p for p in json.loads(after)["parts"] if p.endswith("::validate_promotions")], table)
+            reached += [table] if [p for p in json.loads(before)["parts"] if p.endswith("::validate_promotions")] else []
+        self.assertIn("gold.parcel_panel", reached)
+
     def test_a_row_neutral_declaration_names_existing_fields_with_reasons(self):
         rule = {"reason": "r", "keys": {"$comment": "prose"},
                 "fields": {"rt-molit-real-transaction.contract.json": {"silver_load.max_rejected_share": "a gate"}}}
