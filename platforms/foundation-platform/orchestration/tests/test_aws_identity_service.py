@@ -3,6 +3,7 @@ first tokens are written by the setup task alone, the owner's first password and
 service, and nothing runs before the release's identity image (whose record mirrored Zitadel's images)."""
 
 import json
+import re
 import unittest
 
 import aws_stack
@@ -113,6 +114,31 @@ class IdentityOnAws(unittest.TestCase):
         self.assertNotIn("terraform_data.identity_config", reaching("aws_ecs_service.identity"))
         self.assertEqual(body("aws_ecs_service.identity")["triggers"]["configuration"], "${terraform_data.identity_config[0].id}")
         self.assertEqual([step["name"] for step in body("local.identity_migrate_steps")], ["open", "migrate", "grants", "finalize"])
+
+    def test_every_security_group_description_is_one_ec2_accepts(self) -> None:
+        # 2026-12-09: the identity group's description said "Cloudflare's"; EC2 refuses an apostrophe there
+        # (InvalidParameterValue) and the platform apply failed. EC2's set for groups and rules: letters, digits,
+        # spaces and ._-:/()#,@[]+=&;{}!$*, under 256 characters.
+        allowed = re.compile(r"^[a-zA-Z0-9 ._\-:/()#,@\[\]+=&;{}!$*]{0,255}$")
+        kinds = ("aws_security_group.", "aws_vpc_security_group_ingress_rule.", "aws_vpc_security_group_egress_rule.")
+        described = [(address, value["description"]) for address, value in blocks()
+                     if address.startswith(kinds) and isinstance(value.get("description"), str)]
+        self.assertTrue(described)
+        for address, description in described:
+            self.assertRegex(re.sub(r"\$\{[^}]*\}", "", description), allowed, address)
+
+    def test_the_config_stack_s_lock_holds_exactly_the_providers_it_requires(self) -> None:
+        # 2026-12-09: the lock still held hashicorp/aws, which the config no longer requires; the config task's
+        # `tofu init -lockfile=readonly` refused it ("Provider dependency changes detected") and the apply failed.
+        directory = aws_stack.STACK.parent / "identity-zitadel"
+        main = (directory / "main.tf").read_text(encoding="utf-8")
+        block = re.search(r"required_providers \{(.*?)\n  \}", main, re.DOTALL).group(1)
+        required = {f"registry.opentofu.org/{source}": version for source, version in
+                    re.findall(r'source\s*=\s*"([^"]+)"\s*\n\s*version\s*=\s*"([^"]+)"', block)}
+        lock = (directory / ".terraform.lock.hcl").read_text(encoding="utf-8")
+        locked = dict(re.findall(r'^provider "([^"]+)" \{\n\s*version\s*=\s*"([^"]+)"', lock, re.MULTILINE))
+        self.assertTrue(required)
+        self.assertEqual(locked, required)
 
 
 if __name__ == "__main__":
