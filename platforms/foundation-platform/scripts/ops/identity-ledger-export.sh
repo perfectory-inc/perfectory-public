@@ -21,7 +21,7 @@ prefix="control/evidence/ledger_move/"
 name="$(date -u +%F)-identity-ledger"
 tables=(staff staff_role service_principal service_capability_grant_record outbox_event)
 # The pinned reference tools/technology-versions.contract.json lists: the first CLI here with put-object --if-none-match.
-aws_image="public.ecr.aws/aws-cli/aws-cli:2.34.39@sha256:9718d8901c16f636fe9d135c52fd5e88d7788f25afee1f95049b15a8e458b474"
+LEDGER_AWS_IMAGE="public.ecr.aws/aws-cli/aws-cli:2.34.39@sha256:9718d8901c16f636fe9d135c52fd5e88d7788f25afee1f95049b15a8e458b474"
 # The bucket's address as the publisher takes it (lakehouse_settings.rs): the endpoint, or the account id.
 if [[ -n "${FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT:-}" ]]; then
     endpoint="${FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT}"
@@ -46,7 +46,7 @@ lakehouse() {
     AWS_ACCESS_KEY_ID="${FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID}" \
         AWS_SECRET_ACCESS_KEY="${FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY}" \
         docker run --rm -i --memory 512m --user "${uid}:${gid}" -e HOME=/tmp -e AWS_ACCESS_KEY_ID \
-        -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION=auto --entrypoint /bin/sh "${aws_image}" -c \
+        -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION=auto --entrypoint /bin/sh "${LEDGER_AWS_IMAGE}" -c \
         'if [ "$1" = true ]; then cat > /tmp/body; else exec </dev/null; fi; shift; exec aws "$@"' \
         sh "${body}" --endpoint-url "${endpoint}" "$@"
 }

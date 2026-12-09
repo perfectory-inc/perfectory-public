@@ -146,7 +146,7 @@ class OneListOfTables(unittest.TestCase):
         for _, options in puts:
             self.assertIn("--if-none-match '*'", options)
         self.assertIn("--data-only --format=custom", script)
-        image = re.search(r'^aws_image="([^"@]+)@([^"]+)"$', script, re.MULTILINE)
+        image = re.search(r'^LEDGER_AWS_IMAGE="([^"@]+)@([^"]+)"$', script, re.MULTILINE)
         versions = json.loads((PLATFORM.parent.parent / "tools" / "technology-versions.contract.json").read_text(encoding="utf-8"))
         self.assertEqual(versions["container_images"][image.group(1)], image.group(2))
 
