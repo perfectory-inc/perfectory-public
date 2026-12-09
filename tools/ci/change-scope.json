@@ -1133,6 +1133,16 @@
         ]
       },
       {
+        "name": "acceptance-gates-come-from-the-list-self-test",
+        "paths": []
+      },
+      {
+        "name": "acceptance-gates-come-from-the-list",
+        "paths": [
+          "platforms/foundation-platform/**"
+        ]
+      },
+      {
         "name": "identity-endpoints-match-the-contract-self-test",
         "paths": [
           "platforms/identity-platform/**",

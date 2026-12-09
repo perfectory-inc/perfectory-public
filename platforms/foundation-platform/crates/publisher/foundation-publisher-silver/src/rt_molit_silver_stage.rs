@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use anyhow::{bail, ensure, Context};
+use foundation_publisher_core::acceptance_gates;
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
 
@@ -42,9 +43,9 @@ const SOURCE_CONTRACT: &str =
 const LOTS_SQL: &str = include_str!("rt_molit_silver_stage/lots.sql");
 const COLUMNS_SQL: &str = include_str!("rt_molit_silver_stage/columns.sql");
 const NAMES_SQL: &str = include_str!("rt_molit_silver_stage/names.sql");
-/// The fewest unmasked lots whose share is read (2026-11-05..08: 토지 매매 exports of about 45,000
-/// rows, all but 2 lots masked, both without a 법정동, failed every run at a share of 1.0).
-pub const MIN_UNMASKED_LOTS: u64 = 50;
+/// The acceptance gate the link bound is: its minimum sample of unmasked lots, with its reason, is the
+/// gate's in `acceptance-gates.contract.json` (root ADR-0647), which the Python load reads too.
+pub const LINK_GATE: &str = "real_transaction_unmasked_lot_link";
 /// The reasons a row names no lot, so it is not a lot the link bound counts (root ADR-0469).
 pub const NOT_A_LOT: [&str; 4] = ["jibun_masked", "no_jibun", "block_lot", "provisional_lot"];
 
@@ -265,11 +266,15 @@ pub const fn rejected_share(rows: u64, rejected: u64) -> f64 {
     }
 }
 
-/// Whether enough unmasked lots were read and too many of them found no current parcel.
-#[must_use]
+/// Whether enough unmasked lots were read (the gate's `min_unmasked_lots`) and too many of them found
+/// no current parcel.
+///
+/// # Errors
+/// The acceptance-gate list declares no minimum for the gate.
 #[allow(clippy::cast_precision_loss)] // lot counts of one export
-pub const fn link_bound_breached(lots: u64, unresolved: u64, bound: f64) -> bool {
-    lots >= MIN_UNMASKED_LOTS && unresolved as f64 / lots as f64 > bound
+pub fn link_bound_breached(lots: u64, unresolved: u64, bound: f64) -> anyhow::Result<bool> {
+    let fewest = acceptance_gates::argument(LINK_GATE, "min_unmasked_lots")?;
+    Ok(lots as f64 >= fewest && unresolved as f64 / lots as f64 > bound)
 }
 
 fn plain(text: &str, what: &str) -> anyhow::Result<()> {

@@ -1,0 +1,189 @@
+{
+  "$comment": "The acceptance gates: every bound that accepts or refuses data, declared once (root ADR-0647). One entry is one ODCS v3.1.0 DataQuality object (type custom, engine foundation): `description` says what the gate measures, `businessImpact` what a failure does, `authoritativeDefinitions` the decision, and `implementation` its numbers. `implementation.thresholds.<name>` compares a measured value by one ODCS operator (mustBeLessThan, mustBeLessOrEqualTo, mustBeGreaterThan, mustBeGreaterOrEqualTo); `implementation.arguments.<name>` is a parameter of the measure (a floor, a minimum sample). Every number carries its `unit` and its `reason`: the measurement it was set from, or, when none was recorded, the commit that set it and `measured: false`. `implementation.evaluatedBy` names the files that read the gate by its id; the gate is judged there, in the run, before anything is written (a run refuses), and a Dagster asset check of that id shows it. Readers: acceptance_gates.py (infra/lakehouse/spark/jobs) and foundation_publisher_core::acceptance_gates. scripts/guard/acceptance-gates-come-from-the-list.sh holds the shape and refuses a bound written as a number in a gate's code.",
+  "schema_version": "foundation-platform.acceptance_gates.v1",
+  "decision": "docs/adr/0647-every-acceptance-gate-is-one-odcs-quality-entry-in-one-list-and-its-run-reads-its-numbers-from-there.md",
+  "gates": [
+    {
+      "id": "parcel_source_resolution",
+      "name": "A parcel source's resolution to the current parcel did not fall",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "completeness",
+      "severity": "warning",
+      "description": "Of a parcel source's current Silver rows, the share with a pnu, against the check's previous evaluation (read from Dagster's event log); and the rows that became unresolved beyond what the previous unresolved rows and the rows added since, at the previous rate, explain.",
+      "businessImpact": "The Dagster asset check fails (WARN, not blocking: a source's resolved rows always serve) and pages through Alertmanager once per table, held a day.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0288-every-parcel-source-converges-on-one-place-identity.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/orchestration/dagster/place_identity_checks.py"
+        ],
+        "thresholds": {
+          "resolved_share_drop": {
+            "measure": "the previous evaluation's resolved share minus this evaluation's",
+            "mustBeLessThan": 0.01,
+            "unit": "share",
+            "reason": "A fall of one point of the whole table's share is a broken resolver or a lost code change, not a day's mix: measured 2026-11-11 (read-only Trino, current rows) court items 88.5%, registered factories 81.5%, 공매 items 53.3%, 실거래 4.2% (most lots masked), each moving well under a point a day."
+          }
+        },
+        "arguments": {
+          "newly_unresolved_floor": {
+            "value": 50,
+            "unit": "rows",
+            "reason": "The fewest newly unresolved rows that fail, however few rows came: the 2026-10-20 화성 분구 defect (41590 to 41597) left 57 live 공매 objects on no parcel."
+          },
+          "noise_sigmas": {
+            "value": 4,
+            "unit": "standard deviations",
+            "reason": "Above the floor, rows added at the previous rate scatter binomially; four standard deviations of the added rows' unresolved count is noise, not a defect."
+          }
+        }
+      }
+    },
+    {
+      "id": "real_transaction_unmasked_lot_link",
+      "name": "An export's unmasked lots found their current parcels",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "completeness",
+      "severity": "error",
+      "description": "Of an export's rows that name a lot the provider did not mask (not a block or provisional lot, root ADR-0469), the share that found no current parcel; read only when enough such lots were read.",
+      "businessImpact": "Above the bound the load lands its rows and then fails, so the broken link is seen (root ADR-0349 §6).",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0349-a-real-transaction-row-is-named-by-its-content-and-a-cancellation-is-a-new-version.md"
+        },
+        {
+          "type": "decision",
+          "url": "docs/adr/0469-a-development-block-or-a-provisional-number-is-no-lot-and-a-presale-has-its-own-link-bound.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/infra/lakehouse/spark/jobs/rt_molit_real_transaction.py",
+          "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs"
+        ],
+        "arguments": {
+          "min_unmasked_lots": {
+            "value": 50,
+            "unit": "lots",
+            "reason": "Two lots of an export are no rate: 2026-11-05..08 the 토지 매매 exports of about 45,000 rows had all but 2 lots masked, both without a 법정동, and failed every run at a share of 1.0."
+          }
+        }
+      }
+    },
+    {
+      "id": "gold_versions_changed_key_share",
+      "name": "A Gold versions commit changed no more keys than can be believed",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "consistency",
+      "severity": "error",
+      "description": "Of a Gold versions table's current rows (the whole table, or one 시도 of a by-PNU kind), the share of keys one commit changes, when neither the code nor the served edition moved and the kind declares no explanation.",
+      "businessImpact": "The build stops before anything is appended; a moved code version, a moved served edition or a declared explanation is recorded instead and explains a change of any size.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0346-a-change-set-over-the-delta-bound-goes-full-when-a-record-explains-it.md"
+        },
+        {
+          "type": "decision",
+          "url": "docs/adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs"
+        ],
+        "thresholds": {
+          "changed_key_share": {
+            "measure": "keys the commit changes over the current rows before it",
+            "mustBeLessOrEqualTo": 0.5,
+            "unit": "share",
+            "reason": "Root ADR-0346: a full building-lane bake took 19m20s (2026-10-29, 5,945,767 documents) and a patch breaks even at 29-52% of its base, so a change past half is always cheaper done in full; past 0.5 the only question left is whether the change can be believed, and one that nothing explains cannot (root ADR-0564 §3-4)."
+          }
+        }
+      }
+    },
+    {
+      "id": "write_amplification",
+      "name": "A commit added no more of a table's bytes than the keys it changed explain",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "conformity",
+      "severity": "error",
+      "description": "For a range-written table, the share of its bytes its last data commit added, against the share of its keys the commit says it changed (the snapshot summary's foundation.keys-changed), the key share floored.",
+      "businessImpact": "The shape-ledger run fails at once (scripts/ops/shape-ledger-check.py), so a write that rewrites far more than it changed is seen the day it lands.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0314-partial-processing-is-the-default-and-full-is-a-contract-exception.md"
+        },
+        {
+          "type": "decision",
+          "url": "docs/adr/0344-gold-merges-write-only-the-changed-rows-as-merge-on-read-deletes-that-compaction-folds.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/scripts/ops/shape-ledger-check.py"
+        ],
+        "thresholds": {
+          "bytes_per_key_share": {
+            "measure": "the share of the table's bytes the commit added over the share of its keys it changed",
+            "mustBeLessOrEqualTo": 10,
+            "unit": "times the key share",
+            "measured": false,
+            "reason": "Set by 67bc46433 (#903, 2026-10-28) with the incident it catches and no measurement of the bound: on 2026-10-26 a 0.12% change added 100% of gold.parcel_panel's bytes, over 800 times its key share; a merge-on-read merge writes the changed rows and one delete file per touched data file (root ADR-0344)."
+          }
+        },
+        "arguments": {
+          "key_share_floor": {
+            "value": 0.01,
+            "unit": "share",
+            "measured": false,
+            "reason": "Set by 67bc46433 (#903, 2026-10-28): the key share is floored so a small table or a small change is not judged on noise."
+          }
+        }
+      }
+    },
+    {
+      "id": "region_read_share",
+      "name": "A one-region read opens a bounded share of a table's files",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "conformity",
+      "severity": "error",
+      "description": "For a table written range-distributed by its cluster key, the mean share of its data files a read of one region (the key's first digits: a 시도 for pnu) opens, against the higher of the bound and what files in perfect key order reach with that many files (2 / (files + 1)).",
+      "businessImpact": "The shape-ledger run fails the table, and lakehouse maintenance re-sorts a table past it: one number for both, so the check never fails a table maintenance does not repair.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0314-partial-processing-is-the-default-and-full-is-a-contract-exception.md"
+        },
+        {
+          "type": "decision",
+          "url": "docs/adr/0344-gold-merges-write-only-the-changed-rows-as-merge-on-read-deletes-that-compaction-folds.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/infra/lakehouse/spark/jobs/table_layout.py"
+        ],
+        "thresholds": {
+          "region_read_share": {
+            "measure": "the mean share of the table's data files a one-region read opens",
+            "mustBeLessOrEqualTo": 0.5,
+            "unit": "share",
+            "reason": "Range-written tables measured 2026-10-28 read 0.16-0.33 of their files per region; the three whose files all span the country read 1.00. That day every one of gold.parcel_panel's 9 files spanned PNUs 11..52, so each by-PNU shard read the whole 4 GB table."
+          }
+        }
+      }
+    }
+  ]
+}

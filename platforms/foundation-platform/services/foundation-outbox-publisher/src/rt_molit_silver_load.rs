@@ -143,7 +143,7 @@ impl Run {
             linked.lots,
             linked.unresolved_lots,
             self.source.link_bound(&object.dataset),
-        );
+        )?;
         #[allow(clippy::cast_precision_loss)] // lot counts of one export
         let unresolved_share = if linked.lots == 0 {
             0.0

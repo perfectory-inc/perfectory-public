@@ -6,13 +6,15 @@ table that maintenance never repairs. No PySpark here: the check runs on the hos
 """
 from __future__ import annotations
 
+import acceptance_gates
+
 # A reader's unit of a cluster key: for `pnu` one 시도, the key's first two digits (a by-PNU bake
 # shard, root ADR-0164). On 2026-10-28 every one of gold.parcel_panel's 9 files spanned PNUs 11..52,
 # so each shard read the whole 4 GB table.
 REGION_DIGITS = {"pnu": 2}
-# A one-region read may open at most this share of the table's data files. Range-written tables
-# measured 2026-10-28 read 0.16-0.33; the three whose files all span the country read 1.00.
-REGION_READ_SHARE_LIMIT = 0.5
+# A one-region read may open at most this share of the table's data files: the acceptance gate's
+# bound, with its measurement (contracts/acceptance-gates.contract.json, root ADR-0647).
+REGION_READ_SHARE = acceptance_gates.threshold("region_read_share", "region_read_share")
 
 
 def region_read_share(bounds: list[tuple[str, str]], digits: int) -> float:
@@ -27,7 +29,7 @@ def region_read_share(bounds: list[tuple[str, str]], digits: int) -> float:
 
 
 def read_share_limit(files: int) -> float:
-    """The share past which `files` data files are out of order: REGION_READ_SHARE_LIMIT, or what a
+    """The share past which `files` data files are out of order: REGION_READ_SHARE's bound, or what a
     table in perfect key order reaches with that many files, whichever is higher.
 
     Files in key order meet where one region ends and the next begins, and a region a split falls in
@@ -35,4 +37,4 @@ def read_share_limit(files: int) -> float:
     the measure is 2 / (n + 1). 2026-11-13 gold.parcel_real_transaction, range-written and compacted in
     pnu order into 2 files, measured 67% and the shape-ledger check failed it at every run; maintenance
     could not do better. Files that each span the country still measure 100%."""
-    return max(REGION_READ_SHARE_LIMIT, 2 / (files + 1)) if files > 1 else 1.0
+    return max(REGION_READ_SHARE.value, 2 / (files + 1)) if files > 1 else 1.0

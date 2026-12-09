@@ -36,6 +36,7 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-collection/s
 platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/rt_molit_real_transaction_collect.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/rt_molit_real_transaction_collect/tests.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/vworld_credentials.rs:1
+platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/acceptance_gates.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/building_link_evidence.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/by_pnu_gateway_contract.rs:3
 platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/host_document_schemas.rs:20

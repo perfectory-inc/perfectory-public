@@ -8,8 +8,10 @@ it on every evaluation and compares it with the evaluation before, read from Dag
 
 - the share of current rows with a `pnu`, and the unresolved rows by `pnu_unresolved_reason` when the
   contract has that column;
-- it fails when the share fell by `MAX_SHARE_DROP` or more, or when more rows became unresolved than the
-  rows added since would explain at the previous rate (`newly_unresolved`, beyond `noise_bound`).
+- it fails when the share fell by the gate's `resolved_share_drop` or more, or when more rows became
+  unresolved than the rows added since would explain at the previous rate (`newly_unresolved`, beyond
+  `noise_bound`). The numbers are the acceptance gate `parcel_source_resolution`'s, with their reasons
+  (contracts/acceptance-gates.contract.json, root ADR-0647).
 
 Its declarations do not block (`blocking: false`, WARN): showing a source's resolved rows always wins
 over holding them back. A failure pages through Alertmanager (dual_run.post_alert, the dual run's own
@@ -29,18 +31,12 @@ import publish_checks
 import unit_price_checks
 from asset_checks import Kind
 
-import platform_contracts  # noqa: E402  (publish_checks puts the Spark jobs directory on the path)
+import acceptance_gates  # noqa: E402  (publish_checks puts the Spark jobs directory on the path)
+import platform_contracts  # noqa: E402
 
 REASON = "pnu_unresolved_reason"
-# A fall of one point of the whole table's share is a broken resolver or a lost code change, not a
-# day's mix: measured 2026-11-11 (read-only Trino, current rows) court items 88.5%, registered factories
-# 81.5%, 공매 items 53.3%, 실거래 4.2% (most lots masked), each moving well under a point a day.
-MAX_SHARE_DROP = 0.01
-# The fewest newly unresolved rows that fail, however few rows came: the 2026-10-20 화성 defect was 57 rows.
-MIN_NEWLY_UNRESOLVED = 50
-# Above the floor, rows added at the previous rate scatter binomially; four standard deviations of the
-# added rows' unresolved count is noise, not a defect.
-NOISE_SIGMAS = 4
+# The acceptance gate this check is, by its id in the list (and the check's name).
+GATE = "parcel_source_resolution"
 
 
 def resolution_sql(table):
@@ -59,7 +55,8 @@ def resolution_sql(table):
 def noise_bound(added, previous_share):
     """Newly unresolved rows the added rows explain as chance, at the previous rate."""
     spread = math.sqrt(max(added, 0) * previous_share * (1 - previous_share))
-    return max(MIN_NEWLY_UNRESOLVED, NOISE_SIGMAS * spread)
+    return max(acceptance_gates.argument(GATE, "newly_unresolved_floor"),
+               acceptance_gates.argument(GATE, "noise_sigmas") * spread)
 
 
 def judge(now, previous):
@@ -77,7 +74,7 @@ def judge(now, previous):
     findings.update(previous_rows=before_rows, previous_resolved=before_resolved,
                     previous_share=round(before_share, 4), newly_unresolved=round(newly),
                     noise_bound=round(noise_bound(added, before_share)))
-    dropped = before_share - share >= MAX_SHARE_DROP
+    dropped = not acceptance_gates.threshold(GATE, "resolved_share_drop").admits(before_share - share)
     return not (dropped or newly > noise_bound(added, before_share)), findings
 
 
@@ -125,7 +122,6 @@ def parcel_source_resolution(context, check):
 
 
 KINDS = {
-    "parcel_source_resolution": Kind("The share of current rows on a current parcel did not fall, and no more rows "
-                                     "became unresolved than the added rows explain (ADR-0288 §6).",
-                                     parcel_source_resolution),
+    GATE: Kind("The share of current rows on a current parcel did not fall, and no more rows became unresolved than "
+               "the added rows explain (ADR-0288 §6).", parcel_source_resolution, gate=GATE),
 }
