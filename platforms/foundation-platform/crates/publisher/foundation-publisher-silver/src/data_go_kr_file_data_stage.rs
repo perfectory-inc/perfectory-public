@@ -25,9 +25,9 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::acceptance_gates;
+use foundation_publisher_core::{acceptance_gates, pipes};
 use lakehouse_domain::LakehouseTableContract;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::{
     duckdb_parquet_stage::DuckDbParquetStage,
@@ -288,7 +288,7 @@ impl FileEntry {
     /// # Errors
     /// The edition is out of its bounds, or the list gives the file no floor.
     pub fn check_bounds(&self, rows: u64, previous: u64) -> anyhow::Result<()> {
-        check_edition_size(&self.slug, rows, previous)
+        check_edition_size(&self.slug, &self.table, rows, previous)
     }
 }
 
@@ -299,24 +299,55 @@ pub const ROWS_GATE: &str = "data_go_kr_file_rows";
 /// The acceptance gate an edition's shrink from the rows the table holds is judged by.
 pub const SHRINK_GATE: &str = "data_go_kr_file_shrink";
 
-/// Refuses an edition of the file `slug` under its floor of rows, or shrunk past the gate's share of
-/// `previous` rows (no shrink is judged when `previous` is 0). The file data and registered factory
-/// loads both judge their editions here.
+/// Refuses an edition of the file `slug` (Silver table `table`) under its floor of rows, or shrunk
+/// past the gate's share of `previous` rows (no shrink is judged when `previous` is 0). The file
+/// data and registered factory loads both judge their editions here, and report each verdict as the
+/// table's check of the gate (`pipes::gate_verdict`, root ADR-0647 addendum on stage 5).
 ///
 /// # Errors
-/// The edition is out of its bounds, or the list gives the file no floor.
+/// The edition is out of its bounds, or the list gives the file no floor or does not name the table
+/// for the gate.
 #[allow(clippy::cast_precision_loss)] // row counts far below 2^52
-pub(crate) fn check_edition_size(slug: &str, rows: u64, previous: u64) -> anyhow::Result<()> {
+pub(crate) fn check_edition_size(
+    slug: &str,
+    table: &str,
+    rows: u64,
+    previous: u64,
+) -> anyhow::Result<()> {
     let floor = acceptance_gates::threshold_for(ROWS_GATE, slug)?;
+    let floored = floor.admits(rows as f64);
+    pipes::gate_verdict(
+        ROWS_GATE,
+        table,
+        floored,
+        [
+            ("file".to_owned(), json!(slug)),
+            ("rows".to_owned(), json!(rows)),
+            ("bound".to_owned(), json!(floor.to_string())),
+        ],
+    )?;
     ensure!(
-        floor.admits(rows as f64),
+        floored,
         "{slug}: {rows} rows is under the floor (the acceptance gate {ROWS_GATE} admits {floor})"
     );
     if previous > 0 {
         let bound = acceptance_gates::threshold(SHRINK_GATE, "shrink_share")?;
         let shrunk = (previous as f64 - rows as f64) / previous as f64;
+        let kept = bound.admits(shrunk);
+        pipes::gate_verdict(
+            SHRINK_GATE,
+            table,
+            kept,
+            [
+                ("file".to_owned(), json!(slug)),
+                ("rows".to_owned(), json!(rows)),
+                ("previous_rows".to_owned(), json!(previous)),
+                ("shrink_share".to_owned(), json!(shrunk)),
+                ("bound".to_owned(), json!(bound.to_string())),
+            ],
+        )?;
         ensure!(
-            bound.admits(shrunk),
+            kept,
             "{slug}: {rows} rows shrank past the {previous} rows before it (the acceptance gate \
              {SHRINK_GATE} admits a shrink {bound})"
         );

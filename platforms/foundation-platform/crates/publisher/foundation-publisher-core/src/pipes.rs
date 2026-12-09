@@ -23,6 +23,7 @@
 //! output of the step); the step gives each its data version, which changes only when the run wrote
 //! (root ADR-0616 §6, 2026-12-02 addendum).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
 use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
@@ -158,8 +159,10 @@ pub fn gate_check(
 
 /// Reports an acceptance gate's verdict on `table` ([`gate_check`]) where the gate is judged,
 /// passed or refused, before the refusal ends the run: under a session the code location shows it
-/// as the table's check, and a refusal fails that check. Without a session (the host) nothing is
-/// written, and the refusal's error names the gate.
+/// as the table's check, and a refusal fails that check. A run that judges the gate on the table
+/// more than once reports one result: its first refusal, at once, else its last pass, with the
+/// outcome ([`outcome`]). Without a session (the host) nothing is written, and the refusal's error
+/// names the gate.
 ///
 /// # Errors
 /// As [`gate_check`].
@@ -171,7 +174,7 @@ pub fn gate_verdict(
 ) -> anyhow::Result<()> {
     let message = gate_check(gate, table, passed, entries)?;
     if let Some(session) = session() {
-        session.write(&message);
+        session.gate((gate.to_owned(), table.to_owned()), passed, message);
     }
     Ok(())
 }
@@ -194,6 +197,19 @@ struct Session {
     messages: Mutex<(File, bool, bool)>,
     asset_keys: Vec<String>,
     extras: Map<String, Value>,
+    /// The acceptance gates' verdicts ([`gate_verdict`]).
+    gates: Mutex<GateVerdicts>,
+}
+
+/// Dagster takes one result per check of a step, and a run may judge a gate on a table more than
+/// once (a 시도 at a time, a file at a time): the first refusal is the check's result, written at
+/// once since the run ends on it; else the last pass, written with the run's outcome.
+#[derive(Debug, Default)]
+struct GateVerdicts {
+    /// The (gate, table) checks written.
+    written: BTreeSet<(String, String)>,
+    /// The passes not yet written, by (gate, table).
+    passes: BTreeMap<(String, String), Value>,
 }
 
 /// `base64(zlib(json))`, the encoding of a bootstrap variable.
@@ -229,6 +245,7 @@ impl Session {
             .ok()?;
         Some(Self {
             messages: Mutex::new((file, false, false)),
+            gates: Mutex::default(),
             asset_keys: context["asset_keys"]
                 .as_array()
                 .map(|keys| {
@@ -261,6 +278,37 @@ impl Session {
 
     fn close(&self) {
         self.write(&envelope("closed", json!({})));
+    }
+
+    /// Writes a refusal of a (gate, table) not yet written; keeps a pass for the outcome.
+    fn gate(&self, key: (String, String), passed: bool, message: Value) {
+        let refused = {
+            let mut verdicts = self.gates.lock().unwrap_or_else(PoisonError::into_inner);
+            if verdicts.written.contains(&key) {
+                return;
+            }
+            if passed {
+                verdicts.passes.insert(key, message);
+                return;
+            }
+            verdicts.passes.remove(&key);
+            verdicts.written.insert(key);
+            message
+        };
+        self.write(&refused);
+    }
+
+    /// Writes the passes no refusal replaced, each check's one result.
+    fn write_gate_passes(&self) {
+        let passes = {
+            let mut verdicts = self.gates.lock().unwrap_or_else(PoisonError::into_inner);
+            let passes = std::mem::take(&mut verdicts.passes);
+            verdicts.written.extend(passes.keys().cloned());
+            passes
+        };
+        for message in passes.into_values() {
+            self.write(&message);
+        }
     }
 
     fn mark_not_ready(&self) {
@@ -314,6 +362,7 @@ pub fn outcome_warned(word: &str, summary: Option<&Value>, warning: Option<&str>
             .chain(warning.map(|warning| ("warning".to_owned(), json!(warning))))
     };
     let read_to_the_end = PASSING_OUTCOMES.contains(&word);
+    session.write_gate_passes();
     if let (Some(asset), Some(done), false) = (
         session.extra("check_asset_key"),
         session.extra("done_check"),
@@ -333,6 +382,14 @@ pub fn outcome_warned(word: &str, summary: Option<&Value>, warning: Option<&str>
         }
     }
     session.close();
+}
+
+/// Writes the acceptance gates' passes a run held for its outcome ([`gate_verdict`]), for a run that
+/// ends on an error and so reports no outcome; nothing without a session.
+pub fn report_gate_passes() {
+    if let Some(session) = session() {
+        session.write_gate_passes();
+    }
 }
 
 /// The command asked nothing because `what` is not there yet.

@@ -1,7 +1,8 @@
 use serde_json::json;
 
 use super::{
-    asset_check, asset_key, decode_param, done_check, gate_check, materialization, Severity,
+    asset_check, asset_key, decode_param, done_check, gate_check, materialization, Session,
+    Severity,
 };
 
 #[test]
@@ -51,6 +52,70 @@ fn a_gate_verdict_is_its_check_with_the_gate_s_severity() -> anyhow::Result<()> 
     assert!(
         gate_check("data_go_kr_file_rows", "silver.legal_dong_code", true, []).is_err(),
         "a table the list does not name for the gate"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_gate_judged_twice_reports_its_first_refusal_else_its_last_pass() -> anyhow::Result<()> {
+    let path =
+        std::env::temp_dir().join(format!("pipes-gate-verdicts-{}.jsonl", std::process::id()));
+    let session = Session {
+        messages: std::sync::Mutex::new((std::fs::File::create(&path)?, false, false)),
+        asset_keys: Vec::new(),
+        extras: serde_json::Map::new(),
+        gates: std::sync::Mutex::default(),
+    };
+    let verdict = |table: &str, passed: bool, scope: u64| -> anyhow::Result<()> {
+        let message = gate_check(
+            "data_go_kr_file_rows",
+            table,
+            passed,
+            [("scope".to_owned(), json!(scope))],
+        )?;
+        session.gate(
+            ("data_go_kr_file_rows".to_owned(), table.to_owned()),
+            passed,
+            message,
+        );
+        Ok(())
+    };
+    verdict("silver.port", true, 1)?;
+    verdict("silver.port", false, 2)?;
+    verdict("silver.port", false, 3)?;
+    verdict("silver.port", true, 4)?;
+    verdict("silver.airport", true, 5)?;
+    verdict("silver.airport", true, 6)?;
+    session.write_gate_passes();
+    // A check has its result: a later verdict on it is not written again.
+    verdict("silver.airport", false, 7)?;
+    session.write_gate_passes();
+    let written = std::fs::read_to_string(&path)?;
+    std::fs::remove_file(&path)?;
+    let checks = written
+        .lines()
+        .map(serde_json::from_str::<serde_json::Value>)
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .filter(|line| line["method"] == "report_asset_check")
+        .map(|line| {
+            let params = &line["params"];
+            (
+                params["asset_key"].as_str().unwrap_or_default().to_owned(),
+                params["passed"].as_bool().unwrap_or_default(),
+                params["metadata"]["scope"]["raw_value"]
+                    .as_u64()
+                    .unwrap_or_default(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        checks,
+        vec![
+            ("iceberg/silver/port".to_owned(), false, 2),
+            ("iceberg/silver/airport".to_owned(), true, 6),
+        ],
+        "one result a check: the first refusal at once, else the last pass at the outcome"
     );
     Ok(())
 }

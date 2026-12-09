@@ -63,7 +63,7 @@ fn every_file_the_load_reads_has_a_floor_and_a_file_without_one_is_refused() -> 
         file.check_bounds(floor, 0)?;
         assert!(file.check_bounds(floor - 1, 0).is_err(), "{}", file.slug);
     }
-    assert!(check_edition_size("no_such_file", u64::MAX / 2, 0).is_err());
+    assert!(check_edition_size("no_such_file", "silver.no_such_file", u64::MAX / 2, 0).is_err());
     Ok(())
 }
 
@@ -77,10 +77,20 @@ fn an_edition_shrunk_past_the_gate_s_share_is_refused() -> anyhow::Result<()> {
         clippy::cast_sign_loss
     )]
     let least = (previous as f64 * (1.0 - share)).ceil() as u64;
-    check_edition_size("railway_station", least, previous)?;
-    assert!(check_edition_size("railway_station", least - 1, previous).is_err());
+    let table = FileDataSource::compiled()?
+        .files
+        .into_iter()
+        .find(|file| file.slug == "railway_station")
+        .context("the contract lists railway_station")?
+        .table();
+    check_edition_size("railway_station", &table, least, previous)?;
+    assert!(check_edition_size("railway_station", &table, least - 1, previous).is_err());
     // A table with no current row judges no shrink.
-    check_edition_size("railway_station", least - 1, 0)?;
+    check_edition_size("railway_station", &table, least - 1, 0)?;
+    // The list names the tables a gate judges: a verdict on another is refused.
+    assert!(
+        check_edition_size("railway_station", "silver.no_such_table", least, previous).is_err()
+    );
     Ok(())
 }
 

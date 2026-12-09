@@ -66,7 +66,7 @@ use crate::{
         VERSION_SEQ_PROPERTY,
     },
     gold_versions_support::{
-        changed_key_share, contract, max_row_loss_fraction_of, served_edition, write_summary,
+        contract, judge_commit, max_row_loss_fraction_of, served_edition, write_summary,
         REBUILD_CONTRACT,
     },
 };
@@ -976,27 +976,13 @@ async fn run_by_sido(
             rows_before.filter(|rows_before| *rows_before > 0),
             rows_after,
         ) {
-            #[allow(clippy::cast_precision_loss)]
-            let floor = (1.0 - max_loss) * rows_before as f64;
-            #[allow(clippy::cast_precision_loss)]
-            if (rows_after as f64) < floor {
-                bail!(
-                    "시도 {sido} of {table} would hold {rows_after} current rows, fewer than the {floor:.0} its \
-                     {rows_before} allow (gold-panel-rebuild.contract.json max_row_loss_fraction): \
-                     nothing of it was appended"
-                );
-            }
-            #[allow(clippy::cast_precision_loss)]
-            let fraction = sido_diff.keys() as f64 / rows_before as f64;
-            let bound = changed_key_share()?;
-            if explained.is_none() && !bound.admits(fraction) {
-                bail!(
-                    "{} of 시도 {sido}'s {rows_before} current rows of {table} changed ({fraction:.3}; the gate \
-                     admits {bound}) with neither the code nor the served edition moved: \
-                     nothing of it was appended (root ADR-0564 §3.4)",
-                    sido_diff.keys()
-                );
-            }
+            judge_commit(
+                table,
+                Some(sido.as_str()),
+                (rows_before, rows_after, sido_diff.keys()),
+                max_loss,
+                || Ok(explained.clone()),
+            )?;
         }
         let rows_after = rows_after.context(
             "a 시도 built from its changed PNUs has its rows recorded at the head (root ADR-0615 §2-4)",

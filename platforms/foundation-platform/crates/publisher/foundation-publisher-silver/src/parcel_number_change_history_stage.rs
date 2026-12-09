@@ -19,9 +19,12 @@ use std::{collections::HashMap, io::Read as _, path::Path};
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use foundation_publisher_core::acceptance_gates::{self, Bound};
+use foundation_publisher_core::{
+    acceptance_gates::{self, Bound},
+    pipes,
+};
 use lakehouse_domain::LakehouseTableContract;
-use serde_json::Value;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -348,28 +351,52 @@ impl HistorySource {
     }
 
     /// Refuses a file below the floor or with more quarantined rows than the acceptance gate
-    /// [`FILE_GATE`] admits: then the layout moved, not a few rows.
+    /// [`FILE_GATE`] admits: then the layout moved, not a few rows. The verdict is reported as
+    /// [`TABLE`]'s check of the gate (`pipes::gate_verdict`, root ADR-0647 addendum on stage 5).
     ///
     /// # Errors
     /// The file is out of its bounds.
     #[allow(clippy::cast_precision_loss)] // row counts far below 2^52
     pub fn check_rows(&self, rows: &[HistoryRow], member: &str) -> anyhow::Result<()> {
         let total = u64::try_from(rows.len())?;
-        ensure!(
-            self.rows_per_file.admits(total as f64),
-            "{member}: {total} rows, below the floor (the acceptance gate {FILE_GATE} admits {})",
-            self.rows_per_file
-        );
+        let floored = self.rows_per_file.admits(total as f64);
         let quarantined = u64::try_from(
             rows.iter()
                 .filter(|row| row.quarantine_reason.is_some())
                 .count(),
         )?;
-        let over_share = !self
-            .quarantined_share
-            .admits(quarantined as f64 / total as f64);
+        let share = if total == 0 {
+            0.0
+        } else {
+            quarantined as f64 / total as f64
+        };
+        let layout_held =
+            !(quarantined > self.quarantined_rows_floor && !self.quarantined_share.admits(share));
+        pipes::gate_verdict(
+            FILE_GATE,
+            TABLE,
+            floored && layout_held,
+            [
+                ("file".to_owned(), json!(member)),
+                ("rows".to_owned(), json!(total)),
+                ("quarantined_rows".to_owned(), json!(quarantined)),
+                ("quarantined_share".to_owned(), json!(share)),
+                (
+                    "bound".to_owned(),
+                    json!(format!(
+                        "rows_per_file {}, quarantined_share {} past {} rows",
+                        self.rows_per_file, self.quarantined_share, self.quarantined_rows_floor
+                    )),
+                ),
+            ],
+        )?;
         ensure!(
-            !(quarantined > self.quarantined_rows_floor && over_share),
+            floored,
+            "{member}: {total} rows, below the floor (the acceptance gate {FILE_GATE} admits {})",
+            self.rows_per_file
+        );
+        ensure!(
+            layout_held,
             "{member}: {quarantined} of {total} rows are quarantined (no date or a malformed PNU); the acceptance gate {FILE_GATE} admits {}: the layout moved",
             self.quarantined_share
         );

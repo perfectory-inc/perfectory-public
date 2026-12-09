@@ -10,10 +10,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_core::acceptance_gates;
 use foundation_publisher_core::lakehouse_data_commit::{
     AppendOutcome, DataAppend, HeadMoved, LakehouseDataCommitter, StagedFile,
 };
+use foundation_publisher_core::{acceptance_gates, pipes};
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     with_contract_columns, DuckDbParquetStage,
@@ -459,7 +459,7 @@ pub(crate) fn diff(
 
 /// The acceptance gate of root ADR-0272 (`acceptance-gates.contract.json`, root ADR-0647), the one
 /// bound for every table that carries served sections.
-const COVERAGE_GATE: &str = "served_section_coverage";
+pub(crate) const COVERAGE_GATE: &str = "served_section_coverage";
 /// A section column holding one of these is empty (`section_coverage.EMPTY_VALUES`).
 const EMPTY_SECTION_VALUES: &str = "'[]', '{}', 'null', ''";
 /// The whole range, beside its 시도.
@@ -630,6 +630,8 @@ fn region_pairs(connection: &Connection) -> anyhow::Result<Vec<(String, String)>
 /// against the head's current rows over the same recomputed range (root ADR-0272): on 2026-10-16 a
 /// panel lost one 시도's section with every row still present. The sections are the content
 /// columns that hold documents (`*_json`); a 시도 outside the range is unchanged by this commit.
+/// The verdict is reported as the table's check of the gate (`pipes::gate_verdict`, root ADR-0647
+/// addendum on stage 5).
 fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Result<()> {
     let sections: Vec<&str> = commit
         .content_columns
@@ -646,6 +648,22 @@ fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Resu
     let built = coverage_of(connection, "built", "pnu", &sections)?;
     let bound = coverage_bound()?;
     let found = coverage_breaches(&served, &built, &region_pairs(connection)?, bound);
+    pipes::gate_verdict(
+        COVERAGE_GATE,
+        commit.table,
+        found.is_empty(),
+        [
+            ("sections".to_owned(), json!(sections)),
+            ("breaches".to_owned(), json!(found)),
+            (
+                "bound".to_owned(),
+                json!(format!(
+                    "section_share_drop <= {}, judged from {} PNUs a region",
+                    bound.max_drop_fraction, bound.min_region_pnus
+                )),
+            ),
+        ],
+    )?;
     ensure!(
         found.is_empty(),
         "{}: section coverage fell by more than {:.0}% against the head \

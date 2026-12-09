@@ -12,9 +12,12 @@
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, NaiveDate, Utc};
-use foundation_publisher_core::acceptance_gates::{self, Bound};
+use foundation_publisher_core::{
+    acceptance_gates::{self, Bound},
+    pipes,
+};
 use lakehouse_domain::LakehouseTableContract;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::{
     code_go_kr_legal_dong_contract::CONTRACT_JSON,
@@ -476,7 +479,9 @@ impl FullTableContract {
         Ok(rows)
     }
 
-    /// Refuses a full table below the gate's floor, or shrunk from the previous one past it.
+    /// Refuses a full table below the gate's floor, or shrunk from the previous one past it, and
+    /// reports the verdict as [`TABLE`]'s check of the gate (`pipes::gate_verdict`, root ADR-0647
+    /// addendum on stage 5).
     ///
     /// The table lists abolished codes too, so it only grows: a smaller one is a broken response.
     ///
@@ -484,15 +489,32 @@ impl FullTableContract {
     /// The table is out of its bounds.
     #[allow(clippy::cast_precision_loss)] // row counts far below 2^52
     pub fn check_table_size(&self, rows: u64, previous: Option<u64>) -> anyhow::Result<()> {
+        let floored = self.rows.admits(rows as f64);
+        let previous = previous.filter(|previous| *previous > 0);
+        let shrunk = previous.map(|previous| (previous as f64 - rows as f64) / previous as f64);
+        let kept = shrunk.is_none_or(|shrunk| self.shrink.admits(shrunk));
+        pipes::gate_verdict(
+            SIZE_GATE,
+            TABLE,
+            floored && kept,
+            [
+                ("rows".to_owned(), json!(rows)),
+                ("previous_rows".to_owned(), json!(previous)),
+                ("shrink_share".to_owned(), json!(shrunk)),
+                (
+                    "bound".to_owned(),
+                    json!(format!("rows {}, shrink_share {}", self.rows, self.shrink)),
+                ),
+            ],
+        )?;
         ensure!(
-            self.rows.admits(rows as f64),
+            floored,
             "the full table has {rows} rows, below the floor (the acceptance gate {SIZE_GATE} admits {})",
             self.rows
         );
-        if let Some(previous) = previous.filter(|previous| *previous > 0) {
-            let shrunk = (previous as f64 - rows as f64) / previous as f64;
+        if let Some(previous) = previous {
             ensure!(
-                self.shrink.admits(shrunk),
+                kept,
                 "the full table has {rows} rows, {} fewer than the previous {previous} (the acceptance gate \
                  {SIZE_GATE} admits a shrink {})",
                 previous.saturating_sub(rows),

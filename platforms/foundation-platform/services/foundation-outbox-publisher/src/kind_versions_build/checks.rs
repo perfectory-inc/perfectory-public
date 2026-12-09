@@ -200,6 +200,21 @@ pub(super) fn run_national_checks(
             })
             .transpose()?;
         let refused = national_verdict(check, breaches, of, bound);
+        if let Some(gate) = check.bound {
+            // A check bounded by an acceptance gate is the gate's verdict on the table too (root
+            // ADR-0647 addendum on stage 5).
+            foundation_publisher_core::pipes::gate_verdict(
+                gate,
+                table,
+                refused.is_none(),
+                [
+                    ("check".to_owned(), json!(check.name)),
+                    ("breaches".to_owned(), json!(breaches)),
+                    ("of".to_owned(), json!(of)),
+                    ("bound".to_owned(), json!(bound)),
+                ],
+            )?;
+        }
         let result = json!({
             "table": table, "check": check.name, "breaches": breaches, "of": of, "bound": bound,
             "blocking": check.blocking, "passed": refused.is_none(),
