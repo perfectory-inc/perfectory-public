@@ -6,6 +6,15 @@
 # audit/import reads. Inputs, not the record: the chain (audit.event) is the record and its digests are witnessed. Kept
 # versioned so a rewritten object keeps its first version; no bucket policy (the CI may make none, root ADR-0627 §4):
 # only the apply role's and the import role's IAM policies name it.
+#
+# Imported, not created: the first apply (2026-12-09 00:40) made it, but its HeadBucket wait was refused (the CI roles'
+# s3:ListBucket on it came in #2131) and the state never held it, so every apply after it was refused 409
+# BucketAlreadyOwnedByYou. Once in the state the import plans nothing.
+import {
+  to = aws_s3_bucket.audit
+  id = local.contract.audit.bucket
+}
+
 resource "aws_s3_bucket" "audit" {
   bucket = local.contract.audit.bucket
   lifecycle {
