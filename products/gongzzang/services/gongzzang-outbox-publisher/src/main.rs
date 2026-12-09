@@ -19,7 +19,6 @@
     clippy::redundant_async_block
 )]
 
-use std::env;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -39,9 +38,11 @@ use crate::foundation_lakehouse_registry::FoundationPlatformLakehouseRegistryCli
 use crate::listing_photo_lakehouse::{
     ListingPhotoLakehouseSink, ListingPhotoR2ReadConfig, R2ListingPhotoObjectReader,
 };
+use crate::settings::Settings;
 
 mod foundation_lakehouse_registry;
 mod listing_photo_lakehouse;
+mod settings;
 
 const OUTBOX_LAKEHOUSE_REGISTRY_ENABLED_ENV: &str = "OUTBOX_LAKEHOUSE_REGISTRY_ENABLED";
 const FOUNDATION_PLATFORM_API_BASE_URL_ENV: &str = "FOUNDATION_PLATFORM_API_BASE_URL";
@@ -58,17 +59,18 @@ async fn main() {
         .json()
         .init();
 
-    let database_url = env::var("DATABASE_URL").expect("DATABASE_URL must be set");
-    let interval_ms: u64 = env::var("OUTBOX_POLL_INTERVAL_MS")
-        .ok()
+    let settings = Settings::from_env();
+    let database_url = settings.database_url.expect("DATABASE_URL must be set");
+    let interval_ms: u64 = settings
+        .outbox_poll_interval_ms
         .and_then(|s| s.parse().ok())
         .unwrap_or(1000);
-    let batch_size: u32 = env::var("OUTBOX_BATCH_SIZE")
-        .ok()
+    let batch_size: u32 = settings
+        .outbox_batch_size
         .and_then(|s| s.parse().ok())
         .unwrap_or(100);
-    let lease_seconds: u64 = env::var("OUTBOX_LEASE_SECONDS")
-        .ok()
+    let lease_seconds: u64 = settings
+        .outbox_lease_seconds
         .and_then(|s| s.parse().ok())
         .unwrap_or(60);
     let worker_id = Id::<OutboxEventMarker>::new().as_str().to_owned();
@@ -174,11 +176,10 @@ fn build_sink(is_production: bool) -> Result<Box<dyn Sink>, OutboxSinkConfigErro
         ListingPhotoR2ReadConfig::from_env()?,
     ));
     let service_auth = build_worker_foundation_service_auth()?;
-    let api_base_url = optional_env(FOUNDATION_PLATFORM_API_BASE_URL_ENV).ok_or(
-        OutboxSinkConfigError::MissingEnv {
+    let api_base_url = optional_setting(Settings::from_env().foundation_platform_api_base_url)
+        .ok_or(OutboxSinkConfigError::MissingEnv {
             name: FOUNDATION_PLATFORM_API_BASE_URL_ENV,
-        },
-    )?;
+        })?;
     let registry = Arc::new(FoundationPlatformLakehouseRegistryClient::new(
         &api_base_url,
         service_auth,
@@ -193,7 +194,7 @@ fn build_sink(is_production: bool) -> Result<Box<dyn Sink>, OutboxSinkConfigErro
 fn lakehouse_registry_enabled(is_production: bool) -> Result<bool, OutboxSinkConfigError> {
     lakehouse_registry_enabled_value(
         is_production,
-        optional_env(OUTBOX_LAKEHOUSE_REGISTRY_ENABLED_ENV).as_deref(),
+        optional_setting(Settings::from_env().outbox_lakehouse_registry_enabled).as_deref(),
     )
 }
 
@@ -212,23 +213,23 @@ fn lakehouse_registry_enabled_value(
 }
 
 fn build_worker_foundation_service_auth() -> Result<FoundationServiceAuth, OutboxSinkConfigError> {
-    let token_file = optional_env(FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE_ENV).ok_or(
-        OutboxSinkConfigError::MissingEnv {
-            name: FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE_ENV,
-        },
-    )?;
+    let token_file =
+        optional_setting(Settings::from_env().foundation_platform_workload_identity_token_file)
+            .ok_or(OutboxSinkConfigError::MissingEnv {
+                name: FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE_ENV,
+            })?;
     FoundationServiceAuth::from_workload_identity_token_file(token_file)
         .map_err(OutboxSinkConfigError::from)
 }
 
 fn is_production_env() -> bool {
-    env::var("APP_ENV").as_deref() == Ok("production")
-        || env::var("NODE_ENV").as_deref() == Ok("production")
+    let settings = Settings::from_env();
+    settings.app_env.as_deref() == Some("production")
+        || settings.node_env.as_deref() == Some("production")
 }
 
-fn optional_env(name: &'static str) -> Option<String> {
-    env::var(name)
-        .ok()
+fn optional_setting(value: Option<String>) -> Option<String> {
+    value
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
 }
