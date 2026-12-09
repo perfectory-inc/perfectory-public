@@ -37,19 +37,9 @@ data "aws_iam_policy_document" "apply_services" {
     resources = [local.audit_bucket]
   }
   # The GitHub events the workflow audit-events writes as this role (root ADR-0642 §2): it lists what is there under
-  # the prefix and adds what is not. Nothing else in the bucket, and no delete.
-  statement {
-    sid       = "ListTheAuditGithubEvents"
-    actions   = ["s3:ListBucket"]
-    resources = [local.audit_bucket]
-    condition {
-      test     = "StringLike"
-      variable = "s3:prefix"
-      values   = ["${local.contract.audit.github_prefix}*"]
-    }
-  }
-  # Create-only: a write without If-None-Match is refused, so no apply rewrites an event it is the subject of (S3
-  # User Guide, "Enforce conditional writes": the s3:if-none-match condition key).
+  # the prefix (the read policy's ReadTheStates, plan.tf) and adds what is not. Nothing else in the bucket, and no
+  # delete. Create-only: a write without If-None-Match is refused, so no apply rewrites an event it is the subject of
+  # (S3 User Guide, "Enforce conditional writes": the s3:if-none-match condition key).
   statement {
     sid       = "WriteTheAuditGithubEvents"
     actions   = ["s3:PutObject"]
