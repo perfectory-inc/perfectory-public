@@ -1,6 +1,6 @@
 # ADR 0329: 공식 근거는 기록된 추정 짝을 자동으로 대체한다
 
-- Status: Superseded by ADR-0645 (2026-12-09: 필지 계보는 공식 짝만 싣고, 추정·등급·스튜어드 큐·굽기 관문은 선반에 — [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md))
+- Status: Accepted — §2(스튜어드 짝)·§4(사람에게)는 [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md)가 대체(Superseded in part by ADR-0645, 2026-12-09 덧붙임)
 - Date: 2026-10-29
 - Amends: [ADR-0150](./0150-the-official-parcel-number-history-decides-before-the-jibun-sets.md) §2,
   [ADR-0156](./0156-only-decisive-official-evidence-of-the-same-change-contradicts-a-derived-pair.md) §4
