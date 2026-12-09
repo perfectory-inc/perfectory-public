@@ -52,7 +52,7 @@ variable "state_passphrase" {
 }
 
 variable "zitadel_host" {
-  description = "The identity task's private name (Cloud Map) the management API answers on, plain HTTP inside the VPC."
+  description = "Where the management API answers: the config task's own Zitadel (localhost), plain HTTP inside the task."
   type        = string
 }
 

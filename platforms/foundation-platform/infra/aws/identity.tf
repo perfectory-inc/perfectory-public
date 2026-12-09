@@ -19,7 +19,8 @@
 #   which runs the tunnel infra/identity-edge made and reads its token from that stack's secret. Only the public paths
 #   reach the task (identity-edge's ingress); staff administer Zitadel through ECS Exec port forwarding.
 #
-# - the identity config task (identity-config.tf): Zitadel's own configuration, infra/identity-zitadel.
+# - the identity config task (identity-config.tf): Zitadel's own configuration, infra/identity-zitadel, applied against
+#   the task's own Zitadel after the setup task and before the service.
 #
 # Not yet here: identity-api (its audience is the project the Zitadel configuration makes), the identity ledger's move
 # from the host and the staff subject's re-link, and the issuer's DNS (contract identity.serving).
@@ -174,7 +175,7 @@ locals {
     setup   = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_owner.arn]
     migrate = [aws_db_instance.platform.master_user_secret[0].secret_arn, aws_secretsmanager_secret.identity_database.arn]
     service = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, data.aws_secretsmanager_secret.identity_tunnel.arn]
-    config  = [aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_config.arn]
+    config  = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_config.arn]
   }
 }
 
@@ -523,15 +524,13 @@ resource "aws_ecs_service" "identity" {
     security_groups  = [aws_security_group.tasks.id, aws_security_group.identity.id]
     assign_public_ip = false
   }
-  # The identity config task reaches Zitadel by this name (identity-config.tf).
-  service_registries {
-    registry_arn = aws_service_discovery_service.identity.arn
-  }
   # A green apply means the new task runs (see the Dagster services).
   wait_for_steady_state = true
   force_new_deployment  = true
+  # A new configuration's results (identity-config.tf) reach the task at its next start.
   triggers = {
     database_password = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
+    configuration     = terraform_data.identity_config[0].id
   }
-  depends_on = [terraform_data.identity_setup, terraform_data.identity_migrate, aws_iam_role_policy.identity_service]
+  depends_on = [terraform_data.identity_setup, terraform_data.identity_migrate, terraform_data.identity_config, aws_iam_role_policy.identity_service]
 }

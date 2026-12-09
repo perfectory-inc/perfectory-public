@@ -40,15 +40,18 @@ class IdentityOnAws(unittest.TestCase):
         # A new passphrase cannot read the state the old one encrypted.
         self.assertEqual(body("aws_secretsmanager_secret_version.identity_config")["secret_string_wo_version"], 1)
 
-    def test_only_the_config_task_reaches_zitadel_s_port(self) -> None:
-        rule = body("aws_vpc_security_group_ingress_rule.identity_from_config")
-        self.assertEqual(rule["security_group_id"], "${aws_security_group.identity.id}")
-        self.assertEqual(rule["referenced_security_group_id"], "${aws_security_group.identity_config.id}")
+    def test_the_config_task_configures_its_own_zitadel_and_nothing_reaches_the_service_s(self) -> None:
+        # The configuration runs before the service (identity-api reads its results at start), so it cannot call the
+        # service's Zitadel: it runs one of its own on localhost, and its end stops it.
+        definitions = body("aws_ecs_task_definition.identity_config")["container_definitions"]
+        self.assertRegex(definitions, r'name\s*=\s*"zitadel"[^}]*essential\s*=\s*false[^}]*command\s*=\s*\["start"')
+        self.assertIn('{ containerName = "zitadel", condition = "HEALTHY" }', definitions)
+        self.assertIn('{ name = "TF_VAR_zitadel_host", value = "localhost" }', definitions)
+        self.assertIn("identity_tokens.arn}:admin::", definitions)
         ingress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
-                   and "aws_security_group.identity.id" in json.dumps(value)]
-        self.assertEqual(ingress, ["aws_vpc_security_group_ingress_rule.identity_from_config"])
-        self.assertIn("${aws_service_discovery_service.identity.arn}", text("aws_ecs_service.identity"))
-        self.assertIn("identity_tokens.arn}:admin::", text("aws_ecs_task_definition.identity_config"))
+                   and "aws_security_group.identity" in json.dumps(value)]
+        self.assertEqual(ingress, [])
+        self.assertNotIn("service_registries", body("aws_ecs_service.identity"))
 
     def test_the_tunnel_reaches_cloudflare_s_edge_from_the_identity_task_alone(self) -> None:
         # 2026-12-08: the tasks' group lets out 443 only; cloudflared's edge port is 7844 (QUIC, then HTTP/2) and the
@@ -99,14 +102,16 @@ class IdentityOnAws(unittest.TestCase):
         for image in (*pins, *aws_stack.contract()["identity"]["sidecar_images"].values()):
             self.assertIn(image, aws_stack.contract()["images"]["mirrors"], image)
 
-    def test_the_service_moves_after_setup_and_the_migrations(self) -> None:
+    def test_the_service_moves_after_setup_the_migrations_and_the_configuration(self) -> None:
         depends = body("aws_ecs_service.identity")["depends_on"]
-        for step in ("${terraform_data.identity_setup}", "${terraform_data.identity_migrate}"):
+        for step in ("${terraform_data.identity_setup}", "${terraform_data.identity_migrate}", "${terraform_data.identity_config}"):
             self.assertIn(step, depends)
         for step in ("terraform_data.identity_setup", "terraform_data.identity_migrate"):
             self.assertIn("${terraform_data.database_bootstrap}", body(step)["depends_on"])
-        # The configuration needs Zitadel serving: it runs after the service is steady.
-        self.assertIn("${aws_ecs_service.identity}", body("terraform_data.identity_config")["depends_on"])
+        # The configuration needs the instance the setup made, never the service; a new run restarts the service.
+        self.assertIn("${terraform_data.identity_setup}", body("terraform_data.identity_config")["depends_on"])
+        self.assertNotIn("terraform_data.identity_config", reaching("aws_ecs_service.identity"))
+        self.assertEqual(body("aws_ecs_service.identity")["triggers"]["configuration"], "${terraform_data.identity_config[0].id}")
         self.assertEqual([step["name"] for step in body("local.identity_migrate_steps")], ["open", "migrate", "grants", "finalize"])
 
 

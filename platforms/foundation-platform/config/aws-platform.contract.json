@@ -365,7 +365,7 @@
   },
   "identity": {
     "tunnel_secret": "perfectory-platform/identity-tunnel",
-    "service": {"name": "perfectory-platform-identity", "size": {"cpu": 256, "memory": 512}, "discovery_name": "identity", "api_port": 18082, "login_port": 3000, "login_path": "/ui/v2/login", "zitadel_port": 8080, "log_prefix": "identity"},
+    "service": {"name": "perfectory-platform-identity", "size": {"cpu": 256, "memory": 512}, "api_port": 18082, "login_port": 3000, "login_path": "/ui/v2/login", "zitadel_port": 8080, "log_prefix": "identity"},
     "zitadel": {"database": "zitadel", "username": "zitadel", "org": "Perfectory", "owner_username": "owner", "machine_username": "terraform", "login_client_username": "login-client", "admin_token_expires": "2027-12-31T00:00:00Z", "login_token_expires": "2099-12-31T00:00:00Z", "project": "perfectory", "config_database": "zitadel_config", "config_username": "zitadel_config"},
     "database": {"name": "identity", "migrator": "identity_migrator", "api": "identity_api", "policy_worker": "identity_policy_worker", "provisioner": "identity_provisioner"},
     "secrets": {"masterkey": "perfectory-platform/identity-masterkey", "database": "perfectory-platform/identity-database", "owner": "perfectory-platform/identity-owner", "tokens": "perfectory-platform/identity-tokens", "config": "perfectory-platform/identity-config", "results": "perfectory-platform/identity-zitadel"},

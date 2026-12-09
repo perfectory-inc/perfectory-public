@@ -21,11 +21,13 @@
    - 콘솔은 https 원점의 것만 만든다. `dev_mode` 인 loopback 콘솔은 호스트 SSH 터널용이다.
    - 로그인 정책은 다섯 결정만 정책 파일에서 오고, 나머지는 v4.21.0 인스턴스 기본값(실측)이다. 자원이 부분 정책을 받지 않기 때문이다.
    - 신뢰 도메인은 넣지 않는다. 더니어가 로그인 화면을 제 원점에서 중계하는지는 직원 평면 PR 에서 정한다.
-2. **플랫폼 스택이 VPC 안의 일회성 작업으로 적용한다(`identity-config.tf`).** 구성 파일, 잠금 파일, 입력이 작업 정의의 환경에 실린다. 그래서 무엇이 바뀌든 새 개정이 되고, 그 개정이 작업을 다시 돌린다. 작업은 identity 서비스가 안정된 뒤에 돈다.
-   - 첫 컨테이너(OpenTofu 1.13.11 미러)가 `init -lockfile=readonly` → `apply` → `output results` 를 한다.
-   - 둘째 컨테이너(AWS CLI)가 결과를 `identity.secrets.results` 에 넣는다. 결과는 프로젝트 id(identity-api 의 audience), 콘솔 client, 제공자의 바인딩 문서다.
+2. **플랫폼 스택이 VPC 안의 일회성 작업으로 적용한다(`identity-config.tf`).** 구성 파일, 잠금 파일, 입력이 작업 정의의 환경에 실린다. 그래서 무엇이 바뀌든 새 개정이 되고, 그 개정이 작업을 다시 돌린다. 작업은 setup 작업 뒤, identity 서비스 앞에 돈다. 서비스는 작업이 다시 돌 때마다 새로 배포된다.
+   - 첫 컨테이너는 작업 자신의 Zitadel 이다(`zitadel start`, 서비스와 같은 DB·마스터키). Zitadel 프로세스는 DB 를 함께 쓴다.
+   - 둘째 컨테이너(OpenTofu 1.13.11 미러)가 Zitadel 이 healthy 가 된 뒤 `init -lockfile=readonly` → `apply` → `output results` 를 한다.
+   - 셋째 컨테이너(AWS CLI)가 결과를 `identity.secrets.results` 에 넣는다. 결과는 프로젝트 id(identity-api 의 audience), 콘솔 client, 제공자의 바인딩 문서다.
    - 이 비밀에 쓰는 것은 이 작업 역할 하나뿐이다.
-3. **Zitadel 에는 사설 이름으로 닿는다.** identity 서비스를 Cloud Map(`identity.perfectory-platform.internal`)에 등록한다. Zitadel 포트로 들어오는 길은 구성 작업의 보안 그룹에서 오는 것 하나뿐이다. 공급자는 평문 HTTP 로 붙고, `x-zitadel-instance-host` 에 발급자 이름을 싣는다.
+   - 셋째 컨테이너가 끝나면 작업이 끝나고, 작업의 Zitadel 은 멈춤 신호에 0 으로 끝난다(`server shutdown gracefully`, v4.21.0 실측 2026-12-09). `pre-deploy.sh` 는 모든 컨테이너의 0 을 본다.
+3. **Zitadel 에는 작업 안의 localhost 로 닿는다.** 서비스 앞에 돌아야 identity-api 가 시작할 때 결과(audience)가 있다. 서비스의 Zitadel 을 부르면 순서가 거꾸로 묶인다. 그래서 VPC 안 누구도 Zitadel 포트에 닿지 않는다(사설 이름도, 들어오는 규칙도 없다). 공급자는 평문 HTTP 로 붙고, `x-zitadel-instance-host` 에 발급자 이름을 싣는다.
 4. **상태는 Postgres 다.** OpenTofu 의 `pg` 백엔드를 쓰고, 플랫폼 인스턴스의 `zitadel_config` 데이터베이스(그 로그인 전용)에 둔다.
    - 부트스트랩 작업이 이 DB 와 로그인을 만든다.
    - Zitadel 데이터와 그 구성 상태가 인스턴스 백업의 같은 시점에 함께 남는다.
@@ -38,10 +40,9 @@
   | 항목 | 월 USD |
   |---|---|
   | Secrets Manager 2개(`identity-config`, `identity-zitadel`) | 0.80 |
-  | Cloud Map 등록 1개 | 0.10 |
   | 구성 작업(0.25 vCPU, 바뀔 때만 수 분) | 0.01 이하 |
-  | 보안 그룹 2개, DB 하나(기존 인스턴스 안) | 0 |
-  | **합계** | **약 0.9** |
+  | 보안 그룹 1개(터널 7844 나가기), DB 하나(기존 인스턴스 안) | 0 |
+  | **합계** | **약 0.8** |
 
 - 데이터 호스트의 `configure-zitadel.sh` 는 호스트 Zitadel 이 은퇴할 때 함께 없어진다(W127 계획 §2.4).
 - 다음 단계는 identity-api 다. 감사(audience)는 이 결과의 `project_id` 이고, 바인딩은 `bindings` 다.

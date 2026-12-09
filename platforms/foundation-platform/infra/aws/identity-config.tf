@@ -1,19 +1,19 @@
 # Zitadel's configuration (owner D2, 2026-12-08: the Terraform zitadel provider): infra/identity-zitadel, applied by a
-# one-off task in the VPC after the identity service runs, every time the configuration or its inputs change (each
-# change is a new revision of the task's definition, which carries them).
+# one-off task after the setup task and before the identity service, every time the configuration or its inputs change
+# (each change is a new revision of the task's definition, which carries them).
 #
-# Its first container writes the configuration and its lock file from its environment, applies it with the setup
-# task's admin token and keeps the output `results`; the second stores that in `identity.secrets.results` (the
-# project id identity-api checks as its audience, the consoles' clients, the provisioner's bindings). The state is in
-# the database `identity.zitadel.config_database` on the platform instance (the bootstrap task makes it and its login),
-# encrypted with the passphrase of `identity.secrets.config` (infra/identity-zitadel/main.tf says why there).
-#
-# Zitadel's management API is reached on the identity task's private name (Cloud Map), port zitadel_port, from this
-# task's own security group only.
+# The task runs its own Zitadel (`zitadel start` on the same database and master key as the service: Zitadel's
+# processes share their database) and reaches its management API on localhost; nothing else in the VPC reaches
+# Zitadel's port. Once Zitadel is healthy the second container writes the configuration and its lock file from its
+# environment, applies it with the setup task's admin token and keeps the output `results`; the third stores that in
+# `identity.secrets.results` (the project id identity-api checks as its audience, the consoles' clients, the
+# provisioner's bindings) and ends the task: its Zitadel is stopped and exits 0 (`server shutdown gracefully`, measured
+# 2026-12-09 on v4.21.0). The service starts after it, so it reads results that exist. The state is in the database
+# `identity.zitadel.config_database` on the platform instance (the bootstrap task makes it and its login), encrypted
+# with the passphrase of `identity.secrets.config` (infra/identity-zitadel/main.tf says why there).
 
 locals {
   identity_config_directory = "${path.module}/../identity-zitadel"
-  identity_config_name      = "${local.identity_service.discovery_name}.${aws_service_discovery_private_dns_namespace.platform.name}"
 }
 
 resource "aws_secretsmanager_secret" "identity_config" {
@@ -41,21 +41,9 @@ resource "aws_secretsmanager_secret" "identity_results" {
   description = "The Zitadel configuration's results (project_id, consoles' clients, the workload principals' bindings), written by the identity config task."
 }
 
-resource "aws_service_discovery_service" "identity" {
-  name = local.identity_service.discovery_name
-  dns_config {
-    namespace_id   = aws_service_discovery_private_dns_namespace.platform.id
-    routing_policy = "MULTIVALUE"
-    dns_records {
-      type = "A"
-      ttl  = 10
-    }
-  }
-}
-
 resource "aws_security_group" "identity" {
   name        = "perfectory-platform-identity"
-  description = "The identity task: Zitadel's port from the identity config task only; out to Cloudflare's tunnel edge"
+  description = "The identity task: no inbound; out to Cloudflare's tunnel edge"
   vpc_id      = aws_vpc.platform.id
 }
 
@@ -70,28 +58,6 @@ resource "aws_vpc_security_group_egress_rule" "identity_tunnel" {
   from_port         = 7844
   to_port           = 7844
   cidr_ipv4         = "0.0.0.0/0"
-}
-
-resource "aws_security_group" "identity_config" {
-  name        = "perfectory-platform-identity-config"
-  description = "The identity config task: to Zitadel's port"
-  vpc_id      = aws_vpc.platform.id
-}
-
-resource "aws_vpc_security_group_ingress_rule" "identity_from_config" {
-  security_group_id            = aws_security_group.identity.id
-  ip_protocol                  = "tcp"
-  from_port                    = local.identity_service.zitadel_port
-  to_port                      = local.identity_service.zitadel_port
-  referenced_security_group_id = aws_security_group.identity_config.id
-}
-
-resource "aws_vpc_security_group_egress_rule" "identity_config_to_zitadel" {
-  security_group_id            = aws_security_group.identity_config.id
-  ip_protocol                  = "tcp"
-  from_port                    = local.identity_service.zitadel_port
-  to_port                      = local.identity_service.zitadel_port
-  referenced_security_group_id = aws_security_group.identity.id
 }
 
 resource "aws_iam_role" "identity_config" {
@@ -134,6 +100,18 @@ resource "aws_ecs_task_definition" "identity_config" {
   }
   container_definitions = jsonencode([
     {
+      # The service's Zitadel, for this task alone (see the top of this file).
+      name             = "zitadel"
+      image            = local.identity_images.zitadel
+      essential        = false
+      command          = ["start", "--masterkeyFromEnv", "--tlsMode", "external"]
+      environment      = local.zitadel_environment
+      secrets          = local.zitadel_secrets
+      linuxParameters  = { initProcessEnabled = true }
+      healthCheck      = { command = ["CMD", "/app/zitadel", "ready"], interval = 15, timeout = 5, retries = 4, startPeriod = 60 }
+      logConfiguration = local.identity_logs
+    },
+    {
       name       = "apply"
       image      = local.identity_images.opentofu
       essential  = false
@@ -153,7 +131,7 @@ resource "aws_ecs_task_definition" "identity_config" {
         { name = "DATABASE_PORT", value = tostring(aws_db_instance.platform.port) },
         { name = "DATABASE_NAME", value = local.zitadel.config_database },
         { name = "DATABASE_USER", value = local.zitadel.config_username },
-        { name = "TF_VAR_zitadel_host", value = local.identity_config_name },
+        { name = "TF_VAR_zitadel_host", value = "localhost" },
         { name = "TF_VAR_zitadel_port", value = tostring(local.identity_service.zitadel_port) },
         { name = "TF_VAR_issuer_host", value = local.identity_issuer.host },
         { name = "TF_VAR_org_name", value = local.zitadel.org },
@@ -168,11 +146,12 @@ resource "aws_ecs_task_definition" "identity_config" {
         { name = "TF_VAR_state_passphrase", valueFrom = "${aws_secretsmanager_secret.identity_config.arn}:state_passphrase::" },
         { name = "DATABASE_PASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_config.arn}:database::" },
       ]
+      dependsOn        = [{ containerName = "zitadel", condition = "HEALTHY" }]
       mountPoints      = [{ sourceVolume = "results", containerPath = "/results" }]
       logConfiguration = local.identity_logs
     },
     {
-      # The value never reaches a log or a command line.
+      # The value never reaches a log or a command line; its end ends the task.
       name       = "store"
       image      = local.identity_images.aws_cli
       essential  = true
@@ -202,10 +181,7 @@ resource "terraform_data" "identity_config" {
   provisioner "local-exec" {
     interpreter = ["bash"]
     command     = "${path.module}/pre-deploy.sh"
-    environment = merge(local.identity_run_environment, {
-      SECURITY_GROUP  = "${aws_security_group.tasks.id},${aws_security_group.identity_config.id}"
-      TASK_DEFINITION = "${aws_ecs_task_definition.identity_config[0].family}:${aws_ecs_task_definition.identity_config[0].revision}"
-    })
+    environment = merge(local.identity_run_environment, { TASK_DEFINITION = "${aws_ecs_task_definition.identity_config[0].family}:${aws_ecs_task_definition.identity_config[0].revision}" })
   }
-  depends_on = [aws_ecs_service.identity, aws_iam_role_policy.identity_config, aws_iam_role_policy.identity_execution]
+  depends_on = [terraform_data.identity_setup, aws_iam_role_policy.identity_config, aws_iam_role_policy.identity_execution]
 }
