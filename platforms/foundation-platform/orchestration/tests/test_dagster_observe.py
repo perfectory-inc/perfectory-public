@@ -460,7 +460,10 @@ class CodeLocationTest(unittest.TestCase):
         keys = observe_assets.node_keys(graph)
         declared = {(keys[c["asset"]], c["check"]) for group in asset_checks.definitions().values() for c in group}
         declared |= {(item.key(), item.check) for item in contract_checks.declared(graph, keys)}
-        self.assertEqual(set(specs), declared, "the code location carries exactly the declared checks and the contracts' rules")
+        nodes = {node["id"]: node for node in graph["nodes"]}
+        declared |= {(item.key(), item.check) for item in asset_checks.gate_checks(nodes, keys, asset_checks.kinds())}
+        self.assertEqual(set(specs), declared,
+                         "the code location carries exactly the declared checks, the contracts' rules and the gates'")
         unit_price = {(AssetKey(["iceberg", "gold", "unit_price"]), "rows_valid_per_sido"),
                       (AssetKey(["perfectory", "unit-price-by-pnu-section-packs"]), "serves_the_newest_gold")}
         self.assertLessEqual(unit_price, set(specs))
@@ -475,6 +478,10 @@ class CodeLocationTest(unittest.TestCase):
             asset_checks.build(graph, {"g": [{"asset": "no-such-node", "check": "rows_valid_per_sido", "blocking": False}]})
         with self.assertRaisesRegex(observe_assets.job_specs.JobListError, "implements"):
             asset_checks.build(graph, {"g": [{"asset": "gold-unit-price-panel", "check": "no_such", "blocking": True}]})
+        # An acceptance gate's check is where the gate list names it (root ADR-0647, addendum on stage 5).
+        with self.assertRaisesRegex(observe_assets.job_specs.JobListError, "acceptance gate's"):
+            asset_checks.build(graph, {"g": [{"asset": "silver-real-transaction", "check": "parcel_source_resolution",
+                                              "blocking": False}]})
 
     def test_rows_check_names_the_failing_sido(self):
         import unit_price_checks

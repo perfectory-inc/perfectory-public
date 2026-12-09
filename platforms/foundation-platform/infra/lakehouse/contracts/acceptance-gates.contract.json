@@ -22,6 +22,12 @@
         "evaluatedBy": [
           "platforms/foundation-platform/orchestration/dagster/place_identity_checks.py"
         ],
+        "tables": [
+          "silver.court_auction_item",
+          "silver.court_auction_sale_result",
+          "silver.onbid_real_estate_item",
+          "silver.real_transaction"
+        ],
         "thresholds": {
           "resolved_share_drop": {
             "measure": "the previous evaluation's resolved share minus this evaluation's",
@@ -68,6 +74,9 @@
           "platforms/foundation-platform/infra/lakehouse/spark/jobs/rt_molit_real_transaction.py",
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs"
         ],
+        "tables": [
+          "silver.real_transaction"
+        ],
         "arguments": {
           "min_unmasked_lots": {
             "value": 50,
@@ -99,6 +108,23 @@
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs"
+        ],
+        "tables": [
+          "gold.industrial_complex_profile",
+          "gold.parcel_boundary",
+          "gold.parcel_building_permit",
+          "gold.parcel_court_auction_versions",
+          "gold.parcel_demolition",
+          "gold.parcel_energy_use",
+          "gold.parcel_factories_versions",
+          "gold.parcel_nearby_versions",
+          "gold.parcel_ownership",
+          "gold.parcel_panel_versions",
+          "gold.parcel_public_auction_versions",
+          "gold.parcel_real_transaction_versions",
+          "gold.parcel_register_master",
+          "gold.parcel_sub_parcel",
+          "gold.unit_price_versions"
         ],
         "thresholds": {
           "changed_key_share": {
@@ -213,6 +239,23 @@
           "platforms/foundation-platform/infra/lakehouse/spark/jobs/gold_rebuild.py",
           "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs"
         ],
+        "tables": [
+          "gold.industrial_complex_profile",
+          "gold.parcel_boundary",
+          "gold.parcel_building_permit",
+          "gold.parcel_court_auction_versions",
+          "gold.parcel_demolition",
+          "gold.parcel_energy_use",
+          "gold.parcel_factories_versions",
+          "gold.parcel_nearby_versions",
+          "gold.parcel_ownership",
+          "gold.parcel_panel_versions",
+          "gold.parcel_public_auction_versions",
+          "gold.parcel_real_transaction_versions",
+          "gold.parcel_register_master",
+          "gold.parcel_sub_parcel",
+          "gold.unit_price_versions"
+        ],
         "keyedBy": "table",
         "default": "by_pnu_kind",
         "thresholds": {
@@ -279,6 +322,9 @@
           "platforms/foundation-platform/infra/lakehouse/spark/jobs/gold_rebuild.py",
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_price_stage.rs"
         ],
+        "tables": [
+          "gold.unit_price_versions"
+        ],
         "keyedBy": "table",
         "thresholds": {
           "gold.unit_price": {
@@ -309,6 +355,21 @@
         "evaluatedBy": [
           "platforms/foundation-platform/infra/lakehouse/spark/jobs/gold_rebuild.py",
           "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_commit.rs"
+        ],
+        "tables": [
+          "gold.parcel_building_permit",
+          "gold.parcel_court_auction_versions",
+          "gold.parcel_demolition",
+          "gold.parcel_energy_use",
+          "gold.parcel_factories_versions",
+          "gold.parcel_nearby_versions",
+          "gold.parcel_ownership",
+          "gold.parcel_panel_versions",
+          "gold.parcel_public_auction_versions",
+          "gold.parcel_real_transaction_versions",
+          "gold.parcel_register_master",
+          "gold.parcel_sub_parcel",
+          "gold.unit_price_versions"
         ],
         "thresholds": {
           "section_share_drop": {
@@ -347,6 +408,9 @@
           "platforms/foundation-platform/infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py",
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_code_snapshot_stage.rs"
         ],
+        "tables": [
+          "silver.legal_dong_code"
+        ],
         "thresholds": {
           "rows": {
             "measure": "the full table's rows",
@@ -382,6 +446,9 @@
         "evaluatedBy": [
           "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py"
         ],
+        "tables": [
+          "silver.legal_dong_code_change"
+        ],
         "thresholds": {
           "non_polygon_share": {
             "measure": "an edition's parcels read whose boundary is not a polygon, as a share of them",
@@ -415,6 +482,9 @@
         "evaluatedBy": [
           "platforms/foundation-platform/infra/lakehouse/spark/jobs/vworld_parcel_number_change_history.py",
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_number_change_history_stage.rs"
+        ],
+        "tables": [
+          "silver.parcel_number_change_history"
         ],
         "thresholds": {
           "rows_per_file": {
@@ -467,6 +537,23 @@
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage.rs"
+        ],
+        "tables": [
+          "silver.administrative_dong_household",
+          "silver.administrative_dong_population",
+          "silver.administrative_dong_to_legal_dong",
+          "silver.airport",
+          "silver.commercial_district",
+          "silver.elevator_installation",
+          "silver.highway_access_point",
+          "silver.knowledge_industry_center",
+          "silver.port",
+          "silver.railway_station",
+          "silver.registered_factory",
+          "silver.school_location",
+          "silver.standard_land_price",
+          "silver.subway_station",
+          "silver.university"
         ],
         "keyedBy": "data_go_kr_file",
         "thresholds": {
@@ -585,6 +672,23 @@
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage.rs"
+        ],
+        "tables": [
+          "silver.administrative_dong_household",
+          "silver.administrative_dong_population",
+          "silver.administrative_dong_to_legal_dong",
+          "silver.airport",
+          "silver.commercial_district",
+          "silver.elevator_installation",
+          "silver.highway_access_point",
+          "silver.knowledge_industry_center",
+          "silver.port",
+          "silver.railway_station",
+          "silver.registered_factory",
+          "silver.school_location",
+          "silver.standard_land_price",
+          "silver.subway_station",
+          "silver.university"
         ],
         "thresholds": {
           "shrink_share": {

@@ -4,7 +4,9 @@
 DataQuality entry: what the gate measures, its numbers, each number's unit and reason. A gate's code asks this
 module for its numbers by the gate's id and never writes one itself; scripts/guard/acceptance-gates-come-from-the-list.sh
 refuses a bound written as a number in a gate's code. The gate is still judged where it runs, before anything is
-written; only its numbers live in the list. No PySpark here: the shape-ledger check runs on the host without it.
+written; only its numbers live in the list. The list also names the tables each gate judges (`tables`): both code
+locations declare the gate's asset check on those tables from it, and the run that judges reports the verdict. No
+PySpark here: the shape-ledger check runs on the host without it.
 """
 
 from __future__ import annotations
@@ -86,6 +88,32 @@ def threshold_for(gate_id: str, key: str) -> Bound:
 def argument(gate_id: str, name: str) -> float:
     """The argument `name` of `gate_id`: a parameter of the measure (a floor, a minimum sample)."""
     return _named(gate_id, "arguments", name)["value"]
+
+
+def tables(gate_id: str) -> tuple[str, ...]:
+    """The tables `gate_id` is an asset check of (`implementation.tables`): each table a run judges the gate on and
+    reports it for (root ADR-0647, addendum 2026-12-09 on stage 5). Empty for a gate judged over the catalog after
+    the commits, which no writing run reports."""
+    return tuple(gate(gate_id)["implementation"].get("tables", ()))
+
+
+def on_table(table: str) -> list[str]:
+    """The gates whose check `table` carries, in the list's order."""
+    return [gate_id for gate_id in gates() if table in tables(gate_id)]
+
+
+def blocking(gate_id: str) -> bool:
+    """Whether a failed check of `gate_id` holds back what reads the table: an ODCS severity `error` refuses, a
+    `warning` only shows."""
+    return gate(gate_id)["severity"] == "error"
+
+
+def check_metadata(gate_id: str) -> dict[str, Any]:
+    """The gate's numbers and their reasons, as its check's metadata, so the table's page shows what it is held to
+    and why (Dagster stores each section as JSON)."""
+    implementation = gate(gate_id)["implementation"]
+    return {"acceptance_gate": gate_id, **{f"acceptance_gate_{section}": implementation[section]
+                                          for section in ("thresholds", "arguments") if section in implementation}}
 
 
 def _named(gate_id: str, section: str, name: str) -> dict[str, Any]:

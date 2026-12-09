@@ -8,12 +8,16 @@ with its unit and reason. This checker holds three things:
 
 1. The list's shape: only ODCS DataQuality keys, a unique snake_case id, a dimension ODCS names, an
    `implementation` naming the files that read the gate (`evaluatedBy`), and on every threshold exactly one
-   numeric ODCS operator, a measure, a unit and a reason; on every argument a numeric value, a unit and a reason.
+   numeric ODCS operator, a measure, a unit and a reason; on every argument a numeric value, a unit and a reason;
+   the tables the gate is a check of (`tables`), when it names any, a sorted list without repeats.
 2. The list and the code agree: every `evaluatedBy` file exists and names the gate's id, and every declared
    number's name is written in one of them (a number no code reads is a dead declaration). A gate whose
    thresholds are one per key (`implementation.keyedBy`) is read by the key: each of its threshold names is a key
    of the list `KEY_SOURCES` names for that kind (`table`: a table of the lakehouse contracts; `data_go_kr_file`:
-   a file of the data.go.kr file data contract), or its `default` (the one for any other key).
+   a file of the data.go.kr file data contract), or its `default` (the one for any other key). Every table a gate
+   is a check of is a table of the lakehouse contracts, and no definition declares a gate's check itself (its
+   `asset_checks`): both code locations declare it on the tables the list names (root ADR-0647, addendum
+   2026-12-09 on stage 5).
 3. The gate code holds no number of its own. In a gate's code (every `evaluatedBy` file, and the Dagster check
    modules `orchestration/dagster/*_checks.py`), outside tests:
    - no upper-case constant named like a bound (`MAX`, `MIN`, `LIMIT`, `FLOOR`, `CEILING`, `BOUND`,
@@ -58,7 +62,8 @@ KEY_SOURCES = {
 MARKER = "acceptance-gates:"
 # The serving SLOs' home (rule 4): the platform definition's gateway artifact, the sections of it that hold
 # serving bounds, and the directories no source file is in.
-DEFINITION = f"{AREA}/definitions/platform.definition.json"
+DEFINITIONS = f"{AREA}/definitions"
+DEFINITION = f"{DEFINITIONS}/platform.definition.json"
 SERVING_ARTIFACT = f"{AREA}/config/r2-connections.contract.json"
 SERVING_SECTIONS = frozenset({"cutover_gate", "canary", "monitor", "by_pnu_lane_rule"})
 NOT_SOURCE = frozenset({"target", "node_modules", "__pycache__", ".venv", ".git"})
@@ -129,6 +134,11 @@ def shape(declared: dict) -> list[str]:
             if not _number(argument.get("value")):
                 errors.append(f"{where}: argument {name} has no numeric value")
             errors += _explained(where, f"argument {name}", argument, ("unit", "reason"))
+        tables = implementation.get("tables")
+        if tables is not None and (not isinstance(tables, list) or not tables
+                                   or not all(isinstance(table, str) for table in tables)
+                                   or tables != sorted(set(tables))):
+            errors.append(f"{where}: implementation.tables is a sorted list of table names without repeats")
     return errors
 
 
@@ -174,6 +184,16 @@ def agreement(root: pathlib.Path, declared: dict) -> list[str]:
                         errors.append(f"gate {gate}: threshold {name!r} is no {keyed} of {source} nor its default")
                 elif texts and not any(f'"{name}"' in text for text in texts):
                     errors.append(f'gate {gate}: no evaluatedBy file reads its {section[:-1]} "{name}"')
+        tables = implementation.get("tables")
+        for table in tables if isinstance(tables, list) else ():
+            if table not in keys["table"]:
+                errors.append(f"gate {gate}: implementation.tables names {table!r}, no table of {TABLES}")
+    gates = {entry.get("id") for entry in declared.get("gates", [])}
+    for path in sorted((root / DEFINITIONS).glob("*.definition.json")):
+        for check in json.loads(path.read_text(encoding="utf-8")).get("asset_checks", []):
+            if check.get("check") in gates:
+                errors.append(f"{path.relative_to(root).as_posix()}: asset check {check['check']} is an acceptance "
+                              "gate's; the list names the tables it is a check of (implementation.tables)")
     return errors
 
 

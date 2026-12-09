@@ -5,7 +5,8 @@
 //! number's unit and reason. A gate's code asks this module for its numbers by the gate's id and
 //! never writes one itself (`scripts/guard/acceptance-gates-come-from-the-list.sh`); the Python
 //! reader is `infra/lakehouse/spark/jobs/acceptance_gates.py`, over the same list. The gate is still
-//! judged where it runs, before anything is written; only its numbers live in the list.
+//! judged where it runs, before anything is written; only its numbers live in the list, with the
+//! tables it judges, on which the code locations declare its check (`crate::pipes::gate_verdict`).
 
 use std::fmt;
 use std::sync::OnceLock;
@@ -154,6 +155,26 @@ pub fn argument(gate: &str, name: &str) -> anyhow::Result<f64> {
         })
 }
 
+/// Whether the gate is an asset check of `table` (`implementation.tables`): a table a run judges
+/// the gate on and reports it for (root ADR-0647, addendum 2026-12-09 on stage 5).
+///
+/// # Errors
+/// Returns an error when the list does not declare `gate`.
+pub fn judges(gate: &str, table: &str) -> anyhow::Result<bool> {
+    Ok(entry(gate)?["implementation"]["tables"]
+        .as_array()
+        .is_some_and(|tables| tables.iter().any(|declared| *declared == table)))
+}
+
+/// Whether a failed check of the gate holds back what reads the table: an ODCS severity `error`
+/// refuses, a `warning` only shows.
+///
+/// # Errors
+/// Returns an error when the list does not declare `gate`.
+pub fn refuses(gate: &str) -> anyhow::Result<bool> {
+    Ok(entry(gate)?["severity"] == "error")
+}
+
 fn named(gate: &str, section: &str, name: &str) -> anyhow::Result<&'static Value> {
     let declared = &entry(gate)?["implementation"][section][name];
     if declared.is_null() {
@@ -205,6 +226,17 @@ mod tests {
         let strict = threshold("parcel_source_resolution", "resolved_share_drop")?;
         assert_eq!(strict.operator, Operator::LessThan);
         assert!(!strict.admits(strict.value));
+        Ok(())
+    }
+
+    #[test]
+    fn a_gate_names_the_tables_it_judges_and_whether_it_refuses() -> anyhow::Result<()> {
+        assert!(judges("data_go_kr_file_rows", "silver.port")?);
+        assert!(!judges("data_go_kr_file_rows", "silver.legal_dong_code")?);
+        assert!(!judges("write_amplification", "gold.parcel_panel")?);
+        assert!(refuses("data_go_kr_file_rows")?);
+        assert!(!refuses("parcel_source_resolution")?);
+        assert!(judges("no_such_gate", "silver.port").is_err());
         Ok(())
     }
 

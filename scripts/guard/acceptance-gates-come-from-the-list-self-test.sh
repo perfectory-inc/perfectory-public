@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Proves acceptance-gates-come-from-the-list.sh (root ADR-0647) passes a gate whose code reads its numbers from
 # the list, and refuses a bound written as a number in gate code, a list entry without its reason, a gate its
-# code never names, and a number no code reads.
+# code never names, a number no code reads, a gate on a table no contract has or on tables out of order, and a
+# definition that declares a gate's check itself.
 set -euo pipefail
 . "$(dirname "$0")/lib/fixture-repo.sh"
 
@@ -61,6 +62,18 @@ path, thresholds, default, kind = sys.argv[1], json.loads("{" + sys.argv[2] + "}
 declared = json.load(open(path, encoding="utf-8"))
 implementation = declared["gates"][0]["implementation"]
 implementation.update(keyedBy=kind, thresholds=thresholds, **({"default": default} if default else {}))
+json.dump(declared, open(path, "w", encoding="utf-8"))
+PY
+}
+
+# Makes the fixture's gate a check of the tables $2 (a JSON list).
+gate_tables() {
+  local repo="$1" tables="$2"
+  python3 - "$repo/$list" "$tables" <<'PY'
+import json, sys
+path, tables = sys.argv[1], json.loads(sys.argv[2])
+declared = json.load(open(path, encoding="utf-8"))
+declared["gates"][0]["implementation"]["tables"] = tables
 json.dump(declared, open(path, "w", encoding="utf-8"))
 PY
 }
@@ -197,5 +210,27 @@ repo="$test_root/keyed-by-unknown-kind"
 build "$repo"
 keyed "$repo" "\"synthetic_file\": $bound" "" region
 expect "$repo" fail "keyedBy 'region' is none of"
+
+repo="$test_root/tables-named"
+build "$repo"
+gate_tables "$repo" '["gold.synthetic_kind", "gold.synthetic_panel"]'
+expect "$repo" pass
+
+repo="$test_root/tables-not-a-table"
+build "$repo"
+gate_tables "$repo" '["gold.nowhere"]'
+expect "$repo" fail "implementation.tables names 'gold.nowhere'"
+
+repo="$test_root/tables-unsorted"
+build "$repo"
+gate_tables "$repo" '["gold.synthetic_panel", "gold.synthetic_kind"]'
+expect "$repo" fail "a sorted list of table names"
+
+repo="$test_root/definition-declares-a-gate"
+build "$repo"
+mkdir -p "$repo/$area/definitions"
+printf '{"asset_checks": [{"asset": "gold-synthetic-panel", "check": "synthetic_share", "blocking": true}]}\n' \
+  >"$repo/$area/definitions/synthetic.definition.json"
+expect "$repo" fail "asset check synthetic_share is an acceptance gate's"
 
 echo "acceptance-gates-come-from-the-list-self-test: ok"

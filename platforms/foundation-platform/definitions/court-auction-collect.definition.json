@@ -1221,18 +1221,6 @@
   ],
   "asset_checks": [
     {
-      "asset": "silver-court-auction-item",
-      "check": "parcel_source_resolution",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-sale-result",
-      "check": "parcel_source_resolution",
-      "blocking": false,
-      "reads": []
-    },
-    {
       "asset": "silver-court-auction-code",
       "check": "silver_load_rows",
       "blocking": false,
