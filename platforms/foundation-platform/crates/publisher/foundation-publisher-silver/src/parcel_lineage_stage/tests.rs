@@ -1,4 +1,5 @@
-//! The derivation's rows under rules v3 (root ADR-0645 §3), on one synthetic group.
+//! The derivation's rows under rules v3 (root ADR-0645 §3 and its 2026-12-09 addendum), on one
+//! synthetic group, with every link method in force.
 //!
 //! `fixtures/inputs.json` is a synthetic group (every PNU under sido `99`, 시군구 `999`): both
 //! editions' parcels, code change rows, relation lines and `VWorld` 30527 records that reach every
@@ -22,8 +23,8 @@ use lakehouse_domain::industrial_complex_lakehouse_contracts;
 use serde_json::Value;
 
 use super::{
-    derivation_run_id, in_sido, stage_group, LineageGroup, LineagePins, StagedLineage,
-    LINEAGE_TABLE, RULES_VERSION,
+    derivation_run_id, in_sido, link_methods, parse_link_methods, rules_version, stage_group,
+    LineageGroup, LineagePins, LinkMethod, MethodKind, StagedLineage, LINEAGE_TABLE,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -61,6 +62,18 @@ fn shape() -> anyhow::Result<TableShape> {
             })
             .collect::<anyhow::Result<_>>()?,
     })
+}
+
+/// Every method `derive.sql` implements, in the contract's order: the fixture's rows do not change
+/// when the contract turns one off.
+fn all_methods() -> anyhow::Result<Vec<LinkMethod>> {
+    parse_link_methods(&serde_json::json!({"link_methods": [
+        {"method": "code_change_official", "kind": "official", "version": 1},
+        {"method": "registration_conversion", "kind": "official", "version": 1},
+        {"method": "jibun_change", "kind": "official", "version": 1},
+        {"method": "parcel_number_change", "kind": "official", "version": 1},
+        {"method": "code_change_by_name", "kind": "inferred", "version": 1},
+    ]}))
 }
 
 fn derived_at() -> anyhow::Result<DateTime<Utc>> {
@@ -165,11 +178,16 @@ fn the_staged_rows_are_the_reviewed_rows_of_the_fixture() -> anyhow::Result<()> 
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(root.path())?;
     let group = fixture(&stage, false)?;
-    let staged = stage_group(&stage, &shape()?, &group, PINS, derived_at()?)?;
+    let methods = all_methods()?;
+    let rules = rules_version(&methods);
+    let staged = stage_group(&stage, &shape()?, &group, PINS, &methods, derived_at()?)?;
 
     let expected = ROWS.lines().collect::<Vec<_>>();
     assert_eq!(staged.rows, u64::try_from(expected.len())?);
-    assert_eq!(staged.derivation_run_id, derivation_run_id(&group, PINS)?);
+    assert_eq!(
+        staged.derivation_run_id,
+        derivation_run_id(&group, PINS, &rules)?
+    );
     let file = staged.file.as_ref().context("a staged file")?;
     assert_eq!(file.name, staged.derivation_run_id);
     assert_eq!(staged_lines(&stage, &staged)?, expected);
@@ -182,7 +200,7 @@ fn the_staged_rows_are_the_reviewed_rows_of_the_fixture() -> anyhow::Result<()> 
     let named: i64 = stage.connection().query_row(
         &format!(
             "SELECT count(*) FROM read_parquet('{path}') WHERE from_snapshot_id = 'synthetic__parcel-209906' \
-             AND to_snapshot_id = 'synthetic__parcel-209909' AND rules_version = '{RULES_VERSION}' \
+             AND to_snapshot_id = 'synthetic__parcel-209909' AND rules_version = '{rules}' \
              AND derivation_run_id = '{}'",
             staged.derivation_run_id
         ),
@@ -196,6 +214,7 @@ fn the_staged_rows_are_the_reviewed_rows_of_the_fixture() -> anyhow::Result<()> 
     for part in [
         "reconciliation",
         "links_by_relation",
+        "links_by_method",
         "not_linked",
         "unpaired",
     ] {
@@ -211,11 +230,12 @@ fn the_earliest_pair_also_reads_the_links_dated_before_its_window() -> anyhow::R
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(root.path())?;
     let group = fixture(&stage, true)?;
-    let staged = stage_group(&stage, &shape()?, &group, PINS, derived_at()?)?;
+    let methods = all_methods()?;
+    let staged = stage_group(&stage, &shape()?, &group, PINS, &methods, derived_at()?)?;
     let mut expected = ROWS.lines().map(str::to_owned).collect::<Vec<_>>();
     expected.push(
         "9999910100200300000|9999910100100700000|registration_conversion|1:1|2099-01-15|official|\
-         history_text|산 30번에서 등록전환"
+         registration_conversion|산 30번에서 등록전환"
             .to_owned(),
     );
     expected.sort();
@@ -224,15 +244,20 @@ fn the_earliest_pair_also_reads_the_links_dated_before_its_window() -> anyhow::R
         from_start: false,
         ..group
     };
-    assert_ne!(staged.derivation_run_id, derivation_run_id(&later, PINS)?);
+    assert_ne!(
+        staged.derivation_run_id,
+        derivation_run_id(&later, PINS, &rules_version(&methods))?
+    );
     Ok(())
 }
 
 #[test]
 fn the_run_id_is_the_digest_of_the_pins_and_rules() -> anyhow::Result<()> {
     // A production group's editions, dates, sido and pins. Rules v3 hashes the same text as v2 with
-    // the relation lines in place of the land movement history and whether the window opens at the
-    // start of the history.
+    // the relation lines in place of the land movement history, whether the window opens at the
+    // start of the history, and the methods in force in the rules version.
+    const RULES: &str = "parcel-lineage.v3+code_change_official.1,registration_conversion.1,\
+                         jibun_change.1,parcel_number_change.1,code_change_by_name.1";
     let group = LineageGroup {
         from_snapshot_id: "vworldkr__parcel-202606".to_owned(),
         to_snapshot_id: "vworldkr__parcel-202609".to_owned(),
@@ -249,8 +274,8 @@ fn the_run_id_is_the_digest_of_the_pins_and_rules() -> anyhow::Result<()> {
         number_changes: 1_129_381_147_395_120_671,
     };
     assert_eq!(
-        derivation_run_id(&group, pins)?,
-        "parcel-lineage-688f366e072ebc3034da0678"
+        derivation_run_id(&group, pins, RULES)?,
+        "parcel-lineage-69422868395afc152c8df3bf"
     );
     // The prefixes are a set: their order and repeats do not make another run.
     let renumbered = |from: &[&str]| LineageGroup {
@@ -259,8 +284,8 @@ fn the_run_id_is_the_digest_of_the_pins_and_rules() -> anyhow::Result<()> {
         ..group.clone()
     };
     assert_eq!(
-        derivation_run_id(&renumbered(&["46", "29", "46"]), pins)?,
-        derivation_run_id(&renumbered(&["29", "46"]), pins)?
+        derivation_run_id(&renumbered(&["46", "29", "46"]), pins, RULES)?,
+        derivation_run_id(&renumbered(&["29", "46"]), pins, RULES)?
     );
     Ok(())
 }
@@ -347,6 +372,121 @@ fn the_relation_read_is_its_contracts_current_rows_in_the_groups_sido() -> anyho
             "9999910100100010000|1|jibun_change_from|9999910100100020000",
             "9999910100100050000|2|registration_conversion_to|9999910100100060000",
         ]
+    );
+    Ok(())
+}
+
+/// The contract puts in force methods `derive.sql` implements, each as the kind it is. A list that
+/// names another method, declares an inference official, names one twice, has no version or is
+/// empty is refused.
+#[test]
+fn the_contract_declares_known_methods_each_as_its_own_kind() -> anyhow::Result<()> {
+    let methods = link_methods()?;
+    assert!(!methods.is_empty());
+    assert!(rules_version(&methods).starts_with("parcel-lineage.v3+"));
+    assert_eq!(
+        all_methods()?
+            .iter()
+            .filter(|method| method.kind == MethodKind::Inferred)
+            .map(|method| method.name.as_str())
+            .collect::<Vec<_>>(),
+        ["code_change_by_name"]
+    );
+    for refused in [
+        serde_json::json!({"link_methods": [{"method": "boundary_overlap", "kind": "inferred", "version": 1}]}),
+        serde_json::json!({"link_methods": [{"method": "code_change_by_name", "kind": "official", "version": 1}]}),
+        serde_json::json!({"link_methods": [
+            {"method": "jibun_change", "kind": "official", "version": 1},
+            {"method": "jibun_change", "kind": "official", "version": 2},
+        ]}),
+        serde_json::json!({"link_methods": [{"method": "jibun_change", "kind": "official", "version": 0}]}),
+        serde_json::json!({"link_methods": []}),
+    ] {
+        assert!(parse_link_methods(&refused).is_err(), "{refused}");
+    }
+    Ok(())
+}
+
+/// A method turned off (its line deleted) makes no link, and a line it would have read across a 동
+/// pair is read as written. The rules are other ones: the schedule derives the group again and the
+/// reader takes the new derivation.
+#[test]
+fn a_method_turned_off_makes_no_link_and_other_rules() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(root.path())?;
+    let group = fixture(&stage, false)?;
+    let methods = all_methods()?
+        .into_iter()
+        .filter(|method| method.name != "code_change_by_name")
+        .collect::<Vec<_>>();
+    let staged = stage_group(&stage, &shape()?, &group, PINS, &methods, derived_at()?)?;
+    assert_eq!(
+        staged_lines(&stage, &staged)?,
+        [
+            "9999910100100060000|9999910100100600000|jibun_change|1:1|2099-08-10|official|jibun_change|6에서 지번변경",
+            "9999910100100090000|9999910100100900000|parcel_number_change|1:1|2099-07-20|official|parcel_number_change|12",
+            "9999910100200270001|9999910100100500000|registration_conversion|1:1|2099-07-03|official|registration_conversion|산 27-1번에서 등록전환",
+            "9999910200100080000|9999910200100800000|jibun_change|1:1|2099-07-15|official|jibun_change|8에서 지번변경",
+            "9999920100100010000|9999930100100010000|parcel_number_change|1:1|2099-07-01|official|parcel_number_change|31",
+            "9999920300100010000|9999930400100010000|code_change|1:1|2099-05-01|official|code_change_official|official:parcel-history",
+            "9999920900100770000|9999910200107770000|parcel_number_change|1:1|2099-07-01|official|parcel_number_change|12",
+            "9999930100200310000|9999930100100900000|registration_conversion|1:1|2099-08-05|official|registration_conversion|산 31번에서 등록전환",
+        ]
+    );
+    assert_eq!(
+        staged.summary.not_linked.get("dong_pair_without_method"),
+        Some(&6)
+    );
+    let all = rules_version(&all_methods()?);
+    assert_ne!(rules_version(&methods), all);
+    assert_ne!(
+        staged.derivation_run_id,
+        derivation_run_id(&group, PINS, &all)?
+    );
+    Ok(())
+}
+
+/// Official first (root ADR-0645 §3): an official link takes a parcel, at either end, from an
+/// inferred one, and the summary counts the inferred links it overruled.
+#[test]
+fn an_official_link_overrules_an_inferred_one_at_either_end() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(root.path())?;
+    let group = fixture(&stage, false)?;
+    // A 30527 record takes the renamed 동's lot 2 to the parcel the name rule gives its lot 3.
+    stage.connection().execute_batch(
+        "INSERT INTO number_changes VALUES \
+         ('9999920100100020000', '9999930100100030000', false, '31', DATE '2099-07-01', NULL)",
+    )?;
+    let staged = stage_group(
+        &stage,
+        &shape()?,
+        &group,
+        PINS,
+        &all_methods()?,
+        derived_at()?,
+    )?;
+    let lines = staged_lines(&stage, &staged)?;
+    assert!(lines.contains(
+        &"9999920100100020000|9999930100100030000|parcel_number_change|1:1|2099-07-01|official|\
+          parcel_number_change|31"
+            .to_owned()
+    ));
+    for overruled in [
+        "9999920100100020000|9999930100100020000",
+        "9999920100100030000|",
+    ] {
+        assert!(
+            !lines.iter().any(|line| line.starts_with(overruled)),
+            "{overruled}"
+        );
+    }
+    assert_eq!(
+        staged
+            .summary
+            .not_linked
+            .get("official_overruled_code_change_by_name"),
+        Some(&2)
     );
     Ok(())
 }

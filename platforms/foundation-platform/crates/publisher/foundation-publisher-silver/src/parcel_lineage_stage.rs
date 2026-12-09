@@ -2,11 +2,12 @@
 //!
 //! Which old parcel became which new parcel, and from which official record (root ADR-0113 §1,
 //! ADR-0645 §3), in `DuckDB` inside the publisher (root ADR-0559). `inputs.sql` reads the pinned
-//! inputs from the lakehouse once; `derive.sql` holds every rule: a lot carried under its official 동
-//! pair, a registration conversion both parcels' lines state, a number change the new parcel's line
-//! states, and a `VWorld` 30527 parcel record, each a link only when both of its ends have no other
-//! counterpart. The caller appends the staged file once
-//! (`foundation_publisher_core::lakehouse_data_commit`).
+//! inputs from the lakehouse once; `derive.sql` holds every rule: a lot carried under its 동 pair, a
+//! registration conversion both parcels' lines state, a number change the new parcel's line states,
+//! and a `VWorld` 30527 parcel record, each a link only when both of its ends have no other
+//! counterpart. Which of them make links is `parcel-lineage.contract.json`'s list of methods, each
+//! official or inferred; official goes first (root ADR-0645 2026-12-09 addendum). The caller appends
+//! the staged file once (`foundation_publisher_core::lakehouse_data_commit`).
 //!
 //! The run id is the digest of the pins and rules, so a group derived again from the same pins
 //! names the same run and the append's re-run guard skips it.
@@ -28,8 +29,9 @@ pub const LINEAGE_TABLE: &str = "silver.parcel_lineage";
 /// The rules a row was derived under; a group is derived once per pair, group and rules version.
 ///
 /// v2 (2026-11-25): the `VWorld` 30527 records are official links (root ADR-0113 §4).
-/// v3 (2026-12-09, root ADR-0645 §3): only the four official links, each one to one; no grade but
-/// `official`, no review item, and the earliest pair's window opens at the start of the history.
+/// v3 (2026-12-09, root ADR-0645 §3): only the links of the contract's methods, each one to one; no
+/// grade but `official` and `inferred`, no review item, and the earliest pair's window opens at the
+/// start of the history. A row's rules version is this, `+` and the methods in force ([`rules_version`]).
 pub const RULES_VERSION: &str = "parcel-lineage.v3";
 
 /// The rows of [`LINEAGE_TABLE`] every reader takes, as a relation over `raw` (the table as
@@ -61,6 +63,121 @@ const PROVENANCE_CATALOG: &str = "lakehouse";
 
 const INPUTS_SQL: &str = include_str!("parcel_lineage_stage/inputs.sql");
 const DERIVE_SQL: &str = include_str!("parcel_lineage_stage/derive.sql");
+const METHODS_CONTRACT: &str =
+    include_str!("../../../../infra/lakehouse/contracts/parcel-lineage.contract.json");
+
+/// What a link method is (root ADR-0645 2026-12-09 addendum): the `grade` of its links.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MethodKind {
+    /// From an official record (공식).
+    Official,
+    /// By a rule over official records (추정): shown as such, and an official link replaces it.
+    Inferred,
+}
+
+impl MethodKind {
+    /// The kind as the contract and the rows spell it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Official => "official",
+            Self::Inferred => "inferred",
+        }
+    }
+}
+
+/// The methods `derive.sql` implements, each with the kind it is.
+const METHODS: [(&str, MethodKind); 5] = [
+    ("code_change_official", MethodKind::Official),
+    ("registration_conversion", MethodKind::Official),
+    ("jibun_change", MethodKind::Official),
+    ("parcel_number_change", MethodKind::Official),
+    ("code_change_by_name", MethodKind::Inferred),
+];
+
+/// A method in force, as the contract declares it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LinkMethod {
+    /// The `evidence_kind` of its links.
+    pub name: String,
+    /// The `grade` of its links.
+    pub kind: MethodKind,
+    /// Part of the rules version: a new one derives every group again.
+    pub version: u32,
+}
+
+/// The methods `parcel-lineage.contract.json` puts in force, in its order.
+///
+/// # Errors
+/// As [`parse_link_methods`].
+pub fn link_methods() -> anyhow::Result<Vec<LinkMethod>> {
+    parse_link_methods(
+        &serde_json::from_str(METHODS_CONTRACT)
+            .context("parcel-lineage.contract.json is not JSON")?,
+    )
+}
+
+/// The methods a contract's `link_methods` puts in force, in its order.
+///
+/// # Errors
+/// A method `derive.sql` does not implement or one declared twice, a kind other than the method's
+/// own (an inference declared official would show a guess as an official record), a version that is
+/// not positive, or no method at all.
+pub fn parse_link_methods(contract: &serde_json::Value) -> anyhow::Result<Vec<LinkMethod>> {
+    let listed = contract["link_methods"]
+        .as_array()
+        .context("link_methods is not a list")?;
+    let mut methods: Vec<LinkMethod> = Vec::new();
+    for entry in listed {
+        let name = entry["method"]
+            .as_str()
+            .context("a link method without a name")?;
+        let kind = method_kind(name)?;
+        ensure!(
+            entry["kind"].as_str() == Some(kind.as_str()),
+            "{name} is {}, not {}",
+            kind.as_str(),
+            entry["kind"]
+        );
+        let version = entry["version"]
+            .as_u64()
+            .filter(|version| *version > 0)
+            .and_then(|version| u32::try_from(version).ok())
+            .with_context(|| format!("{name} has no positive version"))?;
+        ensure!(
+            methods.iter().all(|method| method.name != name),
+            "{name} is declared twice"
+        );
+        methods.push(LinkMethod {
+            name: name.to_owned(),
+            kind,
+            version,
+        });
+    }
+    ensure!(!methods.is_empty(), "no link method is in force");
+    Ok(methods)
+}
+
+fn method_kind(name: &str) -> anyhow::Result<MethodKind> {
+    METHODS
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, kind)| *kind)
+        .with_context(|| format!("{name} is no method derive.sql implements"))
+}
+
+/// The rules version of a derivation under `methods`: [`RULES_VERSION`], `+`, each method's version.
+///
+/// Another list is other rules: the schedule derives every group again, and the reader takes the
+/// newest derivation (`current_lineage`).
+#[must_use]
+pub fn rules_version(methods: &[LinkMethod]) -> String {
+    let listed = methods
+        .iter()
+        .map(|method| format!("{}.{}", method.name, method.version))
+        .collect::<Vec<_>>();
+    format!("{RULES_VERSION}+{}", listed.join(","))
+}
 
 /// One derivation: a pair of editions and the sido prefixes whose parcels pair with each other.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -115,9 +232,13 @@ pub struct LineageSummary {
     pub reconciliation: Reconciliation,
     /// Links per relation.
     pub links_by_relation: std::collections::BTreeMap<String, u64>,
+    /// Links per method (their `evidence_kind`).
+    pub links_by_method: std::collections::BTreeMap<String, u64>,
     /// What the window's sources said that made no link, per reason (root ADR-0645 §3): a conversion
     /// only one parcel's line states, a claim that is not one to one, a link whose end another link
-    /// also reaches (`ambiguous_<relation>`), and the 동 pairs not from an official source.
+    /// also reaches (`ambiguous_<relation>`), an inferred link or 동 pair an official one overrules
+    /// (`official_overruled_<method>`, `official_overruled_dong_pair`), and the 동 pairs no method in
+    /// force reads (`dong_pair_without_method`).
     pub not_linked: std::collections::BTreeMap<String, u64>,
     /// The codes no official pair carries.
     pub unpaired: Unpaired,
@@ -157,18 +278,23 @@ pub struct StagedLineage {
     pub summary: LineageSummary,
 }
 
-/// The run id of a derivation: the digest of its pins and rules.
+/// The run id of a derivation: the digest of its pins and rules (`rules`, [`rules_version`]).
 ///
 /// The text is the one `parcel_lineage_to_silver.derivation_run_id` hashed (`json.dumps(provenance,
 /// sort_keys=True, separators=(",", ":"))`), with the number change history among the Iceberg inputs
-/// since rules v2, and the relation lines in place of the history and `from_start` since v3. A run
+/// since rules v2, and the relation lines in place of the history, `from_start` and the methods in
+/// force since v3. A run
 /// without building-register or ownership inputs, the only kind the schedule ever made, has `null`
 /// for them.
 ///
 /// # Errors
 /// Refuses a value that is not what the job's parser admitted (a snapshot id, a date, a sido
 /// prefix), since anything else would need escaping this does not do.
-pub fn derivation_run_id(group: &LineageGroup, pins: LineagePins) -> anyhow::Result<String> {
+pub fn derivation_run_id(
+    group: &LineageGroup,
+    pins: LineagePins,
+    rules: &str,
+) -> anyhow::Result<String> {
     for text in [
         &group.from_snapshot_id,
         &group.to_snapshot_id,
@@ -200,7 +326,7 @@ pub fn derivation_run_id(group: &LineageGroup, pins: LineagePins) -> anyhow::Res
         "{{\"building_source_snapshot_ids\":{{\"from\":null,\"to\":null}},\"from_date\":\"{}\",\"from_sido\":[{}],\
          \"from_snapshot_id\":\"{}\",\"from_start\":{},\"iceberg_inputs\":{{\"boundaries_from\":{},\"boundaries_to\":{},\
          \"code_changes\":{},\"number_changes\":{},\"relations\":{}}},\"ownership_sha256\":{{\"new\":null,\"old\":null}},\
-         \"rules_version\":\"{RULES_VERSION}\",\"to_date\":\"{}\",\"to_sido\":[{}],\"to_snapshot_id\":\"{}\"}}",
+         \"rules_version\":\"{rules}\",\"to_date\":\"{}\",\"to_sido\":[{}],\"to_snapshot_id\":\"{}\"}}",
         group.from_date,
         sido(&group.from_sido)?,
         group.from_snapshot_id,
@@ -412,6 +538,7 @@ fn summarize(connection: &duckdb::Connection) -> anyhow::Result<LineageSummary> 
             balanced: before + appeared == after + vanished,
         },
         links_by_relation: counted("SELECT relation, count(*) FROM links GROUP BY relation")?,
+        links_by_method: counted("SELECT evidence_kind, count(*) FROM links GROUP BY evidence_kind")?,
         not_linked: counted("SELECT what, n FROM not_linked")?,
         unpaired: Unpaired {
             codes: listed("SELECT code FROM dong_unpaired ORDER BY code")?,
@@ -423,17 +550,21 @@ fn summarize(connection: &duckdb::Connection) -> anyhow::Result<LineageSummary> 
     })
 }
 
-/// Derives the group from the inputs `stage` holds (`load_inputs`, or a test's own tables) and
-/// stages its rows, each stamped `derived_at` (whole seconds).
+/// Derives the group from the inputs `stage` holds with the link `methods` in force, and stages it.
+///
+/// The inputs are `load_inputs`'s or a test's own tables, the methods [`link_methods`]'s, and each
+/// row is stamped `derived_at` (whole seconds).
 ///
 /// # Errors
-/// An error when a date is not `YYYY-MM-DD`, one side holds no parcel, or `DuckDB` fails. A 동 code
-/// no official pair carries is no error: the summary names it ([`Unpaired`]).
+/// An error when a date is not `YYYY-MM-DD`, one side holds no parcel, a method is not one
+/// `derive.sql` implements as its kind, or `DuckDB` fails. A 동 code no pair carries is no error:
+/// the summary names it ([`Unpaired`]).
 pub fn stage_group(
     stage: &DuckDbParquetStage,
     shape: &TableShape,
     group: &LineageGroup,
     pins: LineagePins,
+    methods: &[LinkMethod],
     derived_at: DateTime<Utc>,
 ) -> anyhow::Result<StagedLineage> {
     for date in [&group.from_date, &group.to_date] {
@@ -444,7 +575,8 @@ pub fn stage_group(
         group.from_date < group.to_date,
         "the earlier edition's date must be before the later one's"
     );
-    let derivation_run_id = derivation_run_id(group, pins)?;
+    let rules = rules_version(methods);
+    let derivation_run_id = derivation_run_id(group, pins, &rules)?;
     let connection = stage.connection();
     let count = |sql: &str| -> anyhow::Result<u64> {
         let value: i64 = connection.query_row(sql, [], |row| row.get(0))?;
@@ -467,6 +599,29 @@ pub fn stage_group(
             "{from_start}",
             if group.from_start { "TRUE" } else { "FALSE" },
         );
+    let mut in_force = Vec::with_capacity(methods.len());
+    for (order, method) in methods.iter().enumerate() {
+        ensure!(
+            method_kind(&method.name)? == method.kind,
+            "{} is not {}",
+            method.name,
+            method.kind.as_str()
+        );
+        in_force.push(format!(
+            "('{}', '{}', {})",
+            method.name,
+            method.kind.as_str(),
+            order + 1
+        ));
+    }
+    ensure!(!in_force.is_empty(), "no link method is in force");
+    connection
+        .execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE link_methods (method VARCHAR, kind VARCHAR, ord INTEGER); \
+             INSERT INTO link_methods VALUES {};",
+            in_force.join(", ")
+        ))
+        .context("DuckDB failed to hold the link methods")?;
     connection
         .execute_batch(crate::legal_dong_code_change_stage::PAIR_ROWS_SQL)
         .context("DuckDB failed to read the code change pairs in force")?;
@@ -484,7 +639,7 @@ pub fn stage_group(
         );
         let query = format!(
             "SELECT predecessor_pnu, successor_pnu, relation, cardinality, effective_date, grade, evidence_kind, \
-             evidence_ref, '{}' AS from_snapshot_id, '{}' AS to_snapshot_id, '{RULES_VERSION}' AS rules_version, \
+             evidence_ref, '{}' AS from_snapshot_id, '{}' AS to_snapshot_id, '{rules}' AS rules_version, \
              '{derivation_run_id}' AS derivation_run_id, to_timestamp({}) AS derived_at_utc \
              FROM lineage_rows ORDER BY successor_pnu",
             group.from_snapshot_id,

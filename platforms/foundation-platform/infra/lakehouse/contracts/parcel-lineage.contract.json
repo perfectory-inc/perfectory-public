@@ -1,0 +1,11 @@
+{
+  "$comment": "Root ADR-0645 §3 and its 2026-12-09 addendum. The methods that link an old parcel to a new one in silver.parcel_lineage, in order: one line per method (method, kind, version). A link's evidence_kind is its method and its grade the method's kind. official goes before inferred whatever the order; the order names the method of a pair two methods make. A method's kind is what it is: the derivation refuses an inference declared official. Turning a method off is deleting its line: the rules version changes, every group is derived again, and the method's links are not read (crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage.rs, derive.sql). Nothing else restates these values.",
+  "version": 1,
+  "link_methods": [
+    {"method": "code_change_official", "kind": "official", "version": 1},
+    {"method": "registration_conversion", "kind": "official", "version": 1},
+    {"method": "jibun_change", "kind": "official", "version": 1},
+    {"method": "parcel_number_change", "kind": "official", "version": 1},
+    {"method": "code_change_by_name", "kind": "inferred", "version": 1}
+  ]
+}

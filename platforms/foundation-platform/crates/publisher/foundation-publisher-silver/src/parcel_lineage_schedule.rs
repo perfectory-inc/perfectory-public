@@ -19,7 +19,7 @@ use duckdb::types::{TimeUnit, ValueRef};
 
 use crate::{
     duckdb_parquet_stage::{DuckDbParquetStage, LAKEHOUSE_CATALOG},
-    parcel_lineage_stage::{in_sido, LineageGroup, LineagePins, LINEAGE_TABLE, RULES_VERSION},
+    parcel_lineage_stage::{in_sido, LineageGroup, LineagePins, LINEAGE_TABLE},
 };
 
 /// The tables a pair's inputs are pinned on, as the pins name them.
@@ -282,16 +282,26 @@ fn newest(
         .with_context(|| format!("{column} is out of range"))
 }
 
-/// Whether `silver.parcel_lineage` already holds the group: a row of its pair and rules version
-/// whose successor lies in it, derived at or after `since` when a pair of it was withdrawn.
+/// Whether `silver.parcel_lineage` already holds the group under `rules`.
+///
+/// That is a row of its pair and rules version (`parcel_lineage_stage::rules_version`: the methods
+/// in force are part of it) whose successor lies in it, derived at or after `since` when a pair of
+/// it was withdrawn.
 ///
 /// # Errors
-/// Returns an error when the table cannot be read.
+/// Returns an error when the table cannot be read or `rules` is not a rules version.
 pub fn is_held(
     stage: &DuckDbParquetStage,
     group: &LineageGroup,
+    rules: &str,
     since: Option<DateTime<Utc>>,
 ) -> anyhow::Result<bool> {
+    ensure!(
+        !rules.is_empty()
+            && rules.bytes().all(|byte| byte.is_ascii_alphanumeric()
+                || matches!(byte, b'.' | b'_' | b'-' | b'+' | b',')),
+        "{rules:?} is not a rules version"
+    );
     for text in [&group.from_snapshot_id, &group.to_snapshot_id] {
         ensure!(
             !text.is_empty()
@@ -306,7 +316,7 @@ pub fn is_held(
     let found: i64 = stage.connection().query_row(
         &format!(
             "SELECT count(*) FROM (SELECT 1 FROM {LAKEHOUSE_CATALOG}.{LINEAGE_TABLE} \
-             WHERE from_snapshot_id = '{}' AND to_snapshot_id = '{}' AND rules_version = '{RULES_VERSION}' {after}\
+             WHERE from_snapshot_id = '{}' AND to_snapshot_id = '{}' AND rules_version = '{rules}' {after}\
              AND {} LIMIT 1)",
             group.from_snapshot_id,
             group.to_snapshot_id,

@@ -97,7 +97,7 @@
    "new_code": "9999930500",
    "level": "eupmyeondong",
    "effective_date": "2099-07-01",
-   "source": "derived:code-go-kr:name-key:synthetic"
+   "source": "derived:code-go-kr:date+name:synthetic"
   },
   {
    "kind": "pair",
@@ -105,7 +105,7 @@
    "new_code": "9999930500",
    "level": "eupmyeondong",
    "effective_date": "2099-07-01",
-   "source": "derived:code-go-kr:name-key:synthetic"
+   "source": "derived:code-go-kr:date+name:synthetic"
   },
   {
    "kind": "pair",

@@ -25,7 +25,7 @@ import legal_dong_code_change_views as views
 RULES_VERSION = "parcel-lineage.v1"
 
 # Grades, strongest first (ADR-0113 §4). The effective link of an old parcel is its highest grade.
-GRADES = ("official", "code_derived", "evidence_strong", "evidence_weak", "needs_review", "pending")
+GRADES = ("official", "inferred", "code_derived", "evidence_strong", "evidence_weak", "needs_review", "pending")
 GRADE_RANK = {grade: rank for rank, grade in enumerate(GRADES)}
 RELATIONS = (
     "code_change",

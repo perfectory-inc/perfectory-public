@@ -1,8 +1,15 @@
 {
- "links_by_relation": {
-  "code_change": 5,
+ "links_by_method": {
+  "code_change_by_name": 3,
+  "code_change_official": 1,
   "jibun_change": 2,
-  "parcel_number_change": 2,
+  "parcel_number_change": 3,
+  "registration_conversion": 2
+ },
+ "links_by_relation": {
+  "code_change": 4,
+  "jibun_change": 2,
+  "parcel_number_change": 3,
   "registration_conversion": 2
  },
  "namespace": "synthetic: every parcel is under sido 99",
@@ -10,11 +17,11 @@
   "ambiguous_code_change": 2,
   "ambiguous_jibun_change": 1,
   "ambiguous_parcel_number_change": 1,
+  "dong_pair_without_method": 2,
   "jibun_change_not_one_to_one": 2,
   "parcel_number_change_not_one_to_one": 2,
   "registration_conversion_not_one_to_one": 2,
-  "registration_conversion_one_sided": 1,
-  "unofficial_dong_pair": 2
+  "registration_conversion_one_sided": 1
  },
  "reconciliation": {
   "after": 28,

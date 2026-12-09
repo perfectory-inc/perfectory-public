@@ -32,7 +32,8 @@ use foundation_publisher_silver::{
         NUMBER_CHANGE_TABLE, RELATION_TABLE,
     },
     parcel_lineage_stage::{
-        load_inputs, stage_group, LineageGroup, LineagePins, LINEAGE_TABLE, RULES_VERSION,
+        link_methods, load_inputs, rules_version, stage_group, LineageGroup, LineagePins,
+        LinkMethod, LINEAGE_TABLE,
     },
 };
 use foundation_shared_kernel::settings;
@@ -53,6 +54,9 @@ struct Run<'a> {
     catalog: &'a IcebergRestCatalog,
     contract: &'a LakehouseTableContract,
     shape: &'a TableShape,
+    /// The link methods in force (`parcel-lineage.contract.json`), and the rules version they make.
+    methods: &'a [LinkMethod],
+    rules: &'a str,
 }
 
 impl Run<'_> {
@@ -90,7 +94,14 @@ async fn derive_one(
     let staged = {
         let stage = run.stage()?;
         load_inputs(&stage, LAKEHOUSE_CATALOG, group, pins)?;
-        stage_group(&stage, run.shape, group, pins, chrono::Utc::now())?
+        stage_group(
+            &stage,
+            run.shape,
+            group,
+            pins,
+            run.methods,
+            chrono::Utc::now(),
+        )?
     };
     let appended = match &staged.file {
         None => false,
@@ -121,6 +132,7 @@ async fn derive_one(
         "rows": staged.rows,
         "appended": appended,
         "links_by_relation": staged.summary.links_by_relation,
+        "links_by_method": staged.summary.links_by_method,
         "not_linked": staged.summary.not_linked,
         "reconciliation": staged.summary.reconciliation,
         "unpaired": staged.summary.unpaired,
@@ -172,7 +184,7 @@ async fn run_pair(
             let since = superseded_since(&stage, pins, &group.from_sido)?
                 .max(number_changes_since(&stage, pins, &group)?)
                 .max(relations_since(&stage, pins, &group)?);
-            is_held(&stage, &group, since)?
+            is_held(&stage, &group, run.rules, since)?
         };
         if is_held {
             held.push(Value::Object(entry));
@@ -244,12 +256,16 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         work,
         &LakehouseRead::from_env()?,
     )?);
+    let methods = link_methods()?;
+    let rules = rules_version(&methods);
     let run = Run {
         stage: &stage,
         committer: &committer,
         catalog: &catalog,
         contract,
         shape: &shape,
+        methods: &methods,
+        rules: &rules,
     };
     // The editions the collector accepted count as the contract's own (root ADR-0635).
     let source = crate::vworld_parcel_edition_collect::source_contract_read().await?;
@@ -281,7 +297,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         "deferred": count(&pairs, "deferred"),
         "unpaired": unpaired_lots(&pairs),
         "waiting": waiting,
-        "rules_version": RULES_VERSION,
+        "rules_version": rules,
     });
     let mut summary = json!({"job": "derive-parcel-lineage", "engine": "duckdb", "pairs": pairs});
     if let (Value::Object(summary), Value::Object(totals)) = (&mut summary, totals.clone()) {
