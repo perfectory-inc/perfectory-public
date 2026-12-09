@@ -25,6 +25,7 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
+use foundation_publisher_core::acceptance_gates;
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
 
@@ -281,34 +282,46 @@ impl FileEntry {
         Ok(columns)
     }
 
-    /// Refuses an edition under the row floor, or shrunk past its bound against `previous` current
-    /// rows (none for a table with no current row).
+    /// Refuses an edition under the file's floor of rows, or shrunk past the gate's share of
+    /// `previous` current rows (none for a table with no current row).
     ///
     /// # Errors
-    /// The edition is out of its bounds.
+    /// The edition is out of its bounds, or the list gives the file no floor.
     pub fn check_bounds(&self, rows: u64, previous: u64) -> anyhow::Result<()> {
-        let bounds = &self.spec()?["bounds"];
-        let floor = bounds["min_rows"]
-            .as_u64()
-            .context("the file data contract has no bounds.min_rows")?;
-        let share = bounds["max_shrink_share"]
-            .as_f64()
-            .context("the file data contract has no bounds.max_shrink_share")?;
-        ensure!(
-            rows >= floor,
-            "{}: {rows} rows is under the floor of {floor}",
-            self.slug
-        );
-        #[allow(clippy::cast_precision_loss)]
-        let shrunk = previous > 0 && (rows as f64) < (previous as f64) * (1.0 - share);
-        ensure!(
-            !shrunk,
-            "{}: {rows} rows shrank past {:.0}% of the {previous} current rows",
-            self.slug,
-            share * 100.0
-        );
-        Ok(())
+        check_edition_size(&self.slug, rows, previous)
     }
+}
+
+/// The acceptance gate an edition's rows are judged by (`acceptance-gates.contract.json`, root
+/// ADR-0647): a floor per file, keyed by the file's name in the file data contract.
+pub const ROWS_GATE: &str = "data_go_kr_file_rows";
+
+/// The acceptance gate an edition's shrink from the rows the table holds is judged by.
+pub const SHRINK_GATE: &str = "data_go_kr_file_shrink";
+
+/// Refuses an edition of the file `slug` under its floor of rows, or shrunk past the gate's share of
+/// `previous` rows (no shrink is judged when `previous` is 0). The file data and registered factory
+/// loads both judge their editions here.
+///
+/// # Errors
+/// The edition is out of its bounds, or the list gives the file no floor.
+#[allow(clippy::cast_precision_loss)] // row counts far below 2^52
+pub(crate) fn check_edition_size(slug: &str, rows: u64, previous: u64) -> anyhow::Result<()> {
+    let floor = acceptance_gates::threshold_for(ROWS_GATE, slug)?;
+    ensure!(
+        floor.admits(rows as f64),
+        "{slug}: {rows} rows is under the floor (the acceptance gate {ROWS_GATE} admits {floor})"
+    );
+    if previous > 0 {
+        let bound = acceptance_gates::threshold(SHRINK_GATE, "shrink_share")?;
+        let shrunk = (previous as f64 - rows as f64) / previous as f64;
+        ensure!(
+            bound.admits(shrunk),
+            "{slug}: {rows} rows shrank past the {previous} rows before it (the acceptance gate \
+             {SHRINK_GATE} admits a shrink {bound})"
+        );
+    }
+    Ok(())
 }
 
 /// One Bronze file a plan fetched.

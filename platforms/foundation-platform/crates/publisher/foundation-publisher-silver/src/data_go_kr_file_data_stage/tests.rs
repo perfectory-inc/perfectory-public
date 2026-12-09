@@ -7,11 +7,13 @@ use std::io::Write as _;
 
 use anyhow::Context as _;
 use chrono::TimeZone as _;
+use foundation_publisher_core::acceptance_gates;
 use serde_json::json;
 
 use super::{
-    affected_filter, changes, decode, follow_record, keyed, last_followed, link, read_file,
-    Changes, FileEntry, PlaceInputs, PlaceLink, PlannedFile,
+    affected_filter, changes, check_edition_size, decode, follow_record, keyed, last_followed,
+    link, read_file, Changes, FileDataSource, FileEntry, PlaceInputs, PlaceLink, PlannedFile,
+    ROWS_GATE, SHRINK_GATE,
 };
 use crate::{
     duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL},
@@ -54,12 +56,39 @@ fn a_file_decodes_strictly_or_is_refused() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[test]
+fn every_file_the_load_reads_has_a_floor_and_a_file_without_one_is_refused() -> anyhow::Result<()> {
+    for file in FileDataSource::compiled()?.files {
+        let floor = acceptance_gates::threshold_count(ROWS_GATE, &file.slug)?;
+        file.check_bounds(floor, 0)?;
+        assert!(file.check_bounds(floor - 1, 0).is_err(), "{}", file.slug);
+    }
+    assert!(check_edition_size("no_such_file", u64::MAX / 2, 0).is_err());
+    Ok(())
+}
+
+#[test]
+fn an_edition_shrunk_past_the_gate_s_share_is_refused() -> anyhow::Result<()> {
+    let share = acceptance_gates::threshold(SHRINK_GATE, "shrink_share")?.value;
+    let previous = 4 * acceptance_gates::threshold_count(ROWS_GATE, "railway_station")?;
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )]
+    let least = (previous as f64 * (1.0 - share)).ceil() as u64;
+    check_edition_size("railway_station", least, previous)?;
+    assert!(check_edition_size("railway_station", least - 1, previous).is_err());
+    // A table with no current row judges no shrink.
+    check_edition_size("railway_station", least - 1, 0)?;
+    Ok(())
+}
+
 fn station() -> FileEntry {
     entry(
         "railway_station",
         json!({
             "format": "csv", "encoding": "cp949", "header": ["역이름", "주소", "비고"],
-            "bounds": {"min_rows": 2, "max_shrink_share": 0.15},
             "row_key": {"kind": "columns", "columns": ["역이름"]},
             "place_link": {"kind": "address_pnu", "address_column": "주소"},
         }),

@@ -444,6 +444,157 @@
           }
         }
       }
+    },
+    {
+      "id": "data_go_kr_file_rows",
+      "name": "A data.go.kr file edition holds its file's floor of rows",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "completeness",
+      "severity": "error",
+      "description": "An edition of a data.go.kr file (data-go-kr-file-data.contract.json, one floor per file keyed by the file's name there) must hold at least its file's floor of rows. A file the list gives no floor is refused, never loaded without one. The publisher's file data and registered factory Silver loads judge every edition before they write.",
+      "businessImpact": "A refused edition loads nothing (the file data contract's note, PR #748); the Silver table keeps the rows it holds.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0280-public-sale-court-auction-and-factory-registration-are-foundation-parcel-sources.md"
+        },
+        {
+          "type": "decision",
+          "url": "docs/adr/0401-other-public-bulk-files-are-collected-by-the-data-go-kr-file-collector-and-land-as-changed-rows.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage.rs"
+        ],
+        "keyedBy": "data_go_kr_file",
+        "thresholds": {
+          "registered_factory": {
+            "measure": "the rows an edition of the file holds (for a zip, its data members' rows)",
+            "mustBeGreaterOrEqualTo": 200000,
+            "unit": "rows",
+            "reason": "The first edition measured 220,705 rows; the floor is that less about 10% (the file data contract's note, PR #748)."
+          },
+          "highway_access_point": {
+            "measure": "the rows an edition of the file holds (for a zip, its data members' rows)",
+            "mustBeGreaterOrEqualTo": 760,
+            "unit": "rows",
+            "reason": "ADR-0401's measurement of 2026-11-04 found 844 rows; the floor set when the collector took the file (PR #1035) is 760."
+          },
+          "household_count": {
+            "measure": "the rows an edition of the file holds (for a zip, its data members' rows)",
+            "mustBeGreaterOrEqualTo": 3250,
+            "unit": "rows",
+            "reason": "ADR-0401's measurement of 2026-11-04 found 3,620 rows; the floor set when the collector took the file (PR #1035) is 3,250."
+          },
+          "dong_population": {
+            "measure": "the rows an edition of the file holds (for a zip, its data members' rows)",
+            "mustBeGreaterOrEqualTo": 3250,
+            "unit": "rows",
+            "reason": "ADR-0401's measurement of 2026-11-04 found 3,620 rows; the floor set when the collector took the file (PR #1035) is 3,250."
+          },
+          "railway_station": {
+            "measure": "the rows an edition of the file holds (for a zip, its data members' rows)",
+            "mustBeGreaterOrEqualTo": 190,
+            "unit": "rows",
+            "reason": "ADR-0401's measurement of 2026-11-04 found 215 rows; the floor set when the collector took the file (PR #1035) is 190."
+          },
+          "port": {
+            "measure": "the rows an edition of the file holds (for a zip, its data members' rows)",
+            "mustBeGreaterOrEqualTo": 64,
+            "unit": "rows",
+            "reason": "ADR-0401's measurement of 2026-11-04 found 72 rows; the floor set when the collector took the file (PR #1035) is 64."
+          },
+          "airport": {
+            "measure": "the rows an edition of the file holds (for a zip, its data members' rows)",
+            "mustBeGreaterOrEqualTo": 12,
+            "unit": "rows",
+            "reason": "ADR-0401's measurement of 2026-11-04 found 14 rows; the floor set when the collector took the file (PR #1035) is 12."
+          },
+          "commercial_district": {
+            "measure": "the rows an edition of the file holds (for a zip, its data members' rows)",
+            "mustBeGreaterOrEqualTo": 2480000,
+            "unit": "rows",
+            "reason": "ADR-0401's measurement of 2026-11-04 found 2,753,778 rows; the floor set when the collector took the file (PR #1035) is 2,480,000."
+          },
+          "adm_dong_code_linkage": {
+            "measure": "the rows an edition of the file holds (for a zip, its data members' rows)",
+            "mustBeGreaterOrEqualTo": 117000,
+            "unit": "rows",
+            "reason": "ADR-0401's measurement of 2026-11-04 found 130,193 rows; the floor set when the collector took the file (PR #1035) is 117,000."
+          },
+          "school_location": {
+            "measure": "the rows an edition of the file holds (for a zip, its data members' rows)",
+            "mustBeGreaterOrEqualTo": 10800,
+            "unit": "rows",
+            "reason": "The 2026-10 edition measured 12,004 rows through the portal's keyless download on 2026-11-04 (PR #1041, root ADR-0453); the floor set with the file is 10,800."
+          },
+          "university": {
+            "measure": "the rows an edition of the file holds (for a zip, its data members' rows)",
+            "mustBeGreaterOrEqualTo": 1790,
+            "unit": "rows",
+            "reason": "The 2026-03 edition measured 1,995 rows through the portal's keyless download on 2026-11-04 (PR #1041, root ADR-0453); the floor set with the file is 1,790."
+          },
+          "subway_station": {
+            "measure": "the rows an edition of the file holds (for a zip, its data members' rows)",
+            "mustBeGreaterOrEqualTo": 800,
+            "unit": "rows",
+            "reason": "The 2019~2021 edition measured 898 rows through the portal's keyless download on 2026-11-04 (PR #1041, root ADR-0453); the floor set with the file is 800."
+          },
+          "standard_land_price": {
+            "measure": "the rows an edition of the file holds (for a zip, its data members' rows)",
+            "mustBeGreaterOrEqualTo": 540000,
+            "unit": "rows",
+            "reason": "The 가격기준일 2026-01-01 edition's 600,000 rows less 10%; the ministry sets the 표준지 count each year (about 600,000) (the file data contract's note)."
+          },
+          "elevator_installation": {
+            "measure": "the rows an edition of the file holds (for a zip, its data members' rows)",
+            "mustBeGreaterOrEqualTo": 800000,
+            "unit": "rows",
+            "reason": "The 2026-06-30 edition's 893,715 rows less about 10% (the file data contract's note)."
+          },
+          "knowledge_industry_center": {
+            "measure": "the rows an edition of the file holds (for a zip, its data members' rows)",
+            "mustBeGreaterOrEqualTo": 1390,
+            "unit": "rows",
+            "reason": "The 2025-06-30 edition's 1,549 rows less about 10% (the file data contract's note)."
+          }
+        }
+      }
+    },
+    {
+      "id": "data_go_kr_file_shrink",
+      "name": "A data.go.kr file edition does not shrink past its bound",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "completeness",
+      "severity": "error",
+      "description": "An edition of a data.go.kr file may hold at most this share fewer rows than the current rows of its Silver table (the registered factory: than the newest edition it loaded). A table with no current row judges no shrink. The publisher's file data and registered factory Silver loads judge every edition before they write.",
+      "businessImpact": "A refused edition loads nothing (the file data contract's note, PR #748); the Silver table keeps the rows it holds.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0280-public-sale-court-auction-and-factory-registration-are-foundation-parcel-sources.md"
+        },
+        {
+          "type": "decision",
+          "url": "docs/adr/0401-other-public-bulk-files-are-collected-by-the-data-go-kr-file-collector-and-land-as-changed-rows.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage.rs"
+        ],
+        "thresholds": {
+          "shrink_share": {
+            "measure": "the share of the current rows an edition no longer holds",
+            "mustBeLessOrEqualTo": 0.15,
+            "unit": "share",
+            "reason": "Set with the registered factory's contract (PR #748: it \"refuses an edition smaller than the last loaded one by more than this share\") and given to every file when the collector came to read a list of files (PR #1035, ADR-0401). The notes record no measurement behind 0.15."
+          }
+        }
+      }
     }
   ]
 }

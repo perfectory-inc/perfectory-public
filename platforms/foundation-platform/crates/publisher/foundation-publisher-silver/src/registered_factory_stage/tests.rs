@@ -6,7 +6,12 @@
 
 use std::io::Write as _;
 
-use super::{link_summary, read_edition, text_or_none, whole, Edition, FactorySource};
+use foundation_publisher_core::acceptance_gates;
+
+use super::{
+    link_summary, read_edition, text_or_none, whole, Edition, FactorySource, DATASET_SLUG,
+};
+use crate::data_go_kr_file_data_stage::{ROWS_GATE, SHRINK_GATE};
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
 type Row = (
@@ -151,17 +156,18 @@ fn a_zip_without_its_one_data_member_or_with_another_header_is_refused() -> anyh
 #[test]
 fn an_edition_under_the_floor_or_shrunk_past_its_bound_is_refused() -> anyhow::Result<()> {
     let source = FactorySource::compiled()?;
-    let floor = source.min_rows;
+    let floor = acceptance_gates::threshold_count(ROWS_GATE, DATASET_SLUG)?;
     source.check_bounds(floor, 0)?;
     assert!(source.check_bounds(floor - 1, 0).is_err());
     // Against the last loaded edition: the bound is a share of it.
     let previous = floor * 2;
+    let share = acceptance_gates::threshold(SHRINK_GATE, "shrink_share")?.value;
     #[allow(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss
     )]
-    let least = (previous as f64 * (1.0 - source.max_shrink_share)).ceil() as u64;
+    let least = (previous as f64 * (1.0 - share)).ceil() as u64;
     source.check_bounds(least, previous)?;
     assert!(source.check_bounds(least - 1, previous).is_err());
     Ok(())
