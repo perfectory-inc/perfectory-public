@@ -37,6 +37,8 @@ anyhow = "1"
 axum = "0.8"
 axum-extra = { version = "0.12", default-features = false, features = ["cookie"] }
 base64 = "0.22"
+# The server's settings, each a clap argument the environment gives (root ADR-0410 R1).
+clap = { version = "4.6", features = ["derive", "env"] }
 # The cookie crate axum-extra builds on, for its `time` re-export (Max-Age).
 cookie = "0.18"
 getrandom = "0.3"
