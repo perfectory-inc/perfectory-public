@@ -386,7 +386,7 @@ pub fn derivation_run_id(
     Ok(format!("parcel-lineage-{}", &digest[..24]))
 }
 
-fn is_plain(text: &str) -> bool {
+pub(crate) fn is_plain(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= 200
         && text
