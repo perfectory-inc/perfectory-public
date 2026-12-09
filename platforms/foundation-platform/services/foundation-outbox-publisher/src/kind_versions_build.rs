@@ -52,6 +52,7 @@ use foundation_publisher_silver::{
     unit_price_stage::UNIT_PRICE,
     whole_table_stage::WholeTableStage,
 };
+use foundation_shared_kernel::settings;
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
@@ -68,7 +69,6 @@ use crate::{
         contract, max_row_loss_fraction_of, served_edition, write_summary,
         MAX_CHANGED_KEY_FRACTION, REBUILD_CONTRACT,
     },
-    public_data_control_support::{optional_env_value, required_env_value},
 };
 
 mod checks;
@@ -416,7 +416,7 @@ pub(crate) async fn run(kind: &KindBuild) -> anyhow::Result<()> {
         Err(error) => match error.downcast_ref::<crate::gold_versions_commit::InputNotReady>() {
             Some(waiting) => {
                 write_summary(
-                    &required_env_value(SUMMARY_ENV)?,
+                    &settings::required(SUMMARY_ENV)?,
                     &json!({"job": kind.job, "table": kind.table, "outcome": "waiting",
                             "waiting_for": waiting.0}),
                 )?;
@@ -438,7 +438,7 @@ async fn run_by_sido(
 ) -> anyhow::Result<()> {
     let table = kind.table;
     let started = Instant::now();
-    let summary_path = required_env_value(SUMMARY_ENV)?;
+    let summary_path = settings::required(SUMMARY_ENV)?;
     let published_at_utc = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let versions_contract = contract(table)?;
     let content_columns = content_columns(versions_contract);
@@ -536,7 +536,7 @@ async fn run_by_sido(
         .map_or_else(BTreeSet::new, |base| versions::moved(base, &pins));
     // A table that commits a 시도 at a time (root ADR-0615): the head says what each 시도 was built
     // from, and a 시도 already at the version this run would build is not built again.
-    let requested = requested_partitions(optional_env_value(PARTITIONS_ENV)?.as_deref())?;
+    let requested = requested_partitions(settings::one(PARTITIONS_ENV)?.as_deref())?;
     ensure!(
         per_sido_commits || requested.is_none(),
         "{table} is committed whole: a run of it cannot be asked for some 시도 ({PARTITIONS_ENV})"

@@ -31,12 +31,11 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context};
 use chrono::{DateTime, TimeZone, Utc};
+use foundation_shared_kernel::settings;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{Connection, PgConnection, Row};
 use uuid::Uuid;
-
-use crate::public_data_control_support::{optional_env_value, required_env_value};
 
 const DEPLOY_STATE_ENV: &str = "FOUNDATION_AUDIT_DEPLOY_STATE_DIR";
 const GIT_MIRROR_ENV: &str = "FOUNDATION_AUDIT_GIT_MIRROR";
@@ -493,7 +492,7 @@ pub(crate) fn listed_actions(path: &Path) -> anyhow::Result<BTreeSet<String>> {
 /// there). On RDS the master is no superuser, so the importer logs in as itself (root ADR-0642 §4)
 /// and takes no role.
 pub(crate) async fn importer_connection() -> anyhow::Result<PgConnection> {
-    let mut conn = PgConnection::connect(&required_env_value("DATABASE_URL")?).await?;
+    let mut conn = PgConnection::connect(&settings::required("DATABASE_URL")?).await?;
     let session: String = sqlx::query_scalar("SELECT session_user::text")
         .fetch_one(&mut conn)
         .await?;
@@ -507,22 +506,21 @@ pub(crate) async fn importer_connection() -> anyhow::Result<PgConnection> {
 
 pub async fn run() -> anyhow::Result<()> {
     let deploy_root = PathBuf::from(
-        optional_env_value(DEPLOY_STATE_ENV)?.unwrap_or_else(|| DEFAULT_DEPLOY_STATE.to_owned()),
+        settings::one(DEPLOY_STATE_ENV)?.unwrap_or_else(|| DEFAULT_DEPLOY_STATE.to_owned()),
     );
     let mirror = PathBuf::from(
-        optional_env_value(GIT_MIRROR_ENV)?.unwrap_or_else(|| DEFAULT_GIT_MIRROR.to_owned()),
+        settings::one(GIT_MIRROR_ENV)?.unwrap_or_else(|| DEFAULT_GIT_MIRROR.to_owned()),
     );
-    let contract = PathBuf::from(
-        optional_env_value(CONTRACT_ENV)?.unwrap_or_else(|| DEFAULT_CONTRACT.to_owned()),
-    );
-    let journalctl = optional_env_value(JOURNALCTL_ENV)?.unwrap_or_else(|| "journalctl".to_owned());
+    let contract =
+        PathBuf::from(settings::one(CONTRACT_ENV)?.unwrap_or_else(|| DEFAULT_CONTRACT.to_owned()));
+    let journalctl = settings::one(JOURNALCTL_ENV)?.unwrap_or_else(|| "journalctl".to_owned());
     let passwd =
-        PathBuf::from(optional_env_value(PASSWD_ENV)?.unwrap_or_else(|| "/etc/passwd".to_owned()));
-    let host = optional_env_value(HOST_ENV)?.unwrap_or_else(|| "ai-server".to_owned());
+        PathBuf::from(settings::one(PASSWD_ENV)?.unwrap_or_else(|| "/etc/passwd".to_owned()));
+    let host = settings::one(HOST_ENV)?.unwrap_or_else(|| "ai-server".to_owned());
     let actions = listed_actions(&contract)?;
 
     let mut conn = importer_connection().await?;
-    if let Some(path) = optional_env_value(EVENTS_FILE_ENV)? {
+    if let Some(path) = settings::one(EVENTS_FILE_ENV)? {
         let appended =
             crate::audit_import_file::append_file(&mut conn, Path::new(&path), &actions).await?;
         return finish(&mut conn, appended).await;
