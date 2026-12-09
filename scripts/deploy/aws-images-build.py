@@ -637,7 +637,8 @@ def service_starts(name: str, archive: Path, config: str) -> None:
 
 
 def migrator_starts(archive: Path, config: str) -> None:
-    """The runtime image's migrator runs on this platform: with no database URL it refuses, by name."""
+    """The runtime image's migrator runs on this platform: with no database URL it refuses, by the setting's name
+    (`<FOUNDATION_MIGRATOR_DATABASE_URL>`, its clap refusal)."""
     loaded = run("docker", "load", "--input", str(archive), capture=True)
     match = re.search(r"Loaded image ID: (sha256:[0-9a-f]{64})", loaded)
     if (match.group(1) if match else None) != config:
@@ -645,7 +646,7 @@ def migrator_starts(archive: Path, config: str) -> None:
     result = subprocess.run(["docker", "run", "--rm", *OFFLINE, "--entrypoint",
                              "/usr/local/bin/foundation-migrate", config], cwd=PLATFORM_TREE, text=True,
                             capture_output=True, check=False)
-    if result.returncode == 0 or "FOUNDATION_MIGRATOR_DATABASE_URL is required" not in result.stderr + result.stdout:
+    if result.returncode == 0 or "<FOUNDATION_MIGRATOR_DATABASE_URL>" not in result.stderr + result.stdout:
         raise SystemExit(f"FAIL aws-images: the runtime's migrator did not start as expected "
                          f"(exit {result.returncode}): {redact(result.stderr + result.stdout).strip()[-400:]}")
     print("aws-images: runtime foundation-migrate starts on linux/arm64", flush=True)

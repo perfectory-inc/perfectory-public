@@ -1,0 +1,63 @@
+use super::*;
+
+/// A report `parcel_edition_readiness.py readiness` writes, on synthetic 2099 editions
+/// (`infra/lakehouse/spark/tests/test_parcel_edition_readiness.py` checks the same shape).
+fn example() -> Result<String, Box<dyn std::error::Error>> {
+    let crate_dir = std::env::var("CARGO_MANIFEST_DIR")?;
+    Ok(std::fs::read_to_string(Path::new(&crate_dir).join(
+        "src/routes/data_catalog/parcel-editions.example.json",
+    ))?)
+}
+
+fn scratch(name: &str) -> std::io::Result<std::path::PathBuf> {
+    let dir = std::env::temp_dir().join(format!(
+        "foundation-parcel-editions-{name}-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
+#[test]
+fn the_report_the_host_writes_is_served_as_it_is() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = scratch("served")?;
+    let path = dir.join("readiness.json");
+    std::fs::write(&path, example()?)?;
+    let report = read(&path);
+    assert_eq!(report.error, None);
+    assert_eq!(report.served_edition.as_deref(), Some("209910"));
+    let older = &report.editions[0];
+    assert_eq!(
+        (
+            older.edition.as_str(),
+            older.ready,
+            older.first_failing_stage.as_deref()
+        ),
+        ("209906", false, Some("rehearsal"))
+    );
+    assert!(older.stages.source.passed && !older.stages.rehearsal.passed);
+    assert_eq!(report.promotions.len(), 2);
+    assert!(report.promotions[0].readiness.is_none());
+    assert_eq!(report.promotions[1].from_edition.as_deref(), Some("209906"));
+    assert!(report.promotions[1].readiness.is_some());
+    assert_eq!(report.promotion_requests.len(), 1);
+    assert_eq!(report.promotion_requests[0].outcome, "granted");
+    Ok(())
+}
+
+#[test]
+fn a_missing_or_foreign_file_is_an_error_field_not_a_failure(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = scratch("unread")?;
+    let missing = read(&dir.join("absent.json"));
+    assert!(missing
+        .error
+        .is_some_and(|error| error.contains("not written")));
+    assert!(missing.editions.is_empty() && missing.promotions.is_empty());
+    let foreign = dir.join("foreign.json");
+    std::fs::write(&foreign, r#"{"editions": 3}"#)?;
+    assert!(read(&foreign)
+        .error
+        .is_some_and(|error| error.contains("not an edition readiness report")));
+    Ok(())
+}

@@ -46,7 +46,7 @@ struct Cadence {
 pub(super) fn source_cadence_metrics() -> String {
     static BODY: OnceLock<String> = OnceLock::new();
     BODY.get_or_init(|| {
-        let path = artifact_path_from(std::env::var(PATH_ENV).ok().as_deref(), DEFAULT_PATH);
+        let path = artifact_path_from(crate::environment::lookup(PATH_ENV).as_deref(), DEFAULT_PATH);
         match std::fs::read(&path).map_err(|error| error.to_string()).and_then(|bytes| {
             serde_json::from_slice::<Catalog>(&bytes).map_err(|error| error.to_string())
         }) {

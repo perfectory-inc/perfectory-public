@@ -129,7 +129,7 @@ class EveryImageCheckRunsOffline(unittest.TestCase):
             self.assert_offline(call)
 
     def test_the_migrator_check_runs_offline(self) -> None:
-        refused = mock.Mock(returncode=1, stdout="", stderr="FOUNDATION_MIGRATOR_DATABASE_URL is required")
+        refused = mock.Mock(returncode=1, stdout="", stderr="Error: Refused(\"missing required argument: --migrator-database-url <FOUNDATION_MIGRATOR_DATABASE_URL>\")")
         with mock.patch.object(self.module, "run", side_effect=self.run), \
                 mock.patch.object(self.module.subprocess, "run", return_value=refused) as started:
             self.module.migrator_starts(Path("runtime.oci.tar"), CONFIG)

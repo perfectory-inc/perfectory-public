@@ -210,7 +210,7 @@ impl Default for DatabaseBudgetConfig {
 
 impl AppConfig {
     pub fn from_env() -> anyhow::Result<Self> {
-        Self::from_vars(|key| std::env::var(key).ok())
+        Self::from_vars(crate::environment::lookup)
     }
 
     fn from_vars(lookup: impl Fn(&str) -> Option<String>) -> anyhow::Result<Self> {
@@ -887,10 +887,13 @@ impl AppState {
         let lineage_stewardship = Arc::new(PgLineageStewardshipStore::new(pool.clone()));
         // Fail closed like the map edit store: without the host's switch directory a request is
         // refused before the ledger records it (root ADR-0282 §3).
-        let switches: Arc<dyn JobSwitchBoard> = match std::env::var(JOB_SWITCHES_DIR_ENV) {
-            Ok(dir) if !dir.trim().is_empty() => Arc::new(FileJobSwitchBoard::new(dir.into())),
-            _ => Arc::new(UnconfiguredJobSwitchBoard),
-        };
+        let switches: Arc<dyn JobSwitchBoard> =
+            match crate::environment::lookup(JOB_SWITCHES_DIR_ENV) {
+                Some(dir) if !dir.trim().is_empty() => {
+                    Arc::new(FileJobSwitchBoard::new(dir.into()))
+                }
+                _ => Arc::new(UnconfiguredJobSwitchBoard),
+            };
         let record_operator_action = RecordOperatorAction::new(
             Arc::new(PgOperatorActionLedger::new(pool.clone())),
             switches,
@@ -1094,8 +1097,7 @@ pub const METRICS_QUERIES: [(&str, &str); 3] = [
 
 #[cfg(test)]
 fn test_database_url() -> String {
-    std::env::var("DATABASE_URL")
-        .ok()
+    crate::environment::lookup("DATABASE_URL")
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "postgres://localhost/foundation_platform_dev".to_owned())

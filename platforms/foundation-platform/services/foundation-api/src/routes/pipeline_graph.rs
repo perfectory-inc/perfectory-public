@@ -94,9 +94,7 @@ struct PipelineGraphArtifacts {
 
 fn load_pipeline_graph_artifacts_from_env() -> Result<PipelineGraphArtifacts, String> {
     let registry_path = artifact_path_from(
-        std::env::var(PIPELINE_GRAPH_REGISTRY_PATH_ENV)
-            .ok()
-            .as_deref(),
+        crate::environment::lookup(PIPELINE_GRAPH_REGISTRY_PATH_ENV).as_deref(),
         DEFAULT_PIPELINE_GRAPH_REGISTRY_PATH,
     );
     load_pipeline_graph_artifacts_from_path(&registry_path)

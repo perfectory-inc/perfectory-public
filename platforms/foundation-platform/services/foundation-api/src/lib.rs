@@ -8,6 +8,7 @@ use std::time::Duration;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
 
+mod environment;
 mod identity_authorization;
 mod identity_http_client;
 mod identity_token_verifier;
@@ -112,8 +113,7 @@ async fn shutdown_signal() {
 }
 
 fn bind_addr_from_env() -> anyhow::Result<SocketAddr> {
-    let raw = std::env::var("FOUNDATION_PLATFORM_API_BIND_ADDR").ok();
-    bind_addr_from(raw.as_deref())
+    bind_addr_from(environment::lookup("FOUNDATION_PLATFORM_API_BIND_ADDR").as_deref())
 }
 
 fn bind_addr_from(raw: Option<&str>) -> anyhow::Result<SocketAddr> {

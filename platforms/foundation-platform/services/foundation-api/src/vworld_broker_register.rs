@@ -116,6 +116,32 @@ impl BrokerRegister for VworldBrokerRegister {
     }
 }
 
+/// The credentials the register reads.
+const CREDENTIALS: [&str; 2] = ["api_key", "domain"];
+
+/// Every name [`credential`] may read, canonical first, then deprecated aliases: the names the server
+/// declares besides its own (`environment`).
+pub fn credential_names() -> Vec<String> {
+    let Ok(contract) = serde_json::from_str::<Value>(NAMING_CONTRACT) else {
+        return Vec::new();
+    };
+    CREDENTIALS
+        .iter()
+        .flat_map(|which| {
+            let names = &contract["compatibility_migrations"]["foundation-vworld-credentials"]
+                ["credentials"][which];
+            let aliases = names["deprecated_aliases"]
+                .as_array()
+                .map_or(&[][..], Vec::as_slice);
+            std::iter::once(&names["canonical"])
+                .chain(aliases)
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// The value of one `VWorld` credential (`api_key`, `domain`) by the naming contract: its canonical
 /// name, else a deprecated alias, whose name (never its value) is warned about.
 fn credential(which: &str) -> anyhow::Result<Option<String>> {
@@ -129,8 +155,7 @@ fn credential(which: &str) -> anyhow::Result<Option<String>> {
         .as_array()
         .map_or(&[][..], Vec::as_slice);
     let read = |name: &str| {
-        std::env::var(name)
-            .ok()
+        crate::environment::lookup(name)
             .map(|value| value.trim().to_owned())
             .filter(|value| !value.is_empty())
     };
@@ -235,6 +260,11 @@ mod tests {
              "brkrAsortCodeNm": "공인중개사", "ofcpsSeCodeNm": "대표", "bsnmCmpnm": "합성중개"},
             {"brkrNm": " 홍길동 ", "crqfcNo": "99999-0002", "jurirno": "99999-2026-00002"}
         ], "totalCount": "2", "pageNo": "1", "numOfRows": "1000"}})
+    }
+
+    #[test]
+    fn the_contract_names_every_credential_the_register_reads() {
+        assert!(credential_names().len() >= CREDENTIALS.len());
     }
 
     #[test]
