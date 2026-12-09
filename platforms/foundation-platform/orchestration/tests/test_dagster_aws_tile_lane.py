@@ -89,6 +89,7 @@ class TheFourAssets(unittest.TestCase):
         self.assertEqual(job.run_tags, tags)
 
 
+@unittest.skipIf(dagster is None, "Dagster is not installed here")
 class TheStepsAreTheCommand(unittest.TestCase):
     def setUp(self):
         import collect_lane
