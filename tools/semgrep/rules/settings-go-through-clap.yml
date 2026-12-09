@@ -6,11 +6,15 @@
 # and every run failed. A clap declaration is the one place: clap refuses the run without it, `describe-requirements`
 # answers from it, and `check-settings` holds the host's files to it before a deploy switches.
 #
-# Scope: the directories already converted, one line each (W126f stages the rest by crate group; a directory joins
-# when its last read is converted). Their loaders call `settings::load`, which parses through clap; a name made at run
-# time (a unit's prefix and a shared suffix) is a `settings::setting` read with `settings::load_args`. Test files
-# (`tests.rs`, `tests/`, `*_tests.rs`) are left out as a class; an inline `#[cfg(test)]` module is held to the
-# rule (the engine cannot exclude it), so a test that reads the environment lives in its sibling test file.
+# Scope: every Rust file under platforms/, products/ and consoles/ (tools/xtask is a dev tool and outside them).
+# Until its conversion lands, a path that still reads by hand is excluded below, one line each, and the line goes
+# with that conversion (W126f, W137b). Converted code declares each name as a clap argument: a settings struct
+# loaded with `settings::load`, a name made at run time (a unit's prefix and a shared suffix) read with
+# `settings::setting` and `settings::load_args`, or, for builders fed a lookup, one `environment.rs` that declares
+# every name the program reads and is its only lookup. Test files (`tests.rs`, `tests/`, `*_tests.rs`) are left
+# out as a class; an inline `#[cfg(test)]` module is held to the rule (the engine cannot exclude it), so a test that
+# reads the environment lives in its sibling test file. The scope names no area (scripts/guard/area-registry.sh).
+
 rules:
   - id: settings-go-through-clap
     languages: [rust]
@@ -22,22 +26,20 @@ rules:
       flattens it).
     paths:
       include:
-        - /platforms/intelligence-platform/services/intelligence-api/src/
-        - /platforms/intelligence-platform/services/intelligence-worker/src/
-        - /platforms/foundation-platform/crates/foundation-shared-kernel/src/
-        - /platforms/foundation-platform/crates/foundation-outbox/src/
-        - /platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/src/
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/
-        - /consoles/dawneer/server/src/
-        - /products/gongzzang/
+        - /platforms/**/*.rs
+        - /products/**/*.rs
+        - /consoles/**/*.rs
         - /tools/semgrep/rules/settings-go-through-clap.rs
       exclude:
         - "**/tests.rs"
         - "**/tests/**"
         - "**/*_tests.rs"
+        # Still read by hand (root ADR-0410 R1); each line goes with its conversion.
+        - /platforms/foundation-platform/services/foundation-api/src/
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/r2_command_support.rs
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/public_data_control_support.rs
+        - /platforms/identity-platform/
     pattern-either:
       - patterns:
           - pattern-either:
