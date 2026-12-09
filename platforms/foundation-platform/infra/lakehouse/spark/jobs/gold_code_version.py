@@ -57,10 +57,22 @@ the Gold is the code that would build it now, and `same` says so: the Gold is no
 measured differently. 2026-11-18 15a4f570 left `current_rows_sql` out of the hash; the changed hash
 rebuilt gold.parcel_panel whole (39,861,511 rows in 4,796 s, changed_keys=0) and every other Gold that
 read that entry. A value recorded before this field exists has no blobs and is compared as before.
+
+Row-neutral fields (root ADR-0647, 2026-12-09): an acceptance gate's number, a description and a reason
+are read by a gate, a reviewer or a validation, never into a row, so an edit to one, or moving one out
+of a contract, is not the table's code. The contract's `code_version.row_neutral` declares them for
+every contract: `keys`, a prose key (a name or `*suffix`) whose string value is left out at any
+depth, and `fields`, a contract's dotted paths, any value. The hash still covers them, so declaring
+one moves no recorded version. The value records beside `parts` the `row_parts` of every contract
+that holds one: its hash without them, and without a mapping they alone filled. When both values carry
+`row_parts`, a contract is compared by them. So a field leaves a contract in two steps: declared, until
+every Gold that hashes the contract has committed once; then removed together with its declaration.
+A value recorded before `row_parts` compares its contracts as hashed.
 """
 from __future__ import annotations
 
 import ast
+import fnmatch
 import hashlib
 import json
 import sys
@@ -182,8 +194,9 @@ class Module:
         return used, contracts
 
 
-def settings(contract: dict[str, Any], jobs: Path = JOBS) -> dict[str, Any]:
-    """The rebuild contract's `code_version`, checked: {"plumbing": {...}, "scoped": {...}}."""
+def settings(contract: dict[str, Any], jobs: Path = JOBS,
+             contract_dirs: tuple[Path, ...] = CONTRACT_DIRS) -> dict[str, Any]:
+    """The rebuild contract's `code_version`, checked: {"plumbing": {...}, "scoped": {...}, ...}."""
     declared = contract.get("code_version") or {}
     plumbing = declared.get("plumbing_modules", {})
     if not (isinstance(plumbing, dict) and all(isinstance(w, str) and w.strip() for w in plumbing.values())):
@@ -221,7 +234,65 @@ def settings(contract: dict[str, Any], jobs: Path = JOBS) -> dict[str, Any]:
             raise ValueError(f"code_version.scoped_contracts.{name}.row_neutral_fields must map each entry field "
                              "to why it cannot change a row (or {reason, unless_reached: <module>.<symbol>} "
                              "of a module that exists)")
-    return {"plumbing": plumbing, "plumbing_symbols": symbols, "scoped": scoped}
+    return {"plumbing": plumbing, "plumbing_symbols": symbols, "scoped": scoped,
+            "row_neutral": _row_neutral((contract.get("code_version") or {}).get("row_neutral"), contract_dirs)}
+
+
+def _row_neutral(declared: Any, contract_dirs: tuple[Path, ...]) -> dict[str, Any]:
+    """`code_version.row_neutral`, checked: each key and field with its reason, each field in its contract."""
+    if not declared:
+        return {"keys": {}, "fields": {}}
+    keys, fields = declared.get("keys", {}), declared.get("fields", {})
+
+    def reasoned(names: Any) -> bool:
+        return isinstance(names, dict) and all(isinstance(why, str) and why.strip() for why in names.values())
+
+    if not (str(declared.get("reason", "")).strip() and reasoned(keys) and isinstance(fields, dict)
+            and all(reasoned(paths) for paths in fields.values())):
+        raise ValueError("code_version.row_neutral needs its reason, `keys` (a key or *suffix -> why it cannot "
+                         "change a row) and `fields` (contract -> dotted path -> why)")
+    for name, paths in fields.items():
+        found = [directory / name for directory in contract_dirs if (directory / name).is_file()]
+        if not found:
+            raise ValueError(f"code_version.row_neutral.fields names a contract that does not exist: {name}")
+        document = json.loads(found[0].read_text(encoding="utf-8"))
+        absent = sorted(path for path in paths if not _holds(document, path))
+        if absent:
+            raise ValueError(f"code_version.row_neutral.fields.{name} names fields the contract does not hold "
+                             f"(a field's declaration leaves with the field): {absent}")
+    return {"keys": keys, "fields": fields}
+
+
+def _holds(document: Any, path: str) -> bool:
+    *parents, last = path.split(".")
+    for part in parents:
+        document = document.get(part) if isinstance(document, dict) else None
+    return isinstance(document, dict) and last in document
+
+
+def without_row_neutral(document: Any, rule: dict[str, Any], name: str) -> Any:
+    """`document` (the contract `name`) without its row-neutral fields, and without a mapping they
+    alone filled, so moving a block out whole is no change either."""
+    fields = set(rule.get("fields", {}).get(name, {}))
+    keys = list(rule.get("keys", {}))
+
+    def strip(node: Any, path: str) -> Any:
+        if isinstance(node, list):
+            return [strip(item, f"{path}[]") for item in node]
+        if not isinstance(node, dict):
+            return node
+        kept = {}
+        for key, value in node.items():
+            at = f"{path}.{key}" if path else key
+            if at in fields or (isinstance(value, str) and any(fnmatch.fnmatchcase(key, k) for k in keys)):
+                continue
+            inner = strip(value, at)
+            if inner == {} and value != {}:
+                continue
+            kept[key] = inner
+        return kept
+
+    return strip(document, "")
 
 
 def _at(document: Any, path: str) -> Any:
@@ -265,7 +336,16 @@ def parts(producer: str, config: dict[str, Any], table: str, inputs: Iterable[st
     `<path relative to the platform>::<symbol>`, each contract as its path. With `start`, the code
     one function of `producer` reaches instead of what its script runs (a migration backfill,
     release_changes.py, root ADR-0437)."""
+    return measured(producer, config, table, inputs, jobs, contract_dirs, root, start)[0]
+
+
+def measured(producer: str, config: dict[str, Any], table: str, inputs: Iterable[str], jobs: Path = JOBS,
+             contract_dirs: tuple[Path, ...] = CONTRACT_DIRS, root: Path = PLATFORM,
+             start: str | None = None) -> tuple[dict[str, str], dict[str, str]]:
+    """(`parts`, {contract: sha256 without its row-neutral fields})."""
     plumbing, scoped = config["plumbing"], config["scoped"]
+    neutral = config.get("row_neutral") or {}
+    rows: dict[str, str] = {}
     left_out = set(config.get("plumbing_symbols", {}))
     modules: dict[str, Module | None] = {}
 
@@ -320,13 +400,20 @@ def parts(producer: str, config: dict[str, Any], table: str, inputs: Iterable[st
             path = directory / name
             if path.is_file():
                 document = json.loads(path.read_text(encoding="utf-8"))
+                row_view = without_row_neutral(document, neutral, name)
                 if name in scoped:
                     reached = {f"{part.rsplit('/', 1)[-1].split('.py::')[0]}.{part.split('::', 1)[1]}"
                                for part in found if "::" in part}
                     document = _scoped(document, scoped[name], table, {table, *inputs}, reached)
-                canonical = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-                found[path.relative_to(root).as_posix()] = hashlib.sha256(canonical.encode()).hexdigest()
-    return found
+                    row_view = _scoped(row_view, scoped[name], table, {table, *inputs}, reached)
+                where = path.relative_to(root).as_posix()
+                found[where], rows[where] = _canonical_digest(document), _canonical_digest(row_view)
+    return found, rows
+
+
+def _canonical_digest(document: Any) -> str:
+    canonical = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 def git_blob(path: Path) -> str:
@@ -342,11 +429,12 @@ def scheme(config: dict[str, Any]) -> str:
 
 
 def value(producer: str, config: dict[str, Any], table: str, inputs: Iterable[str], **paths: Any) -> str:
-    hashed = parts(producer, config, table, inputs, **paths)
+    hashed, rows = measured(producer, config, table, inputs, **paths)
     whole = hashlib.sha256(json.dumps(hashed, sort_keys=True).encode()).hexdigest()
     root = paths.get("root", PLATFORM)
     files = sorted({name.split("::", 1)[0] for name in hashed})
     return json.dumps({"sha256": whole, "parts": {k: v[:PART_DIGITS] for k, v in sorted(hashed.items())},
+                       "row_parts": {k: v[:PART_DIGITS] for k, v in sorted(rows.items()) if v != hashed[k]},
                        "scheme": scheme(config), "blobs": {f: git_blob(root / f) for f in files}},
                       sort_keys=True, separators=(",", ":"))
 
@@ -359,15 +447,19 @@ def remeasured(recorded: str, current: str) -> bool:
 
 
 def changed_parts(recorded: str, current: str) -> list[str]:
-    """The symbols and contracts whose hash differs (or that one side lacks) between two values."""
+    """The symbols and contracts whose hash differs (or that one side lacks) between two values; a
+    contract by its hash without its row-neutral fields when both values record it so."""
     if remeasured(recorded, current):
         return []
-    old, new = json.loads(recorded).get("parts", {}), json.loads(current).get("parts", {})
-    return sorted(name for name in set(old) | set(new) if old.get(name) != new.get(name))
+    old, new = json.loads(recorded), json.loads(current)
+    before, after = old.get("parts", {}), new.get("parts", {})
+    if "row_parts" in old and "row_parts" in new:
+        before, after = {**before, **old["row_parts"]}, {**after, **new["row_parts"]}
+    return sorted(name for name in set(before) | set(after) if before.get(name) != after.get(name))
 
 
 def same(recorded: str, current: str) -> bool:
-    return json.loads(recorded)["sha256"] == json.loads(current)["sha256"] or remeasured(recorded, current)
+    return json.loads(recorded)["sha256"] == json.loads(current)["sha256"] or not changed_parts(recorded, current)
 
 
 def table_name(table: str) -> str:
