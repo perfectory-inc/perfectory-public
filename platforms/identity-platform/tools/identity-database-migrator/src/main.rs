@@ -16,6 +16,7 @@ struct Settings {
     #[arg(
         long = "migrator-database-url",
         env = "IDENTITY_MIGRATOR_DATABASE_URL",
+        value_name = "IDENTITY_MIGRATOR_DATABASE_URL",
         hide_env_values = true,
         value_parser = clap::builder::NonEmptyStringValueParser::new()
     )]
@@ -24,7 +25,10 @@ struct Settings {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    let Settings { database_url } = Settings::try_parse_from(["identity-database-migrator"])?;
+    // A refusal names the setting it lacks (`<IDENTITY_MIGRATOR_DATABASE_URL>`) and exits 2; the AWS image
+    // check reads that name (scripts/deploy/aws-images-build.py).
+    let Settings { database_url } = Settings::try_parse_from(["identity-database-migrator"])
+        .unwrap_or_else(|error| error.exit());
     let pool = PgPoolOptions::new()
         .max_connections(1)
         .connect(&database_url)
