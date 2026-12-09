@@ -1,6 +1,6 @@
 # ADR 0268: 스튜어드 결정의 이유 코드와 메모는 선택이다 — 데이터가 정하는 항목은 기본 목록에서 빠진다
 
-- Status: Accepted
+- Status: Superseded by ADR-0645 (2026-12-09: 필지 계보는 공식 짝만 싣고, 추정·등급·스튜어드 큐·굽기 관문은 선반에 — [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md))
 - Date: 2026-10-17
 - Changes: [ADR-0115](./0115-stewards-decide-lineage-items-through-one-api-and-decisions-fold-into-the-lakehouse.md) §2
   ("계보를 만드는 결정은 이유 코드가 있어야 한다"), [ADR-0263](./0263-legal-dong-pairs-are-decided-on-the-one-steward-path.md)

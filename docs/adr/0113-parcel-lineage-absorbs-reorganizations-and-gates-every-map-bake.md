@@ -1,6 +1,6 @@
 # ADR 0113: 필지 계보와 고정 필지 ID 가 지역 개편·합병·분할을 코드로 흡수하고, 모든 지도 굽기 앞에서 폴리곤 매칭을 검문한다
 
-- Status: Accepted
+- Status: Accepted — §4(등급)·§7(굽기 관문)·§10(사람 검토)은 [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md)가 대체(Superseded in part by ADR-0645)
 - Date: 2026-09-29
 - Builds on: [ADR-0103](./0103-place-identity-outlives-administrative-code-changes.md)(안정 ID·시간 사전·해석기·스튜어드),
   [ADR-0104](./0104-the-authority-api-is-current-only-so-the-crosswalk-comes-from-snapshot-diffs.md)(스냅숏 차이),

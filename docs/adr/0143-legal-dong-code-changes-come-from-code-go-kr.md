@@ -1,6 +1,6 @@
 # ADR 0143: 법정동 코드 변경은 code.go.kr 에서 받는다 — 공식 짝은 변경안내 첨부, 날짜는 전체 표
 
-- Status: Accepted
+- Status: Accepted — §4 의 사람 확인 목록은 [ADR-0645](./0645-parcel-lineage-carries-only-official-pairs-and-inference-grades-review-queues-and-the-bake-gate-are-shelved.md)가 대체(Superseded in part by ADR-0645)
 - Date: 2026-10-04
 - Supersedes: [ADR-0104](./0104-the-authority-api-is-current-only-so-the-crosswalk-comes-from-snapshot-diffs.md) (API 스냅숏 차이를 정본으로 한 결정)
 - Amends: [ADR-0113](./0113-parcel-lineage-absorbs-reorganizations-and-gates-every-map-bake.md) §5 (대응 규칙의 입력)
