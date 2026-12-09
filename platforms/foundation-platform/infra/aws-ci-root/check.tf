@@ -5,18 +5,18 @@
 #
 # GitHub Free gives a private repository neither an environment nor a branch rule, so the trust is main's ref subject,
 # which GitHub's token carries only for a run of main, and nothing there gates main as this repository's pull requests
-# do. So what the role can ever do is held here, not by a merged change of infra/aws-ci: start the check task with its
-# two roles in the platform's cluster, find the subnets and the security group to start it in, and read its log. A
-# task's command can be overridden at run time and IAM has no condition on it, so what a check reads is bounded by the
-# check task's own role (infra/aws), never by this one.
+# do. So what the role can ever do is held here, not by a merged change of infra/aws-ci: start the check launcher and
+# read its runs and the check's log. It never calls RunTask: a RunTask caller may override a container's command,
+# environment and roles, and IAM has no condition on an override. The launcher (Step Functions' ECS RunTask
+# integration, infra/aws) fixes the task definition, its network and its capacity, admits only a declared check and
+# puts nothing into the task but that check's name and its arguments, which the task's fixed entry point, the check
+# runner, reads.
 
 locals {
-  check_subject = "repo:${local.repository.owner.login}@${local.repository.owner.id}/${local.ci.check.repository.name}@${local.ci.check.repository.id}:ref:${local.ci.check.ref}"
-  check_task    = "arn:aws:ecs:${local.region}:${local.account}:task-definition/${local.ci.check.task.family}:*"
-  check_roles   = ["arn:aws:iam::${local.account}:role/${local.ci.check.task.role}", "arn:aws:iam::${local.account}:role/${local.ci.check.task.execution_role}"]
-  check_log     = "arn:aws:logs:${local.region}:${local.account}:log-group:${local.ci.check.task.log_group}:log-stream:*"
-  cluster       = "arn:aws:ecs:${local.region}:${local.account}:cluster/${local.contract.ecs.cluster}"
-  cluster_tasks = "arn:aws:ecs:${local.region}:${local.account}:task/${local.contract.ecs.cluster}/*"
+  check_subject    = "repo:${local.repository.owner.login}@${local.repository.owner.id}/${local.ci.check.repository.name}@${local.ci.check.repository.id}:ref:${local.ci.check.ref}"
+  check_launcher   = "arn:aws:states:${local.region}:${local.account}:stateMachine:${local.ci.check.launcher}"
+  check_executions = "arn:aws:states:${local.region}:${local.account}:execution:${local.ci.check.launcher}:*"
+  check_log        = "arn:aws:logs:${local.region}:${local.account}:log-group:${local.ci.check.task.log_group}:log-stream:*"
 }
 
 data "aws_iam_policy_document" "check_trust" {
@@ -42,7 +42,7 @@ data "aws_iam_policy_document" "check_trust" {
 resource "aws_iam_role" "check" {
   name                 = local.ci.check.role
   path                 = local.ci.path
-  description          = "Assumed by main of ${local.ci.check.repository.full_name}: starts the production check task and reads its log (root ADR-0648)."
+  description          = "Assumed by main of ${local.ci.check.repository.full_name}: starts the production check launcher and reads its runs and the check's log (root ADR-0648)."
   assume_role_policy   = data.aws_iam_policy_document.check_trust.json
   max_session_duration = local.ci.check.session_minutes * 60
   permissions_boundary = aws_iam_policy.ceiling.arn
@@ -52,64 +52,22 @@ resource "aws_iam_role" "check" {
 # NeverTheCiRolesThemselves and NeverTheRoot), nor can the IAM pipeline role (iam.tf NeverDetachTheFixedLayersPolicies).
 data "aws_iam_policy_document" "check_guard" {
   statement {
-    sid         = "OnlyStartTheCheckAndReadItsLog"
+    sid         = "OnlyStartACheckAndReadItsResult"
     effect      = "Deny"
-    not_actions = ["ec2:DescribeSecurityGroups", "ec2:DescribeSubnets", "ec2:DescribeVpcs", "ecs:DescribeTasks", "ecs:RunTask", "ecs:TagResource", "iam:PassRole", "logs:GetLogEvents"]
+    not_actions = ["logs:GetLogEvents", "states:DescribeExecution", "states:StartExecution"]
     resources   = ["*"]
   }
   statement {
-    sid           = "OnlyTheCheckTask"
+    sid           = "OnlyTheCheckLauncher"
     effect        = "Deny"
-    actions       = ["ecs:RunTask"]
-    not_resources = [local.check_task]
-  }
-  # Fails closed: a request without the key (none names no cluster) is refused too, as ArnNotEquals is true on it.
-  statement {
-    sid       = "OnlyInThePlatformsCluster"
-    effect    = "Deny"
-    actions   = ["ecs:RunTask"]
-    resources = ["*"]
-    condition {
-      test     = "ArnNotEquals"
-      variable = "ecs:cluster"
-      values   = [local.cluster]
-    }
+    actions       = ["states:StartExecution"]
+    not_resources = [local.check_launcher]
   }
   statement {
-    sid           = "OnlyThePlatformsTasks"
+    sid           = "OnlyItsRuns"
     effect        = "Deny"
-    actions       = ["ecs:DescribeTasks"]
-    not_resources = [local.cluster_tasks]
-  }
-  # An override of the task's roles is passed as well, so the check runs as its own roles or not at all.
-  statement {
-    sid           = "OnlyTheCheckTasksRoles"
-    effect        = "Deny"
-    actions       = ["iam:PassRole"]
-    not_resources = local.check_roles
-  }
-  statement {
-    sid       = "OnlyToTheTasks"
-    effect    = "Deny"
-    actions   = ["iam:PassRole"]
-    resources = ["*"]
-    condition {
-      test     = "StringNotEquals"
-      variable = "iam:PassedToService"
-      values   = ["ecs-tasks.amazonaws.com"]
-    }
-  }
-  # The task definition's tags go on the task it starts, and on nothing else.
-  statement {
-    sid       = "TagsOnlyAsTheCheckStarts"
-    effect    = "Deny"
-    actions   = ["ecs:TagResource"]
-    resources = ["*"]
-    condition {
-      test     = "StringNotEquals"
-      variable = "ecs:CreateAction"
-      values   = ["RunTask"]
-    }
+    actions       = ["states:DescribeExecution"]
+    not_resources = [local.check_executions]
   }
   statement {
     sid           = "OnlyTheChecksLog"
@@ -122,7 +80,7 @@ data "aws_iam_policy_document" "check_guard" {
 resource "aws_iam_policy" "check_guard" {
   name        = "${trim(local.ci.root.path, "/")}-check-guard"
   path        = local.ci.root.path
-  description = "What the production checks' role can ever do: start the check task with its own roles and read its log (root ADR-0648)."
+  description = "What the production checks' role can ever do: start the check launcher, read its runs and the check's log (root ADR-0648)."
   policy      = data.aws_iam_policy_document.check_guard.json
 }
 

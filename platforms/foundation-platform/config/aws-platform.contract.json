@@ -180,13 +180,14 @@
       },
       "ref": "refs/heads/main",
       "session_minutes": 60,
+      "launcher": "perfectory-platform-check",
       "task": {
         "family": "perfectory-platform-check",
         "role": "perfectory-platform-check",
         "execution_role": "perfectory-platform-check-execution",
         "log_group": "/perfectory-platform/check"
       },
-      "reason": "Root ADR-0648: a worker's read-only check of production runs in AWS as the check task, started by the private repository perfectory-ops (workflow_dispatch on main; its run summaries and artifacts are private, so they may carry row-level results), never by a laptop's SSO session. The repository is in the organization of tools/github/repository-identity.json (its OIDC subject is immutable, as this one's). GitHub Free gives a private repository neither an environment nor a branch rule, so the role trusts main's ref subject, which GitHub's token carries only for a run of main, and what the role can ever do is held by the fixed layer (infra/aws-ci-root check.tf, check_guard): start the check task (task.family) with its two roles in the platform's cluster, find the subnets and security group to start it in, and read its log group; infra/aws-ci grants it that. The check's command is an override IAM cannot condition, so what a check reads is bounded by the check task's own role (infra/aws), which carries the platform's one read-only reader policy."
+      "reason": "Root ADR-0648: a worker's read-only check of production runs in AWS as the check task, started by the private repository perfectory-ops (workflow_dispatch on main; its run summaries and artifacts are private, so they may carry row-level results), never by a laptop's SSO session. The repository is in the organization of tools/github/repository-identity.json (its OIDC subject is immutable, as this one's). GitHub Free gives a private repository neither an environment nor a branch rule, so the role trusts main's ref subject, which GitHub's token carries only for a run of main, and what the role can ever do is held by the fixed layer (infra/aws-ci-root check.tf, check_guard): start the launcher, the Step Functions state machine of that name (infra/aws), and read its runs and the check's log group; infra/aws-ci grants it that. The role never calls RunTask, whose caller may override a container's command, environment and roles with no IAM condition on it: the launcher fixes the task definition (task.family, its entry point the check runner), the private subnets, the check's security group and the capacity, admits only a declared check, and puts nothing into the task but that check's name and its arguments. What a check reads is bounded by the check task's own role (task.role), which carries the platform's one read-only reader policy."
     },
     "stacks": {
       "lakekeeper-dev": {

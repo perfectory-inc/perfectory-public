@@ -1396,8 +1396,7 @@ class TheEdgeRoles(unittest.TestCase):
 
 class TheCheckRole(unittest.TestCase):
     """Root ADR-0648: the production checks' role, which main of the private operations repository assumes, can ever
-    only start the check task with its own roles in the platform's cluster and read its log (infra/aws-ci-root
-    check.tf). That repository has no environment and no branch rule on GitHub Free, so this is held by the fixed
+    only start the check launcher and read its runs and the check's log (infra/aws-ci-root check.tf). That repository has no environment and no branch rule on GitHub Free, so this is held by the fixed
     layer, never by a merged change of infra/aws-ci."""
 
     def test_it_trusts_a_run_of_main_of_the_operations_repository_and_nothing_else(self) -> None:
@@ -1410,37 +1409,31 @@ class TheCheckRole(unittest.TestCase):
         self.assertEqual((role["name"], role["path"], role["assume_role_policy"]),
                          ("${local.ci.check.role}", "${local.ci.path}", "${data.aws_iam_policy_document.check_trust.json}"))
 
-    def test_its_guard_holds_it_to_starting_the_check_task_and_reading_its_log(self) -> None:
+    def test_its_guard_holds_it_to_starting_the_launcher_and_reading_the_result(self) -> None:
         guard = statements("data.aws_iam_policy_document.check_guard", ROOT_STACK)
         account, region, check = contract()["account"]["id"], contract()["region"], ci()["check"]
         self.assertEqual({sid: each["effect"] for sid, each in guard.items()}, dict.fromkeys(guard, "Deny"))
-        only = guard["OnlyStartTheCheckAndReadItsLog"]
+        only = guard["OnlyStartACheckAndReadItsResult"]
         self.assertEqual(only["resources"], ["*"])
-        # Reads, and the three calls that start the task: run it, hand it its roles, tag it as it starts.
-        self.assertEqual([action for action in only["not_actions"] if not READ_VERB.match(action)], ["ecs:RunTask", "ecs:TagResource", "iam:PassRole"])
-        self.assertEqual(arns(guard["OnlyTheCheckTask"]["not_resources"], ROOT_STACK),
-                         [f"arn:aws:ecs:{region}:{account}:task-definition/{check['task']['family']}:*"])
-        self.assertEqual(arns(guard["OnlyThePlatformsTasks"]["not_resources"], ROOT_STACK),
-                         [f"arn:aws:ecs:{region}:{account}:task/{contract()['ecs']['cluster']}/*"])
-        # An override of the task's roles is a PassRole too: the check runs as its own two roles or not at all.
-        self.assertEqual(arns(guard["OnlyTheCheckTasksRoles"]["not_resources"], ROOT_STACK),
-                         [f"arn:aws:iam::{account}:role/{check['task'][role]}" for role in ("role", "execution_role")])
+        # Reads, and starting the launcher. Never RunTask: its caller may override a container's command, environment
+        # and roles, and IAM has no condition on an override (the launcher puts in only a declared check's name and
+        # arguments), nor PassRole.
+        self.assertEqual([action for action in only["not_actions"] if not READ_VERB.match(action)], ["states:StartExecution"])
+        for refused in ("ecs:RunTask", "ecs:StartTask", "iam:PassRole", "states:StartSyncExecution", "states:UpdateStateMachine"):
+            self.assertFalse(any(fnmatch.fnmatchcase(refused, action) for action in only["not_actions"]), refused)
+        self.assertEqual(arns(guard["OnlyTheCheckLauncher"]["not_resources"], ROOT_STACK),
+                         [f"arn:aws:states:{region}:{account}:stateMachine:{check['launcher']}"])
+        self.assertEqual(arns(guard["OnlyItsRuns"]["not_resources"], ROOT_STACK),
+                         [f"arn:aws:states:{region}:{account}:execution:{check['launcher']}:*"])
         self.assertEqual(arns(guard["OnlyTheChecksLog"]["not_resources"], ROOT_STACK),
                          [f"arn:aws:logs:{region}:{account}:log-group:{check['task']['log_group']}:log-stream:*"])
-        [cluster] = guard["OnlyInThePlatformsCluster"]["condition"]
-        self.assertEqual((cluster["test"], cluster["variable"], arns(cluster["values"], ROOT_STACK)),
-                         ("ArnNotEquals", "ecs:cluster", [f"arn:aws:ecs:{region}:{account}:cluster/{contract()['ecs']['cluster']}"]))
-        self.assertEqual(guard["OnlyToTheTasks"]["condition"],
-                         [{"test": "StringNotEquals", "variable": "iam:PassedToService", "values": ["ecs-tasks.amazonaws.com"]}])
-        self.assertEqual(guard["TagsOnlyAsTheCheckStarts"]["condition"],
-                         [{"test": "StringNotEquals", "variable": "ecs:CreateAction", "values": ["RunTask"]}])
         # The guard stays on: this layer's policy on this layer's attachment, which the IAM pipeline role never detaches.
         policy = body("aws_iam_policy.check_guard", ROOT_STACK)
         self.assertEqual((policy["path"], policy["policy"]), ("${local.ci.root.path}", "${data.aws_iam_policy_document.check_guard.json}"))
         attached = body("aws_iam_role_policy_attachment.check_guard", ROOT_STACK)
         self.assertEqual((attached["role"], attached["policy_arn"]), ("${aws_iam_role.check.name}", "${aws_iam_policy.check_guard.arn}"))
-        # The task's roles are under the managed names, the only ones the apply role may make (infra/aws makes them).
-        for name in (check["task"]["role"], check["task"]["execution_role"]):
+        # The launcher and the task's roles are under the managed names, the only ones the apply role may make.
+        for name in (check["launcher"], check["task"]["role"], check["task"]["execution_role"]):
             self.assertTrue(any(name.startswith(f"{prefix}-") for prefix in ci()["managed_names"]), name)
 
 
