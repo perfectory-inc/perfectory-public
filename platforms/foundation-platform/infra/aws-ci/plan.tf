@@ -11,10 +11,14 @@
 # 2026-12-04 note); no IAM statement here gives kms:Decrypt.
 
 data "aws_iam_policy_document" "plan" {
+  # The audit bucket too: the provider finds a bucket by HeadBucket, which S3 grants only to s3:ListBucket on the bucket
+  # (S3 API Reference, HeadBucket); without it a refresh reads the bucket as gone and an apply creates it again, which
+  # S3 refuses (409 BucketAlreadyOwnedByYou, 2026-12-09). Its keys are the GitHub events' names, which this public
+  # repository's pull requests and runs already show.
   statement {
     sid       = "ReadTheStates"
     actions   = ["s3:ListBucket"]
-    resources = [local.state_bucket]
+    resources = [local.state_bucket, local.audit_bucket]
   }
   # Each stack's own state key and its lock (the CI identity's two layers included), nothing else in the bucket.
   statement {
