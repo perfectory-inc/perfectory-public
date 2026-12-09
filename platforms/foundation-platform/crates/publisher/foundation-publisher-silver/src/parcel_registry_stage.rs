@@ -174,8 +174,9 @@ fn registry_source(
     ))
 }
 
-/// The chain a reader of the registry as of an edition takes (root ADR-0113 2026-12-09 addendum):
-/// [`ID_RULES_VERSION`] once it has registered, in every 시도 [`EARLIER_ID_RULES_VERSION`] holds, the
+/// The chain a reader of the registry as of an edition takes.
+///
+/// Root ADR-0113 2026-12-09 addendum: [`ID_RULES_VERSION`] once it has registered, in every 시도 [`EARLIER_ID_RULES_VERSION`] holds, the
 /// same edition or a later one; the earlier chain until then, so a reader never mixes the two.
 /// `registry` is the table as a relation, `through` the edition's snapshot id and the ones before it.
 ///
