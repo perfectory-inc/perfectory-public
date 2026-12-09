@@ -13,8 +13,7 @@
 -- A widening, not a contract step: the release before this one still writes all four columns, which
 -- the new CHECK admits.
 -- squawk-ignore ban-drop-constraint
-ALTER TABLE catalog.vector_tile_build_job
-    DROP CONSTRAINT vector_tile_build_job_silver_source_check,
+ALTER TABLE catalog.vector_tile_build_job DROP CONSTRAINT vector_tile_build_job_silver_source_check,
     ADD CONSTRAINT vector_tile_build_job_silver_source_check CHECK (
         num_nonnulls(source_snapshot_id, bound_source_record_id) IN (0, 2)
         AND num_nonnulls(matching_verdict, matching_verdict_sha256) IN (0, 2)
