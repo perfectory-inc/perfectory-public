@@ -360,9 +360,13 @@ where
             .map_err(anyhow::Error::msg)?,
             idempotency_key: config.build_idempotency_key.clone(),
             operator_staff_id: config.operator_staff_id,
-            silver_source: crate::lakehouse_bake_verdict::silver_source(
-                summary.bound_silver_snapshot(),
-            )?,
+            // ADR-0133 §5: a v2 summary binds the Silver snapshot it read. The matching verdict
+            // that once had to pass first is shelved (root ADR-0645 §8).
+            silver_source: summary.bound_silver_snapshot().map(|snapshot| {
+                catalog_application::ports::LakehouseBakeSilverSource {
+                    source_snapshot_id: snapshot.to_owned(),
+                }
+            }),
             bake_inputs_sha256: Some(recipe),
             tile_max_zoom: (active.layer.tile_max_zoom != active.served_tile_zoom.1)
                 .then_some(active.layer.tile_max_zoom),

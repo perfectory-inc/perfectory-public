@@ -80,4 +80,3 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "silver.parcel_boundary"
-      - "silver.parcel_registry"

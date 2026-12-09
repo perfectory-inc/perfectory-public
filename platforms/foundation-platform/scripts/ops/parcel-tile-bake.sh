@@ -15,17 +15,13 @@
 #    (infra/lakehouse/contracts/vworld-parcel-source-objects.json, root ADR-0148 §1). When it is the
 #    one last baked, or the one whose Gold already waits for the bake: "nothing to do" (ADR-0133 §7).
 #    --force runs it again and logs the reason.
-# 2. The matching gate (`run-parcel-matching-gate`, root ADR-0113 §7) over every 시도 of the edition.
-#    A refusal stops the run before anything is written: a build binds only to a passing verdict
-#    (ADR-0133 §5). Its input silver.parcel_registry is the parcel_registry job's (ADR-0243); until
-#    that table exists the gate exits 3 and this half (a rehearsal's too) waits: `unchanged`,
-#    nothing written (root ADR-0265).
-# 3. The served Gold (parcel_boundary_served_gold.py, ADR-0133 §2): the edition's parcels as the
+#    The matching gate that ran here (root ADR-0113 §7, ADR-0265) is shelved (root ADR-0645 §8).
+# 2. The served Gold (parcel_boundary_served_gold.py, ADR-0133 §2): the edition's parcels as the
 #    source holds them (parcel geometry takes no edits, root ADR-0621 §1), committed to
 #    gold.parcel_boundary_served, and the v2 handoff parts.
 #    The run directory is recorded as ready; the last line is `changed`, which starts the bake.
 # bake:
-# 4. bake-lakehouse-tiles over the ready run. Each 시도 is baked into the partition cache first; a
+# 3. bake-lakehouse-tiles over the ready run. Each 시도 is baked into the partition cache first; a
 #    run that reaches the contract's partition_run_budget_seconds ends `waiting` with the Gold still
 #    ready, and the next start continues (root ADR-0493). Then GDAL and tippecanoe in their capped containers, the
 #    archive gates, the first-release equivalence gate against the active release (ADR-0133 §4,
@@ -33,9 +29,8 @@
 #    changes nothing served. The edition is then recorded as baked.
 # rehearsal-gold-<YYYYMM> / rehearsal-bake: the same two halves for an edition the contract holds,
 #    run by a person before the contract serves it (runbook parcel-tile-bake.md §2); the edition is
-#    named, because the contract can hold one Silver has not loaded yet. The gate's refusal is
-#    recorded and does not stop it; without silver.parcel_registry it waits like the job (ADR-0265); the Gold is written as for any edition (it serves
-#    nothing until a bake promotes it); the bake runs every gate and stops before the catalog and R2
+#    named, because the contract can hold one Silver has not loaded yet. The Gold is written as for
+#    any edition (it serves nothing until a bake promotes it); the bake runs every gate and stops before the catalog and R2
 #    (FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_REHEARSAL). Neither touches the served state.
 #
 # Every byte of work lives under the tile-bake contract's work_disk.production_root, on the data
@@ -110,7 +105,7 @@ if ! flock -n 8; then
   lock_held_by_another_run "the parcel tile bake"
 fi
 
-# The edition, its snapshot id, its 시도 and the data-disk work root, from the contracts this
+# The edition, its snapshot id and the data-disk work root, from the contracts this
 # release ships: none of them is written down here. A rehearsal's Gold half bakes the edition it
 # names, which the contract must hold. `served` also answers whether the served edition is the
 # ledger's first, served by the release from before the lakehouse bake (root ADR-0490 §4), and the
@@ -142,17 +137,15 @@ if report.is_file():
     candidate = max(waiting, default="")
 print(chosen)
 print(editions.snapshot_id(contract, chosen))
-print(",".join(sorted({obj["region_code"][:2] for obj in editions.edition(contract, chosen)["objects"]
-                       if obj["granularity"] == "sido"})))
 print(bake["work_disk"]["production_root"])
 print("bootstrap" if bootstrap else "promoted")
 print(candidate or "-")
 PY
 }
 mapfile -t plan < <(edition_plan "${REHEARSED:-served}")
-edition="${plan[0]}"; snapshot="${plan[1]}"; sido="${plan[2]}"; work_root="${plan[3]}"
-served_kind="${plan[4]:-}"; candidate="${plan[5]:-}"
-[[ -n "${work_root:-}" && -n "${sido}" ]] || { echo "parcel-tile-bake: refused: the contracts name no edition, 시도 or work root" >&2; exit 65; }
+edition="${plan[0]}"; snapshot="${plan[1]}"; work_root="${plan[2]}"
+served_kind="${plan[3]:-}"; candidate="${plan[4]:-}"
+[[ -n "${work_root:-}" ]] || { echo "parcel-tile-bake: refused: the contracts name no edition or work root" >&2; exit 65; }
 
 if [[ -z "${DATABASE_URL:-}" ]]; then
   DATABASE_URL="$(foundation_database_url)"
@@ -187,7 +180,7 @@ spark() {
 
 # Root ADR-0611: a run's handoff (served/) is read only while a state file names its run; once a
 # newer Gold took its place or its tiles were baked, nothing reads it again. Every start removes the
-# handoffs no state file names and keeps the rest of their runs (logs, summary, verdict) as evidence.
+# handoffs no state file names and keeps the rest of their runs (logs, summary) as evidence.
 # Under the bake lock, so no half is writing one. A handoff the Spark container wrote (uid 185, before
 # root ADR-0602's switch) is not this account's to remove: the lakehouse write check's container, as
 # that user, removes it. One that stays is journalled and does not stop the run.
@@ -243,13 +236,12 @@ if [[ "${MODE}" == gold || "${MODE}" == rehearsal-gold ]]; then
         echo "foundation-job-outcome unchanged"; exit 0
       fi
       mapfile -t plan < <(edition_plan "${candidate}")
-      edition="${plan[0]}"; snapshot="${plan[1]}"; sido="${plan[2]}"
+      edition="${plan[0]}"; snapshot="${plan[1]}"
       if [[ -s "${attempted_file}" ]]; then
         read -r tried tried_at <"${attempted_file}"
-        # Root ADR-0490 §4: the wait is for a rehearsal that reached its outcome (the gate's verdict and a
-        # Gold). The journal's last rehearsal line of the edition says which: one that FAILED, a step
-        # crashing rather than the gate refusing, judged nothing and is rehearsed at the next start
-        # (2026-11-20 03:15Z: the gate passed, then the served Gold's docker call broke).
+        # Root ADR-0490 §4: the wait is for a rehearsal that reached its outcome (a Gold). The journal's
+        # last rehearsal line of the edition says which: one that FAILED judged nothing and is rehearsed
+        # at the next start (2026-11-20 03:15Z: the served Gold's docker call broke).
         last="$(grep -E "rehearsal-gold ${snapshot} FAILED|rehearsal-gold: served Gold of ${snapshot} " \
           "${journal}" 2>/dev/null | tail -n 1 || true)"
         if [[ "${tried}" == "${snapshot}" && "${last}" != *" FAILED at line "* ]] \
@@ -277,39 +269,11 @@ if [[ "${MODE}" == gold || "${MODE}" == rehearsal-gold ]]; then
   run_log="${work}/run.log"
   started=${SECONDS}
 
-  # A rehearsal reads an edition the contract does not serve yet; both Spark jobs refuse that unless told.
+  # A rehearsal reads an edition the contract does not serve yet; the Spark job refuses that unless told.
   allow=()
   [[ "${MODE}" == rehearsal-gold ]] && allow=(--allow-non-served-edition)
 
-
-  # 2. The matching gate: a refusal is exit 1 with a verdict that did not pass. Any other failure —
-  # a crash exits 1 too, with no verdict — stops the run, a rehearsal's included.
-  gate_status=0
-  verdict="${work}/matching-verdict.json"
-  # In DuckDB inside the publisher (root ADR-0559): the verdict file and exit codes the Spark job had.
-  lakehouse_run_log "${run_log}"
-  FOUNDATION_PLATFORM_PARCEL_MATCHING_GATE_SNAPSHOT_ID="${snapshot}" \
-  FOUNDATION_PLATFORM_PARCEL_MATCHING_GATE_SIDO="${sido}" \
-  FOUNDATION_PLATFORM_PARCEL_MATCHING_GATE_SUMMARY="${verdict}" \
-  FOUNDATION_PLATFORM_PARCEL_MATCHING_GATE_ALLOW_NON_SERVED_EDITION="${allow[*]:+1}" \
-    "${PUBLISHER_BIN}" run-parcel-matching-gate >>"${run_log}" 2>&1 || gate_status=$?
-  if ((gate_status == 3)); then
-    # ADR-0265: the gate's input does not exist yet; nothing is written and the next run retries.
-    job_journal "${journal}" "waiting: the matching gate's input silver.parcel_registry does not exist yet (job parcel_registry, root ADR-0243)"
-    echo "foundation-job-outcome unchanged"; exit 0
-  fi
-  if ((gate_status != 0)); then
-    refused=no
-    [[ "${gate_status}" == 1 && -s "${verdict}" ]] \
-      && python3 -I -c 'import json, sys; sys.exit(json.load(open(sys.argv[1]))["passed"] is not False)' "${verdict}" \
-      && refused=yes
-    [[ "${MODE}" == rehearsal-gold && "${refused}" == yes ]] || { on_error "${LINENO}"; exit "${gate_status}"; }
-    job_journal "${journal}" "rehearsal: the matching gate refused ${snapshot} in $((SECONDS - started))s (verdict ${verdict}); continuing"
-  else
-    job_journal "${journal}" "matching gate passed for ${snapshot} in $((SECONDS - started))s"
-  fi
-
-  # 3. The served Gold and its handoff parts.
+  # 2. The served Gold and its handoff parts.
   step=${SECONDS}
   spark parcel_boundary_served_gold.py --source-snapshot-id "${snapshot}" "${allow[@]}" \
     --output-dir "${container_work}/served" --summary-output "${container_work}/served-summary.json" \
@@ -372,7 +336,6 @@ FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_REHEARSAL="${rehearsal}" \
 FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_UNIT=parcels \
 FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_SERVED_HANDOFF="${work}/served" \
 FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_SERVED_SUMMARY="${work}/served-summary.json" \
-FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_MATCHING_VERDICT="${work}/matching-verdict.json" \
 FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_WORK_ROOT="${work_root}/bake" \
 FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_CONTAINER_PROJECT="foundation-parcel-tile-bake-${INVOCATION_ID}" \
 FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_BUILD_IDEMPOTENCY_KEY="parcel-tile-bake-${run_id}-build" \

@@ -34,8 +34,6 @@ fn a_v1_summary_carrying_a_source_snapshot_binds_no_silver_source() -> anyhow::R
     }))?;
     admin.validate("admin")?;
     assert_eq!(admin.bound_silver_snapshot(), None);
-    // Without a verdict in the environment this must not fail: a v1 bake needs none.
-    assert!(crate::lakehouse_bake_verdict::silver_source(admin.bound_silver_snapshot())?.is_none());
     Ok(())
 }
 

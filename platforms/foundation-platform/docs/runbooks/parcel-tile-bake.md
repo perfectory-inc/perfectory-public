@@ -19,13 +19,13 @@ last_reviewed: 2026-10-29
 | 컨테이너 이미지·메모리 상한·작업 디스크 | `config/tile-bake-containers.contract.json` (작업 루트 `work_disk.production_root`) |
 | 동등성 표본 | `config/tile-equivalence.contract.json` (ADR-0133 §4, ADR-0135) |
 | 환경 파일 | `config/runtime-secrets.contract.json` 의 유닛 `foundation-parcel-tile-bake@.service` |
-| 작업 폴더·증거 | `/data/foundation-platform/tile-bake/lakehouse/parcel-tile-bake/<run>/`(판정·서빙본 요약·조각·로그, 쌓기만) |
+| 작업 폴더·증거 | `/data/foundation-platform/tile-bake/lakehouse/parcel-tile-bake/<run>/`(서빙본 요약·조각·로그, 쌓기만) |
 
 ## 1. 한 번의 실행
 
 1. 계약의 `served_edition` 이 이 작업이 마지막으로 구운 판과 같으면 "할 일 없음"으로 끝난다
    (`/var/lib/foundation-parcel-tile-bake/baked-edition`). `--force <이유>` 는 같은 판을 다시 굽는다.
-2. 대조 관문 `run-parcel-matching-gate`(발행기 안 DuckDB, 루트 ADR-0559)를 판의 모든 시도에 돌린다(ADR-0113 §7). 거부면 아무것도 쓰지 않는다.
+2. (선반) 대조 관문(ADR-0113 §7)은 루트 ADR-0645 §8 로 선반에 올라 돌지 않는다. 되살리려면 그 제거 PR 을 되돌린다.
 3. `parcel_boundary_served_gold.py` 가 `gold.parcel_boundary_served` 를 커밋하고 v2 조각을 쓴다.
 4. `bake-lakehouse-tiles` 가 GDAL·tippecanoe 로 굽고, 관문(최대 줌 feature id 전수)과 첫 판 동등성 관문을
    통과하면 R2 에 create-only 로 올리고 승격한다. 승격 전 실패는 서비스에 아무것도 바꾸지 않는다.
@@ -62,19 +62,18 @@ PostGIS 는 읽지도 쓰지도 않는다. 마지막 줄은 승격했으면 `fou
 1. 서버 창(Spark 가 비는 시간)을 조정자에게 받는다.
 2. `sudo -n /opt/perfectory-control/current/platforms/foundation-platform/scripts/ops/by-pnu-pack-operator.sh parcel-tiles rehearse gold <YYYYMM> --requested-at "$(date +%s)" --reason "<왜>"`
    를 실행한다(예: `... rehearse gold 202609 ...`; 판 없이 치면 `takes one edition, YYYYMM` 로 거부된다).
-   유닛 `foundation-parcel-tile-bake@rehearsal-gold-<YYYYMM>.service` 가 대조 관문과 서빙본 Gold 를 돌린다.
-   관문이 거부해도 기록만 하고 계속한다.
+   유닛 `foundation-parcel-tile-bake@rehearsal-gold-<YYYYMM>.service` 가 서빙본 Gold 를 돌린다.
 3. `... parcel-tiles status` 로 끝을 확인한 뒤
    `... parcel-tiles rehearse bake --requested-at "$(date +%s)" --reason "<왜>"` 를 실행한다(판은 받지 않는다 — 2단계가
    준비해 둔 Gold 를 굽는다). 모든 관문을 돌리고, build 행·업로드·승격 없이 멈춘다. 저널 마지막 줄 `lakehouse-tile-bake-rehearsal` 에 판 크기와 동등성 건수가 있다.
    동등성 전체 증거는 `/data/foundation-platform/tile-bake/bake/parcels-first-release-equivalence-rehearsal-*.json` 이다.
-4. 두 반쪽의 시간·최대 메모리·`/data` 최대 사용량, 관문 판정, 동등성 분류(ADR-0251)를 4절에 적는다.
+4. 두 반쪽의 시간·최대 메모리·`/data` 최대 사용량, 동등성 분류(ADR-0251)를 4절에 적는다.
 5. 사장이 `served_edition` 을 옮기는 PR 을 승인하면(타일과 패널이 함께 옮겨진다), 두 작업을 켜는 PR 을 낸다.
    각 반쪽이 115분 안이어야 한다.
 
 ## 3. 되돌리기
 
-승격 전 실패(관문 거부 포함)는 되돌릴 것이 없다. build 가 `failed` 로 남고 활성 판은 그대로다.
+승격 전 실패는 되돌릴 것이 없다. build 가 `failed` 로 남고 활성 판은 그대로다.
 
 패치(1절 5단계)는 manifest 를 이전 내용으로 되돌리면 된다(ADR-0323 §5). 이전 패치 객체는 R2 에 그대로 있다.
 순서는 다음과 같다.
@@ -96,7 +95,7 @@ ADR-0194 5.2). 승격은 하지 않았다. 대조 관문이 판을 거부했고(
 
 | 단계 | 시간 | 최대 메모리(상한) | `/data` 최대 |
 | --- | --- | --- | --- |
-| 대조 관문 `parcel_matching_gate.py` (`local[8]`, `--no-registry`) | 13.5분 | — | — |
+| 대조 관문 `parcel_matching_gate.py` (`local[8]`, `--no-registry`; 지금은 선반, 루트 ADR-0645 §8) | 13.5분 | — | — |
 | 서빙본 `parcel_boundary_served_gold.py` (`local[8]`, driver 16g) | 59분(Spark 41분 + 조각 해시 검증) | — | 조각 64개 25.0GB |
 | GDAL `ogr2ogr -makevalid` | 60분 | 199MiB (4g) | 43.7GB (CSV 21.3 + GeoJSONSeq 22.3) |
 | tippecanoe v2.79.0, z14–16 | 109분 | 5.42GiB (8g) | 33.7GB (GeoJSONSeq + 판) |

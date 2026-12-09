@@ -145,7 +145,6 @@ mod map_edit_handoff_export;
 mod official_administrative_boundary_source_snapshot;
 mod parcel_boundary_handoff_export;
 mod parcel_lineage_derive;
-mod parcel_matching_gate;
 use foundation_publisher_collection::page_collector;
 mod parcel_boundary_postgis_publish;
 mod parcel_boundary_runtime_promote;
@@ -477,8 +476,6 @@ enum Command {
     BuildParcelNearbyVersions,
     #[command(name = "build-parcel-real-transaction-versions")]
     BuildParcelRealTransactionVersions,
-    #[command(name = "run-parcel-matching-gate")]
-    RunParcelMatchingGate,
     #[command(name = "build-parcel-register-masters-versions")]
     BuildParcelRegisterMastersVersions,
     #[command(name = "build-parcel-demolitions-versions")]
@@ -1085,7 +1082,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::BuildParcelRealTransactionVersions => Box::pin(kind_versions_build::run(
             &kind_versions_build::REAL_TRANSACTION_BUILD,
         )),
-        Command::RunParcelMatchingGate => Box::pin(parcel_matching_gate::run()),
         Command::BuildParcelRegisterMastersVersions => {
             Box::pin(kind_versions_build::run(&kind_versions_build::REGISTER_MASTERS_BUILD))
         }
