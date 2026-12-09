@@ -8,8 +8,8 @@ use lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name;
 use serde_json::{json, Value};
 
 use super::super::{
-    api_month_of, reference_from_loaded, stage_export, ObjectFormat, PlannedObject, RtMolitSource,
-    Staged, COLUMNS_SQL, TABLE,
+    api_month_of, reference_from_loaded, stage_export, PlannedObject, RtMolitSource, Staged,
+    COLUMNS_SQL, TABLE,
 };
 use super::ApiFieldMap;
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
@@ -64,15 +64,13 @@ fn stage_pages(
         month: "209904".to_owned(),
         source_snapshot_id: "20990501T000000Z".to_owned(),
         path,
-        format: ObjectFormat::ApiPages,
     };
     // The quarantine bound (an object mostly rejected stages no row) has its own tests in the export's.
     let mut source = RtMolitSource::compiled()?;
     source.max_rejected_share = 1.0;
     let contract = industrial_complex_lakehouse_contract_by_table_name(TABLE)
         .context("the table's contract")?;
-    let work = stage.directory().to_owned();
-    let staged = stage_export(&stage, contract, &object, 0, (&source, INGESTED, &work))?;
+    let staged = stage_export(&stage, contract, &object, 0, (&source, INGESTED))?;
     Ok((directory, stage, staged))
 }
 

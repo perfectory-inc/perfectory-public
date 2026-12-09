@@ -1,33 +1,24 @@
 //! The 국토교통부 실거래가 Silver load, in `DuckDB` inside the publisher (root ADR-0348, ADR-0349, ADR-0559,
 //! ADR-0616 §3-1).
 //!
-//! It was `rt_molit_real_transaction.py` (Spark). The collector lands one CSV per (dataset, 계약 달),
-//! nationwide and whole; each object is one commit of `silver.real_transaction`:
+//! It reads the data.go.kr RTMS API Bronze only (`datagokr__<kind>`, one object of raw pages per kind and 계약
+//! 달, nationwide and whole; root ADR-0348 addendum 2026-12-09, owner: the rt.molit bulk exports stay in Bronze and
+//! leave the Silver plan):
 //!
-//! - [`transcode`] turns the export's CP949 text into UTF-8 from its header line on (`encoding_rs`;
-//!   `DuckDB`'s own reader for CP949 is an extension of 290 MB per platform) and refuses an export
-//!   that has no header or names another month in its preamble. Nothing else of the file is read in
-//!   Rust: `DuckDB`'s CSV reader reads every record (`records.sql`: quoted cells, line ends inside
-//!   them, cell counts). The provider's row numbers are walked in order ([`walk_row_numbers`], the one
-//!   rule SQL cannot say without a loop), and `names.sql` gives every row its name (root ADR-0349 §2):
-//!   the sha256 of its fields less the row number and the columns filled in after the fact, plus its
-//!   rank among rows of the same name. A line that is not a row of this export is rejected with its
-//!   Bronze reference (root ADR-0364);
+//! - `api_pages` reads every item of every page into one record, its fields named by the export's headers
+//!   through the RTMS contract's `silver.fields`, and `names.sql` gives every row its name (root ADR-0349 §2): the
+//!   sha256 of its fields less the row number and the columns filled in after the fact, plus its rank among rows
+//!   of the same name. An item that is not a row of this month is rejected with its Bronze reference (root
+//!   ADR-0364);
 //! - `lots.sql` reads each row's 법정동 from its full address and the source PNU of an unmasked lot;
 //!   `real_transaction_placement_stage`'s `resolve.sql` (the one place-identity resolver's rules,
 //!   root ADR-0288 §1) carries it to the current parcel of the served edition;
 //! - the month is compared with its own current rows (`silver_changes::removal_changes_within`): a
-//!   new or changed name is appended, a current name the export no longer holds gets a removal
+//!   new or changed name is appended, a current name the object no longer holds gets a removal
 //!   marker. A cancellation is a changed row, never a removal (root ADR-0349 §3-§4).
-//!
-//! The data.go.kr RTMS API Bronze (`datagokr__<kind>`, one object of raw pages per kind and month)
-//! reads into the same tables ([`ObjectFormat::ApiPages`], `api_pages`): its items take the export's
-//! headers through the RTMS contract's `silver.fields`, so names, lots and placement are one reader
-//! for both sources (W101c, coordinator 2026-12-02). `compare-real-transaction-sources` stages both
-//! for the months asked before Silver reads the API Bronze only.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{bail, ensure, Context};
 use lakehouse_domain::LakehouseTableContract;
@@ -46,12 +37,10 @@ pub const TABLE: &str = "silver.real_transaction";
 /// The lines an export carried that are not loaded, each with its Bronze reference (root ADR-0364).
 pub const REJECTED_TABLE: &str = "silver.real_transaction_rejected";
 use crate::silver_load_plan::PLAN_SCHEMA;
-const SOURCE_PREFIX: &str = "rtmolitgokr__";
 const SOURCE_CONTRACT: &str =
     include_str!("../../../../infra/lakehouse/contracts/rt-molit-real-transaction.contract.json");
 const LOTS_SQL: &str = include_str!("rt_molit_silver_stage/lots.sql");
 const COLUMNS_SQL: &str = include_str!("rt_molit_silver_stage/columns.sql");
-const RECORDS_SQL: &str = include_str!("rt_molit_silver_stage/records.sql");
 const NAMES_SQL: &str = include_str!("rt_molit_silver_stage/names.sql");
 /// The fewest unmasked lots whose share is read (2026-11-05..08: 토지 매매 exports of about 45,000
 /// rows, all but 2 lots masked, both without a 법정동, failed every run at a share of 1.0).
@@ -62,10 +51,6 @@ pub const NOT_A_LOT: [&str; 4] = ["jibun_masked", "no_jibun", "block_lot", "prov
 /// `rt-molit-real-transaction.contract.json`, as far as the load reads it.
 #[derive(Debug)]
 pub struct RtMolitSource {
-    /// The export's text encoding (`cp949`).
-    pub encoding: String,
-    /// The first cell of the header line (`NO`).
-    pub header_first_column: String,
     /// The row number column: never identity.
     pub row_number_column: String,
     /// The columns filled in after the contract: a change in them is a new version of the same row.
@@ -113,8 +98,6 @@ impl RtMolitSource {
             })
             .unwrap_or_default();
         Ok(Self {
-            encoding: text("csv", "encoding")?,
-            header_first_column: text("csv", "header_first_column")?,
             row_number_column: text("csv", "row_number_column")?,
             mutable_columns: contract["csv"]["mutable_columns"]
                 .as_array()
@@ -136,14 +119,13 @@ impl RtMolitSource {
         })
     }
 
-    /// The Bronze source slugs the load plans, comma-separated: what the load script asks for.
+    /// The Bronze source slugs the load plans: the RTMS API's object of each dataset (root ADR-0348 addendum).
     #[must_use]
-    pub fn source_slugs(&self) -> String {
+    pub fn source_slugs(&self) -> Vec<String> {
         self.datasets
             .iter()
-            .map(|dataset| format!("{SOURCE_PREFIX}{dataset}"))
-            .collect::<Vec<_>>()
-            .join(",")
+            .map(|dataset| format!("{API_SOURCE_PREFIX}{dataset}"))
+            .collect()
     }
 
     /// The dataset's own link bound when the contract measured one, else the load's.
@@ -154,15 +136,6 @@ impl RtMolitSource {
             .copied()
             .unwrap_or(self.max_unmasked_unresolved_share)
     }
-}
-
-/// What a planned object holds.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ObjectFormat {
-    /// The rt.molit.go.kr bulk export: CP949 CSV with its preamble (`rtmolitgokr__<dataset>`).
-    ExportCsv,
-    /// The data.go.kr RTMS API pages of one (kind, month): gzip JSON lines (`datagokr__<dataset>`).
-    ApiPages,
 }
 
 /// One Bronze object a plan owes: a dataset's export of one 계약 달.
@@ -178,8 +151,6 @@ pub struct PlannedObject {
     pub source_snapshot_id: String,
     /// Where the plan downloaded it.
     pub path: PathBuf,
-    /// What it holds.
-    pub format: ObjectFormat,
 }
 
 /// The 계약 달 (`YYYYMM`) an API object's key names (`…-YYYYMM--sha256-…`, the RTMS lane's keys).
@@ -194,24 +165,6 @@ fn api_month_of(object_key: &str) -> anyhow::Result<String> {
         "{object_key} names no month (…-YYYYMM--sha256-…)"
     );
     Ok(month.to_owned())
-}
-
-/// The 계약 달 (`YYYYMM`) an object key names (`…/period=YYYY-MM/…`).
-fn month_of(object_key: &str) -> anyhow::Result<String> {
-    let month = object_key
-        .split('/')
-        .find_map(|part| part.strip_prefix("period="))
-        .filter(|period| {
-            let bytes = period.as_bytes();
-            bytes.len() == 7
-                && bytes.get(4) == Some(&b'-')
-                && bytes
-                    .iter()
-                    .enumerate()
-                    .all(|(at, byte)| at == 4 || byte.is_ascii_digit())
-        })
-        .with_context(|| format!("{object_key} names no whole month (period=YYYY-MM)"))?;
-    Ok(month.replace('-', ""))
 }
 
 /// The objects of the plans in `plan_dirs`, oldest landing first.
@@ -248,15 +201,10 @@ pub fn planned_objects(
                 .as_str()
                 .context("a planned object has no key")?;
             let slug = entry["source_slug"].as_str().unwrap_or_default();
-            let (dataset, format) = slug
-                .strip_prefix(SOURCE_PREFIX)
-                .filter(|dataset| source.datasets.contains(*dataset))
-                .map(|dataset| (dataset, ObjectFormat::ExportCsv))
-                .or_else(|| {
-                    slug.strip_prefix(API_SOURCE_PREFIX)
-                        .filter(|dataset| source.api_fields.kinds().contains(dataset))
-                        .map(|dataset| (dataset, ObjectFormat::ApiPages))
-                })
+            // Root ADR-0348 addendum 2026-12-09: the RTMS API objects only; the bulk exports stay in Bronze.
+            let dataset = slug
+                .strip_prefix(API_SOURCE_PREFIX)
+                .filter(|dataset| source.api_fields.kinds().contains(dataset))
                 .with_context(|| format!("{key}: {slug} is not a 실거래 source this load reads"))?;
             // When the export landed: its ledger row's creation (root ADR-0348 §5; a key that names
             // its bytes names no run).
@@ -271,13 +219,9 @@ pub fn planned_objects(
             objects.push(PlannedObject {
                 object_key: key.to_owned(),
                 dataset: dataset.to_owned(),
-                month: match format {
-                    ObjectFormat::ExportCsv => month_of(key)?,
-                    ObjectFormat::ApiPages => api_month_of(key)?,
-                },
+                month: api_month_of(key)?,
                 source_snapshot_id: landed.format("%Y%m%dT%H%M%SZ").to_string(),
                 path: plan_dir.join(local),
-                format,
             });
         }
     }
@@ -423,120 +367,6 @@ pub fn reference_from_loaded(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// An export in UTF-8 from its header line on, for `DuckDB`'s CSV reader.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Transcoded {
-    /// The UTF-8 file.
-    pub path: PathBuf,
-    /// The line of the Bronze object its header is on, from 1.
-    pub first_line: u32,
-}
-
-/// Writes the export `bytes` as UTF-8 from its header line on to `out`, or says why it is refused.
-///
-/// An export is refused whole (root ADR-0364) when it is not the contract's encoding, has no header
-/// line (a quoted `NO` that starts a line), or has a preamble that does not name `object`'s month.
-///
-/// Only the preamble is read here (for the month); the records are `DuckDB`'s.
-///
-/// # Errors
-/// Returns an error when the contract names an encoding the load cannot read, or `out` cannot be written.
-pub fn transcode(
-    bytes: &[u8],
-    object: &PlannedObject,
-    source: &RtMolitSource,
-    out: &Path,
-) -> anyhow::Result<Result<Transcoded, String>> {
-    ensure!(
-        source.encoding.eq_ignore_ascii_case("cp949"),
-        "the 실거래 contract names the encoding {:?}; the load reads cp949",
-        source.encoding
-    );
-    // WHATWG's EUC-KR is Microsoft's code page 949 (unified Hangul), the provider's CP949.
-    let Some(text) = encoding_rs::EUC_KR.decode_without_bom_handling_and_without_replacement(bytes)
-    else {
-        return Ok(Err("the export is not CP949 text".to_owned()));
-    };
-    let header = format!("\"{}\"", source.header_first_column);
-    let start = match text.find(&header) {
-        Some(at) if at == 0 || text[..at].ends_with(['\r', '\n']) => at,
-        _ => {
-            return Ok(Err(
-                "the export has no header line: not the provider's CSV".to_owned()
-            ))
-        }
-    };
-    let preamble = &text[..start];
-    let named = regex::Regex::new(MONTH_LINE)?
-        .captures(preamble)
-        .is_some_and(|dates| {
-            format!("{}{}", &dates[1], &dates[2]) == object.month
-                && format!("{}{}", &dates[3], &dates[4]) == object.month
-        });
-    if !named {
-        return Ok(Err(format!(
-            "the preamble does not name the month {}",
-            object.month
-        )));
-    }
-    std::fs::write(out, &text.as_bytes()[start..])
-        .with_context(|| format!("cannot write {}", out.display()))?;
-    Ok(Ok(Transcoded {
-        path: out.to_owned(),
-        first_line: u32::try_from(preamble.matches('\n').count() + 1)?,
-    }))
-}
-
-/// The preamble's line that names the export's dates (`rt_molit_real_transaction.export_lines`).
-const MONTH_LINE: &str = r"계약일자 : (\d{4})-(\d{2})-\d{2} ~ (\d{4})-(\d{2})-\d{2}";
-
-/// A record after the header, as the row-number walk reads it.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Record {
-    /// Its order in the export, the header being 1.
-    pub record: i64,
-    /// Its cell count.
-    pub cells: i64,
-    /// Its first cell, stripped: the provider's `NO`.
-    pub first_cell: String,
-    /// Whether every cell is blank.
-    pub blank: bool,
-}
-
-/// The records the provider's row numbers refuse, with why (root ADR-0364;
-/// `rt_molit_real_transaction.export_lines`).
-///
-/// The export numbers its rows 1..N. A blank record is skipped. A record whose cell count is not the
-/// header's is refused, and still took its number when it carries the one expected (a broken row of
-/// this export; another export's row did not). A record that does not carry the number expected is
-/// refused: the 2026-10-30 export carried a second export's rows after its own.
-#[must_use]
-pub fn walk_row_numbers(records: &[Record], header_cells: i64) -> Vec<(i64, String)> {
-    let mut expected = 1_i64;
-    let mut refused = Vec::new();
-    for record in records.iter().filter(|record| !record.blank) {
-        let carries_expected = record.first_cell == expected.to_string();
-        if record.cells != header_cells {
-            refused.push((
-                record.record,
-                format!("cells_{}_of_{header_cells}", record.cells),
-            ));
-            expected += i64::from(carries_expected);
-        } else if carries_expected {
-            expected += 1;
-        } else {
-            refused.push((
-                record.record,
-                format!("row_number_{}_where_{expected}", record.first_cell),
-            ));
-        }
-    }
-    refused
-}
-
-/// Cells the reader declares per record: more than any header holds (the widest export has 22).
-const READ_WIDTH: usize = 128;
-
 /// One export read into `rt_parsed_<index>` and `rt_rejected_lines_<index>`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Read {
@@ -546,110 +376,6 @@ pub struct Read {
     pub rejected: u64,
     /// The header's columns no Silver column carries, sorted.
     pub unrepresented: Vec<String>,
-}
-
-/// How `DuckDB` names a refusal of the file's content by its CSV reader (`Invalid Input Error: CSV Error on
-/// Line: …`, v2.0): the export's fault, not the run's.
-const CSV_READER_REFUSAL: &str = "CSV Error";
-
-/// Reads `transcoded` with `DuckDB`'s CSV reader, or says why the export is refused whole.
-///
-/// It leaves `rt_parsed_<index>` (the rows, named, in the Silver columns the export fills) and
-/// `rt_rejected_lines_<index>` (`source_line_number`, `raw_line`, `reason`).
-///
-/// # Errors
-/// Returns a `DuckDB` failure, or a path or load identity that holds a quote.
-// `{i}` and the other names in braces are placeholders of the SQL text, not format arguments.
-#[allow(clippy::literal_string_with_formatting_args)]
-pub fn read_export(
-    connection: &duckdb::Connection,
-    transcoded: &Transcoded,
-    object: &PlannedObject,
-    source: &RtMolitSource,
-    index: usize,
-) -> anyhow::Result<Result<Read, String>> {
-    let read_csv = crate::provider_csv::read_csv(&transcoded.path, b',', READ_WIDTH)?;
-    plain(&object.object_key, "the object key")?;
-    plain(&object.dataset, "the dataset")?;
-    plain(&object.month, "the month")?;
-    let suffix = index.to_string();
-    connection.execute_batch(COLUMNS_SQL)?;
-    if let Err(error) = connection.execute_batch(
-        &RECORDS_SQL
-            .replace("{read_csv}", &read_csv)
-            .replace("{first_line}", &transcoded.first_line.to_string())
-            .replace("{i}", &suffix),
-    ) {
-        // A file the CSV reader cannot read is the export's fault, refused whole as a malformed export is
-        // (root ADR-0364); any other failure stops the run. Incident: 2026-12-04, an officetel rent export
-        // for 2026-10 ended inside a quoted cell (cut off) and stopped the real-transaction lane.
-        let message = error.to_string();
-        if message.contains(CSV_READER_REFUSAL) {
-            return Ok(Err(format!(
-                "the CSV reader refused it: {}",
-                message.lines().next().unwrap_or_default()
-            )));
-        }
-        return Err(anyhow::Error::new(error))
-            .with_context(|| format!("DuckDB failed to read {}", object.object_key));
-    }
-    let header_cells: i64 = connection.query_row(
-        &format!("SELECT count(*) FROM rt_header_{suffix}"),
-        [],
-        |row| row.get(0),
-    )?;
-    if usize::try_from(header_cells)? >= READ_WIDTH {
-        return Ok(Err(format!(
-            "the header has {header_cells} cells, as many as the reader reads"
-        )));
-    }
-    let records = connection
-        .prepare(&format!(
-            "SELECT record, cells, coalesce(first_cell, ''), blank FROM rt_records_{suffix} ORDER BY record"
-        ))?
-        .query_map([], |row| {
-            Ok(Record {
-                record: row.get(0)?,
-                cells: row.get(1)?,
-                first_cell: row.get(2)?,
-                blank: row.get(3)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE rt_line_rejects_{suffix} (record BIGINT NOT NULL, reason VARCHAR NOT NULL);"
-    ))?;
-    {
-        let mut appender = connection.appender(&format!("rt_line_rejects_{suffix}"))?;
-        for (record, reason) in walk_row_numbers(&records, header_cells) {
-            appender.append_row(duckdb::params![record, reason])?;
-        }
-        appender.flush()?;
-    }
-    connection
-        .execute_batch(&names_sql(object, source, &suffix)?)
-        .with_context(|| format!("DuckDB failed to name the rows of {}", object.object_key))?;
-    let count = |table: &str| -> anyhow::Result<u64> {
-        let rows: i64 = connection.query_row(
-            &format!("SELECT count(*) FROM {table}_{suffix}"),
-            [],
-            |row| row.get(0),
-        )?;
-        Ok(u64::try_from(rows)?)
-    };
-    let unrepresented = connection
-        .prepare(&format!(
-            "SELECT name FROM rt_header_{suffix} \
-             WHERE name NOT IN (SELECT header FROM rt_csv_columns) \
-               AND name NOT IN (SELECT header FROM rt_known_elsewhere) ORDER BY name"
-        ))?
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<Vec<String>, _>>()?;
-    Ok(Ok(Read {
-        rows: count("rt_parsed")?,
-        rejected: count("rt_rejected_lines")?,
-        unrepresented,
-    }))
 }
 
 /// `names.sql` for export `suffix` of `object`.
@@ -707,12 +433,11 @@ pub struct Staged {
     pub quarantined: Option<String>,
 }
 
-/// Stages one planned export as `rt_deals_<index>` and `rt_rejected_<index>`.
+/// Stages one planned object as `rt_deals_<index>` and `rt_rejected_<index>`.
 ///
 /// The first holds its rows, each with the 법정동 its address names and the source PNU of its lot;
-/// the second the lines not loaded, in the rejected table's columns. The export is transcoded into
-/// `work` first ([`transcode`]). A refused export stages no row and one line 0 with its reason; a
-/// quarantined one stages no row and gains a marker line 0.
+/// the second the lines not loaded, in the rejected table's columns. A refused object stages no row and one line 0
+/// with its reason; a quarantined one stages no row and gains a marker line 0.
 ///
 /// # Errors
 /// Returns a `DuckDB` failure, an export that cannot be read, or a load identity that holds a quote.
@@ -725,30 +450,15 @@ pub fn stage_export(
     contract: &LakehouseTableContract,
     object: &PlannedObject,
     index: usize,
-    load: (&RtMolitSource, i64, &Path),
+    load: (&RtMolitSource, i64),
 ) -> anyhow::Result<Staged> {
-    let (source, ingested_at_epoch_seconds, work) = load;
+    let (source, ingested_at_epoch_seconds) = load;
     plain(&object.object_key, "the object key")?;
     plain(&object.dataset, "the dataset")?;
     plain(&object.month, "the month")?;
     plain(&object.source_snapshot_id, "the snapshot id")?;
     let connection = stage.connection();
-    let read = match object.format {
-        ObjectFormat::ExportCsv => {
-            let bytes = std::fs::read(&object.path)
-                .with_context(|| format!("cannot read {}", object.path.display()))?;
-            let utf8 = work.join(format!("rt-export-{index}.utf8.csv"));
-            let read = match transcode(&bytes, object, source, &utf8)? {
-                Ok(transcoded) => read_export(connection, &transcoded, object, source, index)?,
-                Err(reason) => Err(reason),
-            };
-            let _ = std::fs::remove_file(&utf8);
-            read
-        }
-        ObjectFormat::ApiPages => {
-            api_pages::read_api_pages(connection, object, source, &source.api_fields, index)?
-        }
-    };
+    let read = api_pages::read_api_pages(connection, object, source, &source.api_fields, index)?;
     let columns = parsed_columns(contract)?;
     let rows_table = table_name("rt_rows", index);
     let lines = table_name("rt_rejected_lines", index);
@@ -856,7 +566,7 @@ pub fn stage_export(
     })
 }
 
-/// Drops what [`read_export`] left for export `index`, once it is staged.
+/// Drops what the reader left for object `index`, once it is staged.
 fn drop_read_tables(connection: &duckdb::Connection, index: usize) -> anyhow::Result<()> {
     for table in [
         "rt_cells",

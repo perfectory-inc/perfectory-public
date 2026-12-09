@@ -63,7 +63,6 @@ mod building_register_unit_silver_export;
 mod canonical_release_proof;
 mod code_go_kr_legal_dong_collect;
 mod command_line;
-mod compare_real_transaction_sources;
 mod complex_catalog_current;
 #[cfg(unix)]
 mod courtauction_go_kr_collect;
@@ -228,8 +227,6 @@ enum Command {
     CollectDataGoKrOnbid,
     #[command(name = "collect-data-go-kr-rtms")]
     CollectDataGoKrRtms,
-    #[command(name = "compare-real-transaction-sources")]
-    CompareRealTransactionSources,
     #[command(name = "collect-vworld-parcel-edition")]
     CollectVWorldParcelEdition,
     #[command(name = "collect-vworld-dataset-sweep")]
@@ -806,7 +803,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CollectCodeGoKrLegalDong => Box::pin(code_go_kr_legal_dong_collect::run()),
         Command::CollectDataGoKrOnbid => Box::pin(data_go_kr_onbid_collect::run()),
         Command::CollectDataGoKrRtms => Box::pin(data_go_kr_rtms_collect::run()),
-        Command::CompareRealTransactionSources => Box::pin(compare_real_transaction_sources::run()),
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),
         Command::CollectVWorldDatasetSweep => Box::pin(vworld_dataset_sweep_collect::run()),
         Command::CollectVWorldDatasetFiles => Box::pin(vworld_dataset_sweep_collect::run_files()),
