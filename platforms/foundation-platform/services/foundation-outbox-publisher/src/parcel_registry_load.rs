@@ -31,6 +31,7 @@ use foundation_publisher_silver::{
     vworld_parcel_editions::valid_from_utc,
     vworld_parcel_source_contract::served_edition_view,
 };
+use foundation_shared_kernel::settings;
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::json;
 
@@ -38,7 +39,6 @@ use crate::{
     onbid_silver_load::{
         contract, head, locked, pinned, seconds, served_snapshot_id, PARCEL_SOURCE,
     },
-    public_data_control_support::required_env_value,
     silver_load_lane::TablePass,
 };
 
@@ -46,14 +46,14 @@ const PREFIX: &str = "FOUNDATION_PLATFORM_PARCEL_REGISTRY_";
 /// The AWS lane's work directory (`<env_prefix>_OUTPUT_DIR`, collect_lane.py).
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_REGISTRY_OUTPUT_DIR";
 
-fn optional(name: &str) -> Option<String> {
-    std::env::var(format!("{PREFIX}{name}"))
-        .ok()
-        .filter(|value| !value.is_empty())
+/// The step's setting `<PREFIX>name`, when it is set (a blank one is refused, root ADR-0410 R1).
+fn optional(name: &str) -> anyhow::Result<Option<String>> {
+    Ok(settings::one(&format!("{PREFIX}{name}"))?)
 }
 
+/// The step's setting `<PREFIX>name`, refused by name when unset.
 fn required(name: &str) -> anyhow::Result<String> {
-    required_env_value(&format!("{PREFIX}{name}"))
+    Ok(settings::required(&format!("{PREFIX}{name}"))?)
 }
 
 fn sido(text: &str) -> Vec<String> {
@@ -64,11 +64,11 @@ fn sido(text: &str) -> Vec<String> {
 /// caller says so (`ALLOW_NON_SERVED_EDITION=1`), as the Spark job's reader flag did.
 fn to_snapshot() -> anyhow::Result<String> {
     let served = served_snapshot_id()?;
-    let Some(asked) = optional("TO_SNAPSHOT_ID") else {
+    let Some(asked) = optional("TO_SNAPSHOT_ID")? else {
         return Ok(served);
     };
     ensure!(
-        asked == served || optional("ALLOW_NON_SERVED_EDITION").as_deref() == Some("1"),
+        asked == served || optional("ALLOW_NON_SERVED_EDITION")?.as_deref() == Some("1"),
         "{asked} is not the served edition {served}; set {PREFIX}ALLOW_NON_SERVED_EDITION=1 to read another"
     );
     Ok(asked)
@@ -161,18 +161,19 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         to_snapshot: to_snapshot()?,
         to_date: required("TO_DATE")?,
         to_sido: sido(&required("TO_SIDO")?),
-        from_sido: optional("FROM_SIDO").as_deref().map(sido),
-        from_snapshot: optional("FROM_SNAPSHOT_ID"),
-        bootstrap: optional("BOOTSTRAP").as_deref() == Some("1"),
+        from_sido: optional("FROM_SIDO")?.as_deref().map(sido),
+        from_snapshot: optional("FROM_SNAPSHOT_ID")?,
+        bootstrap: optional("BOOTSTRAP")?.as_deref() == Some("1"),
     };
     ensure!(
         request.bootstrap || request.from_snapshot.is_some(),
         "{PREFIX}FROM_SNAPSHOT_ID is required unless {PREFIX}BOOTSTRAP=1"
     );
+    let summary = optional("SUMMARY_OUTPUT")?;
     step(
         &PathBuf::from(required("STAGE_DIR")?),
         &request,
-        optional("SUMMARY_OUTPUT").as_deref(),
+        summary.as_deref(),
     )
     .await
     .map(|_| ())
@@ -186,7 +187,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 /// lineage pairs, `advance_regions`). The candidate edition's advance waits for the parcel-edition promotion
 /// controller's move to AWS.
 pub(crate) async fn run_lane() -> anyhow::Result<()> {
-    let stage_dir = PathBuf::from(required_env_value(LANE_OUTPUT_ENV)?).join("stage");
+    let stage_dir = PathBuf::from(settings::required(LANE_OUTPUT_ENV)?).join("stage");
     let snapshot = served_snapshot_id()?;
     let edition = served_edition_view(PARCEL_SOURCE)?["edition"]
         .as_str()
