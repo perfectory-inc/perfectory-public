@@ -813,8 +813,10 @@ elif args[:2] == ["secretsmanager", "describe-secret"]:
     slot = slots.get(args[args.index("--secret-id") + 1])
     print(json.dumps({"VersionIdsToStages": {slot["current"]: ["AWSCURRENT"]} if slot else {}}))
 elif args[:2] == ["secretsmanager", "put-secret-value"]:
-    assert args[args.index("--cli-input-json") + 1] == "file:///dev/stdin", args
-    request = json.loads(sys.stdin.read())
+    # The value comes on stdin through --secret-string, read once; --cli-input-json reads its file twice, so a
+    # pipe would be empty the second time (aws/aws-cli#7850).
+    assert "--cli-input-json" not in args and args[args.index("--secret-string") + 1] == "file:///dev/stdin", args
+    request = {"SecretId": args[args.index("--secret-id") + 1], "SecretString": sys.stdin.read()}
     slots = json.loads((root / "slots.json").read_text()) if (root / "slots.json").exists() else {}
     import uuid
     slots[request["SecretId"]] = {"current": str(uuid.uuid4()), "value": request["SecretString"]}

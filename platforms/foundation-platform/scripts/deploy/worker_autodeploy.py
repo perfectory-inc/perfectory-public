@@ -962,9 +962,10 @@ class CiDeploy(Deploy):
         value = "".join(secrets.choice(MINTED_ALPHABET) for _ in range(minted.length))
         self.wrangler("versions", "secret", "put", minted.binding, "--name", target.name,
                       "--message", f"autodeploy {self.commit} minting {minted.binding}"[:100], target=target, input=value)
-        put = command(["aws", "secretsmanager", "put-secret-value", "--region", minted.region,
-                       "--cli-input-json", "file:///dev/stdin", "--output", "json"],
-                      input=json.dumps({"SecretId": minted.slot, "SecretString": value}))
+        # The value on stdin through a scalar option, read once: `--cli-input-json file://` opens its file twice and
+        # a pipe is empty the second time ("Invalid JSON received", aws/aws-cli#7850).
+        put = command(["aws", "secretsmanager", "put-secret-value", "--region", minted.region, "--secret-id", minted.slot,
+                       "--secret-string", "file:///dev/stdin", "--output", "json"], input=value)
         log(f"{self.worker.id}: minted {minted.binding} into {minted.slot}")
         return json.loads(put.stdout)["VersionId"]
 
