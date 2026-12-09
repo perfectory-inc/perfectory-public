@@ -907,8 +907,152 @@ def step_lake_rebuild_drop(table):
     check(f"{table} waits for its expiry, restorable", True, bool(waiting), status=status, waiting=waiting)
 
 
+# Today's parcels against the sources that describe them (coordinator 2026-12-09, the owner's priority; W129): the
+# current polygons are each 시도's latest V-World edition of silver.parcel_boundary (valid_from_utc is the edition's
+# first day, vworld_parcel_editions.rs); a source's current rows are its contract's current_rows_sql, each row dated
+# by its edition column. Report name: (table, the SQL that dates a row).
+COVERAGE_POLYGONS = "silver.parcel_boundary"
+DATED_STRING = "coalesce(try_cast({column} AS DATE), try_strptime({column}, '%Y%m%d')::DATE)"
+COVERAGE_SOURCES = {
+    "land_register": ("silver.land_forest_ledger", DATED_STRING.format(column="data_reference_date")),
+    "land_price": ("silver.land_individual_price", DATED_STRING.format(column="data_reference_date")),
+    "land_characteristic": ("silver.land_characteristic", DATED_STRING.format(column="data_reference_date")),
+    "land_use_plan": ("silver.land_use_plan", DATED_STRING.format(column="data_reference_date")),
+    "building_register": ("silver.building_register_title", "CAST(valid_from_utc AS DATE)"),
+}
+# Why a PNU is on one side only, the first that holds:
+# - area_missing: the other side has no row in its 시군구 at all (a collection gap, not a parcel's);
+# - stale_row: the source's row is of an older edition than the source's latest in its 시군구 (a PNU the newer edition
+#   no longer has, still current because no removal came);
+# - edition_window: a recorded change of the PNU (parcel_number_change_history, parcel_lineage) falls between the two
+#   sides' editions, so one side is before it and the other after;
+# - reorganized_one_side: the PNU has a recorded change, outside that window: both editions should show it alike;
+# - no_history: neither history names the PNU.
+COVERAGE_CAUSE = """CASE
+    WHEN u.side = 'polygon_only' AND NOT u.source_area THEN 'area_missing'
+    WHEN u.side = 'source_only' AND NOT u.polygon_area THEN 'area_missing'
+    WHEN u.side = 'source_only' AND u.row_edition < u.source_edition THEN 'stale_row'
+    WHEN h.in_window THEN 'edition_window'
+    WHEN h.pnu IS NOT NULL THEN 'reorganized_one_side'
+    ELSE 'no_history' END"""
+
+
+def step_lake_parcel_coverage():
+    """How complete today's parcels are, read only: the current polygons against the land register (NA/29), the
+    individual land price (NA/6), the land characteristics (NA/4), the land use plan (NA/14) and the building register
+    (its title part's PNUs), each a count of PNUs on both sides, on the polygons only and on the source only, by 시도
+    (the PNU's first two digits), the one-side PNUs by cause (COVERAGE_CAUSE); each side's edition dates; and two
+    examples of every cause as their 시군구, editions and change, never a PNU. Each table is read on this catalog when
+    it has rows here, else on Basin."""
+    with open(TABLE_CONTRACTS, encoding="utf-8") as file:
+        contracts = json.load(file)["contracts"]
+    con = duckdb_connect()
+    con.execute("SET preserve_insertion_order=false")
+    os.environ["SHOW_ERROR_MESSAGES"] = "true"
+    ok, run = attach_both(con)
+    if not ok:
+        return
+
+    def relation(table, required=True):
+        for catalog in ("lk", "basin"):
+            status, rows = run(f"SELECT count(*) FROM (SELECT 1 FROM {catalog}.{table} LIMIT 1)")
+            if status == 200 and rows[0][0]:
+                return f"{catalog}.{table}"
+        if required:
+            check(f"{table} has rows on a catalog", "lk or basin", None)
+        else:
+            emit(note=f"coverage: {table} has no rows on either catalog, its changes are left out")
+        return None
+
+    def step(label, sql):
+        status, rows = run(sql)
+        return rows if check(label, 200, status) else None
+
+    polygons = relation(COVERAGE_POLYGONS)
+    if not polygons:
+        return
+    changes = relation("silver.parcel_number_change_history", required=False)
+    lineage = relation("silver.parcel_lineage", required=False)
+    lineage_date = DATED_STRING.format(column="effective_date")
+    recorded = [*([f"SELECT old_pnu AS pnu, changed_on AS changed, reason_code AS why FROM {changes} "
+                   "WHERE quarantine_reason IS NULL AND old_pnu IS NOT NULL",
+                   f"SELECT new_pnu, changed_on, reason_code FROM {changes} "
+                   "WHERE quarantine_reason IS NULL AND new_pnu IS NOT NULL"] if changes else []),
+                *([f"SELECT predecessor_pnu, {lineage_date}, relation FROM {lineage} WHERE predecessor_pnu IS NOT NULL",
+                   f"SELECT successor_pnu, {lineage_date}, relation FROM {lineage} WHERE successor_pnu IS NOT NULL"]
+                  if lineage else [])]
+    for label, sql in (
+            ("the polygons' editions", f"CREATE TEMP TABLE poly_edition AS SELECT sido_code, max(valid_from_utc) AS "
+                                       f"edition FROM {polygons} GROUP BY sido_code"),
+            ("the current polygons", f"CREATE TEMP TABLE poly AS SELECT DISTINCT p.pnu, CAST(e.edition AS DATE) AS "
+                                     f"edition FROM {polygons} p JOIN poly_edition e ON p.sido_code = e.sido_code "
+                                     f"AND p.valid_from_utc = e.edition WHERE p.pnu IS NOT NULL"),
+            ("the polygons' 시군구", "CREATE TEMP TABLE poly_area AS SELECT DISTINCT substr(pnu, 1, 5) AS sigungu FROM poly"),
+            ("the recorded changes", "CREATE TEMP TABLE hist (pnu VARCHAR, changed DATE, why VARCHAR)"),
+            *((("the recorded changes, read", f"INSERT INTO hist {select}") for select in recorded))):
+        if step(label, sql) is None:
+            return
+    rows = step("the polygons' editions, listed", "SELECT sido_code, CAST(edition AS DATE)::VARCHAR, "
+                "(SELECT count(*) FROM poly WHERE substr(pnu, 1, 2) = e.sido_code) FROM poly_edition e ORDER BY 1")
+    if rows is None:
+        return
+    emit(note="coverage: polygons", table=polygons, by_sido={sido: {"edition": edition, "parcels": parcels}
+                                                             for sido, edition, parcels in rows})
+    for name, (table, dated) in COVERAGE_SOURCES.items():
+        source = relation(table)
+        template = contracts[table].get("current_rows_sql")
+        if source is None or not check(f"{table} has a current-row rule", True, bool(template)):
+            continue
+        current = template.replace("{columns}", "*").replace("{source}", source).replace("{filter}", "TRUE")
+        for label, sql in (
+                (f"{name}: current PNUs", "CREATE OR REPLACE TEMP TABLE src AS SELECT pnu, max(edition) AS edition "
+                                          f"FROM (SELECT pnu, {dated} AS edition FROM ({current})) "
+                                          "WHERE pnu IS NOT NULL GROUP BY pnu"),
+                (f"{name}: editions by 시군구", "CREATE OR REPLACE TEMP TABLE src_area AS SELECT substr(pnu, 1, 5) AS "
+                                             "sigungu, max(edition) AS edition FROM src GROUP BY 1"),
+                (f"{name}: one side only", "CREATE OR REPLACE TEMP TABLE unmatched AS SELECT j.pnu, j.side, "
+                 "substr(j.pnu, 1, 5) AS sigungu, CAST(pe.edition AS DATE) AS polygon_edition, sa.edition AS "
+                 "source_edition, j.row_edition, pa.sigungu IS NOT NULL AS polygon_area, sa.sigungu IS NOT NULL AS "
+                 "source_area FROM (SELECT coalesce(p.pnu, s.pnu) AS pnu, CASE WHEN s.pnu IS NULL THEN 'polygon_only' "
+                 "ELSE 'source_only' END AS side, s.edition AS row_edition FROM poly p FULL JOIN src s ON p.pnu = s.pnu "
+                 "WHERE p.pnu IS NULL OR s.pnu IS NULL) j "
+                 "LEFT JOIN poly_edition pe ON pe.sido_code = substr(j.pnu, 1, 2) "
+                 "LEFT JOIN poly_area pa ON pa.sigungu = substr(j.pnu, 1, 5) "
+                 "LEFT JOIN src_area sa ON sa.sigungu = substr(j.pnu, 1, 5)"),
+                (f"{name}: causes", "CREATE OR REPLACE TEMP TABLE caused AS SELECT u.*, " + COVERAGE_CAUSE + " AS cause, "
+                 "h.changed, h.why FROM unmatched u LEFT JOIN (SELECT u2.pnu, bool_or(h2.changed > "
+                 "least(u2.polygon_edition, u2.source_edition) AND h2.changed <= greatest(u2.polygon_edition, "
+                 "u2.source_edition)) AS in_window, max(h2.changed) AS changed, arg_max(h2.why, h2.changed) AS why "
+                 "FROM unmatched u2 JOIN hist h2 ON h2.pnu = u2.pnu GROUP BY u2.pnu) h ON h.pnu = u.pnu")):
+            if step(label, sql) is None:
+                return
+        both = step(f"{name}: on both sides", "SELECT substr(p.pnu, 1, 2), count(*) FROM poly p JOIN src s "
+                    "ON p.pnu = s.pnu GROUP BY 1")
+        one = step(f"{name}: one side by cause", "SELECT substr(pnu, 1, 2), side, cause, count(*) FROM caused "
+                   "GROUP BY ALL")
+        editions = step(f"{name}: editions by 시도", "SELECT substr(sigungu, 1, 2), min(edition)::VARCHAR, "
+                        "max(edition)::VARCHAR, mode(edition)::VARCHAR, count(*) FROM src_area GROUP BY 1")
+        examples = step(f"{name}: examples", "SELECT side, cause, sigungu, polygon_edition::VARCHAR, "
+                        "source_edition::VARCHAR, row_edition::VARCHAR, changed::VARCHAR, why FROM (SELECT *, "
+                        "row_number() OVER (PARTITION BY side, cause ORDER BY hash(pnu)) AS n FROM caused) "
+                        "WHERE n <= 2 ORDER BY side, cause")
+        if None in (both, one, editions, examples):
+            return
+        by_sido = {}
+        for sido, count in both:
+            by_sido.setdefault(sido, {})["both"] = count
+        for sido, side, cause, count in one:
+            by_sido.setdefault(sido, {}).setdefault(side, {})[cause] = count
+        emit(note=f"coverage: {name}", table=source, by_sido=dict(sorted(by_sido.items(), key=lambda item: item[0] or "")),
+             editions={sido: {"min": low, "max": high, "most": most, "sigungu": count}
+                       for sido, low, high, most, count in editions},
+             examples=[dict(zip(("side", "cause", "sigungu", "polygon_edition", "source_edition", "row_edition",
+                                 "changed", "why"), row, strict=True)) for row in examples])
+
+
 STEPS = {
     "health": lambda: step_health(),
+    "lake-parcel-coverage": lambda: step_lake_parcel_coverage(),
     "lake-mints": lambda count, workers="50", table="silver.w109_smoke": step_lake_mints(count, workers, table),
     "lake-migrate": lambda source: step_lake_migrate(source),
     "lake-migrate-history": lambda target: step_lake_migrate_history(target),
