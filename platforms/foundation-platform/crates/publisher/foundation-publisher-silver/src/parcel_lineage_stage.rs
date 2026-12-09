@@ -38,10 +38,11 @@ pub const LINEAGE_RUN_TABLE: &str = "silver.parcel_lineage_run";
 /// ([`rules_version`]).
 pub const RULES_VERSION: &str = "parcel-lineage.v3";
 
-/// The rows of [`LINEAGE_TABLE`] every reader takes, as a relation over `raw` (the table as
-/// `Source::of` or `table_at` names it) and `runs` (its run markers, [`LINEAGE_RUN_TABLE`], the
-/// same way; none while that table holds no snapshot). Root ADR-0145 and ADR-0645, 2026-12-09
-/// addenda.
+/// The rows of [`LINEAGE_TABLE`] every reader takes, as a relation (root ADR-0145 and ADR-0645,
+/// 2026-12-09 addenda).
+///
+/// `raw` is the table as `Source::of` or `table_at` names it, `runs` its run markers
+/// ([`LINEAGE_RUN_TABLE`]) the same way, none while that table holds no snapshot.
 ///
 /// The table keeps every derivation. A bundle (edition pair and successor 시도) is read as the run
 /// its latest marker names, of the markers whose rows `raw` holds in full: a run that made no row
