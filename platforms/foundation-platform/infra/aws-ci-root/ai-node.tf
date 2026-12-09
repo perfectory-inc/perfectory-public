@@ -1,8 +1,10 @@
 # The AI node (ai-server) as a Systems Manager hybrid node (root ADR-0643, contract ci.ai_node): its service role and
 # the one Command document that may run on it. Both are this fixed layer's, applied by SSO only, so a merged change
-# can neither widen what the node may do nor change what runs on it. infra/aws makes the activations and the
-# association (the apply role may only do that, infra/aws-ci); the guard below refuses every other document, every
-# shell (SendCommand, StartSession, automation) and every document write to every CI role.
+# can neither widen what the node may do nor change what runs on it. The node's role takes no command or session and
+# reads no other document, whoever sends it (below), so the one thing that runs on the node is an association of that
+# document. infra/aws makes the activations and the association (the apply role may only do that, infra/aws-ci); the
+# guard below also refuses every other document, every shell (SendCommand, StartSession, automation) and every
+# document write to every CI role.
 
 locals {
   ai_node          = local.ci.ai_node
@@ -33,39 +35,50 @@ data "aws_iam_policy_document" "ai_node_trust" {
   }
 }
 
-# What the node may do. AmazonSSMManagedInstanceCore (v2, read 2026-12-09) but its ssm:GetParameter(s) on every
-# parameter: the node reads its own parameters only. Then the CloudWatch agent's metrics and logs, and the agent's
-# and Patch Manager's AWS-owned buckets (user guide, "SSM Agent communications with AWS managed S3 buckets"). The
-# parameters' key lets the node decrypt them through SSM by its own policy (infra/aws), not here.
+# What the node may do: the SSM agent's association path and heartbeat, then the CloudWatch agent's metrics and logs
+# and the node's own parameters. Nothing else of Systems Manager reaches the node, whichever principal of the account
+# asks (root ADR-0643, 2026-12-09 addendum), so no role, user or administrator is named here or needs to be:
+# - Run Command, Session Manager (shells and port forwarding), an automation's runCommand step and a maintenance
+#   window's task come to the agent only as messages over ssmmessages and ec2messages, which the role refuses.
+# - An association of any other document fails before it runs: the agent fetches an association's document with the
+#   node's own credentials (ssm:GetDocument), and the role reads the fixed document alone. AWS-owned documents too
+#   (Patch Manager's AWS-RunPatchBaseline, inventory, Distributor, agent updates): patching is the playbook's.
+# The association path stands without the channels (amazon-ssm-agent 3.3 source, read 2026-12-09): the message
+# service's MDS interactor initializes without calling the service and starts the command processor, which starts the
+# association processor; that lists the node's associations every 10 minutes (ssm:ListInstanceAssociations) and loads
+# each one's document (association/service LoadAssociationDetail). The refused channels leave AccessDenied lines in the
+# agent's log, paced by its stop policy. The parameters' key lets the node decrypt them through SSM by its own policy
+# (infra/aws), not here.
 data "aws_iam_policy_document" "ai_node" {
   statement {
-    sid = "BeAManagedNode"
+    sid = "RunItsAssociations"
     actions = [
       "ssm:DescribeAssociation",
-      "ssm:DescribeDocument",
-      "ssm:GetDeployablePatchSnapshotForInstance",
-      "ssm:GetDocument",
-      "ssm:GetManifest",
       "ssm:ListAssociations",
       "ssm:ListInstanceAssociations",
       "ssm:PutComplianceItems",
-      "ssm:PutConfigurePackageResult",
-      "ssm:PutInventory",
       "ssm:UpdateAssociationStatus",
       "ssm:UpdateInstanceAssociationStatus",
       "ssm:UpdateInstanceInformation",
-      "ssmmessages:CreateControlChannel",
-      "ssmmessages:CreateDataChannel",
-      "ssmmessages:OpenControlChannel",
-      "ssmmessages:OpenDataChannel",
-      "ec2messages:AcknowledgeMessage",
-      "ec2messages:DeleteMessage",
-      "ec2messages:FailMessage",
-      "ec2messages:GetEndpoint",
-      "ec2messages:GetMessages",
-      "ec2messages:SendReply",
     ]
     resources = ["*"]
+  }
+  statement {
+    sid       = "ReadItsDocument"
+    actions   = ["ssm:DescribeDocument", "ssm:GetDocument"]
+    resources = [local.ai_node_document]
+  }
+  statement {
+    sid       = "NoMessageChannel"
+    effect    = "Deny"
+    actions   = ["ec2messages:*", "ssmmessages:*"]
+    resources = ["*"]
+  }
+  statement {
+    sid           = "NoOtherDocument"
+    effect        = "Deny"
+    actions       = ["ssm:GetDocument"]
+    not_resources = [local.ai_node_document]
   }
   statement {
     sid       = "ReadItsOwnParameters"
@@ -99,12 +112,6 @@ data "aws_iam_policy_document" "ai_node" {
     sid       = "WriteItsLogs"
     actions   = ["logs:CreateLogStream", "logs:DescribeLogStreams", "logs:PutLogEvents"]
     resources = ["arn:aws:logs:${local.region}:${local.account}:log-group:${local.ai_node.log_group_prefix}*"]
-  }
-  statement {
-    sid     = "ReadTheAgentsBuckets"
-    actions = ["s3:GetObject"]
-    resources = [for bucket in ["amazon-ssm", "aws-ssm", "patch-baseline-snapshot", "aws-ssm-document-attachments"] :
-    "arn:aws:s3:::${bucket}-${local.region}/*"]
   }
 }
 

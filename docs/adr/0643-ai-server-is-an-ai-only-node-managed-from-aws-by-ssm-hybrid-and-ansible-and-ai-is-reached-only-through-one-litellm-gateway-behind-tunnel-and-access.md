@@ -53,3 +53,26 @@
 - 새 월 비용은 약 5.7 USD(계산; 설계 §7).
 - 가드: `orchestration/tests/test_aws_ci_identity.py` 의 `TheAiNode`(역할의 신뢰·경로, 자기 매개변수만, main 의 커밋만, 모든 CI 역할에 붙은 지킴 정책과 떼기 거절, 그 정책의 셸·다른 문서·역할 넘기기 거절, apply 역할의 범위)가
   이 결정이 막는 부류(병합 하나가 노드에서 아무 명령이나 돌리거나 노드의 권한을 넓히는 것)를 지킨다.
+
+## 2026-12-09 덧붙임: 노드 쪽에서 닫는다 — 어떤 주체도 고정 문서의 association 말고는 노드에 닿지 못한다 (W133, 코디네이터 결정)
+
+- 계기(W130 보고): 셸 거절(`ai_node_guard`)은 CI 역할 다섯에만 붙어 있다. 실측(2026-12-09, 읽기 전용 `simulate-principal-policy`, 서비스 연결 역할을 뺀 역할 124개, IAM 사용자 없음, 등록된 노드 없음):
+  노드에 `SendCommand`·`StartSession`·`CreateAssociation`·`UpdateAssociation`·`StartAutomationExecution` 을 할 수 있는 것은 SSO `AdministratorAccess` 와 `OrganizationAccountAccessRole` 둘이다.
+  121개는 작업 경계·지킴 정책이 명시적으로 막았고, IAM 파이프라인 역할(`perfectory-ci-iam`)은 허용이 없어서 막혔을 뿐이다. 주체 이름을 늘어놓아 막으면 새 역할·사용자가 생길 때마다 구멍이 다시 난다.
+- 결정: 거절을 주체가 아니라 노드의 역할(`infra/aws-ci-root/ai-node.tf` 의 `ai_node`)에 둔다. 누가 보내든 같다.
+  1. **메시지 통로가 없다.** `ssmmessages:*`·`ec2messages:*` 를 거절한다. Run Command, Session Manager(셸·포트 포워딩), 자동화의 runCommand 단계, 유지 관리 창의 작업은 에이전트에 이 통로로만 온다.
+  2. **고정 문서 말고는 읽지 못한다.** `ssm:GetDocument` 는 `perfectory-ai-node-converge` 에만 허용하고 나머지는 거절한다. 에이전트는 association 의 문서를 노드의 자격으로 가져오므로,
+     다른 문서(AWS 소유 포함)의 association 은 돌기 전에 실패한다.
+  3. **association 길은 그대로 선다**(amazon-ssm-agent 3.3 소스, 2026-12-09 읽음). 메시지 서비스의 MDS 상호작용기는 서비스를 부르지 않고 초기화되어 명령 처리기를 띄우고, 그 처리기가 association 처리기를 띄운다.
+     association 처리기는 10분마다 `ListInstanceAssociations` 로 노드의 association 을 읽고 `GetDocument` 로 문서를 가져온다.
+  4. 정책에서 그 길에 쓰이지 않는 것도 뺀다: Patch Manager·Distributor·인벤토리의 호출, 에이전트의 AWS 소유 S3 버킷.
+- 바뀌는 것:
+  - **사람의 셸은 없다**(위 Consequences 의 Session Manager 를 대신한다). 비상시에는 고정층 PR 로 통로를 잠시 열고 SSO 로 적용하거나, 기기 앞에서 한다.
+  - **Patch Manager 는 쓰지 않는다**(결정 4 의 패치를 대신한다). `AWS-RunPatchBaseline` 도 다른 문서이고, 패치 기준선의 원천 저장소를 바꿀 수 있는 주체는 노드에 root 로 패키지를 깔 수 있다.
+    패치는 플레이북이 한다(Ubuntu 무인 업그레이드, 계약이 핀한 패키지 제외). 아직 없으므로 후속 작업이다.
+  - association 을 바꾸면 노드는 다음 목록 읽기(10분 안)에 그것을 돌린다. 즉시 실행(`StartAssociationsOnce`)은 메시지 통로로 오므로 닿지 않는다.
+  - 거절된 통로는 에이전트 로그에 AccessDenied 를 남긴다. 간격은 에이전트의 중지 정책이 둔다.
+  - 월 비용에서 Session Manager(약 0.5 USD)가 빠져 약 5.2 USD 가 된다.
+- 남는 것: 계정 관리자(SSO `AdministratorAccess`, `OrganizationAccountAccessRole`)는 고정 문서와 노드 역할을 고칠 수 있다(같은 실측).
+  고정층을 적용하는 주체가 그들이다. 계정 안에서 그들을 막을 수 있는 것은 조직 관리 계정의 SCP 뿐이고, 이 결정은 그것을 다루지 않는다. 그들이 고치면 고정층 계획에 드리프트로 보인다.
+- 가드: `orchestration/tests/test_aws_ci_identity.py` 의 `TheAiNode.test_whoever_asks_nothing_reaches_the_node_but_an_association_of_its_document`(허용에 통로가 없고, 통로와 다른 문서의 명시적 거절, 문서를 읽는 허용은 고정 문서 하나, association 길의 호출은 남음).
