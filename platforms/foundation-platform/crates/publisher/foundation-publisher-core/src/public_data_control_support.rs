@@ -2,7 +2,6 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
 };
 
 use anyhow::{bail, Context};
@@ -65,127 +64,14 @@ pub fn env_path(name: &str, default: &str) -> anyhow::Result<PathBuf> {
     Ok(PathBuf::from(value))
 }
 
-/// Reads an optional environment variable, returning the trimmed value or `None` when the variable
-/// is unset or blank (whitespace-only). This is the single shared env reader for the crate; every
-/// other typed helper below funnels through it so trimming/blank/error semantics stay identical.
+/// A required setting read by its name alone (`settings::required`), for the files that still name
+/// it this way: `legal_dong_pairing_load`, `parcel_registry_load` and `tile_assets` in the outbox
+/// publisher. It goes when they declare their settings (root ADR-0410 R1).
 ///
 /// # Errors
-/// Bails when the variable is present but not valid Unicode.
-pub fn optional_env_value(name: &str) -> anyhow::Result<Option<String>> {
-    match env::var(name) {
-        Ok(value) => {
-            let trimmed = value.trim();
-            if trimmed.is_empty() {
-                Ok(None)
-            } else {
-                Ok(Some(trimmed.to_owned()))
-            }
-        }
-        Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    }
-}
-
-/// Reads a required environment variable (trimmed). Bails when unset or blank.
-///
-/// # Errors
-/// Bails when the variable is unset/blank, or present but not valid Unicode.
+/// Refuses the run when the variable is unset, blank or not UTF-8.
 pub fn required_env_value(name: &str) -> anyhow::Result<String> {
-    optional_env_value(name)?.with_context(|| format!("{name} is required"))
-}
-
-/// Reads an optional unsigned 64-bit env value (trimmed). `None` when unset/blank.
-///
-/// # Errors
-/// Bails when the value is not a valid `u64`.
-pub fn optional_u64_env(name: &str) -> anyhow::Result<Option<u64>> {
-    optional_env_value(name)?
-        .map(|raw| raw.parse::<u64>())
-        .transpose()
-        .with_context(|| format!("{name} must be an unsigned integer"))
-}
-
-/// Reads an optional unsigned 32-bit env value (trimmed). `None` when unset/blank.
-///
-/// # Errors
-/// Bails when the value is not a valid `u32`.
-pub fn optional_u32_env(name: &str) -> anyhow::Result<Option<u32>> {
-    optional_env_value(name)?
-        .map(|raw| raw.parse::<u32>())
-        .transpose()
-        .with_context(|| format!("{name} must be an unsigned integer"))
-}
-
-/// Reads an optional unsigned pointer-sized env value (trimmed). `None` when unset/blank.
-///
-/// # Errors
-/// Bails when the value is not a valid `usize`.
-pub fn optional_usize_env(name: &str) -> anyhow::Result<Option<usize>> {
-    optional_env_value(name)?
-        .map(|raw| raw.parse::<usize>())
-        .transpose()
-        .with_context(|| format!("{name} must be an unsigned integer"))
-}
-
-/// Reads an optional, strictly-positive `u32` env value (trimmed). `None` when unset/blank.
-///
-/// # Errors
-/// Bails when the value is not a valid `u32` or is zero.
-pub fn optional_positive_u32_env(name: &str) -> anyhow::Result<Option<u32>> {
-    match optional_u32_env(name)? {
-        Some(0) => bail!("{name} must be greater than zero"),
-        value => Ok(value),
-    }
-}
-
-/// Reads an optional boolean env value (trimmed). Accepts `1`/`true`/`TRUE` and `0`/`false`/`FALSE`.
-/// `None` when unset/blank.
-///
-/// # Errors
-/// Bails when the value is not one of the accepted tokens.
-pub fn optional_bool_env(name: &str) -> anyhow::Result<Option<bool>> {
-    optional_env_value(name)?
-        .map(|raw| match raw.as_str() {
-            "1" | "true" | "TRUE" => Ok(true),
-            "0" | "false" | "FALSE" => Ok(false),
-            _ => bail!("{name} must be one of 1, 0, true, false"),
-        })
-        .transpose()
-}
-
-/// Reads an optional duration-in-seconds env value (a `u64` count of seconds). `None` when
-/// unset/blank.
-///
-/// # Errors
-/// Bails when the value is not a valid `u64`.
-pub fn optional_duration_seconds_env(name: &str) -> anyhow::Result<Option<Duration>> {
-    optional_u64_env(name).map(|value| value.map(Duration::from_secs))
-}
-
-/// Reads an optional duration-in-milliseconds env value (a `u64` count of millis). `None` when
-/// unset/blank.
-///
-/// # Errors
-/// Bails when the value is not a valid `u64`.
-pub fn optional_duration_millis_env(name: &str) -> anyhow::Result<Option<Duration>> {
-    optional_u64_env(name).map(|value| value.map(Duration::from_millis))
-}
-
-/// Reads an optional comma-separated env value into a vector of trimmed, non-empty parts. `None`
-/// when the variable itself is unset/blank.
-///
-/// # Errors
-/// Bails when the variable is present but not valid Unicode.
-pub fn optional_csv_env(name: &str) -> anyhow::Result<Option<Vec<String>>> {
-    optional_env_value(name).map(|value| {
-        value.map(|raw| {
-            raw.split(',')
-                .map(str::trim)
-                .filter(|part| !part.is_empty())
-                .map(ToOwned::to_owned)
-                .collect()
-        })
-    })
+    Ok(foundation_shared_kernel::settings::required(name)?)
 }
 
 /// Validates a `*_SOURCE_SLUG` env override against the canonical generator slug, failing fast at
@@ -364,67 +250,8 @@ fn strip_utf8_bom(bytes: &[u8]) -> &[u8] {
 }
 
 #[cfg(test)]
-mod env_helper_tests {
-    use super::{
-        bronze_force_refetch_enabled, optional_bool_env, optional_csv_env, optional_env_value,
-        optional_positive_u32_env, optional_u64_env, required_env_value, BRONZE_FORCE_REFETCH_ENV,
-    };
-
-    // Each test uses a unique env-var name so the (concurrent) test runner never shares mutable
-    // state between tests.
-
-    #[test]
-    fn optional_env_value_trims_and_treats_blank_as_unset() -> anyhow::Result<()> {
-        let name = "FOUNDATION_PLATFORM_ENV_HELPER_TEST_TRIM";
-        std::env::set_var(name, "  spaced-value  ");
-        assert_eq!(optional_env_value(name)?, Some("spaced-value".to_owned()));
-        std::env::set_var(name, "   ");
-        assert_eq!(optional_env_value(name)?, None);
-        std::env::remove_var(name);
-        assert_eq!(optional_env_value(name)?, None);
-        Ok(())
-    }
-
-    #[test]
-    fn required_env_value_bails_when_blank() {
-        let name = "FOUNDATION_PLATFORM_ENV_HELPER_TEST_REQUIRED";
-        std::env::set_var(name, "   ");
-        let error = required_env_value(name).expect_err("blank must be treated as missing");
-        assert!(error.to_string().contains("is required"), "{error}");
-        std::env::remove_var(name);
-    }
-
-    #[test]
-    fn optional_u64_env_parses_trimmed_digits() -> anyhow::Result<()> {
-        let name = "FOUNDATION_PLATFORM_ENV_HELPER_TEST_U64";
-        std::env::set_var(name, "  42 ");
-        assert_eq!(optional_u64_env(name)?, Some(42));
-        std::env::set_var(name, "nope");
-        assert!(optional_u64_env(name).is_err());
-        std::env::remove_var(name);
-        Ok(())
-    }
-
-    #[test]
-    fn optional_positive_u32_env_rejects_zero() {
-        let name = "FOUNDATION_PLATFORM_ENV_HELPER_TEST_POSITIVE";
-        std::env::set_var(name, "0");
-        assert!(optional_positive_u32_env(name).is_err());
-        std::env::remove_var(name);
-    }
-
-    #[test]
-    fn optional_bool_env_accepts_known_tokens() -> anyhow::Result<()> {
-        let name = "FOUNDATION_PLATFORM_ENV_HELPER_TEST_BOOL";
-        std::env::set_var(name, "true");
-        assert_eq!(optional_bool_env(name)?, Some(true));
-        std::env::set_var(name, "0");
-        assert_eq!(optional_bool_env(name)?, Some(false));
-        std::env::set_var(name, "maybe");
-        assert!(optional_bool_env(name).is_err());
-        std::env::remove_var(name);
-        Ok(())
-    }
+mod bronze_force_refetch_tests {
+    use super::{bronze_force_refetch_enabled, BRONZE_FORCE_REFETCH_ENV};
 
     #[test]
     fn bronze_force_refetch_defaults_off_and_honors_the_flag() -> anyhow::Result<()> {
@@ -458,18 +285,6 @@ mod env_helper_tests {
             Some(value) => std::env::set_var(BRONZE_FORCE_REFETCH_ENV, value),
             None => std::env::remove_var(BRONZE_FORCE_REFETCH_ENV),
         }
-        Ok(())
-    }
-
-    #[test]
-    fn optional_csv_env_splits_and_trims_parts() -> anyhow::Result<()> {
-        let name = "FOUNDATION_PLATFORM_ENV_HELPER_TEST_CSV";
-        std::env::set_var(name, " a , b ,, c ");
-        assert_eq!(
-            optional_csv_env(name)?,
-            Some(vec!["a".to_owned(), "b".to_owned(), "c".to_owned()])
-        );
-        std::env::remove_var(name);
         Ok(())
     }
 }
