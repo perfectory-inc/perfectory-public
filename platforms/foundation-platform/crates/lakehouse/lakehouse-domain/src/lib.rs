@@ -55,8 +55,6 @@ mod unit_price_panel;
 /// Provider-neutral table contracts.
 pub mod lakehouse;
 
-/// Provider-neutral Lakehouse lineage event contract.
-
 /// Provider-neutral Lakehouse quality-rule contract and evaluator.
 pub mod lakehouse_quality;
 
