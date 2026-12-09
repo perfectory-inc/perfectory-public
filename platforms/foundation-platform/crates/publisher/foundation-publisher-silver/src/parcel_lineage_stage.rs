@@ -32,6 +32,27 @@ pub const LINEAGE_TABLE: &str = "silver.parcel_lineage";
 /// of a 동 code no pair carries (2026-12-08, root ADR-0145 §2) stays v2: it changes only the groups
 /// v2 refused, which hold no row, so no group already derived is derived again.
 pub const RULES_VERSION: &str = "parcel-lineage.v2";
+
+/// The rows of [`LINEAGE_TABLE`] every reader takes, as a relation over `raw` (the table as
+/// `Source::of` or `table_at` names it; root ADR-0145 2026-12-09 addendum).
+///
+/// The table keeps every derivation: a group derived again under new rules holds the rows of both.
+/// Per edition pair and successor 시도 this is the rows of the newest rules that derived it
+/// (`rules_version` is `parcel-lineage.v<N>`), so a reader never mixes two rule sets and a group the
+/// new rules have not reached yet is read under the old ones; the stewards' rows are read beside
+/// them. No reader reads the table any other way (`tests.rs`'s guard).
+#[must_use]
+pub fn current_lineage(raw: &str) -> String {
+    format!(
+        "(SELECT * EXCLUDE (rules_rank, newest_rank) FROM (\
+           SELECT *, max(rules_rank) OVER (PARTITION BY from_snapshot_id, to_snapshot_id, \
+             substr(successor_pnu, 1, 2)) AS newest_rank \
+           FROM (SELECT *, CASE WHEN coalesce(evidence_kind, '') = 'steward' THEN NULL \
+                   ELSE TRY_CAST(regexp_extract(rules_version, '^parcel-lineage[.]v([0-9]+)$', 1) AS INTEGER) \
+                 END AS rules_rank FROM {raw})) \
+         WHERE coalesce(evidence_kind, '') = 'steward' OR rules_rank = newest_rank)"
+    )
+}
 /// The catalog name the Spark job's provenance spelled its inputs under; part of the run id.
 const PROVENANCE_CATALOG: &str = "lakehouse";
 
@@ -482,5 +503,7 @@ pub fn stage_group(
     })
 }
 
+#[cfg(test)]
+mod reader_tests;
 #[cfg(test)]
 mod tests;

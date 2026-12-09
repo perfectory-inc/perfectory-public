@@ -83,3 +83,20 @@
   낸다(픽스처의 행이 바뀌지 않음). 버전을 올리면 보관 확인이 모든 묶음을 다시 파생한다.
 - 구현: `parcel_lineage_stage/derive.sql`(`late_pairs`, `quarantined`, `quarantine_links`), 요약의 `Quarantine`, 파생 명령과 레인의 보고;
   기준 커널 `parcel_lineage.py` 도 같은 규칙(`late_official_pairs`, `quarantine_links`)이다.
+
+## 2026-12-09 덧붙임: §2 — 계보를 읽는 곳은 모두 한 읽기(`current_lineage`)를 거친다 (W134, 코디네이터 결정)
+
+`silver.parcel_lineage` 는 모든 도출을 쌓는다. 규칙 판이 바뀌면 같은 묶음에 옛 규칙의 행과 새 규칙의 행이 함께 남는다(root ADR-0645 의
+`parcel-lineage.v3` 가 그렇게 된다). 원 표를 그대로 읽는 곳은 두 규칙을 섞는다. 2026-12-09 운영 표는 v2 행만 있다(6,443,853 행, 판 쌍 3,
+묶음 44). 그래서 지금은 섞이지 않지만, v3 가 첫 묶음을 쓰는 순간부터 섞인다.
+
+- **한 읽기.** `parcel_lineage_stage::current_lineage` 가 판 쌍과 후계 시도마다 그것을 도출한 가장 새 규칙의 행을 낸다. 스튜어드 행은 함께
+  낸다. 새 규칙이 아직 닿지 않은 묶음은 옛 규칙으로 읽힌다. 그래서 새 규칙이 묶음을 차례로 다시 도출하는 동안에도 읽는 쪽에 빈 묶음이 생기지
+  않는다.
+- **읽는 곳.** 법원경매·공매 배치(`court_kind_stage`, `onbid_kind_stage`), 실거래 배치(`real_transaction_versions_stage`), 필지 ID
+  등록부(`parcel_registry_stage`). 표 이름은 `parcel_lineage_stage::LINEAGE_TABLE` 하나이고, 나머지 상수는 그것을 가리킨다. by-PNU 패널은
+  계보를 읽지 않는다(`lineage_json` 은 비어 있다).
+- **가드.** `parcel_lineage_stage/reader_tests.rs` 의 `every_lineage_reader_goes_through_current_lineage` 가 이 크레이트·by-PNU 크레이트·
+  출판 서비스의 소스에서 `current_lineage` 를 거치지 않는 계보 읽기와, 표 이름을 다시 적은 곳을 거부한다. 예외는 도출 자신의 확인
+  (`parcel_lineage_schedule.rs`)과, 스튜어드와 함께 빠지는 검토 큐·결정 접기다(root ADR-0645 §8).
+- 실거래·경매·공매의 계보 걷기는 새 규칙의 `jibun_change`·`parcel_number_change` 도 같은 땅으로 본다(`lineage_carry::IDENTITY_RELATIONS`).

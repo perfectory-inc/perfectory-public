@@ -74,7 +74,8 @@ fn setup(connection: &Connection, rounds: &[String]) -> anyhow::Result<()> {
          CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
            new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
          CREATE OR REPLACE TABLE silver_parcel_lineage (predecessor_pnu VARCHAR, successor_pnu VARCHAR, \
-           relation VARCHAR, grade VARCHAR, evidence_kind VARCHAR, evidence_ref VARCHAR); \
+           relation VARCHAR, grade VARCHAR, evidence_kind VARCHAR, evidence_ref VARCHAR, \
+           from_snapshot_id VARCHAR, to_snapshot_id VARCHAR, rules_version VARCHAR); \
          CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, place_id VARCHAR, code VARCHAR, \
            valid_from VARCHAR, valid_to VARCHAR); \
          INSERT INTO gold_place_id_bridge VALUES ('parcel', 'P-1', '{PNU}', '2099-01-01', NULL); \

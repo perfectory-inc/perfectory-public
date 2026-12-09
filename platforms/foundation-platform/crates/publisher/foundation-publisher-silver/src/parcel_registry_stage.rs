@@ -33,7 +33,7 @@ pub const TABLE: &str = "silver.parcel_registry";
 /// The cadastral parcels, an edition per `source_snapshot_id`.
 pub const BOUNDARY_TABLE: &str = "silver.parcel_boundary";
 /// The lineage between two editions.
-pub const LINEAGE_TABLE: &str = "silver.parcel_lineage";
+pub const LINEAGE_TABLE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
 /// `parcel_identity.ID_RULES_VERSION`.
 pub const ID_RULES_VERSION: &str = "parcel-identity.v1";
 
@@ -350,7 +350,9 @@ pub fn advance_regions(
         .filter(|(_, _, holds)| *holds)
         .map(|(sido, _, _)| sido.clone())
         .collect::<BTreeSet<_>>();
-    let lineage = crate::duckdb_parquet_stage::table_at(LINEAGE_TABLE, lineage_pin)?;
+    let lineage = crate::parcel_lineage_stage::current_lineage(
+        &crate::duckdb_parquet_stage::table_at(LINEAGE_TABLE, lineage_pin)?,
+    );
     let mut pairs = connection.prepare(&format!(
         "SELECT DISTINCT from_snapshot_id FROM {lineage} WHERE to_snapshot_id = {to}"
     ))?;
@@ -887,7 +889,9 @@ fn carried_step(
              CREATE OR REPLACE TEMP TABLE lineage_pair AS SELECT {LINEAGE_COLUMNS} FROM lineage_read;",
             literal(from),
             literal(&request.to_snapshot),
-            pinned = crate::duckdb_parquet_stage::table_at(LINEAGE_TABLE, pin)?
+            pinned = crate::parcel_lineage_stage::current_lineage(
+                &crate::duckdb_parquet_stage::table_at(LINEAGE_TABLE, pin)?
+            )
         ))
         .context("DuckDB failed to read the lineage pair")?;
     let lineage_runs = text_rows(

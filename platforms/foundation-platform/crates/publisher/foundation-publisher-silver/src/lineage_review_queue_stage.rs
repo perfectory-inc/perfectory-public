@@ -27,7 +27,7 @@ use crate::lineage_steward_read::{
 use crate::parcel_nearby_stage::Source;
 
 /// The parcel lineage the parcel unit reads.
-pub const LINEAGE_SOURCE: &str = "silver.parcel_lineage";
+pub const LINEAGE_SOURCE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
 /// The unit of a parcel's lineage question.
 pub const PARCEL_UNIT: &str = "parcel";
 /// The unit of a source row no resolver could place.
