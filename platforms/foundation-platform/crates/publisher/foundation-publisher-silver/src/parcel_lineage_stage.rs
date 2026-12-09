@@ -1,16 +1,15 @@
 //! Derives `silver.parcel_lineage` for one pair of parcel editions and one group of sido prefixes.
 //!
-//! Which old parcel became which new parcel, and on what evidence (root ADR-0113 §1·§4·§5), in
-//! `DuckDB` inside the publisher (root ADR-0559): it was the Spark job
-//! `parcel_lineage_to_silver.py`, whose Python kernels read both editions of a group on the
-//! driver. `inputs.sql` reads the pinned inputs from the lakehouse once; `derive.sql` holds every
-//! rule the scheduled derivation applies (the 동 pairs of the code change table, lots carried
-//! under a paired 동, what the land movement history states, the provider's official old -> new
-//! PNU records, and area and category that single a pair out); the caller appends the staged file once
+//! Which old parcel became which new parcel, and from which official record (root ADR-0113 §1,
+//! ADR-0645 §3), in `DuckDB` inside the publisher (root ADR-0559). `inputs.sql` reads the pinned
+//! inputs from the lakehouse once; `derive.sql` holds every rule: a lot carried under its official 동
+//! pair, a registration conversion both parcels' lines state, a number change the new parcel's line
+//! states, and a `VWorld` 30527 parcel record, each a link only when both of its ends have no other
+//! counterpart. The caller appends the staged file once
 //! (`foundation_publisher_core::lakehouse_data_commit`).
 //!
-//! The run id is the digest of the inputs, as the Spark job computed it, so a group derived by
-//! either engine from the same pins names the same run and the append's re-run guard skips it.
+//! The run id is the digest of the pins and rules, so a group derived again from the same pins
+//! names the same run and the append's re-run guard skips it.
 
 use std::fmt::Write as _;
 
@@ -18,7 +17,7 @@ use anyhow::{ensure, Context};
 use chrono::{DateTime, Utc};
 use duckdb::Connection;
 use foundation_publisher_core::lakehouse_data_commit::{StagedFile, TableShape};
-use lakehouse_domain::SILVER_LAND_TRANSFER_HISTORY;
+use lakehouse_domain::SILVER_LAND_TRANSFER_RELATION;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -28,10 +27,10 @@ use crate::duckdb_parquet_stage::DuckDbParquetStage;
 pub const LINEAGE_TABLE: &str = "silver.parcel_lineage";
 /// The rules a row was derived under; a group is derived once per pair, group and rules version.
 ///
-/// v2 (2026-11-25): the `VWorld` 30527 records are official links (root ADR-0113 §4). The quarantine
-/// of a 동 code no pair carries (2026-12-08, root ADR-0145 §2) stays v2: it changes only the groups
-/// v2 refused, which hold no row, so no group already derived is derived again.
-pub const RULES_VERSION: &str = "parcel-lineage.v2";
+/// v2 (2026-11-25): the `VWorld` 30527 records are official links (root ADR-0113 §4).
+/// v3 (2026-12-09, root ADR-0645 §3): only the four official links, each one to one; no grade but
+/// `official`, no review item, and the earliest pair's window opens at the start of the history.
+pub const RULES_VERSION: &str = "parcel-lineage.v3";
 
 /// The rows of [`LINEAGE_TABLE`] every reader takes, as a relation over `raw` (the table as
 /// `Source::of` or `table_at` names it; root ADR-0145 2026-12-09 addendum).
@@ -62,9 +61,6 @@ const PROVENANCE_CATALOG: &str = "lakehouse";
 
 const INPUTS_SQL: &str = include_str!("parcel_lineage_stage/inputs.sql");
 const DERIVE_SQL: &str = include_str!("parcel_lineage_stage/derive.sql");
-/// What Python's `str.strip()` and `\s` take for white space, as a regular expression class body:
-/// the history texts were parsed with those, and RE2's `\s` is ASCII only.
-const WHITE_SPACE_CLASS: &str = r"\s\x{0B}\x{1C}-\x{1F}\x{85}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}";
 
 /// One derivation: a pair of editions and the sido prefixes whose parcels pair with each other.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -81,6 +77,9 @@ pub struct LineageGroup {
     pub from_sido: Vec<String>,
     /// Two-digit sido prefixes of the later edition's parcels.
     pub to_sido: Vec<String>,
+    /// The earliest pair of the editions: its window opens at the start of the history, so a link
+    /// dated before the first edition is read too (root ADR-0645 §3).
+    pub from_start: bool,
 }
 
 /// The Iceberg snapshots a pair's inputs are read at, pinned once per pair.
@@ -90,26 +89,23 @@ pub struct LineagePins {
     pub boundaries: i64,
     /// `silver.legal_dong_code_change`.
     pub code_changes: i64,
-    /// `silver.land_transfer_history`.
-    pub history: i64,
+    /// `silver.land_transfer_relation`.
+    pub relations: i64,
     /// `silver.parcel_number_change_history`.
     pub number_changes: i64,
 }
 
-/// The lots of 동 codes no pair carries, quarantined one by one instead of refusing their group.
+/// The 동 codes no official pair carries (root ADR-0645 §4(e)).
 ///
-/// Codes that held parcels before and none after with no pair to carry them, in the window or
-/// (official) before it (root ADR-0145 §2's 2026-12-08 addendum, coordinator W121g). Each lot with
-/// one candidate is a `needs_review` link the steward queue shows.
+/// Codes that held parcels before and none after, with no pair in the window and no official one
+/// before it. Their lots stay unlinked; the run names the codes and counts the lots, and waits for
+/// no one.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
-pub struct Quarantine {
+pub struct Unpaired {
     /// Every such code, sorted.
     pub codes: Vec<String>,
-    /// Their lots no other rule links.
+    /// Their lots no link names.
     pub lots: u64,
-    /// Of those, the ones with no single candidate (no parcel, or several, appeared with the same
-    /// lot number in the same 시군구), sorted: no queue item names them, so the run does.
-    pub without_candidate: Vec<String>,
 }
 
 /// What one derivation found, for the run's summary and the Slack line.
@@ -119,13 +115,12 @@ pub struct LineageSummary {
     pub reconciliation: Reconciliation,
     /// Links per relation.
     pub links_by_relation: std::collections::BTreeMap<String, u64>,
-    /// Links per grade.
-    pub links_by_grade: std::collections::BTreeMap<String, u64>,
-    /// Parcels whose last day before the window, or in it, holds more than one set of facts; the
-    /// history's own sequence orders them.
-    pub same_day_facts: u64,
-    /// The lots of codes no pair carries.
-    pub quarantined: Quarantine,
+    /// What the window's sources said that made no link, per reason (root ADR-0645 §3): a conversion
+    /// only one parcel's line states, a claim that is not one to one, a link whose end another link
+    /// also reaches (`ambiguous_<relation>`), and the 동 pairs not from an official source.
+    pub not_linked: std::collections::BTreeMap<String, u64>,
+    /// The codes no official pair carries.
+    pub unpaired: Unpaired,
 }
 
 /// The count reconciliation of one derivation (`parcel_lineage.reconcile`).
@@ -141,9 +136,9 @@ pub struct Reconciliation {
     pub vanished: u64,
     /// Parcels of the later edition no earlier lot reached.
     pub appeared: u64,
-    /// Vanished parcels a non-pending link names as predecessor.
+    /// Vanished parcels a link names as predecessor.
     pub vanished_explained: u64,
-    /// Appeared parcels a non-pending link names as successor.
+    /// Appeared parcels a link names as successor.
     pub appeared_explained: u64,
     /// Whether the counts balance.
     pub balanced: bool,
@@ -166,8 +161,9 @@ pub struct StagedLineage {
 ///
 /// The text is the one `parcel_lineage_to_silver.derivation_run_id` hashed (`json.dumps(provenance,
 /// sort_keys=True, separators=(",", ":"))`), with the number change history among the Iceberg inputs
-/// since rules v2. A run without building-register or ownership inputs, the only kind the schedule
-/// ever made, has `null` for them.
+/// since rules v2, and the relation lines in place of the history and `from_start` since v3. A run
+/// without building-register or ownership inputs, the only kind the schedule ever made, has `null`
+/// for them.
 ///
 /// # Errors
 /// Refuses a value that is not what the job's parser admitted (a snapshot id, a date, a sido
@@ -202,17 +198,18 @@ pub fn derivation_run_id(group: &LineageGroup, pins: LineagePins) -> anyhow::Res
     write!(
         key,
         "{{\"building_source_snapshot_ids\":{{\"from\":null,\"to\":null}},\"from_date\":\"{}\",\"from_sido\":[{}],\
-         \"from_snapshot_id\":\"{}\",\"iceberg_inputs\":{{\"boundaries_from\":{},\"boundaries_to\":{},\
-         \"code_changes\":{},\"history\":{},\"number_changes\":{}}},\"ownership_sha256\":{{\"new\":null,\"old\":null}},\
+         \"from_snapshot_id\":\"{}\",\"from_start\":{},\"iceberg_inputs\":{{\"boundaries_from\":{},\"boundaries_to\":{},\
+         \"code_changes\":{},\"number_changes\":{},\"relations\":{}}},\"ownership_sha256\":{{\"new\":null,\"old\":null}},\
          \"rules_version\":\"{RULES_VERSION}\",\"to_date\":\"{}\",\"to_sido\":[{}],\"to_snapshot_id\":\"{}\"}}",
         group.from_date,
         sido(&group.from_sido)?,
         group.from_snapshot_id,
+        group.from_start,
         input("silver.parcel_boundary", pins.boundaries),
         input("silver.parcel_boundary", pins.boundaries),
         input("silver.legal_dong_code_change", pins.code_changes),
-        input("silver.land_transfer_history", pins.history),
         input("silver.parcel_number_change_history", pins.number_changes),
+        input(SILVER_LAND_TRANSFER_RELATION.table_name, pins.relations),
         group.to_date,
         sido(&group.to_sido)?,
         group.to_snapshot_id,
@@ -281,12 +278,12 @@ pub fn load_inputs(
     let connection = stage.connection();
     let mut all_sido = group.from_sido.clone();
     all_sido.extend(group.to_sido.iter().cloned());
-    let current_history = history_rows(
+    let current_relations = relation_rows(
         connection,
         &crate::duckdb_parquet_stage::table_at_in(
             catalog,
-            SILVER_LAND_TRANSFER_HISTORY.table_name,
-            pins.history,
+            SILVER_LAND_TRANSFER_RELATION.table_name,
+            pins.relations,
         )?,
         &in_sido("pnu", &all_sido)?,
     )?;
@@ -315,7 +312,7 @@ pub fn load_inputs(
                 pins.code_changes,
             )?,
         )
-        .replace("{history}", &current_history)
+        .replace("{relations}", &current_relations)
         .replace(
             "{number_changes}",
             &crate::duckdb_parquet_stage::table_at_in(
@@ -334,36 +331,34 @@ pub fn load_inputs(
         .context("DuckDB failed to read the lineage inputs from the lakehouse")
 }
 
-/// The columns of the land movement history `derive.sql` reads.
-const HISTORY_COLUMNS: [&str; 8] = [
+/// The columns of the relation lines `derive.sql` reads.
+const RELATION_COLUMNS: [&str; 7] = [
     "pnu",
-    "reason_code",
+    "transfer_history_seq",
+    "relation_kind",
+    "related_pnu",
+    "parse_status",
     "reason",
     "moved_at",
-    "erased_at",
-    "land_category_code",
-    "area_m2",
-    "transfer_history_seq",
 ];
 
-/// The query of the history's current rows in `table` (the table as the load names it at its pin)
-/// among `filter` (a predicate on `pnu`), by its contract's `current_row_latest` (root ADR-0275,
-/// ADR-0564 §4): the newest rows per (`pnu`, `transfer_history_seq`), every tie, none for a key whose
-/// newest row is a removal marker. A snapshot from before a nullable column reads it as NULL
-/// (`with_contract_columns`).
+/// The query of the relation lines' current rows in `table` (the table as the load names it at its
+/// pin) among `filter` (a predicate on `pnu`), by its contract's `current_row_latest` (root
+/// ADR-0645 §2): the newest row per (`pnu`, `transfer_history_seq`), none for a key whose newest row
+/// is a removal marker.
 // `{name}` is a placeholder of the SQL text, not a format argument.
 #[allow(clippy::literal_string_with_formatting_args)]
-fn history_rows(connection: &Connection, table: &str, filter: &str) -> anyhow::Result<String> {
-    let template = SILVER_LAND_TRANSFER_HISTORY
+fn relation_rows(connection: &Connection, table: &str, filter: &str) -> anyhow::Result<String> {
+    let template = SILVER_LAND_TRANSFER_RELATION
         .current_rows_sql_template()
-        .context("the land movement history keeps versions per key")?;
+        .context("the relation lines keep versions per key")?;
     Ok(template
-        .replace("{columns}", &HISTORY_COLUMNS.join(", "))
+        .replace("{columns}", &RELATION_COLUMNS.join(", "))
         .replace(
             "{source}",
             &crate::duckdb_parquet_stage::with_contract_columns(
                 connection,
-                &SILVER_LAND_TRANSFER_HISTORY,
+                &SILVER_LAND_TRANSFER_RELATION,
                 table,
             )?,
         )
@@ -409,24 +404,20 @@ fn summarize(connection: &duckdb::Connection) -> anyhow::Result<LineageSummary> 
             vanished,
             appeared,
             vanished_explained: count(
-                "SELECT count(*) FROM vanished WHERE pnu IN \
-                 (SELECT predecessor_pnu FROM links WHERE grade <> 'pending' AND predecessor_pnu <> '')",
+                "SELECT count(*) FROM vanished WHERE pnu IN (SELECT predecessor_pnu FROM links)",
             )?,
             appeared_explained: count(
-                "SELECT count(*) FROM appeared WHERE pnu IN (SELECT successor_pnu FROM links WHERE grade <> 'pending')",
+                "SELECT count(*) FROM appeared WHERE pnu IN (SELECT successor_pnu FROM links)",
             )?,
             balanced: before + appeared == after + vanished,
         },
         links_by_relation: counted("SELECT relation, count(*) FROM links GROUP BY relation")?,
-        links_by_grade: counted("SELECT grade, count(*) FROM links GROUP BY grade")?,
-        same_day_facts: count(
-            "SELECT (SELECT count(*) FROM old_facts WHERE ties > 1) + (SELECT count(*) FROM new_facts WHERE ties > 1)",
-        )?,
-        quarantined: Quarantine {
-            codes: listed("SELECT code FROM dong_unrecorded ORDER BY code")?,
-            lots: count("SELECT count(*) FROM quarantined")?,
-            without_candidate: listed(
-                "SELECT pnu FROM quarantined WHERE pnu NOT IN (SELECT predecessor_pnu FROM quarantine_links) ORDER BY pnu",
+        not_linked: counted("SELECT what, n FROM not_linked")?,
+        unpaired: Unpaired {
+            codes: listed("SELECT code FROM dong_unpaired ORDER BY code")?,
+            lots: count(
+                "SELECT count(*) FROM vanished WHERE substr(pnu, 1, 10) IN (SELECT code FROM dong_unpaired) \
+                 AND pnu NOT IN (SELECT predecessor_pnu FROM links)",
             )?,
         },
     })
@@ -437,7 +428,7 @@ fn summarize(connection: &duckdb::Connection) -> anyhow::Result<LineageSummary> 
 ///
 /// # Errors
 /// An error when a date is not `YYYY-MM-DD`, one side holds no parcel, or `DuckDB` fails. A 동 code
-/// the code change table does not pair is no error: its lots are quarantined ([`Quarantine`]).
+/// no official pair carries is no error: the summary names it ([`Unpaired`]).
 pub fn stage_group(
     stage: &DuckDbParquetStage,
     shape: &TableShape,
@@ -472,7 +463,10 @@ pub fn stage_group(
         .replace("{to_date}", &group.to_date)
         .replace("{from_day}", &group.from_date.replace('-', ""))
         .replace("{to_day}", &group.to_date.replace('-', ""))
-        .replace("{ws}", WHITE_SPACE_CLASS);
+        .replace(
+            "{from_start}",
+            if group.from_start { "TRUE" } else { "FALSE" },
+        );
     connection
         .execute_batch(crate::legal_dong_code_change_stage::PAIR_ROWS_SQL)
         .context("DuckDB failed to read the code change pairs in force")?;

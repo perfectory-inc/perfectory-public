@@ -384,7 +384,8 @@ pub const SILVER_PARCEL_LINEAGE: LakehouseTableContract = LakehouseTableContract
     quality_gates: &[
         "append_only",
         "grade is official, code_derived, evidence_strong, evidence_weak, needs_review or pending",
-        "relation is code_change, jurisdiction_transfer, registration_conversion, merge, split, resurvey or other",
+        "relation is code_change, jurisdiction_transfer, registration_conversion, jibun_change, parcel_number_change, merge, split, resurvey or other",
+        "a rules v3 row is official and 1:1, from an official source only (root ADR-0645 §3)",
         "predecessor_pnu is empty only for pending",
         "polygon overlap is never evidence",
     ],

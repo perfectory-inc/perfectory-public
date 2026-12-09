@@ -182,7 +182,7 @@
       "id": "silver-parcel-lineage",
       "type": "silver_table",
       "title": "필지 계보",
-      "description": "두 지적 스냅숏 사이의 옛 필지 → 새 필지를 관계·등급·근거와 함께 쌓는다. 근거는 코드와 공식 기록만, 폴리곤은 근거가 아니다(루트 ADR-0113).",
+      "description": "두 지적 스냅숏 사이의 옛 필지 → 새 필지를 공식 원천의 짝으로만 쌓는다: 코드 변경, 등록전환, 지번변경, 30527 필지 기록이고, 양쪽 끝이 모두 1:1 일 때만 잇는다(규칙 v3, 루트 ADR-0645 §3). 분할·합병은 잇지 않고, 폴리곤은 근거가 아니다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -315,7 +315,7 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage.rs",
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
       ],
-      "description": "계보는 동·리 짝을 직접 계산하지 않고 변경표에서 읽는다(루트 ADR-0145 §2). 변경표는 계보를 증거로 읽지 않는다."
+      "description": "계보는 동·리 짝을 직접 계산하지 않고 변경표에서 읽는다(루트 ADR-0145 §2). 공식 원천의 짝(코드 표 규칙, 30527 동 행)만 읽고 지번 겹침·스튜어드 짝은 세기만 한다(루트 ADR-0645 §4). 변경표는 계보를 증거로 읽지 않는다."
     },
     {
       "from": "silver-parcel-boundaries",
@@ -341,20 +341,11 @@
       "from": "silver-land-transfer-relation",
       "to": "silver-parcel-lineage",
       "relation": "feeds",
-      "status": "planned",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage.rs"
-      ],
-      "description": "계보 도출 v3(루트 ADR-0645 §3)이 등록전환·지번변경 링크를 이 표의 parsed 줄에서 읽는다. 그 도출이 들어오는 PR 이 이 간선을 implemented 로 바꾼다."
-    },
-    {
-      "from": "silver-land-transfer-history",
-      "to": "silver-parcel-lineage",
-      "relation": "feeds",
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage.rs"
-      ]
+      ],
+      "description": "계보 도출 v3(루트 ADR-0645 §3)이 등록전환(두 필지의 줄이 서로를 가리킬 때)·지번변경 링크를 이 표의 parsed 줄에서 읽는다. 양쪽 모두 1:1 이 아닌 주장은 세기만 한다."
     },
     {
       "from": "silver-parcel-number-change-history",
@@ -364,7 +355,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage.rs"
       ],
-      "description": "필지고유번호변동연혁(VWorld 30527)의 옛 PNU → 새 PNU 기록은 공식 계보다: 동 단위가 아니고 날짜가 창 안이며 두 끝이 두 판에 있는 기록(루트 ADR-0113 §4, ADR-0144 §3.3). 그 창에 기록이 늦게 더해지면 그 묶음을 다시 도출한다(루트 ADR-0329 §3 개정)."
+      "description": "필지고유번호변동연혁(VWorld 30527)의 옛 PNU → 새 PNU 기록은 공식 계보다(parcel_number_change): 동 단위가 아니고, 날짜가 창 안이며(가장 이른 판 쌍은 이력의 처음부터), 두 끝이 모두 1:1 인 기록(루트 ADR-0645 §3). 그 창에 기록이 늦게 더해지면 그 묶음을 다시 도출한다(루트 ADR-0329 §3 개정)."
     },
     {
       "from": "silver-building-register-titles",
@@ -563,12 +554,12 @@
     {
       "id": "lineage_derive",
       "dagster_group": "silver",
-      "description": "The parcel lineage on AWS (root ADR-0635, coordinator 2026-12-03): the publisher's run-lineage-stewardship with STEPS=lineage builds silver.land_transfer_relation (the relation lines of the land transfer history, root ADR-0645 §2) when the history or its rules moved, derives silver.parcel_lineage per sido group within its deadline, folds the steward decisions into it, and builds gold.lineage_review_queue, loading the steward database when the queue took a commit. Split from lineage_stewardship because the derive reads silver.land_transfer_history and the queue silver.real_transaction, tables of later switches: one lane reads one catalog. Paused until those switches.",
+      "description": "The parcel lineage on AWS (root ADR-0635, coordinator 2026-12-03): the publisher's run-lineage-stewardship with STEPS=lineage builds silver.land_transfer_relation (the relation lines of the land transfer history, root ADR-0645 §2) when the history or its rules moved, derives silver.parcel_lineage per sido group within its deadline from the official links alone (rules v3, root ADR-0645 §3), folds the steward decisions into it, and builds gold.lineage_review_queue, loading the steward database when the queue took a commit. Split from lineage_stewardship because the relation build reads silver.land_transfer_history and the queue silver.real_transaction, tables of later switches: one lane reads one catalog. Paused until those switches.",
       "pipeline_graph_edges": [
         "silver-land-transfer-history-to-silver-land-transfer-relation",
         "silver-parcel-boundaries-to-silver-parcel-lineage",
         "reference-legal-dong-code-change-to-silver-parcel-lineage",
-        "silver-land-transfer-history-to-silver-parcel-lineage",
+        "silver-land-transfer-relation-to-silver-parcel-lineage",
         "silver-parcel-number-change-history-to-silver-parcel-lineage",
         "serving-lineage-stewardship-to-silver-parcel-lineage",
         "silver-parcel-lineage-to-gold-lineage-review-queue",

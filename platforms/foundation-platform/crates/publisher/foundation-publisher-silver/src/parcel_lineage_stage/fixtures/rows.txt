@@ -1,0 +1,11 @@
+9999910100100060000|9999910100100600000|jibun_change|1:1|2099-08-10|official|history_text|6에서 지번변경
+9999910100100090000|9999910100100900000|parcel_number_change|1:1|2099-07-20|official|number_change_history|12
+9999910100200270001|9999910100100500000|registration_conversion|1:1|2099-07-03|official|history_text|산 27-1번에서 등록전환
+9999910200100080000|9999910200100800000|jibun_change|1:1|2099-07-15|official|history_text|8에서 지번변경
+9999920100100010000|9999930100100010000|code_change|1:1|2099-07-01|official|same_lot_paired_dong|derived:code-go-kr:date+name:synthetic
+9999920100100020000|9999930100100020000|code_change|1:1|2099-07-01|official|same_lot_paired_dong|derived:code-go-kr:date+name:synthetic
+9999920100100030000|9999930100100030000|code_change|1:1|2099-07-01|official|same_lot_paired_dong|derived:code-go-kr:date+name:synthetic
+9999920100100040000|9999930100100040000|code_change|1:1|2099-07-01|official|same_lot_paired_dong|derived:code-go-kr:date+name:synthetic
+9999920100200310000|9999930100100900000|registration_conversion|1:1|2099-08-05|official|history_text|산 31번에서 등록전환
+9999920300100010000|9999930400100010000|code_change|1:1|2099-05-01|official|same_lot_paired_dong|official:parcel-history
+9999920900100770000|9999910200107770000|parcel_number_change|1:1|2099-07-01|official|number_change_history|12

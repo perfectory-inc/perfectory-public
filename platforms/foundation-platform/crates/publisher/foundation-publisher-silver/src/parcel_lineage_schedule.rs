@@ -26,8 +26,8 @@ use crate::{
 pub const BOUNDARIES_TABLE: &str = "silver.parcel_boundary";
 /// The code change table.
 pub const CODE_CHANGE_TABLE: &str = "silver.legal_dong_code_change";
-/// The land movement history.
-pub const HISTORY_TABLE: &str = "silver.land_transfer_history";
+/// The relation lines of the land movement history (root ADR-0645 §2).
+pub const RELATION_TABLE: &str = lakehouse_domain::SILVER_LAND_TRANSFER_RELATION.table_name;
 /// The provider's official old -> new PNU records (`VWorld` 30527).
 pub const NUMBER_CHANGE_TABLE: &str = "silver.parcel_number_change_history";
 
@@ -195,8 +195,8 @@ pub fn superseded_since(
 ///
 /// To the whole second: the newest `ingested_at_utc` of a lot-level, dated, unquarantined row of
 /// the pinned table whose old PNU lies in the group's earlier sido and whose date lies in its
-/// window, or `None`. The provider publishes a renumber months late, after its group was derived (root
-/// ADR-0329 §3, revision 2026-11-25).
+/// window (from the start of the history for the earliest pair), or `None`. The provider publishes a
+/// renumber months late, after its group was derived (root ADR-0329 §3, revision 2026-11-25).
 ///
 /// # Errors
 /// Returns an error when a date is not `YYYY-MM-DD` or the snapshot cannot be read.
@@ -209,14 +209,51 @@ pub fn number_changes_since(
         chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
             .with_context(|| format!("{date:?} must be YYYY-MM-DD"))?;
     }
+    let since = if group.from_start {
+        String::new()
+    } else {
+        format!("AND changed_on >= DATE '{}' ", group.from_date)
+    };
     let sql = format!(
         "SELECT max(ingested_at_utc) FROM {} \
          WHERE NOT is_dong_level AND coalesce(quarantine_reason, '') = '' \
-         AND changed_on >= DATE '{}' AND changed_on < DATE '{}' AND {}",
+         {since}AND changed_on < DATE '{}' AND {}",
         crate::duckdb_parquet_stage::table_at(NUMBER_CHANGE_TABLE, pins.number_changes)?,
-        group.from_date,
         group.to_date,
         in_sido("old_pnu", &group.from_sido)?
+    );
+    newest(stage, &sql, "ingested_at_utc")
+}
+
+/// When a relation build last changed a line that may be a link of the group, to the whole second.
+///
+/// The newest `ingested_at_utc` of a row of the pinned relation lines, a removal marker included,
+/// under the group's sido and dated in its window (from the start of the history for the earliest
+/// pair), or `None`. A new history edition adds and withdraws lines of months already derived.
+///
+/// # Errors
+/// Returns an error when a date is not `YYYY-MM-DD` or the snapshot cannot be read.
+pub fn relations_since(
+    stage: &DuckDbParquetStage,
+    pins: LineagePins,
+    group: &LineageGroup,
+) -> anyhow::Result<Option<DateTime<Utc>>> {
+    for date in [&group.from_date, &group.to_date] {
+        chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
+            .with_context(|| format!("{date:?} must be YYYY-MM-DD"))?;
+    }
+    let mut all_sido = group.from_sido.clone();
+    all_sido.extend(group.to_sido.iter().cloned());
+    let since = if group.from_start {
+        String::new()
+    } else {
+        format!("AND moved_at >= '{}' ", group.from_date)
+    };
+    let sql = format!(
+        "SELECT max(ingested_at_utc) FROM {} WHERE moved_at IS NOT NULL {since}AND moved_at < '{}' AND {}",
+        crate::duckdb_parquet_stage::table_at(RELATION_TABLE, pins.relations)?,
+        group.to_date,
+        in_sido("pnu", &all_sido)?
     );
     newest(stage, &sql, "ingested_at_utc")
 }

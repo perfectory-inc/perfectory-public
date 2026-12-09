@@ -5,8 +5,8 @@
 -- (parcel editions), {from_sido}, {to_sido}: `pnu` predicates, {from_old_pnu}: the same
 -- as {from_sido} on `old_pnu`. A predicate is a range per sido prefix, so
 -- the scan skips the files of every other sido by their bounds; `substr(pnu, 1, 2) IN (…)` reads
--- the whole edition. {history}: the land movement history's current rows at its pin in every sido
--- of the group (`history_rows`).
+-- the whole edition. {relations}: the relation lines' current rows at their pin in every sido of the
+-- group (`relation_rows`, root ADR-0645 §2).
 
 CREATE OR REPLACE TEMP TABLE before_raw AS
 SELECT DISTINCT pnu FROM {boundaries_from}
@@ -21,10 +21,10 @@ SELECT kind, old_code, new_code, level, effective_date, source
 FROM {code_changes}
 WHERE kind IN ('pair', 'supersession') AND level IN ('eupmyeondong', 'ri');
 
--- The history's current rows, as its contract's `current_row_latest` says (the contract's own query,
--- never a copy): the newest rows per (pnu, transfer_history_seq), every tie; a key whose newest row
--- is a removal marker has none (root ADR-0275).
-CREATE OR REPLACE TEMP TABLE history AS {history};
+-- The relation lines' current rows, as their contract's `current_row_latest` says (the contract's own
+-- query, never a copy): the newest row per (pnu, transfer_history_seq); a key whose newest row is a
+-- removal marker has none.
+CREATE OR REPLACE TEMP TABLE relation_lines AS {relations};
 
 -- The provider's official old -> new PNU records (VWorld 30527) whose old parcel lies in the earlier
 -- edition's sido. The table is events: a load appends only the events it does not hold, so every
