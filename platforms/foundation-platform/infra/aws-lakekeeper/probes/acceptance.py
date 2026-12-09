@@ -937,13 +937,76 @@ COVERAGE_CAUSE = """CASE
     ELSE 'no_history' END"""
 
 
+# A 법정동 code in force, as silver.legal_dong_code writes its status (legal_dong_code_snapshot_stage.rs EXISTS).
+IN_FORCE = "존재"
+# The rows of a source whose PNU's 법정동 code (its first ten digits) is not in force: `old_code` when the code list
+# holds it abolished, `unlisted` when the list does not hold it; `as_is` of them name a current polygon as they are,
+# `rewritten` once a recorded code change (a whole-code or prefix pair of equal length) rewrites the code.
+COVERAGE_CODES = (
+    "CREATE OR REPLACE TEMP TABLE coded AS SELECT substr(pnu, 1, 10) AS code, year({dated}) AS yr, count(*) AS n "
+    "FROM {source} WHERE pnu IS NOT NULL AND (row_state IS NULL OR row_state <> 'removed') GROUP BY ALL",
+    "CREATE OR REPLACE TEMP TABLE cur_coded AS SELECT substr(pnu, 1, 10) AS code, year(edition) AS yr, count(*) AS n "
+    "FROM cur GROUP BY ALL",
+    "CREATE OR REPLACE TEMP TABLE stale_code AS SELECT a.code, o.code IS NOT NULL AS listed FROM (SELECT DISTINCT code "
+    "FROM coded) a LEFT JOIN official o ON o.code = a.code WHERE o.in_force IS NOT TRUE",
+    "CREATE OR REPLACE TEMP TABLE code_map AS SELECT DISTINCT s.code, c.new_code || substr(s.code, length(c.old_code) "
+    "+ 1) AS new_code FROM stale_code s JOIN code_change c ON starts_with(s.code, c.old_code) "
+    "AND length(c.new_code) = length(c.old_code)",
+    "CREATE OR REPLACE TEMP TABLE stale_rows AS SELECT r.pnu, {dated} AS edition, s.listed FROM {source} r "
+    "JOIN stale_code s ON s.code = substr(r.pnu, 1, 10) WHERE r.row_state IS NULL OR r.row_state <> 'removed'",
+)
+COVERAGE_CODE_COUNTS = (
+    "SELECT 'latest', NULL, sum(c.n), coalesce(sum(c.n) FILTER (WHERE s.listed), 0), "
+    "coalesce(sum(c.n) FILTER (WHERE NOT s.listed), 0) FROM cur_coded c LEFT JOIN stale_code s ON s.code = c.code "
+    "UNION ALL SELECT 'past', a.yr, sum(a.n - coalesce(c.n, 0)), "
+    "coalesce(sum(a.n - coalesce(c.n, 0)) FILTER (WHERE s.listed), 0), "
+    "coalesce(sum(a.n - coalesce(c.n, 0)) FILTER (WHERE NOT s.listed), 0) FROM coded a "
+    "LEFT JOIN cur_coded c ON c.code = a.code AND c.yr IS NOT DISTINCT FROM a.yr "
+    "LEFT JOIN stale_code s ON s.code = a.code GROUP BY a.yr")
+COVERAGE_CODE_REACH = (
+    "SELECT CASE WHEN EXISTS (SELECT 1 FROM cur c WHERE c.pnu = o.pnu AND c.edition IS NOT DISTINCT FROM o.edition) "
+    "THEN 'latest' ELSE 'past' END AS part, year(o.edition) AS yr, count(*), "
+    "count(*) FILTER (WHERE EXISTS (SELECT 1 FROM poly p WHERE p.pnu = o.pnu)), "
+    "count(*) FILTER (WHERE EXISTS (SELECT 1 FROM code_map m JOIN poly p ON p.pnu = m.new_code || substr(o.pnu, 11) "
+    "WHERE m.code = substr(o.pnu, 1, 10))) FROM stale_rows o GROUP BY ALL")
+
+
+def coverage_codes(name, source, dated, step):
+    """A source's rows by whether their PNU's 법정동 code is in force (COVERAGE_CODES): the latest edition's and each
+    past year's rows, old_code and unlisted among them, and how many of those reach a current polygon."""
+    for number, sql in enumerate(COVERAGE_CODES):
+        if step(f"{name}: codes, step {number + 1}", sql.format(source=source, dated=dated)) is None:
+            return None
+    counts = step(f"{name}: codes, counted", COVERAGE_CODE_COUNTS)
+    reach = step(f"{name}: codes, reach", COVERAGE_CODE_REACH)
+    if counts is None or reach is None:
+        return None
+    codes = {"latest": {}, "past_by_year": {}}
+    for part, year, rows, old_code, unlisted in counts:
+        into = codes["latest"] if part == "latest" else codes["past_by_year"].setdefault(str(year), {})
+        into.update(rows=rows, old_code=old_code, unlisted=unlisted)
+    for part, year, stale, as_is, rewritten in reach:
+        into = codes["latest"] if part == "latest" else codes["past_by_year"].setdefault(str(year), {})
+        into["stale_reach"] = {"rows": into.get("stale_reach", {}).get("rows", 0) + stale,
+                               "as_is": into.get("stale_reach", {}).get("as_is", 0) + as_is,
+                               "rewritten": into.get("stale_reach", {}).get("rewritten", 0) + rewritten}
+    codes["past_by_year"] = dict(sorted(codes["past_by_year"].items()))
+    return codes
+
+
 def step_lake_parcel_coverage():
     """How complete today's parcels are, read only: the current polygons against the land register (NA/29), the
     individual land price (NA/6), the land characteristics (NA/4), the land use plan (NA/14) and the building register
     (its title part's PNUs), each a count of PNUs on both sides, on the polygons only and on the source only, by 시도
     (the PNU's first two digits), the one-side PNUs by cause (COVERAGE_CAUSE); each side's edition dates; and two
     examples of every cause as their 시군구, editions and change, never a PNU. Each table is read on this catalog when
-    it has rows here, else on Basin."""
+    it has rows here, else on Basin.
+
+    These sources are not normalised (their pnu_resolution exemption: the PNU is used as given; coordinator
+    2026-12-09), so each also counts its rows whose PNU's 법정동 code is not in force in the latest code list
+    (COVERAGE_CODES), for its current rows (the latest edition) and its other rows (the past years, by the year of
+    their edition), and of those how many reach a current polygon as they are and once the recorded code change
+    (silver.legal_dong_code_change) rewrites their code."""
     with open(TABLE_CONTRACTS, encoding="utf-8") as file:
         contracts = json.load(file)["contracts"]
     con = duckdb_connect()
@@ -973,6 +1036,10 @@ def step_lake_parcel_coverage():
         return
     changes = relation("silver.parcel_number_change_history", required=False)
     lineage = relation("silver.parcel_lineage", required=False)
+    official = relation("silver.legal_dong_code")
+    if not official:
+        return
+    code_changes = relation("silver.legal_dong_code_change", required=False)
     lineage_date = DATED_STRING.format(column="effective_date")
     recorded = [*([f"SELECT old_pnu AS pnu, changed_on AS changed, reason_code AS why FROM {changes} "
                    "WHERE quarantine_reason IS NULL AND old_pnu IS NOT NULL",
@@ -989,7 +1056,14 @@ def step_lake_parcel_coverage():
                                      f"AND p.valid_from_utc = e.edition WHERE p.pnu IS NOT NULL"),
             ("the polygons' 시군구", "CREATE TEMP TABLE poly_area AS SELECT DISTINCT substr(pnu, 1, 5) AS sigungu FROM poly"),
             ("the recorded changes", "CREATE TEMP TABLE hist (pnu VARCHAR, changed DATE, why VARCHAR)"),
-            *((("the recorded changes, read", f"INSERT INTO hist {select}") for select in recorded))):
+            *((("the recorded changes, read", f"INSERT INTO hist {select}") for select in recorded)),
+            ("the codes in force", f"CREATE TEMP TABLE official AS SELECT region_cd AS code, status = '{IN_FORCE}' AS "
+                                   f"in_force FROM {official} WHERE snapshot_date = (SELECT max(snapshot_date) FROM "
+                                   f"{official})"),
+            ("the code changes", "CREATE TEMP TABLE code_change (old_code VARCHAR, new_code VARCHAR)"),
+            *((("the code changes, read", f"INSERT INTO code_change SELECT DISTINCT old_code, new_code FROM "
+                                         f"{code_changes} WHERE old_code IS NOT NULL AND new_code IS NOT NULL "
+                                         "AND old_code <> new_code"),) if code_changes else ())):
         if step(label, sql) is None:
             return
     rows = step("the polygons' editions, listed", "SELECT sido_code, CAST(edition AS DATE)::VARCHAR, "
@@ -1005,9 +1079,10 @@ def step_lake_parcel_coverage():
             continue
         current = template.replace("{columns}", "*").replace("{source}", source).replace("{filter}", "TRUE")
         for label, sql in (
+                (f"{name}: current rows", f"CREATE OR REPLACE TEMP TABLE cur AS SELECT pnu, {dated} AS edition "
+                                          f"FROM ({current}) WHERE pnu IS NOT NULL"),
                 (f"{name}: current PNUs", "CREATE OR REPLACE TEMP TABLE src AS SELECT pnu, max(edition) AS edition "
-                                          f"FROM (SELECT pnu, {dated} AS edition FROM ({current})) "
-                                          "WHERE pnu IS NOT NULL GROUP BY pnu"),
+                                          "FROM cur GROUP BY pnu"),
                 (f"{name}: editions by 시군구", "CREATE OR REPLACE TEMP TABLE src_area AS SELECT substr(pnu, 1, 5) AS "
                                              "sigungu, max(edition) AS edition FROM src GROUP BY 1"),
                 (f"{name}: one side only", "CREATE OR REPLACE TEMP TABLE unmatched AS SELECT j.pnu, j.side, "
@@ -1038,6 +1113,9 @@ def step_lake_parcel_coverage():
                         "WHERE n <= 2 ORDER BY side, cause")
         if None in (both, one, editions, examples):
             return
+        codes = coverage_codes(name, source, dated, step)
+        if codes is None:
+            return
         by_sido = {}
         for sido, count in both:
             by_sido.setdefault(sido, {})["both"] = count
@@ -1047,7 +1125,7 @@ def step_lake_parcel_coverage():
              editions={sido: {"min": low, "max": high, "most": most, "sigungu": count}
                        for sido, low, high, most, count in editions},
              examples=[dict(zip(("side", "cause", "sigungu", "polygon_edition", "source_edition", "row_edition",
-                                 "changed", "why"), row, strict=True)) for row in examples])
+                                 "changed", "why"), row, strict=True)) for row in examples], codes=codes)
 
 
 STEPS = {
