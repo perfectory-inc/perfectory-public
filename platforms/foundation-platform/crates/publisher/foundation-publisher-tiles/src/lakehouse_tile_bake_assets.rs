@@ -221,14 +221,11 @@ fn ids_bytes(ids: &ServedIds) -> Vec<u8> {
 }
 
 fn ids_of(bytes: &[u8]) -> anyhow::Result<Vec<u128>> {
-    ensure!(bytes.len() % 16 == 0, "an id file is not whole id hashes");
-    Ok(bytes
-        .chunks_exact(16)
-        .map(|chunk| {
-            let mut hash = [0_u8; 16];
-            hash.copy_from_slice(chunk);
-            u128::from_le_bytes(hash)
-        })
+    let (hashes, rest) = bytes.as_chunks::<16>();
+    ensure!(rest.is_empty(), "an id file is not whole id hashes");
+    Ok(hashes
+        .iter()
+        .map(|hash| u128::from_le_bytes(*hash))
         .collect())
 }
 

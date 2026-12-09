@@ -122,11 +122,14 @@ fn the_unit_summary_holds_every_prefix_of_one_snapshot() -> anyhow::Result<()> {
         .map(|part| part.path.clone())
         .collect();
     assert_eq!(paths, ["99/part-00000.jsonl", "98/part-00000.jsonl"]);
-    assert!(whole(
+    // Each prefix is read at the snapshot its archive was baked from (a prefix the head did not
+    // change keeps its archive); the release names the head.
+    let mixed = whole(
         "parcels",
-        vec![prefix("99", 3, "7", 4), prefix("98", 2, "8", 4)]
-    )
-    .is_err());
+        vec![prefix("99", 3, "7", 4), prefix("98", 2, "8", 4)],
+    )?;
+    assert_eq!(mixed.canonical_iceberg_snapshot_id, "9");
+    assert_eq!(mixed.served_row_count, 5);
     assert!(whole("admin", vec![prefix("99", 3, "7", 4)]).is_err());
     let (mut lying, summary) = prefix("99", 3, "7", 4);
     lying.rows = 4;
@@ -166,7 +169,9 @@ fn a_merge_takes_only_every_prefix_of_the_head_at_the_head_s_version() {
         ("11", eleven.input_version.clone()),
         ("12", twelve.input_version.clone()),
     ]);
-    assert!(behind(&missing, &[eleven.clone()]).is_some_and(|why| why == "12: not baked"));
+    assert!(
+        behind(&missing, std::slice::from_ref(&eleven)).is_some_and(|why| why == "12: not baked")
+    );
     let gone = head(&[("11", eleven.input_version.clone())]);
     assert!(behind(&gone, &[eleven, twelve])
         .is_some_and(|why| why.contains("12: the head holds no row")));
