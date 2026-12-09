@@ -7,23 +7,29 @@ use duckdb::Connection;
 
 use super::{current_lineage, LINEAGE_TABLE};
 
-/// Per edition pair and successor 시도 the newest rules' rows, and the stewards' rows beside them.
+/// Per edition pair and successor 시도 the newest derivation of the newest rules, and the stewards'
+/// rows beside them.
 #[test]
-fn a_reader_takes_each_groups_newest_rules_and_the_stewards_rows() -> anyhow::Result<()> {
+fn a_reader_takes_each_groups_newest_derivation_and_the_stewards_rows() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     connection.execute_batch(
         "CREATE TABLE lineage (predecessor_pnu VARCHAR, successor_pnu VARCHAR, evidence_kind VARCHAR, \
-           from_snapshot_id VARCHAR, to_snapshot_id VARCHAR, rules_version VARCHAR);
+           from_snapshot_id VARCHAR, to_snapshot_id VARCHAR, rules_version VARCHAR, derived_at_utc TIMESTAMPTZ);
          INSERT INTO lineage VALUES
            -- 99 was derived again under v3: its v2 row is not read
-           ('9999910100100010000', '9999920100100010000', 'code_pair', 'a', 'b', 'parcel-lineage.v2'),
-           ('9999910100100010000', '9999920100100020000', 'code_pair', 'a', 'b', 'parcel-lineage.v3'),
-           ('9999910100100030000', '9999920100100030000', 'steward', 'a', 'b', 'steward-v1'),
+           ('9999910100100010000', '9999920100100010000', 'code_pair', 'a', 'b', 'parcel-lineage.v2', to_timestamp(4070000900)),
+           ('9999910100100010000', '9999920100100020000', 'code_pair', 'a', 'b', 'parcel-lineage.v3', to_timestamp(4070000000)),
+           ('9999910100100030000', '9999920100100030000', 'steward', 'a', 'b', 'steward-v1', to_timestamp(4070000000)),
            -- the pair a → d has not been reached by v3 yet: its v2 row is read
-           ('9999910100100040000', '9999940100100040000', 'code_pair', 'a', 'd', 'parcel-lineage.v2'),
+           ('9999910100100040000', '9999940100100040000', 'code_pair', 'a', 'd', 'parcel-lineage.v2', to_timestamp(4070000000)),
            -- another pair of 99 is its own group
-           ('9999920100100010000', '9999930100100010000', 'code_pair', 'b', 'c', 'parcel-lineage.v10'),
-           ('9999920100100020000', '9999930100100020000', 'code_pair', 'b', 'c', 'parcel-lineage.v9');",
+           ('9999920100100010000', '9999930100100010000', 'code_pair', 'b', 'c', 'parcel-lineage.v10', to_timestamp(4070000000)),
+           ('9999920100100020000', '9999930100100020000', 'code_pair', 'b', 'c', 'parcel-lineage.v9', to_timestamp(4070000000)),
+           -- the pair a → e was derived twice under v3 with other link methods: only the newest
+           -- derivation is read, so the link it dropped is not
+           ('9999910100100050000', '9999950100100010000', 'code_change_by_name', 'a', 'e', 'parcel-lineage.v3+code_change_by_name.1', to_timestamp(4070000000)),
+           ('9999910100100060000', '9999950100100020000', 'jibun_change', 'a', 'e', 'parcel-lineage.v3+code_change_by_name.1', to_timestamp(4070000000)),
+           ('9999910100100060000', '9999950100100020000', 'jibun_change', 'a', 'e', 'parcel-lineage.v3+jibun_change.1', to_timestamp(4070000900));",
     )?;
     let read: Vec<String> = connection
         .prepare(&format!(
@@ -39,6 +45,7 @@ fn a_reader_takes_each_groups_newest_rules_and_the_stewards_rows() -> anyhow::Re
             "9999920100100030000",
             "9999930100100010000",
             "9999940100100040000",
+            "9999950100100020000",
         ]
     );
     Ok(())
@@ -70,7 +77,10 @@ fn raw_reads(root: &Path, found: &mut Vec<String>) -> anyhow::Result<()> {
             }
             continue;
         }
-        if !name.ends_with(".rs") || name.ends_with("tests.rs") || OWN.contains(&name.as_str()) {
+        if path.extension().and_then(|extension| extension.to_str()) != Some("rs")
+            || name.ends_with("tests.rs")
+            || OWN.contains(&name.as_str())
+        {
             continue;
         }
         let text = std::fs::read_to_string(&path)?;

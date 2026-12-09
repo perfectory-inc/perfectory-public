@@ -22,8 +22,9 @@ pub const GRADES: [&str; 6] = [
 pub const NOT_IN_EFFECT: [&str; 2] = ["needs_review", "pending"];
 /// The longest chain a walk follows.
 pub const MAX_HOPS: usize = 8;
-/// Relations that keep the parcel the same land (a code, register or number change, not a split):
-/// the four official ones of root ADR-0645 and the earlier rules' `jurisdiction_transfer`, which a
+/// Relations that keep the parcel the same land: a code, register or number change, not a split.
+///
+/// The four official ones of root ADR-0645, and the earlier rules' `jurisdiction_transfer`, which a
 /// group not derived again yet still holds.
 pub const IDENTITY_RELATIONS: [&str; 5] = [
     "code_change",
