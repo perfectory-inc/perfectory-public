@@ -29,6 +29,9 @@ use uuid::Uuid;
 const PREFIX: &str = "FOUNDATION_PLATFORM_MAP_EDIT_HANDOFF";
 const GATEWAY_BASE_URL_ENV: &str = "FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL";
 const WRITE_TOKEN_ENV: &str = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN";
+/// The AWS map-edit ledger lane's own token, which reads the edits and nothing else (W135); the host's
+/// fold reads with the write token until it is removed after the first AWS round.
+const READ_TOKEN_ENV: &str = "FOUNDATION_PLATFORM_MAP_EDIT_READ_TOKEN";
 /// The industrial complex Silver CRS (`silver.industrial_complex_boundaries`: `geometry_srid = 5186`).
 pub(crate) const SILVER_SRID: i32 = 5186;
 /// The CRS edits are saved in, and the Silver CRS of the units that keep it.
@@ -323,7 +326,10 @@ async fn read_edits(
 /// Refuses missing configuration, an unreachable store or an invalid edit.
 pub(crate) async fn unfolded(unit: &str, srid: i32) -> anyhow::Result<Vec<EditHandoffRow>> {
     let base_url = settings::required(GATEWAY_BASE_URL_ENV)?;
-    let token = settings::required(WRITE_TOKEN_ENV)?;
+    let token = match settings::one(READ_TOKEN_ENV)? {
+        Some(token) => token,
+        None => settings::required(WRITE_TOKEN_ENV)?,
+    };
     let timeout = settings::one(&format!("{PREFIX}_TIMEOUT_SECONDS"))?
         .map(|value| value.parse::<u64>())
         .transpose()

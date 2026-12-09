@@ -592,23 +592,24 @@ PR 하나다. 레인은 멈춘 채 병합하고, 그다음 이력을 복사하�
 | 타일 | `admin_tile_bake`·`complex_tile_bake`(필지 레인과 같은 자산 넷, 2 vCPU / 8 GiB / 21 GiB). 입력 관측 cron 은 매시 50분·20분이다 |
 | 이력 | `silver.map_edit_ledger`·`gold.map_edit_stale` 은 Basin 에서 이력째 복사한다(`config/lakekeeper-prod.contract.json` migrated_state) |
 
-### 게이트웨이 토큰 셋: 부르는 이마다 제 것
+### 게이트웨이 토큰 넷: 부르는 이마다 제 것
 
 | 토큰(바인딩) | 누가 | 할 수 있는 것 |
 |---|---|---|
 | `write_token_binding` | 호스트 foundation-api(스태프 저장) | 편집 저장·읽기·접기 기록. foundation-api 가 AWS 로 옮기면 그때 제 발급 토큰을 받는다(W130) |
-| `lane_write_token_binding` | AWS 원장 레인·타일 레인 | 편집 읽기·접기 기록. 편집 저장은 403 |
+| `lane_write_token_binding` | AWS 타일 레인(셋) | 편집 읽기·접기 기록. 편집 저장은 403 |
+| `lane_read_token_binding` | AWS 원장 레인(`map_edit_ledger`) | `GET /edits/<unit>` 만. 접기 기록·편집 저장은 403(원장 레인은 접기를 기록하지 않으므로 그 권한을 갖지 않는다) |
 | `lane_observe_token_binding` | Dagster 코드 서버의 관측 센서 | `GET /head/<unit>` 만. 나머지는 403 |
 
-뒤의 둘은 CI 의 Workers 배포가 만든다(`worker_autodeploy.py`). 값을 만들어 Worker 비밀로 넣고, 원천 칸에 넣는다. 다시 읽지는 않는다:
+뒤의 셋은 CI 의 Workers 배포가 만든다(`worker_autodeploy.py`). 값을 만들어 Worker 비밀로 넣고, 원천 칸에 넣는다. 다시 읽지는 않는다:
 CI 의 천장(`NoWorkloadData`)이 비밀 읽기를 막는다. 배포한 판에는 칸 버전의 해시를 적어 두고, 다르면 다시 만든다. 각 칸은 그 칸을 이름하는
-역할만 읽는다(원장·타일 레인, 관측 칸은 코드 서버).
+역할만 읽는다(쓰기 칸은 타일 레인, 읽기 칸은 원장 레인, 관측 칸은 코드 서버).
 
 ### 새 비용(항목별, 근사)
 
 | 항목 | 월 |
 |---|---|
-| Secrets Manager 칸 둘(레인 쓰기 토큰, 관측 토큰) | 0.80 USD |
+| Secrets Manager 칸 셋(레인 쓰기·원장 읽기·관측 토큰, 칸당 0.40) | 1.20 USD |
 | 관측 센서 틱 | 0(코드 서버 안, run 없음). 게이트웨이 D1 읽기 2회/2분은 Workers Paid 포함량 안이다 |
 | 원장·stale 레인 run | 편집이 있을 때만. small 태스크 약 1분이고 run 당 0.001 USD 미만 |
 | 판 빌드·다각형 타일 run | 입력이 바뀔 때만. 타일 레인의 매시 입력 관측은 small 태스크 약 1분 × 2레인 × 720회로 약 0.3 USD |

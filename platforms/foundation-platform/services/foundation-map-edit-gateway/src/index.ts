@@ -125,9 +125,9 @@ async function sameToken(presented: string, expected: string): Promise<boolean> 
   return difference === 0;
 }
 
-// Who presented a writer token: foundation-api's (the first, which saves staff edits) or the AWS lanes'
-// (the second, W135), or nobody.
-type Writer = "staff" | "lanes" | "observer" | null;
+// Who presented a token: foundation-api's (the first, which saves staff edits), the AWS tile lanes' (records
+// folds), the map-edit ledger lane's (reads edits), the code server's (reads heads), or nobody (W135).
+type Writer = "staff" | "lanes" | "reader" | "observer" | null;
 
 // Two writer tokens, each caller its own (W135): the first (foundation-api's) must be set; the lanes'
 // second may be absent, and when set it is held to the same length. The lanes' token reads the edits
@@ -136,15 +136,18 @@ async function authorizedWriter(request: Request, env: Env): Promise<Writer> {
   const expected = env[policy.write_token_binding];
   if (typeof expected !== "string" || expected.length < minWriteTokenLength) throw new Rejected(500, "misconfigured");
   const lane = optionalToken(env, policy.lane_write_token_binding);
+  const reader = optionalToken(env, policy.lane_read_token_binding);
   const observer = optionalToken(env, policy.lane_observe_token_binding);
   const header = request.headers.get("Authorization") ?? "";
   const presented = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
-  const [first, second, third] = await Promise.all([
+  const matches = (token: string | null) => (token === null ? Promise.resolve(false) : sameToken(presented, token));
+  const [first, second, third, fourth] = await Promise.all([
     sameToken(presented, expected),
-    lane === null ? Promise.resolve(false) : sameToken(presented, lane),
-    observer === null ? Promise.resolve(false) : sameToken(presented, observer),
+    matches(lane),
+    matches(reader),
+    matches(observer),
   ]);
-  return first ? "staff" : second ? "lanes" : third ? "observer" : null;
+  return first ? "staff" : second ? "lanes" : third ? "reader" : fourth ? "observer" : null;
 }
 
 /** A token binding that may be unset (its caller then has no way in), never set too short. */
@@ -491,6 +494,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   // The code server's observation token reads the unit's head and nothing else (W135, coordinator 2026-12-09).
   if (resource === "head") return head(url, env, unit);
   if (writer === "observer") return json(403, { error: "forbidden" });
+  // The ledger lane's token reads the edits and nothing else: it never records a fold nor saves an edit.
+  if (writer === "reader" && !(resource === "edits" && request.method === "GET")) return json(403, { error: "forbidden" });
   if (resource === "folds") return recordFold(request, env, unit);
   if (request.method === "GET") return listEdits(url, env, unit);
   // A staff edit is saved by foundation-api alone: the lanes only read the edits and record their folds.

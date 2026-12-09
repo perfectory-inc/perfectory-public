@@ -451,6 +451,7 @@
       "DATA_GO_KR_SERVICE_KEY": "data-go-kr-service-key",
       "FOUNDATION_PLATFORM_JUSO_APP_KEY": "juso-app-key",
       "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN": "map-edit-lane-write-token",
+      "FOUNDATION_PLATFORM_MAP_EDIT_READ_TOKEN": "map-edit-lane-read-token",
       "FOUNDATION_PLATFORM_MAP_EDIT_OBSERVE_TOKEN": "map-edit-lane-observe-token",
       "VWORLD_LOGIN": "vworld-dataset-login"
     },
@@ -459,6 +460,11 @@
         "length": 48,
         "gateway": "map_edit_gateway",
         "binding": "lane_write_token_binding"
+      },
+      "FOUNDATION_PLATFORM_MAP_EDIT_READ_TOKEN": {
+        "length": 48,
+        "gateway": "map_edit_gateway",
+        "binding": "lane_read_token_binding"
       },
       "FOUNDATION_PLATFORM_MAP_EDIT_OBSERVE_TOKEN": {
         "length": 48,
@@ -601,7 +607,7 @@
         "state": "table",
         "database": "publisher",
         "secrets": [
-          "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN"
+          "FOUNDATION_PLATFORM_MAP_EDIT_READ_TOKEN"
         ],
         "environment": {
           "STEP": "ledger"

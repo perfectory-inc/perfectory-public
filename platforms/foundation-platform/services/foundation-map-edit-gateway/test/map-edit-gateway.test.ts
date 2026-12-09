@@ -169,6 +169,20 @@ describe("appending edits", () => {
     expect((await call("/head/complex", { headers: observer })).status).toBe(500);
   });
 
+  it("takes the ledger lane's own token to read the edits and nothing else (W135)", async () => {
+    const readerToken = "synthetic-ledger-reader-token-0123456789abcdef";
+    const reader = { Authorization: `Bearer ${readerToken}` };
+    expect((await call("/edits/complex?after=0", { headers: reader })).status).toBe(401);
+    env[policy.lane_read_token_binding] = readerToken;
+    expect((await upsert(featureA, "k1")).status).toBe(200);
+    const listed = await call("/edits/complex?after=0", { headers: reader });
+    expect(listed.status).toBe(200);
+    expect((await write("/folds/complex", { folded_through_change_seq: 0 }, reader)).status).toBe(403);
+    expect((await write("/edits/complex", { feature_id: featureA }, reader)).status).toBe(403);
+    env[policy.lane_read_token_binding] = "short";
+    expect((await call("/edits/complex?after=0", { headers: reader })).status).toBe(500);
+  });
+
   it("replays an idempotency key and refuses its reuse for a different edit", async () => {
     const first = await upsert(featureA, "k1");
     const replay = await upsert(featureA, "k1");
