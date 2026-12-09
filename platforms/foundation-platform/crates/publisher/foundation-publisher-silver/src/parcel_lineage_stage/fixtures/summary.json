@@ -1,26 +1,43 @@
 {
- "links_by_grade": {
-  "code_derived": 9,
-  "evidence_weak": 2,
-  "official": 5,
-  "pending": 3
+ "links_by_method": {
+  "code_change_by_name": 3,
+  "code_change_official": 1,
+  "jibun_change": 2,
+  "parcel_number_change": 3,
+  "registration_conversion": 2
  },
  "links_by_relation": {
-  "code_change": 9,
-  "jurisdiction_transfer": 5,
-  "merge": 2,
-  "registration_conversion": 1,
-  "split": 2
+  "code_change": 4,
+  "jibun_change": 2,
+  "parcel_number_change": 3,
+  "registration_conversion": 2
  },
  "namespace": "synthetic: every parcel is under sido 99",
+ "not_linked": {
+  "ambiguous_code_change": 2,
+  "ambiguous_jibun_change": 1,
+  "ambiguous_parcel_number_change": 1,
+  "dong_pair_without_method": 2,
+  "jibun_change_not_one_to_one": 2,
+  "parcel_number_change_not_one_to_one": 2,
+  "registration_conversion_not_one_to_one": 2,
+  "registration_conversion_one_sided": 1
+ },
  "reconciliation": {
-  "after": 27,
-  "appeared": 12,
-  "appeared_explained": 5,
+  "after": 28,
+  "appeared": 21,
+  "appeared_explained": 6,
   "balanced": true,
-  "before": 24,
-  "kept": 15,
-  "vanished": 9,
-  "vanished_explained": 5
+  "before": 23,
+  "kept": 7,
+  "vanished": 16,
+  "vanished_explained": 6
+ },
+ "unpaired": {
+  "codes": [
+   "9999920200",
+   "9999920800"
+  ],
+  "lots": 3
  }
 }

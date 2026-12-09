@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "두 지적 스냅숏 사이의 옛 필지 → 새 필지를 관계·등급·근거와 함께 쌓는다. 근거는 코드와 공식 기록만, 폴리곤은 근거가 아니다(루트 ADR-0113)."
+  purpose: "두 지적 스냅숏 사이의 옛 필지 → 새 필지를 계약의 방법 목록으로 쌓는다: 코드 변경(공식 동 짝, 이름 규칙 추정), 등록전환, 지번변경, 30527 필지 기록이고, 공식이 추정보다 먼저이며, 양쪽 끝이 모두 1:1 일 때만 잇는다(규칙 v3, 루트 ADR-0645 §3·2026-12-09 덧붙임). 분할·합병은 잇지 않고, 폴리곤은 근거가 아니다."
 team:
   name: "foundation-platform"
 servers:
@@ -77,9 +77,11 @@ schema:
       - type: "text"
         description: "append_only"
       - type: "text"
-        description: "grade is official, code_derived, evidence_strong, evidence_weak, needs_review or pending"
+        description: "grade is official, inferred, code_derived, evidence_strong, evidence_weak, needs_review or pending"
       - type: "text"
-        description: "relation is code_change, jurisdiction_transfer, registration_conversion, merge, split, resurvey or other"
+        description: "relation is code_change, jurisdiction_transfer, registration_conversion, jibun_change, parcel_number_change, merge, split, resurvey or other"
+      - type: "text"
+        description: "a rules v3 row is 1:1: evidence_kind is the method that made it and grade the method's kind, official or inferred (root ADR-0645 §3, 2026-12-09 addendum)"
       - type: "text"
         description: "predecessor_pnu is empty only for pending"
       - type: "text"
@@ -101,7 +103,6 @@ customProperties:
     value:
       - "serving-lineage-stewardship"
       - "silver.building_register_title"
-      - "silver.land_transfer_history"
       - "silver.land_transfer_relation"
       - "silver.legal_dong_code_change"
       - "silver.parcel_boundary"

@@ -9,11 +9,9 @@
 //! and `parcel_lineage_to_silver.py`.
 //!
 //! No group starts after the deadline; the next run continues where this one stopped. A vanished
-//! 동 code the code change table does not pair refuses no group any more (root ADR-0145 §2's
-//! 2026-12-08 addendum): its lots are quarantined, each with one candidate a `needs_review` link
-//! the steward queue shows, and the run names every quarantined lot (`quarantined`, and the
-//! `parcel-lineage-quarantined` lines). The summary file and the last stdout lines are the ones the
-//! Spark job wrote.
+//! 동 code no official pair carries refuses no group: its lots stay unlinked, and the run names the
+//! codes and counts the lots (`unpaired`, and the `parcel-lineage-unpaired` lines; root ADR-0645
+//! §4(e)). The earliest pair's window opens at the start of the history (rules v3).
 
 use std::{
     collections::BTreeSet,
@@ -29,12 +27,13 @@ use foundation_publisher_core::lakehouse_data_commit::{
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     parcel_lineage_schedule::{
-        awaits_load, edition_pairs, is_held, number_changes_since, sido_groups, sido_of_edition,
-        superseded_since, Edition, BOUNDARIES_TABLE, CODE_CHANGE_TABLE, HISTORY_TABLE,
-        NUMBER_CHANGE_TABLE,
+        awaits_load, edition_pairs, is_held, methods_reaching, number_changes_since,
+        relations_since, sido_groups, sido_of_edition, superseded_since, Edition, BOUNDARIES_TABLE,
+        CODE_CHANGE_TABLE, NUMBER_CHANGE_TABLE, RELATION_TABLE,
     },
     parcel_lineage_stage::{
-        load_inputs, stage_group, LineageGroup, LineagePins, LINEAGE_TABLE, RULES_VERSION,
+        link_methods, load_inputs, rules_version, stage_group, LineageGroup, LineagePins,
+        LinkMethod, LINEAGE_TABLE,
     },
 };
 use foundation_shared_kernel::settings;
@@ -55,6 +54,8 @@ struct Run<'a> {
     catalog: &'a IcebergRestCatalog,
     contract: &'a LakehouseTableContract,
     shape: &'a TableShape,
+    /// The link methods in force (`parcel-lineage.contract.json`).
+    methods: &'a [LinkMethod],
 }
 
 impl Run<'_> {
@@ -88,11 +89,12 @@ async fn derive_one(
     run: &Run<'_>,
     group: &LineageGroup,
     pins: LineagePins,
+    methods: &[LinkMethod],
 ) -> anyhow::Result<Value> {
     let staged = {
         let stage = run.stage()?;
         load_inputs(&stage, LAKEHOUSE_CATALOG, group, pins)?;
-        stage_group(&stage, run.shape, group, pins, chrono::Utc::now())?
+        stage_group(&stage, run.shape, group, pins, methods, chrono::Utc::now())?
     };
     let appended = match &staged.file {
         None => false,
@@ -123,10 +125,10 @@ async fn derive_one(
         "rows": staged.rows,
         "appended": appended,
         "links_by_relation": staged.summary.links_by_relation,
-        "links_by_grade": staged.summary.links_by_grade,
+        "links_by_method": staged.summary.links_by_method,
+        "not_linked": staged.summary.not_linked,
         "reconciliation": staged.summary.reconciliation,
-        "same_day_facts": staged.summary.same_day_facts,
-        "quarantined": staged.summary.quarantined,
+        "unpaired": staged.summary.unpaired,
     }))
 }
 
@@ -136,6 +138,7 @@ async fn run_pair(
     from: &Edition,
     to: &Edition,
     pins: LineagePins,
+    from_start: bool,
     deadline: Instant,
 ) -> anyhow::Result<Value> {
     let (before, after) = {
@@ -163,22 +166,31 @@ async fn run_pair(
             to_date: to.date.clone(),
             from_sido,
             to_sido,
+            from_start,
         };
         let mut entry = group_json(&group.from_sido, &group.to_sido);
-        let is_held = {
+        let (reaching, is_held) = {
             let stage = run.stage()?;
-            // Official evidence that changed after the group was derived: a withdrawn 동 pair, or a
-            // renumber the provider published late (root ADR-0329 §3 and its 2026-11-25 revision).
+            // The methods the group's rows depend on: a change to another one leaves it as it is.
+            let reaching = methods_reaching(&stage, pins, &group, run.methods)?;
+            let rules = rules_version(&reaching);
+            entry.insert("rules_version".to_owned(), json!(rules));
+            // Official evidence that changed after the group was derived: a withdrawn 동 pair, a
+            // renumber the provider published late (root ADR-0329 §3 and its 2026-11-25 revision), or
+            // relation lines a new history edition changed.
             let since = superseded_since(&stage, pins, &group.from_sido)?
-                .max(number_changes_since(&stage, pins, &group)?);
-            is_held(&stage, &group, since)?
+                .max(number_changes_since(&stage, pins, &group)?)
+                .max(relations_since(&stage, pins, &group)?);
+            // No method reaches the group: nothing to derive.
+            let held = reaching.is_empty() || is_held(&stage, &group, &rules, since)?;
+            (reaching, held)
         };
         if is_held {
             held.push(Value::Object(entry));
         } else if Instant::now() >= deadline {
             deferred.push(Value::Object(entry));
         } else {
-            match derive_one(run, &group, pins).await? {
+            match derive_one(run, &group, pins, &reaching).await? {
                 Value::Object(outcome) => {
                     entry.extend(outcome);
                     derived.push(Value::Object(entry));
@@ -193,30 +205,19 @@ async fn run_pair(
             "boundaries_from": {"table": BOUNDARIES_TABLE, "snapshot_id": pins.boundaries},
             "boundaries_to": {"table": BOUNDARIES_TABLE, "snapshot_id": pins.boundaries},
             "code_changes": {"table": CODE_CHANGE_TABLE, "snapshot_id": pins.code_changes},
-            "history": {"table": HISTORY_TABLE, "snapshot_id": pins.history},
             "number_changes": {"table": NUMBER_CHANGE_TABLE, "snapshot_id": pins.number_changes},
+            "relations": {"table": RELATION_TABLE, "snapshot_id": pins.relations},
         },
         "derived": derived, "held": held, "deferred": deferred,
     }))
 }
 
-/// The quarantined lots of every derived group: `lots` counts them, `without_candidate` counts the
-/// ones no queue item names.
-fn quarantined(pairs: &[Value], field: &str) -> u64 {
+/// The lots of every derived group that codes no official pair carries left unlinked.
+fn unpaired_lots(pairs: &[Value]) -> u64 {
     pairs
         .iter()
         .flat_map(|pair| pair["derived"].as_array().into_iter().flatten())
-        .map(|group| {
-            let value = &group["quarantined"][field];
-            value
-                .as_u64()
-                .or_else(|| {
-                    value
-                        .as_array()
-                        .and_then(|list| u64::try_from(list.len()).ok())
-                })
-                .unwrap_or(0)
-        })
+        .map(|group| group["unpaired"]["lots"].as_u64().unwrap_or(0))
         .sum()
 }
 
@@ -254,25 +255,27 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         work,
         &LakehouseRead::from_env()?,
     )?);
+    let methods = link_methods()?;
     let run = Run {
         stage: &stage,
         committer: &committer,
         catalog: &catalog,
         contract,
         shape: &shape,
+        methods: &methods,
     };
     // The editions the collector accepted count as the contract's own (root ADR-0635).
     let source = crate::vworld_parcel_edition_collect::source_contract_read().await?;
     let mut pairs = Vec::new();
-    for (from, to) in edition_pairs(&source)? {
+    for (index, (from, to)) in edition_pairs(&source)?.into_iter().enumerate() {
         // One set of pins per pair: every group of it reads the same inputs.
         let pins = LineagePins {
             boundaries: current_snapshot(&catalog, BOUNDARIES_TABLE).await?,
             code_changes: current_snapshot(&catalog, CODE_CHANGE_TABLE).await?,
-            history: current_snapshot(&catalog, HISTORY_TABLE).await?,
+            relations: current_snapshot(&catalog, RELATION_TABLE).await?,
             number_changes: current_snapshot(&catalog, NUMBER_CHANGE_TABLE).await?,
         };
-        pairs.push(run_pair(&run, &from, &to, pins, deadline).await?);
+        pairs.push(run_pair(&run, &from, &to, pins, index == 0, deadline).await?);
     }
     drop(stage);
     let waiting = pairs
@@ -289,10 +292,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let totals = json!({
         "derived": count(&pairs, "derived"),
         "deferred": count(&pairs, "deferred"),
-        "quarantined": quarantined(&pairs, "lots"),
-        "quarantined_without_candidate": quarantined(&pairs, "without_candidate"),
+        "unpaired": unpaired_lots(&pairs),
         "waiting": waiting,
-        "rules_version": RULES_VERSION,
+        "link_methods": rules_version(&methods),
     });
     let mut summary = json!({"job": "derive-parcel-lineage", "engine": "duckdb", "pairs": pairs});
     if let (Value::Object(summary), Value::Object(totals)) = (&mut summary, totals.clone()) {
@@ -303,19 +305,18 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     println!("parcel-lineage-scheduled-json {totals}");
     for pair in summary["pairs"].as_array().into_iter().flatten() {
         for group in pair["derived"].as_array().into_iter().flatten() {
-            let quarantine = &group["quarantined"];
-            if quarantine["lots"].as_u64().unwrap_or(0) == 0 {
+            let unpaired = &group["unpaired"];
+            if unpaired["lots"].as_u64().unwrap_or(0) == 0 {
                 continue;
             }
             println!(
-                "parcel-lineage-quarantined {}->{} {}->{}: {} lot(s) of {}, without a candidate: {}",
+                "parcel-lineage-unpaired {}->{} {}->{}: {} lot(s) of {}",
                 pair["from"].as_str().unwrap_or_default(),
                 pair["to"].as_str().unwrap_or_default(),
                 group["from_sido"].as_str().unwrap_or_default(),
                 group["to_sido"].as_str().unwrap_or_default(),
-                quarantine["lots"],
-                quarantine["codes"],
-                quarantine["without_candidate"]
+                unpaired["lots"],
+                unpaired["codes"]
             );
         }
     }

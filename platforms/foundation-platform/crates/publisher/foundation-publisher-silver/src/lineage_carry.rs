@@ -10,8 +10,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The lineage grades, strongest first (`parcel_lineage.GRADES`).
-pub const GRADES: [&str; 6] = [
+pub const GRADES: [&str; 7] = [
     "official",
+    "inferred",
     "code_derived",
     "evidence_strong",
     "evidence_weak",

@@ -2,10 +2,10 @@
 
 Everything here is pure Python over plain values so the lane that runs `infra/lakehouse/spark/tests`
 (no PySpark) exercises every rule. The scheduled derivation runs in DuckDB inside the publisher
-(`foundation-publisher-silver/src/parcel_lineage_stage/derive.sql`, root ADR-0559): the rules it applies
-(the 동 pairs, lots carried under a paired 동, the history texts, area and category) are written there, and
-`tests/test_parcel_lineage_duckdb_fixture.py` holds these kernels and that SQL to one fixture. The
-building-register, ownership and lot-order rules are only here: no scheduled run has fed them.
+(`foundation-publisher-silver/src/parcel_lineage_stage/derive.sql`, root ADR-0559), and since rules v3
+(root ADR-0645 §3) its rules are written there alone: the four official links, each one to one. The
+derive kernels here are the v2 rules, kept for the readers that import this module until the shelving
+PRs of ADR-0645 §8 take them out.
 
 Evidence is codes and official records only. Polygon overlap or containment is never evidence
 (ADR-0113 §4): a pair that only the geometry would suggest stays `pending`.
@@ -25,7 +25,7 @@ import legal_dong_code_change_views as views
 RULES_VERSION = "parcel-lineage.v1"
 
 # Grades, strongest first (ADR-0113 §4). The effective link of an old parcel is its highest grade.
-GRADES = ("official", "code_derived", "evidence_strong", "evidence_weak", "needs_review", "pending")
+GRADES = ("official", "inferred", "code_derived", "evidence_strong", "evidence_weak", "needs_review", "pending")
 GRADE_RANK = {grade: rank for rank, grade in enumerate(GRADES)}
 RELATIONS = (
     "code_change",

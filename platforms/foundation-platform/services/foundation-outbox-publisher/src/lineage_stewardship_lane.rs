@@ -24,8 +24,8 @@
 //! - steward decision files staged on the host (`steward/pending`) have no AWS form: the steward
 //!   database's decisions are read as on the host;
 //! - the daily summary is the outcome's; a steward pair the official record contradicts warns the
-//!   run; so do the lots of a 동 code no pair carries, which the derive quarantines instead of
-//!   refusing their group (root ADR-0145 §2's 2026-12-08 addendum; the host failed the run).
+//!   run; so do the lots of a 동 code no official pair carries, which the derive leaves unlinked and
+//!   names instead of refusing their group (root ADR-0645 §4(e); the host failed the run).
 
 use std::{
     ffi::OsString,
@@ -321,12 +321,7 @@ fn lineage(work: &Path, relations: &Value) -> anyhow::Result<()> {
             .with_context(|| format!("{name} names no {field}"))
     };
     let derived = count(&derive, "derive-summary.json", "derived")?;
-    let quarantined = count(&derive, "derive-summary.json", "quarantined")?;
-    let without_candidate = count(
-        &derive,
-        "derive-summary.json",
-        "quarantined_without_candidate",
-    )?;
+    let unpaired = count(&derive, "derive-summary.json", "unpaired")?;
 
     // The steward fold: the decisions made since, appended once.
     let fold = work.join("fold.json");
@@ -388,8 +383,7 @@ fn lineage(work: &Path, relations: &Value) -> anyhow::Result<()> {
 
     let summary = json!({
         "relations": relations,
-        "derive": {"derived": derived, "deferred": derive["deferred"], "quarantined": quarantined,
-                   "quarantined_without_candidate": without_candidate,
+        "derive": {"derived": derived, "deferred": derive["deferred"], "unpaired": unpaired,
                    "waiting": derive.get("waiting")},
         "folded": folded,
         "queue": {"outcome": queue_outcome, "summary": queue["queue"]},
@@ -402,17 +396,16 @@ fn lineage(work: &Path, relations: &Value) -> anyhow::Result<()> {
     }
     let wrote = derived != 0 || folded != 0 || queue_loaded || relations["appended"] == true;
     let word = if wrote { "changed" } else { "unchanged" };
-    if quarantined == 0 {
+    if unpaired == 0 {
         pipes::outcome(word, Some(&summary));
     } else {
-        // Which lots, of which 동 codes, are in the derive's `parcel-lineage-quarantined` lines above;
-        // those with a candidate are on the steward queue.
+        // Which lots, of which 동 codes, are in the derive's `parcel-lineage-unpaired` lines above
+        // (root ADR-0645 §4(e)): no one decides them, the code table or 30527 will.
         pipes::outcome_warned(
             word,
             Some(&summary),
             Some(&format!(
-                "{quarantined} parcel(s) of 동 codes the code change table does not pair are quarantined, \
-                 {without_candidate} of them without a candidate on the steward queue"
+                "{unpaired} parcel(s) of 동 codes no official pair carries stay unlinked"
             )),
         );
     }

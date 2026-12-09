@@ -44,8 +44,9 @@ const LINEAGE_COLUMNS: &str =
 const REGISTRY_ROW: &str = "parcel_id, pnu, status, valid_from, valid_to, redirect_to";
 const STEWARD: &str = "steward";
 /// `parcel_lineage.GRADES`, strongest first.
-const GRADES: [&str; 6] = [
+const GRADES: [&str; 7] = [
     "official",
+    "inferred",
     "code_derived",
     "evidence_strong",
     "evidence_weak",

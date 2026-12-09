@@ -108,7 +108,7 @@ WHERE successor_pnu NOT IN (SELECT successor_pnu FROM lineage_stewarded WHERE su
 -- neither. `lineage_conflicts`: the successors two identity predecessors claim.
 CREATE OR REPLACE TEMP TABLE lineage_ranked AS
 SELECT successor_pnu, relation, coalesce(predecessor_pnu, '') AS predecessor_pnu,
-       CASE grade WHEN 'official' THEN 0 WHEN 'code_derived' THEN 1 WHEN 'evidence_strong' THEN 2
+       CASE grade WHEN 'official' THEN 0 WHEN 'inferred' THEN 1 WHEN 'code_derived' THEN 1 WHEN 'evidence_strong' THEN 2
                   WHEN 'evidence_weak' THEN 3 WHEN 'needs_review' THEN 4 WHEN 'pending' THEN 5 ELSE 6 END AS grade_rank,
        relation IN ('code_change', 'jurisdiction_transfer', 'registration_conversion')
          AND coalesce(predecessor_pnu, '') <> '' AS identity

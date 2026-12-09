@@ -383,8 +383,9 @@ pub const SILVER_PARCEL_LINEAGE: LakehouseTableContract = LakehouseTableContract
     write_distribution: LakehouseWriteDistribution::Hash,
     quality_gates: &[
         "append_only",
-        "grade is official, code_derived, evidence_strong, evidence_weak, needs_review or pending",
-        "relation is code_change, jurisdiction_transfer, registration_conversion, merge, split, resurvey or other",
+        "grade is official, inferred, code_derived, evidence_strong, evidence_weak, needs_review or pending",
+        "relation is code_change, jurisdiction_transfer, registration_conversion, jibun_change, parcel_number_change, merge, split, resurvey or other",
+        "a rules v3 row is 1:1: evidence_kind is the method that made it and grade the method's kind, official or inferred (root ADR-0645 §3, 2026-12-09 addendum)",
         "predecessor_pnu is empty only for pending",
         "polygon overlap is never evidence",
     ],
