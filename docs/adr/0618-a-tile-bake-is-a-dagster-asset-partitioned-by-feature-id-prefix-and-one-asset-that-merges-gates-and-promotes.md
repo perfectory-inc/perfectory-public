@@ -579,7 +579,7 @@
 ## 2026-12-09 덧붙임 6: 다각형 편집 접기는 AWS 의 레인 둘과 판 빌드 둘, 다각형 타일 레인 둘이다 (W135, 코디네이터 결정)
 
 관리 경계(admin)·산단 경계(complex)의 편집 접기를 호스트(`map-edit-fold.sh`, Spark 서빙 Gold, 제 굽기)에서 AWS 로 옮긴다. 전환은
-PR 하나다. 레인은 멈춘 채 병합하고, 그다음 이력을 복사하고(T17), 그다음 작은 켜기 PR 을 낸다. 손 단계는 없다.
+PR 하나다. 레인은 멈춘 채 병합하고, 바로 다음에 작은 켜기 PR 을 낸다(옮길 이력이 없었다, 아래 '이력'). 손 단계는 없다.
 
 | 무엇 | 어떻게 |
 |---|---|
@@ -590,7 +590,7 @@ PR 하나다. 레인은 멈춘 채 병합하고, 그다음 이력을 복사하�
 | 판 빌드 | `gold_administrative_boundary_versions_build`(large)·`gold_industrial_complex_boundary_versions_build`(medium), `run-gold-versions`. 원장과 경계 적재 뒤에 시작한다 |
 | 산단 경계 Silver | `complex_boundary_release` 가 Bronze 의 기록 안 된 ZIP 마다 한 판을 짓는다 |
 | 타일 | `admin_tile_bake`·`complex_tile_bake`(필지 레인과 같은 자산 넷, 2 vCPU / 8 GiB / 21 GiB). 입력 관측 cron 은 매시 50분·20분이다 |
-| 이력 | `silver.map_edit_ledger`·`gold.map_edit_stale` 은 Basin 에서 이력째 복사한다(`config/lakekeeper-prod.contract.json` migrated_state) |
+| 이력 | 두 표는 `config/lakekeeper-prod.contract.json` migrated_state 에 남아 다시 짓기(`rebuild-table.py`)를 거부하지만, 옮길 것이 없다(`basin_history`). 실측(12-09): Basin 의 `silver.map_edit_ledger` 는 메타데이터 36판(09-29~11-25) 모두 스냅숏 0, `gold.map_edit_stale` 은 Basin 에 없다(404). 게이트웨이는 기록된 접기가 덮은 편집만 지우는데, 편집을 덮은 접기는 없었다(그런 접기는 원장에 먼저 덧붙인다; 호스트 접기 817회, 2026-11-03~11-27 모두 `pending=0`). 그래서 둘 다 빈 표로 시작하고, 첫 원장 run 이 저장된 모든 편집을 가져간다. T17 은 돌지 않는다 |
 
 ### 게이트웨이 토큰 넷: 부르는 이마다 제 것
 

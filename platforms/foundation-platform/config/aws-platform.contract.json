@@ -616,7 +616,7 @@
         "write_prefixes": [],
         "read_prefixes": [],
         "paused": true,
-        "paused_reason": "Paused until silver.map_edit_ledger and gold.map_edit_stale are copied from Basin with their history and pass T17 (config/lakekeeper-prod.contract.json migrated_state, coordinator 2026-12-09): a build over an empty ledger would serve and bake the boundaries without the staff edits. The enabling PR of the switch unpauses it; until then the host's last folds keep serving."
+        "paused_reason": "Paused until the switch-on PR, which follows this one with nothing to wait for (coordinator 2026-12-09): Basin held no history of silver.map_edit_ledger or gold.map_edit_stale (measured, config/lakekeeper-prod.contract.json migrated_state basin_history), so both start empty in the Lakekeeper catalog and the ledger's first run takes every edit the gateway holds. Until then the host's last served tiles stay."
       },
       "map_edit_stale": {
         "$comment": "The served heads' outcomes of both polygon units into gold.map_edit_stale (W135, root ADR-0618 addendum 6; map_edit_fold_lane.rs, step stale): each unit's served versions table at its head, judged as that head was built (the pins its commit records, root ADR-0621 §5); an edit whose outcome changed gets one row. It starts after a versions build it reads moved (collect_lane.producers: the loads that write its inputs). The newly stale edits are its summary check newly_stale, which the shared check alarm sends (alerts.py).",
@@ -648,7 +648,7 @@
           }
         },
         "paused": true,
-        "paused_reason": "Paused with map_edit_ledger, until the copied ledger and stale table pass T17 (coordinator 2026-12-09)."
+        "paused_reason": "Paused with map_edit_ledger, until the switch-on PR (coordinator 2026-12-09)."
       },
       "gold_administrative_boundary_versions_build": {
         "role": "gold-administrative-boundary-versions",
@@ -666,7 +666,7 @@
         "write_prefixes": [],
         "read_prefixes": [],
         "paused": true,
-        "paused_reason": "Paused until silver.map_edit_ledger and gold.map_edit_stale are copied from Basin with their history and pass T17 (config/lakekeeper-prod.contract.json migrated_state, coordinator 2026-12-09): a build over an empty ledger would serve and bake the boundaries without the staff edits. The enabling PR of the switch unpauses it; until then the host's last folds keep serving."
+        "paused_reason": "Paused until the switch-on PR, which follows this one with nothing to wait for (coordinator 2026-12-09): Basin held no history of silver.map_edit_ledger or gold.map_edit_stale (measured, config/lakekeeper-prod.contract.json migrated_state basin_history), so both start empty in the Lakekeeper catalog and the ledger's first run takes every edit the gateway holds. Until then the host's last served tiles stay."
       },
       "gold_industrial_complex_boundary_versions_build": {
         "role": "gold-industrial-complex-boundary-versions",
@@ -684,7 +684,7 @@
         "write_prefixes": [],
         "read_prefixes": [],
         "paused": true,
-        "paused_reason": "Paused until silver.map_edit_ledger and gold.map_edit_stale are copied from Basin with their history and pass T17 (config/lakekeeper-prod.contract.json migrated_state, coordinator 2026-12-09): a build over an empty ledger would serve and bake the boundaries without the staff edits. The enabling PR of the switch unpauses it; until then the host's last folds keep serving."
+        "paused_reason": "Paused until the switch-on PR, which follows this one with nothing to wait for (coordinator 2026-12-09): Basin held no history of silver.map_edit_ledger or gold.map_edit_stale (measured, config/lakekeeper-prod.contract.json migrated_state basin_history), so both start empty in the Lakekeeper catalog and the ledger's first run takes every edit the gateway holds. Until then the host's last served tiles stay."
       },
       "complex_boundary_release": {
         "$comment": "W135 (root ADR-0240, ADR-0618 addendum 6): the host's complex-boundary-release.sh up to its Spark load as one publisher command, run-complex-boundary-release: every boundary ZIP of the Bronze ledger silver.industrial_complex_boundaries does not record, oldest first, joined to the complexes' current rows and appended as its own edition. Not paused: Bronze holds the one ZIP the table was loaded from, so its first run, at this release, builds the table again from Bronze (coordinator 2026-12-09).",
@@ -727,7 +727,7 @@
         "write_prefixes": [],
         "read_prefixes": [],
         "paused": true,
-        "paused_reason": "Paused until silver.map_edit_ledger and gold.map_edit_stale are copied from Basin with their history and pass T17 (config/lakekeeper-prod.contract.json migrated_state, coordinator 2026-12-09): a build over an empty ledger would serve and bake the boundaries without the staff edits. The enabling PR of the switch unpauses it; until then the host's last folds keep serving.",
+        "paused_reason": "Paused until the switch-on PR, which follows this one with nothing to wait for (coordinator 2026-12-09): Basin held no history of silver.map_edit_ledger or gold.map_edit_stale (measured, config/lakekeeper-prod.contract.json migrated_state basin_history), so both start empty in the Lakekeeper catalog and the ledger's first run takes every edit the gateway holds. Until then the host's last served tiles stay.",
         "task": {
           "family": "perfectory-platform-admin-tiles",
           "container": "tiles",
@@ -775,7 +775,7 @@
         "write_prefixes": [],
         "read_prefixes": [],
         "paused": true,
-        "paused_reason": "Paused until silver.map_edit_ledger and gold.map_edit_stale are copied from Basin with their history and pass T17 (config/lakekeeper-prod.contract.json migrated_state, coordinator 2026-12-09): a build over an empty ledger would serve and bake the boundaries without the staff edits. The enabling PR of the switch unpauses it; until then the host's last folds keep serving.",
+        "paused_reason": "Paused until the switch-on PR, which follows this one with nothing to wait for (coordinator 2026-12-09): Basin held no history of silver.map_edit_ledger or gold.map_edit_stale (measured, config/lakekeeper-prod.contract.json migrated_state basin_history), so both start empty in the Lakekeeper catalog and the ledger's first run takes every edit the gateway holds. Until then the host's last served tiles stay.",
         "task": {
           "family": "perfectory-platform-complex-tiles",
           "container": "tiles",

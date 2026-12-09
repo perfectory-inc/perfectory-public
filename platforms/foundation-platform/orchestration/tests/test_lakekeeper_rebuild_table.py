@@ -52,7 +52,8 @@ class RebuildTable(unittest.TestCase):
         declared = json.loads((rebuild_table.PLATFORM / "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json")
                               .read_text(encoding="utf-8"))["contracts"]
         for table, spec in tables.items():
-            self.assertEqual(set(spec), {"basin", "id", "key"}, table)
+            # basin_history: what was measured on Basin when it held nothing to copy (W135, coordinator 2026-12-09).
+            self.assertEqual(set(spec) - {"basin_history"}, {"basin", "id", "key"}, table)
             names = {column["name"] for column in declared[table]["columns"]}
             self.assertLessEqual({spec["id"], *spec["key"]}, names, table)
 
