@@ -1246,12 +1246,12 @@ BUILDING_NAMES = {
 
 def name_keys(dong, unit):
     """A building name's exact and loose keys (NAME_SHAPE): its 동 key and digits; for a unit, its 동 and 호 keys
-    together and its 호 key alone."""
+    together and its 호 key alone, a floor before it dropped (a court item writes 5층502 where the register has 502)."""
     exact = NAME_KEY.format(name=dong, suffix="동")
     if unit is None:
         return exact, NAME_DIGITS.format(name=dong)
     unit_key = NAME_KEY.format(name=unit, suffix="호")
-    return f"{exact} || '|' || {unit_key}", unit_key
+    return f"{exact} || '|' || {unit_key}", f"regexp_replace({unit_key}, '^(지하|B)?[0-9]+층', '')"
 
 
 def inference_b(polygons, register, traits, step):
