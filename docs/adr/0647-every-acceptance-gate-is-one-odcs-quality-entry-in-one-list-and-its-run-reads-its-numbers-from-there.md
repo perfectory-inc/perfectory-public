@@ -142,3 +142,21 @@
   보인다. 호스트가 물러날 때(W136) 이 판정도 AWS 로 옮겨야 한다.
 - 지킴이: 규칙 1 은 `tables` 가 겹침 없이 정렬된 목록인지 본다. 규칙 2 는 그 표가 레이크하우스 계약에 있는지,
   definitions 가 관문 검사를 적지 않았는지 본다.
+
+## 덧붙임 (2026-12-09, W137b 5b단계): 판정하는 자리가 보고한다
+
+- 판정하는 자리마다 `pipes::gate_verdict` 를 부른다: 공공데이터 파일·등록공장(`check_edition_size`), 법정동 전체 표
+  (`check_table_size`), 지번 변경 이력 파일(`check_rows`), 실거래 Silver(`link_bound_breached`), by-PNU versions 빌드의
+  행 손실과 바뀐 키 몫(`gold_versions_support::judge_commit`, 표 전체와 시도 커밋이 같은 함수), 구역 범위
+  (`assert_coverage`), 단가 이력(문턱이 관문인 전국 검사).
+- **한 실행에 한 검사에 한 결과.** Dagster 는 한 단계에서 같은 검사를 두 번 받지 않는다. 그런데 한 실행은 같은 표의
+  관문을 여러 번 판정한다(시도마다, 파일마다). 그래서 처음 거부한 판정은 바로 보내고, 거부가 없으면 마지막 통과를
+  결과(`outcome`)와 함께 보낸다. 오류로 끝난 실행도 그때까지 통과한 관문은 보낸다(`report_gate_passes`).
+- 판정 결과의 metadata 에 잰 값과 문턱(`bound`)을 싣는다(위 조사 3).
+- 목록이 표를 적지 않은 관문을 판정하면 그 판정은 오류다. 시험이 지킨다: 공공데이터 파일마다, 그리고 kind 표마다
+  행 손실·바뀐 키 몫·(PNU 가 첫 키이고 `*_json` 구역이 있는 표면) 구역 범위·문턱이 관문인 전국 검사.
+- 법정동 짝짓기의 다각형 몫은 짝짓기 규칙(Python)이 판정한다. 그 단계는 세션 변수를 받지 않는 자식이라 판정 결과를
+  보내지 못한다. 거부하면 실행이 실패하고, 관문 id 가 든 오류가 실행 로그에 남는다(조사에서 표준 길이 없을 때 받아들인
+  대안). 규칙을 `DuckDB` 로 옮기면(`lineage_stewardship_lane.rs` 머리말의 후보) 이 판정도 `gate_verdict` 로 보낸다.
+- 행 손실 거부 메시지가 옛 자리(`gold-panel-rebuild.contract.json max_row_loss_fraction`) 대신 관문 `gold_row_loss` 를
+  가리킨다.

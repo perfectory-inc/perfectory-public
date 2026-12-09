@@ -96,7 +96,7 @@ impl FactorySource {
     /// # Errors
     /// The edition is out of its bounds.
     pub fn check_bounds(&self, rows: u64, previous: u64) -> anyhow::Result<()> {
-        crate::data_go_kr_file_data_stage::check_edition_size(DATASET_SLUG, rows, previous)
+        crate::data_go_kr_file_data_stage::check_edition_size(DATASET_SLUG, TABLE, rows, previous)
     }
 }
 

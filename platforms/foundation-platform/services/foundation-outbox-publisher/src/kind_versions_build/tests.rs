@@ -221,3 +221,51 @@ fn a_spool_is_removed_when_its_run_ends() -> anyhow::Result<()> {
     assert!(!path.exists());
     Ok(())
 }
+
+/// A kind's commit reports its verdicts on the acceptance gates it judges as its table's checks, and
+/// the list names the table for each (`implementation.tables`, root ADR-0647 addendum on stage 5):
+/// else the verdict, and so the run, is refused.
+#[test]
+fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> anyhow::Result<()> {
+    use crate::gold_versions_commit::COVERAGE_GATE;
+    use crate::gold_versions_support::{CHANGED_KEY_SHARE_GATE, ROW_LOSS_GATE};
+    use foundation_publisher_core::acceptance_gates::judges;
+
+    for kind in KIND_BUILDS {
+        for gate in [ROW_LOSS_GATE, CHANGED_KEY_SHARE_GATE] {
+            assert!(
+                judges(gate, kind.table)?,
+                "{gate} does not name {}",
+                kind.table
+            );
+        }
+        // The coverage is judged on a table keyed by PNU first that serves sections (`*_json`).
+        let versions = contract(kind.table)?;
+        let sections = content_columns(versions)
+            .iter()
+            .any(|column| column.ends_with("_json"));
+        let by_pnu = versions
+            .current_row_latest()
+            .is_some_and(|latest| latest.key.first() == Some(&"pnu"));
+        assert_eq!(
+            judges(COVERAGE_GATE, kind.table)?,
+            sections && by_pnu,
+            "{COVERAGE_GATE} on {}",
+            kind.table
+        );
+    }
+    for kind in LANES {
+        if let Partitioning::Sido { stage, .. } = kind.partitioning {
+            for check in stage.national_checks() {
+                if let Some(gate) = check.bound {
+                    assert!(
+                        judges(gate, kind.table)?,
+                        "{gate} does not name {}",
+                        kind.table
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}

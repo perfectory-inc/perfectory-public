@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{ensure, Context};
 use foundation_publisher_by_pnu::by_pnu_serving_manifest_publish;
 use foundation_publisher_core::{
     lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
@@ -20,13 +20,12 @@ use super::{rehearsal::Rehearsal, Serves};
 use crate::{
     by_pnu_gateway_contract::ByPnuLane,
     gold_versions_commit as versions,
-    gold_versions_support::{changed_key_share, contract},
+    gold_versions_support::{contract, judge_commit},
 };
 
-/// The bounds of root ADR-0564 §3-4 on a commit of the whole table, against its base: it may not
-/// hold fewer current rows than `max_loss` allows, nor change more keys than
-/// [`changed_key_share`] admits unless `explain` (asked only when there is a base) says why. Returns
-/// the explanation the commit records.
+/// The bounds of root ADR-0564 §3-4 on a commit of the whole table, against its base
+/// ([`judge_commit`]); a first commit has no base and none. Returns the explanation the commit
+/// records.
 ///
 /// # Errors
 /// Refuses a commit past a bound (nothing is appended), and returns `explain`'s failure.
@@ -40,31 +39,13 @@ pub(super) fn whole_table_bounds(
     let Some(base) = base else {
         return Ok(None);
     };
-    #[allow(clippy::cast_precision_loss)]
-    let floor = (1.0 - max_loss) * base.current_records as f64;
-    #[allow(clippy::cast_precision_loss)]
-    if (current_records as f64) < floor {
-        bail!(
-            "{table} would hold {current_records} current rows, fewer than the {floor:.0} its \
-             {} allow (gold-panel-rebuild.contract.json max_row_loss_fraction): \
-             nothing was appended",
-            base.current_records
-        );
-    }
-    #[allow(clippy::cast_precision_loss)]
-    let fraction = keys_changed as f64 / (base.current_records.max(1)) as f64;
-    let bound = changed_key_share()?;
-    match explain()? {
-        Some(why) => Ok(Some(why)),
-        None if !bound.admits(fraction) => bail!(
-            "{keys_changed} of {table}'s {} current rows changed ({fraction:.3}; the gate admits \
-             {bound}) with neither the code nor the served edition moved \
-             and nothing the kind declares explaining it: nothing was appended (root ADR-0564 \
-             §3.4)",
-            base.current_records
-        ),
-        None => Ok(None),
-    }
+    judge_commit(
+        table,
+        None,
+        (base.current_records, current_records, keys_changed),
+        max_loss,
+        explain,
+    )
 }
 
 /// The versions table's columns but the two each commit adds: the replaced table's, and the digest

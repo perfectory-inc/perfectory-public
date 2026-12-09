@@ -21,9 +21,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_core::acceptance_gates;
+use foundation_publisher_core::{acceptance_gates, pipes};
 use lakehouse_domain::LakehouseTableContract;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::duckdb_parquet_stage::{table_at, DuckDbParquetStage};
 
@@ -266,15 +266,39 @@ pub const fn rejected_share(rows: u64, rejected: u64) -> f64 {
     }
 }
 
-/// Whether enough unmasked lots were read (the gate's `min_unmasked_lots`) and too many of them found
-/// no current parcel.
+/// Whether too many unmasked lots of the export `object_key` found no current parcel.
+///
+/// It is judged only once the gate's `min_unmasked_lots` were read; a verdict read is reported as
+/// [`TABLE`]'s check of the gate (`pipes::gate_verdict`, root ADR-0647 addendum on stage 5).
 ///
 /// # Errors
 /// The acceptance-gate list declares no minimum for the gate.
 #[allow(clippy::cast_precision_loss)] // lot counts of one export
-pub fn link_bound_breached(lots: u64, unresolved: u64, bound: f64) -> anyhow::Result<bool> {
+pub fn link_bound_breached(
+    object_key: &str,
+    lots: u64,
+    unresolved: u64,
+    bound: f64,
+) -> anyhow::Result<bool> {
     let fewest = acceptance_gates::argument(LINK_GATE, "min_unmasked_lots")?;
-    Ok(lots as f64 >= fewest && unresolved as f64 / lots as f64 > bound)
+    if (lots as f64) < fewest {
+        return Ok(false);
+    }
+    let share = unresolved as f64 / lots as f64;
+    let breached = share > bound;
+    pipes::gate_verdict(
+        LINK_GATE,
+        TABLE,
+        !breached,
+        [
+            ("export".to_owned(), json!(object_key)),
+            ("unmasked_lots".to_owned(), json!(lots)),
+            ("unresolved_lots".to_owned(), json!(unresolved)),
+            ("unresolved_share".to_owned(), json!(share)),
+            ("bound".to_owned(), json!(format!("<= {bound}"))),
+        ],
+    )?;
+    Ok(breached)
 }
 
 fn plain(text: &str, what: &str) -> anyhow::Result<()> {

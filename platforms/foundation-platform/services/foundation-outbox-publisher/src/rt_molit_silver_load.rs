@@ -140,6 +140,7 @@ impl Run {
             .or_default()
             .staged(&object.object_key, result, taken);
         let breached = link_bound_breached(
+            &object.object_key,
             linked.lots,
             linked.unresolved_lots,
             self.source.link_bound(&object.dataset),

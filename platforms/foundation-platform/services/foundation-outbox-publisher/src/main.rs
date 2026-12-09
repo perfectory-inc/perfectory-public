@@ -664,6 +664,10 @@ fn main() -> anyhow::Result<()> {
     };
     let started = std::time::Instant::now();
     let result = run_command_runtime(command);
+    if result.is_err() {
+        // A failed run still reports the acceptance gates it passed (a refusal went out at once).
+        foundation_publisher_core::pipes::report_gate_passes();
+    }
     // Before an error's lines, so a failed run still ends on its error.
     if env::var(RUN_USAGE_ENV).is_ok_and(|value| value == "1") {
         eprintln!(
