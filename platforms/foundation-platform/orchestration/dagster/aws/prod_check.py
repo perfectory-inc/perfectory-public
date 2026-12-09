@@ -1,0 +1,247 @@
+"""A production check (root ADR-0648): one declared check of the platform, run in the check task, its result as JSON
+lines in the check's log group.
+
+The launcher (infra/aws check.tf) starts the task with this file as its entry point and two arguments, nothing else:
+the check's name, one of the contract's checks.names, and its arguments, one JSON object as a string. This file checks
+both again, runs the check with the task role's reads (the platform's one reader policy, contract reader) and prints
+one JSON line per row, then the verdict `{"check": <name>, "ok": <bool>, "rows": <n>}`. It exits 0 when the check ran,
+1 when it could not finish (the verdict says why) and 2 when it was refused. Every line passes through redact
+(orchestration/dags/redact.py), so a credential's shape in a log line a query returns never leaves the task.
+
+The private repository's collect run reads these lines (its role reads this group alone) into its run summary and
+artifact, where a worker reads them with gh.
+
+- aws-describe: the platform cluster's services (desired, running and pending counts, rollout states, task
+  definition) and the CloudWatch alarms in ALARM. No arguments.
+- dagster-runs: the newest runs from the Dagster webserver's GraphQL (`limit` 1-100, `job`, `lane`, `statuses`,
+  `hours` 1-720), with this file's one query text, which holds no mutation: it changes nothing.
+- logs-query: the newest lines of one of the reader's log groups (contract reader.log_groups, by exact name) that
+  contain a text (`log_group`, `contains`, `stream`: a text the line's stream name contains, `minutes` 1-1440,
+  `limit` 1-1000), by this file's own Logs Insights query: a caller's query could reshape a secret past redact
+  (replace, substr, concat), so none is taken.
+"""
+
+import json
+import os
+import pathlib
+import re
+import sys
+import time
+import urllib.request
+
+# The shared redaction (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "dags"))
+from redact import redact  # noqa: E402
+
+PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[3]
+CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
+REFUSED = 2
+FAILED = 1
+NAME = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+# A text a log line or its stream's name contains: no quote, backslash or line break, so it stays one string literal.
+LITERAL = re.compile(r'^[^"\\\r\n]{1,200}$')
+# Dagster 1.13's DagsterRunStatus.
+STATUSES = ("QUEUED", "NOT_STARTED", "MANAGED", "STARTING", "STARTED", "SUCCESS", "FAILURE", "CANCELING", "CANCELED")
+LANE_TAG = "perfectory-platform/lane"
+# The one GraphQL text this file sends: a query, never a mutation.
+RUNS_QUERY = """query Runs($filter: RunsFilter, $limit: Int) {
+  runsOrError(filter: $filter, limit: $limit) {
+    __typename
+    ... on Runs { results { runId jobName status startTime endTime tags { key value } } }
+    ... on InvalidPipelineRunsFilterError { message }
+    ... on PythonError { message }
+  }
+}"""
+QUERY_WAIT_SECONDS = 600
+DONE = ("Complete", "Failed", "Cancelled", "Timeout", "Unknown")
+
+
+class Refused(Exception):
+    """A check this file does not run, or arguments it does not take."""
+
+
+class Unfinished(Exception):
+    """A check that started and could not finish."""
+
+
+def contract():
+    return json.loads(CONTRACT.read_text(encoding="utf-8"))
+
+
+def bounded(args, key, low, high, default):
+    value = args.get(key, default)
+    if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+        raise Refused(f"{key} is a whole number from {low} to {high}")
+    return value
+
+
+def named(args, key):
+    value = args.get(key)
+    if value is not None and (not isinstance(value, str) or not NAME.match(value)):
+        raise Refused(f"{key} is a name of letters, digits, _, . and -")
+    return value
+
+
+def aws_describe(args, context):
+    ecs, cluster = context.client("ecs"), context.env["CHECK_CLUSTER"]
+    services = [arn for page in ecs.get_paginator("list_services").paginate(cluster=cluster) for arn in page["serviceArns"]]
+    for start in range(0, len(services), 10):
+        for service in ecs.describe_services(cluster=cluster, services=services[start:start + 10])["services"]:
+            yield {"service": service["serviceName"], "desired": service["desiredCount"], "running": service["runningCount"],
+                   "pending": service["pendingCount"], "task_definition": service["taskDefinition"].rsplit("/", 1)[-1],
+                   "rollouts": [deployment.get("rolloutState") for deployment in service.get("deployments", [])]}
+    for page in context.client("cloudwatch").get_paginator("describe_alarms").paginate(StateValue="ALARM"):
+        for alarm in page.get("MetricAlarms", []) + page.get("CompositeAlarms", []):
+            yield {"alarm": alarm["AlarmName"], "since": str(alarm["StateUpdatedTimestamp"]), "reason": alarm.get("StateReason")}
+
+
+def webserver(context):
+    """The webserver task's address: the one running task of its service (no DNS name of its own)."""
+    ecs, cluster = context.client("ecs"), context.env["CHECK_CLUSTER"]
+    tasks = ecs.list_tasks(cluster=cluster, serviceName=context.env["CHECK_WEBSERVER_SERVICE"], desiredStatus="RUNNING")["taskArns"]
+    if not tasks:
+        raise Unfinished("the Dagster webserver has no running task")
+    [task] = ecs.describe_tasks(cluster=cluster, tasks=tasks[:1])["tasks"]
+    for attachment in task.get("attachments", []):
+        for detail in attachment.get("details", []):
+            if detail["name"] == "privateIPv4Address":
+                return f"http://{detail['value']}:{context.env['CHECK_WEBSERVER_PORT']}/graphql"
+    raise Unfinished("the Dagster webserver's task has no private address")
+
+
+def dagster_runs(args, context):
+    limit = bounded(args, "limit", 1, 100, 20)
+    hours = bounded(args, "hours", 1, 720, 24)
+    statuses = args.get("statuses", [])
+    if not isinstance(statuses, list) or not set(statuses) <= set(STATUSES):
+        raise Refused(f"statuses is a list of {', '.join(STATUSES)}")
+    run_filter = {"updatedAfter": context.now() - hours * 3600}
+    if named(args, "job"):
+        run_filter["pipelineName"] = args["job"]
+    if named(args, "lane"):
+        run_filter["tags"] = [{"key": LANE_TAG, "value": args["lane"]}]
+    if statuses:
+        run_filter["statuses"] = statuses
+    body = json.dumps({"query": RUNS_QUERY, "variables": {"filter": run_filter, "limit": limit}}).encode()
+    request = urllib.request.Request(webserver(context), data=body, headers={"Content-Type": "application/json"})
+    try:
+        with context.urlopen(request, timeout=60) as response:
+            answer = json.loads(response.read())
+    except OSError as error:
+        raise Unfinished(f"the Dagster webserver did not answer: {error}") from None
+    runs = (answer.get("data") or {}).get("runsOrError") or {}
+    if runs.get("__typename") != "Runs":
+        raise Unfinished(f"the Dagster webserver answered {runs.get('__typename')}: {runs.get('message') or answer.get('errors')}")
+    for run in runs["results"]:
+        yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "started": run["startTime"],
+               "ended": run["endTime"], "tags": {tag["key"]: tag["value"] for tag in run["tags"]}}
+
+
+def logs_query_text(contains, stream, limit):
+    """The one query logs-query runs: lines that contain the text, newest first."""
+    match = f'@message like "{contains}"' + (f' and @logStream like "{stream}"' if stream else "")
+    return f"fields @timestamp, @logStream, @message | filter {match} | sort @timestamp desc | limit {limit}"
+
+
+def logs_query(args, context):
+    groups = context.contract["reader"]["log_groups"]
+    group = args.get("log_group")
+    if group not in groups:
+        raise Refused(f"log_group is one of {', '.join(groups)}")
+    contains, stream = args.get("contains"), args.get("stream")
+    for key, value in (("contains", contains), ("stream", stream)):
+        if (value is not None or key == "contains") and (not isinstance(value, str) or not LITERAL.match(value)):
+            raise Refused(f'{key} is a text of 1 to 200 characters with no ", \\ or line break')
+    minutes = bounded(args, "minutes", 1, 1440, 60)
+    limit = bounded(args, "limit", 1, 1000, 100)
+    logs, end = context.client("logs"), int(context.now())
+    started = logs.start_query(logGroupName=group, startTime=end - minutes * 60, endTime=end,
+                               queryString=logs_query_text(contains, stream, limit), limit=limit)
+    deadline = context.now() + QUERY_WAIT_SECONDS
+    while True:
+        result = logs.get_query_results(queryId=started["queryId"])
+        if result["status"] in DONE:
+            break
+        if context.now() > deadline:
+            logs.stop_query(queryId=started["queryId"])
+            raise Unfinished(f"the query ran past {QUERY_WAIT_SECONDS} seconds")
+        context.sleep(2)
+    if result["status"] != "Complete":
+        raise Unfinished(f"the query ended {result['status']}")
+    for row in result["results"]:
+        yield {field["field"]: field["value"] for field in row if field["field"] != "@ptr"}
+
+
+# The arguments each check takes; a key outside them is refused.
+CHECKS = {
+    "aws-describe": (aws_describe, ()),
+    "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
+    "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
+}
+
+
+class Context:
+    """What a check reaches: AWS (the task role), the webserver, the clock."""
+
+    def __init__(self, env, platform, client=None, urlopen=urllib.request.urlopen, now=time.time, sleep=time.sleep):
+        self.env, self.contract, self.urlopen, self.now, self.sleep = env, platform, urlopen, now, sleep
+        self._client = client
+
+    def client(self, service):
+        if self._client is None:
+            import boto3
+
+            self._client = lambda name: boto3.client(name, region_name=self.env["AWS_REGION"])
+        return self._client(service)
+
+
+def arguments(argv, platform):
+    """(name, its arguments), or Refused."""
+    if len(argv) != 2:
+        raise Refused("a check is its name and its arguments, one JSON object as a string")
+    name, text = argv
+    if name not in platform["checks"]["names"] or name not in CHECKS:
+        raise Refused(f"{name!r} is not a declared check (contract checks.names)")
+    try:
+        args = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise Refused(f"the arguments are not JSON: {error.msg}") from None
+    if not isinstance(args, dict):
+        raise Refused("the arguments are one JSON object")
+    unknown = sorted(set(args) - set(CHECKS[name][1]))
+    if unknown:
+        raise Refused(f"{name} takes {list(CHECKS[name][1])}, not {unknown}")
+    return name, args
+
+
+def emit(out, value):
+    out.write(redact(json.dumps(value, ensure_ascii=False, default=str)) + "\n")
+    out.flush()
+
+
+def main(argv, env=None, platform=None, out=sys.stdout, **reach):
+    platform = platform or contract()
+    name = argv[0] if argv else None
+    try:
+        name, args = arguments(argv, platform)
+    except Refused as refused:
+        emit(out, {"check": name, "ok": False, "refused": str(refused)})
+        return REFUSED
+    context = Context(os.environ if env is None else env, platform, **reach)
+    rows = 0
+    try:
+        for row in CHECKS[name][0](args, context):
+            emit(out, row)
+            rows += 1
+    except Refused as refused:
+        emit(out, {"check": name, "ok": False, "refused": str(refused), "rows": rows})
+        return REFUSED
+    except Unfinished as unfinished:
+        emit(out, {"check": name, "ok": False, "unfinished": str(unfinished), "rows": rows})
+        return FAILED
+    emit(out, {"check": name, "ok": True, "rows": rows})
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,239 @@
+"""The production checks (root ADR-0648; aws/prod_check.py, infra/aws check.tf, infra/aws-ci check.tf): a worker's
+read-only check of production runs as the check task, which only the launcher starts.
+
+- the launcher admits the contract's checks alone and puts into the task nothing but the check's name and its arguments,
+  at the check's size, in the private subnets with the check's security group and no public IP; the task's entry point
+  is the runner, and every declared check is one of the runner's and the other way round;
+- the runner refuses a name or an argument it does not take, prints one redacted JSON line per row and a verdict, and
+  sends the webserver one GraphQL text, a query;
+- the reader policy only reads, and the check task's role holds it and nothing else; the role CI's private repository
+  assumes holds exactly what its fixed layer's guard leaves it.
+"""
+
+import io
+import json
+import sys
+import unittest
+
+import aws_stack
+from aws_stack import body, statements
+
+PLATFORM = aws_stack.PLATFORM
+sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
+import prod_check  # noqa: E402
+
+CONTRACT = prod_check.contract()
+CHECKS = CONTRACT["checks"]
+STACK = PLATFORM / "infra" / "aws"
+CI_STACK = PLATFORM / "infra" / "aws-ci"
+ROOT_STACK = PLATFORM / "infra" / "aws-ci-root"
+ENV = {"AWS_REGION": "ap-northeast-2", "CHECK_CLUSTER": "cluster", "CHECK_WEBSERVER_SERVICE": "dagster-webserver", "CHECK_WEBSERVER_PORT": "3000"}
+
+
+class Paginator:
+    def __init__(self, pages):
+        self.pages = pages
+
+    def paginate(self, **_):
+        return iter(self.pages)
+
+
+class Ecs:
+    def __init__(self, services=(), webserver=True):
+        self.services, self.webserver = list(services), webserver
+
+    def get_paginator(self, name):
+        assert name == "list_services"
+        return Paginator([{"serviceArns": [f"arn:service/{service['serviceName']}" for service in self.services]}])
+
+    def describe_services(self, cluster, services):
+        return {"services": [service for service in self.services if f"arn:service/{service['serviceName']}" in services]}
+
+    def list_tasks(self, cluster, serviceName, desiredStatus):
+        return {"taskArns": ["arn:task/1"] if self.webserver else []}
+
+    def describe_tasks(self, cluster, tasks):
+        return {"tasks": [{"attachments": [{"details": [{"name": "subnetId", "value": "s"}, {"name": "privateIPv4Address", "value": "192.0.2.9"}]}]}]}
+
+
+class Cloudwatch:
+    def get_paginator(self, name):
+        assert name == "describe_alarms"
+        return Paginator([{"MetricAlarms": [{"AlarmName": "a", "StateUpdatedTimestamp": "t", "StateReason": "r"}], "CompositeAlarms": []}])
+
+
+class Logs:
+    def __init__(self, statuses, results=()):
+        self.statuses, self.results, self.started, self.stopped = list(statuses), list(results), None, False
+
+    def start_query(self, **kwargs):
+        self.started = kwargs
+        return {"queryId": "q"}
+
+    def get_query_results(self, queryId):
+        return {"status": self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0], "results": self.results}
+
+    def stop_query(self, queryId):
+        self.stopped = True
+
+
+class Answer(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
+def run(argv, clients=None, urlopen=None, now=lambda: 1_000_000.0):
+    out = io.StringIO()
+    clients = clients or {}
+    code = prod_check.main(argv, env=ENV, out=out, client=lambda name: clients[name], urlopen=urlopen, now=now, sleep=lambda _: None)
+    return code, [json.loads(line) for line in out.getvalue().splitlines()]
+
+
+class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
+    def test_every_declared_check_is_the_runner_s_and_the_other_way_round(self):
+        self.assertEqual(set(CHECKS["names"]), set(prod_check.CHECKS))
+
+    def test_it_refuses_what_it_does_not_take(self):
+        for argv in ([], ["aws-describe"], ["shell", "{}"], ["aws-describe", "not json"], ["aws-describe", "[]"],
+                     ["aws-describe", '{"x": 1}'], ["dagster-runs", '{"limit": 0}'], ["dagster-runs", '{"limit": true}'],
+                     ["dagster-runs", '{"statuses": ["RUNNING!"]}'], ["dagster-runs", '{"job": "a b"}'],
+                     ["logs-query", '{"log_group": "/aws/lambda/other", "contains": "x"}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/identity", "contains": "x"}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/dagster/x", "contains": "x"}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": ""}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "a\\" | replace(@message"}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "x", "query": "fields @message"}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "x", "stream": "a\\nb"}']):
+            code, lines = run(argv, clients={"ecs": Ecs(), "logs": Logs(["Complete"])})
+            self.assertEqual(code, prod_check.REFUSED, argv)
+            self.assertEqual(len(lines), 1, argv)
+            self.assertFalse(lines[0]["ok"], argv)
+            self.assertIn("refused", lines[0], argv)
+
+    def test_aws_describe_prints_the_services_and_the_alarms_in_alarm(self):
+        service = {"serviceName": "dagster-daemon", "desiredCount": 1, "runningCount": 1, "pendingCount": 0,
+                   "taskDefinition": "arn:aws:ecs:r:a:task-definition/perfectory-platform-dagster-daemon:7",
+                   "deployments": [{"rolloutState": "COMPLETED"}]}
+        code, lines = run(["aws-describe", "{}"], clients={"ecs": Ecs([service]), "cloudwatch": Cloudwatch()})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0], {"service": "dagster-daemon", "desired": 1, "running": 1, "pending": 0,
+                                    "task_definition": "perfectory-platform-dagster-daemon:7", "rollouts": ["COMPLETED"]})
+        self.assertEqual(lines[1], {"alarm": "a", "since": "t", "reason": "r"})
+        self.assertEqual(lines[-1], {"check": "aws-describe", "ok": True, "rows": 2})
+
+    def test_dagster_runs_sends_its_one_query_to_the_webserver_s_task(self):
+        sent = []
+
+        def urlopen(request, timeout):
+            sent.append(request)
+            return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": [{
+                "runId": "r1", "jobName": "j", "status": "SUCCESS", "startTime": 1.0, "endTime": 2.0,
+                "tags": [{"key": "perfectory-platform/lane", "value": "l"}]}]}}}).encode())
+
+        code, lines = run(["dagster-runs", '{"lane": "l", "statuses": ["SUCCESS"], "hours": 2}'], clients={"ecs": Ecs()}, urlopen=urlopen)
+        self.assertEqual(code, 0)
+        [request] = sent
+        self.assertEqual(request.full_url, "http://192.0.2.9:3000/graphql")
+        payload = json.loads(request.data)
+        self.assertEqual(payload["query"], prod_check.RUNS_QUERY)
+        self.assertEqual(payload["variables"], {"limit": 20, "filter": {
+            "updatedAfter": 1_000_000.0 - 7200, "tags": [{"key": "perfectory-platform/lane", "value": "l"}], "statuses": ["SUCCESS"]}})
+        self.assertEqual(lines[0]["run"], "r1")
+        self.assertEqual(lines[-1], {"check": "dagster-runs", "ok": True, "rows": 1})
+        # The one text it sends is a query: it holds no mutation and no subscription.
+        self.assertTrue(prod_check.RUNS_QUERY.startswith("query "))
+        self.assertNotRegex(prod_check.RUNS_QUERY.lower(), r"mutation|subscription")
+
+    def test_a_check_that_cannot_finish_says_so_and_fails(self):
+        code, lines = run(["dagster-runs", "{}"], clients={"ecs": Ecs(webserver=False)})
+        self.assertEqual(code, prod_check.FAILED)
+        self.assertEqual(lines, [{"check": "dagster-runs", "ok": False, "unfinished": "the Dagster webserver has no running task", "rows": 0}])
+        error = Answer(json.dumps({"data": {"runsOrError": {"__typename": "PythonError", "message": "boom"}}}).encode())
+        code, lines = run(["dagster-runs", "{}"], clients={"ecs": Ecs()}, urlopen=lambda request, timeout: error)
+        self.assertEqual((code, lines[-1]["ok"]), (prod_check.FAILED, False))
+
+    def test_logs_query_reads_one_platform_group_and_redacts_what_it_prints(self):
+        logs = Logs(["Running", "Complete"], [[{"field": "@timestamp", "value": "t"}, {"field": "@message", "value": "SecretAccessKey=abc123def"},
+                                              {"field": "@ptr", "value": "p"}]])
+        code, lines = run(["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "run 3f50", "stream": "ledger", "minutes": 5}'],
+                          clients={"logs": logs})
+        self.assertEqual(code, 0)
+        self.assertEqual(logs.started["logGroupName"], "/perfectory-platform/dagster")
+        # Its own query text, never a caller's: the caller gives the text to find and nothing of the query.
+        self.assertEqual(logs.started["queryString"], 'fields @timestamp, @logStream, @message | filter @message like "run 3f50" '
+                                                      'and @logStream like "ledger" | sort @timestamp desc | limit 100')
+        self.assertEqual(logs.started["startTime"], 1_000_000 - 300)
+        self.assertEqual(set(lines[0]), {"@timestamp", "@message"})
+        self.assertNotIn("abc123def", lines[0]["@message"])
+        code, lines = run(["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "x"}'], clients={"logs": Logs(["Failed"])})
+        self.assertEqual((code, lines[-1]["unfinished"]), (prod_check.FAILED, "the query ended Failed"))
+
+
+class TheLauncherFixesWhatRuns(unittest.TestCase):
+    def test_it_admits_the_declared_checks_and_puts_in_only_the_name_and_the_arguments(self):
+        machine = body("aws_sfn_state_machine.check", STACK)
+        self.assertEqual((machine["name"], machine["type"], machine["role_arn"]),
+                         ("${local.contract.ci.check.launcher}", "STANDARD", "${aws_iam_role.check_launcher.arn}"))
+        definition = machine["definition"]
+        self.assertIn('QueryLanguage = "JSONata"', definition)
+        self.assertIn("$states.input.check in ${jsonencode(keys(local.contract.checks.names))}", definition)
+        self.assertIn('Resource = "arn:aws:states:::ecs:runTask.sync"', definition)
+        self.assertIn("TaskDefinition           = aws_ecs_task_definition.check.arn", definition)
+        self.assertIn('AssignPublicIp = "DISABLED"', definition)
+        self.assertIn("SecurityGroups = [aws_security_group.check.id]", definition)
+        self.assertIn('Command = "{% [$states.input.check, $states.input.args] %}"', definition)
+        # Nothing else of a container or a task is overridden: no environment, no role, no other container.
+        for never in ("Environment", "TaskRoleArn", "ExecutionRoleArn", "EnvironmentFiles", "EntryPoint", "LaunchType"):
+            self.assertNotIn(never, definition, never)
+
+    def test_the_task_runs_the_runner_and_the_contract_s_sizes_are_fargate_s(self):
+        task = body("aws_ecs_task_definition.check", STACK)
+        self.assertEqual((task["family"], task["task_role_arn"], task["execution_role_arn"]),
+                         ("${local.contract.ci.check.task.family}", "${aws_iam_role.check.arn}", "${aws_iam_role.check_execution.arn}"))
+        self.assertIn("entryPoint = local.contract.checks.entry_point", task["container_definitions"])
+        self.assertIn("image      = var.dagster_image", task["container_definitions"])
+        self.assertEqual(CHECKS["entry_point"][-1], "orchestration/dagster/aws/prod_check.py")
+        self.assertTrue((PLATFORM / CHECKS["entry_point"][-1]).is_file())
+        fargate = {256: {512, 1024, 2048}, 512: set(range(1024, 4097, 1024)), 1024: set(range(2048, 8193, 1024)),
+                   2048: set(range(4096, 16385, 1024)), 4096: set(range(8192, 30721, 1024))}
+        for name, size in CHECKS["names"].items():
+            self.assertIn(size["memory"], fargate.get(size["cpu"], set()), name)
+        # The webserver listens where the checks look for it.
+        self.assertIn(f'"-p", "{CHECKS["webserver_port"]}"', (STACK / "dagster.tf").read_text(encoding="utf-8"))
+
+    def test_the_launcher_s_role_runs_the_check_task_with_its_own_roles_only(self):
+        role = statements("data.aws_iam_policy_document.check_launcher", STACK)
+        self.assertEqual(role["RunTheCheckTask"]["resources"],
+                         ["arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.contract.ci.check.task.family}:*"])
+        self.assertEqual(role["HandItItsRoles"]["resources"], ["${aws_iam_role.check.arn}", "${aws_iam_role.check_execution.arn}"])
+        self.assertEqual(role["HandItItsRoles"]["condition"], [{"test": "StringEquals", "variable": "iam:PassedToService", "values": ["ecs-tasks.amazonaws.com"]}])
+
+
+class TheReadsAreOneSet(unittest.TestCase):
+    def test_the_reader_policy_only_reads_and_the_check_task_holds_it_alone(self):
+        reads = ("Describe", "Get", "List", "Filter", "StartQuery", "StopQuery")
+        for sid, statement in statements("data.aws_iam_policy_document.reader", STACK).items():
+            self.assertEqual(statement.get("effect", "Allow"), "Allow", sid)
+            for action in statement["actions"]:
+                self.assertTrue(action.split(":", 1)[1].startswith(reads), f"{sid}: {action}")
+        self.assertEqual(body("aws_iam_policy.reader", STACK)["name"], "${local.contract.reader.policy}")
+        # Each log group by its exact name, and the identity service's is not one of them.
+        self.assertNotIn("/perfectory-platform/identity", CONTRACT["reader"]["log_groups"])
+        self.assertTrue(all(group.count("/") == 1 or group.startswith("/perfectory-platform/") for group in CONTRACT["reader"]["log_groups"]))
+        attached = body("aws_iam_role_policy_attachment.check_reader", STACK)
+        self.assertEqual((attached["role"], attached["policy_arn"]), ("${aws_iam_role.check.name}", "${aws_iam_policy.reader.arn}"))
+        made = aws_stack.stack(STACK)["resource"]
+        self.assertNotIn("check", made.get("aws_iam_role_policy", {}), "the check task's role holds the reader policy alone")
+
+    def test_the_private_repository_s_role_holds_what_its_guard_leaves_it(self):
+        allowed = {action for statement in statements("data.aws_iam_policy_document.check", CI_STACK).values() for action in statement["actions"]}
+        guard = statements("data.aws_iam_policy_document.check_guard", ROOT_STACK)["OnlyStartACheckAndReadItsResult"]
+        self.assertEqual(allowed, set(guard["not_actions"]))
+        self.assertEqual(body("aws_iam_role_policy.check", CI_STACK)["role"], "${local.ci.check.role}")
+
+
+if __name__ == "__main__":
+    unittest.main()
