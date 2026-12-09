@@ -437,7 +437,7 @@
      "parcel_number_change",
      "official",
      "steward",
-     "{\"decision_id\": \"d-2099-10-01\", \"decided_at\": \"2099-10-01\", \"evidence_etag\": \"fdffb7f621ed2a15bdb9645b1c8fcb73b4ae30efbc37ee90d9e03372f249d1c4\"}",
+     "{\"decision_id\": \"d-2099-10-01\", \"decided_at\": \"2099-10-01\", \"evidence_etag\": \"319383250a7c38d463eccf3c750486d8ead3daeff569109d722a135a81a73aba\"}",
      "s1",
      "s2"
     ]
@@ -449,7 +449,7 @@
      "parcel_number_change",
      "official",
      "steward",
-     "{\"decision_id\": \"d-2099-10-01\", \"decided_at\": \"2099-10-01\", \"evidence_etag\": \"fdffb7f621ed2a15bdb9645b1c8fcb73b4ae30efbc37ee90d9e03372f249d1c4\"}",
+     "{\"decision_id\": \"d-2099-10-01\", \"decided_at\": \"2099-10-01\", \"evidence_etag\": \"319383250a7c38d463eccf3c750486d8ead3daeff569109d722a135a81a73aba\"}",
      "s1",
      "s2"
     ]
@@ -484,7 +484,7 @@
      "parcel_number_change",
      "official",
      "steward",
-     "{\"decision_id\": \"d-2099-10-01\", \"decided_at\": \"2099-10-01\", \"evidence_etag\": \"fdffb7f621ed2a15bdb9645b1c8fcb73b4ae30efbc37ee90d9e03372f249d1c4\"}",
+     "{\"decision_id\": \"d-2099-10-01\", \"decided_at\": \"2099-10-01\", \"evidence_etag\": \"319383250a7c38d463eccf3c750486d8ead3daeff569109d722a135a81a73aba\"}",
      "s1",
      "s2"
     ],
@@ -494,7 +494,7 @@
      "parcel_number_change",
      "official",
      "steward",
-     "{\"decision_id\": \"d-2099-10-02\", \"decided_at\": \"2099-10-02\", \"evidence_etag\": \"fdffb7f621ed2a15bdb9645b1c8fcb73b4ae30efbc37ee90d9e03372f249d1c4\"}",
+     "{\"decision_id\": \"d-2099-10-02\", \"decided_at\": \"2099-10-02\", \"evidence_etag\": \"319383250a7c38d463eccf3c750486d8ead3daeff569109d722a135a81a73aba\"}",
      "s1",
      "s2"
     ]
@@ -506,7 +506,7 @@
      "parcel_number_change",
      "official",
      "steward",
-     "{\"decision_id\": \"d-2099-10-02\", \"decided_at\": \"2099-10-02\", \"evidence_etag\": \"fdffb7f621ed2a15bdb9645b1c8fcb73b4ae30efbc37ee90d9e03372f249d1c4\"}",
+     "{\"decision_id\": \"d-2099-10-02\", \"decided_at\": \"2099-10-02\", \"evidence_etag\": \"319383250a7c38d463eccf3c750486d8ead3daeff569109d722a135a81a73aba\"}",
      "s1",
      "s2"
     ]
@@ -635,7 +635,7 @@
      "parcel_number_change",
      "official",
      "steward",
-     "{\"decision_id\": \"d-2099-10-03\", \"decided_at\": \"2099-10-03\", \"evidence_etag\": \"18d4c13fde26e3c0e3793e7e1868b2dcbe6583cf53c13230fb48d2197abad27d\"}",
+     "{\"decision_id\": \"d-2099-10-03\", \"decided_at\": \"2099-10-03\", \"evidence_etag\": \"224de2d8ab4230c1fe9a9b8ade94571132399dafcf48d03482302ae70c3bae04\"}",
      "s1",
      "s2"
     ]
@@ -647,7 +647,7 @@
      "parcel_number_change",
      "official",
      "steward",
-     "{\"decision_id\": \"d-2099-10-03\", \"decided_at\": \"2099-10-03\", \"evidence_etag\": \"18d4c13fde26e3c0e3793e7e1868b2dcbe6583cf53c13230fb48d2197abad27d\"}",
+     "{\"decision_id\": \"d-2099-10-03\", \"decided_at\": \"2099-10-03\", \"evidence_etag\": \"224de2d8ab4230c1fe9a9b8ade94571132399dafcf48d03482302ae70c3bae04\"}",
      "s1",
      "s2"
     ]
@@ -678,8 +678,8 @@
      "s2"
     ]
    ],
-   "etag": "fdffb7f621ed2a15bdb9645b1c8fcb73b4ae30efbc37ee90d9e03372f249d1c4",
-   "candidates": "[{\"evidence_kind\": \"area+category, ownership differs\", \"evidence_ref\": \"a \\\"quoted\\\" ref\\tand a tab\", \"grade\": \"needs_review\", \"in_effect\": false, \"predecessor_pnu\": \"9999910100100030000\", \"relation\": \"jurisdiction_transfer\"}, {\"evidence_kind\": \"area+category, ownership differs\", \"evidence_ref\": \"\", \"grade\": \"needs_review\", \"in_effect\": false, \"predecessor_pnu\": \"9999910100100050000\", \"relation\": \"jurisdiction_transfer\"}]"
+   "etag": "319383250a7c38d463eccf3c750486d8ead3daeff569109d722a135a81a73aba",
+   "candidates": "[{\"evidence_kind\": \"area+category, ownership differs\", \"evidence_ref\": \"a \\\"quoted\\\" ref\\tand a tab\", \"grade\": \"needs_review\", \"in_effect\": false, \"predecessor_pnu\": \"9999910100100030000\", \"relation\": \"parcel_number_change\"}, {\"evidence_kind\": \"area+category, ownership differs\", \"evidence_ref\": \"\", \"grade\": \"needs_review\", \"in_effect\": false, \"predecessor_pnu\": \"9999910100100050000\", \"relation\": \"parcel_number_change\"}]"
   },
   {
    "rows": [
@@ -710,8 +710,8 @@
      "s2"
     ]
    ],
-   "etag": "aeda4c2b5cff8e091710edb84a01d0f34f834098d8943945f97056d6e71c294b",
-   "candidates": "[{\"evidence_kind\": \"area+category, ownership differs\", \"evidence_ref\": \"\", \"grade\": \"needs_review\", \"in_effect\": false, \"predecessor_pnu\": \"9999910100100040000\", \"relation\": \"jurisdiction_transfer\"}]"
+   "etag": "c21d63a486289ebff9224a6bab92db506b2ca29c90a7a907474d5e9715ada400",
+   "candidates": "[{\"evidence_kind\": \"area+category, ownership differs\", \"evidence_ref\": \"\", \"grade\": \"needs_review\", \"in_effect\": false, \"predecessor_pnu\": \"9999910100100040000\", \"relation\": \"parcel_number_change\"}]"
   },
   {
    "rows": [
@@ -736,8 +736,8 @@
      "s2"
     ]
    ],
-   "etag": "18d4c13fde26e3c0e3793e7e1868b2dcbe6583cf53c13230fb48d2197abad27d",
-   "candidates": "[{\"evidence_kind\": \"area+category\", \"evidence_ref\": \"\", \"grade\": \"evidence_strong\", \"in_effect\": true, \"predecessor_pnu\": \"9999910100100060000\", \"relation\": \"jurisdiction_transfer\"}, {\"evidence_kind\": \"area+category\", \"evidence_ref\": \"\", \"grade\": \"needs_review\", \"in_effect\": false, \"predecessor_pnu\": \"9999910100100070000\", \"relation\": \"jurisdiction_transfer\"}]"
+   "etag": "224de2d8ab4230c1fe9a9b8ade94571132399dafcf48d03482302ae70c3bae04",
+   "candidates": "[{\"evidence_kind\": \"area+category\", \"evidence_ref\": \"\", \"grade\": \"evidence_strong\", \"in_effect\": true, \"predecessor_pnu\": \"9999910100100060000\", \"relation\": \"parcel_number_change\"}, {\"evidence_kind\": \"area+category\", \"evidence_ref\": \"\", \"grade\": \"needs_review\", \"in_effect\": false, \"predecessor_pnu\": \"9999910100100070000\", \"relation\": \"parcel_number_change\"}]"
   }
  ],
  "run_ids": [

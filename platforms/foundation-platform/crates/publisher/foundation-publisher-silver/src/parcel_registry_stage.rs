@@ -40,8 +40,9 @@ pub const BOUNDARY_TABLE: &str = "silver.parcel_boundary";
 pub const LINEAGE_TABLE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
 /// The lineage's run markers, read with it (`current_lineage`).
 pub const LINEAGE_RUN_TABLE: &str = crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
-/// The rules of the chain of ids this stage reads and writes (`id_rules_version`; root ADR-0113
-/// 2026-12-09 addendum). `v2` carries an id over the lineage of the current lineage rules
+/// The rules of the chain of ids this stage reads and writes (`id_rules_version`).
+///
+/// Root ADR-0113 2026-12-09 addendum: `v2` carries an id over the lineage of the current lineage rules
 /// ([`crate::parcel_lineage_stage::RULES_VERSION`]) and its stewards' decisions alone, along the four
 /// official relations of root ADR-0645 (`step.sql`'s `carry`). A chain reads only its own rows.
 pub const ID_RULES_VERSION: &str = "parcel-identity.v2";
