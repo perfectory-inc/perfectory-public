@@ -11,7 +11,9 @@
 //! because two workspace members now need it: the Catalog infrastructure tests, and the outbox
 //! publisher tests that drive a command binary which connects to `DATABASE_URL` itself.
 
-use std::{env, error::Error, future::Future, str::FromStr};
+use std::{error::Error, future::Future, str::FromStr};
+
+use foundation_shared_kernel::settings;
 
 use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -189,8 +191,13 @@ async fn drop_database(admin_options: &PgConnectOptions, name: &str) -> TestResu
 /// password — and a disposable database is worth nothing to a test whose subject cannot reach it.
 /// Only the path is replaced, so credentials, host, port and any query string survive verbatim
 /// rather than being reconstructed from the fields this crate happens to know about.
+/// `DATABASE_URL`, read through the shared clap settings (root ADR-0410 R1).
+fn database_url() -> TestResult<String> {
+    Ok(settings::one("DATABASE_URL")?.ok_or("DATABASE_URL must be set")?)
+}
+
 fn connection_url(database: &str) -> TestResult<String> {
-    let source = env::var("DATABASE_URL")?;
+    let source = database_url()?;
     let (base, query) = match source.split_once('?') {
         Some((base, query)) => (base, Some(query)),
         None => (source.as_str(), None),
@@ -233,6 +240,6 @@ fn database_label(label: &str) -> TestResult<String> {
 }
 
 fn admin_options() -> TestResult<PgConnectOptions> {
-    let database_url = env::var("DATABASE_URL")?;
+    let database_url = database_url()?;
     Ok(PgConnectOptions::from_str(database_url.as_str())?)
 }
