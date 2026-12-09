@@ -117,7 +117,7 @@ class TheStepsAreTheCommand(unittest.TestCase):
 
     def test_an_inputs_step_that_reported_no_prefix_fails(self):
         for summary in (None, {}, {"prefixes": {}}, {"prefixes": []}):
-            with self.subTest(summary=summary), self.assertRaises(Exception):
+            with self.subTest(summary=summary), self.assertRaisesRegex(self.tile_lane.Failure, "no prefix version"):
                 self.tile_lane.versions(summary)
 
     def test_a_failed_command_is_a_failed_report(self):
