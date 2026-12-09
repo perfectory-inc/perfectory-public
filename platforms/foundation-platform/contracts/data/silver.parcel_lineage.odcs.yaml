@@ -102,6 +102,7 @@ customProperties:
       - "serving-lineage-stewardship"
       - "silver.building_register_title"
       - "silver.land_transfer_history"
+      - "silver.land_transfer_relation"
       - "silver.legal_dong_code_change"
       - "silver.parcel_boundary"
       - "silver.parcel_number_change_history"
