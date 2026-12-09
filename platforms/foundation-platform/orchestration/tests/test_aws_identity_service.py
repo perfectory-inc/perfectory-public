@@ -10,7 +10,8 @@ from aws_stack import blocks, body, reaching, references, statements
 
 RUNNING = ("aws_ecs_task_definition.identity_setup", "aws_ecs_task_definition.identity_migrate",
            "aws_ecs_task_definition.identity", "aws_ecs_service.identity", "terraform_data.identity_setup",
-           "terraform_data.identity_migrate", "aws_iam_role.identity_setup", "aws_iam_role.identity_service")
+           "terraform_data.identity_migrate", "aws_iam_role.identity_setup", "aws_iam_role.identity_service",
+           "aws_ecs_task_definition.identity_config", "terraform_data.identity_config", "aws_iam_role.identity_config")
 
 
 def text(address: str) -> str:
@@ -23,13 +24,47 @@ class IdentityOnAws(unittest.TestCase):
         for address in ("aws_ecs_service.identity", "terraform_data.identity_setup", "terraform_data.database_bootstrap"):
             self.assertFalse([name for name in references(body(address)) if "identity_masterkey" in name], address)
 
-    def test_only_the_setup_task_writes_a_secret_and_only_the_tokens(self) -> None:
+    def test_two_tasks_write_a_secret_each_and_nothing_else(self) -> None:
         self.assertEqual(statements("data.aws_iam_policy_document.identity_setup"), {"StoreTheFirstTokens": {
             "sid": "StoreTheFirstTokens", "actions": ["secretsmanager:PutSecretValue"],
             "resources": ["${aws_secretsmanager_secret.identity_tokens.arn}"]}})
-        writers = [address for address, value in blocks() if "secretsmanager:PutSecretValue" in json.dumps(value)]
-        self.assertEqual(writers, ["data.aws_iam_policy_document.identity_setup"])
-        self.assertNotIn("aws_secretsmanager_secret_version.identity_tokens", dict(blocks()))
+        self.assertEqual(statements("data.aws_iam_policy_document.identity_config"), {"StoreTheResults": {
+            "sid": "StoreTheResults", "actions": ["secretsmanager:PutSecretValue"],
+            "resources": ["${aws_secretsmanager_secret.identity_results.arn}"]}})
+        writers = sorted(address for address, value in blocks() if "secretsmanager:PutSecretValue" in json.dumps(value))
+        self.assertEqual(writers, ["data.aws_iam_policy_document.identity_config", "data.aws_iam_policy_document.identity_setup"])
+        for written in ("identity_tokens", "identity_results"):
+            self.assertNotIn(f"aws_secretsmanager_secret_version.{written}", dict(blocks()))
+
+    def test_the_config_state_passphrase_is_written_once(self) -> None:
+        # A new passphrase cannot read the state the old one encrypted.
+        self.assertEqual(body("aws_secretsmanager_secret_version.identity_config")["secret_string_wo_version"], 1)
+
+    def test_the_config_task_configures_its_own_zitadel_and_nothing_reaches_the_service_s(self) -> None:
+        # The configuration runs before the service (identity-api reads its results at start), so it cannot call the
+        # service's Zitadel: it runs one of its own on localhost, and its end stops it.
+        definitions = body("aws_ecs_task_definition.identity_config")["container_definitions"]
+        self.assertRegex(definitions, r'name\s*=\s*"zitadel"[^}]*essential\s*=\s*false[^}]*command\s*=\s*\["start"')
+        self.assertIn('{ containerName = "zitadel", condition = "HEALTHY" }', definitions)
+        self.assertIn('{ name = "TF_VAR_zitadel_host", value = "localhost" }', definitions)
+        self.assertIn("identity_tokens.arn}:admin::", definitions)
+        ingress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
+                   and "aws_security_group.identity" in json.dumps(value)]
+        self.assertEqual(ingress, [])
+        self.assertNotIn("service_registries", body("aws_ecs_service.identity"))
+
+    def test_the_tunnel_reaches_cloudflare_s_edge_from_the_identity_task_alone(self) -> None:
+        # 2026-12-08: the tasks' group lets out 443 only; cloudflared's edge port is 7844 (QUIC, then HTTP/2) and the
+        # first identity task's tunnel never connected.
+        rule = body("aws_vpc_security_group_egress_rule.identity_tunnel")
+        self.assertEqual(sorted(rule["for_each"].removeprefix("${toset(").removesuffix(")}").strip("[]").replace('"', "").split(", ")),
+                         ["tcp", "udp"])
+        self.assertEqual((rule["security_group_id"], rule["from_port"], rule["to_port"]),
+                         ("${aws_security_group.identity.id}", 7844, 7844))
+        self.assertIn("aws_security_group.identity.id", text("aws_ecs_service.identity"))
+        tunnel = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_egress_rule.")
+                  and "7844" in json.dumps(value)]
+        self.assertEqual(tunnel, ["aws_vpc_security_group_egress_rule.identity_tunnel"])
 
     def test_the_service_never_carries_the_first_password_or_the_admin_token(self) -> None:
         self.assertNotIn("aws_ecs_task_definition.identity", reaching("aws_secretsmanager_secret.identity_owner"))
@@ -67,12 +102,16 @@ class IdentityOnAws(unittest.TestCase):
         for image in (*pins, *aws_stack.contract()["identity"]["sidecar_images"].values()):
             self.assertIn(image, aws_stack.contract()["images"]["mirrors"], image)
 
-    def test_the_service_moves_after_setup_and_the_migrations(self) -> None:
+    def test_the_service_moves_after_setup_the_migrations_and_the_configuration(self) -> None:
         depends = body("aws_ecs_service.identity")["depends_on"]
-        for step in ("${terraform_data.identity_setup}", "${terraform_data.identity_migrate}"):
+        for step in ("${terraform_data.identity_setup}", "${terraform_data.identity_migrate}", "${terraform_data.identity_config}"):
             self.assertIn(step, depends)
         for step in ("terraform_data.identity_setup", "terraform_data.identity_migrate"):
             self.assertIn("${terraform_data.database_bootstrap}", body(step)["depends_on"])
+        # The configuration needs the instance the setup made, never the service; a new run restarts the service.
+        self.assertIn("${terraform_data.identity_setup}", body("terraform_data.identity_config")["depends_on"])
+        self.assertNotIn("terraform_data.identity_config", reaching("aws_ecs_service.identity"))
+        self.assertEqual(body("aws_ecs_service.identity")["triggers"]["configuration"], "${terraform_data.identity_config[0].id}")
         self.assertEqual([step["name"] for step in body("local.identity_migrate_steps")], ["open", "migrate", "grants", "finalize"])
 
 
