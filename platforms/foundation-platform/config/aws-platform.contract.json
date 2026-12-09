@@ -563,8 +563,6 @@
         "work_dirs": ["WORK_ROOT"],
         "write_prefixes": [],
         "read_prefixes": [],
-        "paused": true,
-        "paused_reason": "Coordinator 2026-12-09 option 1 (W135): the parcel tiles go after the polygon edit-folding switch, which moves the map edits' ledger the release folds and switches the map edit gateway's write token to the one AWS mints; until then the host's last release keeps serving and nothing runs here.",
         "task": {
           "family": "perfectory-platform-parcel-tiles",
           "container": "tiles",
