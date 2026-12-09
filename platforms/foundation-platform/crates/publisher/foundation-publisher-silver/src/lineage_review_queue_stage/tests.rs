@@ -220,3 +220,49 @@ fn unresolved_rows_group_by_reason_and_code_with_sorted_distinct_samples() -> an
     assert!(place_reference_sources().contains(&"silver.registered_factory"));
     Ok(())
 }
+
+/// Every table the queue reads that has a lane feeds the queue in the pipeline graph. The run reads
+/// only the tables its job's edges name (root ADR-0624 A1) and skips the rest, so a source with a lane
+/// and no edge would drop out of the queue unseen. A table whose contract carries a `pnu` and its reason
+/// before its load runs (`contract_only`, `collected_only`) needs none yet (2026-12-09:
+/// `silver.elevator_installation`, `silver.knowledge_industry_center`, `silver.standard_land_price`
+/// failed every lineage derive while the queue read them).
+#[test]
+fn every_source_with_a_lane_feeds_the_queue_in_the_pipeline_graph() -> anyhow::Result<()> {
+    let definitions = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../definitions");
+    let mut assets = std::collections::BTreeMap::new();
+    let mut feeding = std::collections::BTreeSet::new();
+    for entry in std::fs::read_dir(&definitions)? {
+        let path = entry?.path();
+        if !path.to_string_lossy().ends_with(".definition.json") {
+            continue;
+        }
+        let definition: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
+        for asset in definition["assets"].as_array().into_iter().flatten() {
+            if let Some(table) = asset["table_name"].as_str() {
+                assets.insert(table.to_owned(), asset.clone());
+            }
+        }
+        for edge in definition["dependencies"].as_array().into_iter().flatten() {
+            if edge["to"].as_str() == Some("gold-lineage-review-queue") {
+                feeding.extend(edge["from"].as_str().map(str::to_owned));
+            }
+        }
+    }
+    let without: Vec<&str> = inputs()
+        .into_iter()
+        .filter(|table| {
+            assets.get(*table).is_some_and(|asset| {
+                !matches!(
+                    asset["status"].as_str(),
+                    Some("contract_only" | "collected_only")
+                ) && !asset["id"].as_str().is_some_and(|id| feeding.contains(id))
+            })
+        })
+        .collect();
+    assert!(
+        without.is_empty(),
+        "no edge into gold-lineage-review-queue: {without:?}"
+    );
+    Ok(())
+}
