@@ -207,7 +207,7 @@ pub(crate) const COMPLEX_CATALOG_BUILD: KindBuild = KindBuild {
 };
 
 /// The served administrative boundaries (root ADR-0112 §7·§9, ADR-0618 addendum 4): one partition,
-/// keyed by the 읍면동 unit. The admin tile lane and the parcel matching gate read its current rows:
+/// keyed by the 읍면동 unit. The admin tile lane and the map-edit fold lane read its current rows:
 /// the build is no shadow, and the Spark served Gold it replaces stayed in Basin.
 pub(crate) const ADMINISTRATIVE_BOUNDARY_BUILD: KindBuild = KindBuild {
     table: "gold.administrative_boundary",
