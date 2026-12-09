@@ -500,19 +500,24 @@ pub fn seed_markers(
         format!("AND derived_at_utc >= to_timestamp({}) ", since.timestamp())
     });
     let derived = "coalesce(evidence_kind, '') <> 'steward' AND derivation_run_id IS NOT NULL";
-    let (run_id, at): (Option<String>, Option<i64>) = connection.query_row(
-        &format!(
-            "SELECT arg_max(derivation_run_id, derived_at_utc), CAST(epoch(max(derived_at_utc)) AS BIGINT) \
-             FROM {LAKEHOUSE_CATALOG}.{LINEAGE_TABLE} WHERE {pair} AND rules_version = '{rules}' {after}\
-             AND {derived} AND {}",
-            in_sido("successor_pnu", &group.to_sido)?
-        ),
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    let (Some(run_id), Some(at)) = (run_id, at) else {
+    let newest_run = format!(
+        "FROM {LAKEHOUSE_CATALOG}.{LINEAGE_TABLE} WHERE {pair} AND rules_version = '{rules}' {after}\
+         AND {derived} AND {}",
+        in_sido("successor_pnu", &group.to_sido)?
+    );
+    let Some(derived_at) = newest(
+        stage,
+        &format!("SELECT max(derived_at_utc) {newest_run}"),
+        "derived_at_utc",
+    )?
+    else {
         return Ok(None);
     };
+    let run_id: String = connection.query_row(
+        &format!("SELECT arg_max(derivation_run_id, derived_at_utc) {newest_run}"),
+        [],
+        |row| row.get(0),
+    )?;
     ensure!(is_plain(&run_id), "{run_id:?} is not a run id");
     let mut rows_by_sido = group
         .to_sido
@@ -531,7 +536,6 @@ pub fn seed_markers(
             *slot = u64::try_from(rows)?;
         }
     }
-    let derived_at = DateTime::from_timestamp(at, 0).context("a run's time is out of range")?;
     run_markers(group, &run_id, rules, derived_at, &rows_by_sido).map(Some)
 }
 
