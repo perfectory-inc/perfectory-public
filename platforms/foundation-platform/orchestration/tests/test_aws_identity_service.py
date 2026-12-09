@@ -86,7 +86,19 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("local.zitadel_environment", container("zitadel", "login"))
         self.assertIn("ZITADEL_PORT", json.dumps(body("local.zitadel_environment")))
         self.assertRegex(container("login", "cloudflared"), r'\{ name = "HOSTNAME", value = "::" \}')
-        self.assertRegex(container("cloudflared", None), r'\{ name = "TUNNEL_METRICS", value = "127\.0\.0\.1:\d+" \}')
+        self.assertRegex(container("cloudflared", "api"), r'\{ name = "TUNNEL_METRICS", value = "127\.0\.0\.1:\d+" \}')
+        self.assertIn('{ name = "IDENTITY_API_BIND_ADDR", value = "0.0.0.0:${local.identity_service.api_port}" }', container("api", None))
+
+    def test_identity_api_checks_the_configured_project_and_its_url_carries_no_password(self) -> None:
+        definitions = body("aws_ecs_task_definition.identity")["container_definitions"]
+        api = definitions[definitions.index('"api"'):]
+        self.assertIn('{ name = "IDENTITY_API_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" }', api)
+        self.assertIn('{ name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:api::" }', api)
+        url = api[api.index("IDENTITY_DATABASE_URL"):].split("value = ", 1)[1].split(" }", 1)[0]
+        self.assertRegex(url, r'^"postgres://\$\{local\.identity\.database\.api\}@[^:@/]+\}:\$\{[^}]+\}/\$\{local\.identity\.database\.name\}\?sslmode=require"$')
+        self.assertIn("aws_secretsmanager_secret.identity_results.arn", json.dumps(body("local.identity_execution_secrets")["service"]))
+        # The results exist before the task starts: the service waits for the configuration that writes them.
+        self.assertIn("${terraform_data.identity_config}", body("aws_ecs_service.identity")["depends_on"])
 
     def test_the_tunnel_token_is_the_edge_stacks_secret(self) -> None:
         self.assertEqual(body("data.aws_secretsmanager_secret.identity_tunnel")["name"], "${local.identity.tunnel_secret}")
