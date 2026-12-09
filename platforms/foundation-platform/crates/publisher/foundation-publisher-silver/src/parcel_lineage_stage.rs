@@ -39,27 +39,58 @@ pub const LINEAGE_RUN_TABLE: &str = "silver.parcel_lineage_run";
 pub const RULES_VERSION: &str = "parcel-lineage.v3";
 
 /// The rows of [`LINEAGE_TABLE`] every reader takes, as a relation over `raw` (the table as
-/// `Source::of` or `table_at` names it; root ADR-0145 2026-12-09 addendum).
+/// `Source::of` or `table_at` names it) and `runs` (its run markers, [`LINEAGE_RUN_TABLE`], the
+/// same way; none while that table holds no snapshot). Root ADR-0145 and ADR-0645, 2026-12-09
+/// addenda.
 ///
-/// The table keeps every derivation: a group derived again holds the rows of each. Per edition pair
-/// and successor 시도 this is the rows of the newest derivation of the newest rules that derived it
-/// (`rules_version` is `parcel-lineage.v<N>`, after v3 with `+` and the link methods it ran;
-/// root ADR-0645 2026-12-09 addendum), so a reader never mixes two derivations, a link a later
-/// derivation dropped is not read, and a group the new rules have not reached yet is read under the
-/// old ones. The stewards' rows are read beside them. No reader reads the table any other way
-/// (`reader_tests.rs`'s guard).
+/// The table keeps every derivation. A bundle (edition pair and successor 시도) is read as the run
+/// its latest marker names, of the markers whose rows `raw` holds in full: a run that made no row
+/// leaves the bundle none (its one method switched off), and a marker written after `raw` was pinned
+/// is passed over until the rows are read with it. A bundle no marker names yet is read as before
+/// markers: the newest derivation of the newest rules (`parcel-lineage.v<N>`, after v3 with `+` and
+/// its link methods). The stewards' rows are read beside them. No reader reads the table any other
+/// way (`reader_tests.rs`'s guard).
 #[must_use]
-pub fn current_lineage(raw: &str) -> String {
+pub fn current_lineage(raw: &str, runs: Option<&str>) -> String {
+    let latest = runs.map_or_else(
+        || {
+            "(SELECT NULL::VARCHAR AS from_snapshot_id, NULL::VARCHAR AS to_snapshot_id, \
+               NULL::VARCHAR AS sido, NULL::VARCHAR AS run_id WHERE false)"
+                .to_owned()
+        },
+        |runs| {
+            format!(
+                "(SELECT marker.from_snapshot_id, marker.to_snapshot_id, marker.sido, \
+                   marker.derivation_run_id AS run_id \
+                 FROM {runs} AS marker LEFT JOIN (\
+                   SELECT from_snapshot_id, to_snapshot_id, substr(successor_pnu, 1, 2) AS sido, \
+                     derivation_run_id, count(*) AS held_rows FROM {raw} GROUP BY ALL) AS held \
+                   ON held.from_snapshot_id = marker.from_snapshot_id \
+                     AND held.to_snapshot_id = marker.to_snapshot_id AND held.sido = marker.sido \
+                     AND held.derivation_run_id = marker.derivation_run_id \
+                 WHERE coalesce(held.held_rows, 0) >= marker.row_count \
+                 QUALIFY row_number() OVER (PARTITION BY marker.from_snapshot_id, \
+                   marker.to_snapshot_id, marker.sido \
+                   ORDER BY marker.derived_at_utc DESC, marker.marker_id DESC) = 1)"
+            )
+        },
+    );
     format!(
-        "(SELECT * EXCLUDE (rules_rank, newest_rank, newest_at) FROM (\
+        "(SELECT * EXCLUDE (rules_rank, newest_rank, newest_at, marked_run) FROM (\
            SELECT *, max(CASE WHEN rules_rank = newest_rank THEN derived_at_utc END) OVER (\
              PARTITION BY from_snapshot_id, to_snapshot_id, substr(successor_pnu, 1, 2)) AS newest_at \
            FROM (SELECT *, max(rules_rank) OVER (PARTITION BY from_snapshot_id, to_snapshot_id, \
              substr(successor_pnu, 1, 2)) AS newest_rank \
-           FROM (SELECT *, CASE WHEN coalesce(evidence_kind, '') = 'steward' THEN NULL \
-                   ELSE TRY_CAST(regexp_extract(rules_version, '^parcel-lineage[.]v([0-9]+)([+].*)?$', 1) AS INTEGER) \
-                 END AS rules_rank FROM {raw}))) \
-         WHERE coalesce(evidence_kind, '') = 'steward' OR (rules_rank = newest_rank AND derived_at_utc = newest_at))"
+           FROM (SELECT lineage.*, latest.run_id AS marked_run, \
+                   CASE WHEN coalesce(lineage.evidence_kind, '') = 'steward' THEN NULL \
+                   ELSE TRY_CAST(regexp_extract(lineage.rules_version, '^parcel-lineage[.]v([0-9]+)([+].*)?$', 1) AS INTEGER) \
+                   END AS rules_rank \
+                 FROM {raw} AS lineage LEFT JOIN {latest} AS latest \
+                   ON latest.from_snapshot_id = lineage.from_snapshot_id \
+                     AND latest.to_snapshot_id = lineage.to_snapshot_id \
+                     AND latest.sido = substr(lineage.successor_pnu, 1, 2)))) \
+         WHERE coalesce(evidence_kind, '') = 'steward' OR derivation_run_id = marked_run \
+           OR (marked_run IS NULL AND rules_rank = newest_rank AND derived_at_utc = newest_at))"
     )
 }
 /// The catalog name the Spark job's provenance spelled its inputs under; part of the run id.

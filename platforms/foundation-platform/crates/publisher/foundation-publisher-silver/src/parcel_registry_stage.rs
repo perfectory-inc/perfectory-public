@@ -34,6 +34,8 @@ pub const TABLE: &str = "silver.parcel_registry";
 pub const BOUNDARY_TABLE: &str = "silver.parcel_boundary";
 /// The lineage between two editions.
 pub const LINEAGE_TABLE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
+/// The lineage's run markers, read with it (`current_lineage`).
+pub const LINEAGE_RUN_TABLE: &str = crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// `parcel_identity.ID_RULES_VERSION`.
 pub const ID_RULES_VERSION: &str = "parcel-identity.v1";
 
@@ -188,6 +190,20 @@ pub struct Pins {
     /// `silver.land_forest_ledger`, which an advance reads for the parcels the edition lacks; none
     /// while the table has no snapshot.
     pub ledger: Option<i64>,
+    /// `silver.parcel_lineage_run`; none while the table has no snapshot.
+    pub lineage_run: Option<i64>,
+}
+
+/// The lineage as every reader reads it, at the run's pins (`current_lineage`).
+fn current_lineage_at(lineage: i64, pins: Pins) -> anyhow::Result<String> {
+    let runs = pins
+        .lineage_run
+        .map(|pin| crate::duckdb_parquet_stage::table_at(LINEAGE_RUN_TABLE, pin))
+        .transpose()?;
+    Ok(crate::parcel_lineage_stage::current_lineage(
+        &crate::duckdb_parquet_stage::table_at(LINEAGE_TABLE, lineage)?,
+        runs.as_deref(),
+    ))
 }
 
 // --- which regions -------------------------------------------------------------------------------
@@ -354,9 +370,7 @@ pub fn advance_regions(
         .filter(|(_, _, holds)| *holds)
         .map(|(sido, _, _)| sido.clone())
         .collect::<BTreeSet<_>>();
-    let lineage = crate::parcel_lineage_stage::current_lineage(
-        &crate::duckdb_parquet_stage::table_at(LINEAGE_TABLE, lineage_pin)?,
-    );
+    let lineage = current_lineage_at(lineage_pin, pins)?;
     let mut pairs = connection.prepare(&format!(
         "SELECT DISTINCT from_snapshot_id FROM {lineage} WHERE to_snapshot_id = {to}"
     ))?;
@@ -969,9 +983,7 @@ fn carried_step(
              CREATE OR REPLACE TEMP TABLE lineage_pair AS SELECT {LINEAGE_COLUMNS} FROM lineage_read;",
             literal(from),
             literal(&request.to_snapshot),
-            pinned = crate::parcel_lineage_stage::current_lineage(
-                &crate::duckdb_parquet_stage::table_at(LINEAGE_TABLE, pin)?
-            )
+            pinned = current_lineage_at(pin, pins)?
         ))
         .context("DuckDB failed to read the lineage pair")?;
     let lineage_runs = text_rows(

@@ -35,6 +35,8 @@ pub const TITLE_SOURCE: &str = "silver.building_register_title";
 pub const OWNERSHIP_SOURCE: &str = "silver.land_ownership";
 /// The parcel lineage.
 pub const LINEAGE_SOURCE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
+/// The lineage's run markers, read with it (`current_lineage`).
+pub const LINEAGE_RUN_SOURCE: &str = crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// The PNU-keyed inputs and the tables `place` reads them as.
 pub const PNU_INPUTS: [(&str, &str); 4] = [
     (PARCEL_SOURCE, "parcels"),

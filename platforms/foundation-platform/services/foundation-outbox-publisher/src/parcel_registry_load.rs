@@ -25,7 +25,7 @@ use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     parcel_registry_stage::{
         advance_regions, build_step, ledger_unready, missing_regions, snapshot_ids_through, Pins,
-        StepRequest, BOUNDARY_TABLE, LINEAGE_TABLE, TABLE,
+        StepRequest, BOUNDARY_TABLE, LINEAGE_RUN_TABLE, LINEAGE_TABLE, TABLE,
     },
     process_memory,
     vworld_parcel_editions::valid_from_utc,
@@ -108,6 +108,7 @@ async fn open(stage_dir: &Path) -> anyhow::Result<Opened> {
             lakehouse_domain::SILVER_LAND_FOREST_LEDGER.table_name,
         )
         .await?,
+        lineage_run: head(&catalog, LINEAGE_RUN_TABLE).await?,
     };
     Ok(Opened {
         committer,

@@ -47,6 +47,8 @@ pub const PHOTO_SOURCE: &str = "silver.court_auction_item_photo";
 pub const CODE_SOURCE: &str = "silver.court_auction_code";
 /// The parcel lineage an item on a retired PNU is carried by.
 pub const LINEAGE_SOURCE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
+/// The lineage's run markers, read with it (`current_lineage`).
+pub const LINEAGE_RUN_SOURCE: &str = crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// What the rules are; part of the build's code version.
 pub const RULES_VERSION: &str = "parcel-court-auction-duckdb-v1";
 /// The registry's current revision of the document.
@@ -650,7 +652,7 @@ impl KindVersionsStage for CourtAuctionKind {
             CODE_SOURCE,
         ];
         inputs.extend(DOCUMENTS.iter().map(|(table, _)| *table));
-        inputs.extend([LINEAGE_SOURCE, BRIDGE_SOURCE]);
+        inputs.extend([LINEAGE_SOURCE, LINEAGE_RUN_SOURCE, BRIDGE_SOURCE]);
         inputs
     }
 
@@ -740,7 +742,10 @@ impl KindVersionsStage for CourtAuctionKind {
              CREATE OR REPLACE TEMP TABLE carry_sources AS SELECT DISTINCT source_pnu AS pnu FROM located \
                WHERE source_pnu IS NOT NULL AND source_pnu NOT IN ( \
                  SELECT pnu FROM read_parquet('{dir_text}/served{suffix}/*/*.parquet'));",
-            lineage = crate::parcel_lineage_stage::current_lineage(&source.of(LINEAGE_SOURCE)?)
+            lineage = crate::parcel_lineage_stage::current_lineage(
+                &source.of(LINEAGE_SOURCE)?,
+                Some(&source.of(LINEAGE_RUN_SOURCE)?)
+            )
         ))?;
         read_millis.insert(LINEAGE_SOURCE.to_owned(), elapsed(at));
         crate::lineage_carry_stage::carry_tables(connection)?;
