@@ -512,6 +512,9 @@ JSON_KINDS = {dict: "object", list: "array", str: "string", bool: "boolean", int
 ELEMENT_KEY = re.compile(r"(_no|_nsq|_id|_number|_seq|sha256)$")
 # Every path: a document's paths are its schema's, a few hundred at most (the 공매 kind's 262, W136 12-10).
 PATHS_SHOWN = 1000
+# A member holding a code or a count, never a name or an address: its paired elements' old→new values are shown, the
+# five most frequent, so a systematic change (a form) is told from mixed ones (the data moving).
+CODE_MEMBER = re.compile(r"(_cd|_code|_yn|_nft|_count)$")
 
 
 def json_leaves(value, path, into):
@@ -566,7 +569,7 @@ class PathDifferences:
 
     def entry(self, path):
         return self.paths.setdefault(path, {"rows_differ": 0, "kinds_differ": 0, "old_only": 0, "new_only": 0,
-                                            "paired_differ": 0, "samples": []})
+                                            "paired_differ": 0, "samples": [], "transitions": {}})
 
     def add(self, before, after):
         old, new = json.loads(before), json.loads(after)
@@ -611,8 +614,14 @@ class PathDifferences:
                 inner_old = json_leaves(left[identity], array, {})
                 inner_new = json_leaves(right[identity], array, {})
                 for path in inner_old.keys() | inner_new.keys():
-                    if sorted(inner_old.get(path, []), key=repr) != sorted(inner_new.get(path, []), key=repr):
-                        self.entry(path)["paired_differ"] += 1
+                    before, after = inner_old.get(path, []), inner_new.get(path, [])
+                    if sorted(before, key=repr) != sorted(after, key=repr):
+                        entry = self.entry(path)
+                        entry["paired_differ"] += 1
+                        if CODE_MEMBER.search(path) and len(before) <= 1 and len(after) <= 1:
+                            change = (f"{before[0][1] if before else 'absent'}"[:40] + " -> "
+                                      + f"{after[0][1] if after else 'absent'}"[:40])
+                            entry["transitions"][change] = entry["transitions"].get(change, 0) + 1
         self.rows_same_elements += same
 
     def emit(self, column):
@@ -622,7 +631,9 @@ class PathDifferences:
             -item[1]["rows_differ"], item[0]))
         emit(note="T17 takeover, the paths the differing documents differ in", column=column, rows=self.rows,
              rows_same_elements=self.rows_same_elements, rows_order_only=self.rows_order_only, paired=self.paired,
-             paths=len(self.paths), shown=[{"path": path, **entry} for path, entry in shown[:PATHS_SHOWN]])
+             paths=len(self.paths), shown=[{"path": path, **entry, "transitions": sorted(
+                 entry["transitions"].items(), key=lambda item: (-item[1], item[0]))[:5]}
+                 for path, entry in shown[:PATHS_SHOWN]])
 
 
 def instant(text):
