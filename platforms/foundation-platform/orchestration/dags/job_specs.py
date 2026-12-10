@@ -911,14 +911,15 @@ def written_on_aws(jobs, graph, contract=None):
             for edge in job["pipeline_graph_edges"] if edge in edges}
 
 
-def bronze_slugs(job, edges, node_id, end):
-    """The Bronze source slugs `job`'s edges name where they meet node `node_id` at `end` ("to": what it lands into a
-    source group, "from": what it reads from one), as their `source_slugs`; None when one of them names none or none
-    of its edges is there: then it may be any of the group's (W101c 2026-12-02)."""
+def bronze_slugs(job, edges, node_id, ends):
+    """The Bronze source slugs `job`'s edges name where they meet node `node_id` at one of `ends` ("to": what it lands
+    into a source group, "from": what it reads from one; both: what an AWS collector lands, collect_lane.landed), as
+    their `source_slugs`; None when one of them names none or none of its edges is there: then it may be any of the
+    group's (W101c 2026-12-02)."""
     found, there = set(), False
     for edge_id in job.get("pipeline_graph_edges", []):
         edge = edges.get(edge_id)
-        if edge is None or edge[end] != node_id:
+        if edge is None or all(edge[end] != node_id for end in ends):
             continue
         there = True
         if not edge.get("source_slugs"):
@@ -927,14 +928,16 @@ def bronze_slugs(job, edges, node_id, end):
     return found if there else None
 
 
-def feeds_through(producer, reader, edges, kinds, shared):
+def feeds_through(producer, reader, edges, kinds, shared, landed_at=("to",)):
     """Whether `producer` writes what `reader` reads at one of the `shared` nodes: any node but a source group, or a
     source group where the Bronze slugs the two name meet (a collector that lands only the parcel edition does not
-    feed a load of the group's other files; W121 and W101c 2026-12-02). An edge that names no slugs meets any."""
+    feed a load of the group's other files; W121 and W101c 2026-12-02). An edge that names no slugs meets any.
+    `landed_at`: the ends of the producer's edges that say what it lands (the host: where they end)."""
     for node_id in shared:
         if kinds.get(node_id) != "source_group":
             return True
-        landed, read = bronze_slugs(producer, edges, node_id, "to"), bronze_slugs(reader, edges, node_id, "from")
+        landed = bronze_slugs(producer, edges, node_id, landed_at)
+        read = bronze_slugs(reader, edges, node_id, ("from",))
         if landed is None or read is None or landed & read:
             return True
     return False

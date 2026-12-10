@@ -7,8 +7,8 @@
       "id": "source-real-transaction-open-api",
       "type": "source_group",
       "title": "실거래가 API",
-      "description": "카탈로그에서 중복 API로 비활성화되어 있다.",
-      "status": "disabled",
+      "description": "국토교통부 실거래가 12종을 data.go.kr RTMS OpenAPI 에서 받는 한 통로(사장 2026-11-28, 루트 ADR-0348 개정): (종류, 계약 달)마다 전국 Bronze 객체 하나.",
+      "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [],
       "endpoint_catalog_group": "real_transaction_open_api",
@@ -20,7 +20,62 @@
       "id": "data_go_kr_rtms_collect",
       "dagster_group": "collect",
       "description": "Real transactions, 12 kinds, from the data.go.kr RTMS OpenAPI, the one channel (owner 2026-11-28, root ADR-0348 as amended): one nationwide Bronze object per (kind, contract month), every district and page of it asked first.",
-      "pipeline_graph_edges": []
+      "pipeline_graph_edges": [
+        "source-real-transaction-open-api-to-silver-real-transaction"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "source-real-transaction-open-api",
+      "to": "silver-real-transaction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/data_go_kr_rtms_collect.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "source_slugs": [
+        "datagokr__real_transaction_apartment_presale",
+        "datagokr__real_transaction_apartment_rent",
+        "datagokr__real_transaction_apartment_trade",
+        "datagokr__real_transaction_commercial_trade",
+        "datagokr__real_transaction_detached_house_rent",
+        "datagokr__real_transaction_detached_house_trade",
+        "datagokr__real_transaction_industrial_trade",
+        "datagokr__real_transaction_land_trade",
+        "datagokr__real_transaction_officetel_rent",
+        "datagokr__real_transaction_officetel_trade",
+        "datagokr__real_transaction_row_house_rent",
+        "datagokr__real_transaction_row_house_trade"
+      ],
+      "description": "수집기가 (종류, 계약 달)마다 전국 객체를 쌓고, 적재가 그 달의 바뀐 행과 빠진 이름의 삭제 표지를 쌓는다. 수집기가 이 간선을 지니므로 적재는 수집이 바꾼 것에서 시작한다(W134, 2026-12-10)."
+    },
+    {
+      "from": "source-real-transaction-open-api",
+      "to": "silver-real-transaction-rejected",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/data_go_kr_rtms_collect.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs"
+      ],
+      "source_slugs": [
+        "datagokr__real_transaction_apartment_presale",
+        "datagokr__real_transaction_apartment_rent",
+        "datagokr__real_transaction_apartment_trade",
+        "datagokr__real_transaction_commercial_trade",
+        "datagokr__real_transaction_detached_house_rent",
+        "datagokr__real_transaction_detached_house_trade",
+        "datagokr__real_transaction_industrial_trade",
+        "datagokr__real_transaction_land_trade",
+        "datagokr__real_transaction_officetel_rent",
+        "datagokr__real_transaction_officetel_trade",
+        "datagokr__real_transaction_row_house_rent",
+        "datagokr__real_transaction_row_house_trade"
+      ],
+      "description": "적재가 싣지 않은 줄을 Bronze 참조와 함께 남긴다(루트 ADR-0364)."
     }
   ]
 }

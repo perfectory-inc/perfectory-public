@@ -267,9 +267,9 @@ def unblank(env):
 
 
 def producers(job_id, platform=None, job_list=None, declaration=None):
-    """The lanes here whose runs produce an input of lane `job_id`: the collectors whose jobs' edges end at a node one
-    of its edges starts from (job_specs.producers, the host's own answer for `started_by: inputs`), at a source group
-    only where the Bronze slugs their edges name meet (job_specs.feeds_through); and the loads here that write a table
+    """The lanes here whose runs produce an input of lane `job_id`: the collectors that land a source group one of its
+    edges starts from (landed), only where the Bronze slugs their edges name meet (job_specs.feeds_through, the host's
+    rule for a source group); and the loads here that write a table
     it reads as an input (input_tables; the declaration's write grants are each table's one owner), so a load starts
     after the load it reads, not beside it (W135, coordinator 2026-12-09)."""
     platform = platform or contract()
@@ -282,8 +282,8 @@ def producers(job_id, platform=None, job_list=None, declaration=None):
     here = lanes_here(platform, job_list)
 
     def feeds(other):
-        shared = {edge["to"] for edge in carried_edges(by_id[other], edges)} & inputs
-        return bool(shared) and _job_specs().feeds_through(by_id[other], by_id[job_id], edges, kinds, shared)
+        shared = landed(by_id[other], edges, kinds) & inputs
+        return bool(shared) and _job_specs().feeds_through(by_id[other], by_id[job_id], edges, kinds, shared, BOTH_ENDS)
 
     collectors = {other for other in here if other != job_id and other in by_id and not started_by_inputs(here[other])
                   and feeds(other)}
@@ -294,6 +294,22 @@ def producers(job_id, platform=None, job_list=None, declaration=None):
     loads = {owners[table] for table in input_tables(job_id, here[job_id], declaration, job_list)
              if owners.get(table, job_id) != job_id}
     return sorted(collectors | loads)
+
+
+# The graph node type of the place a source's Bronze lands, and the ends of a collector's edges that can name one.
+SOURCE_GROUP = "source_group"
+BOTH_ENDS = ("from", "to")
+
+
+def landed(job, edges, kinds):
+    """The source groups collector `job`'s runs land Bronze into: every one its edges reach, at either end. A collector
+    writes Bronze only. Its edge from its group to the table a load makes names the group it lands; the table is the
+    load's (table_owners). Read from where its edges end alone, a collector that carries only such edges fed nothing:
+    the Onbid, 법정동 code change and 지번 change history loads did not depend on their collectors (W134, coordinator
+    2026-12-10). And a collector whose edge ends at a table fed every reader of it, past a read the readers pin
+    (pinned_reads) or only check (check_reads)."""
+    return {node for edge in carried_edges(job, edges) for node in (edge["from"], edge["to"])
+            if kinds.get(node) == SOURCE_GROUP}
 
 
 # An edge the graph has switched off (its `status`, as scripts/catalog/declared_definitions.py DISABLED): its code

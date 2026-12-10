@@ -330,3 +330,33 @@ Dagster 1.13.27 의 run 재시도에는 기다림 설정이 없다(`run_retries`
 - 시험:
   - `test_dagster_aws_collectors.test_a_load_failing_again_with_nothing_changed_stops_past_the_retry_budget_and_counts_its_runs`
   - `test_dagster_aws_collectors.test_a_load_failing_with_nothing_changed_is_asked_again_up_to_its_budget_and_again_once_its_inputs_change`
+
+## 2026-12-10 덧붙임: 수집기는 간선이 닿는 원천 묶음을 낸다 (W134, 코디네이터 msg_35166cefe703·msg_6c10b759d50e)
+
+온비드·법원경매 Silver 가 12-04 18:03Z 뒤로 돌지 않았다. 원인은 둘이었다.
+
+- 두 레인의 자동화 센서가 12-04~05 토지 재구성 때 손으로 멈춰 있었다. 데몬 tick 이 없었다. 같은 처지의 센서가 14개였다.
+  계약의 멈춤 스위치는 `paused` 하나다. 저장된 센서 상태가 계약과 다른 것을 잡는 검사는 다음 걸음이다.
+- `collect_lane.producers` 가 수집기가 내는 것을 그 간선이 끝나는 노드로 읽었다. 그래서 두 가지가 틀렸다.
+  - 원천 묶음에서 Silver 로 가는 간선만 지닌 수집기 셋(온비드, 법정동 코드 변경, 지번 변경 이력)과 간선이 없던 RTMS 수집기는
+    제 적재를 시작하지 못했다.
+  - 표로 끝나는 간선을 지닌 수집기는 그 표를 읽는 레인을 모두 시작했다. 읽는 쪽이 고정한 읽기(`pinned_reads`)나 검사만 하는
+    읽기(`check_reads`)도 가리지 않았다.
+
+결정:
+
+- 수집기의 run 이 내는 것은 그 간선이 닿는 원천 묶음이다. 간선의 어느 끝이든 된다(`collect_lane.landed`).
+  - 수집기는 Bronze 만 쓴다. 표는 그 표를 쓰는 적재의 것이다(`table_owners`).
+  - 원천 묶음에서는 전처럼 Bronze slug 가 만나는 곳만 시작한다(`job_specs.feeds_through`). 수집기의 slug 는 두 끝에서 읽는다.
+    호스트의 답은 그대로다.
+- RTMS 수집기는 `source-real-transaction-open-api-to-silver-real-transaction` 간선을 지닌다. 실거래 적재는 그 간선과 거부 표로 가는
+  간선을 지닌다. 원천 묶음과 엔드포인트 12개는 사장 2026-11-28 결정대로 수집 중으로 고친다. 지금까지는 '중복 API 비활성'으로 적혀 있었다.
+- 바뀐 의존(배포 중인 그래프로 잼):
+  - 적재 넷이 제 수집기에 새로 의존한다. onbid_public_auction_silver, legal_dong_code_snapshot_silver,
+    parcel_number_change_history_silver, rt_molit_real_transaction_silver 이다.
+  - 수집기에서 표를 거쳐 생기던 레인-수집기 짝 65개가 빠진다. 60개는 그 표를 쓰는 적재로 이미 이어져 있다.
+  - 남은 5개는 법정동 코드 표를 고정 읽기나 검사로만 읽는다. lineage_derive, map_edit_ledger, map_edit_stale,
+    parcel_boundaries_silver, parcel_registry 이다. W135 결정대로 그 표는 이들의 입력이 아니다.
+- 시험:
+  - `test_aws_collect_lane.ProducersByBronze.test_a_collector_feeds_a_load_from_the_group_its_edges_leave_and_not_the_readers_of_the_table`
+  - `test_aws_collect_lane.ProducersByBronze.test_every_load_of_a_source_group_a_collector_lands_depends_on_it`

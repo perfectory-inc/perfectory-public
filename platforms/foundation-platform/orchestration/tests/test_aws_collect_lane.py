@@ -857,7 +857,8 @@ class TheRunsListOfTables(unittest.TestCase):
         self.assertEqual(collect_lane.job_tables("industrial_land_sale_notice_silver"),
                          ["silver.industrial_land_sale_notice_attachment", "silver.industrial_land_sale_notice_fetch_attempt"])
         self.assertEqual(collect_lane.job_tables("pension_workplace_collect"), [])
-        self.assertEqual(collect_lane.job_tables("data_go_kr_rtms_collect"), [], "a lane with no host job names none")
+        self.assertEqual(collect_lane.job_tables("data_go_kr_rtms_collect"), ["silver.real_transaction"],
+                         "an AWS-only job names its edges' tables too")
 
     def test_a_list_of_no_table_is_written_none_and_no_setting_is_blank(self):
         self.assertEqual(collect_lane.tables_setting("pension_workplace_collect"), "none")
@@ -933,6 +934,40 @@ class ProducersByBronze(unittest.TestCase):
             with mock.patch.object(collect_lane, "GRAPH", path):
                 self.assertEqual(collect_lane.producers("parcels_load", platform, job_list), ["parcel_collect", "sweep"])
                 self.assertEqual(collect_lane.producers("zoning_load", platform, job_list), ["sweep"])
+
+    def test_a_collector_feeds_a_load_from_the_group_its_edges_leave_and_not_the_readers_of_the_table(self):
+        # W134 2026-12-10: Onbid's collector carries only its group's edges to the tables its load makes; it fed nothing,
+        # and a collector whose edge ended at a table fed a lane that reads that table at a pinned snapshot.
+        edges = [{"id": "source-o-to-silver-o", "from": "source-o", "to": "silver-o", "relation": "feeds",
+                  "source_slugs": ["onbid__item"]},
+                 {"id": "source-o-to-silver-other", "from": "source-o", "to": "silver-other", "relation": "feeds",
+                  "source_slugs": ["onbid__other"]},
+                 {"id": "silver-o-to-gold-o", "from": "silver-o", "to": "gold-o", "relation": "feeds"}]
+        graph = {"nodes": [{"id": "source-o", "type": "source_group"}, {"id": "silver-o", "type": "silver_table"}],
+                 "edges": edges}
+        job_list = {"jobs": [], "aws_jobs": [
+            {"id": "o_collect", "dagster_group": "collect", "pipeline_graph_edges": ["source-o-to-silver-o"]},
+            {"id": "o_load", "dagster_group": "silver", "pipeline_graph_edges": ["source-o-to-silver-o"]},
+            {"id": "other_load", "dagster_group": "silver", "pipeline_graph_edges": ["source-o-to-silver-other"]},
+            {"id": "o_gold", "dagster_group": "gold", "pipeline_graph_edges": ["silver-o-to-gold-o"]}]}
+        lanes = {job_id: {"handover": "none", "started_by": "inputs"} for job_id in ("o_load", "other_load", "o_gold")}
+        platform = {"collect": {"lanes": {"o_collect": {"handover": "none"}, **lanes}}}
+        declaration = {"lanes": {"o_load": {"write": ["silver.o"]}, "o_gold": {"select": ["silver.o"]}}}
+        with tempfile.TemporaryDirectory() as scratch:
+            path = pathlib.Path(scratch) / "graph.json"
+            path.write_text(json.dumps(graph), encoding="utf-8")
+            with mock.patch.object(collect_lane, "GRAPH", path):
+                self.assertEqual(collect_lane.producers("o_load", platform, job_list, declaration), ["o_collect"])
+                self.assertEqual(collect_lane.producers("other_load", platform, job_list, declaration), [])
+                self.assertEqual(collect_lane.producers("o_gold", platform, job_list, declaration), ["o_load"])
+
+    def test_every_load_of_a_source_group_a_collector_lands_depends_on_it(self):
+        # The four loads whose collectors fed them nothing before W134 2026-12-10, the RTMS one by its new edge.
+        for load, collector in (("onbid_public_auction_silver", "onbid_public_auction_collect"),
+                                ("legal_dong_code_snapshot_silver", "legal_dong_code_changes"),
+                                ("parcel_number_change_history_silver", "parcel_number_change_history"),
+                                ("rt_molit_real_transaction_silver", "data_go_kr_rtms_collect")):
+            self.assertIn(collector, collect_lane.producers(load), load)
 
 
 

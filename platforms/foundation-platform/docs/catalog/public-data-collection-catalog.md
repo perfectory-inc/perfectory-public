@@ -25,7 +25,7 @@ last_reviewed: 2026-07-30
 - 엔드포인트 정의: **184개**
 - 고유 dataset slug: **157개**
 - 고유 Bronze source slug: **182개**
-- 국가 수집 허용 endpoint: **146개**
+- 국가 수집 허용 endpoint: **158개**
 - 기본 실행 레인에 포함되는 endpoint: **84개**
 
 ## 제공기관별 정리
@@ -34,7 +34,7 @@ last_reviewed: 2026-07-30
 |---|---:|---:|---:|---|
 | code.go.kr | 1 | 1 | 0 | 전용 커맨드 1 |
 | courtauction.go.kr | 13 | 13 | 0 | 전용 커맨드 13 |
-| data.go.kr | 51 | 28 | 0 | API 예정 11, 전용 커맨드 18, 중복 API 비활성 22 |
+| data.go.kr | 51 | 40 | 0 | API 예정 23, 전용 커맨드 18, 중복 API 비활성 10 |
 | factoryon.go.kr | 1 | 1 | 0 | 전용 커맨드 1 |
 | hub.go.kr | 59 | 57 | 57 | 기본 실행 57, 제공기관 목록 없음 2 |
 | industryland.or.kr | 6 | 5 | 0 | 전용 커맨드 6 |
@@ -149,18 +149,18 @@ last_reviewed: 2026-07-30
 | data.go.kr | 온비드 공매 | 온비드 공고목록 | 공개 API | true | API 예정 |
 | data.go.kr | 온비드 공매 | 온비드 부동산 물건목록 | 공개 API | true | API 예정 |
 | data.go.kr | 온비드 공매 | 온비드 부동산 물건상세 | 공개 API | true | API 예정 |
-| data.go.kr | 부동산 실거래 | 아파트 전월세 실거래가 | 중복 API | false | 중복 API 비활성 |
-| data.go.kr | 부동산 실거래 | 아파트 매매 상세 실거래가 | 중복 API | false | 중복 API 비활성 |
-| data.go.kr | 부동산 실거래 | 공장창고 실거래가 | 중복 API | false | 중복 API 비활성 |
-| data.go.kr | 부동산 실거래 | 토지 실거래가 | 중복 API | false | 중복 API 비활성 |
-| data.go.kr | 부동산 실거래 | 상업업무용 실거래가 | 중복 API | false | 중복 API 비활성 |
-| data.go.kr | 부동산 실거래 | 오피스텔 전월세 실거래가 | 중복 API | false | 중복 API 비활성 |
-| data.go.kr | 부동산 실거래 | 오피스텔 매매 실거래가 | 중복 API | false | 중복 API 비활성 |
-| data.go.kr | 부동산 실거래 | 연립다세대 전월세 실거래가 | 중복 API | false | 중복 API 비활성 |
-| data.go.kr | 부동산 실거래 | 연립다세대 매매 실거래가 | 중복 API | false | 중복 API 비활성 |
-| data.go.kr | 부동산 실거래 | 단독다가구 전월세 실거래가 | 중복 API | false | 중복 API 비활성 |
-| data.go.kr | 부동산 실거래 | 단독다가구 매매 실거래가 | 중복 API | false | 중복 API 비활성 |
-| data.go.kr | 부동산 실거래 | 아파트 분양권전매 실거래가 | 중복 API | false | 중복 API 비활성 |
+| data.go.kr | 부동산 실거래 | 아파트 전월세 실거래가 | 공개 API | true | API 예정 |
+| data.go.kr | 부동산 실거래 | 아파트 매매 상세 실거래가 | 공개 API | true | API 예정 |
+| data.go.kr | 부동산 실거래 | 공장창고 실거래가 | 공개 API | true | API 예정 |
+| data.go.kr | 부동산 실거래 | 토지 실거래가 | 공개 API | true | API 예정 |
+| data.go.kr | 부동산 실거래 | 상업업무용 실거래가 | 공개 API | true | API 예정 |
+| data.go.kr | 부동산 실거래 | 오피스텔 전월세 실거래가 | 공개 API | true | API 예정 |
+| data.go.kr | 부동산 실거래 | 오피스텔 매매 실거래가 | 공개 API | true | API 예정 |
+| data.go.kr | 부동산 실거래 | 연립다세대 전월세 실거래가 | 공개 API | true | API 예정 |
+| data.go.kr | 부동산 실거래 | 연립다세대 매매 실거래가 | 공개 API | true | API 예정 |
+| data.go.kr | 부동산 실거래 | 단독다가구 전월세 실거래가 | 공개 API | true | API 예정 |
+| data.go.kr | 부동산 실거래 | 단독다가구 매매 실거래가 | 공개 API | true | API 예정 |
+| data.go.kr | 부동산 실거래 | 아파트 분양권전매 실거래가 | 공개 API | true | API 예정 |
 | factoryon.go.kr | 산업용지 분양공고 | 공장설립온라인 분양 및 처분신청 공고·첨부 | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |
 | hub.go.kr | 건축물·허가·에너지·점검 | 건물 전기 사용량 파일 | bulk_file | true | 기본 실행 |
 | hub.go.kr | 건축물·허가·에너지·점검 | 지번별에너지(전기,연도별) | 제공기관 목록 없음 | false | 제공기관 목록 없음 |
