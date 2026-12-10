@@ -183,6 +183,12 @@ pub async fn publish(
         None => reflected(config, &live)?,
         Some(dir) => {
             let summaries = read_summaries(config.lane, dir, &config.expected_gold_snapshot)?;
+            // A switch compared field by field publishes only the format changes it declares.
+            super::takeover::field_verdict(
+                summaries
+                    .iter()
+                    .filter_map(|summary| summary.takeover.as_ref()),
+            )?;
             match summaries[0].patch {
                 None => base(config, store, &live, &summaries, gateway_base_url).await?,
                 Some(patch) => patched(config, store, &live, &summaries, patch).await?,

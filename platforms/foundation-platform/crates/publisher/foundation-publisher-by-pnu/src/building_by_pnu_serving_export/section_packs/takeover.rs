@@ -34,6 +34,11 @@
 //! taken and counted (the dong, the PNUs, each column that moved); a row that did not move leaves a
 //! renderer or a current-row rule as the cause, and the dong is refused naming the PNU. No share
 //! of differences passes as a number: a renderer bug on a tenth of the documents would.
+//!
+//! **Without the served rows** (the same addendum, option (a)): a served Basin table the 12-04 purge
+//! took while its lane still served it (`fields::FIELD_COMPARED`) leaves only the documents. They
+//! are compared field by field (`fields`): each dong records the two formats and what moved, and
+//! the publish refuses a format change no declaration names.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -46,7 +51,7 @@ use foundation_shared_kernel::settings;
 use lakehouse_domain::LakehouseRowVersions;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
-use super::expansion::{load_served_dong, same_content};
+use super::expansion::{content, load_served_dong, same_content};
 use super::read::{self, PackView, Resolved};
 use super::sections::PackDocument;
 use crate::by_pnu_gateway_contract::ByPnuLane;
@@ -56,6 +61,10 @@ use crate::lakehouse_snapshot_scan::{
     scan_snapshot_rows_kept, KeptPrefix, LakehouseByteReader, LakehouseObjectReader,
 };
 use crate::r2_layout::by_pnu_packs;
+
+mod fields;
+
+pub use fields::Fields;
 
 /// How many differing PNUs a refusal names.
 const MAX_DIFFERING: usize = 20;
@@ -69,6 +78,8 @@ pub(super) struct Takeover {
     schemas: Vec<String>,
     /// Across catalogs: the served Basin table's rows the differences are explained by.
     basin: Option<BasinRows>,
+    /// Across catalogs without the served rows: the documents are compared field by field.
+    by_fields: bool,
 }
 
 /// What the check compared, recorded in the export summary.
@@ -86,18 +97,21 @@ pub struct TakeoverCheck {
 }
 
 /// The documents a takeover across catalogs took because their Gold row moved: how many, the keys
-/// the new table added or no longer holds, and for the rest each content column that moved.
+/// the new table added or no longer holds, and for the rest each content column that moved; or,
+/// without the served rows, what the documents compared field by field hold and how they differ.
 #[derive(Clone, Debug, Default, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
 pub struct Explained {
     pub documents: u64,
     pub added: u64,
     pub removed: u64,
     pub columns: BTreeMap<String, u64>,
+    #[serde(default, skip_serializing_if = "Fields::is_empty")]
+    pub fields: Fields,
 }
 
 impl Explained {
     fn is_empty(&self) -> bool {
-        self.documents == 0
+        self.documents == 0 && self.fields.is_empty()
     }
 }
 
@@ -109,7 +123,48 @@ impl std::ops::AddAssign<&Self> for Explained {
         for (column, count) in &other.columns {
             *self.columns.entry(column.clone()).or_default() += count;
         }
+        self.fields += &other.fields;
     }
+}
+
+/// Refuses to publish a switch compared field by field whose documents changed format at a path
+/// its declaration does not name, and reports what moved (root ADR-0564 §6-5, 2026-12-10 addendum
+/// (a)). Every other switch passes: its dongs were held to their served answers as they were baked.
+///
+/// # Errors
+/// Refuses summaries of more than one served table, and an undeclared format change.
+pub(super) fn field_verdict<'a>(
+    checks: impl IntoIterator<Item = &'a TakeoverCheck>,
+) -> anyhow::Result<()> {
+    let checks = checks.into_iter().collect::<Vec<_>>();
+    let Some(first) = checks.first() else {
+        return Ok(());
+    };
+    ensure!(
+        checks
+            .iter()
+            .all(|check| check.served_table == first.served_table),
+        "the summaries' switches are from more than one served table"
+    );
+    let Some(declared) = fields::declared(&first.served_table) else {
+        return Ok(());
+    };
+    if first.basin_snapshot.is_some() {
+        return Ok(());
+    }
+    let mut total = Explained::default();
+    for check in &checks {
+        total += &check.explained;
+    }
+    tracing::info!(
+        served_table = %first.served_table,
+        documents = total.documents,
+        added = total.added,
+        removed = total.removed,
+        report = %total.fields.report().join("\n"),
+        "the switch compared the documents field by field"
+    );
+    total.fields.verdict(&first.served_table, declared)
 }
 
 /// The served Basin table a takeover across catalogs explains its differences by, as the run's
@@ -183,6 +238,7 @@ impl Takeover {
             view: PackView::served(store, lane, &state).await?,
             schemas: servable.into_iter().collect(),
             basin: None,
+            by_fields: false,
         }))
     }
 
@@ -202,6 +258,15 @@ impl Takeover {
         key: &(dyn Fn(&JsonMap<String, JsonValue>) -> anyhow::Result<String> + Sync),
     ) -> anyhow::Result<()> {
         let Some(basin) = basin else {
+            if on_lakekeeper && fields::declared(&self.served_table).is_some() {
+                tracing::info!(
+                    table = %self.served_table,
+                    "Basin no longer holds the served table: the switch compares the documents field \
+                     by field"
+                );
+                self.by_fields = true;
+                return Ok(());
+            }
             ensure!(
                 !on_lakekeeper,
                 "the packs serve {} at snapshot {}, a table of another catalog, and the run names no \
@@ -328,6 +393,9 @@ impl Takeover {
     ) -> anyhow::Result<(u64, Explained)> {
         let packs = load_served_dong(store, &self.view, dong).await?;
         let schemas = self.schemas.iter().map(String::as_str).collect::<Vec<_>>();
+        if self.by_fields {
+            return self.compare_fields(&packs, &schemas, dong, documents);
+        }
         let mut differing = Vec::new();
         let rendered = documents
             .iter()
@@ -348,17 +416,10 @@ impl Takeover {
             }
         }
         // A PNU served now that the new table no longer answers.
-        let mut served = BTreeSet::new();
-        for section in &packs.sections {
-            for pack in section
-                .bases
-                .iter()
-                .chain(section.patches.iter().map(|(_, pack)| pack))
-            {
-                served.extend(pack.entries.iter().map(|entry| entry.pnu.clone()));
-            }
-        }
-        for pnu in served.iter().filter(|pnu| !rendered.contains(pnu.as_str())) {
+        for pnu in served_pnus(&packs)
+            .iter()
+            .filter(|pnu| !rendered.contains(pnu.as_str()))
+        {
             if matches!(read::resolve(&packs, pnu)?, Resolved::Document(_)) {
                 differing.push(pnu.clone());
             }
@@ -408,6 +469,85 @@ impl Takeover {
         );
         Ok((compared, Explained::default()))
     }
+}
+
+impl Takeover {
+    /// Without the served rows: every document of the dong and every PNU served in it compared field
+    /// by field, all taken; the publish judges the formats (`field_verdict`).
+    fn compare_fields(
+        &self,
+        packs: &read::UnitPacks,
+        schemas: &[&str],
+        dong: &str,
+        documents: &[PackDocument],
+    ) -> anyhow::Result<(u64, Explained)> {
+        let served_of = |pnu: &str| -> anyhow::Result<Option<JsonValue>> {
+            Ok(match read::resolve(packs, pnu)? {
+                Resolved::Document(fragments) => {
+                    match read::joined_bytes(self.view.lane, schemas, &fragments) {
+                        Ok(bytes) => Some(content(&bytes)?),
+                        Err(_) => None,
+                    }
+                }
+                Resolved::Tombstone | Resolved::Absent => None,
+            })
+        };
+        let mut explained = Explained::default();
+        let rendered = documents
+            .iter()
+            .map(|document| document.pnu.as_str())
+            .collect::<BTreeSet<_>>();
+        for document in documents {
+            let served = served_of(&document.pnu)?;
+            let new = content(&document.bytes)?;
+            if explained.fields.compare(served.as_ref(), Some(&new)) {
+                if served.is_some() {
+                    explained.documents += 1;
+                } else {
+                    explained.added += 1;
+                }
+            }
+        }
+        for pnu in served_pnus(packs) {
+            if !rendered.contains(pnu.as_str()) {
+                if let Some(served) = served_of(&pnu)? {
+                    explained.fields.compare(Some(&served), None);
+                    explained.removed += 1;
+                }
+            }
+        }
+        if explained.documents + explained.added + explained.removed > 0 {
+            tracing::info!(
+                dong,
+                documents = explained.documents,
+                added = explained.added,
+                removed = explained.removed,
+                changed = ?explained
+                    .fields
+                    .changed
+                    .iter()
+                    .map(|(path, changed)| (path.as_str(), changed.documents))
+                    .collect::<BTreeMap<_, _>>(),
+                "the switch compared the dong's documents field by field"
+            );
+        }
+        Ok((u64::try_from(documents.len())?, explained))
+    }
+}
+
+/// Every PNU a served dong's packs hold an entry for.
+fn served_pnus(packs: &read::UnitPacks) -> BTreeSet<String> {
+    let mut served = BTreeSet::new();
+    for section in &packs.sections {
+        for pack in section
+            .bases
+            .iter()
+            .chain(section.patches.iter().map(|(_, pack)| pack))
+        {
+            served.extend(pack.entries.iter().map(|entry| entry.pnu.clone()));
+        }
+    }
+    served
 }
 
 /// What the Gold rows of the `differing` keys say: each served row (`basin`) beside its new current
@@ -531,6 +671,7 @@ mod tests {
                 added: 1,
                 removed: 1,
                 columns: BTreeMap::from([("things_json".to_owned(), 1)]),
+                fields: Fields::default(),
             })
         );
         assert_eq!(
@@ -538,6 +679,38 @@ mod tests {
             Err(keys(&[RESTAMPED, NOWHERE]))
         );
         assert_eq!(explain(&[], &basin, &new), Ok(Explained::default()));
+    }
+
+    /// Option (a): the publish of a switch from a purged served table refuses an undeclared format
+    /// change over all its summaries; a switch explained by Basin rows, or from another table,
+    /// passes on.
+    #[test]
+    fn a_field_compared_switch_publishes_only_declared_formats() {
+        let mut fields = Fields::default();
+        fields.compare(
+            Some(&serde_json::json!({"pnu": "p", "ledger": {"name": "x"}})),
+            Some(&serde_json::json!({"pnu": "p", "ledger": {"title": "x"}})),
+        );
+        let check = |table: &str, basin_snapshot: Option<&str>| TakeoverCheck {
+            served_table: table.to_owned(),
+            compared: 1,
+            basin_snapshot: basin_snapshot.map(str::to_owned),
+            explained: Explained {
+                documents: 1,
+                fields: fields.clone(),
+                ..Explained::default()
+            },
+        };
+        let purged = fields::FIELD_COMPARED[0].0;
+        let refused = field_verdict([&check(purged, None), &check(purged, None)])
+            .expect_err("an undeclared format change was published");
+        assert!(
+            format!("{refused:#}").contains("ledger.title"),
+            "{refused:#}"
+        );
+        field_verdict([&check(purged, Some("7"))]).expect("explained by Basin rows");
+        field_verdict([&check("gold.building_panel", None)]).expect("not a purged served table");
+        assert!(field_verdict([&check(purged, None), &check("gold.other", None)]).is_err());
     }
 
     #[test]
@@ -549,6 +722,7 @@ mod tests {
                 added: 1,
                 removed: 0,
                 columns: BTreeMap::from([("things_json".to_owned(), 1)]),
+                fields: Fields::default(),
             };
         }
         assert_eq!(

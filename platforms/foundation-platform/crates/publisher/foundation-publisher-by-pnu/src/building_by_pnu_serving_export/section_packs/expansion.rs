@@ -218,7 +218,7 @@ pub(super) fn same_content(served: &[u8], rendered: &[u8]) -> anyhow::Result<boo
     Ok(content(served)? == content(rendered)?)
 }
 
-fn content(bytes: &[u8]) -> anyhow::Result<JsonValue> {
+pub(super) fn content(bytes: &[u8]) -> anyhow::Result<JsonValue> {
     let mut document: JsonValue =
         serde_json::from_slice(bytes).context("a document is not JSON")?;
     if let Some(fields) = document.as_object_mut() {
