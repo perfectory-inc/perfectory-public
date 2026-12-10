@@ -106,7 +106,7 @@ jobs:
       - name: Sign in to GitHub's container registry for the build cache
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        run: bash scripts/ci/ghcr-login.sh docker
       # The DuckDB extension files the release carries are pinned downloads (root ADR-0559 §6): the
       # build takes them from the cache main filled, not from the network a release would wait on.
       - name: Restore pinned release binaries
@@ -233,9 +233,7 @@ jobs:
       - name: Sign in to GitHub's container registry
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          printf '%s' "$GITHUB_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/ghcr-login.sh" docker skopeo
       - name: Build, check and push the RAON task image
         id: raon
         env:
@@ -309,9 +307,7 @@ jobs:
       - name: Sign in to GitHub's container registry
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          printf '%s' "$GITHUB_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/ghcr-login.sh" docker skopeo
       - name: Build, check and push the AWS images
         env:
           BASE: ${{ needs.scope.outputs.base }}
@@ -372,9 +368,7 @@ jobs:
       - name: Sign in to GitHub's container registry
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          printf '%s' "$GITHUB_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/ghcr-login.sh" docker skopeo
       - name: Join the publisher and write the record
         env:
           BUILT: ${{ needs.aws-images.outputs.built }}
