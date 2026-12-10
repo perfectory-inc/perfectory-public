@@ -309,12 +309,17 @@ pub fn compare_documents(lines: impl BufRead) -> anyhow::Result<JsonValue> {
         if line.trim().is_empty() {
             continue;
         }
-        let pair: Pair = serde_json::from_str(&line).with_context(|| {
-            format!(
-                "line {} is no {{\"served\": .., \"new\": ..}} pair",
-                number + 1
-            )
-        })?;
+        // An object only: serde would also read a list `[served, new]` as the struct.
+        let pair = serde_json::from_str::<JsonValue>(&line)
+            .ok()
+            .filter(JsonValue::is_object)
+            .and_then(|object| serde_json::from_value::<Pair>(object).ok())
+            .with_context(|| {
+                format!(
+                    "line {} is no {{\"served\": .., \"new\": ..}} pair",
+                    number + 1
+                )
+            })?;
         let (served, new) = (
             pair.served.filter(|value| !value.is_null()),
             pair.new.filter(|value| !value.is_null()),
