@@ -91,9 +91,7 @@
   "reconciler": {
     "drift": "fail",
     "declaration": "config/lakekeeper-declaration.v1.json",
-    "rebuild": {
-      "gold.parcel_real_transaction": "2026-12-10"
-    },
+    "rebuild": {},
     "rebuild_reason": "{table: id} of the declared rebuilds (root ADR-0124, 2026-12-10 addendum). The reconciler holds a table to its contract in the apply that brings the contract: it adds the optional columns the contract puts after the live ones itself, and a change it cannot make that way (a column between two, a required one, a changed type, a removed one, or rows that must be loaded again) is a rebuild, declared here in the same change: the reconciler drops the table without purge (restorable until the warehouse's expiry, its place printed as evidence), makes it again from its contract, empty, and marks it with the id (table property perfectory.rebuild), so a later apply leaves it; the id is in the code version of the table's asset, so Dagster runs its lane, which loads it from Bronze. CI refuses a column change of a declared table that is neither (scripts/ci/lakekeeper-migration-check.py). An id is never reused, and migrated state is never rebuilt.",
     "reason": "Drift fails the run (root ADR-0624 A6): a namespace, table or grant that is not declared, a declared table whose shape is not its contract's, or a warehouse whose storage profile is not this block. What is declared is generated, never listed here (root ADR-0626 §9): the tables of the components that have switched (the pipeline graph's `catalog: lakekeeper` tables, created from their Rust table contracts by the reconciler, which alone creates) and each lane's grants on them (select on a table its job's edges read, write on a table it loads), in config/lakekeeper-declaration.v1.json (scripts/catalog/declared_definitions.py lakekeeper_declaration). The first switch is the industrial land sale notice (W109e): its two tables are rebuilt from Bronze by their own load, not copied."
   },

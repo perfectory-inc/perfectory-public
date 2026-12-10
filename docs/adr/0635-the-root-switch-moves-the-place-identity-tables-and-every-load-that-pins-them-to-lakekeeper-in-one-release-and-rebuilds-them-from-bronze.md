@@ -440,6 +440,4 @@ id 집합, 키마다 그 id, 열마다 개수·해시). 그래서 `admin_boundar
   - 넘겨받기는 전국 판정 뒤의 일이다. full-bake 사유 태그를 단 실행 하나가 전부를 굽고, 그 PR 이 `paused` 를 푼다.
   - 그때까지 묶음은 호스트가 마지막으로 구운 것(11-23 거래까지)이다.
 - **권한:** #2229 의 `pin` 권한과 리비전 고침이 이 굽기에도 그대로 적용된다.
-- **재구성 id:** `config/lakekeeper-prod.contract.json` 의 `reconciler.rebuild` 에 `gold.parcel_real_transaction: 2026-12-10` 을 둔다.
-  - 이 이름의 계약이 Spark 표(replaced)에서 판 표(latest_per_key, 필수 `version_seq`)로 바뀌므로, `lakekeeper-migration-check` 가 재구성 선언을 요구한다(root ADR-0124 2026-12-10 덧붙임).
-  - Lakekeeper 에는 이 표가 아직 없다(main 의 선언에 없고, 조정기 drift 도 []). 조정기는 표를 먼저 만들고(`create_table_if_absent`), 그다음 루프에서 스냅숏 없는 표에 id 표시만 한다. 그래서 내려지는 데이터는 없다.
+- **재구성 id 는 없다:** Lakekeeper 에는 이 이름의 표가 아직 없다(main 의 선언에 없고, 조정기 drift 도 []). 조정기가 계약에서 처음 만든다. #2238 뒤의 `lakekeeper-migration-check` 는 기준에 Lakekeeper 가 가진 표만 판정하므로, 0 refused 다.
