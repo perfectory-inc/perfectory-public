@@ -423,7 +423,7 @@
       "client_secret": "perfectory-platform/access-oidc-client"
     },
     "access_reason": "The console's Cloudflare Access signs staff in through Zitadel (coordinator 2026-12-10, decision B: the list lives only in Zitadel, nothing is copied). Access's OIDC-claims rule matches a root claim's value and Zitadel's role claim is a nested map, so the standard 'assignment required' shape: a Zitadel project of its own whose 'Check authorization on Authentication' (project_role_check) refuses anyone without its role, the role staff granted in Zitadel, and the Access policy allowing that identity provider's logins. callback is Access's (the team domain, as the console's login redirect names it); the client's id and secret go to client_secret alone, the one secret the Cloudflare apply reads.",
-    "console_cutover": false,
+    "console_cutover": true,
     "console_cutover_reason": "The console's move to AWS in one release (W130c): the staff task's cloudflared joins the console tunnel (perfectory-console, its token in tunnel_secret, infra/identity-edge) and its foundation-api writes map edits with its own token (map_edit_write_slot, minted by the Workers deploy and bound to the gateway's write_token_binding, which takes it from the host's foundation-api), and the host's deploy stops its console (dawneer, console-tunnel; scripts/deploy/foundation-release.sh). The flip also adds the slot's minted entry (collect.minted_source_secrets). Before it: the owner's password on the AWS Zitadel (config/owner-password-move.contract.json), staff.serving true and its task steady.",
     "map_edit_write_slot": "map-edit-staff-write-token",
     "map_edit_write_slot_reason": "foundation-api's own map-edit writer token (the gateway's write_token_binding; each caller its own, coordinator 2026-12-09). The console cutover mints it into this source slot (collect.minted_source_secrets), which takes the binding over from the host's foundation-api; the cloudflare role may put it from before then.",
@@ -497,6 +497,11 @@
         "length": 48,
         "gateway": "map_edit_gateway",
         "binding": "lane_observe_token_binding"
+      },
+      "FOUNDATION_PLATFORM_MAP_EDIT_STAFF_WRITE_TOKEN": {
+        "length": 48,
+        "gateway": "map_edit_gateway",
+        "binding": "write_token_binding"
       }
     },
     "minted_source_secrets_reason": "A source slot whose value we make, not a provider's (W135, coordinator 2026-12-09), for a Worker that checks it: the Workers deploy (scripts/deploy/worker_autodeploy.py ci, as ci.cloudflare.role) makes a value of length characters, puts it in the slot and sets it as the Worker secret the gateway block's binding field names, before it uploads the version that carries it, and marks that version with the slot's version id. A later deploy reads only that id (DescribeSecret) and mints again when the slot has none or the serving version's mark differs; no CI role reads a value (the ceiling's NoWorkloadData), as the identity tunnel secret is written and never read back. Read by the lanes that name it (secrets). Nobody places it.",

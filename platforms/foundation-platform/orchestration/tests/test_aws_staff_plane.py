@@ -85,9 +85,9 @@ if __name__ == "__main__":
 
 class TheConsoleCutover(unittest.TestCase):
     # W130c: one contract flag moves the console: the staff task joins the console tunnel and writes map edits with its
-    # own token, and the host's deploy stops its console. Off until the window.
-    def test_it_is_off_until_the_window_and_one_flag_turns_every_part_on(self) -> None:
-        self.assertFalse(aws_stack.contract()["staff"]["console_cutover"])
+    # own token, and the host's deploy stops its console. On since the cutover release.
+    def test_one_flag_turns_every_part_on(self) -> None:
+        self.assertTrue(aws_stack.contract()["staff"]["console_cutover"])
         self.assertEqual(body("local.staff_cutover"), "${local.staff_runs && local.staff.console_cutover}")
         for address in ("data.aws_secretsmanager_secret.staff_tunnel", "aws_vpc_security_group_egress_rule.staff_tunnel"):
             self.assertIn("local.staff_cutover", references(body(address)), address)
@@ -100,8 +100,9 @@ class TheConsoleCutover(unittest.TestCase):
         collect = aws_stack.contract()["collect"]
         self.assertEqual(collect["source_secrets"][body("local.staff_map_edit_slot")], aws_stack.contract()["staff"]["map_edit_write_slot"])
         self.assertIn("perfectory-platform-staff-execution", json.dumps(body("data.aws_iam_policy_document.source_secret")))
-        # Minted (and so bound to the gateway's write_token_binding, taking it from the host) only by the flip.
-        self.assertNotIn(body("local.staff_map_edit_slot"), collect.get("minted_source_secrets", {}))
+        # Minted by the flip, and so bound to the gateway's write_token_binding, which it takes from the host.
+        self.assertEqual(collect["minted_source_secrets"][body("local.staff_map_edit_slot")],
+                         {"length": 48, "gateway": "map_edit_gateway", "binding": "write_token_binding"})
 
     def test_the_host_stops_its_console_when_the_flag_is_on(self) -> None:
         release = (PLATFORM / "scripts" / "deploy" / "foundation-release.sh").read_text(encoding="utf-8")
