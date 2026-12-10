@@ -42,7 +42,7 @@ def pnu_resolution_off_a_parcel_edge(graph: dict) -> None:
 
 def drop_place_id_bridge_edge(graph: dict) -> None:
     """A parcel source Gold stops reading the place-id bridge (root ADR-0483)."""
-    graph["edges"] = [e for e in graph["edges"] if e["id"] != "gold-place-id-bridge-to-gold-parcel-court-auction"]
+    graph["edges"] = [e for e in graph["edges"] if e["id"] != "gold-place-id-bridge-to-gold-parcel-court-auction-versions"]
 
 
 def main() -> None:
