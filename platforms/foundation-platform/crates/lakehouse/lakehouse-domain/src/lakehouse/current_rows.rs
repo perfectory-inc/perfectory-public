@@ -10,6 +10,10 @@
 //!   their own.
 //! - [`LakehouseTableContract::current_rows`]: the same rule over rows a snapshot scan decoded.
 //!
+//! The rows as they stood at an earlier version ([`LakehouseTableContract::rows_as_of_sql`]) are
+//! the same rule over the versions at or before it: a reader that cuts the versions itself reads a
+//! third copy.
+//!
 //! One fixture (`tests/current_rows.rs`) holds both to the same answer.
 //!
 //! An `Editions` table read newest first has its SQL twin here too
@@ -85,6 +89,37 @@ impl LakehouseTableContract {
     pub fn current_rows_sql_template(&self) -> Option<String> {
         self.current_row_latest()
             .map(|latest| latest.render(self.current_row_predicate))
+    }
+
+    /// A query of the rows of `source` (a table reference, pinned by the caller) as they stood at
+    /// `as_of`, projecting `columns`: the contract's current rows among the versions whose first
+    /// `newest_first` column (the version's order: a vintage, a commit number) is at or before
+    /// `as_of`. The versions are cut before the rank, so a later version never hides an older one,
+    /// and a key whose newest version by then is a removal marker has no row. The SQL twin of
+    /// `platform_contracts.rows_as_of` (root ADR-0317 §3). `None` for a table that keeps no
+    /// versions per key.
+    ///
+    /// Built on the rank window filter `DuckDB`'s `QUALIFY` page documents (`QUALIFY` "avoids the
+    /// need for a subquery"; the page's equivalent filters the rank in a subquery's `WHERE`), not
+    /// on `ASOF JOIN` (coordinator 2026-12-10: the documented form, no new
+    /// pattern). `ASOF` "joins each left side row with at most one right side row" (`DuckDB` 2.0
+    /// `FROM` page), and a key's version can be several rows of one commit (`keep_ties`: a
+    /// correction notice repeats a price key within a vintage), so it would drop rows; it would
+    /// also need a probe table of the keys. Neither page compares their speed. The subquery form,
+    /// not `QUALIFY`, because it is the contract's one template that Spark SQL and Trino run too.
+    #[must_use]
+    pub fn rows_as_of_sql(&self, source: &str, columns: &[&str], as_of: &str) -> Option<String> {
+        let order = self.current_row_latest()?.newest_first.first()?;
+        let cut = format!(
+            "(SELECT * FROM {source} WHERE {order} <= '{}')",
+            as_of.replace('\'', "''")
+        );
+        Some(
+            self.current_rows_sql_template()?
+                .replace(CURRENT_ROWS_COLUMNS, &columns.join(", "))
+                .replace(CURRENT_ROWS_SOURCE, &cut)
+                .replace(CURRENT_ROWS_FILTER, "TRUE"),
+        )
     }
 
     /// A query of the rows of the newest edition of `source` (a table reference, pinned by the

@@ -30,7 +30,12 @@ INSERT INTO price_source VALUES {prices};"
     ))?;
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE exclusive_source AS {}",
-        units_as_of_sql("units", &pins().vintage)?
+        as_of_sql(
+            EXCLUSIVE_TABLE,
+            DICTIONARY_COLUMNS,
+            "units",
+            &pins().vintage
+        )?
     ))?;
     Ok(())
 }
@@ -165,6 +170,49 @@ fn units_are_read_as_of_the_vintage() -> anyhow::Result<()> {
             100
         )]
     );
+    Ok(())
+}
+
+/// The prices as they stood at the vintage (root ADR-0317 §5.3): a later vintage's version is not
+/// read, a key's newest version at or before it is every row of it (a correction notice repeats a
+/// key in one vintage), and a removal marker drops the key.
+#[test]
+fn prices_are_read_as_of_the_vintage() -> anyhow::Result<()> {
+    let connection = Connection::open_in_memory()?;
+    connection.execute_batch(
+        r"
+CREATE TABLE prices (mgmt_key VARCHAR, base_date VARCHAR, notice_date VARCHAR, price_won VARCHAR,
+  vintage VARCHAR, ingested_at_utc TIMESTAMP, row_state VARCHAR);
+INSERT INTO prices VALUES
+  ('k1', '20990101', '20990110', '100', '209910', TIMESTAMP '2099-10-01', NULL),
+  ('k1', '20990101', '20990120', '110', '209910', TIMESTAMP '2099-10-01', NULL),
+  ('k1', '20990101', '20990130', '120', '209911', TIMESTAMP '2099-11-01', NULL),
+  ('k1', '20990101', '20990140', '130', '209912', TIMESTAMP '2099-12-01', NULL),
+  ('k2', '20990101', '20990110', '200', '209910', TIMESTAMP '2099-10-01', NULL),
+  ('k2', '20990101', NULL, NULL, '209911', TIMESTAMP '2099-11-01', 'removed'),
+  ('k3', '20990101', '20990110', '300', '209910', TIMESTAMP '2099-10-01', NULL);",
+    )?;
+    let at = |vintage: &str| -> anyhow::Result<Vec<(String, String)>> {
+        let mut statement = connection.prepare(&format!(
+            "SELECT mgmt_key, price_won FROM ({}) ORDER BY ALL",
+            as_of_sql(PRICE_TABLE, PRICE_COLUMNS, "prices", vintage)?
+        ))?;
+        let rows = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    };
+    let pair = |key: &str, price: &str| (key.to_owned(), price.to_owned());
+    assert_eq!(
+        at("209910")?,
+        vec![
+            pair("k1", "100"),
+            pair("k1", "110"),
+            pair("k2", "200"),
+            pair("k3", "300")
+        ]
+    );
+    assert_eq!(at("209911")?, vec![pair("k1", "120"), pair("k3", "300")]);
     Ok(())
 }
 

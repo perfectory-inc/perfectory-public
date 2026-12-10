@@ -169,8 +169,6 @@ impl Lane {
             Self::Titles => "silver.building_register_title".to_owned(),
             Self::Units => "silver.building_register_unit".to_owned(),
             Self::UnitAreas => "silver.building_register_unit_area".to_owned(),
-            // The prices' versions beside the full copies the lane wrote until 2026-12 (root ADR-0317 §5.3).
-            Self::ApartmentPrice => "silver.building_register_apartment_price_versions".to_owned(),
             _ => format!("silver.{}", self.id().replace('-', "_")),
         }
     }

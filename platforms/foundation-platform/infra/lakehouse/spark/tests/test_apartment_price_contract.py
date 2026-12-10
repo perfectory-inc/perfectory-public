@@ -31,8 +31,9 @@ class ApartmentPriceContractTest(unittest.TestCase):
         for hand_picked in ("selected_vintage", "objects", "granularity_counts"):
             self.assertNotIn(hand_picked, c)
         lane = c["silver_refresh"]
-        # Root ADR-0317 §5.3: the lane compares into the versions table by (mgmt_key, base_date).
-        self.assertEqual(lane["table"], "silver.building_register_apartment_price_versions")
+        # Root ADR-0317 §5.3: the lane compares by (mgmt_key, base_date) into the table, which has the versions
+        # shape under the entity's name (root ADR-0626 rule 7).
+        self.assertEqual(lane["table"], "silver.building_register_apartment_price")
         self.assertEqual(lane["roles"], {"source": c["source"].removeprefix("bronze/source=")})
         self.assertNotIn("load", lane)
         self.assertEqual(lane["compare"]["content_columns"], ["sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon",

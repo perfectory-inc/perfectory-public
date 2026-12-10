@@ -173,7 +173,7 @@ RUST_TEST = "rust:"
 
 def silver_refresh_lanes(contracts_dir=CONTRACTS):
     """{table: silver_refresh block} of every lane: a hand lane's contract and a HUB family's entries
-    (root ADR-0551: `silver.<id>`, the family's load)."""
+    (root ADR-0551: `silver.<id>`)."""
     lanes = {}
     for path in sorted(contracts_dir.glob("*-source-objects.json")):
         block = json.loads(path.read_text(encoding="utf-8")).get("silver_refresh") or {}
@@ -183,7 +183,7 @@ def silver_refresh_lanes(contracts_dir=CONTRACTS):
         family = json.loads(path.read_text(encoding="utf-8"))
         for lane, entry in family["lanes"].items():
             table = "silver." + lane.replace("-", "_")
-            lanes[table] = {"table": table, "load": entry.get("load", family["defaults"]["load"])}
+            lanes[table] = {"table": table}
     return lanes
 
 

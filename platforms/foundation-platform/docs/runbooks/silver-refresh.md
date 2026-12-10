@@ -229,7 +229,7 @@ main 의 행은 고치지도 지우지도 않는다. 아래 "DuckDB 로 싣는 �
 
 ### DuckDB 로 싣는 레인 (루트 ADR-0599)
 
-54개 레인 모두 Spark 와 가지 없이 실린다. 엔진을 고르는 줄은 없다(마지막 레인이 옮겨진 뒤 지웠다). 전유부 면적은 표가 `bucket(32, mgm_bldrgst_pk)` 로 나뉘어, 릴리스의 변경분을 모아 Iceberg 의 버킷 변환으로 버킷마다 파일을 쓴다. 용도지역 도형은 체크섬만 다른 키의 두 도형을 0.1 m 허용 오차로 재서(`wkb_polygons::within_tolerance`) 같은 도형이면 변경으로 치지 않는다. 스테이지는 열 때 디스크 여유를 확인한다: 여유에서 임시 상한(열 때 그 디스크 여유의 1/3, `duckdb_parquet_stage::DISK_SHARE`)을 빼고도 그 레인 작업 정의의 `disk_max`(잰 최고치, `disk_measured`)가 남지 않으면 거부한다. 단계는 닫을 때 `duckdb stage closed: disk_bytes=` 줄로 그 run 의 값을 남긴다. 공동주택가격은 2026-12 부터 버전 표(`silver.building_register_apartment_price_versions`)에 (관리번호, 기준일)마다 비교해 싣고(루트 ADR-0317 §5.3), 표제부·전유부는 내보내기가 남긴 지역 파일(JSONL·Parquet)을 읽으며 싣기 전에 일반 대지의 PNU 빈값 비율을 계약의 상한과 견준다(`silver-release-pnu-null-share` 줄). HUB 표는 판 열(`vintage`)로 나뉘어 한 릴리스가 한 파티션이고, `raw_columns` 는 글자 목록으로 읽힌다.
+54개 레인 모두 Spark 와 가지 없이 실린다. 엔진을 고르는 줄은 없다(마지막 레인이 옮겨진 뒤 지웠다). 전유부 면적은 표가 `bucket(32, mgm_bldrgst_pk)` 로 나뉘어, 릴리스의 변경분을 모아 Iceberg 의 버킷 변환으로 버킷마다 파일을 쓴다. 용도지역 도형은 체크섬만 다른 키의 두 도형을 0.1 m 허용 오차로 재서(`wkb_polygons::within_tolerance`) 같은 도형이면 변경으로 치지 않는다. 스테이지는 열 때 디스크 여유를 확인한다: 여유에서 임시 상한(열 때 그 디스크 여유의 1/3, `duckdb_parquet_stage::DISK_SHARE`)을 빼고도 그 레인 작업 정의의 `disk_max`(잰 최고치, `disk_measured`)가 남지 않으면 거부한다. 단계는 닫을 때 `duckdb stage closed: disk_bytes=` 줄로 그 run 의 값을 남긴다. 공동주택가격은 2026-12 부터 (관리번호, 기준일)마다 비교해 싣는다: 표 `silver.building_register_apartment_price` 가 버전 모양이다(루트 ADR-0317 §5.3, 2026-12-10 덧붙임). 표제부·전유부는 내보내기가 남긴 지역 파일(JSONL·Parquet)을 읽으며 싣기 전에 일반 대지의 PNU 빈값 비율을 계약의 상한과 견준다(`silver-release-pnu-null-share` 줄). HUB 표는 판 열(`vintage`)로 나뉘어 한 릴리스가 한 파티션이고, `raw_columns` 는 글자 목록으로 읽힌다.
 
 | 단계 | 무엇 | 로그의 줄 |
 |---|---|---|

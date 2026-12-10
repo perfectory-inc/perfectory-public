@@ -380,11 +380,9 @@ fn the_lane_contracts_say_how_each_lane_runs() -> anyhow::Result<()> {
     assert_eq!(units.roles, unit_roles());
     let price = Lane::ApartmentPrice.contract()?;
     assert!(!price.kind.loads_as_one_run());
-    // Root ADR-0317 §5.3: the prices compare into their versions table, keyed by unit and reference date.
-    assert_eq!(
-        price.table,
-        "silver.building_register_apartment_price_versions"
-    );
+    // Root ADR-0317 §5.3: the prices compare by unit and reference date into their table, which has
+    // the versions shape under the entity's name (root ADR-0626 rule 7).
+    assert_eq!(price.table, "silver.building_register_apartment_price");
     assert!(price
         .compare_content
         .iter()

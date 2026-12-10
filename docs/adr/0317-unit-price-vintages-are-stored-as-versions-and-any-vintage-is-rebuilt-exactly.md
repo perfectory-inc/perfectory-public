@@ -140,18 +140,25 @@
 
 ---
 
-2026-12-10 덧붙임(W121g, 코디네이터 msg_41a27cd212c4 "모드를 지우고 깃발은 더하지 않는다"): §5.3 의 쓰는 쪽을 옮긴다.
-AWS 가격 레인(`building-register-apartment-price`)은 판마다 `silver.building_register_apartment_price_versions` 에
-(mgmt_key, base_date) 마다 비교해 바뀐 키의 행과 사라진 키의 삭제 표시만 한 커밋으로 쌓는다(공통 경로 `run-silver-refresh`
-의 DuckDB 비교, 루트 ADR-0599). 내용 열은 레인 계약의 `compare.content_columns` 가 정본이다(§4 의 목록 그대로).
+2026-12-10 덧붙임(W121g, 코디네이터 msg_41a27cd212c4 "모드를 지우고 깃발은 더하지 않는다", msg_b2f32b17f106): §5.3 의 쓰는
+쪽을 옮긴다. AWS 가격 레인(`building-register-apartment-price`)은 판마다 (mgmt_key, base_date) 마다 비교해 바뀐 키의 행과
+사라진 키의 삭제 표시만 한 커밋으로 쌓는다(공통 경로 `run-silver-refresh` 의 DuckDB 비교, 루트 ADR-0599). 내용 열은 레인
+계약의 `compare.content_columns` 가 정본이다(§4 의 목록 그대로).
 
-- 왜: Lakekeeper 의 옛 전체 사본 표는 12-08 19Z~12-09 03Z 에 판 여섯 개(202606~202611)를 판마다 약 2억 행·6 GB 씩
-  통째로 쌓아 11.9억 행이 됐다(lake-snapshot, 판마다 source_snapshot_id 하나 — 같은 판 두 번은 없다). 레인 계약에
-  `compare` 가 없는 레인은 이 하나뿐이었고, 그 모드(비교 없이 판 전체 append)와 덮어쓰기 이유 칸(`full_reason`),
-  Spark 적재의 쓰기 방식 칸(`load.write_mode`·`input_file_batch_size`)을 함께 지운다. 이제 레인 계약은 `compare` 없이는
-  읽히지 않는다.
-- 첫 실행: 버전 표는 비어 태어나므로 레인이 장부의 판을 오래된 것부터 다시 싣는다(루트 ADR-0169 §3): 첫 판은 전부,
-  그 뒤는 바뀐 키만. 이 판들로 어느 판이든 §4 대로 다시 만든다.
-- 옛 표: Lakekeeper 선언에서 빠지고(`unscheduled: replaced`, 루트 ADR-0564 §6-4, 이름 계약의 `not_recreated`) 쓰지 않는다.
-  지울지는 §5.4 대로 사장이 정한다. 호스트의 Basin 옛 표와 그 독자(조합 그림자·이행 잡)는 그대로다.
-- 읽는 쪽: AWS 에는 가격을 읽는 레인이 아직 없다. 세대 가격 조합이 AWS 로 옮길 때 `rows_as_of(버전 표, V)` 로 읽는다(§3).
+- 왜: Lakekeeper 의 가격 표는 12-08 19Z~12-09 03Z 에 판 여섯 개(202606~202611)를 판마다 약 2억 행·6 GB 씩 통째로 쌓아
+  11.9억 행이 됐다(lake-snapshot, 판마다 source_snapshot_id 하나 — 같은 판 두 번은 없다). 레인 계약에 `compare` 가 없는
+  레인은 이 하나뿐이었고, 그 모드(비교 없이 판 전체 append)와 덮어쓰기 이유 칸(`full_reason`), Spark 적재의 쓰기 방식
+  칸(`load.write_mode`·`input_file_batch_size`)을 함께 지운다. 이제 레인 계약은 `compare` 없이는 읽히지 않는다.
+- 이름: 버전 표는 `silver.building_register_apartment_price` 라는 실체의 이름을 가진다. 루트 ADR-0626 규칙 7 은 표 이름에
+  `versions` 를 쓰지 않고, 이름 등록부의 이름 바꾸기 목록이 Basin 의 `_versions` 를 이 이름으로, Basin 의 전체 사본 표를
+  `not_recreated` 로 둔다. 그래서 이 이름의 계약이 버전 모양(§2 의 열 + `row_state`, (mgmt_key, base_date) 마다 최신)이다.
+  Basin 의 `_versions` 계약은 호스트 이행 잡(§5.2)의 것으로 Basin 이 꺼질 때까지 남는다.
+- 다시 만들기: Lakekeeper 에 이 이름으로 만들어진 표는 전체 사본 모양(`row_state` 없음, 판 여섯 개 통째)이다. 배포 뒤
+  `rebuild-table.py` 로 소프트 삭제(7일 동안 되살릴 수 있다)하고 증거를 남기면, 재조정기가 버전 모양으로 다시 만들고
+  레인이 장부의 판을 오래된 것부터 다시 싣는다(루트 ADR-0169 §3): 첫 판은 전부, 그 뒤는 바뀐 키만.
+- 대조(코디네이터 조건, 쌓기만 원칙의 증명): 되살리기 창 7일 안에 판(202606~202611)마다 새 표의 as-of 읽기가 옛 전체
+  사본의 그 판과 같은지 묶음마다 체크섬으로 대조하고(§5.2 이행 잡의 대조와 같은 방식) 증거를 남긴다. 한 판이라도 다르면
+  옛 표를 되살리고 멈춘다.
+- 읽는 쪽: `unit_official_price_stage` 가 가격을 판 기준으로 읽는다(§3: 판 이하의 버전 중 키마다 최신, 삭제 표시 제외,
+  전유부와 같은 틀). 호스트의 Basin 가격 표는 전체 사본 그대로이고 호스트 가격 레인은 꺼져 있어 바뀌지 않는다. 호스트의
+  조합(세대 가격 다시 만들기)은 가격 부품이 AWS 로 옮길 때 끈다(정리 원장).

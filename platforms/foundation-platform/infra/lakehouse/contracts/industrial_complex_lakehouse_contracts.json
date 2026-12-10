@@ -8217,16 +8217,21 @@
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "editions",
-        "edition_column": "vintage",
-        "newest_first": [
-          "vintage"
+      "current_row_latest": {
+        "key": [
+          "mgmt_key",
+          "base_date"
         ],
-        "per": [],
-        "read": "newest"
+        "newest_first": [
+          "vintage",
+          "ingested_at_utc"
+        ],
+        "removal_column": "row_state",
+        "keep_ties": true
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key, base_date ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "row_versions": {
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -8313,6 +8318,11 @@
           "name": "ingested_at_utc",
           "logical_type": "timestamp",
           "required": true
+        },
+        {
+          "name": "row_state",
+          "logical_type": "string",
+          "required": false
         }
       ],
       "partition_spec": [

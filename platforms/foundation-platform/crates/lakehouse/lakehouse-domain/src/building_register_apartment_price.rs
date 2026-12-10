@@ -1,9 +1,9 @@
 //! Headerless HUB apartment-price observations (root ADR-0092).
 
 use crate::lakehouse::{
-    LakehouseColumn, LakehouseCurrentRowLatest, LakehouseEditionRead, LakehouseLayer,
-    LakehouseLoadUnit, LakehousePhysicalFormat, LakehouseRowVersions, LakehouseServingRole,
-    LakehouseTableContract, LakehouseWriteDistribution,
+    LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
+    LakehousePhysicalFormat, LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract,
+    LakehouseWriteDistribution,
 };
 
 const COLUMNS: &[LakehouseColumn] = &[
@@ -94,46 +94,27 @@ const COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-/// Observations are appended by vintage; no unmeasured management-key uniqueness is assumed.
-pub const SILVER_BUILDING_REGISTER_APARTMENT_PRICE: LakehouseTableContract =
-    LakehouseTableContract {
-        table_name: "silver.building_register_apartment_price",
-        layer: LakehouseLayer::Silver,
-        physical_format: LakehousePhysicalFormat::Parquet,
-        serving_role: LakehouseServingRole::Canonical,
-        current_row_predicate: None,
-        row_versions: LakehouseRowVersions::Editions {
-            edition_column: "vintage",
-            newest_first: &["vintage"],
-            per: &[],
-            read: LakehouseEditionRead::Newest,
-        },
-        columns: COLUMNS,
-        partition_spec: &["vintage"],
-        sort_order: &["pnu", "mgmt_key", "base_date"],
-        write_distribution: LakehouseWriteDistribution::Hash,
-        quality_gates: &[
-            "append_only",
-            "raw_columns_not_null",
-            "vintage_not_null",
-            "source_part_id_not_null",
-        ],
-        // A Bronze ZIP spans many independent handoff objects. Comparing its key would skip
-        // every later part after the first append; the actual handoff object is the load unit.
-        load: LakehouseLoadUnit::Object {
-            column: "source_part_id",
-            object_prefix: None,
-            object_suffix_separator: None,
-        },
-    };
-
-/// The apartment-price vintages stored as versions (root ADR-0317).
+/// The apartment-price vintages stored as versions under the entity's name.
+///
+/// Root ADR-0317 §5.3; ADR-0626 rule 7: no table name says `versions`. The Silver refresh lane
+/// compares into it (root ADR-0311 2026-12-10).
 ///
 /// The first vintage is stored whole, then per vintage only the rows of the
 /// `(mgmt_key, base_date)` keys whose rows changed and a removal marker per vanished key. Any
-/// vintage is the newest version of every key at or before it
-/// (`platform_contracts.rows_as_of`), equal to that vintage's full copy in
-/// `silver.building_register_apartment_price` on every source column.
+/// vintage is the newest version of every key at or before it (`unit_official_price_stage`
+/// reads it so). Basin's table of this name holds one full copy per vintage, and its versions are
+/// [`SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS`], until Basin is switched off.
+pub const SILVER_BUILDING_REGISTER_APARTMENT_PRICE: LakehouseTableContract =
+    LakehouseTableContract {
+        table_name: "silver.building_register_apartment_price",
+        ..SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS
+    };
+
+/// Basin's apartment-price versions beside its full copies.
+///
+/// The host's one-time migration writes it (root ADR-0317 §5.2), equal per vintage to that
+/// vintage's full copy on every source column. Lakekeeper holds this shape under the entity's
+/// name, [`SILVER_BUILDING_REGISTER_APARTMENT_PRICE`].
 pub const SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS: LakehouseTableContract =
     LakehouseTableContract {
         table_name: "silver.building_register_apartment_price_versions",
