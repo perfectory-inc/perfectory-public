@@ -62,7 +62,7 @@ class TheJobStatesItsUnitsMemory(unittest.TestCase):
             "disk_max": "1G", "disk_measured": "fixture disk small"}})
 
     def test_a_template_holds_its_widest_disk_and_an_instance_that_holds_less_gets_its_own(self):
-        # root ADR-0622: the stage opens only where its job's disk_max fits; a template holds the most.
+        # root ADR-0622: a job declares what its stage holds on disk (disk_max); a template holds the most.
         built = documents([job("wide", "foundation-x@wide.service", "8G", "17G"),
                            job("narrow", "foundation-x@narrow.service", "8G", "2G")])
         declared.job_memory(built)
