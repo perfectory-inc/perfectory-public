@@ -207,5 +207,23 @@ class IdentityOnAws(unittest.TestCase):
         self.assertEqual(locked, required)
 
 
+
+
+class TheSmtpTestMail(unittest.TestCase):
+    """W130c (identity config :9, 2026-12-10): TestEmailProviderSMTPById answered 501 in Zitadel v4.21.0 and the
+    failure was swallowed (the task exited 0). The test mail goes by the implemented call and its failure fails."""
+
+    def test_the_test_mail_uses_the_implemented_call_and_never_swallows_its_failure(self) -> None:
+        main = (aws_stack.PLATFORM / "infra" / "identity-zitadel" / "main.tf").read_text(encoding="utf-8")
+        block = main.split('resource "terraform_data" "smtp_test"', 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('smtp_test_path = "admin/v1/smtp/${zitadel_email_provider_smtp.ses.id}/_test"', main)
+        self.assertNotIn("email/smtp", block)
+        self.assertIn("&& echo 'identity config: SMTP test mail sent to the owner'", block)
+        self.assertNotIn("if wget", block)
+        self.assertNotIn("; else", block)
+        # A change of the call sends the test again.
+        self.assertIn('"admin/v1/smtp/{id}/_test"]', block)
+
+
 if __name__ == "__main__":
     unittest.main()

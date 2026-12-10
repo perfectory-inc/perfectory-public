@@ -357,22 +357,29 @@ data "zitadel_human_user" "owner" {
   user_id = local.owner_ids[0]
 }
 
-# One test mail to the owner each time the mail settings change (Zitadel's admin API TestEmailProviderSMTPById, the
-# console's "test" button). A failure is logged and does not stop the configuration: the settings are in place either
-# way, and the log line says why the mail did not go (an unverified domain at first, while SES checks its DNS).
+# One test mail to the owner each time the mail settings change, or the call that sends it: Zitadel's admin API
+# TestSMTPConfigById (POST /admin/v1/smtp/{id}/_test), which runs the same command as the console's "test" button. Its
+# successor TestEmailProviderSMTPById answers 501 UNIMPLEMENTED in v4.21.0 (identity config :9, 2026-12-10): the
+# server implements it under another name (internal/api/grpc/admin/email.go TestEmailProviderById, still so on main),
+# so the gRPC default answers. A failed test fails the configuration, and so the apply: the mail settings are not
+# proven until a mail went out, and the next apply tries again.
+locals {
+  smtp_test_path = "admin/v1/smtp/${zitadel_email_provider_smtp.ses.id}/_test"
+}
+
 resource "terraform_data" "smtp_test" {
   count            = length(data.zitadel_human_user.owner)
-  triggers_replace = [zitadel_email_provider_smtp.ses.id, zitadel_email_provider_smtp.ses.password_hash, var.smtp]
+  triggers_replace = [zitadel_email_provider_smtp.ses.id, zitadel_email_provider_smtp.ses.password_hash, var.smtp, "admin/v1/smtp/{id}/_test"]
   provisioner "local-exec" {
     interpreter = ["/bin/sh", "-c"]
-    command     = "if wget -q -O /dev/null --header \"Authorization: Bearer $TOKEN\" --header \"x-zitadel-instance-host: $INSTANCE\" --header 'Content-Type: application/json' --post-data \"{\\\"receiverAddress\\\":\\\"$RECEIVER\\\"}\" \"http://$HOST:$PORT/admin/v1/email/smtp/$ID/_test\"; then echo 'identity config: SMTP test mail sent to the owner'; else echo 'identity config: the SMTP test mail failed (see SES identity verification); the settings are in place'; fi"
+    command     = "wget -O /dev/null --header \"Authorization: Bearer $TOKEN\" --header \"x-zitadel-instance-host: $INSTANCE\" --header 'Content-Type: application/json' --post-data \"{\\\"receiverAddress\\\":\\\"$RECEIVER\\\"}\" \"http://$HOST:$PORT/$TEST_PATH\" && echo 'identity config: SMTP test mail sent to the owner'"
     environment = {
-      TOKEN    = var.admin_token
-      INSTANCE = var.issuer_host
-      RECEIVER = data.zitadel_human_user.owner[0].email
-      HOST     = var.zitadel_host
-      PORT     = tostring(var.zitadel_port)
-      ID       = zitadel_email_provider_smtp.ses.id
+      TOKEN     = var.admin_token
+      INSTANCE  = var.issuer_host
+      RECEIVER  = data.zitadel_human_user.owner[0].email
+      HOST      = var.zitadel_host
+      PORT      = tostring(var.zitadel_port)
+      TEST_PATH = local.smtp_test_path
     }
   }
 }
