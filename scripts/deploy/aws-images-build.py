@@ -99,7 +99,7 @@ def _record_module():
 
 _record = _record_module()
 TARGET, DIGEST, SCHEMA, RECORD, BUILT = _record.TARGET, _record.DIGEST, _record.SCHEMA, _record.RECORD, _record.BUILT
-images_contract, push, index_digest = _record.images_contract, _record.push, _record.index_digest
+images_contract, push, index_digest, readable = _record.images_contract, _record.push, _record.index_digest, _record.readable
 EXTENSIONS_CONTRACT = PLATFORM_TREE / "infra" / "lakehouse" / "contracts" / "duckdb-extensions.contract.json"
 CODE_LOCATION_DOCKERFILE = "orchestration/dagster/Dockerfile.aws"
 MAINTENANCE_DOCKERFILE = "orchestration/dagster/Dockerfile.maintenance"
@@ -164,9 +164,8 @@ def mirror_images(repository: str) -> None:
         mirror_tag = images["mirror_tag"].replace("<repository>", name.replace("/", "-")).replace("<tag>", tag)
         run("skopeo", "copy", "--quiet", "--retry-times", "3", "--all", "--preserve-digests",
             f"docker://{source}", f"docker://{repository}:{mirror_tag}")
-        stored = "sha256:" + hashlib.sha256(run("skopeo", "inspect", "--raw", f"docker://{target}", capture=True).encode()).hexdigest()
-        if stored != digest:
-            raise SystemExit(f"FAIL aws-images: the mirror of {reference} is {stored}, not the contract's {digest}")
+        if not readable(target, digest):
+            raise SystemExit(f"FAIL aws-images: the mirror of {reference} is not readable as the contract's {digest}")
         print(f"aws-images: mirrored {reference} to {repository}:{mirror_tag} ({digest})", flush=True)
 
 
