@@ -68,7 +68,7 @@ use crate::{
         VERSION_SEQ_PROPERTY,
     },
     gold_versions_support::{
-        contract, judge_commit, max_row_loss_fraction_of, served_edition, write_summary,
+        contract, judge, max_row_loss_fraction_of, served_edition, write_summary, Verdict,
         REBUILD_CONTRACT,
     },
 };
@@ -516,6 +516,8 @@ async fn run_by_sido(
     // the wanted version, the newest commit, and whether a 시도 with nothing to append still waits
     // for a commit to record its state.
     let (mut built_sidos, mut current_sidos) = (Vec::new(), Vec::new());
+    // The 시도 a refusal held, each with why (`hold`).
+    let mut held = Vec::new();
     let (mut newest, mut state_owed) = (None, false);
     // Every 시도 is diffed against the head the run read (a commit of one 시도 changes no other's
     // rows); each commit is appended at the head the one before it made.
@@ -689,11 +691,15 @@ async fn run_by_sido(
                 }
             }
             phases.add("checks", at);
-            ensure!(
-                refused.is_empty(),
-                "시도 {sido} of {table} breaks {}: nothing of it was appended",
-                refused.join(", ")
-            );
+            if !refused.is_empty() {
+                let why = format!(
+                    "시도 {sido} of {table} breaks {}: nothing of it was appended",
+                    refused.join(", ")
+                );
+                ensure!(per_sido_commits && rehearsal.is_none(), "{why}");
+                held.push(hold(table, sido, why));
+                continue;
+            }
             let at = Instant::now();
             // A rehearsal writes every built row of the 시도; a run that commits stages the changed
             // ones.
@@ -761,13 +767,16 @@ async fn run_by_sido(
             rows_before.filter(|rows_before| *rows_before > 0),
             rows_after,
         ) {
-            judge_commit(
+            if let Verdict::Refused(why) = judge(
                 table,
                 Some(sido.as_str()),
                 (rows_before, rows_after, sido_diff.keys()),
                 max_loss,
                 || Ok(explained.clone()),
-            )?;
+            )? {
+                held.push(hold(table, sido, why));
+                continue;
+            }
         }
         let rows_after = rows_after.context(
             "a 시도 built from its changed PNUs has its rows recorded at the head (root ADR-0615 §2-4)",
@@ -942,6 +951,7 @@ async fn run_by_sido(
                 "current_records": commit.base.as_ref().map(|base| base.current_records),
                 "content_fingerprint": commit.base.as_ref().map(|base| versions::fingerprint_text(base.fingerprint)),
                 "partitions": {"built": built_sidos, "found_current": current_sidos, "requested": requested},
+                "held": held,
                 "every_pnu": every_pnu, "targets": targets,
                 "served_parcels": read.served_parcels, "rows": rows, "read_millis": read.read_millis,
             "phase_millis": phases.0, "checks": checks,
@@ -952,9 +962,10 @@ async fn run_by_sido(
             }),
         )?;
         println!(
-            "committed {table} a 시도 at a time: {} built, {} already at {wanted}, keys_changed={} in {:.0}s",
+            "committed {table} a 시도 at a time: {} built, {} already at {wanted}, {} held, keys_changed={} in {:.0}s",
             built_sidos.len(),
             current_sidos.len(),
+            held.len(),
             diff.keys(),
             started.elapsed().as_secs_f64()
         );
@@ -1074,6 +1085,16 @@ impl Phases {
 
 /// The pins the rebuild contract's `pins_from` of `replaced` names (root ADR-0190, ADR-0564 §6):
 /// the snapshots the host Gold's build-tag commit read of those inputs; none when it names none.
+/// A 시도 a refusal holds: its rows stay as the head records them, at the version it stood at, and
+/// the run goes on with the next 시도 (coordinator 2026-12-10, "always partial"; root ADR-0615
+/// 2026-12-10 addendum). The refusal is the table's failed check of its gate or of the 시도's result
+/// checks, and the run's summary names the 시도 and why; the next run that builds a new version
+/// judges it again.
+fn hold(table: &str, sido: &str, why: String) -> Value {
+    println!("held 시도 {sido} of {table}: {why}");
+    json!({"sido": sido, "why": why})
+}
+
 async fn host_pins(
     catalog: &IcebergRestCatalog,
     replaced: &str,

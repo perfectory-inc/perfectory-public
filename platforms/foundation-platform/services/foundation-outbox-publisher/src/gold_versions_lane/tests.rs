@@ -36,3 +36,16 @@ fn the_line_carries_the_host_journal_fields() {
         "outcome=unchanged version_seq=- keys_changed=0"
     );
 }
+
+#[test]
+fn the_line_names_the_held_sidos() {
+    let partial = json!({
+        "outcome": "committed", "version_seq": 9,
+        "diff": {"added": 1, "changed": 0, "removed": 0},
+        "held": [{"sido": "97", "why": "a refusal"}, {"sido": "98", "why": "another"}],
+    });
+    assert_eq!(
+        summary_line(&partial),
+        "outcome=committed version_seq=9 keys_changed=1 held=97,98"
+    );
+}

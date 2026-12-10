@@ -3,7 +3,7 @@
 //! (root ADR-0564, ADR-0615 §7). The builds are `kind_versions_build` (every by-PNU kind lane),
 //! `place_id_versions_build` and `lineage_review_queue_versions_build`.
 
-use anyhow::{ensure, Context};
+use anyhow::Context;
 use foundation_publisher_core::{
     acceptance_gates::{self, Bound},
     pipes,
@@ -28,22 +28,50 @@ pub(crate) fn changed_key_share() -> anyhow::Result<Bound> {
     acceptance_gates::threshold(CHANGED_KEY_SHARE_GATE, "changed_key_share")
 }
 
+/// What the bounds of root ADR-0564 §3-4 say of one commit.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Verdict {
+    /// Within the bounds, or past the changed-key share with what explains it (the commit records
+    /// it).
+    Admitted(Option<String>),
+    /// Past a bound: why. Nothing of the commit is appended.
+    Refused(String),
+}
+
+/// [`judge`], refusing the commit as the run's failure.
+///
+/// # Errors
+/// Refuses a commit past a bound (nothing of it is appended), and returns `explain`'s failure.
+pub(crate) fn judge_commit(
+    table: &str,
+    sido: Option<&str>,
+    counts: (u64, u64, u64),
+    max_loss: f64,
+    explain: impl FnOnce() -> anyhow::Result<Option<String>>,
+) -> anyhow::Result<Option<String>> {
+    match judge(table, sido, counts, max_loss, explain)? {
+        Verdict::Admitted(explained) => Ok(explained),
+        Verdict::Refused(why) => anyhow::bail!(why),
+    }
+}
+
 /// The bounds of root ADR-0564 §3-4 on a commit of `table`, or of its 시도 `sido`, against the
 /// `rows_before` current rows it starts from: it may not hold fewer than `max_loss` allows, nor change
 /// more keys than [`changed_key_share`] admits unless `explain` (asked once the rows are kept) says
 /// why. Each verdict is reported as the table's check of its gate (`pipes::gate_verdict`, root
-/// ADR-0647 addendum on stage 5). Returns the explanation the commit records.
+/// ADR-0647 addendum on stage 5).
 ///
 /// # Errors
-/// Refuses a commit past a bound (nothing of it is appended), and returns `explain`'s failure.
+/// The gate's bound is unreadable, its verdict is not reported, or `explain` fails; a refusal is a
+/// [`Verdict`].
 #[allow(clippy::cast_precision_loss)] // row counts far below 2^52
-pub(crate) fn judge_commit(
+pub(crate) fn judge(
     table: &str,
     sido: Option<&str>,
     (rows_before, rows_after, keys_changed): (u64, u64, u64),
     max_loss: f64,
     explain: impl FnOnce() -> anyhow::Result<Option<String>>,
-) -> anyhow::Result<Option<String>> {
+) -> anyhow::Result<Verdict> {
     let of = sido.map_or_else(
         || table.to_owned(),
         |sido| format!("시도 {sido} of {table}"),
@@ -61,12 +89,13 @@ pub(crate) fn judge_commit(
             ("bound".to_owned(), json!(format!("loss <= {max_loss}"))),
         ],
     )?;
-    ensure!(
-        kept,
-        "{of} would hold {rows_after} current rows, fewer than the {floor:.0} its {rows_before} \
-         allow (the acceptance gate {ROW_LOSS_GATE} admits a loss of {max_loss}): nothing of it was \
-         appended"
-    );
+    if !kept {
+        return Ok(Verdict::Refused(format!(
+            "{of} would hold {rows_after} current rows, fewer than the {floor:.0} its {rows_before} \
+             allow (the acceptance gate {ROW_LOSS_GATE} admits a loss of {max_loss}): nothing of it \
+             was appended"
+        )));
+    }
     let fraction = keys_changed as f64 / rows_before.max(1) as f64;
     let bound = changed_key_share()?;
     let explained = explain()?;
@@ -84,14 +113,15 @@ pub(crate) fn judge_commit(
             ("bound".to_owned(), json!(bound.to_string())),
         ],
     )?;
-    ensure!(
-        admitted,
-        "{keys_changed} of {of}'s {rows_before} current rows changed ({fraction:.3}; the acceptance \
-         gate {CHANGED_KEY_SHARE_GATE} admits {bound}) with neither the code nor the served edition \
-         moved and nothing the kind declares explaining it: nothing of it was appended (root \
-         ADR-0564 §3.4)"
-    );
-    Ok(explained)
+    if !admitted {
+        return Ok(Verdict::Refused(format!(
+            "{keys_changed} of {of}'s {rows_before} current rows changed ({fraction:.3}; the \
+             acceptance gate {CHANGED_KEY_SHARE_GATE} admits {bound}) with neither the code nor the \
+             served edition moved and nothing the kind declares explaining it: nothing of it was \
+             appended (root ADR-0564 §3.4)"
+        )));
+    }
+    Ok(Verdict::Admitted(explained))
 }
 
 pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
