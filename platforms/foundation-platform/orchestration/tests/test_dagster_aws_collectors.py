@@ -358,8 +358,24 @@ class WhatARunReports(unittest.TestCase):
         result, _ = self.run_lane(not_ready)
         self.assertTrue(result.success)
         # Not cut off by a time limit: a waiting load is asked again by the waiting cron, not by cut_off (W121g).
-        self.assertEqual(self.checks(result), {"ready": False, "loaded": False, "within_time_limit": True})
+        self.assertEqual(self.checks(result),
+                         {"ready": False, "loaded": False, "within_time_limit": True, "not_stopped": True})
         self.assertEqual(self.materialized(result), set())
+
+    def test_a_failed_load_records_whether_a_rule_stopped_it(self):
+        # A table whose run failed is asked again at the waiting tick (definitions.failed_again) unless a rule ended
+        # the run: NOT_STOPPED holds which, per table.
+        _, collect_lane = load(hosted=set())
+        self.JOB = "industrial_land_sale_notice_silver"
+        verdicts = []
+        for report in (None, collect_lane.Report(outcome=collect_lane.STOPPED)):
+            def failed(*args, report=report, **kwargs):
+                raise collect_lane.RunFailed("publish-industrial-land-sale-notice exited 1 (failed)", report)
+
+            result, _ = self.run_lane(failed)
+            self.assertFalse(result.success)
+            verdicts.append(self.checks(result)["not_stopped"])
+        self.assertEqual(verdicts, [True, False])
 
     def test_a_failed_run_records_collected_failed_and_fails(self):
         _, collect_lane = load(hosted=set())
@@ -377,6 +393,19 @@ class TheConditionStartsIt(unittest.TestCase):
     """W109f: Dagster 1.13.27's since_last_handled() counts an asset's first evaluation as handled, so eager() never
     started a new asset and the first load and collectors of W109e waited for a hand start. Every lane's one condition
     (definitions.start_condition) starts a new or missing asset on its first evaluation, once."""
+
+    def setUp(self):
+        # Evaluate as the daemon does. Dagster's ChecksAutomationCondition._get_check_keys narrows the set an asset
+        # node gives with &= (1.13.27, and upstream main on 2026-12-10). The in-process AssetGraph gives the node's own
+        # set (assets/graph/asset_graph.py AssetNode.check_keys), so there the first any_checks_match(...).allow() on a
+        # table narrows it for every later one: waiting() and failed_again() on one table met no check. The daemon
+        # evaluates on the workspace graph (_daemon/asset_daemon.py), whose node builds a new set on each call
+        # (remote_asset_graph.py RemoteWorkspaceAssetNode.check_keys).
+        from dagster._core.definitions.assets.graph.asset_graph import AssetNode
+
+        patch = mock.patch.object(AssetNode, "check_keys", property(lambda node: set(node._check_keys)))
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def requests(self, module, key, times, between=None):
         """What each evaluation at `times` requests of `key`, one instance and cursor; `between(i, instance)` runs
@@ -442,6 +471,36 @@ class TheConditionStartsIt(unittest.TestCase):
 
         # 00:01 new; 00:06 and 00:11 wait for the tick; 00:17 the 00:15 tick; ready from 00:21: none again.
         self.assertEqual(self.requests(module, key, times, slot), [1, 0, 0, 1, 0, 0, 0, 0])
+
+    def test_a_load_whose_run_failed_is_asked_again_at_each_waiting_tick_and_one_a_rule_stopped_is_not(self):
+        # Coordinator 2026-12-10 (W134): the catalog's 503s failed the HUB family and RT on every run from 2026-12-09
+        # 15Z, longer than the step's retry; after the fix their conditions never asked again, and W121g re-executed
+        # them by hand. While a table's latest run failed, each tick of the waiting cron asks for it once; a run a rule
+        # ended (its NOT_STOPPED check failed) is not asked for again.
+        module, collect_lane = load(hosted=set())
+        job = "industrial_land_sale_notice_silver"
+        key = module.lane_keys(job, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())[0]
+        asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
+                     and definition.node_def.name == job)
+        self.assertEqual(collect_lane.contract()["collect"]["waiting_load_cron"].split()[0], "*/15")
+        start = datetime.datetime(2026, 11, 27, 0, 1, tzinfo=datetime.timezone.utc)
+        times = [start + datetime.timedelta(minutes=minutes) for minutes in (0, 5, 15, 20, 30, 45, 60)]
+
+        def fails(report):
+            def failed(*args, **kwargs):
+                raise collect_lane.RunFailed("publish-industrial-land-sale-notice exited 1 (failed)", report)
+            return failed
+
+        def run(index, instance):
+            # The run asked at 00:01 (a new asset) fails on a cut; the one asked at 00:31 a rule stops.
+            outcome = {1: None, 5: collect_lane.Report(outcome=collect_lane.STOPPED)}
+            if index in outcome:
+                with mock.patch.object(collect_lane, "collect", fails(outcome[index])), \
+                        mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+                    self.assertFalse(dagster.materialize([asset], instance=instance, raise_on_error=False).success)
+
+        # 00:01 new; 00:06 waits for the tick; 00:16 and 00:31 the ticks ask again; 00:46 and 01:01: stopped, none.
+        self.assertEqual(self.requests(module, key, times, run), [1, 0, 1, 0, 1, 0, 0])
 
     def test_a_family_run_stopped_at_its_time_limit_is_asked_again_for_only_the_tables_it_did_not_reach(self):
         # W121g, 2026-12-08: the HUB family's run ends at its time limit ("the next run starts there"), and no next run

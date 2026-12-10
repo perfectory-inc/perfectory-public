@@ -14,6 +14,10 @@ which AWS Chatbot posts to one Slack channel:
   it judged nothing (`NOT_JUDGED` in its metadata) is no finding. The cursor holds, per check, the storage id of
   the last evaluation already looked at, so a failure is sent once.
 
+A lane's failed run continues a failure already sent when the lane's run before it failed too (W134, coordinator
+2026-12-10): a load whose run failed is asked for again at each waiting tick until a run of it succeeds
+(definitions.failed_again), so an outage of hours sends its first failure, not one per tick.
+
 The topic's rule (coordinator 2026-11-26, infra/aws/chatbot.tf): Chatbot may store and process a
 notification in a Region outside ap-northeast-2, so a message carries names and ids only, never an error
 text, a log line or a row. A run's failure message can quote the source's answer or a run's last log lines
@@ -24,8 +28,8 @@ The message is Chatbot's custom notification (docs: "Custom notifications", sche
 import json
 import os
 
-from dagster import (AssetKey, DefaultSensorStatus, Definitions, RunFailureSensorContext, SensorEvaluationContext,
-                     SkipReason, run_failure_sensor, sensor)
+from dagster import (AssetKey, DagsterRunStatus, DefaultSensorStatus, Definitions, RunFailureSensorContext, RunsFilter,
+                     SensorEvaluationContext, SkipReason, run_failure_sensor, sensor)
 from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
 
 TOPIC_ENVIRONMENT = "DAGSTER_ALARM_TOPIC_ARN"
@@ -35,7 +39,11 @@ LOCATION = "foundation-aws"
 WILL_RETRY_TAG = "dagster/will_retry"
 # The checks every collect lane's step reports about the run itself (definitions.READY, COLLECTED, LOADED): a failure
 # is a wait or a failed run, which the run failure alarm reports.
-RUN_STATE_CHECKS = ("ready", "collected", "loaded")
+RUN_STATE_CHECKS = ("ready", "collected", "loaded", "not_stopped")
+# A lane's runs carry its id (collect_lane.LANE_TAG); a run of its files, the file's partition too.
+LANE_TAG = "perfectory-platform/lane"
+PARTITION_TAG = "dagster/partition"
+FINISHED = [DagsterRunStatus.SUCCESS, DagsterRunStatus.FAILURE, DagsterRunStatus.CANCELED]
 # The metadata key of an evaluation that judged nothing (a run that did not get to the check).
 NOT_JUDGED = "not run"
 
@@ -100,12 +108,30 @@ def newest_evaluation(instance, check_key):
     return None
 
 
+def continues_a_sent_failure(instance, run):
+    """Whether the lane's finished run before `run` (of the same file, for a file's run) failed and no retry of
+    Dagster's followed it: that failure, or the first of its streak, was sent. A success or a cancel ends a streak."""
+    lane = run.tags.get(LANE_TAG)
+    if lane is None:
+        return False
+    partition = run.tags.get(PARTITION_TAG)
+    # Newest first, older than `run` in the run storage's own order (its timestamps are seconds in SQLite).
+    for earlier in instance.get_run_records(filters=RunsFilter(tags={LANE_TAG: lane}, statuses=FINISHED), limit=50,
+                                            cursor=run.run_id):
+        if earlier.dagster_run.tags.get(PARTITION_TAG) == partition:
+            return (earlier.dagster_run.status == DagsterRunStatus.FAILURE
+                    and earlier.dagster_run.tags.get(WILL_RETRY_TAG) != "true")
+    return False
+
+
 @run_failure_sensor(name="alarm_on_run_failure", default_status=DefaultSensorStatus.RUNNING,
                     monitor_all_code_locations=True)
 def alarm_on_run_failure(context: RunFailureSensorContext):
     if context.dagster_run.tags.get(WILL_RETRY_TAG) == "true":
         # Its retry's outcome is the verdict, and the retry's failure is sent (W123n: each failed RAON plan run and
         # its retry sent one each).
+        return
+    if continues_a_sent_failure(context.instance, context.dagster_run):
         return
     publish(run_failed(context.dagster_run.job_name, context.dagster_run.run_id))
 

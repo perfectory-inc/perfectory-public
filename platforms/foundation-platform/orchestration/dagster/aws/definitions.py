@@ -104,6 +104,9 @@ READY = "ready"
 COLLECTED = "collected"
 LOADED = "loaded"
 UNFETCHED = "unfetched"
+# A load's table whose run did not end on a rule (a deterministic stop, contract collect.step_retry_reason): failed only
+# when one did, so failed_again() never asks again for what a retry would only meet again.
+NOT_STOPPED = "not_stopped"
 
 
 # What handles a start: a request or a materialization. Dagster 1.13.27's since_last_handled() also counts the asset's
@@ -120,10 +123,27 @@ HANDLED = (AutomationCondition.newly_requested() | AutomationCondition.newly_upd
 WITHIN_TIME_LIMIT = "within_time_limit"
 
 
+def failed_again(key):
+    """A load's table whose latest run failed with no rule ending it (its NOT_STOPPED check did not fail): asked for
+    again at each tick of the waiting cron, until a run of it succeeds (coordinator 2026-12-10, W134). The step's own
+    retry (collect.step_retry, about 26 minutes) covers a short cut; an outage longer than that (the catalog's 503s,
+    2026-12-09 15Z to 21Z, and the 20 HUB lanes on 12-04) left the load stale until its inputs changed. Dagster's own
+    pieces: execution_failed() is true while the latest run that planned the table failed without materializing it
+    (dagster 1.13.27 asset_graph_view._compute_execution_failed_unpartitioned) and false once a run of it is asked for,
+    so each tick asks once and a run in progress asks nothing."""
+    platform = collect_lane.contract()
+    return (AutomationCondition.execution_failed()
+            & ~AutomationCondition.any_checks_match(AutomationCondition.check_failed())
+            .allow(AssetSelection.checks(AssetCheckKey(key, NOT_STOPPED)))
+            & AutomationCondition.cron_tick_passed(platform["collect"]["waiting_load_cron"], cron_timezone="UTC")
+            ).with_label("failed_again")
+
+
 def cut_off(key):
     """The table's within-time-limit check newly failed, and no run of it is in progress. Not on a lane's first table,
-    which holds its ready check (waiting(): a check operand beside it kept the waiting cron's tick from asking,
-    Dagster 1.13.27, probed) and which a family run reaches first (its members run in name order)."""
+    which a family run reaches first (its members run in name order). (A check operand beside waiting() kept the
+    waiting cron's tick from asking only in process: Dagster narrows the in-process graph's check set in place, the
+    daemon's graph builds a new one; test_dagster_aws_collectors TheConditionStartsIt.setUp.)"""
     return (AutomationCondition.any_checks_match(
         AutomationCondition.check_failed() & AutomationCondition.newly_updated())
             .allow(AssetSelection.checks(AssetCheckKey(key, WITHIN_TIME_LIMIT)))
@@ -161,11 +181,15 @@ def start_condition(lane, key=None, table=None):
     has not run yet must not stop the load of the others' objects; a new or missing asset starts on its own (HANDLED).
     A load's trigger is its inputs' data version change or its own code version change (LOGIC_CHANGED), or, while it
     waits for the catalog, the waiting cron's tick (waiting; `key` is the lane's asset that holds its ready check: the
-    lane's assets run together, so starting it starts them all). A collector's
+    lane's assets run together, so starting it starts them all), or, while its latest run failed, the same tick
+    (failed_again, each table, `key` or `table`). A collector's
     trigger is its source's beat instead: at the beat, kept until it is handled, only when no run of the lane is in
     progress; its code version starts nothing, since each source is collected once a day (owner 2026-11-26)."""
     if collect_lane.started_by_inputs(lane):
-        started = inputs_changed(LOGIC_CHANGED if key is None else (LOGIC_CHANGED | waiting(key)))
+        trigger = LOGIC_CHANGED if key is None else (LOGIC_CHANGED | waiting(key))
+        if (key or table) is not None:
+            trigger = trigger | failed_again(key or table)
+        started = inputs_changed(trigger)
         return started if table is None else (started | cut_off(table)).with_label("inputs_changed_or_cut_off")
     condition = AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
     cron, timezone = collect_lane.beat(lane)
@@ -469,6 +493,16 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         return [AssetCheckResult(check_name=WITHIN_TIME_LIMIT, asset_key=each, passed=finished is None or each in finished,
                                  severity=AssetCheckSeverity.WARN, metadata=why) for each in keys] if load else []
 
+    # Every table of a load: whether its run ended on a rule (NOT_STOPPED, failed_again).
+    stop_specs = [AssetCheckSpec(NOT_STOPPED, asset=each, description=(
+        "The run did not end on a rule (a deterministic stop). A table whose run failed otherwise is asked for again "
+        "at the waiting cron's tick until a run of it succeeds.")) for each in keys] if load else []
+
+    def unstopped(passed, why):
+        """NOT_STOPPED of every table: failed only when a rule ended the run."""
+        return [AssetCheckResult(check_name=NOT_STOPPED, asset_key=each, passed=passed, severity=AssetCheckSeverity.WARN,
+                                 metadata=why) for each in keys] if load else []
+
     # The lane's own findings in its run's summary (contract collect.lanes.<id>.summary_checks): each check passes
     # while its summary field is 0; a failure reaches the alarm channel through the shared check route (alerts.py).
     summary_checks = lane.get("summary_checks", {})
@@ -507,7 +541,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                               AssetCheckSpec(done, asset=key, description=(
                                   "The run loaded what its inputs owed (changed or unchanged)." if load else
                                   "The run read its source to the end (changed or unchanged) and saved its state.")),
-                              *unfetched_specs, *time_limit_specs, *summary_specs, *gate_specs(keys)])
+                              *unfetched_specs, *time_limit_specs, *stop_specs, *summary_specs, *gate_specs(keys)])
     def collector(context):
         import boto3
 
@@ -550,7 +584,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 *not_checked({"not run": str(waiting)}),
                 *(MaterializeResult(asset_key=each, metadata={"outcome": "waiting", "waits for": str(waiting)},
                                     data_version=unchanged(each)) for each in keys if materializes),
-                *reached(None, {"not run": str(waiting)})],
+                *reached(None, {"not run": str(waiting)}), *unstopped(True, {"not run": str(waiting)})],
                 {}, unchanged if materializes else None), context)
             # A load waits too: its failed ready check starts it again at the waiting cron's tick (start_condition,
             # contract collect.waiting_load_cron_reason); a collector waits for its beat.
@@ -564,7 +598,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 AssetCheckResult(check_name=READY, asset_key=key, passed=True),
                 AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
                                  metadata={"failed": str(error)}),
-                *not_checked({"not run": str(error)}), *reached(None, {"failed": str(error)})], {}, decided=True), context)
+                *not_checked({"not run": str(error)}), *reached(None, {"failed": str(error)}),
+                *unstopped(not stopped, {"failed": str(error)})], {}, decided=True), context)
             # Dagster's RetryPolicy passes over a Failure that allows no retry (1.13.27 plan/utils.py).
             raise Failure(str(error), allow_retries=not stopped) from None
         word = result["outcome"]
@@ -609,7 +644,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             AssetCheckResult(check_name=done, asset_key=key, passed=word in source_read_checks.READ
                              or word in ("waiting", "skipped"), metadata=metadata),
             *(MaterializeResult(asset_key=each, metadata=metadata, data_version=version(each)) for each in finished),
-            *reached(set(finished), {"outcome": word}),
+            *reached(set(finished), {"outcome": word}), *unstopped(True, {"outcome": word}),
             *unfetched, *summary_results(result["report"].summary)], facts, version), context)
         context.log.info(f"{job_id}: {word}")
 

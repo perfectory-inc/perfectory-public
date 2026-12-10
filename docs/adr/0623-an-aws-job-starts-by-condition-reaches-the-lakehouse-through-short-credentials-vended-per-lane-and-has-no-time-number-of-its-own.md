@@ -282,3 +282,29 @@ Dagster 1.13.27 의 run 재시도에는 기다림 설정이 없다(`run_retries`
 - 그래프에서 outbox 로 `emits` 간선을 가진 노드를 쓰는 적재 뒤에는 outbox 중계가 돈다(`collect_lane.emits_events`, ADR-0636 §2).
   정본 적재는 행의 변경 사건을 행과 함께 쓰기 때문이다.
 - 시험: `test_aws_collect_lane.TheCanonicalLoadFollowsItsGoldBuild`.
+
+## 2026-12-10 덧붙임: 실패한 적재는 대기 cron 의 tick 마다 스스로 다시 요청된다 (W134, 코디네이터 msg_2ba53b03e1ba)
+
+2026-12-09 15Z 부터 카탈로그가 503 을 내는 동안(OpenFGA, #2183 이 고침) HUB 가족과 RT 의 run 이 모두 실패했다. 단계 재시도(약 26분)보다
+길었다. #2183 뒤에도 그 레인들의 조건은 입력이 다시 바뀔 때까지 요청하지 않았고, W121g 가 손으로 다시 실행했다(3971e8c8, a6ebb454).
+12-04 에 HUB 레인 20개가 죽었을 때도 같았다.
+
+- 적재(`started_by: inputs`)의 표마다 시작 조건에 `failed_again` 을 더한다. 표의 최근 run 이 실패했고(`execution_failed()`), 규칙이
+  끝낸 run 이 아니면(검사 `not_stopped` 가 실패하지 않음) 대기 cron(`collect.waiting_load_cron`, 15분)의 tick 마다 한 번 요청한다.
+  run 하나가 성공하면 멈춘다. Dagster 의 부품만 쓴다. 따로 만든 센서나 원장은 없다.
+  - `execution_failed()` 는 그 표를 계획한 최근 run 이 실패했고 그 run 이 표를 materialize 하지 않았을 때 참이다. run 이 요청되면 거짓이 된다
+    (1.13.27 `asset_graph_view._compute_execution_failed_unpartitioned`). 그래서 tick 마다 한 번 요청하고, 도는 동안에는 요청하지 않는다.
+  - 기다림의 늘어남은 run 안의 단계 재시도(약 1·3·7·15분)가 맡는다. Dagster 의 선언형 자동화에는 늘어나는 간격이 없어, run 사이는 대기 cron 의
+    15분이다. 입력이 기다리는 적재와 같은 cron 을 쓴다. 둘 다 '카탈로그가 아직 안 된다'이다.
+- 규칙이 끝낸 run(`Failure(allow_retries=False)`)은 표마다 검사 `not_stopped` 를 실패로 남긴다. 그 표는 다시 요청되지 않는다.
+  입력이나 코드가 바뀌면 평소대로 시작한다. 막는 검사의 실패(계약 규칙)는 그 run 이 표를 materialize 한 뒤라 `execution_failed()` 가 거짓이다.
+- 경보는 연속 실패의 처음 하나만 보낸다(`alerts.continues_a_sent_failure`). 레인의 바로 앞 끝난 run(파일 run 은 같은 파일의)이 실패였고
+  Dagster 의 run 재시도가 뒤따르지 않았다면 보내지 않는다. 성공이나 취소가 끼면 새로 센다. `not_stopped` 는 run 상태 검사라 검사 경보로 보내지 않는다.
+- 위 2026-12-08 덧붙임의 '검사 연산자가 옆에 있으면 대기 tick 이 요청하지 않았다'는 프로세스 안 그래프에서만 생긴다.
+  Dagster 의 `ChecksAutomationCondition._get_check_keys` 가 노드의 검사 집합을 `&=` 로 제자리에서 줄이는데(1.13.27, upstream main 도 같음),
+  프로세스 안 `AssetGraph` 는 노드 자신의 집합을 준다. 데몬은 작업공간 그래프로 평가하고 그 노드는 부를 때마다 새 집합을 만든다
+  (`RemoteWorkspaceAssetNode.check_keys`). 시험은 데몬처럼 평가한다(`TheConditionStartsIt.setUp`).
+- 시험:
+  - `test_dagster_aws_collectors.test_a_load_whose_run_failed_is_asked_again_at_each_waiting_tick_and_one_a_rule_stopped_is_not`
+  - `test_dagster_aws_collectors.test_a_failed_load_records_whether_a_rule_stopped_it`
+  - `test_dagster_aws_alerts.test_a_lane_that_fails_again_is_sent_once_until_a_run_of_it_succeeds`
