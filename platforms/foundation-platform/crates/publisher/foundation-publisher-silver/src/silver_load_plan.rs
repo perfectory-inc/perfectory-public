@@ -13,6 +13,53 @@ use serde_json::Value;
 /// The plan's format.
 pub const PLAN_SCHEMA: &str = "foundation-platform.silver_load_objects.v1";
 
+/// The environment name of a re-derivation's code version (root ADR-0120, 2026-12-10 addendum).
+///
+/// Dagster gives a Silver load lane's run its code version (the digest of the texts the lane derives
+/// rows with) while no run of the lane succeeded under it (`collect_lane.derivation_environment`).
+/// Set, the plan owes besides what is new the newest object of each provider file that no commit
+/// records under it, and a load records each object it reads as [`recorded_as`].
+pub const DERIVATION_ENV: &str = "FOUNDATION_PLATFORM_SILVER_LOAD_DERIVATION";
+/// The snapshot summary field a re-derivation's commit names its code version in, so a reader sees
+/// why the versions were appended.
+pub const DERIVATION_SUMMARY: &str = "foundation.derivation";
+
+/// The code version this run re-derives under ([`DERIVATION_ENV`]), or `None` for a load of what is
+/// new.
+///
+/// # Errors
+/// A value that is not a code version (64 lowercase hexadecimal digits): it is recorded after each
+/// object's key, which an `@` or a `,` would break (root ADR-0120 §1).
+pub fn derivation() -> anyhow::Result<Option<String>> {
+    match std::env::var(DERIVATION_ENV) {
+        Ok(version) if !version.trim().is_empty() => code_version(version.trim()).map(Some),
+        Ok(_) | Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("{DERIVATION_ENV} is not text")),
+    }
+}
+
+/// `version` when it is a code version (see [`derivation`]).
+///
+/// # Errors
+/// As [`derivation`].
+pub fn code_version(version: &str) -> anyhow::Result<String> {
+    anyhow::ensure!(
+        version.len() == 64
+            && version
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
+        "{DERIVATION_ENV}={version:?} is not a code version: 64 lowercase hexadecimal digits"
+    );
+    Ok(version.to_owned())
+}
+
+/// What a commit records object `key` as: the key, or `{key}@{version}` under a re-derivation, so the
+/// object is loaded once more under each code version and once only under each (root ADR-0120 §1).
+#[must_use]
+pub fn recorded_as(key: &str, derivation: Option<&str>) -> String {
+    derivation.map_or_else(|| key.to_owned(), |version| format!("{key}@{version}"))
+}
+
 /// The format of a `source_snapshot_id`: the run's start to the second, in UTC.
 const SNAPSHOT_FORMAT: &str = "%Y%m%dT%H%M%SZ";
 
@@ -47,8 +94,31 @@ pub fn landed_at(entry: &Value) -> anyhow::Result<DateTime<Utc>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{landed_at, snapshot_id};
+    use super::{code_version, landed_at, recorded_as, snapshot_id};
     use serde_json::json;
+
+    /// A re-derivation records its objects under the lane's code version; a value that is none, which
+    /// could break the record, is refused (root ADR-0120 §1).
+    #[test]
+    fn a_re_derivation_records_its_objects_under_the_code_version() -> anyhow::Result<()> {
+        let version = "0123456789abcdef".repeat(4);
+        assert_eq!(code_version(&version)?, version);
+        for refused in [
+            "",
+            "rt_address_key@2214",
+            "a,b",
+            &version.to_uppercase(),
+            &version[1..],
+        ] {
+            assert!(code_version(refused).is_err(), "{refused:?}");
+        }
+        assert_eq!(recorded_as("bronze/a.gz", None), "bronze/a.gz");
+        assert_eq!(
+            recorded_as("bronze/a.gz", Some(&version)),
+            format!("bronze/a.gz@{version}")
+        );
+        Ok(())
+    }
 
     #[test]
     fn the_snapshot_is_the_ledgers_collected_at_never_the_key() -> anyhow::Result<()> {

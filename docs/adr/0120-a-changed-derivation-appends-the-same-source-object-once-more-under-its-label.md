@@ -36,3 +36,37 @@
 - 산업단지 Silver 는 1,442행의 두 번째 판을 갖게 된다(8/18 판은 그대로 남는다). Gold·Postgres 는 새 판을 보인다.
 - 다른 표가 같은 일을 겪으면 같은 이름 인자를 그 잡에 더한다. 지금은 산업단지 잡만 이 인자를 받는다.
 - 시험: `tests/test_lakehouse_ingest.py` 의 `DerivationTest` 가 이름 없음=불변, 새 이름=한 번 더, 같은 이름=건너뜀을 고정한다.
+
+---
+
+2026-12-10 덧붙임(W121g, 코디네이터 msg_41a1cd066a92·msg_8b2e04e71312; 사장 10-31 "코드가 바뀌면 모든 데이터가 따라간다"):
+이 결정을 DuckDB 적재의 공통 길로 옮긴다. 이름은 사람이 붙이지 않는다. 레인의 code_version 이 이름이다. 첫 사용자는
+실거래다. 법정동 이름 키(`rt_address_key`, #2214)를 고친 뒤에도, 이미 실은 월들의 거래 3,736건은 거부된 채 남았다.
+다시 읽을 길이 없었다. `plan-silver-load-objects` 는 기록된 객체를 빚지지 않기 때문이다.
+
+- **이름 = 레인의 code_version.** Silver 적재 레인의 code_version 은 그 레인이 행을 만드는 글들의 digest 다(계약
+  `platform_files`, `collect_lane.code_version`). 실거래는 단계·SQL·배치 단계(`rt_address_key` 매크로)·두 원천 계약을
+  적는다. 공통 계획·커밋 코드는 적지 않는다. 그래서 다른 레인의 변경은 이 레인을 다시 돌리지 않는다.
+- **시작은 Dagster 가 한다.** 적재의 조건에는 이미 `code_version_changed()` 가 있다(`definitions.LOGIC_CHANGED`). 병합된 규칙
+  변경은 저절로 레인을 시작한다. 손으로 다시 실행하지 않는다.
+- **언제 재파생인가.** Dagster 는 물질화마다 code_version 을 적는다(`dagster/code_version`, `get_asset_provenance`). 선택된
+  자산 하나라도 지금과 다른 code_version 으로 마지막 물질화됐으면, 그 run 은 지금 code_version 을
+  `FOUNDATION_PLATFORM_SILVER_LOAD_DERIVATION` 으로 받는다(`collect_lane.derivation_environment`).
+  - 성공한 run 하나가 재파생을 끝낸다. 레인은 빚이 0 이 될 때까지 패스를 돈 뒤에만 성공하기 때문이다(`run_passes`).
+  - 실패한 run 뒤의 run 은 이어서 한다. 이미 실은 객체는 `{키}@{버전}` 기록이 있으므로 다시 읽지 않는다.
+  - 계획은 이 판정을 자기 기록으로 하지 않는다. 기록은 스냅숏과 함께 만료되므로(`retain_days`), 그러면 만료 때마다 다시
+    파생할 것이다. Dagster 의 기록은 만료되지 않는다.
+  - 한 번도 물질화되지 않은 자산은 재파생하지 않는다. 첫 적재가 어차피 다 읽는다.
+- **계획이 빚지는 것**(`select_derived`):
+  - 새 객체 전부: 평소 계획이 빚지는 것이다. 오래된 것부터 읽는다.
+  - 제공기관 파일(`LedgerObject::file`: 키에서 내용 해시를 뺀 것)마다 가장 늦게 내려앉은 객체. 단, `{키}@{버전}` 으로
+    기록되지 않은 것만이다.
+  - 이미 실은 옛 업로드는 다시 읽지 않는다(`superseded`). 최신 뒤에 비교하면 낡은 행을 다시 쌓고 또 지우기 때문이다.
+  - 시야(horizon)는 새 객체에만 쓴다.
+- **커밋.** 공통 커밋(`silver_load_lane::TablePass`)은 객체를 `{키}@{버전}` 으로 기록한다. 스냅숏 요약에는
+  `foundation.derivation=<버전>` 을 적는다. 나중에 읽는 쪽이 그 판들이 왜 쌓였는지 본다.
+- **평소 계획.** 어느 버전으로든 기록된 객체(`{키}@…`)는 실은 것으로 센다.
+- **비교하는 레인.** 최신 내보내기를 다시 읽으면 규칙이 바꾼 행만 더해진다. 실거래에서는 이번에 찾은 거래다. 거부 줄은
+  그 표에 한 번 더 쌓인다(ADR-0364).
+- **다른 Silver 레인.** 같은 공통 계획을 쓰는 레인은 `platform_files` 를 적으면 같은 길을 탄다. 적는 첫 배포에서 한 번
+  재파생된다. 마지막 물질화의 code_version 이 그 전 run id 이기 때문이다.

@@ -644,6 +644,31 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual(collect_lane.attended_environment(lane, {collect_lane.FULL_BAKE_REASON_TAG: "  "}), {})
         self.assertEqual(collect_lane.attended_environment(lane, {"dagster/priority": "5"}), {})
 
+    def test_a_silver_load_re_derives_under_its_code_version_until_a_run_succeeds_under_it(self):
+        # Root ADR-0120 2026-12-10 addendum: Dagster's provenance says whether the lane was materialized under its
+        # current code version; until it was, the shared plan gets the version (one name for every Silver load).
+        rt = LANES["rt_molit_real_transaction_silver"]
+        env = {"FOUNDATION_PLATFORM_SILVER_LOAD_DERIVATION": "v2"}
+        self.assertEqual(collect_lane.derivation_environment(rt, [("v2", "a-run-id"), ("v2", "v2")]), env)
+        self.assertEqual(collect_lane.derivation_environment(rt, [("v2", "v2")]), {}, "materialized under it")
+        self.assertEqual(collect_lane.derivation_environment(rt, [("v2", None)]), {}, "never materialized")
+        self.assertEqual(collect_lane.derivation_environment(rt, [(None, "a-run-id")]), {}, "no code version")
+        gold = next(lane for lane in LANES.values() if lane["command"] == "run-gold-versions")
+        self.assertEqual(collect_lane.derivation_environment(gold, [("v2", "v1")]), {}, "no Silver load")
+        plan = (collect_lane.PLATFORM_ROOT / "crates" / "publisher" / "foundation-publisher-silver" / "src"
+                / "silver_load_plan.rs").read_text(encoding="utf-8")
+        self.assertIn(f'pub const DERIVATION_ENV: &str = "{collect_lane.DERIVATION_ENV}";', plan)
+
+    def test_the_rt_lane_s_code_version_is_its_derivation_s_texts_and_moves_with_the_address_key(self):
+        # Coordinator 2026-12-10 (msg_8b2e04e71312): the 실거래 lane's version hashes the texts it derives rows with,
+        # the rt_address_key macro among them, and no shared text, so another lane's change re-derives nothing here.
+        files = LANES["rt_molit_real_transaction_silver"]["platform_files"]
+        self.assertTrue(any("CREATE OR REPLACE MACRO rt_address_key"
+                            in (collect_lane.PLATFORM_ROOT / path).read_text(encoding="utf-8") for path in files.values()))
+        for path in files.values():
+            self.assertNotIn("silver_load_", path, "the shared plan and commit are not the lane's derivation")
+        self.assertRegex(collect_lane.code_version(LANES["rt_molit_real_transaction_silver"]), r"^[0-9a-f]{64}$")
+
     def test_the_run_tags_are_the_lane_s_role_and_size_and_no_time_number(self):
         for job_id, lane in LANES.items():
             tags = collect_lane.run_tags(CONTRACT, job_id, lane)

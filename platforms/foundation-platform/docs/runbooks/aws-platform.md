@@ -270,6 +270,11 @@ Remove-Variable value, password, user
   `collector-state/<레인>/host/` 의 가장 새것에서 시작하고, 둘 다 없으면 묻지 않는다.
 - `handoff` 레인(온비드, 실거래)은 그 작업이 호스트에서 꺼진 릴리스에서만 AWS 에 정의된다. 작업 정의의 `enabled: false` 하나가 양쪽을 바꾼다.
 - 첫 run 은 박자의 다음 틱이다(조건은 이미 지난 틱을 처리하지 않는다).
+- 재파생(루트 ADR-0120 2026-12-10 덧붙임): 사람이 할 일은 없다. Silver 적재 레인의 `platform_files`(행을 만드는 글)가
+  바뀐 릴리스가 배포되면, Dagster 가 `code_version_changed()` 로 레인을 시작한다. 그 run 은 마지막 물질화 때와 다른
+  code_version 을 계획에 준다. 계획은 새 객체에 더해 제공기관 파일마다 최신 객체를 그 버전으로 한 번 읽는다. 커밋은
+  `{키}@{버전}` 과 요약 `foundation.derivation` 을 남긴다. 성공한 run 하나가 끝낸다. 계획 줄의 `derivation`·`rederived`·
+  `superseded` 가 그 run 이 한 일을 말한다.
 
 ### 확인과 비상
 

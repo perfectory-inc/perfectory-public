@@ -10,7 +10,7 @@
 //! The industrial land sale notices (W109e) and the ILIS industrial-complex notices (W109f) run through it.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     future::Future,
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard},
@@ -24,6 +24,7 @@ use foundation_publisher_core::lakehouse_data_commit::{
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage},
     silver_load_pass::PassRows,
+    silver_load_plan::{derivation, recorded_as, DERIVATION_SUMMARY},
 };
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use lakehouse_infrastructure::IcebergRestCatalog;
@@ -78,6 +79,9 @@ pub(crate) struct TablePass {
     recorded: BTreeSet<String>,
     rows: PassRows,
     objects: Vec<String>,
+    /// The code version the run re-derives under (`silver_load_plan::derivation`): its objects are recorded under
+    /// it and its commit names it (root ADR-0120, 2026-12-10 addendum).
+    derivation: Option<String>,
 }
 
 /// What one table's commit of a pass did.
@@ -149,6 +153,7 @@ impl TablePass {
             recorded,
             rows,
             objects: Vec::new(),
+            derivation: derivation()?,
         })
     }
 
@@ -163,8 +168,9 @@ impl TablePass {
     }
 
     /// Adds a unit built from `objects`: its rows `relation` (none when it holds no row for the table) and the
-    /// objects the table does not record. Nothing, and false, when the table records them all (an earlier run's
-    /// commit landed): those rows are at the head already.
+    /// objects the table does not record, as the run records them (under its re-derivation's code version, if any).
+    /// Nothing, and false, when the table records them all (an earlier run's commit landed): those rows are at
+    /// the head already.
     ///
     /// # Errors
     /// What `PassRows::add` refuses.
@@ -174,7 +180,11 @@ impl TablePass {
         objects: &[String],
         relation: Option<&str>,
     ) -> anyhow::Result<bool> {
-        let unrecorded = unrecorded(objects, &self.recorded);
+        let names: Vec<String> = objects
+            .iter()
+            .map(|object| recorded_as(object, self.derivation.as_deref()))
+            .collect();
+        let unrecorded = unrecorded(&names, &self.recorded);
         if unrecorded.is_empty() {
             return Ok(false);
         }
@@ -227,7 +237,11 @@ impl TablePass {
                     files: &files,
                     batch: &self.objects,
                     already_ingested: &self.recorded,
-                    summary: BTreeMap::new(),
+                    summary: self
+                        .derivation
+                        .iter()
+                        .map(|version| (DERIVATION_SUMMARY.to_owned(), version.clone()))
+                        .collect(),
                 },
                 self.head,
             )
