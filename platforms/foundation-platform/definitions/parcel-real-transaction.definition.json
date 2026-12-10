@@ -44,17 +44,14 @@
       "pool": "spark",
       "priority_weight": 20,
       "retries": 0,
-      "pipeline_graph_edges": [
-        "silver-real-transaction-to-gold-real-transaction-region-stats",
-        "reference-legal-dong-code-change-to-gold-real-transaction-region-stats"
-      ],
+      "pipeline_graph_edges": [],
       "enabled": false,
       "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
       },
-      "disabled_reason": "Off for good: the lane was taken over on AWS in B5 of the Basin move (root ADR-0635 addendum, ADR-0564 §6-4, W129; coordinator 2026-12-10) and gold_parcel_real_transaction_versions_build is its producer of gold.parcel_real_transaction, which reads the AWS Silver. This Spark build read Basin's silver.real_transaction, frozen since 2026-11-27."
+      "disabled_reason": "Off for good: the lane was taken over on AWS in B5 of the Basin move (root ADR-0635 addendum, ADR-0564 §6-4, W129; coordinator 2026-12-10) and gold_parcel_real_transaction_versions_build is its producer of gold.parcel_real_transaction, which reads the AWS Silver. This Spark build read Basin's silver.real_transaction, frozen since 2026-11-27. The region statistics it also wrote (gold.real_transaction_region_stats, read only by the Gold it replaced) stop with it: the versions build computes them inside each document (real_transaction_gold_stage region_stats.sql)."
     },
     {
       "id": "gold_parcel_real_transaction_versions_build",
@@ -196,6 +193,7 @@
       "title": "실거래 지역 통계",
       "description": "(데이터셋, 법정동·시군구, 계약 달 또는 빌드 달 앞 12개월)마다 거래 수·해제 수와 해제되지 않은 거래의 m²당 금액(대지·계약면적, 토지 아닌 것은 건물면적) 사분위를 만원으로 담는다(루트 ADR-0350 4항, ADR-0371). 거래의 현재 법정동으로 세므로 코드 변경을 따라간다. 실거래 종류와 한 실행에서 같은 거래로 만들고, 변경이 닿은 시군구만 다시 계산해 키로 합친다.",
       "status": "implemented",
+      "unscheduled": "replaced",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py"
@@ -251,27 +249,6 @@
     }
   ],
   "dependencies": [
-    {
-      "from": "silver-real-transaction",
-      "to": "gold-real-transaction-region-stats",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py"
-      ],
-      "description": "거래를 주소의 현재 법정동과 계약 달로 묶는다. 적재가 덧붙인 거래의 시군구만 다시 계산한다."
-    },
-    {
-      "from": "reference-legal-dong-code-change",
-      "to": "gold-real-transaction-region-stats",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
-      ],
-      "description": "코드 쌍으로 옛 코드의 거래를 현재 코드의 통계로 옮긴다. 바뀐 쌍의 두 코드가 걸친 시군구만 다시 계산한다(views.changed_codes)."
-    },
     {
       "from": "silver-real-transaction",
       "to": "gold-parcel-real-transaction-versions",
