@@ -76,7 +76,8 @@
           "kind": "lakehouse_contract",
           "value": "silver.unit_official_price"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "silver-unit-official-price-versions",

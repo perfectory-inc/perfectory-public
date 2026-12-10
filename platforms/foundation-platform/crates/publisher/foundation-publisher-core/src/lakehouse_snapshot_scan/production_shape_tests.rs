@@ -32,6 +32,13 @@ const LEGAL_DONG_ON_BASIN: (&str, &str) = (
     "reference.legal_dong_code_snapshot",
 );
 
+/// The unit prices, whose versions shape took the entity's name on the Lakekeeper catalog (root ADR-0317
+/// 2026-12-10 addendum): the ledger's record of that name is the frozen Basin table of composed batches,
+/// and no reader reads its files with this contract, since the new table is composed from the price
+/// table, not copied. Removed when Basin goes (root ADR-0626 N-last).
+/// names-are-declared-once: the Lakekeeper table whose name the ledger records for another shape.
+const RESHAPED_ON_LAKEKEEPER: &str = "silver.unit_official_price";
+
 /// The column types this scan decodes (`iceberg_scan::decode_value`). A table with a column of any
 /// other type is not one the scan reads.
 fn scan_reads(logical_type: &str) -> bool {
@@ -151,6 +158,7 @@ fn scanned_tables() -> anyhow::Result<Vec<(&'static LakehouseTableContract, Tabl
         .filter(|contract| {
             lakehouse_domain::replaced_of(contract.table_name) != Some(contract.table_name)
         })
+        .filter(|contract| contract.table_name != RESHAPED_ON_LAKEKEEPER)
         .filter_map(|contract| {
             let recorded = if contract.table_name == LEGAL_DONG_ON_BASIN.0 {
                 LEGAL_DONG_ON_BASIN.1

@@ -11,7 +11,7 @@
     "test_current_rows_spark.py": 9,
     "test_gold_code_change_publish_iceberg.py": 21,
     "test_gold_fingerprint_iceberg.py": 45,
-    "test_gold_incremental_iceberg.IncrementalGoldIcebergTest.test_an_appended_price_batch_is_its_own_change_set": 88,
+    "test_gold_incremental_iceberg.IncrementalGoldIcebergTest.test_an_appended_price_vintage_reaches_only_the_keys_it_changes": 88,
     "test_gold_incremental_iceberg.IncrementalGoldIcebergTest.test_building_incremental_merge_equals_the_full_rebuild": 97,
     "test_gold_incremental_iceberg.IncrementalGoldIcebergTest.test_parcel_incremental_merge_equals_the_full_rebuild": 258,
     "test_gold_incremental_iceberg.IncrementalGoldIcebergTest.test_the_difference_compares_fingerprints_and_still_sees_every_changed_row": 5,
