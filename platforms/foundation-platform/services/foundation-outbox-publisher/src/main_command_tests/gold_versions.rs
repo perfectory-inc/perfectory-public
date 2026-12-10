@@ -43,6 +43,10 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
             Command::BuildParcelPanelVersions,
         ),
         (
+            "build-building-profile-versions",
+            Command::BuildBuildingProfileVersions,
+        ),
+        (
             "build-parcel-factories-versions",
             Command::BuildParcelFactoriesVersions,
         ),

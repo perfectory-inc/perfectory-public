@@ -277,3 +277,19 @@ ADR-0645 의 176,560 은 거의 전부 건축물대장 행이었다. 아래 건�
    표·첫 릴리스 전에 id 없는 문서를 내는 일).
 6. **아직 남은 것.** as-of 읽기를 `place_id_join.rs` 하나로 옮기는 일은 `kind_versions_stage` 의 재열쇠를 지우는 PR(E)에서 한다.
    그 전까지 서빙 PNU 로 묻는 읽기는 날짜가 필요 없다.
+
+## 덧붙임 2026-12-11: PR 4a — 건축물대장 PNU 는 원천 그대로, 건물 패널은 판을 쌓는 표 gold.building_profile (W138, 코디네이터 승인)
+
+1. **건축물대장의 PNU 는 원천 코드 그대로다.** 표제부·전유부 Silver 와 호 내보내기는 원천의 시군구·법정동·번지로 PNU 를 짓고,
+   통합 시도(12)의 코드를 시군구 대응표로 29/46 에 되돌리지 않는다. 대응표는 통합 시도의 코드 모양만 지킨다: 다섯 자리 숫자가
+   아니면 거부한다(빈 칸으로 채운 고아 PNU 를 만들지 않는다). 대응표의 짝 집계(`resolve`)는 그대로다.
+2. **표제부 PNU 를 서빙 판의 형태로 놓는다.** 장소 읽기(`place_identity_stage`)와 실거래 건물 증거는 서빙되지 않은 표제부 PNU 를
+   같은 필지의 서빙된 형태(가장 낮은 순위)로 놓는다. 공매·공장·법원경매가 같은 읽기를 쓴다.
+3. **건물 패널은 판을 쌓는 표 `gold.building_profile` 이다**(사장 12-10, 필지 프로필과 같은 말). 발행기 안의 DuckDB
+   (`building_profile_stage`)가 Spark `building_panel_silver_to_gold.py` 와 같은 문서를 짓고, AWS 레인
+   `gold_building_profile_versions_build`(`build-building-profile-versions`)가 바뀐 PNU 만 붙인다. 모양은 필지 프로필과 같다
+   (`Serves::Table`, 시도로 나눔, 그림자 아님). 호의 놓기는 공시가격 레인과 같은 규칙(`building_unit_placement`)이다.
+4. **차례.** 레인의 입력 중 층별개요(W121g #2242, `silver.building_register_floor`)와 공동주택가격(W121g #2256, 판 표)이
+   Lakekeeper 로 옮겨진 뒤에 첫 빌드가 돈다. 그다음 T17(시도 12 하나, Basin 의 Spark `gold.building_panel` 과 비교) → 건물 레인의
+   굽기 입력을 이 표로(W129) → Spark 건물 패널 빌드·`building_panel_silver_to_gold.py`·건축물대장 대응표 호출을 함께 지운다.
+5. **place_id 는 아직 없다.** 필지 프로필과 함께 E 에서 더한다(W136 합의).

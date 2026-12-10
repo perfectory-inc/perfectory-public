@@ -232,7 +232,8 @@ pub fn replaced_of(versions: &str) -> Option<&'static str> {
 /// producer that appends to it and nothing switches over. The served parcel boundaries are read by
 /// the parcel tile bake through its handoff (row 6 of the ADR's waves, with the geometry handoff).
 /// Root ADR-0564 §9 차례 4·5: the unit price Gold and the parcel panel are their lanes' Golds, which
-/// the lanes name as constants, not by a kind line (`by_pnu_lanes`). The steward queue is read by the steward
+/// the lanes name as constants, not by a kind line (`by_pnu_lanes`), as is the building panel, whose
+/// building lane names it (root ADR-0646 PR 4a). The steward queue is read by the steward
 /// database through its handoff, which the queue's producer writes (root ADR-0115 §9). The place-id
 /// release's registry and bridge are keyed by (unit, scope, id): every kind row's `place_id` is read
 /// from the bridge (`place_id_join`), so they switch with that one reader (root ADR-0483). The
@@ -245,6 +246,7 @@ const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::real_transaction_region_stats::GOLD_REAL_TRANSACTION_REGION_STATS,
     &crate::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED,
     &crate::parcel_panel::GOLD_PARCEL_PANEL,
+    &crate::building_panel::GOLD_BUILDING_PANEL,
     &crate::lakehouse::GOLD_LINEAGE_REVIEW_QUEUE,
     &crate::unit_price_panel::GOLD_UNIT_PRICE_PANEL,
     &crate::lakehouse::GOLD_PLACE_ID_REGISTRY,
@@ -404,6 +406,11 @@ mod tests {
                 "gold.parcel_profile",
                 ["pnu"].as_slice(),
                 &crate::parcel_panel::GOLD_PARCEL_PANEL,
+            ),
+            (
+                "gold.building_profile",
+                ["pnu"].as_slice(),
+                &crate::building_panel::GOLD_BUILDING_PANEL,
             ),
             (
                 "gold.unit_price_versions",
