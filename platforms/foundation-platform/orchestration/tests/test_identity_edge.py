@@ -72,3 +72,18 @@ class TheTunnelOpensOnlyThePublicPaths(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheConsoleTunnelsTokenIsKeptForTheStaffTask(unittest.TestCase):
+    def test_it_reads_the_edge_s_console_tunnel_by_name_and_writes_only_the_staff_secret(self) -> None:
+        # W130c: the staff task joins the console tunnel infra/edge makes; this stack only reads it and keeps its token.
+        staff = json.loads(CONTRACT.read_text(encoding="utf-8"))["staff"]
+        edge_main = (PLATFORM / "infra" / "edge" / "main.tf").read_text(encoding="utf-8")
+        self.assertIn(f'name       = "{staff["console_tunnel"]}"', edge_main)
+        tunnel = body("data.cloudflare_zero_trust_tunnel_cloudflared.console", EDGE)
+        self.assertEqual(tunnel["filter"], {"name": "${local.platform.staff.console_tunnel}", "is_deleted": False})
+        self.assertEqual(body("aws_secretsmanager_secret.staff_tunnel", EDGE)["name"], "${local.platform.staff.tunnel_secret}")
+        version = body("aws_secretsmanager_secret_version.staff_tunnel", EDGE)
+        self.assertEqual(version["secret_string_wo"], "${data.cloudflare_zero_trust_tunnel_cloudflared_token.console.token}")
+        self.assertNotIn("resource \"cloudflare_zero_trust_tunnel_cloudflared\" \"console\"",
+                         (EDGE / "main.tf").read_text(encoding="utf-8"))

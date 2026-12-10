@@ -176,3 +176,30 @@ resource "aws_secretsmanager_secret_version" "tunnel" {
   secret_string_wo         = data.cloudflare_zero_trust_tunnel_cloudflared_token.identity.token
   secret_string_wo_version = 1
 }
+
+# The console's tunnel (infra/edge makes it and its route to Dawneer on 127.0.0.1:3120): the staff task joins it as a
+# connector at the console cutover (contract staff.console_tunnel), so this stack keeps that tunnel's token in the staff
+# task's secret too, the same way as the identity tunnel's. It reads the tunnel by name and changes nothing of it.
+data "cloudflare_zero_trust_tunnel_cloudflared" "console" {
+  account_id = var.account_id
+  filter = {
+    name       = local.platform.staff.console_tunnel
+    is_deleted = false
+  }
+}
+
+data "cloudflare_zero_trust_tunnel_cloudflared_token" "console" {
+  account_id = var.account_id
+  tunnel_id  = data.cloudflare_zero_trust_tunnel_cloudflared.console.id
+}
+
+resource "aws_secretsmanager_secret" "staff_tunnel" {
+  name        = local.platform.staff.tunnel_secret
+  description = "The console tunnel's token (${local.platform.staff.console_tunnel}), for the staff task's cloudflared; written by infra/identity-edge only."
+}
+
+resource "aws_secretsmanager_secret_version" "staff_tunnel" {
+  secret_id                = aws_secretsmanager_secret.staff_tunnel.id
+  secret_string_wo         = data.cloudflare_zero_trust_tunnel_cloudflared_token.console.token
+  secret_string_wo_version = 1
+}
